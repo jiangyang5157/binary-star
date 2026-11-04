@@ -35,7 +35,16 @@ OI_DELTA_MAX_SANE = 0.5
 
 
 def sane_oi_delta(cur_oi: float, hist_oi: Optional[float]) -> float:
-    """Fractional OI change, or 0.0 when the reading is missing or implausible."""
+    """Fractional OI change, or 0.0 when the reading is missing or implausible.
+
+    A missing *current* reading is treated as "no data", not as corruption: the
+    caller passes 0.0 when the current-OI fetch fails, and without this guard
+    that produced delta = -1.0, which the detector read as a -100% collapse and
+    turned into a maximum-strength signal (strength is capped above 3%).  So the
+    guard fixes a real pre-existing failure mode, not just log noise.
+    """
+    if not cur_oi or cur_oi <= 0:
+        return 0.0
     if not hist_oi or hist_oi <= 0:
         return 0.0
     delta = (cur_oi - hist_oi) / hist_oi

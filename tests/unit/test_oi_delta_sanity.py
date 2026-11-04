@@ -48,6 +48,14 @@ class TestCorruptReadingsAreRejected:
         assert sane_oi_delta(100.0, None) == 0.0
         assert sane_oi_delta(100.0, 0.0) == 0.0
 
+    def test_missing_current_reading_yields_zero_without_a_warning(self, caplog):
+        """A failed current-OI fetch passes 0.0.  That used to yield delta = -1.0,
+        which the detector turned into a maximum-strength signal; it is missing
+        data, not corruption, so it must be silent."""
+        with caplog.at_level(logging.WARNING, logger="src.analyzer.market_observer"):
+            assert sane_oi_delta(0.0, 100.0) == 0.0
+        assert not any("corrupt" in r.getMessage() for r in caplog.records)
+
     def test_negative_history_yields_zero(self):
         assert sane_oi_delta(100.0, -5.0) == 0.0
 

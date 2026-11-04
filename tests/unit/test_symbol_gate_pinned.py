@@ -90,12 +90,30 @@ def test_detector_thresholds_are_pinned(symbol):
 
 def test_funding_path_is_not_revivable_by_config_alone():
     """The funding-extreme path was deleted from the detector because funding is
-    quantised to {0.0000, 0.0001} against a 0.0005 threshold.  The config key
-    stays (the agents and the analyzer read it), so pin that it is still read by
-    them and that lowering it is not a way to resurrect a signal."""
+    quantised to {0.0000, 0.0001} against a 0.0005 threshold.
+
+    The config key stays (the agents and the analyzer read it), so this pins that
+    the key is still there, then checks the *behaviour*: funding 20x above the
+    threshold must not produce a signal.  Asserting on the source text would pass
+    as long as the string was absent and would break on a comment; the detector is
+    cheap to call directly.
+    """
+    from datetime import datetime, timezone
+
     from src.sniper.trigger import SniperTrigger
 
     trigger = SniperTrigger(symbol='XAUTUSDT')
     assert trigger.regime_cfg['micro_sentiment']['funding_extreme_threshold'] == 0.0005
-    src = open('src/sniper/trigger.py').read()
-    assert "'trigger': 'funding'" not in src, "the funding path is back in the detector"
+
+    metrics = {
+        'sentiment_signals': {
+            'ls_ratio_micro': 1.0,        # neutral, so P1 cannot fire
+            'funding_rate': 0.01,         # 20x the threshold
+            'oi_delta_micro': 0.0,
+        },
+        'price_dynamics': {'current_price': 4400.0},
+    }
+    card = trigger._detect_positioning_extreme(metrics, None, datetime.now(timezone.utc))
+    assert card is None, (
+        f"funding-extreme path is back: it produced {card.evidence if card else None}"
+    )
