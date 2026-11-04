@@ -43,6 +43,14 @@ def metrics_from_diag(d: Dict[str, Any]) -> Dict[str, Any]:
 
     Field names differ from the detector vocabulary: the log writes `vol_surge`,
     `liq_hunt`, `pos_ext`, and `ls`/`oi_d` for ls_ratio_micro/oi_delta_micro.
+
+    ⚠ Known gap: this bypasses `market_observer.sane_oi_delta`, which since
+    2026-11-04 rejects implausible open-interest ratios (> |0.5|).  Logs written
+    before that change still contain values like +26.72, and replaying them here
+    reproduces the glitched maximum-strength `positioning` signal that production
+    now suppresses.  That affects 0.13% of pulses (12 of 9111 for XAUT, 0 for
+    BTC) so it does not move any conclusion, but do not use a replayed
+    `positioning_extreme` fire as evidence about current behaviour.
     """
     price = d.get("price", 0.0)
     atr = d.get("atr", 0.0)
