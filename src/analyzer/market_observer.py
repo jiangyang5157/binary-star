@@ -46,6 +46,7 @@ def sane_oi_delta(cur_oi: float, hist_oi: Optional[float]) -> float:
         return 0.0
     return delta
 
+
 @dataclass(frozen=True)
 class TimeframeConfig:
     """Encapsulates timeframe parameters for market telemetry.

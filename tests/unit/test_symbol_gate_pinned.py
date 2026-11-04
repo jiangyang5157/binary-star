@@ -49,3 +49,53 @@ def test_effective_gate_values_are_pinned(symbol):
         "docs/sniper_gate_review_and_plan_20260917.md. If the change is "
         "intentional, update EXPECTED in this test and attach the measurement."
     )
+
+
+# ── Detector thresholds tuned on 2026-11-04 ───────────────────────────────────
+# These were moved to make declared-but-unreachable detector paths reachable.
+# Each value carries its measurement in config/symbol_config.yaml and
+# config/global_config.yaml next to the key.  Pinned here for the same reason the
+# gate values above are pinned: this file exists because a sniper parameter was
+# flipped five times without evidence, and the comment drifted from the value.
+# Change a number only together with a fresh measurement in the same commit.
+
+IMBALANCE_EXPECTED = {
+    'XAUTUSDT': 1.30,   # was 1.5, which its `ls` never reached (max 1.34 / 9109 pulses)
+    'BTCUSDT': 1.80,    # was 2.0, covering only 2.85% of pulses (3.29% at 1.80)
+}
+
+VAH_VAL_ATR_EXPECTED = 1.20      # was 0.70; boundary_test fired on 0.14% of pulses
+OI_SURGE_MIN_DELTA_EXPECTED = 0.02   # 0.015 was tried and reverted (bogus measurement)
+
+
+@pytest.mark.parametrize('symbol', sorted(IMBALANCE_EXPECTED))
+def test_detector_thresholds_are_pinned(symbol):
+    from src.sniper.trigger import OI_SURGE_MIN_DELTA, SniperTrigger
+
+    trigger = SniperTrigger(symbol=symbol)
+    imbalance = trigger.regime_cfg['imbalance']['long_short_imbalance_ratio']
+    assert imbalance == IMBALANCE_EXPECTED[symbol], (
+        f"[{symbol}] long_short_imbalance_ratio changed: {imbalance} != "
+        f"{IMBALANCE_EXPECTED[symbol]}. See the comment beside the key in "
+        "config/symbol_config.yaml and update this pin with a measurement."
+    )
+    prox = trigger.sniper_cfg['proximity']['vah_val_atr']
+    assert prox == VAH_VAL_ATR_EXPECTED, (
+        f"[{symbol}] sniper.proximity.vah_val_atr changed: {prox} != {VAH_VAL_ATR_EXPECTED}"
+    )
+    assert OI_SURGE_MIN_DELTA == OI_SURGE_MIN_DELTA_EXPECTED, (
+        f"OI_SURGE_MIN_DELTA changed: {OI_SURGE_MIN_DELTA} != {OI_SURGE_MIN_DELTA_EXPECTED}"
+    )
+
+
+def test_funding_path_is_not_revivable_by_config_alone():
+    """The funding-extreme path was deleted from the detector because funding is
+    quantised to {0.0000, 0.0001} against a 0.0005 threshold.  The config key
+    stays (the agents and the analyzer read it), so pin that it is still read by
+    them and that lowering it is not a way to resurrect a signal."""
+    from src.sniper.trigger import SniperTrigger
+
+    trigger = SniperTrigger(symbol='XAUTUSDT')
+    assert trigger.regime_cfg['micro_sentiment']['funding_extreme_threshold'] == 0.0005
+    src = open('src/sniper/trigger.py').read()
+    assert "'trigger': 'funding'" not in src, "the funding path is back in the detector"
