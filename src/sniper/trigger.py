@@ -158,7 +158,7 @@ LIQUIDATION_STRENGTH_SCALE = 0.15
 # POSITIONING
 FUNDING_SATURATION = 4.0
 OI_DIVERGENCE_SATURATION = 0.03
-OI_SURGE_MIN_DELTA = 0.02
+OI_SURGE_MIN_DELTA = 0.015   # was 0.02: BTC max |oi_delta| over 9100 pulses was 0.0151
 OI_SURGE_SATURATION = 0.04
 
 # General
@@ -1239,16 +1239,11 @@ class SniperTrigger:
                 best_strength = strength
                 best_evidence = {'trigger': 'ls_short', 'ls_ratio': ls}
 
-        # Path 2: Funding extreme
-        funding = curr['sentiment_signals'].get('funding_rate', 0.0)
-        funding_threshold = self.regime_cfg['micro_sentiment']['funding_extreme_threshold']
-        if abs(funding) > funding_threshold:
-            f_direction = Direction.BEARISH if funding > 0 else Direction.BULLISH
-            f_strength = min(abs(funding) / (funding_threshold * FUNDING_SATURATION), 1.0)
-            if f_strength > best_strength:
-                best_direction = f_direction
-                best_strength = f_strength
-                best_evidence = {'trigger': 'funding', 'funding_rate': funding}
+        # Path 2 (funding extreme) was removed 2026-11-04: funding is quantised by
+        # the exchange to {0.0000, 0.0001} while the threshold is 0.0005, so over
+        # 9100 pulses it was never reachable — a declared-but-impossible path.
+        # `funding_extreme_threshold` itself stays in config: the session/critic
+        # agents, confidence_calculator and regime_states all still read it.
 
         # Path 3: OI divergence (OI and price move opposite)
         if prev:
@@ -1471,11 +1466,10 @@ class SniperTrigger:
         s = fired.get('positioning_extreme')
         ls_imb = self.regime_cfg['imbalance']['long_short_imbalance_ratio']
         ls_short = self.regime_cfg['imbalance']['short_heavy_imbalance_ratio']
-        fund_ext = self.regime_cfg['micro_sentiment']['funding_extreme_threshold']
         if s:
             parts.append(f"pos_ext=F:{round(s.strength, 2)}")
         else:
-            parts.append(f"pos_ext=R:ls<={ls_imb}&ls>={ls_short}&|fund|<={fund_ext}&oi<0.01")
+            parts.append(f"pos_ext=R:ls<={ls_imb}&ls>={ls_short}&oi<0.015")
 
         # ── PROVENANCE ──
         # How many *independent* information sources back the dominant

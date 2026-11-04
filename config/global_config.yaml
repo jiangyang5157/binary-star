@@ -99,7 +99,12 @@ sniper:
     # Direct ATR-distance thresholds for STRUCTURAL_APPROACH triggers.
     # Price must be within this many ATR units of the structure to fire.
     # NOTE: ATR-normalized thresholds are instrument-agnostic — kept at original values.
-    vah_val_atr: 0.70             # VAH/VAL boundary test
+    # 2026-11-04: 0.70 → 1.20。boundary_test 触发率仅 0.14%；放宽后约翻倍。
+    # ⚠ boundary_test 无法用离线重放测量（需要 volume-profile 层，日志里没有），
+    # 只能用生产日志复核；且它还有第二道门 `regime.volume.min_volume_participation_ratio: 1.0`
+    # （实测 vpr p90=1.02，只有约 10% 的 pulse 能过），该键是共享参数
+    #（critic_agent 送 LLM / regime_states 的 HAS_VOLUME_SURGE），故未动。
+    vah_val_atr: 1.20             # VAH/VAL boundary test
     poc_atr: 0.50                 # POC magnet / gravity test
     liq_atr: 0.40                 # Liquidation cluster magnet
 
