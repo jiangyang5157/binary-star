@@ -954,16 +954,41 @@ class SniperDaemon:
         except Exception as e:
             logger.warning(f"pulse history write failed | error={e}")
 
-def main():
+def _build_arg_parser() -> argparse.ArgumentParser:
+    """CLI for the daemon when invoked directly (``python run_sniper.py``).
+
+    Kept in sync with ``run.py``'s ``sniper`` subcommand, which is the documented
+    entry point.  `--llm` was missing here while `--trade`'s help promised
+    "Enable automated margin trading": invoking the daemon directly with `--trade`
+    therefore ran in OBSERVE-ONLY and placed no orders, silently, because
+    `SniperDaemon.__init__` reads `getattr(args, 'llm', False)`.
+    """
     parser = argparse.ArgumentParser(description="BinaryStar Sniper Daemon")
     parser.add_argument("--symbol", type=str, required=True, help="Trading pair prefix(es), CSV for multiple (e.g. BTC,XAUT)")
+    parser.add_argument("--llm", action="store_true", default=False,
+                        help="Enable AI session dispatch on trigger. Without this, signals are "
+                             "evaluated and logged but no LLM tokens are spent.")
     parser.add_argument("--trade", nargs='?', const=True, default=False, type=float,
-                        help="Enable automated margin trading. Optionally specify manual balance (e.g. --trade 1000). "
-                             "Without a value, uses real Binance cross-margin balance.")
+                        help="Enable automated margin trading (implies --llm). Optionally specify "
+                             "manual balance (e.g. --trade 1000). Without a value, uses real Binance "
+                             "cross-margin balance.")
+    parser.add_argument("--risk-per-trade", type=float, default=None,
+                        help="Override risk_per_trade config (decimal, e.g. 0.005 = 0.5%%).")
     from src.utils.pipeline_utils import add_data_path_argument
     add_data_path_argument(parser)
+    return parser
 
-    args = parser.parse_args()
+
+def _resolve_modes(args):
+    """`--trade` implies `--llm`, matching run.py's sniper subcommand."""
+    if args.trade and not args.llm:
+        args.llm = True
+        logger.info("--trade implies --llm | enabling AI session dispatch")
+    return args
+
+
+def main():
+    args = _resolve_modes(_build_arg_parser().parse_args())
 
     if not args.path:
         args.path = "data/prod"

@@ -1251,7 +1251,16 @@ class MarginOrderExecutor:
         target_qty = max_loss_usdt / effective_delta
         target_qty = round(target_qty, p_qty)
 
-        # Ensure it meets minimum
+        # Ensure it meets minimum.  This floor is a *risk-budget breach*: the
+        # per-trade risk was sized to max_loss_usdt, but the exchange minimum is
+        # larger, so the realised risk is min_qty x effective_delta.  It is bounded
+        # (min_qty is small) and it fails open on purpose — refusing would silently
+        # stop trading — but it must not happen silently.
+        if target_qty < min_qty:
+            logger.warning(
+                "[%s] risk-sized qty %.8f below exchange minimum %.8f | "
+                "raising to minimum, realised risk=$%.2f vs budget=$%.2f",
+                symbol, target_qty, min_qty, min_qty * effective_delta, max_loss_usdt)
         target_qty = max(target_qty, min_qty)
 
         logger.info(f"[{symbol}] risk check | {equity_label}=${total_equity_usdt:.2f} | risk=%.2f%% | max_loss=${max_loss_usdt:.2f}" % (risk_pct * 100))
