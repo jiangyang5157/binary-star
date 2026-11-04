@@ -992,3 +992,49 @@ class TestActiveSignalsMeansContributing:
         from pathlib import Path
         src = Path("src/sniper/trigger.py").read_text()
         assert "s.direction != Direction.NEUTRAL or s.sub_type == 'squeeze'" in src
+
+
+class TestCooldownBreakIgnoresNeutralSignals:
+    """A NEUTRAL signal must not release a directional cooldown.
+
+    `_check_cooldown_break`'s stacked branch filters on direction, but its
+    strength-ratio branch did not: any fresh card whose `weighted_score` exceeded
+    `last_trigger_score * break_on_strength_ratio` broke the cooldown.  squeeze is
+    NEUTRAL by construction and carries the *highest* weight in the table (0.75),
+    so it was the most likely card to trip it by accident.  Measured over 2.5 days
+    of production log the branch never fired at all, so this is a latent defect
+    rather than an active one — fixed because the intent is unambiguous and the
+    sibling branch already filters.
+    """
+
+    def _trigger_with_last_score(self, score):
+        t = _full_trigger({'min_active_non_trend': 3, 'min_active_trend': 1})
+        t.last_trigger_score = score
+        return t
+
+    def test_neutral_signal_cannot_break(self):
+        t = self._trigger_with_last_score(0.40)      # ratio threshold = 0.72
+        squeeze = _gate_card(sub_type='squeeze', direction=Direction.NEUTRAL, strength=1.0)
+        squeeze.weight = 0.75
+        assert squeeze.weighted_score == 0.75 >= 0.72, "precondition: it would have tripped"
+        assert t._check_cooldown_break([squeeze]) is False
+
+    def test_directional_signal_still_breaks(self):
+        t = self._trigger_with_last_score(0.40)
+        card = _gate_card(sub_type='cvd_momentum', direction=Direction.BEARISH, strength=1.0)
+        card.weight = 0.75
+        assert t._check_cooldown_break([card]) is True
+
+    def test_stacked_branch_still_works(self):
+        t = self._trigger_with_last_score(None)
+        cards = [_gate_card(sub_type=s, direction=Direction.BEARISH)
+                 for s in ('cvd_momentum', 'large_trade', 'cvd_absorption')]
+        assert t._check_cooldown_break(cards) is True
+
+    def test_squeeze_weighted_score_never_reaches_confluence(self):
+        """Its score is for display; `_directional_score` filters it out by design."""
+        engine = _full_trigger({'min_active_non_trend': 3, 'min_active_trend': 1}).engine
+        squeeze = _gate_card(sub_type='squeeze', direction=Direction.NEUTRAL, strength=1.0)
+        squeeze.weight = 0.75
+        assert engine._directional_score([squeeze], Direction.BEARISH) == 0.0
+        assert engine._directional_score([squeeze], Direction.BULLISH) == 0.0

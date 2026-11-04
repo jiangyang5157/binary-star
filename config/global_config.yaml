@@ -236,7 +236,11 @@ sniper:
       large_trade: 0.55       # 大资金进场 proxy，基于 avg_trade_size Z-score
       # ENERGY — 波动能量
       volatility_surge: 0.55  # 波动率激增：不具方向性，需叠加其他信号
-      squeeze: 0.75           # 布林带压缩：最佳前置信号，突破 precursor
+      # ⚠ squeeze 的方向恒为 NEUTRAL，所以它对 confluence 与闸门**贡献恒为 0**
+      #   （_directional_score 按方向过滤）。这个权重只影响两处：UI 方块亮度、
+      #   以及送 LLM 的 activated_by top-5 排序（实测 squeeze 从未进入，0/7041）。
+      #   它是 regime 指示，不是打分信号 —— 别按「权重最高=最重要」去读。
+      squeeze: 0.75
       # STRUCTURAL — 结构锚点
       boundary_test: 0.50     # VAH/VAL 触碰：假突破多，权重最低
       liquidation_hunt: 0.60  # 猎杀流动性：需方向配合，单独不够

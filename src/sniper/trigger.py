@@ -645,6 +645,13 @@ class SniperTrigger:
             break_ratio = cooldown_cfg.get('break_on_strength_ratio', 1.8)
             ratio_threshold = self.last_trigger_score * break_ratio
             for s in fresh_signals:
+                # Direction filter, matching the stacked branch above: a NEUTRAL
+                # signal carries no direction, so it must not release a directional
+                # cooldown.  squeeze is NEUTRAL by design and holds the highest
+                # weight in the table (0.75), which made it the most likely
+                # candidate to trip this without intending to.
+                if s.direction == Direction.NEUTRAL:
+                    continue
                 if s.weighted_score >= ratio_threshold:
                     logger.debug(
                         "[%s] cooldown break: strength_ratio | signal=%s "
