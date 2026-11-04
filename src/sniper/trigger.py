@@ -158,12 +158,12 @@ LIQUIDATION_STRENGTH_SCALE = 0.15
 # POSITIONING
 OI_DIVERGENCE_MIN_DELTA = 0.01   # P3 minimum |oi_delta| before a divergence can register
 OI_DIVERGENCE_SATURATION = 0.03
-# 0.015 (was 0.02).  ⚠ The stated reason for this change was wrong: I measured
-# BTC's max |oi_delta| as 0.0151 using a regex that skipped unsigned values; the
-# true max is 0.0895 (p99 0.0097), so 0.02 was already reachable (0.36% of pulses
-# vs 0.44% at 0.015).  The change is harmless but bought ~0.1pp and nothing
-# measured; see docs/ for the review.
-OI_SURGE_MIN_DELTA = 0.015
+# Reverted to 0.02: the 0.02→0.015 change was justified with a bad measurement (a
+# regex that skipped unsigned values reported BTC's max |oi_delta| as 0.0151; the
+# true max is 0.0895, p99 0.0097).  0.02 was already reachable at 0.36% of pulses
+# against 0.44% at 0.015, so the change bought nothing measurable.  Restored to the
+# value that had been running for months.
+OI_SURGE_MIN_DELTA = 0.02
 OI_SURGE_SATURATION = 0.04
 
 # General
@@ -1222,7 +1222,24 @@ class SniperTrigger:
                                      prev: Optional[Dict[str, Any]],
                                      now: datetime) -> Optional[SignalCard]:
         """Unifies retail_extreme, oi_divergence, and oi_surge into one detector.
-        Three independent trigger paths — strongest one wins if multiple fire."""
+
+        Three independent trigger paths — strongest one wins if multiple fire.
+
+        KNOWN ASYMMETRY (measured 2026-11-04, left in place deliberately): the
+        long-heavy and short-heavy sides are scored on different scales.
+        ``ls_long`` divides by ``threshold * 2`` (2.6 at XAUT's 1.30, 3.6 at BTC's
+        1.80) while ``ls_short`` divides by ``(1 - short_threshold) * 2`` (= 0.8).
+        The same 0.2 deviation from neutral therefore yields strength 0.077/0.056
+        on the long side but 0.25 on the short side, and XAUT's ``ls`` never
+        exceeds 1.34 — a maximum strength of 0.127, below MIN_STACK_STRENGTH, so
+        its long-heavy path can fire but never count.
+
+        Not fixed on purpose: normalising both sides would raise BTC's long-side
+        strength from 0.222 to ~1.0 at its threshold (4.5x), amplifying a signal
+        whose measured forward edge is indistinguishable from zero.  Fixing the
+        scale is only worth doing together with evidence that the signal has an
+        edge at all.
+        """
 
         best_direction = None
         best_strength = 0.0

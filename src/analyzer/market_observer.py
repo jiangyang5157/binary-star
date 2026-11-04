@@ -24,6 +24,28 @@ from src.utils.logger_utils import setup_logger
 # Initialize project-standard hardened logger
 logger = setup_logger(__name__)
 
+# A single bad historical OI point makes the OI delta ratio explode: the production
+# log contains +26.72 (+2672%) against a p99 of 0.014.  positioning_extreme caps
+# strength at 1.0 above 0.03, so one glitch produced a maximum-strength
+# "positioning" signal and was even counted as an independent source.  Beyond this
+# bound the reading is corrupt rather than a move, so it is reported as no change
+# and nothing can act on it.  The value also reaches the session agents and the
+# evolvers through sentiment_signals, so the bound applies there too.
+OI_DELTA_MAX_SANE = 0.5
+
+
+def sane_oi_delta(cur_oi: float, hist_oi: Optional[float]) -> float:
+    """Fractional OI change, or 0.0 when the reading is missing or implausible."""
+    if not hist_oi or hist_oi <= 0:
+        return 0.0
+    delta = (cur_oi - hist_oi) / hist_oi
+    if abs(delta) > OI_DELTA_MAX_SANE:
+        logger.warning(
+            "corrupt open-interest reading ignored | delta=%.4f exceeds +-%.2f "
+            "(cur_oi=%.4f hist_oi=%.4f)", delta, OI_DELTA_MAX_SANE, cur_oi, hist_oi)
+        return 0.0
+    return delta
+
 @dataclass(frozen=True)
 class TimeframeConfig:
     """Encapsulates timeframe parameters for market telemetry.
@@ -556,9 +578,7 @@ class MarketMetricsRefiner:
 
         cur_oi = raw.current_oi.open_interest if raw.current_oi else 0.0
         def raw_oi_delta(hist):
-            if not hist: return 0.0
-            h_val = hist.open_interest
-            return (cur_oi - h_val) / h_val if h_val > 0 else 0.0
+            return sane_oi_delta(cur_oi, hist.open_interest if hist else None)
 
         # Enhanced sentiment trending
         funding_history = raw.funding_rate
