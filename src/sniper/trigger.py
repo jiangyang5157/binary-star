@@ -158,7 +158,12 @@ LIQUIDATION_STRENGTH_SCALE = 0.15
 # POSITIONING
 OI_DIVERGENCE_MIN_DELTA = 0.01   # P3 minimum |oi_delta| before a divergence can register
 OI_DIVERGENCE_SATURATION = 0.03
-OI_SURGE_MIN_DELTA = 0.015   # was 0.02: BTC max |oi_delta| over 9100 pulses was 0.0151
+# 0.015 (was 0.02).  ⚠ The stated reason for this change was wrong: I measured
+# BTC's max |oi_delta| as 0.0151 using a regex that skipped unsigned values; the
+# true max is 0.0895 (p99 0.0097), so 0.02 was already reachable (0.36% of pulses
+# vs 0.44% at 0.015).  The change is harmless but bought ~0.1pp and nothing
+# measured; see docs/ for the review.
+OI_SURGE_MIN_DELTA = 0.015
 OI_SURGE_SATURATION = 0.04
 
 # General
