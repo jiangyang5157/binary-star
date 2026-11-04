@@ -156,7 +156,7 @@ BOUNDARY_STRENGTH_SCALE = 0.25
 LIQUIDATION_STRENGTH_SCALE = 0.15
 
 # POSITIONING
-FUNDING_SATURATION = 4.0
+OI_DIVERGENCE_MIN_DELTA = 0.01   # P3 minimum |oi_delta| before a divergence can register
 OI_DIVERGENCE_SATURATION = 0.03
 OI_SURGE_MIN_DELTA = 0.015   # was 0.02: BTC max |oi_delta| over 9100 pulses was 0.0151
 OI_SURGE_SATURATION = 0.04
@@ -1250,7 +1250,7 @@ class SniperTrigger:
             oi_delta = curr['sentiment_signals'].get('oi_delta_micro', 0.0)
             price_delta = (curr['price_dynamics']['current_price'] -
                            prev['price_dynamics']['current_price'])
-            if abs(oi_delta) > 1e-10 and abs(price_delta) > 1e-10 and abs(oi_delta) > 0.01:
+            if abs(oi_delta) > 1e-10 and abs(price_delta) > 1e-10 and abs(oi_delta) > OI_DIVERGENCE_MIN_DELTA:
                 if (oi_delta > 0 and price_delta < 0) or (oi_delta < 0 and price_delta > 0):
                     oi_dir = Direction.BEARISH if price_delta > 0 else Direction.BULLISH
                     oi_strength = min(abs(oi_delta) / OI_DIVERGENCE_SATURATION, 1.0)
@@ -1469,7 +1469,8 @@ class SniperTrigger:
         if s:
             parts.append(f"pos_ext=F:{round(s.strength, 2)}")
         else:
-            parts.append(f"pos_ext=R:ls<={ls_imb}&ls>={ls_short}&oi<0.015")
+            parts.append(f"pos_ext=R:ls<={ls_imb}&ls>={ls_short}"
+                         f"&oi_div<{OI_DIVERGENCE_MIN_DELTA}&oi_surge<{OI_SURGE_MIN_DELTA}")
 
         # ── PROVENANCE ──
         # How many *independent* information sources back the dominant
