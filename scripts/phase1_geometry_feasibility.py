@@ -2,10 +2,13 @@
 """Phase 1 feasibility spike — can Python deterministically build valid trade
 geometry from (observation, template)?
 
-This is ANALYSIS ONLY. It does not import or touch the production flow. It
-replays historical audit observations, derives a candidate geometry for each
-(core) template, and checks the hard constraints from the Phase 1 design:
-order physics, entry proximity, and minimum RR.
+Compares two entry/target selection modes:
+  strict   — nearest HVN/POC only; NEUTRAL when the anchor is out of range.
+  fallback — adds liquidation clusters to the anchor pool, and in a strong
+             trend falls back to a market entry + Kinetic Shield when every
+             structural anchor is beyond max_entry_distance_atr.
+
+This is ANALYSIS ONLY. It does not import or touch the production flow.
 
 Run:  python3 scripts/phase1_geometry_feasibility.py
 """
@@ -31,6 +34,7 @@ def _load_consts():
         "buf": float(rm["structural_buffer_atr"]),
         "frontrun": float(rp["structural"]["breakout_frontrun_atr"]),
         "trend_th": float(rp["trend"]["trend_intensity_threshold"]),
+        "trend_strong": float(rp["trend"]["trend_intensity_strong"]),
         "chaos_th": float(rp["volatility"]["volatility_extreme_ratio"]),
     }
 
@@ -63,16 +67,23 @@ def _prices(obs):
     below = [node_price(n) for n in (vp.get("anchors_below") or [])]
     above = [x for x in above if x > P]
     below = [x for x in below if 0 < x < P]
+
+    clusters = ss.get("liquidation_clusters", {}) or {}
+    long_liq = [node_price(c) for c in (clusters.get("long_liquidation") or [])]
+    short_liq = [node_price(c) for c in (clusters.get("short_liquidation") or [])]
+
     return {
         "P": P, "A": A, "vol_exp": vol_exp, "trend": trend,
         "vah": float(vp.get("vah", 0) or 0),
         "val": float(vp.get("val", 0) or 0),
         "poc": float(vp.get("poc", 0) or 0),
         "above": above, "below": below,
+        "long_liq": [x for x in long_liq if 0 < x < P],
+        "short_liq": [x for x in short_liq if x > P],
     }
 
 
-def build(obs, direction, template, c):
+def build(obs, direction, template, c, use_fallback=False):
     """Return (geometry dict | None, reason). Deterministic, risk-first."""
     x = _prices(obs)
     P, A = x["P"], x["A"]
@@ -80,6 +91,7 @@ def build(obs, direction, template, c):
         return None, "no_price_or_atr"
     rr_min = _min_rr(x["trend"], x["vol_exp"], c)
     buf = c["buf"]
+    trend_strong = abs(x["trend"]) >= c["trend_strong"]
 
     if direction == "BULLISH":
         targets = sorted([v for v in ([x["vah"]] + x["above"]) if v > P])
@@ -89,12 +101,21 @@ def build(obs, direction, template, c):
         if template == "momentum":
             entry = P
             sl = entry - max(1.0, buf) * A
-        else:  # pullback / dle_mean_reversion
+        else:
             pool = [v for v in ([x["poc"]] + x["below"]) if 0 < v < P]
+            if use_fallback:
+                pool += [v for v in x["long_liq"] if 0 < v < P]
             if not pool:
                 return None, "no_anchor"
             entry = sorted(pool, reverse=True)[0]
-            sl = entry - buf * A
+            if abs(entry - P) / A > c["max_entry_dist"]:
+                if use_fallback and trend_strong:
+                    entry = P
+                    sl = entry - max(1.0, buf) * A
+                else:
+                    return None, "too_far"
+            else:
+                sl = entry - buf * A
         if not (tp > entry > sl):
             return None, "physics"
         if abs(entry - P) / A > c["max_entry_dist"]:
@@ -110,10 +131,19 @@ def build(obs, direction, template, c):
             sl = entry + max(1.0, buf) * A
         else:
             pool = [v for v in ([x["poc"]] + x["above"]) if v > P]
+            if use_fallback:
+                pool += [v for v in x["short_liq"] if v > P]
             if not pool:
                 return None, "no_anchor"
             entry = sorted(pool)[0]
-            sl = entry + buf * A
+            if abs(entry - P) / A > c["max_entry_dist"]:
+                if use_fallback and trend_strong:
+                    entry = P
+                    sl = entry + max(1.0, buf) * A
+                else:
+                    return None, "too_far"
+            else:
+                sl = entry + buf * A
         if not (sl > entry > tp):
             return None, "physics"
         if abs(entry - P) / A > c["max_entry_dist"]:
@@ -125,13 +155,13 @@ def build(obs, direction, template, c):
     return {"entry": entry, "sl": sl, "tp": tp, "rr": round(rr, 2)}, None
 
 
-def main():
+def _evaluate(use_fallback):
     c = _load_consts()
     files = sorted(glob.glob("data/prod/**/audits/*_audit_*.json", recursive=True))
     templates = ("momentum", "pullback", "dle_mean_reversion")
-    per_template_valid = Counter()
-    per_template_reason = defaultdict(Counter)
-    rr_by_template = defaultdict(list)
+    valid = Counter()
+    reasons = defaultdict(Counter)
+    rrs = defaultdict(list)
     any_valid = 0
     total = 0
 
@@ -144,31 +174,35 @@ def main():
         if not obs:
             continue
         total += 1
-        got_one = False
+        got = False
         for direction in ("BULLISH", "BEARISH"):
             for tpl in templates:
-                g, why = build(obs, direction, tpl, c)
+                g, why = build(obs, direction, tpl, c, use_fallback=use_fallback)
                 if g:
-                    per_template_valid[tpl] += 1
-                    rr_by_template[tpl].append(g["rr"])
-                    got_one = True
+                    valid[tpl] += 1
+                    rrs[tpl].append(g["rr"])
+                    got = True
                 else:
-                    per_template_reason[tpl][why] += 1
-        any_valid += int(got_one)
+                    reasons[tpl][why] += 1
+        any_valid += int(got)
 
-    print(f"observations: {total}")
-    print(f"at least one valid (direction,template) geometry: {any_valid} "
+    label = "fallback" if use_fallback else "strict"
+    print(f"[{label}] observations={total} | any-valid={any_valid} "
           f"({any_valid/total*100:.1f}%)")
-    print()
-    print(f"{'template':<22}{'valid':>7}{'rate':>9}{'rr_p50':>9}{'rr_p90':>9}  top-blocking-reasons")
     for tpl in templates:
-        n = per_template_valid[tpl]
-        denom = total * 2  # both directions
-        rrs = rr_by_template[tpl]
-        p50 = statistics.median(rrs) if rrs else 0
-        p90 = statistics.quantiles(rrs, n=10)[-1] if len(rrs) >= 10 else 0
-        reasons = ", ".join(f"{k}:{v}" for k, v in per_template_reason[tpl].most_common(4))
-        print(f"{tpl:<22}{n:>7}{n/denom*100:>8.1f}%{p50:>9.2f}{p90:>9.2f}  {reasons}")
+        n = valid[tpl]
+        rr = rrs[tpl]
+        p50 = statistics.median(rr) if rr else 0
+        p90 = statistics.quantiles(rr, n=10)[-1] if len(rr) >= 10 else 0
+        top = ", ".join(f"{k}:{v}" for k, v in reasons[tpl].most_common(3))
+        print(f"  {tpl:<22}{n:>6}/{total*2:<6}{n/(total*2)*100:>6.1f}%  "
+              f"rr_p50={p50:>5.2f} p90={p90:>5.2f}  {top}")
+    print()
+
+
+def main():
+    _evaluate(use_fallback=False)
+    _evaluate(use_fallback=True)
 
 
 if __name__ == "__main__":

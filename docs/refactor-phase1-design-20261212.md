@@ -143,6 +143,21 @@ observer → 单一 state 模块（Phase 0 已建）
 
 **结论**：确定性模板路线**可行**（九成观测能造出合规计划），但暴露两个必须在实施前补的设计缺口：
 
+### 7.1 fallback 链验证（2026-12-12 追加）
+
+把设计缺口 1 的 fallback 落成规则并重跑：锚点池加入 liquidation cluster；若最近锚点仍超 `max_entry_dist` 且 `IS_TREND_STRONG`，回退到 `entry = current_price` + Kinetic Shield；否则 NEUTRAL。
+
+| 模式 | `momentum` | `pullback` / `dle` | 至少一种有效 |
+|---|---|---|---|
+| strict（仅 HVN/POC） | 48.5% | 27.3% | **91.6%** |
+| **fallback（+cluster + kinetic）** | 48.5% | **42.9%** | 91.6% |
+
+- `pullback/dle` 有效率 **27.3% → 42.9%**（130 → 204 个方向槽），RR 中位 2.45。
+- `any-valid` 仍是 91.6%，因为 momentum 已覆盖了那些观测；fallback 的价值在于**提高模板选择的丰富度与 RR 质量**，而非覆盖率。
+- 残余拦截：`too_far:117`（趋势不够强、无法触发 kinetic fallback）、`no_target:92`、`rr_low:53`。
+
+**结论**：fallback 链是必要且有效的；剩余 `too_far` 属"趋势不够强时不应追价"的合理拒绝，`no_target` 属"方向侧无结构目标"的合理拒绝。
+
 1. **`too_far` 是 pullback/DLE 的头号杀手**：最近 HVN/POC 常超出 1.2 ATR。→ 需补 fallback：(a) 锚点池扩到 LVN/爆仓集群；(b) 若仍过远，允许 `entry = current_price` + Kinetic Shield（现只给 momentum 豁免）；(c) 才回退 NEUTRAL。
 2. **`no_target:92` 说明部分观测方向侧没有可用结构目标**：→ TP 选择需增加 fallback（如 `entry ± 2·atr` 的动态目标，但必须仍满足 `min_rr`），否则这些观测本就该 NEUTRAL（合理）。
 3. **`rr_low:153`（momentum）**：结构目标太近导致 RR 不足 → 取次一节点或把 TP 下限设为 `min_rr × R`。
