@@ -385,26 +385,6 @@ def project_holding_time(
         return {"error": str(e)}
 
 
-def calculate_opportunity_cost(
-    missed_range: float,
-    atr_macro: float,
-    threshold: float
-) -> Dict[str, Any]:
-    """Quantify the Cost of Cowardice — missed volatility during neutral decisions.
-    """
-    try:
-        if atr_macro <= 0:
-            return {"error": "ATR must be > 0."}
-        
-        rel_range = round(missed_range / atr_macro, 2)
-        return {
-            "missed_relative_range": rel_range,
-            "is_catastrophic_miss": rel_range > threshold
-        }
-    except Exception as e:
-        logger.error(f"opportunity cost failed | error={e}")
-        return {"error": str(e)}
-
 def calculate_mae_stress(
     mae_distance: float,
     max_atr_used: float,
@@ -503,7 +483,6 @@ _MATH_TOOLS_FUNCTIONS = [
     calculate_trade_geometry,
     get_regime_scalars,
     project_holding_time,
-    calculate_opportunity_cost,
     calculate_mae_stress,
     calculate_liquidity_slippage,
 ]

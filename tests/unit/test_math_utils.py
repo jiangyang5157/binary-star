@@ -116,15 +116,6 @@ class TestMathTools:
         res = MathTools.calculate_mae_stress(90, 100, pinpoint, standard, luck)
         assert res['stress_tier'] == "LOGIC_FAILURE"
 
-    def test_opportunity_cost(self):
-        # 正常踏空 (Miss 1.5, ATR 1.0 => 1.5 < 2.0)
-        res = MathTools.calculate_opportunity_cost(1.5, 1.0, 2.0)
-        assert res['is_catastrophic_miss'] is False
-        
-        # 灾难性踏空 (Miss 2.5, ATR 1.0 => 2.5 > 2.0)
-        res = MathTools.calculate_opportunity_cost(2.5, 1.0, 2.0)
-        assert res['is_catastrophic_miss'] is True
-
     # ── Boundary tests: NaN, Inf, zero, negative ──────────────────────
 
     @pytest.mark.parametrize("entry, tp, sl", [

@@ -862,8 +862,7 @@ class MarketObserver:
             max_volume_node_count=cfg.max_volume_node_count,
             high_volume_node_detection_threshold=cfg.high_volume_node_detection_threshold,
             low_volume_node_detection_threshold=cfg.low_volume_node_detection_threshold,
-            min_node_gap_atr=cfg.min_node_gap_atr,
-            ranging_width_atr=cfg.regime.ranging_width_atr
+            min_node_gap_atr=cfg.min_node_gap_atr
         )
         return VolumeProfileAnalyzer(config=vp_cfg)
 

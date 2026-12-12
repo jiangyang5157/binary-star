@@ -19,16 +19,7 @@ class VolumeProfileConfig:
     high_volume_node_detection_threshold: float            # Prominence threshold for HVN detection
     low_volume_node_detection_threshold: float            # Prominence threshold for LVN detection
     min_node_gap_atr: float           # ATR multiplier for dynamic node separation
-    ranging_width_atr: float          # ATR multiplier for state classification
     resolution_bins: int = 300        # Number of horizontal price buckets (fixed, not a strategy knob)
-
-@dataclass(frozen=True)
-class VolumeNode:
-    """
-    Represents a significant horizontal price level.
-    """
-    price: float
-    strength: float                   # Relative strength/vacuum score (0.0 to 1.0)
 
 from src.infrastructure.exchange.models import KlineData
 
@@ -54,9 +45,6 @@ class MarketDataPreprocessor:
         l_cp = np.abs(df['low'] - df['close'].shift())
         tr = np.maximum(h_l, np.maximum(h_cp, l_cp))
         df['atr'] = tr.rolling(window=atr_period).mean()
-        
-        # Typical price for Volume-at-Price distribution estimation
-        df['typical_price'] = (df['high'] + df['low'] + df['close']) / 3
         
         return df
 
@@ -247,18 +235,18 @@ class VolumeProfileAnalyzer:
         if not klines_data:
             logger.warning("no kline data for Volume Profile analysis")
             return {
-                "poc": 0.0, "vah": 0.0, "val": 0.0, 
+                "poc": 0.0, "vah": 0.0, "val": 0.0,
                 "hvn": [], "lvn": [], "market_regime": "UNKNOWN"
             }
-            
+
         df = self.process_klines(klines_data)
         atr_val = df['atr'].iloc[-1] if not df.empty and 'atr' in df.columns else 0.0
         atr = float(atr_val) if pd.notna(atr_val) and atr_val > 0 else 0.0
         profile = self.calculate_profile(df)
         nodes = self.find_significant_nodes(profile, atr=atr)
-        
+
         # Merge results
         result = profile.copy()
         result.update(nodes)
-        
+
         return result
