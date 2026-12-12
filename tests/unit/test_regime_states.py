@@ -864,7 +864,7 @@ class TestEvolverStates:
         ]
         result = compute_evolver_states(reports, _make_audit_config())
         assert result["mae_stress_distribution"] == {
-            "PINPOINT": 1, "STANDARD": 1, "LUCK": 1, "FAILURE": 0,
+            "PINPOINT": 1, "STANDARD": 1, "LUCK": 1, "LOGIC_FAILURE": 0,
         }
 
     def test_cowardice_tag_rate(self):

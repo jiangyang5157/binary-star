@@ -20,6 +20,11 @@ from src.utils.datetime_utils import (
     format_timestamp_for_filename
 )
 
+
+def _as_float_or_none(value):
+    """Coerce to float when numeric, otherwise None (missing/unknown data)."""
+    return float(value) if isinstance(value, (int, float)) else None
+
 # Initialize standard hardened logger
 logger = logging.getLogger(__name__)
 
@@ -180,7 +185,7 @@ class AuditController:
             metrics_t0 = obs.get("quantitative_metrics", {})
             dynamics_t0 = metrics_t0.get("price_dynamics", {})
             atr_proto = dynamics_t0.get("atr_macro", 0)
-            ls_ratio_proto = metrics_t0.get("sentiment_signals", {}).get("ls_ratio_macro", 0)
+            ls_ratio_proto = metrics_t0.get("sentiment_signals", {}).get("ls_ratio_macro")
             
             # 3. Initial Outcome Calculation
             forensic_res = self.config['audit_review']['forensic_resolution']
@@ -192,8 +197,8 @@ class AuditController:
                 strategy=session,
                 atr_macro_t0=float(atr_proto),
                 atr_macro_t1=float(atr_proto),
-                long_short_ratio_macro_t0=float(ls_ratio_proto),
-                long_short_ratio_macro_t1=float(ls_ratio_proto),
+                long_short_ratio_macro_t0=_as_float_or_none(ls_ratio_proto),
+                long_short_ratio_macro_t1=_as_float_or_none(ls_ratio_proto),
                 interval_hours=interval_forensic_hours,
                 volume_profile=metrics_t0.get("volume_profile", {}).get("profile_data", [])
             )
@@ -226,16 +231,18 @@ class AuditController:
             # 6. Re-calculate outcome with correct T1 metrics
             metrics_t1 = t1_observation.get("quantitative_metrics", {})
             atr_t1 = metrics_t1.get("price_dynamics", {}).get("atr_macro", atr_proto)
-            ls_ratio_t1 = metrics_t1.get("sentiment_signals", {}).get("ls_ratio_macro", ls_ratio_proto)
-            
+            ls_ratio_t1 = metrics_t1.get("sentiment_signals", {}).get("ls_ratio_macro")
+            if ls_ratio_t1 is None:
+                ls_ratio_t1 = ls_ratio_proto
+
             outcome = self.assembler.calculate_outcome(
                 klines=klines,
                 entry_price=dynamics_t0.get("current_price", 0),
                 strategy=session,
                 atr_macro_t0=float(atr_proto),
                 atr_macro_t1=float(atr_t1),
-                long_short_ratio_macro_t0=float(ls_ratio_proto),
-                long_short_ratio_macro_t1=float(ls_ratio_t1),
+                long_short_ratio_macro_t0=_as_float_or_none(ls_ratio_proto),
+                long_short_ratio_macro_t1=_as_float_or_none(ls_ratio_t1),
                 interval_hours=interval_forensic_hours,
                 volume_profile=metrics_t1.get("volume_profile", {}).get("profile_data", [])
             )

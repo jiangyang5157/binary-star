@@ -1253,15 +1253,16 @@ class SniperTrigger:
         best_evidence: Dict[str, Any] = {}
 
         # Path 1: LS extreme (retail positioning)
-        ls = curr['sentiment_signals'].get('ls_ratio_micro', 1.0)
+        ls_raw = curr['sentiment_signals'].get('ls_ratio_micro')
+        ls = float(ls_raw) if isinstance(ls_raw, (int, float)) else None
         cfg = self.regime_cfg['imbalance']
-        if ls > cfg['long_short_imbalance_ratio']:
+        if ls is not None and ls > cfg['long_short_imbalance_ratio']:
             strength = min((ls - 1.0) / (cfg['long_short_imbalance_ratio'] * 2), 1.0)
             if strength > best_strength:
                 best_direction = Direction.BEARISH
                 best_strength = strength
                 best_evidence = {'trigger': 'ls_long', 'ls_ratio': ls}
-        elif ls < cfg['short_heavy_imbalance_ratio']:
+        elif ls is not None and ls < cfg['short_heavy_imbalance_ratio']:
             strength = min((1.0 - ls) / ((1.0 - cfg['short_heavy_imbalance_ratio']) * 2), 1.0)
             if strength > best_strength:
                 best_direction = Direction.BULLISH
@@ -1487,10 +1488,12 @@ class SniperTrigger:
         parts.append(f"liq_hunt={'F:'+str(round(s.strength,2)) if s else 'R:no-cluster-in-range'}")
 
         # ── POSITIONING category ──
-        ls = metrics['sentiment_signals'].get('ls_ratio_micro', 1.0)
+        ls_raw = metrics['sentiment_signals'].get('ls_ratio_micro')
+        ls = float(ls_raw) if isinstance(ls_raw, (int, float)) else None
         funding = metrics['sentiment_signals'].get('funding_rate', 0.0)
         oi_delta = metrics['sentiment_signals'].get('oi_delta_micro', 0.0)
-        parts.append(f"ls={ls:.2f},fund={funding:.4f},oi_d={oi_delta:.4f}")
+        ls_disp = f"{ls:.2f}" if ls is not None else "n/a"
+        parts.append(f"ls={ls_disp},fund={funding:.4f},oi_d={oi_delta:.4f}")
 
         s = fired.get('positioning_extreme')
         ls_imb = self.regime_cfg['imbalance']['long_short_imbalance_ratio']

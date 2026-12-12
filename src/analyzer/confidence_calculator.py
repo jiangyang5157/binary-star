@@ -506,11 +506,13 @@ def _score_sentiment_risk(opinion: str, sentiment: dict,
                           regime_config, debate_history: list | None) -> float:
     """Score 0–7. Retail positioning and funding risk."""
     is_bullish = opinion == "BULLISH"
-    ls = float(sentiment.get("ls_ratio_micro", 1.0))
+    ls_raw = sentiment.get("ls_ratio_micro")
+    ls = float(ls_raw) if isinstance(ls_raw, (int, float)) else None
     funding = float(sentiment.get("funding_rate", 0.0))
 
-    long_imbalance = ls > regime_config.long_short_imbalance_ratio
-    short_imbalance = ls < regime_config.short_heavy_imbalance_ratio
+    # Missing LS data means "unknown", not "extreme short" — both flags stay False.
+    long_imbalance = ls is not None and ls > regime_config.long_short_imbalance_ratio
+    short_imbalance = ls is not None and ls < regime_config.short_heavy_imbalance_ratio
 
     # SQUEEZE HARDENING check
     if debate_history:

@@ -62,8 +62,8 @@ class AuditAssembler:
         strategy: Dict[str, Any],
         atr_macro_t0: float, 
         atr_macro_t1: float, 
-        long_short_ratio_macro_t0: float,
-        long_short_ratio_macro_t1: float,
+        long_short_ratio_macro_t0: Optional[float],
+        long_short_ratio_macro_t1: Optional[float],
         interval_hours: float,
         volume_profile: Optional[List[Dict[str, Any]]] = None
     ) -> Dict[str, Any]:
@@ -102,11 +102,18 @@ class AuditAssembler:
             "window_volatility_intensity_atr": round((max_price - min_price) / max_atr, 4) if max_atr > 0 else 0,
             "price_move_pct": round(((final_close - entry_price) / entry_price) * 100, 2)
         }
+        # ATR is the denominator of every forensic ratio. Record its absence so
+        # review() can report "indeterminate" instead of a misleading verdict.
+        market_forensics["atr_missing"] = max_atr <= 0
 
         # Regime Drift Analysis
         regime_forensics = {
             "volatility_drift_pct": round(((atr_macro_t1 - atr_macro_t0) / atr_macro_t0 * 100), 2) if atr_macro_t0 > 0 else 0,
-            "sentiment_drift": round(long_short_ratio_macro_t1 - long_short_ratio_macro_t0, 4)
+            "sentiment_drift": (
+                round(long_short_ratio_macro_t1 - long_short_ratio_macro_t0, 4)
+                if (long_short_ratio_macro_t0 is not None and long_short_ratio_macro_t1 is not None)
+                else None
+            ),
         }
 
         # Decision context extraction
@@ -305,8 +312,11 @@ class AuditAssembler:
             missed_opportunity_atr_threshold = self.config.missed_opportunity_atr_threshold
             
             is_justified = True
-            if not has_structural_data:
-                is_justified = True
+            atr_missing = bool(forensics.get("atr_missing", False))
+            if not has_structural_data or atr_missing:
+                # Cannot judge: either the structural map or the ATR denominator
+                # is absent. Do not grant the "smart surrender" bonus on no data.
+                is_justified = None
             elif move_intensity > missed_opportunity_atr_threshold:
                  is_justified = False
             
@@ -317,11 +327,16 @@ class AuditAssembler:
             forensic_verdict["is_catastrophic_miss"] = "N/A: Trade was filled; performance is evaluated via actual execution metrics."
         else:
             forensics = actual_outcome.get("market_forensics", {})
-            mfe_atr = forensics.get("max_favorable_runup_atr", 0)
-            # Threshold for catastrophe (ATR move instead of fixed %)
-            threshold = self.config.catastrophic_miss_atr_threshold
-            is_catastrophic = mfe_atr > threshold
-            forensic_verdict["is_catastrophic_miss"] = is_catastrophic
+            atr_missing = bool(forensics.get("atr_missing", False))
+            if atr_missing:
+                # No ATR denominator -> the MFE-in-ATR reading is meaningless.
+                forensic_verdict["is_catastrophic_miss"] = None
+            else:
+                mfe_atr = forensics.get("max_favorable_runup_atr", 0)
+                # Threshold for catastrophe (ATR move instead of fixed %)
+                threshold = self.config.catastrophic_miss_atr_threshold
+                is_catastrophic = mfe_atr > threshold
+                forensic_verdict["is_catastrophic_miss"] = is_catastrophic
 
         return {
             "forensic_verdict": forensic_verdict

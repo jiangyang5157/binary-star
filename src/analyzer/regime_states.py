@@ -72,7 +72,7 @@ def compute_shared_regime_states(
     observation: dict[str, Any],
     regime_config,  # RegimeConfig
 ) -> dict[str, bool]:
-    """Compute 12 shared market regime states from observation telemetry."""
+    """Compute the shared market regime states from observation telemetry."""
     metrics = observation.get("quantitative_metrics", {})
     price_dyn = metrics.get("price_dynamics", {})
     market_reg = metrics.get("market_regime", {})
@@ -83,26 +83,33 @@ def compute_shared_regime_states(
     trend = float(market_reg.get("trend_intensity", 0.0))
     vol_part = float(market_reg.get("volume_participation_ratio", 1.0))
     cvd = float(sentiment.get("cvd_intensity_ratio", 0.0))
-    ls_micro = float(sentiment.get("ls_ratio_micro", 1.0))
+    ls_raw = sentiment.get("ls_ratio_micro")
+    ls_micro = float(ls_raw) if isinstance(ls_raw, (int, float)) else None
     oi_delta = float(sentiment.get("oi_delta_micro", 0.0))
 
-    is_expanding = vol_exp_idx > regime_config.volatility_baseline_ratio
-    is_chaos = vol_exp_idx > regime_config.volatility_extreme_ratio
-    is_trend = abs(trend) >= regime_config.trend_intensity_threshold
-    is_trend_strong = abs(trend) > regime_config.trend_intensity_strong
+    # MarketRegimeAnalyzer returns a -1.0 sentinel for every regime value when
+    # there are not enough candles. squeeze_factor is a positive ratio by
+    # construction, so -1.0 unambiguously means "no regime data" — do not let
+    # the sentinel masquerade as an extreme trend/squeeze.
+    regime_available = squeeze != -1.0
+
+    is_expanding = regime_available and vol_exp_idx > regime_config.volatility_baseline_ratio
+    is_chaos = regime_available and vol_exp_idx > regime_config.volatility_extreme_ratio
+    is_trend = regime_available and abs(trend) >= regime_config.trend_intensity_threshold
+    is_trend_strong = regime_available and abs(trend) > regime_config.trend_intensity_strong
 
     return {
         "IS_EXPANDING": is_expanding,
         "IS_CHAOS": is_chaos,
-        "IS_SQUEEZING": squeeze < regime_config.squeeze_threshold,
+        "IS_SQUEEZING": regime_available and squeeze < regime_config.squeeze_threshold,
         "IS_TREND": is_trend,
         "IS_TREND_STRONG": is_trend_strong,
-        "HAS_VOLUME_SURGE": vol_part > regime_config.min_volume_participation_ratio,
+        "HAS_VOLUME_SURGE": regime_available and vol_part > regime_config.min_volume_participation_ratio,
         "HAS_CVD_MOMENTUM": abs(cvd) > regime_config.cvd_intensity_threshold,
         "HAS_BULL_FLOW": cvd > regime_config.cvd_intensity_threshold,
         "HAS_BEAR_FLOW": cvd < -regime_config.cvd_intensity_threshold,
-        "HAS_RETAIL_LONG_IMBALANCE": ls_micro > regime_config.long_short_imbalance_ratio,
-        "HAS_RETAIL_SHORT_IMBALANCE": ls_micro < regime_config.short_heavy_imbalance_ratio,
+        "HAS_RETAIL_LONG_IMBALANCE": ls_micro is not None and ls_micro > regime_config.long_short_imbalance_ratio,
+        "HAS_RETAIL_SHORT_IMBALANCE": ls_micro is not None and ls_micro < regime_config.short_heavy_imbalance_ratio,
         "HAS_ABSORPTION_RISK": (oi_delta < 0 and abs(cvd) > regime_config.cvd_intensity_extreme),
     }
 
@@ -258,8 +265,10 @@ def compute_critic_states(
                 closest_dist = dist
                 closest_node = node
         if closest_node and closest_node.get("type") == "LVN":
+            # vacuum_score = node_volume / max_volume, so LOWER means DEEPER vacuum.
+            # The old `>` comparison inverted the semantics and could never fire.
             vacuum = float(closest_node.get("vacuum_score", 0))
-            if vacuum > regime_config.vacuum_risk_score:
+            if vacuum < regime_config.vacuum_risk_score:
                 is_structural_trap = True
 
     # Anchor violation
@@ -347,7 +356,7 @@ def compute_evolver_states(
             "IS_CATASTROPHIC_UNFILLED_MISS": False,
             "fill_rate_pct": 0,
             "near_miss_rate": 0,
-            "mae_stress_distribution": {"PINPOINT": 0, "STANDARD": 0, "LUCK": 0, "FAILURE": 0},
+            "mae_stress_distribution": {"PINPOINT": 0, "STANDARD": 0, "LUCK": 0, "LOGIC_FAILURE": 0},
             "cowardice_tag_rate": 0,
             "time_calibration_report": empty_regimes,
         }
@@ -439,7 +448,7 @@ def compute_evolver_states(
     near_miss_rate = round(len(near_miss) / len(unfilled) * 100, 1) if unfilled else 0
 
     # mae_stress_distribution: counts per tier across filled trades only
-    distribution = {"PINPOINT": 0, "STANDARD": 0, "LUCK": 0, "FAILURE": 0}
+    distribution = {"PINPOINT": 0, "STANDARD": 0, "LUCK": 0, "LOGIC_FAILURE": 0}
     for r in audit_reports:
         if not r.get("market_outcome", {}).get("is_filled"):
             continue
