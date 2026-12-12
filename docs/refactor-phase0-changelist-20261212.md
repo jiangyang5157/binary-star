@@ -18,6 +18,10 @@
   4. `19071080` P0-4 死代码清理（部分）
 - **P0-4 有意保留**（非零引用，不强删）：`VolumeProfileAnalyzer.analyze()`（被集成测试引用）、`wick_skew_regime`（被测试断言）、`liq_legacy_*`（构造面大，留待后续清理）。
 - 行为验证（超越单测）：缺 LS → 两 imbalance 均 False；真实 0.0 → Short 仍 True；regime 哨兵 → 三状态均 False；深真空 LVN → trap True；`LOGIC_FAILURE` 正确计数；缺 POC/ATR → verdict None；NaN/Inf → confidence 0 且 math `blocking=True`。
+- **历史回放验证（2026-12-12）**：把 238 份生产 audit 的 observation/outcome 重新喂给新代码——
+  - **0 崩溃**（238/238）。
+  - 新旧 `forensic_verdict` 差异 **0 条**：证明在正常（有 LS、非哨兵、POC/ATR 齐全）数据上，P0-1 不改变任何语义，修复只落在缺失/异常边界。
+  - 历史状态触发计数：`IS_SQUEEZING` 23、`IS_TREND_STRONG` 117、`HAS_RETAIL_SHORT_IMBALANCE` 27（均为旧数据里真实存在的数值，未因 None 语义而误伤）。
 
 ---
 
