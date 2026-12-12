@@ -40,6 +40,8 @@ def _get_prompt_path(module: str) -> Path | None:
 
     if module == "binary_star":
         rel = cfg.get("binary_star", {}).get("system_instruction", "")
+    elif module == "classifier":
+        rel = "config/prompts/classifier.md"
     else:
         rel = cfg.get("llm", {}).get("agents", {}).get(module, {}).get("role_prompt", "")
 
@@ -120,14 +122,14 @@ async def get_prompt(module: str) -> dict:
     """Read a prompt template by module name.
 
     Args:
-        module: One of 'session', 'critic', 'binary_star', 'evolver'
+        module: One of 'session', 'critic', 'binary_star', 'evolver', 'classifier'
 
     Returns the raw markdown prompt text.
     """
-    if module not in ("session", "critic", "binary_star", "evolver"):
+    if module not in ("session", "critic", "binary_star", "evolver", "classifier"):
         return {
             "error": f"unknown module '{module}'",
-            "available_modules": ["session", "critic", "binary_star", "evolver"],
+            "available_modules": ["session", "critic", "binary_star", "evolver", "classifier"],
         }
 
     path = _get_prompt_path(module)

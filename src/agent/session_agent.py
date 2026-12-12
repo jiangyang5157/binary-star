@@ -25,9 +25,14 @@ from src.analyzer.regime_states import (
     _format_states,
 )
 from src.utils.json_utils import compact_json
+from src.analyzer.geometry_builder import DIRECTIONAL_TEMPLATES
 
 # Initialize session-specific logger
 logger = setup_logger(__name__, propagate=True)
+
+CLASSIFIER_PROMPT_PATH = os.path.join(
+    resolve_project_root(), "config", "prompts", "classifier.md",
+)
 
 @dataclass(frozen=True, kw_only=True)
 class SessionConfig(AgentConfig):
@@ -187,5 +192,62 @@ class SessionAgent(BaseAgent):
         }
 
         return self._prepare_prompt(self.config.instruction_path, **context)
+
+    def classify(
+        self,
+        observation: Optional[Dict[str, Any]],
+        symbol: str,
+        visual_text: Optional[str] = None,
+        system_instruction: Optional[str] = None,
+        observation_json: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Phase 1 classifier: pick a discrete (direction, template) stance.
+
+        The LLM is never asked for prices. Geometry is derived deterministically
+        by ``geometry_builder`` from this stance. The returned dict is always
+        normalised to a valid enum so a malformed response cannot leak through.
+        """
+        logger.info(f"[{symbol}] classifier stance")
+        if not observation_json:
+            if not observation:
+                raise ValueError("Classifier: stance requested without market telemetry.")
+            observation_json = compact_json(observation)
+
+        regime_states = compute_shared_regime_states(observation, self.config.regime)
+        context = {
+            "observation_json": observation_json,
+            "precomputed_regime_states": _format_states(regime_states),
+            "strategy_intent": self.config.strategy_intent,
+        }
+        prompt = self._prepare_prompt(CLASSIFIER_PROMPT_PATH, **context)
+        if visual_text:
+            prompt = prompt + "\n\n" + visual_text
+
+        result = self._execute_ai_cycle(
+            payload=[prompt],
+            temperature=0.0,
+            agent_name="Session_Classifier",
+            tools=None,
+            system_instruction=system_instruction,
+        )
+
+        direction = str(result.get("direction", "NEUTRAL") or "NEUTRAL").strip().upper()
+        if direction not in ("BULLISH", "BEARISH", "NEUTRAL"):
+            logger.warning(
+                "[%s] invalid classifier direction %r -> NEUTRAL", symbol, direction,
+            )
+            direction = "NEUTRAL"
+        template = str(result.get("template", "none") or "none").strip().lower()
+        if template not in DIRECTIONAL_TEMPLATES:
+            template = "none"
+        if direction == "NEUTRAL":
+            template = "none"
+
+        return {
+            "direction": direction,
+            "template": template,
+            "thesis": str(result.get("thesis", ""))[:500],
+            "raw": result,
+        }
 
 

@@ -7,9 +7,10 @@ from src.infrastructure.ai_client import VisualPart, VisualMode
 from src.analyzer.market_observer import MarketObserver, MarketObserverConfig
 from src.analyzer.math_fact_checker import MathFactChecker
 from src.analyzer.confidence_calculator import compute_confidence
-from src.agent.debate_loop import DebateLoop
 from src.agent.session_agent import SessionAgent, SessionConfig
-from src.agent.critic_agent import CriticAgent, CriticConfig
+from src.agent.critic_agent import CriticConfig
+from src.analyzer.geometry_builder import build_geometry
+from src.analyzer.veto_chain import apply_vetoes
 from src.infrastructure.ai_factory import AIFactory
 from src.utils.math_utils import MathTools
 from src.infrastructure.exchange.base_client import AbstractExchangeClient
@@ -253,19 +254,12 @@ class BinaryStarOrchestrator:
             retry_multiplier=self.retry_multiplier,
             retry_min=self.retry_min, retry_max=self.retry_max,
         )
-        self.critic_agent = CriticAgent(
-            config=self.critic_config, ai_client=self.client,
-            api_timeout=self.api_timeout, retry_count=self.retry_count,
-            retry_multiplier=self.retry_multiplier,
-            retry_min=self.retry_min, retry_max=self.retry_max,
-        )
 
         # ── 5. Congestion control & caching ─────────────────────────
         llm_cfg = self.global_config['llm']
         pacing_seconds = float(llm_cfg.get('api_pacing_seconds', 0.0))
         self.congestion_controller = CongestionController(pacing_seconds)
         self.session_agent.congestion_controller = self.congestion_controller
-        self.critic_agent.congestion_controller = self.congestion_controller
 
         self.macro_interval = self.obs_config.macro_context.time_interval
         self.math_checker = MathFactChecker(
@@ -277,9 +271,11 @@ class BinaryStarOrchestrator:
 
     def execute_flow(self, observation: Dict[str, Any], symbol: str,
                      progress_callback=None) -> Dict[str, Any]:
-        """Executes a complete adversarial reasoning cycle (Binary Star Flow).
+        """Execute one Phase-1 cycle: classify -> deterministic geometry -> veto.
 
-        Phases: regime benchmarks -> cache setup -> debate -> finalize -> sanitize -> package.
+        The LLM only picks (direction, template); geometry and the veto decision
+        are computed in Python. Phases: benchmarks -> cache setup -> classify
+        -> geometry -> veto -> package.
 
         Args:
             progress_callback: Optional fn(stage, activity, stage_label=..., status=...)
@@ -297,73 +293,59 @@ class BinaryStarOrchestrator:
 
         visual_parts, visual_text = self._load_visual_assets(observation)
 
-        tool_declarations = MathTools.get_tool_declarations()
-
         if visual_text:
-            # Split into macro/micro segments for observability
             segments = visual_text.split('VISUAL_CONTEXT: ')
             macro_len = len(segments[1]) if len(segments) > 1 else 0
             micro_len = len(segments[2]) if len(segments) > 2 else 0
-            est_tokens = len(visual_text) // 3  # rough: ~3 chars/token for English
+            est_tokens = len(visual_text) // 3
             text_info = f"macro={macro_len}c micro={micro_len}c ~{est_tokens} tokens"
         else:
             text_info = "none"
-
         logger.info(
             "[%s] visual assets loaded | mode=%s | images=%d | text=%s",
-            symbol, self._visual_mode.value,
-            len(visual_parts),
-            text_info,
+            symbol, self._visual_mode.value, len(visual_parts), text_info,
         )
 
-        # Session begin — adapter manages cache internally
         logger.info(
-            "[%s] session begin | model=%s | visual_parts=%d | tools=%d",
-            symbol, self.shared_model, len(visual_parts), len(tool_declarations),
+            "[%s] session begin | model=%s | visual_parts=%d",
+            symbol, self.shared_model, len(visual_parts),
         )
         self.client.begin_session(
             system_instruction=self.shared_instruction,
-            tools=tool_declarations,
+            tools=None,
             visual_parts=visual_parts,
             model=self.shared_model,
         )
 
         try:
-            # Debate Loop
-
-            self.debate_loop = DebateLoop(
-                session_agent=self.session_agent,
-                critic_agent=self.critic_agent,
-                math_checker=self.math_checker,
-                max_rounds=self.max_rounds,
-                tools=tool_declarations,
-                visual_text=visual_text,
-                shared_instruction=self.shared_instruction,
-                session_config=self.session_config,
-                critic_config=self.critic_config,
-            )
-            debate_result = self.debate_loop.run(observation, symbol,
-                                                   progress_callback=progress_callback,
-                                                   observation_json=observation_json)
-
-            # Finalize
             if progress_callback:
-                progress_callback(stage=4, activity="Synthesizing final decision…")
-
-            final_decision = self._finalize_and_sanitize(
-                debate_result, observation, symbol,
-                tools=tool_declarations,
+                progress_callback(stage=3, activity="Classifying market stance…")
+            classification = self.session_agent.classify(
+                observation=observation, symbol=symbol,
                 visual_text=visual_text,
-                progress_callback=progress_callback,
+                system_instruction=self.shared_instruction,
                 observation_json=observation_json,
             )
+            logger.info(
+                "[%s] stance | direction=%s template=%s | thesis=%s",
+                symbol, classification["direction"], classification["template"],
+                classification["thesis"][:160],
+            )
+            if progress_callback:
+                progress_callback(
+                    stage=4,
+                    activity=f"Stance: {classification['direction']} / {classification['template']}",
+                )
 
-            # Package
+            final_decision, debate_entry = self._assemble_decision(
+                classification, observation, symbol,
+            )
+
             project_root = resolve_project_root()
             config_path = os.path.join(project_root, 'config', 'strategy_config.yaml')
             return {
                 "final_decision": final_decision,
-                "debate_history": debate_result["debate_history"],
+                "debate_history": [debate_entry],
                 "observation": observation,
                 "metadata": {
                     "config_snapshot": self.config,
@@ -371,11 +353,10 @@ class BinaryStarOrchestrator:
                         "project_version": get_project_version(),
                         "git_commit": get_git_commit(),
                         "session_hash": get_file_hash(self.session_agent.config.instruction_path),
-                        "critic_hash": get_file_hash(self.critic_agent.config.instruction_path),
                         "binary_star_hash": get_file_hash(self.bs_instruction_path),
-                        "config_hash": get_file_hash(config_path)
-                    }
-                }
+                        "config_hash": get_file_hash(config_path),
+                    },
+                },
             }
 
         except Exception as e:
@@ -384,6 +365,81 @@ class BinaryStarOrchestrator:
         finally:
             logger.info("[%s] session released", symbol)
             self.client.end_session()
+
+    def _assemble_decision(self, classification, observation, symbol):
+        """Turn a discrete stance into a final decision via deterministic geometry + veto."""
+        direction = str(classification.get("direction", "NEUTRAL")).upper()
+        template = str(classification.get("template", "none")).lower()
+        thesis = str(classification.get("thesis", "")).strip()
+
+        def _neutral(reason: str, layer: str):
+            decision = {
+                "opinion": "NEUTRAL",
+                "confidence_score": 0,
+                "tactical_parameters": {},
+                "reasoning_chain": f"{thesis} [vetoed: {layer} {reason}]".strip(),
+                "critic_impact": f"deterministic veto chain: {layer} - {reason}",
+            }
+            critic = {
+                "veto_level": "TERMINAL",
+                "invalidations": [f"[{layer}] {reason}"],
+                "audit_evidence": reason,
+                "critic_summary": f"{layer}: {reason}",
+            }
+            return decision, {"round": 1, "plan": decision, "critic": critic, "math_fact_check": {}}
+
+        if direction == "NEUTRAL" or template == "none":
+            return _neutral("classifier returned NEUTRAL", "CLASSIFIER")
+
+        geom_res = build_geometry(
+            direction, template, observation,
+            self.session_config.regime, self.session_config.risk,
+        )
+        veto = apply_vetoes(
+            direction, template, geom_res.geometry, observation,
+            self.session_config.regime, self.session_config.risk,
+        )
+        if not veto.passed:
+            return _neutral(veto.reason, veto.layer)
+        if geom_res.geometry is None:
+            return _neutral(geom_res.reason, "GEOMETRY")
+
+        g = geom_res.geometry
+        dynamics = observation.get("quantitative_metrics", {}).get("price_dynamics", {}) or {}
+        plan = {
+            "opinion": direction,
+            "tactical_parameters": {
+                "current_price": float(dynamics.get("current_price", 0) or 0),
+                "entry": g.entry,
+                "take_profit": g.take_profit,
+                "stop_loss": g.stop_loss,
+                "rr_ratio": g.rr_ratio,
+            },
+            "reasoning_chain": thesis or f"{template}: {g.reference}",
+            "critic_impact": f"deterministic veto chain passed ({g.reference})",
+        }
+
+        mfc = self.math_checker.verify(plan, observation)
+        if mfc.get("status") == "VERIFIED":
+            holding_v = mfc.get("holding_time_verification", {})
+            if holding_v:
+                plan["tactical_parameters"]["projected_holding_hours"] = holding_v.get("projected_holding_hours", 0)
+                plan["tactical_parameters"]["projected_waiting_hours"] = holding_v.get("projected_waiting_hours", 0)
+            rr_v = mfc.get("rr_verification", {})
+            if rr_v and "rr_ratio" in rr_v:
+                plan["tactical_parameters"]["rr_ratio"] = rr_v["rr_ratio"]
+        plan["confidence_score"] = compute_confidence(
+            plan, observation, mfc, [],
+            self.critic_config.regime, self.critic_config.risk,
+        )
+
+        critic = {
+            "veto_level": "PASS",
+            "invalidations": [],
+            "audit_evidence": f"{g.reference}; rr={g.rr_ratio}",
+            "critic_summary": "deterministic veto chain passed",
+        }
+        return plan, {"round": 1, "plan": plan, "critic": critic, "math_fact_check": mfc}
 
     # ── Private helper methods ──────────────────────────────────────────────
 
@@ -428,117 +484,6 @@ class BinaryStarOrchestrator:
             logger.info(f"[{self.symbol}] regime benchmarks | hold={unit_atr_holding_hours}h/ATR | wait={unit_atr_waiting_hours}h/ATR")
         except Exception as e:
             logger.warning(f"failed to inject regime benchmarks | error={e}")
-
-    def _finalize_and_sanitize(self, debate_result: dict, observation: dict,
-                               symbol: str,
-                               tools: list,
-                               visual_text: str | None,
-                               progress_callback=None,
-                               observation_json: str | None = None) -> dict:
-        """Run final synthesis (if needed) and sanitize the decision against math truth."""
-        last_plan = debate_result["final_decision"]
-        debate_history = debate_result["debate_history"]
-        early_exit = debate_result["early_exit"]
-
-        # Decision Finalization
-        if early_exit:
-            logger.info(f"[{symbol}] using early-exit plan as final decision")
-            final_decision = last_plan
-        else:
-            # Check if Critic's final verdict is TERMINAL — abort to NEUTRAL
-            last_history = debate_history[-1] if debate_history else {}
-            last_critic = last_history.get("critic", {}) if isinstance(last_history, dict) else {}
-            last_veto = (last_critic.get("veto_level") or "").upper()
-            if last_veto == "TERMINAL":
-                # Build veto trajectory from all rounds
-                veto_trail = []
-                for entry in debate_history:
-                    r = entry.get("round", "?")
-                    v = entry.get("critic", {}).get("veto_level", "?")
-                    veto_trail.append(f"R{r} {v}")
-                trail_str = " → ".join(veto_trail)
-
-                # Extract the last Critic's invalidation tags
-                invalids = last_critic.get("invalidations") or []
-                inval_tags = ", ".join(
-                    inv.split(" - ")[0] if " - " in str(inv) else str(inv)
-                    for inv in invalids
-                )
-
-                logger.warning(
-                    f"[{symbol}] TERMINAL persisted at max_rounds → forcing NEUTRAL | "
-                    f"veto_trail={trail_str} | invalids={inval_tags}"
-                )
-                final_decision = {
-                    "opinion": "NEUTRAL",
-                    "confidence_score": 0,
-                    "tactical_parameters": {},
-                    "reasoning_chain": (
-                        f"**FORCED NEUTRAL** — Critic TERMINAL persisted at max_rounds.\n\n"
-                        f"**Veto trail**: {trail_str}\n"
-                        f"**Root causes**: {inval_tags or 'N/A'}\n\n"
-                        f"Debate aborted. No structurally valid trade could be synthesized."
-                    ),
-                    "critic_impact": "Debate aborted — Critic TERMINAL persisted at max_rounds; forced NEUTRAL before Session_Synthesis could respond.",
-                }
-            else:
-                logger.info(f"[{symbol}] finalizing consensus decision")
-                final_decision = self.session_agent.execute_session_cycle(
-                    observation=observation,
-                    symbol=symbol,
-                    temperature=self.critic_config.model_temperature,
-                    agent_name="Session_Synthesis",
-                    tools=tools,
-                    debate_history=self.debate_loop._compress_debate_history(debate_history),
-                    visual_text=visual_text,
-                    system_instruction=self.shared_instruction,
-                    observation_json=observation_json,
-                )
-
-        # Physical Parameter Sanitization (skip NEUTRAL — no trade params to verify)
-        if final_decision.get("opinion") == "NEUTRAL":
-            final_decision["confidence_score"] = 0
-            return final_decision
-
-        final_math = self.math_checker.verify(final_decision, observation)
-
-        # Deterministic enforcement: a plan whose geometry cannot be verified
-        # (non-finite / missing prices, or a failed audit) is NOT tradeable.
-        # Do not hand it to the confidence scorer or let it reach the executor.
-        if final_math.get("blocking"):
-            logger.warning(
-                "[%s] math verification blocking -> forced NEUTRAL | status=%s | reason=%s",
-                symbol, final_math.get("status"),
-                final_math.get("reason") or final_math.get("details"),
-            )
-            final_decision["opinion"] = "NEUTRAL"
-            final_decision["confidence_score"] = 0
-            final_decision["tactical_parameters"] = {}
-            return final_decision
-
-        if final_math.get("status") == "VERIFIED":
-            tactical = final_decision.get("tactical_parameters", {})
-            holding_v = final_math.get("holding_time_verification", {})
-            if holding_v:
-                tactical["projected_holding_hours"] = holding_v.get("projected_holding_hours", 0)
-                tactical["projected_waiting_hours"] = holding_v.get("projected_waiting_hours", 0)
-            rr_v = final_math.get("rr_verification", {})
-            if rr_v and "rr_ratio" in rr_v:
-                tactical["rr_ratio"] = rr_v["rr_ratio"]
-
-        # Replace LLM-generated confidence_score with Python-computed value
-        final_decision["confidence_score"] = compute_confidence(
-            final_decision, observation, final_math,
-            debate_history,
-            self.critic_config.regime,
-            self.critic_config.risk,
-        )
-
-        logger.info(f"[{symbol}] final decision sanitized")
-
-        return final_decision
-
-
 
     def _load_visual_assets(self, observation: Dict[str, Any]) -> tuple[List[VisualPart], str | None]:
         """Load visual assets based on provider visual mode."""
