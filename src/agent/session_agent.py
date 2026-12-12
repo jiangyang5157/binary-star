@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional
 
 from src.infrastructure.ai_client import AbstractAIClient
 from src.agent.base_agent import BaseAgent, AgentConfig
-from src.config.sub_configs import RegimeConfig, TemporalConfig, RiskConfig, AuditConfig, VisualConfig
+from src.config.sub_configs import RegimeConfig, TemporalConfig, RiskConfig
 from src.utils.path_utils import resolve_project_root
 from src.utils.logger_utils import setup_logger
 from src.utils.rate_limiter import CongestionController
@@ -42,11 +42,7 @@ class SessionConfig(AgentConfig):
     regime: RegimeConfig
     temporal: TemporalConfig
     risk: RiskConfig
-    audit: AuditConfig
-    visual: VisualConfig
     strategy_intent: str
-    macro_interval: str
-    micro_interval: str
     instruction_literal: Optional[str] = None
 
     @classmethod
@@ -54,12 +50,10 @@ class SessionConfig(AgentConfig):
         """Factory method to assemble a SessionConfig from the global YAML structure."""
         from src.config.loader import (
             load_regime_config, load_temporal_config, load_risk_config,
-            load_audit_config, load_visual_config,
         )
         llm_cfg = cfg["llm"]
         provider = llm_cfg.get("active_provider", "gemini").lower()
         provider_cfg = llm_cfg.get(provider, {})
-        sampling = cfg["analysis_window"]
         agent_cfg = cfg["llm"]["agents"]["session"]
 
         return cls(
@@ -71,11 +65,7 @@ class SessionConfig(AgentConfig):
             regime=load_regime_config(cfg),
             temporal=load_temporal_config(cfg),
             risk=load_risk_config(cfg),
-            audit=load_audit_config(cfg),
-            visual=load_visual_config(cfg),
             strategy_intent=str(cfg.get("strategy_intent", "")),
-            macro_interval=str(sampling["macro_context"]["time_interval"]),
-            micro_interval=str(sampling["micro_context"]["time_interval"]),
             instruction_literal=instruction_literal,
         )
 

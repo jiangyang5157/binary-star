@@ -57,64 +57,6 @@ def build_physics_config(session_config, critic_config) -> RegimePhysicsConfig:
 
 
 
-def get_tool_declarations() -> list[dict]:
-    """Return LLM function-calling schemas for the supported tools.
-
-    Co-located with implementations so parameter changes stay in sync.
-    """
-    return [
-        {
-            "name": "calculate_trade_geometry",
-            "description": "Validates a trade geometry: RR ratio, ATR-standardised distances, entry offset, and SL proximity to structural anchors. Returns errors for invalid inputs (zero/negative prices, NaN, zero ATR).",
-            "parameters": {
-                "type": "OBJECT",
-                "properties": {
-                    "current_price": {
-                        "type": "NUMBER",
-                        "minimum": 0,
-                        "description": "Current market price. Must be positive."
-                    },
-                    "entry": {
-                        "type": "NUMBER",
-                        "minimum": 0,
-                        "description": "Proposed entry price. Must be positive."
-                    },
-                    "take_profit": {
-                        "type": "NUMBER",
-                        "minimum": 0,
-                        "description": "Take-profit target. Must be positive."
-                    },
-                    "stop_loss": {
-                        "type": "NUMBER",
-                        "minimum": 0,
-                        "description": "Stop-loss price. Must be positive."
-                    },
-                    "atr": {
-                        "type": "NUMBER",
-                        "minimum": 0,
-                        "description": "Average True Range — measures market volatility in price terms. Must be positive."
-                    },
-                    "poc": {
-                        "type": "NUMBER",
-                        "minimum": 0,
-                        "description": "Point of Control — price level with highest traded volume. Must be positive. Optional."
-                    },
-                    "vah": {
-                        "type": "NUMBER",
-                        "minimum": 0,
-                        "description": "Value Area High — upper boundary of the value zone. Must be positive.Optional."
-                    },
-                    "val": {
-                        "type": "NUMBER",
-                        "minimum": 0,
-                        "description": "Value Area Low — lower boundary of the value zone. Must be positive. Optional."
-                    },
-                },
-                "required": ["current_price", "entry", "take_profit", "stop_loss", "atr"],
-            },
-        },
-    ]
-
 def calculate_risk_reward(
     entry: float,
     take_profit: float,
@@ -238,46 +180,6 @@ def calculate_structural_proximity(
     except Exception as e:
         logger.error(f"structural proximity failed | error={e}")
         return {"error": str(e)}
-
-def calculate_trade_geometry(
-    current_price: float,
-    entry: float,
-    take_profit: float,
-    stop_loss: float,
-    atr: float,
-    poc: float | None = None,
-    vah: float | None = None,
-    val: float | None = None,
-) -> dict:
-    """Combined trade geometry verification: RR + ATR metrics + structural proximity.
-
-    Batch-verifies all three dimensions with a single call to reduce
-    LLM tool-call round trips.
-    """
-    rr = calculate_risk_reward(entry, take_profit, stop_loss)
-    atr_met = calculate_atr_metrics(current_price, entry, stop_loss, take_profit, atr)
-    prox = calculate_structural_proximity(stop_loss, atr, poc, vah, val)
-
-    # If any sub-function returned an error, propagate the first one found
-    for sub_result in (rr, atr_met, prox):
-        if "error" in sub_result:
-            return {"error": sub_result["error"]}
-
-    result = {
-        "rr_ratio": rr.get("rr_ratio"),
-        "profit_distance": rr.get("profit_distance"),
-        "risk_distance": rr.get("risk_distance"),
-        "entry_to_sl_atr": atr_met.get("entry_to_sl_atr"),
-        "entry_to_tp_atr": atr_met.get("entry_to_tp_atr"),
-        "sl_to_poc_atr": prox.get("sl_to_poc_atr"),
-        "sl_to_vah_atr": prox.get("sl_to_vah_atr"),
-        "sl_to_val_atr": prox.get("sl_to_val_atr"),
-    }
-    eca = atr_met.get("entry_to_current_atr")
-    if eca is not None:
-        result["entry_to_current_atr"] = eca
-    return result
-
 
 def get_regime_scalars(
     trend_intensity: float,
@@ -476,11 +378,9 @@ def calculate_liquidity_slippage(
 
 # Functions that were methods on the old MathTools class
 _MATH_TOOLS_FUNCTIONS = [
-    get_tool_declarations,
     calculate_risk_reward,
     calculate_atr_metrics,
     calculate_structural_proximity,
-    calculate_trade_geometry,
     get_regime_scalars,
     project_holding_time,
     calculate_mae_stress,

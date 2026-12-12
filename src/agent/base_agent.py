@@ -4,7 +4,7 @@ from typing import Any
 from tenacity import Retrying, RetryError, stop_after_attempt, wait_exponential, retry_if_exception
 from dataclasses import dataclass
 
-from src.infrastructure.ai_client import AbstractAIClient, AIResponse, ToolCall, UsageMetadata
+from src.infrastructure.ai_client import AbstractAIClient, AIResponse
 from src.utils.pipeline_utils import read_prompt_template, safe_format
 from src.utils.json_utils import extract_json_from_text
 from src.utils.logger_utils import setup_logger
@@ -13,7 +13,6 @@ from src.utils.exceptions import (
     AgentInferenceError,
     EmptyModelResponseError,
     MalformedJSONError,
-    MaxIterationsError,
     AIProviderError,
 )
 
@@ -165,60 +164,6 @@ class BaseAgent:
             )
         return response
 
-    @staticmethod
-    def _extract_simulated_tool_calls(parsed: dict) -> list[ToolCall]:
-        """Detect models that describe function calls in text instead of native tool_calls.
-
-        Two formats observed (e.g. DeepSeek v4 pro):
-          A) {tool, parameters}              — single simulated call
-          B) {tool_calls: [{name, arguments}]} — batch simulated calls
-        """
-        simulated: list[ToolCall] = []
-        if "tool" in parsed and "parameters" in parsed:
-            simulated.append(ToolCall(
-                name=parsed["tool"],
-                args=parsed.get("parameters", {}),
-            ))
-        elif isinstance(parsed.get("tool_calls"), list):
-            for tc in parsed["tool_calls"]:
-                if isinstance(tc, dict) and "name" in tc:
-                    simulated.append(ToolCall(
-                        name=tc["name"],
-                        args=tc.get("arguments", tc.get("args", {})),
-                    ))
-        return simulated
-
-    def _dispatch_tool_calls_to_contents(
-        self,
-        contents: list[Any],
-        tool_calls: list[ToolCall],
-        next_tc_id: int,
-        reasoning_content: str | None = None,
-    ) -> int:
-        """Dispatch tool calls, append model+tool messages to contents. Returns new next_tc_id."""
-        tc_entries = []
-        for tc in tool_calls:
-            tc_entries.append({
-                "id": f"call_{next_tc_id}", "name": tc.name, "args": tc.args,
-            })
-            next_tc_id += 1
-        model_msg: dict = {"role": "model", "tool_calls": tc_entries}
-        if reasoning_content:
-            model_msg["reasoning_content"] = reasoning_content
-        contents.append(model_msg)
-
-        tool_names = [tc.name for tc in tool_calls]
-        logger.info("dispatching tools | tools=%s", ",".join(tool_names))
-
-        tool_responses = []
-        for entry, tc in zip(tc_entries, tool_calls):
-            result = self._dispatch_tool_call(tc)
-            tool_responses.append({
-                "id": entry["id"], "name": tc.name, "result": result,
-            })
-        contents.append({"role": "user", "tool_responses": tool_responses})
-        return next_tc_id
-
     def _execute_ai_cycle(
         self,
         payload: str | list[Any],
@@ -234,49 +179,16 @@ class BaseAgent:
         try:
             temp = temperature if temperature is not None else self.temperature
             contents: list[Any] = payload if isinstance(payload, list) else [payload]
-            iteration = 0
-            next_tc_id = 0
 
-            while iteration < self.max_tool_iterations:
-                iteration += 1
+            response = self._call_ai_provider(
+                contents, temp, agent_name, tools, system_instruction,
+            )
 
-                response = self._call_ai_provider(
-                    contents, temp, agent_name,
-                    tools, system_instruction,
-                )
+            if not response.text or not response.text.strip():
+                logger.error("%s returned empty response", agent_name)
+                raise EmptyModelResponseError(agent_name=agent_name)
 
-                if not response.text and not response.tool_calls:
-                    logger.error("%s returned empty response", agent_name)
-                    raise EmptyModelResponseError(agent_name=agent_name)
-
-                # No tool calls → termination (check for simulated calls first)
-                if not response.tool_calls:
-                    if not response.text.strip():
-                        logger.error("%s returned empty text", agent_name)
-                        raise EmptyModelResponseError(agent_name=agent_name)
-
-                    parsed = self._parse_and_validate_response(response.text, agent_name)
-                    simulated = self._extract_simulated_tool_calls(parsed)
-
-                    if simulated and "opinion" not in parsed:
-                        logger.info(
-                            "%s simulated %d tool call(s) — dispatching",
-                            agent_name, len(simulated),
-                        )
-                        next_tc_id = self._dispatch_tool_calls_to_contents(
-                            contents, simulated, next_tc_id, response.reasoning_content,
-                        )
-                        continue
-
-                    return parsed
-
-                # Real tool calls → dispatch, append results, loop
-                next_tc_id = self._dispatch_tool_calls_to_contents(
-                    contents, response.tool_calls, next_tc_id, response.reasoning_content,
-                )
-
-            logger.error("%s: max iterations (%d)", agent_name, self.max_tool_iterations)
-            raise MaxIterationsError(agent_name=agent_name)
+            return self._parse_and_validate_response(response.text, agent_name)
 
         except AgentInferenceError:
             raise
@@ -319,59 +231,3 @@ class BaseAgent:
                 raise MalformedJSONError(raw_text=text, agent_name=agent_name)
             parsed["opinion"] = opinion
         return parsed
-
-    def _dispatch_tool_call(self, tc: ToolCall) -> Any:
-        """Dynamically dispatches a tool-call to the local agent instance.
-
-        Args:
-            tc: ToolCall specification (name + args).
-
-        Returns:
-            The execution result or error string.
-        """
-        import inspect
-        name = tc.name
-        args = tc.args or {}
-        try:
-            if hasattr(self, name):
-                method = getattr(self, name)
-                # Filter args to only those the method actually accepts —
-                # models sometimes pass extra context fields (opinion, atr_macro, etc.)
-                sig = inspect.signature(method)
-                valid_params = set(sig.parameters.keys())
-                filtered = {k: v for k, v in args.items() if k in valid_params}
-                dropped = set(args.keys()) - valid_params
-                if dropped:
-                    logger.debug(
-                        "dropped extra tool args for '%s' | args=%s",
-                        name, sorted(dropped),
-                    )
-                return method(**filtered)
-            else:
-                logger.error("tool not found | tool=%s", name)
-                return f"Error: Tool '{name}' missing."
-        except Exception as e:
-            logger.error("tool error | tool=%s | error=%s", name, e)
-            return f"Tool Error: {str(e)}"
-
-    # --- Tool Delegates (Function Calling Interfaces) ---
-
-    def calculate_risk_reward(self, entry: float, take_profit: float, stop_loss: float) -> dict[str, Any]:
-        """[TOOL] Calculates the Risk-Reward (RR) ratio for a trade geometry."""
-        from src.utils.math_utils import MathTools
-        return MathTools.calculate_risk_reward(entry, take_profit, stop_loss)
-
-    def calculate_atr_metrics(self, current_price: float | None, entry: float, stop_loss: float, take_profit: float, atr: float) -> dict[str, Any]:
-        """[TOOL] Standardizes trade distances using ATR (Average True Range)."""
-        from src.utils.math_utils import MathTools
-        return MathTools.calculate_atr_metrics(current_price, entry, stop_loss, take_profit, atr)
-
-    def calculate_structural_proximity(self, stop_loss: float, atr: float, poc: float | None = None, vah: float | None = None, val: float | None = None) -> dict[str, Any]:
-        """[TOOL] Calculates stop-loss distance to structural anchors (POC/VAH/VAL) in ATR units."""
-        from src.utils.math_utils import MathTools
-        return MathTools.calculate_structural_proximity(stop_loss, atr, poc, vah, val)
-
-    def calculate_trade_geometry(self, current_price: float, entry: float, take_profit: float, stop_loss: float, atr: float, poc: float | None = None, vah: float | None = None, val: float | None = None) -> dict[str, Any]:
-        """[TOOL] Combined trade geometry — RR, ATR metrics, and structural proximity in one call."""
-        from src.utils.math_utils import MathTools
-        return MathTools.calculate_trade_geometry(current_price, entry, take_profit, stop_loss, atr, poc, vah, val)
