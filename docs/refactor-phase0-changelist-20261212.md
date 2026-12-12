@@ -1,11 +1,23 @@
 # Phase 0 精确改动清单（止血 · 零交易行为变化）
 
 - **日期**：2026-12-12
-- **状态**：方案级清单，**尚未改动任何源码**。逐条经 operator 确认后实施。
+- **状态**：**已实施完成**（operator 于 2026-12-12 确认「开工 Phase 0」）。
 - **目标**：消灭确定性层错误、收敛状态计算、把 math check 变成硬执法。**不改变任何交易行为**。
 - **前置文档**：[refactor-stability-plan-20261212.md](refactor-stability-plan-20261212.md)
 
 > 说明：以下 file:line 均按当前工作区核实。每条含「现状 → 目标 → 验证」。
+
+## 执行结果（2026-12-12）
+
+- 基线（改前）：`569 passed`；改后：`577 passed`（净增 9 条 P0 回归测试、净删 1 条随死代码移除的旧测试）。
+- 回滚锚点：git tag `p0-pre`（改前状态）。
+- 提交（按实施顺序）：
+  1. `509f66d9` P0-2 单一真相源
+  2. `6dd4977b` P0-1 六个炸弹
+  3. `bd965dea` P0-3 math 硬执法 + 9 条回归测试
+  4. `19071080` P0-4 死代码清理（部分）
+- **P0-4 有意保留**（非零引用，不强删）：`VolumeProfileAnalyzer.analyze()`（被集成测试引用）、`wick_skew_regime`（被测试断言）、`liq_legacy_*`（构造面大，留待后续清理）。
+- 行为验证（超越单测）：缺 LS → 两 imbalance 均 False；真实 0.0 → Short 仍 True；regime 哨兵 → 三状态均 False；深真空 LVN → trap True；`LOGIC_FAILURE` 正确计数；缺 POC/ATR → verdict None；NaN/Inf → confidence 0 且 math `blocking=True`。
 
 ---
 
