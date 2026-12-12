@@ -41,7 +41,7 @@ Respond with RAW JSON only:
 ```json
 {{
   "direction": "BULLISH | BEARISH | NEUTRAL",
-  "template": "momentum | pullback | dle_mean_reversion | sweep_and_fade | liquidity_hunt | hit_and_run | none",
+  "template": "momentum | pullback | dle_mean_reversion | sweep_and_fade | hit_and_run | none",
   "thesis": "one short sentence (<=200 chars)"
 }}
 ```
