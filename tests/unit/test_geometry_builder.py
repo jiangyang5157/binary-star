@@ -76,7 +76,7 @@ class TestPullbackAndFallback:
         g = res.geometry
         assert g.entry == 100.0      # market entry fallback
         assert g.stop_loss == 90.0   # kinetic shield
-        assert g.reference == "kinetic fallback"
+        assert "kinetic" in g.reference
 
     def test_too_far_anchor_without_strong_trend_rejects(self):
         obs = _obs(trend=0.0, poc=0.0, below=[{"price": 80.0}])
@@ -117,6 +117,6 @@ class TestHardConstraints:
         for tpl in DIRECTIONAL_TEMPLATES:
             res = build_geometry("BULLISH", tpl, obs, _regime_cfg(), _risk_cfg())
             assert res.geometry is not None or res.reason in {
-                "no_target", "no_anchor", "no_boundary", "rr_low", "too_far",
-                "order_physics", "entry_too_far", "no_price_or_atr",
+                "no_target", "no_anchor", "no_cluster", "no_boundary", "rr_low",
+                "too_far", "order_physics", "entry_too_far", "no_price_or_atr",
             }, f"{tpl}: {res.reason}"

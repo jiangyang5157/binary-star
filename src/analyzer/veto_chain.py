@@ -37,7 +37,7 @@ class VetoResult:
 
 # Templates tolerated in each regime.
 _CHAOS_TEMPLATES = ("hit_and_run", "sweep_and_fade")
-_SQUEEZE_TEMPLATES = ("liquidity_hunt", "dle_mean_reversion")
+_SQUEEZE_TEMPLATES = ("dle_mean_reversion",)
 # Counter-trend entries are only allowed for a fade of a pierced cluster.
 _COUNTER_TREND_TEMPLATES = ("sweep_and_fade",)
 
@@ -128,8 +128,6 @@ def apply_vetoes(
         return _veto("V5_ENERGY", "pullback requires IS_TREND")
     if template == "dle_mean_reversion" and shared.get("IS_TREND_STRONG"):
         return _veto("V5_ENERGY", "mean-reversion forbidden under IS_TREND_STRONG")
-    if template == "liquidity_hunt" and not shared.get("IS_SQUEEZING"):
-        return _veto("V5_ENERGY", "liquidity_hunt requires IS_SQUEEZING")
     if template == "hit_and_run" and not shared.get("IS_CHAOS"):
         return _veto("V5_ENERGY", "hit_and_run requires IS_CHAOS")
 

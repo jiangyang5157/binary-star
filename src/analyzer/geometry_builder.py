@@ -23,12 +23,16 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 # Templates the classifier may choose from.
+# NOTE: "liquidity_hunt" was removed in Phase 2b — a breakout entry above VAH
+# (or below VAL) violates limit-order physics (a limit buy must sit at or below
+# the market), so the template could never produce a valid geometry (0/476
+# historical slots). "hit_and_run" already covers the chaos-breakout reaction
+# with a market entry + kinetic shield.
 DIRECTIONAL_TEMPLATES = (
     "momentum",
     "pullback",
     "dle_mean_reversion",
     "sweep_and_fade",
-    "liquidity_hunt",
     "hit_and_run",
 )
 
@@ -146,6 +150,13 @@ def _reject(reason: str) -> GeometryResult:
     return GeometryResult(None, reason)
 
 
+def _clusters(direction: str, s: dict[str, Any]) -> list[tuple[float, str]]:
+    """Liquidation clusters on the entry side, nearest first."""
+    if direction == "BULLISH":
+        return [(p, "liquidation") for p in s["long_liq"]]
+    return [(p, "liquidation") for p in s["short_liq"]]
+
+
 def _finalize(direction: str, template: str, entry: float, take_profit: float,
               stop_loss: float, s: dict[str, Any], regime_cfg, risk_cfg,
               reference: str) -> GeometryResult:
@@ -198,12 +209,25 @@ def _momentum(direction: str, s: dict[str, Any], regime_cfg, risk_cfg) -> Geomet
                      regime_cfg, risk_cfg, "market entry + kinetic shield")
 
 
+def _kinetic_entry(direction: str, template: str, targets: list[float],
+                   s: dict[str, Any], regime_cfg, risk_cfg) -> GeometryResult:
+    """Market entry + Kinetic Shield when no structural entry is reachable."""
+    price, atr = s["price"], s["atr"]
+    buf = max(1.0, float(risk_cfg.structural_buffer_atr))
+    if direction == "BULLISH":
+        return _finalize(direction, template, price, targets[0],
+                         price - buf * atr, s, regime_cfg, risk_cfg,
+                         "market entry + kinetic shield")
+    return _finalize(direction, template, price, targets[0],
+                     price + buf * atr, s, regime_cfg, risk_cfg,
+                     "market entry + kinetic shield")
+
+
 def _structural_entry(direction: str, template: str, s: dict[str, Any],
                       regime_cfg, risk_cfg) -> GeometryResult:
-    """Shared logic for pullback / dle / sweep / hunt / hit_and_run."""
+    """Structural-entry templates: pullback / dle / sweep / hit-and-run."""
     price, atr = s["price"], s["atr"]
     buf = float(risk_cfg.structural_buffer_atr)
-    frontrun = float(regime_cfg.breakout_frontrun_atr)
     trend_strong = abs(s["trend"]) >= float(regime_cfg.trend_intensity_strong)
     max_dist = float(risk_cfg.max_entry_distance_atr)
 
@@ -211,80 +235,45 @@ def _structural_entry(direction: str, template: str, s: dict[str, Any],
     if not targets:
         return _reject("no_target")
 
-    anchor_entries = _anchor_entries(direction, s)
-
-    if template == "liquidity_hunt":
-        # Breakout through the value-area boundary, front-run by `frontrun` ATR.
-        if direction == "BULLISH":
-            if s["vah"] <= 0:
-                return _reject("no_boundary")
-            entry = s["vah"] + frontrun * atr
-            stop = s["vah"] - buf * atr
-        else:
-            if s["val"] <= 0:
-                return _reject("no_boundary")
-            entry = s["val"] - frontrun * atr
-            stop = s["val"] + buf * atr
-        return _finalize(direction, template, entry, targets[0], stop, s,
-                         regime_cfg, risk_cfg, "VA breakout")
-
+    # ── Sweep & fade: must be *at* a pierced liquidation cluster. ──
     if template == "sweep_and_fade":
-        # Counter-trend: enter at the pierced cluster, tight stop, fade to the
-        # nearest structural target on the opposite side.
-        if not anchor_entries:
-            return _reject("no_anchor")
-        entry, kind = anchor_entries[0]
-        stop_dist = 0.5 * atr
-        if direction == "BULLISH":
-            stop = entry - stop_dist
-        else:
-            stop = entry + stop_dist
+        clusters = _clusters(direction, s)
+        if not clusters:
+            return _reject("no_cluster")
+        entry, kind = clusters[0]
+        if abs(entry - price) / atr > max_dist:
+            return _reject("entry_too_far")  # don't fade a cluster we are not at
+        stop = entry - 0.5 * atr if direction == "BULLISH" else entry + 0.5 * atr
         return _finalize(direction, template, entry, targets[0], stop, s,
                          regime_cfg, risk_cfg, f"fade at {kind}")
 
+    # ── Hit & run: cluster entry, else market entry + kinetic (chaos reaction). ──
     if template == "hit_and_run":
-        if not anchor_entries:
-            return _reject("no_anchor")
-        entry, kind = anchor_entries[0]
-        stop_dist = 0.5 * atr
-        if direction == "BULLISH":
-            stop = entry - stop_dist
-        else:
-            stop = entry + stop_dist
-        return _finalize(direction, template, entry, targets[0], stop, s,
-                         regime_cfg, risk_cfg, f"hit-and-run at {kind}")
+        clusters = _clusters(direction, s)
+        if clusters and abs(clusters[0][0] - price) / atr <= max_dist:
+            entry, kind = clusters[0]
+            stop = entry - 0.5 * atr if direction == "BULLISH" else entry + 0.5 * atr
+            return _finalize(direction, template, entry, targets[0], stop, s,
+                             regime_cfg, risk_cfg, f"hit-and-run at {kind}")
+        return _kinetic_entry(direction, template, targets, s, regime_cfg, risk_cfg)
 
-    # pullback / dle_mean_reversion: anchor entry, structural stop.
+    # ── Pullback / mean reversion: anchor entry, structural stop. ──
+    anchor_entries = _anchor_entries(direction, s)
     if not anchor_entries:
         if not trend_strong:
             return _reject("no_anchor")
-        # Strong trend: fall back to market entry + kinetic shield.
-        if direction == "BULLISH":
-            return _finalize(direction, template, price, targets[0],
-                             price - max(1.0, buf) * atr, s, regime_cfg, risk_cfg,
-                             "kinetic fallback")
-        return _finalize(direction, template, price, targets[0],
-                         price + max(1.0, buf) * atr, s, regime_cfg, risk_cfg,
-                         "kinetic fallback")
+        return _kinetic_entry(direction, template, targets, s, regime_cfg, risk_cfg)
 
     entry, kind = anchor_entries[0]
     if abs(entry - price) / atr > max_dist:
         if not trend_strong:
             return _reject("too_far")
-        if direction == "BULLISH":
-            return _finalize(direction, template, price, targets[0],
-                             price - max(1.0, buf) * atr, s, regime_cfg, risk_cfg,
-                             "kinetic fallback")
-        return _finalize(direction, template, price, targets[0],
-                         price + max(1.0, buf) * atr, s, regime_cfg, risk_cfg,
-                         "kinetic fallback")
+        return _kinetic_entry(direction, template, targets, s, regime_cfg, risk_cfg)
 
-    if direction == "BULLISH":
-        stop = entry - buf * atr
-    else:
-        stop = entry + buf * atr
+    stop = entry - buf * atr if direction == "BULLISH" else entry + buf * atr
+    label = "pullback" if template == "pullback" else "mean-reversion"
     return _finalize(direction, template, entry, targets[0], stop, s,
-                     regime_cfg, risk_cfg, f"{'pullback' if template == 'pullback' else 'mean-reversion'} at {kind}")
+                     regime_cfg, risk_cfg, f"{label} at {kind}")
 
 
 def build_geometry(direction: str, template: str, observation: dict[str, Any],

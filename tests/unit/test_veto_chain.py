@@ -106,8 +106,8 @@ class TestVetoLayers:
         assert res.passed is False
         assert res.layer == "V5_ENERGY"
 
-    def test_v5_squeeze_allows_liquidity_hunt(self):
-        res = apply_vetoes("BULLISH", "liquidity_hunt", _geom(template="liquidity_hunt"),
+    def test_v5_squeeze_allows_mean_reversion(self):
+        res = apply_vetoes("BULLISH", "dle_mean_reversion", _geom(template="dle_mean_reversion"),
                            _obs(squeeze=0.5), _regime_cfg(), _risk_cfg())
         assert res.passed is True
 
