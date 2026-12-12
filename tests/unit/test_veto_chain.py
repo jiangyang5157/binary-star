@@ -89,8 +89,8 @@ class TestVetoLayers:
         assert res.passed is False
         assert res.layer == "V4_STRUCTURE"
 
-    def test_v5_chaos_rejects_momentum(self):
-        res = apply_vetoes("BULLISH", "momentum", _geom(template="momentum"),
+    def test_v5_chaos_rejects_pullback(self):
+        res = apply_vetoes("BULLISH", "pullback", _geom(),
                            _obs(vol_exp=2.5), _regime_cfg(), _risk_cfg())
         assert res.passed is False
         assert res.layer == "V5_ENERGY"
@@ -110,12 +110,6 @@ class TestVetoLayers:
         res = apply_vetoes("BULLISH", "dle_mean_reversion", _geom(template="dle_mean_reversion"),
                            _obs(squeeze=0.5), _regime_cfg(), _risk_cfg())
         assert res.passed is True
-
-    def test_v5_momentum_requires_strong_trend(self):
-        res = apply_vetoes("BULLISH", "momentum", _geom(template="momentum"),
-                           _obs(trend=0.0), _regime_cfg(), _risk_cfg())
-        assert res.passed is False
-        assert res.layer == "V5_ENERGY"
 
     def test_v5_pullback_requires_trend(self):
         res = apply_vetoes("BULLISH", "pullback", _geom(),

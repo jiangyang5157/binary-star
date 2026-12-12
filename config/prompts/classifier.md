@@ -19,7 +19,6 @@ the market map and pick ONE discrete stance:
 # TEMPLATE MENU
 | template | when it fits | direction |
 | :--- | :--- | :--- |
-| `momentum` | strong trend + real flow + volume surge; ride the move at market | BULLISH / BEARISH |
 | `pullback` | strong trend but price is overextended; wait for a shallow pullback to a structure node | BULLISH / BEARISH |
 | `dle_mean_reversion` | ranging / no strong trend; fade back toward the value-area opposite boundary | BULLISH / BEARISH |
 | `sweep_and_fade` | price just pierced a liquidation cluster and momentum is dying; fade the sweep | BULLISH / BEARISH |
@@ -29,7 +28,7 @@ the market map and pick ONE discrete stance:
 # RULES
 - If `IS_CHAOS` is true: only `hit_and_run` or `sweep_and_fade` are allowed.
 - If `IS_SQUEEZING` is true: only `dle_mean_reversion` is allowed.
-- `IS_TREND_STRONG` without trend-aligned flow is NOT a momentum setup.
+- `pullback` requires `IS_TREND`; do not use it in a rangeless chop.
 - Never fight a strong CVD flow (`HAS_BULL_FLOW` / `HAS_BEAR_FLOW`) unless the
   template is `sweep_and_fade` and a cluster was just swept.
 - If data is missing or contradictory, return `NEUTRAL` + `none`. Do not guess.
@@ -41,7 +40,7 @@ Respond with RAW JSON only:
 ```json
 {{
   "direction": "BULLISH | BEARISH | NEUTRAL",
-  "template": "momentum | pullback | dle_mean_reversion | sweep_and_fade | hit_and_run | none",
+  "template": "pullback | dle_mean_reversion | sweep_and_fade | hit_and_run | none",
   "thesis": "one short sentence (<=200 chars)"
 }}
 ```

@@ -24,20 +24,16 @@ from typing import Any, Optional
 
 # Templates the classifier may choose from.
 # NOTE: "liquidity_hunt" was removed in Phase 2b — a breakout entry above VAH
-# (or below VAL) violates limit-order physics (a limit buy must sit at or below
-# the market), so the template could never produce a valid geometry (0/476
-# historical slots). "hit_and_run" already covers the chaos-breakout reaction
-# with a market entry + kinetic shield.
+# (or below VAL) violates limit-order physics. "momentum" was removed after the
+# Phase-2 offline backtest: a market entry + kinetic shield chased the move and
+# stopped out ~9:1 (10% win over 84 samples) — "chase at market" is a
+# structural anti-pattern; trend-following is served by "pullback".
 DIRECTIONAL_TEMPLATES = (
-    "momentum",
     "pullback",
     "dle_mean_reversion",
     "sweep_and_fade",
     "hit_and_run",
 )
-
-# The two templates where a market entry (no structural anchor) is acceptable.
-_KINETIC_OK = ("momentum", "hit_and_run")
 
 
 @dataclass(frozen=True)
@@ -196,19 +192,6 @@ def _finalize(direction: str, template: str, entry: float, take_profit: float,
     ), "ok")
 
 
-def _momentum(direction: str, s: dict[str, Any], regime_cfg, risk_cfg) -> GeometryResult:
-    price, atr = s["price"], s["atr"]
-    buf = max(1.0, float(risk_cfg.structural_buffer_atr))
-    targets = _targets(direction, s)
-    if not targets:
-        return _reject("no_target")
-    if direction == "BULLISH":
-        return _finalize(direction, "momentum", price, targets[0], price - buf * atr, s,
-                         regime_cfg, risk_cfg, "market entry + kinetic shield")
-    return _finalize(direction, "momentum", price, targets[0], price + buf * atr, s,
-                     regime_cfg, risk_cfg, "market entry + kinetic shield")
-
-
 def _kinetic_entry(direction: str, template: str, targets: list[float],
                    s: dict[str, Any], regime_cfg, risk_cfg) -> GeometryResult:
     """Market entry + Kinetic Shield when no structural entry is reachable."""
@@ -300,6 +283,4 @@ def build_geometry(direction: str, template: str, observation: dict[str, Any],
     if s["price"] <= 0 or s["atr"] <= 0:
         return _reject("no_price_or_atr")
 
-    if template == "momentum":
-        return _momentum(direction, s, regime_cfg, risk_cfg)
     return _structural_entry(direction, template, s, regime_cfg, risk_cfg)

@@ -40,18 +40,9 @@ def _obs(price=100.0, atr=10.0, trend=0.0, vol_exp=1.0, squeeze=1.5, cvd=0.0,
         "structural_anchors": {"poc_dist_atr": 0.0}}}
 
 
-class TestMomentum:
-    def test_bullish_market_entry(self):
-        res = build_geometry("BULLISH", "momentum", _obs(trend=0.6), _regime_cfg(), _risk_cfg())
-        assert res.geometry is not None
-        g = res.geometry
-        assert g.entry == 100.0
-        assert g.take_profit == 120.0
-        assert g.stop_loss == 90.0
-        assert g.rr_ratio == 2.0
-
+class TestNoTarget:
     def test_no_target_rejects(self):
-        res = build_geometry("BULLISH", "momentum", _obs(vah=0.0, above=[], below=[]),
+        res = build_geometry("BULLISH", "pullback", _obs(vah=0.0, above=[], below=[]),
                              _regime_cfg(), _risk_cfg())
         assert res.geometry is None
         assert res.reason == "no_target"
@@ -100,15 +91,15 @@ class TestBearish:
 class TestHardConstraints:
     def test_rr_below_minimum_rejects(self):
         # tp 103 gives RR 0.3 < min_rr
-        res = build_geometry("BULLISH", "momentum", _obs(trend=0.6, vah=103.0, above=[]),
+        res = build_geometry("BULLISH", "pullback", _obs(trend=0.6, vah=103.0, above=[]),
                              _regime_cfg(), _risk_cfg())
         assert res.geometry is None
         assert res.reason == "rr_low"
 
     def test_invalid_direction_and_template_reject(self):
-        assert build_geometry("NEUTRAL", "momentum", _obs(), _regime_cfg(), _risk_cfg()).reason == "no_direction"
+        assert build_geometry("NEUTRAL", "pullback", _obs(), _regime_cfg(), _risk_cfg()).reason == "no_direction"
         assert build_geometry("BULLISH", "nope", _obs(), _regime_cfg(), _risk_cfg()).reason == "unknown_template"
-        assert build_geometry("BULLISH", "momentum",
+        assert build_geometry("BULLISH", "pullback",
                               _obs(atr=0.0), _regime_cfg(), _risk_cfg()).reason == "no_price_or_atr"
 
     def test_all_templates_are_accepted_by_router(self):

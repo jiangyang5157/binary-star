@@ -181,8 +181,8 @@ class MockDataFactory:
             },
             "regime_parameters": {
                 "trend": {
-                    "trend_intensity_threshold": 0.95,
-                    "trend_intensity_strong": 0.5,
+                    "trend_intensity_threshold": 0.2,
+                    "trend_intensity_strong": 0.4,
                     "trend_intensity_min_expansion": 0.15,
                 },
                 "volatility": {

@@ -36,7 +36,7 @@ class TestBinaryStarFlow:
     def test_directional_stance_builds_deterministic_geometry(self, orchestrator):
         mock_obs = MockDataFactory.create_mock_session_result("BTCUSDT")["observation"]
         orchestrator.session_agent.classify = MagicMock(
-            return_value=self._stance("BULLISH", "momentum", "strong trend + flow")
+            return_value=self._stance("BULLISH", "pullback", "strong trend + flow")
         )
 
         result = orchestrator.execute_flow(mock_obs, "BTCUSDT")
@@ -55,10 +55,10 @@ class TestBinaryStarFlow:
 
     def test_veto_forces_neutral_on_chaos(self, orchestrator):
         mock_obs = MockDataFactory.create_mock_session_result("BTCUSDT")["observation"]
-        # Chaos regime: V5_ENERGY forbids momentum.
+        # Chaos regime: V5_ENERGY forbids pullback.
         mock_obs["quantitative_metrics"]["price_dynamics"]["volatility_expansion_index"] = 2.5
         orchestrator.session_agent.classify = MagicMock(
-            return_value=self._stance("BULLISH", "momentum")
+            return_value=self._stance("BULLISH", "pullback")
         )
 
         result = orchestrator.execute_flow(mock_obs, "BTCUSDT")

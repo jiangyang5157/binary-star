@@ -57,14 +57,14 @@ def _agent(payload):
 
 class TestClassifyNormalisation:
     def test_valid_stance(self):
-        out = _agent({"direction": "BULLISH", "template": "momentum",
+        out = _agent({"direction": "BULLISH", "template": "pullback",
                       "thesis": "strong trend"}).classify(_observation(), "BTCUSDT")
         assert out["direction"] == "BULLISH"
-        assert out["template"] == "momentum"
+        assert out["template"] == "pullback"
         assert out["thesis"] == "strong trend"
 
     def test_invalid_direction_becomes_neutral(self):
-        out = _agent({"direction": "SIDEWAYS", "template": "momentum",
+        out = _agent({"direction": "SIDEWAYS", "template": "pullback",
                       "thesis": "?"}).classify(_observation(), "BTCUSDT")
         assert out["direction"] == "NEUTRAL"
         assert out["template"] == "none"
@@ -76,7 +76,7 @@ class TestClassifyNormalisation:
         assert out["template"] == "none"
 
     def test_neutral_forces_none_template(self):
-        out = _agent({"direction": "NEUTRAL", "template": "momentum",
+        out = _agent({"direction": "NEUTRAL", "template": "pullback",
                       "thesis": "no setup"}).classify(_observation(), "BTCUSDT")
         assert out["direction"] == "NEUTRAL"
         assert out["template"] == "none"
@@ -87,7 +87,7 @@ class TestClassifyNormalisation:
         assert out["template"] == "none"
 
     def test_lowercase_and_whitespace_normalised(self):
-        out = _agent({"direction": " bullish ", "template": " Momentum ",
+        out = _agent({"direction": " bullish ", "template": " Pullback ",
                       "thesis": "x"}).classify(_observation(), "BTCUSDT")
         assert out["direction"] == "BULLISH"
-        assert out["template"] == "momentum"
+        assert out["template"] == "pullback"

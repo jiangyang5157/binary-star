@@ -122,8 +122,6 @@ def apply_vetoes(
 
     # Template/regime fit: each template is only valid in the regime it targets.
     # This is the deterministic version of the old critic's "regime mismatch" rule.
-    if template == "momentum" and not shared.get("IS_TREND_STRONG"):
-        return _veto("V5_ENERGY", "momentum requires IS_TREND_STRONG")
     if template == "pullback" and not shared.get("IS_TREND"):
         return _veto("V5_ENERGY", "pullback requires IS_TREND")
     if template == "dle_mean_reversion" and shared.get("IS_TREND_STRONG"):

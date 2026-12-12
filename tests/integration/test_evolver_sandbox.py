@@ -58,7 +58,7 @@ def test_replay_audit_with_patch_memory_isolation(mock_audit_controller_cls, moc
     
     # Verification 2: The original audit report was NOT polluted (Deep Copy Check)
     original_val = mock_audit_report['session']['metadata']['config_snapshot']['regime_parameters']['trend']['trend_intensity_threshold']
-    assert original_val == 0.95 # Aligned with MockDataFactory default
+    assert original_val == 0.2  # aligned with MockDataFactory default
 
 @patch("src.agent.evolver_sandbox.BinaryStarOrchestrator")
 @patch("src.agent.evolver_sandbox.AuditController")
