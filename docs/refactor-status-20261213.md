@@ -60,5 +60,4 @@ sniper daemon
 
 ## 已知未决（后续清理，非阻塞）
 
-- `src/utils/math_utils.py` 的 LLM 工具声明（`get_tool_declarations`）与 `BaseAgent` 的工具派发机制（`_dispatch_tool_call`、`calculate_*` 委托方法）已无调用方（分类器 `tools=None`），可随下一轮清理。
-- `SessionConfig` 仍携带 `audit`/`visual`/`macro_interval`/`micro_interval` 等未再被读取的字段（历史遗留），可进一步精简。
+- 暂无阻塞项。已删：`session.md`/`critic.md`、`debate_loop`/`critic_agent`、LLM 工具派发机制（`get_tool_declarations`/`calculate_trade_geometry`/BaseAgent 工具方法）、`SessionConfig` 遗留字段。
