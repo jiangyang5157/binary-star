@@ -4,6 +4,7 @@ import logging
 from typing import Any
 from src.utils.math_utils import MathToolsNamespace
 from src.utils.datetime_utils import get_interval_minutes
+from src.analyzer.regime_states import compute_shared_regime_states
 
 logger = logging.getLogger(__name__)
 
@@ -82,14 +83,14 @@ class MathFactChecker:
                 physics=physics,
             )
 
-            # Compliance Verdict Synthesis (Aligned with Highway Threshold)
-            is_trending = abs(trend_intensity) >= self.critic_config.regime.trend_intensity_threshold
+            # Single source of truth: reuse shared regime states (do not re-derive).
+            _shared = compute_shared_regime_states(observation, self.critic_config.regime)
+            is_trending = _shared["IS_TREND"]
 
             # Chaos-Aware Math Audit
             # In 'IS_CHAOS' regimes, survival (shielding) takes precedence over standard RR hulls.
             # We apply the chaos_rr_discount to the threshold to allow low-RR survival plans to pass.
-            vol_expansion = dynamics.get('volatility_expansion_index', 1.0)
-            is_chaos = vol_expansion > self.critic_config.regime.volatility_extreme_ratio
+            is_chaos = _shared["IS_CHAOS"]
 
             min_rr = self.session_config.risk.min_rr_trending if is_trending else self.session_config.risk.min_rr_ranging
 

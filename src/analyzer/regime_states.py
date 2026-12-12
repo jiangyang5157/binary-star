@@ -147,14 +147,13 @@ def compute_critic_states(
 ) -> dict[str, bool]:
     """Compute 16 critic-specific states. Excludes HAS_PROTOCOL_VIOLATION (LLM-judged).
 
-    Each function is self-contained — shared states (IS_TREND_STRONG, etc.)
-    are recomputed inline rather than passed in, keeping modules decoupled.
+    Shared states (IS_TREND_STRONG, etc.) are read from compute_shared_regime_states,
+    the single source of truth — never re-derived here.
     """
     if math_fact_check is None:
         math_fact_check = {}
 
     metrics = observation.get("quantitative_metrics", {})
-    price_dyn = metrics.get("price_dynamics", {})
     market_reg = metrics.get("market_regime", {})
     sentiment = metrics.get("sentiment_signals", {})
     volume_prof = metrics.get("volume_profile", {})
@@ -173,15 +172,13 @@ def compute_critic_states(
     cvd = float(sentiment.get("cvd_intensity_ratio", 0.0))
     trend = float(market_reg.get("trend_intensity", 0.0))
     poc_dist = float(struct_anch.get("poc_dist_atr", 0.0))
-    ls_micro = float(sentiment.get("ls_ratio_micro", 1.0))
     funding = float(sentiment.get("funding_rate", 0.0))
-    squeeze = float(market_reg.get("squeeze_factor", 1.0))
-    vol_exp_idx = float(price_dyn.get("volatility_expansion_index", 1.0))
 
-    # Self-contained shared state derivations (decoupled from compute_shared_regime_states)
-    is_trend_strong = abs(trend) > regime_config.trend_intensity_strong
-    is_expanding = vol_exp_idx > regime_config.volatility_baseline_ratio
-    is_squeezing = squeeze < regime_config.squeeze_threshold
+    # Single source of truth: reuse shared regime states (do not re-derive).
+    _shared = compute_shared_regime_states(observation, regime_config)
+    is_trend_strong = _shared["IS_TREND_STRONG"]
+    is_expanding = _shared["IS_EXPANDING"]
+    is_squeezing = _shared["IS_SQUEEZING"]
 
     # Basic plan states
     is_bullish = opinion == "BULLISH"
@@ -204,16 +201,16 @@ def compute_critic_states(
 
     # Sentiment
     has_bear_sentiment = (
-        ls_micro > regime_config.long_short_imbalance_ratio
+        _shared["HAS_RETAIL_LONG_IMBALANCE"]
         or funding > regime_config.funding_extreme_threshold
     )
     has_bull_sentiment = (
-        ls_micro < regime_config.short_heavy_imbalance_ratio
+        _shared["HAS_RETAIL_SHORT_IMBALANCE"]
         or funding < -regime_config.funding_extreme_threshold
     )
 
     # Flow
-    has_cvd_momentum = abs(cvd) > regime_config.cvd_intensity_threshold
+    has_cvd_momentum = _shared["HAS_CVD_MOMENTUM"]
     has_flow_opposition = (
         (cvd > regime_config.cvd_intensity_threshold and is_bearish)
         or (cvd < -regime_config.cvd_intensity_threshold and is_bullish)

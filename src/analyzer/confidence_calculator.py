@@ -8,6 +8,8 @@ D1 Topographical Armor, D2 Regime & Gravity, D3 Temporal & Sentiment.
 from __future__ import annotations
 from typing import Any
 
+from src.analyzer.regime_states import compute_shared_regime_states
+
 # ── Module-level thresholds (single-point tuning) ──────────────
 
 _ANCHOR_STRONG = 0.8
@@ -139,17 +141,16 @@ def compute_confidence(
                 (volume_prof.get("anchors_below", []) or [])
     is_bullish = opinion == "BULLISH"
 
-    # Derived states (inline — decoupled from regime_states)
+    # Single source of truth: reuse shared regime states (do not re-derive).
+    _shared = compute_shared_regime_states(observation, regime_config)
     trend = float(market_reg.get("trend_intensity", 0.0))
     cvd = float(sentiment.get("cvd_intensity_ratio", 0.0))
-    vol_exp = float(price_dyn.get("volatility_expansion_index", 1.0))
-    squeeze = float(market_reg.get("squeeze_factor", 1.0))
     poc_dist = float(metrics.get("structural_anchors", {}).get("poc_dist_atr", 0.0))
 
-    is_trend_strong = abs(trend) > regime_config.trend_intensity_strong
-    has_cvd_momentum = abs(cvd) > regime_config.cvd_intensity_threshold
-    is_chaos = vol_exp > regime_config.volatility_extreme_ratio
-    is_squeezing = squeeze < regime_config.squeeze_threshold
+    is_trend_strong = _shared["IS_TREND_STRONG"]
+    has_cvd_momentum = _shared["HAS_CVD_MOMENTUM"]
+    is_chaos = _shared["IS_CHAOS"]
+    is_squeezing = _shared["IS_SQUEEZING"]
 
     strategy = _infer_strategy(entry, current_price, atr, is_trend_strong,
                                has_cvd_momentum, is_chaos, is_squeezing,
