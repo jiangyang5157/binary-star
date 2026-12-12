@@ -1,6 +1,6 @@
 """
 Agent Module:
-Contains the 'Reasoning Brains' of the system (Session, Critic).
+Contains the deterministic reasoning layer (classifier + config bundles).
 """
 from .session_agent import SessionAgent
-from .critic_agent import CriticAgent
+from .critic_config import CriticConfig

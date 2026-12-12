@@ -1,17 +1,16 @@
 """
-Session Agent — the "Thesis" role in the Binary Star adversarial protocol.
+Session Agent — the discrete market classifier (Phase 1).
 
-Terminology note: "Session" in this module refers to the LLM agent role
-(Session Analyst / Thesis proposer).  It is distinct from:
-  - A trading session (a market position lifecycle)
-  - A log file (session.log)
-  - A single inference cycle (execute_session_cycle)
+In Phase 1 the LLM no longer proposes trade blueprints or prices. It only
+emits a ``(direction, template)`` stance; the deterministic ``geometry_builder``
+and ``veto_chain`` turn that into a trade (or NEUTRAL).
 
-The Session Agent proposes trade blueprints; the Critic Agent audits them.
+Terminology note: "Session" here refers to the LLM role; it is distinct from a
+trading session (a position lifecycle) or a log file (session.log).
 """
 import os
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from src.infrastructure.ai_client import AbstractAIClient
 from src.agent.base_agent import BaseAgent, AgentConfig
@@ -21,7 +20,6 @@ from src.utils.logger_utils import setup_logger
 from src.utils.rate_limiter import CongestionController
 from src.analyzer.regime_states import (
     compute_shared_regime_states,
-    compute_session_states,
     _format_states,
 )
 from src.utils.json_utils import compact_json
@@ -36,10 +34,10 @@ CLASSIFIER_PROMPT_PATH = os.path.join(
 
 @dataclass(frozen=True, kw_only=True)
 class SessionConfig(AgentConfig):
-    """Strategic configuration for the Session Analyst (the Thesis agent in Binary Star).
+    """Configuration for the classifier agent and the deterministic layers.
 
-    Composed from logical sub-configs.  Note: "Session" refers to the LLM agent
-    role (not a trading session, log file, or inference cycle).
+    Composed from logical sub-configs. "Session" refers to the LLM role
+    (not a trading session, log file, or inference cycle).
     """
     regime: RegimeConfig
     temporal: TemporalConfig
@@ -82,14 +80,11 @@ class SessionConfig(AgentConfig):
         )
 
 class SessionAgent(BaseAgent):
-    """The Session Analyst & Decision Engine.
+    """Discrete market classifier.
 
-    Responsible for transforming topographical telemetry into tactical trade blueprints.
-    Operates in an iterative cycle managed by the Orchestrator:
-    1. Planning (Temp 0.7): Generates/Refines directional hypotheses and parameterization.
-       Higher creativity for exploring potential alpha.
-    2. Synthesis (Temp 0.3): Hardens the plan against Critic adversarial feedback in the final round.
-       Cold-logic mode enforces alignment with all physical constraints for survivability.
+    Reads the market map and pre-computed regime states, then returns a
+    normalised ``{direction, template, thesis}`` stance. It never produces
+    prices; geometry is derived deterministically downstream.
     """
 
     def __init__(
@@ -114,84 +109,6 @@ class SessionAgent(BaseAgent):
             retry_max=retry_max,
             congestion_controller=congestion_controller
         )
-
-    def execute_session_cycle(
-        self,
-        observation: Optional[Dict[str, Any]],
-        symbol: str,
-        temperature: float,
-        agent_name: str,
-        debate_history: Optional[List[Dict[str, Any]]] = None,
-        tools: Optional[List[Any]] = None,
-        visual_text: Optional[str] = None,
-        system_instruction: Optional[str] = None,
-        observation_json: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """Core execution logic for a session reasoning step."""
-        logger.info(f"[{symbol}] agent {agent_name} starting")
-        try:
-            prompt = self._build_prompt(
-                observation=observation,
-                debate_history=debate_history,
-                observation_json=observation_json,
-            )
-
-            if visual_text:
-                prompt = prompt + '\n\n' + visual_text
-                logger.info(
-                    "[%s] %s visual_text injected | chars=%d",
-                    symbol, agent_name, len(visual_text),
-                )
-
-            return self._execute_ai_cycle(
-                payload=[prompt],
-                temperature=temperature,
-                agent_name=agent_name,
-                tools=tools,
-                system_instruction=system_instruction
-            )
-        except Exception as e:
-            logger.error(f"[{symbol}] agent {agent_name} failed | error={e}")
-            raise
-
-    def _build_prompt(
-        self,
-        observation: Optional[Dict[str, Any]],
-        debate_history: Optional[List[Dict[str, Any]]] = None,
-        observation_json: Optional[str] = None,
-    ) -> str:
-        """Internal logic for constructing the multimodal reasoning context."""
-        if not observation_json:
-            if observation:
-                observation_json = compact_json(observation)
-            else:
-                raise ValueError("Session: Reasoning attempted without market telemetry.")
-        elif not observation:
-            raise ValueError("Session: Reasoning requires observation dict for regime state calculations.")
-
-        # Pre-computed regime states (Python replaces LOGIC_MACROS)
-        regime_states = compute_shared_regime_states(
-            observation, self.config.regime,
-        )
-        session_states = compute_session_states(debate_history)
-
-        context = {
-            "observation_json": observation_json,
-            "debate_history_json": compact_json(debate_history) if debate_history else "null",
-            "strategy_intent": self.config.strategy_intent,
-            "precomputed_regime_states": _format_states(regime_states),
-            "precomputed_session_states": _format_states(session_states),
-            "min_rr_ranging": self.config.risk.min_rr_ranging,
-            "min_rr_trending": self.config.risk.min_rr_trending,
-            "structural_buffer_atr": self.config.risk.structural_buffer_atr,
-            "poc_gravity_atr_distance": self.config.risk.poc_gravity_atr_distance,
-            "breakout_frontrun_atr": self.config.regime.breakout_frontrun_atr,
-            "max_entry_distance_atr": self.config.risk.max_entry_distance_atr,
-            "chaos_rr_discount": self.config.risk.chaos_rr_discount,
-            "funding_extreme_threshold": self.config.regime.funding_extreme_threshold
-        }
-
-        return self._prepare_prompt(self.config.instruction_path, **context)
 
     def classify(
         self,

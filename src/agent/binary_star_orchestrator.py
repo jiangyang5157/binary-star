@@ -8,7 +8,7 @@ from src.analyzer.market_observer import MarketObserver, MarketObserverConfig
 from src.analyzer.math_fact_checker import MathFactChecker
 from src.analyzer.confidence_calculator import compute_confidence
 from src.agent.session_agent import SessionAgent, SessionConfig
-from src.agent.critic_agent import CriticConfig
+from src.agent.critic_config import CriticConfig
 from src.analyzer.geometry_builder import build_geometry
 from src.analyzer.veto_chain import apply_vetoes
 from src.infrastructure.ai_factory import AIFactory
