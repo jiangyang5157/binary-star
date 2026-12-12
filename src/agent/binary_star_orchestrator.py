@@ -417,6 +417,8 @@ class BinaryStarOrchestrator:
             },
             "reasoning_chain": thesis or f"{template}: {g.reference}",
             "critic_impact": f"deterministic veto chain passed ({g.reference})",
+            "template": template,
+            "geometry_reference": g.reference,
         }
 
         mfc = self.math_checker.verify(plan, observation)

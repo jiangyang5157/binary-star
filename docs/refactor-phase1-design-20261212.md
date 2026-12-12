@@ -1,9 +1,18 @@
 # Phase 1 设计：权威倒置（LLM = 分类器，Python = 计算器 + 执法者）
 
 - **日期**：2026-12-12
-- **状态**：设计稿（尚未实施），供 operator 审阅。
+- **状态**：**已实施**（Phase 1 核心流程已上线，591 tests 全绿）。本文保留为设计记录。
 - **前置**：[refactor-stability-plan-20261212.md](refactor-stability-plan-20261212.md) · Phase 0 已完成并验证（见 [changelist](refactor-phase0-changelist-20261212.md)）。
 - **核心目标**：把 LLM 从"自由生成价格坐标 + 自由裁决 veto"降级为"输出一个离散枚举"，让全部数字与全部否决由 Python 确定性执行。这是"LLM 不偏移、结果稳定"的奇效所在。
+
+## 实施结果（2026-12-12）
+
+- 新增：`src/analyzer/geometry_builder.py`、`src/analyzer/veto_chain.py`、`config/prompts/classifier.md`、`src/agent/critic_config.py`。
+- 改造：`SessionAgent` 只保留 `classify()`；`BinaryStarOrchestrator.execute_flow` = classify → geometry → veto → final_decision；`config/prompts/binary_star.md` 重写为分类器契约。
+- 删除：`debate_loop.py`、`critic_agent.py`（CriticAgent）、`tests/integration/test_debate_loop.py`；`SessionAgent.execute_session_cycle/_build_prompt`。
+- **保留**（operator 要求）：Binance client / margin 订单处理 / guardian executor（作为未来优化参考）；`session.md`、`critic.md`（frozen evolver 仍读取）。
+- 验证：单元/系统测试 + 238 份历史观测的几何可行性（91.6% coverage，fallback 42.9%）。
+- **未做**：影子模式（旧流程已删除，无法并行对比；改为测试 + 历史可行性验证）。
 
 ---
 

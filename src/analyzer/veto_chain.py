@@ -120,4 +120,17 @@ def apply_vetoes(
     if shared.get("IS_SQUEEZING") and template not in _SQUEEZE_TEMPLATES:
         return _veto("V5_ENERGY", f"squeeze forbids template {template}")
 
+    # Template/regime fit: each template is only valid in the regime it targets.
+    # This is the deterministic version of the old critic's "regime mismatch" rule.
+    if template == "momentum" and not shared.get("IS_TREND_STRONG"):
+        return _veto("V5_ENERGY", "momentum requires IS_TREND_STRONG")
+    if template == "pullback" and not shared.get("IS_TREND"):
+        return _veto("V5_ENERGY", "pullback requires IS_TREND")
+    if template == "dle_mean_reversion" and shared.get("IS_TREND_STRONG"):
+        return _veto("V5_ENERGY", "mean-reversion forbidden under IS_TREND_STRONG")
+    if template == "liquidity_hunt" and not shared.get("IS_SQUEEZING"):
+        return _veto("V5_ENERGY", "liquidity_hunt requires IS_SQUEEZING")
+    if template == "hit_and_run" and not shared.get("IS_CHAOS"):
+        return _veto("V5_ENERGY", "hit_and_run requires IS_CHAOS")
+
     return _pass()

@@ -49,7 +49,7 @@ def _geom(entry=95.0, sl=85.0, tp=120.0, direction="BULLISH", template="pullback
 class TestVetoLayers:
     def test_pass(self):
         res = apply_vetoes("BULLISH", "pullback", _geom(),
-                           _obs(cvd=0.4), _regime_cfg(), _risk_cfg())
+                           _obs(cvd=0.4, trend=0.6), _regime_cfg(), _risk_cfg())
         assert res.passed is True
 
     def test_v1_missing_atr(self):
@@ -110,3 +110,22 @@ class TestVetoLayers:
         res = apply_vetoes("BULLISH", "liquidity_hunt", _geom(template="liquidity_hunt"),
                            _obs(squeeze=0.5), _regime_cfg(), _risk_cfg())
         assert res.passed is True
+
+    def test_v5_momentum_requires_strong_trend(self):
+        res = apply_vetoes("BULLISH", "momentum", _geom(template="momentum"),
+                           _obs(trend=0.0), _regime_cfg(), _risk_cfg())
+        assert res.passed is False
+        assert res.layer == "V5_ENERGY"
+
+    def test_v5_pullback_requires_trend(self):
+        res = apply_vetoes("BULLISH", "pullback", _geom(),
+                           _obs(trend=0.0), _regime_cfg(), _risk_cfg())
+        assert res.passed is False
+        assert res.layer == "V5_ENERGY"
+
+    def test_v5_mean_reversion_forbidden_in_strong_trend(self):
+        res = apply_vetoes("BULLISH", "dle_mean_reversion",
+                           _geom(template="dle_mean_reversion"),
+                           _obs(trend=0.6), _regime_cfg(), _risk_cfg())
+        assert res.passed is False
+        assert res.layer == "V5_ENERGY"
