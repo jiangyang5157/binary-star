@@ -501,6 +501,21 @@ class BinaryStarOrchestrator:
             return final_decision
 
         final_math = self.math_checker.verify(final_decision, observation)
+
+        # Deterministic enforcement: a plan whose geometry cannot be verified
+        # (non-finite / missing prices, or a failed audit) is NOT tradeable.
+        # Do not hand it to the confidence scorer or let it reach the executor.
+        if final_math.get("blocking"):
+            logger.warning(
+                "[%s] math verification blocking -> forced NEUTRAL | status=%s | reason=%s",
+                symbol, final_math.get("status"),
+                final_math.get("reason") or final_math.get("details"),
+            )
+            final_decision["opinion"] = "NEUTRAL"
+            final_decision["confidence_score"] = 0
+            final_decision["tactical_parameters"] = {}
+            return final_decision
+
         if final_math.get("status") == "VERIFIED":
             tactical = final_decision.get("tactical_parameters", {})
             holding_v = final_math.get("holding_time_verification", {})

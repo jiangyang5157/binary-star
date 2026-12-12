@@ -6,6 +6,7 @@ D1 Topographical Armor, D2 Regime & Gravity, D3 Temporal & Sentiment.
 """
 
 from __future__ import annotations
+import math
 from typing import Any
 
 from src.analyzer.regime_states import compute_shared_regime_states
@@ -123,6 +124,13 @@ def compute_confidence(
     entry = float(tactical.get("entry", 0) or 0)
     sl = float(tactical.get("stop_loss", 0) or 0)
     tp = float(tactical.get("take_profit", 0) or 0)
+
+    # Defense in depth: non-finite / non-positive prices must never score.
+    # Without this, NaN falls through the per-dimension scoring and the final
+    # max(0, min(100, NaN)) in CPython returns 100 — a perfect score for garbage.
+    if not all(math.isfinite(v) and v > 0 for v in (entry, sl, tp)):
+        return 0.0
+
     current_price = float(tactical.get("current_price", 0) or 0)
     proj_holding = float(tactical.get("projected_holding_hours", 0) or 0)
     proj_waiting = float(tactical.get("projected_waiting_hours", 0) or 0)

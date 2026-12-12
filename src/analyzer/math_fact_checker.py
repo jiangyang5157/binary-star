@@ -36,21 +36,21 @@ class MathFactChecker:
         try:
             # Handle plan error or neutral stance
             if plan.get("error"):
-                return {"status": "ERROR", "reason": "Proposal execution failed."}
+                return {"status": "ERROR", "blocking": True, "reason": "Proposal execution failed."}
 
             opinion = plan.get("opinion", "NEUTRAL")
             if opinion == "NEUTRAL":
-                return {"status": "SKIPPED", "reason": "Neutral proposal requires no math audit."}
+                return {"status": "SKIPPED", "blocking": False, "reason": "Neutral proposal requires no math audit."}
 
             tactical = plan.get('tactical_parameters', {})
             if not isinstance(tactical, dict) or not all(k in tactical for k in ('entry', 'stop_loss', 'take_profit')):
-                return {"status": "VERIFICATION_FAILURE", "reason": "tactical_parameters missing required keys (entry, stop_loss, take_profit)."}
+                return {"status": "VERIFICATION_FAILURE", "blocking": True, "reason": "tactical_parameters missing required keys (entry, stop_loss, take_profit)."}
             entry = float(tactical.get('entry', 0) or 0)
             sl = float(tactical.get('stop_loss', 0) or 0)
             tp = float(tactical.get('take_profit', 0) or 0)
             # Reject non-finite prices (NaN, Inf, -Inf) before they reach the exchange
             if not all(math.isfinite(v) and v > 0 for v in (entry, sl, tp)):
-                return {"status": "VERIFICATION_FAILURE", "reason": f"tactical_parameters contain non-finite or non-positive values (entry={entry}, sl={sl}, tp={tp})."}
+                return {"status": "VERIFICATION_FAILURE", "blocking": True, "reason": f"tactical_parameters contain non-finite or non-positive values (entry={entry}, sl={sl}, tp={tp})."}
 
             # Topography Metrics
             metrics = observation.get('quantitative_metrics', {})
@@ -112,6 +112,7 @@ class MathFactChecker:
 
             return {
                 "status": "VERIFIED",
+                "blocking": False,
                 "rr_verification": rr_results,
                 "atr_volatility_verification": atr_metrics,
                 "structural_armor_verification": proximity,
@@ -120,4 +121,4 @@ class MathFactChecker:
             }
         except Exception as e:
             logger.error(f"math fact check failed | error={e}")
-            return {"error": "VERIFICATION_FAILURE", "details": str(e)}
+            return {"status": "VERIFICATION_FAILURE", "blocking": True, "details": str(e)}
