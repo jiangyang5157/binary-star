@@ -40,8 +40,10 @@ sniper daemon
 
 ## 剩余计划（按价值排序）
 
-### 参数与策略校准（下一优先）
-- 用 `scripts/phase1_geometry_feasibility.py` / `scripts/phase1_pipeline_validation.py`，对 5 个模板的 RR / fill-rate / 前瞻 MFE-MAE 做离线校准。
+### 参数与策略校准（进行中）
+- ✅ 已删 `momentum`（市价追涨，84 样本 10% 胜率）——见 [strategy-calibration-20261213.md](strategy-calibration-20261213.md)。
+- 当前 4 模板：`pullback` / `dle_mean_reversion`（最优）/ `sweep_and_fade` / `hit_and_run`。
+- 待做：用 `scripts/phase1_backtest.py` 扫参数（min_rr / SL 宽度 / TP 压第一结构边界），救回 `pullback` 负期望；给 `sweep_and_fade` 加"价格刚穿刺 cluster"硬条件。
 - 20/80 价值区替代 VP 作为 A/B 候选（Phase 3）。
 
 ### sniper gate（谨慎，不擅自改数值）
