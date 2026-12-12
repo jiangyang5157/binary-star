@@ -138,8 +138,7 @@ class EvolutionEngine:
         )
 
         instruction_paths = {
-            "session_path": os.path.join(self.root, "config/prompts/session.md"),
-            "critic_path": os.path.join(self.root, "config/prompts/critic.md"),
+            "classifier_path": os.path.join(self.root, "config/prompts/classifier.md"),
             "binary_star_path": os.path.join(self.root, "config/prompts/binary_star.md")
         }
         
@@ -149,8 +148,7 @@ class EvolutionEngine:
         # Inject RAW instruction contents to enable byte-perfect semantic refinement
         from src.utils.pipeline_utils import read_prompt_template
         instruction_contents = {
-            "session": read_prompt_template(instruction_paths["session_path"]),
-            "critic": read_prompt_template(instruction_paths["critic_path"]),
+            "classifier": read_prompt_template(instruction_paths["classifier_path"]),
             "binary_star": read_prompt_template(instruction_paths["binary_star_path"])
         }
 

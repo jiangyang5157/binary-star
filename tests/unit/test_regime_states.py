@@ -402,7 +402,11 @@ def _make_audit_report(**overrides):
             },
             "debate_history": [
                 {
-                    "critic": {"invalidations": ["[INACTION_BIAS] - ..."]},
+                    "critic": {
+                        "veto_level": "TERMINAL",
+                        "invalidations": ["[V5_ENERGY] momentum requires IS_TREND_STRONG"],
+                        "stance": {"direction": "BULLISH", "template": "momentum"},
+                    },
                     "math_fact_check": {
                         "compliance_verdict": {
                             "sl_is_shielded": True,
@@ -618,10 +622,10 @@ class TestEvolverStates:
         result = compute_evolver_states(reports, _make_audit_config())
         assert result["HAS_SYSTEMIC_PATHOLOGY"] is True
 
-    def test_is_logic_cowardice_true(self):
-        reports = [_make_audit_report()]  # default: NEUTRAL + INACTION_BIAS
+    def test_veto_suppression_true(self):
+        reports = [_make_audit_report()]  # default: NEUTRAL + directional stance vetoed
         result = compute_evolver_states(reports, _make_audit_config())
-        assert result["IS_LOGIC_COWARDICE"] is True
+        assert result["VETO_SUPPRESSION"] is True
 
     def test_has_structural_amnesty_true(self):
         reports = [_make_audit_report()]  # default: sl_is_shielded=True, STANDARD
@@ -867,27 +871,30 @@ class TestEvolverStates:
             "PINPOINT": 1, "STANDARD": 1, "LUCK": 1, "LOGIC_FAILURE": 0,
         }
 
-    def test_cowardice_tag_rate(self):
-        # 2 NEUTRAL sessions, 1 has cowardice tag
+    def test_veto_reason_distribution(self):
+        # 2 NEUTRAL sessions, each with a directional stance suppressed by a
+        # different veto layer.
         reports = [
-            _make_audit_report(),  # default: NEUTRAL + INACTION_BIAS
+            _make_audit_report(),  # default: stance BULLISH, V5_ENERGY
             _make_audit_report(
                 **{
                     "session": {
                         "final_decision": {"opinion": "NEUTRAL"},
                         "debate_history": [
-                            {"critic": {"invalidations": ["[TREND_STARVATION] - ..."]}},
+                            {"critic": {
+                                "veto_level": "TERMINAL",
+                                "invalidations": ["[V3_FLOW] bullish against bearish CVD"],
+                                "stance": {"direction": "BULLISH", "template": "pullback"},
+                            }},
                         ],
                     },
                 },
             ),
         ]
         result = compute_evolver_states(reports, _make_audit_config())
-        # Both default and this one have cowardice tags → 100%
-        # Actually default already has INACTION_BIAS → still 100%
-        assert result["cowardice_tag_rate"] == 100.0
+        assert result["veto_reason_distribution"] == {"V5_ENERGY": 1, "V3_FLOW": 1}
 
-    def test_cowardice_tag_rate_no_neutral(self):
+    def test_veto_reason_distribution_no_neutral(self):
         reports = [
             _make_audit_report(
                 **{
@@ -907,18 +914,18 @@ class TestEvolverStates:
             ),
         ]
         result = compute_evolver_states(reports, _make_audit_config())
-        assert result["cowardice_tag_rate"] == 0  # no NEUTRAL sessions
+        assert result["veto_reason_distribution"] == {}  # no NEUTRAL sessions
 
     def test_returns_all_evolver_keys(self):
         reports = [_make_audit_report(**{"market_outcome": {"tp_sl_result": "SL_HIT"}})]
         result = compute_evolver_states(reports, _make_audit_config())
         expected = {
             "IS_BATCH_SIGNIFICANT", "IS_FAILURE_RATIO_ALARM",
-            "HAS_SYSTEMIC_PATHOLOGY", "IS_LOGIC_COWARDICE",
+            "HAS_SYSTEMIC_PATHOLOGY", "VETO_SUPPRESSION",
             "HAS_STRUCTURAL_AMNESTY", "IS_PROFIT_EVAPORATION",
             "IS_CATASTROPHIC_NEUTRAL_MISS", "IS_CATASTROPHIC_UNFILLED_MISS",
             "fill_rate_pct", "near_miss_rate",
-            "mae_stress_distribution", "cowardice_tag_rate",
+            "mae_stress_distribution", "veto_reason_distribution",
             "time_calibration_report",
         }
         assert set(result.keys()) == expected

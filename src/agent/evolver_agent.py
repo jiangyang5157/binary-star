@@ -119,7 +119,7 @@ class EvolverAgent(BaseAgent):
             fill_rate_pct = evolver_states.pop("fill_rate_pct")
             near_miss_rate = evolver_states.pop("near_miss_rate")
             mae_stress_distribution = evolver_states.pop("mae_stress_distribution")
-            cowardice_tag_rate = evolver_states.pop("cowardice_tag_rate")
+            veto_reason_distribution = evolver_states.pop("veto_reason_distribution")
 
             # Partitioned Markdown aggregation for precise semantic targeting
             prompts_md = ""
@@ -141,7 +141,7 @@ class EvolverAgent(BaseAgent):
                 fill_rate_pct=fill_rate_pct,
                 near_miss_rate=near_miss_rate,
                 mae_stress_distribution=mae_stress_distribution,
-                cowardice_tag_rate=cowardice_tag_rate,
+                veto_reason_distribution=veto_reason_distribution,
                 regime_parameters=active_config.get('regime_parameters', {}),
                 trend_intensity_threshold=active_config.get('regime_parameters', {}).get('trend', {}).get('trend_intensity_threshold'),
                 volatility_extreme_ratio=active_config.get('regime_parameters', {}).get('volatility', {}).get('volatility_extreme_ratio'),

@@ -14,7 +14,7 @@ def mock_project_env(tmp_path):
     
     prompts_dir = tmp_path / "config" / "prompts"
     prompts_dir.mkdir(parents=True)
-    session_file = prompts_dir / "session.md"
+    classifier_file = prompts_dir / "classifier.md"
     
     # Original state
     initial_config = {
@@ -23,7 +23,7 @@ def mock_project_env(tmp_path):
     with open(config_file, 'w') as f:
         yaml.dump(initial_config, f)
         
-    with open(session_file, 'w') as f:
+    with open(classifier_file, 'w') as f:
         f.write("OLD_LOGIC: Wait for trend.")
         
     # Create the proposal JSON
@@ -37,7 +37,7 @@ def mock_project_env(tmp_path):
         ],
         "semantic_refinement": [
             {
-                "target_module": "session",
+                "target_module": "classifier",
                 "anchor_text": "OLD_LOGIC: Wait for trend.",
                 "replaced_with": "NEW_LOGIC: Execute aggressive entry."
             }
@@ -50,7 +50,7 @@ def mock_project_env(tmp_path):
     return {
         "root": str(tmp_path),
         "config": str(config_file),
-        "session_md": str(session_file),
+        "classifier_md": str(classifier_file),
         "proposal": str(proposal_file)
     }
 
@@ -72,7 +72,7 @@ def test_run_patch_physical_sync(mock_project_env, monkeypatch):
         assert updated_config['regime_parameters']['trend_intensity_threshold'] == 0.95
         
     # Verify Prompt Change
-    with open(mock_project_env["session_md"], 'r') as f:
+    with open(mock_project_env["classifier_md"], 'r') as f:
         updated_prompt = f.read()
         assert "NEW_LOGIC: Execute aggressive entry." in updated_prompt
         assert "OLD_LOGIC" not in updated_prompt

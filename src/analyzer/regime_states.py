@@ -349,7 +349,7 @@ def compute_evolver_states(
             "IS_BATCH_SIGNIFICANT": False,
             "IS_FAILURE_RATIO_ALARM": False,
             "HAS_SYSTEMIC_PATHOLOGY": False,
-            "IS_LOGIC_COWARDICE": False,
+            "VETO_SUPPRESSION": False,
             "HAS_STRUCTURAL_AMNESTY": False,
             "IS_PROFIT_EVAPORATION": False,
             "IS_CATASTROPHIC_NEUTRAL_MISS": False,
@@ -357,7 +357,7 @@ def compute_evolver_states(
             "fill_rate_pct": 0,
             "near_miss_rate": 0,
             "mae_stress_distribution": {"PINPOINT": 0, "STANDARD": 0, "LUCK": 0, "LOGIC_FAILURE": 0},
-            "cowardice_tag_rate": 0,
+            "veto_reason_distribution": {},
             "time_calibration_report": empty_regimes,
         }
 
@@ -369,26 +369,23 @@ def compute_evolver_states(
     is_failure_ratio_alarm = (non_profit / total) > 0.2
     has_systemic_pathology = is_batch_significant and is_failure_ratio_alarm
 
-    # IS_LOGIC_COWARDICE: NEUTRAL sessions where Critic gave specific tags
-    cowardice_tags = {"[INACTION_BIAS]", "[TREND_STARVATION]", "[OPPORTUNITY_DENIAL]"}
-    is_logic_cowardice = False
+    # VETO_SUPPRESSION: NEUTRAL sessions where the classifier picked a
+    # directional stance but the deterministic veto chain blocked it. This
+    # replaces the old "cowardice" critic tags (which no longer exist in the
+    # Phase-1 flow).
+    veto_suppression = False
     for r in audit_reports:
         session = r.get("session", {})
-        opinion = (session.get("final_decision", {}).get("opinion") or "").upper()
-        if opinion != "NEUTRAL":
+        if (session.get("final_decision", {}).get("opinion") or "").upper() != "NEUTRAL":
             continue
         history = session.get("debate_history", []) or []
-        for entry in history:
-            critic = entry.get("critic", {}) if isinstance(entry, dict) else {}
-            invalids = critic.get("invalidations", []) or []
-            for inv in invalids:
-                tag = str(inv).split(" - ")[0].strip() if " - " in str(inv) else str(inv)
-                if tag in cowardice_tags:
-                    is_logic_cowardice = True
-                    break
-            if is_logic_cowardice:
-                break
-        if is_logic_cowardice:
+        if not history:
+            continue
+        entry = history[-1] if isinstance(history[-1], dict) else {}
+        critic = entry.get("critic", {}) if isinstance(entry, dict) else {}
+        stance = critic.get("stance", {}) or {}
+        if (stance.get("direction") or "").upper() in ("BULLISH", "BEARISH"):
+            veto_suppression = True
             break
 
     # HAS_STRUCTURAL_AMNESTY: any filled report where last math_fact_check
@@ -457,23 +454,25 @@ def compute_evolver_states(
             distribution[tier] += 1
     mae_stress_distribution = distribution
 
-    # cowardice_tag_rate: % of NEUTRAL sessions where Critic flagged inaction
-    neutral_sessions = [r for r in audit_reports
-        if (r.get("session", {}).get("final_decision", {}).get("opinion") or "").upper() == "NEUTRAL"]
-    cowardice_count = 0
-    for r in neutral_sessions:
-        history = r.get("session", {}).get("debate_history", []) or []
-        for entry in history:
-            critic = entry.get("critic", {}) if isinstance(entry, dict) else {}
-            for inv in (critic.get("invalidations", []) or []):
-                tag = str(inv).split(" - ")[0].strip() if " - " in str(inv) else str(inv)
-                if tag in cowardice_tags:
-                    cowardice_count += 1
-                    break
-            else:
-                continue
-            break
-    cowardice_tag_rate = round(cowardice_count / len(neutral_sessions) * 100, 1) if neutral_sessions else 0
+    # veto_reason_distribution: why directional stances were suppressed, keyed
+    # by the veto layer (e.g. V3_FLOW, V5_ENERGY, GEOMETRY).
+    veto_reasons: dict[str, int] = {}
+    for r in audit_reports:
+        session = r.get("session", {})
+        if (session.get("final_decision", {}).get("opinion") or "").upper() != "NEUTRAL":
+            continue
+        history = session.get("debate_history", []) or []
+        if not history:
+            continue
+        entry = history[-1] if isinstance(history[-1], dict) else {}
+        critic = entry.get("critic", {}) if isinstance(entry, dict) else {}
+        stance = critic.get("stance", {}) or {}
+        if (stance.get("direction") or "").upper() not in ("BULLISH", "BEARISH"):
+            continue
+        invalids = critic.get("invalidations", []) or []
+        tag = str(invalids[0]).strip() if invalids else ""
+        layer = tag[1:].split("]")[0] if tag.startswith("[") else "UNKNOWN"
+        veto_reasons[layer] = veto_reasons.get(layer, 0) + 1
 
     # IS_CATASTROPHIC_MISS split: NEUTRAL (sat out) vs directional unfilled (couldn't reach entry)
     is_catastrophic_neutral_miss = any(
@@ -496,7 +495,7 @@ def compute_evolver_states(
         "IS_BATCH_SIGNIFICANT": is_batch_significant,
         "IS_FAILURE_RATIO_ALARM": is_failure_ratio_alarm,
         "HAS_SYSTEMIC_PATHOLOGY": has_systemic_pathology,
-        "IS_LOGIC_COWARDICE": is_logic_cowardice,
+        "VETO_SUPPRESSION": veto_suppression,
         "HAS_STRUCTURAL_AMNESTY": has_structural_amnesty,
         "IS_PROFIT_EVAPORATION": is_profit_evaporation,
         "IS_CATASTROPHIC_NEUTRAL_MISS": is_catastrophic_neutral_miss,
@@ -504,6 +503,6 @@ def compute_evolver_states(
         "fill_rate_pct": fill_rate_pct,
         "near_miss_rate": near_miss_rate,
         "mae_stress_distribution": mae_stress_distribution,
-        "cowardice_tag_rate": cowardice_tag_rate,
+        "veto_reason_distribution": veto_reasons,
         "time_calibration_report": time_cal,
     }

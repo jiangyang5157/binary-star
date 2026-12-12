@@ -379,12 +379,17 @@ class BinaryStarOrchestrator:
                 "tactical_parameters": {},
                 "reasoning_chain": f"{thesis} [vetoed: {layer} {reason}]".strip(),
                 "critic_impact": f"deterministic veto chain: {layer} - {reason}",
+                # Preserve the classifier's original stance so the evolver can
+                # distinguish "no signal" from "signal suppressed by a veto".
+                "template": template,
+                "geometry_reference": None,
             }
             critic = {
                 "veto_level": "TERMINAL",
                 "invalidations": [f"[{layer}] {reason}"],
                 "audit_evidence": reason,
                 "critic_summary": f"{layer}: {reason}",
+                "stance": {"direction": direction, "template": template},
             }
             return decision, {"round": 1, "plan": decision, "critic": critic, "math_fact_check": {}}
 

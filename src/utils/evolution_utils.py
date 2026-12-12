@@ -1,11 +1,50 @@
 import os
 import re
 import logging
+import shutil
 import collections.abc
 from typing import Dict, Any, List
 from ruamel.yaml import YAML
 
 logger = logging.getLogger("EvolutionUtils")
+
+# Keys the Evolver may mutate. Anything else is rejected so a hallucinated key
+# from the LLM can never be silently written into production config. These are
+# the numeric strategy/risk/audit thresholds consumed by the deterministic
+# geometry builder, veto chain and confidence scorer (Phase 1/2).
+MUTABLE_CONFIG_KEYS = frozenset({
+    # regime — trend / volatility / volume / flow / structure
+    "trend_intensity_threshold", "trend_intensity_strong", "trend_intensity_min_expansion",
+    "volatility_baseline_ratio", "volatility_extreme_ratio",
+    "ranging_width_atr", "squeeze_threshold", "squeeze_audit_threshold",
+    "volume_surge_vs_ma_ratio", "min_volume_participation_ratio", "vacuum_risk_score",
+    "long_short_imbalance_ratio", "short_heavy_imbalance_ratio",
+    "poc_gravity_atr_distance", "breakout_frontrun_atr",
+    "wick_skew_exhaustion", "cvd_intensity_threshold", "cvd_intensity_extreme",
+    "funding_extreme_threshold",
+    # risk / geometry
+    "min_rr_ranging", "min_rr_trending", "chaos_rr_discount",
+    "stop_loss_buffer_min", "structural_buffer_atr",
+    "max_entry_distance_atr", "max_holding_hours",
+    # audit (the evolver's own judgement rubric)
+    "unfilled_proximity_atr_limit", "missed_opportunity_atr_threshold",
+    "catastrophic_miss_atr_threshold",
+    "mae_threshold_pinpoint", "mae_threshold_standard", "mae_threshold_luck",
+})
+
+
+def is_mutable_key(key: str) -> bool:
+    """Whether an Evolver-proposed config key may be written."""
+    return bool(key) and key in MUTABLE_CONFIG_KEYS
+
+
+def _backup(path: str) -> None:
+    """Snapshot a file before an in-place overwrite (cheap rollback)."""
+    try:
+        shutil.copy2(path, path + ".bak")
+    except OSError as e:
+        logger.warning(f"backup failed | path={path} | error={e}")
+
 
 class ConfigPatcher:
     """Handles deep YAML configuration merging with comment preservation."""
@@ -81,6 +120,7 @@ class ConfigPatcher:
                 return 0
 
             if update_count > 0:
+                _backup(target_config_path)
                 with open(target_config_path, 'w', encoding='utf-8') as f:
                     yaml.dump(config, f)
                 
@@ -197,6 +237,7 @@ class PromptDistiller:
                 pattern = re.escape(clean_anchor).replace(r'\ ', r'[\s\r\n\t]+').replace(' ', r'[\s\r\n\t]+')
                 matches = len(re.findall(pattern, content))
 
+                _backup(target_path)
                 with open(target_path, 'w', encoding='utf-8') as f:
                     f.write(new_content)
                 return matches

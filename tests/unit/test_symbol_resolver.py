@@ -361,7 +361,7 @@ def test_all_prompt_template_vars_reachable():
         "precomputed_session_states", "precomputed_evolver_states",
         # Evolver runtime-injected variables (not from config dataclasses)
         "time_calibration_report", "fill_rate_pct", "near_miss_rate",
-        "mae_stress_distribution", "cowardice_tag_rate",
+        "mae_stress_distribution", "veto_reason_distribution",
     }
 
     config_placeholders = placeholders - runtime_vars
