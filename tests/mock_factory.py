@@ -106,13 +106,8 @@ class MockDataFactory:
                 },
                 "agents": {
                     "session": {
-                        "role_prompt": "config/prompts/session.md",
+                        "role_prompt": "config/prompts/classifier.md",
                         "temperature": 0.7,
-                        "reasoning_effort": None,
-                    },
-                    "critic": {
-                        "role_prompt": "config/prompts/critic.md",
-                        "temperature": 0.2,
                         "reasoning_effort": None,
                     },
                     "evolver": {

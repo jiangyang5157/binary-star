@@ -101,8 +101,7 @@ class EvolverSandbox:
             logger.info("distilling instruction refinements in-memory")
             # We need to load the current templates to apply patches to them
             prompt_paths = {
-                "session": "config/prompts/session.md",
-                "critic": "config/prompts/critic.md",
+                "classifier": "config/prompts/classifier.md",
                 "binary_star": "config/prompts/binary_star.md"
             }
 

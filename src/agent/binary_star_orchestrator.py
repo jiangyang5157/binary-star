@@ -99,9 +99,7 @@ class BinaryStarConfig:
         session_config = SessionConfig.from_dict(
             local_context, instruction_literal=overrides.get("session"),
         )
-        critic_config = CriticConfig.from_dict(
-            local_context, instruction_literal=overrides.get("critic"),
-        )
+        critic_config = CriticConfig.from_dict(local_context)
 
         # Format shared instruction with constants
         shared_instruction = safe_format(

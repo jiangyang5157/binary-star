@@ -341,8 +341,7 @@ def test_all_prompt_template_vars_reachable():
     # Extract all {placeholders} from prompt files
     prompt_files = [
         "config/prompts/binary_star.md",
-        "config/prompts/session.md",
-        "config/prompts/critic.md",
+        "config/prompts/classifier.md",
         "config/prompts/evolver.md",
     ]
 

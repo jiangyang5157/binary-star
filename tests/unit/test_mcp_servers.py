@@ -211,7 +211,7 @@ def test_recent_gate_blocks_ignores_unrelated_lines(sniper_mod, monkeypatch, tmp
 # ── admin: prompt registry must match config/prompts/ ──────────────────────
 
 def test_admin_prompt_modules_match_disk(admin_mod):
-    allowed = {"session", "critic", "binary_star", "evolver", "classifier"}
+    allowed = {"classifier", "binary_star", "evolver"}
     on_disk = {p.stem for p in (ROOT / "config" / "prompts").glob("*.md")}
     assert allowed == on_disk, "get_prompt's allow-list drifted from config/prompts/"
     for module in sorted(allowed):

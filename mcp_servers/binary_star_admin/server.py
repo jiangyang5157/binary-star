@@ -122,14 +122,14 @@ async def get_prompt(module: str) -> dict:
     """Read a prompt template by module name.
 
     Args:
-        module: One of 'session', 'critic', 'binary_star', 'evolver', 'classifier'
+        module: One of 'classifier', 'binary_star', 'evolver'
 
     Returns the raw markdown prompt text.
     """
-    if module not in ("session", "critic", "binary_star", "evolver", "classifier"):
+    if module not in ("classifier", "binary_star", "evolver"):
         return {
             "error": f"unknown module '{module}'",
-            "available_modules": ["session", "critic", "binary_star", "evolver", "classifier"],
+            "available_modules": ["classifier", "binary_star", "evolver"],
         }
 
     path = _get_prompt_path(module)
