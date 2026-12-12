@@ -130,7 +130,28 @@ observer → 单一 state 模块（Phase 0 已建）
 
 ---
 
-## 7. 待 operator 确认的开放项
+## 7. 可行性验证（238 份历史数据实测，2026-12-12）
+
+用 `scripts/phase1_geometry_feasibility.py` 对 238 份生产 audit 的 observation 做了确定性几何构造（两个方向 × 3 个核心模板），按设计中的硬约束（物理/RR/距离）校验：
+
+| 指标 | 结果 |
+|---|---|
+| 至少一种 (direction, template) 可造出合规几何 | **218 / 238（91.6%）** |
+| `momentum` 有效率（方向槽） | 48.5%，RR 中位 **2.31**，P90 5.99 |
+| `pullback` / `dle` 有效率 | 27.3%，RR 中位 2.20，P90 4.38 |
+| 主要拦截原因 | `too_far`（锚点超出 `max_entry_distance_atr`=1.2）**130**、`no_anchor` 112、`no_target` 92、`rr_low`（momentum）153 |
+
+**结论**：确定性模板路线**可行**（九成观测能造出合规计划），但暴露两个必须在实施前补的设计缺口：
+
+1. **`too_far` 是 pullback/DLE 的头号杀手**：最近 HVN/POC 常超出 1.2 ATR。→ 需补 fallback：(a) 锚点池扩到 LVN/爆仓集群；(b) 若仍过远，允许 `entry = current_price` + Kinetic Shield（现只给 momentum 豁免）；(c) 才回退 NEUTRAL。
+2. **`no_target:92` 说明部分观测方向侧没有可用结构目标**：→ TP 选择需增加 fallback（如 `entry ± 2·atr` 的动态目标，但必须仍满足 `min_rr`），否则这些观测本就该 NEUTRAL（合理）。
+3. **`rr_low:153`（momentum）**：结构目标太近导致 RR 不足 → 取次一节点或把 TP 下限设为 `min_rr × R`。
+
+> 这意味着 geometry_builder 不是"6 条公式各写一遍"就够，还必须有一个**锚点/目标 fallback 链**。这是实施 Phase 1 前需要补充的设计细节。
+
+---
+
+## 8. 待 operator 确认的开放项
 
 1. **anchor 选择**：完全由 Python 确定性选（推荐），还是允许 LLM 给一个 `anchor_hint` 枚举？（推荐前者，更稳。）
 2. **模板枚举集合**：上表 6 个是否够用？是否保留 `momentum` 的 Kinetic Shield 豁免？
