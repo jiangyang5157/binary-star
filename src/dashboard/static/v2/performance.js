@@ -8,6 +8,7 @@
   var getJSON = BS.getJSON;
 
   var trades = [];
+  var equityPoints = [];
   var SVG_NS = "http://www.w3.org/2000/svg";
 
   function el(name, attrs) {
@@ -40,74 +41,148 @@
     }
   }
 
+  /* ── Chart helpers ──────────────────────────────────── */
+  function chartSize(svg) {
+    var w = svg.clientWidth || (svg.parentElement && svg.parentElement.clientWidth) || 800;
+    return { w: Math.max(320, Math.round(w)), h: 240 };
+  }
+
+  function resetSvg(svg, w, h) {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    // Uniform scaling: no distortion of circles / text / line width.
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  }
+
+  function text(svg, str, x, y, anchor, fill, size) {
+    var node = el("text", {
+      x: x, y: y, fill: fill || "#6f8098", "font-size": size || 10,
+      "text-anchor": anchor || "start",
+      "font-family": "Inter, -apple-system, sans-serif",
+    });
+    node.textContent = str;
+    svg.appendChild(node);
+    return node;
+  }
+
   /* ── Equity curve ───────────────────────────────────── */
   function renderEquity(points) {
     var svg = document.getElementById("p-equity");
     if (!svg) return;
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
-    var W = 800, H = 240, pad = 12;
+    var size = chartSize(svg), W = size.w, H = size.h;
+    resetSvg(svg, W, H);
+    var padL = 52, padR = 14, padT = 14, padB = 24;
+
     if (!points || points.length < 2) {
-      var msg = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", fill: "#6f8098", "font-size": "12" });
-      msg.textContent = "数据不足（至少需要 2 条已审计会话）";
-      svg.appendChild(msg);
+      text(svg, "数据不足（至少需要 2 条已审计会话）", W / 2, H / 2, "middle", "#6f8098", 12);
       return;
     }
+
     var values = points.map(function (p) { return p.cumulative_pnl_pct || 0; });
     var minV = Math.min.apply(null, values.concat([0]));
     var maxV = Math.max.apply(null, values.concat([0]));
     var span = maxV - minV || 1;
-    function x(i) { return pad + (i / (points.length - 1)) * (W - pad * 2); }
-    function y(v) { return H - pad - ((v - minV) / span) * (H - pad * 2); }
+    var iw = W - padL - padR, ih = H - padT - padB;
 
-    // zero baseline
-    svg.appendChild(el("line", { x1: pad, x2: W - pad, y1: y(0), y2: y(0), stroke: "#324258", "stroke-dasharray": "4 4" }));
+    function x(i) { return padL + (i / (points.length - 1)) * iw; }
+    function y(v) { return padT + (1 - (v - minV) / span) * ih; }
 
-    var pts = values.map(function (v, i) { return x(i).toFixed(1) + "," + y(v).toFixed(1); }).join(" ");
     var up = values[values.length - 1] >= 0;
-    svg.appendChild(el("polyline", {
-      points: pts, fill: "none",
-      stroke: up ? "#3fb968" : "#e2574c", "stroke-width": "2",
+    var main = up ? "#3fb968" : "#e2574c";
+
+    // horizontal grid + y labels
+    [maxV, 0, minV].forEach(function (v) {
+      svg.appendChild(el("line", {
+        x1: padL, x2: W - padR, y1: y(v), y2: y(v),
+        stroke: v === 0 ? "#334155" : "#233043", "stroke-width": 1,
+        "stroke-dasharray": v === 0 ? "4 4" : "2 4",
+      }));
+      text(svg, v.toFixed(1) + "%", padL - 8, y(v) + 3, "end");
+    });
+
+    var pts = values.map(function (v, i) {
+      return x(i).toFixed(1) + "," + y(v).toFixed(1);
+    }).join(" ");
+
+    // area fill under the line
+    var area = "M" + x(0).toFixed(1) + "," + y(minV).toFixed(1) + " L" +
+      values.map(function (v, i) { return x(i).toFixed(1) + "," + y(v).toFixed(1); }).join(" L") +
+      " L" + x(values.length - 1).toFixed(1) + "," + y(minV).toFixed(1) + " Z";
+    svg.appendChild(el("path", {
+      d: area, fill: up ? "rgba(63,185,104,0.14)" : "rgba(226,87,76,0.14)", stroke: "none",
     }));
 
-    function label(text, lx, ly, anchor) {
-      var t = el("text", {
-        x: lx, y: ly, fill: "#6f8098", "font-size": "10", "text-anchor": anchor || "start",
-      });
-      t.textContent = text;
-      svg.appendChild(t);
-    }
-    label("max " + maxV.toFixed(2) + "%", pad, pad + 9);
-    label("min " + minV.toFixed(2) + "%", pad, H - pad);
-    label(fmtTime(points[0].time), pad, H - 2);
-    label(fmtTime(points[points.length - 1].time), W - pad, H - 2, "end");
+    svg.appendChild(el("polyline", {
+      points: pts, fill: "none", stroke: main, "stroke-width": 2,
+      "stroke-linejoin": "round", "stroke-linecap": "round",
+    }));
+
+    // last point marker
+    var lastX = x(values.length - 1), lastY = y(values[values.length - 1]);
+    svg.appendChild(el("circle", { cx: lastX, cy: lastY, r: 3.2, fill: main }));
+
+    text(svg, fmtTime(points[0].time), padL, H - 6);
+    text(svg, fmtTime(points[points.length - 1].time), W - padR, H - 6, "end");
   }
 
-  /* ── Scatter ────────────────────────────────────────── */
+  /* ── Scatter: confidence vs P&L ─────────────────────── */
+  function resultKind(t) {
+    var r = String(t.tp_sl_result || "").toUpperCase();
+    if (r.indexOf("TP") === 0) return "tp";
+    if (r.indexOf("SL") === 0) return "sl";
+    return "other";
+  }
+  function resultColor(t) {
+    var k = resultKind(t);
+    return k === "tp" ? "#3fb968" : k === "sl" ? "#e2574c" : "#8a9bb0";
+  }
+
   function renderScatter(list) {
     var svg = document.getElementById("p-scatter");
     if (!svg) return;
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
-    var W = 800, H = 240, pad = 16;
+    var size = chartSize(svg), W = size.w, H = size.h;
+    resetSvg(svg, W, H);
+    var padL = 46, padR = 16, padT = 14, padB = 26;
+    var iw = W - padL - padR, ih = H - padT - padB;
+
     var filled = list.filter(function (t) { return t.is_filled && t.pnl_pct != null; });
+    var maxAbs = 0.1;
+    filled.forEach(function (t) { maxAbs = Math.max(maxAbs, Math.abs(t.pnl_pct)); });
+
+    function x(conf) { return padL + (Math.max(0, Math.min(100, conf)) / 100) * iw; }
+    function y(v) { return padT + ((maxAbs - v) / (2 * maxAbs)) * ih; }
+
+    // y grid: +max, 0, -max
+    [maxAbs, 0, -maxAbs].forEach(function (v) {
+      svg.appendChild(el("line", {
+        x1: padL, x2: W - padR, y1: y(v), y2: y(v),
+        stroke: v === 0 ? "#334155" : "#233043", "stroke-width": 1,
+        "stroke-dasharray": v === 0 ? "4 4" : "2 4",
+      }));
+      text(svg, (v > 0 ? "+" : "") + v.toFixed(2) + "%", padL - 8, y(v) + 3, "end");
+    });
+    // x labels
+    [0, 50, 100].forEach(function (v) {
+      text(svg, "conf " + v, x(v), H - 8, v === 0 ? "start" : v === 100 ? "end" : "middle");
+    });
+
     if (!filled.length) {
-      var msg = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", fill: "#6f8098", "font-size": "12" });
-      msg.textContent = "暂无已成交样本";
-      svg.appendChild(msg);
+      text(svg, "暂无已成交样本", W / 2, H / 2, "middle", "#6f8098", 12);
       return;
     }
-    svg.appendChild(el("line", { x1: pad, x2: W - pad, y1: H / 2, y2: H / 2, stroke: "#324258", "stroke-dasharray": "4 4" }));
 
-    var maxAbs = Math.max.apply(null, filled.map(function (t) { return Math.abs(t.pnl_pct); }).concat([1]));
     filled.forEach(function (t) {
-      var conf = Math.max(0, Math.min(100, t.confidence || 0));
-      var cx = pad + (conf / 100) * (W - pad * 2);
-      var cy = H / 2 - (t.pnl_pct / maxAbs) * (H / 2 - pad);
-      var r = 3.4;
-      var color = "#8a9bb0";
-      if (t.tp_sl_result === "TP") color = "#3fb968";
-      else if (t.tp_sl_result === "SL") color = "#e2574c";
-      var c = el("circle", { cx: cx.toFixed(1), cy: cy.toFixed(1), r: r, fill: color, opacity: "0.85" });
-      c.appendChild(el("title")).textContent = (t.symbol || "") + " · conf " + Math.round(conf) + " · " + t.pnl_pct + "%";
+      var cx = x(t.confidence || 0);
+      var cy = y(t.pnl_pct);
+      var c = el("circle", {
+        cx: cx.toFixed(1), cy: cy.toFixed(1), r: 4,
+        fill: resultColor(t), opacity: 0.85,
+      });
+      var title = el("title", {});
+      title.textContent = (t.symbol || "") + " · " + (t.time || "").slice(0, 10) +
+        " · conf " + Math.round(t.confidence || 0) +
+        " · " + t.pnl_pct + "% · " + (t.tp_sl_result || "");
+      c.appendChild(title);
       svg.appendChild(c);
     });
   }
@@ -115,8 +190,9 @@
   /* ── Trades table ───────────────────────────────────── */
   function resultBadge(t) {
     if (!t.is_filled) return '<span class="badge neutral">UNFILLED</span>';
-    if (t.tp_sl_result === "TP") return '<span class="badge bull">TP</span>';
-    if (t.tp_sl_result === "SL") return '<span class="badge bear">SL</span>';
+    var k = resultKind(t);
+    if (k === "tp") return '<span class="badge bull">TP</span>';
+    if (k === "sl") return '<span class="badge bear">SL</span>';
     return '<span class="badge neutral">' + esc(t.tp_sl_result || "—") + "</span>";
   }
 
@@ -137,9 +213,9 @@
       return "<tr>" +
         '<td class="num" data-label="Time">' + esc(fmtTime(t.time)) + "</td>" +
         '<td class="sym" data-label="Symbol">' + esc(t.symbol || "—") + "</td>" +
-        "<td data-label=\"Direction\">" + dirBadge(t.opinion) + "</td>" +
+        '<td data-label="Direction">' + dirBadge(t.opinion) + "</td>" +
         '<td class="num" data-label="Conf">' + (t.confidence != null ? Math.round(t.confidence) : "—") + "</td>" +
-        "<td data-label=\"Result\">" + resultBadge(t) + "</td>" +
+        '<td data-label="Result">' + resultBadge(t) + "</td>" +
         '<td class="num ' + pnlCls + '" data-label="P&L %">' + (pnl != null ? (pnl > 0 ? "+" : "") + pnl.toFixed(2) : "—") + "</td>" +
         '<td>' + (t.session_filename
           ? '<a class="btn sm" href="/v2/decisions/' + encodeURIComponent(t.session_filename) + '">查看</a>'
@@ -172,10 +248,16 @@
     });
   }
 
-  /* ── Load ───────────────────────────────────────────── */
+  /* ── Load + resize ──────────────────────────────────── */
+  function drawCharts() {
+    renderEquity(equityPoints);
+    renderScatter(trades);
+  }
+
   getJSON("/api/performance").then(function (p) {
     renderKpis(p);
-    renderEquity(p.equity_curve || []);
+    equityPoints = p.equity_curve || [];
+    renderEquity(equityPoints);
   }).catch(function () {});
 
   getJSON("/api/trades").then(function (d) {
@@ -189,4 +271,10 @@
 
   var symSel = document.getElementById("t-symbol");
   if (symSel) symSel.addEventListener("change", renderTrades);
+
+  var resizeTimer = null;
+  window.addEventListener("resize", function () {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(drawCharts, 150);
+  });
 })();
