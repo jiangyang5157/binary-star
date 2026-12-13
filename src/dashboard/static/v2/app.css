@@ -168,10 +168,6 @@ a { color: var(--info); text-decoration: none; }
 }
 .chip.on { color: var(--text-primary); border-color: var(--border-strong); background: var(--bg-elevated); }
 
-.verdict { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; border-radius: var(--r-sm); padding: 4px 8px; }
-.verdict.blocked { color: var(--warn); background: rgba(217, 162, 58, 0.12); border: 1px solid rgba(217, 162, 58, 0.35); }
-.verdict.woke { color: var(--bull); background: rgba(63, 185, 104, 0.12); border: 1px solid rgba(63, 185, 104, 0.35); }
-.verdict.sleeping { color: var(--neutral); background: rgba(138, 155, 176, 0.1); border: 1px solid rgba(138, 155, 176, 0.3); }
 
 .badge {
   display: inline-flex; align-items: center; gap: 4px;
@@ -443,13 +439,6 @@ select.input:focus {
 .pos-block { padding: 6px 0; border-bottom: 1px solid rgba(35, 48, 67, 0.6); }
 .pos-block:last-child { border-bottom: 0; padding-bottom: 0; }
 
-/* Cooldown: passed the confluence threshold but suppressed by the timer. */
-.verdict.cooldown {
-  color: var(--info);
-  background: rgba(74, 143, 224, 0.12);
-  border: 1px solid rgba(74, 143, 224, 0.35);
-}
-
 .pos-group {
   margin: 10px 0 4px;
   font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
@@ -538,3 +527,21 @@ select.input:focus {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   cursor: help;
 }
+
+/* Gate state: a dot + label, deliberately lighter than a pill. */
+.gate-verdict-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-top: 2px; }
+.gate-state {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.05em;
+  white-space: nowrap; color: var(--text-muted);
+}
+.gate-state .gate-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--neutral); flex: 0 0 auto;
+}
+.gate-state.woke { color: var(--bull); }
+.gate-state.woke .gate-dot { background: var(--bull); box-shadow: 0 0 0 3px rgba(63, 185, 104, 0.15); }
+.gate-state.blocked { color: var(--warn); }
+.gate-state.blocked .gate-dot { background: var(--warn); }
+.gate-state.cooldown { color: var(--info); }
+.gate-state.cooldown .gate-dot { background: var(--info); }

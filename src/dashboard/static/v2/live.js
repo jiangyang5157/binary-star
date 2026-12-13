@@ -144,7 +144,7 @@
       "</div>" +
       '<div class="sparkline"><svg id="live-spark"></svg></div>' +
       '<div class="row gate-verdict-row">' +
-        '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
+        '<span class="gate-state ' + v.cls + '"><span class="gate-dot"></span>' + v.text + "</span>" +
         '<span class="gate-reason" title="' + esc(reason.summary.full) + '">' +
           esc(reason.summary.short) + cooldown + "</span>" +
       "</div>" +
