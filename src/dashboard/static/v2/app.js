@@ -372,32 +372,108 @@
     });
   })();
 
-  /* ── Today P&L (topbar) ─────────────────────────────── */
-  function dayKey(d) {
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  /* ── Nav active state ───────────────────────────────── */
+  (function markNav() {
+    var path = location.pathname.replace(/\/$/, "");
+    document.querySelectorAll("#v2-nav a").forEach(function (a) {
+      var target = a.getAttribute("data-nav");
+      var match = target === "/v2"
+        ? path === target
+        : (path === target || path.indexOf(target + "/") === 0);
+      if (match) a.classList.add("active");
+    });
+  })();
+
+  /* ── State bus (SSE with polling fallback) ──────────── */
+  var handlers = [];
+  var lastState = null;
+  var stream = null;
+  var failures = 0;
+  var polling = false;
+
+  function dispatch(state) {
+    lastState = state;
+    try { renderHealth(state.health || {}); } catch (e) { /* noop */ }
+    try { renderGate(state.gate || {}); } catch (e) { /* noop */ }
+    handlers.forEach(function (fn) {
+      try { fn(state); } catch (e) { /* isolate page handlers */ }
+    });
   }
-  function refreshToday() {
-    getJSON("/api/trades").then(function (d) {
-      var el = document.getElementById("v2-today");
-      if (!el) return;
-      var today = dayKey(new Date());
-      var trades = (d.trades || []).filter(function (t) {
-        if (!t.is_filled || t.pnl_pct == null) return false;
-        var d2 = parseDate(t.time);
-        return !isNaN(d2.getTime()) && dayKey(d2) === today;
-      });
-      if (!trades.length) { el.textContent = "—"; return; }
-      var eq = 1;
-      trades.forEach(function (t) { eq *= 1 + t.pnl_pct / 100; });
-      var pct = (eq - 1) * 100;
-      el.textContent = (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% (" + trades.length + ")";
-      el.className = "v " + (pct >= 0 ? "ok" : "bad");
-    }).catch(function () {});
+
+  window.BSv2 = {
+    onState: function (fn) {
+      handlers.push(fn);
+      if (lastState) fn(lastState);
+    },
+    getState: function () { return lastState; },
+    getJSON: getJSON,
+    util: { esc: esc, money: money, price: price, duration: duration, parseDate: parseDate },
+  };
+
+  function pollOnce() {
+    Promise.all([getJSON("/api/v2/health"), getJSON("/api/v2/gate")])
+      .then(function (r) { dispatch({ health: r[0], gate: r[1] }); })
+      .catch(function () {});
   }
+
+  function startPolling() {
+    if (polling) return;
+    polling = true;
+    pollOnce();
+    setInterval(pollOnce, POLL_MS);
+  }
+
+  function startStream() {
+    if (!("EventSource" in window)) { startPolling(); return; }
+    try {
+      stream = new EventSource("/api/v2/stream?interval=2");
+    } catch (e) { startPolling(); return; }
+
+    stream.addEventListener("state", function (ev) {
+      failures = 0;
+      try { dispatch(JSON.parse(ev.data)); } catch (e) { /* ignore bad frame */ }
+    });
+    stream.onerror = function () {
+      if (stream) { stream.close(); stream = null; }
+      failures += 1;
+      if (failures >= 2) startPolling();
+      else setTimeout(startStream, 3000);
+    };
+  }
+
+  function refreshDecisions() {
+    getJSON("/api/v2/sessions?limit=8").then(renderDecisions).catch(function () {});
+  }
+
+  window.addEventListener("pagehide", function () {
+    if (stream) { stream.close(); stream = null; }
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      if (stream) { stream.close(); stream = null; }
+    } else if (!stream && !polling) {
+      startStream();
+    }
+  });
+
+  /* ── Mobile drawer ──────────────────────────────────── */
+  (function mobileNav() {
+    var burger = document.getElementById("v2-burger");
+    var sidebar = document.getElementById("v2-sidebar");
+    var overlay = document.getElementById("v2-overlay");
+    if (!burger || !sidebar) return;
+    function setOpen(open) {
+      sidebar.classList.toggle("open", open);
+      if (overlay) overlay.classList.toggle("show", open);
+    }
+    burger.onclick = function () { setOpen(!sidebar.classList.contains("open")); };
+    if (overlay) overlay.onclick = function () { setOpen(false); };
+    sidebar.addEventListener("click", function (ev) {
+      if (ev.target.closest && ev.target.closest("a")) setOpen(false);
+    });
+  })();
 
   startStream();
   refreshDecisions();
-  refreshToday();
   setInterval(refreshDecisions, POLL_MS * 4);
-  setInterval(refreshToday, 60000);
 })();
