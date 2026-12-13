@@ -163,3 +163,4 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
         "leverage": (notional / equity_used) if equity_used else None,
         "notes": notes,
     }
+
