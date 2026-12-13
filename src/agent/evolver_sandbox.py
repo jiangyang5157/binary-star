@@ -100,9 +100,10 @@ class EvolverSandbox:
         if instruction_patch:
             logger.info("distilling instruction refinements in-memory")
             # We need to load the current templates to apply patches to them
+            from src.config.prompt_registry import get_prompt_paths
             prompt_paths = {
-                "classifier": "config/prompts/classifier.md",
-                "binary_star": "config/prompts/binary_star.md"
+                k: v for k, v in get_prompt_paths().items()
+                if k in ("classifier", "binary_star")
             }
 
             for agent_name, rel_path in prompt_paths.items():

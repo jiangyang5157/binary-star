@@ -137,9 +137,12 @@ class EvolutionEngine:
             retry_max=int(llm_cfg['retry_strategy']['max_seconds'])
         )
 
+        from src.config.prompt_registry import get_prompt_paths
+        _prompt_map = {k: v for k, v in get_prompt_paths().items()
+                       if k in ("classifier", "binary_star")}
         instruction_paths = {
-            "classifier_path": os.path.join(self.root, "config/prompts/classifier.md"),
-            "binary_star_path": os.path.join(self.root, "config/prompts/binary_star.md")
+            name + "_path": os.path.join(self.root, rel)
+            for name, rel in _prompt_map.items()
         }
         
         # 3. Phase: Prototype Generation

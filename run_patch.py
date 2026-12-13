@@ -76,9 +76,10 @@ def main():
                 
     # 4. Synchronize Semantic Refinements (Prompt Patches)
     semantic_patches = proposal.get('semantic_refinement', [])
+    from src.config.prompt_registry import get_prompt_paths
     PROMPT_MAP = {
-        "classifier": "config/prompts/classifier.md",
-        "binary_star": "config/prompts/binary_star.md"
+        k: v for k, v in get_prompt_paths().items()
+        if k in ("classifier", "binary_star")
     }
     
     if semantic_patches:

@@ -359,9 +359,10 @@ def _cmd_patch(args):
             else:
                 logger_patch.warning("patch FAILED | key=%s | config=%s", key, target_config)
 
+    from src.config.prompt_registry import get_prompt_paths
     PROMPT_MAP = {
-        "classifier": "config/prompts/classifier.md",
-        "binary_star": "config/prompts/binary_star.md",
+        k: v for k, v in get_prompt_paths().items()
+        if k in ("classifier", "binary_star")
     }
     for p in proposal.get("semantic_refinement", []):
         module = p.get("target_module", "").lower()
