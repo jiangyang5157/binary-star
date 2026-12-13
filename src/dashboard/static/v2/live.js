@@ -324,8 +324,6 @@
           '<span class="dot"></span>' +
           '<span class="ctl-state">STOPPED</span>' +
         "</div>" +
-        '<span class="spacer"></span>' +
-        '<span class="ctl-hint">切换模式会重启 daemon；有持仓时 Guardian 继续保护。</span>' +
       "</div>" +
       '<div class="filters" style="margin-top:12px">' +
         '<div class="field tight grow"><span class="lbl">Symbols</span>' +
