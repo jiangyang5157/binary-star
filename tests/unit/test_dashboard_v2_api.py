@@ -252,3 +252,42 @@ def test_decision_detail_falls_back_to_audit_snapshot():
     assert resp.status_code == 200
     assert resp.json()["source"] == "audit"
     assert resp.json()["trace"]
+
+
+def test_health_exposes_in_flight_session(tmp_path):
+    """While a session runs, /health carries its progress for the Live banner."""
+    import json
+
+    (tmp_path / ".sniper_state.json").write_text(json.dumps({
+        "running": True,
+        "active_session": {
+            "symbol": "XAUTUSDT",
+            "triggered_at": "12:34:56",
+            "triggered_at_iso": "2026-12-13T00:00:00+00:00",
+            "progress": {
+                "status": "running",
+                "current_stage": 3,
+                "stage_label": "Classifying",
+                "activity": "Classifying market stance…",
+            },
+        },
+    }), encoding="utf-8")
+
+    data = _client().get("/api/v2/health", params={"data_root": str(tmp_path)}).json()
+    s = data["daemon"]["active_session"]
+    assert s is not None
+    assert s["symbol"] == "XAUTUSDT"
+    assert s["stage"] == 3
+    assert s["stage_label"] == "Classifying"
+    assert s["elapsed_seconds"] is not None
+    assert s["elapsed_seconds"] >= 0
+
+
+def test_health_active_session_is_null_when_idle(tmp_path):
+    import json
+
+    (tmp_path / ".sniper_state.json").write_text(
+        json.dumps({"running": True}), encoding="utf-8"
+    )
+    data = _client().get("/api/v2/health", params={"data_root": str(tmp_path)}).json()
+    assert data["daemon"]["active_session"] is None

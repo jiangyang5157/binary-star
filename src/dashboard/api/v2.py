@@ -48,6 +48,22 @@ def _age_seconds(value: Any) -> int | None:
     return max(0, int((datetime.now(timezone.utc) - ts).total_seconds()))
 
 
+def _active_session_summary(active: Any) -> dict[str, Any] | None:
+    """In-flight session progress for the Live banner (None when idle)."""
+    if not isinstance(active, dict) or not active:
+        return None
+    prog = active.get("progress") or {}
+    return {
+        "symbol": active.get("symbol"),
+        "triggered_at": active.get("triggered_at"),
+        "elapsed_seconds": _age_seconds(active.get("triggered_at_iso")),
+        "status": prog.get("status"),
+        "stage": prog.get("current_stage"),
+        "stage_label": prog.get("stage_label"),
+        "activity": prog.get("activity"),
+    }
+
+
 @router.get("/health")
 def health(data_root: str = Query("")) -> dict[str, Any]:
     """Daemon / pulse health for the shell header and Overview tiles."""
@@ -84,6 +100,7 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
             "trade_enabled": state.get("trade_enabled"),
             "balance": state.get("balance"),
             "risk_per_trade": state.get("risk_per_trade"),
+            "active_session": _active_session_summary(state.get("active_session")),
         },
         "pulse": {
             "at": pulse.get("pulse_at"),

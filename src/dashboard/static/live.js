@@ -406,6 +406,31 @@
     });
   }
 
+  /* In-flight session banner: the daemon writes active_session while it runs
+     the classify + deterministic chain, so the page shows progress instead of
+     looking frozen for ~10-60s. */
+  function renderSessionBanner() {
+    var box = document.getElementById("live-session");
+    if (!box) return;
+    var daemon = (healthState && healthState.daemon) || {};
+    var s = daemon.active_session;
+    if (!s) {
+      box.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    var label = s.stage_label || s.activity || "running";
+    box.style.display = "";
+    box.innerHTML =
+      '<span class="pulse-dot"></span>' +
+      '<b class="mono">' + esc(s.symbol || "—") + "</b> session" +
+      (s.stage != null ? ' <span class="small muted">S' + esc(s.stage) + "</span>" : "") +
+      ' <span class="small muted">· ' + esc(label) + "</span>" +
+      (s.elapsed_seconds != null
+        ? ' <span class="small muted">· ' + duration(s.elapsed_seconds) + "</span>"
+        : "");
+  }
+
   function renderControl() {
     var box = document.getElementById("live-control");
     if (!box) return;
@@ -582,6 +607,7 @@
     gateState = state.gate || gateState;
     healthState = state.health || healthState;
     renderSymbols();
+    renderSessionBanner();
     renderControl();
     updateControlStats();
   }
