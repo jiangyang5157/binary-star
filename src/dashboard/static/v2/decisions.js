@@ -89,7 +89,7 @@
     var rows = current();
     var count = document.getElementById("d-count");
     if (count) {
-      count.textContent = rows.length + " / " + all.length + " 条（本页）· 共 " + total;
+      count.textContent = "本页 " + rows.length + " 条 · 共 " + total + " 条";
     }
 
     if (!rows.length) {

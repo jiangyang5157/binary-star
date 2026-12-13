@@ -253,10 +253,10 @@
   function renderTrades() {
     var rows = filteredTrades();
     var count = document.getElementById("t-count");
-    if (count) count.textContent = rows.length + " / " + trades.length + " 条";
 
     var body = document.getElementById("t-body");
     if (!rows.length) {
+      if (count) count.textContent = "本页 0 条 · 共 " + trades.length + " 条";
       body.innerHTML = '<tr><td colspan="7" class="muted">没有匹配的交易记录。</td></tr>';
       renderTradePager(0);
       return;
@@ -266,6 +266,9 @@
     if (startIdx >= rows.length) { tradePage = 0; startIdx = 0; }
     var pageRows = rows.slice(startIdx, startIdx + tradeLimit);
 
+    if (count) {
+      count.textContent = "本页 " + pageRows.length + " 条 · 共 " + trades.length + " 条";
+    }
     body.innerHTML = pageRows.map(function (t) {
       var pnl = t.pnl_pct;
       var pnlCls = pnl == null ? "" : pnl >= 0 ? "ok" : "bad";
