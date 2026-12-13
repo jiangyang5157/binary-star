@@ -539,3 +539,22 @@ select.input:focus {
 .gate-state.blocked .gate-dot { background: var(--warn); }
 .gate-state.cooldown { color: var(--info); }
 .gate-state.cooldown .gate-dot { background: var(--info); }
+
+/* Position price lane: SL / entry / price / TP on one scale */
+.lane-row { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; }
+.lane { position: relative; flex: 1; height: 14px; }
+.lane-track {
+  position: absolute; left: 0; right: 0; top: 6px; height: 2px;
+  background: var(--border-subtle); border-radius: 1px;
+}
+.lane-dot {
+  position: absolute; top: 2px; width: 10px; height: 10px; border-radius: 50%;
+  transform: translateX(-50%); border: 2px solid var(--bg-surface);
+}
+.lane-dot.sl { background: var(--bear); }
+.lane-dot.tp { background: var(--bull); }
+.lane-dot.entry { background: var(--text-secondary); }
+.lane-dot.cur { background: var(--gold); box-shadow: 0 0 0 2px rgba(212, 163, 72, 0.25); }
+.lane-r { font: 600 10px/1 var(--font-mono); }
+.lane-r.ok { color: var(--bull); }
+.lane-r.bad { color: var(--bear); }

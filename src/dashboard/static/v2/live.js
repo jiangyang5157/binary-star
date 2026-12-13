@@ -454,6 +454,57 @@
     return v == null || !isFinite(v) ? "—" : "$" + price(v);
   }
 
+  function num(v) {
+    var n = Number(v);
+    return isFinite(n) && n > 0 ? n : null;
+  }
+
+  /* Price lane: where the current price sits between SL, entry and TP. */
+  function positionLane(sym, pos, qty) {
+    var entry = num(pos.entry_price);
+    var tp = num(pos.tp_price);
+    var sl = num(pos.sl_price);
+    var cur = num(sym.price);
+    if (entry == null || tp == null || sl == null) return "";
+
+    var vals = [entry, tp, sl].concat(cur != null ? [cur] : []);
+    var lo = Math.min.apply(null, vals);
+    var hi = Math.max.apply(null, vals);
+    var pad = (hi - lo) * 0.08 || entry * 0.001 || 1;
+    lo -= pad;
+    hi += pad;
+    if (hi <= lo) return "";
+
+    function pct(v) { return Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100)); }
+    function dot(cls, v, label) {
+      if (v == null) return "";
+      return '<span class="lane-dot ' + cls + '" style="left:' + pct(v).toFixed(2) + '%" title="' +
+        esc(label + " " + price(v)) + '"></span>';
+    }
+
+    var rText = "";
+    var rCls = "";
+    if (cur != null && entry !== sl) {
+      var risk = Math.abs(entry - sl);
+      var r = qty > 0 ? (cur - entry) / risk : (entry - cur) / risk;
+      if (isFinite(r)) {
+        rText = (r >= 0 ? "+" : "") + r.toFixed(2) + "R";
+        rCls = r >= 0 ? "ok" : "bad";
+      }
+    }
+
+    return '<div class="lane-row">' +
+      '<div class="lane">' +
+        '<div class="lane-track"></div>' +
+        dot("sl", sl, "SL") +
+        dot("entry", entry, "Entry") +
+        dot("tp", tp, "TP") +
+        (cur != null ? dot("cur", cur, "Price") : "") +
+      "</div>" +
+      (rText ? '<span class="lane-r ' + rCls + '">' + rText + "</span>" : "") +
+    "</div>";
+  }
+
   function renderPosition() {
     var box = document.getElementById("live-position");
     if (!box) return;
@@ -481,6 +532,7 @@
         '<div class="kv"><span><b class="mono">' + esc(sym.symbol) + "</b> " +
           '<span class="badge ' + sideCls + '">' + (qty > 0 ? "LONG" : "SHORT") + "</span></span>" +
           '<b class="mono">' + Math.abs(qty) + "</b></div>" +
+        positionLane(sym, pos, qty) +
         '<div class="kv"><span>Entry / TP / SL</span><b>' +
           fmtPriceOrDash(pos.entry_price) + " / " + fmtPriceOrDash(pos.tp_price) +
           " / " + fmtPriceOrDash(pos.sl_price) + "</b></div>" +
