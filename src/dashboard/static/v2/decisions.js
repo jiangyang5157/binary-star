@@ -11,6 +11,7 @@
   var page = 0;
   var limit = 50;
   var total = 0;
+  var outcomeByFile = {};
 
   function fmtTime(iso) {
     if (!iso) return "—";
@@ -23,6 +24,16 @@
     var cls = opinion === "BULLISH" ? "bull" : opinion === "BEARISH" ? "bear" : "neutral";
     return '<span class="badge ' + cls + '">' + esc(opinion) + "</span>";
   }
+  function outcomeBadge(s) {
+    var t = outcomeByFile[s.filename];
+    if (!t) return '<span class="muted">—</span>';
+    if (!t.is_filled) return '<span class="badge neutral">UNFILLED</span>';
+    var r = String(t.tp_sl_result || "").toUpperCase();
+    if (r.indexOf("TP") === 0) return '<span class="badge bull">TP</span>';
+    if (r.indexOf("SL") === 0) return '<span class="badge bear">SL</span>';
+    return '<span class="badge neutral">NEITHER</span>';
+  }
+
   function verdictBadge(v) {
     var map = { TRADED: "bull", NO_ENTRY: "warn", NEUTRAL: "neutral", SKIPPED: "neutral" };
     return '<span class="badge ' + (map[v] || "neutral") + '">' + esc(v) + "</span>";
@@ -69,17 +80,18 @@
     }
 
     if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="8" class="muted">没有匹配的决策。</td></tr>';
+      body.innerHTML = '<tr><td colspan="9" class="muted">没有匹配的决策。</td></tr>';
     } else {
       body.innerHTML = rows.map(function (s) {
         return "<tr>" +
           '<td class="num" data-label="Time">' + esc(fmtTime(s.observed_at)) + "</td>" +
           '<td class="sym" data-label="Symbol">' + esc(s.symbol || "—") + "</td>" +
           '<td data-label="Direction">' + dirBadge(s.opinion || "NEUTRAL") + "</td>" +
-          '<td class="num" data-label="Conf">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
+          '<td class="num" data-label="Quality">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
           '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
           '<td class="muted" data-label="Template">' + esc(s.template || "—") + "</td>" +
           '<td data-label="Verdict">' + verdictBadge(s.verdict) + "</td>" +
+          '<td data-label="Outcome">' + outcomeBadge(s) + "</td>" +
           '<td><a class="btn sm" href="/v2/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
         "</tr>";
       }).join("");
@@ -110,7 +122,7 @@
       render();
     }).catch(function () {
       document.getElementById("d-body").innerHTML =
-        '<tr><td colspan="8" class="muted">加载失败。</td></tr>';
+        '<tr><td colspan="9" class="muted">加载失败。</td></tr>';
     });
   }
 
@@ -122,6 +134,13 @@
   if (limitSel) {
     limitSel.addEventListener("change", function () { page = 0; load(); });
   }
+
+  getJSON("/api/trades").then(function (d) {
+    (d.trades || []).forEach(function (t) {
+      if (t.session_filename) outcomeByFile[t.session_filename] = t;
+    });
+    render();
+  }).catch(function () {});
 
   load();
 })();

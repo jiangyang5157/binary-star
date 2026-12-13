@@ -214,7 +214,7 @@
         '<td class="num" data-label="Time">' + esc(fmtTime(t.time)) + "</td>" +
         '<td class="sym" data-label="Symbol">' + esc(t.symbol || "—") + "</td>" +
         '<td data-label="Direction">' + dirBadge(t.opinion) + "</td>" +
-        '<td class="num" data-label="Conf">' + (t.confidence != null ? Math.round(t.confidence) : "—") + "</td>" +
+        '<td class="num" data-label="Quality">' + (t.confidence != null ? Math.round(t.confidence) : "—") + "</td>" +
         '<td data-label="Result">' + resultBadge(t) + "</td>" +
         '<td class="num ' + pnlCls + '" data-label="P&L %">' + (pnl != null ? (pnl > 0 ? "+" : "") + pnl.toFixed(2) : "—") + "</td>" +
         '<td>' + (t.session_filename

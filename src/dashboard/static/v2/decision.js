@@ -36,8 +36,19 @@
       "</div></div>";
   }
 
-  function render(d) {
+  function render(d, outcome) {
     /* header */
+    var outcomeBadges = "";
+    if (outcome) {
+      var r = String(outcome.tp_sl_result || "").toUpperCase();
+      var kind = r.indexOf("TP") === 0 ? "bull" : r.indexOf("SL") === 0 ? "bear" : "neutral";
+      var label = !outcome.is_filled ? "UNFILLED" : r.indexOf("TP") === 0 ? "TP" : r.indexOf("SL") === 0 ? "SL" : "NEITHER";
+      outcomeBadges += '<span class="badge ' + kind + '">' + label + "</span>";
+      if (outcome.pnl_pct != null) {
+        outcomeBadges += '<span class="badge ' + (outcome.pnl_pct >= 0 ? "bull" : "bear") + '">' +
+          (outcome.pnl_pct > 0 ? "+" : "") + outcome.pnl_pct.toFixed(2) + "%</span>";
+      }
+    }
     var header = document.getElementById("d-header");
     header.innerHTML =
       '<div class="row wrap" style="gap:10px">' +
@@ -45,7 +56,8 @@
         '<span class="mono small muted">' + esc(fmtTime(d.observed_at)) + "</span>" +
         dirBadge(d.opinion) +
         (d.template ? '<span class="badge gold">' + esc(d.template) + "</span>" : "") +
-        (d.confidence != null ? '<span class="badge neutral">conf ' + Math.round(d.confidence) + "</span>" : "") +
+        (d.confidence != null ? '<span class="badge neutral">quality ' + Math.round(d.confidence) + "</span>" : "") +
+        outcomeBadges +
         verdictBadge(d.verdict) +
       "</div>" +
       (d.critic_impact ? '<p class="small muted" style="margin-top:8px">' + esc(d.critic_impact) + "</p>" : "");
@@ -115,8 +127,15 @@
     document.getElementById("d-raw").textContent = JSON.stringify(d, null, 2);
   }
 
-  getJSON("/api/v2/decisions/" + encodeURIComponent(filename))
-    .then(render)
+  Promise.all([
+    getJSON("/api/v2/decisions/" + encodeURIComponent(filename)),
+    getJSON("/api/trades").catch(function () { return { trades: [] }; }),
+  ]).then(function (results) {
+    var outcome = (results[1].trades || []).filter(function (t) {
+      return t.session_filename === filename;
+    })[0] || null;
+    render(results[0], outcome);
+  })
     .catch(function (e) {
       document.getElementById("d-header").innerHTML =
         '<div class="empty">加载失败：' + esc(String(e)) + "</div>";
