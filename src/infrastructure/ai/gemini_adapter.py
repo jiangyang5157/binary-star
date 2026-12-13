@@ -182,8 +182,10 @@ class GeminiAdapter(AbstractAIClient):
                 contents=cache_contents,
                 system_instruction=system_instruction,
                 tools=self._normalize_tools(tools) if tools else None,
+                # Caches.create only accepts model+config; ttl lives in the
+                # config and must be a duration string terminated by 's'.
+                ttl=f"{int(self.CACHE_TTL_MINUTES * 60)}s",
             ),
-            ttl=f'{self.CACHE_TTL_MINUTES}m',
         )
         self._active_cache_name = cache.name
         logger.info("cache created | name=%s | ttl=%sm", cache.name, self.CACHE_TTL_MINUTES)

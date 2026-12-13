@@ -56,3 +56,32 @@ def test_deepseek_live_query():
     assert response.text is not None
     assert '"answer"' in response.text
 
+
+
+def test_gemini_begin_session_puts_ttl_in_config():
+    """Regression: Caches.create only accepts model+config, so ttl must be
+    inside CreateCachedContentConfig (and use a seconds duration string).
+
+    A top-level `ttl=` raised TypeError at runtime and was never exercised
+    because the active provider is DeepSeek.
+    """
+    from unittest.mock import MagicMock
+    from src.infrastructure.ai.gemini_adapter import GeminiAdapter
+    from src.infrastructure.ai_client import VisualPart
+
+    adapter = GeminiAdapter(api_key="test-key")
+    fake_client = MagicMock()
+    fake_client.caches.create.return_value = MagicMock(name="cache")
+    adapter._client = fake_client
+
+    adapter.begin_session(
+        system_instruction="sys",
+        tools=None,
+        visual_parts=[VisualPart(mime_type="image/png", data=b"\x89PNG")],
+        model="gemini-2.5-pro",
+    )
+
+    kwargs = fake_client.caches.create.call_args.kwargs
+    assert "ttl" not in kwargs, "ttl must not be a top-level kwarg (TypeError)"
+    cfg = kwargs["config"]
+    assert cfg.ttl == "600s", f"expected 10 minutes as seconds, got {cfg.ttl!r}"
