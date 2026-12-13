@@ -3,25 +3,23 @@
 
 {% block content %}
 
-<div class="grid">
-  <section class="card">
-    <div class="card-head"><h3>Run session</h3><span class="small muted" style="margin-left:auto">一次 LLM 决策</span></div>
-    <div class="row wrap" style="gap:12px;align-items:flex-end">
-      <div class="field tight" style="margin:0;flex:1 1 200px;max-width:280px"><span class="lbl">Symbol</span><select class="input" id="s-symbol"></select></div>
-      <button class="btn primary" id="s-run">▶ Run session</button>
-      <button class="btn" id="s-stop">Stop</button>
-    </div>
-    <div id="s-status"></div>
-  </section>
+<div class="section-head"><h2>Run session</h2><span class="hint">一次 LLM 决策</span></div>
+<section class="card">
+  <div class="row wrap" style="gap:12px;align-items:flex-end">
+    <div class="field tight" style="margin:0;flex:1 1 200px;max-width:280px"><span class="lbl">Symbol</span><select class="input" id="s-symbol"></select></div>
+    <button class="btn primary" id="s-run">▶ Run session</button>
+    <button class="btn" id="s-stop">Stop</button>
+  </div>
+  <div id="s-status"></div>
+</section>
 
-  <section class="card">
-    <div class="card-head"><h3>Audit</h3><span class="small muted" style="margin-left:auto">扫描 sessions/ 中尚未审计的会话 · 可能几分钟</span></div>
-    <div class="row">
-      <button class="btn primary" id="a-run">▶ Run audit</button>
-    </div>
-    <div id="a-status"></div>
-  </section>
-</div>
+<div class="section-head"><h2>Audit</h2><span class="hint">扫描 sessions/ 中尚未审计的会话 · 可能几分钟</span></div>
+<section class="card">
+  <div class="row">
+    <button class="btn primary" id="a-run">▶ Run audit</button>
+  </div>
+  <div id="a-status"></div>
+</section>
 
 <div class="section-head"><h2>Backtest</h2><span class="hint">单时间戳 / 日期范围 · 可先预览样本</span></div>
 <section class="card">
