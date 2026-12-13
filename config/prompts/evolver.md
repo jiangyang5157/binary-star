@@ -47,16 +47,7 @@ Only these modules exist: `classifier`, `binary_star`.
 
 ## config_patch (numeric thresholds)
 Only keys in the mutable whitelist may be patched (anything else is rejected):
-- regime: `trend_intensity_threshold`, `trend_intensity_strong`, `trend_intensity_min_expansion`,
-  `volatility_baseline_ratio`, `volatility_extreme_ratio`, `squeeze_threshold`,
-  `min_volume_participation_ratio`, `cvd_intensity_threshold`, `cvd_intensity_extreme`,
-  `long_short_imbalance_ratio`, `short_heavy_imbalance_ratio`, `breakout_frontrun_atr`,
-  `poc_gravity_atr_distance`.
-- risk/geometry: `min_rr_ranging`, `min_rr_trending`, `structural_buffer_atr`,
-  `stop_loss_buffer_min`, `max_entry_distance_atr`, `max_holding_hours`, `chaos_rr_discount`.
-- audit: `mae_threshold_pinpoint`, `mae_threshold_standard`, `mae_threshold_luck`,
-  `catastrophic_miss_atr_threshold`, `missed_opportunity_atr_threshold`,
-  `unfilled_proximity_atr_limit`.
+`{mutable_config_keys}`
 
 # DIAGNOSTIC RUBRIC
 - `fill_rate_pct` low + `near_miss_rate` high → entries are too deep: lower

@@ -355,6 +355,7 @@ def test_all_prompt_template_vars_reachable():
     runtime_vars = {
         "observation_json", "audit_reports_json", "active_config_yaml",
         "current_prompt_md", "regime_parameters", "quote_currency",
+        "mutable_config_keys",
         "precomputed_regime_states", "precomputed_evolver_states",
         # Evolver runtime-injected variables (not from config dataclasses)
         "time_calibration_report", "fill_rate_pct", "near_miss_rate",

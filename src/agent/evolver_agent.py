@@ -9,6 +9,7 @@ from src.utils.path_utils import resolve_project_root
 from src.utils.rate_limiter import CongestionController
 from src.utils.json_utils import compact_json
 from src.analyzer.regime_states import compute_evolver_states, _format_states
+from src.utils.evolution_utils import MUTABLE_CONFIG_KEYS
 
 logger = logging.getLogger("EvolverAgent")
 
@@ -136,6 +137,7 @@ class EvolverAgent(BaseAgent):
                 active_config_yaml=config_json,
                 current_prompt_md=prompts_md,
                 strategy_intent=active_config.get('strategy_intent', "N/A"),
+                mutable_config_keys=", ".join(sorted(MUTABLE_CONFIG_KEYS)),
                 precomputed_evolver_states=_format_states(evolver_states),
                 time_calibration_report=time_cal_json,
                 fill_rate_pct=fill_rate_pct,
