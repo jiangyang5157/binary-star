@@ -131,7 +131,7 @@
         (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
         (sym.regime ? '<span class="sym-regime">' + esc(String(sym.regime).toUpperCase()) + "</span>" : "") +
       "</div>" +
-      '<div class="meter-wrap" tabindex="0" title="点击查看 confluence / threshold" style="margin-top:10px">' +
+      '<div class="meter-wrap" tabindex="0" title="点击查看 confluence / threshold">' +
         '<div class="meter">' +
           '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
             confPct.toFixed(1) + '%"></div>' +
@@ -142,7 +142,7 @@
           " · threshold " + (thr != null ? Number(thr).toFixed(2) : "—") +
         "</div>" +
       "</div>" +
-      '<div class="row" style="margin-top:8px">' +
+      '<div class="row">' +
         '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
         '<span class="small muted">' + esc(sym.gate_reason || "") + cooldown + "</span>" +
       "</div>" +

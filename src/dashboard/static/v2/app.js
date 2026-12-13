@@ -178,7 +178,7 @@
             " · threshold " + (thr != null ? Number(thr).toFixed(2) : "—") +
           "</div>" +
         "</div>" +
-        '<div class="row" style="margin-top:8px">' +
+        '<div class="row">' +
           '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
           '<span class="small muted" style="flex:1">' + esc(sym.gate_reason || "") + cooldown + "</span>" +
         "</div>" +
