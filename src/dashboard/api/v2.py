@@ -282,10 +282,9 @@ def _kline_url(path_value: Any) -> str | None:
     return "/klines/" + name
 
 
-def _decision_detail(path: Path) -> dict[str, Any] | None:
-    data = _read_json(path)
-    if not data:
-        return None
+def _decision_detail_from_data(
+    data: dict[str, Any], filename: str, source: str = "session"
+) -> dict[str, Any]:
 
     observation = data.get("observation") or {}
     decision = data.get("final_decision") or {}
@@ -374,7 +373,8 @@ def _decision_detail(path: Path) -> dict[str, Any] | None:
     ]
 
     return {
-        "filename": path.name,
+        "filename": filename,
+        "source": source,
         "symbol": observation.get("symbol"),
         "observed_at": observation.get("observed_at"),
         "opinion": opinion,
@@ -419,6 +419,13 @@ def _decision_detail(path: Path) -> dict[str, Any] | None:
     }
 
 
+def _decision_detail(path: Path) -> dict[str, Any] | None:
+    data = _read_json(path)
+    if not data:
+        return None
+    return _decision_detail_from_data(data, path.name)
+
+
 @router.get("/decisions/{filename}")
 def decision_detail(filename: str, data_root: str = Query("")) -> dict[str, Any]:
     """One decision with its derivation trace (works for legacy and new schemas)."""
@@ -427,8 +434,13 @@ def decision_detail(filename: str, data_root: str = Query("")) -> dict[str, Any]
     if "/" in filename or "\\" in filename or not filename.endswith(".json"):
         raise HTTPException(status_code=400, detail="invalid filename")
     root = _resolve_data_root(data_root)
-    path = Path(root) / "sessions" / filename
-    detail = _decision_detail(path)
+    detail = _decision_detail(Path(root) / "sessions" / filename)
+    if detail is None:
+        # The session file may have been pruned; audits embed a full snapshot.
+        audit = _read_json(Path(root) / "audits" / filename)
+        session = (audit or {}).get("session")
+        if isinstance(session, dict):
+            detail = _decision_detail_from_data(session, filename, source="audit")
     if detail is None:
         raise HTTPException(status_code=404, detail="decision not found")
     return detail

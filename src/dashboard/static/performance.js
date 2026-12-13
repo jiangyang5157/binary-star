@@ -198,10 +198,11 @@
         " · quality " + Math.round(t.confidence || 0) +
         " · " + t.pnl_pct + "% · " + (t.tp_sl_result || "");
       c.appendChild(title);
-      if (t.session_filename) {
+      var detail = t.detail_filename || t.session_filename;
+      if (detail) {
         c.style.cursor = "pointer";
         c.addEventListener("click", function () {
-          location.href = "/decisions/" + encodeURIComponent(t.session_filename);
+          location.href = "/decisions/" + encodeURIComponent(detail);
         });
       }
       svg.appendChild(c);
@@ -292,8 +293,9 @@
         '<td class="num" data-label="Quality">' + (t.confidence != null ? Math.round(t.confidence) : "—") + "</td>" +
         '<td data-label="Result">' + resultBadge(t) + "</td>" +
         '<td class="num ' + pnlCls + '" data-label="P&L %">' + (pnl != null ? (pnl > 0 ? "+" : "") + pnl.toFixed(2) : "—") + "</td>" +
-        '<td>' + (t.session_filename
-          ? '<a class="btn sm" href="/decisions/' + encodeURIComponent(t.session_filename) + '">查看</a>'
+        '<td>' + (t.detail_filename || t.session_filename
+          ? '<a class="btn sm" href="/decisions/' +
+            encodeURIComponent(t.detail_filename || t.session_filename) + '">查看</a>'
           : "") + "</td>" +
       "</tr>";
     }).join("");

@@ -70,6 +70,9 @@
         (d.confidence != null ? '<span class="badge neutral">quality ' + Math.round(d.confidence) + "</span>" : "") +
         outcomeBadges +
         verdictBadge(d.verdict) +
+        (d.source === "audit"
+          ? '<span class="badge neutral" title="session 文件已不存在，内容来自审计快照">audit snapshot</span>'
+          : "") +
       "</div>" +
       (d.critic_impact ? '<p class="small muted" style="margin-top:8px">' + esc(d.critic_impact) + "</p>" : "");
 

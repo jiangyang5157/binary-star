@@ -264,6 +264,7 @@ def get_trades(
                 # filename from the embedded observation when it still exists.
                 "session_filename": session_filename,
                 "audit_filename": f.name,
+                "detail_filename": session_filename or f.name,
                 "version": _extract_version(session),
                 "mfe_efficiency_pct": metrics.get("mfe_efficiency_pct") if metrics else None,
                 "mae_stress_tier": metrics.get("mae_stress_tier") if metrics else None,

@@ -244,5 +244,20 @@ def test_trades_link_session_files_and_keep_audit_name():
     sessions = Path("data/prod/sessions")
     for t in trades:
         assert "audit_filename" in t
+        assert t.get("detail_filename")
         if t.get("session_filename"):
             assert (sessions / t["session_filename"]).is_file()
+
+
+def test_decision_detail_falls_back_to_audit_snapshot():
+    """When the session file was pruned, the audit snapshot still renders."""
+    from pathlib import Path
+
+    audits = sorted(Path("data/prod/audits").glob("*.json"))
+    if not audits:
+        import pytest
+        pytest.skip("no local audit data")
+    resp = _client().get(f"/api/v2/decisions/{audits[0].name}")
+    assert resp.status_code == 200
+    assert resp.json()["source"] == "audit"
+    assert resp.json()["trace"]
