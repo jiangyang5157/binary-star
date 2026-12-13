@@ -13,8 +13,6 @@
 
   var SOURCE_DESC = BS.sourceDesc || {};
   var selected = sessionStorage.getItem("v2-live-symbol") || null;
-  var meterOpen = {};
-
   var PULSE_WINDOW = 60;   // chart window: last N pulses (~2h at a 2m cadence)
 
   var gateState = null;
@@ -131,15 +129,13 @@
         (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
         (sym.regime ? '<span class="sym-regime">' + esc(String(sym.regime).toUpperCase()) + "</span>" : "") +
       "</div>" +
-      '<div class="meter-wrap" tabindex="0" title="点击查看 confluence / threshold">' +
+      '<div class="meter-wrap" title="confluence ' +
+        (conf != null ? Number(conf).toFixed(2) : "—") + " / threshold " +
+        (thr != null ? Number(thr).toFixed(2) : "—") + '">' +
         '<div class="meter">' +
           '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
             confPct.toFixed(1) + '%"></div>' +
           '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
-        "</div>" +
-        '<div class="meter-info"' + (meterOpen[selected] ? "" : ' style="display:none"') + ">" +
-          "confluence " + (conf != null ? Number(conf).toFixed(2) : "—") +
-          " · threshold " + (thr != null ? Number(thr).toFixed(2) : "—") +
         "</div>" +
       "</div>" +
       '<div class="sparkline"><svg id="live-spark"></svg></div>' +
@@ -155,16 +151,6 @@
         '<th class="num">Strength</th><th>State</th></tr></thead><tbody>' +
         (signals || '<tr><td colspan="5" class="muted">no signals</td></tr>') +
       "</tbody></table>";
-    Array.prototype.forEach.call(box.querySelectorAll(".meter-wrap"), function (wrap) {
-      wrap.onclick = function () {
-        var info = wrap.querySelector(".meter-info");
-        if (!info) return;
-        var isOpen = info.style.display !== "none";
-        info.style.display = isOpen ? "none" : "";
-        meterOpen[selected] = !isOpen;
-      };
-    });
-    renderSpark();
     bindSymbolSeg(box);
   }
 
