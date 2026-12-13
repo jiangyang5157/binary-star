@@ -146,14 +146,18 @@
     var iw = W - padL - padR, ih = H - padT - padB;
 
     var filled = list.filter(function (t) { return t.is_filled && t.pnl_pct != null; });
-    var maxAbs = 0.1;
-    filled.forEach(function (t) { maxAbs = Math.max(maxAbs, Math.abs(t.pnl_pct)); });
+    var vals = filled.map(function (t) { return Number(t.pnl_pct); }).filter(function (v) { return isFinite(v); });
+    var maxV = vals.length ? Math.max.apply(null, vals.concat([0.05])) : 0.05;
+    var minV = vals.length ? Math.min.apply(null, vals.concat([-0.05])) : -0.05;
+    var span = (maxV - minV) || 1;
+    var padY = span * 0.10;
+    var hi = maxV + padY, lo = minV - padY;
 
     function x(conf) { return padL + (Math.max(0, Math.min(100, conf)) / 100) * iw; }
-    function y(v) { return padT + ((maxAbs - v) / (2 * maxAbs)) * ih; }
+    function y(v) { return padT + ((hi - v) / (hi - lo)) * ih; }
 
-    // y grid: +max, 0, -max
-    [maxAbs, 0, -maxAbs].forEach(function (v) {
+    // y grid at the real data extremes + zero (not a synthetic symmetric range)
+    [maxV, 0, minV].forEach(function (v) {
       svg.appendChild(el("line", {
         x1: padL, x2: W - padR, y1: y(v), y2: y(v),
         stroke: v === 0 ? "#334155" : "#233043", "stroke-width": 1,
@@ -161,6 +165,9 @@
       }));
       text(svg, (v > 0 ? "+" : "") + v.toFixed(2) + "%", padL - 8, y(v) + 3, "end");
     });
+    // axis titles
+    text(svg, "P&L %", padL, padT - 4, "start", "#6f8098", 9);
+    text(svg, "confidence →", W - padR, padT - 4, "end", "#6f8098", 9);
     // x labels
     [0, 50, 100].forEach(function (v) {
       text(svg, "conf " + v, x(v), H - 8, v === 0 ? "start" : v === 100 ? "end" : "middle");

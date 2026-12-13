@@ -425,6 +425,12 @@ class BinaryStarOrchestrator:
         }
 
         mfc = self.math_checker.verify(plan, observation)
+        if mfc.get("blocking"):
+            # A failed/aborted math verification must never reach execution.
+            return _neutral(
+                f"math verification failed: {mfc.get('details') or 'unknown'}",
+                "MATH",
+            )
         if mfc.get("status") == "VERIFIED":
             holding_v = mfc.get("holding_time_verification", {})
             if holding_v:
