@@ -245,7 +245,6 @@ a { color: var(--info); text-decoration: none; }
 .kv b { font-family: var(--font-mono); font-weight: 600; color: var(--text-primary); }
 
 
-.spark { display: block; width: 100%; height: 90px; background: var(--bg-inset); border: 1px solid var(--border-subtle); border-radius: var(--r-sm); }
 
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--sp-3); }
 .field .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
@@ -521,4 +520,11 @@ select.input:focus {
   margin-top: 6px;
   font: 500 10px/1.3 var(--font-mono);
   color: var(--text-muted);
+}
+
+/* Pulse history sparkline inside the gate card (same 0–1 scale as the meter) */
+.sparkline { margin: 6px 0 12px; }
+.sparkline svg {
+  display: block; width: 100%; height: 44px;
+  background: var(--bg-inset); border-radius: var(--r-sm);
 }

@@ -16,7 +16,6 @@
   var meterOpen = {};
 
   var PULSE_WINDOW = 60;   // chart window: last N pulses (~2h at a 2m cadence)
-  var PULSE_ROWS = 8;      // recent-pulse table rows
 
   var gateState = null;
   var healthState = null;
@@ -74,7 +73,7 @@
         sessionStorage.setItem("v2-live-symbol", selected);
         renderGateDetail();
         renderPosition();
-        renderPulse();
+        renderSpark();
       };
     });
   }
@@ -142,6 +141,7 @@
           " · threshold " + (thr != null ? Number(thr).toFixed(2) : "—") +
         "</div>" +
       "</div>" +
+      '<div class="sparkline"><svg id="live-spark"></svg></div>' +
       '<div class="row">' +
         '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
         '<span class="small muted">' + esc(sym.gate_reason || "") + cooldown + "</span>" +
@@ -162,71 +162,63 @@
         meterOpen[selected] = !isOpen;
       };
     });
+    renderSpark();
     bindSymbolSeg(box);
   }
 
   /* ── Pulse history ──────────────────────────────────── */
-  function renderPulse() {
-    var box = document.getElementById("live-pulse");
-    if (!box) return;
+  function svgEl(name, attrs) {
+    var node = document.createElementNS("http://www.w3.org/2000/svg", name);
+    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    return node;
+  }
+
+  /* Confluence over the last PULSE_WINDOW pulses, on the same 0–1 scale as
+     the meter above it. */
+  function renderSpark() {
+    var svg = document.getElementById("live-spark");
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
     var series = (pulseSeries && pulseSeries[selected]) || [];
-    if (!series.length) {
-      box.innerHTML = '<div class="empty">暂无 pulse 历史。</div>';
+    var w = Math.max(160, Math.round(svg.clientWidth || (svg.parentElement && svg.parentElement.clientWidth) || 600));
+    var h = 44;
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+
+    var tail = series.slice(-PULSE_WINDOW);
+    if (tail.length < 2) {
+      var msg = svgEl("text", {
+        x: w / 2, y: h / 2 + 3, "text-anchor": "middle",
+        fill: "#6f8098", "font-size": "10",
+      });
+      msg.textContent = "pulse 历史不足";
+      svg.appendChild(msg);
       return;
     }
 
-    var tail = series.slice(-PULSE_WINDOW);
-    var values = tail.map(function (p) { return p.confluence_score || 0; });
-    var thresholds = tail.map(function (p) { return p.threshold || 1; });
-    var maxV = Math.max.apply(null, values.concat(thresholds)) || 1;
-    var maxV2 = maxV * 1.15;
-    var w = 600, h = 90;
-    var pts = values.map(function (v, i) {
-      var x = tail.length === 1 ? 0 : (i / (tail.length - 1)) * w;
-      var y = h - (v / maxV2) * h;
-      return x.toFixed(1) + "," + y.toFixed(1);
+    var thr = Number(tail[tail.length - 1].threshold) || 0.3;
+    function x(i) { return (i / (tail.length - 1)) * w; }
+    function y(v) { return h - Math.max(0, Math.min(1, Number(v) || 0)) * h; }
+
+    // threshold line (same gold as the meter's tick)
+    svg.appendChild(svgEl("line", {
+      x1: 0, x2: w, y1: y(thr).toFixed(1), y2: y(thr).toFixed(1),
+      stroke: "#d4a348", "stroke-opacity": "0.55", "stroke-dasharray": "4 4",
+    }));
+    var pts = tail.map(function (p, i) {
+      return x(i).toFixed(1) + "," + y(p.confluence_score).toFixed(1);
     }).join(" ");
-    var lastThr = thresholds[thresholds.length - 1] || 0;
-    var thrY = h - (lastThr / maxV2) * h;
-
-    var rows = tail.slice(-PULSE_ROWS).reverse().map(function (p) {
-      return "<tr>" +
-        '<td class="muted small">' + esc(formatTime(p.at)) + "</td>" +
-        '<td class="num">' + (p.confluence_score != null ? Number(p.confluence_score).toFixed(2) : "—") + "</td>" +
-        '<td class="num muted">' + (p.threshold != null ? Number(p.threshold).toFixed(2) : "—") + "</td>" +
-        '<td><span class="badge ' + (p.direction === "BULLISH" ? "bull" : p.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(p.direction || "—") + "</span></td>" +
-      "</tr>";
-    }).join("");
-
-    box.innerHTML =
-      '<div class="card-head"><h3>Pulse history</h3>' +
-        '<span class="small muted">最近 ' + tail.length + " 个脉冲 · 约 " + pulseSpan() +
-        " · confluence vs threshold</span></div>" +
-      '<svg class="spark" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none">' +
-        '<line x1="0" y1="' + thrY.toFixed(1) + '" x2="' + w + '" y2="' + thrY.toFixed(1) +
-          '" stroke="#d4a348" stroke-opacity="0.55" stroke-dasharray="4 4"/>' +
-        '<polyline fill="none" stroke="#4a8fe0" stroke-width="1.6" points="' + pts + '"/>' +
-      "</svg>" +
-      '<table class="table" style="margin-top:8px"><thead><tr>' +
-        "<th>Time</th><th class=\"num\">Conf</th><th class=\"num\">Thr</th><th>Dir</th>" +
-        "</tr></thead><tbody>" + rows + "</tbody></table>";
-  }
-
-  function formatTime(iso) {
-    var d = parseDate(iso);
-    return !d || isNaN(d.getTime()) ? "—" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  }
-
-  function pulseSpan() {
-    var interval = (healthState && healthState.pulse && healthState.pulse.interval_minutes) || 2;
-    var tail = ((pulseSeries && pulseSeries[selected]) || []).slice(-PULSE_WINDOW).length;
-    return duration(tail * interval * 60);
+    svg.appendChild(svgEl("polyline", {
+      fill: "none", stroke: "#4a8fe0", "stroke-width": "1.6",
+      "stroke-linejoin": "round", points: pts,
+    }));
   }
 
   function loadPulse() {
     getJSON("/api/v2/pulse-history?limit=" + PULSE_WINDOW).then(function (d) {
       pulseSeries = d.series || {};
-      renderPulse();
+      renderSpark();
     }).catch(function () {});
   }
 
