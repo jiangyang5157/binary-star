@@ -1,9 +1,11 @@
-/* BinaryStar dashboard v2 — data wiring (vanilla, no build step). */
+/* BinaryStar dashboard v2 — shell: health, gate board, activity, stream. */
 (function () {
   "use strict";
 
   var POLL_MS = 5000;
+  var ACTIVITY_MS = 15000;
 
+  /* ── Helpers ────────────────────────────────────────── */
   function parseDate(value) {
     if (!value) return null;
     var str = String(value).trim();
@@ -42,6 +44,13 @@
     return Math.floor(h / 24) + "d " + (h % 24) + "h";
   }
 
+  function timeOfDay(iso) {
+    var d = parseDate(iso);
+    return !d || isNaN(d.getTime())
+      ? "—"
+      : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
   function getJSON(url) {
     return fetch(url, { headers: { Accept: "application/json" } }).then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status);
@@ -49,7 +58,7 @@
     });
   }
 
-  /* ── Health ─────────────────────────────────────────── */
+  /* ── Health tiles ───────────────────────────────────── */
   function renderHealth(h) {
     var daemon = h.daemon || {};
     var pulse = h.pulse || {};
@@ -57,7 +66,6 @@
     var interval = pulse.interval_minutes || 2;
     var age = pulse.age_seconds;
 
-    // tiles
     var daemonEl = document.getElementById("h-daemon");
     if (daemonEl) {
       daemonEl.textContent = running ? "RUNNING" : "STOPPED";
@@ -207,57 +215,38 @@
     };
   }
 
-  /* ── Recent decisions ───────────────────────────────── */
-  function fmtTime(iso) {
-    var d = parseDate(iso);
-    if (!d || isNaN(d.getTime())) return "—";
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  }
+  /* ── Activity feed (wakes / decisions / audits) ─────── */
+  var ACTIVITY_BADGE = { wake: "gold", decision: "neutral", audit: "bull" };
 
-  function dirBadge(opinion) {
-    var cls = opinion === "BULLISH" ? "bull" : opinion === "BEARISH" ? "bear" : "neutral";
-    return '<span class="badge ' + cls + '">' + esc(opinion) + "</span>";
-  }
+  function renderActivity(data) {
+    var box = document.getElementById("v2-activity");
+    if (!box) return;
+    var list = (data && data.events) || [];
+    var hint = document.getElementById("activity-count");
+    if (hint) hint.textContent = list.length ? "最近 " + list.length + " 条" : "—";
 
-  function verdictBadge(verdict) {
-    var map = { TRADED: "bull", NO_ENTRY: "warn", NEUTRAL: "neutral", SKIPPED: "neutral" };
-    return '<span class="badge ' + (map[verdict] || "neutral") + '">' + esc(verdict) + "</span>";
-  }
-
-  function renderDecisions(data) {
-    var body = document.getElementById("decisions-body");
-    if (!body) return;
-    var list = data.sessions || [];
     if (!list.length) {
-      body.innerHTML = '<tr><td colspan="7" class="muted">暂无决策记录。</td></tr>';
+      box.innerHTML = '<div class="empty">暂无活动记录。</div>';
       return;
     }
-    body.innerHTML = list.map(function (s) {
-      return (
-        "<tr>" +
-          '<td class="num" data-label="Time">' + esc(fmtTime(s.observed_at)) + "</td>" +
-          '<td class="sym" data-label="Symbol">' + esc(s.symbol || "—") + "</td>" +
-          "<td data-label=\"Direction\">" + dirBadge(s.opinion || "NEUTRAL") + "</td>" +
-          '<td class="num" data-label="Conf">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
-          "<td data-label=\"Verdict\">" + verdictBadge(s.verdict) + "</td>" +
-          '<td class="num" data-label="Entry">' + (s.entry != null ? price(s.entry) : "—") + "</td>" +
-          '<td><a class="btn sm" href="/v2/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
-        "</tr>"
-      );
+    box.innerHTML = list.map(function (e) {
+      var badge = ACTIVITY_BADGE[e.type] || "neutral";
+      return '<div class="feed-row">' +
+        '<span class="feed-time">' + esc(timeOfDay(e.at)) + "</span>" +
+        '<span class="badge ' + badge + '">' + esc(String(e.type || "").toUpperCase()) + "</span>" +
+        (e.symbol ? '<b class="feed-sym">' + esc(e.symbol) + "</b>" : "") +
+        '<span class="feed-text">' + esc(e.title || "") +
+          (e.detail ? ' <span class="muted">· ' + esc(e.detail) + "</span>" : "") + "</span>" +
+        '<span class="spacer"></span>' +
+        (e.href ? '<a class="btn sm" href="' + esc(e.href) + '">查看</a>' : "") +
+      "</div>";
     }).join("");
   }
 
-  /* ── Nav active state ───────────────────────────────── */
-  (function markNav() {
-    var path = location.pathname.replace(/\/$/, "");
-    document.querySelectorAll("#v2-nav a").forEach(function (a) {
-      var target = a.getAttribute("data-nav");
-      var match = target === "/v2"
-        ? path === target
-        : (path === target || path.indexOf(target + "/") === 0);
-      if (match) a.classList.add("active");
-    });
-  })();
+  function loadActivity() {
+    if (!document.getElementById("v2-activity")) return;
+    getJSON("/api/v2/events?limit=12").then(renderActivity).catch(function () {});
+  }
 
   /* ── State bus (SSE with polling fallback) ──────────── */
   var handlers = [];
@@ -316,10 +305,6 @@
     };
   }
 
-  function refreshDecisions() {
-    getJSON("/api/v2/sessions?limit=8").then(renderDecisions).catch(function () {});
-  }
-
   window.addEventListener("pagehide", function () {
     if (stream) { stream.close(); stream = null; }
   });
@@ -360,96 +345,8 @@
     });
   })();
 
-  /* ── State bus (SSE with polling fallback) ──────────── */
-  var handlers = [];
-  var lastState = null;
-  var stream = null;
-  var failures = 0;
-  var polling = false;
-
-  function dispatch(state) {
-    lastState = state;
-    try { renderHealth(state.health || {}); } catch (e) { /* noop */ }
-    try { renderGate(state.gate || {}); } catch (e) { /* noop */ }
-    handlers.forEach(function (fn) {
-      try { fn(state); } catch (e) { /* isolate page handlers */ }
-    });
-  }
-
-  window.BSv2 = {
-    onState: function (fn) {
-      handlers.push(fn);
-      if (lastState) fn(lastState);
-    },
-    getState: function () { return lastState; },
-    getJSON: getJSON,
-    util: { esc: esc, money: money, price: price, duration: duration, parseDate: parseDate },
-  };
-
-  function pollOnce() {
-    Promise.all([getJSON("/api/v2/health"), getJSON("/api/v2/gate")])
-      .then(function (r) { dispatch({ health: r[0], gate: r[1] }); })
-      .catch(function () {});
-  }
-
-  function startPolling() {
-    if (polling) return;
-    polling = true;
-    pollOnce();
-    setInterval(pollOnce, POLL_MS);
-  }
-
-  function startStream() {
-    if (!("EventSource" in window)) { startPolling(); return; }
-    try {
-      stream = new EventSource("/api/v2/stream?interval=2");
-    } catch (e) { startPolling(); return; }
-
-    stream.addEventListener("state", function (ev) {
-      failures = 0;
-      try { dispatch(JSON.parse(ev.data)); } catch (e) { /* ignore bad frame */ }
-    });
-    stream.onerror = function () {
-      if (stream) { stream.close(); stream = null; }
-      failures += 1;
-      if (failures >= 2) startPolling();
-      else setTimeout(startStream, 3000);
-    };
-  }
-
-  function refreshDecisions() {
-    getJSON("/api/v2/sessions?limit=8").then(renderDecisions).catch(function () {});
-  }
-
-  window.addEventListener("pagehide", function () {
-    if (stream) { stream.close(); stream = null; }
-  });
-  document.addEventListener("visibilitychange", function () {
-    if (document.hidden) {
-      if (stream) { stream.close(); stream = null; }
-    } else if (!stream && !polling) {
-      startStream();
-    }
-  });
-
-  /* ── Mobile drawer ──────────────────────────────────── */
-  (function mobileNav() {
-    var burger = document.getElementById("v2-burger");
-    var sidebar = document.getElementById("v2-sidebar");
-    var overlay = document.getElementById("v2-overlay");
-    if (!burger || !sidebar) return;
-    function setOpen(open) {
-      sidebar.classList.toggle("open", open);
-      if (overlay) overlay.classList.toggle("show", open);
-    }
-    burger.onclick = function () { setOpen(!sidebar.classList.contains("open")); };
-    if (overlay) overlay.onclick = function () { setOpen(false); };
-    sidebar.addEventListener("click", function (ev) {
-      if (ev.target.closest && ev.target.closest("a")) setOpen(false);
-    });
-  })();
-
+  /* ── Init ───────────────────────────────────────────── */
   startStream();
-  refreshDecisions();
-  setInterval(refreshDecisions, POLL_MS * 4);
+  loadActivity();
+  setInterval(loadActivity, ACTIVITY_MS);
 })();

@@ -551,7 +551,7 @@ def events(
                 "symbol": summary["symbol"],
                 "title": "Decision — " + str(summary["opinion"]),
                 "detail": summary["verdict"]
-                + ("" if summary["confidence"] is None else " · conf " + str(round(summary["confidence"]))),
+                + ("" if summary["confidence"] is None else " · quality " + str(round(summary["confidence"]))),
                 "href": "/v2/decisions/" + path.name,
             }
         )

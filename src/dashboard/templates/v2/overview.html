@@ -44,25 +44,15 @@
   <div class="empty">Loading…</div>
 </section>
 
-<!-- Recent decisions -->
-<div class="section-head" id="decisions">
-  <h2>Recent decisions</h2>
-  <span class="hint" id="decisions-hint">最近 8 条</span>
+<!-- Activity: wakes / decisions / audits -->
+<div class="section-head">
+  <h2>Activity</h2>
+  <span class="hint" id="activity-count">—</span>
   <span class="spacer"></span>
-  <a class="btn sm" href="/v2/decisions">全部 →</a>
+  <a class="btn sm" href="/v2/decisions">全部决策 →</a>
 </div>
-<section class="card" style="padding:0;overflow:hidden">
-  <table class="table">
-    <thead>
-      <tr>
-        <th>Time</th><th>Symbol</th><th>Direction</th><th class="num">Conf</th>
-        <th>Verdict</th><th class="num">Entry</th><th></th>
-      </tr>
-    </thead>
-    <tbody id="decisions-body">
-      <tr><td colspan="7" class="muted">Loading…</td></tr>
-    </tbody>
-  </table>
+<section class="card">
+  <div id="v2-activity"><div class="empty">Loading…</div></div>
 </section>
 
 {% endblock %}

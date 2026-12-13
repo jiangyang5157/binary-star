@@ -342,32 +342,6 @@
       });
   }
 
-  /* ── Events feed ────────────────────────────────────── */
-  function renderEvents(data) {
-    var box = document.getElementById("live-events");
-    if (!box) return;
-    var list = (data && data.events) || [];
-    var cls = { wake: "gold", decision: "neutral", audit: "bull" };
-    box.innerHTML =
-      '<div class="card-head"><h3>Events</h3>' +
-        '<span class="small muted" style="margin-left:auto">wake / 决策 / 审计</span></div>' +
-      (list.length
-        ? list.map(function (e) {
-          return '<div class="kv"><span>' +
-            '<span class="badge ' + (cls[e.type] || "neutral") + '">' + esc(String(e.type || "").toUpperCase()) + "</span> " +
-            '<b>' + esc(e.symbol || "") + "</b> " +
-            '<span class="muted small">' + esc(e.title || "") + " · " + esc(formatTime(e.at)) + "</span>" +
-            "</span>" +
-            (e.href ? '<a class="btn sm" href="' + esc(e.href) + '">查看</a>' : "") +
-          "</div>";
-        }).join("")
-        : '<div class="empty">暂无事件。</div>');
-  }
-
-  function loadEvents() {
-    getJSON("/api/v2/events?limit=8").then(renderEvents).catch(function () {});
-  }
-
   /* ── Position card ──────────────────────────────────── */
   function renderPosition() {
     var box = document.getElementById("live-position");
@@ -418,7 +392,5 @@
 
   if (BS.onState) BS.onState(onState);
   loadPulse();
-  loadEvents();
   setInterval(loadPulse, 10000);
-  setInterval(loadEvents, 15000);
 })();
