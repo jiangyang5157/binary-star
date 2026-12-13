@@ -40,11 +40,13 @@ sniper daemon
 
 ## 剩余计划（按价值排序）
 
-### 参数与策略校准（已完成第一轮）
+### 参数与策略校准（已落地第一轮）
 - ✅ 已删 `momentum`（市价追涨，84 样本 10% 胜率）。
+- ✅ 已删 `sweep_and_fade`（逆势接飞刀，0% 胜率）。
+- ✅ 已落地 `structural_buffer_atr: 1.0 → 0.75`（base + XAUT/BTC 覆盖）。回测反映 dle 胜率 34.9%→37.8%、RR 2.16→2.78。
 - ✅ 45 组参数扫描：见 [param-sweep-20261213.md](param-sweep-20261213.md)。
-- 结论：收紧 `structural_buffer_atr` 1.0→0.5 是唯一显著正杠杆（dle +0.10→+0.20R）；`pullback` 所有组合负期望；`sweep_and_fade` 0% 胜率。
-- 建议（**待 operator 拍板，未动实盘配置**）：删/停用 pullback + sweep_and_fade，dle_mean_reversion 为主策略、SL 收紧。
+- 当前模板：`pullback` / `dle_mean_reversion` / `hit_and_run`。
+- 待定：`pullback` 所有组合负期望，**暂保留**，等影子验证再定去留；`structural_buffer_atr` 是否继续压到 0.5 也待影子验证。
 - 20/80 价值区替代 VP 作为 A/B 候选（Phase 3）。
 
 ### sniper gate（谨慎，不擅自改数值）
