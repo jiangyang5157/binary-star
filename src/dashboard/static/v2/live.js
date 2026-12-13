@@ -36,6 +36,12 @@
   }
 
   /* ── Tabs ───────────────────────────────────────────── */
+  function hasPosition(sym) {
+    var pos = (sym && sym.position) || {};
+    var qty = Number(pos.net_qty || 0);
+    return qty !== 0 || pos.entry_price != null || Number(pos.active_orders || 0) > 0;
+  }
+
   function renderTabs() {
     var el = document.getElementById("live-tabs");
     if (!el) return;
@@ -43,7 +49,8 @@
     if (!list.length) { el.innerHTML = ""; return; }
     el.innerHTML = list.map(function (s) {
       return '<button class="tab' + (s.symbol === selected ? " active" : "") +
-        '" data-sym="' + esc(s.symbol) + '">' + esc(s.symbol) + "</button>";
+        '" data-sym="' + esc(s.symbol) + '">' + esc(s.symbol) +
+        (hasPosition(s) ? '<span class="tab-dot" title="有持仓"></span>' : "") + "</button>";
     }).join("");
     Array.prototype.forEach.call(el.querySelectorAll(".tab"), function (b) {
       b.onclick = function () {
@@ -353,24 +360,41 @@
   }
 
   /* ── Position card ──────────────────────────────────── */
+  function fmtPriceOrDash(v) {
+    return v == null || !isFinite(v) ? "—" : "$" + price(v);
+  }
+
   function renderPosition() {
     var box = document.getElementById("live-position");
     if (!box) return;
-    var sym = currentSymbol();
-    if (!sym) { box.innerHTML = ""; return; }
-    var pos = sym.position || {};
-    var qty = pos.net_qty || 0;
-    var flat = !qty;
-    box.innerHTML =
-      '<div class="card-head"><h3>Position</h3>' +
-        '<span class="badge ' + (flat ? "neutral" : "gold") + '" style="margin-left:auto">' +
-        (flat ? "FLAT" : (qty > 0 ? "LONG " + qty : "SHORT " + Math.abs(qty))) + "</span></div>" +
-      '<div class="kv"><span>Entry</span><b>' + (pos.entry_price != null ? "$" + price(pos.entry_price) : "—") + "</b></div>" +
-      '<div class="kv"><span>Take profit</span><b>' + (pos.tp_price != null ? "$" + price(pos.tp_price) : "—") + "</b></div>" +
-      '<div class="kv"><span>Stop loss</span><b>' + (pos.sl_price != null ? "$" + price(pos.sl_price) : "—") + "</b></div>" +
-      '<div class="kv"><span>Active orders</span><b>' + esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
-      '<div class="kv"><span>Cooldown</span><b>' +
-        (sym.cooldown_active ? duration(sym.cooldown_remaining_seconds) : "—") + "</b></div>";
+    var list = (gateState && gateState.symbols) || [];
+    var open = list.filter(hasPosition);
+
+    var head = '<div class="card-head"><h3>Positions</h3>' +
+      '<span class="badge ' + (open.length ? "gold" : "neutral") + '" style="margin-left:auto">' +
+      (open.length ? open.length + " open" : "FLAT") + "</span></div>";
+
+    if (!open.length) {
+      box.innerHTML = head + '<div class="small muted">无持仓。</div>';
+      return;
+    }
+
+    box.innerHTML = head + open.map(function (sym) {
+      var pos = sym.position || {};
+      var qty = Number(pos.net_qty || 0);
+      var side = qty > 0 ? "LONG" : qty < 0 ? "SHORT" : "—";
+      var sideCls = qty > 0 ? "bull" : qty < 0 ? "bear" : "neutral";
+      return '<div class="pos-block">' +
+        '<div class="kv"><span><b class="mono">' + esc(sym.symbol) + "</b> " +
+          '<span class="badge ' + sideCls + '">' + side + "</span></span>" +
+          '<b class="mono">' + (qty ? Math.abs(qty) : "—") + "</b></div>" +
+        '<div class="kv"><span>Entry / TP / SL</span><b>' +
+          fmtPriceOrDash(pos.entry_price) + " / " + fmtPriceOrDash(pos.tp_price) +
+          " / " + fmtPriceOrDash(pos.sl_price) + "</b></div>" +
+        '<div class="kv"><span>Orders</span><b>' +
+          esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
+      "</div>";
+    }).join("");
   }
 
   /* ── Health card ────────────────────────────────────── */
