@@ -42,8 +42,16 @@
   /* ── Tabs ───────────────────────────────────────────── */
   function hasPosition(sym) {
     var pos = (sym && sym.position) || {};
+    return Number(pos.net_qty || 0) !== 0;
+  }
+
+  function positionKind(sym) {
+    var pos = (sym && sym.position) || {};
     var qty = Number(pos.net_qty || 0);
-    return qty !== 0 || pos.entry_price != null || Number(pos.active_orders || 0) > 0;
+    var orders = Number(pos.active_orders || 0);
+    if (qty !== 0) return "position";
+    if (orders > 0 || pos.entry_price != null) return "pending";
+    return "flat";
   }
 
   function renderTabs() {
@@ -377,33 +385,51 @@
     var box = document.getElementById("live-position");
     if (!box) return;
     var list = (gateState && gateState.symbols) || [];
-    var open = list.filter(hasPosition);
+    var positions = list.filter(function (s) { return positionKind(s) === "position"; });
+    var pendings = list.filter(function (s) { return positionKind(s) === "pending"; });
 
-    var head = '<div class="card-head"><h3>Open positions</h3>' +
-      '<span class="badge ' + (open.length ? "gold" : "neutral") + '" style="margin-left:auto">' +
-      (open.length ? open.length + " open" : "FLAT") + "</span></div>";
+    var badge = positions.length
+      ? '<span class="badge gold" style="margin-left:auto">' + positions.length + " open</span>"
+      : (pendings.length
+        ? '<span class="badge warn" style="margin-left:auto">FLAT · ' + pendings.length + " pending</span>"
+        : '<span class="badge neutral" style="margin-left:auto">FLAT</span>');
+    var head = '<div class="card-head"><h3>Open positions</h3>' + badge + "</div>";
 
-    if (!open.length) {
-      box.innerHTML = head + '<div class="small muted">无持仓。</div>';
+    if (!positions.length && !pendings.length) {
+      box.innerHTML = head + '<div class="small muted">无持仓，无挂单。</div>';
       return;
     }
 
-    box.innerHTML = head + open.map(function (sym) {
+    var html = positions.map(function (sym) {
       var pos = sym.position || {};
       var qty = Number(pos.net_qty || 0);
-      var side = qty > 0 ? "LONG" : qty < 0 ? "SHORT" : "—";
-      var sideCls = qty > 0 ? "bull" : qty < 0 ? "bear" : "neutral";
+      var sideCls = qty > 0 ? "bull" : "bear";
       return '<div class="pos-block">' +
         '<div class="kv"><span><b class="mono">' + esc(sym.symbol) + "</b> " +
-          '<span class="badge ' + sideCls + '">' + side + "</span></span>" +
-          '<b class="mono">' + (qty ? Math.abs(qty) : "—") + "</b></div>" +
+          '<span class="badge ' + sideCls + '">' + (qty > 0 ? "LONG" : "SHORT") + "</span></span>" +
+          '<b class="mono">' + Math.abs(qty) + "</b></div>" +
         '<div class="kv"><span>Entry / TP / SL</span><b>' +
           fmtPriceOrDash(pos.entry_price) + " / " + fmtPriceOrDash(pos.tp_price) +
           " / " + fmtPriceOrDash(pos.sl_price) + "</b></div>" +
-        '<div class="kv"><span>Orders</span><b>' +
+        '<div class="kv"><span>Protective orders</span><b>' +
           esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
       "</div>";
     }).join("");
+
+    if (pendings.length) {
+      html += '<div class="pos-group">Pending orders</div>' + pendings.map(function (sym) {
+        var pos = sym.position || {};
+        return '<div class="pos-block">' +
+          '<div class="kv"><span><b class="mono">' + esc(sym.symbol) + "</b> " +
+            '<span class="badge warn">PENDING</span></span>' +
+            '<b class="mono">limit @ ' + fmtPriceOrDash(pos.entry_price) + "</b></div>" +
+          '<div class="kv"><span>Open orders</span><b>' +
+            esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
+        "</div>";
+      }).join("");
+    }
+
+    box.innerHTML = head + html;
   }
 
   /* ── Health card ────────────────────────────────────── */
