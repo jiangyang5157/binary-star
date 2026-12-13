@@ -64,9 +64,20 @@
                  autocomplete="off" oninput="sanitizeNum(this)">
         </label>
         <label class="qty-item">
-          <span class="qty-lbl" data-i18n="qty.risk_usdt">Risk (USDT)</span>
+          <span class="qty-lbl" data-i18n="qty.risk">Risk</span>
           <input type="text" inputmode="decimal" class="qty-input" id="qty-risk"
-                 autocomplete="off" oninput="sanitizeNum(this)">
+                 autocomplete="off" value="0.5" oninput="sanitizeNum(this)">
+          <span class="qty-unit">
+            <button type="button" class="qty-unit-btn active" data-unit="pct"
+                    onclick="setQtyUnit('pct')">%</button>
+            <button type="button" class="qty-unit-btn" data-unit="usdt"
+                    onclick="setQtyUnit('usdt')">USDT</button>
+          </span>
+        </label>
+        <label class="qty-item" id="qty-equity-item">
+          <span class="qty-lbl" data-i18n="qty.equity">Equity</span>
+          <input type="text" inputmode="decimal" class="qty-input" id="qty-equity"
+                 autocomplete="off" value="1000" oninput="sanitizeNum(this)">
         </label>
         <button class="btn-primary qty-go" onclick="calcQty()" data-i18n="qty.calc">Calculate</button>
       </div>
@@ -194,6 +205,10 @@
         if (data.quote_currency) {
           QUOTE = data.quote_currency;
           document.querySelectorAll('.quote-suffix').forEach(el => { el.textContent = QUOTE; });
+        }
+        const riskEl = document.getElementById('qty-risk');
+        if (riskEl && data.risk_per_trade != null) {
+          riskEl.value = String(+(data.risk_per_trade * 100).toFixed(4));
         }
       } catch (e) { /* keep fallback */ }
     })();
@@ -957,12 +972,22 @@
 
     // ── Position Size Calculator (public; mirrors the executor's sizing) ──
     let qtyDir = 'LONG';
+    let qtyUnit = 'pct';   // 'pct' = risk % of equity (default, matches the bot); 'usdt' = absolute risk
 
     function setQtyDir(dir) {
       qtyDir = dir;
       document.querySelectorAll('.qty-dir-btn').forEach(function (b) {
         b.classList.toggle('active', b.dataset.dir === dir);
       });
+    }
+
+    function setQtyUnit(unit) {
+      qtyUnit = unit;
+      document.querySelectorAll('.qty-unit-btn').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.unit === unit);
+      });
+      const eq = document.getElementById('qty-equity-item');
+      if (eq) eq.style.display = (unit === 'pct') ? '' : 'none';
     }
 
     function sanitizeNum(el) {
@@ -1001,13 +1026,21 @@
       if (tp != null && (isNaN(tp) || tp <= 0))
         return fail(t('qty.err_tp', 'Target must be a positive number (or leave it empty).'));
 
+      const payload = { direction: qtyDir, entry: entry, sl: sl, tp: tp };
+      if (qtyUnit === 'pct') {
+        const equity = readNum('qty-equity');
+        if (equity == null || isNaN(equity) || equity <= 0)
+          return fail(t('qty.err_equity', 'Equity must be a positive number.'));
+        payload.equity = equity;
+        payload.risk_pct = risk / 100;
+      } else {
+        payload.risk_usdt = risk;
+      }
+
       const resp = await fetch(apiUrl('/api/tools/qty'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          direction: qtyDir,
-          entry: entry, sl: sl, tp: tp, risk_usdt: risk,
-        }),
+        body: JSON.stringify(payload),
       }).catch(() => null);
       if (!resp) return fail(t('qty.err_network', 'Network error.'));
       const data = await resp.json().catch(() => ({}));
@@ -1019,10 +1052,12 @@
       let html = '<div class="qty-results">';
       html += cell(t('qty.qty', 'Quantity'), '<b>' + esc(data.qty) + '</b>');
       html += cell(t('qty.notional', 'Notional'), money(data.notional));
-      html += cell(t('qty.max_loss', 'Risk'), money(data.max_loss));
+      html += cell(t('qty.max_loss', 'Risk'),
+        money(data.max_loss) + (data.risk_pct != null ? ' · ' + (data.risk_pct * 100).toFixed(2) + '%' : ''));
       html += cell(t('qty.sl_delta', 'SL Distance'),
         data.sl_delta.toFixed(2) + ' (' + data.sl_delta_pct.toFixed(2) + '%)');
       if (data.rr != null) html += cell(t('qty.rr', 'Reward/Risk'), data.rr.toFixed(2));
+      if (data.leverage != null) html += cell(t('qty.leverage', 'Leverage'), data.leverage.toFixed(2) + 'x');
       html += '</div>';
 
       if (data.rr_targets && data.rr_targets.length) {

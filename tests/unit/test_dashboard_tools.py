@@ -112,3 +112,10 @@ def test_rr_targets_backcalculation_short():
     t = {x["rr"]: x["tp"] for x in r["rr_targets"]}
     assert t[1.0] == pytest.approx(90)
     assert t[2.0] == pytest.approx(80)
+
+
+def test_pct_and_usdt_paths_agree():
+    a = _calc(entry=100, sl=90, equity=500, risk_pct=0.005)
+    b = _calc(entry=100, sl=90, risk_usdt=2.5)
+    assert a["max_loss"] == pytest.approx(b["max_loss"])
+    assert a["qty"] == pytest.approx(b["qty"])
