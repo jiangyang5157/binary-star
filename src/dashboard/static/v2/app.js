@@ -124,66 +124,37 @@
   }
 
   /* ── Gate board ─────────────────────────────────────── */
-  var openMeters = {};
-
-  var SOURCE_DESC = {
-    flow: "CVD momentum / absorption / large trade / vol surge",
-    divergence: "CVD divergence (price vs flow)",
-    volatility: "squeeze",
-    structure: "boundary test (VAH/VAL)",
-    liquidity: "liquidation hunt",
-    positioning: "positioning extreme (OI / long-short)",
-    cross_symbol: "leader sync",
-  };
-
-  function verdictOf(sym) {
-    if (sym.gate_result === "PASS" || sym.triggered) return { cls: "woke", text: "WOKE" };
-    if (sym.gate_result === "FAIL") return { cls: "blocked", text: "BLOCKED" };
-    if (sym.cooldown_active &&
-        String(sym.gate_reason || "").toUpperCase().indexOf("COOLDOWN") === 0) {
-      return { cls: "cooldown", text: "COOLDOWN" };
-    }
-    return { cls: "sleeping", text: "SLEEPING" };
-  }
-
-  function gateCard(sym) {
+  function gateRow(sym) {
     var conf = sym.confluence_score;
     var thr = sym.threshold;
     var confPct = Math.max(0, Math.min(100, (Number(conf) || 0) * 100));
     var thrPct = Math.max(0, Math.min(100, (Number(thr) || 0) * 100));
     var v = verdictOf(sym);
-
-    var cooldown = "";
+    var dir = sym.direction;
+    var dirCls = dir === "BULLISH" ? "bull" : dir === "BEARISH" ? "bear" : "neutral";
+    var reason = String(sym.gate_reason || "");
+    if (reason.length > 70) reason = reason.slice(0, 70) + "…";
     if (sym.cooldown_active && sym.cooldown_remaining_seconds != null) {
-      cooldown = " · cooldown " + duration(sym.cooldown_remaining_seconds);
+      reason += " · cooldown " + duration(sym.cooldown_remaining_seconds);
     }
 
-    return (
-      '<div class="card">' +
-        '<div class="sym-head">' +
-          '<span class="sym-name">' + esc(sym.symbol) + "</span>" +
-          '<span class="sym-price">$' + price(sym.price) + "</span>" +
-          (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
-          (sym.regime ? '<span class="sym-regime">' + esc(String(sym.regime).toUpperCase()) + "</span>" : "") +
+    return "<tr>" +
+      '<td class="sym">' + esc(sym.symbol) + "</td>" +
+      "<td>" + (dir ? '<span class="badge ' + dirCls + '">' + esc(dir) + "</span>" : "") + "</td>" +
+      '<td><span class="verdict ' + v.cls + '">● ' + v.text + "</span></td>" +
+      '<td class="gate-meter-cell">' +
+        '<div class="meter meter-sm" title="confluence ' +
+          (conf != null ? Number(conf).toFixed(2) : "—") + " / threshold " +
+          (thr != null ? Number(thr).toFixed(2) : "—") + '">' +
+          '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
+            confPct.toFixed(1) + '%"></div>' +
+          '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
         "</div>" +
-        '<div class="meter-wrap" tabindex="0" title="点击查看 confluence / threshold" data-meter="' +
-          esc(sym.symbol) + '">' +
-          '<div class="meter">' +
-            '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
-              confPct.toFixed(1) + '%"></div>' +
-            '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
-          "</div>" +
-          '<div class="meter-info"' + (openMeters[sym.symbol] ? "" : ' style="display:none"') + ">" +
-            "confluence " + (conf != null ? Number(conf).toFixed(2) : "—") +
-            " · threshold " + (thr != null ? Number(thr).toFixed(2) : "—") +
-          "</div>" +
-        "</div>" +
-        '<div class="row">' +
-          '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
-          '<span class="small muted" style="flex:1">' + esc(sym.gate_reason || "") + cooldown + "</span>" +
-        "</div>" +
-      "</div>"
-    );
+        '<div class="meter-nums">' + (conf != null ? Number(conf).toFixed(2) : "—") +
+          " / " + (thr != null ? Number(thr).toFixed(2) : "—") + "</div>" +
+      "</td>" +
+      '<td class="small muted">' + esc(reason) + "</td>" +
+    "</tr>";
   }
 
   function renderGate(g) {
@@ -195,17 +166,10 @@
       renderPositions([]);
       return;
     }
-    board.innerHTML = list.map(gateCard).join("");
-    Array.prototype.forEach.call(board.querySelectorAll(".meter-wrap"), function (wrap) {
-      wrap.onclick = function () {
-        var key = wrap.getAttribute("data-meter");
-        var info = wrap.querySelector(".meter-info");
-        if (!info) return;
-        var isOpen = info.style.display !== "none";
-        info.style.display = isOpen ? "none" : "";
-        openMeters[key] = !isOpen;
-      };
-    });
+    board.innerHTML =
+      '<table class="table gate-table"><thead><tr>' +
+        "<th>Symbol</th><th>Dir</th><th>Verdict</th><th>Confluence / threshold</th><th>Reason</th>" +
+      "</tr></thead><tbody>" + list.map(gateRow).join("") + "</tbody></table>";
     renderPositions(list);
   }
 
