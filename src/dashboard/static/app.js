@@ -100,22 +100,26 @@
 
     var riskEl = document.getElementById("h-risk");
     if (riskEl) {
-      riskEl.textContent = running ? (daemon.trade_enabled ? "TRADE" : "OBSERVE") : "IDLE";
-      riskEl.className = "value " + (daemon.trade_enabled ? "warn" : "");
+      riskEl.textContent = running ? (daemon.trade_enabled ? "LIVE" : "OBSERVE") : "IDLE";
+      riskEl.className = "value " + (running && daemon.trade_enabled ? "warn" : "");
     }
     var riskMeta = document.getElementById("h-risk-meta");
     if (riskMeta) {
-      var rp = daemon.risk_per_trade;
-      riskMeta.textContent =
-        (rp != null ? (rp * 100).toFixed(2) + "% risk" : "risk —") +
-        (daemon.trade_enabled && daemon.balance != null ? " · cap " + money(daemon.balance) : "");
+      if (!running) {
+        riskMeta.textContent = "—";
+      } else {
+        var rp = daemon.risk_per_trade;
+        riskMeta.textContent =
+          (rp != null ? (rp * 100).toFixed(2) + "% risk" : "risk —") +
+          (daemon.trade_enabled && daemon.balance != null ? " · cap " + money(daemon.balance) : "");
+      }
     }
 
     var symbols = daemon.symbols || [];
     var symEl = document.getElementById("h-symbols");
-    if (symEl) symEl.textContent = symbols.length ? String(symbols.length) : "—";
+    if (symEl) symEl.textContent = running && symbols.length ? String(symbols.length) : "—";
     var symMeta = document.getElementById("h-symbols-meta");
-    if (symMeta) symMeta.textContent = symbols.length ? symbols.join(" · ") : "none";
+    if (symMeta) symMeta.textContent = running && symbols.length ? symbols.join(" · ") : "none";
 
     var env = document.getElementById("v2-env");
     if (env) env.textContent = h.data_root || "data/prod";

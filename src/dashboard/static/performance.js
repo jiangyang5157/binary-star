@@ -240,7 +240,8 @@
       if (res && tradeKind(t) !== res) return false;
       if (dir && String(t.opinion || "").toUpperCase() !== dir) return false;
       if (q) {
-        var hay = [t.symbol, t.session_filename, t.tp_sl_result].join(" ").toLowerCase();
+        var hay = [t.symbol, t.session_filename, t.tp_sl_result,
+                   t.is_filled ? "filled" : "unfilled"].join(" ").toLowerCase();
         if (hay.indexOf(q) === -1) return false;
       }
       return true;

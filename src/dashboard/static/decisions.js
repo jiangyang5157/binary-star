@@ -102,7 +102,7 @@
           '<td data-label="Direction">' + dirBadge(s.opinion || "NEUTRAL") + "</td>" +
           '<td class="num" data-label="Quality">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
           '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
-          '<td data-label="剧本">' + templateCell(s.template) + "</td>" +
+          '<td data-label="Template">' + templateCell(s.template) + "</td>" +
           '<td data-label="Verdict">' + verdictBadge(s.verdict) + "</td>" +
           '<td data-label="Outcome">' + outcomeBadge(s) + "</td>" +
           '<td><a class="btn sm" href="/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
