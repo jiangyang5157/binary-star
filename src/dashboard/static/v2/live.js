@@ -32,6 +32,10 @@
     if (!sym) return { cls: "sleeping", text: "NO DATA" };
     if (sym.gate_result === "PASS" || sym.triggered) return { cls: "woke", text: "WOKE" };
     if (sym.gate_result === "FAIL") return { cls: "blocked", text: "BLOCKED" };
+    if (sym.cooldown_active &&
+        String(sym.gate_reason || "").toUpperCase().indexOf("COOLDOWN") === 0) {
+      return { cls: "cooldown", text: "COOLDOWN" };
+    }
     return { cls: "sleeping", text: "SLEEPING" };
   }
 
