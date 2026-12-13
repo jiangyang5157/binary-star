@@ -54,21 +54,25 @@
     return "flat";
   }
 
-  function renderTabs() {
-    var el = document.getElementById("live-tabs");
-    if (!el) return;
+  function symbolSeg() {
     var list = (gateState && gateState.symbols) || [];
-    if (!list.length) { el.innerHTML = ""; return; }
-    el.innerHTML = list.map(function (s) {
-      return '<button class="tab' + (s.symbol === selected ? " active" : "") +
-        '" data-sym="' + esc(s.symbol) + '">' + esc(s.symbol) +
-        (hasPosition(s) ? '<span class="tab-dot" title="有持仓"></span>' : "") + "</button>";
-    }).join("");
-    Array.prototype.forEach.call(el.querySelectorAll(".tab"), function (b) {
+    return '<div class="seg seg-sm" id="live-symbol-seg">' + list.map(function (s) {
+      return '<button data-sym="' + esc(s.symbol) + '"' +
+        (s.symbol === selected ? ' class="on"' : "") + ">" + esc(s.symbol) +
+        (hasPosition(s) ? '<span class="seg-dot" title="有持仓"></span>' : "") + "</button>";
+    }).join("") + "</div>";
+  }
+
+  function bindSymbolSeg(box) {
+    var seg = box.querySelector("#live-symbol-seg");
+    if (!seg) return;
+    Array.prototype.forEach.call(seg.querySelectorAll("button"), function (b) {
       b.onclick = function () {
         selected = b.getAttribute("data-sym");
         sessionStorage.setItem("v2-live-symbol", selected);
-        renderTabs(); renderGateDetail(); renderPosition(); renderPulse();
+        renderGateDetail();
+        renderPosition();
+        renderPulse();
       };
     });
   }
@@ -118,10 +122,10 @@
     }
 
     box.innerHTML =
-      '<div class="sym-head">' +
-        '<span class="sym-name" style="font-size:17px">' + esc(sym.symbol) + "</span>" +
+      '<div class="card-head">' +
+        symbolSeg() +
         '<span class="sym-price">$' + price(sym.price) + "</span>" +
-        (sym.atr != null ? '<span class="small muted">· ATR ' + price(sym.atr) + "</span>" : "") +
+        (sym.atr != null ? '<span class="small muted">ATR ' + price(sym.atr) + "</span>" : "") +
         (sym.regime ? '<span class="sym-regime">' + esc(String(sym.regime).toUpperCase()) + "</span>" : "") +
       "</div>" +
       '<div class="gate-row" style="margin-top:12px"><span>confluence</span>' +
@@ -147,6 +151,7 @@
         '<th class="num">Strength</th><th>State</th></tr></thead><tbody>' +
         (signals || '<tr><td colspan="5" class="muted">no signals</td></tr>') +
       "</tbody></table>";
+    bindSymbolSeg(box);
   }
 
   /* ── Pulse history ──────────────────────────────────── */
@@ -489,7 +494,7 @@
       var list = (gateState && gateState.symbols) || [];
       if (list.length) selected = list[0].symbol;
     }
-    renderTabs(); renderGateDetail(); renderPosition(); renderControl(); updateControlStats();
+    renderGateDetail(); renderPosition(); renderControl(); updateControlStats();
   }
 
   if (BS.onState) BS.onState(onState);

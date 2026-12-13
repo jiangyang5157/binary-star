@@ -244,13 +244,6 @@ a { color: var(--info); text-decoration: none; }
 }
 .kv b { font-family: var(--font-mono); font-weight: 600; color: var(--text-primary); }
 
-.tab {
-  height: 28px; padding: 0 12px; border-radius: var(--r-sm);
-  border: 1px solid var(--border-subtle); background: transparent;
-  color: var(--text-secondary); font: 500 12px/1 var(--font-ui); cursor: pointer;
-}
-.tab:hover { background: var(--bg-elevated); color: var(--text-primary); }
-.tab.active { background: var(--bg-elevated); color: var(--text-primary); border-color: var(--border-strong); font-weight: 600; }
 
 .spark { display: block; width: 100%; height: 90px; background: var(--bg-inset); border: 1px solid var(--border-subtle); border-radius: var(--r-sm); }
 
@@ -450,10 +443,6 @@ select.input:focus {
 /* Live: position rows + tab marker for symbols with exposure */
 .pos-block { padding: 6px 0; border-bottom: 1px solid rgba(35, 48, 67, 0.6); }
 .pos-block:last-child { border-bottom: 0; padding-bottom: 0; }
-.tab-dot {
-  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--gold); margin-left: 6px; vertical-align: middle;
-}
 
 /* Cooldown: passed the confluence threshold but suppressed by the timer. */
 .verdict.cooldown {
@@ -510,4 +499,12 @@ select.input:focus {
 .mode-badge.trade {
   color: var(--bear); background: rgba(226, 87, 76, 0.12);
   border: 1px solid rgba(226, 87, 76, 0.4);
+}
+
+/* Compact segmented control (Live symbol switch, inline) */
+.seg-sm { width: auto; }
+.seg-sm button { padding: 6px 12px; font-size: 11px; }
+.seg-dot {
+  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--gold); margin-left: 6px; vertical-align: middle;
 }
