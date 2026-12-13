@@ -574,3 +574,8 @@ select.input:focus {
 .src-name.on { color: var(--text-primary); font-weight: 600; }
 .src-count { margin-left: 8px; opacity: 0.75; }
 .src-active { margin-left: 8px; color: var(--warn); }
+
+/* Run page: status blocks only add spacing once they have content. */
+#s-status:not(:empty), #a-status:not(:empty), #b-progress:not(:empty) {
+  margin-top: var(--sp-3);
+}

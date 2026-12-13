@@ -6,21 +6,20 @@
 <div class="grid">
   <section class="card">
     <div class="card-head"><h3>Run session</h3><span class="small muted" style="margin-left:auto">一次 LLM 决策</span></div>
-    <div class="row wrap" style="gap:12px">
+    <div class="row wrap" style="gap:12px;align-items:flex-end">
       <div class="field tight" style="margin:0;flex:1 1 200px;max-width:280px"><span class="lbl">Symbol</span><select class="input" id="s-symbol"></select></div>
       <button class="btn primary" id="s-run">▶ Run session</button>
       <button class="btn" id="s-stop">Stop</button>
     </div>
-    <div id="s-status" style="margin-top:12px"></div>
+    <div id="s-status"></div>
   </section>
 
   <section class="card">
-    <div class="card-head"><h3>Audit</h3><span class="small muted" style="margin-left:auto">未审计会话批量审计</span></div>
-    <div class="row wrap" style="gap:12px">
+    <div class="card-head"><h3>Audit</h3><span class="small muted" style="margin-left:auto">扫描 sessions/ 中尚未审计的会话 · 可能几分钟</span></div>
+    <div class="row">
       <button class="btn primary" id="a-run">▶ Run audit</button>
-      <span class="small muted">扫描 sessions/ 中尚未审计的会话，逐个跑取证审计（可能几分钟）。</span>
     </div>
-    <div id="a-status" style="margin-top:12px"></div>
+    <div id="a-status"></div>
   </section>
 </div>
 
@@ -46,7 +45,7 @@
     <span class="small muted" id="b-notice"></span>
   </div>
   <div id="b-samples"></div>
-  <div id="b-progress" style="margin-top:12px"></div>
+  <div id="b-progress"></div>
 </section>
 {% endblock %}
 
