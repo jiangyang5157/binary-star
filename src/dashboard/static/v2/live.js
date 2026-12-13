@@ -384,9 +384,7 @@
       '<div class="kv"><span>Daemon</span><b>' + (d.running ? "RUNNING" : "STOPPED") + "</b></div>" +
       '<div class="kv"><span>Uptime</span><b>' + duration(d.uptime_seconds) + "</b></div>" +
       '<div class="kv"><span>Pulse age</span><b>' + (p.age_seconds != null ? duration(p.age_seconds) + " ago" : "—") + "</b></div>" +
-      '<div class="kv"><span>Interval</span><b>' + (p.interval_minutes != null ? p.interval_minutes + "m" : "—") + "</b></div>" +
-      '<div class="kv"><span>Data root</span><b>' + esc(healthState.data_root || "—") + "</b></div>" +
-      '<div class="kv"><span>Version</span><b>v' + esc(healthState.version || "—") + "</b></div>";
+      '<div class="kv"><span>Interval</span><b>' + (p.interval_minutes != null ? p.interval_minutes + "m" : "—") + "</b></div>";
   }
 
   /* ── State wiring ───────────────────────────────────── */
