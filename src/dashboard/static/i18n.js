@@ -156,7 +156,6 @@ const TRANSLATIONS = {
   "detail.project_version": { en: "Project Version", zh: "项目版本" },
   "detail.git_commit": { en: "Git Commit", zh: "Git 提交" },
   "detail.session_hash": { en: "Session Hash", zh: "会话哈希" },
-  "detail.critic_hash": { en: "Critic Hash", zh: "批判哈希" },
   "detail.bs_hash": { en: "Binary Star Hash", zh: "双星哈希" },
   "detail.config_hash": { en: "Config Hash", zh: "配置哈希" },
 

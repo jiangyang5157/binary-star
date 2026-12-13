@@ -312,7 +312,7 @@ def _add_patch_parser(subparsers):
 def _cmd_patch(args):
     import logging as _logging
     from src.utils.json_utils import load_json
-    from src.utils.evolution_utils import ConfigPatcher, PromptDistiller
+    from src.utils.evolution_utils import ConfigPatcher, PromptDistiller, is_mutable_key
     from src.utils.path_utils import resolve_project_root
 
     root = resolve_project_root()
@@ -340,6 +340,11 @@ def _cmd_patch(args):
         val = p.get("replaced_with")
         t_path = p.get("target_path", "")
 
+        # Safety: never write a key the Evolver is not allowed to touch.
+        if not is_mutable_key(key):
+            logger_patch.error("patch REJECTED | key=%s not in mutable whitelist", key)
+            continue
+
         if symbol:
             from src.config.symbol_resolver import patch_config
             updates = patch_config(symbol, t_path, key, val)
@@ -355,8 +360,7 @@ def _cmd_patch(args):
                 logger_patch.warning("patch FAILED | key=%s | config=%s", key, target_config)
 
     PROMPT_MAP = {
-        "session": "config/prompts/session.md",
-        "critic": "config/prompts/critic.md",
+        "classifier": "config/prompts/classifier.md",
         "binary_star": "config/prompts/binary_star.md",
     }
     for p in proposal.get("semantic_refinement", []):

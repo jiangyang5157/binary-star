@@ -164,7 +164,6 @@ function renderMetadata(metadata) {
         ${vc.project_version ? `<div class="metadata-item"><span class="metadata-label">${t('detail.project_version')}</span><code>${escapeHtml(vc.project_version)}</code></div>` : ''}
         ${vc.git_commit ? `<div class="metadata-item"><span class="metadata-label">${t('detail.git_commit')}</span><code>${escapeHtml(vc.git_commit)}</code></div>` : ''}
         ${vc.session_hash ? `<div class="metadata-item"><span class="metadata-label">${t('detail.session_hash')}</span><code>${escapeHtml(vc.session_hash)}</code></div>` : ''}
-        ${vc.critic_hash ? `<div class="metadata-item"><span class="metadata-label">${t('detail.critic_hash')}</span><code>${escapeHtml(vc.critic_hash)}</code></div>` : ''}
         ${vc.binary_star_hash ? `<div class="metadata-item"><span class="metadata-label">${t('detail.bs_hash')}</span><code>${escapeHtml(vc.binary_star_hash)}</code></div>` : ''}
         ${vc.config_hash ? `<div class="metadata-item"><span class="metadata-label">${t('detail.config_hash')}</span><code>${escapeHtml(vc.config_hash)}</code></div>` : ''}
       </div>

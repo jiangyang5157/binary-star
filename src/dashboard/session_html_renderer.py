@@ -619,7 +619,6 @@ class SessionRenderer(BaseEmailTemplate):
             ("Project Version", "project_version"),
             ("Git Commit", "git_commit"),
             ("Session Hash", "session_hash"),
-            ("Critic Hash", "critic_hash"),
             ("Binary Star Hash", "binary_star_hash"),
             ("Config Hash", "config_hash"),
         ]:

@@ -1,4 +1,4 @@
-Delete NEUTRAL session reports — sessions where the Binary Star debate converged on no trade.
+Delete NEUTRAL session reports — sessions where the classifier returned NEUTRAL or the deterministic veto chain suppressed the trade.
 
 Ask the user for:
 - **Path** (-p, required) — data root directory (e.g., data/prod, data/backtest/v226.7.8_r14)

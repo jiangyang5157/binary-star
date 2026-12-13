@@ -9,4 +9,4 @@ Then run:
 python run.py audit -p <PATH> [--file <FILE>]
 ```
 
-The audit cross-references AI decisions against actual market outcomes, checks RR-ratio compliance, and flags structural violations in the Binary Star debate log.
+The audit cross-references the deterministic plan against actual market outcomes, checks RR-ratio compliance, and flags structural violations.

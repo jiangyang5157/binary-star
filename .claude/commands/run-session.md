@@ -9,4 +9,4 @@ Then run:
 python run.py session -p <PATH> --symbol <SYMBOL>
 ```
 
-The Binary Star debate runs planner vs critic rounds with math fact-checking, producing a session JSON under `<data_root>/sessions/`. Use `--write_status` to enable progress polling.
+The classifier picks a `(direction, template)` stance; Python computes the geometry and applies the deterministic veto chain, producing a session JSON under `<data_root>/sessions/`. Use `--write_status` to enable progress polling.

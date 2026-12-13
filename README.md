@@ -2,94 +2,52 @@
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 
-What if two LLMs debated your trade before it hit the market? **Binary Star** pits a Planner against a Critic — one proposes, the other tears it apart. Math Tools (deterministic, no LLM) anchors both to reality. The debate converges in at most two rounds; if they can't agree and the Critic's last verdict is TERMINAL, the system aborts to NEUTRAL rather than forcing a broken trade.
+A deterministic crypto trading engine. The LLM is a **classifier**, not a calculator: it only picks a *direction* and a *strategy template*; every price and every veto is computed in Python. This makes the system stable — an LLM can't hallucinate an order.
 
-## Binary Star Protocol
-
-```mermaid
-sequenceDiagram
-    participant BSO as Orchestrator
-    participant S as Session
-    participant M as Math Tools
-    participant C as Critic
-
-    BSO->>BSO: harvest market data
-    loop max 2 rounds
-        BSO->>S: dispatch
-        S-->>BSO: trade plan (entry / TP / SL)
-        BSO->>M: verify geometry
-        M-->>BSO: verified or rejected
-        BSO->>C: audit plan
-        alt PASS or WEAK
-            C-->>BSO: early exit
-        else CONSTRUCTIVE
-            C-->>BSO: refine (next round)
-        else TERMINAL
-            C-->>BSO: force NEUTRAL
-        end
-    end
-```
-
-**Session** proposes a trade thesis with entry, TP, SL, and regime analysis. **Math Tools** deterministically verifies the geometry — RR ratio, ATR distance, structural shielding — before the Critic ever sees it. **Critic** audits across four veto levels:
-
-| Veto | Tags | Effect |
-|------|------|--------|
-| **PASS** | `PRISTINE`, `JUSTIFIED_INACTION` | Debate ends — trade approved or NEUTRAL accepted |
-| **WEAK** | `CVD_ABSORPTION` | Debate ends — minor concern, not worth another round |
-| **CONSTRUCTIVE** | `MATH_VIOLATION`, `INACTION_BIAS`, `TREND_STARVATION`, `RETAIL_SQUEEZE`, … | Plan needs revision — another round |
-| **TERMINAL** | `ORDER_PHYSICS`, `STRUCTURAL_TRAP`, `ANCHOR_VIOLATION`, `PROTOCOL_VIOLATION` | Plan is unsafe — force NEUTRAL |
-
-Confidence scoring is Python-computed (not LLM-generated) — a 0–100 survival score across 13 sub-dimensions spanning topographical armor, regime & gravity, and temporal & sentiment, plus a debate-history penalty. NEUTRAL always scores 0.
-
-The debate runs on DeepSeek or Gemini (2 adapters), selected via `global_config.yaml` (currently DeepSeek).
-
-## Architecture
-
-**Runtime pipeline** — Sniper finds the moment, Binary Star debates the trade, Guardian protects it:
+## How a trade is decided
 
 ```mermaid
-graph LR
-    subgraph Debate["Binary Star · 2 rounds"]
-        Planner["Planner"]
-        Critic["Critic"]
-        Math["Math Tools"]
-        Planner --> Math
-        Math --> Critic
-        Critic --> Planner
-    end
-
-    Sniper["Sniper<br/>9 signals"] --> Debate
-    Debate --> Executor["Order Executor"]
+flowchart LR
+    Sniper["Sniper<br/>9 signals / confluence gate"] --> Classifier["LLM Classifier<br/>direction + template"]
+    Classifier --> Geometry["Deterministic geometry<br/>entry / TP / SL"]
+    Geometry --> Veto["Deterministic veto<br/>5 layers"]
+    Veto --> Confidence["4-factor quality score"]
+    Confidence --> Executor["Order Executor + Guardian"]
     Executor --> Binance["Binance"]
 ```
 
-**Evolution loop** — offline: sessions are audited, patterns are learned, config is improved:
+1. **Sniper** scans 2-minute pulses; a confluence engine wakes the pipeline.
+2. **Classifier** (1 LLM call, JSON mode) outputs `{direction, template, thesis}` — never a price.
+3. **Geometry builder** deterministically derives `entry / take_profit / stop_loss` from the observation, anchors, ATR and hard constraints (order physics, entry proximity, minimum RR).
+4. **Veto chain** blocks bad plans with 5 deterministic layers:
+   - `V1 DATA` — telemetry present and finite
+   - `V2 GEOMETRY` — a verifiable geometry exists
+   - `V3 FLOW` — direction must not oppose strong CVD flow
+   - `V4 STRUCTURE` — entry within `max_entry_distance_atr`
+   - `V5 ENERGY` — template must fit the regime (trend / squeeze / chaos)
+5. **Confidence** is a 0–100 score over 4 factors (RR quality, anchor/shield, data completeness, temporal sanity). NEUTRAL scores 0.
 
-```mermaid
-graph LR
-    Archives["Session Archives"] --> Audit["Audit"]
-    Audit --> Evolver["Evolver Sandbox"]
-    Evolver --> Patches["Config Patches"]
-    Patches --> Config["Binary Star Config"]
-```
+### Strategy templates
 
-## Sniper
+| template | when it fits |
+|---|---|
+| `dle_mean_reversion` | ranging / no strong trend; fade back toward the value-area opposite boundary |
+| `pullback` | strong trend; limit entry on a pullback to a structure node |
+| `hit_and_run` | chaos; short-lived reaction from a liquidation cluster |
 
-9 signals across 5 categories (FLOW, SIZE, ENERGY, STRUCTURAL, POSITIONING) scan on 2-minute pulses. A confluence engine stacks weak signals — `1 − ∏(1 − s)` per direction — toward a regime-adaptive threshold: base 0.34 × per-regime modifier (trending 0.85 → 0.29, ranging 1.0 → 0.34, squeeze 0.75 → 0.26, chaos 1.50 → 0.51). Any single signal at ≥ 0.80 bypasses all cooldown; otherwise an adaptive cooldown (20–60 min) scales with market regime. Sniper's job is entry timing — Binary Star decides the trade.
-
-## Order Management
+## Order management
 
 | Phase | Mechanism |
-|-------|-----------|
+|---|---|
 | Entry | OTOCO — atomic limit entry with nested TP/SL |
 | Protection | Guardian OCO — every position wrapped in TP + SL |
-| Breakeven | Fee-aware partial close at `rr_target` — SL never moves, remainder exits flat after fees |
-| Exit ladder | TP-relative levels — partial TP close, SL locked to a TP-relative offset |
+| Breakeven | Fee-aware partial close at `rr_target` — SL never moves |
+| Exit ladder | TP-relative levels — partial TP close, SL locked forward |
 | Trailing | Dynamic trailing SL as ladder levels fire (never loosens) |
 
 ## Evolution
 
-Sandboxed meta-evolution ingests audit reports and scores fitness (TP_HIT: 100, disciplined NEUTRAL: 50, SL_HIT: 30, plus forensic modifiers for logic failures, luck, slow capital locks). Winners emit config patches plus semantic prompt refinements that feed back into Binary Star.
+Offline: sessions are audited, the Evolver proposes config patches (numeric thresholds) and prompt refinements (classifier / binary_star). A mutable-key whitelist and write-before-backup guard against hallucinated changes.
 
 ## Installation
 
@@ -130,3 +88,7 @@ python run.py audit -f sessions/BTCUSDT_20250615.json --force -p data/prod
 python run.py evolution --symbol BTC --samples 20 -p data/prod
 python run.py patch -f proposals/proposal_20250615.json --symbol XAUT
 ```
+
+## Architecture notes
+
+See [`docs/refactor-status-20261213.md`](docs/refactor-status-20261213.md) for the current architecture, the offline backtest results, and the remaining plan.
