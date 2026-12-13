@@ -244,7 +244,22 @@
     postJSON("/api/backtest/stop").then(pollBacktest).catch(function () {});
   };
 
+  /* ── Symbol pickers (from symbol_config.yaml) ── */
+  function loadSymbols() {
+    getJSON("/api/v2/health").then(function (h) {
+      var symbols = h.supported_symbols || [];
+      ["s-symbol", "b-symbol"].forEach(function (id) {
+        var sel = document.getElementById(id);
+        if (!sel || !symbols.length) return;
+        sel.innerHTML = symbols.map(function (sym) {
+          return '<option value="' + esc(sym) + '">' + esc(sym) + "</option>";
+        }).join("");
+      });
+    }).catch(function () {});
+  }
+
   /* initial state */
+  loadSymbols();
   pollSession();
   pollBacktest();
 })();

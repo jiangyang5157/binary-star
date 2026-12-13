@@ -221,3 +221,12 @@ def test_health_includes_supported_symbols():
     symbols = data["supported_symbols"]
     assert isinstance(symbols, list) and symbols
     assert all(isinstance(s, str) for s in symbols)
+
+
+def test_backtest_preview_rejects_unknown_symbol():
+    resp = _client().post(
+        "/api/backtest/preview",
+        json={"mode": "timestamp", "symbol_prefix": "asdasd"},
+    )
+    assert resp.status_code == 400
+    assert "Supported" in resp.json()["detail"]

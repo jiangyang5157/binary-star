@@ -97,8 +97,16 @@ def _validate_date_window(dt: datetime, now: datetime) -> None:
 
 
 def _resolve_symbol(prefix: str) -> str:
+    from src.config.symbol_resolver import list_configured_symbols
     from src.utils.symbol_utils import resolve_symbol
-    return resolve_symbol(prefix.strip())
+
+    symbol = resolve_symbol(prefix.strip())
+    supported = list_configured_symbols()
+    if symbol not in supported:
+        raise ValueError(
+            f"Unknown symbol '{symbol}'. Supported: {', '.join(supported)}"
+        )
+    return symbol
 
 
 # ── Preview: compute sample timestamps ──────────────────────────────────
@@ -232,9 +240,15 @@ def preview(req: BacktestPreviewRequest, data_root: str = Query("")):
 
     try:
         symbol = _resolve_symbol(raw)
-    except Exception as e:
+    except ValueError as e:
+        # Unknown symbol — surface the supported list to the user.
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception:
         log.exception("Symbol resolution failed for prefix=%s", raw)
-        raise HTTPException(status_code=400, detail="Symbol resolution failed — check symbol exists in config")
+        raise HTTPException(
+            status_code=400,
+            detail="Symbol resolution failed — check symbol exists in config",
+        )
 
     if req.mode not in ("timestamp", "range"):
         raise HTTPException(
