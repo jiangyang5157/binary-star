@@ -74,7 +74,8 @@
         outcomeBadges +
         verdictBadge(d.verdict) +
       "</div>" +
-      (d.veto_summary ? '<p class="small muted" style="margin-top:8px">' + esc(d.veto_summary) + "</p>" : "");
+      (d.thesis ? '<p class="small muted" style="margin-top:8px">Why: ' + esc(d.thesis) + "</p>" : "") +
+      (d.veto_summary ? '<p class="small muted" style="margin-top:4px">' + esc(d.veto_summary) + "</p>" : "");
 
     /* tactical */
     var t = d.tactical || {};

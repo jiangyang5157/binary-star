@@ -20,7 +20,7 @@
 The reasoning LLM is a **Market Classifier**. It outputs only:
 - `direction`: BULLISH | BEARISH | NEUTRAL
 - `template`: the strategy template that fits the regime (or `none`)
-- `thesis`: one short sentence
+- `thesis`: 2-3 short sentences citing the precomputed states (which regime states drove the direction, why the template fits). Never restate prices, sizes or numbers.
 
 A deterministic layer then computes the geometry and applies hard vetoes. If the
 geometry or veto fails, the system publishes NEUTRAL regardless of the stance.

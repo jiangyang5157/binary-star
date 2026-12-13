@@ -379,6 +379,7 @@ def _decision_detail_from_data(
         "template": decision.get("template"),
         "confidence": decision.get("confidence_score"),
         "reasoning": decision.get("reasoning_chain"),
+        "thesis": classifier.get("thesis"),
         "veto_summary": veto.get("summary"),
         "tactical": {
             "current_price": tactic.get("current_price"),

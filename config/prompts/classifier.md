@@ -5,7 +5,10 @@ the market map and pick ONE discrete stance:
 
 - `direction`: BULLISH, BEARISH or NEUTRAL
 - `template`: the strategy that best fits the current regime
-- `thesis`: one short sentence (max ~200 chars) explaining the choice
+- `thesis`: 2-3 short sentences (max ~400 chars) explaining the choice:
+  (1) which precomputed regime states drove the direction, (2) why this template fits.
+  Cite the states by name (e.g. `IS_TREND`, `HAS_BULL_FLOW`, `IS_CHAOS`).
+  Never restate prices, sizes or any number not already in the input.
 
 **Strategic Goal**: `{strategy_intent}`
 
@@ -39,6 +42,6 @@ Respond with RAW JSON only:
 {{
   "direction": "BULLISH | BEARISH | NEUTRAL",
   "template": "pullback | dle_mean_reversion | hit_and_run | none",
-  "thesis": "one short sentence (<=200 chars)"
+  "thesis": "2-3 short sentences (<=400 chars) citing the precomputed states"
 }}
 ```
