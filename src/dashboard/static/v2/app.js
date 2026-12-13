@@ -124,6 +124,8 @@
   }
 
   /* ── Gate board ─────────────────────────────────────── */
+  var openMeters = {};
+
   var SOURCE_DESC = {
     flow: "CVD momentum / absorption / large trade / vol surge",
     divergence: "CVD divergence (price vs flow)",
@@ -164,13 +166,14 @@
           (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
           (sym.regime ? '<span class="sym-regime">' + esc(String(sym.regime).toUpperCase()) + "</span>" : "") +
         "</div>" +
-        '<div class="meter-wrap" tabindex="0" title="点击查看 confluence / threshold">' +
+        '<div class="meter-wrap" tabindex="0" title="点击查看 confluence / threshold" data-meter="' +
+          esc(sym.symbol) + '">' +
           '<div class="meter">' +
             '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
               confPct.toFixed(1) + '%"></div>' +
             '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
           "</div>" +
-          '<div class="meter-info" style="display:none">' +
+          '<div class="meter-info"' + (openMeters[sym.symbol] ? "" : ' style="display:none"') + ">" +
             "confluence " + (conf != null ? Number(conf).toFixed(2) : "—") +
             " · threshold " + (thr != null ? Number(thr).toFixed(2) : "—") +
           "</div>" +
@@ -195,8 +198,12 @@
     board.innerHTML = list.map(gateCard).join("");
     Array.prototype.forEach.call(board.querySelectorAll(".meter-wrap"), function (wrap) {
       wrap.onclick = function () {
+        var key = wrap.getAttribute("data-meter");
         var info = wrap.querySelector(".meter-info");
-        if (info) info.style.display = info.style.display === "none" ? "" : "none";
+        if (!info) return;
+        var isOpen = info.style.display !== "none";
+        info.style.display = isOpen ? "none" : "";
+        openMeters[key] = !isOpen;
       };
     });
     renderPositions(list);
