@@ -967,3 +967,37 @@ class TestCooldownBreakIgnoresNeutralSignals:
         squeeze.weight = 0.75
         assert engine._directional_score([squeeze], Direction.BEARISH) == 0.0
         assert engine._directional_score([squeeze], Direction.BULLISH) == 0.0
+
+
+# ── cvd_divergence: scale-invariant threshold (2026-12-14) ──────────────────
+def test_cvd_divergence_scale_invariant_threshold():
+    """|ΔCVD| threshold = max(k × median(|ΔCVD|), absolute floor).
+
+    BTC opted into k=3 on 2026-12-14 because its absolute threshold (0.16) sits
+    on the biased |ΔCVD| tail and has almost no drift margin.  Verify the helper
+    directly: floor during warm-up, median-tracking once warm, absolute floor
+    when the median is small, and legacy absolute-only when k=0.
+    """
+    from src.sniper.trigger import SniperTrigger
+
+    t = SniperTrigger(symbol='BTCUSDT')
+    t.sniper_cfg['signal_stack']['thresholds'] = {
+        'cvd_divergence_candle_delta': 0.16,
+        'cvd_divergence_median_multiplier': 3.0,
+    }
+    t._cvd_delta_history.clear()
+    for _ in range(3):
+        t._cvd_delta_history.append(0.10)
+    assert t._cvd_divergence_threshold() == 0.16  # warm-up → floor
+
+    for _ in range(10):
+        t._cvd_delta_history.append(0.10)
+    assert t._cvd_divergence_threshold() == pytest.approx(0.30)  # 3 × 0.10
+
+    t._cvd_delta_history.clear()
+    for _ in range(10):
+        t._cvd_delta_history.append(0.02)
+    assert t._cvd_divergence_threshold() == 0.16  # 3 × 0.02 < floor
+
+    t.sniper_cfg['signal_stack']['thresholds']['cvd_divergence_median_multiplier'] = 0.0
+    assert t._cvd_divergence_threshold() == 0.16  # k=0 → legacy absolute

@@ -12,22 +12,25 @@ proposals (61 patch entries) not one targeted a `sniper.*` path.  So the guard
 belongs here — at the *effective resolved value* — rather than in the patch
 pipeline, where it would only cover one of several possible writers.
 
-The measurement behind the current values (2026-09-05 → 09-17, 3158 pulses,
-22 wakes) is in `docs/sniper_gate_review_and_plan_20260917.md`:
-  * lowering to 2 multiplies wakes 1.28/day → ~9.5/day (XAUT) and
-    0.16/day → ~3.0/day (BTC), while the marginal candidates keep a negative
-    1h drift-adjusted excess return;
-  * the ≥3 cohort is the *worst* measured cohort (MAE −1.47 ATR, 56% would hit
-    −1 ATR first), so 3 is a volume cap, not a quality filter.
+The history of the value is in the inline comment in `config/symbol_config.yaml`
+(2026-09-05 → 09-17, 3158 pulses): lowering to 2 multiplied wakes 1.28 → 9.7/day
+(XAUT) and 0.16 → 2.96/day (BTC), and the ≥3 cohort was the *worst* measured
+cohort (MAE −1.47 ATR, 56% would hit −1 ATR first) — 3 is a volume cap, not a
+quality filter.
 
-To change these values intentionally: update EXPECTED below and attach the new
-measurement to that document in the same commit.
+2026-12-14: intentionally relaxed 3 → 1.  The gate is a cost/throttle valve, and
+the per-session LLM cost dropped to a single small classify call, so more
+candidate sessions are affordable.  This is observe-first data gathering; there
+is no A/B evidence yet, so if the extra wakes are negative-EV, revert to 3.
+
+To change these values intentionally: update EXPECTED below and record the
+rationale/measurement in the same commit.
 """
 import pytest
 
 EXPECTED = {
-    'XAUTUSDT': {'min_active_non_trend': 3, 'min_active_trend': 1},
-    'BTCUSDT': {'min_active_non_trend': 3, 'min_active_trend': 1},
+    'XAUTUSDT': {'min_active_non_trend': 1, 'min_active_trend': 1},
+    'BTCUSDT': {'min_active_non_trend': 1, 'min_active_trend': 1},
 }
 
 

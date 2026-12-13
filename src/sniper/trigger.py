@@ -408,6 +408,7 @@ class SniperTrigger:
         # ~2-minute pulse cadence so a longer micro timeframe cannot silently
         # leave the detector permanently dark.
         self._cvd_history: deque = deque(maxlen=max(64, int(self._cvd_lag_minutes) * 3))
+        self._cvd_delta_history: deque = deque(maxlen=96)
         self._cvd_div_reason = "warmup"
 
 
@@ -461,6 +462,7 @@ class SniperTrigger:
         self.state_locks.clear()
         self._fingerprint = None
         self._cvd_history.clear()
+        self._cvd_delta_history.clear()
         self._cvd_div_reason = "warmup"
 
     def _cvd_reference(self, now: datetime) -> Optional[Tuple[datetime, float, float]]:
@@ -915,6 +917,24 @@ class SniperTrigger:
 
     # ── FLOW: CVD Divergence (#2) ──────────────────────────────────────
 
+    def _cvd_divergence_threshold(self) -> float:
+        """Scale-invariant |ΔCVD| threshold: max(k × median(|ΔCVD|), absolute floor).
+
+        The absolute tail of |ΔCVD| is contaminated by the candle-rollover
+        residual (BTC) and a fixed absolute threshold drifts with the |ΔCVD|
+        scale.  ``cvd_divergence_median_multiplier`` = k (0 disables, i.e. the
+        legacy absolute-only behaviour).  ``cvd_divergence_candle_delta`` is the
+        floor and the value used while warming up (<8 samples).
+        """
+        k = float(self._signal_cfg('thresholds', 'cvd_divergence_median_multiplier', default=0.0))
+        floor = float(self._signal_cfg('thresholds', 'cvd_divergence_candle_delta', default=0.30))
+        if k <= 0 or len(self._cvd_delta_history) < 8:
+            return floor
+        ordered = sorted(self._cvd_delta_history)
+        n = len(ordered)
+        median = ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2.0
+        return max(k * median, floor)
+
     def _detect_cvd_divergence(self, curr: Dict[str, Any],
                                 prev: Optional[Dict[str, Any]],
                                 now: datetime) -> Optional[SignalCard]:
@@ -929,13 +949,13 @@ class SniperTrigger:
 
         cvd = curr['sentiment_signals']['cvd_intensity_ratio']
         cvd_delta = cvd - ref_cvd
-        # Default mirrors config/global_config.yaml so a missing key behaves the
-        # same as an unconfigured symbol rather than silently picking a
-        # different operating point.
-        threshold = self._signal_cfg('thresholds', 'cvd_divergence_candle_delta', default=0.30)
+        abs_delta = abs(cvd_delta)
+        self._cvd_delta_history.append(abs_delta)
+        threshold = self._cvd_divergence_threshold()
+
         age = (now - ref_stamp).total_seconds() / 60.0
-        if abs(cvd_delta) <= threshold:
-            self._cvd_div_reason = f"|dCVD|={abs(cvd_delta):.3f}<={threshold} (ref {age:.0f}m ago)"
+        if abs_delta <= threshold:
+            self._cvd_div_reason = f"|dCVD|={abs_delta:.3f}<={threshold} (ref {age:.0f}m ago)"
             return None
 
         price_delta = curr['price_dynamics']['current_price'] - ref_price
@@ -944,7 +964,7 @@ class SniperTrigger:
             return None
 
         direction = Direction.BEARISH if price_delta > 0 else Direction.BULLISH
-        strength = min(abs(cvd_delta) / (threshold * CVD_SATURATION_FACTOR), 1.0)
+        strength = min(abs_delta / (threshold * CVD_SATURATION_FACTOR), 1.0)
         weight = self.signal_weights.get('cvd_divergence')
         self._cvd_div_reason = f"F:{strength:.2f}"
 
