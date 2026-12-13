@@ -161,16 +161,12 @@
         '<div class="sym-head">' +
           '<span class="sym-name">' + esc(sym.symbol) + "</span>" +
           '<span class="sym-price">$' + price(sym.price) + "</span>" +
+          (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
           (sym.regime ? '<span class="sym-regime">' + esc(String(sym.regime).toUpperCase()) + "</span>" : "") +
         "</div>" +
-        '<div class="gate-row"><span>confluence</span>' +
-          '<span class="num">' + (conf != null ? Number(conf).toFixed(2) : "—") + "</span>" +
-          '<span class="muted">·</span>' +
-          '<span>threshold</span>' +
-          '<span class="num">' + (thr != null ? Number(thr).toFixed(2) : "—") + "</span>" +
-          (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
-        "</div>" +
-        '<div class="meter" title="bar = confluence (0–1) · gold line = wake threshold">' +
+        '<div class="meter" style="margin-top:10px" title="confluence ' +
+          (conf != null ? Number(conf).toFixed(2) : "—") + " / threshold " +
+          (thr != null ? Number(thr).toFixed(2) : "—") + '">' +
           '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
             confPct.toFixed(1) + '%"></div>' +
           '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
