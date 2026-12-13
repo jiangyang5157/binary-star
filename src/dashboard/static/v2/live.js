@@ -189,11 +189,38 @@
     }).join("");
   }
 
+  var controlSig = null;      // only rebuild when running/config changes
+  var controlMode = "observe"; // preserved across rebuilds
+  var controlRisk = "1";
+  var controlCap = "500";
+
+  function setNotice(msg) {
+    notice = msg || "";
+    var el = document.getElementById("ctl-notice");
+    if (!el) return;
+    el.textContent = notice;
+    el.style.display = notice ? "" : "none";
+  }
+
+  function setButtonsDisabled(disabled) {
+    ["sniper-start", "sniper-stop"].forEach(function (id) {
+      var btn = document.getElementById(id);
+      if (btn) btn.disabled = disabled;
+    });
+  }
+
   function renderControl() {
     var box = document.getElementById("live-control");
     if (!box) return;
     var daemon = (healthState && healthState.daemon) || {};
     var running = !!daemon.running;
+    var configured = (healthState && healthState.supported_symbols) || [];
+
+    // Rebuilding on every SSE tick reset the checkboxes/mode the user just
+    // picked. Rebuild only when the structural state actually changes.
+    var sig = (running ? "run" : "stop") + "|" + configured.join(",");
+    if (sig === controlSig) return;
+    controlSig = sig;
 
     if (running) {
       box.innerHTML =
@@ -205,11 +232,13 @@
         '<div class="kv"><span>Cap</span><b>' + money(daemon.balance) + "</b></div>" +
         '<div class="kv"><span>Uptime</span><b>' + duration(daemon.uptime_seconds) + "</b></div>" +
         '<div class="row" style="margin-top:12px">' +
-          '<button class="btn danger" id="sniper-stop"' + (busy ? " disabled" : "") + ">⏹ Stop sniper</button>" +
+          '<button class="btn danger" id="sniper-stop">⏹ Stop sniper</button>' +
         "</div>" +
-        (notice ? '<div class="notice">' + esc(notice) + "</div>" : "");
+        '<div class="notice" id="ctl-notice" style="display:none"></div>';
       var stopBtn = document.getElementById("sniper-stop");
       if (stopBtn) stopBtn.onclick = stopSniper;
+      setNotice(notice);
+      setButtonsDisabled(busy);
       return;
     }
 
@@ -220,52 +249,58 @@
         '<div class="chk-group" id="ctl-symbols">' + symbolChoices() + "</div></div>" +
       '<div class="field"><span class="lbl">Mode</span>' +
         '<div class="seg" id="ctl-mode">' +
-          '<button data-mode="observe" class="on">Observe</button>' +
-          '<button data-mode="trade">Trade</button>' +
+          '<button data-mode="observe"' + (controlMode === "observe" ? ' class="on"' : "") + ">Observe</button>" +
+          '<button data-mode="trade"' + (controlMode === "trade" ? ' class="on"' : "") + ">Trade</button>" +
         "</div></div>" +
       '<div class="field"><span class="lbl">Risk %</span>' +
-        '<input class="input" id="ctl-risk" value="1"></div>' +
+        '<input class="input" id="ctl-risk" value="' + esc(controlRisk) + '"></div>' +
       '<div class="field"><span class="lbl">Cap USDT (optional)</span>' +
-        '<input class="input" id="ctl-cap" value="500"></div>' +
+        '<input class="input" id="ctl-cap" value="' + esc(controlCap) + '"></div>' +
       '<div class="row" style="margin-top:12px">' +
-        '<button class="btn primary" id="sniper-start"' + (busy ? " disabled" : "") + ">▶ Start sniper</button>" +
+        '<button class="btn primary" id="sniper-start">▶ Start sniper</button>' +
       "</div>" +
       '<p class="small muted" style="margin-top:8px">切换模式会重启 daemon；有持仓时 Guardian 继续保护。</p>' +
-      (notice ? '<div class="notice">' + esc(notice) + "</div>" : "");
+      '<div class="notice" id="ctl-notice" style="display:none"></div>';
 
-    var mode = "observe";
     Array.prototype.forEach.call(box.querySelectorAll("#ctl-mode button"), function (b) {
       b.onclick = function () {
-        mode = b.getAttribute("data-mode");
+        controlMode = b.getAttribute("data-mode");
         Array.prototype.forEach.call(box.querySelectorAll("#ctl-mode button"), function (x) {
           x.classList.toggle("on", x === b);
         });
       };
     });
+
     var startBtn = document.getElementById("sniper-start");
     if (startBtn) {
       startBtn.onclick = function () {
+        controlRisk = (document.getElementById("ctl-risk").value || "").trim();
+        controlCap = (document.getElementById("ctl-cap").value || "").trim();
         var symbols = Array.prototype.map.call(
           document.querySelectorAll("#ctl-symbols input:checked"),
           function (b) { return b.value; }
         ).join(",");
-        var riskPct = parseFloat(document.getElementById("ctl-risk").value);
-        var capRaw = (document.getElementById("ctl-cap").value || "").trim();
-        var cap = capRaw ? parseFloat(capRaw) : null;
+        var riskPct = parseFloat(controlRisk);
+        var cap = controlCap ? parseFloat(controlCap) : null;
         if (!symbols) { setNotice("请至少选择一个交易对。"); return; }
+        if (!isFinite(riskPct) || riskPct <= 0 || riskPct > 100) {
+          setNotice("风险 % 必须在 0–100 之间。");
+          return;
+        }
         sessionStorage.setItem("v2-sniper-symbols", JSON.stringify(symbols.split(",")));
-        if (!isFinite(riskPct) || riskPct <= 0 || riskPct > 100) { setNotice("风险 % 必须在 0–100 之间。"); return; }
-        startSniper(symbols, mode === "trade", riskPct / 100, cap);
+        startSniper(symbols, controlMode === "trade", riskPct / 100, cap);
       };
     }
+    setNotice(notice);
+    setButtonsDisabled(busy);
   }
 
-  function setNotice(msg) { notice = msg || ""; renderControl(); }
-
   function startSniper(symbols, trade, risk, cap) {
-    var mode = trade ? "TRADE（真实下单）" : "OBSERVE（只观察）";
-    if (!window.confirm("启动 sniper？\n符号: " + symbols + "\n模式: " + mode + "\n风险: " + (risk * 100).toFixed(2) + "%")) return;
-    busy = true; renderControl();
+    var modeLabel = trade ? "TRADE（真实下单）" : "OBSERVE（只观察）";
+    if (!window.confirm("启动 sniper？\n符号: " + symbols + "\n模式: " + modeLabel + "\n风险: " + (risk * 100).toFixed(2) + "%")) return;
+    busy = true;
+    setButtonsDisabled(true);
+    setNotice("");
     fetch("/api/sniper/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -276,22 +311,33 @@
       return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
     }).then(function (res) {
       busy = false;
+      setButtonsDisabled(false);
       if (!res.ok) setNotice("启动失败: " + (res.body.detail || res.status));
-      else { setNotice(""); setTimeout(loadPulse, 500); }
-    }).catch(function (e) { busy = false; setNotice("启动失败: " + e); });
+      else setTimeout(loadPulse, 500);
+    }).catch(function (e) {
+      busy = false;
+      setButtonsDisabled(false);
+      setNotice("启动失败: " + e);
+    });
   }
 
   function stopSniper() {
     if (!window.confirm("停止 sniper？有持仓时 Guardian 仍会保护仓位。")) return;
-    busy = true; renderControl();
+    busy = true;
+    setButtonsDisabled(true);
+    setNotice("");
     fetch("/api/sniper/stop", { method: "POST" })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; }); })
       .then(function (res) {
         busy = false;
+        setButtonsDisabled(false);
         if (!res.ok) setNotice("停止失败: " + (res.body.detail || res.status));
-        else setNotice("");
       })
-      .catch(function (e) { busy = false; setNotice("停止失败: " + e); });
+      .catch(function (e) {
+        busy = false;
+        setButtonsDisabled(false);
+        setNotice("停止失败: " + e);
+      });
   }
 
   /* ── Events feed ────────────────────────────────────── */
