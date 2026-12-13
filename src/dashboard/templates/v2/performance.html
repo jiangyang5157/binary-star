@@ -1,0 +1,48 @@
+{% extends "v2/base.html" %}
+{% block title %}Performance — BinaryStar{% endblock %}
+
+{% block content %}
+<div class="banner">
+  <span class="badge gold">v2 preview</span>
+  <span class="small muted">绩效 · 数据来自已审计会话（audit）。</span>
+</div>
+
+<section class="grid grid-4" id="p-kpis">
+  <div class="card tight"><div class="stat"><span class="label">Net P&amp;L</span><span class="value" id="k-pnl">—</span><span class="meta" id="k-pnl-meta">—</span></div></div>
+  <div class="card tight"><div class="stat"><span class="label">Win rate</span><span class="value" id="k-win">—</span><span class="meta" id="k-win-meta">—</span></div></div>
+  <div class="card tight"><div class="stat"><span class="label">Max drawdown</span><span class="value" id="k-dd">—</span><span class="meta" id="k-dd-meta">—</span></div></div>
+  <div class="card tight"><div class="stat"><span class="label">Calmar</span><span class="value" id="k-calmar">—</span><span class="meta">净收益 / 最大回撤</span></div></div>
+</section>
+
+<div class="section-head"><h2>Equity curve</h2><span class="hint" id="eq-hint">—</span></div>
+<section class="card">
+  <div class="chart-wrap"><svg class="chart chart-lg" id="p-equity" viewBox="0 0 800 240" preserveAspectRatio="none"></svg></div>
+</section>
+
+<div class="section-head"><h2>Decision quality</h2><span class="hint">置信度 vs 单笔盈亏（仅已成交）</span></div>
+<section class="card">
+  <div class="chart-wrap"><svg class="chart chart-lg" id="p-scatter" viewBox="0 0 800 240" preserveAspectRatio="none"></svg></div>
+  <div class="legend">
+    <span><i class="dot ok"></i> TP</span>
+    <span><i class="dot bad"></i> SL</span>
+    <span><i class="dot"></i> 其他</span>
+  </div>
+</section>
+
+<div class="section-head">
+  <h2>Trades</h2>
+  <span class="hint" id="t-count">—</span>
+  <span class="spacer"></span>
+  <select class="input" id="t-symbol" style="max-width:160px"><option value="">全部符号</option></select>
+</div>
+<section class="card" style="padding:0;overflow:hidden">
+  <table class="table">
+    <thead>
+      <tr><th>Time</th><th>Symbol</th><th>Direction</th><th class="num">Conf</th><th>Result</th><th class="num">P&amp;L %</th><th></th></tr>
+    </thead>
+    <tbody id="t-body"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+  </table>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="/static/v2/performance.js"></script>{% endblock %}

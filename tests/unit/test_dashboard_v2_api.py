@@ -151,3 +151,9 @@ def test_decision_detail_trace(tmp_path):
     assert steps["Geometry"] == "ok"
     assert steps["Veto chain"] == "ok"
     assert steps["Math check"] == "ok"
+
+
+def test_performance_page_renders():
+    resp = _client().get("/v2/performance")
+    assert resp.status_code == 200
+    assert 'id="p-equity"' in resp.text
