@@ -107,4 +107,5 @@ python scripts/archive_sessions.py -p data/prod -v 26.7.13
 
 ## Architecture notes
 
-See [`docs/refactor-status-20261213.md`](docs/refactor-status-20261213.md) for the current architecture, the offline backtest results, and the remaining plan.
+- [`docs/architecture.md`](docs/architecture.md) — operator-facing overview: strategy, gate, workflow, risk management, audit and evolution.
+- [`docs/refactor-status-20261213.md`](docs/refactor-status-20261213.md) — the post-refactor status and remaining plan.
