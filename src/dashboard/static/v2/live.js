@@ -126,19 +126,19 @@
         symbolSeg() +
         '<span class="sym-price">$' + price(sym.price) + "</span>" +
         (sym.atr != null ? '<span class="small muted">ATR ' + price(sym.atr) + "</span>" : "") +
+        (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
         (sym.regime ? '<span class="sym-regime">' + esc(String(sym.regime).toUpperCase()) + "</span>" : "") +
       "</div>" +
-      '<div class="gate-row" style="margin-top:12px"><span>confluence</span>' +
-        '<span class="num">' + (conf != null ? Number(conf).toFixed(2) : "—") + "</span>" +
-        '<span class="muted">·</span>' +
-        "<span>threshold</span>" +
-        '<span class="num">' + (thr != null ? Number(thr).toFixed(2) : "—") + "</span>" +
-        (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
-      "</div>" +
-      '<div class="meter" title="bar = confluence (0–1) · gold line = wake threshold">' +
-        '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
-          confPct.toFixed(1) + '%"></div>' +
-        '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
+      '<div class="meter-wrap" tabindex="0" title="点击查看 confluence / threshold" style="margin-top:10px">' +
+        '<div class="meter">' +
+          '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
+            confPct.toFixed(1) + '%"></div>' +
+          '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
+        "</div>" +
+        '<div class="meter-info" style="display:none">' +
+          "confluence " + (conf != null ? Number(conf).toFixed(2) : "—") +
+          " · threshold " + (thr != null ? Number(thr).toFixed(2) : "—") +
+        "</div>" +
       "</div>" +
       '<div class="row" style="margin-top:8px">' +
         '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
@@ -151,6 +151,12 @@
         '<th class="num">Strength</th><th>State</th></tr></thead><tbody>' +
         (signals || '<tr><td colspan="5" class="muted">no signals</td></tr>') +
       "</tbody></table>";
+    Array.prototype.forEach.call(box.querySelectorAll(".meter-wrap"), function (wrap) {
+      wrap.onclick = function () {
+        var info = wrap.querySelector(".meter-info");
+        if (info) info.style.display = info.style.display === "none" ? "" : "none";
+      };
+    });
     bindSymbolSeg(box);
   }
 

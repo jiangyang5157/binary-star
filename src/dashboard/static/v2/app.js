@@ -164,12 +164,16 @@
           (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
           (sym.regime ? '<span class="sym-regime">' + esc(String(sym.regime).toUpperCase()) + "</span>" : "") +
         "</div>" +
-        '<div class="meter" style="margin-top:10px" title="confluence ' +
-          (conf != null ? Number(conf).toFixed(2) : "—") + " / threshold " +
-          (thr != null ? Number(thr).toFixed(2) : "—") + '">' +
-          '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
-            confPct.toFixed(1) + '%"></div>' +
-          '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
+        '<div class="meter-wrap" tabindex="0" title="点击查看 confluence / threshold">' +
+          '<div class="meter">' +
+            '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
+              confPct.toFixed(1) + '%"></div>' +
+            '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
+          "</div>" +
+          '<div class="meter-info" style="display:none">' +
+            "confluence " + (conf != null ? Number(conf).toFixed(2) : "—") +
+            " · threshold " + (thr != null ? Number(thr).toFixed(2) : "—") +
+          "</div>" +
         "</div>" +
         '<div class="row" style="margin-top:8px">' +
           '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
@@ -189,6 +193,12 @@
       return;
     }
     board.innerHTML = list.map(gateCard).join("");
+    Array.prototype.forEach.call(board.querySelectorAll(".meter-wrap"), function (wrap) {
+      wrap.onclick = function () {
+        var info = wrap.querySelector(".meter-info");
+        if (info) info.style.display = info.style.display === "none" ? "" : "none";
+      };
+    });
     renderPositions(list);
   }
 
