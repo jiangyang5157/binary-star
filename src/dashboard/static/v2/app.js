@@ -61,8 +61,8 @@
     var footDaemon = document.getElementById("v2-foot-daemon");
     if (footDaemon) {
       footDaemon.innerHTML =
-        '<span class="dot ' + (running ? "ok" : "bad") + '"></span> ' +
-        (running ? "RUNNING · " + duration(daemon.uptime_seconds) : "STOPPED");
+        '<span class="dot ' + (running ? "ok" : "bad") + '"></span>' +
+        "<span>" + (running ? "RUNNING · " + duration(daemon.uptime_seconds) : "STOPPED") + "</span>";
     }
     var footPulse = document.getElementById("v2-foot-pulse");
     if (footPulse) footPulse.textContent = "pulse " + (age == null ? "—" : duration(age) + " ago");
