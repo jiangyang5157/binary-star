@@ -121,6 +121,10 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
 
     reward = abs(req.tp - req.entry) if req.tp is not None else None
     rr = (reward / sl_delta) if (reward is not None and sl_delta > 0) else None
+    # Net USDT profit if TP is hit: price move minus round-trip fees on both legs.
+    profit = None
+    if reward is not None:
+        profit = qty * reward - qty * taker_fee_rate * (req.entry + req.tp)
 
     notes: list[str] = []
     if min_qty and qty == min_qty > raw_qty:
@@ -144,6 +148,7 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
         "fee_per_unit": eff_delta - sl_delta,
         "effective_delta": eff_delta,
         "rr": rr,
+        "profit": profit,
         "symbol": symbol,
         "symbol_configured": configured,
         "precision_qty": precision,
@@ -153,4 +158,3 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
         "leverage": (notional / equity_used) if equity_used else None,
         "notes": notes,
     }
-

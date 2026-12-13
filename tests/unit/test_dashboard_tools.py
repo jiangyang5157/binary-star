@@ -103,3 +103,19 @@ def test_pct_and_usdt_paths_agree():
     b = _calc(entry=100, sl=90, risk_usdt=10)
     assert a["max_loss"] == pytest.approx(b["max_loss"])
     assert a["qty"] == pytest.approx(b["qty"])
+
+
+def test_profit_at_tp_is_net_of_round_trip_fees():
+    r = _calc(entry=100, sl=90, tp=120, risk_usdt=10)
+    expected = r["qty"] * 20 - r["qty"] * 0.001 * (100 + 120)
+    assert r["profit"] == pytest.approx(expected)
+
+
+def test_profit_none_without_tp():
+    assert _calc(entry=100, sl=90, risk_usdt=10)["profit"] is None
+
+
+def test_profit_short_side():
+    r = _calc(direction="SHORT", entry=100, sl=110, tp=80, risk_usdt=10)
+    expected = r["qty"] * 20 - r["qty"] * 0.001 * (100 + 80)
+    assert r["profit"] == pytest.approx(expected)

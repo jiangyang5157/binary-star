@@ -37,6 +37,9 @@
       kv("Notional", "$" + Number(r.notional || 0).toFixed(2)),
       kv("Max loss", "$" + Number(r.max_loss || 0).toFixed(2)),
     ];
+    if (r.profit != null) {
+      rows.push(kv("Profit (TP)", '<span style="color:var(--bull)">$' + Number(r.profit).toFixed(2) + "</span>"));
+    }
     if (r.rr != null) rows.push(kv("RR", Number(r.rr).toFixed(2)));
     if (r.leverage != null) rows.push(kv("Leverage", Number(r.leverage).toFixed(2) + "x"));
     box.className = "";
