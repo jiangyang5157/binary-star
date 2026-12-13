@@ -77,19 +77,11 @@
           </span>
         </label>
         <label class="bt-field">
-          <span class="bt-label" data-i18n="qty.equity">Equity</span>
-          <span class="input-group">
-            <input type="text" inputmode="decimal" class="input-group-field" id="qty-equity"
-                   value="1000" autocomplete="off" oninput="sanitizeNum(this)">
-            <span class="input-group-suffix">USDT</span>
-          </span>
-        </label>
-        <label class="bt-field">
-          <span class="bt-label" data-i18n="qty.risk">Risk</span>
+          <span class="bt-label" data-i18n="qty.risk_usdt">Risk (USDT)</span>
           <span class="input-group">
             <input type="text" inputmode="decimal" class="input-group-field" id="qty-risk"
-                   value="1" autocomplete="off" oninput="sanitizeNum(this)">
-            <span class="input-group-suffix">%</span>
+                   value="10" autocomplete="off" oninput="sanitizeNum(this)">
+            <span class="input-group-suffix">USDT</span>
           </span>
         </label>
         <div>
@@ -1012,7 +1004,6 @@
       const sl = readNum('qty-sl');
       const tp = readNum('qty-tp');
       const risk = readNum('qty-risk');
-      const equity = readNum('qty-equity');
 
       if (entry == null || sl == null || risk == null)
         return fail(t('qty.err_required', 'Entry, Stop Loss and Risk are required.'));
@@ -1022,15 +1013,13 @@
         return fail(t('qty.err_same', 'Entry and Stop Loss cannot be equal.'));
       if (tp != null && (isNaN(tp) || tp <= 0))
         return fail(t('qty.err_tp', 'Target must be a positive number (or leave it empty).'));
-      if (equity == null || isNaN(equity) || equity <= 0)
-        return fail(t('qty.err_equity', 'Equity must be a positive number.'));
 
       const resp = await fetch(apiUrl('/api/tools/qty'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           direction: qtyDir, entry: entry, sl: sl, tp: tp,
-          equity: equity, risk_pct: risk / 100,
+          risk_usdt: risk,
         }),
       }).catch(() => null);
       if (!resp) return fail(t('qty.err_network', 'Network error.'));
@@ -1043,8 +1032,7 @@
       let html = '<div class="qty-results">';
       html += cell(t('qty.qty', 'Quantity'), '<b>' + esc(data.qty) + '</b>');
       html += cell(t('qty.notional', 'Notional'), money(data.notional));
-      html += cell(t('qty.max_loss', 'Risk'),
-        money(data.max_loss) + (data.risk_pct != null ? ' · ' + (data.risk_pct * 100).toFixed(2) + '%' : ''));
+      html += cell(t('qty.max_loss', 'Risk'), money(data.max_loss));
       html += cell(t('qty.sl_delta', 'SL Distance'),
         data.sl_delta.toFixed(2) + ' (' + data.sl_delta_pct.toFixed(2) + '%)');
       if (data.rr != null) html += cell(t('qty.rr', 'Reward/Risk'), data.rr.toFixed(2));
