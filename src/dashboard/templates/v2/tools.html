@@ -8,7 +8,9 @@
   <span class="hint">纯数学计算：不依赖交易对，不连接交易所</span>
 </div>
 
-<section class="card" style="max-width:720px">
+<section class="card">
+  <div class="calc-grid">
+    <div class="calc-form">
   <div class="field"><span class="lbl">Direction</span>
     <div class="seg" id="q-direction">
       <button data-dir="LONG" class="on">Long</button>
@@ -25,11 +27,12 @@
     <button class="btn primary" id="q-calc">Calculate</button>
     <span class="small muted" id="q-notice"></span>
   </div>
-
-  <div class="divider"></div>
-
-  <div class="card-head"><h3>Result</h3></div>
-  <div id="q-result"><div class="empty">输入参数后点击 Calculate。</div></div>
+    </div>
+    <div class="calc-result">
+      <div class="card-head"><h3>Result</h3></div>
+      <div id="q-result"><div class="empty">输入参数后点击 Calculate。</div></div>
+    </div>
+  </div>
 </section>
 
 {% endblock %}
