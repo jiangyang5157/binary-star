@@ -221,18 +221,76 @@
     }).join("");
   }
 
-  /* ── Poll loop ──────────────────────────────────────── */
-  function refresh() {
-    getJSON("/api/v2/health").then(renderHealth).catch(function () {});
-    getJSON("/api/v2/gate").then(renderGate).catch(function () {});
+  /* ── Nav active state ───────────────────────────────── */
+  (function markNav() {
+    var path = location.pathname.replace(/\/$/, "");
+    document.querySelectorAll("#v2-nav a").forEach(function (a) {
+      if (a.getAttribute("data-nav") === path) a.classList.add("active");
+    });
+  })();
+
+  /* ── State bus (SSE with polling fallback) ──────────── */
+  var handlers = [];
+  var lastState = null;
+  var stream = null;
+  var failures = 0;
+  var polling = false;
+
+  function dispatch(state) {
+    lastState = state;
+    try { renderHealth(state.health || {}); } catch (e) { /* noop */ }
+    try { renderGate(state.gate || {}); } catch (e) { /* noop */ }
+    handlers.forEach(function (fn) {
+      try { fn(state); } catch (e) { /* isolate page handlers */ }
+    });
+  }
+
+  window.BSv2 = {
+    onState: function (fn) {
+      handlers.push(fn);
+      if (lastState) fn(lastState);
+    },
+    getState: function () { return lastState; },
+    getJSON: getJSON,
+    util: { esc: esc, money: money, price: price, duration: duration },
+  };
+
+  function pollOnce() {
+    Promise.all([getJSON("/api/v2/health"), getJSON("/api/v2/gate")])
+      .then(function (r) { dispatch({ health: r[0], gate: r[1] }); })
+      .catch(function () {});
+  }
+
+  function startPolling() {
+    if (polling) return;
+    polling = true;
+    pollOnce();
+    setInterval(pollOnce, POLL_MS);
+  }
+
+  function startStream() {
+    if (!("EventSource" in window)) { startPolling(); return; }
+    try {
+      stream = new EventSource("/api/v2/stream?interval=2");
+    } catch (e) { startPolling(); return; }
+
+    stream.addEventListener("state", function (ev) {
+      failures = 0;
+      try { dispatch(JSON.parse(ev.data)); } catch (e) { /* ignore bad frame */ }
+    });
+    stream.onerror = function () {
+      if (stream) { stream.close(); stream = null; }
+      failures += 1;
+      if (failures >= 2) startPolling();
+      else setTimeout(startStream, 3000);
+    };
   }
 
   function refreshDecisions() {
     getJSON("/api/v2/sessions?limit=8").then(renderDecisions).catch(function () {});
   }
 
-  refresh();
+  startStream();
   refreshDecisions();
-  setInterval(refresh, POLL_MS);
   setInterval(refreshDecisions, POLL_MS * 4);
 })();

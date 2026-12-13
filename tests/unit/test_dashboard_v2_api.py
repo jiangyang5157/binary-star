@@ -75,3 +75,26 @@ def test_session_verdict_mapping(tmp_path):
     assert by_name["a.json"]["verdict"] == "TRADED"
     assert by_name["b.json"]["verdict"] == "NO_ENTRY"
     assert by_name["c.json"]["verdict"] == "NEUTRAL"
+
+
+def test_live_page_renders():
+    resp = _client().get("/v2/live")
+    assert resp.status_code == 200
+    assert 'id="live-gate"' in resp.text
+
+
+def test_gate_symbols_carry_atr_field():
+    data = _client().get("/api/v2/gate").json()
+    for sym in data["symbols"]:
+        assert "atr" in sym
+
+
+def test_sse_stream_emits_state_event():
+    with _client().stream(
+        "GET", "/api/v2/stream", params={"interval": 0.5, "max_events": 1}
+    ) as resp:
+        assert resp.status_code == 200
+        assert resp.headers["content-type"].startswith("text/event-stream")
+        lines = resp.iter_lines()
+        first = next(iter(lines))
+        assert "event: state" in first

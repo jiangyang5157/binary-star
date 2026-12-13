@@ -380,7 +380,7 @@ class SniperDaemon:
 
                 # ── 2.8 PULSE: combined guardian + signal state (single atomic write) ──
                 triggered_syms = {sym for sym, _ in triggered}
-                self._write_pulse(guardian_data, symbol_results, triggered_syms)
+                self._write_pulse(guardian_data, symbol_results, triggered_syms, metrics)
                 self._write_pulse_history(symbol_results, triggered_syms)
 
                 # ── 3. AI SESSIONS: serial processing (blocking, ~30-90s each) ──
@@ -799,7 +799,8 @@ class SniperDaemon:
             logger.warning(f"state write failed | error={e}")
 
     def _write_pulse(self, guardian_data: dict[str, dict] | None,
-                     symbol_results: dict, triggered_syms: set):
+                     symbol_results: dict, triggered_syms: set,
+                     metrics: dict | None = None):
         """Write .sniper_pulse.json — guardian state + signal diagnostics.
 
         Guardian data comes from the pre-collected guardian_data dict
@@ -894,7 +895,8 @@ class SniperDaemon:
                         "threshold": round(trigger.engine.effective_threshold, 2),
                         "direction": "NEUTRAL",
                         "signals": [{"type": t, "score": 0, "strength": 0,
-                                      "direction": "NEUTRAL", "is_active": False}
+                                      "direction": "NEUTRAL", "is_active": False,
+                                      "source": SIGNAL_SOURCES.get(t, DEFAULT_SIGNAL_SOURCE)}
                                      for t in self._SIGNAL_TYPES],
                         "cooldown_active": cooldown_active,
                         "cooldown_remaining_seconds": cd_remaining,
@@ -903,6 +905,14 @@ class SniperDaemon:
                         "gate_result": "SKIPPED",
                         "gate_reason": "no evaluation this pulse (gap reset or empty metrics)",
                     })
+
+                # ── Price scale for the dashboard (ATR context) ──
+                _m = (metrics or {}).get(sym) or {}
+                _pd = _m.get("price_dynamics") or {}
+                if _pd.get("current_price") is not None:
+                    entry.setdefault("current_price", _pd["current_price"])
+                _atr = _pd.get("atr_macro")
+                entry["atr"] = round(float(_atr), 6) if isinstance(_atr, (int, float)) else None
 
                 symbols_data[sym] = entry
 

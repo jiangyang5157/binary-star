@@ -5,6 +5,7 @@ working while the new shell is previewed at ``/v2``.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query
+from fastapi.responses import StreamingResponse
 
 from src.dashboard.api._utils import _resolve_data_root
 
@@ -112,6 +114,7 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
             {
                 "symbol": name,
                 "price": s.get("current_price"),
+                "atr": s.get("atr"),
                 "confluence_score": s.get("confluence_score"),
                 "threshold": s.get("threshold"),
                 "direction": s.get("direction"),
@@ -207,3 +210,31 @@ def pulse_history(
                 }
             )
     return {"series": series}
+
+
+@router.get("/stream")
+async def stream(
+    interval: float = Query(2.0, ge=0.5, le=30.0),
+    max_events: int | None = Query(None, ge=1, le=1000),
+) -> StreamingResponse:
+    """Server-Sent Events: pushes {health, gate} snapshots for the shell.
+
+    ``max_events`` exists for tests; the browser omits it and keeps the
+    connection open. Clients fall back to polling on error.
+    """
+
+    async def generator():
+        sent = 0
+        while True:
+            payload = {"health": health(""), "gate": gate("")}
+            yield "event: state\ndata: " + json.dumps(payload, default=str) + "\n\n"
+            sent += 1
+            if max_events is not None and sent >= max_events:
+                return
+            await asyncio.sleep(interval)
+
+    return StreamingResponse(
+        generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

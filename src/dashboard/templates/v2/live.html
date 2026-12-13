@@ -1,0 +1,30 @@
+{% extends "v2/base.html" %}
+{% block title %}Live — BinaryStar{% endblock %}
+
+{% block content %}
+<div class="banner">
+  <span class="badge gold">v2 preview</span>
+  <span class="small muted">实时监控 · SSE 推送；控制按钮调用现有 sniper API。</span>
+</div>
+
+<div class="row wrap" id="live-tabs" style="margin-bottom:16px"></div>
+
+<div class="grid grid-3-1">
+  <div>
+    <section class="card" id="live-gate">
+      <div class="empty">Loading…</div>
+    </section>
+    <section class="card" id="live-pulse" style="margin-top:16px">
+      <div class="empty">Loading…</div>
+    </section>
+  </div>
+  <div>
+    <section class="card" id="live-control">
+      <div class="empty">Loading…</div>
+    </section>
+    <section class="card" id="live-health" style="margin-top:16px"></section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}<script src="/static/v2/live.js"></script>{% endblock %}
