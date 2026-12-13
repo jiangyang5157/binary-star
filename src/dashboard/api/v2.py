@@ -564,14 +564,21 @@ def events(
         reverse=True,
     )[: limit]
     for path in audit_files:
-        symbol = path.name.split("_audit_")[0] if "_audit_" in path.name else None
+        report = _read_json(path) or {}
+        outcome = report.get("market_outcome") or {}
+        session = report.get("session") or {}
+        symbol = (
+            (session.get("observation") or {}).get("symbol")
+            or (path.name.split("_audit_")[0] if "_audit_" in path.name else None)
+        )
+        result = str(outcome.get("tp_sl_result") or "—").upper()
         items.append(
             {
                 "type": "audit",
                 "at": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(),
                 "symbol": symbol,
                 "title": "Audit completed",
-                "detail": path.name,
+                "detail": "result " + result,
                 "href": None,
             }
         )
