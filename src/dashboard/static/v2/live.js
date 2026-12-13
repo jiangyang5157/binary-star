@@ -375,7 +375,7 @@
     var list = (gateState && gateState.symbols) || [];
     var open = list.filter(hasPosition);
 
-    var head = '<div class="card-head"><h3>Positions</h3>' +
+    var head = '<div class="card-head"><h3>Open positions</h3>' +
       '<span class="badge ' + (open.length ? "gold" : "neutral") + '" style="margin-left:auto">' +
       (open.length ? open.length + " open" : "FLAT") + "</span></div>";
 
