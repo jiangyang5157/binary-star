@@ -126,13 +126,10 @@
     var symMeta = document.getElementById("h-symbols-meta");
     if (symMeta) symMeta.textContent = symbols.length ? symbols.join(" · ") : "none";
 
-    var footer = document.getElementById("v2-footer");
-    if (footer) {
-      footer.textContent = "BinaryStar v2 preview · " + (h.data_root || "data/prod") + " · v" + (h.version || "—");
-    }
-
     var env = document.getElementById("v2-env");
     if (env) env.textContent = h.data_root || "data/prod";
+    var version = document.getElementById("v2-version");
+    if (version) version.textContent = "v" + (h.version || "—");
   }
 
   /* ── Gate board ─────────────────────────────────────── */
