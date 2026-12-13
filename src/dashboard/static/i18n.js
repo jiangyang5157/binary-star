@@ -211,24 +211,21 @@ const TRANSLATIONS = {
 
   // Position Size Calculator（开发页公共工具）
   "section.qty_calc": { en: "Position Size Calculator", zh: "仓位计算器" },
-  "qty.symbol": { en: "Trading Pair", zh: "交易对" },
-  "qty.entry": { en: "Entry Price", zh: "入场价" },
+  "qty.entry": { en: "Entry", zh: "入场价" },
   "qty.sl": { en: "Stop Loss", zh: "止损价" },
-  "qty.tp": { en: "Take Profit (optional)", zh: "止盈价（可选）" },
-  "qty.equity": { en: "Equity (USDT)", zh: "权益 (USDT)" },
-  "qty.risk": { en: "Risk (%)", zh: "风险 (%)" },
+  "qty.tp": { en: "Target (opt)", zh: "止盈(可选)" },
+  "qty.risk_usdt": { en: "Risk (USDT)", zh: "风险 (USDT)" },
   "qty.calc": { en: "Calculate", zh: "计算" },
   "qty.qty": { en: "Quantity", zh: "下单数量" },
   "qty.notional": { en: "Notional", zh: "名义价值" },
-  "qty.max_loss": { en: "Max Loss", zh: "最大亏损" },
+  "qty.max_loss": { en: "Risk", zh: "风险金额" },
   "qty.sl_delta": { en: "SL Distance", zh: "止损距离" },
   "qty.rr": { en: "Reward/Risk", zh: "盈亏比" },
-  "qty.leverage": { en: "Leverage", zh: "杠杆" },
-  "qty.precision": { en: "Qty Precision", zh: "数量精度" },
-  "qty.err_prices": { en: "Entry and Stop Loss must be positive numbers.", zh: "入场价和止损价必须是正数。" },
+  "qty.err_required": { en: "Entry, Stop Loss and Risk are required.", zh: "入场价、止损价、风险金额为必填。" },
+  "qty.err_positive": { en: "Entry, Stop Loss and Risk must be positive numbers.", zh: "入场价、止损价、风险金额必须是正数。" },
   "qty.err_same": { en: "Entry and Stop Loss cannot be equal.", zh: "入场价和止损价不能相同。" },
-  "qty.warn_symbol": { en: "Symbol not configured — used default precision.", zh: "该交易对未配置——使用默认精度。" },
-  "qty.warn_min": { en: "Min order qty forces a larger loss than requested: ", zh: "最小下单量导致实际亏损大于设定值：" },
+  "qty.err_tp": { en: "Target must be a positive number (or leave it empty).", zh: "止盈价必须是正数，或留空。" },
+  "qty.err_network": { en: "Network error.", zh: "网络错误。" },
 };
 
 // ── 引擎函数 ──

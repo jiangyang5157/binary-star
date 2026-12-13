@@ -1,7 +1,8 @@
 """Public, stateless dashboard utility endpoints (calculators).
 
-These do NOT place orders and require no permission — they mirror the live
-executor's sizing math so the number shown is what the bot would actually size.
+These do NOT place orders and require no permission. The sizing math mirrors
+the live executor (``effective_entry_delta``: SL distance + round-trip fees),
+so the quantity shown is the quantity the bot would actually size.
 """
 from __future__ import annotations
 
@@ -12,24 +13,28 @@ from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/tools", tags=["Tools"])
 
-# Fallback when the symbol is not configured in symbol_config.yaml.
-_DEFAULT_PRECISION_QTY = 3
-_DEFAULT_MIN_QTY = 0.0
+# Pure-math display precision when no exchange symbol is supplied.
+_DISPLAY_PRECISION = 6
 
 
 class QtyRequest(BaseModel):
-    symbol: str | None = None
     entry: float
     sl: float
     tp: float | None = None
-    equity: float = 1000.0
-    risk_pct: float | None = None  # decimal, e.g. 0.005 = 0.5%
+    # Primary input: absolute amount you are willing to lose (USDT).
+    risk_usdt: float | None = None
+    # Optional alternative: equity + risk fraction (decimal). Used only when
+    # risk_usdt is not supplied.
+    equity: float | None = None
+    risk_pct: float | None = None
+    # Optional exchange symbol; only affects qty rounding / min-order floor.
+    symbol: str | None = None
 
 
 def _resolve_symbol_params(raw: str | None) -> tuple[str | None, int, float, bool]:
     """Return (full_symbol, precision_qty, min_order_qty, is_configured)."""
     if not raw or not raw.strip():
-        return None, _DEFAULT_PRECISION_QTY, _DEFAULT_MIN_QTY, False
+        return None, _DISPLAY_PRECISION, 0.0, False
 
     from src.utils.symbol_utils import resolve_symbol
     from src.config.symbol_resolver import get_symbol_trade_params
@@ -37,23 +42,18 @@ def _resolve_symbol_params(raw: str | None) -> tuple[str | None, int, float, boo
     try:
         full = resolve_symbol(raw)
     except ValueError:
-        return raw.strip().upper(), _DEFAULT_PRECISION_QTY, _DEFAULT_MIN_QTY, False
+        return raw.strip().upper(), _DISPLAY_PRECISION, 0.0, False
 
     try:
         params = get_symbol_trade_params(full)
-        return (
-            full,
-            int(params["precision_qty"]),
-            float(params.get("min_order_qty", 0.0)),
-            True,
-        )
+        return full, int(params["precision_qty"]), float(params.get("min_order_qty", 0.0)), True
     except KeyError:
-        return full, _DEFAULT_PRECISION_QTY, _DEFAULT_MIN_QTY, False
+        return full, _DISPLAY_PRECISION, 0.0, False
 
 
 @router.post("/qty")
 def calculate_qty(req: QtyRequest) -> dict[str, Any]:
-    """Risk-based position size, mirroring OrderExecutor's sizing math."""
+    """Risk-based position size (entry, stop, optional target, risk amount)."""
     from src.utils.pipeline_utils import load_global_config
     from src.utils.math_utils import effective_entry_delta
 
@@ -61,22 +61,34 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="entry and sl must be > 0")
     if abs(req.entry - req.sl) < 1e-12:
         raise HTTPException(status_code=422, detail="entry equals sl — stop distance is zero")
-    if req.equity <= 0:
-        raise HTTPException(status_code=422, detail="equity must be > 0")
+    if req.tp is not None and req.tp <= 0:
+        raise HTTPException(status_code=422, detail="tp must be > 0")
 
     cfg = load_global_config()
     trade_mgmt = cfg.get("trade_management", {}) or {}
     taker_fee_rate = float(trade_mgmt.get("taker_fee_rate", 0.0) or 0.0)
-    risk_pct = (
-        float(req.risk_pct) if req.risk_pct is not None
-        else float(trade_mgmt.get("risk_per_trade", 0.005))
-    )
-    if risk_pct <= 0 or risk_pct > 1:
-        raise HTTPException(status_code=422, detail="risk must be in (0, 1] (decimal, e.g. 0.005)")
+
+    if req.risk_usdt is not None:
+        if req.risk_usdt <= 0:
+            raise HTTPException(status_code=422, detail="risk_usdt must be > 0")
+        max_loss = float(req.risk_usdt)
+        equity_used = None
+        risk_pct_used = None
+    else:
+        equity = float(req.equity) if req.equity is not None else 1000.0
+        risk_pct = (
+            float(req.risk_pct) if req.risk_pct is not None
+            else float(trade_mgmt.get("risk_per_trade", 0.005))
+        )
+        if equity <= 0:
+            raise HTTPException(status_code=422, detail="equity must be > 0")
+        if risk_pct <= 0 or risk_pct > 1:
+            raise HTTPException(status_code=422, detail="risk_pct must be in (0, 1] (decimal)")
+        max_loss = equity * risk_pct
+        equity_used, risk_pct_used = equity, risk_pct
 
     symbol, precision, min_qty, configured = _resolve_symbol_params(req.symbol)
 
-    max_loss = req.equity * risk_pct
     sl_delta = abs(req.entry - req.sl)
     eff_delta = effective_entry_delta(req.entry, req.sl, taker_fee_rate)
     raw_qty = max_loss / eff_delta
@@ -86,27 +98,35 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
     reward = abs(req.tp - req.entry) if req.tp is not None else None
     rr = (reward / sl_delta) if (reward is not None and sl_delta > 0) else None
 
+    notes: list[str] = []
+    if req.tp is not None and (req.tp - req.entry) * (req.sl - req.entry) > 0:
+        notes.append("tp and sl are on the same side of entry — check your prices")
+    if min_qty and qty == min_qty > raw_qty:
+        notes.append(
+            f"min order qty ({min_qty}) exceeds risk sizing — actual loss would be "
+            f"${min_qty * eff_delta:,.4f}"
+        )
+
     return {
-        "symbol": symbol,
-        "symbol_configured": configured,
-        "precision_qty": precision,
-        "min_order_qty": min_qty,
+        "qty": qty,
+        "raw_qty": raw_qty,
+        "notional": notional,
+        "max_loss": max_loss,
         "entry": req.entry,
         "sl": req.sl,
         "tp": req.tp,
-        "equity": req.equity,
-        "risk_pct": risk_pct,
-        "max_loss": max_loss,
         "sl_delta": sl_delta,
         "sl_delta_pct": (sl_delta / req.entry * 100.0) if req.entry else 0.0,
         "taker_fee_rate": taker_fee_rate,
         "fee_per_unit": eff_delta - sl_delta,
         "effective_delta": eff_delta,
-        "raw_qty": raw_qty,
-        "qty": qty,
-        "notional": notional,
-        "leverage": (notional / req.equity) if req.equity else 0.0,
         "rr": rr,
-        "below_min_qty": qty < min_qty if min_qty else False,
-        "min_qty_forced_loss": (min_qty * eff_delta) if (min_qty and qty == min_qty) else None,
+        "symbol": symbol,
+        "symbol_configured": configured,
+        "precision_qty": precision,
+        "min_order_qty": min_qty,
+        "equity": equity_used,
+        "risk_pct": risk_pct_used,
+        "leverage": (notional / equity_used) if equity_used else None,
+        "notes": notes,
     }
