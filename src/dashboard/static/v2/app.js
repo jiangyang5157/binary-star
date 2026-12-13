@@ -189,9 +189,42 @@
     var list = g.symbols || [];
     if (!list.length) {
       board.innerHTML = '<div class="empty">暂无脉冲数据 — sniper 未运行或尚未产生脉冲。</div>';
+      renderPositions([]);
       return;
     }
     board.innerHTML = list.map(gateCard).join("");
+    renderPositions(list);
+  }
+
+  /* ── Open positions strip (only when exposed) ─────────── */
+  function renderPositions(list) {
+    var box = document.getElementById("v2-positions");
+    if (!box) return;
+    var open = (list || []).filter(function (sym) {
+      return Number(((sym.position || {}).net_qty) || 0) !== 0;
+    });
+    if (!open.length) {
+      box.style.display = "none";
+      return;
+    }
+    box.style.display = "";
+    box.innerHTML = '<div class="pos-strip">' +
+      '<span class="badge gold">' + open.length + " open</span>" +
+      '<div class="pos-strip-items">' + open.map(function (sym) {
+        var pos = sym.position || {};
+        var qty = Number(pos.net_qty || 0);
+        var side = qty > 0 ? "LONG" : "SHORT";
+        var sideCls = qty > 0 ? "bull" : "bear";
+        return '<span class="pos-item">' +
+          '<b class="mono">' + esc(sym.symbol) + "</b>" +
+          '<span class="badge ' + sideCls + '">' + side + "</span>" +
+          '<span class="mono">' + Math.abs(qty) + "</span>" +
+          '<span class="muted small">entry ' + money(pos.entry_price) +
+            " · TP " + money(pos.tp_price) + " · SL " + money(pos.sl_price) + "</span>" +
+        "</span>";
+      }).join("") + "</div>" +
+      '<a class="btn sm" href="/v2/live">Live →</a>' +
+    "</div>";
   }
 
   /* ── Activity feed (wakes / decisions / audits) ─────── */
