@@ -214,3 +214,10 @@ def test_sniper_start_rejects_unknown_symbol():
     resp = _client().post("/api/sniper/start", json={"symbol_prefix": "asdasd"})
     assert resp.status_code == 400
     assert "Supported" in resp.json()["detail"]
+
+
+def test_health_includes_supported_symbols():
+    data = _client().get("/api/v2/health").json()
+    symbols = data["supported_symbols"]
+    assert isinstance(symbols, list) and symbols
+    assert all(isinstance(s, str) for s in symbols)

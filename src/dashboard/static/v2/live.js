@@ -176,6 +176,19 @@
   }
 
   /* ── Control ────────────────────────────────────────── */
+  function symbolChoices() {
+    var configured = (healthState && healthState.supported_symbols) || [];
+    if (!configured.length) return '<span class="small muted">—</span>';
+    var saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem("v2-sniper-symbols") || "null"); } catch (e) { /* ignore */ }
+    if (!Array.isArray(saved) || !saved.length) saved = configured.slice();
+    return configured.map(function (sym) {
+      var checked = saved.indexOf(sym) !== -1 ? " checked" : "";
+      return '<label class="chk"><input type="checkbox" value="' + esc(sym) + '"' + checked + ">" +
+        esc(sym) + "</label>";
+    }).join("");
+  }
+
   function renderControl() {
     var box = document.getElementById("live-control");
     if (!box) return;
@@ -203,8 +216,8 @@
     box.innerHTML =
       '<div class="card-head"><h3>Sniper control</h3>' +
         '<span class="badge neutral" style="margin-left:auto">STOPPED</span></div>' +
-      '<div class="field"><span class="lbl">Symbols</span>' +
-        '<input class="input" id="ctl-symbols" value="BTC,XAUT"></div>' +
+      '<div class="field"><span class="lbl">Symbols（一个 daemon 可同时盯多个）</span>' +
+        '<div class="chk-group" id="ctl-symbols">' + symbolChoices() + "</div></div>" +
       '<div class="field"><span class="lbl">Mode</span>' +
         '<div class="seg" id="ctl-mode">' +
           '<button data-mode="observe" class="on">Observe</button>' +
@@ -232,11 +245,15 @@
     var startBtn = document.getElementById("sniper-start");
     if (startBtn) {
       startBtn.onclick = function () {
-        var symbols = (document.getElementById("ctl-symbols").value || "").trim();
+        var symbols = Array.prototype.map.call(
+          document.querySelectorAll("#ctl-symbols input:checked"),
+          function (b) { return b.value; }
+        ).join(",");
         var riskPct = parseFloat(document.getElementById("ctl-risk").value);
         var capRaw = (document.getElementById("ctl-cap").value || "").trim();
         var cap = capRaw ? parseFloat(capRaw) : null;
-        if (!symbols) { setNotice("请输入至少一个交易对。"); return; }
+        if (!symbols) { setNotice("请至少选择一个交易对。"); return; }
+        sessionStorage.setItem("v2-sniper-symbols", JSON.stringify(symbols.split(",")));
         if (!isFinite(riskPct) || riskPct <= 0 || riskPct > 100) { setNotice("风险 % 必须在 0–100 之间。"); return; }
         startSniper(symbols, mode === "trade", riskPct / 100, cap);
       };

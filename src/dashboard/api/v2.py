@@ -69,9 +69,12 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
         if ts is not None:
             uptime = max(0, int((datetime.now(timezone.utc) - ts).total_seconds()))
 
+    from src.config.symbol_resolver import list_configured_symbols
+
     return {
         "data_root": root,
         "version": get_project_version(),
+        "supported_symbols": list_configured_symbols(),
         "daemon": {
             "running": bool(state.get("running")),
             "pid": state.get("pid"),
