@@ -220,6 +220,17 @@ def get_trades(
             if opinion not in ("BULLISH", "BEARISH", "NEUTRAL"):
                 continue
 
+            obs = session.get("observation", {}) or {}
+            session_filename = None
+            try:
+                from datetime import datetime as _dt
+                ts = _dt.fromisoformat(str(obs.get("observed_at", "")).replace("Z", "+00:00"))
+                candidate = f"{obs.get('symbol', '')}_session_{ts.strftime('%Y%m%d_%H%M%S')}.json"
+                if (Path(data_root) / "sessions" / candidate).is_file():
+                    session_filename = candidate
+            except (TypeError, ValueError):
+                session_filename = None
+
             tp_params = decision.get("tactical_parameters", {})
             entry_price = float(tp_params.get("entry") or 0)
             is_filled = outcome.get("is_filled", False)
@@ -249,7 +260,10 @@ def get_trades(
                 "tp_sl_result": tp_sl_result,
                 "pnl_pct": round(pnl, 2) if pnl is not None else None,
                 "projected_holding_hours": tp_params.get("projected_holding_hours") or 0,
-                "session_filename": f.name,
+                # The audit file is not the session file: derive the session
+                # filename from the embedded observation when it still exists.
+                "session_filename": session_filename,
+                "audit_filename": f.name,
                 "version": _extract_version(session),
                 "mfe_efficiency_pct": metrics.get("mfe_efficiency_pct") if metrics else None,
                 "mae_stress_tier": metrics.get("mae_stress_tier") if metrics else None,

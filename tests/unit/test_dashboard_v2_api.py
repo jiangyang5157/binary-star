@@ -230,3 +230,19 @@ def test_backtest_preview_rejects_unknown_symbol():
     )
     assert resp.status_code == 400
     assert "Supported" in resp.json()["detail"]
+
+
+def test_trades_link_session_files_and_keep_audit_name():
+    """The audit file is not the session file: session_filename must point at a
+    real sessions/*.json (or be null) and the audit name is kept separately."""
+    from pathlib import Path
+
+    trades = _client().get("/api/trades").json()["trades"]
+    if not trades:
+        import pytest
+        pytest.skip("no local audit data")
+    sessions = Path("data/prod/sessions")
+    for t in trades:
+        assert "audit_filename" in t
+        if t.get("session_filename"):
+            assert (sessions / t["session_filename"]).is_file()
