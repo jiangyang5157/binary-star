@@ -57,23 +57,6 @@
     var interval = pulse.interval_minutes || 2;
     var age = pulse.age_seconds;
 
-    // sidebar foot
-    var footDaemon = document.getElementById("v2-foot-daemon");
-    if (footDaemon) {
-      footDaemon.innerHTML =
-        '<span class="dot ' + (running ? "ok" : "bad") + '"></span>' +
-        "<span>" + (running ? "RUNNING · " + duration(daemon.uptime_seconds) : "STOPPED") + "</span>";
-    }
-    var footPulse = document.getElementById("v2-foot-pulse");
-    if (footPulse) footPulse.textContent = "pulse " + (age == null ? "—" : duration(age) + " ago");
-    var footRisk = document.getElementById("v2-foot-risk");
-    if (footRisk) {
-      var footRp = daemon.risk_per_trade;
-      footRisk.textContent =
-        (running ? (daemon.trade_enabled ? "TRADE" : "OBSERVE") : "OFF") +
-        (footRp != null ? " · risk " + (footRp * 100).toFixed(1) + "%" : "");
-    }
-
     // tiles
     var daemonEl = document.getElementById("h-daemon");
     if (daemonEl) {
