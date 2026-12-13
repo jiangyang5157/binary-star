@@ -8,31 +8,35 @@
 </head>
 <body>
 
-<header class="appbar">
-  <div class="brand"><span class="brand-mark"></span>BinaryStar</div>
-  <span class="env hide-sm">data/prod</span>
-  <span class="env hide-sm">v26.12.12</span>
-  <div class="appbar-group">
-    <span class="row"><span class="dot ok"></span><span class="small">Running</span></span>
-    <span class="hdr-stat"><span class="k">Pulse</span><span class="v">2.0m</span></span>
-  </div>
-  <div class="appbar-right">
-    <span class="badge warn">OBSERVE</span>
-    <span class="hdr-stat"><span class="k">Equity</span><span class="v">$500.00</span></span>
-    <button class="icon-btn">中</button>
-    <button class="icon-btn">⌘K</button>
-  </div>
-</header>
-
-<nav class="nav">
-  <a href="overview.html">Overview</a>
-  <a href="live.html">Live</a>
-  <a href="session.html" class="active">Sessions</a>
-  <a href="#">Performance</a>
-  <a href="#">Tools</a>
-</nav>
-
-<div class="wrap">
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark"></span>BinaryStar</div>
+    <span class="env">data/prod</span>
+    <nav class="side-nav">
+      <a href="overview.html"><span class="ico">◉</span>Overview</a>
+      <a href="live.html"><span class="ico">◌</span>Live</a>
+      <a href="session.html" class="active"><span class="ico">☰</span>Sessions</a>
+      <a href="#"><span class="ico">▤</span>Performance</a>
+      <a href="#"><span class="ico">⚙</span>Tools</a>
+    </nav>
+    <div class="sidebar-foot">
+      <span><span class="dot ok"></span> RUNNING · 2h13m</span>
+      <span>pulse 12s · err 0</span>
+      <span>$500.00 · 1% risk</span>
+      <span>v26.12.12</span>
+    </div>
+  </aside>
+  <main class="main-col">
+    <div class="topbar">
+      <span class="hdr-stat"><span class="k">Mode</span><span class="v">OBSERVE</span></span>
+      <span class="hdr-stat"><span class="k">Pulse</span><span class="v">2.0m</span></span>
+      <span class="hdr-stat"><span class="k">Equity</span><span class="v">$500.00</span></span>
+      <span class="spacer"></span>
+      <button class="icon-btn" title="语言">中</button>
+      <button class="icon-btn" title="命令面板">⌘K</button>
+      <button class="icon-btn" title="通知">🔔</button>
+    </div>
+    <div class="wrap">
 
   <div class="empty" style="padding:10px 14px;text-align:left;margin-bottom:16px;border-style:solid">
     <span class="badge gold">设计稿</span>
@@ -186,6 +190,8 @@
   <div class="divider"></div>
   <p class="small muted">BinaryStar · Dashboard redesign mockup · 2026-12-13</p>
 
+</div>
+  </main>
 </div>
 </body>
 </html>

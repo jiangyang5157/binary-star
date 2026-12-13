@@ -373,3 +373,79 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ── App shell: left sidebar + main column ─────────────── */
+.shell {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-3);
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-subtle);
+}
+.sidebar .brand { padding: 0 6px; }
+.sidebar .env { align-self: flex-start; margin: -8px 0 0 6px; }
+.side-nav { display: flex; flex-direction: column; gap: 2px; margin-top: var(--sp-3); }
+.side-nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.side-nav a:hover { background: var(--bg-elevated); color: var(--text-primary); }
+.side-nav a.active { background: var(--bg-elevated); color: var(--text-primary); font-weight: 600; }
+.side-nav a.active::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--gold);
+}
+.side-nav .ico { width: 16px; text-align: center; opacity: 0.9; }
+.sidebar-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 6px 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.main-col { min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: 52px;
+  padding: 0 var(--sp-5);
+  background: rgba(19, 26, 36, 0.92);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.topbar .spacer { flex: 1; }
+
+@media (max-width: 900px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+}

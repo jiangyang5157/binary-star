@@ -1,6 +1,8 @@
 """FastAPI dashboard server for BinaryStar session visualization."""
+import base64
 import json
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -104,6 +106,44 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 app.add_middleware(RateLimitMiddleware, max_requests=500, window_seconds=60)
+
+
+# ── Shared-token auth (single operator) ─────────────────────────────────
+# Set DASHBOARD_TOKEN to require HTTP Basic auth on every request. Leave it
+# unset for local-only use: the server then has no password at all.
+_REALM = 'Basic realm="BinaryStar"'
+
+
+def _expected_token() -> str:
+    return os.environ.get("DASHBOARD_TOKEN", "").strip()
+
+
+class TokenAuthMiddleware(BaseHTTPMiddleware):
+    """HTTP Basic gate for a single shared password (no user accounts)."""
+
+    async def dispatch(self, request: Request, call_next: ASGIApp) -> Response:
+        expected = _expected_token()
+        if not expected:
+            return await call_next(request)
+
+        header = request.headers.get("authorization", "")
+        if header[:6].lower() == "basic ":
+            try:
+                decoded = base64.b64decode(header[6:]).decode("utf-8")
+                _, _, password = decoded.partition(":")
+                if secrets.compare_digest(password, expected):
+                    return await call_next(request)
+            except (ValueError, UnicodeDecodeError):
+                pass
+
+        return Response(
+            "Unauthorized",
+            status_code=401,
+            headers={"WWW-Authenticate": _REALM},
+        )
+
+
+app.add_middleware(TokenAuthMiddleware)
 
 static_dir = Path(__file__).parent / "static"
 if static_dir.exists():
