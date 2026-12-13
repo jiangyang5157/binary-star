@@ -237,7 +237,7 @@ class BacktestRunner:
         total = len(timestamps)
 
         try:
-            from run_session import SessionEngine
+            from src.cli.session import SessionEngine
 
             engine = SessionEngine(symbol=self.symbol, data_root=self.data_root)
 
@@ -355,7 +355,7 @@ class BacktestRunner:
 # ── CLI entry point ────────────────────────────────────────────────────────
 
 def main():
-    """Direct invocation: ``python run_backtest.py --symbol BTC --start T-7d --samples 10``."""
+    """Direct invocation: ``python -m src.cli.backtest --symbol BTC --start T-7d --samples 10``."""
     parser = argparse.ArgumentParser(description="Backtest Runner")
 
     parser.add_argument("--symbol", type=str, required=True,

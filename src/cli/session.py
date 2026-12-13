@@ -321,7 +321,7 @@ class SessionController:
                                    progress_callback=self.progress_callback)
 
 def main():
-    """Entry point for direct invocation: ``python run_session.py --symbol BTC``."""
+    """Entry point for direct invocation: ``python -m src.cli.session --symbol BTC``."""
     parser = argparse.ArgumentParser(description="BinaryStar Session Engine (live)")
     parser.add_argument("--symbol", type=str, required=True,
                         help="Trading pair prefix (e.g. BTC)")

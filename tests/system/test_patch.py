@@ -1,7 +1,7 @@
 import json
 import yaml
 import pytest
-from run_patch import main as run_patch_main
+from src.cli.patch import main as run_patch_main
 from unittest.mock import patch
 import sys
 
@@ -55,13 +55,13 @@ def mock_project_env(tmp_path):
     }
 
 def test_run_patch_physical_sync(mock_project_env, monkeypatch):
-    """Integration test for run_patch.py main execution."""
+    """Integration test for src/cli/patch.py main execution."""
     
     # Correct Mock Strategy: Intercept resolution within the target runner module
-    monkeypatch.setattr("run_patch.resolve_project_root", lambda: mock_project_env["root"])
+    monkeypatch.setattr("src.cli.patch.resolve_project_root", lambda: mock_project_env["root"])
     
     # Prepare CLI arguments
-    test_args = ["run_patch.py", "--file", mock_project_env["proposal"]]
+    test_args = ["src/cli/patch.py", "--file", mock_project_env["proposal"]]
     
     with patch.object(sys, 'argv', test_args):
         run_patch_main()

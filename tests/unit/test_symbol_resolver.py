@@ -220,18 +220,18 @@ def test_load_and_resolve_btc_with_overrides():
 
 
 def test_full_config_pipeline_session():
-    """Simulate the run_session.py data flow."""
+    """Simulate the src/cli/session.py data flow."""
     from src.utils.pipeline_utils import load_config, load_global_config
     from src.config.symbol_resolver import resolve_config
 
     strategy = load_config()
     global_cfg = load_global_config()
 
-    # Apply overrides (matching run_session.py flow)
+    # Apply overrides (matching src/cli/session.py flow)
     strategy = resolve_config(strategy, "XAUTUSDT")
     global_cfg = resolve_config(global_cfg, "XAUTUSDT")
 
-    # Build full config (matching run_session.py)
+    # Build full config (matching src/cli/session.py)
     full = {**global_cfg, **strategy}
 
     from src.config.loader import load_regime_config, load_temporal_config, load_risk_config
@@ -247,7 +247,7 @@ def test_full_config_pipeline_session():
 
 
 def test_full_config_pipeline_evolution():
-    """Simulate the run_evolution.py data flow."""
+    """Simulate the src/cli/evolution.py data flow."""
     cfg = load_and_resolve_for_symbol("XAUTUSDT")
 
     # XAUTUSDT: base values + overrides

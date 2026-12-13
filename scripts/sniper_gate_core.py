@@ -461,7 +461,7 @@ NEUTRAL_MULT = 0.8
 
 
 def trigger_type_of(w: Dict[str, Any]) -> str:
-    """Mirror run_sniper.py: TRADED for any directional opinion, NEUTRAL for a
+    """Mirror src/cli/sniper.py: TRADED for any directional opinion, NEUTRAL for a
     NEUTRAL opinion, ACTIVE_POSITION when a live trade blocks the session,
     FAILED when the session errored (no opinion recorded)."""
     if w.get("executed"):

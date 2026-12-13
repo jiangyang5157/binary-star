@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 def _make_daemon(executor=None, trade_states=None, prev_metrics=None,
                  confidence_threshold=50):
     """Build a SniperDaemon with just enough state to call _attempt_trade_execution."""
-    from run_sniper import SniperDaemon
+    from src.cli.sniper import SniperDaemon
 
     daemon = SniperDaemon.__new__(SniperDaemon)
     daemon.global_cfg = {

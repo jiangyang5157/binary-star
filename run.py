@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """BinaryStar — unified CLI entry point.
 Each run_*.py also has a standalone main() for direct invocation
-(e.g. ``python run_session.py --symbol BTC``).  The argparse definitions
+(e.g. ``python -m src.cli.session --symbol BTC``).  The argparse definitions
 are intentionally duplicated — the run_*.py scripts are independent
 entry points that must work without importing run.py.
 """
@@ -61,7 +61,7 @@ def _add_session_parser(subparsers):
 
 
 def _cmd_session(args):
-    from run_session import SessionEngine, SessionController, write_status_file_callback
+    from src.cli.session import SessionEngine, SessionController, write_status_file_callback
 
     if not args.path:
         args.path = "data/prod"
@@ -97,7 +97,7 @@ def _add_sniper_parser(subparsers):
 
 
 def _cmd_sniper(args):
-    from run_sniper import SniperDaemon
+    from src.cli.sniper import SniperDaemon
 
     # --trade implies --llm
     if args.trade and not args.llm:
@@ -143,7 +143,7 @@ def _add_backtest_runner_parser(subparsers):
 
 
 def _cmd_backtest_runner(args):
-    from run_backtest import BacktestRunner
+    from src.cli.backtest import BacktestRunner
 
     if not args.path:
         args.path = "data/prod"
@@ -233,8 +233,8 @@ def _cmd_audit(args):
         logger_audit.warning("no sessions found | path=%s", data_root)
         return
 
-    # Delegate to the audit runner logic from run_audit.py
-    from run_audit import process_audit_file, worker_init, run_task
+    # Delegate to the audit runner logic from src/cli/audit.py
+    from src.cli.audit import process_audit_file, worker_init, run_task
 
     print(f"Launching Parallel Audit Pool (Workers: {multiprocessing.cpu_count() or 1})...")
 
@@ -280,7 +280,7 @@ def _add_evolution_parser(subparsers):
 
 
 def _cmd_evolution(args):
-    from run_evolution import EvolutionEngine
+    from src.cli.evolution import EvolutionEngine
     from src.utils.symbol_utils import resolve_symbol
 
     data_root = args.path

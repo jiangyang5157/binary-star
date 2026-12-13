@@ -1,13 +1,13 @@
 """The two sniper entry points must agree on the trade-mode matrix.
 
-`run.py sniper` defines `--llm` and makes `--trade` imply it.  `run_sniper.py`'s
+`run.py sniper` defines `--llm` and makes `--trade` imply it.  `src/cli/sniper.py`'s
 own CLI did not define `--llm` at all, while `--trade`'s help promised "Enable
-automated margin trading" — so `python run_sniper.py --symbol X --trade 500` ran
+automated margin trading" — so `python src/cli/sniper.py --symbol X --trade 500` ran
 in OBSERVE-ONLY and placed no orders, with only INFO-level lines saying so.
 """
 import pytest
 
-from run_sniper import _build_arg_parser, _resolve_modes
+from src.cli.sniper import _build_arg_parser, _resolve_modes
 
 
 def _modes(argv):
@@ -39,7 +39,7 @@ class TestTradeModeMatrix:
 
 def test_llm_flag_exists_on_both_entry_points():
     """run.py's subcommand and run_sniper's CLI must expose the same switches."""
-    import run_sniper
+    import src.cli.sniper as run_sniper
     parser = run_sniper._build_arg_parser()
     opts = {a for action in parser._actions for a in action.option_strings}
     assert "--llm" in opts

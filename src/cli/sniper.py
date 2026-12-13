@@ -23,7 +23,7 @@ from src.sniper.trigger import (
     SniperTrigger, TriggerResult,
     SIGNAL_SOURCES, DEFAULT_SIGNAL_SOURCE, independent_sources,
 )
-from run_session import SessionEngine
+from src.cli.session import SessionEngine
 from src.utils.logger_utils import setup_logger
 from src.utils.progress_utils import add_activity_entry, ERROR
 
@@ -955,7 +955,7 @@ class SniperDaemon:
             logger.warning(f"pulse history write failed | error={e}")
 
 def _build_arg_parser() -> argparse.ArgumentParser:
-    """CLI for the daemon when invoked directly (``python run_sniper.py``).
+    """CLI for the daemon when invoked directly (``python -m src.cli.sniper``).
 
     Kept in sync with ``run.py``'s ``sniper`` subcommand, which is the documented
     entry point.  `--llm` was missing here while `--trade`'s help promised

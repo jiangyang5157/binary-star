@@ -161,7 +161,7 @@ def test_elapsed_wall_seconds_counts_suspend(monkeypatch):
     scenario it exists for.  Simulate a 2-hour suspend by stepping wall time.
     """
     import time as _time
-    from run_sniper import SniperDaemon
+    from src.cli.sniper import SniperDaemon
 
     base = 1_000_000.0
     monkeypatch.setattr(_time, "time", lambda: base)
@@ -172,7 +172,7 @@ def test_elapsed_wall_seconds_counts_suspend(monkeypatch):
 
 
 def test_elapsed_wall_seconds_none_without_baseline():
-    from run_sniper import SniperDaemon
+    from src.cli.sniper import SniperDaemon
 
     assert SniperDaemon._elapsed_wall_seconds(None) is None
 
@@ -181,7 +181,7 @@ def test_elapsed_wall_seconds_clamps_backwards_clock(monkeypatch):
     """An NTP step backwards must not produce a negative gap (which would both
     skip the reset and, if unclamped, look like a huge elapsed time)."""
     import time as _time
-    from run_sniper import SniperDaemon
+    from src.cli.sniper import SniperDaemon
 
     base = 1_000_000.0
     monkeypatch.setattr(_time, "time", lambda: base)

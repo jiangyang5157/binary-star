@@ -8,7 +8,7 @@
 ```
 sniper daemon
   └─ SniperTrigger.evaluate()   ← 9 探测器 / confluence / pre-AI gate（数值 FROZEN）
-       └─ WAKE → run_session.py
+       └─ WAKE → src/cli/session.py
              └─ MarketObserver.observe()          ← 确定性采集
              └─ BinaryStarOrchestrator.execute_flow()
                    ├─ SessionAgent.classify()     ← 1 次 LLM 调用，仅输出

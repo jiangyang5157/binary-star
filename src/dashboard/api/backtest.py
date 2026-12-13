@@ -149,7 +149,7 @@ def _compute_samples(
             "analysis_window", {}
         ).get("macro_context", {}).get("time_interval", "15m")
 
-        # Calculate warmup for indicators (must match run_backtest.py:_sample_batch)
+        # Calculate warmup for indicators (must match src/cli/backtest.py:_sample_batch)
         from src.utils.market_utils import calculate_indicator_warmup
 
         topo_cfg = strategy_cfg.get("topography_parameters", {})

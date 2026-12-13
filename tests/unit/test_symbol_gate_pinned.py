@@ -7,7 +7,7 @@ five times (2→3, 3→2, 2→3, 3→2, 2→3) up to 2026-08-26 — each time wi
 evidence and without updating the inline comment.  That is exactly why the
 comment in `symbol_config.yaml` read "从 3 降回 2" while the value was 3.
 
-None of those flips came from `run_patch.py`: across 23 stored evolution
+None of those flips came from `src/cli/patch.py`: across 23 stored evolution
 proposals (61 patch entries) not one targeted a `sniper.*` path.  So the guard
 belongs here — at the *effective resolved value* — rather than in the patch
 pipeline, where it would only cover one of several possible writers.
