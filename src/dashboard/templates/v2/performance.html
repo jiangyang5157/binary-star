@@ -29,40 +29,40 @@
   <h2>Trades</h2>
   <span class="hint" id="t-count">—</span>
 </div>
-<div class="card">
-  <div class="filters">
-    <div class="field tight">
-      <span class="lbl">Symbol</span>
-      <select class="input" id="t-symbol"><option value="">全部</option></select>
-    </div>
-    <div class="field tight">
-      <span class="lbl">Result</span>
-      <select class="input" id="t-result">
-        <option value="">全部</option>
-        <option value="TP">TP</option><option value="SL">SL</option>
-        <option value="NEITHER">NEITHER</option><option value="UNFILLED">UNFILLED</option>
-      </select>
-    </div>
-    <div class="field tight">
-      <span class="lbl">Direction</span>
-      <select class="input" id="t-dir">
-        <option value="">全部</option>
-        <option>BULLISH</option><option>BEARISH</option><option>NEUTRAL</option>
-      </select>
-    </div>
-    <div class="field tight grow">
-      <span class="lbl">Search</span>
-      <input class="input" id="t-search" placeholder="symbol / session file / result">
-    </div>
-    <div class="field tight">
-      <span class="lbl">Rows</span>
-      <select class="input" id="t-limit">
-        <option value="25">25</option><option value="50" selected>50</option><option value="100">100</option>
-      </select>
+<section class="card" style="padding:0;overflow:hidden">
+  <div class="filters-bar">
+    <div class="filters">
+      <div class="field tight">
+        <span class="lbl">Symbol</span>
+        <select class="input" id="t-symbol"><option value="">全部</option></select>
+      </div>
+      <div class="field tight">
+        <span class="lbl">Result</span>
+        <select class="input" id="t-result">
+          <option value="">全部</option>
+          <option value="TP">TP</option><option value="SL">SL</option>
+          <option value="NEITHER">NEITHER</option><option value="UNFILLED">UNFILLED</option>
+        </select>
+      </div>
+      <div class="field tight">
+        <span class="lbl">Direction</span>
+        <select class="input" id="t-dir">
+          <option value="">全部</option>
+          <option>BULLISH</option><option>BEARISH</option><option>NEUTRAL</option>
+        </select>
+      </div>
+      <div class="field tight grow">
+        <span class="lbl">Search</span>
+        <input class="input" id="t-search" placeholder="symbol / session file / result">
+      </div>
+      <div class="field tight">
+        <span class="lbl">Rows</span>
+        <select class="input" id="t-limit">
+          <option value="25">25</option><option value="50" selected>50</option><option value="100">100</option>
+        </select>
+      </div>
     </div>
   </div>
-</div>
-<section class="card" style="padding:0;overflow:hidden">
   <table class="table">
     <thead>
       <tr><th>Time</th><th>Symbol</th><th>Direction</th><th class="num">Quality</th><th>Result</th><th class="num">P&amp;L %</th><th></th></tr>
