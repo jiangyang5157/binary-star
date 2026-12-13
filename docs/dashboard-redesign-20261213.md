@@ -292,6 +292,21 @@ Sessions 列表（筛选 outcome=TP）→ 点行 → 详情 Pipeline trace
 | 阴影 | card / pop | `0 1px 2px rgba(0,0,0,.4)` / `0 8px 24px rgba(0,0,0,.5)` |
 | 动效 | fast / base | 120ms / 180ms `ease-out`；尊重 `prefers-reduced-motion` |
 
+#### 5.1.1 对照：UI UX Pro Max 的建议（已评估）
+
+用 `ui-ux-pro-max` 的设计系统生成器针对 "internal trading operations dashboard" 跑了一遍，几处值得吸收、几处明确不采用：
+
+| 维度 | 它的建议 | 我们的决定 |
+|---|---|---|
+| 背景 | OLED 近黑 `#020617` + card `#0E1223` | 保留我们的 `#0b0f16 / #131a24`（长时间盯盘更柔和），只吸收"背景→卡片→浮层"的分层思想 |
+| 强调色 | 绿色 `#22C55E` 作 CTA/accent | **不采用**：交易语境里绿色=涨，作通用强调会误读；保留**金色**品牌色，绿/红只表语义 |
+| 语义角色 | shadcn 风格角色令牌（primary / card / muted / border / ring …） | **吸收**：在调色板之上加一层**语义角色别名**，为将来主题化留口子 |
+| 焦点环 | 独立 `--color-ring` token | **吸收**：新增 `--ring` + 统一 `:focus-visible` |
+| 字体 | Fira Code + Fira Sans | 保留 Inter + 等宽（数字 `tabular-nums`） |
+| 图标 | 不用 emoji，用 SVG（Heroicons / Lucide） | **吸收**：实现阶段统一 SVG；mockup 里的 ▶/⏹/🔔 只是占位 |
+| 外壳 | App Shell：侧边栏 + 可筛选数据表 + 详情面板 | **待讨论**：见 §8 新增问题 |
+| 图表 | 蜡烛图用实心/空心区分涨跌、**不靠颜色**；a11y 降级为可排序 OHLC 表 + 键盘缩放；实时需 Canvas，同屏 ≤500 根；库选 Lightweight Charts / ApexCharts；KPI 用 bullet chart | **吸收**：图表与 `StatTile` 按此调整（加目标刻度、形状区分、a11y 降级） |
+
 ### 5.2 组件清单
 
 | 组件 | 状态 | 说明 |
@@ -382,6 +397,7 @@ Sessions 列表（筛选 outcome=TP）→ 点行 → 详情 Pipeline trace
 6. **原始 JSON**：默认折叠还是隐藏（仅调试模式）？
 7. **认证**：去掉角色/权限矩阵后，是加一个共享口令门（`DASHBOARD_TOKEN`），还是只监听 `127.0.0.1`、不做认证？
 8. **是否保留"dev"这个名词**：现在 `/development` 混了三种任务，建议拆成 Tools（只读）+ Run（写）。
+9. **外壳形态**：顶部导航（本设计现状）还是左侧栏（uupm 对内部数据看板建议的 App Shell）？侧边栏更省纵向空间、适合长列表，但会压缩内容宽度。
 
 ---
 
@@ -407,4 +423,5 @@ Sessions 列表（筛选 outcome=TP）→ 点行 → 详情 Pipeline trace
 - [ ] Pipeline trace（Observer→Classifier→Geometry→Veto→Math→Confidence→Executor）是否是你想要的"可解释性"？
 - [ ] 术语：Decision / Review 的改名，接受吗？
 - [ ] 实时：SSE 可以接受吗？
+- [ ] 外壳：保持顶部导航，还是改成左侧栏？
 - [ ] 还有哪些你每天要看、但这份设计没覆盖的东西？

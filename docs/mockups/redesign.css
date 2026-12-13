@@ -40,6 +40,16 @@
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
   --fast: 120ms;
   --base: 180ms;
+
+  /* semantic role aliases (absorbed from uupm's role-token structure, so a
+     future light theme can remap roles without touching components) */
+  --color-bg: var(--bg-base);
+  --color-surface: var(--bg-surface);
+  --color-card: var(--bg-surface);
+  --color-fg: var(--text-primary);
+  --color-muted-fg: var(--text-muted);
+  --color-border: var(--border-subtle);
+  --ring: #6ea8ff;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -56,6 +66,11 @@ html, body {
 .mono, .num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 /* ── App bar ───────────────────────────────────────────── */
