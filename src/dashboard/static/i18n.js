@@ -220,7 +220,6 @@ const TRANSLATIONS = {
   "qty.calc": { en: "Calculate", zh: "计算" },
   "qty.qty": { en: "Quantity", zh: "下单数量" },
   "qty.notional": { en: "Notional", zh: "名义价值" },
-  "qty.max_loss": { en: "Risk", zh: "风险金额" },
   "qty.sl_delta": { en: "SL Distance", zh: "止损距离" },
   "qty.risk_usdt": { en: "Risk (USDT)", zh: "风险 (USDT)" },
   "qty.rr": { en: "Reward/Risk", zh: "盈亏比" },

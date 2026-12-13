@@ -987,8 +987,6 @@
 
     async function calcQty() {
       const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-      const money = n => (n == null || !isFinite(n)) ? '—'
-        : '$' + Number(n).toLocaleString(undefined, { maximumFractionDigits: 4 });
       const box = document.getElementById('qty-result');
       const readNum = id => {
         const raw = (document.getElementById(id).value || '').trim();
@@ -1029,8 +1027,6 @@
 
       let html = '<div class="qty-results">';
       html += cell(t('qty.qty', 'Quantity'), '<b>' + esc(data.qty) + '</b>');
-      html += cell(t('qty.max_loss', 'Risk'),
-        money(data.max_loss) + (data.risk_pct != null ? ' · ' + (data.risk_pct * 100).toFixed(2) + '%' : ''));
       if (data.rr != null) html += cell(t('qty.rr', 'Reward/Risk'), data.rr.toFixed(2));
       html += '</div>';
       if (data.notes && data.notes.length) {
