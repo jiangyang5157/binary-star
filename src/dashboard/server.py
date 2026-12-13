@@ -17,7 +17,7 @@ from fastapi import FastAPI, Query, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp
 import time
 from src.dashboard.api.sessions import router as sessions_router
@@ -30,70 +30,102 @@ from src.dashboard.api.v2 import router as v2_router
 
 app = FastAPI(title="BinaryStar Dashboard", version="2.0")
 
-# ── Security Headers Middleware ─────────────────────────────────────────
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Sets security headers on every response."""
-    async def dispatch(self, request: Request, call_next: ASGIApp) -> Response:
-        resp = await call_next(request)
-        resp.headers["X-Content-Type-Options"] = "nosniff"
-        resp.headers["X-Frame-Options"] = "DENY"
-        resp.headers["X-XSS-Protection"] = "1; mode=block"
-        resp.headers["Referrer-Policy"] = "same-origin"
-        # Restrictive CSP — inline styles permitted for dashboard rendering
-        resp.headers["Content-Security-Policy"] = (
-            "default-src 'self'; "
-            "style-src 'self' 'unsafe-inline'; "
-            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-            "img-src 'self' data: blob:; "
-            "font-src 'self' data:; "
-            "connect-src 'self'; "
-            "form-action 'self'; "
-            "frame-ancestors 'none';"
-        )
-        return resp
+# ── Security Headers Middleware (pure ASGI) ─────────────────────────────
+# Pure ASGI on purpose: BaseHTTPMiddleware wraps the response body, which
+# stalls streaming responses (SSE) until the stream ends — and at shutdown
+# that shows up as a hung server.
+_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "X-XSS-Protection": "1; mode=block",
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy": (
+        "default-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "img-src 'self' data: blob:; "
+        "font-src 'self' data:; "
+        "connect-src 'self'; "
+        "form-action 'self'; "
+        "frame-ancestors 'none';"
+    ),
+}
+
+
+class SecurityHeadersMiddleware:
+    """Sets security headers on every HTTP response."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in _SECURITY_HEADERS.items():
+                    headers[name] = value
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
 
 app.add_middleware(SecurityHeadersMiddleware)
 
 # ── Rate Limiter ────────────────────────────────────────────────────────
-class RateLimitMiddleware(BaseHTTPMiddleware):
+class RateLimitMiddleware:
     """Simple in-memory rate limiter: 500 requests/min per client IP.
 
     Respects X-Forwarded-For for reverse-proxy deployments. Stale client
     entries are pruned on each request to prevent unbounded memory growth.
     """
+
     def __init__(self, app: ASGIApp, max_requests: int = 120, window_seconds: int = 60):
-        super().__init__(app)
+        self.app = app
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self._clients: dict[str, list[float]] = {}
         self._prune_counter: int = 0
 
-    def _resolve_client_ip(self, request: Request) -> str:
-        """Extract real client IP, preferring X-Forwarded-For when present."""
-        forwarded = request.headers.get("X-Forwarded-For")
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        # Skip rate limiting for static files
+        if scope.get("path", "").startswith("/static/"):
+            await self.app(scope, receive, send)
+            return
+
+        headers = Headers(scope=scope)
+        forwarded = headers.get("X-Forwarded-For")
         if forwarded:
             # Take the leftmost (original client) IP
-            return forwarded.split(",")[0].strip()
-        return request.client.host if request.client else "unknown"
+            client_ip = forwarded.split(",")[0].strip()
+        else:
+            client = scope.get("client")
+            client_ip = client[0] if client else "unknown"
 
-    async def dispatch(self, request: Request, call_next: ASGIApp) -> Response:
-        # Skip rate limiting for static files
-        if request.url.path.startswith("/static/"):
-            return await call_next(request)
-
-        client_ip = self._resolve_client_ip(request)
         now = time.time()
         window_start = now - self.window_seconds
 
-        if client_ip in self._clients:
-            self._clients[client_ip] = [t for t in self._clients[client_ip] if t > window_start]
-        else:
-            self._clients[client_ip] = []
+        stamps = self._clients.get(client_ip, [])
+        stamps = [t for t in stamps if t > window_start]
+        self._clients[client_ip] = stamps
 
-        if len(self._clients[client_ip]) >= self.max_requests:
-            return Response("Rate limit exceeded — try again shortly", status_code=429, media_type="text/plain")
+        if len(stamps) >= self.max_requests:
+            response = Response(
+                "Rate limit exceeded — try again shortly",
+                status_code=429,
+                media_type="text/plain",
+            )
+            await response(scope, receive, send)
+            return
 
-        self._clients[client_ip].append(now)
+        stamps.append(now)
 
         # Periodic prune: purge clients with no recent activity every 1000 requests
         self._prune_counter += 1
@@ -104,7 +136,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 if stamps and stamps[-1] > window_start
             }
 
-        return await call_next(request)
+        await self.app(scope, receive, send)
 
 app.add_middleware(RateLimitMiddleware, max_requests=500, window_seconds=60)
 
@@ -119,30 +151,39 @@ def _expected_token() -> str:
     return os.environ.get("DASHBOARD_TOKEN", "").strip()
 
 
-class TokenAuthMiddleware(BaseHTTPMiddleware):
+class TokenAuthMiddleware:
     """HTTP Basic gate for a single shared password (no user accounts)."""
 
-    async def dispatch(self, request: Request, call_next: ASGIApp) -> Response:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
         expected = _expected_token()
         if not expected:
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
 
-        header = request.headers.get("authorization", "")
+        header = Headers(scope=scope).get("authorization", "")
         if header[:6].lower() == "basic ":
             try:
                 decoded = base64.b64decode(header[6:]).decode("utf-8")
                 _, _, password = decoded.partition(":")
                 if secrets.compare_digest(password, expected):
-                    return await call_next(request)
+                    await self.app(scope, receive, send)
+                    return
             except (ValueError, UnicodeDecodeError):
                 pass
 
-        return Response(
+        response = Response(
             "Unauthorized",
             status_code=401,
             headers={"WWW-Authenticate": _REALM},
         )
-
+        await response(scope, receive, send)
 
 app.add_middleware(TokenAuthMiddleware)
 
@@ -311,8 +352,12 @@ def main():
 
     print(f"Dashboard: data_root = {args.data_root}  ({data_root_path.resolve()})")
     print(f"Dashboard: http://{args.host}:{args.port}")
+    # ``timeout_graceful_shutdown`` is required because an open SSE connection
+    # (/api/v2/stream) never ends on its own: without it uvicorn waits for the
+    # connection to close and Ctrl-C appears to hang.
     uvicorn.run("src.dashboard.server:app", host=args.host, port=args.port,
-                reload=True, reload_excludes=["data", "*.log", "*.png", "*.json"])
+                reload=True, reload_excludes=["data", "*.log", "*.png", "*.json"],
+                timeout_graceful_shutdown=2)
 
 
 if __name__ == "__main__":

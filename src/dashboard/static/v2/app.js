@@ -290,6 +290,17 @@
     getJSON("/api/v2/sessions?limit=8").then(renderDecisions).catch(function () {});
   }
 
+  window.addEventListener("pagehide", function () {
+    if (stream) { stream.close(); stream = null; }
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      if (stream) { stream.close(); stream = null; }
+    } else if (!stream && !polling) {
+      startStream();
+    }
+  });
+
   startStream();
   refreshDecisions();
   setInterval(refreshDecisions, POLL_MS * 4);

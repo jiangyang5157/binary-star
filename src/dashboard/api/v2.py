@@ -242,13 +242,17 @@ async def stream(
 
     async def generator():
         sent = 0
-        while True:
-            payload = {"health": health(""), "gate": gate("")}
-            yield "event: state\ndata: " + json.dumps(payload, default=str) + "\n\n"
-            sent += 1
-            if max_events is not None and sent >= max_events:
-                return
-            await asyncio.sleep(interval)
+        try:
+            while True:
+                payload = {"health": health(""), "gate": gate("")}
+                yield "event: state\ndata: " + json.dumps(payload, default=str) + "\n\n"
+                sent += 1
+                if max_events is not None and sent >= max_events:
+                    return
+                await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            # Client disconnected or server is shutting down — end the stream.
+            return
 
     return StreamingResponse(
         generator(),
