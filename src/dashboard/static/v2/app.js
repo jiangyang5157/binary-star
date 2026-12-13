@@ -134,65 +134,6 @@
     cross_symbol: "leader sync",
   };
 
-  function verdictOf(sym) {
-    if (sym.gate_result === "PASS" || sym.triggered) return { cls: "woke", text: "WOKE" };
-    if (sym.gate_result === "FAIL") return { cls: "blocked", text: "BLOCKED" };
-    if (sym.cooldown_active &&
-        String(sym.gate_reason || "").toUpperCase().indexOf("COOLDOWN") === 0) {
-      return { cls: "cooldown", text: "COOLDOWN" };
-    }
-    return { cls: "sleeping", text: "SLEEPING" };
-  }
-
-  function gateRow(sym) {
-    var conf = sym.confluence_score;
-    var thr = sym.threshold;
-    var confPct = Math.max(0, Math.min(100, (Number(conf) || 0) * 100));
-    var thrPct = Math.max(0, Math.min(100, (Number(thr) || 0) * 100));
-    var v = verdictOf(sym);
-    var dir = sym.direction;
-    var dirCls = dir === "BULLISH" ? "bull" : dir === "BEARISH" ? "bear" : "neutral";
-    var reason = String(sym.gate_reason || "");
-    if (reason.length > 70) reason = reason.slice(0, 70) + "…";
-    if (sym.cooldown_active && sym.cooldown_remaining_seconds != null) {
-      reason += " · cooldown " + duration(sym.cooldown_remaining_seconds);
-    }
-
-    return "<tr>" +
-      '<td class="sym">' + esc(sym.symbol) + "</td>" +
-      "<td>" + (dir ? '<span class="badge ' + dirCls + '">' + esc(dir) + "</span>" : "") + "</td>" +
-      '<td><span class="verdict ' + v.cls + '">● ' + v.text + "</span></td>" +
-      '<td class="gate-meter-cell">' +
-        '<div class="meter meter-sm" title="confluence ' +
-          (conf != null ? Number(conf).toFixed(2) : "—") + " / threshold " +
-          (thr != null ? Number(thr).toFixed(2) : "—") + '">' +
-          '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
-            confPct.toFixed(1) + '%"></div>' +
-          '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
-        "</div>" +
-        '<div class="meter-nums">' + (conf != null ? Number(conf).toFixed(2) : "—") +
-          " / " + (thr != null ? Number(thr).toFixed(2) : "—") + "</div>" +
-      "</td>" +
-      '<td class="small muted">' + esc(reason) + "</td>" +
-    "</tr>";
-  }
-
-  function renderGate(g) {
-    var board = document.getElementById("gate-board");
-    if (!board) return;
-    var list = g.symbols || [];
-    if (!list.length) {
-      board.innerHTML = '<div class="empty">暂无脉冲数据 — sniper 未运行或尚未产生脉冲。</div>';
-      renderPositions([]);
-      return;
-    }
-    board.innerHTML =
-      '<table class="table gate-table"><thead><tr>' +
-        "<th>Symbol</th><th>Dir</th><th>Verdict</th><th>Confluence / threshold</th><th>Reason</th>" +
-      "</tr></thead><tbody>" + list.map(gateRow).join("") + "</tbody></table>";
-    renderPositions(list);
-  }
-
   /* ── Open positions strip (only when exposed) ─────────── */
   function renderPositions(list) {
     var box = document.getElementById("v2-positions");
@@ -267,7 +208,7 @@
   function dispatch(state) {
     lastState = state;
     try { renderHealth(state.health || {}); } catch (e) { /* noop */ }
-    try { renderGate(state.gate || {}); } catch (e) { /* noop */ }
+    try { renderPositions((state.gate || {}).symbols || []); } catch (e) { /* noop */ }
     handlers.forEach(function (fn) {
       try { fn(state); } catch (e) { /* isolate page handlers */ }
     });

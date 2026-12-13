@@ -14,7 +14,7 @@ def test_v2_page_renders():
     resp = _client().get("/v2")
     assert resp.status_code == 200
     body = resp.text
-    assert "Gate board" in body
+    assert "Activity" in body
     assert "sidebar" in body
 
 
