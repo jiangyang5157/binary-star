@@ -58,7 +58,7 @@
   document.getElementById("s-run").onclick = function () {
     var symbol = (document.getElementById("s-symbol").value || "").trim();
     if (!symbol) { document.getElementById("s-status").innerHTML = '<div class="notice">请输入交易对。</div>'; return; }
-    if (!window.confirm("运行一次真实 LLM 会话（" + symbol + "）？")) return;
+    if (!window.confirm("运行一次决策会话（" + symbol + "）？\n\n会产生 1 次 LLM 调用，结果写入 sessions/。")) return;
     postJSON("/api/session/run", { symbol_prefix: symbol }).then(function (res) {
       if (!res.ok) {
         document.getElementById("s-status").innerHTML =
@@ -121,7 +121,7 @@
   }
 
   document.getElementById("a-run").onclick = function () {
-    if (!window.confirm("对未审计会话批量跑审计？可能耗时数分钟，会在后台运行。")) return;
+    if (!window.confirm("对未审计会话批量跑审计？\n\n不调用 LLM；按历史窗口重放取证，可能耗时数分钟，后台运行。")) return;
     postJSON("/api/v2/audits/run").then(function (res) {
       if (!res.ok) {
         document.getElementById("a-status").innerHTML =
@@ -229,7 +229,8 @@
 
   document.getElementById("b-run").onclick = function () {
     if (!sampleTimestamps.length) { notice("请先 Preview samples。"); return; }
-    if (!window.confirm("运行回测（" + sampleTimestamps.length + " 个样本）？")) return;
+    if (!window.confirm("运行回测（" + sampleTimestamps.length + " 个样本）？\n\n" +
+      "每个样本跑一次完整决策（1 次 LLM 调用），共 " + sampleTimestamps.length + " 次。")) return;
     notice("");
     postJSON("/api/backtest/run", backtestPayload({ sample_timestamps: sampleTimestamps }))
       .then(function (res) {

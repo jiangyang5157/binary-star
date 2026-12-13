@@ -523,8 +523,13 @@
   }
 
   function startSniper(symbols, trade, risk, cap) {
-    var modeLabel = trade ? "TRADE（真实下单）" : "OBSERVE（只观察）";
-    if (!window.confirm("启动 sniper？\n符号: " + symbols + "\n模式: " + modeLabel + "\n风险: " + (risk * 100).toFixed(2) + "%")) return;
+    var modeLabel = trade ? "TRADE（真实下单）" : "OBSERVE（只观察，不产生订单）";
+    var lines = ["启动 sniper？", "符号: " + symbols, "模式: " + modeLabel];
+    if (trade) {
+      lines.push("风险: " + (risk * 100).toFixed(2) + "%");
+      lines.push("资金上限: " + (cap ? "$" + cap : "未设置（使用交易所实际权益）"));
+    }
+    if (!window.confirm(lines.join("\n"))) return;
     busy = true;
     setButtonsDisabled(true);
     setNotice("");
@@ -549,7 +554,11 @@
   }
 
   function stopSniper() {
-    if (!window.confirm("停止 sniper？有持仓时 Guardian 仍会保护仓位。")) return;
+    if (!window.confirm(
+      "停止 sniper？\n\n" +
+      "Guardian 会随 daemon 一起停止：持仓仅由交易所上已有的 OCO（TP/SL）保护，" +
+      "不再有 breakeven / trailing / 自动重挂。"
+    )) return;
     busy = true;
     setButtonsDisabled(true);
     setNotice("");
