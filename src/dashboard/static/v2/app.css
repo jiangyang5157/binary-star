@@ -103,16 +103,6 @@ a { color: var(--info); text-decoration: none; }
   font-size: 11px; color: var(--text-muted);
 }
 .main-col { min-width: 0; display: flex; flex-direction: column; }
-.topbar {
-  /* Desktop: no status bar — the sidebar already carries state. Mobile: burger. */
-  display: none;
-  position: sticky; top: 0; z-index: 40;
-  align-items: center; gap: var(--sp-4);
-  height: 52px; padding: 0 var(--sp-5);
-  background: rgba(19, 26, 36, 0.92); backdrop-filter: blur(6px);
-  border-bottom: 1px solid var(--border-subtle);
-}
-.topbar .spacer { flex: 1; }
 .icon-btn {
   width: 30px; height: 30px; display: grid; place-items: center;
   border: 1px solid var(--border-subtle); border-radius: var(--r-sm);
@@ -360,8 +350,15 @@ a { color: var(--info); text-decoration: none; }
 .burger { display: none; }
 .overlay { display: none; }
 @media (max-width: 900px) {
-  .topbar { display: flex; }
-  .burger { display: grid; }
+  .burger {
+    display: grid;
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 45;
+    background: var(--bg-surface);
+  }
+  .wrap { padding-top: 52px; }
   .sidebar.open {
     display: flex;
     position: fixed;
