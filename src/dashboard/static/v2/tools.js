@@ -42,7 +42,6 @@
     ];
     if (r.rr != null) rows.push(kv("RR", Number(r.rr).toFixed(2)));
     if (r.leverage != null) rows.push(kv("Leverage", Number(r.leverage).toFixed(2) + "x"));
-    if (r.precision_qty != null) rows.push(kv("Precision / min", esc(r.precision_qty) + " / " + esc(r.min_order_qty)));
     box.className = "";
     box.innerHTML = rows.join("") +
       (r.notes && r.notes.length
@@ -55,7 +54,6 @@
     var sl = num("q-sl");
     var tp = num("q-tp");
     var risk = num("q-risk");
-    var symbol = (document.getElementById("q-symbol").value || "").trim();
 
     if (entry == null || entry <= 0) return show("Entry 必须 > 0");
     if (sl == null || sl <= 0) return show("Stop loss 必须 > 0");
@@ -64,7 +62,6 @@
     show("");
     var payload = { entry: entry, sl: sl, direction: direction, risk_usdt: risk };
     if (tp != null) payload.tp = tp;
-    if (symbol) payload.symbol = symbol;
 
     fetch("/api/tools/qty", {
       method: "POST",
