@@ -151,6 +151,7 @@
         '<th class="num">Strength</th><th>State</th></tr></thead><tbody>' +
         (signals || '<tr><td colspan="5" class="muted">no signals</td></tr>') +
       "</tbody></table>";
+    renderSpark();
     bindSymbolSeg(box);
   }
 
