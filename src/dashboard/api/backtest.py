@@ -170,7 +170,7 @@ def _compute_samples(
         limit = int(range_seconds / interval_seconds) + warmup
 
         from src.infrastructure.binance.client import BinanceFuturesClient
-        from src.analyzer.simulation_sampler import SniperSampler
+        from src.sniper.simulation_sampler import SniperSampler
 
         binance = BinanceFuturesClient()
         try:

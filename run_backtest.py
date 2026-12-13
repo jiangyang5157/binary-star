@@ -139,7 +139,7 @@ class BacktestRunner:
         from src.utils.datetime_utils import get_interval_seconds, to_iso_zulu
         from src.utils.pipeline_utils import load_combined_config
         from src.infrastructure.binance.client import BinanceFuturesClient
-        from src.analyzer.simulation_sampler import SniperSampler
+        from src.sniper.simulation_sampler import SniperSampler
         from src.utils.market_utils import calculate_indicator_warmup
 
         strategy_cfg = load_combined_config()
