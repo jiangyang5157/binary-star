@@ -42,6 +42,12 @@
         <h2 data-i18n="section.qty_calc">Position Size Calculator</h2>
       </div>
       <div class="qty-form">
+        <div class="qty-dir" id="qty-dir">
+          <button type="button" class="qty-dir-btn active" data-dir="LONG"
+                  onclick="setQtyDir('LONG')" data-i18n="qty.long">Long</button>
+          <button type="button" class="qty-dir-btn" data-dir="SHORT"
+                  onclick="setQtyDir('SHORT')" data-i18n="qty.short">Short</button>
+        </div>
         <label class="qty-item">
           <span class="qty-lbl" data-i18n="qty.entry">Entry</span>
           <input type="text" inputmode="decimal" class="qty-input" id="qty-entry"
@@ -950,6 +956,15 @@
     })();
 
     // ── Position Size Calculator (public; mirrors the executor's sizing) ──
+    let qtyDir = 'LONG';
+
+    function setQtyDir(dir) {
+      qtyDir = dir;
+      document.querySelectorAll('.qty-dir-btn').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.dir === dir);
+      });
+    }
+
     function sanitizeNum(el) {
       let v = el.value.replace(/[^0-9.]/g, '');
       const i = v.indexOf('.');
@@ -961,6 +976,8 @@
       const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
       const money = n => (n == null || !isFinite(n)) ? '—'
         : '$' + Number(n).toLocaleString(undefined, { maximumFractionDigits: 4 });
+      const price = v => (v == null || !isFinite(v)) ? '—'
+        : Number(v).toLocaleString(undefined, { maximumFractionDigits: 6 });
       const box = document.getElementById('qty-result');
       const readNum = id => {
         const raw = (document.getElementById(id).value || '').trim();
@@ -987,7 +1004,10 @@
       const resp = await fetch(apiUrl('/api/tools/qty'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ entry: entry, sl: sl, tp: tp, risk_usdt: risk }),
+        body: JSON.stringify({
+          direction: qtyDir,
+          entry: entry, sl: sl, tp: tp, risk_usdt: risk,
+        }),
       }).catch(() => null);
       if (!resp) return fail(t('qty.err_network', 'Network error.'));
       const data = await resp.json().catch(() => ({}));
@@ -1004,6 +1024,14 @@
         data.sl_delta.toFixed(2) + ' (' + data.sl_delta_pct.toFixed(2) + '%)');
       if (data.rr != null) html += cell(t('qty.rr', 'Reward/Risk'), data.rr.toFixed(2));
       html += '</div>';
+
+      if (data.rr_targets && data.rr_targets.length) {
+        html += '<div class="qty-targets"><span class="qty-k">' + esc(t('qty.rr_targets', 'TP targets')) + '</span>';
+        html += data.rr_targets.map(function (x) {
+          return '<span class="qty-chip">' + x.rr + 'R → ' + price(x.tp) + '</span>';
+        }).join('');
+        html += '</div>';
+      }
       if (data.notes && data.notes.length) {
         html += '<div class="qty-warn">' + data.notes.map(n => esc(n)).join('<br>') + '</div>';
       }

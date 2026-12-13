@@ -11,6 +11,7 @@ def _calc(**kw):
 
 def test_btc_sizing_with_symbol_precision():
     r = _calc(symbol="BTC", entry=48000, sl=47000, tp=50000, risk_usdt=2.5)
+    assert r["direction"] == "LONG"
     assert r["symbol"] == "BTCUSDT"
     assert r["symbol_configured"] is True
     assert r["precision_qty"] == 4
@@ -18,7 +19,6 @@ def test_btc_sizing_with_symbol_precision():
     assert r["qty"] == pytest.approx(0.0023)
     assert r["max_loss"] == pytest.approx(2.5)
     assert r["rr"] == pytest.approx(2.0)
-    assert r["notes"] == []
 
 
 def test_pure_math_without_symbol():
@@ -72,6 +72,43 @@ def test_min_qty_floor_adds_note():
     assert any("min order qty" in n for n in r["notes"])
 
 
-def test_tp_same_side_adds_warning():
-    r = _calc(entry=100, sl=90, tp=95, risk_usdt=1.0)
-    assert any("same side" in n for n in r["notes"])
+def test_long_requires_sl_below_entry():
+    with pytest.raises(HTTPException) as exc:
+        _calc(direction="LONG", entry=100, sl=110, risk_usdt=2)
+    assert "below entry" in str(exc.value.detail)
+
+
+def test_short_requires_sl_above_entry():
+    with pytest.raises(HTTPException):
+        _calc(direction="SHORT", entry=100, sl=90, risk_usdt=2)
+
+
+def test_short_sizing_and_target_side():
+    r = _calc(direction="SHORT", entry=100, sl=110, tp=80, risk_usdt=2)
+    assert r["direction"] == "SHORT"
+    assert r["rr"] == pytest.approx(2.0)
+    with pytest.raises(HTTPException):
+        _calc(direction="SHORT", entry=100, sl=110, tp=120, risk_usdt=2)
+
+
+def test_direction_aliases_and_invalid():
+    assert _calc(direction="bullish", entry=100, sl=90, risk_usdt=1)["direction"] == "LONG"
+    assert _calc(direction="BEARISH", entry=100, sl=110, risk_usdt=1)["direction"] == "SHORT"
+    with pytest.raises(HTTPException):
+        _calc(direction="sideways", entry=100, sl=90, risk_usdt=1)
+
+
+def test_rr_targets_backcalculation_long():
+    r = _calc(direction="LONG", entry=100, sl=90, risk_usdt=2)
+    t = {x["rr"]: x["tp"] for x in r["rr_targets"]}
+    assert t[1.0] == pytest.approx(110)
+    assert t[1.5] == pytest.approx(115)
+    assert t[2.0] == pytest.approx(120)
+    assert t[3.0] == pytest.approx(130)
+
+
+def test_rr_targets_backcalculation_short():
+    r = _calc(direction="SHORT", entry=100, sl=110, risk_usdt=2)
+    t = {x["rr"]: x["tp"] for x in r["rr_targets"]}
+    assert t[1.0] == pytest.approx(90)
+    assert t[2.0] == pytest.approx(80)

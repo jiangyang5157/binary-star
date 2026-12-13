@@ -2104,6 +2104,41 @@ th.sortable.sort-desc::after {
   outline: none;
   border-color: var(--accent-gold);
 }
+.qty-dir {
+  display: inline-flex;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.qty-dir-btn {
+  padding: 6px 12px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  border: none;
+  cursor: pointer;
+}
+.qty-dir-btn.active {
+  background: var(--accent-gold);
+  color: #0c1119;
+  font-weight: 600;
+}
+.qty-targets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.qty-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+}
 .qty-go {
   margin-left: auto;
 }

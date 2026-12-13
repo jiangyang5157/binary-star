@@ -15,11 +15,14 @@ router = APIRouter(prefix="/api/tools", tags=["Tools"])
 
 # Pure-math display precision when no exchange symbol is supplied.
 _DISPLAY_PRECISION = 6
+# R-multiples for the "target back-calculation" result row.
+_RR_TARGETS = (1.0, 1.5, 2.0, 3.0)
 
 
 class QtyRequest(BaseModel):
     entry: float
     sl: float
+    direction: str = "LONG"  # LONG | SHORT (also accepts BULLISH | BEARISH)
     tp: float | None = None
     # Primary input: absolute amount you are willing to lose (USDT).
     risk_usdt: float | None = None
@@ -29,6 +32,15 @@ class QtyRequest(BaseModel):
     risk_pct: float | None = None
     # Optional exchange symbol; only affects qty rounding / min-order floor.
     symbol: str | None = None
+
+
+def _normalize_direction(raw: str) -> str:
+    d = (raw or "").strip().upper()
+    if d in ("LONG", "BULLISH", "BUY"):
+        return "LONG"
+    if d in ("SHORT", "BEARISH", "SELL"):
+        return "SHORT"
+    raise HTTPException(status_code=422, detail="direction must be LONG or SHORT")
 
 
 def _resolve_symbol_params(raw: str | None) -> tuple[str | None, int, float, bool]:
@@ -57,12 +69,26 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
     from src.utils.pipeline_utils import load_global_config
     from src.utils.math_utils import effective_entry_delta
 
+    direction = _normalize_direction(req.direction)
+
     if req.entry <= 0 or req.sl <= 0:
         raise HTTPException(status_code=422, detail="entry and sl must be > 0")
     if abs(req.entry - req.sl) < 1e-12:
         raise HTTPException(status_code=422, detail="entry equals sl — stop distance is zero")
     if req.tp is not None and req.tp <= 0:
         raise HTTPException(status_code=422, detail="tp must be > 0")
+
+    # Direction consistency: the stop must be on the losing side, the target on
+    # the winning side.
+    if direction == "LONG" and req.sl >= req.entry:
+        raise HTTPException(status_code=422, detail="long: stop loss must be below entry")
+    if direction == "SHORT" and req.sl <= req.entry:
+        raise HTTPException(status_code=422, detail="short: stop loss must be above entry")
+    if req.tp is not None:
+        if direction == "LONG" and req.tp <= req.entry:
+            raise HTTPException(status_code=422, detail="long: target must be above entry")
+        if direction == "SHORT" and req.tp >= req.entry:
+            raise HTTPException(status_code=422, detail="short: target must be below entry")
 
     cfg = load_global_config()
     trade_mgmt = cfg.get("trade_management", {}) or {}
@@ -98,9 +124,14 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
     reward = abs(req.tp - req.entry) if req.tp is not None else None
     rr = (reward / sl_delta) if (reward is not None and sl_delta > 0) else None
 
+    # Back-calculate target prices for standard R multiples (direction-aware).
+    sign = 1.0 if direction == "LONG" else -1.0
+    rr_targets = [
+        {"rr": r, "tp": round(req.entry + sign * r * sl_delta, 8)}
+        for r in _RR_TARGETS
+    ]
+
     notes: list[str] = []
-    if req.tp is not None and (req.tp - req.entry) * (req.sl - req.entry) > 0:
-        notes.append("tp and sl are on the same side of entry — check your prices")
     if min_qty and qty == min_qty > raw_qty:
         notes.append(
             f"min order qty ({min_qty}) exceeds risk sizing — actual loss would be "
@@ -108,6 +139,7 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
         )
 
     return {
+        "direction": direction,
         "qty": qty,
         "raw_qty": raw_qty,
         "notional": notional,
@@ -121,6 +153,7 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
         "fee_per_unit": eff_delta - sl_delta,
         "effective_delta": eff_delta,
         "rr": rr,
+        "rr_targets": rr_targets,
         "symbol": symbol,
         "symbol_configured": configured,
         "precision_qty": precision,
