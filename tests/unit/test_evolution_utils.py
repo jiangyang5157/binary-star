@@ -13,11 +13,10 @@ def temp_files(tmp_path):
     initial_config_content = """# Strategy Configuration
 analysis_window:
   micro_context:
-    time_interval: 5
-    threshold: 0.1
+    max_holding_hours: 5
   macro_context:
-    time_interval: 60
-    threshold: 0.8
+    max_holding_hours: 60
+structural_buffer_atr: 0.75
 global_param: 100
 """
     with open(config_file, 'w', encoding='utf-8') as f:
@@ -49,20 +48,20 @@ def test_config_patcher_precise_path(temp_files):
     """Verifies that ConfigPatcher can target a specific nested path."""
     count = ConfigPatcher.apply_patch(
         temp_files["config_path"], 
-        "time_interval", 15, 
+        "max_holding_hours", 15, 
         target_path="analysis_window.micro_context"
     )
     assert count == 1
     with open(temp_files["config_path"], 'r', encoding='utf-8') as f:
         data = yaml.safe_load(f)
-        assert data["analysis_window"]["micro_context"]["time_interval"] == 15
+        assert data["analysis_window"]["micro_context"]["max_holding_hours"] == 15
 
 def test_config_patcher_root_only_strict(temp_files):
     """STRICT: Verifies that empty path ONLY checks root and does NOT recurse."""
-    # 'time_interval' exists in nested but NOT root.
+    # 'max_holding_hours' exists in nested but NOT root.
     count = ConfigPatcher.apply_patch(
         temp_files["config_path"], 
-        "time_interval", 999, 
+        "max_holding_hours", 999, 
         target_path=""
     )
     # Should NOT find it, should NOT recurse.
@@ -71,16 +70,25 @@ def test_config_patcher_root_only_strict(temp_files):
     with open(temp_files["config_path"], 'r', encoding='utf-8') as f:
         data = yaml.safe_load(f)
         # Verify nested ones are UNCHANGED
-        assert data["analysis_window"]["micro_context"]["time_interval"] == 5
-        assert "time_interval" not in data # Should not be added to root
+        assert data["analysis_window"]["micro_context"]["max_holding_hours"] == 5
+        assert "max_holding_hours" not in data # Should not be added to root
 
 def test_config_patcher_root_match(temp_files):
     """Verifies success if key IS in root."""
-    count = ConfigPatcher.apply_patch(temp_files["config_path"], "global_param", 200, target_path="")
+    count = ConfigPatcher.apply_patch(temp_files["config_path"], "structural_buffer_atr", 200, target_path="")
     assert count == 1
     with open(temp_files["config_path"], 'r', encoding='utf-8') as f:
         data = yaml.safe_load(f)
-        assert data["global_param"] == 200
+        assert data["structural_buffer_atr"] == 200
+
+
+def test_config_patcher_rejects_non_mutable_key(temp_files):
+    """A key outside the mutable whitelist must be rejected without writing."""
+    count = ConfigPatcher.apply_patch(temp_files["config_path"], "global_param", 999, target_path="")
+    assert count == 0
+    with open(temp_files["config_path"], 'r', encoding='utf-8') as f:
+        data = yaml.safe_load(f)
+        assert data["global_param"] == 100
 
 def test_prompt_distiller_multi_instance(temp_files):
     """Verifies that PromptDistiller replaces ALL occurrences of the anchor."""

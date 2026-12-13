@@ -146,6 +146,11 @@ def patch_config(symbol: str, target_path: str, key: str, value: Any) -> int:
 
     Returns number of keys updated (0 or 1).
     """
+    from src.utils.evolution_utils import is_mutable_key
+    if not is_mutable_key(key):
+        logger.error(f"patch REJECTED | key={key} not in mutable whitelist")
+        return 0
+
     from ruamel.yaml import YAML
 
     symbol_path = os.path.join(resolve_project_root(), "config", "symbol_config.yaml")

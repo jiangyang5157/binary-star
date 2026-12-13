@@ -58,6 +58,10 @@ class ConfigPatcher:
         if not key or not os.path.exists(target_config_path):
             return 0
 
+        if not is_mutable_key(key):
+            logger.error(f"patch REJECTED | key={key} not in mutable whitelist")
+            return 0
+
         try:
             yaml = YAML()
             yaml.preserve_quotes = True
