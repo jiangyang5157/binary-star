@@ -100,8 +100,11 @@ class BinaryStarConfig:
         )
         bs_agent_config = BSAgentConfig.from_dict(local_context)
 
-        # Shared instruction (no debate/round placeholders remain in the prompt).
-        shared_instruction = safe_format(raw_instruction)
+        # Shared instruction: inject the deployment's quote asset (USDT/USDC).
+        quote_currency = str(
+            (global_config.get("trade_management") or {}).get("quote_currency", "USDT")
+        )
+        shared_instruction = safe_format(raw_instruction, quote_currency=quote_currency)
 
         return cls(
             api_timeout=api_timeout,

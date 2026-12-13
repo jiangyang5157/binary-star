@@ -8,7 +8,7 @@
 - **Implicit Sync**: Assume all agents read this exact cache simultaneously. DO NOT repeat raw telemetry in your output. Focus on the decision.
 
 ## 2. STANDARDIZED DIMENSIONALITY
-- **Price**: Absolute USD value.
+- **Price**: Absolute price in the quote asset ({quote_currency}).
 - **Distance & Buffer**: POC/VAH/VAL signed ATR units.
     - **+**: Price is ABOVE the anchor (e.g., "+1.2 ATR").
     - **-**: Price is BELOW the anchor (e.g., "-0.8 ATR").
