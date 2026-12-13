@@ -41,45 +41,53 @@
       <div class="section-header">
         <h2 data-i18n="section.qty_calc">Position Size Calculator</h2>
       </div>
-      <div class="qty-form">
-        <div class="qty-dir" id="qty-dir">
-          <button type="button" class="qty-dir-btn active" data-dir="LONG"
-                  onclick="setQtyDir('LONG')" data-i18n="qty.long">Long</button>
-          <button type="button" class="qty-dir-btn" data-dir="SHORT"
-                  onclick="setQtyDir('SHORT')" data-i18n="qty.short">Short</button>
+      <div class="qty-stack">
+        <div class="bt-field">
+          <span class="bt-label" data-i18n="qty.direction">Direction</span>
+          <div class="bt-mode-row" style="margin-bottom:0">
+            <label class="bt-mode-option">
+              <input type="radio" name="qty-dir" value="LONG" checked onchange="setQtyDir('LONG')">
+              <span class="bt-mode-label" data-i18n="qty.long">Long</span>
+            </label>
+            <label class="bt-mode-option">
+              <input type="radio" name="qty-dir" value="SHORT" onchange="setQtyDir('SHORT')">
+              <span class="bt-mode-label" data-i18n="qty.short">Short</span>
+            </label>
+          </div>
         </div>
-        <label class="qty-item">
-          <span class="qty-lbl" data-i18n="qty.entry">Entry</span>
-          <input type="text" inputmode="decimal" class="qty-input" id="qty-entry"
-                 autocomplete="off" oninput="sanitizeNum(this)">
-        </label>
-        <label class="qty-item">
-          <span class="qty-lbl" data-i18n="qty.sl">Stop Loss</span>
-          <input type="text" inputmode="decimal" class="qty-input" id="qty-sl"
-                 autocomplete="off" oninput="sanitizeNum(this)">
-        </label>
-        <label class="qty-item">
-          <span class="qty-lbl" data-i18n="qty.tp">Target (opt)</span>
-          <input type="text" inputmode="decimal" class="qty-input" id="qty-tp"
-                 autocomplete="off" oninput="sanitizeNum(this)">
-        </label>
-        <label class="qty-item">
-          <span class="qty-lbl" data-i18n="qty.risk">Risk</span>
-          <input type="text" inputmode="decimal" class="qty-input" id="qty-risk"
-                 autocomplete="off" value="0.5" oninput="sanitizeNum(this)">
-          <span class="qty-unit">
-            <button type="button" class="qty-unit-btn active" data-unit="pct"
-                    onclick="setQtyUnit('pct')">%</button>
-            <button type="button" class="qty-unit-btn" data-unit="usdt"
-                    onclick="setQtyUnit('usdt')">USDT</button>
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.entry">Entry Price</span>
+          <span class="input-group">
+            <input type="text" inputmode="decimal" class="input-group-field" id="qty-entry"
+                   autocomplete="off" oninput="sanitizeNum(this)">
           </span>
         </label>
-        <label class="qty-item" id="qty-equity-item">
-          <span class="qty-lbl" data-i18n="qty.equity">Equity</span>
-          <input type="text" inputmode="decimal" class="qty-input" id="qty-equity"
-                 autocomplete="off" value="1000" oninput="sanitizeNum(this)">
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.sl">Stop Loss</span>
+          <span class="input-group">
+            <input type="text" inputmode="decimal" class="input-group-field" id="qty-sl"
+                   autocomplete="off" oninput="sanitizeNum(this)">
+          </span>
         </label>
-        <button class="btn-primary qty-go" onclick="calcQty()" data-i18n="qty.calc">Calculate</button>
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.tp">Take Profit (optional)</span>
+          <span class="input-group">
+            <input type="text" inputmode="decimal" class="input-group-field" id="qty-tp"
+                   autocomplete="off" oninput="sanitizeNum(this)">
+          </span>
+        </label>
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.risk">Risk</span>
+          <span class="input-group">
+            <input type="text" inputmode="decimal" class="input-group-field" id="qty-risk"
+                   value="0.5" autocomplete="off" oninput="sanitizeNum(this)">
+            <span class="input-group-suffix">%</span>
+          </span>
+        </label>
+        <div>
+          <button class="btn-primary" onclick="calcQty()" data-i18n="qty.calc">Calculate</button>
+        </div>
+        <div class="qty-equity-note" id="qty-equity-note"></div>
       </div>
       <div id="qty-result"></div>
     </section>
@@ -972,23 +980,9 @@
 
     // ── Position Size Calculator (public; mirrors the executor's sizing) ──
     let qtyDir = 'LONG';
-    let qtyUnit = 'pct';   // 'pct' = risk % of equity (default, matches the bot); 'usdt' = absolute risk
+    let qtyEquity = 1000;   // auto-sourced from the running sniper's balance
 
-    function setQtyDir(dir) {
-      qtyDir = dir;
-      document.querySelectorAll('.qty-dir-btn').forEach(function (b) {
-        b.classList.toggle('active', b.dataset.dir === dir);
-      });
-    }
-
-    function setQtyUnit(unit) {
-      qtyUnit = unit;
-      document.querySelectorAll('.qty-unit-btn').forEach(function (b) {
-        b.classList.toggle('active', b.dataset.unit === unit);
-      });
-      const eq = document.getElementById('qty-equity-item');
-      if (eq) eq.style.display = (unit === 'pct') ? '' : 'none';
-    }
+    function setQtyDir(dir) { qtyDir = dir; }
 
     function sanitizeNum(el) {
       let v = el.value.replace(/[^0-9.]/g, '');
@@ -996,6 +990,21 @@
       if (i >= 0) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/\./g, '');
       el.value = v;
     }
+
+    (async function initQtyEquity() {
+      try {
+        const resp = await fetch(apiUrl('/api/sniper/status'));
+        const data = await resp.json();
+        if (data.running && data.balance) qtyEquity = data.balance;
+        if (data.risk_per_trade) {
+          const el = document.getElementById('qty-risk');
+          if (el) el.value = String(+(data.risk_per_trade * 100).toFixed(4));
+        }
+      } catch (e) { /* keep defaults */ }
+      const note = document.getElementById('qty-equity-note');
+      if (note) note.textContent = t('qty.using_equity', 'Equity') + ': $' +
+        Number(qtyEquity).toLocaleString();
+    })();
 
     async function calcQty() {
       const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1026,21 +1035,13 @@
       if (tp != null && (isNaN(tp) || tp <= 0))
         return fail(t('qty.err_tp', 'Target must be a positive number (or leave it empty).'));
 
-      const payload = { direction: qtyDir, entry: entry, sl: sl, tp: tp };
-      if (qtyUnit === 'pct') {
-        const equity = readNum('qty-equity');
-        if (equity == null || isNaN(equity) || equity <= 0)
-          return fail(t('qty.err_equity', 'Equity must be a positive number.'));
-        payload.equity = equity;
-        payload.risk_pct = risk / 100;
-      } else {
-        payload.risk_usdt = risk;
-      }
-
       const resp = await fetch(apiUrl('/api/tools/qty'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          direction: qtyDir, entry: entry, sl: sl, tp: tp,
+          equity: qtyEquity, risk_pct: risk / 100,
+        }),
       }).catch(() => null);
       if (!resp) return fail(t('qty.err_network', 'Network error.'));
       const data = await resp.json().catch(() => ({}));

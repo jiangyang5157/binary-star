@@ -2072,100 +2072,25 @@ th.sortable.sort-desc::after {
 
 
 /* ── Position Size Calculator (Development public tool) ── */
-.qty-form {
+.qty-stack {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 18px;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 320px;
   margin-top: 14px;
 }
-.qty-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.qty-stack .input-group {
+  width: 100%;
 }
-.qty-lbl {
+.qty-equity-note {
   font-size: 11px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-.qty-input {
-  width: 96px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  text-align: right;
-}
-.qty-input:focus {
-  outline: none;
-  border-color: var(--accent-gold);
-}
-.qty-dir {
-  display: inline-flex;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.qty-dir-btn {
-  padding: 6px 12px;
-  font-size: 12px;
-  background: transparent;
-  color: var(--text-secondary);
-  border: none;
-  cursor: pointer;
-}
-.qty-dir-btn.active {
-  background: var(--accent-gold);
-  color: #0c1119;
-  font-weight: 600;
-}
-.qty-unit {
-  display: inline-flex;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.qty-unit-btn {
-  padding: 5px 8px;
-  font-size: 11px;
-  background: transparent;
-  color: var(--text-secondary);
-  border: none;
-  cursor: pointer;
-}
-.qty-unit-btn.active {
-  background: var(--accent-teal);
-  color: #0c1119;
-  font-weight: 600;
-}
-.qty-targets {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-.qty-chip {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-primary);
-}
-.qty-go {
-  margin-left: auto;
+  color: var(--text-muted);
 }
 .qty-results {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 10px;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 .qty-cell {
   display: flex;
@@ -2187,6 +2112,22 @@ th.sortable.sort-desc::after {
   font-size: 14px;
   color: var(--text-primary);
   word-break: break-all;
+}
+.qty-targets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.qty-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
 }
 .qty-error {
   margin-top: 12px;
