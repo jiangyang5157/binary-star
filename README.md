@@ -107,5 +107,4 @@ python scripts/archive_sessions.py -p data/prod -v 26.7.13
 
 ## Architecture notes
 
-- [`docs/architecture.md`](docs/architecture.md) — operator-facing overview: strategy, gate, workflow, risk management, audit and evolution.
-- [`docs/refactor-status-20261213.md`](docs/refactor-status-20261213.md) — the post-refactor status and remaining plan.
+See [`docs/architecture.md`](docs/architecture.md) — strategy, gate, workflow, risk management, audit, evolution, and operational notes.

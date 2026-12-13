@@ -227,3 +227,26 @@ LLM 只输出两类改动，且**写前 `.bak` 备份 + 白名单校验**：
 ---
 
 *相关代码：`src/sniper/daemon.py`（哨兵）、`src/sniper/trigger.py`（gate）、`src/agent/binary_star_orchestrator.py`（编排）、`src/analyzer/{geometry_builder,veto_chain,math_fact_checker,confidence_calculator,audit_controller,audit_assembler}.py`、`src/agent/{order_executor,evolver_agent}.py`、`src/utils/evolution_utils.py`。*
+
+## 15. 操作注意与遗留项
+
+### 15.1 sniper gate 数值是 FROZEN 的
+
+现有 gate 阈值来自 2026-09-18 的 A/B 验证，`global_config.yaml` 里标注 FROZEN——**不要凭感觉改**。若真要动，必须先用 `scripts/sniper_gate_replay.py` 做反事实对比，并配新的实盘日志佐证。
+
+### 15.2 待定的策略参数方向（暂不动）
+
+- `pullback` 在离线回测中所有组合都是负期望，**暂保留**，等影子验证再决定去留；
+- `structural_buffer_atr` 是否从 0.75 继续压到 0.5，待影子验证；
+- 候选：用 20/80 价值区替代 Volume Profile 作为结构锚点（Phase 3）。
+
+### 15.3 明确保留的高价值逻辑
+
+- `src/infrastructure/binance/`（client / margin / net）：买卖、订单、超时处理；
+- `src/agent/order_executor.py`：Guardian、breakeven、exit ladder、合成 OCO、应急平仓。
+
+这两个是长期打磨的成果，除非验证出更好方案，否则不动。
+
+---
+
+*相关代码：`src/sniper/daemon.py`（哨兵）、`src/sniper/trigger.py`（gate）、`src/agent/binary_star_orchestrator.py`（编排）、`src/analyzer/{geometry_builder,veto_chain,math_fact_checker,confidence_calculator,audit_controller,audit_assembler}.py`、`src/agent/{order_executor,evolver_agent}.py`、`src/utils/evolution_utils.py`。*
