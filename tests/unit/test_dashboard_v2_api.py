@@ -163,3 +163,30 @@ def test_tools_and_run_pages_render():
     c = _client()
     assert c.get("/v2/tools").status_code == 200
     assert c.get("/v2/run").status_code == 200
+
+
+def test_events_shape():
+    data = _client().get("/api/v2/events?limit=5").json()
+    assert isinstance(data["events"], list)
+    for item in data["events"]:
+        assert "type" in item and "at" in item
+
+
+def test_audit_status_shape():
+    data = _client().get("/api/v2/audits/status").json()
+    assert isinstance(data["running"], bool)
+    assert "total" in data
+
+
+def test_audit_run_conflict_when_already_running(monkeypatch):
+    import src.dashboard.api.v2 as v2
+
+    monkeypatch.setitem(v2._AUDIT_STATUS, "running", True)
+    resp = _client().post("/api/v2/audits/run")
+    assert resp.status_code == 409
+
+
+def test_legacy_audit_endpoint_still_registered():
+    paths = S.app.openapi()["paths"]
+    assert "/api/audits/run" in paths
+    assert "/api/v2/audits/run" in paths

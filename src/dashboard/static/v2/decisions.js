@@ -54,13 +54,13 @@
     }
     body.innerHTML = rows.map(function (s) {
       return "<tr>" +
-        '<td class="num">' + esc(fmtTime(s.observed_at)) + "</td>" +
-        '<td class="sym">' + esc(s.symbol || "—") + "</td>" +
-        "<td>" + dirBadge(s.opinion || "NEUTRAL") + "</td>" +
-        '<td class="num">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
-        '<td class="num">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
-        '<td class="muted">' + esc(s.template || "—") + "</td>" +
-        "<td>" + verdictBadge(s.verdict) + "</td>" +
+        '<td class="num" data-label="Time">' + esc(fmtTime(s.observed_at)) + "</td>" +
+        '<td class="sym" data-label="Symbol">' + esc(s.symbol || "—") + "</td>" +
+        "<td data-label=\"Direction\">" + dirBadge(s.opinion || "NEUTRAL") + "</td>" +
+        '<td class="num" data-label="Conf">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
+        '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
+        '<td class="muted" data-label="Template">' + esc(s.template || "—") + "</td>" +
+        "<td data-label=\"Verdict\">" + verdictBadge(s.verdict) + "</td>" +
         '<td><a class="btn sm" href="/v2/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
       "</tr>";
     }).join("");

@@ -385,3 +385,20 @@ a { color: var(--info); text-decoration: none; }
 @media (max-width: 900px) {
   .card { overflow-x: auto; }
 }
+
+/* ── <640px: tables become stacked cards ──────────────── */
+@media (max-width: 640px) {
+  .table thead { display: none; }
+  .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
+  .table tr { padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); }
+  .table td {
+    display: flex; justify-content: space-between; gap: 12px;
+    border: 0; padding: 3px 0; text-align: left;
+  }
+  .table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase;
+  }
+  .table .num { text-align: right; }
+}

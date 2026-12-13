@@ -341,15 +341,13 @@ def get_audit(filename: str, data_root: str = Query("")):
         return {"error": "Failed to parse"}
 
 
-@router.post("/audits/run")
-def run_audits(data_root: str = Query("")):
-    """Trigger forensic audit against all un-audited sessions (all symbols).
+def run_audit_batch(data_root: str, progress_cb=None) -> dict:
+    """Audit every un-audited session under ``{data_root}/sessions``.
 
-    Scans {data_root}/sessions/ for every .json file, skips sessions
-    that already have an audit report, and runs forensic analysis on
-    the rest.  Returns a summary of what was done.
+    Extracted from the HTTP handler so the v2 API can run it in a background
+    thread and report progress. ``progress_cb`` receives the running counters
+    after each file.
     """
-    data_root = _resolve_data_root(data_root)
     log = logging.getLogger("AuditAPI")
 
     sessions_dir = Path(data_root) / "sessions"
@@ -361,10 +359,11 @@ def run_audits(data_root: str = Query("")):
         key=lambda f: f.name,
     )
 
+    counters = {"audited": 0, "skipped": 0, "waiting": 0, "empty": 0, "failed": 0}
     if not session_files:
-        return {"audited": 0, "skipped": 0, "failed": 0, "total": 0}
+        return {**counters, "done": 0, "total": 0}
 
-    # Build AuditController (one per request — lightweight)
+    # Build AuditController (lightweight, one per batch)
     from src.utils.pipeline_utils import load_combined_config
     from src.analyzer.audit_controller import AuditController
 
@@ -375,16 +374,17 @@ def run_audits(data_root: str = Query("")):
 
     import threading
 
-    audited = 0
-    skipped = 0
-    waiting = 0
-    empty = 0
-    failed = 0
     counters_lock = threading.Lock()
+
+    def _bump(key: str) -> None:
+        with counters_lock:
+            counters[key] += 1
+            snapshot = {**counters, "total": len(session_files)}
+        if progress_cb:
+            progress_cb(snapshot)
 
     def _audit_one(session_path: Path) -> str:
         """Audit a single session file. Returns one of audited|skipped|waiting|empty|failed."""
-        nonlocal audited, skipped, waiting, empty, failed
         try:
             with open(session_path, "r", encoding="utf-8") as fh:
                 session = json.load(fh)
@@ -395,8 +395,7 @@ def run_audits(data_root: str = Query("")):
             # Skip NEUTRAL sessions — no order to audit
             decision = session.get("final_decision", {})
             if decision.get("opinion", "").upper() == "NEUTRAL":
-                with counters_lock:
-                    skipped += 1
+                _bump("skipped")
                 return "skipped"
 
             from src.utils.datetime_utils import format_timestamp_for_filename
@@ -404,8 +403,7 @@ def run_audits(data_root: str = Query("")):
 
             if controller.is_already_audited(symbol, ts_compact):
                 log.debug("Skipped (exists): %s", session_path.name)
-                with counters_lock:
-                    skipped += 1
+                _bump("skipped")
                 return "skipped"
 
             audit_bundle = controller.run_manual_audit(str(session_path), force=False)
@@ -414,24 +412,20 @@ def run_audits(data_root: str = Query("")):
             outcome = audit_bundle.get("market_outcome", {})
             result_str = outcome.get("tp_sl_result", "N/A")
             log.info("Audited: %s → %s", session_path.name, result_str)
-            with counters_lock:
-                audited += 1
+            _bump("audited")
             return "audited"
         except Exception as e:
             msg = str(e)
             if "SESSION_MATURING" in msg:
                 log.info("Waiting (maturing): %s — %s", session_path.name, msg)
-                with counters_lock:
-                    waiting += 1
+                _bump("waiting")
                 return "waiting"
             if "EMPTY_KLINES" in msg:
                 log.info("Empty (no data): %s — %s", session_path.name, msg)
-                with counters_lock:
-                    empty += 1
+                _bump("empty")
                 return "empty"
             log.exception("Audit failed: %s", session_path.name)
-            with counters_lock:
-                failed += 1
+            _bump("failed")
             return "failed"
 
     # Run audits in parallel with ThreadPoolExecutor
@@ -439,19 +433,20 @@ def run_audits(data_root: str = Query("")):
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
         list(pool.map(_audit_one, session_files))
 
-    done = audited + skipped
+    done = counters["audited"] + counters["skipped"]
     log.info("Run-audit complete: done=%d waiting=%d empty=%d failed=%d total=%d",
-             done, waiting, empty, failed, len(session_files))
+             done, counters["waiting"], counters["empty"], counters["failed"], len(session_files))
 
-    return {
-        "audited": audited,
-        "skipped": skipped,
-        "waiting": waiting,
-        "empty": empty,
-        "failed": failed,
-        "done": done,
-        "total": len(session_files),
-    }
+    return {**counters, "done": done, "total": len(session_files)}
+
+
+@router.post("/audits/run")
+def run_audits(data_root: str = Query("")):
+    """Trigger forensic audit against all un-audited sessions (legacy UI).
+
+    Synchronous; the v2 dashboard uses /api/v2/audits/run instead.
+    """
+    return run_audit_batch(_resolve_data_root(data_root))
 
 
 @router.get("/config")

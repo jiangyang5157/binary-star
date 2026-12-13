@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -418,3 +419,156 @@ def decision_detail(filename: str, data_root: str = Query("")) -> dict[str, Any]
     if detail is None:
         raise HTTPException(status_code=404, detail="decision not found")
     return detail
+
+
+# ── Background audit (the legacy endpoint is synchronous) ───────────────
+_AUDIT_STATUS: dict[str, Any] = {
+    "running": False,
+    "audited": 0,
+    "skipped": 0,
+    "waiting": 0,
+    "empty": 0,
+    "failed": 0,
+    "done": 0,
+    "total": 0,
+    "started_at": None,
+    "finished_at": None,
+    "error": None,
+}
+_AUDIT_LOCK = threading.Lock()
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@router.post("/audits/run")
+def start_audit(data_root: str = Query("")) -> dict[str, Any]:
+    """Start the batch audit in a daemon thread; poll /audits/status for progress."""
+    from fastapi import HTTPException
+
+    with _AUDIT_LOCK:
+        if _AUDIT_STATUS["running"]:
+            raise HTTPException(status_code=409, detail="audit already running")
+        root = _resolve_data_root(data_root)
+        sessions_dir = Path(root) / "sessions"
+        total = len(list(sessions_dir.glob("*.json"))) if sessions_dir.exists() else 0
+        _AUDIT_STATUS.update(
+            {
+                "running": True,
+                "audited": 0,
+                "skipped": 0,
+                "waiting": 0,
+                "empty": 0,
+                "failed": 0,
+                "done": 0,
+                "total": total,
+                "started_at": _now_iso(),
+                "finished_at": None,
+                "error": None,
+            }
+        )
+
+    def worker() -> None:
+        from src.dashboard.api.audits import run_audit_batch
+
+        try:
+            def progress(snapshot: dict[str, Any]) -> None:
+                with _AUDIT_LOCK:
+                    _AUDIT_STATUS.update(snapshot)
+
+            result = run_audit_batch(root, progress_cb=progress)
+            with _AUDIT_LOCK:
+                _AUDIT_STATUS.update(result)
+                _AUDIT_STATUS.update(running=False, finished_at=_now_iso())
+        except Exception as exc:  # pragma: no cover - defensive
+            with _AUDIT_LOCK:
+                _AUDIT_STATUS.update(running=False, error=str(exc), finished_at=_now_iso())
+
+    threading.Thread(target=worker, daemon=True, name="v2-audit").start()
+    return {"started": True, "total": total}
+
+
+@router.get("/audits/status")
+def audit_status() -> dict[str, Any]:
+    with _AUDIT_LOCK:
+        return dict(_AUDIT_STATUS)
+
+
+# ── Activity feed ───────────────────────────────────────────────────────
+@router.get("/events")
+def events(
+    data_root: str = Query(""),
+    limit: int = Query(20, ge=1, le=100),
+) -> dict[str, Any]:
+    """Recent activity: wakes, decisions and completed audits (newest first)."""
+    root = _resolve_data_root(data_root)
+    items: list[dict[str, Any]] = []
+
+    # Wakes recorded in the pulse history ring buffer
+    history = _read_json(Path(root) / ".sniper_pulse_history.json") or []
+    if isinstance(history, list):
+        for entry in history[-300:]:
+            at = entry.get("at")
+            for name, state in (entry.get("symbols") or {}).items():
+                if isinstance(state, dict) and state.get("triggered"):
+                    items.append(
+                        {
+                            "type": "wake",
+                            "at": at,
+                            "symbol": name,
+                            "title": "Wake — AI session triggered",
+                            "detail": "confluence {c} / {t}".format(
+                                c=state.get("confluence_score"), t=state.get("threshold")
+                            ),
+                            "href": "/v2/live",
+                        }
+                    )
+
+    # Recent decisions
+    sessions_dir = Path(root) / "sessions"
+    session_files = sorted(
+        (p for p in sessions_dir.glob("*.json") if p.is_file()),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )[: limit]
+    for path in session_files:
+        summary = _session_summary(path)
+        if not summary:
+            continue
+        items.append(
+            {
+                "type": "decision",
+                "at": summary["observed_at"] or datetime.fromtimestamp(
+                    path.stat().st_mtime, tz=timezone.utc
+                ).isoformat(),
+                "symbol": summary["symbol"],
+                "title": "Decision — " + str(summary["opinion"]),
+                "detail": summary["verdict"]
+                + ("" if summary["confidence"] is None else " · conf " + str(round(summary["confidence"]))),
+                "href": "/v2/decisions/" + path.name,
+            }
+        )
+
+    # Recently written audit reports
+    audits_dir = Path(root) / "audits"
+    audit_files = sorted(
+        (p for p in audits_dir.glob("*.json") if p.is_file()),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )[: limit]
+    for path in audit_files:
+        symbol = path.name.split("_audit_")[0] if "_audit_" in path.name else None
+        items.append(
+            {
+                "type": "audit",
+                "at": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(),
+                "symbol": symbol,
+                "title": "Audit completed",
+                "detail": path.name,
+                "href": None,
+            }
+        )
+
+    items.sort(key=lambda item: str(item.get("at") or ""), reverse=True)
+    return {"events": items[:limit]}

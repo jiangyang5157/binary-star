@@ -135,12 +135,12 @@
       var pnl = t.pnl_pct;
       var pnlCls = pnl == null ? "" : pnl >= 0 ? "ok" : "bad";
       return "<tr>" +
-        '<td class="num">' + esc(fmtTime(t.time)) + "</td>" +
-        '<td class="sym">' + esc(t.symbol || "—") + "</td>" +
-        "<td>" + dirBadge(t.opinion) + "</td>" +
-        '<td class="num">' + (t.confidence != null ? Math.round(t.confidence) : "—") + "</td>" +
-        "<td>" + resultBadge(t) + "</td>" +
-        '<td class="num ' + pnlCls + '">' + (pnl != null ? (pnl > 0 ? "+" : "") + pnl.toFixed(2) : "—") + "</td>" +
+        '<td class="num" data-label="Time">' + esc(fmtTime(t.time)) + "</td>" +
+        '<td class="sym" data-label="Symbol">' + esc(t.symbol || "—") + "</td>" +
+        "<td data-label=\"Direction\">" + dirBadge(t.opinion) + "</td>" +
+        '<td class="num" data-label="Conf">' + (t.confidence != null ? Math.round(t.confidence) : "—") + "</td>" +
+        "<td data-label=\"Result\">" + resultBadge(t) + "</td>" +
+        '<td class="num ' + pnlCls + '" data-label="P&L %">' + (pnl != null ? (pnl > 0 ? "+" : "") + pnl.toFixed(2) : "—") + "</td>" +
         '<td>' + (t.session_filename
           ? '<a class="btn sm" href="/v2/decisions/' + encodeURIComponent(t.session_filename) + '">查看</a>'
           : "") + "</td>" +

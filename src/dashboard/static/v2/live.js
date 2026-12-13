@@ -69,11 +69,11 @@
     var signals = (sym.signals || []).map(function (sig) {
       var dirCls = sig.direction === "BULLISH" ? "bull" : sig.direction === "BEARISH" ? "bear" : "neutral";
       return "<tr>" +
-        '<td class="sym">' + esc(sig.type) + "</td>" +
-        '<td class="muted">' + esc(sig.source || "—") + "</td>" +
-        '<td><span class="badge ' + dirCls + '">' + esc(sig.direction || "—") + "</span></td>" +
-        '<td class="num">' + (sig.strength != null ? Number(sig.strength).toFixed(2) : "—") + "</td>" +
-        "<td>" + (sig.is_active
+        '<td class="sym" data-label="Detector">' + esc(sig.type) + "</td>" +
+        '<td class="muted" data-label="Source">' + esc(sig.source || "—") + "</td>" +
+        '<td data-label="Direction"><span class="badge ' + dirCls + '">' + esc(sig.direction || "—") + "</span></td>" +
+        '<td class="num" data-label="Strength">' + (sig.strength != null ? Number(sig.strength).toFixed(2) : "—") + "</td>" +
+        "<td data-label=\"State\">" + (sig.is_active
           ? '<span class="badge warn">active</span>'
           : '<span class="badge neutral">idle</span>') + "</td>" +
         "</tr>";
@@ -277,6 +277,32 @@
       .catch(function (e) { busy = false; setNotice("停止失败: " + e); });
   }
 
+  /* ── Events feed ────────────────────────────────────── */
+  function renderEvents(data) {
+    var box = document.getElementById("live-events");
+    if (!box) return;
+    var list = (data && data.events) || [];
+    var cls = { wake: "gold", decision: "neutral", audit: "bull" };
+    box.innerHTML =
+      '<div class="card-head"><h3>Events</h3>' +
+        '<span class="small muted" style="margin-left:auto">wake / 决策 / 审计</span></div>' +
+      (list.length
+        ? list.map(function (e) {
+          return '<div class="kv"><span>' +
+            '<span class="badge ' + (cls[e.type] || "neutral") + '">' + esc(String(e.type || "").toUpperCase()) + "</span> " +
+            '<b>' + esc(e.symbol || "") + "</b> " +
+            '<span class="muted small">' + esc(e.title || "") + " · " + esc(formatTime(e.at)) + "</span>" +
+            "</span>" +
+            (e.href ? '<a class="btn sm" href="' + esc(e.href) + '">查看</a>' : "") +
+          "</div>";
+        }).join("")
+        : '<div class="empty">暂无事件。</div>');
+  }
+
+  function loadEvents() {
+    getJSON("/api/v2/events?limit=8").then(renderEvents).catch(function () {});
+  }
+
   /* ── Position card ──────────────────────────────────── */
   function renderPosition() {
     var box = document.getElementById("live-position");
@@ -327,5 +353,7 @@
 
   if (BS.onState) BS.onState(onState);
   loadPulse();
+  loadEvents();
   setInterval(loadPulse, 10000);
+  setInterval(loadEvents, 15000);
 })();

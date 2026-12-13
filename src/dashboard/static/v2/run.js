@@ -75,30 +75,61 @@
     postJSON("/api/session/stop").then(pollSession).catch(function () {});
   };
 
-  /* ── Audit ──────────────────────────────────────────── */
-  document.getElementById("a-run").onclick = function () {
-    if (!window.confirm("对未审计会话批量跑审计？可能耗时数分钟。")) return;
+  /* ── Audit (background task) ────────────────────────── */
+  var auditTimer = null;
+
+  function renderAuditStatus(st) {
     var box = document.getElementById("a-status");
-    box.innerHTML = '<div class="kv"><span>Status</span><b>运行中…</b></div>';
     var btn = document.getElementById("a-run");
-    btn.disabled = true;
-    postJSON("/api/audits/run").then(function (res) {
-      btn.disabled = false;
+    if (!box) return;
+    if (!st || (!st.running && !st.finished_at)) { box.innerHTML = ""; return; }
+
+    if (st.running) {
+      if (btn) btn.disabled = true;
+      var done = st.done || 0, total = st.total || 0;
+      box.innerHTML =
+        '<div class="kv"><span>Status</span><b>运行中</b></div>' +
+        '<div class="kv"><span>Progress</span><b>' + done + " / " + total + "</b></div>" +
+        '<div class="meter"><div class="meter-fill" style="width:' +
+          (total ? (done / total) * 100 : 0).toFixed(1) + '%"></div></div>';
+      return;
+    }
+
+    if (btn) btn.disabled = false;
+    if (st.error) {
+      box.innerHTML = '<div class="notice">审计失败: ' + esc(st.error) + "</div>";
+      return;
+    }
+    box.innerHTML =
+      '<div class="kv"><span>Total</span><b>' + esc(st.total) + "</b></div>" +
+      '<div class="kv"><span>Audited</span><b>' + esc(st.audited) + "</b></div>" +
+      '<div class="kv"><span>Skipped</span><b>' + esc(st.skipped) + "</b></div>" +
+      '<div class="kv"><span>Waiting</span><b>' + esc(st.waiting) + "</b></div>" +
+      '<div class="kv"><span>Failed</span><b>' + esc(st.failed) + "</b></div>";
+  }
+
+  function pollAudit() {
+    getJSON("/api/v2/audits/status").then(function (st) {
+      renderAuditStatus(st);
+      if (!st.running && auditTimer) { clearInterval(auditTimer); auditTimer = null; }
+    }).catch(function () {});
+  }
+
+  document.getElementById("a-run").onclick = function () {
+    if (!window.confirm("对未审计会话批量跑审计？可能耗时数分钟，会在后台运行。")) return;
+    postJSON("/api/v2/audits/run").then(function (res) {
       if (!res.ok) {
-        box.innerHTML = '<div class="notice">' + esc(res.body.detail || res.status) + "</div>";
+        document.getElementById("a-status").innerHTML =
+          '<div class="notice">' + esc(res.body.detail || res.status) + "</div>";
         return;
       }
-      var d = res.body || {};
-      box.innerHTML =
-        '<div class="kv"><span>Total</span><b>' + esc(d.total) + "</b></div>" +
-        '<div class="kv"><span>Audited</span><b>' + esc(d.audited) + "</b></div>" +
-        '<div class="kv"><span>Skipped</span><b>' + esc(d.skipped) + "</b></div>" +
-        '<div class="kv"><span>Failed</span><b>' + esc(d.failed) + "</b></div>";
-    }).catch(function (e) {
-      btn.disabled = false;
-      box.innerHTML = '<div class="notice">审计失败: ' + esc(String(e)) + "</div>";
+      renderAuditStatus({ running: true, done: 0, total: res.body.total || 0 });
+      if (auditTimer) clearInterval(auditTimer);
+      auditTimer = setInterval(pollAudit, 1500);
     });
   };
+
+  pollAudit();
 
   /* ── Backtest ───────────────────────────────────────── */
   Array.prototype.forEach.call(document.querySelectorAll("#b-mode button"), function (b) {
