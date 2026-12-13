@@ -36,6 +36,16 @@
       "</div></div>";
   }
 
+  var TEMPLATE_DESC = {
+    pullback: "强趋势但价格过伸：等回踩结构节点后顺势进场",
+    dle_mean_reversion: "震荡/无强趋势：从价值区边界回归 POC",
+    hit_and_run: "Chaos 行情：从清算簇附近快速进出",
+  };
+  function templateTitle(t) {
+    var d = TEMPLATE_DESC[t];
+    return t + (d ? " — " + d : "");
+  }
+
   function render(d, outcome) {
     /* header */
     var outcomeBadges = "";
@@ -55,7 +65,7 @@
         '<span class="sym-name" style="font-size:18px">' + esc(d.symbol || "—") + "</span>" +
         '<span class="mono small muted">' + esc(fmtTime(d.observed_at)) + "</span>" +
         dirBadge(d.opinion) +
-        (d.template ? '<span class="badge gold">' + esc(d.template) + "</span>" : "") +
+        (d.template ? '<span class="badge gold tpl" title="' + esc(templateTitle(d.template)) + '">' + esc(d.template) + "</span>" : "") +
         (d.confidence != null ? '<span class="badge neutral">quality ' + Math.round(d.confidence) + "</span>" : "") +
         outcomeBadges +
         verdictBadge(d.verdict) +

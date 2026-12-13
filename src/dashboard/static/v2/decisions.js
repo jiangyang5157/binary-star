@@ -24,6 +24,18 @@
     var cls = opinion === "BULLISH" ? "bull" : opinion === "BEARISH" ? "bear" : "neutral";
     return '<span class="badge ' + cls + '">' + esc(opinion) + "</span>";
   }
+  var TEMPLATE_DESC = {
+    pullback: "强趋势但价格过伸：等回踩结构节点后顺势进场",
+    dle_mean_reversion: "震荡/无强趋势：从价值区边界回归 POC",
+    hit_and_run: "Chaos 行情：从清算簇附近快速进出",
+  };
+
+  function templateCell(t) {
+    if (!t) return '<span class="muted">—</span>';
+    var desc = TEMPLATE_DESC[t];
+    return '<span class="tpl" title="' + esc(t + (desc ? " — " + desc : "")) + '">' + esc(t) + "</span>";
+  }
+
   function outcomeBadge(s) {
     var t = outcomeByFile[s.filename];
     if (!t) return '<span class="muted">—</span>';
@@ -89,7 +101,7 @@
           '<td data-label="Direction">' + dirBadge(s.opinion || "NEUTRAL") + "</td>" +
           '<td class="num" data-label="Quality">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
           '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
-          '<td class="muted" data-label="Template">' + esc(s.template || "—") + "</td>" +
+          '<td data-label="剧本">' + templateCell(s.template) + "</td>" +
           '<td data-label="Verdict">' + verdictBadge(s.verdict) + "</td>" +
           '<td data-label="Outcome">' + outcomeBadge(s) + "</td>" +
           '<td><a class="btn sm" href="/v2/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
