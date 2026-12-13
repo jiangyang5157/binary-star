@@ -139,8 +139,15 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
             }
         )
 
+    from src.sniper.trigger import SIGNAL_SOURCES
+
     symbols.sort(key=lambda item: item["symbol"])
-    return {"pulse_at": pulse.get("pulse_at"), "symbols": symbols}
+    return {
+        "pulse_at": pulse.get("pulse_at"),
+        "symbols": symbols,
+        # What the chips can light up, straight from the detector→source map.
+        "all_sources": sorted(set(SIGNAL_SOURCES.values())),
+    }
 
 
 def _session_summary(path: Path) -> dict[str, Any] | None:

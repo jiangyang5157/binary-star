@@ -11,7 +11,7 @@
   var getJSON = BS.getJSON;
   var parseDate = U.parseDate || function (v) { return new Date(v); };
 
-  var SOURCES = ["flow", "size", "energy", "structure", "positioning"];
+  var SOURCE_DESC = BS.sourceDesc || {};
   var selected = sessionStorage.getItem("v2-live-symbol") || null;
   var PULSE_WINDOW = 60;   // chart window: last N pulses (~2h at a 2m cadence)
   var PULSE_ROWS = 8;      // recent-pulse table rows
@@ -90,8 +90,13 @@
         "</tr>";
     }).join("");
 
-    var chips = SOURCES.map(function (src) {
-      return '<span class="chip' + (active[src] ? " on" : "") + '">' + esc(src) + "</span>";
+    var sourceList = (gateState && gateState.all_sources && gateState.all_sources.length)
+      ? gateState.all_sources
+      : Object.keys(SOURCE_DESC);
+    var chips = sourceList.map(function (src) {
+      var desc = SOURCE_DESC[src] ? " — " + SOURCE_DESC[src] : "";
+      return '<span class="chip' + (active[src] ? " on" : "") + '" title="' +
+        esc(src + desc) + '">' + esc(src) + "</span>";
     }).join("");
 
     var cooldown = "";

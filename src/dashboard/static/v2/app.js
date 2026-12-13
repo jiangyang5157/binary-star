@@ -124,7 +124,16 @@
   }
 
   /* ── Gate board ─────────────────────────────────────── */
-  var SOURCES = ["flow", "size", "energy", "structure", "positioning"];
+  var SOURCE_DESC = {
+    flow: "CVD momentum / absorption / large trade / vol surge",
+    divergence: "CVD divergence (price vs flow)",
+    volatility: "squeeze",
+    structure: "boundary test (VAH/VAL)",
+    liquidity: "liquidation hunt",
+    positioning: "positioning extreme (OI / long-short)",
+    cross_symbol: "leader sync",
+  };
+  var allSources = Object.keys(SOURCE_DESC);
 
   function verdictOf(sym) {
     if (sym.gate_result === "PASS" || sym.triggered) return { cls: "woke", text: "WOKE" };
@@ -142,8 +151,10 @@
     var active = {};
     (sym.sources || []).forEach(function (s) { active[s] = true; });
 
-    var chips = SOURCES.map(function (src) {
-      return '<span class="chip' + (active[src] ? " on" : "") + '">' + esc(src) + "</span>";
+    var chips = allSources.map(function (src) {
+      var desc = SOURCE_DESC[src] ? " — " + SOURCE_DESC[src] : "";
+      return '<span class="chip' + (active[src] ? " on" : "") + '" title="' +
+        esc(src + desc) + '">' + esc(src) + "</span>";
     }).join("");
 
     var cooldown = "";
@@ -196,6 +207,7 @@
   function renderGate(g) {
     var board = document.getElementById("gate-board");
     if (!board) return;
+    if (g.all_sources && g.all_sources.length) allSources = g.all_sources;
     var list = g.symbols || [];
     if (!list.length) {
       board.innerHTML = '<div class="empty">暂无脉冲数据 — sniper 未运行或尚未产生脉冲。</div>';
@@ -271,6 +283,7 @@
     },
     getState: function () { return lastState; },
     getJSON: getJSON,
+    sourceDesc: SOURCE_DESC,
     util: { esc: esc, money: money, price: price, duration: duration, parseDate: parseDate },
   };
 
