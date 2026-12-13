@@ -88,6 +88,7 @@
       return;
     }
     var v = verdictOf(sym);
+    var reason = { summary: reasonSummary(sym) };
     var conf = sym.confluence_score;
     var thr = sym.threshold;
     var confPct = Math.max(0, Math.min(100, (Number(conf) || 0) * 100));
@@ -142,9 +143,10 @@
         "</div>" +
       "</div>" +
       '<div class="sparkline"><svg id="live-spark"></svg></div>' +
-      '<div class="row">' +
+      '<div class="row gate-verdict-row">' +
         '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
-        '<span class="small muted">' + esc(sym.gate_reason || "") + cooldown + "</span>" +
+        '<span class="gate-reason" title="' + esc(reason.summary.full) + '">' +
+          esc(reason.summary.short) + cooldown + "</span>" +
       "</div>" +
       '<div class="chips">' + chips + "</div>" +
       '<div class="divider"></div>' +
@@ -434,6 +436,33 @@
   }
 
   /* ── Position card ──────────────────────────────────── */
+  function reasonSummary(sym) {
+    var raw = String(sym.gate_reason || "");
+    var short = raw;
+    var m;
+    if (raw.indexOf("BELOW_THRESHOLD") === 0) {
+      short = "未达阈值";
+    } else if ((m = raw.match(/MIN_ACTIVE_SIGNALS:.*requires ≥(\d+).*got (\d+)/))) {
+      short = "同向信号 " + m[2] + "/" + m[1] + " 不足";
+    } else if (raw.indexOf("MIN_ACTIVE_TREND") === 0) {
+      short = "趋势信号不足";
+    } else if (raw.indexOf("MIN_SOURCES") === 0) {
+      short = "独立来源不足";
+    } else if (raw.indexOf("DIRECTIONAL_SANITY") === 0) {
+      short = "逆势且无 CVD 确认";
+    } else if (raw.indexOf("CHAOS_SURVIVAL") === 0) {
+      short = "Chaos 行情禁止动量入场";
+    } else if (raw.indexOf("COOLDOWN") === 0) {
+      short = "冷却中";
+    } else if (raw.indexOf("gate_crashed") === 0) {
+      short = "gate 异常";
+    } else if (raw.indexOf("no evaluation") === 0) {
+      short = "本脉冲未评估";
+    }
+    if (short === raw && raw.length > 46) short = raw.slice(0, 46) + "…";
+    return { short: short, full: raw };
+  }
+
   function fmtPriceOrDash(v) {
     return v == null || !isFinite(v) ? "—" : "$" + price(v);
   }

@@ -530,3 +530,11 @@ select.input:focus {
 }
 
 /* Overview gate table */
+
+/* Gate verdict row: the reason is supporting text, not the headline. */
+.gate-verdict-row { gap: 10px; min-width: 0; }
+.gate-reason {
+  font-size: 11px; color: var(--text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  cursor: help;
+}
