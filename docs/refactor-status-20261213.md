@@ -61,7 +61,7 @@ session = {
 - ✅ 已删 `momentum`（市价追涨，84 样本 10% 胜率）。
 - ✅ 已删 `sweep_and_fade`（逆势接飞刀，0% 胜率）。
 - ✅ 已落地 `structural_buffer_atr: 1.0 → 0.75`（base + XAUT/BTC 覆盖）。回测反映 dle 胜率 34.9%→37.8%、RR 2.16→2.78。
-- ✅ 45 组参数扫描：见 [param-sweep-20261213.md](param-sweep-20261213.md)。
+- ✅ 45 组参数扫描已完成（结论：收窄止损是唯一正向杠杆；历史数据已随 `data/` 清空，报告不再保留）。
 - 当前模板：`pullback` / `dle_mean_reversion` / `hit_and_run`。
 - 待定：`pullback` 所有组合负期望，**暂保留**，等影子验证再定去留；`structural_buffer_atr` 是否继续压到 0.5 也待影子验证。
 - 20/80 价值区替代 VP 作为 A/B 候选（Phase 3）。
