@@ -1,0 +1,82 @@
+{% extends "v2/base.html" %}
+{% block title %}Overview — BinaryStar{% endblock %}
+
+{% block content %}
+<div class="banner">
+  <span class="badge gold">v2 preview</span>
+  <span class="small muted">新设计预览 · 数据来自现有 API；控制类按钮暂指向旧页面。</span>
+</div>
+
+<!-- Health -->
+<section class="grid grid-4" id="health-tiles">
+  <div class="card tight">
+    <div class="stat">
+      <span class="label">Daemon</span>
+      <span class="value" id="h-daemon">—</span>
+      <span class="meta" id="h-daemon-meta">—</span>
+    </div>
+  </div>
+  <div class="card tight">
+    <div class="stat">
+      <span class="label">Market data</span>
+      <span class="value" id="h-market">—</span>
+      <span class="meta" id="h-market-meta">—</span>
+    </div>
+  </div>
+  <div class="card tight">
+    <div class="stat">
+      <span class="label">Risk mode</span>
+      <span class="value" id="h-risk">—</span>
+      <span class="meta" id="h-risk-meta">—</span>
+    </div>
+  </div>
+  <div class="card tight">
+    <div class="stat">
+      <span class="label">Equity</span>
+      <span class="value" id="h-equity">—</span>
+      <span class="meta" id="h-equity-meta">—</span>
+    </div>
+  </div>
+</section>
+
+<!-- Gate board -->
+<div class="section-head">
+  <h2>Gate board</h2>
+  <span class="hint">为什么（没）在交易 · 每个脉冲更新</span>
+</div>
+<section class="grid grid-2" id="gate-board">
+  <div class="empty">Loading…</div>
+</section>
+
+<!-- Recent decisions -->
+<div class="section-head" id="decisions">
+  <h2>Recent decisions</h2>
+  <span class="hint" id="decisions-hint">最近 8 条</span>
+  <span class="spacer"></span>
+  <a class="btn sm" href="/performance">全部 →</a>
+</div>
+<section class="card" style="padding:0;overflow:hidden">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Time</th><th>Symbol</th><th>Direction</th><th class="num">Conf</th>
+        <th>Verdict</th><th class="num">Entry</th><th></th>
+      </tr>
+    </thead>
+    <tbody id="decisions-body">
+      <tr><td colspan="7" class="muted">Loading…</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- Quick actions -->
+<div class="section-head"><h2>Quick actions</h2></div>
+<div class="row wrap">
+  <a class="btn primary" href="/development">▶ Run session</a>
+  <a class="btn" href="/live">▶ Start sniper</a>
+  <a class="btn" href="/development">Qty calculator</a>
+  <a class="btn" href="/development">Backtest</a>
+</div>
+
+<p class="small muted" style="margin-top:24px">BinaryStar v2 preview · 2026-12-13</p>
+{% endblock %}

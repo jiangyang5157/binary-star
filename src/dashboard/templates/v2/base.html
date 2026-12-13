@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}BinaryStar{% endblock %}</title>
+  <link rel="stylesheet" href="/static/v2/app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark"></span>BinaryStar</div>
+    <span class="env" id="v2-env">data/prod</span>
+    <nav class="side-nav">
+      <a href="/v2" class="active"><span class="ico">◉</span>Overview</a>
+      <a href="/live"><span class="ico">◌</span>Live</a>
+      <a href="/v2#decisions"><span class="ico">☰</span>Decisions</a>
+      <a href="/performance"><span class="ico">▤</span>Performance</a>
+      <a href="/development"><span class="ico">⚙</span>Tools</a>
+      <a href="/development#run"><span class="ico">▶</span>Run</a>
+    </nav>
+    <div class="sidebar-foot">
+      <span id="v2-foot-daemon">—</span>
+      <span id="v2-foot-pulse">—</span>
+      <span id="v2-foot-risk">—</span>
+    </div>
+  </aside>
+
+  <main class="main-col">
+    <div class="topbar">
+      <span class="hdr-stat"><span class="k">Mode</span><span class="v" id="v2-mode">—</span></span>
+      <span class="hdr-stat"><span class="k">Pulse</span><span class="v" id="v2-pulse">—</span></span>
+      <span class="hdr-stat"><span class="k">Equity</span><span class="v" id="v2-equity">—</span></span>
+      <span class="spacer"></span>
+      <a class="icon-btn" href="/v2" title="Refresh">⟳</a>
+    </div>
+    <div class="wrap">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+<script src="/static/v2/app.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -26,6 +26,7 @@ from src.dashboard.api.session_run import router as session_run_router
 from src.dashboard.api.sniper_run import router as sniper_run_router
 from src.dashboard.api.backtest import router as backtest_router
 from src.dashboard.api.tools import router as tools_router
+from src.dashboard.api.v2 import router as v2_router
 
 app = FastAPI(title="BinaryStar Dashboard", version="2.0")
 
@@ -192,6 +193,7 @@ app.include_router(session_run_router)
 app.include_router(sniper_run_router)
 app.include_router(backtest_router)
 app.include_router(tools_router)
+app.include_router(v2_router)
 
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -236,6 +238,12 @@ def live_view(user: str = Query(None), data_root: str = Query("")):
 @app.get("/development", response_class=HTMLResponse, summary="Development Dashboard", tags=["Pages"])
 def development_view(user: str = Query(None), data_root: str = Query("")):
     return render_template("development.html")
+
+
+@app.get("/v2", response_class=HTMLResponse, summary="Dashboard v2 (preview)", tags=["Pages"])
+def dashboard_v2():
+    """Redesigned dashboard (sidebar shell). Served alongside the legacy pages."""
+    return render_template("v2/overview.html")
 
 
 @app.get("/audits/{filename}", response_class=HTMLResponse, summary="Audit Detail", tags=["Pages"])
