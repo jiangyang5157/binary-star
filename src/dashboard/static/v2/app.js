@@ -67,7 +67,6 @@
     // topbar
     setText("v2-mode", running ? (daemon.trade_enabled ? "TRADE" : "OBSERVE") : "STOPPED");
     setText("v2-pulse", age == null ? "—" : duration(age) + " ago");
-    setText("v2-equity", money(daemon.balance));
 
     // sidebar foot
     var footDaemon = document.getElementById("v2-foot-daemon");
@@ -80,9 +79,10 @@
     if (footPulse) footPulse.textContent = "pulse " + (age == null ? "—" : duration(age) + " ago");
     var footRisk = document.getElementById("v2-foot-risk");
     if (footRisk) {
+      var footRp = daemon.risk_per_trade;
       footRisk.textContent =
         (running ? (daemon.trade_enabled ? "TRADE" : "OBSERVE") : "OFF") +
-        " · " + money(daemon.balance);
+        (footRp != null ? " · risk " + (footRp * 100).toFixed(1) + "%" : "");
     }
 
     // tiles
@@ -116,7 +116,7 @@
       marketEl.className = "value " + (age == null ? "" : marketFresh ? "ok" : "warn");
     }
     var marketMeta = document.getElementById("h-market-meta");
-    if (marketMeta) marketMeta.textContent = "interval " + interval + "m · " + ((daemon.symbols || []).length || "—") + " symbols";
+    if (marketMeta) marketMeta.textContent = "interval " + interval + "m";
 
     var riskEl = document.getElementById("h-risk");
     if (riskEl) {
@@ -128,12 +128,19 @@
       var rp = daemon.risk_per_trade;
       riskMeta.textContent =
         (rp != null ? (rp * 100).toFixed(2) + "% risk" : "risk —") +
-        " · " + (daemon.balance != null ? money(daemon.balance) + " cap" : "no cap");
+        (daemon.trade_enabled && daemon.balance != null ? " · cap " + money(daemon.balance) : "");
     }
 
-    setText("h-equity", money(daemon.balance));
-    var eqMeta = document.getElementById("h-equity-meta");
-    if (eqMeta) eqMeta.textContent = "data root " + (h.data_root || "—") + " · v" + (h.version || "—");
+    var symbols = daemon.symbols || [];
+    var symEl = document.getElementById("h-symbols");
+    if (symEl) symEl.textContent = symbols.length ? String(symbols.length) : "—";
+    var symMeta = document.getElementById("h-symbols-meta");
+    if (symMeta) symMeta.textContent = symbols.length ? symbols.join(" · ") : "none";
+
+    var footer = document.getElementById("v2-footer");
+    if (footer) {
+      footer.textContent = "BinaryStar v2 preview · " + (h.data_root || "data/prod") + " · v" + (h.version || "—");
+    }
 
     var env = document.getElementById("v2-env");
     if (env) env.textContent = h.data_root || "data/prod";

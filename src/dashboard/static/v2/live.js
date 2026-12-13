@@ -229,7 +229,9 @@
         '<div class="kv"><span>Symbols</span><b>' + esc((daemon.symbols || []).join(", ")) + "</b></div>" +
         '<div class="kv"><span>Mode</span><b>' + (daemon.trade_enabled ? "TRADE" : "OBSERVE") + "</b></div>" +
         '<div class="kv"><span>Risk</span><b>' + (daemon.risk_per_trade != null ? (daemon.risk_per_trade * 100).toFixed(2) + "%" : "—") + "</b></div>" +
-        '<div class="kv"><span>Cap</span><b>' + money(daemon.balance) + "</b></div>" +
+        (daemon.trade_enabled && daemon.balance != null
+          ? '<div class="kv"><span>Cap</span><b>' + money(daemon.balance) + "</b></div>"
+          : "") +
         '<div class="kv"><span>Uptime</span><b>' + duration(daemon.uptime_seconds) + "</b></div>" +
         '<div class="row" style="margin-top:12px">' +
           '<button class="btn danger" id="sniper-stop">⏹ Stop sniper</button>' +
