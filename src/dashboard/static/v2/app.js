@@ -133,7 +133,6 @@
     positioning: "positioning extreme (OI / long-short)",
     cross_symbol: "leader sync",
   };
-  var allSources = Object.keys(SOURCE_DESC);
 
   function verdictOf(sym) {
     if (sym.gate_result === "PASS" || sym.triggered) return { cls: "woke", text: "WOKE" };
@@ -151,14 +150,6 @@
     var confPct = Math.max(0, Math.min(100, (Number(conf) || 0) * 100));
     var thrPct = Math.max(0, Math.min(100, (Number(thr) || 0) * 100));
     var v = verdictOf(sym);
-    var active = {};
-    (sym.sources || []).forEach(function (s) { active[s] = true; });
-
-    var chips = allSources.map(function (src) {
-      var desc = SOURCE_DESC[src] ? " — " + SOURCE_DESC[src] : "";
-      return '<span class="chip' + (active[src] ? " on" : "") + '" title="' +
-        esc(src + desc) + '">' + esc(src) + "</span>";
-    }).join("");
 
     var cooldown = "";
     if (sym.cooldown_active && sym.cooldown_remaining_seconds != null) {
@@ -188,7 +179,6 @@
           '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
           '<span class="small muted" style="flex:1">' + esc(sym.gate_reason || "") + cooldown + "</span>" +
         "</div>" +
-        '<div class="chips">' + chips + "</div>" +
       "</div>"
     );
   }
@@ -196,7 +186,6 @@
   function renderGate(g) {
     var board = document.getElementById("gate-board");
     if (!board) return;
-    if (g.all_sources && g.all_sources.length) allSources = g.all_sources;
     var list = g.symbols || [];
     if (!list.length) {
       board.innerHTML = '<div class="empty">暂无脉冲数据 — sniper 未运行或尚未产生脉冲。</div>';
