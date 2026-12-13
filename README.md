@@ -107,4 +107,5 @@ python scripts/archive_sessions.py -p data/prod -v 26.7.13
 
 ## Architecture notes
 
-See [`docs/architecture.md`](docs/architecture.md) — strategy, gate, workflow, risk management, audit, evolution, and operational notes.
+- [`docs/architecture.md`](docs/architecture.md) — strategy, gate, workflow, risk management, audit, evolution, and operational notes.
+- [`docs/config-map.md`](docs/config-map.md) — what each of the 4 YAML configs does, who reads it, and the load/merge order.
