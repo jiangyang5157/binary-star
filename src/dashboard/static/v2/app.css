@@ -151,9 +151,14 @@ a { color: var(--info); text-decoration: none; }
 }
 .gate-row { display: flex; align-items: baseline; gap: var(--sp-2); margin-top: var(--sp-3); font-size: 11px; color: var(--text-muted); }
 .gate-row .num { font-size: 12px; color: var(--text-primary); }
-.meter { position: relative; height: 8px; margin: 6px 0 4px; background: var(--bg-inset); border-radius: 999px; overflow: hidden; }
+.meter {
+  position: relative; height: 8px; margin: 6px 0 4px;
+  background: var(--bg-inset); border-radius: 999px; overflow: hidden;
+}
+/* fill = absolute confluence (0–1); the gold line = the wake threshold */
 .meter-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--info), #2d6bb0); }
-.meter-thr { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--gold); opacity: 0.9; }
+.meter-fill.over { background: linear-gradient(90deg, var(--bull), #2f8a4f); }
+.meter-thr { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--gold); opacity: 0.95; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--sp-3); }
 .chip {
   display: inline-flex; align-items: center; gap: 4px;

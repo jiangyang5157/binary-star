@@ -148,7 +148,8 @@
   function gateCard(sym) {
     var conf = sym.confluence_score;
     var thr = sym.threshold;
-    var pct = conf != null && thr ? Math.max(0, Math.min(100, (conf / thr) * 100)) : 0;
+    var confPct = Math.max(0, Math.min(100, (Number(conf) || 0) * 100));
+    var thrPct = Math.max(0, Math.min(100, (Number(thr) || 0) * 100));
     var v = verdictOf(sym);
     var active = {};
     (sym.sources || []).forEach(function (s) { active[s] = true; });
@@ -173,12 +174,16 @@
         "</div>" +
         '<div class="gate-row"><span>confluence</span>' +
           '<span class="num">' + (conf != null ? Number(conf).toFixed(2) : "—") + "</span>" +
-          '<span> / threshold </span>' +
+          '<span class="muted">·</span>' +
+          '<span>threshold</span>' +
           '<span class="num">' + (thr != null ? Number(thr).toFixed(2) : "—") + "</span>" +
           (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
         "</div>" +
-        '<div class="meter"><div class="meter-fill" style="width:' + pct.toFixed(1) + '%"></div>' +
-          '<div class="meter-thr" style="left:' + Math.min(99, pct).toFixed(1) + '%"></div></div>' +
+        '<div class="meter" title="bar = confluence (0–1) · gold line = wake threshold">' +
+          '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
+            confPct.toFixed(1) + '%"></div>' +
+          '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
+        "</div>" +
         '<div class="row" style="margin-top:8px">' +
           '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
           '<span class="small muted" style="flex:1">' + esc(sym.gate_reason || "") + cooldown + "</span>" +
