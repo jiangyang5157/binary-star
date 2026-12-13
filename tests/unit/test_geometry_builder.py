@@ -108,6 +108,6 @@ class TestHardConstraints:
         for tpl in DIRECTIONAL_TEMPLATES:
             res = build_geometry("BULLISH", tpl, obs, _regime_cfg(), _risk_cfg())
             assert res.geometry is not None or res.reason in {
-                "no_target", "no_anchor", "no_cluster", "no_boundary", "rr_low",
+                "no_target", "no_anchor", "rr_low",
                 "too_far", "order_physics", "entry_too_far", "no_price_or_atr",
             }, f"{tpl}: {res.reason}"

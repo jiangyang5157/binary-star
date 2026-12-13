@@ -77,12 +77,6 @@ class TestVetoLayers:
         assert res.passed is False
         assert res.layer == "V3_FLOW"
 
-    def test_v3_fade_exempt_from_flow(self):
-        # sweep_and_fade is the only counter-trend template allowed
-        res = apply_vetoes("BULLISH", "sweep_and_fade", _geom(template="sweep_and_fade"),
-                           _obs(cvd=-0.4), _regime_cfg(), _risk_cfg())
-        assert res.passed is True
-
     def test_v4_entry_too_far(self):
         res = apply_vetoes("BULLISH", "pullback", _geom(entry=85.0, sl=75.0),
                            _obs(), _regime_cfg(), _risk_cfg())

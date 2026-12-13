@@ -26,12 +26,11 @@ from typing import Any, Optional
 # NOTE: "liquidity_hunt" was removed in Phase 2b — a breakout entry above VAH
 # (or below VAL) violates limit-order physics. "momentum" was removed after the
 # Phase-2 offline backtest: a market entry + kinetic shield chased the move and
-# stopped out ~9:1 (10% win over 84 samples) — "chase at market" is a
-# structural anti-pattern; trend-following is served by "pullback".
+# stopped out ~9:1 (10% win over 84 samples). "sweep_and_fade" was removed after
+# the param sweep: 0% win (0/15 TP) on a counter-trend "catch the knife" entry.
 DIRECTIONAL_TEMPLATES = (
     "pullback",
     "dle_mean_reversion",
-    "sweep_and_fade",
     "hit_and_run",
 )
 
@@ -208,7 +207,7 @@ def _kinetic_entry(direction: str, template: str, targets: list[float],
 
 def _structural_entry(direction: str, template: str, s: dict[str, Any],
                       regime_cfg, risk_cfg) -> GeometryResult:
-    """Structural-entry templates: pullback / dle / sweep / hit-and-run."""
+    """Structural-entry templates: pullback / dle / hit-and-run."""
     price, atr = s["price"], s["atr"]
     buf = float(risk_cfg.structural_buffer_atr)
     trend_strong = abs(s["trend"]) >= float(regime_cfg.trend_intensity_strong)
@@ -217,18 +216,6 @@ def _structural_entry(direction: str, template: str, s: dict[str, Any],
     targets = _targets(direction, s)
     if not targets:
         return _reject("no_target")
-
-    # ── Sweep & fade: must be *at* a pierced liquidation cluster. ──
-    if template == "sweep_and_fade":
-        clusters = _clusters(direction, s)
-        if not clusters:
-            return _reject("no_cluster")
-        entry, kind = clusters[0]
-        if abs(entry - price) / atr > max_dist:
-            return _reject("entry_too_far")  # don't fade a cluster we are not at
-        stop = entry - 0.5 * atr if direction == "BULLISH" else entry + 0.5 * atr
-        return _finalize(direction, template, entry, targets[0], stop, s,
-                         regime_cfg, risk_cfg, f"fade at {kind}")
 
     # ── Hit & run: cluster entry, else market entry + kinetic (chaos reaction). ──
     if template == "hit_and_run":

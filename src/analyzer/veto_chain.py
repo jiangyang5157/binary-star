@@ -10,8 +10,7 @@ Layers (evaluated in order, first veto wins):
   V1 DATA      — required telemetry present and finite.
   V2 GEOMETRY  — a verified geometry exists (the builder already enforces
                  order physics, entry proximity and minimum RR).
-  V3 FLOW      — directional flow must not oppose the trade (counter-trend
-                 fades are only allowed through ``sweep_and_fade``).
+  V3 FLOW      — directional flow must not oppose the trade.
   V4 STRUCTURE — entry must stay within ``max_entry_distance_atr``.
   V5 ENERGY    — chaos only permits hit-and-run / fade; squeeze only permits
                  breakout-hunt / mean-reversion.
@@ -36,10 +35,8 @@ class VetoResult:
 
 
 # Templates tolerated in each regime.
-_CHAOS_TEMPLATES = ("hit_and_run", "sweep_and_fade")
+_CHAOS_TEMPLATES = ("hit_and_run",)
 _SQUEEZE_TEMPLATES = ("dle_mean_reversion",)
-# Counter-trend entries are only allowed for a fade of a pierced cluster.
-_COUNTER_TREND_TEMPLATES = ("sweep_and_fade",)
 
 
 def _pass(layer: str = "OK") -> VetoResult:
@@ -101,10 +98,9 @@ def apply_vetoes(
 
     # ── V3 FLOW ────────────────────────────────────────────────────────
     shared = compute_shared_regime_states(observation, regime_cfg)
-    counter_trend = template not in _COUNTER_TREND_TEMPLATES
-    if shared.get("HAS_BULL_FLOW") and direction == "BEARISH" and counter_trend:
+    if shared.get("HAS_BULL_FLOW") and direction == "BEARISH":
         return _veto("V3_FLOW", "bearish against bullish CVD")
-    if shared.get("HAS_BEAR_FLOW") and direction == "BULLISH" and counter_trend:
+    if shared.get("HAS_BEAR_FLOW") and direction == "BULLISH":
         return _veto("V3_FLOW", "bullish against bearish CVD")
 
     # ── V4 STRUCTURE ───────────────────────────────────────────────────
