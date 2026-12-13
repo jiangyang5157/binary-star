@@ -459,48 +459,86 @@
     return isFinite(n) && n > 0 ? n : null;
   }
 
-  /* Price lane: where the current price sits between SL, entry and TP. */
+  /* Price lane, modelled on the legacy dashboard's _calcPriceLane:
+     - protected: track spans SL..TP, entry/current sit inside, segment between
+       them is coloured by profit, entry hides when it falls off-screen;
+     - naked (no TP/SL orders): track spans entry..current only;
+     - pending: same geometry but amber, since nothing is filled yet. */
   function positionLane(sym, pos, qty) {
     var entry = num(pos.entry_price);
     var tp = num(pos.tp_price);
     var sl = num(pos.sl_price);
     var cur = num(sym.price);
-    if (entry == null || tp == null || sl == null) return "";
+    if (!entry || !cur) return "";
 
-    var vals = [entry, tp, sl].concat(cur != null ? [cur] : []);
-    var lo = Math.min.apply(null, vals);
-    var hi = Math.max.apply(null, vals);
-    var pad = (hi - lo) * 0.08 || entry * 0.001 || 1;
-    lo -= pad;
-    hi += pad;
+    var isPending = qty === 0;
+    var longSide = qty > 0 || (isPending && tp && entry && tp > entry);
+    var profitable = !isPending && (longSide ? cur > entry : cur < entry);
+    var tone = isPending ? "pending" : profitable ? "ok" : "bad";
+
+    var hasRange = tp && sl && Math.abs(tp - sl) > 1e-9;
+    var lo, hi, labels = "";
+    if (hasRange) {
+      lo = longSide ? sl : tp;
+      hi = longSide ? tp : sl;
+      labels = '<span class="lane-lbl ' + (longSide ? "sl" : "tp") + '">' + price(lo) + "</span>" +
+               '<span class="lane-lbl ' + (longSide ? "tp" : "sl") + '">' + price(hi) + "</span>";
+    } else {
+      lo = Math.min(entry, cur);
+      hi = Math.max(entry, cur);
+      var pad = (hi - lo) * 0.12 || entry * 0.001 || 1;
+      lo -= pad;
+      hi += pad;
+    }
     if (hi <= lo) return "";
 
-    function pct(v) { return Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100)); }
-    function dot(cls, v, label) {
-      if (v == null) return "";
-      return '<span class="lane-dot ' + cls + '" style="left:' + pct(v).toFixed(2) + '%" title="' +
-        esc(label + " " + price(v)) + '"></span>';
+    function pct(v) { return ((v - lo) / (hi - lo)) * 100; }
+    function clampPct(v) { return Math.max(0, Math.min(100, pct(v))); }
+
+    var entryPct = pct(entry);
+    var curPct = clampPct(cur);
+    var entryOnScreen = entryPct >= 0 && entryPct <= 100;
+
+    var seg = "";
+    if (hasRange && entryOnScreen) {
+      var from = Math.min(entryPct, curPct);
+      var width = Math.abs(curPct - entryPct);
+      seg = '<span class="lane-seg ' + tone + '" style="left:' + from.toFixed(2) +
+            "%;width:" + width.toFixed(2) + '%"></span>';
     }
 
     var rText = "";
     var rCls = "";
-    if (cur != null && entry !== sl) {
+    if (!isPending && entry !== sl) {
       var risk = Math.abs(entry - sl);
-      var r = qty > 0 ? (cur - entry) / risk : (entry - cur) / risk;
+      var r = longSide ? (cur - entry) / risk : (entry - cur) / risk;
       if (isFinite(r)) {
         rText = (r >= 0 ? "+" : "") + r.toFixed(2) + "R";
         rCls = r >= 0 ? "ok" : "bad";
       }
     }
 
+    var loLabel = "";
+    var restLabels = "";
+    if (labels) {
+      var splitAt = labels.indexOf("</span>") + "</span>".length;
+      loLabel = labels.slice(0, splitAt);
+      restLabels = labels.slice(splitAt);
+    }
+
     return '<div class="lane-row">' +
+      loLabel +
       '<div class="lane">' +
         '<div class="lane-track"></div>' +
-        dot("sl", sl, "SL") +
-        dot("entry", entry, "Entry") +
-        dot("tp", tp, "TP") +
-        (cur != null ? dot("cur", cur, "Price") : "") +
+        seg +
+        (entryOnScreen
+          ? '<span class="lane-dot entry" style="left:' + entryPct.toFixed(2) + '%" title="Entry ' +
+            price(entry) + '"></span>'
+          : "") +
+        '<span class="lane-dot cur ' + tone + '" style="left:' + curPct.toFixed(2) +
+          '%" title="Price ' + price(cur) + '"></span>' +
       "</div>" +
+      restLabels +
       (rText ? '<span class="lane-r ' + rCls + '">' + rText + "</span>" : "") +
     "</div>";
   }
@@ -548,6 +586,7 @@
           '<div class="kv"><span><b class="mono">' + esc(sym.symbol) + "</b> " +
             '<span class="badge warn">PENDING</span></span>' +
             '<b class="mono">limit @ ' + fmtPriceOrDash(pos.entry_price) + "</b></div>" +
+          positionLane(sym, pos, 0) +
           '<div class="kv"><span>Open orders</span><b>' +
             esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
         "</div>";
