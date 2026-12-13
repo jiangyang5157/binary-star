@@ -98,24 +98,8 @@ def test_direction_aliases_and_invalid():
         _calc(direction="sideways", entry=100, sl=90, risk_usdt=1)
 
 
-def test_rr_targets_backcalculation_long():
-    r = _calc(direction="LONG", entry=100, sl=90, risk_usdt=2)
-    t = {x["rr"]: x["tp"] for x in r["rr_targets"]}
-    assert t[1.0] == pytest.approx(110)
-    assert t[1.5] == pytest.approx(115)
-    assert t[2.0] == pytest.approx(120)
-    assert t[3.0] == pytest.approx(130)
-
-
-def test_rr_targets_backcalculation_short():
-    r = _calc(direction="SHORT", entry=100, sl=110, risk_usdt=2)
-    t = {x["rr"]: x["tp"] for x in r["rr_targets"]}
-    assert t[1.0] == pytest.approx(90)
-    assert t[2.0] == pytest.approx(80)
-
-
 def test_pct_and_usdt_paths_agree():
-    a = _calc(entry=100, sl=90, equity=500, risk_pct=0.005)
-    b = _calc(entry=100, sl=90, risk_usdt=2.5)
+    a = _calc(entry=100, sl=90, equity=1000, risk_pct=0.01)
+    b = _calc(entry=100, sl=90, risk_usdt=10)
     assert a["max_loss"] == pytest.approx(b["max_loss"])
     assert a["qty"] == pytest.approx(b["qty"])

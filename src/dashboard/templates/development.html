@@ -77,11 +77,19 @@
           </span>
         </label>
         <label class="bt-field">
-          <span class="bt-label" data-i18n="qty.risk_usdt">Risk (USDT)</span>
+          <span class="bt-label" data-i18n="qty.balance">Account Balance</span>
+          <span class="input-group">
+            <input type="text" inputmode="decimal" class="input-group-field" id="qty-balance"
+                   value="1000" autocomplete="off" oninput="sanitizeNum(this)">
+            <span class="input-group-suffix">USDT</span>
+          </span>
+        </label>
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.risk_pct">Risk</span>
           <span class="input-group">
             <input type="text" inputmode="decimal" class="input-group-field" id="qty-risk"
-                   value="10" autocomplete="off" oninput="sanitizeNum(this)">
-            <span class="input-group-suffix">USDT</span>
+                   value="1" autocomplete="off" oninput="sanitizeNum(this)">
+            <span class="input-group-suffix">%</span>
           </span>
         </label>
         <div>
@@ -989,8 +997,6 @@
       const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
       const money = n => (n == null || !isFinite(n)) ? '—'
         : '$' + Number(n).toLocaleString(undefined, { maximumFractionDigits: 4 });
-      const price = v => (v == null || !isFinite(v)) ? '—'
-        : Number(v).toLocaleString(undefined, { maximumFractionDigits: 6 });
       const box = document.getElementById('qty-result');
       const readNum = id => {
         const raw = (document.getElementById(id).value || '').trim();
@@ -1004,6 +1010,7 @@
       const sl = readNum('qty-sl');
       const tp = readNum('qty-tp');
       const risk = readNum('qty-risk');
+      const balance = readNum('qty-balance');
 
       if (entry == null || sl == null || risk == null)
         return fail(t('qty.err_required', 'Entry, Stop Loss and Risk are required.'));
@@ -1013,13 +1020,15 @@
         return fail(t('qty.err_same', 'Entry and Stop Loss cannot be equal.'));
       if (tp != null && (isNaN(tp) || tp <= 0))
         return fail(t('qty.err_tp', 'Target must be a positive number (or leave it empty).'));
+      if (balance == null || isNaN(balance) || balance <= 0)
+        return fail(t('qty.err_balance', 'Account balance must be a positive number.'));
 
       const resp = await fetch(apiUrl('/api/tools/qty'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           direction: qtyDir, entry: entry, sl: sl, tp: tp,
-          risk_usdt: risk,
+          equity: balance, risk_pct: risk / 100,
         }),
       }).catch(() => null);
       if (!resp) return fail(t('qty.err_network', 'Network error.'));
@@ -1031,21 +1040,10 @@
 
       let html = '<div class="qty-results">';
       html += cell(t('qty.qty', 'Quantity'), '<b>' + esc(data.qty) + '</b>');
-      html += cell(t('qty.notional', 'Notional'), money(data.notional));
-      html += cell(t('qty.max_loss', 'Risk'), money(data.max_loss));
-      html += cell(t('qty.sl_delta', 'SL Distance'),
-        data.sl_delta.toFixed(2) + ' (' + data.sl_delta_pct.toFixed(2) + '%)');
+      html += cell(t('qty.max_loss', 'Risk'),
+        money(data.max_loss) + (data.risk_pct != null ? ' · ' + (data.risk_pct * 100).toFixed(2) + '%' : ''));
       if (data.rr != null) html += cell(t('qty.rr', 'Reward/Risk'), data.rr.toFixed(2));
-      if (data.leverage != null) html += cell(t('qty.leverage', 'Leverage'), data.leverage.toFixed(2) + 'x');
       html += '</div>';
-
-      if (data.rr_targets && data.rr_targets.length) {
-        html += '<div class="qty-targets"><span class="qty-k">' + esc(t('qty.rr_targets', 'TP targets')) + '</span>';
-        html += data.rr_targets.map(function (x) {
-          return '<span class="qty-chip">' + x.rr + 'R → ' + price(x.tp) + '</span>';
-        }).join('');
-        html += '</div>';
-      }
       if (data.notes && data.notes.length) {
         html += '<div class="qty-warn">' + data.notes.map(n => esc(n)).join('<br>') + '</div>';
       }

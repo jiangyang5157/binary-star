@@ -15,8 +15,6 @@ router = APIRouter(prefix="/api/tools", tags=["Tools"])
 
 # Pure-math display precision when no exchange symbol is supplied.
 _DISPLAY_PRECISION = 6
-# R-multiples for the "target back-calculation" result row.
-_RR_TARGETS = (1.0, 1.5, 2.0, 3.0)
 
 
 class QtyRequest(BaseModel):
@@ -124,13 +122,6 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
     reward = abs(req.tp - req.entry) if req.tp is not None else None
     rr = (reward / sl_delta) if (reward is not None and sl_delta > 0) else None
 
-    # Back-calculate target prices for standard R multiples (direction-aware).
-    sign = 1.0 if direction == "LONG" else -1.0
-    rr_targets = [
-        {"rr": r, "tp": round(req.entry + sign * r * sl_delta, 8)}
-        for r in _RR_TARGETS
-    ]
-
     notes: list[str] = []
     if min_qty and qty == min_qty > raw_qty:
         notes.append(
@@ -153,7 +144,6 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
         "fee_per_unit": eff_delta - sl_delta,
         "effective_delta": eff_delta,
         "rr": rr,
-        "rr_targets": rr_targets,
         "symbol": symbol,
         "symbol_configured": configured,
         "precision_qty": precision,
