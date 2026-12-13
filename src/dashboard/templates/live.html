@@ -11,7 +11,6 @@
   <script src="/static/i18n.js"></script>
   <script src="/static/dashboard-utils.js"></script>
   <script src="/static/session-progress.js"></script>
-  {% from "_macros.html" import permission_gated with context %}
 </head>
 
 <body class="dark">
@@ -38,8 +37,6 @@
 
     <!-- ═══════ Sniper ═══════ -->
     <div class="run-panels">
-
-      {% call permission_gated("run_sniper", permissions) %}
       <!-- Sniper -->
       <section class="card run-panel">
         <div class="section-header">
@@ -101,12 +98,9 @@
         <div id="sniper-signal-cards" class="signal-cards" style="display:none"></div>
         <div id="sniper-progress-container"></div>
       </section>
-      {% endcall %}
-
     </div>
 
     <!-- ═══════ Active Sessions Table ═══════ -->
-    {% if "view_active_sessions" in permissions %}
     <section class="card">
       <div class="section-header">
         <h2 data-i18n="section.active_sessions"></h2>
@@ -143,7 +137,6 @@
       </div>
       <div class="card-footer"><span id="active-count"></span></div>
     </section>
-    {% endif %}
 
   </main>
 
@@ -172,7 +165,7 @@
     })();
 
     // Restore sniper form values from localStorage (survives hard refresh)
-    // Guarded: sniper panel may not be rendered if user lacks 'run_sniper' permission.
+    // Guarded: sniper panel may be absent.
     (function restoreSniperForm() {
       var symEl = document.getElementById('sniper-symbol');
       var capEl = document.getElementById('sniper-cap');
@@ -228,7 +221,7 @@
         var modeGroup = document.getElementById('sniper-trade-mode-group');
         var capEl = document.getElementById('sniper-cap');
         var riskEl = document.getElementById('sniper-risk');
-        // If elements absent (no permission), skip daemon status polling entirely
+        // If elements are absent, skip daemon status polling entirely
         if (!symEl || !modeGroup || !capEl) return;
 
         const resp = await fetch(apiUrl('/api/sniper/status'));
@@ -1133,7 +1126,6 @@
       return 'row-critical';
     }
 
-    {% if "view_active_sessions" in permissions %}
     async function loadActive() {
       const tbody = document.getElementById('active-body');
       const countEl = document.getElementById('active-count');
@@ -1222,7 +1214,6 @@
     }
 
     loadActive();
-    {% endif %}
   </script>
 </body>
 

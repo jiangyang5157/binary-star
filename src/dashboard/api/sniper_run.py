@@ -21,7 +21,6 @@ from src.dashboard.api._utils import _resolve_data_root, _is_pid_alive
 router = APIRouter(prefix="/api/sniper")
 
 
-from src.dashboard.auth import require_permission
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 STATUS_FILENAME = ".sniper_state.json"
@@ -81,8 +80,7 @@ def _write_sniper_status(data_root: str, updates: dict) -> None:
 
 
 @router.post("/start")
-def sniper_start(req: SniperStartRequest, data_root: str = Query(""),
-                 _=Depends(require_permission("run_sniper"))):
+def sniper_start(req: SniperStartRequest, data_root: str = Query("")):
     """Start the Sniper daemon for the given symbol prefix(es)."""
     from src.utils.symbol_utils import resolve_symbols
 
@@ -163,8 +161,7 @@ def sniper_start(req: SniperStartRequest, data_root: str = Query(""),
 
 
 @router.post("/stop")
-def sniper_stop(data_root: str = Query(""),
-                _=Depends(require_permission("run_sniper"))):
+def sniper_stop(data_root: str = Query("")):
     """Stop the running Sniper daemon."""
     data_root = _resolve_data_root(data_root)
 

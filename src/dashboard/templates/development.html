@@ -11,7 +11,6 @@
   <script src="/static/i18n.js"></script>
   <script src="/static/dashboard-utils.js"></script>
   <script src="/static/session-progress.js"></script>
-  {% from "_macros.html" import permission_gated with context %}
 </head>
 
 <body class="dark">
@@ -93,7 +92,6 @@
 
 
     <!-- ═══════ New Session ═══════ -->
-    {% call permission_gated("run_new_session", permissions) %}
     <section class="card run-panel">
       <div class="section-header">
         <h2 data-i18n="section.new_session">New Session</h2>
@@ -111,10 +109,7 @@
       </div>
       <div id="run-progress-container"></div>
     </section>
-    {% endcall %}
-
     <!-- ═══════ Backtest ═══════ -->
-    {% call permission_gated("run_backtest", permissions) %}
     <section class="card backtest-card">
       <div class="section-header">
         <h2 data-i18n="section.backtest">Backtest</h2>
@@ -195,8 +190,6 @@
         <div class="bt-sample-body" id="bt-sample-body"></div>
       </div>
     </section>
-    {% endcall %}
-
   </main>
 
   <script>
@@ -402,7 +395,7 @@
         const data = await resp.json();
         if (data.running) {
           const symbolInput = document.getElementById('symbol-prefix');
-          if (!symbolInput) return;  // permission-gated: element not rendered
+          if (!symbolInput) return;  // element may be absent
           const rawSymbol = data.symbol || '';
           symbolInput.value = rawSymbol.replace(new RegExp(QUOTE + '$', 'i'), '');
           updateSessionRunUI('running');

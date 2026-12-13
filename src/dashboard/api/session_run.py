@@ -28,7 +28,6 @@ router = APIRouter(prefix="/api/session")
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 
 
-from src.dashboard.auth import require_permission
 
 # ── Models ──────────────────────────────────────────────────────────────
 
@@ -43,8 +42,7 @@ log = logging.getLogger("SessionRunAPI")
 # ── Endpoints ───────────────────────────────────────────────────────────
 
 @router.post("/run")
-def trigger_run(req: RunRequest, data_root: str = Query(""),
-                _=Depends(require_permission("run_new_session"))):
+def trigger_run(req: RunRequest, data_root: str = Query("")):
     """Trigger a one-time session run for the given symbol prefix.
 
     Spawns ``run.py session --write_status`` as an independent subprocess so
@@ -106,8 +104,7 @@ def trigger_run(req: RunRequest, data_root: str = Query(""),
 
 
 @router.post("/stop")
-def stop_run(data_root: str = Query(""),
-             _=Depends(require_permission("run_new_session"))):
+def stop_run(data_root: str = Query("")):
     """Stop the currently running session by sending SIGTERM to its subprocess.
 
     Escalates to SIGKILL if the process does not exit within ~0.5 s, then

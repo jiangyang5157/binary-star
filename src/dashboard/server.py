@@ -158,8 +158,6 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 _jinja_env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
 
 
-# ── User permissions ─────────────────────────────────────────────────────
-from src.dashboard.auth import get_user_permissions
 
 
 def _server_data_root() -> str:
@@ -192,14 +190,12 @@ def performance():
 
 @app.get("/live", response_class=HTMLResponse, summary="Live Sessions", tags=["Pages"])
 def live_view(user: str = Query(None), data_root: str = Query("")):
-    permissions = get_user_permissions(user)
-    return render_template("live.html", permissions=permissions)
+    return render_template("live.html")
 
 
 @app.get("/development", response_class=HTMLResponse, summary="Development Dashboard", tags=["Pages"])
 def development_view(user: str = Query(None), data_root: str = Query("")):
-    permissions = get_user_permissions(user)
-    return render_template("development.html", permissions=permissions)
+    return render_template("development.html")
 
 
 @app.get("/audits/{filename}", response_class=HTMLResponse, summary="Audit Detail", tags=["Pages"])

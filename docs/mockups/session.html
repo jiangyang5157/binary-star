@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BinaryStar — Decision Detail（设计稿）</title>
+<link rel="stylesheet" href="redesign.css">
+</head>
+<body>
+
+<header class="appbar">
+  <div class="brand"><span class="brand-mark"></span>BinaryStar</div>
+  <span class="env hide-sm">data/prod</span>
+  <span class="env hide-sm">v26.12.12</span>
+  <div class="appbar-group">
+    <span class="row"><span class="dot ok"></span><span class="small">Running</span></span>
+    <span class="hdr-stat"><span class="k">Pulse</span><span class="v">2.0m</span></span>
+  </div>
+  <div class="appbar-right">
+    <span class="badge warn">OBSERVE</span>
+    <span class="hdr-stat"><span class="k">Equity</span><span class="v">$500.00</span></span>
+    <button class="icon-btn">中</button>
+    <button class="icon-btn">⌘K</button>
+  </div>
+</header>
+
+<nav class="nav">
+  <a href="overview.html">Overview</a>
+  <a href="live.html">Live</a>
+  <a href="session.html" class="active">Sessions</a>
+  <a href="#">Performance</a>
+  <a href="#">Tools</a>
+</nav>
+
+<div class="wrap">
+
+  <div class="empty" style="padding:10px 14px;text-align:left;margin-bottom:16px;border-style:solid">
+    <span class="badge gold">设计稿</span>
+    <span class="small muted">静态 mockup · 示例数据。</span>
+  </div>
+
+  <div class="row" style="margin-bottom:12px">
+    <button class="btn sm">← Sessions</button>
+    <span class="spacer"></span>
+    <button class="btn sm">原始 JSON</button>
+    <button class="btn sm">用此参数回测</button>
+  </div>
+
+  <!-- ── Header ── -->
+  <div class="card">
+    <div class="row" style="flex-wrap:wrap;gap:12px">
+      <span class="sym-name" style="font-size:18px">XAUTUSDT</span>
+      <span class="muted mono">2026-11-05 03:39:24</span>
+      <span class="badge bull">BULLISH</span>
+      <span class="badge gold">dle_mean_reversion</span>
+      <span class="badge neutral">conf 72</span>
+      <span class="verdict woke">● TRADED</span>
+      <span class="badge bull">TP HIT +1.8%</span>
+    </div>
+    <p class="small muted" style="margin-top:8px">
+      “价格回到价值区下沿且 CVD 出现吸收，结构支撑成立，按均值回归入场。”
+    </p>
+  </div>
+
+  <!-- ── Decision params ── -->
+  <div class="grid grid-4" style="margin-top:16px">
+    <div class="card tight"><div class="stat"><span class="label">Entry</span><span class="value" style="font-size:18px">3,707.5</span><span class="meta">距价 0.8 ATR</span></div></div>
+    <div class="card tight"><div class="stat"><span class="label">Take profit</span><span class="value" style="font-size:18px;color:var(--bull)">3,760.0</span><span class="meta">+1.42%</span></div></div>
+    <div class="card tight"><div class="stat"><span class="label">Stop loss</span><span class="value" style="font-size:18px;color:var(--bear)">3,690.0</span><span class="meta">−0.47%</span></div></div>
+    <div class="card tight"><div class="stat"><span class="label">Risk / Reward</span><span class="value" style="font-size:18px">2.45</span><span class="meta">预计持有 6h</span></div></div>
+  </div>
+
+  <!-- ── Pipeline trace ── -->
+  <div class="section">
+    <div class="section-head">
+      <h2>Pipeline trace</h2>
+      <span class="hint">LLM 只做分类，价格与否决由 Python 决定</span>
+    </div>
+
+    <div class="card">
+      <div class="pipe">
+
+        <div class="pipe-step ok">
+          <span class="idx">1</span>
+          <span class="name">Observer</span>
+          <span class="detail">
+            POC 3,690 · VAH 3,730 · VAL 3,660 · ATR 1.61 · regime RANGING
+          </span>
+          <span class="state" style="color:var(--bull)">OK</span>
+        </div>
+
+        <div class="pipe-step ok">
+          <span class="idx">2</span>
+          <span class="name">Classifier</span>
+          <span class="detail">
+            <span class="mono">BULLISH · dle_mean_reversion</span> · 1 次 LLM 调用（JSON 模式，无工具）
+          </span>
+          <span class="state" style="color:var(--bull)">OK</span>
+        </div>
+
+        <div class="pipe-step ok">
+          <span class="idx">3</span>
+          <span class="name">Geometry</span>
+          <span class="detail">
+            anchor 3,690 → entry 3,707.5（0.8 ATR）· SL 3,690 − 1.0 ATR buffer · TP 对侧边界 3,760
+          </span>
+          <span class="state" style="color:var(--bull)">OK</span>
+        </div>
+
+        <div class="pipe-step ok">
+          <span class="idx">4</span>
+          <span class="name">Veto chain</span>
+          <span class="detail">
+            V1 DATA ✅ · V2 GEOM ✅ · V3 FLOW ✅ · V4 STRUCT ✅ · V5 ENERGY ✅（模板-体制匹配通过）
+          </span>
+          <span class="state" style="color:var(--bull)">PASS</span>
+        </div>
+
+        <div class="pipe-step ok">
+          <span class="idx">5</span>
+          <span class="name">Math check</span>
+          <span class="detail">
+            VERIFIED · RR 2.45 ≥ 1.0 · entry 距价 0.8 ATR ≤ 1.2 · SL 有结构遮蔽
+          </span>
+          <span class="state" style="color:var(--bull)">VERIFIED</span>
+        </div>
+
+        <div class="pipe-step ok">
+          <span class="idx">6</span>
+          <span class="name">Confidence</span>
+          <span class="detail">
+            72 = RR 30 + anchor/shield 22 + data completeness 12 + temporal 8
+          </span>
+          <span class="state" style="color:var(--bull)">72</span>
+        </div>
+
+        <div class="pipe-step ok">
+          <span class="idx">7</span>
+          <span class="name">Executor</span>
+          <span class="detail">
+            OTOCO 挂单 · qty 0.144 · Guardian 保护中 · breakeven @ 1R
+          </span>
+          <span class="state" style="color:var(--bull)">FILLED</span>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Charts ── -->
+  <div class="section">
+    <div class="section-head"><h2>Charts</h2><span class="hint">叠加决策线</span></div>
+    <div class="grid grid-2">
+      <div class="card tight">
+        <div class="card-head"><h3>Macro (1h)</h3><span class="sub">POC / VAH / VAL + entry/TP/SL</span></div>
+        <div class="chart-box"><div class="chart-grid"></div></div>
+      </div>
+      <div class="card tight">
+        <div class="card-head"><h3>Micro (15m)</h3><span class="sub">触发前后的结构</span></div>
+        <div class="chart-box"><div class="chart-grid"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Outcome ── -->
+  <div class="section">
+    <div class="section-head"><h2>Outcome</h2><span class="hint">审计结果</span></div>
+    <div class="grid grid-4">
+      <div class="card tight"><div class="stat"><span class="label">Result</span><span class="value" style="font-size:16px;color:var(--bull)">TP HIT</span></div></div>
+      <div class="card tight"><div class="stat"><span class="label">MFE</span><span class="value" style="font-size:16px">1.62 ATR</span><span class="meta">efficiency 78%</span></div></div>
+      <div class="card tight"><div class="stat"><span class="label">MAE</span><span class="value" style="font-size:16px">0.41 ATR</span><span class="meta">stress low</span></div></div>
+      <div class="card tight"><div class="stat"><span class="label">Holding</span><span class="value" style="font-size:16px">5h 12m</span><span class="meta">projected 6h</span></div></div>
+    </div>
+  </div>
+
+  <!-- ── Raw JSON ── -->
+  <div class="section">
+    <details class="card">
+      <summary style="cursor:pointer;font-size:12px;color:var(--text-secondary)">
+        原始 JSON（session · observation · final_decision · metadata）
+      </summary>
+      <pre class="mono small" style="margin-top:12px;color:var(--text-muted);white-space:pre-wrap">{ "final_decision": { ... }, "debate_history": [ ... ], "observation": { ... }, "metadata": { ... } }</pre>
+    </details>
+  </div>
+
+  <div class="divider"></div>
+  <p class="small muted">BinaryStar · Dashboard redesign mockup · 2026-12-13</p>
+
+</div>
+</body>
+</html>

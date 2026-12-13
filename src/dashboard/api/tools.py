@@ -1,6 +1,6 @@
 """Public, stateless dashboard utility endpoints (calculators).
 
-These do NOT place orders and require no permission. The sizing math mirrors
+These do NOT place orders and require no authentication. The sizing math mirrors
 the live executor (``effective_entry_delta``: SL distance + round-trip fees),
 so the quantity shown is the quantity the bot would actually size.
 """

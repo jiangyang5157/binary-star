@@ -8,12 +8,6 @@ const TRANSLATIONS = {
   "nav.session": { en: "Session Detail", zh: "会话详情" },
   "nav.audit": { en: "Audit Detail", zh: "审计详情" },
 
-  // 锁横幅
-  "lock.read_only": {
-    en: "🔒 Read-only",
-    zh: "🔒 只读"
-  },
-
   // KPI
   "kpi.net_pnl": { en: "Net P&L", zh: "净盈亏" },
   "kpi.win_rate": { en: "Win Rate", zh: "胜率" },

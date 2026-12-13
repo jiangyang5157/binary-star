@@ -20,7 +20,6 @@ from pydantic import BaseModel
 router = APIRouter(prefix="/api/backtest")
 
 
-from src.dashboard.auth import require_permission
 
 log = logging.getLogger("BacktestAPI")
 
@@ -214,8 +213,7 @@ def _compute_samples(
 # ── Endpoints ───────────────────────────────────────────────────────────
 
 @router.post("/preview")
-def preview(req: BacktestPreviewRequest, data_root: str = Query(""),
-             _=Depends(require_permission("run_backtest"))):
+def preview(req: BacktestPreviewRequest, data_root: str = Query("")):
     """Start a background preview subprocess to compute sample timestamps.
 
     The subprocess writes results to .backtest_status.json.  The frontend
@@ -341,8 +339,7 @@ def preview(req: BacktestPreviewRequest, data_root: str = Query(""),
 
 
 @router.post("/run")
-def trigger_run(req: BacktestRunRequest, data_root: str = Query(""),
-                _=Depends(require_permission("run_backtest"))):
+def trigger_run(req: BacktestRunRequest, data_root: str = Query("")):
     """Start a backtest run against the pre-computed sample timestamps."""
     from src.dashboard.api.sessions import _resolve_data_root
     data_root = _resolve_data_root(data_root)
@@ -506,8 +503,7 @@ def get_status(data_root: str = Query("")):
 
 
 @router.post("/stop")
-def stop_run(data_root: str = Query(""),
-             _=Depends(require_permission("run_backtest"))):
+def stop_run(data_root: str = Query("")):
     """Stop the currently running backtest by sending SIGTERM to its subprocess.
 
     Escalates to SIGKILL if the process does not exit within ~0.5 s, then
