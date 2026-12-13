@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from src.utils.pipeline_utils import add_data_path_argument
 from src.utils.path_utils import find_project_root
 from src.utils.datetime_utils import format_timestamp_for_filename
-from src.dashboard.session_html_renderer import SessionRenderer
+from src.infrastructure.notifications.session_html_renderer import SessionRenderer
 
 
 def main():

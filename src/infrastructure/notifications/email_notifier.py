@@ -12,7 +12,7 @@ from .base_notifier import (
     EmailDispatcher
 )
 
-from src.dashboard.session_html_renderer import SessionRenderer
+from .session_html_renderer import SessionRenderer
 
 from src.utils.logger_utils import setup_logger
 logger = setup_logger(__name__)
