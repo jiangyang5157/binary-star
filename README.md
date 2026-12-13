@@ -58,6 +58,13 @@ cp .env.example .env   # add BINANCE_API_KEY, BINANCE_API_SECRET, DEEPSEEK_API_K
 
 ## Commands
 
+### Dashboard
+
+```bash
+python src/dashboard/server.py -p data/prod            # http://127.0.0.1:8080
+python src/dashboard/server.py -p data/prod --port 8080 --host 127.0.0.1
+```
+
 ### Sessions
 
 ```bash
@@ -87,6 +94,15 @@ python run.py audit -p data/prod                                  # batch audit 
 python run.py audit -f sessions/BTCUSDT_20250615.json --force -p data/prod
 python run.py evolution --symbol BTC --samples 20 -p data/prod
 python run.py patch -f proposals/proposal_20250615.json --symbol XAUT
+```
+
+### Data utilities
+
+```bash
+python scripts/clean_version_artifacts.py -p data/prod -v 26.7.13 --dry-run   # preview
+python scripts/clean_version_artifacts.py -p data/prod -v 26.7.13            # delete
+python scripts/clean_neutral_sessions.py -p data/prod --dry-run
+python scripts/archive_sessions.py -p data/prod -v 26.7.13
 ```
 
 ## Architecture notes

@@ -17,7 +17,7 @@ from src.utils.path_utils import resolve_project_root
 def main():
     """
     Strategy Exporter - Reverse Engineering Utility.
-    Extracts the original strategy session from a forensic report and restores it to the strategies folder.
+    Extracts the original strategy session from a forensic report and restores it to the sessions folder.
     """
     parser = argparse.ArgumentParser(description="Strategy Exporter - Reverse Engineering Utility")
     parser.add_argument("--file", "-f", required=True, help="Path to the forensic JSON report")

@@ -3,7 +3,7 @@
 Clean NEUTRAL Session Reports
 -----------------------------
 Delete all session reports under <data_root>/sessions/ whose final_decision.opinion
-is "NEUTRAL" — i.e. sessions where the Binary Star debate converged on no trade.
+is "NEUTRAL" — i.e. sessions where the classifier returned NEUTRAL or the veto chain suppressed the trade.
 
 Usage:
     python scripts/clean_neutral_sessions.py -p data/prod
