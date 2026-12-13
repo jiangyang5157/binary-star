@@ -403,7 +403,6 @@
       { label: "Tools", hint: "页面", run: function () { location.href = "/v2/tools"; } },
       { label: "Run", hint: "页面 · 会话/回测/审计", run: function () { location.href = "/v2/run"; } },
       { label: "刷新数据", hint: "动作", run: function () { location.reload(); } },
-      { label: "刷新 Overview", hint: "动作", run: function () { location.href = "/v2"; } },
     ];
     var filtered = commands;
     var cursor = 0;
