@@ -534,7 +534,7 @@ def events(
                             "detail": "confluence {c} / {t}".format(
                                 c=state.get("confluence_score"), t=state.get("threshold")
                             ),
-                            "href": "/v2/live",
+                            "href": "/live",
                         }
                     )
 
@@ -559,7 +559,7 @@ def events(
                 "title": "Decision — " + str(summary["opinion"]),
                 "detail": summary["verdict"]
                 + ("" if summary["confidence"] is None else " · quality " + str(round(summary["confidence"]))),
-                "href": "/v2/decisions/" + path.name,
+                "href": "/decisions/" + path.name,
             }
         )
 

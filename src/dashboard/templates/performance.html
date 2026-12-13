@@ -1,4 +1,4 @@
-{% extends "v2/base.html" %}
+{% extends "base.html" %}
 {% block title %}Performance — BinaryStar{% endblock %}
 
 {% block content %}
@@ -15,7 +15,7 @@
   <div class="chart-wrap"><svg class="chart chart-lg" id="p-equity"></svg></div>
 </section>
 
-<div class="section-head"><h2>Decision quality</h2><span class="hint">置信度 vs 单笔盈亏（仅已成交）</span></div>
+<div class="section-head"><h2>Decision quality</h2><span class="hint">置信度 vs 单笔盈亏 · 点大小 = |P&amp;L| · 空心 = 未命中 TP/SL · 点击查看决策</span></div>
 <section class="card">
   <div class="chart-wrap"><svg class="chart chart-lg" id="p-scatter"></svg></div>
   <div class="legend">
@@ -73,4 +73,4 @@
 </section>
 {% endblock %}
 
-{% block scripts %}<script src="/static/v2/performance.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/performance.js"></script>{% endblock %}

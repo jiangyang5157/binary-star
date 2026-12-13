@@ -182,15 +182,28 @@
     filled.forEach(function (t) {
       var cx = x(t.confidence || 0);
       var cy = y(t.pnl_pct);
+      var kind = resultKind(t);
+      var color = resultColor(t);
+      // Bubble size shows the size of the outcome (legacy timeline semantics).
+      var r = Math.max(3, Math.min(9, 3 + Math.abs(t.pnl_pct) * 3));
       var c = el("circle", {
-        cx: cx.toFixed(1), cy: cy.toFixed(1), r: 4,
-        fill: resultColor(t), opacity: 0.85,
+        cx: cx.toFixed(1), cy: cy.toFixed(1), r: r.toFixed(1),
+        fill: kind === "other" ? "none" : color,
+        stroke: color,
+        "stroke-width": kind === "other" ? 1.5 : 0,
+        "fill-opacity": 0.85,
       });
       var title = el("title", {});
       title.textContent = (t.symbol || "") + " · " + (t.time || "").slice(0, 10) +
-        " · conf " + Math.round(t.confidence || 0) +
+        " · quality " + Math.round(t.confidence || 0) +
         " · " + t.pnl_pct + "% · " + (t.tp_sl_result || "");
       c.appendChild(title);
+      if (t.session_filename) {
+        c.style.cursor = "pointer";
+        c.addEventListener("click", function () {
+          location.href = "/decisions/" + encodeURIComponent(t.session_filename);
+        });
+      }
       svg.appendChild(c);
     });
   }
@@ -280,7 +293,7 @@
         '<td data-label="Result">' + resultBadge(t) + "</td>" +
         '<td class="num ' + pnlCls + '" data-label="P&L %">' + (pnl != null ? (pnl > 0 ? "+" : "") + pnl.toFixed(2) : "—") + "</td>" +
         '<td>' + (t.session_filename
-          ? '<a class="btn sm" href="/v2/decisions/' + encodeURIComponent(t.session_filename) + '">查看</a>'
+          ? '<a class="btn sm" href="/decisions/' + encodeURIComponent(t.session_filename) + '">查看</a>'
           : "") + "</td>" +
       "</tr>";
     }).join("");

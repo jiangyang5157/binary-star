@@ -1,6 +1,6 @@
 # Dashboard 重设计（从零）— 设计稿 v1
 
-> 状态：**v2 预览已实现**（`/v2` 六个页面：Overview / Live / Decisions / Performance / Tools / Run），旧页面仍保留、待切换。认证（共享口令）与旧 user/permission 删除均已落地。
+> 状态：**已切换完成**——v2 现为唯一 dashboard（路由无 `/v2` 前缀：`/` `/live` `/decisions` `/performance` `/tools` `/run`），v1 页面与静态资源已删除。认证（共享口令）与旧 user/permission 删除均已落地。
 > 日期：2026-12-13 · 作者：lead（AI）
 > 配套 mockup：`docs/mockups/`（静态 HTML，双击可看）
 
@@ -18,15 +18,19 @@
 
 ### 1.1 页面与路由
 
+（v1 已删除，以下为切换后的路由。）
+
 | 路由 | 模板 | 实际内容 |
 |---|---|---|
-| `/`、`/performance` | `index.html` | KPI 条（7 个）、Trade Timeline 气泡图、Trade Log 表 |
-| `/live` | `live.html` | Signal Monitor（启停 sniper + 模式/风险/上限）、Active Sessions 表 |
-| `/development` | `development.html` | 仓位计算器、New Session、Backtest |
-| `/sessions/{file}` | `session.html` | 会话详情（final_decision / 推理链 / debate 轮次 / 图表 / 元数据） |
-| `/audits/{file}` | `audit.html` | 审计结果（交易结果 / MFE / MAE / 持有 / 元数据）+ 会话详情 |
+| `/` | `overview.html` | 健康四格 + 持仓条 + Activity 流 |
+| `/live` | `live.html` | 控制条 + 每个符号一张卡（gate / sparkline / 持仓 lane / 探测器表） |
+| `/decisions` | `decisions.html` | 决策列表（筛选 + 分页） |
+| `/decisions/{file}` | `decision.html` | 决策详情（Pipeline trace / 图表 / 上下文） |
+| `/performance` | `performance.html` | KPI / 权益曲线 / 决策质量气泡图 / 交易表 |
+| `/tools` | `tools.html` | 仓位计算器（只读） |
+| `/run` | `run.html` | 会话 / 回测 / 审计（写操作） |
 
-导航只有 3 个：Performance / Live / Development。`sessions`、`audits` 详情页只能从表格里点进去，**没有列表页**。
+导航 6 项：Overview / Live / Decisions / Performance / Tools / Run。
 
 ### 1.2 数据源与现有 API
 
@@ -396,7 +400,7 @@ Sessions 列表（筛选 outcome=TP）→ 点行 → 详情 Pipeline trace
 
 | 阶段 | 内容 | 产出 | 风险 |
 |---|---|---|---|
-| **P0 骨架** | 新外壳（顶栏/导航/令牌/组件）、`/v2` 预览路由，旧页不动 | 可在旧系统旁并行预览 | 低 |
+| **P0 骨架** | 新外壳（侧栏/导航/令牌/组件）、`/v2` 预览路由 | 已实现 | 低 |
 | **P0b 认证** | 共享口令 `DASHBOARD_TOKEN`（HTTP Basic，单密码无账号） | 已实现 + 5 个测试 | 低 |
 | **P1 指挥中心** | Overview（health + gate board + 最近决策） | `/api/system/health`、`/api/gate/{symbol}` | 中（新端点） |
 | **P2 监控** | Live（gate 详情 + 控制 + 实时日志） | SSE 或轮询 | 中 |
@@ -405,7 +409,7 @@ Sessions 列表（筛选 outcome=TP）→ 点行 → 详情 Pipeline trace
 | **P5 工具** | Tools 合并（计算器/会话/回测）、命令面板 | — | 低 |
 | **P6 切换** | 旧页重定向到新页，删除死模板 | — | 低 |
 
-**迁移策略**：`/v2/*` 灰度 → 保留旧路由一个版本期 → 切换默认。
+**迁移策略**：已完成 `/v2/*` 灰度 → 删除 v1 页面与资源 → 路由去 `/v2` 前缀（v2 即主界面）。
 
 **按 §8 决策的增补**：P1 加 `GET /api/stream`（SSE）；P3 新增 `GET /api/sessions`；P5 把 `/development` 拆为 Tools + Run；术语文案（Decision / Review）随 P1/P3 落地。
 

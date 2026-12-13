@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 NODE = shutil.which("node")
-APP_JS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "v2" / "app.js"
+APP_JS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "app.js"
 
 HARNESS = r"""
 process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
@@ -35,7 +35,7 @@ global.document = {
   querySelectorAll() { return []; },
   addEventListener() {},
 };
-global.location = { pathname: "/v2" };
+global.location = { pathname: "/" };
 global.setInterval = () => 0;
 global.setTimeout = () => 0;
 global.EventSource = undefined;
@@ -80,7 +80,7 @@ def test_app_js_loads_and_renders_with_stub_dom(tmp_path):
     assert "loaded" in proc.stdout
 
 
-LIVE_JS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "v2" / "live.js"
+LIVE_JS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "live.js"
 
 LIVE_HARNESS = r'''const appPath = process.argv[2];
 const livePath = process.argv[3];
@@ -122,7 +122,7 @@ global.document = {
   querySelectorAll() { return []; },
   addEventListener() {},
 };
-global.location = { pathname: "/v2/live" };
+global.location = { pathname: "/live" };
 global.setInterval = () => 0;
 global.EventSource = undefined;
 

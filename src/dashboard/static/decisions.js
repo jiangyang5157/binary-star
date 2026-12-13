@@ -105,7 +105,7 @@
           '<td data-label="剧本">' + templateCell(s.template) + "</td>" +
           '<td data-label="Verdict">' + verdictBadge(s.verdict) + "</td>" +
           '<td data-label="Outcome">' + outcomeBadge(s) + "</td>" +
-          '<td><a class="btn sm" href="/v2/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
+          '<td><a class="btn sm" href="/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
         "</tr>";
       }).join("");
     }

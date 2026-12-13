@@ -13,8 +13,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from fastapi import FastAPI, Query, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response, FileResponse
+from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 from starlette.datastructures import Headers, MutableHeaders
@@ -255,9 +255,9 @@ def render_template(name: str, **kwargs) -> HTMLResponse:
     return HTMLResponse(template.render(**kwargs))
 
 
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
-def index():
-    return RedirectResponse(url="/performance")
+@app.get("/", response_class=HTMLResponse, summary="Overview", tags=["Pages"])
+def overview():
+    return render_template("overview.html")
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -266,65 +266,34 @@ async def favicon():
     return FileResponse(str(static_dir / "favicon.svg"), media_type="image/svg+xml")
 
 
-@app.get("/performance", response_class=HTMLResponse, summary="Performance Dashboard", tags=["Pages"])
-def performance():
-    return render_template("index.html")
-
-
-@app.get("/live", response_class=HTMLResponse, summary="Live Sessions", tags=["Pages"])
-def live_view(user: str = Query(None), data_root: str = Query("")):
+@app.get("/live", response_class=HTMLResponse, summary="Live", tags=["Pages"])
+def live_view():
     return render_template("live.html")
 
 
-@app.get("/development", response_class=HTMLResponse, summary="Development Dashboard", tags=["Pages"])
-def development_view(user: str = Query(None), data_root: str = Query("")):
-    return render_template("development.html")
+@app.get("/decisions", response_class=HTMLResponse, summary="Decisions", tags=["Pages"])
+def decisions_view():
+    return render_template("decisions.html")
 
 
-@app.get("/v2", response_class=HTMLResponse, summary="Dashboard v2 (preview)", tags=["Pages"])
-def dashboard_v2():
-    """Redesigned dashboard (sidebar shell). Served alongside the legacy pages."""
-    return render_template("v2/overview.html")
+@app.get("/decisions/{filename}", response_class=HTMLResponse, summary="Decision detail", tags=["Pages"])
+def decision_view(filename: str):
+    return render_template("decision.html", filename=filename)
 
 
-@app.get("/v2/live", response_class=HTMLResponse, summary="Dashboard v2 Live", tags=["Pages"])
-def dashboard_v2_live():
-    return render_template("v2/live.html")
+@app.get("/performance", response_class=HTMLResponse, summary="Performance", tags=["Pages"])
+def performance_view():
+    return render_template("performance.html")
 
 
-@app.get("/v2/decisions", response_class=HTMLResponse, summary="Dashboard v2 Decisions", tags=["Pages"])
-def dashboard_v2_decisions():
-    return render_template("v2/decisions.html")
+@app.get("/tools", response_class=HTMLResponse, summary="Tools", tags=["Pages"])
+def tools_view():
+    return render_template("tools.html")
 
 
-@app.get("/v2/decisions/{filename}", response_class=HTMLResponse, summary="Dashboard v2 Decision detail", tags=["Pages"])
-def dashboard_v2_decision(filename: str):
-    return render_template("v2/decision.html", filename=filename)
-
-
-@app.get("/v2/performance", response_class=HTMLResponse, summary="Dashboard v2 Performance", tags=["Pages"])
-def dashboard_v2_performance():
-    return render_template("v2/performance.html")
-
-
-@app.get("/v2/tools", response_class=HTMLResponse, summary="Dashboard v2 Tools", tags=["Pages"])
-def dashboard_v2_tools():
-    return render_template("v2/tools.html")
-
-
-@app.get("/v2/run", response_class=HTMLResponse, summary="Dashboard v2 Run", tags=["Pages"])
-def dashboard_v2_run():
-    return render_template("v2/run.html")
-
-
-@app.get("/audits/{filename}", response_class=HTMLResponse, summary="Audit Detail", tags=["Pages"])
-def audit_view(filename: str):
-    return render_template("audit.html")
-
-
-@app.get("/sessions/{filename}", response_class=HTMLResponse, summary="Session Detail", tags=["Pages"])
-def session_view(filename: str):
-    return render_template("session.html")
+@app.get("/run", response_class=HTMLResponse, summary="Run", tags=["Pages"])
+def run_view():
+    return render_template("run.html")
 
 
 def main():

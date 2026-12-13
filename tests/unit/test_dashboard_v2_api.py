@@ -11,7 +11,7 @@ def _client():
 
 
 def test_v2_page_renders():
-    resp = _client().get("/v2")
+    resp = _client().get("/")
     assert resp.status_code == 200
     body = resp.text
     assert "Activity" in body
@@ -79,7 +79,7 @@ def test_session_verdict_mapping(tmp_path):
 
 
 def test_live_page_renders():
-    resp = _client().get("/v2/live")
+    resp = _client().get("/live")
     assert resp.status_code == 200
     assert 'id="live-symbols"' in resp.text
 
@@ -102,7 +102,7 @@ def test_sse_stream_emits_state_event():
 
 
 def test_decisions_page_renders():
-    resp = _client().get("/v2/decisions")
+    resp = _client().get("/decisions")
     assert resp.status_code == 200
     assert 'id="d-body"' in resp.text
 
@@ -155,15 +155,15 @@ def test_decision_detail_trace(tmp_path):
 
 
 def test_performance_page_renders():
-    resp = _client().get("/v2/performance")
+    resp = _client().get("/performance")
     assert resp.status_code == 200
     assert 'id="p-equity"' in resp.text
 
 
 def test_tools_and_run_pages_render():
     c = _client()
-    assert c.get("/v2/tools").status_code == 200
-    assert c.get("/v2/run").status_code == 200
+    assert c.get("/tools").status_code == 200
+    assert c.get("/run").status_code == 200
 
 
 def test_events_shape():

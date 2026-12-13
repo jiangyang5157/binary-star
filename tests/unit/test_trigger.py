@@ -749,16 +749,6 @@ class TestSelfReviewRegressions:
         assert SIGNAL_SOURCES['liquidation_hunt'] == 'liquidity'
         assert SIGNAL_SOURCES['boundary_test'] == 'structure'
 
-    def test_ui_strip_is_re_sorted_by_source(self):
-        """Block order from the daemon interleaves sources (cvd_divergence sits
-        between two flow detectors), so grouping needs a stable re-sort applied
-        by both the render and the update path."""
-        from pathlib import Path as _P
-        tpl = _P("src/dashboard/templates/live.html").read_text()
-        assert 'function _orderedSignals(' in tpl
-        assert tpl.count('_orderedSignals(sd)') >= 2, \
-            "render and update must use the same ordering"
-
 class TestDiagnosticIsTheEvidenceChannel:
     """`sources=N[...]` in the SIGNAL DIAG line is the *only* place the
     source-breadth verdict is recorded: the shadow mode that used to duplicate
@@ -842,67 +832,6 @@ class TestSourceCountIsDefinedOnce:
                  mk('cvd_absorption', Direction.BULLISH)]
         assert independent_sources(stack, Direction.BULLISH) == ['flow']
 
-
-
-class TestUiSourceCountAgreesWithTheGate:
-    """The panel must not re-derive the source count with different rules.
-
-    The backend computes it once (`independent_sources`, dominant direction
-    only).  An earlier UI fallback used `direction !== 'NEUTRAL'`, i.e. it
-    unioned both directions and reported 2 sources where the gate saw 1 — the
-    same defect the backend had, left alive on the display path.
-    """
-
-    def _tpl(self):
-        from pathlib import Path
-        return Path("src/dashboard/templates/live.html").read_text()
-
-    def test_panel_prefers_the_backend_value(self):
-        tpl = self._tpl()
-        assert "var names = sd.sources;" in tpl
-        assert "if (names && names.length) return names;" in tpl
-
-    def test_fallback_filters_on_the_dominant_direction(self):
-        tpl = self._tpl()
-        assert "g.direction === sd.direction" in tpl
-        # the exact predicate, not the prose in the comment above it
-        assert "g.direction !== 'NEUTRAL'" not in tpl, \
-            "the union-of-both-directions fallback is back"
-
-    def test_no_permanent_label_beside_the_strip(self):
-        """The aggregate lives in the hover tooltip instead.  A permanent label
-        was always-on chrome for information the strip already encodes (blocks
-        sorted by source, a gap per source change) and that hover can state
-        explicitly."""
-        tpl = self._tpl()
-        assert "signal-strip-sources" not in tpl
-        assert "function _sourceBadge(" not in tpl
-        assert "function _shouldShowSourceBadge(" not in tpl
-
-    def test_tooltip_states_signal_and_source_counts(self):
-        tpl = self._tpl()
-        assert "function _sourceSummary(" in tpl
-        assert "signals from " in tpl
-        assert "activeSignals + ' signals from '" in tpl
-        # only when it can disambiguate: one signal is already unambiguous
-        assert "if (activeSignals < 2) return '';" in tpl
-        # and it must be documented as a display rule, not the gate's config
-        assert "NOT gate.min_sources_non_trend" in tpl
-        # both the render and the update path must carry it
-        assert tpl.count("_sourceSummary(sd)") >= 2
-
-    def test_helper_functions_are_not_duplicated(self):
-        """A bad range edit once duplicated the whole helper block; later
-        definitions win silently, so only a count catches it."""
-        tpl = self._tpl()
-        for fn in ("function _esc(", "function _activeSources(", "function _orderedSignals("):
-            assert tpl.count(fn) == 1, f"{fn} defined {tpl.count(fn)} times"
-
-    def test_api_forwards_the_source_fields(self):
-        from pathlib import Path
-        api = Path("src/dashboard/api/sniper_run.py").read_text()
-        assert '"sources": entry.get("sources", [])' in api
-        assert "sources_active" not in api, "redundant with len(sources); no consumer"
 
 
 class TestSignalCfgHonoursFalsyValues:

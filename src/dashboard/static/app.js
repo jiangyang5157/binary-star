@@ -161,7 +161,7 @@
             " · TP " + money(pos.tp_price) + " · SL " + money(pos.sl_price) + "</span>" +
         "</span>";
       }).join("") + "</div>" +
-      '<a class="btn sm" href="/v2/live">Live →</a>' +
+      '<a class="btn sm" href="/live">Live →</a>' +
     "</div>";
   }
 
@@ -289,8 +289,8 @@
     var path = location.pathname.replace(/\/$/, "");
     document.querySelectorAll("#v2-nav a").forEach(function (a) {
       var target = a.getAttribute("data-nav");
-      var match = target === "/v2"
-        ? path === target
+      var match = target === "/"
+        ? path === ""
         : (path === target || path.indexOf(target + "/") === 0);
       if (match) a.classList.add("active");
     });

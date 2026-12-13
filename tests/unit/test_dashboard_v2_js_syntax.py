@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 NODE = shutil.which("node")
-V2_JS = sorted((Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "v2").glob("*.js"))
+V2_JS = sorted((Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static").glob("*.js"))
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="node not installed")
 
