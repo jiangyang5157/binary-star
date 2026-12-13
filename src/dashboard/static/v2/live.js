@@ -1,4 +1,4 @@
-/* BinaryStar dashboard v2 — Live page (gate detail + control). */
+/* BinaryStar dashboard v2 — Live: every symbol at once (no switching). */
 (function () {
   "use strict";
 
@@ -10,22 +10,15 @@
   var money = U.money || function (v) { return v == null ? "—" : "$" + v; };
   var getJSON = BS.getJSON;
   var parseDate = U.parseDate || function (v) { return new Date(v); };
-
   var SOURCE_DESC = BS.sourceDesc || {};
-  var selected = sessionStorage.getItem("v2-live-symbol") || null;
-  var PULSE_WINDOW = 60;   // chart window: last N pulses (~2h at a 2m cadence)
+
+  var PULSE_WINDOW = 60;   // sparkline window: last N pulses
 
   var gateState = null;
   var healthState = null;
   var pulseSeries = {};
   var busy = false;
   var notice = "";
-
-  function currentSymbol() {
-    var list = (gateState && gateState.symbols) || [];
-    if (!selected && list.length) selected = list[0].symbol;
-    return list.filter(function (s) { return s.symbol === selected; })[0] || null;
-  }
 
   function verdictOf(sym) {
     if (!sym) return { cls: "sleeping", text: "NO DATA" };
@@ -53,46 +46,146 @@
     return "flat";
   }
 
-  function symbolSeg() {
-    var list = (gateState && gateState.symbols) || [];
-    return '<div class="seg seg-sm" id="live-symbol-seg">' + list.map(function (s) {
-      return '<button data-sym="' + esc(s.symbol) + '"' +
-        (s.symbol === selected ? ' class="on"' : "") + ">" + esc(s.symbol) +
-        (hasPosition(s) ? '<span class="seg-dot" title="有持仓"></span>' : "") + "</button>";
-    }).join("") + "</div>";
-  }
-
-  function bindSymbolSeg(box) {
-    var seg = box.querySelector("#live-symbol-seg");
-    if (!seg) return;
-    Array.prototype.forEach.call(seg.querySelectorAll("button"), function (b) {
-      b.onclick = function () {
-        selected = b.getAttribute("data-sym");
-        sessionStorage.setItem("v2-live-symbol", selected);
-        renderGateDetail();
-        renderPosition();
-        renderSpark();
-      };
-    });
-  }
-
-  /* ── Gate detail ────────────────────────────────────── */
-  function renderGateDetail() {
-    var box = document.getElementById("live-gate");
-    if (!box) return;
-    var sym = currentSymbol();
-    if (!sym) {
-      box.innerHTML = '<div class="empty">暂无脉冲数据 — sniper 未运行或尚未产生脉冲。</div>';
-      return;
+  function reasonSummary(sym) {
+    var raw = String(sym.gate_reason || "");
+    var short = raw;
+    var m;
+    if (raw.indexOf("BELOW_THRESHOLD") === 0) {
+      short = "未达阈值";
+    } else if ((m = raw.match(/MIN_ACTIVE_SIGNALS:.*requires ≥(\d+).*got (\d+)/))) {
+      short = "同向信号 " + m[2] + "/" + m[1] + " 不足";
+    } else if (raw.indexOf("MIN_ACTIVE_TREND") === 0) {
+      short = "趋势信号不足";
+    } else if (raw.indexOf("MIN_SOURCES") === 0) {
+      short = "独立来源不足";
+    } else if (raw.indexOf("DIRECTIONAL_SANITY") === 0) {
+      short = "逆势且无 CVD 确认";
+    } else if (raw.indexOf("CHAOS_SURVIVAL") === 0) {
+      short = "Chaos 行情禁止动量入场";
+    } else if (raw.indexOf("COOLDOWN") === 0) {
+      short = "冷却中";
+    } else if (raw.indexOf("gate_crashed") === 0) {
+      short = "gate 异常";
+    } else if (raw.indexOf("no evaluation") === 0) {
+      short = "本脉冲未评估";
     }
+    if (short === raw && raw.length > 46) short = raw.slice(0, 46) + "…";
+    return { short: short, full: raw };
+  }
+
+  function fmtPriceOrDash(v) {
+    return v == null || !isFinite(v) ? "—" : "$" + price(v);
+  }
+
+  function num(v) {
+    var n = Number(v);
+    return isFinite(n) && n > 0 ? n : null;
+  }
+
+  /* Price lane, modelled on the legacy dashboard's _calcPriceLane:
+     - protected: track spans SL..TP, entry/current sit inside, segment between
+       them is coloured by profit, entry hides when it falls off-screen;
+     - naked (no TP/SL orders): track spans entry..current only;
+     - pending: same geometry but amber, since nothing is filled yet. */
+  function positionLane(sym, pos, qty) {
+    var entry = num(pos.entry_price);
+    var tp = num(pos.tp_price);
+    var sl = num(pos.sl_price);
+    var cur = num(sym.price);
+    if (!entry || !cur) return "";
+
+    var isPending = qty === 0;
+    var longSide = qty > 0 || (isPending && tp && entry && tp > entry);
+    var profitable = !isPending && (longSide ? cur > entry : cur < entry);
+    var tone = isPending ? "pending" : profitable ? "ok" : "bad";
+
+    var hasRange = tp && sl && Math.abs(tp - sl) > 1e-9;
+    var lo, hi, labels = "";
+    if (hasRange) {
+      lo = longSide ? sl : tp;
+      hi = longSide ? tp : sl;
+      labels = '<span class="lane-lbl ' + (longSide ? "sl" : "tp") + '">' + price(lo) + "</span>" +
+               '<span class="lane-lbl ' + (longSide ? "tp" : "sl") + '">' + price(hi) + "</span>";
+    } else {
+      lo = Math.min(entry, cur);
+      hi = Math.max(entry, cur);
+      var pad = (hi - lo) * 0.12 || entry * 0.001 || 1;
+      lo -= pad;
+      hi += pad;
+    }
+    if (hi <= lo) return "";
+
+    function pct(v) { return ((v - lo) / (hi - lo)) * 100; }
+    function clampPct(v) { return Math.max(0, Math.min(100, pct(v))); }
+
+    var entryPct = pct(entry);
+    var curPct = clampPct(cur);
+    var entryOnScreen = entryPct >= 0 && entryPct <= 100;
+
+    var seg = "";
+    if (hasRange && entryOnScreen) {
+      var from = Math.min(entryPct, curPct);
+      var width = Math.abs(curPct - entryPct);
+      seg = '<span class="lane-seg ' + tone + '" style="left:' + from.toFixed(2) +
+            "%;width:" + width.toFixed(2) + '%"></span>';
+    }
+
+    var rText = "";
+    var rCls = "";
+    if (!isPending && entry !== sl) {
+      var risk = Math.abs(entry - sl);
+      var r = longSide ? (cur - entry) / risk : (entry - cur) / risk;
+      if (isFinite(r)) {
+        rText = (r >= 0 ? "+" : "") + r.toFixed(2) + "R";
+        rCls = r >= 0 ? "ok" : "bad";
+      }
+    }
+
+    var loLabel = "";
+    var restLabels = "";
+    if (labels) {
+      var splitAt = labels.indexOf("</span>") + "</span>".length;
+      loLabel = labels.slice(0, splitAt);
+      restLabels = labels.slice(splitAt);
+    }
+
+    return '<div class="lane-row">' +
+      loLabel +
+      '<div class="lane">' +
+        '<div class="lane-track"></div>' +
+        seg +
+        (entryOnScreen
+          ? '<span class="lane-dot entry" style="left:' + entryPct.toFixed(2) + '%" title="Entry ' +
+            price(entry) + '"></span>'
+          : "") +
+        '<span class="lane-dot cur ' + tone + '" style="left:' + curPct.toFixed(2) +
+          '%" title="Price ' + price(cur) + '"></span>' +
+      "</div>" +
+      restLabels +
+      (rText ? '<span class="lane-r ' + rCls + '">' + rText + "</span>" : "") +
+    "</div>";
+  }
+
+
+  /* ── Per-symbol card ─────────────────────────────────── */
+  function gateCardHtml(sym) {
     var v = verdictOf(sym);
-    var reason = { summary: reasonSummary(sym) };
+    var reason = reasonSummary(sym);
     var conf = sym.confluence_score;
     var thr = sym.threshold;
     var confPct = Math.max(0, Math.min(100, (Number(conf) || 0) * 100));
     var thrPct = Math.max(0, Math.min(100, (Number(thr) || 0) * 100));
     var active = {};
     (sym.sources || []).forEach(function (s) { active[s] = true; });
+
+    var sourceList = (gateState && gateState.all_sources && gateState.all_sources.length)
+      ? gateState.all_sources
+      : Object.keys(SOURCE_DESC);
+    var chips = sourceList.map(function (src) {
+      var desc = SOURCE_DESC[src] ? " — " + SOURCE_DESC[src] : "";
+      return '<span class="chip' + (active[src] ? " on" : "") + '" title="' +
+        esc(src + desc) + '">' + esc(src) + "</span>";
+    }).join("");
 
     var signals = (sym.signals || []).map(function (sig) {
       var dirCls = sig.direction === "BULLISH" ? "bull" : sig.direction === "BEARISH" ? "bear" : "neutral";
@@ -107,26 +200,19 @@
         "</tr>";
     }).join("");
 
-    var sourceList = (gateState && gateState.all_sources && gateState.all_sources.length)
-      ? gateState.all_sources
-      : Object.keys(SOURCE_DESC);
-    var chips = sourceList.map(function (src) {
-      var desc = SOURCE_DESC[src] ? " — " + SOURCE_DESC[src] : "";
-      return '<span class="chip' + (active[src] ? " on" : "") + '" title="' +
-        esc(src + desc) + '">' + esc(src) + "</span>";
-    }).join("");
-
     var cooldown = "";
     if (sym.cooldown_active && sym.cooldown_remaining_seconds != null) {
       cooldown = " · cooldown " + duration(sym.cooldown_remaining_seconds);
     }
 
-    box.innerHTML =
+    var dirCls = sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral";
+
+    return '<section class="card symbol-card">' +
       '<div class="card-head">' +
-        symbolSeg() +
+        '<span class="sym-name">' + esc(sym.symbol) + "</span>" +
         '<span class="sym-price">$' + price(sym.price) + "</span>" +
         (sym.atr != null ? '<span class="small muted">ATR ' + price(sym.atr) + "</span>" : "") +
-        (sym.direction ? '<span class="badge ' + (sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral") + '">' + esc(sym.direction) + "</span>" : "") +
+        (sym.direction ? '<span class="badge ' + dirCls + '">' + esc(sym.direction) + "</span>" : "") +
         (sym.regime ? '<span class="sym-regime">' + esc(String(sym.regime).toUpperCase()) + "</span>" : "") +
       "</div>" +
       '<div class="meter-wrap" title="confluence ' +
@@ -138,38 +224,78 @@
           '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
         "</div>" +
       "</div>" +
-      '<div class="sparkline"><svg id="live-spark"></svg></div>' +
+      '<div class="sparkline"><svg id="spark-' + esc(sym.symbol) + '"></svg></div>' +
       '<div class="row gate-verdict-row">' +
         '<span class="gate-state ' + v.cls + '"><span class="gate-dot"></span>' + v.text + "</span>" +
-        '<span class="gate-reason" title="' + esc(reason.summary.full) + '">' +
-          esc(reason.summary.short) + cooldown + "</span>" +
+        '<span class="gate-reason" title="' + esc(reason.full) + '">' +
+          esc(reason.short) + cooldown + "</span>" +
       "</div>" +
       '<div class="chips">' + chips + "</div>" +
+      positionSection(sym) +
       '<div class="divider"></div>' +
       '<table class="table"><thead><tr>' +
         "<th>Detector</th><th>Source</th><th>Direction</th>" +
         '<th class="num">Strength</th><th>State</th></tr></thead><tbody>' +
         (signals || '<tr><td colspan="5" class="muted">no signals</td></tr>') +
-      "</tbody></table>";
-    renderSpark();
-    bindSymbolSeg(box);
+      "</tbody></table>" +
+    "</section>";
   }
 
-  /* ── Pulse history ──────────────────────────────────── */
+  function positionSection(sym) {
+    var kind = positionKind(sym);
+    if (kind === "flat") return "";
+    var pos = sym.position || {};
+
+    if (kind === "pending") {
+      return '<div class="pos-in-card">' +
+        '<div class="kv"><span><span class="badge warn">PENDING</span></span>' +
+          '<b class="mono">limit @ ' + fmtPriceOrDash(pos.entry_price) + "</b></div>" +
+        positionLane(sym, pos, 0) +
+        '<div class="kv"><span>Open orders</span><b>' +
+          esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
+      "</div>";
+    }
+
+    var qty = Number(pos.net_qty || 0);
+    var sideCls = qty > 0 ? "bull" : "bear";
+    return '<div class="pos-in-card">' +
+      '<div class="kv"><span><span class="badge ' + sideCls + '">' +
+        (qty > 0 ? "LONG" : "SHORT") + "</span></span>" +
+        '<b class="mono">' + Math.abs(qty) + "</b></div>" +
+      positionLane(sym, pos, qty) +
+      '<div class="kv"><span>Entry / TP / SL</span><b>' +
+        fmtPriceOrDash(pos.entry_price) + " / " + fmtPriceOrDash(pos.tp_price) +
+        " / " + fmtPriceOrDash(pos.sl_price) + "</b></div>" +
+      '<div class="kv"><span>Protective orders</span><b>' +
+        esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
+    "</div>";
+  }
+
+  function renderSymbols() {
+    var box = document.getElementById("live-symbols");
+    if (!box) return;
+    var list = (gateState && gateState.symbols) || [];
+    if (!list.length) {
+      box.innerHTML = '<div class="empty">暂无脉冲数据 — sniper 未运行或尚未产生脉冲。</div>';
+      return;
+    }
+    box.innerHTML = list.map(gateCardHtml).join("");
+    renderAllSparks();
+  }
+
+  /* ── Pulse sparkline (one per symbol card) ───────────── */
   function svgEl(name, attrs) {
     var node = document.createElementNS("http://www.w3.org/2000/svg", name);
     Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
     return node;
   }
 
-  /* Confluence over the last PULSE_WINDOW pulses, on the same 0–1 scale as
-     the meter above it. */
-  function renderSpark() {
-    var svg = document.getElementById("live-spark");
+  function renderSpark(sym) {
+    var svg = document.getElementById("spark-" + sym.symbol);
     if (!svg) return;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
-    var series = (pulseSeries && pulseSeries[selected]) || [];
+    var series = (pulseSeries && pulseSeries[sym.symbol]) || [];
     var w = Math.max(160, Math.round(svg.clientWidth || (svg.parentElement && svg.parentElement.clientWidth) || 600));
     var h = 44;
     svg.setAttribute("viewBox", "0 0 " + w + " " + h);
@@ -190,7 +316,6 @@
     function x(i) { return (i / (tail.length - 1)) * w; }
     function y(v) { return h - Math.max(0, Math.min(1, Number(v) || 0)) * h; }
 
-    // threshold line (same gold as the meter's tick)
     svg.appendChild(svgEl("line", {
       x1: 0, x2: w, y1: y(thr).toFixed(1), y2: y(thr).toFixed(1),
       stroke: "#d4a348", "stroke-opacity": "0.55", "stroke-dasharray": "4 4",
@@ -204,14 +329,18 @@
     }));
   }
 
+  function renderAllSparks() {
+    var list = (gateState && gateState.symbols) || [];
+    list.forEach(renderSpark);
+  }
+
   function loadPulse() {
     getJSON("/api/v2/pulse-history?limit=" + PULSE_WINDOW).then(function (d) {
       pulseSeries = d.series || {};
-      renderSpark();
+      renderAllSparks();
     }).catch(function () {});
   }
 
-  /* ── Control ────────────────────────────────────────── */
   function symbolChoices() {
     var configured = (healthState && healthState.supported_symbols) || [];
     if (!configured.length) return '<span class="small muted">—</span>';
@@ -422,189 +551,14 @@
       });
   }
 
-  /* ── Position card ──────────────────────────────────── */
-  function reasonSummary(sym) {
-    var raw = String(sym.gate_reason || "");
-    var short = raw;
-    var m;
-    if (raw.indexOf("BELOW_THRESHOLD") === 0) {
-      short = "未达阈值";
-    } else if ((m = raw.match(/MIN_ACTIVE_SIGNALS:.*requires ≥(\d+).*got (\d+)/))) {
-      short = "同向信号 " + m[2] + "/" + m[1] + " 不足";
-    } else if (raw.indexOf("MIN_ACTIVE_TREND") === 0) {
-      short = "趋势信号不足";
-    } else if (raw.indexOf("MIN_SOURCES") === 0) {
-      short = "独立来源不足";
-    } else if (raw.indexOf("DIRECTIONAL_SANITY") === 0) {
-      short = "逆势且无 CVD 确认";
-    } else if (raw.indexOf("CHAOS_SURVIVAL") === 0) {
-      short = "Chaos 行情禁止动量入场";
-    } else if (raw.indexOf("COOLDOWN") === 0) {
-      short = "冷却中";
-    } else if (raw.indexOf("gate_crashed") === 0) {
-      short = "gate 异常";
-    } else if (raw.indexOf("no evaluation") === 0) {
-      short = "本脉冲未评估";
-    }
-    if (short === raw && raw.length > 46) short = raw.slice(0, 46) + "…";
-    return { short: short, full: raw };
-  }
-
-  function fmtPriceOrDash(v) {
-    return v == null || !isFinite(v) ? "—" : "$" + price(v);
-  }
-
-  function num(v) {
-    var n = Number(v);
-    return isFinite(n) && n > 0 ? n : null;
-  }
-
-  /* Price lane, modelled on the legacy dashboard's _calcPriceLane:
-     - protected: track spans SL..TP, entry/current sit inside, segment between
-       them is coloured by profit, entry hides when it falls off-screen;
-     - naked (no TP/SL orders): track spans entry..current only;
-     - pending: same geometry but amber, since nothing is filled yet. */
-  function positionLane(sym, pos, qty) {
-    var entry = num(pos.entry_price);
-    var tp = num(pos.tp_price);
-    var sl = num(pos.sl_price);
-    var cur = num(sym.price);
-    if (!entry || !cur) return "";
-
-    var isPending = qty === 0;
-    var longSide = qty > 0 || (isPending && tp && entry && tp > entry);
-    var profitable = !isPending && (longSide ? cur > entry : cur < entry);
-    var tone = isPending ? "pending" : profitable ? "ok" : "bad";
-
-    var hasRange = tp && sl && Math.abs(tp - sl) > 1e-9;
-    var lo, hi, labels = "";
-    if (hasRange) {
-      lo = longSide ? sl : tp;
-      hi = longSide ? tp : sl;
-      labels = '<span class="lane-lbl ' + (longSide ? "sl" : "tp") + '">' + price(lo) + "</span>" +
-               '<span class="lane-lbl ' + (longSide ? "tp" : "sl") + '">' + price(hi) + "</span>";
-    } else {
-      lo = Math.min(entry, cur);
-      hi = Math.max(entry, cur);
-      var pad = (hi - lo) * 0.12 || entry * 0.001 || 1;
-      lo -= pad;
-      hi += pad;
-    }
-    if (hi <= lo) return "";
-
-    function pct(v) { return ((v - lo) / (hi - lo)) * 100; }
-    function clampPct(v) { return Math.max(0, Math.min(100, pct(v))); }
-
-    var entryPct = pct(entry);
-    var curPct = clampPct(cur);
-    var entryOnScreen = entryPct >= 0 && entryPct <= 100;
-
-    var seg = "";
-    if (hasRange && entryOnScreen) {
-      var from = Math.min(entryPct, curPct);
-      var width = Math.abs(curPct - entryPct);
-      seg = '<span class="lane-seg ' + tone + '" style="left:' + from.toFixed(2) +
-            "%;width:" + width.toFixed(2) + '%"></span>';
-    }
-
-    var rText = "";
-    var rCls = "";
-    if (!isPending && entry !== sl) {
-      var risk = Math.abs(entry - sl);
-      var r = longSide ? (cur - entry) / risk : (entry - cur) / risk;
-      if (isFinite(r)) {
-        rText = (r >= 0 ? "+" : "") + r.toFixed(2) + "R";
-        rCls = r >= 0 ? "ok" : "bad";
-      }
-    }
-
-    var loLabel = "";
-    var restLabels = "";
-    if (labels) {
-      var splitAt = labels.indexOf("</span>") + "</span>".length;
-      loLabel = labels.slice(0, splitAt);
-      restLabels = labels.slice(splitAt);
-    }
-
-    return '<div class="lane-row">' +
-      loLabel +
-      '<div class="lane">' +
-        '<div class="lane-track"></div>' +
-        seg +
-        (entryOnScreen
-          ? '<span class="lane-dot entry" style="left:' + entryPct.toFixed(2) + '%" title="Entry ' +
-            price(entry) + '"></span>'
-          : "") +
-        '<span class="lane-dot cur ' + tone + '" style="left:' + curPct.toFixed(2) +
-          '%" title="Price ' + price(cur) + '"></span>' +
-      "</div>" +
-      restLabels +
-      (rText ? '<span class="lane-r ' + rCls + '">' + rText + "</span>" : "") +
-    "</div>";
-  }
-
-  function renderPosition() {
-    var box = document.getElementById("live-position");
-    if (!box) return;
-    var list = (gateState && gateState.symbols) || [];
-    var positions = list.filter(function (s) { return positionKind(s) === "position"; });
-    var pendings = list.filter(function (s) { return positionKind(s) === "pending"; });
-
-    var badge = positions.length
-      ? '<span class="badge gold" style="margin-left:auto">' + positions.length + " open</span>"
-      : (pendings.length
-        ? '<span class="badge warn" style="margin-left:auto">FLAT · ' + pendings.length + " pending</span>"
-        : '<span class="badge neutral" style="margin-left:auto">FLAT</span>');
-    var head = '<div class="card-head"><h3>Open positions</h3>' + badge + "</div>";
-
-    if (!positions.length && !pendings.length) {
-      box.innerHTML = head + '<div class="small muted">无持仓，无挂单。</div>';
-      return;
-    }
-
-    var html = positions.map(function (sym) {
-      var pos = sym.position || {};
-      var qty = Number(pos.net_qty || 0);
-      var sideCls = qty > 0 ? "bull" : "bear";
-      return '<div class="pos-block">' +
-        '<div class="kv"><span><b class="mono">' + esc(sym.symbol) + "</b> " +
-          '<span class="badge ' + sideCls + '">' + (qty > 0 ? "LONG" : "SHORT") + "</span></span>" +
-          '<b class="mono">' + Math.abs(qty) + "</b></div>" +
-        positionLane(sym, pos, qty) +
-        '<div class="kv"><span>Entry / TP / SL</span><b>' +
-          fmtPriceOrDash(pos.entry_price) + " / " + fmtPriceOrDash(pos.tp_price) +
-          " / " + fmtPriceOrDash(pos.sl_price) + "</b></div>" +
-        '<div class="kv"><span>Protective orders</span><b>' +
-          esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
-      "</div>";
-    }).join("");
-
-    if (pendings.length) {
-      html += '<div class="pos-group">Pending orders</div>' + pendings.map(function (sym) {
-        var pos = sym.position || {};
-        return '<div class="pos-block">' +
-          '<div class="kv"><span><b class="mono">' + esc(sym.symbol) + "</b> " +
-            '<span class="badge warn">PENDING</span></span>' +
-            '<b class="mono">limit @ ' + fmtPriceOrDash(pos.entry_price) + "</b></div>" +
-          positionLane(sym, pos, 0) +
-          '<div class="kv"><span>Open orders</span><b>' +
-            esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
-        "</div>";
-      }).join("");
-    }
-
-    box.innerHTML = head + html;
-  }
 
   /* ── State wiring ───────────────────────────────────── */
   function onState(state) {
     gateState = state.gate || gateState;
     healthState = state.health || healthState;
-    if (!selected) {
-      var list = (gateState && gateState.symbols) || [];
-      if (list.length) selected = list[0].symbol;
-    }
-    renderGateDetail(); renderPosition(); renderControl(); updateControlStats();
+    renderSymbols();
+    renderControl();
+    updateControlStats();
   }
 
   if (BS.onState) BS.onState(onState);

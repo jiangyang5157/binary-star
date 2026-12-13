@@ -81,7 +81,7 @@ def test_session_verdict_mapping(tmp_path):
 def test_live_page_renders():
     resp = _client().get("/v2/live")
     assert resp.status_code == 200
-    assert 'id="live-gate"' in resp.text
+    assert 'id="live-symbols"' in resp.text
 
 
 def test_gate_symbols_carry_atr_field():

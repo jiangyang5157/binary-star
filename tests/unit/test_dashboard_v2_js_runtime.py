@@ -104,8 +104,12 @@ function makeEl(id) {
     get() { return this._html; },
     set(v) {
       this._html = v;
-      // Replacing the gate card's HTML recreates the sparkline SVG in the browser.
-      if (this.id === "live-gate") elements["live-spark"] = makeEl("live-spark");
+      // Rebuilding the symbol cards recreates their sparkline SVGs in the browser.
+      if (this.id === "live-symbols") {
+        Object.keys(elements).forEach(function (k) {
+          if (k.indexOf("spark-") === 0) delete elements[k];
+        });
+      }
     },
   });
   return el;
@@ -147,7 +151,7 @@ require(appPath);
 require(livePath);
 
 setTimeout(() => {
-  const spark = elements["live-spark"];
+  const spark = elements["spark-XAUTUSDT"];
   if (!spark || spark.children.length === 0) {
     console.error("sparkline was not drawn after the gate card rendered");
     process.exit(1);

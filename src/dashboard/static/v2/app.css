@@ -435,15 +435,7 @@ select.input:focus {
 /* Filter bar inside a single card section */
 .filters-bar { padding: var(--sp-4); border-bottom: 1px solid var(--border-subtle); }
 
-/* Live: position rows + tab marker for symbols with exposure */
-.pos-block { padding: 6px 0; border-bottom: 1px solid rgba(35, 48, 67, 0.6); }
-.pos-block:last-child { border-bottom: 0; padding-bottom: 0; }
 
-.pos-group {
-  margin: 10px 0 4px;
-  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--text-muted);
-}
 
 /* Tools: fill the width but keep the form from stretching edge to edge. */
 .calc-grid {
@@ -489,12 +481,15 @@ select.input:focus {
   border: 1px solid rgba(226, 87, 76, 0.4);
 }
 
-/* Compact segmented control (Live symbol switch, inline) */
-.seg-sm { width: auto; }
-.seg-sm button { padding: 6px 12px; font-size: 11px; }
-.seg-dot {
-  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--gold); margin-left: 6px; vertical-align: middle;
+/* Live: one card per symbol, side by side when there is room */
+.symbol-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+  gap: var(--sp-4);
+  align-items: start;
+}
+@media (max-width: 980px) {
+  .symbol-cards { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Overview: open-position strip (only visible when exposed) */
@@ -567,3 +562,6 @@ select.input:focus {
 .lane-r { font: 600 10px/1 var(--font-mono); }
 .lane-r.ok { color: var(--bull); }
 .lane-r.bad { color: var(--bear); }
+
+/* Position block inside a symbol card */
+.pos-in-card { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border-subtle); }
