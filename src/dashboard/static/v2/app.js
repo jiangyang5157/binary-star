@@ -49,13 +49,6 @@
     });
   }
 
-  function setText(id, text, cls) {
-    var el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = text;
-    if (cls !== undefined) el.className = "value " + cls;
-  }
-
   /* ── Health ─────────────────────────────────────────── */
   function renderHealth(h) {
     var daemon = h.daemon || {};
@@ -63,10 +56,6 @@
     var running = !!daemon.running;
     var interval = pulse.interval_minutes || 2;
     var age = pulse.age_seconds;
-
-    // topbar
-    setText("v2-mode", running ? (daemon.trade_enabled ? "TRADE" : "OBSERVE") : "STOPPED");
-    setText("v2-pulse", age == null ? "—" : duration(age) + " ago");
 
     // sidebar foot
     var footDaemon = document.getElementById("v2-foot-daemon");

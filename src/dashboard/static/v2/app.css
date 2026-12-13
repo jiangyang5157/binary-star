@@ -104,16 +104,15 @@ a { color: var(--info); text-decoration: none; }
 }
 .main-col { min-width: 0; display: flex; flex-direction: column; }
 .topbar {
+  /* Desktop: no status bar — the sidebar already carries state. Mobile: burger. */
+  display: none;
   position: sticky; top: 0; z-index: 40;
-  display: flex; align-items: center; gap: var(--sp-4);
+  align-items: center; gap: var(--sp-4);
   height: 52px; padding: 0 var(--sp-5);
   background: rgba(19, 26, 36, 0.92); backdrop-filter: blur(6px);
   border-bottom: 1px solid var(--border-subtle);
 }
 .topbar .spacer { flex: 1; }
-.hdr-stat { display: flex; flex-direction: column; line-height: 1.15; }
-.hdr-stat .k { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
-.hdr-stat .v { font: 500 12px/1.2 var(--font-mono); color: var(--text-primary); }
 .icon-btn {
   width: 30px; height: 30px; display: grid; place-items: center;
   border: 1px solid var(--border-subtle); border-radius: var(--r-sm);
@@ -361,6 +360,7 @@ a { color: var(--info); text-decoration: none; }
 .burger { display: none; }
 .overlay { display: none; }
 @media (max-width: 900px) {
+  .topbar { display: flex; }
   .burger { display: grid; }
   .sidebar.open {
     display: flex;
@@ -406,14 +406,6 @@ a { color: var(--info); text-decoration: none; }
 /* ── Pagination ───────────────────────────────────────── */
 .pager { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--border-subtle); }
 .pager .btn[disabled] { opacity: 0.4; cursor: default; }
-
-.hdr-stat .v.ok { color: var(--bull); }
-.hdr-stat .v.bad { color: var(--bear); }
-.hdr-stat .v.warn { color: var(--warn); }
-
-@media (max-width: 640px) {
-  .hide-sm { display: none; }
-}
 
 /* ── Native selects: custom chevron with proper right padding ── */
 select.input {
