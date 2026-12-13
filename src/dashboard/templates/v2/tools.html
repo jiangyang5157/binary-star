@@ -3,33 +3,34 @@
 
 {% block content %}
 
-<div class="grid grid-2">
-  <section class="card">
-    <div class="card-head"><h3>Position size</h3><span class="small muted" style="margin-left:auto">与执行器同一套数学</span></div>
-    <div class="field"><span class="lbl">Direction</span>
-      <div class="seg" id="q-direction">
-        <button data-dir="LONG" class="on">Long</button>
-        <button data-dir="SHORT">Short</button>
-      </div>
-    </div>
-    <div class="grid grid-2" style="gap:var(--sp-3)">
-      <div class="field"><span class="lbl">Entry</span><input class="input" id="q-entry" value=""></div>
-      <div class="field"><span class="lbl">Stop loss</span><input class="input" id="q-sl" value=""></div>
-      <div class="field"><span class="lbl">Take profit (optional)</span><input class="input" id="q-tp" value=""></div>
-    </div>
-    <div class="field"><span class="lbl">Risk (USDT)</span><input class="input" id="q-risk" value=""></div>
-    <p class="small muted" style="margin:-4px 0 10px">纯数学计算：不依赖交易对，不连接交易所。</p>
-    <div class="row" style="margin-top:4px">
-      <button class="btn primary" id="q-calc">Calculate</button>
-      <span class="small muted" id="q-notice"></span>
-    </div>
-  </section>
-
-  <section class="card">
-    <div class="card-head"><h3>Result</h3></div>
-    <div id="q-result"><div class="empty">输入参数后点击 Calculate。</div></div>
-  </section>
+<div class="section-head">
+  <h2>Position size</h2>
+  <span class="hint">纯数学计算：不依赖交易对，不连接交易所</span>
 </div>
+
+<section class="card" style="max-width:720px">
+  <div class="field"><span class="lbl">Direction</span>
+    <div class="seg" id="q-direction">
+      <button data-dir="LONG" class="on">Long</button>
+      <button data-dir="SHORT">Short</button>
+    </div>
+  </div>
+  <div class="grid grid-2" style="gap:var(--sp-3)">
+    <div class="field"><span class="lbl">Entry</span><input class="input" id="q-entry" value=""></div>
+    <div class="field"><span class="lbl">Stop loss</span><input class="input" id="q-sl" value=""></div>
+    <div class="field"><span class="lbl">Take profit (optional)</span><input class="input" id="q-tp" value=""></div>
+    <div class="field"><span class="lbl">Risk (USDT)</span><input class="input" id="q-risk" value=""></div>
+  </div>
+  <div class="row">
+    <button class="btn primary" id="q-calc">Calculate</button>
+    <span class="small muted" id="q-notice"></span>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="card-head"><h3>Result</h3></div>
+  <div id="q-result"><div class="empty">输入参数后点击 Calculate。</div></div>
+</section>
 
 {% endblock %}
 
