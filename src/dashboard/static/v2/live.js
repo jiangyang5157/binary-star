@@ -228,6 +228,23 @@
   var controlRisk = "1";
   var controlCap = "500";
 
+  function ctlStat(label, value) {
+    return '<span class="ctl-kv"><span class="k">' + esc(label) + "</span>" +
+      '<span class="v">' + value + "</span></span>";
+  }
+
+  function updateControlStats() {
+    if (!healthState) return;
+    var d = healthState.daemon || {};
+    var p = healthState.pulse || {};
+    var up = document.getElementById("ctl-uptime");
+    if (up) up.textContent = duration(d.uptime_seconds);
+    var pulse = document.getElementById("ctl-pulse");
+    if (pulse) {
+      pulse.textContent = p.age_seconds != null ? duration(p.age_seconds) + " ago" : "—";
+    }
+  }
+
   function setNotice(msg) {
     notice = msg || "";
     var el = document.getElementById("ctl-notice");
@@ -256,19 +273,23 @@
     if (sig === controlSig) return;
     controlSig = sig;
 
+    var pulse = (healthState && healthState.pulse) || {};
     if (running) {
       box.innerHTML =
-        '<div class="card-head"><h3>Sniper control</h3>' +
-          '<span class="badge bull" style="margin-left:auto">RUNNING</span></div>' +
-        '<div class="kv"><span>Symbols</span><b>' + esc((daemon.symbols || []).join(", ")) + "</b></div>" +
-        '<div class="kv"><span>Mode</span><b>' + (daemon.trade_enabled ? "TRADE" : "OBSERVE") + "</b></div>" +
-        '<div class="kv"><span>Risk</span><b>' + (daemon.risk_per_trade != null ? (daemon.risk_per_trade * 100).toFixed(2) + "%" : "—") + "</b></div>" +
-        (daemon.trade_enabled && daemon.balance != null
-          ? '<div class="kv"><span>Cap</span><b>' + money(daemon.balance) + "</b></div>"
-          : "") +
-        '<div class="kv"><span>Uptime</span><b>' + duration(daemon.uptime_seconds) + "</b></div>" +
-        '<div class="row" style="margin-top:12px">' +
-          '<button class="btn danger" id="sniper-stop">⏹ Stop sniper</button>' +
+        '<div class="ctl-strip">' +
+          '<span class="badge bull">RUNNING</span>' +
+          ctlStat("Symbols", esc((daemon.symbols || []).join(" · "))) +
+          ctlStat("Mode", daemon.trade_enabled ? "TRADE" : "OBSERVE") +
+          ctlStat("Risk", daemon.risk_per_trade != null ? (daemon.risk_per_trade * 100).toFixed(2) + "%" : "—") +
+          (daemon.trade_enabled && daemon.balance != null
+            ? ctlStat("Cap", money(daemon.balance))
+            : "") +
+          ctlStat("Uptime", '<span id="ctl-uptime">' + duration(daemon.uptime_seconds) + "</span>") +
+          ctlStat("Pulse", '<span id="ctl-pulse">' +
+            (pulse.age_seconds != null ? duration(pulse.age_seconds) + " ago" : "—") + "</span>") +
+          ctlStat("Interval", (pulse.interval_minutes || 2) + "m") +
+          '<span class="spacer"></span>' +
+          '<button class="btn danger" id="sniper-stop">⏹ Stop</button>' +
         "</div>" +
         '<div class="notice" id="ctl-notice" style="display:none"></div>';
       var stopBtn = document.getElementById("sniper-stop");
@@ -279,23 +300,26 @@
     }
 
     box.innerHTML =
-      '<div class="card-head"><h3>Sniper control</h3>' +
-        '<span class="badge neutral" style="margin-left:auto">STOPPED</span></div>' +
-      '<div class="field"><span class="lbl">Symbols（一个 daemon 可同时盯多个）</span>' +
-        '<div class="chk-group" id="ctl-symbols">' + symbolChoices() + "</div></div>" +
-      '<div class="field"><span class="lbl">Mode</span>' +
-        '<div class="seg" id="ctl-mode">' +
-          '<button data-mode="observe"' + (controlMode === "observe" ? ' class="on"' : "") + ">Observe</button>" +
-          '<button data-mode="trade"' + (controlMode === "trade" ? ' class="on"' : "") + ">Trade</button>" +
-        "</div></div>" +
-      '<div class="field"><span class="lbl">Risk %</span>' +
-        '<input class="input" id="ctl-risk" value="' + esc(controlRisk) + '"></div>' +
-      '<div class="field"><span class="lbl">Cap USDT (optional)</span>' +
-        '<input class="input" id="ctl-cap" value="' + esc(controlCap) + '"></div>' +
-      '<div class="row" style="margin-top:12px">' +
-        '<button class="btn primary" id="sniper-start">▶ Start sniper</button>' +
+      '<div class="ctl-strip">' +
+        '<span class="badge neutral">STOPPED</span>' +
+        '<span class="spacer"></span>' +
+        '<span class="small muted">切换模式会重启 daemon；有持仓时 Guardian 继续保护。</span>' +
       "</div>" +
-      '<p class="small muted" style="margin-top:8px">切换模式会重启 daemon；有持仓时 Guardian 继续保护。</p>' +
+      '<div class="filters" style="margin-top:12px">' +
+        '<div class="field tight grow"><span class="lbl">Symbols</span>' +
+          '<div class="chk-group" id="ctl-symbols">' + symbolChoices() + "</div></div>" +
+        '<div class="field tight"><span class="lbl">Mode</span>' +
+          '<div class="seg" id="ctl-mode">' +
+            '<button data-mode="observe"' + (controlMode === "observe" ? ' class="on"' : "") + ">Observe</button>" +
+            '<button data-mode="trade"' + (controlMode === "trade" ? ' class="on"' : "") + ">Trade</button>" +
+          "</div></div>" +
+        '<div class="field tight" style="min-width:90px"><span class="lbl">Risk %</span>' +
+          '<input class="input" id="ctl-risk" value="' + esc(controlRisk) + '"></div>' +
+        '<div class="field tight" style="min-width:110px"><span class="lbl">Cap USDT</span>' +
+          '<input class="input" id="ctl-cap" value="' + esc(controlCap) + '"></div>' +
+        '<div class="field tight"><span class="lbl">&nbsp;</span>' +
+          '<button class="btn primary" id="sniper-start">▶ Start sniper</button></div>' +
+      "</div>" +
       '<div class="notice" id="ctl-notice" style="display:none"></div>';
 
     Array.prototype.forEach.call(box.querySelectorAll("#ctl-mode button"), function (b) {
@@ -432,20 +456,6 @@
     box.innerHTML = head + html;
   }
 
-  /* ── Health card ────────────────────────────────────── */
-  function renderHealthCard() {
-    var box = document.getElementById("live-health");
-    if (!box || !healthState) return;
-    var d = healthState.daemon || {};
-    var p = healthState.pulse || {};
-    box.innerHTML =
-      '<div class="card-head"><h3>Health</h3></div>' +
-      '<div class="kv"><span>Daemon</span><b>' + (d.running ? "RUNNING" : "STOPPED") + "</b></div>" +
-      '<div class="kv"><span>Uptime</span><b>' + duration(d.uptime_seconds) + "</b></div>" +
-      '<div class="kv"><span>Pulse age</span><b>' + (p.age_seconds != null ? duration(p.age_seconds) + " ago" : "—") + "</b></div>" +
-      '<div class="kv"><span>Interval</span><b>' + (p.interval_minutes != null ? p.interval_minutes + "m" : "—") + "</b></div>";
-  }
-
   /* ── State wiring ───────────────────────────────────── */
   function onState(state) {
     gateState = state.gate || gateState;
@@ -454,7 +464,7 @@
       var list = (gateState && gateState.symbols) || [];
       if (list.length) selected = list[0].symbol;
     }
-    renderTabs(); renderGateDetail(); renderPosition(); renderControl(); renderHealthCard();
+    renderTabs(); renderGateDetail(); renderPosition(); renderControl(); updateControlStats();
   }
 
   if (BS.onState) BS.onState(onState);
