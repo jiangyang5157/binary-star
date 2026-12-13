@@ -204,18 +204,69 @@
     return '<span class="badge neutral">' + esc(t.tp_sl_result || "—") + "</span>";
   }
 
-  function renderTrades() {
-    var symbol = document.getElementById("t-symbol").value;
-    var rows = trades.filter(function (t) { return !symbol || t.symbol === symbol; });
-    var body = document.getElementById("t-body");
-    var count = document.getElementById("t-count");
-    if (count) count.textContent = rows.length + " 条";
+  var tradePage = 0;
+  var tradeLimit = 50;
 
+  function tradeKind(t) {
+    if (!t.is_filled) return "UNFILLED";
+    var r = String(t.tp_sl_result || "").toUpperCase();
+    if (r.indexOf("TP") === 0) return "TP";
+    if (r.indexOf("SL") === 0) return "SL";
+    return "NEITHER";
+  }
+
+  function filteredTrades() {
+    var sym = document.getElementById("t-symbol").value;
+    var res = document.getElementById("t-result").value;
+    var dir = document.getElementById("t-dir").value;
+    var q = (document.getElementById("t-search").value || "").trim().toLowerCase();
+    return trades.filter(function (t) {
+      if (sym && t.symbol !== sym) return false;
+      if (res && tradeKind(t) !== res) return false;
+      if (dir && String(t.opinion || "").toUpperCase() !== dir) return false;
+      if (q) {
+        var hay = [t.symbol, t.session_filename, t.tp_sl_result].join(" ").toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderTradePager(total) {
+    var box = document.getElementById("t-pager");
+    if (!box) return;
+    var first = total ? tradePage * tradeLimit + 1 : 0;
+    var last = Math.min(total, (tradePage + 1) * tradeLimit);
+    box.innerHTML =
+      '<button class="btn sm" id="t-prev"' + (tradePage === 0 ? " disabled" : "") + ">← 上一页</button>" +
+      '<span class="small muted">' + first + "–" + last + " / " + total + " · 第 " + (tradePage + 1) + " 页</span>" +
+      '<button class="btn sm" id="t-next"' +
+        ((tradePage + 1) * tradeLimit >= total ? " disabled" : "") + ">下一页 →</button>";
+    var prev = document.getElementById("t-prev");
+    var next = document.getElementById("t-next");
+    if (prev) prev.onclick = function () { if (tradePage > 0) { tradePage -= 1; renderTrades(); } };
+    if (next) next.onclick = function () {
+      if ((tradePage + 1) * tradeLimit < total) { tradePage += 1; renderTrades(); }
+    };
+  }
+
+  function renderTrades() {
+    var rows = filteredTrades();
+    var count = document.getElementById("t-count");
+    if (count) count.textContent = rows.length + " / " + trades.length + " 条";
+
+    var body = document.getElementById("t-body");
     if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="7" class="muted">暂无交易记录。</td></tr>';
+      body.innerHTML = '<tr><td colspan="7" class="muted">没有匹配的交易记录。</td></tr>';
+      renderTradePager(0);
       return;
     }
-    body.innerHTML = rows.slice(0, 50).map(function (t) {
+
+    var startIdx = tradePage * tradeLimit;
+    if (startIdx >= rows.length) { tradePage = 0; startIdx = 0; }
+    var pageRows = rows.slice(startIdx, startIdx + tradeLimit);
+
+    body.innerHTML = pageRows.map(function (t) {
       var pnl = t.pnl_pct;
       var pnlCls = pnl == null ? "" : pnl >= 0 ? "ok" : "bad";
       return "<tr>" +
@@ -230,6 +281,7 @@
           : "") + "</td>" +
       "</tr>";
     }).join("");
+    renderTradePager(rows.length);
   }
 
   function fmtTime(iso) {
@@ -276,8 +328,23 @@
     renderTrades();
   }).catch(function () {});
 
-  var symSel = document.getElementById("t-symbol");
-  if (symSel) symSel.addEventListener("change", renderTrades);
+  ["t-symbol", "t-result", "t-dir", "t-search"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener(el.tagName === "INPUT" ? "input" : "change", function () {
+      tradePage = 0;
+      renderTrades();
+    });
+  });
+
+  var limitSel = document.getElementById("t-limit");
+  if (limitSel) {
+    limitSel.addEventListener("change", function () {
+      tradeLimit = parseInt(limitSel.value, 10) || 50;
+      tradePage = 0;
+      renderTrades();
+    });
+  }
 
   var resizeTimer = null;
   window.addEventListener("resize", function () {
