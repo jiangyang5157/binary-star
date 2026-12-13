@@ -31,9 +31,14 @@
     var box = document.getElementById("s-status");
     if (st.running) {
       var p = st.progress || {};
+      var elapsed = st.elapsed_seconds != null ? st.elapsed_seconds : p.elapsed_seconds;
       box.innerHTML = '<div class="kv"><span>Status</span><b>运行中</b></div>' +
+        '<div class="kv"><span>Symbol</span><b>' + esc(st.symbol || "—") + "</b></div>" +
         '<div class="kv"><span>Stage</span><b>' + esc(p.stage_label || p.status || "—") + "</b></div>" +
-        '<div class="kv"><span>Elapsed</span><b>' + duration(p.elapsed_seconds) + "</b></div>";
+        '<div class="kv"><span>Elapsed</span><b>' + duration(elapsed) + "</b></div>" +
+        (elapsed != null && elapsed > 180
+          ? '<div class="notice">已运行超过 3 分钟，可能卡住；可点 Stop 终止（10 分钟会自动超时）。</div>'
+          : "");
       return;
     }
     if (st.last_run) {

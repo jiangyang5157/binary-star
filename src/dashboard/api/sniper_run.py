@@ -93,6 +93,16 @@ def sniper_start(req: SniperStartRequest, data_root: str = Query("")):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+    from src.config.symbol_resolver import list_configured_symbols
+
+    supported = list_configured_symbols()
+    unknown = [sym for sym in symbols if sym not in supported]
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown symbol(s): {', '.join(unknown)}. Supported: {', '.join(supported)}",
+        )
+
     # Singleton check
     status = _read_sniper_status(data_root)
     if status and status.get("running"):

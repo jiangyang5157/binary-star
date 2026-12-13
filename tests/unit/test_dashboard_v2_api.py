@@ -202,3 +202,15 @@ def test_sessions_pagination():
         assert second["sessions"]
         assert second["sessions"][0]["filename"] != first["sessions"][0]["filename"]
         assert second["offset"] == 5
+
+
+def test_session_run_rejects_unknown_symbol():
+    resp = _client().post("/api/session/run", json={"symbol_prefix": "asdasd"})
+    assert resp.status_code == 400
+    assert "Supported" in resp.json()["detail"]
+
+
+def test_sniper_start_rejects_unknown_symbol():
+    resp = _client().post("/api/sniper/start", json={"symbol_prefix": "asdasd"})
+    assert resp.status_code == 400
+    assert "Supported" in resp.json()["detail"]

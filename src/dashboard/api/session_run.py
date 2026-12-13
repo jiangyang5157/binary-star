@@ -19,7 +19,6 @@ from fastapi import APIRouter, Query, HTTPException, Depends
 from pydantic import BaseModel
 
 from src.utils.progress_utils import enrich_progress, elapsed_since_iso
-from src.utils.symbol_utils import get_quote_currency
 from src.utils.status_file_utils import read_status as _read_status, write_status as _write_status
 from src.dashboard.api._utils import _is_pid_alive
 
@@ -36,6 +35,9 @@ class RunRequest(BaseModel):
 
 
 log = logging.getLogger("SessionRunAPI")
+
+# A session normally takes 30-90s; beyond this it is considered hung.
+SESSION_MAX_SECONDS = 600
 
 
 
@@ -58,7 +60,20 @@ def trigger_run(req: RunRequest, data_root: str = Query("")):
     if not raw or len(raw) < 2 or not raw.isalnum():
         raise HTTPException(status_code=400, detail="Invalid symbol prefix — must be ≥2 alphanumeric characters")
 
-    symbol = raw.upper() + get_quote_currency()
+    from src.config.symbol_resolver import list_configured_symbols
+    from src.utils.symbol_utils import resolve_symbol
+
+    try:
+        symbol = resolve_symbol(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    supported = list_configured_symbols()
+    if symbol not in supported:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown symbol '{symbol}'. Supported: {', '.join(supported)}",
+        )
 
     # Singleton check — reject if a session is already running
     status = _read_status(data_root)
@@ -201,6 +216,25 @@ def get_run_status(data_root: str = Query("")):
 
         started_str = status.get("started_at", "")
         elapsed = elapsed_since_iso(started_str)
+
+        if elapsed is not None and elapsed > SESSION_MAX_SECONDS:
+            pid = status.get("pid")
+            if pid and _is_pid_alive(pid):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            message = f"Timed out after {SESSION_MAX_SECONDS // 60} minutes"
+            log.warning("Session %s %s — killing PID %s", status.get("symbol"), message, pid)
+            progress = status.get("progress")
+            last_run = {
+                "symbol": status.get("symbol", ""),
+                "result": "error",
+                "error_message": message,
+                "at": datetime.now(timezone.utc).isoformat(),
+            }
+            _write_status(data_root, {"running": False, "last_run": last_run, "progress": progress})
+            return {"running": False, "last_run": last_run, "progress": enrich_progress(progress)}
 
         progress = status.get("progress")
         if progress:
