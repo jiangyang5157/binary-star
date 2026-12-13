@@ -141,6 +141,44 @@
     </section>
     {% endcall %}
 
+    <!-- ═══════ Position Size Calculator (public tool) ═══════ -->
+    <section class="card" id="qty-calc-card">
+      <div class="section-header">
+        <h2 data-i18n="section.qty_calc">Position Size Calculator</h2>
+        <button class="btn-primary" onclick="calcQty()" data-i18n="qty.calc">Calculate</button>
+      </div>
+      <div class="bt-param-row">
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.symbol">Trading Pair</span>
+          <span class="input-group">
+            <input type="text" id="qty-symbol" class="input-group-field" maxlength="12" autocomplete="off" value="BTC">
+            <span class="input-group-suffix quote-suffix">USDT</span>
+          </span>
+        </label>
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.entry">Entry Price</span>
+          <input type="number" step="any" min="0" id="qty-entry" class="filter-input" placeholder="48000">
+        </label>
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.sl">Stop Loss</span>
+          <input type="number" step="any" min="0" id="qty-sl" class="filter-input" placeholder="47000">
+        </label>
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.tp">Take Profit (optional)</span>
+          <input type="number" step="any" min="0" id="qty-tp" class="filter-input" placeholder="50000">
+        </label>
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.equity">Equity (USDT)</span>
+          <input type="number" step="any" min="0" id="qty-equity" class="filter-input" value="1000">
+        </label>
+        <label class="bt-field">
+          <span class="bt-label" data-i18n="qty.risk">Risk (%)</span>
+          <input type="number" step="any" min="0" id="qty-risk" class="filter-input" value="0.5">
+        </label>
+      </div>
+      <div id="qty-result"></div>
+    </section>
+
   </main>
 
   <script>
@@ -916,6 +954,74 @@
         }
       } catch (e) { /* ignore */ }
     })();
+
+    // ── Position Size Calculator (public; mirrors the executor's sizing) ──
+    async function calcQty() {
+      const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      const money = n => (n == null || !isFinite(n)) ? '—'
+        : '$' + Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 });
+      const box = document.getElementById('qty-result');
+      const val = id => parseFloat(document.getElementById(id).value);
+
+      const entry = val('qty-entry');
+      const sl = val('qty-sl');
+      const tpRaw = document.getElementById('qty-tp').value.trim();
+      const tp = tpRaw ? parseFloat(tpRaw) : null;
+      const equity = val('qty-equity');
+      const riskPct = val('qty-risk');
+      const symbol = (document.getElementById('qty-symbol').value || '').trim();
+
+      if (!isFinite(entry) || !isFinite(sl) || entry <= 0 || sl <= 0) {
+        box.innerHTML = '<div class="qty-error">' + esc(t('qty.err_prices', 'Entry and Stop Loss must be positive numbers.')) + '</div>';
+        return;
+      }
+      if (entry === sl) {
+        box.innerHTML = '<div class="qty-error">' + esc(t('qty.err_same', 'Entry and Stop Loss cannot be equal.')) + '</div>';
+        return;
+      }
+
+      box.innerHTML = '<div class="qty-loading">…</div>';
+      try {
+        const resp = await fetch(apiUrl('/api/tools/qty'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            symbol: symbol, entry: entry, sl: sl, tp: tp,
+            equity: equity, risk_pct: riskPct / 100,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          box.innerHTML = '<div class="qty-error">' + esc(data.detail || 'error') + '</div>';
+          return;
+        }
+        const row = (label, value) =>
+          '<div class="qty-row"><span class="qty-label">' + esc(label) +
+          '</span><span class="qty-val">' + value + '</span></div>';
+
+        let html = '<div class="qty-grid">';
+        html += row(t('qty.qty', 'Quantity'), '<b>' + esc(data.qty) + ' ' + esc(data.symbol || '') + '</b>');
+        html += row(t('qty.notional', 'Notional'), money(data.notional));
+        html += row(t('qty.max_loss', 'Max Loss'), money(data.max_loss));
+        html += row(t('qty.sl_delta', 'SL Distance'),
+          data.sl_delta.toFixed(2) + ' (' + data.sl_delta_pct.toFixed(2) + '%)');
+        if (data.rr != null) html += row(t('qty.rr', 'Reward/Risk'), data.rr.toFixed(2));
+        html += row(t('qty.leverage', 'Leverage'), data.leverage.toFixed(2) + 'x');
+        html += row(t('qty.precision', 'Qty Precision'),
+          data.precision_qty + ' dp · min ' + data.min_order_qty);
+        html += '</div>';
+
+        if (!data.symbol_configured) {
+          html += '<div class="qty-warn">' + esc(t('qty.warn_symbol', 'Symbol not configured — used default precision.')) + '</div>';
+        }
+        if (data.min_qty_forced_loss != null) {
+          html += '<div class="qty-warn">' + esc(t('qty.warn_min', 'Min order qty forces a larger loss than requested: ')) + money(data.min_qty_forced_loss) + '</div>';
+        }
+        box.innerHTML = html;
+      } catch (e) {
+        box.innerHTML = '<div class="qty-error">' + esc(String(e)) + '</div>';
+      }
+    }
   </script>
 </body>
 
