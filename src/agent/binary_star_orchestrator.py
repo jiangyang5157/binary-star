@@ -8,7 +8,7 @@ from src.analyzer.market_observer import MarketObserver, MarketObserverConfig
 from src.analyzer.math_fact_checker import MathFactChecker
 from src.analyzer.confidence_calculator import compute_confidence
 from src.agent.session_agent import SessionAgent, SessionConfig
-from src.agent.critic_config import CriticConfig
+from src.agent.bs_agent_config import BSAgentConfig
 from src.analyzer.geometry_builder import build_geometry
 from src.analyzer.veto_chain import apply_vetoes
 from src.infrastructure.ai_factory import AIFactory
@@ -52,7 +52,7 @@ class BinaryStarConfig:
     # ── Sub-configs ─────────────────────────────────────────────────
     obs_config: MarketObserverConfig
     session_config: SessionConfig
-    critic_config: CriticConfig
+    bs_agent_config: BSAgentConfig
 
     @classmethod
     def from_dicts(
@@ -99,7 +99,7 @@ class BinaryStarConfig:
         session_config = SessionConfig.from_dict(
             local_context, instruction_literal=overrides.get("session"),
         )
-        critic_config = CriticConfig.from_dict(local_context)
+        bs_agent_config = BSAgentConfig.from_dict(local_context)
 
         # Format shared instruction with constants
         shared_instruction = safe_format(
@@ -121,7 +121,7 @@ class BinaryStarConfig:
             bs_instruction_path=bs_instruction_path,
             obs_config=obs_config,
             session_config=session_config,
-            critic_config=critic_config,
+            bs_agent_config=bs_agent_config,
         )
 
 
@@ -142,7 +142,7 @@ class BinaryStarOrchestrator:
     """
     obs_config: MarketObserverConfig
     session_config: SessionConfig
-    critic_config: CriticConfig
+    bs_agent_config: BSAgentConfig
 
     def __init__(self,
                  config_dict: Dict[str, Any],
@@ -193,7 +193,7 @@ class BinaryStarOrchestrator:
         # Expose frequently-accessed values directly (backward compatibility)
         self.obs_config = bs_config.obs_config
         self.session_config = bs_config.session_config
-        self.critic_config = bs_config.critic_config
+        self.bs_agent_config = bs_config.bs_agent_config
         self.api_timeout = bs_config.api_timeout
         self.retry_count = bs_config.retry_count
         self.retry_multiplier = bs_config.retry_multiplier
@@ -263,7 +263,7 @@ class BinaryStarOrchestrator:
         self.math_checker = MathFactChecker(
             math_tools=self.math_tools,
             session_config=self.session_config,
-            critic_config=self.critic_config,
+            bs_agent_config=self.bs_agent_config,
             macro_interval=self.macro_interval,
         )
 
@@ -435,7 +435,7 @@ class BinaryStarOrchestrator:
                 plan["tactical_parameters"]["rr_ratio"] = rr_v["rr_ratio"]
         plan["confidence_score"] = compute_confidence(
             plan, observation, mfc, [],
-            self.critic_config.regime, self.critic_config.risk,
+            self.bs_agent_config.regime, self.bs_agent_config.risk,
         )
 
         critic = {
@@ -468,7 +468,7 @@ class BinaryStarOrchestrator:
             regime = metrics.get('market_regime', {})
 
             from src.utils.math_utils import build_physics_config
-            physics = build_physics_config(self.session_config, self.critic_config)
+            physics = build_physics_config(self.session_config, self.bs_agent_config)
             scalars = MathTools.get_regime_scalars(
                 trend_intensity=float(regime.get('trend_intensity', 0)),
                 volatility_intensity_index=float(dynamics.get('volatility_intensity_index', 0)),

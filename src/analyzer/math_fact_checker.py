@@ -16,11 +16,11 @@ class MathFactChecker:
     ensuring the audit loop is anchored by physical market reality.
     """
 
-    def __init__(self, math_tools: MathToolsNamespace, session_config, critic_config,
+    def __init__(self, math_tools: MathToolsNamespace, session_config, bs_agent_config,
                  macro_interval: str):
         self.math = math_tools
         self.session_config = session_config
-        self.critic_config = critic_config
+        self.bs_agent_config = bs_agent_config
         self.macro_interval = macro_interval
 
     def verify(self, plan: dict[str, Any], observation: dict[str, Any]) -> dict[str, Any]:
@@ -72,7 +72,7 @@ class MathFactChecker:
             proximity = self.math.calculate_structural_proximity(sl, atr, poc, vah, val)
 
             from src.utils.math_utils import build_physics_config
-            physics = build_physics_config(self.session_config, self.critic_config)
+            physics = build_physics_config(self.session_config, self.bs_agent_config)
             holding_time = self.math.project_holding_time(
                 current_price=float(tactical.get('current_price', 0) or 0),
                 entry=entry, take_profit=tp, atr=atr,
@@ -84,7 +84,7 @@ class MathFactChecker:
             )
 
             # Single source of truth: reuse shared regime states (do not re-derive).
-            _shared = compute_shared_regime_states(observation, self.critic_config.regime)
+            _shared = compute_shared_regime_states(observation, self.bs_agent_config.regime)
             is_trending = _shared["IS_TREND"]
 
             # Chaos-Aware Math Audit
@@ -99,7 +99,7 @@ class MathFactChecker:
                 logger.info(f"IS_CHAOS detected | RR discount={self.session_config.risk.chaos_rr_discount*100:.0f}% | min_rr={min_rr:.2f}")
 
             # Shielding check
-            buffer = self.critic_config.risk.structural_buffer_atr
+            buffer = self.bs_agent_config.risk.structural_buffer_atr
             prox_values = [v for v in proximity.values() if v is not None]
             is_shielded = (any(v < -buffer for v in prox_values) if opinion == "BULLISH"
                            else any(v > buffer for v in prox_values))
@@ -107,7 +107,7 @@ class MathFactChecker:
             compliance = {
                 "rr_is_valid": rr_results.get("rr_ratio", 0) >= min_rr,
                 "sl_is_shielded": is_shielded,
-                "atr_volatility_is_logical": atr_metrics.get("entry_to_sl_atr", 0) < self.critic_config.risk.poc_gravity_atr_distance
+                "atr_volatility_is_logical": atr_metrics.get("entry_to_sl_atr", 0) < self.bs_agent_config.risk.poc_gravity_atr_distance
             }
 
             return {

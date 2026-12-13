@@ -141,7 +141,7 @@ class TestMathEnforcement:
         checker = MathFactChecker(
             math_tools=None,
             session_config=SimpleNamespace(risk=_risk_cfg()),
-            critic_config=SimpleNamespace(regime=_regime_cfg(), risk=_risk_cfg()),
+            bs_agent_config=SimpleNamespace(regime=_regime_cfg(), risk=_risk_cfg()),
             macro_interval="1h",
         )
         result = checker.verify(plan, _observation())
