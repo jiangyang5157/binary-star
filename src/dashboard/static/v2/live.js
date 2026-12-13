@@ -13,6 +13,9 @@
 
   var SOURCES = ["flow", "size", "energy", "structure", "positioning"];
   var selected = sessionStorage.getItem("v2-live-symbol") || null;
+  var PULSE_WINDOW = 60;   // chart window: last N pulses (~2h at a 2m cadence)
+  var PULSE_ROWS = 8;      // recent-pulse table rows
+
   var gateState = null;
   var healthState = null;
   var pulseSeries = {};
@@ -127,7 +130,7 @@
       return;
     }
 
-    var tail = series.slice(-60);
+    var tail = series.slice(-PULSE_WINDOW);
     var values = tail.map(function (p) { return p.confluence_score || 0; });
     var thresholds = tail.map(function (p) { return p.threshold || 1; });
     var maxV = Math.max.apply(null, values.concat(thresholds)) || 1;
@@ -141,7 +144,7 @@
     var lastThr = thresholds[thresholds.length - 1] || 0;
     var thrY = h - (lastThr / maxV2) * h;
 
-    var rows = tail.slice(-8).reverse().map(function (p) {
+    var rows = tail.slice(-PULSE_ROWS).reverse().map(function (p) {
       return "<tr>" +
         '<td class="muted small">' + esc(formatTime(p.at)) + "</td>" +
         '<td class="num">' + (p.confluence_score != null ? Number(p.confluence_score).toFixed(2) : "—") + "</td>" +
@@ -152,7 +155,8 @@
 
     box.innerHTML =
       '<div class="card-head"><h3>Pulse history</h3>' +
-        '<span class="small muted">近 ' + tail.length + " 个脉冲 · confluence vs threshold</span></div>" +
+        '<span class="small muted">最近 ' + tail.length + " 个脉冲 · 约 " + pulseSpan() +
+        " · confluence vs threshold</span></div>" +
       '<svg class="spark" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none">' +
         '<line x1="0" y1="' + thrY.toFixed(1) + '" x2="' + w + '" y2="' + thrY.toFixed(1) +
           '" stroke="#d4a348" stroke-opacity="0.55" stroke-dasharray="4 4"/>' +
@@ -168,8 +172,14 @@
     return !d || isNaN(d.getTime()) ? "—" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
+  function pulseSpan() {
+    var interval = (healthState && healthState.pulse && healthState.pulse.interval_minutes) || 2;
+    var tail = ((pulseSeries && pulseSeries[selected]) || []).slice(-PULSE_WINDOW).length;
+    return duration(tail * interval * 60);
+  }
+
   function loadPulse() {
-    getJSON("/api/v2/pulse-history?limit=80").then(function (d) {
+    getJSON("/api/v2/pulse-history?limit=" + PULSE_WINDOW).then(function (d) {
       pulseSeries = d.series || {};
       renderPulse();
     }).catch(function () {});
