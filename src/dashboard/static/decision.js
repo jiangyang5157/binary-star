@@ -67,7 +67,13 @@
         '<span class="mono small muted">' + esc(fmtTime(d.observed_at)) + "</span>" +
         dirBadge(d.opinion) +
         (d.template ? '<span class="badge gold tpl" title="' + esc(templateTitle(d.template)) + '">' + esc(d.template) + "</span>" : "") +
-        (d.confidence != null ? '<span class="badge neutral">quality ' + Math.round(d.confidence) + "</span>" : "") +
+        (d.confidence != null
+          ? '<span class="badge neutral" title="' +
+            (d.source === "audit"
+              ? "旧会话的 LLM 置信度（0–100），不是胜率"
+              : "确定性质量分（0–100）：RR 45 + 锚点 30 + 数据完整 15 + 时间合理 10，不是胜率") +
+            '">quality ' + Math.round(d.confidence) + "</span>"
+          : "") +
         outcomeBadges +
         verdictBadge(d.verdict) +
         (d.source === "audit"

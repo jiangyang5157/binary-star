@@ -192,6 +192,7 @@
         stroke: color,
         "stroke-width": kind === "other" ? 1.5 : 0,
         "fill-opacity": 0.85,
+        "pointer-events": "all",
       });
       var title = el("title", {});
       title.textContent = (t.symbol || "") + " · " + (t.time || "").slice(0, 10) +
