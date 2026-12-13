@@ -5,7 +5,6 @@
   var BS = window.BSv2 || {};
   var U = BS.util || {};
   var esc = U.esc || function (v) { return String(v == null ? "" : v); };
-  var getJSON = BS.getJSON;
 
   var direction = "LONG";
 
@@ -77,10 +76,4 @@
     }).catch(function (e) { show("计算失败: " + e); });
   };
 
-  if (getJSON) {
-    getJSON("/api/v2/health").then(function (h) {
-      var el = document.getElementById("t-dataroot");
-      if (el) el.textContent = h.data_root || "—";
-    }).catch(function () {});
-  }
 })();
