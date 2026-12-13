@@ -124,6 +124,26 @@
   }
 
   /* ── Gate board ─────────────────────────────────────── */
+  var SOURCE_DESC = {
+    flow: "CVD momentum / absorption / large trade / vol surge",
+    divergence: "CVD divergence (price vs flow)",
+    volatility: "squeeze",
+    structure: "boundary test (VAH/VAL)",
+    liquidity: "liquidation hunt",
+    positioning: "positioning extreme (OI / long-short)",
+    cross_symbol: "leader sync",
+  };
+
+  function verdictOf(sym) {
+    if (sym.gate_result === "PASS" || sym.triggered) return { cls: "woke", text: "WOKE" };
+    if (sym.gate_result === "FAIL") return { cls: "blocked", text: "BLOCKED" };
+    if (sym.cooldown_active &&
+        String(sym.gate_reason || "").toUpperCase().indexOf("COOLDOWN") === 0) {
+      return { cls: "cooldown", text: "COOLDOWN" };
+    }
+    return { cls: "sleeping", text: "SLEEPING" };
+  }
+
   function gateRow(sym) {
     var conf = sym.confluence_score;
     var thr = sym.threshold;
