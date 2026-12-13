@@ -37,7 +37,6 @@
       kv("Qty", esc(r.qty)),
       kv("Notional", "$" + Number(r.notional || 0).toFixed(2)),
       kv("Max loss", "$" + Number(r.max_loss || 0).toFixed(2)),
-      kv("SL distance", Number(r.sl_delta || 0).toFixed(4) + " (" + Number(r.sl_delta_pct || 0).toFixed(2) + "%)"),
       kv("Fee / unit", Number(r.fee_per_unit || 0).toFixed(6)),
     ];
     if (r.rr != null) rows.push(kv("RR", Number(r.rr).toFixed(2)));
