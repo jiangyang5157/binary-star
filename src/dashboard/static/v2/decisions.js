@@ -6,6 +6,7 @@
   var U = BS.util || {};
   var esc = U.esc || function (v) { return String(v == null ? "" : v); };
   var getJSON = BS.getJSON;
+  var parseDate = U.parseDate || function (v) { return new Date(v); };
 
   var all = [];
   var page = 0;
@@ -15,8 +16,8 @@
 
   function fmtTime(iso) {
     if (!iso) return "—";
-    var d = new Date(iso.endsWith("Z") ? iso : iso + "Z");
-    return isNaN(d.getTime()) ? "—" : d.toLocaleString([], {
+    var d = parseDate(iso);
+    return !d || isNaN(d.getTime()) ? "—" : d.toLocaleString([], {
       month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
     });
   }

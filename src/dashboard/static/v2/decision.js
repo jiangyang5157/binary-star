@@ -7,6 +7,7 @@
   var esc = U.esc || function (v) { return String(v == null ? "" : v); };
   var price = U.price || function (v) { return v == null ? "—" : String(v); };
   var getJSON = BS.getJSON;
+  var parseDate = U.parseDate || function (v) { return new Date(v); };
 
   var root = document.getElementById("decision-root");
   if (!root || !getJSON) return;
@@ -16,8 +17,8 @@
   function fmtNum(v, dp) { return v == null || !isFinite(v) ? "—" : Number(v).toFixed(dp == null ? 2 : dp); }
   function fmtTime(iso) {
     if (!iso) return "—";
-    var d = new Date(iso.endsWith("Z") ? iso : iso + "Z");
-    return isNaN(d.getTime()) ? iso : d.toLocaleString([], { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    var d = parseDate(iso);
+    return !d || isNaN(d.getTime()) ? iso : d.toLocaleString([], { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
   }
   function dirBadge(opinion) {
     var cls = opinion === "BULLISH" ? "bull" : opinion === "BEARISH" ? "bear" : "neutral";

@@ -9,6 +9,7 @@
   var duration = U.duration || function (v) { return v == null ? "—" : String(v) + "s"; };
   var money = U.money || function (v) { return v == null ? "—" : "$" + v; };
   var getJSON = BS.getJSON;
+  var parseDate = U.parseDate || function (v) { return new Date(v); };
 
   var SOURCES = ["flow", "size", "energy", "structure", "positioning"];
   var selected = sessionStorage.getItem("v2-live-symbol") || null;
@@ -163,9 +164,8 @@
   }
 
   function formatTime(iso) {
-    if (!iso) return "—";
-    var d = new Date(iso.endsWith("Z") ? iso : iso + "Z");
-    return isNaN(d.getTime()) ? "—" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    var d = parseDate(iso);
+    return !d || isNaN(d.getTime()) ? "—" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
   function loadPulse() {

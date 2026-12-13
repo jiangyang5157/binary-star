@@ -4,6 +4,15 @@
 
   var POLL_MS = 5000;
 
+  function parseDate(value) {
+    if (!value) return null;
+    var str = String(value).trim();
+    if (!str) return null;
+    // Already carries a timezone (Z or +HH:MM) — parse as-is.
+    if (/[zZ]$/.test(str) || /[+-]\d{2}:\d{2}$/.test(str)) return new Date(str);
+    return new Date(str + "Z");
+  }
+
   function esc(v) {
     return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -224,9 +233,8 @@
 
   /* ── Recent decisions ───────────────────────────────── */
   function fmtTime(iso) {
-    if (!iso) return "—";
-    var d = new Date(iso.endsWith("Z") ? iso : iso + "Z");
-    if (isNaN(d.getTime())) return "—";
+    var d = parseDate(iso);
+    if (!d || isNaN(d.getTime())) return "—";
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
@@ -298,7 +306,7 @@
     },
     getState: function () { return lastState; },
     getJSON: getJSON,
-    util: { esc: esc, money: money, price: price, duration: duration },
+    util: { esc: esc, money: money, price: price, duration: duration, parseDate: parseDate },
   };
 
   function pollOnce() {
@@ -375,7 +383,7 @@
       var today = dayKey(new Date());
       var trades = (d.trades || []).filter(function (t) {
         if (!t.is_filled || t.pnl_pct == null) return false;
-        var d2 = new Date(t.time.endsWith("Z") ? t.time : t.time + "Z");
+        var d2 = parseDate(t.time);
         return !isNaN(d2.getTime()) && dayKey(d2) === today;
       });
       if (!trades.length) { el.textContent = "—"; return; }
