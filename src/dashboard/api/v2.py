@@ -189,19 +189,26 @@ def _session_summary(path: Path) -> dict[str, Any] | None:
 @router.get("/sessions")
 def sessions(
     data_root: str = Query(""),
-    limit: int = Query(10, ge=1, le=100),
+    limit: int = Query(10, ge=1, le=200),
+    offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
-    """Most recent decisions (metadata only, newest first)."""
+    """Most recent decisions (metadata only, newest first), paginated."""
     root = _resolve_data_root(data_root)
     directory = Path(root) / "sessions"
-    files = sorted(
+    all_files = sorted(
         (p for p in directory.glob("*.json") if p.is_file()),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
-    )[:limit]
-
-    items = [item for item in (_session_summary(p) for p in files) if item]
-    return {"sessions": items, "total": len(items)}
+    )
+    page = all_files[offset:offset + limit]
+    items = [item for item in (_session_summary(p) for p in page) if item]
+    return {
+        "sessions": items,
+        "total": len(all_files),
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + limit < len(all_files),
+    }
 
 
 @router.get("/pulse-history")

@@ -5,10 +5,12 @@
   var BS = window.BSv2 || {};
   var U = BS.util || {};
   var esc = U.esc || function (v) { return String(v == null ? "" : v); };
-  var price = U.price || function (v) { return v == null ? "—" : String(v); };
   var getJSON = BS.getJSON;
 
   var all = [];
+  var page = 0;
+  var limit = 50;
+  var total = 0;
 
   function fmtTime(iso) {
     if (!iso) return "—";
@@ -43,27 +45,46 @@
     });
   }
 
+  function renderPager() {
+    var box = document.getElementById("d-pager");
+    if (!box) return;
+    var first = total ? page * limit + 1 : 0;
+    var last = Math.min(total, (page + 1) * limit);
+    box.innerHTML =
+      '<button class="btn sm" id="d-prev"' + (page === 0 ? " disabled" : "") + ">← 上一页</button>" +
+      '<span class="small muted">' + first + "–" + last + " / " + total + " · 第 " + (page + 1) + " 页</span>" +
+      '<button class="btn sm" id="d-next"' + ((page + 1) * limit >= total ? " disabled" : "") + ">下一页 →</button>";
+    var prev = document.getElementById("d-prev");
+    var next = document.getElementById("d-next");
+    if (prev) prev.onclick = function () { if (page > 0) { page -= 1; load(); } };
+    if (next) next.onclick = function () { if ((page + 1) * limit < total) { page += 1; load(); } };
+  }
+
   function render() {
     var body = document.getElementById("d-body");
     var rows = current();
-    document.getElementById("d-count").textContent = rows.length + " / " + all.length + " 条";
+    var count = document.getElementById("d-count");
+    if (count) {
+      count.textContent = rows.length + " / " + all.length + " 条（本页）· 共 " + total;
+    }
 
     if (!rows.length) {
       body.innerHTML = '<tr><td colspan="8" class="muted">没有匹配的决策。</td></tr>';
-      return;
+    } else {
+      body.innerHTML = rows.map(function (s) {
+        return "<tr>" +
+          '<td class="num" data-label="Time">' + esc(fmtTime(s.observed_at)) + "</td>" +
+          '<td class="sym" data-label="Symbol">' + esc(s.symbol || "—") + "</td>" +
+          '<td data-label="Direction">' + dirBadge(s.opinion || "NEUTRAL") + "</td>" +
+          '<td class="num" data-label="Conf">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
+          '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
+          '<td class="muted" data-label="Template">' + esc(s.template || "—") + "</td>" +
+          '<td data-label="Verdict">' + verdictBadge(s.verdict) + "</td>" +
+          '<td><a class="btn sm" href="/v2/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
+        "</tr>";
+      }).join("");
     }
-    body.innerHTML = rows.map(function (s) {
-      return "<tr>" +
-        '<td class="num" data-label="Time">' + esc(fmtTime(s.observed_at)) + "</td>" +
-        '<td class="sym" data-label="Symbol">' + esc(s.symbol || "—") + "</td>" +
-        "<td data-label=\"Direction\">" + dirBadge(s.opinion || "NEUTRAL") + "</td>" +
-        '<td class="num" data-label="Conf">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
-        '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
-        '<td class="muted" data-label="Template">' + esc(s.template || "—") + "</td>" +
-        "<td data-label=\"Verdict\">" + verdictBadge(s.verdict) + "</td>" +
-        '<td><a class="btn sm" href="/v2/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
-      "</tr>";
-    }).join("");
+    renderPager();
   }
 
   function fillSymbols() {
@@ -71,6 +92,7 @@
     var seen = {};
     all.forEach(function (s) { if (s.symbol) seen[s.symbol] = true; });
     Object.keys(seen).sort().forEach(function (sym) {
+      if (sel.querySelector('option[value="' + sym + '"]')) return;
       var opt = document.createElement("option");
       opt.value = sym;
       opt.textContent = sym;
@@ -79,9 +101,11 @@
   }
 
   function load() {
-    var limit = parseInt(document.getElementById("f-limit").value, 10) || 100;
-    getJSON("/api/v2/sessions?limit=" + limit).then(function (d) {
+    limit = parseInt(document.getElementById("f-limit").value, 10) || 50;
+    var offset = page * limit;
+    getJSON("/api/v2/sessions?limit=" + limit + "&offset=" + offset).then(function (d) {
       all = d.sessions || [];
+      total = d.total || 0;
       fillSymbols();
       render();
     }).catch(function () {
@@ -90,13 +114,14 @@
     });
   }
 
-  ["f-symbol", "f-verdict", "f-direction", "f-search", "f-limit"].forEach(function (id) {
+  ["f-symbol", "f-verdict", "f-direction", "f-search"].forEach(function (id) {
     var el = document.getElementById(id);
-    if (!el) return;
-    el.addEventListener(el.tagName === "INPUT" ? "input" : "change", function () {
-      if (id === "f-limit") load(); else render();
-    });
+    if (el) el.addEventListener(el.tagName === "INPUT" ? "input" : "change", render);
   });
+  var limitSel = document.getElementById("f-limit");
+  if (limitSel) {
+    limitSel.addEventListener("change", function () { page = 0; load(); });
+  }
 
   load();
 })();

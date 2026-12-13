@@ -31,8 +31,10 @@
       <button class="icon-btn burger" id="v2-burger" title="菜单" aria-label="菜单">☰</button>
       <span class="hdr-stat"><span class="k">Mode</span><span class="v" id="v2-mode">—</span></span>
       <span class="hdr-stat"><span class="k">Pulse</span><span class="v" id="v2-pulse">—</span></span>
-      <span class="hdr-stat"><span class="k">Equity</span><span class="v" id="v2-equity">—</span></span>
+      <span class="hdr-stat hide-sm"><span class="k">Today</span><span class="v" id="v2-today">—</span></span>
+      <span class="hdr-stat hide-sm"><span class="k">Equity</span><span class="v" id="v2-equity">—</span></span>
       <span class="spacer"></span>
+      <button class="icon-btn" id="v2-cmdk-btn" title="命令面板 ⌘K">⌘K</button>
       <a class="icon-btn" href="/v2" title="Refresh">⟳</a>
     </div>
     <div class="wrap">
@@ -41,6 +43,13 @@
   </main>
 </div>
 <div class="overlay" id="v2-overlay"></div>
+
+<div class="cmdk" id="v2-cmdk" hidden>
+  <div class="cmdk-box">
+    <input class="cmdk-input" id="v2-cmdk-input" placeholder="跳转或执行…（Esc 关闭）" autocomplete="off">
+    <div class="cmdk-list" id="v2-cmdk-list"></div>
+  </div>
+</div>
 <script src="/static/v2/app.js"></script>
 {% block scripts %}{% endblock %}
 </body>

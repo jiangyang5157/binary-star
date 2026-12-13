@@ -364,7 +364,101 @@
     });
   })();
 
+  /* ── Today P&L (topbar) ─────────────────────────────── */
+  function dayKey(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function refreshToday() {
+    getJSON("/api/trades").then(function (d) {
+      var el = document.getElementById("v2-today");
+      if (!el) return;
+      var today = dayKey(new Date());
+      var trades = (d.trades || []).filter(function (t) {
+        if (!t.is_filled || t.pnl_pct == null) return false;
+        var d2 = new Date(t.time.endsWith("Z") ? t.time : t.time + "Z");
+        return !isNaN(d2.getTime()) && dayKey(d2) === today;
+      });
+      if (!trades.length) { el.textContent = "—"; return; }
+      var eq = 1;
+      trades.forEach(function (t) { eq *= 1 + t.pnl_pct / 100; });
+      var pct = (eq - 1) * 100;
+      el.textContent = (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% (" + trades.length + ")";
+      el.className = "v " + (pct >= 0 ? "ok" : "bad");
+    }).catch(function () {});
+  }
+
+  /* ── Command palette (⌘K) ───────────────────────────── */
+  (function commandPalette() {
+    var overlay = document.getElementById("v2-cmdk");
+    var input = document.getElementById("v2-cmdk-input");
+    var list = document.getElementById("v2-cmdk-list");
+    var trigger = document.getElementById("v2-cmdk-btn");
+    if (!overlay || !input || !list) return;
+
+    var commands = [
+      { label: "Overview", hint: "页面", run: function () { location.href = "/v2"; } },
+      { label: "Live", hint: "页面", run: function () { location.href = "/v2/live"; } },
+      { label: "Decisions", hint: "页面", run: function () { location.href = "/v2/decisions"; } },
+      { label: "Performance", hint: "页面", run: function () { location.href = "/v2/performance"; } },
+      { label: "Tools", hint: "页面", run: function () { location.href = "/v2/tools"; } },
+      { label: "Run", hint: "页面 · 会话/回测/审计", run: function () { location.href = "/v2/run"; } },
+      { label: "刷新数据", hint: "动作", run: function () { location.reload(); } },
+      { label: "刷新 Overview", hint: "动作", run: function () { location.href = "/v2"; } },
+    ];
+    var filtered = commands;
+    var cursor = 0;
+
+    function render() {
+      var q = (input.value || "").trim().toLowerCase();
+      filtered = commands.filter(function (c) {
+        return !q || c.label.toLowerCase().indexOf(q) !== -1 || c.hint.toLowerCase().indexOf(q) !== -1;
+      });
+      if (cursor >= filtered.length) cursor = Math.max(0, filtered.length - 1);
+      list.innerHTML = filtered.length
+        ? filtered.map(function (c, i) {
+          return '<div class="cmdk-item' + (i === cursor ? " active" : "") + '" data-i="' + i + '">' +
+            "<span>" + esc(c.label) + '</span><span class="cmdk-hint">' + esc(c.hint) + "</span></div>";
+        }).join("")
+        : '<div class="cmdk-empty">无匹配</div>';
+    }
+
+    function open() { overlay.hidden = false; input.value = ""; cursor = 0; render(); input.focus(); }
+    function close() { overlay.hidden = true; }
+    function choose(i) {
+      var c = filtered[i];
+      if (!c) return;
+      close();
+      c.run();
+    }
+
+    input.addEventListener("input", function () { cursor = 0; render(); });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") close();
+      else if (e.key === "ArrowDown") { e.preventDefault(); cursor = Math.min(filtered.length - 1, cursor + 1); render(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); cursor = Math.max(0, cursor - 1); render(); }
+      else if (e.key === "Enter") { e.preventDefault(); choose(cursor); }
+    });
+    list.addEventListener("click", function (e) {
+      var item = e.target.closest ? e.target.closest("[data-i]") : null;
+      if (item) choose(parseInt(item.getAttribute("data-i"), 10));
+    });
+    overlay.addEventListener("click", function (e) {
+      if (e.target === overlay) close();
+    });
+    document.addEventListener("keydown", function (e) {
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        if (overlay.hidden) open(); else close();
+      } else if (e.key === "Escape" && !overlay.hidden) {
+        close();
+      }
+    });
+    if (trigger) trigger.addEventListener("click", open);
+  })();
+
   startStream();
   refreshDecisions();
+  refreshToday();
   setInterval(refreshDecisions, POLL_MS * 4);
+  setInterval(refreshToday, 60000);
 })();

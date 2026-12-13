@@ -41,7 +41,8 @@ def test_sessions_shape():
     assert r.status_code == 200
     data = r.json()
     assert isinstance(data["sessions"], list)
-    assert data["total"] == len(data["sessions"])
+    assert data["total"] >= len(data["sessions"])
+    assert "has_more" in data
 
 
 def test_pulse_history_shape():
@@ -190,3 +191,14 @@ def test_legacy_audit_endpoint_still_registered():
     paths = S.app.openapi()["paths"]
     assert "/api/audits/run" in paths
     assert "/api/v2/audits/run" in paths
+
+
+def test_sessions_pagination():
+    c = _client()
+    first = c.get("/api/v2/sessions", params={"limit": 5, "offset": 0}).json()
+    assert first["offset"] == 0 and first["limit"] == 5
+    if first["total"] > 5:
+        second = c.get("/api/v2/sessions", params={"limit": 5, "offset": 5}).json()
+        assert second["sessions"]
+        assert second["sessions"][0]["filename"] != first["sessions"][0]["filename"]
+        assert second["offset"] == 5
