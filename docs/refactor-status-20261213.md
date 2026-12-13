@@ -40,10 +40,11 @@ sniper daemon
 
 ## 剩余计划（按价值排序）
 
-### 参数与策略校准（进行中）
-- ✅ 已删 `momentum`（市价追涨，84 样本 10% 胜率）——见 [strategy-calibration-20261213.md](strategy-calibration-20261213.md)。
-- 当前 4 模板：`pullback` / `dle_mean_reversion`（最优）/ `sweep_and_fade` / `hit_and_run`。
-- 待做：用 `scripts/phase1_backtest.py` 扫参数（min_rr / SL 宽度 / TP 压第一结构边界），救回 `pullback` 负期望；给 `sweep_and_fade` 加"价格刚穿刺 cluster"硬条件。
+### 参数与策略校准（已完成第一轮）
+- ✅ 已删 `momentum`（市价追涨，84 样本 10% 胜率）。
+- ✅ 45 组参数扫描：见 [param-sweep-20261213.md](param-sweep-20261213.md)。
+- 结论：收紧 `structural_buffer_atr` 1.0→0.5 是唯一显著正杠杆（dle +0.10→+0.20R）；`pullback` 所有组合负期望；`sweep_and_fade` 0% 胜率。
+- 建议（**待 operator 拍板，未动实盘配置**）：删/停用 pullback + sweep_and_fade，dle_mean_reversion 为主策略、SL 收紧。
 - 20/80 价值区替代 VP 作为 A/B 候选（Phase 3）。
 
 ### sniper gate（谨慎，不擅自改数值）
