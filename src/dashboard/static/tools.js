@@ -35,7 +35,7 @@
     var rows = [
       kv("Qty", esc(r.qty)),
       kv("Notional", "$" + Number(r.notional || 0).toFixed(2)),
-      kv("Max loss", "$" + Number(r.max_loss || 0).toFixed(2)),
+      kv("Max loss", '<span style="color:var(--bear)">$' + Number(r.max_loss || 0).toFixed(2) + "</span>"),
     ];
     if (r.profit != null) {
       rows.push(kv("Profit (TP)", '<span style="color:var(--bull)">$' + Number(r.profit).toFixed(2) + "</span>"));
