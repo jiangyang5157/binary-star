@@ -227,7 +227,7 @@ def preview(req: BacktestPreviewRequest, data_root: str = Query("")):
     The subprocess writes results to .backtest_status.json.  The frontend
     polls GET /status to track progress and render the sample list.
     """
-    from src.dashboard.api.sessions import _resolve_data_root
+    from src.dashboard.api._utils import _resolve_data_root
     data_root = _resolve_data_root(data_root)
 
     # Validate and construct symbol
@@ -355,7 +355,7 @@ def preview(req: BacktestPreviewRequest, data_root: str = Query("")):
 @router.post("/run")
 def trigger_run(req: BacktestRunRequest, data_root: str = Query("")):
     """Start a backtest run against the pre-computed sample timestamps."""
-    from src.dashboard.api.sessions import _resolve_data_root
+    from src.dashboard.api._utils import _resolve_data_root
     data_root = _resolve_data_root(data_root)
 
     # Check if already running
@@ -463,7 +463,7 @@ def trigger_run(req: BacktestRunRequest, data_root: str = Query("")):
 @router.get("/status")
 def get_status(data_root: str = Query("")):
     """Return the current backtest run status."""
-    from src.dashboard.api.sessions import _resolve_data_root
+    from src.dashboard.api._utils import _resolve_data_root
     data_root = _resolve_data_root(data_root)
 
     status = read_status(data_root, STATUS_FILENAME)
@@ -524,7 +524,7 @@ def stop_run(data_root: str = Query("")):
     writes the final status so the frontend can display the last-known
     progress.
     """
-    from src.dashboard.api.sessions import _resolve_data_root
+    from src.dashboard.api._utils import _resolve_data_root
     data_root = _resolve_data_root(data_root)
 
     status = read_status(data_root, STATUS_FILENAME)

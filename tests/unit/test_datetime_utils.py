@@ -68,39 +68,8 @@ def test_format_fallback_numeric_extraction():
 
 # ── Round-trip consistency ─────────────────────────────────────────
 
-def test_round_trip_compact_to_iso_and_back():
-    """parse followed by format should return the original compact form."""
-    from src.dashboard.api.sessions import _parse_session_timestamp
-    parsed = _parse_session_timestamp("20260712_144949")
-    formatted = format_timestamp_for_filename(parsed.isoformat())
-    assert formatted == "20260712_144949"
-
-
 def test_round_trip_observed_at_to_audit_filename():
     """The observed_at from a real session must produce the correct audit filename."""
     observed_at = "2026-07-12T14:49:49Z"
     compact = format_timestamp_for_filename(observed_at)
     assert compact == "20260712_144949"
-
-
-# ── _parse_session_timestamp (smoke tests) ─────────────────────────
-
-def test_parse_session_iso_z():
-    from src.dashboard.api.sessions import _parse_session_timestamp
-    t = _parse_session_timestamp("2026-07-12T14:49:49Z")
-    assert t is not None
-    assert t.tzinfo is not None
-
-
-def test_parse_session_naive_iso():
-    """Naive ISO must be tagged UTC, not crash or return naive dt."""
-    from src.dashboard.api.sessions import _parse_session_timestamp
-    t = _parse_session_timestamp("2026-07-12T14:49:49")
-    assert t is not None
-    assert t.tzinfo is not None
-
-
-def test_parse_session_empty_returns_none():
-    from src.dashboard.api.sessions import _parse_session_timestamp
-    assert _parse_session_timestamp("") is None
-    assert _parse_session_timestamp(None) is None

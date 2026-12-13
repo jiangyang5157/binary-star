@@ -20,7 +20,6 @@ from jinja2 import Environment, FileSystemLoader
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp
 import time
-from src.dashboard.api.sessions import router as sessions_router
 from src.dashboard.api.audits import router as audits_router
 from src.dashboard.api.session_run import router as session_run_router
 from src.dashboard.api.sniper_run import router as sniper_run_router
@@ -228,7 +227,6 @@ html_dir = PROJECT_ROOT / _data_root / "html"
 if html_dir.exists():
     app.mount("/html", StaticFiles(directory=str(html_dir)), name="html")
 
-app.include_router(sessions_router)
 app.include_router(audits_router)
 app.include_router(session_run_router)
 app.include_router(sniper_run_router)

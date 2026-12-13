@@ -184,12 +184,6 @@ def test_audit_run_conflict_when_already_running(monkeypatch):
     assert resp.status_code == 409
 
 
-def test_legacy_audit_endpoint_still_registered():
-    paths = S.app.openapi()["paths"]
-    assert "/api/audits/run" in paths
-    assert "/api/v2/audits/run" in paths
-
-
 def test_sessions_pagination():
     c = _client()
     first = c.get("/api/v2/sessions", params={"limit": 5, "offset": 0}).json()

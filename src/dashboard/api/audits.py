@@ -1,11 +1,10 @@
 """API endpoints for audit data and performance metrics."""
 import json
 import logging
-import os
 import concurrent.futures
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
 from src.dashboard.api._utils import _resolve_data_root, _extract_version
 from src.utils.pipeline_utils import load_combined_config
@@ -276,86 +275,6 @@ def get_trades(
     return {"trades": trades, "total": len(trades)}
 
 
-@router.get("/audits")
-def list_audits(
-    data_root: str = Query(""),
-    symbol: str | None = None,
-    limit: int = 50,
-):
-    """List audit summaries for the dashboard session table."""
-    data_root = _resolve_data_root(data_root)
-    risk_per_trade = _get_risk_per_trade()
-    files = _find_audit_files(data_root, symbol)
-    results = []
-    for f in files[:limit]:
-        try:
-            audit = json.loads(f.read_text())
-            session = audit.get("session", {})
-            decision = session.get("final_decision", {})
-            outcome = audit.get("market_outcome", {})
-            forensics = outcome.get("market_forensics", {})
-            metrics = outcome.get("trade_execution_metrics", {})
-            verdict = outcome.get("forensic_verdict", {})
-
-            opinion = (decision.get("opinion") or "").upper()
-            tp_params = decision.get("tactical_parameters", {})
-            entry_price = float(tp_params.get("entry") or 0)
-            is_filled = outcome.get("is_filled", False)
-            tp_sl_result = outcome.get("tp_sl_result", "NEITHER")
-
-            pnl = 0.0
-            if is_filled and entry_price > 0:
-                exit_price = float(forensics.get("price_at_t1") or entry_price)
-                pnl = _compute_pnl(
-                    entry_price=entry_price,
-                    opinion=opinion,
-                    tp_sl_result=tp_sl_result,
-                    take_profit=float(tp_params.get("take_profit") or 0),
-                    stop_loss=float(tp_params.get("stop_loss") or 0),
-                    exit_price=exit_price,
-                    risk_per_trade=risk_per_trade,
-                )
-
-            results.append({
-                "filename": f.name,
-                "symbol": session.get("observation", {}).get("symbol", ""),
-                "observed_at": session.get("observation", {}).get("observed_at", ""),
-                "opinion": opinion or "UNKNOWN",
-                "confidence": decision.get("confidence_score"),
-                "version": _extract_version(session),
-                "tactical": tp_params,
-                "audit": {
-                    "is_filled": is_filled,
-                    "tp_sl_result": tp_sl_result,
-                    "pnl_pct": round(pnl, 2),
-                    "mfe_pct": forensics.get("max_favorable_runup_pct") if forensics else None,
-                    "mae_pct": forensics.get("max_adverse_drawdown_pct") if forensics else None,
-                    "actual_holding_hours": metrics.get("actual_holding_hours") if metrics else None,
-                    "is_justified_surrender": verdict.get("is_justified_surrender") if verdict else None,
-                    "is_catastrophic_miss": verdict.get("is_catastrophic_miss") if verdict else None,
-                },
-            })
-        except Exception:
-            results.append({"filename": f.name, "error": "Failed to parse"})
-    return {"sessions": results, "total": len(files)}
-
-
-@router.get("/audits/{filename}")
-def get_audit(filename: str, data_root: str = Query("")):
-    """Return the full audit JSON for the given audit filename."""
-    data_root = _resolve_data_root(data_root)
-    filepath = (Path(data_root) / "audits" / filename).resolve()
-    audits_dir = (Path(data_root) / "audits").resolve()
-    if not str(filepath).startswith(str(audits_dir) + os.sep) and str(filepath) != str(audits_dir):
-        raise HTTPException(status_code=404, detail="Not found")
-    if not filepath.exists():
-        return {"error": "Not found"}
-    try:
-        return json.loads(filepath.read_text())
-    except Exception:
-        return {"error": "Failed to parse"}
-
-
 def run_audit_batch(data_root: str, progress_cb=None) -> dict:
     """Audit every un-audited session under ``{data_root}/sessions``.
 
@@ -453,28 +372,3 @@ def run_audit_batch(data_root: str, progress_cb=None) -> dict:
              done, counters["waiting"], counters["empty"], counters["failed"], len(session_files))
 
     return {**counters, "done": done, "total": len(session_files)}
-
-
-@router.post("/audits/run")
-def run_audits(data_root: str = Query("")):
-    """Trigger forensic audit against all un-audited sessions (legacy UI).
-
-    Synchronous; the v2 dashboard uses /api/v2/audits/run instead.
-    """
-    return run_audit_batch(_resolve_data_root(data_root))
-
-
-@router.get("/config")
-def get_config():
-    """Return UI-relevant config values (confidence threshold, quote currency, etc.)."""
-    from src.utils.pipeline_utils import load_combined_config, get_project_version
-    from src.utils.symbol_utils import get_quote_currency
-    config = load_combined_config()
-    threshold = int(config["binary_star"]["confidence_threshold"])
-    risk_pt = config.get("trade_management", {}).get("risk_per_trade", 0.005)
-    return {
-        "confidence_threshold": threshold,
-        "quote_currency": get_quote_currency(),
-        "project_version": get_project_version(),
-        "risk_per_trade": risk_pt,
-    }

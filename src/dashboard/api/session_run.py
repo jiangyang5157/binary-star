@@ -52,7 +52,7 @@ def trigger_run(req: RunRequest, data_root: str = Query("")):
 
     Only one run is allowed at a time — returns 409 if busy.
     """
-    from src.dashboard.api.sessions import _resolve_data_root
+    from src.dashboard.api._utils import _resolve_data_root
     data_root = _resolve_data_root(data_root)
 
     # Validate and construct symbol
@@ -126,7 +126,7 @@ def stop_run(data_root: str = Query("")):
     writes the final status so the frontend can display the last-known
     progress.
     """
-    from src.dashboard.api.sessions import _resolve_data_root
+    from src.dashboard.api._utils import _resolve_data_root
     data_root = _resolve_data_root(data_root)
 
     status = _read_status(data_root)
@@ -185,7 +185,7 @@ def get_run_status(data_root: str = Query("")):
     If the status file claims *running* but the subprocess PID is dead,
     the lock is considered stale and is cleared automatically.
     """
-    from src.dashboard.api.sessions import _resolve_data_root
+    from src.dashboard.api._utils import _resolve_data_root
     data_root = _resolve_data_root(data_root)
 
     status = _read_status(data_root)
