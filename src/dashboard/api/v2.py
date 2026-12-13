@@ -170,9 +170,6 @@ def _session_summary(path: Path) -> dict[str, Any] | None:
     last = history[-1] if history and isinstance(history[-1], dict) else {}
     plan = last.get("plan") or {}
     template = decision.get("template") or plan.get("template")
-    reason = decision.get("critic_impact") or (last.get("critic") or {}).get("critic_summary")
-    reason = str(reason).strip().replace("\n", " ")[:120] if reason else None
-
     return {
         "filename": path.name,
         "symbol": observation.get("symbol"),
@@ -185,7 +182,6 @@ def _session_summary(path: Path) -> dict[str, Any] | None:
         "rr": rr,
         "verdict": verdict,
         "template": template,
-        "reason": reason,
     }
 
 

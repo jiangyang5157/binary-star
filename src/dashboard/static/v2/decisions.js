@@ -61,7 +61,7 @@
       if (verdict && s.verdict !== verdict) return false;
       if (direction && s.opinion !== direction) return false;
       if (q) {
-        var hay = [s.symbol, s.template, s.reason, s.verdict].join(" ").toLowerCase();
+        var hay = [s.symbol, s.template, s.verdict, s.opinion].join(" ").toLowerCase();
         if (hay.indexOf(q) === -1) return false;
       }
       return true;
