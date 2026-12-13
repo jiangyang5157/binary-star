@@ -159,14 +159,6 @@ a { color: var(--info); text-decoration: none; }
 .meter-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--info), #2d6bb0); }
 .meter-fill.over { background: linear-gradient(90deg, var(--bull), #2f8a4f); }
 .meter-thr { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--gold); opacity: 0.95; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--sp-3); }
-.chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase;
-  color: var(--text-muted); border: 1px solid var(--border-subtle);
-  border-radius: 999px; padding: 3px 8px;
-}
-.chip.on { color: var(--text-primary); border-color: var(--border-strong); background: var(--bg-elevated); }
 
 
 .badge {
@@ -565,3 +557,20 @@ select.input:focus {
 
 /* Position block inside a symbol card */
 .pos-in-card { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border-subtle); }
+
+/* Detector table grouped by information source */
+.src-group td {
+  padding: 6px 10px;
+  background: var(--bg-inset);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-muted);
+}
+.src-group.on td { background: var(--bg-elevated); }
+.src-name {
+  font-family: var(--font-mono); text-transform: none; letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+.src-name.on { color: var(--text-primary); font-weight: 600; }
+.src-count { margin-left: 8px; opacity: 0.75; }
+.src-active { margin-left: 8px; color: var(--warn); }

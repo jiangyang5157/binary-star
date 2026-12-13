@@ -181,24 +181,41 @@
     var sourceList = (gateState && gateState.all_sources && gateState.all_sources.length)
       ? gateState.all_sources
       : Object.keys(SOURCE_DESC);
-    var chips = sourceList.map(function (src) {
-      var desc = SOURCE_DESC[src] ? " — " + SOURCE_DESC[src] : "";
-      return '<span class="chip' + (active[src] ? " on" : "") + '" title="' +
-        esc(src + desc) + '">' + esc(src) + "</span>";
-    }).join("");
 
-    var signals = (sym.signals || []).map(function (sig) {
+    // Detectors grouped by information source, so the chips/breadth and the
+    // table below are the same list seen two ways.
+    function signalRow(sig) {
       var dirCls = sig.direction === "BULLISH" ? "bull" : sig.direction === "BEARISH" ? "bear" : "neutral";
       return "<tr>" +
         '<td class="sym" data-label="Detector">' + esc(sig.type) + "</td>" +
-        '<td class="muted" data-label="Source">' + esc(sig.source || "—") + "</td>" +
         '<td data-label="Direction"><span class="badge ' + dirCls + '">' + esc(sig.direction || "—") + "</span></td>" +
         '<td class="num" data-label="Strength">' + (sig.strength != null ? Number(sig.strength).toFixed(2) : "—") + "</td>" +
         "<td data-label=\"State\">" + (sig.is_active
           ? '<span class="badge warn">active</span>'
           : '<span class="badge neutral">idle</span>') + "</td>" +
-        "</tr>";
-    }).join("");
+      "</tr>";
+    }
+
+    var bySource = {};
+    (sym.signals || []).forEach(function (sig) {
+      var src = sig.source || "unknown";
+      (bySource[src] = bySource[src] || []).push(sig);
+    });
+    Object.keys(bySource).forEach(function (src) {
+      if (sourceList.indexOf(src) === -1) sourceList.push(src);
+    });
+
+    var detectorRows = sourceList.filter(function (src) { return bySource[src]; })
+      .map(function (src) {
+        var items = bySource[src];
+        var on = !!active[src];
+        return '<tr class="src-group' + (on ? " on" : "") + '"><td colspan="4">' +
+          '<span class="src-name' + (on ? " on" : "") + '" title="' +
+            esc(SOURCE_DESC[src] || "") + '">' + esc(src) + "</span>" +
+          '<span class="src-count">' + items.length + " detector" + (items.length > 1 ? "s" : "") + "</span>" +
+          (on ? '<span class="src-active">active</span>' : "") +
+        "</td></tr>" + items.map(signalRow).join("");
+      }).join("");
 
     var cooldown = "";
     if (sym.cooldown_active && sym.cooldown_remaining_seconds != null) {
@@ -230,13 +247,12 @@
         '<span class="gate-reason" title="' + esc(reason.full) + '">' +
           esc(reason.short) + cooldown + "</span>" +
       "</div>" +
-      '<div class="chips">' + chips + "</div>" +
       positionSection(sym) +
       '<div class="divider"></div>' +
       '<table class="table"><thead><tr>' +
-        "<th>Detector</th><th>Source</th><th>Direction</th>" +
+        "<th>Detector</th><th>Direction</th>" +
         '<th class="num">Strength</th><th>State</th></tr></thead><tbody>' +
-        (signals || '<tr><td colspan="5" class="muted">no signals</td></tr>') +
+        (detectorRows || '<tr><td colspan="4" class="muted">no signals</td></tr>') +
       "</tbody></table>" +
     "</section>";
   }
