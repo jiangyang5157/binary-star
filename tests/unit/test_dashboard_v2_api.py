@@ -132,14 +132,11 @@ def test_decision_detail_trace(tmp_path):
             "confidence_score": 72,
             "tactical_parameters": {"entry": 100.0, "take_profit": 120.0, "stop_loss": 90.0},
         },
-        "debate_history": [
-            {
-                "round": 1,
-                "plan": {"template": "pullback"},
-                "critic": {"veto_level": "PASS", "invalidations": []},
-                "math_fact_check": {"status": "VERIFIED"},
-            }
-        ],
+        "pipeline": {
+            "classifier": {"direction": "BULLISH", "template": "pullback"},
+            "veto": {"level": "PASS", "layer": None, "invalidations": []},
+            "math_check": {"status": "VERIFIED"},
+        },
     }
     (sessions / "s.json").write_text(json.dumps(payload), encoding="utf-8")
 

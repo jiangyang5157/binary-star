@@ -27,7 +27,7 @@ class MathFactChecker:
         """Calculates deterministic mathematical truth for an AI proposal.
 
         Args:
-            plan: The current tactical proposal from the Session Analyst.
+            plan: The current tactical proposal from the deterministic geometry builder.
             observation: Baseline topographical telemetry.
 
         Returns:

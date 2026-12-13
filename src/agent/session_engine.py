@@ -24,9 +24,9 @@ logger = setup_logger("SessionEngine", console_color=True)
 class SessionEngine:
     """The BinaryStar Session Engine.
 
-    Orchestrates real-time and historical market analysis using an 
-    adversarial reasoning triad. Supports Live and Backtest modes 
-    with complete logic parity.
+    Orchestrates real-time and historical market analysis through the
+    deterministic Phase-1 pipeline. Supports Live and Backtest modes with
+    complete logic parity.
     """
     def __init__(self, symbol: str, data_root: str, args: Any = None, 
                  exchange_client: Optional[AbstractExchangeClient] = None):
@@ -120,12 +120,11 @@ class SessionEngine:
             )
 
             # 2. Adversarial Reasoning Triad
-            # Inject situation brief into the observation before the debate.
-            # SessionAgent and Critic both see it inside observation_json.
+            # Inject situation brief into the observation before classification.
             if situation_brief:
                 observation['situation_brief'] = situation_brief
 
-            logger.info(f"[{self.symbol}] initiating Binary Star debate")
+            logger.info(f"[{self.symbol}] initiating decision pipeline")
             session_result = self.orchestrator.execute_flow(
                 observation, self.symbol,
                 progress_callback=progress_callback,
@@ -155,20 +154,14 @@ class SessionEngine:
             # Progress: completed
             if progress_callback:
                 final_decision = session_result.get("final_decision", {})
-                debate_history = session_result.get("debate_history", [])
-                # Build debate path string
-                debate_path_parts = []
-                for entry in debate_history:
-                    r = entry.get("round", "?")
-                    v = entry.get("critic", {}).get("veto_level", "?")
-                    debate_path_parts.append(f"R{r} {v}")
-                debate_path = " → ".join(debate_path_parts) if debate_path_parts else ""
+                pipeline = session_result.get("pipeline", {})
+                veto = pipeline.get("veto") or {}
                 progress_callback(
                     status="completed",
                     result={
                         "direction": str(final_decision.get("opinion", "NEUTRAL")),
                         "confidence": int(final_decision.get("confidence_score", 0)),
-                        "debate_path": debate_path,
+                        "veto": str(veto.get("level", "—")),
                         "session_file": os.path.basename(output_file) if output_file else "",
                     },
                 )

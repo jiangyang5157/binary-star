@@ -2,8 +2,6 @@
 import pytest
 from src.analyzer.regime_states import (
     compute_shared_regime_states,
-    compute_session_states,
-    compute_critic_states,
     compute_evolver_states,
     compute_time_calibration,
     _format_states,
@@ -158,229 +156,6 @@ class TestSharedRegimeStates:
         assert all(isinstance(v, bool) for v in result.values())
 
 
-# ── Session states ───────────────────────────────────────────
-
-class TestSessionStates:
-    def test_is_planning_true(self):
-        result = compute_session_states(None)
-        assert result["IS_PLANNING"] is True
-        assert result["IS_SYNTHESIS"] is False
-
-    def test_is_synthesis_true(self):
-        result = compute_session_states([{"round": 1}])
-        assert result["IS_SYNTHESIS"] is True
-        assert result["IS_PLANNING"] is False
-
-    def test_has_terminal_veto_true(self):
-        history = [
-            {"critic": {"veto_level": "CONSTRUCTIVE"}},
-            {"critic": {"veto_level": "TERMINAL"}},
-        ]
-        result = compute_session_states(history)
-        assert result["HAS_TERMINAL_VETO"] is True
-
-    def test_has_terminal_veto_false(self):
-        history = [
-            {"critic": {"veto_level": "CONSTRUCTIVE"}},
-            {"critic": {"veto_level": "PASS"}},
-        ]
-        result = compute_session_states(history)
-        assert result["HAS_TERMINAL_VETO"] is False
-
-
-# ── Critic states ────────────────────────────────────────────
-
-def _make_last_plan(**overrides):
-    base = {
-        "opinion": "BULLISH",
-        "tactical_parameters": {
-            "entry": 90000.0,
-            "stop_loss": 89000.0,
-            "take_profit": 93000.0,
-            "current_price": 90500.0,
-            "projected_holding_hours": 4.0,
-        },
-    }
-    base.update(overrides)
-    return base
-
-
-def _make_math_fact_check(**overrides):
-    base = {
-        "status": "VERIFIED",
-        "compliance_verdict": {
-            "sl_is_shielded": True,
-            "rr_is_valid": True,
-            "atr_volatility_is_logical": True,
-        },
-        "structural_armor_verification": {
-            "poc_dist_atr": -0.5,
-            "vah_dist_atr": 0.3,
-            "val_dist_atr": -1.2,
-        },
-        "holding_time_verification": {
-            "temporal_weight_factor": 1.0,
-        },
-    }
-    base.update(overrides)
-    return base
-
-
-def _make_risk_config(**overrides):
-    base = _ASDICT(_BASE_RK(_BASE_CFG))
-    base.update(overrides)
-    return RiskConfig(**base)
-
-
-class TestCriticStates:
-    def test_is_bullish(self):
-        plan = _make_last_plan(opinion="BULLISH")
-        result = compute_critic_states(_make_observation(), plan, _make_math_fact_check(),
-                                       _make_regime_config(), _make_risk_config())
-        assert result["IS_BULLISH"] is True
-        assert result["IS_BEARISH"] is False
-
-    def test_is_entry_safe_bullish_valid(self):
-        plan = _make_last_plan(opinion="BULLISH")
-        plan["tactical_parameters"]["entry"] = 90000.0
-        plan["tactical_parameters"]["current_price"] = 90500.0
-        result = compute_critic_states(_make_observation(), plan, _make_math_fact_check(),
-                                       _make_regime_config(), _make_risk_config())
-        assert result["IS_ENTRY_SAFE"] is True
-
-    def test_is_entry_safe_bullish_invalid(self):
-        plan = _make_last_plan(opinion="BULLISH")
-        plan["tactical_parameters"]["entry"] = 91000.0
-        plan["tactical_parameters"]["current_price"] = 90500.0
-        result = compute_critic_states(_make_observation(), plan, _make_math_fact_check(),
-                                       _make_regime_config(), _make_risk_config())
-        assert result["IS_ENTRY_SAFE"] is False
-
-    def test_is_sl_logical_bullish_valid(self):
-        plan = _make_last_plan(opinion="BULLISH")
-        plan["tactical_parameters"]["entry"] = 90000.0
-        plan["tactical_parameters"]["stop_loss"] = 89000.0
-        result = compute_critic_states(_make_observation(), plan, _make_math_fact_check(),
-                                       _make_regime_config(), _make_risk_config())
-        assert result["IS_SL_LOGICAL"] is True
-
-    def test_is_sl_logical_bearish_valid(self):
-        plan = _make_last_plan(opinion="BEARISH")
-        plan["tactical_parameters"]["entry"] = 90000.0
-        plan["tactical_parameters"]["stop_loss"] = 91000.0
-        result = compute_critic_states(_make_observation(), plan, _make_math_fact_check(),
-                                       _make_regime_config(), _make_risk_config())
-        assert result["IS_SL_LOGICAL"] is True
-
-    def test_is_sl_shielded_from_math_fact_check(self):
-        mfc = _make_math_fact_check()
-        mfc["compliance_verdict"]["sl_is_shielded"] = True
-        result = compute_critic_states(_make_observation(), _make_last_plan(), mfc,
-                                       _make_regime_config(), _make_risk_config())
-        assert result["IS_SL_SHIELDED"] is True
-
-    def test_is_rr_valid_from_math_fact_check(self):
-        mfc = _make_math_fact_check()
-        mfc["compliance_verdict"]["rr_is_valid"] = False
-        result = compute_critic_states(_make_observation(), _make_last_plan(), mfc,
-                                       _make_regime_config(), _make_risk_config())
-        assert result["IS_RR_VALID"] is False
-
-    def test_is_overextending_true(self):
-        obs = _make_observation({
-            "quantitative_metrics": {
-                "structural_anchors": {"poc_dist_atr": 2.0},
-                "market_regime": {"trend_intensity": 0.2},
-                "sentiment_signals": {"cvd_intensity_ratio": 0.1},
-            }
-        })
-        plan = _make_last_plan(opinion="BULLISH")
-        result = compute_critic_states(obs, plan, _make_math_fact_check(),
-                                       _make_regime_config(trend_intensity_strong=0.6),
-                                       _make_risk_config(poc_gravity_atr_distance=1.5))
-        assert result["IS_OVEREXTENDING"] is True
-
-    def test_has_flow_opposition_true(self):
-        obs = _make_observation({
-            "quantitative_metrics": {
-                "market_regime": {"trend_intensity": 0.0},
-                "sentiment_signals": {"cvd_intensity_ratio": -0.5},
-            }
-        })
-        plan = _make_last_plan(opinion="BULLISH")
-        result = compute_critic_states(obs, plan, _make_math_fact_check(),
-                                       _make_regime_config(cvd_intensity_threshold=0.3,
-                                                           trend_intensity_strong=0.6),
-                                       _make_risk_config())
-        assert result["HAS_FLOW_OPPOSITION"] is True
-
-    def test_is_volatility_chop_true(self):
-        obs = _make_observation({
-            "quantitative_metrics": {
-                "price_dynamics": {"volatility_expansion_index": 1.2},
-                "market_regime": {"squeeze_factor": 1.0, "trend_intensity": 0.1},
-            }
-        })
-        result = compute_critic_states(obs, _make_last_plan(), _make_math_fact_check(),
-                                       _make_regime_config(volatility_baseline_ratio=1.0,
-                                                           squeeze_threshold=0.8,
-                                                           trend_intensity_min_expansion=0.2),
-                                       _make_risk_config())
-        assert result["IS_VOLATILITY_CHOP"] is True
-
-    def test_has_liquidity_void_true(self):
-        obs = _make_observation({
-            "quantitative_metrics": {
-                "volume_profile": {"nearest_lvn_dist_atr": 0.1},
-            }
-        })
-        result = compute_critic_states(obs, _make_last_plan(), _make_math_fact_check(),
-                                       _make_regime_config(),
-                                       _make_risk_config(structural_buffer_atr=0.3))
-        assert result["HAS_LIQUIDITY_VOID"] is True
-
-    def test_is_holding_too_long_true(self):
-        plan = _make_last_plan()
-        plan["tactical_parameters"]["projected_holding_hours"] = 10.0
-        mfc = _make_math_fact_check()
-        mfc["holding_time_verification"]["temporal_weight_factor"] = 1.0
-        result = compute_critic_states(_make_observation(), plan, mfc,
-                                       _make_regime_config(),
-                                       _make_risk_config(max_holding_hours=8.0))
-        assert result["IS_HOLDING_TOO_LONG"] is True
-
-    def test_has_bear_sentiment_true(self):
-        obs = _make_observation({
-            "quantitative_metrics": {
-                "sentiment_signals": {
-                    "ls_ratio_micro": 3.0,
-                    "funding_rate": 0.001,
-                }
-            }
-        })
-        result = compute_critic_states(obs, _make_last_plan(), _make_math_fact_check(),
-                                       _make_regime_config(long_short_imbalance_ratio=2.0,
-                                                           funding_extreme_threshold=0.01),
-                                       _make_risk_config())
-        assert result["HAS_BEAR_SENTIMENT"] is True
-
-    def test_returns_all_16_critic_keys(self):
-        result = compute_critic_states(_make_observation(), _make_last_plan(),
-                                       _make_math_fact_check(),
-                                       _make_regime_config(), _make_risk_config())
-        expected = {
-            "IS_BULLISH", "IS_BEARISH", "IN_NEUTRAL",
-            "HAS_BEAR_SENTIMENT", "HAS_BULL_SENTIMENT",
-            "IS_SL_SHIELDED", "IS_RR_VALID",
-            "IS_ENTRY_SAFE", "IS_SL_LOGICAL",
-            "IS_OVEREXTENDING", "IS_HOLDING_TOO_LONG",
-            "HAS_FLOW_OPPOSITION", "IS_VOLATILITY_CHOP",
-            "HAS_LIQUIDITY_VOID", "IS_STRUCTURAL_TRAP",
-            "HAS_ANCHOR_VIOLATION",
-        }
-        assert set(result.keys()) == expected
-
-
 # ── Evolver states ───────────────────────────────────────────
 
 def _make_audit_config(**overrides):
@@ -400,20 +175,17 @@ def _make_audit_report(**overrides):
                     "take_profit": 93000.0,
                 },
             },
-            "debate_history": [
-                {
-                    "critic": {
-                        "veto_level": "TERMINAL",
-                        "invalidations": ["[V5_ENERGY] momentum requires IS_TREND_STRONG"],
-                        "stance": {"direction": "BULLISH", "template": "momentum"},
-                    },
-                    "math_fact_check": {
-                        "compliance_verdict": {
-                            "sl_is_shielded": True,
-                        },
-                    },
+            "pipeline": {
+                "classifier": {"direction": "BULLISH", "template": "momentum"},
+                "veto": {
+                    "level": "TERMINAL",
+                    "layer": "V5_ENERGY",
+                    "invalidations": ["momentum requires IS_TREND_STRONG"],
                 },
-            ],
+                "math_check": {
+                    "compliance_verdict": {"sl_is_shielded": True},
+                },
+            },
             "observation": {
                 "quantitative_metrics": {
                     "price_dynamics": {"atr_macro": 300.0},
@@ -684,7 +456,7 @@ class TestEvolverStates:
                             "opinion": "BULLISH",
                             "tactical_parameters": {"entry": 90000.0, "take_profit": 93000.0},
                         },
-                        "debate_history": [],
+                        "pipeline": {},
                         "observation": {
                             "quantitative_metrics": {
                                 "price_dynamics": {"atr_macro": 300.0},
@@ -714,7 +486,7 @@ class TestEvolverStates:
                             "opinion": "BULLISH",
                             "tactical_parameters": {"entry": 90000.0, "take_profit": 93000.0},
                         },
-                        "debate_history": [],
+                        "pipeline": {},
                         "observation": {
                             "quantitative_metrics": {
                                 "price_dynamics": {"atr_macro": 300.0},
@@ -736,7 +508,7 @@ class TestEvolverStates:
                             "opinion": "BULLISH",
                             "tactical_parameters": {"entry": 90000.0, "take_profit": 93000.0},
                         },
-                        "debate_history": [],
+                        "pipeline": {},
                         "observation": {
                             "quantitative_metrics": {
                                 "price_dynamics": {"atr_macro": 300.0},
@@ -753,7 +525,7 @@ class TestEvolverStates:
                             "opinion": "BEARISH",
                             "tactical_parameters": {"entry": 90000.0, "take_profit": 87000.0},
                         },
-                        "debate_history": [],
+                        "pipeline": {},
                         "observation": {
                             "quantitative_metrics": {
                                 "price_dynamics": {"atr_macro": 300.0},
@@ -783,7 +555,7 @@ class TestEvolverStates:
                             "opinion": "BULLISH",
                             "tactical_parameters": {"entry": 90000.0, "take_profit": 93000.0},
                         },
-                        "debate_history": [],
+                        "pipeline": {},
                         "observation": {
                             "quantitative_metrics": {
                                 "price_dynamics": {"atr_macro": 300.0},
@@ -803,7 +575,7 @@ class TestEvolverStates:
                             "opinion": "BEARISH",
                             "tactical_parameters": {"entry": 90000.0, "take_profit": 87000.0},
                         },
-                        "debate_history": [],
+                        "pipeline": {},
                         "observation": {
                             "quantitative_metrics": {
                                 "price_dynamics": {"atr_macro": 300.0},
@@ -829,7 +601,7 @@ class TestEvolverStates:
                             "opinion": "BULLISH",
                             "tactical_parameters": {"entry": 90000.0, "take_profit": 93000.0},
                         },
-                        "debate_history": [],
+                        "pipeline": {},
                         "observation": {
                             "quantitative_metrics": {
                                 "price_dynamics": {"atr_macro": 300.0},
@@ -880,13 +652,14 @@ class TestEvolverStates:
                 **{
                     "session": {
                         "final_decision": {"opinion": "NEUTRAL"},
-                        "debate_history": [
-                            {"critic": {
-                                "veto_level": "TERMINAL",
-                                "invalidations": ["[V3_FLOW] bullish against bearish CVD"],
-                                "stance": {"direction": "BULLISH", "template": "pullback"},
-                            }},
-                        ],
+                        "pipeline": {
+                            "classifier": {"direction": "BULLISH", "template": "pullback"},
+                            "veto": {
+                                "level": "TERMINAL",
+                                "layer": "V3_FLOW",
+                                "invalidations": ["bullish against bearish CVD"],
+                            },
+                        },
                     },
                 },
             ),
@@ -903,7 +676,7 @@ class TestEvolverStates:
                             "opinion": "BULLISH",
                             "tactical_parameters": {"entry": 90000.0, "take_profit": 93000.0},
                         },
-                        "debate_history": [],
+                        "pipeline": {},
                         "observation": {
                             "quantitative_metrics": {
                                 "price_dynamics": {"atr_macro": 300.0},

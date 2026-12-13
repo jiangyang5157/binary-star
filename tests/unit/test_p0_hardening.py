@@ -10,7 +10,7 @@ import math
 from types import SimpleNamespace
 
 from src.analyzer.regime_states import (
-    compute_shared_regime_states, compute_critic_states, compute_evolver_states,
+    compute_shared_regime_states, compute_evolver_states,
 )
 from src.analyzer.audit_assembler import AuditAssembler, AuditReviewConfig
 from src.analyzer.confidence_calculator import compute_confidence
@@ -84,20 +84,9 @@ class TestMissingDataMustNotBecomeSignal:
         assert states["IS_TREND_STRONG"] is False
         assert states["IS_SQUEEZING"] is False
 
-    def test_deep_lvn_flags_structural_trap(self):
-        # vacuum_score is node_volume / max_volume: 0.1 is a DEEP vacuum.
-        vp = {"anchors_above": [{"price": 100.0, "type": "LVN", "vacuum_score": 0.1}],
-              "anchors_below": []}
-        plan = {"opinion": "BULLISH",
-                "tactical_parameters": {"entry": 100.0, "current_price": 100.0}}
-        states = compute_critic_states(_observation(volume_profile=vp), plan,
-                                       {"compliance_verdict": {}},
-                                       _regime_cfg(), _risk_cfg())
-        assert states["IS_STRUCTURAL_TRAP"] is True
-
     def test_logic_failure_counts_in_mae_distribution(self):
         reports = [{
-            "session": {"final_decision": {"opinion": "BULLISH"}, "debate_history": []},
+            "session": {"final_decision": {"opinion": "BULLISH"}, "pipeline": {}},
             "market_outcome": {
                 "is_filled": True, "tp_sl_result": "SL_HIT",
                 "trade_execution_metrics": {"mae_stress_tier": "LOGIC_FAILURE"},
@@ -131,7 +120,7 @@ class TestMathEnforcement:
         plan = {"opinion": "BULLISH", "tactical_parameters": {
             "entry": float("nan"), "stop_loss": 90.0,
             "take_profit": 120.0, "current_price": 100.0}}
-        assert compute_confidence(plan, _observation(), {"compliance_verdict": {}}, [],
+        assert compute_confidence(plan, _observation(), {"compliance_verdict": {}},
                                   _regime_cfg(), _risk_cfg()) == 0.0
 
     def test_non_finite_prices_block_math_verify(self):

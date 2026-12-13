@@ -35,7 +35,7 @@ C = {
     "verde":        "#40a85f",   # bullish signals, profit, TP
     "crimson":      "#e0554a",   # bearish signals, risk, SL
     "amber":        "#d98c2e",   # neutral, warnings
-    "violet":       "#9488d8",   # metadata, secondary data, debate accent
+    "violet":       "#9488d8",   # metadata, secondary accent
     "teal":         "#54a0a8",   # charts, quantitative data
     # badge backgrounds
     "bg_bullish":   "rgba(64,168,95,0.15)",
@@ -84,7 +84,7 @@ class SessionRenderer(BaseEmailTemplate):
         decision = session_data.get("final_decision") or {}
         symbol = obs.get("symbol", "UNKNOWN")
         display_time = to_html_display(obs.get("observed_at", ""))
-        history = session_data.get("debate_history", [])
+        pipeline = session_data.get("pipeline") or {}
         visual_context = obs.get("visual_context") or {}
         metadata = session_data.get("metadata")
         qm = obs.get("quantitative_metrics") or {}
@@ -103,7 +103,7 @@ class SessionRenderer(BaseEmailTemplate):
         {SessionRenderer._render_hero(decision)}
         {SessionRenderer._render_market_dashboard(qm)}
         {SessionRenderer._render_reasoning(decision, fmt)}
-        {SessionRenderer._render_debate_rounds(history, fmt)}
+        {SessionRenderer._render_pipeline(pipeline, fmt)}
         {SessionRenderer._render_charts(visual_context)}
         {SessionRenderer._render_metadata(metadata)}
         {SessionRenderer._render_footer()}
@@ -162,12 +162,10 @@ class SessionRenderer(BaseEmailTemplate):
 
     @staticmethod
     def _veto_badge(veto: str) -> str:
-        """Render a debate veto-level badge."""
+        """Render a veto-level badge."""
         veto = (veto or "").upper()
         colors = {
             "PASS":         (C["bg_pass"], C["verde"]),
-            "WEAK":         (C["bg_weak"], C["teal"]),
-            "CONSTRUCTIVE": (C["bg_construct"], C["amber"]),
             "TERMINAL":     (C["bg_terminal"], C["crimson"]),
         }
         bg, tc = colors.get(veto, (C["bg_skipped"], C["muted"]))
@@ -395,9 +393,8 @@ class SessionRenderer(BaseEmailTemplate):
     @staticmethod
     def _render_reasoning(decision: Dict[str, Any], fmt) -> str:
         reasoning = decision.get("reasoning_chain")
-        critic_impact = decision.get("critic_impact")
 
-        if not reasoning and not critic_impact:
+        if not reasoning:
             return ""
 
         # Border gold intensity follows confidence
@@ -414,13 +411,6 @@ class SessionRenderer(BaseEmailTemplate):
     <pre style="{_s(fontSize='12px', lineHeight='1.7', color=C['text'], whiteSpace='pre-wrap', wordBreak='break-word', margin='0', fontFamily=F['body'], opacity='0.92')}">{SessionRenderer._h(reasoning)}</pre>
 </div>"""
 
-        if critic_impact:
-            sections += f"""\
-<div style="{_s(padding='16px 24px', background=C['elevated'], borderTop=f'1px solid {C["border"]}')}">
-    <span style="{_s(fontSize='11px', color=C['muted'], textTransform='uppercase', letterSpacing='0.06em', display='block', marginBottom='10px', fontFamily=F['body'])}">Critic Impact</span>
-    <pre style="{_s(fontSize='12px', lineHeight='1.7', color=C['text'], whiteSpace='pre-wrap', wordBreak='break-word', margin='0', fontFamily=F['body'], opacity='0.85')}">{SessionRenderer._h(critic_impact)}</pre>
-</div>"""
-
         return f"""\
 <div style="{_s(background=C['surface'], border=f'1px solid {C["border"]}', borderRadius='10px', padding='0', marginBottom='24px', overflow='hidden', borderLeft=f'3px solid {border_accent}')}">
     <div style="{_s(padding='14px 24px', borderBottom=f'1px solid {C["border"]}')}">
@@ -429,132 +419,84 @@ class SessionRenderer(BaseEmailTemplate):
     {sections}
 </div>"""
 
-    # ── Debate rounds ───────────────────────────────────────────────
+    # ── Pipeline (classifier → veto → math) ─────────────────────────
 
     @staticmethod
-    def _render_debate_rounds(history: list, fmt) -> str:
-        if not history:
+    def _render_pipeline(pipeline: Dict[str, Any], fmt) -> str:
+        if not pipeline:
             return ""
 
-        fp = SessionRenderer._fmt_price
-        rounds_html = []
+        classifier = pipeline.get("classifier") or {}
+        veto = pipeline.get("veto") or {}
+        math = pipeline.get("math_check") or {}
 
-        for i, r in enumerate(history):
-            plan = r.get("plan") or {}
-            critic = r.get("critic") or {}
-            math = r.get("math_fact_check") or {}
-            veto = str(critic.get("veto_level") or "")
-            math_status = str(math.get("status") or "")
-            round_num = r.get("round", i + 1)
+        veto_level = str(veto.get("level") or "")
+        veto_layer = veto.get("layer")
+        math_status = str(math.get("status") or "")
+        veto_badge = SessionRenderer._veto_badge(veto_level) if veto_level else ""
+        math_badge = SessionRenderer._math_badge(math_status) if math_status else ""
 
-            # Plan section
-            plan_opinion = plan.get("opinion", "?")
-            plan_tactics = plan.get("tactical_parameters") or {}
-            plan_reasoning = plan.get("reasoning_chain") or ""
+        cls_dir = classifier.get("direction") or "&mdash;"
+        cls_tpl = classifier.get("template") or "&mdash;"
+        cls_thesis = classifier.get("thesis") or ""
 
-            # Build plan header
-            opinion_badge = SessionRenderer._opinion_badge(plan_opinion) if plan_opinion else ""
+        veto_summary = veto.get("summary") or ""
+        veto_evidence = veto.get("evidence") or ""
 
-            # Plan tactic mini-table
-            tactic_rows = ""
-            if plan_tactics:
-                items = [
-                    ("Entry", fp(plan_tactics.get("entry")), C["gold"]),
-                    ("TP", fp(plan_tactics.get("take_profit")), C["verde"]),
-                    ("SL", fp(plan_tactics.get("stop_loss")), C["crimson"]),
-                ]
-                rr_val = plan_tactics.get("rr_ratio")
-                if rr_val and rr_val > 0:
-                    items.append(("R:R", f"1:{rr_val:.1f}", C["muted"]))
-                for label, val, clr in items:
-                    tactic_rows += f"""\
-                    <td style="{_s(padding='6px 10px', verticalAlign='top')}">
-                        <span style="{_s(fontSize='9px', color=C['muted'], textTransform='uppercase', letterSpacing='0.05em', display='block', marginBottom='2px')}">{label}</span>
-                        <span style="{_s(fontSize='12px', fontWeight='600', color=clr, fontFamily=F['mono'])}">{val}</span>
-                    </td>"""
-
-            # Plan body
-            plan_section = ""
-            if plan:
-                plan_section = f"""\
-        <div style="{_s(padding='16px 20px')}">
-            <table cellpadding="0" cellspacing="0" border="0" width="100%" style="{_s(marginBottom=tactic_rows and '14px' or '0')}">
-                <tr>{tactic_rows}</tr>
-            </table>
-            {f'<pre style="{_s(fontSize="12px", lineHeight="1.65", color=C["text"], whiteSpace="pre-wrap", wordBreak="break-word", margin="0", fontFamily=F["body"], opacity="0.88", maxHeight="280px", overflowY="auto")}">{SessionRenderer._h(plan_reasoning)}</pre>' if plan_reasoning else ""}
-        </div>"""
-
-            # Critic section
-            critic_summary = critic.get("critic_summary") or ""
-            critic_evidence = critic.get("audit_evidence") or ""
-            veto_badge = SessionRenderer._veto_badge(veto) if veto else ""
-            math_badge = SessionRenderer._math_badge(math_status) if math_status else ""
-
-            critic_section = ""
-            if critic:
-                critic_body = ""
-                if critic_summary:
-                    critic_body += f'<pre style="{_s(fontSize="12px", lineHeight="1.65", color=C["text"], whiteSpace="pre-wrap", wordBreak="break-word", margin="0 0 12px 0", fontFamily=F["body"], opacity="0.85")}">{SessionRenderer._h(critic_summary)}</pre>'
-                if critic_evidence:
-                    critic_body += f"""\
+        veto_section = ""
+        if veto:
+            veto_body = ""
+            if veto_summary:
+                veto_body += f'<pre style="{_s(fontSize="12px", lineHeight="1.65", color=C["text"], whiteSpace="pre-wrap", wordBreak="break-word", margin="0 0 12px 0", fontFamily=F["body"], opacity="0.85")}">{SessionRenderer._h(veto_summary)}</pre>'
+            if veto_evidence:
+                veto_body += f"""\
 <div style="{_s(padding='12px', background=C['elevated'], borderRadius='6px', border=f'1px solid {C["border"]}', marginBottom='8px')}">
-    <span style="{_s(fontSize='10px', color=C['muted'], textTransform='uppercase', letterSpacing='0.05em', display='block', marginBottom='6px', fontFamily=F['body'])}">Audit Evidence</span>
-    <pre style="{_s(fontSize='11px', lineHeight='1.5', color=C['muted'], whiteSpace='pre-wrap', wordBreak='break-word', margin='0', fontFamily=F['mono'])}">{SessionRenderer._h(critic_evidence)}</pre>
+    <span style="{_s(fontSize='10px', color=C['muted'], textTransform='uppercase', letterSpacing='0.05em', display='block', marginBottom='6px', fontFamily=F['body'])}">Evidence</span>
+    <pre style="{_s(fontSize='11px', lineHeight='1.5', color=C['muted'], whiteSpace='pre-wrap', wordBreak='break-word', margin='0', fontFamily=F['mono'])}">{SessionRenderer._h(veto_evidence)}</pre>
 </div>"""
-
-                critic_section = f"""\
+            veto_section = f"""\
         <div style="{_s(padding='0 20px 16px 20px')}">
             <div style="{_s(padding='12px', background=C['elevated'], borderRadius='6px', border=f'1px solid {C["border"]}')}">
                 <table cellpadding="0" cellspacing="0" border="0" width="100%" style="{_s(marginBottom='8px')}"><tr>
-                    <td><span style="{_s(fontSize='11px', fontWeight='600', color=C['violet'], textTransform='uppercase', letterSpacing='0.05em', fontFamily=F['body'])}">Critic Review</span></td>
+                    <td><span style="{_s(fontSize='11px', fontWeight='600', color=C['violet'], textTransform='uppercase', letterSpacing='0.05em', fontFamily=F['body'])}">Veto{" · " + SessionRenderer._h(str(veto_layer)) if veto_layer else ""}</span></td>
                     <td style="{_s(textAlign='right')}">{veto_badge} {math_badge}</td>
                 </tr></table>
-                {critic_body}
+                {veto_body}
             </div>
         </div>"""
 
-            # Math fact check detail (collapsed in critic section, show when present)
-            math_verdict = math.get("compliance_verdict") or {}
-            math_section = ""
-            if math and math_verdict:
-                math_section = f"""\
+        math_verdict = math.get("compliance_verdict") or {}
+        math_section = ""
+        if math and math_verdict:
+            math_section = f"""\
         <div style="{_s(padding='0 20px 16px 20px')}">
             <div style="{_s(padding='10px 12px', background=C['elevated'], borderRadius='6px', border=f'1px solid {C["border"]}')}">
-                <span style="{_s(fontSize='10px', color=C['muted'], textTransform='uppercase', letterSpacing='0.05em', display='block', marginBottom='6px', fontFamily=F['body'])}">Math Fact Check</span>
+                <span style="{_s(fontSize='10px', color=C['muted'], textTransform='uppercase', letterSpacing='0.05em', display='block', marginBottom='6px', fontFamily=F['body'])}">Math Check</span>
                 <pre style="{_s(fontSize='10px', lineHeight='1.5', color=C['muted'], whiteSpace='pre-wrap', wordBreak='break-word', margin='0', fontFamily=F['mono'])}">{SessionRenderer._h(json.dumps(math_verdict, indent=2))}</pre>
             </div>
         </div>"""
-
-            rounds_html.append(f"""\
-<div style="{_s(background=C['surface'], border=f'1px solid {C["border"]}', borderRadius='10px', marginBottom='14px', overflow='hidden')}">
-    <!-- Round header -->
-    <div style="{_s(padding='12px 20px', background=C['elevated'], borderBottom=f'1px solid {C["border"]}')}">
-        <table cellpadding="0" cellspacing="0" border="0" width="100%">
-            <tr>
-                <td>
-                    <span style="{_s(fontFamily=F['display'], fontSize='14px', fontWeight='400', color=C['text'], letterSpacing='0.01em')}">Round {round_num}</span>
-                    <span style="{_s(marginLeft='12px')}">{opinion_badge}</span>
-                </td>
-                <td style="{_s(textAlign='right')}">
-                    {veto_badge}
-                </td>
-            </tr>
-        </table>
-    </div>
-    {plan_section}
-    {critic_section}
-    {math_section}
-</div>""")
 
         return f"""\
 <div style="{_s(marginBottom='24px')}">
     <div style="{_s(padding='0 0 16px 0')}">
         <h2 style="{_s(fontFamily=F['display'], fontSize='18px', fontWeight='300', color=C['text'], margin='0', letterSpacing='0.03em')}">
-            Debate Rounds
-            <span style="{_s(fontFamily=F['mono'], fontSize='13px', fontWeight='400', color=C['muted'], marginLeft='8px')}">({len(history)})</span>
+            Pipeline
         </h2>
     </div>
-    {"".join(rounds_html)}
+    <div style="{_s(background=C['surface'], border=f'1px solid {C["border"]}', borderRadius='10px', marginBottom='14px', overflow='hidden')}">
+        <div style="{_s(padding='12px 20px', background=C['elevated'], borderBottom=f'1px solid {C["border"]}')}">
+            <table cellpadding="0" cellspacing="0" border="0" width="100%">
+                <tr>
+                    <td>
+                        <span style="{_s(fontFamily=F['display'], fontSize='14px', fontWeight='400', color=C['text'], letterSpacing='0.01em')}">{SessionRenderer._h(cls_dir)} · {SessionRenderer._h(cls_tpl)}</span>
+                    </td>
+                    <td style="{_s(textAlign='right')}">{veto_badge}</td>
+                </tr>
+            </table>
+        </div>
+        {veto_section}
+        {math_section}
+    </div>
 </div>"""
 
     # ── Charts ──────────────────────────────────────────────────────

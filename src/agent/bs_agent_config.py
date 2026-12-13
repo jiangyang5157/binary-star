@@ -1,6 +1,6 @@
 """Configuration holder for the deterministic Phase-1 risk/strategy layers.
 
-This used to be named ``CriticConfig`` back when an LLM Critic agent existed.
+Deterministic risk/regime configuration for the pipeline (geometry, veto, math).
 That agent is gone; the deterministic layers (geometry / veto / math) only
 consume ``regime`` and ``risk``, so the dataclass is exactly those two.
 """

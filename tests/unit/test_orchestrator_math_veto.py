@@ -60,16 +60,16 @@ def test_blocking_math_failure_vetoes(monkeypatch):
     orch = _orchestrator(
         {"status": "VERIFICATION_FAILURE", "blocking": True, "details": "boom"}
     )
-    decision, entry = orch._assemble_decision(
+    decision, pipeline = orch._assemble_decision(
         {"direction": "BULLISH", "template": "pullback", "thesis": "test thesis"},
         _observation(),
         "XAUTUSDT",
     )
 
     assert decision["opinion"] == "NEUTRAL"
-    assert "MATH" in decision["critic_impact"]
-    assert entry["critic"]["veto_level"] == "TERMINAL"
-    assert any("MATH" in inv for inv in entry["critic"]["invalidations"])
+    assert pipeline["veto"]["level"] == "TERMINAL"
+    assert pipeline["veto"]["layer"] == "MATH"
+    assert pipeline["math_check"] == {}
 
 
 def test_verified_math_passes(monkeypatch):
@@ -88,11 +88,11 @@ def test_verified_math_passes(monkeypatch):
             },
         }
     )
-    decision, entry = orch._assemble_decision(
+    decision, pipeline = orch._assemble_decision(
         {"direction": "BULLISH", "template": "pullback", "thesis": "test thesis"},
         _observation(),
         "XAUTUSDT",
     )
 
     assert decision["opinion"] == "BULLISH"
-    assert entry["critic"]["veto_level"] == "PASS"
+    assert pipeline["veto"]["level"] == "PASS"

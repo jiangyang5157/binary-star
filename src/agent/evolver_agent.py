@@ -151,7 +151,6 @@ class EvolverAgent(BaseAgent):
                 mae_threshold_pinpoint=active_config.get('audit_review', {}).get('mae', {}).get('mae_threshold_pinpoint'),
                 mae_threshold_standard=active_config.get('audit_review', {}).get('mae', {}).get('mae_threshold_standard'),
                 mae_threshold_luck=active_config.get('audit_review', {}).get('mae', {}).get('mae_threshold_luck'),
-                max_rounds=active_config.get('binary_star', {}).get('max_rounds'),
             )
 
             logger.info("initiating distillation/patching cycle")
@@ -180,12 +179,8 @@ class EvolverAgent(BaseAgent):
     def _compress_audit_reports(self, reports: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Summarizes forensic audit reports to remove massive topographical noise.
 
-        Keeps the decision, FULL debate history, and performance metrics, but removes
-        the raw observation data which is often redundant for global strategy evolution.
-
-        Debate detail PRESERVED — Evolver needs to understand WHY a plan was
-        rejected/approved to identify logical evolution patterns. Only the heavy
-        observation topography is pruned.
+        Keeps the decision, the pipeline record (classifier/veto/math), and the
+        performance outcome, but drops the heavy raw observation topography.
         """
         compressed = []
         for report in reports:
@@ -199,24 +194,8 @@ class EvolverAgent(BaseAgent):
                 "timestamp": obs.get("observed_at"),
                 "final_decision": session.get("final_decision", {}),
                 "performance": outcome,
-                "debate_summary": []
+                "pipeline": session.get("pipeline", {}),
             }
-
-            # Preserve FULL debate detail for Evolver analysis
-            # (reasoning_chain, audit_evidence, math_fact_check are essential
-            # for identifying systematic logic failures and evolution patterns)
-            history = session.get("debate_history", [])
-            for entry in history:
-                plan = entry.get("plan", {})
-                critic = entry.get("critic", {})
-                math_fc = entry.get("math_fact_check", {})
-
-                c_report["debate_summary"].append({
-                    "round": entry.get("round"),
-                    "plan": plan,
-                    "critic": critic,
-                    "math_fact_check": math_fc
-                })
 
             # Include a high-fidelity summary of quantitative metrics for structural contrast
             metrics = obs.get("quantitative_metrics", {})

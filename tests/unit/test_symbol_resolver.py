@@ -351,13 +351,11 @@ def test_all_prompt_template_vars_reachable():
         content = read_prompt_template(path)
         placeholders.update(re.findall(r'\{(\w+)\}', content))
 
-    # Filter out non-config placeholders (observation_json, debate_history_json, etc.)
+    # Filter out non-config placeholders (runtime-injected values).
     runtime_vars = {
-        "observation_json", "debate_history_json", "last_plan", "math_fact_check",
-        "audit_reports_json", "active_config_yaml", "current_prompt_md",
-        "regime_parameters", "max_rounds",
-        "precomputed_regime_states", "precomputed_critic_states",
-        "precomputed_session_states", "precomputed_evolver_states",
+        "observation_json", "audit_reports_json", "active_config_yaml",
+        "current_prompt_md", "regime_parameters",
+        "precomputed_regime_states", "precomputed_evolver_states",
         # Evolver runtime-injected variables (not from config dataclasses)
         "time_calibration_report", "fill_rate_pct", "near_miss_rate",
         "mae_stress_distribution", "veto_reason_distribution",

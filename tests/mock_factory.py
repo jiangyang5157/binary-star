@@ -120,7 +120,6 @@ class MockDataFactory:
             # ── Binary Star ───────────────────────────────────────────
             "binary_star": {
                 "system_instruction": "config/prompts/binary_star.md",
-                "max_rounds": 3,
                 "confidence_threshold": 60,
             },
             # ── Strategy — temporal parameters ────────────────────
@@ -275,9 +274,10 @@ class MockDataFactory:
             },
             "strategy_intent": "TEST",
         }
+
     @staticmethod
     def create_mock_ai_response(opinion: str = "BULLISH", confidence: int = 85) -> Dict[str, Any]:
-        """Simulates a raw JSON response from the Session or Critic agent."""
+        """Simulates a raw classifier/decision response."""
         return {
             "opinion": opinion,
             "confidence_score": confidence,
@@ -290,31 +290,4 @@ class MockDataFactory:
                 "projected_waiting_hours": 0.5
             },
             "reasoning_chain": "Mocked technical breakout across structural node.",
-            "critic_impact": None
-        }
-
-    @staticmethod
-    def create_mock_critic_response(level: str = "PASS") -> Dict[str, Any]:
-        """Simulates an adversarial audit response from the Critic agent."""
-        return {
-            "veto_level": level,
-            "critic_summary": "Structure is sound, but RR is slightly tight." if level == "PASS" else f"{level}: SL is unshielded.",
-            "suggested_mitigations": "None" if level == "PASS" else "Move SL behind 59000 POC.",
-            "codes": ["SAFE"] if level == "PASS" else ["ANCHOR_VIOLATION"]
-        }
-
-    @staticmethod
-    def create_mock_math_fact_check(status: str = "VERIFIED", is_valid_rr: bool = True, is_shielded: bool = True) -> Dict[str, Any]:
-        """Generates a mock outcome from the math fact check engine."""
-        return {
-            "status": status,
-            "rr_verification": {"rr_ratio": 2.5 if is_valid_rr else 0.8},
-            "atr_volatility_verification": {"entry_to_sl_atr": 1.2},
-            "structural_armor_verification": {"sl_to_poc_atr": -0.5 if is_shielded else 0.5},
-            "holding_time_verification": {"projected_holding_hours": 12.0},
-            "compliance_verdict": {
-                "rr_is_valid": is_valid_rr,
-                "sl_is_shielded": is_shielded,
-                "atr_volatility_is_logical": True
-            }
         }

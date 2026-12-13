@@ -173,10 +173,6 @@ def _session_summary(path: Path) -> dict[str, Any] | None:
         if sl_delta > 0:
             rr = round(abs(float(tp) - float(entry)) / sl_delta, 2)
 
-    history = data.get("debate_history") or []
-    last = history[-1] if history and isinstance(history[-1], dict) else {}
-    plan = last.get("plan") or {}
-    template = decision.get("template") or plan.get("template")
     return {
         "filename": path.name,
         "symbol": observation.get("symbol"),
@@ -188,7 +184,7 @@ def _session_summary(path: Path) -> dict[str, Any] | None:
         "stop_loss": sl,
         "rr": rr,
         "verdict": verdict,
-        "template": template,
+        "template": decision.get("template"),
     }
 
 
@@ -283,17 +279,16 @@ def _kline_url(path_value: Any) -> str | None:
 
 
 def _decision_detail_from_data(
-    data: dict[str, Any], filename: str, source: str = "session"
+    data: dict[str, Any], filename: str,
 ) -> dict[str, Any]:
 
     observation = data.get("observation") or {}
     decision = data.get("final_decision") or {}
     tactic = decision.get("tactical_parameters") or {}
-    history = data.get("debate_history") or []
-    last = history[-1] if history and isinstance(history[-1], dict) else {}
-    plan = last.get("plan") or {}
-    critic = last.get("critic") or {}
-    math_check = last.get("math_fact_check") or {}
+    pipeline = data.get("pipeline") or {}
+    classifier = pipeline.get("classifier") or {}
+    veto = pipeline.get("veto") or {}
+    math_check = pipeline.get("math_check") or {}
 
     metrics = observation.get("quantitative_metrics") or {}
     price_dyn = metrics.get("price_dynamics") or {}
@@ -321,8 +316,9 @@ def _decision_detail_from_data(
     else:
         verdict = "SKIPPED"
 
-    veto_level = str(critic.get("veto_level") or "").upper() or None
-    invalidations = critic.get("invalidations") or []
+    veto_level = str(veto.get("level") or "").upper() or None
+    veto_layer = veto.get("layer")
+    invalidations = veto.get("invalidations") or []
     math_status = str(math_check.get("status") or "SKIPPED").upper()
 
     trace = [
@@ -338,7 +334,8 @@ def _decision_detail_from_data(
             "step": "Classifier",
             "status": "ok" if opinion else "bad",
             "detail": "{dir} · {tpl}".format(
-                dir=opinion, tpl=plan.get("template") or decision.get("template") or "—"
+                dir=classifier.get("direction") or "—",
+                tpl=classifier.get("template") or decision.get("template") or "—",
             ),
         },
         {
@@ -351,8 +348,9 @@ def _decision_detail_from_data(
         {
             "step": "Veto chain",
             "status": "ok" if veto_level == "PASS" else ("bad" if veto_level == "TERMINAL" else "skip"),
-            "detail": "veto={v} · invalidations={n}".format(
-                v=veto_level or "—", n=len(invalidations) if isinstance(invalidations, list) else 0
+            "detail": "veto={v} · layer={l} · invalidations={n}".format(
+                v=veto_level or "—", l=veto_layer or "—",
+                n=len(invalidations) if isinstance(invalidations, list) else 0
             ),
         },
         {
@@ -374,15 +372,14 @@ def _decision_detail_from_data(
 
     return {
         "filename": filename,
-        "source": source,
         "symbol": observation.get("symbol"),
         "observed_at": observation.get("observed_at"),
         "opinion": opinion,
         "verdict": verdict,
-        "template": decision.get("template") or plan.get("template"),
+        "template": decision.get("template"),
         "confidence": decision.get("confidence_score"),
         "reasoning": decision.get("reasoning_chain"),
-        "critic_impact": decision.get("critic_impact"),
+        "veto_summary": veto.get("summary"),
         "tactical": {
             "current_price": tactic.get("current_price"),
             "entry": entry,
@@ -428,19 +425,13 @@ def _decision_detail(path: Path) -> dict[str, Any] | None:
 
 @router.get("/decisions/{filename}")
 def decision_detail(filename: str, data_root: str = Query("")) -> dict[str, Any]:
-    """One decision with its derivation trace (works for legacy and new schemas)."""
+    """One decision with its derivation trace."""
     from fastapi import HTTPException
 
     if "/" in filename or "\\" in filename or not filename.endswith(".json"):
         raise HTTPException(status_code=400, detail="invalid filename")
     root = _resolve_data_root(data_root)
     detail = _decision_detail(Path(root) / "sessions" / filename)
-    if detail is None:
-        # The session file may have been pruned; audits embed a full snapshot.
-        audit = _read_json(Path(root) / "audits" / filename)
-        session = (audit or {}).get("session")
-        if isinstance(session, dict):
-            detail = _decision_detail_from_data(session, filename, source="audit")
     if detail is None:
         raise HTTPException(status_code=404, detail="decision not found")
     return detail

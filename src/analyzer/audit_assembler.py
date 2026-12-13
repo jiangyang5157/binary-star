@@ -227,9 +227,8 @@ class AuditAssembler:
                     mfe = max(0, max_after - target_entry) if opinion == 'BULLISH' else max(0, target_entry - min_after)
                     
                     # --- Dynamic Temporal Forensic Logic ---
-                    # 1. Access Math Fact Check for dilation ground-truth
-                    last_round = strategy.get('debate_history', [{}])[-1]
-                    math_check = last_round.get('math_fact_check', {}).get('holding_time_verification', {})
+                    # 1. Access the math check for dilation ground-truth
+                    math_check = (strategy.get('pipeline', {}) or {}).get('math_check', {}).get('holding_time_verification', {})
                     
                     # 2. Extract Dilation Parameters
                     dilation_factor = float(math_check.get('temporal_dilation_factor') or 1.0)

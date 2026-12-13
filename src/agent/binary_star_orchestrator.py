@@ -43,8 +43,7 @@ class BinaryStarConfig:
     retry_max: int
     max_tool_iterations: int
 
-    # ── Binary Star protocol ────────────────────────────────────────
-    max_rounds: int
+    # ── Classifier / pipeline ────────────────────────────────────────
     shared_model: str
     shared_instruction: str
     bs_instruction_path: str
@@ -101,12 +100,8 @@ class BinaryStarConfig:
         )
         bs_agent_config = BSAgentConfig.from_dict(local_context)
 
-        # Format shared instruction with constants
-        shared_instruction = safe_format(
-            raw_instruction,
-            max_rounds=bs_cfg["max_rounds"],
-            debate_history_json="[Provided in user prompt — cumulative round-by-round record]",
-        )
+        # Shared instruction (no debate/round placeholders remain in the prompt).
+        shared_instruction = safe_format(raw_instruction)
 
         return cls(
             api_timeout=api_timeout,
@@ -115,7 +110,6 @@ class BinaryStarConfig:
             retry_min=retry_min,
             retry_max=retry_max,
             max_tool_iterations=max_tool_iterations,
-            max_rounds=int(bs_cfg["max_rounds"]),
             shared_model=str(shared_model),
             shared_instruction=shared_instruction,
             bs_instruction_path=bs_instruction_path,
@@ -126,19 +120,12 @@ class BinaryStarConfig:
 
 
 class BinaryStarOrchestrator:
-    """The central neurological hub for the adversarial reasoning pipeline.
+    """Central hub for the deterministic Phase-1 decision pipeline.
 
-    The Orchestrator implements the 'Binary Star' protocol, where the logic is
-    standardized into a high-context debate between a Session Analyst (Thesis)
-    and an Audit Critic (Antithesis).
-
-    Key Innovations:
-    1. Truth Bus (Shared Cache): Multimodal market topography is cached once and
-       shared across the reasoning triad to eliminate context drift and cost.
-    2. Physical Verification: AI proposals are cross-referenced against Python-native
-       math fact-checks to prevent hallucination in trade geometry.
-    3. Adversarial Hardening: Iterative debate rounds ensure the final trade
-       blueprint is logically sound and structurally shielded.
+    The LLM only classifies market stance (direction + template); geometry,
+    the veto chain, math verification, and the confidence score are all
+    computed in Python. The result is recorded as ``final_decision`` (what to
+    do) plus ``pipeline`` (how it was derived: classifier → veto → math).
     """
     obs_config: MarketObserverConfig
     session_config: SessionConfig
@@ -200,7 +187,6 @@ class BinaryStarOrchestrator:
         self.retry_min = bs_config.retry_min
         self.retry_max = bs_config.retry_max
         self.max_tool_iterations = bs_config.max_tool_iterations
-        self.max_rounds = bs_config.max_rounds
         self.shared_model = bs_config.shared_model
         self.shared_instruction = bs_config.shared_instruction
         self.bs_instruction_path = bs_config.bs_instruction_path
@@ -335,7 +321,7 @@ class BinaryStarOrchestrator:
                     activity=f"Stance: {classification['direction']} / {classification['template']}",
                 )
 
-            final_decision, debate_entry = self._assemble_decision(
+            final_decision, pipeline = self._assemble_decision(
                 classification, observation, symbol,
             )
 
@@ -343,7 +329,7 @@ class BinaryStarOrchestrator:
             config_path = os.path.join(project_root, 'config', 'strategy_config.yaml')
             return {
                 "final_decision": final_decision,
-                "debate_history": [debate_entry],
+                "pipeline": pipeline,
                 "observation": observation,
                 "metadata": {
                     "config_snapshot": self.config,
@@ -376,20 +362,23 @@ class BinaryStarOrchestrator:
                 "confidence_score": 0,
                 "tactical_parameters": {},
                 "reasoning_chain": f"{thesis} [vetoed: {layer} {reason}]".strip(),
-                "critic_impact": f"deterministic veto chain: {layer} - {reason}",
-                # Preserve the classifier's original stance so the evolver can
-                # distinguish "no signal" from "signal suppressed by a veto".
+                # The classifier's stance is preserved on the pipeline record so
+                # the evolver can tell "no signal" from "signal vetoed away".
                 "template": template,
                 "geometry_reference": None,
             }
-            critic = {
-                "veto_level": "TERMINAL",
-                "invalidations": [f"[{layer}] {reason}"],
-                "audit_evidence": reason,
-                "critic_summary": f"{layer}: {reason}",
-                "stance": {"direction": direction, "template": template},
+            pipeline = {
+                "classifier": {"direction": direction, "template": template, "thesis": thesis},
+                "veto": {
+                    "level": "TERMINAL",
+                    "layer": layer,
+                    "invalidations": [reason],
+                    "evidence": reason,
+                    "summary": f"{layer}: {reason}",
+                },
+                "math_check": {},
             }
-            return decision, {"round": 1, "plan": decision, "critic": critic, "math_fact_check": {}}
+            return decision, pipeline
 
         if direction == "NEUTRAL" or template == "none":
             return _neutral("classifier returned NEUTRAL", "CLASSIFIER")
@@ -419,7 +408,6 @@ class BinaryStarOrchestrator:
                 "rr_ratio": g.rr_ratio,
             },
             "reasoning_chain": thesis or f"{template}: {g.reference}",
-            "critic_impact": f"deterministic veto chain passed ({g.reference})",
             "template": template,
             "geometry_reference": g.reference,
         }
@@ -440,17 +428,22 @@ class BinaryStarOrchestrator:
             if rr_v and "rr_ratio" in rr_v:
                 plan["tactical_parameters"]["rr_ratio"] = rr_v["rr_ratio"]
         plan["confidence_score"] = compute_confidence(
-            plan, observation, mfc, [],
+            plan, observation, mfc,
             self.bs_agent_config.regime, self.bs_agent_config.risk,
         )
 
-        critic = {
-            "veto_level": "PASS",
-            "invalidations": [],
-            "audit_evidence": f"{g.reference}; rr={g.rr_ratio}",
-            "critic_summary": "deterministic veto chain passed",
+        pipeline = {
+            "classifier": {"direction": direction, "template": template, "thesis": thesis},
+            "veto": {
+                "level": "PASS",
+                "layer": None,
+                "invalidations": [],
+                "evidence": f"{g.reference}; rr={g.rr_ratio}",
+                "summary": "deterministic veto chain passed",
+            },
+            "math_check": mfc,
         }
-        return plan, {"round": 1, "plan": plan, "critic": critic, "math_fact_check": mfc}
+        return plan, pipeline
 
     # ── Private helper methods ──────────────────────────────────────────────
 

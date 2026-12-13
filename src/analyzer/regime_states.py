@@ -116,220 +116,6 @@ def compute_shared_regime_states(
 
 # ── Session 3 states ─────────────────────────────────────────
 
-def compute_session_states(
-    debate_history: list[dict[str, Any]] | None,
-) -> dict[str, bool]:
-    """Compute 3 session-specific states from debate history."""
-    is_planning = debate_history is None
-    is_synthesis = debate_history is not None
-
-    has_terminal_veto = False
-    if debate_history:
-        for entry in debate_history:
-            critic = entry.get("critic", {})
-            if isinstance(critic, dict):
-                if (critic.get("veto_level") or "").upper() == "TERMINAL":
-                    has_terminal_veto = True
-                    break
-
-    return {
-        "IS_PLANNING": is_planning,
-        "IS_SYNTHESIS": is_synthesis,
-        "HAS_TERMINAL_VETO": has_terminal_veto,
-    }
-
-
-# ── Critic 16 states ─────────────────────────────────────────
-
-def _parse_opinion(plan: dict[str, Any]) -> str:
-    return (plan.get("opinion") or "NEUTRAL").upper()
-
-
-def compute_critic_states(
-    observation: dict[str, Any],
-    last_plan: dict[str, Any],
-    math_fact_check: dict[str, Any] | None,
-    regime_config,  # RegimeConfig
-    risk_config,    # RiskConfig
-) -> dict[str, bool]:
-    """Compute 16 critic-specific states. Excludes HAS_PROTOCOL_VIOLATION (LLM-judged).
-
-    Shared states (IS_TREND_STRONG, etc.) are read from compute_shared_regime_states,
-    the single source of truth — never re-derived here.
-    """
-    if math_fact_check is None:
-        math_fact_check = {}
-
-    metrics = observation.get("quantitative_metrics", {})
-    market_reg = metrics.get("market_regime", {})
-    sentiment = metrics.get("sentiment_signals", {})
-    volume_prof = metrics.get("volume_profile", {})
-    struct_anch = metrics.get("structural_anchors", {})
-
-    tactical = last_plan.get("tactical_parameters", {})
-    compliance = math_fact_check.get("compliance_verdict", {})
-    holding = math_fact_check.get("holding_time_verification", {})
-
-    opinion = _parse_opinion(last_plan)
-    entry = float(tactical.get("entry", 0) or 0)
-    sl = float(tactical.get("stop_loss", 0) or 0)
-    current_price = float(tactical.get("current_price", 0) or 0)
-    proj_hold = float(tactical.get("projected_holding_hours", 0) or 0)
-
-    cvd = float(sentiment.get("cvd_intensity_ratio", 0.0))
-    trend = float(market_reg.get("trend_intensity", 0.0))
-    poc_dist = float(struct_anch.get("poc_dist_atr", 0.0))
-    funding = float(sentiment.get("funding_rate", 0.0))
-
-    # Single source of truth: reuse shared regime states (do not re-derive).
-    _shared = compute_shared_regime_states(observation, regime_config)
-    is_trend_strong = _shared["IS_TREND_STRONG"]
-    is_expanding = _shared["IS_EXPANDING"]
-    is_squeezing = _shared["IS_SQUEEZING"]
-
-    # Basic plan states
-    is_bullish = opinion == "BULLISH"
-    is_bearish = opinion == "BEARISH"
-    in_neutral = opinion == "NEUTRAL"
-
-    # Entry/sl safety
-    is_entry_safe = (
-        (is_bullish and entry <= current_price)
-        or (is_bearish and entry >= current_price)
-    )
-    is_sl_logical = (
-        (is_bullish and sl < entry)
-        or (is_bearish and sl > entry)
-    )
-
-    # From math_fact_check
-    is_sl_shielded = bool(compliance.get("sl_is_shielded", False))
-    is_rr_valid = bool(compliance.get("rr_is_valid", False))
-
-    # Sentiment
-    has_bear_sentiment = (
-        _shared["HAS_RETAIL_LONG_IMBALANCE"]
-        or funding > regime_config.funding_extreme_threshold
-    )
-    has_bull_sentiment = (
-        _shared["HAS_RETAIL_SHORT_IMBALANCE"]
-        or funding < -regime_config.funding_extreme_threshold
-    )
-
-    # Flow
-    has_cvd_momentum = _shared["HAS_CVD_MOMENTUM"]
-    has_flow_opposition = (
-        (cvd > regime_config.cvd_intensity_threshold and is_bearish)
-        or (cvd < -regime_config.cvd_intensity_threshold and is_bullish)
-        or (trend > regime_config.trend_intensity_strong and is_bearish)
-        or (trend < -regime_config.trend_intensity_strong and is_bullish)
-    )
-
-    # Overextending
-    is_overextending = (
-        abs(poc_dist) > risk_config.poc_gravity_atr_distance
-        and (
-            (poc_dist > 0 and is_bullish)
-            or (poc_dist < 0 and is_bearish)
-        )
-        and not (is_trend_strong and has_cvd_momentum)
-    )
-
-    # Holding too long
-    temporal_weight = float(holding.get("temporal_weight_factor", 1.0))
-    is_holding_too_long = proj_hold > (risk_config.max_holding_hours * temporal_weight)
-
-    # Volatility chop
-    is_volatility_chop = (
-        is_expanding
-        and abs(trend) < regime_config.trend_intensity_min_expansion
-        and not is_squeezing
-    )
-
-    # Liquidity void
-    nearest_lvn = float(volume_prof.get("nearest_lvn_dist_atr", 999.0))
-    has_liquidity_void = nearest_lvn < risk_config.structural_buffer_atr
-
-    # Structural trap — entry near an LVN with high vacuum_score
-    is_structural_trap = False
-    if entry > 0:
-        anchors_above = volume_prof.get("anchors_above", []) or []
-        anchors_below = volume_prof.get("anchors_below", []) or []
-        all_nodes = anchors_above + anchors_below
-        closest_node = None
-        closest_dist = float("inf")
-        for node in all_nodes:
-            node_price = float(node.get("price", 0))
-            dist = abs(node_price - entry)
-            if dist < closest_dist:
-                closest_dist = dist
-                closest_node = node
-        if closest_node and closest_node.get("type") == "LVN":
-            # vacuum_score = node_volume / max_volume, so LOWER means DEEPER vacuum.
-            # The old `>` comparison inverted the semantics and could never fire.
-            vacuum = float(closest_node.get("vacuum_score", 0))
-            if vacuum < regime_config.vacuum_risk_score:
-                is_structural_trap = True
-
-    # Anchor violation
-    has_anchor_violation = False
-    if not in_neutral:
-        proximity = math_fact_check.get("structural_armor_verification", {})
-        prox_values = [float(v) for v in proximity.values()
-                       if v is not None and isinstance(v, (int, float))]
-        # sl_shielded check: for BULLISH, any negative proximity means anchor is below sl
-        sl_is_protected = (
-            any(v < -risk_config.structural_buffer_atr for v in prox_values)
-            if is_bullish
-            else any(v > risk_config.structural_buffer_atr for v in prox_values)
-        )
-        anchor_between_violation = (
-            not is_trend_strong
-            and (not is_sl_shielded or not sl_is_protected)
-        )
-        if anchor_between_violation:
-            has_anchor_violation = True
-
-        # Liquidation cluster proximity check
-        # A cluster between entry and SL is a real cascade risk —
-        # price sweeping through it can overrun the stop.
-        liq_clusters = sentiment.get("liquidation_clusters", {}) or {}
-        for cluster_list in liq_clusters.values():
-            if not isinstance(cluster_list, list):
-                continue
-            for cluster in cluster_list:
-                cluster_price = float(cluster.get("price", 0))
-                if cluster_price <= 0:
-                    continue
-                if (
-                    (is_bullish and sl <= cluster_price < entry)
-                    or (is_bearish and entry < cluster_price <= sl)
-                ):
-                    has_anchor_violation = True
-                    break
-            if has_anchor_violation:
-                break
-
-    return {
-        "IS_BULLISH": is_bullish,
-        "IS_BEARISH": is_bearish,
-        "IN_NEUTRAL": in_neutral,
-        "HAS_BEAR_SENTIMENT": has_bear_sentiment,
-        "HAS_BULL_SENTIMENT": has_bull_sentiment,
-        "IS_SL_SHIELDED": is_sl_shielded,
-        "IS_RR_VALID": is_rr_valid,
-        "IS_ENTRY_SAFE": is_entry_safe,
-        "IS_SL_LOGICAL": is_sl_logical,
-        "IS_OVEREXTENDING": is_overextending,
-        "IS_HOLDING_TOO_LONG": is_holding_too_long,
-        "HAS_FLOW_OPPOSITION": has_flow_opposition,
-        "IS_VOLATILITY_CHOP": is_volatility_chop,
-        "HAS_LIQUIDITY_VOID": has_liquidity_void,
-        "IS_STRUCTURAL_TRAP": is_structural_trap,
-        "HAS_ANCHOR_VIOLATION": has_anchor_violation,
-    }
-
-
 # ── Evolver 7 states ─────────────────────────────────────────
 
 def compute_evolver_states(
@@ -378,17 +164,12 @@ def compute_evolver_states(
         session = r.get("session", {})
         if (session.get("final_decision", {}).get("opinion") or "").upper() != "NEUTRAL":
             continue
-        history = session.get("debate_history", []) or []
-        if not history:
-            continue
-        entry = history[-1] if isinstance(history[-1], dict) else {}
-        critic = entry.get("critic", {}) if isinstance(entry, dict) else {}
-        stance = critic.get("stance", {}) or {}
-        if (stance.get("direction") or "").upper() in ("BULLISH", "BEARISH"):
+        classifier = (session.get("pipeline", {}) or {}).get("classifier", {}) or {}
+        if (classifier.get("direction") or "").upper() in ("BULLISH", "BEARISH"):
             veto_suppression = True
             break
 
-    # HAS_STRUCTURAL_AMNESTY: any filled report where last math_fact_check
+    # HAS_STRUCTURAL_AMNESTY: any filled report where the math check
     # confirms sl_shielded AND mae_stress_tier is STANDARD.
     has_structural_amnesty = False
     for r in audit_reports:
@@ -396,12 +177,8 @@ def compute_evolver_states(
         if not outcome.get("is_filled"):
             continue
         session = r.get("session", {})
-        history = session.get("debate_history", []) or []
-        last_mfc = {}
-        if history:
-            last_entry = history[-1] if isinstance(history[-1], dict) else {}
-            last_mfc = last_entry.get("math_fact_check", {}) or {}
-        sl_shielded = last_mfc.get("compliance_verdict", {}).get("sl_is_shielded", False)
+        math_check = (session.get("pipeline", {}) or {}).get("math_check", {}) or {}
+        sl_shielded = math_check.get("compliance_verdict", {}).get("sl_is_shielded", False)
         mae_tier = (outcome.get("trade_execution_metrics", {}).get("mae_stress_tier") or "").upper()
         if sl_shielded and mae_tier == "STANDARD":
             has_structural_amnesty = True
@@ -461,17 +238,11 @@ def compute_evolver_states(
         session = r.get("session", {})
         if (session.get("final_decision", {}).get("opinion") or "").upper() != "NEUTRAL":
             continue
-        history = session.get("debate_history", []) or []
-        if not history:
+        pipeline = session.get("pipeline", {}) or {}
+        classifier = pipeline.get("classifier", {}) or {}
+        if (classifier.get("direction") or "").upper() not in ("BULLISH", "BEARISH"):
             continue
-        entry = history[-1] if isinstance(history[-1], dict) else {}
-        critic = entry.get("critic", {}) if isinstance(entry, dict) else {}
-        stance = critic.get("stance", {}) or {}
-        if (stance.get("direction") or "").upper() not in ("BULLISH", "BEARISH"):
-            continue
-        invalids = critic.get("invalidations", []) or []
-        tag = str(invalids[0]).strip() if invalids else ""
-        layer = tag[1:].split("]")[0] if tag.startswith("[") else "UNKNOWN"
+        layer = (pipeline.get("veto", {}) or {}).get("layer") or "UNKNOWN"
         veto_reasons[layer] = veto_reasons.get(layer, 0) + 1
 
     # IS_CATASTROPHIC_MISS split: NEUTRAL (sat out) vs directional unfilled (couldn't reach entry)

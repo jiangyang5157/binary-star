@@ -41,7 +41,7 @@ def _mfc(shielded=True, rr_valid=True):
 
 
 def _score(plan, obs=None, mfc=None):
-    return compute_confidence(plan, obs or _obs(), mfc or _mfc(), [],
+    return compute_confidence(plan, obs or _obs(), mfc or _mfc(),
                               _regime_cfg(), _risk_cfg())
 
 

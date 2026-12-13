@@ -30,8 +30,7 @@ class TestBinaryStarFlow:
         assert result["final_decision"]["opinion"] == "NEUTRAL"
         assert result["final_decision"]["confidence_score"] == 0
         assert result["final_decision"]["tactical_parameters"] == {}
-        assert len(result["debate_history"]) == 1
-        assert result["debate_history"][0]["critic"]["veto_level"] == "TERMINAL"
+        assert result["pipeline"]["veto"]["level"] == "TERMINAL"
 
     def test_directional_stance_builds_deterministic_geometry(self, orchestrator):
         mock_obs = MockDataFactory.create_mock_session_result("BTCUSDT")["observation"]
@@ -44,8 +43,7 @@ class TestBinaryStarFlow:
         decision = result["final_decision"]
         tactical = decision["tactical_parameters"]
         assert decision["opinion"] == "BULLISH"
-        assert len(result["debate_history"]) == 1
-        assert result["debate_history"][0]["critic"]["veto_level"] == "PASS"
+        assert result["pipeline"]["veto"]["level"] == "PASS"
         # Geometry is deterministic and must satisfy order physics.
         assert tactical["entry"] <= tactical["current_price"]
         assert tactical["take_profit"] > tactical["entry"]
@@ -65,8 +63,7 @@ class TestBinaryStarFlow:
 
         assert result["final_decision"]["opinion"] == "NEUTRAL"
         assert result["final_decision"]["tactical_parameters"] == {}
-        invalids = result["debate_history"][0]["critic"]["invalidations"]
-        assert any("V5_ENERGY" in tag for tag in invalids)
+        assert result["pipeline"]["veto"]["layer"] == "V5_ENERGY"
 
     def test_classifier_invalid_output_normalised(self, orchestrator):
         # The classifier returns something malformed; execute_flow must still

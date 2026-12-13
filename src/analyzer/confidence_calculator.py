@@ -45,8 +45,7 @@ def _min_rr(observation: dict[str, Any], regime_config, risk_config) -> float:
 def compute_confidence(
     plan: dict[str, Any],
     observation: dict[str, Any],
-    math_fact_check: dict[str, Any] | None,
-    debate_history: list[dict[str, Any]] | None = None,  # kept for signature stability
+    math_check: dict[str, Any] | None,
     regime_config=None,
     risk_config=None,
 ) -> float:
@@ -59,7 +58,7 @@ def compute_confidence(
     if opinion == "NEUTRAL":
         return 0.0
 
-    mfc = math_fact_check or {}
+    mfc = math_check or {}
     compliance = mfc.get("compliance_verdict", {}) or {}
     if compliance.get("rr_is_valid") is False:
         return 0.0
