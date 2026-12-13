@@ -228,21 +228,20 @@
   var controlRisk = "1";
   var controlCap = "500";
 
-  function ctlStat(label, value) {
-    return '<span class="ctl-kv"><span class="k">' + esc(label) + "</span>" +
-      '<span class="v">' + value + "</span></span>";
-  }
-
   function updateControlStats() {
     if (!healthState) return;
     var d = healthState.daemon || {};
     var p = healthState.pulse || {};
+    var interval = p.interval_minutes || 2;
+    var age = p.age_seconds;
+    var fresh = age != null && age <= Math.max(180, interval * 60 * 1.5);
+
     var up = document.getElementById("ctl-uptime");
-    if (up) up.textContent = duration(d.uptime_seconds);
-    var pulse = document.getElementById("ctl-pulse");
-    if (pulse) {
-      pulse.textContent = p.age_seconds != null ? duration(p.age_seconds) + " ago" : "—";
-    }
+    if (up) up.textContent = "up " + duration(d.uptime_seconds);
+    var pulseEl = document.getElementById("ctl-pulse");
+    if (pulseEl) pulseEl.textContent = age != null ? duration(age) + " ago" : "—";
+    var freshEl = document.getElementById("ctl-fresh");
+    if (freshEl) freshEl.className = "dot " + (fresh ? "ok" : "warn");
   }
 
   function setNotice(msg) {
@@ -274,20 +273,40 @@
     controlSig = sig;
 
     var pulse = (healthState && healthState.pulse) || {};
+    var interval = pulse.interval_minutes || 2;
+    var age = pulse.age_seconds;
+    var fresh = age != null && age <= Math.max(180, interval * 60 * 1.5);
+
     if (running) {
+      var symbolBadges = (daemon.symbols || []).map(function (sym) {
+        return '<span class="badge neutral">' + esc(sym) + "</span>";
+      }).join("");
       box.innerHTML =
-        '<div class="ctl-strip">' +
-          '<span class="badge bull">RUNNING</span>' +
-          ctlStat("Symbols", esc((daemon.symbols || []).join(" · "))) +
-          ctlStat("Mode", daemon.trade_enabled ? "TRADE" : "OBSERVE") +
-          ctlStat("Risk", daemon.risk_per_trade != null ? (daemon.risk_per_trade * 100).toFixed(2) + "%" : "—") +
-          (daemon.trade_enabled && daemon.balance != null
-            ? ctlStat("Cap", money(daemon.balance))
-            : "") +
-          ctlStat("Uptime", '<span id="ctl-uptime">' + duration(daemon.uptime_seconds) + "</span>") +
-          ctlStat("Pulse", '<span id="ctl-pulse">' +
-            (pulse.age_seconds != null ? duration(pulse.age_seconds) + " ago" : "—") + "</span>") +
-          ctlStat("Interval", (pulse.interval_minutes || 2) + "m") +
+        '<div class="ctl-bar">' +
+          '<div class="ctl-status">' +
+            '<span class="dot ok"></span>' +
+            '<span class="ctl-state">RUNNING</span>' +
+            '<span class="ctl-sub" id="ctl-uptime">up ' + duration(daemon.uptime_seconds) + "</span>" +
+          "</div>" +
+          '<span class="ctl-sep"></span>' +
+          '<div class="ctl-group">' + (symbolBadges || '<span class="ctl-meta">—</span>') + "</div>" +
+          '<div class="ctl-group">' +
+            '<span class="mode-badge ' + (daemon.trade_enabled ? "trade" : "observe") + '">' +
+              (daemon.trade_enabled ? "TRADE" : "OBSERVE") + "</span>" +
+            (daemon.risk_per_trade != null
+              ? '<span class="ctl-meta">risk ' + (daemon.risk_per_trade * 100).toFixed(2) + "%</span>"
+              : "") +
+            (daemon.trade_enabled && daemon.balance != null
+              ? '<span class="ctl-meta">cap ' + money(daemon.balance) + "</span>"
+              : "") +
+          "</div>" +
+          '<span class="ctl-sep"></span>' +
+          '<div class="ctl-group">' +
+            '<span class="dot ' + (fresh ? "ok" : "warn") + '" id="ctl-fresh"></span>' +
+            '<span class="ctl-meta">pulse <span id="ctl-pulse">' +
+              (age != null ? duration(age) + " ago" : "—") + "</span></span>" +
+            '<span class="ctl-hint">every ' + interval + "m</span>" +
+          "</div>" +
           '<span class="spacer"></span>' +
           '<button class="btn danger" id="sniper-stop">⏹ Stop</button>' +
         "</div>" +
@@ -300,10 +319,13 @@
     }
 
     box.innerHTML =
-      '<div class="ctl-strip">' +
-        '<span class="badge neutral">STOPPED</span>' +
+      '<div class="ctl-bar">' +
+        '<div class="ctl-status">' +
+          '<span class="dot"></span>' +
+          '<span class="ctl-state">STOPPED</span>' +
+        "</div>" +
         '<span class="spacer"></span>' +
-        '<span class="small muted">切换模式会重启 daemon；有持仓时 Guardian 继续保护。</span>' +
+        '<span class="ctl-hint">切换模式会重启 daemon；有持仓时 Guardian 继续保护。</span>' +
       "</div>" +
       '<div class="filters" style="margin-top:12px">' +
         '<div class="field tight grow"><span class="lbl">Symbols</span>' +
