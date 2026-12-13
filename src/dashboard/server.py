@@ -251,6 +251,16 @@ def dashboard_v2_live():
     return render_template("v2/live.html")
 
 
+@app.get("/v2/decisions", response_class=HTMLResponse, summary="Dashboard v2 Decisions", tags=["Pages"])
+def dashboard_v2_decisions():
+    return render_template("v2/decisions.html")
+
+
+@app.get("/v2/decisions/{filename}", response_class=HTMLResponse, summary="Dashboard v2 Decision detail", tags=["Pages"])
+def dashboard_v2_decision(filename: str):
+    return render_template("v2/decision.html", filename=filename)
+
+
 @app.get("/audits/{filename}", response_class=HTMLResponse, summary="Audit Detail", tags=["Pages"])
 def audit_view(filename: str):
     return render_template("audit.html")

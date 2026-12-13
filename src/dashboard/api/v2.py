@@ -154,6 +154,21 @@ def _session_summary(path: Path) -> dict[str, Any] | None:
         verdict = "NEUTRAL"
     else:
         verdict = "SKIPPED"
+    tp = tactic.get("take_profit")
+    sl = tactic.get("stop_loss")
+    rr = None
+    if entry is not None and tp is not None and sl is not None:
+        sl_delta = abs(float(entry) - float(sl))
+        if sl_delta > 0:
+            rr = round(abs(float(tp) - float(entry)) / sl_delta, 2)
+
+    history = data.get("debate_history") or []
+    last = history[-1] if history and isinstance(history[-1], dict) else {}
+    plan = last.get("plan") or {}
+    template = decision.get("template") or plan.get("template")
+    reason = decision.get("critic_impact") or (last.get("critic") or {}).get("critic_summary")
+    reason = str(reason).strip().replace("\n", " ")[:120] if reason else None
+
     return {
         "filename": path.name,
         "symbol": observation.get("symbol"),
@@ -161,10 +176,12 @@ def _session_summary(path: Path) -> dict[str, Any] | None:
         "opinion": opinion,
         "confidence": decision.get("confidence_score"),
         "entry": entry,
-        "take_profit": tactic.get("take_profit"),
-        "stop_loss": tactic.get("stop_loss"),
+        "take_profit": tp,
+        "stop_loss": sl,
+        "rr": rr,
         "verdict": verdict,
-        "template": decision.get("template"),
+        "template": template,
+        "reason": reason,
     }
 
 
@@ -238,3 +255,162 @@ async def stream(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+def _kline_url(path_value: Any) -> str | None:
+    if not path_value:
+        return None
+    name = str(path_value).replace("\\", "/").split("/klines/")[-1]
+    return "/klines/" + name
+
+
+def _decision_detail(path: Path) -> dict[str, Any] | None:
+    data = _read_json(path)
+    if not data:
+        return None
+
+    observation = data.get("observation") or {}
+    decision = data.get("final_decision") or {}
+    tactic = decision.get("tactical_parameters") or {}
+    history = data.get("debate_history") or []
+    last = history[-1] if history and isinstance(history[-1], dict) else {}
+    plan = last.get("plan") or {}
+    critic = last.get("critic") or {}
+    math_check = last.get("math_fact_check") or {}
+
+    metrics = observation.get("quantitative_metrics") or {}
+    price_dyn = metrics.get("price_dynamics") or {}
+    anchors = metrics.get("structural_anchors") or {}
+    regime = metrics.get("market_regime") or {}
+    profile = metrics.get("volume_profile") or {}
+    sentiment = metrics.get("sentiment_signals") or {}
+    visual = observation.get("visual_context") or {}
+    brief = observation.get("situation_brief") or {}
+
+    opinion = str(decision.get("opinion") or "NEUTRAL").upper()
+    entry = tactic.get("entry")
+    tp = tactic.get("take_profit")
+    sl = tactic.get("stop_loss")
+    rr = None
+    if entry is not None and tp is not None and sl is not None:
+        sl_delta = abs(float(entry) - float(sl))
+        if sl_delta > 0:
+            rr = round(abs(float(tp) - float(entry)) / sl_delta, 2)
+
+    if opinion in ("BULLISH", "BEARISH"):
+        verdict = "TRADED" if entry is not None else "NO_ENTRY"
+    elif opinion == "NEUTRAL":
+        verdict = "NEUTRAL"
+    else:
+        verdict = "SKIPPED"
+
+    veto_level = str(critic.get("veto_level") or "").upper() or None
+    invalidations = critic.get("invalidations") or []
+    math_status = str(math_check.get("status") or "SKIPPED").upper()
+
+    trace = [
+        {
+            "step": "Observer",
+            "status": "ok",
+            "detail": "POC {poc} · VAH {vah} · VAL {val} · ATR {atr}".format(
+                poc=profile.get("poc"), vah=profile.get("vah"), val=profile.get("val"),
+                atr=price_dyn.get("atr_macro"),
+            ) if profile else "观察数据缺失",
+        },
+        {
+            "step": "Classifier",
+            "status": "ok" if opinion else "bad",
+            "detail": "{dir} · {tpl}".format(
+                dir=opinion, tpl=plan.get("template") or decision.get("template") or "—"
+            ),
+        },
+        {
+            "step": "Geometry",
+            "status": "ok" if entry is not None else "skip",
+            "detail": "entry {e} · TP {t} · SL {s} · RR {r}".format(
+                e=entry, t=tp, s=sl, r=rr
+            ) if entry is not None else "NEUTRAL — 无几何参数",
+        },
+        {
+            "step": "Veto chain",
+            "status": "ok" if veto_level == "PASS" else ("bad" if veto_level == "TERMINAL" else "skip"),
+            "detail": "veto={v} · invalidations={n}".format(
+                v=veto_level or "—", n=len(invalidations) if isinstance(invalidations, list) else 0
+            ),
+        },
+        {
+            "step": "Math check",
+            "status": "ok" if math_status == "VERIFIED" else "skip",
+            "detail": "{s} · {r}".format(s=math_status, r=math_check.get("reason") or ""),
+        },
+        {
+            "step": "Confidence",
+            "status": "ok" if (decision.get("confidence_score") or 0) > 0 else "skip",
+            "detail": "score {c}".format(c=decision.get("confidence_score")),
+        },
+        {
+            "step": "Executor",
+            "status": "ok" if verdict == "TRADED" else "skip",
+            "detail": "OTCO 已提交（会话记录不含订单状态）" if verdict == "TRADED" else "未执行",
+        },
+    ]
+
+    return {
+        "filename": path.name,
+        "symbol": observation.get("symbol"),
+        "observed_at": observation.get("observed_at"),
+        "opinion": opinion,
+        "verdict": verdict,
+        "template": decision.get("template") or plan.get("template"),
+        "confidence": decision.get("confidence_score"),
+        "reasoning": decision.get("reasoning_chain"),
+        "critic_impact": decision.get("critic_impact"),
+        "tactical": {
+            "current_price": tactic.get("current_price"),
+            "entry": entry,
+            "take_profit": tp,
+            "stop_loss": sl,
+            "rr": rr,
+            "projected_holding_hours": tactic.get("projected_holding_hours"),
+            "projected_waiting_hours": tactic.get("projected_waiting_hours"),
+        },
+        "situation_brief": brief,
+        "quantitative": {
+            "price": price_dyn.get("current_price"),
+            "atr": price_dyn.get("atr_macro"),
+            "atr_micro": price_dyn.get("atr_micro"),
+            "volatility_expansion_index": price_dyn.get("volatility_expansion_index"),
+            "poc": profile.get("poc"),
+            "vah": profile.get("vah"),
+            "val": profile.get("val"),
+            "poc_dist_atr": anchors.get("poc_dist_atr"),
+            "vah_dist_atr": anchors.get("vah_dist_atr"),
+            "val_dist_atr": anchors.get("val_dist_atr"),
+            "squeeze_factor": regime.get("squeeze_factor"),
+            "trend_intensity": regime.get("trend_intensity"),
+            "volume_participation_ratio": regime.get("volume_participation_ratio"),
+            "funding_rate": sentiment.get("funding_rate"),
+            "ls_ratio": sentiment.get("ls_ratio_macro"),
+        },
+        "visual": {
+            "macro": _kline_url(visual.get("macro_snapshot")),
+            "micro": _kline_url(visual.get("micro_snapshot")),
+        },
+        "trace": trace,
+        "metadata": (data.get("metadata") or {}).get("version_control") or {},
+    }
+
+
+@router.get("/decisions/{filename}")
+def decision_detail(filename: str, data_root: str = Query("")) -> dict[str, Any]:
+    """One decision with its derivation trace (works for legacy and new schemas)."""
+    from fastapi import HTTPException
+
+    if "/" in filename or "\\" in filename or not filename.endswith(".json"):
+        raise HTTPException(status_code=400, detail="invalid filename")
+    root = _resolve_data_root(data_root)
+    path = Path(root) / "sessions" / filename
+    detail = _decision_detail(path)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="decision not found")
+    return detail

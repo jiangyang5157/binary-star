@@ -1,0 +1,63 @@
+{% extends "v2/base.html" %}
+{% block title %}Decisions — BinaryStar{% endblock %}
+
+{% block content %}
+<div class="banner">
+  <span class="badge gold">v2 preview</span>
+  <span class="small muted">决策列表 · 点击行查看 Pipeline trace。</span>
+</div>
+
+<div class="card">
+  <div class="filters">
+    <div class="field tight">
+      <span class="lbl">Symbol</span>
+      <select class="input" id="f-symbol"><option value="">全部</option></select>
+    </div>
+    <div class="field tight">
+      <span class="lbl">Verdict</span>
+      <select class="input" id="f-verdict">
+        <option value="">全部</option>
+        <option>TRADED</option><option>NO_ENTRY</option><option>NEUTRAL</option>
+      </select>
+    </div>
+    <div class="field tight">
+      <span class="lbl">Direction</span>
+      <select class="input" id="f-direction">
+        <option value="">全部</option>
+        <option>BULLISH</option><option>BEARISH</option><option>NEUTRAL</option>
+      </select>
+    </div>
+    <div class="field tight grow">
+      <span class="lbl">Search</span>
+      <input class="input" id="f-search" placeholder="symbol / template / reason">
+    </div>
+    <div class="field tight">
+      <span class="lbl">Rows</span>
+      <select class="input" id="f-limit">
+        <option value="50">50</option><option value="100">100</option><option value="200">200</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<div class="section-head">
+  <h2>Decisions</h2>
+  <span class="hint" id="d-count">—</span>
+</div>
+
+<section class="card" style="padding:0;overflow:hidden">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Time</th><th>Symbol</th><th>Direction</th><th class="num">Conf</th>
+        <th class="num">RR</th><th>Template</th><th>Verdict</th><th></th>
+      </tr>
+    </thead>
+    <tbody id="d-body">
+      <tr><td colspan="8" class="muted">Loading…</td></tr>
+    </tbody>
+  </table>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="/static/v2/decisions.js"></script>{% endblock %}
