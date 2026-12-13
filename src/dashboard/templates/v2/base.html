@@ -8,7 +8,7 @@
 </head>
 <body>
 <div class="shell">
-  <aside class="sidebar">
+  <aside class="sidebar" id="v2-sidebar">
     <div class="brand"><span class="brand-mark"></span>BinaryStar</div>
     <span class="env" id="v2-env">data/prod</span>
     <nav class="side-nav" id="v2-nav">
@@ -28,6 +28,7 @@
 
   <main class="main-col">
     <div class="topbar">
+      <button class="icon-btn burger" id="v2-burger" title="菜单" aria-label="菜单">☰</button>
       <span class="hdr-stat"><span class="k">Mode</span><span class="v" id="v2-mode">—</span></span>
       <span class="hdr-stat"><span class="k">Pulse</span><span class="v" id="v2-pulse">—</span></span>
       <span class="hdr-stat"><span class="k">Equity</span><span class="v" id="v2-equity">—</span></span>
@@ -39,6 +40,7 @@
     </div>
   </main>
 </div>
+<div class="overlay" id="v2-overlay"></div>
 <script src="/static/v2/app.js"></script>
 {% block scripts %}{% endblock %}
 </body>

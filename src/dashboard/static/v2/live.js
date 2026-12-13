@@ -45,7 +45,7 @@
       b.onclick = function () {
         selected = b.getAttribute("data-sym");
         sessionStorage.setItem("v2-live-symbol", selected);
-        renderTabs(); renderGateDetail(); renderPulse();
+        renderTabs(); renderGateDetail(); renderPosition(); renderPulse();
       };
     });
   }
@@ -246,6 +246,8 @@
   function setNotice(msg) { notice = msg || ""; renderControl(); }
 
   function startSniper(symbols, trade, risk, cap) {
+    var mode = trade ? "TRADE（真实下单）" : "OBSERVE（只观察）";
+    if (!window.confirm("启动 sniper？\n符号: " + symbols + "\n模式: " + mode + "\n风险: " + (risk * 100).toFixed(2) + "%")) return;
     busy = true; renderControl();
     fetch("/api/sniper/start", {
       method: "POST",
@@ -263,6 +265,7 @@
   }
 
   function stopSniper() {
+    if (!window.confirm("停止 sniper？有持仓时 Guardian 仍会保护仓位。")) return;
     busy = true; renderControl();
     fetch("/api/sniper/stop", { method: "POST" })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; }); })
@@ -272,6 +275,27 @@
         else setNotice("");
       })
       .catch(function (e) { busy = false; setNotice("停止失败: " + e); });
+  }
+
+  /* ── Position card ──────────────────────────────────── */
+  function renderPosition() {
+    var box = document.getElementById("live-position");
+    if (!box) return;
+    var sym = currentSymbol();
+    if (!sym) { box.innerHTML = ""; return; }
+    var pos = sym.position || {};
+    var qty = pos.net_qty || 0;
+    var flat = !qty;
+    box.innerHTML =
+      '<div class="card-head"><h3>Position</h3>' +
+        '<span class="badge ' + (flat ? "neutral" : "gold") + '" style="margin-left:auto">' +
+        (flat ? "FLAT" : (qty > 0 ? "LONG " + qty : "SHORT " + Math.abs(qty))) + "</span></div>" +
+      '<div class="kv"><span>Entry</span><b>' + (pos.entry_price != null ? "$" + price(pos.entry_price) : "—") + "</b></div>" +
+      '<div class="kv"><span>Take profit</span><b>' + (pos.tp_price != null ? "$" + price(pos.tp_price) : "—") + "</b></div>" +
+      '<div class="kv"><span>Stop loss</span><b>' + (pos.sl_price != null ? "$" + price(pos.sl_price) : "—") + "</b></div>" +
+      '<div class="kv"><span>Active orders</span><b>' + esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
+      '<div class="kv"><span>Cooldown</span><b>' +
+        (sym.cooldown_active ? duration(sym.cooldown_remaining_seconds) : "—") + "</b></div>";
   }
 
   /* ── Health card ────────────────────────────────────── */
@@ -298,7 +322,7 @@
       var list = (gateState && gateState.symbols) || [];
       if (list.length) selected = list[0].symbol;
     }
-    renderTabs(); renderGateDetail(); renderControl(); renderHealthCard();
+    renderTabs(); renderGateDetail(); renderPosition(); renderControl(); renderHealthCard();
   }
 
   if (BS.onState) BS.onState(onState);

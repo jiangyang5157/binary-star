@@ -68,6 +68,18 @@
       points: pts, fill: "none",
       stroke: up ? "#3fb968" : "#e2574c", "stroke-width": "2",
     }));
+
+    function label(text, lx, ly, anchor) {
+      var t = el("text", {
+        x: lx, y: ly, fill: "#6f8098", "font-size": "10", "text-anchor": anchor || "start",
+      });
+      t.textContent = text;
+      svg.appendChild(t);
+    }
+    label("max " + maxV.toFixed(2) + "%", pad, pad + 9);
+    label("min " + minV.toFixed(2) + "%", pad, H - pad);
+    label(fmtTime(points[0].time), pad, H - 2);
+    label(fmtTime(points[points.length - 1].time), W - pad, H - 2, "end");
   }
 
   /* ── Scatter ────────────────────────────────────────── */

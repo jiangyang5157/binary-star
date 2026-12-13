@@ -351,3 +351,37 @@ a { color: var(--info); text-decoration: none; }
 
 .table td.ok { color: var(--bull); }
 .table td.bad { color: var(--bear); }
+
+/* ── Overview: Why? disclosure ────────────────────────── */
+.why { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border-subtle); }
+.why-table { margin: 0; }
+.why-table th, .why-table td { padding: 5px 8px; }
+
+/* ── Mobile drawer ────────────────────────────────────── */
+.burger { display: none; }
+.overlay { display: none; }
+@media (max-width: 900px) {
+  .burger { display: grid; }
+  .sidebar.open {
+    display: flex;
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 60;
+    width: 248px;
+    height: 100vh;
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+  }
+  .overlay.show {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* Narrow screens: let wide tables scroll instead of being clipped. */
+@media (max-width: 900px) {
+  .card { overflow-x: auto; }
+}

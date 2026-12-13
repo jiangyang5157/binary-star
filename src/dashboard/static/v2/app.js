@@ -90,6 +90,17 @@
     }
 
     var marketFresh = age != null && age <= Math.max(180, interval * 60 * 1.5);
+    var freshness = document.getElementById("gate-freshness");
+    if (freshness) {
+      if (age == null) {
+        freshness.style.display = "none";
+      } else if (!marketFresh) {
+        freshness.style.display = "";
+        freshness.textContent = "脉冲 " + duration(age) + " 前 · 数据可能已过期";
+      } else {
+        freshness.style.display = "none";
+      }
+    }
     var marketEl = document.getElementById("h-market");
     if (marketEl) {
       marketEl.textContent = age == null ? "NO DATA" : marketFresh ? "CONNECTED" : "STALE";
@@ -128,6 +139,8 @@
     return { cls: "sleeping", text: "SLEEPING" };
   }
 
+  var expanded = {};
+
   function gateCard(sym) {
     var conf = sym.confluence_score;
     var thr = sym.threshold;
@@ -142,8 +155,23 @@
 
     var cooldown = "";
     if (sym.cooldown_active && sym.cooldown_remaining_seconds != null) {
-      cooldown = ' · cooldown ' + duration(sym.cooldown_remaining_seconds);
+      cooldown = " · cooldown " + duration(sym.cooldown_remaining_seconds);
     }
+
+    var signalRows = (sym.signals || []).filter(function (sig) { return sig.is_active; });
+    var why = signalRows.length
+      ? '<table class="table why-table"><thead><tr><th>Detector</th><th>Source</th>' +
+        '<th>Direction</th><th class="num">Strength</th></tr></thead><tbody>' +
+        signalRows.map(function (sig) {
+          var cls = sig.direction === "BULLISH" ? "bull" : sig.direction === "BEARISH" ? "bear" : "neutral";
+          return "<tr>" +
+            '<td class="sym">' + esc(sig.type) + "</td>" +
+            '<td class="muted">' + esc(sig.source || "—") + "</td>" +
+            '<td><span class="badge ' + cls + '">' + esc(sig.direction) + "</span></td>" +
+            '<td class="num">' + (sig.strength != null ? Number(sig.strength).toFixed(2) : "—") + "</td>" +
+          "</tr>";
+        }).join("") + "</tbody></table>"
+      : '<div class="small muted">no active signals</div>';
 
     return (
       '<div class="card">' +
@@ -162,8 +190,11 @@
           '<div class="meter-thr" style="left:' + Math.min(99, pct).toFixed(1) + '%"></div></div>' +
         '<div class="row" style="margin-top:8px">' +
           '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
-          '<span class="small muted">' + esc(sym.gate_reason || "") + cooldown + "</span>" +
+          '<span class="small muted" style="flex:1">' + esc(sym.gate_reason || "") + cooldown + "</span>" +
+          '<button class="btn sm" data-why="' + esc(sym.symbol) + '">Why?</button>' +
         "</div>" +
+        '<div class="why" data-why-panel="' + esc(sym.symbol) + '"' +
+          (expanded[sym.symbol] ? "" : ' style="display:none"') + ">" + why + "</div>" +
         '<div class="chips">' + chips + "</div>" +
       "</div>"
     );
@@ -178,6 +209,17 @@
       return;
     }
     board.innerHTML = list.map(gateCard).join("");
+
+    board.onclick = function (ev) {
+      var btn = ev.target.closest ? ev.target.closest("[data-why]") : null;
+      if (!btn) return;
+      var sym = btn.getAttribute("data-why");
+      var panel = board.querySelector('[data-why-panel="' + sym + '"]');
+      if (!panel) return;
+      var isOpen = panel.style.display !== "none";
+      panel.style.display = isOpen ? "none" : "";
+      expanded[sym] = !isOpen;
+    };
   }
 
   /* ── Recent decisions ───────────────────────────────── */
@@ -215,7 +257,7 @@
           '<td class="num">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
           "<td>" + verdictBadge(s.verdict) + "</td>" +
           '<td class="num">' + (s.entry != null ? price(s.entry) : "—") + "</td>" +
-          '<td><a class="btn sm" href="/sessions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
+          '<td><a class="btn sm" href="/v2/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
         "</tr>"
       );
     }).join("");
@@ -225,7 +267,11 @@
   (function markNav() {
     var path = location.pathname.replace(/\/$/, "");
     document.querySelectorAll("#v2-nav a").forEach(function (a) {
-      if (a.getAttribute("data-nav") === path) a.classList.add("active");
+      var target = a.getAttribute("data-nav");
+      var match = target === "/v2"
+        ? path === target
+        : (path === target || path.indexOf(target + "/") === 0);
+      if (match) a.classList.add("active");
     });
   })();
 
@@ -300,6 +346,23 @@
       startStream();
     }
   });
+
+  /* ── Mobile drawer ──────────────────────────────────── */
+  (function mobileNav() {
+    var burger = document.getElementById("v2-burger");
+    var sidebar = document.getElementById("v2-sidebar");
+    var overlay = document.getElementById("v2-overlay");
+    if (!burger || !sidebar) return;
+    function setOpen(open) {
+      sidebar.classList.toggle("open", open);
+      if (overlay) overlay.classList.toggle("show", open);
+    }
+    burger.onclick = function () { setOpen(!sidebar.classList.contains("open")); };
+    if (overlay) overlay.onclick = function () { setOpen(false); };
+    sidebar.addEventListener("click", function (ev) {
+      if (ev.target.closest && ev.target.closest("a")) setOpen(false);
+    });
+  })();
 
   startStream();
   refreshDecisions();
