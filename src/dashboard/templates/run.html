@@ -3,11 +3,11 @@
 
 {% block content %}
 
-<div class="grid grid-2">
+<div class="grid">
   <section class="card">
     <div class="card-head"><h3>Run session</h3><span class="small muted" style="margin-left:auto">一次 LLM 决策</span></div>
-    <div class="field"><span class="lbl">Symbol</span><select class="input" id="s-symbol"></select></div>
-    <div class="row">
+    <div class="row wrap" style="gap:12px">
+      <div class="field tight" style="margin:0;flex:1 1 200px;max-width:280px"><span class="lbl">Symbol</span><select class="input" id="s-symbol"></select></div>
       <button class="btn primary" id="s-run">▶ Run session</button>
       <button class="btn" id="s-stop">Stop</button>
     </div>
@@ -16,8 +16,10 @@
 
   <section class="card">
     <div class="card-head"><h3>Audit</h3><span class="small muted" style="margin-left:auto">未审计会话批量审计</span></div>
-    <p class="small muted" style="margin-bottom:12px">扫描 sessions/ 中还没有 audit 的会话，逐个跑取证审计。可能需要几分钟。</p>
-    <div class="row"><button class="btn primary" id="a-run">▶ Run audit</button></div>
+    <div class="row wrap" style="gap:12px">
+      <button class="btn primary" id="a-run">▶ Run audit</button>
+      <span class="small muted">扫描 sessions/ 中尚未审计的会话，逐个跑取证审计（可能几分钟）。</span>
+    </div>
     <div id="a-status" style="margin-top:12px"></div>
   </section>
 </div>
