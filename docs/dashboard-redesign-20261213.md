@@ -1,6 +1,6 @@
 # Dashboard 重设计（从零）— 设计稿 v1
 
-> 状态：**设计稿 v1 — 7 项开放问题已全部拍板**。新 UI 尚未实现；已落地的是认证（共享口令）与旧 user/permission 系统的删除。
+> 状态：**v2 预览已实现**（`/v2` 六个页面：Overview / Live / Decisions / Performance / Tools / Run），旧页面仍保留、待切换。认证（共享口令）与旧 user/permission 删除均已落地。
 > 日期：2026-12-13 · 作者：lead（AI）
 > 配套 mockup：`docs/mockups/`（静态 HTML，双击可看）
 

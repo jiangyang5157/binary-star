@@ -157,3 +157,9 @@ def test_performance_page_renders():
     resp = _client().get("/v2/performance")
     assert resp.status_code == 200
     assert 'id="p-equity"' in resp.text
+
+
+def test_tools_and_run_pages_render():
+    c = _client()
+    assert c.get("/v2/tools").status_code == 200
+    assert c.get("/v2/run").status_code == 200

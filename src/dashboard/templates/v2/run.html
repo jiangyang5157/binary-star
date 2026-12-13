@@ -1,0 +1,55 @@
+{% extends "v2/base.html" %}
+{% block title %}Run — BinaryStar{% endblock %}
+
+{% block content %}
+<div class="banner">
+  <span class="badge gold">v2 preview</span>
+  <span class="small muted">写操作 · 启动后跑真实 LLM 会话 / 回测 / 审计，均会二次确认。</span>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-head"><h3>Run session</h3><span class="small muted" style="margin-left:auto">一次 LLM 决策</span></div>
+    <div class="field"><span class="lbl">Symbol</span><input class="input" id="s-symbol" placeholder="BTC"></div>
+    <div class="row">
+      <button class="btn primary" id="s-run">▶ Run session</button>
+      <button class="btn" id="s-stop">Stop</button>
+    </div>
+    <div id="s-status" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>Audit</h3><span class="small muted" style="margin-left:auto">未审计会话批量审计</span></div>
+    <p class="small muted" style="margin-bottom:12px">扫描 sessions/ 中还没有 audit 的会话，逐个跑取证审计。可能需要几分钟。</p>
+    <div class="row"><button class="btn primary" id="a-run">▶ Run audit</button></div>
+    <div id="a-status" style="margin-top:12px"></div>
+  </section>
+</div>
+
+<div class="section-head"><h2>Backtest</h2><span class="hint">单时间戳 / 日期范围 · 可先预览样本</span></div>
+<section class="card">
+  <div class="seg" id="b-mode" style="max-width:320px;margin-bottom:12px">
+    <button data-mode="timestamp" class="on">Timestamp</button>
+    <button data-mode="range">Date range</button>
+  </div>
+
+  <div class="grid grid-2" style="gap:var(--sp-3)">
+    <div class="field"><span class="lbl">Symbol</span><input class="input" id="b-symbol" placeholder="BTC"></div>
+    <div class="field" id="b-ts-row"><span class="lbl">Timestamp</span><input class="input" id="b-timestamp" placeholder="2026-12-13 12:00"></div>
+    <div class="field" id="b-start-row" style="display:none"><span class="lbl">Start</span><input class="input" id="b-start" placeholder="T-8d"></div>
+    <div class="field" id="b-end-row" style="display:none"><span class="lbl">End</span><input class="input" id="b-end" placeholder="T-1d"></div>
+    <div class="field" id="b-samples-row" style="display:none"><span class="lbl">Samples</span><input class="input" id="b-samples" value="7"></div>
+  </div>
+
+  <div class="row" style="margin-top:4px">
+    <button class="btn" id="b-preview">Preview samples</button>
+    <button class="btn primary" id="b-run">▶ Run backtest</button>
+    <button class="btn" id="b-stop">Stop</button>
+    <span class="small muted" id="b-notice"></span>
+  </div>
+  <div id="b-samples"></div>
+  <div id="b-progress" style="margin-top:12px"></div>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="/static/v2/run.js"></script>{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "v2/base.html" %}
+{% block title %}Tools — BinaryStar{% endblock %}
+
+{% block content %}
+<div class="banner">
+  <span class="badge gold">v2 preview</span>
+  <span class="small muted">只读工具 · 不改变任何状态。</span>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-head"><h3>Position size</h3><span class="small muted" style="margin-left:auto">与执行器同一套数学</span></div>
+    <div class="field"><span class="lbl">Direction</span>
+      <div class="seg" id="q-direction">
+        <button data-dir="LONG" class="on">Long</button>
+        <button data-dir="SHORT">Short</button>
+      </div>
+    </div>
+    <div class="grid grid-2" style="gap:var(--sp-3)">
+      <div class="field"><span class="lbl">Entry</span><input class="input" id="q-entry" value=""></div>
+      <div class="field"><span class="lbl">Stop loss</span><input class="input" id="q-sl" value=""></div>
+      <div class="field"><span class="lbl">Take profit (optional)</span><input class="input" id="q-tp" value=""></div>
+      <div class="field"><span class="lbl">Symbol (optional)</span><input class="input" id="q-symbol" value="BTC"></div>
+    </div>
+    <div class="field"><span class="lbl">Risk (USDT)</span><input class="input" id="q-risk" value="5"></div>
+    <div class="row" style="margin-top:4px">
+      <button class="btn primary" id="q-calc">Calculate</button>
+      <span class="small muted" id="q-notice"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>Result</h3></div>
+    <div id="q-result"><div class="empty">输入参数后点击 Calculate。</div></div>
+  </section>
+</div>
+
+<div class="section-head"><h2>Data</h2></div>
+<section class="card">
+  <div class="kv"><span>决策列表</span><a class="btn sm" href="/v2/decisions">Decisions →</a></div>
+  <div class="kv"><span>绩效与交易记录</span><a class="btn sm" href="/v2/performance">Performance →</a></div>
+  <div class="kv"><span>原始数据目录</span><b class="mono" id="t-dataroot">—</b></div>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="/static/v2/tools.js"></script>{% endblock %}
