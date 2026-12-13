@@ -61,7 +61,8 @@ def _add_session_parser(subparsers):
 
 
 def _cmd_session(args):
-    from src.cli.session import SessionEngine, SessionController, write_status_file_callback
+    from src.agent.session_engine import SessionEngine, write_status_file_callback
+    from src.cli.session import SessionController
 
     if not args.path:
         args.path = "data/prod"
@@ -97,7 +98,7 @@ def _add_sniper_parser(subparsers):
 
 
 def _cmd_sniper(args):
-    from src.cli.sniper import SniperDaemon
+    from src.sniper.daemon import SniperDaemon
 
     # --trade implies --llm
     if args.trade and not args.llm:

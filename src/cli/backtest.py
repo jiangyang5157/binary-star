@@ -237,7 +237,7 @@ class BacktestRunner:
         total = len(timestamps)
 
         try:
-            from src.cli.session import SessionEngine
+            from src.agent.session_engine import SessionEngine
 
             engine = SessionEngine(symbol=self.symbol, data_root=self.data_root)
 
