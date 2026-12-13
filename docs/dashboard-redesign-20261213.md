@@ -36,15 +36,16 @@
 
 | 数据 | 文件 / 端点 | 现状用途 |
 |---|---|---|
-| 会话 `*.json` | `data/prod/sessions/`、`GET /api/sessions/{file}` | 决策 + 观测 + 推理链 |
-| 审计 `*.json` | `data/prod/audits/`、`GET /api/audits`、`/api/audits/{file}` | 结果、MFE/MAE、forensics |
-| 绩效 | `GET /api/performance` | 净值、胜率、回撤、Calmar、权益曲线、平均置信度 |
+| 会话 `*.json` | `data/prod/sessions/`、`GET /api/v2/sessions`、`GET /api/v2/decisions/{file}` | 决策列表 + 详情（Pipeline trace） |
+| 审计 `*.json` | `data/prod/audits/`（`GET /api/trades`、`GET /api/performance` 读取） | 结果、MFE/MAE、forensics |
+| 绩效 | `GET /api/performance` | 净值、胜率、回撤、Calmar、权益曲线 |
 | 交易账本 | `GET /api/trades` | 结果表 |
-| 活跃会话 | `GET /api/live-sessions` | 未到期会话 |
+| 健康 / 门控 | `GET /api/v2/health`、`GET /api/v2/gate`、`GET /api/v2/stream`（SSE） | 健康四格、Gate 卡、实时推送 |
+| 活动流 | `GET /api/v2/events` | 最近 wake / decision / audit |
 | sniper 状态 | `GET /api/sniper/status`（`.sniper_state.json`） | 运行/停止、符号、资金上限、风险 |
-| 脉冲快照 | `.sniper_pulse.json` / `.sniper_pulse_history.json` | 每符号 confluence / threshold / 方向 / 信号 |
+| 脉冲快照 | `.sniper_pulse_history.json`、`GET /api/v2/pulse-history` | 每符号 confluence / threshold / 方向 / 信号 |
 | 运行态 | `POST /api/sniper/start|stop`、`/api/session/run|stop|run-status`、`/api/backtest/*` | 控制 |
-| 配置 | `GET /api/config` | 阈值、计价币、版本、risk |
+| 审计任务 | `POST /api/v2/audits/run`、`GET /api/v2/audits/status` | 后台审计（写操作） |
 | 计算器 | `POST /api/tools/qty` | 仓位计算 |
 
 ### 1.3 关键问题（按严重度）
@@ -55,7 +56,7 @@
 | 2 | **没有全局健康态** | daemon 是否在跑、数据是否在更新、watchdog 是否正常、连接是否正常——都没有统一入口 |
 | 3 | **导航缺失** | 会话/审计详情页没有列表入口；3 个导航项无法表达 5 类任务 |
 | 4 | **职责混杂** | Live 页同时是"监控"和"控制台"；Development 页混了计算器（只读工具）+ 新建会话（写）+ 回测（写） |
-| 5 | **术语过时** | `debate` / `critic_impact` / `Binary Star debate` 是已删除架构的残留文案 |
+| 5 | **术语过时** | `debate` / `critic_impact` / `Binary Star debate` 残留文案（已随 schema 重构全部清除） |
 | 6 | **数据密度失控** | 表格列多、KPI 孤岛、图表独立、缺少层级（summary → detail） |
 | 7 | **状态反馈弱** | 长任务只有进度条；错误无 correlation id；空态只写"No records" |
 | 8 | **只有暗色主题** | 无可切换；token 未成体系（散落的 `--bg-*`、badge 颜色） |
@@ -411,7 +412,7 @@ Sessions 列表（筛选 outcome=TP）→ 点行 → 详情 Pipeline trace
 
 **迁移策略**：已完成 `/v2/*` 灰度 → 删除 v1 页面与资源 → 路由去 `/v2` 前缀（v2 即主界面）。
 
-**按 §8 决策的增补**：P1 加 `GET /api/stream`（SSE）；P3 新增 `GET /api/sessions`；P5 把 `/development` 拆为 Tools + Run；术语文案（Decision / Review）随 P1/P3 落地。
+**按 §8 决策的增补**：P1 加 `GET /api/stream`（SSE）；P3 新增 `GET /api/v2/sessions`；P5 把 `/development` 拆为 Tools + Run；术语文案（Decision / Review）随 P1/P3 落地。
 
 **认证清理（可提前单独做）**：删除 `src/dashboard/auth.py`、`config/auth/users.json`、`_macros.html` 的 `permission_gated`、`server.py` 的 `permissions` 传参、各 API 的 `require_permission` 依赖，以及 i18n 的 `lock.*` 与相关测试；若需公网访问，同时加 `DASHBOARD_TOKEN` 最小口令门。
 

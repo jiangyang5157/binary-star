@@ -188,7 +188,7 @@ CVD_NEUTRAL_EPSILON = 0.01
 #
 # Grouping is by *direction provenance*, not by subject matter: volatility_surge
 # is a volatility detector but takes its direction from sign(cvd), so it belongs
-# to "flow".  See docs/sniper_signal_stack_redesign_20261014.md §2.1.
+# to "flow".
 SIGNAL_SOURCES: Dict[str, str] = {
     'cvd_momentum': 'flow',
     'cvd_absorption': 'flow',
@@ -818,7 +818,6 @@ class SniperTrigger:
         # *replaces* the count rather than adding to it: the premise is that
         # counting detectors overstates breadth when several read the same
         # number, so requiring both would double-count one doubt.
-        # See docs/sniper_signal_stack_redesign_20261014.md §2.3.
         #
         # There is deliberately no shadow/observe-only state: the diagnostic
         # line already reports `sources=N[...]` per pulse using this same helper,

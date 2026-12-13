@@ -110,8 +110,7 @@ class SniperScout:
         #
         # Emitted as a *log line only*: adding a field to sentiment_signals
         # would change the observation handed to the session/LLM, and that is
-        # out of bounds for this change (see
-        # docs/sniper_signal_stack_redesign_20261014.md §0).
+        # out of bounds for this change.
         #
         # Format: flow=[delta,volume] per candle, newest first, oldest last;
         # the newest entry is the *forming* candle, so horizons shorter than
