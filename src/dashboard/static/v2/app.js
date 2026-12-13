@@ -141,8 +141,6 @@
     return { cls: "sleeping", text: "SLEEPING" };
   }
 
-  var expanded = {};
-
   function gateCard(sym) {
     var conf = sym.confluence_score;
     var thr = sym.threshold;
@@ -162,21 +160,6 @@
       cooldown = " · cooldown " + duration(sym.cooldown_remaining_seconds);
     }
 
-    var signalRows = (sym.signals || []).filter(function (sig) { return sig.is_active; });
-    var why = signalRows.length
-      ? '<table class="table why-table"><thead><tr><th>Detector</th><th>Source</th>' +
-        '<th>Direction</th><th class="num">Strength</th></tr></thead><tbody>' +
-        signalRows.map(function (sig) {
-          var cls = sig.direction === "BULLISH" ? "bull" : sig.direction === "BEARISH" ? "bear" : "neutral";
-          return "<tr>" +
-            '<td class="sym">' + esc(sig.type) + "</td>" +
-            '<td class="muted">' + esc(sig.source || "—") + "</td>" +
-            '<td><span class="badge ' + cls + '">' + esc(sig.direction) + "</span></td>" +
-            '<td class="num">' + (sig.strength != null ? Number(sig.strength).toFixed(2) : "—") + "</td>" +
-          "</tr>";
-        }).join("") + "</tbody></table>"
-      : '<div class="small muted">no active signals</div>';
-
     return (
       '<div class="card">' +
         '<div class="sym-head">' +
@@ -195,10 +178,7 @@
         '<div class="row" style="margin-top:8px">' +
           '<span class="verdict ' + v.cls + '">● ' + v.text + "</span>" +
           '<span class="small muted" style="flex:1">' + esc(sym.gate_reason || "") + cooldown + "</span>" +
-          '<button class="btn sm" data-why="' + esc(sym.symbol) + '">Why?</button>' +
         "</div>" +
-        '<div class="why" data-why-panel="' + esc(sym.symbol) + '"' +
-          (expanded[sym.symbol] ? "" : ' style="display:none"') + ">" + why + "</div>" +
         '<div class="chips">' + chips + "</div>" +
       "</div>"
     );
@@ -214,17 +194,6 @@
       return;
     }
     board.innerHTML = list.map(gateCard).join("");
-
-    board.onclick = function (ev) {
-      var btn = ev.target.closest ? ev.target.closest("[data-why]") : null;
-      if (!btn) return;
-      var sym = btn.getAttribute("data-why");
-      var panel = board.querySelector('[data-why-panel="' + sym + '"]');
-      if (!panel) return;
-      var isOpen = panel.style.display !== "none";
-      panel.style.display = isOpen ? "none" : "";
-      expanded[sym] = !isOpen;
-    };
   }
 
   /* ── Activity feed (wakes / decisions / audits) ─────── */
