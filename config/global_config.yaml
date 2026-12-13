@@ -99,7 +99,7 @@ sniper:
     # ⚠ boundary_test 无法用离线重放测量（需要 volume-profile 层，日志里没有），
     # 只能用生产日志复核；且它还有第二道门 `regime.volume.min_volume_participation_ratio: 1.0`
     # （实测 vpr p90=1.02，只有约 10% 的 pulse 能过），该键是共享参数
-    #（critic_agent 送 LLM / regime_states 的 HAS_VOLUME_SURGE），故未动。
+    #（分类器 prompt / regime_states 的 HAS_VOLUME_SURGE 都读该共享参数），故未动。
     vah_val_atr: 1.20             # VAH/VAL boundary test
     poc_atr: 0.50                 # POC magnet / gravity test
     liq_atr: 0.40                 # Liquidation cluster magnet
