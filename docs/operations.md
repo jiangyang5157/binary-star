@@ -38,13 +38,21 @@ python3 -m src.backtest.evolve XAUT --strategy vp_structure --all --exit-grid '{
 python3 -m src.backtest.sweep XAUT --strategy vp_structure --read llm --all --exit-grid '{"trail_distance_r":[1.0,2.0,3.0]}'
 ```
 
-## 5. 执行循环（dry-run，默认不下真单）
+## 5. 执行循环
 
+### CLI（dry-run，有限 tick）
 ```bash
 python3 -m src.execution.loop XAUT --strategies vp_structure,value_fade --ticks 3
 ```
-- Gate 默认每 15m（新蜡烛收盘）决策一次；
-- 持仓管理每 tick 都跑（ExitPolicy：breakeven/trailing/partial TP）。
+
+### Dashboard Live Loop（推荐）
+`http://127.0.0.1:8090/v3` → "Live Loop" 面板：
+- 输入 cap（默认 100 USDT）/ risk（默认 1 USDT），勾选 dry-run；
+- Start/Stop；状态落盘 `storage/prod/<SYMBOL>/loop_state.json`；
+- Gate 默认每 15m（新蜡烛收盘）决策；持仓管理每 tick 都跑 ExitPolicy。
+
+**live 下单**（取消 dry-run）走 `MarginOrderExecutor(manual_balance_usdt=cap, risk_per_trade_override=risk)`。
+⚠️ live 路径尚未在真实交易所验证过——先用 dry-run 跑通，再切 live 并盯首单。
 
 ## 6. 关键约定
 

@@ -181,6 +181,47 @@ async function runOnce() {
   }
 }
 
+async function loadLoop() {
+  try { renderLoop(await api("/api/v3/loop/status")); } catch (e) { /* ignore */ }
+}
+
+function renderLoop(st) {
+  const running = !!st.running;
+  $("loop-status").textContent =
+    (running ? "RUNNING" : "stopped") + (st.dry_run ? " · dry-run" : " · LIVE") +
+    (st.updated_at ? " · " + new Date(st.updated_at).toLocaleTimeString() : "");
+  $("loop-status").className = "badge " + (running ? (st.dry_run ? "warn" : "bear") : "neutral");
+  const pos = st.position;
+  $("loop-position").textContent = pos
+    ? `position ${pos.status} ${pos.direction} entry=${pos.entry} sl=${pos.sl} tp=${pos.tp} qty=${pos.qty}`
+    : (st.error ? "error: " + st.error : "flat");
+  const events = st.events || [];
+  $("loop-events").textContent = events.slice(-8).map((e) =>
+    `#${e.tick} ${e.price} ${e.event} ${JSON.stringify(e.detail)}`).join("  ·  ");
+}
+
+async function loopStart() {
+  if (!currentSymbol) return;
+  const q = new URLSearchParams({
+    symbol: currentSymbol, dry_run: $("loop-dry").checked ? "true" : "false",
+    cap: $("loop-cap").value, risk: $("loop-risk").value, interval: "60",
+  });
+  $("loop-status").textContent = "starting…";
+  try { await api(`/api/v3/loop/start?${q}`, { method: "POST" }); }
+  catch (err) { $("loop-status").textContent = "start failed: " + err.message; }
+  await loadLoop();
+}
+
+async function loopStop() {
+  try { await api("/api/v3/loop/stop", { method: "POST" }); }
+  catch (err) { /* ignore */ }
+  await loadLoop();
+}
+
 $("run-btn").addEventListener("click", runOnce);
+$("loop-start").addEventListener("click", loopStart);
+$("loop-stop").addEventListener("click", loopStop);
 loadSymbols();
+loadLoop();
 setInterval(refresh, 10000);
+setInterval(loadLoop, 5000);

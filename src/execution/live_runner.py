@@ -1,0 +1,165 @@
+"""Live loop runner：后台线程跑 ExecutionLoop，持久化状态供 dashboard 读取。
+
+- dry_run=True（默认）：NullClient + 模拟成交，不碰交易所；
+- dry_run=False：构造 MarginOrderExecutor（cap/risk 注入）真实下单；
+  新 loop 的 ExitPolicy 通过 GuardianExitAdapter 管理仓位。
+状态落盘：storage/prod/<SYMBOL>/loop_state.json
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from src.execution.exit_policy import load_exit_policy
+from src.execution.gate import ExecutionGate
+from src.execution.loop import ExecutionLoop
+from src.pipeline.symbol_config import executor_cfg
+from src.utils.path_utils import resolve_project_root
+
+
+def _storage_root() -> Path:
+    return Path(resolve_project_root()) / "storage" / "prod"
+
+
+def _read_json(path: Path) -> Optional[dict]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    except Exception:
+        return None
+
+
+class LiveRunner:
+    """单例式后台 runner：一次只跑一个 symbol。"""
+
+    def __init__(self, symbol: str, strategies: List[str], sys_cfg: dict,
+                 dry_run: bool = True, cap_usdt: float = 100.0, risk_usdt: float = 1.0,
+                 interval_seconds: float = 60.0, decide_interval_minutes: float = 15.0,
+                 data_root: str = "storage/prod"):
+        self.symbol = symbol.upper()
+        self.strategies = strategies
+        self.sys_cfg = sys_cfg
+        self.dry_run = dry_run
+        self.cap_usdt = cap_usdt
+        self.risk_usdt = risk_usdt
+        self.interval_seconds = max(5.0, interval_seconds)
+        self.data_root = data_root
+
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._lock = threading.Lock()
+        self._price_client = None
+
+        self.loop = self._build_loop(decide_interval_minutes)
+        self.state_path = _storage_root() / self.symbol / "loop_state.json"
+
+    # ── construction ───────────────────────────────────────────────
+    def _decide(self):
+        from src.pipeline.run import run
+        result = run(self.symbol, self.strategies, data_root=self.data_root)
+        return result["chosen"]
+
+    def _build_loop(self, decide_interval_minutes: float) -> ExecutionLoop:
+        loop = ExecutionLoop(
+            self.symbol, self._decide, policy=load_exit_policy(symbol=self.symbol),
+            dry_run=self.dry_run,
+            gate=ExecutionGate(interval_minutes=decide_interval_minutes),
+        )
+        if not self.dry_run:
+            from src.agent.order_executor import MarginOrderExecutor
+            executor = MarginOrderExecutor(
+                manual_balance_usdt=self.cap_usdt,
+                risk_per_trade_override=self.risk_usdt,
+            )
+            loop.executor = executor
+            loop.client = executor.client
+            loop.cfg = executor_cfg(self.symbol)
+        return loop
+
+    def _price(self) -> float:
+        if self._price_client is None:
+            from src.infrastructure.binance.client import BinanceFuturesClient
+            self._price_client = BinanceFuturesClient(
+                network_config=(self.sys_cfg.get("network") or {}).get("binance"))
+        bars = self._price_client.fetch_historical_klines(self.symbol, "1m", 1)
+        return float(bars[-1].close) if bars else 0.0
+
+    # ── lifecycle ──────────────────────────────────────────────────
+    def start(self) -> dict:
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return self.status()
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._run, name=f"live-{self.symbol}", daemon=True)
+            self._thread.start()
+        return self.status()
+
+    def stop(self) -> dict:
+        self._stop.set()
+        with self._lock:
+            thread = self._thread
+        if thread:
+            thread.join(timeout=35)
+        return self.status()
+
+    @property
+    def running(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
+
+    # ── loop body ──────────────────────────────────────────────────
+    def _run(self) -> None:
+        last_price = 0.0
+        while not self._stop.is_set():
+            try:
+                price = self._price()
+                if price > 0:
+                    last_price = price
+                    self.loop.tick(price, now_ms=int(time.time() * 1000))
+                self._persist(last_price)
+            except Exception as exc:  # noqa: BLE001 - keep the thread alive
+                self._persist(last_price, error=str(exc))
+            self._stop.wait(self.interval_seconds)
+        self._persist(last_price, running=False)
+
+    def _persist(self, price: float, error: str = "", running: Optional[bool] = None) -> None:
+        if price <= 0:
+            price = (_read_json(self.state_path) or {}).get("price", 0.0)
+        pos = self.loop.position
+        state = {
+            "symbol": self.symbol,
+            "running": self.running if running is None else running,
+            "dry_run": self.dry_run,
+            "cap_usdt": self.cap_usdt,
+            "risk_usdt": self.risk_usdt,
+            "price": price,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "error": error,
+            "position": None,
+            "events": [
+                {"tick": e.tick, "price": e.price, "event": e.event, "detail": e.detail}
+                for e in self.loop.events[-30:]
+            ],
+        }
+        if pos is not None:
+            state["position"] = {
+                "status": pos.status, "direction": pos.direction, "entry": pos.entry,
+                "sl": pos.state.sl if pos.state else pos.sl,
+                "tp": pos.tp, "qty": pos.qty, "meta": pos.meta,
+            }
+        try:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            self.state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    def status(self) -> dict:
+        persisted = _read_json(self.state_path) or {}
+        if persisted:
+            persisted["running"] = self.running
+            return persisted
+        return {"symbol": self.symbol, "running": self.running, "dry_run": self.dry_run,
+                "cap_usdt": self.cap_usdt, "risk_usdt": self.risk_usdt,
+                "position": None, "events": [], "price": 0.0, "error": ""}

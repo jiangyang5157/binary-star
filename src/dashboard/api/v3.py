@@ -18,6 +18,9 @@ router = APIRouter(prefix="/api/v3", tags=["Dashboard v3"])
 
 DEFAULT_STRATEGIES = "vp_structure,value_fade"
 
+# 单例：一次只跑一个 symbol 的 live/dry loop
+_runner = None
+
 
 def _storage_root() -> Path:
     root = es = None
@@ -146,3 +149,40 @@ def run_once(symbol: str, strategies: str = Query(default=DEFAULT_STRATEGIES)) -
     if decision is not None:
         decision["_run_id"] = result.get("run_id")
     return {"run_id": result.get("run_id"), "decision": decision}
+
+
+# ── live loop control ──────────────────────────────────────────────
+
+
+@router.get("/loop/status")
+def loop_status() -> Dict[str, Any]:
+    global _runner
+    if _runner is None:
+        return {"running": False, "position": None, "events": [], "dry_run": True}
+    return _runner.status()
+
+
+@router.post("/loop/start")
+def loop_start(symbol: str, strategies: str = Query(default=DEFAULT_STRATEGIES),
+               dry_run: bool = Query(default=True), cap: float = Query(default=100.0),
+               risk: float = Query(default=1.0), interval: float = Query(default=60.0)) -> Dict[str, Any]:
+    global _runner
+    from src.execution.live_runner import LiveRunner
+    from src.pipeline.data import load_system_config
+
+    if _runner is not None and _runner.running:
+        _runner.stop()
+    _runner = LiveRunner(
+        symbol.upper(), [n.strip() for n in strategies.split(",") if n.strip()],
+        load_system_config(), dry_run=dry_run, cap_usdt=cap, risk_usdt=risk,
+        interval_seconds=interval,
+    )
+    return _runner.start()
+
+
+@router.post("/loop/stop")
+def loop_stop() -> Dict[str, Any]:
+    global _runner
+    if _runner is None:
+        return {"running": False}
+    return _runner.stop()

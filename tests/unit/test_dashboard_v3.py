@@ -26,3 +26,10 @@ def test_v3_v3_page_renders():
     res = client.get("/v3")
     assert res.status_code == 200
     assert "BinaryStar" in res.text
+
+
+def test_v3_loop_status_when_idle():
+    client = TestClient(app)
+    res = client.get("/api/v3/loop/status")
+    assert res.status_code == 200
+    assert res.json()["running"] is False
