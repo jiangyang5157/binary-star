@@ -179,26 +179,26 @@ def _run_rows() -> list[dict[str, Any]]:
 
 
 def _run_summary(row: dict[str, Any]) -> dict[str, Any]:
+    """决策摘要：direction = 实际选中的方向；verdict = 是否成交；macro = regime。"""
     dec = row["decision"]
     read = dec.get("read") or {}
     chosen = dec.get("chosen")
     order = (chosen or {}).get("order") or {}
-    micro = str(read.get("micro") or "").upper()
-    opinion = ("BULLISH" if micro.startswith("LONG")
-               else "BEARISH" if micro.startswith("SHORT") else "NEUTRAL")
-    verdict = "TRADED" if chosen else ("NEUTRAL" if opinion == "NEUTRAL" else "NO_ENTRY")
+    direction = (chosen or {}).get("direction") or "NEUTRAL"
     return {
         "filename": row["run_id"],
         "symbol": row["symbol"],
         "observed_at": dec.get("generated_at"),
-        "opinion": opinion,
-        "confidence": None,
+        "opinion": direction,                       # 实际方向（策略主导）
+        "confidence": read.get("macro_confidence"),  # high/medium/low
         "entry": order.get("entry"),
         "take_profit": order.get("tp"),
         "stop_loss": order.get("sl"),
         "rr": order.get("rr"),
-        "verdict": verdict,
-        "template": (chosen or {}).get("strategy_id") or (read.get("macro") or ""),
+        "verdict": "TRADED" if chosen else "HOLD",
+        "template": (chosen or {}).get("strategy_id") or "—",
+        "macro": read.get("macro"),
+        "strategy": (chosen or {}).get("strategy_id"),
     }
 
 

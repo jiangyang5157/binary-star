@@ -21,9 +21,15 @@
       month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
     });
   }
-  function dirBadge(opinion) {
-    var cls = opinion === "BULLISH" ? "bull" : opinion === "BEARISH" ? "bear" : "neutral";
-    return '<span class="badge ' + cls + '">' + esc(opinion) + "</span>";
+  function dirBadge(direction) {
+    var d = String(direction || "NEUTRAL").toUpperCase();
+    var cls = d === "LONG" ? "bull" : d === "SHORT" ? "bear" : "neutral";
+    return '<span class="badge ' + cls + '">' + esc(d) + "</span>";
+  }
+  function macroBadge(macro) {
+    var cls = macro === "TREND_UP" ? "bull" : macro === "TREND_DOWN" ? "bear"
+            : macro === "RANGE" ? "warn" : "neutral";
+    return '<span class="badge ' + cls + '">' + esc(macro || "—") + "</span>";
   }
   var TEMPLATE_DESC = {
     pullback: "强趋势但价格过伸：等回踩结构节点后顺势进场",
@@ -54,17 +60,10 @@
 
   function current() {
     var symbol = document.getElementById("f-symbol").value;
-    var verdict = document.getElementById("f-verdict").value;
     var direction = document.getElementById("f-direction").value;
-    var q = (document.getElementById("f-search").value || "").trim().toLowerCase();
     return all.filter(function (s) {
       if (symbol && s.symbol !== symbol) return false;
-      if (verdict && s.verdict !== verdict) return false;
-      if (direction && s.opinion !== direction) return false;
-      if (q) {
-        var hay = [s.symbol, s.template, s.verdict, s.opinion].join(" ").toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
-      }
+      if (direction && String(s.opinion || "").toUpperCase() !== direction) return false;
       return true;
     });
   }
@@ -99,11 +98,10 @@
         return "<tr>" +
           '<td class="num" data-label="Time">' + esc(fmtTime(s.observed_at)) + "</td>" +
           '<td class="sym" data-label="Symbol">' + esc(s.symbol || "—") + "</td>" +
-          '<td data-label="Direction">' + dirBadge(s.opinion || "NEUTRAL") + "</td>" +
-          '<td class="num" data-label="Quality">' + (s.confidence != null ? Math.round(s.confidence) : "—") + "</td>" +
+          '<td data-label="Macro">' + macroBadge(s.macro) + "</td>" +
+          '<td data-label="Direction">' + dirBadge(s.opinion) + "</td>" +
           '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
-          '<td data-label="Template">' + templateCell(s.template) + "</td>" +
-          '<td data-label="Verdict">' + verdictBadge(s.verdict) + "</td>" +
+          '<td data-label="Strategy">' + esc(s.strategy || "—") + "</td>" +
           '<td data-label="Outcome">' + outcomeBadge(s) + "</td>" +
           '<td><a class="btn sm" href="/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
         "</tr>";

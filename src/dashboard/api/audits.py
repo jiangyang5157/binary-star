@@ -32,6 +32,29 @@ def _read_json_file(path: Path) -> dict | None:
         return None
 
 
+def _match_run(symbol: str, ts_ms: int | None) -> str | None:
+    """把交易时间戳映射到 pipeline run 目录（取最近的 <= ts 的 run）。"""
+    if not ts_ms:
+        return None
+    from src.utils.path_utils import resolve_project_root
+    runs = Path(resolve_project_root()) / "storage" / "prod" / symbol.upper() / "runs"
+    if not runs.is_dir():
+        return None
+    best = None
+    for d in runs.iterdir():
+        if not d.is_dir():
+            continue
+        try:
+            import datetime as _dt
+            run_ms = _dt.datetime.strptime(d.name, "%Y%m%d_%H%M%S").replace(
+                tzinfo=_dt.timezone.utc).timestamp() * 1000
+        except ValueError:
+            continue
+        if run_ms <= ts_ms and (best is None or run_ms > best[0]):
+            best = (run_ms, d.name)
+    return best[1] if best else None
+
+
 def _new_audit_trades(symbols: list[str], strategy: str | None) -> list[dict]:
     """把新 audit 的 trades 映射成旧 /api/trades 形状。"""
     out: list[dict] = []
@@ -61,6 +84,7 @@ def _new_audit_trades(symbols: list[str], strategy: str | None) -> list[dict]:
                     "time": at,
                     "symbol": sym,
                     "strategy_id": name,
+                    "run_id": _match_run(sym, ts),
                     "opinion": "BULLISH" if order.get("direction") == "LONG" else "BEARISH",
                     "confidence": None,
                     "is_filled": bool(result.get("filled")),

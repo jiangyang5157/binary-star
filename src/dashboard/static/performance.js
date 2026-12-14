@@ -234,16 +234,10 @@
     var sym = document.getElementById("t-symbol").value;
     var res = document.getElementById("t-result").value;
     var dir = document.getElementById("t-dir").value;
-    var q = (document.getElementById("t-search").value || "").trim().toLowerCase();
     return trades.filter(function (t) {
       if (sym && t.symbol !== sym) return false;
       if (res && tradeKind(t) !== res) return false;
       if (dir && String(t.opinion || "").toUpperCase() !== dir) return false;
-      if (q) {
-        var hay = [t.symbol, t.session_filename, t.tp_sl_result,
-                   t.is_filled ? "filled" : "unfilled"].join(" ").toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
-      }
       return true;
     });
   }
@@ -273,7 +267,7 @@
     var body = document.getElementById("t-body");
     if (!rows.length) {
       if (count) count.textContent = "本页 0 条 · 共 " + trades.length + " 条";
-      body.innerHTML = '<tr><td colspan="7" class="muted">没有匹配的交易记录。</td></tr>';
+      body.innerHTML = '<tr><td colspan="6" class="muted">没有匹配的交易记录。</td></tr>';
       renderTradePager(0);
       return;
     }
@@ -292,13 +286,9 @@
         '<td class="num" data-label="Time">' + esc(fmtTime(t.time)) + "</td>" +
         '<td class="sym" data-label="Symbol">' + esc(t.symbol || "—") + "</td>" +
         '<td data-label="Direction">' + dirBadge(t.opinion) + "</td>" +
-        '<td class="num" data-label="Quality">' + (t.confidence != null ? Math.round(t.confidence) : "—") + "</td>" +
+        '<td data-label="Strategy">' + esc(t.strategy_id || "—") + "</td>" +
         '<td data-label="Result">' + resultBadge(t) + "</td>" +
         '<td class="num ' + pnlCls + '" data-label="P&L %">' + (pnl != null ? (pnl > 0 ? "+" : "") + pnl.toFixed(2) : "—") + "</td>" +
-        '<td>' + (t.detail_filename || t.session_filename
-          ? '<a class="btn sm" href="/decisions/' +
-            encodeURIComponent(t.detail_filename || t.session_filename) + '">查看</a>'
-          : "") + "</td>" +
       "</tr>";
     }).join("");
     renderTradePager(rows.length);
@@ -373,7 +363,7 @@
     });
   }
 
-  ["t-symbol", "t-result", "t-dir", "t-search"].forEach(function (id) {
+  ["t-symbol", "t-result", "t-dir"].forEach(function (id) {
     var el = document.getElementById(id);
     if (!el) return;
     el.addEventListener(el.tagName === "INPUT" ? "input" : "change", function () {
