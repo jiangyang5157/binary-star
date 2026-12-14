@@ -256,4 +256,7 @@ class Strategy(Protocol):
 | 日期 | 里程碑 | 内容 |
 |---|---|---|
 | 2026-12-14 | M0 | 完成需求对齐，产出本文档 v1（接口契约 + 目录 + 里程碑）；尚未动工 |
-| 2026-12-14 | M0b | owner 增补 4 条设计原则；修正 snapshot 顺序（依赖 VP，放 Step2 后）；确认复用 ChartGenerator/visual_config/指标算法 |
+| 2026-12-14 | M0b | owner 增补 4 条设计原则；修正 snapshot 顺序；确认复用 ChartGenerator/visual_config/指标算法 |
+| 2026-12-14 | M1 | `config/system.yaml` + `src/pipeline/data.py`（collect/standardize/persist/load_raw）+ 测试 |
+| 2026-12-14 | M2 | `config/distill.yaml` + `src/pipeline/indicators.py` + `distill.py`（FeaturePack：VP结构/指标/12布尔/衍生）+ 测试 |
+| 2026-12-14 | M2.5 | `src/pipeline/chart.py`（FeaturePack/K线→ChartGenerator PNG + VisualContextSummarizer 文本）+ 测试 |
