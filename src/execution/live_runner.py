@@ -60,13 +60,17 @@ class LiveRunner:
     def _decide(self):
         from src.pipeline.run import run
         result = run(self.symbol, self.strategies, data_root=self.data_root)
-        return result["chosen"]
+        chosen = result.get("chosen")
+        if chosen is not None:
+            chosen.meta["run_id"] = result.get("run_id")
+        return chosen
 
     def _build_loop(self, decide_interval_minutes: float) -> ExecutionLoop:
         loop = ExecutionLoop(
             self.symbol, self._decide, policy=load_exit_policy(symbol=self.symbol),
             dry_run=self.dry_run,
             gate=ExecutionGate(interval_minutes=decide_interval_minutes),
+            on_trade=self._log_trade,
         )
         if not self.dry_run:
             from src.execution.executor import Executor
@@ -125,6 +129,16 @@ class LiveRunner:
                 self._persist(last_price, error=str(exc))
             self._stop.wait(self.interval_seconds)
         self._persist(last_price, running=False)
+
+    def _log_trade(self, record: dict) -> None:
+        """把平仓交易追加到 storage/prod/<SYMBOL>/trades.jsonl（live 日志）。"""
+        path = _storage_root() / self.symbol / "trades.jsonl"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except Exception:  # noqa: BLE001 - logging must never break trading
+            pass
 
     def _persist(self, price: float, error: str = "", running: Optional[bool] = None) -> None:
         if price <= 0:

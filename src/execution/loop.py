@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Callable, List, Optional
 
 from src.execution.exit_policy import ExitPolicyConfig, ExitState, load_exit_policy
@@ -72,7 +73,8 @@ class ExecutionLoop:
                  policy: Optional[ExitPolicyConfig] = None,
                  executor: Any = None, client: Any = None,
                  cfg: Optional[ExecutorCfg] = None,
-                 dry_run: bool = True, gate: Optional[ExecutionGate] = None):
+                 dry_run: bool = True, gate: Optional[ExecutionGate] = None,
+                 on_trade: Optional[Callable[[dict], None]] = None):
         self.symbol = symbol
         self.decide_fn = decide_fn
         self.policy = policy or load_exit_policy(symbol=symbol)
@@ -82,6 +84,7 @@ class ExecutionLoop:
         self.cfg = cfg if cfg is not None else executor_cfg(symbol)
         self.dry_run = dry_run
         self.gate = gate if gate is not None else ExecutionGate()
+        self.on_trade = on_trade
         self.ticks = 0
         self.position: Optional[LoopPosition] = None
         self.guardian: Optional[GuardianExitAdapter] = None
@@ -130,7 +133,8 @@ class ExecutionLoop:
             status="pending", direction=order.direction, entry=order.entry,
             sl=order.sl, tp=order.tp, kind=order.kind, qty=0.0,
             meta={"strategy_id": action.strategy_id,
-                  "strategy_version": action.strategy_version},
+                  "strategy_version": action.strategy_version,
+                  "run_id": (action.meta or {}).get("run_id")},
         )
         self._event(order.entry, "enter", {
             "direction": order.direction, "entry": order.entry, "tp": order.tp, "sl": order.sl,
@@ -173,6 +177,7 @@ class ExecutionLoop:
     # ── management ─────────────────────────────────────────────────
     def _manage(self, price: float) -> None:
         pos = self.position
+        qty_before = pos.state.qty if pos.state is not None else 0.0
         if not self.dry_run and pos.state is not None:
             exchange_pos = self.client.get_symbol_position(self.symbol)
             if exchange_pos is not None:
@@ -185,9 +190,47 @@ class ExecutionLoop:
         if res.partial_qty > 0:
             self._event(price, "partial", {"qty": res.partial_qty, "price": res.partial_price})
         if res.exited:
+            record = self._trade_record(pos, res, qty_before)
             self._event(price, "exit", {"reason": res.exit_reason, "price": res.exit_price})
             self.position = None
             self.guardian = None
+            if record is not None and self.on_trade is not None:
+                try:
+                    self.on_trade(record)
+                except Exception:  # noqa: BLE001 - never break the loop on logging
+                    pass
+
+    def _trade_record(self, pos: LoopPosition, res, qty_before: float) -> Optional[dict]:
+        """把平仓成交整理成一条交易记录（live 日志用）。
+
+        live 下交易所的 OCO 可能先平仓（同步后 qty=0），因此用**平仓前**的
+        remaining qty 计算最后一腿，避免 PnL 变成 0。
+        """
+        state = pos.state
+        if state is None or res.exit_price is None:
+            return None
+        long_side = pos.direction == "LONG"
+        final_qty = qty_before if qty_before > 0 else state.qty
+        final = (res.exit_price - state.entry) if long_side else (state.entry - res.exit_price)
+        total = state.realized_price_pnl + final * final_qty
+        denom = state.risk * state.initial_qty
+        pnl_r = round(total / denom, 4) if denom else None
+        return {
+            "symbol": self.symbol,
+            "strategy_id": pos.meta.get("strategy_id"),
+            "strategy_version": pos.meta.get("strategy_version"),
+            "run_id": pos.meta.get("run_id"),
+            "direction": pos.direction,
+            "entry": round(pos.entry, 8),
+            "exit_price": round(res.exit_price, 8),
+            "sl": round(pos.sl, 8),
+            "tp": round(pos.tp, 8),
+            "qty": pos.qty,
+            "pnl_r": pnl_r,
+            "exit_reason": res.exit_reason,
+            "dry_run": self.dry_run,
+            "closed_at": datetime.now(timezone.utc).isoformat(),
+        }
 
     def _event(self, price: float, name: str, detail: dict) -> None:
         self.events.append(LoopEvent(self.ticks, price, name, detail))

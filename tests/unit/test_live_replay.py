@@ -93,13 +93,13 @@ class PaperExchange:
         return True
 
 
-def _candles_loop(exchange, executor, decisions):
-    loop = ExecutionLoop(
+def _candles_loop(exchange, executor, decisions, on_trade=None):
+    return ExecutionLoop(
         "XAUTUSDT", lambda: next(decisions),
         executor=executor, client=exchange, dry_run=False,
         gate=ExecutionGate(interval_minutes=0),
+        on_trade=on_trade,
     )
-    return loop
 
 
 def _long_action(entry=100.0, tp=120.0, sl=95.0):
@@ -149,3 +149,27 @@ def test_paper_replay_market_entry():
     events = [e.event for e in loop.events]
     assert "enter" in events and "fill" in events
     assert any(c[0] == "market" for c in ex.calls)
+
+
+def test_paper_replay_emits_trade_record():
+    """平仓后 on_trade 收到一条完整交易记录（live 日志用）。"""
+    ex = PaperExchange()
+    ex.set_price(100.0)
+    cfg = ExecutorConfig(symbol="XAUTUSDT", precision_qty=3, min_order_qty=0.001,
+                         sl_slippage_buffer=0.5)
+    executor = Executor(ex, "XAUTUSDT", cap_usdt=100.0, risk_usdt=1.0, cfg=cfg)
+    decisions = iter([_long_action()] + [_hold()] * 20)
+    records = []
+    loop = _candles_loop(ex, executor, decisions, on_trade=records.append)
+    for price in [100.0, 99.0, 101.0, 110.0, 94.0]:
+        ex.set_price(price)
+        loop.tick(price)
+    assert len(records) == 1, records
+    r = records[0]
+    assert r["symbol"] == "XAUTUSDT"
+    assert r["direction"] == "LONG"
+    assert r["exit_reason"] == "sl"
+    assert r["pnl_r"] is not None
+    assert r["dry_run"] is False   # 纸面回放用 live 模式 + 假 exchange
+    for key in ("entry", "exit_price", "sl", "tp", "qty", "closed_at"):
+        assert key in r
