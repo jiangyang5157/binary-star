@@ -18,6 +18,7 @@ DEFAULTS = {
     "precision_price": 1,
     "min_order_qty": 0.001,
     "sl_slippage_buffer": 0.0,
+    "net_qty_tolerance": 0.0001,
 }
 
 
