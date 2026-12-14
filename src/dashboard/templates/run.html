@@ -5,7 +5,7 @@
 
 <div class="section-head"><h2>Run pipeline</h2><span class="hint">每个 symbol 1 次 LLM 调用，dry-run 不下单</span></div>
 <section class="card">
-  <div class="field tight"><span class="lbl">Symbols</span><div class="chk-group" id="s-symbols"></div></div>
+  <div class="field tight" style="max-width:280px"><span class="lbl">Symbol</span><select class="input" id="s-symbol"></select></div>
   <div class="field tight" style="margin-top:var(--sp-2)"><span class="lbl">Strategies</span><div class="chk-group" id="s-strategies"></div></div>
   <div class="row" style="margin-top:var(--sp-3)">
     <button class="btn primary" id="s-run">▶ Run pipeline</button>
@@ -17,7 +17,6 @@
 <section class="card">
   <div class="filters">
     <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="a-symbol"></select></div>
-    <div class="field tight"><span class="lbl">Strategies</span><select class="input" id="a-strategies"></select></div>
     <div class="row">
       <button class="btn primary" id="a-run">▶ Run audit</button>
       <button class="btn danger" id="a-stop" disabled>⏹ Stop</button>

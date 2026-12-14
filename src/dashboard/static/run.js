@@ -47,9 +47,8 @@
   }
 
   function selectedSymbols() {
-    return Array.prototype.map.call(
-      document.querySelectorAll("#s-symbols input:checked"),
-      function (b) { return b.value; });
+    var sel = document.getElementById("s-symbol");
+    return sel && sel.value ? [sel.value] : [];
   }
   function selectedStrategies() {
     return Array.prototype.map.call(
@@ -63,7 +62,7 @@
     var box = document.getElementById("s-status");
     if (!symbols.length) { box.innerHTML = '<div class="notice">请选择 Symbol。</div>'; return; }
     if (!strategies) { box.innerHTML = '<div class="notice">请选择策略。</div>'; return; }
-    if (!window.confirm("跑 pipeline（" + symbols.join(", ") + " / " + strategies + "）？\n\n每个 symbol 1 次 LLM，dry-run 不下单。")) return;
+    if (!window.confirm("跑 pipeline（" + symbols[0] + " / " + strategies + "）？\n\n1 次 LLM，dry-run 不下单。")) return;
     box.innerHTML = '<div class="kv"><span>Status</span><b>运行中…</b></div>';
     var results = [];
     (function next(i) {
@@ -96,15 +95,10 @@
     getJSON("/api/health").then(function (h) {
       var syms = h.supported_symbols || [];
       var strategies = ["vp_trend", "vp_range"];
-      fillChecks("s-symbols", syms);
+      fillSelect("s-symbol", syms);
       fillChecks("s-strategies", strategies);
       fillSelect("a-symbol", syms);
       fillSelect("j-symbol", syms);
-      var as = document.getElementById("a-strategies");
-      if (as) {
-        as.innerHTML = '<option value="vp_trend,vp_range">全部</option>' +
-          strategies.map(function (n) { return '<option value="' + n + '">' + n + "</option>"; }).join("");
-      }
     }).catch(function () {});
   }
   initSelectors();
@@ -124,24 +118,16 @@
     var runBtn = document.getElementById("a-run");
     var stopBtn = document.getElementById("a-stop");
     if (!box) return;
-    var known = st && (st.running || st.started_at || st.returncode != null);
-    if (!known) { box.innerHTML = ""; return; }
-
-    if (st.running) {
-      if (runBtn) runBtn.disabled = true;
-      if (stopBtn) stopBtn.disabled = false;
-      box.innerHTML =
-        '<div class="kv"><span>Status</span><b>运行中</b></div>' +
-        '<div class="kv"><span>Symbol</span><b>' + esc(st.symbol || "—") + "</b></div>" +
-        '<div class="kv"><span>Strategies</span><b>' + esc(st.strategies || "—") + "</b></div>" +
-        (st.output ? '<pre class="muted" style="white-space:pre-wrap;font-size:11px;max-height:240px;overflow:auto;margin-top:10px">' + esc(st.output) + "</pre>" : "");
+    if (!st || !st.running) {
+      if (runBtn) runBtn.disabled = false;
+      if (stopBtn) stopBtn.disabled = true;
+      box.innerHTML = "";
       return;
     }
-
-    if (runBtn) runBtn.disabled = false;
-    if (stopBtn) stopBtn.disabled = true;
+    if (runBtn) runBtn.disabled = true;
+    if (stopBtn) stopBtn.disabled = false;
     box.innerHTML =
-      '<div class="kv"><span>Status</span><b>' + rcLabel(st.returncode) + "</b></div>" +
+      '<div class="kv"><span>Status</span><b>运行中…</b></div>' +
       '<div class="kv"><span>Symbol</span><b>' + esc(st.symbol || "—") + "</b></div>" +
       (st.output ? '<pre class="muted" style="white-space:pre-wrap;font-size:11px;max-height:240px;overflow:auto;margin-top:10px">' + esc(st.output) + "</pre>" : "");
   }
