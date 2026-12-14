@@ -112,12 +112,20 @@ class ExecutionLoop:
     # ── entry ──────────────────────────────────────────────────────
     def _enter(self, action, price: float) -> None:
         order = action.order
+        placed = None
         if not self.dry_run:
-            from src.execution.adapter import submit
-            preview = submit(action, self.symbol, executor=self.executor, dry_run=False)
-            if not preview.ready or preview.status != "submitted":
-                self._event(price, "entry_rejected", {"reason": preview.reason or preview.status})
-                return
+            executor = self.executor
+            if executor is not None and hasattr(executor, "enter"):
+                placed = executor.enter(action)
+                if not placed:
+                    self._event(price, "entry_rejected", {"reason": "executor rejected (size/order)"})
+                    return
+            else:
+                from src.execution.adapter import submit
+                preview = submit(action, self.symbol, executor=executor, dry_run=False)
+                if not preview.ready or preview.status != "submitted":
+                    self._event(price, "entry_rejected", {"reason": preview.reason or preview.status})
+                    return
         self.position = LoopPosition(
             status="pending", direction=order.direction, entry=order.entry,
             sl=order.sl, tp=order.tp, kind=order.kind, qty=0.0,
@@ -127,6 +135,7 @@ class ExecutionLoop:
         self._event(order.entry, "enter", {
             "direction": order.direction, "entry": order.entry, "tp": order.tp, "sl": order.sl,
             "strategy": action.strategy_id, "dry_run": self.dry_run, "status": "pending",
+            "order_id": (placed or {}).get("order_id"),
         })
 
     # ── fill detection ─────────────────────────────────────────────

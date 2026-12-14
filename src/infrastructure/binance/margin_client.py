@@ -273,6 +273,25 @@ class BinanceMarginClient:
             logger.error(f"partial market close server error | symbol={symbol} | error={e.message}")
             return None
 
+    def place_market_order(self, symbol: str, side: str, qty: float) -> Optional[int]:
+        """Places a standard MARKET order on cross-margin (open a position)."""
+        p_qty, _, _ = self._get_precisions(symbol)
+        try:
+            resp = self.client.new_margin_order(
+                symbol=symbol, side=side, type="MARKET",
+                quantity=round(qty, p_qty),
+                sideEffectType="MARGIN_BUY",
+            )
+            order_id = resp.get("orderId")
+            logger.info(f"market order placed | symbol={symbol} | side={side} | qty={qty} | order_id={order_id}")
+            return order_id
+        except ClientError as e:
+            logger.error(f"market order failed | symbol={symbol} | error={e.error_message}")
+            return None
+        except ServerError as e:
+            logger.error(f"market order failed (server) | symbol={symbol} | status={e.status_code}")
+            return None
+
     def place_limit_order(self, symbol: str, side: str, qty: float, price: float) -> Optional[int]:
         """Places a standard LIMIT order on cross-margin. Returns order_id or None on failure."""
         p_qty, p_price, _ = self._get_precisions(symbol)

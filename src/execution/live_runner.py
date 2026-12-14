@@ -69,13 +69,15 @@ class LiveRunner:
             gate=ExecutionGate(interval_minutes=decide_interval_minutes),
         )
         if not self.dry_run:
-            from src.agent.order_executor import MarginOrderExecutor
-            executor = MarginOrderExecutor(
-                manual_balance_usdt=self.cap_usdt,
-                risk_per_trade_override=self.risk_usdt,
+            from src.execution.executor import Executor
+            from src.infrastructure.binance.margin_client import BinanceMarginClient
+
+            client = BinanceMarginClient()
+            loop.executor = Executor(
+                client=client, symbol=self.symbol,
+                cap_usdt=self.cap_usdt, risk_usdt=self.risk_usdt,
             )
-            loop.executor = executor
-            loop.client = executor.client
+            loop.client = client
             loop.cfg = executor_cfg(self.symbol)
         return loop
 
