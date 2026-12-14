@@ -137,9 +137,10 @@ const gate = { symbols: [{
     { strategy_id: "vp_range", hold: true, direction: null, order: null, reason: "macro TREND_DOWN not in ['RANGE']" },
   ],
   chosen: { strategy_id: "vp_trend", direction: "SHORT", order: { kind: "limit", entry: 3710, tp: 3690, sl: 3715, rr: 4.0 } },
-  run_id: "20261214_094509", loop_running: true,
+  run_id: "20261214_094509", key: "abc123def456", loop_running: true,
+  loop_updated_at: new Date().toISOString(), loop_error: "",
   loop_events: [{ tick: 1, price: 3709, event: "hold", detail: { reason: "no decision" } }],
-  position: { net_qty: 0.5, entry_price: 3700, tp_price: 3720, sl_price: 3690, active_orders: 2 } }] };
+  position: { net_qty: 0.5, status: "open", direction: "SHORT", entry_price: 3700, tp_price: 3720, sl_price: 3690, active_orders: 2 } }] };
 global.fetch = (url) => {
   const u = String(url);
   const data = u.indexOf("health") !== -1 ? health
@@ -153,8 +154,8 @@ require(livePath);
 
 setTimeout(() => {
   const html = (elements["live-symbols"] || {})._html || "";
-  const need = ["XAUTUSDT", "TREND_DOWN", "SHORT_LIMIT", "vp_trend", "vp_range",
-                "HOLD", "20261214_094509", "loop 运行中"];
+  const need = ["XAUTUSDT", "TREND_DOWN", "SHORT_LIMIT", "vp_trend", "SHORT limit",
+                "连接正常", "查看决策", "/decisions/abc123def456"];
   for (const token of need) {
     if (html.indexOf(token) === -1) {
       console.error("live card missing: " + token + "\n" + html.slice(0, 600));

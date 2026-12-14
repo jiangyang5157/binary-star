@@ -131,19 +131,26 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
     symbols: list[dict[str, Any]] = []
     for sym in all_symbols():
         dec = None
+        dec_key = None
         runs_dir = storage / sym / "runs"
         if runs_dir.is_dir():
             for run in sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True):
                 dec = _read_json(run / "decision.json")
                 if dec:
+                    feats = _read_json(run / "features.json")
+                    if feats:
+                        from src.backtest.read_cache import features_key_from_dict
+                        dec_key = features_key_from_dict(feats)
                     break
         loop = _read_json(storage / sym / "loop_state.json") or {}
         pos = loop.get("position") or {}
         read = (dec or {}).get("read") or {}
         chosen = (dec or {}).get("chosen")
+        pos_status = pos.get("status")
+        pending = pos_status == "pending"
         symbols.append({
             "symbol": sym,
-            "price": ((dec or {}).get("price") or {}).get("micro_close") or loop.get("price"),
+            "price": loop.get("price") or ((dec or {}).get("price") or {}).get("micro_close"),
             "macro": read.get("macro"),
             "micro": read.get("micro"),
             "confidence": read.get("macro_confidence"),
@@ -151,6 +158,7 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
             "actions": (dec or {}).get("actions") or [],
             "chosen": chosen,
             "run_id": (dec or {}).get("run_id"),
+            "key": dec_key,
             "generated_at": (dec or {}).get("generated_at"),
             "loop_running": bool(live_runners.get(sym, None) and live_runners[sym].running),
             "loop_updated_at": loop.get("updated_at"),
@@ -162,7 +170,10 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
             "gate_result": "pass" if chosen else "hold",
             "gate_reason": (chosen or {}).get("strategy_id") or "HOLD",
             "position": {
-                "net_qty": pos.get("qty"),
+                "net_qty": 0 if pending else pos.get("qty"),
+                "status": pos_status,
+                "direction": pos.get("direction"),
+                "qty": pos.get("qty"),
                 "active_orders": None,
                 "entry_price": pos.get("entry"),
                 "tp_price": pos.get("tp"),
@@ -327,7 +338,50 @@ def decision_detail(filename: str) -> dict[str, Any]:
                         "result": (combined or {}).get("result"),
                     } if combined else None,
                 }
+    # dataset 里没有 → fallback：live run（按 features key 或 run_id 匹配）
+    run = _decision_detail_from_run(filename)
+    if run is not None:
+        return run
     raise HTTPException(status_code=404, detail="decision not found")
+
+
+def _decision_detail_from_run(filename: str) -> dict[str, Any] | None:
+    """live run 的决策详情（按 features key 或 run_id）：read + chosen（无回测 outcome）。"""
+    from src.backtest.read_cache import features_key_from_dict
+    from src.pipeline.symbol_config import all_symbols
+
+    storage = _storage_root()
+    for sym in all_symbols():
+        runs = storage / sym / "runs"
+        if not runs.is_dir():
+            continue
+        dec = _read_json(runs / filename / "decision.json")
+        key = filename
+        if dec is None:
+            for run in sorted((p for p in runs.iterdir() if p.is_dir()), reverse=True):
+                feats = _read_json(run / "features.json")
+                if feats and features_key_from_dict(feats) == filename:
+                    dec = _read_json(run / "decision.json")
+                    break
+        if dec is None:
+            continue
+        chosen = dec.get("chosen")
+        order = (chosen or {}).get("order") or {}
+        return {
+            "_run_id": key,
+            "_symbol": sym,
+            "generated_at": dec.get("generated_at"),
+            "reference_price": (dec.get("price") or {}).get("micro_close"),
+            "read": dec.get("read") or {},
+            "chosen": {
+                "strategy_id": (chosen or {}).get("strategy_id"),
+                "strategy_version": (chosen or {}).get("strategy_version"),
+                "direction": order.get("direction"),
+                "order": order,
+                "result": None,
+            } if chosen else None,
+        }
+    return None
 
 
 _AUDIT_PROC: dict[str, Any] = {

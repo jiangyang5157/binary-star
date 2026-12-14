@@ -118,7 +118,7 @@
   }
 
 
-  /* ── Per-symbol card（新架构：read / actions / chosen / position / loop）── */
+  /* ── Per-symbol card：实时监控（市场 / 连接 / pulse / 持仓 / 上次决策）── */
   function macroCls(m) {
     return m === "TREND_UP" ? "bull" : m === "TREND_DOWN" ? "bear"
       : (m === "RANGE" || m === "COILING") ? "warn" : "neutral";
@@ -127,28 +127,50 @@
     m = String(m || "").toUpperCase();
     return m.indexOf("LONG") === 0 ? "bull" : m.indexOf("SHORT") === 0 ? "bear" : "neutral";
   }
-  function actionRow(a) {
-    var order = a.order;
-    var act = a.hold || !order
-      ? '<span class="badge neutral">HOLD</span> <span class="small muted">' + esc(a.reason || "") + "</span>"
-      : '<span class="badge ' + microCls(a.direction) + '">' + esc(a.direction) + " " + esc(order.kind || "") + "</span>" +
-        ' <span class="mono small">e=' + esc(order.entry) + " tp=" + esc(order.tp) +
-        " sl=" + esc(order.sl) + " rr=" + esc(order.rr) + "</span>";
-    return '<tr><td class="sym">' + esc(a.strategy_id) + "</td><td>" + act + "</td></tr>";
+  function fmtAge(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "—";
+    var s = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
+    if (s < 60) return s + "s ago";
+    if (s < 3600) return Math.round(s / 60) + "m ago";
+    return (s / 3600).toFixed(1) + "h ago";
   }
-  function eventsHtml(evts) {
-    if (!evts || !evts.length) return '<div class="small muted">尚无 loop 事件</div>';
-    return evts.map(function (e) {
-      var d = e.detail ? " " + JSON.stringify(e.detail) : "";
-      return '<div class="small mono muted">#' + esc(e.tick) + " " + esc(e.price) + " " +
-        esc(e.event) + esc(d) + "</div>";
-    }).join("");
+  function fmtClock(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "—";
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  function connState(sym) {
+    var err = sym.loop_error || "";
+    if (!sym.loop_running) return { cls: "neutral", text: "loop 停止", dot: "neutral" };
+    if (err) return { cls: "bear", text: "异常: " + String(err).slice(0, 40), dot: "bad" };
+    var age = sym.loop_updated_at ? (Date.now() - new Date(sym.loop_updated_at).getTime()) / 1000 : null;
+    if (age == null) return { cls: "warn", text: "启动中", dot: "warn" };
+    if (age > 180) return { cls: "warn", text: "tick 超时 (" + fmtAge(sym.loop_updated_at) + ")", dot: "warn" };
+    return { cls: "bull", text: "连接正常", dot: "ok" };
+  }
+  function decisionLine(sym) {
+    var chosen = sym.chosen;
+    if (chosen && chosen.order) {
+      return '<span class="badge ' + microCls(chosen.direction) + '">' +
+        esc(chosen.strategy_id + " " + chosen.direction + " " + (chosen.order.kind || "")) + "</span>" +
+        ' <span class="mono small">e=' + esc(chosen.order.entry) + " tp=" + esc(chosen.order.tp) +
+        " sl=" + esc(chosen.order.sl) + " rr=" + esc(chosen.order.rr) + "</span>";
+    }
+    var holds = (sym.actions || []).filter(function (a) { return a.hold && a.reason; })
+      .map(function (a) { return a.strategy_id + ": " + a.reason; });
+    return '<span class="badge neutral">HOLD</span>' +
+      (holds.length ? ' <span class="small muted">' + esc(holds.join(" · ")) + "</span>" : "");
   }
 
   function gateCardHtml(sym) {
-    var chosen = sym.chosen;
-    var actions = sym.actions || [];
-    var loopCls = sym.loop_running ? "bull" : "neutral";
+    var conn = connState(sym);
+    var interval = (healthState && healthState.pulse && healthState.pulse.interval_minutes) || 15;
+    var lastDec = sym.generated_at;
+    var nextDec = (lastDec && sym.loop_running)
+      ? new Date(new Date(lastDec).getTime() + interval * 60000).toISOString() : null;
     return '<section class="card symbol-card">' +
       '<div class="card-head">' +
         '<span class="sym-name">' + esc(sym.symbol) + "</span>" +
@@ -157,58 +179,51 @@
         '<span class="badge ' + microCls(sym.micro) + '">' + esc(sym.micro || "—") + "</span>" +
         (sym.confidence ? '<span class="badge gold">conf ' + esc(sym.confidence) + "</span>" : "") +
         '<span class="spacer"></span>' +
-        '<span class="badge ' + loopCls + '">' + (sym.loop_running ? "loop 运行中" : "loop 停止") + "</span>" +
+        '<span class="conn"><span class="conn-dot ' + conn.dot + '"></span>' + esc(conn.text) + "</span>" +
       "</div>" +
-      '<div class="small muted" style="margin-top:6px">read: ' + esc(sym.reasoning || "—") + "</div>" +
-      '<div class="divider"></div>' +
-      '<table class="table"><thead><tr><th>Strategy</th><th>Action</th></tr></thead><tbody>' +
-        (actions.length ? actions.map(actionRow).join("") : '<tr><td colspan="2" class="muted">尚无决策</td></tr>') +
-      "</tbody></table>" +
-      '<div class="kv" style="margin-top:8px"><span>Chosen</span><b>' +
-        (chosen ? esc(chosen.strategy_id + " " + chosen.direction + " " + ((chosen.order || {}).kind || ""))
-                : "HOLD") + "</b></div>" +
-      (chosen && chosen.order
-        ? '<div class="kv"><span>Order</span><b class="mono">e=' + esc(chosen.order.entry) +
-          " tp=" + esc(chosen.order.tp) + " sl=" + esc(chosen.order.sl) +
-          " rr=" + esc(chosen.order.rr) + "</b></div>"
-        : "") +
+      '<div class="pulse-strip">' +
+        '<span>上次决策 <b>' + esc(fmtClock(lastDec)) + "</b> <span class='muted'>(" + esc(fmtAge(lastDec)) + ")</span></span>" +
+        '<span class="sep">·</span>' +
+        '<span>节奏 <b>' + esc(interval) + "m</b>" +
+          (nextDec ? " · 下次 <b>~" + esc(fmtClock(nextDec)) + "</b>" : " · loop 停止") + "</span>" +
+        '<span class="sep">·</span>' +
+        '<span>最后 tick <b>' + esc(fmtClock(sym.loop_updated_at)) + "</b> <span class='muted'>(" + esc(fmtAge(sym.loop_updated_at)) + ")</span></span>" +
+      "</div>" +
       positionSection(sym) +
       '<div class="divider"></div>' +
-      '<div class="small muted">loop 事件</div>' + eventsHtml(sym.loop_events) +
-      (sym.run_id
-        ? '<div class="row" style="margin-top:8px"><span class="small muted mono">run ' + esc(sym.run_id) + "</span>" +
-          '<a class="btn sm" href="/decisions/' + encodeURIComponent(sym.run_id) + '">查看</a></div>'
-        : "") +
+      '<div class="decision-line"><span class="small muted">上次决策</span> ' +
+        '<b>' + esc((sym.macro || "—") + " / " + (sym.micro || "—")) + "</b> → " + decisionLine(sym) +
+      "</div>" +
+      '<div class="row" style="margin-top:8px">' +
+        (sym.key ? '<a class="btn sm" href="/decisions/' + encodeURIComponent(sym.key) + '">查看决策</a>' : "") +
+        '<a class="btn sm" href="/logs">查看日志</a>' +
+      "</div>" +
     "</section>";
   }
 
   function positionSection(sym) {
     var kind = positionKind(sym);
-    if (kind === "flat") return "";
     var pos = sym.position || {};
-
+    if (kind === "flat") {
+      return '<div class="pos-in-card"><span class="badge neutral">FLAT</span> ' +
+        '<span class="small muted">无持仓 / 无挂单</span></div>';
+    }
     if (kind === "pending") {
       return '<div class="pos-in-card">' +
-        '<div class="kv"><span><span class="badge warn">PENDING</span></span>' +
-          '<b class="mono">limit @ ' + fmtPriceOrDash(pos.entry_price) + "</b></div>" +
+        '<div class="kv"><span><span class="badge warn">PENDING</span> ' +
+          esc(String(pos.direction || "").toUpperCase()) + " limit</span>" +
+          '<b class="mono">@ ' + fmtPriceOrDash(pos.entry_price) + "</b></div>" +
         positionLane(sym, pos, 0) +
-        '<div class="kv"><span>Open orders</span><b>' +
-          esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
+        '<div class="kv"><span>SL / TP</span><b class="mono">' +
+          fmtPriceOrDash(pos.sl_price) + " / " + fmtPriceOrDash(pos.tp_price) + "</b></div>" +
       "</div>";
     }
-
     var qty = Number(pos.net_qty || 0);
     var sideCls = qty > 0 ? "bull" : "bear";
     return '<div class="pos-in-card">' +
-      '<div class="kv"><span><span class="badge ' + sideCls + '">' +
-        (qty > 0 ? "LONG" : "SHORT") + "</span></span>" +
+      '<div class="kv"><span><span class="badge ' + sideCls + '">' + (qty > 0 ? "LONG" : "SHORT") + "</span></span>" +
         '<b class="mono">' + Math.abs(qty) + "</b></div>" +
       positionLane(sym, pos, qty) +
-      '<div class="kv"><span>Entry / TP / SL</span><b>' +
-        fmtPriceOrDash(pos.entry_price) + " / " + fmtPriceOrDash(pos.tp_price) +
-        " / " + fmtPriceOrDash(pos.sl_price) + "</b></div>" +
-      '<div class="kv"><span>Protective orders</span><b>' +
-        esc(pos.active_orders != null ? pos.active_orders : 0) + "</b></div>" +
     "</div>";
   }
 

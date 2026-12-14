@@ -152,6 +152,8 @@
     var outBox = document.getElementById("d-outcome");
     if (!chosen) {
       outBox.innerHTML = '<span class="muted">HOLD — 没有订单，无成交</span>';
+    } else if (!chosen.result) {
+      outBox.innerHTML = '<span class="muted">live 决策 — 无回测结果（该决策不在 audit 数据集中）</span>';
     } else {
       var improved = ex.label === "追踪止损（锁利）";
       outBox.innerHTML =
@@ -166,8 +168,7 @@
         (improved
           ? '<div class="notice dec-note">初始 SL ' + money(order.sl) + " → 追踪止损把止损移到 <b>" +
             money(res.exit_price) + "</b>，锁利 <b>" + rfmt(res.pnl_r) + "</b>。</div>"
-          : "") +
-        '<div class="dec-sub" style="margin-top:10px">回测模拟：用历史 K 线重放得到的结果（非交易所真实成交）。</div>';
+          : "");
     }
 
     /* ── Read ── */
