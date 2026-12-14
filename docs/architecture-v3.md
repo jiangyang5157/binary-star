@@ -339,6 +339,27 @@ class Strategy(Protocol):
 
 **缓存已知问题**：read 缓存键含 `distilled_at`，特征重建即失效 → 建议后续改为只哈希特征内容。
 
+## 8.7 参数扫描结果（30d XAUT，495 reads，可复现窗口）
+
+`src/backtest/sweep.py`，网格 = `structural_buffer_atr ∈ {0.75,1.5,2.5} × target_source ∈ {macro,micro}`：
+
+**LLM read（全正）**：
+| buffer | target | fills | win | total R |
+|---|---|---|---|---|
+| 2.5 | macro | 7 | 85.7% | **+7.60** |
+| 2.5 | micro | 7 | 71.4% | +5.21 |
+| 0.75 | micro | 10 | 30.0% | +4.97 |
+| 1.5 | micro | 8 | 50.0% | +4.70 |
+| 1.5 | macro | 8 | 50.0% | +3.87 |
+| 0.75 | macro | 10 | 30.0% | +3.48 |
+
+**stub read（全负）**：+3.5 → 最佳也是 −9.58（2.5/macro），最差 −61.06。
+
+**结论**：
+1. **读盘质量是决定性因素**——同一策略、同一窗口，LLM read 全正、stub 全负；
+2. 最佳配置 `structural_buffer_atr=2.5 + target_source=macro`（+7.60R / 7 笔 / 86% 胜率），但**样本小（7 笔）**；
+3. stub 正式判定为**不可用于策略评估**（只可做冒烟）。
+
 ## 9. 待定项（defer，不影响 M1–M5）
 
 - 4h 周期、非 USDT 交易对、非 Binance 数据源；
