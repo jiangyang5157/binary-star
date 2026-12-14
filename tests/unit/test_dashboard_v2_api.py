@@ -180,7 +180,11 @@ def test_audit_status_shape():
 def test_audit_run_conflict_when_already_running(monkeypatch):
     import src.dashboard.api.v2 as v2
 
-    monkeypatch.setitem(v2._AUDIT_STATUS, "running", True)
+    class FakeProc:
+        def poll(self):
+            return None  # still running
+
+    monkeypatch.setitem(v2._AUDIT_PROC, "proc", FakeProc())
     resp = _client().post("/api/audits/run")
     assert resp.status_code == 409
 

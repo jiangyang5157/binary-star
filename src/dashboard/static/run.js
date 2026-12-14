@@ -85,32 +85,29 @@
 
   function renderAuditStatus(st) {
     var box = document.getElementById("a-status");
-    var btn = document.getElementById("a-run");
+    var runBtn = document.getElementById("a-run");
+    var stopBtn = document.getElementById("a-stop");
     if (!box) return;
-    if (!st || (!st.running && !st.finished_at)) { box.innerHTML = ""; return; }
+    var known = st && (st.running || st.started_at || st.returncode != null);
+    if (!known) { box.innerHTML = ""; return; }
 
     if (st.running) {
-      if (btn) btn.disabled = true;
-      var done = st.done || 0, total = st.total || 0;
+      if (runBtn) runBtn.disabled = true;
+      if (stopBtn) stopBtn.disabled = false;
       box.innerHTML =
         '<div class="kv"><span>Status</span><b>运行中</b></div>' +
-        '<div class="kv"><span>Progress</span><b>' + done + " / " + total + "</b></div>" +
-        '<div class="meter"><div class="meter-fill" style="width:' +
-          (total ? (done / total) * 100 : 0).toFixed(1) + '%"></div></div>';
+        '<div class="kv"><span>Symbol</span><b>' + esc(st.symbol || "—") + "</b></div>" +
+        '<div class="kv"><span>Strategies</span><b>' + esc(st.strategies || "—") + "</b></div>" +
+        (st.output ? '<pre class="muted" style="white-space:pre-wrap;font-size:11px;max-height:240px;overflow:auto;margin-top:10px">' + esc(st.output) + "</pre>" : "");
       return;
     }
 
-    if (btn) btn.disabled = false;
-    if (st.error) {
-      box.innerHTML = '<div class="notice">审计失败: ' + esc(st.error) + "</div>";
-      return;
-    }
+    if (runBtn) runBtn.disabled = false;
+    if (stopBtn) stopBtn.disabled = true;
     box.innerHTML =
-      '<div class="kv"><span>Total</span><b>' + esc(st.total) + "</b></div>" +
-      '<div class="kv"><span>Audited</span><b>' + esc(st.audited) + "</b></div>" +
-      '<div class="kv"><span>Skipped</span><b>' + esc(st.skipped) + "</b></div>" +
-      '<div class="kv"><span>Waiting</span><b>' + esc(st.waiting) + "</b></div>" +
-      '<div class="kv"><span>Failed</span><b>' + esc(st.failed) + "</b></div>";
+      '<div class="kv"><span>Return</span><b>' + (st.returncode == null ? "—" : st.returncode) + "</b></div>" +
+      '<div class="kv"><span>Symbol</span><b>' + esc(st.symbol || "—") + "</b></div>" +
+      (st.output ? '<pre class="muted" style="white-space:pre-wrap;font-size:11px;max-height:240px;overflow:auto;margin-top:10px">' + esc(st.output) + "</pre>" : "");
   }
 
   function pollAudit() {
@@ -121,18 +118,26 @@
   }
 
   document.getElementById("a-run").onclick = function () {
-    if (!window.confirm("对未审计会话批量跑审计？\n\n不调用 LLM；按历史窗口重放取证，可能耗时数分钟，后台运行。")) return;
+    if (!window.confirm("跑新架构 audit？\n\n只读缓存 reads，约 20s；后台运行，可随时 Stop。")) return;
     postJSON("/api/audits/run").then(function (res) {
       if (!res.ok) {
         document.getElementById("a-status").innerHTML =
           '<div class="notice">' + esc(res.body.detail || res.status) + "</div>";
         return;
       }
-      renderAuditStatus({ running: true, done: 0, total: res.body.total || 0 });
+      renderAuditStatus({ running: true, symbol: res.body.symbol, strategies: res.body.strategies });
       if (auditTimer) clearInterval(auditTimer);
       auditTimer = setInterval(pollAudit, 1500);
     });
   };
+
+  var stopBtn = document.getElementById("a-stop");
+  if (stopBtn) {
+    stopBtn.onclick = function () {
+      if (!window.confirm("停止正在跑的 audit？")) return;
+      postJSON("/api/audits/stop").then(function () { pollAudit(); }).catch(function () {});
+    };
+  }
 
   pollAudit();
 

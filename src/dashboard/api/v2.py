@@ -71,6 +71,7 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
     from src.pipeline.symbol_config import all_symbols
     from src.strategies.base import system_version
     from src.utils.path_utils import resolve_project_root
+    from src.utils.versioning import get_git_commit, get_project_version
 
     storage = Path(resolve_project_root()) / "storage" / "prod"
     runner = get_runner()
@@ -89,7 +90,9 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
                 break
     return {
         "data_root": str(storage),
-        "version": system_version(),
+        "version": get_project_version(),
+        "system_hash": system_version(),
+        "commit": get_git_commit(),
         "supported_symbols": symbols,
         "daemon": {
             "running": bool(runner and runner.running),
@@ -443,19 +446,13 @@ def decision_detail(filename: str, data_root: str = Query("")) -> dict[str, Any]
     return detail
 
 
-# ── Background audit (the legacy endpoint is synchronous) ───────────────
-_AUDIT_STATUS: dict[str, Any] = {
-    "running": False,
-    "audited": 0,
-    "skipped": 0,
-    "waiting": 0,
-    "empty": 0,
-    "failed": 0,
-    "done": 0,
-    "total": 0,
-    "started_at": None,
-    "finished_at": None,
-    "error": None,
+# ── Audit（新架构：跑 src.backtest.audit 子进程，可停止）───────────────
+import subprocess
+import sys
+
+_AUDIT_PROC: dict[str, Any] = {
+    "proc": None, "symbol": None, "strategies": None,
+    "started_at": None, "output": "", "returncode": None,
 }
 _AUDIT_LOCK = threading.Lock()
 
@@ -464,57 +461,69 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _drain_audit(proc) -> None:
+    try:
+        for line in proc.stdout:
+            with _AUDIT_LOCK:
+                _AUDIT_PROC["output"] += line
+    except Exception:
+        pass
+
+
 @router.post("/audits/run")
-def start_audit(data_root: str = Query("")) -> dict[str, Any]:
-    """Start the batch audit in a daemon thread; poll /audits/status for progress."""
+def start_audit(symbol: str = Query(""),
+                strategies: str = Query("vp_structure,value_fade")) -> dict[str, Any]:
+    """启动新架构 audit：跨标的跑 src.backtest.audit 子进程（可停止）。"""
     from fastapi import HTTPException
+    from src.pipeline.symbol_config import all_symbols
+    from src.utils.path_utils import resolve_project_root
 
     with _AUDIT_LOCK:
-        if _AUDIT_STATUS["running"]:
+        proc = _AUDIT_PROC["proc"]
+        if proc is not None and proc.poll() is None:
             raise HTTPException(status_code=409, detail="audit already running")
-        root = _resolve_data_root(data_root)
-        sessions_dir = Path(root) / "sessions"
-        total = len(list(sessions_dir.glob("*.json"))) if sessions_dir.exists() else 0
-        _AUDIT_STATUS.update(
-            {
-                "running": True,
-                "audited": 0,
-                "skipped": 0,
-                "waiting": 0,
-                "empty": 0,
-                "failed": 0,
-                "done": 0,
-                "total": total,
-                "started_at": _now_iso(),
-                "finished_at": None,
-                "error": None,
-            }
-        )
-
-    def worker() -> None:
-        from src.dashboard.api.audits import run_audit_batch
-
-        try:
-            def progress(snapshot: dict[str, Any]) -> None:
-                with _AUDIT_LOCK:
-                    _AUDIT_STATUS.update(snapshot)
-
-            result = run_audit_batch(root, progress_cb=progress)
-            with _AUDIT_LOCK:
-                _AUDIT_STATUS.update(result)
-                _AUDIT_STATUS.update(running=False, finished_at=_now_iso())
-        except Exception as exc:  # pragma: no cover - defensive
-            with _AUDIT_LOCK:
-                _AUDIT_STATUS.update(running=False, error=str(exc), finished_at=_now_iso())
-
-    threading.Thread(target=worker, daemon=True, name="v2-audit").start()
-    return {"started": True, "total": total}
+        configured = all_symbols()
+        sym = (symbol or "").upper() or (configured[0] if configured else "")
+        if not sym:
+            raise HTTPException(status_code=400, detail="no symbol configured")
+        cmd = [sys.executable, "-m", "src.backtest.audit", sym,
+               "--strategies", strategies, "--all"]
+        proc = subprocess.Popen(cmd, cwd=str(resolve_project_root()), text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        _AUDIT_PROC.update({"proc": proc, "symbol": sym, "strategies": strategies,
+                            "started_at": _now_iso(), "output": "", "returncode": None})
+        threading.Thread(target=_drain_audit, args=(proc,), daemon=True, name="audit-drain").start()
+    return {"started": True, "symbol": sym, "strategies": strategies}
 
 
 @router.get("/audits/status")
 def audit_status() -> dict[str, Any]:
     with _AUDIT_LOCK:
-        return dict(_AUDIT_STATUS)
+        proc = _AUDIT_PROC["proc"]
+        running = proc is not None and proc.poll() is None
+        if proc is not None and not running and _AUDIT_PROC["returncode"] is None:
+            _AUDIT_PROC["returncode"] = proc.returncode
+        return {
+            "running": running,
+            "audited": 0 if running else 1,
+            "done": 0 if running else 1,
+            "total": 1,
+            "symbol": _AUDIT_PROC["symbol"],
+            "strategies": _AUDIT_PROC["strategies"],
+            "returncode": _AUDIT_PROC["returncode"],
+            "started_at": _AUDIT_PROC["started_at"],
+            "output": _AUDIT_PROC["output"][-4000:],
+        }
+
+
+@router.post("/audits/stop")
+def stop_audit() -> dict[str, Any]:
+    """停止正在跑的 audit 子进程。"""
+    with _AUDIT_LOCK:
+        proc = _AUDIT_PROC["proc"]
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+    return {"running": False}
 
 
 # ── Activity feed ───────────────────────────────────────────────────────
