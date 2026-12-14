@@ -75,6 +75,15 @@ def build_reads(symbol: str, cfg: dict, sys_cfg: dict, macro, micro,
             print(f"[{idx + 1}/{total}] FAILED: {exc}", flush=True)
         if (idx + 1) % 10 == 0 or idx + 1 == total:
             print(f"[{idx + 1}/{total}] cached={cached} failed={failed}", flush=True)
+
+    # 持久化 decisions 清单（features），使 read 数据集自包含、可对齐
+    manifest = [
+        {"index": dp.index, "timestamp": dp.timestamp, "features": asdict(dp.features)}
+        for dp in decisions
+    ]
+    manifest_path = symbol_root(symbol, cfg) / READ_CACHE_DIR / "_decisions.json"
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     return reads
 
 
