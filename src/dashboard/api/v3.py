@@ -117,6 +117,40 @@ def overview(symbol: str) -> Dict[str, Any]:
     }
 
 
+@router.get("/history/{symbol}")
+def history(symbol: str, limit: int = Query(default=30, ge=1, le=200)) -> Dict[str, Any]:
+    symbol = symbol.upper()
+    runs_dir = _storage_root() / symbol / "runs"
+    if not runs_dir.is_dir():
+        return {"symbol": symbol, "runs": []}
+    runs = sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True)[:limit]
+    rows: List[Dict[str, Any]] = []
+    for run in runs:
+        decision = _read_json(run / "decision.json")
+        if decision is None:
+            continue
+        read = decision.get("read") or {}
+        chosen = decision.get("chosen")
+        order = (chosen or {}).get("order") or {}
+        rows.append({
+            "run_id": run.name,
+            "generated_at": decision.get("generated_at"),
+            "macro": read.get("macro"),
+            "micro": read.get("micro"),
+            "confidence": read.get("macro_confidence"),
+            "chosen": None if not chosen else {
+                "strategy": chosen.get("strategy_id"),
+                "direction": chosen.get("direction"),
+                "kind": order.get("kind"),
+                "entry": order.get("entry"),
+                "tp": order.get("tp"),
+                "sl": order.get("sl"),
+                "rr": order.get("rr"),
+            },
+        })
+    return {"symbol": symbol, "runs": rows}
+
+
 @router.get("/snapshot/{symbol}/{run_id}/{which}")
 def snapshot(symbol: str, run_id: str, which: str):
     if which not in ("macro", "micro"):

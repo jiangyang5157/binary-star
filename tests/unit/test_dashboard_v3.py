@@ -33,3 +33,15 @@ def test_v3_loop_status_when_idle():
     res = client.get("/api/v3/loop/status")
     assert res.status_code == 200
     assert res.json()["running"] is False
+
+
+def test_v3_history_lists_runs():
+    client = TestClient(app)
+    res = client.get("/api/v3/history/XAUTUSDT?limit=5")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["symbol"] == "XAUTUSDT"
+    assert isinstance(data["runs"], list)
+    if data["runs"]:
+        row = data["runs"][0]
+        assert "run_id" in row and "macro" in row

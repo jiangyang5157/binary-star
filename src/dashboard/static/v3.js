@@ -64,6 +64,30 @@ function renderOverview(data) {
   renderChosen(decision.chosen);
   renderEvidence(data.audit, data.evolution);
   renderConfig(data.config || {});
+  loadHistory();
+}
+
+async function loadHistory() {
+  if (!currentSymbol) return;
+  try {
+    const data = await api(`/api/v3/history/${currentSymbol}?limit=25`);
+    renderHistory(data.runs || []);
+  } catch (e) { /* ignore */ }
+}
+
+function renderHistory(runs) {
+  const host = $("history-table");
+  $("history-meta").textContent = runs.length + " runs";
+  if (!runs.length) { host.textContent = "no runs yet"; return; }
+  const rows = runs.map((r) => {
+    const ch = r.chosen;
+    const chosen = ch ? `${ch.strategy} ${ch.direction} ${ch.kind} rr=${ch.rr}` : "HOLD";
+    const conf = r.confidence ? ` <span class="badge gold">${r.confidence}</span>` : "";
+    return `<tr><td>${r.run_id}</td><td class="muted">${r.macro} / ${r.micro}${conf}</td>` +
+           `<td>${chosen}</td></tr>`;
+  }).join("");
+  host.innerHTML = `<table class="table"><thead><tr><th>run</th><th>read</th><th>chosen</th></tr></thead>` +
+    `<tbody>${rows}</tbody></table>`;
 }
 
 function renderTiles(symbol, decision) {
