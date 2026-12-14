@@ -66,7 +66,7 @@
 
 ### Step 5：本地仲裁与执行
 
-- 收集 Step 4 的 N 个 Action → 过滤 `HOLD` → 丢弃与 Step 3 方向相反的 → 全局 sanity guard → **按 RR 降序取 1 个** → 送入订单执行/保护流（仓位、OTOCO、Guardian、Exit Ladder）。
+- 收集 Step 4 的 N 个 Action → 过滤 `HOLD` → 丢弃与 Step 3 方向相反的 → **按 RR 降序取 1 个** → 送入订单执行/保护流（仓位、OTOCO、Guardian、Exit Ladder）。
 
 ### Step 6（后续）：按策略隔离的 Audit 与 Evolution
 
@@ -87,7 +87,7 @@
 | 做多/做空 vs 追多/追空 | 做多/做空 = **等回调挂限价（passive/limit）**；追多/追空 = **市价（market/aggressive）** |
 | Step 4 热加载 | CLI = 参数输入（启用哪些策略）；未来 UI = checkbox。作为**必给项** |
 | Step 4 校验 | 每个策略**必须自己通过全部合理性校验**，才产出可执行 Action |
-| Step 5 选择 | 方向对齐 Step 3 → 丢弃 HOLD/反向 → sanity guard → **RR 降序取第一**（先简单，后续可换复合分） |
+| Step 5 选择 | 方向对齐 Step 3 → 丢弃 HOLD/反向 → **RR 降序取第一**（先简单，后续可换复合分） |
 | 多策略方向 | 与 Step 3 同向 → 进候选池竞争；反向 → 丢弃（Step 3 定调，正常不会多空打架） |
 | Sniper | **保留**，但**完全重写**；轻量 gate 决定"这一跳要不要花 LLM"，可从宽松开始。**优先级低** |
 | 订单执行 | `order_executor`（OTOCO/Guardian/Exit Ladder/应急平仓）**高价值，直接复用**，只换上游输入适配器；参数后续再定 |
@@ -214,7 +214,7 @@ class Strategy(Protocol):
 | **M2** | Step2：`pipeline/distill.py` + `config/distill.yaml` | 从 M1 数据算出 FeaturePack（结构+布尔+EMA/KDJ/RSI/ATR/BB/KC+量能/资金流），落盘 distill json |
 | **M3** | Step3：`pipeline/read.py` + `config/prompts/market_read.md` | 1 次 LLM，产出符合 §5.1 schema 的 MarketRead（文本模式 + 多模态模式） |
 | **M4** | Step4：`strategies/base.py` + 加载器 + 首个 `vp_structure` 策略（`config/strategies/vp_structure/config.yaml` + `strategy.py`） | 给定 MarketContext，产出 1 个 Action（订单或 HOLD），含自校验 |
-| **M5** | Step5：`pipeline/arbitrate.py` + `config/execution.yaml` | N 个 Action → 方向过滤 → sanity guard → RR 选最优 |
+| **M5** | Step5：`pipeline/arbitrate.py` + `config/execution.yaml` | N 个 Action → 方向过滤 → 丢弃 HOLD → RR 降序选最优 |
 | **M6** | 接执行层：复用 `order_executor`，写输入适配器 | 最优 Action → 仓位/OTOCO/Guardian 跑通（先 paper/observe） |
 | **M7+** | 回归接线：sniper 重写（低优先）→ audit 归因 strategy_id → Step6 进化 → dashboard 适配 | 逐个按需 |
 
