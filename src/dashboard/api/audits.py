@@ -70,305 +70,128 @@ def _compute_pnl(entry_price: float, opinion: str, tp_sl_result: str,
     return risk_per_trade * 100.0 * directional_move / sl_distance
 
 
-@router.get("/performance")
-def get_performance(
-    data_root: str = Query(""),
-    symbol: str | None = None,
-):
-    data_root = _resolve_data_root(data_root)
-    """Aggregated performance metrics from all audit files.
+def _new_audit_latest(symbol: str) -> dict | None:
+    """读 storage/prod/<SYMBOL>/audit/<latest>/audit.json。"""
+    from src.utils.path_utils import resolve_project_root
 
-    Returns KPIs and equity curve data for dashboard rendering.
-    """
-    risk_per_trade = _get_risk_per_trade()
+    base = Path(resolve_project_root()) / "storage" / "prod" / symbol.upper() / "audit"
+    if not base.is_dir():
+        return None
+    for d in sorted((p for p in base.iterdir() if p.is_dir()), reverse=True):
+        payload = _read_json_file(d / "audit.json")
+        if payload is not None:
+            return payload
+    return None
 
-    audit_files = _find_audit_files(data_root, symbol)
 
-    records = []
-    for f in audit_files:
-        try:
-            data = json.loads(f.read_text())
-            outcome = data.get("market_outcome", {})
-            session = data.get("session", {})
-            decision = session.get("final_decision", {})
-            opinion = (decision.get("opinion") or "").upper()
+def _read_json_file(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    except Exception:
+        return None
 
-            if opinion not in ("BULLISH", "BEARISH", "NEUTRAL"):
-                continue
 
-            tp_params = decision.get("tactical_parameters", {})
-            entry_price = float(tp_params.get("entry") or 0)
-            is_filled = outcome.get("is_filled", False)
-            tp_sl_result = outcome.get("tp_sl_result", "NEITHER")
-            forensics = outcome.get("market_forensics") or {}
-            exit_price = float(forensics.get("price_at_t1") or entry_price)
-
-            pnl = _compute_pnl(
-                entry_price=entry_price,
-                opinion=opinion,
-                tp_sl_result=tp_sl_result,
-                take_profit=float(tp_params.get("take_profit") or 0),
-                stop_loss=float(tp_params.get("stop_loss") or 0),
-                exit_price=exit_price,
-                risk_per_trade=risk_per_trade,
-            )
-
-            records.append({
-                "time": session.get("observation", {}).get("observed_at", ""),
-                "symbol": session.get("observation", {}).get("symbol", ""),
-                "opinion": opinion,
-                "confidence": decision.get("confidence_score", 0),
-                "is_filled": is_filled,
-                "tp_sl_result": tp_sl_result,
-                "pnl_pct": round(pnl, 2),
-            })
-        except Exception:
+def _new_audit_trades(symbols: list[str], strategy: str | None) -> list[dict]:
+    """把新 audit 的 trades 映射成旧 /api/trades 形状。"""
+    out: list[dict] = []
+    for sym in symbols:
+        audit = _new_audit_latest(sym)
+        if not audit:
             continue
+        for name, bucket in (audit.get("by_strategy") or {}).items():
+            if strategy and name != strategy:
+                continue
+            for t in bucket.get("trades") or []:
+                result = t.get("result") or {}
+                order = t.get("order") or {}
+                reason = str(result.get("exit_reason") or "").upper()
+                if result.get("filled") is False or reason == "NO_FILL":
+                    tp_sl = "NEITHER"
+                elif reason == "TP":
+                    tp_sl = "TP_HIT"
+                elif reason == "SL":
+                    tp_sl = "SL_HIT"
+                else:
+                    tp_sl = "NEITHER"
+                from datetime import datetime, timezone
+                ts = t.get("timestamp")
+                at = datetime.fromtimestamp(ts / 1000, tz=timezone.utc).isoformat() if ts else ""
+                out.append({
+                    "time": at,
+                    "symbol": sym,
+                    "strategy_id": name,
+                    "opinion": "BULLISH" if order.get("direction") == "LONG" else "BEARISH",
+                    "confidence": None,
+                    "is_filled": bool(result.get("filled")),
+                    "tp_sl_result": tp_sl,
+                    "pnl_pct": result.get("pnl_r"),
+                    "bars_held": result.get("bars_held"),
+                })
+    out.sort(key=lambda r: r["time"])
+    return out
 
-    if not records:
+
+@router.get("/performance")
+def get_performance(symbol: str | None = None, strategy: str | None = None):
+    """新架构：从最新 audit 聚合 KPI 与 equity（R 计），可按策略筛选。"""
+    from src.pipeline.symbol_config import all_symbols
+
+    symbols = [symbol.upper()] if symbol else all_symbols()
+    trades = _new_audit_trades(symbols, strategy)
+    strategies = set()
+    for sym in symbols:
+        audit = _new_audit_latest(sym)
+        if audit:
+            strategies.update((audit.get("by_strategy") or {}).keys())
+    strategies = sorted(strategies)
+    if not trades:
         return {
-            "net_pnl_pct": 0.0,
-            "win_rate": 0.0,
-            "max_drawdown_pct": 0.0,
-            "calmar_ratio": 0.0,
-            "total_sessions": 0,
-            "total_audited": 0,
-            "total_filled": 0,
-            "total_wins": 0,
-            "total_losses": 0,
-            "avg_confidence": 0.0,
-            "equity_curve": [],
+            "net_pnl_pct": 0.0, "win_rate": 0.0, "max_drawdown_pct": 0.0,
+            "calmar_ratio": 0.0, "total_sessions": 0, "total_audited": 0,
+            "total_filled": 0, "total_wins": 0, "total_losses": 0,
+            "avg_confidence": 0.0, "equity_curve": [], "strategies": [],
+            "unit": "R",
         }
+    filled = [t for t in trades if t["is_filled"] and t["pnl_pct"] is not None]
+    wins = [t for t in filled if t["tp_sl_result"] == "TP_HIT"]
+    losses = [t for t in filled if t["tp_sl_result"] == "SL_HIT"]
+    win_rate = (len(wins) / len(filled) * 100) if filled else 0.0
 
-    # Sort chronologically for equity curve
-    records.sort(key=lambda r: r["time"])
-
-    # Compute KPIs
-    filled = [r for r in records if r["is_filled"]]
-    wins = [r for r in filled if r["tp_sl_result"] == "TP_HIT"]
-    losses = [r for r in filled if r["tp_sl_result"] == "SL_HIT"]
-
-    total_filled = len(filled)
-    total_wins = len(wins)
-    win_rate = (total_wins / total_filled * 100) if total_filled > 0 else 0.0
-
-    # Cumulative equity curve + drawdown
-    eq = 1.0
-    peak = 1.0
+    eq = 0.0
+    peak = 0.0
     max_dd = 0.0
-    equity_curve = []
-
-    for r in records:
-        if r["is_filled"]:
-            eq *= (1 + r["pnl_pct"] / 100.0)
-        if eq > peak:
-            peak = eq
-        dd = (peak - eq) / peak if peak > 0 else 0.0
-        max_dd = max(max_dd, dd)
-        equity_curve.append({
-            "time": r["time"],
-            "cumulative_pnl_pct": round((eq - 1) * 100, 2),
-        })
-
-    net_pnl_pct = round((eq - 1) * 100, 2)
-    max_drawdown_pct = round(max_dd * 100, 2)
-    calmar = round(net_pnl_pct / max_drawdown_pct, 2) if max_drawdown_pct > 0 else 0.0
-
-    confidences = [r["confidence"] for r in records if r["confidence"] is not None and r["confidence"] >= 0]
-    avg_confidence = round(sum(confidences) / len(confidences), 1) if confidences else 0.0
-
+    curve = []
+    for t in trades:
+        if t["is_filled"] and t["pnl_pct"] is not None:
+            eq += float(t["pnl_pct"])
+        peak = max(peak, eq)
+        max_dd = max(max_dd, peak - eq)
+        curve.append({"time": t["time"], "cumulative_pnl_pct": round(eq, 3)})
+    net = round(eq, 3)
+    max_dd = round(max_dd, 3)
+    calmar = round(net / max_dd, 2) if max_dd > 0 else 0.0
     return {
-        "net_pnl_pct": net_pnl_pct,
+        "net_pnl_pct": net,
         "win_rate": round(win_rate, 1),
-        "max_drawdown_pct": max_drawdown_pct,
+        "max_drawdown_pct": max_dd,
         "calmar_ratio": calmar,
-        "total_sessions": len(records),
-        "total_audited": len(records),
-        "total_filled": total_filled,
-        "total_wins": total_wins,
+        "total_sessions": len(trades),
+        "total_audited": len(trades),
+        "total_filled": len(filled),
+        "total_wins": len(wins),
         "total_losses": len(losses),
-        "avg_confidence": avg_confidence,
-        "equity_curve": equity_curve,
+        "avg_confidence": 0.0,
+        "equity_curve": curve,
+        "strategies": strategies,
+        "unit": "R",
     }
 
 
 @router.get("/trades")
-def get_trades(
-    data_root: str = Query(""),
-    symbol: str | None = None,
-):
-    data_root = _resolve_data_root(data_root)
-    """Return individual trade records from all audit files for charting.
+def get_trades(symbol: str | None = None, strategy: str | None = None):
+    """新架构：最新 audit 的逐笔交易（可按策略筛选）。"""
+    from src.pipeline.symbol_config import all_symbols
 
-    Each record includes time, symbol, opinion, confidence, fill status,
-    TP/SL result, P&L, and projected holding hours.
-    """
-    risk_per_trade = _get_risk_per_trade()
+    symbols = [symbol.upper()] if symbol else all_symbols()
+    return {"trades": _new_audit_trades(symbols, strategy)}
 
-    audit_files = _find_audit_files(data_root, symbol)
-    trades = []
-
-    for f in audit_files:
-        try:
-            data = json.loads(f.read_text())
-            outcome = data.get("market_outcome", {})
-            session = data.get("session", {})
-            decision = session.get("final_decision", {})
-            opinion = (decision.get("opinion") or "").upper()
-
-            if opinion not in ("BULLISH", "BEARISH", "NEUTRAL"):
-                continue
-
-            obs = session.get("observation", {}) or {}
-            session_filename = None
-            try:
-                from datetime import datetime as _dt
-                ts = _dt.fromisoformat(str(obs.get("observed_at", "")).replace("Z", "+00:00"))
-                candidate = f"{obs.get('symbol', '')}_session_{ts.strftime('%Y%m%d_%H%M%S')}.json"
-                if (Path(data_root) / "sessions" / candidate).is_file():
-                    session_filename = candidate
-            except (TypeError, ValueError):
-                session_filename = None
-
-            tp_params = decision.get("tactical_parameters", {})
-            entry_price = float(tp_params.get("entry") or 0)
-            is_filled = outcome.get("is_filled", False)
-            tp_sl_result = outcome.get("tp_sl_result", "NEITHER")
-            forensics = outcome.get("market_forensics") or {}
-            exit_price = float(forensics.get("price_at_t1") or entry_price)
-            metrics = outcome.get("trade_execution_metrics") or {}
-
-            pnl = None
-            if is_filled:
-                pnl = _compute_pnl(
-                    entry_price=entry_price,
-                    opinion=opinion,
-                    tp_sl_result=tp_sl_result,
-                    take_profit=float(tp_params.get("take_profit") or 0),
-                    stop_loss=float(tp_params.get("stop_loss") or 0),
-                    exit_price=exit_price,
-                    risk_per_trade=risk_per_trade,
-                )
-
-            trades.append({
-                "time": session.get("observation", {}).get("observed_at", ""),
-                "symbol": session.get("observation", {}).get("symbol", ""),
-                "opinion": opinion,
-                "confidence": decision.get("confidence_score", 0),
-                "is_filled": is_filled,
-                "tp_sl_result": tp_sl_result,
-                "pnl_pct": round(pnl, 2) if pnl is not None else None,
-                "projected_holding_hours": tp_params.get("projected_holding_hours") or 0,
-                # The audit file is not the session file: derive the session
-                # filename from the embedded observation when it still exists.
-                "session_filename": session_filename,
-                "audit_filename": f.name,
-                "detail_filename": session_filename or f.name,
-                "version": _extract_version(session),
-                "mfe_efficiency_pct": metrics.get("mfe_efficiency_pct") if metrics else None,
-                "mae_stress_tier": metrics.get("mae_stress_tier") if metrics else None,
-            })
-        except Exception:
-            continue
-
-    trades.sort(key=lambda t: t["time"])
-    return {"trades": trades, "total": len(trades)}
-
-
-def run_audit_batch(data_root: str, progress_cb=None) -> dict:
-    """Audit every un-audited session under ``{data_root}/sessions``.
-
-    Extracted from the HTTP handler so the v2 API can run it in a background
-    thread and report progress. ``progress_cb`` receives the running counters
-    after each file.
-    """
-    log = logging.getLogger("AuditAPI")
-
-    sessions_dir = Path(data_root) / "sessions"
-    if not sessions_dir.exists():
-        sessions_dir.mkdir(parents=True, exist_ok=True)
-
-    session_files = sorted(
-        [f for f in sessions_dir.glob("*.json")],
-        key=lambda f: f.name,
-    )
-
-    counters = {"audited": 0, "skipped": 0, "waiting": 0, "empty": 0, "failed": 0}
-    if not session_files:
-        return {**counters, "done": 0, "total": 0}
-
-    # Build AuditController (lightweight, one per batch)
-    from src.utils.pipeline_utils import load_combined_config
-    from src.analyzer.audit_controller import AuditController
-
-    config = load_combined_config()
-    controller = AuditController(config_dict=config, data_root=str(data_root), logger=log)
-
-    log.info("Run-audit triggered: %d session files found in %s", len(session_files), sessions_dir)
-
-    import threading
-
-    counters_lock = threading.Lock()
-
-    def _bump(key: str) -> None:
-        with counters_lock:
-            counters[key] += 1
-            snapshot = {**counters, "total": len(session_files)}
-        if progress_cb:
-            progress_cb(snapshot)
-
-    def _audit_one(session_path: Path) -> str:
-        """Audit a single session file. Returns one of audited|skipped|waiting|empty|failed."""
-        try:
-            with open(session_path, "r", encoding="utf-8") as fh:
-                session = json.load(fh)
-            obs = session.get("observation", {})
-            symbol = obs.get("symbol", "UNKNOWN")
-            obs_ts = obs.get("observed_at")
-
-            # Skip NEUTRAL sessions — no order to audit
-            decision = session.get("final_decision", {})
-            if decision.get("opinion", "").upper() == "NEUTRAL":
-                _bump("skipped")
-                return "skipped"
-
-            from src.utils.datetime_utils import format_timestamp_for_filename
-            ts_compact = format_timestamp_for_filename(obs_ts)
-
-            if controller.is_already_audited(symbol, ts_compact):
-                log.debug("Skipped (exists): %s", session_path.name)
-                _bump("skipped")
-                return "skipped"
-
-            audit_bundle = controller.run_manual_audit(str(session_path), force=False)
-            controller.save_report(audit_bundle)
-
-            outcome = audit_bundle.get("market_outcome", {})
-            result_str = outcome.get("tp_sl_result", "N/A")
-            log.info("Audited: %s → %s", session_path.name, result_str)
-            _bump("audited")
-            return "audited"
-        except Exception as e:
-            msg = str(e)
-            if "SESSION_MATURING" in msg:
-                log.info("Waiting (maturing): %s — %s", session_path.name, msg)
-                _bump("waiting")
-                return "waiting"
-            if "EMPTY_KLINES" in msg:
-                log.info("Empty (no data): %s — %s", session_path.name, msg)
-                _bump("empty")
-                return "empty"
-            log.exception("Audit failed: %s", session_path.name)
-            _bump("failed")
-            return "failed"
-
-    # Run audits in parallel with ThreadPoolExecutor
-    max_workers = min(4, len(session_files))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-        list(pool.map(_audit_one, session_files))
-
-    done = counters["audited"] + counters["skipped"]
-    log.info("Run-audit complete: done=%d waiting=%d empty=%d failed=%d total=%d",
-             done, counters["waiting"], counters["empty"], counters["failed"], len(session_files))
-
-    return {**counters, "done": done, "total": len(session_files)}

@@ -4,9 +4,9 @@
 {% block content %}
 
 <section class="grid grid-4" id="p-kpis">
-  <div class="card tight"><div class="stat"><span class="label">Net P&amp;L</span><span class="value" id="k-pnl">—</span><span class="meta" id="k-pnl-meta">—</span></div></div>
+  <div class="card tight"><div class="stat"><span class="label">Net R</span><span class="value" id="k-pnl">—</span><span class="meta" id="k-pnl-meta">—</span></div></div>
   <div class="card tight"><div class="stat"><span class="label">Win rate</span><span class="value" id="k-win">—</span><span class="meta" id="k-win-meta">—</span></div></div>
-  <div class="card tight"><div class="stat"><span class="label">Max drawdown</span><span class="value" id="k-dd">—</span><span class="meta" id="k-dd-meta">—</span></div></div>
+  <div class="card tight"><div class="stat"><span class="label">Max DD (R)</span><span class="value" id="k-dd">—</span><span class="meta" id="k-dd-meta">—</span></div></div>
   <div class="card tight"><div class="stat"><span class="label">Calmar</span><span class="value" id="k-calmar">—</span><span class="meta">净收益 / 最大回撤</span></div></div>
 </section>
 
@@ -37,6 +37,10 @@
         <select class="input" id="t-symbol"><option value="">全部</option></select>
       </div>
       <div class="field tight">
+        <span class="lbl">Strategy</span>
+        <select class="input" id="t-strategy"><option value="">全部</option></select>
+      </div>
+      <div class="field tight">
         <span class="lbl">Result</span>
         <select class="input" id="t-result">
           <option value="">全部</option>
@@ -65,7 +69,7 @@
   </div>
   <table class="table">
     <thead>
-      <tr><th>Time</th><th>Symbol</th><th>Direction</th><th class="num">Quality</th><th>Result</th><th class="num">P&amp;L %</th><th></th></tr>
+      <tr><th>Time</th><th>Symbol</th><th>Direction</th><th class="num">Quality</th><th>Result</th><th class="num">P&amp;L R</th><th></th></tr>
     </thead>
     <tbody id="t-body"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
   </table>

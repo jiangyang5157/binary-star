@@ -30,10 +30,10 @@
   /* ── KPIs ───────────────────────────────────────────── */
   function renderKpis(p) {
     var pnl = p.net_pnl_pct || 0;
-    setKpi("k-pnl", (pnl > 0 ? "+" : "") + pnl.toFixed(2) + "%", pnl >= 0 ? "ok" : "bad");
+    setKpi("k-pnl", (pnl > 0 ? "+" : "") + pnl.toFixed(2) + "R", pnl >= 0 ? "ok" : "bad");
     setKpi("k-win", (p.win_rate || 0).toFixed(1) + "%", null,
       (p.total_wins || 0) + "W / " + (p.total_losses || 0) + "L");
-    setKpi("k-dd", (p.max_drawdown_pct || 0).toFixed(2) + "%", (p.max_drawdown_pct || 0) > 0 ? "warn" : null);
+    setKpi("k-dd", (p.max_drawdown_pct || 0).toFixed(2) + "R", (p.max_drawdown_pct || 0) > 0 ? "warn" : null);
     setKpi("k-calmar", (p.calmar_ratio || 0).toFixed(2), null);
     var hint = document.getElementById("eq-hint");
     if (hint) {
@@ -333,20 +333,45 @@
     renderScatter(trades);
   }
 
-  getJSON("/api/performance").then(function (p) {
-    renderKpis(p);
-    equityPoints = p.equity_curve || [];
-    renderEquity(equityPoints);
-  }).catch(function () {});
-
-  getJSON("/api/trades").then(function (d) {
-    trades = (d.trades || []).slice().sort(function (a, b) {
-      return String(b.time || "").localeCompare(String(a.time || ""));
+  function fillStrategies(list) {
+    var sel = document.getElementById("t-strategy");
+    if (!sel) return;
+    var current = sel.value;
+    sel.innerHTML = '<option value="">全部</option>';
+    (list || []).forEach(function (name) {
+      var o = document.createElement("option");
+      o.value = name; o.textContent = name;
+      if (name === current) o.selected = true;
+      sel.appendChild(o);
     });
-    fillSymbols();
-    renderScatter(trades);
-    renderTrades();
-  }).catch(function () {});
+  }
+
+  function loadAll(strategy) {
+    var q = strategy ? "?strategy=" + encodeURIComponent(strategy) : "";
+    getJSON("/api/performance" + q).then(function (p) {
+      renderKpis(p);
+      equityPoints = p.equity_curve || [];
+      renderEquity(equityPoints);
+      fillStrategies(p.strategies || []);
+    }).catch(function () {});
+    getJSON("/api/trades" + q).then(function (d) {
+      trades = (d.trades || []).slice().sort(function (a, b) {
+        return String(b.time || "").localeCompare(String(a.time || ""));
+      });
+      fillSymbols();
+      renderScatter(trades);
+      renderTrades();
+    }).catch(function () {});
+  }
+
+  loadAll("");
+
+  var strategySel = document.getElementById("t-strategy");
+  if (strategySel) {
+    strategySel.addEventListener("change", function () {
+      loadAll(strategySel.value);
+    });
+  }
 
   ["t-symbol", "t-result", "t-dir", "t-search"].forEach(function (id) {
     var el = document.getElementById(id);
