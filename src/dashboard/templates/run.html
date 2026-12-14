@@ -3,7 +3,7 @@
 
 {% block content %}
 
-<div class="section-head"><h2>Run pipeline</h2><span class="hint">每个 symbol 1 次 LLM 调用，dry-run 不下单</span></div>
+<div class="section-head"><h2>Run pipeline</h2><span class="hint">dry-run，不下单（1 次 LLM 调用）</span></div>
 <section class="card">
   <div class="field tight" style="max-width:280px"><span class="lbl">Symbol</span><select class="input" id="s-symbol"></select></div>
   <div class="field tight" style="margin-top:var(--sp-2)"><span class="lbl">Strategies</span><div class="chk-group" id="s-strategies"></div></div>
@@ -13,7 +13,7 @@
   <div id="s-status"></div>
 </section>
 
-<div class="section-head"><h2>Audit</h2><span class="hint">用缓存的 LLM reads 重放回测，算出各策略的 fills/win/R → 更新 Performance 页的数据（~20s，可停止）</span></div>
+<div class="section-head"><h2>Audit</h2><span class="hint">重放缓存的 reads，算出各策略结果 → 更新 Performance（不调 LLM）</span></div>
 <section class="card">
   <div class="filters">
     <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="a-symbol"></select></div>
@@ -25,7 +25,7 @@
   <div id="a-status"></div>
 </section>
 
-<div class="section-head"><h2>Backtest</h2><span class="hint">Sweep=参数扫描（策略/exit 参数组合）· Evolution=进化提议（样本内选优→样本外验证，--apply 才写回配置）</span></div>
+<div class="section-head"><h2>Backtest</h2><span class="hint">Sweep=参数扫描 · Evolution=进化提议（读缓存 reads；--apply 才写回配置）</span></div>
 <section class="card">
   <div class="filters">
     <div class="field tight"><span class="lbl">Kind</span>
