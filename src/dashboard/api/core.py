@@ -314,7 +314,7 @@ def _drain_audit(proc) -> None:
 
 @router.post("/audits/run")
 def start_audit(symbol: str = Query(""),
-                strategies: str = Query("vp_structure,value_fade")) -> dict[str, Any]:
+                strategies: str = Query("vp_trend,vp_range")) -> dict[str, Any]:
     """启动新架构 audit：跨标的跑 src.backtest.audit 子进程（可停止）。"""
     from fastapi import HTTPException
     from src.pipeline.symbol_config import all_symbols
@@ -399,7 +399,7 @@ def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
 
 @router.post("/jobs/run")
 def start_job(kind: str = Query(...), symbol: str = Query(""),
-              strategy: str = Query("vp_structure"), grid: str = Query(""),
+              strategy: str = Query("vp_trend"), grid: str = Query(""),
               exit_grid: str = Query(""), apply: bool = Query(False)) -> dict[str, Any]:
     """跑 sweep / evolve 子进程（可停止）。"""
     from fastapi import HTTPException

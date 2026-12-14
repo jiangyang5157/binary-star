@@ -9,7 +9,7 @@
 行为：
 - 趋势行情（TREND_UP/DOWN）→ 等回调到最近的 micro 结构位（limit）；
 - 追单（*_MARKET）→ 现价入场、目标最近的 macro 结构位；
-- RANGE 交给 value_fade；CHAOS/COILING/冲突/无结构 → HOLD。
+- RANGE 交给 vp_range；CHAOS/COILING/冲突/无结构 → HOLD。
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def _levels(structure: Dict[str, Any]) -> List[float]:
 
 
 class Strategy:
-    id = "vp_structure"
+    id = "vp_trend"
 
     def __init__(self, config: Dict[str, Any]):
         self.cfg = config or {}

@@ -16,7 +16,7 @@ from src.utils.path_utils import resolve_project_root
 
 router = APIRouter(prefix="/api", tags=["Dashboard"])
 
-DEFAULT_STRATEGIES = "vp_structure,value_fade"
+DEFAULT_STRATEGIES = "vp_trend,vp_range"
 
 
 

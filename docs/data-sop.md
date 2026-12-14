@@ -24,10 +24,10 @@
 python3 -m src.backtest.history BTC --days 30
 
 # 2) 建 reads/（首次全量，约 495 次 LLM 调用，~$0.9 / ~25 分钟）
-python3 -m src.backtest.llm_compare BTC --strategies vp_structure,value_fade --stride 1 --all
+python3 -m src.backtest.llm_compare BTC --strategies vp_trend,vp_range --stride 1 --all
 
 # 3) 出分析
-python3 -m src.backtest.analyze BTC --strategies vp_structure,value_fade --all
+python3 -m src.backtest.analyze BTC --strategies vp_trend,vp_range --all
 ```
 
 ## 3. 日常/每周增量（核心 SOP）
@@ -37,10 +37,10 @@ python3 -m src.backtest.analyze BTC --strategies vp_structure,value_fade --all
 python3 -m src.backtest.history XAUT
 
 # 2) 为新决策点生成 reads（已有 reads 自动复用，只为"新增的"付费）
-python3 -m src.backtest.llm_compare XAUT --strategies vp_structure,value_fade --stride 1 --all
+python3 -m src.backtest.llm_compare XAUT --strategies vp_trend,vp_range --stride 1 --all
 
 # 3) 刷新分析
-python3 -m src.backtest.analyze XAUT --strategies vp_structure,value_fade --all
+python3 -m src.backtest.analyze XAUT --strategies vp_trend,vp_range --all
 ```
 
 - 第 2 步内部：对每个决策点按 `hash(features)` 查 read 缓存；命中则跳过，**零成本**；
@@ -72,7 +72,7 @@ python3 -m src.backtest.analyze XAUT --strategies vp_structure,value_fade --all
 校验覆盖率（应接近 100%）：
 
 ```bash
-python3 -m src.backtest.analyze XAUT --strategies vp_structure,value_fade --all
+python3 -m src.backtest.analyze XAUT --strategies vp_trend,vp_range --all
 # 输出首行 coverage: 100.0%
 ```
 

@@ -77,10 +77,10 @@ class TechnicalFeatureExtractor:
                 
             if len(valley_indices) >= peak_count:
                 for i in range(1, peak_count):
-                    v1, v2 = valley_indices[-(i+1)], valley_indices[-i]
+                    low_a, low_b = valley_indices[-(i+1)], valley_indices[-i]
                     trendlines.append({
-                        'x': [v1, v2], 
-                        'y': [df['low'].iloc[v1], df['low'].iloc[v2]], 
+                        'x': [low_a, low_b], 
+                        'y': [df['low'].iloc[low_a], df['low'].iloc[low_b]], 
                         'type': 'support'
                     })
             

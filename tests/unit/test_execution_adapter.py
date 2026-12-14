@@ -5,12 +5,12 @@ from src.strategies.base import LONG, Action, OrderPlan
 
 def _action(entry=100.0, tp=110.0, sl=95.0, direction=LONG):
     order = OrderPlan(direction=direction, kind="limit", entry=entry, tp=tp, sl=sl)
-    return Action(strategy_id="vp_structure", direction=direction, order=order,
+    return Action(strategy_id="vp_trend", direction=direction, order=order,
                   strategy_version="abc123")
 
 
 def test_preview_hold_rejected():
-    preview = preview_execution(Action.hold("vp_structure"), "XAUTUSDT")
+    preview = preview_execution(Action.hold("vp_trend"), "XAUTUSDT")
     assert not preview.ready
     assert preview.status == "rejected"
 

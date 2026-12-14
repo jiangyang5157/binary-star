@@ -5,9 +5,9 @@
   <SYMBOL>/runs/<run_id>/{features.json,decision.json,snapshots/}   历史归档
 
 用法：
-  python -m src.pipeline.run XAUT --strategies vp_structure,value_fade
-  python -m src.pipeline.run XAUT --strategies vp_structure --collect
-  python -m src.pipeline.run XAUT --strategies vp_structure --no-llm     # 无 key 冒烟
+  python -m src.pipeline.run XAUT --strategies vp_trend,vp_range
+  python -m src.pipeline.run XAUT --strategies vp_trend --collect
+  python -m src.pipeline.run XAUT --strategies vp_trend --no-llm     # 无 key 冒烟
 """
 from __future__ import annotations
 
@@ -162,7 +162,7 @@ def format_action(action: Optional[Action]) -> str:
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Step 1→5 一条龙")
     parser.add_argument("symbol", help="如 XAUT 或 BTC")
-    parser.add_argument("--strategies", required=True, help="逗号分隔，如 vp_structure,value_fade")
+    parser.add_argument("--strategies", required=True, help="逗号分隔，如 vp_trend,vp_range")
     parser.add_argument("--collect", action="store_true", help="强制重新拉取数据")
     parser.add_argument("--no-llm", action="store_true", help="跳过 LLM，用保守 stub 读盘（冒烟）")
     parser.add_argument("--data-root", default=None, help="覆盖 data.root")

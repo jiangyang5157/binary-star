@@ -70,7 +70,7 @@
 
 ### 策略矩阵（当前）
 
-| macro \ 策略 | `vp_structure` | `value_fade` |
+| macro \ 策略 | `vp_trend` | `vp_range` |
 |---|---|---|
 | `TREND_UP` / `TREND_DOWN` | ✅ 回调做多/做空 | ❌ |
 | `RANGE` | ❌ | ✅ VAL 做多 / VAH 做空（限价反向） |
@@ -263,7 +263,7 @@ class Strategy(Protocol):
     # 策略内部必须完成自己的校验；校验不过返回 HOLD（或带 rejected 标记的 Action）
 ```
 
-加载器：CLI 参数 `--strategies vp_structure[,<name>...]`（必给），按目录/注册表发现并加载；未知策略报错退出。
+加载器：CLI 参数 `--strategies vp_trend[,<name>...]`（必给），按目录/注册表发现并加载；未知策略报错退出。
 
 ---
 
@@ -277,7 +277,7 @@ class Strategy(Protocol):
 | **M1** | Step1：`pipeline/data.py` + `config/system.yaml` | 给定 XAUT，拉 1h+15m K 线，产出标准化数据 + 快照 PNG + 文本快照，落盘到 `data/<root>/XAUTUSDT/` |
 | **M2** | Step2：`pipeline/distill.py` + `config/distill.yaml` | 从 M1 数据算出 FeaturePack（结构+布尔+EMA/KDJ/RSI/ATR/BB/KC+量能/资金流），落盘 distill json |
 | **M3** | Step3：`pipeline/read.py` + `config/prompts/market_read.md` | 1 次 LLM，产出符合 §5.1 schema 的 MarketRead（文本模式 + 多模态模式） |
-| **M4** | Step4：`strategies/base.py` + 加载器 + 首个 `vp_structure` 策略（`config/strategies/vp_structure/config.yaml` + `strategy.py`） | 给定 MarketContext，产出 1 个 Action（订单或 HOLD），含自校验 |
+| **M4** | Step4：`strategies/base.py` + 加载器 + 首个 `vp_trend` 策略（`config/strategies/vp_trend/config.yaml` + `strategy.py`） | 给定 MarketContext，产出 1 个 Action（订单或 HOLD），含自校验 |
 | **M5** | Step5：`pipeline/arbitrate.py` + `config/execution.yaml` | N 个 Action → 方向过滤 → 丢弃 HOLD → RR 降序选最优 |
 | **M6** | 接执行层：复用 `order_executor`，写输入适配器 | 最优 Action → 仓位/OTOCO/Guardian 跑通（先 paper/observe） |
 | **M7+** | 回归接线：sniper 重写（低优先）→ audit 归因 strategy_id → Step6 进化 → dashboard 适配 | 逐个按需 |
@@ -383,7 +383,7 @@ class Strategy(Protocol):
 `trail.distance_r` / `partial_tp`），纯函数 `src/execution/exit_policy.py`，
 simulator 与实盘共用（实盘适配器待接 Guardian）。应用到**每一笔策略订单**。
 
-**对比（vp_structure, LLM reads, 冻结窗口）**：
+**对比（vp_trend, LLM reads, 冻结窗口）**：
 | 标的 | static | managed（默认 breakeven1.0/trail1.0） | managed（扫描最优） |
 |---|---|---|---|
 | XAUT | +3.48R / 30% win | −0.21R / 50% win / dd −3.28 | **+3.74R**（breakeven1.5 + trail3.0） |
@@ -442,8 +442,8 @@ client（`get_symbol_position` / OCO / 部分平仓）。旧 daemon 仍未被替
 | 2026-12-14 | M2 | `config/distill.yaml` + `src/pipeline/indicators.py` + `distill.py`（FeaturePack：VP结构/指标/12布尔/衍生）+ 测试 |
 | 2026-12-14 | M2.5 | `src/pipeline/chart.py`（FeaturePack/K线→ChartGenerator PNG + VisualContextSummarizer 文本）+ 测试 |
 | 2026-12-14 | M3 | `config/prompts/market_read.md` + `src/pipeline/read.py`（1 次 LLM → `{macro,micro,reasoning}`，严格枚举 + 保守回退；文本/多模态）+ 测试 |
-| 2026-12-14 | M4 | `src/strategies/base.py`（MarketContext/Action/OrderPlan/Strategy/加载器）+ 首个 `vp_structure` 策略（专属 config + 自校验）+ 测试；SnapshotBundle 拆到轻量 `models.py` |
-| 2026-12-14 | M5 | `src/pipeline/arbitrate.py`（方向过滤→丢 HOLD→RR 降序取第一）+ 第二个策略 `value_fade`（RANGE 价值区反向）+ 多策略集成测试 |
+| 2026-12-14 | M4 | `src/strategies/base.py`（MarketContext/Action/OrderPlan/Strategy/加载器）+ 首个 `vp_trend` 策略（专属 config + 自校验）+ 测试；SnapshotBundle 拆到轻量 `models.py` |
+| 2026-12-14 | M5 | `src/pipeline/arbitrate.py`（方向过滤→丢 HOLD→RR 降序取第一）+ 第二个策略 `vp_range`（RANGE 价值区反向）+ 多策略集成测试 |
 | 2026-12-14 | M6a | `src/pipeline/run.py`（1→5 一条龙，`--collect` / `--no-llm` / `--json`）+ 集成测试；真实 XAUT 冒烟通过 |
 | 2026-12-14 | M6a' | 生产数据布局：`cache/`（最新）+ `runs/<run_id>/{features,decision,snapshots}`（归档，run_id 命名不撞名，`runs_keep` 保留）+ 真实 XAUT 冒烟验证 |
 | 2026-12-14 | M6a'' | 版本/归因：`strategy_version`（策略代码+配置 hash）+ `system_version`（共享底座 hash），decision.json 记录 |

@@ -16,7 +16,7 @@ class LoopStartRequest(BaseModel):
     balance: float | None = None
     risk_per_trade: float | None = None
     llm: bool = False
-    strategies: str = "vp_structure,value_fade"
+    strategies: str = "vp_trend,vp_range"
 
 
 @router.post("/start")

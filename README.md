@@ -11,7 +11,7 @@ flowchart LR
     D["① data<br/>1h + 15m klines"] --> F["② distill<br/>features + regime"]
     F --> S["②.5 snapshots<br/>charts + text"]
     S --> R["③ LLM read<br/>macro + micro"]
-    R --> ST["④ strategies<br/>vp_structure / value_fade"]
+    R --> ST["④ strategies<br/>vp_trend / vp_range"]
     ST --> A["⑤ arbitration<br/>highest RR"]
     A --> X["execution<br/>executor + ExitPolicy"]
     X --> B["Binance"]
@@ -40,12 +40,12 @@ pip install -e .
 cp .env.example .env          # BINANCE_API_KEY, BINANCE_API_SECRET, DEEPSEEK_API_KEY
 
 # one pipeline decision (dry-run)
-python -m src.pipeline.run XAUT --strategies vp_structure,value_fade
+python -m src.pipeline.run XAUT --strategies vp_trend,vp_range
 
 # data + cached reads + audit
 python -m src.backtest.history XAUT --days 30
-python -m src.backtest.llm_compare XAUT --strategies vp_structure,value_fade --stride 1 --all
-python -m src.backtest.audit XAUT --strategies vp_structure,value_fade --all
+python -m src.backtest.llm_compare XAUT --strategies vp_trend,vp_range --stride 1 --all
+python -m src.backtest.audit XAUT --strategies vp_trend,vp_range --all
 
 # dashboard (overview / live loop / decisions / performance / run / tools)
 python -c "import uvicorn; from src.dashboard.server import app; uvicorn.run(app, host='127.0.0.1', port=8090)"
@@ -57,7 +57,7 @@ python -c "import uvicorn; from src.dashboard.server import app; uvicorn.run(app
 |---|---|
 | `config/` | `system.yaml` / `distill.yaml` / `execution.yaml` / `visual.yaml`, `prompts/market_read.md`, `strategies/<name>/config.yaml`, `symbols/<SYMBOL>.yaml` |
 | `src/pipeline/` | data → distill → chart → read → arbitrate → `run` |
-| `src/strategies/` | `vp_structure`, `value_fade`, and the `Action`/`OrderPlan` contract |
+| `src/strategies/` | `vp_trend`, `vp_range`, and the `Action`/`OrderPlan` contract |
 | `src/execution/` | exit policy, guardian adapter, executor, loop, gate, live runner |
 | `src/backtest/` | history, features, simulator, runner, llm_compare, audit, evolve, sweep |
 | `src/dashboard/` | FastAPI dashboard (the old UI shell, fed by the new API) |

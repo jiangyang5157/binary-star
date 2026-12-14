@@ -99,8 +99,8 @@ python3 -m pytest tests/unit/test_pipeline*.py tests/unit/test_backtest*.py \
   tests/unit/test_strateg*.py tests/unit/test_execution*.py tests/unit/test_symbol_config.py -q
 
 # 新链端到端冒烟
-python3 -m src.pipeline.run XAUT --strategies vp_structure
-python3 -m src.execution.loop XAUT --strategies vp_structure --ticks 2
+python3 -m src.pipeline.run XAUT --strategies vp_trend
+python3 -m src.execution.loop XAUT --strategies vp_trend --ticks 2
 ```
 
 ---

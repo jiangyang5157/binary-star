@@ -25,12 +25,12 @@ def _ctx(features, macro, micro):
 
 
 def test_loader_builds_vp_strategy():
-    strat = load_strategy("vp_structure")
-    assert strat.id == "vp_structure"
+    strat = load_strategy("vp_trend")
+    assert strat.id == "vp_trend"
 
 
 def test_vp_long_limit_order():
-    strat = load_strategy("vp_structure")
+    strat = load_strategy("vp_trend")
     action = strat.evaluate(_ctx(_pack(), "TREND_UP", "LONG_LIMIT"))
     assert action.direction == LONG
     assert action.order is not None
@@ -42,7 +42,7 @@ def test_vp_long_limit_order():
 
 
 def test_vp_short_limit_order():
-    strat = load_strategy("vp_structure")
+    strat = load_strategy("vp_trend")
     pack = _pack(price=100.0, atr=4.0, micro_poc=90.0, micro_vah=103.0, micro_val=85.0,
                  macro_poc=95.0, macro_vah=120.0, macro_val=80.0)
     action = strat.evaluate(_ctx(pack, "TREND_DOWN", "SHORT_LIMIT"))
@@ -55,7 +55,7 @@ def test_vp_short_limit_order():
 
 
 def test_vp_market_entry():
-    strat = load_strategy("vp_structure")
+    strat = load_strategy("vp_trend")
     action = strat.evaluate(_ctx(_pack(), "TREND_UP", "LONG_MARKET"))
     assert action.direction == LONG
     assert action.order is not None
@@ -64,7 +64,7 @@ def test_vp_market_entry():
 
 
 def test_vp_holds():
-    strat = load_strategy("vp_structure")
+    strat = load_strategy("vp_trend")
     assert strat.evaluate(_ctx(_pack(), "TREND_UP", "HOLD")).is_hold
     assert strat.evaluate(_ctx(_pack(), "CHAOS", "LONG_LIMIT")).is_hold
     assert strat.evaluate(_ctx(_pack(), "COILING", "LONG_LIMIT")).is_hold

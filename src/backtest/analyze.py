@@ -1,7 +1,7 @@
 """Backtest 分析：stub vs LLM 读盘（Q1-Q5）+ 沉淀 dataset。
 
 用法：
-  python -m src.backtest.analyze XAUT --strategies vp_structure,value_fade
+  python -m src.backtest.analyze XAUT --strategies vp_trend,vp_range
 """
 from __future__ import annotations
 

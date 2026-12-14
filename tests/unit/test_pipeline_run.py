@@ -75,14 +75,14 @@ def test_run_chain_synthetic(tmp_path, monkeypatch):
         "XAUTUSDT", "", TimeframeSnapshot("1h", None, "macro"), TimeframeSnapshot("15m", None, "micro")))
 
     fake = FakeClient('{"macro": "TREND_UP", "micro": "LONG_LIMIT", "reasoning": "synthetic"}')
-    result = runmod.run("XAUTUSDT", ["vp_structure", "value_fade"],
+    result = runmod.run("XAUTUSDT", ["vp_trend", "vp_range"],
                         sys_cfg=sys_cfg, distill_cfg=DISTILL_CFG, client=fake, execute=True)
 
     assert result["read"].macro == "TREND_UP"
     assert result["read"].micro == "LONG_LIMIT"
     assert len(result["actions"]) == 2
-    # value_fade only does RANGE -> must hold; vp_structure may or may not produce an order
-    vf = [a for a in result["actions"] if a.strategy_id == "value_fade"][0]
+    # vp_range only does RANGE -> must hold; vp_trend may or may not produce an order
+    vf = [a for a in result["actions"] if a.strategy_id == "vp_range"][0]
     assert vf.is_hold
     # 每次运行归档到 runs/<run_id>/，并记录策略/系统版本
     assert (result["run_dir"] / "decision.json").exists()
@@ -104,7 +104,7 @@ def test_run_no_llm_stub(tmp_path, monkeypatch):
                           macro=_candles(), micro=_candles()), sys_cfg)
     monkeypatch.setattr(runmod, "render_snapshots", lambda *a, **k: SnapshotBundle(
         "XAUTUSDT", "", TimeframeSnapshot("1h", None, ""), TimeframeSnapshot("15m", None, "")))
-    result = runmod.run("XAUTUSDT", ["vp_structure"], sys_cfg=sys_cfg,
+    result = runmod.run("XAUTUSDT", ["vp_trend"], sys_cfg=sys_cfg,
                         distill_cfg=DISTILL_CFG, stub_read=True)
     assert result["read"].micro == "HOLD"
     assert result["chosen"] is None
@@ -113,8 +113,8 @@ def test_run_no_llm_stub(tmp_path, monkeypatch):
 def test_strategy_hash_and_system_version():
     from src.strategies.base import strategy_hash, system_version
 
-    vp = strategy_hash("vp_structure")
-    vf = strategy_hash("value_fade")
+    vp = strategy_hash("vp_trend")
+    vf = strategy_hash("vp_range")
     assert len(vp) == 12 and len(vf) == 12
     assert vp != vf           # 不同策略 → 不同 hash
     assert len(system_version()) == 12

@@ -357,7 +357,7 @@
     }).catch(function () {});
   }
 
-  var STRATEGIES = ["vp_structure", "value_fade"];
+  var STRATEGIES = ["vp_trend", "vp_range"];
   var controlStrategies = STRATEGIES.slice();
   try {
     var savedStr = JSON.parse(sessionStorage.getItem("loop-strategies") || "null");

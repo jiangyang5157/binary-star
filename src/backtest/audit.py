@@ -4,7 +4,7 @@
 以及"多策略 + 仲裁"的组合结果。只读缓存的 LLM reads，零 LLM 成本。
 
 用法：
-  python -m src.backtest.audit XAUT --strategies vp_structure,value_fade --all
+  python -m src.backtest.audit XAUT --strategies vp_trend,vp_range --all
 """
 from __future__ import annotations
 

@@ -5,8 +5,8 @@
 - `--apply` 且被采纳时，才把参数写回策略 config（行级替换，保留注释）。
 
 用法：
-  python -m src.backtest.evolve XAUT --strategy vp_structure --all
-  python -m src.backtest.evolve XAUT --strategy vp_structure --all --apply
+  python -m src.backtest.evolve XAUT --strategy vp_trend --all
+  python -m src.backtest.evolve XAUT --strategy vp_trend --all --apply
 """
 from __future__ import annotations
 
@@ -145,7 +145,7 @@ def evolve(symbol: str, macro, micro, decisions: List[DecisionPoint], strategy_n
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="策略进化（提议→验证→采纳）")
     parser.add_argument("symbol", help="如 XAUT")
-    parser.add_argument("--strategy", default="vp_structure")
+    parser.add_argument("--strategy", default="vp_trend")
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--all", action="store_true", help="用冻结窗口（累积）")
     parser.add_argument("--stub", action="store_true", help="用 stub read")

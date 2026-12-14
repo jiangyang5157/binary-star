@@ -14,7 +14,7 @@ from src.strategies.base import Action, LONG, SHORT, MarketContext, OrderPlan
 
 
 class Strategy:
-    id = "value_fade"
+    id = "vp_range"
 
     def __init__(self, config: Dict[str, Any]):
         self.cfg = config or {}

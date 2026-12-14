@@ -1,8 +1,8 @@
 """参数扫描：用缓存的 LLM reads 对策略变体做秒级回测对比（零 LLM 成本）。
 
 用法：
-  python -m src.backtest.sweep XAUT --strategy vp_structure --read llm
-  python -m src.backtest.sweep XAUT --strategy vp_structure --read stub
+  python -m src.backtest.sweep XAUT --strategy vp_trend --read llm
+  python -m src.backtest.sweep XAUT --strategy vp_trend --read stub
   python -m src.backtest.sweep XAUT --grid '{"structural_buffer_atr":[0.75,1.5,2.5]}'
 """
 from __future__ import annotations
@@ -69,7 +69,7 @@ def make_strategy(name: str, overrides: dict):
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="策略参数扫描（用缓存 reads）")
     parser.add_argument("symbol", help="如 XAUT")
-    parser.add_argument("--strategy", default="vp_structure")
+    parser.add_argument("--strategy", default="vp_trend")
     parser.add_argument("--read", choices=["stub", "llm"], default="llm")
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--all", action="store_true", help="用整个 archive（累积）")

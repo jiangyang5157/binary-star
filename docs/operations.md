@@ -6,14 +6,14 @@
 
 ```bash
 python3 -m src.backtest.history BTC --days 30          # 1) 建 history/
-python3 -m src.backtest.llm_compare BTC --strategies vp_structure,value_fade --stride 1 --all   # 2) 建 reads/（~$0.9）
-python3 -m src.backtest.analyze BTC --strategies vp_structure,value_fade --all                   # 3) 基线分析
+python3 -m src.backtest.llm_compare BTC --strategies vp_trend,vp_range --stride 1 --all   # 2) 建 reads/（~$0.9）
+python3 -m src.backtest.analyze BTC --strategies vp_trend,vp_range --all                   # 3) 基线分析
 ```
 
 ## 2. 日常决策（单次，不下单）
 
 ```bash
-python3 -m src.pipeline.run XAUT --strategies vp_structure,value_fade
+python3 -m src.pipeline.run XAUT --strategies vp_trend,vp_range
 ```
 输出：macro/micro/reasoning + 每个策略的 Action + 仲裁后的 chosen。
 
@@ -21,28 +21,28 @@ python3 -m src.pipeline.run XAUT --strategies vp_structure,value_fade
 
 ```bash
 python3 -m src.backtest.history XAUT                          # 追加 K 线
-python3 -m src.backtest.llm_compare XAUT --strategies vp_structure,value_fade --stride 1 --all   # 只补新决策点
-python3 -m src.backtest.analyze XAUT --strategies vp_structure,value_fade --all                 # 刷新分析
+python3 -m src.backtest.llm_compare XAUT --strategies vp_trend,vp_range --stride 1 --all   # 只补新决策点
+python3 -m src.backtest.analyze XAUT --strategies vp_trend,vp_range --all                 # 刷新分析
 ```
 
 ## 4. 审计 / 进化 / 扫描
 
 ```bash
 # 按策略/版本汇总（含 MAE/MFE/持仓/回撤/未成交接近度）
-python3 -m src.backtest.audit XAUT --strategies vp_structure,value_fade --all
+python3 -m src.backtest.audit XAUT --strategies vp_trend,vp_range --all
 
 # 提议→样本内选优→样本外验证（--apply 才写回 config）
-python3 -m src.backtest.evolve XAUT --strategy vp_structure --all --exit-grid '{"breakeven_r":[0.0,1.0,1.5],"trail_distance_r":[1.0,2.0,3.0]}'
+python3 -m src.backtest.evolve XAUT --strategy vp_trend --all --exit-grid '{"breakeven_r":[0.0,1.0,1.5],"trail_distance_r":[1.0,2.0,3.0]}'
 
 # 参数扫描（策略参数 或 exit_policy 参数）
-python3 -m src.backtest.sweep XAUT --strategy vp_structure --read llm --all --exit-grid '{"trail_distance_r":[1.0,2.0,3.0]}'
+python3 -m src.backtest.sweep XAUT --strategy vp_trend --read llm --all --exit-grid '{"trail_distance_r":[1.0,2.0,3.0]}'
 ```
 
 ## 5. 执行循环
 
 ### CLI（dry-run，有限 tick）
 ```bash
-python3 -m src.execution.loop XAUT --strategies vp_structure,value_fade --ticks 3
+python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 ```
 
 ### Dashboard Live Loop（推荐）

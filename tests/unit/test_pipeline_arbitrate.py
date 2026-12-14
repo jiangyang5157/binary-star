@@ -67,23 +67,23 @@ def _ctx(pack, macro, micro):
                          read=MarketRead(macro, micro, "synthetic"))
 
 
-def test_trend_context_only_vp_structure_trades():
-    vp = load_strategy("vp_structure")
-    vf = load_strategy("value_fade")
+def test_trend_context_only_vp_trend_trades():
+    vp = load_strategy("vp_trend")
+    vf = load_strategy("vp_range")
     ctx = _ctx(_pack(), "TREND_UP", "LONG_LIMIT")
     vp_action, vf_action = vp.evaluate(ctx), vf.evaluate(ctx)
     assert not vp_action.is_hold
     assert vf_action.is_hold
     best = arbitrate([vp_action, vf_action])
-    assert best.strategy_id == "vp_structure"
+    assert best.strategy_id == "vp_trend"
 
 
-def test_range_context_only_value_fade_trades():
-    vp = load_strategy("vp_structure")
-    vf = load_strategy("value_fade")
+def test_range_context_only_vp_range_trades():
+    vp = load_strategy("vp_trend")
+    vf = load_strategy("vp_range")
     ctx = _ctx(_pack(price=92.0, macro_poc=100.0, macro_vah=110.0, macro_val=90.0), "RANGE", "LONG_LIMIT")
     vp_action, vf_action = vp.evaluate(ctx), vf.evaluate(ctx)
     assert vp_action.is_hold
     assert not vf_action.is_hold
     best = arbitrate([vp_action, vf_action])
-    assert best.strategy_id == "value_fade"
+    assert best.strategy_id == "vp_range"
