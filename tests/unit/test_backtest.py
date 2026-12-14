@@ -146,3 +146,19 @@ def test_build_audit_per_strategy(tmp_path):
     assert report["decisions"] == len(decisions)
     assert "fake" in report["by_strategy"]
     assert report["by_strategy"]["fake"]["strategy_version"] == "v1"
+
+
+def test_patch_config_value_preserves_comment(tmp_path):
+    from src.backtest.evolve import patch_config_value
+
+    path = tmp_path / "c.yaml"
+    path.write_text("a: 1\nstructural_buffer_atr: 0.75  # note\nb: 2\n", encoding="utf-8")
+    assert patch_config_value(path, "structural_buffer_atr", 2.5)
+    assert "structural_buffer_atr: 2.5  # note" in path.read_text(encoding="utf-8")
+
+
+def test_fitness_requires_min_fills():
+    from src.backtest.evolve import _fitness
+
+    assert _fitness({"fills": 3, "total_r": 10.0}, 5) == float("-inf")
+    assert _fitness({"fills": 5, "total_r": 10.0}, 5) == 10.0

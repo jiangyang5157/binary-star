@@ -360,6 +360,19 @@ class Strategy(Protocol):
 2. 最佳配置 `structural_buffer_atr=2.5 + target_source=macro`（+7.60R / 7 笔 / 86% 胜率），但**样本小（7 笔）**；
 3. stub 正式判定为**不可用于策略评估**（只可做冒烟）。
 
+## 8.8 Audit + Evolution（Step 6，B1/B2）
+
+**Audit**（`src/backtest/audit.py`）：对数据集逐个策略单独回测 + 组合仲裁回测，
+按 `(strategy_id, strategy_version)` 汇总 orders/fills/win_rate/avg_r/total_r，
+落盘 `storage/prod/<SYMBOL>/audit/<run_id>/audit.json`（durable）。只用缓存 reads，零 LLM 成本。
+
+**Evolution**（`src/backtest/evolve.py`）：提议配置网格 → **样本内(70%)选优** →
+**样本外(30%)验证** → 采纳/拒绝；`--apply` 且被采纳才回写策略 config（行级替换、保留注释）。
+
+**首次真实运行结论**：候选 `structural_buffer_atr=2.5` 样本内 +6.28R（6 笔），
+但样本外仅 +1.32R（1 笔），输给 baseline 的 +3.24R → **判定为过拟合，拒绝采纳**。
+说明之前 sweep 的 +7.60R 是 in-sample 偏差，Evolution 的 holdout 验证把它拦下了。
+
 ## 9. 待定项（defer，不影响 M1–M5）
 
 - 4h 周期、非 USDT 交易对、非 Binance 数据源；
@@ -394,6 +407,8 @@ class Strategy(Protocol):
 | 2026-12-14 | M6a' | 生产数据布局：`cache/`（最新）+ `runs/<run_id>/{features,decision,snapshots}`（归档，run_id 命名不撞名，`runs_keep` 保留）+ 真实 XAUT 冒烟验证 |
 | 2026-12-14 | M6a'' | 版本/归因：`strategy_version`（策略代码+配置 hash）+ `system_version`（共享底座 hash），decision.json 记录 |
 | 2026-12-14 | M6b | `src/execution/adapter.py`（Action→`MarginOrderExecutor.sync_with_opinion` 薄适配；dry-run 只预览不下单）+ `run --execute` + 测试 |
+| 2026-12-14 | B1 | `src/backtest/audit.py`：按策略/版本汇总回测结果（durable audit.json） |
+| 2026-12-14 | B2 | `src/backtest/evolve.py`：提议→样本内选优→样本外验证→采纳/拒绝；真实运行拒绝了 buffer=2.5（过拟合） |
 | 2026-12-14 | M6c | 配置自持：`system.yaml` 加 `network.binance`；`resolve_symbol` 支持 quote 参数；`BinanceFuturesClient` 支持 network_config —— 新链路不再读 global_config 的 network/quote |
 | 2026-12-14 | BT | Backtest 骨架（simulator/stub read/runner/data + 落盘）；真实 30d XAUT：495 决策/92 单/51 成交/胜率 11.8%/总 R −54。止损扫描 0.75→2.5 ATR 改善到 −15R 后平台；micro 目标更差。结论：仅调止损不够，瓶颈在 **entry/read 质量或 TP/SL 设计**，需下一步实验 |
 | 2026-12-14 | BT-data | 本地历史档案 `data/<root>/<SYMBOL>/history/<interval>.jsonl`（append + open_time 去重 + 增量 sync），回测优先读档案、只补尾部；已验证第二次运行 fetch=0 |
