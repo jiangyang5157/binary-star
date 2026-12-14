@@ -14,11 +14,4 @@ exit_policy:
   partial_tp:               # 可选，空列表 = 关闭
     - { at_r: 2.0, ratio: 0.5 }
 
-  # per-symbol 覆盖（holdout 验证，2026-12-14）
-  # XAUT：宽 trailing 在样本外仍优于 baseline → 采纳
-  # BTC ：train 冠军在样本外变负 → 拒绝，保持默认
-  symbols:
-    XAUTUSDT:
-      breakeven_r: 1.5
-      trail:
-        distance_r: 3.0
+  # per-symbol 覆盖已移到 config/symbols/<SYMBOL>.yaml（新链统一入口）。

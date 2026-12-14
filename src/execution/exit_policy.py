@@ -39,7 +39,12 @@ def load_exit_policy(path: str = "config/execution.yaml",
         cfg = yaml.safe_load(f) or {}
     ep = cfg.get("exit_policy") or {}
     if symbol:
-        override = (ep.get("symbols") or {}).get(symbol) or {}
+        # per-symbol 覆盖来自 config/symbols/<SYMBOL>.yaml（新链），
+        # 兼容旧 execution.yaml 的 symbols 段。
+        from src.pipeline.symbol_config import load_symbol_config
+        override = (load_symbol_config(symbol).get("exit_policy") or {})
+        if not override:
+            override = (ep.get("symbols") or {}).get(symbol) or {}
         ep = _deep_merge(ep, override)
     trail = ep.get("trail") or {}
     partials = [(float(p["at_r"]), float(p["ratio"]))

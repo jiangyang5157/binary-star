@@ -14,6 +14,7 @@ from typing import Any, Callable, List, Optional
 from src.execution.exit_policy import ExitPolicyConfig, ExitState, load_exit_policy
 from src.execution.gate import ExecutionGate
 from src.execution.guardian_adapter import ExecutorCfg, GuardianExitAdapter
+from src.pipeline.symbol_config import executor_cfg
 from src.pipeline.data import Candle
 
 
@@ -78,7 +79,7 @@ class ExecutionLoop:
         self.executor = executor
         self.client = client if client is not None else (
             getattr(executor, "client", None) if executor is not None else None) or NullClient()
-        self.cfg = cfg or ExecutorCfg()
+        self.cfg = cfg if cfg is not None else executor_cfg(symbol)
         self.dry_run = dry_run
         self.gate = gate if gate is not None else ExecutionGate()
         self.ticks = 0

@@ -1,0 +1,11 @@
+# XAUTUSDT — 每标的执行参数（新链）。精度/数量/滑点缓冲 + exit_policy 覆盖。
+symbol: XAUTUSDT
+precision_qty: 3
+precision_price: 1
+min_order_qty: 0.01
+sl_slippage_buffer: 1.0
+
+exit_policy:            # holdout 验证（2026-12-14）：宽 trailing 优于默认
+  breakeven_r: 1.5
+  trail:
+    distance_r: 3.0
