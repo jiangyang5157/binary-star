@@ -37,7 +37,7 @@ python -c "import uvicorn; from src.dashboard.server import app; uvicorn.run(app
 - `src/execution/` — exit policy, executor, loop, gate, live runner
 - `src/backtest/` — history, features, simulator, runner, llm_compare, audit, evolve, sweep
 - `src/dashboard/` — FastAPI dashboard (the old UI shell, fed by the new API)
-- `storage/prod/<SYMBOL>/` — `history/` `reads/` `runs/` `audit/` `evolution/` `backtest/`
+- `data/prod/<SYMBOL>/` — `history/` `reads/` `runs/` `audit/` `evolution/` `backtest/`
 
 ## Docs
 

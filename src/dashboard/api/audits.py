@@ -9,10 +9,10 @@ router = APIRouter(prefix="/api")
 
 
 def _new_audit_latest(symbol: str) -> dict | None:
-    """读 storage/prod/<SYMBOL>/audit/<latest>/audit.json。"""
+    """读 data/prod/<SYMBOL>/audit/<latest>/audit.json。"""
     from src.utils.path_utils import resolve_project_root
 
-    base = Path(resolve_project_root()) / "storage" / "prod" / symbol.upper() / "audit"
+    base = Path(resolve_project_root()) / "data" / "prod" / symbol.upper() / "audit"
     if not base.is_dir():
         return None
     for d in sorted((p for p in base.iterdir() if p.is_dir()), reverse=True):
@@ -34,7 +34,7 @@ def _match_run(symbol: str, ts_ms: int | None) -> str | None:
     if not ts_ms:
         return None
     from src.utils.path_utils import resolve_project_root
-    runs = Path(resolve_project_root()) / "storage" / "prod" / symbol.upper() / "runs"
+    runs = Path(resolve_project_root()) / "data" / "prod" / symbol.upper() / "runs"
     if not runs.is_dir():
         return None
     best = None
@@ -94,10 +94,10 @@ def _new_audit_trades(symbols: list[str], strategy: str | None) -> list[dict]:
 
 
 def _live_trade_rows(symbols: list[str], strategy: str | None) -> list[dict]:
-    """读 storage/prod/<SYMBOL>/trades.jsonl（live 交易日志）。"""
+    """读 data/prod/<SYMBOL>/trades.jsonl（live 交易日志）。"""
     from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "storage" / "prod"
+    storage = Path(resolve_project_root()) / "data" / "prod"
     out: list[dict] = []
     for sym in symbols:
         path = storage / sym.upper() / "trades.jsonl"

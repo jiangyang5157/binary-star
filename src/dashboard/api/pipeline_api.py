@@ -1,6 +1,6 @@
 """Dashboard pipeline API — overview / history / snapshots / run-once.
 
-Data source: storage/prod/<SYMBOL>/{runs,audit,evolution}/. Read-only except
+Data source: data/prod/<SYMBOL>/{runs,audit,evolution}/. Read-only except
 `POST /api/run/{symbol}`, which triggers one dry-run pipeline (no execution).
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ def _storage_root() -> Path:
     import yaml
     project = Path(resolve_project_root())
     sys_yaml = project / "config" / "system.yaml"
-    root = "storage/prod"
+    root = "data/prod"
     if sys_yaml.exists():
         cfg = yaml.safe_load(sys_yaml.read_text(encoding="utf-8")) or {}
         root = (cfg.get("data") or {}).get("root") or root

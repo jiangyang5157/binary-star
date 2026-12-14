@@ -3,7 +3,7 @@
 - dry_run=True（默认）：NullClient + 模拟成交，不碰交易所；
 - dry_run=False：构造 MarginOrderExecutor（cap/risk 注入）真实下单；
   新 loop 的 ExitPolicy 通过 GuardianExitAdapter 管理仓位。
-状态落盘：storage/prod/<SYMBOL>/loop_state.json
+状态落盘：data/prod/<SYMBOL>/loop_state.json
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from src.utils.path_utils import resolve_project_root
 
 
 def _storage_root() -> Path:
-    return Path(resolve_project_root()) / "storage" / "prod"
+    return Path(resolve_project_root()) / "data" / "prod"
 
 
 def _read_json(path: Path) -> Optional[dict]:
@@ -38,7 +38,7 @@ class LiveRunner:
     def __init__(self, symbol: str, strategies: List[str], sys_cfg: dict,
                  dry_run: bool = True, cap_usdt: float = 100.0, risk_usdt: float = 1.0,
                  interval_seconds: float = 60.0, decide_interval_minutes: float = 15.0,
-                 data_root: str = "storage/prod"):
+                 data_root: str = "data/prod"):
         self.symbol = symbol.upper()
         self.strategies = strategies
         self.sys_cfg = sys_cfg
@@ -131,7 +131,7 @@ class LiveRunner:
         self._persist(last_price, running=False)
 
     def _log_trade(self, record: dict) -> None:
-        """把平仓交易追加到 storage/prod/<SYMBOL>/trades.jsonl（live 日志）。"""
+        """把平仓交易追加到 data/prod/<SYMBOL>/trades.jsonl（live 日志）。"""
         path = _storage_root() / self.symbol / "trades.jsonl"
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -201,7 +201,7 @@ def get_runner(symbol: Optional[str] = None) -> Optional["LiveRunner"]:
 def start_runners(symbols: List[str], strategies: List[str], sys_cfg: dict,
                   dry_run: bool = True, cap_usdt: float = 100.0, risk_usdt: float = 1.0,
                   interval_seconds: float = 60.0, decide_interval_minutes: float = 15.0,
-                  data_root: str = "storage/prod") -> dict:
+                  data_root: str = "data/prod") -> dict:
     """启动（或重启）多个 symbol 的 live loop，每个 symbol 一个线程。"""
     stop_runners()
     for sym in symbols:

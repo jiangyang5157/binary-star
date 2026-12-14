@@ -55,7 +55,7 @@ def merge_candles(symbol: str, interval: str, new_candles: List[Candle], cfg: di
 
 
 def main(argv=None) -> None:
-    """增量同步历史 K 线到 storage/prod/<SYMBOL>/history/。"""
+    """增量同步历史 K 线到 data/prod/<SYMBOL>/history/。"""
     import argparse
     import time
 

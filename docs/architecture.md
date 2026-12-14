@@ -335,7 +335,7 @@ class Strategy(Protocol):
 - **Q2**：macro 一致率 70.9%；144 个分歧点上 stub 亏 **−13.47R**（LLM 显然更优）。
 - **Q3**（按 stub macro）：TREND_UP **−23.07R**（主亏损来源，下跌市被误判为上涨）、TREND_DOWN **+3.37R**（唯一盈利）、RANGE −3.0R、COILING/CHAOS 0。
 - **Q4**：LLM 很保守——macro RANGE 51%、COILING 21%、TREND_UP 15%、TREND_DOWN 12%；micro **HOLD 89%**。对比 stub 的 IS_TREND 触发 47.7%，说明 stub 把噪声当趋势。
-- **Q5**：`storage/prod/XAUTUSDT/backtest/analysis/salvaged_6a28a67495ba7e59.json`。
+- **Q5**：`data/prod/XAUTUSDT/backtest/analysis/salvaged_6a28a67495ba7e59.json`。
 
 **复现性修复**：
 - `fetch_history` 窗口改为锚定档案最后一根（不再用 `now`），同一份档案两次调用返回一致窗口（已验证 720/2880 稳定）。
@@ -368,7 +368,7 @@ class Strategy(Protocol):
 
 **Audit**（`src/backtest/audit.py`）：对数据集逐个策略单独回测 + 组合仲裁回测，
 按 `(strategy_id, strategy_version)` 汇总 orders/fills/win_rate/avg_r/total_r，
-落盘 `storage/prod/<SYMBOL>/audit/<run_id>/audit.json`（durable）。只用缓存 reads，零 LLM 成本。
+落盘 `data/prod/<SYMBOL>/audit/<run_id>/audit.json`（durable）。只用缓存 reads，零 LLM 成本。
 
 **Evolution**（`src/backtest/evolve.py`）：提议配置网格 → **样本内(70%)选优** →
 **样本外(30%)验证** → 采纳/拒绝；`--apply` 且被采纳才回写策略 config（行级替换、保留注释）。
@@ -459,7 +459,7 @@ dashboard 全页适配（旧 UI + 新 API）、`config/symbols/<SYMBOL>.yaml`、
 | 2026-12-14 | BT-cache | 决策点特征缓存 `backtest/cache/features/<key>.json`：495 点首次 8s、二次 0s；参数扫描从 20s/变体降到 ~0s/变体 |
 | 2026-12-14 | BT-llm | `llm_compare.py` + 文本快照（不渲染图）：stub vs LLM 同批决策点。62 点样本：stub +12R(9 fills)、LLM +6.5R(5 fills, 60% 胜率)；LLM 明显更保守（多为 RANGE/HOLD）。**样本太小 + 与全量 495 点 (-46R) 差异大，结论不成立**，需全量或更大随机样本 |
 | 2026-12-14 | BT-cal | 发现趋势阈值贴近噪声底（见 §8.5）。阈值扫描 0.2→0.4 改善 −54→−28R；2D（止损 2.5 × 阈值 0.4）最好 −14R，仍为负 → **读盘校准是因素之一，但策略结构（紧止损+远目标）才是主因，需要重设计而非只调参** |
-| 2026-12-14 | Data | storage/prod 重构（history/reads/backtest/audit/evolution）；reads 重生成；**冻结窗口** `reads/_window.json`（追加数据只增决策点、旧 reads 不失效）；BTC 数据集（495 reads） |
+| 2026-12-14 | Data | data/prod 重构（history/reads/backtest/audit/evolution）；reads 重生成；**冻结窗口** `reads/_window.json`（追加数据只增决策点、旧 reads 不失效）；BTC 数据集（495 reads） |
 | 2026-12-14 | BT-sweep | `sweep --exit-grid`：XAUT 宽 trailing（breakeven1.5/trail3.0）最优、BTC 默认最优；`evolve --exit-grid` holdout 验证 XAUT 采纳、BTC 拒绝 |
 | 2026-12-14 | EXEC | C1 `guardian_adapter.py`（ExitPolicy→executor 操作映射）+ C2 `execution/loop.py`（IDLE/PENDING/OPEN，dry-run 默认，live 接线）+ `execution/gate.py`（15m 蜡烛收盘决策，零 LLM） |
 | 2026-12-14 | DOC | `docs/data-sop.md` + `docs/operations.md` + 本文件收尾 |

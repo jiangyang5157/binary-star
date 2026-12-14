@@ -50,12 +50,12 @@ def _age_seconds(value: Any) -> int | None:
 
 
 def _storage_display_root() -> str:
-    """相对 storage root（sidebar 展示用，如 storage/prod）。"""
+    """相对 storage root（sidebar 展示用，如 data/prod）。"""
     import yaml
     from src.utils.path_utils import resolve_project_root
 
     sys_yaml = Path(resolve_project_root()) / "config" / "system.yaml"
-    root = "storage/prod"
+    root = "data/prod"
     if sys_yaml.exists():
         cfg = yaml.safe_load(sys_yaml.read_text(encoding="utf-8")) or {}
         root = (cfg.get("data") or {}).get("root") or root
@@ -71,7 +71,7 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
     from src.utils.path_utils import resolve_project_root
     from src.utils.versioning import get_git_commit, get_project_version
 
-    storage = Path(resolve_project_root()) / "storage" / "prod"
+    storage = Path(resolve_project_root()) / "data" / "prod"
     runners = get_runners()
     running_runners = [r for r in runners.values() if r.running]
     first = running_runners[0] if running_runners else next(iter(runners.values()), None)
@@ -120,7 +120,7 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
     from src.pipeline.symbol_config import all_symbols
     from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "storage" / "prod"
+    storage = Path(resolve_project_root()) / "data" / "prod"
     symbols: list[dict[str, Any]] = []
     for sym in all_symbols():
         dec = None
@@ -164,7 +164,7 @@ def _run_rows() -> list[dict[str, Any]]:
     from src.pipeline.symbol_config import all_symbols
     from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "storage" / "prod"
+    storage = Path(resolve_project_root()) / "data" / "prod"
     rows: list[dict[str, Any]] = []
     for sym in all_symbols():
         runs_dir = storage / sym / "runs"
@@ -282,7 +282,7 @@ def decision_detail(filename: str) -> dict[str, Any]:
     from src.pipeline.symbol_config import all_symbols
     from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "storage" / "prod"
+    storage = Path(resolve_project_root()) / "data" / "prod"
     for sym in all_symbols():
         dec = _read_json(storage / sym / "runs" / filename / "decision.json")
         if dec is not None:
@@ -350,7 +350,7 @@ def _latest_audit_symbol(configured: list[str]) -> str | None:
     """最近一次 audit（跨 symbol）属于哪个 symbol。"""
     from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "storage" / "prod"
+    storage = Path(resolve_project_root()) / "data" / "prod"
     best: tuple[float, str] | None = None
     for sym in configured:
         base = storage / sym / "audit"
@@ -502,7 +502,7 @@ def events(
     from src.pipeline.symbol_config import all_symbols
     from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "storage" / "prod"
+    storage = Path(resolve_project_root()) / "data" / "prod"
     items: list[dict[str, Any]] = []
 
     for sym in all_symbols():
