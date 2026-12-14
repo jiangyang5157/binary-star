@@ -61,6 +61,17 @@
   3. **详细理由**：给人看的完整盘面解读。
 - 边界：**不加载任何策略**。
 
+### 策略矩阵（当前）
+
+| macro \ 策略 | `vp_structure` | `value_fade` |
+|---|---|---|
+| `TREND_UP` / `TREND_DOWN` | ✅ 回调做多/做空 | ❌ |
+| `RANGE` | ❌ | ✅ VAL 做多 / VAH 做空（限价反向） |
+| `COILING` | ❌（等突破） | ❌ |
+| `CHAOS` | ❌ | ❌ |
+
+> 两个策略按 regime 互斥，单 context 最多一个出单——M5 仲裁当前多为透传；等未来加入有交集的策略（如 breakout 覆盖 COILING、或第二个趋势策略）时，仲裁的"方向过滤 + RR 择优"才真正承担竞争。
+
 ### Step 4：热插拔策略（1..N 个独立插件）
 
 - 动态加载 1 个或多个启用策略。
@@ -262,3 +273,4 @@ class Strategy(Protocol):
 | 2026-12-14 | M2.5 | `src/pipeline/chart.py`（FeaturePack/K线→ChartGenerator PNG + VisualContextSummarizer 文本）+ 测试 |
 | 2026-12-14 | M3 | `config/prompts/market_read.md` + `src/pipeline/read.py`（1 次 LLM → `{macro,micro,reasoning}`，严格枚举 + 保守回退；文本/多模态）+ 测试 |
 | 2026-12-14 | M4 | `src/strategies/base.py`（MarketContext/Action/OrderPlan/Strategy/加载器）+ 首个 `vp_structure` 策略（专属 config + 自校验）+ 测试；SnapshotBundle 拆到轻量 `models.py` |
+| 2026-12-14 | M5 | `src/pipeline/arbitrate.py`（方向过滤→丢 HOLD→RR 降序取第一）+ 第二个策略 `value_fade`（RANGE 价值区反向）+ 多策略集成测试 |

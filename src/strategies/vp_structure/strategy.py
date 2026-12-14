@@ -30,8 +30,7 @@ class Strategy:
         self.structural_buffer_atr = float(self.cfg.get("structural_buffer_atr", 0.75))
         self.min_sl_atr = float(self.cfg.get("min_sl_atr", 0.5))
         self.allow_market = bool(self.cfg.get("allow_market", True))
-        self.skip_chaos = bool(self.cfg.get("skip_chaos", True))
-        self.skip_coiling = bool(self.cfg.get("skip_coiling", True))
+        self.allowed_macro = list(self.cfg.get("allowed_macro") or ["TREND_UP", "TREND_DOWN"])
 
     # ── structure helpers ───────────────────────────────────────────────
 
@@ -66,10 +65,8 @@ class Strategy:
 
         if kind == "market" and not self.allow_market:
             return Action.hold(self.id, "market entries disabled")
-        if self.skip_chaos and read.macro == "CHAOS":
-            return Action.hold(self.id, "CHAOS — VP strategy skips")
-        if self.skip_coiling and read.macro == "COILING":
-            return Action.hold(self.id, "COILING — wait for breakout")
+        if read.macro not in self.allowed_macro:
+            return Action.hold(self.id, f"macro {read.macro} not in {self.allowed_macro}")
         if read.macro == "TREND_UP" and direction == SHORT:
             return Action.hold(self.id, "macro TREND_UP vs SHORT")
         if read.macro == "TREND_DOWN" and direction == LONG:
