@@ -173,6 +173,11 @@ src/
 
 ### 4.3 数据落盘（生产结构）
 
+> **目录规划（2026-12-14 定）**：
+> - **durable（必须保护）**：`history/`、`backtest_cache/llm_reads/`、`runs/` → 迁到仓库根 `var/prod/`（独立 gitignore，删 `data/` 不影响）；
+> - **ephemeral（可重建）**：`cache/`、`backtest_cache/features/`、`backtest_cache/analysis/` → 留在 `data/`。
+> - 已备份 `data/prod` → `backups/`；迁移在 LLM 全量任务跑完后执行。
+
 ```
 data/<root>/<SYMBOL>/
 ├── cache/                           # 最新一份（覆盖写，供下一次 run 快速读取）
