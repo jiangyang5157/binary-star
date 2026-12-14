@@ -3,18 +3,22 @@
 > 适用对象：`data/prod/<SYMBOL>/` 下的回测/策略数据集。
 > **核心原则**：durable 数据只在**尾部追加**，且回测窗口起点被冻结在
 > `reads/_window.json`，所以**追加新数据只会新增决策点，不会让已有 reads 失联**。
+> live 和 backtest 是同一个动作（run against ts）：live 的 read 也写进 `reads/`，
+> 与 backtest 共享同一份数据集，同一特征只调一次 LLM。
 
 ## 1. 目录职责
 
 | 路径 | 性质 | 说明 |
 |---|---|---|
 | `history/{1h,15m}.jsonl` | durable（git 跟踪） | 本地历史 K 线，只增不减 |
-| `reads/*.json` | durable（git 跟踪） | 495+ 个 LLM 市场读盘，按特征内容 hash 命名 |
+| `reads/*.json` | durable（git 跟踪） | 决策数据集：LLM read（live + backtest 都写，按特征 hash 去重） |
 | `reads/_decisions.json` | durable | 决策点清单（index/timestamp/features），自包含 |
 | `reads/_window.json` | durable | **冻结的回测窗口起点**（start_ms），不可删 |
 | `backtest/cache/features/` | 缓存（git 忽略） | 特征缓存，8s 可重建 |
 | `backtest/analysis/<run>/` | 混合 | `summary.json` 跟踪、`report.json` 忽略 |
-| `audit/<run>/audit.json` | **派生（忽略）** | 可由缓存 reads 重算（~20s）；不跟踪避免膨胀 |
+| `audit/outcomes.jsonl` | **派生（忽略）** | 每条决策的 outcome（1:1，按 features+策略版本+exit 去重，可增量） |
+| `audit/<run>/audit.json` | **派生（忽略）** | 汇总报告（由 outcomes 派生），不跟踪避免膨胀 |
+| `runs/<run_id>/` | **transient（忽略）** | live run 的快照 + 最近决策（裁剪到 runs_keep），不是决策历史 |
 | `evolution/<run>/evolution.json` | **durable（跟踪）** | 进化决策记录（提议/采纳/拒绝），不可重算 |
 
 ## 2. 首次初始化（新标的）
