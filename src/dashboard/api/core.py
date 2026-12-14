@@ -317,6 +317,7 @@ def decision_detail(filename: str) -> dict[str, Any]:
                     "_run_id": filename,
                     "_symbol": sym,
                     "generated_at": ts_to_iso(row.get("ts")),
+                    "reference_price": (combined or {}).get("reference_price"),
                     "read": read,
                     "chosen": {
                         "strategy_id": (combined or {}).get("strategy_id"),

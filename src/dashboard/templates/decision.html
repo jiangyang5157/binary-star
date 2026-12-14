@@ -7,21 +7,24 @@
   <div class="row" style="margin-bottom:12px">
     <a class="btn sm" href="/decisions">← Decisions</a>
     <span class="spacer"></span>
-    <span class="small muted" id="d-filename">{{ filename }}</span>
+    <span class="small muted mono" id="d-filename">{{ filename }}</span>
   </div>
 
-  <section class="card" id="d-header"><div class="empty">Loading…</div></section>
+  <section class="card dec-hero" id="d-header"><div class="empty">Loading…</div></section>
 
   <div class="grid grid-2" style="margin-top:16px;align-items:start">
     <div>
-      <div class="section-head"><h2>Read</h2><span class="hint">LLM 读盘</span></div>
-      <section class="card"><div id="d-read"></div></section>
+      <div class="section-head"><h2>Order</h2><span class="hint">选中的订单（计划）</span></div>
+      <section class="card"><div id="d-order"></div></section>
     </div>
     <div>
-      <div class="section-head"><h2>Trade</h2><span class="hint">选中的订单 + 模拟成交</span></div>
-      <section class="card"><div id="d-chosen"></div></section>
+      <div class="section-head"><h2>Outcome</h2><span class="hint">成交结果 · 回测模拟</span></div>
+      <section class="card"><div id="d-outcome"></div></section>
     </div>
   </div>
+
+  <div class="section-head"><h2>Read</h2><span class="hint">LLM 读盘</span></div>
+  <section class="card"><div id="d-read"></div></section>
 </div>
 {% endblock %}
 

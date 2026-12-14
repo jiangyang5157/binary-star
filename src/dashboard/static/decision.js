@@ -32,6 +32,17 @@
     var n = num(v);
     return n == null ? "—" : (n >= 0 ? "+" : "") + n.toFixed(2) + "R";
   }
+  function fmtTime(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString([], {
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+    });
+  }
+  function kv(label, valueHtml) {
+    return '<div class="kv"><span>' + esc(label) + "</span><b>" + valueHtml + "</b></div>";
+  }
 
   /* 退出类型：TP / 追踪止损（锁利）/ 初始止损 / 超时 / 未成交 */
   function exitInfo(order, res) {
@@ -90,56 +101,82 @@
     var chosen = d.chosen;
     var order = (chosen && chosen.order) || null;
     var res = (chosen && chosen.result) || {};
+    var ref = num(d.reference_price);
     var ex = exitInfo(order, res);
 
+    /* ── Header ── */
     document.getElementById("d-header").innerHTML =
-      '<div class="row wrap"><span class="sym-name" style="font-size:18px">' + esc(symbol) + "</span>" +
-      '<span class="mono small muted">' + esc(d.generated_at || "") + "</span>" +
-      badge("macro " + (read.macro || "—"), macroCls(read.macro)) +
-      badge("micro " + (read.micro || "—"), microCls(read.micro)) +
-      (read.macro_confidence ? badge("conf " + read.macro_confidence, "gold") : "") +
-      '<span class="spacer"></span>' +
-      (chosen ? badge(ex.label, ex.cls) : badge("HOLD", "neutral")) +
-      (res.pnl_r != null ? '<span class="lane-r ' + (res.pnl_r >= 0 ? "ok" : "bad") + '">' + rfmt(res.pnl_r) + "</span>" : "") +
-      '<span class="muted small mono">' + esc(d._run_id || filename) + "</span></div>";
+      '<div class="dec-head">' +
+        '<span class="dec-symbol">' + esc(symbol) + "</span>" +
+        '<span class="dec-time">' + esc(fmtTime(d.generated_at)) + "</span>" +
+        '<span class="dec-badges">' +
+          badge("macro " + (read.macro || "—"), macroCls(read.macro)) +
+          badge("micro " + (read.micro || "—"), microCls(read.micro)) +
+          (read.macro_confidence ? badge("conf " + read.macro_confidence, "gold") : "") +
+        "</span>" +
+        '<span class="dec-result">' +
+          (chosen ? badge(ex.label, ex.cls) : badge("HOLD", "neutral")) +
+          (res.pnl_r != null ? '<span class="dec-pnl ' + (res.pnl_r >= 0 ? "ok" : "bad") + '">' + rfmt(res.pnl_r) + "</span>" : "") +
+        "</span>" +
+      "</div>" +
+      '<div class="dec-meta">' +
+        (chosen
+          ? badge(chosen.strategy_id, "gold") + badge((order && order.kind || "").toUpperCase(), "neutral") +
+            badge(chosen.direction, microCls(chosen.direction))
+          : '<span class="muted">未产生订单</span>') +
+        (ref != null ? '<span class="dec-sub">当时价 ' + money(ref) + "</span>" : "") +
+      "</div>";
 
-    document.getElementById("d-read").innerHTML =
-      '<p class="muted" style="margin:0">' + esc(read.reasoning || "—") + "</p>";
-
-    var box = document.getElementById("d-chosen");
-    if (!chosen || !order) {
-      box.innerHTML = '<span class="muted">HOLD — no strategy produced an order</span>';
-      return;
+    /* ── Order ── */
+    var orderBox = document.getElementById("d-order");
+    if (!order) {
+      orderBox.innerHTML = '<span class="muted">—</span>';
+    } else {
+      var risk = num(order.entry) != null && num(order.sl) != null
+        ? Math.abs(num(order.entry) - num(order.sl)) : null;
+      orderBox.innerHTML =
+        laneHtml(order, res) +
+        '<div class="kv-grid" style="margin-top:10px">' +
+          kv("方向", badge(order.direction || "—", microCls(order.direction))) +
+          kv("类型", esc((order.kind || "").toUpperCase())) +
+          kv("Entry", money(order.entry)) +
+          kv("TP", '<span style="color:var(--bull)">' + money(order.tp) + "</span>") +
+          kv("SL（初始）", '<span style="color:var(--bear)">' + money(order.sl) + "</span>") +
+          kv("RR", order.rr != null ? Number(order.rr).toFixed(2) : "—") +
+          kv("Risk（1R）", risk != null ? money(risk) : "—") +
+          kv("当时价", ref != null ? money(ref) : "—") +
+        "</div>";
     }
-    var risk = num(order.entry) != null && num(order.sl) != null
-      ? Math.abs(num(order.entry) - num(order.sl)) : null;
 
-    box.innerHTML =
-      '<div class="row wrap" style="gap:8px">' +
-        badge(chosen.strategy_id || "—", "gold") +
-        badge((order.kind || "").toUpperCase(), "neutral") +
-        badge(chosen.direction || "—", microCls(chosen.direction)) +
-        '<span class="spacer"></span>' +
-        badge(ex.label, ex.cls) +
-        (res.pnl_r != null ? '<span class="lane-r ' + (res.pnl_r >= 0 ? "ok" : "bad") + '">' + rfmt(res.pnl_r) + "</span>" : "") +
+    /* ── Outcome（回测模拟） ── */
+    var outBox = document.getElementById("d-outcome");
+    if (!chosen) {
+      outBox.innerHTML = '<span class="muted">HOLD — 没有订单，无成交</span>';
+    } else {
+      var improved = ex.label === "追踪止损（锁利）";
+      outBox.innerHTML =
+        '<div class="kv-grid">' +
+          kv("状态", res.filled ? badge("已成交", "bull") : badge("未成交", "neutral")) +
+          kv("退出原因", badge(ex.label, ex.cls)) +
+          kv("Exit", money(res.exit_price)) +
+          kv("PnL", '<span class="' + (res.pnl_r >= 0 ? "ok" : "bad") + '">' + rfmt(res.pnl_r) + "</span>") +
+          kv("MAE / MFE", (res.mae_r != null ? Number(res.mae_r).toFixed(2) + "R / " + Number(res.mfe_r).toFixed(2) + "R" : "—")) +
+          kv("Bars held / to fill", (res.bars_held != null ? res.bars_held : "—") + " / " + (res.bars_to_fill != null ? res.bars_to_fill : "—")) +
+        "</div>" +
+        (improved
+          ? '<div class="notice dec-note">初始 SL ' + money(order.sl) + " → 追踪止损把止损移到 <b>" +
+            money(res.exit_price) + "</b>，锁利 <b>" + rfmt(res.pnl_r) + "</b>。</div>"
+          : "") +
+        '<div class="dec-sub" style="margin-top:10px">回测模拟：用历史 K 线重放得到的结果（非交易所真实成交）。</div>';
+    }
+
+    /* ── Read ── */
+    document.getElementById("d-read").innerHTML =
+      '<div class="row" style="gap:8px;margin-bottom:8px">' +
+        badge("macro " + (read.macro || "—"), macroCls(read.macro)) +
+        badge("micro " + (read.micro || "—"), microCls(read.micro)) +
+        (read.macro_confidence ? badge("conf " + read.macro_confidence, "gold") : "") +
       "</div>" +
-      laneHtml(order, res) +
-      '<div class="kv-grid" style="margin-top:10px">' +
-        '<div class="kv"><span>Entry</span><b class="mono">' + money(order.entry) + "</b></div>" +
-        '<div class="kv"><span>TP</span><b class="mono" style="color:var(--bull)">' + money(order.tp) + "</b></div>" +
-        '<div class="kv"><span>SL（初始）</span><b class="mono" style="color:var(--bear)">' + money(order.sl) + "</b></div>" +
-        '<div class="kv"><span>RR</span><b>' + (order.rr != null ? Number(order.rr).toFixed(2) : "—") + "</b></div>" +
-        '<div class="kv"><span>Risk（1R）</span><b class="mono">' + (risk != null ? money(risk) : "—") + "</b></div>" +
-        '<div class="kv"><span>Exit（实际）</span><b class="mono">' + money(res.exit_price) + "</b></div>" +
-        '<div class="kv"><span>PnL</span><b class="' + (res.pnl_r >= 0 ? "ok" : "bad") + '">' + rfmt(res.pnl_r) + "</b></div>" +
-        '<div class="kv"><span>MAE / MFE</span><b class="mono">' +
-          (res.mae_r != null ? Number(res.mae_r).toFixed(2) + "R / " + Number(res.mfe_r).toFixed(2) + "R" : "—") + "</b></div>" +
-        '<div class="kv"><span>Bars held / to fill</span><b class="mono">' +
-          (res.bars_held != null ? res.bars_held : "—") + " / " + (res.bars_to_fill != null ? res.bars_to_fill : "—") + "</b></div>" +
-      "</div>" +
-      (ex.label === "追踪止损（锁利）"
-        ? '<div class="notice" style="margin-top:10px">初始 SL ' + money(order.sl) + " → 追踪止损把止损移到 <b>" +
-          money(res.exit_price) + "</b>，锁利 <b>" + rfmt(res.pnl_r) + "</b>。</div>"
-        : "");
+      '<p class="muted" style="margin:0">' + esc(read.reasoning || "—") + "</p>";
   }
 })();

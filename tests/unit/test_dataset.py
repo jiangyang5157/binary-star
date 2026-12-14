@@ -18,3 +18,24 @@ def test_dataset_is_chronological():
     rows = load_dataset("XAUTUSDT")
     ts = [int(r["ts"]) for r in rows]
     assert ts == sorted(ts)
+
+
+def test_trades_carry_key_and_rr_for_scatter():
+    """Performance scatter 需要 key（点击跳转）+ rr（x 轴）。"""
+    from fastapi.testclient import TestClient
+    import src.dashboard.server as S
+
+    trades = TestClient(S.app).get("/api/trades").json()["trades"]
+    assert trades
+    assert all("key" in t and "rr" in t for t in trades)
+
+
+def test_decision_detail_carries_reference_price():
+    from fastapi.testclient import TestClient
+    import src.dashboard.server as S
+
+    c = TestClient(S.app)
+    key = c.get("/api/trades").json()["trades"][0]["key"]
+    d = c.get(f"/api/decisions/{key}").json()
+    assert "reference_price" in d
+    assert "chosen" in d

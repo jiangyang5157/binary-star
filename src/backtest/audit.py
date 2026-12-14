@@ -134,9 +134,12 @@ def _trade_row(trade: BacktestTrade) -> Optional[dict]:
     if trade.order is None:
         return None
     return {
+        "ts": trade.timestamp,
         "timestamp": trade.timestamp,
+        "key": getattr(trade, "_key", None),
         "strategy_id": trade.strategy_id,
         "strategy_version": trade.strategy_version,
+        "confidence": (trade.read or {}).get("macro_confidence"),
         "order": trade.order,
         "result": asdict(trade.result),
     }
@@ -204,7 +207,7 @@ def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, 
     trades: Dict[str, Optional[dict]] = {}
     for strategy, action in zip(strategies, actions):
         if action.order is not None:
-            t = BacktestTrade(dp.index, dp.timestamp, {"macro": read.macro, "micro": read.micro},
+            t = BacktestTrade(dp.index, dp.timestamp, {"macro": read.macro, "micro": read.micro, "macro_confidence": read.macro_confidence},
                               strategy.id, getattr(strategy, "version", ""), action.reference_price,
                               order_dict(action.order),
                               simulate_order(action.order, forward, 0.0004, 8, 48, exit_policy=exit_policy))
@@ -212,7 +215,7 @@ def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, 
         else:
             trades[strategy.id] = None
     if chosen is not None and chosen.order is not None:
-        t = BacktestTrade(dp.index, dp.timestamp, {"macro": read.macro, "micro": read.micro},
+        t = BacktestTrade(dp.index, dp.timestamp, {"macro": read.macro, "micro": read.micro, "macro_confidence": read.macro_confidence},
                           chosen.strategy_id, chosen.strategy_version, chosen.reference_price,
                           order_dict(chosen.order),
                           simulate_order(chosen.order, forward, 0.0004, 8, 48, exit_policy=exit_policy))
@@ -221,7 +224,7 @@ def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, 
         trades["combined"] = None
     return {"key": _features_key(dp.features), "ts": dp.timestamp,
             "strategy_versions": strategy_versions, "exit_policy": ep_key,
-            "read": {"macro": read.macro, "micro": read.micro}, "trades": trades}
+            "read": {"macro": read.macro, "micro": read.micro, "macro_confidence": read.macro_confidence}, "trades": trades}
 
 
 def build_audit(symbol: str, macro, micro, decisions: List[DecisionPoint],
@@ -244,7 +247,9 @@ def build_audit(symbol: str, macro, micro, decisions: List[DecisionPoint],
         for sid in per_strategy:
             t = (rec.get("trades") or {}).get(sid)
             if t:
-                per_strategy[sid].append(_trade_from_dict(t))
+                tr = _trade_from_dict(t)
+                tr._key = rec.get("key")
+                per_strategy[sid].append(tr)
         ct = (rec.get("trades") or {}).get("combined")
         if ct:
             combined.append(_trade_from_dict(ct))

@@ -37,8 +37,7 @@
     setKpi("k-calmar", (p.calmar_ratio || 0).toFixed(2), null);
     var hint = document.getElementById("eq-hint");
     if (hint) {
-      hint.textContent = p.total_audited + " 条已审计 · 成交 " + p.total_filled +
-        " · 平均置信度 " + (p.avg_confidence != null ? p.avg_confidence : "—");
+      hint.textContent = p.total_audited + " 条已审计 · 成交 " + p.total_filled;
     }
   }
 
@@ -126,7 +125,7 @@
     text(svg, fmtTime(points[points.length - 1].time), W - padR, H - 6, "end");
   }
 
-  /* ── Scatter: confidence vs P&L ─────────────────────── */
+  /* ── Scatter: planned RR vs P&L ─────────────────────── */
   function resultKind(t) {
     var r = String(t.tp_sl_result || "").toUpperCase();
     if (r.indexOf("TP") === 0) return "tp";
@@ -154,25 +153,31 @@
     var padY = span * 0.10;
     var hi = maxV + padY, lo = minV - padY;
 
-    function x(conf) { return padL + (Math.max(0, Math.min(100, conf)) / 100) * iw; }
+    var rrs = filled.map(function (t) { return Number(t.rr) || 0; }).filter(function (v) { return v > 0; });
+    var maxRR = rrs.length ? Math.max.apply(null, rrs.concat([1])) : 1;
+    var hiRR = maxRR * 1.1 || 1;
+    function x(rr) { return padL + (Math.max(0, Math.min(hiRR, rr)) / hiRR) * iw; }
     function y(v) { return padT + ((hi - v) / (hi - lo)) * ih; }
 
-    // y grid at the real data extremes + zero (not a synthetic symmetric range)
+    // y grid at the real data extremes + zero
     [maxV, 0, minV].forEach(function (v) {
       svg.appendChild(el("line", {
         x1: padL, x2: W - padR, y1: y(v), y2: y(v),
         stroke: v === 0 ? "#334155" : "#233043", "stroke-width": 1,
         "stroke-dasharray": v === 0 ? "4 4" : "2 4",
       }));
-      text(svg, (v > 0 ? "+" : "") + v.toFixed(2) + "%", padL - 8, y(v) + 3, "end");
+      text(svg, (v > 0 ? "+" : "") + v.toFixed(2) + "R", padL - 8, y(v) + 3, "end");
     });
-    // axis titles
-    text(svg, "P&L %", padL, padT - 4, "start", "#6f8098", 9);
-    text(svg, "confidence →", W - padR, padT - 4, "end", "#6f8098", 9);
-    // x labels
-    [0, 50, 100].forEach(function (v) {
-      text(svg, "conf " + v, x(v), H - 8, v === 0 ? "start" : v === 100 ? "end" : "middle");
-    });
+    // x grid at RR 1 / 2 / ...
+    for (var rr = 1; rr <= hiRR; rr += 1) {
+      svg.appendChild(el("line", {
+        x1: x(rr), x2: x(rr), y1: padT, y2: H - padB,
+        stroke: "#233043", "stroke-width": 1, "stroke-dasharray": "2 4",
+      }));
+      text(svg, "RR " + rr, x(rr), H - 8, "middle");
+    }
+    text(svg, "P&L (R)", padL, padT - 4, "start", "#6f8098", 9);
+    text(svg, "planned RR →", W - padR, padT - 4, "end", "#6f8098", 9);
 
     if (!filled.length) {
       text(svg, "暂无已成交样本", W / 2, H / 2, "middle", "#6f8098", 12);
@@ -180,11 +185,11 @@
     }
 
     filled.forEach(function (t) {
-      var cx = x(t.confidence || 0);
+      var rr = Number(t.rr) || 0;
+      var cx = x(rr);
       var cy = y(t.pnl_pct);
       var kind = resultKind(t);
       var color = resultColor(t);
-      // Bubble size shows the size of the outcome (legacy timeline semantics).
       var r = Math.max(3, Math.min(9, 3 + Math.abs(t.pnl_pct) * 3));
       var c = el("circle", {
         cx: cx.toFixed(1), cy: cy.toFixed(1), r: r.toFixed(1),
@@ -196,14 +201,12 @@
       });
       var title = el("title", {});
       title.textContent = (t.symbol || "") + " · " + (t.time || "").slice(0, 10) +
-        " · quality " + Math.round(t.confidence || 0) +
-        " · " + t.pnl_pct + "% · " + (t.tp_sl_result || "");
+        " · RR " + rr.toFixed(2) + " · " + t.pnl_pct + "R · " + (t.tp_sl_result || "");
       c.appendChild(title);
-      var detail = t.detail_filename || t.session_filename;
-      if (detail) {
+      if (t.key) {
         c.style.cursor = "pointer";
         c.addEventListener("click", function () {
-          location.href = "/decisions/" + encodeURIComponent(detail);
+          location.href = "/decisions/" + encodeURIComponent(t.key);
         });
       }
       svg.appendChild(c);

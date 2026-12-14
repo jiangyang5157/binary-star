@@ -68,7 +68,7 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
 
         trades.append(BacktestTrade(
             index=dp.index, timestamp=dp.timestamp,
-            read={"macro": read.macro, "micro": read.micro},
+            read={"macro": read.macro, "micro": read.micro, "macro_confidence": read.macro_confidence},
             strategy_id=chosen.strategy_id if chosen else "",
             strategy_version=chosen.strategy_version if chosen else "",
             reference_price=chosen.reference_price if chosen else None,
