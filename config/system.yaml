@@ -1,20 +1,23 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# system.yaml — 系统底座配置（策略无关，第 1 层 / 3）
+# system.yaml — 系统底座（数据源 / 周期 / 路径 / LLM），策略无关；改它影响所有 symbol。
 #
-# 三层边界（见 docs/architecture-v3.md）：
-#   ① system.yaml      数据源 / 周期 / 路径 / LLM provider —— 改它影响所有人
-#   ② distill.yaml     要蒸馏哪些特征（Step 2）—— 策略无关，改它影响所有策略输入
-#   ③ strategies/<name>/config.yaml   每策略专属配置 —— 只影响该策略
-#   （execution.yaml   Step 5 仲裁 + 订单管理，后置）
+# 配置分层（详见 docs/operations.md「配置速查」）：
+#   system.yaml                      ← 这里：数据 / 网络 / LLM
+#   distill.yaml                     蒸馏哪些特征（Step 2）
+#   execution.yaml                   ExitPolicy 默认值 + 费率
+#   symbols/<SYMBOL>.yaml            每标的精度/数量/滑点 + exit 覆盖
+#   strategies/<name>/config.yaml    策略参数（只影响该策略）
+#   visual.yaml                      图表样式
+#   prompts/market_read.md           LLM 读盘 prompt
 # ─────────────────────────────────────────────────────────────────────────────
 
 data:
   quote_currency: "USDT"          # 只支持 USDT 交易对（XAUT / BTC ...）
-  root: "storage/prod"            # durable 数据根（data/ 之外，避免误删）
+  root: "storage/prod"            # durable 数据根（不要放 data/，避免误删）
   timeframes:                     # 双周期（日内）
     macro:
       interval: "1h"
-      limit: 336                  # 14 天，覆盖 EMA200 预热 + VP 结构厚度
+      limit: 336                  # 14 天 → 覆盖 EMA200 预热 + VP 结构厚度
     micro:
       interval: "15m"
       limit: 192                  # 48 小时
@@ -26,17 +29,16 @@ data:
     long_short_ratio_period: "1h"
     funding_rate: true
 
-network:                          # Binance HTTP 传输（新链路自持，不再依赖 global_config）
+network:                          # Binance HTTP 传输（超时 / 重试）
   binance:
     api_timeout_seconds: 30
     retry_count: 2
 
-# Step 3 用（M3 再填充 provider/model 细节；此处只占位）
+# Step 3（LLM 读盘）用；vision 能力由 provider 自动决定（无需在这里配置）
 llm:
   provider: "deepseek"
   model: "deepseek-chat"
-  mode: "auto"                    # auto = 模型支持 vision 就给图 + 文本
 
-# 目录说明（固定结构，无需配置）：
+# 目录结构（固定，无需配置）：
 #   <SYMBOL>/cache/{klines,derived,distill}      最新一份（覆盖写）
 #   <SYMBOL>/runs/<run_id>/{features.json,decision.json,snapshots/}  历史归档
