@@ -154,7 +154,7 @@ def read_market(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
             model=model,
             contents=[{"role": "user", "text": prompt}],
             temperature=0.3,
-            response_json=False,
+            response_json=True,   # API 强制 JSON 输出（DeepSeek response_format=json_object）
         )
     finally:
         client.end_session()
