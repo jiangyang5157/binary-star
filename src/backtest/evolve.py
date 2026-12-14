@@ -28,10 +28,11 @@ from src.backtest.features import DecisionPoint, load_or_build
 from src.backtest.llm_compare import _cache_path, _features_key
 from src.backtest.read import stub_read
 from src.backtest.runner import run_backtest, summarize
-from src.backtest.sweep import make_strategy
+from src.backtest.sweep import make_exit_policy, make_strategy
 from src.pipeline.data import load_system_config, symbol_root
 from src.pipeline.distill import load_distill_config
 from src.pipeline.read import MarketRead
+from src.execution.exit_policy import ExitPolicyConfig, load_exit_policy
 from src.strategies.base import load_strategy_config, strategy_hash
 from src.utils.path_utils import resolve_project_root
 
@@ -76,31 +77,47 @@ def patch_config_value(path: Path, key: str, value) -> bool:
 
 
 def evolve(symbol: str, macro, micro, decisions: List[DecisionPoint], strategy_name: str,
-           read_fn: Callable, grid: Dict[str, list], train_ratio: float = 0.7,
+           read_fn: Callable, grid: Dict[str, list], exit_grid: Optional[Dict[str, list]] = None,
+           baseline_policy: Optional[ExitPolicyConfig] = None,
+           train_ratio: float = 0.7,
            min_fills: int = 5, min_fills_test: int = 2, margin: float = 1.0) -> dict:
     split = max(1, int(len(decisions) * train_ratio))
     train, test = decisions[:split], decisions[split:]
 
     base = make_strategy(strategy_name, {})
-    base_train = summarize(run_backtest(symbol, macro, micro, [base], read_fn, decisions=train))
-    base_test = summarize(run_backtest(symbol, macro, micro, [base], read_fn, decisions=test))
+    base_policy = baseline_policy or load_exit_policy(symbol=symbol)
+    base_train = summarize(run_backtest(symbol, macro, micro, [base], read_fn,
+                                        decisions=train, exit_policy=base_policy))
+    base_test = summarize(run_backtest(symbol, macro, micro, [base], read_fn,
+                                       decisions=test, exit_policy=base_policy))
 
     keys = list(grid)
+    exit_keys = list(exit_grid) if exit_grid else []
+    strategy_values = list(itertools.product(*[grid[k] for k in keys])) if keys else [()]
+    exit_values = list(itertools.product(*[exit_grid[k] for k in exit_keys])) if exit_keys else [()]
+
     candidates = []
-    for values in itertools.product(*[grid[k] for k in keys]):
-        overrides = dict(zip(keys, values))
-        strategy = make_strategy(strategy_name, overrides)
-        train_summary = summarize(run_backtest(symbol, macro, micro, [strategy], read_fn, decisions=train))
-        candidates.append({
-            "overrides": overrides,
-            "train": {k: train_summary[k] for k in ("orders", "fills", "win_rate", "avg_r", "total_r")},
-            "fitness": _fitness(train_summary, min_fills),
-        })
+    for sov in strategy_values:
+        strategy_overrides = dict(zip(keys, sov)) if keys else {}
+        strategy = make_strategy(strategy_name, strategy_overrides)
+        for eov in exit_values:
+            exit_overrides = dict(zip(exit_keys, eov)) if exit_keys else {}
+            policy = make_exit_policy(base_policy, exit_overrides)
+            train_summary = summarize(run_backtest(symbol, macro, micro, [strategy], read_fn,
+                                                   decisions=train, exit_policy=policy))
+            candidates.append({
+                "strategy": strategy_overrides,
+                "exit": exit_overrides,
+                "train": {k: train_summary[k] for k in ("orders", "fills", "win_rate", "avg_r", "total_r")},
+                "fitness": _fitness(train_summary, min_fills),
+            })
     candidates.sort(key=lambda c: c["fitness"], reverse=True)
     chosen = candidates[0]
 
-    test_strategy = make_strategy(strategy_name, chosen["overrides"])
-    best_test = summarize(run_backtest(symbol, macro, micro, [test_strategy], read_fn, decisions=test))
+    test_strategy = make_strategy(strategy_name, chosen["strategy"])
+    test_policy = make_exit_policy(base_policy, chosen["exit"])
+    best_test = summarize(run_backtest(symbol, macro, micro, [test_strategy], read_fn,
+                                       decisions=test, exit_policy=test_policy))
 
     accepted = (_fitness(best_test, min_fills_test) > _fitness(base_test, min_fills_test) + margin)
     reason = ("accepted: best train candidate also beats baseline on the held-out split"
@@ -131,8 +148,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--all", action="store_true", help="用冻结窗口（累积）")
     parser.add_argument("--stub", action="store_true", help="用 stub read")
-    parser.add_argument("--grid", default=None, help="JSON 网格")
-    parser.add_argument("--apply", action="store_true", help="被采纳时写回策略 config")
+    parser.add_argument("--grid", default=None, help="JSON 策略网格")
+    parser.add_argument("--exit-grid", default=None, help="JSON exit_policy 网格")
+    parser.add_argument("--apply", action="store_true", help="被采纳时写回策略 config（exit 参数待 per-symbol 落地）")
     args = parser.parse_args(argv)
 
     sys_cfg = load_system_config()
@@ -148,15 +166,17 @@ def main(argv: Optional[List[str]] = None) -> None:
         decisions = [dp for dp in decisions if dp.timestamp in reads]
         read_fn = lambda f: reads[f.micro["last"]["open_time"]]
 
-    grid = json.loads(args.grid) if args.grid else DEFAULT_GRID
-    report = evolve(symbol, macro, micro, decisions, args.strategy, read_fn, grid)
+    grid = json.loads(args.grid) if args.grid else ({} if args.exit_grid else DEFAULT_GRID)
+    exit_grid = json.loads(args.exit_grid) if args.exit_grid else None
+    report = evolve(symbol, macro, micro, decisions, args.strategy, read_fn, grid,
+                    exit_grid=exit_grid)
 
     config_path = Path(resolve_project_root()) / "config" / "strategies" / args.strategy / "config.yaml"
-    if args.apply and report["accepted"]:
-        for key, value in report["chosen"]["overrides"].items():
+    if args.apply and report["accepted"] and report["chosen"].get("strategy"):
+        for key, value in report["chosen"]["strategy"].items():
             patch_config_value(config_path, key, value)
         report["applied"] = {
-            "overrides": report["chosen"]["overrides"],
+            "overrides": report["chosen"]["strategy"],
             "new_version": strategy_hash(args.strategy),
         }
 
@@ -168,7 +188,8 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     print(f"strategy={report['strategy']} split={report['split']}")
     print(f"  baseline test : {report['baseline']['test']}")
-    print(f"  best candidate: {report['chosen']['overrides']} (train {report['chosen']['train']})")
+    print(f"  best candidate: {report['chosen']['strategy']} + {report['chosen']['exit']} "
+          f"(train {report['chosen']['train']})")
     print(f"  candidate test: {report['test_result']}")
     print(f"  accepted={report['accepted']} | {report['reason']}")
     if "applied" in report:

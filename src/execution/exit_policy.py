@@ -22,11 +22,25 @@ class ExitPolicyConfig:
     partial_tp: List[Tuple[float, float]] = field(default_factory=list)   # (at_r, ratio)
 
 
-def load_exit_policy(path: str = "config/execution.yaml") -> ExitPolicyConfig:
+def _deep_merge(base: dict, overlay: dict) -> dict:
+    out = dict(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def load_exit_policy(path: str = "config/execution.yaml",
+                     symbol: Optional[str] = None) -> ExitPolicyConfig:
     root = resolve_project_root()
     with open(os.path.join(root, path), encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
     ep = cfg.get("exit_policy") or {}
+    if symbol:
+        override = (ep.get("symbols") or {}).get(symbol) or {}
+        ep = _deep_merge(ep, override)
     trail = ep.get("trail") or {}
     partials = [(float(p["at_r"]), float(p["ratio"]))
                 for p in (ep.get("partial_tp") or [])]

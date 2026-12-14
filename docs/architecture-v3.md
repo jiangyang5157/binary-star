@@ -385,8 +385,15 @@ simulator 与实盘共用（实盘适配器待接 Guardian）。应用到**每�
 | XAUT | +3.48R / 30% win | −0.21R / 50% win / dd −3.28 | **+3.74R**（breakeven1.5 + trail3.0） |
 | BTC | −4.62R / 26% win | **+2.37R** / 42% win / dd −4.59 | +2.37R（breakeven1.0 + trail1.0） |
 
-**结论**：ExitPolicy 是净收益（BTC 转正、XAUT 胜率/回撤改善）；**最优参数标的相关**
-（XAUT 要宽 trailing，BTC 要窄），且是 in-sample → 需要 per-symbol 覆盖 + holdout 验证。
+**holdout 验证**（70% train / 30% test，`evolve --exit-grid`）：
+| 标的 | 候选 | 样本内 | 样本外 | 结论 |
+|---|---|---|---|---|
+| XAUT | breakeven 1.5 + trail 3.0 | +1.88R/8笔 | **+1.86R/2笔** | ✅ 采纳 |
+| BTC | breakeven 1.0 + trail 3.0 | +3.98R/13笔 | −1.66R/6笔 | ❌ 拒绝（baseline 更好） |
+
+**最终配置**（`config/execution.yaml → exit_policy.symbols`）：XAUT 用宽 trailing
+（breakeven 1.5 / trail 3.0），BTC 用默认（1.0 / 1.0）。应用后 audit：
+XAUT **+3.74R / 60% win / dd −2.64**；BTC **+2.37R / 42% win / dd −4.59**。
 
 ## 9. 待定项（defer，不影响 M1–M5）
 

@@ -137,7 +137,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         decisions = covered
         read_fn, read_source = (lambda f: reads[f.micro["last"]["open_time"]]), "llm"
 
-    exit_policy = None if args.static else load_exit_policy()
+    exit_policy = None if args.static else load_exit_policy(symbol=symbol)
     report = build_audit(symbol, macro, micro, decisions, strategies, read_fn, read_source,
                          exit_policy=exit_policy)
 

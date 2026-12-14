@@ -94,7 +94,7 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     exit_grid = json.loads(args.exit_grid) if args.exit_grid else None
     grid = json.loads(args.grid) if args.grid else ({} if exit_grid else DEFAULT_GRID)
-    base_policy = None if args.static else load_exit_policy()
+    base_policy = None if args.static else load_exit_policy(symbol=symbol)
 
     strategy_values = list(itertools.product(*[grid[k] for k in grid])) if grid else [()]
     exit_values = list(itertools.product(*[exit_grid[k] for k in exit_grid])) if exit_grid else [None]
