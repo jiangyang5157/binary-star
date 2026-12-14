@@ -91,8 +91,10 @@ def collect(symbol: str, cfg: dict, client: Optional[Any] = None) -> RawMarketDa
 
     ``client`` 可注入（测试用假 client）；默认用真实 Binance 只读 client。
     """
-    symbol = resolve_symbol(symbol)
-    client = client if client is not None else BinanceFuturesClient()
+    quote = (cfg.get("data") or {}).get("quote_currency")
+    symbol = resolve_symbol(symbol, quote)
+    network = ((cfg.get("network") or {}).get("binance"))
+    client = client if client is not None else BinanceFuturesClient(network_config=network)
 
     tf = cfg["data"]["timeframes"]
     derive = cfg["data"].get("derive", {})

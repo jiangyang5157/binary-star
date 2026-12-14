@@ -83,7 +83,7 @@ def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
     if data_root:
         sys_cfg = {**sys_cfg, "data": {**sys_cfg["data"], "root": data_root}}
     dcfg = distill_cfg or load_distill_config()
-    symbol = resolve_symbol(symbol)
+    symbol = resolve_symbol(symbol, sys_cfg.get("data", {}).get("quote_currency"))
     run_dt = datetime.now(timezone.utc)
     run_id = run_id or run_dt.strftime(RUN_ID_FORMAT)
 

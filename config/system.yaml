@@ -26,6 +26,11 @@ data:
     long_short_ratio_period: "1h"
     funding_rate: true
 
+network:                          # Binance HTTP 传输（新链路自持，不再依赖 global_config）
+  binance:
+    api_timeout_seconds: 30
+    retry_count: 2
+
 # Step 3 用（M3 再填充 provider/model 细节；此处只占位）
 llm:
   provider: "deepseek"

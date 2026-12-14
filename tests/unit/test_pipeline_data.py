@@ -82,3 +82,18 @@ def test_system_config_loads(tmp_path, monkeypatch):
     )
     cfg = load_system_config()
     assert cfg["data"]["timeframes"]["macro"]["limit"] == 336
+
+
+def test_resolve_symbol_accepts_quote():
+    from src.utils.symbol_utils import resolve_symbol
+
+    assert resolve_symbol("XAUT", "USDT") == "XAUTUSDT"
+    assert resolve_symbol("XAUTUSDT", "USDT") == "XAUTUSDT"
+
+
+def test_binance_client_accepts_network_config():
+    from src.infrastructure.binance.client import BinanceFuturesClient
+
+    client = BinanceFuturesClient(network_config={"api_timeout_seconds": 12, "retry_count": 5})
+    assert client.timeout == 12
+    assert client.retry_count == 5

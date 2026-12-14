@@ -138,6 +138,22 @@ config/
         └── config.yaml        # 该策略专属配置（只影响该策略）
 ```
 
+### 4.1.1 配置分层（目标）
+
+```
+config/
+├── system.yaml               # 系统底座：数据源/周期/网络/LLM/quote（新链路自持）
+├── distill.yaml              # 特征工程清单
+├── execution.yaml            # M7：交易/风控/guardian（从 global_config 迁来）
+├── evolution.yaml            # M7：sandbox/进化（从 global_config 迁来）
+├── prompts/market_read.md    # Step 3 读盘 prompt
+└── strategies/<name>/config.yaml   # 每策略专属
+# M7 再拆 config/symbols/<SYMBOL>.yaml；现在沿用 symbol_config.yaml
+```
+
+`global_config.yaml` 现状：**新链路已不读它的网络/quote**（已迁入 system.yaml）；
+它暂时仍被旧链路与将要复用的 `order_executor` 读取，M7 退役旧链路时拆分并删除。
+
 ### 4.2 代码
 
 ```
@@ -302,3 +318,4 @@ class Strategy(Protocol):
 | 2026-12-14 | M6a' | 生产数据布局：`cache/`（最新）+ `runs/<run_id>/{features,decision,snapshots}`（归档，run_id 命名不撞名，`runs_keep` 保留）+ 真实 XAUT 冒烟验证 |
 | 2026-12-14 | M6a'' | 版本/归因：`strategy_version`（策略代码+配置 hash）+ `system_version`（共享底座 hash），decision.json 记录 |
 | 2026-12-14 | M6b | `src/execution/adapter.py`（Action→`MarginOrderExecutor.sync_with_opinion` 薄适配；dry-run 只预览不下单）+ `run --execute` + 测试 |
+| 2026-12-14 | M6c | 配置自持：`system.yaml` 加 `network.binance`；`resolve_symbol` 支持 quote 参数；`BinanceFuturesClient` 支持 network_config —— 新链路不再读 global_config 的 network/quote |

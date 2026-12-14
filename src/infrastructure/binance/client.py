@@ -39,17 +39,30 @@ class BinanceFuturesClient(AbstractExchangeClient):
         "1d": 86400, "3d": 259200, "1w": 604800, "1M": 2592000
     }
     
-    def __init__(self, api_key: Optional[str] = None, api_secret: Optional[str] = None):
+    def __init__(self, api_key: Optional[str] = None, api_secret: Optional[str] = None,
+                 network_config: Optional[Dict[str, Any]] = None):
         """
         Initializes the Binance client. Uses environment variables or explicit keys.
+
+        ``network_config`` lets a caller supply the ``network.binance`` block
+        directly (new v3 pipeline, no global_config dependency).  When omitted the
+        legacy behaviour (read global_config.yaml) is kept.
         """
         key = api_key or os.environ.get("BINANCE_API_KEY")
         secret = api_secret or os.environ.get("BINANCE_API_SECRET")
 
-        # Load network config BEFORE creating client — fail fast on bad config
-        self.network_cfg = self._load_network_config()
-        binance_net = self.network_cfg.get('network', {}).get('binance', {})
-        self.timeout = get_api_timeout_seconds()
+        if network_config is not None:
+            self.network_cfg = {"network": {"binance": network_config}}
+            binance_net = network_config
+            try:
+                self.timeout = int(network_config.get("api_timeout_seconds", 30))
+            except (ValueError, TypeError):
+                self.timeout = 30
+        else:
+            # Load network config BEFORE creating client — fail fast on bad config
+            self.network_cfg = self._load_network_config()
+            binance_net = self.network_cfg.get('network', {}).get('binance', {})
+            self.timeout = get_api_timeout_seconds()
         try:
             self.retry_count = int(binance_net.get('retry_count', 3))
         except (ValueError, TypeError) as e:

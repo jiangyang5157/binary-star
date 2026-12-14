@@ -8,6 +8,7 @@ The quote currency is read from global_config.yaml → trade_management.quote_cu
 """
 
 from functools import lru_cache
+from typing import Optional
 
 
 @lru_cache(maxsize=1)
@@ -29,7 +30,7 @@ def get_quote_currency() -> str:
         return "USDT"
 
 
-def resolve_symbol(raw: str) -> str:
+def resolve_symbol(raw: str, quote: Optional[str] = None) -> str:
     """Resolve a single symbol prefix to its full form.
 
     Args:
@@ -49,7 +50,7 @@ def resolve_symbol(raw: str) -> str:
     if not symbol.isalnum():
         raise ValueError(f"Symbol must be alphanumeric, got: {repr(raw)}")
 
-    quote = get_quote_currency()
+    quote = quote or get_quote_currency()
     if not symbol.endswith(quote):
         symbol = symbol + quote
 
