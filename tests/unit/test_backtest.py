@@ -1,0 +1,89 @@
+"""Backtest：纸面成交模拟 + 回放器单元测试（合成数据）。"""
+from src.backtest.read import stub_read
+from src.backtest.runner import run_backtest, summarize
+from src.backtest.simulator import simulate_order
+from src.pipeline.data import Candle
+from src.pipeline.distill import FeaturePack
+from src.pipeline.read import MarketRead
+from src.strategies.base import LONG, SHORT, Action, OrderPlan
+
+
+def _bar(open_, high, low, close, t=0):
+    return Candle(open_time=t, open=open_, high=high, low=low, close=close,
+                  volume=1.0, close_time=t + 1)
+
+
+def test_limit_no_fill():
+    r = simulate_order(OrderPlan("LONG", "limit", 100, 110, 95), [_bar(101, 102, 101.5, 101.8)])
+    assert not r.filled and r.exit_reason == "no_fill"
+
+
+def test_limit_fill_tp():
+    bars = [_bar(101, 102, 99, 101, 0), _bar(101, 111, 100, 110, 1)]
+    r = simulate_order(OrderPlan("LONG", "limit", 100, 110, 95), bars)
+    assert r.filled and r.exit_reason == "tp" and r.pnl_r > 0
+
+
+def test_limit_fill_sl():
+    bars = [_bar(101, 102, 99, 101, 0), _bar(99, 100, 94, 95, 1)]
+    r = simulate_order(OrderPlan("LONG", "limit", 100, 110, 95), bars)
+    assert r.filled and r.exit_reason == "sl" and r.pnl_r < 0
+
+
+def test_short_limit_tp():
+    bars = [_bar(104, 106, 103, 105, 0), _bar(105, 105.5, 99, 100, 1)]
+    r = simulate_order(OrderPlan("SHORT", "limit", 105, 100, 108), bars)
+    assert r.filled and r.exit_reason == "tp" and r.pnl_r > 0
+
+
+def test_market_fills_at_entry():
+    r = simulate_order(OrderPlan("LONG", "market", 100, 110, 95), [_bar(100, 111, 99, 110)])
+    assert r.filled and r.bars_to_fill == 0
+
+
+def _candles(n, interval_ms, slope=0.05):
+    out = []
+    for i in range(n):
+        base = 100 + i * slope
+        out.append(Candle(
+            open_time=i * interval_ms, open=base, high=base + 0.5, low=base - 0.5,
+            close=base + 0.2, volume=100.0, close_time=i * interval_ms + interval_ms - 1,
+            quote_volume=100 * base, taker_buy_quote=60 * base,
+        ))
+    return out
+
+
+class _AlwaysLong:
+    id = "fake"
+    version = "v1"
+
+    def evaluate(self, ctx):
+        price = ctx.features.micro["last"]["close"]
+        order = OrderPlan(direction=LONG, kind="market", entry=price,
+                          tp=price * 1.02, sl=price * 0.99)
+        return Action(strategy_id="fake", direction=LONG, order=order, strategy_version="v1")
+
+
+def test_run_backtest_records_trades():
+    macro = _candles(260, 3600_000)
+    micro = _candles(1040, 900_000)
+    trades = run_backtest(
+        "XAUTUSDT", macro, micro, [_AlwaysLong()],
+        lambda features: MarketRead("TREND_UP", "LONG_MARKET", "test"),
+        warmup=900, step=70,
+    )
+    assert len(trades) >= 1
+    summary = summarize(trades)
+    assert summary["orders"] >= 1
+    assert "by_strategy" in summary
+
+
+def test_stub_read_returns_valid_enums():
+    pack = FeaturePack(
+        symbol="XAUTUSDT", distilled_at="",
+        macro={"indicators": {"trend_intensity": 0.6}, "structure": {"poc": 100.0}},
+        micro={"last": {"close": 101.0}},
+        regime={"IS_TREND": True}, derived={},
+    )
+    read = stub_read(pack)
+    assert read.macro == "TREND_UP" and read.micro == "LONG_LIMIT"

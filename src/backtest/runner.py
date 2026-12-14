@@ -1,0 +1,103 @@
+"""Backtest 回放器：逐 bar 重算特征 → read → 策略 → 仲裁 → 纸面成交。"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional
+
+from src.backtest.simulator import TradeResult, simulate_order
+from src.pipeline.arbitrate import arbitrate
+from src.pipeline.data import Candle, RawMarketData
+from src.pipeline.distill import distill, load_distill_config
+from src.strategies.base import Action, MarketContext
+
+
+@dataclass
+class BacktestTrade:
+    index: int
+    timestamp: int
+    read: Dict[str, Any]
+    strategy_id: str
+    strategy_version: str
+    order: Optional[Dict[str, Any]]
+    result: TradeResult
+
+
+def _macro_window(macro: List[Candle], upto_ms: int) -> List[Candle]:
+    return [c for c in macro if c.open_time <= upto_ms]
+
+
+def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[Candle],
+                 strategies: List[Any], read_fn: Callable,
+                 distill_cfg: Optional[dict] = None, step: int = 4,
+                 warmup: int = 900, fill_window: int = 8, max_bars: int = 48,
+                 taker_fee: float = 0.0004) -> List[BacktestTrade]:
+    """从 warmup 开始，每 step 根 micro bar 做一次决策并纸面成交。"""
+    distill_cfg = distill_cfg or load_distill_config()
+    trades: List[BacktestTrade] = []
+    for i in range(warmup, len(micro_candles) - 1, step):
+        micro_window = micro_candles[: i + 1]
+        macro_window = _macro_window(macro_candles, micro_window[-1].open_time)
+        if len(macro_window) < 200:      # EMA200 预热
+            continue
+        raw = RawMarketData(symbol=symbol, collected_at="",
+                            macro=macro_window, micro=micro_window)
+        features = distill(raw, distill_cfg)
+        read = read_fn(features)
+        ctx = MarketContext(symbol=symbol, raw=raw, features=features, read=read)
+
+        actions: List[Action] = []
+        for strategy in strategies:
+            action = strategy.evaluate(ctx)
+            action.strategy_version = getattr(strategy, "version", "")
+            actions.append(action)
+        chosen = arbitrate(actions, read)
+
+        forward = micro_candles[i + 1: i + 1 + max(fill_window, max_bars)]
+        if chosen is not None and chosen.order is not None:
+            result = simulate_order(chosen.order, forward, taker_fee, fill_window, max_bars)
+        else:
+            result = TradeResult(filled=False, exit_reason="hold")
+
+        trades.append(BacktestTrade(
+            index=i, timestamp=micro_window[-1].open_time,
+            read={"macro": read.macro, "micro": read.micro},
+            strategy_id=chosen.strategy_id if chosen else "",
+            strategy_version=chosen.strategy_version if chosen else "",
+            order=dict(chosen.order.__dict__) if (chosen and chosen.order) else None,
+            result=result,
+        ))
+    return trades
+
+
+def summarize(trades: List[BacktestTrade]) -> Dict[str, Any]:
+    orders = [t for t in trades if t.order is not None]
+    fills = [t for t in orders if t.result.filled]
+    pnls = [t.result.pnl_r for t in fills if t.result.pnl_r is not None]
+    wins = [p for p in pnls if p > 0]
+
+    by_strategy: Dict[str, Dict[str, Any]] = {}
+    for trade in trades:
+        bucket = by_strategy.setdefault(trade.strategy_id or "hold",
+                                        {"orders": 0, "fills": 0, "wins": 0, "pnls": []})
+        if trade.order is not None:
+            bucket["orders"] += 1
+        if trade.result.filled and trade.result.pnl_r is not None:
+            bucket["fills"] += 1
+            bucket["pnls"].append(trade.result.pnl_r)
+            if trade.result.pnl_r > 0:
+                bucket["wins"] += 1
+    for bucket in by_strategy.values():
+        ps = bucket.pop("pnls")
+        bucket["win_rate"] = round(bucket["wins"] / bucket["fills"], 3) if bucket["fills"] else None
+        bucket["total_r"] = round(sum(ps), 4) if ps else None
+
+    return {
+        "decisions": len(trades),
+        "orders": len(orders),
+        "fills": len(fills),
+        "wins": len(wins),
+        "win_rate": round(len(wins) / len(fills), 3) if fills else None,
+        "avg_r": round(sum(pnls) / len(pnls), 4) if pnls else None,
+        "total_r": round(sum(pnls), 4) if pnls else None,
+        "by_strategy": by_strategy,
+    }
