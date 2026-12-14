@@ -1,8 +1,10 @@
-"""新执行循环：决策（pipeline）→ 进场 → 位置管理（ExitPolicy）。
+"""新执行循环：决策（pipeline）→ 挂单 → 成交 → ExitPolicy 管理。
 
-- 决策节奏（decide_every ticks）跑一次 pipeline；
-- 每个 tick 对持仓跑一次 ExitPolicy（trailing/breakeven/partial TP）；
-- client 可注入：NullClient（dry-run，只记录）或真实 executor client。
+状态机：IDLE → PENDING（已挂单，等成交）→ OPEN（有持仓，跑 ExitPolicy）→ IDLE。
+
+- dry_run=True（默认）：NullClient + 模拟成交（价格穿过限价即成交），不下真单；
+- dry_run=False：进场走 M6b 的 submit()（MarginOrderExecutor.sync_with_opinion），
+  成交检测与持仓管理走真实 client（get_symbol_position / OCO / 部分平仓）。
 """
 from __future__ import annotations
 
@@ -15,10 +17,13 @@ from src.pipeline.data import Candle
 
 
 class NullClient:
-    """dry-run client：记录操作，不真正下单。"""
+    """dry-run client：记录操作、不真正下单、无真实仓位。"""
 
     def __init__(self):
         self.calls: List[tuple] = []
+
+    def get_symbol_position(self, symbol):
+        return None
 
     def cancel_all_symbol_orders(self, symbol):
         self.calls.append(("cancel", symbol))
@@ -45,29 +50,51 @@ class LoopEvent:
     detail: dict = field(default_factory=dict)
 
 
-class ExecutionLoop:
-    """把 pipeline 决策与 ExitPolicy 位置管理串成一个逐 tick 循环。"""
+@dataclass
+class LoopPosition:
+    status: str                 # "pending" | "open"
+    direction: str
+    entry: float
+    sl: float
+    tp: float
+    kind: str = "limit"
+    qty: float = 0.0
+    state: Optional[ExitState] = None
+    meta: dict = field(default_factory=dict)
 
-    def __init__(self, symbol: str, decide_fn: Callable, policy: Optional[ExitPolicyConfig] = None,
-                 client: Any = None, cfg: Optional[ExecutorCfg] = None,
+
+class ExecutionLoop:
+    """把 pipeline 决策、executor 挂单、ExitPolicy 管理串成逐 tick 循环。"""
+
+    def __init__(self, symbol: str, decide_fn: Callable,
+                 policy: Optional[ExitPolicyConfig] = None,
+                 executor: Any = None, client: Any = None,
+                 cfg: Optional[ExecutorCfg] = None,
                  dry_run: bool = True, decide_every: int = 1):
         self.symbol = symbol
         self.decide_fn = decide_fn
         self.policy = policy or load_exit_policy(symbol=symbol)
-        self.client = client if client is not None else NullClient()
+        self.executor = executor
+        self.client = client if client is not None else (
+            getattr(executor, "client", None) if executor is not None else None) or NullClient()
         self.cfg = cfg or ExecutorCfg()
         self.dry_run = dry_run
         self.decide_every = max(1, int(decide_every))
         self.ticks = 0
-        self.position: Optional[ExitState] = None
-        self.meta: dict = {}
+        self.position: Optional[LoopPosition] = None
         self.guardian: Optional[GuardianExitAdapter] = None
         self.events: List[LoopEvent] = []
 
+    # ── main tick ──────────────────────────────────────────────────
     def tick(self, price: float) -> None:
         self.ticks += 1
         if self.position is not None:
-            self._manage(price)
+            if self.position.status == "pending":
+                self._maybe_fill(price)
+                if self.position is not None and self.position.status == "open":
+                    self._manage(price)
+            else:
+                self._manage(price)
             return
         if self.ticks % self.decide_every != 0:
             return
@@ -76,28 +103,67 @@ class ExecutionLoop:
             reason = action.meta.get("reason") if action else "no decision"
             self._event(price, "hold", {"reason": reason})
             return
-        self._enter(action)
+        self._enter(action, price)
 
-    def _enter(self, action) -> None:
+    # ── entry ──────────────────────────────────────────────────────
+    def _enter(self, action, price: float) -> None:
         order = action.order
-        self.position = ExitState(
-            direction=order.direction, entry=order.entry,
-            risk=abs(order.entry - order.sl), sl=order.sl, tp=order.tp,
-            best=order.entry, worst=order.entry,
+        if not self.dry_run:
+            from src.execution.adapter import submit
+            preview = submit(action, self.symbol, executor=self.executor, dry_run=False)
+            if not preview.ready or preview.status != "submitted":
+                self._event(price, "entry_rejected", {"reason": preview.reason or preview.status})
+                return
+        self.position = LoopPosition(
+            status="pending", direction=order.direction, entry=order.entry,
+            sl=order.sl, tp=order.tp, kind=order.kind, qty=0.0,
+            meta={"strategy_id": action.strategy_id,
+                  "strategy_version": action.strategy_version},
         )
-        self.meta = {"strategy_id": action.strategy_id,
-                     "strategy_version": action.strategy_version}
-        self.guardian = GuardianExitAdapter(
-            self.client, self.symbol, order.direction, self.policy, self.cfg)
         self._event(order.entry, "enter", {
             "direction": order.direction, "entry": order.entry, "tp": order.tp, "sl": order.sl,
-            "strategy": action.strategy_id, "dry_run": self.dry_run,
+            "strategy": action.strategy_id, "dry_run": self.dry_run, "status": "pending",
         })
 
+    # ── fill detection ─────────────────────────────────────────────
+    def _maybe_fill(self, price: float) -> None:
+        pos = self.position
+        if self.dry_run:
+            if pos.kind == "market":
+                filled_qty = 1.0
+            else:
+                long_side = pos.direction == "LONG"
+                touched = price <= pos.entry if long_side else price >= pos.entry
+                if not touched:
+                    return
+                filled_qty = 1.0
+        else:
+            exchange_pos = self.client.get_symbol_position(self.symbol)
+            net_qty = abs(float(getattr(exchange_pos, "net_qty", 0.0) or 0.0)) if exchange_pos else 0.0
+            if net_qty <= 0:
+                return
+            filled_qty = net_qty
+
+        pos.qty = filled_qty
+        pos.status = "open"
+        pos.state = ExitState(direction=pos.direction, entry=pos.entry,
+                              risk=abs(pos.entry - pos.sl), sl=pos.sl, tp=pos.tp,
+                              qty=filled_qty, initial_qty=filled_qty,
+                              best=pos.entry, worst=pos.entry)
+        self.guardian = GuardianExitAdapter(
+            self.client, self.symbol, pos.direction, self.policy, self.cfg)
+        self._event(price, "fill", {"qty": filled_qty, "entry": pos.entry})
+
+    # ── management ─────────────────────────────────────────────────
     def _manage(self, price: float) -> None:
+        pos = self.position
+        if not self.dry_run and pos.state is not None:
+            exchange_pos = self.client.get_symbol_position(self.symbol)
+            if exchange_pos is not None:
+                pos.state.qty = abs(float(getattr(exchange_pos, "net_qty", 0.0) or 0.0))
         bar = Candle(open_time=0, open=price, high=price, low=price, close=price,
                      volume=0.0, close_time=1)
-        res = self.guardian.on_bar(self.position, bar)
+        res = self.guardian.on_bar(pos.state, bar)
         if res.moved_sl is not None:
             self._event(price, "move_sl", {"new_sl": res.moved_sl})
         if res.partial_qty > 0:
@@ -105,7 +171,6 @@ class ExecutionLoop:
         if res.exited:
             self._event(price, "exit", {"reason": res.exit_reason, "price": res.exit_price})
             self.position = None
-            self.meta = {}
             self.guardian = None
 
     def _event(self, price: float, name: str, detail: dict) -> None:
@@ -118,7 +183,7 @@ def _latest_price(symbol: str, cfg: dict, client) -> float:
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    """CLI：把 pipeline 接成决策函数，dry-run 跑有限个 tick（不下真单）。"""
+    """CLI：dry-run 跑有限个 tick（不下真单）。"""
     import argparse
     import time
 

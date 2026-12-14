@@ -1,4 +1,6 @@
-"""ExecutionLoop：决策→进场→ExitPolicy 管理的 tick 循环测试。"""
+"""ExecutionLoop：决策→挂单→成交→ExitPolicy 管理 的 tick 循环测试。"""
+from types import SimpleNamespace
+
 from src.execution.exit_policy import ExitPolicyConfig
 from src.execution.loop import ExecutionLoop, NullClient
 from src.strategies.base import LONG, Action, OrderPlan
@@ -14,18 +16,21 @@ def _loop(action, policy=None):
     return ExecutionLoop(
         "XAUTUSDT", decide_fn=lambda: action,
         policy=policy or ExitPolicyConfig(breakeven_r=1.0, trail_start_r=1.0, trail_distance_r=1.0),
-        client=NullClient(), decide_every=1,
+        client=NullClient(), dry_run=True, decide_every=1,
     )
 
 
-def test_loop_enters_then_trails_then_exits():
+def test_dry_run_enter_fill_trail_exit():
     loop = _loop(_long_action())
-    loop.tick(100.0)                      # 决策 -> 进场
-    assert loop.position is not None
-    assert loop.events[-1].event == "enter"
+    loop.tick(100.0)                      # 决策 -> 挂单(pending)
+    assert loop.position.status == "pending"
 
-    loop.tick(115.0)                      # 3R 有利 -> trailing SL -> 110
-    assert loop.position.sl == 110.0
+    loop.tick(99.0)                       # 价格穿过限价 -> 成交(open)
+    assert loop.position.status == "open"
+    assert loop.events[-1].event == "fill"
+
+    loop.tick(115.0)                      # 3R 有利 -> trailing SL=110
+    assert loop.position.state.sl == 110.0
     assert loop.events[-1].event == "move_sl"
     assert any(c[0] == "oco" for c in loop.client.calls)
 
@@ -42,7 +47,7 @@ def test_loop_holds_when_decision_is_hold():
     assert loop.events[-1].event == "hold"
 
 
-def test_loop_does_not_decide_while_in_position():
+def test_no_redecide_while_pending_or_open():
     calls = {"n": 0}
 
     def decide():
@@ -50,7 +55,55 @@ def test_loop_does_not_decide_while_in_position():
         return _long_action()
 
     loop = ExecutionLoop("XAUTUSDT", decide, ExitPolicyConfig(), NullClient(), decide_every=1)
-    loop.tick(100.0)
+    loop.tick(100.0)                      # decide -> pending
     assert calls["n"] == 1
-    loop.tick(101.0)                      # 持仓中 -> 不再决策
+    loop.tick(101.0)                      # pending（未成交）-> 不决策
     assert calls["n"] == 1
+
+
+class FakeExchange:
+    def __init__(self):
+        self.qty = 0.0
+        self.calls = []
+
+    def get_symbol_position(self, symbol):
+        return SimpleNamespace(net_qty=self.qty)
+
+    def cancel_all_symbol_orders(self, symbol):
+        self.calls.append(("cancel", symbol)); return True
+
+    def place_oco_order(self, symbol, side, qty, price, stop_price, stop_limit_price):
+        self.calls.append(("oco", symbol, side, qty, price, stop_price, stop_limit_price)); return True
+
+    def execute_partial_market_close(self, symbol, side, qty):
+        self.calls.append(("partial", symbol, side, qty)); return qty
+
+    def execute_market_close(self, symbol):
+        self.calls.append(("close_all", symbol)); return True
+
+
+class FakeExecutor:
+    def __init__(self):
+        self.calls = []
+        self.client = None
+
+    def sync_with_opinion(self, symbol, direction, entry_price, tp_price, sl_price):
+        self.calls.append((symbol, direction, entry_price, tp_price, sl_price))
+        return 42
+
+
+def test_live_mode_submits_then_manages_real_client():
+    exchange = FakeExchange()
+    executor = FakeExecutor()
+    loop = ExecutionLoop("XAUTUSDT", lambda: _long_action(), executor=executor,
+                         client=exchange, dry_run=False, decide_every=1)
+    loop.tick(100.0)                      # 决策 -> submit(sync_with_opinion) -> pending
+    assert loop.position.status == "pending"
+    assert executor.calls == [("XAUTUSDT", LONG, 100.0, 120.0, 95.0)]
+
+    exchange.qty = 1.0                    # 交易所显示已成交
+    loop.tick(100.0)                      # 成交检测 -> open
+    assert loop.position.status == "open"
+
+    loop.tick(115.0)                      # trailing -> 真实 client 撤单/挂 OCO
+    assert any(c[0] == "oco" for c in exchange.calls)

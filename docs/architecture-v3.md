@@ -397,8 +397,12 @@ XAUT **+3.74R / 60% win / dd −2.64**；BTC **+2.37R / 42% win / dd −4.59**�
 
 **C1 实盘适配器**（`src/execution/guardian_adapter.py`）：把 ExitPolicy 的
 `MOVE_SL / PARTIAL_CLOSE / CLOSE` 映射到 executor 操作
-（`cancel_all → partial_close → place_oco` 等），假 client 单测覆盖；
-**刻意不接入旧 daemon**——等新执行循环就绪再做 C2。
+（`cancel_all → partial_close → place_oco` 等），假 client 单测覆盖。
+
+**C2 新执行循环**（`src/execution/loop.py`）：IDLE → PENDING → OPEN → IDLE。
+决策节奏跑 pipeline、每 tick 跑 ExitPolicy；dry-run 用 NullClient + 模拟成交；
+live 模式进场走 `submit()`（`sync_with_opinion`）、成交检测与持仓管理走真实
+client（`get_symbol_position` / OCO / 部分平仓）。旧 daemon 仍未被替换。
 
 ## 9. 待定项（defer，不影响 M1–M5）
 
