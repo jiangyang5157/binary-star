@@ -119,3 +119,15 @@ def test_fetch_history_window_is_stable(tmp_path):
     _, _, micro_a = fetch_history("XAUTUSDT", cfg=cfg, days=2, refresh=False)
     _, _, micro_b = fetch_history("XAUTUSDT", cfg=cfg, days=2, refresh=False)
     assert [c.open_time for c in micro_a] == [c.open_time for c in micro_b]
+
+
+def test_features_key_ignores_distilled_at():
+    """重建特征（distilled_at 变）不应让 read 缓存失联。"""
+    from src.backtest.llm_compare import _features_key
+    from src.pipeline.distill import FeaturePack
+
+    a = FeaturePack(symbol="X", distilled_at="2026-01-01T00:00:00",
+                    macro={}, micro={}, regime={}, derived={})
+    b = FeaturePack(symbol="X", distilled_at="2026-01-02T00:00:00",
+                    macro={}, micro={}, regime={}, derived={})
+    assert _features_key(a) == _features_key(b)

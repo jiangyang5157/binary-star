@@ -333,7 +333,9 @@ class Strategy(Protocol):
 - **Q4**：LLM 很保守——macro RANGE 51%、COILING 21%、TREND_UP 15%、TREND_DOWN 12%；micro **HOLD 89%**。对比 stub 的 IS_TREND 触发 47.7%，说明 stub 把噪声当趋势。
 - **Q5**：`storage/prod/XAUTUSDT/backtest_cache/analysis/salvaged_6a28a67495ba7e59.json`。
 
-**复现性修复**：`fetch_history` 窗口改为锚定档案最后一根（不再用 `now`），同一份档案两次调用返回一致窗口（已验证 720/2880 稳定）。
+**复现性修复**：
+- `fetch_history` 窗口改为锚定档案最后一根（不再用 `now`），同一份档案两次调用返回一致窗口（已验证 720/2880 稳定）。
+- read 缓存键改为**只哈希特征内容**（排除 `distilled_at`）：删特征缓存重建后，495 个决策点的 key 完全稳定（已验证）。
 
 **缓存已知问题**：read 缓存键含 `distilled_at`，特征重建即失效 → 建议后续改为只哈希特征内容。
 
