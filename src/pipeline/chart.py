@@ -150,6 +150,35 @@ def render_snapshots(symbol: str, raw: RawMarketData, sys_cfg: dict,
     )
 
 
+def render_text_snapshots(symbol: str, raw: RawMarketData, sys_cfg: dict,
+                          distill_cfg: dict) -> SnapshotBundle:
+    """只生成文本快照（不渲染 PNG），供回测/LLM 对比等不需要图的场景。"""
+    vp_analyzer = _build_vp_analyzer(distill_cfg)
+    summarizer = VisualContextSummarizer()
+    tf = sys_cfg["data"]["timeframes"]
+
+    def _one(candles, interval: str) -> TimeframeSnapshot:
+        df = vp_analyzer.process_klines(candles)
+        if df.empty:
+            return TimeframeSnapshot(interval, None, "")
+        atr = float(df["atr"].iloc[-1]) if "atr" in df.columns else 0.0
+        profile = vp_analyzer.calculate_profile(df)
+        nodes = vp_analyzer.find_significant_nodes(profile, atr=atr) if atr > 0 else {"hvn": [], "lvn": []}
+        current_price = float(df["close"].iloc[-1])
+        above, below = _anchors(profile, nodes, current_price, limit=5)
+        rich = {**profile, "anchors_above": above, "anchors_below": below,
+                "timestamp": str(df.index[-1])}
+        text = summarizer.generate(symbol, df, rich, [], interval, atr=atr)
+        return TimeframeSnapshot(interval, None, text)
+
+    return SnapshotBundle(
+        symbol=raw.symbol,
+        generated_at=datetime.now(timezone.utc).isoformat(),
+        macro=_one(raw.macro, tf["macro"]["interval"]),
+        micro=_one(raw.micro, tf["micro"]["interval"]),
+    )
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Step 2.5: 生成快照（图 + 文本）")
     parser.add_argument("symbol", help="如 XAUT 或 BTC")

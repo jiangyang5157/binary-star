@@ -1,0 +1,106 @@
+"""Backtest: LLM 读盘 vs stub 读盘对比（同一批决策点，结果缓存）。"""
+from __future__ import annotations
+
+try:  # 与其它 CLI 一致：加载 .env（DEEPSEEK_API_KEY）
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:  # pragma: no cover
+    pass
+
+import argparse
+import hashlib
+import json
+from dataclasses import asdict
+from typing import Dict, List, Optional
+
+from src.backtest.data import fetch_history
+from src.backtest.features import DecisionPoint, load_or_build
+from src.backtest.read import stub_read
+from src.backtest.runner import run_backtest, summarize
+from src.pipeline.chart import render_text_snapshots
+from src.pipeline.data import RawMarketData, load_system_config, symbol_root
+from src.pipeline.distill import load_distill_config
+from src.pipeline.read import MarketRead, read_market
+from src.strategies.base import load_strategies
+
+READ_CACHE_DIR = "backtest_cache/llm_reads"
+
+
+def _features_key(features) -> str:
+    return hashlib.sha256(
+        json.dumps(asdict(features), sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()[:16]
+
+
+def _cache_path(symbol: str, cfg: dict, key: str):
+    return symbol_root(symbol, cfg) / READ_CACHE_DIR / f"{key}.json"
+
+
+def build_reads(symbol: str, cfg: dict, sys_cfg: dict, macro, micro,
+                decisions: List[DecisionPoint], distill_cfg: dict,
+                refresh: bool = False) -> Dict[int, MarketRead]:
+    """为每个决策点生成/读取 LLM read，按 features 内容缓存。"""
+    reads: Dict[int, MarketRead] = {}
+    for dp in decisions:
+        key = _features_key(dp.features)
+        path = _cache_path(symbol, cfg, key)
+        if path.exists() and not refresh:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            reads[dp.timestamp] = MarketRead(
+                payload["macro"], payload["micro"], payload["reasoning"], payload.get("raw"))
+            continue
+        raw = RawMarketData(
+            symbol=symbol, collected_at="",
+            macro=[c for c in macro if c.open_time <= dp.timestamp],
+            micro=micro[: dp.index + 1],
+        )
+        bundle = render_text_snapshots(symbol, raw, sys_cfg, distill_cfg)
+        read = read_market(dp.features, bundle, sys_cfg)
+        reads[dp.timestamp] = read
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(asdict(read), ensure_ascii=False), encoding="utf-8")
+    return reads
+
+
+def compare(symbol: str, cfg: dict, macro, micro, strategies, decisions,
+            reads: Dict[int, MarketRead]):
+    stub_trades = run_backtest(symbol, macro, micro, strategies, stub_read, decisions=decisions)
+    llm_trades = run_backtest(
+        symbol, macro, micro, strategies,
+        lambda features: reads[features.micro["last"]["open_time"]],
+        decisions=decisions,
+    )
+    return summarize(stub_trades), summarize(llm_trades)
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    parser = argparse.ArgumentParser(description="LLM read vs stub read（同批决策点）")
+    parser.add_argument("symbol", help="如 XAUT")
+    parser.add_argument("--strategies", required=True, help="逗号分隔")
+    parser.add_argument("--days", type=int, default=30)
+    parser.add_argument("--stride", type=int, default=24, help="每 N 个决策点抽 1 个做 LLM 读盘")
+    parser.add_argument("--no-refresh", action="store_true", help="不用 Binance 增量补齐")
+    parser.add_argument("--refresh-reads", action="store_true", help="忽略 LLM read 缓存")
+    args = parser.parse_args(argv)
+
+    sys_cfg = load_system_config()
+    dcfg = load_distill_config()
+    names = [n.strip() for n in args.strategies.split(",") if n.strip()]
+    symbol, macro, micro = fetch_history(args.symbol, cfg=sys_cfg, days=args.days,
+                                         refresh=not args.no_refresh)
+    decisions = load_or_build(symbol, sys_cfg, macro, micro, step=4, warmup=900, distill_cfg=dcfg)
+    sample = decisions[:: args.stride]
+    print(f"{symbol}: {len(decisions)} decisions, LLM sample = {len(sample)}")
+
+    reads = build_reads(symbol, sys_cfg, sys_cfg, macro, micro, sample, dcfg,
+                        refresh=args.refresh_reads)
+    strategies = load_strategies(names)
+    stub_summary, llm_summary = compare(symbol, sys_cfg, macro, micro, strategies, sample, reads)
+
+    for label, summary in (("stub", stub_summary), ("llm ", llm_summary)):
+        print(f"{label}: orders={summary['orders']} fills={summary['fills']} "
+              f"win_rate={summary['win_rate']} avg_r={summary['avg_r']} total_r={summary['total_r']}")
+
+
+if __name__ == "__main__":
+    main()
