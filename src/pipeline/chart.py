@@ -20,23 +20,9 @@ from src.analyzer.visual_context_summarizer import VisualContextSummarizer
 from src.analyzer.volume_profile import VolumeProfileAnalyzer, VolumeProfileConfig
 from src.pipeline.data import RawMarketData, load_raw, load_system_config
 from src.pipeline.distill import load_distill_config
+from src.pipeline.models import SnapshotBundle, TimeframeSnapshot
 from src.utils.path_utils import resolve_project_root
 from src.utils.symbol_utils import resolve_symbol
-
-
-@dataclass
-class TimeframeSnapshot:
-    interval: str
-    png_path: Optional[str]
-    text: str
-
-
-@dataclass
-class SnapshotBundle:
-    symbol: str
-    generated_at: str
-    macro: TimeframeSnapshot
-    micro: TimeframeSnapshot
 
 
 def load_visual_config(path: str = "config/visual_config.yaml") -> dict:

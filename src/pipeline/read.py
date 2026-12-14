@@ -14,9 +14,9 @@ from typing import Any, Dict, Optional
 
 from src.infrastructure.ai_client import AIResponse, VisualMode, VisualPart
 from src.infrastructure.ai_factory import AIFactory
-from src.pipeline.chart import SnapshotBundle, render_snapshots
 from src.pipeline.data import load_raw, load_system_config
 from src.pipeline.distill import FeaturePack, distill, load_distill_config
+from src.pipeline.models import SnapshotBundle
 from src.utils.prompt_io import read_prompt_template
 from src.utils.path_utils import resolve_project_root
 from src.utils.symbol_utils import resolve_symbol
@@ -149,6 +149,7 @@ def main(argv: Optional[list] = None) -> None:
     raw = load_raw(symbol, sys_cfg)
     if not raw.macro and not raw.micro:
         raise SystemExit(f"没有找到 {symbol} 的原始数据，请先跑 Step 1")
+    from src.pipeline.chart import render_snapshots
     pack = distill(raw, load_distill_config(args.distill_config))
     bundle = render_snapshots(symbol, raw, sys_cfg, load_distill_config(args.distill_config))
     read = read_market(pack, bundle, sys_cfg)

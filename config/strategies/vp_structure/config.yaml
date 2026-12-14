@@ -1,0 +1,15 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# vp_structure 策略配置（只影响该策略）
+# ─────────────────────────────────────────────────────────────────────────────
+enabled: true
+
+# 订单质量门槛（策略自己的自校验）
+min_rr: 1.2                 # 盈亏比下限
+max_entry_distance_atr: 1.0 # 限价单离现价最远多少个 ATR
+structural_buffer_atr: 0.75 # 止损放在结构位外侧多少个 ATR
+min_sl_atr: 0.5             # 止损不能窄于多少个 ATR（防极窄止损刷高 RR）
+
+# 行为开关
+allow_market: true          # 是否允许追单（*_MARKET）
+skip_chaos: true            # CHAOS 行情跳过
+skip_coiling: true          # COILING 行情跳过（等突破）

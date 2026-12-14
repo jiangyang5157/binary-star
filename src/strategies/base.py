@@ -1,0 +1,97 @@
+"""策略插件契约（Step 4：热插拔策略）。
+
+每个策略 = 独立目录（`src/strategies/<name>/strategy.py` 定义 `class Strategy`）
++ 独立配置（`config/strategies/<name>/config.yaml`）。策略消费市场信息
+（`MarketContext` = 原始数据 + 蒸馏特征 + LLM 读盘），产出恰好 1 个 `Action`。
+"""
+from __future__ import annotations
+
+import importlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
+
+import yaml
+
+from src.pipeline.data import RawMarketData
+from src.pipeline.distill import FeaturePack
+from src.pipeline.read import MarketRead
+from src.utils.path_utils import resolve_project_root
+
+LONG = "LONG"
+SHORT = "SHORT"
+
+
+@dataclass
+class MarketContext:
+    """策略输入：同一份市场信息，所有策略共享。"""
+
+    symbol: str
+    raw: RawMarketData
+    features: FeaturePack
+    read: MarketRead
+
+
+@dataclass
+class OrderPlan:
+    direction: str      # "LONG" | "SHORT"
+    kind: str           # "limit" | "market"
+    entry: float
+    tp: float
+    sl: float
+
+    @property
+    def rr(self) -> float:
+        risk = abs(self.entry - self.sl)
+        return abs(self.tp - self.entry) / risk if risk > 0 else 0.0
+
+
+@dataclass
+class Action:
+    """策略输出：一个订单方案，或 HOLD。"""
+
+    strategy_id: str
+    direction: Optional[str] = None
+    order: Optional[OrderPlan] = None
+    meta: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def is_hold(self) -> bool:
+        return self.order is None or self.direction is None
+
+    @staticmethod
+    def hold(strategy_id: str, reason: str = "") -> "Action":
+        return Action(strategy_id=strategy_id, meta={"reason": reason})
+
+
+@runtime_checkable
+class Strategy(Protocol):
+    id: str
+    def evaluate(self, ctx: MarketContext) -> Action: ...
+
+
+def _strategy_dir(name: str) -> Path:
+    return Path(resolve_project_root()) / "config" / "strategies" / name
+
+
+def load_strategy_config(name: str) -> dict:
+    path = _strategy_dir(name) / "config.yaml"
+    if not path.exists():
+        raise FileNotFoundError(f"策略 {name} 缺少配置: {path}")
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def load_strategy(name: str) -> Strategy:
+    cfg = load_strategy_config(name)
+    if cfg.get("enabled", True) is False:
+        raise ValueError(f"策略 {name} 已被配置禁用")
+    module = importlib.import_module(f"src.strategies.{name}.strategy")
+    cls = getattr(module, "Strategy")
+    return cls(cfg)
+
+
+def load_strategies(names: List[str]) -> List[Strategy]:
+    if not names:
+        raise ValueError("至少需要启用一个策略（--strategies）")
+    return [load_strategy(n) for n in names]

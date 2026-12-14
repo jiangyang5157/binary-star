@@ -1,6 +1,6 @@
 """Step 3 LLM 读盘单元测试（假 client，不碰网络）。"""
 from src.infrastructure.ai_client import AIResponse, VisualMode
-from src.pipeline.chart import SnapshotBundle, TimeframeSnapshot
+from src.pipeline.models import SnapshotBundle, TimeframeSnapshot
 from src.pipeline.distill import FeaturePack
 from src.pipeline.read import build_prompt, parse_read, read_market
 
