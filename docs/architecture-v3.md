@@ -46,9 +46,10 @@
 - 目的：把高价值特征"备足"，后续策略插件直接取用，无需改上游。
 - 边界：**不加载任何策略**。
 
-### Step 2.5：快照渲染（策略无关，放这里是因为它依赖 VP）
+### Step 2.5：快照渲染（策略无关 = 市场信息的可视化）
 
-- **snapshot 图片 + 文本快照**依赖 Step 2 的 VP（POC/VAH/VAL/HVN/LVN），故放在 Step 2 之后、Step 3 之前渲染；
+- 蒸馏数据 (`FeaturePack.structure`) 里**已经含 VP 值**（POC/VAH/VAL/HVN/LVN），snapshot 直接用这些值 + M1 K 线渲染，**不重算 VP**；
+- 它是"市场信息"的可视化呈现（给 LLM 看），不是新增数据依赖；
 - 复用现有高价值逻辑：`ChartGenerator` + `visual_config.yaml`（owner 在绘图上投入大量 style/计算，直接拿）。
 
 ### Step 3：通用宏微观 LLM 观测与分析（策略无关）
@@ -65,6 +66,7 @@
 - 动态加载 1 个或多个启用策略。
 - 每个策略 = **专属 Python 逻辑 + 专属配置**。
 - 策略输入：Step 3 读盘 + Step 2 特征包 + Step 1 基础数据。
+- **注意命名区分**：`FeaturePack.structure` 里的 "VP 结构（POC/VAH/VAL/HVN/LVN）" 是 **市场特征**（Step 2）；而 "VP 策略" 是 **Step 4 的一个插件**，消费市场信息、可能只取部分特征或额外计算，最终产出订单。两者不是同一个东西。
 - 策略内部走 `switch/when` 分支，独立计算 `entry/TP/SL/RR`，并运行**自己的风控/校验**。
 - 输出契约：**1 策略 → 1 个 Action**（完整订单方案 或 `HOLD`）。N 策略 → N 个 Action。
 - 首个里程碑：先落地 **1 个 VP 结构策略** 验证闭环。
