@@ -7,7 +7,7 @@ from typing import Any, Callable, Dict, List, Optional
 from src.backtest.simulator import TradeResult, simulate_order
 from src.pipeline.arbitrate import arbitrate
 from src.backtest.features import DecisionPoint, build_decisions
-from src.pipeline.data import Candle
+from src.pipeline.data import Candle, RawMarketData
 from src.pipeline.distill import FeaturePack, load_distill_config
 from src.strategies.base import Action, MarketContext
 
@@ -44,7 +44,13 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
     for dp in decisions:
         features = dp.features
         read = read_fn(features)
-        ctx = MarketContext(symbol=symbol, raw=None, features=features, read=read)
+        # 给策略提供决策点的原始 K 线（range-quality 等结构判断需要）
+        raw = RawMarketData(
+            symbol=symbol, collected_at="",
+            macro=[c for c in macro_candles if c.open_time <= dp.timestamp],
+            micro=micro_candles[: dp.index + 1],
+        )
+        ctx = MarketContext(symbol=symbol, raw=raw, features=features, read=read)
 
         actions: List[Action] = []
         for strategy in strategies:

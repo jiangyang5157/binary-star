@@ -45,11 +45,15 @@ Mapping: 做多/做空 = `*_LIMIT` (passive, limit); 追多/追空 = `*_MARKET` 
 3. Never invent prices, levels, entries, TP or SL — you only classify the state and the stance.
 4. `reasoning` is human-readable: 2-4 sentences explaining the read (what structure / flow / volatility say).
 5. Output ONLY the JSON object, no markdown fences, no extra text.
+6. `macro_confidence` states how certain you are about the macro label:
+   `high` = clear structure, `medium` = mostly clear, `low` = ambiguous/conflicting.
+   Use `low` rather than forcing a wrong category — but still pick the best label.
 
 # OUTPUT (JSON)
 
 {
   "macro": "<one of TREND_UP|TREND_DOWN|RANGE|COILING|CHAOS>",
+  "macro_confidence": "<one of high|medium|low>",
   "micro": "<one of HOLD|LONG_LIMIT|SHORT_LIMIT|LONG_MARKET|SHORT_MARKET>",
   "reasoning": "<2-4 sentences>"
 }

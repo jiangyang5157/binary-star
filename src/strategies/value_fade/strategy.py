@@ -25,6 +25,9 @@ class Strategy:
         self.allowed_macro = list(self.cfg.get("allowed_macro") or ["RANGE"])
         self.edge_zone_atr = float(self.cfg.get("edge_zone_atr", 0.5))
         self.require_rejection = bool(self.cfg.get("require_rejection", True))
+        self.min_va_atr = float(self.cfg.get("min_va_atr", 2.0))
+        self.quality_lookback_bars = int(self.cfg.get("quality_lookback_bars", 32))
+        self.quality_tolerance_atr = float(self.cfg.get("quality_tolerance_atr", 0.25))
 
     def evaluate(self, ctx: MarketContext) -> Action:
         # 结构驱动：macro=RANGE 定域，价格靠近价值区边缘时反向挂限价单。
@@ -41,9 +44,21 @@ class Strategy:
         atr = float((macro.get("indicators") or {}).get("atr") or 0.0)
         if atr <= 0:
             return Action.hold(self.id, "no ATR")
+        if read.macro_confidence == "low":
+            return Action.hold(self.id, "low-confidence macro read")
         price = float(((ctx.features.micro or {}).get("last") or {}).get("close") or 0.0)
         if not (val < price < vah):
             return Action.hold(self.id, "price outside value area (range broken)")
+
+        # 区间质量：VA 太窄 / 最近被破 -> 不可 fade
+        if (vah - val) < self.min_va_atr * atr:
+            return Action.hold(self.id, "value area too narrow to fade")
+        if ctx.raw is not None:
+            bars = (ctx.raw.micro or [])[-self.quality_lookback_bars:]
+            if bars:
+                tol = self.quality_tolerance_atr * atr
+                if max(b.high for b in bars) > vah + tol or min(b.low for b in bars) < val - tol:
+                    return Action.hold(self.id, "value area broken recently (not fadeable)")
 
         edge_zone = self.edge_zone_atr * atr
         buffer = self.structural_buffer_atr * atr

@@ -33,6 +33,7 @@ class MarketRead:
     micro: str
     reasoning: str
     raw: Optional[Dict[str, Any]] = None
+    macro_confidence: Optional[str] = None   # high|medium|low（旧 reads 缺失时为 None）
 
 
 def _feature_context(pack: FeaturePack) -> Dict[str, Any]:
@@ -92,7 +93,11 @@ def parse_read(text: str) -> MarketRead:
         macro = "RANGE"
     if micro not in MICRO_VALUES:
         micro = "HOLD"
-    return MarketRead(macro, micro, reasoning or "（无理由）", raw=payload)
+    conf = str(payload.get("macro_confidence", "") or "").strip().lower()
+    if conf not in ("high", "medium", "low"):
+        conf = None
+    return MarketRead(macro, micro, reasoning or "（无理由）", raw=payload,
+                      macro_confidence=conf)
 
 
 def _build_client(sys_cfg: dict):

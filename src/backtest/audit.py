@@ -39,7 +39,8 @@ def load_reads(symbol: str, cfg: dict, decisions: List[DecisionPoint]) -> Dict[i
         if path.exists():
             payload = json.loads(path.read_text(encoding="utf-8"))
             reads[dp.timestamp] = MarketRead(
-                payload["macro"], payload["micro"], payload["reasoning"], payload.get("raw"))
+                payload["macro"], payload["micro"], payload["reasoning"], payload.get("raw"),
+                payload.get("macro_confidence"))
     return reads
 
 
