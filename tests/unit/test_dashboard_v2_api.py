@@ -101,48 +101,11 @@ def test_decisions_page_renders():
     assert 'id="d-body"' in resp.text
 
 
-def test_decision_detail_rejects_bad_filename():
+def test_decision_detail_rejects_unknown_run():
     c = _client()
     assert c.get("/api/decisions/../etc/passwd").status_code in (400, 404)
-    assert c.get("/api/decisions/foo.txt").status_code == 400
+    assert c.get("/api/decisions/foo.txt").status_code == 404
     assert c.get("/api/decisions/missing.json").status_code == 404
-
-
-def test_decision_detail_trace(tmp_path):
-    sessions = tmp_path / "sessions"
-    sessions.mkdir()
-    payload = {
-        "observation": {
-            "symbol": "TESTUSDT",
-            "observed_at": "2026-12-13T00:00:00Z",
-            "quantitative_metrics": {
-                "price_dynamics": {"current_price": 100.0, "atr_macro": 2.0},
-                "volume_profile": {"poc": 98.0, "vah": 104.0, "val": 96.0},
-            },
-            "visual_context": {},
-        },
-        "final_decision": {
-            "opinion": "BULLISH",
-            "confidence_score": 72,
-            "tactical_parameters": {"entry": 100.0, "take_profit": 120.0, "stop_loss": 90.0},
-        },
-        "pipeline": {
-            "classifier": {"direction": "BULLISH", "template": "pullback"},
-            "veto": {"level": "PASS", "layer": None, "invalidations": []},
-            "math_check": {"status": "VERIFIED"},
-        },
-    }
-    (sessions / "s.json").write_text(json.dumps(payload), encoding="utf-8")
-
-    r = _client().get("/api/decisions/s.json", params={"data_root": str(tmp_path)})
-    assert r.status_code == 200
-    data = r.json()
-    assert data["verdict"] == "TRADED"
-    assert data["tactical"]["rr"] == 2.0
-    steps = {s["step"]: s["status"] for s in data["trace"]}
-    assert steps["Geometry"] == "ok"
-    assert steps["Veto chain"] == "ok"
-    assert steps["Math check"] == "ok"
 
 
 def test_performance_page_renders():

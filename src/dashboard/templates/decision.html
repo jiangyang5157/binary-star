@@ -12,24 +12,17 @@
 
   <section class="card" id="d-header"><div class="empty">Loading…</div></section>
 
-  <div class="grid grid-4" id="d-tactical" style="margin-top:16px"></div>
+  <div class="section-head"><h2>Read</h2><span class="hint">macro / micro / confidence / reasoning</span></div>
+  <section class="card"><div id="d-read"></div></section>
 
-  <div class="section-head"><h2>Pipeline trace</h2><span class="hint">Observer → Classifier → Geometry → Veto → Math → Confidence → Executor</span></div>
-  <section class="card"><div class="pipe" id="d-trace"><div class="empty">Loading…</div></div></section>
+  <div class="section-head"><h2>Strategies</h2><span class="hint">每个策略的 Action</span></div>
+  <section class="card"><div id="d-actions"></div></section>
 
-  <div class="section-head"><h2>Charts</h2><span class="hint">决策时的 K 线快照</span></div>
+  <div class="section-head"><h2>Chosen</h2><span class="hint">仲裁结果</span></div>
+  <section class="card"><div id="d-chosen"></div></section>
+
+  <div class="section-head"><h2>Snapshots</h2><span class="hint">决策时的 K 线快照</span></div>
   <div class="grid grid-2" id="d-charts"></div>
-
-  <div class="section-head"><h2>Context</h2><span class="hint">观察数据（价格 / 结构 / 体制 / 情绪）</span></div>
-  <section class="card"><div class="kv-grid" id="d-context"></div></section>
-
-  <div class="section-head"><h2>Raw JSON</h2><span class="hint">原始记录（默认折叠）</span></div>
-  <section class="card">
-    <details>
-      <summary class="small muted" style="cursor:pointer">展开原始 JSON</summary>
-      <pre class="raw" id="d-raw"></pre>
-    </details>
-  </section>
 </div>
 {% endblock %}
 
