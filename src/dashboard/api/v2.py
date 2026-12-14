@@ -210,28 +210,65 @@ def _session_summary(path: Path) -> dict[str, Any] | None:
     }
 
 
+def _run_rows() -> list[dict[str, Any]]:
+    """所有标的的 run 历史（新架构），按时间倒序。"""
+    from src.pipeline.symbol_config import all_symbols
+    from src.utils.path_utils import resolve_project_root
+
+    storage = Path(resolve_project_root()) / "storage" / "prod"
+    rows: list[dict[str, Any]] = []
+    for sym in all_symbols():
+        runs_dir = storage / sym / "runs"
+        if not runs_dir.is_dir():
+            continue
+        for run in sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True):
+            dec = _read_json(run / "decision.json")
+            if dec:
+                rows.append({"symbol": sym, "run_id": run.name, "decision": dec})
+    rows.sort(key=lambda r: str(r["decision"].get("generated_at") or ""), reverse=True)
+    return rows
+
+
+def _run_summary(row: dict[str, Any]) -> dict[str, Any]:
+    dec = row["decision"]
+    read = dec.get("read") or {}
+    chosen = dec.get("chosen")
+    order = (chosen or {}).get("order") or {}
+    micro = str(read.get("micro") or "").upper()
+    opinion = ("BULLISH" if micro.startswith("LONG")
+               else "BEARISH" if micro.startswith("SHORT") else "NEUTRAL")
+    verdict = "TRADED" if chosen else ("NEUTRAL" if opinion == "NEUTRAL" else "NO_ENTRY")
+    return {
+        "filename": row["run_id"],
+        "symbol": row["symbol"],
+        "observed_at": dec.get("generated_at"),
+        "opinion": opinion,
+        "confidence": None,
+        "entry": order.get("entry"),
+        "take_profit": order.get("tp"),
+        "stop_loss": order.get("sl"),
+        "rr": order.get("rr"),
+        "verdict": verdict,
+        "template": (chosen or {}).get("strategy_id") or (read.get("macro") or ""),
+    }
+
+
 @router.get("/sessions")
 def sessions(
     data_root: str = Query(""),
     limit: int = Query(10, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
-    """Most recent decisions (metadata only, newest first), paginated."""
-    root = _resolve_data_root(data_root)
-    directory = Path(root) / "sessions"
-    all_files = sorted(
-        (p for p in directory.glob("*.json") if p.is_file()),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
-    page = all_files[offset:offset + limit]
-    items = [item for item in (_session_summary(p) for p in page) if item]
+    """最近决策（新架构 run 历史），分页。"""
+    rows = _run_rows()
+    total = len(rows)
+    page = rows[offset:offset + limit]
     return {
-        "sessions": items,
-        "total": len(all_files),
+        "sessions": [_run_summary(r) for r in page],
+        "total": total,
         "offset": offset,
         "limit": limit,
-        "has_more": offset + limit < len(all_files),
+        "has_more": offset + limit < total,
     }
 
 
@@ -240,24 +277,20 @@ def pulse_history(
     data_root: str = Query(""),
     limit: int = Query(60, ge=1, le=200),
 ) -> dict[str, Any]:
-    """Recent confluence scores per symbol (for sparklines)."""
-    root = _resolve_data_root(data_root)
-    history = _read_json(Path(root) / ".sniper_pulse_history.json") or []
-    if not isinstance(history, list):
-        history = []
-
+    """决策历史序列（按 symbol），供 Live 页 sparkline。"""
+    rows = _run_rows()[:limit]
     series: dict[str, list[dict[str, Any]]] = {}
-    for entry in history[-limit:]:
-        at = entry.get("at")
-        for name, s in (entry.get("symbols") or {}).items():
-            series.setdefault(name, []).append(
-                {
-                    "at": at,
-                    "confluence_score": s.get("confluence_score"),
-                    "threshold": s.get("threshold"),
-                    "direction": s.get("direction"),
-                }
-            )
+    for row in reversed(rows):   # chronological
+        dec = row["decision"]
+        read = dec.get("read") or {}
+        chosen = dec.get("chosen")
+        micro = str(read.get("micro") or "")
+        series.setdefault(row["symbol"], []).append({
+            "at": dec.get("generated_at"),
+            "confluence_score": (chosen or {}).get("order", {}).get("rr"),
+            "threshold": None,
+            "direction": micro,
+        })
     return {"series": series}
 
 

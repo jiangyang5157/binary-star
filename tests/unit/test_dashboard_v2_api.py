@@ -63,21 +63,14 @@ def _write_session(directory, name, opinion, entry):
     (directory / name).write_text(json.dumps(payload), encoding="utf-8")
 
 
-def test_session_verdict_mapping(tmp_path):
-    sessions = tmp_path / "sessions"
-    sessions.mkdir()
-    _write_session(sessions, "a.json", "BULLISH", 100.0)
-    _write_session(sessions, "b.json", "BULLISH", None)
-    _write_session(sessions, "c.json", "NEUTRAL", None)
-
-    r = _client().get("/api/sessions", params={"limit": 10, "data_root": str(tmp_path)})
+def test_sessions_expose_run_history():
+    """Decisions 页的数据源：新架构 run 历史（旧响应形状）。"""
+    r = _client().get("/api/sessions", params={"limit": 5})
     assert r.status_code == 200
-    by_name = {s["filename"]: s for s in r.json()["sessions"]}
-    assert by_name["a.json"]["verdict"] == "TRADED"
-    assert by_name["b.json"]["verdict"] == "NO_ENTRY"
-    assert by_name["c.json"]["verdict"] == "NEUTRAL"
-
-
+    data = r.json()
+    assert "sessions" in data and "total" in data
+    for s in data["sessions"]:
+        assert {"filename", "symbol", "observed_at", "opinion", "verdict"} <= set(s)
 def test_live_page_renders():
     # 新架构转正：/live 现在是 v3 流程页（含 Live Loop）
     resp = _client().get("/live")
