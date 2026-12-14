@@ -234,6 +234,13 @@ class ExecutionLoop:
 
     def _event(self, price: float, name: str, detail: dict) -> None:
         self.events.append(LoopEvent(self.ticks, price, name, detail))
+        try:
+            from src.utils.run_log import log_event
+            fields: dict = {"symbol": self.symbol, "tick": self.ticks, "px": price}
+            fields.update(detail or {})
+            log_event("live", name, **fields)
+        except Exception:  # noqa: BLE001 - logging must never break the loop
+            pass
 
 
 def _latest_price(symbol: str, cfg: dict, client) -> float:

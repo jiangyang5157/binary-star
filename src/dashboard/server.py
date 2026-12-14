@@ -282,6 +282,11 @@ def performance_view():
     return render_template("performance.html")
 
 
+@app.get("/logs", response_class=HTMLResponse, summary="Logs", tags=["Pages"])
+def logs_view():
+    return render_template("logs.html")
+
+
 @app.get("/tools", response_class=HTMLResponse, summary="Tools", tags=["Pages"])
 def tools_view():
     return render_template("tools.html")
@@ -323,6 +328,13 @@ def main():
     os.environ["BINARY_STAR_DATA_ROOT"] = str(data_root)
 
     print(f"Dashboard: data_root = {data_root}  ({data_root_path.resolve()})")
+    try:
+        from src.utils.run_log import log_event
+        from src.utils.versioning import get_git_commit, get_project_version
+        log_event("server", "start", version=get_project_version(), commit=get_git_commit(),
+                  data_root=str(data_root), port=args.port)
+    except Exception:  # noqa: BLE001
+        pass
     print(f"Dashboard: http://{args.host}:{args.port}")
     # ``timeout_graceful_shutdown`` is required because an open SSE connection
     # (/api/stream) never ends on its own: without it uvicorn waits for the

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Logs — BinaryStar{% endblock %}
+
+{% block content %}
+
+<div class="section-head"><h2>Logs</h2><span class="hint">运行日志（data/prod/logs/app.jsonl）· 每 3s 刷新</span></div>
+
+<section class="card" id="log-summary"><div class="empty">Loading…</div></section>
+
+<section class="card" style="padding:0;overflow:hidden;margin-top:16px">
+  <div class="filters-bar">
+    <div class="filters">
+      <div class="field tight"><span class="lbl">Component</span>
+        <select class="input" id="l-component">
+          <option value="">全部</option>
+          <option>live</option><option>llm</option><option>job</option><option>server</option>
+        </select></div>
+      <div class="field tight"><span class="lbl">Symbol</span>
+        <select class="input" id="l-symbol"><option value="">全部</option></select></div>
+      <div class="field tight"><span class="lbl">Rows</span>
+        <select class="input" id="l-limit">
+          <option value="100">100</option><option value="200" selected>200</option><option value="500">500</option>
+        </select></div>
+      <div class="field tight"><span class="lbl">&nbsp;</span>
+        <button class="btn" id="l-refresh">↻ Refresh</button></div>
+    </div>
+  </div>
+  <table class="table">
+    <thead><tr><th>Time</th><th>Component</th><th>Event</th><th>Details</th></tr></thead>
+    <tbody id="l-body"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+  </table>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="/static/logs.js"></script>{% endblock %}

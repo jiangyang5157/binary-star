@@ -101,6 +101,9 @@ class LiveRunner:
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, name=f"live-{self.symbol}", daemon=True)
             self._thread.start()
+            from src.utils.run_log import log_event
+            log_event("live", "start", symbol=self.symbol, strategies=self.strategies,
+                      dry_run=self.dry_run, cap=self.cap_usdt, risk=self.risk_usdt)
         return self.status()
 
     def stop(self) -> dict:
@@ -109,6 +112,8 @@ class LiveRunner:
             thread = self._thread
         if thread:
             thread.join(timeout=35)
+        from src.utils.run_log import log_event
+        log_event("live", "stop", symbol=self.symbol)
         return self.status()
 
     @property
@@ -127,6 +132,11 @@ class LiveRunner:
                 self._persist(last_price)
             except Exception as exc:  # noqa: BLE001 - keep the thread alive
                 self._persist(last_price, error=str(exc))
+                try:
+                    from src.utils.run_log import log_event
+                    log_event("live", "error", symbol=self.symbol, error=str(exc)[:300])
+                except Exception:  # noqa: BLE001
+                    pass
             self._stop.wait(self.interval_seconds)
         self._persist(last_price, running=False)
 

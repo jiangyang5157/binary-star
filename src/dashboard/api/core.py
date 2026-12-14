@@ -107,6 +107,19 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
     }
 
 
+@router.get("/logs")
+def logs(component: str = Query(""), symbol: str = Query(""),
+         limit: int = Query(200, ge=1, le=2000)) -> dict[str, Any]:
+    """运行日志（data/prod/logs/app.jsonl 的 tail，新的在前）+ 健康摘要。"""
+    from src.utils.run_log import log_summary, read_logs
+
+    return {
+        "logs": read_logs(component or None, symbol or None, limit),
+        "summary": log_summary(),
+        "components": ["live", "llm", "job", "server"],
+    }
+
+
 @router.get("/gate")
 def gate(data_root: str = Query("")) -> dict[str, Any]:
     """新架构：每个 symbol 的最新决策 + 持仓（Overview gate board 形状）。"""
@@ -308,6 +321,14 @@ def _drain_audit(proc) -> None:
                 _AUDIT_PROC["output"] += line
     except Exception:
         pass
+    finally:
+        try:
+            rc = proc.wait()
+            from src.utils.run_log import log_event
+            log_event("job", "done", kind="audit", symbol=_AUDIT_PROC.get("symbol"),
+                      returncode=rc)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 @router.post("/audits/run")
@@ -340,6 +361,8 @@ def start_audit(symbol: str = Query(""),
         _AUDIT_PROC.update({"proc": proc, "symbol": sym, "strategies": strategies,
                             "started_at": _now_iso(), "output": "", "returncode": None})
         threading.Thread(target=_drain_audit, args=(proc,), daemon=True, name="audit-drain").start()
+        from src.utils.run_log import log_event
+        log_event("job", "start", kind="audit", symbol=sym, strategies=strategies)
     return {"started": True, "symbol": sym, "strategies": strategies}
 
 
@@ -418,6 +441,14 @@ def _drain_job(proc) -> None:
                 _JOB["output"] += line
     except Exception:
         pass
+    finally:
+        try:
+            rc = proc.wait()
+            from src.utils.run_log import log_event
+            log_event("job", "done", kind=_JOB.get("kind"), symbol=_JOB.get("symbol"),
+                      returncode=rc)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
@@ -458,6 +489,8 @@ def start_job(kind: str = Query(...), symbol: str = Query(""),
         _JOB.update({"proc": proc, "kind": kind, "cmd": " ".join(cmd),
                      "started_at": _now_iso(), "output": "", "returncode": None})
         threading.Thread(target=_drain_job, args=(proc,), daemon=True, name=f"job-{kind}").start()
+        from src.utils.run_log import log_event
+        log_event("job", "start", kind=kind, symbol=sym, strategy=strategy)
     return {"started": True, "kind": kind, "symbol": sym, "strategy": strategy}
 
 

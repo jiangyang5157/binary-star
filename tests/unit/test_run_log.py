@@ -1,0 +1,37 @@
+"""运行日志（run_log）：JSONL 追加 / tail 读取 / 摘要。"""
+from src.utils import run_log
+
+
+def test_log_event_and_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_log, "logs_dir", lambda: tmp_path)
+    run_log.log_event("live", "start", symbol="XAUTUSDT", dry_run=True)
+    run_log.log_event("llm", "call", symbol="XAUTUSDT", model="deepseek-flash",
+                      elapsed_ms=120, macro="RANGE", micro="HOLD")
+    logs = run_log.read_logs(limit=10)
+    assert logs[0]["component"] == "llm" and logs[0]["event"] == "call"
+    assert logs[1]["event"] == "start"
+    assert len(run_log.read_logs(component="live")) == 1
+    assert len(run_log.read_logs(symbol="XAUTUSDT")) == 2
+    assert run_log.read_logs(symbol="BTCUSDT") == []
+
+    summary = run_log.log_summary()
+    assert summary["last"]["live"]["event"] == "start"
+    assert summary["last"]["llm"]["macro"] == "RANGE"
+    assert summary["errors"] == 0
+
+
+def test_log_summary_counts_errors(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_log, "logs_dir", lambda: tmp_path)
+    run_log.log_event("live", "error", symbol="XAUTUSDT", error="boom")
+    run_log.log_event("llm", "call", symbol="XAUTUSDT", macro="RANGE", micro="HOLD")
+    summary = run_log.log_summary()
+    assert summary["errors"] == 1
+    assert summary["error_samples"][0]["event"] == "error"
+
+
+def test_logs_endpoint_shape():
+    from fastapi.testclient import TestClient
+    import src.dashboard.server as S
+
+    data = TestClient(S.app).get("/api/logs?limit=5").json()
+    assert "logs" in data and "summary" in data and "components" in data

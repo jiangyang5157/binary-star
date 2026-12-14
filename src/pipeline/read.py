@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -148,6 +149,9 @@ def read_market(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
                     label=tf.interval,
                 ))
 
+    from src.utils.run_log import log_event
+
+    t0 = time.monotonic()
     client.begin_session(system_instruction=None, visual_parts=visual_parts, model=model)
     try:
         response = client.generate_content(
@@ -156,10 +160,19 @@ def read_market(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
             temperature=0.3,
             response_json=True,   # API 强制 JSON 输出（DeepSeek response_format=json_object）
         )
+    except Exception as exc:
+        log_event("llm", "error", symbol=pack.symbol, model=model,
+                  elapsed_ms=int((time.monotonic() - t0) * 1000), error=str(exc)[:300])
+        raise
     finally:
         client.end_session()
 
-    return parse_read(response.text if isinstance(response, AIResponse) else str(response))
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+    read = parse_read(response.text if isinstance(response, AIResponse) else str(response))
+    log_event("llm", "call", symbol=pack.symbol, model=model, elapsed_ms=elapsed_ms,
+              macro=read.macro, micro=read.micro,
+              fallback=("无法解析" in (read.reasoning or "") or "不是对象" in (read.reasoning or "")))
+    return read
 
 
 def main(argv: Optional[list] = None) -> None:
