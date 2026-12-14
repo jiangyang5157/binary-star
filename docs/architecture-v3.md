@@ -300,6 +300,23 @@ class Strategy(Protocol):
 **待办**：重新校准 `trend_intensity_threshold`（~0.35-0.4）与 `trend_intensity_strong`（~0.55），
 或加大 `trend_lookback`；改 `distill.yaml` 会失效特征缓存（8s 重建，可接受）。
 
+## 8.6 全量 LLM 读盘分析计划（执行中）
+
+目标：用 495 个决策点的真实 LLM 读盘回答下列问题，并沉淀可复用 dataset。
+
+| # | 问题 | 方法 |
+|---|---|---|
+| Q1 | stub 是否瓶颈？ | 同批决策点 stub vs LLM 各回测一遍，对比 R/胜率/成交数 |
+| Q2 | 分歧时谁更好？ | macro 分歧的决策点上，比较 stub/LLM 各自成交 R |
+| Q3 | 按 regime 拆分 | 按 macro 分组看 R，定位哪种行情亏 |
+| Q4 | LLM 是否过度保守 | LLM 读盘分布（RANGE/HOLD 占比） |
+| Q5 | 沉淀 dataset | features + stub/llm read + trade 落盘，供后续策略变体零 LLM 成本回测 |
+
+产物：`backtest_cache/llm_reads/<feature_hash>.json`（单点读盘）、
+`backtest_cache/analysis/<run_id>/report.json`（Q1-Q5 + 逐点 rows）。
+
+**缓存已知问题**：read 缓存键含 `distilled_at`，特征重建即失效 → 跑完后应改为只哈希内容。
+
 ## 9. 待定项（defer，不影响 M1–M5）
 
 - 4h 周期、非 USDT 交易对、非 Binance 数据源；

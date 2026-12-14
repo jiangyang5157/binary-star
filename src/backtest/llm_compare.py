@@ -20,7 +20,7 @@ from src.backtest.runner import run_backtest, summarize
 from src.pipeline.chart import render_text_snapshots
 from src.pipeline.data import RawMarketData, load_system_config, symbol_root
 from src.pipeline.distill import load_distill_config
-from src.pipeline.read import MarketRead, read_market
+from src.pipeline.read import MarketRead, _build_client, read_market
 from src.strategies.base import load_strategies
 
 READ_CACHE_DIR = "backtest_cache/llm_reads"
@@ -39,26 +39,35 @@ def _cache_path(symbol: str, cfg: dict, key: str):
 def build_reads(symbol: str, cfg: dict, sys_cfg: dict, macro, micro,
                 decisions: List[DecisionPoint], distill_cfg: dict,
                 refresh: bool = False) -> Dict[int, MarketRead]:
-    """为每个决策点生成/读取 LLM read，按 features 内容缓存。"""
+    """为每个决策点生成/读取 LLM read，按 features 内容缓存（可续跑）。"""
     reads: Dict[int, MarketRead] = {}
-    for dp in decisions:
+    client = _build_client(sys_cfg)          # 单 client 复用，避免 495 个连接
+    total, cached, failed = len(decisions), 0, 0
+    for idx, dp in enumerate(decisions):
         key = _features_key(dp.features)
         path = _cache_path(symbol, cfg, key)
         if path.exists() and not refresh:
             payload = json.loads(path.read_text(encoding="utf-8"))
             reads[dp.timestamp] = MarketRead(
                 payload["macro"], payload["micro"], payload["reasoning"], payload.get("raw"))
+            cached += 1
             continue
-        raw = RawMarketData(
-            symbol=symbol, collected_at="",
-            macro=[c for c in macro if c.open_time <= dp.timestamp],
-            micro=micro[: dp.index + 1],
-        )
-        bundle = render_text_snapshots(symbol, raw, sys_cfg, distill_cfg)
-        read = read_market(dp.features, bundle, sys_cfg)
-        reads[dp.timestamp] = read
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(asdict(read), ensure_ascii=False), encoding="utf-8")
+        try:
+            raw = RawMarketData(
+                symbol=symbol, collected_at="",
+                macro=[c for c in macro if c.open_time <= dp.timestamp],
+                micro=micro[: dp.index + 1],
+            )
+            bundle = render_text_snapshots(symbol, raw, sys_cfg, distill_cfg)
+            read = read_market(dp.features, bundle, sys_cfg, client=client)
+            reads[dp.timestamp] = read
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(asdict(read), ensure_ascii=False), encoding="utf-8")
+        except Exception as exc:            # 单点失败不中断；未缓存的下次补
+            failed += 1
+            print(f"[{idx + 1}/{total}] FAILED: {exc}", flush=True)
+        if (idx + 1) % 10 == 0 or idx + 1 == total:
+            print(f"[{idx + 1}/{total}] cached={cached} failed={failed}", flush=True)
     return reads
 
 
