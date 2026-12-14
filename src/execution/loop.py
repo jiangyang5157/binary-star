@@ -216,7 +216,10 @@ class ExecutionLoop:
             self._event(price, "partial", {"qty": res.partial_qty, "price": res.partial_price})
         if res.exited:
             record = self._trade_record(pos, res, qty_before)
-            self._event(price, "exit", {"reason": res.exit_reason, "price": res.exit_price})
+            self._event(price, "exit", {
+                "reason": res.exit_reason, "price": res.exit_price,
+                "pnl_r": (record or {}).get("pnl_r"), "qty": (record or {}).get("qty"),
+            })
             self.position = None
             self.guardian = None
             if record is not None and self.on_trade is not None:

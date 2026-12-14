@@ -35,3 +35,23 @@ def test_logs_endpoint_shape():
 
     data = TestClient(S.app).get("/api/logs?limit=5").json()
     assert "logs" in data and "summary" in data and "components" in data
+
+
+def test_log_levels_and_summary_stats(tmp_path, monkeypatch):
+    """level 自动推断（error / warn / info）；summary 给出 counts 与 LLM 延迟统计。"""
+    monkeypatch.setattr(run_log, "logs_dir", lambda: tmp_path)
+    run_log.log_event("llm", "call", symbol="XAUTUSDT", model="deepseek-flash",
+                      elapsed_ms=5000, macro="RANGE", micro="HOLD")
+    run_log.log_event("llm", "call", symbol="XAUTUSDT", model="deepseek-flash",
+                      elapsed_ms=7000, macro="RANGE", micro="HOLD")
+    run_log.log_event("live", "entry_timeout", symbol="XAUTUSDT", entry=100.0)
+    run_log.log_event("live", "error", symbol="XAUTUSDT", error="boom")
+    run_log.log_event("job", "done", kind="audit", symbol="XAUTUSDT", returncode=0, elapsed_ms=1200)
+    run_log.log_event("job", "done", kind="audit", symbol="XAUTUSDT", returncode=1, elapsed_ms=900)
+
+    assert len(run_log.read_logs(level="error")) == 2       # live/error + job rc=1
+    assert len(run_log.read_logs(level="warn")) == 1        # entry_timeout
+    s = run_log.log_summary()
+    assert s["llm"]["calls"] == 2 and s["llm"]["avg_ms"] == 6000 and s["llm"]["max_ms"] == 7000
+    assert s["errors"] == 2 and s["warnings"] == 1
+    assert s["counts"]["live"] == 2 and s["counts"]["llm"] == 2

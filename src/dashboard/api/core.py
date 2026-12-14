@@ -111,12 +111,18 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
 def logs(component: str = Query(""), symbol: str = Query(""),
          limit: int = Query(200, ge=1, le=2000)) -> dict[str, Any]:
     """运行日志（data/prod/logs/app.jsonl 的 tail，新的在前）+ 健康摘要。"""
-    from src.utils.run_log import log_summary, read_logs
+    from src.execution.live_runner import get_runners
+    from src.utils.run_log import COMPONENTS, log_summary, read_logs
 
+    runners = get_runners()
     return {
-        "logs": read_logs(component or None, symbol or None, limit),
+        "logs": read_logs(component=component or None, symbol=symbol or None, limit=limit),
         "summary": log_summary(),
-        "components": ["live", "llm", "job", "server"],
+        "components": list(COMPONENTS),
+        "live": {
+            "running": sorted(sym for sym, r in runners.items() if r.running),
+            "dry_run": any(r.dry_run for r in runners.values() if r.running),
+        },
     }
 
 
@@ -395,6 +401,16 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _elapsed_ms(started_at: str | None) -> int | None:
+    if not started_at:
+        return None
+    try:
+        start = datetime.fromisoformat(str(started_at).replace("Z", "+00:00"))
+        return max(0, int((datetime.now(timezone.utc) - start).total_seconds() * 1000))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _drain_audit(proc) -> None:
     try:
         for line in proc.stdout:
@@ -407,7 +423,7 @@ def _drain_audit(proc) -> None:
             rc = proc.wait()
             from src.utils.run_log import log_event
             log_event("job", "done", kind="audit", symbol=_AUDIT_PROC.get("symbol"),
-                      returncode=rc)
+                      returncode=rc, elapsed_ms=_elapsed_ms(_AUDIT_PROC.get("started_at")))
         except Exception:  # noqa: BLE001
             pass
 
@@ -527,7 +543,7 @@ def _drain_job(proc) -> None:
             rc = proc.wait()
             from src.utils.run_log import log_event
             log_event("job", "done", kind=_JOB.get("kind"), symbol=_JOB.get("symbol"),
-                      returncode=rc)
+                      returncode=rc, elapsed_ms=_elapsed_ms(_JOB.get("started_at")))
         except Exception:  # noqa: BLE001
             pass
 

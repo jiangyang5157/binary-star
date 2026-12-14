@@ -114,7 +114,7 @@ class LiveRunner:
         if thread:
             thread.join(timeout=35)
         from src.utils.run_log import log_event
-        log_event("live", "stop", symbol=self.symbol)
+        log_event("live", "stop", symbol=self.symbol, reason="user")
         return self.status()
 
     @property

@@ -1,12 +1,16 @@
 """运行日志（可观测）：结构化 JSONL，追加写。
 
 落盘：``<data_root>/logs/app.jsonl``（运行时数据，gitignored）。
-每条：``{"ts": ISO, "component": "live|llm|job|server", "event": "...", ...fields}``
+每条：``{"ts": ISO, "level": "info|warn|error", "component": "...", "event": "...", ...fields}``
 
-- live   : start / stop / hold / enter / exit / move_sl / partial / error
-- llm    : call（model、elapsed_ms、macro、micro、fallback）/ error
-- job    : start / done（kind、symbol、returncode）
-- server : start
+component 含义：
+- ``live``   : live loop 与订单管理（start/stop/hold/enter/fill/move_sl/partial/exit/entry_timeout/error）
+- ``llm``    : LLM 读盘（call: model/elapsed_ms/macro/micro/fallback；error）
+- ``job``    : 后台任务（audit / sweep / evolve：start / done: kind/symbol/returncode/elapsed_ms）
+- ``server`` : dashboard 服务生命周期（start: version/commit/data_root/port）
+
+level 默认自动推断：event 含 error / returncode≠0 / ok=False → error；
+entry_timeout / entry_rejected / fallback → warn；其余 info。
 
 日志写入失败一律吞掉——日志不能影响交易。
 """
@@ -22,6 +26,8 @@ from src.utils.path_utils import data_root
 
 _LOCK = threading.Lock()
 _MAX_BYTES = 10 * 1024 * 1024
+COMPONENTS = ("live", "llm", "job", "server")
+_WARN_EVENTS = {"entry_timeout", "entry_rejected", "fallback"}
 
 
 def logs_dir() -> Path:
@@ -32,10 +38,21 @@ def log_path() -> Path:
     return logs_dir() / "app.jsonl"
 
 
-def log_event(component: str, event: str, **fields: Any) -> None:
-    """追加一条日志记录；任何异常都吞掉。"""
+def _derive_level(event: str, fields: dict) -> str:
+    ev = str(event or "").lower()
+    rc = fields.get("returncode")
+    if "error" in ev or (rc is not None and rc != 0) or fields.get("ok") is False:
+        return "error"
+    if ev in _WARN_EVENTS or fields.get("fallback") is True:
+        return "warn"
+    return "info"
+
+
+def log_event(component: str, event: str, level: Optional[str] = None, **fields: Any) -> None:
+    """追加一条日志记录；任何异常都吞掉。``level`` 默认按 event/returncode 推断。"""
     record = {
         "ts": datetime.now(timezone.utc).isoformat(),
+        "level": level or _derive_level(event, fields),
         "component": component,
         "event": event,
         **fields,
@@ -55,7 +72,7 @@ def log_event(component: str, event: str, **fields: Any) -> None:
 
 
 def read_logs(component: Optional[str] = None, symbol: Optional[str] = None,
-              limit: int = 200) -> list[dict]:
+              level: Optional[str] = None, limit: int = 200) -> list[dict]:
     """按时间倒序返回最近 N 条（新的在前）。"""
     p = log_path()
     if not p.is_file():
@@ -77,14 +94,23 @@ def read_logs(component: Optional[str] = None, symbol: Optional[str] = None,
             continue
         if symbol and str(rec.get("symbol") or "").upper() != symbol.upper():
             continue
+        if level and (rec.get("level") or "info") != level:
+            continue
         out.append(rec)
         if len(out) >= limit:
             break
     return out
 
 
+def _ts_of(rec: dict) -> Optional[float]:
+    try:
+        return datetime.fromisoformat(str(rec.get("ts")).replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
+
+
 def log_summary(window_minutes: int = 60) -> dict:
-    """滚动窗口内的健康摘要：各组件最近一条 + 该窗口内错误数。"""
+    """滚动窗口内的健康摘要：各组件最近一条 + 窗口计数/错误/LLM 延迟统计。"""
     now = datetime.now(timezone.utc)
     cutoff = now.timestamp() - window_minutes * 60
     logs = read_logs(limit=5000)
@@ -92,20 +118,41 @@ def log_summary(window_minutes: int = 60) -> dict:
         "now": now.isoformat(),
         "window_minutes": window_minutes,
         "last": {},
+        "counts": {},
+        "levels": {"info": 0, "warn": 0, "error": 0},
         "errors": 0,
+        "warnings": 0,
         "error_samples": [],
+        "llm": {"calls": 0, "errors": 0, "fallbacks": 0, "avg_ms": None, "max_ms": None},
     }
+    llm_ms: list[float] = []
     for rec in logs:
         comp = rec.get("component")
         if comp not in summary["last"]:
             summary["last"][comp] = rec
-        if "error" in str(rec.get("event") or "").lower():
-            try:
-                t = datetime.fromisoformat(str(rec.get("ts")).replace("Z", "+00:00")).timestamp()
-            except Exception:
-                t = None
-            if t is not None and t >= cutoff:
-                summary["errors"] += 1
-                if len(summary["error_samples"]) < 5:
-                    summary["error_samples"].append(rec)
+        t = _ts_of(rec)
+        if t is None or t < cutoff:
+            continue
+        lvl = rec.get("level") or "info"
+        summary["counts"][comp] = summary["counts"].get(comp, 0) + 1
+        summary["levels"][lvl] = summary["levels"].get(lvl, 0) + 1
+        if lvl == "error":
+            summary["errors"] += 1
+            if len(summary["error_samples"]) < 5:
+                summary["error_samples"].append(rec)
+        elif lvl == "warn":
+            summary["warnings"] += 1
+        if comp == "llm":
+            if rec.get("event") == "call":
+                summary["llm"]["calls"] += 1
+                el = rec.get("elapsed_ms")
+                if isinstance(el, (int, float)) and el >= 0:
+                    llm_ms.append(float(el))
+                if rec.get("fallback"):
+                    summary["llm"]["fallbacks"] += 1
+            elif lvl == "error":
+                summary["llm"]["errors"] += 1
+    if llm_ms:
+        summary["llm"]["avg_ms"] = round(sum(llm_ms) / len(llm_ms))
+        summary["llm"]["max_ms"] = round(max(llm_ms))
     return summary

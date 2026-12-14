@@ -181,3 +181,108 @@ def test_live_js_renders_new_symbol_card(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert "ok" in proc.stdout
+
+
+LOGS_JS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "logs.js"
+
+LOGS_HARNESS = r'''const logsPath = process.argv[2];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+
+const elements = {};
+function makeEl(id) {
+  const el = {
+    id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    onclick: null, checked: false,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; },
+    removeAttribute() {}, addEventListener() {},
+    querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { this.children.push(c); return c; },
+    removeChild(c) { return c; },
+  };
+  Object.defineProperty(el, "innerHTML", {
+    get() { return this._html; },
+    set(v) { this._html = v; },
+  });
+  return el;
+}
+global.window = global;
+global.addEventListener = () => {};
+global.document = {
+  getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement() { return makeEl("el"); },
+  createElementNS() { return makeEl("svg"); },
+  querySelectorAll() { return []; },
+  addEventListener() {},
+};
+global.location = { pathname: "/logs" };
+global.setInterval = () => 0;
+global.EventSource = undefined;
+
+const now = new Date().toISOString();
+const logsData = {
+  logs: [
+    { ts: now, level: "error", component: "live", event: "error", symbol: "XAUTUSDT", error: "boom" },
+    { ts: now, level: "info", component: "llm", event: "call", symbol: "XAUTUSDT", model: "deepseek-flash", elapsed_ms: 5200, macro: "TREND_DOWN", micro: "SHORT_LIMIT" },
+    { ts: now, level: "info", component: "live", event: "hold", symbol: "XAUTUSDT", px: 3685.58, reason: "no decision" },
+    { ts: now, level: "info", component: "live", event: "hold", symbol: "XAUTUSDT", px: 3647.85, reason: "no decision" },
+  ],
+  summary: {
+    now, window_minutes: 60,
+    last: {
+      server: { ts: now, version: "26.12.12", commit: "0ee12d33", port: 8091, data_root: "data/prod" },
+      live: { ts: now, event: "hold", symbol: "XAUTUSDT" },
+      llm: { ts: now, event: "call", symbol: "XAUTUSDT" },
+      job: { ts: now, kind: "audit", event: "done", symbol: "XAUTUSDT", returncode: 0, elapsed_ms: 1200 },
+    },
+    counts: { live: 3, llm: 1 }, levels: { info: 3, warn: 0, error: 1 },
+    errors: 1, warnings: 0,
+    error_samples: [{ ts: now, level: "error", component: "live", event: "error", symbol: "XAUTUSDT", error: "boom" }],
+    llm: { calls: 1, errors: 0, fallbacks: 0, avg_ms: 5200, max_ms: 5200 },
+  },
+  live: { running: ["XAUTUSDT"], dry_run: true },
+  components: ["live", "llm", "job", "server"],
+};
+global.BSv2 = {
+  util: { esc: (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])) },
+  getJSON: (url) => Promise.resolve(logsData),
+};
+
+require(logsPath);
+
+setTimeout(() => {
+  const health = (elements["log-health"] || {})._html || "";
+  const body = (elements["l-body"] || {})._html || "";
+  const needHealth = ["SERVER", "v26.12.12", "运行中", "dry-run", "1 次调用", "ERRORS", "1", "boom"];
+  for (const token of needHealth) {
+    if (health.indexOf(token) === -1) {
+      console.error("health card missing: " + token + "\n" + health.slice(0, 800));
+      process.exit(1);
+    }
+  }
+  const needBody = ["LLM deepseek-flash", "5.2s", "TREND_DOWN / SHORT_LIMIT", "HOLD", "px 3,685.58", "boom", "×2"];
+  for (const token of needBody) {
+    if (body.indexOf(token) === -1) {
+      console.error("log row missing: " + token + "\n" + body.slice(0, 1200));
+      process.exit(1);
+    }
+  }
+  console.log("ok");
+}, 150);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_logs_js_renders_health_and_rows(tmp_path):
+    """Logs page: health cards from summary + readable rows + repeat grouping."""
+    harness = tmp_path / "logs_harness.js"
+    harness.write_text(LOGS_HARNESS, encoding="utf-8")
+    proc = subprocess.run(
+        [NODE, str(harness), str(LOGS_JS)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
