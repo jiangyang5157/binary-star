@@ -1,0 +1,109 @@
+"""Step 1→5 一条龙：数据 → 蒸馏 → 快照 → LLM 读盘 → 策略 → 仲裁。
+
+用法：
+  python -m src.pipeline.run XAUT --strategies vp_structure,value_fade
+  python -m src.pipeline.run XAUT --strategies vp_structure --collect   # 强制重新拉数据
+  python -m src.pipeline.run XAUT --strategies vp_structure --no-llm    # 无 key 冒烟（stub 读盘）
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import asdict
+from typing import Any, Dict, List, Optional
+
+from src.pipeline.arbitrate import arbitrate
+from src.pipeline.chart import render_snapshots
+from src.pipeline.data import collect, load_raw, load_system_config, persist
+from src.pipeline.distill import FeaturePack, distill, load_distill_config, persist as persist_distill
+from src.pipeline.read import MarketRead, read_market
+from src.strategies.base import Action, MarketContext, load_strategies
+from src.utils.symbol_utils import resolve_symbol
+
+
+def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
+        distill_cfg: Optional[dict] = None, client: Optional[Any] = None,
+        collect_data: bool = False, data_root: Optional[str] = None,
+        stub_read: bool = False) -> Dict[str, Any]:
+    sys_cfg = sys_cfg or load_system_config()
+    if data_root:
+        sys_cfg = {**sys_cfg, "data": {**sys_cfg["data"], "root": data_root}}
+    dcfg = distill_cfg or load_distill_config()
+    symbol = resolve_symbol(symbol)
+
+    # 1) raw data（缓存优先；--collect 或缓存缺失时拉取）
+    raw = None if collect_data else load_raw(symbol, sys_cfg)
+    if raw is None or (not raw.macro and not raw.micro):
+        from src.pipeline.data import collect as _collect
+        raw = _collect(symbol, sys_cfg)
+        persist(raw, sys_cfg)
+
+    # 2) 蒸馏 + 落盘
+    pack = distill(raw, dcfg)
+    persist_distill(pack, sys_cfg)
+
+    # 2.5) 快照
+    bundle = render_snapshots(symbol, raw, sys_cfg, dcfg)
+
+    # 3) LLM 读盘
+    read = MarketRead("RANGE", "HOLD", "stub read (--no-llm)") if stub_read else read_market(pack, bundle, sys_cfg, client=client)
+
+    # 4) 策略（全部跑一遍）
+    ctx = MarketContext(symbol=symbol, raw=raw, features=pack, read=read)
+    actions = [strategy.evaluate(ctx) for strategy in load_strategies(strategies)]
+
+    # 5) 仲裁
+    chosen = arbitrate(actions, read)
+    return {"symbol": symbol, "read": read, "feature_pack": pack,
+            "snapshot": bundle, "actions": actions, "chosen": chosen}
+
+
+def format_action(action: Optional[Action]) -> str:
+    if action is None or action.is_hold:
+        reason = (action.meta.get("reason") if action else None) or "HOLD"
+        return f"HOLD ({reason})"
+    order = action.order
+    return (f"{order.direction} {order.kind.upper()} entry={order.entry:.4f} "
+            f"tp={order.tp:.4f} sl={order.sl:.4f} rr={order.rr:.2f}")
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    parser = argparse.ArgumentParser(description="Step 1→5 一条龙")
+    parser.add_argument("symbol", help="如 XAUT 或 BTC")
+    parser.add_argument("--strategies", required=True, help="逗号分隔，如 vp_structure,value_fade")
+    parser.add_argument("--collect", action="store_true", help="强制重新拉取数据")
+    parser.add_argument("--no-llm", action="store_true", help="跳过 LLM，用保守 stub 读盘（冒烟）")
+    parser.add_argument("--data-root", default=None, help="覆盖 data.root")
+    parser.add_argument("--json", action="store_true", help="输出 JSON")
+    args = parser.parse_args(argv)
+
+    names = [n.strip() for n in args.strategies.split(",") if n.strip()]
+    result = run(args.symbol, names, collect_data=args.collect,
+                 data_root=args.data_root, stub_read=args.no_llm)
+    read: MarketRead = result["read"]
+
+    if args.json:
+        payload = {
+            "symbol": result["symbol"],
+            "read": asdict(read),
+            "actions": [
+                {"strategy": a.strategy_id, "action": format_action(a), "hold": a.is_hold}
+                for a in result["actions"]
+            ],
+            "chosen": format_action(result["chosen"]),
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+
+    print(f"symbol: {result['symbol']}")
+    print(f"read : macro={read.macro} micro={read.micro}")
+    print(f"       {read.reasoning}")
+    print("strategies:")
+    for action in result["actions"]:
+        print(f"  - {action.strategy_id:<14} {format_action(action)}")
+    chosen = result["chosen"]
+    print(f"chosen: {format_action(chosen)}" + (f"  [{chosen.strategy_id}]" if chosen else ""))
+
+
+if __name__ == "__main__":
+    main()

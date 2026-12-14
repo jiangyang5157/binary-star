@@ -274,3 +274,4 @@ class Strategy(Protocol):
 | 2026-12-14 | M3 | `config/prompts/market_read.md` + `src/pipeline/read.py`（1 次 LLM → `{macro,micro,reasoning}`，严格枚举 + 保守回退；文本/多模态）+ 测试 |
 | 2026-12-14 | M4 | `src/strategies/base.py`（MarketContext/Action/OrderPlan/Strategy/加载器）+ 首个 `vp_structure` 策略（专属 config + 自校验）+ 测试；SnapshotBundle 拆到轻量 `models.py` |
 | 2026-12-14 | M5 | `src/pipeline/arbitrate.py`（方向过滤→丢 HOLD→RR 降序取第一）+ 第二个策略 `value_fade`（RANGE 价值区反向）+ 多策略集成测试 |
+| 2026-12-14 | M6a | `src/pipeline/run.py`（1→5 一条龙，`--collect` / `--no-llm` / `--json`）+ 集成测试；真实 XAUT 冒烟（Binance 公开数据 → 蒸馏 → 2 张快照 PNG → 策略 → 仲裁）通过 |

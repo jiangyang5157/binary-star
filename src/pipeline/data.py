@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import logging
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -21,6 +22,8 @@ from src.infrastructure.binance.client import BinanceFuturesClient
 from src.infrastructure.exchange.models import KlineData
 from src.utils.path_utils import resolve_project_root
 from src.utils.symbol_utils import resolve_symbol
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -99,10 +102,18 @@ def collect(symbol: str, cfg: dict, client: Optional[Any] = None) -> RawMarketDa
     micro = [_to_candle(k) for k in client.fetch_historical_klines(
         symbol, tf["micro"]["interval"], tf["micro"]["limit"])]
 
-    liquidations = client.fetch_liquidations(symbol) if derive.get("liquidations") else []
-    open_interest = client.fetch_open_interest(symbol) if derive.get("open_interest") else []
-    long_short = client.fetch_long_short_ratio(symbol) if derive.get("long_short_ratio") else []
-    funding = client.fetch_funding_rate(symbol) if derive.get("funding_rate") else []
+    def _best_effort(label, fn, *args, **kwargs):
+        try:
+            return list(fn(*args, **kwargs) or [])
+        except Exception as e:  # 公开端点可能偶发失败，不应拖垮 Step 1
+            logger.warning(f"[{symbol}] derive {label} failed: {e}")
+            return []
+
+    period = derive.get("long_short_ratio_period") or "1h"
+    liquidations = _best_effort("liquidations", client.fetch_liquidations, symbol) if derive.get("liquidations") else []
+    open_interest = _best_effort("open_interest", client.fetch_open_interest, symbol) if derive.get("open_interest") else []
+    long_short = _best_effort("long_short_ratio", client.fetch_long_short_ratio, symbol, period) if derive.get("long_short_ratio") else []
+    funding = _best_effort("funding_rate", client.fetch_funding_rate, symbol) if derive.get("funding_rate") else []
 
     return RawMarketData(
         symbol=symbol,
