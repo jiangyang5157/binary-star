@@ -140,6 +140,36 @@ def persist(data: RawMarketData, cfg: dict) -> Path:
     return base
 
 
+def load_raw(symbol: str, cfg: dict) -> RawMarketData:
+    """读取 M1 落盘的数据（distill / backtest / replay 复用）。"""
+    root = resolve_project_root()
+    base = Path(root) / cfg["data"]["root"] / symbol
+    paths = cfg.get("paths", {})
+    tf = cfg["data"]["timeframes"]
+
+    def _read(path: Path) -> Any:
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+
+    kdir = base / paths.get("klines", "klines")
+    ddir = base / paths.get("derived", "derived")
+    macro = [Candle(**c) for c in _read(kdir / f"{tf['macro']['interval']}.json")]
+    micro = [Candle(**c) for c in _read(kdir / f"{tf['micro']['interval']}.json")]
+    derived = {name: _read(ddir / f"{name}.json") for name in
+               ("liquidations", "open_interest", "long_short_ratio", "funding_rate")}
+    meta = _read(base / "meta.json")
+    collected_at = meta.get("collected_at") if isinstance(meta, dict) else None
+    return RawMarketData(
+        symbol=symbol,
+        collected_at=collected_at or "",
+        macro=macro,
+        micro=micro,
+        liquidations=derived["liquidations"],
+        open_interest=derived["open_interest"],
+        long_short_ratio=derived["long_short_ratio"],
+        funding_rate=derived["funding_rate"],
+    )
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Step 1: 采集 + 落盘市场数据")
     parser.add_argument("symbol", help="交易对前缀，如 XAUT 或 BTC")
