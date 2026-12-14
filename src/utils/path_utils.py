@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 def resolve_project_root() -> str:
     """
@@ -42,3 +43,31 @@ def setup_project_path() -> str:
     if root not in sys.path:
         sys.path.insert(0, root)
     return root
+
+
+def data_root() -> Path:
+    """数据根（绝对路径）：BINARY_STAR_DATA_ROOT > system.yaml data.root > data/prod。"""
+    import os
+
+    import yaml
+
+    root = Path(resolve_project_root())
+    rel = os.environ.get("BINARY_STAR_DATA_ROOT") or ""
+    if not rel:
+        try:
+            cfg = yaml.safe_load((root / "config" / "system.yaml").read_text(encoding="utf-8")) or {}
+            rel = (cfg.get("data") or {}).get("root") or "data/prod"
+        except Exception:
+            rel = "data/prod"
+    path = Path(rel)
+    return path if path.is_absolute() else root / path
+
+
+def data_root_rel() -> str:
+    """数据根相对项目根的路径（展示 / pipeline data_root 参数用）。"""
+    root = Path(resolve_project_root()).resolve()
+    target = Path(data_root()).resolve()
+    try:
+        return str(target.relative_to(root))
+    except ValueError:
+        return str(target)

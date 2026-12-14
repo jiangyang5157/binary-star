@@ -18,11 +18,11 @@ from src.execution.exit_policy import load_exit_policy
 from src.execution.gate import ExecutionGate
 from src.execution.loop import ExecutionLoop
 from src.pipeline.symbol_config import executor_cfg
-from src.utils.path_utils import resolve_project_root
+from src.utils.path_utils import data_root, data_root_rel
 
 
 def _storage_root() -> Path:
-    return Path(resolve_project_root()) / "data" / "prod"
+    return data_root()
 
 
 def _read_json(path: Path) -> Optional[dict]:
@@ -38,7 +38,7 @@ class LiveRunner:
     def __init__(self, symbol: str, strategies: List[str], sys_cfg: dict,
                  dry_run: bool = True, cap_usdt: float = 100.0, risk_usdt: float = 1.0,
                  interval_seconds: float = 60.0, decide_interval_minutes: float = 15.0,
-                 data_root: str = "data/prod"):
+                 data_root: Optional[str] = None):
         self.symbol = symbol.upper()
         self.strategies = strategies
         self.sys_cfg = sys_cfg
@@ -46,7 +46,7 @@ class LiveRunner:
         self.cap_usdt = cap_usdt
         self.risk_usdt = risk_usdt
         self.interval_seconds = max(5.0, interval_seconds)
-        self.data_root = data_root
+        self.data_root = data_root or data_root_rel()
 
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -201,14 +201,14 @@ def get_runner(symbol: Optional[str] = None) -> Optional["LiveRunner"]:
 def start_runners(symbols: List[str], strategies: List[str], sys_cfg: dict,
                   dry_run: bool = True, cap_usdt: float = 100.0, risk_usdt: float = 1.0,
                   interval_seconds: float = 60.0, decide_interval_minutes: float = 15.0,
-                  data_root: str = "data/prod") -> dict:
+                  data_root: Optional[str] = None) -> dict:
     """启动（或重启）多个 symbol 的 live loop，每个 symbol 一个线程。"""
     stop_runners()
     for sym in symbols:
         runner = LiveRunner(
             sym, strategies, sys_cfg, dry_run=dry_run, cap_usdt=cap_usdt,
             risk_usdt=risk_usdt, interval_seconds=interval_seconds,
-            decide_interval_minutes=decide_interval_minutes, data_root=data_root,
+            decide_interval_minutes=decide_interval_minutes, data_root=data_root or data_root_rel(),
         )
         _runners[sym.upper()] = runner
         runner.start()

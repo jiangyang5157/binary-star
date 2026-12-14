@@ -23,6 +23,7 @@ from src.dashboard.api.audits import router as audits_router
 from src.dashboard.api.loop_control import router as loop_control_router
 from src.dashboard.api.tools import router as tools_router
 from src.dashboard.api.core import router as core_router
+from src.utils.path_utils import data_root_rel
 from src.dashboard.api.pipeline_api import router as pipeline_router
 
 app = FastAPI(title="BinaryStar Dashboard", version="2.0")
@@ -189,7 +190,7 @@ if static_dir.exists():
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
 # Mount only chart image subdirectories (not raw session/audit data)
-_data_root = os.environ.get("BINARY_STAR_DATA_ROOT", "data/prod")
+_data_root = data_root_rel()
 klines_dir = PROJECT_ROOT / _data_root / "klines"
 
 # Dynamic klines route — serves chart images without requiring the directory
@@ -240,7 +241,7 @@ _jinja_env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape
 
 def _server_data_root() -> str:
     """Return the server's effective data root (from env or default)."""
-    return os.environ.get("BINARY_STAR_DATA_ROOT", "data/prod")
+    return data_root_rel()
 
 
 def render_template(name: str, **kwargs) -> HTMLResponse:

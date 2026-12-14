@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
-from src.utils.path_utils import resolve_project_root
+from src.utils.path_utils import data_root
 
 router = APIRouter(prefix="/api", tags=["Dashboard"])
 
@@ -21,14 +21,7 @@ DEFAULT_STRATEGIES = "vp_trend,vp_range"
 
 
 def _storage_root() -> Path:
-    import yaml
-    project = Path(resolve_project_root())
-    sys_yaml = project / "config" / "system.yaml"
-    root = "data/prod"
-    if sys_yaml.exists():
-        cfg = yaml.safe_load(sys_yaml.read_text(encoding="utf-8")) or {}
-        root = (cfg.get("data") or {}).get("root") or root
-    return project / root
+    return data_root()
 
 
 def _read_json(path: Path) -> Optional[Dict[str, Any]]:

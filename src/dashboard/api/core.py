@@ -18,6 +18,8 @@ from typing import Any
 from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
 
+from src.utils.path_utils import data_root as _storage_root, data_root_rel, resolve_project_root
+
 
 router = APIRouter(prefix="/api", tags=["Dashboard"])
 
@@ -50,16 +52,8 @@ def _age_seconds(value: Any) -> int | None:
 
 
 def _storage_display_root() -> str:
-    """相对 storage root（sidebar 展示用，如 data/prod）。"""
-    import yaml
-    from src.utils.path_utils import resolve_project_root
-
-    sys_yaml = Path(resolve_project_root()) / "config" / "system.yaml"
-    root = "data/prod"
-    if sys_yaml.exists():
-        cfg = yaml.safe_load(sys_yaml.read_text(encoding="utf-8")) or {}
-        root = (cfg.get("data") or {}).get("root") or root
-    return root
+    """相对 storage root（sidebar 展示用，来自 system.yaml）。"""
+    return data_root_rel()
 
 
 @router.get("/health")
@@ -68,10 +62,9 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
     from src.execution.live_runner import get_runners
     from src.pipeline.symbol_config import all_symbols
     from src.strategies.base import system_version
-    from src.utils.path_utils import resolve_project_root
     from src.utils.versioning import get_git_commit, get_project_version
 
-    storage = Path(resolve_project_root()) / "data" / "prod"
+    storage = _storage_root()
     runners = get_runners()
     running_runners = [r for r in runners.values() if r.running]
     first = running_runners[0] if running_runners else next(iter(runners.values()), None)
@@ -118,9 +111,8 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
 def gate(data_root: str = Query("")) -> dict[str, Any]:
     """新架构：每个 symbol 的最新决策 + 持仓（Overview gate board 形状）。"""
     from src.pipeline.symbol_config import all_symbols
-    from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "data" / "prod"
+    storage = _storage_root()
     symbols: list[dict[str, Any]] = []
     for sym in all_symbols():
         dec = None
@@ -162,9 +154,8 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
 def _run_rows() -> list[dict[str, Any]]:
     """所有标的的 run 历史（新架构），按时间倒序。"""
     from src.pipeline.symbol_config import all_symbols
-    from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "data" / "prod"
+    storage = _storage_root()
     rows: list[dict[str, Any]] = []
     for sym in all_symbols():
         runs_dir = storage / sym / "runs"
@@ -280,9 +271,8 @@ def decision_detail(filename: str) -> dict[str, Any]:
     """新架构 run 详情（filename = run_id）：返回 decision.json。"""
     from fastapi import HTTPException
     from src.pipeline.symbol_config import all_symbols
-    from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "data" / "prod"
+    storage = _storage_root()
     for sym in all_symbols():
         dec = _read_json(storage / sym / "runs" / filename / "decision.json")
         if dec is not None:
@@ -319,7 +309,6 @@ def start_audit(symbol: str = Query(""),
     """启动新架构 audit（可停止）；若输入指纹未变则跳过，直接返回最新一份。"""
     from fastapi import HTTPException
     from src.pipeline.symbol_config import all_symbols
-    from src.utils.path_utils import resolve_project_root
 
     with _AUDIT_LOCK:
         proc = _AUDIT_PROC["proc"]
@@ -348,9 +337,8 @@ def start_audit(symbol: str = Query(""),
 
 def _latest_audit_symbol(configured: list[str]) -> str | None:
     """最近一次 audit（跨 symbol）属于哪个 symbol。"""
-    from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "data" / "prod"
+    storage = _storage_root()
     best: tuple[float, str] | None = None
     for sym in configured:
         base = storage / sym / "audit"
@@ -446,7 +434,6 @@ def start_job(kind: str = Query(...), symbol: str = Query(""),
     """跑 sweep / evolve 子进程（可停止）。"""
     from fastapi import HTTPException
     from src.pipeline.symbol_config import all_symbols
-    from src.utils.path_utils import resolve_project_root
 
     if kind not in ("sweep", "evolve"):
         raise HTTPException(status_code=400, detail="kind must be sweep|evolve")
@@ -500,9 +487,8 @@ def events(
 ) -> dict[str, Any]:
     """新架构活动流：最近的决策（runs）与审计（audits）。"""
     from src.pipeline.symbol_config import all_symbols
-    from src.utils.path_utils import resolve_project_root
 
-    storage = Path(resolve_project_root()) / "data" / "prod"
+    storage = _storage_root()
     items: list[dict[str, Any]] = []
 
     for sym in all_symbols():
