@@ -254,14 +254,22 @@ class Strategy(Protocol):
 
 ---
 
-## 7. 优先级与边界
+## 7. 执行层适配（M6b）
+
+- 新的 `Action(OrderPlan)` 不复用旧的 session/geometry 结构，而是映射到现有
+  `MarginOrderExecutor.sync_with_opinion(symbol, direction, entry, tp, sl)`；
+- `preview_execution()` 只做映射/校验/预估数量（dry-run，不碰交易所）；
+- `submit(dry_run=False)` 才真正下单；`run --execute` 会把预览写进 decision.json 的 `execution` 字段；
+- 后续要支持 `market`（市价）与真正的 OTOCO/Guardian 全链路，再按需扩展。
+
+## 8. 优先级与边界
 
 - **现在只做 M1→M5（happy flow）+ M6 的输入适配**；M7 全部靠后。
 - 旧 `sniper/trigger.py`、旧 `orchestrator`、旧 `geometry_builder/veto_chain` 在 M1–M5 期间**不删也不改**，新代码并行落地；等新主干能跑通一次 XAUT 决策闭环，再讨论退役/迁移。
 
 ---
 
-## 8. 待定项（defer，不影响 M1–M5）
+## 9. 待定项（defer，不影响 M1–M5）
 
 - 4h 周期、非 USDT 交易对、非 Binance 数据源；
 - Step 5 的"最优"是否升级为复合分（RR + 其它）；
@@ -271,14 +279,14 @@ class Strategy(Protocol):
 
 ---
 
-## 9. 设计原则（owner 增补）
+## 10. 设计原则（owner 增补）
 
 1. **复用高价值逻辑**：尤其 snapshot 图表（`ChartGenerator` + `visual_config.yaml`）、以及现有的指标/VP/CVD 等算法，提取有价值的，别重造。
 2. **不兼容旧架构**：代码、config 全部向前看，该重命名就重命名，追求 clean / well-designed。
 3. **策略插件要灵活**：独立专属实现 + 专属配置，接口该用就用（我来决断），未来会加多个策略。
 4. **audit/进化（后置，但要想清楚归因）**：如何对不同策略组合 + 不同版本号之间的逻辑做处理、进化报告的 impact 如何保证"只针对相关策略组"——等上游数据/接口敲定后专门分析一次。
 
-## 10. 工作日志
+## 11. 工作日志
 
 | 日期 | 里程碑 | 内容 |
 |---|---|---|
@@ -293,3 +301,4 @@ class Strategy(Protocol):
 | 2026-12-14 | M6a | `src/pipeline/run.py`（1→5 一条龙，`--collect` / `--no-llm` / `--json`）+ 集成测试；真实 XAUT 冒烟通过 |
 | 2026-12-14 | M6a' | 生产数据布局：`cache/`（最新）+ `runs/<run_id>/{features,decision,snapshots}`（归档，run_id 命名不撞名，`runs_keep` 保留）+ 真实 XAUT 冒烟验证 |
 | 2026-12-14 | M6a'' | 版本/归因：`strategy_version`（策略代码+配置 hash）+ `system_version`（共享底座 hash），decision.json 记录 |
+| 2026-12-14 | M6b | `src/execution/adapter.py`（Action→`MarginOrderExecutor.sync_with_opinion` 薄适配；dry-run 只预览不下单）+ `run --execute` + 测试 |

@@ -24,6 +24,7 @@ from src.pipeline.chart import render_snapshots
 from src.pipeline.data import collect, load_raw, load_system_config, persist, symbol_root
 from src.pipeline.distill import FeaturePack, distill, load_distill_config, persist as persist_distill
 from src.pipeline.read import MarketRead, read_market
+from src.execution.adapter import preview_execution
 from src.strategies.base import Action, MarketContext, load_strategies, system_version
 from src.utils.symbol_utils import resolve_symbol
 
@@ -51,7 +52,8 @@ def _order_dict(action: Optional[Action]) -> Optional[Dict[str, Any]]:
 
 
 def _decision_record(run_id: str, run_dt: datetime, symbol: str, read: MarketRead,
-                     bundle, actions: List[Action], chosen: Optional[Action]) -> Dict[str, Any]:
+                     bundle, actions: List[Action], chosen: Optional[Action],
+                     execution: Optional[Any] = None) -> Dict[str, Any]:
     return {
         "run_id": run_id,
         "symbol": symbol,
@@ -68,13 +70,15 @@ def _decision_record(run_id: str, run_dt: datetime, symbol: str, read: MarketRea
             "strategy_id": chosen.strategy_id, "strategy_version": chosen.strategy_version,
             "order": _order_dict(chosen)},
         "snapshots": {"macro": bundle.macro.png_path, "micro": bundle.micro.png_path},
+        "execution": execution.to_dict() if execution is not None else None,
     }
 
 
 def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
         distill_cfg: Optional[dict] = None, client: Optional[Any] = None,
         collect_data: bool = False, data_root: Optional[str] = None,
-        stub_read: bool = False, run_id: Optional[str] = None) -> Dict[str, Any]:
+        stub_read: bool = False, run_id: Optional[str] = None,
+        execute: bool = False) -> Dict[str, Any]:
     sys_cfg = sys_cfg or load_system_config()
     if data_root:
         sys_cfg = {**sys_cfg, "data": {**sys_cfg["data"], "root": data_root}}
@@ -110,6 +114,8 @@ def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
 
     # 5) 仲裁
     chosen = arbitrate(actions, read)
+    # 5b) 执行预览（dry-run；不触碰交易所）
+    execution = preview_execution(chosen, symbol) if execute else None
 
     # 归档本次运行（features 供进化回放，decision 供审计/归因）
     base = symbol_root(symbol, sys_cfg)
@@ -118,14 +124,14 @@ def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
     (run_dir / "features.json").write_text(
         json.dumps(asdict(pack), indent=2, default=str), encoding="utf-8")
     (run_dir / "decision.json").write_text(
-        json.dumps(_decision_record(run_id, run_dt, symbol, read, bundle, actions, chosen),
+        json.dumps(_decision_record(run_id, run_dt, symbol, read, bundle, actions, chosen, execution),
                    indent=2, default=str), encoding="utf-8")
     _prune_runs(base, int(sys_cfg["data"].get("runs_keep", 500)))
 
     return {
         "symbol": symbol, "run_id": run_id, "run_dir": run_dir,
         "read": read, "feature_pack": pack, "snapshot": bundle,
-        "actions": actions, "chosen": chosen,
+        "actions": actions, "chosen": chosen, "execution": execution,
     }
 
 
@@ -145,12 +151,13 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--collect", action="store_true", help="强制重新拉取数据")
     parser.add_argument("--no-llm", action="store_true", help="跳过 LLM，用保守 stub 读盘（冒烟）")
     parser.add_argument("--data-root", default=None, help="覆盖 data.root")
+    parser.add_argument("--execute", action="store_true", help="生成执行预览（dry-run，不下单）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
 
     names = [n.strip() for n in args.strategies.split(",") if n.strip()]
     result = run(args.symbol, names, collect_data=args.collect,
-                 data_root=args.data_root, stub_read=args.no_llm)
+                 data_root=args.data_root, stub_read=args.no_llm, execute=args.execute)
     read: MarketRead = result["read"]
 
     if args.json:
@@ -164,6 +171,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                 for a in result["actions"]
             ],
             "chosen": format_action(result["chosen"]),
+            "execution": result["execution"].to_dict() if result["execution"] else None,
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return
@@ -176,6 +184,12 @@ def main(argv: Optional[List[str]] = None) -> None:
         print(f"  - {action.strategy_id:<14} {format_action(action)}")
     chosen = result["chosen"]
     print(f"chosen: {format_action(chosen)}" + (f"  [{chosen.strategy_id}]" if chosen else ""))
+    if result.get("execution") is not None:
+        preview = result["execution"]
+        print(f"execute: {preview.status} direction={preview.direction} "
+              f"entry={preview.entry} tp={preview.tp} sl={preview.sl}"
+              + (f" qty≈{preview.qty}" if preview.qty is not None else "")
+              + (f" | {preview.reason}" if preview.reason else ""))
     print(f"archive: {result['run_dir']}")
 
 

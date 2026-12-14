@@ -76,7 +76,7 @@ def test_run_chain_synthetic(tmp_path, monkeypatch):
 
     fake = FakeClient('{"macro": "TREND_UP", "micro": "LONG_LIMIT", "reasoning": "synthetic"}')
     result = runmod.run("XAUTUSDT", ["vp_structure", "value_fade"],
-                        sys_cfg=sys_cfg, distill_cfg=DISTILL_CFG, client=fake)
+                        sys_cfg=sys_cfg, distill_cfg=DISTILL_CFG, client=fake, execute=True)
 
     assert result["read"].macro == "TREND_UP"
     assert result["read"].micro == "LONG_LIMIT"
@@ -89,6 +89,7 @@ def test_run_chain_synthetic(tmp_path, monkeypatch):
     assert (result["run_dir"] / "features.json").exists()
     decision = json.loads((result["run_dir"] / "decision.json").read_text())
     assert decision["system_version"]
+    assert "execution" in decision
     assert all(a["strategy_version"] for a in decision["actions"])
 
 
