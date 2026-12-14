@@ -6,8 +6,10 @@
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import importlib
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
@@ -93,13 +95,37 @@ def _hash_files(paths: List[Path]) -> str:
     return digest.hexdigest()[:12]
 
 
+def _hash_text(parts: List[str]) -> str:
+    digest = hashlib.sha256()
+    for part in parts:
+        digest.update(part.encode("utf-8"))
+    return digest.hexdigest()[:12]
+
+
 def strategy_hash(name: str) -> str:
-    """策略身份 = strategy.py + config.yaml 的内容 hash（自动随代码/配置变化）。"""
+    """策略身份 = 逻辑(AST，忽略注释/格式) + 配置值(YAML 解析，忽略注释) 的 hash。
+
+    用解析后的内容而不是原始字节：改注释/空行不应让 strategy_version 变化
+    （否则 audit 指纹会误判为"输入已变"）。
+    """
     root = Path(resolve_project_root())
-    return _hash_files([
-        root / "src" / "strategies" / name / "strategy.py",
-        root / "config" / "strategies" / name / "config.yaml",
-    ])
+    code = ""
+    code_path = root / "src" / "strategies" / name / "strategy.py"
+    if code_path.exists():
+        src = code_path.read_text(encoding="utf-8")
+        try:
+            code = ast.dump(ast.parse(src))
+        except SyntaxError:
+            code = src
+    cfg = ""
+    cfg_path = root / "config" / "strategies" / name / "config.yaml"
+    if cfg_path.exists():
+        raw = cfg_path.read_text(encoding="utf-8")
+        try:
+            cfg = json.dumps(yaml.safe_load(raw) or {}, sort_keys=True, default=str)
+        except Exception:
+            cfg = raw
+    return _hash_text([code, cfg])
 
 
 def system_version() -> str:
