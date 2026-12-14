@@ -260,3 +260,4 @@ class Strategy(Protocol):
 | 2026-12-14 | M1 | `config/system.yaml` + `src/pipeline/data.py`（collect/standardize/persist/load_raw）+ 测试 |
 | 2026-12-14 | M2 | `config/distill.yaml` + `src/pipeline/indicators.py` + `distill.py`（FeaturePack：VP结构/指标/12布尔/衍生）+ 测试 |
 | 2026-12-14 | M2.5 | `src/pipeline/chart.py`（FeaturePack/K线→ChartGenerator PNG + VisualContextSummarizer 文本）+ 测试 |
+| 2026-12-14 | M3 | `config/prompts/market_read.md` + `src/pipeline/read.py`（1 次 LLM → `{macro,micro,reasoning}`，严格枚举 + 保守回退；文本/多模态）+ 测试 |
