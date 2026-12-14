@@ -6,11 +6,11 @@ import logging
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-router = APIRouter(prefix="/api/sniper")
+router = APIRouter(prefix="/api/loop")
 log = logging.getLogger("LiveLoopAPI")
 
 
-class SniperStartRequest(BaseModel):
+class LoopStartRequest(BaseModel):
     symbol_prefix: str
     trade: bool = False
     balance: float | None = None
@@ -20,7 +20,7 @@ class SniperStartRequest(BaseModel):
 
 
 @router.post("/start")
-def sniper_start(req: SniperStartRequest, data_root: str = Query("")):
+def loop_start(req: LoopStartRequest, data_root: str = Query("")):
     """启动新架构 LiveRunner（单 symbol、策略可多选）。"""
     from src.execution.live_runner import LiveRunner, get_runner, set_runner
     from src.pipeline.data import load_system_config
@@ -64,7 +64,7 @@ def sniper_start(req: SniperStartRequest, data_root: str = Query("")):
 
 
 @router.post("/stop")
-def sniper_stop(data_root: str = Query("")):
+def loop_stop(data_root: str = Query("")):
     """停止新架构 LiveRunner（不自动平仓）。"""
     from src.execution.live_runner import get_runner
 
@@ -76,7 +76,7 @@ def sniper_stop(data_root: str = Query("")):
 
 
 @router.get("/status")
-def sniper_status() -> dict:
+def loop_status() -> dict:
     from src.execution.live_runner import get_runner
 
     runner = get_runner()

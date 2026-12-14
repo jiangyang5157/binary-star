@@ -157,7 +157,7 @@ def test_sessions_pagination():
 
 
 def test_sniper_start_rejects_unknown_symbol():
-    resp = _client().post("/api/sniper/start", json={"symbol_prefix": "asdasd"})
+    resp = _client().post("/api/loop/start", json={"symbol_prefix": "asdasd"})
     assert resp.status_code == 400
     assert "Supported" in resp.json()["detail"]
 

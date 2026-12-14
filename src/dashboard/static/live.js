@@ -582,7 +582,7 @@
     busy = true;
     setButtonsDisabled(true);
     setNotice("");
-    fetch("/api/sniper/start", {
+    fetch("/api/loop/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -612,7 +612,7 @@
     busy = true;
     setButtonsDisabled(true);
     setNotice("");
-    fetch("/api/sniper/stop", { method: "POST" })
+    fetch("/api/loop/stop", { method: "POST" })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; }); })
       .then(function (res) {
         busy = false;
