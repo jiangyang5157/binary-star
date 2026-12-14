@@ -172,45 +172,43 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
     return {"pulse_at": None, "symbols": symbols, "all_sources": []}
 
 
-def _run_rows() -> list[dict[str, Any]]:
-    """所有标的的 run 历史（新架构），按时间倒序。"""
+def _dataset_rows() -> list[dict[str, Any]]:
+    """所有标的的决策数据集（decisions + reads + outcomes），按时间倒序。"""
+    from src.backtest.dataset import load_dataset
     from src.pipeline.symbol_config import all_symbols
 
-    storage = _storage_root()
     rows: list[dict[str, Any]] = []
     for sym in all_symbols():
-        runs_dir = storage / sym / "runs"
-        if not runs_dir.is_dir():
-            continue
-        for run in sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True):
-            dec = _read_json(run / "decision.json")
-            if dec:
-                rows.append({"symbol": sym, "run_id": run.name, "decision": dec})
-    rows.sort(key=lambda r: str(r["decision"].get("generated_at") or ""), reverse=True)
+        rows.extend(load_dataset(sym))
+    rows.sort(key=lambda r: int(r.get("ts") or 0), reverse=True)
     return rows
 
 
 def _run_summary(row: dict[str, Any]) -> dict[str, Any]:
-    """决策摘要：direction = 实际选中的方向；verdict = 是否成交；macro = regime。"""
-    dec = row["decision"]
-    read = dec.get("read") or {}
-    chosen = dec.get("chosen")
-    order = (chosen or {}).get("order") or {}
-    direction = (chosen or {}).get("direction") or "NEUTRAL"
+    """决策摘要：read + 该决策点的 chosen/outcome（1:1）。"""
+    from src.backtest.dataset import ts_to_iso
+
+    read = row.get("read") or {}
+    outcome = row.get("outcome") or {}
+    combined = (outcome.get("trades") or {}).get("combined")
+    order = (combined or {}).get("order") or {}
+    result = (combined or {}).get("result") or {}
     return {
-        "filename": row["run_id"],
+        "filename": row.get("key"),
         "symbol": row["symbol"],
-        "observed_at": dec.get("generated_at"),
-        "opinion": direction,                       # 实际方向（策略主导）
-        "confidence": read.get("macro_confidence"),  # high/medium/low
+        "observed_at": ts_to_iso(row.get("ts")),
+        "opinion": order.get("direction") or "NEUTRAL",
+        "confidence": read.get("macro_confidence"),
         "entry": order.get("entry"),
         "take_profit": order.get("tp"),
         "stop_loss": order.get("sl"),
         "rr": order.get("rr"),
-        "verdict": "TRADED" if chosen else "HOLD",
-        "template": (chosen or {}).get("strategy_id") or "—",
+        "verdict": "TRADED" if combined else "HOLD",
+        "template": (combined or {}).get("strategy_id") or "—",
         "macro": read.get("macro"),
-        "strategy": (chosen or {}).get("strategy_id"),
+        "strategy": (combined or {}).get("strategy_id"),
+        "result": result.get("exit_reason"),
+        "pnl_r": result.get("pnl_r"),
     }
 
 
@@ -220,8 +218,8 @@ def sessions(
     limit: int = Query(10, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
-    """最近决策（新架构 run 历史），分页。"""
-    rows = _run_rows()
+    """最近决策（决策数据集），分页。"""
+    rows = _dataset_rows()
     total = len(rows)
     page = rows[offset:offset + limit]
     return {
@@ -239,18 +237,18 @@ def pulse_history(
     limit: int = Query(60, ge=1, le=200),
 ) -> dict[str, Any]:
     """决策历史序列（按 symbol），供 Live 页 sparkline。"""
-    rows = _run_rows()[:limit]
+    from src.backtest.dataset import ts_to_iso
+
+    rows = _dataset_rows()[:limit]
     series: dict[str, list[dict[str, Any]]] = {}
     for row in reversed(rows):   # chronological
-        dec = row["decision"]
-        read = dec.get("read") or {}
-        chosen = dec.get("chosen")
-        micro = str(read.get("micro") or "")
+        read = row.get("read") or {}
+        combined = ((row.get("outcome") or {}).get("trades") or {}).get("combined")
         series.setdefault(row["symbol"], []).append({
-            "at": dec.get("generated_at"),
-            "confluence_score": (chosen or {}).get("order", {}).get("rr"),
+            "at": ts_to_iso(row.get("ts")),
+            "confluence_score": ((combined or {}).get("order") or {}).get("rr"),
             "threshold": None,
-            "direction": micro,
+            "direction": read.get("micro") or "",
         })
     return {"series": series}
 
@@ -289,18 +287,31 @@ async def stream(
 
 @router.get("/decisions/{filename}")
 def decision_detail(filename: str) -> dict[str, Any]:
-    """新架构 run 详情（filename = run_id）：返回 decision.json。"""
+    """决策详情（filename = features key）：read + chosen/outcome。"""
     from fastapi import HTTPException
+    from src.backtest.dataset import load_dataset, ts_to_iso
     from src.pipeline.symbol_config import all_symbols
 
-    storage = _storage_root()
     for sym in all_symbols():
-        dec = _read_json(storage / sym / "runs" / filename / "decision.json")
-        if dec is not None:
-            dec["_run_id"] = filename
-            dec["_symbol"] = sym
-            return dec
-    raise HTTPException(status_code=404, detail="run not found")
+        for row in load_dataset(sym):
+            if row["key"] == filename:
+                outcome = row.get("outcome") or {}
+                combined = (outcome.get("trades") or {}).get("combined")
+                read = row.get("read") or {}
+                return {
+                    "_run_id": filename,
+                    "_symbol": sym,
+                    "generated_at": ts_to_iso(row.get("ts")),
+                    "read": read,
+                    "chosen": {
+                        "strategy_id": (combined or {}).get("strategy_id"),
+                        "strategy_version": (combined or {}).get("strategy_version"),
+                        "direction": ((combined or {}).get("order") or {}).get("direction"),
+                        "order": (combined or {}).get("order"),
+                        "result": (combined or {}).get("result"),
+                    } if combined else None,
+                }
+    raise HTTPException(status_code=404, detail="decision not found")
 
 
 _AUDIT_PROC: dict[str, Any] = {

@@ -30,7 +30,6 @@
 
   function render(d) {
     var read = d.read || {};
-    var price = d.price || {};
     var symbol = d._symbol || "";
 
     document.getElementById("d-header").innerHTML =
@@ -39,52 +38,33 @@
       badge("macro " + (read.macro || "—"), macroCls(read.macro)) +
       badge("micro " + (read.micro || "—"), microCls(read.micro)) +
       (read.macro_confidence ? badge("conf " + read.macro_confidence, "gold") : "") +
-      '<span class="spacer"></span><span class="muted small">run ' + esc(d._run_id || filename) + "</span></div>" +
-      '<div class="muted small" style="margin-top:6px">price macro=' + esc(price.macro_close) +
-      " micro=" + esc(price.micro_close) + "</div>";
+      '<span class="spacer"></span><span class="muted small">' + esc(d._run_id || filename) + "</span></div>";
 
     document.getElementById("d-read").innerHTML =
       '<p class="muted">' + esc(read.reasoning || "—") + "</p>";
 
-    var actions = d.actions || [];
-    if (!actions.length) {
-      document.getElementById("d-actions").innerHTML = '<div class="muted">no actions</div>';
-    } else {
-      var rows = actions.map(function (a) {
-        var act = a.hold ? "HOLD"
-          : esc(a.direction) + " " + esc(a.order.kind) + " e=" + esc(a.order.entry) +
-            " tp=" + esc(a.order.tp) + " sl=" + esc(a.order.sl) + " rr=" + esc(a.order.rr);
-        return "<tr><td class='sym'>" + esc(a.strategy_id) + "</td><td><code>" +
-          esc(a.strategy_version || "") + "</code></td><td>" + act +
-          "</td><td class='muted'>" + esc(a.reason || "") + "</td></tr>";
-      }).join("");
-      document.getElementById("d-actions").innerHTML =
-        '<table class="table"><thead><tr><th>strategy</th><th>version</th><th>action</th><th>reason</th></tr></thead><tbody>' +
-        rows + "</tbody></table>";
-    }
-
     var chosen = d.chosen;
-    document.getElementById("d-chosen").innerHTML = chosen
-      ? '<span class="badge gold">' + esc(chosen.strategy_id) + "</span> " +
+    var box = document.getElementById("d-chosen");
+    if (!chosen || !chosen.order) {
+      box.innerHTML = '<span class="muted">HOLD — no strategy produced an order</span>';
+      return;
+    }
+    var res = chosen.result || {};
+    var resCls = res.exit_reason === "tp" ? "bull" : res.exit_reason === "sl" ? "bear" : "neutral";
+    box.innerHTML =
+      '<div class="row wrap">' +
+        badge(chosen.strategy_id, "gold") +
         badge(chosen.direction + " " + chosen.order.kind, microCls(chosen.direction)) +
-        " entry <b>" + esc(chosen.order.entry) + "</b> · tp <b>" + esc(chosen.order.tp) +
-        "</b> · sl <b>" + esc(chosen.order.sl) + "</b> · rr <b>" + esc(chosen.order.rr) + "</b>"
-      : '<span class="muted">HOLD — no strategy produced an order</span>';
-
-    var charts = document.getElementById("d-charts");
-    charts.innerHTML = "";
-    ["macro", "micro"].forEach(function (which) {
-      var fig = document.createElement("figure");
-      fig.style.margin = "0";
-      var img = document.createElement("img");
-      img.className = "kline-img";
-      img.src = "/api/snapshot/" + encodeURIComponent(symbol) + "/" + encodeURIComponent(d._run_id || filename) + "/" + which;
-      img.alt = which;
-      var cap = document.createElement("figcaption");
-      cap.className = "small muted";
-      cap.textContent = which;
-      fig.appendChild(img); fig.appendChild(cap);
-      charts.appendChild(fig);
-    });
+      "</div>" +
+      '<div class="kv-grid" style="margin-top:8px">' +
+        '<div class="kv"><span>Entry / TP / SL</span><b class="mono">' +
+          esc(chosen.order.entry) + " / " + esc(chosen.order.tp) + " / " + esc(chosen.order.sl) + "</b></div>" +
+        '<div class="kv"><span>RR</span><b>' + esc(chosen.order.rr) + "</b></div>" +
+        '<div class="kv"><span>Result</span><b>' + badge(res.exit_reason || "—", resCls) +
+          (res.pnl_r != null ? " pnl " + esc(res.pnl_r) + "R" : "") + "</b></div>" +
+        (res.exit_reason === "tp" || res.exit_reason === "sl"
+          ? '<div class="kv"><span>Exit price</span><b class="mono">' + esc(res.exit_price) + "</b></div>"
+          : "") +
+      "</div>";
   }
 })();

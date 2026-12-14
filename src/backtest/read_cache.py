@@ -18,13 +18,18 @@ from src.pipeline.read import MarketRead
 READ_CACHE_DIR = "reads"
 
 
-def features_key(features: Any) -> str:
-    """只哈希稳定特征内容（排除 distilled_at 构建时间戳）。"""
-    payload = asdict(features)
+def features_key_from_dict(features: dict) -> str:
+    """只哈希稳定特征内容（排除 distilled_at），接受已 asdict 的 dict。"""
+    payload = dict(features)
     payload.pop("distilled_at", None)
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()
     ).hexdigest()[:16]
+
+
+def features_key(features: Any) -> str:
+    """只哈希稳定特征内容（排除 distilled_at 构建时间戳）。"""
+    return features_key_from_dict(asdict(features))
 
 
 def read_cache_path(symbol: str, cfg: dict, key: str) -> Path:
