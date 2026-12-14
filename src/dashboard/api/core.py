@@ -110,9 +110,11 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
 @router.get("/gate")
 def gate(data_root: str = Query("")) -> dict[str, Any]:
     """新架构：每个 symbol 的最新决策 + 持仓（Overview gate board 形状）。"""
+    from src.execution.live_runner import get_runners
     from src.pipeline.symbol_config import all_symbols
 
     storage = _storage_root()
+    live_runners = get_runners()
     symbols: list[dict[str, Any]] = []
     for sym in all_symbols():
         dec = None
@@ -137,7 +139,7 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
             "chosen": chosen,
             "run_id": (dec or {}).get("run_id"),
             "generated_at": (dec or {}).get("generated_at"),
-            "loop_running": bool(loop.get("running")),
+            "loop_running": bool(live_runners.get(sym, None) and live_runners[sym].running),
             "loop_updated_at": loop.get("updated_at"),
             "loop_events": (loop.get("events") or [])[-6:],
             "loop_error": loop.get("error") or "",

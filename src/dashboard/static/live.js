@@ -463,7 +463,6 @@
       busy = false;
       setButtonsDisabled(false);
       if (!res.ok) setNotice("启动失败: " + (res.body.detail || res.status));
-      else setTimeout(loadPulse, 500);
     }).catch(function (e) {
       busy = false;
       setButtonsDisabled(false);

@@ -172,13 +172,20 @@ class LiveRunner:
             pass
 
     def status(self) -> dict:
+        """当前 runner 状态：运行参数用内存里的值，持仓/事件/价格来自落盘。"""
         persisted = _read_json(self.state_path) or {}
-        if persisted:
-            persisted["running"] = self.running
-            return persisted
-        return {"symbol": self.symbol, "running": self.running, "dry_run": self.dry_run,
-                "cap_usdt": self.cap_usdt, "risk_usdt": self.risk_usdt,
-                "position": None, "events": [], "price": 0.0, "error": ""}
+        return {
+            "symbol": self.symbol,
+            "running": self.running,
+            "dry_run": self.dry_run,
+            "cap_usdt": self.cap_usdt,
+            "risk_usdt": self.risk_usdt,
+            "price": persisted.get("price", 0.0),
+            "updated_at": persisted.get("updated_at"),
+            "error": persisted.get("error", ""),
+            "position": persisted.get("position"),
+            "events": persisted.get("events", []),
+        }
 
 
 # ── 多 symbol 注册表（dashboard 用）─────────────────────────────
