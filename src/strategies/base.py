@@ -54,6 +54,7 @@ class Action:
     strategy_id: str
     direction: Optional[str] = None
     order: Optional[OrderPlan] = None
+    reference_price: Optional[float] = None   # 决策时的现价（entry 相对它算距离）
     strategy_version: str = ""      # 产出该 action 的策略内容 hash（进化归因用）
     meta: Dict[str, Any] = field(default_factory=dict)
 

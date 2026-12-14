@@ -114,6 +114,7 @@ class Strategy:
             strategy_id=self.id,
             direction=direction,
             order=order,
+            reference_price=price,
             meta={"macro": read.macro, "micro": read.micro, "rr": round(order.rr, 3)},
         )
 

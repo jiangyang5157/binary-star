@@ -64,7 +64,7 @@ class _AlwaysLong:
         return Action(strategy_id="fake", direction=LONG, order=order, strategy_version="v1")
 
 
-def test_run_backtest_records_trades():
+def test_run_backtest_records_trades(tmp_path):
     macro = _candles(260, 3600_000)
     micro = _candles(1040, 900_000)
     trades = run_backtest(
@@ -76,6 +76,10 @@ def test_run_backtest_records_trades():
     summary = summarize(trades)
     assert summary["orders"] >= 1
     assert "by_strategy" in summary
+    from src.backtest.runner import persist_backtest
+    base = persist_backtest(trades, summary, "XAUTUSDT", {"data": {"root": str(tmp_path)}})
+    assert (base / "trades.json").exists()
+    assert (base / "summary.json").exists()
 
 
 def test_stub_read_returns_valid_enums():

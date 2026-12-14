@@ -18,6 +18,7 @@ class BacktestTrade:
     read: Dict[str, Any]
     strategy_id: str
     strategy_version: str
+    reference_price: Optional[float]
     order: Optional[Dict[str, Any]]
     result: TradeResult
 
@@ -63,10 +64,29 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
             read={"macro": read.macro, "micro": read.micro},
             strategy_id=chosen.strategy_id if chosen else "",
             strategy_version=chosen.strategy_version if chosen else "",
+            reference_price=chosen.reference_price if chosen else None,
             order=dict(chosen.order.__dict__) if (chosen and chosen.order) else None,
             result=result,
         ))
     return trades
+
+
+def persist_backtest(trades: List[BacktestTrade], summary: Dict[str, Any],
+                     symbol: str, cfg: dict, run_id: Optional[str] = None):
+    """把回测 trades + summary 落盘到 <SYMBOL>/backtests/<run_id>/。"""
+    import json
+    from dataclasses import asdict
+    from datetime import datetime, timezone
+    from src.pipeline.data import symbol_root
+
+    run_id = run_id or datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    base = symbol_root(symbol, cfg) / "backtests" / run_id
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "trades.json").write_text(
+        json.dumps([asdict(t) for t in trades], indent=2, default=str), encoding="utf-8")
+    (base / "summary.json").write_text(
+        json.dumps(summary, indent=2, default=str), encoding="utf-8")
+    return base
 
 
 def summarize(trades: List[BacktestTrade]) -> Dict[str, Any]:

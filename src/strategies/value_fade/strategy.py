@@ -54,6 +54,7 @@ class Strategy:
         if not self._validate(order, price, atr):
             return Action.hold(self.id, "order failed self-validation")
         return Action(strategy_id=self.id, direction=order.direction, order=order,
+                      reference_price=price,
                       meta={"macro": read.macro, "micro": read.micro, "rr": round(order.rr, 3)})
 
     def _validate(self, order: OrderPlan, price: float, atr: float) -> bool:

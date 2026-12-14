@@ -90,6 +90,7 @@ def test_run_chain_synthetic(tmp_path, monkeypatch):
     decision = json.loads((result["run_dir"] / "decision.json").read_text())
     assert decision["system_version"]
     assert "execution" in decision
+    assert decision["price"]["micro_close"] is not None
     assert all(a["strategy_version"] for a in decision["actions"])
 
 

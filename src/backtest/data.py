@@ -48,7 +48,8 @@ def main(argv=None) -> None:
     import argparse
 
     from src.backtest.read import stub_read
-    from src.backtest.runner import run_backtest, summarize
+    from src.backtest.runner import persist_backtest, run_backtest, summarize
+    from src.pipeline.data import load_system_config
     from src.strategies.base import load_strategies
 
     parser = argparse.ArgumentParser(description="历史回放 + 纸面成交")
@@ -59,7 +60,8 @@ def main(argv=None) -> None:
     args = parser.parse_args(argv)
 
     names = [n.strip() for n in args.strategies.split(",") if n.strip()]
-    symbol, macro, micro = fetch_history(args.symbol, days=args.days)
+    cfg = load_system_config()
+    symbol, macro, micro = fetch_history(args.symbol, cfg=cfg, days=args.days)
     print(f"{symbol}: macro={len(macro)} micro={len(micro)} bars")
     trades = run_backtest(symbol, macro, micro, load_strategies(names), stub_read,
                           step=args.step)
@@ -70,6 +72,8 @@ def main(argv=None) -> None:
     for name, bucket in summary["by_strategy"].items():
         print(f"  {name:<14} orders={bucket['orders']} fills={bucket['fills']} "
               f"win_rate={bucket['win_rate']} total_r={bucket['total_r']}")
+    base = persist_backtest(trades, summary, symbol, cfg)
+    print(f"archive: {base}")
 
 
 if __name__ == "__main__":

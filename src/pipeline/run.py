@@ -57,18 +57,25 @@ def _order_dict(action: Optional[Action]) -> Optional[Dict[str, Any]]:
     }
 
 
+def _close_of(pack: FeaturePack, tf: str) -> Optional[float]:
+    return ((getattr(pack, tf, {}) or {}).get("last") or {}).get("close")
+
+
 def _decision_record(run_id: str, run_dt: datetime, symbol: str, read: MarketRead,
                      bundle, actions: List[Action], chosen: Optional[Action],
-                     execution: Optional[Any] = None) -> Dict[str, Any]:
+                     execution: Optional[Any] = None, pack: Optional[FeaturePack] = None) -> Dict[str, Any]:
     return {
         "run_id": run_id,
         "symbol": symbol,
         "generated_at": run_dt.isoformat(),
         "system_version": system_version(),
+        "price": {"macro_close": _close_of(pack, "macro"), "micro_close": _close_of(pack, "micro")}
+                 if pack is not None else None,
         "read": {"macro": read.macro, "micro": read.micro, "reasoning": read.reasoning},
         "actions": [
             {"strategy_id": a.strategy_id, "strategy_version": a.strategy_version,
              "hold": a.is_hold, "direction": a.direction,
+             "reference_price": a.reference_price,
              "order": _order_dict(a), "reason": a.meta.get("reason")}
             for a in actions
         ],
@@ -130,7 +137,7 @@ def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
     (run_dir / "features.json").write_text(
         json.dumps(asdict(pack), indent=2, default=str), encoding="utf-8")
     (run_dir / "decision.json").write_text(
-        json.dumps(_decision_record(run_id, run_dt, symbol, read, bundle, actions, chosen, execution),
+        json.dumps(_decision_record(run_id, run_dt, symbol, read, bundle, actions, chosen, execution, pack),
                    indent=2, default=str), encoding="utf-8")
     _prune_runs(base, int(sys_cfg["data"].get("runs_keep", 500)))
 
@@ -146,8 +153,9 @@ def format_action(action: Optional[Action]) -> str:
         reason = (action.meta.get("reason") if action else None) or "HOLD"
         return f"HOLD ({reason})"
     order = action.order
+    ref = f" ref={action.reference_price:.4f}" if action.reference_price is not None else ""
     return (f"{order.direction} {order.kind.upper()} entry={order.entry:.4f} "
-            f"tp={order.tp:.4f} sl={order.sl:.4f} rr={order.rr:.2f}")
+            f"tp={order.tp:.4f} sl={order.sl:.4f} rr={order.rr:.2f}{ref}")
 
 
 def main(argv: Optional[List[str]] = None) -> None:
@@ -182,7 +190,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return
 
+    pack = result["feature_pack"]
     print(f"symbol: {result['symbol']}  run_id: {result['run_id']}")
+    print(f"price : macro={_close_of(pack, 'macro')} micro={_close_of(pack, 'micro')}")
     print(f"read : macro={read.macro} micro={read.micro}")
     print(f"       {read.reasoning}")
     print("strategies:")
