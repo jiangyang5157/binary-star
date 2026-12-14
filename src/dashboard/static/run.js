@@ -124,7 +124,14 @@
     if (!st || !st.running) {
       if (runBtn) runBtn.disabled = false;
       if (stopBtn) stopBtn.disabled = true;
-      box.innerHTML = "";
+      if (st && st.up_to_date === true) {
+        box.innerHTML = '<div class="small muted">audit：最新（' + esc(st.latest_run_id || "") +
+          "）· 策略/exit/数据未变，无需重跑</div>";
+      } else if (st && st.up_to_date === false) {
+        box.innerHTML = '<div class="small muted">audit：已过期 — 策略/exit/数据有变，需重跑</div>';
+      } else {
+        box.innerHTML = "";
+      }
       return;
     }
     if (runBtn) runBtn.disabled = true;
@@ -152,6 +159,12 @@
       if (!res.ok) {
         document.getElementById("a-status").innerHTML =
           '<div class="notice">' + esc(res.body.detail || res.status) + "</div>";
+        return;
+      }
+      if (res.body && res.body.up_to_date) {
+        document.getElementById("a-status").innerHTML =
+          '<div class="notice">audit 已是最新（策略 / exit / 数据集都没变），跳过。最新：' +
+          esc(res.body.run_id || "—") + "</div>";
         return;
       }
       renderAuditStatus({ running: true, symbol: res.body.symbol, strategies: res.body.strategies });

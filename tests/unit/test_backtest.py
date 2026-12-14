@@ -196,3 +196,15 @@ def test_exit_policy_partial_tp():
     res = step(state, _bar(100, 111, 100, 110), cfg, fee=0.0)
     assert res.partial_qty == pytest.approx(0.5)
     assert state.qty == pytest.approx(0.5)
+
+
+def test_audit_signature_shape_and_stability():
+    """Audit 输入指纹：策略版本 + exit 参数 + 数据集大小 + 窗口起点，且确定性。"""
+    from src.backtest.audit import current_signature, is_up_to_date
+
+    sig = current_signature("XAUTUSDT", ["vp_trend", "vp_range"])
+    assert set(sig) >= {"strategies", "exit_policy", "reads", "window_start"}
+    assert set(sig["strategies"]) == {"vp_trend", "vp_range"}
+    assert sig == current_signature("XAUTUSDT", ["vp_trend", "vp_range"])
+    up, latest = is_up_to_date("XAUTUSDT", ["vp_trend", "vp_range"])
+    assert isinstance(up, bool)

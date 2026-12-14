@@ -32,6 +32,62 @@ from src.strategies.base import load_strategies
 from src.execution.exit_policy import load_exit_policy
 
 
+def current_signature(symbol: str, names: List[str]) -> dict:
+    """Audit 的输入指纹：策略版本 + exit 参数 + 数据集大小 + 窗口起点。
+
+    输入不变 → 重算结果逐位相同 → 可以跳过。
+    """
+    sys_cfg = load_system_config()
+    strategies = load_strategies(names)
+    ep = load_exit_policy(symbol=symbol)
+    base = symbol_root(symbol, sys_cfg)
+    reads_count = 0
+    dec_path = base / "reads" / "_decisions.json"
+    if dec_path.is_file():
+        try:
+            reads_count = len(json.loads(dec_path.read_text(encoding="utf-8")))
+        except Exception:
+            reads_count = 0
+    window_start = None
+    win_path = base / "reads" / "_window.json"
+    if win_path.is_file():
+        try:
+            window_start = (json.loads(win_path.read_text(encoding="utf-8")) or {}).get("start_ms")
+        except Exception:
+            window_start = None
+    return {
+        "strategies": {s.id: s.version for s in strategies},
+        "exit_policy": asdict(ep),
+        "reads": reads_count,
+        "window_start": window_start,
+    }
+
+
+def latest_audit(symbol: str) -> Optional[dict]:
+    """最新一份 audit.json（没有则 None）。"""
+    base = symbol_root(symbol, load_system_config()) / "audit"
+    if not base.is_dir():
+        return None
+    dirs = sorted(p for p in base.iterdir() if (p / "audit.json").is_file())
+    if not dirs:
+        return None
+    try:
+        return json.loads((dirs[-1] / "audit.json").read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def is_up_to_date(symbol: str, names: List[str]) -> tuple[bool, Optional[str]]:
+    """当前输入指纹是否与最新 audit 一致；返回 (up_to_date, latest_run_id)。"""
+    latest = latest_audit(symbol)
+    if not latest or not latest.get("signature"):
+        return False, None
+    # 用 JSON 规范化比较（tuples <-> lists 的差异要抹平）
+    stored = json.dumps(latest["signature"], sort_keys=True, default=str)
+    current = json.dumps(current_signature(symbol, names), sort_keys=True, default=str)
+    return stored == current, latest.get("run_id")
+
+
 def load_reads(symbol: str, cfg: dict, decisions: List[DecisionPoint]) -> Dict[int, MarketRead]:
     reads: Dict[int, MarketRead] = {}
     for dp in decisions:
@@ -143,6 +199,8 @@ def main(argv: Optional[List[str]] = None) -> None:
                          exit_policy=exit_policy)
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    report["run_id"] = run_id
+    report["signature"] = current_signature(symbol, names)
     base = symbol_root(symbol, sys_cfg) / "audit" / run_id
     base.mkdir(parents=True, exist_ok=True)
     (base / "audit.json").write_text(

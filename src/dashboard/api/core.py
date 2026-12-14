@@ -314,8 +314,9 @@ def _drain_audit(proc) -> None:
 
 @router.post("/audits/run")
 def start_audit(symbol: str = Query(""),
-                strategies: str = Query("vp_trend,vp_range")) -> dict[str, Any]:
-    """启动新架构 audit：跨标的跑 src.backtest.audit 子进程（可停止）。"""
+                strategies: str = Query("vp_trend,vp_range"),
+                force: bool = Query(False)) -> dict[str, Any]:
+    """启动新架构 audit（可停止）；若输入指纹未变则跳过，直接返回最新一份。"""
     from fastapi import HTTPException
     from src.pipeline.symbol_config import all_symbols
     from src.utils.path_utils import resolve_project_root
@@ -328,6 +329,13 @@ def start_audit(symbol: str = Query(""),
         sym = (symbol or "").upper() or (configured[0] if configured else "")
         if not sym:
             raise HTTPException(status_code=400, detail="no symbol configured")
+        if not force:
+            from src.backtest.audit import is_up_to_date
+            names = [n.strip() for n in strategies.split(",") if n.strip()]
+            up, latest_run = is_up_to_date(sym, names)
+            if up:
+                return {"started": False, "up_to_date": True, "symbol": sym,
+                        "strategies": strategies, "run_id": latest_run}
         cmd = [sys.executable, "-m", "src.backtest.audit", sym,
                "--strategies", strategies, "--all"]
         proc = subprocess.Popen(cmd, cwd=str(resolve_project_root()), text=True,
@@ -338,6 +346,25 @@ def start_audit(symbol: str = Query(""),
     return {"started": True, "symbol": sym, "strategies": strategies}
 
 
+def _latest_audit_symbol(configured: list[str]) -> str | None:
+    """最近一次 audit（跨 symbol）属于哪个 symbol。"""
+    from src.utils.path_utils import resolve_project_root
+
+    storage = Path(resolve_project_root()) / "storage" / "prod"
+    best: tuple[float, str] | None = None
+    for sym in configured:
+        base = storage / sym / "audit"
+        if not base.is_dir():
+            continue
+        for run in base.iterdir():
+            f = run / "audit.json"
+            if f.is_file():
+                mt = f.stat().st_mtime
+                if best is None or mt > best[0]:
+                    best = (mt, sym)
+    return best[1] if best else None
+
+
 @router.get("/audits/status")
 def audit_status() -> dict[str, Any]:
     with _AUDIT_LOCK:
@@ -345,7 +372,7 @@ def audit_status() -> dict[str, Any]:
         running = proc is not None and proc.poll() is None
         if proc is not None and not running and _AUDIT_PROC["returncode"] is None:
             _AUDIT_PROC["returncode"] = proc.returncode
-        return {
+        state = {
             "running": running,
             "audited": 0 if running else 1,
             "done": 0 if running else 1,
@@ -356,6 +383,21 @@ def audit_status() -> dict[str, Any]:
             "started_at": _AUDIT_PROC["started_at"],
             "output": _AUDIT_PROC["output"][-4000:],
         }
+    if not running:
+        try:
+            from src.backtest.audit import is_up_to_date
+            from src.pipeline.symbol_config import all_symbols
+            configured = all_symbols()
+            sym = _AUDIT_PROC["symbol"] or _latest_audit_symbol(configured) or (
+                configured[0] if configured else "")
+            names = [n.strip() for n in (_AUDIT_PROC["strategies"] or "vp_trend,vp_range").split(",") if n.strip()]
+            up, latest = is_up_to_date(sym, names)
+            state["up_to_date"] = up
+            state["latest_run_id"] = latest
+        except Exception:  # noqa: BLE001
+            state["up_to_date"] = None
+            state["latest_run_id"] = None
+    return state
 
 
 @router.post("/audits/stop")
