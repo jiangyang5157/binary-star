@@ -15,4 +15,8 @@ exit_policy:
 
   # per-symbol 覆盖在 config/symbols/<SYMBOL>.yaml
 
+# pending timeout：限价单最多等多少根 **macro bar**（按 macro/micro 周期比换算成 micro bars）。
+# 只约束"还没成交"的挂单；成交后不设超时，由 SL/TP + ExitPolicy 结束。
+pending_timeout_macro_bars: 2    # 2 macro bars = 2h = 8 micro bars
+
 taker_fee_rate: 0.001       # 往返手续费率（仓位 sizing 用）

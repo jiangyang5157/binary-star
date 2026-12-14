@@ -73,7 +73,7 @@ python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 |---|---|---|
 | `system.yaml` | data（root/quote/timeframes/runs_keep）+ network + llm | pipeline/data、pipeline/run、pipeline/read |
 | `distill.yaml` | 指标参数 / regime 阈值 / derived | pipeline/distill |
-| `execution.yaml` | `exit_policy` 默认 + `taker_fee_rate` | execution/exit_policy、executor、dashboard/tools |
+| `execution.yaml` | `exit_policy` 默认 + `taker_fee_rate` + `pending_timeout_macro_bars`（挂单等成交窗口，macro bar 数） | execution/exit_policy、executor、dashboard/tools |
 | `visual.yaml` | 图表样式 | pipeline/chart |
 | `prompts/market_read.md` | LLM 读盘 prompt | pipeline/read |
 | `strategies/<name>/config.yaml` | 策略参数（策略自校验） | strategies/base |
@@ -82,3 +82,5 @@ python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 **改哪个**：回测保留数 → `system.yaml`；指标/regime → `distill.yaml`；默认 exit → `execution.yaml`；
 单标的 exit 覆盖/精度/滑点 → `symbols/<SYMBOL>.yaml`；策略参数 → `config/strategies/<name>/config.yaml`。
 **合并**：每层只读自己的文件（无全局合并）；`load_exit_policy(symbol=...)` 以 `execution.yaml` 为 base、逐键被 `symbols/<SYMBOL>.yaml` 覆盖。
+
+**timeout 语义**（回测与 live 统一）：`pending_timeout_macro_bars`（默认 2）= 限价单最多等 2 根 macro bar（2h = 8 根 15m micro bar，按 `system.yaml` 的 macro/micro 周期比换算）；没等到 → 撤单（回测 `no_fill` / live `entry_timeout`）。**成交后不设 timeout**，由 SL/TP + ExitPolicy 结束；数据走完仍未出场 → `open`（未决，不计入已平仓统计，补足数据后重算）。

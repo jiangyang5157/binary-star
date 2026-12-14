@@ -45,9 +45,13 @@ def _finish(order: OrderPlan, entry: float, exit_price: float, risk: float,
 
 
 def simulate_order(order: OrderPlan, forward_bars: List[Any], taker_fee: float = 0.0,
-                   fill_window: int = 8, max_bars: int = 48,
+                   fill_window: int = 8,
                    exit_policy: Optional[ExitPolicyConfig] = None) -> TradeResult:
-    """模拟一张订单的成交与结局。"""
+    """模拟一张订单的成交与结局。
+
+    - **pending timeout = ``fill_window``**：限价单最多等这么多根 bar，没等到 → ``no_fill``；
+    - **成交后不设超时**：由 SL/TP + ExitPolicy 结束；数据走完仍未出场 → ``open``（未决）。
+    """
     if not forward_bars:
         return TradeResult(filled=False, exit_reason="no_data")
     long_side = order.direction == "LONG"
@@ -79,11 +83,11 @@ def simulate_order(order: OrderPlan, forward_bars: List[Any], taker_fee: float =
                            unfilled_proximity_r=round(best / risk, 4) if best is not None else None)
 
     if exit_policy is not None:
-        return _simulate_managed(order, entry, fill_idx, forward_bars, risk, taker_fee, max_bars, exit_policy)
+        return _simulate_managed(order, entry, fill_idx, forward_bars, risk, taker_fee, exit_policy)
 
-    # 2) static exit scan (SL first — conservative), 同时跟踪 MAE/MFE
+    # 2) static exit scan (SL first — conservative), 同时跟踪 MAE/MFE；不设 post-fill 超时
     mae = mfe = 0.0
-    for j in range(fill_idx, min(len(forward_bars), fill_idx + max_bars)):
+    for j in range(fill_idx, len(forward_bars)):
         bar = forward_bars[j]
         bars_held = j - fill_idx + 1
         if long_side:
@@ -100,21 +104,19 @@ def simulate_order(order: OrderPlan, forward_bars: List[Any], taker_fee: float =
                 return _finish(order, entry, order.sl, risk, bars_held, fill_idx, "sl", taker_fee, mae, mfe)
             if bar.low <= order.tp:
                 return _finish(order, entry, order.tp, risk, bars_held, fill_idx, "tp", taker_fee, mae, mfe)
-    return TradeResult(filled=True, exit_reason="timeout", entry_price=round(entry, 8),
-                       bars_to_fill=fill_idx,
-                       bars_held=min(len(forward_bars) - fill_idx, max_bars),
+    return TradeResult(filled=True, exit_reason="open", entry_price=round(entry, 8),
+                       bars_to_fill=fill_idx, bars_held=len(forward_bars) - fill_idx,
                        mae_r=round(mae / risk, 4), mfe_r=round(mfe / risk, 4))
 
 
 def _simulate_managed(order: OrderPlan, entry: float, fill_idx: int, bars: List[Any],
-                      risk: float, fee: float, max_bars: int,
+                      risk: float, fee: float,
                       policy: ExitPolicyConfig) -> TradeResult:
-    """按 ExitPolicy 管理仓位（breakeven / trailing / partial TP），返回加权 R。"""
+    """按 ExitPolicy 管理仓位（breakeven / trailing / partial TP），返回加权 R；不设 post-fill 超时。"""
     long_side = order.direction == "LONG"
     state = ExitState(direction=order.direction, entry=entry, risk=risk,
                       sl=order.sl, tp=order.tp, best=entry, worst=entry)
-    last_close = None
-    for j in range(fill_idx, min(len(bars), fill_idx + max_bars)):
+    for j in range(fill_idx, len(bars)):
         bar = bars[j]
         res = step(state, bar, policy, fee)
         if res.exited:
@@ -122,22 +124,26 @@ def _simulate_managed(order: OrderPlan, entry: float, fill_idx: int, bars: List[
                 (res.exit_price - entry) if long_side else (entry - res.exit_price)) * state.qty
             return _managed_result(order, entry, res.exit_price, state, risk, fee,
                                    j - fill_idx + 1, fill_idx, res.exit_reason)
-        last_close = bar.close
 
-    exit_price = last_close if last_close is not None else entry
-    state.realized_price_pnl += (
-        (exit_price - entry) if long_side else (entry - exit_price)) * state.qty
-    return _managed_result(order, entry, exit_price, state, risk, fee,
-                           min(len(bars) - fill_idx, max_bars), fill_idx, "timeout")
+    # 数据走完仍未出场 → open（未决，不计入已平仓统计）
+    return _managed_result(order, entry, None, state, risk, fee,
+                           len(bars) - fill_idx, fill_idx, "open")
 
 
-def _managed_result(order: OrderPlan, entry: float, exit_price: float, state: ExitState,
+def _managed_result(order: OrderPlan, entry: float, exit_price: Optional[float], state: ExitState,
                     risk: float, fee: float, bars_held: int, bars_to_fill: int,
                     reason: str) -> TradeResult:
     long_side = order.direction == "LONG"
-    pnl_r = state.realized_price_pnl / (risk * state.initial_qty) - (2 * fee * entry) / risk
     mae = (entry - state.worst) if long_side else (state.worst - entry)
     mfe = (state.best - entry) if long_side else (entry - state.best)
+    if exit_price is None or reason == "open":
+        return TradeResult(
+            filled=True, exit_reason="open", entry_price=round(entry, 8),
+            exit_price=None, pnl_r=None,
+            bars_to_fill=bars_to_fill, bars_held=bars_held,
+            mae_r=round(mae / risk, 4), mfe_r=round(mfe / risk, 4),
+        )
+    pnl_r = state.realized_price_pnl / (risk * state.initial_qty) - (2 * fee * entry) / risk
     return TradeResult(
         filled=True, exit_reason=reason, entry_price=round(entry, 8),
         exit_price=round(exit_price, 8), pnl_r=round(pnl_r, 4),

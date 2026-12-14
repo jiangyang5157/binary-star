@@ -56,7 +56,8 @@
         : num(res.exit_price) > num(order.sl));
       return improved ? { label: "追踪止损（锁利）", cls: "warn" } : { label: "初始止损", cls: "bear" };
     }
-    if (reason === "timeout") return { label: "超时平仓", cls: "neutral" };
+    if (reason === "open") return { label: "未平仓（open）", cls: "neutral" };
+    if (reason === "timeout") return { label: "超时平仓（旧规则）", cls: "neutral" };
     return { label: String(reason).toUpperCase() || "—", cls: "neutral" };
   }
 

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from src.execution.exit_policy import load_exit_policy
+from src.execution.exit_policy import load_exit_policy, pending_timeout_minutes
 from src.execution.gate import ExecutionGate
 from src.execution.loop import ExecutionLoop
 from src.pipeline.symbol_config import executor_cfg
@@ -71,6 +71,7 @@ class LiveRunner:
             dry_run=self.dry_run,
             gate=ExecutionGate(interval_minutes=decide_interval_minutes),
             on_trade=self._log_trade,
+            pending_timeout_ms=int(pending_timeout_minutes() * 60_000),
         )
         if not self.dry_run:
             from src.execution.executor import Executor

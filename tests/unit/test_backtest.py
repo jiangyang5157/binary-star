@@ -220,15 +220,19 @@ def test_incremental_audit_recomputes_when_future_bars_grow(tmp_path):
     micro = _candles(1040, 900_000)
     cfg = {"data": {"root": str(tmp_path)}}
 
-    # 只给到 930 根 → index=900 的决策点只有 29 根未来 bar：timeout 但未到 max_bars → 非终局
+    def _reasons(rec):
+        return [((v or {}).get("result") or {}).get("exit_reason")
+                for v in (rec.get("trades") or {}).values() if v]
+
+    # 只给到 930 根 → index=900 的决策点只有 29 根未来 bar：成交后到数据末尾还没碰 TP/SL → open（未决）
     short = load_or_build("XAUTUSDT", cfg, macro, micro[:930], step=70, warmup=900)
     build_audit("XAUTUSDT", macro, micro[:930], short, [_AlwaysLong()],
                 lambda f: MarketRead("TREND_UP", "LONG_MARKET", "t"), cfg=cfg)
     out = tmp_path / "XAUTUSDT" / "audit" / "outcomes.jsonl"
     rec_short = {json.loads(l)["key"]: json.loads(l) for l in out.read_text().splitlines() if l.strip()}
-    assert any(r.get("fwd", 0) < 48 and r.get("resolved") is False for r in rec_short.values())
+    assert any("open" in _reasons(r) and r.get("resolved") is False for r in rec_short.values())
 
-    # 补足未来数据（1040 根）再 audit → 同 key 也要重算 fwd=48 / resolved
+    # 补足未来数据（1040 根）再 audit → 同 key 也要重算（open → tp，resolved）
     full = load_or_build("XAUTUSDT", cfg, macro, micro, step=70, warmup=900)
     build_audit("XAUTUSDT", macro, micro, full, [_AlwaysLong()],
                 lambda f: MarketRead("TREND_UP", "LONG_MARKET", "t"), cfg=cfg)
@@ -239,4 +243,22 @@ def test_incremental_audit_recomputes_when_future_bars_grow(tmp_path):
             recs[r["key"]] = r
     same_key = set(rec_short) & set(recs)
     assert same_key
-    assert all(recs[k]["fwd"] == 48 and recs[k]["resolved"] is True for k in same_key)
+    for k in same_key:
+        assert recs[k]["resolved"] is True and "open" not in _reasons(recs[k])
+        assert recs[k]["fwd"] > rec_short[k]["fwd"]
+
+
+def test_post_fill_runs_until_sl_tp_or_open():
+    """成交后不设固定超时：到数据末尾都没碰 TP/SL → open（不是 timeout）。"""
+    bars = [_bar(101, 102, 100.5, 101, 0), _bar(101, 102, 100.5, 101, 1),
+            _bar(101, 102, 100.5, 101, 2)]
+    r = simulate_order(OrderPlan("LONG", "market", 101, 120, 90), bars)
+    assert r.filled and r.exit_reason == "open"
+    assert r.pnl_r is None and r.exit_price is None and r.bars_held == 3
+
+
+def test_pending_timeout_from_macro_config():
+    """pending 窗口 = pending_timeout_macro_bars × (macro/micro 周期比)；当前 2×4=8 根。"""
+    from src.execution.exit_policy import pending_fill_window, pending_timeout_minutes
+    assert pending_fill_window() == 8
+    assert pending_timeout_minutes() == 120

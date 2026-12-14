@@ -64,6 +64,7 @@ class LoopPosition:
     qty: float = 0.0
     state: Optional[ExitState] = None
     meta: dict = field(default_factory=dict)
+    placed_ms: int = 0           # 挂单时刻（pending timeout 计时用）
 
 
 class ExecutionLoop:
@@ -74,7 +75,8 @@ class ExecutionLoop:
                  executor: Any = None, client: Any = None,
                  cfg: Optional[ExecutorCfg] = None,
                  dry_run: bool = True, gate: Optional[ExecutionGate] = None,
-                 on_trade: Optional[Callable[[dict], None]] = None):
+                 on_trade: Optional[Callable[[dict], None]] = None,
+                 pending_timeout_ms: int = 0):
         self.symbol = symbol
         self.decide_fn = decide_fn
         self.policy = policy or load_exit_policy(symbol=symbol)
@@ -85,6 +87,7 @@ class ExecutionLoop:
         self.dry_run = dry_run
         self.gate = gate if gate is not None else ExecutionGate()
         self.on_trade = on_trade
+        self.pending_timeout_ms = int(pending_timeout_ms or 0)   # 0 = 不撤 pending 单
         self.ticks = 0
         self.position: Optional[LoopPosition] = None
         self.guardian: Optional[GuardianExitAdapter] = None
@@ -96,6 +99,10 @@ class ExecutionLoop:
         now_ms = now_ms if now_ms is not None else self.ticks * 60_000
         if self.position is not None:
             if self.position.status == "pending":
+                if (self.pending_timeout_ms and self.position.placed_ms
+                        and now_ms - self.position.placed_ms >= self.pending_timeout_ms):
+                    self._timeout_pending(price)
+                    return
                 self._maybe_fill(price)
                 if self.position is not None and self.position.status == "open":
                     self._manage(price)
@@ -110,10 +117,10 @@ class ExecutionLoop:
             reason = action.meta.get("reason") if action else "no decision"
             self._event(price, "hold", {"reason": reason})
             return
-        self._enter(action, price)
+        self._enter(action, price, now_ms)
 
     # ── entry ──────────────────────────────────────────────────────
-    def _enter(self, action, price: float) -> None:
+    def _enter(self, action, price: float, now_ms: int = 0) -> None:
         order = action.order
         placed = None
         if not self.dry_run:
@@ -135,12 +142,30 @@ class ExecutionLoop:
             meta={"strategy_id": action.strategy_id,
                   "strategy_version": action.strategy_version,
                   "run_id": (action.meta or {}).get("run_id")},
+            placed_ms=now_ms,
         )
         self._event(order.entry, "enter", {
             "direction": order.direction, "entry": order.entry, "tp": order.tp, "sl": order.sl,
             "strategy": action.strategy_id, "dry_run": self.dry_run, "status": "pending",
             "order_id": (placed or {}).get("order_id"),
         })
+
+    # ── pending timeout ────────────────────────────────────────────
+    def _timeout_pending(self, price: float) -> None:
+        """限价单在 pending_timeout 内没成交 → 撤单（与回测 no_fill 对齐）。"""
+        pos = self.position
+        if not self.dry_run:
+            try:
+                self.client.cancel_all_symbol_orders(self.symbol)
+            except Exception:  # noqa: BLE001 - keep the loop alive
+                pass
+        self._event(price, "entry_timeout", {
+            "direction": pos.direction if pos else None,
+            "entry": pos.entry if pos else None,
+            "reason": "pending timeout",
+        })
+        self.position = None
+        self.guardian = None
 
     # ── fill detection ─────────────────────────────────────────────
     def _maybe_fill(self, price: float) -> None:

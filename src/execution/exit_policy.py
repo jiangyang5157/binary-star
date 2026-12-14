@@ -32,6 +32,36 @@ def _deep_merge(base: dict, overlay: dict) -> dict:
     return out
 
 
+def pending_timeout_macro_bars(path: str = "config/execution.yaml") -> float:
+    """execution.yaml 的 pending_timeout_macro_bars（限价单等成交窗口，单位=macro bar 数）。"""
+    root = resolve_project_root()
+    with open(os.path.join(root, path), encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    return float(cfg.get("pending_timeout_macro_bars", 2.0))
+
+
+def pending_timeout_minutes(sys_cfg: Optional[dict] = None,
+                            path: str = "config/execution.yaml") -> float:
+    """pending timeout 换算成分钟：macro_bar 数 × macro 周期。"""
+    from src.pipeline.data import load_system_config
+    from src.utils.datetime_utils import get_interval_minutes
+    cfg = sys_cfg or load_system_config()
+    tf = (cfg.get("data") or {}).get("timeframes") or {}
+    macro_min = get_interval_minutes((tf.get("macro") or {}).get("interval", "1h"))
+    return pending_timeout_macro_bars(path) * macro_min
+
+
+def pending_fill_window(sys_cfg: Optional[dict] = None,
+                        path: str = "config/execution.yaml") -> int:
+    """pending timeout 换算成 micro bars（= macro 周期 / micro 周期 × macro_bar 数）。"""
+    from src.pipeline.data import load_system_config
+    from src.utils.datetime_utils import get_interval_minutes
+    cfg = sys_cfg or load_system_config()
+    tf = (cfg.get("data") or {}).get("timeframes") or {}
+    micro_min = get_interval_minutes((tf.get("micro") or {}).get("interval", "15m"))
+    return max(1, round(pending_timeout_minutes(cfg, path) / micro_min))
+
+
 def load_exit_policy(path: str = "config/execution.yaml",
                      symbol: Optional[str] = None) -> ExitPolicyConfig:
     root = resolve_project_root()

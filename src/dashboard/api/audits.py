@@ -72,6 +72,8 @@ def _new_audit_trades(symbols: list[str], strategy: str | None) -> list[dict]:
                     tp_sl = "TP_HIT"
                 elif reason == "SL":
                     tp_sl = "SL_HIT"
+                elif reason == "OPEN":
+                    tp_sl = "OPEN"
                 else:
                     tp_sl = "NEITHER"
                 from datetime import datetime, timezone

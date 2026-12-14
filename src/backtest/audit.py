@@ -25,6 +25,7 @@ from src.backtest.features import DecisionPoint, load_or_build
 from src.backtest.llm_compare import _cache_path, _features_key
 from src.backtest.read import stub_read
 from src.backtest.runner import BacktestTrade, summarize
+from src.execution.exit_policy import pending_fill_window
 from src.backtest.simulator import TradeResult, simulate_order
 from src.pipeline.arbitrate import arbitrate
 from src.pipeline.data import RawMarketData, load_system_config, symbol_root
@@ -105,11 +106,12 @@ def load_reads(symbol: str, cfg: dict, decisions: List[DecisionPoint]) -> Dict[i
 def _extra_stats(trades: List[BacktestTrade]) -> dict:
     """MAE/MFE、持仓时间、最大回撤（从旧 audit 的指标思路重实现，无旧耦合）。"""
     filled = [t.result for t in trades if t.result and t.result.filled]
-    pnls = [r.pnl_r for r in filled if r.pnl_r is not None]
-    held = [r.bars_held for r in filled if r.bars_held is not None]
+    closed = [r for r in filled if r.pnl_r is not None]
+    pnls = [r.pnl_r for r in closed]
+    held = [r.bars_held for r in closed if r.bars_held is not None]
     to_fill = [r.bars_to_fill for r in filled if r.bars_to_fill is not None]
-    mae = [r.mae_r for r in filled if r.mae_r is not None]
-    mfe = [r.mfe_r for r in filled if r.mfe_r is not None]
+    mae = [r.mae_r for r in closed if r.mae_r is not None]
+    mfe = [r.mfe_r for r in closed if r.mfe_r is not None]
     unfilled = [t.result.unfilled_proximity_r for t in trades
                 if t.order is not None and not t.result.filled
                 and t.result.unfilled_proximity_r is not None]
@@ -190,33 +192,36 @@ def _trade_from_dict(d: dict) -> BacktestTrade:
     )
 
 
-FILL_WINDOW = 8
-MAX_BARS = 48
+# outcome 规则版本：v2 = 成交后不设 timeout（open），pending timeout = fill_window（macro 配置派生）
+OUTCOME_VERSION = 2
 
 
-def _trade_resolved(result: dict, fwd: int) -> bool:
+def _trade_resolved(result: dict, fwd: int, fill_window: int) -> bool:
     """outcome 是否已经等到了足够的未来数据（之后不会再变）。"""
     reason = str((result or {}).get("exit_reason") or "")
     if reason == "no_data":
         return False
     if reason == "no_fill":
-        return fwd >= FILL_WINDOW
+        return fwd >= fill_window
+    if reason == "open":
+        return False                      # 数据走完还没出场：等更多数据
     if reason == "timeout":
-        return fwd >= MAX_BARS
+        return False                      # 旧规则（v1）：重算成 open/新规则
     if reason in ("tp", "sl", "bad_order"):
         return True
     return False
 
 
-def _decision_resolved(trades: dict, fwd: int) -> bool:
+def _decision_resolved(trades: dict, fwd: int, fill_window: int) -> bool:
     vals = [v for v in (trades or {}).values() if v is not None]
     if not vals:
         return True  # 全 HOLD，没有成交可等
-    return all(_trade_resolved((v or {}).get("result") or {}, fwd) for v in vals)
+    return all(_trade_resolved((v or {}).get("result") or {}, fwd, fill_window) for v in vals)
 
 
 def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, read,
-                      strategy_versions: dict, ep_key: str, exit_policy) -> dict:
+                      strategy_versions: dict, ep_key: str, exit_policy,
+                      fill_window: int) -> dict:
     """一个决策点的完整 outcome：每个策略的 order 模拟 + 仲裁 combined。"""
     raw = RawMarketData(symbol=symbol, collected_at="",
                         macro=[c for c in macro if c.open_time <= dp.timestamp],
@@ -228,7 +233,7 @@ def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, 
         action.strategy_version = getattr(strategy, "version", "")
         actions.append(action)
     chosen = arbitrate(actions)
-    forward = micro[dp.index + 1: dp.index + 1 + MAX_BARS]
+    forward = micro[dp.index + 1:]
     fwd = len(forward)
     trades: Dict[str, Optional[dict]] = {}
     for strategy, action in zip(strategies, actions):
@@ -236,7 +241,7 @@ def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, 
             t = BacktestTrade(dp.index, dp.timestamp, {"macro": read.macro, "micro": read.micro, "macro_confidence": read.macro_confidence},
                               strategy.id, getattr(strategy, "version", ""), action.reference_price,
                               order_dict(action.order),
-                              simulate_order(action.order, forward, 0.0004, 8, 48, exit_policy=exit_policy))
+                              simulate_order(action.order, forward, 0.0004, fill_window, exit_policy=exit_policy))
             trades[strategy.id] = asdict(t)
         else:
             trades[strategy.id] = None
@@ -244,12 +249,13 @@ def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, 
         t = BacktestTrade(dp.index, dp.timestamp, {"macro": read.macro, "micro": read.micro, "macro_confidence": read.macro_confidence},
                           chosen.strategy_id, chosen.strategy_version, chosen.reference_price,
                           order_dict(chosen.order),
-                          simulate_order(chosen.order, forward, 0.0004, 8, 48, exit_policy=exit_policy))
+                          simulate_order(chosen.order, forward, 0.0004, fill_window, exit_policy=exit_policy))
         trades["combined"] = asdict(t)
     else:
         trades["combined"] = None
     return {"key": _features_key(dp.features), "ts": dp.timestamp,
-            "fwd": fwd, "resolved": _decision_resolved(trades, fwd),
+            "version": OUTCOME_VERSION, "fill_window": fill_window,
+            "fwd": fwd, "resolved": _decision_resolved(trades, fwd, fill_window),
             "strategy_versions": strategy_versions, "exit_policy": ep_key,
             "read": {"macro": read.macro, "micro": read.micro, "macro_confidence": read.macro_confidence}, "trades": trades}
 
@@ -259,20 +265,23 @@ def build_audit(symbol: str, macro, micro, decisions: List[DecisionPoint],
                 read_source: str = "llm", exit_policy=None, cfg: Optional[dict] = None) -> dict:
     """逐决策点算 outcome，按 (features, 策略版本, exit) 去重复用，再汇总报告。"""
     cfg = cfg or load_system_config()
+    fill_window = pending_fill_window(cfg)
     strategy_versions, ep_key = _signature(strategies, exit_policy)
     existing = _load_outcomes(symbol, cfg)
     per_strategy: Dict[str, List[BacktestTrade]] = {s.id: [] for s in strategies}
     combined: List[BacktestTrade] = []
     new_recs: List[dict] = []
     for dp in decisions:
-        fwd = min(len(micro) - dp.index - 1, MAX_BARS)
+        fwd = len(micro) - dp.index - 1
         rec = existing.get(_features_key(dp.features))
         same_cfg = bool(rec and rec.get("strategy_versions") == strategy_versions
-                        and rec.get("exit_policy") == ep_key)
+                        and rec.get("exit_policy") == ep_key
+                        and rec.get("version") == OUTCOME_VERSION
+                        and rec.get("fill_window") == fill_window)
         fresh = same_cfg and (rec.get("resolved") or rec.get("fwd") == fwd)
         if not fresh:
             rec = _compute_decision(symbol, macro, micro, dp, strategies, read_fn(dp.features),
-                                    strategy_versions, ep_key, exit_policy)
+                                    strategy_versions, ep_key, exit_policy, fill_window)
             new_recs.append(rec)
         for sid in per_strategy:
             t = (rec.get("trades") or {}).get(sid)

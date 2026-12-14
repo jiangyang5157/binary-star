@@ -109,3 +109,37 @@ def test_live_mode_submits_then_manages_real_client():
 
     loop.tick(115.0)                      # trailing -> 真实 client 撤单/挂 OCO
     assert any(c[0] == "oco" for c in exchange.calls)
+
+
+def test_pending_timeout_cancels_unfilled_order():
+    """限价单在 pending timeout 内没成交 → 撤单（entry_timeout），与回测 no_fill 对齐。"""
+    loop = ExecutionLoop(
+        "XAUTUSDT", lambda: _long_action(entry=90.0),   # 限价 90，价格 100 → 不成交
+        policy=ExitPolicyConfig(), client=NullClient(), dry_run=True,
+        gate=ExecutionGate(interval_minutes=0), pending_timeout_ms=60_000 * 60,
+    )
+    loop.tick(100.0, now_ms=1_000)                     # 决策 -> pending
+    assert loop.position is not None and loop.position.status == "pending"
+    loop.tick(100.0, now_ms=30 * 60_000)               # 未超时 → 仍 pending
+    assert loop.position is not None and loop.position.status == "pending"
+    loop.tick(100.0, now_ms=61 * 60_000)               # 超过 60min → 撤单
+    assert loop.position is None
+    assert loop.events[-1].event == "entry_timeout"
+    assert not any(c[0] == "cancel" for c in loop.client.calls)   # dry-run 不动交易所
+
+
+def test_pending_timeout_live_cancels_on_exchange():
+    """live 模式：pending 超时 → 调交易所撤单。"""
+    exchange = FakeExchange()                          # qty=0 → 未成交
+    executor = FakeExecutor()
+    loop = ExecutionLoop(
+        "XAUTUSDT", lambda: _long_action(entry=90.0), executor=executor,
+        client=exchange, dry_run=False, gate=ExecutionGate(interval_minutes=0),
+        pending_timeout_ms=60_000 * 60,
+    )
+    loop.tick(100.0, now_ms=1_000)                     # 决策 -> submit -> pending
+    assert loop.position is not None and loop.position.status == "pending"
+    loop.tick(100.0, now_ms=61 * 60_000)               # 超过 60min → 撤单
+    assert loop.position is None
+    assert loop.events[-1].event == "entry_timeout"
+    assert any(c[0] == "cancel" for c in exchange.calls)

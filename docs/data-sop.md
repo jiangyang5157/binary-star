@@ -16,7 +16,7 @@
 | `reads/_window.json` | durable | **冻结的回测窗口起点**（start_ms），不可删 |
 | `backtest/cache/features/` | 缓存（git 忽略） | 特征缓存，8s 可重建 |
 | `backtest/analysis/<run>/` | 混合 | `summary.json` 跟踪、`report.json` 忽略 |
-| `audit/outcomes.jsonl` | **派生（忽略）** | 每条决策的 outcome（1:1，按 features+策略版本+exit 去重，可增量） |
+| `audit/outcomes.jsonl` | **派生（忽略）** | 每条决策的 outcome（1:1，按 features+策略版本+exit+规则版本(v2)+fill_window 去重，可增量；`fwd`/`resolved`/`open` 未决语义） |
 | `audit/<run>/audit.json` | **派生（忽略）** | 汇总报告（由 outcomes 派生），不跟踪避免膨胀 |
 | `runs/<run_id>/` | **transient（忽略）** | live run 的快照 + 最近决策（裁剪到 runs_keep），不是决策历史 |
 | `evolution/<run>/evolution.json` | **durable（跟踪）** | 进化决策记录（提议/采纳/拒绝），不可重算 |

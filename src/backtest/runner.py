@@ -8,6 +8,7 @@ from src.backtest.simulator import TradeResult, simulate_order
 from src.pipeline.arbitrate import arbitrate
 from src.backtest.features import DecisionPoint, build_decisions
 from src.pipeline.data import Candle, RawMarketData
+from src.execution.exit_policy import pending_fill_window
 from src.pipeline.distill import load_distill_config
 from src.strategies.base import Action, MarketContext, order_dict
 
@@ -27,7 +28,7 @@ class BacktestTrade:
 def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[Candle],
                  strategies: List[Any], read_fn: Callable,
                  distill_cfg: Optional[dict] = None, step: int = 4,
-                 warmup: int = 900, fill_window: int = 8, max_bars: int = 48,
+                 warmup: int = 900, fill_window: Optional[int] = None,
                  taker_fee: float = 0.0004,
                  decisions: Optional[List[DecisionPoint]] = None,
                  exit_policy=None) -> List[BacktestTrade]:
@@ -39,6 +40,8 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
     if decisions is None:
         distill_cfg = distill_cfg or load_distill_config()
         decisions = build_decisions(symbol, macro_candles, micro_candles, step, warmup, distill_cfg)
+    if fill_window is None:
+        fill_window = pending_fill_window()
 
     trades: List[BacktestTrade] = []
     for dp in decisions:
@@ -59,9 +62,9 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
             actions.append(action)
         chosen = arbitrate(actions)
 
-        forward = micro_candles[dp.index + 1: dp.index + 1 + max(fill_window, max_bars)]
+        forward = micro_candles[dp.index + 1:]
         if chosen is not None and chosen.order is not None:
-            result = simulate_order(chosen.order, forward, taker_fee, fill_window, max_bars,
+            result = simulate_order(chosen.order, forward, taker_fee, fill_window,
                                     exit_policy=exit_policy)
         else:
             result = TradeResult(filled=False, exit_reason="hold")
@@ -97,33 +100,43 @@ def persist_backtest(trades: List[BacktestTrade], summary: Dict[str, Any],
 
 
 def summarize(trades: List[BacktestTrade]) -> Dict[str, Any]:
+    """fills=已成交；closed=已平仓（有 pnl）；open=成交但数据走完仍未出场（不计胜负/总R）。"""
     orders = [t for t in trades if t.order is not None]
     fills = [t for t in orders if t.result.filled]
-    pnls = [t.result.pnl_r for t in fills if t.result.pnl_r is not None]
+    closed = [t for t in fills if t.result.pnl_r is not None]
+    still_open = [t for t in fills if t.result.pnl_r is None]
+    pnls = [t.result.pnl_r for t in closed]
     wins = [p for p in pnls if p > 0]
 
     by_strategy: Dict[str, Dict[str, Any]] = {}
     for trade in trades:
         bucket = by_strategy.setdefault(trade.strategy_id or "hold",
-                                        {"orders": 0, "fills": 0, "wins": 0, "pnls": []})
+                                        {"orders": 0, "fills": 0, "closed": 0, "open": 0,
+                                         "wins": 0, "pnls": []})
         if trade.order is not None:
             bucket["orders"] += 1
-        if trade.result.filled and trade.result.pnl_r is not None:
+        if trade.result.filled:
             bucket["fills"] += 1
-            bucket["pnls"].append(trade.result.pnl_r)
-            if trade.result.pnl_r > 0:
-                bucket["wins"] += 1
+            if trade.result.pnl_r is not None:
+                bucket["closed"] += 1
+                bucket["pnls"].append(trade.result.pnl_r)
+                if trade.result.pnl_r > 0:
+                    bucket["wins"] += 1
+            else:
+                bucket["open"] += 1
     for bucket in by_strategy.values():
         ps = bucket.pop("pnls")
-        bucket["win_rate"] = round(bucket["wins"] / bucket["fills"], 3) if bucket["fills"] else None
+        bucket["win_rate"] = round(bucket["wins"] / bucket["closed"], 3) if bucket["closed"] else None
         bucket["total_r"] = round(sum(ps), 4) if ps else None
 
     return {
         "decisions": len(trades),
         "orders": len(orders),
         "fills": len(fills),
+        "closed": len(closed),
+        "open": len(still_open),
         "wins": len(wins),
-        "win_rate": round(len(wins) / len(fills), 3) if fills else None,
+        "win_rate": round(len(wins) / len(closed), 3) if closed else None,
         "avg_r": round(sum(pnls) / len(pnls), 4) if pnls else None,
         "total_r": round(sum(pnls), 4) if pnls else None,
         "by_strategy": by_strategy,
