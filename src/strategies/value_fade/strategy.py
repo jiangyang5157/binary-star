@@ -24,6 +24,7 @@ class Strategy:
         self.min_sl_atr = float(self.cfg.get("min_sl_atr", 0.5))
         self.allowed_macro = list(self.cfg.get("allowed_macro") or ["RANGE"])
         self.edge_zone_atr = float(self.cfg.get("edge_zone_atr", 0.5))
+        self.require_rejection = bool(self.cfg.get("require_rejection", True))
 
     def evaluate(self, ctx: MarketContext) -> Action:
         # 结构驱动：macro=RANGE 定域，价格靠近价值区边缘时反向挂限价单。
@@ -46,14 +47,26 @@ class Strategy:
 
         edge_zone = self.edge_zone_atr * atr
         buffer = self.structural_buffer_atr * atr
-        if price - val <= edge_zone:          # 靠近下沿 -> 做多
+        last = (ctx.features.micro or {}).get("last") or {}
+        bar_low = float(last.get("low") or price)
+        bar_high = float(last.get("high") or price)
+        bar_open = float(last.get("open") or price)
+        bar_close = float(last.get("close") or price)
+
+        # 反转确认：K 线触及边缘区 + 收盘不反向（拒绝破位）
+        long_touch = bar_low <= val + edge_zone
+        long_reject = (bar_close >= bar_open) if self.require_rejection else True
+        short_touch = bar_high >= vah - edge_zone
+        short_reject = (bar_close <= bar_open) if self.require_rejection else True
+
+        if long_touch and long_reject:        # 下沿被拒绝 -> 做多
             order = OrderPlan(direction=LONG, kind="limit",
                               entry=round(val, 8), tp=round(vah, 8), sl=round(val - buffer, 8))
-        elif vah - price <= edge_zone:        # 靠近上沿 -> 做空
+        elif short_touch and short_reject:    # 上沿被拒绝 -> 做空
             order = OrderPlan(direction=SHORT, kind="limit",
                               entry=round(vah, 8), tp=round(val, 8), sl=round(vah + buffer, 8))
         else:
-            return Action.hold(self.id, "price not near a value-area edge")
+            return Action.hold(self.id, "no rejection at a value-area edge")
 
         if not self._validate(order, price, atr):
             return Action.hold(self.id, "order failed self-validation")
