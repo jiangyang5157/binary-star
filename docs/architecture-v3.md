@@ -399,6 +399,10 @@ XAUT **+3.74R / 60% win / dd −2.64**；BTC **+2.37R / 42% win / dd −4.59**�
 `MOVE_SL / PARTIAL_CLOSE / CLOSE` 映射到 executor 操作
 （`cancel_all → partial_close → place_oco` 等），假 client 单测覆盖。
 
+**Gate（Sniper）**（`src/execution/gate.py`）：pipeline 输入是已收盘蜡烛的特征，
+输出只在新蜡烛收盘时变化 → 决策按 `interval_minutes`（默认 15m）触发，零 LLM 成本；
+`min_interval_minutes` 防抖。集成进 ExecutionLoop。
+
 **C2 新执行循环**（`src/execution/loop.py`）：IDLE → PENDING → OPEN → IDLE。
 决策节奏跑 pipeline、每 tick 跑 ExitPolicy；dry-run 用 NullClient + 模拟成交；
 live 模式进场走 `submit()`（`sync_with_opinion`）、成交检测与持仓管理走真实

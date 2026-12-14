@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 from src.execution.exit_policy import ExitPolicyConfig
+from src.execution.gate import ExecutionGate
 from src.execution.loop import ExecutionLoop, NullClient
 from src.strategies.base import LONG, Action, OrderPlan
 
@@ -16,7 +17,7 @@ def _loop(action, policy=None):
     return ExecutionLoop(
         "XAUTUSDT", decide_fn=lambda: action,
         policy=policy or ExitPolicyConfig(breakeven_r=1.0, trail_start_r=1.0, trail_distance_r=1.0),
-        client=NullClient(), dry_run=True, decide_every=1,
+        client=NullClient(), dry_run=True, gate=ExecutionGate(interval_minutes=0),
     )
 
 
@@ -54,7 +55,8 @@ def test_no_redecide_while_pending_or_open():
         calls["n"] += 1
         return _long_action()
 
-    loop = ExecutionLoop("XAUTUSDT", decide, ExitPolicyConfig(), NullClient(), decide_every=1)
+    loop = ExecutionLoop("XAUTUSDT", decide, ExitPolicyConfig(), NullClient(),
+                         gate=ExecutionGate(interval_minutes=0))
     loop.tick(100.0)                      # decide -> pending
     assert calls["n"] == 1
     loop.tick(101.0)                      # pending（未成交）-> 不决策
@@ -96,7 +98,7 @@ def test_live_mode_submits_then_manages_real_client():
     exchange = FakeExchange()
     executor = FakeExecutor()
     loop = ExecutionLoop("XAUTUSDT", lambda: _long_action(), executor=executor,
-                         client=exchange, dry_run=False, decide_every=1)
+                         client=exchange, dry_run=False, gate=ExecutionGate(interval_minutes=0))
     loop.tick(100.0)                      # 决策 -> submit(sync_with_opinion) -> pending
     assert loop.position.status == "pending"
     assert executor.calls == [("XAUTUSDT", LONG, 100.0, 120.0, 95.0)]

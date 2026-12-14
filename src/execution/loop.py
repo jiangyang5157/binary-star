@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, List, Optional
 
 from src.execution.exit_policy import ExitPolicyConfig, ExitState, load_exit_policy
+from src.execution.gate import ExecutionGate
 from src.execution.guardian_adapter import ExecutorCfg, GuardianExitAdapter
 from src.pipeline.data import Candle
 
@@ -70,7 +71,7 @@ class ExecutionLoop:
                  policy: Optional[ExitPolicyConfig] = None,
                  executor: Any = None, client: Any = None,
                  cfg: Optional[ExecutorCfg] = None,
-                 dry_run: bool = True, decide_every: int = 1):
+                 dry_run: bool = True, gate: Optional[ExecutionGate] = None):
         self.symbol = symbol
         self.decide_fn = decide_fn
         self.policy = policy or load_exit_policy(symbol=symbol)
@@ -79,15 +80,16 @@ class ExecutionLoop:
             getattr(executor, "client", None) if executor is not None else None) or NullClient()
         self.cfg = cfg or ExecutorCfg()
         self.dry_run = dry_run
-        self.decide_every = max(1, int(decide_every))
+        self.gate = gate if gate is not None else ExecutionGate()
         self.ticks = 0
         self.position: Optional[LoopPosition] = None
         self.guardian: Optional[GuardianExitAdapter] = None
         self.events: List[LoopEvent] = []
 
     # ── main tick ──────────────────────────────────────────────────
-    def tick(self, price: float) -> None:
+    def tick(self, price: float, now_ms: Optional[int] = None) -> None:
         self.ticks += 1
+        now_ms = now_ms if now_ms is not None else self.ticks * 60_000
         if self.position is not None:
             if self.position.status == "pending":
                 self._maybe_fill(price)
@@ -96,8 +98,9 @@ class ExecutionLoop:
             else:
                 self._manage(price)
             return
-        if self.ticks % self.decide_every != 0:
+        if not self.gate.should_decide(now_ms):
             return
+        self.gate.mark_decided(now_ms)
         action = self.decide_fn()
         if action is None or action.is_hold or action.order is None:
             reason = action.meta.get("reason") if action else "no decision"
@@ -199,8 +202,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--strategies", required=True)
     parser.add_argument("--ticks", type=int, default=5)
     parser.add_argument("--interval", type=float, default=0.0, help="tick 间隔秒")
-    parser.add_argument("--decide-every", type=int, default=1,
-                        help="每 N 个 tick 决策一次（管理每个 tick 都跑）")
+    parser.add_argument("--interval-minutes", type=float, default=15.0,
+                        help="决策间隔分钟（默认 15m = 微周期）")
     parser.add_argument("--data-root", default="storage/prod")
     args = parser.parse_args(argv)
 
@@ -213,10 +216,11 @@ def main(argv: Optional[List[str]] = None) -> None:
         result = pipeline_run(args.symbol, names, data_root=args.data_root)
         return result["chosen"]
 
-    loop = ExecutionLoop(symbol, decide, dry_run=True, decide_every=args.decide_every)
+    loop = ExecutionLoop(symbol, decide, dry_run=True,
+                         gate=ExecutionGate(interval_minutes=args.interval_minutes))
     for _ in range(args.ticks):
         price = _latest_price(symbol, sys_cfg, client)
-        loop.tick(price)
+        loop.tick(price, now_ms=int(__import__("time").time() * 1000))
         if args.interval:
             time.sleep(args.interval)
 
