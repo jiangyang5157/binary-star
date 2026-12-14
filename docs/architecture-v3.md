@@ -373,6 +373,21 @@ class Strategy(Protocol):
 但样本外仅 +1.32R（1 笔），输给 baseline 的 +3.24R → **判定为过拟合，拒绝采纳**。
 说明之前 sweep 的 +7.60R 是 in-sample 偏差，Evolution 的 holdout 验证把它拦下了。
 
+## 8.9 ExitPolicy（执行层退出管理）
+
+`config/execution.yaml → exit_policy`：R 倍数触发（`breakeven_r` / `trail.start_r` /
+`trail.distance_r` / `partial_tp`），纯函数 `src/execution/exit_policy.py`，
+simulator 与实盘共用（实盘适配器待接 Guardian）。应用到**每一笔策略订单**。
+
+**对比（vp_structure, LLM reads, 冻结窗口）**：
+| 标的 | static | managed（默认 breakeven1.0/trail1.0） | managed（扫描最优） |
+|---|---|---|---|
+| XAUT | +3.48R / 30% win | −0.21R / 50% win / dd −3.28 | **+3.74R**（breakeven1.5 + trail3.0） |
+| BTC | −4.62R / 26% win | **+2.37R** / 42% win / dd −4.59 | +2.37R（breakeven1.0 + trail1.0） |
+
+**结论**：ExitPolicy 是净收益（BTC 转正、XAUT 胜率/回撤改善）；**最优参数标的相关**
+（XAUT 要宽 trailing，BTC 要窄），且是 in-sample → 需要 per-symbol 覆盖 + holdout 验证。
+
 ## 9. 待定项（defer，不影响 M1–M5）
 
 - 4h 周期、非 USDT 交易对、非 Binance 数据源；
@@ -409,6 +424,7 @@ class Strategy(Protocol):
 | 2026-12-14 | M6b | `src/execution/adapter.py`（Action→`MarginOrderExecutor.sync_with_opinion` 薄适配；dry-run 只预览不下单）+ `run --execute` + 测试 |
 | 2026-12-14 | B1 | `src/backtest/audit.py`：按策略/版本汇总回测结果（durable audit.json） |
 | 2026-12-14 | B2 | `src/backtest/evolve.py`：提议→样本内选优→样本外验证→采纳/拒绝；真实运行拒绝了 buffer=2.5（过拟合） |
+| 2026-12-14 | EXIT | `config/execution.yaml` + `src/execution/exit_policy.py`（纯函数 breakeven/trailing/partial TP）+ simulator 适配；`sweep --exit-grid` 扫描；两标的验证 ExitPolicy 净收益但参数标的相关 |
 | 2026-12-14 | M6c | 配置自持：`system.yaml` 加 `network.binance`；`resolve_symbol` 支持 quote 参数；`BinanceFuturesClient` 支持 network_config —— 新链路不再读 global_config 的 network/quote |
 | 2026-12-14 | BT | Backtest 骨架（simulator/stub read/runner/data + 落盘）；真实 30d XAUT：495 决策/92 单/51 成交/胜率 11.8%/总 R −54。止损扫描 0.75→2.5 ATR 改善到 −15R 后平台；micro 目标更差。结论：仅调止损不够，瓶颈在 **entry/read 质量或 TP/SL 设计**，需下一步实验 |
 | 2026-12-14 | BT-data | 本地历史档案 `data/<root>/<SYMBOL>/history/<interval>.jsonl`（append + open_time 去重 + 增量 sync），回测优先读档案、只补尾部；已验证第二次运行 fetch=0 |
