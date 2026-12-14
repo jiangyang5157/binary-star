@@ -56,6 +56,10 @@ class GuardianExitAdapter:
         self._apply(res, state)
         return res
 
+    def protect(self, state: ExitState) -> bool:
+        """给已成交仓位挂保护 OCO（市价进场后调用）。"""
+        return self._place_oco(state)
+
     def _place_oco(self, state: ExitState) -> bool:
         remaining = _round_qty(state.qty, self.cfg.precision_qty)
         if remaining < self.cfg.min_order_qty:

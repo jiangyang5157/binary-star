@@ -165,6 +165,9 @@ class ExecutionLoop:
                               best=pos.entry, worst=pos.entry)
         self.guardian = GuardianExitAdapter(
             self.client, self.symbol, pos.direction, self.policy, self.cfg)
+        if pos.kind == "market":
+            # 市价单没有 TP/SL（限价用 OTOCO），成交后立即补挂保护 OCO
+            self.guardian.protect(pos.state)
         self._event(price, "fill", {"qty": filled_qty, "entry": pos.entry})
 
     # ── management ─────────────────────────────────────────────────
