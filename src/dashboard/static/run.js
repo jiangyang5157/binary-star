@@ -125,131 +125,65 @@
 
   pollAudit();
 
-  /* ── Backtest ───────────────────────────────────────── */
-  Array.prototype.forEach.call(document.querySelectorAll("#b-mode button"), function (b) {
-    b.onclick = function () {
-      backtestMode = b.getAttribute("data-mode");
-      Array.prototype.forEach.call(document.querySelectorAll("#b-mode button"), function (x) {
-        x.classList.toggle("on", x === b);
-      });
-      var isTs = backtestMode === "timestamp";
-      document.getElementById("b-ts-row").style.display = isTs ? "" : "none";
-      document.getElementById("b-start-row").style.display = isTs ? "none" : "";
-      document.getElementById("b-end-row").style.display = isTs ? "none" : "";
-      document.getElementById("b-samples-row").style.display = isTs ? "none" : "";
-    };
-  });
+  /* ── Backtest: sweep / evolve（jobs 子进程）────────── */
+  var jobTimer = null;
 
-  function backtestPayload(extra) {
-    var symbol = (document.getElementById("b-symbol").value || "").trim();
-    var payload = { mode: backtestMode, symbol_prefix: symbol };
-    if (backtestMode === "timestamp") {
-      payload.timestamp = (document.getElementById("b-timestamp").value || "").trim();
-    } else {
-      payload.start = (document.getElementById("b-start").value || "").trim();
-      payload.end = (document.getElementById("b-end").value || "").trim();
-      var samples = parseInt(document.getElementById("b-samples").value, 10);
-      if (isFinite(samples)) payload.samples = samples;
+  function rcLabel(rc) {
+    if (rc === 0) return "✓ 完成";
+    if (rc === -9 || rc === -15) return "已停止";
+    if (rc == null) return "";
+    return "失败 (rc " + rc + ")";
+  }
+
+  function renderJob(st) {
+    var running = !!st.running;
+    var runBtn = document.getElementById("j-run");
+    var stopBtn = document.getElementById("j-stop");
+    if (runBtn) runBtn.disabled = running;
+    if (stopBtn) stopBtn.disabled = !running;
+    var status = document.getElementById("j-status");
+    if (status) {
+      status.textContent = (st.kind || "—") +
+        (running ? " · 运行中…" : " · " + rcLabel(st.returncode));
     }
-    return Object.assign(payload, extra || {});
+    var out = document.getElementById("j-output");
+    if (out) out.textContent = st.output || "";
   }
 
-  function notice(msg) {
-    document.getElementById("b-notice").textContent = msg || "";
-  }
-
-  function setSamples(list) {
-    sampleTimestamps = list.slice();
-    var box = document.getElementById("b-samples");
-    if (!sampleTimestamps.length) { box.innerHTML = ""; return; }
-    box.innerHTML = '<div class="kv" style="margin-top:12px"><span>Samples</span><b>' +
-      sampleTimestamps.length + " 个 · " + esc(sampleTimestamps[0]) + " → " +
-      esc(sampleTimestamps[sampleTimestamps.length - 1]) + "</b></div>";
-  }
-
-  function renderBacktestProgress(st) {
-    var box = document.getElementById("b-progress");
-    if (!st) { box.innerHTML = ""; return; }
-    if (!st.running && st.error) {
-      box.innerHTML = '<div class="notice">' + esc(st.error) + "</div>";
-      return;
-    }
-    var samples = st.samples || [];
-    if (!samples.length) { box.innerHTML = ""; return; }
-    var done = samples.filter(function (s) { return s.status === "completed"; }).length;
-    box.innerHTML =
-      '<div class="kv"><span>Progress</span><b>' + done + " / " + samples.length + " completed</b></div>" +
-      '<div class="meter"><div class="meter-fill" style="width:' +
-        (samples.length ? (done / samples.length) * 100 : 0).toFixed(1) + '%"></div></div>';
-  }
-
-  function pollBacktest() {
-    getJSON("/api/backtest/status").then(function (st) {
-      renderBacktestProgress(st);
-      if (!st.running && backtestTimer) { clearInterval(backtestTimer); backtestTimer = null; }
+  function pollJob() {
+    getJSON("/api/jobs/status").then(function (st) {
+      renderJob(st);
+      if (!st.running && jobTimer) { clearInterval(jobTimer); jobTimer = null; }
     }).catch(function () {});
   }
 
-  document.getElementById("b-preview").onclick = function () {
-    notice("");
-    var payload = backtestPayload();
-    postJSON("/api/backtest/preview", payload).then(function (res) {
-      if (!res.ok) { notice("Preview 失败: " + (res.body.detail || res.status)); return; }
-      var d = res.body || {};
-      if (Array.isArray(d.timestamps)) {
-        setSamples(d.timestamps);
-        notice("样本已就绪。");
+  document.getElementById("j-run").onclick = function () {
+    var kind = document.getElementById("j-kind").value;
+    var strategy = document.getElementById("j-strategy").value;
+    var grid = (document.getElementById("j-grid").value || "").trim();
+    var exitGrid = (document.getElementById("j-exit").value || "").trim();
+    var symSel = document.getElementById("s-symbol");
+    var symbol = symSel ? symSel.value : "";
+    var q = new URLSearchParams({ kind: kind, strategy: strategy, symbol: symbol });
+    if (grid) q.set("grid", grid);
+    if (exitGrid) q.set("exit_grid", exitGrid);
+    if (!window.confirm("跑 " + kind + "（" + strategy + "）？\n\n读缓存 reads，约 10-30s，可 Stop。")) return;
+    postJSON("/api/jobs/run?" + q).then(function (res) {
+      if (!res.ok) {
+        document.getElementById("j-status").textContent = "失败: " + (res.body.detail || res.status);
         return;
       }
-      notice("正在计算样本…");
-      if (previewTimer) clearInterval(previewTimer);
-      previewTimer = setInterval(function () {
-        getJSON("/api/backtest/status").then(function (st) {
-          if (!st.preview || !st.running) {
-            clearInterval(previewTimer); previewTimer = null;
-            var list = (st.samples || []).map(function (s) { return typeof s === "string" ? s : s.timestamp; });
-            setSamples(list);
-            notice(list.length ? "样本已就绪。" : (st.error || "没有样本。"));
-          }
-        }).catch(function () {});
-      }, 2000);
+      if (jobTimer) clearInterval(jobTimer);
+      jobTimer = setInterval(pollJob, 1500);
+      pollJob();
     });
   };
 
-  document.getElementById("b-run").onclick = function () {
-    if (!sampleTimestamps.length) { notice("请先 Preview samples。"); return; }
-    if (!window.confirm("运行回测（" + sampleTimestamps.length + " 个样本）？\n\n" +
-      "每个样本跑一次完整决策（1 次 LLM 调用），共 " + sampleTimestamps.length + " 次。")) return;
-    notice("");
-    postJSON("/api/backtest/run", backtestPayload({ sample_timestamps: sampleTimestamps }))
-      .then(function (res) {
-        if (!res.ok) { notice("启动失败: " + (res.body.detail || res.status)); return; }
-        if (backtestTimer) clearInterval(backtestTimer);
-        pollBacktest();
-        backtestTimer = setInterval(pollBacktest, 2000);
-      });
+  document.getElementById("j-stop").onclick = function () {
+    postJSON("/api/jobs/stop").then(pollJob).catch(function () {});
   };
-
-  document.getElementById("b-stop").onclick = function () {
-    postJSON("/api/backtest/stop").then(pollBacktest).catch(function () {});
-  };
-
-  /* ── Symbol pickers (from symbol_config.yaml) ── */
-  function loadSymbols() {
-    getJSON("/api/health").then(function (h) {
-      var symbols = h.supported_symbols || [];
-      ["s-symbol", "b-symbol"].forEach(function (id) {
-        var sel = document.getElementById(id);
-        if (!sel || !symbols.length) return;
-        sel.innerHTML = symbols.map(function (sym) {
-          return '<option value="' + esc(sym) + '">' + esc(sym) + "</option>";
-        }).join("");
-      });
-    }).catch(function () {});
-  }
 
   /* initial state */
   loadSymbols();
-  pollSession();
-  pollBacktest();
+  pollJob();
 })();

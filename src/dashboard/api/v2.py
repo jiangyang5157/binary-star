@@ -572,6 +572,88 @@ def stop_audit() -> dict[str, Any]:
             proc.kill()
     return {"running": False}
 
+# ── 通用 job runner（sweep / evolve，子进程可停）──────────────────
+_JOB: dict[str, Any] = {"proc": None, "kind": None, "cmd": None,
+                        "started_at": None, "output": "", "returncode": None}
+_JOB_LOCK = threading.Lock()
+
+
+def _drain_job(proc) -> None:
+    try:
+        for line in proc.stdout:
+            with _JOB_LOCK:
+                _JOB["output"] += line
+    except Exception:
+        pass
+
+
+def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
+             apply: bool) -> list[str]:
+    cmd = [sys.executable, "-m", f"src.backtest.{kind}", symbol,
+           "--strategy", strategy, "--all"]
+    if kind == "sweep":
+        cmd += ["--read", "llm"]
+    if grid:
+        cmd += ["--grid", grid]
+    if exit_grid:
+        cmd += ["--exit-grid", exit_grid]
+    if kind == "evolve" and apply:
+        cmd += ["--apply"]
+    return cmd
+
+
+@router.post("/jobs/run")
+def start_job(kind: str = Query(...), symbol: str = Query(""),
+              strategy: str = Query("vp_structure"), grid: str = Query(""),
+              exit_grid: str = Query(""), apply: bool = Query(False)) -> dict[str, Any]:
+    """跑 sweep / evolve 子进程（可停止）。"""
+    from fastapi import HTTPException
+    from src.pipeline.symbol_config import all_symbols
+    from src.utils.path_utils import resolve_project_root
+
+    if kind not in ("sweep", "evolve"):
+        raise HTTPException(status_code=400, detail="kind must be sweep|evolve")
+    with _JOB_LOCK:
+        proc = _JOB["proc"]
+        if proc is not None and proc.poll() is None:
+            raise HTTPException(status_code=409, detail="job already running")
+        sym = (symbol or "").upper() or (all_symbols()[0] if all_symbols() else "")
+        if not sym:
+            raise HTTPException(status_code=400, detail="no symbol")
+        cmd = _job_cmd(kind, sym, strategy, grid, exit_grid, apply)
+        proc = subprocess.Popen(cmd, cwd=str(resolve_project_root()), text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        _JOB.update({"proc": proc, "kind": kind, "cmd": " ".join(cmd),
+                     "started_at": _now_iso(), "output": "", "returncode": None})
+        threading.Thread(target=_drain_job, args=(proc,), daemon=True, name=f"job-{kind}").start()
+    return {"started": True, "kind": kind, "symbol": sym, "strategy": strategy}
+
+
+@router.get("/jobs/status")
+def job_status() -> dict[str, Any]:
+    with _JOB_LOCK:
+        proc = _JOB["proc"]
+        running = proc is not None and proc.poll() is None
+        if proc is not None and not running and _JOB["returncode"] is None:
+            _JOB["returncode"] = proc.returncode
+        return {
+            "running": running,
+            "kind": _JOB["kind"],
+            "cmd": _JOB["cmd"],
+            "returncode": _JOB["returncode"],
+            "started_at": _JOB["started_at"],
+            "output": _JOB["output"][-8000:],
+        }
+
+
+@router.post("/jobs/stop")
+def stop_job() -> dict[str, Any]:
+    with _JOB_LOCK:
+        proc = _JOB["proc"]
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+    return {"running": False}
+
 
 # ── Activity feed ───────────────────────────────────────────────────────
 @router.get("/events")

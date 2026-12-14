@@ -21,29 +21,30 @@
   <div id="a-status"></div>
 </section>
 
-<div class="section-head"><h2>Backtest</h2><span class="hint">新架构用 CLI：`python -m src.backtest.sweep/evolve`</span></div>
-<section class="card" id="b-section" style="display:none">
-  <div class="seg" id="b-mode" style="max-width:320px;margin-bottom:12px">
-    <button data-mode="timestamp" class="on">Timestamp</button>
-    <button data-mode="range">Date range</button>
+<div class="section-head"><h2>Backtest</h2><span class="hint">Sweep / Evolution（读缓存 reads，可停止）</span></div>
+<section class="card">
+  <div class="filters">
+    <div class="field tight"><span class="lbl">Kind</span>
+      <select class="input" id="j-kind">
+        <option value="sweep">Sweep</option>
+        <option value="evolve">Evolution</option>
+      </select></div>
+    <div class="field tight"><span class="lbl">Strategy</span>
+      <select class="input" id="j-strategy">
+        <option value="vp_structure">vp_structure</option>
+        <option value="value_fade">value_fade</option>
+      </select></div>
+    <div class="field tight grow"><span class="lbl">Grid (JSON, optional)</span>
+      <input class="input" id="j-grid" placeholder='{"structural_buffer_atr":[0.75,1.5]}'></div>
+    <div class="field tight grow"><span class="lbl">Exit grid (JSON, optional)</span>
+      <input class="input" id="j-exit" placeholder='{"trail_distance_r":[1,2,3]}'></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span>
+      <button class="btn primary" id="j-run">▶ Run</button></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span>
+      <button class="btn danger" id="j-stop" disabled>⏹ Stop</button></div>
   </div>
-
-  <div class="grid grid-2" style="gap:var(--sp-3)">
-    <div class="field"><span class="lbl">Symbol</span><select class="input" id="b-symbol"></select></div>
-    <div class="field" id="b-ts-row"><span class="lbl">Timestamp</span><input class="input" id="b-timestamp" placeholder="2026-12-13 12:00"></div>
-    <div class="field" id="b-start-row" style="display:none"><span class="lbl">Start</span><input class="input" id="b-start" placeholder="T-8d"></div>
-    <div class="field" id="b-end-row" style="display:none"><span class="lbl">End</span><input class="input" id="b-end" placeholder="T-1d"></div>
-    <div class="field" id="b-samples-row" style="display:none"><span class="lbl">Samples</span><input class="input" id="b-samples" value="7"></div>
-  </div>
-
-  <div class="row" style="margin-top:4px">
-    <button class="btn" id="b-preview">Preview samples</button>
-    <button class="btn primary" id="b-run">▶ Run backtest</button>
-    <button class="btn" id="b-stop">Stop</button>
-    <span class="small muted" id="b-notice"></span>
-  </div>
-  <div id="b-samples"></div>
-  <div id="b-progress"></div>
+  <div id="j-status" class="muted" style="margin-top:8px"></div>
+  <pre id="j-output" class="muted" style="white-space:pre-wrap;font-size:11px;max-height:360px;overflow:auto;margin-top:8px"></pre>
 </section>
 {% endblock %}
 
