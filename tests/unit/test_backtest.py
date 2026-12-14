@@ -144,7 +144,7 @@ def test_build_audit_per_strategy(tmp_path):
     cfg = {"data": {"root": str(tmp_path)}}
     decisions = load_or_build("XAUTUSDT", cfg, macro, micro, step=70, warmup=900)
     report = build_audit("XAUTUSDT", macro, micro, decisions, [_AlwaysLong()],
-                         lambda f: MarketRead("TREND_UP", "LONG_MARKET", "t"))
+                         lambda f: MarketRead("TREND_UP", "LONG_MARKET", "t"), cfg=cfg)
     assert report["decisions"] == len(decisions)
     assert "fake" in report["by_strategy"]
     assert report["by_strategy"]["fake"]["strategy_version"] == "v1"
@@ -208,3 +208,35 @@ def test_audit_signature_shape_and_stability():
     assert sig == current_signature("XAUTUSDT", ["vp_trend", "vp_range"])
     up, latest = is_up_to_date("XAUTUSDT", ["vp_trend", "vp_range"])
     assert isinstance(up, bool)
+
+
+def test_incremental_audit_recomputes_when_future_bars_grow(tmp_path):
+    """未来数据不足时 outcome 不能算终局；补足后要重算（不能因 key 相同而跳过）。"""
+    import json
+    from src.backtest.audit import build_audit
+    from src.backtest.features import load_or_build
+
+    macro = _candles(260, 3600_000)
+    micro = _candles(1040, 900_000)
+    cfg = {"data": {"root": str(tmp_path)}}
+
+    # 只给到 930 根 → index=900 的决策点只有 29 根未来 bar：timeout 但未到 max_bars → 非终局
+    short = load_or_build("XAUTUSDT", cfg, macro, micro[:930], step=70, warmup=900)
+    build_audit("XAUTUSDT", macro, micro[:930], short, [_AlwaysLong()],
+                lambda f: MarketRead("TREND_UP", "LONG_MARKET", "t"), cfg=cfg)
+    out = tmp_path / "XAUTUSDT" / "audit" / "outcomes.jsonl"
+    rec_short = {json.loads(l)["key"]: json.loads(l) for l in out.read_text().splitlines() if l.strip()}
+    assert any(r.get("fwd", 0) < 48 and r.get("resolved") is False for r in rec_short.values())
+
+    # 补足未来数据（1040 根）再 audit → 同 key 也要重算 fwd=48 / resolved
+    full = load_or_build("XAUTUSDT", cfg, macro, micro, step=70, warmup=900)
+    build_audit("XAUTUSDT", macro, micro, full, [_AlwaysLong()],
+                lambda f: MarketRead("TREND_UP", "LONG_MARKET", "t"), cfg=cfg)
+    recs = {}
+    for l in out.read_text().splitlines():
+        if l.strip():
+            r = json.loads(l)
+            recs[r["key"]] = r
+    same_key = set(rec_short) & set(recs)
+    assert same_key
+    assert all(recs[k]["fwd"] == 48 and recs[k]["resolved"] is True for k in same_key)

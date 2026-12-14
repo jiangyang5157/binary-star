@@ -190,6 +190,31 @@ def _trade_from_dict(d: dict) -> BacktestTrade:
     )
 
 
+FILL_WINDOW = 8
+MAX_BARS = 48
+
+
+def _trade_resolved(result: dict, fwd: int) -> bool:
+    """outcome 是否已经等到了足够的未来数据（之后不会再变）。"""
+    reason = str((result or {}).get("exit_reason") or "")
+    if reason == "no_data":
+        return False
+    if reason == "no_fill":
+        return fwd >= FILL_WINDOW
+    if reason == "timeout":
+        return fwd >= MAX_BARS
+    if reason in ("tp", "sl", "bad_order"):
+        return True
+    return False
+
+
+def _decision_resolved(trades: dict, fwd: int) -> bool:
+    vals = [v for v in (trades or {}).values() if v is not None]
+    if not vals:
+        return True  # 全 HOLD，没有成交可等
+    return all(_trade_resolved((v or {}).get("result") or {}, fwd) for v in vals)
+
+
 def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, read,
                       strategy_versions: dict, ep_key: str, exit_policy) -> dict:
     """一个决策点的完整 outcome：每个策略的 order 模拟 + 仲裁 combined。"""
@@ -203,7 +228,8 @@ def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, 
         action.strategy_version = getattr(strategy, "version", "")
         actions.append(action)
     chosen = arbitrate(actions)
-    forward = micro[dp.index + 1: dp.index + 1 + 48]
+    forward = micro[dp.index + 1: dp.index + 1 + MAX_BARS]
+    fwd = len(forward)
     trades: Dict[str, Optional[dict]] = {}
     for strategy, action in zip(strategies, actions):
         if action.order is not None:
@@ -223,6 +249,7 @@ def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, 
     else:
         trades["combined"] = None
     return {"key": _features_key(dp.features), "ts": dp.timestamp,
+            "fwd": fwd, "resolved": _decision_resolved(trades, fwd),
             "strategy_versions": strategy_versions, "exit_policy": ep_key,
             "read": {"macro": read.macro, "micro": read.micro, "macro_confidence": read.macro_confidence}, "trades": trades}
 
@@ -238,9 +265,12 @@ def build_audit(symbol: str, macro, micro, decisions: List[DecisionPoint],
     combined: List[BacktestTrade] = []
     new_recs: List[dict] = []
     for dp in decisions:
+        fwd = min(len(micro) - dp.index - 1, MAX_BARS)
         rec = existing.get(_features_key(dp.features))
-        if not (rec and rec.get("strategy_versions") == strategy_versions
-                and rec.get("exit_policy") == ep_key):
+        same_cfg = bool(rec and rec.get("strategy_versions") == strategy_versions
+                        and rec.get("exit_policy") == ep_key)
+        fresh = same_cfg and (rec.get("resolved") or rec.get("fwd") == fwd)
+        if not fresh:
             rec = _compute_decision(symbol, macro, micro, dp, strategies, read_fn(dp.features),
                                     strategy_versions, ep_key, exit_policy)
             new_recs.append(rec)
