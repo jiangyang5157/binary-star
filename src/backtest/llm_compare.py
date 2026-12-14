@@ -84,6 +84,15 @@ def build_reads(symbol: str, cfg: dict, sys_cfg: dict, macro, micro,
     manifest_path = symbol_root(symbol, cfg) / READ_CACHE_DIR / "_decisions.json"
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+
+    # 冻结回测窗口起点：追加新数据时保持已有决策点/reads 稳定
+    if decisions and len(micro) > 1:
+        interval_ms = micro[-1].open_time - micro[-2].open_time
+        first = decisions[0]
+        window = {"start_ms": first.timestamp - first.index * interval_ms,
+                  "first_index": first.index}
+        (manifest_path.parent / "_window.json").write_text(
+            json.dumps(window), encoding="utf-8")
     return reads
 
 
@@ -105,13 +114,14 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--stride", type=int, default=24, help="每 N 个决策点抽 1 个做 LLM 读盘")
     parser.add_argument("--no-refresh", action="store_true", help="不用 Binance 增量补齐")
+    parser.add_argument("--all", action="store_true", help="用整个 archive（累积）")
     parser.add_argument("--refresh-reads", action="store_true", help="忽略 LLM read 缓存")
     args = parser.parse_args(argv)
 
     sys_cfg = load_system_config()
     dcfg = load_distill_config()
     names = [n.strip() for n in args.strategies.split(",") if n.strip()]
-    symbol, macro, micro = fetch_history(args.symbol, cfg=sys_cfg, days=args.days,
+    symbol, macro, micro = fetch_history(args.symbol, cfg=sys_cfg, days=None if args.all else args.days,
                                          refresh=not args.no_refresh)
     decisions = load_or_build(symbol, sys_cfg, macro, micro, step=4, warmup=900, distill_cfg=dcfg)
     sample = decisions[:: args.stride]

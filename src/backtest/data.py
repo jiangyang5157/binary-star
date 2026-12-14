@@ -5,7 +5,7 @@ import time
 from typing import List, Optional
 
 from src.infrastructure.binance.client import BinanceFuturesClient
-from src.pipeline.data import Candle, load_system_config
+from src.pipeline.data import Candle, load_system_config, symbol_root
 from src.utils.symbol_utils import resolve_symbol
 
 
@@ -46,7 +46,22 @@ def fetch_history(symbol: str, cfg: Optional[dict] = None, days: int = 30,
 
     if refresh:
         now_ms = int(time.time() * 1000)
-        sync_history(symbol, cfg, now_ms - days * 86_400_000, now_ms, client)
+        sync_days = days if days else 30
+        sync_history(symbol, cfg, now_ms - sync_days * 86_400_000, now_ms, client)
+
+    if days is None:                      # 累积模式：优先用冻结窗口起点
+        window_path = symbol_root(symbol, cfg) / "reads" / "_window.json"
+        if window_path.exists():
+            import json as _json
+            start_ms = _json.loads(window_path.read_text())["start_ms"]
+            macro = [c for c in load_candles(symbol, tf["macro"]["interval"], cfg)
+                     if c.open_time >= start_ms]
+            micro = [c for c in load_candles(symbol, tf["micro"]["interval"], cfg)
+                     if c.open_time >= start_ms]
+            return symbol, macro, micro
+        return (symbol,
+                load_candles(symbol, tf["macro"]["interval"], cfg),
+                load_candles(symbol, tf["micro"]["interval"], cfg))
 
     # 窗口锚定到档案最后一根（数据末尾），而非 now —— 保证同一份档案可复现
     micro_all = load_candles(symbol, tf["micro"]["interval"], cfg)

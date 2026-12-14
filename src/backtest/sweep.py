@@ -58,12 +58,13 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--strategy", default="vp_structure")
     parser.add_argument("--read", choices=["stub", "llm"], default="llm")
     parser.add_argument("--days", type=int, default=30)
+    parser.add_argument("--all", action="store_true", help="用整个 archive（累积）")
     parser.add_argument("--grid", default=None, help="JSON 覆盖网格")
     args = parser.parse_args(argv)
 
     cfg = load_system_config()
     dcfg = load_distill_config()
-    symbol, macro, micro = fetch_history(args.symbol, cfg=cfg, days=args.days, refresh=False)
+    symbol, macro, micro = fetch_history(args.symbol, cfg=cfg, days=None if args.all else args.days, refresh=False)
     decisions = load_or_build(symbol, cfg, macro, micro, step=4, warmup=900, distill_cfg=dcfg)
 
     if args.read == "llm":
