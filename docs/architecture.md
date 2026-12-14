@@ -403,25 +403,27 @@ XAUT **+3.74R / 60% win / dd −2.64**；BTC **+2.37R / 42% win / dd −4.59**�
 `MOVE_SL / PARTIAL_CLOSE / CLOSE` 映射到 executor 操作
 （`cancel_all → partial_close → place_oco` 等），假 client 单测覆盖。
 
-**Gate（Sniper）**（`src/execution/gate.py`）：pipeline 输入是已收盘蜡烛的特征，
+**Gate（执行门控）**（`src/execution/gate.py`）：pipeline 输入是已收盘蜡烛的特征，
 输出只在新蜡烛收盘时变化 → 决策按 `interval_minutes`（默认 15m）触发，零 LLM 成本；
 `min_interval_minutes` 防抖。集成进 ExecutionLoop。
 
 **C2 新执行循环**（`src/execution/loop.py`）：IDLE → PENDING → OPEN → IDLE。
 决策节奏跑 pipeline、每 tick 跑 ExitPolicy；dry-run 用 NullClient + 模拟成交；
 live 模式进场走 `submit()`（`sync_with_opinion`）、成交检测与持仓管理走真实
-client（`get_symbol_position` / OCO / 部分平仓）。旧 daemon 仍未被替换。
+client（`get_symbol_position` / OCO / 部分平仓）。旧 daemon 已删除（见 `legacy-retirement.md`）。
 
 ## 9. 待定项（defer）
 
+**已完成**：sniper gate（`ExecutionGate`）、audit/evolution 归因 schema、执行层
+（ExitPolicy/gate/loop/executor/live runner）、paper 回放验证（`tests/unit/test_live_replay.py`）、
+dashboard 全页适配（旧 UI + 新 API）、`config/symbols/<SYMBOL>.yaml`、旧链路退役
+（`legacy-retirement.md`）、live 交易日志（`trades.jsonl` + Performance Source 筛选）。
+
+**仍 defer**：
 - 4h 周期、非 USDT 交易对、非 Binance 数据源；
 - Step 5 的"最优"是否升级为复合分（RR + 其它）；
-- **testnet/paper 验证**新执行循环（真实成交/OCO 行为）——实盘前的最后一步；
-- dashboard 的适配方案；
-- `config/symbol_config.yaml` → `config/symbols/<SYMBOL>.yaml`（M7，批准，暂缓）；
-- 旧链路（sniper/agent/analyzer + 4 个旧 YAML）退役——需新循环验证通过后再做。
-
-已完成：sniper gate（`ExecutionGate`）、audit/evolution 归因 schema、执行层（ExitPolicy/gate/loop）。
+- **testnet/paper 实盘单验证**（真实成交/OCO 行为）——需要真实单；
+- 回测决策详情页（从 `reads/` 展示历史决策点）——可选。
 
 ---
 
