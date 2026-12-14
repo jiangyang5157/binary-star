@@ -1,6 +1,6 @@
 # 操作手册
 
-> 日常操作速查。数据维护细节见 [`data-sop.md`](data-sop.md)，配置见 [`config-map.md`](config-map.md)。
+> 日常操作速查。数据维护细节见 [`data-sop.md`](data-sop.md)。
 
 ## 1. 新标的初始化（一次性）
 
@@ -60,3 +60,19 @@ python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 - **exit 参数**：改 `config/execution.yaml → exit_policy.symbols`（按标的覆盖），不要改默认值；
 - **进化**：`evolve` 默认只提议不写回；确认 holdout 通过后再 `--apply`；
 - **实盘**：新 loop 目前 dry-run；接真实 executor 前必须先 testnet/paper 验证。
+
+## 5. 配置速查
+
+| 文件 | 负责 | 谁读 |
+|---|---|---|
+| `system.yaml` | data（root/quote/timeframes/runs_keep）+ network + llm | pipeline/data、pipeline/run、pipeline/read |
+| `distill.yaml` | 指标参数 / regime 阈值 / derived | pipeline/distill |
+| `execution.yaml` | `exit_policy` 默认 + `taker_fee_rate` | execution/exit_policy、executor、dashboard/tools |
+| `visual.yaml` | 图表样式 | pipeline/chart |
+| `prompts/market_read.md` | LLM 读盘 prompt | pipeline/read |
+| `strategies/<name>/config.yaml` | 策略参数（策略自校验） | strategies/base |
+| `symbols/<SYMBOL>.yaml` | 精度/数量/滑点 + `exit_policy` 覆盖 | pipeline/symbol_config |
+
+**改哪个**：回测保留数 → `system.yaml`；指标/regime → `distill.yaml`；默认 exit → `execution.yaml`；
+单标的 exit 覆盖/精度/滑点 → `symbols/<SYMBOL>.yaml`；策略参数 → `config/strategies/<name>/config.yaml`。
+**合并**：每层只读自己的文件（无全局合并）；`load_exit_policy(symbol=...)` 以 `execution.yaml` 为 base、逐键被 `symbols/<SYMBOL>.yaml` 覆盖。

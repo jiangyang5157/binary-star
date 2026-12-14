@@ -90,7 +90,7 @@
           '<td data-label="Macro">' + macroBadge(s.macro) + "</td>" +
           '<td data-label="Direction">' + dirBadge(s.opinion) + "</td>" +
           '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
-          '<td data-label="Strategy">' + esc(s.strategy || "—") + "</td>" +
+
           '<td><a class="btn sm" href="/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
         "</tr>";
       }).join("");
