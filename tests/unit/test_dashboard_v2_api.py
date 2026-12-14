@@ -193,12 +193,6 @@ def test_sessions_pagination():
         assert second["offset"] == 5
 
 
-def test_session_run_rejects_unknown_symbol():
-    resp = _client().post("/api/session/run", json={"symbol_prefix": "asdasd"})
-    assert resp.status_code == 400
-    assert "Supported" in resp.json()["detail"]
-
-
 def test_sniper_start_rejects_unknown_symbol():
     resp = _client().post("/api/sniper/start", json={"symbol_prefix": "asdasd"})
     assert resp.status_code == 400
@@ -210,15 +204,6 @@ def test_health_includes_supported_symbols():
     symbols = data["supported_symbols"]
     assert isinstance(symbols, list) and symbols
     assert all(isinstance(s, str) for s in symbols)
-
-
-def test_backtest_preview_rejects_unknown_symbol():
-    resp = _client().post(
-        "/api/backtest/preview",
-        json={"mode": "timestamp", "symbol_prefix": "asdasd"},
-    )
-    assert resp.status_code == 400
-    assert "Supported" in resp.json()["detail"]
 
 
 def test_decision_detail_falls_back_to_audit_snapshot():

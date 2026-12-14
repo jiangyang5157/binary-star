@@ -26,58 +26,35 @@
     return fetch(url).then(function (r) { return r.json(); });
   }
 
-  /* ── Session ────────────────────────────────────────── */
-  function renderSession(st) {
+  /* ── Pipeline（一次 1→5，dry-run）──────────────────── */
+  function renderPipeline(result) {
     var box = document.getElementById("s-status");
-    if (st.running) {
-      var p = st.progress || {};
-      var elapsed = st.elapsed_seconds != null ? st.elapsed_seconds : p.elapsed_seconds;
-      box.innerHTML = '<div class="kv"><span>Status</span><b>运行中</b></div>' +
-        '<div class="kv"><span>Symbol</span><b>' + esc(st.symbol || "—") + "</b></div>" +
-        '<div class="kv"><span>Stage</span><b>' + esc(p.stage_label || p.status || "—") + "</b></div>" +
-        '<div class="kv"><span>Elapsed</span><b>' + duration(elapsed) + "</b></div>" +
-        (elapsed != null && elapsed > 180
-          ? '<div class="notice">已运行超过 3 分钟，可能卡住；可点 Stop 终止（10 分钟会自动超时）。</div>'
-          : "");
-      return;
-    }
-    if (st.last_run) {
-      var r = st.last_run;
-      box.innerHTML = '<div class="kv"><span>Last run</span><b>' + esc(r.symbol || "—") + "</b></div>" +
-        '<div class="kv"><span>Result</span><b>' + esc(r.result || "—") + "</b></div>" +
-        (r.error_message ? '<div class="notice">' + esc(r.error_message) + "</div>" : "");
-    } else {
-      box.innerHTML = "";
-    }
-  }
-
-  function pollSession() {
-    getJSON("/api/session/run-status").then(renderSession).catch(function () {});
+    var d = (result && result.decision) || {};
+    var read = d.read || {};
+    var chosen = d.chosen;
+    box.innerHTML =
+      '<div class="kv"><span>Run</span><b>' + esc((result && result.run_id) || "—") + "</b></div>" +
+      '<div class="kv"><span>Read</span><b>' + esc(read.macro || "—") + " / " + esc(read.micro || "—") + "</b></div>" +
+      '<div class="kv"><span>Decision</span><b>' +
+        (chosen ? esc(chosen.strategy_id + " " + chosen.direction + " " + (chosen.order || {}).kind)
+                : "HOLD") + "</b></div>";
   }
 
   document.getElementById("s-run").onclick = function () {
     var symbol = (document.getElementById("s-symbol").value || "").trim();
-    if (!symbol) { document.getElementById("s-status").innerHTML = '<div class="notice">请输入交易对。</div>'; return; }
-    if (!window.confirm("运行一次决策会话（" + symbol + "）？\n\n会产生 1 次 LLM 调用，结果写入 sessions/。")) return;
-    postJSON("/api/session/run", { symbol_prefix: symbol }).then(function (res) {
+    var box = document.getElementById("s-status");
+    if (!symbol) { box.innerHTML = '<div class="notice">请选择交易对。</div>'; return; }
+    if (!window.confirm("跑一次新架构 pipeline（" + symbol + "）？\n\n1 次 LLM 调用，dry-run 不下单。")) return;
+    box.innerHTML = '<div class="kv"><span>Status</span><b>运行中…</b></div>';
+    postJSON("/api/run/" + encodeURIComponent(symbol)).then(function (res) {
       if (!res.ok) {
-        document.getElementById("s-status").innerHTML =
-          '<div class="notice">' + esc(res.body.detail || res.status) + "</div>";
+        box.innerHTML = '<div class="notice">' + esc(res.body.detail || res.status) + "</div>";
         return;
       }
-      pollSession();
-      if (sessionTimer) clearInterval(sessionTimer);
-      sessionTimer = setInterval(function () {
-        getJSON("/api/session/run-status").then(function (st) {
-          renderSession(st);
-          if (!st.running && sessionTimer) { clearInterval(sessionTimer); sessionTimer = null; }
-        }).catch(function () {});
-      }, 1500);
+      renderPipeline(res.body);
+    }).catch(function (e) {
+      box.innerHTML = '<div class="notice">失败: ' + esc(String(e)) + "</div>";
     });
-  };
-
-  document.getElementById("s-stop").onclick = function () {
-    postJSON("/api/session/stop").then(pollSession).catch(function () {});
   };
 
   /* ── Audit (background task) ────────────────────────── */

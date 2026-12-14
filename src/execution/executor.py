@@ -21,7 +21,7 @@ class ExecutorConfig:
     precision_price: int = 1
     min_order_qty: float = 0.001
     sl_slippage_buffer: float = 0.0
-    taker_fee_rate: float = 0.0004
+    taker_fee_rate: float = 0.001
 
 
 def load_executor_config(symbol: str) -> ExecutorConfig:

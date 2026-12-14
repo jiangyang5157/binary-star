@@ -21,9 +21,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp
 import time
 from src.dashboard.api.audits import router as audits_router
-from src.dashboard.api.session_run import router as session_run_router
 from src.dashboard.api.sniper_run import router as sniper_run_router
-from src.dashboard.api.backtest import router as backtest_router
 from src.dashboard.api.tools import router as tools_router
 from src.dashboard.api.v2 import router as v2_router
 from src.dashboard.api.v3 import router as v3_router
@@ -229,9 +227,7 @@ if html_dir.exists():
     app.mount("/html", StaticFiles(directory=str(html_dir)), name="html")
 
 app.include_router(audits_router)
-app.include_router(session_run_router)
 app.include_router(sniper_run_router)
-app.include_router(backtest_router)
 app.include_router(tools_router)
 app.include_router(v2_router)
 app.include_router(v3_router)

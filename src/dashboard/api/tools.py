@@ -46,26 +46,29 @@ def _resolve_symbol_params(raw: str | None) -> tuple[str | None, int, float, boo
     if not raw or not raw.strip():
         return None, _DISPLAY_PRECISION, 0.0, False
 
+    from pathlib import Path
+    from src.pipeline.symbol_config import load_symbol_config, symbol_config_path
     from src.utils.symbol_utils import resolve_symbol
-    from src.config.symbol_resolver import get_symbol_trade_params
 
     try:
         full = resolve_symbol(raw)
     except ValueError:
         return raw.strip().upper(), _DISPLAY_PRECISION, 0.0, False
 
-    try:
-        params = get_symbol_trade_params(full)
-        return full, int(params["precision_qty"]), float(params.get("min_order_qty", 0.0)), True
-    except KeyError:
+    configured = symbol_config_path(full).exists()
+    if not configured:
         return full, _DISPLAY_PRECISION, 0.0, False
+    params = load_symbol_config(full)
+    return full, int(params["precision_qty"]), float(params.get("min_order_qty", 0.0)), True
 
 
 @router.post("/qty")
 def calculate_qty(req: QtyRequest) -> dict[str, Any]:
     """Risk-based position size (entry, stop, optional target, risk amount)."""
-    from src.utils.pipeline_utils import load_global_config
+    from pathlib import Path
+    import yaml
     from src.utils.math_utils import effective_entry_delta
+    from src.utils.path_utils import resolve_project_root
 
     direction = _normalize_direction(req.direction)
 
@@ -88,9 +91,11 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
         if direction == "SHORT" and req.tp >= req.entry:
             raise HTTPException(status_code=422, detail="short: target must be below entry")
 
-    cfg = load_global_config()
-    trade_mgmt = cfg.get("trade_management", {}) or {}
-    taker_fee_rate = float(trade_mgmt.get("taker_fee_rate", 0.0) or 0.0)
+    exec_path = Path(resolve_project_root()) / "config" / "execution.yaml"
+    exec_cfg = yaml.safe_load(exec_path.read_text(encoding="utf-8")) if exec_path.exists() else {}
+    trade_mgmt = {"taker_fee_rate": (exec_cfg or {}).get("taker_fee_rate", 0.001),
+                  "risk_per_trade": 0.01}
+    taker_fee_rate = float(trade_mgmt.get("taker_fee_rate", 0.001) or 0.0)
 
     if req.risk_usdt is not None:
         if req.risk_usdt <= 0:
