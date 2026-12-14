@@ -395,6 +395,11 @@ simulator 与实盘共用（实盘适配器待接 Guardian）。应用到**每�
 （breakeven 1.5 / trail 3.0），BTC 用默认（1.0 / 1.0）。应用后 audit：
 XAUT **+3.74R / 60% win / dd −2.64**；BTC **+2.37R / 42% win / dd −4.59**。
 
+**C1 实盘适配器**（`src/execution/guardian_adapter.py`）：把 ExitPolicy 的
+`MOVE_SL / PARTIAL_CLOSE / CLOSE` 映射到 executor 操作
+（`cancel_all → partial_close → place_oco` 等），假 client 单测覆盖；
+**刻意不接入旧 daemon**——等新执行循环就绪再做 C2。
+
 ## 9. 待定项（defer，不影响 M1–M5）
 
 - 4h 周期、非 USDT 交易对、非 Binance 数据源；
