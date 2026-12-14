@@ -45,3 +45,12 @@ def test_v3_history_lists_runs():
     if data["runs"]:
         row = data["runs"][0]
         assert "run_id" in row and "macro" in row
+
+
+def test_v3_audits_history():
+    client = TestClient(app)
+    res = client.get("/api/v3/audits/XAUTUSDT?limit=3")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["symbol"] == "XAUTUSDT"
+    assert isinstance(data["audits"], list)

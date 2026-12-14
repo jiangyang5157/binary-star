@@ -151,6 +151,32 @@ def history(symbol: str, limit: int = Query(default=30, ge=1, le=200)) -> Dict[s
     return {"symbol": symbol, "runs": rows}
 
 
+@router.get("/audits/{symbol}")
+def audits_history(symbol: str, limit: int = Query(default=10, ge=1, le=50)) -> Dict[str, Any]:
+    symbol = symbol.upper()
+    base = _storage_root() / symbol / "audit"
+    if not base.is_dir():
+        return {"symbol": symbol, "audits": []}
+    dirs = sorted((p for p in base.iterdir() if p.is_dir()), reverse=True)[:limit]
+    rows: List[Dict[str, Any]] = []
+    for d in dirs:
+        payload = _read_json(d / "audit.json")
+        if payload is None:
+            continue
+        by = payload.get("by_strategy") or {}
+        rows.append({
+            "run_id": d.name,
+            "generated_at": payload.get("generated_at"),
+            "read_source": payload.get("read_source"),
+            "exit_policy": payload.get("exit_policy"),
+            "by_strategy": {
+                name: {k: b.get(k) for k in ("strategy_version", "fills", "win_rate", "total_r", "max_drawdown_r")}
+                for name, b in by.items()
+            },
+        })
+    return {"symbol": symbol, "audits": rows}
+
+
 @router.get("/snapshot/{symbol}/{run_id}/{which}")
 def snapshot(symbol: str, run_id: str, which: str):
     if which not in ("macro", "micro"):

@@ -65,6 +65,31 @@ function renderOverview(data) {
   renderEvidence(data.audit, data.evolution);
   renderConfig(data.config || {});
   loadHistory();
+  loadAudits();
+}
+
+async function loadAudits() {
+  if (!currentSymbol) return;
+  try {
+    const data = await api(`/api/v3/audits/${currentSymbol}?limit=10`);
+    renderAudits(data.audits || []);
+  } catch (e) { /* ignore */ }
+}
+
+function renderAudits(audits) {
+  const host = $("audits-table");
+  $("audits-meta").textContent = audits.length + " audits";
+  if (!audits.length) { host.textContent = "no audits yet"; return; }
+  const rows = audits.map((a) => {
+    const vp = (a.by_strategy || {}).vp_structure || {};
+    const vf = (a.by_strategy || {}).value_fade || {};
+    return `<tr><td>${a.run_id}</td><td class="muted">${a.read_source || ""}</td>` +
+           `<td class="num">${vp.fills ?? 0}</td><td class="num">${vp.total_r ?? "—"}</td>` +
+           `<td class="num">${vf.fills ?? 0}</td><td class="num">${vf.total_r ?? "—"}</td></tr>`;
+  }).join("");
+  host.innerHTML = `<table class="table"><thead><tr><th>audit</th><th>read</th>` +
+    `<th class="num">vp fills</th><th class="num">vp R</th>` +
+    `<th class="num">vf fills</th><th class="num">vf R</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 async function loadHistory() {
