@@ -64,6 +64,20 @@ def _active_session_summary(active: Any) -> dict[str, Any] | None:
     }
 
 
+def _storage_display_root() -> str:
+    """相对 storage root（sidebar 展示用，如 storage/prod）。"""
+    import os
+    import yaml
+    from src.utils.path_utils import resolve_project_root
+
+    sys_yaml = Path(resolve_project_root()) / "config" / "system.yaml"
+    root = "storage/prod"
+    if sys_yaml.exists():
+        cfg = yaml.safe_load(sys_yaml.read_text(encoding="utf-8")) or {}
+        root = (cfg.get("data") or {}).get("root") or root
+    return root
+
+
 @router.get("/health")
 def health(data_root: str = Query("")) -> dict[str, Any]:
     """新架构健康：LiveRunner 状态 + 最新决策 + symbols（保持旧响应形状）。"""
@@ -89,7 +103,7 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
                     latest_at = at
                 break
     return {
-        "data_root": str(storage),
+        "data_root": _storage_display_root(),
         "version": get_project_version(),
         "system_hash": system_version(),
         "commit": get_git_commit(),
