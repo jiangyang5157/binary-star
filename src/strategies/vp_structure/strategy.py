@@ -46,6 +46,7 @@ class Strategy:
         self.structural_buffer_atr = float(self.cfg.get("structural_buffer_atr", 0.75))
         self.min_sl_atr = float(self.cfg.get("min_sl_atr", 0.5))
         self.allow_market = bool(self.cfg.get("allow_market", True))
+        self.target_source = str(self.cfg.get("target_source", "macro")).lower()
         self.allowed_macro = list(self.cfg.get("allowed_macro") or ["TREND_UP", "TREND_DOWN"])
 
     @staticmethod
@@ -89,16 +90,22 @@ class Strategy:
         if entry is None:
             return Action.hold(self.id, "no micro entry anchor")
 
-        # TP 优先用 macro 大目标，退回 micro
+        # TP：target_source=macro（大目标）或 micro（近目标）
         if direction == LONG:
             macro_targets = [p for p in macro_levels if p > entry]
             micro_targets = [p for p in micro_levels if p > entry]
-            tp = macro_targets[0] if macro_targets else (micro_targets[0] if micro_targets else None)
+            if self.target_source == "micro":
+                tp = micro_targets[0] if micro_targets else None
+            else:
+                tp = macro_targets[0] if macro_targets else (micro_targets[0] if micro_targets else None)
             sl = entry - buffer
         else:
             macro_targets = [p for p in macro_levels if p < entry]
             micro_targets = [p for p in micro_levels if p < entry]
-            tp = macro_targets[-1] if macro_targets else (micro_targets[-1] if micro_targets else None)
+            if self.target_source == "micro":
+                tp = micro_targets[-1] if micro_targets else None
+            else:
+                tp = macro_targets[-1] if macro_targets else (micro_targets[-1] if micro_targets else None)
             sl = entry + buffer
         if tp is None:
             return Action.hold(self.id, "no target anchor")
