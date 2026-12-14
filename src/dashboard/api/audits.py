@@ -7,67 +7,8 @@ from pathlib import Path
 from fastapi import APIRouter, Query
 
 from src.dashboard.api._utils import _resolve_data_root, _extract_version
-from src.utils.pipeline_utils import load_combined_config
 
 router = APIRouter(prefix="/api")
-
-
-def _find_audit_files(data_root: str, symbol: str | None = None) -> list[Path]:
-    """Discover audit JSON files in {data_root}/audits/."""
-    audits_dir = Path(data_root) / "audits"
-    if not audits_dir.exists():
-        return []
-    files = sorted(audits_dir.glob("*_audit_*.json"), reverse=True)
-    if symbol:
-        files = [f for f in files if symbol.upper() in f.name.upper()]
-    return files
-
-
-
-def _get_risk_per_trade() -> float:
-    """Load risk_per_trade from the combined config."""
-    return float(
-        load_combined_config()
-        .get('trade_management', {})
-        .get('risk_per_trade')
-        or 0.005
-    )
-
-
-def _compute_pnl(entry_price: float, opinion: str, tp_sl_result: str,
-                 take_profit: float, stop_loss: float,
-                 exit_price: float, risk_per_trade: float = 0.005) -> float:
-    """Simulated account-level P&L percentage via position sizing.
-
-        sl_distance = |entry - stop_loss|
-        directional_move = signed price delta in trade direction
-        account_pnl_pct = risk_per_trade * 100 * directional_move / sl_distance
-
-    Uses TP/SL prices directly for hit results (price_at_t1 is the final
-    close of the audit window, irrelevant if the position was already closed).
-    """
-    if entry_price <= 0 or stop_loss <= 0 or entry_price == stop_loss:
-        return 0.0
-
-    # Use the exact TP/SL price when the trade closed at one of those
-    if tp_sl_result == "TP_HIT" and take_profit > 0:
-        close_price = take_profit
-    elif tp_sl_result == "SL_HIT" and stop_loss > 0:
-        close_price = stop_loss
-    else:
-        close_price = exit_price
-
-    sl_distance = abs(entry_price - stop_loss)
-    price_delta = close_price - entry_price
-
-    if opinion == "BULLISH":
-        directional_move = price_delta
-    elif opinion == "BEARISH":
-        directional_move = -price_delta
-    else:
-        return 0.0
-
-    return risk_per_trade * 100.0 * directional_move / sl_distance
 
 
 def _new_audit_latest(symbol: str) -> dict | None:

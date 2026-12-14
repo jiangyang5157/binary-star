@@ -4,7 +4,6 @@ import os
 from typing import Any
 
 from src.infrastructure.ai_client import AbstractAIClient
-from src.utils.pipeline_utils import load_config
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +14,7 @@ class AIFactory:
         api_key: str | None = None,
         config_dict: dict[str, Any] | None = None,
     ) -> AbstractAIClient:
-        config = config_dict or load_config("config/global_config.yaml")
+        config = config_dict or {}
         llm_cfg = config.get("llm", {})
         provider = llm_cfg.get("active_provider", "gemini").lower()
 
