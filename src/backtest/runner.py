@@ -9,7 +9,7 @@ from src.pipeline.arbitrate import arbitrate
 from src.backtest.features import DecisionPoint, build_decisions
 from src.pipeline.data import Candle, RawMarketData
 from src.pipeline.distill import load_distill_config
-from src.strategies.base import Action, MarketContext
+from src.strategies.base import Action, MarketContext, order_dict
 
 
 @dataclass
@@ -72,7 +72,7 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
             strategy_id=chosen.strategy_id if chosen else "",
             strategy_version=chosen.strategy_version if chosen else "",
             reference_price=chosen.reference_price if chosen else None,
-            order=dict(chosen.order.__dict__) if (chosen and chosen.order) else None,
+            order=order_dict(chosen.order) if (chosen and chosen.order) else None,
             result=result,
         ))
     return trades

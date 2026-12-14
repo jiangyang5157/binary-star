@@ -172,6 +172,18 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
     return {"pulse_at": None, "symbols": symbols, "all_sources": []}
 
 
+def _rr_of(order: dict) -> float | None:
+    """order 的 RR：优先用存的 rr，否则由 entry/sl/tp 现算（兼容旧 outcome）。"""
+    rr = order.get("rr")
+    if rr is not None:
+        return rr
+    entry, sl, tp = order.get("entry"), order.get("sl"), order.get("tp")
+    if entry is None or sl is None or tp is None:
+        return None
+    risk = abs(float(entry) - float(sl))
+    return round(abs(float(tp) - float(entry)) / risk, 4) if risk > 0 else None
+
+
 def _dataset_rows() -> list[dict[str, Any]]:
     """所有标的的决策数据集（decisions + reads + outcomes），按时间倒序。"""
     from src.backtest.dataset import load_dataset
@@ -202,7 +214,7 @@ def _run_summary(row: dict[str, Any]) -> dict[str, Any]:
         "entry": order.get("entry"),
         "take_profit": order.get("tp"),
         "stop_loss": order.get("sl"),
-        "rr": order.get("rr"),
+        "rr": _rr_of(order),
         "verdict": "TRADED" if combined else "HOLD",
         "template": (combined or {}).get("strategy_id") or "—",
         "macro": read.get("macro"),
@@ -298,6 +310,9 @@ def decision_detail(filename: str) -> dict[str, Any]:
                 outcome = row.get("outcome") or {}
                 combined = (outcome.get("trades") or {}).get("combined")
                 read = row.get("read") or {}
+                order = dict((combined or {}).get("order") or {}) if combined else {}
+                if order:
+                    order["rr"] = _rr_of(order)
                 return {
                     "_run_id": filename,
                     "_symbol": sym,
@@ -306,8 +321,8 @@ def decision_detail(filename: str) -> dict[str, Any]:
                     "chosen": {
                         "strategy_id": (combined or {}).get("strategy_id"),
                         "strategy_version": (combined or {}).get("strategy_version"),
-                        "direction": ((combined or {}).get("order") or {}).get("direction"),
-                        "order": (combined or {}).get("order"),
+                        "direction": order.get("direction"),
+                        "order": order,
                         "result": (combined or {}).get("result"),
                     } if combined else None,
                 }

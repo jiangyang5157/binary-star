@@ -30,7 +30,7 @@ from src.pipeline.arbitrate import arbitrate
 from src.pipeline.data import RawMarketData, load_system_config, symbol_root
 from src.pipeline.distill import load_distill_config
 from src.pipeline.read import MarketRead
-from src.strategies.base import MarketContext, load_strategies
+from src.strategies.base import MarketContext, load_strategies, order_dict
 from src.execution.exit_policy import load_exit_policy
 
 
@@ -206,7 +206,7 @@ def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, 
         if action.order is not None:
             t = BacktestTrade(dp.index, dp.timestamp, {"macro": read.macro, "micro": read.micro},
                               strategy.id, getattr(strategy, "version", ""), action.reference_price,
-                              dict(action.order.__dict__),
+                              order_dict(action.order),
                               simulate_order(action.order, forward, 0.0004, 8, 48, exit_policy=exit_policy))
             trades[strategy.id] = asdict(t)
         else:
@@ -214,7 +214,7 @@ def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, 
     if chosen is not None and chosen.order is not None:
         t = BacktestTrade(dp.index, dp.timestamp, {"macro": read.macro, "micro": read.micro},
                           chosen.strategy_id, chosen.strategy_version, chosen.reference_price,
-                          dict(chosen.order.__dict__),
+                          order_dict(chosen.order),
                           simulate_order(chosen.order, forward, 0.0004, 8, 48, exit_policy=exit_policy))
         trades["combined"] = asdict(t)
     else:

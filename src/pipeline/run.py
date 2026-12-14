@@ -32,7 +32,7 @@ from src.pipeline.distill import FeaturePack, distill, load_distill_config, pers
 from src.backtest.read_cache import write_read
 from src.pipeline.read import MarketRead, read_market
 from src.execution.adapter import preview_execution
-from src.strategies.base import Action, MarketContext, load_strategies, system_version
+from src.strategies.base import order_dict, Action, MarketContext, load_strategies, system_version
 from src.utils.symbol_utils import resolve_symbol
 
 RUN_ID_FORMAT = "%Y%m%d_%H%M%S"
@@ -51,11 +51,7 @@ def _prune_runs(base: Path, keep: int) -> None:
 def _order_dict(action: Optional[Action]) -> Optional[Dict[str, Any]]:
     if action is None or action.order is None:
         return None
-    order = action.order
-    return {
-        "direction": order.direction, "kind": order.kind,
-        "entry": order.entry, "tp": order.tp, "sl": order.sl, "rr": round(order.rr, 4),
-    }
+    return order_dict(action.order)
 
 
 def _close_of(pack: FeaturePack, tf: str) -> Optional[float]:

@@ -12,11 +12,16 @@
 
   <section class="card" id="d-header"><div class="empty">Loading…</div></section>
 
-  <div class="section-head"><h2>Read</h2><span class="hint">macro / micro / confidence / reasoning</span></div>
-  <section class="card"><div id="d-read"></div></section>
-
-  <div class="section-head"><h2>Chosen</h2><span class="hint">仲裁结果 + 模拟成交</span></div>
-  <section class="card"><div id="d-chosen"></div></section>
+  <div class="grid grid-2" style="margin-top:16px;align-items:start">
+    <div>
+      <div class="section-head"><h2>Read</h2><span class="hint">LLM 读盘</span></div>
+      <section class="card"><div id="d-read"></div></section>
+    </div>
+    <div>
+      <div class="section-head"><h2>Trade</h2><span class="hint">选中的订单 + 模拟成交</span></div>
+      <section class="card"><div id="d-chosen"></div></section>
+    </div>
+  </div>
 </div>
 {% endblock %}
 

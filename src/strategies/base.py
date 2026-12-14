@@ -49,6 +49,15 @@ class OrderPlan:
         return abs(self.tp - self.entry) / risk if risk > 0 else 0.0
 
 
+def order_dict(order: "OrderPlan") -> dict:
+    """OrderPlan → 可序列化 dict（显式带计算属性 rr）。"""
+    return {
+        "direction": order.direction, "kind": order.kind,
+        "entry": order.entry, "tp": order.tp, "sl": order.sl,
+        "rr": round(order.rr, 4),
+    }
+
+
 @dataclass
 class Action:
     """策略输出：一个订单方案，或 HOLD。"""
