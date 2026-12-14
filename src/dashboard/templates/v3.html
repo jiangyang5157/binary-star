@@ -1,58 +1,68 @@
-<!doctype html>
-<html lang="zh">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BinaryStar v3</title>
-  <link rel="stylesheet" href="/static/v3.css">
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand">BinaryStar <span class="tag">v3</span></div>
-    <select id="symbol"></select>
-    <button id="run-btn">Run once (dry-run)</button>
-    <span id="status" class="muted"></span>
-  </header>
+{% extends "base.html" %}
+{% block title %}v3 Pipeline — BinaryStar{% endblock %}
 
-  <main class="flow">
-    <section class="card" id="market">
-      <h2>① Market</h2>
-      <div id="market-price" class="muted">—</div>
-      <div id="market-shots" class="shots"></div>
-    </section>
+{% block content %}
+<section class="grid grid-4" id="tiles">
+  <div class="card tight"><div class="stat">
+    <span class="label">Price</span>
+    <span class="value" id="t-price">—</span>
+    <span class="meta" id="t-price-meta">—</span>
+  </div></div>
+  <div class="card tight"><div class="stat">
+    <span class="label">Read</span>
+    <span class="value" id="t-read">—</span>
+    <span class="meta" id="t-read-meta">—</span>
+  </div></div>
+  <div class="card tight"><div class="stat">
+    <span class="label">Decision</span>
+    <span class="value" id="t-decision">—</span>
+    <span class="meta" id="t-decision-meta">—</span>
+  </div></div>
+  <div class="card tight"><div class="stat">
+    <span class="label">Last Run</span>
+    <span class="value" id="t-run">—</span>
+    <span class="meta" id="t-run-meta">—</span>
+  </div></div>
+</section>
 
-    <section class="card" id="read">
-      <h2>② LLM Read</h2>
-      <div id="read-badges"></div>
-      <p id="read-reasoning" class="muted">—</p>
-    </section>
+<section class="card tight">
+  <div class="row wrap">
+    <select class="input" id="symbol"></select>
+    <button class="btn primary" id="run-btn">Run once (dry-run)</button>
+    <span class="muted" id="status"></span>
+  </div>
+</section>
 
-    <section class="card" id="strategies">
-      <h2>③ Strategies</h2>
-      <div id="strategies-list" class="muted">—</div>
-    </section>
+<section class="card">
+  <div class="card-head"><h3>① Market</h3></div>
+  <div class="grid grid-2" id="market-shots"></div>
+</section>
 
-    <section class="card" id="chosen">
-      <h2>④ Arbitration</h2>
-      <div id="chosen-body" class="muted">—</div>
-    </section>
+<section class="card">
+  <div class="card-head"><h3>② LLM Read</h3></div>
+  <div class="row wrap" id="read-badges"></div>
+  <p class="muted" id="read-reasoning" style="margin-top:10px">—</p>
+</section>
 
-    <section class="card" id="execution">
-      <h2>⑤ Execution</h2>
-      <div id="execution-body" class="muted">—</div>
-    </section>
+<section class="card">
+  <div class="card-head"><h3>③ Strategies</h3></div>
+  <div id="strategies-table" class="muted">—</div>
+</section>
 
-    <section class="card" id="evidence">
-      <h2>⑥ Evidence</h2>
-      <div id="evidence-body" class="muted">—</div>
-    </section>
+<section class="card">
+  <div class="card-head"><h3>④ Arbitration</h3></div>
+  <div id="chosen-body" class="muted">—</div>
+</section>
 
-    <section class="card" id="config">
-      <h2>Config</h2>
-      <div id="config-body" class="muted">—</div>
-    </section>
-  </main>
+<section class="card">
+  <div class="card-head"><h3>⑤ Evidence</h3></div>
+  <div id="evidence-body" class="muted">—</div>
+</section>
 
-  <script src="/static/v3.js"></script>
-</body>
-</html>
+<section class="card">
+  <div class="card-head"><h3>Config</h3></div>
+  <div id="config-body" class="kv-grid"></div>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="/static/v3.js"></script>{% endblock %}

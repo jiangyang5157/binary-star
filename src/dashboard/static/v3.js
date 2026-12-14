@@ -11,22 +11,23 @@ async function api(path, opts) {
 
 function badge(text, cls) {
   const span = document.createElement("span");
-  span.className = "badge " + (cls || "");
+  span.className = "badge " + (cls || "neutral");
   span.textContent = text;
   return span;
 }
 
 function macroClass(macro) {
-  if (macro === "TREND_UP") return "up";
-  if (macro === "TREND_DOWN") return "down";
-  if (macro === "RANGE") return "range";
-  return "hold";
+  if (macro === "TREND_UP") return "bull";
+  if (macro === "TREND_DOWN") return "bear";
+  if (macro === "RANGE") return "warn";
+  return "neutral";
 }
 
 function microClass(micro) {
-  if (!micro || micro.startsWith("LONG")) return "up";
-  if (micro.startsWith("SHORT")) return "down";
-  return "hold";
+  if (!micro) return "neutral";
+  if (micro.startsWith("LONG")) return "bull";
+  if (micro.startsWith("SHORT")) return "bear";
+  return "neutral";
 }
 
 async function loadSymbols() {
@@ -47,8 +48,7 @@ async function loadSymbols() {
 async function refresh() {
   if (!currentSymbol) { $("status").textContent = "no symbols"; return; }
   try {
-    const data = await api(`/api/v3/overview/${currentSymbol}`);
-    renderOverview(data);
+    renderOverview(await api(`/api/v3/overview/${currentSymbol}`));
     $("status").textContent = "updated " + new Date().toLocaleTimeString();
   } catch (err) {
     $("status").textContent = "error: " + err.message;
@@ -57,64 +57,72 @@ async function refresh() {
 
 function renderOverview(data) {
   const decision = data.decision || {};
+  renderTiles(data.symbol, decision);
   renderMarket(data.symbol, decision);
   renderRead(decision.read || {});
   renderStrategies(decision.actions || []);
   renderChosen(decision.chosen);
-  renderExecution(decision.execution);
   renderEvidence(data.audit, data.evolution);
   renderConfig(data.config || {});
 }
 
-function renderMarket(symbol, decision) {
+function renderTiles(symbol, decision) {
   const price = decision.price || {};
-  $("market-price").textContent =
-    `macro_close=${price.macro_close ?? "—"}  micro_close=${price.micro_close ?? "—"}  ` +
-    `run=${decision._run_id || "—"}  ${decision.generated_at || ""}`;
-  const shots = $("market-shots");
-  shots.innerHTML = "";
+  const read = decision.read || {};
+  const chosen = decision.chosen;
+  $("t-price").textContent = price.micro_close ?? "—";
+  $("t-price-meta").textContent = `macro ${price.macro_close ?? "—"} · ${symbol}`;
+  $("t-read").textContent = read.macro || "—";
+  $("t-read").className = "value " + (read.macro === "TREND_UP" ? "ok" : read.macro === "TREND_DOWN" ? "bad" : "warn");
+  $("t-read-meta").textContent = `micro ${read.micro || "—"}${read.macro_confidence ? " · conf " + read.macro_confidence : ""}`;
+  $("t-decision").textContent = chosen ? `${chosen.direction}` : "HOLD";
+  $("t-decision").className = "value " + (chosen ? (chosen.direction === "LONG" ? "ok" : "bad") : "");
+  $("t-decision-meta").textContent = chosen ? `${chosen.strategy_id} · rr ${chosen.order.rr}` : "no order";
+  $("t-run").textContent = decision._run_id || "—";
+  $("t-run-meta").textContent = decision.generated_at || "";
+}
+
+function renderMarket(symbol, decision) {
+  const host = $("market-shots");
+  host.innerHTML = "";
   const runId = decision._run_id;
-  if (!runId) { shots.textContent = "no run yet"; return; }
+  if (!runId) { host.textContent = "no run yet"; return; }
   for (const which of ["macro", "micro"]) {
     const fig = document.createElement("figure");
+    fig.style.margin = "0";
     const img = document.createElement("img");
+    img.className = "kline-img";
     img.src = `/api/v3/snapshot/${symbol}/${runId}/${which}`;
-    img.alt = which + " snapshot";
+    img.alt = which;
     const cap = document.createElement("figcaption");
+    cap.className = "muted";
+    cap.style.fontSize = "11px";
     cap.textContent = which;
     fig.appendChild(img); fig.appendChild(cap);
-    shots.appendChild(fig);
+    host.appendChild(fig);
   }
 }
 
 function renderRead(read) {
-  const badges = $("read-badges");
-  badges.innerHTML = "";
-  badges.appendChild(badge("macro: " + (read.macro || "—"), macroClass(read.macro)));
-  badges.appendChild(badge("micro: " + (read.micro || "—"), microClass(read.micro)));
-  if (read.macro_confidence) badges.appendChild(badge("conf: " + read.macro_confidence, "conf"));
+  const host = $("read-badges");
+  host.innerHTML = "";
+  host.appendChild(badge(`macro ${read.macro || "—"}`, macroClass(read.macro)));
+  host.appendChild(badge(`micro ${read.micro || "—"}`, microClass(read.micro)));
+  if (read.macro_confidence) host.appendChild(badge(`conf ${read.macro_confidence}`, "gold"));
   $("read-reasoning").textContent = read.reasoning || "—";
 }
 
 function renderStrategies(actions) {
-  const host = $("strategies-list");
-  host.innerHTML = "";
+  const host = $("strategies-table");
   if (!actions.length) { host.textContent = "no actions"; return; }
-  const table = document.createElement("table");
-  table.innerHTML = "<thead><tr><th>strategy</th><th>version</th><th>action</th><th>reason</th></tr></thead>";
-  const body = document.createElement("tbody");
-  for (const a of actions) {
-    const tr = document.createElement("tr");
-    const actionText = a.hold ? "HOLD"
-      : `${a.direction} ${a.order.kind} entry=${a.order.entry} tp=${a.order.tp} sl=${a.order.sl} rr=${a.order.rr}`;
-    tr.innerHTML = `<td>${a.strategy_id}</td><td><code>${a.strategy_version || ""}</code></td>`;
-    const td1 = document.createElement("td"); td1.textContent = actionText;
-    const td2 = document.createElement("td"); td2.className = "muted"; td2.textContent = a.reason || "";
-    tr.appendChild(td1); tr.appendChild(td2);
-    body.appendChild(tr);
-  }
-  table.appendChild(body);
-  host.appendChild(table);
+  const body = actions.map((a) => {
+    const act = a.hold ? "HOLD"
+      : `${a.direction} ${a.order.kind} e=${a.order.entry} tp=${a.order.tp} sl=${a.order.sl} rr=${a.order.rr}`;
+    return `<tr><td class="sym">${a.strategy_id}</td><td><code>${a.strategy_version || ""}</code></td>` +
+           `<td>${act}</td><td class="muted">${a.reason || ""}</td></tr>`;
+  }).join("");
+  host.innerHTML = `<table class="table"><thead><tr><th>strategy</th><th>version</th>` +
+    `<th>action</th><th>reason</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
 function renderChosen(chosen) {
@@ -122,45 +130,40 @@ function renderChosen(chosen) {
   if (!chosen) { host.textContent = "HOLD — no strategy produced an order"; return; }
   const o = chosen.order;
   host.innerHTML =
-    `<span class="badge ${microClass(chosen.direction)}">${chosen.strategy_id}</span>` +
+    `<span class="badge ${microClass(chosen.direction)}">${chosen.strategy_id}</span> ` +
     `<span class="badge ${microClass(chosen.direction)}">${chosen.direction} ${o.kind}</span> ` +
-    `entry=<code>${o.entry}</code> tp=<code>${o.tp}</code> sl=<code>${o.sl}</code> rr=<code>${o.rr}</code>`;
-}
-
-function renderExecution(exec) {
-  const host = $("execution-body");
-  if (!exec) { host.textContent = "not executed (dry-run)"; return; }
-  host.textContent = JSON.stringify(exec, null, 2);
+    `entry <b>${o.entry}</b> · tp <b>${o.tp}</b> · sl <b>${o.sl}</b> · rr <b>${o.rr}</b>`;
 }
 
 function renderEvidence(audit, evolution) {
   const host = $("evidence-body");
   host.innerHTML = "";
   if (audit) {
-    const by = audit.by_strategy || {};
-    const rows = Object.entries(by).map(([name, b]) =>
-      `<tr><td>${name}</td><td>${b.fills ?? 0}</td><td>${b.win_rate ?? "—"}</td>` +
-      `<td>${b.total_r ?? "—"}</td><td>${b.max_drawdown_r ?? "—"}</td></tr>`).join("");
-    host.innerHTML += `<h3>Audit ${audit._run_id || ""}</h3>` +
-      `<table><thead><tr><th>strategy</th><th>fills</th><th>win</th><th>totalR</th><th>dd</th></tr></thead>` +
-      `<tbody>${rows}</tbody></table>`;
-  } else { host.innerHTML += "<p class='muted'>no audit yet</p>"; }
+    const rows = Object.entries(audit.by_strategy || {}).map(([name, b]) =>
+      `<tr><td class="sym">${name}</td><td class="num">${b.fills ?? 0}</td>` +
+      `<td class="num">${b.win_rate ?? "—"}</td><td class="num">${b.total_r ?? "—"}</td>` +
+      `<td class="num">${b.max_drawdown_r ?? "—"}</td></tr>`).join("");
+    host.innerHTML = `<div class="muted" style="font-size:11px;margin-bottom:6px">audit ${audit._run_id || ""}</div>` +
+      `<table class="table"><thead><tr><th>strategy</th><th class="num">fills</th>` +
+      `<th class="num">win</th><th class="num">totalR</th><th class="num">dd</th></tr></thead><tbody>${rows}</tbody></table>`;
+  } else {
+    host.textContent = "no audit yet";
+  }
   if (evolution) {
-    host.innerHTML += `<h3>Evolution ${evolution._run_id || ""}</h3>` +
-      `<p>accepted=<b>${evolution.accepted}</b> — ${evolution.reason || ""}</p>`;
+    host.innerHTML += `<div class="muted" style="margin-top:10px;font-size:12px">evolution ${evolution._run_id || ""}: ` +
+      `accepted=<b>${evolution.accepted}</b> — ${evolution.reason || ""}</div>`;
   }
 }
 
 function renderConfig(cfg) {
-  const host = $("config-body");
   const ep = cfg.exit_policy || {};
-  host.innerHTML =
-    `<code>qty_prec=${cfg.precision_qty}</code> ` +
-    `<code>min_qty=${cfg.min_order_qty}</code> ` +
-    `<code>sl_buffer=${cfg.sl_slippage_buffer}</code><br>` +
-    `exit: breakeven_r=<code>${ep.breakeven_r}</code> ` +
-    `trail_start=<code>${ep.trail_start_r}</code> trail_dist=<code>${ep.trail_distance_r}</code> ` +
-    `partial=<code>${JSON.stringify(ep.partial_tp || [])}</code>`;
+  const host = $("config-body");
+  host.innerHTML = [
+    ["qty precision", cfg.precision_qty], ["min qty", cfg.min_order_qty],
+    ["sl buffer", cfg.sl_slippage_buffer],
+    ["breakeven R", ep.breakeven_r], ["trail start", ep.trail_start_r],
+    ["trail distance", ep.trail_distance_r], ["partial TP", JSON.stringify(ep.partial_tp || [])],
+  ].map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v ?? "—"}</b></div>`).join("");
 }
 
 async function runOnce() {
