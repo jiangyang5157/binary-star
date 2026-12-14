@@ -1,3 +1,5 @@
+import pytest
+
 """Backtest：纸面成交模拟 + 回放器单元测试（合成数据）。"""
 from src.backtest.read import stub_read
 from src.backtest.runner import run_backtest, summarize
@@ -162,3 +164,11 @@ def test_fitness_requires_min_fills():
 
     assert _fitness({"fills": 3, "total_r": 10.0}, 5) == float("-inf")
     assert _fitness({"fills": 5, "total_r": 10.0}, 5) == 10.0
+
+
+def test_simulator_records_mae_mfe():
+    bars = [_bar(101, 102, 99, 101, 0), _bar(99, 111, 94, 110, 1)]
+    r = simulate_order(OrderPlan("LONG", "limit", 100, 110, 95), bars)
+    assert r.exit_reason == "sl"
+    assert r.mae_r == pytest.approx(6 / 5, abs=0.01)     # entry 100 -> low 94
+    assert r.mfe_r == pytest.approx(11 / 5, abs=0.01)    # entry 100 -> high 111

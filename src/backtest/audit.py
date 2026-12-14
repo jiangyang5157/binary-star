@@ -42,6 +42,30 @@ def load_reads(symbol: str, cfg: dict, decisions: List[DecisionPoint]) -> Dict[i
     return reads
 
 
+def _extra_stats(trades: List[BacktestTrade]) -> dict:
+    """MAE/MFE、持仓时间、最大回撤（从旧 audit 的指标思路重实现，无旧耦合）。"""
+    filled = [t.result for t in trades if t.result and t.result.filled]
+    pnls = [r.pnl_r for r in filled if r.pnl_r is not None]
+    held = [r.bars_held for r in filled if r.bars_held is not None]
+    to_fill = [r.bars_to_fill for r in filled if r.bars_to_fill is not None]
+    mae = [r.mae_r for r in filled if r.mae_r is not None]
+    mfe = [r.mfe_r for r in filled if r.mfe_r is not None]
+
+    cum = peak = drawdown = 0.0
+    for pnl in pnls:
+        cum += pnl
+        peak = max(peak, cum)
+        drawdown = min(drawdown, cum - peak)
+
+    return {
+        "avg_bars_held": round(sum(held) / len(held), 1) if held else None,
+        "avg_bars_to_fill": round(sum(to_fill) / len(to_fill), 1) if to_fill else None,
+        "avg_mae_r": round(sum(mae) / len(mae), 3) if mae else None,
+        "avg_mfe_r": round(sum(mfe) / len(mfe), 3) if mfe else None,
+        "max_drawdown_r": round(drawdown, 3),
+    }
+
+
 def _trade_row(trade: BacktestTrade) -> Optional[dict]:
     if trade.order is None:
         return None
@@ -63,6 +87,7 @@ def build_audit(symbol: str, macro, micro, decisions: List[DecisionPoint],
         by_strategy[getattr(strategy, "id", "?")] = {
             "strategy_version": getattr(strategy, "version", ""),
             **summarize(trades),
+            **_extra_stats(trades),
             "trades": [_trade_row(t) for t in trades if t.order is not None],
         }
     combined = run_backtest(symbol, macro, micro, strategies, read_fn, decisions=decisions)
@@ -72,7 +97,7 @@ def build_audit(symbol: str, macro, micro, decisions: List[DecisionPoint],
         "read_source": read_source,
         "decisions": len(decisions),
         "by_strategy": by_strategy,
-        "combined": summarize(combined),
+        "combined": {**summarize(combined), **_extra_stats(combined)},
     }
 
 
@@ -114,7 +139,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     print(f"decisions={report['decisions']} read={read_source}")
     for name, bucket in report["by_strategy"].items():
         print(f"  {name:<14} v={bucket['strategy_version']} orders={bucket['orders']} "
-              f"fills={bucket['fills']} win={bucket['win_rate']} totalR={bucket['total_r']}")
+              f"fills={bucket['fills']} win={bucket['win_rate']} totalR={bucket['total_r']} "
+              f"| avgR={bucket['avg_r']} mae={bucket['avg_mae_r']} mfe={bucket['avg_mfe_r']} "
+              f"held={bucket['avg_bars_held']} dd={bucket['max_drawdown_r']}")
     print(f"  combined       orders={report['combined']['orders']} fills={report['combined']['fills']} "
           f"totalR={report['combined']['total_r']}")
     print(f"archive: {base}")
