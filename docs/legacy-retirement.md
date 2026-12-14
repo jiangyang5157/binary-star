@@ -1,7 +1,12 @@
 # 旧代码退役清单（legacy retirement）
 
-> 目的：新链（v3）接管实盘后，按本清单**有序删除**旧代码，避免误删被复用的模块。
-> 本文是**计划**，现在**不要执行删除**（旧 daemon 仍是实盘 fallback，且 27 个测试依赖它）。
+> **✅ 已执行（2026-12-14）**：旧链路已删除（77 文件 / −18053 行）。
+> 回滚点：`git tag pre-legacy-cleanup`；回滚：`git checkout pre-legacy-cleanup`。
+> 保留的复用模块：`src/analyzer/{chart_generator,visual_context_summarizer,volume_profile}.py`、
+> `src/infrastructure/**`、`config/visual_config.yaml`。
+> 退役后：264 passed / 1 skipped；pipeline、audit、dashboard 端到端验证通过。
+>
+> 以下为当时（执行前）的计划与清单，保留作记录。
 
 ---
 
