@@ -6,8 +6,9 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.backtest.simulator import TradeResult, simulate_order
 from src.pipeline.arbitrate import arbitrate
-from src.pipeline.data import Candle, RawMarketData
-from src.pipeline.distill import distill, load_distill_config
+from src.backtest.features import DecisionPoint, build_decisions
+from src.pipeline.data import Candle
+from src.pipeline.distill import FeaturePack, load_distill_config
 from src.strategies.base import Action, MarketContext
 
 
@@ -23,28 +24,26 @@ class BacktestTrade:
     result: TradeResult
 
 
-def _macro_window(macro: List[Candle], upto_ms: int) -> List[Candle]:
-    return [c for c in macro if c.open_time <= upto_ms]
-
-
 def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[Candle],
                  strategies: List[Any], read_fn: Callable,
                  distill_cfg: Optional[dict] = None, step: int = 4,
                  warmup: int = 900, fill_window: int = 8, max_bars: int = 48,
-                 taker_fee: float = 0.0004) -> List[BacktestTrade]:
-    """从 warmup 开始，每 step 根 micro bar 做一次决策并纸面成交。"""
-    distill_cfg = distill_cfg or load_distill_config()
+                 taker_fee: float = 0.0004,
+                 decisions: Optional[List[DecisionPoint]] = None) -> List[BacktestTrade]:
+    """从 warmup 开始，每 step 根 micro bar 做一次决策并纸面成交。
+
+    ``decisions`` 可传入预计算（并缓存）的决策点，参数扫描时复用；
+    不传则现场构建。
+    """
+    if decisions is None:
+        distill_cfg = distill_cfg or load_distill_config()
+        decisions = build_decisions(symbol, macro_candles, micro_candles, step, warmup, distill_cfg)
+
     trades: List[BacktestTrade] = []
-    for i in range(warmup, len(micro_candles) - 1, step):
-        micro_window = micro_candles[: i + 1]
-        macro_window = _macro_window(macro_candles, micro_window[-1].open_time)
-        if len(macro_window) < 200:      # EMA200 预热
-            continue
-        raw = RawMarketData(symbol=symbol, collected_at="",
-                            macro=macro_window, micro=micro_window)
-        features = distill(raw, distill_cfg)
+    for dp in decisions:
+        features = dp.features
         read = read_fn(features)
-        ctx = MarketContext(symbol=symbol, raw=raw, features=features, read=read)
+        ctx = MarketContext(symbol=symbol, raw=None, features=features, read=read)
 
         actions: List[Action] = []
         for strategy in strategies:
@@ -53,14 +52,14 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
             actions.append(action)
         chosen = arbitrate(actions, read)
 
-        forward = micro_candles[i + 1: i + 1 + max(fill_window, max_bars)]
+        forward = micro_candles[dp.index + 1: dp.index + 1 + max(fill_window, max_bars)]
         if chosen is not None and chosen.order is not None:
             result = simulate_order(chosen.order, forward, taker_fee, fill_window, max_bars)
         else:
             result = TradeResult(filled=False, exit_reason="hold")
 
         trades.append(BacktestTrade(
-            index=i, timestamp=micro_window[-1].open_time,
+            index=dp.index, timestamp=dp.timestamp,
             read={"macro": read.macro, "micro": read.micro},
             strategy_id=chosen.strategy_id if chosen else "",
             strategy_version=chosen.strategy_version if chosen else "",

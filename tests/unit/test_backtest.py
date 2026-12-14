@@ -91,3 +91,17 @@ def test_stub_read_returns_valid_enums():
     )
     read = stub_read(pack)
     assert read.macro == "TREND_UP" and read.micro == "LONG_LIMIT"
+
+
+def test_feature_cache_roundtrip(tmp_path):
+    from src.backtest.features import load_or_build
+
+    macro = _candles(260, 3600_000)
+    micro = _candles(1040, 900_000)
+    cfg = {"data": {"root": str(tmp_path)}}
+    d1 = load_or_build("XAUTUSDT", cfg, macro, micro, step=70, warmup=900)
+    d2 = load_or_build("XAUTUSDT", cfg, macro, micro, step=70, warmup=900)
+    assert len(d1) > 0
+    assert len(d1) == len(d2)
+    assert d1[0].timestamp == d2[0].timestamp
+    assert d1[0].features.symbol == "XAUTUSDT"
