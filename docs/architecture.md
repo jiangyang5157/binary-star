@@ -410,14 +410,14 @@ XAUT **+3.74R / 60% win / dd −2.64**；BTC **+2.37R / 42% win / dd −4.59**�
 **C2 新执行循环**（`src/execution/loop.py`）：IDLE → PENDING → OPEN → IDLE。
 决策节奏跑 pipeline、每 tick 跑 ExitPolicy；dry-run 用 NullClient + 模拟成交；
 live 模式进场走 `submit()`（`sync_with_opinion`）、成交检测与持仓管理走真实
-client（`get_symbol_position` / OCO / 部分平仓）。旧 daemon 已删除（见 `legacy-retirement.md`）。
+client（`get_symbol_position` / OCO / 部分平仓）。旧 daemon 已删除（回滚点：tag `pre-legacy-cleanup`）。
 
 ## 9. 待定项（defer）
 
 **已完成**：sniper gate（`ExecutionGate`）、audit/evolution 归因 schema、执行层
 （ExitPolicy/gate/loop/executor/live runner）、paper 回放验证（`tests/unit/test_live_replay.py`）、
 dashboard 全页适配（旧 UI + 新 API）、`config/symbols/<SYMBOL>.yaml`、旧链路退役
-（`legacy-retirement.md`）、live 交易日志（`trades.jsonl` + Performance Source 筛选）。
+、live 交易日志（`trades.jsonl` + Performance Source 筛选）。
 
 **仍 defer**：
 - 4h 周期、非 USDT 交易对、非 Binance 数据源；

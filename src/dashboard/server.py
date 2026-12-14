@@ -298,25 +298,31 @@ def main():
     import uvicorn
 
     parser = argparse.ArgumentParser(description="BinaryStar Dashboard")
-    parser.add_argument("-p", "--data-root", required=True,
-                        help="Data directory root (e.g. data/prod)")
+    parser.add_argument("-p", "--data-root", default=None,
+                        help="Data directory root (default: system.yaml data.root)")
     parser.add_argument("--port", type=int, default=8080,
                         help="Server port (default: 8080)")
     parser.add_argument("--host", default="127.0.0.1",
                         help="Server host (default: 127.0.0.1)")
     args = parser.parse_args()
 
-    # Validate data root exists before starting
+    # Default to system.yaml data.root; validate before starting
     from pathlib import Path
-    data_root_path = Path(args.data_root)
+
+    from src.utils.path_utils import data_root_rel
+
+    data_root = args.data_root or data_root_rel()
+    data_root_path = Path(data_root)
+    if not data_root_path.is_absolute():
+        data_root_path = PROJECT_ROOT / data_root_path
     if not data_root_path.is_dir():
-        print(f"Error: data root not found: {args.data_root}", file=sys.stderr)
+        print(f"Error: data root not found: {data_root}", file=sys.stderr)
         sys.exit(1)
 
     # Use env var so uvicorn reload subprocess inherits the value
-    os.environ["BINARY_STAR_DATA_ROOT"] = args.data_root
+    os.environ["BINARY_STAR_DATA_ROOT"] = str(data_root)
 
-    print(f"Dashboard: data_root = {args.data_root}  ({data_root_path.resolve()})")
+    print(f"Dashboard: data_root = {data_root}  ({data_root_path.resolve()})")
     print(f"Dashboard: http://{args.host}:{args.port}")
     # ``timeout_graceful_shutdown`` is required because an open SSE connection
     # (/api/stream) never ends on its own: without it uvicorn waits for the

@@ -38,7 +38,13 @@ python3 -m src.backtest.evolve XAUT --strategy vp_trend --all --exit-grid '{"bre
 python3 -m src.backtest.sweep XAUT --strategy vp_trend --read llm --all --exit-grid '{"trail_distance_r":[1.0,2.0,3.0]}'
 ```
 
-## 5. 执行循环
+## 5. Dashboard
+
+```bash
+python3 -m src.dashboard.server --port 8090            # http://127.0.0.1:8090
+```
+
+## 6. 执行循环
 
 ### CLI（dry-run，有限 tick）
 ```bash
@@ -54,14 +60,14 @@ python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 **live 下单**（取消 dry-run）走 `MarginOrderExecutor(manual_balance_usdt=cap, risk_per_trade_override=risk)`。
 ⚠️ live 路径尚未在真实交易所验证过——先用 dry-run 跑通，再切 live 并盯首单。
 
-## 6. 关键约定
+## 7. 关键约定
 
 - **窗口冻结**：`data/prod/<SYMBOL>/reads/_window.json` 固定回测起点，别删/改；
 - **exit 参数**：改 `config/execution.yaml → exit_policy.symbols`（按标的覆盖），不要改默认值；
 - **进化**：`evolve` 默认只提议不写回；确认 holdout 通过后再 `--apply`；
 - **实盘**：新 loop 目前 dry-run；接真实 executor 前必须先 testnet/paper 验证。
 
-## 5. 配置速查
+## 8. 配置速查
 
 | 文件 | 负责 | 谁读 |
 |---|---|---|

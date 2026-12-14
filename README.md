@@ -17,17 +17,15 @@ flowchart LR
     X --> B["Binance"]
 ```
 
-## Quick start
+## Install
 
 ```bash
 pip install -e .
 cp .env.example .env          # BINANCE_API_KEY, BINANCE_API_SECRET, DEEPSEEK_API_KEY
-
-python -m src.pipeline.run XAUT --strategies vp_trend,vp_range   # one decision (dry-run)
-python -m src.backtest.history XAUT --days 30                    # data
-python -m src.backtest.audit XAUT --strategies vp_trend,vp_range --all
-python -c "import uvicorn; from src.dashboard.server import app; uvicorn.run(app, host='127.0.0.1', port=8090)"
 ```
+
+Commands (data, decisions, audit/evolve/sweep, live loop, dashboard) are in
+[`docs/operations.md`](docs/operations.md).
 
 ## Layout
 
@@ -41,7 +39,6 @@ python -c "import uvicorn; from src.dashboard.server import app; uvicorn.run(app
 
 ## Docs
 
-- [`docs/operations.md`](docs/operations.md) — runbook + config quick reference
+- [`docs/operations.md`](docs/operations.md) — commands / runbook + config quick reference
 - [`docs/data-sop.md`](docs/data-sop.md) — storage data SOP
 - [`docs/architecture.md`](docs/architecture.md) — architecture + work log + backlog
-- [`docs/legacy-retirement.md`](docs/legacy-retirement.md) — retirement record + rollback tag
