@@ -10,32 +10,10 @@
   var money = U.money || function (v) { return v == null ? "—" : "$" + v; };
   var getJSON = BS.getJSON;
   var parseDate = U.parseDate || function (v) { return new Date(v); };
-  var SOURCE_DESC = BS.sourceDesc || {};
-
-  var PULSE_WINDOW = 60;   // sparkline window: last N pulses
-
   var gateState = null;
   var healthState = null;
-  var pulseSeries = {};
   var busy = false;
   var notice = "";
-
-  function verdictOf(sym) {
-    if (!sym) return { cls: "sleeping", text: "NO DATA" };
-    if (sym.gate_result === "PASS" || sym.triggered) return { cls: "woke", text: "WOKE" };
-    if (sym.gate_result === "FAIL") return { cls: "blocked", text: "BLOCKED" };
-    if (sym.cooldown_active &&
-        String(sym.gate_reason || "").toUpperCase().indexOf("COOLDOWN") === 0) {
-      return { cls: "cooldown", text: "COOLDOWN" };
-    }
-    return { cls: "sleeping", text: "SLEEPING" };
-  }
-
-  /* ── Tabs ───────────────────────────────────────────── */
-  function hasPosition(sym) {
-    var pos = (sym && sym.position) || {};
-    return Number(pos.net_qty || 0) !== 0;
-  }
 
   function positionKind(sym) {
     var pos = (sym && sym.position) || {};
@@ -44,33 +22,6 @@
     if (qty !== 0) return "position";
     if (orders > 0 || pos.entry_price != null) return "pending";
     return "flat";
-  }
-
-  function reasonSummary(sym) {
-    var raw = String(sym.gate_reason || "");
-    var short = raw;
-    var m;
-    if (raw.indexOf("BELOW_THRESHOLD") === 0) {
-      short = "未达阈值";
-    } else if ((m = raw.match(/MIN_ACTIVE_SIGNALS:.*requires ≥(\d+).*got (\d+)/))) {
-      short = "同向信号 " + m[2] + "/" + m[1] + " 不足";
-    } else if (raw.indexOf("MIN_ACTIVE_TREND") === 0) {
-      short = "趋势信号不足";
-    } else if (raw.indexOf("MIN_SOURCES") === 0) {
-      short = "独立来源不足";
-    } else if (raw.indexOf("DIRECTIONAL_SANITY") === 0) {
-      short = "逆势且无 CVD 确认";
-    } else if (raw.indexOf("CHAOS_SURVIVAL") === 0) {
-      short = "Chaos 行情禁止动量入场";
-    } else if (raw.indexOf("COOLDOWN") === 0) {
-      short = "冷却中";
-    } else if (raw.indexOf("gate_crashed") === 0) {
-      short = "gate 异常";
-    } else if (raw.indexOf("no evaluation") === 0) {
-      short = "本脉冲未评估";
-    }
-    if (short === raw && raw.length > 46) short = raw.slice(0, 46) + "…";
-    return { short: short, full: raw };
   }
 
   function fmtPriceOrDash(v) {
@@ -167,93 +118,67 @@
   }
 
 
-  /* ── Per-symbol card ─────────────────────────────────── */
+  /* ── Per-symbol card（新架构：read / actions / chosen / position / loop）── */
+  function macroCls(m) {
+    return m === "TREND_UP" ? "bull" : m === "TREND_DOWN" ? "bear"
+      : (m === "RANGE" || m === "COILING") ? "warn" : "neutral";
+  }
+  function microCls(m) {
+    m = String(m || "").toUpperCase();
+    return m.indexOf("LONG") === 0 ? "bull" : m.indexOf("SHORT") === 0 ? "bear" : "neutral";
+  }
+  function actionRow(a) {
+    var order = a.order;
+    var act = a.hold || !order
+      ? '<span class="badge neutral">HOLD</span> <span class="small muted">' + esc(a.reason || "") + "</span>"
+      : '<span class="badge ' + microCls(a.direction) + '">' + esc(a.direction) + " " + esc(order.kind || "") + "</span>" +
+        ' <span class="mono small">e=' + esc(order.entry) + " tp=" + esc(order.tp) +
+        " sl=" + esc(order.sl) + " rr=" + esc(order.rr) + "</span>";
+    return '<tr><td class="sym">' + esc(a.strategy_id) + "</td><td>" + act + "</td></tr>";
+  }
+  function eventsHtml(evts) {
+    if (!evts || !evts.length) return '<div class="small muted">尚无 loop 事件</div>';
+    return evts.map(function (e) {
+      var d = e.detail ? " " + JSON.stringify(e.detail) : "";
+      return '<div class="small mono muted">#' + esc(e.tick) + " " + esc(e.price) + " " +
+        esc(e.event) + esc(d) + "</div>";
+    }).join("");
+  }
+
   function gateCardHtml(sym) {
-    var v = verdictOf(sym);
-    var reason = reasonSummary(sym);
-    var conf = sym.confluence_score;
-    var thr = sym.threshold;
-    var confPct = Math.max(0, Math.min(100, (Number(conf) || 0) * 100));
-    var thrPct = Math.max(0, Math.min(100, (Number(thr) || 0) * 100));
-    var active = {};
-    (sym.sources || []).forEach(function (s) { active[s] = true; });
-
-    var sourceList = (gateState && gateState.all_sources && gateState.all_sources.length)
-      ? gateState.all_sources
-      : Object.keys(SOURCE_DESC);
-
-    // Detectors grouped by information source, so the chips/breadth and the
-    // table below are the same list seen two ways.
-    function signalRow(sig) {
-      var dirCls = sig.direction === "BULLISH" ? "bull" : sig.direction === "BEARISH" ? "bear" : "neutral";
-      return "<tr>" +
-        '<td class="sym" data-label="Detector">' + esc(sig.type) + "</td>" +
-        '<td data-label="Direction"><span class="badge ' + dirCls + '">' + esc(sig.direction || "—") + "</span></td>" +
-        '<td class="num" data-label="Strength">' + (sig.strength != null ? Number(sig.strength).toFixed(2) : "—") + "</td>" +
-        "<td data-label=\"State\">" + (sig.is_active
-          ? '<span class="badge warn">active</span>'
-          : '<span class="badge neutral">idle</span>') + "</td>" +
-      "</tr>";
-    }
-
-    var bySource = {};
-    (sym.signals || []).forEach(function (sig) {
-      var src = sig.source || "unknown";
-      (bySource[src] = bySource[src] || []).push(sig);
-    });
-    Object.keys(bySource).forEach(function (src) {
-      if (sourceList.indexOf(src) === -1) sourceList.push(src);
-    });
-
-    var detectorRows = sourceList.filter(function (src) { return bySource[src]; })
-      .map(function (src) {
-        var items = bySource[src];
-        var on = !!active[src];
-        return '<tr class="src-group' + (on ? " on" : "") + '"><td colspan="4">' +
-          '<span class="src-name' + (on ? " on" : "") + '" title="' +
-            esc(SOURCE_DESC[src] || "") + '">' + esc(src) + "</span>" +
-          '<span class="src-count">' + items.length + " detector" + (items.length > 1 ? "s" : "") + "</span>" +
-          (on ? '<span class="src-active">active</span>' : "") +
-        "</td></tr>" + items.map(signalRow).join("");
-      }).join("");
-
-    var cooldown = "";
-    if (sym.cooldown_active && sym.cooldown_remaining_seconds != null) {
-      cooldown = " · cooldown " + duration(sym.cooldown_remaining_seconds);
-    }
-
-    var dirCls = sym.direction === "BULLISH" ? "bull" : sym.direction === "BEARISH" ? "bear" : "neutral";
-
+    var chosen = sym.chosen;
+    var actions = sym.actions || [];
+    var loopCls = sym.loop_running ? "bull" : "neutral";
     return '<section class="card symbol-card">' +
       '<div class="card-head">' +
         '<span class="sym-name">' + esc(sym.symbol) + "</span>" +
         '<span class="sym-price">$' + price(sym.price) + "</span>" +
-        (sym.atr != null ? '<span class="small muted">ATR ' + price(sym.atr) + "</span>" : "") +
-        (sym.direction ? '<span class="badge ' + dirCls + '">' + esc(sym.direction) + "</span>" : "") +
-        (sym.regime ? '<span class="sym-regime">' + esc(String(sym.regime).toUpperCase()) + "</span>" : "") +
+        '<span class="badge ' + macroCls(sym.macro) + '">' + esc(sym.macro || "—") + "</span>" +
+        '<span class="badge ' + microCls(sym.micro) + '">' + esc(sym.micro || "—") + "</span>" +
+        (sym.confidence ? '<span class="badge gold">conf ' + esc(sym.confidence) + "</span>" : "") +
+        '<span class="spacer"></span>' +
+        '<span class="badge ' + loopCls + '">' + (sym.loop_running ? "loop 运行中" : "loop 停止") + "</span>" +
       "</div>" +
-      '<div class="meter-wrap" title="confluence ' +
-        (conf != null ? Number(conf).toFixed(2) : "—") + " / threshold " +
-        (thr != null ? Number(thr).toFixed(2) : "—") + '">' +
-        '<div class="meter">' +
-          '<div class="meter-fill' + (confPct >= thrPct ? " over" : "") + '" style="width:' +
-            confPct.toFixed(1) + '%"></div>' +
-          '<div class="meter-thr" style="left:' + Math.min(99.5, thrPct).toFixed(1) + '%"></div>' +
-        "</div>" +
-      "</div>" +
-      '<div class="sparkline"><svg id="spark-' + esc(sym.symbol) + '"></svg></div>' +
-      '<div class="row gate-verdict-row">' +
-        '<span class="gate-state ' + v.cls + '"><span class="gate-dot"></span>' + v.text + "</span>" +
-        '<span class="gate-reason" title="' + esc(reason.full) + '">' +
-          esc(reason.short) + cooldown + "</span>" +
-      "</div>" +
+      '<div class="small muted" style="margin-top:6px">read: ' + esc(sym.reasoning || "—") + "</div>" +
+      '<div class="divider"></div>' +
+      '<table class="table"><thead><tr><th>Strategy</th><th>Action</th></tr></thead><tbody>' +
+        (actions.length ? actions.map(actionRow).join("") : '<tr><td colspan="2" class="muted">尚无决策</td></tr>') +
+      "</tbody></table>" +
+      '<div class="kv" style="margin-top:8px"><span>Chosen</span><b>' +
+        (chosen ? esc(chosen.strategy_id + " " + chosen.direction + " " + ((chosen.order || {}).kind || ""))
+                : "HOLD") + "</b></div>" +
+      (chosen && chosen.order
+        ? '<div class="kv"><span>Order</span><b class="mono">e=' + esc(chosen.order.entry) +
+          " tp=" + esc(chosen.order.tp) + " sl=" + esc(chosen.order.sl) +
+          " rr=" + esc(chosen.order.rr) + "</b></div>"
+        : "") +
       positionSection(sym) +
       '<div class="divider"></div>' +
-      '<table class="table"><thead><tr>' +
-        "<th>Detector</th><th>Direction</th>" +
-        '<th class="num">Strength</th><th>State</th></tr></thead><tbody>' +
-        (detectorRows || '<tr><td colspan="4" class="muted">no signals</td></tr>') +
-      "</tbody></table>" +
+      '<div class="small muted">loop 事件</div>' + eventsHtml(sym.loop_events) +
+      (sym.run_id
+        ? '<div class="row" style="margin-top:8px"><span class="small muted mono">run ' + esc(sym.run_id) + "</span>" +
+          '<a class="btn sm" href="/decisions/' + encodeURIComponent(sym.run_id) + '">查看</a></div>'
+        : "") +
     "</section>";
   }
 
@@ -296,67 +221,9 @@
       return;
     }
     box.innerHTML = list.map(gateCardHtml).join("");
-    renderAllSparks();
   }
 
   /* ── Pulse sparkline (one per symbol card) ───────────── */
-  function svgEl(name, attrs) {
-    var node = document.createElementNS("http://www.w3.org/2000/svg", name);
-    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
-    return node;
-  }
-
-  function renderSpark(sym) {
-    var svg = document.getElementById("spark-" + sym.symbol);
-    if (!svg) return;
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
-
-    var series = (pulseSeries && pulseSeries[sym.symbol]) || [];
-    var w = Math.max(160, Math.round(svg.clientWidth || (svg.parentElement && svg.parentElement.clientWidth) || 600));
-    var h = 44;
-    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
-    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
-
-    var tail = series.slice(-PULSE_WINDOW);
-    if (tail.length < 2) {
-      var msg = svgEl("text", {
-        x: w / 2, y: h / 2 + 3, "text-anchor": "middle",
-        fill: "#6f8098", "font-size": "10",
-      });
-      msg.textContent = "pulse 历史不足";
-      svg.appendChild(msg);
-      return;
-    }
-
-    var thr = Number(tail[tail.length - 1].threshold) || 0.3;
-    function x(i) { return (i / (tail.length - 1)) * w; }
-    function y(v) { return h - Math.max(0, Math.min(1, Number(v) || 0)) * h; }
-
-    svg.appendChild(svgEl("line", {
-      x1: 0, x2: w, y1: y(thr).toFixed(1), y2: y(thr).toFixed(1),
-      stroke: "#d4a348", "stroke-opacity": "0.55", "stroke-dasharray": "4 4",
-    }));
-    var pts = tail.map(function (p, i) {
-      return x(i).toFixed(1) + "," + y(p.confluence_score).toFixed(1);
-    }).join(" ");
-    svg.appendChild(svgEl("polyline", {
-      fill: "none", stroke: "#4a8fe0", "stroke-width": "1.6",
-      "stroke-linejoin": "round", points: pts,
-    }));
-  }
-
-  function renderAllSparks() {
-    var list = (gateState && gateState.symbols) || [];
-    list.forEach(renderSpark);
-  }
-
-  function loadPulse() {
-    getJSON("/api/pulse-history?limit=" + PULSE_WINDOW).then(function (d) {
-      pulseSeries = d.series || {};
-      renderAllSparks();
-    }).catch(function () {});
-  }
-
   var STRATEGIES = ["vp_trend", "vp_range"];
   var controlStrategies = STRATEGIES.slice();
   try {
@@ -639,6 +506,4 @@
   }
 
   if (BS.onState) BS.onState(onState);
-  loadPulse();
-  setInterval(loadPulse, 10000);
 })();

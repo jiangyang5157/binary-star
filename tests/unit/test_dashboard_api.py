@@ -33,7 +33,8 @@ def test_gate_shape():
     data = r.json()
     assert isinstance(data["symbols"], list)
     for sym in data["symbols"]:
-        assert "symbol" in sym and "gate_result" in sym and "signals" in sym
+        assert "symbol" in sym and "macro" in sym and "micro" in sym
+        assert "actions" in sym and "position" in sym and "loop_running" in sym
 
 
 def test_sessions_shape():
@@ -78,10 +79,12 @@ def test_live_page_renders():
     assert 'id="live-symbols"' in resp.text
 
 
-def test_gate_symbols_carry_atr_field():
+def test_gate_symbols_carry_decision_fields():
     data = _client().get("/api/gate").json()
     for sym in data["symbols"]:
-        assert "atr" in sym
+        assert "macro" in sym and "micro" in sym
+        assert isinstance(sym["actions"], list)
+        assert "chosen" in sym and "loop_events" in sym
 
 
 def test_sse_stream_emits_state_event():

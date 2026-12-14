@@ -126,23 +126,24 @@ global.location = { pathname: "/live" };
 global.setInterval = () => 0;
 global.EventSource = undefined;
 
-const pulse = [];
-for (let i = 0; i < 5; i++) {
-  pulse.push({ at: "2026-12-13T0" + i + ":00:00+00:00", confluence_score: 0.1 + i * 0.05, threshold: 0.34, direction: "BEARISH" });
-}
 const health = { daemon: { running: true, symbols: ["XAUTUSDT"], uptime_seconds: 60, pid: 1, risk_per_trade: 0.01 },
   pulse: { age_seconds: 10, interval_minutes: 2 }, data_root: "data/prod", version: "26.12.12",
   supported_symbols: ["XAUTUSDT"] };
-const gate = { all_sources: ["flow"], symbols: [{ symbol: "XAUTUSDT", price: 3709, atr: 1.2, regime: "ranging",
-  confluence_score: 0.2, threshold: 0.34, direction: "BEARISH", gate_result: "SKIPPED",
-  gate_reason: "BELOW_THRESHOLD (conf=0.20 < thr=0.340)", signals: [],
-  sources: ["flow"], cooldown_active: false,
+const gate = { symbols: [{
+  symbol: "XAUTUSDT", price: 3709, macro: "TREND_DOWN", micro: "SHORT_LIMIT", confidence: "medium",
+  reasoning: "price below EMAs",
+  actions: [
+    { strategy_id: "vp_trend", hold: false, direction: "SHORT", order: { kind: "limit", entry: 3710, tp: 3690, sl: 3715, rr: 4.0 }, reason: "" },
+    { strategy_id: "vp_range", hold: true, direction: null, order: null, reason: "macro TREND_DOWN not in ['RANGE']" },
+  ],
+  chosen: { strategy_id: "vp_trend", direction: "SHORT", order: { kind: "limit", entry: 3710, tp: 3690, sl: 3715, rr: 4.0 } },
+  run_id: "20261214_094509", loop_running: true,
+  loop_events: [{ tick: 1, price: 3709, event: "hold", detail: { reason: "no decision" } }],
   position: { net_qty: 0.5, entry_price: 3700, tp_price: 3720, sl_price: 3690, active_orders: 2 } }] };
 global.fetch = (url) => {
   const u = String(url);
   const data = u.indexOf("health") !== -1 ? health
     : u.indexOf("gate") !== -1 ? gate
-    : u.indexOf("pulse-history") !== -1 ? { series: { XAUTUSDT: pulse } }
     : { series: {}, events: [] };
   return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
 };
@@ -151,10 +152,14 @@ require(appPath);
 require(livePath);
 
 setTimeout(() => {
-  const spark = elements["spark-XAUTUSDT"];
-  if (!spark || spark.children.length === 0) {
-    console.error("sparkline was not drawn after the gate card rendered");
-    process.exit(1);
+  const html = (elements["live-symbols"] || {})._html || "";
+  const need = ["XAUTUSDT", "TREND_DOWN", "SHORT_LIMIT", "vp_trend", "vp_range",
+                "HOLD", "20261214_094509", "loop 运行中"];
+  for (const token of need) {
+    if (html.indexOf(token) === -1) {
+      console.error("live card missing: " + token + "\n" + html.slice(0, 600));
+      process.exit(1);
+    }
   }
   console.log("ok");
 }, 120);
@@ -162,8 +167,9 @@ setTimeout(() => {
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
-def test_live_js_renders_sparkline_after_gate_card(tmp_path):
-    """The gate card rebuilds every ~2s; the sparkline must be redrawn with it."""
+def test_live_js_renders_new_symbol_card(tmp_path):
+    """The Live card shows the new decision data (read/actions/chosen/loop/run)."""
+    # (legacy sparkline test replaced: the card no longer renders signals/confluence)
     harness = tmp_path / "live_harness.js"
     harness.write_text(LIVE_HARNESS, encoding="utf-8")
     proc = subprocess.run(
