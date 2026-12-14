@@ -35,7 +35,7 @@ DEFAULT_RETRY_COUNT = 3
 def load_binance_net_config() -> Dict[str, Any]:
     """Return the ``network.binance`` config block ({} when unreadable)."""
     try:
-        cfg_path = os.path.join(resolve_project_root(), "config", "global_config.yaml")
+        cfg_path = os.path.join(resolve_project_root(), "config", "system.yaml")
         with open(cfg_path, "r") as f:
             cfg = yaml.safe_load(f) or {}
         return cfg.get("network", {}).get("binance", {}) or {}
