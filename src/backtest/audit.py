@@ -50,6 +50,9 @@ def _extra_stats(trades: List[BacktestTrade]) -> dict:
     to_fill = [r.bars_to_fill for r in filled if r.bars_to_fill is not None]
     mae = [r.mae_r for r in filled if r.mae_r is not None]
     mfe = [r.mfe_r for r in filled if r.mfe_r is not None]
+    unfilled = [t.result.unfilled_proximity_r for t in trades
+                if t.order is not None and not t.result.filled
+                and t.result.unfilled_proximity_r is not None]
 
     cum = peak = drawdown = 0.0
     for pnl in pnls:
@@ -63,6 +66,7 @@ def _extra_stats(trades: List[BacktestTrade]) -> dict:
         "avg_mae_r": round(sum(mae) / len(mae), 3) if mae else None,
         "avg_mfe_r": round(sum(mfe) / len(mfe), 3) if mfe else None,
         "max_drawdown_r": round(drawdown, 3),
+        "avg_unfilled_proximity_r": round(sum(unfilled) / len(unfilled), 3) if unfilled else None,
     }
 
 
