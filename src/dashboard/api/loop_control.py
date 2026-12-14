@@ -22,7 +22,7 @@ class LoopStartRequest(BaseModel):
 @router.post("/start")
 def loop_start(req: LoopStartRequest, data_root: str = Query("")):
     """启动新架构 LiveRunner（单 symbol、策略可多选）。"""
-    from src.execution.live_runner import LiveRunner, get_runner, set_runner
+    from src.execution.live_runner import start_runners
     from src.pipeline.data import load_system_config
     from src.pipeline.symbol_config import all_symbols
     from src.utils.symbol_utils import resolve_symbols
@@ -39,13 +39,6 @@ def loop_start(req: LoopStartRequest, data_root: str = Query("")):
             status_code=400,
             detail=f"Unknown symbol(s): {', '.join(unknown)}. Supported: {', '.join(supported)}",
         )
-    if len(symbols) != 1:
-        raise HTTPException(status_code=400, detail="新执行循环一次只跑一个 symbol")
-
-    runner = get_runner()
-    if runner is not None and runner.running:
-        raise HTTPException(status_code=409,
-                            detail=f"Live loop already running: {runner.symbol}")
 
     cap = req.balance if req.balance and req.balance > 0 else 100.0
     risk_usdt = cap * req.risk_per_trade if req.risk_per_trade else 1.0
@@ -53,33 +46,25 @@ def loop_start(req: LoopStartRequest, data_root: str = Query("")):
     if not names:
         raise HTTPException(status_code=400, detail="至少选择一个策略")
 
-    runner = LiveRunner(
-        symbols[0], names, load_system_config(),
-        dry_run=not req.trade, cap_usdt=cap, risk_usdt=risk_usdt,
-    )
-    set_runner(runner)
-    log.info("Live loop started | symbol=%s | strategies=%s | dry_run=%s | cap=%.2f | risk=%.2f",
-             symbols[0], names, not req.trade, cap, risk_usdt)
-    return runner.start()
+    log.info("Live loops starting | symbols=%s | strategies=%s | dry_run=%s | cap=%.2f | risk=%.2f",
+             symbols, names, not req.trade, cap, risk_usdt)
+    return start_runners(symbols, names, load_system_config(), dry_run=not req.trade,
+                         cap_usdt=cap, risk_usdt=risk_usdt)
 
 
 @router.post("/stop")
 def loop_stop(data_root: str = Query("")):
     """停止新架构 LiveRunner（不自动平仓）。"""
-    from src.execution.live_runner import get_runner
+    from src.execution.live_runner import get_runners, stop_runners
 
-    runner = get_runner()
-    if runner is None or not runner.running:
+    if not any(r.running for r in get_runners().values()):
         raise HTTPException(status_code=404, detail="No live loop is running")
-    log.info("Live loop stopping | symbol=%s", runner.symbol)
-    return runner.stop()
+    log.info("Live loops stopping")
+    return stop_runners()
 
 
 @router.get("/status")
 def loop_status() -> dict:
-    from src.execution.live_runner import get_runner
+    from src.execution.live_runner import status_all
 
-    runner = get_runner()
-    if runner is None:
-        return {"running": False, "symbol": None, "position": None, "events": []}
-    return runner.status()
+    return status_all()

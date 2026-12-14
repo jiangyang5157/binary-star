@@ -167,14 +167,55 @@ class LiveRunner:
                 "position": None, "events": [], "price": 0.0, "error": ""}
 
 
-# ── 单例注册（dashboard 用）─────────────────────────────────────
-_runner: Optional["LiveRunner"] = None
+# ── 多 symbol 注册表（dashboard 用）─────────────────────────────
+_runners: Dict[str, "LiveRunner"] = {}
 
 
-def get_runner() -> Optional["LiveRunner"]:
-    return _runner
+def get_runners() -> Dict[str, "LiveRunner"]:
+    return dict(_runners)
 
 
-def set_runner(runner: Optional["LiveRunner"]) -> None:
-    global _runner
-    _runner = runner
+def get_runner(symbol: Optional[str] = None) -> Optional["LiveRunner"]:
+    if symbol:
+        return _runners.get(symbol.upper())
+    for runner in _runners.values():
+        if runner.running:
+            return runner
+    return next(iter(_runners.values()), None)
+
+
+def start_runners(symbols: List[str], strategies: List[str], sys_cfg: dict,
+                  dry_run: bool = True, cap_usdt: float = 100.0, risk_usdt: float = 1.0,
+                  interval_seconds: float = 60.0, decide_interval_minutes: float = 15.0,
+                  data_root: str = "storage/prod") -> dict:
+    """启动（或重启）多个 symbol 的 live loop，每个 symbol 一个线程。"""
+    stop_runners()
+    for sym in symbols:
+        runner = LiveRunner(
+            sym, strategies, sys_cfg, dry_run=dry_run, cap_usdt=cap_usdt,
+            risk_usdt=risk_usdt, interval_seconds=interval_seconds,
+            decide_interval_minutes=decide_interval_minutes, data_root=data_root,
+        )
+        _runners[sym.upper()] = runner
+        runner.start()
+    return status_all()
+
+
+def stop_runners() -> dict:
+    for runner in list(_runners.values()):
+        try:
+            runner.stop()
+        except Exception:  # noqa: BLE001
+            pass
+    _runners.clear()
+    return status_all()
+
+
+def status_all() -> dict:
+    runners = {sym: runner.status() for sym, runner in _runners.items()}
+    return {
+        "running": any(r.get("running") for r in runners.values()),
+        "dry_run": next((r.get("dry_run") for r in runners.values()), True),
+        "symbols": sorted(runners.keys()),
+        "runners": runners,
+    }

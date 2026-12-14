@@ -18,7 +18,6 @@ router = APIRouter(prefix="/api", tags=["Dashboard"])
 
 DEFAULT_STRATEGIES = "vp_structure,value_fade"
 
-from src.execution.live_runner import get_runner, set_runner
 
 
 def _storage_root() -> Path:
@@ -211,38 +210,3 @@ def run_once(symbol: str, strategies: str = Query(default=DEFAULT_STRATEGIES)) -
 
 
 # ── live loop control ──────────────────────────────────────────────
-
-
-@router.get("/loop/status")
-def loop_status() -> Dict[str, Any]:
-    runner = get_runner()
-    if runner is None:
-        return {"running": False, "position": None, "events": [], "dry_run": True}
-    return runner.status()
-
-
-@router.post("/loop/start")
-def loop_start(symbol: str, strategies: str = Query(default=DEFAULT_STRATEGIES),
-               dry_run: bool = Query(default=True), cap: float = Query(default=100.0),
-               risk: float = Query(default=1.0), interval: float = Query(default=60.0)) -> Dict[str, Any]:
-    from src.execution.live_runner import LiveRunner
-    from src.pipeline.data import load_system_config
-
-    runner = get_runner()
-    if runner is not None and runner.running:
-        runner.stop()
-    runner = LiveRunner(
-        symbol.upper(), [n.strip() for n in strategies.split(",") if n.strip()],
-        load_system_config(), dry_run=dry_run, cap_usdt=cap, risk_usdt=risk,
-        interval_seconds=interval,
-    )
-    set_runner(runner)
-    return runner.start()
-
-
-@router.post("/loop/stop")
-def loop_stop() -> Dict[str, Any]:
-    runner = get_runner()
-    if runner is None:
-        return {"running": False}
-    return runner.stop()

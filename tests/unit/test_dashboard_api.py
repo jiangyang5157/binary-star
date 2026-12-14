@@ -191,3 +191,19 @@ def test_health_active_session_is_null_when_idle(tmp_path):
     )
     data = _client().get("/api/health", params={"data_root": str(tmp_path)}).json()
     assert data["daemon"]["active_session"] is None
+
+
+def test_loop_status_multi_symbol_shape():
+    """多 symbol live loop 的 status 形状。"""
+    from src.execution.live_runner import status_all
+
+    st = status_all()
+    assert set(st) >= {"running", "dry_run", "symbols", "runners"}
+    assert isinstance(st["runners"], dict)
+
+
+def test_dashboard_loop_status_endpoint_shape():
+    c = _client()
+    data = c.get("/api/loop/status").json()
+    assert "running" in data
+    assert "runners" in data

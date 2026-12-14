@@ -378,11 +378,10 @@
     var saved = null;
     try { saved = JSON.parse(sessionStorage.getItem("v2-loop-symbols") || "null"); } catch (e) { /* ignore */ }
     if (!Array.isArray(saved) || !saved.length) saved = configured.slice();
-    // 新 loop 单 symbol：用 radio 单选（默认第一个）
-    var picked = saved[0] || configured[0];
+    // 多 symbol：每个 symbol 一个 runner（checkbox 多选，默认全选）
     return configured.map(function (sym) {
-      var checked = sym === picked ? " checked" : "";
-      return '<label class="chk"><input type="radio" name="ctl-symbol" value="' + esc(sym) + '"' + checked + ">" +
+      var checked = saved.indexOf(sym) !== -1 ? " checked" : "";
+      return '<label class="chk"><input type="checkbox" value="' + esc(sym) + '"' + checked + ">" +
         esc(sym) + "</label>";
     }).join("");
   }
@@ -547,8 +546,10 @@
       startBtn.onclick = function () {
         controlRisk = (document.getElementById("ctl-risk").value || "").trim();
         controlCap = (document.getElementById("ctl-cap").value || "").trim();
-        var pickedEl = document.querySelector("#ctl-symbols input:checked");
-        var symbols = pickedEl ? pickedEl.value : "";
+        var symbols = Array.prototype.map.call(
+          document.querySelectorAll("#ctl-symbols input:checked"),
+          function (b) { return b.value; }
+        ).join(",");
         controlStrategies = Array.prototype.map.call(
           document.querySelectorAll("#ctl-strategies input:checked"),
           function (b) { return b.value; }

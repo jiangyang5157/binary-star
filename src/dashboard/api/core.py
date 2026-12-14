@@ -65,14 +65,16 @@ def _storage_display_root() -> str:
 @router.get("/health")
 def health(data_root: str = Query("")) -> dict[str, Any]:
     """新架构健康：LiveRunner 状态 + 最新决策 + symbols（保持旧响应形状）。"""
-    from src.execution.live_runner import get_runner
+    from src.execution.live_runner import get_runners
     from src.pipeline.symbol_config import all_symbols
     from src.strategies.base import system_version
     from src.utils.path_utils import resolve_project_root
     from src.utils.versioning import get_git_commit, get_project_version
 
     storage = Path(resolve_project_root()) / "storage" / "prod"
-    runner = get_runner()
+    runners = get_runners()
+    running_runners = [r for r in runners.values() if r.running]
+    first = running_runners[0] if running_runners else next(iter(runners.values()), None)
     symbols = all_symbols()
     latest_at = None
     for sym in symbols:
@@ -93,14 +95,15 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
         "commit": get_git_commit(),
         "supported_symbols": symbols,
         "daemon": {
-            "running": bool(runner and runner.running),
+            "running": bool(running_runners),
             "pid": None,
             "started_at": None,
             "uptime_seconds": None,
-            "symbols": [runner.symbol] if runner else [],
-            "trade_enabled": bool(runner and not runner.dry_run),
-            "balance": runner.cap_usdt if runner else None,
-            "risk_per_trade": (runner.risk_usdt / runner.cap_usdt) if runner and runner.cap_usdt else None,
+            "symbols": sorted(r.symbol for r in running_runners),
+            "trade_enabled": any(not r.dry_run for r in running_runners),
+            "balance": first.cap_usdt if first else None,
+            "risk_per_trade": (first.risk_usdt / first.cap_usdt)
+                              if first and first.cap_usdt else None,
             "active_session": None,
         },
         "pulse": {
