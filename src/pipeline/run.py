@@ -71,7 +71,8 @@ def _decision_record(run_id: str, run_dt: datetime, symbol: str, read: MarketRea
         "system_version": system_version(),
         "price": {"macro_close": _close_of(pack, "macro"), "micro_close": _close_of(pack, "micro")}
                  if pack is not None else None,
-        "read": {"macro": read.macro, "micro": read.micro, "reasoning": read.reasoning},
+        "read": {"macro": read.macro, "micro": read.micro,
+                 "macro_confidence": read.macro_confidence, "reasoning": read.reasoning},
         "actions": [
             {"strategy_id": a.strategy_id, "strategy_version": a.strategy_version,
              "hold": a.is_hold, "direction": a.direction,
