@@ -14,12 +14,11 @@ from fastapi.responses import FileResponse
 
 from src.utils.path_utils import resolve_project_root
 
-router = APIRouter(prefix="/api/v3", tags=["Dashboard v3"])
+router = APIRouter(prefix="/api", tags=["Dashboard"])
 
 DEFAULT_STRATEGIES = "vp_structure,value_fade"
 
-# 单例：一次只跑一个 symbol 的 live/dry loop
-_runner = None
+from src.execution.live_runner import get_runner, set_runner
 
 
 def _storage_root() -> Path:
@@ -151,7 +150,7 @@ def history(symbol: str, limit: int = Query(default=30, ge=1, le=200)) -> Dict[s
     return {"symbol": symbol, "runs": rows}
 
 
-@router.get("/audits/{symbol}")
+@router.get("/audit-history/{symbol}")
 def audits_history(symbol: str, limit: int = Query(default=10, ge=1, le=50)) -> Dict[str, Any]:
     symbol = symbol.upper()
     base = _storage_root() / symbol / "audit"
@@ -216,33 +215,34 @@ def run_once(symbol: str, strategies: str = Query(default=DEFAULT_STRATEGIES)) -
 
 @router.get("/loop/status")
 def loop_status() -> Dict[str, Any]:
-    global _runner
-    if _runner is None:
+    runner = get_runner()
+    if runner is None:
         return {"running": False, "position": None, "events": [], "dry_run": True}
-    return _runner.status()
+    return runner.status()
 
 
 @router.post("/loop/start")
 def loop_start(symbol: str, strategies: str = Query(default=DEFAULT_STRATEGIES),
                dry_run: bool = Query(default=True), cap: float = Query(default=100.0),
                risk: float = Query(default=1.0), interval: float = Query(default=60.0)) -> Dict[str, Any]:
-    global _runner
     from src.execution.live_runner import LiveRunner
     from src.pipeline.data import load_system_config
 
-    if _runner is not None and _runner.running:
-        _runner.stop()
-    _runner = LiveRunner(
+    runner = get_runner()
+    if runner is not None and runner.running:
+        runner.stop()
+    runner = LiveRunner(
         symbol.upper(), [n.strip() for n in strategies.split(",") if n.strip()],
         load_system_config(), dry_run=dry_run, cap_usdt=cap, risk_usdt=risk,
         interval_seconds=interval,
     )
-    return _runner.start()
+    set_runner(runner)
+    return runner.start()
 
 
 @router.post("/loop/stop")
 def loop_stop() -> Dict[str, Any]:
-    global _runner
-    if _runner is None:
+    runner = get_runner()
+    if runner is None:
         return {"running": False}
-    return _runner.stop()
+    return runner.stop()

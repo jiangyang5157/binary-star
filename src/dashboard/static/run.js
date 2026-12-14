@@ -114,7 +114,7 @@
   }
 
   function pollAudit() {
-    getJSON("/api/v2/audits/status").then(function (st) {
+    getJSON("/api/audits/status").then(function (st) {
       renderAuditStatus(st);
       if (!st.running && auditTimer) { clearInterval(auditTimer); auditTimer = null; }
     }).catch(function () {});
@@ -122,7 +122,7 @@
 
   document.getElementById("a-run").onclick = function () {
     if (!window.confirm("对未审计会话批量跑审计？\n\n不调用 LLM；按历史窗口重放取证，可能耗时数分钟，后台运行。")) return;
-    postJSON("/api/v2/audits/run").then(function (res) {
+    postJSON("/api/audits/run").then(function (res) {
       if (!res.ok) {
         document.getElementById("a-status").innerHTML =
           '<div class="notice">' + esc(res.body.detail || res.status) + "</div>";
@@ -247,7 +247,7 @@
 
   /* ── Symbol pickers (from symbol_config.yaml) ── */
   function loadSymbols() {
-    getJSON("/api/v2/health").then(function (h) {
+    getJSON("/api/health").then(function (h) {
       var symbols = h.supported_symbols || [];
       ["s-symbol", "b-symbol"].forEach(function (id) {
         var sel = document.getElementById(id);

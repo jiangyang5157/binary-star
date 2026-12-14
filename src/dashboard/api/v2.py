@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 
 from src.dashboard.api._utils import _resolve_data_root
 
-router = APIRouter(prefix="/api/v2", tags=["Dashboard v2"])
+router = APIRouter(prefix="/api", tags=["Dashboard"])
 
 _REGIME_RE = re.compile(r"regime=([a-z_]+)")
 
@@ -66,105 +66,93 @@ def _active_session_summary(active: Any) -> dict[str, Any] | None:
 
 @router.get("/health")
 def health(data_root: str = Query("")) -> dict[str, Any]:
-    """Daemon / pulse health for the shell header and Overview tiles."""
-    from src.utils.pipeline_utils import load_global_config, get_project_version
+    """新架构健康：LiveRunner 状态 + 最新决策 + symbols（保持旧响应形状）。"""
+    from src.execution.live_runner import get_runner
+    from src.pipeline.symbol_config import all_symbols
+    from src.strategies.base import system_version
+    from src.utils.path_utils import resolve_project_root
 
-    root = _resolve_data_root(data_root)
-    state = _read_json(Path(root) / ".sniper_state.json") or {}
-    pulse = _read_json(Path(root) / ".sniper_pulse.json") or {}
-
-    cfg = load_global_config()
-    interval = (
-        cfg.get("sniper", {}).get("heartbeat", {}).get("pulse_interval_minutes", 2.0)
-    )
-
-    started_at = state.get("started_at")
-    uptime = None
-    if state.get("running") and started_at:
-        ts = _parse_ts(started_at)
-        if ts is not None:
-            uptime = max(0, int((datetime.now(timezone.utc) - ts).total_seconds()))
-
-    from src.config.symbol_resolver import list_configured_symbols
-
+    storage = Path(resolve_project_root()) / "storage" / "prod"
+    runner = get_runner()
+    symbols = all_symbols()
+    latest_at = None
+    for sym in symbols:
+        runs_dir = storage / sym / "runs"
+        if not runs_dir.is_dir():
+            continue
+        for run in sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True):
+            dec = _read_json(run / "decision.json")
+            if dec:
+                at = dec.get("generated_at")
+                if at and (latest_at is None or at > latest_at):
+                    latest_at = at
+                break
     return {
-        "data_root": root,
-        "version": get_project_version(),
-        "supported_symbols": list_configured_symbols(),
+        "data_root": str(storage),
+        "version": system_version(),
+        "supported_symbols": symbols,
         "daemon": {
-            "running": bool(state.get("running")),
-            "pid": state.get("pid"),
-            "started_at": started_at,
-            "uptime_seconds": uptime,
-            "symbols": state.get("symbols") or [],
-            "trade_enabled": state.get("trade_enabled"),
-            "balance": state.get("balance"),
-            "risk_per_trade": state.get("risk_per_trade"),
-            "active_session": _active_session_summary(state.get("active_session")),
+            "running": bool(runner and runner.running),
+            "pid": None,
+            "started_at": None,
+            "uptime_seconds": None,
+            "symbols": [runner.symbol] if runner else [],
+            "trade_enabled": bool(runner and not runner.dry_run),
+            "balance": runner.cap_usdt if runner else None,
+            "risk_per_trade": (runner.risk_usdt / runner.cap_usdt) if runner and runner.cap_usdt else None,
+            "active_session": None,
         },
         "pulse": {
-            "at": pulse.get("pulse_at"),
-            "age_seconds": _age_seconds(pulse.get("pulse_at")),
-            "interval_minutes": float(interval),
+            "at": latest_at,
+            "age_seconds": _age_seconds(latest_at),
+            "interval_minutes": 15.0,
         },
     }
 
 
 @router.get("/gate")
 def gate(data_root: str = Query("")) -> dict[str, Any]:
-    """Per-symbol gate state — the data behind the Overview gate board."""
-    root = _resolve_data_root(data_root)
-    pulse = _read_json(Path(root) / ".sniper_pulse.json") or {}
+    """新架构：每个 symbol 的最新决策 + 持仓（Overview gate board 形状）。"""
+    from src.pipeline.symbol_config import all_symbols
+    from src.utils.path_utils import resolve_project_root
 
+    storage = Path(resolve_project_root()) / "storage" / "prod"
     symbols: list[dict[str, Any]] = []
-    for name, s in (pulse.get("symbols") or {}).items():
-        reason = s.get("gate_reason") or ""
-        regime_match = _REGIME_RE.search(reason)
-        signals = [
-            {
-                "type": sig.get("type"),
-                "source": sig.get("source"),
-                "direction": sig.get("direction"),
-                "strength": sig.get("strength"),
-                "is_active": bool(sig.get("is_active")),
-            }
-            for sig in (s.get("signals") or [])
-            if isinstance(sig, dict)
-        ]
-        symbols.append(
-            {
-                "symbol": name,
-                "price": s.get("current_price"),
-                "atr": s.get("atr"),
-                "confluence_score": s.get("confluence_score"),
-                "threshold": s.get("threshold"),
-                "direction": s.get("direction"),
-                "gate_result": s.get("gate_result"),
-                "gate_reason": reason,
-                "regime": regime_match.group(1) if regime_match else None,
-                "sources": s.get("sources") or [],
-                "signals": signals,
-                "cooldown_active": bool(s.get("cooldown_active")),
-                "cooldown_remaining_seconds": s.get("cooldown_remaining_seconds"),
-                "position": {
-                    "net_qty": s.get("net_qty"),
-                    "active_orders": s.get("active_orders"),
-                    "entry_price": s.get("entry_price"),
-                    "tp_price": s.get("tp_price"),
-                    "sl_price": s.get("sl_price"),
-                },
-            }
-        )
-
-    from src.sniper.trigger import SIGNAL_SOURCES
-
-    symbols.sort(key=lambda item: item["symbol"])
-    return {
-        "pulse_at": pulse.get("pulse_at"),
-        "symbols": symbols,
-        # What the chips can light up, straight from the detector→source map.
-        "all_sources": sorted(set(SIGNAL_SOURCES.values())),
-    }
+    for sym in all_symbols():
+        dec = None
+        runs_dir = storage / sym / "runs"
+        if runs_dir.is_dir():
+            for run in sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True):
+                dec = _read_json(run / "decision.json")
+                if dec:
+                    break
+        loop = _read_json(storage / sym / "loop_state.json") or {}
+        pos = loop.get("position") or {}
+        read = (dec or {}).get("read") or {}
+        chosen = (dec or {}).get("chosen")
+        symbols.append({
+            "symbol": sym,
+            "price": ((dec or {}).get("price") or {}).get("micro_close"),
+            "atr": None,
+            "confluence_score": None,
+            "threshold": None,
+            "direction": read.get("micro"),
+            "gate_result": "pass" if chosen else "hold",
+            "gate_reason": (chosen or {}).get("strategy_id") or "HOLD",
+            "regime": read.get("macro"),
+            "sources": [],
+            "signals": [],
+            "cooldown_active": False,
+            "cooldown_remaining_seconds": None,
+            "position": {
+                "net_qty": pos.get("qty"),
+                "active_orders": None,
+                "entry_price": pos.get("entry"),
+                "tp_price": pos.get("tp"),
+                "sl_price": pos.get("sl"),
+            },
+        })
+    return {"pulse_at": None, "symbols": symbols, "all_sources": []}
 
 
 def _session_summary(path: Path) -> dict[str, Any] | None:
@@ -535,81 +523,48 @@ def events(
     data_root: str = Query(""),
     limit: int = Query(20, ge=1, le=100),
 ) -> dict[str, Any]:
-    """Recent activity: wakes, decisions and completed audits (newest first)."""
-    root = _resolve_data_root(data_root)
+    """新架构活动流：最近的决策（runs）与审计（audits）。"""
+    from src.pipeline.symbol_config import all_symbols
+    from src.utils.path_utils import resolve_project_root
+
+    storage = Path(resolve_project_root()) / "storage" / "prod"
     items: list[dict[str, Any]] = []
 
-    # Wakes recorded in the pulse history ring buffer
-    history = _read_json(Path(root) / ".sniper_pulse_history.json") or []
-    if isinstance(history, list):
-        for entry in history[-300:]:
-            at = entry.get("at")
-            for name, state in (entry.get("symbols") or {}).items():
-                if isinstance(state, dict) and state.get("triggered"):
-                    items.append(
-                        {
-                            "type": "wake",
-                            "at": at,
-                            "symbol": name,
-                            "title": "Wake — AI session triggered",
-                            "detail": "confluence {c} / {t}".format(
-                                c=state.get("confluence_score"), t=state.get("threshold")
-                            ),
-                            "href": "/live",
-                        }
-                    )
-
-    # Recent decisions
-    sessions_dir = Path(root) / "sessions"
-    session_files = sorted(
-        (p for p in sessions_dir.glob("*.json") if p.is_file()),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )[: limit]
-    for path in session_files:
-        summary = _session_summary(path)
-        if not summary:
-            continue
-        items.append(
-            {
-                "type": "decision",
-                "at": summary["observed_at"] or datetime.fromtimestamp(
-                    path.stat().st_mtime, tz=timezone.utc
-                ).isoformat(),
-                "symbol": summary["symbol"],
-                "title": "Decision — " + str(summary["opinion"]),
-                "detail": summary["verdict"]
-                + ("" if summary["confidence"] is None else " · quality " + str(round(summary["confidence"]))),
-                "href": "/decisions/" + path.name,
-            }
-        )
-
-    # Recently written audit reports
-    audits_dir = Path(root) / "audits"
-    audit_files = sorted(
-        (p for p in audits_dir.glob("*.json") if p.is_file()),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )[: limit]
-    for path in audit_files:
-        report = _read_json(path) or {}
-        outcome = report.get("market_outcome") or {}
-        session = report.get("session") or {}
-        symbol = (
-            (session.get("observation") or {}).get("symbol")
-            or (path.name.split("_audit_")[0] if "_audit_" in path.name else None)
-        )
-        result = str(outcome.get("tp_sl_result") or "—").upper()
-        items.append(
-            {
-                "type": "audit",
-                "at": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(),
-                "symbol": symbol,
-                "title": "Audit completed",
-                "detail": "result " + result,
-                "href": None,
-            }
-        )
+    for sym in all_symbols():
+        runs_dir = storage / sym / "runs"
+        if runs_dir.is_dir():
+            for run in sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True)[:limit]:
+                dec = _read_json(run / "decision.json")
+                if not dec:
+                    continue
+                read = dec.get("read") or {}
+                chosen = dec.get("chosen")
+                tots = {k: v.get("total_r") for k, v in (dec.get("actions") or {}).items()} if False else None
+                items.append({
+                    "type": "decision",
+                    "at": dec.get("generated_at"),
+                    "symbol": sym,
+                    "title": "Decision — " + str(read.get("macro") or "?"),
+                    "detail": str(read.get("micro") or "") +
+                              ("" if not chosen else " · " + str(chosen.get("strategy_id"))),
+                    "href": None,
+                })
+        audit_dir = storage / sym / "audit"
+        if audit_dir.is_dir():
+            for d in sorted((p for p in audit_dir.iterdir() if p.is_dir()), reverse=True)[:limit]:
+                payload = _read_json(d / "audit.json")
+                if not payload:
+                    continue
+                by = payload.get("by_strategy") or {}
+                summary = " ".join(f"{k}={v.get('total_r')}" for k, v in by.items())
+                items.append({
+                    "type": "audit",
+                    "at": payload.get("generated_at"),
+                    "symbol": sym,
+                    "title": "Audit completed",
+                    "detail": (payload.get("read_source") or "") + (" · " + summary if summary else ""),
+                    "href": None,
+                })
 
     items.sort(key=lambda item: str(item.get("at") or ""), reverse=True)
     return {"events": items[:limit]}

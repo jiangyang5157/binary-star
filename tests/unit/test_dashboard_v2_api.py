@@ -14,12 +14,12 @@ def test_v2_page_renders():
     # 新架构转正：/ 现在是 v3 流程页
     resp = _client().get("/")
     assert resp.status_code == 200
-    assert 'id="loop"' in resp.text
+    assert "Activity" in resp.text
     assert "sidebar" in resp.text
 
 
 def test_health_shape():
-    r = _client().get("/api/v2/health")
+    r = _client().get("/api/health")
     assert r.status_code == 200
     data = r.json()
     assert set(("data_root", "version", "daemon", "pulse")) <= set(data)
@@ -28,7 +28,7 @@ def test_health_shape():
 
 
 def test_gate_shape():
-    r = _client().get("/api/v2/gate")
+    r = _client().get("/api/gate")
     assert r.status_code == 200
     data = r.json()
     assert isinstance(data["symbols"], list)
@@ -37,7 +37,7 @@ def test_gate_shape():
 
 
 def test_sessions_shape():
-    r = _client().get("/api/v2/sessions?limit=3")
+    r = _client().get("/api/sessions?limit=3")
     assert r.status_code == 200
     data = r.json()
     assert isinstance(data["sessions"], list)
@@ -46,7 +46,7 @@ def test_sessions_shape():
 
 
 def test_pulse_history_shape():
-    r = _client().get("/api/v2/pulse-history?limit=5")
+    r = _client().get("/api/pulse-history?limit=5")
     assert r.status_code == 200
     assert isinstance(r.json()["series"], dict)
 
@@ -70,7 +70,7 @@ def test_session_verdict_mapping(tmp_path):
     _write_session(sessions, "b.json", "BULLISH", None)
     _write_session(sessions, "c.json", "NEUTRAL", None)
 
-    r = _client().get("/api/v2/sessions", params={"limit": 10, "data_root": str(tmp_path)})
+    r = _client().get("/api/sessions", params={"limit": 10, "data_root": str(tmp_path)})
     assert r.status_code == 200
     by_name = {s["filename"]: s for s in r.json()["sessions"]}
     assert by_name["a.json"]["verdict"] == "TRADED"
@@ -82,18 +82,18 @@ def test_live_page_renders():
     # 新架构转正：/live 现在是 v3 流程页（含 Live Loop）
     resp = _client().get("/live")
     assert resp.status_code == 200
-    assert 'id="loop"' in resp.text
+    assert 'id="live-symbols"' in resp.text
 
 
 def test_gate_symbols_carry_atr_field():
-    data = _client().get("/api/v2/gate").json()
+    data = _client().get("/api/gate").json()
     for sym in data["symbols"]:
         assert "atr" in sym
 
 
 def test_sse_stream_emits_state_event():
     with _client().stream(
-        "GET", "/api/v2/stream", params={"interval": 0.5, "max_events": 1}
+        "GET", "/api/stream", params={"interval": 0.5, "max_events": 1}
     ) as resp:
         assert resp.status_code == 200
         assert resp.headers["content-type"].startswith("text/event-stream")
@@ -110,9 +110,9 @@ def test_decisions_page_renders():
 
 def test_decision_detail_rejects_bad_filename():
     c = _client()
-    assert c.get("/api/v2/decisions/../etc/passwd").status_code in (400, 404)
-    assert c.get("/api/v2/decisions/foo.txt").status_code == 400
-    assert c.get("/api/v2/decisions/missing.json").status_code == 404
+    assert c.get("/api/decisions/../etc/passwd").status_code in (400, 404)
+    assert c.get("/api/decisions/foo.txt").status_code == 400
+    assert c.get("/api/decisions/missing.json").status_code == 404
 
 
 def test_decision_detail_trace(tmp_path):
@@ -141,7 +141,7 @@ def test_decision_detail_trace(tmp_path):
     }
     (sessions / "s.json").write_text(json.dumps(payload), encoding="utf-8")
 
-    r = _client().get("/api/v2/decisions/s.json", params={"data_root": str(tmp_path)})
+    r = _client().get("/api/decisions/s.json", params={"data_root": str(tmp_path)})
     assert r.status_code == 200
     data = r.json()
     assert data["verdict"] == "TRADED"
@@ -165,14 +165,14 @@ def test_tools_and_run_pages_render():
 
 
 def test_events_shape():
-    data = _client().get("/api/v2/events?limit=5").json()
+    data = _client().get("/api/events?limit=5").json()
     assert isinstance(data["events"], list)
     for item in data["events"]:
         assert "type" in item and "at" in item
 
 
 def test_audit_status_shape():
-    data = _client().get("/api/v2/audits/status").json()
+    data = _client().get("/api/audits/status").json()
     assert isinstance(data["running"], bool)
     assert "total" in data
 
@@ -181,16 +181,16 @@ def test_audit_run_conflict_when_already_running(monkeypatch):
     import src.dashboard.api.v2 as v2
 
     monkeypatch.setitem(v2._AUDIT_STATUS, "running", True)
-    resp = _client().post("/api/v2/audits/run")
+    resp = _client().post("/api/audits/run")
     assert resp.status_code == 409
 
 
 def test_sessions_pagination():
     c = _client()
-    first = c.get("/api/v2/sessions", params={"limit": 5, "offset": 0}).json()
+    first = c.get("/api/sessions", params={"limit": 5, "offset": 0}).json()
     assert first["offset"] == 0 and first["limit"] == 5
     if first["total"] > 5:
-        second = c.get("/api/v2/sessions", params={"limit": 5, "offset": 5}).json()
+        second = c.get("/api/sessions", params={"limit": 5, "offset": 5}).json()
         assert second["sessions"]
         assert second["sessions"][0]["filename"] != first["sessions"][0]["filename"]
         assert second["offset"] == 5
@@ -209,7 +209,7 @@ def test_sniper_start_rejects_unknown_symbol():
 
 
 def test_health_includes_supported_symbols():
-    data = _client().get("/api/v2/health").json()
+    data = _client().get("/api/health").json()
     symbols = data["supported_symbols"]
     assert isinstance(symbols, list) and symbols
     assert all(isinstance(s, str) for s in symbols)
@@ -249,39 +249,10 @@ def test_decision_detail_falls_back_to_audit_snapshot():
     if not audits:
         import pytest
         pytest.skip("no local audit data")
-    resp = _client().get(f"/api/v2/decisions/{audits[0].name}")
+    resp = _client().get(f"/api/decisions/{audits[0].name}")
     assert resp.status_code == 200
     assert resp.json()["source"] == "audit"
     assert resp.json()["trace"]
-
-
-def test_health_exposes_in_flight_session(tmp_path):
-    """While a session runs, /health carries its progress for the Live banner."""
-    import json
-
-    (tmp_path / ".sniper_state.json").write_text(json.dumps({
-        "running": True,
-        "active_session": {
-            "symbol": "XAUTUSDT",
-            "triggered_at": "12:34:56",
-            "triggered_at_iso": "2026-12-13T00:00:00+00:00",
-            "progress": {
-                "status": "running",
-                "current_stage": 3,
-                "stage_label": "Classifying",
-                "activity": "Classifying market stance…",
-            },
-        },
-    }), encoding="utf-8")
-
-    data = _client().get("/api/v2/health", params={"data_root": str(tmp_path)}).json()
-    s = data["daemon"]["active_session"]
-    assert s is not None
-    assert s["symbol"] == "XAUTUSDT"
-    assert s["stage"] == 3
-    assert s["stage_label"] == "Classifying"
-    assert s["elapsed_seconds"] is not None
-    assert s["elapsed_seconds"] >= 0
 
 
 def test_health_active_session_is_null_when_idle(tmp_path):
@@ -290,5 +261,5 @@ def test_health_active_session_is_null_when_idle(tmp_path):
     (tmp_path / ".sniper_state.json").write_text(
         json.dumps({"running": True}), encoding="utf-8"
     )
-    data = _client().get("/api/v2/health", params={"data_root": str(tmp_path)}).json()
+    data = _client().get("/api/health", params={"data_root": str(tmp_path)}).json()
     assert data["daemon"]["active_session"] is None

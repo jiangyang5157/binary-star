@@ -199,7 +199,7 @@
 
   function loadActivity() {
     if (!document.getElementById("v2-activity")) return;
-    getJSON("/api/v2/events?limit=12").then(renderActivity).catch(function () {});
+    getJSON("/api/events?limit=12").then(renderActivity).catch(function () {});
   }
 
   /* ── State bus (SSE with polling fallback) ──────────── */
@@ -230,7 +230,7 @@
   };
 
   function pollOnce() {
-    Promise.all([getJSON("/api/v2/health"), getJSON("/api/v2/gate")])
+    Promise.all([getJSON("/api/health"), getJSON("/api/gate")])
       .then(function (r) { dispatch({ health: r[0], gate: r[1] }); })
       .catch(function () {});
   }
@@ -245,7 +245,7 @@
   function startStream() {
     if (!("EventSource" in window)) { startPolling(); return; }
     try {
-      stream = new EventSource("/api/v2/stream?interval=2");
+      stream = new EventSource("/api/stream?interval=2");
     } catch (e) { startPolling(); return; }
 
     stream.addEventListener("state", function (ev) {

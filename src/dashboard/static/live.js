@@ -351,7 +351,7 @@
   }
 
   function loadPulse() {
-    getJSON("/api/v2/pulse-history?limit=" + PULSE_WINDOW).then(function (d) {
+    getJSON("/api/pulse-history?limit=" + PULSE_WINDOW).then(function (d) {
       pulseSeries = d.series || {};
       renderAllSparks();
     }).catch(function () {});

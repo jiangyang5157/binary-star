@@ -163,3 +163,16 @@ class LiveRunner:
         return {"symbol": self.symbol, "running": self.running, "dry_run": self.dry_run,
                 "cap_usdt": self.cap_usdt, "risk_usdt": self.risk_usdt,
                 "position": None, "events": [], "price": 0.0, "error": ""}
+
+
+# ── 单例注册（dashboard 用）─────────────────────────────────────
+_runner: Optional["LiveRunner"] = None
+
+
+def get_runner() -> Optional["LiveRunner"]:
+    return _runner
+
+
+def set_runner(runner: Optional["LiveRunner"]) -> None:
+    global _runner
+    _runner = runner

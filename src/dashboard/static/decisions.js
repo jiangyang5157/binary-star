@@ -128,7 +128,7 @@
   function load() {
     limit = parseInt(document.getElementById("f-limit").value, 10) || 50;
     var offset = page * limit;
-    getJSON("/api/v2/sessions?limit=" + limit + "&offset=" + offset).then(function (d) {
+    getJSON("/api/sessions?limit=" + limit + "&offset=" + offset).then(function (d) {
       all = d.sessions || [];
       total = d.total || 0;
       fillSymbols();

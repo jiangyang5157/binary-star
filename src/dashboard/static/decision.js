@@ -143,7 +143,7 @@
   }
 
   Promise.all([
-    getJSON("/api/v2/decisions/" + encodeURIComponent(filename)),
+    getJSON("/api/decisions/" + encodeURIComponent(filename)),
     getJSON("/api/trades").catch(function () { return { trades: [] }; }),
   ]).then(function (results) {
     var outcome = (results[1].trades || []).filter(function (t) {
