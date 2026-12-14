@@ -84,9 +84,12 @@ def test_run_chain_synthetic(tmp_path, monkeypatch):
     # value_fade only does RANGE -> must hold; vp_structure may or may not produce an order
     vf = [a for a in result["actions"] if a.strategy_id == "value_fade"][0]
     assert vf.is_hold
-    # 每次运行归档到 runs/<run_id>/
+    # 每次运行归档到 runs/<run_id>/，并记录策略/系统版本
     assert (result["run_dir"] / "decision.json").exists()
     assert (result["run_dir"] / "features.json").exists()
+    decision = json.loads((result["run_dir"] / "decision.json").read_text())
+    assert decision["system_version"]
+    assert all(a["strategy_version"] for a in decision["actions"])
 
 
 def test_run_no_llm_stub(tmp_path, monkeypatch):
@@ -103,3 +106,13 @@ def test_run_no_llm_stub(tmp_path, monkeypatch):
                         distill_cfg=DISTILL_CFG, stub_read=True)
     assert result["read"].micro == "HOLD"
     assert result["chosen"] is None
+
+
+def test_strategy_hash_and_system_version():
+    from src.strategies.base import strategy_hash, system_version
+
+    vp = strategy_hash("vp_structure")
+    vf = strategy_hash("value_fade")
+    assert len(vp) == 12 and len(vf) == 12
+    assert vp != vf           # 不同策略 → 不同 hash
+    assert len(system_version()) == 12

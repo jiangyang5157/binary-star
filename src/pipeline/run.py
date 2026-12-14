@@ -24,7 +24,7 @@ from src.pipeline.chart import render_snapshots
 from src.pipeline.data import collect, load_raw, load_system_config, persist, symbol_root
 from src.pipeline.distill import FeaturePack, distill, load_distill_config, persist as persist_distill
 from src.pipeline.read import MarketRead, read_market
-from src.strategies.base import Action, MarketContext, load_strategies
+from src.strategies.base import Action, MarketContext, load_strategies, system_version
 from src.utils.symbol_utils import resolve_symbol
 
 RUN_ID_FORMAT = "%Y%m%d_%H%M%S"
@@ -56,13 +56,17 @@ def _decision_record(run_id: str, run_dt: datetime, symbol: str, read: MarketRea
         "run_id": run_id,
         "symbol": symbol,
         "generated_at": run_dt.isoformat(),
+        "system_version": system_version(),
         "read": {"macro": read.macro, "micro": read.micro, "reasoning": read.reasoning},
         "actions": [
-            {"strategy_id": a.strategy_id, "hold": a.is_hold, "direction": a.direction,
+            {"strategy_id": a.strategy_id, "strategy_version": a.strategy_version,
+             "hold": a.is_hold, "direction": a.direction,
              "order": _order_dict(a), "reason": a.meta.get("reason")}
             for a in actions
         ],
-        "chosen": None if chosen is None else {"strategy_id": chosen.strategy_id, "order": _order_dict(chosen)},
+        "chosen": None if chosen is None else {
+            "strategy_id": chosen.strategy_id, "strategy_version": chosen.strategy_version,
+            "order": _order_dict(chosen)},
         "snapshots": {"macro": bundle.macro.png_path, "micro": bundle.micro.png_path},
     }
 
@@ -97,7 +101,12 @@ def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
 
     # 4) 策略
     ctx = MarketContext(symbol=symbol, raw=raw, features=pack, read=read)
-    actions = [strategy.evaluate(ctx) for strategy in load_strategies(strategies)]
+    strategies = load_strategies(strategies)
+    actions = []
+    for strategy in strategies:
+        action = strategy.evaluate(ctx)
+        action.strategy_version = getattr(strategy, "version", "")
+        actions.append(action)
 
     # 5) 仲裁
     chosen = arbitrate(actions, read)

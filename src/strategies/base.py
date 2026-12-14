@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import importlib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -53,6 +54,7 @@ class Action:
     strategy_id: str
     direction: Optional[str] = None
     order: Optional[OrderPlan] = None
+    strategy_version: str = ""      # 产出该 action 的策略内容 hash（进化归因用）
     meta: Dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -82,13 +84,42 @@ def load_strategy_config(name: str) -> dict:
         return yaml.safe_load(f) or {}
 
 
+def _hash_files(paths: List[Path]) -> str:
+    digest = hashlib.sha256()
+    for path in paths:
+        if path.exists():
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+def strategy_hash(name: str) -> str:
+    """策略身份 = strategy.py + config.yaml 的内容 hash（自动随代码/配置变化）。"""
+    root = Path(resolve_project_root())
+    return _hash_files([
+        root / "src" / "strategies" / name / "strategy.py",
+        root / "config" / "strategies" / name / "config.yaml",
+    ])
+
+
+def system_version() -> str:
+    """共享底座版本：蒸馏清单 + 读盘 prompt + 策略契约。"""
+    root = Path(resolve_project_root())
+    return _hash_files([
+        root / "config" / "distill.yaml",
+        root / "config" / "prompts" / "market_read.md",
+        root / "src" / "strategies" / "base.py",
+    ])
+
+
 def load_strategy(name: str) -> Strategy:
     cfg = load_strategy_config(name)
     if cfg.get("enabled", True) is False:
         raise ValueError(f"策略 {name} 已被配置禁用")
     module = importlib.import_module(f"src.strategies.{name}.strategy")
     cls = getattr(module, "Strategy")
-    return cls(cfg)
+    strategy = cls(cfg)
+    strategy.version = strategy_hash(name)
+    return strategy
 
 
 def load_strategies(names: List[str]) -> List[Strategy]:

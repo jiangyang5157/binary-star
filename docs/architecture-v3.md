@@ -61,6 +61,13 @@
   3. **详细理由**：给人看的完整盘面解读。
 - 边界：**不加载任何策略**。
 
+### 版本与归因（Step 6 的基础）
+
+- **策略身份 = `(strategy_id, strategy_version)`**，`strategy_version = sha256(strategy.py + config.yaml)[:12]` —— 代码/配置一变，hash 自动变（不靠人肉 version 号）；
+- **`system_version = sha256(distill.yaml + market_read.md + base.py)[:12]`** —— 区分"共享底座变了"还是"某个策略变了"；
+- 每次运行 `runs/<run_id>/decision.json` 记录 `system_version` + 每条 action 的 `strategy_version`；
+- Step 6 进化按 `(strategy_id, strategy_version)` 归因，只分析同一 lineage。
+
 ### 策略矩阵（当前）
 
 | macro \ 策略 | `vp_structure` | `value_fade` |
@@ -285,3 +292,4 @@ class Strategy(Protocol):
 | 2026-12-14 | M5 | `src/pipeline/arbitrate.py`（方向过滤→丢 HOLD→RR 降序取第一）+ 第二个策略 `value_fade`（RANGE 价值区反向）+ 多策略集成测试 |
 | 2026-12-14 | M6a | `src/pipeline/run.py`（1→5 一条龙，`--collect` / `--no-llm` / `--json`）+ 集成测试；真实 XAUT 冒烟通过 |
 | 2026-12-14 | M6a' | 生产数据布局：`cache/`（最新）+ `runs/<run_id>/{features,decision,snapshots}`（归档，run_id 命名不撞名，`runs_keep` 保留）+ 真实 XAUT 冒烟验证 |
+| 2026-12-14 | M6a'' | 版本/归因：`strategy_version`（策略代码+配置 hash）+ `system_version`（共享底座 hash），decision.json 记录 |
