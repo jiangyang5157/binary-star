@@ -1,0 +1,39 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# system.yaml — 系统底座配置（策略无关，第 1 层 / 3）
+#
+# 三层边界（见 docs/architecture-v3.md）：
+#   ① system.yaml      数据源 / 周期 / 路径 / LLM provider —— 改它影响所有人
+#   ② distill.yaml     要蒸馏哪些特征（Step 2）—— 策略无关，改它影响所有策略输入
+#   ③ strategies/<name>/config.yaml   每策略专属配置 —— 只影响该策略
+#   （execution.yaml   Step 5 仲裁 + 订单管理，后置）
+# ─────────────────────────────────────────────────────────────────────────────
+
+data:
+  quote_currency: "USDT"          # 只支持 USDT 交易对（XAUT / BTC ...）
+  root: "data/prod"               # 落盘根目录（相对项目根）
+  timeframes:                     # 双周期（日内）
+    macro:
+      interval: "1h"
+      limit: 336                  # 14 天，覆盖 EMA200 预热 + VP 结构厚度
+    micro:
+      interval: "15m"
+      limit: 192                  # 48 小时
+  derive:                         # 要采集并落盘的衍生数据
+    liquidations: true
+    open_interest: true
+    long_short_ratio: true
+    funding_rate: true
+
+# Step 3 用（M3 再填充 provider/model 细节；此处只占位）
+llm:
+  provider: "deepseek"
+  model: "deepseek-chat"
+  mode: "auto"                    # auto = 模型支持 vision 就给图 + 文本
+
+# 相对 data.root 的子目录
+paths:
+  klines: "klines"
+  derived: "derived"
+  snapshots: "snapshots"
+  distill: "distill"
+  decisions: "decisions"
