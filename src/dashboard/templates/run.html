@@ -3,32 +3,38 @@
 
 {% block content %}
 
-<div class="section-head"><h2>Run pipeline</h2><span class="hint">跑一次 1→5（1 次 LLM，~15s，dry-run）</span></div>
+<div class="section-head"><h2>Run pipeline</h2><span class="hint">每个 symbol 1 次 LLM 调用，dry-run 不下单</span></div>
 <section class="card">
-  <div class="field tight" style="max-width:280px"><span class="lbl">Symbol</span><select class="input" id="s-symbol"></select></div>
+  <div class="field tight"><span class="lbl">Symbols</span><div class="chk-group" id="s-symbols"></div></div>
+  <div class="field tight" style="margin-top:var(--sp-2)"><span class="lbl">Strategies</span><div class="chk-group" id="s-strategies"></div></div>
   <div class="row" style="margin-top:var(--sp-3)">
     <button class="btn primary" id="s-run">▶ Run pipeline</button>
   </div>
   <div id="s-status"></div>
 </section>
 
-<div class="section-head"><h2>Audit</h2><span class="hint">跑新架构 audit（缓存 reads，约 20s）· 可停止</span></div>
+<div class="section-head"><h2>Audit</h2><span class="hint">用缓存的 LLM reads 重放回测，算出各策略的 fills/win/R → 更新 Performance 页的数据（~20s，可停止）</span></div>
 <section class="card">
-  <div class="row">
-    <button class="btn primary" id="a-run">▶ Run audit</button>
-    <button class="btn danger" id="a-stop" disabled>⏹ Stop</button>
+  <div class="filters">
+    <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="a-symbol"></select></div>
+    <div class="field tight"><span class="lbl">Strategies</span><select class="input" id="a-strategies"></select></div>
+    <div class="row">
+      <button class="btn primary" id="a-run">▶ Run audit</button>
+      <button class="btn danger" id="a-stop" disabled>⏹ Stop</button>
+    </div>
   </div>
   <div id="a-status"></div>
 </section>
 
-<div class="section-head"><h2>Backtest</h2><span class="hint">Sweep / Evolution（读缓存 reads，可停止）</span></div>
+<div class="section-head"><h2>Backtest</h2><span class="hint">Sweep=参数扫描（策略/exit 参数组合）· Evolution=进化提议（样本内选优→样本外验证，--apply 才写回配置）</span></div>
 <section class="card">
   <div class="filters">
     <div class="field tight"><span class="lbl">Kind</span>
       <select class="input" id="j-kind">
-        <option value="sweep">Sweep</option>
-        <option value="evolve">Evolution</option>
+        <option value="sweep">Sweep（参数扫描）</option>
+        <option value="evolve">Evolution（进化提议）</option>
       </select></div>
+    <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="j-symbol"></select></div>
     <div class="field tight"><span class="lbl">Strategy</span>
       <select class="input" id="j-strategy">
         <option value="vp_trend">vp_trend</option>

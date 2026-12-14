@@ -12,7 +12,6 @@
   var page = 0;
   var limit = 50;
   var total = 0;
-  var outcomeByFile = {};
 
   function fmtTime(iso) {
     if (!iso) return "—";
@@ -41,16 +40,6 @@
     if (!t) return '<span class="muted">—</span>';
     var desc = TEMPLATE_DESC[t];
     return '<span class="tpl" title="' + esc(t + (desc ? " — " + desc : "")) + '">' + esc(t) + "</span>";
-  }
-
-  function outcomeBadge(s) {
-    var t = outcomeByFile[s.filename];
-    if (!t) return '<span class="muted">—</span>';
-    if (!t.is_filled) return '<span class="badge neutral">UNFILLED</span>';
-    var r = String(t.tp_sl_result || "").toUpperCase();
-    if (r.indexOf("TP") === 0) return '<span class="badge bull">TP</span>';
-    if (r.indexOf("SL") === 0) return '<span class="badge bear">SL</span>';
-    return '<span class="badge neutral">NEITHER</span>';
   }
 
   function verdictBadge(v) {
@@ -102,7 +91,6 @@
           '<td data-label="Direction">' + dirBadge(s.opinion) + "</td>" +
           '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
           '<td data-label="Strategy">' + esc(s.strategy || "—") + "</td>" +
-          '<td data-label="Outcome">' + outcomeBadge(s) + "</td>" +
           '<td><a class="btn sm" href="/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
         "</tr>";
       }).join("");

@@ -267,7 +267,7 @@
     var body = document.getElementById("t-body");
     if (!rows.length) {
       if (count) count.textContent = "本页 0 条 · 共 " + trades.length + " 条";
-      body.innerHTML = '<tr><td colspan="7" class="muted">没有匹配的交易记录。</td></tr>';
+      body.innerHTML = '<tr><td colspan="6" class="muted">没有匹配的交易记录。</td></tr>';
       renderTradePager(0);
       return;
     }
@@ -289,9 +289,6 @@
         '<td data-label="Strategy">' + esc(t.strategy_id || "—") + "</td>" +
         '<td data-label="Result">' + resultBadge(t) + "</td>" +
         '<td class="num ' + pnlCls + '" data-label="P&L %">' + (pnl != null ? (pnl > 0 ? "+" : "") + pnl.toFixed(2) : "—") + "</td>" +
-        '<td>' + (t.run_id
-          ? '<a class="btn sm" href="/decisions/' + encodeURIComponent(t.run_id) + '">查看</a>'
-          : "") + "</td>" +
       "</tr>";
     }).join("");
     renderTradePager(rows.length);
@@ -339,11 +336,8 @@
     });
   }
 
-  function loadAll(strategy, source) {
-    var params = [];
-    if (strategy) params.push("strategy=" + encodeURIComponent(strategy));
-    if (source) params.push("source=" + encodeURIComponent(source));
-    var q = params.length ? "?" + params.join("&") : "";
+  function loadAll(strategy) {
+    var q = strategy ? "?strategy=" + encodeURIComponent(strategy) : "";
     getJSON("/api/performance" + q).then(function (p) {
       renderKpis(p);
       equityPoints = p.equity_curve || [];
@@ -360,18 +354,12 @@
     }).catch(function () {});
   }
 
-  loadAll("", "backtest");
+  loadAll("");
 
   var strategySel = document.getElementById("t-strategy");
-  var sourceSel = document.getElementById("t-source");
   if (strategySel) {
     strategySel.addEventListener("change", function () {
-      loadAll(strategySel.value, sourceSel ? sourceSel.value : "backtest");
-    });
-  }
-  if (sourceSel) {
-    sourceSel.addEventListener("change", function () {
-      loadAll(strategySel ? strategySel.value : "", sourceSel.value);
+      loadAll(strategySel.value);
     });
   }
 
