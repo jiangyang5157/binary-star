@@ -146,6 +146,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     base = symbol_root(symbol, sys_cfg) / "backtest_cache" / "analysis" / run_id
     base.mkdir(parents=True, exist_ok=True)
+    summary = {k: v for k, v in report.items() if k != "rows"}
+    (base / "summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     (base / "report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
 
