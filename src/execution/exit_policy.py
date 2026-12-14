@@ -1,0 +1,137 @@
+"""退出管理策略（纯函数，无 IO）：breakeven / trailing / partial TP。
+
+应用到**每一笔策略订单**上；回测适配器（simulator）和实盘适配器（Guardian）
+共用同一套决策逻辑。触发点用 R 倍数（与 TP 解耦），比旧 ladder 更简单。
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from typing import List, Optional, Tuple
+
+import yaml
+
+from src.utils.path_utils import resolve_project_root
+
+
+@dataclass
+class ExitPolicyConfig:
+    breakeven_r: float = 1.0
+    trail_start_r: float = 1.0
+    trail_distance_r: float = 1.0
+    partial_tp: List[Tuple[float, float]] = field(default_factory=list)   # (at_r, ratio)
+
+
+def load_exit_policy(path: str = "config/execution.yaml") -> ExitPolicyConfig:
+    root = resolve_project_root()
+    with open(os.path.join(root, path), encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    ep = cfg.get("exit_policy") or {}
+    trail = ep.get("trail") or {}
+    partials = [(float(p["at_r"]), float(p["ratio"]))
+                for p in (ep.get("partial_tp") or [])]
+    return ExitPolicyConfig(
+        breakeven_r=float(ep.get("breakeven_r", 1.0)),
+        trail_start_r=float(trail.get("start_r", 1.0)),
+        trail_distance_r=float(trail.get("distance_r", 1.0)),
+        partial_tp=partials,
+    )
+
+
+@dataclass
+class ExitState:
+    direction: str          # "LONG" | "SHORT"
+    entry: float
+    risk: float             # |entry - initial_sl|（1R 的价格距离）
+    sl: float
+    tp: float
+    qty: float = 1.0        # 剩余数量（归一化）
+    initial_qty: float = 1.0
+    best: float = 0.0       # 最有利价格（LONG 取 max，SHORT 取 min）
+    worst: float = 0.0      # 最不利价格
+    be_done: bool = False
+    partial_done: bool = False
+    realized_price_pnl: float = 0.0   # 已平仓部分的"价格×数量"（方向化）
+
+
+@dataclass
+class StepResult:
+    exited: bool = False
+    exit_price: Optional[float] = None
+    exit_reason: str = ""
+    partial_qty: float = 0.0
+    partial_price: Optional[float] = None
+    moved_sl: Optional[float] = None
+
+
+def _pnl(direction: str, entry: float, price: float) -> float:
+    return (price - entry) if direction == "LONG" else (entry - price)
+
+
+def step(state: ExitState, bar, cfg: ExitPolicyConfig, fee: float = 0.0) -> StepResult:
+    """推进一根 bar（SL 先于 TP 的保守顺序），原地更新 state。"""
+    res = StepResult()
+    long_side = state.direction == "LONG"
+    r = state.risk
+    if r <= 0:
+        return res
+
+    # 1) SL first（含 gap：开盘已越过 SL 时按开盘价成交）
+    sl_hit = bar.low <= state.sl if long_side else bar.high >= state.sl
+    if sl_hit:
+        gap = (bar.open < state.sl) if long_side else (bar.open > state.sl)
+        res.exited, res.exit_price, res.exit_reason = True, (bar.open if gap else state.sl), "sl"
+        return res
+
+    # 2) TP
+    tp_hit = bar.high >= state.tp if long_side else bar.low <= state.tp
+    if tp_hit:
+        res.exited, res.exit_price, res.exit_reason = True, state.tp, "tp"
+        return res
+
+    # 3) 更新最有利 / 最不利
+    if long_side:
+        state.best = max(state.best, bar.high)
+        state.worst = min(state.worst, bar.low)
+    else:
+        state.best = min(state.best, bar.low)
+        state.worst = max(state.worst, bar.high)
+
+    # 4) partial TP（可选）
+    if not state.partial_done and cfg.partial_tp:
+        for at_r, ratio in cfg.partial_tp:
+            trigger = state.entry + at_r * r if long_side else state.entry - at_r * r
+            reached = state.best >= trigger if long_side else state.best <= trigger
+            if not reached:
+                continue
+            qty = state.qty * ratio
+            if qty > 0:
+                state.realized_price_pnl += _pnl(state.direction, state.entry, trigger) * qty
+                state.qty -= qty
+                res.partial_qty, res.partial_price = qty, trigger
+            state.partial_done = True
+            break
+
+    # 5) breakeven：SL 移到 entry（含往返手续费缓冲）
+    if not state.be_done and cfg.breakeven_r > 0:
+        trigger = state.entry + cfg.breakeven_r * r if long_side else state.entry - cfg.breakeven_r * r
+        reached = state.best >= trigger if long_side else state.best <= trigger
+        if reached:
+            be_sl = state.entry + 2 * fee * state.entry if long_side else state.entry - 2 * fee * state.entry
+            if (long_side and be_sl > state.sl) or (not long_side and be_sl < state.sl):
+                state.sl = be_sl
+                res.moved_sl = be_sl
+            state.be_done = True
+
+    # 6) trailing：SL 跟随 best，后撤 distance_r×R，永不放松
+    if cfg.trail_start_r > 0 and cfg.trail_distance_r > 0:
+        trigger = state.entry + cfg.trail_start_r * r if long_side else state.entry - cfg.trail_start_r * r
+        reached = state.best >= trigger if long_side else state.best <= trigger
+        if reached:
+            new_sl = (state.best - cfg.trail_distance_r * r if long_side
+                      else state.best + cfg.trail_distance_r * r)
+            if (long_side and new_sl > state.sl) or (not long_side and new_sl < state.sl):
+                state.sl = new_sl
+                res.moved_sl = new_sl
+
+    return res

@@ -172,3 +172,27 @@ def test_simulator_records_mae_mfe():
     assert r.exit_reason == "sl"
     assert r.mae_r == pytest.approx(6 / 5, abs=0.01)     # entry 100 -> low 94
     assert r.mfe_r == pytest.approx(11 / 5, abs=0.01)    # entry 100 -> high 111
+
+
+def test_exit_policy_trailing_and_breakeven():
+    from src.execution.exit_policy import ExitPolicyConfig, ExitState, step
+
+    cfg = ExitPolicyConfig(breakeven_r=1.0, trail_start_r=1.0, trail_distance_r=1.0, partial_tp=[])
+    state = ExitState(direction="LONG", entry=100.0, risk=5.0, sl=95.0, tp=120.0,
+                      best=100.0, worst=100.0)
+    res = step(state, _bar(100, 115, 99, 114), cfg, fee=0.0)
+    assert not res.exited
+    # 3R 有利：trailing SL = 115 - 1R(5) = 110（覆盖 breakeven 的 100）
+    assert state.sl == pytest.approx(110.0)
+
+
+def test_exit_policy_partial_tp():
+    from src.execution.exit_policy import ExitPolicyConfig, ExitState, step
+
+    cfg = ExitPolicyConfig(breakeven_r=1.0, trail_start_r=0.0, trail_distance_r=0.0,
+                           partial_tp=[(2.0, 0.5)])
+    state = ExitState(direction="LONG", entry=100.0, risk=5.0, sl=95.0, tp=200.0,
+                      best=100.0, worst=100.0)
+    res = step(state, _bar(100, 111, 100, 110), cfg, fee=0.0)
+    assert res.partial_qty == pytest.approx(0.5)
+    assert state.qty == pytest.approx(0.5)

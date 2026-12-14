@@ -29,6 +29,7 @@ from src.pipeline.data import load_system_config, symbol_root
 from src.pipeline.distill import load_distill_config
 from src.pipeline.read import MarketRead
 from src.strategies.base import load_strategies
+from src.execution.exit_policy import load_exit_policy
 
 
 def load_reads(symbol: str, cfg: dict, decisions: List[DecisionPoint]) -> Dict[int, MarketRead]:
@@ -84,21 +85,24 @@ def _trade_row(trade: BacktestTrade) -> Optional[dict]:
 
 def build_audit(symbol: str, macro, micro, decisions: List[DecisionPoint],
                 strategies: List[object], read_fn: Callable,
-                read_source: str = "llm") -> dict:
+                read_source: str = "llm", exit_policy=None) -> dict:
     by_strategy: Dict[str, dict] = {}
     for strategy in strategies:
-        trades = run_backtest(symbol, macro, micro, [strategy], read_fn, decisions=decisions)
+        trades = run_backtest(symbol, macro, micro, [strategy], read_fn, decisions=decisions,
+                              exit_policy=exit_policy)
         by_strategy[getattr(strategy, "id", "?")] = {
             "strategy_version": getattr(strategy, "version", ""),
             **summarize(trades),
             **_extra_stats(trades),
             "trades": [_trade_row(t) for t in trades if t.order is not None],
         }
-    combined = run_backtest(symbol, macro, micro, strategies, read_fn, decisions=decisions)
+    combined = run_backtest(symbol, macro, micro, strategies, read_fn, decisions=decisions,
+                            exit_policy=exit_policy)
     return {
         "symbol": symbol,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "read_source": read_source,
+        "exit_policy": "static" if exit_policy is None else "managed",
         "decisions": len(decisions),
         "by_strategy": by_strategy,
         "combined": {**summarize(combined), **_extra_stats(combined)},
@@ -112,6 +116,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--all", action="store_true", help="用冻结窗口（累积）")
     parser.add_argument("--stub", action="store_true", help="用 stub read（否则用缓存的 LLM reads）")
+    parser.add_argument("--static", action="store_true", help="不用 ExitPolicy（静态 SL/TP，旧行为）")
     args = parser.parse_args(argv)
 
     sys_cfg = load_system_config()
@@ -132,7 +137,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         decisions = covered
         read_fn, read_source = (lambda f: reads[f.micro["last"]["open_time"]]), "llm"
 
-    report = build_audit(symbol, macro, micro, decisions, strategies, read_fn, read_source)
+    exit_policy = None if args.static else load_exit_policy()
+    report = build_audit(symbol, macro, micro, decisions, strategies, read_fn, read_source,
+                         exit_policy=exit_policy)
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     base = symbol_root(symbol, sys_cfg) / "audit" / run_id

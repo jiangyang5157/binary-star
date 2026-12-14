@@ -29,7 +29,8 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
                  distill_cfg: Optional[dict] = None, step: int = 4,
                  warmup: int = 900, fill_window: int = 8, max_bars: int = 48,
                  taker_fee: float = 0.0004,
-                 decisions: Optional[List[DecisionPoint]] = None) -> List[BacktestTrade]:
+                 decisions: Optional[List[DecisionPoint]] = None,
+                 exit_policy=None) -> List[BacktestTrade]:
     """从 warmup 开始，每 step 根 micro bar 做一次决策并纸面成交。
 
     ``decisions`` 可传入预计算（并缓存）的决策点，参数扫描时复用；
@@ -54,7 +55,8 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
 
         forward = micro_candles[dp.index + 1: dp.index + 1 + max(fill_window, max_bars)]
         if chosen is not None and chosen.order is not None:
-            result = simulate_order(chosen.order, forward, taker_fee, fill_window, max_bars)
+            result = simulate_order(chosen.order, forward, taker_fee, fill_window, max_bars,
+                                    exit_policy=exit_policy)
         else:
             result = TradeResult(filled=False, exit_reason="hold")
 
