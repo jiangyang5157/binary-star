@@ -48,6 +48,7 @@ class SniperStartRequest(BaseModel):
     balance: float | None = None
     risk_per_trade: float | None = None
     llm: bool = False  # enable AI session dispatch (--trade implies --llm)
+    strategies: str = "vp_structure,value_fade"  # 策略多选（CSV）
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────
@@ -81,125 +82,58 @@ def _write_sniper_status(data_root: str, updates: dict) -> None:
 
 @router.post("/start")
 def sniper_start(req: SniperStartRequest, data_root: str = Query("")):
-    """Start the Sniper daemon for the given symbol prefix(es)."""
+    """启动新架构 LiveRunner（单 symbol、策略可多选）。"""
+    from src.execution.live_runner import LiveRunner, get_runner, set_runner
+    from src.pipeline.data import load_system_config
+    from src.pipeline.symbol_config import all_symbols
     from src.utils.symbol_utils import resolve_symbols
 
-    data_root = _resolve_data_root(data_root)
-
-    # Validate and resolve symbols (CSV: "XAUT,BTC")
-    raw = (req.symbol_prefix or "").strip()
     try:
-        symbols = resolve_symbols(raw)
+        symbols = resolve_symbols((req.symbol_prefix or "").strip())
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    from src.config.symbol_resolver import list_configured_symbols
-
-    supported = list_configured_symbols()
+    supported = all_symbols()
     unknown = [sym for sym in symbols if sym not in supported]
     if unknown:
         raise HTTPException(
             status_code=400,
             detail=f"Unknown symbol(s): {', '.join(unknown)}. Supported: {', '.join(supported)}",
         )
+    if len(symbols) != 1:
+        raise HTTPException(status_code=400, detail="新执行循环一次只跑一个 symbol")
 
-    # Singleton check
-    status = _read_sniper_status(data_root)
-    if status and status.get("running"):
-        pid = status.get("pid")
-        if pid and _is_pid_alive(pid):
-            started = status.get("started_at", "unknown")
-            existing = status.get("symbols", [])
-            raise HTTPException(
-                status_code=409,
-                detail=f"Sniper already running: {existing} (started {started})",
-            )
-        log.warning("Clearing stale sniper lock for dead PID %s", pid)
+    runner = get_runner()
+    if runner is not None and runner.running:
+        raise HTTPException(status_code=409,
+                            detail=f"Live loop already running: {runner.symbol}")
 
-    # Balance: null / <= 0 → omit
-    balance = req.balance
-    if balance is not None and balance <= 0:
-        balance = None
+    cap = req.balance if req.balance and req.balance > 0 else 100.0
+    risk_usdt = cap * req.risk_per_trade if req.risk_per_trade else 1.0
+    names = [n.strip() for n in (req.strategies or "").split(",") if n.strip()]
+    if not names:
+        raise HTTPException(status_code=400, detail="至少选择一个策略")
 
-    # Build command — pass CSV prefix string to daemon (strip quote suffix)
-    from src.utils.symbol_utils import get_quote_currency
-    quote = get_quote_currency()
-    csv_arg = ",".join(s[:s.rfind(quote)] if s.endswith(quote) else s for s in symbols)
-    cmd = [
-        sys.executable, "run.py", "sniper",
-        "--symbol", csv_arg,
-        "-p", data_root,
-    ]
-    if req.llm or req.trade:
-        cmd.append("--llm")
-    if req.trade:
-        if balance is not None:
-            cmd.extend(["--trade", str(balance)])
-        else:
-            cmd.append("--trade")
-    if req.risk_per_trade is not None:
-        if req.risk_per_trade <= 0 or req.risk_per_trade > 1.0:
-            raise HTTPException(status_code=422, detail="risk_per_trade must be in (0, 1]")
-        cmd.extend(["--risk-per-trade", str(req.risk_per_trade)])
-
-    log.info("Starting sniper: %s", " ".join(cmd))
-
-    # Clean up stale pulse file from any previous run so the frontend
-    # doesn't flash old guardian data / signal state before the first pulse.
-    _data_root_path = Path(data_root)
-    try:
-        (_data_root_path / PULSE_FILENAME).unlink(missing_ok=True)
-        (_data_root_path / HISTORY_FILENAME).unlink(missing_ok=True)
-    except Exception as e:
-        log.warning("Failed to clean up stale pulse file: %s", e)
-
-    proc = subprocess.Popen(cmd, cwd=str(PROJECT_ROOT))
-
-    _write_sniper_status(data_root, {
-        "running": True,
-        "symbols": symbols,
-        "pid": proc.pid,
-        "trade_enabled": req.trade,
-        "balance": balance,
-        "risk_per_trade": req.risk_per_trade,
-        "started_at": datetime.now(timezone.utc).isoformat(),
-        "last_pulse_at": None,
-        "active_session": None,
-    })
-
-    return {"accepted": True, "symbols": symbols}
+    runner = LiveRunner(
+        symbols[0], names, load_system_config(),
+        dry_run=not req.trade, cap_usdt=cap, risk_usdt=risk_usdt,
+    )
+    set_runner(runner)
+    log.info("Live loop started | symbol=%s | strategies=%s | dry_run=%s | cap=%.2f | risk=%.2f",
+             symbols[0], names, not req.trade, cap, risk_usdt)
+    return runner.start()
 
 
 @router.post("/stop")
 def sniper_stop(data_root: str = Query("")):
-    """Stop the running Sniper daemon."""
-    data_root = _resolve_data_root(data_root)
+    """停止新架构 LiveRunner（不自动平仓）。"""
+    from src.execution.live_runner import get_runner
 
-    status = _read_sniper_status(data_root)
-    if not status or not status.get("running"):
-        raise HTTPException(status_code=404, detail="No sniper is running")
-
-    pid = status.get("pid")
-    symbols = status.get("symbols", [])
-
-    if pid and _is_pid_alive(pid):
-        try:
-            os.kill(pid, signal.SIGTERM)
-            log.info("Sent SIGTERM to sniper PID %s (%s)", pid, symbols)
-            # Brief grace period for the process to flush state and exit
-            import time
-            for _ in range(30):  # up to 3 seconds
-                if not _is_pid_alive(pid):
-                    log.info("Sniper PID %s terminated cleanly.", pid)
-                    break
-                time.sleep(0.1)
-        except OSError as e:
-            log.error("Failed to kill sniper PID %s: %s", pid, e)
-    else:
-        log.warning("Sniper PID %s was already dead — clearing lock", pid)
-
-    _write_sniper_status(data_root, {"running": False})
-    return {"stopped": True, "symbols": symbols}
+    runner = get_runner()
+    if runner is None or not runner.running:
+        raise HTTPException(status_code=404, detail="No live loop is running")
+    log.info("Live loop stopping | symbol=%s", runner.symbol)
+    return runner.stop()
 
 
 @router.get("/status")

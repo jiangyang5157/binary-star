@@ -357,6 +357,21 @@
     }).catch(function () {});
   }
 
+  var STRATEGIES = ["vp_structure", "value_fade"];
+  var controlStrategies = STRATEGIES.slice();
+  try {
+    var savedStr = JSON.parse(sessionStorage.getItem("v2-sniper-strategies") || "null");
+    if (Array.isArray(savedStr) && savedStr.length) controlStrategies = savedStr;
+  } catch (e) { /* ignore */ }
+
+  function strategyChoices() {
+    return STRATEGIES.map(function (name) {
+      var checked = controlStrategies.indexOf(name) !== -1 ? " checked" : "";
+      return '<label class="chk"><input type="checkbox" value="' + esc(name) + '"' + checked + ">" +
+        esc(name) + "</label>";
+    }).join("");
+  }
+
   function symbolChoices() {
     var configured = (healthState && healthState.supported_symbols) || [];
     if (!configured.length) return '<span class="small muted">—</span>';
@@ -500,6 +515,8 @@
       '<div class="filters" style="margin-top:12px">' +
         '<div class="field tight grow"><span class="lbl">Symbols</span>' +
           '<div class="chk-group" id="ctl-symbols">' + symbolChoices() + "</div></div>" +
+        '<div class="field tight grow"><span class="lbl">Strategies</span>' +
+          '<div class="chk-group" id="ctl-strategies">' + strategyChoices() + "</div></div>" +
         '<div class="field tight"><span class="lbl">Mode</span>' +
           '<div class="seg" id="ctl-mode">' +
             '<button data-mode="observe"' + (controlMode === "observe" ? ' class="on"' : "") + ">Observe</button>" +
@@ -532,9 +549,15 @@
           document.querySelectorAll("#ctl-symbols input:checked"),
           function (b) { return b.value; }
         ).join(",");
+        controlStrategies = Array.prototype.map.call(
+          document.querySelectorAll("#ctl-strategies input:checked"),
+          function (b) { return b.value; }
+        );
         var riskPct = parseFloat(controlRisk);
         var cap = controlCap ? parseFloat(controlCap) : null;
         if (!symbols) { setNotice("请至少选择一个交易对。"); return; }
+        if (!controlStrategies.length) { setNotice("请至少选择一个策略。"); return; }
+        sessionStorage.setItem("v2-sniper-strategies", JSON.stringify(controlStrategies));
         if (!isFinite(riskPct) || riskPct <= 0 || riskPct > 100) {
           setNotice("风险 % 必须在 0–100 之间。");
           return;
@@ -549,7 +572,8 @@
 
   function startSniper(symbols, trade, risk, cap) {
     var modeLabel = trade ? "TRADE（真实下单）" : "OBSERVE（只观察，不产生订单）";
-    var lines = ["启动 sniper？", "符号: " + symbols, "模式: " + modeLabel];
+    var lines = ["启动 Live loop？", "符号: " + symbols,
+                 "策略: " + controlStrategies.join(", "), "模式: " + modeLabel];
     if (trade) {
       lines.push("风险: " + (risk * 100).toFixed(2) + "%");
       lines.push("资金上限: " + (cap ? "$" + cap : "未设置（使用交易所实际权益）"));
@@ -563,6 +587,7 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         symbol_prefix: symbols, trade: trade, balance: cap, risk_per_trade: risk, llm: trade,
+        strategies: controlStrategies.join(","),
       }),
     }).then(function (r) {
       return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
