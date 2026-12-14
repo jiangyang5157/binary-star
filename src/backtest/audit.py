@@ -24,11 +24,13 @@ from src.backtest.data import fetch_history
 from src.backtest.features import DecisionPoint, load_or_build
 from src.backtest.llm_compare import _cache_path, _features_key
 from src.backtest.read import stub_read
-from src.backtest.runner import BacktestTrade, run_backtest, summarize
-from src.pipeline.data import load_system_config, symbol_root
+from src.backtest.runner import BacktestTrade, summarize
+from src.backtest.simulator import TradeResult, simulate_order
+from src.pipeline.arbitrate import arbitrate
+from src.pipeline.data import RawMarketData, load_system_config, symbol_root
 from src.pipeline.distill import load_distill_config
 from src.pipeline.read import MarketRead
-from src.strategies.base import load_strategies
+from src.strategies.base import MarketContext, load_strategies
 from src.execution.exit_policy import load_exit_policy
 
 
@@ -140,21 +142,124 @@ def _trade_row(trade: BacktestTrade) -> Optional[dict]:
     }
 
 
+def _signature(strategies, exit_policy) -> tuple[dict, str]:
+    strategy_versions = {s.id: getattr(s, "version", "") for s in strategies}
+    ep_key = json.dumps(asdict(exit_policy), sort_keys=True, default=str) if exit_policy else "static"
+    return strategy_versions, ep_key
+
+
+def _outcomes_path(symbol: str, cfg: dict):
+    return symbol_root(symbol, cfg) / "audit" / "outcomes.jsonl"
+
+
+def _load_outcomes(symbol: str, cfg: dict) -> Dict[str, dict]:
+    p = _outcomes_path(symbol, cfg)
+    out: Dict[str, dict] = {}
+    if p.is_file():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            out[rec["key"]] = rec
+    return out
+
+
+def _save_outcomes(symbol: str, cfg: dict, recs: List[dict]) -> None:
+    if not recs:
+        return
+    p = _outcomes_path(symbol, cfg)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a", encoding="utf-8") as f:
+        for rec in recs:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def _trade_from_dict(d: dict) -> BacktestTrade:
+    return BacktestTrade(
+        index=d["index"], timestamp=d["timestamp"], read=d["read"],
+        strategy_id=d["strategy_id"], strategy_version=d["strategy_version"],
+        reference_price=d["reference_price"], order=d["order"],
+        result=TradeResult(**d["result"]),
+    )
+
+
+def _compute_decision(symbol: str, macro, micro, dp: DecisionPoint, strategies, read,
+                      strategy_versions: dict, ep_key: str, exit_policy) -> dict:
+    """一个决策点的完整 outcome：每个策略的 order 模拟 + 仲裁 combined。"""
+    raw = RawMarketData(symbol=symbol, collected_at="",
+                        macro=[c for c in macro if c.open_time <= dp.timestamp],
+                        micro=micro[: dp.index + 1])
+    ctx = MarketContext(symbol=symbol, raw=raw, features=dp.features, read=read)
+    actions = []
+    for strategy in strategies:
+        action = strategy.evaluate(ctx)
+        action.strategy_version = getattr(strategy, "version", "")
+        actions.append(action)
+    chosen = arbitrate(actions)
+    forward = micro[dp.index + 1: dp.index + 1 + 48]
+    trades: Dict[str, Optional[dict]] = {}
+    for strategy, action in zip(strategies, actions):
+        if action.order is not None:
+            t = BacktestTrade(dp.index, dp.timestamp, {"macro": read.macro, "micro": read.micro},
+                              strategy.id, getattr(strategy, "version", ""), action.reference_price,
+                              dict(action.order.__dict__),
+                              simulate_order(action.order, forward, 0.0004, 8, 48, exit_policy=exit_policy))
+            trades[strategy.id] = asdict(t)
+        else:
+            trades[strategy.id] = None
+    if chosen is not None and chosen.order is not None:
+        t = BacktestTrade(dp.index, dp.timestamp, {"macro": read.macro, "micro": read.micro},
+                          chosen.strategy_id, chosen.strategy_version, chosen.reference_price,
+                          dict(chosen.order.__dict__),
+                          simulate_order(chosen.order, forward, 0.0004, 8, 48, exit_policy=exit_policy))
+        trades["combined"] = asdict(t)
+    else:
+        trades["combined"] = None
+    return {"key": _features_key(dp.features), "ts": dp.timestamp,
+            "strategy_versions": strategy_versions, "exit_policy": ep_key,
+            "read": {"macro": read.macro, "micro": read.micro}, "trades": trades}
+
+
 def build_audit(symbol: str, macro, micro, decisions: List[DecisionPoint],
                 strategies: List[object], read_fn: Callable,
-                read_source: str = "llm", exit_policy=None) -> dict:
+                read_source: str = "llm", exit_policy=None, cfg: Optional[dict] = None) -> dict:
+    """逐决策点算 outcome，按 (features, 策略版本, exit) 去重复用，再汇总报告。"""
+    cfg = cfg or load_system_config()
+    strategy_versions, ep_key = _signature(strategies, exit_policy)
+    existing = _load_outcomes(symbol, cfg)
+    per_strategy: Dict[str, List[BacktestTrade]] = {s.id: [] for s in strategies}
+    combined: List[BacktestTrade] = []
+    new_recs: List[dict] = []
+    for dp in decisions:
+        rec = existing.get(_features_key(dp.features))
+        if not (rec and rec.get("strategy_versions") == strategy_versions
+                and rec.get("exit_policy") == ep_key):
+            rec = _compute_decision(symbol, macro, micro, dp, strategies, read_fn(dp.features),
+                                    strategy_versions, ep_key, exit_policy)
+            new_recs.append(rec)
+        for sid in per_strategy:
+            t = (rec.get("trades") or {}).get(sid)
+            if t:
+                per_strategy[sid].append(_trade_from_dict(t))
+        ct = (rec.get("trades") or {}).get("combined")
+        if ct:
+            combined.append(_trade_from_dict(ct))
+    _save_outcomes(symbol, cfg, new_recs)
+
     by_strategy: Dict[str, dict] = {}
     for strategy in strategies:
-        trades = run_backtest(symbol, macro, micro, [strategy], read_fn, decisions=decisions,
-                              exit_policy=exit_policy)
-        by_strategy[getattr(strategy, "id", "?")] = {
-            "strategy_version": getattr(strategy, "version", ""),
+        sid = strategy.id
+        trades = per_strategy[sid]
+        by_strategy[sid] = {
+            "strategy_version": strategy_versions[sid],
             **summarize(trades),
             **_extra_stats(trades),
             "trades": [_trade_row(t) for t in trades if t.order is not None],
         }
-    combined = run_backtest(symbol, macro, micro, strategies, read_fn, decisions=decisions,
-                            exit_policy=exit_policy)
     return {
         "symbol": symbol,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -196,7 +301,7 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     exit_policy = None if args.static else load_exit_policy(symbol=symbol)
     report = build_audit(symbol, macro, micro, decisions, strategies, read_fn, read_source,
-                         exit_policy=exit_policy)
+                         exit_policy=exit_policy, cfg=sys_cfg)
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     report["run_id"] = run_id
