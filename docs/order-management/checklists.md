@@ -1,3 +1,5 @@
+> ⚠️ 旧 order-management 的参考笔记（保留作为 bug/风险经验；实现已被新 ExitPolicy + 执行器取代）。
+
 # Audit Checklists — Detailed Per-Dimension
 
 ## D1: OCO Lifecycle — Synthetic OCO

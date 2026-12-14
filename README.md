@@ -119,8 +119,7 @@ See [`docs/operations.md`](docs/operations.md) for the runbook,
 
 ## Architecture notes
 
-- [`docs/architecture.md`](docs/architecture.md) — strategy, gate, workflow, risk management, audit, evolution, and operational notes.
-- [`docs/config-map.md`](docs/config-map.md) — what each of the 4 YAML configs does, who reads it, and the load/merge order.
+- [`docs/config-map.md`](docs/config-map.md) — v3 configs (system/distill/execution/symbols/strategies) and their load/merge order.
 - [`docs/architecture-v3.md`](docs/architecture-v3.md) — the v3 pipeline (data → distill → LLM read → strategies → arbitration) and its backlog.
 - [`docs/operations.md`](docs/operations.md) — v3 runbook: init, daily decisions, audit/evolve/sweep, dry-run loop.
 - [`docs/data-sop.md`](docs/data-sop.md) — storage data SOP: adding history/reads, frozen window, cost, recovery.
