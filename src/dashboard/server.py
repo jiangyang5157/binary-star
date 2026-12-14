@@ -13,7 +13,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, Response, FileResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 from starlette.datastructures import Headers, MutableHeaders
@@ -251,9 +251,10 @@ def render_template(name: str, **kwargs) -> HTMLResponse:
     return HTMLResponse(template.render(**kwargs))
 
 
-@app.get("/", response_class=HTMLResponse, summary="Overview", tags=["Pages"])
-def overview():
-    return render_template("overview.html")
+@app.get("/", include_in_schema=False)
+def root_redirect():
+    """Overview 页已移除：/ 直接跳 Live。"""
+    return RedirectResponse(url="/live", status_code=307)
 
 
 @app.get("/favicon.ico", include_in_schema=False)

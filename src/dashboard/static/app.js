@@ -1,9 +1,8 @@
-/* BinaryStar dashboard — shell: health, gate board, activity, stream. */
+/* BinaryStar dashboard — shell: shared helpers, state bus (SSE + polling), nav. */
 (function () {
   "use strict";
 
   var POLL_MS = 5000;
-  var ACTIVITY_MS = 15000;
 
   /* ── Helpers ────────────────────────────────────────── */
   function parseDate(value) {
@@ -44,13 +43,6 @@
     return Math.floor(h / 24) + "d " + (h % 24) + "h";
   }
 
-  function timeOfDay(iso) {
-    var d = parseDate(iso);
-    return !d || isNaN(d.getTime())
-      ? "—"
-      : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  }
-
   function getJSON(url) {
     return fetch(url, { headers: { Accept: "application/json" } }).then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status);
@@ -58,148 +50,12 @@
     });
   }
 
-  /* ── Health tiles ───────────────────────────────────── */
-  function renderHealth(h) {
-    var daemon = h.daemon || {};
-    var pulse = h.pulse || {};
-    var running = !!daemon.running;
-    var interval = pulse.interval_minutes || 2;
-    var age = pulse.age_seconds;
-
-    var daemonEl = document.getElementById("h-daemon");
-    if (daemonEl) {
-      daemonEl.textContent = running ? "RUNNING" : "STOPPED";
-      daemonEl.className = "value " + (running ? "ok" : "bad");
-    }
-    var daemonMeta = document.getElementById("h-daemon-meta");
-    if (daemonMeta) {
-      daemonMeta.textContent = running
-        ? "pid " + (daemon.pid || "—") + " · up " + duration(daemon.uptime_seconds)
-        : "no daemon";
-    }
-
-    var marketFresh = age != null && age <= Math.max(180, interval * 60 * 1.5);
-    var freshness = document.getElementById("gate-freshness");
-    if (freshness) {
-      if (age == null) {
-        freshness.style.display = "none";
-      } else if (!marketFresh) {
-        freshness.style.display = "";
-        freshness.textContent = "脉冲 " + duration(age) + " 前 · 数据可能已过期";
-      } else {
-        freshness.style.display = "none";
-      }
-    }
-    var marketEl = document.getElementById("h-market");
-    if (marketEl) {
-      marketEl.textContent = age == null ? "NO DATA" : marketFresh ? "CONNECTED" : "STALE";
-      marketEl.className = "value " + (age == null ? "" : marketFresh ? "ok" : "warn");
-    }
-    var marketMeta = document.getElementById("h-market-meta");
-    if (marketMeta) marketMeta.textContent = "interval " + interval + "m";
-
-    var riskEl = document.getElementById("h-risk");
-    if (riskEl) {
-      riskEl.textContent = running ? (daemon.trade_enabled ? "LIVE" : "OBSERVE") : "IDLE";
-      riskEl.className = "value " + (running && daemon.trade_enabled ? "warn" : "");
-    }
-    var riskMeta = document.getElementById("h-risk-meta");
-    if (riskMeta) {
-      if (!running) {
-        riskMeta.textContent = "—";
-      } else {
-        var rp = daemon.risk_per_trade;
-        riskMeta.textContent =
-          (rp != null ? (rp * 100).toFixed(2) + "% risk" : "risk —") +
-          (daemon.trade_enabled && daemon.balance != null ? " · cap " + money(daemon.balance) : "");
-      }
-    }
-
-    var symbols = daemon.symbols || [];
-    var symEl = document.getElementById("h-symbols");
-    if (symEl) symEl.textContent = running && symbols.length ? String(symbols.length) : "—";
-    var symMeta = document.getElementById("h-symbols-meta");
-    if (symMeta) symMeta.textContent = running && symbols.length ? symbols.join(" · ") : "none";
-
+  /* ── Shell (sidebar env/version) ────────────────────── */
+  function renderShell(health) {
     var env = document.getElementById("app-env");
-    if (env) env.textContent = h.data_root || "data/prod";
+    if (env) env.textContent = (health && health.data_root) || "data/prod";
     var version = document.getElementById("app-version");
-    if (version) version.textContent = "v" + (h.version || "—");
-  }
-
-  /* ── Gate board ─────────────────────────────────────── */
-  var SOURCE_DESC = {
-    flow: "CVD momentum / absorption / large trade / vol surge",
-    divergence: "CVD divergence (price vs flow)",
-    volatility: "squeeze",
-    structure: "boundary test (VAH/VAL)",
-    liquidity: "liquidation hunt",
-    positioning: "positioning extreme (OI / long-short)",
-    cross_symbol: "leader sync",
-  };
-
-  /* ── Open positions strip (only when exposed) ─────────── */
-  function renderPositions(list) {
-    var box = document.getElementById("app-positions");
-    if (!box) return;
-    var open = (list || []).filter(function (sym) {
-      return Number(((sym.position || {}).net_qty) || 0) !== 0;
-    });
-    if (!open.length) {
-      box.style.display = "none";
-      return;
-    }
-    box.style.display = "";
-    box.innerHTML = '<div class="pos-strip">' +
-      '<span class="badge gold">' + open.length + " open</span>" +
-      '<div class="pos-strip-items">' + open.map(function (sym) {
-        var pos = sym.position || {};
-        var qty = Number(pos.net_qty || 0);
-        var side = qty > 0 ? "LONG" : "SHORT";
-        var sideCls = qty > 0 ? "bull" : "bear";
-        return '<span class="pos-item">' +
-          '<b class="mono">' + esc(sym.symbol) + "</b>" +
-          '<span class="badge ' + sideCls + '">' + side + "</span>" +
-          '<span class="mono">' + Math.abs(qty) + "</span>" +
-          '<span class="muted small">entry ' + money(pos.entry_price) +
-            " · TP " + money(pos.tp_price) + " · SL " + money(pos.sl_price) + "</span>" +
-        "</span>";
-      }).join("") + "</div>" +
-      '<a class="btn sm" href="/live">Live →</a>' +
-    "</div>";
-  }
-
-  /* ── Activity feed (wakes / decisions / audits) ─────── */
-  var ACTIVITY_BADGE = { wake: "gold", decision: "neutral", audit: "bull" };
-
-  function renderActivity(data) {
-    var box = document.getElementById("app-activity");
-    if (!box) return;
-    var list = (data && data.events) || [];
-    var hint = document.getElementById("activity-count");
-    if (hint) hint.textContent = list.length ? "最近 " + list.length + " 条" : "—";
-
-    if (!list.length) {
-      box.innerHTML = '<div class="empty">暂无活动记录。</div>';
-      return;
-    }
-    box.innerHTML = list.map(function (e) {
-      var badge = ACTIVITY_BADGE[e.type] || "neutral";
-      return '<div class="feed-row">' +
-        '<span class="feed-time">' + esc(timeOfDay(e.at)) + "</span>" +
-        '<span class="badge ' + badge + '">' + esc(String(e.type || "").toUpperCase()) + "</span>" +
-        (e.symbol ? '<b class="feed-sym">' + esc(e.symbol) + "</b>" : "") +
-        '<span class="feed-text">' + esc(e.title || "") +
-          (e.detail ? ' <span class="muted">· ' + esc(e.detail) + "</span>" : "") + "</span>" +
-        '<span class="spacer"></span>' +
-        (e.href ? '<a class="btn sm" href="' + esc(e.href) + '">查看</a>' : "") +
-      "</div>";
-    }).join("");
-  }
-
-  function loadActivity() {
-    if (!document.getElementById("app-activity")) return;
-    getJSON("/api/events?limit=12").then(renderActivity).catch(function () {});
+    if (version) version.textContent = "v" + ((health && health.version) || "—");
   }
 
   /* ── State bus (SSE with polling fallback) ──────────── */
@@ -211,8 +67,7 @@
 
   function dispatch(state) {
     lastState = state;
-    try { renderHealth(state.health || {}); } catch (e) { /* noop */ }
-    try { renderPositions((state.gate || {}).symbols || []); } catch (e) { /* noop */ }
+    try { renderShell(state.health || {}); } catch (e) { /* noop */ }
     handlers.forEach(function (fn) {
       try { fn(state); } catch (e) { /* isolate page handlers */ }
     });
@@ -225,7 +80,6 @@
     },
     getState: function () { return lastState; },
     getJSON: getJSON,
-    sourceDesc: SOURCE_DESC,
     util: { esc: esc, money: money, price: price, duration: duration, parseDate: parseDate },
   };
 
@@ -293,15 +147,12 @@
     var path = location.pathname.replace(/\/$/, "");
     document.querySelectorAll("#app-nav a").forEach(function (a) {
       var target = a.getAttribute("data-nav");
-      var match = target === "/"
-        ? path === ""
-        : (path === target || path.indexOf(target + "/") === 0);
+      if (!target) return;
+      var match = path === target || path.indexOf(target + "/") === 0;
       if (match) a.classList.add("active");
     });
   })();
 
   /* ── Init ───────────────────────────────────────────── */
   startStream();
-  loadActivity();
-  setInterval(loadActivity, ACTIVITY_MS);
 })();

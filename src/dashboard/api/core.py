@@ -135,7 +135,7 @@ def logs(component: str = Query(""), symbol: str = Query(""),
 
 @router.get("/gate")
 def gate(data_root: str = Query("")) -> dict[str, Any]:
-    """新架构：每个 symbol 的最新决策 + 持仓（Overview gate board 形状）。"""
+    """每个 symbol 的最新决策 + 持仓（Live gate board）。"""
     from src.execution.live_runner import get_runners
     from src.pipeline.symbol_config import all_symbols
 
@@ -177,7 +177,6 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
             "loop_updated_at": loop.get("updated_at"),
             "loop_events": (loop.get("events") or [])[-6:],
             "loop_error": loop.get("error") or "",
-            # legacy shape kept for the Overview position strip
             "direction": read.get("micro"),
             "regime": read.get("macro"),
             "gate_result": "pass" if chosen else "hold",
@@ -625,54 +624,3 @@ def stop_job() -> dict[str, Any]:
         if proc is not None and proc.poll() is None:
             proc.kill()
     return {"running": False}
-
-
-# ── Activity feed ───────────────────────────────────────────────────────
-@router.get("/events")
-def events(
-    data_root: str = Query(""),
-    limit: int = Query(20, ge=1, le=100),
-) -> dict[str, Any]:
-    """新架构活动流：最近的决策（runs）与审计（audits）。"""
-    from src.pipeline.symbol_config import all_symbols
-
-    storage = _storage_root()
-    items: list[dict[str, Any]] = []
-
-    for sym in all_symbols():
-        runs_dir = storage / sym / "runs"
-        if runs_dir.is_dir():
-            for run in sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True)[:limit]:
-                dec = _read_json(run / "decision.json")
-                if not dec:
-                    continue
-                read = dec.get("read") or {}
-                chosen = dec.get("chosen")
-                items.append({
-                    "type": "decision",
-                    "at": dec.get("generated_at"),
-                    "symbol": sym,
-                    "title": "Decision — " + str(read.get("macro") or "?"),
-                    "detail": str(read.get("micro") or "") +
-                              ("" if not chosen else " · " + str(chosen.get("strategy_id"))),
-                    "href": None,
-                })
-        audit_dir = storage / sym / "audit"
-        if audit_dir.is_dir():
-            for d in sorted((p for p in audit_dir.iterdir() if p.is_dir()), reverse=True)[:limit]:
-                payload = _read_json(d / "audit.json")
-                if not payload:
-                    continue
-                by = payload.get("by_strategy") or {}
-                summary = " ".join(f"{k}={v.get('total_r')}" for k, v in by.items())
-                items.append({
-                    "type": "audit",
-                    "at": payload.get("generated_at"),
-                    "symbol": sym,
-                    "title": "Audit completed",
-                    "detail": (payload.get("read_source") or "") + (" · " + summary if summary else ""),
-                    "href": None,
-                })
-
-    items.sort(key=lambda item: str(item.get("at") or ""), reverse=True)
-    return {"events": items[:limit]}

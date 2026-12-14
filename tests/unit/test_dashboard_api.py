@@ -10,12 +10,13 @@ def _client():
     return TestClient(S.app)
 
 
-def test_v2_page_renders():
-    # 新架构转正：/ 现在是流程页
-    resp = _client().get("/")
-    assert resp.status_code == 200
-    assert "Activity" in resp.text
-    assert "sidebar" in resp.text
+def test_root_redirects_to_live():
+    """/ 不再有 Overview 页 → 直接跳 /live。"""
+    c = _client()
+    r = c.get("/", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/live"
+    page = c.get("/live")
+    assert page.status_code == 200 and "sidebar" in page.text
 
 
 def test_health_shape():
@@ -121,13 +122,6 @@ def test_tools_and_run_pages_render():
     c = _client()
     assert c.get("/tools").status_code == 200
     assert c.get("/run").status_code == 200
-
-
-def test_events_shape():
-    data = _client().get("/api/events?limit=5").json()
-    assert isinstance(data["events"], list)
-    for item in data["events"]:
-        assert "type" in item and "at" in item
 
 
 def test_audit_status_shape():
