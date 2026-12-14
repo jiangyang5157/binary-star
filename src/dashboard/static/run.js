@@ -83,6 +83,13 @@
   /* ── Audit (background task) ────────────────────────── */
   var auditTimer = null;
 
+  function rcLabel(rc) {
+    if (rc === 0) return "✓ 完成";
+    if (rc === -9 || rc === -15) return "已停止";
+    if (rc == null) return "—";
+    return "失败 (rc " + rc + ")";
+  }
+
   function renderAuditStatus(st) {
     var box = document.getElementById("a-status");
     var runBtn = document.getElementById("a-run");
@@ -105,7 +112,7 @@
     if (runBtn) runBtn.disabled = false;
     if (stopBtn) stopBtn.disabled = true;
     box.innerHTML =
-      '<div class="kv"><span>Return</span><b>' + (st.returncode == null ? "—" : st.returncode) + "</b></div>" +
+      '<div class="kv"><span>Status</span><b>' + rcLabel(st.returncode) + "</b></div>" +
       '<div class="kv"><span>Symbol</span><b>' + esc(st.symbol || "—") + "</b></div>" +
       (st.output ? '<pre class="muted" style="white-space:pre-wrap;font-size:11px;max-height:240px;overflow:auto;margin-top:10px">' + esc(st.output) + "</pre>" : "");
   }
