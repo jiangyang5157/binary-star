@@ -131,3 +131,18 @@ def test_features_key_ignores_distilled_at():
     b = FeaturePack(symbol="X", distilled_at="2026-01-02T00:00:00",
                     macro={}, micro={}, regime={}, derived={})
     assert _features_key(a) == _features_key(b)
+
+
+def test_build_audit_per_strategy(tmp_path):
+    from src.backtest.audit import build_audit
+    from src.backtest.features import load_or_build
+
+    macro = _candles(260, 3600_000)
+    micro = _candles(1040, 900_000)
+    cfg = {"data": {"root": str(tmp_path)}}
+    decisions = load_or_build("XAUTUSDT", cfg, macro, micro, step=70, warmup=900)
+    report = build_audit("XAUTUSDT", macro, micro, decisions, [_AlwaysLong()],
+                         lambda f: MarketRead("TREND_UP", "LONG_MARKET", "t"))
+    assert report["decisions"] == len(decisions)
+    assert "fake" in report["by_strategy"]
+    assert report["by_strategy"]["fake"]["strategy_version"] == "v1"

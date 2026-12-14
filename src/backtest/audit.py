@@ -1,0 +1,124 @@
+"""Step 6 — Audit：按 (strategy_id, strategy_version) 汇总回测结果。
+
+输出是 Evolution 的输入：每个策略在数据集上的 orders/fills/win_rate/avg_r/total_r，
+以及"多策略 + 仲裁"的组合结果。只读缓存的 LLM reads，零 LLM 成本。
+
+用法：
+  python -m src.backtest.audit XAUT --strategies vp_structure,value_fade --all
+"""
+from __future__ import annotations
+
+try:  # 与其它 CLI 一致：加载 .env
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:  # pragma: no cover
+    pass
+
+import argparse
+import json
+from dataclasses import asdict
+from datetime import datetime, timezone
+from typing import Callable, Dict, List, Optional
+
+from src.backtest.data import fetch_history
+from src.backtest.features import DecisionPoint, load_or_build
+from src.backtest.llm_compare import _cache_path, _features_key
+from src.backtest.read import stub_read
+from src.backtest.runner import BacktestTrade, run_backtest, summarize
+from src.pipeline.data import load_system_config, symbol_root
+from src.pipeline.distill import load_distill_config
+from src.pipeline.read import MarketRead
+from src.strategies.base import load_strategies
+
+
+def load_reads(symbol: str, cfg: dict, decisions: List[DecisionPoint]) -> Dict[int, MarketRead]:
+    reads: Dict[int, MarketRead] = {}
+    for dp in decisions:
+        path = _cache_path(symbol, cfg, _features_key(dp.features))
+        if path.exists():
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            reads[dp.timestamp] = MarketRead(
+                payload["macro"], payload["micro"], payload["reasoning"], payload.get("raw"))
+    return reads
+
+
+def _trade_row(trade: BacktestTrade) -> Optional[dict]:
+    if trade.order is None:
+        return None
+    return {
+        "timestamp": trade.timestamp,
+        "strategy_id": trade.strategy_id,
+        "strategy_version": trade.strategy_version,
+        "order": trade.order,
+        "result": asdict(trade.result),
+    }
+
+
+def build_audit(symbol: str, macro, micro, decisions: List[DecisionPoint],
+                strategies: List[object], read_fn: Callable,
+                read_source: str = "llm") -> dict:
+    by_strategy: Dict[str, dict] = {}
+    for strategy in strategies:
+        trades = run_backtest(symbol, macro, micro, [strategy], read_fn, decisions=decisions)
+        by_strategy[getattr(strategy, "id", "?")] = {
+            "strategy_version": getattr(strategy, "version", ""),
+            **summarize(trades),
+            "trades": [_trade_row(t) for t in trades if t.order is not None],
+        }
+    combined = run_backtest(symbol, macro, micro, strategies, read_fn, decisions=decisions)
+    return {
+        "symbol": symbol,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "read_source": read_source,
+        "decisions": len(decisions),
+        "by_strategy": by_strategy,
+        "combined": summarize(combined),
+    }
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    parser = argparse.ArgumentParser(description="按策略/版本汇总回测结果（Audit）")
+    parser.add_argument("symbol", help="如 XAUT")
+    parser.add_argument("--strategies", required=True, help="逗号分隔")
+    parser.add_argument("--days", type=int, default=30)
+    parser.add_argument("--all", action="store_true", help="用冻结窗口（累积）")
+    parser.add_argument("--stub", action="store_true", help="用 stub read（否则用缓存的 LLM reads）")
+    args = parser.parse_args(argv)
+
+    sys_cfg = load_system_config()
+    dcfg = load_distill_config()
+    names = [n.strip() for n in args.strategies.split(",") if n.strip()]
+    symbol, macro, micro = fetch_history(args.symbol, cfg=sys_cfg,
+                                         days=None if args.all else args.days, refresh=False)
+    decisions = load_or_build(symbol, sys_cfg, macro, micro, step=4, warmup=900, distill_cfg=dcfg)
+    strategies = load_strategies(names)
+
+    if args.stub:
+        read_fn, read_source = stub_read, "stub"
+    else:
+        reads = load_reads(symbol, sys_cfg, decisions)
+        covered = [dp for dp in decisions if dp.timestamp in reads]
+        if len(covered) < len(decisions):
+            print(f"warning: reads {len(covered)}/{len(decisions)} — using covered decisions only")
+        decisions = covered
+        read_fn, read_source = (lambda f: reads[f.micro["last"]["open_time"]]), "llm"
+
+    report = build_audit(symbol, macro, micro, decisions, strategies, read_fn, read_source)
+
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    base = symbol_root(symbol, sys_cfg) / "audit" / run_id
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "audit.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+
+    print(f"decisions={report['decisions']} read={read_source}")
+    for name, bucket in report["by_strategy"].items():
+        print(f"  {name:<14} v={bucket['strategy_version']} orders={bucket['orders']} "
+              f"fills={bucket['fills']} win={bucket['win_rate']} totalR={bucket['total_r']}")
+    print(f"  combined       orders={report['combined']['orders']} fills={report['combined']['fills']} "
+          f"totalR={report['combined']['total_r']}")
+    print(f"archive: {base}")
+
+
+if __name__ == "__main__":
+    main()
