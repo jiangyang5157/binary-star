@@ -132,8 +132,9 @@ def _timeframe_features(candles: List[Candle], ind_cfg: dict,
 
 
 def _digest_derived(raw: RawMarketData) -> Dict[str, Any]:
-    def last(lst: List[Any]) -> Any:
-        return lst[-1] if lst else None
+    """衍生数据摘要（只留标量，JSON 安全；兼容 dataclass 与落盘 dict）。"""
+    def last_value(lst: List[Any], key: str) -> Any:
+        return _get(lst[-1], key) if lst else None
 
     oi, ls, fr, liq = raw.open_interest, raw.long_short_ratio, raw.funding_rate, raw.liquidations
     oi_delta = None
@@ -143,9 +144,9 @@ def _digest_derived(raw: RawMarketData) -> Dict[str, Any]:
             oi_delta = (cur - prev) / prev * 100
 
     return {
-        "open_interest": {"count": len(oi), "last": last(oi), "delta_pct": oi_delta},
-        "long_short_ratio": {"count": len(ls), "last": last(ls)},
-        "funding_rate": {"count": len(fr), "last": last(fr)},
+        "open_interest": {"count": len(oi), "last": last_value(oi, "open_interest"), "delta_pct": oi_delta},
+        "long_short_ratio": {"count": len(ls), "last": last_value(ls, "long_short_ratio")},
+        "funding_rate": {"count": len(fr), "last": last_value(fr, "funding_rate")},
         "liquidations": {"count": len(liq)},
     }
 
@@ -161,8 +162,7 @@ def regime_booleans(macro: Dict[str, Any], micro: Dict[str, Any],
     vol_part = mi.get("volume_participation_ratio")
     cvd = mii.get("cvd_intensity_ratio") or 0.0
 
-    ls_last = (derived.get("long_short_ratio") or {}).get("last")
-    ls = _get(ls_last, "long_short_ratio")
+    ls = (derived.get("long_short_ratio") or {}).get("last")
     oi_delta = (derived.get("open_interest") or {}).get("delta_pct")
 
     return {

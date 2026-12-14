@@ -291,7 +291,8 @@ class Strategy(Protocol):
 - Step 5 的"最优"是否升级为复合分（RR + 其它）；
 - sniper 新 gate 的具体阈值；
 - audit/进化 的 strategy_id 归因 schema；
-- dashboard 的适配方案。
+- dashboard 的适配方案；
+- `config/symbol_config.yaml` → `config/symbols/<SYMBOL>.yaml`（M7，批准，暂缓）。
 
 ---
 

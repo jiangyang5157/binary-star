@@ -19,6 +19,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+try:  # 与其它 CLI 一致：自动加载 .env（无 dotenv 时静默跳过）
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:  # pragma: no cover
+    pass
+
 from src.pipeline.arbitrate import arbitrate
 from src.pipeline.chart import render_snapshots
 from src.pipeline.data import collect, load_raw, load_system_config, persist, symbol_root
