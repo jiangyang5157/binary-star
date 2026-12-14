@@ -292,7 +292,7 @@
     if (!box) return;
     var list = (gateState && gateState.symbols) || [];
     if (!list.length) {
-      box.innerHTML = '<div class="empty">暂无脉冲数据 — sniper 未运行或尚未产生脉冲。</div>';
+      box.innerHTML = '<div class="empty">暂无决策数据 — loop 未运行或尚未产生决策。</div>';
       return;
     }
     box.innerHTML = list.map(gateCardHtml).join("");
@@ -360,7 +360,7 @@
   var STRATEGIES = ["vp_structure", "value_fade"];
   var controlStrategies = STRATEGIES.slice();
   try {
-    var savedStr = JSON.parse(sessionStorage.getItem("v2-sniper-strategies") || "null");
+    var savedStr = JSON.parse(sessionStorage.getItem("v2-loop-strategies") || "null");
     if (Array.isArray(savedStr) && savedStr.length) controlStrategies = savedStr;
   } catch (e) { /* ignore */ }
 
@@ -376,7 +376,7 @@
     var configured = (healthState && healthState.supported_symbols) || [];
     if (!configured.length) return '<span class="small muted">—</span>';
     var saved = null;
-    try { saved = JSON.parse(sessionStorage.getItem("v2-sniper-symbols") || "null"); } catch (e) { /* ignore */ }
+    try { saved = JSON.parse(sessionStorage.getItem("v2-loop-symbols") || "null"); } catch (e) { /* ignore */ }
     if (!Array.isArray(saved) || !saved.length) saved = configured.slice();
     return configured.map(function (sym) {
       var checked = saved.indexOf(sym) !== -1 ? " checked" : "";
@@ -415,7 +415,7 @@
   }
 
   function setButtonsDisabled(disabled) {
-    ["sniper-start", "sniper-stop"].forEach(function (id) {
+    ["loop-start", "loop-stop"].forEach(function (id) {
       var btn = document.getElementById(id);
       if (btn) btn.disabled = disabled;
     });
@@ -495,11 +495,11 @@
             '<span class="ctl-hint">every ' + interval + "m</span>" +
           "</div>" +
           '<span class="spacer"></span>' +
-          '<button class="btn danger" id="sniper-stop">⏹ Stop</button>' +
+          '<button class="btn danger" id="loop-stop">⏹ Stop</button>' +
         "</div>" +
         '<div class="notice" id="ctl-notice" style="display:none"></div>';
-      var stopBtn = document.getElementById("sniper-stop");
-      if (stopBtn) stopBtn.onclick = stopSniper;
+      var stopBtn = document.getElementById("loop-stop");
+      if (stopBtn) stopBtn.onclick = stopLoop;
       setNotice(notice);
       setButtonsDisabled(busy);
       return;
@@ -527,7 +527,7 @@
         '<div class="field tight" style="min-width:110px"><span class="lbl">Cap USDT</span>' +
           '<input class="input" id="ctl-cap" value="' + esc(controlCap) + '"></div>' +
         '<div class="field tight"><span class="lbl">&nbsp;</span>' +
-          '<button class="btn primary" id="sniper-start">▶ Start sniper</button></div>' +
+          '<button class="btn primary" id="loop-start">▶ Start loop</button></div>' +
       "</div>" +
       '<div class="notice" id="ctl-notice" style="display:none"></div>';
 
@@ -540,7 +540,7 @@
       };
     });
 
-    var startBtn = document.getElementById("sniper-start");
+    var startBtn = document.getElementById("loop-start");
     if (startBtn) {
       startBtn.onclick = function () {
         controlRisk = (document.getElementById("ctl-risk").value || "").trim();
@@ -557,20 +557,20 @@
         var cap = controlCap ? parseFloat(controlCap) : null;
         if (!symbols) { setNotice("请至少选择一个交易对。"); return; }
         if (!controlStrategies.length) { setNotice("请至少选择一个策略。"); return; }
-        sessionStorage.setItem("v2-sniper-strategies", JSON.stringify(controlStrategies));
+        sessionStorage.setItem("v2-loop-strategies", JSON.stringify(controlStrategies));
         if (!isFinite(riskPct) || riskPct <= 0 || riskPct > 100) {
           setNotice("风险 % 必须在 0–100 之间。");
           return;
         }
-        sessionStorage.setItem("v2-sniper-symbols", JSON.stringify(symbols.split(",")));
-        startSniper(symbols, controlMode === "trade", riskPct / 100, cap);
+        sessionStorage.setItem("v2-loop-symbols", JSON.stringify(symbols.split(",")));
+        startLoop(symbols, controlMode === "trade", riskPct / 100, cap);
       };
     }
     setNotice(notice);
     setButtonsDisabled(busy);
   }
 
-  function startSniper(symbols, trade, risk, cap) {
+  function startLoop(symbols, trade, risk, cap) {
     var modeLabel = trade ? "TRADE（真实下单）" : "OBSERVE（只观察，不产生订单）";
     var lines = ["启动 Live loop？", "符号: " + symbols,
                  "策略: " + controlStrategies.join(", "), "模式: " + modeLabel];
@@ -603,9 +603,9 @@
     });
   }
 
-  function stopSniper() {
+  function stopLoop() {
     if (!window.confirm(
-      "停止 sniper？\n\n" +
+      "停止 loop？\n\n" +
       "Guardian 会随 daemon 一起停止：持仓仅由交易所上已有的 OCO（TP/SL）保护，" +
       "不再有 breakeven / trailing / 自动重挂。"
     )) return;
