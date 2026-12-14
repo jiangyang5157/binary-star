@@ -26,6 +26,7 @@ from src.dashboard.api.sniper_run import router as sniper_run_router
 from src.dashboard.api.backtest import router as backtest_router
 from src.dashboard.api.tools import router as tools_router
 from src.dashboard.api.v2 import router as v2_router
+from src.dashboard.api.v3 import router as v3_router
 
 app = FastAPI(title="BinaryStar Dashboard", version="2.0")
 
@@ -233,6 +234,7 @@ app.include_router(sniper_run_router)
 app.include_router(backtest_router)
 app.include_router(tools_router)
 app.include_router(v2_router)
+app.include_router(v3_router)
 
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -292,6 +294,11 @@ def tools_view():
 @app.get("/run", response_class=HTMLResponse, summary="Run", tags=["Pages"])
 def run_view():
     return render_template("run.html")
+
+
+@app.get("/v3", response_class=HTMLResponse, summary="v3 pipeline view", tags=["Pages"])
+def v3_view():
+    return render_template("v3.html")
 
 
 def main():

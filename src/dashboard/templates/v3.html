@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BinaryStar v3</title>
+  <link rel="stylesheet" href="/static/v3.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">BinaryStar <span class="tag">v3</span></div>
+    <select id="symbol"></select>
+    <button id="run-btn">Run once (dry-run)</button>
+    <span id="status" class="muted"></span>
+  </header>
+
+  <main class="flow">
+    <section class="card" id="market">
+      <h2>① Market</h2>
+      <div id="market-price" class="muted">—</div>
+      <div id="market-shots" class="shots"></div>
+    </section>
+
+    <section class="card" id="read">
+      <h2>② LLM Read</h2>
+      <div id="read-badges"></div>
+      <p id="read-reasoning" class="muted">—</p>
+    </section>
+
+    <section class="card" id="strategies">
+      <h2>③ Strategies</h2>
+      <div id="strategies-list" class="muted">—</div>
+    </section>
+
+    <section class="card" id="chosen">
+      <h2>④ Arbitration</h2>
+      <div id="chosen-body" class="muted">—</div>
+    </section>
+
+    <section class="card" id="execution">
+      <h2>⑤ Execution</h2>
+      <div id="execution-body" class="muted">—</div>
+    </section>
+
+    <section class="card" id="evidence">
+      <h2>⑥ Evidence</h2>
+      <div id="evidence-body" class="muted">—</div>
+    </section>
+
+    <section class="card" id="config">
+      <h2>Config</h2>
+      <div id="config-body" class="muted">—</div>
+    </section>
+  </main>
+
+  <script src="/static/v3.js"></script>
+</body>
+</html>
