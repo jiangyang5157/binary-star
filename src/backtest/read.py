@@ -9,7 +9,6 @@ def stub_read(features: FeaturePack) -> MarketRead:
     """用 regime 布尔 + 指标做确定性代理读盘（便宜、可回放几千根）。"""
     regime = features.regime or {}
     macro_ind = (features.macro or {}).get("indicators") or {}
-    micro_ind = (features.micro or {}).get("indicators") or {}
     macro_struct = (features.macro or {}).get("structure") or {}
     price = float(((features.micro or {}).get("last") or {}).get("close") or 0.0)
     poc = float(macro_struct.get("poc") or price)

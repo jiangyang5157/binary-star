@@ -356,8 +356,8 @@ class BinanceMarginClient:
         SHORT (net_qty < 0): SELL opens, BUY closes → FIFO deduplicates sells.
         Returns 0.0 if insufficient trade history to cover |net_qty|.
         """
-        abs_qty = abs(net_qty)
         is_long = net_qty > 0
+        abs_qty = abs(net_qty)
         open_side = "BUY" if is_long else "SELL"
         close_side = "SELL" if is_long else "BUY"
 
@@ -426,7 +426,6 @@ class BinanceMarginClient:
         # Net qty changed — fetch trade history and recompute
         all_trades = []
         from_id = None
-        abs_qty = abs(net_qty)
 
         while True:
             kwargs = {'symbol': symbol, 'limit': 500}

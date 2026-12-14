@@ -5,7 +5,7 @@ import logging
 from typing import Any
 
 from src.infrastructure.ai_client import (
-    AIResponse, ToolCall, UsageMetadata, VisualPart, VisualMode,
+    AIResponse, ToolCall, UsageMetadata, VisualPart,
 )
 
 logger = logging.getLogger(__name__)

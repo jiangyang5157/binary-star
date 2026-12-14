@@ -1,6 +1,4 @@
 """新执行器：数量计算 + 限价 OTOCO + 市价进场（假 client）。"""
-from types import SimpleNamespace
-
 from src.execution.executor import Executor, ExecutorConfig, buffered_sl, entry_side, target_qty
 from src.strategies.base import Action, OrderPlan, LONG, SHORT
 

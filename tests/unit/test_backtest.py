@@ -7,7 +7,7 @@ from src.backtest.simulator import simulate_order
 from src.pipeline.data import Candle
 from src.pipeline.distill import FeaturePack
 from src.pipeline.read import MarketRead
-from src.strategies.base import LONG, SHORT, Action, OrderPlan
+from src.strategies.base import LONG, Action, OrderPlan
 
 
 def _bar(open_, high, low, close, t=0):

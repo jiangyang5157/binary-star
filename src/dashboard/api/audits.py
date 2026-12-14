@@ -1,12 +1,9 @@
 """API endpoints for audit data and performance metrics."""
 import json
-import logging
-import concurrent.futures
 from pathlib import Path
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter
 
-from src.dashboard.api._utils import _resolve_data_root, _extract_version
 
 router = APIRouter(prefix="/api")
 

@@ -33,7 +33,7 @@ from src.pipeline.data import load_system_config, symbol_root
 from src.pipeline.distill import load_distill_config
 from src.pipeline.read import MarketRead
 from src.execution.exit_policy import ExitPolicyConfig, load_exit_policy
-from src.strategies.base import load_strategy_config, strategy_hash
+from src.strategies.base import strategy_hash
 from src.utils.path_utils import resolve_project_root
 
 DEFAULT_GRID = {

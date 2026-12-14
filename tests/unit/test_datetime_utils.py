@@ -1,5 +1,3 @@
-import pytest
-from datetime import datetime, timezone
 
 from src.utils.datetime_utils import format_timestamp_for_filename, parse_iso_to_utc
 

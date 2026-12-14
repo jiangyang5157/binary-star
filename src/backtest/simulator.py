@@ -114,10 +114,8 @@ def _simulate_managed(order: OrderPlan, entry: float, fill_idx: int, bars: List[
     state = ExitState(direction=order.direction, entry=entry, risk=risk,
                       sl=order.sl, tp=order.tp, best=entry, worst=entry)
     last_close = None
-    last_idx = fill_idx
     for j in range(fill_idx, min(len(bars), fill_idx + max_bars)):
         bar = bars[j]
-        last_idx = j
         res = step(state, bar, policy, fee)
         if res.exited:
             state.realized_price_pnl += (

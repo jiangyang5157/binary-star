@@ -1,7 +1,6 @@
 # tests/unit/test_visual_context_summarizer.py
 import pandas as pd
 import numpy as np
-import pytest
 import re
 from src.analyzer.visual_context_summarizer import VisualContextSummarizer
 

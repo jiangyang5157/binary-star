@@ -262,7 +262,6 @@ class ChartVisualRenderer:
 
                     # Hardening: Distinguish Price from Volume to prevent scale confusion
                     # Aesthetic: Inherit tick color for panel labels to maintain structural consistency
-                    tick_label_color = ax.yaxis.get_ticklabels()[0].get_color() if ax.yaxis.get_ticklabels() else self.config.vah_val_color
                     
                     if i == 0:
                         ax.set_ylabel('')

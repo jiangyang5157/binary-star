@@ -6,6 +6,7 @@ so the quantity shown is the quantity the bot would actually size.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -46,7 +47,6 @@ def _resolve_symbol_params(raw: str | None) -> tuple[str | None, int, float, boo
     if not raw or not raw.strip():
         return None, _DISPLAY_PRECISION, 0.0, False
 
-    from pathlib import Path
     from src.pipeline.symbol_config import load_symbol_config, symbol_config_path
     from src.utils.symbol_utils import resolve_symbol
 
@@ -65,7 +65,6 @@ def _resolve_symbol_params(raw: str | None) -> tuple[str | None, int, float, boo
 @router.post("/qty")
 def calculate_qty(req: QtyRequest) -> dict[str, Any]:
     """Risk-based position size (entry, stop, optional target, risk amount)."""
-    from pathlib import Path
     import yaml
     from src.utils.math_utils import effective_entry_delta
     from src.utils.path_utils import resolve_project_root

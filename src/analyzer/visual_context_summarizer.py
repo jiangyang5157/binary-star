@@ -591,7 +591,6 @@ class VisualContextSummarizer:
                 gap_end = prices[min(j, len(prices) - 1)]
                 if gap_end - gap_start > 0:
                     seg_vols = volumes[i:min(j+1, len(volumes))]
-                    seg_mean = float(np.mean(seg_vols)) if seg_vols else 0
                     denom = max_vol * (j - i + 1) + 1e-9
                     score = 1.0 - (sum(seg_vols) / denom)
                     vacuums.append({"low": gap_start, "high": gap_end, "score": round(min(1.0, score), 2)})

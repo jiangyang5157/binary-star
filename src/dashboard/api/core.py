@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import subprocess
+import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,7 +18,6 @@ from typing import Any
 from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
 
-from src.dashboard.api._utils import _resolve_data_root
 
 router = APIRouter(prefix="/api", tags=["Dashboard"])
 
@@ -50,7 +51,6 @@ def _age_seconds(value: Any) -> int | None:
 
 def _storage_display_root() -> str:
     """相对 storage root（sidebar 展示用，如 storage/prod）。"""
-    import os
     import yaml
     from src.utils.path_utils import resolve_project_root
 
@@ -472,7 +472,6 @@ def events(
                     continue
                 read = dec.get("read") or {}
                 chosen = dec.get("chosen")
-                tots = {k: v.get("total_r") for k, v in (dec.get("actions") or {}).items()} if False else None
                 items.append({
                     "type": "decision",
                     "at": dec.get("generated_at"),

@@ -5,7 +5,6 @@ from src.infrastructure.ai_client import AIResponse, VisualMode
 from src.pipeline.data import Candle, RawMarketData, persist
 from src.pipeline.models import SnapshotBundle, TimeframeSnapshot
 import src.pipeline.run as runmod
-from src.pipeline.read import MarketRead
 
 DISTILL_CFG = {
     "structure": {

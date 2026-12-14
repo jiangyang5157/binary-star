@@ -8,7 +8,7 @@ from src.backtest.simulator import TradeResult, simulate_order
 from src.pipeline.arbitrate import arbitrate
 from src.backtest.features import DecisionPoint, build_decisions
 from src.pipeline.data import Candle, RawMarketData
-from src.pipeline.distill import FeaturePack, load_distill_config
+from src.pipeline.distill import load_distill_config
 from src.strategies.base import Action, MarketContext
 
 

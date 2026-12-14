@@ -21,8 +21,6 @@ DEFAULT_STRATEGIES = "vp_trend,vp_range"
 
 
 def _storage_root() -> Path:
-    root = es = None
-    import os
     import yaml
     project = Path(resolve_project_root())
     sys_yaml = project / "config" / "system.yaml"
