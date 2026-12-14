@@ -159,8 +159,8 @@ def test_live_decide_hold_carries_strategy_reasons(monkeypatch):
         "chosen": None, "run_id": "20261214_000000",
         "actions": [_A("vp_trend", "order failed self-validation"),
                     _A("vp_range", "macro not RANGE")]})
-    r = LiveRunner("XAUTUSDT", ["vp_trend", "vp_range"], {"data": {"root": "data/prod"}},
-                   dry_run=True, data_root="data/prod")
+    r = LiveRunner("XAUTUSDT", ["vp_trend", "vp_range"], {"data": {"root": "data"}},
+                   dry_run=True, data_root="data")
     a = r._decide()
     assert a.is_hold
     assert "vp_trend: order failed self-validation" in a.meta["reason"]

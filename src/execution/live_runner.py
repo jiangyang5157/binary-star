@@ -3,7 +3,7 @@
 - dry_run=True（默认）：NullClient + 模拟成交，不碰交易所；
 - dry_run=False：构造 MarginOrderExecutor（cap/risk 注入）真实下单；
   新 loop 的 ExitPolicy 通过 GuardianExitAdapter 管理仓位。
-状态落盘：data/prod/<SYMBOL>/loop_state.json
+状态落盘：data/<SYMBOL>/loop_state.json
 """
 from __future__ import annotations
 
@@ -150,7 +150,7 @@ class LiveRunner:
         self._persist(last_price, running=False)
 
     def _log_trade(self, record: dict) -> None:
-        """把平仓交易追加到 data/prod/<SYMBOL>/trades.jsonl（live 日志）。"""
+        """把平仓交易追加到 data/<SYMBOL>/trades.jsonl（live 日志）。"""
         path = _storage_root() / self.symbol / "trades.jsonl"
         try:
             path.parent.mkdir(parents=True, exist_ok=True)

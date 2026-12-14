@@ -54,7 +54,7 @@ python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 ### Dashboard Live Loop（推荐）
 `http://127.0.0.1:8090/`（= `/live`）→ "Live Loop" 面板：
 - 输入 cap（默认 100 USDT）/ risk（默认 1 USDT），勾选 dry-run；
-- Start/Stop；状态落盘 `data/prod/<SYMBOL>/loop_state.json`；
+- Start/Stop；状态落盘 `data/<SYMBOL>/loop_state.json`；
 - Gate 默认每 15m（新蜡烛收盘）决策；持仓管理每 tick 都跑 ExitPolicy。
 
 **live 下单**（取消 dry-run）走 `MarginOrderExecutor(manual_balance_usdt=cap, risk_per_trade_override=risk)`。
@@ -62,7 +62,7 @@ python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 
 ## 7. 关键约定
 
-- **窗口冻结**：`data/prod/<SYMBOL>/reads/_window.json` 固定回测起点，别删/改；
+- **窗口冻结**：`data/<SYMBOL>/reads/_window.json` 固定回测起点，别删/改；
 - **exit 参数**：改 `config/execution.yaml → exit_policy.symbols`（按标的覆盖），不要改默认值；
 - **进化**：`evolve` 默认只提议不写回；确认 holdout 通过后再 `--apply`；
 - **实盘**：新 loop 目前 dry-run；接真实 executor 前必须先 testnet/paper 验证。

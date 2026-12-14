@@ -1,6 +1,6 @@
 """Dashboard pipeline API — overview / history / snapshots / run-once.
 
-Data source: data/prod/<SYMBOL>/{runs,audit,evolution}/. Read-only except
+Data source: data/<SYMBOL>/{runs,audit,evolution}/. Read-only except
 `POST /api/run/{symbol}`, which triggers one dry-run pipeline (no execution).
 """
 from __future__ import annotations

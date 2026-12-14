@@ -9,7 +9,7 @@ router = APIRouter(prefix="/api")
 
 
 def _new_audit_latest(symbol: str) -> dict | None:
-    """读 data/prod/<SYMBOL>/audit/<latest>/audit.json。"""
+    """读 data/<SYMBOL>/audit/<latest>/audit.json。"""
     from src.utils.path_utils import data_root
 
     base = data_root() / symbol.upper() / "audit"
@@ -98,7 +98,7 @@ def _new_audit_trades(symbols: list[str], strategy: str | None) -> list[dict]:
 
 
 def _live_trade_rows(symbols: list[str], strategy: str | None) -> list[dict]:
-    """读 data/prod/<SYMBOL>/trades.jsonl（live 交易日志）。"""
+    """读 data/<SYMBOL>/trades.jsonl（live 交易日志）。"""
     from src.utils.path_utils import data_root
 
     storage = data_root()

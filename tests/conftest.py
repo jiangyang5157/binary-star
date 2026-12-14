@@ -1,4 +1,4 @@
-"""测试隔离：run_log 一律写临时目录，不污染 data/prod/logs/app.jsonl。"""
+"""测试隔离：run_log 一律写临时目录，不污染 data/logs/app.jsonl。"""
 import pytest
 
 from src.utils import run_log

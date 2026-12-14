@@ -46,7 +46,7 @@ def setup_project_path() -> str:
 
 
 def data_root() -> Path:
-    """数据根（绝对路径）：BINARY_STAR_DATA_ROOT > system.yaml data.root > data/prod。"""
+    """数据根（绝对路径）：BINARY_STAR_DATA_ROOT > system.yaml data.root > data。"""
     import os
 
     import yaml
@@ -56,9 +56,9 @@ def data_root() -> Path:
     if not rel:
         try:
             cfg = yaml.safe_load((root / "config" / "system.yaml").read_text(encoding="utf-8")) or {}
-            rel = (cfg.get("data") or {}).get("root") or "data/prod"
+            rel = (cfg.get("data") or {}).get("root") or "data"
         except Exception:
-            rel = "data/prod"
+            rel = "data"
     path = Path(rel)
     return path if path.is_absolute() else root / path
 

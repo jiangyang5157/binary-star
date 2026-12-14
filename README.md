@@ -35,7 +35,7 @@ Commands (data, decisions, audit/evolve/sweep, live loop, dashboard) are in
 - `src/execution/` — exit policy, executor, loop, gate, live runner
 - `src/backtest/` — history, features, simulator, runner, llm_compare, audit, evolve, sweep
 - `src/dashboard/` — FastAPI dashboard (the old UI shell, fed by the new API)
-- `data/prod/<SYMBOL>/` — `history/` `reads/` `runs/` `audit/` `evolution/` `backtest/`
+- `data/<SYMBOL>/` — 数据根（布局随新数据架构重做中）
 
 ## Docs
 

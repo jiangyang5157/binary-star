@@ -77,7 +77,7 @@ def test_system_config_loads(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "resolve_project_root", lambda: str(tmp_path))
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "system.yaml").write_text(
-        "data:\n  root: data/prod\n  timeframes:\n    macro: {interval: 1h, limit: 336}\n    micro: {interval: 15m, limit: 192}\n",
+        "data:\n  root: data\n  timeframes:\n    macro: {interval: 1h, limit: 336}\n    micro: {interval: 15m, limit: 192}\n",
         encoding="utf-8",
     )
     cfg = load_system_config()
@@ -97,3 +97,13 @@ def test_binance_client_accepts_network_config():
     client = BinanceFuturesClient(network_config={"api_timeout_seconds": 12, "retry_count": 5})
     assert client.timeout == 12
     assert client.retry_count == 5
+
+
+def test_data_root_is_data(monkeypatch):
+    """数据根统一为 data/（system.yaml → data.root；env 可覆盖）。"""
+    from pathlib import Path
+    from src.utils.path_utils import data_root, data_root_rel, resolve_project_root
+
+    monkeypatch.delenv("BINARY_STAR_DATA_ROOT", raising=False)
+    assert data_root_rel() == "data"
+    assert data_root() == Path(resolve_project_root()) / "data"

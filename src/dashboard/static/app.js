@@ -53,7 +53,7 @@
   /* ── Shell (sidebar env/version) ────────────────────── */
   function renderShell(health) {
     var env = document.getElementById("app-env");
-    if (env) env.textContent = (health && health.data_root) || "data/prod";
+    if (env) env.textContent = (health && health.data_root) || "data";
     var version = document.getElementById("app-version");
     if (version) version.textContent = "v" + ((health && health.version) || "—");
   }

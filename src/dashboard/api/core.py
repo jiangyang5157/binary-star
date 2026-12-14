@@ -110,7 +110,7 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
 @router.get("/logs")
 def logs(component: str = Query(""), symbol: str = Query(""),
          limit: int = Query(200, ge=1, le=2000)) -> dict[str, Any]:
-    """运行日志（data/prod/logs/app.jsonl 的 tail，新的在前）+ 健康摘要。"""
+    """运行日志（data/logs/app.jsonl 的 tail，新的在前）+ 健康摘要。"""
     from src.execution.live_runner import get_runners
     from src.utils.run_log import COMPONENTS, log_summary, read_logs
 

@@ -295,7 +295,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--interval", type=float, default=0.0, help="tick 间隔秒")
     parser.add_argument("--interval-minutes", type=float, default=15.0,
                         help="决策间隔分钟（默认 15m = 微周期）")
-    parser.add_argument("--data-root", default="data/prod")
+    parser.add_argument("--data-root", default="data")
     args = parser.parse_args(argv)
 
     sys_cfg = load_system_config()

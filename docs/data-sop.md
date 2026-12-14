@@ -1,6 +1,6 @@
 # Storage 数据 SOP（历史数据 + LLM reads 的添加与维护）
 
-> 适用对象：`data/prod/<SYMBOL>/` 下的回测/策略数据集。
+> 适用对象：`data/<SYMBOL>/` 下的回测/策略数据集。
 > **核心原则**：durable 数据只在**尾部追加**，且回测窗口起点被冻结在
 > `reads/_window.json`，所以**追加新数据只会新增决策点，不会让已有 reads 失联**。
 > live 和 backtest 是同一个动作（run against ts）：live 的 read 也写进 `reads/`，

@@ -166,20 +166,6 @@ def test_health_includes_supported_symbols():
     assert all(isinstance(s, str) for s in symbols)
 
 
-def test_decision_detail_falls_back_to_audit_snapshot():
-    """When the session file was pruned, the audit snapshot still renders."""
-    from pathlib import Path
-
-    audits = sorted(Path("data/prod/audits").glob("*.json"))
-    if not audits:
-        import pytest
-        pytest.skip("no local audit data")
-    resp = _client().get(f"/api/decisions/{audits[0].name}")
-    assert resp.status_code == 200
-    assert resp.json()["source"] == "audit"
-    assert resp.json()["trace"]
-
-
 def test_health_active_session_is_null_when_idle(tmp_path):
     import json
 

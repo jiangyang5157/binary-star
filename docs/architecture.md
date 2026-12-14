@@ -463,3 +463,4 @@ dashboard 全页适配（旧 UI + 新 API）、`config/symbols/<SYMBOL>.yaml`、
 | 2026-12-14 | BT-sweep | `sweep --exit-grid`：XAUT 宽 trailing（breakeven1.5/trail3.0）最优、BTC 默认最优；`evolve --exit-grid` holdout 验证 XAUT 采纳、BTC 拒绝 |
 | 2026-12-14 | EXEC | C1 `guardian_adapter.py`（ExitPolicy→executor 操作映射）+ C2 `execution/loop.py`（IDLE/PENDING/OPEN，dry-run 默认，live 接线）+ `execution/gate.py`（15m 蜡烛收盘决策，零 LLM） |
 | 2026-12-14 | DOC | `docs/data-sop.md` + `docs/operations.md` + 本文件收尾 |
+| 2026-12-15 | DATA | 旧 `data/prod` 数据集删除、数据架构从头设计：分层产物 `history / feature / read / decision / audit / patch`（+ live 执行、logs），live=backtest 统一为 one-off，输入寻址 key；数据根改为 **`data/`**（`system.yaml → data.root`，env `BINARY_STAR_DATA_ROOT` 可覆盖）；`data/` 加入 `.gitignore` |

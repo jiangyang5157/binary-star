@@ -42,7 +42,7 @@ global.EventSource = undefined;
 const health = {
   daemon: { running: true, symbols: ["XAUTUSDT"], uptime_seconds: 60, pid: 1, risk_per_trade: 0.01 },
   pulse: { age_seconds: 10, interval_minutes: 2 },
-  data_root: "data/prod", version: "26.12.12", supported_symbols: ["XAUTUSDT"],
+  data_root: "data", version: "26.12.12", supported_symbols: ["XAUTUSDT"],
 };
 const gate = {
   all_sources: ["flow"],
@@ -127,7 +127,7 @@ global.setInterval = () => 0;
 global.EventSource = undefined;
 
 const health = { daemon: { running: true, symbols: ["XAUTUSDT"], uptime_seconds: 60, pid: 1, risk_per_trade: 0.01 },
-  pulse: { age_seconds: 10, interval_minutes: 2 }, data_root: "data/prod", version: "26.12.12",
+  pulse: { age_seconds: 10, interval_minutes: 2 }, data_root: "data", version: "26.12.12",
   supported_symbols: ["XAUTUSDT"] };
 const gate = { symbols: [{
   symbol: "XAUTUSDT", price: 3709, macro: "TREND_DOWN", micro: "SHORT_LIMIT", confidence: "medium",
@@ -231,7 +231,7 @@ const logsData = {
   summary: {
     now, window_minutes: 60,
     last: {
-      server: { ts: now, version: "26.12.12", commit: "0ee12d33", port: 8091, data_root: "data/prod" },
+      server: { ts: now, version: "26.12.12", commit: "0ee12d33", port: 8091, data_root: "data" },
       live: { ts: now, event: "hold", symbol: "XAUTUSDT" },
       llm: { ts: now, event: "call", symbol: "XAUTUSDT" },
       job: { ts: now, kind: "audit", event: "done", symbol: "XAUTUSDT", returncode: 0, elapsed_ms: 1200 },
