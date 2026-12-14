@@ -30,7 +30,7 @@
 | `global_config.yaml` | **系统/基础设施 + sniper 检测层** | `trade_management`、`network`、`llm`、`binary_star`、`sniper`、`guardian`、`sandbox` |
 | `strategy_config.yaml` | **策略/决策层** | `strategy_intent`、`analysis_window`、`topography_parameters`、`regime_parameters`、`risk_management`、`temporal_parameters`、`audit_review` |
 | `symbol_config.yaml` | **每 symbol 的交易精度 + 覆盖** | `precision_*`、`min_order_qty`、`sl_slippage_buffer` + `overrides` |
-| `visual_config.yaml` | **图表渲染** | 颜色、DP、VP 平滑、趋势线、清算热力图 |
+| `visual.yaml` | **图表渲染** | 颜色、DP、VP 平滑、趋势线、清算热力图 |
 
 > 一句话心智模型：
 > - **global = "机器怎么跑"**（网络/LLM/sniper 探测与唤醒）
@@ -49,7 +49,7 @@ flowchart LR
     M --> R["deep_merge(combined, symbol.overrides)<br/>symbol 优先"]
     SY["symbol_config.yaml"] --> R
     R --> FINAL["最终解析配置"]
-    V["visual_config.yaml"] -.独立加载.-> CHART["ChartGenerator"]
+    V["visual.yaml"] -.独立加载.-> CHART["ChartGenerator"]
 ```
 
 关键函数（`src/utils/config_io.py` + `src/config/symbol_resolver.py`）：
@@ -110,7 +110,7 @@ flowchart LR
 | `sl_slippage_buffer` | 止损滑点缓冲 | `order_executor` |
 | `overrides.*` | 深合并到 global+strategy 之上 | `resolve_config` |
 
-### visual_config.yaml
+### visual.yaml
 
 | section | 干什么 | 消费者 |
 |---|---|---|
@@ -149,7 +149,7 @@ symbol_config.yaml 的注释里甚至写着"**对齐 sniper cvd_extreme_threshol
 | 探测器灵敏度（权重/衰减/探测器阈值） | `global_config.yaml` → `sniper.signal_stack`（weights/decay/thresholds）+ `probes`/`proximity` |
 | 冷却/cooldown | `global_config.yaml` → `sniper.signal_stack.cooldown` |
 | 某个 symbol 的特殊覆盖 | `symbol_config.yaml` → `<SYMBOL>.overrides` |
-| 图表外观 | `visual_config.yaml` |
+| 图表外观 | `visual.yaml` |
 
 ---
 

@@ -1,7 +1,7 @@
 """Step 2.5 — 快照渲染（市场信息的可视化，策略无关）。
 
 从 M1 的 K 线 + Step 2 蒸馏出的 VP 结构，用现有高价值绘图引擎
-(`ChartGenerator` + `VisualContextSummarizer` + `visual_config.yaml`) 生成：
+(`ChartGenerator` + `VisualContextSummarizer` + `visual.yaml`) 生成：
 - 每个周期一张 PNG（K 线 + VP + 清算热力图）；
 - 每个周期一份文本快照（给 LLM 的文本输入）。
 """
@@ -26,17 +26,17 @@ from src.utils.path_utils import resolve_project_root
 from src.utils.symbol_utils import resolve_symbol
 
 
-def load_visual_config(path: str = "config/visual_config.yaml") -> dict:
+def load_visual_config(path: str = "config/visual.yaml") -> dict:
     root = resolve_project_root()
     with open(os.path.join(root, path), encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
     if "chart" not in cfg or "volume_profile" not in cfg:
-        raise ValueError("visual_config.yaml 缺少 chart / volume_profile 段")
+        raise ValueError("visual.yaml 缺少 chart / volume_profile 段")
     return cfg
 
 
 def build_chart_generator(output_dir: str, vis: dict) -> ChartGenerator:
-    """用 visual_config.yaml 直接构造绘图引擎（不依赖旧的 MarketObserverConfig）。"""
+    """用 visual.yaml 直接构造绘图引擎（不依赖旧的 MarketObserverConfig）。"""
     chart = vis["chart"]
     layout = vis.get("chart_layout", {})
     vp = vis["volume_profile"]

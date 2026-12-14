@@ -23,7 +23,7 @@ import time
 from src.dashboard.api.audits import router as audits_router
 from src.dashboard.api.loop_control import router as loop_control_router
 from src.dashboard.api.tools import router as tools_router
-from src.dashboard.api.v2 import router as v2_router
+from src.dashboard.api.core import router as core_router
 from src.dashboard.api.v3 import router as v3_router
 
 app = FastAPI(title="BinaryStar Dashboard", version="2.0")
@@ -229,7 +229,7 @@ if html_dir.exists():
 app.include_router(audits_router)
 app.include_router(loop_control_router)
 app.include_router(tools_router)
-app.include_router(v2_router)
+app.include_router(core_router)
 app.include_router(v3_router)
 
 

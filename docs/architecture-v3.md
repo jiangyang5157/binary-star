@@ -50,7 +50,7 @@
 
 - 蒸馏数据 (`FeaturePack.structure`) 里**已经含 VP 值**（POC/VAH/VAL/HVN/LVN），snapshot 直接用这些值 + M1 K 线渲染，**不重算 VP**；
 - 它是"市场信息"的可视化呈现（给 LLM 看），不是新增数据依赖；
-- 复用现有高价值逻辑：`ChartGenerator` + `visual_config.yaml`（owner 在绘图上投入大量 style/计算，直接拿）。
+- 复用现有高价值逻辑：`ChartGenerator` + `visual.yaml`（owner 在绘图上投入大量 style/计算，直接拿）。
 
 ### Step 3：通用宏微观 LLM 观测与分析（策略无关）
 
@@ -427,7 +427,7 @@ client（`get_symbol_position` / OCO / 部分平仓）。旧 daemon 仍未被替
 
 ## 10. 设计原则（owner 增补）
 
-1. **复用高价值逻辑**：尤其 snapshot 图表（`ChartGenerator` + `visual_config.yaml`）、以及现有的指标/VP/CVD 等算法，提取有价值的，别重造。
+1. **复用高价值逻辑**：尤其 snapshot 图表（`ChartGenerator` + `visual.yaml`）、以及现有的指标/VP/CVD 等算法，提取有价值的，别重造。
 2. **不兼容旧架构**：代码、config 全部向前看，该重命名就重命名，追求 clean / well-designed。
 3. **策略插件要灵活**：独立专属实现 + 专属配置，接口该用就用（我来决断），未来会加多个策略。
 4. **audit/进化（后置，但要想清楚归因）**：如何对不同策略组合 + 不同版本号之间的逻辑做处理、进化报告的 impact 如何保证"只针对相关策略组"——等上游数据/接口敲定后专门分析一次。

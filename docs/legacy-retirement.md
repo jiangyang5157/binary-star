@@ -3,7 +3,7 @@
 > **✅ 已执行（2026-12-14）**：旧链路已删除（77 文件 / −18053 行）。
 > 回滚点：`git tag pre-legacy-cleanup`；回滚：`git checkout pre-legacy-cleanup`。
 > 保留的复用模块：`src/analyzer/{chart_generator,visual_context_summarizer,volume_profile}.py`、
-> `src/infrastructure/**`、`config/visual_config.yaml`。
+> `src/infrastructure/**`、`config/visual.yaml`。
 > 退役后：264 passed / 1 skipped；pipeline、audit、dashboard 端到端验证通过。
 >
 > 以下为当时（执行前）的计划与清单，保留作记录。
@@ -27,7 +27,7 @@
 | `src/analyzer/volume_profile.py` | VP 结构 | `src/pipeline/chart.py`、`src/pipeline/distill.py` |
 | `src/infrastructure/**` | Binance 客户端/模型 | 多处 |
 | `src/utils/**` | 工具 | 多处 |
-| `config/visual_config.yaml` | 图表视觉配置 | `src/pipeline/chart.py` |
+| `config/visual.yaml` | 图表视觉配置 | `src/pipeline/chart.py` |
 | **`src/agent/order_executor.py`** | **实盘执行器（MarginOrderExecutor）** | 旧 daemon；新链 live 注入 | 
 
 > 这 3 个 analyzer 模块只依赖 `src/utils` 与 `src/infrastructure`，无旧 analyzer 内部耦合。
