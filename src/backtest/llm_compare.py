@@ -27,8 +27,15 @@ READ_CACHE_DIR = "backtest_cache/llm_reads"
 
 
 def _features_key(features) -> str:
+    """只哈希稳定特征内容（排除 distilled_at 构建时间戳）。
+
+    这样特征缓存被删后重建，只要数据/窗口不变，read 缓存仍然命中；
+    之前把 distilled_at 算进去，导致每次重建都让全部 read 失联。
+    """
+    payload = asdict(features)
+    payload.pop("distilled_at", None)
     return hashlib.sha256(
-        json.dumps(asdict(features), sort_keys=True, ensure_ascii=False).encode()
+        json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()
     ).hexdigest()[:16]
 
 
