@@ -40,9 +40,12 @@
       var line = chosen
         ? esc(chosen.strategy_id + " " + chosen.direction + " " + (chosen.order || {}).kind)
         : "HOLD";
+      var rid = (it.res.body && it.res.body.run_id) || "";
       return '<div class="kv"><span>' + esc(it.symbol) + '</span><b>' +
         esc(read.macro || "—") + " / " + esc(read.micro || "—") + " → " + line + "</b>" +
-        '<code class="small muted">' + esc((it.res.body && it.res.body.run_id) || "") + "</code></div>";
+        '<code class="small muted">' + esc(rid) + "</code>" +
+        (rid ? ' <a class="btn sm" href="/decisions/' + encodeURIComponent(rid) + '">查看</a>' : "") +
+        "</div>";
     }).join("");
   }
 
