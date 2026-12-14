@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -18,6 +20,8 @@ from src.pipeline.data import load_raw, load_system_config
 from src.pipeline.distill import FeaturePack, distill, load_distill_config
 from src.pipeline.models import SnapshotBundle
 from src.utils.prompt_io import read_prompt_template
+
+log = logging.getLogger("MarketRead")
 from src.utils.path_utils import resolve_project_root
 from src.utils.symbol_utils import resolve_symbol
 
@@ -72,6 +76,21 @@ def build_prompt(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
     })
 
 
+def _extract_json(clean: str) -> Any:
+    """先整体解析；失败则从文本里抠出第一个 {...} 块再试（容忍前后说明文字）。"""
+    try:
+        return json.loads(clean)
+    except (json.JSONDecodeError, TypeError):
+        pass
+    match = re.search(r"\{.*\}", clean, re.S)
+    if match:
+        try:
+            return json.loads(match.group(0))
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return None
+
+
 def parse_read(text: str) -> MarketRead:
     """解析 LLM 文本为 MarketRead；非法/缺失一律保守回退。"""
     clean = (text or "").strip()
@@ -79,11 +98,12 @@ def parse_read(text: str) -> MarketRead:
         clean = clean.split("\n", 1)[-1]
         if clean.rstrip().endswith("```"):
             clean = clean.rstrip()[:-3]
-    try:
-        payload = json.loads(clean)
-    except (json.JSONDecodeError, TypeError):
+    payload = _extract_json(clean)
+    if payload is None:
+        log.warning("LLM read unparseable, conservative fallback | text=%r", clean[:500])
         return MarketRead("RANGE", "HOLD", "LLM 输出无法解析，保守回退", raw=None)
     if not isinstance(payload, dict):
+        log.warning("LLM read not a JSON object, conservative fallback | text=%r", clean[:500])
         return MarketRead("RANGE", "HOLD", "LLM 输出不是对象，保守回退", raw=None)
 
     macro = str(payload.get("macro", "")).strip().upper()

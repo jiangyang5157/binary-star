@@ -70,3 +70,23 @@ def test_build_prompt_fills_placeholders():
     assert "XAUTUSDT" in prompt
     assert "<<SYMBOL>>" not in prompt
     assert "macro panoroma text" in prompt
+
+
+def test_parse_read_tolerates_surrounding_text():
+    """LLM 偶尔在 JSON 前后加说明文字，不应触发保守回退。"""
+    from src.pipeline.read import parse_read
+
+    assert parse_read('{"macro":"TREND_UP","micro":"LONG_LIMIT"}').macro == "TREND_UP"
+    assert parse_read('```json\n{"macro":"RANGE","micro":"HOLD"}\n```').macro == "RANGE"
+    r = parse_read('Here is my analysis:\n{"macro":"TREND_DOWN","micro":"SHORT_MARKET"}')
+    assert r.macro == "TREND_DOWN" and r.micro == "SHORT_MARKET"
+    r = parse_read('{"macro":"RANGE","micro":"HOLD"} hope this helps')
+    assert r.macro == "RANGE" and r.micro == "HOLD"
+
+
+def test_parse_read_garbage_falls_back():
+    from src.pipeline.read import parse_read
+
+    r = parse_read("I cannot analyze this.")
+    assert r.macro == "RANGE" and r.micro == "HOLD"
+    assert "无法解析" in r.reasoning
