@@ -18,6 +18,7 @@ data:
     micro:
       interval: "15m"
       limit: 192                  # 48 小时
+  runs_keep: 500                  # runs/ 保留最近 N 次运行，超出自动清理
   derive:                         # 要采集并落盘的衍生数据
     liquidations: true
     open_interest: true
@@ -31,10 +32,6 @@ llm:
   model: "deepseek-chat"
   mode: "auto"                    # auto = 模型支持 vision 就给图 + 文本
 
-# 相对 data.root 的子目录
-paths:
-  klines: "klines"
-  derived: "derived"
-  snapshots: "snapshots"
-  distill: "distill"
-  decisions: "decisions"
+# 目录说明（固定结构，无需配置）：
+#   <SYMBOL>/cache/{klines,derived,distill}      最新一份（覆盖写）
+#   <SYMBOL>/runs/<run_id>/{features.json,decision.json,snapshots/}  历史归档

@@ -148,15 +148,24 @@ src/
 └── (旧的 sniper / agent / analyzer 逐步退役或迁移)
 ```
 
-### 4.3 数据落盘
+### 4.3 数据落盘（生产结构）
 
 ```
 data/<root>/<SYMBOL>/
-├── klines/                    # 标准化 K 线（1h / 15m）
-├── snapshots/                 # 图表 PNG + 文本快照
-├── distill/                   # 蒸馏特征包（json，Step2 产出）
-└── decisions/                 # 决策记录（含 strategy_id）
+├── cache/                           # 最新一份（覆盖写，供下一次 run 快速读取）
+│   ├── klines/{1h,15m}.json
+│   ├── derived/{open_interest,funding_rate,long_short_ratio,liquidations}.json
+│   ├── distill/features.json
+│   └── meta.json
+└── runs/                            # 每次运行归档（append-only，审计/进化/回放）
+    └── <run_id>/                    # run_id = UTC 运行时间 YYYYMMDD_HHMMSS
+        ├── features.json            # 本次策略输入（确定性回放）
+        ├── decision.json            # read + 各策略 action/reason + chosen + strategy_id
+        └── snapshots/<SYM>_<tf>_<run_id>.png
 ```
+
+- 快照/决策文件名统一用 **run_id**（不是 K 线时间），保证同一根 K 线内的多次运行不撞名；
+- `data.runs_keep` 控制 `runs/` 保留最近 N 次（默认 500），超出自动清理。
 
 ---
 
@@ -274,4 +283,5 @@ class Strategy(Protocol):
 | 2026-12-14 | M3 | `config/prompts/market_read.md` + `src/pipeline/read.py`（1 次 LLM → `{macro,micro,reasoning}`，严格枚举 + 保守回退；文本/多模态）+ 测试 |
 | 2026-12-14 | M4 | `src/strategies/base.py`（MarketContext/Action/OrderPlan/Strategy/加载器）+ 首个 `vp_structure` 策略（专属 config + 自校验）+ 测试；SnapshotBundle 拆到轻量 `models.py` |
 | 2026-12-14 | M5 | `src/pipeline/arbitrate.py`（方向过滤→丢 HOLD→RR 降序取第一）+ 第二个策略 `value_fade`（RANGE 价值区反向）+ 多策略集成测试 |
-| 2026-12-14 | M6a | `src/pipeline/run.py`（1→5 一条龙，`--collect` / `--no-llm` / `--json`）+ 集成测试；真实 XAUT 冒烟（Binance 公开数据 → 蒸馏 → 2 张快照 PNG → 策略 → 仲裁）通过 |
+| 2026-12-14 | M6a | `src/pipeline/run.py`（1→5 一条龙，`--collect` / `--no-llm` / `--json`）+ 集成测试；真实 XAUT 冒烟通过 |
+| 2026-12-14 | M6a' | 生产数据布局：`cache/`（最新）+ `runs/<run_id>/{features,decision,snapshots}`（归档，run_id 命名不撞名，`runs_keep` 保留）+ 真实 XAUT 冒烟验证 |

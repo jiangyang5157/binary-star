@@ -211,7 +211,7 @@ def distill(raw: RawMarketData, distill_cfg: Optional[dict] = None) -> FeaturePa
 
 def persist(pack: FeaturePack, cfg: dict) -> Path:
     root = resolve_project_root()
-    base = Path(root) / cfg["data"]["root"] / pack.symbol / cfg.get("paths", {}).get("distill", "distill")
+    base = Path(root) / cfg["data"]["root"] / pack.symbol / "cache" / "distill"
     base.mkdir(parents=True, exist_ok=True)
     (base / "features.json").write_text(
         json.dumps(asdict(pack), indent=2, default=str), encoding="utf-8")

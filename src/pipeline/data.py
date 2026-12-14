@@ -127,13 +127,16 @@ def collect(symbol: str, cfg: dict, client: Optional[Any] = None) -> RawMarketDa
     )
 
 
+def symbol_root(symbol: str, cfg: dict) -> Path:
+    """data/<root>/<SYMBOL>/ —— 该 symbol 的根目录。"""
+    return Path(resolve_project_root()) / cfg["data"]["root"] / symbol
+
+
 def persist(data: RawMarketData, cfg: dict) -> Path:
-    """把 RawMarketData 落盘到 data/<root>/<SYMBOL>/，返回该目录。"""
-    root = resolve_project_root()
-    base = Path(root) / cfg["data"]["root"] / data.symbol
-    paths = cfg.get("paths", {})
-    kdir = base / paths.get("klines", "klines")
-    ddir = base / paths.get("derived", "derived")
+    """把 RawMarketData 覆盖写到 cache/（最新一份），返回 cache 目录。"""
+    cache = symbol_root(data.symbol, cfg) / "cache"
+    kdir = cache / "klines"
+    ddir = cache / "derived"
     kdir.mkdir(parents=True, exist_ok=True)
     ddir.mkdir(parents=True, exist_ok=True)
 
@@ -147,27 +150,25 @@ def persist(data: RawMarketData, cfg: dict) -> Path:
         value = getattr(data, name)
         if value:
             _dump(value, ddir / f"{name}.json")
-    _dump({"symbol": data.symbol, "collected_at": data.collected_at}, base / "meta.json")
-    return base
+    _dump({"symbol": data.symbol, "collected_at": data.collected_at}, cache / "meta.json")
+    return cache
 
 
 def load_raw(symbol: str, cfg: dict) -> RawMarketData:
-    """读取 M1 落盘的数据（distill / backtest / replay 复用）。"""
-    root = resolve_project_root()
-    base = Path(root) / cfg["data"]["root"] / symbol
-    paths = cfg.get("paths", {})
+    """读取 cache/ 里最新一份数据（distill / backtest / replay 复用）。"""
+    cache = symbol_root(symbol, cfg) / "cache"
     tf = cfg["data"]["timeframes"]
 
     def _read(path: Path) -> Any:
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 
-    kdir = base / paths.get("klines", "klines")
-    ddir = base / paths.get("derived", "derived")
+    kdir = cache / "klines"
+    ddir = cache / "derived"
     macro = [Candle(**c) for c in _read(kdir / f"{tf['macro']['interval']}.json")]
     micro = [Candle(**c) for c in _read(kdir / f"{tf['micro']['interval']}.json")]
     derived = {name: _read(ddir / f"{name}.json") for name in
                ("liquidations", "open_interest", "long_short_ratio", "funding_rate")}
-    meta = _read(base / "meta.json")
+    meta = _read(cache / "meta.json")
     collected_at = meta.get("collected_at") if isinstance(meta, dict) else None
     return RawMarketData(
         symbol=symbol,

@@ -1,61 +1,123 @@
 """Step 1→5 一条龙：数据 → 蒸馏 → 快照 → LLM 读盘 → 策略 → 仲裁。
 
+结果落盘（生产结构）：
+  <SYMBOL>/cache/{klines,derived,distill}                最新一份（覆盖）
+  <SYMBOL>/runs/<run_id>/{features.json,decision.json,snapshots/}   历史归档
+
 用法：
   python -m src.pipeline.run XAUT --strategies vp_structure,value_fade
-  python -m src.pipeline.run XAUT --strategies vp_structure --collect   # 强制重新拉数据
-  python -m src.pipeline.run XAUT --strategies vp_structure --no-llm    # 无 key 冒烟（stub 读盘）
+  python -m src.pipeline.run XAUT --strategies vp_structure --collect
+  python -m src.pipeline.run XAUT --strategies vp_structure --no-llm     # 无 key 冒烟
 """
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.pipeline.arbitrate import arbitrate
 from src.pipeline.chart import render_snapshots
-from src.pipeline.data import collect, load_raw, load_system_config, persist
+from src.pipeline.data import collect, load_raw, load_system_config, persist, symbol_root
 from src.pipeline.distill import FeaturePack, distill, load_distill_config, persist as persist_distill
 from src.pipeline.read import MarketRead, read_market
 from src.strategies.base import Action, MarketContext, load_strategies
 from src.utils.symbol_utils import resolve_symbol
 
+RUN_ID_FORMAT = "%Y%m%d_%H%M%S"
+
+
+def _prune_runs(base: Path, keep: int) -> None:
+    """只保留最近 keep 次运行，超出按 run_id 升序删除。"""
+    runs_dir = base / "runs"
+    if keep <= 0 or not runs_dir.exists():
+        return
+    runs = sorted(p for p in runs_dir.iterdir() if p.is_dir())
+    for old in runs[:-keep]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def _order_dict(action: Optional[Action]) -> Optional[Dict[str, Any]]:
+    if action is None or action.order is None:
+        return None
+    order = action.order
+    return {
+        "direction": order.direction, "kind": order.kind,
+        "entry": order.entry, "tp": order.tp, "sl": order.sl, "rr": round(order.rr, 4),
+    }
+
+
+def _decision_record(run_id: str, run_dt: datetime, symbol: str, read: MarketRead,
+                     bundle, actions: List[Action], chosen: Optional[Action]) -> Dict[str, Any]:
+    return {
+        "run_id": run_id,
+        "symbol": symbol,
+        "generated_at": run_dt.isoformat(),
+        "read": {"macro": read.macro, "micro": read.micro, "reasoning": read.reasoning},
+        "actions": [
+            {"strategy_id": a.strategy_id, "hold": a.is_hold, "direction": a.direction,
+             "order": _order_dict(a), "reason": a.meta.get("reason")}
+            for a in actions
+        ],
+        "chosen": None if chosen is None else {"strategy_id": chosen.strategy_id, "order": _order_dict(chosen)},
+        "snapshots": {"macro": bundle.macro.png_path, "micro": bundle.micro.png_path},
+    }
+
 
 def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
         distill_cfg: Optional[dict] = None, client: Optional[Any] = None,
         collect_data: bool = False, data_root: Optional[str] = None,
-        stub_read: bool = False) -> Dict[str, Any]:
+        stub_read: bool = False, run_id: Optional[str] = None) -> Dict[str, Any]:
     sys_cfg = sys_cfg or load_system_config()
     if data_root:
         sys_cfg = {**sys_cfg, "data": {**sys_cfg["data"], "root": data_root}}
     dcfg = distill_cfg or load_distill_config()
     symbol = resolve_symbol(symbol)
+    run_dt = datetime.now(timezone.utc)
+    run_id = run_id or run_dt.strftime(RUN_ID_FORMAT)
 
     # 1) raw data（缓存优先；--collect 或缓存缺失时拉取）
     raw = None if collect_data else load_raw(symbol, sys_cfg)
     if raw is None or (not raw.macro and not raw.micro):
-        from src.pipeline.data import collect as _collect
-        raw = _collect(symbol, sys_cfg)
+        raw = collect(symbol, sys_cfg)
         persist(raw, sys_cfg)
 
     # 2) 蒸馏 + 落盘
     pack = distill(raw, dcfg)
     persist_distill(pack, sys_cfg)
 
-    # 2.5) 快照
-    bundle = render_snapshots(symbol, raw, sys_cfg, dcfg)
+    # 2.5) 快照（本次 run 的图落到 runs/<run_id>/snapshots）
+    bundle = render_snapshots(symbol, raw, sys_cfg, dcfg, run_id=run_id)
 
     # 3) LLM 读盘
     read = MarketRead("RANGE", "HOLD", "stub read (--no-llm)") if stub_read else read_market(pack, bundle, sys_cfg, client=client)
 
-    # 4) 策略（全部跑一遍）
+    # 4) 策略
     ctx = MarketContext(symbol=symbol, raw=raw, features=pack, read=read)
     actions = [strategy.evaluate(ctx) for strategy in load_strategies(strategies)]
 
     # 5) 仲裁
     chosen = arbitrate(actions, read)
-    return {"symbol": symbol, "read": read, "feature_pack": pack,
-            "snapshot": bundle, "actions": actions, "chosen": chosen}
+
+    # 归档本次运行（features 供进化回放，decision 供审计/归因）
+    base = symbol_root(symbol, sys_cfg)
+    run_dir = base / "runs" / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "features.json").write_text(
+        json.dumps(asdict(pack), indent=2, default=str), encoding="utf-8")
+    (run_dir / "decision.json").write_text(
+        json.dumps(_decision_record(run_id, run_dt, symbol, read, bundle, actions, chosen),
+                   indent=2, default=str), encoding="utf-8")
+    _prune_runs(base, int(sys_cfg["data"].get("runs_keep", 500)))
+
+    return {
+        "symbol": symbol, "run_id": run_id, "run_dir": run_dir,
+        "read": read, "feature_pack": pack, "snapshot": bundle,
+        "actions": actions, "chosen": chosen,
+    }
 
 
 def format_action(action: Optional[Action]) -> str:
@@ -85,6 +147,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     if args.json:
         payload = {
             "symbol": result["symbol"],
+            "run_id": result["run_id"],
+            "run_dir": str(result["run_dir"]),
             "read": asdict(read),
             "actions": [
                 {"strategy": a.strategy_id, "action": format_action(a), "hold": a.is_hold}
@@ -95,7 +159,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return
 
-    print(f"symbol: {result['symbol']}")
+    print(f"symbol: {result['symbol']}  run_id: {result['run_id']}")
     print(f"read : macro={read.macro} micro={read.micro}")
     print(f"       {read.reasoning}")
     print("strategies:")
@@ -103,6 +167,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         print(f"  - {action.strategy_id:<14} {format_action(action)}")
     chosen = result["chosen"]
     print(f"chosen: {format_action(chosen)}" + (f"  [{chosen.strategy_id}]" if chosen else ""))
+    print(f"archive: {result['run_dir']}")
 
 
 if __name__ == "__main__":

@@ -84,6 +84,9 @@ def test_run_chain_synthetic(tmp_path, monkeypatch):
     # value_fade only does RANGE -> must hold; vp_structure may or may not produce an order
     vf = [a for a in result["actions"] if a.strategy_id == "value_fade"][0]
     assert vf.is_hold
+    # 每次运行归档到 runs/<run_id>/
+    assert (result["run_dir"] / "decision.json").exists()
+    assert (result["run_dir"] / "features.json").exists()
 
 
 def test_run_no_llm_stub(tmp_path, monkeypatch):

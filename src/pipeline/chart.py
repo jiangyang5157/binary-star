@@ -11,6 +11,7 @@ import argparse
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
@@ -94,7 +95,8 @@ def _anchors(profile: dict, nodes: dict, current_price: float, limit: int):
 def _timeframe_snapshot(candles, symbol: str, interval: str,
                         analyzer: VolumeProfileAnalyzer, chart_gen: ChartGenerator,
                         summarizer: VisualContextSummarizer,
-                        liquidations: List[Any]) -> TimeframeSnapshot:
+                        liquidations: List[Any],
+                        timestamp_override: Optional[str] = None) -> TimeframeSnapshot:
     df = analyzer.process_klines(candles)
     if df.empty:
         return TimeframeSnapshot(interval, None, "")
@@ -104,7 +106,7 @@ def _timeframe_snapshot(candles, symbol: str, interval: str,
     nodes = analyzer.find_significant_nodes(profile, atr=atr) if atr > 0 else {"hvn": [], "lvn": []}
     current_price = float(df["close"].iloc[-1])
     above, below = _anchors(profile, nodes, current_price, limit=5)
-    timestamp = str(df.index[-1])
+    timestamp = timestamp_override or str(df.index[-1])
 
     profile_rich = {
         **profile,
@@ -120,20 +122,26 @@ def _timeframe_snapshot(candles, symbol: str, interval: str,
 
 
 def render_snapshots(symbol: str, raw: RawMarketData, sys_cfg: dict,
-                     distill_cfg: dict, vis_cfg: Optional[dict] = None) -> SnapshotBundle:
+                     distill_cfg: dict, vis_cfg: Optional[dict] = None,
+                     run_id: Optional[str] = None) -> SnapshotBundle:
     vis_cfg = vis_cfg or load_visual_config()
-    output_dir = os.path.join(
-        resolve_project_root(), sys_cfg["data"]["root"], raw.symbol,
-        sys_cfg.get("paths", {}).get("snapshots", "snapshots"))
+    base = Path(resolve_project_root()) / sys_cfg["data"]["root"] / raw.symbol
+    output_dir = str(base / "runs" / run_id / "snapshots") if run_id else str(base / "snapshots")
     chart_gen = build_chart_generator(output_dir, vis_cfg)
     summarizer = VisualContextSummarizer()
     vp_analyzer = _build_vp_analyzer(distill_cfg)
 
     tf = sys_cfg["data"]["timeframes"]
+    timestamp_override = None
+    if run_id:
+        from datetime import datetime as _dt
+        timestamp_override = _dt.strptime(run_id, "%Y%m%d_%H%M%S").strftime("%Y-%m-%d %H:%M:%S")
     macro = _timeframe_snapshot(
-        raw.macro, raw.symbol, tf["macro"]["interval"], vp_analyzer, chart_gen, summarizer, raw.liquidations)
+        raw.macro, raw.symbol, tf["macro"]["interval"], vp_analyzer, chart_gen, summarizer,
+        raw.liquidations, timestamp_override)
     micro = _timeframe_snapshot(
-        raw.micro, raw.symbol, tf["micro"]["interval"], vp_analyzer, chart_gen, summarizer, raw.liquidations)
+        raw.micro, raw.symbol, tf["micro"]["interval"], vp_analyzer, chart_gen, summarizer,
+        raw.liquidations, timestamp_override)
     return SnapshotBundle(
         symbol=raw.symbol,
         generated_at=datetime.now(timezone.utc).isoformat(),
