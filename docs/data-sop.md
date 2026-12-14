@@ -14,6 +14,8 @@
 | `reads/_window.json` | durable | **冻结的回测窗口起点**（start_ms），不可删 |
 | `backtest/cache/features/` | 缓存（git 忽略） | 特征缓存，8s 可重建 |
 | `backtest/analysis/<run>/` | 混合 | `summary.json` 跟踪、`report.json` 忽略 |
+| `audit/<run>/audit.json` | **派生（忽略）** | 可由缓存 reads 重算（~20s）；不跟踪避免膨胀 |
+| `evolution/<run>/evolution.json` | **durable（跟踪）** | 进化决策记录（提议/采纳/拒绝），不可重算 |
 
 ## 2. 首次初始化（新标的）
 
