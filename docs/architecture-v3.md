@@ -194,6 +194,11 @@ data/<root>/<SYMBOL>/
 
 ## 5. 接口契约（先冻结，再动工）
 
+### 5.0 单位约定
+
+所有**价格 / ATR / PnL / risk / 手续费**均以**报价货币（`system.yaml → data.quote_currency`，当前 `USDT`）**计，
+统一写 `USDT`，不写 `USD`（USDT 锚定美元，但本系统无汇率换算）。
+
 ### 5.1 Step 3 LLM 输出 schema（有限枚举，策略可稳定 switch/when）
 
 ```json
