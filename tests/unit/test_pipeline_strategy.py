@@ -4,13 +4,15 @@ from src.pipeline.read import MarketRead
 from src.strategies.base import LONG, SHORT, MarketContext, load_strategy
 
 
-def _pack(price=100.0, atr=4.0, poc=97.0, vah=110.0, val=90.0):
+def _pack(price=100.0, atr=4.0, micro_poc=97.0, micro_vah=103.0, micro_val=90.0,
+          macro_poc=95.0, macro_vah=120.0, macro_val=80.0):
+    """micro 结构用于入场锚点，macro 结构用于大目标。"""
     return FeaturePack(
         symbol="XAUTUSDT", distilled_at="",
         macro={"indicators": {"atr": atr},
-               "structure": {"poc": poc, "vah": vah, "val": val, "hvn": [], "lvn": []}},
+               "structure": {"poc": macro_poc, "vah": macro_vah, "val": macro_val, "hvn": [], "lvn": []}},
         micro={"last": {"close": price}, "indicators": {"atr": atr},
-               "structure": {"poc": poc, "vah": vah, "val": val}},
+               "structure": {"poc": micro_poc, "vah": micro_vah, "val": micro_val}},
         regime={}, derived={},
     )
 
@@ -33,18 +35,21 @@ def test_vp_long_limit_order():
     assert action.direction == LONG
     assert action.order is not None
     assert action.order.kind == "limit"
-    assert action.order.entry == 97.0
-    assert action.order.tp == 110.0
+    assert action.order.entry == 97.0   # micro 结构（不是 macro 的 95）
+    assert action.order.tp == 120.0     # macro 大目标
     assert action.order.sl < action.order.entry < action.order.tp
     assert action.order.rr >= 1.2
 
 
 def test_vp_short_limit_order():
     strat = load_strategy("vp_structure")
-    pack = _pack(price=100.0, atr=4.0, poc=90.0, vah=103.0, val=85.0)
+    pack = _pack(price=100.0, atr=4.0, micro_poc=90.0, micro_vah=103.0, micro_val=85.0,
+                 macro_poc=95.0, macro_vah=120.0, macro_val=80.0)
     action = strat.evaluate(_ctx(pack, "TREND_DOWN", "SHORT_LIMIT"))
     assert action.direction == SHORT
     assert action.order is not None
+    assert action.order.entry == 103.0  # micro 最近阻力
+    assert action.order.tp == 95.0      # macro 最近下方目标
     assert action.order.entry > action.order.tp
     assert action.order.sl > action.order.entry
 

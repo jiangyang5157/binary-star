@@ -5,7 +5,7 @@ enabled: true
 
 # 订单质量门槛（策略自己的自校验）
 min_rr: 1.2                 # 盈亏比下限
-max_entry_distance_atr: 1.0 # 限价单离现价最远多少个 ATR
+max_entry_distance_atr: 2.5 # 限价单离现价最远多少个 ATR（被动等待 pullback，故放宽；2026-12-14 实测 1.0 会拒掉 1.35 ATR 的合理 bounce 单）
 structural_buffer_atr: 0.75 # 止损放在结构位外侧多少个 ATR
 min_sl_atr: 0.5             # 止损不能窄于多少个 ATR（防极窄止损刷高 RR）
 

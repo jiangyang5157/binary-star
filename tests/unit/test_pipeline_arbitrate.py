@@ -11,12 +11,14 @@ def _action(strategy_id, direction, rr_entry, rr_tp, rr_sl, kind="limit"):
     return Action(strategy_id=strategy_id, direction=direction, order=order)
 
 
-def _pack(price=100.0, atr=4.0, poc=97.0, vah=110.0, val=90.0):
+def _pack(price=100.0, atr=4.0, micro_poc=97.0, micro_vah=103.0, micro_val=90.0,
+          macro_poc=95.0, macro_vah=120.0, macro_val=80.0):
     return FeaturePack(
         symbol="XAUTUSDT", distilled_at="",
         macro={"indicators": {"atr": atr},
-               "structure": {"poc": poc, "vah": vah, "val": val, "hvn": [], "lvn": []}},
-        micro={"last": {"close": price}},
+               "structure": {"poc": macro_poc, "vah": macro_vah, "val": macro_val, "hvn": [], "lvn": []}},
+        micro={"last": {"close": price}, "indicators": {"atr": atr},
+               "structure": {"poc": micro_poc, "vah": micro_vah, "val": micro_val}},
         regime={}, derived={},
     )
 
@@ -75,7 +77,7 @@ def test_trend_context_only_vp_structure_trades():
 def test_range_context_only_value_fade_trades():
     vp = load_strategy("vp_structure")
     vf = load_strategy("value_fade")
-    ctx = _ctx(_pack(price=92.0, poc=100.0, vah=110.0, val=90.0), "RANGE", "LONG_LIMIT")
+    ctx = _ctx(_pack(price=92.0, macro_poc=100.0, macro_vah=110.0, macro_val=90.0), "RANGE", "LONG_LIMIT")
     vp_action, vf_action = vp.evaluate(ctx), vf.evaluate(ctx)
     assert vp_action.is_hold
     assert not vf_action.is_hold

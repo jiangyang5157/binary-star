@@ -1,11 +1,15 @@
 """VP 结构策略（首个标准策略插件）。
 
-逻辑：用 macro 周期的 VP 结构（POC/VAH/VAL/HVN/LVN）找"价值区"支撑/阻力，
-结合 Step 3 的宏观/微观读盘决定方向与挂单方式（限价 vs 市价），产出 1 个订单。
-- 趋势行情（TREND_UP/DOWN）→ 等回调到最近的同侧结构位（limit）；
-- 震荡行情（RANGE）→ 价值区边界反向（limit）；
-- 追单（*_MARKET）→ 现价入场、目标最近结构位；
-- CHAOS / COILING / 宏观微观冲突 / 无结构 → HOLD。
+锚点口径（owner 确认）：
+- **入场锚点用 micro（15m）结构**——这是 15m 级别的交易；
+- **目标（TP）用 macro（1h）结构的大目标**，找不到再退回 micro；
+- 止损 = 入场 ∓ `structural_buffer_atr × micro ATR`；
+- 校验（入场距离/止损宽度）也用 micro ATR。
+
+行为：
+- 趋势行情（TREND_UP/DOWN）→ 等回调到最近的 micro 结构位（limit）；
+- 追单（*_MARKET）→ 现价入场、目标最近的 macro 结构位；
+- RANGE 交给 value_fade；CHAOS/COILING/冲突/无结构 → HOLD。
 """
 from __future__ import annotations
 
@@ -20,6 +24,18 @@ from src.strategies.base import (
 )
 
 
+def _levels(structure: Dict[str, Any]) -> List[float]:
+    """一个周期的结构位（POC/VAH/VAL/HVN/LVN），去重升序。"""
+    levels: List[float] = []
+    for key in ("poc", "vah", "val"):
+        if structure.get(key):
+            levels.append(float(structure[key]))
+    for node in (structure.get("hvn") or []) + (structure.get("lvn") or []):
+        if node.get("price"):
+            levels.append(float(node["price"]))
+    return sorted({round(p, 8) for p in levels if p > 0})
+
+
 class Strategy:
     id = "vp_structure"
 
@@ -32,29 +48,15 @@ class Strategy:
         self.allow_market = bool(self.cfg.get("allow_market", True))
         self.allowed_macro = list(self.cfg.get("allowed_macro") or ["TREND_UP", "TREND_DOWN"])
 
-    # ── structure helpers ───────────────────────────────────────────────
-
     @staticmethod
-    def _anchors(ctx: MarketContext):
-        macro = ctx.features.macro or {}
-        struct = macro.get("structure") or {}
+    def _context(ctx: MarketContext):
         micro = ctx.features.micro or {}
+        macro = ctx.features.macro or {}
         price = float((micro.get("last") or {}).get("close") or 0.0)
-
-        levels: List[float] = []
-        for key in ("poc", "vah", "val"):
-            if struct.get(key):
-                levels.append(float(struct[key]))
-        for node in (struct.get("hvn") or []) + (struct.get("lvn") or []):
-            if node.get("price"):
-                levels.append(float(node["price"]))
-
-        deduped = sorted({round(p, 8) for p in levels if p > 0})
-        supports = [p for p in deduped if p < price]
-        resistances = [p for p in deduped if p > price]
-        return price, supports, resistances
-
-    # ── main entry ──────────────────────────────────────────────────────
+        atr = float(((micro.get("indicators") or {}).get("atr")) or 0.0)
+        micro_levels = _levels(micro.get("structure") or {})
+        macro_levels = _levels(macro.get("structure") or {})
+        return price, atr, micro_levels, macro_levels
 
     def evaluate(self, ctx: MarketContext) -> Action:
         read = ctx.read
@@ -72,22 +74,34 @@ class Strategy:
         if read.macro == "TREND_DOWN" and direction == LONG:
             return Action.hold(self.id, "macro TREND_DOWN vs LONG")
 
-        price, supports, resistances = self._anchors(ctx)
-        atr = float(((ctx.features.macro or {}).get("indicators") or {}).get("atr") or 0.0)
+        price, atr, micro_levels, macro_levels = self._context(ctx)
         if atr <= 0:
             return Action.hold(self.id, "no ATR")
-        if not supports or not resistances:
-            return Action.hold(self.id, "insufficient structure anchors")
 
+        supports = [p for p in micro_levels if p < price]
+        resistances = [p for p in micro_levels if p > price]
         buffer = self.structural_buffer_atr * atr
+
         if direction == LONG:
-            entry = price if kind == "market" else supports[-1]   # nearest support
-            tp = resistances[0]                                   # nearest resistance
+            entry = price if kind == "market" else (supports[-1] if supports else None)
+        else:
+            entry = price if kind == "market" else (resistances[0] if resistances else None)
+        if entry is None:
+            return Action.hold(self.id, "no micro entry anchor")
+
+        # TP 优先用 macro 大目标，退回 micro
+        if direction == LONG:
+            macro_targets = [p for p in macro_levels if p > entry]
+            micro_targets = [p for p in micro_levels if p > entry]
+            tp = macro_targets[0] if macro_targets else (micro_targets[0] if micro_targets else None)
             sl = entry - buffer
         else:
-            entry = price if kind == "market" else resistances[0]  # nearest resistance
-            tp = supports[-1]                                      # nearest support
+            macro_targets = [p for p in macro_levels if p < entry]
+            micro_targets = [p for p in micro_levels if p < entry]
+            tp = macro_targets[-1] if macro_targets else (micro_targets[-1] if micro_targets else None)
             sl = entry + buffer
+        if tp is None:
+            return Action.hold(self.id, "no target anchor")
 
         order = OrderPlan(
             direction=direction, kind=kind,
@@ -102,8 +116,6 @@ class Strategy:
             order=order,
             meta={"macro": read.macro, "micro": read.micro, "rr": round(order.rr, 3)},
         )
-
-    # ── self-validation ─────────────────────────────────────────────────
 
     def _validate(self, order: OrderPlan, price: float, atr: float) -> bool:
         risk = abs(order.entry - order.sl)
