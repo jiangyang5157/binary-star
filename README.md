@@ -124,3 +124,4 @@ See [`docs/operations.md`](docs/operations.md) for the runbook,
 - [`docs/architecture-v3.md`](docs/architecture-v3.md) — the v3 pipeline (data → distill → LLM read → strategies → arbitration) and its backlog.
 - [`docs/operations.md`](docs/operations.md) — v3 runbook: init, daily decisions, audit/evolve/sweep, dry-run loop.
 - [`docs/data-sop.md`](docs/data-sop.md) — storage data SOP: adding history/reads, frozen window, cost, recovery.
+- [`docs/legacy-retirement.md`](docs/legacy-retirement.md) — legacy code deletion inventory, order, and verification.
