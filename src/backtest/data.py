@@ -29,8 +29,14 @@ def fetch_range(client: BinanceFuturesClient, symbol: str, interval: str,
 
 def fetch_history(symbol: str, cfg: Optional[dict] = None, days: int = 30,
                   end_ms: Optional[int] = None,
-                  client: Optional[BinanceFuturesClient] = None):
-    """返回 (symbol, macro_candles, micro_candles)。"""
+                  client: Optional[BinanceFuturesClient] = None,
+                  refresh: bool = True):
+    """返回 (symbol, macro_candles, micro_candles)。
+
+    优先读本地 history/ 档案；refresh=True 时先把缺的尾部增量补齐。
+    """
+    from src.backtest.history import load_candles, sync as sync_history
+
     cfg = cfg or load_system_config()
     quote = (cfg.get("data") or {}).get("quote_currency")
     symbol = resolve_symbol(symbol, quote)
@@ -39,8 +45,11 @@ def fetch_history(symbol: str, cfg: Optional[dict] = None, days: int = 30,
     end_ms = end_ms or int(time.time() * 1000)
     start_ms = end_ms - days * 86_400_000
     tf = cfg["data"]["timeframes"]
-    macro = fetch_range(client, symbol, tf["macro"]["interval"], start_ms, end_ms)
-    micro = fetch_range(client, symbol, tf["micro"]["interval"], start_ms, end_ms)
+
+    if refresh:
+        sync_history(symbol, cfg, start_ms, end_ms, client)
+    macro = load_candles(symbol, tf["macro"]["interval"], cfg, start_ms, end_ms)
+    micro = load_candles(symbol, tf["micro"]["interval"], cfg, start_ms, end_ms)
     return symbol, macro, micro
 
 
@@ -57,11 +66,13 @@ def main(argv=None) -> None:
     parser.add_argument("--strategies", required=True, help="逗号分隔")
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--step", type=int, default=4, help="每 N 根 micro bar 决策一次")
+    parser.add_argument("--no-refresh", action="store_true", help="不向 Binance 增量补齐，只用本地档案")
     args = parser.parse_args(argv)
 
     names = [n.strip() for n in args.strategies.split(",") if n.strip()]
     cfg = load_system_config()
-    symbol, macro, micro = fetch_history(args.symbol, cfg=cfg, days=args.days)
+    symbol, macro, micro = fetch_history(args.symbol, cfg=cfg, days=args.days,
+                                         refresh=not args.no_refresh)
     print(f"{symbol}: macro={len(macro)} micro={len(micro)} bars")
     trades = run_backtest(symbol, macro, micro, load_strategies(names), stub_read,
                           step=args.step)
