@@ -45,7 +45,7 @@ class BinanceFuturesClient(AbstractExchangeClient):
         Initializes the Binance client. Uses environment variables or explicit keys.
 
         ``network_config`` lets a caller supply the ``network.binance`` block
-        directly (new v3 pipeline, no global_config dependency).  When omitted the
+        directly (new pipeline, no legacy config dependency).  When omitted the
         legacy behaviour (read global_config.yaml) is kept.
         """
         key = api_key or os.environ.get("BINANCE_API_KEY")

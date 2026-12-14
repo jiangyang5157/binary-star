@@ -1,4 +1,4 @@
-"""Dashboard v3 API：symbols / overview 端点（只读，不触发 pipeline）。"""
+"""Dashboard pipeline API：symbols / overview 端点（只读，不触发 pipeline）。"""
 from fastapi.testclient import TestClient
 
 from src.dashboard.server import app

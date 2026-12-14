@@ -1,4 +1,4 @@
-/* BinaryStar dashboard v2 — Performance. */
+/* BinaryStar dashboard — Performance. */
 (function () {
   "use strict";
 

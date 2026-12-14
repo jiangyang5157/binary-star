@@ -1,4 +1,4 @@
-"""Tests for the dashboard v2 read-only API surface."""
+"""Tests for the dashboard read-only API surface."""
 import json
 
 from fastapi.testclient import TestClient
@@ -11,7 +11,7 @@ def _client():
 
 
 def test_v2_page_renders():
-    # 新架构转正：/ 现在是 v3 流程页
+    # 新架构转正：/ 现在是流程页
     resp = _client().get("/")
     assert resp.status_code == 200
     assert "Activity" in resp.text
@@ -72,7 +72,7 @@ def test_sessions_expose_run_history():
     for s in data["sessions"]:
         assert {"filename", "symbol", "observed_at", "opinion", "verdict"} <= set(s)
 def test_live_page_renders():
-    # 新架构转正：/live 现在是 v3 流程页（含 Live Loop）
+    # 新架构转正：/live 现在是流程页（含 Live Loop）
     resp = _client().get("/live")
     assert resp.status_code == 200
     assert 'id="live-symbols"' in resp.text

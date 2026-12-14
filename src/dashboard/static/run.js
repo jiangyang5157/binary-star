@@ -1,4 +1,4 @@
-/* BinaryStar dashboard v2 — Run page (session / backtest / audit). */
+/* BinaryStar dashboard — Run page (session / backtest / audit). */
 (function () {
   "use strict";
 

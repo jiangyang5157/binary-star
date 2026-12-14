@@ -1,7 +1,7 @@
-"""Dashboard v3 API — 新架构（data→distill→read→strategies→arbitrate→execute）。
+"""Dashboard pipeline API — overview / history / snapshots / run-once.
 
-数据源：storage/prod/<SYMBOL>/{runs,audit,evolution}/；只读为主，
-`POST /api/v3/run/{symbol}` 触发一次 dry-run pipeline（不执行下单）。
+Data source: storage/prod/<SYMBOL>/{runs,audit,evolution}/. Read-only except
+`POST /api/run/{symbol}`, which triggers one dry-run pipeline (no execution).
 """
 from __future__ import annotations
 

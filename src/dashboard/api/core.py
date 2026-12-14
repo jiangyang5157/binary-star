@@ -1,7 +1,7 @@
-"""Dashboard v2 API — read-only views for the redesigned UI.
+"""Dashboard core API — health / gate / events / sessions / decisions.
 
-Mounted at ``/api/v2``; the legacy APIs stay untouched so the old pages keep
-working while the new shell is previewed at ``/v2``.
+Serves the new architecture's state (LiveRunner status, per-symbol decisions,
+run history, derived activity) in the shapes the dashboard shell renders.
 """
 from __future__ import annotations
 

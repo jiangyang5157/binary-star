@@ -319,7 +319,7 @@ def main():
     print(f"Dashboard: data_root = {args.data_root}  ({data_root_path.resolve()})")
     print(f"Dashboard: http://{args.host}:{args.port}")
     # ``timeout_graceful_shutdown`` is required because an open SSE connection
-    # (/api/v2/stream) never ends on its own: without it uvicorn waits for the
+    # (/api/stream) never ends on its own: without it uvicorn waits for the
     # connection to close and Ctrl-C appears to hang.
     uvicorn.run("src.dashboard.server:app", host=args.host, port=args.port,
                 reload=True, reload_excludes=["data", "*.log", "*.png", "*.json"],

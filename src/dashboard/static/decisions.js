@@ -1,4 +1,4 @@
-/* BinaryStar dashboard v2 — Decisions list. */
+/* BinaryStar dashboard — Decisions list. */
 (function () {
   "use strict";
 

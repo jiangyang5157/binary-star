@@ -1,4 +1,4 @@
-# 操作手册（v3 新链路）
+# 操作手册
 
 > 日常操作速查。数据维护细节见 [`data-sop.md`](data-sop.md)，配置见 [`config-map.md`](config-map.md)。
 
@@ -46,7 +46,7 @@ python3 -m src.execution.loop XAUT --strategies vp_structure,value_fade --ticks 
 ```
 
 ### Dashboard Live Loop（推荐）
-`http://127.0.0.1:8090/`（= `/live` = `/v3`，新架构已转正）→ "Live Loop" 面板：
+`http://127.0.0.1:8090/`（= `/live`）→ "Live Loop" 面板：
 - 输入 cap（默认 100 USDT）/ risk（默认 1 USDT），勾选 dry-run；
 - Start/Stop；状态落盘 `storage/prod/<SYMBOL>/loop_state.json`；
 - Gate 默认每 15m（新蜡烛收盘）决策；持仓管理每 tick 都跑 ExitPolicy。

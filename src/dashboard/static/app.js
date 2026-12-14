@@ -1,4 +1,4 @@
-/* BinaryStar dashboard v2 — shell: health, gate board, activity, stream. */
+/* BinaryStar dashboard — shell: health, gate board, activity, stream. */
 (function () {
   "use strict";
 
@@ -121,9 +121,9 @@
     var symMeta = document.getElementById("h-symbols-meta");
     if (symMeta) symMeta.textContent = running && symbols.length ? symbols.join(" · ") : "none";
 
-    var env = document.getElementById("v2-env");
+    var env = document.getElementById("app-env");
     if (env) env.textContent = h.data_root || "data/prod";
-    var version = document.getElementById("v2-version");
+    var version = document.getElementById("app-version");
     if (version) version.textContent = "v" + (h.version || "—");
   }
 
@@ -140,7 +140,7 @@
 
   /* ── Open positions strip (only when exposed) ─────────── */
   function renderPositions(list) {
-    var box = document.getElementById("v2-positions");
+    var box = document.getElementById("app-positions");
     if (!box) return;
     var open = (list || []).filter(function (sym) {
       return Number(((sym.position || {}).net_qty) || 0) !== 0;
@@ -173,7 +173,7 @@
   var ACTIVITY_BADGE = { wake: "gold", decision: "neutral", audit: "bull" };
 
   function renderActivity(data) {
-    var box = document.getElementById("v2-activity");
+    var box = document.getElementById("app-activity");
     if (!box) return;
     var list = (data && data.events) || [];
     var hint = document.getElementById("activity-count");
@@ -198,7 +198,7 @@
   }
 
   function loadActivity() {
-    if (!document.getElementById("v2-activity")) return;
+    if (!document.getElementById("app-activity")) return;
     getJSON("/api/events?limit=12").then(renderActivity).catch(function () {});
   }
 
@@ -273,9 +273,9 @@
 
   /* ── Mobile drawer ──────────────────────────────────── */
   (function mobileNav() {
-    var burger = document.getElementById("v2-burger");
-    var sidebar = document.getElementById("v2-sidebar");
-    var overlay = document.getElementById("v2-overlay");
+    var burger = document.getElementById("app-burger");
+    var sidebar = document.getElementById("app-sidebar");
+    var overlay = document.getElementById("app-overlay");
     if (!burger || !sidebar) return;
     function setOpen(open) {
       sidebar.classList.toggle("open", open);
@@ -291,7 +291,7 @@
   /* ── Nav active state ───────────────────────────────── */
   (function markNav() {
     var path = location.pathname.replace(/\/$/, "");
-    document.querySelectorAll("#v2-nav a").forEach(function (a) {
+    document.querySelectorAll("#app-nav a").forEach(function (a) {
       var target = a.getAttribute("data-nav");
       var match = target === "/"
         ? path === ""

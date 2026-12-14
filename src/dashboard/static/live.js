@@ -1,4 +1,4 @@
-/* BinaryStar dashboard v2 — Live: every symbol at once (no switching). */
+/* BinaryStar dashboard — Live: every symbol at once (no switching). */
 (function () {
   "use strict";
 
@@ -360,7 +360,7 @@
   var STRATEGIES = ["vp_structure", "value_fade"];
   var controlStrategies = STRATEGIES.slice();
   try {
-    var savedStr = JSON.parse(sessionStorage.getItem("v2-loop-strategies") || "null");
+    var savedStr = JSON.parse(sessionStorage.getItem("loop-strategies") || "null");
     if (Array.isArray(savedStr) && savedStr.length) controlStrategies = savedStr;
   } catch (e) { /* ignore */ }
 
@@ -376,7 +376,7 @@
     var configured = (healthState && healthState.supported_symbols) || [];
     if (!configured.length) return '<span class="small muted">—</span>';
     var saved = null;
-    try { saved = JSON.parse(sessionStorage.getItem("v2-loop-symbols") || "null"); } catch (e) { /* ignore */ }
+    try { saved = JSON.parse(sessionStorage.getItem("loop-symbols") || "null"); } catch (e) { /* ignore */ }
     if (!Array.isArray(saved) || !saved.length) saved = configured.slice();
     // 多 symbol：每个 symbol 一个 runner（checkbox 多选，默认全选）
     return configured.map(function (sym) {
@@ -558,12 +558,12 @@
         var cap = controlCap ? parseFloat(controlCap) : null;
         if (!symbols) { setNotice("请至少选择一个交易对。"); return; }
         if (!controlStrategies.length) { setNotice("请至少选择一个策略。"); return; }
-        sessionStorage.setItem("v2-loop-strategies", JSON.stringify(controlStrategies));
+        sessionStorage.setItem("loop-strategies", JSON.stringify(controlStrategies));
         if (!isFinite(riskPct) || riskPct <= 0 || riskPct > 100) {
           setNotice("风险 % 必须在 0–100 之间。");
           return;
         }
-        sessionStorage.setItem("v2-loop-symbols", JSON.stringify(symbols.split(",")));
+        sessionStorage.setItem("loop-symbols", JSON.stringify(symbols.split(",")));
         startLoop(symbols, controlMode === "trade", riskPct / 100, cap);
       };
     }

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "binary-star"
 version = "26.12.12"
-description = "AI-driven crypto quantitative trading engine with Binary Star adversarial protocol"
+description = "Deterministic crypto trading engine: the LLM reads the market, Python computes the trades."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.12"
@@ -43,11 +43,8 @@ dev = [
     "pytest-cov",
 ]
 
-[project.scripts]
-binary-star = "run:main"
-
 [tool.setuptools.packages.find]
-include = ["src*", "scripts*"]
+include = ["src*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

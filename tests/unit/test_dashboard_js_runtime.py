@@ -1,7 +1,7 @@
-"""Run the v2 JS against stub DOMs to catch runtime wiring regressions.
+"""Run the JS against stub DOMs to catch runtime wiring regressions.
 
 `node --check` only validates syntax; it cannot see a ReferenceError from a
-helper that was accidentally deleted (which blanked every v2 page once).
+helper that was accidentally deleted (which blanked every page once).
 """
 import shutil
 import subprocess

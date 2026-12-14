@@ -1,126 +1,72 @@
 # BinaryStar
 
-[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+A deterministic crypto trading engine. The LLM is a **market reader**, not a
+calculator: it classifies the regime and stance; every price, order and exit is
+computed in Python.
 
-A deterministic crypto trading engine. The LLM is a **classifier**, not a calculator: it only picks a *direction* and a *strategy template*; every price and every veto is computed in Python. This makes the system stable — an LLM can't hallucinate an order.
-
-## How a trade is decided
+## How a decision is made
 
 ```mermaid
 flowchart LR
-    Sniper["Sniper<br/>9 signals / confluence gate"] --> Classifier["LLM Classifier<br/>direction + template"]
-    Classifier --> Geometry["Deterministic geometry<br/>entry / TP / SL"]
-    Geometry --> Veto["Deterministic veto<br/>5 layers"]
-    Veto --> Confidence["4-factor quality score"]
-    Confidence --> Executor["Order Executor + Guardian"]
-    Executor --> Binance["Binance"]
+    D["① data<br/>1h + 15m klines"] --> F["② distill<br/>features + regime"]
+    F --> S["②.5 snapshots<br/>charts + text"]
+    S --> R["③ LLM read<br/>macro + micro"]
+    R --> ST["④ strategies<br/>vp_structure / value_fade"]
+    ST --> A["⑤ arbitration<br/>highest RR"]
+    A --> X["execution<br/>executor + ExitPolicy"]
+    X --> B["Binance"]
 ```
 
-1. **Sniper** scans 2-minute pulses; a confluence engine wakes the pipeline.
-2. **Classifier** (1 LLM call, JSON mode) outputs `{direction, template, thesis}` — never a price.
-3. **Geometry builder** deterministically derives `entry / take_profit / stop_loss` from the observation, anchors, ATR and hard constraints (order physics, entry proximity, minimum RR).
-4. **Veto chain** blocks bad plans with 5 deterministic layers:
-   - `V1 DATA` — telemetry present and finite
-   - `V2 GEOMETRY` — a verifiable geometry exists
-   - `V3 FLOW` — direction must not oppose strong CVD flow
-   - `V4 STRUCTURE` — entry within `max_entry_distance_atr`
-   - `V5 ENERGY` — template must fit the regime (trend / squeeze / chaos)
-5. **Confidence** is a 0–100 score over 4 factors (RR quality, anchor/shield, data completeness, temporal sanity). NEUTRAL scores 0.
+1. **Data** — collect/standardize 1h + 15m klines into a durable archive
+   (`storage/prod/<SYMBOL>/history/`).
+2. **Distill** — indicators, volume-profile structure, 12 regime booleans and
+   derived values into a `FeaturePack`.
+3. **Snapshots** — candlestick/VP chart PNGs plus a text panorama.
+4. **LLM read** — one call returns `{macro, micro, reasoning}` (+ confidence):
+   `macro` = regime, `micro` = stance.
+5. **Strategies** — each strategy consumes the read + features, self-validates,
+   and emits at most one `Action` (`OrderPlan`).
+6. **Arbitration** — drop HOLD, keep the highest RR (strategy-led direction;
+   strategies gate themselves on the macro regime).
+7. **Execution** — risk-based sizing, OTOCO limit entry (market entry + a
+   protective OCO), then an `ExitPolicy` state machine manages
+   breakeven / trailing / partial TP.
+8. **Evidence** — backtest / audit / evolution run over the cached reads.
 
-### Strategy templates
-
-| template | when it fits |
-|---|---|
-| `dle_mean_reversion` | ranging / no strong trend; fade back toward the value-area opposite boundary |
-| `pullback` | strong trend; limit entry on a pullback to a structure node |
-| `hit_and_run` | chaos; short-lived reaction from a liquidation cluster |
-
-## Order management
-
-| Phase | Mechanism |
-|---|---|
-| Entry | OTOCO — atomic limit entry with nested TP/SL |
-| Protection | Guardian OCO — every position wrapped in TP + SL |
-| Breakeven | Fee-aware partial close at `rr_target` — SL never moves |
-| Exit ladder | TP-relative levels — partial TP close, SL locked forward |
-| Trailing | Dynamic trailing SL as ladder levels fire (never loosens) |
-
-## Evolution
-
-Offline: sessions are audited, the Evolver proposes config patches (numeric thresholds) and prompt refinements (classifier / binary_star). A mutable-key whitelist and write-before-backup guard against hallucinated changes.
-
-## Installation
+## Quick start
 
 ```bash
 pip install -e .
-cp .env.example .env   # add BINANCE_API_KEY, BINANCE_API_SECRET, DEEPSEEK_API_KEY
+cp .env.example .env          # BINANCE_API_KEY, BINANCE_API_SECRET, DEEPSEEK_API_KEY
+
+# one pipeline decision (dry-run)
+python -m src.pipeline.run XAUT --strategies vp_structure,value_fade
+
+# data + cached reads + audit
+python -m src.backtest.history XAUT --days 30
+python -m src.backtest.llm_compare XAUT --strategies vp_structure,value_fade --stride 1 --all
+python -m src.backtest.audit XAUT --strategies vp_structure,value_fade --all
+
+# dashboard (overview / live loop / decisions / performance / run / tools)
+python -c "import uvicorn; from src.dashboard.server import app; uvicorn.run(app, host='127.0.0.1', port=8090)"
 ```
 
-## Commands
+## Layout
 
-### Dashboard
+| Path | Contents |
+|---|---|
+| `config/` | `system.yaml` / `distill.yaml` / `execution.yaml` / `visual.yaml`, `prompts/market_read.md`, `strategies/<name>/config.yaml`, `symbols/<SYMBOL>.yaml` |
+| `src/pipeline/` | data → distill → chart → read → arbitrate → `run` |
+| `src/strategies/` | `vp_structure`, `value_fade`, and the `Action`/`OrderPlan` contract |
+| `src/execution/` | exit policy, guardian adapter, executor, loop, gate, live runner |
+| `src/backtest/` | history, features, simulator, runner, llm_compare, audit, evolve, sweep |
+| `src/dashboard/` | FastAPI dashboard (the old UI shell, fed by the new API) |
+| `storage/prod/<SYMBOL>/` | `history/` `reads/` `runs/` `audit/` `evolution/` `backtest/` |
 
-```bash
-python src/dashboard/server.py -p data/prod            # http://127.0.0.1:8080
-python src/dashboard/server.py -p data/prod --port 8080 --host 127.0.0.1
-```
+## Docs
 
-### Sessions
-
-```bash
-python run.py session --symbol BTC -p data/prod
-python run.py session --symbol XAUT --write_status -p data/prod   # with dashboard polling
-```
-
-### Sniper
-
-```bash
-python run.py sniper --symbol BTC,XAUT --llm -p data/prod         # monitor + AI
-python run.py sniper --symbol XAUT --trade -p data/prod           # full auto-trading
-python run.py sniper --symbol BTC --trade 1000 --risk-per-trade 0.01 -p data/prod
-```
-
-### Backtest
-
-```bash
-python run.py backtest-run --symbol BTCUSDT --timestamp "2025-06-15T14:30:00Z" -p data/prod
-python run.py backtest-run --symbol XAUTUSDT --start T-7d --samples 20 -p data/prod
-```
-
-### Audit & Evolution
-
-```bash
-python run.py audit -p data/prod                                  # batch audit all sessions
-python run.py audit -f sessions/BTCUSDT_20250615.json --force -p data/prod
-python run.py evolution --symbol BTC --samples 20 -p data/prod
-python run.py patch -f proposals/proposal_20250615.json --symbol XAUT
-```
-
-### Data utilities
-
-```bash
-python scripts/clean_version_artifacts.py -p data/prod -v 26.7.13 --dry-run   # preview
-python scripts/clean_version_artifacts.py -p data/prod -v 26.7.13            # delete
-python scripts/clean_neutral_sessions.py -p data/prod --dry-run
-python scripts/archive_sessions.py -p data/prod -v 26.7.13
-```
-
-## Data & backtest (v3)
-
-The v3 pipeline keeps its durable dataset under `storage/prod/<SYMBOL>/`:
-`history/` (klines) + `reads/` (cached LLM market reads, keyed by feature
-content) + `backtest/` (feature cache, analysis). The backtest window is
-frozen in `reads/_window.json`, so appending new data only adds new decision
-points — existing reads are reused at zero cost.
-
-See [`docs/operations.md`](docs/operations.md) for the runbook,
-[`docs/data-sop.md`](docs/data-sop.md) for the add-data procedure, and
-[`docs/architecture-v3.md`](docs/architecture-v3.md) for the v3 architecture.
-
-## Architecture notes
-
-- [`docs/config-map.md`](docs/config-map.md) — v3 configs (system/distill/execution/symbols/strategies) and their load/merge order.
-- [`docs/architecture-v3.md`](docs/architecture-v3.md) — the v3 pipeline (data → distill → LLM read → strategies → arbitration) and its backlog.
-- [`docs/operations.md`](docs/operations.md) — v3 runbook: init, daily decisions, audit/evolve/sweep, dry-run loop.
+- [`docs/architecture.md`](docs/architecture.md) — architecture + work log + backlog.
+- [`docs/config-map.md`](docs/config-map.md) — what each config file does and how it loads/merges.
+- [`docs/operations.md`](docs/operations.md) — runbook: init, decisions, audit/evolve/sweep, live loop.
 - [`docs/data-sop.md`](docs/data-sop.md) — storage data SOP: adding history/reads, frozen window, cost, recovery.
-- [`docs/legacy-retirement.md`](docs/legacy-retirement.md) — legacy code deletion inventory, order, and verification.
+- [`docs/legacy-retirement.md`](docs/legacy-retirement.md) — legacy code deletion inventory and rollback.

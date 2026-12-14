@@ -1,4 +1,4 @@
-/* BinaryStar dashboard v2 — Tools (read-only calculator). */
+/* BinaryStar dashboard — Tools (read-only calculator). */
 (function () {
   "use strict";
 
