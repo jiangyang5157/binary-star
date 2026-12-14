@@ -105,3 +105,17 @@ def test_feature_cache_roundtrip(tmp_path):
     assert len(d1) == len(d2)
     assert d1[0].timestamp == d2[0].timestamp
     assert d1[0].features.symbol == "XAUTUSDT"
+
+
+def test_fetch_history_window_is_stable(tmp_path):
+    from src.backtest.data import fetch_history
+    from src.backtest.history import merge_candles
+
+    cfg = {"data": {"root": str(tmp_path), "quote_currency": "USDT",
+                    "timeframes": {"macro": {"interval": "1h"}, "micro": {"interval": "15m"}}},
+           "network": {"binance": {}}}
+    merge_candles("XAUTUSDT", "1h", _candles(50, 3600_000), cfg)
+    merge_candles("XAUTUSDT", "15m", _candles(200, 900_000), cfg)
+    _, _, micro_a = fetch_history("XAUTUSDT", cfg=cfg, days=2, refresh=False)
+    _, _, micro_b = fetch_history("XAUTUSDT", cfg=cfg, days=2, refresh=False)
+    assert [c.open_time for c in micro_a] == [c.open_time for c in micro_b]

@@ -42,14 +42,23 @@ def fetch_history(symbol: str, cfg: Optional[dict] = None, days: int = 30,
     symbol = resolve_symbol(symbol, quote)
     network = (cfg.get("network") or {}).get("binance")
     client = client or BinanceFuturesClient(network_config=network)
-    end_ms = end_ms or int(time.time() * 1000)
-    start_ms = end_ms - days * 86_400_000
     tf = cfg["data"]["timeframes"]
 
     if refresh:
-        sync_history(symbol, cfg, start_ms, end_ms, client)
-    macro = load_candles(symbol, tf["macro"]["interval"], cfg, start_ms, end_ms)
-    micro = load_candles(symbol, tf["micro"]["interval"], cfg, start_ms, end_ms)
+        now_ms = int(time.time() * 1000)
+        sync_history(symbol, cfg, now_ms - days * 86_400_000, now_ms, client)
+
+    # 窗口锚定到档案最后一根（数据末尾），而非 now —— 保证同一份档案可复现
+    micro_all = load_candles(symbol, tf["micro"]["interval"], cfg)
+    if not micro_all:
+        return symbol, [], []
+    interval_ms = (micro_all[-1].open_time - micro_all[-2].open_time
+                   if len(micro_all) > 1 else tf["micro"].get("interval_ms", 900_000))
+    end_anchor = micro_all[-1].open_time + interval_ms
+    start_anchor = end_anchor - days * 86_400_000
+    macro = [c for c in load_candles(symbol, tf["macro"]["interval"], cfg)
+             if start_anchor <= c.open_time < end_anchor]
+    micro = [c for c in micro_all if start_anchor <= c.open_time < end_anchor]
     return symbol, macro, micro
 
 

@@ -320,7 +320,22 @@ class Strategy(Protocol):
 产物：`backtest_cache/llm_reads/<feature_hash>.json`（单点读盘）、
 `backtest_cache/analysis/<run_id>/report.json`（Q1-Q5 + 逐点 rows）。
 
-**缓存已知问题**：read 缓存键含 `distilled_at`，特征重建即失效 → 跑完后应改为只哈希内容。
+**结果（30d XAUT，495 决策点，全量 LLM reads）**：
+
+| | 单数 | 成交 | 胜率 | avg R | 总 R |
+|---|---|---|---|---|---|
+| stub | 92 | 61 | 11.5% | −0.38 | **−22.71** |
+| LLM | 18 | 10 | 10.0% | −0.46 | **−4.64** |
+
+- **Q1**：LLM 大幅减少亏损（−22.7 → −4.6），但本质是"**少交易**"（18 vs 92 单），单笔质量几乎一样（avg R 都 ~−0.4）→ 策略结构（紧止损+远目标）仍是主因。
+- **Q2**：macro 一致率 70.9%；144 个分歧点上 stub 亏 **−13.47R**（LLM 显然更优）。
+- **Q3**（按 stub macro）：TREND_UP **−23.07R**（主亏损来源，下跌市被误判为上涨）、TREND_DOWN **+3.37R**（唯一盈利）、RANGE −3.0R、COILING/CHAOS 0。
+- **Q4**：LLM 很保守——macro RANGE 51%、COILING 21%、TREND_UP 15%、TREND_DOWN 12%；micro **HOLD 89%**。对比 stub 的 IS_TREND 触发 47.7%，说明 stub 把噪声当趋势。
+- **Q5**：`storage/prod/XAUTUSDT/backtest_cache/analysis/salvaged_6a28a67495ba7e59.json`。
+
+**复现性修复**：`fetch_history` 窗口改为锚定档案最后一根（不再用 `now`），同一份档案两次调用返回一致窗口（已验证 720/2880 稳定）。
+
+**缓存已知问题**：read 缓存键含 `distilled_at`，特征重建即失效 → 建议后续改为只哈希特征内容。
 
 ## 9. 待定项（defer，不影响 M1–M5）
 
