@@ -113,7 +113,8 @@ content) + `backtest/` (feature cache, analysis). The backtest window is
 frozen in `reads/_window.json`, so appending new data only adds new decision
 points — existing reads are reused at zero cost.
 
-See [`docs/data-sop.md`](docs/data-sop.md) for the add-data procedure, and
+See [`docs/operations.md`](docs/operations.md) for the runbook,
+[`docs/data-sop.md`](docs/data-sop.md) for the add-data procedure, and
 [`docs/architecture-v3.md`](docs/architecture-v3.md) for the v3 architecture.
 
 ## Architecture notes
@@ -121,4 +122,5 @@ See [`docs/data-sop.md`](docs/data-sop.md) for the add-data procedure, and
 - [`docs/architecture.md`](docs/architecture.md) — strategy, gate, workflow, risk management, audit, evolution, and operational notes.
 - [`docs/config-map.md`](docs/config-map.md) — what each of the 4 YAML configs does, who reads it, and the load/merge order.
 - [`docs/architecture-v3.md`](docs/architecture-v3.md) — the v3 pipeline (data → distill → LLM read → strategies → arbitration) and its backlog.
+- [`docs/operations.md`](docs/operations.md) — v3 runbook: init, daily decisions, audit/evolve/sweep, dry-run loop.
 - [`docs/data-sop.md`](docs/data-sop.md) — storage data SOP: adding history/reads, frozen window, cost, recovery.

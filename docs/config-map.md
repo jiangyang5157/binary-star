@@ -5,7 +5,23 @@
 
 ---
 
-## 1. 四个文件的分工
+## 0. v3 配置（新链路，当前主线）
+
+| 文件 | 职责 | 读者 |
+|---|---|---|
+| `config/system.yaml` | 数据根/周期/quote/网络/LLM/保留数 | `src/pipeline/data.py`、`run.py`、backtest |
+| `config/distill.yaml` | 指标参数 / regime 阈值 / derived 派生 | `src/pipeline/distill.py` |
+| `config/execution.yaml` | **ExitPolicy（breakeven/trailing/partial TP）+ `symbols` 按标的覆盖** | `src/execution/exit_policy.py`、backtest、`execution/loop.py` |
+| `config/prompts/market_read.md` | LLM 读盘 prompt + 严格枚举契约 | `src/pipeline/read.py` |
+| `config/strategies/<name>/config.yaml` | 单策略参数（策略自校验） | `src/strategies/<name>/strategy.py` |
+
+**加载顺序**：`system.yaml` 先加载为系统配置；`distill.yaml` / `strategies/*` 独立加载；
+`execution.yaml` 按 symbol **深合并**（`exit_policy.symbols[SYMBOL]` 覆盖默认值），
+改 exit 参数时优先改 `symbols` 覆盖而不是默认值。
+
+---
+
+## 1. 四个文件的分工（**旧链路**，过渡期仍在跑）
 
 | 文件 | 一句话职责 | 典型内容 |
 |---|---|---|

@@ -408,14 +408,16 @@ XAUT **+3.74R / 60% win / dd −2.64**；BTC **+2.37R / 42% win / dd −4.59**�
 live 模式进场走 `submit()`（`sync_with_opinion`）、成交检测与持仓管理走真实
 client（`get_symbol_position` / OCO / 部分平仓）。旧 daemon 仍未被替换。
 
-## 9. 待定项（defer，不影响 M1–M5）
+## 9. 待定项（defer）
 
 - 4h 周期、非 USDT 交易对、非 Binance 数据源；
 - Step 5 的"最优"是否升级为复合分（RR + 其它）；
-- sniper 新 gate 的具体阈值；
-- audit/进化 的 strategy_id 归因 schema；
+- **testnet/paper 验证**新执行循环（真实成交/OCO 行为）——实盘前的最后一步；
 - dashboard 的适配方案；
-- `config/symbol_config.yaml` → `config/symbols/<SYMBOL>.yaml`（M7，批准，暂缓）。
+- `config/symbol_config.yaml` → `config/symbols/<SYMBOL>.yaml`（M7，批准，暂缓）；
+- 旧链路（sniper/agent/analyzer + 4 个旧 YAML）退役——需新循环验证通过后再做。
+
+已完成：sniper gate（`ExecutionGate`）、audit/evolution 归因 schema、执行层（ExitPolicy/gate/loop）。
 
 ---
 
@@ -451,3 +453,7 @@ client（`get_symbol_position` / OCO / 部分平仓）。旧 daemon 仍未被替
 | 2026-12-14 | BT-cache | 决策点特征缓存 `backtest/cache/features/<key>.json`：495 点首次 8s、二次 0s；参数扫描从 20s/变体降到 ~0s/变体 |
 | 2026-12-14 | BT-llm | `llm_compare.py` + 文本快照（不渲染图）：stub vs LLM 同批决策点。62 点样本：stub +12R(9 fills)、LLM +6.5R(5 fills, 60% 胜率)；LLM 明显更保守（多为 RANGE/HOLD）。**样本太小 + 与全量 495 点 (-46R) 差异大，结论不成立**，需全量或更大随机样本 |
 | 2026-12-14 | BT-cal | 发现趋势阈值贴近噪声底（见 §8.5）。阈值扫描 0.2→0.4 改善 −54→−28R；2D（止损 2.5 × 阈值 0.4）最好 −14R，仍为负 → **读盘校准是因素之一，但策略结构（紧止损+远目标）才是主因，需要重设计而非只调参** |
+| 2026-12-14 | Data | storage/prod 重构（history/reads/backtest/audit/evolution）；reads 重生成；**冻结窗口** `reads/_window.json`（追加数据只增决策点、旧 reads 不失效）；BTC 数据集（495 reads） |
+| 2026-12-14 | BT-sweep | `sweep --exit-grid`：XAUT 宽 trailing（breakeven1.5/trail3.0）最优、BTC 默认最优；`evolve --exit-grid` holdout 验证 XAUT 采纳、BTC 拒绝 |
+| 2026-12-14 | EXEC | C1 `guardian_adapter.py`（ExitPolicy→executor 操作映射）+ C2 `execution/loop.py`（IDLE/PENDING/OPEN，dry-run 默认，live 接线）+ `execution/gate.py`（15m 蜡烛收盘决策，零 LLM） |
+| 2026-12-14 | DOC | `docs/data-sop.md` + `docs/operations.md` + 本文件收尾 |
