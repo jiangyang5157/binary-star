@@ -37,23 +37,26 @@ def test_arbitrate_picks_highest_rr():
         _action("b", LONG, 100, 120, 95),   # rr = 4.0
         _action("c", LONG, 100, 105, 95),   # rr = 1.0
     ]
-    best = arbitrate(actions, MarketRead("RANGE", "LONG_LIMIT", ""))
-    assert best.strategy_id == "b"
+    assert arbitrate(actions).strategy_id == "b"
 
 
-def test_arbitrate_drops_hold_and_opposite_direction():
+def test_arbitrate_drops_hold_keeps_strategy_led():
+    # C：不再按 read.micro 方向过滤，方向由策略 Action 自带
     actions = [
         Action.hold("h"),
-        _action("short", SHORT, 100, 90, 105),  # 反向，丢弃
-        _action("long", LONG, 100, 110, 95),
+        _action("fade", SHORT, 100, 90, 105),   # rr = 2.0
+        _action("trend", LONG, 100, 110, 95),   # rr = 2.0
     ]
-    best = arbitrate(actions, MarketRead("RANGE", "LONG_LIMIT", ""))
-    assert best.strategy_id == "long"
+    assert arbitrate(actions).strategy_id in ("fade", "trend")
 
 
-def test_arbitrate_none_when_hold_or_no_candidates():
-    assert arbitrate([_action("a", LONG, 100, 110, 95)], MarketRead("RANGE", "HOLD", "")) is None
-    assert arbitrate([], MarketRead("RANGE", "LONG_LIMIT", "")) is None
+def test_arbitrate_strategy_led_direction_without_read():
+    assert arbitrate([_action("fade", SHORT, 100, 90, 105)]).strategy_id == "fade"
+
+
+def test_arbitrate_none_when_only_hold_or_empty():
+    assert arbitrate([Action.hold("h")]) is None
+    assert arbitrate([]) is None
 
 
 # ── multi-strategy integration ─────────────────────────────────────────
@@ -70,7 +73,7 @@ def test_trend_context_only_vp_structure_trades():
     vp_action, vf_action = vp.evaluate(ctx), vf.evaluate(ctx)
     assert not vp_action.is_hold
     assert vf_action.is_hold
-    best = arbitrate([vp_action, vf_action], ctx.read)
+    best = arbitrate([vp_action, vf_action])
     assert best.strategy_id == "vp_structure"
 
 
@@ -81,5 +84,5 @@ def test_range_context_only_value_fade_trades():
     vp_action, vf_action = vp.evaluate(ctx), vf.evaluate(ctx)
     assert vp_action.is_hold
     assert not vf_action.is_hold
-    best = arbitrate([vp_action, vf_action], ctx.read)
+    best = arbitrate([vp_action, vf_action])
     assert best.strategy_id == "value_fade"

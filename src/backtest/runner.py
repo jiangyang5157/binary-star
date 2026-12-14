@@ -51,7 +51,7 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
             action = strategy.evaluate(ctx)
             action.strategy_version = getattr(strategy, "version", "")
             actions.append(action)
-        chosen = arbitrate(actions, read)
+        chosen = arbitrate(actions)
 
         forward = micro_candles[dp.index + 1: dp.index + 1 + max(fill_window, max_bars)]
         if chosen is not None and chosen.order is not None:

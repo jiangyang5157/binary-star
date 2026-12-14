@@ -91,6 +91,10 @@
 
 ### Step 5：本地仲裁与执行
 
+> **C 变更（2026-12-14）**：仲裁不再用 `read.micro` 做全局方向过滤——**方向由各策略的
+> Action 自带**（策略内部用 `read.macro` 自做域门控与自校验）。规则变为：丢 HOLD →
+> 按 RR 降序取第一。`micro` 降级为策略可选输入（趋势策略当入场触发，震荡策略可忽略）。
+
 - 收集 Step 4 的 N 个 Action → 过滤 `HOLD` → 丢弃与 Step 3 方向相反的 → **按 RR 降序取 1 个** → 送入订单执行/保护流（仓位、OTOCO、Guardian、Exit Ladder）。
 
 ### Step 6（后续）：按策略隔离的 Audit 与 Evolution

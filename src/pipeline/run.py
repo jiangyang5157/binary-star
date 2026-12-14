@@ -126,7 +126,7 @@ def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
         actions.append(action)
 
     # 5) 仲裁
-    chosen = arbitrate(actions, read)
+    chosen = arbitrate(actions)
     # 5b) 执行预览（dry-run；不触碰交易所）
     execution = preview_execution(chosen, symbol) if execute else None
 

@@ -23,13 +23,14 @@ class Strategy:
         self.structural_buffer_atr = float(self.cfg.get("structural_buffer_atr", 0.75))
         self.min_sl_atr = float(self.cfg.get("min_sl_atr", 0.5))
         self.allowed_macro = list(self.cfg.get("allowed_macro") or ["RANGE"])
+        self.edge_zone_atr = float(self.cfg.get("edge_zone_atr", 0.5))
 
     def evaluate(self, ctx: MarketContext) -> Action:
+        # 结构驱动：macro=RANGE 定域，价格靠近价值区边缘时反向挂限价单。
+        # 不依赖 read.micro（fade 是反动量，micro 是动量信号）。
         read = ctx.read
         if read.macro not in self.allowed_macro:
             return Action.hold(self.id, f"macro {read.macro} not in {self.allowed_macro}")
-        if read.micro not in ("LONG_LIMIT", "SHORT_LIMIT"):
-            return Action.hold(self.id, "value fade only takes passive limit entries")
 
         macro = ctx.features.macro or {}
         struct = macro.get("structure") or {}
@@ -43,13 +44,16 @@ class Strategy:
         if not (val < price < vah):
             return Action.hold(self.id, "price outside value area (range broken)")
 
+        edge_zone = self.edge_zone_atr * atr
         buffer = self.structural_buffer_atr * atr
-        if read.micro == "LONG_LIMIT":
+        if price - val <= edge_zone:          # 靠近下沿 -> 做多
             order = OrderPlan(direction=LONG, kind="limit",
                               entry=round(val, 8), tp=round(vah, 8), sl=round(val - buffer, 8))
-        else:
+        elif vah - price <= edge_zone:        # 靠近上沿 -> 做空
             order = OrderPlan(direction=SHORT, kind="limit",
                               entry=round(vah, 8), tp=round(val, 8), sl=round(vah + buffer, 8))
+        else:
+            return Action.hold(self.id, "price not near a value-area edge")
 
         if not self._validate(order, price, atr):
             return Action.hold(self.id, "order failed self-validation")
