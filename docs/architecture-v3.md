@@ -290,6 +290,16 @@ class Strategy(Protocol):
 
 ---
 
+## 8.5 已知校准问题（backtest 发现）
+
+**regime 趋势阈值贴近噪声底**：`distill.yaml` 的 `IS_TREND` = `|efficiency_ratio(20)| ≥ 0.2`，
+而随机游走 n=20 的 E[ER] ≈ 1/√20 ≈ **0.224** —— 阈值在噪声底附近。
+实测 495 个 XAUT 决策点：`IS_TREND` 触发 47.7%、`IS_TREND_STRONG` 17.0%、p50|ER|=0.184。
+后果：stub read 大量给出 TREND_UP/DOWN（`stub_read` 只是照布尔给结论），
+把噪声当趋势；LLM 因综合结构/EMA/RSI/CVD 而更保守。
+**待办**：重新校准 `trend_intensity_threshold`（~0.35-0.4）与 `trend_intensity_strong`（~0.55），
+或加大 `trend_lookback`；改 `distill.yaml` 会失效特征缓存（8s 重建，可接受）。
+
 ## 9. 待定项（defer，不影响 M1–M5）
 
 - 4h 周期、非 USDT 交易对、非 Binance 数据源；
@@ -329,3 +339,4 @@ class Strategy(Protocol):
 | 2026-12-14 | BT-data | 本地历史档案 `data/<root>/<SYMBOL>/history/<interval>.jsonl`（append + open_time 去重 + 增量 sync），回测优先读档案、只补尾部；已验证第二次运行 fetch=0 |
 | 2026-12-14 | BT-cache | 决策点特征缓存 `backtest_cache/features/<key>.json`：495 点首次 8s、二次 0s；参数扫描从 20s/变体降到 ~0s/变体 |
 | 2026-12-14 | BT-llm | `llm_compare.py` + 文本快照（不渲染图）：stub vs LLM 同批决策点。62 点样本：stub +12R(9 fills)、LLM +6.5R(5 fills, 60% 胜率)；LLM 明显更保守（多为 RANGE/HOLD）。**样本太小 + 与全量 495 点 (-46R) 差异大，结论不成立**，需全量或更大随机样本 |
+| 2026-12-14 | BT-cal | 发现趋势阈值贴近噪声底（见 §8.5）。阈值扫描 0.2→0.4 改善 −54→−28R；2D（止损 2.5 × 阈值 0.4）最好 −14R，仍为负 → **读盘校准是因素之一，但策略结构（紧止损+远目标）才是主因，需要重设计而非只调参** |
