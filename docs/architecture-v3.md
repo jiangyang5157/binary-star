@@ -325,3 +325,4 @@ class Strategy(Protocol):
 | 2026-12-14 | M6a'' | 版本/归因：`strategy_version`（策略代码+配置 hash）+ `system_version`（共享底座 hash），decision.json 记录 |
 | 2026-12-14 | M6b | `src/execution/adapter.py`（Action→`MarginOrderExecutor.sync_with_opinion` 薄适配；dry-run 只预览不下单）+ `run --execute` + 测试 |
 | 2026-12-14 | M6c | 配置自持：`system.yaml` 加 `network.binance`；`resolve_symbol` 支持 quote 参数；`BinanceFuturesClient` 支持 network_config —— 新链路不再读 global_config 的 network/quote |
+| 2026-12-14 | BT | Backtest 骨架（simulator/stub read/runner/data + 落盘）；真实 30d XAUT：495 决策/92 单/51 成交/胜率 11.8%/总 R −54。止损扫描 0.75→2.5 ATR 改善到 −15R 后平台；micro 目标更差。结论：仅调止损不够，瓶颈在 **entry/read 质量或 TP/SL 设计**，需下一步实验 |
