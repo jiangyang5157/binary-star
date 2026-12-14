@@ -26,7 +26,7 @@ class AIFactory:
                 raise ValueError("DEEPSEEK_API_KEY not found")
             return DeepSeekAdapter(
                 api_key=key,
-                default_model=cfg.get("model", "deepseek-v4-flash"),
+                default_model=cfg.get("model", "deepseek-flash"),
                 base_url=cfg.get("base_url", "https://api.deepseek.com"),
                 http_timeout=int(llm_cfg.get("api_timeout_seconds", 240)),
             )

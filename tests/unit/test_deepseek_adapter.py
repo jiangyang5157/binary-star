@@ -6,11 +6,14 @@ from src.infrastructure.ai_client import VisualMode, VisualPart
 
 def test_deepseek_visual_mode_detection():
     """Verify visual_mode resolves to IMAGE for vision models and TEXT otherwise."""
-    text_adapter = DeepSeekAdapter("test-key", default_model="deepseek-v4-flash")
+    text_adapter = DeepSeekAdapter("test-key", default_model="deepseek-v4-pro")
     assert text_adapter.visual_mode == VisualMode.TEXT
 
-    pro_adapter = DeepSeekAdapter("test-key", default_model="deepseek-v4-pro")
-    assert pro_adapter.visual_mode == VisualMode.TEXT
+    flash_adapter = DeepSeekAdapter("test-key", default_model="deepseek-flash")
+    assert flash_adapter.visual_mode == VisualMode.IMAGE
+
+    legacy_flash = DeepSeekAdapter("test-key", default_model="deepseek-v4-flash")
+    assert legacy_flash.visual_mode == VisualMode.IMAGE
 
     vision_adapter = DeepSeekAdapter("test-key", default_model="deepseek-v4-flash-vision-exp")
     assert vision_adapter.visual_mode == VisualMode.IMAGE

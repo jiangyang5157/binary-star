@@ -65,7 +65,7 @@ def test_run_chain_synthetic(tmp_path, monkeypatch):
         "data": {"root": str(tmp_path), "timeframes": {
             "macro": {"interval": "1h"}, "micro": {"interval": "15m"}}},
         "paths": {"klines": "klines", "derived": "derived", "snapshots": "snapshots", "distill": "distill"},
-        "llm": {"provider": "deepseek", "model": "deepseek-chat"},
+        "llm": {"provider": "deepseek", "model": "deepseek-flash"},
     }
     persist(RawMarketData(symbol="XAUTUSDT", collected_at="",
                           macro=_candles(), micro=_candles()), sys_cfg)

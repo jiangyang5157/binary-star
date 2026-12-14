@@ -20,7 +20,7 @@ class DeepSeekAdapter(AbstractAIClient):
     standard temperature-based generation when ``reasoning_effort`` is None.
     """
 
-    def __init__(self, api_key: str, default_model: str = "deepseek-v4-flash",
+    def __init__(self, api_key: str, default_model: str = "deepseek-flash",
                  base_url: str = "https://api.deepseek.com",
                  *, http_timeout: int = 240):
         self.api_key = api_key
@@ -40,8 +40,9 @@ class DeepSeekAdapter(AbstractAIClient):
 
     @property
     def visual_mode(self) -> VisualMode:
-        """Dynamic visual mode check based on default_model name."""
-        if "vision" in (self.default_model or "").lower():
+        """vision 能力：flash 系列（deepseek-flash / v4-flash / vision-exp）多模态；pro 文本。"""
+        m = (self.default_model or "").lower()
+        if "vision" in m or "flash" in m:
             return VisualMode.IMAGE
         return VisualMode.TEXT
 

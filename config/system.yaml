@@ -34,10 +34,13 @@ network:                          # Binance HTTP 传输（超时 / 重试）
     api_timeout_seconds: 30
     retry_count: 2
 
-# Step 3（LLM 读盘）用；vision 能力由 provider 自动决定（无需在这里配置）
+# Step 3（LLM 读盘）用
+#   可用模型（2026-12）：deepseek-flash = V4.1 Flash（多模态，1M 上下文）
+#                       deepseek-v4-pro（目前路由到 V4.1 Flash）
+#   deepseek-chat / deepseek-reasoner 已于 2026-07-24 停用
 llm:
   provider: "deepseek"
-  model: "deepseek-chat"
+  model: "deepseek-flash"
 
 # 目录结构（固定，无需配置）：
 #   <SYMBOL>/cache/{klines,derived,distill}      最新一份（覆盖写）

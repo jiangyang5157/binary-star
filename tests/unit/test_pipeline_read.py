@@ -6,7 +6,7 @@ from src.pipeline.read import build_prompt, parse_read, read_market
 
 SYS_CFG = {
     "data": {"timeframes": {"macro": {"interval": "1h"}, "micro": {"interval": "15m"}}},
-    "llm": {"provider": "deepseek", "model": "deepseek-chat"},
+    "llm": {"provider": "deepseek", "model": "deepseek-flash"},
 }
 
 

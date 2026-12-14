@@ -125,7 +125,7 @@ def _build_client(sys_cfg: dict):
     provider = (llm.get("provider") or "deepseek").lower()
     config = {"llm": {
         "active_provider": provider,
-        "deepseek": {"model": llm.get("model", "deepseek-chat")},
+        "deepseek": {"model": llm.get("model", "deepseek-flash")},
         "gemini": {},
     }}
     return AIFactory.create_client(config_dict=config)
@@ -134,7 +134,7 @@ def _build_client(sys_cfg: dict):
 def read_market(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
                 client: Optional[Any] = None, prompt_path: str = PROMPT_PATH) -> MarketRead:
     client = client or _build_client(sys_cfg)
-    model = (sys_cfg.get("llm") or {}).get("model", "deepseek-chat")
+    model = (sys_cfg.get("llm") or {}).get("model", "deepseek-flash")
     prompt = build_prompt(pack, bundle, sys_cfg, prompt_path)
 
     visual_parts = None
