@@ -143,3 +143,25 @@ def test_pending_timeout_live_cancels_on_exchange():
     assert loop.position is None
     assert loop.events[-1].event == "entry_timeout"
     assert any(c[0] == "cancel" for c in exchange.calls)
+
+
+def test_live_decide_hold_carries_strategy_reasons(monkeypatch):
+    """chosen=None 时返回带各策略原因的 HOLD action → 日志/事件里能看出为什么没下单。"""
+    import src.pipeline.run as runmod
+    from src.execution.live_runner import LiveRunner
+
+    class _A:
+        def __init__(self, sid, reason):
+            self.strategy_id = sid
+            self.meta = {"reason": reason}
+
+    monkeypatch.setattr(runmod, "run", lambda *a, **k: {
+        "chosen": None, "run_id": "20261214_000000",
+        "actions": [_A("vp_trend", "order failed self-validation"),
+                    _A("vp_range", "macro not RANGE")]})
+    r = LiveRunner("XAUTUSDT", ["vp_trend", "vp_range"], {"data": {"root": "data/prod"}},
+                   dry_run=True, data_root="data/prod")
+    a = r._decide()
+    assert a.is_hold
+    assert "vp_trend: order failed self-validation" in a.meta["reason"]
+    assert "vp_range: macro not RANGE" in a.meta["reason"]

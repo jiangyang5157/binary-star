@@ -115,9 +115,16 @@ def logs(component: str = Query(""), symbol: str = Query(""),
     from src.utils.run_log import COMPONENTS, log_summary, read_logs
 
     runners = get_runners()
+    all_logs = read_logs(limit=5000)          # 一次读文件：summary 用全量，logs 用过滤后的切片
+    summary = log_summary(logs=all_logs)
+    logs_out = all_logs
+    if component:
+        logs_out = [r for r in logs_out if r.get("component") == component]
+    if symbol:
+        logs_out = [r for r in logs_out if str(r.get("symbol") or "").upper() == symbol.upper()]
     return {
-        "logs": read_logs(component=component or None, symbol=symbol or None, limit=limit),
-        "summary": log_summary(),
+        "logs": logs_out[:limit],
+        "summary": summary,
         "components": list(COMPONENTS),
         "live": {
             "running": sorted(sym for sym, r in runners.items() if r.running),

@@ -109,11 +109,14 @@ def _ts_of(rec: dict) -> Optional[float]:
         return None
 
 
-def log_summary(window_minutes: int = 60) -> dict:
-    """滚动窗口内的健康摘要：各组件最近一条 + 窗口计数/错误/LLM 延迟统计。"""
+def log_summary(window_minutes: int = 60, logs: Optional[list[dict]] = None) -> dict:
+    """滚动窗口内的健康摘要：各组件最近一条 + 窗口计数/错误/LLM 延迟统计。
+
+    ``logs`` 可传入已读的日志（避免重复读文件）。
+    """
     now = datetime.now(timezone.utc)
     cutoff = now.timestamp() - window_minutes * 60
-    logs = read_logs(limit=5000)
+    logs = logs if logs is not None else read_logs(limit=5000)
     summary: dict[str, Any] = {
         "now": now.isoformat(),
         "window_minutes": window_minutes,

@@ -386,5 +386,5 @@
     var auto = document.getElementById("l-auto");
     if (!auto || !auto.checked || document.hidden) return;
     load();
-  }, 3000);
+  }, 10000);
 })();

@@ -59,11 +59,19 @@ class LiveRunner:
     # ── construction ───────────────────────────────────────────────
     def _decide(self):
         from src.pipeline.run import run
+        from src.strategies.base import Action
         result = run(self.symbol, self.strategies, data_root=self.data_root)
         chosen = result.get("chosen")
         if chosen is not None:
             chosen.meta["run_id"] = result.get("run_id")
-        return chosen
+            return chosen
+        # 没有 chosen → 把各策略的 HOLD 原因合起来（日志/事件里能看到"为什么没下单"）
+        reasons = []
+        for a in result.get("actions") or []:
+            r = (getattr(a, "meta", None) or {}).get("reason")
+            if r:
+                reasons.append(f"{a.strategy_id}: {r}")
+        return Action.hold("arbitrate", " · ".join(reasons) or "no setup")
 
     def _build_loop(self, decide_interval_minutes: float) -> ExecutionLoop:
         loop = ExecutionLoop(
