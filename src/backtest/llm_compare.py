@@ -8,7 +8,6 @@ except ImportError:  # pragma: no cover
     pass
 
 import argparse
-import hashlib
 import json
 from dataclasses import asdict
 from typing import Dict, List, Optional
@@ -23,24 +22,12 @@ from src.pipeline.distill import load_distill_config
 from src.pipeline.read import MarketRead, _build_client, read_market
 from src.strategies.base import load_strategies
 
-READ_CACHE_DIR = "reads"
-
-
-def _features_key(features) -> str:
-    """只哈希稳定特征内容（排除 distilled_at 构建时间戳）。
-
-    这样特征缓存被删后重建，只要数据/窗口不变，read 缓存仍然命中；
-    之前把 distilled_at 算进去，导致每次重建都让全部 read 失联。
-    """
-    payload = asdict(features)
-    payload.pop("distilled_at", None)
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()
-    ).hexdigest()[:16]
-
-
-def _cache_path(symbol: str, cfg: dict, key: str):
-    return symbol_root(symbol, cfg) / READ_CACHE_DIR / f"{key}.json"
+# read 缓存的单一实现，供 live(pipeline.run) 与 backtest 共享
+from src.backtest.read_cache import (  # noqa: F401
+    READ_CACHE_DIR,
+    features_key as _features_key,
+    read_cache_path as _cache_path,
+)
 
 
 def build_reads(symbol: str, cfg: dict, sys_cfg: dict, macro, micro,

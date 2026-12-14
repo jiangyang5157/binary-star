@@ -29,6 +29,7 @@ from src.pipeline.arbitrate import arbitrate
 from src.pipeline.chart import render_snapshots
 from src.pipeline.data import collect, load_raw, load_system_config, persist, symbol_root
 from src.pipeline.distill import FeaturePack, distill, load_distill_config, persist as persist_distill
+from src.backtest.read_cache import write_read
 from src.pipeline.read import MarketRead, read_market
 from src.execution.adapter import preview_execution
 from src.strategies.base import Action, MarketContext, load_strategies, system_version
@@ -116,6 +117,8 @@ def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
 
     # 3) LLM 读盘
     read = MarketRead("RANGE", "HOLD", "stub read (--no-llm)") if stub_read else read_market(pack, bundle, sys_cfg, client=client)
+    if not stub_read:
+        write_read(symbol, sys_cfg, pack, read)   # live read 进 reads/（与 backtest 共享数据集）
 
     # 4) 策略
     ctx = MarketContext(symbol=symbol, raw=raw, features=pack, read=read)
