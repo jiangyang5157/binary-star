@@ -174,8 +174,8 @@ src/
 ### 4.3 数据落盘（生产结构）
 
 > **目录规划（2026-12-14 定）**：
-> - **durable（必须保护）**：`history/`、`backtest_cache/llm_reads/`、`runs/` → 迁到仓库根 `var/prod/`（独立 gitignore，删 `data/` 不影响）；
-> - **ephemeral（可重建）**：`cache/`、`backtest_cache/features/`、`backtest_cache/analysis/` → 留在 `data/`。
+> - **durable（必须保护）**：`history/`、`reads/`、`runs/` → 迁到仓库根 `var/prod/`（独立 gitignore，删 `data/` 不影响）；
+> - **ephemeral（可重建）**：`cache/`、`backtest/cache/features/`、`backtest/analysis/` → 留在 `data/`。
 > - 已备份 `data/prod` → `backups/`；迁移在 LLM 全量任务跑完后执行。
 
 ```
@@ -317,8 +317,8 @@ class Strategy(Protocol):
 | Q4 | LLM 是否过度保守 | LLM 读盘分布（RANGE/HOLD 占比） |
 | Q5 | 沉淀 dataset | features + stub/llm read + trade 落盘，供后续策略变体零 LLM 成本回测 |
 
-产物：`backtest_cache/llm_reads/<feature_hash>.json`（单点读盘）、
-`backtest_cache/analysis/<run_id>/report.json`（Q1-Q5 + 逐点 rows）。
+产物：`reads/<feature_hash>.json`（单点读盘）、
+`backtest/analysis/<run_id>/report.json`（Q1-Q5 + 逐点 rows）。
 
 **结果（30d XAUT，495 决策点，全量 LLM reads）**：
 
@@ -331,7 +331,7 @@ class Strategy(Protocol):
 - **Q2**：macro 一致率 70.9%；144 个分歧点上 stub 亏 **−13.47R**（LLM 显然更优）。
 - **Q3**（按 stub macro）：TREND_UP **−23.07R**（主亏损来源，下跌市被误判为上涨）、TREND_DOWN **+3.37R**（唯一盈利）、RANGE −3.0R、COILING/CHAOS 0。
 - **Q4**：LLM 很保守——macro RANGE 51%、COILING 21%、TREND_UP 15%、TREND_DOWN 12%；micro **HOLD 89%**。对比 stub 的 IS_TREND 触发 47.7%，说明 stub 把噪声当趋势。
-- **Q5**：`storage/prod/XAUTUSDT/backtest_cache/analysis/salvaged_6a28a67495ba7e59.json`。
+- **Q5**：`storage/prod/XAUTUSDT/backtest/analysis/salvaged_6a28a67495ba7e59.json`。
 
 **复现性修复**：
 - `fetch_history` 窗口改为锚定档案最后一根（不再用 `now`），同一份档案两次调用返回一致窗口（已验证 720/2880 稳定）。
@@ -397,6 +397,6 @@ class Strategy(Protocol):
 | 2026-12-14 | M6c | 配置自持：`system.yaml` 加 `network.binance`；`resolve_symbol` 支持 quote 参数；`BinanceFuturesClient` 支持 network_config —— 新链路不再读 global_config 的 network/quote |
 | 2026-12-14 | BT | Backtest 骨架（simulator/stub read/runner/data + 落盘）；真实 30d XAUT：495 决策/92 单/51 成交/胜率 11.8%/总 R −54。止损扫描 0.75→2.5 ATR 改善到 −15R 后平台；micro 目标更差。结论：仅调止损不够，瓶颈在 **entry/read 质量或 TP/SL 设计**，需下一步实验 |
 | 2026-12-14 | BT-data | 本地历史档案 `data/<root>/<SYMBOL>/history/<interval>.jsonl`（append + open_time 去重 + 增量 sync），回测优先读档案、只补尾部；已验证第二次运行 fetch=0 |
-| 2026-12-14 | BT-cache | 决策点特征缓存 `backtest_cache/features/<key>.json`：495 点首次 8s、二次 0s；参数扫描从 20s/变体降到 ~0s/变体 |
+| 2026-12-14 | BT-cache | 决策点特征缓存 `backtest/cache/features/<key>.json`：495 点首次 8s、二次 0s；参数扫描从 20s/变体降到 ~0s/变体 |
 | 2026-12-14 | BT-llm | `llm_compare.py` + 文本快照（不渲染图）：stub vs LLM 同批决策点。62 点样本：stub +12R(9 fills)、LLM +6.5R(5 fills, 60% 胜率)；LLM 明显更保守（多为 RANGE/HOLD）。**样本太小 + 与全量 495 点 (-46R) 差异大，结论不成立**，需全量或更大随机样本 |
 | 2026-12-14 | BT-cal | 发现趋势阈值贴近噪声底（见 §8.5）。阈值扫描 0.2→0.4 改善 −54→−28R；2D（止损 2.5 × 阈值 0.4）最好 −14R，仍为负 → **读盘校准是因素之一，但策略结构（紧止损+远目标）才是主因，需要重设计而非只调参** |

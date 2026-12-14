@@ -144,7 +144,7 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     # 落盘 dataset
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    base = symbol_root(symbol, sys_cfg) / "backtest_cache" / "analysis" / run_id
+    base = symbol_root(symbol, sys_cfg) / "backtest" / "analysis" / run_id
     base.mkdir(parents=True, exist_ok=True)
     summary = {k: v for k, v in report.items() if k != "rows"}
     (base / "summary.json").write_text(

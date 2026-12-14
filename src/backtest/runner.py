@@ -72,14 +72,14 @@ def run_backtest(symbol: str, macro_candles: List[Candle], micro_candles: List[C
 
 def persist_backtest(trades: List[BacktestTrade], summary: Dict[str, Any],
                      symbol: str, cfg: dict, run_id: Optional[str] = None):
-    """把回测 trades + summary 落盘到 <SYMBOL>/backtests/<run_id>/。"""
+    """把回测 trades + summary 落盘到 <SYMBOL>/backtest/runs/<run_id>/。"""
     import json
     from dataclasses import asdict
     from datetime import datetime, timezone
     from src.pipeline.data import symbol_root
 
     run_id = run_id or datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    base = symbol_root(symbol, cfg) / "backtests" / run_id
+    base = symbol_root(symbol, cfg) / "backtest" / "runs" / run_id
     base.mkdir(parents=True, exist_ok=True)
     (base / "trades.json").write_text(
         json.dumps([asdict(t) for t in trades], indent=2, default=str), encoding="utf-8")

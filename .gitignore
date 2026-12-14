@@ -4,14 +4,16 @@ data/
 tmp/
 .coverage
 htmlcov/
-# note
 docs/notes/
-# storage: track durable data (history / llm_reads / analysis), ignore regenerable
+
+# storage: track durable data (history/, reads/, analysis summaries); ignore the rest
 storage/prod/*/cache/
 storage/prod/*/runs/
-storage/prod/*/backtests/
-storage/prod/*/backtest_cache/features/
-storage/prod/*/backtest_cache/analysis/*/report.json
+storage/prod/*/backtest/cache/
+storage/prod/*/backtest/runs/
+storage/prod/*/backtest/analysis/*/report.json
+backups/
+
 # Environment and Keys
 .env
 

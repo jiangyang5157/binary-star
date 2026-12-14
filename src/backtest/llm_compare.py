@@ -23,7 +23,7 @@ from src.pipeline.distill import load_distill_config
 from src.pipeline.read import MarketRead, _build_client, read_market
 from src.strategies.base import load_strategies
 
-READ_CACHE_DIR = "backtest_cache/llm_reads"
+READ_CACHE_DIR = "reads"
 
 
 def _features_key(features) -> str:

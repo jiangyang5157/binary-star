@@ -2,7 +2,7 @@
 
 缓存键 = (macro 根数/末根时间, micro 根数/末根时间, step, warmup, distill 配置 hash)，
 数据追加或配置变化时自动失效。缓存落盘到
-``<SYMBOL>/backtest_cache/features/<key>.json``。
+``<SYMBOL>/backtest/cache/features/<key>.json``。
 """
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def build_decisions(symbol: str, macro: List[Candle], micro: List[Candle],
 
 
 def cache_path(symbol: str, cfg: dict, key: str):
-    return symbol_root(symbol, cfg) / "backtest_cache" / "features" / f"{key}.json"
+    return symbol_root(symbol, cfg) / "backtest" / "cache" / "features" / f"{key}.json"
 
 
 def load_or_build(symbol: str, cfg: dict, macro: List[Candle], micro: List[Candle],
