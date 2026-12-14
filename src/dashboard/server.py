@@ -255,9 +255,10 @@ def render_template(name: str, **kwargs) -> HTMLResponse:
     return HTMLResponse(template.render(**kwargs))
 
 
-@app.get("/", response_class=HTMLResponse, summary="Overview", tags=["Pages"])
+@app.get("/", response_class=HTMLResponse, summary="Pipeline overview", tags=["Pages"])
 def overview():
-    return render_template("overview.html")
+    # 新架构转正：默认入口 = v3 流程页
+    return render_template("v3.html")
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -266,9 +267,10 @@ async def favicon():
     return FileResponse(str(static_dir / "favicon.svg"), media_type="image/svg+xml")
 
 
-@app.get("/live", response_class=HTMLResponse, summary="Live", tags=["Pages"])
+@app.get("/live", response_class=HTMLResponse, summary="Live loop", tags=["Pages"])
 def live_view():
-    return render_template("live.html")
+    # 新架构转正：Live = v3 流程页（含 Live Loop 面板）
+    return render_template("v3.html")
 
 
 @app.get("/decisions", response_class=HTMLResponse, summary="Decisions", tags=["Pages"])

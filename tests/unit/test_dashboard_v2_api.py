@@ -11,11 +11,11 @@ def _client():
 
 
 def test_v2_page_renders():
+    # 新架构转正：/ 现在是 v3 流程页
     resp = _client().get("/")
     assert resp.status_code == 200
-    body = resp.text
-    assert "Activity" in body
-    assert "sidebar" in body
+    assert 'id="loop"' in resp.text
+    assert "sidebar" in resp.text
 
 
 def test_health_shape():
@@ -79,9 +79,10 @@ def test_session_verdict_mapping(tmp_path):
 
 
 def test_live_page_renders():
+    # 新架构转正：/live 现在是 v3 流程页（含 Live Loop）
     resp = _client().get("/live")
     assert resp.status_code == 200
-    assert 'id="live-symbols"' in resp.text
+    assert 'id="loop"' in resp.text
 
 
 def test_gate_symbols_carry_atr_field():
