@@ -30,5 +30,10 @@ dist/
 build/
 
 # durable runtime data (outside data/, so deleting data/ is harmless)
-storage/
 backups/
+
+# storage: track durable data (history / llm_reads / analysis), ignore regenerable
+storage/prod/*/cache/
+storage/prod/*/runs/
+storage/prod/*/backtests/
+storage/prod/*/backtest_cache/features/

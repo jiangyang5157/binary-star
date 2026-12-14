@@ -1,0 +1,7208 @@
+{
+  "symbol": "XAUTUSDT",
+  "decisions": 495,
+  "llm_coverage": 0.012,
+  "stub_summary": {
+    "decisions": 495,
+    "orders": 92,
+    "fills": 61,
+    "wins": 7,
+    "win_rate": 0.115,
+    "avg_r": -0.9347,
+    "total_r": -56.0833,
+    "by_strategy": {
+      "hold": {
+        "orders": 0,
+        "fills": 0,
+        "wins": 0,
+        "win_rate": null,
+        "total_r": null
+      },
+      "vp_structure": {
+        "orders": 87,
+        "fills": 57,
+        "wins": 7,
+        "win_rate": 0.123,
+        "total_r": -52.5768
+      },
+      "value_fade": {
+        "orders": 5,
+        "fills": 3,
+        "wins": 0,
+        "win_rate": 0.0,
+        "total_r": -3.5065
+      }
+    }
+  },
+  "llm_summary": null,
+  "llm_read_distribution": {
+    "macro": {
+      "RANGE": 2,
+      "TREND_UP": 4
+    },
+    "micro": {
+      "HOLD": 5,
+      "LONG_LIMIT": 1
+    }
+  },
+  "macro_agreement_rate": 0.008,
+  "disagreements": {
+    "count": 2,
+    "stub_r": 0,
+    "llm_r": null
+  },
+  "by_regime": {
+    "TREND_UP": {
+      "count": 149,
+      "stub_r": -44.4604,
+      "stub_fills": 38
+    },
+    "RANGE": {
+      "count": 154,
+      "stub_r": -3.5065,
+      "stub_fills": 3
+    },
+    "TREND_DOWN": {
+      "count": 83,
+      "stub_r": -8.1164,
+      "stub_fills": 19
+    },
+    "COILING": {
+      "count": 79,
+      "stub_r": 0.0,
+      "stub_fills": 0
+    },
+    "CHAOS": {
+      "count": 30,
+      "stub_r": 0.0,
+      "stub_fills": 0
+    }
+  },
+  "rows": [
+    {
+      "index": 900,
+      "timestamp": 1795434300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": {
+        "macro": "RANGE",
+        "micro": "HOLD",
+        "reasoning": "Price is pinned mid-value between the dominant POC at 3549 and the VAH at 3775, with a b-shaped profile showing heavy volume concentration far below current price and a wide LVN vacuum overhead (3630–3705) that has not been reclaimed. Macro trend intensity is weak (0.36) and price sits below the 200-EMA (3660) while holding above the 9/21/50 cluster, so directional persistence is absent. Micro is flat: 15m trend intensity near zero, RSI 53, price hugging the 9/21 EMA with no CVD momentum and no volume surge, and the last bars are small-bodied marubozus oscillating around 3609. No clean edge in either direction — stay out."
+      },
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 904,
+      "timestamp": 1795437900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": {
+        "macro": "RANGE",
+        "micro": "HOLD",
+        "reasoning": "Price is pinned mid-value between the strong POC support at ~3549 and the nearest HVN resistance at ~3640, with a b-shaped profile and low volume participation, so the 1h structure is a range rather than a trend despite the mild bullish EMA stack. Micro 15m is flat (EMA9≈EMA21, RSI ~52, trend intensity ~0) with balanced wicks and no volume surge or CVD momentum, and the 3630–3705 LVN above means any push lacks structural support. No clean edge exists at current price, so stay out."
+      },
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 908,
+      "timestamp": 1795441500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT",
+        "reasoning": "Price is breaking out of a tight low-volume coil (LVN 3630–3705) on a 3.4× macro and 6.7× micro volume surge, with the 1h EMA stack (9>21>50) aligned bullish and trend-intensity flags confirming an expanding trend regime. However, RSI is already ~76 on the 1h and the current bar shows an extreme upper-wick rejection into the 3656 HVN, so chasing here is poor risk. The higher-probability stance is a passive long on a pullback toward the 3610–3620 breakout retest / EMA cluster, with the 3549 POC as the deeper structural support."
+      },
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 912,
+      "timestamp": 1795445100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": {
+        "macro": "TREND_UP",
+        "micro": "HOLD",
+        "reasoning": "The 1h structure is a clear uptrend: price sits above all short EMAs (9/21/50), trend intensity is strong at 0.55, and the last two 1h bars printed a dominant bull marubozu followed by a high-volume push that broke above the prior range. However, price is now extended — RSI at 78.5, trading above the upper Bollinger band, and the forming 1h candle shows a long upper wick rejecting ~3679, while the 15m printed a bear marubozu right after its own momentum spike. With price sitting inside an LVN vacuum (3630–3676) and no clean pullback anchor nearby, the micro stance is to stand aside rather than chase; a passive long would only make sense on a retrace toward the 3632/3656 shelf."
+      },
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3632.75,
+          "tp": 3656.07,
+          "sl": 3622.04
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 916,
+      "timestamp": 1795448700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": {
+        "macro": "TREND_UP",
+        "micro": "HOLD",
+        "reasoning": "The 1h structure is a clear uptrend: price sits above all short EMAs, RSI is 78.8, trend intensity is strong (0.57), and the regime flags confirm IS_TREND_STRONG with expanding volatility. However, price is pinned inside a low-volume vacuum (3630–3676) between the 3687 HVN above and 3632 HVN below, with the 1h RSI overbought and the last three 1h candles showing repeated upper-wick rejections at 3669–3679. The 15m tape is choppy and volume has dried up (0.3× on the last three bars), so there is no clean momentum entry — the macro bias is up but the micro location is mid-vacuum, favoring patience over chasing."
+      },
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3632.75,
+          "tp": 3687.17,
+          "sl": 3620.22285714
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 920,
+      "timestamp": 1795452300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": {
+        "macro": "TREND_UP",
+        "micro": "HOLD",
+        "reasoning": "Macro structure is a clear uptrend: price sits above the 9/21/50 EMAs, higher lows are intact, and trend intensity is strong (0.61) with expanding volatility. However, price is pinned inside a low-volume vacuum (3630–3664) between the 3687 HVN resistance and 3632 HVN support, with RSI stretched at 79 and micro volume participation collapsing (0.30) — no clean directional edge at this level. The micro stance is HOLD: wait for either a breakout through the 3687 LVN/HVN shelf or a pullback toward the 3632 anchor before committing."
+      },
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3632.75,
+          "tp": 3687.17,
+          "sl": 3619.66839286
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 924,
+      "timestamp": 1795455900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3632.75,
+          "tp": 3687.17,
+          "sl": 3623.38517857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3632.75,
+          "exit_price": 3623.38517857,
+          "pnl_r": -1.3103,
+          "bars_to_fill": 6,
+          "bars_held": 6
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 928,
+      "timestamp": 1795459500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3631.46,
+          "tp": 3687.17,
+          "sl": 3624.93821429
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3631.46,
+          "exit_price": 3624.93821429,
+          "pnl_r": -1.4455,
+          "bars_to_fill": 2,
+          "bars_held": 6
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 932,
+      "timestamp": 1795463100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 936,
+      "timestamp": 1795466700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 940,
+      "timestamp": 1795470300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 944,
+      "timestamp": 1795473900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 948,
+      "timestamp": 1795477500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 952,
+      "timestamp": 1795481100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 956,
+      "timestamp": 1795484700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3631.46,
+          "tp": 3687.17,
+          "sl": 3622.95660714
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3631.46,
+          "exit_price": 3622.95660714,
+          "pnl_r": -1.3416,
+          "bars_to_fill": 3,
+          "bars_held": 2
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 960,
+      "timestamp": 1795488300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 964,
+      "timestamp": 1795491900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 968,
+      "timestamp": 1795495500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 972,
+      "timestamp": 1795499100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 976,
+      "timestamp": 1795502700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 980,
+      "timestamp": 1795506300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 984,
+      "timestamp": 1795509900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 988,
+      "timestamp": 1795513500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3619.8,
+          "tp": 3591.29,
+          "sl": 3626.42785714
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3619.8,
+          "exit_price": 3626.42785714,
+          "pnl_r": -1.4369,
+          "bars_to_fill": 6,
+          "bars_held": 2
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 992,
+      "timestamp": 1795517100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3619.8,
+          "tp": 3591.29,
+          "sl": 3625.96714286
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3619.8,
+          "exit_price": 3625.96714286,
+          "pnl_r": -1.4696,
+          "bars_to_fill": 2,
+          "bars_held": 2
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 996,
+      "timestamp": 1795520700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3632.75,
+          "tp": 3591.29,
+          "sl": 3638.20142857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "tp",
+          "entry_price": 3632.75,
+          "exit_price": 3591.29,
+          "pnl_r": 7.0722,
+          "bars_to_fill": 3,
+          "bars_held": 10
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1000,
+      "timestamp": 1795524300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1004,
+      "timestamp": 1795527900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1008,
+      "timestamp": 1795531500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1012,
+      "timestamp": 1795535100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3569.26,
+          "tp": 3549.83,
+          "sl": 3579.13589286
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1016,
+      "timestamp": 1795538700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1020,
+      "timestamp": 1795542300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1024,
+      "timestamp": 1795545900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3548.53,
+          "tp": 3494.11566667,
+          "sl": 3555.79053571
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3548.53,
+          "exit_price": 3555.79053571,
+          "pnl_r": -1.391,
+          "bars_to_fill": 0,
+          "bars_held": 18
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1028,
+      "timestamp": 1795549500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3548.53,
+          "tp": 3494.11566667,
+          "sl": 3554.01089286
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3548.53,
+          "exit_price": 3554.01089286,
+          "pnl_r": -1.5179,
+          "bars_to_fill": 0,
+          "bars_held": 11
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1032,
+      "timestamp": 1795553100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3548.53,
+          "tp": 3494.11566667,
+          "sl": 3553.35142857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3548.53,
+          "exit_price": 3553.35142857,
+          "pnl_r": -1.5888,
+          "bars_to_fill": 3,
+          "bars_held": 4
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1036,
+      "timestamp": 1795556700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1040,
+      "timestamp": 1795560300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1044,
+      "timestamp": 1795563900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3548.53,
+          "tp": 3494.11566667,
+          "sl": 3552.71017857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3548.53,
+          "exit_price": 3552.71017857,
+          "pnl_r": -1.6791,
+          "bars_to_fill": 3,
+          "bars_held": 7
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1048,
+      "timestamp": 1795567500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3545.94,
+          "tp": 3494.11566667,
+          "sl": 3551.04375
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3545.94,
+          "exit_price": 3551.04375,
+          "pnl_r": -1.5558,
+          "bars_to_fill": 0,
+          "bars_held": 5
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1052,
+      "timestamp": 1795571100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3545.94,
+          "tp": 3494.11566667,
+          "sl": 3553.40732143
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3545.94,
+          "exit_price": 3553.40732143,
+          "pnl_r": -1.3799,
+          "bars_to_fill": 0,
+          "bars_held": 2
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1056,
+      "timestamp": 1795574700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3545.94,
+          "tp": 3494.11566667,
+          "sl": 3555.04339286
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "tp",
+          "entry_price": 3545.94,
+          "exit_price": 3494.11566667,
+          "pnl_r": 5.3812,
+          "bars_to_fill": 0,
+          "bars_held": 36
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1060,
+      "timestamp": 1795578300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3545.94,
+          "tp": 3494.11566667,
+          "sl": 3554.47714286
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "tp",
+          "entry_price": 3545.94,
+          "exit_price": 3494.11566667,
+          "pnl_r": 5.7382,
+          "bars_to_fill": 1,
+          "bars_held": 31
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1064,
+      "timestamp": 1795581900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3545.94,
+          "tp": 3494.11566667,
+          "sl": 3553.15071429
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1068,
+      "timestamp": 1795585500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1072,
+      "timestamp": 1795589100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1076,
+      "timestamp": 1795592700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1080,
+      "timestamp": 1795596300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3545.94,
+          "tp": 3494.11566667,
+          "sl": 3552.73017857
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1084,
+      "timestamp": 1795599900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1088,
+      "timestamp": 1795603500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1092,
+      "timestamp": 1795607100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1096,
+      "timestamp": 1795610700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1100,
+      "timestamp": 1795614300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1104,
+      "timestamp": 1795617900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1108,
+      "timestamp": 1795621500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1112,
+      "timestamp": 1795625100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3486.53,
+          "tp": 3425.52506667,
+          "sl": 3500.9225
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3486.53,
+          "exit_price": 3500.9225,
+          "pnl_r": -1.1938,
+          "bars_to_fill": 0,
+          "bars_held": 2
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1116,
+      "timestamp": 1795628700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1120,
+      "timestamp": 1795632300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1124,
+      "timestamp": 1795635900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1128,
+      "timestamp": 1795639500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1132,
+      "timestamp": 1795643100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1136,
+      "timestamp": 1795646700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1140,
+      "timestamp": 1795650300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1144,
+      "timestamp": 1795653900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1148,
+      "timestamp": 1795657500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1152,
+      "timestamp": 1795661100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3570.41,
+          "tp": 3632.93,
+          "sl": 3559.09035714
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3570.41,
+          "exit_price": 3559.09035714,
+          "pnl_r": -1.2523,
+          "bars_to_fill": 3,
+          "bars_held": 11
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1156,
+      "timestamp": 1795664700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1160,
+      "timestamp": 1795668300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1164,
+      "timestamp": 1795671900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1168,
+      "timestamp": 1795675500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1172,
+      "timestamp": 1795679100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3547.5304,
+          "tp": 3632.93,
+          "sl": 3540.87575714
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1176,
+      "timestamp": 1795682700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1180,
+      "timestamp": 1795686300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3565.83,
+          "tp": 3632.93,
+          "sl": 3561.49553571
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3565.83,
+          "exit_price": 3561.49553571,
+          "pnl_r": -1.6581,
+          "bars_to_fill": 0,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1184,
+      "timestamp": 1795689900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3547.5304,
+          "tp": 3632.93,
+          "sl": 3542.54504286
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1188,
+      "timestamp": 1795693500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3547.5304,
+          "tp": 3632.93,
+          "sl": 3542.58736429
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1192,
+      "timestamp": 1795697100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1196,
+      "timestamp": 1795700700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3565.83,
+          "tp": 3632.93,
+          "sl": 3560.41982143
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3565.83,
+          "exit_price": 3560.41982143,
+          "pnl_r": -1.5273,
+          "bars_to_fill": 0,
+          "bars_held": 16
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1200,
+      "timestamp": 1795704300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1204,
+      "timestamp": 1795707900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1208,
+      "timestamp": 1795711500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1212,
+      "timestamp": 1795715100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1216,
+      "timestamp": 1795718700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1220,
+      "timestamp": 1795722300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1224,
+      "timestamp": 1795725900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1228,
+      "timestamp": 1795729500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1232,
+      "timestamp": 1795733100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1236,
+      "timestamp": 1795736700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1240,
+      "timestamp": 1795740300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1244,
+      "timestamp": 1795743900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1248,
+      "timestamp": 1795747500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1252,
+      "timestamp": 1795751100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1256,
+      "timestamp": 1795754700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1260,
+      "timestamp": 1795758300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3631.41,
+          "tp": 3686.31,
+          "sl": 3624.09375
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1264,
+      "timestamp": 1795761900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3631.41,
+          "tp": 3686.31,
+          "sl": 3625.05
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1268,
+      "timestamp": 1795765500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3631.41,
+          "tp": 3686.31,
+          "sl": 3624.10767857
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1272,
+      "timestamp": 1795769100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1276,
+      "timestamp": 1795772700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1280,
+      "timestamp": 1795776300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1284,
+      "timestamp": 1795779900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1288,
+      "timestamp": 1795783500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1292,
+      "timestamp": 1795787100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3631.41,
+          "tp": 3686.31,
+          "sl": 3626.11125
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3631.41,
+          "exit_price": 3626.11125,
+          "pnl_r": -1.5483,
+          "bars_to_fill": 0,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1296,
+      "timestamp": 1795790700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3631.41,
+          "sl": 3612.15089286
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3619.21,
+          "exit_price": 3612.15089286,
+          "pnl_r": -1.4102,
+          "bars_to_fill": 0,
+          "bars_held": 4
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1300,
+      "timestamp": 1795794300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1304,
+      "timestamp": 1795797900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3631.41,
+          "sl": 3611.44964286
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "tp",
+          "entry_price": 3619.21,
+          "exit_price": 3631.41,
+          "pnl_r": 1.199,
+          "bars_to_fill": 0,
+          "bars_held": 4
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1308,
+      "timestamp": 1795801500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3631.41,
+          "tp": 3686.31,
+          "sl": 3623.07
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "timeout",
+          "entry_price": 3631.41,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": 2,
+          "bars_held": 46
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1312,
+      "timestamp": 1795805100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3631.41,
+          "tp": 3686.31,
+          "sl": 3624.52821429
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1316,
+      "timestamp": 1795808700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3631.41,
+          "tp": 3686.31,
+          "sl": 3625.60017857
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1320,
+      "timestamp": 1795812300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1324,
+      "timestamp": 1795815900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1328,
+      "timestamp": 1795819500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1332,
+      "timestamp": 1795823100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1336,
+      "timestamp": 1795826700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1340,
+      "timestamp": 1795830300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1344,
+      "timestamp": 1795833900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1348,
+      "timestamp": 1795837500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1352,
+      "timestamp": 1795841100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1356,
+      "timestamp": 1795844700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1360,
+      "timestamp": 1795848300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1364,
+      "timestamp": 1795851900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1368,
+      "timestamp": 1795855500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1372,
+      "timestamp": 1795859100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1376,
+      "timestamp": 1795862700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1380,
+      "timestamp": 1795866300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1384,
+      "timestamp": 1795869900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1388,
+      "timestamp": 1795873500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1392,
+      "timestamp": 1795877100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1396,
+      "timestamp": 1795880700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1400,
+      "timestamp": 1795884300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1404,
+      "timestamp": 1795887900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1408,
+      "timestamp": 1795891500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1412,
+      "timestamp": 1795895100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1416,
+      "timestamp": 1795898700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1420,
+      "timestamp": 1795902300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1424,
+      "timestamp": 1795905900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3631.41,
+          "sl": 3649.08482143
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3649.08482143,
+          "pnl_r": -4.2255,
+          "bars_to_fill": 0,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1428,
+      "timestamp": 1795909500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1432,
+      "timestamp": 1795913100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1436,
+      "timestamp": 1795916700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1440,
+      "timestamp": 1795920300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1444,
+      "timestamp": 1795923900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1448,
+      "timestamp": 1795927500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1452,
+      "timestamp": 1795931100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1456,
+      "timestamp": 1795934700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1460,
+      "timestamp": 1795938300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1464,
+      "timestamp": 1795941900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1468,
+      "timestamp": 1795945500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1472,
+      "timestamp": 1795949100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1476,
+      "timestamp": 1795952700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1480,
+      "timestamp": 1795956300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1484,
+      "timestamp": 1795959900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3646.08214286
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1488,
+      "timestamp": 1795963500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3646.12767857
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1492,
+      "timestamp": 1795967100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1496,
+      "timestamp": 1795970700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1500,
+      "timestamp": 1795974300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1504,
+      "timestamp": 1795977900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1508,
+      "timestamp": 1795981500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1512,
+      "timestamp": 1795985100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1516,
+      "timestamp": 1795988700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1520,
+      "timestamp": 1795992300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1524,
+      "timestamp": 1795995900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1528,
+      "timestamp": 1795999500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1532,
+      "timestamp": 1796003100000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1536,
+      "timestamp": 1796006700000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1540,
+      "timestamp": 1796010300000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1544,
+      "timestamp": 1796013900000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1548,
+      "timestamp": 1796017500000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1552,
+      "timestamp": 1796021100000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1556,
+      "timestamp": 1796024700000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1560,
+      "timestamp": 1796028300000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1564,
+      "timestamp": 1796031900000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1568,
+      "timestamp": 1796035500000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1572,
+      "timestamp": 1796039100000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1576,
+      "timestamp": 1796042700000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1580,
+      "timestamp": 1796046300000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1584,
+      "timestamp": 1796049900000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1588,
+      "timestamp": 1796053500000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1592,
+      "timestamp": 1796057100000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1596,
+      "timestamp": 1796060700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1600,
+      "timestamp": 1796064300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1604,
+      "timestamp": 1796067900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3631.41,
+          "tp": 3619.21,
+          "sl": 3635.85321429
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1608,
+      "timestamp": 1796071500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3591.76,
+          "sl": 3623.30821429
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3619.21,
+          "exit_price": 3623.30821429,
+          "pnl_r": -1.7065,
+          "bars_to_fill": 0,
+          "bars_held": 9
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1612,
+      "timestamp": 1796075100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1616,
+      "timestamp": 1796078700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1620,
+      "timestamp": 1796082300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3591.76,
+          "sl": 3622.30267857
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1624,
+      "timestamp": 1796085900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1628,
+      "timestamp": 1796089500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1632,
+      "timestamp": 1796093100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1636,
+      "timestamp": 1796096700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1640,
+      "timestamp": 1796100300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1644,
+      "timestamp": 1796103900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1648,
+      "timestamp": 1796107500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1652,
+      "timestamp": 1796111100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1656,
+      "timestamp": 1796114700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1660,
+      "timestamp": 1796118300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1664,
+      "timestamp": 1796121900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1668,
+      "timestamp": 1796125500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1672,
+      "timestamp": 1796129100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3643.18392857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3643.18392857,
+          "pnl_r": -1.5842,
+          "bars_to_fill": 1,
+          "bars_held": 2
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1676,
+      "timestamp": 1796132700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1680,
+      "timestamp": 1796136300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1684,
+      "timestamp": 1796139900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1688,
+      "timestamp": 1796143500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1692,
+      "timestamp": 1796147100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1696,
+      "timestamp": 1796150700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1700,
+      "timestamp": 1796154300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1704,
+      "timestamp": 1796157900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1708,
+      "timestamp": 1796161500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1712,
+      "timestamp": 1796165100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1716,
+      "timestamp": 1796168700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1720,
+      "timestamp": 1796172300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1724,
+      "timestamp": 1796175900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1728,
+      "timestamp": 1796179500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1732,
+      "timestamp": 1796183100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1736,
+      "timestamp": 1796186700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1740,
+      "timestamp": 1796190300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3587.18,
+          "sl": 3625.83625
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1744,
+      "timestamp": 1796193900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3587.18,
+          "sl": 3625.33375
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3619.21,
+          "exit_price": 3625.33375,
+          "pnl_r": -1.4728,
+          "bars_to_fill": 5,
+          "bars_held": 10
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1748,
+      "timestamp": 1796197500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3587.18,
+          "sl": 3624.61267857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3619.21,
+          "exit_price": 3624.61267857,
+          "pnl_r": -1.5359,
+          "bars_to_fill": 1,
+          "bars_held": 10
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1752,
+      "timestamp": 1796201100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1756,
+      "timestamp": 1796204700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1760,
+      "timestamp": 1796208300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1764,
+      "timestamp": 1796211900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3646.66,
+          "sl": 3615.73
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1768,
+      "timestamp": 1796215500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1772,
+      "timestamp": 1796219100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3641.85428571
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3641.85428571,
+          "pnl_r": -1.4614,
+          "bars_to_fill": 0,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1776,
+      "timestamp": 1796222700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3640.75232143
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3640.75232143,
+          "pnl_r": -1.3929,
+          "bars_to_fill": 0,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1780,
+      "timestamp": 1796226300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3646.66,
+          "sl": 3610.22982143
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1784,
+      "timestamp": 1796229900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3646.66,
+          "sl": 3610.58178571
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1788,
+      "timestamp": 1796233500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1792,
+      "timestamp": 1796237100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1796,
+      "timestamp": 1796240700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3644.26392857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3644.26392857,
+          "pnl_r": -1.7453,
+          "bars_to_fill": 5,
+          "bars_held": 9
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1800,
+      "timestamp": 1796244300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3644.74392857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3644.74392857,
+          "pnl_r": -1.8494,
+          "bars_to_fill": 1,
+          "bars_held": 9
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1804,
+      "timestamp": 1796247900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3645.11357143
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3645.11357143,
+          "pnl_r": -1.9518,
+          "bars_to_fill": 0,
+          "bars_held": 6
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1808,
+      "timestamp": 1796251500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3645.71839286
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3645.71839286,
+          "pnl_r": -2.1856,
+          "bars_to_fill": 0,
+          "bars_held": 2
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1812,
+      "timestamp": 1796255100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1816,
+      "timestamp": 1796258700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1820,
+      "timestamp": 1796262300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3641.99410714
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3641.99410714,
+          "pnl_r": -1.4718,
+          "bars_to_fill": 1,
+          "bars_held": 12
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1824,
+      "timestamp": 1796265900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3640.34892857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3640.34892857,
+          "pnl_r": -1.3727,
+          "bars_to_fill": 1,
+          "bars_held": 8
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1828,
+      "timestamp": 1796269500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3640.11375
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3640.11375,
+          "pnl_r": -1.3618,
+          "bars_to_fill": 3,
+          "bars_held": 3
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1832,
+      "timestamp": 1796273100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1836,
+      "timestamp": 1796276700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1840,
+      "timestamp": 1796280300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3648.18,
+          "tp": 3684.7864,
+          "sl": 3641.30464286
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3648.18,
+          "exit_price": 3641.30464286,
+          "pnl_r": -1.4245,
+          "bars_to_fill": 3,
+          "bars_held": 4
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1844,
+      "timestamp": 1796283900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1848,
+      "timestamp": 1796287500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1852,
+      "timestamp": 1796291100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1856,
+      "timestamp": 1796294700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3713.76,
+          "tp": 3750.36,
+          "sl": 3705.3675
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "tp",
+          "entry_price": 3713.76,
+          "exit_price": 3750.36,
+          "pnl_r": 4.007,
+          "bars_to_fill": 0,
+          "bars_held": 9
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1860,
+      "timestamp": 1796298300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3713.76,
+          "tp": 3750.36,
+          "sl": 3703.71589286
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "tp",
+          "entry_price": 3713.76,
+          "exit_price": 3750.36,
+          "pnl_r": 3.3481,
+          "bars_to_fill": 0,
+          "bars_held": 5
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1864,
+      "timestamp": 1796301900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3713.76,
+          "tp": 3750.36,
+          "sl": 3701.71232143
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1868,
+      "timestamp": 1796305500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3713.76,
+          "tp": 3750.36,
+          "sl": 3702.02196429
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1872,
+      "timestamp": 1796309100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3713.76,
+          "tp": 3754.94,
+          "sl": 3701.39571429
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1876,
+      "timestamp": 1796312700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3713.76,
+          "tp": 3754.94,
+          "sl": 3702.2175
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1880,
+      "timestamp": 1796316300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1884,
+      "timestamp": 1796319900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1888,
+      "timestamp": 1796323500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1892,
+      "timestamp": 1796327100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1896,
+      "timestamp": 1796330700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3713.76,
+          "tp": 3721.39,
+          "sl": 3708.10125
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "tp",
+          "entry_price": 3713.76,
+          "exit_price": 3721.39,
+          "pnl_r": 0.8233,
+          "bars_to_fill": 2,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1900,
+      "timestamp": 1796334300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1904,
+      "timestamp": 1796337900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1908,
+      "timestamp": 1796341500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1912,
+      "timestamp": 1796345100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3721.39,
+          "tp": 3754.94,
+          "sl": 3716.67142857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3721.39,
+          "exit_price": 3716.67142857,
+          "pnl_r": -1.6309,
+          "bars_to_fill": 0,
+          "bars_held": 2
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1916,
+      "timestamp": 1796348700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1920,
+      "timestamp": 1796352300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "value_fade",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3689.3616,
+          "tp": 3449.92613333,
+          "sl": 3704.49392143
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1924,
+      "timestamp": 1796355900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "value_fade",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3689.3616,
+          "tp": 3449.92613333,
+          "sl": 3703.66945714
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1928,
+      "timestamp": 1796359500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1932,
+      "timestamp": 1796363100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1936,
+      "timestamp": 1796366700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1940,
+      "timestamp": 1796370300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3619.21,
+          "tp": 3587.18,
+          "sl": 3625.96803571
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3619.21,
+          "exit_price": 3625.96803571,
+          "pnl_r": -1.4284,
+          "bars_to_fill": 0,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1944,
+      "timestamp": 1796373900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1948,
+      "timestamp": 1796377500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1952,
+      "timestamp": 1796381100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1956,
+      "timestamp": 1796384700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1960,
+      "timestamp": 1796388300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1964,
+      "timestamp": 1796391900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "value_fade",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3713.76266667,
+          "tp": 3492.628,
+          "sl": 3730.82945238
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3713.76266667,
+          "exit_price": 3730.82945238,
+          "pnl_r": -1.1741,
+          "bars_to_fill": 0,
+          "bars_held": 9
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1968,
+      "timestamp": 1796395500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "value_fade",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3715.28773333,
+          "tp": 3494.15306667,
+          "sl": 3733.10612619
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3715.28773333,
+          "exit_price": 3733.10612619,
+          "pnl_r": -1.1668,
+          "bars_to_fill": 3,
+          "bars_held": 2
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1972,
+      "timestamp": 1796399100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "value_fade",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3715.28773333,
+          "tp": 3494.15306667,
+          "sl": 3733.23255476
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3715.28773333,
+          "exit_price": 3733.23255476,
+          "pnl_r": -1.1656,
+          "bars_to_fill": 0,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 1976,
+      "timestamp": 1796402700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1980,
+      "timestamp": 1796406300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1984,
+      "timestamp": 1796409900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1988,
+      "timestamp": 1796413500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1992,
+      "timestamp": 1796417100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 1996,
+      "timestamp": 1796420700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3754.94,
+          "tp": 3806.79,
+          "sl": 3748.56553571
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3754.94,
+          "exit_price": 3748.56553571,
+          "pnl_r": -1.4712,
+          "bars_to_fill": 3,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2000,
+      "timestamp": 1796424300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2004,
+      "timestamp": 1796427900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2008,
+      "timestamp": 1796431500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3754.94,
+          "tp": 3806.79,
+          "sl": 3746.67392857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3754.94,
+          "exit_price": 3746.67392857,
+          "pnl_r": -1.3634,
+          "bars_to_fill": 4,
+          "bars_held": 24
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2012,
+      "timestamp": 1796435100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3754.94,
+          "tp": 3806.79,
+          "sl": 3747.32321429
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3754.94,
+          "exit_price": 3747.32321429,
+          "pnl_r": -1.3944,
+          "bars_to_fill": 0,
+          "bars_held": 24
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2016,
+      "timestamp": 1796438700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3754.94,
+          "tp": 3806.79,
+          "sl": 3749.64660714
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3754.94,
+          "exit_price": 3749.64660714,
+          "pnl_r": -1.5675,
+          "bars_to_fill": 6,
+          "bars_held": 13
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2020,
+      "timestamp": 1796442300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3754.94,
+          "tp": 3806.79,
+          "sl": 3750.86428571
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3754.94,
+          "exit_price": 3750.86428571,
+          "pnl_r": -1.737,
+          "bars_to_fill": 2,
+          "bars_held": 11
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2024,
+      "timestamp": 1796445900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2028,
+      "timestamp": 1796449500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2032,
+      "timestamp": 1796453100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2036,
+      "timestamp": 1796456700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2040,
+      "timestamp": 1796460300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2044,
+      "timestamp": 1796463900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2048,
+      "timestamp": 1796467500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3754.94,
+          "tp": 3806.79,
+          "sl": 3752.45321429
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3754.94,
+          "exit_price": 3752.45321429,
+          "pnl_r": -2.208,
+          "bars_to_fill": 0,
+          "bars_held": 4
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2052,
+      "timestamp": 1796471100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2056,
+      "timestamp": 1796474700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2060,
+      "timestamp": 1796478300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2064,
+      "timestamp": 1796481900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2068,
+      "timestamp": 1796485500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2072,
+      "timestamp": 1796489100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2076,
+      "timestamp": 1796492700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3754.94,
+          "tp": 3748.84,
+          "sl": 3756.62535714
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2080,
+      "timestamp": 1796496300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2084,
+      "timestamp": 1796499900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2088,
+      "timestamp": 1796503500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2092,
+      "timestamp": 1796507100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2096,
+      "timestamp": 1796510700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2100,
+      "timestamp": 1796514300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2104,
+      "timestamp": 1796517900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2108,
+      "timestamp": 1796521500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2112,
+      "timestamp": 1796525100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2116,
+      "timestamp": 1796528700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2120,
+      "timestamp": 1796532300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2124,
+      "timestamp": 1796535900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2128,
+      "timestamp": 1796539500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2132,
+      "timestamp": 1796543100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2136,
+      "timestamp": 1796546700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2140,
+      "timestamp": 1796550300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2144,
+      "timestamp": 1796553900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2148,
+      "timestamp": 1796557500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2152,
+      "timestamp": 1796561100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2156,
+      "timestamp": 1796564700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2160,
+      "timestamp": 1796568300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2164,
+      "timestamp": 1796571900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2168,
+      "timestamp": 1796575500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2172,
+      "timestamp": 1796579100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2176,
+      "timestamp": 1796582700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2180,
+      "timestamp": 1796586300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2184,
+      "timestamp": 1796589900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2188,
+      "timestamp": 1796593500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2192,
+      "timestamp": 1796597100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2196,
+      "timestamp": 1796600700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2200,
+      "timestamp": 1796604300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3750.36426667,
+          "tp": 3806.79,
+          "sl": 3742.9665881
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3750.36426667,
+          "exit_price": 3742.9665881,
+          "pnl_r": -1.4056,
+          "bars_to_fill": 0,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2204,
+      "timestamp": 1796607900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2208,
+      "timestamp": 1796611500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2212,
+      "timestamp": 1796615100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2216,
+      "timestamp": 1796618700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2220,
+      "timestamp": 1796622300000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2224,
+      "timestamp": 1796625900000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2228,
+      "timestamp": 1796629500000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2232,
+      "timestamp": 1796633100000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2236,
+      "timestamp": 1796636700000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2240,
+      "timestamp": 1796640300000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2244,
+      "timestamp": 1796643900000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2248,
+      "timestamp": 1796647500000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2252,
+      "timestamp": 1796651100000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2256,
+      "timestamp": 1796654700000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2260,
+      "timestamp": 1796658300000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2264,
+      "timestamp": 1796661900000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2268,
+      "timestamp": 1796665500000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2272,
+      "timestamp": 1796669100000,
+      "stub": {
+        "macro": "CHAOS",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2276,
+      "timestamp": 1796672700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2280,
+      "timestamp": 1796676300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2284,
+      "timestamp": 1796679900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2288,
+      "timestamp": 1796683500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2292,
+      "timestamp": 1796687100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2296,
+      "timestamp": 1796690700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2300,
+      "timestamp": 1796694300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2304,
+      "timestamp": 1796697900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2308,
+      "timestamp": 1796701500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2312,
+      "timestamp": 1796705100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2316,
+      "timestamp": 1796708700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2320,
+      "timestamp": 1796712300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2324,
+      "timestamp": 1796715900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2328,
+      "timestamp": 1796719500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2332,
+      "timestamp": 1796723100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2336,
+      "timestamp": 1796726700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2340,
+      "timestamp": 1796730300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3750.36426667,
+          "tp": 3806.79,
+          "sl": 3746.01480238
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3750.36426667,
+          "exit_price": 3746.01480238,
+          "pnl_r": -1.6898,
+          "bars_to_fill": 1,
+          "bars_held": 3
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2344,
+      "timestamp": 1796733900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2348,
+      "timestamp": 1796737500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2352,
+      "timestamp": 1796741100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3750.36426667,
+          "tp": 3806.79,
+          "sl": 3743.00837381
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3750.36426667,
+          "exit_price": 3743.00837381,
+          "pnl_r": -1.4079,
+          "bars_to_fill": 2,
+          "bars_held": 18
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2356,
+      "timestamp": 1796744700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2360,
+      "timestamp": 1796748300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2364,
+      "timestamp": 1796751900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2368,
+      "timestamp": 1796755500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2372,
+      "timestamp": 1796759100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2376,
+      "timestamp": 1796762700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2380,
+      "timestamp": 1796766300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2384,
+      "timestamp": 1796769900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2388,
+      "timestamp": 1796773500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2392,
+      "timestamp": 1796777100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2396,
+      "timestamp": 1796780700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2400,
+      "timestamp": 1796784300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3750.36,
+          "tp": 3687.84,
+          "sl": 3758.56607143
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3750.36,
+          "exit_price": 3758.56607143,
+          "pnl_r": -1.3656,
+          "bars_to_fill": 1,
+          "bars_held": 4
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2404,
+      "timestamp": 1796787900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2408,
+      "timestamp": 1796791500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2412,
+      "timestamp": 1796795100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2416,
+      "timestamp": 1796798700000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2420,
+      "timestamp": 1796802300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2424,
+      "timestamp": 1796805900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2428,
+      "timestamp": 1796809500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2432,
+      "timestamp": 1796813100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2436,
+      "timestamp": 1796816700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2440,
+      "timestamp": 1796820300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2444,
+      "timestamp": 1796823900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2448,
+      "timestamp": 1796827500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2452,
+      "timestamp": 1796831100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2456,
+      "timestamp": 1796834700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2460,
+      "timestamp": 1796838300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2464,
+      "timestamp": 1796841900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2468,
+      "timestamp": 1796845500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3750.36426667,
+          "tp": 3806.79,
+          "sl": 3737.85801667
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3750.36426667,
+          "exit_price": 3737.85801667,
+          "pnl_r": -1.2399,
+          "bars_to_fill": 1,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2472,
+      "timestamp": 1796849100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3806.79,
+          "tp": 3866.26933333,
+          "sl": 3787.20428571
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3806.79,
+          "exit_price": 3787.20428571,
+          "pnl_r": -1.1555,
+          "bars_to_fill": 1,
+          "bars_held": 16
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2476,
+      "timestamp": 1796852700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2480,
+      "timestamp": 1796856300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2484,
+      "timestamp": 1796859900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3790.02,
+          "tp": 3806.79,
+          "sl": 3776.88482143
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3790.02,
+          "exit_price": 3776.88482143,
+          "pnl_r": -1.2308,
+          "bars_to_fill": 1,
+          "bars_held": 4
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2488,
+      "timestamp": 1796863500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2492,
+      "timestamp": 1796867100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2496,
+      "timestamp": 1796870700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2500,
+      "timestamp": 1796874300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2504,
+      "timestamp": 1796877900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2508,
+      "timestamp": 1796881500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2512,
+      "timestamp": 1796885100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2516,
+      "timestamp": 1796888700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2520,
+      "timestamp": 1796892300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2524,
+      "timestamp": 1796895900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2528,
+      "timestamp": 1796899500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2532,
+      "timestamp": 1796903100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2536,
+      "timestamp": 1796906700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2540,
+      "timestamp": 1796910300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2544,
+      "timestamp": 1796913900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2548,
+      "timestamp": 1796917500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2552,
+      "timestamp": 1796921100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3750.36,
+          "tp": 3687.84,
+          "sl": 3766.75928571
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2556,
+      "timestamp": 1796924700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2560,
+      "timestamp": 1796928300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2564,
+      "timestamp": 1796931900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2568,
+      "timestamp": 1796935500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2572,
+      "timestamp": 1796939100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2576,
+      "timestamp": 1796942700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2580,
+      "timestamp": 1796946300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2584,
+      "timestamp": 1796949900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2588,
+      "timestamp": 1796953500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2592,
+      "timestamp": 1796957100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2596,
+      "timestamp": 1796960700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3631.41,
+          "tp": 3608.53306667,
+          "sl": 3639.46875
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3631.41,
+          "exit_price": 3639.46875,
+          "pnl_r": -1.3605,
+          "bars_to_fill": 0,
+          "bars_held": 3
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2600,
+      "timestamp": 1796964300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2604,
+      "timestamp": 1796967900000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2608,
+      "timestamp": 1796971500000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2612,
+      "timestamp": 1796975100000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2616,
+      "timestamp": 1796978700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2620,
+      "timestamp": 1796982300000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2624,
+      "timestamp": 1796985900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2628,
+      "timestamp": 1796989500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2632,
+      "timestamp": 1796993100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2636,
+      "timestamp": 1796996700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2640,
+      "timestamp": 1797000300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2644,
+      "timestamp": 1797003900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2648,
+      "timestamp": 1797007500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2652,
+      "timestamp": 1797011100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2656,
+      "timestamp": 1797014700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2660,
+      "timestamp": 1797018300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2664,
+      "timestamp": 1797021900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2668,
+      "timestamp": 1797025500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2672,
+      "timestamp": 1797029100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2676,
+      "timestamp": 1797032700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2680,
+      "timestamp": 1797036300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2684,
+      "timestamp": 1797039900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2688,
+      "timestamp": 1797043500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2692,
+      "timestamp": 1797047100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2696,
+      "timestamp": 1797050700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2700,
+      "timestamp": 1797054300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2704,
+      "timestamp": 1797057900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2708,
+      "timestamp": 1797061500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2712,
+      "timestamp": 1797065100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2716,
+      "timestamp": 1797068700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2720,
+      "timestamp": 1797072300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2724,
+      "timestamp": 1797075900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2728,
+      "timestamp": 1797079500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2732,
+      "timestamp": 1797083100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2736,
+      "timestamp": 1797086700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2740,
+      "timestamp": 1797090300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2744,
+      "timestamp": 1797093900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2748,
+      "timestamp": 1797097500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2752,
+      "timestamp": 1797101100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2756,
+      "timestamp": 1797104700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2760,
+      "timestamp": 1797108300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2764,
+      "timestamp": 1797111900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2768,
+      "timestamp": 1797115500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2772,
+      "timestamp": 1797119100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2776,
+      "timestamp": 1797122700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2780,
+      "timestamp": 1797126300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2784,
+      "timestamp": 1797129900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2788,
+      "timestamp": 1797133500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2792,
+      "timestamp": 1797137100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2796,
+      "timestamp": 1797140700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2800,
+      "timestamp": 1797144300000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2804,
+      "timestamp": 1797147900000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2808,
+      "timestamp": 1797151500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2812,
+      "timestamp": 1797155100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2816,
+      "timestamp": 1797158700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2820,
+      "timestamp": 1797162300000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2824,
+      "timestamp": 1797165900000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2828,
+      "timestamp": 1797169500000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2832,
+      "timestamp": 1797173100000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2836,
+      "timestamp": 1797176700000,
+      "stub": {
+        "macro": "RANGE",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2840,
+      "timestamp": 1797180300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2844,
+      "timestamp": 1797183900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2848,
+      "timestamp": 1797187500000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2852,
+      "timestamp": 1797191100000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2856,
+      "timestamp": 1797194700000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3707.66,
+          "tp": 3710.71,
+          "sl": 3706.21517857
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3707.66,
+          "exit_price": 3706.21517857,
+          "pnl_r": -3.0529,
+          "bars_to_fill": 0,
+          "bars_held": 1
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2860,
+      "timestamp": 1797198300000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2864,
+      "timestamp": 1797201900000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2868,
+      "timestamp": 1797205500000,
+      "stub": {
+        "macro": "TREND_UP",
+        "micro": "LONG_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "LONG",
+          "kind": "limit",
+          "entry": 3707.66,
+          "tp": 3750.36,
+          "sl": 3704.65785714
+        },
+        "result": {
+          "filled": true,
+          "exit_reason": "sl",
+          "entry_price": 3707.66,
+          "exit_price": 3704.65785714,
+          "pnl_r": -1.988,
+          "bars_to_fill": 5,
+          "bars_held": 2
+        }
+      },
+      "llm_trade": null
+    },
+    {
+      "index": 2872,
+      "timestamp": 1797209100000,
+      "stub": {
+        "macro": "COILING",
+        "micro": "HOLD"
+      },
+      "llm": null,
+      "stub_trade": null,
+      "llm_trade": null
+    },
+    {
+      "index": 2876,
+      "timestamp": 1797212700000,
+      "stub": {
+        "macro": "TREND_DOWN",
+        "micro": "SHORT_LIMIT"
+      },
+      "llm": null,
+      "stub_trade": {
+        "strategy_id": "vp_structure",
+        "order": {
+          "direction": "SHORT",
+          "kind": "limit",
+          "entry": 3707.66,
+          "tp": 3687.84,
+          "sl": 3714.18821429
+        },
+        "result": {
+          "filled": false,
+          "exit_reason": "no_fill",
+          "entry_price": null,
+          "exit_price": null,
+          "pnl_r": null,
+          "bars_to_fill": null,
+          "bars_held": null
+        }
+      },
+      "llm_trade": null
+    }
+  ]
+}
