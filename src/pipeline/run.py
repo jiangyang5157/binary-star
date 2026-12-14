@@ -29,7 +29,7 @@ from src.pipeline.arbitrate import arbitrate
 from src.pipeline.chart import render_snapshots
 from src.pipeline.data import collect, load_raw, load_system_config, persist, symbol_root
 from src.pipeline.distill import FeaturePack, distill, load_distill_config, persist as persist_distill
-from src.backtest.read_cache import write_read
+from src.backtest.read_cache import append_live_decision, features_key, write_read
 from src.pipeline.read import MarketRead, read_market
 from src.execution.adapter import preview_execution
 from src.strategies.base import order_dict, Action, MarketContext, load_strategies, system_version
@@ -127,6 +127,16 @@ def run(symbol: str, strategies: List[str], sys_cfg: Optional[dict] = None,
 
     # 5) 仲裁
     chosen = arbitrate(actions)
+    # 5a) 登记 live（网格外）决策到 reads/_live.jsonl（sidecar；不动网格 manifest）
+    if not stub_read:
+        ts = ((pack.micro or {}).get("last") or {}).get("open_time")
+        chosen_rec = None
+        if chosen is not None and chosen.order is not None:
+            chosen_rec = {"strategy_id": chosen.strategy_id,
+                          "strategy_version": chosen.strategy_version,
+                          "reference_price": chosen.reference_price,
+                          "order": order_dict(chosen.order)}
+        append_live_decision(symbol, sys_cfg, features_key(pack), ts, run_id, chosen_rec)
     # 5b) 执行预览（dry-run；不触碰交易所）
     execution = preview_execution(chosen, symbol) if execute else None
 

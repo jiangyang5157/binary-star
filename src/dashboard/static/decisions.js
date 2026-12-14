@@ -86,7 +86,9 @@
       body.innerHTML = rows.map(function (s) {
         return "<tr>" +
           '<td class="num" data-label="Time">' + esc(fmtTime(s.observed_at)) + "</td>" +
-          '<td class="sym" data-label="Symbol">' + esc(s.symbol || "—") + "</td>" +
+          '<td class="sym" data-label="Symbol">' + esc(s.symbol || "—") +
+            (s.source === "live" ? ' <span class="badge gold" title="live 决策（网格外；无 audit outcome）">live</span>' : "") +
+          "</td>" +
           '<td data-label="Macro">' + macroBadge(s.macro) + "</td>" +
           '<td data-label="Direction">' + dirBadge(s.opinion) + "</td>" +
           '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +

@@ -16,6 +16,7 @@ from src.pipeline.data import symbol_root
 from src.pipeline.read import MarketRead
 
 READ_CACHE_DIR = "reads"
+LIVE_DECISIONS_FILE = "_live.jsonl"
 
 
 def features_key_from_dict(features: dict) -> str:
@@ -53,3 +54,42 @@ def write_read(symbol: str, cfg: dict, features: Any, read: MarketRead) -> str:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(asdict(read), ensure_ascii=False), encoding="utf-8")
     return key
+
+
+# ── live sidecar：reads/_live.jsonl（网格外 live 决策的旁路清单；不动网格 manifest）──
+def live_decisions_path(symbol: str, cfg: dict) -> Path:
+    return symbol_root(symbol, cfg) / READ_CACHE_DIR / LIVE_DECISIONS_FILE
+
+
+def append_live_decision(symbol: str, cfg: dict, key: str, ts: Optional[int],
+                         run_id: str, chosen: Optional[dict] = None) -> None:
+    """登记一条 live（网格外）决策：{key, ts, run_id, chosen}。失败不影响主流程。"""
+    rec: dict = {"key": key, "ts": ts, "run_id": run_id}
+    if chosen is not None:
+        rec["chosen"] = chosen
+    try:
+        p = live_decisions_path(symbol, cfg)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def load_live_decisions(symbol: str, cfg: dict) -> list[dict]:
+    """读 reads/_live.jsonl（同 key 取最后一条；按 ts 升序）。"""
+    p = live_decisions_path(symbol, cfg)
+    if not p.is_file():
+        return []
+    by_key: dict[str, dict] = {}
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except Exception:
+            continue
+        if rec.get("key"):
+            by_key[rec["key"]] = rec
+    return sorted(by_key.values(), key=lambda r: int(r.get("ts") or 0))

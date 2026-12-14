@@ -39,3 +39,34 @@ def test_decision_detail_carries_reference_price():
     d = c.get(f"/api/decisions/{key}").json()
     assert "reference_price" in d
     assert "chosen" in d
+
+
+def test_dataset_merges_live_sidecar(tmp_path):
+    """网格 ∪ live sidecar：live 行带 source=live/chosen/run_id；同 key 以网格为准。"""
+    import json
+    from src.backtest.read_cache import append_live_decision, features_key_from_dict
+    from src.backtest.dataset import load_dataset
+
+    cfg = {"data": {"root": str(tmp_path)}}
+    base = tmp_path / "XAUTUSDT"
+    (base / "reads").mkdir(parents=True)
+    feats = {"symbol": "XAUTUSDT", "macro": {"a": 1}, "micro": {"last": {"open_time": 1000}}}
+    key = features_key_from_dict(feats)
+    (base / "reads" / f"{key}.json").write_text(
+        json.dumps({"macro": "TREND_DOWN", "micro": "HOLD", "reasoning": "x"}))
+    chosen = {"strategy_id": "vp_trend", "strategy_version": "v1", "reference_price": 10.5,
+              "order": {"direction": "SHORT", "entry": 10, "tp": 9, "sl": 11, "rr": 2.0}}
+    append_live_decision("XAUTUSDT", cfg, key, 1000, "20261214_130424", chosen)
+
+    rows = load_dataset("XAUTUSDT", cfg)
+    assert len(rows) == 1
+    r = rows[0]
+    assert r["source"] == "live" and r["key"] == key and r["outcome"] is None
+    assert r["read"]["macro"] == "TREND_DOWN"
+    assert r["chosen"]["strategy_id"] == "vp_trend" and r["run_id"] == "20261214_130424"
+
+    # 网格里出现同 key → 以网格（有 outcome）为准，不重复
+    (base / "reads" / "_decisions.json").write_text(
+        json.dumps([{"index": 0, "timestamp": 1000, "features": feats}]))
+    rows = load_dataset("XAUTUSDT", cfg)
+    assert len(rows) == 1 and rows[0]["source"] == "grid"

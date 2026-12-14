@@ -91,6 +91,13 @@ def test_run_chain_synthetic(tmp_path, monkeypatch):
     assert "execution" in decision
     assert decision["price"]["micro_close"] is not None
     assert all(a["strategy_version"] for a in decision["actions"])
+    # live 决策登记进 sidecar（reads/_live.jsonl）→ 数据集可合并
+    live_path = tmp_path / "XAUTUSDT" / "reads" / "_live.jsonl"
+    assert live_path.exists()
+    rec = json.loads(live_path.read_text().splitlines()[-1])
+    assert rec["key"] and rec["ts"] is not None and rec["run_id"] == result["run_id"]
+    if result["chosen"] is not None:
+        assert rec["chosen"]["strategy_id"] == result["chosen"].strategy_id
 
 
 def test_run_no_llm_stub(tmp_path, monkeypatch):

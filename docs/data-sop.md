@@ -5,6 +5,8 @@
 > `reads/_window.json`，所以**追加新数据只会新增决策点，不会让已有 reads 失联**。
 > live 和 backtest 是同一个动作（run against ts）：live 的 read 也写进 `reads/`，
 > 与 backtest 共享同一份数据集，同一特征只调一次 LLM。
+> live 的决策点不在回测网格上 → 登记在 `reads/_live.jsonl`（sidecar），
+> `dataset.load_dataset` 把它与网格合并展示；网格清单/窗口锚（`_decisions.json`/`_window.json`）只由 `llm_compare` 写。
 
 ## 1. 目录职责
 
@@ -14,6 +16,7 @@
 | `reads/*.json` | durable（git 跟踪） | 决策数据集：LLM read（live + backtest 都写，按特征 hash 去重） |
 | `reads/_decisions.json` | durable | 决策点清单（index/timestamp/features），自包含 |
 | `reads/_window.json` | durable | **冻结的回测窗口起点**（start_ms），不可删 |
+| `reads/_live.jsonl` | durable（sidecar） | **live（网格外）决策登记**：`{key, ts, run_id, chosen}`；`load_dataset` = 网格 ∪ live（同 key 网格优先；live 无 audit outcome）。**不写 `_decisions.json`/`_window.json`** |
 | `backtest/cache/features/` | 缓存（git 忽略） | 特征缓存，8s 可重建 |
 | `backtest/analysis/<run>/` | 混合 | `summary.json` 跟踪、`report.json` 忽略 |
 | `audit/outcomes.jsonl` | **派生（忽略）** | 每条决策的 outcome（1:1，按 features+策略版本+exit+规则版本(v2)+fill_window 去重，可增量；`fwd`/`resolved`/`open` 未决语义） |

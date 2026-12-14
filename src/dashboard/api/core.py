@@ -219,12 +219,14 @@ def _run_summary(row: dict[str, Any]) -> dict[str, Any]:
 
     read = row.get("read") or {}
     outcome = row.get("outcome") or {}
-    combined = (outcome.get("trades") or {}).get("combined")
+    # 网格行用 audit 的 combined；live 行没有 outcome → 用 sidecar 的 chosen
+    combined = (outcome.get("trades") or {}).get("combined") or row.get("chosen")
     order = (combined or {}).get("order") or {}
     result = (combined or {}).get("result") or {}
     return {
         "filename": row.get("key"),
         "symbol": row["symbol"],
+        "source": row.get("source") or ("grid" if outcome else "live"),
         "observed_at": ts_to_iso(row.get("ts")),
         "opinion": order.get("direction") or "NEUTRAL",
         "confidence": read.get("macro_confidence"),
@@ -272,7 +274,7 @@ def pulse_history(
     series: dict[str, list[dict[str, Any]]] = {}
     for row in reversed(rows):   # chronological
         read = row.get("read") or {}
-        combined = ((row.get("outcome") or {}).get("trades") or {}).get("combined")
+        combined = ((row.get("outcome") or {}).get("trades") or {}).get("combined") or row.get("chosen")
         series.setdefault(row["symbol"], []).append({
             "at": ts_to_iso(row.get("ts")),
             "confluence_score": ((combined or {}).get("order") or {}).get("rr"),
@@ -325,7 +327,7 @@ def decision_detail(filename: str) -> dict[str, Any]:
         for row in load_dataset(sym):
             if row["key"] == filename:
                 outcome = row.get("outcome") or {}
-                combined = (outcome.get("trades") or {}).get("combined")
+                combined = (outcome.get("trades") or {}).get("combined") or row.get("chosen")
                 read = row.get("read") or {}
                 order = dict((combined or {}).get("order") or {}) if combined else {}
                 if order:
@@ -333,6 +335,7 @@ def decision_detail(filename: str) -> dict[str, Any]:
                 return {
                     "_run_id": filename,
                     "_symbol": sym,
+                    "source": row.get("source") or ("grid" if outcome else "live"),
                     "generated_at": ts_to_iso(row.get("ts")),
                     "reference_price": (combined or {}).get("reference_price"),
                     "read": read,
