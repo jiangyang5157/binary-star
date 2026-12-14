@@ -1,0 +1,244 @@
+# BinaryStar v3 架构重构 — 工作文档
+
+> 本文档是可被任何 LLM pickup 的**工作蓝图 + 进度记录**。它描述"要做什么、接口长什么样、目录怎么摆、分几步走"。
+> 当前状态：**设计已定，尚未动工**。任何接手者应先读本文档，再按 §7 的里程碑逐步推进，并在 §10 追加进度。
+
+---
+
+## 1. 为什么改（痛点）
+
+现状：`MarketObserver`、`classifier.md`、`geometry_builder.py`、`veto_chain.py`、`strategy_config.yaml` **高度绑定在同一套 VP 逻辑**（pullback / dle_mean_reversion / hit_and_run）上。
+
+后果：
+- 想加第二种玩法（纯均线 / 动量 / 其它）就得**动公共底座、改 LLM prompt、改共用配置**；
+- 历史复盘和进化**无法按策略隔离**；
+- 主流程和策略耦合，风险无法小范围收敛，迭代慢。
+
+## 2. 目标架构（6 步解耦）
+
+```
+[数据] → [蒸馏] → [LLM 读盘]      ← ①③ 策略无关，算一次，所有策略共享
+                       ↓
+           [策略A] [策略B] [策略C]  ← ④ 热插拔，各自逻辑+配置+校验 → 各产 1 个 Action
+                       ↓
+           [执行选择器] → 选最优    ← ⑤ 本地仲裁
+                       ↓
+           [订单管理]              ← 复用成熟底座
+                       ↓
+           [audit 归因策略] → [按策略进化]  ← ⑥（后续）
+```
+
+### Step 1：市场数据采集与资产生成（策略无关）
+
+- 输入自定义标的（先只支持 Binance USDT 交易对：`XAUT` / `BTC`）。
+- 双周期：**1h 宏观 + 15m 微观**（沿用当前，对应现有策略；4h 暂不引入）。
+- 数据源：Binance Market API。
+- 产出：标准化转换后的 K 线数据 + **K 线 snapshot 图片** + **文本快照**，并**合理落盘**作为公共原始底座。
+- 边界：**不加载任何策略**。
+
+### Step 2：通用数据蒸馏 / 特征工程（策略无关）
+
+- 纯 Python，把 Step 1 数据蒸馏成一份**全面、充足**的通用特征包：
+  - 结构：VP / POC / VAH / VAL / HVN / LVN 等；
+  - 市场状态布尔值（Regime booleans）；
+  - 常用指标：EMA、KDJ、RSI、ATR、BB/KC 等；
+  - 量能与资金流衍生：Volume、CVD、OI、Funding、Liquidation、Taker ratio 等。
+- 目的：把高价值特征"备足"，后续策略插件直接取用，无需改上游。
+- 边界：**不加载任何策略**。
+
+### Step 3：通用宏微观 LLM 观测与分析（策略无关）
+
+- 基于 Step 1 图像/快照 + Step 2 蒸馏数据，**只做 1 次 LLM 调用**。
+- LLM 不知道下游有哪些策略，只输出 3 类通用结论（见 §5 的 schema）：
+  1. **宏观**：大方向（涨/跌/震荡/蓄势/混沌…）；
+  2. **微观 + 建议动作**：小方向 + 明确操作意图（观望 / 做多 / 做空 / 追多 / 追空）；
+  3. **详细理由**：给人看的完整盘面解读。
+- 边界：**不加载任何策略**。
+
+### Step 4：热插拔策略（1..N 个独立插件）
+
+- 动态加载 1 个或多个启用策略。
+- 每个策略 = **专属 Python 逻辑 + 专属配置**。
+- 策略输入：Step 3 读盘 + Step 2 特征包 + Step 1 基础数据。
+- 策略内部走 `switch/when` 分支，独立计算 `entry/TP/SL/RR`，并运行**自己的风控/校验**。
+- 输出契约：**1 策略 → 1 个 Action**（完整订单方案 或 `HOLD`）。N 策略 → N 个 Action。
+- 首个里程碑：先落地 **1 个 VP 结构策略** 验证闭环。
+
+### Step 5：本地仲裁与执行
+
+- 收集 Step 4 的 N 个 Action → 过滤 `HOLD` → 丢弃与 Step 3 方向相反的 → 全局 sanity guard → **按 RR 降序取 1 个** → 送入订单执行/保护流（仓位、OTOCO、Guardian、Exit Ladder）。
+
+### Step 6（后续）：按策略隔离的 Audit 与 Evolution
+
+- 每次决策与 audit 报告**标明产出策略身份**（strategy_id + 版本 + 各策略各自判定）。
+- 进化只针对同一种/同一组策略的审计结果，定向改该策略自己的配置/逻辑。
+- 风险隔离、反馈快、迭代精准。
+
+---
+
+## 3. 已拍板的决策（来自 owner 确认）
+
+| 议题 | 决定 |
+|---|---|
+| 周期 | **1h + 15m**（不是 4h+15m） |
+| 标的 | USDT 交易对（XAUT / BTC） |
+| 数据源 | Binance Market API |
+| LLM 模式 | **文本摘要 + 多模态发图都保留**：模型支持就给图，同时给文本 |
+| 做多/做空 vs 追多/追空 | 做多/做空 = **等回调挂限价（passive/limit）**；追多/追空 = **市价（market/aggressive）** |
+| Step 4 热加载 | CLI = 参数输入（启用哪些策略）；未来 UI = checkbox。作为**必给项** |
+| Step 4 校验 | 每个策略**必须自己通过全部合理性校验**，才产出可执行 Action |
+| Step 5 选择 | 方向对齐 Step 3 → 丢弃 HOLD/反向 → sanity guard → **RR 降序取第一**（先简单，后续可换复合分） |
+| 多策略方向 | 与 Step 3 同向 → 进候选池竞争；反向 → 丢弃（Step 3 定调，正常不会多空打架） |
+| Sniper | **保留**，但**完全重写**；轻量 gate 决定"这一跳要不要花 LLM"，可从宽松开始。**优先级低** |
+| 订单执行 | `order_executor`（OTOCO/Guardian/Exit Ladder/应急平仓）**高价值，直接复用**，只换上游输入适配器；参数后续再定 |
+| 旧模块 | Dashboard / Evolver / Audit 允许暂时失效，等新主干走通再逐个适配 |
+| 推进顺序 | 先做 **happy flow：数据 → 蒸馏 → LLM 读盘 → 多策略 → 仲裁**；sniper/audit/dashboard/进化都靠后 |
+
+---
+
+## 4. 目录 / 文件设计（建议）
+
+### 4.1 config（三层边界一目了然）
+
+```
+config/
+├── system.yaml                # 系统底座（策略无关）：数据源、周期、LLM provider/model/mode、默认 symbol
+├── distill.yaml               # 蒸馏清单（策略无关）：要算哪些指标/布尔/结构
+├── execution.yaml             # Step 5 仲裁 + 订单管理参数（先占位，后定）
+├── prompts/
+│   ├── market_read.md         # Step 3 LLM 读盘（策略无关）
+│   └── system.md              # （可选）共享 system 指令
+└── strategies/
+    └── <name>/
+        └── config.yaml        # 该策略专属配置（只影响该策略）
+```
+
+### 4.2 代码
+
+```
+src/
+├── pipeline/                  # 步骤 1/2/3/5（策略无关）
+│   ├── data.py                # Step1：采集 + 转换 + 快照 + 落盘
+│   ├── distill.py             # Step2：特征工程
+│   ├── read.py                # Step3：LLM 读盘
+│   └── arbitrate.py           # Step5：仲裁选择
+├── strategies/                # 策略插件（热插拔单元）
+│   ├── base.py                # Strategy 协议 + Action/MarketContext 类型 + 加载器
+│   └── <name>/
+│       └── strategy.py        # 该策略代码
+├── execution/                 # 复用 order_executor（Step5b）
+└── (旧的 sniper / agent / analyzer 逐步退役或迁移)
+```
+
+### 4.3 数据落盘
+
+```
+data/<root>/<SYMBOL>/
+├── klines/                    # 标准化 K 线（1h / 15m）
+├── snapshots/                 # 图表 PNG + 文本快照
+├── distill/                   # 蒸馏特征包（json，Step2 产出）
+└── decisions/                 # 决策记录（含 strategy_id）
+```
+
+---
+
+## 5. 接口契约（先冻结，再动工）
+
+### 5.1 Step 3 LLM 输出 schema（有限枚举，策略可稳定 switch/when）
+
+```json
+{
+  "macro": {
+    "regime": "TREND_UP | TREND_DOWN | RANGE | COILING | CHAOS",
+    "bias": "BULLISH | BEARISH | NEUTRAL"
+  },
+  "micro": {
+    "action": "HOLD | LONG_LIMIT | SHORT_LIMIT | LONG_MARKET | SHORT_MARKET"
+  },
+  "reasoning": "完整可读的盘面解读（给人看，自由文本）"
+}
+```
+
+动作语义：
+
+| action | 含义 |
+|---|---|
+| `HOLD` | 观望 |
+| `LONG_LIMIT` / `SHORT_LIMIT` | 做多 / 做空（等回调、挂限价，passive） |
+| `LONG_MARKET` / `SHORT_MARKET` | 追多 / 追空（市价，aggressive） |
+
+### 5.2 MarketContext（策略输入）
+
+```python
+class MarketContext:
+    symbol: str
+    # Step1 基础数据（双周期 K 线 + 快照路径）
+    raw: RawMarketData
+    # Step2 蒸馏特征包（结构/布尔/指标/量能）
+    features: FeaturePack
+    # Step3 LLM 读盘
+    read: MarketRead          # {macro, micro, reasoning}
+```
+
+### 5.3 Action（策略输出）
+
+```python
+class Action:
+    strategy_id: str          # 策略身份（audit 归因用）
+    direction: "LONG" | "SHORT" | None   # None = HOLD
+    order: OrderPlan | None   # {entry, tp, sl, rr, kind: limit|market}
+    meta: dict                # 附加信息（理由、指标快照等）
+```
+
+### 5.4 Strategy 协议（热插拔契约）
+
+```python
+class Strategy(Protocol):
+    id: str
+    def evaluate(self, ctx: MarketContext) -> Action: ...
+    # 策略内部必须完成自己的校验；校验不过返回 HOLD（或带 rejected 标记的 Action）
+```
+
+加载器：CLI 参数 `--strategies vp_structure[,<name>...]`（必给），按目录/注册表发现并加载；未知策略报错退出。
+
+---
+
+## 6. 里程碑执行计划（一小步一小步）
+
+> 每步完成都要：单元测试 + 一个小 demo 跑通，再进下一步。允许旧链路暂时失效。
+
+| 里程碑 | 内容 | 验收标准 |
+|---|---|---|
+| **M0** | 冻结本文档的接口契约（§5）与目录（§4） | owner 确认 |
+| **M1** | Step1：`pipeline/data.py` + `config/system.yaml` | 给定 XAUT，拉 1h+15m K 线，产出标准化数据 + 快照 PNG + 文本快照，落盘到 `data/<root>/XAUTUSDT/` |
+| **M2** | Step2：`pipeline/distill.py` + `config/distill.yaml` | 从 M1 数据算出 FeaturePack（结构+布尔+EMA/KDJ/RSI/ATR/BB/KC+量能/资金流），落盘 distill json |
+| **M3** | Step3：`pipeline/read.py` + `config/prompts/market_read.md` | 1 次 LLM，产出符合 §5.1 schema 的 MarketRead（文本模式 + 多模态模式） |
+| **M4** | Step4：`strategies/base.py` + 加载器 + 首个 `vp_structure` 策略（`config/strategies/vp_structure/config.yaml` + `strategy.py`） | 给定 MarketContext，产出 1 个 Action（订单或 HOLD），含自校验 |
+| **M5** | Step5：`pipeline/arbitrate.py` + `config/execution.yaml` | N 个 Action → 方向过滤 → sanity guard → RR 选最优 |
+| **M6** | 接执行层：复用 `order_executor`，写输入适配器 | 最优 Action → 仓位/OTOCO/Guardian 跑通（先 paper/observe） |
+| **M7+** | 回归接线：sniper 重写（低优先）→ audit 归因 strategy_id → Step6 进化 → dashboard 适配 | 逐个按需 |
+
+---
+
+## 7. 优先级与边界
+
+- **现在只做 M1→M5（happy flow）+ M6 的输入适配**；M7 全部靠后。
+- 旧 `sniper/trigger.py`、旧 `orchestrator`、旧 `geometry_builder/veto_chain` 在 M1–M5 期间**不删也不改**，新代码并行落地；等新主干能跑通一次 XAUT 决策闭环，再讨论退役/迁移。
+
+---
+
+## 8. 待定项（defer，不影响 M1–M5）
+
+- 4h 周期、非 USDT 交易对、非 Binance 数据源；
+- Step 5 的"最优"是否升级为复合分（RR + 其它）；
+- sniper 新 gate 的具体阈值；
+- audit/进化 的 strategy_id 归因 schema；
+- dashboard 的适配方案。
+
+---
+
+## 9. 工作日志
+
+| 日期 | 里程碑 | 内容 |
+|---|---|---|
+| 2026-12-14 | M0 | 完成需求对齐，产出本文档 v1（接口契约 + 目录 + 里程碑）；尚未动工 |
