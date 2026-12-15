@@ -122,6 +122,284 @@
     ).join(",");
   }
 
+  /* ══ Backtest 窗口 ═══════════════════════════════════════ */
+  var bPlan = null;
+  var bStepTouched = false;
+  var bTimer = null;
+  var bAuditTimer = null;
+  var bAuditRunning = false;
+  var allSymbols = [];
+
+  function bSym() { return $("b-symbol") ? $("b-symbol").value : ""; }
+  function bStep() { return $("b-step") ? parseInt($("b-step").value, 10) || 0 : 0; }
+  function bParams() {
+    var p = { sym: bSym(), step: bStep() };
+    var all = $("b-all") && $("b-all").checked;
+    if (all) {
+      p.all = "1";
+    } else {
+      var from = ($("b-from") ? $("b-from").value : "").trim();
+      var to = ($("b-to") ? $("b-to").value : "").trim();
+      if (from) p.from = from;
+      else p.days = ($("b-days") ? $("b-days").value : "1").trim() || "1";
+      if (to) p.to = to;
+    }
+    var strats = Array.prototype.map.call(
+      document.querySelectorAll("#b-strategies input:checked"),
+      function (b) { return b.value; }
+    ).join(",");
+    if (strats) p.strategies = strats;
+    return p;
+  }
+  function bQs(p) {
+    var q = new URLSearchParams();
+    Object.keys(p).forEach(function (k) { if (p[k] !== "" && p[k] != null) q.set(k, p[k]); });
+    return q.toString();
+  }
+  function setBStatus(text) { var el = $("b-status"); if (el) el.textContent = text || ""; }
+  function bOut(text) {
+    var el = $("b-output");
+    if (!el) return;
+    var t = (text || "").trim();
+    el.style.display = t ? "block" : "none";
+    el.textContent = t.slice(-4000);
+  }
+
+  function renderBOverview(list) {
+    var box = $("b-overview");
+    if (!box) return;
+    if (!list || !list.length) { box.innerHTML = ""; return; }
+    box.innerHTML = list.map(function (d) {
+      var h = d.history || {}, a = d.audit || {}, k = d.kinds || {};
+      var fresh = d.up_to_date ? '<span class="badge bull">最新</span>' : '<span class="badge warn">有旧版本</span>';
+      return '<div class="row wrap" style="gap:6px;margin:2px 0">' +
+        '<b class="mono">' + esc(d.symbol) + "</b>" +
+        '<span class="small muted">raw ' + esc(fmtTime(h.start)) + " → " + esc(fmtTime(h.end)) +
+          "（" + (h.micro_bars || 0) + "×15m / " + (h.macro_bars || 0) + "×1h）</span>" +
+        badge("decisions " + (d.decisions || 0), "neutral") +
+        badge("orders " + (a.orders || 0), "neutral") +
+        badge("resolved " + (a.resolved || 0), (a.resolved || 0) ? "bull" : "neutral") +
+        badge("open " + (a.open || 0), (a.open || 0) ? "warn" : "neutral") +
+        (k.hold ? badge("hold " + k.hold, "neutral") : "") +
+        (k.no_fill ? badge("no_fill " + k.no_fill, "neutral") : "") +
+        fresh +
+        ' <a class="small" href="/decisions?symbol=' + encodeURIComponent(d.symbol || "") + '">Decisions</a>' +
+        ' <a class="small" href="/performance">Performance</a>' +
+        "</div>";
+    }).join("");
+  }
+  function loadBOverview() {
+    Promise.all(allSymbols.map(function (s) {
+      return getJSON("/api/dataset/status/" + encodeURIComponent(s)).catch(function () { return null; });
+    })).then(function (list) {
+      renderBOverview(list.filter(function (d) { return d && d.symbol; }));
+    });
+  }
+
+  function syncBStep(plan) {
+    var sel = $("b-step");
+    if (!sel || !plan || !plan.window || bStepTouched) return;
+    var cur = String(plan.window.step);
+    if (!sel.querySelector('option[value="' + cur + '"]')) {
+      var o = document.createElement("option");
+      o.value = cur; o.textContent = plan.window.step_minutes + "m";
+      sel.appendChild(o);
+    }
+    sel.value = cur;
+  }
+
+  function renderBPlan(p) {
+    var box = $("b-plan-box");
+    if (!box) return;
+    if (!p || p.error) {
+      box.innerHTML = '<div class="notice">' + esc((p && p.error) || "预检失败") + "</div>";
+      return;
+    }
+    var w = p.window || {}, g = p.grid || {}, h = p.history || {}, c = p.counts || {},
+      e = p.estimate || {}, pf = p.preflight || {}, ex = p.existing || {};
+    function kvRow(label, value) {
+      return '<div class="kv"><span>' + esc(label) + "</span><b>" + value + "</b></div>";
+    }
+    var rows = [];
+    rows.push(kvRow("窗口", (w.all ? "全量（该根全部）" : (esc(fmtTime(w.from)) + " → " + esc(fmtTime(w.to)))) +
+      " · " + esc(w.step_minutes) + "m 网格" +
+      (w.manifest_step && w.manifest_step !== w.step
+        ? ' <span class="badge warn">manifest 为 ' + esc(w.manifest_step * 15) + "m</span>" : "")));
+    rows.push(kvRow("合法决策点", esc(g.n) + " 个" +
+      (g.requested != null && g.skipped ? ' <span class="small muted">（请求 ' + esc(g.requested) +
+        "，跳过 " + esc(g.skipped) + "）</span>" : "")));
+    rows.push(kvRow("raw（history）",
+      (h.start ? "已有 " + esc(fmtTime(h.start)) + " → " + esc(fmtTime(h.end)) + " · " +
+        esc(h.micro_bars) + "×15m / " + esc(h.macro_bars) + "×1h" : '<span class="muted">空</span>') +
+      " " + (h.covers ? '<span class="badge bull">覆盖窗口</span>' : '<span class="badge warn">需拉取</span>') +
+      (h.covers ? "" : ' <span class="small muted">起点 ≤ ' + esc(fmtTime(h.need_from)) +
+        "（macro 预热 " + esc(h.warmup_days || 14) + " 天）</span>")));
+    rows.push(kvRow("feature", "新建 " + esc(c.feature_new) + " · 复用 " + esc((g.n || 0) - (c.feature_new || 0))));
+    rows.push(kvRow("read（LLM）", "新建 " + esc(c.read_new) + " 次" +
+      (c.read_new ? "（≈ " + esc(e.llm_minutes) + " 分钟，按该根实测 " + esc(e.avg_seconds) + "s/次）" : "") +
+      " · 复用 " + esc(c.read_reuse)));
+    rows.push(kvRow("decision", "新建 " + esc(c.decision_new) + " · 复用 " + esc(c.decision_reuse)));
+    rows.push(kvRow("订单预估", (e.orders_min != null ? esc(e.orders_min) + "–" + esc(e.orders_max) + " 单（经验区间）" : "—")));
+    rows.push(kvRow("该根现有", esc(ex.decisions) + " decisions · " + esc(ex.orders) + " orders · " +
+      esc(ex.audits) + " audits"));
+    var notes = [];
+    (pf.errors || []).forEach(function (x) {
+      notes.push('<div class="notice" style="border-color:rgba(226,87,76,.5);color:var(--bear)">✗ ' + esc(x) + "</div>");
+    });
+    (pf.warnings || []).forEach(function (x) {
+      notes.push('<div class="notice" style="border-color:rgba(217,162,58,.45);color:var(--warn)">! ' + esc(x) + "</div>");
+    });
+    box.innerHTML = '<div class="kv-grid" style="margin-top:var(--sp-3)">' + rows.join("") + "</div>" + notes.join("");
+
+    var rawBtn = $("b-raw"), runBtn = $("b-run"), audBtn = $("b-audit"), evoBtn = $("b-evolve");
+    var n = g.n || 0;
+    if (rawBtn) {
+      rawBtn.disabled = !!w.all || (!!h.covers && n > 0);
+      rawBtn.title = w.all ? "全量模式按已有 raw（无需拉取）" : (h.covers && n > 0 ? "raw 已覆盖窗口" : "按预检的起点/终点补 raw（重叠自动跳过）");
+    }
+    if (runBtn) runBtn.disabled = !pf.ok || n === 0 || ((c.read_new || 0) + (c.decision_new || 0) === 0);
+    if (audBtn) audBtn.disabled = !(ex.orders > 0);
+    if (evoBtn) evoBtn.disabled = !(ex.decisions > 0);
+  }
+
+  function onBPlan() {
+    var p = bParams();
+    if (!p.sym) return;
+    var box = $("b-plan-box");
+    if (box) box.innerHTML = '<div class="small muted" style="margin-top:var(--sp-3)">预检中…</div>';
+    return getJSON("/api/backtest/plan/" + encodeURIComponent(p.sym) + "?" + bQs(p))
+      .then(function (plan) { bPlan = plan; renderBPlan(plan); syncBStep(plan); })
+      .catch(function (e) {
+        if (box) box.innerHTML = '<div class="notice">预检失败：' + esc(String(e && e.message || e)) + "</div>";
+      });
+  }
+
+  function bStartPoll() {
+    var tick = function () {
+      getJSON("/api/jobs/status").then(function (st) {
+        var running = !!st.running;
+        var txt = (st.output || "").trim();
+        bOut(txt);
+        if (running) {
+          var lines = txt.split("\n").filter(function (x) { return x.trim(); });
+          var last = lines.length ? lines[lines.length - 1].trim() : "";
+          setBStatus((st.kind === "history" ? "拉 raw 中…" : "计算中…") + (last ? " " + last.slice(0, 70) : ""));
+          return;
+        }
+        if (bTimer) { clearInterval(bTimer); bTimer = null; }
+        var ok = st.returncode === 0;
+        var fatal = (txt.match(/FATAL:[^\n]*/) || [""])[0];
+        setBStatus(ok ? (st.kind === "history" ? "拉 raw 完成" : "计算完成") :
+          ("失败" + (fatal ? "：" + fatal.slice(0, 120) : "（rc " + st.returncode + "）")));
+        if (ok) {
+          loadBOverview();
+          onBPlan();
+          if (st.kind === "run") loadAudit();
+        }
+      }).catch(function () {});
+    };
+    if (bTimer) clearInterval(bTimer);
+    bTimer = setInterval(tick, 1000);
+    tick();
+  }
+
+  function onBRaw() {
+    if (!bPlan || !bPlan.fetch) return;
+    var p = bParams();
+    if (p.all) { setBStatus("全量模式无需拉 raw"); return; }
+    setBStatus("拉 raw 启动中…");
+    postJSON("/api/jobs/run?kind=history&symbol=" + encodeURIComponent(p.sym) +
+      "&ts_from=" + encodeURIComponent(bPlan.fetch.from) +
+      "&ts_to=" + encodeURIComponent(bPlan.fetch.to))
+      .then(function (res) {
+        if (!res.ok) { setBStatus("启动失败：" + (res.body.detail || res.status)); return; }
+        bStartPoll();
+      }).catch(function (e) { setBStatus(String(e && e.message || e)); });
+  }
+
+  function onBRun() {
+    if (!bPlan || !bPlan.grid || !bPlan.grid.n) { setBStatus("先预检（窗口内需有合法决策点）"); return; }
+    var p = bParams();
+    var c = bPlan.counts || {}, e = bPlan.estimate || {};
+    var msg = "计算（" + p.sym + "）：" + bPlan.grid.n + " 个决策点\n\n新建 read " + (c.read_new || 0) +
+      " 次（LLM ≈ " + (e.llm_minutes || 0) + " 分钟）· 复用 " + (c.read_reuse || 0) + " 次\n" +
+      "新建 feature " + (c.feature_new || 0) + " · 新建 decision " + (c.decision_new || 0) + "\n\n继续？";
+    if (!window.confirm(msg)) return;
+    setBStatus("计算启动中…");
+    postJSON("/api/jobs/run?kind=run&symbol=" + encodeURIComponent(p.sym) +
+      "&ts_from=" + encodeURIComponent(bPlan.grid.from) +
+      "&ts_to=" + encodeURIComponent(bPlan.grid.to) +
+      "&step=" + encodeURIComponent(String(bPlan.window.step)) +
+      (p.strategies ? "&strategies=" + encodeURIComponent(p.strategies) : ""))
+      .then(function (res) {
+        if (!res.ok) { setBStatus("启动失败：" + (res.body.detail || res.status)); return; }
+        bStartPoll();
+      }).catch(function (e) { setBStatus(String(e && e.message || e)); });
+  }
+
+  function bPollAudit() {
+    getJSON("/api/audits/status?symbol=" + encodeURIComponent(bSym())).then(function (st) {
+      var running = !!st.running;
+      var txt = (st.output || "").trim();
+      if (running) {
+        var lines = txt.split("\n").filter(function (x) { return x.trim(); });
+        setBStatus("审计中…" + (lines.length ? " " + lines[lines.length - 1].trim().slice(0, 80) : ""));
+        return;
+      }
+      if (bAuditTimer) { clearInterval(bAuditTimer); bAuditTimer = null; }
+      if (bAuditRunning) {
+        bAuditRunning = false;
+        setBStatus(st.pending === 0 ? "审计完成" : "审计完成（可定未审计 " + st.pending + "）");
+        loadBOverview();
+        onBPlan();
+      }
+    }).catch(function () {});
+  }
+
+  function onBAudit() {
+    if (!bPlan || !bPlan.grid || !bPlan.grid.n) { setBStatus("先预检（窗口内需有合法决策点）"); return; }
+    var p = bParams();
+    if (!window.confirm("审计（" + p.sym + "）：窗口内已下单的 decision\n\n只在结果确定时写入（tp / sl / no_fill）；不调 LLM；必要时补拉后续行情。继续？")) return;
+    setBStatus("审计启动中…");
+    postJSON("/api/audits/run?symbol=" + encodeURIComponent(p.sym) +
+      "&ts_from=" + encodeURIComponent(bPlan.grid.from) +
+      "&ts_to=" + encodeURIComponent(bPlan.grid.to))
+      .then(function (res) {
+        if (!res.ok) { setBStatus("启动失败：" + (res.body.detail || res.status)); return; }
+        bAuditRunning = true;
+        if (bAuditTimer) clearInterval(bAuditTimer);
+        bAuditTimer = setInterval(bPollAudit, 1500);
+        bPollAudit();
+        loadAudit();
+      }).catch(function (e) { setBStatus(String(e && e.message || e)); });
+  }
+
+  function onBEvolve() {
+    if (!bPlan || !bPlan.grid || !bPlan.grid.n) return;
+    if ($("j-symbol")) $("j-symbol").value = bSym();
+    if ($("j-from")) $("j-from").value = bPlan.grid.from || "";
+    if ($("j-to")) $("j-to").value = bPlan.grid.to || "";
+    loadPatches();
+    var sec = $("evolution-sec");
+    if (sec && sec.scrollIntoView) {
+      try { sec.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { sec.scrollIntoView(); }
+    }
+    setBStatus("已把窗口 ts 填入下方 Evolution 的 From / To");
+  }
+
+  function initB(symbols, strategies) {
+    allSymbols = symbols || [];
+    fillSelect("b-symbol", allSymbols);
+    var box = $("b-strategies");
+    if (box) {
+      box.innerHTML = (strategies && strategies.length ? strategies : ["vp_trend", "vp_range"]).map(function (s) {
+        return '<label class="chk"><input type="checkbox" value="' + esc(s) + '" checked>' + esc(s) + "</label>";
+      }).join("");
+    }
+    var qsym = (new URLSearchParams(location.search).get("symbol") || "").toUpperCase();
+    if (qsym && allSymbols.indexOf(qsym) !== -1 && $("b-symbol")) $("b-symbol").value = qsym;
+  }
+
   /* ══ Run once ════════════════════════════════════════════ */
   var lastResult = null;
   var lastPlan = null;
@@ -540,17 +818,18 @@
   function pollJob() {
     getJSON("/api/jobs/status").then(function (st) {
       var running = !!st.running;
+      var isEvo = !st.kind || st.kind === "evolve" || st.kind === "patch";
       var runBtn = $("j-run"), stopBtn = $("j-stop");
-      if (runBtn) runBtn.disabled = running;
-      if (stopBtn) stopBtn.disabled = !running;
-      setJobMsg(jobStatusText(st));
+      if (runBtn) runBtn.disabled = running && isEvo;
+      if (stopBtn) stopBtn.disabled = !(running && isEvo);
+      setJobMsg(isEvo ? jobStatusText(st) : "");
       var out = $("j-output");
-      var txt = (st.output || "").trim();
+      var txt = isEvo ? (st.output || "").trim() : "";
       if (out) {
         out.style.display = txt ? "block" : "none";
         out.textContent = txt.slice(-4000);
       }
-      if (running) {
+      if (running && isEvo) {
         jobWasRunning = true;
         if (!jobTimer) jobTimer = setInterval(pollJob, 1500);
       } else {
@@ -620,6 +899,27 @@
 
   function bind() {
     var btn;
+    btn = $("b-plan"); if (btn) btn.onclick = onBPlan;
+    btn = $("b-raw"); if (btn) btn.onclick = onBRaw;
+    btn = $("b-run"); if (btn) btn.onclick = onBRun;
+    btn = $("b-audit"); if (btn) btn.onclick = onBAudit;
+    btn = $("b-evolve"); if (btn) btn.onclick = onBEvolve;
+    var bSymEl = $("b-symbol");
+    if (bSymEl) bSymEl.addEventListener("change", function () { onBPlan(); });
+    var bStepEl = $("b-step");
+    if (bStepEl) bStepEl.addEventListener("change", function () { bStepTouched = true; onBPlan(); });
+    ["b-days", "b-from", "b-to"].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener("change", function () { onBPlan(); });
+    });
+    var bAll = $("b-all");
+    if (bAll) bAll.addEventListener("change", function () {
+      ["b-days", "b-from", "b-to"].forEach(function (id) {
+        var el = $(id);
+        if (el) el.disabled = !!bAll.checked;
+      });
+      onBPlan();
+    });
     btn = $("r-plan"); if (btn) btn.onclick = onPlan;
     btn = $("r-run"); if (btn) btn.onclick = onRun;
     btn = $("a-run"); if (btn) btn.onclick = onAuditRun;
@@ -657,6 +957,9 @@
     bind();
     getJSON("/api/health").then(function (h) {
       initSymbols(h.supported_symbols || [], h.strategies || []);
+      initB(h.supported_symbols || [], h.strategies || []);
+      loadBOverview();
+      onBPlan();
       loadAudit();
       loadPatches();
       loadRecent();

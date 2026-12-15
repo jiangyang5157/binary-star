@@ -4,8 +4,46 @@
 {% block content %}
 
 <div class="section-head">
+  <h2>Backtest 窗口</h2>
+  <span class="hint">按区间批量跑：拉 raw → 预检 → 计算（read + decision）→ 审计 → 进化；每步幂等、可续跑，已读过的 read 不重调 LLM</span>
+  <span class="spacer"></span>
+  <span class="small muted" id="b-root"></span>
+</div>
+<section class="card">
+  <div class="filters">
+    <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="b-symbol"></select></div>
+    <div class="field tight"><span class="lbl">决策间隔</span>
+      <select class="input" id="b-step">
+        <option value="1">15m（micro ×1）</option>
+        <option value="2">30m（micro ×2）</option>
+        <option value="4">1h（micro ×4）</option>
+      </select></div>
+    <div class="field tight"><span class="lbl">最近 N 天</span>
+      <input class="input" id="b-days" type="number" min="0.25" step="0.25" value="1" style="width:88px"></div>
+    <div class="field tight"><span class="lbl">From（可选，覆盖 N 天）</span>
+      <input class="input" id="b-from" placeholder="2026-12-14 03:00 或 ms"></div>
+    <div class="field tight"><span class="lbl">To（可选，默认最后一根已收盘）</span>
+      <input class="input" id="b-to" placeholder="留空 = 最新"></div>
+    <label class="chk"><input type="checkbox" id="b-all"> 全量（该根全部）</label>
+    <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="b-strategies"></div></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span>
+      <button class="btn" id="b-plan">预检</button></div>
+  </div>
+  <div id="b-overview" class="small muted" style="margin-top:var(--sp-2)"></div>
+  <div id="b-plan-box"></div>
+  <div class="row wrap" style="margin-top:var(--sp-3);gap:8px">
+    <button class="btn" id="b-raw" title="按预检给出的起点/终点补 raw（重叠自动跳过）">拉 raw</button>
+    <button class="btn primary" id="b-run" title="计算 feature + read + decision（只有新 read 会调 LLM）">计算（read + decision）</button>
+    <button class="btn" id="b-audit" title="审计窗口内已下单的 decision（不调 LLM，可补拉 forward 行情）">审计</button>
+    <button class="btn" id="b-evolve" title="把窗口 ts 填入下方 Evolution 的 From/To 并跳转">去进化 ↓</button>
+    <span class="small muted" id="b-status"></span>
+  </div>
+  <div id="b-output" class="raw" style="display:none"></div>
+</section>
+
+<div class="section-head">
   <h2>Run once</h2>
-  <span class="hint">补齐行情并计算到决策（dry-run 不下单；已有 read 复用，不重调 LLM）</span>
+  <span class="hint">单个决策点：补齐行情并计算到决策（dry-run 不下单；已有 read 复用，不重调 LLM）</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -33,7 +71,7 @@
     <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="a-symbol"></select></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <div class="row">
-        <button class="btn primary" id="a-run">▶ 运行 audit</button>
+        <button class="btn primary" id="a-run">▶ 运行 audit（全部）</button>
         <button class="btn danger" id="a-stop" disabled>⏹ Stop</button>
       </div></div>
     <span class="small muted" id="a-msg"></span>
@@ -43,7 +81,7 @@
   <div id="a-recent"></div>
 </section>
 
-<div class="section-head">
+<div class="section-head" id="evolution-sec">
   <h2>Evolution</h2>
   <span class="hint">参数网格 → 样本内选优 → 样本外验证 → 采纳 / 拒绝；不重调 LLM；使用当前 selection 的 decision</span>
 </div>

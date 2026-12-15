@@ -882,3 +882,154 @@ def test_logs_js_deep_link_component_filter(tmp_path):
                           capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert "ok" in proc.stdout
+
+
+BACKTEST_HARNESS = r'''const appPath = process.argv[2];
+const runPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+
+const elements = {};
+function makeEl(id) {
+  const el = {
+    id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    onclick: null, clientWidth: 700, checked: false, disabled: false,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; },
+    removeAttribute() {}, addEventListener() {},
+    querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { this.children.push(c); return c; }, removeChild(c) { return c; }, firstChild: null,
+    insertAdjacentHTML() {},
+  };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; } });
+  return el;
+}
+global.window = global;
+global.addEventListener = () => {};
+global.document = {
+  getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(tag) { return makeEl(tag); },
+  createElementNS(ns, name) { return makeEl("svg:" + name); },
+  querySelectorAll(sel) {
+    if (sel === "#b-strategies input:checked") return [{ value: "vp_range" }, { value: "vp_trend" }];
+    if (sel === "#r-strategies input:checked") return [{ value: "vp_trend" }, { value: "vp_range" }];
+    return [];
+  },
+  addEventListener() {},
+};
+global.location = { pathname: "/run", search: "" };
+global.confirm = () => true;
+global.setInterval = () => 0;
+global.EventSource = undefined;
+
+const health = { supported_symbols: ["BTCUSDT", "XAUTUSDT"], strategies: ["vp_range", "vp_trend"],
+  pulse: { age_seconds: 60, interval_minutes: 15 }, daemon: { running: false }, data_root: "backtest", version: "26.12.15" };
+const plan = {
+  symbol: "XAUTUSDT", root: "backtest",
+  window: { from: "2026-12-14T03:00:00+00:00", to: "2026-12-15T02:30:00+00:00", days: 1, all: false,
+    step: 2, step_minutes: 30, manifest_step: 2 },
+  grid: { n: 48, requested: 48, skipped: 0, from: "2026-12-14T03:00:00+00:00", to: "2026-12-15T02:30:00+00:00" },
+  history: { start: "2026-11-29T02:45:00+00:00", end: "2026-12-15T02:45:00+00:00", micro_bars: 1537,
+    macro_bars: 385, covers: false, need_from: "2026-11-30T02:00:00+00:00", warmup_days: 14 },
+  fetch: { from: "2026-11-30T02:00:00+00:00", to: "2026-12-15T02:30:00+00:00" },
+  counts: { feature_new: 48, read_new: 2, read_reuse: 46, decision_new: 48, decision_reuse: 0 },
+  estimate: { llm_calls: 2, avg_seconds: 9.0, llm_minutes: 0.3, orders_min: 14, orders_max: 29 },
+  existing: { decisions: 46, orders: 18, audits: 17 },
+  preflight: { ok: true, llm_key_ok: true, errors: [], warnings: [] },
+  strategies: ["vp_range", "vp_trend"],
+};
+const ds = (sym) => ({ symbol: sym, decisions: 48, latest_ts: "2026-12-15T02:30:00+00:00", up_to_date: true,
+  audit: { orders: 18, resolved: 17, open: 1 },
+  kinds: { hold: 30, tp: 4, sl: 4, no_fill: 9, open: 1 },
+  history: { start: "2026-11-29T02:45:00+00:00", end: "2026-12-15T02:45:00+00:00", micro_bars: 1537, macro_bars: 385 },
+  stale: { strategy: 0, read: 0, distill: 0 } });
+const auditStatus = { running: false, symbol: "XAUTUSDT", decisions: 48, hold: 30, orders: 18,
+  resolved: 17, pending: 0, open: 1, total: 18, up_to_date: true, output: "" };
+const urls = [];
+let lastJobKind = "run";
+const statusFor = () => ({ running: false, kind: lastJobKind, symbol: "XAUTUSDT", cmd: "x",
+  returncode: 0, started_at: new Date().toISOString(),
+  output: lastJobKind === "history" ? "XAUTUSDT: fetched=12 | klines={}\n" : "[1/2] 20261215T023000Z reused\n[2/2] 20261215T020000Z built llm\nXAUTUSDT: built=2 reused=46 skipped=0 failed=0 (100ms)\n" });
+global.fetch = (url) => {
+  const u = String(url);
+  urls.push(u);
+  let data = {};
+  if (u.indexOf("/api/health") !== -1) data = health;
+  else if (u.indexOf("/api/backtest/plan/") !== -1) data = plan;
+  else if (u.indexOf("/api/dataset/status/") !== -1) data = ds(u.split("/api/dataset/status/")[1]);
+  else if (u.indexOf("/api/jobs/run") !== -1) {
+    lastJobKind = u.indexOf("kind=history") !== -1 ? "history" : "run";
+    data = { started: true, kind: lastJobKind, symbol: "XAUTUSDT" };
+  } else if (u.indexOf("/api/jobs/status") !== -1) data = statusFor();
+  else if (u.indexOf("/api/audits/status") !== -1) data = auditStatus;
+  else if (u.indexOf("/api/audits/run") !== -1) data = { started: false, up_to_date: true };
+  else if (u.indexOf("/api/audit-history/") !== -1) data = { audits: [] };
+  else if (u.indexOf("/api/patches/") !== -1) data = { patches: [], default_grid: {}, selection: {} };
+  else if (u.indexOf("/api/history/") !== -1) data = { runs: [] };
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+};
+
+// 模拟 <select> 的初始选中项（真实浏览器里 innerHTML 后首个 option 自动选中）
+elements["b-symbol"] = makeEl("b-symbol");
+elements["b-symbol"].value = "XAUTUSDT";
+elements["b-days"] = makeEl("b-days");
+elements["b-days"].value = "1";
+
+require(appPath);
+require(runPath);
+
+setTimeout(() => {
+  // ① 预检 + 数据集概览
+  const planHtml = (elements["b-plan-box"] || {})._html || "";
+  const over = (elements["b-overview"] || {})._html || "";
+  const p = [];
+  ["合法决策点", "48 个", "新建 2 次", "≈ 0.3 分钟", "复用 46", "需拉取", "起点 ≤", "14 天",
+   "该根现有", "46 decisions · 18 orders · 17 audits", "订单预估", "14–29 单"].forEach((t) => {
+    if (planHtml.indexOf(t) === -1) p.push("plan missing: " + t);
+  });
+  ["XAUTUSDT", "decisions 48", "orders 18", "resolved 17", "open 1", "no_fill 9", "最新"].forEach((t) => {
+    if (over.indexOf(t) === -1) p.push("overview missing: " + t);
+  });
+  if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT?") !== -1)) p.push("preview not fetched");
+  if (!urls.some((u) => u.indexOf("/api/dataset/status/XAUTUSDT") !== -1)) p.push("overview fetch missing");
+  // ② 拉 raw（点击）
+  elements["b-raw"].onclick();
+  setTimeout(() => {
+    const rawStatus = (elements["b-status"] || {}).textContent || "";
+    if (rawStatus.indexOf("拉 raw 完成") === -1) p.push("raw status: " + rawStatus);
+    if (!urls.some((u) => u.indexOf("/api/jobs/run?kind=history") !== -1 && u.indexOf("ts_from=2026-11-30T02%3A00%3A00%2B00%3A00") !== -1)) p.push("history job url missing");
+    // ③ 计算（read + decision）
+    elements["b-run"].onclick();
+    setTimeout(() => {
+      const runStatus = (elements["b-status"] || {}).textContent || "";
+      if (runStatus.indexOf("计算完成") === -1) p.push("run status: " + runStatus);
+      if (!urls.some((u) => u.indexOf("/api/jobs/run?kind=run") !== -1 && u.indexOf("step=2") !== -1
+        && u.indexOf("strategies=vp_range%2Cvp_trend") !== -1 && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1)) p.push("run job url missing");
+      const out = (elements["b-output"] || {}).textContent || "";
+      if (out.indexOf("[2/2] 20261215T020000Z built llm") === -1) p.push("job output not shown");
+      // ④ 去进化：把窗口 ts 填进 Evolution
+      elements["b-evolve"].onclick();
+      setTimeout(() => {
+        if (elements["j-from"].value !== plan.grid.from) p.push("j-from not filled: " + elements["j-from"].value);
+        if (elements["j-to"].value !== plan.grid.to) p.push("j-to not filled");
+        if (elements["j-symbol"].value !== "XAUTUSDT") p.push("j-symbol not synced");
+        if (((elements["b-status"] || {}).textContent || "").indexOf("Evolution") === -1) p.push("evolve status missing");
+        if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT?") !== -1 && u.indexOf("step=2") !== -1)) p.push("preview not re-fetched with step=2");
+        if (p.length) { console.error(p.join("; ")); process.exit(1); }
+        console.log("ok");
+      }, 80);
+    }, 80);
+  }, 80);
+}, 80);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_run_js_backtest_workflow(tmp_path):
+    """Run 页 Backtest 区：预检（计数/预估/raw 提示）+ 概览 + 拉 raw → 计算（进度/输出）→ 去进化（填 from/to）。"""
+    harness = tmp_path / "bt_harness.js"
+    harness.write_text(BACKTEST_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(harness), str(APP_JS), str(RUN_JS)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
