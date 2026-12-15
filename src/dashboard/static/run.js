@@ -133,7 +133,10 @@
   function bSym() { return $("b-symbol") ? $("b-symbol").value : ""; }
   function bStep() { return $("b-step") ? parseInt($("b-step").value, 10) || 0 : 0; }
   function bParams() {
-    var p = { sym: bSym(), step: bStep() };
+    // 默认不传 step → 后端用该 symbol manifest 的步长（backtest 根 = 30m）；「决策间隔」下拉只是显示/覆盖
+    // （修复：首次/深链预检时下拉默认 15m 会把窗口错切成 15m 网格并混入未读 ts）
+    var p = { sym: bSym() };
+    if (bStepTouched) p.step = bStep();
     var all = $("b-all") && $("b-all").checked;
     if (all) {
       p.all = "1";
@@ -1835,7 +1838,10 @@
     btn = $("b-evolve"); if (btn) btn.onclick = onBEvolve;
     btn = $("b-stop"); if (btn) btn.onclick = onBStop;
     var bSymEl = $("b-symbol");
-    if (bSymEl) bSymEl.addEventListener("change", function () { onBPlan(); });
+    if (bSymEl) bSymEl.addEventListener("change", function () {
+      bStepTouched = false;   // 换 symbol → 回到该 symbol 的 manifest 步长
+      onBPlan();
+    });
     var bStepEl = $("b-step");
     if (bStepEl) bStepEl.addEventListener("change", function () { bStepTouched = true; onBPlan(); });
     ["b-days", "b-from", "b-to"].forEach(function (id) {

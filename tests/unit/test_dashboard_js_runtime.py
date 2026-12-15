@@ -1827,6 +1827,9 @@ setTimeout(() => {
   const plans = urls.filter((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1);
   if (!plans.some((u) => u.indexOf("from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("to=2026-12-14T07%3A00%3A00%2B00%3A00") !== -1)) p.push("plan not called with stale range: " + plans.join(" | "));
   if (plans.some((u) => u.indexOf("all=1") !== -1)) p.push("refresh deep-link should not use all=1");
+  // 步长：深链/首次预检不能按默认 15m 切窗口；下拉应同步为 manifest 30m（step=2）
+  if (plans.some((u) => u.indexOf("step=1") !== -1 || u.indexOf("step=0") !== -1)) p.push("refresh deep-link must not send default 15m step: " + plans.join(" | "));
+  if (((elements["b-step"] || {}).value || "") !== "2") p.push("b-step not synced to manifest: " + (elements["b-step"] || {}).value);
   const st = (elements["b-status"] || {}).textContent || "";
   ["已填入旧版本范围（9 个 ts）", "read 新建 0", "decision 新建 9", "点「计算」", "审计"].forEach((t) => {
     if (st.indexOf(t) === -1) p.push("b-status missing: " + t + " | " + st);
@@ -2412,7 +2415,10 @@ setTimeout(() => {
           && u.indexOf("grid=") !== -1 && u.indexOf("min_rr") !== -1
           && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("ts_to=2026-12-15T02%3A30%3A00%2B00%3A00") !== -1)) p.push("evolve job url missing: " + evoUrls.join(" | "));
         if (evoUrls.some((u) => u.indexOf("apply=") !== -1 || u.indexOf("include_grid=") !== -1)) p.push("evolve job url must not send apply/include_grid in grid mode");
-        if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT?") !== -1 && u.indexOf("step=2") !== -1)) p.push("preview not re-fetched with step=2");
+        // 步长：默认不传 step（按 manifest=30m）；下拉应被同步为 2（30m），不能把窗口错切成 15m
+        if (((elements["b-step"] || {}).value || "") !== "2") p.push("b-step not synced to manifest 30m: " + (elements["b-step"] || {}).value);
+        if (urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT?") !== -1 && (u.indexOf("step=1") !== -1 || u.indexOf("step=0") !== -1))) p.push("default plan must not send 15m step");
+        if (urls.filter((u) => u.indexOf("/api/backtest/plan/XAUTUSDT?") !== -1).length < 2) p.push("preview not re-fetched after run");
         if (p.length) { console.error(p.join("; ")); process.exit(1); }
         console.log("ok");
       }, 80);
