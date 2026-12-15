@@ -927,7 +927,7 @@
       var trainN = s.split ? s.split.train : s.decisions;
       var testN = s.split ? s.split.test : 0;
       parts.push("train 评估 ≈ " + cands + " × " + trainN + " 个 decision · test 只评 chosen（" + testN + " 个）");
-      parts.push("≈ " + (cands * trainN) + " 次模拟（秒级）· 不调 LLM");
+      parts.push("≈ " + (cands * trainN) + " 次模拟（秒级）· 不重调 LLM（复用已有 read）");
     }
     box.innerHTML = parts.join(" · ");
   }
@@ -1047,7 +1047,8 @@
     var lines = [
       "跑 evolution（" + sym + " / " + strat + "）？", "",
       rangeTxt + splitTxt,
-      "候选 " + candN + " 个 · 不调 LLM · 约 10–30s，可 Stop",
+      "候选 " + candN + " 个 · 约 10–30s，可 Stop",
+      "不重调 LLM：复用已读的 read，只重算策略/exit 模拟（候选不落盘）",
       "写回配置：" + (apply ? "是（采纳后写回 config/strategies/" + strat + "/config.yaml）" : "否（只出报告，不改配置）"),
       "", "继续？",
     ];

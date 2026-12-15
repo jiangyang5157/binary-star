@@ -35,7 +35,7 @@
     <button class="btn" id="b-raw" title="按预检给出的起点/终点补 raw（重叠自动跳过）">拉 raw</button>
     <button class="btn primary" id="b-run" title="计算 feature + read + decision（只有新 read 会调 LLM）">计算（read + decision）</button>
     <button class="btn" id="b-audit" title="审计窗口内已下单的 decision（不调 LLM，可补拉 forward 行情）">审计</button>
-    <button class="btn" id="b-evolve" title="用下方 Evolution 的当前配置（策略 / 网格 / 写回选项）+ 本窗口范围，直接运行 evolution；不调 LLM，约 10–30s，结果在下方报告">▶ 运行进化（窗口）</button>
+    <button class="btn" id="b-evolve" title="用下方 Evolution 的当前配置（策略 / 网格 / 写回选项）+ 本窗口范围，直接运行 evolution；不重调 LLM（复用已读的 read，只重算策略/exit 模拟），约 10–30s，结果在下方报告">▶ 运行进化（窗口）</button>
     <span class="bt-status" id="b-status"></span>
   </div>
   <div id="b-output" class="raw" style="display:none"></div>
@@ -82,7 +82,7 @@
 
 <div class="section-head" id="evolution-sec">
   <h2>Evolution</h2>
-  <span class="hint">参数网格 → 样本内（train 70%）选优 → 样本外（test 30%）验证 → 采纳 / 拒绝；不重调 LLM；候选只在内存评估、不落盘</span>
+  <span class="hint">参数网格 → 样本内（train 70%）选优 → 样本外（test 30%）验证 → 采纳 / 拒绝；不重调 LLM（复用已读的 read，只重算策略 / exit 模拟）；候选只在内存评估、不落盘</span>
 </div>
 <section class="card">
   <div class="filters">
