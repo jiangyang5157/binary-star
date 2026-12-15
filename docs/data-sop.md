@@ -30,7 +30,7 @@
 | `history/{interval}.jsonl` | raw（忽略，可重拉） | klines，append-only；只存**已收盘** bar；`open_time` 去重 |
 | `history/derived/*.jsonl` | raw（忽略，可重拉） | `open_interest` / `long_short_ratio` / `funding_rate` / `liquidations`；`ts` 去重 |
 | `feature/<ts>_<key>.json` | 可重建（便宜） | 蒸馏产物（有界窗口 + `distill_version`）；`window` 记录 hash/bar 数 |
-| `read/<ts>_<key>.json` | **durable（唯一贵产物）** | LLM 读盘；key 覆盖 `feature_key + model + prompt_hash + visual_hash + READ_VERSION` |
+| `read/<ts>_<key>.json` | **durable（唯一贵产物）** | LLM 读盘；key 覆盖 `feature_key + model + prompt_hash + visual_hash + READ_VERSION`；另记 `distill_version`（数据集新鲜度检查用） |
 | `decision/<ts>_<key>.json` | 可重建（零 LLM） | read + 策略组 → actions + chosen；**= session**（1–4 的链） |
 | `audit/<ts>_<key>.json` | 可重建（零 LLM） | resolved 的模拟结果 + `forward`；key 含 `exit_policy_hash + AUDIT_VERSION` |
 | `patch/<run_id>.json` | durable（记录） | 进化报告：selection 引用 + baseline/candidates/chosen/test_result/accepted/patch |
