@@ -110,8 +110,13 @@ def decision_detail(key: str, cfg: Optional[dict] = None) -> Optional[dict]:
 
 
 def trades_rows(symbols: Iterable[str], cfg: Optional[dict] = None,
-                strategy: Optional[str] = None, source: str = "backtest") -> List[dict]:
-    """逐笔交易（有 chosen 的 decision；resolved 带结果，open 无结果）。"""
+                strategy: Optional[str] = None, source: str = "backtest",
+                include_hold: bool = False) -> List[dict]:
+    """逐笔交易（有 chosen 的 decision；resolved 带结果，open 无结果）。
+
+    ``include_hold=True`` 时也返回 HOLD 决策（无 order；``tp_sl_result="HOLD"``）——
+    供 Decision quality 图表画"全部决策"。
+    """
     cfg = cfg or load_system_config()
     out: List[dict] = []
     for raw_sym in symbols:
@@ -121,6 +126,18 @@ def trades_rows(symbols: Iterable[str], cfg: Optional[dict] = None,
             continue
         for r in decision_rows(sym, cfg):
             if not r.get("chosen"):
+                if not include_hold:
+                    continue
+                if strategy and (r.get("strategy") or "") != strategy:
+                    continue
+                out.append({
+                    "time": r["observed_at"], "symbol": sym, "strategy_id": None,
+                    "key": r.get("key"), "rr": None, "opinion": "NEUTRAL",
+                    "confidence": (r.get("read") or {}).get("macro_confidence"),
+                    "is_filled": None, "tp_sl_result": "HOLD", "pnl_pct": None,
+                    "bars_held": None, "status": "hold", "exit_reason": None,
+                    "audit": None, "order": None,
+                })
                 continue
             if strategy and r.get("strategy") != strategy:
                 continue

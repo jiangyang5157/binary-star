@@ -368,15 +368,21 @@ def start_audit(symbol: str = Query(""),
 
 
 def _audit_progress(symbol: str) -> dict[str, Any]:
-    """audit 进度：待定（本地能定但未写）vs 总数（有 order 的最新 decision）。"""
+    """audit 覆盖：decisions / hold / orders / resolved / pending（可定未审计）/ open（未定）。"""
     from src.store import query
 
-    rows = [r for r in query.decision_rows(symbol) if r.get("chosen")]
+    rows = query.decision_rows(symbol)
+    orders = [r for r in rows if r.get("chosen")]
+    resolved = [r for r in orders if r.get("audit")]
     pending = query.audit_pending(symbol)
-    latest = [r for r in rows if r.get("audit")]
-    return {"total": len(rows), "pending": pending,
-            "latest_ts": keys_ts(rows[-1]["ts"]) if rows else None,
-            "latest_audit_ts": keys_ts(latest[-1]["ts"]) if latest else None}
+    return {
+        "decisions": len(rows), "hold": len(rows) - len(orders), "orders": len(orders),
+        "resolved": len(resolved), "pending": pending,
+        "open": max(0, len(orders) - len(resolved) - pending),
+        "total": len(orders),
+        "latest_ts": keys_ts(rows[-1]["ts"]) if rows else None,
+        "latest_audit_ts": keys_ts(resolved[-1]["ts"]) if resolved else None,
+    }
 
 
 def keys_ts(ts: int) -> str:
@@ -385,7 +391,8 @@ def keys_ts(ts: int) -> str:
 
 
 @router.get("/audits/status")
-def audit_status() -> dict[str, Any]:
+def audit_status(symbol: str = Query("")) -> dict[str, Any]:
+    """audit 状态 + 覆盖（decisions/hold/orders/resolved/pending/open）+ up_to_date。"""
     with _AUDIT_LOCK:
         proc = _AUDIT_PROC["proc"]
         running = proc is not None and proc.poll() is None
@@ -399,20 +406,23 @@ def audit_status() -> dict[str, Any]:
             "started_at": _AUDIT_PROC["started_at"],
             "output": _AUDIT_PROC["output"][-4000:],
         }
+    sym = (symbol or "").upper() or _AUDIT_PROC["symbol"] or (
+        _all_symbols()[0] if _all_symbols() else "")
+    state["symbol"] = state["symbol"] or sym
     if not running:
         try:
-            sym = _AUDIT_PROC["symbol"] or (_all_symbols()[0] if _all_symbols() else "")
-            prog = _audit_progress(sym) if sym else {"total": 0, "pending": 0,
-                                                     "latest_ts": None, "latest_audit_ts": None}
+            prog = _audit_progress(sym) if sym else {
+                "decisions": 0, "hold": 0, "orders": 0, "resolved": 0, "pending": 0, "open": 0,
+                "total": 0, "latest_ts": None, "latest_audit_ts": None}
+            state.update(prog)
             state.update({
-                "audited": prog["total"] - prog["pending"], "done": prog["total"] - prog["pending"],
-                "total": prog["total"], "pending": prog["pending"],
+                "audited": prog["resolved"], "done": prog["resolved"],
                 "up_to_date": prog["pending"] == 0,
                 "latest_run_id": prog["latest_audit_ts"] or prog["latest_ts"] or "",
             })
         except Exception:  # noqa: BLE001
-            state.update({"up_to_date": None, "latest_run_id": None, "audited": 0,
-                          "done": 0, "total": 0})
+            state.update({"up_to_date": None, "latest_run_id": None, "audited": 0, "done": 0,
+                          "total": 0, "pending": 0})
     return state
 
 

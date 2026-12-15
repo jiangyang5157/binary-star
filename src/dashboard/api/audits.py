@@ -25,9 +25,14 @@ def get_performance(symbol: str | None = None, strategy: str | None = None,
 
 @router.get("/trades")
 def get_trades(symbol: str | None = None, strategy: str | None = None,
-               source: str = "backtest"):
-    """逐笔交易（有 order 的 decision + 当前 audit 结果）。"""
+               source: str = "backtest", scope: str = "orders"):
+    """逐笔交易（有 order 的 decision + 当前 audit 结果）。
+
+    ``scope=decisions`` 时也包含 HOLD 决策（无 order；``tp_sl_result="HOLD"``）→ 供图表画全部决策。
+    """
     from src.store import query
 
-    return {"trades": query.trades_rows(_symbols(symbol), None, strategy, source),
-            "source": source}
+    include_hold = scope == "decisions"
+    return {"trades": query.trades_rows(_symbols(symbol), None, strategy, source,
+                                        include_hold=include_hold),
+            "source": source, "scope": scope}

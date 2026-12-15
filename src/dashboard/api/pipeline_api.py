@@ -122,27 +122,78 @@ def audits_history(symbol: str, limit: int = Query(default=10, ge=1, le=200)) ->
     return {"symbol": symbol, "audits": rows}
 
 
-@router.post("/run/{symbol}")
-def run_once(symbol: str, strategies: str = Query(default=DEFAULT_STRATEGIES)) -> Dict[str, Any]:
-    """跑一次 one-off（1→4；dry-run 不下单），返回新决策。"""
+@router.get("/run/plan/{symbol}")
+def run_plan(symbol: str, ts: str = Query(default="now"),
+             strategies: str = Query(default=DEFAULT_STRATEGIES)) -> Dict[str, Any]:
+    """预检（本地、不拉网络）：这次 one-off 会复用/新建什么、会调几次 LLM。"""
     from src.pipeline.data import load_system_config
     from src.stages import common
-    from src.stages.run import run_one
+    from src.stages.run import run_plan as _plan
     from src.utils.symbol_utils import resolve_symbol
 
     cfg = load_system_config()
     symbol = resolve_symbol(symbol, (cfg.get("data") or {}).get("quote_currency"))
     names = [n.strip() for n in strategies.split(",") if n.strip()]
     try:
-        ts = common.last_closed_ts(cfg)
-        result = run_one(symbol, ts, names, cfg, ensure=True)
+        t = common.parse_ts(ts.strip() if ts else "now", cfg)
+    except Exception:
+        raise HTTPException(status_code=400, detail=f"invalid ts: {ts}")
+    return _plan(symbol, t, names, cfg)
+
+
+@router.get("/patches/{symbol}")
+def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100)) -> Dict[str, Any]:
+    """进化（patch）历史 + 当前 selection 概况（供 Run 页）。"""
+    from src.stages.patch import DEFAULT_GRID
+    from src.store import artifacts, query
+
+    symbol = symbol.upper()
+    if symbol not in _symbols():
+        raise HTTPException(status_code=404, detail=f"unknown symbol {symbol}")
+    rows = query.decision_rows(symbol)
+    orders = [r for r in rows if r.get("chosen")]
+    items = artifacts.list_patches(symbol)
+    return {
+        "symbol": symbol,
+        "selection": {"decisions": len(rows), "orders": len(orders),
+                      "audits": sum(1 for r in rows if r.get("audit"))},
+        "default_grid": DEFAULT_GRID,
+        "patches": items[:limit],
+    }
+
+
+@router.post("/run/{symbol}")
+def run_once(symbol: str, strategies: str = Query(default=DEFAULT_STRATEGIES),
+             ts: str = Query(default="now")) -> Dict[str, Any]:
+    """跑一次 one-off（1→4；dry-run 不下单），返回链路产物 + 复用/LLM 情况。"""
+    from src.pipeline.data import load_system_config
+    from src.stages import common
+    from src.stages.run import run_one
+    from src.store import keys
+    from src.utils.symbol_utils import resolve_symbol
+
+    cfg = load_system_config()
+    symbol = resolve_symbol(symbol, (cfg.get("data") or {}).get("quote_currency"))
+    names = [n.strip() for n in strategies.split(",") if n.strip()]
+    try:
+        t = common.parse_ts(ts.strip() if ts else "now", cfg)
+    except Exception:
+        raise HTTPException(status_code=400, detail=f"invalid ts: {ts}")
+    try:
+        result = run_one(symbol, t, names, cfg, ensure=True)
     except Exception as exc:  # pragma: no cover - surfaced to the UI
         raise HTTPException(status_code=500, detail=f"pipeline failed: {exc}")
     dkey = result.get("decision_key")
-    decision = {
-        "key": dkey, "ts": result.get("ts"),
-        "read": result.get("read"), "actions": result.get("actions"),
-        "chosen": result.get("chosen"),
+    t_num = int(result.get("ts") or t)
+    return {
+        "run_id": dkey, "ts": t_num, "ts_iso": keys.iso_of(t_num), "symbol": symbol,
+        "strategies": names,
         "feature_key": result.get("feature_key"), "read_key": result.get("read_key"),
+        "decision_key": dkey,
+        "reused": result.get("reused") or {}, "llm_called": bool(result.get("llm_called")),
+        "would_call_llm": result.get("would_call_llm"),
+        "read": result.get("read"), "actions": result.get("actions") or [],
+        "chosen": result.get("chosen"), "error": result.get("error"),
+        "decision": {"key": dkey, "ts": t_num, "read": result.get("read"),
+                     "actions": result.get("actions") or [], "chosen": result.get("chosen")},
     }
-    return {"run_id": dkey, "ts": result.get("ts"), "decision": decision}
