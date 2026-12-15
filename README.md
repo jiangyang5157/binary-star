@@ -43,7 +43,7 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - `src/strategies/` — `vp_trend`, `vp_range`
 - `src/execution/` — exit policy, executor, loop, gate, live runner
 - `src/dashboard/` — FastAPI dashboard (Live / Decisions / Performance / Run / Logs / Tools)
-- `mock/` — sample data root (design example + test fixture); rebuild: `python3 scripts/build_mock.py`
+- `mock/` — local sample data root (gitignored; `python3 scripts/build_mock.py`); covers hold/tp/sl/no_fill/open/pending
 - `data/` — local data root (gitignored; layout as in `mock/`)
 
 ## Docs

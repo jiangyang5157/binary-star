@@ -1,7 +1,7 @@
 # 数据 SOP — 内容寻址的分层数据根（`data/`）
 
 > 适用对象：`data/<SYMBOL>/` 下的全部数据产物 + 根 `data/logs/app.jsonl`。
-> 样例（含 key 链与字段）：[`mock/README.md`](../mock/README.md)；key 公式源码：[`src/store/keys.py`](../src/store/keys.py)；
+> 样例数据根（含 key 链与字段，本地生成：`python3 scripts/build_mock.py` → `mock/`）：`mock/README.md`；key 公式源码：[`src/store/keys.py`](../src/store/keys.py)；
 > 读写/合并：[`src/store/history.py`](../src/store/history.py) / [`src/store/artifacts.py`](../src/store/artifacts.py)。
 
 ## 0. 核心原则

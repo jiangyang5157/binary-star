@@ -508,7 +508,7 @@ data/
 - `src/pipeline/`：`data`（Candle/RawMarketData/config）、`distill`（FeaturePack；window 校验）、`chart`（snapshot 渲染到临时目录）、`read`（LLM）、`arbitrate`。
 - `src/execution/`：`live_runner`（`_decide` → `stages.run.decide_action`；写 `live/`）、`loop`（trades 带 `decision_key`）、`exit_policy` 等。
 - `src/dashboard/`：API 全部走 `store.query`；页面 Live / Decisions / Decision detail / Performance / Run / Logs / Tools。
-- `mock/` + `scripts/build_mock.py`：样例数据根（设计样例 + 测试 fixture；`test_dashboard_flow.py` 直接用它跑真实 API）。
+- `mock/` + `scripts/build_mock.py`：样例数据根（本地、gitignore；真实窗口 240/336 + 真实模拟；覆盖 hold/tp/sl/no_fill/open/pending；`test_dashboard_flow.py` 调 `build()` 生成到 tmp 跑真实 API）。
 - 移除：`src/backtest/*`、`src/pipeline/run.py`、`pipeline/data` 的旧 cache（collect/persist/load_raw）、`runs/`、`reads/`、`_window.json`、`outcomes.jsonl`、`evolution/`。
 
 ### 12.3 与旧设计的差异（为什么重做）
@@ -522,3 +522,4 @@ data/
 | audit 聚合报告 + outcomes 1:N、未决语义绕 | 只 resolved；1:1；open/pending 派生 |
 | live/backtest 混 `source`、需要窗口冻结文件 | 统一 decision；`live/` 是唯一 mutable |
 | 数据簇是 `data/prod`，混杂缓存/派生/durable | `data/` 根；`read/` 唯一贵 → 备份 |
+| 2026-12-15 | MOCK+UX | mock 重建（`scripts/build_mock.py`：16 个决策点覆盖 hold/tp/sl/no_fill/open/pending；真实窗口 240/336 + 真实 `simulate_order`/`exit_policy` 产出 audit；`run/plan` 在 mock 上显示全复用 0 次 LLM；README 自动生成）；Performance 的 Decision quality 重画（x=时间 · y=信心 · 气泡大小/颜色=盈亏 · 空心=未命中 TP/SL · 小点=HOLD；trades 表加 Conf 列）；Run 页重做（一次 1→4 预检/结果链路 + audit 覆盖/最近审计 + evolution selection/网格/patch 报告与历史；新增 `/api/run/plan`、`/api/patches`、audit 覆盖计数）；JS runtime 测试覆盖 scatter 与 Run 页 |

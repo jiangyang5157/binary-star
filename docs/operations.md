@@ -56,11 +56,16 @@ python3 -m src.stages.patch XAUT --strategy vp_trend --all \
 
 ```bash
 python3 -m src.dashboard.server --port 8090            # http://127.0.0.1:8090  （/ → /live）
-python3 -m src.dashboard.server --port 8090 --data-root mock   # 用 mock/ 样例数据根看界面（不碰 data/）
+python3 scripts/build_mock.py                          # 重新生成 mock/ 样例数据根（本地，gitignore）
+python3 -m src.dashboard.server --port 8090 --data-root mock   # 用 mock/ 样例看界面（不碰 data/）
 ```
 
-页面：Live（gate 板 + loop 控制）· Decisions（decision 列表/详情）· Performance（trades + KPI + equity + RR 散点）·
-Run（跑一次 1→4 / audit / evolution）· Logs（统一日志 + 健康卡）· Tools（仓位计算）。
+页面：
+- **Live** — gate 板（最新 decision + loop 状态）+ Loop 控制；
+- **Decisions** — decision 列表 / 详情（各策略动作、订单、audit 结果）；
+- **Performance** — KPI + equity + **Decision quality**（x=时间 · y=信心 · 气泡大小/颜色=盈亏 · 空心=未命中 TP/SL · 小点=HOLD）+ trades 表（含 Conf）；
+- **Run** — 一次 1→4（预检会调几次 LLM / 复用什么 → 运行结果 + 链路 key）· Audit（覆盖：decisions/orders/resolved/可定未审计/未定 → 运行）· Evolution（selection 概况 + 参数网格 + patch 报告/历史）；
+- **Logs** — 统一日志 + 健康卡；**Tools** — 仓位计算。
 
 ## 6. 执行循环
 
