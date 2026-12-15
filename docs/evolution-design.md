@@ -71,7 +71,8 @@ skipped_stale / skipped_window / range / split{train,test,train_closed,test_clos
 - 证据（**train-only**）：用同一 baseline 结果派生 —— 样本/范围/门槛/exit 来源 + baseline train 摘要 +
   聚合（方向 / 策略 / macro / confidence / 全部决策含 HOLD / 出场分布 / no_fill 的 entry 距离 / HOLD 原因 Top）+
   逐笔订单表（≤120 行，含 `d_micro/d_macro` = entry 距决策时价 ATR、`mae/mfe/bars_to_fill/bars_held`）+
-  HOLD 决策表（≤80 行，含各策略 reason）+ 最近 4 次 patch 摘要（含上次 LLM 诊断/网格，避免重复失败方向）；
+  HOLD 决策表（≤80 行，含各策略 reason）+ 最近 4 次 patch 摘要（含上次 LLM 诊断/网格，避免重复失败方向；
+  **只含 train 表现**——不含 test 结果/是否采纳，防 holdout 泄漏；`format_history` 已按此实现）；
 - 不给：test 逐笔/结果、原始 audit/read JSON、forward bar、其它 symbol、其它策略源码。
 
 ### 输出契约（与 `--grid` 同构）

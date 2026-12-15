@@ -349,6 +349,37 @@ def test_patch_grid_report_and_thresholds(mock_root):
     assert "网格校验失败" in str(ei.value) and "未知策略参数 bogus" in str(ei.value)
 
 
+def test_llm_history_is_train_only():
+    """给 LLM 的 patch 历史只含 train 表现：不含 test 结果 / accepted / applied（避免 holdout 泄漏，多轮/自动循环前提）。"""
+    rep = {"run_id": "r1", "created_at": "2026-12-15T10:00:00+00:00", "mode": "llm",
+           "strategy": "vp_trend", "accepted": True, "applied": {"x": 1},
+           "chosen_source": "llm_grid",
+           "baseline": {"train": {"fills": 5, "total_r": 1.0}, "test": {"fills": 3, "total_r": 9.99}},
+           "chosen": {"strategy": {"min_rr": 1.3}, "exit": {}},
+           "candidates": [{"strategy": {"min_rr": 1.3}, "exit": {}, "train": {"fills": 6, "total_r": 2.0}}],
+           "test_result": {"fills": 4, "total_r": 8.88},
+           "proposal": {"diagnosis": "train 诊断：no_fill 偏多"}}
+    hist = evolution.format_history([rep])
+    h = hist[0]
+    assert h["baseline_train_total_r"] == 1.0 and h["chosen_train_total_r"] == 2.0 and h["chosen_train_fills"] == 6
+    for k in ("accepted", "applied", "test_result", "baseline_test_total_r", "chosen_test_total_r", "chosen_test_fills"):
+        assert k not in h
+    # 旧报告（无 mode / 无 proposal / candidates 无 source）也兼容
+    old_rep = {"run_id": "old1", "baseline": {"train": {"fills": 2, "total_r": -1.0}},
+               "chosen": {"strategy": {"a": 1}, "exit": {}},
+               "candidates": [{"strategy": {"a": 1}, "exit": {}, "train": {"fills": 2, "total_r": -1.0}}]}
+    h2 = evolution.format_history([old_rep])[0]
+    assert h2["chosen_train_total_r"] == -1.0 and h2["mode"] == "grid"
+
+    ev = {"symbol": "XAUTUSDT", "strategy": "vp_trend", "range": {"all": True}, "counts": {}, "thresholds": {},
+          "baseline_train": {"orders": 0, "fills": 5, "total_r": 1.0}, "rows": [], "holds": [],
+          "aggregates": {}, "history": hist, "exit_info": {}, "truncated": {}}
+    txt = evolution.format_evidence(ev)
+    assert "test 结果与是否采纳不提供" in txt
+    assert "ACCEPTED" not in txt and "9.99" not in txt and "8.88" not in txt and "test total_r" not in txt
+    assert "基线 train total_r=1" in txt and "chosen train total_r=2" in txt and "train 诊断" in txt
+
+
 # ── LLM 提议模式（fake client）────────────────────────────────────────
 
 LLM_PAYLOAD = {

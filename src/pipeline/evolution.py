@@ -436,28 +436,39 @@ def build_evidence(symbol: str, strategy_name: str, *, ts_from: Optional[int], t
 
 
 def format_history(reports: List[dict], limit: int = HISTORY_LIMIT) -> List[dict]:
-    """最近几次 patch 报告 → 紧凑摘要（防重复已被验证失败的方向）。"""
+    """最近几次 patch 报告 → 紧凑摘要（给 LLM 的上下文；**只含 train 表现**）。
+
+    注意：**不得**包含 test 结果 / accepted / applied —— 否则下一轮 LLM 能从历史里
+    读到 holdout 表现（多轮即泄漏）。只给：网格/诊断/被拒 + train 的 baseline/chosen 表现。
+    """
     out: List[dict] = []
     for rep in list(reports)[:limit]:
         chosen = rep.get("chosen") or {}
         csrc = rep.get("chosen_source") or "grid"
-        base_test = ((rep.get("baseline") or {}).get("test") or {}).get("total_r")
-        test_res = rep.get("test_result") or {}
+        base_train = (rep.get("baseline") or {}).get("train") or {}
+        cands = rep.get("candidates") or []
+        chosen_train: dict = {}
+        for c in cands:
+            if c.get("strategy") == chosen.get("strategy") and c.get("exit") == chosen.get("exit"):
+                chosen_train = c.get("train") or {}
+                break
+        if not chosen_train and cands:
+            chosen_train = cands[0].get("train") or {}
         props = rep.get("proposal") or {}
         entry = {
             "run_id": rep.get("run_id"),
             "created_at": rep.get("created_at"),
             "mode": rep.get("mode") or "grid",
-            "accepted": bool(rep.get("accepted")),
-            "applied": bool(rep.get("applied")),
             "strategy": rep.get("strategy"),
             "chosen_source": csrc,
             "chosen_strategy": chosen.get("strategy") or {},
             "chosen_exit": chosen.get("exit") or {},
-            "candidates": len(rep.get("candidates") or []),
-            "baseline_test_total_r": base_test,
-            "chosen_test_total_r": test_res.get("total_r"),
-            "chosen_test_fills": test_res.get("fills"),
+            "candidates": len(cands),
+            "baseline_train_total_r": base_train.get("total_r"),
+            "baseline_train_fills": base_train.get("fills"),
+            "chosen_train_total_r": chosen_train.get("total_r"),
+            "chosen_train_fills": chosen_train.get("fills"),
+            "chosen_train_orders": chosen_train.get("orders"),
             "grid": rep.get("grid") or {},
             "exit_grid": rep.get("exit_grid") or {},
             "diagnosis": (props.get("diagnosis") or "")[:160],
@@ -561,20 +572,19 @@ def format_evidence(ev: dict) -> str:
             lines.append(f"（共 {c.get('train_holds', 0)} 条 HOLD，均匀采样显示 {len(holds)} 行）")
     lines.append("")
     hist = ev.get("history") or []
-    lines += ["## 已尝试过的历史（最近几次 patch，含上一次 LLM 提议；参考以免重复）"]
+    lines += ["## 已尝试过的历史（最近几次 patch，含上一次 LLM 提议；参考以免重复）",
+              "（历史只给 **train** 表现：baseline/chosen 的 train total_r/fills + 网格 + 诊断；**test 结果与是否采纳不提供**）"]
     if not hist:
         lines.append("（无历史）")
     else:
         for h in hist:
-            res = "ACCEPTED" if h.get("accepted") else "REJECTED"
-            if h.get("applied"):
-                res += "+已写回"
             lines.append(
-                f"- {h.get('run_id')} · 模式 {h.get('mode')} · {res} · chosen({h.get('chosen_source')}) "
+                f"- {h.get('run_id')} · 模式 {h.get('mode')} · chosen({h.get('chosen_source')}) "
                 f"strategy={json.dumps(h.get('chosen_strategy') or {}, ensure_ascii=False)} "
                 f"exit={json.dumps(h.get('chosen_exit') or {}, ensure_ascii=False)} · "
-                f"candidates={h.get('candidates')} · baseline test total_r={_num(h.get('baseline_test_total_r'))} → "
-                f"chosen test total_r={_num(h.get('chosen_test_total_r'))}（fills {h.get('chosen_test_fills')}）"
+                f"candidates={h.get('candidates')} · 基线 train total_r={_num(h.get('baseline_train_total_r'))}"
+                f"（fills {h.get('baseline_train_fills')}）→ chosen train total_r={_num(h.get('chosen_train_total_r'))}"
+                f"（fills {h.get('chosen_train_fills')}）"
                 + (f" · grid={json.dumps(h.get('grid') or {}, ensure_ascii=False)}" if h.get("grid") else "")
                 + (f" · 诊断: {h.get('diagnosis')}" if h.get("diagnosis") else ""))
     lines.append("")
