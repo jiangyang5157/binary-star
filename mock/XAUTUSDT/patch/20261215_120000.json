@@ -6,17 +6,17 @@
   "created_at": "2026-12-15T12:00:00+00:00",
   "evolve_version": "1",
   "selection": {
-    "symbol": "XAUTUSDT",
-    "strategy": "vp_trend",
-    "audit_keys": [
-      "04503cc217a2",
-      "5e89ce1d8803"
-    ],
     "decision_keys": [
-      "1f2e4690d6d7",
-      "1e823dc089c5"
+      "e533e7236cb4",
+      "cd2be7b9abb6"
+    ],
+    "audit_keys": [
+      "f1b468a808c9",
+      "286b3bfbb32e"
     ],
     "filter": {
+      "symbol": "XAUTUSDT",
+      "strategy": "vp_trend",
       "ts_from": 1797213600000,
       "ts_to": 1797220800000,
       "exit_policy_hash": "016b9f2c7286",
@@ -24,11 +24,9 @@
     },
     "versions": {
       "strategies": {
-        "vp_trend": "2a60de86ec7b",
-        "vp_range": "89191ec3b014"
+        "vp_trend": "2a60de86ec7b"
       },
-      "read_version": "1",
-      "audit_version": "1"
+      "read_version": "1"
     }
   },
   "split": {
@@ -36,13 +34,12 @@
     "test": 1
   },
   "baseline": {
-    "strategy_version": "2a60de86ec7b",
-    "exit_policy_hash": "016b9f2c7286",
     "train": {
       "orders": 2,
       "fills": 1,
       "closed": 1,
       "open": 0,
+      "wins": 1,
       "win_rate": 1.0,
       "avg_r": 2.04,
       "total_r": 2.04
@@ -52,89 +49,70 @@
       "fills": 1,
       "closed": 1,
       "open": 0,
+      "wins": 1,
       "win_rate": 1.0,
       "avg_r": 1.98,
       "total_r": 1.98
-    }
+    },
+    "exit_policy_hash": "016b9f2c7286"
   },
   "candidates": [
     {
-      "params": {
-        "strategy": {
-          "min_rr": 2.0
-        },
-        "exit_policy": {
-          "trail_distance_r": 1.5
-        }
+      "strategy": {
+        "min_rr": 2.0
+      },
+      "exit": {
+        "trail_distance_r": 1.5
       },
       "train": {
         "orders": 2,
         "fills": 1,
         "closed": 1,
         "open": 0,
-        "win_rate": 1.0,
-        "avg_r": 2.31,
-        "total_r": 2.31
-      },
-      "fitness": 2.31,
-      "decision_keys": [
-        "1f2e4690d6d7"
-      ],
-      "audit_keys": [
-        "04503cc217a2"
-      ]
-    },
-    {
-      "params": {
-        "strategy": {
-          "min_rr": 1.5
-        },
-        "exit_policy": {
-          "trail_distance_r": 1.0
-        }
-      },
-      "train": {
-        "orders": 2,
-        "fills": 1,
-        "closed": 1,
-        "open": 0,
+        "wins": 1,
         "win_rate": 1.0,
         "avg_r": 2.04,
         "total_r": 2.04
       },
-      "fitness": 2.04,
-      "decision_keys": [
-        "1f2e4690d6d7"
-      ],
-      "audit_keys": [
-        "04503cc217a2"
-      ]
+      "fitness": 2.04
+    },
+    {
+      "strategy": {
+        "min_rr": 1.5
+      },
+      "exit": {
+        "trail_distance_r": 1.0
+      },
+      "train": {
+        "orders": 1,
+        "fills": 1,
+        "closed": 1,
+        "open": 0,
+        "wins": 1,
+        "win_rate": 1.0,
+        "avg_r": 1.98,
+        "total_r": 1.98
+      },
+      "fitness": 1.98
     }
   ],
   "chosen": {
     "strategy": {
       "min_rr": 2.0
     },
-    "exit_policy": {
+    "exit": {
       "trail_distance_r": 1.5
     }
   },
   "test_result": {
-    "strategy": {
-      "min_rr": 2.0
-    },
-    "exit_policy": {
-      "trail_distance_r": 1.5
-    },
-    "test": {
-      "orders": 1,
-      "fills": 1,
-      "closed": 1,
-      "open": 0,
-      "win_rate": 1.0,
-      "avg_r": 2.2,
-      "total_r": 2.2
-    }
+    "orders": 1,
+    "fills": 1,
+    "closed": 1,
+    "open": 0,
+    "wins": 1,
+    "win_rate": 1.0,
+    "avg_r": 2.2,
+    "total_r": 2.2
   },
   "accepted": true,
   "reason": "accepted: best train candidate also beats baseline on the held-out split",
@@ -147,5 +125,6 @@
     }
   },
   "applied": null,
-  "note": "mock 样例：selection/audit_keys 是引用；候选的 decision/audit 也落在内容寻址库里"
+  "elapsed_ms": 20000,
+  "note": "mock 样例：selection 引用已有 decision/audit；候选只在内存评估（不落盘）"
 }
