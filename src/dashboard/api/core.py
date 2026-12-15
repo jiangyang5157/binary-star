@@ -617,8 +617,8 @@ def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
         cmd += ["--exit-grid", exit_grid]
     if mode == "llm":
         cmd += ["--llm-propose"]
-        if include_grid and (grid or exit_grid):
-            cmd += ["--eval-grid"]
+        if include_grid:
+            cmd += ["--eval-grid"]   # 空网格由 patch 校验报错（不静默忽略）
     if int(min_fills or 0) > 0:
         cmd += ["--min-fills", str(int(min_fills))]
     if int(min_fills_test or 0) > 0:

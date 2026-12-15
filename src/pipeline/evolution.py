@@ -194,6 +194,9 @@ def validate_manual_grid(strategy_name: str, grid: Any, exit_grid: Any) -> dict:
     """
     s_schema = load_param_schema(strategy_name)
     e_schema = load_exit_schema()
+    if not grid and not exit_grid:
+        return {"grid": {}, "exit_grid": {}, "candidates": 0, "ok": False,
+                "errors": ["网格为空：至少填一个策略参数或 exit 参数（不再有默认网格）"]}
     sg = clean_grid(grid, s_schema, kind="策略", max_dims=MAX_GRID_DIMS)
     eg = clean_grid(exit_grid, e_schema, kind="exit", max_dims=MAX_EXIT_DIMS)
     errors = list(sg["errors"]) + list(eg["errors"])

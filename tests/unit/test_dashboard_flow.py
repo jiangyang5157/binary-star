@@ -307,7 +307,7 @@ def test_patches_history(mock_root, rows):
     assert sel["exit_policy_hash"] and len(sel["exit_policy_hash"]) == 12
     assert d["thresholds"] == {"min_fills": 5, "min_fills_test": 2, "margin": 1.0}
     assert d["grid_limits"]["max_candidates"] == 60
-    assert d["default_grid"]["structural_buffer_atr"]
+    assert "default_grid" not in d   # 不再有默认网格（网格必须自己填）
     assert [p["run_id"] for p in d["patches"]] == ["20261215_120000", "20261214_180000"]
     assert d["patches"][0]["accepted"] is True and d["patches"][1]["accepted"] is False
     assert c.get("/api/patches/NOPE").status_code == 404
@@ -547,7 +547,7 @@ def test_job_cmd_kinds():
     assert e3[e3.index("--min-fills-test") + 1] == "3"
     assert "--grid" in e3 and "--apply" not in e3
     e4 = _job_cmd("evolve", "XAUTUSDT", "vp_trend", "", "", False, mode="llm", include_grid=True)
-    assert "--llm-propose" in e4 and "--eval-grid" not in e4   # 没有手填网格可比 → 不加 --eval-grid
+    assert "--llm-propose" in e4 and "--eval-grid" in e4   # 空网格由 patch 校验报错（不静默忽略）
 
 
 def test_start_evolve_llm_job_flags(mock_root, monkeypatch):

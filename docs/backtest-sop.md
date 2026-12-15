@@ -74,7 +74,7 @@ BINARY_STAR_DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
 | order（全部 vp_trend） | 18 | 13 |
 | audit | 17（tp 4 · sl 4 · no_fill 9）· open 1 | 9（sl 6 · no_fill 3）· open 4 |
 | 净 R（已平仓） | −0.04R | −4.37R |
-| patch（`--from/--to` 窗口、vp_trend、默认网格 6 候选） | **rejected**：train fills 5（胜率 80%，+2.57R）→ test fills 3（0%，−2.61R）；报告标「样本脆弱」 | **rejected**：train fills 6（−4.37R）→ test fills 0 |
+| patch（`--from/--to` 窗口、vp_trend、**当时默认网格 6 候选**） | **rejected**：train fills 5（胜率 80%，+2.57R）→ test fills 3（0%，−2.61R）；报告标「样本脆弱」 | **rejected**：train fills 6（−4.37R）→ test fills 0 |
 | 数据根体积 | 1.3 MB | 1.3 MB |
 
 结论：**1 天样本只够验证流程**；patch 的 train/test 切分（70/30）在 48 个决策上只有 33/15，
@@ -89,10 +89,13 @@ export BINARY_STAR_DATA_ROOT=backtest
 python3 -m src.stages.history XAUT --from 2026-11-30T02:00:00Z --to 2026-12-15T02:30:00Z
 python3 -m src.stages.run XAUT --from 2026-12-14T03:00:00Z --to 2026-12-15T02:30:00Z --step 2 --progress
 python3 -m src.stages.audit XAUT --from 2026-12-14T03:00:00Z --to 2026-12-15T02:30:00Z
-python3 -m src.stages.patch XAUT --strategy vp_trend --from 2026-12-14T03:00:00Z --to 2026-12-15T02:30:00Z
+python3 -m src.stages.patch XAUT --strategy vp_trend --from 2026-12-14T03:00:00Z --to 2026-12-15T02:30:00Z \
+  --grid '{"structural_buffer_atr":[0.75,1.5,2.5],"target_source":["macro","micro"]}'
 ```
 
-（`run --from/--to --step` 走网格；`--step 2` = 30m。首次 `run` 会把 step 写进该 symbol 的 manifest（空根时）。）
+（`run --from/--to --step` 走网格；`--step 2` = 30m。首次 `run` 会把 step 写进该 symbol 的 manifest（空根时）。
+⚠ **进化不再有默认网格**：`patch` 网格模式必须给 `--grid` 和/或 `--exit-grid`（至少一个参数），否则 `ERROR: 网格校验失败：网格为空…`（exit 2）；
+LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非空网格。）
 
 ## 3. 每周补充 5–7 天
 
@@ -119,14 +122,14 @@ python3 -m src.stages.patch XAUT --strategy vp_trend --from 2026-12-14T03:00:00Z
 > 完整设计见 [`evolution-design.md`](evolution-design.md)。这里只列操作要点与判断口径。
 
 **两种模式**（同一个确定性评估器；0 重读 read）：
-- **网格搜索**（`mode=grid`，0 LLM）：你填策略/exit 网格 → 枚举候选 → train 选优 → test 验收。
+- **网格搜索**（`mode=grid`，0 LLM）：**你自己填**策略/exit 网格（**无默认网格**：网格编辑器初始为空，至少填一个参数；空网格运行会被校验拦下）→ 枚举候选 → train 选优 → test 验收。
 - **🤖 LLM 复盘提议**（`mode=llm`，`patch --llm-propose`，**1 次文本 LLM**）：把
   `目标策略/仲裁/模拟/exit 源码 + 参数域 + 当前配置（含 per-symbol exit 合并值与来源）+ train 区间逐笔/聚合 + 最近 patch 摘要`
   交给 LLM（**不给 test 结果**）→ 它输出 `diagnosis + grid/exit_grid + grid_notes（+ 可选 candidates）` → 白名单/域/规模校验 →
   交同一个评估器。LLM 只出假设，**不参与判定、不直接写 config**。`grid` 为空（"样本不足/不建议调参"）不算失败：报告保留诊断、
   候选为空、不改配置。冒烟：1 天 XAUT 的 prompt ≈ 35K 字符（≈10K tokens），1 次调用；评估 6–10 个候选 ≈ 秒级。
 - 对照：LLM 模式下勾「同时评估当前网格（对照）」（默认不勾）→ 手填网格候选与 LLM 候选同报告按「来源」列对比；
-  不勾时手填网格不参与评估。
+  不勾时手填网格不参与评估。**勾对照需要网格非空**（空网格 → 提示/校验报错）；LLM 模式本身不需要手填网格。
 - 可多轮：每次 LLM 提议的证据里带最近 4 次 patch 摘要（含上次诊断/网格），可再点一次让它避开失败方向（手动，不自动循环）。
 
 **selection 与版本**（同 `GET /api/patches` 预览）：
@@ -197,6 +200,7 @@ cp -n data/XAUTUSDT/read/*.json backtest/XAUTUSDT/read/
 - **改采样率**：`manifest.default_grid_step`（backtest 根 = 2 → 30m）。已有决策的根改步长会在预检里警告
   （会混入不同采样率）；建议换采样率就新建一个数据根（如 `backtest_15m/`）。
 - **`data/` 与 `backtest/`**：两个 dashboard 各连各的根；`data/` 的 live loop 照常；回测不碰 live 状态。
+- **网格模式提示「网格为空」/ 运行按钮灰**：现在**没有默认网格**——在「策略参数网格 / Exit 网格」里至少加一行（如 `structural_buffer_atr → 0.75, 1.5, 2.5`），或改用 `🤖 LLM 复盘提议`（不需要填网格）；勾了「同时评估当前网格（对照）」也必须先填网格。
 - **进化显示「旧版本跳过 N」**：策略/read/distill/decision 版本更新后还没全量重跑 → 点「去全量刷新」（全量 计算 + 审计，0 LLM；
   若预检显示 read 新建 > 0 说明 read 也旧了，会调 LLM，先看预估）。
 - **进化结果一直是 `REJECTED`**：先看 `选择`（样本量/旧版本跳过）与「样本脆弱」提示；再看是否 train 最优=基线（网格里没有更好）

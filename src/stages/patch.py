@@ -2,6 +2,7 @@
 
 两种模式（同一个确定性评估器；见 docs/evolution-design.md）：
 - ``grid``（默认）：手填参数网格 / exit 网格 → 枚举候选 → 评估；0 LLM、不重调 read；
+  **无默认网格**：必须至少填一个参数（策略网格或 exit 网格），空网格会被校验拒绝；
 - ``llm``（``--llm-propose``）：1 次文本 LLM 读 **train-only** 证据 → 输出诊断 + 参数网格/候选 →
   校验（白名单/域/规模）→ 交同一个评估器核对（可加 ``--eval-grid`` 对照手填网格）。
 
@@ -47,10 +48,6 @@ from src.strategies.base import (
 from src.utils.path_utils import resolve_project_root
 from src.utils.run_log import log_event
 
-DEFAULT_GRID = {
-    "structural_buffer_atr": [0.75, 1.5, 2.5],
-    "target_source": ["macro", "micro"],
-}
 SUMMARY_KEYS = ("orders", "fills", "closed", "open", "wins", "win_rate", "avg_r", "total_r")
 MIN_FILLS = 5            # train 最少成交笔数（不足 → fitness = -inf，不可选）
 MIN_FILLS_TEST = 2       # test（样本外）最少成交笔数
@@ -339,15 +336,19 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
         log_event("patch", "start", symbol=symbol, strategy=strategy_name, mode=mode,
                   count=len(decisions), run_id=run_id)
 
-    # ── 手填网格校验（网格模式；或 LLM 模式勾选对照时）──
+    # ── 手填网格校验（网格模式 / LLM 模式勾选对照时；无默认网格）──
     manual: Optional[dict] = None
-    if not llm_propose or (include_grid and (grid or exit_grid)):
+    if not llm_propose:
         manual = evolution.validate_manual_grid(strategy_name, grid, exit_grid)
         if not manual["ok"]:
             raise ValueError("网格校验失败：" + "；".join(manual["errors"]))
-    if llm_propose and include_grid and not (grid or exit_grid):
-        include_grid = False
-        manual = None
+    elif include_grid:
+        if not (grid or exit_grid):
+            raise ValueError("已勾选「同时评估当前网格（对照）」但网格为空：请填写网格，或取消勾选"
+                             "（CLI：去掉 --eval-grid，或补 --grid/--exit-grid）")
+        manual = evolution.validate_manual_grid(strategy_name, grid, exit_grid)
+        if not manual["ok"]:
+            raise ValueError("网格校验失败：" + "；".join(manual["errors"]))
 
     # ── 选择集：当前版本过滤 + 窗口/产物检查 ──
     cur = query.current_versions(cfg)
@@ -668,12 +669,14 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--from", dest="ts_from", default=None)
     parser.add_argument("--to", dest="ts_to", default=None)
     parser.add_argument("--all", action="store_true", help="全选（否则按 --from/--to）")
-    parser.add_argument("--grid", default=None, help="JSON 策略参数网格")
-    parser.add_argument("--exit-grid", default=None, help="JSON exit 网格")
+    parser.add_argument("--grid", default=None,
+                        help="JSON 策略参数网格（网格模式必须给 --grid 或 --exit-grid 至少一个；无默认网格）")
+    parser.add_argument("--exit-grid", default=None,
+                        help="JSON exit 网格（可与 --grid 二选一，或同时给）")
     parser.add_argument("--llm-propose", action="store_true",
                         help="LLM 复盘提议模式：1 次文本 LLM 读 train 证据 → 诊断+网格 → 本地评估（不重读 read）")
     parser.add_argument("--eval-grid", action="store_true",
-                        help="LLM 模式下同时评估 --grid/--exit-grid（对照）")
+                        help="LLM 模式下同时评估 --grid/--exit-grid（对照；需非空网格）")
     parser.add_argument("--min-fills", type=int, default=MIN_FILLS, help=f"train 最少成交笔数（默认 {MIN_FILLS}）")
     parser.add_argument("--min-fills-test", type=int, default=MIN_FILLS_TEST,
                         help=f"test 最少成交笔数（默认 {MIN_FILLS_TEST}）")
@@ -685,17 +688,13 @@ def main(argv: Optional[List[str]] = None) -> None:
     grid_raw = json.loads(args.grid) if args.grid else None
     exit_raw = json.loads(args.exit_grid) if args.exit_grid else None
     if args.llm_propose:
-        include_grid = bool(args.eval_grid) and bool(grid_raw or exit_raw)
+        include_grid = bool(args.eval_grid)
         grid = grid_raw or {}
         exit_grid = exit_raw or {}
     else:
         include_grid = False
-        if grid_raw is None and exit_raw is None:
-            grid = DEFAULT_GRID
-            exit_grid = {}
-        else:
-            grid = grid_raw or {}
-            exit_grid = exit_raw or {}
+        grid = grid_raw or {}
+        exit_grid = exit_raw or {}
     ts_from = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
     ts_to = common.parse_ts(args.ts_to, cfg) if args.ts_to else None
     try:

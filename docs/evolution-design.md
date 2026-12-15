@@ -44,9 +44,11 @@ skipped_stale / skipped_window / range / split{train,test,train_closed,test_clos
 ## 3. 两种模式
 
 ### A. 网格搜索（`mode=grid`，默认；0 LLM）
-- 手填策略网格 + 可选 exit 网格 → 枚举候选（合并上限 120）；`source="grid"`。
-- 校验：key ∈ schema、值 ∈ 域/枚举、策略网格 ≤5 维、exit 网格 ≤3 维、每维 ≤6 值、合计组合 ≤60。
-- 未知 key 直接报错（修掉旧版「网格 typo 静默无效」的坑）。
+- **无默认网格**：必须自己填策略网格和/或 exit 网格（**至少一个参数**，否则校验拒绝：`网格为空：至少填一个策略参数或 exit 参数（不再有默认网格）`）；
+  枚举候选（合并上限 120）；`source="grid"`。只填 exit 网格（`grid={}` + exit）也可以。
+- 校验：key ∈ schema、值 ∈ 域/枚举、策略网格 ≤5 维、exit 网格 ≤3 维、每维 ≤6 值、合计组合 ≤60；
+  未知 key 直接报错（修掉旧版「网格 typo 静默无效」的坑）。
+- `/api/patches` 不再返回 `default_grid`（只返回 `grid_limits`）；UI 网格编辑器初始为空，`带入网格`（仅 LLM 模式报告上有）才会填。
 
 ### B. LLM 复盘提议（`mode=llm`，`--llm-propose`；1 次文本 LLM）
 1. 同 A 选 selection → 切 train/test → 算 baseline（含逐笔 collect）。
@@ -58,7 +60,8 @@ skipped_stale / skipped_window / range / split{train,test,train_closed,test_clos
    `accepted=false`、`reason="no valid candidates: …"`；不写回。
 6. LLM 不可用 / JSON 坏（重试后）/ 整组被拒且无候选 → 作业失败并给明确信息，不影响网格模式。
 7. **对照手填网格**：`include_grid`（UI 复选框，**默认不勾**）；勾选时把当前网格候选（≤60）一起评，同一报告按来源对比。
-   不勾时手填网格不参与（也不发给 LLM 当网格）。
+   不勾时手填网格不参与（也不发给 LLM 当网格）。**勾对照要求网格非空**（空网格 → 校验报错，不调用 LLM）；
+   LLM 模式本身**不需要**手填网格。
 
 ### 给 LLM 的输入（自动拼装，详见 `config/prompts/evolution_advice.md`）
 - 任务 + 本次评估协议（split / fitness / 门槛 / accept 规则 / 样本数 / **test 结果不提供**）；
@@ -129,7 +132,8 @@ skipped_stale / skipped_window / range / split{train,test,train_closed,test_clos
     [--llm-propose] [--eval-grid] [--min-fills N] [--min-fills-test N] [--apply]`。
 - UI（Run 页 Evolution 区）：两 tab（`网格搜索（0 LLM）`｜`🤖 LLM 复盘提议（1 次 LLM）`）；共享 Symbol/Strategy/From-To/
   高级（min_fills/min_fills_test）；选择集块（可用/总/旧版本/窗口不足/train·test 已结算/门槛/exit hash；stale/零样本/样本偏少
-  提示 + 「去全量刷新」）；网格编辑器（策略 / exit）；LLM tab：证据范围说明 + 「同时评估当前网格（对照）」（默认不勾）+
+  提示 + 「去全量刷新」）；网格编辑器（策略 / exit；**无默认网格**，初始为空；网格模式要求至少一个参数，否则运行按钮禁用 + 点击提示；
+  勾对照需非空网格）；LLM tab：证据范围说明 + 「同时评估当前网格（对照）」（默认不勾）+
   运行按钮（确认框注明 1 次 LLM / 范围 / 切分 / 对照 / 只出报告）；报告：verdict + 中文结论 + 来源 + `选择：` + 样本脆弱 +
   LLM 诊断/提议网格/被拒提议/带入网格 + 参数覆盖 + 基线 vs 候选（train/test）对比表 + 候选排名（来源列）+ 下一步
   （ACCEPTED：应用采纳按钮；写回后显示 old→new / 文件 / 新 hash；REJECTED：未改动配置建议）；历史（模式/状态徽章、当前高亮、查看切换）；

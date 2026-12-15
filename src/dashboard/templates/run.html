@@ -83,7 +83,7 @@
 
 <div class="section-head" id="evolution-sec">
   <h2>Evolution</h2>
-  <span class="hint">两种模式：网格搜索（0 LLM，复用已读的 read）或 🤖 LLM 复盘提议（1 次文本 LLM，不重读 read）→ 样本内（train 70%）选优 → 样本外（test 30%）验证；只出报告、写回在报告里点「应用采纳」确认；候选只在内存评估、不落盘</span>
+  <span class="hint">两种模式：网格搜索（0 LLM，需自己填网格——<b>无默认网格</b>）或 🤖 LLM 复盘提议（1 次文本 LLM，不重读 read；不用填网格）→ 样本内（train 70%）选优 → 样本外（test 30%）验证；只出报告、写回在报告里点「应用采纳」确认；候选只在内存评估、不落盘</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -116,12 +116,12 @@
   <div id="j-selection" class="bt-meta"></div>
   <div class="bt-grid-2">
     <div>
-      <div class="bt-grid-head">策略参数网格 <span class="hint">每行：参数名 + 逗号分隔取值（删掉行 = 默认）；候选数 = 各行取值数的乘积</span></div>
+      <div class="bt-grid-head">策略参数网格 <span class="hint">网格模式必填（至少一个参数，或只填 Exit 网格；<b>不再有默认网格</b>）；每行：参数名 + 逗号分隔取值；候选数 = 各行取值数的乘积</span></div>
       <div class="grid-rows" id="j-grid-rows"></div>
       <button class="btn sm" id="j-grid-add" style="margin-top:6px">+ 添加参数</button>
     </div>
     <div>
-      <div class="bt-grid-head">Exit 网格 <span class="hint">可选；例：trail_distance_r → 1, 2, 3（删掉行 = 不改 exit）</span></div>
+      <div class="bt-grid-head">Exit 网格 <span class="hint">可选；例：trail_distance_r → 1, 2, 3（只填 Exit 网格也可以；删掉行 = 不改 exit）</span></div>
       <div class="grid-rows" id="j-exit-rows"></div>
       <button class="btn sm" id="j-exit-add" style="margin-top:6px">+ 添加 exit 参数</button>
     </div>

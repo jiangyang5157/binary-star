@@ -358,7 +358,7 @@ def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
         MAX_DIM_VALUES, MAX_GRID_CANDIDATES, MAX_GRID_DIMS,
     )
     from src.stages import common
-    from src.stages.patch import DEFAULT_GRID, MIN_FILLS, MIN_FILLS_TEST
+    from src.stages.patch import MIN_FILLS, MIN_FILLS_TEST
     from src.store import artifacts, query
 
     symbol = symbol.upper()
@@ -390,7 +390,6 @@ def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
             "exit_policy_hash": h["exit_policy_hash"],
             "versions": h["versions"],
         },
-        "default_grid": DEFAULT_GRID,
         "thresholds": {"min_fills": MIN_FILLS, "min_fills_test": MIN_FILLS_TEST, "margin": 1.0},
         "grid_limits": {"max_dims": MAX_GRID_DIMS, "max_dim_values": MAX_DIM_VALUES,
                         "max_candidates": MAX_GRID_CANDIDATES},

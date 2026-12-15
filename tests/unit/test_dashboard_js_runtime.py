@@ -549,7 +549,6 @@ const appliedOk = {
 const patches = {
   symbol: "XAUTUSDT",
   selection: selection,
-  default_grid: { structural_buffer_atr: [0.75, 1.5, 2.5], target_source: ["macro", "micro"] },
   thresholds: thresholds,
   patches: [
     { run_id: "20261215_120000", symbol: "XAUTUSDT", strategy: "vp_trend", mode: "grid",
@@ -618,6 +617,12 @@ elements["j-min-fills"] = makeEl("j-min-fills");
 elements["j-min-fills"].value = "5";
 elements["j-min-fills-test"] = makeEl("j-min-fills-test");
 elements["j-min-fills-test"].value = "2";
+// 不再有默认网格：模拟用户自己填的网格（策略 2 维 → 6 候选）
+const grow = makeEl("j-grid-rows");
+grow.insertAdjacentHTML("beforeend", '<input class="g-key" value="structural_buffer_atr"><input class="g-vals" value="0.75, 1.5, 2.5">');
+grow.insertAdjacentHTML("beforeend", '<input class="g-key" value="target_source"><input class="g-vals" value="macro, micro">');
+elements["j-grid-rows"] = grow;
+elements["j-exit-rows"] = makeEl("j-exit-rows");
 
 require(appPath);
 require(runPath);
@@ -1220,8 +1225,7 @@ function patchesPayload() {
   return {
     symbol: "XAUTUSDT",
     selection: sel,
-    default_grid: { structural_buffer_atr: [0.75, 1.5, 2.5], target_source: ["macro", "micro"] },
-    thresholds: thresholds,
+      thresholds: thresholds,
     patches: evolveRan ? [llmReport(), oldGridReport()] : [oldGridReport()],
   };
 }
@@ -1266,6 +1270,12 @@ elements["j-min-fills"] = makeEl("j-min-fills");
 elements["j-min-fills"].value = "5";
 elements["j-min-fills-test"] = makeEl("j-min-fills-test");
 elements["j-min-fills-test"].value = "2";
+// 不再有默认网格：模拟用户自己填的网格（策略 2 维 → 6 候选）
+const grow = makeEl("j-grid-rows");
+grow.insertAdjacentHTML("beforeend", '<input class="g-key" value="structural_buffer_atr"><input class="g-vals" value="0.75, 1.5, 2.5">');
+grow.insertAdjacentHTML("beforeend", '<input class="g-key" value="target_source"><input class="g-vals" value="macro, micro">');
+elements["j-grid-rows"] = grow;
+elements["j-exit-rows"] = makeEl("j-exit-rows");
 
 require(appPath);
 require(runPath);
@@ -1476,6 +1486,169 @@ def test_run_js_evolution_two_modes_and_apply(tmp_path):
     assert "ok" in proc.stdout
 
 
+GRID_REQUIRED_HARNESS = r'''const appPath = process.argv[2];
+const runPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+const elements = {};
+function makeEl(id) {
+  const el = { id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    checked: false, disabled: false, onclick: null, onchange: null, oninput: null, clientWidth: 700,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; }, removeAttribute() {},
+    addEventListener() {},
+    querySelectorAll(sel) {
+      if (sel === ".grid-row") return this.children.slice();
+      if (sel === "button[data-patch]") return this._patchBtns || [];
+      return [];
+    },
+    querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { this.children.push(c); return c; }, removeChild(c) { return c; }, firstChild: null,
+    insertAdjacentHTML(pos, html) {
+      this._html += html;
+      const vals = [];
+      String(html).replace(/value="([^"]*)"/g, (_, v) => { vals.push(v); return _; });
+      const row = makeEl("row");
+      row.querySelector = (sel) => sel === ".g-key" ? { value: vals[0] || "" }
+        : sel === ".g-vals" ? { value: vals[1] || "" } : null;
+      this.children.push(row);
+    },
+    get lastElementChild() { return this.children[this.children.length - 1] || null; },
+  };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; this.children = []; } });
+  return el;
+}
+global.window = global; global.addEventListener = () => {};
+global.document = { getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(tag) { return makeEl(tag); }, createElementNS(ns, name) { return makeEl("svg:" + name); },
+  querySelectorAll(sel) {
+    if (sel === "#b-strategies input:checked") return [{ value: "vp_trend" }, { value: "vp_range" }];
+    return [];
+  }, addEventListener() {} };
+global.location = { pathname: "/run", search: "" };
+const confirmMsgs = [];
+global.confirm = (m) => { confirmMsgs.push(String(m || "")); return true; };
+global.setInterval = () => 0;
+global.EventSource = undefined;
+
+const health = { supported_symbols: ["BTCUSDT"], strategies: ["vp_range", "vp_trend"],
+  pulse: { at: "2026-12-15T06:00:00+00:00" }, daemon: { running: false }, data_root: "backtest", version: "26.12.15" };
+const plan = { symbol: "BTCUSDT", root: "backtest",
+  window: { from: "2026-12-12T06:00:00+00:00", to: "2026-12-15T06:00:00+00:00", days: 3, all: false, step: 2, step_minutes: 30, manifest_step: 2 },
+  grid: { n: 145, requested: 145, skipped: 0, from: "2026-12-12T06:00:00+00:00", to: "2026-12-15T06:00:00+00:00" },
+  history: { start: "2026-11-28T05:00:00+00:00", end: "2026-12-15T06:00:00+00:00", micro_bars: 1637, macro_bars: 409, covers: true, need_from: "2026-11-28T05:00:00+00:00", warmup_days: 14 },
+  fetch: { from: "2026-11-28T05:00:00+00:00", to: "2026-12-15T06:00:00+00:00" },
+  counts: { feature_new: 0, read_new: 0, read_reuse: 145, decision_new: 0, decision_reuse: 145 },
+  estimate: { llm_calls: 0, avg_seconds: 8.6, llm_minutes: 0.0, orders_min: 20, orders_max: 40 },
+  existing: { decisions: 145, orders: 27, audits: 25 }, preflight: { ok: true, llm_key_ok: true, errors: [], warnings: [] },
+  strategies: ["vp_range", "vp_trend"] };
+const sel = { decisions: 145, orders: 27, audits: 25, closed: 16, orders_unresolved: 2,
+  total_decisions: 145, range_decisions: 145, skipped_stale: 0, skipped_window: 0,
+  range: { from: null, to: null, all: true }, split: { train: 101, test: 44, train_closed: 12, test_closed: 4 },
+  min_fills: 5, min_fills_test: 2, margin: 1.0, exit_policy_hash: "4e36f93e604d", versions: {} };
+const ds = { symbol: "BTCUSDT", decisions: 145, latest_ts: "2026-12-15T06:00:00+00:00", up_to_date: true,
+  audit: { orders: 27, resolved: 25, open: 2 }, kinds: { hold: 118, tp: 1, sl: 15, no_fill: 9, open: 2 },
+  history: { start: "2026-11-28T05:00:00+00:00", end: "2026-12-15T06:00:00+00:00", micro_bars: 1637, macro_bars: 409 },
+  stale: { strategy: 0, read: 0, distill: 0 } };
+const auditStatus = { running: false, symbol: "BTCUSDT", decisions: 145, hold: 118, orders: 27,
+  resolved: 25, pending: 2, open: 2, total: 27, up_to_date: false, output: "" };
+let jobKind = null;
+const urls = [];
+global.fetch = (url) => {
+  const u = String(url);
+  urls.push(u);
+  let data = {}, ok = true, status = 200;
+  if (u.indexOf("/api/health") !== -1) data = health;
+  else if (u.indexOf("/api/backtest/plan/") !== -1) data = plan;
+  else if (u.indexOf("/api/dataset/status/") !== -1) data = ds;
+  else if (u.indexOf("/api/audits/status") !== -1) data = auditStatus;
+  else if (u.indexOf("/api/audits/run") !== -1) data = { started: false, up_to_date: true };
+  else if (u.indexOf("/api/audit-history/") !== -1) data = { audits: [] };
+  else if (u.indexOf("/api/patches/") !== -1) data = { symbol: "BTCUSDT", selection: sel,
+      thresholds: { min_fills: 5, min_fills_test: 2, margin: 1.0 },
+      grid_limits: { max_dims: 5, max_dim_values: 6, max_candidates: 60 },
+      default_grid: { min_rr: [1.2] },
+      patches: [] };
+  else if (u.indexOf("/api/jobs/run") !== -1) {
+    jobKind = u.indexOf("kind=evolve") !== -1 ? "evolve" : "run";
+    data = { started: true, kind: jobKind, symbol: "BTCUSDT" };
+  }
+  else if (u.indexOf("/api/jobs/status") !== -1) data = { running: false, kind: jobKind, symbol: "BTCUSDT",
+      cmd: "x", returncode: 0, started_at: new Date().toISOString(), output: "ok\n" };
+  else if (u.indexOf("/api/history/") !== -1) data = { runs: [] };
+  return Promise.resolve({ ok, status, json: () => Promise.resolve(data) });
+};
+elements["b-symbol"] = makeEl("b-symbol"); elements["b-symbol"].value = "BTCUSDT";
+elements["b-days"] = makeEl("b-days"); elements["b-days"].value = "3";
+["r-symbol", "a-symbol", "j-symbol"].forEach((id) => { elements[id] = makeEl(id); elements[id].value = "BTCUSDT"; });
+elements["j-strategy"] = makeEl("j-strategy"); elements["j-strategy"].value = "vp_trend";
+elements["j-min-fills"] = makeEl("j-min-fills"); elements["j-min-fills"].value = "5";
+elements["j-min-fills-test"] = makeEl("j-min-fills-test"); elements["j-min-fills-test"].value = "2";
+require(appPath); require(runPath);
+const txt = (id) => ((elements[id] || {})._html || (elements[id] || {}).textContent || "");
+setTimeout(() => {
+  const p = [];
+  // ① 启动后编辑器为空（即使 API 返回 default_grid 也不预填）
+  const grow = elements["j-grid-rows"] || makeEl("j-grid-rows");
+  if (grow.children.length !== 0) p.push("grid editor should start empty, got " + grow.children.length);
+  // ② 网格模式：空网格 → 预估提示 + 运行按钮禁用 + 点击报错且不启动 job
+  const est1 = txt("j-estimate");
+  if (est1.indexOf("未填网格") === -1 || est1.indexOf("不再有默认网格") === -1) p.push("empty-grid estimate: " + est1.slice(0, 120));
+  if (elements["j-run"].disabled !== true) p.push("j-run should be disabled with empty grid in grid mode");
+  elements["j-run"].onclick();
+  if (((elements["j-status"] || {}).textContent || "").indexOf("网格为空") === -1) p.push("empty-grid status: " + ((elements["j-status"] || {}).textContent || ""));
+  if (urls.some((u) => u.indexOf("/api/jobs/run") !== -1)) p.push("job must not start with empty grid");
+  // ③ 切 LLM 模式：不需要网格 → 按钮可用、预估提示手填网格不参与
+  elements["j-mode-llm"].onclick();
+  if (elements["j-run"].disabled !== false) p.push("j-run should be enabled in llm mode without grid");
+  const est2 = txt("j-estimate");
+  if (est2.indexOf("手填网格不参与") === -1) p.push("llm estimate: " + est2.slice(0, 120));
+  // ④ 勾对照但网格为空 → 提示 + 禁用 + 点击报错
+  elements["j-include-grid"].checked = true;
+  elements["j-include-grid"].onchange();
+  const est3 = txt("j-estimate");
+  if (est3.indexOf("已勾选对照但网格为空") === -1) p.push("include_grid empty estimate: " + est3.slice(0, 140));
+  if (elements["j-run"].disabled !== true) p.push("j-run should be disabled when include_grid without grid");
+  elements["j-run"].onclick();
+  if (((elements["j-status"] || {}).textContent || "").indexOf("同时评估当前网格") === -1) p.push("include_grid empty status: " + ((elements["j-status"] || {}).textContent || ""));
+  if (urls.some((u) => u.indexOf("/api/jobs/run") !== -1)) p.push("job must not start with include_grid & empty grid");
+  // ⑤ 用户自己填网格 → 对照可用；切回网格模式 → 预估/按钮可用
+  const g = elements["j-grid-rows"];
+  g.insertAdjacentHTML("beforeend", '<input class="g-key" value="min_rr"><input class="g-vals" value="1.2, 1.5">');
+  elements["j-include-grid"].onchange();
+  const est4 = txt("j-estimate");
+  if (est4.indexOf("同时对照当前网格 2 个") === -1) p.push("include_grid estimate after fill: " + est4.slice(0, 140));
+  if (elements["j-run"].disabled !== false) p.push("j-run should be enabled after filling grid");
+  elements["j-include-grid"].checked = false;
+  elements["j-include-grid"].onchange();
+  elements["j-mode-grid"].onclick();
+  const est5 = txt("j-estimate");
+  if (est5.indexOf("候选 <b>2</b> 个") === -1 || est5.indexOf("2 × 101") === -1) p.push("grid estimate after fill: " + est5.slice(0, 140));
+  if (elements["j-run"].disabled !== false) p.push("j-run should be enabled in grid mode after fill");
+  // ⑥ 运行网格模式：URL 带用户填的 grid（不是默认）→ 任务完成
+  elements["j-run"].onclick();
+  setTimeout(() => {
+    const evo = urls.filter((u) => u.indexOf("/api/jobs/run?kind=evolve") !== -1);
+    if (!evo.some((u) => u.indexOf("mode=grid") !== -1 && u.indexOf("grid=") !== -1 && u.indexOf("min_rr") !== -1)) p.push("evolve url must carry user grid: " + evo.join(" | "));
+    if (!confirmMsgs.some((m) => m.indexOf("候选 2 个") !== -1 && m.indexOf("只出报告") !== -1)) p.push("confirm missing candidate count/report-only: " + confirmMsgs.join(" | ").slice(0, 200));
+    if (p.length) { console.error(p.join("; ")); process.exit(1); }
+    console.log("ok");
+  }, 120);
+}, 160);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_run_js_evolution_grid_required_no_default(tmp_path):
+    """不再有默认网格：编辑器不预填；网格模式空网格报错且不发 job；LLM 模式免网格；勾对照需非空网格；用户填网格后可跑（URL 带 grid）。"""
+    h = tmp_path / "grid_required_harness.js"
+    h.write_text(GRID_REQUIRED_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(h), str(APP_JS), str(RUN_JS)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
 BACKTEST_HARNESS = r'''const appPath = process.argv[2];
 const runPath = process.argv[3];
 process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
@@ -1557,7 +1730,7 @@ global.fetch = (url) => {
   else if (u.indexOf("/api/audits/status") !== -1) data = auditStatus;
   else if (u.indexOf("/api/audits/run") !== -1) data = { started: false, up_to_date: true };
   else if (u.indexOf("/api/audit-history/") !== -1) data = { audits: [] };
-  else if (u.indexOf("/api/patches/") !== -1) data = { patches: [], default_grid: {}, selection: {} };
+  else if (u.indexOf("/api/patches/") !== -1) data = { patches: [], selection: {} };
   else if (u.indexOf("/api/history/") !== -1) data = { runs: [] };
   return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
 };
@@ -1606,7 +1779,12 @@ setTimeout(() => {
       if (out.indexOf("[2/2] 20261215T020000Z built llm") === -1) p.push("job output not shown");
       if (elements["b-stop"] && elements["b-stop"].disabled !== true) p.push("b-stop not disabled after run done");
       if (urls.some((u) => u.indexOf("/api/jobs/stop") !== -1)) p.push("stop called unexpectedly");
-      // ④ 运行进化（窗口）：把窗口 ts 填进 Evolution 并直接运行（用下方配置：默认策略/网格）
+      // ④ 运行进化（窗口）：用户先自己填了网格（不再有默认网格）→ 把窗口 ts 填进 Evolution 并用下方配置直接运行
+      const gr = document.getElementById("j-grid-rows");
+      gr.querySelectorAll = (sel) => (sel === ".grid-row" ? gr.children.slice() : []);
+      const row0 = makeEl("row");
+      row0.querySelector = (sel) => sel === ".g-key" ? { value: "min_rr" } : sel === ".g-vals" ? { value: "1.2, 1.5" } : null;
+      gr.children.push(row0);
       elements["b-evolve"].onclick();
       setTimeout(() => {
         if (elements["j-from"].value !== plan.grid.from) p.push("j-from not filled: " + elements["j-from"].value);
@@ -1617,6 +1795,7 @@ setTimeout(() => {
         const evoUrls = urls.filter((u) => u.indexOf("/api/jobs/run?kind=evolve") !== -1);
         if (!evoUrls.some((u) => u.indexOf("strategy=vp_trend") !== -1 && u.indexOf("mode=grid") !== -1
           && u.indexOf("min_fills=5") !== -1 && u.indexOf("min_fills_test=2") !== -1
+          && u.indexOf("grid=") !== -1 && u.indexOf("min_rr") !== -1
           && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("ts_to=2026-12-15T02%3A30%3A00%2B00%3A00") !== -1)) p.push("evolve job url missing: " + evoUrls.join(" | "));
         if (evoUrls.some((u) => u.indexOf("apply=") !== -1 || u.indexOf("include_grid=") !== -1)) p.push("evolve job url must not send apply/include_grid in grid mode");
         if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT?") !== -1 && u.indexOf("step=2") !== -1)) p.push("preview not re-fetched with step=2");
@@ -1698,7 +1877,7 @@ global.fetch = (url) => {
   else if (u.indexOf("/api/audits/run") !== -1) data = { started: false, up_to_date: true };
   else if (u.indexOf("/api/audit-history/") !== -1) data = { audits: [] };
   else if (u.indexOf("/api/patches/") !== -1) data = { symbol: "BTCUSDT", selection: { decisions: 100 },
-      default_grid: {}, thresholds: { min_fills: 5, min_fills_test: 2 }, patches: [] };
+      thresholds: { min_fills: 5, min_fills_test: 2 }, patches: [] };
   else if (u.indexOf("/api/jobs/status") !== -1) data = jobState;
   else if (u.indexOf("/api/jobs/stop") !== -1) {
     stopCalled = true;
@@ -1784,6 +1963,7 @@ def test_run_template_evolution_modes_and_css():
     assert "同时评估当前网格（对照）" in html
     assert 'id="j-llm-note"' in html and "display:none" in html
     assert "▶ 运行进化（窗口）" in html and "⏹ Stop" in html
+    assert "不再有默认网格" in html and "网格模式必填" in html
     assert "只出报告，不改配置" in html and "LLM 模式会调 1 次文本 LLM" in html
     assert "不重读 read" in html and "不给 test 结果" in html
     css = APP_CSS.read_text(encoding="utf-8")

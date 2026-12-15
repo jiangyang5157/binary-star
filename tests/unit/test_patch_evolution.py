@@ -113,9 +113,13 @@ def test_schema_manual_grid_validation():
     }, {})
     assert not bad["ok"] and "> 上限 60" in "；".join(bad["errors"])
 
+    # 不再有默认网格：两者都空 → 拒绝（至少填一个参数）
+    empty = evolution.validate_manual_grid("vp_trend", {}, {})
+    assert not empty["ok"] and "网格为空" in "；".join(empty["errors"]) and "不再有默认网格" in "；".join(empty["errors"])
+
     # exit 网格：白名单 / partial_tp 不在白名单
     ok = evolution.validate_manual_grid("vp_trend", {}, {"trail_distance_r": [1.0, 1.5]})
-    assert ok["ok"] and ok["candidates"] == 2
+    assert ok["ok"] and ok["candidates"] == 2   # 只填 exit 网格也可以
     bad = evolution.validate_manual_grid("vp_trend", {}, {"partial_tp": [[[2.0, 0.5]]]})
     assert not bad["ok"] and "未知exit参数 partial_tp" in "；".join(bad["errors"])
 
@@ -124,6 +128,39 @@ def test_schema_manual_grid_validation():
     assert ok["ok"] and ok["grid"] == {"min_rr": [1.5], "allow_market": [True], "target_source": ["micro"]}
     bad = evolution.validate_manual_grid("vp_trend", {"target_source": ["MACRO"]}, {})
     assert not bad["ok"] and "macro/micro" in "；".join(bad["errors"])
+
+
+def test_grid_required_no_default(mock_root, capsys):
+    """不再有默认网格：网格模式空网格报错；只填 exit 也可；LLM 模式免网格但勾对照需非空；CLI 报 ERROR exit 2。"""
+    # 网格模式：空网格 → 校验失败（不回退默认网格），不写报告
+    with pytest.raises(ValueError) as ei:
+        patch_stage.patch_selection("XAUT", grid={}, exit_grid={}, run_id="empty1")
+    msg = str(ei.value)
+    assert "网格校验失败" in msg and "网格为空" in msg and "不再有默认网格" in msg
+    assert artifacts.load_patch("XAUTUSDT", "empty1") is None
+
+    # 只有 exit 网格也可以（1 候选：strategy {} × exit）
+    rep = patch_stage.patch_selection("XAUT", grid={}, exit_grid={"trail_distance_r": [1.5]}, run_id="exit_only1")
+    assert rep["candidate_count"] == 1
+    assert rep["candidates"][0]["strategy"] == {} and rep["candidates"][0]["exit"] == {"trail_distance_r": 1.5}
+
+    # LLM 模式不需要网格；但勾「同时评估当前网格（对照）」必须有非空网格（校验在 LLM 调用之前 → 不花 LLM）
+    llm = FakeLLM({"diagnosis": "d", "grid": {"min_rr": [1.2]}})
+    with pytest.raises(ValueError) as ei2:
+        patch_stage.patch_selection("XAUT", llm_propose=True, include_grid=True,
+                                    run_id="empty_inc", advice_client=llm)
+    assert "同时评估当前网格" in str(ei2.value) and "网格为空" in str(ei2.value)
+    assert llm.calls == 0 and artifacts.load_patch("XAUTUSDT", "empty_inc") is None
+
+    # CLI：无网格 / --eval-grid 无网格 → ERROR + exit 2（不发 LLM）
+    with pytest.raises(SystemExit) as sx:
+        patch_stage.main(["XAUT", "--all"])
+    out = capsys.readouterr().out
+    assert sx.value.code == 2 and "ERROR" in out and "网格为空" in out
+    with pytest.raises(SystemExit) as sx2:
+        patch_stage.main(["XAUT", "--all", "--llm-propose", "--eval-grid"])
+    out2 = capsys.readouterr().out
+    assert sx2.value.code == 2 and "ERROR" in out2 and "同时评估当前网格" in out2
 
 
 def test_schema_validate_proposal():

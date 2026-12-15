@@ -440,7 +440,9 @@
       try { sec.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { sec.scrollIntoView(); }
     }
     setBStatus("已把窗口 ts 填入下方 Evolution → 确认后运行");
-    onJobRun();
+    if (onJobRun() === false) {
+      setBStatus("先在下方 Evolution 配置网格（或切到 🤖 LLM 复盘提议）；详见 Evolution 状态");
+    }
   }
 
   function initB(symbols, strategies, root) {
@@ -1253,7 +1255,7 @@
 
   function updateJobEstimate() {
     var box = $("j-estimate");
-    if (!box) return;
+    var jr = $("j-run");
     var grid = {}, exitGrid = {}, gridErr = null;
     try {
       grid = gridFromEditor("j-grid-rows");
@@ -1261,20 +1263,36 @@
     } catch (e) {
       gridErr = e && e.message || String(e);
     }
+    var hasGrid = Object.keys(grid).length > 0, hasExit = Object.keys(exitGrid).length > 0;
+    var hasAny = hasGrid || hasExit;
     var sg = Object.keys(grid).reduce(function (n, k) { return n * Math.max(1, (grid[k] || []).length); }, 1);
     var eg = Object.keys(exitGrid).reduce(function (n, k) { return n * Math.max(1, (exitGrid[k] || []).length); }, 1);
     var cands = sg * eg;
+    var mode = jMode();
     var includeGrid = !!($("j-include-grid") && $("j-include-grid").checked);
-    if (gridErr && (jMode() === "grid" || includeGrid)) {
+    var blockedMsg = null;
+    if (gridErr && (mode === "grid" || includeGrid)) blockedMsg = "网格：" + gridErr;
+    else if (mode === "grid" && !hasAny) blockedMsg = "网格为空";
+    else if (mode === "llm" && includeGrid && !hasAny) blockedMsg = "网格为空";
+    if (jr && !jobWasRunning) jr.disabled = !!blockedMsg;
+    if (!box) return;
+    if (gridErr && (mode === "grid" || includeGrid)) {
       box.innerHTML = '<span style="color:var(--warn)">网格：' + esc(gridErr) + "</span>";
       return;
     }
-    if (jMode() === "llm") {
+    if (mode === "llm") {
       var llmParts = ["🤖 1 次文本 LLM（不重读 read）", "LLM 网格 ≤60 + 候选 ≤5"];
-      if (includeGrid) llmParts.push("同时对照当前网格 " + cands + " 个");
-      else llmParts.push("手填网格不参与（勾选「同时评估当前网格」可对照）");
+      if (includeGrid) {
+        llmParts.push(hasAny ? "同时对照当前网格 " + cands + " 个" : "已勾选对照但网格为空 → 请填写网格，或取消勾选");
+      } else {
+        llmParts.push("手填网格不参与（勾选「同时评估当前网格」可对照）");
+      }
       llmParts.push("评估秒级");
       box.innerHTML = llmParts.join(" · ");
+      return;
+    }
+    if (!hasAny) {
+      box.innerHTML = '<span style="color:var(--warn)">未填网格：网格模式至少填一个策略参数或 Exit 参数（<b>不再有默认网格</b>）；或改用 🤖 LLM 复盘提议。</span>';
       return;
     }
     var s = jSelection || {};
@@ -1359,10 +1377,7 @@
     getJSON("/api/patches/" + encodeURIComponent(sym) + (q.toString() ? "?" + q.toString() : ""))
       .then(function (d) {
         renderSelection(d);
-        var gbox = $("j-grid-rows");
-        if (gbox && gbox.children.length === 0 && d.default_grid) {
-          renderGridEditor("j-grid-rows", d.default_grid);
-        }
+        // 不再有默认网格：编辑器保持用户自己填的内容（空 = 未填；网格模式/勾选对照时会校验报错）
         var list = d.patches || [];
         patchList = list;
         applyError = ""; applyErrorRun = null;
@@ -1392,7 +1407,8 @@
       var running = !!st.running;
       var isEvo = !st.kind || st.kind === "evolve" || st.kind === "patch";
       var runBtn = $("j-run"), stopBtn = $("j-stop");
-      if (runBtn) runBtn.disabled = running && isEvo;
+      // 空闲/非 evolve 时不禁用 run（禁用态由 updateJobEstimate 按「网格是否为空/对照是否为空」决定）
+      if (runBtn && running && isEvo) runBtn.disabled = true;
       if (stopBtn) stopBtn.disabled = !(running && isEvo);
       setJobMsg(isEvo ? jobStatusText(st) : "");
       var evoKind = st.kind === "evolve" || st.kind === "patch";
@@ -1434,7 +1450,16 @@
     }
     if (gridErr && (mode === "grid" || includeGrid)) {
       setJobMsg("网格错误：" + gridErr);
-      return;
+      return false;
+    }
+    var hasAny = Object.keys(gridObj).length + Object.keys(exitObj).length > 0;
+    if (mode === "grid" && !hasAny) {
+      setJobMsg("网格为空：请至少填一个策略参数或 Exit 参数（不再有默认网格）；或改用 🤖 LLM 复盘提议");
+      return false;
+    }
+    if (mode === "llm" && includeGrid && !hasAny) {
+      setJobMsg("已勾选「同时评估当前网格（对照）」但网格为空：请填写网格，或取消勾选");
+      return false;
     }
     var grid = Object.keys(gridObj).length ? JSON.stringify(gridObj) : "";
     var exitGrid = Object.keys(exitObj).length ? JSON.stringify(exitObj) : "";
@@ -1466,7 +1491,7 @@
         "", "继续？",
       ];
     }
-    if (!window.confirm(lines.join("\n"))) return;
+    if (!window.confirm(lines.join("\n"))) return false;
     patchViewId = null;
     applyError = ""; applyErrorRun = null;
     var q = new URLSearchParams({
@@ -1494,6 +1519,7 @@
       jobTimer = setInterval(pollJob, 1500);
       pollJob();
     }).catch(function (e) { setJobMsg(String(e && e.message || e)); });
+    return true;
   }
 
   function onJobStop() {
