@@ -118,20 +118,6 @@
   <div id="j-output" class="raw" style="display:none"></div>
   <div id="j-report"></div>
   <div id="j-history"></div>
-  <details class="glossary" id="j-help">
-    <summary>怎么读报告 · 口径速查（点开）</summary>
-    <div class="small muted" style="margin-top:4px">单项说明已内联在各区块 hint/tooltip；这里只留跨区块的 8 条口径。完整版：<code>docs/backtest-sop.md</code>。</div>
-    <dl>
-      <dt>选择集 / 旧版本跳过</dt><dd>选择集 = 范围内每个 ts 的最新 decision 中属于<b>当前版本</b>（策略/read/distill/decision）的条目；配置/代码变了之后旧 decision 不再是当前版本 → 显示「旧版本跳过」、不参与进化。刷新用「刷新已有范围 / 填入已有范围」（只重算已有 decisions，read 复用，0 LLM）或 Backtest 窗口勾全量。</dd>
-      <dt>train / test / 门槛</dt><dd>先过滤后按时间顺序 70/30 切：train（前 70%）用来排序候选，test（最近 30%）只验收最终 chosen。候选 train 成交 &lt; min_fills 不可选（显示「样本不足」）；chosen 的 test 成交 &lt; min_fills_test → 样本偏少/样本脆弱（train&lt;10 或 test&lt;5 也标样本脆弱，结论仅供参考）。</dd>
-      <dt>基线 / ACCEPTED / 验收退化</dt><dd>基线 = 当前生效配置在同一选择集上的表现；候选要<b>赢过基线</b>（test total R &gt; 基线 + margin）才 ACCEPTED。若基线自身 test fills &lt; min_fills_test → <b>验收退化</b>：基线 test fitness 变 −∞，候选随便达标就「赢」→ 该策略 ACCEPTED 不可信，别采纳（各策略 baseline 会标红提示）。</dd>
-      <dt>各策略 baseline</dt><dd>按仲裁后结果统计每个策略在当前配置下的表现（产生/被选中 orders、fills、胜-负、total R、train·test fills）；<b>可进化</b>=样本够，<b>数据不足</b>=忽略，<b>验收退化</b>=别采纳。一轮进化只调一个目标策略（其它策略已存 action 固定参与仲裁）。</dd>
-      <dt>patch vs advice</dt><dd><b>patch/&lt;run_id&gt;.json</b> = 正式进化报告（LLM 模式含提议摘要；评估/选优/test 验收/结论都是<b>本地代码</b>算的，LLM 不决定 ACCEPTED）；<b>advice/&lt;run_id&gt;.json</b> = 仅 LLM 模式的原始提议档案（完整 prompt、原始响应、校验/被拒项）；网格模式只有 patch。</dd>
-      <dt>全局 vs symbol（写回范围）</dt><dd>策略默认在 <code>config/strategies/&lt;name&gt;/config.yaml</code>（global）；「应用采纳」只写该 symbol 覆盖 <code>config/strategies/&lt;name&gt;/symbols/&lt;SYMBOL&gt;.yaml</code>（+ exit 走 <code>config/symbols/&lt;SYMBOL&gt;.yaml</code>）；其它 symbol 与 global 不变。生效值 = global ⊕ 本 symbol 覆盖。</dd>
-      <dt>0 LLM 口径</dt><dd>只有 read 会调 LLM；decision/audit 是本地计算。配置改了只重算 decision/audit（read 复用，0 LLM）；只有「新建 read」才算 LLM 次数。</dd>
-      <dt>写回之后</dt><dd>先刷新（策略变 → 计算+审计；只 exit 变 → 审计）→ 确认选择集「旧版本跳过 0」→ 用新数据/新样本再进化；别在同一小样本上立刻反复进化（多重检验）。</dd>
-    </dl>
-  </details>
 </section>
 
 <details class="card runonce-fold" id="runonce-fold">
