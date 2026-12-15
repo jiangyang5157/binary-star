@@ -65,6 +65,7 @@
   function fmtMs(ms) {
     if (ms == null) return "—";
     var n = Number(ms);
+    if (n >= 60000) return (n / 60000).toFixed(1) + "m";
     return n >= 1000 ? (n / 1000).toFixed(1) + "s" : Math.round(n) + "ms";
   }
   function px(v) {
@@ -102,7 +103,7 @@
       if (e === "call") {
         return s + "READ " + esc(r.model || "?") + " · " + fmtMs(r.elapsed_ms) + " · " +
           esc(r.macro || "?") + " / " + esc(r.micro || "?") +
-          (r.fallback ? " " + badge("fallback", "warn") : "") +
+          (r.fallback ? ' <span title="fallback（保守回退）= LLM 输出无法解析/不是 JSON 对象 → 回退 macro=RANGE / micro=HOLD；不算失败（失败只记调用错误）">' + badge("fallback", "warn") + "</span>" : "") +
           (r.decision_ts ? ' <span class="log-x">decision ' + esc(fmtTime(isoOfMs(r.decision_ts))) + "</span>" : "");
       }
       if (e === "error") return s + "READ error · " + esc(r.error || r.reason || "");
@@ -258,19 +259,6 @@
     return '<button type="button" class="health-chip ' + cls + (active ? " on" : "") + '" data-lvl="' + lvl +
       '" title="点此只看 ' + lvl + ' 日志（保留当前时间窗）；再点取消">' + lvl + " <b>" + esc(n || 0) + "</b></button>";
   }
-  function auditBrief(a) {
-    if (!a || !a.ts) return "";
-    if (a.event === "done") {
-      return "最近审计 written " + (a.written != null ? a.written : "—") +
-        (a.elapsed_ms != null ? " · " + fmtMs(a.elapsed_ms) : "") + " · " + age(a.ts);
-    }
-    if (a.event === "outcome") {
-      return "最近审计 " + esc(String(a.exit_reason || "outcome").toUpperCase()) +
-        (a.pnl_r != null ? " " + Number(a.pnl_r).toFixed(2) + "R" : "") + " · " + age(a.ts);
-    }
-    if (a.event === "error") return "最近审计 error · " + age(a.ts);
-    return "最近审计 " + esc(a.event || "audit") + " · " + age(a.ts);
-  }
   function applyLevelFilter(lvl) {
     var le = document.getElementById("l-level");
     var cur = le ? le.value : "";
@@ -287,7 +275,6 @@
     var srv = last.server || {};
     var liveLast = last.live || {};
     var jobLast = last.job || {};
-    var auditLast = last.audit || {};
     var running = live.running || [];
     var errs = s.errors || 0, warns = s.warnings || 0;
     var win = s.window_minutes || 1440;
@@ -314,42 +301,29 @@
     else errSub = "无异常 ✓";
     cards.push(card("errors", "异常 · " + wl, errVal, errSub, errs ? "err" : (warns ? "warn" : "ok")));
 
-    // 3) LLM 读盘（READ）：调用数 + 失败/fallback/延迟；点卡片只看 read 日志
+    // 3) LLM 读盘（READ）：调用数 + 失败/保守回退/延迟（纯信息卡，不点击、不滚动）
+    //    fallback = LLM 输出无法解析/不是 JSON 对象 → 保守回退 RANGE/HOLD；不算失败（失败=调用错误）
     cards.push(card("read", "LLM 读盘 · " + wl, (read.calls || 0) + " 次",
-      "失败 " + (read.errors || 0) + " · fallback " + (read.fallbacks || 0) +
+      "失败 " + (read.errors || 0) + " · 保守回退 " + (read.fallbacks || 0) +
         " · 平均 " + (read.avg_ms != null ? fmtMs(read.avg_ms) : "—") +
         " · 最慢 " + (read.max_ms != null ? fmtMs(read.max_ms) : "—"),
       (read.errors || 0) ? "err" : ((read.calls || 0) ? "ok" : ""),
-      { filter: "read", title: "点此只看 read（LLM 读盘）日志" }));
+      { title: "保守回退（fallback）= LLM 输出无法解析/不是 JSON 对象 → 回退 macro=RANGE / micro=HOLD；不算失败（失败只计调用错误）。最慢为单次 read 最长耗时。" }));
 
-    // 4) 最近任务：JOB + 最近审计（不重复 Audit 页的 resolved/open/pending 覆盖）
+    // 4) 最近任务：只显示最近一次 job（evolve / patch / audit 等）；审计覆盖信息在 Audit 页，不混进来
     var jVal = jobLast.kind ? esc(jobLast.kind) + " · " + esc(jobLast.event) : "无任务";
     var jSub = jobLast.ts
       ? (jobLast.symbol ? esc(jobLast.symbol) + " · " : "") +
         (jobLast.returncode != null ? "rc=" + esc(jobLast.returncode) + " · " : "") + age(jobLast.ts)
       : "还没有 job 记录";
-    var ab = auditBrief(auditLast);
-    if (ab) jSub += " · " + ab;
     cards.push(card("task", "最近任务", jVal, jSub,
       jobLast.returncode ? "err" : (jobLast.ts ? "ok" : ""),
-      { filter: "job", title: "点此只看 job 日志" }));
+      { title: "最近一次 job（kind/event/symbol/rc/时间）；不含审计覆盖信息（看 Audit 页）" }));
 
     el.innerHTML = cards.join("");
-    // error / warn chip：本地切换 level（保留时间窗；再点取消）——只重渲染，不重新拉日志
+    // error / warn chip：本地切换 level（保留时间窗；再点取消）——只重渲染，不重新拉日志、不滚动
     el.querySelectorAll(".health-chip[data-lvl]").forEach(function (b) {
-      b.onclick = function (ev) {
-        if (ev && ev.stopPropagation) ev.stopPropagation();
-        applyLevelFilter(b.getAttribute("data-lvl") || "");
-      };
-    });
-    // 卡片：只看对应 component 的日志（本地筛选）
-    el.querySelectorAll(".health-card[data-filter]").forEach(function (c) {
-      c.onclick = function () {
-        chipsComponent = c.getAttribute("data-filter") || "";
-        renderRows();
-        var body = document.getElementById("l-body");
-        if (body && body.scrollIntoView) { try { body.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) { body.scrollIntoView(); } }
-      };
+      b.onclick = function () { applyLevelFilter(b.getAttribute("data-lvl") || ""); };
     });
   }
 

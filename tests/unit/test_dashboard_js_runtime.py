@@ -271,8 +271,21 @@ setTimeout(() => {
   // 新 4 卡：状态 / 异常（error 与 warn 分开、各自可点）/ LLM 读盘 / 最近任务（JOB + 最近审计）
   const needHealth = ["状态", "LIVE 运行中", "dry-run", "v26.12.12", "commit 0ee12d33", "data",
                       "异常 · 24h", "error <b>2</b>", "warn <b>0</b>", 'data-lvl="error"', 'data-lvl="warn"', "boom",
-                      "LLM 读盘 · 24h", "1 次", "失败 1", "fallback 0", "平均 5.2s", "最慢 5.2s",
-                      "最近任务", "audit · done", "XAUTUSDT", "rc=0", "written 6"];
+                      "LLM 读盘 · 24h", "1 次", "失败 1", "保守回退 0", "平均 5.2s", "最慢 5.2s",
+                      "最近任务", "audit · done", "XAUTUSDT", "rc=0"];
+  // 卡片不再可点/不再自动滚动；最近任务只显示 job（不混审计 written）；fallback 有解释 tooltip
+  if (health.indexOf("data-filter") !== -1) {
+    console.error("health cards should not be clickable filters");
+    process.exit(1);
+  }
+  if (health.indexOf("written 6") !== -1 || health.indexOf("最近审计") !== -1) {
+    console.error("task card should not mix audit info");
+    process.exit(1);
+  }
+  if (health.indexOf("保守回退（fallback）") === -1) {
+    console.error("fallback tooltip missing");
+    process.exit(1);
+  }
   for (const token of needHealth) {
     if (health.indexOf(token) === -1) {
       console.error("health card missing: " + token + "\n" + health.slice(0, 1600));
