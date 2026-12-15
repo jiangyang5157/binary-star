@@ -584,3 +584,30 @@ def test_audit_run_with_range_uses_from_to(tmp_path, monkeypatch):
     finally:
         core_mod._AUDIT_PROC.update({"proc": None, "symbol": None, "strategies": [], "ts_from": "", "ts_to": "",
                                      "started_at": None, "output": "", "returncode": None})
+
+
+def test_performance_by_confidence(mock_root):
+    """按 read.macro_confidence 分桶（decisions→orders→resolved→胜率/avg R/total R）；avg_confidence 真实计算。"""
+    c = TestClient(app)
+    p = c.get("/api/performance").json()
+    bc = p["by_confidence"]
+    assert set(bc) == {"high", "medium", "low"}
+    assert bc["high"] == {"decisions": 4, "orders": 4, "resolved": 3, "closed": 3, "wins": 3,
+                          "losses": 0, "total_r": 4.833, "win_rate": 100.0, "avg_r": 1.611}
+    assert bc["medium"] == {"decisions": 9, "orders": 7, "resolved": 6, "closed": 3, "wins": 0,
+                            "losses": 3, "total_r": -3.92, "win_rate": 0.0, "avg_r": -1.307}
+    assert bc["low"]["decisions"] == 3 and bc["low"]["orders"] == 1
+    assert bc["low"]["win_rate"] is None and bc["low"]["avg_r"] is None
+    # 分桶合计 = 总样本（HOLD 计入 decisions，不计入 orders）
+    assert sum(b["decisions"] for b in bc.values()) == 16
+    assert sum(b["orders"] for b in bc.values()) == 12
+    assert sum(b["resolved"] for b in bc.values()) == 9
+    assert sum(b["wins"] for b in bc.values()) == 3
+    # 平均信心：high=1.0 / medium=0.5 / low=0.0，按 orders 计（4*1 + 7*0.5 + 1*0）/12
+    assert p["avg_confidence"] == pytest.approx(0.625, abs=0.01)
+    # 过滤 symbol 后只统计该 symbol
+    x = c.get("/api/performance?symbol=XAUTUSDT").json()
+    assert sum(b["decisions"] for b in x["by_confidence"].values()) == 10
+    assert sum(b["orders"] for b in x["by_confidence"].values()) == 8
+    # live 源没有 confidence → 空
+    assert c.get("/api/performance?source=live").json()["by_confidence"] == {}

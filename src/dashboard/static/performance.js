@@ -426,6 +426,34 @@
     }).join("");
   }
 
+  /* ── By confidence ──────────────────────────────────── */
+  var CONF_TIERS = ["high", "medium", "low", "unknown"];
+
+  function renderByConfidence(bc) {
+    var body = document.getElementById("pc-body");
+    if (!body) return;
+    var tiers = CONF_TIERS.filter(function (k) { return bc && bc[k]; });
+    if (!tiers.length) {
+      body.innerHTML = '<tr><td colspan="8" class="muted">暂无数据</td></tr>';
+      return;
+    }
+    body.innerHTML = tiers.map(function (name) {
+      var b = bc[name] || {};
+      var cls = name === "high" ? "gold" : name === "low" ? "warn" : "neutral";
+      var rr = b.total_r == null ? "—" : (b.total_r >= 0 ? "+" : "") + Number(b.total_r).toFixed(2) + "R";
+      return "<tr>" +
+        '<td><span class="badge ' + cls + '">' + esc(name === "unknown" ? "—" : name) + "</span></td>" +
+        '<td class="num">' + (b.decisions != null ? b.decisions : "—") + "</td>" +
+        '<td class="num">' + (b.orders != null ? b.orders : "—") + "</td>" +
+        '<td class="num">' + (b.resolved != null ? b.resolved : "—") + "</td>" +
+        '<td class="num">' + (b.wins != null ? b.wins : "—") + " / " + (b.losses != null ? b.losses : "—") + "</td>" +
+        '<td class="num">' + (b.win_rate != null ? Number(b.win_rate).toFixed(1) + "%" : "—") + "</td>" +
+        '<td class="num">' + (b.avg_r != null ? (b.avg_r >= 0 ? "+" : "") + Number(b.avg_r).toFixed(2) : "—") + "</td>" +
+        '<td class="num ' + (b.total_r == null ? "" : b.total_r >= 0 ? "ok" : "bad") + '">' + rr + "</td>" +
+        "</tr>";
+    }).join("");
+  }
+
   /* ── Load + resize ──────────────────────────────────── */
   function drawCharts() {
     renderEquity(equityPoints);
@@ -453,6 +481,7 @@
       renderEquity(equityPoints);
       fillStrategies(p.strategies || []);
       renderByStrategy(p.by_strategy || {});
+      renderByConfidence(p.by_confidence || {});
     }).catch(function () {});
     getJSON("/api/trades" + q).then(function (d) {
       trades = (d.trades || []).slice().sort(function (a, b) {

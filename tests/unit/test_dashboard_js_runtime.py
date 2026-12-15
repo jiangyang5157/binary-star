@@ -369,6 +369,12 @@ const perf = {
   equity_curve: [{ time: "2026-12-14T02:00:00+00:00", cumulative_pnl_pct: 1.8 },
                  { time: "2026-12-14T03:00:00+00:00", cumulative_pnl_pct: 0.6 }],
   strategies: ["vp_range", "vp_trend"], unit: "R", source: "backtest",
+  by_strategy: { vp_trend: { orders: 3, fills: 2, wins: 1, losses: 1, win_rate: 50.0, avg_r: 0.3, total_r: 0.6 } },
+  by_confidence: {
+    high: { decisions: 1, orders: 1, resolved: 1, closed: 1, wins: 1, losses: 0, win_rate: 100.0, avg_r: 1.8, total_r: 1.8 },
+    medium: { decisions: 3, orders: 3, resolved: 2, closed: 1, wins: 0, losses: 1, win_rate: 0.0, avg_r: -1.2, total_r: -1.2 },
+    low: { decisions: 1, orders: 0, resolved: 0, closed: 0, wins: 0, losses: 0, win_rate: null, avg_r: null, total_r: 0.0 },
+  },
 };
 global.fetch = (url) => {
   const u = String(url);
@@ -401,6 +407,13 @@ setTimeout(() => {
   if (!(Number(cTp.attrs.cy) < Number(cSl.attrs.cy))) problems.push("high not above medium");
   if (!(Number(cHold.attrs.cy) > Number(cSl.attrs.cy))) problems.push("low not below medium");
   if (body.indexOf("high") === -1 || body.indexOf("TP") === -1) problems.push("table missing conf/result");
+  // By strategy / By confidence 分解表
+  const ps = (elements["ps-body"] || {})._html || "";
+  const pc = (elements["pc-body"] || {})._html || "";
+  if (ps.indexOf("vp_trend") === -1 || ps.indexOf("50.0%") === -1) problems.push("by-strategy table missing");
+  ["high", "medium", "low", "100.0%", "0.0%", "1.80R", "-1.20R", "—"].forEach((t) => {
+    if (pc.indexOf(t) === -1) problems.push("by-confidence table missing: " + t);
+  });
   if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
   console.log("ok");
 }, 150);
@@ -983,13 +996,15 @@ setTimeout(() => {
   const planHtml = (elements["b-plan-box"] || {})._html || "";
   const over = (elements["b-overview"] || {})._html || "";
   const p = [];
-  ["合法决策点", "48 个", "新建 2 次", "≈ 0.3 分钟", "复用 46", "需拉取", "起点 ≤", "14 天",
-   "该根现有", "46 decisions · 18 orders · 17 audits", "订单预估", "14–29 单"].forEach((t) => {
+  ["合法决策点", "新建 2 次", "≈ 0.3 分钟", "复用 46", "需拉取", "建议 ≤", "14 天",
+   "feature 新建 48", "decision 新建 48", "该根已有", "46 decisions · 18 orders · 17 audits",
+   "订单预估", "14–29 单"].forEach((t) => {
     if (planHtml.indexOf(t) === -1) p.push("plan missing: " + t);
   });
-  ["XAUTUSDT", "decisions 48", "orders 18", "resolved 17", "open 1", "no_fill 9", "最新"].forEach((t) => {
+  ["数据集", "XAUTUSDT", "decisions 48", "orders 18", "resolved 17", "open 1", "no_fill 9", "最新"].forEach((t) => {
     if (over.indexOf(t) === -1) p.push("overview missing: " + t);
   });
+  if (((elements["b-root"] || {}).textContent || "").indexOf("数据根 backtest") === -1) p.push("root badge missing");
   if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT?") !== -1)) p.push("preview not fetched");
   if (!urls.some((u) => u.indexOf("/api/dataset/status/XAUTUSDT") !== -1)) p.push("overview fetch missing");
   // ② 拉 raw（点击）

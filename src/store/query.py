@@ -302,6 +302,55 @@ def live_trade_rows(symbols: Iterable[str], cfg: Optional[dict] = None,
     return out
 
 
+CONF_SCORE = {"high": 1.0, "medium": 0.5, "low": 0.0}
+
+
+def confidence_stats(symbols: Iterable[str], cfg: Optional[dict] = None) -> dict:
+    """按 read.macro_confidence 分桶：decisions / orders / resolved / closed / wins / losses / win_rate / avg_r / total_r。
+
+    HOLD 只计入 decisions；已结算才计入 closed/win_rate/avg_r/total_r（no_fill 计入 resolved 但不计入 closed）。
+    """
+    cfg = cfg or load_system_config()
+    tiers = ("high", "medium", "low", "unknown")
+    raw: dict = {}
+    for raw_sym in symbols:
+        sym = _resolve(raw_sym, cfg)
+        for r in decision_rows(sym, cfg):
+            conf = str((r.get("read") or {}).get("macro_confidence") or "unknown").lower()
+            if conf not in tiers:
+                conf = "unknown"
+            b = raw.setdefault(conf, {"decisions": 0, "orders": 0, "resolved": 0,
+                                      "closed": 0, "wins": 0, "losses": 0, "total_r": 0.0})
+            b["decisions"] += 1
+            if not r.get("chosen"):
+                continue
+            b["orders"] += 1
+            res = r.get("result") or {}
+            if r.get("status") != "resolved":
+                continue
+            b["resolved"] += 1
+            pnl = res.get("pnl_r")
+            if pnl is None:
+                continue
+            b["closed"] += 1
+            b["total_r"] += float(pnl)
+            reason = str(res.get("exit_reason") or "").upper()
+            if reason == "TP":
+                b["wins"] += 1
+            elif reason == "SL":
+                b["losses"] += 1
+    out: dict = {}
+    for tier in tiers:
+        b = raw.get(tier)
+        if not b:
+            continue
+        b["win_rate"] = round(b["wins"] / b["closed"] * 100, 1) if b["closed"] else None
+        b["avg_r"] = round(b["total_r"] / b["closed"], 3) if b["closed"] else None
+        b["total_r"] = round(b["total_r"], 3)
+        out[tier] = b
+    return out
+
+
 def performance_from(trades: List[dict], strategies: List[str], source: str = "backtest") -> dict:
     """KPI / equity（R 计）——与旧 Performance 页面口径一致。"""
     if not trades:
@@ -310,7 +359,7 @@ def performance_from(trades: List[dict], strategies: List[str], source: str = "b
             "calmar_ratio": 0.0, "total_sessions": 0, "total_audited": 0,
             "total_filled": 0, "total_wins": 0, "total_losses": 0,
             "avg_confidence": 0.0, "equity_curve": [], "strategies": strategies,
-            "by_strategy": {},
+            "by_strategy": {}, "by_confidence": {},
             "unit": "R", "source": source,
         }
     filled = [t for t in trades if t["is_filled"] and t["pnl_pct"] is not None]
@@ -341,6 +390,10 @@ def performance_from(trades: List[dict], strategies: List[str], source: str = "b
             "avg_r": round(sum(pnls) / len(pnls), 3) if pnls else None,
             "total_r": round(sum(pnls), 3) if pnls else 0.0,
         }
+    # 平均信心：high=1.0 / medium=0.5 / low=0.0（0–1；无 confidence 的 trade 不计）
+    cscores = [CONF_SCORE[str(t.get("confidence") or "").lower()] for t in trades
+               if str(t.get("confidence") or "").lower() in CONF_SCORE]
+    avg_conf = round(sum(cscores) / len(cscores), 3) if cscores else 0.0
     return {
         "net_pnl_pct": net,
         "win_rate": round(win_rate, 1),
@@ -351,10 +404,11 @@ def performance_from(trades: List[dict], strategies: List[str], source: str = "b
         "total_filled": len(filled),
         "total_wins": len(wins),
         "total_losses": len(losses),
-        "avg_confidence": 0.0,
+        "avg_confidence": avg_conf,
         "equity_curve": curve,
         "strategies": strategies,
         "by_strategy": by_strategy,
+        "by_confidence": {},
         "unit": "R",
         "source": source,
     }

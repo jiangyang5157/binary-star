@@ -20,7 +20,10 @@ def get_performance(symbol: str | None = None, strategy: str | None = None,
     symbols = _symbols(symbol)
     trades = query.trades_rows(symbols, None, strategy, source)
     strategies = sorted({t["strategy_id"] for t in trades if t.get("strategy_id")})
-    return query.performance_from(trades, strategies, source)
+    out = query.performance_from(trades, strategies, source)
+    # 按 read.macro_confidence 分桶（含 HOLD 决策计数；live 成交无 confidence → 空）
+    out["by_confidence"] = query.confidence_stats(symbols) if source != "live" else {}
+    return out
 
 
 @router.get("/trades")
