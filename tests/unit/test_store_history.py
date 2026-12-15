@@ -128,6 +128,53 @@ def test_ensure_history_backfills_head(tmp_path):
     assert st["fetched"] > 0
 
 
+def test_ensure_window_history_historical_ts_no_invalid_derived_start(tmp_path):
+    """run 对历史 ts 逐点 ensure（end_ms=ts）时：派生回溯必须相对真实当前时间（wall_now），
+    不能把历史 ts 当"现在" → 否则会请求早于 30 天的 OI/LS startTime（400 -1130，每点重试刷 ERROR）。
+    这里模拟：派生已覆盖 wall_now-29d .. wall_now-1h、klines 覆盖窗口、ts=20 天前 → ensure 应 0 次网络请求。
+    """
+    import time
+
+    cfg = _cfg(tmp_path)
+    wall = int(time.time() * 1000)
+    ts = ((wall - 20 * 86_400_000) // MICRO_MS) * MICRO_MS      # 20 天前的对齐 ts
+    start = ts - 14 * 86_400_000
+    # klines 覆盖 [start, ts]
+    micro = [_bar(t, MICRO_MS) for t in range(start, ts + MICRO_MS, MICRO_MS)]
+    m_start = (start // MACRO_MS) * MACRO_MS
+    macro = [_bar(t, MACRO_MS) for t in range(m_start, ts + MACRO_MS, MACRO_MS)]
+    write_jsonl(history.klines_path(SYMBOL, "15m", cfg), micro)
+    write_jsonl(history.klines_path(SYMBOL, "1h", cfg), macro)
+    # 派生覆盖 [wall-29d, wall-4h]（含 ts 之前；已有历史回填、但最新段落后 4h 的样子）
+    oi = [{"ts": t, "open_interest": 100.0} for t in range(wall - 29 * 86_400_000, wall - 4 * 3_600_000, MACRO_MS)]
+    ls = [{"ts": t, "long_short_ratio": 1.0} for t in range(wall - 29 * 86_400_000, wall - 4 * 3_600_000, MACRO_MS)]
+    fr = [{"ts": t, "funding_rate": 0.0001} for t in range(wall - 29 * 86_400_000, wall - 4 * 3_600_000, 8 * MACRO_MS)]
+    history.merge_derived(SYMBOL, "open_interest", oi, cfg)
+    history.merge_derived(SYMBOL, "long_short_ratio", ls, cfg)
+    history.merge_derived(SYMBOL, "funding_rate", fr, cfg)
+
+    client = FakeBinance()
+    st = history.ensure_history(SYMBOL, cfg, start_ms=start, end_ms=ts + MICRO_MS, client=client, log=False)
+    assert client.calls == [] and st["fetched"] == 0
+
+    # 派生缺最新段（新 ts 在派生之后）→ 补拉，但 startTime 必须 ≥ wall-30d（合法），且 ≤ end
+    ts2 = ((wall - 3_600_000) // MICRO_MS) * MICRO_MS           # 1 小时前的 ts
+    s2 = ts2 - 14 * 86_400_000
+    micro2 = [_bar(t, MICRO_MS) for t in range(s2, ts2 + MICRO_MS, MICRO_MS)]
+    m2_start = (s2 // MACRO_MS) * MACRO_MS
+    macro2 = [_bar(t, MACRO_MS) for t in range(m2_start, ts2 + MACRO_MS, MACRO_MS)]
+    write_jsonl(history.klines_path(SYMBOL, "15m", cfg), micro + micro2)
+    write_jsonl(history.klines_path(SYMBOL, "1h", cfg), macro + macro2)
+    client2 = FakeBinance()
+    history.ensure_history(SYMBOL, cfg, start_ms=ts2 - 14 * 86_400_000, end_ms=ts2 + MICRO_MS,
+                           client=client2, log=False)
+    oi_calls = [c for c in client2.calls if c[0] == "oi"]
+    assert oi_calls, "expected derived tail backfill"
+    for _, a, b in oi_calls:
+        assert a >= wall - 30 * 86_400_000, f"invalid OI startTime {a}"
+        assert b <= ts2 + MICRO_MS
+
+
 def test_ensure_history_backfills_derived_head_and_tail(tmp_path):
     """raw 向前回填（如 43 天）时，派生也要补前段；新 ts 也要补最新段；覆盖已足则不再拉。"""
     cfg = _cfg(tmp_path)

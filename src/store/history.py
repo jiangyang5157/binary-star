@@ -198,15 +198,19 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
                 plan.append((interval, a, b))
     derive = (cfg.get("data") or {}).get("derive") or {}
     want_derived = any(derive.get(k) for k in ("open_interest", "long_short_ratio", "funding_rate", "liquidations"))
-    # derived 覆盖目标：max(start, now-29.4d) .. now。OI/多空比交易所只保留约 30 天，且 startTime 恰好 30 天前
-    # 会被拒（400 -1130），实测 29.5 天可用 → 取 29.4 天留余量（最早 OI ≈ 29.5 天前）。
-    # 已有派生缺前段（如 raw 向前回填 43 天）或缺最新段（新 ts）→ 补拉；前段容差 14h、后段容差 2h。
+    # derived 覆盖目标：max(start, wall_now-29.4d) .. end_ms。OI/多空比交易所只保留约 30 天，且 startTime
+    # 恰好 30 天前会被拒（400 -1130）；实测 29.5 天可用 → 取 29.4 天留余量（相对**真实当前时间** wall_now，
+    # 不能用 end_ms：run 对历史 ts 逐点 ensure 时 end_ms=ts，若拿 ts 当"现在"会算出早于 30 天的 startTime →
+    # 每点都请求失败并重试）。
+    # 已有派生缺前段（如 raw 向前回填 43 天）或缺最新段（新 ts）→ 补拉；前段容差 14h、后段容差 2h（相对目标 end）。
+    wall_now = int(time.time() * 1000)
     d_start = max(int(start_ms) if start_ms is not None else now_ms - _DERIVED_LOOKBACK_MS,
-                  now_ms - _DERIVED_LOOKBACK_MS)
+                  wall_now - _DERIVED_LOOKBACK_MS)
     _have_d = {k: load_derived(symbol, k, cfg) for k in ("open_interest", "long_short_ratio", "funding_rate")}
     _d_first = min((int(rows[0]["ts"]) for rows in _have_d.values() if rows), default=None)
     _d_last = max((int(rows[-1]["ts"]) for rows in _have_d.values() if rows), default=None)
-    need_derived = want_derived and (
+    _can_fetch_d = d_start < now_ms          # 目标窗口整体早于 30 天可回溯范围 → 不请求（无法补）
+    need_derived = want_derived and _can_fetch_d and (
         not any(_have_d.values())
         or _d_first is None or _d_first > d_start + 14 * 3_600_000
         or _d_last is None or _d_last < now_ms - 2 * 3_600_000
