@@ -3,11 +3,16 @@
 落盘：``<data_root>/logs/app.jsonl``（运行时数据，gitignored）。
 每条：``{"ts": ISO, "level": "info|warn|error", "component": "...", "event": "...", ...fields}``
 
-component 含义：
-- ``live``   : live loop 与订单管理（start/stop/hold/enter/fill/move_sl/partial/exit/entry_timeout/error）
-- ``llm``    : LLM 读盘（call: model/elapsed_ms/macro/micro/fallback；error）
-- ``job``    : 后台任务（audit / sweep / evolve：start / done: kind/symbol/returncode/elapsed_ms）
-- ``server`` : dashboard 服务生命周期（start: version/commit/data_root/port）
+component = stage（数据链路的每一层）+ 运行态：
+- ``history``  : raw 同步（start / done；derived_error）
+- ``feature``  : 蒸馏（start / done）
+- ``read``     : LLM 读盘（call: model/elapsed_ms/macro/micro/fallback；error）
+- ``decision`` : 决策（start / done / error）
+- ``audit``    : 审计（start / done / outcome / error；pending）
+- ``patch``    : 进化（start / done）
+- ``live``     : live loop 与订单管理（start/stop/hold/enter/fill/move_sl/partial/exit/entry_timeout/error）
+- ``server``   : dashboard 服务生命周期（start: version/commit/data_root/port）
+- ``job``      : 后台任务外壳（run/start / run/done: kind/symbol/returncode/elapsed_ms）
 
 level 默认自动推断：event 含 error / returncode≠0 / ok=False → error；
 entry_timeout / entry_rejected / fallback → warn；其余 info。
@@ -26,8 +31,8 @@ from src.utils.path_utils import data_root
 
 _LOCK = threading.Lock()
 _MAX_BYTES = 10 * 1024 * 1024
-COMPONENTS = ("live", "llm", "job", "server")
-_WARN_EVENTS = {"entry_timeout", "entry_rejected", "fallback"}
+COMPONENTS = ("history", "feature", "read", "decision", "audit", "patch", "live", "server", "job")
+_WARN_EVENTS = {"entry_timeout", "entry_rejected", "fallback", "derived_error"}
 
 
 def logs_dir() -> Path:

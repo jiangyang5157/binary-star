@@ -1,75 +1,5 @@
-"""Step 1 数据采集模块的单元测试（用假 client，不碰网络）。"""
-import json
-
-from src.pipeline.data import (
-    RawMarketData,
-    collect,
-    load_system_config,
-    persist,
-)
-from src.infrastructure.exchange.models import KlineData
-
-
-class FakeClient:
-    def fetch_historical_klines(self, symbol, interval, limit, **kwargs):
-        base = 1000
-        return [
-            KlineData(
-                open_time=i, open=base + i, high=base + i + 2, low=base + i - 2,
-                close=base + i + 1, volume=100.0, close_time=i + 1,
-                quote_volume=10000.0, trades=5, taker_buy_base=50.0,
-                taker_buy_quote=5000.0,
-            )
-            for i in range(limit)
-        ]
-
-    def fetch_liquidations(self, symbol, **kwargs):
-        return []
-
-    def fetch_open_interest(self, symbol, **kwargs):
-        return []
-
-    def fetch_long_short_ratio(self, symbol, **kwargs):
-        return []
-
-    def fetch_funding_rate(self, symbol, **kwargs):
-        return []
-
-
-def _cfg(root):
-    return {
-        "data": {
-            "root": root,
-            "timeframes": {
-                "macro": {"interval": "1h", "limit": 5},
-                "micro": {"interval": "15m", "limit": 3},
-            },
-            "derive": {
-                "liquidations": True, "open_interest": True,
-                "long_short_ratio": True, "funding_rate": True,
-            },
-        },
-        "paths": {"klines": "klines", "derived": "derived"},
-    }
-
-
-def test_collect_standardizes_and_persists(tmp_path):
-    cfg = _cfg(str(tmp_path))
-    data = collect("XAUTUSDT", cfg, client=FakeClient())
-
-    assert isinstance(data, RawMarketData)
-    assert data.symbol == "XAUTUSDT"
-    assert len(data.macro) == 5
-    assert len(data.micro) == 3
-
-    base = persist(data, cfg)
-    assert (base / "klines" / "1h.json").exists()
-    assert (base / "klines" / "15m.json").exists()
-    assert (base / "meta.json").exists()
-
-    klines = json.loads((base / "klines" / "1h.json").read_text())
-    assert isinstance(klines, list) and len(klines) == 5
-    assert set(klines[0]) >= {"open_time", "open", "high", "low", "close", "volume"}
+"""数据模型 / 系统配置 / 数据根 的单元测试。"""
+from src.pipeline.data import Candle, RawMarketData, load_system_config
 
 
 def test_system_config_loads(tmp_path, monkeypatch):
@@ -77,11 +7,31 @@ def test_system_config_loads(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "resolve_project_root", lambda: str(tmp_path))
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "system.yaml").write_text(
-        "data:\n  root: data\n  timeframes:\n    macro: {interval: 1h, limit: 336}\n    micro: {interval: 15m, limit: 192}\n",
+        "data:\n  root: data\n  timeframes:\n    macro: {interval: 1h, limit: 336}\n    micro: {interval: 15m, limit: 240}\n",
         encoding="utf-8",
     )
     cfg = load_system_config()
     assert cfg["data"]["timeframes"]["macro"]["limit"] == 336
+
+
+def test_real_system_config_matches_window():
+    """system.yaml 的 timeframes.limit 与 distill.yaml 的 window 一致（窗口的取数上限）。"""
+    from src.pipeline.distill import load_distill_config
+
+    sys_cfg, dcfg = load_system_config(), load_distill_config()
+    tf = sys_cfg["data"]["timeframes"]
+    win = dcfg["window"]
+    assert tf["macro"]["limit"] == win["macro_bars"]
+    assert tf["micro"]["limit"] == win["micro_bars"]
+    assert win["micro_bars"] >= 240          # ≥ EMA200
+    assert sys_cfg["data"]["grid_step"] == 4
+
+
+def test_data_models_defaults():
+    c = Candle(open_time=0, open=1.0, high=2.0, low=0.5, close=1.5, volume=10.0, close_time=59)
+    assert c.quote_volume is None and c.trades is None
+    raw = RawMarketData(symbol="XAUTUSDT", collected_at="", macro=[c], micro=[c])
+    assert raw.liquidations == [] and raw.open_interest == []
 
 
 def test_resolve_symbol_accepts_quote():

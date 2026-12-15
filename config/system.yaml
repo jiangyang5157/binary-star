@@ -17,11 +17,11 @@ data:
   timeframes:                     # 双周期（日内）
     macro:
       interval: "1h"
-      limit: 336                  # 14 天 → 覆盖 EMA200 预热 + VP 结构厚度
+      limit: 336                  # 与 distill.yaml window.macro_bars 一致
     micro:
       interval: "15m"
-      limit: 192                  # 48 小时
-  runs_keep: 500                  # runs/ 保留最近 N 次运行，超出自动清理
+      limit: 240                  # 与 distill.yaml window.micro_bars 一致（≥ EMA200）
+  grid_step: 4                    # 网格步长：每 N 根 micro bar 一个决策点（manifest 默认值）
   derive:                         # 要采集并落盘的衍生数据
     liquidations: true
     open_interest: true

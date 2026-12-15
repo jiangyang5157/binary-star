@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import argparse
 import json
 import logging
 import os
@@ -17,14 +16,12 @@ from typing import Any, Dict, Optional
 
 from src.infrastructure.ai_client import AIResponse, VisualMode, VisualPart
 from src.infrastructure.ai_factory import AIFactory
-from src.pipeline.data import load_raw, load_system_config
-from src.pipeline.distill import FeaturePack, distill, load_distill_config
+from src.pipeline.distill import FeaturePack
 from src.pipeline.models import SnapshotBundle
 from src.utils.prompt_io import read_prompt_template
 
 log = logging.getLogger("MarketRead")
 from src.utils.path_utils import resolve_project_root
-from src.utils.symbol_utils import resolve_symbol
 
 MACRO_VALUES = ("TREND_UP", "TREND_DOWN", "RANGE", "COILING", "CHAOS")
 MICRO_VALUES = ("HOLD", "LONG_LIMIT", "SHORT_LIMIT", "LONG_MARKET", "SHORT_MARKET")
@@ -161,7 +158,7 @@ def read_market(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
             response_json=True,   # API 强制 JSON 输出（DeepSeek response_format=json_object）
         )
     except Exception as exc:
-        log_event("llm", "error", symbol=pack.symbol, model=model,
+        log_event("read", "error", symbol=pack.symbol, model=model,
                   elapsed_ms=int((time.monotonic() - t0) * 1000), error=str(exc)[:300])
         raise
     finally:
@@ -169,31 +166,7 @@ def read_market(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
 
     elapsed_ms = int((time.monotonic() - t0) * 1000)
     read = parse_read(response.text if isinstance(response, AIResponse) else str(response))
-    log_event("llm", "call", symbol=pack.symbol, model=model, elapsed_ms=elapsed_ms,
+    log_event("read", "call", symbol=pack.symbol, model=model, elapsed_ms=elapsed_ms,
               macro=read.macro, micro=read.micro,
               fallback=("无法解析" in (read.reasoning or "") or "不是对象" in (read.reasoning or "")))
     return read
-
-
-def main(argv: Optional[list] = None) -> None:
-    parser = argparse.ArgumentParser(description="Step 3: LLM 读盘")
-    parser.add_argument("symbol", help="如 XAUT 或 BTC")
-    parser.add_argument("--system-config", default="config/system.yaml")
-    parser.add_argument("--distill-config", default="config/distill.yaml")
-    args = parser.parse_args(argv)
-
-    sys_cfg = load_system_config(args.system_config)
-    symbol = resolve_symbol(args.symbol)
-    raw = load_raw(symbol, sys_cfg)
-    if not raw.macro and not raw.micro:
-        raise SystemExit(f"没有找到 {symbol} 的原始数据，请先跑 Step 1")
-    from src.pipeline.chart import render_snapshots
-    pack = distill(raw, load_distill_config(args.distill_config))
-    bundle = render_snapshots(symbol, raw, sys_cfg, load_distill_config(args.distill_config))
-    read = read_market(pack, bundle, sys_cfg)
-    print(f"✅ {symbol}: macro={read.macro} micro={read.micro}")
-    print(f"   {read.reasoning}")
-
-
-if __name__ == "__main__":
-    main()

@@ -1,8 +1,6 @@
 """Step 2 蒸馏模块的单元测试（合成数据，不碰网络）。"""
-import json
-
 from src.pipeline.data import Candle, RawMarketData
-from src.pipeline.distill import distill, persist
+from src.pipeline.distill import distill, load_distill_config
 
 DISTILL_CFG = {
     "structure": {
@@ -77,11 +75,6 @@ def test_distill_empty_candles_is_safe():
     assert pack.regime == {}
 
 
-def test_persist_writes_features_json(tmp_path):
-    raw = RawMarketData(symbol="XAUTUSDT", collected_at="", macro=_candles(), micro=_candles())
-    pack = distill(raw, DISTILL_CFG)
-    cfg = {"data": {"root": str(tmp_path)}, "paths": {"distill": "distill"}}
-    base = persist(pack, cfg)
-    assert (base / "features.json").exists()
-    data = json.loads((base / "features.json").read_text())
-    assert data["symbol"] == "XAUTUSDT"
+def test_distill_config_has_bounded_window():
+    cfg = load_distill_config()
+    assert cfg["window"] == {"macro_bars": 336, "micro_bars": 240}

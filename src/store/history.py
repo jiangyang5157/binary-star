@@ -1,0 +1,310 @@
+"""Stage 1 raw store：history（klines + derived）的读写 / 合并 / 补齐 / 窗口切片。
+
+- ``history/<interval>.jsonl``：klines，append-only；**已收 bar 不可变**（first-write-wins）。
+- ``history/derived/<kind>.jsonl``：derived（open_interest / long_short_ratio / funding_rate / liquidations）。
+- ``ensure_history``：把 [start, end] 区间缺的 bar / derived 增量补进来（可注入 fake client）。
+- ``window_at``：决策 ts 的**有界窗口**（micro/macro 各 N 根 + derived 摘要输入）→ hash。
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import fields as dc_fields
+from typing import Any, Dict, List, Optional, Tuple
+
+from src.pipeline.data import Candle, load_system_config
+from src.store import keys
+from src.store.io import read_jsonl, write_jsonl
+from src.store.paths import klines_path, derived_path
+from src.utils.datetime_utils import get_interval_seconds
+from src.utils.run_log import log_event
+
+DERIVED_KINDS = ("open_interest", "long_short_ratio", "funding_rate", "liquidations")
+# feature 的 derived 摘要需要出现的三类（liquidations 只取 count，可缺）
+REQUIRED_DERIVED = ("open_interest", "long_short_ratio", "funding_rate")
+CANDLE_FIELDS = {f.name for f in dc_fields(Candle)}
+
+
+def interval_ms(interval: str) -> int:
+    return int(get_interval_seconds(interval)) * 1000
+
+
+# ── klines ────────────────────────────────────────────────────────
+def load_klines(symbol: str, interval: str, cfg: Optional[dict] = None,
+                start_ms: Optional[int] = None, end_ms: Optional[int] = None) -> List[dict]:
+    rows = read_jsonl(klines_path(symbol, interval, cfg))
+    if start_ms is not None:
+        rows = [r for r in rows if int(r.get("open_time", 0)) >= start_ms]
+    if end_ms is not None:
+        rows = [r for r in rows if int(r.get("open_time", 0)) <= end_ms]
+    rows.sort(key=lambda r: int(r.get("open_time", 0)))
+    return rows
+
+
+def merge_klines(symbol: str, interval: str, bars: List[dict], cfg: Optional[dict] = None) -> int:
+    """按 open_time 合并（first-write-wins：已有 bar 不覆盖）；返回合并后总数。"""
+    path = klines_path(symbol, interval, cfg)
+    existing = read_jsonl(path)
+    by_ts = {int(r["open_time"]): r for r in existing if r.get("open_time") is not None}
+    for b in bars:
+        ts = int(b.get("open_time", 0))
+        if ts and ts not in by_ts:
+            by_ts[ts] = b
+    merged = [by_ts[t] for t in sorted(by_ts)]
+    if len(merged) != len(existing):
+        write_jsonl(path, merged)
+    return len(merged)
+
+
+# ── derived ───────────────────────────────────────────────────────
+def load_derived(symbol: str, kind: str, cfg: Optional[dict] = None,
+                 start_ms: Optional[int] = None, end_ms: Optional[int] = None) -> List[dict]:
+    rows = read_jsonl(derived_path(symbol, kind, cfg))
+    if start_ms is not None:
+        rows = [r for r in rows if int(r.get("ts", 0)) >= start_ms]
+    if end_ms is not None:
+        rows = [r for r in rows if int(r.get("ts", 0)) <= end_ms]
+    rows.sort(key=lambda r: int(r.get("ts", 0)))
+    return rows
+
+
+def merge_derived(symbol: str, kind: str, records: List[dict], cfg: Optional[dict] = None) -> int:
+    path = derived_path(symbol, kind, cfg)
+    existing = read_jsonl(path)
+    by_ts = {int(r["ts"]): r for r in existing if r.get("ts") is not None}
+    for rec in records:
+        ts = int(rec.get("ts", 0))
+        if ts and ts not in by_ts:
+            by_ts[ts] = rec
+    merged = [by_ts[t] for t in sorted(by_ts)]
+    if len(merged) != len(existing):
+        write_jsonl(path, merged)
+    return len(merged)
+
+
+# ── fetch（可注入 client）───────────────────────────────────────────
+def _to_dict(k: Any) -> dict:
+    return {
+        "open_time": int(k.open_time), "open": float(k.open), "high": float(k.high),
+        "low": float(k.low), "close": float(k.close), "volume": float(k.volume),
+        "close_time": int(k.close_time),
+        "quote_volume": getattr(k, "quote_volume", None),
+        "trades": getattr(k, "trades", None),
+        "taker_buy_base": getattr(k, "taker_buy_base", None),
+        "taker_buy_quote": getattr(k, "taker_buy_quote", None),
+    }
+
+
+def fetch_klines(client: Any, symbol: str, interval: str, start_ms: int, end_ms: int,
+                 now_ms: Optional[int] = None) -> List[dict]:
+    """拉 [start_ms, end_ms] 区间的 **已收盘** klines。"""
+    now_ms = now_ms or int(time.time() * 1000)
+    iv = interval_ms(interval)
+    raw = client.fetch_historical_klines(symbol, interval, 10000,
+                                         startTime=int(start_ms), endTime=int(end_ms + iv - 1))
+    out: List[dict] = []
+    for k in raw or []:
+        d = _to_dict(k)
+        if d["open_time"] + iv <= now_ms:          # 只要已收盘 bar
+            out.append(d)
+    return out
+
+
+def _derived_records(client: Any, symbol: str, cfg: dict, start_ms: int, end_ms: int) -> Dict[str, List[dict]]:
+    derive = (cfg.get("data") or {}).get("derive") or {}
+    period = derive.get("long_short_ratio_period") or "1h"
+    out: Dict[str, List[dict]] = {k: [] for k in DERIVED_KINDS}
+
+    def _try(kind: str, fn, *args, **kwargs):
+        try:
+            for d in list(fn(*args, **kwargs) or []):
+                ts = int(getattr(d, "timestamp", 0) or 0)
+                if ts and start_ms <= ts <= end_ms:
+                    out[kind].append(d)
+        except Exception as exc:  # noqa: BLE001 - derived 是 best-effort
+            log_event("history", "warn", level="warn", symbol=symbol,
+                      kind=kind, error=str(exc)[:160])
+
+    if derive.get("open_interest"):
+        _try("open_interest", client.fetch_open_interest, symbol, period=period, limit=1000,
+             startTime=start_ms, endTime=end_ms)
+    if derive.get("long_short_ratio"):
+        _try("long_short_ratio", client.fetch_long_short_ratio, symbol, period, 1000,
+             startTime=start_ms, endTime=end_ms)
+    if derive.get("funding_rate"):
+        _try("funding_rate", client.fetch_funding_rate, symbol, limit=1000,
+             startTime=start_ms, endTime=end_ms)
+    if derive.get("liquidations"):
+        _try("liquidations", client.fetch_liquidations, symbol)
+
+    rows: Dict[str, List[dict]] = {
+        "open_interest": [{"ts": int(d.timestamp), "open_interest": float(d.open_interest)} for d in out["open_interest"]],
+        "long_short_ratio": [{"ts": int(d.timestamp), "long_short_ratio": float(d.long_short_ratio)} for d in out["long_short_ratio"]],
+        "funding_rate": [{"ts": int(d.timestamp), "funding_rate": float(d.funding_rate)} for d in out["funding_rate"]],
+        "liquidations": [{"ts": int(d.timestamp), "price": float(d.price), "qty": float(d.qty), "side": d.side} for d in out["liquidations"]],
+    }
+    return rows
+
+
+def _missing_ranges(existing_ts: List[int], lo_ts: int, hi_ts: int, iv: int) -> List[Tuple[int, int]]:
+    """[lo_ts, hi_ts]（都是对齐的 bar open_time）里缺的连续区间。"""
+    have = set(existing_ts)
+    ts = lo_ts
+    runs: List[Tuple[int, int]] = []
+    start: Optional[int] = None
+    while ts <= hi_ts:
+        if ts not in have:
+            if start is None:
+                start = ts
+        elif start is not None:
+            runs.append((start, ts - iv))
+            start = None
+        ts += iv
+    if start is not None:
+        runs.append((start, hi_ts))
+    return runs
+
+
+def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[int] = None,
+                   end_ms: Optional[int] = None, client: Any = None,
+                   log: bool = True) -> dict:
+    """把 [start_ms, end_ms] 的 klines + derived 增量补进 history（只拉缺的部分；已收 bar 不可变）。"""
+    from src.infrastructure.binance.client import BinanceFuturesClient
+
+    cfg = cfg or load_system_config()
+    symbol = str(symbol).upper()
+    tf = (cfg.get("data") or {}).get("timeframes") or {}
+    now_ms = int(end_ms or time.time() * 1000)
+    t0 = time.monotonic()
+    run_id = keys.ts_name(now_ms).replace("T", "_").replace("Z", "")
+    stats: Dict[str, Any] = {"symbol": symbol, "klines": {}, "derived": {}, "fetched": 0}
+    if log:
+        log_event("history", "start", symbol=symbol, from_ms=start_ms, to_ms=now_ms, run_id=run_id)
+    if client is None:
+        client = BinanceFuturesClient(network_config=(cfg.get("network") or {}).get("binance"))
+
+    # ── klines ──
+    for key_name in ("macro", "micro"):
+        interval = str((tf.get(key_name) or {}).get("interval", "15m"))
+        iv = interval_ms(interval)
+        existing = load_klines(symbol, interval, cfg)
+        existing_ts = [int(r["open_time"]) for r in existing]
+        last_closed = (now_ms // iv) * iv - iv
+        if start_ms is None:
+            # 没指定起点：只补尾部（从最后一根之后到 last_closed）
+            lo = (max(existing_ts) + iv) if existing_ts else last_closed
+        else:
+            lo = (int(start_ms) // iv) * iv
+        hi = last_closed
+        fetched = 0
+        if lo <= hi:
+            runs = _missing_ranges(existing_ts, lo, hi, iv)
+            for a, b in runs:
+                bars = fetch_klines(client, symbol, interval, a, b, now_ms=now_ms)
+                fetched += len(bars)
+                merge_klines(symbol, interval, bars, cfg)
+        total = len(load_klines(symbol, interval, cfg))
+        stats["klines"][interval] = {"fetched": fetched, "total": total}
+        stats["fetched"] += fetched
+
+    # ── derived（best-effort；只在有缺/首次时拉）──
+    derive = (cfg.get("data") or {}).get("derive") or {}
+    if any(derive.get(k) for k in ("open_interest", "long_short_ratio", "funding_rate", "liquidations")):
+        d_start = int(start_ms) if start_ms is not None else now_ms - 30 * 86_400_000
+        if not any(load_derived(symbol, k, cfg) for k in DERIVED_KINDS):
+            try:
+                rows = _derived_records(client, symbol, cfg, d_start, now_ms)
+                for kind, recs in rows.items():
+                    total = merge_derived(symbol, kind, recs, cfg)
+                    stats["derived"][kind] = {"fetched": len(recs), "total": total}
+                    stats["fetched"] += len(recs)
+            except Exception as exc:  # noqa: BLE001
+                if log:
+                    log_event("history", "warn", level="warn", symbol=symbol,
+                              derived_error=str(exc)[:160], run_id=run_id)
+        else:
+            for kind in DERIVED_KINDS:
+                stats["derived"][kind] = {"fetched": 0, "total": len(load_derived(symbol, kind, cfg))}
+
+    if log:
+        log_event("history", "done", symbol=symbol,
+                  bars_micro=stats["klines"].get(str((tf.get("micro") or {}).get("interval", "15m")), {}).get("total"),
+                  bars_macro=stats["klines"].get(str((tf.get("macro") or {}).get("interval", "1h")), {}).get("total"),
+                  fetched=stats["fetched"], elapsed_ms=int((time.monotonic() - t0) * 1000), run_id=run_id)
+    return stats
+
+
+# ── 特征窗口 ───────────────────────────────────────────────────────
+def window_bars(cfg: Optional[dict] = None) -> Tuple[int, int]:
+    """(micro_bars, macro_bars)：来自 distill.yaml 的 ``window``（默认 240 / 336）。"""
+    from src.pipeline.distill import load_distill_config
+
+    dcfg = cfg or load_distill_config()
+    w = (dcfg.get("window") or {})
+    return int(w.get("micro_bars", 240)), int(w.get("macro_bars", 336))
+
+
+def window_at(symbol: str, ts: int, cfg: Optional[dict] = None) -> Optional[dict]:
+    """ts 的有界特征窗口；窗口不完整 / 必要 derived 缺失 → None（不是有效决策点）。
+
+    返回 ``{micro: [...], macro: [...], derived: {...}, meta: {micro_bars, macro_bars, start_ms, end_ms}}``。
+    """
+    cfg = cfg or load_system_config()
+    symbol = str(symbol).upper()
+    tf = (cfg.get("data") or {}).get("timeframes") or {}
+    micro_iv = str((tf.get("micro") or {}).get("interval", "15m"))
+    macro_iv = str((tf.get("macro") or {}).get("interval", "1h"))
+    micro_ms = interval_ms(micro_iv)
+    macro_ms = interval_ms(macro_iv)
+    w_micro, w_macro = window_bars()
+    # 决策时刻 = ts 那根 micro bar 的收盘（ts + micro_ms）：
+    #   micro 窗口 = open_time ≤ ts（含决策 bar 本身，已收盘）
+    #   macro 窗口 = open_time + macro_ms ≤ ts + micro_ms（**只含已收盘的 macro bar**，避免
+    #     "用当前未收盘的 1h bar" 的前视/不确定性问题）
+    micro = load_klines(symbol, micro_iv, cfg, end_ms=ts)[-w_micro:]
+    macro_cutoff = ts + micro_ms - macro_ms
+    macro = load_klines(symbol, macro_iv, cfg, end_ms=macro_cutoff)[-w_macro:]
+    if len(micro) < w_micro or len(macro) < w_macro:
+        return None
+    oi = load_derived(symbol, "open_interest", cfg, end_ms=ts)[-2:]
+    ls = load_derived(symbol, "long_short_ratio", cfg, end_ms=ts)[-1:]
+    fr = load_derived(symbol, "funding_rate", cfg, end_ms=ts)[-1:]
+    liq = load_derived(symbol, "liquidations", cfg, end_ms=ts)
+    for kind, rows in (("open_interest", oi), ("long_short_ratio", ls), ("funding_rate", fr)):
+        if not rows and load_derived(symbol, kind, cfg):
+            return None          # 该 kind 历史里有数据，但 ts 之前没有 → 窗口不完整
+    return {
+        "micro": micro, "macro": macro,
+        "derived": {"open_interest": oi, "long_short_ratio": ls, "funding_rate": fr, "liquidations": liq},
+        "meta": {"micro_bars": w_micro, "macro_bars": w_macro,
+                 "start_ms": int(micro[0]["open_time"]), "end_ms": int(ts)},
+    }
+
+
+def window_hashes(window: dict) -> Tuple[str, str]:
+    """窗口 → (klines_hash, derived_hash)（内容寻址；含 derived 摘要输入）。"""
+    klines_hash = keys.H("klines", {"micro": window["micro"], "macro": window["macro"]})
+    d = window["derived"]
+    liq = d.get("liquidations") or []
+    digest_inputs = {
+        "open_interest": d.get("open_interest") or [],
+        "long_short_ratio": d.get("long_short_ratio") or [],
+        "funding_rate": d.get("funding_rate") or [],
+        "liquidations": {"count": len(liq), "last": liq[-1] if liq else None},
+    }
+    derived_hash = keys.H("derived", digest_inputs)
+    return klines_hash, derived_hash
+
+
+def to_candles(bars: List[dict]) -> List[Candle]:
+    return [Candle(**{k: v for k, v in b.items() if k in CANDLE_FIELDS}) for b in bars]
+
+
+def derived_digest_inputs(window: dict) -> dict:
+    """给 distill/_digest_derived 的 raw 字段（open_interest 最后 2 条等）。"""
+    d = window["derived"]
+    return {
+        "open_interest": d.get("open_interest") or [],
+        "long_short_ratio": d.get("long_short_ratio") or [],
+        "funding_rate": d.get("funding_rate") or [],
+        "liquidations": d.get("liquidations") or [],
+    }

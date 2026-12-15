@@ -6,12 +6,9 @@
 """
 from __future__ import annotations
 
-import argparse
-import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
@@ -19,14 +16,8 @@ import yaml
 
 from src.analyzer.volume_profile import VolumeProfileAnalyzer, VolumeProfileConfig
 from src.pipeline import indicators as ind
-from src.pipeline.data import (
-    RawMarketData,
-    Candle,
-    load_raw,
-    load_system_config,
-)
+from src.pipeline.data import Candle, RawMarketData
 from src.utils.path_utils import resolve_project_root
-from src.utils.symbol_utils import resolve_symbol
 
 
 @dataclass
@@ -47,6 +38,9 @@ def load_distill_config(path: str = "config/distill.yaml") -> dict:
         cfg = yaml.safe_load(f) or {}
     if "indicators" not in cfg or "regime" not in cfg:
         raise ValueError("distill.yaml 缺少 indicators / regime 段")
+    w = cfg.get("window") or {}
+    cfg["window"] = {"macro_bars": int(w.get("macro_bars", 336)),
+                     "micro_bars": int(w.get("micro_bars", 240))}
     return cfg
 
 
@@ -207,33 +201,3 @@ def distill(raw: RawMarketData, distill_cfg: Optional[dict] = None) -> FeaturePa
         regime=regime,
         derived=derived,
     )
-
-
-def persist(pack: FeaturePack, cfg: dict) -> Path:
-    root = resolve_project_root()
-    base = Path(root) / cfg["data"]["root"] / pack.symbol / "cache" / "distill"
-    base.mkdir(parents=True, exist_ok=True)
-    (base / "features.json").write_text(
-        json.dumps(asdict(pack), indent=2, default=str), encoding="utf-8")
-    return base
-
-
-def main(argv: Optional[List[str]] = None) -> None:
-    parser = argparse.ArgumentParser(description="Step 2: 蒸馏特征")
-    parser.add_argument("symbol", help="如 XAUT 或 BTC")
-    parser.add_argument("--system-config", default="config/system.yaml")
-    parser.add_argument("--distill-config", default="config/distill.yaml")
-    args = parser.parse_args(argv)
-
-    sys_cfg = load_system_config(args.system_config)
-    raw = load_raw(resolve_symbol(args.symbol), sys_cfg)
-    if not raw.macro and not raw.micro:
-        raise SystemExit(f"没有找到 {raw.symbol} 的原始数据，请先跑 Step 1（src/pipeline/data.py）")
-    pack = distill(raw, load_distill_config(args.distill_config))
-    base = persist(pack, sys_cfg)
-    active = [k for k, v in pack.regime.items() if v]
-    print(f"✅ {pack.symbol}: regime={active} → {base}")
-
-
-if __name__ == "__main__":
-    main()
