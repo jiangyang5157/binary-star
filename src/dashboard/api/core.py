@@ -393,7 +393,10 @@ async def stream(
             while True:
                 if sd.is_set():
                     return
-                payload = {"health": health(""), "gate": gate("")}
+                # health/gate 是同步重活（读产物/聚合）；放到线程池并行跑，别在 async 生成器里阻塞事件循环
+                # （以前每 2s 同步跑 ~1s，页面所有请求都排队 → 首屏慢）。
+                h, g = await asyncio.gather(asyncio.to_thread(health, ""), asyncio.to_thread(gate, ""))
+                payload = {"health": h, "gate": g}
                 yield "event: state\ndata: " + json.dumps(payload, default=str) + "\n\n"
                 sent += 1
                 if max_events is not None and sent >= max_events:

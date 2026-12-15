@@ -2922,7 +2922,11 @@ def test_run_template_evolution_modes_and_css():
     # UX round 2: 无 emoji 图标（用 SVG）/ 术语帮助 / 全局 job bar / ARIA / UTC 标注
     for ch in ("🤖", "▶", "⏹"):
         assert ch not in html, "emoji icon left in run.html: " + ch
-    assert 'id="j-help"' in html and "怎么读报告" in html and "全局 vs symbol" in html
+    assert 'id="j-help"' in html and "怎么读报告" in html and "口径速查" in html and "全局 vs symbol" in html
+    # Run once：移出主流程、默认收起的调试折叠（<details> 不带 open）；主流程只留 Backtest → Audit → Evolution
+    assert 'id="runonce-fold"' in html and "单点试算（Run once" in html and "默认收起" in html
+    assert '<details class="card runonce-fold" id="runonce-fold">' in html
+    assert html.index('id="backtest-sec"') < html.index('id="evolution-sec"') < html.index('id="runonce-fold"')
     assert 'id="job-bar"' in html and 'role="tablist"' in html and 'aria-selected="true"' in html
     assert 'aria-live="polite"' in html and "UTC ISO" in html
     assert "btn-ico" in html and "svg" in html

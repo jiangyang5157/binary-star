@@ -2057,8 +2057,10 @@
       var plan = $("r-plan-box"), res = $("r-result");
       if (plan) plan.innerHTML = "";
       if (res) res.innerHTML = "";
-      loadRecent();
+      if ($("runonce-fold") && $("runonce-fold").open) loadRecent();
     });
+    var roFold = $("runonce-fold");
+    if (roFold) roFold.addEventListener("toggle", function () { if (roFold.open) loadRecent(); });
     var gAdd = $("j-grid-add");
     if (gAdd) gAdd.onclick = function () { addGridRow("j-grid-rows", "", ""); };
     var eAdd = $("j-exit-add");
@@ -2088,12 +2090,15 @@
     });
   }
 
+  var runBooted = false;   // 首屏只加载一次（之前 onConn + /api/health 回调各加载一遍 → patches×2/dataset×4/audit status×2/history×2）
+
   function boot() {
     bind();
     setJMode("grid");
     if (BS.onConn) BS.onConn(function (ok) {
-      if (!ok) return;
-      loadBOverview(); loadPatches(); loadAudit(); loadRecent(); pollJob();
+      if (!ok || !runBooted) return;   // 首次连接由 /api/health 回调统一加载；重连时才补刷
+      loadBOverview(); loadPatches(); loadAudit(); pollJob();
+      if ($("runonce-fold") && $("runonce-fold").open) loadRecent();
     });
     getJSON("/api/health").then(function (h) {
       initSymbols(h.supported_symbols || [], h.strategies || []);
@@ -2124,9 +2129,10 @@
           });
         }
       }
+      runBooted = true;
       loadAudit();
       loadPatches();
-      loadRecent();
+      if ($("runonce-fold") && $("runonce-fold").open) loadRecent();
       pollJob();
       // 刷新/重开页面时若「拉 raw / 计算」还在跑 → 自动续上进度显示与 Stop
       getJSON("/api/jobs/status").then(function (st) {

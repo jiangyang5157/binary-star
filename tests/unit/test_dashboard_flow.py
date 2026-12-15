@@ -788,3 +788,31 @@ def test_performance_by_confidence(mock_root):
     assert sum(b["orders"] for b in x["by_confidence"].values()) == 8
     # live 源没有 confidence → 空
     assert c.get("/api/performance?source=live").json()["by_confidence"] == {}
+
+
+def test_decision_rows_cache_hit_and_invalidate(mock_root, monkeypatch):
+    """decision_rows 缓存：同签名命中（不再重读全部产物）；新 audit 落盘后自动失效重算。"""
+    from src.store import artifacts, query
+    from src.store.paths import audit_dir
+
+    query._DECISION_ROWS_CACHE.clear()
+    n = {"calls": 0}
+    real = artifacts.list_artifacts
+
+    def counted(*a, **k):
+        n["calls"] += 1
+        return real(*a, **k)
+
+    monkeypatch.setattr(artifacts, "list_artifacts", counted)
+    r1 = query.decision_rows("XAUTUSDT")
+    calls1 = n["calls"]
+    assert len(r1) == 10 and calls1 >= 1
+    r2 = query.decision_rows("XAUTUSDT")
+    assert n["calls"] == calls1, "second call should hit cache"
+    assert len(r2) == len(r1)
+    # 新 audit 文件落盘 → 目录 mtime/数量变 → 缓存失效、重新计算；dummy 文件不匹配任何 audit key，不影响行数
+    (audit_dir("XAUTUSDT") / "_cache_probe.json").write_text("{}", encoding="utf-8")
+    r3 = query.decision_rows("XAUTUSDT")
+    assert n["calls"] > calls1, "new artifact should invalidate cache"
+    assert len(r3) == len(r1)
+    query._DECISION_ROWS_CACHE.clear()

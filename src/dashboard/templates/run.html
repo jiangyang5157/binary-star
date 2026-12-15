@@ -45,27 +45,6 @@
 </section>
 
 <div class="section-head">
-  <h2>Run once</h2>
-  <span class="hint">单个决策点：补齐行情并计算到决策（dry-run 不下单；已有 read 复用，不重调 LLM）</span>
-</div>
-<section class="card">
-  <div class="filters">
-    <div class="field tight"><label class="lbl" for="r-symbol">Symbol</label><select class="input" id="r-symbol"></select></div>
-    <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="r-strategies"></div></div>
-    <div class="field tight grow"><label class="lbl" for="r-ts">决策点 ts（留空 = 当前最后一根 15m；UTC ISO / ms）</label>
-      <input class="input" id="r-ts" placeholder="now 或 1797220800000 / 2026-12-14T04:00Z" autocomplete="off"></div>
-    <div class="field tight"><span class="lbl">&nbsp;</span>
-      <div class="row">
-        <button class="btn" id="r-plan">预检</button>
-        <button class="btn primary" id="r-run"><svg class="btn-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8 4.5 2.8z"/></svg>运行一次</button>
-      </div></div>
-  </div>
-  <div id="r-plan-box"></div>
-  <div id="r-result"></div>
-  <div id="r-recent"></div>
-</section>
-
-<div class="section-head">
   <h2>Audit</h2>
   <span class="hint">对已下单的 decision 在未来行情上模拟：只写确定结果（tp / sl / no_fill）；open / pending 不写入；不调 LLM。按区间审计用上方「Backtest 窗口」的「审计」。</span>
 </div>
@@ -118,21 +97,15 @@
   <div id="j-selection" class="bt-meta"></div>
   <div id="j-evo-panel">
   <details class="glossary" id="j-help">
-    <summary>怎么读报告 · 术语（点开）</summary>
+    <summary>怎么读报告 · 口径速查（点开）</summary>
+    <div class="small muted" style="margin-top:4px">单项操作说明已内联在对应区块的 hint / tooltip（如「带入网格编辑器」、「展开候选排名」、「最近审计」等）；这里只留跨区块的 8 条口径。完整版：<code>docs/backtest-sop.md</code>。</div>
     <dl>
-      <dt>选择集</dt><dd>范围内每个 ts 的最新 decision 中，属于<b>当前版本</b>（策略/read/distill/decision 版本）的条目；旧版本会被过滤成「旧版本跳过」，不参与评估。</dd>
-      <dt>旧版本跳过</dt><dd>配置/代码变了之后，旧 decision 不再是当前版本 → 不参与进化。刷新方式：<b>刷新已有范围</b>（只重算已有 decisions，read 复用，0 LLM；推荐）或 Backtest 窗口勾全量（可能含从未读过的 ts → 看预检的 read 新建次数）。</dd>
-      <dt>train / test</dt><dd>选择集按时间顺序 70/30 切分：train 用来排序候选，test（最近 30%）只用来验收最终 chosen（不参与选优）。</dd>
-      <dt>门槛 min_fills / min_fills_test</dt><dd>train 成交少于 min_fills 的候选不可选（fitness = 空，显示「样本不足」）；chosen 的 test 成交少于 min_fills_test 时无法证明样本外有效（结论偏弱，样本偏少）。</dd>
-      <dt>候选 / chosen</dt><dd>候选 = 一次运行里枚举/LLM 提议的全部参数组合（只在内存评估）；chosen = 其中 train 最优、送去 test 验收的那个（报告里高亮）。</dd>
-      <dt>基线</dt><dd>当前生效配置在同一选择集上的表现（train/test 同口径）；候选要赢过基线（test total R > 基线 + margin）才会 ACCEPTED。</dd>
-      <dt>各策略 baseline</dt><dd>按<b>仲裁后</b>结果统计每个策略在当前配置下的表现：产生 orders（该策略 action 带单的决策数）/ 被选中 orders（最终 chosen）/ fills / 胜-负 / total R / train·test fills。<b>可进化</b> = train fills ≥ min_fills 且 test fills ≥ min_fills_test；<b>数据不足</b> = 样本不够，建议忽略；<b>验收退化</b> = 基线 test fills &lt; min_fills_test → 基线 test fitness 变 −∞，任何 test fills 达标的候选都会"赢"基线（哪怕亏钱）→ 该策略的 ACCEPTED 不可信，别采纳。一轮进化只调一个目标策略（另一个策略的已存 action 固定参与仲裁）。</dd>
-      <dt>最近审计</dt><dd>Audit 区里默认<b>收起为一行摘要</b>：最近 8 条已定结果的 TP / SL / no_fill 计数 + 最新一条（时间 / 结果 / P&amp;L R / 策略 / 方向 / Bars / 查看）；点「展开最近审计（8 条）」看明细表。<b>8 只是前端展示上限</b>（`/api/audit-history?limit=8`；后端默认 10、最大 200），不是业务规则；摘要里的计数只统计这 8 条，全部统计看上方覆盖 tiles。</dd>
-      <dt>带入网格编辑器</dt><dd>把 LLM 提议的「策略网格 / Exit 网格」复制到上方网格编辑器，并切到「网格搜索」tab：可手动增删维度/取值后用 0 LLM 重跑（或直接对照）。<b>只填编辑器，不会自动运行、不会调 LLM、不改配置</b>。LLM 这次候选已经评估过该网格，所以「带入」主要用于复用/微调。</dd>
-      <dt>候选参数覆盖 / 候选排名</dt><dd><b>候选参数覆盖</b> = chosen 的覆盖值表（参数 / 候选值 / 类别「策略·exit」；未列出的参数保持当前配置；apply 时与当前生效值相同的键会跳过）。<b>候选排名</b>默认收起（占空间大，通常只在调参/排查时看）：点「展开候选排名（N 个）」才显示候选池（按 train fitness 倒序、来源筛选、显示全部；test 只评 chosen）；切到别的报告会重新收起。</dd>
-      <dt>patch vs advice</dt><dd><b>patch/&lt;run_id&gt;.json</b> = 正式进化报告（LLM 模式含 LLM 提议的摘要；评估/选优/test 验收/结论都是<b>本地确定性代码</b>算的，LLM 不决定 ACCEPTED）；<b>advice/&lt;run_id&gt;.json</b> = 仅 LLM 模式的原始提议档案（LLM 看到的完整 prompt、原始响应、校验/被拒项）；网格模式（0 LLM）只有 patch。平时看 patch；复盘 LLM 为什么这么提议看 advice。</dd>
-      <dt>ACCEPTED / REJECTED / 样本脆弱</dt><dd>ACCEPTED = chosen 在 test 上赢过基线；REJECTED = 没赢或样本不足；「样本脆弱」= 成交笔数少（train&lt;10 / test&lt;5），结论仅供参考，建议攒样本再验证。</dd>
-      <dt>全局 vs symbol</dt><dd>策略参数默认在 <code>config/strategies/&lt;name&gt;/config.yaml</code>（<b>global 默认</b>，新 symbol 用）；<b>「应用采纳」只写该 symbol 的覆盖</b> <code>config/strategies/&lt;name&gt;/symbols/&lt;SYMBOL&gt;.yaml</code>，只影响该 symbol、其它 symbol 不变、global 不改；生效值 = global 默认 ⊕ 本 symbol 覆盖（上面 chips 里标了 <b>global / 覆盖</b> 来源）。exit（breakeven_r、trail_*）同样是 per-symbol 覆盖（<code>config/symbols/&lt;SYMBOL&gt;.yaml</code>）。</dd>
+      <dt>选择集 / 旧版本跳过</dt><dd>选择集 = 范围内每个 ts 的最新 decision 中属于<b>当前版本</b>（策略/read/distill/decision）的条目；配置/代码变了之后旧 decision 不再是当前版本 → 显示「旧版本跳过」、不参与进化。刷新用「刷新已有范围 / 填入已有范围」（只重算已有 decisions，read 复用，0 LLM）或 Backtest 窗口勾全量。</dd>
+      <dt>train / test / 门槛</dt><dd>先过滤后按时间顺序 70/30 切：train（前 70%）用来排序候选，test（最近 30%）只验收最终 chosen。候选 train 成交 &lt; min_fills 不可选（显示「样本不足」）；chosen 的 test 成交 &lt; min_fills_test → 样本偏少/样本脆弱（train&lt;10 或 test&lt;5 也标样本脆弱，结论仅供参考）。</dd>
+      <dt>基线 / ACCEPTED / 验收退化</dt><dd>基线 = 当前生效配置在同一选择集上的表现；候选要<b>赢过基线</b>（test total R &gt; 基线 + margin）才 ACCEPTED。若基线自身 test fills &lt; min_fills_test → <b>验收退化</b>：基线 test fitness 变 −∞，候选随便达标就「赢」→ 该策略 ACCEPTED 不可信，别采纳（各策略 baseline 会标红提示）。</dd>
+      <dt>各策略 baseline</dt><dd>按仲裁后结果统计每个策略在当前配置下的表现（产生/被选中 orders、fills、胜-负、total R、train·test fills）；<b>可进化</b>=样本够，<b>数据不足</b>=忽略，<b>验收退化</b>=别采纳。一轮进化只调一个目标策略（其它策略已存 action 固定参与仲裁）。</dd>
+      <dt>patch vs advice</dt><dd><b>patch/&lt;run_id&gt;.json</b> = 正式进化报告（LLM 模式含提议摘要；评估/选优/test 验收/结论都是<b>本地代码</b>算的，LLM 不决定 ACCEPTED）；<b>advice/&lt;run_id&gt;.json</b> = 仅 LLM 模式的原始提议档案（完整 prompt、原始响应、校验/被拒项）；网格模式只有 patch。</dd>
+      <dt>全局 vs symbol（写回范围）</dt><dd>策略默认在 <code>config/strategies/&lt;name&gt;/config.yaml</code>（global）；「应用采纳」只写该 symbol 覆盖 <code>config/strategies/&lt;name&gt;/symbols/&lt;SYMBOL&gt;.yaml</code>（+ exit 走 <code>config/symbols/&lt;SYMBOL&gt;.yaml</code>）；其它 symbol 与 global 不变。生效值 = global ⊕ 本 symbol 覆盖。</dd>
       <dt>0 LLM 口径</dt><dd>只有 read 会调 LLM；decision/audit 是本地计算。配置改了只重算 decision/audit（read 复用，0 LLM）；只有「新建 read」才算 LLM 次数。</dd>
       <dt>写回之后</dt><dd>先刷新（策略变 → 计算+审计；只 exit 变 → 审计）→ 确认选择集「旧版本跳过 0」→ 用新数据/新样本再进化；别在同一小样本上立刻反复进化（多重检验）。</dd>
     </dl>
@@ -160,6 +133,26 @@
   <div id="j-report"></div>
   <div id="j-history"></div>
 </section>
+
+<details class="card runonce-fold" id="runonce-fold">
+  <summary>单点试算（Run once · 调试用，默认收起）<span class="hint">只在查「某个 ts 会怎么决策」时用（dry-run 不下单；已有 read 复用）；日常回填/进化用上面的 Backtest 窗口与 Evolution</span></summary>
+  <div class="runonce-body">
+    <div class="filters">
+      <div class="field tight"><label class="lbl" for="r-symbol">Symbol</label><select class="input" id="r-symbol"></select></div>
+      <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="r-strategies"></div></div>
+      <div class="field tight grow"><label class="lbl" for="r-ts">决策点 ts（留空 = 当前最后一根 15m；UTC ISO / ms）</label>
+        <input class="input" id="r-ts" placeholder="now 或 1797220800000 / 2026-12-14T04:00Z" autocomplete="off"></div>
+      <div class="field tight"><span class="lbl">&nbsp;</span>
+        <div class="row">
+          <button class="btn" id="r-plan">预检</button>
+          <button class="btn primary" id="r-run"><svg class="btn-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8 4.5 2.8z"/></svg>运行一次</button>
+        </div></div>
+    </div>
+    <div id="r-plan-box"></div>
+    <div id="r-result"></div>
+    <div id="r-recent"></div>
+  </div>
+</details>
 
 {% endblock %}
 

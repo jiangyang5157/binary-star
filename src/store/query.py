@@ -6,11 +6,40 @@
 """
 from __future__ import annotations
 
+import os
+import threading
 from typing import Iterable, List, Optional
 
 from src.pipeline.data import load_system_config
 from src.store import artifacts, keys
-from src.store.paths import trades_path
+from src.store.paths import audit_dir, decision_dir, read_dir, trades_path
+
+# decision_rows 缓存：每次全量读 decision/read/audit（1409 ts ≈ 4200 个小 JSON ≈ 0.3–0.5s），
+# 而 health/gate/SSE/dataset_status/audits/history/patches 都会反复调用 → 首屏/2s SSE 都卡在这。
+# 用「目录 mtime+文件数 + exit hash + 路径」做签名：新 decision/read/audit 落盘或 exit 配置变 → 自动失效。
+_DECISION_ROWS_CACHE: dict = {}
+_DECISION_ROWS_LOCK = threading.Lock()
+_DECISION_ROWS_CACHE_MAX = 8
+
+
+def _dir_sig(path) -> tuple:
+    """目录签名 = (最大文件 mtime_ns, 文件数)。用文件 mtime（不只目录 mtime）才能发现**原地覆盖**的改动
+    （如测试/手工改旧 decision 的版本字段）；只 scandir 不读内容，成本 ~ms。"""
+    try:
+        n = 0
+        mx = 0
+        with os.scandir(path) as it:
+            for e in it:
+                try:
+                    mt = e.stat().st_mtime_ns
+                except OSError:
+                    continue
+                n += 1
+                if mt > mx:
+                    mx = mt
+        return (mx, n)
+    except OSError:
+        return (0, 0)
 
 
 def _resolve(symbol: str, cfg: Optional[dict] = None) -> str:
@@ -19,12 +48,33 @@ def _resolve(symbol: str, cfg: Optional[dict] = None) -> str:
 
 
 def decision_rows(symbol: str, cfg: Optional[dict] = None) -> List[dict]:
-    """该 symbol 每个 ts 的最新 decision + read + 当前版本的 audit（按 ts 升序）。"""
+    """该 symbol 每个 ts 的最新 decision + read + 当前版本的 audit（按 ts 升序）。
+
+    带进程内缓存（见 ``_DECISION_ROWS_CACHE``）：新产物落盘 / exit 配置变 / 换数据根自动失效。
+    """
     from src.stages.audit import latest_decisions
 
     cfg = cfg or load_system_config()
     sym = _resolve(symbol, cfg)
     ep_hash = keys.exit_policy_hash(sym)
+    dec_dir, r_dir, a_dir = decision_dir(sym, cfg), read_dir(sym, cfg), audit_dir(sym, cfg)
+    cache_key = (str(dec_dir), str(r_dir), str(a_dir), ep_hash)
+    sig = (_dir_sig(dec_dir), _dir_sig(r_dir), _dir_sig(a_dir))
+    hit = _DECISION_ROWS_CACHE.get(cache_key)
+    if hit is not None and hit[0] == sig:
+        return list(hit[1])
+    with _DECISION_ROWS_LOCK:
+        hit = _DECISION_ROWS_CACHE.get(cache_key)
+        if hit is None or hit[0] != sig:
+            rows = _compute_decision_rows(sym, cfg, ep_hash, latest_decisions)
+            _DECISION_ROWS_CACHE[cache_key] = (sig, rows)
+            while len(_DECISION_ROWS_CACHE) > _DECISION_ROWS_CACHE_MAX:
+                _DECISION_ROWS_CACHE.pop(next(iter(_DECISION_ROWS_CACHE)))
+            return list(rows)
+        return list(hit[1])
+
+
+def _compute_decision_rows(sym: str, cfg: dict, ep_hash: str, latest_decisions) -> List[dict]:
     decs = latest_decisions(artifacts.list_artifacts("decision", sym, cfg))
     rows: List[dict] = []
     for d in decs:

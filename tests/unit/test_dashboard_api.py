@@ -238,3 +238,17 @@ def test_request_shutdown_terminates_running_job_and_audit(monkeypatch):
     ap.terminate.assert_called_once()
     jp.wait.assert_called_once()
     ap.wait.assert_called_once()
+
+
+def test_audit_decision_paths_do_not_import_matplotlib():
+    """回测/审计/服务端常用路径不应拉起 matplotlib（读盘渲染快照时才需要）→ 启动/首屏快。"""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    code = ("import sys, src.stages.audit, src.strategies.base, src.store.query; "
+            "print('matplotlib' in sys.modules, 'mplfinance' in sys.modules)")
+    r = subprocess.run([sys.executable, "-c", code], cwd=str(root), capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-500:]
+    assert r.stdout.strip().splitlines()[-1] == "False False", r.stdout + r.stderr[-300:]

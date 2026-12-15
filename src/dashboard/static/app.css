@@ -904,3 +904,14 @@ select.input:focus {
 .patch-hist td.nowrap { white-space: nowrap; }
 /* 作用域行：flex + gap 保证「仅 BTCUSDT / exit 生效值 / hash …」之间有稳定间距（之前 span 间无空白 → 值h 粘连）。 */
 .cfg-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+
+/* 单点试算（Run once）：主流程外、默认收起的调试工具（省首屏空间） */
+.runonce-fold > summary {
+  cursor: pointer; list-style: none; font-size: 13px; font-weight: 500; color: var(--text-secondary);
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+}
+.runonce-fold > summary::-webkit-details-marker { display: none; }
+.runonce-fold > summary::before { content: "▸"; color: var(--text-muted); }
+.runonce-fold[open] > summary::before { content: "▾"; }
+.runonce-fold[open] > summary { margin-bottom: 10px; }
+.runonce-fold .runonce-body { margin-top: 2px; }

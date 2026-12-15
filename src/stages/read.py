@@ -11,7 +11,6 @@ import tempfile
 import time
 from typing import Any, Dict, List, Optional
 
-from src.pipeline.chart import load_visual_config, render_snapshots
 from src.pipeline.data import RawMarketData, load_system_config
 from src.pipeline.distill import load_distill_config
 from src.pipeline.read import MarketRead, read_market
@@ -78,6 +77,8 @@ def build_read(symbol: str, ts: int, cfg: Optional[dict] = None, client: Any = N
     pack = feature_pack_from_artifact(feat)
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="read-") as tmp:
+        # 延迟导入：只有真正读盘渲染快照时才拉起 matplotlib 链（server/audit/decision/策略不需要）
+        from src.pipeline.chart import load_visual_config, render_snapshots
         bundle = render_snapshots(symbol, raw, cfg, dcfg, vis_cfg=load_visual_config(), out_dir=tmp)
         read = read_market(pack, bundle, cfg, client=client)
     elapsed_ms = int((time.monotonic() - t0) * 1000)
