@@ -373,6 +373,8 @@
     var p = bParams();
     if (!window.confirm("审计（" + p.sym + "）：窗口内已下单的 decision\n\n只在结果确定时写入（tp / sl / no_fill）；不调 LLM；必要时补拉后续行情。继续？")) return;
     setBStatus("审计启动中…");
+    // Audit 区跟随同一个 symbol，进度/覆盖才会同步显示（后端是同一个 audit 任务）
+    if ($("a-symbol")) $("a-symbol").value = p.sym;
     postJSON("/api/audits/run?symbol=" + encodeURIComponent(p.sym) +
       "&ts_from=" + encodeURIComponent(bPlan.grid.from) +
       "&ts_to=" + encodeURIComponent(bPlan.grid.to))
