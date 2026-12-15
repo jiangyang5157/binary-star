@@ -412,7 +412,6 @@
     box.innerHTML =
       '<span class="pulse-dot"></span>' +
       '<b class="mono">' + esc(s.symbol || "—") + "</b> session" +
-      (s.stage != null ? ' <span class="small muted">S' + esc(s.stage) + "</span>" : "") +
       ' <span class="small muted">· ' + esc(label) + "</span>" +
       (s.elapsed_seconds != null
         ? ' <span class="small muted">· ' + duration(s.elapsed_seconds) + "</span>"

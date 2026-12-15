@@ -534,7 +534,7 @@ setTimeout(() => {
 }, 30);
 
 setTimeout(() => {
-  // 2) 运行 1→4
+  // 2) 运行一次
   elements["r-run"].onclick();
   // 3) audit：点 run（已最新分支 → pollAudit）+ 刷新覆盖
   elements["a-run"].onclick();
@@ -547,6 +547,8 @@ setTimeout(() => {
   const planHtml = (elements["r-plan-box"] || {})._html || "";
   if (planHtml.indexOf("预计 LLM 调用") === -1 || planHtml.indexOf("fkey123456789") === -1) problems.push("plan not rendered");
   if (planHtml.indexOf("复用") === -1) problems.push("plan missing reuse state");
+  if (planHtml.indexOf('<span class="idx"></span>') === -1) problems.push("chain step dot missing");
+  if (planHtml.indexOf('<span class="idx">1') !== -1) problems.push("chain step still shows stage numbers");
   const resHtml = (elements["r-result"] || {})._html || "";
   ["dkey123456789", "TREND_DOWN", "vp_trend", "chosen", "查看决策", "复用"].forEach((t) => {
     if (resHtml.indexOf(t) === -1) problems.push("result missing: " + t);
@@ -805,6 +807,78 @@ def test_decision_js_trace_and_live_compare(tmp_path):
     harness = tmp_path / "decision_harness.js"
     harness.write_text(DECISION_HARNESS, encoding="utf-8")
     proc = subprocess.run([NODE, str(harness), str(APP_JS), str(DECISION_JS)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
+LOGS_URL_HARNESS = r'''const appPath = process.argv[2];
+const logsPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+
+const elements = {};
+function makeEl(id) {
+  const el = {
+    id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    onclick: null, clientWidth: 700,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; },
+    removeAttribute() {}, addEventListener() {},
+    querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { return c; }, removeChild(c) { return c; }, firstChild: null,
+    insertAdjacentHTML() {},
+  };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; } });
+  return el;
+}
+global.window = global;
+global.addEventListener = () => {};
+global.document = {
+  getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement() { return makeEl("el"); },
+  createElementNS() { return makeEl("svg"); },
+  querySelectorAll() { return []; },
+  addEventListener() {},
+};
+global.location = { pathname: "/logs", search: "?component=audit&level=info" };
+global.setInterval = () => 0;
+global.EventSource = undefined;
+
+const now = new Date().toISOString();
+const logsData = {
+  logs: [
+    { ts: now, level: "info", component: "audit", event: "outcome", symbol: "XAUTUSDT",
+      decision_key: "abc123def456", exit_reason: "tp", pnl_r: 1.8 },
+    { ts: now, level: "info", component: "live", event: "hold", symbol: "XAUTUSDT", px: 3685.58, reason: "no decision" },
+  ],
+  summary: { now, window_minutes: 1440, last: {}, counts: { audit: 1, live: 1 }, levels: { info: 2, warn: 0, error: 0 },
+    errors: 0, warnings: 0, error_samples: [], read: { calls: 0, errors: 0, fallbacks: 0, avg_ms: null, max_ms: null } },
+  live: { running: [], dry_run: true },
+  components: ["history", "feature", "read", "decision", "audit", "patch", "live", "server", "job"],
+};
+global.fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve(logsData) });
+
+require(appPath);
+require(logsPath);
+
+setTimeout(() => {
+  const body = (elements["l-body"] || {})._html || "";
+  const problems = [];
+  if (body.indexOf("AUDIT TP") === -1) problems.push("audit row missing");
+  if (body.indexOf("HOLD") !== -1) problems.push("component filter not applied from URL");
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  console.log("ok");
+}, 150);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_logs_js_deep_link_component_filter(tmp_path):
+    """/logs?component=audit 直达（Run 页「读盘日志/决策日志」链接）：组件 chip 按 URL 预选并过滤。"""
+    harness = tmp_path / "logs_url_harness.js"
+    harness.write_text(LOGS_URL_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(harness), str(APP_JS), str(LOGS_JS)],
                           capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert "ok" in proc.stdout

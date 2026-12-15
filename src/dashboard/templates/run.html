@@ -5,7 +5,7 @@
 
 <div class="section-head">
   <h2>Run once</h2>
-  <span class="hint">1→4：history → feature → read → decision（dry-run 不下单；已有 read 复用，0 次 LLM）</span>
+  <span class="hint">补齐行情并计算到决策（dry-run 不下单；已有 read 复用，不重调 LLM）</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -16,7 +16,7 @@
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <div class="row">
         <button class="btn" id="r-plan">预检</button>
-        <button class="btn primary" id="r-run">▶ 运行 1→4</button>
+        <button class="btn primary" id="r-run">▶ 运行一次</button>
       </div></div>
   </div>
   <div id="r-plan-box"></div>
@@ -26,7 +26,7 @@
 
 <div class="section-head">
   <h2>Audit</h2>
-  <span class="hint">6：有 order 的 decision → 在未来 raw 上模拟；只写 resolved（tp / sl / no_fill）；open / pending 不落盘</span>
+  <span class="hint">对已下单的 decision，在未来行情上模拟（必要时补拉缺失数据）；只写确定的结果（tp / sl / no_fill），open / pending 不写入结果</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -45,7 +45,7 @@
 
 <div class="section-head">
   <h2>Evolution</h2>
-  <span class="hint">7（patch）：参数网格 → 样本内选优 → 样本外验证 → 采纳/拒绝；不重调 LLM；用当前 selection 的 decision</span>
+  <span class="hint">参数网格 → 样本内选优 → 样本外验证 → 采纳 / 拒绝；不重调 LLM；使用当前 selection 的 decision</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -59,7 +59,7 @@
       <input class="input" id="j-from" placeholder="2026-12-14 或 1797220800000"></div>
     <div class="field tight"><span class="lbl">To ts（可选）</span>
       <input class="input" id="j-to" placeholder="留空 = 到最新"></div>
-    <label class="chk"><input type="checkbox" id="j-apply"> 采纳后写回配置（--apply）</label>
+    <label class="chk"><input type="checkbox" id="j-apply"> 采纳后写回配置</label>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <div class="row">
         <button class="btn primary" id="j-run">▶ 运行 evolution</button>

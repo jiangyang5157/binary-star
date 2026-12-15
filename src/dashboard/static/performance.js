@@ -185,7 +185,7 @@
     var times = list.map(function (t) { return parseDate(t.time); })
       .filter(function (d) { return d && !isNaN(d.getTime()); });
     if (!list.length || !times.length) {
-      text(svg, "暂无决策样本（先跑 decision 阶段）", W / 2, H / 2, "middle", "#6f8098", 12);
+      text(svg, "暂无决策样本（先到 Run 页生成决策）", W / 2, H / 2, "middle", "#6f8098", 12);
       return;
     }
     var tMin = Math.min.apply(null, times.map(function (d) { return d.getTime(); }));

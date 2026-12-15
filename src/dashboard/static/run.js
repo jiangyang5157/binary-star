@@ -1,4 +1,4 @@
-/* BinaryStar dashboard — Run page: one-off 1→4 · audit coverage · evolution (patch). */
+/* BinaryStar dashboard — Run page: one-off run · audit coverage · evolution (patch). */
 (function () {
   "use strict";
 
@@ -101,9 +101,9 @@
   function keyHtml(key) {
     return key ? '<span class="mono">' + esc(key) + "</span>" : '<span class="muted">—</span>';
   }
-  function chainStep(idx, name, state, stateCls, detail) {
+  function chainStep(name, state, stateCls, detail) {
     return '<div class="pipe-step ' + stateCls + '">' +
-      '<span class="idx">' + idx + "</span>" +
+      '<span class="idx"></span>' +
       '<span class="name">' + esc(name) + "</span>" +
       '<span class="detail">' + detail + "</span>" +
       '<span class="state">' + esc(state) + "</span></div>";
@@ -122,7 +122,7 @@
     ).join(",");
   }
 
-  /* ══ Run once（1→4）══════════════════════════════════════ */
+  /* ══ Run once ════════════════════════════════════════════ */
   var lastResult = null;
   var lastPlan = null;
 
@@ -146,19 +146,19 @@
     }
     var html = '<div class="pipe" style="margin-top:var(--sp-3)">';
     if (plan.needs_history) {
-      html += chainStep(1, "history", "需补数据", "warn", esc(plan.note || "本地窗口数据不足"));
-      html += chainStep(2, "feature", "待定", "warn", "运行后按真实窗口计算");
-      html += chainStep(3, "read", "待定", "warn", "预计 1 次 LLM");
-      html += chainStep(4, "decision", "待定", "warn", "运行后计算");
+      html += chainStep("history", "需补数据", "warn", esc(plan.note || "本地窗口数据不足"));
+      html += chainStep("feature", "待定", "warn", "运行后按真实窗口计算");
+      html += chainStep("read", "待定", "warn", "预计 1 次 LLM");
+      html += chainStep("decision", "待定", "warn", "运行后计算");
     } else {
       var f = plan.feature || {}, r = plan.read || {}, d = plan.decision || {};
-      html += chainStep(1, "history", "已覆盖", "ok",
+      html += chainStep("history", "已覆盖", "ok",
         "本地 history 已到该 ts · " + esc(fmtTime(plan.ts_iso)));
-      html += chainStep(2, "feature", f.exists ? "复用" : "新建", f.exists ? "ok" : "warn", keyHtml(f.key));
-      html += chainStep(3, "read", r.exists ? "复用" : "新建", r.exists ? "ok" : "warn",
-        (r.exists ? "复用已有 read（0 次 LLM）" : "将调用 LLM（" + esc(r.model || "") + "，1 次）") +
+      html += chainStep("feature", f.exists ? "复用" : "新建", f.exists ? "ok" : "warn", keyHtml(f.key));
+      html += chainStep("read", r.exists ? "复用" : "新建", r.exists ? "ok" : "warn",
+        (r.exists ? "复用已有 read（不调 LLM）" : "将调用 LLM（" + esc(r.model || "") + "，1 次）") +
         " · " + keyHtml(r.key));
-      html += chainStep(4, "decision", d.exists ? "复用" : "新建", d.exists ? "ok" : "warn", keyHtml(d.key));
+      html += chainStep("decision", d.exists ? "复用" : "新建", d.exists ? "ok" : "warn", keyHtml(d.key));
     }
     html += "</div>";
     var n = plan.would_call_llm;
@@ -188,11 +188,11 @@
     }
     var reused = res.reused || {};
     var html = '<div class="divider"></div><div class="pipe">';
-    html += chainStep(1, "history", "ok", "ok", "已确保窗口数据（必要时补拉）");
-    html += chainStep(2, "feature", reused.feature ? "复用" : "新建", reused.feature ? "ok" : "warn", keyHtml(res.feature_key));
-    html += chainStep(3, "read", reused.read ? "复用" : "新建", reused.read ? "ok" : "warn",
-      (reused.read ? "复用已有 read（0 次 LLM）" : "调用 LLM（1 次）") + " · " + keyHtml(res.read_key));
-    html += chainStep(4, "decision", reused.decision ? "复用" : "新建", reused.decision ? "ok" : "warn", keyHtml(res.decision_key));
+    html += chainStep("history", "ok", "ok", "已确保窗口数据（必要时补拉）");
+    html += chainStep("feature", reused.feature ? "复用" : "新建", reused.feature ? "ok" : "warn", keyHtml(res.feature_key));
+    html += chainStep("read", reused.read ? "复用" : "新建", reused.read ? "ok" : "warn",
+      (reused.read ? "复用已有 read（不调 LLM）" : "调用 LLM（1 次）") + " · " + keyHtml(res.read_key));
+    html += chainStep("decision", reused.decision ? "复用" : "新建", reused.decision ? "ok" : "warn", keyHtml(res.decision_key));
     html += "</div>";
 
     var rd = res.read || {};
@@ -241,7 +241,7 @@
     links.push('<a class="btn sm" href="/logs?component=decision">决策日志</a>');
     html += '<div class="row wrap" style="margin-top:var(--sp-3);gap:8px">' + links.join("") +
       '<span class="spacer"></span><span class="small muted">' +
-      (res.llm_called ? "本次调用 LLM 1 次" : "本次复用已有 read（0 次 LLM）") + "</span></div>";
+      (res.llm_called ? "本次调用 LLM 1 次" : "本次复用已有 read（不调 LLM）") + "</span></div>";
     box.innerHTML = html;
   }
 
@@ -306,7 +306,7 @@
     }).catch(function () {});
   }
 
-  /* ══ Audit（6）═══════════════════════════════════════════ */
+  /* ══ Audit ═══════════════════════════════════════════════ */
   var auditTimer = null;
   var auditWasRunning = false;
 
@@ -398,7 +398,7 @@
   function onAuditRun() {
     var sym = auditSym();
     if (!sym) return;
-    if (!window.confirm("跑 audit（" + sym + "）？\n\n只读已有 decision + 补齐 forward raw；只写 resolved（tp/sl/no_fill）；不调 LLM。")) return;
+    if (!window.confirm("跑 audit（" + sym + "）？\n\n只读已有 decision + 补齐后续行情；只写确定的结果（tp / sl / no_fill）；不调 LLM。")) return;
     setAuditMsg("启动中…");
     postJSON("/api/audits/run?symbol=" + encodeURIComponent(sym)).then(function (res) {
       if (!res.ok) { setAuditMsg("启动失败：" + (res.body.detail || res.status)); return; }
@@ -419,7 +419,7 @@
     postJSON("/api/audits/stop").then(function () { pollAudit(); }).catch(function () {});
   }
 
-  /* ══ Evolution（7 → patch）═══════════════════════════════ */
+  /* ══ Evolution ═══════════════════════════════════════════ */
   var jobTimer = null;
   var jobWasRunning = false;
 
@@ -576,7 +576,7 @@
     var from = ($("j-from") ? $("j-from").value : "").trim();
     var to = ($("j-to") ? $("j-to").value : "").trim();
     var apply = $("j-apply") && $("j-apply").checked;
-    if (apply && !window.confirm("采纳后会写回 config/strategies/" + strat + "/config.yaml（--apply）。继续？")) return;
+    if (apply && !window.confirm("采纳后会写回 config/strategies/" + strat + "/config.yaml。继续？")) return;
     var range = (from || to) ? "（ts 范围 " + (from || "最早") + " → " + (to || "最新") + "）" : "（全部 decision）";
     if (!window.confirm("跑 evolution（" + sym + " / " + strat + "）" + range + "？\n\n不重调 LLM；约 10-30s，可 Stop。")) return;
     var q = new URLSearchParams({ kind: "evolve", symbol: sym, strategy: strat });

@@ -26,6 +26,7 @@
   var live = {};
   var openKey = null;  // expanded group key (for detail row)
   var chipsComponent = "";   // current component chip ("": all)
+  var urlSymbolApplied = false;   // ?symbol= 只应用一次（否则自动刷新会把用户手选的 symbol 顶回去）
 
   // ── helpers ──────────────────────────────────────────────
   function parseDate(v) {
@@ -510,16 +511,17 @@
       summary = (d && d.summary) || {};
       live = (d && d.live) || {};
       fillSymbols();
-      // 支持 /logs?symbol=XAUTUSDT（从 Live 卡跳转带过来）
+      // 支持 /logs?symbol=XAUTUSDT（从 Live 卡 / 决策跳转带过来；只应用一次）
       var qsym = (new URLSearchParams(location.search).get("symbol") || "").toUpperCase();
       var sel = document.getElementById("l-symbol");
-      if (qsym && sel) {
+      if (!urlSymbolApplied && qsym && sel) {
         if (!sel.querySelector('option[value="' + qsym + '"]')) {
           var opt = document.createElement("option");
           opt.value = qsym; opt.textContent = qsym;
           sel.appendChild(opt);
         }
         sel.value = qsym;
+        urlSymbolApplied = true;
       }
       renderHealth();
       renderRows();
@@ -548,6 +550,23 @@
 
   // 初始时间窗：24h（批量回放/样例数据也能看到）
   if (winSel) winSel.value = "1440";
+
+  // URL 直达：/logs?component=read&level=error&window=60
+  (function () {
+    var p = new URLSearchParams(location.search);
+    var c = p.get("component");
+    if (c && COMPONENTS.indexOf(c) !== -1) chipsComponent = c;
+    var lvl = p.get("level");
+    if (lvl) {
+      var le = document.getElementById("l-level");
+      if (le && le.querySelector && le.querySelector('option[value="' + lvl + '"]')) le.value = lvl;
+    }
+    var w = p.get("window");
+    if (w) {
+      var we = document.getElementById("l-window");
+      if (we && we.querySelector && we.querySelector('option[value="' + w + '"]')) we.value = w;
+    }
+  })();
   load();
   setInterval(function () {
     var auto = document.getElementById("l-auto");

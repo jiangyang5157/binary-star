@@ -127,7 +127,7 @@
       var filtered = state.symbol || state.result || state.strategy || state.direction || state.q;
       if (total === 0 && !filtered) {
         body.innerHTML = '<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">' +
-          '还没有决策 —— 去 <a href="/run">Run 页</a> 跑一次 1→4（先 history / read），或先跑 <code class="mono">src.stages.run</code>。</td></tr>';
+          '还没有决策 —— 去 <a href="/run">Run 页</a>运行一次。</td></tr>';
       } else if (total === 0) {
         body.innerHTML = '<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">' +
           '没有匹配的决策。 <button class="btn sm" id="d-reset2">重置筛选</button></td></tr>';

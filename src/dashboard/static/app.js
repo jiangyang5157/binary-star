@@ -122,7 +122,7 @@
       var staleTotal = stale.strategy + stale.read + stale.distill;
       var html;
       if (!decisions) {
-        html = '<span class="badge neutral">数据集空</span> <span class="small muted">还没有 decision —— 去 <a href="/run">Run 页</a> 跑一次 1→4（先 history/read）。</span>';
+        html = '<span class="badge neutral">数据集空</span> <span class="small muted">还没有决策 —— 去 <a href="/run">Run 页</a>运行一次。</span>';
       } else if (!staleTotal) {
         html = '<span class="badge bull">数据集最新</span> <span class="small muted">' + decisions + " decisions · " +
           orders + " orders · " + resolved + " resolved" +

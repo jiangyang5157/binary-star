@@ -65,8 +65,8 @@ python3 -m src.dashboard.server --port 8090 --data-root mock   # 用 mock/ 样�
 - **Decisions** — 列表：Time/Symbol/Macro·Micro/Conf/Strategy/Direction/RR/**Result**（TP/SL/NO_FILL/OPEN/HOLD + R）；**服务端筛选**（Symbol/Result/Strategy/Direction/搜索）+ 统计条 + **URL 状态**（可刷新/分享）+ 顶部**数据集新鲜度**提示（旧版本 → 去 Run 重跑）；整行可点进详情；
 - **Decision 详情** — 状态徽章 · Order / Outcome（audit）· Actions · Read · **Live vs audit**（真实成交 vs 规则模拟对照）· **Trace**（feature/read/decision/audit key 可复制 + 版本 + 时间线）· `↻ 重跑 audit`（单点，必要时补 forward 数据）；
 - **Performance** — 顶部数据集新鲜度 · KPI + equity（含时间刻度）· Decision quality（x=时间 · y=信心 · 气泡大小/颜色=盈亏 · 空心=未命中 TP/SL · 小点=HOLD）· **By strategy** 分解 · trades 表（含 Conf，P&L 列可点击排序）；
-- **Run** — 一次 1→4（预检会调几次 LLM / 复用什么 → 运行结果 + 链路 key + 最近决策「填回 ts」）· Audit（覆盖：decisions/orders/resolved/可定未审计/未定 → 运行 + 实时进度）· Evolution（selection 概况 + **结构化参数网格** + from/to 范围 + 候选表 + patch 报告/历史）；
-- **Logs** — 健康卡（SERVER/LIVE/**READ**/AUDIT/JOB/ERRORS）· 可读事件（全组件）· 按 `run_id` 聚合批量事件 · 时间窗（默认 24h / 最近一次 run / 全部）· `/logs?symbol=…` 直达；
+- **Run** — 运行一次到决策（预检会调几次 LLM / 复用什么 → 运行结果 + 链路 key + 最近决策「填回 ts」；界面不出现阶段编号）· Audit（覆盖：decisions/orders/resolved/可定未审计/未定 → 运行 + 实时进度）· Evolution（selection 概况 + **结构化参数网格** + from/to 范围 + 候选表 + patch 报告/历史）；
+- **Logs** — 健康卡（SERVER/LIVE/**READ**/AUDIT/JOB/ERRORS）· 可读事件（全组件）· 按 `run_id` 聚合批量事件 · 时间窗（默认 24h / 最近一次 run / 全部）· `/logs?symbol=…&component=…` 直达；
 - **Tools** — 仓位计算（Symbol 精度/最小下单量 + 「从最新决策带入」）。
 
 ## 6. 执行循环
