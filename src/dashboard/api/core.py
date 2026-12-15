@@ -100,9 +100,14 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
 
 @router.get("/logs")
 def logs(component: str = Query(""), symbol: str = Query(""),
-         limit: int = Query(200, ge=1, le=2000),
+         limit: int = Query(200, ge=1, le=5000),
          window: int = Query(1440, ge=1, le=525600)) -> dict[str, Any]:
-    """运行日志（data/logs/app.jsonl 的 tail，新的在前）+ 健康摘要（window = 统计窗口分钟，默认 24h）。"""
+    """运行日志（data/logs/app.jsonl 的 tail，新的在前）+ 健康摘要（window = 统计窗口分钟，默认 24h）。
+
+    ``summary`` 统计的是 ``read_logs(limit=5000)`` 的最近 5000 条；Logs 页整页拉 ``limit=5000`` 并在本地做
+    时间窗/level/组件/搜索过滤 → 卡片计数（error/warn/read 等）与事件流行数同源一致（之前页拉 1000、summary 用 5000，
+    点 error 卡只看最近 1000 行 → 显示 0）。
+    """
     from src.execution.live_runner import get_runners
     from src.utils.run_log import COMPONENTS, log_summary, read_logs
 

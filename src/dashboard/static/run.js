@@ -2060,6 +2060,14 @@
     });
     var roFold = $("runonce-fold");
     if (roFold) roFold.addEventListener("toggle", function () { if (roFold.open) loadRecent(); });
+    var evBtn = $("j-llm-evidence-btn");
+    if (evBtn) evBtn.onclick = function () {
+      var evBody = $("j-llm-evidence");
+      if (!evBody) return;
+      var willOpen = evBody.hidden !== false;
+      evBody.hidden = !willOpen;
+      evBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    };
     var gAdd = $("j-grid-add");
     if (gAdd) gAdd.onclick = function () { addGridRow("j-grid-rows", "", ""); };
     var eAdd = $("j-exit-add");

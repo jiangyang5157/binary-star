@@ -268,13 +268,21 @@ require(logsPath);
 setTimeout(() => {
   const health = (elements["log-health"] || {})._html || "";
   const body = (elements["l-body"] || {})._html || "";
-  const needHealth = ["SERVER", "v26.12.12", "运行中", "dry-run", "READ · 24h", "1 次 LLM 调用",
-                      "AUDIT", "resolved 6", "ERRORS", "2", "boom"];
+  // 新 4 卡：状态 / 异常（error 与 warn 分开、各自可点）/ LLM 读盘 / 最近任务（JOB + 最近审计）
+  const needHealth = ["状态", "LIVE 运行中", "dry-run", "v26.12.12", "commit 0ee12d33", "data",
+                      "异常 · 24h", "error <b>2</b>", "warn <b>0</b>", 'data-lvl="error"', 'data-lvl="warn"', "boom",
+                      "LLM 读盘 · 24h", "1 次", "失败 1", "fallback 0", "平均 5.2s", "最慢 5.2s",
+                      "最近任务", "audit · done", "XAUTUSDT", "rc=0", "written 6"];
   for (const token of needHealth) {
     if (health.indexOf(token) === -1) {
-      console.error("health card missing: " + token + "\n" + health.slice(0, 1200));
+      console.error("health card missing: " + token + "\n" + health.slice(0, 1600));
       process.exit(1);
     }
+  }
+  // 自动刷新默认关闭（模板不再 checked；localStorage 无值 → 保持关）
+  if (elements["l-auto"] && elements["l-auto"].checked) {
+    console.error("l-auto should default unchecked");
+    process.exit(1);
   }
   const needBody = ["READ deepseek-flash", "5.2s", "TREND_DOWN / SHORT_LIMIT", "AUDIT TP", "+1.80R",
                     "abc123def456", "READ error", "HTTP 504", "run r1", "HOLD", "px 3,685.58", "boom", "×2"];
@@ -637,6 +645,8 @@ elements["j-min-fills"] = makeEl("j-min-fills");
 elements["j-min-fills"].value = "5";
 elements["j-min-fills-test"] = makeEl("j-min-fills-test");
 elements["j-min-fills-test"].value = "2";
+elements["j-llm-evidence"] = makeEl("j-llm-evidence");
+elements["j-llm-evidence"].hidden = true;
 // 不再有默认网格：模拟用户自己填的网格（策略 2 维 → 6 候选）
 const grow = makeEl("j-grid-rows");
 grow.insertAdjacentHTML("beforeend", '<input class="g-key" value="structural_buffer_atr"><input class="g-vals" value="0.75, 1.5, 2.5">');
@@ -1504,6 +1514,14 @@ setTimeout(() => {
   }
   if (((elements["b-status"] || {}).textContent || "").indexOf("进化完成") === -1) {
     problems.push("b-status: " + ((elements["b-status"] || {}).textContent || ""));
+  }
+  // ⓘ 证据范围：按钮切 hidden（内容固定在下方；按钮不挪位）
+  if (!elements["j-llm-evidence-btn"] || typeof elements["j-llm-evidence-btn"].onclick !== "function") problems.push("llm evidence button not bound");
+  else {
+    elements["j-llm-evidence-btn"].onclick();
+    if (elements["j-llm-evidence"].hidden !== false) problems.push("llm evidence did not open");
+    elements["j-llm-evidence-btn"].onclick();
+    if (elements["j-llm-evidence"].hidden !== true) problems.push("llm evidence did not close");
   }
   const report = reportHtml();
   ["LLM 诊断", "趋势策略在震荡段止损偏多", "提议网格", "围绕当前配置上下各取一档",
@@ -2922,9 +2940,10 @@ def test_run_template_evolution_modes_and_css():
     assert "网格搜索（0 LLM）" in html
     assert "LLM 复盘提议（1 次 LLM）" in html
     assert "同时评估当前网格（对照）" in html
-    # LLM 说明框：默认只留 checkbox 一行；证据说明收进默认收起的「ⓘ 证据范围」折叠（不用纯 tooltip）
-    assert 'id="j-llm-evidence"' in html and "ⓘ 证据范围" in html
-    assert '<details class="llm-evidence-fold" id="j-llm-evidence">' in html   # 无 open：默认收起
+    # LLM 说明框：默认只留 checkbox 一行；证据说明收进「ⓘ 证据范围」按钮（展开内容固定在下方，按钮不挪位）
+    assert 'id="j-llm-evidence-btn"' in html and 'id="j-llm-evidence"' in html and "ⓘ 证据范围" in html
+    assert 'id="j-llm-evidence" hidden' in html and 'aria-controls="j-llm-evidence"' in html
+    assert "llm-evidence-fold" not in html
     assert "LLM 看到" in html and "不给 test 结果" in html and "不重读 read" in html
     assert 'id="j-llm-note"' in html and "display:none" in html
     assert "运行进化（窗口）" in html and "Stop" in html
@@ -2933,6 +2952,8 @@ def test_run_template_evolution_modes_and_css():
     assert "不重读 read" in html and "不给 test 结果" in html
     logs_html = LOGS_HTML.read_text(encoding="utf-8")
     assert 'id="log-path"' in logs_html and "data/logs/app.jsonl" not in logs_html
+    assert 'id="l-auto"' in logs_html and "自动刷新 10s" in logs_html and "默认关闭" in logs_html
+    assert 'id="l-auto" checked' not in logs_html   # 自动刷新默认关闭
     perf_html = PERF_HTML.read_text(encoding="utf-8")
     assert 'id="p-show-hold"' in perf_html and 'id="p-hold-legend"' in perf_html
     assert "默认隐藏" in perf_html and "显示 HOLD" in perf_html

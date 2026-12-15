@@ -91,11 +91,9 @@
   <div id="j-llm-note" class="notice llm-note" style="display:none;border-color:rgba(74,143,224,.4);background:rgba(74,143,224,.06);color:var(--text-secondary)">
     <div class="row wrap llm-compare-row">
       <label class="chk" title="不勾时手填网格不参与本次评估；勾选后把当前网格也一起本地评估作对照"><input type="checkbox" id="j-include-grid"> 同时评估当前网格（对照）</label>
-      <details class="llm-evidence-fold" id="j-llm-evidence">
-        <summary title="点击查看 LLM 看到的证据范围">ⓘ 证据范围</summary>
-        <div class="llm-evidence"><b>LLM 看到</b>：目标策略 / 仲裁 / 模拟 / exit 源码 + 参数域 + 当前生效配置 + train 逐笔/聚合 + 最近 patch 摘要；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；上限 LLM 网格 ≤60 + 候选 ≤5。</div>
-      </details>
+      <button type="button" class="llm-evidence-btn" id="j-llm-evidence-btn" aria-expanded="false" aria-controls="j-llm-evidence" title="点击查看 LLM 看到的证据范围">ⓘ 证据范围</button>
     </div>
+    <div class="llm-evidence" id="j-llm-evidence" hidden><b>LLM 看到</b>：目标策略 / 仲裁 / 模拟 / exit 源码 + 参数域 + 当前生效配置 + train 逐笔/聚合 + 最近 patch 摘要；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；上限 LLM 网格 ≤60 + 候选 ≤5。</div>
   </div>
   <div id="j-selection" class="bt-meta"></div>
   <div id="j-evo-panel">

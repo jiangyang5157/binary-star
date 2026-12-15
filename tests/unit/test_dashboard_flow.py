@@ -248,6 +248,9 @@ def test_pulse_history(mock_root):
 
 def test_logs_from_mock(mock_root):
     c = TestClient(app)
+    # Logs 页拉 limit=5000，与 summary 的 read_logs(limit=5000) 同源（修 error 卡计数 97 vs 点开 0 的错位）
+    assert c.get("/api/logs?limit=5000").status_code == 200
+    assert c.get("/api/logs?limit=5001").status_code == 422
     d = c.get("/api/logs?limit=200").json()
     comps = set(d["components"])
     assert {"history", "feature", "read", "decision", "audit", "patch", "live", "server", "job"} <= comps
