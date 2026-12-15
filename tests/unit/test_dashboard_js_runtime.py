@@ -682,6 +682,23 @@ setTimeout(() => {
   ["TP", "vp_trend", "SHORT", "dkey123456789"].forEach((t) => {
     if (recent.indexOf(t) === -1) problems.push("recent audits missing: " + t);
   });
+  // 最近审计默认收起为一行摘要（计数 + 最新一条），点「展开最近审计」才显示表格
+  ["最近审计", "最近 1 条已定（TP 1 · SL 0 · no_fill 0）", "展开最近审计（1 条）",
+   'id="a-recent-body" style="display:none"'].forEach((t) => {
+    if (recent.indexOf(t) === -1) problems.push("recent audits summary missing: " + t);
+  });
+  if (!elements["a-recent-toggle"] || typeof elements["a-recent-toggle"].onclick !== "function") {
+    problems.push("a-recent-toggle missing");
+  } else {
+    elements["a-recent-toggle"].onclick();
+    const ro = (elements["a-recent"] || {})._html || "";
+    if (ro.indexOf('id="a-recent-body" style="display:none"') !== -1) problems.push("recent audits did not expand");
+    if (ro.indexOf("收起最近审计") === -1) problems.push("recent audits collapse label missing");
+    elements["a-recent-toggle"].onclick();
+    if (((elements["a-recent"] || {})._html || "").indexOf('id="a-recent-body" style="display:none"') === -1) {
+      problems.push("recent audits did not collapse");
+    }
+  }
   const report = reportHtml();
   ["ACCEPTED 采纳", "20261215_120000", "候选在样本外（test）也赢过基线", "基线 vs 候选",
    "structural_buffer_atr", "1.5", "trail_distance_r", "→ 2", "未写回配置", "候选排名",

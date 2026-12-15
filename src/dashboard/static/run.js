@@ -807,22 +807,28 @@
     box.innerHTML = html;
   }
 
+  var aRecentOpen = false;      // 最近审计：默认收起为一行摘要（占空间小）；展开看表格
+  var aRecentSym = "";
+  var aRecentList = [];
+
   function renderRecentAudits(list) {
     var box = $("a-recent");
     if (!box) return;
-    if (!list || !list.length) {
+    aRecentList = list || [];
+    if (!aRecentList.length) {
       box.innerHTML = '<div class="bt-subhead"><h3>最近审计</h3><span class="hint">还没有 audit —— 点「运行 audit（全部）」或上方「Backtest 窗口」的「审计」</span></div>';
       return;
     }
-    var rows = list.map(function (a) {
+    function reasonCls(r) { return r === "TP" ? "bull" : r === "SL" ? "bear" : "neutral"; }
+    function pnlTxt(v) { return v == null ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "R"; }
+    var rows = aRecentList.map(function (a) {
       var reason = String(a.exit_reason || "").toUpperCase();
-      var cls = reason === "TP" ? "bull" : reason === "SL" ? "bear" : "neutral";
-      var pnl = a.pnl_r == null ? "—" : (a.pnl_r >= 0 ? "+" : "") + Number(a.pnl_r).toFixed(2) + "R";
+      var pnl = pnlTxt(a.pnl_r);
       var pnlCls = a.pnl_r == null ? "" : (a.pnl_r >= 0 ? "ok" : "bad");
       var dir = String(a.direction || "").toUpperCase();
       return "<tr>" +
         '<td class="num" data-label="Time">' + esc(fmtTime(a.ts)) + "</td>" +
-        '<td data-label="结果">' + badge(reason || "—", cls) + "</td>" +
+        '<td data-label="结果">' + badge(reason || "—", reasonCls(reason)) + "</td>" +
         '<td class="num ' + pnlCls + '" data-label="P&L R">' + esc(pnl) + "</td>" +
         '<td data-label="策略">' + (a.strategy_id ? esc(a.strategy_id) : '<span class="muted">—</span>') + "</td>" +
         '<td data-label="方向">' + badge(dir || "—", microCls(dir)) + "</td>" +
@@ -830,10 +836,29 @@
         '<td><a class="btn sm" href="/decisions/' + encodeURIComponent(a.decision_key || a.run_id || "") + '">查看</a></td>' +
         "</tr>";
     }).join("");
-    box.innerHTML = '<div class="bt-subhead"><h3>最近审计</h3><span class="hint">最近 ' + list.length +
-      " 条已定结果（tp / sl / no_fill）；点「查看」进决策详情</span></div>" +
+    // 收起时的摘要：最近 N 条计数 + 最新一条（时间/结果/P&L/策略/方向）+ 查看链接；计数仅统计这批（全部统计看上方覆盖 tiles）
+    var counts = { TP: 0, SL: 0, NO_FILL: 0 };
+    aRecentList.forEach(function (a) { var r = String(a.exit_reason || "").toUpperCase(); if (counts[r] != null) counts[r] += 1; });
+    var lat = aRecentList[0] || {};
+    var lr = String(lat.exit_reason || "").toUpperCase();
+    var ldir = String(lat.direction || "").toUpperCase();
+    var lpnlCls = lat.pnl_r == null ? "" : (lat.pnl_r >= 0 ? "ok" : "bad");
+    var summary = "最近 " + aRecentList.length + " 条已定（TP " + counts.TP + " · SL " + counts.SL + " · no_fill " + counts.NO_FILL + "）" +
+      ' · 最新 ' + esc(fmtTime(lat.ts)) + " " + badge(lr || "—", reasonCls(lr)) +
+      ' <span class="' + lpnlCls + '">' + esc(pnlTxt(lat.pnl_r)) + "</span>" +
+      (lat.strategy_id ? " · " + esc(lat.strategy_id) : "") +
+      (ldir ? " " + badge(ldir, microCls(ldir)) : "") +
+      (lat.bars_held != null ? " · Bars " + esc(lat.bars_held) : "") +
+      ' · <a class="btn sm" href="/decisions/' + encodeURIComponent(lat.decision_key || lat.run_id || "") + '">查看</a>';
+    box.innerHTML = '<div class="bt-subhead"><h3>最近审计</h3><span class="hint" title="摘要计数只统计下面这批（最近 ' + aRecentList.length +
+      ' 条）；全部统计见上方覆盖 tiles；点「查看」进决策详情">' + summary + "</span>" +
+      '<span class="spacer"></span><button type="button" class="btn sm" id="a-recent-toggle">' +
+      (aRecentOpen ? "收起最近审计" : "展开最近审计（" + aRecentList.length + " 条）") + "</button></div>" +
+      '<div id="a-recent-body"' + (aRecentOpen ? "" : ' style="display:none"') + ">" +
       '<div class="bt-tablewrap"><table class="table"><thead><tr><th>Time</th><th>结果</th><th class="num">P&amp;L R</th>' +
-      '<th>策略</th><th>方向</th><th class="num">Bars</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+      '<th>策略</th><th>方向</th><th class="num">Bars</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div></div>";
+    var rk = $("a-recent-toggle");
+    if (rk) rk.onclick = function () { aRecentOpen = !aRecentOpen; renderRecentAudits(aRecentList); };
   }
 
   function pollAudit() {
@@ -872,6 +897,7 @@
   function loadAudit() {
     var sym = auditSym();
     if (!sym) return;
+    if (sym !== aRecentSym) { aRecentSym = sym; aRecentOpen = false; }
     pollAudit();
     getJSON("/api/audit-history/" + encodeURIComponent(sym) + "?limit=8")
       .then(function (d) { renderRecentAudits(d.audits || []); })
