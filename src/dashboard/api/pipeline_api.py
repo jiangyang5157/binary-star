@@ -186,13 +186,17 @@ def _avg_read_seconds() -> float:
 @router.get("/backtest/plan/{symbol}")
 def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""),
                   ts_to: str = Query(""), step: int = Query(0), strategies: str = Query(""),
-                  all_: bool = Query(False, alias="all")) -> Dict[str, Any]:
+                  all_: bool = Query(False, alias="all"),
+                  from_: str = Query("", alias="from"), to_: str = Query("", alias="to")) -> Dict[str, Any]:
     """回测窗口预检（0 写入 / 0 LLM）：合法决策点、新建/复用 feature·read·decision、
     预计 LLM 次数与耗时、raw 预热范围与预检错误/警告。
 
     窗口：``all=1`` → 全量；``ts_from`` → 从该 ts 起（对齐到网格）；否则 ``最近 days 天``；
     ``ts_to`` 默认 = 最后一根已收盘的网格 bar；``step`` 默认 = 该 symbol manifest 的步长。
+    兼容别名 ``from`` / ``to``（同 ``ts_from`` / ``ts_to``；前端统一发 ``ts_from/ts_to``）。
     """
+    ts_from = (ts_from or from_ or "").strip()
+    ts_to = (ts_to or to_ or "").strip()
     from src.pipeline.data import load_system_config
     from src.stages import common
     from src.stages.feature import feature_key_at

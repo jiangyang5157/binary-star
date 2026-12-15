@@ -145,9 +145,10 @@
     } else {
       var from = ($("b-from") ? $("b-from").value : "").trim();
       var to = ($("b-to") ? $("b-to").value : "").trim();
-      if (from) p.from = from;
+      // 注意：预检接口参数是 ts_from / ts_to（与 jobs/audits 一致）；之前误发 from/to 会被后端忽略 → 永远落回最近 N 天
+      if (from) p.ts_from = from;
       else p.days = ($("b-days") ? $("b-days").value : "1").trim() || "1";
-      if (to) p.to = to;
+      if (to) p.ts_to = to;
     }
     var strats = Array.prototype.map.call(
       document.querySelectorAll("#b-strategies input:checked"),

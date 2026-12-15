@@ -537,6 +537,13 @@ def test_backtest_plan_preview(mock_root, monkeypatch):
     assert p2["history"]["covers"] is True
     assert p2["preflight"]["errors"] == [] and p2["preflight"]["warnings"] == []
 
+    # 别名 from/to 与 ts_from/ts_to 等价（防参数名不匹配被静默忽略 → 落回默认最近 N 天）
+    pa = c.get("/api/backtest/plan/XAUTUSDT"
+               "?from=2026-12-14T03:00:00%2B00:00&to=2026-12-14T10:00:00%2B00:00").json()
+    assert pa["window"]["from"] == p2["window"]["from"] and pa["window"]["to"] == p2["window"]["to"]
+    assert pa["grid"]["n"] == p2["grid"]["n"] == 8 and pa["counts"]["read_new"] == 0
+    assert pa["window"]["days"] is None
+
     # 窗口向前扩到 raw 之前 → 部分 ts 因窗口未满被跳过 + raw 起点提示 + covers False
     p3 = c.get("/api/backtest/plan/XAUTUSDT"
                "?ts_from=2026-12-12T00:00:00%2B00:00&ts_to=2026-12-14T10:00:00%2B00:00").json()

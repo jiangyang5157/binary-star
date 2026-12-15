@@ -1382,11 +1382,11 @@ setTimeout(() => {
     problems.push("b-status refresh hint: " + ((elements["b-status"] || {}).textContent || ""));
   }
   if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1
-    && u.indexOf("from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1
-    && u.indexOf("to=2026-12-15T02%3A30%3A00%2B00%3A00") !== -1)) {
+    && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1
+    && u.indexOf("ts_to=2026-12-15T02%3A30%3A00%2B00%3A00") !== -1)) {
     problems.push("refresh did not re-plan with existing range: " + urls.filter((u) => u.indexOf("/api/backtest/plan/") !== -1).join(" | "));
   }
-  if (urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1 && u.indexOf("all=1") !== -1 && u.indexOf("from=") === -1)) {
+  if (urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1 && u.indexOf("all=1") !== -1 && u.indexOf("ts_from=") === -1)) {
     problems.push("refresh should not use all=1 when existing range exists");
   }
   if (!elements["b-fill-existing"] || typeof elements["b-fill-existing"].onclick !== "function") {
@@ -1829,7 +1829,7 @@ setTimeout(() => {
   if (elements["b-to"].value !== "2026-12-14T07:00:00+00:00") p.push("b-to: " + elements["b-to"].value);
   if (elements["b-days"].disabled !== false) p.push("b-days should be enabled");
   const plans = urls.filter((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1);
-  if (!plans.some((u) => u.indexOf("from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("to=2026-12-14T07%3A00%3A00%2B00%3A00") !== -1)) p.push("plan not called with stale range: " + plans.join(" | "));
+  if (!plans.some((u) => u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("ts_to=2026-12-14T07%3A00%3A00%2B00%3A00") !== -1)) p.push("plan not called with stale range: " + plans.join(" | "));
   if (plans.some((u) => u.indexOf("all=1") !== -1)) p.push("refresh deep-link should not use all=1");
   // 步长：深链/首次预检不能按默认 15m 切窗口；下拉应同步为 manifest 30m（step=2）
   if (plans.some((u) => u.indexOf("step=1") !== -1 || u.indexOf("step=0") !== -1)) p.push("refresh deep-link must not send default 15m step: " + plans.join(" | "));
@@ -1948,7 +1948,7 @@ setTimeout(() => {
     if (elements["b-from"].value !== "2026-12-14T03:00:00+00:00") q.push("b-from: " + elements["b-from"].value);
     if (elements["b-to"].value !== "2026-12-14T07:00:00+00:00") q.push("b-to: " + elements["b-to"].value);
     const plans = urls.slice(before).filter((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1);
-    if (!plans.some((u) => u.indexOf("from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("to=2026-12-14T07%3A00%3A00%2B00%3A00") !== -1)) q.push("stale fill did not re-plan with stale range: " + plans.join(" | "));
+    if (!plans.some((u) => u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("ts_to=2026-12-14T07%3A00%3A00%2B00%3A00") !== -1)) q.push("stale fill did not re-plan with stale range: " + plans.join(" | "));
     if (plans.some((u) => u.indexOf("step=1") !== -1 || u.indexOf("step=0") !== -1 || u.indexOf("all=1") !== -1)) q.push("stale fill plan must not send 15m/all=1");
     const st = (elements["b-status"] || {}).textContent || "";
     ["已填入旧版本范围（9 个 ts", "合法 9 个", "点「计算」", "审计"].forEach((t) => {
@@ -2002,7 +2002,7 @@ const urls = [];
 const health = { supported_symbols: ["BTCUSDT", "XAUTUSDT"], strategies: ["vp_range", "vp_trend"], data_root: "backtest", version: "x" };
 function planFor(u) {
   const q = new URLSearchParams(u.split("?")[1] || "");
-  const frm = q.get("from"), to = q.get("to") || "2026-12-15T08:00:00+00:00";
+  const frm = q.get("ts_from") || q.get("from"), to = q.get("ts_to") || q.get("to") || "2026-12-15T08:00:00+00:00";
   const base = { symbol: "XAUTUSDT", root: "backtest",
     history: { start: "2026-11-29T02:45:00+00:00", end: "2026-12-15T08:30:00+00:00", micro_bars: 1560, macro_bars: 390, covers: false,
       need_from: "2026-11-01T23:00:00+00:00", warmup_days: 14 },
@@ -2063,7 +2063,7 @@ setTimeout(() => {
     const q = [];
     const newUrls = urls.slice(before);
     const plans = newUrls.filter((u) => u.indexOf("/api/backtest/plan/") !== -1);
-    if (!plans.some((u) => u.indexOf("from=2026-11-16T00%3A00%3A00Z") !== -1)) q.push("dirty 拉 raw did not re-plan with new From: " + newUrls.join(" | "));
+    if (!plans.some((u) => u.indexOf("ts_from=2026-11-16T00%3A00%3A00Z") !== -1 && u.indexOf("ts_to=2026-12-15T08%3A00%3A00Z") !== -1)) q.push("dirty 拉 raw did not re-plan with new From/To (ts_from/ts_to): " + newUrls.join(" | "));
     const hist = newUrls.filter((u) => u.indexOf("/api/jobs/run") !== -1 && u.indexOf("kind=history") !== -1);
     if (hist.length !== 1) q.push("history job count: " + hist.length);
     else if (hist[0].indexOf("ts_from=2026-11-01T23%3A00%3A00%2B00%3A00") === -1) q.push("history used stale fetch range: " + hist[0]);
@@ -2079,7 +2079,7 @@ setTimeout(() => {
       const q2 = [];
       const newUrls2 = urls.slice(before2);
       const plans2 = newUrls2.filter((u) => u.indexOf("/api/backtest/plan/") !== -1);
-      if (!plans2.some((u) => u.indexOf("from=2026-11-20T00%3A00%3A00Z") !== -1)) q2.push("dirty 计算 did not re-plan: " + newUrls2.join(" | "));
+      if (!plans2.some((u) => u.indexOf("ts_from=2026-11-20T00%3A00%3A00Z") !== -1 && u.indexOf("ts_to=2026-12-15T07%3A00%3A00Z") !== -1)) q2.push("dirty 计算 did not re-plan: " + newUrls2.join(" | "));
       const runs = newUrls2.filter((u) => u.indexOf("/api/jobs/run") !== -1 && u.indexOf("kind=run") !== -1);
       if (runs.length !== 1) q2.push("run job count: " + runs.length);
       else {
