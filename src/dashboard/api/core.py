@@ -54,10 +54,16 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
     from src.store import keys, query
     from src.utils.versioning import get_git_commit, get_project_version
 
+    from src.stages.common import default_strategies
+
     runners = get_runners()
     running_runners = [r for r in runners.values() if r.running]
     first = running_runners[0] if running_runners else next(iter(runners.values()), None)
     symbols = _all_symbols()
+    strategies = default_strategies()
+    uptimes = [r.status().get("uptime_seconds") for r in running_runners]
+    uptimes = [u for u in uptimes if u is not None]
+    started = [r.status().get("started_at") for r in running_runners if r.status().get("started_at")]
     latest_ts = None
     for sym in symbols:
         rows = query.decision_rows(sym)
@@ -71,11 +77,12 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
         "system_hash": system_version(),
         "commit": get_git_commit(),
         "supported_symbols": symbols,
+        "strategies": strategies,
         "daemon": {
             "running": bool(running_runners),
             "pid": None,
-            "started_at": None,
-            "uptime_seconds": None,
+            "started_at": min(started) if started else None,
+            "uptime_seconds": max(uptimes) if uptimes else None,
             "symbols": sorted(r.symbol for r in running_runners),
             "trade_enabled": any(not r.dry_run for r in running_runners),
             "balance": first.cap_usdt if first else None,
@@ -93,14 +100,15 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
 
 @router.get("/logs")
 def logs(component: str = Query(""), symbol: str = Query(""),
-         limit: int = Query(200, ge=1, le=2000)) -> dict[str, Any]:
-    """运行日志（data/logs/app.jsonl 的 tail，新的在前）+ 健康摘要。"""
+         limit: int = Query(200, ge=1, le=2000),
+         window: int = Query(1440, ge=1, le=525600)) -> dict[str, Any]:
+    """运行日志（data/logs/app.jsonl 的 tail，新的在前）+ 健康摘要（window = 统计窗口分钟，默认 24h）。"""
     from src.execution.live_runner import get_runners
     from src.utils.run_log import COMPONENTS, log_summary, read_logs
 
     runners = get_runners()
     all_logs = read_logs(limit=5000)
-    summary = log_summary(logs=all_logs)
+    summary = log_summary(logs=all_logs, window_minutes=window)
     logs_out = all_logs
     if component:
         logs_out = [r for r in logs_out if r.get("component") == component]
@@ -135,6 +143,18 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
         read = (row or {}).get("read") or {}
         chosen = (row or {}).get("chosen")
         dkey = (row or {}).get("key")
+        from src.store.io import read_jsonl
+        from src.store.paths import trades_path
+
+        live_trades = read_jsonl(trades_path(sym))
+        live_trades.sort(key=lambda t: str(t.get("closed_at") or ""))
+        last_trade = None
+        if live_trades:
+            t = live_trades[-1]
+            last_trade = {k: t.get(k) for k in
+                          ("closed_at", "decision_key", "strategy_id", "direction",
+                           "entry", "exit_price", "pnl_r", "exit_reason", "qty", "dry_run")}
+        pos_meta = pos.get("meta") or {}
         symbols.append({
             "symbol": sym,
             "price": loop.get("price") or (row or {}).get("reference_price"),
@@ -148,6 +168,9 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
             "key": dkey,
             "generated_at": (row or {}).get("observed_at"),
             "status": (row or {}).get("status"),
+            "kind": (row or {}).get("kind"),
+            "result": (row or {}).get("result"),
+            "last_trade": last_trade,
             "loop_running": bool(live_runners.get(sym, None) and live_runners[sym].running),
             "loop_updated_at": loop.get("updated_at"),
             "loop_events": (loop.get("events") or [])[-6:],
@@ -165,6 +188,9 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
                 "entry_price": pos.get("entry"),
                 "tp_price": pos.get("tp"),
                 "sl_price": pos.get("sl"),
+                "strategy_id": pos_meta.get("strategy_id"),
+                "decision_key": pos_meta.get("decision_key"),
+                "decision_ts": pos_meta.get("decision_ts"),
             },
         })
     return {"pulse_at": None, "symbols": symbols, "all_sources": []}
@@ -211,11 +237,34 @@ def _run_summary(row: dict[str, Any]) -> dict[str, Any]:
         "verdict": "TRADED" if chosen else "HOLD",
         "template": chosen.get("strategy_id") or "—",
         "macro": read.get("macro"),
+        "micro": read.get("micro"),
         "strategy": chosen.get("strategy_id"),
         "result": result.get("exit_reason"),
         "pnl_r": result.get("pnl_r"),
         "status": row.get("status"),
+        "kind": row.get("kind"),             # hold | tp | sl | no_fill | open
     }
+
+
+def _rows_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {"total": len(rows), "hold": 0, "tp": 0, "sl": 0, "no_fill": 0,
+                           "open": 0, "orders": 0, "resolved": 0, "closed": 0, "wins": 0,
+                           "win_rate": None, "net_r": None}
+    for r in rows:
+        k = r.get("kind") or "hold"
+        out[k] = out.get(k, 0) + 1
+        if k != "hold":
+            out["orders"] += 1
+        if k in ("tp", "sl", "no_fill"):
+            out["resolved"] += 1
+    closed = [r for r in rows if r.get("kind") in ("tp", "sl") and r.get("pnl_r") is not None]
+    wins = [r for r in closed if r.get("kind") == "tp"]
+    out["closed"] = len(closed)
+    out["wins"] = len(wins)
+    if closed:
+        out["win_rate"] = round(len(wins) / len(closed) * 100, 1)
+        out["net_r"] = round(sum(float(r["pnl_r"]) for r in closed), 3)
+    return out
 
 
 @router.get("/sessions")
@@ -223,9 +272,35 @@ def sessions(
     data_root: str = Query(""),
     limit: int = Query(10, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    symbol: str = Query(""),
+    result: str = Query(""),
+    strategy: str = Query(""),
+    direction: str = Query(""),
+    q: str = Query(""),
 ) -> dict[str, Any]:
-    """最近决策（decision 数据集），分页。"""
+    """决策列表（服务端过滤 + 统计 + 分页）。
+
+    result: tp | sl | no_fill | open | hold；direction: LONG | SHORT | NEUTRAL；q: key/时间/策略。
+    """
     rows = _dataset_rows()
+    if symbol:
+        sym = symbol.upper()
+        rows = [r for r in rows if r["symbol"] == sym]
+    res = (result or "").strip().lower()
+    if res:
+        rows = [r for r in rows if (r.get("kind") or "hold") == res]
+    if strategy:
+        rows = [r for r in rows if (r.get("strategy") or "") == strategy]
+    if direction:
+        d = direction.upper()
+        rows = [r for r in rows if ((r.get("chosen") or {}).get("direction") or "NEUTRAL") == d]
+    qq = (q or "").strip().lower()
+    if qq:
+        rows = [r for r in rows
+                if qq in str(r.get("key") or "").lower()
+                or qq in str(r.get("observed_at") or "").lower()
+                or qq in str(r.get("strategy") or "").lower()
+                or qq in str((r.get("read") or {}).get("macro") or "").lower()]
     total = len(rows)
     page = rows[offset:offset + limit]
     return {
@@ -234,6 +309,7 @@ def sessions(
         "offset": offset,
         "limit": limit,
         "has_more": offset + limit < total,
+        "summary": _rows_summary(rows),
     }
 
 
@@ -336,8 +412,12 @@ def _drain_audit(proc) -> None:
 @router.post("/audits/run")
 def start_audit(symbol: str = Query(""),
                 strategies: str = Query("vp_trend,vp_range"),
-                force: bool = Query(False)) -> dict[str, Any]:
-    """启动 audit（可停止）；本地可定的结果都已审计 → 跳过。"""
+                force: bool = Query(False),
+                decision_key: str = Query("")) -> dict[str, Any]:
+    """启动 audit（可停止）；本地可定的结果都已审计 → 跳过。
+
+    ``decision_key`` 非空 = 只重跑这一个决策（同步，必要时补 forward raw；返回 status/written）。
+    """
     from fastapi import HTTPException
     from src.store import query
 
@@ -348,6 +428,26 @@ def start_audit(symbol: str = Query(""),
         sym = (symbol or "").upper() or (_all_symbols()[0] if _all_symbols() else "")
         if not sym:
             raise HTTPException(status_code=400, detail="no symbol configured")
+        if decision_key:
+            from src.pipeline.data import load_system_config
+            from src.stages.audit import audit_decision
+            from src.store import artifacts
+
+            cfg = load_system_config()
+            dec = next((d for d in artifacts.list_artifacts("decision", sym, cfg)
+                        if d.get("key") == decision_key), None)
+            if dec is None:
+                raise HTTPException(status_code=404, detail="decision not found")
+            try:
+                res = audit_decision(sym, dec, cfg, ensure=True, log=True)
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=502, detail=f"audit failed: {exc}")
+            from src.utils.run_log import log_event
+            log_event("job", "done", kind="audit", symbol=sym, decision_key=decision_key,
+                      status=res.get("status"), returncode=0)
+            return {"started": False, "up_to_date": res.get("status") in ("resolved", "hold"),
+                    "status": res.get("status"), "written": bool(res.get("written")),
+                    "symbol": sym, "decision_key": decision_key, "key": res.get("key")}
         if not force:
             pending = query.audit_pending(sym)
             if pending == 0:
@@ -459,8 +559,15 @@ def _drain_job(proc) -> None:
 
 
 def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
-             apply: bool) -> list[str]:
-    cmd = [sys.executable, "-m", "src.stages.patch", symbol, "--strategy", strategy, "--all"]
+             apply: bool, ts_from: str = "", ts_to: str = "") -> list[str]:
+    cmd = [sys.executable, "-m", "src.stages.patch", symbol, "--strategy", strategy]
+    if ts_from or ts_to:
+        if ts_from:
+            cmd += ["--from", ts_from]
+        if ts_to:
+            cmd += ["--to", ts_to]
+    else:
+        cmd += ["--all"]
     if grid:
         cmd += ["--grid", grid]
     if exit_grid:
@@ -473,7 +580,8 @@ def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
 @router.post("/jobs/run")
 def start_job(kind: str = Query(...), symbol: str = Query(""),
               strategy: str = Query("vp_trend"), grid: str = Query(""),
-              exit_grid: str = Query(""), apply: bool = Query(False)) -> dict[str, Any]:
+              exit_grid: str = Query(""), apply: bool = Query(False),
+              ts_from: str = Query(""), ts_to: str = Query("")) -> dict[str, Any]:
     """跑 evolve / patch 子进程（可停止）。"""
     from fastapi import HTTPException
 
@@ -486,7 +594,8 @@ def start_job(kind: str = Query(...), symbol: str = Query(""),
         sym = (symbol or "").upper() or (_all_symbols()[0] if _all_symbols() else "")
         if not sym:
             raise HTTPException(status_code=400, detail="no symbol")
-        cmd = _job_cmd(kind, sym, strategy, grid, exit_grid, apply)
+        cmd = _job_cmd(kind, sym, strategy, grid, exit_grid, apply,
+                       (ts_from or "").strip(), (ts_to or "").strip())
         proc = subprocess.Popen(cmd, cwd=str(resolve_project_root()), text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         _JOB.update({"proc": proc, "kind": kind, "cmd": " ".join(cmd),

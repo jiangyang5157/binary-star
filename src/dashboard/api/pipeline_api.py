@@ -65,6 +65,17 @@ def overview(symbol: str) -> Dict[str, Any]:
     }
 
 
+@router.get("/dataset/status/{symbol}")
+def dataset_status(symbol: str) -> Dict[str, Any]:
+    """数据集新鲜度：当前版本 vs 现有 decision 用的版本（页面顶部提示"该重跑了"）。"""
+    from src.store import query
+
+    symbol = symbol.upper()
+    if symbol not in _symbols():
+        raise HTTPException(status_code=404, detail=f"unknown symbol {symbol}")
+    return query.dataset_status(symbol)
+
+
 @router.get("/history/{symbol}")
 def history(symbol: str, limit: int = Query(default=30, ge=1, le=200)) -> Dict[str, Any]:
     """最近 N 个决策（按 ts 倒序）。"""
@@ -80,11 +91,14 @@ def history(symbol: str, limit: int = Query(default=30, ge=1, le=200)) -> Dict[s
         out.append({
             "run_id": r.get("key"),
             "key": r.get("key"),
+            "ts": r.get("ts"),
             "generated_at": r.get("observed_at"),
             "macro": read.get("macro"),
             "micro": read.get("micro"),
             "confidence": read.get("macro_confidence"),
             "status": r.get("status"),
+            "kind": r.get("kind"),
+            "pnl_r": r.get("pnl_r"),
             "chosen": None if not chosen else {
                 "strategy": chosen.get("strategy_id"),
                 "direction": chosen.get("direction"),

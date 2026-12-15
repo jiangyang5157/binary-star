@@ -42,10 +42,18 @@ def decision_rows(symbol: str, cfg: Optional[dict] = None) -> List[dict]:
             status = "resolved"
         else:
             status = "open"
+        kind = "hold" if not order else (str(outcome.get("exit_reason") or "resolved") if audit else "open")
+        read_meta = {
+            "model": read_art.get("model"),
+            "prompt_hash": read_art.get("prompt_hash"),
+            "visual_hash": read_art.get("visual_hash"),
+            "read_version": read_art.get("read_version"),
+            "distill_version": read_art.get("distill_version"),
+        }
         rows.append({
             "key": d.get("key"), "ts": ts, "symbol": sym,
             "observed_at": keys.iso_of(ts),
-            "read": read, "read_key": d.get("read_key"),
+            "read": read, "read_key": d.get("read_key"), "read_meta": read_meta,
             "feature_key": d.get("feature_key"),
             "strategies": d.get("strategies") or {},
             "actions": d.get("actions") or [],
@@ -58,17 +66,79 @@ def decision_rows(symbol: str, cfg: Optional[dict] = None) -> List[dict]:
             "audit_key": akey, "audit": audit or None,
             "result": outcome or None,
             "status": status,
+            "kind": kind,          # hold | tp | sl | no_fill | open（统一状态）
             "exit_reason": (outcome or {}).get("exit_reason"),
             "pnl_r": (outcome or {}).get("pnl_r"),
         })
     return rows
 
 
+def _current_versions(cfg: Optional[dict] = None) -> dict:
+    cfg = cfg or load_system_config()
+    from src.stages.common import default_strategies
+
+    return {
+        "strategies": keys.strategy_versions(default_strategies()),
+        "read": {"model": keys.model_of(cfg), "prompt_hash": keys.prompt_hash(),
+                 "visual_hash": keys.visual_hash(), "read_version": keys.READ_VERSION},
+        "distill_version": keys.distill_version(),
+    }
+
+
+def _stale_of_strategies(strategies: dict, cur: dict) -> bool:
+    return bool(strategies) and strategies != cur["strategies"]
+
+
+def _stale_of_read(read_meta: dict, cur: dict) -> bool:
+    r = cur["read"]
+    return any(read_meta.get(k) != r[k] for k in ("model", "prompt_hash", "visual_hash", "read_version"))
+
+
+def _stale_of_distill(read_meta: dict, cur: dict) -> bool:
+    dv = read_meta.get("distill_version")
+    return bool(dv) and dv != cur["distill_version"]
+
+
+def dataset_status(symbol: str, cfg: Optional[dict] = None) -> dict:
+    """数据集新鲜度：当前版本 vs 现有 decision 使用的版本（用于页面提示"该重跑了"）。"""
+    cfg = cfg or load_system_config()
+    sym = _resolve(symbol, cfg)
+    rows = decision_rows(sym, cfg)
+    cur = _current_versions(cfg)
+    stale_strategy = stale_read = stale_distill = 0
+    for r in rows:
+        meta = r.get("read_meta") or {}
+        if _stale_of_strategies(r.get("strategies") or {}, cur):
+            stale_strategy += 1
+        if _stale_of_read(meta, cur):
+            stale_read += 1
+        if _stale_of_distill(meta, cur):
+            stale_distill += 1
+    orders = [r for r in rows if r.get("chosen")]
+    resolved = [r for r in orders if r.get("audit")]
+    latest_ts = rows[-1]["ts"] if rows else None
+    return {
+        "symbol": sym,
+        "decisions": len(rows),
+        "latest_ts": keys.iso_of(latest_ts) if latest_ts else None,
+        "current": cur,
+        "stale": {"strategy": stale_strategy, "read": stale_read, "distill": stale_distill},
+        "up_to_date": stale_strategy == 0 and stale_read == 0 and stale_distill == 0,
+        "audit": {"orders": len(orders), "resolved": len(resolved),
+                  "open": max(0, len(orders) - len(resolved))},
+    }
+
+
 def decision_detail(key: str, cfg: Optional[dict] = None) -> Optional[dict]:
-    """按 decision key 找详情（跨 symbol）：read + actions + chosen + audit 结果。"""
+    """按 decision key 找详情（跨 symbol）：read + actions + chosen + audit + 实盘成交 + 溯源版本。"""
     cfg = cfg or load_system_config()
     from src.pipeline.symbol_config import all_symbols
+    from src.store.history import interval_ms
+    from src.store.io import read_jsonl
 
+    micro_iv = ((cfg.get("data") or {}).get("timeframes") or {}).get("micro", {}).get("interval", "15m")
+    micro_ms = interval_ms(micro_iv)
+    cur = _current_versions(cfg)
     for raw_sym in all_symbols():
         sym = _resolve(raw_sym, cfg)
         for d in artifacts.list_artifacts("decision", sym, cfg):
@@ -84,14 +154,27 @@ def decision_detail(key: str, cfg: Optional[dict] = None) -> Optional[dict]:
                 if order.get("rr") is None and entry is not None and sl is not None and tp is not None:
                     risk = abs(float(entry) - float(sl))
                     order["rr"] = round(abs(float(tp) - float(entry)) / risk, 4) if risk > 0 else None
+            read_meta = {
+                "model": read_art.get("model"),
+                "prompt_hash": read_art.get("prompt_hash"),
+                "visual_hash": read_art.get("visual_hash"),
+                "read_version": read_art.get("read_version"),
+                "distill_version": read_art.get("distill_version"),
+            }
+            live = [t for t in read_jsonl(trades_path(sym, cfg)) if t.get("decision_key") == key]
+            live.sort(key=lambda t: str(t.get("closed_at") or ""))
+            has_order = bool(d.get("chosen"))
+            kind = "hold" if not has_order else (str((audit.get("outcome") or {}).get("exit_reason") or "resolved") if audit else "open")
             return {
                 "_run_id": key, "_symbol": sym,
                 "source": "grid",
                 "generated_at": keys.iso_of(ts),
                 "ts": ts,
+                "decided_at": keys.iso_of(ts + micro_ms),      # 决策 bar 收盘 = 决策时刻
                 "reference_price": (d.get("chosen") or {}).get("reference_price"),
                 "read": read_art.get("read") or {},
                 "read_key": d.get("read_key"),
+                "read_meta": read_meta,
                 "feature_key": d.get("feature_key"),
                 "strategies": d.get("strategies") or {},
                 "actions": d.get("actions") or [],
@@ -101,10 +184,18 @@ def decision_detail(key: str, cfg: Optional[dict] = None) -> Optional[dict]:
                     "direction": order.get("direction"),
                     "order": order,
                     "result": (audit.get("outcome") or None),
-                } if d.get("chosen") else None,
+                } if has_order else None,
                 "audit_key": akey,
                 "audit": audit or None,
-                "status": ("hold" if not d.get("chosen") else ("resolved" if audit else "open")),
+                "status": ("hold" if not has_order else ("resolved" if audit else "open")),
+                "kind": kind,
+                "versions": {
+                    "current": cur,
+                    "stale": {"strategy": _stale_of_strategies(d.get("strategies") or {}, cur),
+                              "read": _stale_of_read(read_meta, cur),
+                              "distill": _stale_of_distill(read_meta, cur)},
+                },
+                "live_trades": live,
             }
     return None
 
@@ -187,6 +278,9 @@ def live_trade_rows(symbols: Iterable[str], cfg: Optional[dict] = None,
                 "pnl_pct": r.get("pnl_r"), "bars_held": r.get("bars_held"),
                 "status": "resolved", "exit_reason": r.get("exit_reason"),
                 "dry_run": bool(r.get("dry_run")),
+                "decision_ts": r.get("decision_ts"), "entry": r.get("entry"),
+                "sl": r.get("sl"), "tp": r.get("tp"), "qty": r.get("qty"),
+                "exit_price": r.get("exit_price"), "closed_at": r.get("closed_at"),
             })
     out.sort(key=lambda x: str(x.get("time") or ""))
     return out
@@ -200,6 +294,7 @@ def performance_from(trades: List[dict], strategies: List[str], source: str = "b
             "calmar_ratio": 0.0, "total_sessions": 0, "total_audited": 0,
             "total_filled": 0, "total_wins": 0, "total_losses": 0,
             "avg_confidence": 0.0, "equity_curve": [], "strategies": strategies,
+            "by_strategy": {},
             "unit": "R", "source": source,
         }
     filled = [t for t in trades if t["is_filled"] and t["pnl_pct"] is not None]
@@ -216,6 +311,20 @@ def performance_from(trades: List[dict], strategies: List[str], source: str = "b
         curve.append({"time": t["time"], "cumulative_pnl_pct": round(eq, 3)})
     net = round(eq, 3)
     max_dd = round(max_dd, 3)
+    # per-strategy 分解
+    by_strategy: dict = {}
+    for name in sorted({str(t.get("strategy_id") or "—") for t in trades}):
+        rows = [t for t in trades if str(t.get("strategy_id") or "—") == name]
+        f = [t for t in rows if t["is_filled"] and t["pnl_pct"] is not None]
+        pnls = [float(t["pnl_pct"]) for t in f]
+        w = [t for t in f if t["tp_sl_result"] == "TP_HIT"]
+        l = [t for t in f if t["tp_sl_result"] == "SL_HIT"]
+        by_strategy[name] = {
+            "orders": len(rows), "fills": len(f), "wins": len(w), "losses": len(l),
+            "win_rate": round(len(w) / len(f) * 100, 1) if f else 0.0,
+            "avg_r": round(sum(pnls) / len(pnls), 3) if pnls else None,
+            "total_r": round(sum(pnls), 3) if pnls else 0.0,
+        }
     return {
         "net_pnl_pct": net,
         "win_rate": round(win_rate, 1),
@@ -229,6 +338,7 @@ def performance_from(trades: List[dict], strategies: List[str], source: str = "b
         "avg_confidence": 0.0,
         "equity_curve": curve,
         "strategies": strategies,
+        "by_strategy": by_strategy,
         "unit": "R",
         "source": source,
     }

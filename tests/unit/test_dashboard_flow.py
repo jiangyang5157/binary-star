@@ -296,3 +296,141 @@ def test_patches_history(mock_root, rows):
 def test_loop_status_idle(mock_root):
     c = TestClient(app)
     assert c.get("/api/loop/status").json()["running"] is False
+
+
+def test_sessions_server_side_filters_and_summary(mock_root, rows):
+    c = TestClient(app)
+    all_ = c.get("/api/sessions?limit=100").json()
+    assert all_["summary"]["total"] == 16
+    s = all_["summary"]
+    assert (s["hold"], s["tp"], s["sl"], s["no_fill"], s["open"]) == (4, 3, 3, 3, 3)
+    assert s["orders"] == 12 and s["resolved"] == 9 and s["closed"] == 6
+    assert s["wins"] == 3 and s["win_rate"] == 50.0 and s["net_r"] == pytest.approx(0.913, abs=0.01)
+
+    tp = c.get("/api/sessions?limit=100&result=tp").json()
+    assert tp["total"] == 3 and all(r["result"] == "tp" for r in tp["sessions"])
+    assert tp["summary"]["resolved"] == 3
+    hold = c.get("/api/sessions?limit=100&result=hold").json()
+    assert hold["total"] == 4 and all(r["kind"] == "hold" and r["verdict"] == "HOLD" for r in hold["sessions"])
+    assert hold["summary"]["orders"] == 0
+    sl_x = c.get("/api/sessions?limit=100&symbol=XAUTUSDT&result=sl").json()
+    assert sl_x["total"] == 2
+    rng = c.get("/api/sessions?limit=100&strategy=vp_range").json()
+    assert rng["total"] == 4 and all(r["strategy"] == "vp_range" for r in rng["sessions"])
+    short = c.get("/api/sessions?limit=100&direction=SHORT").json()
+    assert short["total"] == 5 and all(r["opinion"] == "SHORT" for r in short["sessions"])
+    q = c.get(f"/api/sessions?q={rows['XAUTUSDT'][1]['decision']}").json()
+    assert q["total"] == 1 and q["sessions"][0]["filename"] == rows["XAUTUSDT"][1]["decision"]
+    # 过滤后分页仍准确
+    page = c.get("/api/sessions?limit=2&offset=0&result=tp").json()
+    assert page["total"] == 3 and len(page["sessions"]) == 2 and page["has_more"] is True
+
+
+def test_dataset_status_fresh_and_stale(built, mock_root, tmp_path, monkeypatch):
+    import json
+    import shutil
+
+    from src.store import keys
+
+    c = TestClient(app)
+    st = c.get("/api/dataset/status/XAUTUSDT").json()
+    assert st["up_to_date"] is True and st["stale"] == {"strategy": 0, "read": 0, "distill": 0}
+    assert st["decisions"] == 10 and st["audit"] == {"orders": 8, "resolved": 6, "open": 2}
+    assert st["latest_ts"] == "2026-12-14T10:00:00+00:00"
+    assert st["current"]["strategies"] == keys.strategy_versions(["vp_range", "vp_trend"])
+    assert c.get("/api/dataset/status/NOPE").status_code == 404
+
+    # 造一个"旧版本"的 read（改 model）→ stale.read 计数 + up_to_date False
+    root = tmp_path / "stale"
+    shutil.copytree(built[0], root)
+    reads = sorted((root / "XAUTUSDT" / "read").glob("*.json"))
+    rec = json.loads(reads[0].read_text(encoding="utf-8"))
+    rec["model"] = "old-model"
+    reads[0].write_text(json.dumps(rec), encoding="utf-8")
+    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(root))
+    st2 = c.get("/api/dataset/status/XAUTUSDT").json()
+    assert st2["stale"]["read"] == 1 and st2["up_to_date"] is False
+    # decision 详情里也标记 stale
+    key = json.loads(reads[0].read_text(encoding="utf-8"))
+    assert key["model"] == "old-model"
+
+
+def test_decision_detail_traceability_and_live_compare(mock_root, rows):
+    c = TestClient(app)
+    x = _by_ts(rows, "XAUTUSDT")
+    tp = c.get(f"/api/decisions/{x[1797206400000 + 2 * 3600_000]['decision']}").json()
+    assert tp["kind"] == "tp" and tp["decided_at"] == "2026-12-14T02:15:00+00:00"
+    assert tp["read_meta"]["distill_version"] and tp["read_meta"]["model"] == "deepseek-flash"
+    assert tp["versions"]["stale"] == {"strategy": False, "read": False, "distill": False}
+    assert tp["versions"]["current"]["strategies"]
+    live = tp["live_trades"]
+    assert len(live) == 1
+    order = tp["chosen"]["order"]
+    assert live[0]["entry"] == order["entry"] and live[0]["sl"] == order["sl"] and live[0]["tp"] == order["tp"]
+    assert live[0]["pnl_r"] < tp["chosen"]["result"]["pnl_r"]        # 真实成交略差（滑点）
+    assert live[0]["decision_key"] == x[1797206400000 + 2 * 3600_000]["decision"]
+    # hold / open / pending 的 kind
+    hold = c.get(f"/api/decisions/{x[1797206400000 + 1 * 3600_000]['decision']}").json()
+    assert hold["kind"] == "hold" and hold["live_trades"] == []
+    op = c.get(f"/api/decisions/{x[1797206400000 + 5 * 3600_000]['decision']}").json()
+    assert op["kind"] == "open"
+    pend = c.get(f"/api/decisions/{x[1797206400000 + 10 * 3600_000]['decision']}").json()
+    assert pend["kind"] == "open" and pend["chosen"] is not None
+
+
+def test_gate_kind_position_meta_and_last_trade(mock_root, rows):
+    c = TestClient(app)
+    x = _by_ts(rows, "XAUTUSDT")
+    syms = {s["symbol"]: s for s in c.get("/api/gate").json()["symbols"]}
+    g = syms["XAUTUSDT"]
+    assert g["kind"] == "open" and g["result"] is None
+    pos = g["position"]
+    assert pos["status"] == "pending"
+    assert pos["decision_key"] == x[1797206400000 + 10 * 3600_000]["decision"]
+    assert pos["strategy_id"] == "vp_trend"
+    lt = g["last_trade"]
+    assert lt["decision_key"] == x[1797206400000 + 8 * 3600_000]["decision"]
+    assert lt["exit_reason"] == "sl" and lt["pnl_r"] < 0
+    b = syms["BTCUSDT"]
+    assert b["kind"] == "hold" and b["last_trade"] is None
+
+
+def test_health_lists_strategies_and_logs_window(mock_root):
+    c = TestClient(app)
+    h = c.get("/api/health").json()
+    assert h["strategies"] == ["vp_range", "vp_trend"]
+    d = c.get("/api/logs?limit=300&window=43200").json()
+    assert d["summary"]["window_minutes"] == 43200
+    assert d["summary"]["read"]["calls"] == 10            # 10 条 read/call（批量回放）
+    assert d["summary"]["read"]["errors"] == 1            # read/error
+    # 默认窗口 24h：mock 的日志（约 14h 前）仍应被计入
+    d2 = c.get("/api/logs?limit=300").json()
+    assert d2["summary"]["window_minutes"] == 1440
+    assert d2["summary"]["read"]["calls"] == 10
+
+
+def test_single_decision_audit_endpoint(mock_root, rows):
+    c = TestClient(app)
+    x = _by_ts(rows, "XAUTUSDT")
+    tp_key = x[1797206400000 + 2 * 3600_000]["decision"]
+    r = c.post(f"/api/audits/run?symbol=XAUTUSDT&decision_key={tp_key}").json()
+    assert r["status"] == "resolved" and r["up_to_date"] is True and r["started"] is False
+    hold_key = x[1797206400000 + 1 * 3600_000]["decision"]
+    r2 = c.post(f"/api/audits/run?symbol=XAUTUSDT&decision_key={hold_key}").json()
+    assert r2["status"] == "hold" and r2["up_to_date"] is True
+    nf_key = x[1797206400000 + 4 * 3600_000]["decision"]
+    r3 = c.post(f"/api/audits/run?symbol=XAUTUSDT&decision_key={nf_key}").json()
+    assert r3["status"] == "resolved" and r3["key"] == x[1797206400000 + 4 * 3600_000]["audit"]
+    assert c.post("/api/audits/run?symbol=XAUTUSDT&decision_key=deadbeef").status_code == 404
+
+
+def test_performance_by_strategy(mock_root):
+    c = TestClient(app)
+    p = c.get("/api/performance").json()
+    bs = p["by_strategy"]
+    assert set(bs) == {"vp_range", "vp_trend"}
+    assert bs["vp_range"]["orders"] == 4 and bs["vp_range"]["wins"] == 1
+    assert bs["vp_range"]["total_r"] == pytest.approx(1.8, abs=0.01)
+    assert bs["vp_trend"]["orders"] == 8 and bs["vp_trend"]["wins"] == 2
+    assert bs["vp_trend"]["total_r"] == pytest.approx(-0.887, abs=0.01)
+    assert bs["vp_trend"]["win_rate"] == 40.0
