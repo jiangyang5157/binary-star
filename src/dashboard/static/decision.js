@@ -154,7 +154,7 @@
     if (!chosen) {
       outBox.innerHTML = '<span class="muted">HOLD — 没有订单，无成交</span>';
     } else if (!chosen.result) {
-      outBox.innerHTML = '<span class="muted">live 决策 — 无回测结果（该决策不在 audit 数据集中）</span>';
+      outBox.innerHTML = '<span class="muted">audit 未落盘 — 待定（open：已成交还没碰 TP/SL；或 pending：forward 数据还不够）</span>';
     } else {
       var improved = ex.label === "追踪止损（锁利）";
       outBox.innerHTML =
@@ -170,6 +170,23 @@
           ? '<div class="notice dec-note">初始 SL ' + money(order.sl) + " → 追踪止损把止损移到 <b>" +
             money(res.exit_price) + "</b>，锁利 <b>" + rfmt(res.pnl_r) + "</b>。</div>"
           : "");
+    }
+
+    /* ── Actions（仲裁前各策略动作） ── */
+    var actBox = document.getElementById("d-actions");
+    if (actBox) {
+      var actions = d.actions || [];
+      actBox.innerHTML = actions.length ? actions.map(function (a) {
+        var o = a.order || {};
+        var isChosen = chosen && chosen.strategy_id === a.strategy_id;
+        var body = a.hold
+          ? '<span class="badge neutral">HOLD</span> <span class="small muted">' + esc(a.reason || "—") + "</span>"
+          : '<span class="badge ' + microCls(o.direction) + '">' + esc((o.direction || "") + " " + (o.kind || "")) + "</span>" +
+            ' <span class="mono small">e=' + esc(o.entry) + " tp=" + esc(o.tp) + " sl=" + esc(o.sl) + " rr=" + esc(o.rr) + "</span>" +
+            (a.reason ? ' <span class="small muted">' + esc(a.reason) + "</span>" : "");
+        return '<div class="kv"><span>' + esc(a.strategy_id) +
+          (isChosen ? ' <span class="badge gold">chosen</span>' : "") + '</span><b>' + body + "</b></div>";
+      }).join("") : '<span class="muted">—</span>';
     }
 
     /* ── Read ── */

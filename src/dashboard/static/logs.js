@@ -7,12 +7,17 @@
   var esc = U.esc || function (v) { return String(v == null ? "" : v); };
   var getJSON = BS.getJSON;
 
-  var COMPONENTS = ["live", "llm", "job", "server"];
+  var COMPONENTS = ["history", "feature", "read", "decision", "audit", "patch", "live", "server", "job"];
   var COMP_DESC = {
+    history: "raw 同步（klines + derived）",
+    feature: "蒸馏（有界窗口）",
+    read: "LLM 读盘",
+    decision: "决策（read + 策略）",
+    audit: "审计（模拟结果，只 resolved）",
+    patch: "进化（验证 → 采纳/拒绝）",
     live: "live loop / 订单管理",
-    llm: "LLM 读盘",
-    job: "后台任务（audit / sweep / evolve）",
     server: "Dashboard 服务",
+    job: "后台任务（audit / patch）",
   };
   var LEVEL_CLS = { info: "neutral", warn: "warn", error: "bear" };
 

@@ -215,7 +215,8 @@
 
   /* ── Trades table ───────────────────────────────────── */
   function resultBadge(t) {
-    if (!t.is_filled) return '<span class="badge neutral">UNFILLED</span>';
+    if (t.status === "open") return '<span class="badge warn">OPEN</span>';
+    if (t.is_filled === false) return '<span class="badge neutral">UNFILLED</span>';
     var k = resultKind(t);
     if (k === "tp") return '<span class="badge bull">TP</span>';
     if (k === "sl") return '<span class="badge bear">SL</span>';
@@ -226,7 +227,8 @@
   var tradeLimit = 50;
 
   function tradeKind(t) {
-    if (!t.is_filled) return "UNFILLED";
+    if (t.status === "open") return "OPEN";
+    if (t.is_filled === false) return "UNFILLED";
     var r = String(t.tp_sl_result || "").toUpperCase();
     if (r.indexOf("TP") === 0) return "TP";
     if (r.indexOf("SL") === 0) return "SL";

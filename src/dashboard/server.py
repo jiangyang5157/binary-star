@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
@@ -189,43 +189,6 @@ static_dir = Path(__file__).parent / "static"
 if static_dir.exists():
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
-# Mount only chart image subdirectories (not raw session/audit data)
-_data_root = data_root_rel()
-klines_dir = PROJECT_ROOT / _data_root / "klines"
-
-# Dynamic klines route — serves chart images without requiring the directory
-# to exist at server startup (survives delete + recreate while running).
-@app.api_route("/klines/{filepath:path}", methods=["GET", "HEAD"])
-async def serve_klines(filepath: str, request: Request):
-    klines_file = klines_dir / filepath
-    # Path traversal guard: ensure resolved path is inside klines_dir
-    try:
-        resolved = klines_file.resolve()
-        resolved.relative_to(klines_dir.resolve())
-    except (ValueError, RuntimeError):
-        return Response("Not Found", status_code=404)
-    import anyio
-    if not await anyio.to_thread.run_sync(resolved.is_file):
-        return Response("Not Found", status_code=404)
-
-    # Conditional GET — return 304 if file hasn't changed
-    if_modified_since = request.headers.get("if-modified-since")
-    if if_modified_since:
-        try:
-            from email.utils import parsedate_to_datetime
-            since = parsedate_to_datetime(if_modified_since).timestamp()
-            mtime = await anyio.to_thread.run_sync(lambda: resolved.stat().st_mtime)
-            if mtime <= since:
-                return Response(status_code=304)
-        except Exception:
-            pass
-
-    return FileResponse(str(resolved))
-
-html_dir = PROJECT_ROOT / _data_root / "html"
-if html_dir.exists():
-    app.mount("/html", StaticFiles(directory=str(html_dir)), name="html")
-
 app.include_router(audits_router)
 app.include_router(loop_control_router)
 app.include_router(tools_router)
@@ -321,9 +284,7 @@ def main():
     data_root_path = Path(data_root)
     if not data_root_path.is_absolute():
         data_root_path = PROJECT_ROOT / data_root_path
-    if not data_root_path.is_dir():
-        print(f"Error: data root not found: {data_root}", file=sys.stderr)
-        sys.exit(1)
+    data_root_path.mkdir(parents=True, exist_ok=True)
 
     # Use env var so uvicorn reload subprocess inherits the value
     os.environ["BINARY_STAR_DATA_ROOT"] = str(data_root)

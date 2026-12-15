@@ -183,7 +183,7 @@
 
   pollAudit();
 
-  /* ── Backtest: sweep / evolve（jobs 子进程）────────── */
+  /* ── Evolution: patch（jobs 子进程）────────── */
   var jobTimer = null;
 
   function rcLabel(rc) {
@@ -225,7 +225,7 @@
     var q = new URLSearchParams({ kind: kind, strategy: strategy, symbol: symbol });
     if (grid) q.set("grid", grid);
     if (exitGrid) q.set("exit_grid", exitGrid);
-    if (!window.confirm("跑 " + kind + "（" + strategy + "）？\n\n读缓存 reads，约 10-30s，可 Stop。")) return;
+    if (!window.confirm("跑 " + kind + "（" + strategy + "）？\n\n不重调 LLM，约 10-30s，可 Stop。")) return;
     postJSON("/api/jobs/run?" + q).then(function (res) {
       if (!res.ok) {
         document.getElementById("j-status").textContent = "失败: " + (res.body.detail || res.status);

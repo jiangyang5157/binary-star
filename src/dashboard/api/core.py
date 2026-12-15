@@ -1,38 +1,24 @@
-"""Dashboard core API — health / gate / events / sessions / decisions.
+"""Dashboard core API — health / logs / gate / sessions / decisions / audits / jobs。
 
-Serves the new architecture's state (LiveRunner status, per-symbol decisions,
-run history, derived activity) in the shapes the dashboard shell renders.
+数据源 = 新架构 store：`data/<SYMBOL>/{decision,read,audit,live}/` + `data/logs/app.jsonl`。
 """
 from __future__ import annotations
 
 import asyncio
 import json
-import re
 import subprocess
 import sys
 import threading
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
 
-from src.utils.path_utils import data_root as _storage_root, data_root_rel, resolve_project_root
+from src.utils.path_utils import data_root_rel, resolve_project_root
 
 
 router = APIRouter(prefix="/api", tags=["Dashboard"])
-
-_REGIME_RE = re.compile(r"regime=([a-z_]+)")
-
-
-def _read_json(path: Path) -> dict[str, Any] | None:
-    try:
-        if not path.is_file():
-            return None
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
 
 
 def _parse_ts(value: Any) -> datetime | None:
@@ -52,35 +38,33 @@ def _age_seconds(value: Any) -> int | None:
 
 
 def _storage_display_root() -> str:
-    """相对 storage root（sidebar 展示用，来自 system.yaml）。"""
     return data_root_rel()
+
+
+def _all_symbols() -> list[str]:
+    from src.pipeline.symbol_config import all_symbols
+    return all_symbols()
 
 
 @router.get("/health")
 def health(data_root: str = Query("")) -> dict[str, Any]:
-    """新架构健康：LiveRunner 状态 + 最新决策 + symbols（保持旧响应形状）。"""
+    """健康：LiveRunner 状态 + 最新决策时间 + symbols。"""
     from src.execution.live_runner import get_runners
-    from src.pipeline.symbol_config import all_symbols
     from src.strategies.base import system_version
+    from src.store import keys, query
     from src.utils.versioning import get_git_commit, get_project_version
 
-    storage = _storage_root()
     runners = get_runners()
     running_runners = [r for r in runners.values() if r.running]
     first = running_runners[0] if running_runners else next(iter(runners.values()), None)
-    symbols = all_symbols()
-    latest_at = None
+    symbols = _all_symbols()
+    latest_ts = None
     for sym in symbols:
-        runs_dir = storage / sym / "runs"
-        if not runs_dir.is_dir():
-            continue
-        for run in sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True):
-            dec = _read_json(run / "decision.json")
-            if dec:
-                at = dec.get("generated_at")
-                if at and (latest_at is None or at > latest_at):
-                    latest_at = at
-                break
+        rows = query.decision_rows(sym)
+        if rows:
+            ts = rows[-1]["ts"]
+            latest_ts = ts if latest_ts is None else max(latest_ts, ts)
+    latest_at = keys.iso_of(latest_ts) if latest_ts else None
     return {
         "data_root": _storage_display_root(),
         "version": get_project_version(),
@@ -115,7 +99,7 @@ def logs(component: str = Query(""), symbol: str = Query(""),
     from src.utils.run_log import COMPONENTS, log_summary, read_logs
 
     runners = get_runners()
-    all_logs = read_logs(limit=5000)          # 一次读文件：summary 用全量，logs 用过滤后的切片
+    all_logs = read_logs(limit=5000)
     summary = log_summary(logs=all_logs)
     logs_out = all_logs
     if component:
@@ -137,42 +121,33 @@ def logs(component: str = Query(""), symbol: str = Query(""),
 def gate(data_root: str = Query("")) -> dict[str, Any]:
     """每个 symbol 的最新决策 + 持仓（Live gate board）。"""
     from src.execution.live_runner import get_runners
-    from src.pipeline.symbol_config import all_symbols
+    from src.store import query
 
-    storage = _storage_root()
     live_runners = get_runners()
     symbols: list[dict[str, Any]] = []
-    for sym in all_symbols():
-        dec = None
-        dec_key = None
-        runs_dir = storage / sym / "runs"
-        if runs_dir.is_dir():
-            for run in sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True):
-                dec = _read_json(run / "decision.json")
-                if dec:
-                    feats = _read_json(run / "features.json")
-                    if feats:
-                        from src.backtest.read_cache import features_key_from_dict
-                        dec_key = features_key_from_dict(feats)
-                    break
-        loop = _read_json(storage / sym / "loop_state.json") or {}
+    for sym in _all_symbols():
+        rows = query.decision_rows(sym)
+        row = rows[-1] if rows else None
+        loop = query.live_state(sym)
         pos = loop.get("position") or {}
-        read = (dec or {}).get("read") or {}
-        chosen = (dec or {}).get("chosen")
         pos_status = pos.get("status")
         pending = pos_status == "pending"
+        read = (row or {}).get("read") or {}
+        chosen = (row or {}).get("chosen")
+        dkey = (row or {}).get("key")
         symbols.append({
             "symbol": sym,
-            "price": loop.get("price") or ((dec or {}).get("price") or {}).get("micro_close"),
+            "price": loop.get("price") or (row or {}).get("reference_price"),
             "macro": read.get("macro"),
             "micro": read.get("micro"),
             "confidence": read.get("macro_confidence"),
             "reasoning": read.get("reasoning"),
-            "actions": (dec or {}).get("actions") or [],
+            "actions": (row or {}).get("actions") or [],
             "chosen": chosen,
-            "run_id": (dec or {}).get("run_id"),
-            "key": dec_key,
-            "generated_at": (dec or {}).get("generated_at"),
+            "run_id": dkey,
+            "key": dkey,
+            "generated_at": (row or {}).get("observed_at"),
+            "status": (row or {}).get("status"),
             "loop_running": bool(live_runners.get(sym, None) and live_runners[sym].running),
             "loop_updated_at": loop.get("updated_at"),
             "loop_events": (loop.get("events") or [])[-6:],
@@ -196,7 +171,6 @@ def gate(data_root: str = Query("")) -> dict[str, Any]:
 
 
 def _rr_of(order: dict) -> float | None:
-    """order 的 RR：优先用存的 rr，否则由 entry/sl/tp 现算（兼容旧 outcome）。"""
     rr = order.get("rr")
     if rr is not None:
         return rr
@@ -208,44 +182,39 @@ def _rr_of(order: dict) -> float | None:
 
 
 def _dataset_rows() -> list[dict[str, Any]]:
-    """所有标的的决策数据集（decisions + reads + outcomes），按时间倒序。"""
-    from src.backtest.dataset import load_dataset
-    from src.pipeline.symbol_config import all_symbols
+    """所有标的的决策行（每个 ts 的最新 decision + read + audit），按 ts 倒序。"""
+    from src.store import query
 
     rows: list[dict[str, Any]] = []
-    for sym in all_symbols():
-        rows.extend(load_dataset(sym))
+    for sym in _all_symbols():
+        rows.extend(query.decision_rows(sym))
     rows.sort(key=lambda r: int(r.get("ts") or 0), reverse=True)
     return rows
 
 
 def _run_summary(row: dict[str, Any]) -> dict[str, Any]:
-    """决策摘要：read + 该决策点的 chosen/outcome（1:1）。"""
-    from src.backtest.dataset import ts_to_iso
-
     read = row.get("read") or {}
-    outcome = row.get("outcome") or {}
-    # 网格行用 audit 的 combined；live 行没有 outcome → 用 sidecar 的 chosen
-    combined = (outcome.get("trades") or {}).get("combined") or row.get("chosen")
-    order = (combined or {}).get("order") or {}
-    result = (combined or {}).get("result") or {}
+    chosen = row.get("chosen") or {}
+    order = chosen.get("order") or {}
+    result = row.get("result") or {}
     return {
         "filename": row.get("key"),
         "symbol": row["symbol"],
-        "source": row.get("source") or ("grid" if outcome else "live"),
-        "observed_at": ts_to_iso(row.get("ts")),
+        "source": "grid",
+        "observed_at": row.get("observed_at"),
         "opinion": order.get("direction") or "NEUTRAL",
         "confidence": read.get("macro_confidence"),
         "entry": order.get("entry"),
         "take_profit": order.get("tp"),
         "stop_loss": order.get("sl"),
         "rr": _rr_of(order),
-        "verdict": "TRADED" if combined else "HOLD",
-        "template": (combined or {}).get("strategy_id") or "—",
+        "verdict": "TRADED" if chosen else "HOLD",
+        "template": chosen.get("strategy_id") or "—",
         "macro": read.get("macro"),
-        "strategy": (combined or {}).get("strategy_id"),
+        "strategy": chosen.get("strategy_id"),
         "result": result.get("exit_reason"),
         "pnl_r": result.get("pnl_r"),
+        "status": row.get("status"),
     }
 
 
@@ -255,7 +224,7 @@ def sessions(
     limit: int = Query(10, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
-    """最近决策（决策数据集），分页。"""
+    """最近决策（decision 数据集），分页。"""
     rows = _dataset_rows()
     total = len(rows)
     page = rows[offset:offset + limit]
@@ -274,16 +243,13 @@ def pulse_history(
     limit: int = Query(60, ge=1, le=200),
 ) -> dict[str, Any]:
     """决策历史序列（按 symbol），供 Live 页 sparkline。"""
-    from src.backtest.dataset import ts_to_iso
-
     rows = _dataset_rows()[:limit]
     series: dict[str, list[dict[str, Any]]] = {}
-    for row in reversed(rows):   # chronological
+    for row in reversed(rows):
         read = row.get("read") or {}
-        combined = ((row.get("outcome") or {}).get("trades") or {}).get("combined") or row.get("chosen")
         series.setdefault(row["symbol"], []).append({
-            "at": ts_to_iso(row.get("ts")),
-            "confluence_score": ((combined or {}).get("order") or {}).get("rr"),
+            "at": row.get("observed_at"),
+            "confluence_score": row.get("rr"),
             "threshold": None,
             "direction": read.get("micro") or "",
         })
@@ -295,11 +261,7 @@ async def stream(
     interval: float = Query(2.0, ge=0.5, le=30.0),
     max_events: int | None = Query(None, ge=1, le=1000),
 ) -> StreamingResponse:
-    """Server-Sent Events: pushes {health, gate} snapshots for the shell.
-
-    ``max_events`` exists for tests; the browser omits it and keeps the
-    connection open. Clients fall back to polling on error.
-    """
+    """SSE: pushes {health, gate} snapshots for the shell."""
 
     async def generator():
         sent = 0
@@ -312,7 +274,6 @@ async def stream(
                     return
                 await asyncio.sleep(interval)
         except asyncio.CancelledError:
-            # Client disconnected or server is shutting down — end the stream.
             return
 
     return StreamingResponse(
@@ -324,79 +285,14 @@ async def stream(
 
 @router.get("/decisions/{filename}")
 def decision_detail(filename: str) -> dict[str, Any]:
-    """决策详情（filename = features key）：read + chosen/outcome。"""
+    """决策详情（filename = decision key）：read + actions + chosen + audit 结果。"""
     from fastapi import HTTPException
-    from src.backtest.dataset import load_dataset, ts_to_iso
-    from src.pipeline.symbol_config import all_symbols
+    from src.store import query
 
-    for sym in all_symbols():
-        for row in load_dataset(sym):
-            if row["key"] == filename:
-                outcome = row.get("outcome") or {}
-                combined = (outcome.get("trades") or {}).get("combined") or row.get("chosen")
-                read = row.get("read") or {}
-                order = dict((combined or {}).get("order") or {}) if combined else {}
-                if order:
-                    order["rr"] = _rr_of(order)
-                return {
-                    "_run_id": filename,
-                    "_symbol": sym,
-                    "source": row.get("source") or ("grid" if outcome else "live"),
-                    "generated_at": ts_to_iso(row.get("ts")),
-                    "reference_price": (combined or {}).get("reference_price"),
-                    "read": read,
-                    "chosen": {
-                        "strategy_id": (combined or {}).get("strategy_id"),
-                        "strategy_version": (combined or {}).get("strategy_version"),
-                        "direction": order.get("direction"),
-                        "order": order,
-                        "result": (combined or {}).get("result"),
-                    } if combined else None,
-                }
-    # dataset 里没有 → fallback：live run（按 features key 或 run_id 匹配）
-    run = _decision_detail_from_run(filename)
-    if run is not None:
-        return run
-    raise HTTPException(status_code=404, detail="decision not found")
-
-
-def _decision_detail_from_run(filename: str) -> dict[str, Any] | None:
-    """live run 的决策详情（按 features key 或 run_id）：read + chosen（无回测 outcome）。"""
-    from src.backtest.read_cache import features_key_from_dict
-    from src.pipeline.symbol_config import all_symbols
-
-    storage = _storage_root()
-    for sym in all_symbols():
-        runs = storage / sym / "runs"
-        if not runs.is_dir():
-            continue
-        dec = _read_json(runs / filename / "decision.json")
-        key = filename
-        if dec is None:
-            for run in sorted((p for p in runs.iterdir() if p.is_dir()), reverse=True):
-                feats = _read_json(run / "features.json")
-                if feats and features_key_from_dict(feats) == filename:
-                    dec = _read_json(run / "decision.json")
-                    break
-        if dec is None:
-            continue
-        chosen = dec.get("chosen")
-        order = (chosen or {}).get("order") or {}
-        return {
-            "_run_id": key,
-            "_symbol": sym,
-            "generated_at": dec.get("generated_at"),
-            "reference_price": (dec.get("price") or {}).get("micro_close"),
-            "read": dec.get("read") or {},
-            "chosen": {
-                "strategy_id": (chosen or {}).get("strategy_id"),
-                "strategy_version": (chosen or {}).get("strategy_version"),
-                "direction": order.get("direction"),
-                "order": order,
-                "result": None,
-            } if chosen else None,
-        }
-    return None
+    detail = query.decision_detail(filename)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="decision not found")
+    return detail
 
 
 _AUDIT_PROC: dict[str, Any] = {
@@ -441,27 +337,26 @@ def _drain_audit(proc) -> None:
 def start_audit(symbol: str = Query(""),
                 strategies: str = Query("vp_trend,vp_range"),
                 force: bool = Query(False)) -> dict[str, Any]:
-    """启动新架构 audit（可停止）；若输入指纹未变则跳过，直接返回最新一份。"""
+    """启动 audit（可停止）；本地可定的结果都已审计 → 跳过。"""
     from fastapi import HTTPException
-    from src.pipeline.symbol_config import all_symbols
+    from src.store import query
 
     with _AUDIT_LOCK:
         proc = _AUDIT_PROC["proc"]
         if proc is not None and proc.poll() is None:
             raise HTTPException(status_code=409, detail="audit already running")
-        configured = all_symbols()
-        sym = (symbol or "").upper() or (configured[0] if configured else "")
+        sym = (symbol or "").upper() or (_all_symbols()[0] if _all_symbols() else "")
         if not sym:
             raise HTTPException(status_code=400, detail="no symbol configured")
         if not force:
-            from src.backtest.audit import is_up_to_date
-            names = [n.strip() for n in strategies.split(",") if n.strip()]
-            up, latest_run = is_up_to_date(sym, names)
-            if up:
+            pending = query.audit_pending(sym)
+            if pending == 0:
+                from src.store import keys, query as q
+                rows = [r for r in q.decision_rows(sym) if r.get("audit")]
+                latest = keys.ts_name(rows[-1]["ts"]) if rows else ""
                 return {"started": False, "up_to_date": True, "symbol": sym,
-                        "strategies": strategies, "run_id": latest_run}
-        cmd = [sys.executable, "-m", "src.backtest.audit", sym,
-               "--strategies", strategies, "--all"]
+                        "strategies": strategies, "run_id": latest}
+        cmd = [sys.executable, "-m", "src.stages.audit", sym, "--all"]
         proc = subprocess.Popen(cmd, cwd=str(resolve_project_root()), text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         _AUDIT_PROC.update({"proc": proc, "symbol": sym, "strategies": strategies,
@@ -472,22 +367,21 @@ def start_audit(symbol: str = Query(""),
     return {"started": True, "symbol": sym, "strategies": strategies}
 
 
-def _latest_audit_symbol(configured: list[str]) -> str | None:
-    """最近一次 audit（跨 symbol）属于哪个 symbol。"""
+def _audit_progress(symbol: str) -> dict[str, Any]:
+    """audit 进度：待定（本地能定但未写）vs 总数（有 order 的最新 decision）。"""
+    from src.store import query
 
-    storage = _storage_root()
-    best: tuple[float, str] | None = None
-    for sym in configured:
-        base = storage / sym / "audit"
-        if not base.is_dir():
-            continue
-        for run in base.iterdir():
-            f = run / "audit.json"
-            if f.is_file():
-                mt = f.stat().st_mtime
-                if best is None or mt > best[0]:
-                    best = (mt, sym)
-    return best[1] if best else None
+    rows = [r for r in query.decision_rows(symbol) if r.get("chosen")]
+    pending = query.audit_pending(symbol)
+    latest = [r for r in rows if r.get("audit")]
+    return {"total": len(rows), "pending": pending,
+            "latest_ts": keys_ts(rows[-1]["ts"]) if rows else None,
+            "latest_audit_ts": keys_ts(latest[-1]["ts"]) if latest else None}
+
+
+def keys_ts(ts: int) -> str:
+    from src.store import keys
+    return keys.ts_name(ts)
 
 
 @router.get("/audits/status")
@@ -497,11 +391,8 @@ def audit_status() -> dict[str, Any]:
         running = proc is not None and proc.poll() is None
         if proc is not None and not running and _AUDIT_PROC["returncode"] is None:
             _AUDIT_PROC["returncode"] = proc.returncode
-        state = {
+        state: dict[str, Any] = {
             "running": running,
-            "audited": 0 if running else 1,
-            "done": 0 if running else 1,
-            "total": 1,
             "symbol": _AUDIT_PROC["symbol"],
             "strategies": _AUDIT_PROC["strategies"],
             "returncode": _AUDIT_PROC["returncode"],
@@ -510,31 +401,31 @@ def audit_status() -> dict[str, Any]:
         }
     if not running:
         try:
-            from src.backtest.audit import is_up_to_date
-            from src.pipeline.symbol_config import all_symbols
-            configured = all_symbols()
-            sym = _AUDIT_PROC["symbol"] or _latest_audit_symbol(configured) or (
-                configured[0] if configured else "")
-            names = [n.strip() for n in (_AUDIT_PROC["strategies"] or "vp_trend,vp_range").split(",") if n.strip()]
-            up, latest = is_up_to_date(sym, names)
-            state["up_to_date"] = up
-            state["latest_run_id"] = latest
+            sym = _AUDIT_PROC["symbol"] or (_all_symbols()[0] if _all_symbols() else "")
+            prog = _audit_progress(sym) if sym else {"total": 0, "pending": 0,
+                                                     "latest_ts": None, "latest_audit_ts": None}
+            state.update({
+                "audited": prog["total"] - prog["pending"], "done": prog["total"] - prog["pending"],
+                "total": prog["total"], "pending": prog["pending"],
+                "up_to_date": prog["pending"] == 0,
+                "latest_run_id": prog["latest_audit_ts"] or prog["latest_ts"] or "",
+            })
         except Exception:  # noqa: BLE001
-            state["up_to_date"] = None
-            state["latest_run_id"] = None
+            state.update({"up_to_date": None, "latest_run_id": None, "audited": 0,
+                          "done": 0, "total": 0})
     return state
 
 
 @router.post("/audits/stop")
 def stop_audit() -> dict[str, Any]:
-    """停止正在跑的 audit 子进程。"""
     with _AUDIT_LOCK:
         proc = _AUDIT_PROC["proc"]
         if proc is not None and proc.poll() is None:
             proc.kill()
     return {"running": False}
 
-# ── 通用 job runner（sweep / evolve，子进程可停）──────────────────
+
+# ── 通用 job runner（evolve / patch，子进程可停）──────────────────
 _JOB: dict[str, Any] = {"proc": None, "kind": None, "cmd": None,
                         "started_at": None, "output": "", "returncode": None}
 _JOB_LOCK = threading.Lock()
@@ -559,15 +450,12 @@ def _drain_job(proc) -> None:
 
 def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
              apply: bool) -> list[str]:
-    cmd = [sys.executable, "-m", f"src.backtest.{kind}", symbol,
-           "--strategy", strategy, "--all"]
-    if kind == "sweep":
-        cmd += ["--read", "llm"]
+    cmd = [sys.executable, "-m", "src.stages.patch", symbol, "--strategy", strategy, "--all"]
     if grid:
         cmd += ["--grid", grid]
     if exit_grid:
         cmd += ["--exit-grid", exit_grid]
-    if kind == "evolve" and apply:
+    if apply:
         cmd += ["--apply"]
     return cmd
 
@@ -576,17 +464,16 @@ def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
 def start_job(kind: str = Query(...), symbol: str = Query(""),
               strategy: str = Query("vp_trend"), grid: str = Query(""),
               exit_grid: str = Query(""), apply: bool = Query(False)) -> dict[str, Any]:
-    """跑 sweep / evolve 子进程（可停止）。"""
+    """跑 evolve / patch 子进程（可停止）。"""
     from fastapi import HTTPException
-    from src.pipeline.symbol_config import all_symbols
 
-    if kind not in ("sweep", "evolve"):
-        raise HTTPException(status_code=400, detail="kind must be sweep|evolve")
+    if kind not in ("evolve", "patch"):
+        raise HTTPException(status_code=400, detail="kind must be evolve|patch")
     with _JOB_LOCK:
         proc = _JOB["proc"]
         if proc is not None and proc.poll() is None:
             raise HTTPException(status_code=409, detail="job already running")
-        sym = (symbol or "").upper() or (all_symbols()[0] if all_symbols() else "")
+        sym = (symbol or "").upper() or (_all_symbols()[0] if _all_symbols() else "")
         if not sym:
             raise HTTPException(status_code=400, detail="no symbol")
         cmd = _job_cmd(kind, sym, strategy, grid, exit_grid, apply)
