@@ -78,3 +78,21 @@ def test_deepseek_session_lifecycle_and_visual_injection():
     # end_session
     adapter.end_session()
     assert adapter._session_visual_parts is None
+
+
+def test_deepseek_max_output_tokens_passed_and_omitted():
+    """max_output_tokens 可选：给了 → 传 max_tokens；不给 → 不传（保持旧行为）。"""
+    adapter = DeepSeekAdapter("test-key", default_model="deepseek-flash")
+    mock_openai = MagicMock()
+    mock_choice = MagicMock()
+    mock_choice.message.content = "{}"
+    mock_choice.message.tool_calls = None
+    mock_response = MagicMock()
+    mock_response.choices = [mock_choice]
+    mock_response.usage = None
+    mock_openai.chat.completions.create.return_value = mock_response
+    with patch.object(adapter, "_get_client", return_value=mock_openai):
+        adapter.generate_content(model="deepseek-flash", contents=["x"], response_json=True, max_output_tokens=2048)
+        assert mock_openai.chat.completions.create.call_args[1]["max_tokens"] == 2048
+        adapter.generate_content(model="deepseek-flash", contents=["x"], response_json=True)
+        assert "max_tokens" not in mock_openai.chat.completions.create.call_args[1]

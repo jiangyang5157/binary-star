@@ -280,6 +280,46 @@ def selection_health(symbol: str, cfg: Optional[dict] = None,
     def _closed(xs: List[dict]) -> int:
         return sum(1 for r in xs if r.get("chosen") and r.get("audit") and r.get("pnl_r") is not None)
 
+    # 各策略 baseline 统计（当前版本 + 本区间；用于决定进化哪个策略 / 忽略样本不足的）
+    #   orders = 该策略 action 带 order 的决策数；chosen_orders = 仲裁后被选中的数；
+    #   fills = 被选中且成交（tp/sl/open）；closed = 已结算（tp/sl）；胜-负/胜率/avg R/total R 基于 closed。
+    names = list((cur.get("strategies") or {}).keys())
+
+    def _strategy_stats(xs: List[dict]) -> dict:
+        out: dict = {n: {"orders": 0, "chosen_orders": 0, "fills": 0, "closed": 0,
+                         "wins": 0, "win_rate": None, "avg_r": None, "total_r": None}
+                     for n in names}
+        pnls: dict = {n: 0.0 for n in names}
+        for r in xs:
+            for a in (r.get("actions") or []):
+                sid = a.get("strategy_id")
+                if sid in out and a.get("order"):
+                    out[sid]["orders"] += 1
+            sid = r.get("strategy")
+            if sid in out and r.get("chosen"):
+                st = out[sid]
+                st["chosen_orders"] += 1
+                kind = r.get("kind")
+                if kind in ("tp", "sl", "open"):
+                    st["fills"] += 1
+                if kind in ("tp", "sl") and r.get("pnl_r") is not None:
+                    pnl = float(r["pnl_r"])
+                    st["closed"] += 1
+                    pnls[sid] += pnl
+                    if pnl > 0:
+                        st["wins"] += 1
+        for n, st in out.items():
+            if st["closed"]:
+                st["win_rate"] = round(st["wins"] / st["closed"], 3)
+                st["avg_r"] = round(pnls[n] / st["closed"], 4)
+                st["total_r"] = round(pnls[n], 4)
+        return out
+
+    _all = _strategy_stats(usable)
+    _tr = _strategy_stats(train)
+    _te = _strategy_stats(test)
+    by_strategy = {n: {**_all[n], "train": _tr[n], "test": _te[n]} for n in names}
+
     orders = [r for r in usable if r.get("chosen")]
     resolved = [r for r in orders if r.get("audit")]
     closed = [r for r in resolved if r.get("pnl_r") is not None]
@@ -295,6 +335,7 @@ def selection_health(symbol: str, cfg: Optional[dict] = None,
                   "train_closed": _closed(train), "test_closed": _closed(test)},
         "orders": len(orders), "audits": len(resolved),
         "closed": len(closed), "orders_unresolved": len(orders) - len(resolved),
+        "by_strategy": by_strategy,
         "exit_policy_hash": keys.exit_policy_hash(sym),
         "versions": {"strategies": cur["strategies"], "read": cur["read"],
                      "distill_version": cur["distill_version"],

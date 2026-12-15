@@ -305,6 +305,17 @@ def test_patches_history(mock_root, rows):
     assert sel["range_decisions"] == 10 and sel["total_decisions"] == 10
     assert sel["skipped_stale"] == 0 and sel["skipped_window"] == 0
     assert sel["exit_policy_hash"] and len(sel["exit_policy_hash"]) == 12
+    # 各策略 baseline 统计（决定进化哪个策略）：orders/chosen_orders/fills/closed + train/test 拆分
+    bs = sel["by_strategy"]
+    assert set(bs) == {"vp_range", "vp_trend"}
+    assert sum(x["chosen_orders"] for x in bs.values()) == sel["orders"]
+    assert sum(x["closed"] for x in bs.values()) == sel["closed"]
+    assert bs["vp_trend"]["chosen_orders"] == 5 and bs["vp_range"]["chosen_orders"] == 3
+    assert bs["vp_trend"]["orders"] == 5 and bs["vp_range"]["orders"] == 3
+    assert bs["vp_trend"]["closed"] + bs["vp_range"]["closed"] == 4
+    assert bs["vp_trend"]["train"]["closed"] + bs["vp_trend"]["test"]["closed"] == bs["vp_trend"]["closed"]
+    assert bs["vp_trend"]["orders"] >= bs["vp_trend"]["chosen_orders"]
+    assert bs["vp_trend"]["total_r"] == pytest.approx(-0.72, abs=0.02) and bs["vp_range"]["total_r"] == pytest.approx(1.8, abs=0.02)
     assert d["thresholds"] == {"min_fills": 5, "min_fills_test": 2, "margin": 1.0}
     assert d["grid_limits"]["max_candidates"] == 60
     assert "default_grid" not in d   # 不再有默认网格（网格必须自己填）
@@ -471,7 +482,18 @@ def test_gate_kind_position_meta_and_last_trade(mock_root, rows):
     assert b["kind"] == "hold" and b["last_trade"] is None
 
 
-def test_health_lists_strategies_and_logs_window(mock_root):
+def test_health_lists_strategies_and_logs_window(mock_root, monkeypatch):
+    # mock 日志时间固定在 2026-12-14 11:00–12:00Z；把 log_summary 的"现在"冻结到 2026-12-15 00:00Z，
+    # 否则真实时间过了 12-15 12:00Z 后它们就掉出 24h 窗口（时间炸弹测试；2026-12-16 发现并修）
+    import datetime as _dt
+    from src.utils import run_log
+
+    class _FixedDT(_dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return _dt.datetime(2026, 12, 15, 0, 0, tzinfo=_dt.timezone.utc)
+
+    monkeypatch.setattr(run_log, "datetime", _FixedDT)
     c = TestClient(app)
     h = c.get("/api/health").json()
     assert h["strategies"] == ["vp_range", "vp_trend"]

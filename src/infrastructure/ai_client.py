@@ -9,8 +9,7 @@ from typing import Any
 class VisualPart:
     """Provider-agnostic visual content (image, chart, etc.).
 
-    Replaces direct `google.genai.types.Part` usage so the orchestrator
-    and agents never import provider-specific types.
+    Lets the orchestrator/agents pass images without importing provider SDK types.
     """
 
     mime_type: str
@@ -65,6 +64,7 @@ class AbstractAIClient(ABC):
         reasoning_effort: str | None = None,
         response_json: bool = False,
         http_timeout: int | None = None,
+        max_output_tokens: int | None = None,
     ) -> AIResponse:
         """Send contents and return provider-agnostic response.
 
@@ -74,7 +74,8 @@ class AbstractAIClient(ABC):
           {"role": "user", "tool_responses": [{"id": str, "name": str, "result": any}]}
 
         `reasoning_effort`: "high" | "max" | None. Enables DeepSeek thinking mode
-        when set; ignored by providers that don't support it. None = standard mode.
+        when set; None = standard mode.
+        `max_output_tokens`: optional output cap (None = provider default).
         """
         ...
 

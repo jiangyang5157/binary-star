@@ -20,7 +20,7 @@ walk-forward/多折验收、`partial_tp` 进网格、未确认自动写回。
 2. **holdout 干净**：LLM 只看 train；test 只用于本地验收 + 报告（候选由 train 挑，test 只验收——和网格模式同一纪律）。
 3. **同版本**：一个 symbol、一个目标策略、同一份当前 exit policy 的 audit（key 强制）；策略/read/distill/decision 版本靠
    「当前版本过滤 + 全量刷新提示」保证。
-4. **白名单是安全边界**：LLM/网格参数都过 schema（key、类型、域、规模）；未知 key 拒绝；LLM 输出不直接写 config。
+4. **白名单是安全边界**：LLM/网格参数都过 schema（key、类型、域、规模）；未知 key 拒绝；LLM 输出不直接写 config；apply 写盘前再按 schema 校验一次。schema 的 `why` 记录域的依据（防呆护栏、非统计证明）。
 5. **可解释、可复现**：报告记录 mode/source/参数覆盖/对比/下一步；LLM 模式另存 `advice/<run_id>.json`（prompt、响应、校验、hash）。
 6. **小步、可停、默认不写回**；LLM 模式显式确认（1 次文本 LLM）。
 
@@ -107,6 +107,7 @@ skipped_stale / skipped_window / range / split{train,test,train_closed,test_clos
 
 **写回内容与作用域**（`apply_overrides` / `apply_patch_report`）：
 - 策略覆盖 → `config/strategies/<name>/symbols/<SYMBOL>.yaml`（**仅该 symbol**；生效值 = `config.yaml` 全局默认 ⊕ 该覆盖；行级 patch 保注释；**不改**全局默认）；
+- **写盘前二次校验**：`apply_overrides` 先用 `clean_overrides` 按 schema 校验 chosen/patch 的 strategy + exit 覆盖；未知键 / 类型 / 域 / 枚举不符 → `ValueError("写回前校验失败：…")` 且**不写任何文件**（防手改/异常 report；`enabled`/`allowed_macro`/`partial_tp` 不在白名单会被拒）；正常网格/LLM 报告已校验过，结果不变；
 - exit 覆盖 → `config/symbols/<SYMBOL>.yaml` 的 `exit_policy`（**仅该 symbol**；行级 patch 保注释，支持 `exit_policy: {}` 展开、
   嵌套 `trail.start_r / distance_r`；**绝不改** `config/execution.yaml` 全局默认）；`old` 取 **effective** 合并值
   （global ⊕ symbol override），写出 old→new + `scope: "symbol:<SYM>"`；
@@ -145,7 +146,7 @@ skipped_stale / skipped_window / range / split{train,test,train_closed,test_clos
 - `tests/unit/test_patch_evolution.py`：schema 校验（未知 key/域外/规模/单值=1 候选/partial_tp 不调）；选择集版本过滤 +
   跳过计数（构造 stale strategy/read/decision_version、缺 feature；预览与 patch 同口径；全 stale 报错）；`window_readiness`
   与 `window_at` 一致；网格模式报告/门槛/脆弱；fake LLM 提议（1 次调用、来源/去重/被拒、prompt 不含 test 结果、含源码与
-  per-symbol exit 来源、advice 落盘）；include_grid 对照；LLM 失败重试/空网格/超规模；写回（策略 per-symbol 覆盖+exit、old→new、注释保留、
+  per-symbol exit 来源、advice 落盘）；include_grid 对照；LLM 失败重试/空网格/超规模；写回（策略 per-symbol 覆盖+exit、**写盘前 schema 二次校验**、old→new、注释保留、
   仅影响该 symbol、global 默认不变、只 exit 可写、幂等/已写回/rejected/配置已变/无改动/mock 拒绝、apply 端点）。
 - `tests/unit/test_dashboard_flow.py`：`/api/patches` 预览新字段与范围；`_job_cmd`/`/api/jobs/run` 的 mode/min_fills/include_grid 参数。
 - `tests/unit/test_dashboard_js_runtime.py`：RUN/BACKTEST/EVOLUTION harness（两 tab、LLM 运行 URL/确认、诊断/提议网格/来源列/

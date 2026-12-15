@@ -1681,6 +1681,42 @@
         '<div class="cfg-chips">' + exchips + "</div>" +
         '<div class="small muted" style="margin-top:2px">当前生效配置（写回后旧 decision/audit 变旧版本；写回前报告会校验与评估时是否一致）</div>';
     }
+    // 各策略 baseline 统计（决定进化哪个策略 / 数据不足的忽略）：纯展示；数据来自 /api/patches 的 selection.by_strategy
+    var bs = s.by_strategy || {};
+    var bnames = Object.keys(bs);
+    if (bnames.length) {
+      var curStrat0 = $("j-strategy") ? $("j-strategy").value : "";
+      var bsRows = bnames.map(function (n) {
+        var x = bs[n] || {}, trn = x.train || {}, tst = x.test || {};
+        var tf = Number(trn.fills || 0), ef = Number(tst.fills || 0);
+        var trainOk = tf >= mf, testOk = ef >= mft;
+        var judge;
+        if (!trainOk || !testOk) {
+          judge = '<span class="badge warn" title="基线样本不足：train fills ' + tf + '（门槛 ≥' + mf + '）/ test fills ' + ef + '（门槛 ≥' + mft + '）→ 结论不可靠，建议忽略该策略">数据不足</span>';
+          if (!testOk) {
+            judge += ' <span class="badge warn" title="基线 test fills ' + ef + ' &lt; 门槛 ' + mft + ' → 验收退化：任何 test fills ≥ ' + mft + ' 的候选都可能“赢”基线（即使亏钱）→ 该策略的 ACCEPTED 不可信，建议忽略">验收退化</span>';
+          }
+        } else {
+          judge = '<span class="badge bull">可进化</span>';
+        }
+        var wl = (x.closed != null && x.closed > 0) ? ((x.wins == null ? "?" : x.wins) + "–" + (x.closed - (x.wins || 0))) : "—";
+        return '<tr' + (n === curStrat0 ? ' style="font-weight:600"' : "") + '><td>' + esc(n) +
+          (n === curStrat0 ? ' <span class="muted">（当前 Strategy）</span>' : "") + "</td>" +
+          '<td class="num">' + esc(x.orders == null ? "—" : x.orders) + "</td>" +
+          '<td class="num">' + esc(x.chosen_orders == null ? "—" : x.chosen_orders) + "</td>" +
+          '<td class="num">' + esc(x.fills == null ? "—" : x.fills) + "</td>" +
+          '<td class="num">' + esc(wl) + "</td>" +
+          '<td class="num">' + rTxt(x.total_r) + "</td>" +
+          '<td class="num">' + esc(tf) + " / " + esc(ef) + "</td>" +
+          "<td>" + judge + "</td></tr>";
+      }).join("");
+      html += '<div class="bt-subhead" style="margin-top:10px"><h3>各策略 baseline</h3>' +
+        '<span class="hint">当前配置 · 当前版本 · 本区间，按仲裁后结果；选「可进化」的策略，数据不足的忽略（test fills &lt; 门槛时验收会退化，ACCEPTED 不可信）</span></div>' +
+        '<div class="bt-tablewrap"><table class="table"><thead><tr><th>策略</th><th class="num">产生 orders</th><th class="num">被选中 orders</th>' +
+        '<th class="num">fills</th><th class="num">胜-负</th><th class="num">total R</th><th class="num">train / test fills</th><th>判定</th></tr></thead>' +
+        "<tbody>" + bsRows + "</tbody></table></div>" +
+        '<div class="small muted" style="margin-top:2px">「产生 orders」= 该策略 action 带单的决策数；「被选中」= 仲裁后成为 chosen 的数（≤ 产生）。fills 含 open；胜-负/total R 基于已结算（tp/sl）。</div>';
+    }
     box.innerHTML = html + (warns.length ? '<div class="bt-notices">' + warns.join("") + "</div>" : "");
     var rb = $("j-refresh-btn");
     if (rb) rb.onclick = onJRefresh;

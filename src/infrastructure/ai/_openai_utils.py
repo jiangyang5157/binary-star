@@ -109,45 +109,11 @@ def _convert_dict_tool(tool: dict) -> dict | None:
     }
 
 
-def _convert_gemini_tool(tool: Any) -> list[dict]:
-    """Convert a Gemini-format Tool object (with function_declarations) to OpenAI format."""
-    result = []
-    for fd in tool.function_declarations:
-        props, required = {}, []
-        if hasattr(fd, "parameters") and fd.parameters:
-            for pn, ps in getattr(fd.parameters, "properties", {}).items():
-                prop = {
-                    "type": getattr(ps, "type", "string").lower(),
-                    "description": getattr(ps, "description", ""),
-                }
-                for key in ("enum", "minimum", "maximum"):
-                    if hasattr(ps, key):
-                        prop[key] = getattr(ps, key)
-                if hasattr(ps, "items") and ps.items:
-                    prop["items"] = {"type": getattr(ps.items, "type", "string").lower()}
-                props[pn] = prop
-            required = list(getattr(fd.parameters, "required", []) or [])
-        result.append({
-            "type": "function",
-            "function": {
-                "name": fd.name, "description": fd.description or "",
-                "parameters": {"type": "object", "properties": props, "required": required},
-            },
-        })
-    return result
-
-
 def convert_tools(tools: list[Any]) -> list[dict]:
-    """Convert tool declarations to OpenAI function-calling format.
-
-    Handles both Gemini Tool objects (with ``function_declarations``) and
-    plain dicts (from ``MathTools.get_tool_declarations()``).
-    """
+    """Convert tool declarations (plain dicts) to OpenAI function-calling format."""
     result = []
     for tool in tools:
-        if hasattr(tool, "function_declarations"):
-            result.extend(_convert_gemini_tool(tool))
-        elif isinstance(tool, dict):
+        if isinstance(tool, dict):
             converted = _convert_dict_tool(tool)
             if converted:
                 result.append(converted)

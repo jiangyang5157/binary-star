@@ -618,7 +618,6 @@ def test_apply_report_guards(mock_root, tmp_project):
         patch_stage.apply_patch_report("XAUTUSDT", "nope", root=tmp_project)
 
     # 配置自评估后变化（策略版本不一致）→ 拒绝
-    from src.strategies.base import strategy_hash
     _craft_report("XAUTUSDT", "ch1", strategy={"structural_buffer_atr": 1.25},
                   strategy_hash_override="000000000000")
     with pytest.raises(ValueError) as ei:
@@ -639,12 +638,36 @@ def test_apply_report_guards(mock_root, tmp_project):
         patch_stage.apply_patch_report("XAUTUSDT", "noop1", root=tmp_project)
     assert "无需写回" in str(ei.value)
 
-    # 不存在的策略键 → 报错且不写
+    # 不存在的策略键 → 写盘前二次校验拒绝且不写
     _craft_report("XAUTUSDT", "badkey", strategy={"not_a_param": 1})
     with pytest.raises(ValueError) as ei:
         patch_stage.apply_patch_report("XAUTUSDT", "badkey", root=tmp_project)
-    assert "缺少参数 not_a_param" in str(ei.value)
-    assert strategy_hash("vp_trend") == strategy_hash("vp_trend")
+    assert "写回前校验失败" in str(ei.value) and "not_a_param" in str(ei.value)
+
+    # apply 二次校验：域外值 / 超域 exit / partial_tp / enabled 注入 → 一律拒绝且不落任何覆盖文件
+    ov_path = tmp_project / "config" / "strategies" / "vp_trend" / "symbols" / "XAUTUSDT.yaml"
+    sym_before = (tmp_project / "config" / "symbols" / "XAUTUSDT.yaml").read_text(encoding="utf-8")
+    for rid, kw in (
+        ("oob_minrr", {"strategy": {"min_rr": 99}}),
+        ("oob_buf", {"strategy": {"structural_buffer_atr": 0.01}}),
+        ("badexit_low", {"strategy": {}, "exit_policy": {"trail_distance_r": 0.01}}),
+        ("badexit_tp", {"strategy": {}, "exit_policy": {"partial_tp": [[1.0, 0.5]]}}),
+        ("inject_enabled", {"strategy": {"enabled": False}}),
+        ("inject_macro", {"strategy": {"allowed_macro": ["RANGE"]}}),
+    ):
+        _craft_report("XAUTUSDT", rid, **kw)
+        with pytest.raises(ValueError) as ei:
+            patch_stage.apply_patch_report("XAUTUSDT", rid, root=tmp_project)
+        msg = str(ei.value)
+        assert "写回前校验失败" in msg, (rid, msg)
+        if rid == "oob_minrr":
+            assert "高于上限" in msg
+        if rid == "badexit_tp":
+            assert "partial_tp" in msg
+        if rid == "inject_enabled":
+            assert "enabled" in msg
+    assert not ov_path.exists()
+    assert (tmp_project / "config" / "symbols" / "XAUTUSDT.yaml").read_text(encoding="utf-8") == sym_before
 
 
 def test_symbol_strategy_override_config_and_versions(mock_root, tmp_project):

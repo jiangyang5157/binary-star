@@ -118,7 +118,6 @@ def setup_logger(
     # 0. Suppress verbose third-party loggers
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
-    logging.getLogger("google_genai").setLevel(logging.WARNING)
 
     # 1. Console Handler Management: Centralized at root to prevent duplicates
     target_for_console = logging.getLogger("") if propagate else logger

@@ -73,6 +73,7 @@ class DeepSeekAdapter(AbstractAIClient):
         reasoning_effort: str | None = None,
         response_json: bool = False,
         http_timeout: int | None = None,
+        max_output_tokens: int | None = None,
     ) -> AIResponse:
         # model param is always the orchestrator's shared_model — use as-is
         target_model = model or self.default_model
@@ -107,6 +108,8 @@ class DeepSeekAdapter(AbstractAIClient):
             api_params["response_format"] = {"type": "json_object"}
         if http_timeout:
             api_params["timeout"] = http_timeout
+        if max_output_tokens:
+            api_params["max_tokens"] = int(max_output_tokens)
 
         if reasoning_effort is not None:
             logger.info("AI call | provider=%s | model=%s | images=%d | thinking=%s",

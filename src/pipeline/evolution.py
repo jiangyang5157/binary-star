@@ -715,14 +715,22 @@ def parse_proposal_json(text: Any) -> Tuple[Optional[dict], Optional[str]]:
 
 
 def propose(prompt: str, sys_cfg: dict, client: Any = None, retries: int = 1) -> dict:
-    """调 1 次文本 LLM（JSON 模式，temperature 0.2）；解析失败时最多重试 ``retries`` 次。
+    """调 1 次文本 LLM（JSON 模式）；采样参数取 ``system.yaml → llm.advice``（默认 0.2 / 2048 / thinking off）。
 
-    返回 ``{raw, parsed, parse_error, model, attempts, elapsed_ms}``；``parsed is None`` 表示失败。
+    解析失败时最多重试 ``retries`` 次。返回 ``{raw, parsed, parse_error, model, attempts, elapsed_ms, params}``；
+    ``parsed is None`` 表示失败。提议不按 key 复用、不进任何 hash（只记录在 advice 原始记录里）。
     """
     from src.infrastructure.ai_client import AIResponse
     from src.pipeline.read import _build_client
 
-    model = (sys_cfg.get("llm") or {}).get("model", "deepseek-flash")
+    llm_cfg = sys_cfg.get("llm") or {}
+    advice = llm_cfg.get("advice") or {}
+    model = llm_cfg.get("model", "deepseek-flash")
+    temperature = float(advice.get("temperature", ADVICE_TEMPERATURE))
+    max_tokens = advice.get("max_output_tokens")
+    max_tokens = int(max_tokens) if max_tokens else None
+    thinking = bool(advice.get("thinking", False))
+    params = {"temperature": temperature, "max_output_tokens": max_tokens, "thinking": thinking}
     client = client or _build_client(sys_cfg)
     t0 = time.monotonic()
     raw = ""
@@ -735,8 +743,10 @@ def propose(prompt: str, sys_cfg: dict, client: Any = None, retries: int = 1) ->
             resp = client.generate_content(
                 model=model,
                 contents=[{"role": "user", "text": prompt}],
-                temperature=ADVICE_TEMPERATURE,
+                temperature=temperature,
                 response_json=True,
+                max_output_tokens=max_tokens,
+                reasoning_effort=("high" if thinking else None),
             )
             raw = resp.text if isinstance(resp, AIResponse) else str(resp)
         except Exception as exc:  # noqa: BLE001 - 向上返回失败原因
@@ -751,7 +761,9 @@ def propose(prompt: str, sys_cfg: dict, client: Any = None, retries: int = 1) ->
         parsed, perr = parse_proposal_json(raw)
         if parsed is not None:
             return {"raw": raw, "parsed": parsed, "parse_error": None, "model": model,
-                    "attempts": attempts, "elapsed_ms": int((time.monotonic() - t0) * 1000)}
+                    "attempts": attempts, "elapsed_ms": int((time.monotonic() - t0) * 1000),
+                    "params": params}
         last_err = perr
     return {"raw": raw, "parsed": None, "parse_error": last_err, "model": model,
-            "attempts": attempts, "elapsed_ms": int((time.monotonic() - t0) * 1000)}
+            "attempts": attempts, "elapsed_ms": int((time.monotonic() - t0) * 1000),
+            "params": params}

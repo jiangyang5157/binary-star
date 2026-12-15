@@ -158,8 +158,16 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
 - 范围内每 ts 最新 decision；**只收当前版本**（策略版本、read 的 model/prompt/visual/read_version、distill、decision_version）+
   窗口/产物可用；否则 `旧版本跳过 N` / `窗口不足跳过 N`（报告与预览都计数）；全被跳过 → 报错提示先「刷新已有范围/全量」。
 - 先过滤后按时间序 **70/30** 切 train/test；test 只验收、不给 LLM。
+- **进化哪个策略？** 看 Evolution「**各策略 baseline**」表（当前配置 · 当前版本 · 本区间，按仲裁后结果）：`产生 orders` / `被选中 orders` / `fills` / `胜-负` / `total R` / `train·test fills`；
+  - 标 `可进化`（train fills ≥ min_fills 且 test fills ≥ min_fills_test）→ 值得跑；
+  - 标 `数据不足` → 样本不够，建议忽略；
+  - 标 `验收退化`（基线 test fills < min_fills_test）→ 验收公式退化（基线 test fitness = −∞ → 任何 test fills 达标的候选都会"赢"基线，哪怕亏钱）→ 该策略的 ACCEPTED 不可信，**别采纳**，等样本够再调。
+  - 例（BTC 28d）：`vp_trend` 219 orders / 123 fills（train 84 / test 39）→ 可进化；`vp_range` 3 orders（train 2 / test 1）→ 数据不足 + 验收退化 → 只调 vp_trend。
+  - 一轮进化只调**一个**目标策略（+ 可选 exit）；另一个策略用已存 action 固定参与仲裁 → 两个都值得调才各跑一轮（中间 apply 后要刷新；**exit 是 symbol 级共享，只在一轮里调**；先 apply 一个后，另一个旧报告作废、要重跑）。
 - 同一 symbol、同一目标策略；exit 必须是**当前 exit policy** 的 audit（key 强制；缺的按当前 exit 现算）；
   exit 是 per-symbol 生效（`execution.yaml` 全局默认 ⊕ `config/symbols/<SYM>.yaml` 覆盖，deep merge）。
+- **LLM 提议参数**在 `config/system.yaml → llm.advice`（默认 `temperature 0.2 / max_output_tokens 2048 / thinking false`；提议不按 key 复用、不进 hash、不触发重读）；**read 采样是代码常量**（`pipeline/read.py: READ_TEMPERATURE=0.3`、强制 JSON、thinking 关；改它必须 bump `READ_VERSION`）。
+- **schema 的 `why`**：每个参数域（min/max）的机制/经验依据（如手续费/RR、ATR 带宽、trailing 抖动）；它是**防呆护栏 + 搜索域**，不是统计最优证明；改域时同步更新 `why` 并做边界/敏感性检查。
 - 门槛：`min_fills` / `min_fills_test`（默认 5 / 2，Evolution「高级」可调；`margin=1.0` 固定）；train `fitness=total_r`；
   test 必须 > 基线 test + margin 才 ACCEPTED；`test fills < 5` 或 `train fills < 10` → 报告标「样本脆弱」。
 - 样本量：1 天 48 决策 → train 33 / test 15（已结算 5/3）→ 基本只会 rejected 且「样本脆弱」。建议 **≥ 1 周**再认真看结论。
@@ -168,6 +176,7 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
 - 运行只出报告：`ACCEPTED / REJECTED / NO PROPOSAL` + 中文结论（持平 / 过拟合 / 样本外也赢）+ 来源 + 参数覆盖 +
   基线 vs 候选（train/test）+ 候选排名（来源：网格/LLM 网格/LLM 候选；chosen 高亮；样本不足）+ 下一步；LLM 模式另有
   诊断 / 提议网格（`带入网格`）/ 被拒提议。
+- **写回前二次校验**：apply 写盘前再按 schema 校验 chosen/patch 的覆盖（未知键/类型/域/枚举 → 拒绝且不写任何文件；防手改/异常报告写坏配置；`enabled`/`allowed_macro`/`partial_tp` 等不在白名单会被拒）；正常报告已校验过，结果不变。
 - **写回要你确认**：`ACCEPTED` 的报告上点「应用采纳（写回配置）」（=`POST /api/patches/{symbol}/{run_id}/apply`）。
   写回内容：策略覆盖 → `config/strategies/<name>/symbols/<SYM>.yaml`（**仅该 symbol**；行级 patch 保注释；**不改** `config/strategies/<name>/config.yaml` 全局默认）；exit 覆盖 → `config/symbols/<SYM>.yaml` 的
   `exit_policy`（**仅该 symbol**；不动 `execution.yaml` 全局默认）。写后回读校验（策略按合并后的生效值校验，失败回滚）；报告记录

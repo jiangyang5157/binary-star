@@ -41,6 +41,15 @@ network:                          # Binance HTTP 传输（超时 / 重试）
 llm:
   provider: "deepseek"
   model: "deepseek-flash"
+  base_url: "https://api.deepseek.com"   # DeepSeek OpenAI 兼容入口
+  api_timeout_seconds: 240               # 单次 LLM 调用超时（实测 read avg ~9s / max ~78s）
+  # read（读盘）的采样参数是代码常量（src/pipeline/read.py：READ_TEMPERATURE=0.3、强制 JSON、thinking 关、
+  # max_tokens 用 API 默认）——不进 config、不进 read_key；要改必须同步 bump READ_VERSION。
+  # 进化提议（LLM 复盘，1 次文本调用/轮；不按 key 复用、不进任何 hash）可在此调：
+  advice:
+    temperature: 0.2
+    max_output_tokens: 2048
+    thinking: false
 
 # 目录结构（固定，无需配置）：
 #   <SYMBOL>/cache/{klines,derived,distill}      最新一份（覆盖写）

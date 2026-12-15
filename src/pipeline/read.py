@@ -23,6 +23,11 @@ from src.utils.prompt_io import read_prompt_template
 log = logging.getLogger("MarketRead")
 from src.utils.path_utils import resolve_project_root
 
+# read（读盘）采样参数 = 代码常量（**不进 config、不进 read_key**）。
+# 改这里会改变 read 输出但 read_key 不变 → 必须同步 bump keys.READ_VERSION（或以后启用 read_params_hash 方案）；
+# 目前没有调它们的需求（0.3 + JSON + thinking off 已跑过 2630+ 次）。进化提议的采样参数在 system.yaml → llm.advice。
+READ_TEMPERATURE = 0.3
+
 MACRO_VALUES = ("TREND_UP", "TREND_DOWN", "RANGE", "COILING", "CHAOS")
 MICRO_VALUES = ("HOLD", "LONG_LIMIT", "SHORT_LIMIT", "LONG_MARKET", "SHORT_MARKET")
 
@@ -119,14 +124,8 @@ def parse_read(text: str) -> MarketRead:
 
 
 def _build_client(sys_cfg: dict):
-    llm = sys_cfg.get("llm", {})
-    provider = (llm.get("provider") or "deepseek").lower()
-    config = {"llm": {
-        "active_provider": provider,
-        "deepseek": {"model": llm.get("model", "deepseek-flash")},
-        "gemini": {},
-    }}
-    return AIFactory.create_client(config_dict=config)
+    """按 system.yaml → llm（provider/model/base_url/api_timeout_seconds）建 DeepSeek 客户端。"""
+    return AIFactory.create_client(config_dict=sys_cfg)
 
 
 def read_market(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
@@ -154,7 +153,7 @@ def read_market(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
         response = client.generate_content(
             model=model,
             contents=[{"role": "user", "text": prompt}],
-            temperature=0.3,
+            temperature=READ_TEMPERATURE,
             response_json=True,   # API 强制 JSON 输出（DeepSeek response_format=json_object）
         )
     except Exception as exc:

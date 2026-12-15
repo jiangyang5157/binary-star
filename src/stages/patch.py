@@ -209,6 +209,8 @@ def apply_overrides(symbol: str, strategy_name: str, chosen: dict, *,
 
     - 策略覆盖 → ``config/strategies/<name>/symbols/<SYMBOL>.yaml``（**仅该 symbol**；global 默认不改）；
     - exit 覆盖 → ``config/symbols/<SYMBOL>.yaml`` 的 ``exit_policy``（**仅该 symbol**；行级 patch 保注释）；
+    - **写盘前二次校验**：chosen/patch 的覆盖必须仍在 schema 白名单/类型/域/枚举内（防手改/异常报告写坏配置，
+      ``enabled`` / ``allowed_macro`` / ``partial_tp`` 等不在白名单会被拒）；非法 → raise 且不写任何文件；
     - 写后回读校验；无实际改动（全等于当前生效值）→ raise ValueError（调用方转成提示）。
     """
     root = Path(root) if root else Path(resolve_project_root())
@@ -216,6 +218,13 @@ def apply_overrides(symbol: str, strategy_name: str, chosen: dict, *,
     exit_new = dict(chosen.get("exit") or {})
     if not strat_new and not exit_new:
         raise ValueError("候选与当前配置相同（无参数改动），无需写回")
+    # ── 写盘前二次校验（schema 白名单/域；正常报告已校验过，这里防手改/异常 report）──
+    _s_clean, _s_errs = evolution.clean_overrides(strat_new, evolution.load_param_schema(strategy_name), kind="策略")
+    _e_clean, _e_errs = evolution.clean_overrides(exit_new, evolution.load_exit_schema(), kind="exit")
+    _errs = list(_s_errs) + list(_e_errs)
+    if _errs:
+        raise ValueError("写回前校验失败：" + "；".join(_errs))
+    strat_new, exit_new = _s_clean, _e_clean
     written_strategy: Dict[str, dict] = {}
     skipped_strategy: List[str] = []
     if strat_new:
@@ -455,6 +464,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
         artifacts.write_advice(symbol, run_id, {
             "run_id": run_id, "symbol": symbol, "strategy": strategy_name, "mode": "llm",
             "created_at": keys.now_iso(), "model": adv["model"], "attempts": adv["attempts"],
+            "params": adv.get("params"),
             "prompt_hash": prompt_meta["prompt_hash"], "evidence_hash": prompt_meta["evidence_hash"],
             "prompt_chars": prompt_meta["prompt_chars"], "elapsed_ms": adv["elapsed_ms"],
             "exit_policy_hash": exit_info["hash"], "thresholds": thresholds,
@@ -470,6 +480,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                     "rejected": list(val["rejected"]), "model": adv["model"],
                     "prompt_hash": prompt_meta["prompt_hash"],
                     "evidence_hash": prompt_meta["evidence_hash"],
+                    "params": adv.get("params"),
                     "advice_ref": f"advice/{run_id}.json", "elapsed_ms": adv["elapsed_ms"]}
 
     # ── 候选集合（手填网格 / LLM 网格 / LLM 具体候选；去重 + 上限）──

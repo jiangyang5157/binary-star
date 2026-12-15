@@ -1183,6 +1183,14 @@ const sel = {
   min_fills: 5, min_fills_test: 2, margin: 1.0,
   exit_policy_hash: "016b9f2cdeadbeef",
   existing_range: { count: 48, from: "2026-12-14T03:00:00+00:00", to: "2026-12-15T02:30:00+00:00", span_days: 0.98 },
+  by_strategy: {
+    vp_trend: { orders: 18, chosen_orders: 17, fills: 8, closed: 8, wins: 4, win_rate: 0.5, avg_r: 0.2, total_r: 1.6,
+      train: { orders: 12, chosen_orders: 11, fills: 5, closed: 5, wins: 2, win_rate: 0.4, avg_r: 0.1, total_r: 0.5 },
+      test: { orders: 6, chosen_orders: 6, fills: 3, closed: 3, wins: 2, win_rate: 0.667, avg_r: 0.37, total_r: 1.1 } },
+    vp_range: { orders: 2, chosen_orders: 1, fills: 1, closed: 1, wins: 0, win_rate: 0.0, avg_r: -1.0, total_r: -1.0,
+      train: { orders: 2, chosen_orders: 1, fills: 1, closed: 1, wins: 0, win_rate: 0.0, avg_r: -1.0, total_r: -1.0 },
+      test: { orders: 0, chosen_orders: 0, fills: 0, closed: 0, wins: 0, win_rate: null, avg_r: null, total_r: null } },
+  },
 };
 const thresholds = { min_fills: 5, min_fills_test: 2, margin: 1.0 };
 const currentConfig = {
@@ -1354,7 +1362,8 @@ setTimeout(() => {
    "train 33 / test 15", "已审计已结算 train 5 / test 3", "门槛 ≥5 / ≥2", "exit_policy 016b9f2c",
    "1 个 usable order 尚无当前 exit 的 audit",
    "当前生效配置", "仅 XAUTUSDT", "生效参数", "global 默认 ⊕ 本 symbol 覆盖", "exit 生效值",
-   "覆盖", "global", "min_rr", "target_source", "trail_distance_r"].forEach((t) => {
+   "覆盖", "global", "min_rr", "target_source", "trail_distance_r",
+   "各策略 baseline", "vp_trend", "vp_range", "可进化", "数据不足", "验收退化", "train / test fills"].forEach((t) => {
     if (selHtml.indexOf(t) === -1) problems.push("selection missing: " + t);
   });
   if (selHtml.indexOf("样本偏少") !== -1) problems.push("unexpected sample warning (5/3 vs 5/2)");

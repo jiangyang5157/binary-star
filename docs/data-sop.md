@@ -41,7 +41,7 @@
 **git**：`data/` 整体忽略（本地数据）；`mock/` 跟踪（设计样例 + 测试 fixture）。`read/` 是唯一**花钱**的产物 → 备份（见 §5）。
 
 **配置（进化白名单/写回目标）**：
-- `config/strategies/<name>/schema.yaml`：该策略可调参数白名单/类型/域/语义（网格校验 + LLM 提议共用；`enabled`/`allowed_macro` 不参与）；
+- `config/strategies/<name>/schema.yaml`：该策略可调参数白名单/类型/域/语义 + `why`（域的依据；防呆护栏，非统计证明；网格校验 + LLM 提议 + UI 文案共用；`enabled`/`allowed_macro` 不参与）；
 - `config/exit_policy_schema.yaml`：exit 可调参数白名单（`breakeven_r` / `trail_start_r` / `trail_distance_r`；`partial_tp` 不参与 v1）；
 - `config/prompts/evolution_advice.md`：LLM 提议的任务/协议/输出契约（改它不影响 read 的 prompt_hash）；
 - 写回作用域：策略参数 → `config/strategies/<name>/symbols/<SYMBOL>.yaml`（**仅该 symbol**；生效值 = `config.yaml` 全局默认 ⊕ 该覆盖；global 默认不改）；exit 覆盖 → `config/symbols/<SYMBOL>.yaml` 的 `exit_policy`（**仅该 symbol**；生效值 = `execution.yaml` 全局默认 ⊕ 该覆盖）。

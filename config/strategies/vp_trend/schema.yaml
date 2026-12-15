@@ -7,25 +7,32 @@ params:
     min: 0.8
     max: 3.0
     doc: "盈亏比下限：order.rr < min_rr 的订单被拒（过滤）；调高→只做更远目标、单数减少"
+    why: "往返手续费约 0.15–0.2R/笔（0.0004）；RR<0.8 需要 >55% 胜率才不亏 → 下限 0.8；min_rr 只是过滤阈值，>3.0 在 30m 结构目标上几乎不出单 → 上限 3.0（经验护栏）"
   max_entry_distance_atr:
     type: float
     min: 0.5
     max: 5.0
     doc: "限价单离现价最远多少个 micro ATR，超出则 HOLD；调大→挂得更远等回调（可能不成交 no_fill），调小→更贴近现价、更容易成交"
+    why: "限价挂单距现价 >5 ATR 基本等不到回调（纯 no_fill）；<0.5 ATR 约等于市价追单 → 护栏 0.5–5.0"
   structural_buffer_atr:
     type: float
     min: 0.25
     max: 3.0
     doc: "止损放在入场结构位外侧多少个 micro ATR；调大→SL 更宽、风险 R 更大、RR 可能更高但更易被扫"
+    why: "SL 贴结构位 <0.25 ATR 几乎必被扫；>3 ATR 单笔风险过大、RR 被压缩 → 护栏 0.25–3.0"
   min_sl_atr:
     type: float
     min: 0.2
     max: 2.0
     doc: "最小止损宽度（risk/ATR 低于它则 HOLD）；防极窄止损刷高 RR"
+    why: "risk/ATR <0.2 属极窄止损（噪声即出局，策略自校验会拒单）；>2 等于不设有效止损/风险过大 → 0.2–2.0"
   allow_market:
     type: bool
     doc: "是否允许市价追单（read.micro = *_MARKET）；false → 市价信号改为 HOLD"
+    why: "布尔开关（是否允许市价追单）；无 min/max"
   target_source:
     type: enum
     values: [macro, micro]
     doc: "TP 来源：macro=macro 结构大目标（RR 高、胜率低）；micro=近目标（易到、RR 低）"
+    why: "枚举 macro/micro；macro=结构大目标（RR 高、胜率低），micro=近目标"
+# why = 域的机制/经验依据（为什么是这个上下限）；是防呆护栏，不是统计最优证明；改域时同步更新 why。
