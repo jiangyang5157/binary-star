@@ -53,7 +53,7 @@ BINARY_STAR_DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
 4. 点 **计算（read + decision）**：唯一花钱的一步；进度 `[i/N]`、输出实时可见；中断/失败后**再点一次只补缺**。
 5. 点 **审计**：窗口内已下单的 decision → 未来行情模拟；只写确定结果（tp/sl/no_fill）；open/pending 不落盘。
    Audit 区同步显示覆盖（decisions/orders/resolved/可定未审计/未定）。
-6. 点 **去进化 ↓**：把窗口 ts 填进 Evolution 的 From/To → 选策略/网格 → 运行；报告里看 baseline(train/test) vs chosen。
+6. 点 **▶ 运行进化（窗口）**：把窗口 ts 填进 Evolution 的 From/To，并用下方 Evolution 的当前配置（策略 / 参数网格 / 是否写回配置）直接运行；报告在下方（baseline vs chosen、候选排名、下一步）。想先改网格/策略：直接在 Evolution 区改，再点那里的 `▶ 运行 evolution`（用它自己的 From/To，可任意范围）或再点窗口的「运行进化（窗口）」。
 
 **实测（2026-12-15，1 天 × 30m × 2 symbol，XAUT+BTC）**：
 
@@ -96,7 +96,7 @@ python3 -m src.stages.patch XAUT --strategy vp_trend --from 2026-12-14T03:00:00Z
 4. **审计**：只对新增/未定的 order 落新 audit。
 5. **统一刷新**（进化的前置，**0 LLM**）：把范围设为 **全量**（勾「全量」）→ 预检 → 计算（应显示 `read 新建 0`，
    只新建/复用 decision）→ 审计。这样 `latest_decisions` 全是当前版本（策略/exit 改了之后必须做）。
-6. **去进化** → 运行 evolution：范围默认取窗口；建议直接用**全量**（`From`/`To` 留空 = 到最新；
+6. **运行进化**：窗口按钮会带入窗口范围；建议直接用**全量**（`From`/`To` 留空 = 到最新；
    或填累积区间）→ 候选按 chrono 70/30 切 train/test（test = 最近 30%）。
 
 > 每次补完 / 采纳后都重复 5–6：这正是「持续自进化」的闭环：

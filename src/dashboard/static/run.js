@@ -389,7 +389,8 @@
   }
 
   function onBEvolve() {
-    if (!bPlan || !bPlan.grid || !bPlan.grid.n) return;
+    if (!bPlan || !bPlan.grid || !bPlan.grid.n) { setBStatus("先预检（窗口内需有合法决策点）"); return; }
+    // 用下方 Evolution 的当前配置（策略 / 网格 / 写回选项）+ 本窗口范围 → 直接运行
     if ($("j-symbol")) $("j-symbol").value = bSym();
     if ($("j-from")) $("j-from").value = bPlan.grid.from || "";
     if ($("j-to")) $("j-to").value = bPlan.grid.to || "";
@@ -399,7 +400,8 @@
     if (sec && sec.scrollIntoView) {
       try { sec.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { sec.scrollIntoView(); }
     }
-    setBStatus("已把窗口 ts 填入下方 Evolution 的 From / To");
+    setBStatus("已把窗口 ts 填入下方 Evolution → 确认后运行");
+    onJobRun();
   }
 
   function initB(symbols, strategies, root) {
@@ -1000,6 +1002,11 @@
       if (runBtn) runBtn.disabled = running && isEvo;
       if (stopBtn) stopBtn.disabled = !(running && isEvo);
       setJobMsg(isEvo ? jobStatusText(st) : "");
+      var evoKind = st.kind === "evolve" || st.kind === "patch";
+      if (evoKind) {
+        if (running) setBStatus("进化运行中…（进度见下方 Evolution）");
+        else if (jobWasRunning) setBStatus("进化完成（见下方报告）");
+      }
       var out = $("j-output");
       var txt = isEvo ? (st.output || "").trim() : "";
       if (out) {
@@ -1032,8 +1039,19 @@
     var from = ($("j-from") ? $("j-from").value : "").trim();
     var to = ($("j-to") ? $("j-to").value : "").trim();
     var apply = $("j-apply") && $("j-apply").checked;
-    if (apply && !window.confirm("采纳后会写回 config/strategies/" + strat + "/config.yaml。继续？")) return;
-    if (!window.confirm("跑 evolution（" + sym + " / " + strat + "）？\n\n不重调 LLM；约 10–30s，可 Stop。")) return;
+    var candN = Object.keys(gridObj).reduce(function (n, k) { return n * Math.max(1, (gridObj[k] || []).length); }, 1) *
+      Object.keys(exitObj).reduce(function (n, k) { return n * Math.max(1, (exitObj[k] || []).length); }, 1);
+    var rangeTxt = (from || to) ? ("范围 " + (from || "最早") + " → " + (to || "最新")) : "范围 全部（到最新）";
+    var splitTxt = (jSelection && jSelection.split)
+      ? "（train " + jSelection.split.train + " / test " + jSelection.split.test + " 个 decision）" : "";
+    var lines = [
+      "跑 evolution（" + sym + " / " + strat + "）？", "",
+      rangeTxt + splitTxt,
+      "候选 " + candN + " 个 · 不调 LLM · 约 10–30s，可 Stop",
+      "写回配置：" + (apply ? "是（采纳后写回 config/strategies/" + strat + "/config.yaml）" : "否（只出报告，不改配置）"),
+      "", "继续？",
+    ];
+    if (!window.confirm(lines.join("\n"))) return;
     patchViewId = null;
     var q = new URLSearchParams({ kind: "evolve", symbol: sym, strategy: strat });
     if (grid) q.set("grid", grid);

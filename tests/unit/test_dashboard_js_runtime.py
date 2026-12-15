@@ -996,7 +996,8 @@ global.fetch = (url) => {
   else if (u.indexOf("/api/backtest/plan/") !== -1) data = plan;
   else if (u.indexOf("/api/dataset/status/") !== -1) data = ds(u.split("/api/dataset/status/")[1]);
   else if (u.indexOf("/api/jobs/run") !== -1) {
-    lastJobKind = u.indexOf("kind=history") !== -1 ? "history" : "run";
+    lastJobKind = u.indexOf("kind=history") !== -1 ? "history"
+      : (u.indexOf("kind=evolve") !== -1 ? "evolve" : "run");
     data = { started: true, kind: lastJobKind, symbol: "XAUTUSDT" };
   } else if (u.indexOf("/api/jobs/status") !== -1) data = statusFor();
   else if (u.indexOf("/api/audits/status") !== -1) data = auditStatus;
@@ -1012,6 +1013,8 @@ elements["b-symbol"] = makeEl("b-symbol");
 elements["b-symbol"].value = "XAUTUSDT";
 elements["b-days"] = makeEl("b-days");
 elements["b-days"].value = "1";
+elements["j-strategy"] = makeEl("j-strategy");
+elements["j-strategy"].value = "vp_trend";
 
 require(appPath);
 require(runPath);
@@ -1047,13 +1050,16 @@ setTimeout(() => {
         && u.indexOf("strategies=vp_range%2Cvp_trend") !== -1 && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1)) p.push("run job url missing");
       const out = (elements["b-output"] || {}).textContent || "";
       if (out.indexOf("[2/2] 20261215T020000Z built llm") === -1) p.push("job output not shown");
-      // ④ 去进化：把窗口 ts 填进 Evolution
+      // ④ 运行进化（窗口）：把窗口 ts 填进 Evolution 并直接运行（用下方配置：默认策略/网格）
       elements["b-evolve"].onclick();
       setTimeout(() => {
         if (elements["j-from"].value !== plan.grid.from) p.push("j-from not filled: " + elements["j-from"].value);
         if (elements["j-to"].value !== plan.grid.to) p.push("j-to not filled");
         if (elements["j-symbol"].value !== "XAUTUSDT") p.push("j-symbol not synced");
-        if (((elements["b-status"] || {}).textContent || "").indexOf("Evolution") === -1) p.push("evolve status missing");
+        if (((elements["b-status"] || {}).textContent || "").indexOf("进化完成") === -1) p.push("evolve status: " + ((elements["b-status"] || {}).textContent || ""));
+        if (((elements["j-status"] || {}).textContent || "").indexOf("evolution 完成") === -1) p.push("evolution status: " + ((elements["j-status"] || {}).textContent || ""));
+        if (!urls.some((u) => u.indexOf("/api/jobs/run?kind=evolve") !== -1 && u.indexOf("strategy=vp_trend") !== -1
+          && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("ts_to=2026-12-15T02%3A30%3A00%2B00%3A00") !== -1)) p.push("evolve job url missing");
         if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT?") !== -1 && u.indexOf("step=2") !== -1)) p.push("preview not re-fetched with step=2");
         if (p.length) { console.error(p.join("; ")); process.exit(1); }
         console.log("ok");
@@ -1066,7 +1072,7 @@ setTimeout(() => {
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
 def test_run_js_backtest_workflow(tmp_path):
-    """Run 页 Backtest 区：预检（计数/预估/raw 提示）+ 概览 + 拉 raw → 计算（进度/输出）→ 去进化（填 from/to）。"""
+    """Run 页 Backtest 区：预检（计数/预估/raw 提示）+ 概览 + 拉 raw → 计算（进度/输出）→ 运行进化（填 from/to 并按下方配置跑）。"""
     harness = tmp_path / "bt_harness.js"
     harness.write_text(BACKTEST_HARNESS, encoding="utf-8")
     proc = subprocess.run([NODE, str(harness), str(APP_JS), str(RUN_JS)],
