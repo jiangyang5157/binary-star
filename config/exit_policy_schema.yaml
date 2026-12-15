@@ -1,0 +1,20 @@
+# exit policy 可调参数白名单 / 域 / 语义（网格搜索 + LLM 提议共用）。
+# 注意：exit policy 是 per-symbol 生效的（config/execution.yaml 全局默认 +
+# config/symbols/<SYMBOL>.yaml 的 exit_policy 覆盖，deep merge；trail 逐键合并）。
+# 未列出的字段不参与网格：partial_tp（列表结构，v1 不做网格/提议）。
+params:
+  breakeven_r:
+    type: float
+    min: 0.3
+    max: 3.0
+    doc: "盈利到多少 R 时把 SL 移到 entry（保本，含手续费缓冲，只向有利方向）；调小→更早保本、可能被扫后回不来"
+  trail_start_r:
+    type: float
+    min: 0.3
+    max: 3.0
+    doc: "从多少 R 开始移动 SL（trailing）；调小→更早跟踪、更早锁定利润但易被震出"
+  trail_distance_r:
+    type: float
+    min: 0.2
+    max: 5.0
+    doc: "SL 跟随 best_price 后撤多少个 R（永不放松）；调大→给利润更多回撤空间、更少被扫但回吐更多"

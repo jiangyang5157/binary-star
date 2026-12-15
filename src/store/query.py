@@ -56,6 +56,7 @@ def decision_rows(symbol: str, cfg: Optional[dict] = None) -> List[dict]:
             "read": read, "read_key": d.get("read_key"), "read_meta": read_meta,
             "feature_key": d.get("feature_key"),
             "strategies": d.get("strategies") or {},
+            "decision_version": d.get("decision_version"),
             "actions": d.get("actions") or [],
             "chosen": chosen or None,
             "direction": order.get("direction"),
@@ -83,6 +84,13 @@ def _current_versions(cfg: Optional[dict] = None) -> dict:
                  "visual_hash": keys.visual_hash(), "read_version": keys.READ_VERSION},
         "distill_version": keys.distill_version(),
     }
+
+
+def current_versions(cfg: Optional[dict] = None) -> dict:
+    """当前版本集合（策略 versions / read 版本 / distill / decision）。"""
+    cur = _current_versions(cfg)
+    cur["decision_version"] = keys.DECISION_VERSION
+    return cur
 
 
 def _stale_of_strategies(strategies: dict, cur: dict) -> bool:
@@ -142,6 +150,120 @@ def dataset_status(symbol: str, cfg: Optional[dict] = None) -> dict:
             "end": keys.iso_of(int(micro_bars[-1]["open_time"])) if micro_bars else None,
             "micro_bars": len(micro_bars), "macro_bars": len(macro_bars),
         },
+    }
+
+
+def stale_reasons(strategies: Optional[dict], read_meta: Optional[dict],
+                  decision_version: Optional[str] = None,
+                  cur: Optional[dict] = None) -> List[str]:
+    """decision 是否旧版本 → 旧版本原因列表（空 = 当前版本）。"""
+    cur = cur or current_versions()
+    reasons: List[str] = []
+    if _stale_of_strategies(strategies or {}, cur):
+        reasons.append("strategies")
+    if _stale_of_read(read_meta or {}, cur):
+        reasons.append("read")
+    if _stale_of_distill(read_meta or {}, cur):
+        reasons.append("distill")
+    if decision_version and str(decision_version) != str(cur.get("decision_version")):
+        reasons.append("decision")
+    return reasons
+
+
+def window_readiness(symbol: str, cfg: Optional[dict] = None):
+    """返回 ``ready(ts) -> bool``：快速判断 ``window_at(ts)`` 是否可构建（同口径，bisect）。
+
+    用于进化选择集预览（避免逐个 ts 重建窗口）；与 ``window_at`` 的一致性由测试保证。
+    """
+    from bisect import bisect_right
+
+    from src.stages import common
+    from src.store.history import load_derived, load_klines, window_bars
+
+    cfg = cfg or load_system_config()
+    sym = _resolve(symbol, cfg)
+    tf = (cfg.get("data") or {}).get("timeframes") or {}
+    micro_iv = str((tf.get("micro") or {}).get("interval", "15m"))
+    macro_iv = str((tf.get("macro") or {}).get("interval", "1h"))
+    micro_ms = common.micro_ms_of(cfg)
+    macro_ms = common.macro_ms_of(cfg)
+    w_micro, w_macro = window_bars()
+    micro_ts = [int(b["open_time"]) for b in load_klines(sym, micro_iv, cfg)]
+    macro_ts = [int(b["open_time"]) for b in load_klines(sym, macro_iv, cfg)]
+    derived_first: dict = {}
+    for kind in ("open_interest", "long_short_ratio", "funding_rate"):
+        rows = load_derived(sym, kind, cfg)
+        if rows:
+            derived_first[kind] = min(int(r.get("ts") or 0) for r in rows)
+
+    def ready(ts: int) -> bool:
+        ts = int(ts)
+        if bisect_right(micro_ts, ts) < w_micro:
+            return False
+        if bisect_right(macro_ts, ts + micro_ms - macro_ms) < w_macro:
+            return False
+        for first in derived_first.values():
+            if first > ts:
+                return False
+        return True
+
+    return ready
+
+
+def selection_health(symbol: str, cfg: Optional[dict] = None,
+                     ts_from: Optional[int] = None, ts_to: Optional[int] = None) -> dict:
+    """进化选择集预览（与 patch 评估同口径）：当前版本 + 窗口/产物可用 → 跳过计数 → 70/30 切分。
+
+    返回 ``{total, range_decisions, skipped_stale, skipped_window, rows(usable), split, ...}``。
+    """
+    cfg = cfg or load_system_config()
+    sym = _resolve(symbol, cfg)
+    cur = current_versions(cfg)
+    all_rows = decision_rows(sym, cfg)
+    rows = all_rows
+    if ts_from is not None:
+        rows = [r for r in rows if int(r["ts"]) >= ts_from]
+    if ts_to is not None:
+        rows = [r for r in rows if int(r["ts"]) <= ts_to]
+    ready = window_readiness(sym, cfg)
+    usable: List[dict] = []
+    skipped_stale = skipped_window = 0
+    for r in rows:
+        if stale_reasons(r.get("strategies"), r.get("read_meta"), r.get("decision_version"), cur=cur):
+            skipped_stale += 1
+            continue
+        ts = int(r["ts"])
+        if (not ready(ts)
+                or not artifacts.has_artifact("read", sym, ts, r.get("read_key") or "", cfg)
+                or not artifacts.has_artifact("feature", sym, ts, r.get("feature_key") or "", cfg)):
+            skipped_window += 1
+            continue
+        usable.append(r)
+    split_n = max(1, int(len(usable) * 0.7)) if usable else 0
+    train, test = usable[:split_n], usable[split_n:]
+
+    def _closed(xs: List[dict]) -> int:
+        return sum(1 for r in xs if r.get("chosen") and r.get("audit") and r.get("pnl_r") is not None)
+
+    orders = [r for r in usable if r.get("chosen")]
+    resolved = [r for r in orders if r.get("audit")]
+    closed = [r for r in resolved if r.get("pnl_r") is not None]
+    return {
+        "total": len(all_rows),
+        "range_decisions": len(rows),
+        "usable_rows": usable,
+        "skipped_stale": skipped_stale,
+        "skipped_window": skipped_window,
+        "range": {"from": ts_from, "to": ts_to,
+                  "all": ts_from is None and ts_to is None},
+        "split": {"train": len(train), "test": len(test),
+                  "train_closed": _closed(train), "test_closed": _closed(test)},
+        "orders": len(orders), "audits": len(resolved),
+        "closed": len(closed), "orders_unresolved": len(orders) - len(resolved),
+        "exit_policy_hash": keys.exit_policy_hash(sym),
+        "versions": {"strategies": cur["strategies"], "read": cur["read"],
+                     "distill_version": cur["distill_version"],
+                     "decision_version": cur["decision_version"]},
     }
 
 

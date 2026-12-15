@@ -10,7 +10,7 @@ from typing import List, Optional
 
 from src.store import keys
 from src.store.io import read_json, write_json
-from src.store.paths import audit_dir, decision_dir, feature_dir, patch_dir, read_dir
+from src.store.paths import advice_dir, audit_dir, decision_dir, feature_dir, patch_dir, read_dir
 
 STAGE_DIRS = {
     "feature": feature_dir,
@@ -92,3 +92,18 @@ def list_patches(symbol: str, cfg: Optional[dict] = None) -> List[dict]:
             out.append(rec)
     out.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
     return out
+
+
+# ── advice（LLM 进化提议原始记录；不是 patch 报告）──────────────────
+def advice_path(symbol: str, run_id: str, cfg: Optional[dict] = None) -> Path:
+    return advice_dir(symbol, cfg) / f"{run_id}.json"
+
+
+def write_advice(symbol: str, run_id: str, payload: dict, cfg: Optional[dict] = None) -> Path:
+    p = advice_path(symbol, run_id, cfg)
+    write_json(p, payload)
+    return p
+
+
+def load_advice(symbol: str, run_id: str, cfg: Optional[dict] = None) -> Optional[dict]:
+    return read_json(advice_path(symbol, run_id, cfg), default=None)

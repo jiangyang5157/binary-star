@@ -579,8 +579,10 @@ def _drain_job(proc) -> None:
 
 def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
              apply: bool, ts_from: str = "", ts_to: str = "",
-             step: int = 0, strategies: str = "", audit: bool = False) -> list[str]:
-    """子进程命令：history（拉 raw）/ run（批量 1→4）/ evolve|patch（参数进化）。"""
+             step: int = 0, strategies: str = "", audit: bool = False,
+             mode: str = "grid", min_fills: int = 0, min_fills_test: int = 0,
+             include_grid: bool = False) -> list[str]:
+    """子进程命令：history（拉 raw）/ run（批量 1→4）/ evolve|patch（网格或 LLM 提议 + 本地核对）。"""
     if kind == "history":
         cmd = [sys.executable, "-m", "src.stages.history", symbol]
         if ts_from:
@@ -613,6 +615,14 @@ def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
         cmd += ["--grid", grid]
     if exit_grid:
         cmd += ["--exit-grid", exit_grid]
+    if mode == "llm":
+        cmd += ["--llm-propose"]
+        if include_grid and (grid or exit_grid):
+            cmd += ["--eval-grid"]
+    if int(min_fills or 0) > 0:
+        cmd += ["--min-fills", str(int(min_fills))]
+    if int(min_fills_test or 0) > 0:
+        cmd += ["--min-fills-test", str(int(min_fills_test))]
     if apply:
         cmd += ["--apply"]
     return cmd
@@ -624,8 +634,13 @@ def start_job(kind: str = Query(...), symbol: str = Query(""),
               exit_grid: str = Query(""), apply: bool = Query(False),
               ts_from: str = Query(""), ts_to: str = Query(""),
               step: int = Query(0), strategies: str = Query(""),
-              audit: bool = Query(False)) -> dict[str, Any]:
-    """跑子进程（可停止）：history（拉 raw）/ run（批量到决策）/ evolve|patch（进化）。"""
+              audit: bool = Query(False), mode: str = Query("grid"),
+              min_fills: int = Query(0), min_fills_test: int = Query(0),
+              include_grid: bool = Query(False)) -> dict[str, Any]:
+    """跑子进程（可停止）：history（拉 raw）/ run（批量到决策）/ evolve|patch（网格或 LLM 提议 + 本地核对）。
+
+    evolve 只出报告、不写回；写回走 ``POST /api/patches/{symbol}/{run_id}/apply``。
+    """
     from fastapi import HTTPException
 
     if kind not in ("evolve", "patch", "history", "run"):
@@ -653,9 +668,13 @@ def start_job(kind: str = Query(...), symbol: str = Query(""),
                         write_json(manifest_path(sym, cfg0), m)
             except Exception:  # noqa: BLE001 - 写 manifest 失败不阻断任务
                 pass
+        if mode not in ("grid", "llm"):
+            raise HTTPException(status_code=400, detail="mode must be grid|llm")
         cmd = _job_cmd(kind, sym, strategy, grid, exit_grid, apply,
                        (ts_from or "").strip(), (ts_to or "").strip(),
-                       step_n, (strategies or "").strip(), bool(audit))
+                       step_n, (strategies or "").strip(), bool(audit),
+                       mode, int(min_fills or 0), int(min_fills_test or 0),
+                       bool(include_grid))
         proc = subprocess.Popen(cmd, cwd=str(resolve_project_root()), text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         _JOB.update({"proc": proc, "kind": kind, "symbol": sym, "cmd": " ".join(cmd),

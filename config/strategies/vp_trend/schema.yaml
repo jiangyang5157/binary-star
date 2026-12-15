@@ -1,0 +1,31 @@
+# vp_trend 可调参数白名单 / 域 / 语义。
+# 用途：① 网格搜索与 LLM 提议的校验白名单（未知 key 直接拒绝）；② 喂给 LLM 的参数域说明。
+# 未列出的参数（enabled / allowed_macro）不参与进化网格（allowed_macro 只展示）。
+params:
+  min_rr:
+    type: float
+    min: 0.8
+    max: 3.0
+    doc: "盈亏比下限：order.rr < min_rr 的订单被拒（过滤）；调高→只做更远目标、单数减少"
+  max_entry_distance_atr:
+    type: float
+    min: 0.5
+    max: 5.0
+    doc: "限价单离现价最远多少个 micro ATR，超出则 HOLD；调大→挂得更远等回调（可能不成交 no_fill），调小→更贴近现价、更容易成交"
+  structural_buffer_atr:
+    type: float
+    min: 0.25
+    max: 3.0
+    doc: "止损放在入场结构位外侧多少个 micro ATR；调大→SL 更宽、风险 R 更大、RR 可能更高但更易被扫"
+  min_sl_atr:
+    type: float
+    min: 0.2
+    max: 2.0
+    doc: "最小止损宽度（risk/ATR 低于它则 HOLD）；防极窄止损刷高 RR"
+  allow_market:
+    type: bool
+    doc: "是否允许市价追单（read.micro = *_MARKET）；false → 市价信号改为 HOLD"
+  target_source:
+    type: enum
+    values: [macro, micro]
+    doc: "TP 来源：macro=macro 结构大目标（RR 高、胜率低）；micro=近目标（易到、RR 低）"

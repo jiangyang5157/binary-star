@@ -301,6 +301,12 @@ def test_patches_history(mock_root, rows):
     # 70/30 时间序切分：train 01:00–07:00（已结算 3）、test 08:00–10:00（已结算 1：08:00 sl）
     assert sel["split"] == {"train": 7, "test": 3, "train_closed": 3, "test_closed": 1}
     assert (sel["min_fills"], sel["min_fills_test"]) == (5, 2)
+    assert sel["orders_unresolved"] == 2
+    assert sel["range_decisions"] == 10 and sel["total_decisions"] == 10
+    assert sel["skipped_stale"] == 0 and sel["skipped_window"] == 0
+    assert sel["exit_policy_hash"] and len(sel["exit_policy_hash"]) == 12
+    assert d["thresholds"] == {"min_fills": 5, "min_fills_test": 2, "margin": 1.0}
+    assert d["grid_limits"]["max_candidates"] == 60
     assert d["default_grid"]["structural_buffer_atr"]
     assert [p["run_id"] for p in d["patches"]] == ["20261215_120000", "20261214_180000"]
     assert d["patches"][0]["accepted"] is True and d["patches"][1]["accepted"] is False
@@ -312,7 +318,8 @@ def test_patches_history(mock_root, rows):
     assert (rs["decisions"], rs["orders"], rs["audits"], rs["closed"]) == (4, 4, 3, 2)
     assert rs["range"]["all"] is False and rs["range"]["from"].startswith("2026-12-14T03:00")
     assert rs["split"] == {"train": 2, "test": 2, "train_closed": 1, "test_closed": 1}
-    assert rs["total_decisions"] == 10
+    assert rs["total_decisions"] == 10 and rs["range_decisions"] == 4
+    assert (rs["skipped_stale"], rs["skipped_window"]) == (0, 0)
     assert [p["run_id"] for p in r["patches"]] == ["20261215_120000", "20261214_180000"]
     # 空范围
     e = c.get("/api/patches/XAUTUSDT?ts_from=2030-01-01T00:00:00%2B00:00").json()["selection"]
@@ -530,6 +537,65 @@ def test_job_cmd_kinds():
     assert e[2] == "src.stages.patch" and "--grid" in e and "--all" not in e
     e2 = _job_cmd("evolve", "XAUTUSDT", "vp_trend", "", "", True)
     assert "--all" in e2 and "--apply" in e2 and "--progress" not in e2
+    assert "--llm-propose" not in e2 and "--eval-grid" not in e2
+
+    # LLM 提议 + 对照手填网格 + 门槛
+    e3 = _job_cmd("evolve", "XAUTUSDT", "vp_trend", '{"min_rr":[1.2]}', "", False, "a", "b",
+                  mode="llm", min_fills=6, min_fills_test=3, include_grid=True)
+    assert "--llm-propose" in e3 and "--eval-grid" in e3
+    assert e3[e3.index("--min-fills") + 1] == "6"
+    assert e3[e3.index("--min-fills-test") + 1] == "3"
+    assert "--grid" in e3 and "--apply" not in e3
+    e4 = _job_cmd("evolve", "XAUTUSDT", "vp_trend", "", "", False, mode="llm", include_grid=True)
+    assert "--llm-propose" in e4 and "--eval-grid" not in e4   # 没有手填网格可比 → 不加 --eval-grid
+
+
+def test_start_evolve_llm_job_flags(mock_root, monkeypatch):
+    """POST /api/jobs/run?kind=evolve：mode=llm + include_grid + min_fills → CLI 参数；mode 非法 400。"""
+    import src.dashboard.api.core as core_mod
+
+    calls = []
+
+    class FakeProc:
+        def __init__(self, cmd, **kw):
+            calls.append(cmd)
+            self.stdout = iter([])
+            self.returncode = None
+        def poll(self):
+            return None
+        def wait(self):
+            self.returncode = 0
+            return 0
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(core_mod.subprocess, "Popen", FakeProc)
+    c = TestClient(app)
+    try:
+        assert c.post("/api/jobs/run?kind=evolve&symbol=XAUTUSDT&mode=nope").status_code == 400
+        r = c.post("/api/jobs/run?kind=evolve&symbol=XAUTUSDT&strategy=vp_trend&mode=llm"
+                   "&min_fills=6&min_fills_test=3&include_grid=1"
+                   "&grid=%7B%22min_rr%22%3A%5B1.2%5D%7D"
+                   "&ts_from=2026-12-14T01%3A00%3A00%2B00%3A00&ts_to=2026-12-14T07%3A00%3A00%2B00%3A00").json()
+        assert r["started"] is True and r["kind"] == "evolve"
+        cmd = calls[-1]
+        assert cmd[2] == "src.stages.patch"
+        assert "--llm-propose" in cmd and "--eval-grid" in cmd
+        assert cmd[cmd.index("--min-fills") + 1] == "6"
+        assert cmd[cmd.index("--min-fills-test") + 1] == "3"
+        assert "--grid" in cmd and "--apply" not in cmd
+        assert cmd[cmd.index("--from") + 1] == "2026-12-14T01:00:00+00:00"
+        assert cmd[cmd.index("--to") + 1] == "2026-12-14T07:00:00+00:00"
+        # 网格模式默认不带 --llm-propose（先清掉上一个假任务）
+        core_mod._JOB.update({"proc": None, "kind": None, "symbol": None, "cmd": None,
+                              "started_at": None, "output": "", "returncode": None})
+        c.post("/api/jobs/run?kind=evolve&symbol=XAUTUSDT&mode=grid&min_fills=5&min_fills_test=2")
+        cmd2 = calls[-1]
+        assert "--llm-propose" not in cmd2 and "--eval-grid" not in cmd2
+        assert cmd2[cmd2.index("--min-fills") + 1] == "5"
+    finally:
+        core_mod._JOB.update({"proc": None, "kind": None, "symbol": None, "cmd": None,
+                              "started_at": None, "output": "", "returncode": None})
 
 
 def test_run_job_persists_grid_step_on_fresh_root(tmp_path, monkeypatch):

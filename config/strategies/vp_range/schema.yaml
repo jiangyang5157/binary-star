@@ -1,0 +1,47 @@
+# vp_range 可调参数白名单 / 域 / 语义。
+# 用途：① 网格搜索与 LLM 提议的校验白名单（未知 key 直接拒绝）；② 喂给 LLM 的参数域说明。
+# 未列出的参数（enabled / allowed_macro）不参与进化网格（allowed_macro 只展示）。
+params:
+  min_rr:
+    type: float
+    min: 0.8
+    max: 3.0
+    doc: "盈亏比下限（value area 宽度 / 止损缓冲 的比值）；order.rr < min_rr 的订单被拒"
+  max_entry_distance_atr:
+    type: float
+    min: 0.5
+    max: 5.0
+    doc: "限价单离现价最远多少个 macro ATR（|entry-price|/macro ATR），超出则 HOLD"
+  structural_buffer_atr:
+    type: float
+    min: 0.25
+    max: 3.0
+    doc: "止损放在价值区边界外侧多少个 macro ATR；调大→SL 更宽、RR 更低/更抗插针"
+  min_sl_atr:
+    type: float
+    min: 0.2
+    max: 2.0
+    doc: "最小止损宽度（risk/ATR 低于它则 HOLD）"
+  edge_zone_atr:
+    type: float
+    min: 0.1
+    max: 2.0
+    doc: "价格离价值区边缘多近才触发反向挂单（±macro ATR）；调大→更容易触到边缘、单更多但可能追在破位前"
+  require_rejection:
+    type: bool
+    doc: "是否需要拒绝 K 线确认（触及边缘且收盘不反向）；false→更激进、成交更多也更容易接刀"
+  min_va_atr:
+    type: float
+    min: 0.5
+    max: 5.0
+    doc: "价值区宽度下限（VA 宽 / macro ATR）；调大→只做更宽的区间、过滤更多"
+  quality_lookback_bars:
+    type: int
+    min: 8
+    max: 96
+    doc: "区间质量回看多少根 micro bar（若近期破过 VA 边界则不可 fade）；调大→过滤更严格"
+  quality_tolerance_atr:
+    type: float
+    min: 0.0
+    max: 1.5
+    doc: "质量检查允许的越界容差（macro ATR）；调大→更宽松"

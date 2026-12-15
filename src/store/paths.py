@@ -68,6 +68,11 @@ def patch_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "patch"
 
 
+def advice_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
+    """LLM 进化提议的原始记录（prompt/响应/校验），与 patch 报告分开存，不进 patch 列表。"""
+    return symbol_dir(symbol, cfg) / "advice"
+
+
 # ── live（唯一 mutable 运行态）──
 def live_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "live"

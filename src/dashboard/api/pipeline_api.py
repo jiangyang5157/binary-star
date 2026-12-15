@@ -347,11 +347,16 @@ def run_plan(symbol: str, ts: str = Query(default="now"),
 @router.get("/patches/{symbol}")
 def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
             ts_from: str = Query(""), ts_to: str = Query("")) -> Dict[str, Any]:
-    """进化（patch）历史 + 当前 selection 概况（可按 From/To 预览范围：decisions/orders/已结算、70/30 切分）。
+    """进化（patch）历史 + 当前 selection 预览（与真正跑进化时同口径）。
 
-    ``ts_from/ts_to`` 只影响 ``selection``（进化范围预览）；patch 历史始终返回全部。
+    selection = 范围内每 ts 最新 decision → 当前版本过滤（strategies/read/distill/decision_version）
+    → 窗口/产物可用 → 先过滤后按时间序 70/30 切分；跳过计数、门槛、当前 exit hash 一并返回。
+    ``ts_from/ts_to`` 只影响 selection；patch 历史始终返回全部（新旧报告都兼容）。
     """
     from src.pipeline.data import load_system_config
+    from src.pipeline.evolution import (
+        MAX_DIM_VALUES, MAX_GRID_CANDIDATES, MAX_GRID_DIMS,
+    )
     from src.stages import common
     from src.stages.patch import DEFAULT_GRID, MIN_FILLS, MIN_FILLS_TEST
     from src.store import artifacts, query
@@ -360,40 +365,62 @@ def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
     if symbol not in _symbols():
         raise HTTPException(status_code=404, detail=f"unknown symbol {symbol}")
     cfg = load_system_config()
-    all_rows = query.decision_rows(symbol)
-    rows = all_rows
-    if (ts_from or "").strip():
-        t = common.parse_ts(ts_from.strip(), cfg)
-        rows = [r for r in rows if int(r["ts"]) >= t]
-    if (ts_to or "").strip():
-        t = common.parse_ts(ts_to.strip(), cfg)
-        rows = [r for r in rows if int(r["ts"]) <= t]
-    orders = [r for r in rows if r.get("chosen")]
-    resolved = [r for r in orders if r.get("audit")]
-    closed = [r for r in resolved if r.get("pnl_r") is not None]
-    split_n = max(1, int(len(rows) * 0.7)) if rows else 0
-    train, test = rows[:split_n], rows[split_n:]
-
-    def _closed(xs: list) -> int:
-        return sum(1 for r in xs if r.get("chosen") and r.get("audit") and r.get("pnl_r") is not None)
-
+    tf = (ts_from or "").strip()
+    tt = (ts_to or "").strip()
+    try:
+        t_from = common.parse_ts(tf, cfg) if tf else None
+        t_to = common.parse_ts(tt, cfg) if tt else None
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid ts_from/ts_to")
+    h = query.selection_health(symbol, cfg, t_from, t_to)
+    usable_n = len(h["usable_rows"])
     items = artifacts.list_patches(symbol)
     return {
         "symbol": symbol,
         "selection": {
-            "decisions": len(rows), "orders": len(orders), "audits": len(resolved),
-            "closed": len(closed),
-            "range": {"from": (ts_from or "").strip() or None,
-                      "to": (ts_to or "").strip() or None,
-                      "all": not ((ts_from or "").strip() or (ts_to or "").strip())},
-            "split": {"train": len(train), "test": len(test),
-                      "train_closed": _closed(train), "test_closed": _closed(test)},
-            "min_fills": MIN_FILLS, "min_fills_test": MIN_FILLS_TEST,
-            "total_decisions": len(all_rows),
+            "decisions": usable_n,
+            "orders": h["orders"], "audits": h["audits"], "closed": h["closed"],
+            "orders_unresolved": h["orders_unresolved"],
+            "total_decisions": h["total"],
+            "range_decisions": h["range_decisions"],
+            "skipped_stale": h["skipped_stale"], "skipped_window": h["skipped_window"],
+            "range": {"from": tf or None, "to": tt or None, "all": not (tf or tt)},
+            "split": h["split"],
+            "min_fills": MIN_FILLS, "min_fills_test": MIN_FILLS_TEST, "margin": 1.0,
+            "exit_policy_hash": h["exit_policy_hash"],
+            "versions": h["versions"],
         },
         "default_grid": DEFAULT_GRID,
+        "thresholds": {"min_fills": MIN_FILLS, "min_fills_test": MIN_FILLS_TEST, "margin": 1.0},
+        "grid_limits": {"max_dims": MAX_GRID_DIMS, "max_dim_values": MAX_DIM_VALUES,
+                        "max_candidates": MAX_GRID_CANDIDATES},
         "patches": items[:limit],
     }
+
+
+@router.post("/patches/{symbol}/{run_id}/apply")
+def apply_patch(symbol: str, run_id: str) -> Dict[str, Any]:
+    """把 accepted 且未写回的 patch 报告写回配置（策略 config 全局 + per-symbol exit 覆盖）。
+
+    写回前校验：报告 accepted、未已写回、当前配置（策略版本 / exit hash）与报告评估时一致；
+    mock 数据根为样例，不支持写回；写回后报告 ``applied`` 回填。
+    错误：404 报告不存在；409 rejected / 已写回 / 配置已变 / 无参数改动；400 mock 根。
+    """
+    from src.stages import patch as patch_stage
+    from src.store.paths import data_root_for
+
+    symbol = symbol.upper()
+    if symbol not in _symbols():
+        raise HTTPException(status_code=404, detail=f"unknown symbol {symbol}")
+    if str(data_root_for().name).lower() == "mock":
+        raise HTTPException(status_code=400, detail="mock 数据根为样例，不支持写回配置（请用真实数据根）")
+    try:
+        applied = patch_stage.apply_patch_report(symbol, run_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return {"ok": True, "run_id": run_id, "applied": applied}
 
 
 @router.post("/run/{symbol}")

@@ -1,10 +1,19 @@
 """Stage 7 — patch（进化）：以已有 decision/audit 为基线 → 参数网格 → 样本内选优 → 样本外验证 → 采纳/拒绝。
 
-- 输入：selection = 一组 decision（每个 ts 的最新 decision）+ 已有 audit（基线）
-- 候选：策略参数 / exit_policy 覆盖；在**不重调 LLM**的前提下用已有 read+feature+raw 重算
-  （候选 action 与其它策略 action 重新仲裁 → 模拟）
-- 输出：``patch/<run_id>.json``（selection / baseline / candidates / chosen / test_result /
-  accepted / reason / patch / applied）；``--apply`` 且被采纳时写回策略 config
+两种模式（同一个确定性评估器；见 docs/evolution-design.md）：
+- ``grid``（默认）：手填参数网格 / exit 网格 → 枚举候选 → 评估；0 LLM、不重调 read；
+- ``llm``（``--llm-propose``）：1 次文本 LLM 读 **train-only** 证据 → 输出诊断 + 参数网格/候选 →
+  校验（白名单/域/规模）→ 交同一个评估器核对（可加 ``--eval-grid`` 对照手填网格）。
+
+统一纪律：
+- selection = 范围内每 ts 最新 + **当前版本**（strategies / read / distill / decision_version）+
+  窗口/产物可用；跳过旧版本/窗口不足并计数（报告 ``selection``）；
+- 时间序 train 70% / test 30%（在可用 decision 上切分）；
+- baseline = 当前配置（已存 chosen order + 当前 exit policy 的 audit 或现算）；
+- 候选 = 目标策略参数覆盖 + 其它策略已存 action 仲裁 + exit 覆盖模拟；
+- fitness = total_r（train）；fills < min_fills 不可选；test 上 > baseline + margin 才 accepted；
+- **只出报告**：``--apply`` 才写回（策略 config 全局 + per-symbol exit 覆盖）；UI 走
+  ``POST /api/patches/{symbol}/{run_id}/apply``（读完报告后确认）。
 """
 from __future__ import annotations
 
@@ -16,19 +25,24 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import yaml
+
 from src.execution.exit_policy import ExitPolicyConfig, load_exit_policy, pending_fill_window
+from src.pipeline import evolution
 from src.pipeline.arbitrate import arbitrate
 from src.pipeline.data import RawMarketData, load_system_config
 from src.pipeline.distill import load_distill_config
+from src.pipeline.symbol_config import load_symbol_config
+from src.pipeline.symbol_exit_patch import patch_symbol_exit
 from src.stages import common
 from src.stages.audit import TAKER_FEE, _order_of, latest_decisions
 from src.stages.feature import feature_pack_from_artifact
 from src.stages.read import market_read_from_artifact
 from src.stages.simulate import simulate_order
-from src.store import artifacts, keys
+from src.store import artifacts, keys, query
 from src.store.history import derived_digest_inputs, load_klines, to_candles, window_at
 from src.strategies.base import (
-    Action, MarketContext, load_strategy_config, order_dict,
+    Action, MarketContext, load_strategy_config, order_dict, strategy_hash,
 )
 from src.utils.path_utils import resolve_project_root
 from src.utils.run_log import log_event
@@ -40,6 +54,9 @@ DEFAULT_GRID = {
 SUMMARY_KEYS = ("orders", "fills", "closed", "open", "wins", "win_rate", "avg_r", "total_r")
 MIN_FILLS = 5            # train 最少成交笔数（不足 → fitness = -inf，不可选）
 MIN_FILLS_TEST = 2       # test（样本外）最少成交笔数
+MAX_TOTAL_CANDIDATES = 120   # 手填网格 ≤60 + LLM 网格 ≤60 + LLM 候选 ≤5 的合并上限
+FRAGILE_TEST_FILLS = 5       # test 成交 < 5 → 报告标记"样本脆弱"（易翻盘）
+FRAGILE_TRAIN_FILLS = 10     # train 成交 < 10 → 同上
 
 
 def _summary(results: List[dict]) -> dict:
@@ -101,6 +118,16 @@ def patch_config_value(path: Path, key: str, value) -> bool:
     return False
 
 
+def _order_from_dict(o: dict):
+    from src.strategies.base import OrderPlan
+    return OrderPlan(direction=o["direction"], kind=o["kind"],
+                     entry=float(o["entry"]), tp=float(o["tp"]), sl=float(o["sl"]))
+
+
+# ── 报告字段兼容（保留旧 mock 报告读取）────────────────────────────────
+
+# ── 选择集 ────────────────────────────────────────────────────────────
+
 def _load_selection(symbol: str, cfg: dict, ts_from: Optional[int], ts_to: Optional[int],
                     decision_keys: Optional[List[str]] = None) -> List[dict]:
     decisions = artifacts.list_artifacts("decision", symbol, cfg)
@@ -134,6 +161,156 @@ def _ctx_for(decision: dict, cfg: dict, dcfg: dict) -> Optional[dict]:
             "read": market_read_from_artifact(read_art)}
 
 
+def _range_dict(ts_from: Optional[int], ts_to: Optional[int]) -> dict:
+    return {"from": keys.iso_of(ts_from) if ts_from is not None else None,
+            "to": keys.iso_of(ts_to) if ts_to is not None else None,
+            "all": ts_from is None and ts_to is None}
+
+
+def exit_policy_info(symbol: str, base_policy: ExitPolicyConfig) -> dict:
+    """该 symbol 生效 exit 值 + 每个键来源（global / symbol override）。"""
+    over = load_symbol_config(symbol).get("exit_policy") or {}
+    if not isinstance(over, dict):
+        over = {}
+    trail = over.get("trail") if isinstance(over.get("trail"), dict) else {}
+    sym_txt = f"symbol override (config/symbols/{symbol}.yaml)"
+    glob_txt = "global default (config/execution.yaml)"
+
+    def _src(key: str, nested: Optional[str] = None) -> str:
+        if nested is not None:
+            return sym_txt if nested in trail else glob_txt
+        return sym_txt if key in over else glob_txt
+
+    return {
+        "effective": {"breakeven_r": base_policy.breakeven_r,
+                      "trail_start_r": base_policy.trail_start_r,
+                      "trail_distance_r": base_policy.trail_distance_r,
+                      "partial_tp": [list(p) for p in base_policy.partial_tp]},
+        "sources": {"breakeven_r": _src("breakeven_r"),
+                    "trail_start_r": _src("start_r", nested="start_r"),
+                    "trail_distance_r": _src("distance_r", nested="distance_r"),
+                    "partial_tp": _src("partial_tp")},
+        "hash": keys.exit_policy_hash(symbol),
+    }
+
+
+def _combos(grid: dict, exit_grid: dict):
+    sk = list(grid)
+    ek = list(exit_grid)
+    svals = list(itertools.product(*[grid[k] for k in sk])) if sk else [()]
+    evals = list(itertools.product(*[exit_grid[k] for k in ek])) if ek else [()]
+    for sov in svals:
+        so = dict(zip(sk, sov)) if sk else {}
+        for eov in evals:
+            eo = dict(zip(ek, eov)) if ek else {}
+            yield so, eo
+
+
+# ── 写回（策略 config 全局 + per-symbol exit 覆盖）────────────────────
+
+def _same_value(old: Any, new: Any) -> bool:
+    if isinstance(old, bool) or isinstance(new, bool):
+        return old == new
+    if isinstance(old, (int, float)) and isinstance(new, (int, float)):
+        return abs(float(old) - float(new)) < 1e-12
+    return old == new
+
+
+def _iter_strategy_old(cfg: dict, key: str) -> Any:
+    return cfg.get(key)
+
+
+def apply_overrides(symbol: str, strategy_name: str, chosen: dict, *,
+                    root: Optional[Path] = None, apply_mode: str = "cli") -> dict:
+    """把 chosen 的策略覆盖 + exit 覆盖写回配置；返回 applied（old→new + 新 hash）。
+
+    - 策略覆盖 → ``config/strategies/<name>/config.yaml``（**全局**，所有 symbol 生效）；
+    - exit 覆盖 → ``config/symbols/<SYMBOL>.yaml`` 的 ``exit_policy``（**仅该 symbol**；行级 patch 保注释）；
+    - 写后回读校验（exit 由 patch_symbol_exit 校验，策略 reload 校验）；
+    - 无实际改动 → raise ValueError（调用方转成提示）。
+    """
+    root = Path(root) if root else Path(resolve_project_root())
+    cfg_path = root / "config" / "strategies" / strategy_name / "config.yaml"
+    strat_new = dict(chosen.get("strategy") or {})
+    exit_new = dict(chosen.get("exit") or {})
+    if not strat_new and not exit_new:
+        raise ValueError("候选与当前配置相同（无参数改动），无需写回")
+    cur_cfg = (yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}) if cfg_path.exists() else {}
+    written_strategy: Dict[str, dict] = {}
+    for k, v in strat_new.items():
+        old = _iter_strategy_old(cur_cfg, k)
+        if _same_value(old, v):
+            continue
+        if not patch_config_value(cfg_path, k, v):
+            raise ValueError(f"策略配置缺少参数 {k}（config/strategies/{strategy_name}/config.yaml），无法写回")
+        written_strategy[k] = {"old": old, "new": v}
+    if written_strategy:
+        reloaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+        for k, meta in written_strategy.items():
+            if not _same_value(reloaded.get(k), meta["new"]):
+                raise ValueError(f"策略写回校验失败：{k} 期望 {meta['new']} 实际 {reloaded.get(k)}")
+    written_exit: Dict[str, dict] = {}
+    exit_res: dict = {}
+    if exit_new:
+        exit_res = patch_symbol_exit(symbol, exit_new, root=root)
+        written_exit = dict(exit_res.get("written") or {})
+    if not written_strategy and not written_exit:
+        skipped = list(exit_res.get("skipped") or [])
+        extra = f"（{', '.join(skipped)} 已是当前值）" if skipped else ""
+        raise ValueError(f"候选与当前配置相同（无参数改动），无需写回{extra}")
+    files: List[str] = []
+    if written_strategy:
+        files.append(f"config/strategies/{strategy_name}/config.yaml")
+    if written_exit:
+        files.append(f"config/symbols/{symbol}.yaml")
+    return {
+        "strategy": written_strategy,
+        "exit": written_exit,
+        "files": files,
+        "new_strategy_version": strategy_hash(strategy_name) if written_strategy else None,
+        "new_exit_policy_hash": keys.exit_policy_hash(symbol) if written_exit else None,
+        "applied_at": keys.now_iso(),
+        "apply_mode": apply_mode,
+        "scope": {"strategy": "global", "exit": f"symbol:{symbol}"},
+    }
+
+
+def apply_patch_report(symbol: str, run_id: str, cfg: Optional[dict] = None, *,
+                       apply_mode: str = "ui", root: Optional[Path] = None) -> dict:
+    """把一份 **accepted 且未写回** 的 patch 报告写回配置（UI「应用采纳」/ 脚本）。
+
+    安全检查：报告必须 accepted、未 applied；当前策略版本 & exit policy hash 必须与报告评估时一致
+    （否则配置已变，需重跑进化）；写回后回填报告的 ``applied`` 并重写 patch 文件。
+    """
+    cfg = cfg or load_system_config()
+    symbol = common.resolve(symbol, cfg)
+    rep = artifacts.load_patch(symbol, run_id, cfg)
+    if rep is None:
+        raise LookupError(f"patch 报告不存在: {run_id}")
+    if not rep.get("accepted"):
+        raise ValueError("该报告为 REJECTED（未采纳），不可写回")
+    if rep.get("applied"):
+        raise ValueError("该报告已写回配置")
+    sel = rep.get("selection") or {}
+    rec_strat = (sel.get("versions") or {}).get("strategies") or {}
+    rec_exit = (sel.get("filter") or {}).get("exit_policy_hash") or (rep.get("baseline") or {}).get("exit_policy_hash")
+    strategy_name = rep.get("strategy") or "vp_trend"
+    if rec_strat.get(strategy_name) and rec_strat[strategy_name] != strategy_hash(strategy_name):
+        raise ValueError("配置自评估后已变化（策略版本不一致），请重新运行进化后再应用")
+    if rec_exit and rec_exit != keys.exit_policy_hash(symbol):
+        raise ValueError("配置自评估后已变化（exit policy hash 不一致），请重新运行进化后再应用")
+    patch_obj = rep.get("patch") or {}
+    chosen = rep.get("chosen") or {}
+    merged = {"strategy": patch_obj.get("strategy") or chosen.get("strategy") or {},
+              "exit": patch_obj.get("exit_policy") or chosen.get("exit") or {}}
+    applied = apply_overrides(symbol, strategy_name, merged, root=root, apply_mode=apply_mode)
+    rep["applied"] = applied
+    artifacts.write_patch(symbol, run_id, rep, cfg)
+    return applied
+
+
+# ── 主流程 ────────────────────────────────────────────────────────────
+
 def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str = "vp_trend",
                     ts_from: Optional[int] = None, ts_to: Optional[int] = None,
                     decision_keys: Optional[List[str]] = None, grid: Optional[dict] = None,
@@ -141,41 +318,80 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                     min_fills: int = MIN_FILLS, min_fills_test: int = MIN_FILLS_TEST,
                     margin: float = 1.0,
                     apply: bool = False, client: Any = None, log: bool = True,
-                    run_id: Optional[str] = None) -> dict:
+                    run_id: Optional[str] = None,
+                    llm_propose: bool = False, include_grid: bool = False,
+                    advice_client: Any = None, apply_mode: str = "cli",
+                    apply_root: Optional[Path] = None) -> dict:
+    """评估一次进化：网格模式或 LLM 提议模式 → 报告（不写回，除非 ``apply=True``）。"""
     cfg = cfg or load_system_config()
     dcfg = load_distill_config()
     symbol = common.resolve(symbol, cfg)
     t0 = time.monotonic()
     run_id = run_id or time.strftime("%Y%m%d_%H%M%S", time.gmtime())
+    mode = "llm" if llm_propose else "grid"
+    grid = {} if grid is None else grid
+    exit_grid = {} if exit_grid is None else exit_grid
+
     decisions = _load_selection(symbol, cfg, ts_from, ts_to, decision_keys)
     if not decisions:
-        return {"run_id": run_id, "symbol": symbol, "strategy": strategy_name,
-                "error": "no decisions in selection", "accepted": False}
-    split = max(1, int(len(decisions) * train_ratio))
-    train_d, test_d = decisions[:split], decisions[split:]
+        raise ValueError("selection 为空：范围内没有 decision（先跑 计算/decision，或扩大 From/To）")
     if log:
-        log_event("patch", "start", symbol=symbol, strategy=strategy_name,
+        log_event("patch", "start", symbol=symbol, strategy=strategy_name, mode=mode,
                   count=len(decisions), run_id=run_id)
 
-    # ── 预加载每个 decision 的 ctx / forward / 其它策略 actions ──
+    # ── 手填网格校验（网格模式；或 LLM 模式勾选对照时）──
+    manual: Optional[dict] = None
+    if not llm_propose or (include_grid and (grid or exit_grid)):
+        manual = evolution.validate_manual_grid(strategy_name, grid, exit_grid)
+        if not manual["ok"]:
+            raise ValueError("网格校验失败：" + "；".join(manual["errors"]))
+    if llm_propose and include_grid and not (grid or exit_grid):
+        include_grid = False
+        manual = None
+
+    # ── 选择集：当前版本过滤 + 窗口/产物检查 ──
+    cur = query.current_versions(cfg)
     micro_iv = cfg["data"]["timeframes"]["micro"]["interval"]
     micro_ms = common.micro_ms_of(cfg)
     base_policy = load_exit_policy(symbol=symbol)
     fill_window = pending_fill_window(cfg)
+    skipped_stale = skipped_window = 0
     ctxs: Dict[int, dict] = {}
+    usable: List[dict] = []
     for d in decisions:
         ts = int(d["ts"])
+        read_art = artifacts.load_artifact("read", symbol, ts, d.get("read_key") or "", cfg)
+        if read_art is None:
+            skipped_window += 1
+            continue
+        read_meta = {"model": read_art.get("model"), "prompt_hash": read_art.get("prompt_hash"),
+                     "visual_hash": read_art.get("visual_hash"),
+                     "read_version": read_art.get("read_version"),
+                     "distill_version": read_art.get("distill_version")}
+        if query.stale_reasons(d.get("strategies") or {}, read_meta,
+                               d.get("decision_version"), cur=cur):
+            skipped_stale += 1
+            continue
         ctx = _ctx_for(d, cfg, dcfg)
         if ctx is None:
+            skipped_window += 1
             continue
         fwd = to_candles(load_klines(symbol, micro_iv, cfg, start_ms=ts + micro_ms))
         others = [a for a in (d.get("actions") or []) if a.get("strategy_id") != strategy_name]
         ctxs[ts] = {"ctx": ctx, "forward": fwd, "others": others, "decision": d}
-    train_ts = [int(d["ts"]) for d in train_d if int(d["ts"]) in ctxs]
-    test_ts = [int(d["ts"]) for d in test_d if int(d["ts"]) in ctxs]
+        usable.append(d)
+    if not usable:
+        raise ValueError(
+            f"范围内没有可用 decision（范围 {len(decisions)} 条：旧版本跳过 {skipped_stale}、窗口/产物不足跳过 {skipped_window}）"
+            "→ 先全量 计算 + 审计 再进化")
+    split_n = max(1, int(len(usable) * train_ratio))
+    train_d, test_d = usable[:split_n], usable[split_n:]
+    train_ts = [int(d["ts"]) for d in train_d]
+    test_ts = [int(d["ts"]) for d in test_d]
+    total_latest = len(latest_decisions(artifacts.list_artifacts("decision", symbol, cfg)))
 
     def _eval(ts_list: List[int], strategy_overrides: dict, exit_overrides: dict,
-              baseline: bool = False) -> dict:
+              baseline: bool = False, collect: bool = False):
         """candidate 策略 action + 其它策略 action → 仲裁 → 模拟；baseline 用已有 chosen+audit。"""
         results = []
         for ts in ts_list:
@@ -184,17 +400,16 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                 d = item["decision"]
                 order = _order_of(d)
                 if order is None:
-                    results.append({"order": None, "result": None})
+                    results.append({"ts": ts, "order": None, "result": None})
                     continue
                 # 基线：已有 audit（当前 exit policy）或重算
-                audit = artifacts.load_artifact(
-                    "audit", symbol, ts, keys.audit_key(d["key"]), cfg)
+                audit = artifacts.load_artifact("audit", symbol, ts, keys.audit_key(d["key"]), cfg)
                 if audit is not None:
-                    results.append({"order": order_dict(order), "result": audit.get("outcome")})
+                    results.append({"ts": ts, "order": order_dict(order), "result": audit.get("outcome")})
                 else:
                     r = simulate_order(order, item["forward"], TAKER_FEE, fill_window,
                                        exit_policy=base_policy)
-                    results.append({"order": order_dict(order), "result": r.__dict__})
+                    results.append({"ts": ts, "order": order_dict(order), "result": r.__dict__})
                 continue
             strategy = make_strategy(strategy_name, strategy_overrides)
             action = strategy.evaluate(MarketContext(
@@ -209,32 +424,121 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                        meta={"reason": a.get("reason", "")})
                 for a in item["others"]
             ]
-            chosen = arbitrate([action] + other_actions)
-            if chosen is None or chosen.order is None:
-                results.append({"order": None, "result": None})
+            chosen_a = arbitrate([action] + other_actions)
+            if chosen_a is None or chosen_a.order is None:
+                results.append({"ts": ts, "order": None, "result": None})
                 continue
             pol = make_exit_policy(base_policy, exit_overrides)
-            r = simulate_order(chosen.order, item["forward"], TAKER_FEE, fill_window, exit_policy=pol)
-            results.append({"order": order_dict(chosen.order), "result": r.__dict__})
-        return _summary(results)
+            r = simulate_order(chosen_a.order, item["forward"], TAKER_FEE, fill_window, exit_policy=pol)
+            results.append({"ts": ts, "order": order_dict(chosen_a.order), "result": r.__dict__})
+        summary = _summary(results)
+        return (summary, results) if collect else summary
 
-    base_train = _eval(train_ts, {}, {}, baseline=True)
+    base_train, base_train_rows = _eval(train_ts, {}, {}, baseline=True, collect=True)
     base_test = _eval(test_ts, {}, {}, baseline=True)
+    base_rows = [{"decision": ctxs[r["ts"]]["decision"], "order": r["order"], "result": r["result"],
+                  "read": ctxs[r["ts"]]["ctx"]["read"], "pack": ctxs[r["ts"]]["ctx"]["pack"]}
+                 for r in base_train_rows]
 
-    grid = grid if grid is not None else {}
-    exit_grid = exit_grid if exit_grid is not None else {}
-    sk = list(grid)
-    ek = list(exit_grid)
-    svals = list(itertools.product(*[grid[k] for k in sk])) if sk else [()]
-    evals = list(itertools.product(*[exit_grid[k] for k in ek])) if ek else [()]
+    # ── LLM 提议（1 次文本 LLM；train-only 证据；输出过白名单校验）──
+    proposal: Optional[dict] = None
+    prompt_meta: dict = {}
+    if llm_propose:
+        exit_info = exit_policy_info(symbol, base_policy)
+        counts = {
+            "total_latest": total_latest, "range_decisions": len(decisions), "usable": len(usable),
+            "skipped_stale": skipped_stale, "skipped_window": skipped_window,
+            "train": len(train_ts), "test": len(test_ts),
+            "train_orders": base_train["orders"], "test_orders": base_test["orders"],
+            "train_closed": base_train["closed"], "test_closed": base_test["closed"],
+            "train_holds": len(train_ts) - base_train["orders"],
+            "test_holds": len(test_ts) - base_test["orders"],
+        }
+        thresholds = {"min_fills": min_fills, "min_fills_test": min_fills_test,
+                      "margin": margin, "train_ratio": train_ratio}
+        ev = evolution.build_evidence(
+            symbol, strategy_name, ts_from=ts_from, ts_to=ts_to, counts=counts,
+            thresholds=thresholds, base_train=base_train, base_rows=base_rows,
+            history=evolution.format_history(artifacts.list_patches(symbol, cfg)),
+            exit_info=exit_info)
+        prompt, prompt_meta = evolution.build_prompt(
+            ev, strategy_name=strategy_name, exit_info=exit_info,
+            manual_grid=(manual["grid"] if manual and include_grid else {}),
+            manual_exit_grid=(manual["exit_grid"] if manual and include_grid else {}),
+            include_grid=bool(include_grid),
+            other_versions=(cur.get("strategies") or {}))
+        adv = evolution.propose(prompt, cfg, client=advice_client)
+        if adv.get("parsed") is None:
+            raise ValueError(f"LLM 提议失败：{adv.get('parse_error') or '未知错误'}（可改用网格模式）")
+        val = evolution.validate_proposal(adv["parsed"], strategy_name)
+        artifacts.write_advice(symbol, run_id, {
+            "run_id": run_id, "symbol": symbol, "strategy": strategy_name, "mode": "llm",
+            "created_at": keys.now_iso(), "model": adv["model"], "attempts": adv["attempts"],
+            "prompt_hash": prompt_meta["prompt_hash"], "evidence_hash": prompt_meta["evidence_hash"],
+            "prompt_chars": prompt_meta["prompt_chars"], "elapsed_ms": adv["elapsed_ms"],
+            "exit_policy_hash": exit_info["hash"], "thresholds": thresholds,
+            "selection": {"used": len(usable), "range_decisions": len(decisions),
+                          "skipped_stale": skipped_stale, "skipped_window": skipped_window,
+                          "train": len(train_ts), "test": len(test_ts),
+                          "decision_keys": [d["key"] for d in usable]},
+            "prompt_text": prompt, "raw_response": adv["raw"], "parsed": adv["parsed"],
+            "validated": val,
+        }, cfg)
+        proposal = {"diagnosis": val["diagnosis"], "grid": val["grid"], "exit_grid": val["exit_grid"],
+                    "grid_notes": val["grid_notes"], "candidates": val["candidates"],
+                    "rejected": list(val["rejected"]), "model": adv["model"],
+                    "prompt_hash": prompt_meta["prompt_hash"],
+                    "evidence_hash": prompt_meta["evidence_hash"],
+                    "advice_ref": f"advice/{run_id}.json", "elapsed_ms": adv["elapsed_ms"]}
+
+    # ── 候选集合（手填网格 / LLM 网格 / LLM 具体候选；去重 + 上限）──
+    cand_defs: List[dict] = []
+
+    def _add_defs(g: dict, eg: dict, source: str, *, skip_empty: bool = False) -> None:
+        if skip_empty and not g and not eg:
+            return
+        for so, eo in _combos(g or {}, eg or {}):
+            cand_defs.append({"strategy": so, "exit": eo, "source": source, "rationale": ""})
+
+    if not llm_propose:
+        _add_defs(manual["grid"], manual["exit_grid"], "grid")
+    else:
+        if include_grid and manual:
+            _add_defs(manual["grid"], manual["exit_grid"], "grid")
+        # 空网格 = "不建议调参" → 不产生候选（不把 {} 当成一个候选）
+        _add_defs(proposal["grid"], proposal["exit_grid"], "llm_grid", skip_empty=True)
+        for c in proposal["candidates"]:
+            cand_defs.append({"strategy": c["strategy"], "exit": c["exit"],
+                              "source": "llm_candidate", "rationale": c.get("rationale") or ""})
+    seen: set = set()
+    uniq: List[dict] = []
+    for cdef in cand_defs:
+        k = (json.dumps(cdef["strategy"], sort_keys=True, ensure_ascii=False),
+             json.dumps(cdef["exit"], sort_keys=True, ensure_ascii=False))
+        if k in seen:
+            if proposal is not None and cdef["source"] != "grid":
+                proposal["rejected"].append({
+                    "kind": "candidate",
+                    "detail": f"与已有候选重复，已跳过：{json.dumps(cdef['strategy'], ensure_ascii=False)} "
+                              f"{json.dumps(cdef['exit'], ensure_ascii=False)}"})
+            continue
+        seen.add(k)
+        uniq.append(cdef)
+    if len(uniq) > MAX_TOTAL_CANDIDATES:
+        dropped = len(uniq) - MAX_TOTAL_CANDIDATES
+        uniq = uniq[:MAX_TOTAL_CANDIDATES]
+        if proposal is not None:
+            proposal["rejected"].append({"kind": "candidate",
+                                         "detail": f"候选总数超上限 {MAX_TOTAL_CANDIDATES}，已截断 {dropped} 个"})
+
     candidates: List[dict] = []
-    for sov in svals:
-        so = dict(zip(sk, sov)) if sk else {}
-        for eov in evals:
-            eo = dict(zip(ek, eov)) if ek else {}
-            tr = _eval(train_ts, so, eo)
-            candidates.append({"strategy": so, "exit": eo, "train": tr,
-                               "fitness": _fitness(tr, min_fills)})
+    for cdef in uniq:
+        tr = _eval(train_ts, cdef["strategy"], cdef["exit"])
+        item = {"source": cdef["source"], "strategy": cdef["strategy"], "exit": cdef["exit"],
+                "train": tr, "fitness": _fitness(tr, min_fills)}
+        if cdef.get("rationale"):
+            item["rationale"] = cdef["rationale"]
+        candidates.append(item)
     candidates.sort(key=lambda c: c["fitness"], reverse=True)
 
     def _ser(c: dict) -> dict:      # fitness 可能是 -inf（fills 不够）→ JSON 里用 null（浏览器可解析）
@@ -242,61 +546,123 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
         out["fitness"] = None if c["fitness"] == float("-inf") else round(float(c["fitness"]), 4)
         return out
 
-    chosen = candidates[0] if candidates else {"strategy": {}, "exit": {}, "train": base_train, "fitness": 0.0}
-    test_res = _eval(test_ts, chosen["strategy"], chosen["exit"])
-    accepted = _fitness(test_res, min_fills_test) > _fitness(base_test, min_fills_test) + margin
-    reason = ("accepted: best train candidate also beats baseline on the held-out split"
-              if accepted else
-              "rejected: best train candidate does not beat baseline out-of-sample (likely overfit)")
+    no_proposal = mode == "llm" and not candidates
+    chosen = None if no_proposal else (candidates[0] if candidates else None)
+    test_res = _eval(test_ts, chosen["strategy"], chosen["exit"]) if chosen is not None else None
+    accepted = bool(chosen is not None and test_res is not None
+                    and _fitness(test_res, min_fills_test) > _fitness(base_test, min_fills_test) + margin)
+    if no_proposal:
+        detail = "；".join(r.get("detail") or "" for r in ((proposal or {}).get("rejected") or []))[:400]
+        reason = "no valid candidates: " + (detail or "LLM 未给出可评估的候选（可能认为样本不足/不建议调参）")
+    elif accepted:
+        reason = "accepted: best train candidate also beats baseline on the held-out split"
+    else:
+        reason = "rejected: best train candidate does not beat baseline out-of-sample (likely overfit)"
+    fragile = bool(test_res is not None and (
+        (test_res.get("fills") or 0) < FRAGILE_TEST_FILLS
+        or (base_train.get("fills") or 0) < FRAGILE_TRAIN_FILLS))
+
+    range_obj = _range_dict(ts_from, ts_to)
+    exit_hash = keys.exit_policy_hash(symbol)
     report: Dict[str, Any] = {
         "run_id": run_id, "stage": "patch", "symbol": symbol, "strategy": strategy_name,
         "created_at": keys.now_iso(), "evolve_version": keys.EVOLVE_VERSION,
+        "mode": mode,
+        "grid_source": "llm" if llm_propose else "manual",
+        "grid": (proposal["grid"] if llm_propose else manual["grid"]) if (proposal or manual) else {},
+        "exit_grid": (proposal["exit_grid"] if llm_propose else manual["exit_grid"]) if (proposal or manual) else {},
+        "include_grid": bool(include_grid),
         "selection": {
-            "decision_keys": [d["key"] for d in decisions],
-            "audit_keys": [keys.audit_key(d["key"]) for d in decisions if d.get("chosen")],
+            "decision_keys": [d["key"] for d in usable],
+            "audit_keys": [keys.audit_key(d["key"]) for d in usable if d.get("chosen")],
             "filter": {"symbol": symbol, "strategy": strategy_name,
                        "ts_from": ts_from, "ts_to": ts_to,
-                       "exit_policy_hash": keys.exit_policy_hash(symbol),
+                       "exit_policy_hash": exit_hash,
                        "audit_version": keys.AUDIT_VERSION},
-            "versions": {"strategies": keys.strategy_versions([strategy_name]),
-                         "read_version": keys.READ_VERSION},
+            "versions": {"strategies": cur["strategies"],
+                         "read_version": keys.READ_VERSION,
+                         "distill_version": cur["distill_version"],
+                         "decision_version": cur["decision_version"]},
+            "used": len(usable), "range_decisions": len(decisions),
+            "total_decisions": total_latest,
+            "skipped_stale": skipped_stale, "skipped_window": skipped_window,
+            "train": len(train_ts), "test": len(test_ts),
+            "train_orders": base_train["orders"], "test_orders": base_test["orders"],
+            "train_fills": base_train["fills"], "test_fills": base_test["fills"],
+            "train_closed": base_train["closed"], "test_closed": base_test["closed"],
+            "range": range_obj,
+            "min_fills": min_fills, "min_fills_test": min_fills_test, "margin": margin,
+            "exit_policy_hash": exit_hash,
         },
+        "thresholds": {"min_fills": min_fills, "min_fills_test": min_fills_test,
+                       "margin": margin, "train_ratio": train_ratio},
         "split": {"train": len(train_ts), "test": len(test_ts)},
-        "baseline": {"train": base_train, "test": base_test,
-                     "exit_policy_hash": keys.exit_policy_hash(symbol)},
-        "candidates": [_ser(c) for c in candidates[:20]],
-        "chosen": {"strategy": chosen["strategy"], "exit": chosen["exit"]},
+        "baseline": {"train": base_train, "test": base_test, "exit_policy_hash": exit_hash},
+        "candidates": [_ser(c) for c in candidates],
+        "candidate_count": len(candidates),
+        "chosen": ({"strategy": chosen["strategy"], "exit": chosen["exit"]} if chosen else None),
+        "chosen_source": (chosen["source"] if chosen else None),
         "test_result": test_res,
         "accepted": accepted,
+        "fragile": fragile,
         "reason": reason,
-        "patch": {"strategy": chosen["strategy"], "exit_policy": chosen["exit"]},
+        "patch": ({"strategy": chosen["strategy"], "exit_policy": chosen["exit"]}
+                  if chosen else {"strategy": {}, "exit_policy": {}}),
         "applied": None,
         "elapsed_ms": int((time.monotonic() - t0) * 1000),
     }
-    if apply and accepted and chosen["strategy"]:
-        config_path = Path(resolve_project_root()) / "config" / "strategies" / strategy_name / "config.yaml"
-        for k, v in chosen["strategy"].items():
-            patch_config_value(config_path, k, v)
-        from src.strategies.base import strategy_hash
-        report["applied"] = {"overrides": chosen["strategy"],
-                             "new_strategy_version": strategy_hash(strategy_name),
-                             "at": keys.now_iso()}
+    if include_grid and manual:
+        report["manual_grid"] = manual["grid"]
+        report["manual_exit_grid"] = manual["exit_grid"]
+    if proposal is not None:
+        report["proposal"] = proposal
+    if apply and accepted and chosen is not None:
+        try:
+            report["applied"] = apply_overrides(symbol, strategy_name, chosen,
+                                                root=apply_root, apply_mode=apply_mode)
+        except Exception as exc:  # noqa: BLE001 - 报告先保留，写回失败原因带回
+            report["apply_error"] = str(exc)
     artifacts.write_patch(symbol, run_id, report, cfg)
     if log:
-        log_event("patch", "done", symbol=symbol, strategy=strategy_name,
+        log_event("patch", "done", symbol=symbol, strategy=strategy_name, mode=mode,
                   accepted=accepted, candidates=len(candidates),
+                  skipped_stale=skipped_stale, skipped_window=skipped_window,
                   elapsed_ms=report["elapsed_ms"], run_id=run_id)
     return report
 
 
-def _order_from_dict(o: dict):
-    from src.strategies.base import OrderPlan
-    return OrderPlan(direction=o["direction"], kind=o["kind"],
-                     entry=float(o["entry"]), tp=float(o["tp"]), sl=float(o["sl"]))
+# ── CLI ───────────────────────────────────────────────────────────────
+
+def _print_report(rep: dict) -> None:
+    print(f"mode={rep.get('mode')} strategy={rep.get('strategy')} split={rep.get('split')} "
+          f"accepted={rep.get('accepted')} candidates={rep.get('candidate_count')}")
+    sel = rep.get("selection") or {}
+    print(f"  selection: used={sel.get('used')} range={sel.get('range_decisions')} "
+          f"skipped_stale={sel.get('skipped_stale')} skipped_window={sel.get('skipped_window')}")
+    print(f"  baseline test: {rep.get('baseline', {}).get('test')}")
+    print(f"  chosen      : {rep.get('chosen')}")
+    print(f"  test_result : {rep.get('test_result')}")
+    print(f"  reason      : {rep.get('reason')}")
+    print(f"  patch       : {rep.get('patch')}")
+    prop = rep.get("proposal")
+    if prop:
+        print(f"  diagnosis   : {prop.get('diagnosis')}")
+        if prop.get("grid_notes"):
+            print(f"  grid_notes  : {prop.get('grid_notes')}")
+        print(f"  proposed    : grid={json.dumps(prop.get('grid'), ensure_ascii=False)} "
+              f"exit_grid={json.dumps(prop.get('exit_grid'), ensure_ascii=False)} "
+              f"candidates={len(prop.get('candidates') or [])} rejected={len(prop.get('rejected') or [])}")
+        if prop.get("rejected"):
+            for r in prop["rejected"][:5]:
+                print(f"    rejected[{r.get('kind')}]: {r.get('detail')}")
+    if rep.get("applied"):
+        print(f"  applied     : {json.dumps(rep['applied'], ensure_ascii=False)}")
+    if rep.get("apply_error"):
+        print(f"  apply_error : {rep['apply_error']}")
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    parser = argparse.ArgumentParser(description="Stage 7: patch（进化 → 验证 → 采纳/拒绝）")
+    parser = argparse.ArgumentParser(description="Stage 7: patch（进化 → 验证 → 采纳/拒绝；可选 LLM 提议）")
     parser.add_argument("symbol", help="如 XAUT / BTC")
     parser.add_argument("--strategy", default="vp_trend")
     parser.add_argument("--from", dest="ts_from", default=None)
@@ -304,22 +670,47 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--all", action="store_true", help="全选（否则按 --from/--to）")
     parser.add_argument("--grid", default=None, help="JSON 策略参数网格")
     parser.add_argument("--exit-grid", default=None, help="JSON exit 网格")
-    parser.add_argument("--apply", action="store_true", help="被采纳时写回策略 config")
+    parser.add_argument("--llm-propose", action="store_true",
+                        help="LLM 复盘提议模式：1 次文本 LLM 读 train 证据 → 诊断+网格 → 本地评估（不重读 read）")
+    parser.add_argument("--eval-grid", action="store_true",
+                        help="LLM 模式下同时评估 --grid/--exit-grid（对照）")
+    parser.add_argument("--min-fills", type=int, default=MIN_FILLS, help=f"train 最少成交笔数（默认 {MIN_FILLS}）")
+    parser.add_argument("--min-fills-test", type=int, default=MIN_FILLS_TEST,
+                        help=f"test 最少成交笔数（默认 {MIN_FILLS_TEST}）")
+    parser.add_argument("--apply", action="store_true",
+                        help="被采纳时立即写回（策略 config 全局 + per-symbol exit 覆盖）；默认只出报告")
     args = parser.parse_args(argv)
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
-    grid = json.loads(args.grid) if args.grid else ({} if args.exit_grid else DEFAULT_GRID)
-    exit_grid = json.loads(args.exit_grid) if args.exit_grid else None
+    grid_raw = json.loads(args.grid) if args.grid else None
+    exit_raw = json.loads(args.exit_grid) if args.exit_grid else None
+    if args.llm_propose:
+        include_grid = bool(args.eval_grid) and bool(grid_raw or exit_raw)
+        grid = grid_raw or {}
+        exit_grid = exit_raw or {}
+    else:
+        include_grid = False
+        if grid_raw is None and exit_raw is None:
+            grid = DEFAULT_GRID
+            exit_grid = {}
+        else:
+            grid = grid_raw or {}
+            exit_grid = exit_raw or {}
     ts_from = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
     ts_to = common.parse_ts(args.ts_to, cfg) if args.ts_to else None
-    rep = patch_selection(symbol, cfg, args.strategy, ts_from, ts_to,
-                          grid=grid, exit_grid=exit_grid, apply=args.apply)
-    print(f"strategy={rep['strategy']} split={rep.get('split')} accepted={rep.get('accepted')}")
-    print(f"  baseline test: {rep.get('baseline', {}).get('test')}")
-    print(f"  chosen      : {rep.get('chosen')}")
-    print(f"  test_result : {rep.get('test_result')}")
-    print(f"  reason      : {rep.get('reason')}")
-    print(f"  patch       : {rep.get('patch')}")
+    try:
+        rep = patch_selection(symbol, cfg, args.strategy, ts_from, ts_to,
+                              grid=grid, exit_grid=exit_grid,
+                              min_fills=max(1, int(args.min_fills)),
+                              min_fills_test=max(1, int(args.min_fills_test)),
+                              apply=args.apply,
+                              llm_propose=args.llm_propose, include_grid=include_grid)
+    except ValueError as exc:
+        print(f"ERROR: {exc}")
+        raise SystemExit(2)
+    _print_report(rep)
+    if rep.get("apply_error"):
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":
