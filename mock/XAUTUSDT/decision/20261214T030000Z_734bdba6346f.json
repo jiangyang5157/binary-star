@@ -1,0 +1,57 @@
+{
+  "key": "734bdba6346f",
+  "stage": "decision",
+  "symbol": "XAUTUSDT",
+  "ts": 1797217200000,
+  "read_key": "cd2033cccab5",
+  "feature_key": "6ba5ce508506",
+  "read_ref": "read/20261214T030000Z_cd2033cccab5.json",
+  "feature_ref": "feature/20261214T030000Z_6ba5ce508506.json",
+  "strategies": {
+    "vp_trend": "2a60de86ec7b",
+    "vp_range": "89191ec3b014"
+  },
+  "decision_version": "1",
+  "actions": [
+    {
+      "strategy_id": "vp_trend",
+      "strategy_version": "2a60de86ec7b",
+      "hold": false,
+      "direction": "SHORT",
+      "order": {
+        "direction": "SHORT",
+        "kind": "limit",
+        "entry": 3645.0,
+        "tp": 3622.0,
+        "sl": 3653.0,
+        "rr": 2.3
+      },
+      "reference_price": 3632.0,
+      "reason": ""
+    },
+    {
+      "strategy_id": "vp_range",
+      "strategy_version": "89191ec3b014",
+      "hold": true,
+      "direction": null,
+      "order": null,
+      "reference_price": 3632.0,
+      "reason": "macro TREND_DOWN not in ['RANGE']"
+    }
+  ],
+  "chosen": {
+    "strategy_id": "vp_trend",
+    "strategy_version": "2a60de86ec7b",
+    "direction": "SHORT",
+    "reference_price": 3632.0,
+    "order": {
+      "direction": "SHORT",
+      "kind": "limit",
+      "entry": 3645.0,
+      "tp": 3622.0,
+      "sl": 3653.0,
+      "rr": 2.3
+    }
+  },
+  "created_at": "2026-12-14T03:00:30+00:00"
+}

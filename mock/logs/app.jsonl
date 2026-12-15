@@ -1,0 +1,27 @@
+{"ts": "2026-12-14T00:20:00+00:00", "level": "info", "component": "server", "event": "start", "version": "26.12.12", "commit": "b2d40f41", "data_root": "mock", "port": 8090}
+{"ts": "2026-12-14T00:21:00+00:00", "level": "info", "component": "history", "event": "start", "symbol": "XAUTUSDT", "from_ms": 1797206400000, "to_ms": 1797228000000, "run_id": "20261214_000100"}
+{"ts": "2026-12-14T00:21:02+00:00", "level": "info", "component": "history", "event": "done", "symbol": "XAUTUSDT", "bars_micro": 28, "bars_macro": 7, "elapsed_ms": 1200, "run_id": "20261214_000100"}
+{"ts": "2026-12-14T00:26:00+00:00", "level": "info", "component": "feature", "event": "start", "symbol": "XAUTUSDT", "ts_from": 1797210000000, "ts_to": 1797220800000, "run_id": "20261214_000600"}
+{"ts": "2026-12-14T00:26:03+00:00", "level": "info", "component": "feature", "event": "done", "symbol": "XAUTUSDT", "count": 4, "skipped": 0, "elapsed_ms": 2800, "run_id": "20261214_000600"}
+{"ts": 1797210000000, "level": "info", "component": "read", "event": "call", "symbol": "XAUTUSDT", "model": "deepseek-flash", "elapsed_ms": 5200, "macro": "RANGE", "micro": "HOLD", "run_id": "20261214_001200"}
+{"ts": 1797210000000, "level": "info", "component": "decision", "event": "done", "symbol": "XAUTUSDT", "chosen": "HOLD", "run_id": "20261214_001200"}
+{"ts": 1797213600000, "level": "info", "component": "read", "event": "call", "symbol": "XAUTUSDT", "model": "deepseek-flash", "elapsed_ms": 6100, "macro": "TREND_DOWN", "micro": "SHORT_LIMIT", "run_id": "20261214_001200"}
+{"ts": 1797213600000, "level": "info", "component": "decision", "event": "done", "symbol": "XAUTUSDT", "chosen": "vp_trend SHORT limit", "run_id": "20261214_001200"}
+{"ts": 1797217200000, "level": "info", "component": "read", "event": "call", "symbol": "XAUTUSDT", "model": "deepseek-flash", "elapsed_ms": 4800, "macro": "TREND_DOWN", "micro": "SHORT_LIMIT", "run_id": "20261214_001200"}
+{"ts": 1797217200000, "level": "info", "component": "decision", "event": "done", "symbol": "XAUTUSDT", "chosen": "vp_trend SHORT limit", "run_id": "20261214_001200"}
+{"ts": 1797220800000, "level": "info", "component": "read", "event": "call", "symbol": "XAUTUSDT", "model": "deepseek-flash", "elapsed_ms": 5600, "macro": "TREND_DOWN", "micro": "SHORT_LIMIT", "run_id": "20261214_001200"}
+{"ts": 1797220800000, "level": "info", "component": "decision", "event": "done", "symbol": "XAUTUSDT", "chosen": "vp_trend SHORT limit", "run_id": "20261214_001200"}
+{"ts": 1797213600000, "level": "info", "component": "audit", "event": "outcome", "symbol": "XAUTUSDT", "decision_key": "1f2e4690d6d7", "exit_reason": "tp", "pnl_r": 2.04, "run_id": "20261214_004200"}
+{"ts": 1797217200000, "level": "info", "component": "audit", "event": "pending", "symbol": "XAUTUSDT", "decision_key": "734bdba6346f", "reason": "filled, no TP/SL yet (open)", "run_id": "20261214_004200"}
+{"ts": 1797220800000, "level": "info", "component": "audit", "event": "outcome", "symbol": "XAUTUSDT", "decision_key": "1e823dc089c5", "exit_reason": "no_fill", "pnl_r": null, "run_id": "20261214_004200"}
+{"ts": "2026-12-14T01:01:01.500000+00:00", "level": "info", "component": "audit", "event": "done", "symbol": "XAUTUSDT", "written": 2, "pending": 1, "held": 1, "elapsed_ms": 900, "run_id": "20261214_004200"}
+{"ts": "2026-12-14T01:31:00+00:00", "level": "info", "component": "patch", "event": "start", "symbol": "XAUTUSDT", "strategy": "vp_trend", "run_id": "20261215_120000"}
+{"ts": "2026-12-14T01:31:20+00:00", "level": "info", "component": "patch", "event": "done", "symbol": "XAUTUSDT", "strategy": "vp_trend", "accepted": true, "candidates": 2, "elapsed_ms": 20000, "run_id": "20261215_120000"}
+{"ts": "2026-12-14T02:01:00+00:00", "level": "info", "component": "live", "event": "start", "symbol": "XAUTUSDT", "strategies": ["vp_trend", "vp_range"], "dry_run": false, "cap": 400.0, "risk": 4.0}
+{"ts": "2026-12-14T02:02:00+00:00", "level": "info", "component": "live", "event": "hold", "symbol": "XAUTUSDT", "tick": 12, "px": 3644.6, "reason": "vp_trend: LLM micro=HOLD · vp_range: macro RANGE ok; 15m 结构未触及边界"}
+{"ts": "2026-12-14T02:03:00+00:00", "level": "info", "component": "live", "event": "enter", "symbol": "XAUTUSDT", "tick": 13, "px": 3638.2, "direction": "SHORT", "entry": 3652.0, "tp": 3628.0, "sl": 3660.0, "strategy": "vp_trend", "status": "pending"}
+{"ts": "2026-12-14T02:04:00+00:00", "level": "info", "component": "live", "event": "fill", "symbol": "XAUTUSDT", "tick": 14, "px": 3652.0, "qty": 0.54, "entry": 3652.0}
+{"ts": "2026-12-14T02:06:00+00:00", "level": "info", "component": "live", "event": "exit", "symbol": "XAUTUSDT", "tick": 20, "px": 3627.1, "reason": "tp", "price": 3627.9, "pnl_r": 1.98, "qty": 0.54}
+{"ts": "2026-12-14T02:07:00+00:00", "level": "warn", "component": "live", "event": "entry_timeout", "symbol": "BTCUSDT", "tick": 9, "px": 47000.0, "direction": "LONG", "entry": 46800.0, "reason": "pending timeout"}
+{"ts": "2026-12-14T02:08:00+00:00", "level": "error", "component": "read", "event": "error", "symbol": "BTCUSDT", "model": "deepseek-flash", "error": "HTTP 504: gateway timeout", "elapsed_ms": 240000}
+{"ts": "2026-12-14T02:09:00+00:00", "level": "info", "component": "live", "event": "stop", "symbol": "XAUTUSDT", "reason": "user"}

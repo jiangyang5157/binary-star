@@ -1,0 +1,59 @@
+{
+  "symbol": "XAUTUSDT",
+  "running": false,
+  "dry_run": false,
+  "cap_usdt": 400.0,
+  "risk_usdt": 4.0,
+  "price": 3627.1,
+  "updated_at": "2026-12-14T04:05:00+00:00",
+  "error": "",
+  "position": null,
+  "last_decision": {
+    "ts": 1797217200000,
+    "key": "734bdba6346f",
+    "file": "decision/20261214T030000Z_734bdba6346f.json"
+  },
+  "events": [
+    {
+      "tick": 12,
+      "price": 3644.6,
+      "event": "hold",
+      "detail": {
+        "reason": "vp_trend: LLM micro=HOLD · vp_range: macro RANGE ok; 15m 结构未触及边界"
+      }
+    },
+    {
+      "tick": 13,
+      "price": 3638.2,
+      "event": "enter",
+      "detail": {
+        "direction": "SHORT",
+        "entry": 3652.0,
+        "tp": 3628.0,
+        "sl": 3660.0,
+        "strategy": "vp_trend",
+        "status": "pending"
+      }
+    },
+    {
+      "tick": 14,
+      "price": 3652.0,
+      "event": "fill",
+      "detail": {
+        "qty": 0.54,
+        "entry": 3652.0
+      }
+    },
+    {
+      "tick": 20,
+      "price": 3627.1,
+      "event": "exit",
+      "detail": {
+        "reason": "tp",
+        "price": 3627.9,
+        "pnl_r": 1.98,
+        "qty": 0.54
+      }
+    }
+  ]
+}
