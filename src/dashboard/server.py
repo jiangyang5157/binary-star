@@ -311,11 +311,30 @@ def main():
     except Exception:  # noqa: BLE001
         pass
     print(f"Dashboard: http://{args.host}:{args.port}")
-    # ``timeout_graceful_shutdown`` is required because an open SSE connection
-    # (/api/stream) never ends on its own: without it uvicorn waits for the
-    # connection to close and Ctrl-C appears to hang.
-    uvicorn.run("src.dashboard.server:app", host=args.host, port=args.port,
-                timeout_graceful_shutdown=2, **uvicorn_kwargs(args.no_reload))
+
+    def _on_exit() -> None:
+        """信号到达时：先让 SSE 收尾、终止在跑的子任务，再走 uvicorn 自己的退出流程。"""
+        try:
+            from src.dashboard.api.core import request_shutdown
+            request_shutdown()
+        except Exception:  # noqa: BLE001 - 退出路径绝不抛
+            pass
+
+    # ``timeout_graceful_shutdown`` 是兜底（SSE 正常会因 request_shutdown 立即结束；
+    # 极端情况 uvicorn 最多等 2s，不会像以前那样看起来卡住）。
+    if args.no_reload:
+        class _GracefulServer(uvicorn.Server):
+            def handle_exit(self, sig, frame):  # noqa: N802 - uvicorn 接口
+                _on_exit()
+                super().handle_exit(sig, frame)
+
+        cfg = uvicorn.Config("src.dashboard.server:app", host=args.host, port=args.port,
+                             timeout_graceful_shutdown=2, **uvicorn_kwargs(True))
+        _GracefulServer(cfg).run()
+    else:
+        # --reload：uvicorn 自己管理 reloader/worker 进程；Ctrl-C 由它处理（traceback 仍可能出现，纯日志噪音）。
+        uvicorn.run("src.dashboard.server:app", host=args.host, port=args.port,
+                    timeout_graceful_shutdown=2, **uvicorn_kwargs(False))
 
 
 if __name__ == "__main__":

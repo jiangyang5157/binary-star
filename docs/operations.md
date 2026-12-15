@@ -79,6 +79,8 @@ python3 -m src.dashboard.server --port 8091 --data-root backtest   # 回测 dash
 python3 -m src.dashboard.server --port 8091 --data-root backtest --no-reload   # 跑长任务时推荐：改 .py 也不重启/不杀任务
 ```
 
+> **Ctrl-C / 退出行为**：`--no-reload` 时用 `_GracefulServer`：收到 SIGINT/SIGTERM 先 `request_shutdown()`（SSE `/api/stream` 立即收尾、在跑的 job/audit 子进程被 terminate 并记 `job done stopped`）→ 再走 uvicorn 退出；所以**不再打印 `Cancel N running task(s), timeout graceful shutdown exceeded` / `CancelledError` traceback**（即使有页面开着 SSE）。已落盘的 read/decision/audit 保留；重启后重新「计算/审计」只补缺。仍建议：**长任务在跑时先点 Stop 或等它结束再 Ctrl-C**（Ctrl-C 会终止它，不会丢已落盘进度）。`--reload` 模式由 uvicorn 自己管理 reloader，Ctrl-C 的 traceback 仍可能出现（纯日志噪音，数据无影响）。
+>
 > **reload 与长任务**：默认 `reload=True`（uvicorn 监听项目内 `*.py`；已排除 `data/mock/backtest/tests/docs/scripts`）。
 > 排队跑「计算 / 审计 / 进化」时，**改 `.py`（含 `tests/` 除外已排除）会触发自动重启并终止在跑的子任务**；
 > 改 `.js/.html/.css/.md` 不会。跑长任务期间要么别动 `.py`，要么用 `--no-reload` 启动。

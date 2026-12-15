@@ -332,23 +332,78 @@ def pulse_history(
     return {"series": series}
 
 
+# ── 优雅退出：Ctrl-C/ SIGTERM 时让 SSE 立即收尾、并终止在跑的子任务 ──────
+# 没有这个：SSE 长连接不会自己结束 → uvicorn 等 timeout_graceful_shutdown 后强制取消 →
+# 打印 "Cancel N running task(s), timeout graceful shutdown exceeded" + CancelledError traceback
+# （进程其实正常退出；纯日志噪音）。server.py 的 _GracefulServer.handle_exit 会先调 request_shutdown()。
+_STREAM_SHUTDOWN: asyncio.Event | None = None
+
+
+def _shutdown_event() -> asyncio.Event:
+    global _STREAM_SHUTDOWN
+    if _STREAM_SHUTDOWN is None:
+        _STREAM_SHUTDOWN = asyncio.Event()
+    return _STREAM_SHUTDOWN
+
+
+def request_shutdown() -> None:
+    """服务退出时调用（信号处理器里，尽量短、不加锁）：唤醒 SSE 收尾 + terminate 在跑的 job/audit 子进程。
+
+    已落盘的 read/decision/audit 全部保留；重启后重新点「计算/审计」只补缺。
+    """
+    try:
+        _shutdown_event().set()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from src.utils.run_log import log_event
+    except Exception:  # noqa: BLE001
+        log_event = None  # type: ignore[assignment]
+    for key, box in (("job", _JOB), ("audit", _AUDIT_PROC)):
+        try:
+            proc = box.get("proc")
+            if proc is None or proc.poll() is not None:
+                continue
+            proc.terminate()
+            try:
+                proc.wait(timeout=1.0)
+            except Exception:  # noqa: BLE001 - 超时就让进程自己收尾
+                pass
+            if log_event is not None:
+                log_event("job", "done", kind=box.get("kind") or key, symbol=box.get("symbol"),
+                          returncode=-15, stopped=True)
+        except Exception:  # noqa: BLE001 - 退出路径绝不抛
+            pass
+
+
 @router.get("/stream")
 async def stream(
     interval: float = Query(2.0, ge=0.5, le=30.0),
     max_events: int | None = Query(None, ge=1, le=1000),
 ) -> StreamingResponse:
-    """SSE: pushes {health, gate} snapshots for the shell."""
+    """SSE: pushes {health, gate} snapshots for the shell.
+
+    服务退出（``request_shutdown``）时立即 return → 连接正常关闭，uvicorn 不会超时强杀。
+    """
 
     async def generator():
         sent = 0
+        sd = _shutdown_event()
         try:
             while True:
+                if sd.is_set():
+                    return
                 payload = {"health": health(""), "gate": gate("")}
                 yield "event: state\ndata: " + json.dumps(payload, default=str) + "\n\n"
                 sent += 1
                 if max_events is not None and sent >= max_events:
                     return
-                await asyncio.sleep(interval)
+                # 等 interval 秒，或退出信号（立即收尾）
+                try:
+                    await asyncio.wait_for(sd.wait(), timeout=interval)
+                    return
+                except asyncio.TimeoutError:
+                    continue
         except asyncio.CancelledError:
             return
 

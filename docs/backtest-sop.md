@@ -172,6 +172,8 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
   test 必须 > 基线 test + margin 才 ACCEPTED；`test fills < 5` 或 `train fills < 10` → 报告标「样本脆弱」。
 - 样本量：1 天 48 决策 → train 33 / test 15（已结算 5/3）→ 基本只会 rejected 且「样本脆弱」。建议 **≥ 1 周**再认真看结论。
 
+**两个文件别混**：`patch/<run_id>.json` = 正式报告（LLM 模式含 LLM 提议摘要；评估/选优/test 验收/结论全是**本地代码**，LLM 不决定 ACCEPTED）；`advice/<run_id>.json` = 仅 LLM 模式的原始提议档案（LLM 看到的完整 prompt、原始响应、校验/被拒项；网格模式 0 LLM 没有 advice）。平时看 patch；复盘 LLM 为什么这么提议看 advice（`patch.proposal.advice_ref` 指向同 run_id）。
+
 **报告 → 采纳 → 写回**（report-first）：
 - 运行只出报告：`ACCEPTED / REJECTED / NO PROPOSAL` + 中文结论（持平 / 过拟合 / 样本外也赢）+ 来源 + 参数覆盖 +
   基线 vs 候选（train/test）+ 候选排名（来源：网格/LLM 网格/LLM 候选；chosen 高亮；样本不足）+ 下一步；LLM 模式另有

@@ -190,3 +190,51 @@ def test_dashboard_loop_status_endpoint_shape():
     data = c.get("/api/loop/status").json()
     assert "running" in data
     assert "runners" in data
+
+
+def test_sse_stream_ends_cleanly_on_shutdown_signal(monkeypatch):
+    """服务退出时 SSE 立即 return（不再等 uvicorn 超时强杀 → 无 CancelledError traceback）。"""
+    import asyncio
+
+    from src.dashboard.api import core
+
+    async def run():
+        monkeypatch.setattr(core, "_STREAM_SHUTDOWN", asyncio.Event())
+        resp = await core.stream(interval=30.0, max_events=None)
+        it = resp.body_iterator
+        first = await asyncio.wait_for(it.__anext__(), timeout=5)
+        assert "event: state" in first
+        core.request_shutdown()          # 模拟 Ctrl-C：_GracefulServer.handle_exit 会调用
+        try:
+            await asyncio.wait_for(it.__anext__(), timeout=2)
+            return "still-streaming"
+        except StopAsyncIteration:
+            return "ended"
+
+    try:
+        assert asyncio.run(run()) == "ended"
+    finally:
+        core._STREAM_SHUTDOWN = None
+
+
+def test_request_shutdown_terminates_running_job_and_audit(monkeypatch):
+    """Ctrl-C 时：在跑的 job/audit 子进程被 terminate（已落盘保留；重启后重跑只补缺）。"""
+    from unittest.mock import MagicMock
+
+    from src.dashboard.api import core
+
+    jp, ap = MagicMock(), MagicMock()
+    for proc in (jp, ap):
+        proc.poll.return_value = None
+        proc.wait.return_value = 0
+    monkeypatch.setattr(core, "_STREAM_SHUTDOWN", None)
+    monkeypatch.setitem(core._JOB, "proc", jp)
+    monkeypatch.setitem(core._JOB, "kind", "run")
+    monkeypatch.setitem(core._JOB, "symbol", "XAUTUSDT")
+    monkeypatch.setitem(core._AUDIT_PROC, "proc", ap)
+    monkeypatch.setitem(core._AUDIT_PROC, "symbol", "XAUTUSDT")
+    core.request_shutdown()
+    jp.terminate.assert_called_once()
+    ap.terminate.assert_called_once()
+    jp.wait.assert_called_once()
+    ap.wait.assert_called_once()
