@@ -36,6 +36,7 @@
     <button class="btn primary" id="b-run" title="计算 feature + read + decision（只有新 read 会调 LLM）">计算（read + decision）</button>
     <button class="btn" id="b-audit" title="审计窗口内已下单的 decision（不调 LLM，可补拉 forward 行情）">审计</button>
     <button class="btn" id="b-evolve" title="用下方 Evolution 的当前模式与配置 + 本窗口范围运行；只出报告，不改配置；LLM 模式会调 1 次文本 LLM">▶ 运行进化（窗口）</button>
+    <button class="btn danger" id="b-stop" disabled title="停止当前 Backtest 窗口任务（拉 raw / 计算 / 从窗口启动的进化）；已完成的 ts 保留，再点只补缺">⏹ Stop</button>
     <span class="bt-status" id="b-status"></span>
   </div>
   <div id="b-output" class="raw" style="display:none"></div>

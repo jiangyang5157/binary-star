@@ -1604,6 +1604,8 @@ setTimeout(() => {
         && u.indexOf("strategies=vp_range%2Cvp_trend") !== -1 && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1)) p.push("run job url missing");
       const out = (elements["b-output"] || {}).textContent || "";
       if (out.indexOf("[2/2] 20261215T020000Z built llm") === -1) p.push("job output not shown");
+      if (elements["b-stop"] && elements["b-stop"].disabled !== true) p.push("b-stop not disabled after run done");
+      if (urls.some((u) => u.indexOf("/api/jobs/stop") !== -1)) p.push("stop called unexpectedly");
       // ④ 运行进化（窗口）：把窗口 ts 填进 Evolution 并直接运行（用下方配置：默认策略/网格）
       elements["b-evolve"].onclick();
       setTimeout(() => {
@@ -1625,6 +1627,126 @@ setTimeout(() => {
   }, 80);
 }, 80);
 '''
+
+
+BACKTEST_STOP_HARNESS = r'''const appPath = process.argv[2];
+const runPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+const elements = {};
+function makeEl(id) {
+  const el = { id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    onclick: null, clientWidth: 700, checked: false, disabled: false,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; }, removeAttribute() {},
+    addEventListener() {}, querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { this.children.push(c); return c; }, removeChild(c) { return c; }, firstChild: null,
+    insertAdjacentHTML() {} };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; } });
+  return el;
+}
+global.window = global; global.addEventListener = () => {};
+global.document = { getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(tag) { return makeEl(tag); }, createElementNS(ns, name) { return makeEl("svg:" + name); },
+  querySelectorAll(sel) {
+    if (sel === "#b-strategies input:checked") return [{ value: "vp_trend" }, { value: "vp_range" }];
+    if (sel === "#r-strategies input:checked") return [{ value: "vp_trend" }, { value: "vp_range" }];
+    return [];
+  }, addEventListener() {} };
+global.location = { pathname: "/run", search: "" };
+global.confirm = () => true;
+global.setInterval = () => 0;
+global.EventSource = undefined;
+
+const health = { supported_symbols: ["BTCUSDT"], strategies: ["vp_range", "vp_trend"],
+  pulse: { age_seconds: 60, interval_minutes: 15 }, daemon: { running: false }, data_root: "backtest", version: "26.12.15" };
+const plan = {
+  symbol: "BTCUSDT", root: "backtest",
+  window: { from: "2026-12-12T06:00:00+00:00", to: "2026-12-15T05:30:00+00:00", days: 3, all: false,
+    step: 2, step_minutes: 30, manifest_step: 2 },
+  grid: { n: 144, requested: 144, skipped: 0, from: "2026-12-12T06:00:00+00:00", to: "2026-12-15T05:30:00+00:00" },
+  history: { start: "2026-11-28T05:00:00+00:00", end: "2026-12-15T05:30:00+00:00", micro_bars: 1635,
+    macro_bars: 409, covers: true, need_from: "2026-11-28T05:00:00+00:00", warmup_days: 14 },
+  fetch: { from: "2026-11-28T05:00:00+00:00", to: "2026-12-15T05:30:00+00:00" },
+  counts: { feature_new: 0, read_new: 0, read_reuse: 144, decision_new: 0, decision_reuse: 144 },
+  estimate: { llm_calls: 0, avg_seconds: 8.6, llm_minutes: 0.0, orders_min: 30, orders_max: 50 },
+  existing: { decisions: 100, orders: 30, audits: 24 },
+  preflight: { ok: true, llm_key_ok: true, errors: [], warnings: [] },
+  strategies: ["vp_range", "vp_trend"],
+};
+const ds = { symbol: "BTCUSDT", decisions: 100, latest_ts: "2026-12-15T03:30:00+00:00", up_to_date: true,
+  audit: { orders: 30, resolved: 24, open: 6 }, kinds: { hold: 70, tp: 2, sl: 8, no_fill: 14, open: 6 },
+  history: { start: "2026-11-28T05:00:00+00:00", end: "2026-12-15T05:30:00+00:00", micro_bars: 1635, macro_bars: 409 },
+  stale: { strategy: 0, read: 0, distill: 0 } };
+const auditStatus = { running: false, symbol: "BTCUSDT", decisions: 100, hold: 70, orders: 30,
+  resolved: 24, pending: 6, open: 6, total: 30, up_to_date: false, output: "" };
+const logLine = "2026-12-15 19:09:17,139 - src.analyzer.chart_generator - INFO - [BTCUSDT] chart rendered | interval=1h | file=/tmp/x.png";
+const runOutput = "[12/144] 20261212T113000Z built llm\n" + logLine + "\n" +
+  "2026-12-15 19:09:17,266 - src.analyzer.chart_generator - INFO - [BTCUSDT] chart rendered | interval=15m | file=/tmp/y.png\n";
+let jobState = { running: true, kind: "run", symbol: "BTCUSDT", cmd: "x", returncode: null,
+  started_at: new Date().toISOString(), output: runOutput };
+let stopCalled = false;
+const urls = [];
+global.fetch = (url) => {
+  const u = String(url);
+  urls.push(u);
+  let data = {}, ok = true, status = 200;
+  if (u.indexOf("/api/health") !== -1) data = health;
+  else if (u.indexOf("/api/backtest/plan/") !== -1) data = plan;
+  else if (u.indexOf("/api/dataset/status/") !== -1) data = ds;
+  else if (u.indexOf("/api/audits/status") !== -1) data = auditStatus;
+  else if (u.indexOf("/api/audits/run") !== -1) data = { started: false, up_to_date: true };
+  else if (u.indexOf("/api/audit-history/") !== -1) data = { audits: [] };
+  else if (u.indexOf("/api/patches/") !== -1) data = { symbol: "BTCUSDT", selection: { decisions: 100 },
+      default_grid: {}, thresholds: { min_fills: 5, min_fills_test: 2 }, patches: [] };
+  else if (u.indexOf("/api/jobs/status") !== -1) data = jobState;
+  else if (u.indexOf("/api/jobs/stop") !== -1) {
+    stopCalled = true;
+    jobState = Object.assign({}, jobState, { running: false, returncode: -9 });
+    data = { running: false };
+  }
+  else if (u.indexOf("/api/history/") !== -1) data = { runs: [] };
+  return Promise.resolve({ ok, status, json: () => Promise.resolve(data) });
+};
+elements["b-symbol"] = makeEl("b-symbol"); elements["b-symbol"].value = "BTCUSDT";
+elements["b-days"] = makeEl("b-days"); elements["b-days"].value = "3";
+require(appPath); require(runPath);
+
+setTimeout(() => {
+  const p = [];
+  // ① 页面打开时任务还在跑（kind=run）→ 自动续上进度（显示进度行，而不是日志行；b-stop 可用）
+  const st1 = (elements["b-status"] || {}).textContent || "";
+  if (st1.indexOf("计算中…") === -1 || st1.indexOf("[12/144] 20261212T113000Z built llm") === -1) {
+    p.push("resume progress missing: " + st1);
+  }
+  if (st1.indexOf("chart_generator") !== -1 || st1.indexOf("19:09:17") !== -1) p.push("progress shows log noise: " + st1);
+  if ((elements["b-stop"] || {}).disabled !== false) p.push("b-stop should be enabled while running");
+  // ② 点 Stop → 调 /api/jobs/stop；状态变已停止；b-stop 禁用；重新预检
+  const planBefore = urls.filter((u) => u.indexOf("/api/backtest/plan/") !== -1).length;
+  elements["b-stop"].onclick();
+  setTimeout(() => {
+    if (!stopCalled) p.push("stop endpoint not called");
+    const st2 = (elements["b-status"] || {}).textContent || "";
+    if (st2.indexOf("已停止") === -1 || st2.indexOf("再点继续只补缺") === -1) p.push("stopped status wrong: " + st2);
+    if ((elements["b-stop"] || {}).disabled !== true) p.push("b-stop should be disabled after stop");
+    const planAfter = urls.filter((u) => u.indexOf("/api/backtest/plan/") !== -1).length;
+    if (planAfter <= planBefore) p.push("plan not refreshed after stop");
+    if (p.length) { console.error(p.join("; ")); process.exit(1); }
+    console.log("ok");
+  }, 120);
+}, 160);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_run_js_backtest_resume_progress_and_stop(tmp_path):
+    """Backtest 窗口：刷新续跑进度（优先 [i/N] 进度行、剥日志噪声）+ Stop 按钮（/api/jobs/stop → 已停止 → 重新预检）。"""
+    harness = tmp_path / "bt_stop_harness.js"
+    harness.write_text(BACKTEST_STOP_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(harness), str(APP_JS), str(RUN_JS)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
@@ -1650,7 +1772,7 @@ def test_run_template_evolution_modes_and_css():
         "j-grid-rows", "j-exit-rows", "j-grid-add", "j-exit-add",
         "j-estimate", "j-run", "j-stop", "j-status", "j-output", "j-report", "j-history",
         "j-mode", "j-mode-grid", "j-mode-llm", "j-llm-note", "j-include-grid",
-        "j-min-fills", "j-min-fills-test", "b-evolve",
+        "j-min-fills", "j-min-fills-test", "b-evolve", "b-stop",
     ]
     for i in need_ids:
         assert ('id="%s"' % i) in html, "missing id: " + i
@@ -1661,7 +1783,7 @@ def test_run_template_evolution_modes_and_css():
     assert "🤖 LLM 复盘提议（1 次 LLM）" in html
     assert "同时评估当前网格（对照）" in html
     assert 'id="j-llm-note"' in html and "display:none" in html
-    assert "▶ 运行进化（窗口）" in html
+    assert "▶ 运行进化（窗口）" in html and "⏹ Stop" in html
     assert "只出报告，不改配置" in html and "LLM 模式会调 1 次文本 LLM" in html
     assert "不重读 read" in html and "不给 test 结果" in html
     css = APP_CSS.read_text(encoding="utf-8")

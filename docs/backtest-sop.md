@@ -30,6 +30,8 @@ backtest/logs/                  运行日志
 # 回测 dashboard（只看/只写 backtest/，不会碰 data/）
 python3 -m src.dashboard.server --port 8091 --data-root backtest
 #   → http://127.0.0.1:8091  （Run 页：/run）
+# 跑长任务（计算/审计/进化）时，若不想被「改 .py 触发的自动重载」打扰 → 加 --no-reload：
+python3 -m src.dashboard.server --port 8091 --data-root backtest --no-reload
 # 实盘/日常 dashboard 继续：--port 8090（data/）
 
 # 命令行等价：所有 stage CLI 用环境变量选数据根
@@ -51,7 +53,10 @@ BINARY_STAR_DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
    - 订单预估（经验区间）。
 3. 点 **拉 raw**：按预检给的起点/终点补 history（`--from` = 窗口起点 − 14 天 − 1h，`--to` = 窗口末）；
    重叠自动跳过（`fetched=0` 也正常）。
-4. 点 **计算（read + decision）**：唯一花钱的一步；进度 `[i/N]`、输出实时可见；中断/失败后**再点一次只补缺**。
+4. 点 **计算（read + decision）**：唯一花钱的一步；进度 `[i/N]`、输出实时可见（状态栏显示最新 `[i/N]` 进度行，
+   `⏹ Stop` 可停；刷新/重开页面会自动续上进度）。中断/失败/Stop 后**再点一次只补缺**（已写入的 read/decision 全复用）。
+   ⚠ 跑的时候别改 `.py`（含 `tests/` 以外的源码）——dashboard 默认 `reload=True`，`.py` 变更会自动重启服务并终止在跑任务；
+   改 `.js/.html/.md` 不会。想彻底避免：用 `--no-reload` 启动（见 §1）。
 5. 点 **审计**：窗口内已下单的 decision → 未来行情模拟；只写确定结果（tp/sl/no_fill）；open/pending 不落盘。
    Audit 区同步显示覆盖（decisions/orders/resolved/可定未审计/未定）。
 6. 点 **▶ 运行进化（窗口）**：把窗口 ts 填进 Evolution 的 From/To，并按下方 Evolution 的**当前模式与配置**运行
@@ -186,6 +191,9 @@ cp -n data/XAUTUSDT/read/*.json backtest/XAUTUSDT/read/
 - **缺 `DEEPSEEK_API_KEY`**：预检直接报错，不会启动；`.env` 或环境变量里补上。
 - **批量跑失败**：凭据/认证类错误会 fast-fail（只记 1 条 error、剩余 ts 不再试）；网络/单点错误只跳过该 ts，
   再点一次「计算」只补缺。
+- **计算跑到一半想停 / 页面刷新 / 服务重启了**：点 `⏹ Stop`（Backtest 窗口动作条）→ 状态变「已停止（已完成的保留；再点继续只补缺）」；
+  刷新页面会自动续上正在跑的「拉 raw/计算」进度。**若服务被自动重载或重启**：在跑的 job 会被终止，但已写盘的
+  read/decision 保留 → 重新预检应显示「复用 N · 新建剩余」→ 再点「计算」只补缺（不会重复调已完成的 LLM）。
 - **改采样率**：`manifest.default_grid_step`（backtest 根 = 2 → 30m）。已有决策的根改步长会在预检里警告
   （会混入不同采样率）；建议换采样率就新建一个数据根（如 `backtest_15m/`）。
 - **`data/` 与 `backtest/`**：两个 dashboard 各连各的根；`data/` 的 live loop 照常；回测不碰 live 状态。

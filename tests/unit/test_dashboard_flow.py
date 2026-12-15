@@ -598,6 +598,19 @@ def test_start_evolve_llm_job_flags(mock_root, monkeypatch):
                               "started_at": None, "output": "", "returncode": None})
 
 
+def test_uvicorn_reload_options():
+    """默认 reload 但排除 tests/docs/scripts 等（改测试/文档不会重启服务）；--no-reload 可彻底关闭。"""
+    from src.dashboard.server import RELOAD_EXCLUDES, uvicorn_kwargs
+
+    on = uvicorn_kwargs(False)
+    assert on["reload"] is True
+    for d in ("tests", "docs", "scripts", "data", "mock", "backtest"):
+        assert d in on["reload_excludes"], "reload excludes missing: " + d
+    off = uvicorn_kwargs(True)
+    assert off["reload"] is False
+    assert RELOAD_EXCLUDES and off["reload_excludes"] == list(RELOAD_EXCLUDES)
+
+
 def test_run_job_persists_grid_step_on_fresh_root(tmp_path, monkeypatch):
     """空根上首次跑 run：把 step 写进该 symbol 的 manifest（后续预检/补数据都沿用）。"""
     import json as _json

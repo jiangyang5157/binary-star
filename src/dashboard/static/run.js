@@ -157,6 +157,25 @@
     return q.toString();
   }
   function setBStatus(text) { var el = $("b-status"); if (el) el.textContent = text || ""; }
+  // 从任务输出里挑一行可读的进度：优先 `[i/N] <ts> ...` 进度行；否则最后一条非噪声日志（剥掉时间戳/logger 前缀）
+  function cleanJobLine(line) {
+    return String(line || "")
+      .replace(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[,.]\d+)?\s+-\s+[^-]+?\s+-\s+(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)\s+-\s+/i, "")
+      .trim();
+  }
+  function bProgressLabel(kind, txt) {
+    var prefix = kind === "history" ? "拉 raw 中…" : "计算中…";
+    var lines = String(txt || "").split("\n").map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+    for (var i = lines.length - 1; i >= 0; i--) {
+      if (/^\[\d+\/\d+\]\s/.test(lines[i])) return prefix + " " + lines[i].slice(0, 160);
+    }
+    for (var j = lines.length - 1; j >= 0; j--) {
+      var c = cleanJobLine(lines[j]);
+      if (!c || /chart rendered|file=\/|^\[(BTC|XAUT|ETH)[A-Z]*\]/.test(c)) continue;
+      return prefix + " " + c.slice(0, 160);
+    }
+    return prefix;
+  }
   function bOut(text) {
     var el = $("b-output");
     if (!el) return;
@@ -290,23 +309,32 @@
     var tick = function () {
       getJSON("/api/jobs/status").then(function (st) {
         var running = !!st.running;
+        var kind = st.kind || "";
+        var stopBtn = $("b-stop");
+        // 非 Backtest 窗口任务（如 evolution）：交给 Evolution 的 pollJob 管
+        if (kind && kind !== "history" && kind !== "run") {
+          if (bTimer) { clearInterval(bTimer); bTimer = null; }
+          pollJob();
+          return;
+        }
         var txt = (st.output || "").trim();
         bOut(txt);
+        if (stopBtn) stopBtn.disabled = !running;
         if (running) {
-          var lines = txt.split("\n").filter(function (x) { return x.trim(); });
-          var last = lines.length ? lines[lines.length - 1].trim() : "";
-          setBStatus((st.kind === "history" ? "拉 raw 中…" : "计算中…") + (last ? " " + last.slice(0, 70) : ""));
+          setBStatus(bProgressLabel(kind, txt));
           return;
         }
         if (bTimer) { clearInterval(bTimer); bTimer = null; }
         var ok = st.returncode === 0;
+        var stopped = st.returncode === -9 || st.returncode === -15;
         var fatal = (txt.match(/FATAL:[^\n]*/) || [""])[0];
-        setBStatus(ok ? (st.kind === "history" ? "拉 raw 完成" : "计算完成") :
-          ("失败" + (fatal ? "：" + fatal.slice(0, 120) : "（rc " + st.returncode + "）")));
-        if (ok) {
+        if (stopped) setBStatus("已停止（已完成的保留；再点继续只补缺）");
+        else if (ok) setBStatus(kind === "history" ? "拉 raw 完成" : "计算完成");
+        else setBStatus("失败" + (fatal ? "：" + fatal.slice(0, 120) : "（rc " + st.returncode + "）"));
+        if (ok || stopped) {
           loadBOverview();
           onBPlan();
-          if (st.kind === "run") loadAudit();
+          if (kind === "run") loadAudit();
         }
       }).catch(function () {});
     };
@@ -315,11 +343,21 @@
     tick();
   }
 
+  function onBStop() {
+    var btn = $("b-stop");
+    if (btn) btn.disabled = true;
+    postJSON("/api/jobs/stop").then(function () {
+      bStartPoll();   // history/run → 由 bStartPoll 收尾；evolution → 转给 pollJob
+      pollJob();
+    }).catch(function () {});
+  }
+
   function onBRaw() {
     if (!bPlan || !bPlan.fetch) return;
     var p = bParams();
     if (p.all) { setBStatus("全量模式无需拉 raw"); return; }
     setBStatus("拉 raw 启动中…");
+    if ($("b-stop")) $("b-stop").disabled = false;
     postJSON("/api/jobs/run?kind=history&symbol=" + encodeURIComponent(p.sym) +
       "&ts_from=" + encodeURIComponent(bPlan.fetch.from) +
       "&ts_to=" + encodeURIComponent(bPlan.fetch.to))
@@ -338,6 +376,7 @@
       "新建 feature " + (c.feature_new || 0) + " · 新建 decision " + (c.decision_new || 0) + "\n\n继续？";
     if (!window.confirm(msg)) return;
     setBStatus("计算启动中…");
+    if ($("b-stop")) $("b-stop").disabled = false;
     postJSON("/api/jobs/run?kind=run&symbol=" + encodeURIComponent(p.sym) +
       "&ts_from=" + encodeURIComponent(bPlan.grid.from) +
       "&ts_to=" + encodeURIComponent(bPlan.grid.to) +
@@ -1358,8 +1397,12 @@
       setJobMsg(isEvo ? jobStatusText(st) : "");
       var evoKind = st.kind === "evolve" || st.kind === "patch";
       if (evoKind) {
+        var bStop = $("b-stop");
+        if (bStop) bStop.disabled = !running;
         if (running) setBStatus("进化运行中…（进度见下方 Evolution）");
-        else if (jobWasRunning) setBStatus("进化完成（见下方报告）");
+        else if (jobWasRunning) {
+          setBStatus(st.returncode === 0 ? "进化完成（见下方报告）" : "进化已停止（见下方状态）");
+        }
       }
       var out = $("j-output");
       var txt = isEvo ? (st.output || "").trim() : "";
@@ -1480,6 +1523,7 @@
     btn = $("b-run"); if (btn) btn.onclick = onBRun;
     btn = $("b-audit"); if (btn) btn.onclick = onBAudit;
     btn = $("b-evolve"); if (btn) btn.onclick = onBEvolve;
+    btn = $("b-stop"); if (btn) btn.onclick = onBStop;
     var bSymEl = $("b-symbol");
     if (bSymEl) bSymEl.addEventListener("change", function () { onBPlan(); });
     var bStepEl = $("b-step");
@@ -1562,6 +1606,13 @@
       loadPatches();
       loadRecent();
       pollJob();
+      // 刷新/重开页面时若「拉 raw / 计算」还在跑 → 自动续上进度显示与 Stop
+      getJSON("/api/jobs/status").then(function (st) {
+        if (st.running && (st.kind === "history" || st.kind === "run")) {
+          if ($("b-stop")) $("b-stop").disabled = false;
+          bStartPoll();
+        }
+      }).catch(function () {});
     }).catch(function () {});
   }
 

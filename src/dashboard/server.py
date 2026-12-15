@@ -262,6 +262,17 @@ def run_view():
 
 
 
+# uvicorn --reload 默认监听项目内**所有 *.py**；跑长任务（计算/审计/进化）时，任何 .py 变更
+# 都会触发自动重启并杀掉在跑的子任务。默认排除 tests/docs/scripts/mock/backtest（只有源码 .py 才
+# 会触发重载）；要「完全零自动重启」用 --no-reload（跑长任务时推荐）。
+RELOAD_EXCLUDES = ["data", "mock", "backtest", "tests", "docs", "scripts", "*.log", "*.png", "*.json"]
+
+
+def uvicorn_kwargs(no_reload: bool = False) -> dict:
+    """uvicorn.run 的 reload 选项（--no-reload 彻底关闭自动重载）。"""
+    return {"reload": not no_reload, "reload_excludes": list(RELOAD_EXCLUDES)}
+
+
 def main():
     import argparse
     import uvicorn
@@ -273,6 +284,8 @@ def main():
                         help="Server port (default: 8080)")
     parser.add_argument("--host", default="127.0.0.1",
                         help="Server host (default: 127.0.0.1)")
+    parser.add_argument("--no-reload", action="store_true",
+                        help="关闭 uvicorn 自动重载（跑长任务时推荐：改 .py 不会重启服务/杀掉在跑的任务）")
     args = parser.parse_args()
 
     # Default to system.yaml data.root; validate before starting
@@ -302,8 +315,7 @@ def main():
     # (/api/stream) never ends on its own: without it uvicorn waits for the
     # connection to close and Ctrl-C appears to hang.
     uvicorn.run("src.dashboard.server:app", host=args.host, port=args.port,
-                reload=True, reload_excludes=["data", "*.log", "*.png", "*.json"],
-                timeout_graceful_shutdown=2)
+                timeout_graceful_shutdown=2, **uvicorn_kwargs(args.no_reload))
 
 
 if __name__ == "__main__":
