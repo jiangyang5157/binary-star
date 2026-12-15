@@ -234,6 +234,7 @@ global.EventSource = undefined;
 const now = new Date().toISOString();
 const logsData = {
   logs: [
+    { ts: now, level: "error", component: "job", event: "done", kind: "evolve", symbol: "XAUTUSDT", returncode: -9, elapsed_ms: 7200 },
     { ts: now, level: "error", component: "read", event: "error", symbol: "BTCUSDT", model: "deepseek-flash", error: "HTTP 504", decision_ts: 1797213600000, run_id: "r1" },
     { ts: now, level: "error", component: "live", event: "error", symbol: "XAUTUSDT", error: "boom" },
     { ts: now, level: "info", component: "audit", event: "outcome", symbol: "XAUTUSDT", decision_ts: 1797213600000, decision_key: "abc123def456", exit_reason: "tp", pnl_r: 1.8, run_id: "r2" },
@@ -269,10 +270,15 @@ setTimeout(() => {
   const health = (elements["log-health"] || {})._html || "";
   const body = (elements["l-body"] || {})._html || "";
   // 新 4 卡：状态 / 异常（error 与 warn 分开、各自可点）/ LLM 读盘 / 最近任务（JOB + 最近审计）
-  const needHealth = ["状态", "LIVE 运行中", "dry-run", "v26.12.12", "commit 0ee12d33", "data",
+  const needHealth = ["状态", "LIVE 运行中", "dry-run", "服务启动", "最近 live hold",
                       "异常 · 24h", "error <b>2</b>", "warn <b>0</b>", 'data-lvl="error"', 'data-lvl="warn"', "boom",
                       "LLM 读盘 · 24h", "1 次", "失败 1", "保守回退 0", "平均 5.2s", "最慢 5.2s",
-                      "最近任务", "audit · done", "XAUTUSDT", "rc=0"];
+                      "最近任务", "audit · done", "XAUTUSDT", "成功（rc=0）"];
+  // 状态卡不再重复版本/commit/数据根（侧栏已有）
+  if (health.indexOf("v26.12.12") !== -1 || health.indexOf("commit 0ee12d33") !== -1) {
+    console.error("status card should not repeat version/commit");
+    process.exit(1);
+  }
   // 卡片不再可点/不再自动滚动；最近任务只显示 job（不混审计 written）；fallback 有解释 tooltip
   if (health.indexOf("data-filter") !== -1) {
     console.error("health cards should not be clickable filters");
@@ -298,7 +304,8 @@ setTimeout(() => {
     process.exit(1);
   }
   const needBody = ["READ deepseek-flash", "5.2s", "TREND_DOWN / SHORT_LIMIT", "AUDIT TP", "+1.80R",
-                    "abc123def456", "READ error", "HTTP 504", "run r1", "HOLD", "px 3,685.58", "boom", "×2"];
+                    "abc123def456", "READ error", "HTTP 504", "run r1", "HOLD", "px 3,685.58", "boom", "×2",
+                    "Job evolve done", "被强制停止（rc=-9 · SIGKILL）"];
   for (const token of needBody) {
     if (body.indexOf(token) === -1) {
       console.error("log row missing: " + token + "\n" + body.slice(0, 1200));
@@ -1709,7 +1716,7 @@ global.fetch = (url) => {
   if (!okNow) return Promise.reject(new Error("connect ECONNREFUSED"));
   let data = {};
   if (u.indexOf("/api/health") !== -1) data = {
-    data_root: MODE === "backtest" ? "backtest" : "data", version: "v1",
+    data_root: MODE === "backtest" ? "backtest" : "data", version: "26.12.15", commit: "abcdef1234567890",
     pulse: { age_seconds: 7200, at: "2026-12-15T06:00:00+00:00" },
     daemon: { running: MODE === "live" },
   };
@@ -1735,14 +1742,14 @@ setTimeout(() => {
     if (connEvents.indexOf(true) === -1) p.push("onConn(true) not called on recovery");
     if (anchors[1].attributes["aria-current"] !== "page") p.push("nav aria-current missing on active link");
     if (anchors[0].attributes["aria-current"] != null) p.push("inactive nav should not have aria-current");
-    // 侧栏新：按数据根/loop 状态给出明确文案（不再笼统"最新决策"）
-    const fresh = elements["app-fresh"] || {};
-    const want = MODE === "backtest" ? "回测最新决策 2h 前"
-      : (MODE === "live" ? "live 运行中 · 最新决策 2h 前" : "最新决策 2h 前（loop 未运行）");
-    if ((fresh.textContent || "").indexOf(want) === -1) p.push("freshness label: " + (fresh.textContent || "") + " expected " + want);
+    // 侧栏：不再显示「最新决策 N 前」（freshness 归 Backtest/Decisions）；改为数据根 + 运行代码短 commit + 时区
+    if (elements["app-fresh"]) p.push("app-fresh should be removed from sidebar");
     const rootWant = MODE === "backtest" ? "backtest" : "data";
-    if ((fresh.title || "").indexOf("当前数据根 " + rootWant) === -1) p.push("freshness title root: " + (fresh.title || ""));
-    if ((fresh.title || "").indexOf(MODE === "live" ? "live loop 运行中" : "live loop 未运行") === -1) p.push("freshness title loop state: " + (fresh.title || ""));
+    if (((elements["app-env"] || {}).textContent || "") !== rootWant) p.push("sidebar data root: " + ((elements["app-env"] || {}).textContent || ""));
+    if (((elements["app-version"] || {}).textContent || "").indexOf("v26.12.15") === -1) p.push("sidebar version: " + ((elements["app-version"] || {}).textContent || ""));
+    const cm = elements["app-commit"] || {};
+    if (cm.textContent !== "abcdef12") p.push("sidebar commit short hash: " + cm.textContent);
+    if ((cm.title || "").indexOf("abcdef1234567890") === -1) p.push("sidebar commit title should carry full hash: " + (cm.title || ""));
     if (p.length) { console.error(p.join("; ")); process.exit(1); }
     console.log("ok");
   }, 80);
@@ -1754,7 +1761,7 @@ setTimeout(() => {
 @pytest.mark.parametrize("mode", ["backtest", "data", "live"])
 def test_app_connectivity_banner_and_reconnect(tmp_path, mode):
     """服务断连/重启：顶部 conn-banner 持续可见（自动重试中）+ 立即重试；恢复后隐藏、触发 onConn、nav aria-current；
-    侧栏新鲜度按数据根/loop 状态给明确文案（回测最新决策 / 最新决策（loop 未运行） / live 运行中）。"""
+    侧栏 = 数据根 + 运行代码短 commit（完整 hash/版本在 tooltip）+ 时区；不再显示「最新决策 N 前」。"""
     h = tmp_path / "app_conn_harness.js"
     h.write_text(APP_CONN_HARNESS, encoding="utf-8")
     proc = subprocess.run([NODE, str(h), str(APP_JS), mode], capture_output=True, text=True, timeout=30)
@@ -2965,6 +2972,8 @@ def test_run_template_evolution_modes_and_css():
     assert "不重读 read" in html and "不给 test 结果" in html
     logs_html = LOGS_HTML.read_text(encoding="utf-8")
     assert 'id="log-path"' in logs_html and "data/logs/app.jsonl" not in logs_html
+    base_html = Path(__file__).resolve().parents[2].joinpath("src", "dashboard", "templates", "base.html").read_text(encoding="utf-8")
+    assert 'id="app-commit"' in base_html and 'id="app-fresh"' not in base_html and 'id="app-env"' in base_html
     assert 'id="l-auto"' in logs_html and "自动刷新 10s" in logs_html and "默认关闭" in logs_html
     assert 'id="l-auto" checked' not in logs_html   # 自动刷新默认关闭
     perf_html = PERF_HTML.read_text(encoding="utf-8")

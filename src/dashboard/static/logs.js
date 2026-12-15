@@ -87,6 +87,17 @@
     return new Date(n).toISOString();
   }
   function levelBadge(l) { return badge(l || "info", LEVEL_CLS[l] || "neutral"); }
+  // 子进程 return code → 人话：0 成功；负数 = 被信号终止（-9 SIGKILL=Stop 强制停止；-15 SIGTERM=服务退出时终止；-2 SIGINT=Ctrl-C）
+  function rcTxt(rc) {
+    if (rc == null || rc === "") return "";
+    var n = Number(rc);
+    if (n === 0) return "成功（rc=0）";
+    if (n === -9) return "被强制停止（rc=-9 · SIGKILL）";
+    if (n === -15) return "被终止（rc=-15 · SIGTERM）";
+    if (n === -2) return "被中断（rc=-2 · SIGINT）";
+    if (n < 0) return "被信号 " + (-n) + " 终止（rc=" + n + "）";
+    return "失败（rc=" + n + "）";
+  }
 
   // ── readable message per (component, event) ──────────────
   function describe(r) {
@@ -195,7 +206,7 @@
       if (e === "start") return "Job " + kind + " started · " + what;
       if (e === "done") {
         return "Job " + kind + " done · " + what +
-          (r.returncode != null ? " · rc=" + esc(r.returncode) : "") +
+          (r.returncode != null ? " · " + rcTxt(r.returncode) : "") +
           (r.elapsed_ms != null ? " · " + fmtMs(r.elapsed_ms) : "");
       }
       return "Job " + kind + " · " + esc(e);
@@ -282,13 +293,11 @@
     var lvlNow = (getFilters() || {}).level || "";
     var cards = [];
 
-    // 1) 状态：服务版本/commit/数据根 + LIVE 运行状态
+    // 1) 状态：只看 LIVE 运行状态 + 服务启动/最近 live（版本/commit/数据根在侧栏，不重复）
     var liveVal = running.length ? "LIVE 运行中" + (live.dry_run ? " · dry-run" : "") : "LIVE 未运行";
-    var srvSub = srv.ts
-      ? "v" + esc(srv.version || "?") + " · commit " + esc(srv.commit || "?") +
-        (srv.data_root ? " · " + esc(srv.data_root) : "") + " · 启动 " + age(srv.ts)
-      : "无 server 启动记录";
+    var srvSub = srv.ts ? "服务启动 " + age(srv.ts) : "无 server 启动记录";
     if (liveLast.ts) srvSub += " · 最近 live " + esc(liveLast.event || "") + " " + age(liveLast.ts);
+    else srvSub += " · 无 live 记录";
     cards.push(card("status", "状态", liveVal, srvSub, running.length ? "ok" : (liveLast.ts ? "warn" : "")));
 
     // 2) 异常：error / warn 分开、各自可点（保留当前时间窗；再点取消）
@@ -314,7 +323,7 @@
     var jVal = jobLast.kind ? esc(jobLast.kind) + " · " + esc(jobLast.event) : "无任务";
     var jSub = jobLast.ts
       ? (jobLast.symbol ? esc(jobLast.symbol) + " · " : "") +
-        (jobLast.returncode != null ? "rc=" + esc(jobLast.returncode) + " · " : "") + age(jobLast.ts)
+        (jobLast.returncode != null ? rcTxt(jobLast.returncode) + " · " : "") + age(jobLast.ts)
       : "还没有 job 记录";
     cards.push(card("task", "最近任务", jVal, jSub,
       jobLast.returncode ? "err" : (jobLast.ts ? "ok" : ""),

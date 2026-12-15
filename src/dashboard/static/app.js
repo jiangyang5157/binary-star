@@ -50,31 +50,22 @@
     });
   }
 
-  /* ── Shell (sidebar env/version) ────────────────────── */
+  /* ── Shell (sidebar env/version/commit) ───────────────── */
+  // 侧栏只留：数据根、运行代码短 commit（完整 hash/版本在 tooltip）、时区；不再显示「最新决策 N 前」
+  // （数据新鲜度看 Backtest 概览 / Decisions 旧版本横幅；backtest 根的 14h 前容易被误读成故障）
   function renderShell(health) {
     var env = document.getElementById("app-env");
     if (env) env.textContent = (health && health.data_root) || "data";
     var version = document.getElementById("app-version");
     if (version) version.textContent = "v" + ((health && health.version) || "—");
-    var fresh = document.getElementById("app-fresh");
-    if (fresh) {
-      var pulse = (health && health.pulse) || {};
-      var running = !!(health && health.daemon && health.daemon.running);
-      var root = (health && health.data_root) || "data";
-      var isBacktest = root === "backtest";
-      var age = pulse.age_seconds != null ? duration(pulse.age_seconds) + " 前" : "";
-      var parts = [];
-      if (age) {
-        // 明确来源：backtest 根 = 回测/手动计算；data 根 = live loop 或 Run once（标注 loop 是否在跑）
-        parts.push(isBacktest ? "回测最新决策 " + age
-          : (running ? "live 运行中 · 最新决策 " + age : "最新决策 " + age + "（loop 未运行）"));
-      } else if (running) parts.push("live 运行中");
-      fresh.textContent = parts.join(" · ") || "—";
-      fresh.title = "当前数据根 " + root + " 的最新一条 decision" +
-        (pulse.at ? "（" + pulse.at + "）" : "") +
-        (running ? " · live loop 运行中" : " · live loop 未运行") +
-        "；来源不区分 Run once / 回测计算 / live loop";
-      fresh.style.color = running ? "var(--bull)" : "";
+    var commitEl = document.getElementById("app-commit");
+    if (commitEl) {
+      var commit = (health && health.commit) || "";
+      commitEl.textContent = commit ? commit.slice(0, 8) : "—";
+      commitEl.title = commit
+        ? "当前运行代码 commit " + commit + " · 版本 v" + ((health && health.version) || "—") +
+          "（重启服务后更新；完整 hash 即此）"
+        : "当前运行代码 commit（未知）";
     }
   }
 
