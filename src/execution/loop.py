@@ -141,7 +141,8 @@ class ExecutionLoop:
             sl=order.sl, tp=order.tp, kind=order.kind, qty=0.0,
             meta={"strategy_id": action.strategy_id,
                   "strategy_version": action.strategy_version,
-                  "run_id": (action.meta or {}).get("run_id")},
+                  "decision_key": (action.meta or {}).get("decision_key"),
+                  "decision_ts": (action.meta or {}).get("decision_ts")},
             placed_ms=now_ms,
         )
         self._event(order.entry, "enter", {
@@ -247,7 +248,8 @@ class ExecutionLoop:
             "symbol": self.symbol,
             "strategy_id": pos.meta.get("strategy_id"),
             "strategy_version": pos.meta.get("strategy_version"),
-            "run_id": pos.meta.get("run_id"),
+            "decision_key": pos.meta.get("decision_key"),
+            "decision_ts": pos.meta.get("decision_ts"),
             "direction": pos.direction,
             "entry": round(pos.entry, 8),
             "exit_price": round(res.exit_price, 8),
@@ -285,7 +287,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     load_dotenv()
     from src.infrastructure.binance.client import BinanceFuturesClient
     from src.pipeline.data import load_system_config
-    from src.pipeline.run import run as pipeline_run
+    from src.stages.run import decide_action
     from src.utils.symbol_utils import resolve_symbol
 
     parser = argparse.ArgumentParser(description="新执行循环（dry-run）")
@@ -304,8 +306,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     client = BinanceFuturesClient(network_config=(sys_cfg.get("network") or {}).get("binance"))
 
     def decide():
-        result = pipeline_run(args.symbol, names, data_root=args.data_root)
-        return result["chosen"]
+        action, _ = decide_action(symbol, names, sys_cfg)
+        return action
 
     loop = ExecutionLoop(symbol, decide, dry_run=True,
                          gate=ExecutionGate(interval_minutes=args.interval_minutes))

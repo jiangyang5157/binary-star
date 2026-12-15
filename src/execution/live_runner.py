@@ -3,7 +3,7 @@
 - dry_run=True（默认）：NullClient + 模拟成交，不碰交易所；
 - dry_run=False：构造 MarginOrderExecutor（cap/risk 注入）真实下单；
   新 loop 的 ExitPolicy 通过 GuardianExitAdapter 管理仓位。
-状态落盘：data/<SYMBOL>/loop_state.json
+运行态：data/<SYMBOL>/live/{loop_state.json,trades.jsonl}
 """
 from __future__ import annotations
 
@@ -52,26 +52,26 @@ class LiveRunner:
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
         self._price_client = None
+        self._last_decision: Optional[dict] = None
 
         self.loop = self._build_loop(decide_interval_minutes)
-        self.state_path = _storage_root() / self.symbol / "loop_state.json"
+        from src.store.paths import loop_state_path, trades_path
+        self.state_path = loop_state_path(self.symbol)
+        self.trades_path = trades_path(self.symbol)
 
     # ── construction ───────────────────────────────────────────────
     def _decide(self):
-        from src.pipeline.run import run
-        from src.strategies.base import Action
-        result = run(self.symbol, self.strategies, data_root=self.data_root)
-        chosen = result.get("chosen")
-        if chosen is not None:
-            chosen.meta["run_id"] = result.get("run_id")
-            return chosen
-        # 没有 chosen → 把各策略的 HOLD 原因合起来（日志/事件里能看到"为什么没下单"）
-        reasons = []
-        for a in result.get("actions") or []:
-            r = (getattr(a, "meta", None) or {}).get("reason")
-            if r:
-                reasons.append(f"{a.strategy_id}: {r}")
-        return Action.hold("arbitrate", " · ".join(reasons) or "no setup")
+        """跑一次 one-off（1→4）：写 feature/read/decision 产物，返回 chosen 或带原因的 hold。"""
+        from src.store import keys
+        from src.stages.run import decide_action
+        action, result = decide_action(self.symbol, self.strategies, self.sys_cfg)
+        if result.get("decision_key"):
+            ts = int(result.get("ts") or 0)
+            self._last_decision = {
+                "ts": ts, "key": result["decision_key"],
+                "file": f"decision/{keys.ts_name(ts)}_{result['decision_key']}.json",
+            }
+        return action
 
     def _build_loop(self, decide_interval_minutes: float) -> ExecutionLoop:
         loop = ExecutionLoop(
@@ -150,8 +150,8 @@ class LiveRunner:
         self._persist(last_price, running=False)
 
     def _log_trade(self, record: dict) -> None:
-        """把平仓交易追加到 data/<SYMBOL>/trades.jsonl（live 日志）。"""
-        path = _storage_root() / self.symbol / "trades.jsonl"
+        """把平仓交易追加到 data/<SYMBOL>/live/trades.jsonl（引用 decision_key）。"""
+        path = self.trades_path
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as f:
@@ -173,6 +173,7 @@ class LiveRunner:
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "error": error,
             "position": None,
+            "last_decision": self._last_decision,
             "events": [
                 {"tick": e.tick, "price": e.price, "event": e.event, "detail": e.detail}
                 for e in self.loop.events[-30:]

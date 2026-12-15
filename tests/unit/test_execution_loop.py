@@ -147,18 +147,13 @@ def test_pending_timeout_live_cancels_on_exchange():
 
 def test_live_decide_hold_carries_strategy_reasons(monkeypatch):
     """chosen=None 时返回带各策略原因的 HOLD action → 日志/事件里能看出为什么没下单。"""
-    import src.pipeline.run as runmod
+    import src.stages.run as runmod
     from src.execution.live_runner import LiveRunner
 
-    class _A:
-        def __init__(self, sid, reason):
-            self.strategy_id = sid
-            self.meta = {"reason": reason}
-
-    monkeypatch.setattr(runmod, "run", lambda *a, **k: {
-        "chosen": None, "run_id": "20261214_000000",
-        "actions": [_A("vp_trend", "order failed self-validation"),
-                    _A("vp_range", "macro not RANGE")]})
+    monkeypatch.setattr(runmod, "run_one", lambda *a, **k: {
+        "chosen": None, "decision_key": "abc123", "ts": 0,
+        "actions": [{"strategy_id": "vp_trend", "hold": True, "reason": "order failed self-validation"},
+                    {"strategy_id": "vp_range", "hold": True, "reason": "macro not RANGE"}]})
     r = LiveRunner("XAUTUSDT", ["vp_trend", "vp_range"], {"data": {"root": "data"}},
                    dry_run=True, data_root="data")
     a = r._decide()
