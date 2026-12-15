@@ -12,7 +12,7 @@
 mock/
 ├─ logs/app.jsonl                      # 统一日志（component=stage；level；run_id；symbol）
 ├─ XAUTUSDT/
-│  ├─ manifest.json                    # {schema, symbol, timeframes, anchor_ms, default_grid_step, created_at}
+│  ├─ manifest.json                    # {schema, symbol, timeframes, default_grid_step, created_at}
 │  ├─ history/
 │  │  ├─ 15m.jsonl  1h.jsonl           # 1 raw klines（append-only；已收 bar 不可变）
 │  │  └─ derived/{open_interest,long_short_ratio,funding_rate,liquidations}.jsonl   # raw derived
@@ -68,14 +68,14 @@ canon_hash(obj) = sha256( canonical JSON(obj) )[:12]      # 配置对象用
 - `decision`：`{key, stage, symbol, ts, read_key, feature_key, read_ref, feature_ref, strategies, decision_version, actions:[{strategy_id,strategy_version,hold,direction,order,reference_price,reason}], chosen:{…,order}|null, created_at}`
 - `audit`：`{key, stage, symbol, ts, decision_key, decision_ref, exit_policy_hash, audit_version, outcome:{filled,exit_reason,entry_price,exit_price,pnl_r,bars_to_fill,bars_held,mae_r,mfe_r}, forward:{start_ms,end_ms}, resolved:true, created_at}`
 - `patch`：`{run_id, stage, symbol, strategy, created_at, evolve_version, selection:{audit_keys, decision_keys, filter, versions}, split, baseline:{train,test}, candidates:[…], chosen, test_result, accepted, reason, patch:{config diff}, applied}`
-- `manifest`：`{schema, symbol, timeframes, anchor_ms, default_grid_step, created_at}`（anchor 冻结网格起点；**warmup 不存**，= 特征窗口填满；step 是默认网格，驱动可覆盖）
+- `manifest`：`{schema, symbol, timeframes, default_grid_step, created_at}`（**无 anchor / 无 warmup**：网格 = UTC epoch 对齐 + 窗口满；step 是默认网格，驱动可覆盖；timeframes 用于校验 config 没被改坏）
 - `live/loop_state.json`：当前 loop 状态（running/dry_run/position/last_decision/events）
 - `live/trades.jsonl`：真实成交/退出（`decision_key` 引用；**与 audit 的模拟结果可不同**——样例里 audit exit 3628.0/+2.04R，真实 exit 3627.9/+1.98R）
 - `logs/app.jsonl`：`{ts, level(info|warn|error), component(server|history|feature|read|decision|audit|patch|live), event, symbol?, run_id?, …}`；样例含 `history/start|done`、`read/call`、`audit/outcome`、`audit/pending`、`patch/start|done`、`live/enter|fill|exit`、`live/entry_timeout`(warn)、`read/error`(error)
 
 ## 语义要点
 
-- **网格**：`ts = anchor_ms + k·step·micro`，且**特征窗口已满**；`feature` 只要求窗口满 + 窗口内 derived 可用。
+- **网格**：`ts % (step·micro) == 0`（UTC epoch 对齐）+ **特征窗口已满**（history 覆盖窗口）+ derived 可用。回填只会**在更早处新增**合法 ts；已有 ts 的 feature（有界窗口）不变 → 老 read 复用；网格相位永不漂移，所以不需要 anchor。
 - **audit**：只有「有 order」的 decision 才有 audit；**resolved（tp/sl/no_fill）才落盘**；`hold` 不写；`open` 不写（按需派生）。**1（有 order 的）decision : 1 audit**，幂等（已存在即 skip）。
 - **live / backtest 统一**：decision 不写 `source`（同一 read+策略版本 = 同一 decision）；"真实成交" 在 `live/trades.jsonl`（引用 decision key）；"谁/何时跑的" 在 logs（`run_id`）+ `live/loop_state.json`。
 - **logs**：统一在根 `logs/app.jsonl`，component = stage；批量 run 用 `run_id` 串；面板按 level/symbol/component 过滤。
