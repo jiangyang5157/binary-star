@@ -1,0 +1,132 @@
+# 验证 / 校准计划（Validation & Calibration Plan）
+
+> 状态：**计划已落盘，全部「待开工」——等用户逐项发号令（如「开工 P0-1」）后再执行**。
+> 创建：2026-12-16 12:14 NZ · 适用：当前 backtest 根（BTCUSDT / XAUTUSDT，28 天 1409 ts，30m 网格）。
+> 相关：[evolution-design.md](evolution-design.md)「进化边界」、[backtest-sop.md](backtest-sop.md)、[operations.md](operations.md)。
+
+## 0. 为什么先暂停实盘、做这套验证
+
+1. **刷新后两个 symbol 都是负期望**（见 §1 快照）；XAUT 的 ACCEPTED 是「相对旧基线 −25.69R 少亏到 −5.94R」，不是赚钱；test 只有 3 笔 0 胜。
+2. **审计口径比执行口径乐观**（P0-1 已初步量化）：审计 `TAKER_FEE=0.0004` 在 `simulate_order` 里按每边 0.04% 扣（往返 0.08%）；执行层 `taker_fee_rate: 0.001` 已确认为**每边 0.1%（往返 0.2%）**；且审计未计 `sl_slippage_buffer`（live executor 对 SL 加 buffer）、funding、部分成交/排队。
+3. 策略平均止损仅 **0.68%（BTC）/ 0.32%（XAUT）** 价格 → 费用/滑点在 R 里占比极大；初步敏感性：按 0.001/边 + SL buffer，BTC −12.88R → **−44.18R**、XAUT −5.94R → **−18.66R**（0.0005/边 也分别 → −20.80R / −9.80R）。
+4. 样本/regime 单薄（28 天；BTC test +5.46R 与 train −17.87R 反差大）；仲裁目前 0 竞争（每 ts 最多 1 单，无 ≥2 单的 ts）。
+5. 因此：**先校准「尺子」+ 归因亏损来源 + 验证 read/feature 增量，再决定是否/如何进化、是否上 dry-run/小仓**；避免在乐观口径/噪声上继续调参或投入昂贵的上层重读。
+
+## 1. 当前快照（2026-12-16 12:14 NZ，已完成 XAUT 刷新后）
+
+**XAUTUSDT**（已 apply 并刷新）：`up_to_date=True`，`stale={strategy:0, read:0, distill:0}`，decisions 1409，audit 40/40 resolved；hash：`vp_trend=6cdd8b47b746`，`exit=4f4a79398e06`；override：`min_rr 1.3`、`structural_buffer_atr 2.0`、exit `breakeven 1.5 / trail.start 1.0 / trail.distance 1.5`。
+- `vp_trend`：39 orders / 22 fills（train 19 fills **−3.70R**；test 3 fills **−3.64R**；合计 **−7.34R**；胜 5/22 ≈ 23%；SL 20、TP 3）。
+- `vp_range`：1 fill +1.40R（train；test 0）→ **忽略级**（数据不足/验收退化）。
+- 合计：23 fills **−5.94R**（≈ −0.26R/笔；test 3 笔 0 胜）。
+
+**BTCUSDT**（未 apply，保持原样）：`up_to_date=True`，`stale=0`，audit 222/222；hash：`vp_trend=102f9534a178`，`exit=c19b59950c1b`。
+- `vp_trend`：219 orders / 123 fills（train 84 fills **−17.87R**；test 39 fills **+5.46R**；合计 −12.40R；胜 39/123 ≈ 32%；SL 102、TP 24）。
+- `vp_range`：3 fills −0.48R。
+- 合计：126 fills **−12.88R**（≈ −0.10R/笔；SL 102/126 = 81%）。
+
+**其它已确认**：
+- `taker_fee_rate: 0.001`（每边 0.1%）**正确**（用户确认）；审计 `TAKER_FEE=0.0004` 与之不一致（待 P0-1 定稿）。
+- 执行 `sl_slippage_buffer`：BTC 10.0 / XAUT 1.0（价格单位）；audit 未用。
+- 全为限价单（market entry = 0）；审计未计 funding/排队/部分成交。
+- 仲裁：BTC/XAUT 均 **0 个 ts 有 ≥2 单** → 仲裁规则当前无影响（离线仲裁对比暂不做）。
+- 旧数据：read/feature/decision/audit 内容寻址；改上层只会变「旧版本」，不删除；回滚注意见 §5。
+- 配置注释清理已完成，数据 key 全部未变（strategy/exit/distill/visual/prompt/system_version 均同）。
+- live 路径：`dry_run=True` 为默认（不碰交易所）；ops 明确「live 路径尚未在真实交易所验证过——先 dry-run 跑通，再切 live 并盯首单」。
+
+## 2. 待验证假设（按优先级）
+
+| # | 假设 | 验证项 |
+|---|---|---|
+| H1 | 审计成本/成交口径乐观，吃掉全部（甚至更多）边缘 | P0-1 |
+| H2 | 高 SL 率（81%/87%）+ 极窄止损（0.68%/0.32%）→ 多数亏损是「止损太紧被噪声扫」，不是读错方向 | P0-2 |
+| H3 | 28 天单段/regime 偏置；BTC test +5.46R 可能是偶然 | P0-2（多折/regime） |
+| H4 | LLM read 可能是噪声/无增量；feature 本身可能无稳定信号 | P0-3、P1-1 |
+| H5 | 策略逻辑/入场条件/参数过拟合（train 与 test 反向） | P0-2、更多数据（P4-1） |
+| H6 | dry-run/真实执行与回测差异（滑点、延迟、部分成交、funding） | P2-1、P3-1 |
+
+## 3. 分阶段计划（逐项开工；见 §6 工作方式）
+
+### Phase 0 — 只读 / 0 LLM（先做；不改数据、不改配置、不 bump 版本）
+
+- [ ] **P0-1 成本/口径校准与敏感性**（预计 1–2h）
+  - 输入：当前 decisions/audits（BTC/XAUT）、risk/SL buffer、费率口径（主口径 **0.001/边**；参考列 0.0004/0.0005/0.0006）；可选 funding 估算。
+  - 输出：每 symbol/配置：gross R、审计费用、按 0.001/边费用差、SL buffer 差、成本后 net R、avg/trade、胜率、expectancy、SL/TP 占比；按 fold 拆分；结论：是否存在成本后正期望配置；建议审计口径。
+  - 交付：只读脚本（如 `scripts/validate_costs.py`，写盘仅报告 md/控制台）+ 报告；**不改 config/code；若确认要改审计口径 → P0-4**。
+  - 通过/否决：无需通过与否；产出「口径定稿建议 + 成本后结论」。
+
+- [ ] **P0-2 Walk-forward / 多折 + 亏损归因：「读错方向 vs 止损太紧被扫」**（预计 2–3h）
+  - 多折：28 天切 3 个连续折（+ 可选 rolling/4 折）；逐折：fills、胜率、total R、avg R、成本后 R；重点看 BTC test +5.46R 是否只在某一折、XAUT −5.94R 是否各折一致。
+  - Regime 拆分：用 features/regime 标志或 read.macro（趋势/震荡/波动高低）分组；按方向（LONG/SHORT）、按策略拆分。
+  - **读错方向 vs 止损太紧**（核心）：
+    - 方向正确率：chosen 方向 vs 入场后 future return（如 next 4/8/16 根 macro/micro bar 的 MFE/MAE）；`read.macro` vs 实际 regime/走势；HOLD/无单是否错过行情。
+    - **止损太紧被扫**：SL 交易的 MFE 分布（SL 前最大有利偏移 ≥0.5R/≥1R 占比）；SL 后价格是否在剩余 forward 窗口内回到原 TP（「扫损后反弹」占比）；SL 距离/价格 vs ATR 与 MFE；breakeven/trailing 是否导致提前 SL；对比不同 risk 宽度（如把 SL 放宽到 1.5×/2× 的近似反事实，只读估算）。
+    - 输出：亏损来源占比与结论（哪一类主导）；候选改进方向（更宽 SL/更低频/更高 min_rr/exit 调整/换周期），**只给建议，不改配置**。
+  - 交付：只读脚本 + 报告（含分折/分 regime/方向/策略表 + 图形可选）。
+
+- [ ] **P0-3 特征/规则基线（可选，0 LLM）**（预计 2–3h）
+  - 用现有 features 的简单规则（如 EMA 排列/趋势强度、TREND/RANGE 标志、ATR）构造无 LLM-read 的基线策略（或直接规则），在相同 ts、相同成本口径下评估。
+  - 对比当前 LLM-read 决策：fills、胜率、gross/net R、成本后 R、方向正确率。
+  - 结论：① LLM read 相对规则基线是否有增量；② features 本身是否含可交易信号；③ 若规则≈或>LLM read，先修成本/策略，不急着优化 read。
+
+- [ ] **P0-4（条件项，需用户确认）审计口径定稿 & 重算**（0 LLM；若采纳）
+  - 定稿 TAKER_FEE（0.001/边）、SL slippage buffer、是否计 funding/TP/成交假设；改代码/常量 → **bump `AUDIT_VERSION`** → 重算 audit（0 LLM）；旧 audits 保留为旧版本；read/decision 不动。需用户明确确认后执行。
+
+### Phase 1 — 少量 LLM（预算先批；只读/shadow，不污染主产物）
+
+- [ ] **P1-1 read 稳定性 / 一致性与规则基线对照**（预计 ~$1–3，1–2h + 跑批）
+  - 抽 50–100 个 ts（覆盖 BTC/XAUT、趋势/震荡）；用相同 feature/prompt 重读（如 temp 0 或多次采样；**结果只存临时/shadow，不写主 read**）。
+  - 指标：macro/micro 一致率、fallback 率、与已存 read 的一致率、与 P0-3 规则基线方向一致率、耗时/成本。
+  - 通过/否决：若 read 不稳定或与规则基线无差异 → 不建议投入 read 优化；若稳定且有增量 → 可考虑 read/prompt A/B（P4-3）。
+
+### Phase 2 — 零真金实盘验证（dry-run，1–2 周）
+
+- [ ] **P2-1 live dry-run**（前置：P0-1/0-2/0-3 完成 + 口径定稿（P0-4 若需）+ 用户号令）
+  - 用当前配置/当前数据根或独立 dry-run 根，`dry_run=True` 跑 live loop（不碰交易所；每轮实时 read/decision/模拟成交）。
+  - 对照：实时 dry-run vs 回测同口径的 decisions/fills/no_fill/R、read 延迟与成本、loop 稳定性/重启恢复/日志健康、时间对齐（tz/ts）。
+  - 注意：dry-run 成交仍为模拟 → 不能证明真实滑点/费率/部分成交；只验证「实时链路/延迟/read 实时质量/模拟 vs 回测一致性」。
+  - 通过：链路稳定、无异常、与回测偏差在可解释范围。
+
+### Phase 3 — 极小仓真实（0 真金→真金；仅当门禁通过 + 用户明确同意）
+
+- [ ] **P3-1 tiny live**（最小 notional / 最小风险；关注首单与真实成交）
+  - 核对：真实 fee（0.001/边是否与实际账单一致）、SL 实际滑点 vs `sl_slippage_buffer`、限价成交/未成交、拒单/断线恢复、funding、延迟。
+  - 对照回测/dry-run，形成「真实执行 vs 回测」差异报告；不达标立即停。
+
+### Phase 4 — 上层实验 / 更多数据（有预算再做）
+
+- [ ] **P4-1 更多数据**（60–90 天、多 regime）→ 全量重读（~$5–10/次、数小时–1 天）→ 重新 walk-forward/多折 → 再进化；优先于调参。
+- [ ] **P4-2 策略代码 / `allowed_macro` / `enabled` 变体**（0 LLM，shadow 根；`strategy_hash` 自动变）。
+- [ ] **P4-3 distill / read 上层实验**（贵；shadow 根 + 子区间筛候选；`distill_version`/`read_key` 变；旧数据保留；需预算与方案确认）。
+- [ ] **P4-4 仲裁规则**（当前 0 重叠 → 暂不做；出现 ≥2 单/ts 后再离线对比）。
+- [ ] **P4-5 审计口径增强**（funding、真实成交/滑点模型、部分成交/排队；改代码需 bump `AUDIT_VERSION`）。
+
+## 4. 上线门禁（Pre-registered；建议草案，P2 后可按结果收紧）
+
+同时满足才可考虑小仓实盘（P3）：
+1. 数据：≥60–90 天、多 regime；walk-forward 至少 **2/3 折**成本后正期望（不是总 R 正、而是每折/多数折）。
+2. 成本口径：**真实费率（0.001/边确认）+ SL buffer + funding 估算**后仍正期望；avg R/trade > 0 且覆盖回撤。
+3. 样本：总 fills ≥30–50，test fills ≥10（不是 3 笔 0 胜）。
+4. 稳健性：结果对费用/滑点/单笔大亏不敏感；最大回撤/连续亏损在可承受范围；无「靠 1–2 笔大赢」。
+5. 实时：dry-run 稳定 + 与回测偏差可解释；P3 首单真实成交/费用/滑点在预期内。
+6. 流程：用户明确同意；有硬性风控（单笔风险/日亏/周亏上限、急停）；先最小仓位。
+
+未达门禁的默认动作：**不上实盘**；优先回到成本/交易结构/数据/策略逻辑，而不是继续调参或硬上。
+
+## 5. 数据 / 版本 / 回滚纪律
+
+- 旧产物不删：read/feature/decision/audit 内容寻址；实验用 shadow 根/临时副本；报告写 `docs/notes/` 或 `/tmp`，不写数据根。
+- 改配置值（策略/exit/distill/prompt/visual/model）→ key 自动变；改**代码行为**要手动 bump：`DISTILL_VERSION` / `READ_VERSION` / `DECISION_VERSION` / `AUDIT_VERSION`（`strategy.py` AST 自动 hash；`system_version` 仅展示，且 distill 原始字节特例）。
+- 改审计口径 → bump `AUDIT_VERSION` → 重算 audit（0 LLM）；reads/decisions 不动；旧 audits 保留。
+- 回滚注意：`latest decision` 按 `created_at` 取最新；升级后回滚配置时较新「旧版本」文件可能仍被当最新 → 需清理/恢复升级后的那批 decision/audit；旧文件不自动删。
+- 工作纪律：先只读/0 LLM；任何写盘/改版本/LLM 花费/实盘动作先经用户确认。
+
+## 6. 工作方式（怎么「一点一点来」）
+
+- 本文件为唯一清单；每项状态 `待开工 → 进行中 → 完成（附结论/报告）`，完成后更新本文件与 `docs/architecture.md`。
+- **一次只做一项**：你说「开工 P0-1」（或其它编号）→ 我只做该项 → 交付「脚本/命令 + 报告 + 结论 + 下一步建议」→ 停下来等你下一个号令。
+- **全部 ready 后等你号令**：当前全部 `待开工`、未执行任何验证脚本/未改口径/未动数据/未实盘。
+- 建议默认顺序：**P0-1 → P0-2 → P0-3 →（P0-4 若定稿口径）→ P1-1 → 视结果 P2-1 → P3-1**；P4 有预算再谈。
+- 待你确认的小问题（不阻塞 P0-1/0-2/0-3）：
+  1. 真实 Binance 费率是否就是 0.001/边（含/不含 BNB 折扣）？——你已确认 0.001 正确；P0-1 以它为**主口径**，并附 0.0005 参考列。
+  2. 最终审计口径是否计入 funding？（建议 P0-1 先给估算影响，再决定。）
+  3. P0-2 的「读错方向 vs 止损太紧」判定阈值（如 MFE≥0.5R/1R、SL 后回 TP 的窗口）按本文件默认，如有偏好可调。

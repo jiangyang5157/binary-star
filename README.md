@@ -54,6 +54,7 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - [`docs/operations.md`](docs/operations.md) — commands / runbook + config quick reference
 - [`docs/backtest-sop.md`](docs/backtest-sop.md) — backtest root workflow (first run, weekly top-up, evolution loop, cross-root import)
 - [`docs/evolution-design.md`](docs/evolution-design.md) — evolution v1 design (grid search + LLM proposal, train-only evidence, selection/version rules, report-first write-back)
+- [`docs/validation-plan.md`](docs/validation-plan.md) — **验证/校准计划（待开工）**: cost/audit calibration, walk-forward & loss attribution (读错方向 vs 止损被扫), feature/rule baseline, read stability, dry-run → tiny live gates
 - [`docs/strategy-lab-design.md`](docs/strategy-lab-design.md) — **future/backlog**: LLM-written strategies (multi-round proposals → parameterized templates/DSL → sandboxed code), validation discipline, review flow
 - [`docs/data-sop.md`](docs/data-sop.md) — storage data SOP (layers, keys, cost, backup, recovery)
 - [`docs/architecture.md`](docs/architecture.md) — architecture + work log + backlog
