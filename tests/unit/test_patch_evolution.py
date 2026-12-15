@@ -60,9 +60,10 @@ def tmp_project(tmp_path, monkeypatch):
     shutil.copytree(ROOT / "src" / "strategies", proj / "src" / "strategies")
     import src.execution.exit_policy as ep
     import src.pipeline.symbol_config as sc
+    import src.stages.common as common_mod
     import src.stages.patch as patch_mod
     import src.strategies.base as base
-    for mod in (base, ep, sc, patch_mod):
+    for mod in (base, ep, sc, common_mod, patch_mod):
         monkeypatch.setattr(mod, "resolve_project_root", lambda p=proj: str(p))
     return proj
 
@@ -511,7 +512,7 @@ def _other(cur, value, alt):
 
 def _craft_report(symbol, run_id, *, strategy=None, exit_policy=None, accepted=True,
                   strategy_hash_override=None, exit_hash_override=None):
-    cur = query.current_versions()
+    cur = query.current_versions(symbol=symbol)     # 策略版本按 symbol（global ⊕ 该 symbol 覆盖）
     exit_hash = keys.exit_policy_hash(symbol)
     strat_versions = dict(cur["strategies"])
     if strategy_hash_override is not None:
@@ -534,8 +535,6 @@ def _craft_report(symbol, run_id, *, strategy=None, exit_policy=None, accepted=T
 
 
 def test_apply_report_strategy_and_exit(mock_root, tmp_project):
-    import yaml
-
     old_strat_hash = keys.strategy_hash("vp_trend") if hasattr(keys, "strategy_hash") else None
     from src.strategies.base import strategy_hash
 
@@ -545,19 +544,30 @@ def test_apply_report_strategy_and_exit(mock_root, tmp_project):
     cur_buf = cur["structural_buffer_atr"]
     new_buf = _other(cur_buf, 1.25, 0.75)
 
-    # 只有策略参数：写 config/strategies/vp_trend/config.yaml（全局），保留注释
+    from src.strategies.base import load_strategy_config
+
+    # 只有策略参数：写该 symbol 的覆盖文件 config/strategies/vp_trend/symbols/XAUTUSDT.yaml（不改 global）
     _craft_report("XAUTUSDT", "ap1", strategy={"structural_buffer_atr": new_buf})
     applied = patch_stage.apply_patch_report("XAUTUSDT", "ap1", root=tmp_project)
-    assert applied["strategy"] == {"structural_buffer_atr": {"old": cur_buf, "new": new_buf}}
-    assert applied["exit"] == {} and applied["files"] == ["config/strategies/vp_trend/config.yaml"]
+    assert applied["strategy"] == {"structural_buffer_atr": {"old": cur_buf, "new": new_buf, "scope": "symbol:XAUTUSDT"}}
+    assert applied["exit"] == {} and applied["files"] == ["config/strategies/vp_trend/symbols/XAUTUSDT.yaml"]
     assert applied["skipped"] == {"strategy": [], "exit": []}
     assert applied["new_strategy_version"] != old_strat_hash
     assert applied["new_exit_policy_hash"] is None
-    assert applied["scope"] == {"strategy": "global", "exit": "symbol:XAUTUSDT"}
-    text = (tmp_project / "config" / "strategies" / "vp_trend" / "config.yaml").read_text(encoding="utf-8")
-    assert f"structural_buffer_atr: {new_buf}" in text and "# 止损放在结构位外侧多少个 ATR" in text
-    cfg = yaml.safe_load(text)
-    assert cfg["structural_buffer_atr"] == new_buf and cfg["min_rr"] == cur["min_rr"]
+    assert applied["scope"] == {"strategy": "symbol:XAUTUSDT", "exit": "symbol:XAUTUSDT"}
+    # 全局 config 完全没动
+    gtext = (tmp_project / "config" / "strategies" / "vp_trend" / "config.yaml").read_text(encoding="utf-8")
+    assert gtext == (ROOT / "config" / "strategies" / "vp_trend" / "config.yaml").read_text(encoding="utf-8")
+    # 覆盖文件：只含差异键；生效值仅 XAUT 变，BTC 不变（版本 hash 也不变）
+    otext = (tmp_project / "config" / "strategies" / "vp_trend" / "symbols" / "XAUTUSDT.yaml").read_text(encoding="utf-8")
+    assert f"structural_buffer_atr: {new_buf}" in otext and "仅 XAUTUSDT" in otext
+    assert load_strategy_config("vp_trend", "XAUTUSDT")["structural_buffer_atr"] == new_buf
+    assert load_strategy_config("vp_trend", "XAUTUSDT")["min_rr"] == cur["min_rr"]
+    assert load_strategy_config("vp_trend", "BTCUSDT")["structural_buffer_atr"] == cur_buf
+    assert strategy_hash("vp_trend") == old_strat_hash                     # global 默认版本不变
+    assert strategy_hash("vp_trend", "BTCUSDT") == old_strat_hash          # 无覆盖的 symbol 不变
+    assert strategy_hash("vp_trend", "XAUTUSDT") == applied["new_strategy_version"]
+    assert not (tmp_project / "config" / "strategies" / "vp_trend" / "symbols" / "BTCUSDT.yaml").exists()
     saved = artifacts.load_patch("XAUTUSDT", "ap1")
     assert saved["applied"]["strategy"]["structural_buffer_atr"]["old"] == cur_buf
     # 重复 apply 被拒
@@ -565,25 +575,28 @@ def test_apply_report_strategy_and_exit(mock_root, tmp_project):
         patch_stage.apply_patch_report("XAUTUSDT", "ap1", root=tmp_project)
     assert "已写回" in str(ei.value)
 
-    # 策略 + exit：exit 只写 config/symbols/XAUTUSDT.yaml（per-symbol），保留注释与其它键
+    # 策略 + exit：策略写覆盖文件（保留已有键/注释），exit 只写 config/symbols/XAUTUSDT.yaml
     cur_ts = _cur_vp_trend().get("target_source") or "macro"
     new_ts = "micro" if cur_ts != "micro" else "macro"
     _craft_report("XAUTUSDT", "ap2",
                   strategy={"target_source": new_ts},
                   exit_policy={"trail_distance_r": 2.0, "trail_start_r": 1.5})
     applied2 = patch_stage.apply_patch_report("XAUTUSDT", "ap2", root=tmp_project)
-    assert applied2["strategy"] == {"target_source": {"old": cur_ts, "new": new_ts}}
+    assert applied2["strategy"] == {"target_source": {"old": cur_ts, "new": new_ts, "scope": "symbol:XAUTUSDT"}}
     assert applied2["exit"]["trail_distance_r"] == {"old": 3.0, "new": 2.0, "scope": "symbol:XAUTUSDT"}
     assert applied2["exit"]["trail_start_r"] == {"old": 1.0, "new": 1.5, "scope": "symbol:XAUTUSDT"}
-    assert set(applied2["files"]) == {"config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml"}
+    assert set(applied2["files"]) == {"config/strategies/vp_trend/symbols/XAUTUSDT.yaml", "config/symbols/XAUTUSDT.yaml"}
     assert applied2["new_exit_policy_hash"] != old_exit_hash and applied2["new_exit_policy_hash"] == keys.exit_policy_hash("XAUTUSDT")
+    eff_cfg = load_strategy_config("vp_trend", "XAUTUSDT")
+    assert eff_cfg["target_source"] == new_ts and eff_cfg["structural_buffer_atr"] == new_buf  # 已有覆盖保留
     sym_text = (tmp_project / "config" / "symbols" / "XAUTUSDT.yaml").read_text(encoding="utf-8")
     assert "# 宽 trailing 优于默认" in sym_text and "breakeven_r: 1.5" in sym_text  # 未改的键保留
     eff = effective_exit_values(tmp_project, "XAUTUSDT")
     assert eff["trail_distance_r"] == 2.0 and eff["trail_start_r"] == 1.5 and eff["breakeven_r"] == 1.5
-    # 只影响 XAUT：BTC 的 symbol 文件没动
+    # 只影响 XAUT：BTC 的 symbol 文件 / 全局配置都没动
     btc = (tmp_project / "config" / "symbols" / "BTCUSDT.yaml").read_text(encoding="utf-8")
     assert btc == (ROOT / "config" / "symbols" / "BTCUSDT.yaml").read_text(encoding="utf-8")
+    assert strategy_hash("vp_trend", "BTCUSDT") == old_strat_hash
 
     # 只有 exit 覆盖（strategy 空）→ 也能写回（修复旧 applied 不能只写 exit 的问题）
     _craft_report("XAUTUSDT", "ap3", strategy={}, exit_policy={"breakeven_r": 1.2})
@@ -634,6 +647,90 @@ def test_apply_report_guards(mock_root, tmp_project):
     assert strategy_hash("vp_trend") == strategy_hash("vp_trend")
 
 
+def test_symbol_strategy_override_config_and_versions(mock_root, tmp_project):
+    """per-symbol 策略覆盖：生效值 = global ⊕ symbols/<SYM>.yaml；无覆盖的 symbol / global 版本不变。"""
+    from src.dashboard.api import pipeline_api
+    from src.strategies.base import load_strategy, load_strategy_config, strategy_hash
+
+    cur = _cur_vp_trend()
+    cur_rr = cur["min_rr"]
+    cur_allow = cur.get("allow_market", True)
+    new_rr = 0.85 if abs(float(cur_rr) - 0.85) > 1e-9 else 0.95
+    new_allow = not cur_allow
+    base_hash = strategy_hash("vp_trend")
+    # 无覆盖：两个 symbol 与 global 版本一致（旧数据不失效）
+    assert base_hash == strategy_hash("vp_trend", "BTCUSDT") == strategy_hash("vp_trend", "XAUTUSDT")
+
+    ov_path = tmp_project / "config" / "strategies" / "vp_trend" / "symbols" / "XAUTUSDT.yaml"
+    ov_path.parent.mkdir(parents=True, exist_ok=True)
+    ov_path.write_text(f"min_rr: {new_rr}\nallow_market: {'true' if new_allow else 'false'}\n", encoding="utf-8")
+
+    # global / 其它 symbol 不变；XAUT 生效（只覆盖两个键，其余继承 global）
+    assert load_strategy_config("vp_trend")["min_rr"] == cur_rr
+    assert load_strategy_config("vp_trend", "BTCUSDT")["min_rr"] == cur_rr
+    cfg_x = load_strategy_config("vp_trend", "XAUTUSDT")
+    assert cfg_x["min_rr"] == new_rr and cfg_x["allow_market"] is new_allow
+    assert cfg_x["structural_buffer_atr"] == cur["structural_buffer_atr"]
+    xhash = strategy_hash("vp_trend", "XAUTUSDT")
+    assert xhash != base_hash and strategy_hash("vp_trend", "BTCUSDT") == base_hash
+    assert load_strategy("vp_trend", "XAUTUSDT").version == xhash
+    assert load_strategy("vp_trend", "BTCUSDT").version == base_hash
+    assert load_strategy("vp_trend").version == base_hash
+    assert keys.strategy_versions(["vp_trend"], "XAUTUSDT") == {"vp_trend": xhash}
+    assert keys.strategy_versions(["vp_trend"], "BTCUSDT") == {"vp_trend": base_hash}
+    assert keys.strategy_versions(["vp_trend"]) == {"vp_trend": base_hash}
+    # 当前版本/新鲜度按 symbol 取（以后 XAUT 改参数只让 XAUT decision 变旧；BTC 不受影响）
+    assert query.current_versions(symbol="XAUTUSDT")["strategies"]["vp_trend"] == xhash
+    assert query.current_versions(symbol="BTCUSDT")["strategies"]["vp_trend"] == base_hash
+    # current_config：来源 / 覆盖 / 作用域
+    cc = pipeline_api._current_config("vp_trend", "XAUTUSDT")
+    assert cc["params"]["min_rr"] == new_rr and cc["params_global"]["min_rr"] == cur_rr
+    assert cc["params_override"] == {"min_rr": new_rr, "allow_market": new_allow}
+    assert cc["param_sources"]["min_rr"] == "symbol" and cc["param_sources"]["allow_market"] == "symbol"
+    assert cc["param_sources"]["structural_buffer_atr"] == "global"
+    assert cc["scope"] == {"strategy": "symbol:XAUTUSDT", "exit": "symbol:XAUTUSDT"}
+    assert cc["affected_symbols"] == ["XAUTUSDT"]
+    assert cc["strategy_version"] == xhash and cc["global_strategy_version"] == base_hash
+    cb = pipeline_api._current_config("vp_trend", "BTCUSDT")
+    assert cb["params"]["min_rr"] == cur_rr and cb["param_sources"]["min_rr"] == "global"
+    assert cb["params_override"] == {} and cb["strategy_version"] == base_hash
+
+
+def test_symbol_strategy_enabled_override(mock_root, tmp_project):
+    """per-symbol enabled 覆盖：可在某 symbol 单独关掉某策略（默认策略列表 / 当前版本 / 进化都会按 symbol 过滤）。"""
+    from src.stages import common as stage_common
+    from src.strategies.base import load_strategy, strategy_hash
+
+    assert stage_common.default_strategies() == ["vp_range", "vp_trend"]
+    ov = tmp_project / "config" / "strategies" / "vp_range" / "symbols" / "XAUTUSDT.yaml"
+    ov.parent.mkdir(parents=True, exist_ok=True)
+    ov.write_text("enabled: false\n", encoding="utf-8")
+
+    assert stage_common.default_strategies() == ["vp_range", "vp_trend"]     # global 不变
+    assert stage_common.default_strategies("XAUTUSDT") == ["vp_trend"]
+    assert stage_common.default_strategies("BTCUSDT") == ["vp_range", "vp_trend"]
+    assert stage_common.parse_strategies(None, "XAUTUSDT") == ["vp_trend"]
+    assert set(query.current_versions(symbol="XAUTUSDT")["strategies"]) == {"vp_trend"}
+    assert set(query.current_versions(symbol="BTCUSDT")["strategies"]) == {"vp_trend", "vp_range"}
+    assert load_strategy("vp_range", "BTCUSDT").version == strategy_hash("vp_range", "BTCUSDT")
+    with pytest.raises(ValueError) as ei:
+        load_strategy("vp_range", "XAUTUSDT")
+    assert "禁用" in str(ei.value) and "XAUTUSDT" in str(ei.value)
+
+    # 目标策略被该 symbol 禁用 → 不能对它做进化（明确报错，不当作 0 样本）
+    ov2 = tmp_project / "config" / "strategies" / "vp_trend" / "symbols" / "XAUTUSDT.yaml"
+    ov2.parent.mkdir(parents=True, exist_ok=True)
+    ov2.write_text("enabled: false\n", encoding="utf-8")
+    # 两个策略都被 XAUT 禁用 → 该 symbol 没有启用策略（不回退到默认两个；BTC 仍两个）
+    assert stage_common.default_strategies("XAUTUSDT") == []
+    assert stage_common.default_strategies("BTCUSDT") == ["vp_range", "vp_trend"]
+    assert query.current_versions(symbol="XAUTUSDT")["strategies"] == {}
+    with pytest.raises(ValueError) as ei2:
+        patch_stage.patch_selection("XAUTUSDT", strategy_name="vp_trend",
+                                    grid={"structural_buffer_atr": [1.0]}, log=False)
+    assert "已被禁用" in str(ei2.value)
+
+
 def test_apply_endpoint(mock_root, tmp_project):
     c = TestClient(app)
     cur = _cur_vp_trend()
@@ -650,17 +747,23 @@ def test_apply_endpoint(mock_root, tmp_project):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["ok"] is True and body["run_id"] == "ep1"
+    from src.strategies.base import load_strategy_config, strategy_hash
+
     applied = body["applied"]
-    assert applied["strategy"]["structural_buffer_atr"] == {"old": cur_buf, "new": new_buf}
+    assert applied["strategy"]["structural_buffer_atr"] == {"old": cur_buf, "new": new_buf, "scope": "symbol:XAUTUSDT"}
     assert applied["skipped"]["strategy"] == ["min_rr"]
     assert applied["exit"]["trail_distance_r"]["new"] == 2.0
-    # 写回后建议步骤：策略是全局 → 本 symbol 全量刷新；另一个 symbol 刷新已有范围（避免误花 LLM）
-    assert applied["affected_symbols"] == ["BTCUSDT", "XAUTUSDT"]
-    steps = {s["symbol"]: s for s in applied["next_steps"]}
-    assert steps["XAUTUSDT"]["action"] == "refresh_full"
-    assert steps["BTCUSDT"]["action"] == "refresh_existing"
-    assert steps["BTCUSDT"]["count"] == 6 and steps["BTCUSDT"]["from"] and steps["BTCUSDT"]["to"]
+    assert applied["files"] == ["config/strategies/vp_trend/symbols/XAUTUSDT.yaml", "config/symbols/XAUTUSDT.yaml"]
+    # 写回只影响当前 symbol（strategy/exit 都是 symbol 覆盖）：下一步只刷 XAUTUSDT；BTC 不刷新
+    assert applied["affected_symbols"] == ["XAUTUSDT"]
+    steps = applied["next_steps"]
+    assert len(steps) == 1 and steps[0]["symbol"] == "XAUTUSDT" and steps[0]["action"] == "refresh_full"
+    assert all(s["symbol"] != "BTCUSDT" for s in steps)
     assert applied["existing_range"]["count"] == 10
+    # 生效配置：XAUT 变；BTC 与 global 不变
+    assert load_strategy_config("vp_trend", "XAUTUSDT")["structural_buffer_atr"] == new_buf
+    assert load_strategy_config("vp_trend", "BTCUSDT")["structural_buffer_atr"] == cur_buf
+    assert strategy_hash("vp_trend") == strategy_hash("vp_trend", "BTCUSDT") == applied["global_strategy_version"] if "global_strategy_version" in applied else True
     # 报告回填 applied（含 next_steps / skipped）；写回后 config_match 变 False（配置已变），且未漂移
     saved = c.get("/api/patches/XAUTUSDT").json()["patches"]
     rep = next(p for p in saved if p["run_id"] == "ep1")

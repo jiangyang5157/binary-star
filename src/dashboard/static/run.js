@@ -1011,8 +1011,10 @@
     var chosen = (p && p.chosen) || {};
     var ovS = chosen.strategy || {}, ovE = chosen.exit || {};
     var files = [];
-    var stratFile = "config/strategies/" + ((p && p.strategy) || "") + "/config.yaml";
-    var symFile = "config/symbols/" + ((p && p.symbol) || patchSym()) + ".yaml";
+    var sym = (p && p.symbol) || patchSym();
+    // 策略参数 = 该 symbol 的覆盖文件（symbols/<SYM>.yaml）；exit = config/symbols/<SYM>.yaml
+    var stratFile = "config/strategies/" + ((p && p.strategy) || "") + "/symbols/" + sym + ".yaml";
+    var symFile = "config/symbols/" + sym + ".yaml";
     if (Object.keys(ovS).length) files.push(stratFile);
     if (Object.keys(ovE).length) files.push(symFile);
     if (!files.length) files.push(stratFile);
@@ -1266,9 +1268,9 @@
     } else if (accepted) {
       var canApply = !(cm && cm.ok === false);
       html += '<div class="bt-notices"><div class="notice ok">→ 建议采纳（未写回配置）：读报告后点「应用采纳（写回配置）」或手动改 config；' +
-        "写回会改 config/strategies/" + esc(p.strategy || "") + "/config.yaml（策略参数，全局生效，影响 " +
-        esc((jAffected || []).join("、") || "所有使用该策略的 symbol") + "）及（有 exit 覆盖时）config/symbols/" +
-        esc(p.symbol || patchSym() || "<SYM>") + ".yaml（仅该 symbol）；写回后按报告里「下一步」刷新（策略变 → 计算+审计；只 exit 变 → 只审计）。</div></div>";
+        "写回会改 config/strategies/" + esc(p.strategy || "") + "/symbols/" + esc(p.symbol || patchSym() || "<SYM>") +
+        ".yaml（策略参数覆盖，仅该 symbol；global 默认不改）及（有 exit 覆盖时）config/symbols/" +
+        esc(p.symbol || patchSym() || "<SYM>") + ".yaml（仅该 symbol）；其它 symbol 不受影响；写回后按报告里「下一步」刷新（策略变 → 本 symbol 计算+审计；只 exit 变 → 只审计）。</div></div>";
       if (canApply) {
         html += '<div class="row wrap" style="margin-top:8px;gap:8px"><button class="btn primary" id="j-apply-btn">应用采纳（写回配置）</button>' +
           '<span class="small muted">写回会改配置；写回后需刷新（计算 + 审计）</span></div>';
@@ -1431,14 +1433,14 @@
       "应用采纳（写回配置）？", "",
       "run " + (p.run_id || "") + " · " + (p.strategy || "—") + (p.symbol ? " / " + p.symbol : ""),
       "选定覆盖：" + (ovBits.length ? ovBits.join(" · ") : "（无覆盖）"),
-      "作用域：策略参数 = 全局" + (aff.length ? "（会影响 " + aff.join("、") + " 的 " + (p.strategy || "") + "）" : "") +
+      "作用域：策略参数 = 仅 " + (p.symbol || patchSym()) + " 的 symbol 覆盖（global 默认不改；其它 symbol 不受影响）" +
         "；exit = 仅 " + (p.symbol || patchSym()) + "（独立覆盖）",
       "将写回文件：",
     ];
     files.forEach(function (f) { lines.push("  · " + f); });
     if (skipBits.length) lines.push("将跳过（已等于当前生效值）：" + skipBits.join("、"));
     if (p.fragile) lines.push("⚠ 样本脆弱（train/test 成交偏少）——写回后建议多观察，可回滚配置。");
-    lines.push("", "写回后：本 symbol 刷新（策略变 → 计算+审计；只 exit 变 → 只审计）；其他受影响 symbol 用「刷新已有范围」（read 复用，0 LLM）。", "写回会改配置；建议先核对上述影响面。继续？");
+    lines.push("", "写回后：只影响本 symbol（策略变 → 本 symbol 计算+审计；只 exit 变 → 只审计）；其它 symbol 不变。", "写回会改该 symbol 的覆盖文件；建议先核对上述内容。继续？");
     if (!window.confirm(lines.join("\n"))) return;
     setJobMsg("写回中…");
     var sym = p.symbol || patchSym();
@@ -1629,9 +1631,13 @@
     // 当前生效配置（策略参数 = 全局；exit = 仅本 symbol）：解决「哪些是 global / 哪些是 symbol」与「当前配置是什么」
     var cc = (jSelectionData && jSelectionData.current_config) || jCurrentConfig;
     if (cc && cc.params) {
+      var psrc = cc.param_sources || {};
       var pchips = Object.keys(cc.params).map(function (k) {
         var doc = (cc.param_docs || {})[k] ? ' title="' + esc(cc.param_docs[k]) + '"' : "";
-        return '<span class="cfg-chip"' + doc + '><span class="k">' + esc(k) + '</span> <span class="v">' + esc(String(cc.params[k])) + "</span></span>";
+        var tag = psrc[k] === "symbol"
+          ? ' <span class="scope-tag symbol" title="来自 config/strategies/' + esc(cc.strategy || "") + "/symbols/" + esc(patchSym()) + '.yaml（该 symbol 覆盖）">覆盖</span>'
+          : ' <span class="scope-tag" title="来自 config/strategies/' + esc(cc.strategy || "") + '/config.yaml（全局默认）">global</span>';
+        return '<span class="cfg-chip"' + doc + '><span class="k">' + esc(k) + '</span> <span class="v">' + esc(String(cc.params[k])) + "</span>" + tag + "</span>";
       }).join("");
       var exEff = (cc.exit || {}).effective || {};
       var exDocs = (cc.exit || {}).docs || {};
@@ -1639,9 +1645,8 @@
         var doc = exDocs[k] ? ' title="' + esc(exDocs[k]) + '"' : "";
         return '<span class="cfg-chip"' + doc + '><span class="k">' + esc(k) + '</span> <span class="v">' + esc(String(exEff[k] == null ? "—" : exEff[k])) + "</span></span>";
       }).join("");
-      var aff = cc.affected_symbols || jAffected || [];
-      html += '<div class="cfg-scope"><span class="scope-tag global">全局</span> <span>' + esc(cc.strategy || "") + " 参数</span>" +
-        (aff.length ? '<span class="muted">（影响 ' + esc(aff.join("、")) + "）</span>" : "") + "</div>" +
+      html += '<div class="cfg-scope"><span class="scope-tag symbol">仅 ' + esc(patchSym()) + '</span> <span>' + esc(cc.strategy || "") + " 生效参数</span>" +
+        '<span class="muted">（global 默认 ⊕ 本 symbol 覆盖；apply 只写本 symbol，其它 symbol 不变）</span></div>' +
         '<div class="cfg-chips">' + pchips + "</div>" +
         '<div class="cfg-scope"><span class="scope-tag symbol">仅 ' + esc(patchSym()) + '</span> <span>exit 生效值</span>' +
         '<span class="muted" title="' + esc((cc.exit || {}).exit_policy_hash || "") + '">hash ' + esc(String((cc.exit || {}).exit_policy_hash || "").slice(0, 8)) + "</span></div>" +

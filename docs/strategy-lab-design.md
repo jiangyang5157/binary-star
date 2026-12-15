@@ -21,7 +21,7 @@
 | 评估器 | `src/stages/patch.py::_eval`：cached read+feature+raw → 重算 action → 仲裁 → 模拟 → summary；train/test 切分；`min_fills`/`min_fills_test`/`margin`；`fragile` | Lab 候选评估直接复用（ctx 只加载一次；145 ts ≈ 45s，之后每候选 1–2s） |
 | LLM 调用 | `src/pipeline/evolution.py::propose()`：1 次文本、JSON、解析失败重试 1 次；`advice/<run_id>.json` 存 prompt/响应/校验/hash | 生成循环的每次调用复用同一套记录与重试 |
 | 约束/校验 | 参数白名单 `config/strategies/*/schema.yaml`、`config/exit_policy_schema.yaml`；`validate_manual_grid`/`validate_proposal` | 阶段 1/2 的 spec/代码校验沿用"白名单是安全边界"原则 |
-| 报告/UI/作业 | 报告-first + `应用采纳`（策略全局 + per-symbol exit）；`/api/jobs/run` 子进程 + Stop；`--no-reload`；`advice/` 原始记录 | Lab 报告/审阅/审批沿用同一交互；生成循环作为可 Stop 的后台 job |
+| 报告/UI/作业 | 报告-first + `应用采纳`（per-symbol 策略覆盖 + per-symbol exit；global 默认不改）；`/api/jobs/run` 子进程 + Stop；`--no-reload`；`advice/` 原始记录 | Lab 报告/审阅/审批沿用同一交互；生成循环作为可 Stop 的后台 job |
 | 数据 | `backtest/` 真实数据根；cached read 是唯一贵产物；已有 3 天 BTC 样本（145 决策 / 27 单） | 阶段 2 前需先扩样本（见 §2） |
 
 ## 2. 数据与验证纪律（跨阶段，最重要）

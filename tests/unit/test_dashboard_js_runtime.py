@@ -1186,8 +1186,12 @@ const sel = {
 };
 const thresholds = { min_fills: 5, min_fills_test: 2, margin: 1.0 };
 const currentConfig = {
-  strategy: "vp_trend", strategy_version: "sv1", scope: { strategy: "global", exit: "symbol:XAUTUSDT" },
-  params: { min_rr: 1.2, structural_buffer_atr: 0.75, target_source: "macro" },
+  strategy: "vp_trend", strategy_version: "sv1", global_strategy_version: "svg0",
+  scope: { strategy: "symbol:XAUTUSDT", exit: "symbol:XAUTUSDT" },
+  params: { min_rr: 1.0, structural_buffer_atr: 1.25, target_source: "micro" },
+  params_global: { min_rr: 1.2, structural_buffer_atr: 0.75, target_source: "macro" },
+  params_override: { min_rr: 1.0, structural_buffer_atr: 1.25, target_source: "micro" },
+  param_sources: { min_rr: "symbol", structural_buffer_atr: "symbol", target_source: "symbol" },
   param_docs: { min_rr: "盈亏比下限", structural_buffer_atr: "结构位外侧 ATR 缓冲", target_source: "TP 来源" },
   other: { enabled: true },
   exit: {
@@ -1196,22 +1200,20 @@ const currentConfig = {
     exit_policy_hash: "016b9f2cdeadbeef",
     docs: { breakeven_r: "保本 R", trail_start_r: "追踪起点", trail_distance_r: "追踪距离" },
   },
-  affected_symbols: ["BTCUSDT", "XAUTUSDT"],
+  affected_symbols: ["XAUTUSDT"],
 };
 const appliedOk = {
-  strategy: { structural_buffer_atr: { old: 0.75, new: 1.5 } },
+  strategy: { structural_buffer_atr: { old: 0.75, new: 1.5, scope: "symbol:XAUTUSDT" } },
   exit: { trail_distance_r: { old: 1.0, new: 2.0 } },
   skipped: { strategy: ["min_rr"], exit: [] },
-  files: ["config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml"],
+  files: ["config/strategies/vp_trend/symbols/XAUTUSDT.yaml", "config/symbols/XAUTUSDT.yaml"],
   new_strategy_version: "sv2abc",
   new_exit_policy_hash: "hash1234deadbeef",
   applied_at: "2026-12-15T13:05:00+00:00",
-  scope: { strategy: "global", exit: "symbol:XAUTUSDT" },
-  affected_symbols: ["BTCUSDT", "XAUTUSDT"],
+  scope: { strategy: "symbol:XAUTUSDT", exit: "symbol:XAUTUSDT" },
+  affected_symbols: ["XAUTUSDT"],
   next_steps: [
     { symbol: "XAUTUSDT", action: "refresh_full", label: "全量 计算（read 复用；只有未读 ts 会调 LLM）→ 审计" },
-    { symbol: "BTCUSDT", action: "refresh_existing", from: "2026-12-14T01:00:00+00:00", to: "2026-12-14T10:00:00+00:00", count: 6,
-      label: "刷新已有 6 个 decisions（2026-12-14T01:00:00+00:00 → 2026-12-14T10:00:00+00:00；read 复用，0 LLM）→ 审计" },
   ],
 };
 function oldGridReport() {
@@ -1351,7 +1353,8 @@ setTimeout(() => {
    "48 usable decisions", "18 orders", "17 已审计（8 已结算）",
    "train 33 / test 15", "已审计已结算 train 5 / test 3", "门槛 ≥5 / ≥2", "exit_policy 016b9f2c",
    "1 个 usable order 尚无当前 exit 的 audit",
-   "当前生效配置", "全局", "仅 XAUTUSDT", "exit 生效值", "min_rr", "target_source", "trail_distance_r"].forEach((t) => {
+   "当前生效配置", "仅 XAUTUSDT", "生效参数", "global 默认 ⊕ 本 symbol 覆盖", "exit 生效值",
+   "覆盖", "global", "min_rr", "target_source", "trail_distance_r"].forEach((t) => {
     if (selHtml.indexOf(t) === -1) problems.push("selection missing: " + t);
   });
   if (selHtml.indexOf("样本偏少") !== -1) problems.push("unexpected sample warning (5/3 vs 5/2)");
@@ -1523,15 +1526,15 @@ setTimeout(() => {
   if (applyCalls.some((c) => c.method !== "POST")) problems.push("apply did not use POST");
   const confirmMsg = confirmMsgs[confirmMsgs.length - 1] || "";
   ["structural_buffer_atr → 1.5", "trail_distance_r → 2",
-   "config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml", "样本脆弱",
-   "作用域：策略参数 = 全局", "会影响 BTCUSDT、XAUTUSDT", "exit = 仅 XAUTUSDT"].forEach((t) => {
+   "config/strategies/vp_trend/symbols/XAUTUSDT.yaml", "config/symbols/XAUTUSDT.yaml", "样本脆弱",
+   "作用域：策略参数 = 仅 XAUTUSDT 的 symbol 覆盖", "global 默认不改", "exit = 仅 XAUTUSDT"].forEach((t) => {
     if (confirmMsg.indexOf(t) === -1) problems.push("apply confirm missing: " + t);
   });
   const report = reportHtml();
-  ["已写回配置", "0.75 → 1.5", "config/strategies/vp_trend/config.yaml",
+  ["已写回配置", "0.75 → 1.5", "config/strategies/vp_trend/symbols/XAUTUSDT.yaml",
    "config/symbols/XAUTUSDT.yaml", "sv2abc", "下一步：",
    "全量 计算（read 复用；只有未读 ts 会调 LLM）→ 审计",
-   "刷新已有 6 个 decisions", "影响 symbol BTCUSDT、XAUTUSDT",
+   "影响 symbol XAUTUSDT",
    "跳过（已等于当前生效值）min_rr", "已写回"].forEach((t) => {
     if (report.indexOf(t) === -1) problems.push("applied report missing: " + t);
   });
@@ -2204,14 +2207,17 @@ const sel = { decisions: 10, orders: 4, audits: 4, closed: 4, orders_unresolved:
   min_fills: 5, min_fills_test: 2, margin: 1.0, exit_policy_hash: "currenthash12",
   existing_range: { count: 10, from: "2026-12-14T01:00:00+00:00", to: "2026-12-14T10:00:00+00:00", span_days: 0.38 } };
 const currentConfig = { strategy: "vp_trend", strategy_version: "curver2222222",
-  scope: { strategy: "global", exit: "symbol:BTCUSDT" },
-  params: { min_rr: 1.0, structural_buffer_atr: 1.25, target_source: "micro" },
+  scope: { strategy: "symbol:BTCUSDT", exit: "symbol:BTCUSDT" },
+  params: { min_rr: 1.1, structural_buffer_atr: 1.25, target_source: "micro" },
+  params_global: { min_rr: 1.0, structural_buffer_atr: 1.25, target_source: "micro" },
+  params_override: { min_rr: 1.1 },
+  param_sources: { min_rr: "symbol", structural_buffer_atr: "global", target_source: "global" },
   param_docs: { min_rr: "盈亏比下限", structural_buffer_atr: "结构位缓冲", target_source: "TP 来源" },
   other: { enabled: true, allowed_macro: ["TREND_UP", "TREND_DOWN"] },
   exit: { effective: { breakeven_r: 1.0, trail_start_r: 0.5, trail_distance_r: 1.0, partial_tp: [] },
     overrides: { trail: { start_r: 0.5 } }, exit_policy_hash: "currenthash12",
     docs: { breakeven_r: "保本 R", trail_start_r: "追踪起点", trail_distance_r: "追踪距离" } },
-  affected_symbols: ["BTCUSDT", "XAUTUSDT"] };
+  affected_symbols: ["BTCUSDT"] };
 const baseSum = { orders: 6, fills: 6, closed: 6, wins: 3, win_rate: 0.5, avg_r: 0.2, total_r: 1.2 };
 function cand(i, source, strategy) {
   return { source: source, strategy: strategy, exit: {},
@@ -2257,10 +2263,11 @@ const driftReport = (() => {
   r.config_match = { ok: true, strategy_match: true, exit_match: true,
     recorded_strategy_version: "curver2222222", current_strategy_version: "curver2222222",
     recorded_exit_hash: "currenthash12", current_exit_hash: "currenthash12", applied_drift: true };
-  r.applied = { strategy: { min_rr: { old: 1.2, new: 1.0 } }, exit: {}, skipped: { strategy: [], exit: [] },
-    files: ["config/strategies/vp_trend/config.yaml"], new_strategy_version: "appliedver111",
+  r.applied = { strategy: { min_rr: { old: 1.2, new: 1.0, scope: "symbol:BTCUSDT" } }, exit: {},
+    skipped: { strategy: [], exit: [] },
+    files: ["config/strategies/vp_trend/symbols/BTCUSDT.yaml"], new_strategy_version: "appliedver111",
     new_exit_policy_hash: "currenthash12", applied_at: "2026-12-15T07:00:00+00:00", apply_mode: "ui",
-    scope: { strategy: "global", exit: "symbol:BTCUSDT" } };
+    scope: { strategy: "symbol:BTCUSDT", exit: "symbol:BTCUSDT" } };
   return r;
 })();
 const legacyReport = { run_id: "r_legacy", symbol: "BTCUSDT", strategy: "vp_trend", created_at: "2026-12-14T18:00:00+00:00",
@@ -2312,7 +2319,8 @@ setTimeout(() => {
   const p = [];
   // ① 选择集：当前生效配置 chips（全局 vs 仅 BTC）+ 已有范围提示
   const selH = sh();
-  ["当前生效配置", "全局", "仅 BTCUSDT", "exit 生效值", "min_rr", "target_source", "trail_start_r", "该根已有"].forEach((t) => {
+  ["当前生效配置", "仅 BTCUSDT", "生效参数", "global 默认 ⊕ 本 symbol 覆盖", "exit 生效值",
+   "覆盖", "global", "min_rr", "target_source", "trail_start_r", "该根已有"].forEach((t) => {
     if (selH.indexOf(t) === -1) p.push("selection missing: " + t);
   });
   // ② 报告：配置已变 → 不能写回；apply 按钮停用

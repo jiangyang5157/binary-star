@@ -102,28 +102,36 @@ def grid_ts(symbol: str, cfg: Optional[dict] = None, step: Optional[int] = None,
     return out
 
 
-def default_strategies() -> List[str]:
-    """config/strategies/*/config.yaml 中 enabled 的策略（排序；空则回退默认两个）。"""
+def default_strategies(symbol: Optional[str] = None) -> List[str]:
+    """enabled 的策略（排序；空则回退默认两个）。
+
+    ``symbol`` 给出时按该 symbol 的生效配置（global ⊕ ``config/strategies/<name>/symbols/<SYMBOL>.yaml``）判断 ——
+    所以可在某个 symbol 上单独关掉某策略（``enabled: false``）；不给 symbol → 只看 global 默认。
+    """
     from src.strategies.base import load_strategy_config
 
     root = Path(resolve_project_root()) / "config" / "strategies"
     out: List[str] = []
+    found = 0
     if root.is_dir():
         for d in sorted(root.iterdir()):
             if not (d / "config.yaml").is_file():
                 continue
+            found += 1
             try:
-                c = load_strategy_config(d.name)
+                c = load_strategy_config(d.name, symbol)
             except Exception:
                 continue
             if c.get("enabled", True) is not False:
                 out.append(d.name)
-    return out or ["vp_trend", "vp_range"]
+    if found == 0:          # 空仓库 / 没装策略 → 回退默认两个
+        return ["vp_trend", "vp_range"]
+    return out              # 有配置但全被该 symbol 禁用 → []（调用方会报"未启用策略"，不会静默回退）
 
 
-def parse_strategies(value) -> List[str]:
+def parse_strategies(value, symbol: Optional[str] = None) -> List[str]:
     if not value:
-        return default_strategies()
+        return default_strategies(symbol)
     if isinstance(value, (list, tuple)):
         return [str(x).strip() for x in value if str(x).strip()]
     return [n.strip() for n in str(value).split(",") if n.strip()]

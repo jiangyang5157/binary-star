@@ -508,7 +508,7 @@ def format_evidence(ev: dict) -> str:
     ei = ev.get("exit_info") or {}
     lines: List[str] = []
     lines += ["## 样本与范围（你只能看到 train 证据）",
-              f"- symbol: {ev.get('symbol')} · 目标策略: {ev.get('strategy')}（策略参数全局生效；exit 参数为该 symbol 的 per-symbol 合并值）",
+              f"- symbol: {ev.get('symbol')} · 目标策略: {ev.get('strategy')}（策略参数为本 symbol 生效值 = global 默认 ⊕ 该 symbol 覆盖；exit 为该 symbol 的合并值）",
               f"- 范围: {rng_txt} · 切分: 时间序 train 70% / test 30%",
               f"- 该根已有 {c.get('total_latest', 0)} decisions；范围内 {c.get('range_decisions', 0)}；可用 {c.get('usable', 0)}"
               f"（旧版本跳过 {c.get('skipped_stale', 0)}；窗口/产物不足跳过 {c.get('skipped_window', 0)}）",
@@ -609,17 +609,21 @@ def _param_schema_text(schema: Dict[str, dict], current: Dict[str, Any], *, titl
 
 
 def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
+                 symbol: Optional[str] = None,
                  manual_grid: Optional[dict] = None, manual_exit_grid: Optional[dict] = None,
                  include_grid: bool = False, other_versions: Optional[dict] = None) -> Tuple[str, dict]:
     """拼最终 prompt（模板 + 评估协议 + 源码/配置/参数域 + 证据 + 输出提醒）。
 
+    ``symbol`` 给出时：策略配置展示/对比的是**该 symbol 的生效值**（global 默认 ⊕ symbols/<SYM>.yaml 覆盖）。
     返回 ``(prompt, meta)``；``meta = {prompt_hash, evidence_hash, prompt_chars}``。
     """
+    from src.strategies.base import load_strategy_config
+
     template = _read_text(PROMPT_PATH)
     s_schema = load_param_schema(strategy_name)
     e_schema = load_exit_schema()
-    cfg_raw = _read_text(f"config/strategies/{strategy_name}/config.yaml")
-    cur_strategy = _load_yaml(f"config/strategies/{strategy_name}/config.yaml")
+    cur_strategy = load_strategy_config(strategy_name, symbol)
+    cfg_raw = yaml.safe_dump(cur_strategy, sort_keys=False, allow_unicode=True, default_flow_style=False).strip()
     th = ev.get("thresholds") or {}
     c = ev.get("counts") or {}
     eff = exit_info.get("effective") or {}
@@ -636,7 +640,8 @@ def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
               ""]
 
     parts += ["# 可调参数白名单 / 域（超出或未知会被拒绝）",
-              "策略参数（全局生效；`enabled` / `allowed_macro` 不在白名单）："]
+              f"策略参数（本 symbol 生效值 = 全局默认 ⊕ config/strategies/{strategy_name}/symbols/{ev.get('symbol')}.yaml 覆盖；"
+              "采纳只写该 symbol 覆盖、不改 global 默认；`enabled` / `allowed_macro` 不在白名单）："]
     parts += _param_schema_text(s_schema, cur_strategy, title=f"config/strategies/{strategy_name}/schema.yaml")
     parts += ["exit 参数（只影响当前 symbol 的 per-symbol 合并值；`partial_tp` 不在白名单）："]
     parts += _param_schema_text(e_schema, eff, title="config/exit_policy_schema.yaml")
@@ -645,11 +650,11 @@ def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
               f"- trail_start_r={eff.get('trail_start_r')}（{exit_info.get('sources', {}).get('trail_start_r')}）",
               f"- trail_distance_r={eff.get('trail_distance_r')}（{exit_info.get('sources', {}).get('trail_distance_r')}）",
               f"- partial_tp={eff.get('partial_tp')} · exit_policy_hash={str(exit_info.get('hash') or '')[:12]}",
-              f"- 改 exit 会写到 config/symbols/{ev.get('symbol')}.yaml 的 exit_policy（仅该 symbol）；策略参数写到 config/strategies/{strategy_name}/config.yaml（全局）",
+              f"- 采纳写回：exit → config/symbols/{ev.get('symbol')}.yaml 的 exit_policy；策略参数 → config/strategies/{strategy_name}/symbols/{ev.get('symbol')}.yaml；**都仅影响该 symbol**（global 默认不改）",
               ""]
 
     parts += ["# 策略与执行逻辑（源码，只读参考）",
-              f"## config/strategies/{strategy_name}/config.yaml（当前全局配置）", "```yaml", cfg_raw.strip(), "```",
+              f"## 策略生效配置（当前 global 默认 ⊕ {ev.get('symbol')} 覆盖）", "```yaml", cfg_raw.strip(), "```",
               f"## src/strategies/{strategy_name}/strategy.py", "```python", _read_text(f"src/strategies/{strategy_name}/strategy.py").strip(), "```",
               "## src/pipeline/arbitrate.py（多策略仲裁：丢 HOLD → RR 降序取一）", "```python", _read_text("src/pipeline/arbitrate.py").strip(), "```",
               "## src/stages/simulate.py（限价成交窗口 / SL 优先 / 模拟）", "```python", _read_text("src/stages/simulate.py").strip(), "```",
@@ -661,7 +666,9 @@ def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
         for name, ver in sorted(others.items()):
             if name == strategy_name:
                 continue
-            parts += [f"### {name}（version {ver}）", "```yaml", _read_text(f"config/strategies/{name}/config.yaml").strip(), "```"]
+            _oc = yaml.safe_dump(load_strategy_config(name, symbol), sort_keys=False,
+                                 allow_unicode=True, default_flow_style=False).strip()
+            parts += [f"### {name}（version {ver}；本 symbol 生效配置）", "```yaml", _oc, "```"]
     parts.append("")
 
     parts += ["# 证据（train-only）", format_evidence(ev)]

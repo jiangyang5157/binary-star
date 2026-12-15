@@ -56,13 +56,13 @@ def decision_key_for(symbol: str, ts: int, names: List[str], cfg: Optional[dict]
         return None
     _, _, _, fkey = info
     rkey = read_key_for(fkey, cfg)["key"]
-    return keys.decision_key(rkey, keys.strategy_versions(names))
+    return keys.decision_key(rkey, keys.strategy_versions(names, symbol))
 
 
 def existing_decision(symbol: str, ts: int, names: Optional[List[str]] = None,
                       cfg: Optional[dict] = None) -> Optional[dict]:
     cfg = cfg or load_system_config()
-    names = names or common.default_strategies()
+    names = names or common.default_strategies(symbol)
     dkey = decision_key_for(symbol, ts, names, cfg)
     if dkey is None:
         return None
@@ -74,7 +74,7 @@ def build_decision(symbol: str, ts: int, strategies: Optional[List[str]] = None,
     """确保 read 存在 → 策略评估 → 仲裁 → decision 产物（已存在直接复用）。"""
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
-    names = common.parse_strategies(strategies or common.default_strategies())
+    names = common.parse_strategies(strategies or common.default_strategies(symbol))
     dkey = decision_key_for(symbol, ts, names, cfg)
     if dkey is None:
         return None
@@ -86,7 +86,7 @@ def build_decision(symbol: str, ts: int, strategies: Optional[List[str]] = None,
         return None
     fkey = read_art["feature_key"]
     rkey = read_art["key"]
-    dkey = keys.decision_key(rkey, keys.strategy_versions(names))
+    dkey = keys.decision_key(rkey, keys.strategy_versions(names, symbol))
     rec = artifacts.load_artifact("decision", symbol, ts, dkey, cfg)
     if rec is not None:
         return rec
@@ -103,7 +103,7 @@ def build_decision(symbol: str, ts: int, strategies: Optional[List[str]] = None,
     read = market_read_from_artifact(read_art)
     ctx = MarketContext(symbol=symbol, raw=raw, features=pack, read=read)
     actions = []
-    for strategy in load_strategies(names):
+    for strategy in load_strategies(names, symbol):
         action = strategy.evaluate(ctx)
         action.strategy_version = getattr(strategy, "version", "")
         actions.append(action)
@@ -113,7 +113,7 @@ def build_decision(symbol: str, ts: int, strategies: Optional[List[str]] = None,
         "read_key": rkey, "feature_key": fkey,
         "read_ref": f"read/{keys.ts_name(ts)}_{rkey}.json",
         "feature_ref": f"feature/{keys.ts_name(ts)}_{fkey}.json",
-        "strategies": keys.strategy_versions(names),
+        "strategies": keys.strategy_versions(names, symbol),
         "decision_version": keys.DECISION_VERSION,
         "actions": [_action_dict(a) for a in actions],
         "chosen": _chosen_dict(chosen),
@@ -128,7 +128,7 @@ def run(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = None,
         run_id: Optional[str] = None) -> dict:
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
-    names = common.parse_strategies(strategies or common.default_strategies())
+    names = common.parse_strategies(strategies or common.default_strategies(symbol))
     t0 = time.monotonic()
     run_id = run_id or keys.ts_name(int(time.time() * 1000)).replace("T", "_").replace("Z", "")
     if log:
@@ -167,7 +167,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parser.parse_args(argv)
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
-    names = common.parse_strategies(args.strategies or common.default_strategies())
+    names = common.parse_strategies(args.strategies or common.default_strategies(symbol))
     if args.all or args.ts_from or args.ts_to:
         lo = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
         hi = common.parse_ts(args.ts_to, cfg) if args.ts_to else None

@@ -96,11 +96,11 @@ def exit_policy_hash(symbol: Optional[str] = None) -> str:
     return canon_hash(asdict(load_exit_policy(symbol=symbol)))
 
 
-def strategy_versions(names: Iterable[str]) -> Dict[str, str]:
-    """{策略名: strategy_hash}（AST + 解析后配置）。"""
+def strategy_versions(names: Iterable[str], symbol: Optional[str] = None) -> Dict[str, str]:
+    """{策略名: strategy_hash}（AST + 生效配置：全局 ⊕ 该 symbol 覆盖）。"""
     from src.strategies.base import strategy_hash
 
-    return {name: strategy_hash(name) for name in names}
+    return {name: strategy_hash(name, symbol) for name in names}
 
 
 def model_of(sys_cfg: Optional[dict] = None) -> str:

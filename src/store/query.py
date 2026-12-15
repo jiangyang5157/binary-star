@@ -74,21 +74,21 @@ def decision_rows(symbol: str, cfg: Optional[dict] = None) -> List[dict]:
     return rows
 
 
-def _current_versions(cfg: Optional[dict] = None) -> dict:
+def _current_versions(cfg: Optional[dict] = None, symbol: Optional[str] = None) -> dict:
     cfg = cfg or load_system_config()
     from src.stages.common import default_strategies
 
     return {
-        "strategies": keys.strategy_versions(default_strategies()),
+        "strategies": keys.strategy_versions(default_strategies(symbol), symbol),
         "read": {"model": keys.model_of(cfg), "prompt_hash": keys.prompt_hash(),
                  "visual_hash": keys.visual_hash(), "read_version": keys.READ_VERSION},
         "distill_version": keys.distill_version(),
     }
 
 
-def current_versions(cfg: Optional[dict] = None) -> dict:
-    """当前版本集合（策略 versions / read 版本 / distill / decision）。"""
-    cur = _current_versions(cfg)
+def current_versions(cfg: Optional[dict] = None, symbol: Optional[str] = None) -> dict:
+    """当前版本集合（策略 versions（全局 ⊕ 该 symbol 覆盖）/ read 版本 / distill / decision）。"""
+    cur = _current_versions(cfg, symbol)
     cur["decision_version"] = keys.DECISION_VERSION
     return cur
 
@@ -112,7 +112,7 @@ def dataset_status(symbol: str, cfg: Optional[dict] = None) -> dict:
     cfg = cfg or load_system_config()
     sym = _resolve(symbol, cfg)
     rows = decision_rows(sym, cfg)
-    cur = _current_versions(cfg)
+    cur = _current_versions(cfg, sym)
     stale_strategy = stale_read = stale_distill = 0
     stale_ts: List[int] = []
     for r in rows:
@@ -253,7 +253,7 @@ def selection_health(symbol: str, cfg: Optional[dict] = None,
     """
     cfg = cfg or load_system_config()
     sym = _resolve(symbol, cfg)
-    cur = current_versions(cfg)
+    cur = current_versions(cfg, sym)
     all_rows = decision_rows(sym, cfg)
     rows = all_rows
     if ts_from is not None:
@@ -311,9 +311,9 @@ def decision_detail(key: str, cfg: Optional[dict] = None) -> Optional[dict]:
 
     micro_iv = ((cfg.get("data") or {}).get("timeframes") or {}).get("micro", {}).get("interval", "15m")
     micro_ms = interval_ms(micro_iv)
-    cur = _current_versions(cfg)
     for raw_sym in all_symbols():
         sym = _resolve(raw_sym, cfg)
+        cur = _current_versions(cfg, sym)     # 策略版本按 symbol（global ⊕ symbol override）
         for d in artifacts.list_artifacts("decision", sym, cfg):
             if d.get("key") != key:
                 continue

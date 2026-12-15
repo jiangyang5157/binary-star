@@ -119,7 +119,23 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
 
 > 每次补完 / 采纳后都重复 5–6：这正是「持续自进化」的闭环：
 > **补数据 → 刷新（已有范围 0 LLM；补新 ts 才看全量/LLM）→ 进化 → 若采纳 → 按报告下一步刷新 → 下一轮**。
-> 写回后报告会按影响面给「下一步」：当前 symbol 全量 计算+审计；其它受影响 symbol **刷新已有范围**（避免误花 LLM）；只 exit 变 → 只审计。
+> 写回后报告会按影响面给「下一步」：**只影响当前 symbol**（策略与 exit 都是 per-symbol 覆盖）→ 策略变 = 当前 symbol 全量 计算（read 复用，0 LLM）+ 审计；只 exit 变 → 只审计。global 默认不改、其它 symbol 不变。
+>
+> **配置作用域（per-symbol 覆盖）**：策略参数默认在 `config/strategies/<name>/config.yaml`（**global 默认**，新 symbol 用）＋ `config/strategies/<name>/symbols/<SYMBOL>.yaml`（**该 symbol 覆盖**，只写差异键）；生效值 = global ⊕ 覆盖（chips 里每项标 `global` / `覆盖`）。也可在该覆盖文件写 `enabled: false` **单独关掉某 symbol 的某策略**（默认策略列表/当前版本/进化都按 symbol 过滤；apply 不写 `enabled`/`allowed_macro`，需手动改）。**「应用采纳」永远只写该 symbol 的覆盖文件**（不改 global、不影响其它 symbol）；`Strategy` 版本 hash 也按 symbol 生效值算：**没有覆盖的 symbol 版本与旧版完全一致**（现有 read/decision/audit 不失效），只有加了/改了覆盖的 symbol 变旧 → 它的 decision/audit 0 LLM 重算。
+
+### 大窗口回填（28~29 天，约 $5 LLM）
+
+> 目的：把样本从 3 天扩到 ~29 天，再按 symbol 进化。**read 是唯一花钱步骤**（约 $0.002/次），之后策略/exit 实验全部 0 LLM。
+
+- **数据上限**：OI / 多空比交易所只保留 ~30 天（30 天整会被 API 拒，实测 29.5 天可用 → 代码取 29.4 天）；决策点还要 14 天 macro 预热 → raw 需 **43 天**。`history` 现在会自动补齐派生：缺前段（向前回填 raw 时）或缺最新段（新 ts）都会补拉，并按合并后的派生算版本（现有 read 里只有最新几条会因派生补齐而变化 → 重读）。
+- **做法（dashboard，一个 symbol 一个 symbol 做）**：
+  1. 重启 dashboard 加载新代码：`python3 -m src.dashboard.server --port 8091 --data-root backtest --no-reload`（`--no-reload` 避免热重载打断长任务）。
+  2. Run 页 Backtest 窗口：Symbol=`XAUTUSDT`，**From=`2026-11-16T00:00:00Z`**、**To=`2026-12-15T08:00:00Z`**（约 29 天）；先点 **「拉 raw」**（会自动向前补 klines 到 ~11-02 + 补派生到 ~11-15；~10 秒）。
+  3. 拉 raw 完成后自动/手动 **「预检」**，确认：`合法决策点 ≈ 1409`、`read 新建 ≈ 1361 · 复用 48`（BTC 为 `新建 ≈ 1269 · 复用 140`）、无「混入采样率」警告。
+  4. 点 **「计算（read + decision）」**（XAUT ≈ 3.3h，BTC ≈ 3.1h；可在页面看进度；期间不要重启/改 `.py`）→ 完成后点 **「审计」**（0 LLM）。
+  5. 换 `BTCUSDT` 重复 2–4。
+- **成本/时间**：两 symbol 合计新 read ≈ **2630 次** ≈ **$5.3**；串行 ~6.5h（或第二个 symbol 等第一个完再跑）；磁盘 ~60–80MB。现有 read 中 XAUT 48 / BTC 140 复用；XAUT 最新 9 条、BTC 最新 7 条因派生补齐到最新会重读（~$0.03，更准）。现有 XAUT 旧 9 条在全量 decision/audit 后自动变当前版本（0 LLM）。
+- 之后：每 symbol 各自进化（train 70% / test 30% ≈ 986 / 423 decisions；预计 BTC test 成交 ~20–25、XAUT ~25–30），ACCEPTED 写回 = 各自 symbol override。
 
 ## 4. 进化（Evolution）要点
 
@@ -128,7 +144,7 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
 **两种模式**（同一个确定性评估器；0 重读 read）：
 - **网格搜索**（`mode=grid`，0 LLM）：**你自己填**策略/exit 网格（**无默认网格**：网格编辑器初始为空，至少填一个参数；空网格运行会被校验拦下）→ 枚举候选 → train 选优 → test 验收。
 - **LLM 复盘提议**（`mode=llm`，`patch --llm-propose`，**1 次文本 LLM**）：把
-  `目标策略/仲裁/模拟/exit 源码 + 参数域 + 当前配置（含 per-symbol exit 合并值与来源）+ train 区间逐笔/聚合 + 最近 patch 摘要`
+  `目标策略/仲裁/模拟/exit 源码 + 参数域 + 当前生效配置（策略 = global ⊕ 本 symbol 覆盖；exit = 本 symbol 合并值；含来源）+ train 区间逐笔/聚合 + 最近 patch 摘要`
   交给 LLM（**不给 test 结果**）→ 它输出 `diagnosis + grid/exit_grid + grid_notes（+ 可选 candidates）` → 白名单/域/规模校验 →
   交同一个评估器。LLM 只出假设，**不参与判定、不直接写 config**。`grid` 为空（"样本不足/不建议调参"）不算失败：报告保留诊断、
   候选为空、不改配置。冒烟：1 天 XAUT 的 prompt ≈ 35K 字符（≈10K tokens），1 次调用；评估 6–10 个候选 ≈ 秒级。
@@ -151,12 +167,12 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
   基线 vs 候选（train/test）+ 候选排名（来源：网格/LLM 网格/LLM 候选；chosen 高亮；样本不足）+ 下一步；LLM 模式另有
   诊断 / 提议网格（`带入网格`）/ 被拒提议。
 - **写回要你确认**：`ACCEPTED` 的报告上点「应用采纳（写回配置）」（=`POST /api/patches/{symbol}/{run_id}/apply`）。
-  写回内容：策略覆盖 → `config/strategies/<name>/config.yaml`（**全局**）；exit 覆盖 → `config/symbols/<SYM>.yaml` 的
-  `exit_policy`（**仅该 symbol**；行级 patch 保注释；不动 `execution.yaml` 全局默认）。写后回读校验；报告记录
+  写回内容：策略覆盖 → `config/strategies/<name>/symbols/<SYM>.yaml`（**仅该 symbol**；行级 patch 保注释；**不改** `config/strategies/<name>/config.yaml` 全局默认）；exit 覆盖 → `config/symbols/<SYM>.yaml` 的
+  `exit_policy`（**仅该 symbol**；不动 `execution.yaml` 全局默认）。写后回读校验（策略按合并后的生效值校验，失败回滚）；报告记录
   `applied`（old→new、文件、新策略版本、新 exit hash）。apply 前校验报告 accepted/未写回 + 当前策略版本与 exit hash 与评估时一致
   （不一致 → 409，重跑评估）；mock 数据根拒绝写回（样例）。
 - `REJECTED` = 放弃：不点即可、不改任何配置（历史保留）。回滚：`git checkout config/` 或按 `applied` 的 old 值改回。
-- 采纳后：策略/exit hash 变 → **全量 计算（0 LLM）→ 审计 → 再进化**（exit hash 变只影响该 symbol 的 audit；策略变影响该策略所有 symbol）。
+- 采纳后：**只有当前 symbol 的版本变** → 策略变：该 symbol **全量 计算（0 LLM）→ 审计 → 再进化**；只 exit 变：只审计。其它 symbol 不受影响（global 默认未改）；若想让所有 symbol 都用新值，手动改 `config/strategies/<name>/config.yaml` 或分别 apply。
 - 命令行等价：`patch SYMBOL --strategy vp_trend --all --llm-propose`（提议+评估，只出报告）；
   `--eval-grid`（对照手填网格）；`--min-fills/--min-fills-test`；`--apply`（脚本用；跑完立即写回，含 exit）；
   失败信息看 `ERROR:`（exit 2）。
@@ -218,7 +234,7 @@ cp -n data/XAUTUSDT/read/*.json backtest/XAUTUSDT/read/
 - **报告提示「已写回后被手动修改」**：`applied.new_strategy_version` / `new_exit_policy_hash` 与当前配置不一致（如写回后又手改了 `min_rr`）→ 当前跑的是
   手改后的配置；刷新数据后以当前配置为基线重新进化即可。
 - **报告出现「旧版报告：无选择集/版本元数据」**：那是旧格式报告（如 1 天样本时期），样本提示按当时样本计算（如 `chosen train 7 / test 0`）；不要拿它和当前选择集对比。
-- **「应用采纳」确认框里的「将跳过」「作用域」「影响 symbol」**：策略参数=全局（列出会受影响的 symbol）；exit=仅当前 symbol；等于当前生效值的键不会写入（跳过）。
+- **「应用采纳」确认框里的「将跳过」「作用域」「影响 symbol」**：策略参数=仅当前 symbol 的 symbol 覆盖（global 默认不改，其它 symbol 不受影响）；exit=仅当前 symbol；等于当前生效值的键不会写入（跳过）。生效值 = global 默认 ⊕ 本 symbol 覆盖（chips 标 `global` / `覆盖`）。
 - **进化结果一直是 `REJECTED`**：先看 `选择`（样本量/旧版本跳过）与「样本脆弱」提示；再看是否 train 最优=基线（网格里没有更好）
   或 train 好 test 差（过拟合）。1 天样本属正常；攒样本、扩 From/To、放宽网格或换策略再试。
 - **LLM 提议一直失败/被拒**：看报告 `被拒提议` 与 `advice/<run_id>.json`（原始响应/校验）；常见：未知参数名、值超域、
@@ -243,7 +259,7 @@ python3 -m src.stages.patch XAUT --strategy vp_trend --from <t0> --to <t1>   # �
 python3 -m src.stages.patch XAUT --strategy vp_trend --all --llm-propose      # LLM 复盘提议 + 本地核对（1 次文本 LLM）
 python3 -m src.stages.patch XAUT --strategy vp_trend --all --llm-propose --grid '<json>' --eval-grid  # LLM + 手填网格对照
 python3 -m src.stages.patch XAUT --strategy vp_trend --all --min-fills 5 --min-fills-test 2
-python3 -m src.stages.patch XAUT --strategy vp_trend --all --apply           # 脚本用：被采纳时立即写回（策略 + per-symbol exit）
+python3 -m src.stages.patch XAUT --strategy vp_trend --all --apply           # 脚本用：被采纳时立即写回（per-symbol 策略覆盖 + per-symbol exit）
 # 单决定点：run / audit 支持 --ts；audit 支持 --decision-key k1,k2
 ```
 
@@ -259,7 +275,7 @@ GET  /api/audits/status?symbol=                                            # 覆
 POST /api/jobs/run?kind=evolve&symbol=&strategy=&ts_from=&ts_to=&mode=grid|llm
      &min_fills=&min_fills_test=&include_grid=1&grid=&exit_grid=   # 进化（只出报告；不传 apply）
 GET  /api/patches/{symbol}?ts_from=&ts_to=                      # 进化历史 + selection 预览（当前版本过滤/跳过/门槛）
-POST /api/patches/{symbol}/{run_id}/apply                       # 应用采纳（写回策略 config + per-symbol exit）
+POST /api/patches/{symbol}/{run_id}/apply                       # 应用采纳（写回该 symbol 策略覆盖 + per-symbol exit；不改 global）
 ```
 
 > `apply` 只由「应用采纳」触发（读完报告后）；`mock` 数据根拒绝写回。`/api/patches` 返回的 `patches` 含新/旧报告，

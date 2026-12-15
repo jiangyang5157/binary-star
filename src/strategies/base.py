@@ -88,12 +88,38 @@ def _strategy_dir(name: str) -> Path:
     return Path(resolve_project_root()) / "config" / "strategies" / name
 
 
-def load_strategy_config(name: str) -> dict:
+def symbol_strategy_overrides_path(name: str, symbol: str) -> Path:
+    """per-symbol 策略参数覆盖文件：``config/strategies/<name>/symbols/<SYMBOL>.yaml``。"""
+    return _strategy_dir(name) / "symbols" / f"{str(symbol).upper()}.yaml"
+
+
+def load_symbol_strategy_overrides(name: str, symbol: Optional[str] = None) -> dict:
+    """该 symbol 的策略参数覆盖（只含差异键）；无文件 → {}。"""
+    if not symbol:
+        return {}
+    path = symbol_strategy_overrides_path(name, symbol)
+    if not path.exists():
+        return {}
+    with open(path, encoding="utf-8") as f:
+        data = yaml.safe_load(f) or {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_strategy_config(name: str, symbol: Optional[str] = None) -> dict:
+    """策略生效配置 = 全局 ``config.yaml`` ⊕ ``symbols/<SYMBOL>.yaml``（浅合并；symbol 覆盖优先）。
+
+    ``symbol=None`` → 只读全局默认（新 symbol 的默认值 / 兼容旧调用）。
+    """
     path = _strategy_dir(name) / "config.yaml"
     if not path.exists():
         raise FileNotFoundError(f"策略 {name} 缺少配置: {path}")
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+        cfg = yaml.safe_load(f) or {}
+    if symbol:
+        ov = load_symbol_strategy_overrides(name, symbol)
+        if ov:
+            cfg = {**cfg, **ov}
+    return cfg
 
 
 def _hash_files(paths: List[Path]) -> str:
@@ -111,11 +137,12 @@ def _hash_text(parts: List[str]) -> str:
     return digest.hexdigest()[:12]
 
 
-def strategy_hash(name: str) -> str:
-    """策略身份 = 逻辑(AST，忽略注释/格式) + 配置值(YAML 解析，忽略注释) 的 hash。
+def strategy_hash(name: str, symbol: Optional[str] = None) -> str:
+    """策略身份 = 逻辑(AST，忽略注释/格式) + **生效配置**（全局 ⊕ 该 symbol 覆盖，YAML 解析）的 hash。
 
-    用解析后的内容而不是原始字节：改注释/空行不应让 strategy_version 变化
-    （否则 audit 指纹会误判为"输入已变"）。
+    - 无 symbol 覆盖时与旧版完全一致（``{**global, **{}} == global``）→ 现有 read/decision/audit 不失效；
+    - 该 symbol 有覆盖（``config/strategies/<name>/symbols/<SYMBOL>.yaml``）→ 只有该 symbol 的版本变；
+    - 用解析后的内容而不是原始字节：改注释/空行不应让 strategy_version 变化。
     """
     root = Path(resolve_project_root())
     code = ""
@@ -131,7 +158,12 @@ def strategy_hash(name: str) -> str:
     if cfg_path.exists():
         raw = cfg_path.read_text(encoding="utf-8")
         try:
-            cfg = json.dumps(yaml.safe_load(raw) or {}, sort_keys=True, default=str)
+            merged = yaml.safe_load(raw) or {}
+            if symbol:
+                ov = load_symbol_strategy_overrides(name, symbol)
+                if ov:
+                    merged = {**merged, **ov}
+            cfg = json.dumps(merged, sort_keys=True, default=str)
         except Exception:
             cfg = raw
     return _hash_text([code, cfg])
@@ -147,18 +179,18 @@ def system_version() -> str:
     ])
 
 
-def load_strategy(name: str) -> Strategy:
-    cfg = load_strategy_config(name)
+def load_strategy(name: str, symbol: Optional[str] = None) -> Strategy:
+    cfg = load_strategy_config(name, symbol)
     if cfg.get("enabled", True) is False:
-        raise ValueError(f"策略 {name} 已被配置禁用")
+        raise ValueError(f"策略 {name} 已被配置禁用（symbol={symbol or 'global'}）")
     module = importlib.import_module(f"src.strategies.{name}.strategy")
     cls = getattr(module, "Strategy")
     strategy = cls(cfg)
-    strategy.version = strategy_hash(name)
+    strategy.version = strategy_hash(name, symbol)
     return strategy
 
 
-def load_strategies(names: List[str]) -> List[Strategy]:
+def load_strategies(names: List[str], symbol: Optional[str] = None) -> List[Strategy]:
     if not names:
         raise ValueError("至少需要启用一个策略（--strategies）")
-    return [load_strategy(n) for n in names]
+    return [load_strategy(n, symbol) for n in names]

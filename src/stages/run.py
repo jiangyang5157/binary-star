@@ -35,7 +35,7 @@ def run_one(symbol: str, ts: int, strategies: Optional[List[str]] = None,
     """跑一次 one-off（1→4；可选 6）。返回该 ts 的产物摘要。"""
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
-    names = common.parse_strategies(strategies or common.default_strategies())
+    names = common.parse_strategies(strategies or common.default_strategies(symbol))
     ts = int(ts)
     if ensure:
         ensure_window_history(symbol, ts, cfg, client=client)
@@ -78,7 +78,7 @@ def run_plan(symbol: str, ts: Optional[int] = None, strategies: Optional[List[st
     """
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
-    names = common.parse_strategies(strategies or common.default_strategies())
+    names = common.parse_strategies(strategies or common.default_strategies(symbol))
     ts = int(ts if ts is not None else common.last_closed_ts(cfg))
     out: Dict[str, Any] = {
         "symbol": symbol, "ts": ts, "ts_iso": keys.iso_of(ts), "strategies": names,
@@ -100,7 +100,7 @@ def run_plan(symbol: str, ts: Optional[int] = None, strategies: Optional[List[st
     _, _, _, fkey = info
     rk = read.read_key_for(fkey, cfg)
     rkey = rk["key"]
-    dkey = keys.decision_key(rkey, keys.strategy_versions(names))
+    dkey = keys.decision_key(rkey, keys.strategy_versions(names, symbol))
     r_exists = artifacts.has_artifact("read", symbol, ts, rkey, cfg)
     out.update({
         "window_ok": True,
@@ -159,7 +159,7 @@ def run_many(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = 
     """
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
-    names = common.parse_strategies(strategies or common.default_strategies())
+    names = common.parse_strategies(strategies or common.default_strategies(symbol))
     t0 = time.monotonic()
     run_id = run_id or keys.ts_name(int(time.time() * 1000)).replace("T", "_").replace("Z", "")
     if log:
@@ -227,7 +227,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parser.parse_args(argv)
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
-    names = common.parse_strategies(args.strategies or common.default_strategies())
+    names = common.parse_strategies(args.strategies or common.default_strategies(symbol))
     if args.all or args.ts_from or args.ts_to:
         lo = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
         hi = common.parse_ts(args.ts_to, cfg) if args.ts_to else None

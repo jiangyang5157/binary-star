@@ -44,7 +44,7 @@
 - `config/strategies/<name>/schema.yaml`：该策略可调参数白名单/类型/域/语义（网格校验 + LLM 提议共用；`enabled`/`allowed_macro` 不参与）；
 - `config/exit_policy_schema.yaml`：exit 可调参数白名单（`breakeven_r` / `trail_start_r` / `trail_distance_r`；`partial_tp` 不参与 v1）；
 - `config/prompts/evolution_advice.md`：LLM 提议的任务/协议/输出契约（改它不影响 read 的 prompt_hash）；
-- 写回作用域：策略参数 → `config/strategies/<name>/config.yaml`（**全局**）；exit 覆盖 → `config/symbols/<SYMBOL>.yaml` 的 `exit_policy`（**仅该 symbol**；生效值 = `execution.yaml` 全局默认 ⊕ 该覆盖）。
+- 写回作用域：策略参数 → `config/strategies/<name>/symbols/<SYMBOL>.yaml`（**仅该 symbol**；生效值 = `config.yaml` 全局默认 ⊕ 该覆盖；global 默认不改）；exit 覆盖 → `config/symbols/<SYMBOL>.yaml` 的 `exit_policy`（**仅该 symbol**；生效值 = `execution.yaml` 全局默认 ⊕ 该覆盖）。
 
 ## 2. 初始化（新标的）
 
@@ -77,6 +77,7 @@ python3 -m src.stages.decision XAUT --from <上次最后 ts>        # 3) 新 rea
 python3 -m src.stages.audit XAUT --all                          # 4) 刷新 audit（幂等；只补 resolved）
 ```
 
+- **派生（derived）自动补齐**：`ensure_history` 会检查 OI/LS/funding 是否覆盖 `max(start, now−29.4d) .. now`；缺前段（向前回填 raw，如 43 天）或缺最新段（新 ts）→ 补拉并合并（OI/LS 交易所只保留 ~30 天，30 天整 `startTime` 会被拒 → 取 29.4 天）。**派生变了 → 受影响 ts 的 feature/read key 会变 → 那些 ts 需要重读**（仅最新段受影响：如 XAUT 9 条、BTC 7 条）。
 - **成本**：只有 `read` 花钱（每新决策点 ~$0.002，DeepSeek）；改策略/exit 后的 decision/audit 是零 LLM 重算；命中已有 key 的产物零成本复用。
 - **单点**（live 或手动）：`python3 -m src.stages.run XAUT --ts now`（= 最后一根已收盘 micro bar；`--audit` 可顺带审计）。
 

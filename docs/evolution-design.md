@@ -106,7 +106,7 @@ skipped_stale / skipped_window / range / split{train,test,train_closed,test_clos
 - CLI 保留 `--apply`（跑完立即写，脚本用）；`patch_selection(..., apply=True)` 等价。
 
 **写回内容与作用域**（`apply_overrides` / `apply_patch_report`）：
-- 策略覆盖 → `config/strategies/<name>/config.yaml`（**全局**，所有 symbol 的该策略都生效；行级 patch 保注释）；
+- 策略覆盖 → `config/strategies/<name>/symbols/<SYMBOL>.yaml`（**仅该 symbol**；生效值 = `config.yaml` 全局默认 ⊕ 该覆盖；行级 patch 保注释；**不改**全局默认）；
 - exit 覆盖 → `config/symbols/<SYMBOL>.yaml` 的 `exit_policy`（**仅该 symbol**；行级 patch 保注释，支持 `exit_policy: {}` 展开、
   嵌套 `trail.start_r / distance_r`；**绝不改** `config/execution.yaml` 全局默认）；`old` 取 **effective** 合并值
   （global ⊕ symbol override），写出 old→new + `scope: "symbol:<SYM>"`；
@@ -145,8 +145,8 @@ skipped_stale / skipped_window / range / split{train,test,train_closed,test_clos
 - `tests/unit/test_patch_evolution.py`：schema 校验（未知 key/域外/规模/单值=1 候选/partial_tp 不调）；选择集版本过滤 +
   跳过计数（构造 stale strategy/read/decision_version、缺 feature；预览与 patch 同口径；全 stale 报错）；`window_readiness`
   与 `window_at` 一致；网格模式报告/门槛/脆弱；fake LLM 提议（1 次调用、来源/去重/被拒、prompt 不含 test 结果、含源码与
-  per-symbol exit 来源、advice 落盘）；include_grid 对照；LLM 失败重试/空网格/超规模；写回（策略+exit、old→new、注释保留、
-  仅影响该 symbol、只 exit 可写、幂等/已写回/rejected/配置已变/无改动/mock 拒绝、apply 端点）。
+  per-symbol exit 来源、advice 落盘）；include_grid 对照；LLM 失败重试/空网格/超规模；写回（策略 per-symbol 覆盖+exit、old→new、注释保留、
+  仅影响该 symbol、global 默认不变、只 exit 可写、幂等/已写回/rejected/配置已变/无改动/mock 拒绝、apply 端点）。
 - `tests/unit/test_dashboard_flow.py`：`/api/patches` 预览新字段与范围；`_job_cmd`/`/api/jobs/run` 的 mode/min_fills/include_grid 参数。
 - `tests/unit/test_dashboard_js_runtime.py`：RUN/BACKTEST/EVOLUTION harness（两 tab、LLM 运行 URL/确认、诊断/提议网格/来源列/
   带入网格、stale 警告与去全量刷新、门槛改动提示、apply 流程与状态、历史徽章、模板结构）。

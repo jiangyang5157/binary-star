@@ -52,7 +52,7 @@ python3 -m src.stages.patch XAUT --strategy vp_trend --all \
 python3 -m src.stages.patch XAUT --strategy vp_trend --all --llm-propose
 python3 -m src.stages.patch XAUT --strategy vp_trend --all --llm-propose \
   --grid '<json>' --eval-grid            # 同时评估手填网格作对照
-# 默认只出报告；--apply 才写回（策略 config 全局 + per-symbol exit 覆盖）；UI 用报告上的「应用采纳」按钮
+# 默认只出报告；--apply 才写回（per-symbol 策略覆盖 + per-symbol exit 覆盖；不改 global 默认）；UI 用报告上的「应用采纳」按钮
 # ⚠ 网格模式无默认网格：必须至少给 --grid 或 --exit-grid 之一（空 → ERROR 网格为空，exit 2）；--llm-propose 不需要网格
 ```
 
@@ -63,8 +63,9 @@ python3 -m src.stages.patch XAUT --strategy vp_trend --all --llm-propose \
   （报告与 `/api/patches` 预览同口径）；全被跳过 → 先「全量 计算 + 审计」。先过滤后切 train/test（70/30）。
 - 候选只在内存评估（不落盘）→ 报告写 `patch/<run_id>.json`；LLM 原始记录写 `advice/<run_id>.json`。
 - **写回（report-first）**：`ACCEPTED` 的报告才会出现「应用采纳（写回配置）」；
-  策略覆盖 → `config/strategies/<name>/config.yaml`（全局）；exit 覆盖 → `config/symbols/<SYMBOL>.yaml` 的 `exit_policy`
+  策略覆盖 → `config/strategies/<name>/symbols/<SYMBOL>.yaml`（**仅该 symbol**；不改 `config.yaml` 全局默认）；exit 覆盖 → `config/symbols/<SYMBOL>.yaml` 的 `exit_policy`
   （仅该 symbol，行级保注释，不动 execution.yaml 全局）；apply 前校验报告未写回 + 当前配置未变；记录 `applied`（old→new + 新 hash）。
+  生效值 = global 默认 ⊕ 该 symbol 覆盖；**无覆盖的 symbol 版本与旧版一致**（不失效）；下一步只影响当前 symbol。
   报告里显示 `ACCEPTED·未写回` / `ACCEPTED·已写回` / `REJECTED` / `NO PROPOSAL`。
 - 事后对比/回滚：改回策略配置或 exit 参数再跑 `decision`/`audit` → 旧版本 key 自动命中（旧产物仍在）；或 `git checkout config/`。
 
@@ -96,7 +97,7 @@ python3 -m src.dashboard.server --port 8091 --data-root backtest --no-reload   #
   **Backtest 窗口**（按区间批量：Symbol · 决策间隔（默认跟随 manifest；只有手动改过才覆盖——首次/深链预检不会再按默认 15m 错切）· 最近 N 天 / From-To（UTC ISO）/ 全量 · Strategies；URL 深链 `/run?symbol=XAUTUSDT&from=…&to=…&refresh=1` 会自动填范围+预检+滚到这里；→ **预检**（0 LLM：合法 ts、新建/复用 feature·read·decision、LLM 次数与预计耗时、**本次遍历口径**（read 新建 = LLM 次数；decision 本地重算 0 LLM）、raw 预热/窗口不足/缺 key 提示、**已有 decisions 范围 + 「填入已有范围」**、**旧版本不在本次窗口内时警告 + 「填入旧版本范围（N 个，0 LLM）」**、订单预估；勾全量且含未读 ts 时提示将新建 read N 次）→ **拉 raw**（只补缺、重叠跳过）→ **计算（read + decision）**（唯一 LLM；进度 `[i/N]`、输出实时、失败重试只补缺；状态栏取最新 `[i/N]` 进度行，`Stop` 可停，刷新页面自动续上进度）→ **审计**（带范围）→ **运行进化（窗口）**（把窗口 ts 填进 Evolution，并按下方 Evolution 的**当前模式**运行：网格搜索 0 LLM / LLM 复盘提议 1 次文本 LLM；**只出报告、不改配置**；运行/完成状态也显示在 Backtest 状态行）→ 顶部数据集概览（raw 跨度/decisions/orders/audits/新鲜度））；
   **Run once**（单决策点：预检会调几次 LLM / 复用什么 → 运行结果 + 链路 key + 最近决策「填回 ts」；界面不出现阶段编号）·
   **Audit**（状态徽章 audit 已最新/待审计 + 4 卡：已下单 / 已出结果（tp·sl·no_fill）/ 未定 / 待审计 + exit_policy hash；`运行 audit（全部）`/Stop + 实时进度；最近审计表：Time/结果/P&L R/策略/方向/Bars/查看）·
-  **Evolution**（两模式 tab：`网格搜索（0 LLM）`｜`LLM 复盘提议（1 次 LLM）`；共享 Symbol/Strategy/From-To/高级 `min_fills`·`min_fills_test`；**选择集块**：可用/总/旧版本跳过/窗口不足/train·test 已结算/门槛/exit_policy hash + **当前生效配置**（策略参数=全局、影响哪些 symbol；exit=仅本 symbol 生效值；带 schema 中文 doc tooltip）+ 样本偏少/样本脆弱提示 + **「刷新已有（N 个，0 LLM）」**（填 From/To=已有范围，不勾全量；避免全量误花 LLM）+ 可折叠 **`怎么读报告 · 术语`**；网格编辑器（策略/exit；**无默认网格、初始为空**，网格模式至少填一个参数，空网格运行按钮禁用 + 点击提示）+ 候选数/模拟量预估；LLM tab：证据范围说明 + 「同时评估当前网格（对照）」（默认不勾）+ 运行按钮（确认框注明 1 次 LLM / 范围 / 切分 / 只出报告）；**报告**：ACCEPTED/REJECTED/NO PROPOSAL + 已写回/未写回 + 来源 + **配置一致性**（当前配置 ≠ 评估时 → 显示差异并停用「应用采纳」；旧版报告 banner；已写回后被手改提示）+ 中文结论 + **KPI strip**（test total R Δ、成交/胜负、train、候选数/样本）+ 样本提示（`chosen（排名第 1 的候选）` 并给出基线成交数）+ 参数覆盖 + **基线 vs 候选**（train/test + 胜-负）对比表 + 候选排名（来源筛选、显示全部、test 仅 chosen、参数 doc tooltip、chosen 高亮 / 样本不足）+ 下一步；LLM 模式另有诊断 / 提议网格（`带入网格`）/ 被拒提议；**`ACCEPTED` 且配置一致时「应用采纳（写回配置）」**（确认框列：作用域/影响 symbol/将跳过键；写后显示 old→new、新 hash、跳过键、**下一步**：当前 symbol 全量；其它受影响 symbol 刷新已有范围；仅 exit → 只审计）+ 历史（模式/状态徽章、当前高亮、查看切换、reason tooltip））；
+  **Evolution**（两模式 tab：`网格搜索（0 LLM）`｜`LLM 复盘提议（1 次 LLM）`；共享 Symbol/Strategy/From-To/高级 `min_fills`·`min_fills_test`；**选择集块**：可用/总/旧版本跳过/窗口不足/train·test 已结算/门槛/exit_policy hash + **当前生效配置**（策略参数 = global 默认 ⊕ 本 symbol 覆盖，chips 标 `global` / `覆盖` 来源；exit = 仅本 symbol 生效值；apply 只写本 symbol；带 schema 中文 doc tooltip）+ 样本偏少/样本脆弱提示 + **「刷新已有（N 个，0 LLM）」**（填 From/To=已有范围，不勾全量；避免全量误花 LLM）+ 可折叠 **`怎么读报告 · 术语`**；网格编辑器（策略/exit；**无默认网格、初始为空**，网格模式至少填一个参数，空网格运行按钮禁用 + 点击提示）+ 候选数/模拟量预估；LLM tab：证据范围说明 + 「同时评估当前网格（对照）」（默认不勾）+ 运行按钮（确认框注明 1 次 LLM / 范围 / 切分 / 只出报告）；**报告**：ACCEPTED/REJECTED/NO PROPOSAL + 已写回/未写回 + 来源 + **配置一致性**（当前配置 ≠ 评估时 → 显示差异并停用「应用采纳」；旧版报告 banner；已写回后被手改提示）+ 中文结论 + **KPI strip**（test total R Δ、成交/胜负、train、候选数/样本）+ 样本提示（`chosen（排名第 1 的候选）` 并给出基线成交数）+ 参数覆盖 + **基线 vs 候选**（train/test + 胜-负）对比表 + 候选排名（来源筛选、显示全部、test 仅 chosen、参数 doc tooltip、chosen 高亮 / 样本不足）+ 下一步；LLM 模式另有诊断 / 提议网格（`带入网格`）/ 被拒提议；**`ACCEPTED` 且配置一致时「应用采纳（写回配置）」**（确认框列：作用域/影响 symbol/将跳过键；写后显示 old→new、新 hash、跳过键、**下一步**：仅当前 symbol 全量（策略变）/只审计（仅 exit 变）；其它 symbol 不变）+ 历史（模式/状态徽章、当前高亮、查看切换、reason tooltip））；
   回测操作步骤见 [`backtest-sop.md`](backtest-sop.md)；
 - **Logs** — 健康卡（SERVER/LIVE/**READ**/AUDIT/JOB/ERRORS）· 可读事件（全组件）· 按 `run_id` 聚合批量事件 · 时间窗（默认 24h / 最近一次 run / 全部）· `/logs?symbol=…&component=…` 直达；**日志路径跟随当前数据根**（`backtest/logs/app.jsonl` / `data/logs/app.jsonl`）；**网络失败自动重试（3s，显示上次成功时间与「立即重试」）**，恢复后自动补拉；**渲染/数据形状错误与服务断连分开提示**（`日志渲染失败（不是服务问题）`，不自动重试）；`strategies` 字段兼容 list 与逗号字符串（job start 曾触发 `(r.strategies||[]).join is not a function` → 已修）；
 - **Tools** — 仓位计算（Symbol 精度/最小下单量 + 「从最新决策带入」）。
@@ -123,6 +124,7 @@ python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 
 - **不要手工改 `data/` 里的 artifact**（key 是输入寻址的）；要改就改配置/代码后重跑对应 stage；
 - **换窗口/指标 = 改 `distill.yaml`** → 新 `distill_version` → 新 feature → **read 全量重调（贵）**；先 `read --dry-run`；
+- **派生前段/最新段自动补齐**（history）：向前回填 raw（如 43 天）或新 ts 时，OI/LS/funding 若未覆盖 `max(start, now−29.4d)..now` 会补拉（OI/LS ~30 天限制）→ 受影响 ts 的 read key 会变、需要重读（只影响最新几条；见 backtest-sop 大窗口回填）。
 - **换策略参数**只影响 decision（零 LLM）；**换 exit 参数**只影响 audit（零 LLM）；
 - **换周期（1h/15m）**会与 manifest 冲突 → 新建数据根；
 - **backup**：`read/` + `patch/` + `logs/`（见 `data-sop.md §5`）；
@@ -138,13 +140,14 @@ python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 | `execution.yaml` | `exit_policy` 默认 + `taker_fee_rate` + `pending_timeout_macro_bars`（挂单等成交窗口） | execution/exit_policy、executor、stages/audit、dashboard/tools |
 | `visual.yaml` | 图表样式（图是 read 输入的一部分 → 进 `visual_hash`） | pipeline/chart、store/keys |
 | `prompts/market_read.md` | LLM 读盘 prompt（进 `prompt_hash`） | pipeline/read、store/keys |
-| `strategies/<name>/config.yaml` | 策略参数（策略自校验）；进 `strategy_hash` | strategies/base |
+| `strategies/<name>/config.yaml` | 策略参数 **global 默认**（新 symbol 用；手动改）；进 `strategy_hash`（无 symbol 覆盖时） | strategies/base |
+| `strategies/<name>/symbols/<SYMBOL>.yaml` | 该 symbol 的**策略参数覆盖**（只写差异键；「应用采纳」只写这里；可写 `enabled: false` 单独关掉该 symbol 的某策略；`allowed_macro` 需手动改）；生效值 = global ⊕ 覆盖 → 进该 symbol 的 `strategy_hash` | strategies/base、stages/common、pipeline/symbol_strategy_patch |
 | `symbols/<SYMBOL>.yaml` | 精度/数量/滑点 + `exit_policy` 覆盖 | pipeline/symbol_config |
 
 **改哪个** → 影响哪一层（零/贵）：
 - 指标/窗口/regime → `distill.yaml`（**贵**：read 全重调）；
 - prompt / visual → `prompts/` / `visual.yaml`（**贵**：read 全重调）；模型 → `system.yaml → llm`（**贵**）；
-- 策略 → `config/strategies/<name>/config.yaml`（便宜：只重跑 decision/audit）；
+- 策略 → `config/strategies/<name>/symbols/<SYMBOL>.yaml`（仅该 symbol；或 `config.yaml` 全局默认，影响所有无覆盖 symbol）（便宜：只重跑 decision/audit）；
 - exit → `execution.yaml → exit_policy`（默认）或 `symbols/<SYMBOL>.yaml → exit_policy`（覆盖）（便宜：只重跑 audit）；
 - 网格步长 → manifest 的 `default_grid_step`（或 `--step` 临时覆盖）。
 

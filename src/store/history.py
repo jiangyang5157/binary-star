@@ -19,6 +19,8 @@ from src.utils.datetime_utils import get_interval_seconds
 from src.utils.run_log import log_event
 
 DERIVED_KINDS = ("open_interest", "long_short_ratio", "funding_rate", "liquidations")
+_DERIVED_LOOKBACK_MS = int(29.4 * 86_400_000)   # OI/LS 交易所保留 ~30 天；30 天整会被 API 拒 → 29.4 天余量
+
 # feature 的 derived 摘要需要出现的三类（liquidations 只取 count，可缺）
 REQUIRED_DERIVED = ("open_interest", "long_short_ratio", "funding_rate")
 CANDLE_FIELDS = {f.name for f in dc_fields(Candle)}
@@ -196,7 +198,19 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
                 plan.append((interval, a, b))
     derive = (cfg.get("data") or {}).get("derive") or {}
     want_derived = any(derive.get(k) for k in ("open_interest", "long_short_ratio", "funding_rate", "liquidations"))
-    need_derived = want_derived and not any(load_derived(symbol, k, cfg) for k in DERIVED_KINDS)
+    # derived 覆盖目标：max(start, now-29.4d) .. now。OI/多空比交易所只保留约 30 天，且 startTime 恰好 30 天前
+    # 会被拒（400 -1130），实测 29.5 天可用 → 取 29.4 天留余量（最早 OI ≈ 29.5 天前）。
+    # 已有派生缺前段（如 raw 向前回填 43 天）或缺最新段（新 ts）→ 补拉；前段容差 14h、后段容差 2h。
+    d_start = max(int(start_ms) if start_ms is not None else now_ms - _DERIVED_LOOKBACK_MS,
+                  now_ms - _DERIVED_LOOKBACK_MS)
+    _have_d = {k: load_derived(symbol, k, cfg) for k in ("open_interest", "long_short_ratio", "funding_rate")}
+    _d_first = min((int(rows[0]["ts"]) for rows in _have_d.values() if rows), default=None)
+    _d_last = max((int(rows[-1]["ts"]) for rows in _have_d.values() if rows), default=None)
+    need_derived = want_derived and (
+        not any(_have_d.values())
+        or _d_first is None or _d_first > d_start + 14 * 3_600_000
+        or _d_last is None or _d_last < now_ms - 2 * 3_600_000
+    )
     if (plan or need_derived) and client is None:
         from src.infrastructure.binance.client import BinanceFuturesClient
         client = BinanceFuturesClient(network_config=(cfg.get("network") or {}).get("binance"))
@@ -217,7 +231,6 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
     # ── derived（best-effort；只在首次/缺时拉）──
     if want_derived:
         if need_derived:
-            d_start = int(start_ms) if start_ms is not None else now_ms - 30 * 86_400_000
             try:
                 rows = _derived_records(client, symbol, cfg, d_start, now_ms)
                 for kind, recs in rows.items():

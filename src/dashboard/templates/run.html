@@ -109,7 +109,7 @@
     <span class="small muted">两种模式都只出报告、不改配置；采纳后写回在报告里确认</span>
   </div>
   <div id="j-llm-note" class="notice" style="display:none;border-color:rgba(74,143,224,.4);background:rgba(74,143,224,.06);color:var(--text-secondary)">
-    <div>LLM 复盘提议：把 <b>目标策略 / 仲裁 / 模拟 / exit 源码</b> + <b>参数域</b> + <b>当前配置（含 per-symbol exit 合并值）</b> + <b>train 区间逐笔 / 聚合</b> + <b>最近 patch 摘要</b> 交给 LLM；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；候选上限：LLM 网格 ≤60 + LLM 候选 ≤5。</div>
+    <div>LLM 复盘提议：把 <b>目标策略 / 仲裁 / 模拟 / exit 源码</b> + <b>参数域</b> + <b>当前生效配置（策略 = global 默认 ⊕ 本 symbol 覆盖；exit = 本 symbol 合并值）</b> + <b>train 区间逐笔 / 聚合</b> + <b>最近 patch 摘要</b> 交给 LLM；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；候选上限：LLM 网格 ≤60 + LLM 候选 ≤5。</div>
     <div class="row wrap" style="margin-top:6px;gap:8px">
       <label class="chk"><input type="checkbox" id="j-include-grid"> 同时评估当前网格（对照）</label>
       <span class="small muted">不勾选时下方网格编辑器不参与本次评估；勾选后会把当前网格一起本地评估作对照。</span>
@@ -127,7 +127,7 @@
       <dt>候选 / chosen</dt><dd>候选 = 一次运行里枚举/LLM 提议的全部参数组合（只在内存评估）；chosen = 其中 train 最优、送去 test 验收的那个（报告里高亮）。</dd>
       <dt>基线</dt><dd>当前生效配置在同一选择集上的表现（train/test 同口径）；候选要赢过基线（test total R > 基线 + margin）才会 ACCEPTED。</dd>
       <dt>ACCEPTED / REJECTED / 样本脆弱</dt><dd>ACCEPTED = chosen 在 test 上赢过基线；REJECTED = 没赢或样本不足；「样本脆弱」= 成交笔数少（train&lt;10 / test&lt;5），结论仅供参考，建议攒样本再验证。</dd>
-      <dt>全局 vs symbol</dt><dd>策略参数（min_rr、structural_buffer_atr、target_source…）是<b>全局</b>：改了一个策略，所有使用它的 symbol 都变；exit 参数（breakeven_r、trail_*）是<b>按 symbol</b> 覆盖（config/symbols/&lt;SYMBOL&gt;.yaml）。写入时看确认框 / 报告里的作用域标签。</dd>
+      <dt>全局 vs symbol</dt><dd>策略参数默认在 <code>config/strategies/&lt;name&gt;/config.yaml</code>（<b>global 默认</b>，新 symbol 用）；<b>「应用采纳」只写该 symbol 的覆盖</b> <code>config/strategies/&lt;name&gt;/symbols/&lt;SYMBOL&gt;.yaml</code>，只影响该 symbol、其它 symbol 不变、global 不改；生效值 = global 默认 ⊕ 本 symbol 覆盖（上面 chips 里标了 <b>global / 覆盖</b> 来源）。exit（breakeven_r、trail_*）同样是 per-symbol 覆盖（<code>config/symbols/&lt;SYMBOL&gt;.yaml</code>）。</dd>
       <dt>0 LLM 口径</dt><dd>只有 read 会调 LLM；decision/audit 是本地计算。配置改了只重算 decision/audit（read 复用，0 LLM）；只有「新建 read」才算 LLM 次数。</dd>
       <dt>写回之后</dt><dd>先刷新（策略变 → 计算+审计；只 exit 变 → 审计）→ 确认选择集「旧版本跳过 0」→ 用新数据/新样本再进化；别在同一小样本上立刻反复进化（多重检验）。</dd>
     </dl>

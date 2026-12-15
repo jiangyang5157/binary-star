@@ -314,12 +314,17 @@ def test_patches_history(mock_root, rows):
                                      "span_days": 0.38}
     # 当前生效配置（策略 global + 该 symbol exit 生效/覆盖）+ 影响 symbol
     cc = d["current_config"]
-    assert cc["strategy"] == "vp_trend" and cc["scope"] == {"strategy": "global", "exit": "symbol:XAUTUSDT"}
+    # per-symbol 覆盖模型：策略参数 = global 默认 ⊕ 该 symbol 覆盖；apply 只写本 symbol
+    assert cc["strategy"] == "vp_trend"
+    assert cc["scope"] == {"strategy": "symbol:XAUTUSDT", "exit": "symbol:XAUTUSDT"}
+    assert cc["affected_symbols"] == ["XAUTUSDT"] and d["affected_symbols"] == ["XAUTUSDT"]
     assert cc["params"]["min_rr"] == 1.0 and "min_rr" in cc["param_docs"] and cc["param_docs"]["min_rr"]
+    assert cc["params_global"]["min_rr"] == 1.0 and cc["params_override"] == {}
+    assert cc["param_sources"]["min_rr"] == "global"
+    assert cc["strategy_version"] == cc["global_strategy_version"]
     assert cc["exit"]["effective"]["breakeven_r"] == 1.5 and cc["exit"]["effective"]["trail_distance_r"] == 3.0
     assert cc["exit"]["effective"]["trail_start_r"] == 1.0 and "breakeven_r" in cc["exit"]["overrides"]
     assert cc["exit"]["exit_policy_hash"] == sel["exit_policy_hash"]
-    assert d["affected_symbols"] == ["BTCUSDT", "XAUTUSDT"]
     # 报告评估时的版本/exit hash vs 当前配置：mock 报告用当前版本生成 → ok=True；未写回 → applied_drift=None
     cm = d["patches"][0]["config_match"]
     assert cm["ok"] is True and cm["strategy_match"] is True and cm["exit_match"] is True

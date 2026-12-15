@@ -128,6 +128,28 @@ def test_ensure_history_backfills_head(tmp_path):
     assert st["fetched"] > 0
 
 
+def test_ensure_history_backfills_derived_head_and_tail(tmp_path):
+    """raw 向前回填（如 43 天）时，派生也要补前段；新 ts 也要补最新段；覆盖已足则不再拉。"""
+    cfg = _cfg(tmp_path)
+    end = START + 10 * 86_400_000
+    # 先只有最近 2 天的派生
+    history.ensure_history(SYMBOL, cfg, start_ms=START + 8 * 86_400_000, end_ms=end,
+                           client=FakeBinance(), log=False)
+    assert history.load_derived(SYMBOL, "open_interest", cfg)[0]["ts"] >= START + 8 * 86_400_000
+    # 现在回填到 10 天前：klines 头部 + derived 前段都要补
+    client = FakeBinance()
+    st = history.ensure_history(SYMBOL, cfg, start_ms=START, end_ms=end, client=client, log=False)
+    assert history.load_klines(SYMBOL, "15m", cfg)[0]["open_time"] == START
+    oi = history.load_derived(SYMBOL, "open_interest", cfg)
+    assert oi[0]["ts"] == START and oi[-1]["ts"] == end
+    assert [c for c in client.calls if c[0] == "oi"] == [("oi", START, end)]
+    assert st["derived"]["open_interest"]["fetched"] > 0
+    # 再跑一次：覆盖已足 → 0 次拉取（含派生）
+    client2 = FakeBinance()
+    st2 = history.ensure_history(SYMBOL, cfg, start_ms=START, end_ms=end, client=client2, log=False)
+    assert st2["fetched"] == 0 and client2.calls == []
+
+
 def test_window_requires_closed_macro_bars(tmp_path):
     cfg = _cfg(tmp_path)
     end = START + 15 * 86_400_000

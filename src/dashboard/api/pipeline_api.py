@@ -42,30 +42,30 @@ def _symbol_config(symbol: str) -> Dict[str, Any]:
     }
 
 
-def _affected_symbols(strategy_name: str) -> List[str]:
-    """该策略的全局参数会影响哪些 symbol：默认启用策略里有它 → 全部 symbol；否则空。"""
-    from src.stages import common
-
-    try:
-        defaults = common.default_strategies()
-    except Exception:  # noqa: BLE001
-        defaults = []
-    return _symbols() if strategy_name in defaults else []
-
-
 def _current_config(strategy_name: str, symbol: str) -> Dict[str, Any]:
-    """当前生效配置（策略 global + 该 symbol exit 生效/覆盖）：UI 常驻展示 + apply 前对比。"""
+    """当前生效配置：策略参数 = 全局默认 ⊕ 该 symbol 覆盖（apply 只写 symbol 覆盖）；exit = 该 symbol 合并值。
+
+    ``params`` 生效值；``params_global`` 全局默认；``params_override`` 该 symbol 覆盖键；
+    ``param_sources`` 每个参数来源（global / symbol）；``affected_symbols = [symbol]``。
+    """
     from src.execution.exit_policy import load_exit_policy
     from src.pipeline.evolution import load_exit_schema, load_param_schema
     from src.pipeline.symbol_config import load_symbol_config
-    from src.strategies.base import load_strategy_config, strategy_hash
+    from src.strategies.base import (
+        load_strategy_config, load_symbol_strategy_overrides, strategy_hash,
+    )
     from src.store import keys
 
-    all_cfg = load_strategy_config(strategy_name)
+    global_cfg = load_strategy_config(strategy_name)
+    override = load_symbol_strategy_overrides(strategy_name, symbol)
+    eff = load_strategy_config(strategy_name, symbol)
     pschema = load_param_schema(strategy_name)
-    params = {k: all_cfg.get(k) for k in pschema if k in all_cfg}
+    params = {k: eff.get(k) for k in pschema if k in eff}
+    params_global = {k: global_cfg.get(k) for k in pschema if k in global_cfg}
+    params_override = {k: v for k, v in override.items() if k in pschema}
+    param_sources = {k: ("symbol" if k in override else "global") for k in params}
     param_docs = {k: str((v or {}).get("doc") or "") for k, v in pschema.items() if (v or {}).get("doc")}
-    other = {k: all_cfg.get(k) for k in ("enabled", "allowed_macro") if k in all_cfg}
+    other = {k: eff.get(k) for k in ("enabled", "allowed_macro") if k in eff}
     policy = load_exit_policy(symbol=symbol)
     exit_effective = {
         "breakeven_r": policy.breakeven_r,
@@ -78,18 +78,22 @@ def _current_config(strategy_name: str, symbol: str) -> Dict[str, Any]:
     exit_docs = {k: str((v or {}).get("doc") or "") for k, v in eschema.items() if (v or {}).get("doc")}
     return {
         "strategy": strategy_name,
-        "strategy_version": strategy_hash(strategy_name),
+        "strategy_version": strategy_hash(strategy_name, symbol),
+        "global_strategy_version": strategy_hash(strategy_name),
         "params": params,
+        "params_global": params_global,
+        "params_override": params_override,
+        "param_sources": param_sources,
         "param_docs": param_docs,
         "other": other,
-        "scope": {"strategy": "global", "exit": f"symbol:{symbol}"},
+        "scope": {"strategy": f"symbol:{symbol}", "exit": f"symbol:{symbol}"},
         "exit": {
             "effective": exit_effective,
             "overrides": exit_overrides,
             "exit_policy_hash": keys.exit_policy_hash(symbol),
             "docs": exit_docs,
         },
-        "affected_symbols": _affected_symbols(strategy_name),
+        "affected_symbols": [symbol],
     }
 
 
@@ -125,31 +129,17 @@ def _patch_config_match(rep: Dict[str, Any], strategy_name: str, cur_version: st
 
 
 def _next_steps_after_apply(symbol: str, strategy_name: str, applied: Dict[str, Any]) -> List[dict]:
-    """写回后建议步骤：策略变了（全局）→ 受影响 symbol 刷新（当前 symbol 全量；其它 symbol 刷新已有范围，避免误花 LLM）；
-    仅 exit 变了 → 只审计。"""
-    from src.store import query
+    """写回后建议步骤：策略/exit 都是 **per-symbol** 覆盖 → 只影响当前 symbol。
 
-    affected = _affected_symbols(strategy_name)
-    strategy_changed = bool(applied.get("strategy"))
-    exit_changed = bool(applied.get("exit"))
-    steps: List[dict] = []
-    for sym in affected:
-        if strategy_changed:
-            er = query.existing_decision_range(sym)
-            if sym == symbol:
-                steps.append({"symbol": sym, "action": "refresh_full",
-                              "label": "全量 计算（read 复用；只有未读 ts 会调 LLM）→ 审计"})
-            elif er["count"]:
-                steps.append({"symbol": sym, "action": "refresh_existing",
-                              "from": er["from"], "to": er["to"], "count": er["count"],
-                              "label": f"刷新已有 {er['count']} 个 decisions（{er['from']} → {er['to']}；read 复用，0 LLM）→ 审计"})
-            else:
-                steps.append({"symbol": sym, "action": "full",
-                              "label": "全量 计算 → 审计（该根暂无 decision）"})
-        elif exit_changed and sym == symbol:
-            steps.append({"symbol": sym, "action": "audit",
-                          "label": "审计（0 LLM；decision 不需要重算）"})
-    return steps
+    策略变 → 当前 symbol 刷新（计算+审计）；仅 exit 变 → 只审计。
+    """
+    if applied.get("strategy"):
+        return [{"symbol": symbol, "action": "refresh_full",
+                 "label": "全量 计算（read 复用；只有未读 ts 会调 LLM）→ 审计"}]
+    if applied.get("exit"):
+        return [{"symbol": symbol, "action": "audit",
+                 "label": "审计（0 LLM；decision 不需要重算）"}]
+    return []
 
 
 @router.get("/symbols")
@@ -248,8 +238,8 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
     ts_list = common.grid_ts(symbol, cfg, step, from_ms, to)
     requested = ((to - from_ms) // grid + 1) if (from_ms is not None and to >= from_ms) else None
 
-    names = common.parse_strategies(strategies or common.default_strategies())
-    sv = keys.strategy_versions(names)
+    names = common.parse_strategies(strategies or common.default_strategies(symbol))
+    sv = keys.strategy_versions(names, symbol)
     valid: List[int] = []
     feat_new = read_new = read_reuse = dec_new = dec_reuse = 0
     for ts in ts_list:
@@ -492,7 +482,7 @@ def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
     strategy_name = (strategy or "").strip()
     if not strategy_name:
         try:
-            defaults = common.default_strategies()
+            defaults = common.default_strategies(symbol)
         except Exception:  # noqa: BLE001
             defaults = []
         strategy_name = "vp_trend" if "vp_trend" in defaults else (defaults[0] if defaults else "vp_trend")
@@ -556,7 +546,7 @@ def apply_patch(symbol: str, run_id: str) -> Dict[str, Any]:
     rep = artifacts.load_patch(symbol, run_id, cfg) or {}
     strategy_name = rep.get("strategy") or "vp_trend"
     app = dict(rep.get("applied") or applied)
-    app["affected_symbols"] = _affected_symbols(strategy_name)
+    app["affected_symbols"] = [symbol]
     app["next_steps"] = _next_steps_after_apply(symbol, strategy_name, app)
     app["existing_range"] = query.existing_decision_range(symbol, cfg)
     if rep:

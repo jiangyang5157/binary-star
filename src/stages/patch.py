@@ -13,8 +13,8 @@
 - baseline = 当前配置（已存 chosen order + 当前 exit policy 的 audit 或现算）；
 - 候选 = 目标策略参数覆盖 + 其它策略已存 action 仲裁 + exit 覆盖模拟；
 - fitness = total_r（train）；fills < min_fills 不可选；test 上 > baseline + margin 才 accepted；
-- **只出报告**：``--apply`` 才写回（策略 config 全局 + per-symbol exit 覆盖）；UI 走
-  ``POST /api/patches/{symbol}/{run_id}/apply``（读完报告后确认）。
+- **只出报告**：``--apply`` 才写回（**per-symbol** 策略参数覆盖 + per-symbol exit 覆盖；都不改 global 默认）；
+  UI 走 ``POST /api/patches/{symbol}/{run_id}/apply``（读完报告后确认）。
 """
 from __future__ import annotations
 
@@ -26,15 +26,15 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import yaml
-
 from src.execution.exit_policy import ExitPolicyConfig, load_exit_policy, pending_fill_window
 from src.pipeline import evolution
 from src.pipeline.arbitrate import arbitrate
 from src.pipeline.data import RawMarketData, load_system_config
 from src.pipeline.distill import load_distill_config
+from src.pipeline.config_patch import patch_config_value as _patch_config_value
 from src.pipeline.symbol_config import load_symbol_config
 from src.pipeline.symbol_exit_patch import patch_symbol_exit
+from src.pipeline.symbol_strategy_patch import patch_symbol_strategy
 from src.stages import common
 from src.stages.audit import TAKER_FEE, _order_of, latest_decisions
 from src.stages.feature import feature_pack_from_artifact
@@ -91,28 +91,18 @@ def make_exit_policy(base: ExitPolicyConfig, overrides: dict) -> ExitPolicyConfi
     return ExitPolicyConfig(**kwargs)
 
 
-def make_strategy(name: str, overrides: dict):
-    cfg = {**load_strategy_config(name), **overrides}
+def patch_config_value(path: Path, key: str, value) -> bool:
+    """兼容旧导入（tests/CLI）：转发到 ``src.pipeline.config_patch.patch_config_value``。"""
+    return _patch_config_value(path, key, value)
+
+
+def make_strategy(name: str, overrides: dict, symbol: Optional[str] = None):
+    """候选策略 = （全局 ⊕ 该 symbol 覆盖）⊕ 候选 overrides。"""
+    cfg = {**load_strategy_config(name, symbol), **overrides}
     module = importlib.import_module(f"src.strategies.{name}.strategy")
     strategy = module.Strategy(cfg)
     strategy.version = keys.H("candidate", name, overrides)
     return strategy
-
-
-def patch_config_value(path: Path, key: str, value) -> bool:
-    """行级替换 `key: value`，保留行尾注释。"""
-    lines = path.read_text(encoding="utf-8").splitlines()
-    for i, line in enumerate(lines):
-        stripped = line.lstrip()
-        if stripped.startswith(key + ":"):
-            indent = line[: len(line) - len(stripped)]
-            comment = ""
-            if "#" in line:
-                comment = "  " + line[line.index("#"):]
-            lines[i] = f"{indent}{key}: {value}{comment}"
-            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            return True
-    return False
 
 
 def _order_from_dict(o: dict):
@@ -203,7 +193,7 @@ def _combos(grid: dict, exit_grid: dict):
             yield so, eo
 
 
-# ── 写回（策略 config 全局 + per-symbol exit 覆盖）────────────────────
+# ── 写回（per-symbol 策略覆盖 + per-symbol exit 覆盖；不改 global 默认）──────────
 
 def _same_value(old: Any, new: Any) -> bool:
     if isinstance(old, bool) or isinstance(new, bool):
@@ -213,66 +203,50 @@ def _same_value(old: Any, new: Any) -> bool:
     return old == new
 
 
-def _iter_strategy_old(cfg: dict, key: str) -> Any:
-    return cfg.get(key)
-
-
 def apply_overrides(symbol: str, strategy_name: str, chosen: dict, *,
                     root: Optional[Path] = None, apply_mode: str = "cli") -> dict:
-    """把 chosen 的策略覆盖 + exit 覆盖写回配置；返回 applied（old→new + 新 hash）。
+    """把 chosen 的策略覆盖 + exit 覆盖写回**该 symbol 的覆盖文件**；返回 applied（old→new + 新 hash）。
 
-    - 策略覆盖 → ``config/strategies/<name>/config.yaml``（**全局**，所有 symbol 生效）；
+    - 策略覆盖 → ``config/strategies/<name>/symbols/<SYMBOL>.yaml``（**仅该 symbol**；global 默认不改）；
     - exit 覆盖 → ``config/symbols/<SYMBOL>.yaml`` 的 ``exit_policy``（**仅该 symbol**；行级 patch 保注释）；
-    - 写后回读校验（exit 由 patch_symbol_exit 校验，策略 reload 校验）；
-    - 无实际改动 → raise ValueError（调用方转成提示）。
+    - 写后回读校验；无实际改动（全等于当前生效值）→ raise ValueError（调用方转成提示）。
     """
     root = Path(root) if root else Path(resolve_project_root())
-    cfg_path = root / "config" / "strategies" / strategy_name / "config.yaml"
     strat_new = dict(chosen.get("strategy") or {})
     exit_new = dict(chosen.get("exit") or {})
     if not strat_new and not exit_new:
         raise ValueError("候选与当前配置相同（无参数改动），无需写回")
-    cur_cfg = (yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}) if cfg_path.exists() else {}
     written_strategy: Dict[str, dict] = {}
     skipped_strategy: List[str] = []
-    for k, v in strat_new.items():
-        old = _iter_strategy_old(cur_cfg, k)
-        if _same_value(old, v):
-            skipped_strategy.append(k)
-            continue
-        if not patch_config_value(cfg_path, k, v):
-            raise ValueError(f"策略配置缺少参数 {k}（config/strategies/{strategy_name}/config.yaml），无法写回")
-        written_strategy[k] = {"old": old, "new": v}
-    if written_strategy:
-        reloaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
-        for k, meta in written_strategy.items():
-            if not _same_value(reloaded.get(k), meta["new"]):
-                raise ValueError(f"策略写回校验失败：{k} 期望 {meta['new']} 实际 {reloaded.get(k)}")
+    if strat_new:
+        res = patch_symbol_strategy(symbol, strategy_name, strat_new, root=root)
+        written_strategy = dict(res.get("written") or {})
+        skipped_strategy = list(res.get("skipped") or [])
     written_exit: Dict[str, dict] = {}
     exit_res: dict = {}
     if exit_new:
         exit_res = patch_symbol_exit(symbol, exit_new, root=root)
         written_exit = dict(exit_res.get("written") or {})
     if not written_strategy and not written_exit:
-        skipped = list(exit_res.get("skipped") or [])
+        skipped = skipped_strategy + list(exit_res.get("skipped") or [])
         extra = f"（{', '.join(skipped)} 已是当前值）" if skipped else ""
         raise ValueError(f"候选与当前配置相同（无参数改动），无需写回{extra}")
     files: List[str] = []
     if written_strategy:
-        files.append(f"config/strategies/{strategy_name}/config.yaml")
+        files.append(f"config/strategies/{strategy_name}/symbols/{str(symbol).upper()}.yaml")
     if written_exit:
-        files.append(f"config/symbols/{symbol}.yaml")
+        files.append(f"config/symbols/{str(symbol).upper()}.yaml")
     return {
         "strategy": written_strategy,
         "exit": written_exit,
         "skipped": {"strategy": skipped_strategy,
                     "exit": list(exit_res.get("skipped") or [])},
         "files": files,
-        "new_strategy_version": strategy_hash(strategy_name) if written_strategy else None,
+        "new_strategy_version": strategy_hash(strategy_name, symbol) if written_strategy else None,
         "new_exit_policy_hash": keys.exit_policy_hash(symbol) if written_exit else None,
         "applied_at": keys.now_iso(),
         "apply_mode": apply_mode,
-        "scope": {"strategy": "global", "exit": f"symbol:{symbol}"},
+        "scope": {"strategy": f"symbol:{str(symbol).upper()}", "exit": f"symbol:{str(symbol).upper()}"},
     }
 
 
@@ -296,7 +270,7 @@ def apply_patch_report(symbol: str, run_id: str, cfg: Optional[dict] = None, *,
     rec_strat = (sel.get("versions") or {}).get("strategies") or {}
     rec_exit = (sel.get("filter") or {}).get("exit_policy_hash") or (rep.get("baseline") or {}).get("exit_policy_hash")
     strategy_name = rep.get("strategy") or "vp_trend"
-    if rec_strat.get(strategy_name) and rec_strat[strategy_name] != strategy_hash(strategy_name):
+    if rec_strat.get(strategy_name) and rec_strat[strategy_name] != strategy_hash(strategy_name, symbol):
         raise ValueError("配置自评估后已变化（策略版本不一致），请重新运行进化后再应用")
     if rec_exit and rec_exit != keys.exit_policy_hash(symbol):
         raise ValueError("配置自评估后已变化（exit policy hash 不一致），请重新运行进化后再应用")
@@ -354,8 +328,10 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
         if not manual["ok"]:
             raise ValueError("网格校验失败：" + "；".join(manual["errors"]))
 
-    # ── 选择集：当前版本过滤 + 窗口/产物检查 ──
-    cur = query.current_versions(cfg)
+    # ── 选择集：当前版本过滤（策略版本 = global ⊕ 该 symbol 覆盖）+ 窗口/产物检查 ──
+    cur = query.current_versions(cfg, symbol)
+    if strategy_name not in (cur.get("strategies") or {}):
+        raise ValueError(f"策略 {strategy_name} 在该 symbol 已被禁用（enabled: false）或不存在，无法进化")
     micro_iv = cfg["data"]["timeframes"]["micro"]["interval"]
     micro_ms = common.micro_ms_of(cfg)
     base_policy = load_exit_policy(symbol=symbol)
@@ -416,7 +392,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                                        exit_policy=base_policy)
                     results.append({"ts": ts, "order": order_dict(order), "result": r.__dict__})
                 continue
-            strategy = make_strategy(strategy_name, strategy_overrides)
+            strategy = make_strategy(strategy_name, strategy_overrides, symbol)
             action = strategy.evaluate(MarketContext(
                 symbol=symbol, raw=item["ctx"]["raw"], features=item["ctx"]["pack"],
                 read=item["ctx"]["read"]))
@@ -467,7 +443,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
             history=evolution.format_history(artifacts.list_patches(symbol, cfg)),
             exit_info=exit_info)
         prompt, prompt_meta = evolution.build_prompt(
-            ev, strategy_name=strategy_name, exit_info=exit_info,
+            ev, strategy_name=strategy_name, exit_info=exit_info, symbol=symbol,
             manual_grid=(manual["grid"] if manual and include_grid else {}),
             manual_exit_grid=(manual["exit_grid"] if manual and include_grid else {}),
             include_grid=bool(include_grid),
