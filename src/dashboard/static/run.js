@@ -124,6 +124,7 @@
 
   /* ══ Backtest 窗口 ═══════════════════════════════════════ */
   var bPlan = null;
+  var bDataset = null;      // 该 symbol 的 dataset_status（含 stale_range）：预检时提示「旧版本不在本次窗口内」
   var bStepTouched = false;
   var bTimer = null;
   var bAuditTimer = null;
@@ -355,11 +356,26 @@
     if (w.all && (c.read_new || 0) > 0) {
       notes.push('<div class="notice warn">全量含未读 ts：将新建 read ' + esc(c.read_new) + " 次（≈ " + esc(e.llm_minutes) + " 分钟 LLM）——「0 LLM」只适用于 read 已有的范围；只刷新已有请点「填入已有范围」（或取消全量）</div>");
     }
+    // 该根有旧版本 decision，但不在本次窗口内 → 明确提示（否则「算了但横幅还在」很难察觉）
+    var dsr = (bDataset && bDataset.stale_range) || null;
+    if (dsr && dsr.count) {
+      var gf = g.from ? new Date(g.from).getTime() : null, gt = g.to ? new Date(g.to).getTime() : null;
+      var coversStale = !!(w.all || (gf != null && gt != null && gf <= dsr.from_ts && gt >= dsr.to_ts));
+      if (!coversStale) {
+        notes.push('<div class="notice warn">! 该根还有 ' + esc(dsr.count) + " 条旧版本（" + esc(fmtTime(dsr.from)) + " → " + esc(fmtTime(dsr.to)) +
+          "，" + esc(dsr.count) + " 个 ts）<b>不在本次窗口内</b> → 本次计算不会刷新它们" +
+          ' <button class="btn sm" id="b-fill-stale" type="button" title="把 From/To 填为旧版本范围（只重算旧版本 ts；read 复用 0 LLM）">填入旧版本范围（' + esc(dsr.count) + " 个，0 LLM）</button></div>");
+      }
+    }
     if (notes.length) html += '<div class="bt-notices">' + notes.join("") + "</div>";
     html += "</div>";
     box.innerHTML = html;
     var fillBtn = $("b-fill-existing");
     if (fillBtn) fillBtn.onclick = function () { fillBExisting(p.existing_range || {}, "", null); };
+    var staleBtn = $("b-fill-stale");
+    if (staleBtn && dsr) staleBtn.onclick = function () {
+      fillBExisting(dsr, "已填入旧版本范围（" + dsr.count + " 个 ts；read 复用 0 LLM）→ 预检确认「合法 " + dsr.count + " 个」→ 点「计算」→「审计」", bSym());
+    };
 
     var rawBtn = $("b-raw"), runBtn = $("b-run"), audBtn = $("b-audit"), evoBtn = $("b-evolve");
     if (rawBtn) {
@@ -376,8 +392,11 @@
     if (!p.sym) return;
     var box = $("b-plan-box");
     if (box) box.innerHTML = '<div class="small muted" style="margin-top:var(--sp-3)">预检中…</div>';
-    return getJSON("/api/backtest/plan/" + encodeURIComponent(p.sym) + "?" + bQs(p))
-      .then(function (plan) { bPlan = plan; renderBPlan(plan); syncBStep(plan); })
+    return Promise.all([
+      getJSON("/api/backtest/plan/" + encodeURIComponent(p.sym) + "?" + bQs(p)),
+      getJSON("/api/dataset/status/" + encodeURIComponent(p.sym)).catch(function () { return null; }),
+    ])
+      .then(function (r) { bPlan = r[0]; bDataset = r[1]; renderBPlan(bPlan); syncBStep(bPlan); })
       .catch(function (e) {
         if (box) box.innerHTML = '<div class="notice">预检失败：' + esc(String(e && e.message || e)) + "</div>";
       });
