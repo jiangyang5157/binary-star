@@ -2922,6 +2922,10 @@ def test_run_template_evolution_modes_and_css():
     assert "网格搜索（0 LLM）" in html
     assert "LLM 复盘提议（1 次 LLM）" in html
     assert "同时评估当前网格（对照）" in html
+    # LLM 说明框：默认只留 checkbox 一行；证据说明收进默认收起的「ⓘ 证据范围」折叠（不用纯 tooltip）
+    assert 'id="j-llm-evidence"' in html and "ⓘ 证据范围" in html
+    assert '<details class="llm-evidence-fold" id="j-llm-evidence">' in html   # 无 open：默认收起
+    assert "LLM 看到" in html and "不给 test 结果" in html and "不重读 read" in html
     assert 'id="j-llm-note"' in html and "display:none" in html
     assert "运行进化（窗口）" in html and "Stop" in html
     assert "不再有默认网格" in html and "网格模式必填" in html

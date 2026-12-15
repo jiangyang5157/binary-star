@@ -911,9 +911,16 @@ select.input:focus {
 .runonce-fold[open] > summary { margin-bottom: 10px; }
 .runonce-fold .runonce-body { margin-top: 2px; }
 
-/* LLM 说明框（Evolution LLM tab）：收紧上下内边距与两行间距；对照说明收进 tooltip，
-   避免第一段文字与勾选行中间空一截（原来 8px padding + 6px margin + 12px 等宽行）。 */
-.llm-note { padding: 7px 10px; }
-.llm-note .llm-evidence { line-height: 1.55; }
-.llm-note .llm-compare-row { margin-top: 4px; gap: 4px 10px; }
+/* LLM 说明框（Evolution LLM tab）：默认只有一行「同时评估当前网格（对照）+ ⓘ 证据范围」；
+   证据说明收进可点击的折叠（不用纯 tooltip：触屏/无障碍也能打开），打开后整段占一行。
+   这样框里不再有「中间空一截」，高度 ~30px。 */
+.llm-note { padding: 6px 10px; }
+.llm-note .llm-compare-row { margin-top: 0; gap: 4px 12px; align-items: center; }
 .llm-note .chk { line-height: 1.2; }
+.llm-evidence-fold { display: inline-block; font-size: 11px; color: var(--text-muted); }
+.llm-evidence-fold > summary { cursor: pointer; list-style: none; display: inline-block; border-radius: 4px; padding: 1px 4px; }
+.llm-evidence-fold > summary::-webkit-details-marker { display: none; }
+.llm-evidence-fold > summary:hover { color: var(--text-secondary); background: rgba(74, 143, 224, 0.12); }
+.llm-evidence-fold[open] { flex: 1 1 100%; }
+.llm-evidence-fold[open] > summary { color: var(--text-secondary); }
+.llm-evidence-fold .llm-evidence { margin-top: 4px; line-height: 1.6; color: var(--text-muted); }
