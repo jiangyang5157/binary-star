@@ -391,6 +391,7 @@
     if ($("j-symbol")) $("j-symbol").value = bSym();
     if ($("j-from")) $("j-from").value = bPlan.grid.from || "";
     if ($("j-to")) $("j-to").value = bPlan.grid.to || "";
+    patchViewId = null;
     loadPatches();
     var sec = $("evolution-sec");
     if (sec && sec.scrollIntoView) {
@@ -603,48 +604,65 @@
   var auditWasRunning = false;
 
   function auditSym() { return $("a-symbol") ? $("a-symbol").value : ""; }
-  function setAuditMsg(text) { var el = $("a-msg"); if (el) el.textContent = text || ""; }
+  var auditMsg = "";
+  function setAuditMsg(text) { auditMsg = text || ""; var el = $("a-msg"); if (el) el.textContent = auditMsg; }
+
+  function tile(label, value, sub, cls) {
+    return '<div class="bt-stat"><div class="k">' + esc(label) + '</div><div class="v' + (cls ? " " + cls : "") + '">' +
+      esc(value) + '</div><div class="s">' + sub + "</div></div>";
+  }
 
   function renderCoverage(st) {
     var box = $("a-cover");
     if (!box) return;
     if (!st || st.decisions == null) { box.innerHTML = ""; return; }
-    var pendingCls = st.pending > 0 ? "warn" : "neutral";
-    box.innerHTML = '<div class="row wrap" style="gap:8px">' +
-      badge("decisions " + st.decisions, "neutral") +
-      badge("orders " + st.orders, "neutral") +
-      badge("resolved " + st.resolved, st.resolved > 0 ? "bull" : "neutral") +
-      badge("hold " + st.hold, "neutral") +
-      badge("可定未审计 " + st.pending, pendingCls) +
-      badge("未定 open/pending " + st.open, "neutral") +
-      badge(st.pending === 0 ? "audit 已最新" : "待审计", st.pending === 0 ? "bull" : "warn") +
+    var k = st.kinds || {};
+    var running = !!st.running;
+    var status = running ? badge("运行中…", "warn")
+      : (st.pending > 0 ? badge("待审计 " + st.pending, "warn") : badge("audit 已最新", "bull"));
+    var sub = running ? "" : (st.pending > 0 ? "点「运行 audit（全部）」补齐 " + st.pending + " 条可定未审计" : "所有能定的结果都已落 audit");
+    var html = '<div class="aud-status">' + status +
+      (sub ? '<span class="small muted">' + esc(sub) + "</span>" : "") +
+      '<span class="spacer"></span>' +
+      (st.policy_hash ? '<span class="small muted" title="当前 exit policy 的 hash（audit key 的一部分）；改 exit 参数后旧 audit 自动失效、需重新审计">exit_policy ' + esc(String(st.policy_hash).slice(0, 8)) + "</span>" : "") +
+      '<span class="bt-status small muted" id="a-msg">' + esc(auditMsg) + "</span>" +
       "</div>";
+    html += '<div class="bt-stats cols-4" style="margin-top:var(--sp-2)">' +
+      tile("已下单", st.orders, "decisions " + esc(st.decisions) + " · HOLD " + esc(st.hold)) +
+      tile("已出结果", st.resolved, "tp " + esc(k.tp || 0) + " · sl " + esc(k.sl || 0) + " · no_fill " + esc(k.no_fill || 0)) +
+      tile("未定", st.open, "open / pending（等后续行情）") +
+      tile("待审计", st.pending, st.pending ? "可定未审计：本地数据够、但还没 audit" : "没有可定未审计") +
+      "</div>";
+    box.innerHTML = html;
   }
 
   function renderRecentAudits(list) {
     var box = $("a-recent");
     if (!box) return;
     if (!list || !list.length) {
-      box.innerHTML = '<div class="small muted" style="margin-top:var(--sp-3)">还没有 audit（先跑 audit）。</div>';
+      box.innerHTML = '<div class="bt-subhead"><h3>最近审计</h3><span class="hint">还没有 audit —— 点「运行 audit（全部）」或上方「Backtest 窗口」的「审计」</span></div>';
       return;
     }
     var rows = list.map(function (a) {
       var reason = String(a.exit_reason || "").toUpperCase();
       var cls = reason === "TP" ? "bull" : reason === "SL" ? "bear" : "neutral";
       var pnl = a.pnl_r == null ? "—" : (a.pnl_r >= 0 ? "+" : "") + Number(a.pnl_r).toFixed(2) + "R";
-      var pnlCls = a.pnl_r == null ? "" : a.pnl_r >= 0 ? "ok" : "bad";
+      var pnlCls = a.pnl_r == null ? "" : (a.pnl_r >= 0 ? "ok" : "bad");
+      var dir = String(a.direction || "").toUpperCase();
       return "<tr>" +
-        '<td class="num">' + esc(fmtTime(a.ts)) + "</td>" +
-        "<td>" + badge(reason || "—", cls) + "</td>" +
-        '<td class="num ' + pnlCls + '">' + esc(pnl) + "</td>" +
-        '<td class="num">' + (a.bars_held == null ? "—" : esc(a.bars_held)) + "</td>" +
-        '<td><a class="btn sm" href="/decisions/' +
-          encodeURIComponent(a.decision_key || a.run_id || "") + '">查看</a></td>' +
+        '<td class="num" data-label="Time">' + esc(fmtTime(a.ts)) + "</td>" +
+        '<td data-label="结果">' + badge(reason || "—", cls) + "</td>" +
+        '<td class="num ' + pnlCls + '" data-label="P&L R">' + esc(pnl) + "</td>" +
+        '<td data-label="策略">' + (a.strategy_id ? esc(a.strategy_id) : '<span class="muted">—</span>') + "</td>" +
+        '<td data-label="方向">' + badge(dir || "—", microCls(dir)) + "</td>" +
+        '<td class="num" data-label="Bars">' + (a.bars_held == null ? "—" : esc(a.bars_held)) + "</td>" +
+        '<td><a class="btn sm" href="/decisions/' + encodeURIComponent(a.decision_key || a.run_id || "") + '">查看</a></td>' +
         "</tr>";
     }).join("");
-    box.innerHTML = '<div class="small muted" style="margin:var(--sp-4) 0 4px">最近审计</div>' +
-      '<table class="table"><thead><tr><th>Time</th><th>结果</th><th class="num">P&amp;L R</th>' +
-      '<th class="num">Bars</th><th></th></tr></thead><tbody>' + rows + "</tbody></table>";
+    box.innerHTML = '<div class="bt-subhead"><h3>最近审计</h3><span class="hint">最近 ' + list.length +
+      " 条已定结果（tp / sl / no_fill）；点「查看」进决策详情</span></div>" +
+      '<div class="bt-tablewrap"><table class="table"><thead><tr><th>Time</th><th>结果</th><th class="num">P&amp;L R</th>' +
+      '<th>策略</th><th>方向</th><th class="num">Bars</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
   }
 
   function pollAudit() {
@@ -714,6 +732,10 @@
   /* ══ Evolution ═══════════════════════════════════════════ */
   var jobTimer = null;
   var jobWasRunning = false;
+  var patchViewId = null;
+  var jSelection = null;
+  var MIN_FILLS = 5;
+  var MIN_FILLS_TEST = 2;
 
   function patchSym() { return $("j-symbol") ? $("j-symbol").value : ""; }
   function setJobMsg(text) { var el = $("j-status"); if (el) el.textContent = text || ""; }
@@ -728,105 +750,244 @@
     if (s.win_rate != null) parts.push("win " + Math.round(Number(s.win_rate) * 100) + "%");
     return parts.join(" · ");
   }
+  function rTxt(v) { return v == null ? "—" : (Number(v) >= 0 ? "+" : "") + Number(v).toFixed(2) + "R"; }
+  function pctTxt(v) { return v == null ? "—" : Math.round(Number(v) * 100) + "%"; }
+  function paramChanges(obj) {
+    return Object.keys(obj || {}).filter(function (k) {
+      return obj[k] !== undefined && obj[k] !== null && obj[k] !== "";
+    }).map(function (k) {
+      return '<span class="chg"><span class="k">' + esc(k) + "</span> → " + esc(String(obj[k])) + "</span>";
+    }).join("");
+  }
+  function sameSummary(a, b) {
+    if (!a || !b) return false;
+    return ["orders", "fills", "closed", "wins", "total_r"].every(function (k) { return a[k] === b[k]; });
+  }
 
   function renderPatchReport(p) {
     var box = $("j-report");
     if (!box) return;
     if (!p) {
-      box.innerHTML = '<div class="divider"></div><div class="small muted">还没有 patch 报告（跑一次 evolution）。</div>';
+      box.innerHTML = '<div class="bt-subhead"><h3>最近一次报告</h3><span class="hint">还没有 patch 报告 —— 配好网格后点「运行 evolution」</span></div>';
       return;
     }
     var base = p.baseline || {};
-    var html = '<div class="divider"></div>';
-    html += '<div class="row wrap" style="gap:8px;margin-bottom:6px">' +
-      badge(p.accepted ? "accepted" : "rejected", p.accepted ? "bull" : "bear") +
-      badge(p.run_id || "", "neutral") +
-      badge(p.strategy || "", "gold") +
-      '<span class="small muted">' + esc(fmtTime(p.created_at)) + "</span></div>";
-    html += '<div class="small" style="color:var(--text-secondary);margin-bottom:8px">' + esc(p.reason || "") + "</div>";
-    html += '<div class="kv-grid">' +
-      kv("baseline train", esc(summ(base.train))) +
-      kv("baseline test", esc(summ(base.test))) +
-      kv("chosen", '<span class="small">' + esc(JSON.stringify(p.chosen || {})) + "</span>") +
-      kv("test result", esc(summ(p.test_result))) +
-      kv("patch", '<span class="small">' + esc(JSON.stringify(p.patch || {})) + "</span>") +
-      kv("applied", p.applied
-        ? '<span class="small">' + esc(JSON.stringify(p.applied)) + "</span>"
-        : '<span class="muted">否（未写回配置）</span>') +
-      "</div>";
     var cands = p.candidates || [];
+    var chosen = p.chosen || {};
+    var ovS = chosen.strategy || {};
+    var ovE = chosen.exit || {};
+    var chosenTrain = cands.length ? cands[0].train : base.train;
+    var testRes = p.test_result || {};
+    var accepted = !!p.accepted;
+    var minTrain = (jSelection && jSelection.min_fills) || MIN_FILLS;
+    var minTest = (jSelection && jSelection.min_fills_test) || MIN_FILLS_TEST;
+    var chTrainFills = chosenTrain && chosenTrain.fills != null ? chosenTrain.fills : 0;
+    var testFills = testRes && testRes.fills != null ? testRes.fills : 0;
+    var sameAsBase = sameSummary(chosenTrain, base.train);
+
+    var html = '<div class="bt-verdict">' +
+      '<span class="verdict ' + (accepted ? "acc" : "rej") + '">' + (accepted ? "ACCEPTED 采纳" : "REJECTED 未采纳") + "</span>" +
+      badge(p.strategy || "—", "gold") +
+      '<span class="mono small">' + esc(p.run_id || "") + "</span>" +
+      '<span class="small muted">' + esc(fmtTime(p.created_at)) +
+        (p.elapsed_ms != null ? " · " + (Number(p.elapsed_ms) / 1000).toFixed(1) + "s" : "") + "</span>" +
+      "</div>";
+
+    var verdictLine;
+    if (accepted) verdictLine = "候选在样本外（test）也赢过基线 → 采纳。";
+    else if (sameAsBase) verdictLine = "未采纳：train 上最优候选与基线一致 —— 当前配置已是网格内最优，没有更好的组合。";
+    else verdictLine = "未采纳：候选在 train 上更好，但样本外（test）没赢过基线 —— 很可能过拟合。";
+    html += '<div class="bt-reason">' + esc(verdictLine) + ' <span class="small muted">（' + esc(p.reason || "") + "）</span></div>";
+
+    if (chTrainFills < minTrain || testFills < minTest) {
+      html += '<div class="bt-notices"><div class="notice">! 样本偏少：候选 train 成交 ' + esc(chTrainFills) +
+        " 笔（门槛 ≥" + esc(minTrain) + "）· test 成交 " + esc(testFills) + " 笔（门槛 ≥" + esc(minTest) +
+        "）→ 结论参考意义有限；建议攒到 1–2 周（或调整 From/To）再进化</div></div>";
+    }
+
+    var chg = paramChanges(ovS) + paramChanges(ovE);
+    html += '<div class="bt-changes"><span>候选参数覆盖：</span>' +
+      (chg || '<span class="muted">无（= 当前配置）</span>') +
+      '<span class="muted">· 未列出的参数保持当前配置</span></div>';
+
+    html += '<div class="bt-subhead"><h3>基线 vs 候选</h3><span class="hint">train / test 按时间顺序 70 / 30 切分（test = 最近 30%）</span></div>';
+    function cell(s, key, fmt, cls) {
+      var v = s ? s[key] : null;
+      if (v == null) return '<td class="num">—</td>';
+      return '<td class="num' + (cls ? " " + cls(v) : "") + '">' + fmt(v) + "</td>";
+    }
+    function cmpRow(label, key, fmt, cls) {
+      return "<tr><td>" + esc(label) + "</td>" + cell(base.train, key, fmt, cls) + cell(base.test, key, fmt, cls) +
+        cell(chosenTrain, key, fmt, cls) + cell(testRes, key, fmt, cls) + "</tr>";
+    }
+    html += '<div class="bt-tablewrap"><table class="table"><thead><tr><th>指标</th>' +
+      '<th class="num">基线 train</th><th class="num">基线 test</th><th class="num">候选 train</th><th class="num">候选 test</th></tr></thead><tbody>' +
+      cmpRow("Orders", "orders", function (v) { return esc(v); }) +
+      cmpRow("成交 fills", "fills", function (v) { return esc(v); }) +
+      cmpRow("胜率", "win_rate", pctTxt) +
+      cmpRow("Avg R", "avg_r", rTxt) +
+      cmpRow("Total R", "total_r", rTxt, function (v) { return v >= 0 ? "ok" : "bad"; }) +
+      "</tbody></table></div>";
+
+    if (accepted) {
+      if (p.applied) {
+        html += '<div class="bt-notices"><div class="notice ok">→ 已写回配置：' + paramChanges(p.applied.overrides) +
+          ' · 新策略版本 <span class="mono">' + esc(p.applied.new_strategy_version || "") +
+          '</span>；下一步：Backtest 窗口勾「全量」→ 计算 → 审计（0 LLM）→ 再进化。</div></div>';
+      } else {
+        html += '<div class="bt-notices"><div class="notice ok">→ 未写回配置（未勾选「采纳后写回配置」）：要生效请重跑并勾选，或手工改 config/strategies/' +
+          esc(p.strategy || "") + "/config.yaml；之后在 Backtest 窗口「全量」重算 decision + 审计。</div></div>";
+      }
+    } else {
+      html += '<div class="bt-notices"><div class="notice">未改动任何配置。想再试：放宽网格 / 换策略 / 扩大 From–To 范围（样本足够时再进化）。</div></div>';
+    }
+
     if (cands.length) {
-      var chS = JSON.stringify((p.chosen || {}).strategy || {});
-      var chE = JSON.stringify((p.chosen || {}).exit || {});
-      html += '<div class="small muted" style="margin:12px 0 4px">候选（按 train fitness 排序；chosen 高亮；候选只在内存评估、不落盘）</div>' +
-        '<table class="table"><thead><tr><th>#</th><th>strategy 覆盖</th><th>exit 覆盖</th><th>train</th>' +
-        '<th class="num">fitness</th></tr></thead><tbody>' +
-        cands.slice(0, 10).map(function (c, i) {
-          var isChosen = JSON.stringify(c.strategy || {}) === chS && JSON.stringify(c.exit || {}) === chE;
-          return "<tr" + (isChosen ? ' style="background:rgba(212,163,72,.08)"' : "") + ">" +
-            '<td class="num">' + (i + 1) + "</td>" +
-            '<td class="mono small">' + esc(JSON.stringify(c.strategy || {})) + "</td>" +
-            '<td class="mono small">' + esc(JSON.stringify(c.exit || {})) + "</td>" +
+      var chS = JSON.stringify(ovS);
+      var chE = JSON.stringify(ovE);
+      var show = cands.slice(0, 10);
+      html += '<div class="bt-subhead"><h3>候选排名</h3><span class="hint">按 train fitness 倒序；chosen 高亮；候选只在内存评估、不落盘' +
+        (cands.length > show.length ? " · 显示前 " + show.length + " / 共 " + cands.length : "") + "</span></div>";
+      html += '<div class="bt-tablewrap"><table class="table"><thead><tr><th class="num">#</th><th>参数覆盖</th>' +
+        '<th>train</th><th class="num">fitness</th></tr></thead><tbody>' +
+        show.map(function (c, i) {
+          var isChosen = (i === 0) || (JSON.stringify(c.strategy || {}) === chS && JSON.stringify(c.exit || {}) === chE);
+          var params = paramChanges(c.strategy) + paramChanges(c.exit);
+          if (!params) params = '<span class="muted">—（= 当前配置）</span>';
+          return "<tr" + (isChosen ? ' class="patch-active"' : "") + ">" +
+            '<td class="num">' + (i + 1) + (isChosen ? ' <span class="badge gold">chosen</span>' : "") + "</td>" +
+            "<td>" + params + "</td>" +
             '<td class="small">' + esc(summ(c.train)) + "</td>" +
-            '<td class="num">' + (c.fitness == null ? "—" : Number(c.fitness).toFixed(2)) + "</td></tr>";
-        }).join("") + "</tbody></table>";
+            '<td class="num">' + (c.fitness == null
+              ? '<span class="muted" title="train 成交不足门槛 → 不可选">样本不足</span>'
+              : Number(c.fitness).toFixed(2)) + "</td></tr>";
+        }).join("") + "</tbody></table></div>";
     }
     box.innerHTML = html;
   }
 
-  function renderPatchHistory(list) {
+  function renderPatchHistory(list, activeRunId) {
     var box = $("j-history");
     if (!box) return;
     if (!list || !list.length) { box.innerHTML = ""; return; }
-    var rows = list.map(function (p, i) {
-      return "<tr>" +
-        '<td class="num">' + esc(fmtTime(p.created_at)) + "</td>" +
-        '<td class="mono">' + esc(p.run_id || "") + "</td>" +
-        "<td>" + esc(p.strategy || "") + "</td>" +
-        "<td>" + badge(p.accepted ? "accepted" : "rejected", p.accepted ? "bull" : "bear") + "</td>" +
-        '<td class="small muted">' + esc(p.reason || "") + "</td>" +
-        '<td><button class="btn sm" data-patch="' + i + '">查看</button></td></tr>';
+    var acc = list.filter(function (p) { return p.accepted; }).length;
+    var rows = list.map(function (p) {
+      var short = String(p.reason || "").replace(/^(accepted|rejected):\s*/, "");
+      return '<tr' + (p.run_id === activeRunId ? ' class="patch-active"' : "") + ">" +
+        '<td class="num" data-label="Time">' + esc(fmtTime(p.created_at)) + "</td>" +
+        '<td data-label="Strategy">' + esc(p.strategy || "—") + "</td>" +
+        '<td data-label="Verdict">' + badge(p.accepted ? "accepted" : "rejected", p.accepted ? "bull" : "bear") + "</td>" +
+        '<td class="small muted" data-label="Reason">' + esc(short.slice(0, 72)) + "</td>" +
+        '<td><button class="btn sm" data-patch="' + esc(p.run_id || "") + '">查看</button></td></tr>';
     }).join("");
-    box.innerHTML = '<div class="small muted" style="margin:var(--sp-4) 0 4px">patch 历史（点击查看）</div>' +
-      '<table class="table"><thead><tr><th>Time</th><th>Run</th><th>Strategy</th><th>Verdict</th>' +
-      "<th>Reason</th><th></th></tr></thead><tbody>" + rows + "</tbody></table>";
+    box.innerHTML = '<div class="bt-subhead"><h3>patch 历史</h3><span class="hint">' +
+      list.length + " 条 · accepted " + acc + " · 点击「查看」切换上面的报告</span></div>" +
+      '<div class="bt-tablewrap"><table class="table"><thead><tr><th>Time</th><th>Strategy</th><th>Verdict</th>' +
+      "<th>Reason</th><th></th></tr></thead><tbody>" + rows + "</tbody></table></div>";
     Array.prototype.forEach.call(box.querySelectorAll("button[data-patch]"), function (b) {
-      b.addEventListener("click", function () {
-        renderPatchReport(list[Number(b.getAttribute("data-patch"))]);
-      });
+      b.onclick = function () {
+        var id = b.getAttribute("data-patch");
+        var pick = null;
+        list.forEach(function (p) { if (p.run_id === id) pick = p; });
+        if (!pick) return;
+        patchViewId = id;
+        renderPatchReport(pick);
+        renderPatchHistory(list, id);
+      };
     });
+  }
+
+  function selectionRangeTxt(r) {
+    r = r || {};
+    if (r.all || (!r.from && !r.to)) return "全部（到最新）";
+    return (r.from ? esc(r.from) : "最早") + " → " + (r.to ? esc(r.to) : "最新");
+  }
+
+  function updateJobEstimate() {
+    var box = $("j-estimate");
+    if (!box) return;
+    var grid, exitGrid;
+    try {
+      grid = gridFromEditor("j-grid-rows");
+      exitGrid = gridFromEditor("j-exit-rows");
+    } catch (e) {
+      box.innerHTML = '<span style="color:var(--warn)">网格：' + esc(e && e.message || e) + "</span>";
+      return;
+    }
+    var sg = Object.keys(grid).reduce(function (n, k) { return n * Math.max(1, (grid[k] || []).length); }, 1);
+    var eg = Object.keys(exitGrid).reduce(function (n, k) { return n * Math.max(1, (exitGrid[k] || []).length); }, 1);
+    var cands = sg * eg;
+    var s = jSelection || {};
+    var parts = ["候选 <b>" + cands + "</b> 个" + (eg > 1 ? "（策略 " + sg + " × exit " + eg + "）" : "")];
+    if (s.decisions) {
+      var trainN = s.split ? s.split.train : s.decisions;
+      var testN = s.split ? s.split.test : 0;
+      parts.push("train 评估 ≈ " + cands + " × " + trainN + " 个 decision · test 只评 chosen（" + testN + " 个）");
+      parts.push("≈ " + (cands * trainN) + " 次模拟（秒级）· 不调 LLM");
+    }
+    box.innerHTML = parts.join(" · ");
   }
 
   function renderSelection(d) {
     var box = $("j-selection");
     if (!box) return;
-    var s = d.selection || {};
-    box.innerHTML = "selection：<b>" + (s.decisions || 0) + "</b> 个 decision · <b>" +
-      (s.orders || 0) + "</b> 个 order · <b>" + (s.audits || 0) + "</b> 个 audit" +
-      "　（用该标的当前策略版本的全部 decision；候选参数只在内存评估、不落盘）";
+    var s = (d && d.selection) || {};
+    jSelection = s;
+    var sp = s.split || {}, r = s.range || {};
+    var html = '<div class="kv"><span>该根已有</span><b>' +
+      esc(s.total_decisions != null ? s.total_decisions : s.decisions) + " decisions</b></div>" +
+      '<div class="kv"><span>本次范围</span><b>' + selectionRangeTxt(r) + " → " + esc(s.decisions) + " decisions · " +
+      esc(s.orders) + " orders · " + esc(s.audits) + " 已审计（" + esc(s.closed) + " 已结算）</b></div>" +
+      '<div class="kv"><span>切分 / 门槛</span><b>train ' + esc(sp.train) + " / test " + esc(sp.test) +
+      "（时间序 70/30）· 基线已结算 train " + esc(sp.train_closed) + " / test " + esc(sp.test_closed) +
+      " · 门槛 ≥" + esc(s.min_fills) + " / ≥" + esc(s.min_fills_test) + " 笔成交</b></div>";
+    var warn = "";
+    if (!s.decisions) {
+      warn = '<div class="bt-notices"><div class="notice">! 范围内没有 decision —— 先在「Backtest 窗口」拉数据并计算，或调整 From/To</div></div>';
+    } else if (sp.train_closed < s.min_fills || sp.test_closed < s.min_fills_test) {
+      warn = '<div class="bt-notices"><div class="notice">! 样本偏少：基线 train 已结算 ' + esc(sp.train_closed) + " 笔 / test " +
+        esc(sp.test_closed) + " 笔（门槛 ≥" + esc(s.min_fills) + " / ≥" + esc(s.min_fills_test) +
+        "）→ 候选多半会被 rejected；建议攒到 1–2 周或扩大 From–To</div></div>";
+    }
+    box.innerHTML = html + warn;
+    updateJobEstimate();
   }
 
   function loadPatches() {
     var sym = patchSym();
     if (!sym) return;
-    getJSON("/api/patches/" + encodeURIComponent(sym)).then(function (d) {
-      renderSelection(d);
-      var gbox = $("j-grid-rows");
-      if (gbox && gbox.children.length === 0 && d.default_grid) {
-        renderGridEditor("j-grid-rows", d.default_grid);
-      }
-      var list = d.patches || [];
-      renderPatchReport(list[0] || null);
-      renderPatchHistory(list);
-    }).catch(function () {});
+    var q = new URLSearchParams();
+    var from = ($("j-from") ? $("j-from").value : "").trim();
+    var to = ($("j-to") ? $("j-to").value : "").trim();
+    if (from) q.set("ts_from", from);
+    if (to) q.set("ts_to", to);
+    getJSON("/api/patches/" + encodeURIComponent(sym) + (q.toString() ? "?" + q.toString() : ""))
+      .then(function (d) {
+        renderSelection(d);
+        var gbox = $("j-grid-rows");
+        if (gbox && gbox.children.length === 0 && d.default_grid) {
+          renderGridEditor("j-grid-rows", d.default_grid);
+        }
+        var list = d.patches || [];
+        var cur = null;
+        if (patchViewId) {
+          for (var i = 0; i < list.length; i++) { if (list[i].run_id === patchViewId) { cur = list[i]; break; } }
+        }
+        if (!cur) cur = list[0] || null;
+        if (cur) patchViewId = cur.run_id;
+        renderPatchReport(cur);
+        renderPatchHistory(list, cur ? cur.run_id : null);
+        updateJobEstimate();
+      }).catch(function () {});
   }
 
   function jobStatusText(st) {
-    if (st.running) return (st.kind || "job") + " 运行中…";
-    if (st.returncode === 0) return (st.kind || "job") + " 完成";
-    if (st.returncode === -9 || st.returncode === -15) return (st.kind || "job") + " 已停止";
+    var name = (st.kind === "evolve" || st.kind === "patch") ? "evolution" : (st.kind || "job");
+    if (st.running) return name + " 运行中…";
+    if (st.returncode === 0) return name + " 完成";
+    if (st.returncode === -9 || st.returncode === -15) return name + " 已停止";
     if (st.returncode == null) return "";
-    return (st.kind || "job") + " 失败（rc " + st.returncode + "）";
+    return name + " 失败（rc " + st.returncode + "）";
   }
 
   function pollJob() {
@@ -870,8 +1031,8 @@
     var to = ($("j-to") ? $("j-to").value : "").trim();
     var apply = $("j-apply") && $("j-apply").checked;
     if (apply && !window.confirm("采纳后会写回 config/strategies/" + strat + "/config.yaml。继续？")) return;
-    var range = (from || to) ? "（ts 范围 " + (from || "最早") + " → " + (to || "最新") + "）" : "（全部 decision）";
-    if (!window.confirm("跑 evolution（" + sym + " / " + strat + "）" + range + "？\n\n不重调 LLM；约 10-30s，可 Stop。")) return;
+    if (!window.confirm("跑 evolution（" + sym + " / " + strat + "）？\n\n不重调 LLM；约 10–30s，可 Stop。")) return;
+    patchViewId = null;
     var q = new URLSearchParams({ kind: "evolve", symbol: sym, strategy: strat });
     if (grid) q.set("grid", grid);
     if (exitGrid) q.set("exit_grid", exitGrid);
@@ -963,7 +1124,18 @@
     if (jSym) jSym.addEventListener("change", function () {
       var out = $("j-output"); if (out) out.style.display = "none";
       setJobMsg("");
+      patchViewId = null;
       loadPatches();
+    });
+    ["j-from", "j-to"].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener("change", function () { patchViewId = null; loadPatches(); });
+    });
+    var jStrat = $("j-strategy");
+    if (jStrat) jStrat.addEventListener("change", function () { updateJobEstimate(); });
+    ["j-grid-rows", "j-exit-rows"].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener("input", function () { updateJobEstimate(); });
     });
   }
 

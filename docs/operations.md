@@ -70,8 +70,8 @@ python3 -m src.dashboard.server --port 8091 --data-root backtest   # 回测 dash
 - **Run** —
   **Backtest 窗口**（按区间批量：Symbol · 决策间隔（默认 manifest，30m）· 最近 N 天 / From-To / 全量 · Strategies → **预检**（0 LLM：合法 ts、新建/复用 feature·read·decision、LLM 次数与预计耗时、raw 预热/窗口不足/缺 key 提示、订单预估）→ **拉 raw**（只补缺、重叠跳过）→ **计算（read + decision）**（唯一 LLM；进度 `[i/N]`、输出实时、失败重试只补缺）→ **审计**（带范围）→ **去进化**（把窗口 ts 填进 Evolution）→ 顶部数据集概览（raw 跨度/decisions/orders/audits/新鲜度））；
   **Run once**（单决策点：预检会调几次 LLM / 复用什么 → 运行结果 + 链路 key + 最近决策「填回 ts」；界面不出现阶段编号）·
-  **Audit**（覆盖：decisions/orders/resolved/可定未审计/未定 → 运行 + 实时进度）·
-  **Evolution**（selection 概况 + **结构化参数网格** + from/to 范围 + 候选表 + patch 报告/历史）；
+  **Audit**（状态徽章 audit 已最新/待审计 + 4 卡：已下单 / 已出结果（tp·sl·no_fill）/ 未定 / 待审计 + exit_policy hash；`运行 audit（全部）`/Stop + 实时进度；最近审计表：Time/结果/P&L R/策略/方向/Bars/查看）·
+  **Evolution**（范围预览：decisions/orders/已审计/已结算 + 70/30 切分 + 基线已结算 + 门槛 + 样本偏少提示；结构化参数网格 + 候选数/模拟量预估；报告：ACCEPTED/REJECTED + 中文结论 + 参数覆盖 + **基线 vs 候选**（train/test）对比表 + 候选排名（chosen 高亮 / 样本不足）+ 下一步；patch 历史高亮可切换）；
   回测操作步骤见 [`backtest-sop.md`](backtest-sop.md)；
 - **Logs** — 健康卡（SERVER/LIVE/**READ**/AUDIT/JOB/ERRORS）· 可读事件（全组件）· 按 `run_id` 聚合批量事件 · 时间窗（默认 24h / 最近一次 run / 全部）· `/logs?symbol=…&component=…` 直达；
 - **Tools** — 仓位计算（Symbol 精度/最小下单量 + 「从最新决策带入」）。

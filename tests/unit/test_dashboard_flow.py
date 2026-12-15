@@ -231,6 +231,11 @@ def test_history_and_audit_history(mock_root, rows):
     audits = c.get("/api/audit-history/XAUTUSDT?limit=20").json()["audits"]
     assert len(audits) == 6
     assert {a["exit_reason"] for a in audits} == {"tp", "sl", "no_fill"}
+    # 最近审计表需要策略/方向/入场/出场（join decision）
+    assert {a["strategy_id"] for a in audits} == {"vp_trend", "vp_range"}
+    assert {a["direction"] for a in audits} == {"LONG", "SHORT"}
+    assert all(a["entry"] is not None for a in audits)
+    assert any(a["exit_price"] is not None for a in audits)
 
 
 def test_pulse_history(mock_root):
@@ -259,9 +264,12 @@ def test_audit_status_counts_and_up_to_date(mock_root):
     assert st["running"] is False and st["up_to_date"] is True and st["pending"] == 0
     assert st["decisions"] == 10 and st["hold"] == 2 and st["orders"] == 8
     assert st["resolved"] == 6 and st["open"] == 2          # open(1) + pending(1)
+    assert st["kinds"] == {"tp": 2, "sl": 2, "no_fill": 2, "open": 2, "hold": 2}
+    assert st["policy_hash"] and len(st["policy_hash"]) == 12
     b = c.get("/api/audits/status?symbol=BTCUSDT").json()
     assert b["decisions"] == 6 and b["hold"] == 2 and b["orders"] == 4
     assert b["resolved"] == 3 and b["open"] == 1
+    assert b["kinds"] == {"tp": 1, "sl": 1, "no_fill": 1, "open": 1, "hold": 2}
     res = c.post("/api/audits/run?symbol=XAUTUSDT").json()
     assert res["started"] is False and res["up_to_date"] is True
 
@@ -286,11 +294,29 @@ def test_patches_history(mock_root, rows):
     c = TestClient(app)
     d = c.get("/api/patches/XAUTUSDT").json()
     assert d["symbol"] == "XAUTUSDT"
-    assert d["selection"] == {"decisions": 10, "orders": 8, "audits": 6}
+    sel = d["selection"]
+    assert (sel["decisions"], sel["orders"], sel["audits"], sel["closed"]) == (10, 8, 6, 4)
+    assert sel["total_decisions"] == 10
+    assert sel["range"] == {"from": None, "to": None, "all": True}
+    # 70/30 时间序切分：train 01:00–07:00（已结算 3）、test 08:00–10:00（已结算 1：08:00 sl）
+    assert sel["split"] == {"train": 7, "test": 3, "train_closed": 3, "test_closed": 1}
+    assert (sel["min_fills"], sel["min_fills_test"]) == (5, 2)
     assert d["default_grid"]["structural_buffer_atr"]
     assert [p["run_id"] for p in d["patches"]] == ["20261215_120000", "20261214_180000"]
     assert d["patches"][0]["accepted"] is True and d["patches"][1]["accepted"] is False
     assert c.get("/api/patches/NOPE").status_code == 404
+
+    # From/To 只影响 selection（范围预览），patch 历史不变
+    r = c.get("/api/patches/XAUTUSDT?ts_from=2026-12-14T03:00:00%2B00:00&ts_to=2026-12-14T06:00:00%2B00:00").json()
+    rs = r["selection"]
+    assert (rs["decisions"], rs["orders"], rs["audits"], rs["closed"]) == (4, 4, 3, 2)
+    assert rs["range"]["all"] is False and rs["range"]["from"].startswith("2026-12-14T03:00")
+    assert rs["split"] == {"train": 2, "test": 2, "train_closed": 1, "test_closed": 1}
+    assert rs["total_decisions"] == 10
+    assert [p["run_id"] for p in r["patches"]] == ["20261215_120000", "20261214_180000"]
+    # 空范围
+    e = c.get("/api/patches/XAUTUSDT?ts_from=2030-01-01T00:00:00%2B00:00").json()["selection"]
+    assert e["decisions"] == 0 and e["split"] == {"train": 0, "test": 0, "train_closed": 0, "test_closed": 0}
 
 
 def test_loop_status_idle(mock_root):

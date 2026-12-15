@@ -38,6 +38,8 @@ DEFAULT_GRID = {
     "target_source": ["macro", "micro"],
 }
 SUMMARY_KEYS = ("orders", "fills", "closed", "open", "wins", "win_rate", "avg_r", "total_r")
+MIN_FILLS = 5            # train 最少成交笔数（不足 → fitness = -inf，不可选）
+MIN_FILLS_TEST = 2       # test（样本外）最少成交笔数
 
 
 def _summary(results: List[dict]) -> dict:
@@ -136,7 +138,8 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                     ts_from: Optional[int] = None, ts_to: Optional[int] = None,
                     decision_keys: Optional[List[str]] = None, grid: Optional[dict] = None,
                     exit_grid: Optional[dict] = None, train_ratio: float = 0.7,
-                    min_fills: int = 5, min_fills_test: int = 2, margin: float = 1.0,
+                    min_fills: int = MIN_FILLS, min_fills_test: int = MIN_FILLS_TEST,
+                    margin: float = 1.0,
                     apply: bool = False, client: Any = None, log: bool = True,
                     run_id: Optional[str] = None) -> dict:
     cfg = cfg or load_system_config()

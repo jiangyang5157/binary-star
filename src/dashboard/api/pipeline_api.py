@@ -299,15 +299,24 @@ def audits_history(symbol: str, limit: int = Query(default=10, ge=1, le=200)) ->
 
     symbol = symbol.upper()
     audits = artifacts.list_artifacts("audit", symbol)[::-1][:limit]
+    decs = {d.get("key"): d for d in artifacts.list_artifacts("decision", symbol)}
     rows: List[Dict[str, Any]] = []
     for a in audits:
         o = a.get("outcome") or {}
+        d = decs.get(a.get("decision_key")) or {}
+        ch = d.get("chosen") or {}
+        order = ch.get("order") or {}
         rows.append({
             "run_id": str(a.get("decision_key") or a.get("key") or ""),
             "key": a.get("key"),
             "decision_key": a.get("decision_key"),
             "ts": a.get("ts"),
             "generated_at": a.get("created_at"),
+            "strategy_id": ch.get("strategy_id"),
+            "direction": ch.get("direction"),
+            "rr": order.get("rr"),
+            "entry": order.get("entry"),
+            "exit_price": o.get("exit_price"),
             "exit_reason": o.get("exit_reason"),
             "pnl_r": o.get("pnl_r"),
             "filled": o.get("filled"),
@@ -336,21 +345,52 @@ def run_plan(symbol: str, ts: str = Query(default="now"),
 
 
 @router.get("/patches/{symbol}")
-def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100)) -> Dict[str, Any]:
-    """进化（patch）历史 + 当前 selection 概况（供 Run 页）。"""
-    from src.stages.patch import DEFAULT_GRID
+def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
+            ts_from: str = Query(""), ts_to: str = Query("")) -> Dict[str, Any]:
+    """进化（patch）历史 + 当前 selection 概况（可按 From/To 预览范围：decisions/orders/已结算、70/30 切分）。
+
+    ``ts_from/ts_to`` 只影响 ``selection``（进化范围预览）；patch 历史始终返回全部。
+    """
+    from src.pipeline.data import load_system_config
+    from src.stages import common
+    from src.stages.patch import DEFAULT_GRID, MIN_FILLS, MIN_FILLS_TEST
     from src.store import artifacts, query
 
     symbol = symbol.upper()
     if symbol not in _symbols():
         raise HTTPException(status_code=404, detail=f"unknown symbol {symbol}")
-    rows = query.decision_rows(symbol)
+    cfg = load_system_config()
+    all_rows = query.decision_rows(symbol)
+    rows = all_rows
+    if (ts_from or "").strip():
+        t = common.parse_ts(ts_from.strip(), cfg)
+        rows = [r for r in rows if int(r["ts"]) >= t]
+    if (ts_to or "").strip():
+        t = common.parse_ts(ts_to.strip(), cfg)
+        rows = [r for r in rows if int(r["ts"]) <= t]
     orders = [r for r in rows if r.get("chosen")]
+    resolved = [r for r in orders if r.get("audit")]
+    closed = [r for r in resolved if r.get("pnl_r") is not None]
+    split_n = max(1, int(len(rows) * 0.7)) if rows else 0
+    train, test = rows[:split_n], rows[split_n:]
+
+    def _closed(xs: list) -> int:
+        return sum(1 for r in xs if r.get("chosen") and r.get("audit") and r.get("pnl_r") is not None)
+
     items = artifacts.list_patches(symbol)
     return {
         "symbol": symbol,
-        "selection": {"decisions": len(rows), "orders": len(orders),
-                      "audits": sum(1 for r in rows if r.get("audit"))},
+        "selection": {
+            "decisions": len(rows), "orders": len(orders), "audits": len(resolved),
+            "closed": len(closed),
+            "range": {"from": (ts_from or "").strip() or None,
+                      "to": (ts_to or "").strip() or None,
+                      "all": not ((ts_from or "").strip() or (ts_to or "").strip())},
+            "split": {"train": len(train), "test": len(test),
+                      "train_closed": _closed(train), "test_closed": _closed(test)},
+            "min_fills": MIN_FILLS, "min_fills_test": MIN_FILLS_TEST,
+            "total_decisions": len(all_rows),
+        },
         "default_grid": DEFAULT_GRID,
         "patches": items[:limit],
     }

@@ -479,18 +479,24 @@ def start_audit(symbol: str = Query(""),
 
 
 def _audit_progress(symbol: str) -> dict[str, Any]:
-    """audit 覆盖：decisions / hold / orders / resolved / pending（可定未审计）/ open（未定）。"""
-    from src.store import query
+    """audit 覆盖：decisions / hold / orders / resolved / pending（可定未审计）/ open（未定）
+    + 结果分布（tp/sl/no_fill/open/hold）+ 当前 exit policy hash（audit key 的一部分）。"""
+    from collections import Counter
+
+    from src.store import keys, query
 
     rows = query.decision_rows(symbol)
     orders = [r for r in rows if r.get("chosen")]
     resolved = [r for r in orders if r.get("audit")]
     pending = query.audit_pending(symbol)
+    kinds = Counter(r.get("kind") or "hold" for r in rows)
     return {
         "decisions": len(rows), "hold": len(rows) - len(orders), "orders": len(orders),
         "resolved": len(resolved), "pending": pending,
         "open": max(0, len(orders) - len(resolved) - pending),
         "total": len(orders),
+        "kinds": {k: kinds.get(k, 0) for k in ("tp", "sl", "no_fill", "open", "hold")},
+        "policy_hash": keys.exit_policy_hash(symbol),
         "latest_ts": keys_ts(rows[-1]["ts"]) if rows else None,
         "latest_audit_ts": keys_ts(resolved[-1]["ts"]) if resolved else None,
     }

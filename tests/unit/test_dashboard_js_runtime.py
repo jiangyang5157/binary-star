@@ -448,7 +448,16 @@ function makeEl(id) {
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
     appendChild(c) { this.children.push(c); return c; }, removeChild(c) { return c; },
     firstChild: null,
-    insertAdjacentHTML(pos, html) { this._html += html; this.children.push(makeEl("row")); },
+    insertAdjacentHTML(pos, html) {
+      this._html += html;
+      const vals = [];
+      String(html).replace(/value="([^"]*)"/g, (_, v) => { vals.push(v); return _; });
+      const row = makeEl("row");
+      row.querySelector = (sel) => sel === ".g-key" ? { value: vals[0] || "" }
+        : sel === ".g-vals" ? { value: vals[1] || "" } : null;
+      this.children.push(row);
+      this.querySelectorAll = (sel) => (sel === ".grid-row" ? this.children.slice() : []);
+    },
     get lastElementChild() { return this.children[this.children.length - 1] || null; },
   };
   Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; } });
@@ -495,10 +504,14 @@ const run = {
 const auditStatus = {
   running: false, symbol: "XAUTUSDT", decisions: 10, hold: 2, orders: 8, resolved: 6,
   pending: 0, open: 2, up_to_date: true, total: 8, output: "",
+  kinds: { tp: 2, sl: 1, no_fill: 3, open: 2, hold: 2 }, policy_hash: "abcd1234ef56",
 };
 const patches = {
   symbol: "XAUTUSDT",
-  selection: { decisions: 10, orders: 8, audits: 6 },
+  selection: { decisions: 10, orders: 8, audits: 6, closed: 5, total_decisions: 10,
+    range: { from: null, to: null, all: true },
+    split: { train: 7, test: 3, train_closed: 4, test_closed: 2 },
+    min_fills: 5, min_fills_test: 2 },
   default_grid: { structural_buffer_atr: [0.75, 1.5, 2.5], target_source: ["macro", "micro"] },
   patches: [
     { run_id: "20261215_120000", strategy: "vp_trend", accepted: true, created_at: "2026-12-15T12:00:00+00:00",
@@ -517,7 +530,8 @@ const patches = {
 };
 const audits = { symbol: "XAUTUSDT", audits: [
   { run_id: "dkey123456789", key: "akey1", decision_key: "dkey123456789", ts: 1797213600000,
-    exit_reason: "tp", pnl_r: 1.8, filled: true, bars_held: 4 },
+    exit_reason: "tp", pnl_r: 1.8, filled: true, bars_held: 4,
+    strategy_id: "vp_trend", direction: "SHORT" },
 ] };
 global.fetch = (url) => {
   const u = String(url);
@@ -567,19 +581,30 @@ setTimeout(() => {
     if (resHtml.indexOf(t) === -1) problems.push("result missing: " + t);
   });
   const cover = (elements["a-cover"] || {})._html || "";
-  ["decisions 10", "resolved 6", "可定未审计 0", "audit 已最新"].forEach((t) => {
+  ["audit 已最新", "已下单", "已出结果", "tp 2 · sl 1 · no_fill 3", "decisions 10 · HOLD 2",
+   "未定", "待审计", "exit_policy abcd1234"].forEach((t) => {
     if (cover.indexOf(t) === -1) problems.push("coverage missing: " + t);
   });
   const recent = (elements["a-recent"] || {})._html || "";
-  if (recent.indexOf("TP") === -1 || recent.indexOf("dkey123456789") === -1) problems.push("recent audits not rendered");
+  ["TP", "vp_trend", "SHORT", "dkey123456789"].forEach((t) => {
+    if (recent.indexOf(t) === -1) problems.push("recent audits missing: " + t);
+  });
   const report = (elements["j-report"] || {})._html || "";
-  ["accepted", "20261215_120000", "baseline train", "chosen", "test result", "未写回配置", "fitness"].forEach((t) => {
+  ["ACCEPTED 采纳", "20261215_120000", "候选在样本外（test）也赢过基线", "基线 vs 候选",
+   "structural_buffer_atr", "1.5", "trail_distance_r", "→ 2", "未写回配置", "候选排名",
+   "chosen", "fitness", "4.44", "50%"].forEach((t) => {
     if (report.indexOf(t) === -1) problems.push("patch report missing: " + t);
   });
   const sel = (elements["j-selection"] || {})._html || "";
-  if (sel.indexOf("10") === -1 || sel.indexOf("8") === -1) problems.push("selection not rendered");
+  ["该根已有", "10 decisions", "8 orders", "train 7 / test 3", "门槛 ≥5 / ≥2"].forEach((t) => {
+    if (sel.indexOf(t) === -1) problems.push("selection missing: " + t);
+  });
+  const est = (elements["j-estimate"] || {})._html || "";
+  if (est.indexOf("候选 <b>6</b> 个") === -1 || est.indexOf("6 × 7") === -1) problems.push("estimate wrong: " + est.slice(0, 120));
   const hist = (elements["j-history"] || {})._html || "";
-  if (hist.indexOf("20261214_180000") === -1 || hist.indexOf("rejected") === -1) problems.push("patch history not rendered");
+  ["20261214_180000", "rejected", "accepted 1", "patch 历史"].forEach((t) => {
+    if (hist.indexOf(t) === -1) problems.push("patch history missing: " + t);
+  });
   if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
   console.log("ok");
 }, 220);

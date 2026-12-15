@@ -64,7 +64,7 @@
 
 <div class="section-head">
   <h2>Audit</h2>
-  <span class="hint">对已下单的 decision，在未来行情上模拟（必要时补拉缺失数据）；只写确定的结果（tp / sl / no_fill），open / pending 不写入结果</span>
+  <span class="hint">对已下单的 decision 在未来行情上模拟：只写确定结果（tp / sl / no_fill）；open / pending 不写入；不调 LLM。按区间审计用上方「Backtest 窗口」的「审计」。</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -74,16 +74,15 @@
         <button class="btn primary" id="a-run">▶ 运行 audit（全部）</button>
         <button class="btn danger" id="a-stop" disabled>⏹ Stop</button>
       </div></div>
-    <span class="small muted" id="a-msg"></span>
   </div>
-  <div id="a-cover" style="margin-top:var(--sp-3)"></div>
+  <div id="a-cover"></div>
   <div id="a-output" class="raw" style="display:none"></div>
   <div id="a-recent"></div>
 </section>
 
 <div class="section-head" id="evolution-sec">
   <h2>Evolution</h2>
-  <span class="hint">参数网格 → 样本内选优 → 样本外验证 → 采纳 / 拒绝；不重调 LLM；使用当前 selection 的 decision</span>
+  <span class="hint">参数网格 → 样本内（train 70%）选优 → 样本外（test 30%）验证 → 采纳 / 拒绝；不重调 LLM；候选只在内存评估、不落盘</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -93,31 +92,32 @@
         <option value="vp_trend">vp_trend</option>
         <option value="vp_range">vp_range</option>
       </select></div>
-    <div class="field tight"><span class="lbl">From ts（可选）</span>
-      <input class="input" id="j-from" placeholder="2026-12-14 或 1797220800000"></div>
-    <div class="field tight"><span class="lbl">To ts（可选）</span>
-      <input class="input" id="j-to" placeholder="留空 = 到最新"></div>
-    <label class="chk"><input type="checkbox" id="j-apply"> 采纳后写回配置</label>
+    <div class="field tight"><span class="lbl">From（可选）</span>
+      <input class="input" id="j-from" placeholder="留空 = 全部（到最新）"></div>
+    <div class="field tight"><span class="lbl">To（可选）</span>
+      <input class="input" id="j-to" placeholder="ISO / ms；留空 = 最新"></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
-      <div class="row">
-        <button class="btn primary" id="j-run">▶ 运行 evolution</button>
-        <button class="btn danger" id="j-stop" disabled>⏹ Stop</button>
-      </div></div>
+      <label class="chk" style="height:30px"><input type="checkbox" id="j-apply"> 采纳后写回配置</label></div>
   </div>
-  <div id="j-selection" class="small muted" style="margin-top:var(--sp-2)"></div>
-  <div class="grid grid-2" style="margin-top:var(--sp-3);align-items:start">
+  <div id="j-selection" class="bt-meta"></div>
+  <div class="bt-grid-2">
     <div>
-      <div class="small muted" style="margin-bottom:4px">策略参数网格（每行：参数名 + 逗号分隔取值；空 = 默认）</div>
+      <div class="bt-grid-head">策略参数网格 <span class="hint">每行：参数名 + 逗号分隔取值（空 = 默认）；候选数 = 各行取值数的乘积</span></div>
       <div class="grid-rows" id="j-grid-rows"></div>
       <button class="btn sm" id="j-grid-add" style="margin-top:6px">+ 添加参数</button>
     </div>
     <div>
-      <div class="small muted" style="margin-bottom:4px">Exit 网格（可选；例：trail_distance_r → 1, 2, 3）</div>
+      <div class="bt-grid-head">Exit 网格 <span class="hint">可选；例：trail_distance_r → 1, 2, 3（不改 exit 就留空）</span></div>
       <div class="grid-rows" id="j-exit-rows"></div>
       <button class="btn sm" id="j-exit-add" style="margin-top:6px">+ 添加 exit 参数</button>
     </div>
   </div>
-  <div id="j-status" class="small muted" style="margin-top:var(--sp-2)"></div>
+  <div id="j-estimate" class="small muted" style="margin-top:var(--sp-2)"></div>
+  <div class="bt-actions">
+    <button class="btn primary" id="j-run">▶ 运行 evolution</button>
+    <button class="btn danger" id="j-stop" disabled>⏹ Stop</button>
+    <span class="bt-status" id="j-status"></span>
+  </div>
   <div id="j-output" class="raw" style="display:none"></div>
   <div id="j-report"></div>
   <div id="j-history"></div>
