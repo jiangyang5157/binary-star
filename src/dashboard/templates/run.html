@@ -20,8 +20,8 @@
         <option value="2">30m（micro ×2）</option>
         <option value="4">1h（micro ×4）</option>
       </select></div>
-    <div class="field tight" style="min-width:96px"><label class="lbl" for="b-days">最近 N 天</label>
-      <input class="input" id="b-days" type="number" min="0.25" step="0.25" value="1"></div>
+    <div class="field tight" style="min-width:96px"><label class="lbl" for="b-days" title="From 留空时生效；From 填了 → 忽略此项（留空/保持任意值都行）">最近 N 天 <span class="muted">（From 留空时生效）</span></label>
+      <input class="input" id="b-days" type="number" min="0.25" step="0.25" value="1" title="From 填了后忽略此项；清空 From 才用最近 N 天"></div>
     <div class="field tight"><label class="lbl" for="b-from">From（可选，UTC ISO）</label>
       <input class="input" id="b-from" placeholder="UTC ISO；留空 = 最近 N 天" autocomplete="off"></div>
     <div class="field tight"><label class="lbl" for="b-to">To（可选，UTC ISO）</label>
