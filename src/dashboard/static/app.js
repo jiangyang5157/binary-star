@@ -178,7 +178,8 @@
         }).join("");
         html = '<span class="badge warn" title="旧版本 = 这些 decision 用旧配置（策略/read/distill 版本）算的；进化/最新口径只用当前版本">数据集有旧版本</span> ' +
           '<span class="small">' + esc(parts.join(" · ")) + "</span>" +
-          '<div class="ds-stale-list small">' + perSym + "</div>";
+          '<div class="ds-stale-list small">' + perSym + "</div>" +
+          '<div class="small" style="margin-top:2px">旧版本可能不在默认「最近 1 天」窗口内 → 请点上面的按钮带范围进入 Run 页（不要用默认窗口/侧栏 Run 重新进）；预检看到 `合法 N 个` 再点计算。</div>';
       }
       el.innerHTML = '<div class="ds-banner">' + html + "</div>";
     });

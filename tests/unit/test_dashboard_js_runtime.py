@@ -859,7 +859,8 @@ setTimeout(() => {
   if (banner.indexOf("9 条旧策略版本") === -1) problems.push("banner stale count missing");
   ["XAUTUSDT", "旧策略版本 9 条", "共 9 个 ts", "刷新这 9 个（0 LLM）",
    "/run?symbol=XAUTUSDT&amp;from=2026-12-14T03%3A00%3A00%2B00%3A00&amp;to=2026-12-14T07%3A00%3A00%2B00%3A00&amp;refresh=1",
-   "旧版本 = 这些 decision 是用旧配置"].forEach((t) => {
+   "旧版本 = 这些 decision 是用旧配置", "旧版本可能不在默认「最近 1 天」窗口内",
+   "预检看到 `合法 N 个` 再点计算"].forEach((t) => {
     if (banner.indexOf(t) === -1) problems.push("stale banner missing: " + t);
   });
   if (banner.indexOf("去 Run 页重跑") !== -1) problems.push("old vague rerun button still present");
