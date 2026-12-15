@@ -1,6 +1,7 @@
 # 操作手册
 
-> 日常操作速查。数据维护细节见 [`data-sop.md`](data-sop.md)；样例数据根见 [`../mock/README.md`](../mock/README.md)。
+> 日常操作速查。数据维护细节见 [`data-sop.md`](data-sop.md)；样例数据根见 [`../mock/README.md`](../mock/README.md)；
+> **回测 / 自进化数据集（`backtest/`）见 [`backtest-sop.md`](backtest-sop.md)**。
 
 数据根默认 `data/`（`config/system.yaml → data.root`；`BINARY_STAR_DATA_ROOT` 环境变量可覆盖，server 的 `--data-root` 也是这个入口）。
 
@@ -58,6 +59,7 @@ python3 -m src.stages.patch XAUT --strategy vp_trend --all \
 python3 -m src.dashboard.server --port 8090            # http://127.0.0.1:8090  （/ → /live）
 python3 scripts/build_mock.py                          # 重新生成 mock/ 样例数据根（本地，gitignore）
 python3 -m src.dashboard.server --port 8090 --data-root mock   # 用 mock/ 样例看界面（不碰 data/）
+python3 -m src.dashboard.server --port 8091 --data-root backtest   # 回测 dashboard（只看/只写 backtest/）
 ```
 
 页面：
@@ -65,7 +67,12 @@ python3 -m src.dashboard.server --port 8090 --data-root mock   # 用 mock/ 样�
 - **Decisions** — 列表：Time/Symbol/Macro·Micro/Conf/Strategy/Direction/RR/**Result**（TP/SL/NO_FILL/OPEN/HOLD + R）；**服务端筛选**（Symbol/Result/Strategy/Direction/搜索）+ 统计条 + **URL 状态**（可刷新/分享）+ 顶部**数据集新鲜度**提示（旧版本 → 去 Run 重跑）；整行可点进详情；
 - **Decision 详情** — 状态徽章 · Order / Outcome（audit）· Actions · Read · **Live vs audit**（真实成交 vs 规则模拟对照）· **Trace**（feature/read/decision/audit key 可复制 + 版本 + 时间线）· `↻ 重跑 audit`（单点，必要时补 forward 数据）；
 - **Performance** — 顶部数据集新鲜度 · KPI + equity（含时间刻度）· Decision quality（x=时间 · y=信心 · 气泡大小/颜色=盈亏 · 空心=未命中 TP/SL · 小点=HOLD）· **By strategy** 分解 · trades 表（含 Conf，P&L 列可点击排序）；
-- **Run** — 运行一次到决策（预检会调几次 LLM / 复用什么 → 运行结果 + 链路 key + 最近决策「填回 ts」；界面不出现阶段编号）· Audit（覆盖：decisions/orders/resolved/可定未审计/未定 → 运行 + 实时进度）· Evolution（selection 概况 + **结构化参数网格** + from/to 范围 + 候选表 + patch 报告/历史）；
+- **Run** —
+  **Backtest 窗口**（按区间批量：Symbol · 决策间隔（默认 manifest，30m）· 最近 N 天 / From-To / 全量 · Strategies → **预检**（0 LLM：合法 ts、新建/复用 feature·read·decision、LLM 次数与预计耗时、raw 预热/窗口不足/缺 key 提示、订单预估）→ **拉 raw**（只补缺、重叠跳过）→ **计算（read + decision）**（唯一 LLM；进度 `[i/N]`、输出实时、失败重试只补缺）→ **审计**（带范围）→ **去进化**（把窗口 ts 填进 Evolution）→ 顶部数据集概览（raw 跨度/decisions/orders/audits/新鲜度））；
+  **Run once**（单决策点：预检会调几次 LLM / 复用什么 → 运行结果 + 链路 key + 最近决策「填回 ts」；界面不出现阶段编号）·
+  **Audit**（覆盖：decisions/orders/resolved/可定未审计/未定 → 运行 + 实时进度）·
+  **Evolution**（selection 概况 + **结构化参数网格** + from/to 范围 + 候选表 + patch 报告/历史）；
+  回测操作步骤见 [`backtest-sop.md`](backtest-sop.md)；
 - **Logs** — 健康卡（SERVER/LIVE/**READ**/AUDIT/JOB/ERRORS）· 可读事件（全组件）· 按 `run_id` 聚合批量事件 · 时间窗（默认 24h / 最近一次 run / 全部）· `/logs?symbol=…&component=…` 直达；
 - **Tools** — 仓位计算（Symbol 精度/最小下单量 + 「从最新决策带入」）。
 
