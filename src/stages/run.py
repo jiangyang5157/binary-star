@@ -6,6 +6,7 @@ bulk 就是对这些 ts 的循环（``--all`` / ``--from --to``）。
 from __future__ import annotations
 
 import argparse
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -137,9 +138,25 @@ def decide_action(symbol: str, strategies: Optional[List[str]] = None,
     return Action.hold("arbitrate", " · ".join(reasons) or "no setup"), res
 
 
+# 凭据 / 认证类错误：整批跑下去没有意义（每条都会同样失败）→ 立即中止
+_FATAL_RE = re.compile(
+    r"(DEEPSEEK_API_KEY|GEMINI_API_KEY|API[_ ]?KEY not found|invalid api key|"
+    r"unauthorized|authentication|\b401\b|\b403\b)", re.I)
+
+
+def _fatal_error(exc: BaseException) -> bool:
+    return bool(_FATAL_RE.search(str(exc or "")))
+
+
 def run_many(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = None,
              cfg: Optional[dict] = None, client: Any = None, do_audit: bool = False,
-             log: bool = True, run_id: Optional[str] = None) -> dict:
+             log: bool = True, run_id: Optional[str] = None,
+             progress: bool = False) -> dict:
+    """批量跑 1→4（可选 6）。幂等：已全链存在的 ts 直接复用。
+
+    - ``progress=True``：每 ts 打一行 ``[i/N] <ts_name> reused|built [llm]|...``（给 Run 页进度）。
+    - 凭据/认证类错误 → fast-fail：记一条 fatal error 日志、停止剩余 ts（不刷 N 条噪音）。
+    """
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
     names = common.parse_strategies(strategies or common.default_strategies())
@@ -149,7 +166,10 @@ def run_many(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = 
         log_event("decision", "start", symbol=symbol, count=len(ts_list),
                   strategies=names, run_id=run_id)
     built = reused = skipped = failed = 0
-    for ts in ts_list:
+    fatal: Optional[str] = None
+    total = len(ts_list)
+    for i, ts in enumerate(ts_list):
+        tsn = keys.ts_name(ts)
         try:
             if feature.existing_feature(symbol, ts, cfg) is not None and \
                     read.existing_read(symbol, ts, cfg) is not None and \
@@ -158,18 +178,35 @@ def run_many(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = 
                 if do_audit:
                     dec = decision.existing_decision(symbol, ts, names, cfg)
                     audit_stage.audit_decision(symbol, dec, cfg, client=client)
+                if progress:
+                    print(f"[{i + 1}/{total}] {tsn} reused", flush=True)
                 continue
             res = run_one(symbol, ts, names, cfg, client=client, do_audit=do_audit)
         except Exception as exc:  # noqa: BLE001 - 单点失败不中断
             failed += 1
-            log_event("decision", "error", level="error", symbol=symbol, decision_ts=int(ts), error=str(exc)[:300])
+            log_event("decision", "error", level="error", symbol=symbol,
+                      decision_ts=int(ts), error=str(exc)[:300])
+            if _fatal_error(exc):
+                fatal = str(exc)[:300]
+                if progress:
+                    print(f"[{i + 1}/{total}] {tsn} FATAL: {str(exc)[:160]}", flush=True)
+                break
+            if progress:
+                print(f"[{i + 1}/{total}] {tsn} error: {str(exc)[:120]}", flush=True)
             continue
         if res.get("decision_key") is None:
             skipped += 1
+            if progress:
+                print(f"[{i + 1}/{total}] {tsn} skipped", flush=True)
         else:
             built += 1
+            if progress:
+                print(f"[{i + 1}/{total}] {tsn} built" +
+                      (" llm" if res.get("llm_called") else " cached"), flush=True)
     stats = {"symbol": symbol, "built": built, "reused": reused, "skipped": skipped,
              "failed": failed, "elapsed_ms": int((time.monotonic() - t0) * 1000)}
+    if fatal:
+        stats["fatal"] = fatal
     if log:
         log_event("decision", "done", run_id=run_id, **stats)
     return stats
@@ -185,6 +222,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--all", action="store_true", help="整个网格（bulk）")
     parser.add_argument("--step", type=int, default=None)
     parser.add_argument("--audit", action="store_true", help="同时审计（6）")
+    parser.add_argument("--progress", action="store_true", help="批量时每 ts 打一行进度（i/N）")
     parser.add_argument("--no-fetch", action="store_true", help="不向市场补 history")
     args = parser.parse_args(argv)
     cfg = load_system_config()
@@ -194,9 +232,13 @@ def main(argv: Optional[List[str]] = None) -> None:
         lo = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
         hi = common.parse_ts(args.ts_to, cfg) if args.ts_to else None
         ts_list = common.grid_ts(symbol, cfg, args.step, lo, hi)
-        st = run_many(symbol, ts_list, names, cfg, do_audit=args.audit, log=not args.no_fetch)
+        st = run_many(symbol, ts_list, names, cfg, do_audit=args.audit, log=not args.no_fetch,
+                      progress=args.progress)
         print(f"{symbol}: built={st['built']} reused={st['reused']} skipped={st['skipped']} "
               f"failed={st['failed']} ({st['elapsed_ms']}ms)")
+        if st.get("fatal"):
+            print(f"FATAL: {st['fatal']}")
+            raise SystemExit(2)
     else:
         ts = common.parse_ts(args.ts, cfg)
         res = run_one(symbol, ts, names, cfg, ensure=not args.no_fetch, do_audit=args.audit)

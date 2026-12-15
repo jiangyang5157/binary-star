@@ -3,9 +3,15 @@ import logging
 import os
 from typing import Any
 
+from dotenv import load_dotenv
+
 from src.infrastructure.ai_client import AbstractAIClient
 
 logger = logging.getLogger(__name__)
+
+# 让 stage CLI（stages.read / stages.run 等）也能直接读到仓库根的 .env；
+# server / loop 各自已 load_dotenv，重复调用无害（不覆盖已存在的 env）。
+load_dotenv()
 
 
 class AIFactory:

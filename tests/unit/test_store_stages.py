@@ -276,3 +276,41 @@ def test_query_rows_and_performance(root):
     assert perf["unit"] == "R" and "equity_curve" in perf
     det = query.decision_detail(r["key"], root)
     assert det is not None and det["_run_id"] == r["key"]
+
+
+def test_run_many_fast_fail_on_credentials(root, monkeypatch, capsys):
+    """凭据类错误（DEEPSEEK_API_KEY missing）→ 整批 fast-fail：只跑 1 个 ts、只记 1 条 error、返回 fatal。"""
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise ValueError("DEEPSEEK_API_KEY not found")
+
+    monkeypatch.setattr(run, "run_one", boom)
+    monkeypatch.setattr(run.feature, "existing_feature", lambda *a, **k: None)
+    monkeypatch.setattr(run.read, "existing_read", lambda *a, **k: None)
+    monkeypatch.setattr(run.decision, "existing_decision", lambda *a, **k: None)
+    ts_list = [START + i * MICRO_MS for i in range(4)]
+    st = run.run_many("XAUT", ts_list, log=True, progress=True, cfg=load_system_config())
+    assert st["fatal"] == "DEEPSEEK_API_KEY not found"
+    assert st["failed"] == 1 and st["built"] == 0
+    assert len(calls) == 1                       # 剩余 ts 不再尝试
+    out = capsys.readouterr().out
+    assert "[1/4]" in out and "FATAL" in out
+    # 日志只写 1 条 decision/error（不刷 4 条噪音）
+    from src.utils.run_log import read_logs
+    errs = [r for r in read_logs(limit=50) if r.get("component") == "decision" and r.get("event") == "error"]
+    assert len(errs) == 1 and "DEEPSEEK_API_KEY" in errs[0]["error"]
+
+
+def test_run_many_progress_lines(root, monkeypatch, capsys):
+    """progress=True：逐 ts 打印 [i/N] 行（built/reused/skipped）。"""
+    monkeypatch.setattr(run, "run_one", lambda *a, **k: {"decision_key": "k", "llm_called": False})
+    monkeypatch.setattr(run.feature, "existing_feature", lambda *a, **k: None)
+    monkeypatch.setattr(run.read, "existing_read", lambda *a, **k: None)
+    monkeypatch.setattr(run.decision, "existing_decision", lambda *a, **k: None)
+    ts_list = [START + i * MICRO_MS for i in range(3)]
+    st = run.run_many("XAUT", ts_list, log=False, progress=True, cfg=load_system_config())
+    out = capsys.readouterr().out
+    assert st["built"] == 3 and "fatal" not in st
+    assert "[1/3]" in out and "[3/3]" in out and "built" in out
