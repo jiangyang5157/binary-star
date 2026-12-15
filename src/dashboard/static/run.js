@@ -1152,16 +1152,20 @@
     var rows = list.map(function (p) {
       var short = String(p.reason || "").replace(/^(accepted|rejected):\s*/, "");
       var st = patchStatus(p);
-      return '<tr' + (p.run_id === activeRunId ? ' class="patch-active"' : "") + ">" +
+      var active = p.run_id === activeRunId;
+      return '<tr' + (active ? ' class="patch-active"' : "") + ">" +
         '<td class="num" data-label="Time">' + esc(fmtTime(p.created_at)) + "</td>" +
         '<td data-label="模式"><span class="bt-source">' + (isLlmReport(p) ? "LLM" : "网格") + "</span></td>" +
         '<td data-label="Strategy">' + esc(p.strategy || "—") + "</td>" +
         '<td data-label="Verdict">' + badge(st, statusCls(st)) + "</td>" +
         '<td class="small muted" data-label="Reason">' + esc(short.slice(0, 72)) + "</td>" +
-        '<td><button class="btn sm" data-patch="' + esc(p.run_id || "") + '">查看</button></td></tr>';
+        '<td><button class="btn sm" data-patch="' + esc(p.run_id || "") + '"' +
+          (active ? ' title="当前显示的报告（点击回到上方报告）" style="opacity:.72"' : ' title="切换到这份报告（显示在上方）"') + ">" +
+          (active ? "当前" : "查看") + "</button></td></tr>";
     }).join("");
     box.innerHTML = '<div class="bt-subhead"><h3>patch 历史</h3><span class="hint">' +
-      list.length + " 条 · accepted " + acc + " · 已写回 " + appliedN + " · 点击「查看」切换上面的报告</span></div>" +
+      list.length + " 条 · accepted " + acc + " · 已写回 " + appliedN +
+      " · 当前显示的报告标「当前」；点其它行的「查看」切换（报告在上方）</span></div>" +
       '<div class="bt-tablewrap"><table class="table"><thead><tr><th>Time</th><th>模式</th><th>Strategy</th><th>Status</th>' +
       "<th>Reason</th><th></th></tr></thead><tbody>" + rows + "</tbody></table></div>";
     Array.prototype.forEach.call(box.querySelectorAll("button[data-patch]"), function (b) {
@@ -1174,6 +1178,11 @@
         applyError = ""; applyErrorRun = null;
         renderPatchReport(pick);
         renderPatchHistory(list, id);
+        // 报告在上方：点「查看/当前」都滚到报告（单份报告时也有可见反馈）
+        var rbox = $("j-report");
+        if (rbox && rbox.scrollIntoView) {
+          try { rbox.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { rbox.scrollIntoView(); }
+        }
       };
     });
   }

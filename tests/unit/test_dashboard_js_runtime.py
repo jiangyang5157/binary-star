@@ -688,7 +688,7 @@ setTimeout(() => {
     problems.push("estimate wrong: " + est.slice(0, 160));
   }
   const hist = histHtml();
-  ["20261214_180000", "REJECTED", "ACCEPTED·未写回", "accepted 1", "已写回 0", "patch 历史", "网格"].forEach((t) => {
+  ["20261214_180000", "REJECTED", "ACCEPTED·未写回", "accepted 1", "已写回 0", "patch 历史", "网格", "当前"].forEach((t) => {
     if (hist.indexOf(t) === -1) problems.push("patch history missing: " + t);
   });
   const evolveUrl = urls.filter((u) => u.indexOf("/api/jobs/run?kind=evolve") !== -1);
@@ -1393,7 +1393,7 @@ setTimeout(() => {
   if (report.indexOf("建议采纳（未写回配置）") === -1) problems.push("accepted report missing writeback prompt");
   const hist = histHtml();
   ["20261215_130000", "20261214_180000", "ACCEPTED·未写回", "REJECTED", "已写回 0",
-   "patch 历史", "2 条 · accepted 1", "LLM", "网格"].forEach((t) => {
+   "patch 历史", "2 条 · accepted 1", "LLM", "网格", "当前"].forEach((t) => {
     if (hist.indexOf(t) === -1) problems.push("llm history missing: " + t);
   });
   if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
