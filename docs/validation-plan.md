@@ -48,6 +48,16 @@
 
 ### Phase 0 — 只读 / 0 LLM（先做；不改数据、不改配置、不 bump 版本）
 
+**P0 需要改什么（先看这里）**
+- **P0-1 / P0-2 / P0-3：不需要修改任何代码/配置/数据**——只写只读分析脚本 + 报告（不改 audit key、不重算、不写数据根）。
+- **P0-4 是 P0 里唯一的「修改项」**（条件项，需用户明确确认后才做）：
+  1. **审计费率**：`src/stages/audit.py` 的 `TAKER_FEE=0.0004`（在 `simulate_order` 里按**每边** 0.04% 扣）对齐执行层 `execution.yaml → taker_fee_rate: 0.001`（**每边 0.1%，已确认**）；建议 audit 直接读 config（单一来源），并核对 `guardian_adapter.py` 默认 0.0004 是否同步。
+  2. **SL 滑点缓冲**：audit 计入 `sl_slippage_buffer`（`config/symbols/<SYM>.yaml`；live `executor.py` 已用，backtest/audit 目前没用）。
+  3. **可选**：funding（按持仓跨 8h 计，需新增逻辑）、更保守的 TP/限价成交假设、市价滑点（当前全限价单，影响小）。
+  4. **版本/防缓存**：改审计口径必须 **bump `AUDIT_VERSION`**；更稳的做法是把 fee/slippage/funding 等参数 hash 也纳入 `audit_key`（否则以后改这些参数又会静默复用旧 audit）。
+  5. **重算 & 下游**：改后重算 audit（0 LLM；reads/decisions 不动；旧 audits 保留成旧版本）；更新测试/文档；Evolution 的 baseline/chosen、报告、`/api/patches` 需按新 audit 重新评估。
+  6. **建议顺序**：先 **P0-1（只读，直接按 0.001/边 + SL buffer 算影响）** → 再 P0-2/P0-3 → 口径一次性定稿（P0-4）→ 重算 audit → 用新口径复核 P0-2 结论。**不要先改口径再跑 P0-1**：P0-1 不改任何东西就能给出答案，且口径细节（SL buffer 如何应用、是否计 funding、是否进 audit key）一次想清楚再改，避免反复 bump/重算。
+
 - [ ] **P0-1 成本/口径校准与敏感性**（预计 1–2h）
   - 输入：当前 decisions/audits（BTC/XAUT）、risk/SL buffer、费率口径（主口径 **0.001/边**；参考列 0.0004/0.0005/0.0006）；可选 funding 估算。
   - 输出：每 symbol/配置：gross R、审计费用、按 0.001/边费用差、SL buffer 差、成本后 net R、avg/trade、胜率、expectancy、SL/TP 占比；按 fold 拆分；结论：是否存在成本后正期望配置；建议审计口径。
