@@ -915,3 +915,10 @@ select.input:focus {
 .runonce-fold[open] > summary::before { content: "▾"; }
 .runonce-fold[open] > summary { margin-bottom: 10px; }
 .runonce-fold .runonce-body { margin-top: 2px; }
+
+/* LLM 说明框（Evolution LLM tab）：收紧上下内边距与两行间距；对照说明收进 tooltip，
+   避免第一段文字与勾选行中间空一截（原来 8px padding + 6px margin + 12px 等宽行）。 */
+.llm-note { padding: 7px 10px; }
+.llm-note .llm-evidence { line-height: 1.55; }
+.llm-note .llm-compare-row { margin-top: 4px; gap: 4px 10px; }
+.llm-note .chk { line-height: 1.2; }

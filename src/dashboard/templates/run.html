@@ -88,11 +88,10 @@
     <div class="bt-tabs" id="j-mode" role="tablist" aria-label="进化模式"><button type="button" class="bt-tab on" id="j-mode-grid" role="tab" aria-selected="true" aria-controls="j-evo-panel">网格搜索（0 LLM）</button><button type="button" class="bt-tab" id="j-mode-llm" role="tab" aria-selected="false" aria-controls="j-evo-panel">LLM 复盘提议（1 次 LLM）</button></div>
     <span class="small muted">只出报告，不改配置</span>
   </div>
-  <div id="j-llm-note" class="notice" style="display:none;border-color:rgba(74,143,224,.4);background:rgba(74,143,224,.06);color:var(--text-secondary)">
-    <div>LLM 看到：<b>目标策略 / 仲裁 / 模拟 / exit 源码</b> + <b>参数域</b> + <b>当前生效配置</b> + <b>train 逐笔/聚合</b> + <b>最近 patch 摘要</b>；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；上限 LLM 网格 ≤60 + 候选 ≤5。</div>
-    <div class="row wrap" style="margin-top:6px;gap:8px">
-      <label class="chk"><input type="checkbox" id="j-include-grid"> 同时评估当前网格（对照）</label>
-      <span class="small muted">不勾时手填网格不参与；勾选则一起本地评估作对照。</span>
+  <div id="j-llm-note" class="notice llm-note" style="display:none;border-color:rgba(74,143,224,.4);background:rgba(74,143,224,.06);color:var(--text-secondary)">
+    <div class="llm-evidence">LLM 看到：<b>目标策略 / 仲裁 / 模拟 / exit 源码</b> + <b>参数域</b> + <b>当前生效配置</b> + <b>train 逐笔/聚合</b> + <b>最近 patch 摘要</b>；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；上限 LLM 网格 ≤60 + 候选 ≤5。</div>
+    <div class="row wrap llm-compare-row">
+      <label class="chk" title="不勾时手填网格不参与本次评估；勾选后把当前网格也一起本地评估作对照"><input type="checkbox" id="j-include-grid"> 同时评估当前网格（对照）</label>
     </div>
   </div>
   <div id="j-selection" class="bt-meta"></div>
