@@ -8,14 +8,21 @@ computed in Python.
 
 ```mermaid
 flowchart LR
-    D["① data"] --> F["② distill"]
-    F --> S["②.5 snapshots"]
-    S --> R["③ LLM read"]
-    R --> ST["④ strategies"]
-    ST --> A["⑤ arbitration"]
-    A --> X["execution<br/>ExitPolicy"]
+    H["① history (raw)"] --> F["② feature (bounded window)"]
+    F --> R["③ read (LLM)"]
+    F --> S["snapshots (rendered on demand)"]
+    S --> R
+    R --> D["④ decision (strategies + arbitration)"]
+    D --> A["⑥ audit (simulate; resolved only)"]
+    A --> P["⑦ patch (evolve: validate → accept/reject)"]
+    D --> X["⑤ live / execution<br/>ExitPolicy"]
     X --> B["Binance"]
 ```
+
+Each stage is **input-addressed**: its key = hash(inputs + version) → reruns are
+idempotent, shared reads never pay the LLM twice, and live / backtest use the
+same `run_one(symbol, ts)`. Layout & key formulas: [`docs/data-sop.md`](docs/data-sop.md)
+and [`mock/README.md`](mock/README.md).
 
 ## Install
 
@@ -24,21 +31,23 @@ pip install -e .
 cp .env.example .env          # BINANCE_API_KEY, BINANCE_API_SECRET, DEEPSEEK_API_KEY
 ```
 
-Commands (data, decisions, audit/evolve/sweep, live loop, dashboard) are in
+Commands (data, decisions, audit/patch, live loop, dashboard) are in
 [`docs/operations.md`](docs/operations.md).
 
 ## Layout
 
 - `config/` — system / distill / execution / visual + prompts + strategies + symbols
-- `src/pipeline/` — data → distill → chart → read → arbitrate → run
+- `src/store/` — content-addressed store: keys/versions, history (raw), artifacts, manifest, query
+- `src/stages/` — stage functions + CLIs: `history` / `feature` / `read` / `decision` / `audit` / `patch` / `run` (+ `simulate`)
+- `src/pipeline/` — data models, distill, chart, LLM read, arbitration
 - `src/strategies/` — `vp_trend`, `vp_range`
 - `src/execution/` — exit policy, executor, loop, gate, live runner
-- `src/backtest/` — history, features, simulator, runner, llm_compare, audit, evolve, sweep
-- `src/dashboard/` — FastAPI dashboard (the old UI shell, fed by the new API)
-- `data/<SYMBOL>/` — 数据根（布局随新数据架构重做中）
+- `src/dashboard/` — FastAPI dashboard (Live / Decisions / Performance / Run / Logs / Tools)
+- `mock/` — sample data root (design example + test fixture); rebuild: `python3 scripts/build_mock.py`
+- `data/` — local data root (gitignored; layout as in `mock/`)
 
 ## Docs
 
 - [`docs/operations.md`](docs/operations.md) — commands / runbook + config quick reference
-- [`docs/data-sop.md`](docs/data-sop.md) — storage data SOP
+- [`docs/data-sop.md`](docs/data-sop.md) — storage data SOP (layers, keys, cost, backup, recovery)
 - [`docs/architecture.md`](docs/architecture.md) — architecture + work log + backlog

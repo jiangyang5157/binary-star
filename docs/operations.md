@@ -1,48 +1,66 @@
 # 操作手册
 
-> 日常操作速查。数据维护细节见 [`data-sop.md`](data-sop.md)。
+> 日常操作速查。数据维护细节见 [`data-sop.md`](data-sop.md)；样例数据根见 [`../mock/README.md`](../mock/README.md)。
+
+数据根默认 `data/`（`config/system.yaml → data.root`；`BINARY_STAR_DATA_ROOT` 环境变量可覆盖，server 的 `--data-root` 也是这个入口）。
 
 ## 1. 新标的初始化（一次性）
 
 ```bash
-python3 -m src.backtest.history BTC --days 30          # 1) 建 history/
-python3 -m src.backtest.llm_compare BTC --strategies vp_trend,vp_range --stride 1 --all   # 2) 建 reads/（~$0.9）
-python3 -m src.backtest.analyze BTC --strategies vp_trend,vp_range --all                   # 3) 基线分析
+python3 -m src.stages.history BTC --days 30       # 1) raw history（klines + derived；只拉缺的）
+python3 -m src.stages.read BTC --all --dry-run    # 2) 先看 read 会调多少次 LLM
+python3 -m src.stages.run BTC --all               # 3) 1→4（feature → read → decision）
+python3 -m src.stages.audit BTC --all             # 4) audit（只写 resolved；幂等）
 ```
 
 ## 2. 日常决策（单次，不下单）
 
 ```bash
-python3 -m src.pipeline.run XAUT --strategies vp_trend,vp_range
+python3 -m src.stages.run XAUT --strategies vp_trend,vp_range --ts now
+# 或顺带审计：... --ts now --audit
 ```
-输出：macro/micro/reasoning + 每个策略的 Action + 仲裁后的 chosen。
 
-## 3. 数据增量（每周/每天）
+输出：`feature / read / decision` 三个 artifact；`--ts` 缺省 = 最后一根已收盘 micro bar（`now`）。
+
+## 3. 数据增量（每天/每周）
 
 ```bash
-python3 -m src.backtest.history XAUT                          # 追加 K 线
-python3 -m src.backtest.llm_compare XAUT --strategies vp_trend,vp_range --stride 1 --all   # 只补新决策点
-python3 -m src.backtest.analyze XAUT --strategies vp_trend,vp_range --all                 # 刷新分析
+python3 -m src.stages.history XAUT                 # 补 raw（尾部 + derived）
+python3 -m src.stages.read XAUT --all --dry-run    # 看成本（只数"没 read 的"）
+python3 -m src.stages.run XAUT --all               # 补 read + decision（已有 read 自动复用）
+python3 -m src.stages.audit XAUT --all             # 刷新 audit（幂等）
 ```
 
-## 4. 审计 / 进化 / 扫描
+- 单层也能单独跑：`src.stages.feature` / `src.stages.read` / `src.stages.decision` / `src.stages.audit`（都支持 `--ts` / `--from --to` / `--all` / `--step`）。
+- `read` 是唯一花钱的层；改策略/exit 只需重跑 `decision` / `audit`（零 LLM）。
+
+## 4. 审计 / 进化
 
 ```bash
-# 按策略/版本汇总（含 MAE/MFE/持仓/回撤/未成交接近度）
-python3 -m src.backtest.audit XAUT --strategies vp_trend,vp_range --all
+# 审计：有 order 的最新 decision → 模拟；只写 resolved（tp/sl/no_fill）；open/pending 不落盘
+python3 -m src.stages.audit XAUT --all
+python3 -m src.stages.audit XAUT --ts 2026-12-14T02:00          # 单点
+python3 -m src.stages.audit XAUT --all --no-fetch               # 不向市场补 forward raw
 
-# 提议→样本内选优→样本外验证（--apply 才写回 config）
-python3 -m src.backtest.evolve XAUT --strategy vp_trend --all --exit-grid '{"breakeven_r":[0.0,1.0,1.5],"trail_distance_r":[1.0,2.0,3.0]}'
-
-# 参数扫描（策略参数 或 exit_policy 参数）
-python3 -m src.backtest.sweep XAUT --strategy vp_trend --read llm --all --exit-grid '{"trail_distance_r":[1.0,2.0,3.0]}'
+# 进化（patch）：参数网格 → 样本内选优 → 样本外验证 → 采纳/拒绝
+python3 -m src.stages.patch XAUT --strategy vp_trend --all \
+  --grid '{"structural_buffer_atr":[0.75,1.5,2.5]}' \
+  --exit-grid '{"trail_distance_r":[1.0,2.0,3.0]}'
+# 默认只提议不写回；确认 holdout 通过后再 --apply（写回 config/strategies/<name>/config.yaml）
 ```
+
+- patch 的 `selection` 引用已有 decision/audit keys；候选只在内存评估（不落盘）→ 报告写 `patch/<run_id>.json`。
+- 事后对比/回滚：改回策略配置或 exit 参数再跑 `decision`/`audit` → 旧版本 key 自动命中（旧产物仍在）。
 
 ## 5. Dashboard
 
 ```bash
-python3 -m src.dashboard.server --port 8090            # http://127.0.0.1:8090
+python3 -m src.dashboard.server --port 8090            # http://127.0.0.1:8090  （/ → /live）
+python3 -m src.dashboard.server --port 8090 --data-root mock   # 用 mock/ 样例数据根看界面（不碰 data/）
 ```
+
+页面：Live（gate 板 + loop 控制）· Decisions（decision 列表/详情）· Performance（trades + KPI + equity + RR 散点）·
+Run（跑一次 1→4 / audit / evolution）· Logs（统一日志 + 健康卡）· Tools（仓位计算）。
 
 ## 6. 执行循环
 
@@ -52,35 +70,44 @@ python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 ```
 
 ### Dashboard Live Loop（推荐）
-`http://127.0.0.1:8090/`（= `/live`）→ "Live Loop" 面板：
+`/live` → "Live Loop" 面板：
 - 输入 cap（默认 100 USDT）/ risk（默认 1 USDT），勾选 dry-run；
-- Start/Stop；状态落盘 `data/<SYMBOL>/loop_state.json`；
-- Gate 默认每 15m（新蜡烛收盘）决策；持仓管理每 tick 都跑 ExitPolicy。
+- Start/Stop；运行态落盘 `data/<SYMBOL>/live/loop_state.json`（含 `last_decision`、`events`）；
+- Gate 默认每 15m（新蜡烛收盘）决策；决策走同一个 `run_one`（写 feature/read/decision），`decision_key` 进入持仓 meta → 平仓写 `live/trades.jsonl`（引用 `decision_key`）；
+- 持仓管理每 tick 都跑 ExitPolicy。
 
 **live 下单**（取消 dry-run）走 `MarginOrderExecutor(manual_balance_usdt=cap, risk_per_trade_override=risk)`。
 ⚠️ live 路径尚未在真实交易所验证过——先用 dry-run 跑通，再切 live 并盯首单。
 
 ## 7. 关键约定
 
-- **窗口冻结**：`data/<SYMBOL>/reads/_window.json` 固定回测起点，别删/改；
-- **exit 参数**：改 `config/execution.yaml → exit_policy.symbols`（按标的覆盖），不要改默认值；
-- **进化**：`evolve` 默认只提议不写回；确认 holdout 通过后再 `--apply`；
-- **实盘**：新 loop 目前 dry-run；接真实 executor 前必须先 testnet/paper 验证。
+- **不要手工改 `data/` 里的 artifact**（key 是输入寻址的）；要改就改配置/代码后重跑对应 stage；
+- **换窗口/指标 = 改 `distill.yaml`** → 新 `distill_version` → 新 feature → **read 全量重调（贵）**；先 `read --dry-run`；
+- **换策略参数**只影响 decision（零 LLM）；**换 exit 参数**只影响 audit（零 LLM）；
+- **换周期（1h/15m）**会与 manifest 冲突 → 新建数据根；
+- **backup**：`read/` + `patch/` + `logs/`（见 `data-sop.md §5`）；
+- **审计口径**：`hold` 无 audit；`open`（成交未触 TP/SL）与 `pending`（数据不够）不落盘；`no_fill` 需 `fill_window` 走完（8 根 micro）；
+- **实盘**：新 loop 默认 dry-run；接真实 executor 前必须先 testnet/paper 验证。
 
 ## 8. 配置速查
 
 | 文件 | 负责 | 谁读 |
 |---|---|---|
-| `system.yaml` | data（root/quote/timeframes/runs_keep）+ network + llm | pipeline/data、pipeline/run、pipeline/read |
-| `distill.yaml` | 指标参数 / regime 阈值 / derived | pipeline/distill |
-| `execution.yaml` | `exit_policy` 默认 + `taker_fee_rate` + `pending_timeout_macro_bars`（挂单等成交窗口，macro bar 数） | execution/exit_policy、executor、dashboard/tools |
-| `visual.yaml` | 图表样式 | pipeline/chart |
-| `prompts/market_read.md` | LLM 读盘 prompt | pipeline/read |
-| `strategies/<name>/config.yaml` | 策略参数（策略自校验） | strategies/base |
+| `system.yaml` | data（root/quote/timeframes/`grid_step`/derive）+ network + llm | store/paths、store/history、store/manifest、stages、execution |
+| `distill.yaml` | `window`（macro_bars/micro_bars）+ 指标参数 / regime 阈值 | store/history.window_at、pipeline/distill |
+| `execution.yaml` | `exit_policy` 默认 + `taker_fee_rate` + `pending_timeout_macro_bars`（挂单等成交窗口） | execution/exit_policy、executor、stages/audit、dashboard/tools |
+| `visual.yaml` | 图表样式（图是 read 输入的一部分 → 进 `visual_hash`） | pipeline/chart、store/keys |
+| `prompts/market_read.md` | LLM 读盘 prompt（进 `prompt_hash`） | pipeline/read、store/keys |
+| `strategies/<name>/config.yaml` | 策略参数（策略自校验）；进 `strategy_hash` | strategies/base |
 | `symbols/<SYMBOL>.yaml` | 精度/数量/滑点 + `exit_policy` 覆盖 | pipeline/symbol_config |
 
-**改哪个**：回测保留数 → `system.yaml`；指标/regime → `distill.yaml`；默认 exit → `execution.yaml`；
-单标的 exit 覆盖/精度/滑点 → `symbols/<SYMBOL>.yaml`；策略参数 → `config/strategies/<name>/config.yaml`。
+**改哪个** → 影响哪一层（零/贵）：
+- 指标/窗口/regime → `distill.yaml`（**贵**：read 全重调）；
+- prompt / visual → `prompts/` / `visual.yaml`（**贵**：read 全重调）；模型 → `system.yaml → llm`（**贵**）；
+- 策略 → `config/strategies/<name>/config.yaml`（便宜：只重跑 decision/audit）；
+- exit → `execution.yaml → exit_policy`（默认）或 `symbols/<SYMBOL>.yaml → exit_policy`（覆盖）（便宜：只重跑 audit）；
+- 网格步长 → manifest 的 `default_grid_step`（或 `--step` 临时覆盖）。
+
 **合并**：每层只读自己的文件（无全局合并）；`load_exit_policy(symbol=...)` 以 `execution.yaml` 为 base、逐键被 `symbols/<SYMBOL>.yaml` 覆盖。
 
-**timeout 语义**（回测与 live 统一）：`pending_timeout_macro_bars`（默认 2）= 限价单最多等 2 根 macro bar（2h = 8 根 15m micro bar，按 `system.yaml` 的 macro/micro 周期比换算）；没等到 → 撤单（回测 `no_fill` / live `entry_timeout`）。**成交后不设 timeout**，由 SL/TP + ExitPolicy 结束；数据走完仍未出场 → `open`（未决，不计入已平仓统计，补足数据后重算）。
+**timeout 语义**（回测与 live 统一）：`pending_timeout_macro_bars`（默认 2）= 限价单最多等 2 根 macro bar（2h = 8 根 15m micro bar）；没等到 → 撤单（回测 `no_fill` / live `entry_timeout`）。**成交后不设 timeout**，由 SL/TP + ExitPolicy 结束；数据走完仍未出场 → `open`（未决；不写 audit，补足数据后重跑 audit 重算）。

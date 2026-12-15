@@ -1,7 +1,8 @@
 # BinaryStar 架构 — 工作文档
 
 > 本文档是可被任何 LLM pickup 的**工作蓝图 + 进度记录**。它描述"要做什么、接口长什么样、目录怎么摆、分几步走"。
-> 当前状态：**设计已定，尚未动工**。任何接手者应先读本文档，再按 §7 的里程碑逐步推进，并在 §10 追加进度。
+> **当前状态（2026-12-15）**：数据架构 v3 已落地（§12）；旧 `data/prod` 布局 / `src/backtest/*` / `runs/` / `reads/` 已移除。
+> 现行数据布局、key 公式、SOP 见 [`data-sop.md`](data-sop.md) 与 [`../mock/README.md`](../mock/README.md)；本文档 §1–§11 为历史设计与工作日志。
 
 ---
 
@@ -175,7 +176,7 @@ src/
 └── (旧的 sniper / agent / analyzer 逐步退役或迁移)
 ```
 
-### 4.3 数据落盘（生产结构）
+### 4.3 数据落盘（生产结构）—— ⚠️ 历史（已被 §12 的 v3 数据架构取代，2026-12-15）
 
 > **目录规划（2026-12-14 定）**：
 > - **durable（必须保护）**：`history/`、`reads/`、`runs/` → 迁到仓库根 `var/prod/`（独立 gitignore，删 `data/` 不影响）；
@@ -464,3 +465,60 @@ dashboard 全页适配（旧 UI + 新 API）、`config/symbols/<SYMBOL>.yaml`、
 | 2026-12-14 | EXEC | C1 `guardian_adapter.py`（ExitPolicy→executor 操作映射）+ C2 `execution/loop.py`（IDLE/PENDING/OPEN，dry-run 默认，live 接线）+ `execution/gate.py`（15m 蜡烛收盘决策，零 LLM） |
 | 2026-12-14 | DOC | `docs/data-sop.md` + `docs/operations.md` + 本文件收尾 |
 | 2026-12-15 | DATA | 旧 `data/prod` 数据集删除、数据架构从头设计：分层产物 `history / feature / read / decision / audit / patch`（+ live 执行、logs），live=backtest 统一为 one-off，输入寻址 key；数据根改为 **`data/`**（`system.yaml → data.root`，env `BINARY_STAR_DATA_ROOT` 可覆盖）；`data/` 加入 `.gitignore` |
+| 2026-12-15 | DATA-impl | v3 落地：`src/store/*`（keys/paths/manifest/history/artifacts/query/io）+ `src/stages/*`（history/feature/read/decision/audit/patch/run/simulate）CLI；`distill.yaml → window 336/240`（macro 只取已收盘 bar）、`system.yaml → grid_step`；旧 `src/backtest/*` + `pipeline/run.py` 移除；live_runner/loop 接新 stages（`live/` 路径 + `decision_key`）；dashboard/API 全部走 `store.query`；`mock/` 重建（真实 key 公式 + 闭环校验）+ `scripts/build_mock.py`；docs 重写；262 tests 全绿 |
+
+---
+
+## 12. 数据架构 v3（现行，2026-12-15 起）
+
+> 旧 `data/prod` 布局（§4.3）已废弃；`src/backtest/*`、`pipeline/run.py`、`runs/`、`reads/`、`outcomes.jsonl`、`evolution/` 均移除。
+> 现行布局 / 字段 / key 公式见 [`data-sop.md`](data-sop.md) 与 [`../mock/README.md`](../mock/README.md)；源码 `src/store/keys.py`。
+
+目标：**灵活（任意 ts one-off）、优雅（每层 = 输入 key + 版本 → artifact）、成本控制（唯一贵产物 read 按输入寻址复用）、测试友好（纯函数 + mock 数据根）、可扩展（新 stage / 新配置 = 新 hash）**。
+
+### 12.1 分层与目录
+
+```
+data/
+├─ logs/app.jsonl                     # 统一日志（component = stage / live / server / job）
+└─ <SYMBOL>/
+   ├─ manifest.json                   # {schema, symbol, timeframes, default_grid_step, created_at}
+   ├─ history/{15m,1h}.jsonl          # 1 raw klines（只存已收盘；open_time 去重，first-write-wins）
+   ├─ history/derived/*.jsonl         #   raw derived（OI / 多空比 / 资金费率 / 清算）
+   ├─ feature/<ts>_<key>.json         # 2 蒸馏（有界窗口 + distill_version）
+   ├─ read/<ts>_<key>.json            # 3 LLM read（唯一贵产物）
+   ├─ decision/<ts>_<key>.json        # 4 read + 策略组 → actions/chosen（= session）
+   ├─ audit/<ts>_<key>.json           # 6 模拟结果（**只 resolved**）
+   ├─ patch/<run_id>.json             # 7 进化报告（selection 引用 + 候选/采纳）
+   └─ live/{loop_state.json,trades.jsonl}   # 5 运行态（唯一 mutable；真实成交引用 decision_key）
+```
+
+- **内容寻址**：`key = H(*inputs, versions)`，`H` = canonical JSON → sha256[:12]；`ts` = 决策 bar `open_time`；文件名 `<UTC ts>_<key>.json`。
+- **有界窗口（无前视）**：`feature(ts)` = 决策时刻（`ts+micro` 收盘）之前最近 N 根**已收盘** bar（micro `open_time ≤ ts`；macro `open_time + macro ≤ ts + micro`）+ derived 摘要；N 在 `distill.yaml → window`（336/240）。
+- **derived 进 raw store**：feature 输入全部来自 raw；ts 缺必要 derived → 不是有效决策点。
+- **网格**：`ts % (step·micro) == 0`（UTC epoch 对齐）+ 窗口满 + derived 可用；无 anchor / 无 warmup。
+- **audit 只 resolved**：`tp/sl/no_fill`（no_fill 需 fill_window 走完）→ 写；`hold`/`open`/`pending` 不写（按需派生）；严格 1（有 order 的）decision : 1 audit；幂等。
+- **live = backtest**：live 走同一个 `run_one(symbol, ts)`（1→4）；decision 不带 `source`；真实成交在 `live/trades.jsonl`（引用 `decision_key`）；"谁/何时"在 logs（`run_id`）。
+- **版本**：config canonical hash（自动）+ 显式 `*_VERSION` 常量；改策略 → 新 decision（零 LLM）；改 exit → 新 audit（零 LLM）；改 prompt/模型/窗口 → 新 read（LLM）。
+
+### 12.2 代码地图
+
+- `src/store/`：`keys`（H / 版本 / key 公式 / 网格对齐）、`paths`（env > cfg.data.root > data/）、`manifest`、`history`（raw 读写合并、`ensure_history`、窗口与 hash）、`artifacts`（产物读写/列举）、`query`（decision+read+audit → 行/交易/汇总/详情/live 状态）、`io`。
+- `src/stages/`：`history`（1）、`feature`（2）、`read`（3；LLM + `--dry-run` 成本）、`decision`（4）、`audit`（6；resolved-only）、`patch`（7；进化）、`run`（one-off 1→4 + bulk + `decide_action` 给 live）、`simulate`（纸面模拟）、`common`（ts / 网格 / 默认策略）。
+- `src/pipeline/`：`data`（Candle/RawMarketData/config）、`distill`（FeaturePack；window 校验）、`chart`（snapshot 渲染到临时目录）、`read`（LLM）、`arbitrate`。
+- `src/execution/`：`live_runner`（`_decide` → `stages.run.decide_action`；写 `live/`）、`loop`（trades 带 `decision_key`）、`exit_policy` 等。
+- `src/dashboard/`：API 全部走 `store.query`；页面 Live / Decisions / Decision detail / Performance / Run / Logs / Tools。
+- `mock/` + `scripts/build_mock.py`：样例数据根（设计样例 + 测试 fixture；`test_dashboard_flow.py` 直接用它跑真实 API）。
+- 移除：`src/backtest/*`、`src/pipeline/run.py`、`pipeline/data` 的旧 cache（collect/persist/load_raw）、`runs/`、`reads/`、`_window.json`、`outcomes.jsonl`、`evolution/`。
+
+### 12.3 与旧设计的差异（为什么重做）
+
+| 旧问题 | v3 |
+|---|---|
+| live 用全量前缀、grid 用有界前缀 → 特征永远对不上 | 统一有界窗口；live == grid == one-off |
+| grid 无 derived、live 有 → 特征不同 | derived 进 raw store；feature 输入全来自 raw |
+| grid 的 macro 窗口含"正在形成的 1h bar"（前视） | 只含已收盘 macro bar（`open_time + 1h ≤ ts + 15m`） |
+| 写入时算 key、重跑时要重新发现 | 输入寻址：先算 key 再查存在；prepend 不失效 |
+| audit 聚合报告 + outcomes 1:N、未决语义绕 | 只 resolved；1:1；open/pending 派生 |
+| live/backtest 混 `source`、需要窗口冻结文件 | 统一 decision；`live/` 是唯一 mutable |
+| 数据簇是 `data/prod`，混杂缓存/派生/durable | `data/` 根；`read/` 唯一贵 → 备份 |
