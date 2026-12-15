@@ -174,7 +174,7 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
 
 **两个文件别混**：`patch/<run_id>.json` = 正式报告（LLM 模式含 LLM 提议摘要；评估/选优/test 验收/结论全是**本地代码**，LLM 不决定 ACCEPTED）；`advice/<run_id>.json` = 仅 LLM 模式的原始提议档案（LLM 看到的完整 prompt、原始响应、校验/被拒项；网格模式 0 LLM 没有 advice）。平时看 patch；复盘 LLM 为什么这么提议看 advice（`patch.proposal.advice_ref` 指向同 run_id）。
 
-**怎么读报告（UI）**：LLM 诊断/网格说明是自然语言卡片；提议网格用 `参数 ∈ {…}` chips（搜索空间），候选参数覆盖用 `参数 → 值` chips（单值）；「当前生效配置」用紧凑表（参数 / 生效值 / 来源 global·覆盖，悬停参数名看说明）；patch 历史 Reason 显示中文短结论（原始英文 reason 在 tooltip；列已合并 来源/策略 腾出宽度，不再硬截断）。
+**怎么读报告（UI）**：LLM 诊断/网格说明是自然语言卡片；提议网格用 `参数 ∈ {…}` chips（搜索空间；「带入网格编辑器」只把网格复制到上方编辑器并切到网格 tab，不自动运行/不改配置）；候选参数覆盖与「当前生效配置」都用紧凑表（参数 / 值 / 类别或来源，悬停参数名看说明）；**候选排名默认收起**（点「展开候选排名（N 个）」看候选池明细；切报告自动收起）；patch 历史 Reason 显示中文短结论（原始英文 reason 在 tooltip；列已合并 来源/策略 腾出宽度，不再硬截断）。
 
 **报告 → 采纳 → 写回**（report-first）：
 - 运行只出报告：`ACCEPTED / REJECTED / NO PROPOSAL` + 中文结论（持平 / 过拟合 / 样本外也赢）+ 来源 + 参数覆盖 +

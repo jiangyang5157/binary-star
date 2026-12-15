@@ -902,3 +902,5 @@ select.input:focus {
 /* patch 历史：Reason 不再硬截断（原来 slice(0,72)）；中文短结论 + 原始 reason 放 title；列合并腾宽度。 */
 .patch-hist td.reason { white-space: normal; line-height: 1.45; font-size: 12px; color: var(--text-secondary); min-width: 220px; max-width: 460px; }
 .patch-hist td.nowrap { white-space: nowrap; }
+/* 作用域行：flex + gap 保证「仅 BTCUSDT / exit 生效值 / hash …」之间有稳定间距（之前 span 间无空白 → 值h 粘连）。 */
+.cfg-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }

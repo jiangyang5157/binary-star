@@ -918,7 +918,7 @@
   var jCurrentConfig = null;   // /api/patches 返回的当前生效配置（策略 global + symbol exit）
   var jParamDocs = {};         // 参数中文说明（schema doc）：tooltip 用
   var jAffected = [];          // 当前策略全局参数影响的 symbols
-  var candState = { source: "all", showAll: false };   // 候选排名筛选/展开
+  var candState = { source: "all", showAll: false, open: false, run: null };   // 候选排名：默认收起；展开状态按 run_id 记忆
   var jobBarDismissed = false;
 
   function patchSym() { return $("j-symbol") ? $("j-symbol").value : ""; }
@@ -971,6 +971,20 @@
       var doc = docs[k] ? ' title="' + esc(docs[k]) + '"' : "";
       return '<span class="chg"' + doc + '><span class="k">' + esc(k) + "</span> → " + esc(String(obj[k])) + "</span>";
     }).join(" ");
+  }
+  // 候选参数覆盖：与「当前生效配置」同款紧凑表（参数 / 候选值 / 类别）；未列出 = 保持当前配置
+  function paramOverrideTable(ovS, ovE) {
+    var docs = jParamDocs || {};
+    var keysS = Object.keys(ovS || {}), keysE = Object.keys(ovE || {});
+    if (!keysS.length && !keysE.length) return '<span class="muted">无（= 当前配置）</span>';
+    function row(k, v, kind) {
+      var doc = docs[k] ? ' title="' + esc(docs[k]) + '"' : "";
+      return '<tr><td class="k"' + doc + ">" + esc(k) + '</td><td class="v">' + esc(String(v)) +
+        '</td><td class="src"><span class="scope-tag">' + (kind === "exit" ? "exit" : "策略") + "</span></td></tr>";
+    }
+    var rows = keysS.map(function (k) { return row(k, ovS[k], "strategy"); }).join("") +
+      keysE.map(function (k) { return row(k, ovE[k], "exit"); }).join("");
+    return '<table class="cfg-table"><thead><tr><th>参数</th><th>候选值</th><th>类别</th></tr></thead><tbody>' + rows + "</tbody></table>";
   }
   function sameSummary(a, b) {
     if (!a || !b) return false;
@@ -1209,8 +1223,8 @@
       if (proposal.advice_ref) metas.push("advice_ref " + esc(proposal.advice_ref));
       if (metas.length) html += '<div class="small muted" style="margin-top:6px">' + metas.join(" · ") + "</div>";
 
-      html += '<div class="bt-subhead"><h3>提议网格</h3><span class="hint">LLM 建议的搜索范围（策略 / exit）；可点「带入网格」放进上方网格编辑器</span>' +
-        '<span class="spacer"></span><button class="btn sm" id="j-copy-grid">带入网格</button></div>';
+      html += '<div class="bt-subhead"><h3>提议网格</h3><span class="hint">LLM 建议的搜索范围（策略 / exit）；点「带入网格编辑器」= 复制到上方网格编辑器并切到网格 tab（可手动改再用 0 LLM 重跑；不会自动运行、不改配置）</span>' +
+        '<span class="spacer"></span><button class="btn sm" id="j-copy-grid" title="把这份 LLM 网格复制到上方网格编辑器，并切到「网格搜索」tab；只填编辑器、不自动运行、不改配置">带入网格编辑器</button></div>';
       html += '<div class="bt-meta">' +
         '<div class="bt-changes"><span>策略网格：</span>' + proposalGridHtml(proposal.grid) + "</div>" +
         '<div class="bt-changes"><span>Exit 网格：</span>' + proposalGridHtml(proposal.exit_grid) + "</div>" +
@@ -1225,10 +1239,8 @@
       }
     }
 
-    var chg = paramChanges(ovS) + paramChanges(ovE);
-    html += '<div class="bt-changes"><span>候选参数覆盖：</span>' +
-      (chg || '<span class="muted">无（= 当前配置）</span>') +
-      '<span class="muted">· 未列出的参数保持当前配置</span></div>';
+    html += '<div class="bt-subhead"><h3>候选参数覆盖</h3><span class="hint">chosen 的覆盖值；未列出的参数保持当前配置；apply 时与当前生效值相同的键会跳过</span></div>' +
+      '<div class="bt-tablewrap">' + paramOverrideTable(ovS, ovE) + "</div>";
 
     html += '<div class="bt-subhead"><h3>基线 vs 候选</h3><span class="hint">train / test 按时间顺序 70 / 30 切分（test = 最近 30%）</span></div>';
     function cell(s, key, fmt, cls) {
@@ -1324,8 +1336,12 @@
       var filtered = cands.filter(function (c) { return candState.source === "all" || (c.source || "grid") === candState.source; });
       var show = candState.showAll ? filtered : filtered.slice(0, 10);
       var hasChosenObj = !!(p.chosen && (Object.keys(ovS).length || Object.keys(ovE).length || chosenCand));
+      var candOpen = !!(candState.open && candState.run === p.run_id);
       html += '<div class="bt-subhead"><h3>候选排名</h3><span class="hint">来源：网格 / LLM 网格 / LLM 候选；按 train fitness 倒序；chosen 高亮；test 只评 chosen（其余标 —）；候选只在内存评估、不落盘' +
-        (filtered.length > show.length ? " · 显示前 " + show.length + " / 共 " + filtered.length : "") + "</span></div>";
+        (filtered.length > show.length ? " · 显示前 " + show.length + " / 共 " + filtered.length : "") + " · 默认收起，点右侧展开看明细</span>" +
+        '<span class="spacer"></span><button type="button" class="btn sm" id="cand-rank-toggle">' +
+        (candOpen ? "收起候选排名" : "展开候选排名（" + cands.length + " 个）") + "</button></div>" +
+        '<div id="cand-rank-body"' + (candOpen ? "" : ' style="display:none"') + ">";
       if (srcKeys.length > 1 || candState.source !== "all") {
         html += '<div class="cand-bar"><span class="small muted">来源</span><div class="chips">' +
           '<button type="button" class="cand-chip' + (candState.source === "all" ? " on" : "") + '" data-cand-src="all">全部 ' + cands.length + "</button>" +
@@ -1357,6 +1373,7 @@
               ? '<span class="muted" title="train 成交不足门槛 → 不可选">样本不足</span>'
               : Number(c.fitness).toFixed(2)) + "</td></tr>";
         }).join("") + "</tbody></table></div>";
+      html += "</div>";   // #cand-rank-body
     }
 
     if (chosenSrc && !noProposal) {
@@ -1374,6 +1391,12 @@
     });
     var ctog = $("cand-toggle");
     if (ctog) ctog.onclick = function () { candState.showAll = !candState.showAll; renderPatchReport(p); };
+    var crk = $("cand-rank-toggle");
+    if (crk) crk.onclick = function () {
+      candState.open = !(candState.open && candState.run === p.run_id);
+      candState.run = p.run_id;
+      renderPatchReport(p);
+    };
     var cp = $("j-copy-grid");
     if (cp) cp.onclick = onCopyLlmGrid;
     var ab = $("j-apply-btn");
@@ -1441,6 +1464,7 @@
         if (!pick) return;
         patchViewId = id;
         applyError = ""; applyErrorRun = null;
+        candState.open = false; candState.run = null;
         renderPatchReport(pick);
         renderPatchHistory(list, id);
         // 报告在上方：点「查看/当前」都滚到报告（单份报告时也有可见反馈）
@@ -1714,10 +1738,10 @@
         return '<tr><td class="k"' + doc + ">" + esc(k) + '</td><td class="v">' + esc(String(exEff[k] == null ? "—" : exEff[k])) + '</td><td class="src">' + tag + "</td></tr>";
       }).join("");
       html += '<div class="cfg-scope"><span class="scope-tag symbol">仅 ' + esc(symNow) + '</span> <span>' + esc(cc.strategy || "") + " 生效参数</span>" +
-        '<span class="muted">（global 默认 ⊕ 本 symbol 覆盖；apply 只写本 symbol，其它 symbol 不变；悬停参数名看说明）</span></div>' +
+        ' <span class="muted">（global 默认 ⊕ 本 symbol 覆盖；apply 只写本 symbol，其它 symbol 不变；悬停参数名看说明）</span></div>' +
         '<div class="bt-tablewrap"><table class="cfg-table"><thead><tr><th>参数</th><th>生效值</th><th>来源</th></tr></thead><tbody>' + pRows + "</tbody></table></div>" +
         '<div class="cfg-scope"><span class="scope-tag symbol">仅 ' + esc(symNow) + '</span> <span>exit 生效值</span>' +
-        '<span class="muted" title="' + esc((cc.exit || {}).exit_policy_hash || "") + '">hash ' + esc(String((cc.exit || {}).exit_policy_hash || "").slice(0, 8)) + "</span></div>" +
+        ' <span class="muted" title="' + esc((cc.exit || {}).exit_policy_hash || "") + '">· hash ' + esc(String((cc.exit || {}).exit_policy_hash || "").slice(0, 8)) + "</span></div>" +
         '<div class="bt-tablewrap"><table class="cfg-table"><thead><tr><th>参数</th><th>生效值</th><th>来源</th></tr></thead><tbody>' + eRows + "</tbody></table></div>" +
         '<div class="small muted" style="margin-top:2px">当前生效配置（写回后旧 decision/audit 变旧版本；写回前报告会校验与评估时是否一致）</div>';
     }

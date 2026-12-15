@@ -1483,10 +1483,22 @@ setTimeout(() => {
   });
   if (report.indexOf("建议采纳（未写回配置）") === -1) problems.push("accepted report missing writeback prompt");
   // T5.2 UX：诊断卡片（不是 .bt-meta .kv 等宽粗体行）；候选参数 chips 有间距（不粘连）
-  ["diag-card", "diag-v", "诊断（为什么这么提议）", "网格说明（每个维度想验证什么）", "chg-list"].forEach((t) => {
+  ["diag-card", "diag-v", "诊断（为什么这么提议）", "网格说明（每个维度想验证什么）", "chg-list",
+   "候选参数覆盖", "候选值", "类别", "展开候选排名（2 个）", 'id="cand-rank-body" style="display:none"'].forEach((t) => {
     if (report.indexOf(t) === -1) problems.push("llm report ux token missing: " + t);
   });
   if (report.indexOf("1.5trail_distance_r") !== -1) problems.push("candidate params still glued");
+  // 候选排名默认收起；点「展开候选排名」才显示明细（含显示全部/来源筛选），再点收起
+  if (typeof elements["cand-rank-toggle"].onclick !== "function") problems.push("cand-rank-toggle not bound");
+  else {
+    elements["cand-rank-toggle"].onclick();
+    const ro = reportHtml();
+    if (ro.indexOf('id="cand-rank-body" style="display:none"') !== -1) problems.push("candidate ranking did not expand");
+    if (ro.indexOf("收起候选排名") === -1) problems.push("candidate rank toggle label missing");
+    if (ro.indexOf('data-cand-src="all"') === -1 && ro.indexOf("cand-toggle") === -1) problems.push("candidate details missing after expand");
+    elements["cand-rank-toggle"].onclick();
+    if (reportHtml().indexOf('id="cand-rank-body" style="display:none"') === -1) problems.push("candidate ranking did not collapse");
+  }
   const hist = histHtml();
   ["20261215_130000", "20261214_180000", "ACCEPTED·未写回", "REJECTED", "已写回 0",
    "patch 历史", "2 条 · accepted 1", "LLM", "网格", "当前",
@@ -2489,6 +2501,15 @@ setTimeout(() => {
   });
   if (r1.indexOf('id="j-apply-btn"') !== -1) p.push("apply button must be hidden when config changed");
   if (r1.indexOf("1.99") !== -1) p.push("candidate #12 should be hidden before show-all");
+  // ②b 候选排名默认收起；展开后才看明细
+  if (r1.indexOf('id="cand-rank-body" style="display:none"') === -1) p.push("candidate ranking should be collapsed by default");
+  if (!elements["cand-rank-toggle"] || typeof elements["cand-rank-toggle"].onclick !== "function") p.push("cand-rank-toggle missing");
+  else {
+    elements["cand-rank-toggle"].onclick();
+    const r1o = rh();
+    if (r1o.indexOf('id="cand-rank-body" style="display:none"') !== -1) p.push("candidate ranking did not expand");
+    if (r1o.indexOf("收起候选排名") === -1) p.push("candidate rank toggle label missing");
+  }
   // ③ 候选：显示全部 → 第 12 个出现；来源筛选
   const toggle = elements["cand-toggle"];
   if (!toggle || typeof toggle.onclick !== "function") p.push("cand-toggle missing");
@@ -2508,6 +2529,9 @@ setTimeout(() => {
   ["已写回后被手动修改", "当前配置 ≠ 写回记录", "已写回配置", "下一步：", "全量 计算（0 LLM）→ 审计"].forEach((t) => {
     if (r2.indexOf(t) === -1) p.push("drift report missing: " + t);
   });
+  if (r2.indexOf("cand-rank-body") !== -1 && r2.indexOf('id="cand-rank-body" style="display:none"') === -1) {
+    p.push("candidate ranking should reset collapsed when switching report");
+  }
   // ⑤ 切到旧版报告：banner + 把「候选」写成 chosen（排名第 1 的候选）+ 基线成交
   clickHistory("r_legacy");
   const r3 = rh();
