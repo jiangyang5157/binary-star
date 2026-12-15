@@ -7,7 +7,7 @@
 ## 0. 为什么先暂停实盘、做这套验证
 
 1. **刷新后两个 symbol 都是负期望**（见 §1 快照）；XAUT 的 ACCEPTED 是「相对旧基线 −25.69R 少亏到 −5.94R」，不是赚钱；test 只有 3 笔 0 胜。
-2. **审计口径比执行口径乐观**（P0-1 已初步量化）：审计 `TAKER_FEE=0.0004` 在 `simulate_order` 里按每边 0.04% 扣（往返 0.08%）；执行层 `taker_fee_rate: 0.001` 已确认为**每边 0.1%（往返 0.2%）**；且审计未计 `sl_slippage_buffer`（live executor 对 SL 加 buffer）、funding、部分成交/排队。
+2. **审计口径比执行口径乐观**（P0-1 已初步量化）：审计 `TAKER_FEE=0.0004` 在 `simulate_order` 里按每边 0.04% 扣（往返 0.08%）；执行层 `taker_fee_rate: 0.001` 已确认为**每边 0.1%（往返 0.2%）**；且审计未计 `sl_slippage_buffer`（live executor 对 SL 加 buffer）、部分成交/排队。**本系统不做合约（是 Binance Spot Margin / 现货杠杆），没有永续 funding**；`funding_rate` 只作为特征/情绪输入保留，不计入 PnL（对应的真实成本是 Spot Margin 借币利息，见 §3.1）。
 3. 策略平均止损仅 **0.68%（BTC）/ 0.32%（XAUT）** 价格 → 费用/滑点在 R 里占比极大；初步敏感性：按 **0.001/边**（唯一主口径，用户确认）+ SL buffer，BTC −12.88R → **−44.18R**、XAUT −5.94R → **−18.66R**（旧审计 0.0004/边 + SL buffer 为 −16.13R / −8.02R）。
 4. 样本/regime 单薄（28 天；BTC test +5.46R 与 train −17.87R 反差大）；仲裁目前 0 竞争（每 ts 最多 1 单，无 ≥2 单的 ts）。
 5. 因此：**先校准「尺子」+ 归因亏损来源 + 验证 read/feature 增量，再决定是否/如何进化、是否上 dry-run/小仓**；避免在乐观口径/噪声上继续调参或投入昂贵的上层重读。
@@ -27,7 +27,7 @@
 **其它已确认**：
 - `taker_fee_rate: 0.001`（每边 0.1%）**正确且为唯一主口径**（用户确认：不再考虑其他费率档）；审计 `TAKER_FEE=0.0004/边` 与之不一致（待 P0-1 评估、P0-4 定稿）。
 - 执行 `sl_slippage_buffer`：BTC 10.0 / XAUT 1.0（价格单位）；audit 未用。
-- 全为限价单（market entry = 0）；审计未计 funding/排队/部分成交。
+- 全为限价单（market entry = 0）；**不做合约 → 无 funding**；审计未计 `sl_slippage_buffer`/排队/部分成交/Spot Margin 借币利息。
 - 仲裁：BTC/XAUT 均 **0 个 ts 有 ≥2 单** → 仲裁规则当前无影响（离线仲裁对比暂不做）。
 - 旧数据：read/feature/decision/audit 内容寻址；改上层只会变「旧版本」，不删除；回滚注意见 §5。
 - 配置注释清理已完成，数据 key 全部未变（strategy/exit/distill/visual/prompt/system_version 均同）。
@@ -53,14 +53,14 @@
 - **P0-4 是 P0 里唯一的「修改项」**（条件项，需用户明确确认后才做）：
   1. **审计费率**：`src/stages/audit.py` 的 `TAKER_FEE=0.0004`（在 `simulate_order` 里按**每边** 0.04% 扣）对齐执行层 `execution.yaml → taker_fee_rate: 0.001`（**每边 0.1%，已确认**）；建议 audit 直接读 config（单一来源），并核对 `guardian_adapter.py` 默认 0.0004 是否同步。
   2. **SL 滑点缓冲**：audit 计入 `sl_slippage_buffer`（`config/symbols/<SYM>.yaml`；live `executor.py` 已用，backtest/audit 目前没用）。
-  3. **funding 默认先不计入**（见 §3.1 说明与估算）：只做「fee 0.001/边 + SL buffer」；若 P0-1 估算显示影响大或用户要求，再单独加（需结算时刻/方向/funding jsonl + audit key/version，放 P0-4 或 P4-5）。
+  3. **不计 funding**（不做合约）；**Spot Margin 借币利息暂不计**（见 §3.1）：P0-4 只做「fee 0.001/边 + SL buffer」。若以后杠杆/借币成为常态，再在 P4-5 增加「借币利息」模型（需账户实际借币/小时利率）。
   4. **可选**：更保守的 TP/限价成交假设、市价滑点（当前全限价单，影响小）。
   5. **版本/防缓存**：改审计口径必须 **bump `AUDIT_VERSION`**；更稳的做法是把 fee/slippage 等参数 hash 也纳入 `audit_key`（否则以后改这些参数又会静默复用旧 audit）。
   6. **重算 & 下游**：改后重算 audit（0 LLM；reads/decisions 不动；旧 audits 保留成旧版本）；更新测试/文档；Evolution 的 baseline/chosen、报告、`/api/patches` 需按新 audit 重新评估。
   7. **建议顺序**：先 **P0-1（只读，直接按 0.001/边 + SL buffer 算影响）** → 再 P0-2/P0-3 → 口径一次性定稿（P0-4）→ 重算 audit → 用新口径复核 P0-2 结论。**不要先改口径再跑 P0-1**：P0-1 不改任何东西就能给出答案，且口径细节（SL buffer 如何应用、是否计 funding、是否进 audit key）一次想清楚再改，避免反复 bump/重算。
 
 - [ ] **P0-1 成本/口径校准与敏感性**（预计 1–2h）
-  - 输入：当前 decisions/audits（BTC/XAUT）、risk/SL buffer、费率口径 = **0.001/边（唯一主口径；不再列其他档位）**，只把旧审计 0.0004/边 作为「改前/改后差」对照；顺带估算 funding 影响（见下）。
+  - 输入：当前 decisions/audits（BTC/XAUT）、risk/SL buffer、费率口径 = **0.001/边（唯一主口径；不再列其他档位）**，只把旧审计 0.0004/边 作为「改前/改后差」对照。**不估 funding**（不做合约，见 §3.1）。
   - 输出：每 symbol/配置：gross R、审计费用、按 0.001/边费用差、SL buffer 差、成本后 net R、avg/trade、胜率、expectancy、SL/TP 占比；按 fold 拆分；结论：是否存在成本后正期望配置；建议审计口径。
   - 交付：只读脚本（如 `scripts/validate_costs.py`，写盘仅报告 md/控制台）+ 报告；**不改 config/code；若确认要改审计口径 → P0-4**。
   - 通过/否决：无需通过与否；产出「口径定稿建议 + 成本后结论」。
@@ -82,13 +82,12 @@
 - [ ] **P0-4（条件项，需用户确认）审计口径定稿 & 重算**（0 LLM；若采纳）
   - 定稿 TAKER_FEE（0.001/边）、SL slippage buffer、是否计 funding/TP/成交假设；改代码/常量 → **bump `AUDIT_VERSION`** → 重算 audit（0 LLM）；旧 audits 保留为旧版本；read/decision 不动。需用户明确确认后执行。
 
-#### 3.1 「funding 计入审计口径」是什么意思（待确认：默认先不计）
+#### 3.1 不做合约 → 没有 funding；对应成本是 Spot Margin 借币利息
 
-- **资金费率（funding rate）**：永续合约每 8 小时（00:00 / 08:00 / 16:00 UTC）按持仓名义价值在多空之间结算一次：正费率时**多仓付、空仓收**（负费率反之）；只有持仓跨过结算时刻才发生。
-- 数据已在：`history/derived/funding_rate.jsonl`（`{ts, funding_rate}`；BTC 131 行、XAUT 177 行，8h 一条）。近 28 天实测：BTC 平均 **0.0043%/8h**（max 0.01%）；XAUT 平均 **0.0023%/8h**（max 0.005%）。
-- 若计入审计：对每笔成交，按持仓跨过的结算时刻，`funding_cost_R ≈ funding_rate × entry / risk`（多仓正费率成本、空仓正费率收益）；加到 `pnl_r` 里，并需要让 audit key/`AUDIT_VERSION` 能区分口径。
-- **量级估算**（按当前均价/risk）：BTC 约 **0.006R / 8h**；XAUT 约 **0.007R / 8h**（极端 max 约 0.015R/8h）；相比费用（0.2–0.46R/笔）和 SL buffer（约 0.03–0.10R/笔）**小一个量级**，且可正可负。
-- 建议：**P0-1 顺带估算 funding 影响（只读，给数字）**；默认 P0-4 只改「fee 0.001/边 + SL buffer」，funding 先不进最终口径；若 P0-1 显示合计影响明显（如 >0.2R/笔或方向性偏差）再纳入（放 P0-4 或 P4-5）。
+- 已核对：live 执行是 **Binance Spot Margin（Cross）**（`BinanceMarginClient` + `MarginOrderExecutor`；`new_margin_order(..., sideEffectType="MARGIN_BUY")` 自动借币逻辑），**不是永续/期货** → **不存在 funding 费**；`funding_rate` 派生物保留，仅作为特征/情绪输入（不参与 PnL）。
+- **对应的真实成本是借币利息**：Spot Margin 做空/超出余额会自动借币（如 SHORT 卖 base、或 LONG 时 USDT 不足），按小时计息；若账户资金充足、不借币，则利息为 0。历史回测无法知道当时是否借币/借多少，所以 **audit 暂不计**；以后若杠杆/借币常态化，可在 P4-5 用「借币金额 × 小时利率 × 时长」建模（需 live 账户实际数据）。
+- 费用口径因此简化为：**taker 0.001/边（唯一主口径）+ SL slippage buffer**；其余（借币利息、部分成交/排队、funding 特征）先不计。
+- 参考量级（仅说明为什么先不计）：近 28 天 `funding_rate` 平均 BTC 0.0043%/8h、XAUT 0.0023%/8h，折算约 0.006–0.007R/8h；而 taker 费按 0.001/边 约 0.2–0.46R/笔——现货 margin 借币利息通常也是日级别小量（视借币额/利率），远小于费用本身；若 live 后观察到利息显著，再加。
 
 ### Phase 1 — 少量 LLM（预算先批；只读/shadow，不污染主产物）
 
@@ -123,7 +122,7 @@
 
 同时满足才可考虑小仓实盘（P3）：
 1. 数据：≥60–90 天、多 regime；walk-forward 至少 **2/3 折**成本后正期望（不是总 R 正、而是每折/多数折）。
-2. 成本口径：**fee 0.001/边 + SL buffer** 后仍正期望；avg R/trade > 0 且覆盖回撤（若 P0-1 显示 funding 影响大，则再计入 funding）。
+2. 成本口径：**fee 0.001/边 + SL buffer** 后仍正期望；avg R/trade > 0 且覆盖回撤（不做合约不计 funding；若 live 后 Spot Margin 借币利息显著，再纳入评估）。
 3. 样本：总 fills ≥30–50，test fills ≥10（不是 3 笔 0 胜）。
 4. 稳健性：结果对费用/滑点/单笔大亏不敏感；最大回撤/连续亏损在可承受范围；无「靠 1–2 笔大赢」。
 5. 实时：dry-run 稳定 + 与回测偏差可解释；P3 首单真实成交/费用/滑点在预期内。
@@ -147,5 +146,5 @@
 - 建议默认顺序：**P0-1 → P0-2 → P0-3 →（P0-4 若定稿口径）→ P1-1 → 视结果 P2-1 → P3-1**；P4 有预算再谈。
 - 待你确认的小问题（不阻塞 P0-1/0-2/0-3）：
   1. 真实 Binance 费率是否就是 0.001/边（含/不含 BNB 折扣）？——你已确认 0.001 正确；P0-1 以它为**主口径**，并附 0.0005 参考列。
-  2. 最终审计口径是否计入 funding？（默认先不计；P0-1 先给估算影响，再决定。）
+  2. 不做合约 → 不计 funding；Spot Margin 借币利息默认也不计（若你计划常态借币/加杠杆，请告知，可在 P4-5 加估算）。
   3. P0-2 的「读错方向 vs 止损太紧」判定阈值（如 MFE≥0.5R/1R、SL 后回 TP 的窗口）按本文件默认，如有偏好可调。
