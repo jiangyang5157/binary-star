@@ -5,9 +5,9 @@
 
 <div class="section-head">
   <h2>Backtest 窗口</h2>
-  <span class="hint">按区间批量跑：拉 raw → 预检 → 计算（read + decision）→ 审计 → 进化；每步幂等、可续跑，已读过的 read 不重调 LLM</span>
+  <span class="hint">按区间批量跑：拉 raw → 计算 → 审计 → 进化；每步幂等、可续跑，已读过的 read 不重调 LLM</span>
   <span class="spacer"></span>
-  <span class="small muted" id="b-root"></span>
+  <span class="badge neutral" id="b-root">数据根 —</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -18,25 +18,25 @@
         <option value="2">30m（micro ×2）</option>
         <option value="4">1h（micro ×4）</option>
       </select></div>
-    <div class="field tight"><span class="lbl">最近 N 天</span>
-      <input class="input" id="b-days" type="number" min="0.25" step="0.25" value="1" style="width:88px"></div>
-    <div class="field tight"><span class="lbl">From（可选，覆盖 N 天）</span>
-      <input class="input" id="b-from" placeholder="2026-12-14 03:00 或 ms"></div>
-    <div class="field tight"><span class="lbl">To（可选，默认最后一根已收盘）</span>
-      <input class="input" id="b-to" placeholder="留空 = 最新"></div>
-    <label class="chk"><input type="checkbox" id="b-all"> 全量（该根全部）</label>
-    <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="b-strategies"></div></div>
+    <div class="field tight" style="min-width:96px"><span class="lbl">最近 N 天</span>
+      <input class="input" id="b-days" type="number" min="0.25" step="0.25" value="1"></div>
+    <div class="field tight"><span class="lbl">From（可选）</span>
+      <input class="input" id="b-from" placeholder="留空 = 最近 N 天"></div>
+    <div class="field tight"><span class="lbl">To（可选）</span>
+      <input class="input" id="b-to" placeholder="留空 = 最后一根已收盘"></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
-      <button class="btn" id="b-plan">预检</button></div>
+      <label class="chk" style="height:30px"><input type="checkbox" id="b-all"> 全量（该根全部）</label></div>
+    <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="b-strategies"></div></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn" id="b-plan">预检</button></div>
   </div>
-  <div id="b-overview" class="small muted" style="margin-top:var(--sp-2)"></div>
+  <div id="b-overview" class="bt-overview" style="display:none"></div>
   <div id="b-plan-box"></div>
-  <div class="row wrap" style="margin-top:var(--sp-3);gap:8px">
+  <div class="bt-actions">
     <button class="btn" id="b-raw" title="按预检给出的起点/终点补 raw（重叠自动跳过）">拉 raw</button>
     <button class="btn primary" id="b-run" title="计算 feature + read + decision（只有新 read 会调 LLM）">计算（read + decision）</button>
     <button class="btn" id="b-audit" title="审计窗口内已下单的 decision（不调 LLM，可补拉 forward 行情）">审计</button>
     <button class="btn" id="b-evolve" title="把窗口 ts 填入下方 Evolution 的 From/To 并跳转">去进化 ↓</button>
-    <span class="small muted" id="b-status"></span>
+    <span class="bt-status" id="b-status"></span>
   </div>
   <div id="b-output" class="raw" style="display:none"></div>
 </section>

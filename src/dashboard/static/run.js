@@ -168,23 +168,20 @@
   function renderBOverview(list) {
     var box = $("b-overview");
     if (!box) return;
-    if (!list || !list.length) { box.innerHTML = ""; return; }
-    box.innerHTML = list.map(function (d) {
+    if (!list || !list.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+    box.style.display = "";
+    box.innerHTML = '<div class="bt-ov-head">数据集 · 当前数据根</div>' + list.map(function (d) {
       var h = d.history || {}, a = d.audit || {}, k = d.kinds || {};
       var fresh = d.up_to_date ? '<span class="badge bull">最新</span>' : '<span class="badge warn">有旧版本</span>';
-      return '<div class="row wrap" style="gap:6px;margin:2px 0">' +
-        '<b class="mono">' + esc(d.symbol) + "</b>" +
-        '<span class="small muted">raw ' + esc(fmtTime(h.start)) + " → " + esc(fmtTime(h.end)) +
-          "（" + (h.micro_bars || 0) + "×15m / " + (h.macro_bars || 0) + "×1h）</span>" +
+      return '<div class="bt-ov-row"><span class="sym">' + esc(d.symbol) + "</span>" +
+        '<span class="muted">raw ' + esc(fmtTime(h.start)) + " → " + esc(fmtTime(h.end)) + "（" + (h.micro_bars || 0) + "×15m / " + (h.macro_bars || 0) + "×1h）</span>" +
         badge("decisions " + (d.decisions || 0), "neutral") +
         badge("orders " + (a.orders || 0), "neutral") +
         badge("resolved " + (a.resolved || 0), (a.resolved || 0) ? "bull" : "neutral") +
         badge("open " + (a.open || 0), (a.open || 0) ? "warn" : "neutral") +
-        (k.hold ? badge("hold " + k.hold, "neutral") : "") +
         (k.no_fill ? badge("no_fill " + k.no_fill, "neutral") : "") +
         fresh +
-        ' <a class="small" href="/decisions?symbol=' + encodeURIComponent(d.symbol || "") + '">Decisions</a>' +
-        ' <a class="small" href="/performance">Performance</a>' +
+        '<a class="small" href="/decisions?symbol=' + encodeURIComponent(d.symbol || "") + '">查看 →</a>' +
         "</div>";
     }).join("");
   }
@@ -217,31 +214,45 @@
     }
     var w = p.window || {}, g = p.grid || {}, h = p.history || {}, c = p.counts || {},
       e = p.estimate || {}, pf = p.preflight || {}, ex = p.existing || {};
-    function kvRow(label, value) {
-      return '<div class="kv"><span>' + esc(label) + "</span><b>" + value + "</b></div>";
-    }
-    var rows = [];
-    rows.push(kvRow("窗口", (w.all ? "全量（该根全部）" : (esc(fmtTime(w.from)) + " → " + esc(fmtTime(w.to)))) +
+    var n = g.n || 0;
+    var html = '<div class="bt-plan"><div class="bt-stats">';
+
+    // ① 合法决策点
+    html += '<div class="bt-stat"><div class="k">合法决策点</div><div class="v">' + esc(n) + "</div>" +
+      '<div class="s">' + (w.all ? "全量（该根全部）" : esc(fmtTime(w.from)) + " → " + esc(fmtTime(w.to))) +
       " · " + esc(w.step_minutes) + "m 网格" +
+      (g.requested != null ? " · 请求 " + esc(g.requested) + " / 跳过 " + esc(g.skipped || 0) : "") +
       (w.manifest_step && w.manifest_step !== w.step
-        ? ' <span class="badge warn">manifest 为 ' + esc(w.manifest_step * 15) + "m</span>" : "")));
-    rows.push(kvRow("合法决策点", esc(g.n) + " 个" +
-      (g.requested != null && g.skipped ? ' <span class="small muted">（请求 ' + esc(g.requested) +
-        "，跳过 " + esc(g.skipped) + "）</span>" : "")));
-    rows.push(kvRow("raw（history）",
-      (h.start ? "已有 " + esc(fmtTime(h.start)) + " → " + esc(fmtTime(h.end)) + " · " +
-        esc(h.micro_bars) + "×15m / " + esc(h.macro_bars) + "×1h" : '<span class="muted">空</span>') +
-      " " + (h.covers ? '<span class="badge bull">覆盖窗口</span>' : '<span class="badge warn">需拉取</span>') +
-      (h.covers ? "" : ' <span class="small muted">起点 ≤ ' + esc(fmtTime(h.need_from)) +
-        "（macro 预热 " + esc(h.warmup_days || 14) + " 天）</span>")));
-    rows.push(kvRow("feature", "新建 " + esc(c.feature_new) + " · 复用 " + esc((g.n || 0) - (c.feature_new || 0))));
-    rows.push(kvRow("read（LLM）", "新建 " + esc(c.read_new) + " 次" +
-      (c.read_new ? "（≈ " + esc(e.llm_minutes) + " 分钟，按该根实测 " + esc(e.avg_seconds) + "s/次）" : "") +
-      " · 复用 " + esc(c.read_reuse)));
-    rows.push(kvRow("decision", "新建 " + esc(c.decision_new) + " · 复用 " + esc(c.decision_reuse)));
-    rows.push(kvRow("订单预估", (e.orders_min != null ? esc(e.orders_min) + "–" + esc(e.orders_max) + " 单（经验区间）" : "—")));
-    rows.push(kvRow("该根现有", esc(ex.decisions) + " decisions · " + esc(ex.orders) + " orders · " +
-      esc(ex.audits) + " audits"));
+        ? ' <span class="badge warn">manifest 为 ' + esc(w.manifest_step * 15) + "m</span>" : "") + "</div></div>";
+
+    // ② LLM read
+    html += '<div class="bt-stat"><div class="k">LLM read</div><div class="v' + ((c.read_new || 0) ? " llm" : "") + '">' +
+      ((c.read_new || 0) ? "新建 " + esc(c.read_new) + " 次" : "无需调用") + "</div>" +
+      '<div class="s">' + ((c.read_new || 0)
+        ? "≈ " + esc(e.llm_minutes) + " 分钟（实测 " + esc(e.avg_seconds) + "s/次）· "
+        : "") + "复用 " + esc(c.read_reuse || 0) + " 次</div></div>";
+
+    // ③ 订单预估
+    html += '<div class="bt-stat"><div class="k">订单预估</div><div class="v">' +
+      (e.orders_min != null ? esc(e.orders_min) + "–" + esc(e.orders_max) + " 单" : "—") + "</div>" +
+      '<div class="s">经验区间 · 该根现有 ' + esc(ex.orders) + " orders / " + esc(ex.decisions) + " decisions</div></div>";
+
+    html += "</div>";
+
+    // 明细行
+    html += '<div class="bt-meta">' +
+      '<div class="kv"><span>raw</span><b>' +
+        (h.start ? esc(fmtTime(h.start)) + " → " + esc(fmtTime(h.end)) + "（" + esc(h.micro_bars) + "×15m / " + esc(h.macro_bars) + "×1h）" : "空") +
+        " " + (h.covers ? '<span class="badge bull">覆盖窗口</span>' : '<span class="badge warn">需拉取</span>') + "</b></div>" +
+      (!h.covers && !w.all
+        ? '<div class="kv"><span>raw 起点</span><b>建议 ≤ ' + esc(fmtTime(h.need_from)) + "（macro 预热 " + esc(h.warmup_days || 14) + " 天）</b></div>"
+        : "") +
+      '<div class="kv"><span>feature / decision</span><b>feature 新建 ' + esc(c.feature_new) + " · 复用 " + esc(Math.max(0, n - (c.feature_new || 0))) +
+        " · decision 新建 " + esc(c.decision_new) + " · 复用 " + esc(c.decision_reuse) + "</b></div>" +
+      '<div class="kv"><span>该根已有</span><b>' + esc(ex.decisions) + " decisions · " + esc(ex.orders) + " orders · " + esc(ex.audits) + " audits</b></div>" +
+      "</div>";
+
+    // 预检错误 / 警告
     var notes = [];
     (pf.errors || []).forEach(function (x) {
       notes.push('<div class="notice" style="border-color:rgba(226,87,76,.5);color:var(--bear)">✗ ' + esc(x) + "</div>");
@@ -249,10 +260,11 @@
     (pf.warnings || []).forEach(function (x) {
       notes.push('<div class="notice" style="border-color:rgba(217,162,58,.45);color:var(--warn)">! ' + esc(x) + "</div>");
     });
-    box.innerHTML = '<div class="kv-grid" style="margin-top:var(--sp-3)">' + rows.join("") + "</div>" + notes.join("");
+    if (notes.length) html += '<div class="bt-notices">' + notes.join("") + "</div>";
+    html += "</div>";
+    box.innerHTML = html;
 
     var rawBtn = $("b-raw"), runBtn = $("b-run"), audBtn = $("b-audit"), evoBtn = $("b-evolve");
-    var n = g.n || 0;
     if (rawBtn) {
       rawBtn.disabled = !!w.all || (!!h.covers && n > 0);
       rawBtn.title = w.all ? "全量模式按已有 raw（无需拉取）" : (h.covers && n > 0 ? "raw 已覆盖窗口" : "按预检的起点/终点补 raw（重叠自动跳过）");
@@ -387,9 +399,11 @@
     setBStatus("已把窗口 ts 填入下方 Evolution 的 From / To");
   }
 
-  function initB(symbols, strategies) {
+  function initB(symbols, strategies, root) {
     allSymbols = symbols || [];
     fillSelect("b-symbol", allSymbols);
+    var rootEl = $("b-root");
+    if (rootEl) rootEl.textContent = "数据根 " + (root || "data");
     var box = $("b-strategies");
     if (box) {
       box.innerHTML = (strategies && strategies.length ? strategies : ["vp_trend", "vp_range"]).map(function (s) {
@@ -957,7 +971,7 @@
     bind();
     getJSON("/api/health").then(function (h) {
       initSymbols(h.supported_symbols || [], h.strategies || []);
-      initB(h.supported_symbols || [], h.strategies || []);
+      initB(h.supported_symbols || [], h.strategies || [], h.data_root);
       loadBOverview();
       onBPlan();
       loadAudit();

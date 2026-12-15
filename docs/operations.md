@@ -66,7 +66,7 @@ python3 -m src.dashboard.server --port 8091 --data-root backtest   # 回测 dash
 - **Live** — gate 板：最新 decision（read + 结果 TP/SL/NO_FILL/OPEN/HOLD + 各策略 reason）· 持仓（PENDING 已等/超时 · 开仓决策链接 · 当前 R/距 SL/TP）· 最近 live 平仓 · loop 事件 · Loop 控制；
 - **Decisions** — 列表：Time/Symbol/Macro·Micro/Conf/Strategy/Direction/RR/**Result**（TP/SL/NO_FILL/OPEN/HOLD + R）；**服务端筛选**（Symbol/Result/Strategy/Direction/搜索）+ 统计条 + **URL 状态**（可刷新/分享）+ 顶部**数据集新鲜度**提示（旧版本 → 去 Run 重跑）；整行可点进详情；
 - **Decision 详情** — 状态徽章 · Order / Outcome（audit）· Actions · Read · **Live vs audit**（真实成交 vs 规则模拟对照）· **Trace**（feature/read/decision/audit key 可复制 + 版本 + 时间线）· `↻ 重跑 audit`（单点，必要时补 forward 数据）；
-- **Performance** — 顶部数据集新鲜度 · KPI + equity（含时间刻度）· Decision quality（x=时间 · y=信心 · 气泡大小/颜色=盈亏 · 空心=未命中 TP/SL · 小点=HOLD）· **By strategy** 分解 · trades 表（含 Conf，P&L 列可点击排序）；
+- **Performance** — 顶部数据集新鲜度 · KPI + equity（含时间刻度）· Decision quality（x=时间 · y=信心 · 气泡大小/颜色=盈亏 · 空心=未命中 TP/SL · 小点=HOLD）· **By strategy** 分解 · **By confidence** 分解（按 read 的 macro_confidence：decisions → orders → 已结算 → 胜率 / avg R / total R；HOLD 只计 decisions）· trades 表（含 Conf，P&L 列可点击排序）；
 - **Run** —
   **Backtest 窗口**（按区间批量：Symbol · 决策间隔（默认 manifest，30m）· 最近 N 天 / From-To / 全量 · Strategies → **预检**（0 LLM：合法 ts、新建/复用 feature·read·decision、LLM 次数与预计耗时、raw 预热/窗口不足/缺 key 提示、订单预估）→ **拉 raw**（只补缺、重叠跳过）→ **计算（read + decision）**（唯一 LLM；进度 `[i/N]`、输出实时、失败重试只补缺）→ **审计**（带范围）→ **去进化**（把窗口 ts 填进 Evolution）→ 顶部数据集概览（raw 跨度/decisions/orders/audits/新鲜度））；
   **Run once**（单决策点：预检会调几次 LLM / 复用什么 → 运行结果 + 链路 key + 最近决策「填回 ts」；界面不出现阶段编号）·
