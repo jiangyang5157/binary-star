@@ -58,7 +58,7 @@ BINARY_STAR_DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
    ⚠ 跑的时候别改 `.py`（含 `tests/` 以外的源码）——dashboard 默认 `reload=True`，`.py` 变更会自动重启服务并终止在跑任务；
    改 `.js/.html/.md` 不会。想彻底避免：用 `--no-reload` 启动（见 §1）。
 5. 点 **审计**：窗口内已下单的 decision → 未来行情模拟；只写确定结果（tp/sl/no_fill）；open/pending 不落盘。
-   Audit 区同步显示覆盖（decisions/orders/resolved/可定未审计/未定）；「最近审计」默认收起为一行摘要（最近 8 条已定结果的 TP/SL/no_fill 计数 + 最新一条 + 查看），点「展开最近审计」看明细（8 只是前端展示上限，不是业务规则）。
+   Audit 区同步显示覆盖（decisions/orders/resolved/可定未审计/未定）；「最近审计」默认收起为一行摘要（最近 10 条已定结果的 TP/SL/no_fill 计数 + 最新一条 + 查看），点「展开最近审计」看明细（10 只是前端展示上限、与后端默认一致，不是业务规则；摘要计数只统计这批，全部统计看覆盖 tiles）。
 6. 点 **运行进化（窗口）**：把窗口 ts 填进 Evolution 的 From/To，并按下方 Evolution 的**当前模式与配置**运行
    （网格搜索 = 0 LLM；LLM 复盘提议 = 1 次文本 LLM）；**只出报告、不改配置**。报告在下方：结论 + 来源 + 基线 vs 候选
    （train/test）+ 候选排名 + 下一步；若 `ACCEPTED` 且你要采纳 → 点报告里的 **「应用采纳（写回配置）」**（读完再决定）。

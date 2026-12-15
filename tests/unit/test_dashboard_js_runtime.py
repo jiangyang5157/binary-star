@@ -696,6 +696,10 @@ setTimeout(() => {
   if (!urls.some((u) => u.indexOf("/api/history/") !== -1 && u.indexOf("limit=3") !== -1)) {
     problems.push("recent decisions should request limit=3");
   }
+  // 最近审计：展示上限 10（与后端默认一致；8 是随手写的、无业务含义）
+  if (!urls.some((u) => u.indexOf("/api/audit-history/") !== -1 && u.indexOf("limit=10") !== -1)) {
+    problems.push("recent audits should request limit=10");
+  }
   // 最近审计默认收起为一行摘要（计数 + 最新一条），点「展开最近审计」才显示表格
   ["最近审计", "最近 1 条已定（TP 1 · SL 0 · no_fill 0）", "展开最近审计",
    'id="a-recent-body" style="display:none"'].forEach((t) => {

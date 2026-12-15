@@ -899,7 +899,7 @@
     if (!sym) return;
     if (sym !== aRecentSym) { aRecentSym = sym; aRecentOpen = false; }
     pollAudit();
-    getJSON("/api/audit-history/" + encodeURIComponent(sym) + "?limit=8")
+    getJSON("/api/audit-history/" + encodeURIComponent(sym) + "?limit=10")
       .then(function (d) { renderRecentAudits(d.audits || []); })
       .catch(function () {});
   }
