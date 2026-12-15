@@ -286,3 +286,272 @@ def test_logs_js_renders_health_and_rows(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert "ok" in proc.stdout
+
+
+PERF_JS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "performance.js"
+
+PERF_HARNESS = r'''const appPath = process.argv[2];
+const perfPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+
+const elements = {};
+function makeEl(id) {
+  const el = {
+    id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    attrs: {}, onclick: null, clientWidth: 700,
+    setAttribute(k, v) { this.attrs[k] = v; },
+    setAttributeNS() {}, getAttribute(k) { return this.attrs[k] == null ? null : this.attrs[k]; },
+    removeAttribute() {}, addEventListener() {},
+    querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { this.children.push(c); return c; },
+    removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); return c; },
+    get firstChild() { return this.children[0] || null; },
+  };
+  Object.defineProperty(el, "innerHTML", {
+    get() { return this._html; },
+    set(v) { this._html = v; },
+  });
+  return el;
+}
+global.window = global;
+global.addEventListener = () => {};
+global.document = {
+  getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(tag) { return makeEl(tag); },
+  createElementNS(ns, name) { return makeEl("svg:" + name); },
+  querySelectorAll() { return []; },
+  addEventListener() {},
+};
+global.location = { pathname: "/performance" };
+global.setInterval = () => 0;
+global.EventSource = undefined;
+
+const trades = [
+  { time: "2026-12-14T02:00:00+00:00", symbol: "XAUTUSDT", strategy_id: "vp_trend", key: "k_tp",
+    rr: 2.0, opinion: "BEARISH", confidence: "high", is_filled: true, tp_sl_result: "TP_HIT",
+    pnl_pct: 1.8, status: "resolved", exit_reason: "tp" },
+  { time: "2026-12-14T03:00:00+00:00", symbol: "XAUTUSDT", strategy_id: "vp_trend", key: "k_sl",
+    rr: 2.0, opinion: "BULLISH", confidence: "medium", is_filled: true, tp_sl_result: "SL_HIT",
+    pnl_pct: -1.2, status: "resolved", exit_reason: "sl" },
+  { time: "2026-12-14T04:00:00+00:00", symbol: "XAUTUSDT", strategy_id: "vp_trend", key: "k_nf",
+    rr: 2.0, opinion: "BEARISH", confidence: "medium", is_filled: false, tp_sl_result: "NO_FILL",
+    pnl_pct: null, status: "resolved", exit_reason: "no_fill" },
+  { time: "2026-12-14T05:00:00+00:00", symbol: "XAUTUSDT", strategy_id: "vp_range", key: "k_open",
+    rr: 2.0, opinion: "BULLISH", confidence: "medium", is_filled: null, tp_sl_result: "OPEN",
+    pnl_pct: null, status: "open", exit_reason: null },
+];
+const decisions = trades.concat([
+  { time: "2026-12-14T01:00:00+00:00", symbol: "XAUTUSDT", strategy_id: null, key: "k_hold",
+    rr: null, opinion: "NEUTRAL", confidence: "low", is_filled: null, tp_sl_result: "HOLD",
+    pnl_pct: null, status: "hold", exit_reason: null },
+]);
+const perf = {
+  net_pnl_pct: 0.6, win_rate: 50.0, max_drawdown_pct: 1.2, calmar_ratio: 0.5,
+  total_sessions: 4, total_audited: 4, total_filled: 2, total_wins: 1, total_losses: 1,
+  equity_curve: [{ time: "2026-12-14T02:00:00+00:00", cumulative_pnl_pct: 1.8 },
+                 { time: "2026-12-14T03:00:00+00:00", cumulative_pnl_pct: 0.6 }],
+  strategies: ["vp_range", "vp_trend"], unit: "R", source: "backtest",
+};
+global.fetch = (url) => {
+  const u = String(url);
+  let data;
+  if (u.indexOf("/api/performance") !== -1) data = perf;
+  else if (u.indexOf("scope=decisions") !== -1) data = { trades: decisions };
+  else if (u.indexOf("/api/trades") !== -1) data = { trades: trades };
+  else data = {};
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+};
+
+require(appPath);
+require(perfPath);
+
+setTimeout(() => {
+  const svg = elements["p-scatter"];
+  const circles = svg.children.filter((c) => String(c.id || "").indexOf("svg:circle") === 0);
+  ["bubble", "count"].forEach(() => {});
+  const body = (elements["t-body"] || {})._html || "";
+  const problems = [];
+  if (circles.length !== decisions.length) problems.push("circles=" + circles.length + " want " + decisions.length);
+  const fills = circles.map((c) => c.attrs.fill);
+  if (fills.indexOf("#3fb968") === -1) problems.push("no green (tp) bubble");
+  if (fills.indexOf("#e2574c") === -1) problems.push("no red (sl) bubble");
+  if (fills.indexOf("none") === -1) problems.push("no hollow bubble");
+  if (fills.indexOf("#6f8098") === -1) problems.push("no hold dot");
+  // x = time：TP(02:00) 与 SL(03:00) 的 cx 不同；y = 信心：high 在 medium 上方
+  const cTp = circles[0], cSl = circles[1], cHold = circles[4];
+  if (!(Number(cTp.attrs.cx) < Number(cSl.attrs.cx))) problems.push("cx not chronological");
+  if (!(Number(cTp.attrs.cy) < Number(cSl.attrs.cy))) problems.push("high not above medium");
+  if (!(Number(cHold.attrs.cy) > Number(cSl.attrs.cy))) problems.push("low not below medium");
+  if (body.indexOf("high") === -1 || body.indexOf("TP") === -1) problems.push("table missing conf/result");
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  console.log("ok");
+}, 150);
+'''
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_performance_js_scatter_is_time_x_confidence_y(tmp_path):
+    """Decision quality：x=时间、y=信心；气泡颜色/大小=|P&L|；空心=未命中；HOLD 小点。"""
+    harness = tmp_path / "perf_harness.js"
+    harness.write_text(PERF_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(harness), str(APP_JS), str(PERF_JS)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
+RUN_JS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "run.js"
+
+RUN_HARNESS = r'''const appPath = process.argv[2];
+const runPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+
+const elements = {};
+function makeEl(id) {
+  const el = {
+    id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    checked: false, onclick: null, clientWidth: 700,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; },
+    removeAttribute() {}, addEventListener() {},
+    querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { return c; }, removeChild(c) { return c; }, firstChild: null,
+  };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; } });
+  return el;
+}
+global.window = global;
+global.addEventListener = () => {};
+global.document = {
+  getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(tag) { return makeEl(tag); },
+  createElementNS(ns, name) { return makeEl("svg:" + name); },
+  querySelectorAll(sel) {
+    if (sel === "#r-strategies input:checked") return [{ value: "vp_trend" }, { value: "vp_range" }];
+    return [];
+  },
+  addEventListener() {},
+};
+global.location = { pathname: "/run" };
+global.setInterval = () => 0;
+global.confirm = () => true;
+global.EventSource = undefined;
+
+const health = { supported_symbols: ["XAUTUSDT", "BTCUSDT"], data_root: "mock", version: "26.12.12" };
+const plan = {
+  symbol: "XAUTUSDT", ts: 1797220800000, ts_iso: "2026-12-14T04:00:00+00:00",
+  strategies: ["vp_trend", "vp_range"], window_ok: true, needs_history: false,
+  would_call_llm: 0,
+  feature: { key: "fkey123456789", exists: true },
+  read: { key: "rkey123456789", exists: true, model: "deepseek-flash" },
+  decision: { key: "dkey123456789", exists: true },
+};
+const run = {
+  run_id: "dkey123456789", ts: 1797220800000, ts_iso: "2026-12-14T04:00:00+00:00",
+  symbol: "XAUTUSDT", strategies: ["vp_trend", "vp_range"],
+  feature_key: "fkey123456789", read_key: "rkey123456789", decision_key: "dkey123456789",
+  reused: { feature: true, read: true, decision: true }, llm_called: false, would_call_llm: 0,
+  read: { macro: "TREND_DOWN", micro: "SHORT_LIMIT", macro_confidence: "medium", reasoning: "bearish retest" },
+  actions: [
+    { strategy_id: "vp_trend", hold: false, direction: "SHORT", order: { direction: "SHORT", kind: "limit", entry: 3604, tp: 3594, sl: 3612, rr: 2.0 }, reason: "" },
+    { strategy_id: "vp_range", hold: true, direction: null, order: null, reason: "macro TREND_DOWN not in ['RANGE']" },
+  ],
+  chosen: { strategy_id: "vp_trend", direction: "SHORT", order: { direction: "SHORT", kind: "limit", entry: 3604, tp: 3594, sl: 3612, rr: 2.0 } },
+};
+const auditStatus = {
+  running: false, symbol: "XAUTUSDT", decisions: 10, hold: 2, orders: 8, resolved: 6,
+  pending: 0, open: 2, up_to_date: true, total: 8, output: "",
+};
+const patches = {
+  symbol: "XAUTUSDT",
+  selection: { decisions: 10, orders: 8, audits: 6 },
+  default_grid: { structural_buffer_atr: [0.75, 1.5, 2.5], target_source: ["macro", "micro"] },
+  patches: [
+    { run_id: "20261215_120000", strategy: "vp_trend", accepted: true, created_at: "2026-12-15T12:00:00+00:00",
+      reason: "accepted: beats baseline", baseline: { train: { orders: 5, fills: 5, closed: 4, total_r: 1.68, win_rate: 0.5 }, test: { orders: 3, fills: 3, closed: 2, total_r: 0.5, win_rate: 0.5 } },
+      chosen: { strategy: { structural_buffer_atr: 1.5 }, exit: { trail_distance_r: 2.0 } },
+      test_result: { orders: 3, fills: 3, closed: 2, total_r: 1.8, win_rate: 0.5 },
+      patch: { strategy: { structural_buffer_atr: 1.5 } }, applied: null },
+    { run_id: "20261214_180000", strategy: "vp_trend", accepted: false, created_at: "2026-12-14T18:00:00+00:00",
+      reason: "rejected: overfit", baseline: { train: {}, test: {} }, chosen: {}, test_result: {}, patch: {}, applied: null },
+  ],
+};
+const audits = { symbol: "XAUTUSDT", audits: [
+  { run_id: "dkey123456789", key: "akey1", decision_key: "dkey123456789", ts: 1797213600000,
+    exit_reason: "tp", pnl_r: 1.8, filled: true, bars_held: 4 },
+] };
+global.fetch = (url) => {
+  const u = String(url);
+  let data = {};
+  if (u.indexOf("/api/health") !== -1) data = health;
+  else if (u.indexOf("/api/run/plan/") !== -1) data = plan;
+  else if (u.indexOf("/api/run/") !== -1) data = run;
+  else if (u.indexOf("/api/audits/status") !== -1) data = auditStatus;
+  else if (u.indexOf("/api/audits/run") !== -1) data = { started: false, up_to_date: true };
+  else if (u.indexOf("/api/audit-history/") !== -1) data = audits;
+  else if (u.indexOf("/api/patches/") !== -1) data = patches;
+  else if (u.indexOf("/api/jobs/status") !== -1) data = { running: false, kind: "evolve", returncode: 0, output: "ok done" };
+  else if (u.indexOf("/api/jobs/run") !== -1) data = { started: true };
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+};
+
+require(appPath);
+require(runPath);
+
+function setVal(id, v) { if (!elements[id]) elements[id] = makeEl(id); elements[id].value = v; }
+
+setTimeout(() => {
+  ["r-symbol", "a-symbol", "j-symbol"].forEach((id) => setVal(id, "XAUTUSDT"));
+  setVal("j-strategy", "vp_trend");
+  // 1) 预检
+  elements["r-plan"].onclick();
+}, 30);
+
+setTimeout(() => {
+  // 2) 运行 1→4
+  elements["r-run"].onclick();
+  // 3) audit：点 run（已最新分支 → pollAudit）+ 刷新覆盖
+  elements["a-run"].onclick();
+  // 4) evolution：点 run（job → 完成后 loadPatches）
+  elements["j-run"].onclick();
+}, 90);
+
+setTimeout(() => {
+  const problems = [];
+  const planHtml = (elements["r-plan-box"] || {})._html || "";
+  if (planHtml.indexOf("预计 LLM 调用") === -1 || planHtml.indexOf("fkey123456789") === -1) problems.push("plan not rendered");
+  if (planHtml.indexOf("复用") === -1) problems.push("plan missing reuse state");
+  const resHtml = (elements["r-result"] || {})._html || "";
+  ["dkey123456789", "TREND_DOWN", "vp_trend", "chosen", "查看决策", "复用"].forEach((t) => {
+    if (resHtml.indexOf(t) === -1) problems.push("result missing: " + t);
+  });
+  const cover = (elements["a-cover"] || {})._html || "";
+  ["decisions 10", "resolved 6", "可定未审计 0", "audit 已最新"].forEach((t) => {
+    if (cover.indexOf(t) === -1) problems.push("coverage missing: " + t);
+  });
+  const recent = (elements["a-recent"] || {})._html || "";
+  if (recent.indexOf("TP") === -1 || recent.indexOf("dkey123456789") === -1) problems.push("recent audits not rendered");
+  const report = (elements["j-report"] || {})._html || "";
+  ["accepted", "20261215_120000", "baseline train", "chosen", "test result", "未写回配置"].forEach((t) => {
+    if (report.indexOf(t) === -1) problems.push("patch report missing: " + t);
+  });
+  const sel = (elements["j-selection"] || {})._html || "";
+  if (sel.indexOf("10") === -1 || sel.indexOf("8") === -1) problems.push("selection not rendered");
+  const hist = (elements["j-history"] || {})._html || "";
+  if (hist.indexOf("20261214_180000") === -1 || hist.indexOf("rejected") === -1) problems.push("patch history not rendered");
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  console.log("ok");
+}, 220);
+'''
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_run_js_plan_result_coverage_and_patch_report(tmp_path):
+    """Run 页：预检（LLM 次数/复用）→ 运行结果；audit 覆盖；patch 报告 + 历史。"""
+    harness = tmp_path / "run_harness.js"
+    harness.write_text(RUN_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(harness), str(APP_JS), str(RUN_JS)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout

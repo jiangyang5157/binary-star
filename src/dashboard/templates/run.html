@@ -3,53 +3,75 @@
 
 {% block content %}
 
-<div class="section-head"><h2>Run pipeline</h2><span class="hint">dry-run，不下单（1 次 LLM 调用）</span></div>
+<div class="section-head">
+  <h2>Run once</h2>
+  <span class="hint">1→4：history → feature → read → decision（dry-run 不下单；已有 read 复用，0 次 LLM）</span>
+</div>
 <section class="card">
-  <div class="field tight" style="max-width:280px"><span class="lbl">Symbol</span><select class="input" id="s-symbol"></select></div>
-  <div class="field tight" style="margin-top:var(--sp-2)"><span class="lbl">Strategies</span><div class="chk-group" id="s-strategies"></div></div>
-  <div class="row" style="margin-top:var(--sp-3)">
-    <button class="btn primary" id="s-run">▶ Run pipeline</button>
+  <div class="filters">
+    <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="r-symbol"></select></div>
+    <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="r-strategies"></div></div>
+    <div class="field tight grow"><span class="lbl">决策点 ts（留空 = 当前最后一根 15m）</span>
+      <input class="input" id="r-ts" placeholder="now 或 1797220800000 / 2026-12-14T04:00Z"></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span>
+      <div class="row">
+        <button class="btn" id="r-plan">预检</button>
+        <button class="btn primary" id="r-run">▶ 运行 1→4</button>
+      </div></div>
   </div>
-  <div id="s-status"></div>
+  <div id="r-plan-box"></div>
+  <div id="r-result"></div>
 </section>
 
-<div class="section-head"><h2>Audit</h2><span class="hint">重放缓存的 reads，算出各策略结果 → 更新 Performance（不调 LLM）</span></div>
+<div class="section-head">
+  <h2>Audit</h2>
+  <span class="hint">6：有 order 的 decision → 在未来 raw 上模拟；只写 resolved（tp / sl / no_fill）；open / pending 不落盘</span>
+</div>
 <section class="card">
   <div class="filters">
     <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="a-symbol"></select></div>
-    <div class="row">
-      <button class="btn primary" id="a-run">▶ Run audit</button>
-      <button class="btn danger" id="a-stop" disabled>⏹ Stop</button>
-    </div>
+    <div class="field tight"><span class="lbl">&nbsp;</span>
+      <div class="row">
+        <button class="btn primary" id="a-run">▶ 运行 audit</button>
+        <button class="btn danger" id="a-stop" disabled>⏹ Stop</button>
+      </div></div>
+    <span class="small muted" id="a-msg"></span>
   </div>
-  <div id="a-status"></div>
+  <div id="a-cover" style="margin-top:var(--sp-3)"></div>
+  <div id="a-output" class="raw" style="display:none"></div>
+  <div id="a-recent"></div>
 </section>
 
-<div class="section-head"><h2>Evolution</h2><span class="hint">Patch=参数网格 → 样本内选优 → 样本外验证 → 采纳/拒绝（不重调 LLM；--apply 才写回配置）</span></div>
+<div class="section-head">
+  <h2>Evolution</h2>
+  <span class="hint">7（patch）：参数网格 → 样本内选优 → 样本外验证 → 采纳/拒绝；不重调 LLM；用当前 selection 的全部 decision</span>
+</div>
 <section class="card">
   <div class="filters">
-    <div class="field tight"><span class="lbl">Kind</span>
-      <select class="input" id="j-kind">
-        <option value="evolve">Evolution（进化提议 = patch）</option>
-      </select></div>
     <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="j-symbol"></select></div>
     <div class="field tight"><span class="lbl">Strategy</span>
       <select class="input" id="j-strategy">
         <option value="vp_trend">vp_trend</option>
         <option value="vp_range">vp_range</option>
       </select></div>
-    <div class="field tight grow"><span class="lbl">Grid (JSON, optional)</span>
-      <input class="input" id="j-grid" placeholder='{"structural_buffer_atr":[0.75,1.5]}'></div>
-    <div class="field tight grow"><span class="lbl">Exit grid (JSON, optional)</span>
+    <div class="field tight grow"><span class="lbl">策略参数网格（JSON；留空 = 默认）</span>
+      <input class="input" id="j-grid" placeholder='{"structural_buffer_atr":[0.75,1.5,2.5]}'></div>
+    <div class="field tight grow"><span class="lbl">Exit 网格（JSON，可选）</span>
       <input class="input" id="j-exit" placeholder='{"trail_distance_r":[1,2,3]}'></div>
+    <label class="chk"><input type="checkbox" id="j-apply"> 采纳后写回配置（--apply）</label>
     <div class="field tight"><span class="lbl">&nbsp;</span>
-      <button class="btn primary" id="j-run">▶ Run</button></div>
-    <div class="field tight"><span class="lbl">&nbsp;</span>
-      <button class="btn danger" id="j-stop" disabled>⏹ Stop</button></div>
+      <div class="row">
+        <button class="btn primary" id="j-run">▶ 运行 evolution</button>
+        <button class="btn danger" id="j-stop" disabled>⏹ Stop</button>
+      </div></div>
   </div>
-  <div id="j-status" class="muted" style="margin-top:8px"></div>
-  <pre id="j-output" class="muted" style="white-space:pre-wrap;font-size:11px;max-height:360px;overflow:auto;margin-top:8px"></pre>
+  <div id="j-selection" class="small muted" style="margin-top:var(--sp-2)"></div>
+  <div id="j-status" class="small muted" style="margin-top:var(--sp-2)"></div>
+  <div id="j-output" class="raw" style="display:none"></div>
+  <div id="j-report"></div>
+  <div id="j-history"></div>
 </section>
+
 {% endblock %}
 
 {% block scripts %}<script src="/static/run.js"></script>{% endblock %}

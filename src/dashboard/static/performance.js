@@ -8,7 +8,8 @@
   var getJSON = BS.getJSON;
   var parseDate = U.parseDate || function (v) { return new Date(v); };
 
-  var trades = [];
+  var trades = [];        // 有 order 的 decision（表格）
+  var decisions = [];     // 全部 decision（含 HOLD；Decision quality 图）
   var equityPoints = [];
   var SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -125,16 +126,26 @@
     text(svg, fmtTime(points[points.length - 1].time), W - padR, H - 6, "end");
   }
 
-  /* ── Scatter: planned RR vs P&L ─────────────────────── */
-  function resultKind(t) {
-    var r = String(t.tp_sl_result || "").toUpperCase();
-    if (r.indexOf("TP") === 0) return "tp";
-    if (r.indexOf("SL") === 0) return "sl";
-    return "other";
+  /* ── Decision quality: x = 时间 · y = 信心 · 气泡 = 盈亏 ── */
+  var CONF_ORDER = ["high", "medium", "low"];      // 从上到下
+
+  function confOf(t) {
+    var c = String(t.confidence || "").toLowerCase();
+    return c === "high" || c === "medium" || c === "low" ? c : "";
   }
-  function resultColor(t) {
-    var k = resultKind(t);
-    return k === "tp" ? "#3fb968" : k === "sl" ? "#e2574c" : "#8a9bb0";
+  function confBadge(c) {
+    if (!c) return '<span class="badge neutral">—</span>';
+    return '<span class="badge ' + (c === "high" ? "gold" : "neutral") + '">' + esc(c) + "</span>";
+  }
+  function shortTime(iso) {
+    var d = parseDate(iso);
+    if (!d || isNaN(d.getTime())) return String(iso || "");
+    return (d.getMonth() + 1) + "/" + d.getDate() + " " +
+      String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+  function filteredDecisions() {
+    var sym = document.getElementById("t-symbol").value;
+    return decisions.filter(function (t) { return !sym || t.symbol === sym; });
   }
 
   function renderScatter(list) {
@@ -142,66 +153,93 @@
     if (!svg) return;
     var size = chartSize(svg), W = size.w, H = size.h;
     resetSvg(svg, W, H);
-    var padL = 46, padR = 16, padT = 14, padB = 26;
+    var padL = 62, padR = 18, padT = 20, padB = 28;
     var iw = W - padL - padR, ih = H - padT - padB;
 
-    var filled = list.filter(function (t) { return t.is_filled && t.pnl_pct != null; });
-    var vals = filled.map(function (t) { return Number(t.pnl_pct); }).filter(function (v) { return isFinite(v); });
-    var maxV = vals.length ? Math.max.apply(null, vals.concat([0.05])) : 0.05;
-    var minV = vals.length ? Math.min.apply(null, vals.concat([-0.05])) : -0.05;
-    var span = (maxV - minV) || 1;
-    var padY = span * 0.10;
-    var hi = maxV + padY, lo = minV - padY;
-
-    var rrs = filled.map(function (t) { return Number(t.rr) || 0; }).filter(function (v) { return v > 0; });
-    var maxRR = rrs.length ? Math.max.apply(null, rrs.concat([1])) : 1;
-    var hiRR = maxRR * 1.1 || 1;
-    function x(rr) { return padL + (Math.max(0, Math.min(hiRR, rr)) / hiRR) * iw; }
-    function y(v) { return padT + ((hi - v) / (hi - lo)) * ih; }
-
-    // y grid at the real data extremes + zero
-    [maxV, 0, minV].forEach(function (v) {
-      svg.appendChild(el("line", {
-        x1: padL, x2: W - padR, y1: y(v), y2: y(v),
-        stroke: v === 0 ? "#334155" : "#233043", "stroke-width": 1,
-        "stroke-dasharray": v === 0 ? "4 4" : "2 4",
-      }));
-      text(svg, (v > 0 ? "+" : "") + v.toFixed(2) + "R", padL - 8, y(v) + 3, "end");
-    });
-    // x grid at RR 1 / 2 / ...
-    for (var rr = 1; rr <= hiRR; rr += 1) {
-      svg.appendChild(el("line", {
-        x1: x(rr), x2: x(rr), y1: padT, y2: H - padB,
-        stroke: "#233043", "stroke-width": 1, "stroke-dasharray": "2 4",
-      }));
-      text(svg, "RR " + rr, x(rr), H - 8, "middle");
+    var rows = CONF_ORDER.slice();
+    if (list.some(function (t) { return !confOf(t); })) rows.push("");
+    var bandH = ih / rows.length;
+    function yOf(conf) {
+      var i = rows.indexOf(conf);
+      if (i < 0) i = rows.length - 1;
+      return padT + bandH * (i + 0.5);
     }
-    text(svg, "P&L (R)", padL, padT - 4, "start", "#6f8098", 9);
-    text(svg, "planned RR →", W - padR, padT - 4, "end", "#6f8098", 9);
 
-    if (!filled.length) {
-      text(svg, "暂无已成交样本", W / 2, H / 2, "middle", "#6f8098", 12);
+    var times = list.map(function (t) { return parseDate(t.time); })
+      .filter(function (d) { return d && !isNaN(d.getTime()); });
+    if (!list.length || !times.length) {
+      text(svg, "暂无决策样本（先跑 decision 阶段）", W / 2, H / 2, "middle", "#6f8098", 12);
       return;
     }
+    var tMin = Math.min.apply(null, times.map(function (d) { return d.getTime(); }));
+    var tMax = Math.max.apply(null, times.map(function (d) { return d.getTime(); }));
+    if (tMax === tMin) { tMin -= 3600000; tMax += 3600000; }
+    function xOf(iso) {
+      var d = parseDate(iso);
+      if (!d || isNaN(d.getTime())) return padL;
+      return padL + ((d.getTime() - tMin) / (tMax - tMin)) * iw;
+    }
 
-    filled.forEach(function (t) {
-      var rr = Number(t.rr) || 0;
-      var cx = x(rr);
-      var cy = y(t.pnl_pct);
-      var kind = resultKind(t);
-      var color = resultColor(t);
-      var r = Math.max(3, Math.min(9, 3 + Math.abs(t.pnl_pct) * 3));
-      var c = el("circle", {
+    // confidence 带 + 行标签
+    rows.forEach(function (conf, i) {
+      var y0 = padT + bandH * i;
+      if (i % 2 === 1) {
+        svg.appendChild(el("rect", { x: padL, y: y0, width: iw, height: bandH, fill: "#ffffff", "fill-opacity": 0.02 }));
+      }
+      svg.appendChild(el("line", { x1: padL, x2: W - padR, y1: y0, y2: y0, stroke: "#233043", "stroke-width": 1 }));
+      text(svg, conf || "—", padL - 10, y0 + bandH / 2 + 3, "end", "#8a9bb0", 10);
+    });
+    svg.appendChild(el("line", { x1: padL, x2: W - padR, y1: padT + ih, y2: padT + ih, stroke: "#233043", "stroke-width": 1 }));
+
+    // 时间轴（4 个刻度）
+    for (var k = 0; k < 4; k++) {
+      var tx = padL + (iw * k) / 3;
+      var tv = new Date(tMin + ((tMax - tMin) * k) / 3).toISOString();
+      svg.appendChild(el("line", {
+        x1: tx, x2: tx, y1: padT, y2: padT + ih,
+        stroke: "#233043", "stroke-width": 1, "stroke-dasharray": "2 4",
+      }));
+      text(svg, shortTime(tv), tx, H - 8, k === 0 ? "start" : k === 3 ? "end" : "middle");
+    }
+    text(svg, "信心", 12, padT + 2, "start", "#6f8098", 9);
+    text(svg, "时间 →", W - padR, padT - 6, "end", "#6f8098", 9);
+
+    // 气泡大小 = |P&L|（相对本图最大）；HOLD = 小灰点
+    var pnls = list.map(function (t) { return t.pnl_pct == null ? null : Math.abs(Number(t.pnl_pct)); })
+      .filter(function (v) { return v != null && isFinite(v); });
+    var maxAbs = pnls.length ? Math.max.apply(null, pnls) : 1;
+
+    list.forEach(function (t) {
+      var cx = xOf(t.time), cy = yOf(confOf(t));
+      var isHold = t.status === "hold" || t.tp_sl_result === "HOLD";
+      var pnl = t.pnl_pct == null ? null : Number(t.pnl_pct);
+      var r, fill, stroke, sw, dash = "";
+      if (isHold) {
+        r = 3; fill = "#6f8098"; stroke = "none"; sw = 0;
+      } else if (pnl == null) {
+        r = 5.5; fill = "none"; stroke = "#8a9bb0"; sw = 1.6;
+        if (t.status === "open") dash = "3 2";      // 未定（open / pending）虚线；no_fill 实线
+      } else {
+        r = 5 + 9 * Math.sqrt(Math.abs(pnl) / maxAbs);
+        fill = pnl >= 0 ? "#3fb968" : "#e2574c";
+        stroke = "none"; sw = 0;
+      }
+      var attrs = {
         cx: cx.toFixed(1), cy: cy.toFixed(1), r: r.toFixed(1),
-        fill: kind === "other" ? "none" : color,
-        stroke: color,
-        "stroke-width": kind === "other" ? 1.5 : 0,
-        "fill-opacity": 0.85,
-        "pointer-events": "all",
-      });
+        fill: fill, stroke: stroke, "stroke-width": sw, "pointer-events": "all",
+      };
+      if (dash) attrs["stroke-dasharray"] = dash;
+      if (pnl != null) attrs["fill-opacity"] = 0.82;
+      var c = el("circle", attrs);
       var title = el("title", {});
-      title.textContent = (t.symbol || "") + " · " + (t.time || "").slice(0, 10) +
-        " · RR " + rr.toFixed(2) + " · " + t.pnl_pct + "R · " + (t.tp_sl_result || "");
+      var parts = [t.symbol || "", shortTime(t.time), "信心 " + (confOf(t) || "—")];
+      if (isHold) parts.push("HOLD（未下单）");
+      else {
+        parts.push(t.strategy_id || "", t.tp_sl_result || "");
+        if (pnl != null) parts.push((pnl >= 0 ? "+" : "") + pnl.toFixed(2) + "R");
+        if (t.rr != null) parts.push("RR " + Number(t.rr).toFixed(2));
+      }
+      title.textContent = parts.filter(Boolean).join(" · ");
       c.appendChild(title);
       if (t.key) {
         c.style.cursor = "pointer";
@@ -214,6 +252,13 @@
   }
 
   /* ── Trades table ───────────────────────────────────── */
+  function resultKind(t) {
+    var r = String(t.tp_sl_result || "").toUpperCase();
+    if (r.indexOf("TP") === 0) return "tp";
+    if (r.indexOf("SL") === 0) return "sl";
+    return "other";
+  }
+
   function resultBadge(t) {
     if (t.status === "open") return '<span class="badge warn">OPEN</span>';
     if (t.is_filled === false) return '<span class="badge neutral">UNFILLED</span>';
@@ -272,7 +317,7 @@
     var body = document.getElementById("t-body");
     if (!rows.length) {
       if (count) count.textContent = "本页 0 条 · 共 " + trades.length + " 条";
-      body.innerHTML = '<tr><td colspan="6" class="muted">没有匹配的交易记录。</td></tr>';
+      body.innerHTML = '<tr><td colspan="7" class="muted">没有匹配的交易记录。</td></tr>';
       renderTradePager(0);
       return;
     }
@@ -292,6 +337,7 @@
         '<td class="sym" data-label="Symbol">' + esc(t.symbol || "—") + "</td>" +
         '<td data-label="Direction">' + dirBadge(t.opinion) + "</td>" +
         '<td data-label="Strategy">' + esc(t.strategy_id || "—") + "</td>" +
+        '<td data-label="Conf">' + confBadge(confOf(t)) + "</td>" +
         '<td data-label="Result">' + resultBadge(t) + "</td>" +
         '<td class="num ' + pnlCls + '" data-label="P&L %">' + (pnl != null ? (pnl > 0 ? "+" : "") + pnl.toFixed(2) : "—") + "</td>" +
       "</tr>";
@@ -312,8 +358,9 @@
 
   function fillSymbols() {
     var sel = document.getElementById("t-symbol");
+    if (!sel) return;
     var seen = {};
-    trades.forEach(function (t) { if (t.symbol) seen[t.symbol] = true; });
+    trades.concat(decisions).forEach(function (t) { if (t.symbol) seen[t.symbol] = true; });
     Object.keys(seen).sort().forEach(function (sym) {
       var o = document.createElement("option");
       o.value = sym;
@@ -325,7 +372,7 @@
   /* ── Load + resize ──────────────────────────────────── */
   function drawCharts() {
     renderEquity(equityPoints);
-    renderScatter(trades);
+    renderScatter(filteredDecisions());
   }
 
   function fillStrategies(list) {
@@ -354,8 +401,13 @@
         return String(b.time || "").localeCompare(String(a.time || ""));
       });
       fillSymbols();
-      renderScatter(trades);
       renderTrades();
+    }).catch(function () {});
+    // 全部决策（含 HOLD）→ Decision quality 图
+    getJSON("/api/trades?scope=decisions" + (strategy ? "&strategy=" + encodeURIComponent(strategy) : "")).then(function (d) {
+      decisions = d.trades || [];
+      fillSymbols();
+      renderScatter(filteredDecisions());
     }).catch(function () {});
   }
 
@@ -374,6 +426,7 @@
     el.addEventListener(el.tagName === "INPUT" ? "input" : "change", function () {
       tradePage = 0;
       renderTrades();
+      if (id === "t-symbol") renderScatter(filteredDecisions());
     });
   });
 
