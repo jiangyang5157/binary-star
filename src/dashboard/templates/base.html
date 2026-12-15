@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+<a class="skip-link" href="#main">跳到主内容</a>
+<div class="conn-banner" id="conn-banner" role="status" aria-live="polite" hidden></div>
 <div class="shell">
   <aside class="sidebar" id="app-sidebar">
     <div class="brand">
@@ -15,17 +17,18 @@
     </div>
     <span class="env" id="app-env">data</span>
     <span class="env" id="app-fresh" title="最新决策 / loop 状态">—</span>
-    <nav class="side-nav" id="app-nav">
+    <span class="env" id="app-tz" title="页面显示时间为本地时区 Asia/Auckland（NZ）；时间输入为 UTC ISO（如 2026-12-14T03:00:00Z）">时区 NZ</span>
+    <nav class="side-nav" id="app-nav" aria-label="主导航">
       <a href="/live" data-nav="/live"><span class="ico"><svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1.5 8 4.5 8 6 3.5 9 12.5 10.5 8 14.5 8"/></svg></span>Live</a>
+      <a href="/run" data-nav="/run"><span class="ico"><svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.2l8.5 4.8L5 12.8V3.2z" fill="currentColor" stroke="none"/></svg></span>Run</a>
       <a href="/decisions" data-nav="/decisions"><span class="ico"><svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.2l1 1.1 2-2.2"/><path d="M7.5 4h6"/><path d="M2.5 8.2l1 1.1 2-2.2"/><path d="M7.5 8h6"/><path d="M2.5 12.2l1 1.1 2-2.2"/><path d="M7.5 12h6"/></svg></span>Decisions</a>
       <a href="/performance" data-nav="/performance"><span class="ico"><svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 14h13"/><path d="M3.5 14V8.5"/><path d="M8 14V5.5"/><path d="M12.5 14V2.5"/></svg></span>Performance</a>
       <a href="/tools" data-nav="/tools"><span class="ico"><svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4.2"/><circle cx="7.7" cy="4.5" r="1.5"/><path d="M9.2 4.5h4.8"/><path d="M2 8h8.2"/><circle cx="11.7" cy="8" r="1.5"/><path d="M13.2 8h0.8"/><path d="M2 11.5h3"/><circle cx="6.5" cy="11.5" r="1.5"/><path d="M8 11.5h6"/></svg></span>Tools</a>
-      <a href="/run" data-nav="/run"><span class="ico"><svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.2l8.5 4.8L5 12.8V3.2z" fill="currentColor" stroke="none"/></svg></span>Run</a>
       <a href="/logs" data-nav="/logs"><span class="ico"><svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2.5 4.5 5 7 2.5 9.5"/><path d="M7 9.5h6.5"/></svg></span>Logs</a>
     </nav>
   </aside>
 
-  <main class="main-col">
+  <main id="main" class="main-col" tabindex="-1">
     <button class="icon-btn burger" id="app-burger" title="菜单" aria-label="菜单">☰</button>
     <div class="wrap">
       {% block content %}{% endblock %}

@@ -81,8 +81,11 @@ python3 -m src.dashboard.server --port 8091 --data-root backtest --no-reload   #
 > **reload 与长任务**：默认 `reload=True`（uvicorn 监听项目内 `*.py`；已排除 `data/mock/backtest/tests/docs/scripts`）。
 > 排队跑「计算 / 审计 / 进化」时，**改 `.py`（含 `tests/` 除外已排除）会触发自动重启并终止在跑的子任务**；
 > 改 `.js/.html/.css/.md` 不会。跑长任务期间要么别动 `.py`，要么用 `--no-reload` 启动。
-> Backtest 窗口的 `⏹ Stop` 可停止「拉 raw / 计算 / 从窗口启动的进化」；中断后已完成的 ts 保留，再点只补缺；
+> Backtest 窗口的 `Stop` 可停止「拉 raw / 计算 / 从窗口启动的进化」；中断后已完成的 ts 保留，再点只补缺；
 > 刷新/重开页面会自动续上正在跑的「拉 raw / 计算」进度。
+> 运行中的任务在页面顶部有 **sticky 运行条**（进度 + Stop）；失败/停止会保留到手动关闭；服务重启/断连时顶部显示
+> 「无法连接服务（可能正在重启）· 自动重试中…」并在恢复后自动重载当前页数据（`onConn`）。时间统一显示为本地
+> **NZ（Asia/Auckland）**，From/To 输入为 **UTC ISO**。
 
 页面：
 - **Live** — gate 板：最新 decision（read + 结果 TP/SL/NO_FILL/OPEN/HOLD + 各策略 reason）· 持仓（PENDING 已等/超时 · 开仓决策链接 · 当前 R/距 SL/TP）· 最近 live 平仓 · loop 事件 · Loop 控制；
@@ -90,13 +93,14 @@ python3 -m src.dashboard.server --port 8091 --data-root backtest --no-reload   #
 - **Decision 详情** — 状态徽章 · Order / Outcome（audit）· Actions · Read · **Live vs audit**（真实成交 vs 规则模拟对照）· **Trace**（feature/read/decision/audit key 可复制 + 版本 + 时间线）· `↻ 重跑 audit`（单点，必要时补 forward 数据）；
 - **Performance** — 顶部数据集新鲜度 · KPI + equity（含时间刻度）· Decision quality（x=时间 · y=信心 · 气泡大小/颜色=盈亏 · 空心=未命中 TP/SL · 小点=HOLD）· **By strategy** 分解 · **By confidence** 分解（按 read 的 macro_confidence：decisions → orders → 已结算 → 胜率 / avg R / total R；HOLD 只计 decisions）· trades 表（含 Conf，P&L 列可点击排序）；
 - **Run** —
-  **Backtest 窗口**（按区间批量：Symbol · 决策间隔（默认 manifest，30m）· 最近 N 天 / From-To / 全量 · Strategies → **预检**（0 LLM：合法 ts、新建/复用 feature·read·decision、LLM 次数与预计耗时、raw 预热/窗口不足/缺 key 提示、订单预估）→ **拉 raw**（只补缺、重叠跳过）→ **计算（read + decision）**（唯一 LLM；进度 `[i/N]`、输出实时、失败重试只补缺；状态栏取最新 `[i/N]` 进度行，`⏹ Stop` 可停，刷新页面自动续上进度）→ **审计**（带范围）→ **运行进化（窗口）**（把窗口 ts 填进 Evolution，并按下方 Evolution 的**当前模式**运行：网格搜索 0 LLM / LLM 复盘提议 1 次文本 LLM；**只出报告、不改配置**；运行/完成状态也显示在 Backtest 状态行）→ 顶部数据集概览（raw 跨度/decisions/orders/audits/新鲜度））；
+  **Backtest 窗口**（按区间批量：Symbol · 决策间隔（默认 manifest，30m）· 最近 N 天 / From-To（UTC ISO）/ 全量 · Strategies → **预检**（0 LLM：合法 ts、新建/复用 feature·read·decision、LLM 次数与预计耗时、**本次遍历口径**（read 新建 = LLM 次数；decision 本地重算 0 LLM）、raw 预热/窗口不足/缺 key 提示、**已有 decisions 范围 + 「填入已有范围」**、订单预估；勾全量且含未读 ts 时提示将新建 read N 次）→ **拉 raw**（只补缺、重叠跳过）→ **计算（read + decision）**（唯一 LLM；进度 `[i/N]`、输出实时、失败重试只补缺；状态栏取最新 `[i/N]` 进度行，`Stop` 可停，刷新页面自动续上进度）→ **审计**（带范围）→ **运行进化（窗口）**（把窗口 ts 填进 Evolution，并按下方 Evolution 的**当前模式**运行：网格搜索 0 LLM / LLM 复盘提议 1 次文本 LLM；**只出报告、不改配置**；运行/完成状态也显示在 Backtest 状态行）→ 顶部数据集概览（raw 跨度/decisions/orders/audits/新鲜度））；
   **Run once**（单决策点：预检会调几次 LLM / 复用什么 → 运行结果 + 链路 key + 最近决策「填回 ts」；界面不出现阶段编号）·
   **Audit**（状态徽章 audit 已最新/待审计 + 4 卡：已下单 / 已出结果（tp·sl·no_fill）/ 未定 / 待审计 + exit_policy hash；`运行 audit（全部）`/Stop + 实时进度；最近审计表：Time/结果/P&L R/策略/方向/Bars/查看）·
-  **Evolution**（两模式 tab：`网格搜索（0 LLM）`｜`🤖 LLM 复盘提议（1 次 LLM）`；共享 Symbol/Strategy/From-To/高级 `min_fills`·`min_fills_test`；**选择集块**：可用/总/旧版本跳过/窗口不足/train·test 已结算/门槛/exit_policy hash + 样本偏少/样本脆弱提示 + 「去全量刷新」；网格编辑器（策略/exit；**无默认网格、初始为空**，网格模式至少填一个参数，空网格运行按钮禁用 + 点击提示）+ 候选数/模拟量预估；LLM tab：证据范围说明 + 「同时评估当前网格（对照）」（默认不勾）+ 运行按钮（确认框注明 1 次 LLM / 范围 / 切分 / 只出报告）；**报告**：ACCEPTED/REJECTED/NO PROPOSAL + 已写回/未写回 + 中文结论 + 来源 + 参数覆盖 + **基线 vs 候选**（train/test）对比表 + 候选排名（来源：网格/LLM 网格/LLM 候选；chosen 高亮 / 样本不足）+ 下一步；LLM 模式另有诊断 / 提议网格（`带入网格`）/ 被拒提议；**`ACCEPTED` 报告上「应用采纳（写回配置）」**（策略全局 + per-symbol exit；写后显示 old→new / 新 hash）+ 历史（模式/状态徽章、当前高亮、查看切换））；
+  **Evolution**（两模式 tab：`网格搜索（0 LLM）`｜`LLM 复盘提议（1 次 LLM）`；共享 Symbol/Strategy/From-To/高级 `min_fills`·`min_fills_test`；**选择集块**：可用/总/旧版本跳过/窗口不足/train·test 已结算/门槛/exit_policy hash + **当前生效配置**（策略参数=全局、影响哪些 symbol；exit=仅本 symbol 生效值；带 schema 中文 doc tooltip）+ 样本偏少/样本脆弱提示 + **「刷新已有（N 个，0 LLM）」**（填 From/To=已有范围，不勾全量；避免全量误花 LLM）+ 可折叠 **`怎么读报告 · 术语`**；网格编辑器（策略/exit；**无默认网格、初始为空**，网格模式至少填一个参数，空网格运行按钮禁用 + 点击提示）+ 候选数/模拟量预估；LLM tab：证据范围说明 + 「同时评估当前网格（对照）」（默认不勾）+ 运行按钮（确认框注明 1 次 LLM / 范围 / 切分 / 只出报告）；**报告**：ACCEPTED/REJECTED/NO PROPOSAL + 已写回/未写回 + 来源 + **配置一致性**（当前配置 ≠ 评估时 → 显示差异并停用「应用采纳」；旧版报告 banner；已写回后被手改提示）+ 中文结论 + **KPI strip**（test total R Δ、成交/胜负、train、候选数/样本）+ 样本提示（`chosen（排名第 1 的候选）` 并给出基线成交数）+ 参数覆盖 + **基线 vs 候选**（train/test + 胜-负）对比表 + 候选排名（来源筛选、显示全部、test 仅 chosen、参数 doc tooltip、chosen 高亮 / 样本不足）+ 下一步；LLM 模式另有诊断 / 提议网格（`带入网格`）/ 被拒提议；**`ACCEPTED` 且配置一致时「应用采纳（写回配置）」**（确认框列：作用域/影响 symbol/将跳过键；写后显示 old→new、新 hash、跳过键、**下一步**：当前 symbol 全量；其它受影响 symbol 刷新已有范围；仅 exit → 只审计）+ 历史（模式/状态徽章、当前高亮、查看切换、reason tooltip））；
   回测操作步骤见 [`backtest-sop.md`](backtest-sop.md)；
-- **Logs** — 健康卡（SERVER/LIVE/**READ**/AUDIT/JOB/ERRORS）· 可读事件（全组件）· 按 `run_id` 聚合批量事件 · 时间窗（默认 24h / 最近一次 run / 全部）· `/logs?symbol=…&component=…` 直达；
+- **Logs** — 健康卡（SERVER/LIVE/**READ**/AUDIT/JOB/ERRORS）· 可读事件（全组件）· 按 `run_id` 聚合批量事件 · 时间窗（默认 24h / 最近一次 run / 全部）· `/logs?symbol=…&component=…` 直达；**加载失败自动重试（3s，显示上次成功时间与「立即重试」）**，恢复后自动补拉；
 - **Tools** — 仓位计算（Symbol 精度/最小下单量 + 「从最新决策带入」）。
+- **全局 UX（2026-12-15 第二轮）**：sticky 运行条（见上）；侧栏「时区 NZ」；导航重排为 Live / Run / Decisions / Performance / Tools / Logs 并带 `aria-current`；跳过链接「跳到主内容」；状态行 `aria-live`、tab `role=tablist/tab + aria-selected`、表单 `<label for>`；动作图标用 inline SVG（不再用 emoji 当图标）；对比度 token 微调（muted `#7f90a8`、bear `#e96a5e`，AA ≥4.5）；`prefers-reduced-motion` / `:focus-visible` 保留。
 
 ## 6. 执行循环
 

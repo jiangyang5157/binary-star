@@ -25,7 +25,7 @@
     var d = typeof v === "number" ? new Date(v) : parseDate(v);
     if (!d || isNaN(d.getTime())) return String(v);
     return (d.getMonth() + 1) + "/" + d.getDate() + " " +
-      String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + " NZ";
   }
   function macroCls(m) {
     return m === "TREND_UP" ? "bull" : m === "TREND_DOWN" ? "bear" : m === "RANGE" ? "warn" : "neutral";
@@ -176,6 +176,68 @@
     }
     return prefix;
   }
+  // 全局 sticky 运行条：运行中（带 Stop）/ 失败 / 已停止；成功/空闲隐藏
+  function syncJobBar(st) {
+    var el = $("job-bar");
+    if (!el) return;
+    st = st || {};
+    var running = !!st.running;
+    var kind = st.kind || "";
+    var out = String(st.output || "").trim();
+    var label = (kind === "evolve" || kind === "patch") ? "Evolution"
+      : kind === "audit" ? "Audit" : kind === "history" ? "拉 raw" : kind === "run" ? "计算" : "任务";
+    var sym = st.symbol || "";
+    var rc = st.returncode;
+    var stopped = rc === -9 || rc === -15;
+    var failed = !running && rc != null && rc !== 0 && !stopped;
+    if (running) {
+      jobBarDismissed = false;
+      var line = "";
+      if (kind === "history" || kind === "run") line = bProgressLabel(kind, out);
+      else if (kind === "audit") {
+        var al = out.split("\n").filter(function (x) { return x.trim(); });
+        line = "审计中…" + (al.length ? " " + al[al.length - 1].trim().slice(0, 90) : "");
+      } else line = jobStatusText(st);
+      el.hidden = false;
+      el.className = "job-bar";
+      el.innerHTML = '<span class="dot pulse" aria-hidden="true"></span><b>' + esc(label) + "</b>" +
+        (sym ? ' <span class="badge neutral">' + esc(sym) + "</span>" : "") +
+        '<span class="jb-text">' + esc(line) + "</span>" +
+        '<button class="btn sm danger" type="button" id="job-bar-stop"><svg class="btn-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2"/></svg>Stop</button>';
+      var sb = $("job-bar-stop");
+      if (sb) sb.onclick = function () {
+        postJSON("/api/jobs/stop").then(function () {
+          postJSON("/api/audits/stop").catch(function () {});
+          pollJob(); pollAudit(); bStartPoll();
+        }).catch(function () {});
+      };
+      return;
+    }
+    if (failed && !jobBarDismissed) {
+      el.hidden = false;
+      el.className = "job-bar bad";
+      el.innerHTML = '<span class="dot bad" aria-hidden="true"></span><b>' + esc(label) + " 失败</b>" +
+        (sym ? ' <span class="badge neutral">' + esc(sym) + "</span>" : "") +
+        '<span class="jb-text">' + esc("rc " + rc + (out ? " · " + out.split("\n").slice(-2).join(" ").slice(-220) : "")) + "</span>" +
+        '<button class="btn sm" type="button" id="job-bar-dismiss">关闭</button>';
+      var db = $("job-bar-dismiss");
+      if (db) db.onclick = function () { jobBarDismissed = true; el.hidden = true; el.innerHTML = ""; };
+      return;
+    }
+    if (stopped && !jobBarDismissed) {
+      el.hidden = false;
+      el.className = "job-bar";
+      el.innerHTML = '<span class="dot" aria-hidden="true"></span><b>' + esc(label) + " 已停止</b>" +
+        '<span class="jb-text">已完成的保留；再点运行只补缺</span>' +
+        '<button class="btn sm" type="button" id="job-bar-dismiss">关闭</button>';
+      var db2 = $("job-bar-dismiss");
+      if (db2) db2.onclick = function () { jobBarDismissed = true; el.hidden = true; el.innerHTML = ""; };
+      return;
+    }
+    el.hidden = true;
+    el.innerHTML = "";
+  }
+
   function bOut(text) {
     var el = $("b-output");
     if (!el) return;
@@ -232,7 +294,7 @@
       return;
     }
     var w = p.window || {}, g = p.grid || {}, h = p.history || {}, c = p.counts || {},
-      e = p.estimate || {}, pf = p.preflight || {}, ex = p.existing || {};
+      e = p.estimate || {}, pf = p.preflight || {}, ex = p.existing || {}, exr = p.existing_range || {};
     var n = g.n || 0;
     var html = '<div class="bt-plan"><div class="bt-stats">';
 
@@ -268,7 +330,15 @@
         : "") +
       '<div class="kv"><span>feature / decision</span><b>feature 新建 ' + esc(c.feature_new) + " · 复用 " + esc(Math.max(0, n - (c.feature_new || 0))) +
         " · decision 新建 " + esc(c.decision_new) + " · 复用 " + esc(c.decision_reuse) + "</b></div>" +
-      '<div class="kv"><span>该根已有</span><b>' + esc(ex.decisions) + " decisions · " + esc(ex.orders) + " orders · " + esc(ex.audits) + " audits</b></div>" +
+      '<div class="kv"><span>本次遍历</span><b>' + esc(n) + " 个 ts：read 新建 " + esc(c.read_new || 0) + " / 复用 " + esc(c.read_reuse || 0) +
+        "（<b>LLM 次数 = read 新建</b>" + ((c.read_new || 0) ? " ≈ " + esc(e.llm_minutes) + " 分钟" : "=0") + "）· decision 新建 " + esc(c.decision_new || 0) +
+        " / 复用 " + esc(c.decision_reuse || 0) + "（本地重算，0 LLM）</b></div>" +
+      '<div class="kv"><span>该根已有</span><b>' + esc(ex.decisions) + " decisions" +
+        (exr.count && exr.count !== ex.decisions ? "（最新 " + esc(exr.count) + " 个 ts；含旧版本产物）" : "") +
+        " · " + esc(ex.orders) + " orders · " + esc(ex.audits) + " audits" +
+        (exr.count ? " · 已有范围 " + esc(fmtTime(exr.from)) + " → " + esc(fmtTime(exr.to)) + "（" + esc(exr.count) + " 个 ts）" +
+          ' · <button class="btn sm" id="b-fill-existing" type="button" title="把 From/To 填为已有 decisions 的范围（只刷新已有：read 复用，0 LLM）">填入已有范围</button>' : "") +
+        "</b></div>" +
       "</div>";
 
     // 预检错误 / 警告
@@ -279,9 +349,14 @@
     (pf.warnings || []).forEach(function (x) {
       notes.push('<div class="notice" style="border-color:rgba(217,162,58,.45);color:var(--warn)">! ' + esc(x) + "</div>");
     });
+    if (w.all && (c.read_new || 0) > 0) {
+      notes.push('<div class="notice warn">全量含未读 ts：将新建 read ' + esc(c.read_new) + " 次（≈ " + esc(e.llm_minutes) + " 分钟 LLM）——「0 LLM」只适用于 read 已有的范围；只刷新已有请点「填入已有范围」（或取消全量）</div>");
+    }
     if (notes.length) html += '<div class="bt-notices">' + notes.join("") + "</div>";
     html += "</div>";
     box.innerHTML = html;
+    var fillBtn = $("b-fill-existing");
+    if (fillBtn) fillBtn.onclick = function () { fillBExisting(p.existing_range || {}, "", null); };
 
     var rawBtn = $("b-raw"), runBtn = $("b-run"), audBtn = $("b-audit"), evoBtn = $("b-evolve");
     if (rawBtn) {
@@ -320,6 +395,7 @@
         var txt = (st.output || "").trim();
         bOut(txt);
         if (stopBtn) stopBtn.disabled = !running;
+        syncJobBar(st);
         if (running) {
           setBStatus(bProgressLabel(kind, txt));
           return;
@@ -441,7 +517,7 @@
     }
     setBStatus("已把窗口 ts 填入下方 Evolution → 确认后运行");
     if (onJobRun() === false) {
-      setBStatus("先在下方 Evolution 配置网格（或切到 🤖 LLM 复盘提议）；详见 Evolution 状态");
+      setBStatus("先在下方 Evolution 配置网格（或切到 LLM 复盘提议）；详见 Evolution 状态");
     }
   }
 
@@ -727,6 +803,7 @@
       }
       if (running) {
         auditWasRunning = true;
+        syncJobBar({ running: true, kind: "audit", symbol: sym, output: txt });
         var lines = txt.split("\n").filter(function (x) { return x.trim(); });
         setAuditMsg("audit 运行中…" + (lines.length ? " " + lines[lines.length - 1].trim() : ""));
         if (!auditTimer) auditTimer = setInterval(pollAudit, 1500);
@@ -734,6 +811,7 @@
         if (auditTimer) { clearInterval(auditTimer); auditTimer = null; }
         if (auditWasRunning) {
           auditWasRunning = false;
+          syncJobBar({ running: false, kind: "audit", symbol: sym, output: txt, returncode: 0 });
           setAuditMsg(st.pending === 0 ? "audit 完成，已最新" : "audit 完成（仍有 " + st.pending + " 条可定未审计）");
           loadAudit();
         }
@@ -787,6 +865,11 @@
   var J_MODE = "grid";
   var MIN_FILLS = 5;
   var MIN_FILLS_TEST = 2;
+  var jCurrentConfig = null;   // /api/patches 返回的当前生效配置（策略 global + symbol exit）
+  var jParamDocs = {};         // 参数中文说明（schema doc）：tooltip 用
+  var jAffected = [];          // 当前策略全局参数影响的 symbols
+  var candState = { source: "all", showAll: false };   // 候选排名筛选/展开
+  var jobBarDismissed = false;
 
   function patchSym() { return $("j-symbol") ? $("j-symbol").value : ""; }
   function setJobMsg(text) { var el = $("j-status"); if (el) el.textContent = text || ""; }
@@ -809,12 +892,12 @@
   function setJMode(mode) {
     J_MODE = mode === "llm" ? "llm" : "grid";
     var g = $("j-mode-grid"), l = $("j-mode-llm");
-    if (g) g.className = "bt-tab" + (J_MODE === "grid" ? " on" : "");
-    if (l) l.className = "bt-tab" + (J_MODE === "llm" ? " on" : "");
+    if (g) { g.className = "bt-tab" + (J_MODE === "grid" ? " on" : ""); g.setAttribute("aria-selected", J_MODE === "grid" ? "true" : "false"); }
+    if (l) { l.className = "bt-tab" + (J_MODE === "llm" ? " on" : ""); l.setAttribute("aria-selected", J_MODE === "llm" ? "true" : "false"); }
     var note = $("j-llm-note");
     if (note) note.style.display = J_MODE === "llm" ? "block" : "none";
     var run = $("j-run");
-    if (run) run.textContent = J_MODE === "llm" ? "🤖 运行 LLM 提议 + 本地核对" : "▶ 运行 evolution";
+    if (run) run.textContent = J_MODE === "llm" ? "运行 LLM 提议 + 本地核对" : "运行 evolution";
     updateJobEstimate();
   }
 
@@ -831,10 +914,12 @@
   function rTxt(v) { return v == null ? "—" : (Number(v) >= 0 ? "+" : "") + Number(v).toFixed(2) + "R"; }
   function pctTxt(v) { return v == null ? "—" : Math.round(Number(v) * 100) + "%"; }
   function paramChanges(obj) {
+    var docs = jParamDocs || {};
     return Object.keys(obj || {}).filter(function (k) {
       return obj[k] !== undefined && obj[k] !== null && obj[k] !== "";
     }).map(function (k) {
-      return '<span class="chg"><span class="k">' + esc(k) + "</span> → " + esc(String(obj[k])) + "</span>";
+      var doc = docs[k] ? ' title="' + esc(docs[k]) + '"' : "";
+      return '<span class="chg"' + doc + '><span class="k">' + esc(k) + "</span> → " + esc(String(obj[k])) + "</span>";
     }).join("");
   }
   function sameSummary(a, b) {
@@ -955,7 +1040,7 @@
       '<span class="verdict ' + (noProposal ? "rej" : (accepted ? "acc" : "rej")) + '">' +
         (noProposal ? "NO PROPOSAL 无有效候选" : (accepted ? "ACCEPTED 采纳" : "REJECTED 未采纳")) + "</span>" +
       (accepted ? (applied ? badge("已写回", "bull") : badge("未写回", "warn")) : "") +
-      '<span class="bt-source">' + (isLlm ? "🤖 LLM 复盘提议" : "网格搜索（0 LLM）") + "</span>" +
+      '<span class="bt-source">' + (isLlm ? "LLM 复盘提议" : "网格搜索（0 LLM）") + "</span>" +
       '<span class="bt-source">来源：' + esc(gridSrcTxt) + "</span>" +
       badge(p.strategy || "—", "gold") +
       (p.symbol ? badge(p.symbol, "neutral") : "") +
@@ -984,7 +1069,10 @@
         selBits.push('<span title="' + esc(ps.exit_policy_hash) + '">exit_policy ' + esc(String(ps.exit_policy_hash).slice(0, 8)) + "</span>");
       }
       html += '<div class="small muted" style="margin-top:6px">选择：' + selBits.join(" · ") + "</div>";
+    } else {
+      html += '<div class="bt-notices"><div class="notice warn">旧版报告：无选择集/版本元数据（评估时的样本范围可能与当前选择集不同；baseline/chosen 按当时样本计算）</div></div>';
     }
+    var cm = p.config_match || null;
 
     var verdictLine;
     if (noProposal) verdictLine = "LLM 没有给出有效候选（未评估、未改动配置）——看下方「LLM 诊断」与被拒提议。";
@@ -998,14 +1086,55 @@
     else verdictLine = "未采纳：候选在 train 上更好，但样本外（test）没赢过基线 —— 很可能过拟合。";
     html += '<div class="bt-reason">' + esc(verdictLine) + ' <span class="small muted">（' + esc(p.reason || "") + "）</span></div>";
 
+    var baseTrainFills = (base.train || {}).fills, baseTestFills = (base.test || {}).fills;
     if (evaluated && (chTrainFills < minTrain || testFills < minTest)) {
-      html += '<div class="bt-notices"><div class="notice warn">! 样本偏少：候选 train 成交 ' + esc(chTrainFills) +
-        " 笔（门槛 ≥" + esc(minTrain) + "）· test 成交 " + esc(testFills) + " 笔（门槛 ≥" + esc(minTest) +
+      html += '<div class="bt-notices"><div class="notice warn">! 样本偏少：chosen（排名第 1 的候选）train 成交 ' + esc(chTrainFills) +
+        " 笔（基线 " + esc(baseTrainFills == null ? "—" : baseTrainFills) + " 笔；门槛 ≥" + esc(minTrain) + "）· test 成交 " + esc(testFills) +
+        " 笔（基线 " + esc(baseTestFills == null ? "—" : baseTestFills) + " 笔；门槛 ≥" + esc(minTest) +
         "）→ 结论参考意义有限；建议攒到 1–2 周（或调整 From/To）再进化</div></div>";
     }
     if (evaluated && (p.fragile || testFills < 5 || chTrainFills < 10)) {
-      html += '<div class="bt-notices"><div class="notice warn">! 样本脆弱：train 成交 ' + esc(chTrainFills) +
+      html += '<div class="bt-notices"><div class="notice warn">! 样本脆弱：chosen train 成交 ' + esc(chTrainFills) +
         " 笔 / test 成交 " + esc(testFills) + " 笔（&lt;5 易翻盘）——结论仅供参考，建议攒样本或调高门槛</div></div>";
+    }
+    if (cm && cm.ok === false) {
+      var diffs = [];
+      if (cm.strategy_match === false) diffs.push("策略版本（评估时 " + esc(String(cm.recorded_strategy_version || "—").slice(0, 8)) + " → 当前 " + esc(String(cm.current_strategy_version || "—").slice(0, 8)) + "）");
+      if (cm.exit_match === false) diffs.push("exit hash（评估时 " + esc(String(cm.recorded_exit_hash || "—").slice(0, 8)) + " → 当前 " + esc(String(cm.current_exit_hash || "—").slice(0, 8)) + "）");
+      html += '<div class="bt-notices"><div class="notice warn">配置已变：当前配置 ≠ 评估时 —— ' + diffs.join("；") +
+        " → 不能直接写回（请重新运行进化；旧报告仅作历史参考）</div></div>";
+    } else if (cm && cm.ok === true && accepted && !applied) {
+      html += '<div class="bt-notices"><div class="notice" style="background:transparent;border-color:var(--border-subtle);color:var(--text-secondary)">当前配置与评估时一致 ✓ 可写回</div></div>';
+    }
+    if (cm && cm.applied_drift) {
+      html += '<div class="bt-notices"><div class="notice warn">已写回后被手动修改：当前配置 ≠ 写回记录（当前策略 ' +
+        esc(String(cm.current_strategy_version || "—").slice(0, 8)) + " / exit " + esc(String(cm.current_exit_hash || "—").slice(0, 8)) +
+        "）→ 该报告仅作参考；刷新数据后再进化</div></div>";
+    }
+
+    // KPI strip：一眼看结论（基线 → chosen；test 是验收口径）
+    if (evaluated && !noProposal) {
+      var thMargin = th.margin != null ? th.margin : ((p.thresholds || {}).margin != null ? (p.thresholds || {}).margin : 1.0);
+      var testDelta = (testRes.total_r != null && base.test && base.test.total_r != null)
+        ? (Number(testRes.total_r) - Number(base.test.total_r)) : null;
+      var trainDelta = (chosenTrain && chosenTrain.total_r != null && base.train && base.train.total_r != null)
+        ? (Number(chosenTrain.total_r) - Number(base.train.total_r)) : null;
+      var wlTxt = function (s) {
+        if (!s || s.closed == null) return "—";
+        return (s.wins == null ? "?" : s.wins) + "胜 / " + (s.closed - (s.wins || 0)) + "负";
+      };
+      html += '<div class="bt-kpis">' +
+        '<div class="bt-kpi"><div class="k">test total R（基线 → chosen）</div><div class="v ' + (testDelta != null ? (testDelta > 0 ? "text-ok" : "text-bad") : "") + '">' +
+          rTxt(base.test && base.test.total_r) + " → " + rTxt(testRes.total_r) + '</div><div class="s">Δ ' +
+          (testDelta == null ? "—" : ((testDelta >= 0 ? "+" : "") + testDelta.toFixed(2) + "R")) + "（采纳需 &gt; 基线 + margin " + esc(thMargin) + "）</div></div>" +
+        '<div class="bt-kpi"><div class="k">test 成交 / 胜-负</div><div class="v">' + esc(testFills) + " 笔 · " + esc(wlTxt(testRes)) +
+          '</div><div class="s">门槛 ≥' + esc(minTest) + " 笔</div></div>" +
+        '<div class="bt-kpi"><div class="k">train total R（基线 → chosen）</div><div class="v">' + rTxt(base.train && base.train.total_r) + " → " + rTxt(chosenTrain && chosenTrain.total_r) +
+          '</div><div class="s">Δ ' + (trainDelta == null ? "—" : ((trainDelta >= 0 ? "+" : "") + trainDelta.toFixed(2) + "R")) + " · 成交 " + esc(chTrainFills) + " 笔</div></div>" +
+        '<div class="bt-kpi"><div class="k">候选数 / 样本</div><div class="v">' + esc(cands.length) + " 个" +
+          (p.fragile ? ' <span class="badge warn">样本脆弱</span>' : "") +
+          '</div><div class="s">chosen 来源 ' + esc(sourceLabel(chosenSrc || "grid")) + " · 门槛 ≥" + esc(minTrain) + " / ≥" + esc(minTest) + "</div></div>" +
+        "</div>";
     }
 
     if (isLlm && proposal) {
@@ -1057,10 +1186,16 @@
       return "<tr><td>" + esc(label) + "</td>" + cell(base.train, key, fmt, cls) + cell(base.test, key, fmt, cls) +
         cell(chosenTrain, key, fmt, cls) + cell(testRes, key, fmt, cls) + "</tr>";
     }
+    function wlCell(s) {
+      if (!s || s.closed == null) return '<td class="num">—</td>';
+      return '<td class="num">' + esc((s.wins == null ? "?" : s.wins) + "–" + (s.closed - (s.wins || 0))) + "</td>";
+    }
+    var wlRow = "<tr><td>胜-负</td>" + wlCell(base.train) + wlCell(base.test) + wlCell(chosenTrain) + wlCell(testRes) + "</tr>";
     html += '<div class="bt-tablewrap"><table class="table"><thead><tr><th>指标</th>' +
-      '<th class="num">基线 train</th><th class="num">基线 test</th><th class="num">候选 train</th><th class="num">候选 test</th></tr></thead><tbody>' +
+      '<th class="num">基线 train</th><th class="num">基线 test</th><th class="num">chosen train</th><th class="num">chosen test</th></tr></thead><tbody>' +
       cmpRow("Orders", "orders", function (v) { return esc(v); }) +
       cmpRow("成交 fills", "fills", function (v) { return esc(v); }) +
+      wlRow +
       cmpRow("胜率", "win_rate", pctTxt) +
       cmpRow("Avg R", "avg_r", rTxt) +
       cmpRow("Total R", "total_r", rTxt, function (v) { return v >= 0 ? "ok" : "bad"; }) +
@@ -1089,14 +1224,35 @@
         if (ap.scope.exit) scBits.push("exit " + ap.scope.exit);
         if (scBits.length) apHtml += "作用域 " + esc(scBits.join(" · ")) + " · ";
       }
-      apHtml += "下一步：全量 计算（0 LLM）→ 审计 → 再进化（Backtest 窗口勾「全量」）。";
-      html += '<div class="bt-notices"><div class="notice ok">' + apHtml + "</div></div>";
+      if (ap.affected_symbols && ap.affected_symbols.length) {
+        apHtml += "影响 symbol " + esc(ap.affected_symbols.join("、")) + " · ";
+      }
+      var skS = (ap.skipped && ap.skipped.strategy) || [], skE = (ap.skipped && ap.skipped.exit) || [];
+      if (skS.length || skE.length) {
+        apHtml += "跳过（已等于当前生效值）" + esc(skS.concat(skE).join("、")) + " · ";
+      }
+      var ns = ap.next_steps || [];
+      var nextTxt = "";
+      if (ns.length) {
+        nextTxt = "下一步：" + ns.map(function (st) {
+          return '<b>' + esc(st.symbol || "") + "</b> " + esc(st.label || st.action || "");
+        }).join("；") + "。完成后再等新数据/新样本验证（别在同一小样本上立刻反复进化）。";
+      } else {
+        nextTxt = "下一步：全量 计算（0 LLM）→ 审计 → 再进化（Backtest 窗口勾「全量」）。";
+      }
+      html += '<div class="bt-notices"><div class="notice ok">' + apHtml + nextTxt + "</div></div>";
     } else if (accepted) {
+      var canApply = !(cm && cm.ok === false);
       html += '<div class="bt-notices"><div class="notice ok">→ 建议采纳（未写回配置）：读报告后点「应用采纳（写回配置）」或手动改 config；' +
-        "写回会改 config/strategies/" + esc(p.strategy || "") + "/config.yaml（策略参数，全局生效）及（有 exit 覆盖时）config/symbols/" +
-        esc(p.symbol || patchSym() || "<SYM>") + ".yaml（仅该 symbol）；写回后：全量 计算（0 LLM）→ 审计 → 再进化。</div></div>" +
-        '<div class="row wrap" style="margin-top:8px;gap:8px"><button class="btn primary" id="j-apply-btn">应用采纳（写回配置）</button>' +
-        '<span class="small muted">写回会改配置；写回后需全量重算 + 审计</span></div>';
+        "写回会改 config/strategies/" + esc(p.strategy || "") + "/config.yaml（策略参数，全局生效，影响 " +
+        esc((jAffected || []).join("、") || "所有使用该策略的 symbol") + "）及（有 exit 覆盖时）config/symbols/" +
+        esc(p.symbol || patchSym() || "<SYM>") + ".yaml（仅该 symbol）；写回后按报告里「下一步」刷新（策略变 → 计算+审计；只 exit 变 → 只审计）。</div></div>";
+      if (canApply) {
+        html += '<div class="row wrap" style="margin-top:8px;gap:8px"><button class="btn primary" id="j-apply-btn">应用采纳（写回配置）</button>' +
+          '<span class="small muted">写回会改配置；写回后需刷新（计算 + 审计）</span></div>';
+      } else {
+        html += '<div class="bt-notices"><div class="notice warn">配置已变：当前配置 ≠ 评估时 → 「应用采纳」已停用；请重新运行进化后再写回。</div></div>';
+      }
     } else {
       html += '<div class="bt-notices"><div class="notice warn">未改动任何配置。想再试：放宽网格 / 换策略 / 扩大 From–To 范围（样本足够时再进化）。' +
         (isLlm ? "（可再跑一次 LLM 提议：下一次证据会带上次结果。）" : "") + "</div></div>";
@@ -1107,22 +1263,42 @@
     }
 
     if (cands.length) {
-      var show = cands.slice(0, 10);
+      var srcs = {};
+      cands.forEach(function (c) { var sk = c.source || "grid"; srcs[sk] = (srcs[sk] || 0) + 1; });
+      var srcKeys = Object.keys(srcs);
+      if (candState.source !== "all" && !srcs[candState.source]) candState.source = "all";
+      var filtered = cands.filter(function (c) { return candState.source === "all" || (c.source || "grid") === candState.source; });
+      var show = candState.showAll ? filtered : filtered.slice(0, 10);
       var hasChosenObj = !!(p.chosen && (Object.keys(ovS).length || Object.keys(ovE).length || chosenCand));
-      html += '<div class="bt-subhead"><h3>候选排名</h3><span class="hint">来源：网格 / LLM 网格 / LLM 候选；按 train fitness 倒序；chosen 高亮；候选只在内存评估、不落盘' +
-        (cands.length > show.length ? " · 显示前 " + show.length + " / 共 " + cands.length : "") + "</span></div>";
+      html += '<div class="bt-subhead"><h3>候选排名</h3><span class="hint">来源：网格 / LLM 网格 / LLM 候选；按 train fitness 倒序；chosen 高亮；test 只评 chosen（其余标 —）；候选只在内存评估、不落盘' +
+        (filtered.length > show.length ? " · 显示前 " + show.length + " / 共 " + filtered.length : "") + "</span></div>";
+      if (srcKeys.length > 1 || candState.source !== "all") {
+        html += '<div class="cand-bar"><span class="small muted">来源</span><div class="chips">' +
+          '<button type="button" class="cand-chip' + (candState.source === "all" ? " on" : "") + '" data-cand-src="all">全部 ' + cands.length + "</button>" +
+          srcKeys.map(function (sk) {
+            return '<button type="button" class="cand-chip' + (candState.source === sk ? " on" : "") + '" data-cand-src="' + esc(sk) + '">' +
+              esc(sourceLabel(sk)) + " " + srcs[sk] + "</button>";
+          }).join("") + "</div>" +
+          (filtered.length > 10 ? '<button type="button" class="btn sm" id="cand-toggle">' + (candState.showAll ? "收起（只看前 10）" : "显示全部 " + filtered.length + " 个") + "</button>" : "") +
+          "</div>";
+      }
       html += '<div class="bt-tablewrap"><table class="table"><thead><tr><th class="num">#</th><th>来源</th><th>参数覆盖</th>' +
-        '<th>train</th><th class="num">fitness</th></tr></thead><tbody>' +
-        show.map(function (c, i) {
+        '<th>train</th><th>test（仅 chosen）</th><th class="num">fitness</th></tr></thead><tbody>' +
+        show.map(function (c) {
+          var rank = cands.indexOf(c) + 1;
           var isChosen = hasChosenObj && (chosenCand ? (c === chosenCand || (sameOverrides(c.strategy, ovS) &&
-            sameOverrides(c.exit, ovE))) : i === 0);
+            sameOverrides(c.exit, ovE))) : rank === 1);
           var params = paramChanges(c.strategy) + paramChanges(c.exit);
           if (!params) params = '<span class="muted">—（= 当前配置）</span>';
+          var testCell = isChosen
+            ? '<td class="small">' + esc(summ(testRes)) + "</td>"
+            : '<td class="small muted" title="test 只评 chosen（最近 30% 样本外）">—</td>';
           return "<tr" + (isChosen ? ' class="patch-active"' : "") + ">" +
-            '<td class="num">' + (i + 1) + (isChosen ? ' <span class="badge gold">chosen</span>' : "") + "</td>" +
+            '<td class="num">' + rank + (isChosen ? ' <span class="badge gold">chosen</span>' : "") + "</td>" +
             '<td><span class="bt-source">' + esc(sourceLabel(c.source || "grid")) + "</span></td>" +
             "<td>" + params + "</td>" +
             '<td class="small">' + esc(summ(c.train)) + "</td>" +
+            testCell +
             '<td class="num">' + (c.fitness == null
               ? '<span class="muted" title="train 成交不足门槛 → 不可选">样本不足</span>'
               : Number(c.fitness).toFixed(2)) + "</td></tr>";
@@ -1135,6 +1311,15 @@
     }
     box.innerHTML = html;
 
+    Array.prototype.forEach.call((box.querySelectorAll ? box.querySelectorAll("[data-cand-src]") : []), function (b) {
+      b.onclick = function () {
+        candState.source = b.getAttribute("data-cand-src") || "all";
+        candState.showAll = false;
+        renderPatchReport(p);
+      };
+    });
+    var ctog = $("cand-toggle");
+    if (ctog) ctog.onclick = function () { candState.showAll = !candState.showAll; renderPatchReport(p); };
     var cp = $("j-copy-grid");
     if (cp) cp.onclick = onCopyLlmGrid;
     var ab = $("j-apply-btn");
@@ -1158,7 +1343,7 @@
         '<td data-label="模式"><span class="bt-source">' + (isLlmReport(p) ? "LLM" : "网格") + "</span></td>" +
         '<td data-label="Strategy">' + esc(p.strategy || "—") + "</td>" +
         '<td data-label="Verdict">' + badge(st, statusCls(st)) + "</td>" +
-        '<td class="small muted" data-label="Reason">' + esc(short.slice(0, 72)) + "</td>" +
+        '<td class="small muted" data-label="Reason" title="' + esc(short) + '">' + esc(short.slice(0, 72)) + "</td>" +
         '<td><button class="btn sm" data-patch="' + esc(p.run_id || "") + '"' +
           (active ? ' title="当前显示的报告（点击回到上方报告）" style="opacity:.72"' : ' title="切换到这份报告（显示在上方）"') + ">" +
           (active ? "当前" : "查看") + "</button></td></tr>";
@@ -1199,22 +1384,39 @@
   function onApplyPatch() {
     var p = jReport;
     if (!p || !p.run_id) return;
+    if (p.config_match && p.config_match.ok === false) {
+      setJobMsg("配置已变：当前配置 ≠ 评估时 → 请重新运行进化后再写回");
+      return;
+    }
     var chosen = p.chosen || {};
     var ovS = chosen.strategy || {};
     var ovE = chosen.exit || {};
     var files = patchFilesList(p);
+    var cc = jCurrentConfig || {};
+    var aff = cc.affected_symbols || jAffected || [];
     var ovBits = [];
     Object.keys(ovS).forEach(function (k) { ovBits.push("策略 " + k + " → " + ovS[k]); });
     Object.keys(ovE).forEach(function (k) { ovBits.push("exit " + k + " → " + ovE[k]); });
+    var skipBits = [];
+    if (cc.params) Object.keys(ovS).forEach(function (k) {
+      if (cc.params[k] != null && String(cc.params[k]) === String(ovS[k])) skipBits.push("策略 " + k + "（已是 " + ovS[k] + "）");
+    });
+    var exEff = (cc.exit || {}).effective || {};
+    Object.keys(ovE).forEach(function (k) {
+      if (exEff[k] != null && String(exEff[k]) === String(ovE[k])) skipBits.push("exit " + k + "（已是 " + ovE[k] + "）");
+    });
     var lines = [
       "应用采纳（写回配置）？", "",
       "run " + (p.run_id || "") + " · " + (p.strategy || "—") + (p.symbol ? " / " + p.symbol : ""),
       "选定覆盖：" + (ovBits.length ? ovBits.join(" · ") : "（无覆盖）"),
+      "作用域：策略参数 = 全局" + (aff.length ? "（会影响 " + aff.join("、") + " 的 " + (p.strategy || "") + "）" : "") +
+        "；exit = 仅 " + (p.symbol || patchSym()) + "（独立覆盖）",
       "将写回文件：",
     ];
     files.forEach(function (f) { lines.push("  · " + f); });
+    if (skipBits.length) lines.push("将跳过（已等于当前生效值）：" + skipBits.join("、"));
     if (p.fragile) lines.push("⚠ 样本脆弱（train/test 成交偏少）——写回后建议多观察，可回滚配置。");
-    lines.push("", "写回会改配置（策略参数全局生效；exit 覆盖仅该 symbol）；写回后需全量重算 + 审计。", "继续？");
+    lines.push("", "写回后：本 symbol 刷新（策略变 → 计算+审计；只 exit 变 → 只审计）；其他受影响 symbol 用「刷新已有范围」（read 复用，0 LLM）。", "写回会改配置；建议先核对上述影响面。继续？");
     if (!window.confirm(lines.join("\n"))) return;
     setJobMsg("写回中…");
     var sym = p.symbol || patchSym();
@@ -1227,6 +1429,7 @@
           renderPatchHistory(patchList, p.run_id);
           var msg = "已写回配置";
           if (p.applied && p.applied.files && p.applied.files.length) msg += "（" + p.applied.files.join("、") + "）";
+          msg += "；下一步见报告（刷新已有范围/全量 → 审计）";
           setJobMsg(msg);
         } else {
           var detail = (res.body && res.body.detail) || ("HTTP " + res.status);
@@ -1242,17 +1445,41 @@
       });
   }
 
+  // 把 Backtest 窗口的 From/To 填为「已有 decisions 范围」（只刷新已有；read 复用，0 LLM）
+  function fillBExisting(r, statusText, sym) {
+    if (!r || !r.from || !r.to) return;
+    if (sym && $("b-symbol")) $("b-symbol").value = sym;
+    var all = $("b-all");
+    if (all) all.checked = false;
+    ["b-days", "b-from", "b-to"].forEach(function (id) { var el = $(id); if (el) el.disabled = false; });
+    if ($("b-from")) $("b-from").value = r.from;
+    if ($("b-to")) $("b-to").value = r.to;
+    var sec = $("backtest-sec");
+    if (sec && sec.scrollIntoView) {
+      try { sec.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { sec.scrollIntoView(); }
+    }
+    setBStatus(statusText || "已填入已有范围（read 复用，0 LLM）→ 预检后点「计算」/「审计」");
+    onBPlan();
+  }
+
   function onJRefresh() {
+    // 优先「刷新已有范围」：只重算已有 decisions（read 复用，0 LLM）；避免全量把从未读过的 ts 也跑一遍（花 LLM）
+    var er = (jSelectionData && jSelectionData.selection && jSelectionData.selection.existing_range) || null;
+    if (er && er.count && er.from && er.to) {
+      fillBExisting(er, "已填入已有范围（" + er.count + " 个 decisions，read 复用 0 LLM）→ 点「计算」→「审计」→ 回 Evolution", patchSym());
+      return;
+    }
     var all = $("b-all");
     if (all) {
       all.checked = true;
       ["b-days", "b-from", "b-to"].forEach(function (id) { var el = $(id); if (el) el.disabled = true; });
     }
+    if (patchSym() && $("b-symbol")) $("b-symbol").value = patchSym();
     var sec = $("backtest-sec");
     if (sec && sec.scrollIntoView) {
       try { sec.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { sec.scrollIntoView(); }
     }
-    setBStatus("已切到全量（0 LLM）：点「计算（read + decision）」→「审计」→ 再回 Evolution");
+    setBStatus("已切到全量（可能含未读 ts → 看预检的 read 新建次数）→ 点「计算（read + decision）」→「审计」→ 再回 Evolution");
     onBPlan();
   }
 
@@ -1290,7 +1517,7 @@
       return;
     }
     if (mode === "llm") {
-      var llmParts = ["🤖 1 次文本 LLM（不重读 read）", "LLM 网格 ≤60 + 候选 ≤5"];
+      var llmParts = ["1 次文本 LLM（不重读 read）", "LLM 网格 ≤60 + 候选 ≤5"];
       if (includeGrid) {
         llmParts.push(hasAny ? "同时对照当前网格 " + cands + " 个" : "已勾选对照但网格为空 → 请填写网格，或取消勾选");
       } else {
@@ -1301,7 +1528,7 @@
       return;
     }
     if (!hasAny) {
-      box.innerHTML = '<span style="color:var(--warn)">未填网格：网格模式至少填一个策略参数或 Exit 参数（<b>不再有默认网格</b>）；或改用 🤖 LLM 复盘提议。</span>';
+      box.innerHTML = '<span style="color:var(--warn)">未填网格：网格模式至少填一个策略参数或 Exit 参数（<b>不再有默认网格</b>）；或改用 LLM 复盘提议。</span>';
       return;
     }
     var s = jSelection || {};
@@ -1337,7 +1564,9 @@
     }
     var rangeExtra = (rangeN != null && s.decisions != null && Number(rangeN) !== Number(s.decisions))
       ? "（范围内共 " + esc(rangeN) + " 条）" : "";
-    var html = '<div class="kv"><span>该根已有</span><b>' + esc(total) + " decisions</b></div>" +
+    var exr = s.existing_range || {};
+    var html = '<div class="kv"><span>该根已有</span><b>' + esc(total) + " decisions" +
+      (exr.count ? "（" + esc(fmtTime(exr.from)) + " → " + esc(fmtTime(exr.to)) + "，" + esc(exr.count) + " 个）" : "") + "</b></div>" +
       '<div class="kv"><span>本次范围</span><b>' + selectionRangeTxt(r) + " → " + esc(s.decisions) + " usable decisions · " +
       esc(s.orders) + " orders · " + esc(s.audits) + " 已审计（" + esc(s.closed) + " 已结算）" + rangeExtra + chips + "</b></div>" +
       '<div class="kv"><span>切分 / 门槛</span><b>train ' + esc(sp.train) + " / test " + esc(sp.test) +
@@ -1352,14 +1581,20 @@
         " 个 usable order 尚无当前 exit 的 audit → 评估时会按当前 exit 重模拟</div>";
     }
     var warns = [];
-    var refreshBtn = '<button class="btn sm" id="j-refresh-btn" style="margin-left:6px">去全量刷新</button>';
+    var hasExisting = !!(exr.count && exr.from && exr.to);
+    var refreshLabel = hasExisting ? "刷新已有（" + exr.count + " 个，0 LLM）" : "去全量刷新";
+    var refreshBtn = '<button class="btn sm" id="j-refresh-btn" style="margin-left:6px" title="' +
+      (hasExisting ? "只重算已有 decisions（read 复用，0 LLM）；不会跑从未读过的 ts" : "全量刷新：可能含未读 ts → 看预检的 read 新建次数") +
+      '">' + esc(refreshLabel) + "</button>";
     if (skippedStale > 0) {
       warns.push('<div class="notice warn">! 旧版本 decision ' + esc(skippedStale) +
-        " 条未参与（按当前版本过滤）→ 先全量刷新（0 LLM）再进化" +
+        " 条未参与（按当前版本过滤）→ " + (hasExisting
+          ? "刷新已有范围（只重算已有 decisions；read 复用，0 LLM）再进化"
+          : "先全量刷新（注意预检的 read 新建次数，可能花 LLM）再进化") +
         (s.decisions ? refreshBtn : "") + "</div>");
     }
     if (!s.decisions) {
-      warns.push('<div class="notice bad">✗ 范围内没有可用 decision —— 先在「Backtest 窗口」全量计算 + 审计，或调整 From/To' +
+      warns.push('<div class="notice bad">✗ 范围内没有可用 decision —— 先在「Backtest 窗口」计算 + 审计，或调整 From/To' +
         refreshBtn + "</div>");
     }
     var tc = sp.train_closed != null ? Number(sp.train_closed) : 0;
@@ -1368,6 +1603,28 @@
       warns.push('<div class="notice warn">! 样本偏少：train 已结算 ' + esc(tc) + " / 门槛 " + esc(mf) +
         "，test 已结算 " + esc(te) + " / 门槛 " + esc(mft) +
         " → 结论可能不可靠；建议攒到 1–2 周或扩大 From–To</div>");
+    }
+    // 当前生效配置（策略参数 = 全局；exit = 仅本 symbol）：解决「哪些是 global / 哪些是 symbol」与「当前配置是什么」
+    var cc = (jSelectionData && jSelectionData.current_config) || jCurrentConfig;
+    if (cc && cc.params) {
+      var pchips = Object.keys(cc.params).map(function (k) {
+        var doc = (cc.param_docs || {})[k] ? ' title="' + esc(cc.param_docs[k]) + '"' : "";
+        return '<span class="cfg-chip"' + doc + '><span class="k">' + esc(k) + '</span> <span class="v">' + esc(String(cc.params[k])) + "</span></span>";
+      }).join("");
+      var exEff = (cc.exit || {}).effective || {};
+      var exDocs = (cc.exit || {}).docs || {};
+      var exchips = ["breakeven_r", "trail_start_r", "trail_distance_r"].map(function (k) {
+        var doc = exDocs[k] ? ' title="' + esc(exDocs[k]) + '"' : "";
+        return '<span class="cfg-chip"' + doc + '><span class="k">' + esc(k) + '</span> <span class="v">' + esc(String(exEff[k] == null ? "—" : exEff[k])) + "</span></span>";
+      }).join("");
+      var aff = cc.affected_symbols || jAffected || [];
+      html += '<div class="cfg-scope"><span class="scope-tag global">全局</span> <span>' + esc(cc.strategy || "") + " 参数</span>" +
+        (aff.length ? '<span class="muted">（影响 ' + esc(aff.join("、")) + "）</span>" : "") + "</div>" +
+        '<div class="cfg-chips">' + pchips + "</div>" +
+        '<div class="cfg-scope"><span class="scope-tag symbol">仅 ' + esc(patchSym()) + '</span> <span>exit 生效值</span>' +
+        '<span class="muted" title="' + esc((cc.exit || {}).exit_policy_hash || "") + '">hash ' + esc(String((cc.exit || {}).exit_policy_hash || "").slice(0, 8)) + "</span></div>" +
+        '<div class="cfg-chips">' + exchips + "</div>" +
+        '<div class="small muted" style="margin-top:2px">当前生效配置（写回后旧 decision/audit 变旧版本；写回前报告会校验与评估时是否一致）</div>';
     }
     box.innerHTML = html + (warns.length ? '<div class="bt-notices">' + warns.join("") + "</div>" : "");
     var rb = $("j-refresh-btn");
@@ -1381,10 +1638,19 @@
     var q = new URLSearchParams();
     var from = ($("j-from") ? $("j-from").value : "").trim();
     var to = ($("j-to") ? $("j-to").value : "").trim();
+    var strat = $("j-strategy") ? $("j-strategy").value : "";
     if (from) q.set("ts_from", from);
     if (to) q.set("ts_to", to);
+    if (strat) q.set("strategy", strat);
     getJSON("/api/patches/" + encodeURIComponent(sym) + (q.toString() ? "?" + q.toString() : ""))
       .then(function (d) {
+        jCurrentConfig = d.current_config || null;
+        jAffected = d.affected_symbols || [];
+        jParamDocs = {};
+        if (d.current_config) {
+          Object.keys(d.current_config.param_docs || {}).forEach(function (k) { jParamDocs[k] = d.current_config.param_docs[k]; });
+          Object.keys((d.current_config.exit || {}).docs || {}).forEach(function (k) { jParamDocs[k] = d.current_config.exit.docs[k]; });
+        }
         renderSelection(d);
         // 不再有默认网格：编辑器保持用户自己填的内容（空 = 未填；网格模式/勾选对照时会校验报错）
         var list = d.patches || [];
@@ -1399,7 +1665,15 @@
         renderPatchReport(cur);
         renderPatchHistory(list, cur ? cur.run_id : null);
         updateJobEstimate();
-      }).catch(function () {});
+      }).catch(function (e) {
+        var box = $("j-selection");
+        if (box) {
+          box.innerHTML = '<div class="notice">加载 selection 失败（服务可能正在重启）：' + esc(String(e && e.message || e)) +
+            ' <button class="btn sm" id="j-selection-retry" type="button">重试</button></div>';
+          var rb = $("j-selection-retry");
+          if (rb) rb.onclick = function () { loadPatches(); };
+        }
+      });
   }
 
   function jobStatusText(st) {
@@ -1419,6 +1693,7 @@
       // 空闲/非 evolve 时不禁用 run（禁用态由 updateJobEstimate 按「网格是否为空/对照是否为空」决定）
       if (runBtn && running && isEvo) runBtn.disabled = true;
       if (stopBtn) stopBtn.disabled = !(running && isEvo);
+      if (isEvo && st.kind) syncJobBar({ running: running, kind: st.kind, symbol: st.symbol || patchSym(), output: st.output, returncode: st.returncode });
       setJobMsg(isEvo ? jobStatusText(st) : "");
       var evoKind = st.kind === "evolve" || st.kind === "patch";
       if (evoKind) {
@@ -1463,7 +1738,7 @@
     }
     var hasAny = Object.keys(gridObj).length + Object.keys(exitObj).length > 0;
     if (mode === "grid" && !hasAny) {
-      setJobMsg("网格为空：请至少填一个策略参数或 Exit 参数（不再有默认网格）；或改用 🤖 LLM 复盘提议");
+      setJobMsg("网格为空：请至少填一个策略参数或 Exit 参数（不再有默认网格）；或改用 LLM 复盘提议");
       return false;
     }
     if (mode === "llm" && includeGrid && !hasAny) {
@@ -1622,7 +1897,7 @@
       if (el) el.addEventListener("change", function () { patchViewId = null; loadPatches(); });
     });
     var jStrat = $("j-strategy");
-    if (jStrat) jStrat.addEventListener("change", function () { updateJobEstimate(); });
+    if (jStrat) jStrat.addEventListener("change", function () { patchViewId = null; loadPatches(); });
     ["j-grid-rows", "j-exit-rows"].forEach(function (id) {
       var el = $(id);
       if (el) el.addEventListener("input", function () { updateJobEstimate(); });
@@ -1632,6 +1907,10 @@
   function boot() {
     bind();
     setJMode("grid");
+    if (BS.onConn) BS.onConn(function (ok) {
+      if (!ok) return;
+      loadBOverview(); loadPatches(); loadAudit(); loadRecent(); pollJob();
+    });
     getJSON("/api/health").then(function (h) {
       initSymbols(h.supported_symbols || [], h.strategies || []);
       initB(h.supported_symbols || [], h.strategies || [], h.data_root);

@@ -42,6 +42,116 @@ def _symbol_config(symbol: str) -> Dict[str, Any]:
     }
 
 
+def _affected_symbols(strategy_name: str) -> List[str]:
+    """该策略的全局参数会影响哪些 symbol：默认启用策略里有它 → 全部 symbol；否则空。"""
+    from src.stages import common
+
+    try:
+        defaults = common.default_strategies()
+    except Exception:  # noqa: BLE001
+        defaults = []
+    return _symbols() if strategy_name in defaults else []
+
+
+def _current_config(strategy_name: str, symbol: str) -> Dict[str, Any]:
+    """当前生效配置（策略 global + 该 symbol exit 生效/覆盖）：UI 常驻展示 + apply 前对比。"""
+    from src.execution.exit_policy import load_exit_policy
+    from src.pipeline.evolution import load_exit_schema, load_param_schema
+    from src.pipeline.symbol_config import load_symbol_config
+    from src.strategies.base import load_strategy_config, strategy_hash
+    from src.store import keys
+
+    all_cfg = load_strategy_config(strategy_name)
+    pschema = load_param_schema(strategy_name)
+    params = {k: all_cfg.get(k) for k in pschema if k in all_cfg}
+    param_docs = {k: str((v or {}).get("doc") or "") for k, v in pschema.items() if (v or {}).get("doc")}
+    other = {k: all_cfg.get(k) for k in ("enabled", "allowed_macro") if k in all_cfg}
+    policy = load_exit_policy(symbol=symbol)
+    exit_effective = {
+        "breakeven_r": policy.breakeven_r,
+        "trail_start_r": policy.trail_start_r,
+        "trail_distance_r": policy.trail_distance_r,
+        "partial_tp": [list(x) for x in policy.partial_tp],
+    }
+    exit_overrides = dict((load_symbol_config(symbol).get("exit_policy") or {}))
+    eschema = load_exit_schema()
+    exit_docs = {k: str((v or {}).get("doc") or "") for k, v in eschema.items() if (v or {}).get("doc")}
+    return {
+        "strategy": strategy_name,
+        "strategy_version": strategy_hash(strategy_name),
+        "params": params,
+        "param_docs": param_docs,
+        "other": other,
+        "scope": {"strategy": "global", "exit": f"symbol:{symbol}"},
+        "exit": {
+            "effective": exit_effective,
+            "overrides": exit_overrides,
+            "exit_policy_hash": keys.exit_policy_hash(symbol),
+            "docs": exit_docs,
+        },
+        "affected_symbols": _affected_symbols(strategy_name),
+    }
+
+
+def _patch_config_match(rep: Dict[str, Any], strategy_name: str, cur_version: str,
+                        cur_exit_hash: str) -> Dict[str, Any]:
+    """报告评估时的配置 vs 当前配置（策略版本 / exit hash）→ 能否写回、写回后是否被手改。"""
+    sel = rep.get("selection") or {}
+    rec_s = ((sel.get("versions") or {}).get("strategies") or {}).get(strategy_name)
+    rec_e = sel.get("exit_policy_hash") or (sel.get("filter") or {}).get("exit_policy_hash")
+    strat_match = None if not rec_s else (rec_s == cur_version)
+    exit_match = None if not rec_e else (rec_e == cur_exit_hash)
+    if strat_match is None and exit_match is None:
+        ok = None
+    else:
+        ok = bool((strat_match is not False) and (exit_match is not False))
+    applied = rep.get("applied") or {}
+    drift = None
+    if applied:
+        drift = False
+        ns = applied.get("new_strategy_version")
+        ne = applied.get("new_exit_policy_hash")
+        if ns and ns != cur_version:
+            drift = True
+        if ne and ne != cur_exit_hash:
+            drift = True
+    return {
+        "ok": ok,
+        "strategy_match": strat_match, "exit_match": exit_match,
+        "recorded_strategy_version": rec_s, "current_strategy_version": cur_version,
+        "recorded_exit_hash": rec_e, "current_exit_hash": cur_exit_hash,
+        "applied_drift": drift,
+    }
+
+
+def _next_steps_after_apply(symbol: str, strategy_name: str, applied: Dict[str, Any]) -> List[dict]:
+    """写回后建议步骤：策略变了（全局）→ 受影响 symbol 刷新（当前 symbol 全量；其它 symbol 刷新已有范围，避免误花 LLM）；
+    仅 exit 变了 → 只审计。"""
+    from src.store import query
+
+    affected = _affected_symbols(strategy_name)
+    strategy_changed = bool(applied.get("strategy"))
+    exit_changed = bool(applied.get("exit"))
+    steps: List[dict] = []
+    for sym in affected:
+        if strategy_changed:
+            er = query.existing_decision_range(sym)
+            if sym == symbol:
+                steps.append({"symbol": sym, "action": "refresh_full",
+                              "label": "全量 计算（read 复用；只有未读 ts 会调 LLM）→ 审计"})
+            elif er["count"]:
+                steps.append({"symbol": sym, "action": "refresh_existing",
+                              "from": er["from"], "to": er["to"], "count": er["count"],
+                              "label": f"刷新已有 {er['count']} 个 decisions（{er['from']} → {er['to']}；read 复用，0 LLM）→ 审计"})
+            else:
+                steps.append({"symbol": sym, "action": "full",
+                              "label": "全量 计算 → 审计（该根暂无 decision）"})
+        elif exit_changed and sym == symbol:
+            steps.append({"symbol": sym, "action": "audit",
+                          "label": "审计（0 LLM；decision 不需要重算）"})
+    return steps
+
+
 @router.get("/symbols")
 def symbols() -> Dict[str, Any]:
     return {"symbols": _symbols()}
@@ -170,6 +280,8 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
     covers = bool(valid) and (requested is None or len(valid) >= requested)
 
     decs = artifacts.list_artifacts("decision", symbol, cfg)
+    from src.store import query as _query
+    existing_range = _query.existing_decision_range(symbol, cfg)
     existing_decisions = len(decs)
     existing_orders = sum(1 for d in decs if d.get("chosen"))
     existing_audits = len(artifacts.list_artifacts("audit", symbol, cfg))
@@ -240,6 +352,7 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
         },
         "existing": {"decisions": existing_decisions, "orders": existing_orders,
                      "audits": existing_audits},
+        "existing_range": existing_range,
         "preflight": {"ok": key_ok, "llm_key_ok": key_ok, "errors": errors, "warnings": warnings},
         "strategies": names,
     }
@@ -346,7 +459,8 @@ def run_plan(symbol: str, ts: str = Query(default="now"),
 
 @router.get("/patches/{symbol}")
 def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
-            ts_from: str = Query(""), ts_to: str = Query("")) -> Dict[str, Any]:
+            ts_from: str = Query(""), ts_to: str = Query(""),
+            strategy: str = Query("")) -> Dict[str, Any]:
     """进化（patch）历史 + 当前 selection 预览（与真正跑进化时同口径）。
 
     selection = 范围内每 ts 最新 decision → 当前版本过滤（strategies/read/distill/decision_version）
@@ -375,6 +489,18 @@ def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
     h = query.selection_health(symbol, cfg, t_from, t_to)
     usable_n = len(h["usable_rows"])
     items = artifacts.list_patches(symbol)
+    strategy_name = (strategy or "").strip()
+    if not strategy_name:
+        try:
+            defaults = common.default_strategies()
+        except Exception:  # noqa: BLE001
+            defaults = []
+        strategy_name = "vp_trend" if "vp_trend" in defaults else (defaults[0] if defaults else "vp_trend")
+    cur = _current_config(strategy_name, symbol)
+    cur_ver = cur["strategy_version"]
+    cur_exit = h["exit_policy_hash"]
+    items = [{**it, "config_match": _patch_config_match(it, strategy_name, cur_ver, cur_exit)}
+             for it in items]
     return {
         "symbol": symbol,
         "selection": {
@@ -389,7 +515,10 @@ def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
             "min_fills": MIN_FILLS, "min_fills_test": MIN_FILLS_TEST, "margin": 1.0,
             "exit_policy_hash": h["exit_policy_hash"],
             "versions": h["versions"],
+            "existing_range": query.existing_decision_range(symbol, cfg),
         },
+        "current_config": cur,
+        "affected_symbols": cur["affected_symbols"],
         "thresholds": {"min_fills": MIN_FILLS, "min_fills_test": MIN_FILLS_TEST, "margin": 1.0},
         "grid_limits": {"max_dims": MAX_GRID_DIMS, "max_dim_values": MAX_DIM_VALUES,
                         "max_candidates": MAX_GRID_CANDIDATES},
@@ -419,7 +548,21 @@ def apply_patch(symbol: str, run_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
-    return {"ok": True, "run_id": run_id, "applied": applied}
+    # 写回后建议步骤（按影响面：策略=全局 → 各 symbol 刷新；exit=仅本 symbol → 只审计）
+    from src.pipeline.data import load_system_config
+    from src.store import artifacts, query
+
+    cfg = load_system_config()
+    rep = artifacts.load_patch(symbol, run_id, cfg) or {}
+    strategy_name = rep.get("strategy") or "vp_trend"
+    app = dict(rep.get("applied") or applied)
+    app["affected_symbols"] = _affected_symbols(strategy_name)
+    app["next_steps"] = _next_steps_after_apply(symbol, strategy_name, app)
+    app["existing_range"] = query.existing_decision_range(symbol, cfg)
+    if rep:
+        rep["applied"] = app
+        artifacts.write_patch(symbol, run_id, rep, cfg)
+    return {"ok": True, "run_id": run_id, "applied": app}
 
 
 @router.post("/run/{symbol}")

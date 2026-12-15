@@ -210,6 +210,27 @@ def window_readiness(symbol: str, cfg: Optional[dict] = None):
     return ready
 
 
+def existing_decision_range(symbol: str, cfg: Optional[dict] = None) -> dict:
+    """该根现有（各版本）最新 decisions 的 ts 范围 → 用于「刷新已有范围」。
+
+    返回 ``{count, from, to, from_ts, to_ts, span_days}``（ISO 为 UTC；无 decision 时 count=0）。
+    注意：这是「已有 decision 的范围」，不是 raw 能支持的全量范围（全量可能包含从未读过的 ts）。
+    """
+    cfg = cfg or load_system_config()
+    sym = _resolve(symbol, cfg)
+    rows = decision_rows(sym, cfg)
+    if not rows:
+        return {"count": 0, "from": None, "to": None, "from_ts": None, "to_ts": None, "span_days": 0.0}
+    from_ts = min(int(r["ts"]) for r in rows)
+    to_ts = max(int(r["ts"]) for r in rows)
+    return {
+        "count": len(rows),
+        "from_ts": from_ts, "to_ts": to_ts,
+        "from": keys.iso_of(from_ts), "to": keys.iso_of(to_ts),
+        "span_days": round((to_ts - from_ts) / 86_400_000.0, 2),
+    }
+
+
 def selection_health(symbol: str, cfg: Optional[dict] = None,
                      ts_from: Optional[int] = None, ts_to: Optional[int] = None) -> dict:
     """进化选择集预览（与 patch 评估同口径）：当前版本 + 窗口/产物可用 → 跳过计数 → 70/30 切分。

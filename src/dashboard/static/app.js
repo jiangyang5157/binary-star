@@ -142,10 +142,36 @@
 
   /* ── State bus (SSE with polling fallback) ──────────── */
   var handlers = [];
+  var connHandlers = [];
   var lastState = null;
   var stream = null;
   var failures = 0;
   var polling = false;
+  var connOk = true;
+
+  /* ── Connectivity banner（服务重启/断连时持续可见，恢复自动消失；页面可 onConn 重载）── */
+  function setConn(ok) {
+    var was = connOk;
+    connOk = !!ok;
+    var el = document.getElementById("conn-banner");
+    if (!el) return;
+    if (connOk) {
+      el.hidden = true;
+      el.innerHTML = "";
+      if (!was) {
+        connHandlers.forEach(function (fn) { try { fn(true); } catch (e) { /* isolate */ } });
+      }
+      return;
+    }
+    if (!el.innerHTML) {
+      el.innerHTML = '<span class="dot" aria-hidden="true"></span>' +
+        '<span>无法连接服务（可能正在重启）· 自动重试中…</span>' +
+        '<button class="btn sm" type="button" id="conn-retry">立即重试</button>';
+      var b = document.getElementById("conn-retry");
+      if (b) b.onclick = function () { pollOnce(); if (stream === null && !polling) startStream(); };
+    }
+    el.hidden = false;
+  }
 
   function dispatch(state) {
     lastState = state;
@@ -160,6 +186,9 @@
       handlers.push(fn);
       if (lastState) fn(lastState);
     },
+    onConn: function (fn) {
+      connHandlers.push(fn);
+    },
     getState: function () { return lastState; },
     getJSON: getJSON,
     kindBadge: kindBadge,
@@ -168,9 +197,9 @@
   };
 
   function pollOnce() {
-    Promise.all([getJSON("/api/health"), getJSON("/api/gate")])
-      .then(function (r) { dispatch({ health: r[0], gate: r[1] }); })
-      .catch(function () {});
+    return Promise.all([getJSON("/api/health"), getJSON("/api/gate")])
+      .then(function (r) { setConn(true); dispatch({ health: r[0], gate: r[1] }); })
+      .catch(function () { setConn(false); });
   }
 
   function startPolling() {
@@ -188,11 +217,13 @@
 
     stream.addEventListener("state", function (ev) {
       failures = 0;
+      setConn(true);
       try { dispatch(JSON.parse(ev.data)); } catch (e) { /* ignore bad frame */ }
     });
     stream.onerror = function () {
       if (stream) { stream.close(); stream = null; }
       failures += 1;
+      setConn(false);
       if (failures >= 2) startPolling();
       else setTimeout(startStream, 3000);
     };
@@ -233,7 +264,10 @@
       var target = a.getAttribute("data-nav");
       if (!target) return;
       var match = path === target || path.indexOf(target + "/") === 0;
-      if (match) a.classList.add("active");
+      if (match) {
+        a.classList.add("active");
+        a.setAttribute("aria-current", "page");
+      }
     });
   })();
 

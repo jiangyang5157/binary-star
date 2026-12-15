@@ -1133,6 +1133,7 @@ const plan = {
   counts: { feature_new: 0, read_new: 0, read_reuse: 48, decision_new: 0, decision_reuse: 48 },
   estimate: { llm_calls: 0, avg_seconds: 9.0, llm_minutes: 0, orders_min: 14, orders_max: 29 },
   existing: { decisions: 48, orders: 18, audits: 17 },
+  existing_range: { count: 48, from: "2026-12-14T03:00:00+00:00", to: "2026-12-15T02:30:00+00:00", span_days: 0.98 },
   preflight: { ok: true, llm_key_ok: true, errors: [], warnings: [] },
   strategies: ["vp_range", "vp_trend"],
 };
@@ -1152,16 +1153,37 @@ const sel = {
   split: { train: 33, test: 15, train_closed: 5, test_closed: 3 },
   min_fills: 5, min_fills_test: 2, margin: 1.0,
   exit_policy_hash: "016b9f2cdeadbeef",
+  existing_range: { count: 48, from: "2026-12-14T03:00:00+00:00", to: "2026-12-15T02:30:00+00:00", span_days: 0.98 },
 };
 const thresholds = { min_fills: 5, min_fills_test: 2, margin: 1.0 };
+const currentConfig = {
+  strategy: "vp_trend", strategy_version: "sv1", scope: { strategy: "global", exit: "symbol:XAUTUSDT" },
+  params: { min_rr: 1.2, structural_buffer_atr: 0.75, target_source: "macro" },
+  param_docs: { min_rr: "盈亏比下限", structural_buffer_atr: "结构位外侧 ATR 缓冲", target_source: "TP 来源" },
+  other: { enabled: true },
+  exit: {
+    effective: { breakeven_r: 1.5, trail_start_r: 1.0, trail_distance_r: 3.0, partial_tp: [] },
+    overrides: { breakeven_r: 1.5, trail: { distance_r: 3.0 } },
+    exit_policy_hash: "016b9f2cdeadbeef",
+    docs: { breakeven_r: "保本 R", trail_start_r: "追踪起点", trail_distance_r: "追踪距离" },
+  },
+  affected_symbols: ["BTCUSDT", "XAUTUSDT"],
+};
 const appliedOk = {
   strategy: { structural_buffer_atr: { old: 0.75, new: 1.5 } },
   exit: { trail_distance_r: { old: 1.0, new: 2.0 } },
+  skipped: { strategy: ["min_rr"], exit: [] },
   files: ["config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml"],
   new_strategy_version: "sv2abc",
   new_exit_policy_hash: "hash1234deadbeef",
   applied_at: "2026-12-15T13:05:00+00:00",
   scope: { strategy: "global", exit: "symbol:XAUTUSDT" },
+  affected_symbols: ["BTCUSDT", "XAUTUSDT"],
+  next_steps: [
+    { symbol: "XAUTUSDT", action: "refresh_full", label: "全量 计算（read 复用；只有未读 ts 会调 LLM）→ 审计" },
+    { symbol: "BTCUSDT", action: "refresh_existing", from: "2026-12-14T01:00:00+00:00", to: "2026-12-14T10:00:00+00:00", count: 6,
+      label: "刷新已有 6 个 decisions（2026-12-14T01:00:00+00:00 → 2026-12-14T10:00:00+00:00；read 复用，0 LLM）→ 审计" },
+  ],
 };
 function oldGridReport() {
   return {
@@ -1204,6 +1226,7 @@ function llmReport() {
     split: { train: 33, test: 15 },
     test_result: { orders: 4, fills: 3, closed: 3, wins: 2, win_rate: 0.67, avg_r: 0.5, total_r: 1.5 },
     accepted: true, fragile: true,
+    config_match: { ok: true, strategy_match: true, exit_match: true, applied_drift: null },
     reason: "accepted: beats baseline on test",
     patch: { strategy: { structural_buffer_atr: 1.5 }, exit_policy: { trail_distance_r: 2.0 } },
     applied: null,
@@ -1225,7 +1248,9 @@ function patchesPayload() {
   return {
     symbol: "XAUTUSDT",
     selection: sel,
-      thresholds: thresholds,
+    thresholds: thresholds,
+    current_config: currentConfig,
+    affected_symbols: currentConfig.affected_symbols,
     patches: evolveRan ? [llmReport(), oldGridReport()] : [oldGridReport()],
   };
 }
@@ -1292,10 +1317,12 @@ function clickHistory(id) {
 setTimeout(() => {
   const problems = [];
   const selHtml = (elements["j-selection"] || {})._html || "";
-  ["旧版本跳过 2", "去全量刷新", "旧版本 decision 2 条未参与（按当前版本过滤）→ 先全量刷新（0 LLM）再进化",
+  ["旧版本跳过 2", "刷新已有（48 个，0 LLM）",
+   "旧版本 decision 2 条未参与（按当前版本过滤）→ 刷新已有范围（只重算已有 decisions；read 复用，0 LLM）再进化",
    "48 usable decisions", "18 orders", "17 已审计（8 已结算）",
    "train 33 / test 15", "已审计已结算 train 5 / test 3", "门槛 ≥5 / ≥2", "exit_policy 016b9f2c",
-   "1 个 usable order 尚无当前 exit 的 audit"].forEach((t) => {
+   "1 个 usable order 尚无当前 exit 的 audit",
+   "当前生效配置", "全局", "仅 XAUTUSDT", "exit 生效值", "min_rr", "target_source", "trail_distance_r"].forEach((t) => {
     if (selHtml.indexOf(t) === -1) problems.push("selection missing: " + t);
   });
   if (selHtml.indexOf("样本偏少") !== -1) problems.push("unexpected sample warning (5/3 vs 5/2)");
@@ -1304,8 +1331,9 @@ setTimeout(() => {
     problems.push("initial old grid report missing");
   }
   if (report.indexOf("来源") === -1 || report.indexOf("网格") === -1) problems.push("old report missing source/old tokens");
+  if (report.indexOf("旧版报告") === -1 || report.indexOf("无选择集/版本元数据") === -1) problems.push("legacy report banner missing");
   if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
-  // 「去全量刷新」→ b-all 勾选 + 回 Backtest 预检 + b-status 提示
+  // 「刷新已有（48 个，0 LLM）」→ 回 Backtest 窗口：填 From/To=已有范围（不勾全量）+ 自动预检 + b-status 提示
   if (!elements["j-refresh-btn"] || typeof elements["j-refresh-btn"].onclick !== "function") {
     console.error("j-refresh-btn not bound"); process.exit(1);
   }
@@ -1314,12 +1342,23 @@ setTimeout(() => {
 
 setTimeout(() => {
   const problems = [];
-  if (elements["b-all"].checked !== true) problems.push("b-all not checked by refresh");
-  if (((elements["b-status"] || {}).textContent || "").indexOf("全量") === -1) {
+  if (elements["b-all"].checked !== false) problems.push("b-all should be unchecked by refresh-existing");
+  const bf = (elements["b-from"] || {}).value || "", bt = (elements["b-to"] || {}).value || "";
+  if (bf.indexOf("2026-12-14T03:00") !== 0) problems.push("b-from not filled with existing range: " + bf);
+  if (bt.indexOf("2026-12-15T02:30") !== 0) problems.push("b-to not filled with existing range: " + bt);
+  if (((elements["b-status"] || {}).textContent || "").indexOf("已有范围") === -1) {
     problems.push("b-status refresh hint: " + ((elements["b-status"] || {}).textContent || ""));
   }
-  if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1 && u.indexOf("all=1") !== -1)) {
-    problems.push("refresh did not re-plan with all=1");
+  if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1
+    && u.indexOf("from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1
+    && u.indexOf("to=2026-12-15T02%3A30%3A00%2B00%3A00") !== -1)) {
+    problems.push("refresh did not re-plan with existing range: " + urls.filter((u) => u.indexOf("/api/backtest/plan/") !== -1).join(" | "));
+  }
+  if (urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1 && u.indexOf("all=1") !== -1 && u.indexOf("from=") === -1)) {
+    problems.push("refresh should not use all=1 when existing range exists");
+  }
+  if (!elements["b-fill-existing"] || typeof elements["b-fill-existing"].onclick !== "function") {
+    problems.push("b-fill-existing button missing in plan box");
   }
   // 门槛 input：改 min_fills_test → selection 样本偏少告警刷新
   elements["j-min-fills-test"].value = "4";
@@ -1387,7 +1426,9 @@ setTimeout(() => {
    "LLM 网格", "网格", "带入网格", "样本脆弱", "应用采纳（写回配置）", "旧", "来源",
    "ACCEPTED 采纳", "未写回", "候选在样本外（test）也赢过基线", "chosen", "fitness", "2.80",
    "被拒提议", "stop_atr_mult 超出参数域", "model deepseek-flash", "advice_ref advice/20261215_130000.json",
-   "chosen 来源：LLM 网格", "使用 48 / 总 48 decisions", "旧版本跳过 2"].forEach((t) => {
+   "chosen 来源：LLM 网格", "使用 48 / 总 48 decisions", "旧版本跳过 2",
+   "当前配置与评估时一致", "test total R（基线 → chosen）", "test 成交 / 胜-负", "胜-负",
+   "候选数 / 样本", "test（仅 chosen）"].forEach((t) => {
     if (report.indexOf(t) === -1) problems.push("llm report missing: " + t);
   });
   if (report.indexOf("建议采纳（未写回配置）") === -1) problems.push("accepted report missing writeback prompt");
@@ -1419,7 +1460,7 @@ setTimeout(() => {
   if (elements["j-mode-grid"].className.indexOf("on") === -1) problems.push("copy-grid did not switch to grid mode");
   if (elements["j-mode-llm"].className.indexOf("on") !== -1) problems.push("llm tab still active after copy-grid");
   if (elements["j-llm-note"].style.display !== "none") problems.push("llm note still shown after copy-grid");
-  if (((elements["j-run"] || {}).textContent || "").indexOf("▶ 运行 evolution") === -1) {
+  if (((elements["j-run"] || {}).textContent || "").indexOf("运行 evolution") === -1) {
     problems.push("run label not restored: " + ((elements["j-run"] || {}).textContent || ""));
   }
   if (((elements["j-status"] || {}).textContent || "").indexOf("已把 LLM 网格带入网格编辑器（网格模式）") === -1) {
@@ -1453,12 +1494,16 @@ setTimeout(() => {
   if (applyCalls.some((c) => c.method !== "POST")) problems.push("apply did not use POST");
   const confirmMsg = confirmMsgs[confirmMsgs.length - 1] || "";
   ["structural_buffer_atr → 1.5", "trail_distance_r → 2",
-   "config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml", "样本脆弱"].forEach((t) => {
+   "config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml", "样本脆弱",
+   "作用域：策略参数 = 全局", "会影响 BTCUSDT、XAUTUSDT", "exit = 仅 XAUTUSDT"].forEach((t) => {
     if (confirmMsg.indexOf(t) === -1) problems.push("apply confirm missing: " + t);
   });
   const report = reportHtml();
   ["已写回配置", "0.75 → 1.5", "config/strategies/vp_trend/config.yaml",
-   "config/symbols/XAUTUSDT.yaml", "sv2abc", "下一步", "全量 计算（0 LLM）", "已写回"].forEach((t) => {
+   "config/symbols/XAUTUSDT.yaml", "sv2abc", "下一步：",
+   "全量 计算（read 复用；只有未读 ts 会调 LLM）→ 审计",
+   "刷新已有 6 个 decisions", "影响 symbol BTCUSDT、XAUTUSDT",
+   "跳过（已等于当前生效值）min_rr", "已写回"].forEach((t) => {
     if (report.indexOf(t) === -1) problems.push("applied report missing: " + t);
   });
   if (report.indexOf("建议采纳（未写回配置）") !== -1) problems.push("stale writeback prompt after apply");
@@ -1482,6 +1527,88 @@ def test_run_js_evolution_two_modes_and_apply(tmp_path):
     harness.write_text(EVOLUTION_HARNESS, encoding="utf-8")
     proc = subprocess.run([NODE, str(harness), str(APP_JS), str(RUN_JS)],
                           capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
+APP_CONN_HARNESS = r'''const appPath = process.argv[2];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+const elements = {};
+function makeEl(id) {
+  const el = { id, _html: "", style: {}, className: "", textContent: "", value: "", checked: false, disabled: false,
+    onclick: null, hidden: false, attributes: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); }, getAttribute(k) { return this.attributes[k] == null ? null : this.attributes[k]; },
+    addEventListener() {}, querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { _s: {}, add(c) { this._s[c] = true; }, remove(c) { delete this._s[c]; }, toggle(c, v) { if (v) this._s[c] = true; else delete this._s[c]; }, contains(c) { return !!this._s[c]; } },
+    appendChild(c) { return c; }, removeChild(c) { return c; }, insertAdjacentHTML() {},
+  };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) {
+    this._html = v;
+    if (this.id === "conn-banner") {
+      if (v.indexOf('id="conn-retry"') !== -1) {
+        const b = makeEl("conn-retry"); elements["conn-retry"] = b;
+      } else { delete elements["conn-retry"]; }
+    }
+  } });
+  return el;
+}
+global.window = global; global.addEventListener = () => {};
+const anchors = [
+  Object.assign(makeEl("a-live"), { getAttribute: (k) => (k === "data-nav" ? "/live" : null) }),
+  Object.assign(makeEl("a-run"), { getAttribute: (k) => (k === "data-nav" ? "/run" : null) }),
+];
+global.document = {
+  getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(t) { return makeEl(t); }, createElementNS(n, x) { return makeEl("svg:" + x); },
+  querySelectorAll(sel) { if (sel === "#app-nav a") return anchors; return []; },
+  addEventListener() {}, hidden: false,
+};
+global.location = { pathname: "/run", search: "" };
+global.setInterval = () => 0;
+global.EventSource = undefined;
+let okNow = false;
+const calls = [];
+global.fetch = (url) => {
+  const u = String(url); calls.push(u);
+  if (!okNow) return Promise.reject(new Error("connect ECONNREFUSED"));
+  let data = {};
+  if (u.indexOf("/api/health") !== -1) data = { data_root: "backtest", version: "v1", pulse: {}, daemon: {} };
+  else if (u.indexOf("/api/gate") !== -1) data = { symbols: [] };
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+};
+require(appPath);
+let connEvents = [];
+let handlerCalled = false;
+setTimeout(() => {
+  const p = [];
+  const banner = elements["conn-banner"];
+  if (!banner || banner.hidden !== false) p.push("conn banner should be visible on failure");
+  if (((banner || {})._html || "").indexOf("无法连接服务") === -1) p.push("conn banner text missing restart hint");
+  if (((banner || {})._html || "").indexOf("自动重试中") === -1) p.push("conn banner missing auto-retry hint");
+  if (!elements["conn-retry"] || typeof elements["conn-retry"].onclick !== "function") p.push("conn retry button missing");
+  // 重连：成功 → banner 隐藏 + onConn 回调 + nav aria-current
+  window.BSv2.onConn((ok) => { connEvents.push(ok); });
+  okNow = true;
+  if (elements["conn-retry"] && typeof elements["conn-retry"].onclick === "function") elements["conn-retry"].onclick();
+  setTimeout(() => {
+    if (banner.hidden !== true) p.push("conn banner should hide after recovery");
+    if (connEvents.indexOf(true) === -1) p.push("onConn(true) not called on recovery");
+    if (anchors[1].attributes["aria-current"] !== "page") p.push("nav aria-current missing on active link");
+    if (anchors[0].attributes["aria-current"] != null) p.push("inactive nav should not have aria-current");
+    if (p.length) { console.error(p.join("; ")); process.exit(1); }
+    console.log("ok");
+  }, 80);
+}, 80);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_app_connectivity_banner_and_reconnect(tmp_path):
+    """服务断连/重启：顶部 conn-banner 持续可见（自动重试中）+ 立即重试；恢复后隐藏、触发 onConn、nav aria-current。"""
+    h = tmp_path / "app_conn_harness.js"
+    h.write_text(APP_CONN_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(h), str(APP_JS)], capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert "ok" in proc.stdout
 
@@ -1643,6 +1770,254 @@ def test_run_js_evolution_grid_required_no_default(tmp_path):
     """不再有默认网格：编辑器不预填；网格模式空网格报错且不发 job；LLM 模式免网格；勾对照需非空网格；用户填网格后可跑（URL 带 grid）。"""
     h = tmp_path / "grid_required_harness.js"
     h.write_text(GRID_REQUIRED_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(h), str(APP_JS), str(RUN_JS)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
+CONFIG_GATE_HARNESS = r'''const appPath = process.argv[2];
+const runPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+const elements = {};
+function makeEl(id) {
+  const el = { id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    checked: false, disabled: false, onclick: null, onchange: null, oninput: null, clientWidth: 700,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; }, removeAttribute() {},
+    addEventListener() {},
+    querySelectorAll(sel) {
+      if (sel === ".grid-row") return this.children.slice();
+      if (sel === "button[data-patch]") return this._patchBtns || [];
+      if (sel === "[data-cand-src]") return this._candBtns || [];
+      return [];
+    },
+    querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { this.children.push(c); return c; }, removeChild(c) { return c; }, firstChild: null,
+    insertAdjacentHTML() {}, get lastElementChild() { return this.children[this.children.length - 1] || null; },
+  };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) {
+    this._html = v; this.children = [];
+    if (this.id === "j-history") {
+      const btns = [];
+      String(v).replace(/<button[^>]*data-patch="([^"]*)"[^>]*>/g, (_, id) => {
+        const b = makeEl("patch-btn"); b.getAttribute = (k) => (k === "data-patch" ? id : null); btns.push(b); return _;
+      });
+      this._patchBtns = btns;
+    }
+    if (this.id === "j-report") {
+      const cbs = [];
+      String(v).replace(/<button[^>]*data-cand-src="([^"]*)"[^>]*>/g, (_, id) => {
+        const b = makeEl("cand-btn"); b.getAttribute = (k) => (k === "data-cand-src" ? id : null); cbs.push(b); return _;
+      });
+      this._candBtns = cbs;
+    }
+  } });
+  return el;
+}
+global.window = global; global.addEventListener = () => {};
+global.document = { getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(t) { return makeEl(t); }, createElementNS(n, x) { return makeEl("svg:" + x); },
+  querySelectorAll(sel) {
+    if (sel === "#b-strategies input:checked") return [{ value: "vp_trend" }, { value: "vp_range" }];
+    if (sel === "#r-strategies input:checked") return [{ value: "vp_trend" }];
+    return [];
+  }, addEventListener() {} };
+global.location = { pathname: "/run", search: "" };
+global.confirm = () => true; global.setInterval = () => 0; global.EventSource = undefined;
+const urls = [];
+const health = { supported_symbols: ["BTCUSDT", "XAUTUSDT"], strategies: ["vp_range", "vp_trend"], data_root: "backtest", version: "26.12.15" };
+const plan = { symbol: "BTCUSDT", root: "backtest",
+  window: { from: "2026-12-14T01:00:00+00:00", to: "2026-12-14T10:00:00+00:00", days: 0.38, all: false, step: 4, step_minutes: 60, manifest_step: 4 },
+  grid: { n: 10, requested: 10, skipped: 0, from: "2026-12-14T01:00:00+00:00", to: "2026-12-14T10:00:00+00:00" },
+  history: { start: "2026-12-13T00:00:00+00:00", end: "2026-12-14T10:00:00+00:00", micro_bars: 400, macro_bars: 300, covers: true, need_from: "2026-12-12T23:00:00+00:00", warmup_days: 14 },
+  counts: { feature_new: 0, read_new: 0, read_reuse: 10, decision_new: 10, decision_reuse: 0 },
+  estimate: { llm_calls: 0, avg_seconds: 9.0, llm_minutes: 0, orders_min: 2, orders_max: 4 },
+  existing: { decisions: 10, orders: 4, audits: 4 },
+  existing_range: { count: 10, from: "2026-12-14T01:00:00+00:00", to: "2026-12-14T10:00:00+00:00", span_days: 0.38 },
+  preflight: { ok: true, llm_key_ok: true, errors: [], warnings: [] }, strategies: ["vp_range", "vp_trend"] };
+const ds = { symbol: "BTCUSDT", decisions: 10, latest_ts: "2026-12-14T10:00:00+00:00", up_to_date: true,
+  audit: { orders: 4, resolved: 4, open: 0 }, kinds: { hold: 6, tp: 1, sl: 1, no_fill: 2, open: 0 },
+  history: { start: "2026-12-13T00:00:00+00:00", end: "2026-12-14T10:00:00+00:00", micro_bars: 400, macro_bars: 300 },
+  stale: { strategy: 0, read: 0, distill: 0 } };
+const auditStatus = { running: false, symbol: "BTCUSDT", decisions: 10, hold: 6, orders: 4, resolved: 4, pending: 0, open: 0, total: 4, up_to_date: true, output: "" };
+const sel = { decisions: 10, orders: 4, audits: 4, closed: 4, orders_unresolved: 0,
+  total_decisions: 10, range_decisions: 10, skipped_stale: 0, skipped_window: 0,
+  range: { from: null, to: null, all: true }, split: { train: 7, test: 3, train_closed: 2, test_closed: 2 },
+  min_fills: 5, min_fills_test: 2, margin: 1.0, exit_policy_hash: "currenthash12",
+  existing_range: { count: 10, from: "2026-12-14T01:00:00+00:00", to: "2026-12-14T10:00:00+00:00", span_days: 0.38 } };
+const currentConfig = { strategy: "vp_trend", strategy_version: "curver2222222",
+  scope: { strategy: "global", exit: "symbol:BTCUSDT" },
+  params: { min_rr: 1.0, structural_buffer_atr: 1.25, target_source: "micro" },
+  param_docs: { min_rr: "盈亏比下限", structural_buffer_atr: "结构位缓冲", target_source: "TP 来源" },
+  other: { enabled: true, allowed_macro: ["TREND_UP", "TREND_DOWN"] },
+  exit: { effective: { breakeven_r: 1.0, trail_start_r: 0.5, trail_distance_r: 1.0, partial_tp: [] },
+    overrides: { trail: { start_r: 0.5 } }, exit_policy_hash: "currenthash12",
+    docs: { breakeven_r: "保本 R", trail_start_r: "追踪起点", trail_distance_r: "追踪距离" } },
+  affected_symbols: ["BTCUSDT", "XAUTUSDT"] };
+const baseSum = { orders: 6, fills: 6, closed: 6, wins: 3, win_rate: 0.5, avg_r: 0.2, total_r: 1.2 };
+function cand(i, source, strategy) {
+  return { source: source, strategy: strategy, exit: {},
+    train: { orders: 6, fills: 6, closed: 6, wins: 3, win_rate: 0.5, avg_r: 0.2, total_r: 1.2 - i * 0.05 }, fitness: 1.2 - i * 0.05 };
+}
+const candidates = [
+  cand(0, "llm_grid", { target_source: "micro" }),
+  cand(1, "grid", { min_rr: 0.81 }), cand(2, "grid", { min_rr: 0.82 }), cand(3, "grid", { min_rr: 0.83 }),
+  cand(4, "grid", { min_rr: 0.84 }), cand(5, "grid", { min_rr: 0.85 }), cand(6, "grid", { min_rr: 0.86 }),
+  cand(7, "grid", { min_rr: 0.87 }), cand(8, "grid", { min_rr: 0.88 }),
+  cand(9, "llm_grid", { min_rr: 1.11 }), cand(10, "llm_grid", { min_rr: 1.12 }),
+  cand(11, "llm_candidate", { min_rr: 1.99 }),
+];
+function baseReport(run_id) {
+  return { run_id: run_id, symbol: "BTCUSDT", strategy: "vp_trend", created_at: "2026-12-15T07:30:00+00:00",
+    elapsed_ms: 1500, mode: "llm", grid_source: "llm", include_grid: false,
+    selection: { used: 10, range_decisions: 10, total_decisions: 10, skipped_stale: 0, skipped_window: 0,
+      train: 7, test: 3, train_closed: 2, test_closed: 2, train_fills: 6, test_fills: 3,
+      range: { from: null, to: null, all: true }, min_fills: 5, min_fills_test: 2, margin: 1.0,
+      exit_policy_hash: "currenthash12", versions: {} },
+    thresholds: { min_fills: 5, min_fills_test: 2, margin: 1.0 },
+    baseline: { train: { orders: 6, fills: 6, closed: 6, wins: 2, win_rate: 0.33, avg_r: 0.1, total_r: 0.6 },
+      test: { orders: 3, fills: 3, closed: 3, wins: 1, win_rate: 0.33, avg_r: 0.1, total_r: 0.5 } },
+    candidates: candidates, candidate_count: 12,
+    chosen: { strategy: { target_source: "micro" }, exit: {} }, chosen_source: "llm_grid",
+    split: { train: 7, test: 3 },
+    test_result: { orders: 3, fills: 3, closed: 3, wins: 2, win_rate: 0.67, avg_r: 0.3, total_r: 2.0 },
+    accepted: true, fragile: true, reason: "accepted: beats baseline on test",
+    patch: { strategy: { target_source: "micro" }, exit_policy: {} }, applied: null,
+    proposal: { diagnosis: "把 TP 改成近目标", grid: { target_source: ["micro"] }, exit_grid: {},
+      candidates: [], rejected: [], model: "deepseek-flash", prompt_hash: "ph1", advice_ref: "advice/x.json" } };
+}
+const mismatchReport = (() => {
+  const r = baseReport("r_mismatch");
+  r.config_match = { ok: false, strategy_match: false, exit_match: true,
+    recorded_strategy_version: "oldver111111", current_strategy_version: "curver2222222",
+    recorded_exit_hash: "currenthash12", current_exit_hash: "currenthash12", applied_drift: null };
+  return r;
+})();
+const driftReport = (() => {
+  const r = baseReport("r_drift");
+  r.chosen = { strategy: { min_rr: 1.0 }, exit: {} };
+  r.config_match = { ok: true, strategy_match: true, exit_match: true,
+    recorded_strategy_version: "curver2222222", current_strategy_version: "curver2222222",
+    recorded_exit_hash: "currenthash12", current_exit_hash: "currenthash12", applied_drift: true };
+  r.applied = { strategy: { min_rr: { old: 1.2, new: 1.0 } }, exit: {}, skipped: { strategy: [], exit: [] },
+    files: ["config/strategies/vp_trend/config.yaml"], new_strategy_version: "appliedver111",
+    new_exit_policy_hash: "currenthash12", applied_at: "2026-12-15T07:00:00+00:00", apply_mode: "ui",
+    scope: { strategy: "global", exit: "symbol:BTCUSDT" } };
+  return r;
+})();
+const legacyReport = { run_id: "r_legacy", symbol: "BTCUSDT", strategy: "vp_trend", created_at: "2026-12-14T18:00:00+00:00",
+  accepted: false, fragile: true, reason: "rejected: overfit",
+  baseline: { train: { orders: 6, fills: 6, closed: 6, wins: 2, total_r: -1.0 }, test: { orders: 0, fills: 0, closed: 0, total_r: 0 } },
+  candidates: [{ source: "grid", strategy: { structural_buffer_atr: 0.75, target_source: "micro" }, exit: {},
+    train: { orders: 7, fills: 7, closed: 7, wins: 3, total_r: 1.5 }, fitness: 1.5 }],
+  chosen: { strategy: { structural_buffer_atr: 0.75, target_source: "micro" }, exit: {} },
+  test_result: { orders: 0, fills: 0, closed: 0, wins: 0 }, patch: {}, applied: null };
+const patches = [mismatchReport, driftReport, legacyReport];
+const reportPayload = { symbol: "BTCUSDT", selection: sel, thresholds: { min_fills: 5, min_fills_test: 2, margin: 1.0 },
+  current_config: currentConfig, affected_symbols: currentConfig.affected_symbols, patches: patches };
+global.fetch = (url) => {
+  const u = String(url); urls.push(u);
+  let data = {};
+  if (u.indexOf("/api/health") !== -1) data = health;
+  else if (u.indexOf("/api/backtest/plan/") !== -1) data = plan;
+  else if (u.indexOf("/api/dataset/status/") !== -1) data = ds;
+  else if (u.indexOf("/api/audits/status") !== -1) data = auditStatus;
+  else if (u.indexOf("/api/audits/run") !== -1) data = { started: false, up_to_date: true };
+  else if (u.indexOf("/api/audit-history/") !== -1) data = { audits: [] };
+  else if (u.indexOf("/api/patches/") !== -1) data = reportPayload;
+  else if (u.indexOf("/api/history/") !== -1) data = { runs: [] };
+  else if (u.indexOf("/api/jobs/status") !== -1) data = { running: false, kind: null, returncode: null, output: "" };
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+};
+elements["b-symbol"] = makeEl("b-symbol"); elements["b-symbol"].value = "BTCUSDT";
+elements["b-days"] = makeEl("b-days"); elements["b-days"].value = "1";
+["r-symbol", "a-symbol", "j-symbol"].forEach((id) => { elements[id] = makeEl(id); elements[id].value = "BTCUSDT"; });
+elements["j-strategy"] = makeEl("j-strategy"); elements["j-strategy"].value = "vp_trend";
+elements["j-min-fills"] = makeEl("j-min-fills"); elements["j-min-fills"].value = "5";
+elements["j-min-fills-test"] = makeEl("j-min-fills-test"); elements["j-min-fills-test"].value = "2";
+require(appPath); require(runPath);
+const rh = () => (elements["j-report"] || {})._html || "";
+const sh = () => (elements["j-selection"] || {})._html || "";
+function clickHistory(id) {
+  const btns = (elements["j-history"] || {}).querySelectorAll("button[data-patch]") || [];
+  const b = btns.filter((x) => x.getAttribute("data-patch") === id)[0];
+  if (!b || typeof b.onclick !== "function") throw new Error("history button missing: " + id);
+  b.onclick();
+}
+function clickCand(src) {
+  const btns = (elements["j-report"] || {}).querySelectorAll("[data-cand-src]") || [];
+  const b = btns.filter((x) => x.getAttribute("data-cand-src") === src)[0];
+  if (!b || typeof b.onclick !== "function") throw new Error("cand filter missing: " + src);
+  b.onclick();
+}
+setTimeout(() => {
+  const p = [];
+  // ① 选择集：当前生效配置 chips（全局 vs 仅 BTC）+ 已有范围提示
+  const selH = sh();
+  ["当前生效配置", "全局", "仅 BTCUSDT", "exit 生效值", "min_rr", "target_source", "trail_start_r", "该根已有"].forEach((t) => {
+    if (selH.indexOf(t) === -1) p.push("selection missing: " + t);
+  });
+  // ② 报告：配置已变 → 不能写回；apply 按钮停用
+  const r1 = rh();
+  ["配置已变：当前配置 ≠ 评估时", "策略版本（评估时 oldver11 → 当前 curver22）", "不能直接写回",
+   "旧版报告" === "" ? "" : "候选排名", "显示全部 12 个", "test（仅 chosen）", "胜-负", "test total R（基线 → chosen）"].forEach((t) => {
+    if (t && r1.indexOf(t) === -1) p.push("mismatch report missing: " + t);
+  });
+  if (r1.indexOf('id="j-apply-btn"') !== -1) p.push("apply button must be hidden when config changed");
+  if (r1.indexOf("1.99") !== -1) p.push("candidate #12 should be hidden before show-all");
+  // ③ 候选：显示全部 → 第 12 个出现；来源筛选
+  const toggle = elements["cand-toggle"];
+  if (!toggle || typeof toggle.onclick !== "function") p.push("cand-toggle missing");
+  else {
+    toggle.onclick();
+    if (rh().indexOf("1.99") === -1) p.push("show-all did not reveal candidate #12");
+    if (rh().indexOf("收起（只看前 10）") === -1) p.push("show-all toggle label missing");
+    clickCand("llm_candidate");
+    if (rh().indexOf("1.99") === -1) p.push("source filter llm_candidate missing #12");
+    if (rh().indexOf("0.81") !== -1) p.push("source filter should hide grid candidates");
+    clickCand("all");
+    if (rh().indexOf("1.99") !== -1) p.push("back to all should collapse to top 10");
+  }
+  // ④ 切到「已写回后被手动修改」报告：drift 提示 + 已写回 + 下一步
+  clickHistory("r_drift");
+  const r2 = rh();
+  ["已写回后被手动修改", "当前配置 ≠ 写回记录", "已写回配置", "下一步：", "全量 计算（0 LLM）→ 审计"].forEach((t) => {
+    if (r2.indexOf(t) === -1) p.push("drift report missing: " + t);
+  });
+  // ⑤ 切到旧版报告：banner + 把「候选」写成 chosen（排名第 1 的候选）+ 基线成交
+  clickHistory("r_legacy");
+  const r3 = rh();
+  ["旧版报告", "无选择集/版本元数据", "chosen（排名第 1 的候选）train 成交 7 笔（基线 6 笔；门槛 ≥5）",
+   "test 成交 0 笔（基线 0 笔；门槛 ≥2）", "未改动任何配置"].forEach((t) => {
+    if (r3.indexOf(t) === -1) p.push("legacy report missing: " + t);
+  });
+  // ⑥ Backtest 预检框：「填入已有范围」按钮 → 填 From/To、取消全量、按范围预检
+  if (!elements["b-fill-existing"] || typeof elements["b-fill-existing"].onclick !== "function") p.push("b-fill-existing missing");
+  else {
+    elements["b-fill-existing"].onclick();
+    setTimeout(() => {
+      if (((elements["b-from"] || {}).value || "").indexOf("2026-12-14T01:00") !== 0) p.push("b-from not filled: " + (elements["b-from"] || {}).value);
+      if (((elements["b-to"] || {}).value || "").indexOf("2026-12-14T10:00") !== 0) p.push("b-to not filled: " + (elements["b-to"] || {}).value);
+      if (elements["b-all"].checked !== false) p.push("b-all should be unchecked by fill-existing");
+      if (!urls.some((u) => u.indexOf("/api/backtest/plan/BTCUSDT") !== -1 && u.indexOf("from=2026-12-14T01%3A00%3A00%2B00%3A00") !== -1)) {
+        p.push("fill-existing did not re-plan with existing range");
+      }
+      if (p.length) { console.error(p.join("; ")); process.exit(1); }
+      console.log("ok");
+    }, 80);
+  }
+}, 220);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_run_js_config_match_and_report_ux(tmp_path):
+    """UX round 2：当前配置/已有范围 chips；配置已变 → 停用 apply；写回后被手改提示；旧版报告 banner + chosen 措辞；
+    候选来源筛选/显示全部/test 列；Backtest「填入已有范围」一键填 From/To 并预检。"""
+    h = tmp_path / "config_gate_harness.js"
+    h.write_text(CONFIG_GATE_HARNESS, encoding="utf-8")
     proc = subprocess.run([NODE, str(h), str(APP_JS), str(RUN_JS)],
                           capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
@@ -1959,13 +2334,20 @@ def test_run_template_evolution_modes_and_css():
     assert 'value="5"' in html and 'type="number"' in html
     assert 'value="2"' in html
     assert "网格搜索（0 LLM）" in html
-    assert "🤖 LLM 复盘提议（1 次 LLM）" in html
+    assert "LLM 复盘提议（1 次 LLM）" in html
     assert "同时评估当前网格（对照）" in html
     assert 'id="j-llm-note"' in html and "display:none" in html
-    assert "▶ 运行进化（窗口）" in html and "⏹ Stop" in html
+    assert "运行进化（窗口）" in html and "Stop" in html
     assert "不再有默认网格" in html and "网格模式必填" in html
     assert "只出报告，不改配置" in html and "LLM 模式会调 1 次文本 LLM" in html
     assert "不重读 read" in html and "不给 test 结果" in html
+    # UX round 2: 无 emoji 图标（用 SVG）/ 术语帮助 / 全局 job bar / ARIA / UTC 标注
+    for ch in ("🤖", "▶", "⏹"):
+        assert ch not in html, "emoji icon left in run.html: " + ch
+    assert 'id="j-help"' in html and "怎么读报告" in html and "全局 vs symbol" in html
+    assert 'id="job-bar"' in html and 'role="tablist"' in html and 'aria-selected="true"' in html
+    assert 'aria-live="polite"' in html and "UTC ISO" in html
+    assert "btn-ico" in html and "svg" in html
     css = APP_CSS.read_text(encoding="utf-8")
     for t in [".bt-tabs", ".bt-tab", ".bt-tab.on", ".bt-source"]:
         assert t in css, "css missing: " + t

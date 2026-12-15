@@ -505,8 +505,19 @@
   }
 
   // ── load + auto refresh ──────────────────────────────────
+  var lastOkAt = null;
+  var loadFailed = false;
+  var retryTimer = null;
+
+  function scheduleRetry() {
+    if (retryTimer) return;
+    retryTimer = setTimeout(function () { retryTimer = null; if (loadFailed) load(); }, 3000);
+  }
+
   function load() {
     return getJSON("/api/logs?limit=1000&window=" + windowParam()).then(function (d) {
+      lastOkAt = new Date();
+      loadFailed = false;
       all = (d && d.logs) || [];
       summary = (d && d.summary) || {};
       live = (d && d.live) || {};
@@ -525,9 +536,18 @@
       }
       renderHealth();
       renderRows();
-    }).catch(function () {
+    }).catch(function (e) {
+      loadFailed = true;
       var el = document.getElementById("log-health");
-      if (el) el.innerHTML = '<div class="notice">加载日志失败（server 是否在运行？）</div>';
+      if (el) {
+        el.innerHTML = '<div class="notice">加载日志失败（服务可能正在重启；自动重试中…）' +
+          (lastOkAt ? " · 上次成功 " + lastOkAt.toLocaleTimeString() : "") +
+          ' · <span class="muted">' + esc(String(e && e.message || e)) + "</span>" +
+          ' <button class="btn sm" type="button" id="log-retry">立即重试</button></div>';
+        var b = document.getElementById("log-retry");
+        if (b) b.onclick = function () { if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; } load(); };
+      }
+      scheduleRetry();
     });
   }
 
@@ -573,4 +593,8 @@
     if (!auto || !auto.checked || document.hidden) return;
     load();
   }, 10000);
+  // 服务重连后自动补一次（即使自动刷新未勾选）
+  if (window.BSv2 && window.BSv2.onConn) {
+    window.BSv2.onConn(function (ok) { if (ok && loadFailed) load(); });
+  }
 })();

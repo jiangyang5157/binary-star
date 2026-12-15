@@ -234,9 +234,11 @@ def apply_overrides(symbol: str, strategy_name: str, chosen: dict, *,
         raise ValueError("候选与当前配置相同（无参数改动），无需写回")
     cur_cfg = (yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}) if cfg_path.exists() else {}
     written_strategy: Dict[str, dict] = {}
+    skipped_strategy: List[str] = []
     for k, v in strat_new.items():
         old = _iter_strategy_old(cur_cfg, k)
         if _same_value(old, v):
+            skipped_strategy.append(k)
             continue
         if not patch_config_value(cfg_path, k, v):
             raise ValueError(f"策略配置缺少参数 {k}（config/strategies/{strategy_name}/config.yaml），无法写回")
@@ -263,6 +265,8 @@ def apply_overrides(symbol: str, strategy_name: str, chosen: dict, *,
     return {
         "strategy": written_strategy,
         "exit": written_exit,
+        "skipped": {"strategy": skipped_strategy,
+                    "exit": list(exit_res.get("skipped") or [])},
         "files": files,
         "new_strategy_version": strategy_hash(strategy_name) if written_strategy else None,
         "new_exit_policy_hash": keys.exit_policy_hash(symbol) if written_exit else None,

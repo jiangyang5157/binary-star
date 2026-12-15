@@ -3,27 +3,29 @@
 
 {% block content %}
 
+<div id="job-bar" class="job-bar" role="status" aria-live="polite" hidden></div>
+
 <div class="section-head" id="backtest-sec">
   <h2>Backtest 窗口</h2>
-  <span class="hint">按区间批量跑：拉 raw → 计算 → 审计 → 进化；每步幂等、可续跑，已读过的 read 不重调 LLM</span>
+  <span class="hint">按区间批量跑：拉 raw → 计算 → 审计 → 进化；每步幂等、可续跑，已读过的 read 不重调 LLM · <span class="tz-note">时间显示为 NZ（Asia/Auckland）；From/To 输入 UTC ISO</span></span>
   <span class="spacer"></span>
   <span class="badge neutral" id="b-root">数据根 —</span>
 </div>
 <section class="card">
   <div class="filters">
-    <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="b-symbol"></select></div>
-    <div class="field tight"><span class="lbl">决策间隔</span>
+    <div class="field tight"><label class="lbl" for="b-symbol">Symbol</label><select class="input" id="b-symbol"></select></div>
+    <div class="field tight"><label class="lbl" for="b-step">决策间隔</label>
       <select class="input" id="b-step">
         <option value="1">15m（micro ×1）</option>
         <option value="2">30m（micro ×2）</option>
         <option value="4">1h（micro ×4）</option>
       </select></div>
-    <div class="field tight" style="min-width:96px"><span class="lbl">最近 N 天</span>
+    <div class="field tight" style="min-width:96px"><label class="lbl" for="b-days">最近 N 天</label>
       <input class="input" id="b-days" type="number" min="0.25" step="0.25" value="1"></div>
-    <div class="field tight"><span class="lbl">From（可选）</span>
-      <input class="input" id="b-from" placeholder="留空 = 最近 N 天"></div>
-    <div class="field tight"><span class="lbl">To（可选）</span>
-      <input class="input" id="b-to" placeholder="留空 = 最后一根已收盘"></div>
+    <div class="field tight"><label class="lbl" for="b-from">From（可选，UTC ISO）</label>
+      <input class="input" id="b-from" placeholder="UTC ISO；留空 = 最近 N 天" autocomplete="off"></div>
+    <div class="field tight"><label class="lbl" for="b-to">To（可选，UTC ISO）</label>
+      <input class="input" id="b-to" placeholder="UTC ISO；留空 = 最后一根已收盘" autocomplete="off"></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <label class="chk" style="height:30px"><input type="checkbox" id="b-all"> 全量（该根全部）</label></div>
     <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="b-strategies"></div></div>
@@ -35,9 +37,9 @@
     <button class="btn" id="b-raw" title="按预检给出的起点/终点补 raw（重叠自动跳过）">拉 raw</button>
     <button class="btn primary" id="b-run" title="计算 feature + read + decision（只有新 read 会调 LLM）">计算（read + decision）</button>
     <button class="btn" id="b-audit" title="审计窗口内已下单的 decision（不调 LLM，可补拉 forward 行情）">审计</button>
-    <button class="btn" id="b-evolve" title="用下方 Evolution 的当前模式与配置 + 本窗口范围运行；只出报告，不改配置；LLM 模式会调 1 次文本 LLM">▶ 运行进化（窗口）</button>
-    <button class="btn danger" id="b-stop" disabled title="停止当前 Backtest 窗口任务（拉 raw / 计算 / 从窗口启动的进化）；已完成的 ts 保留，再点只补缺">⏹ Stop</button>
-    <span class="bt-status" id="b-status"></span>
+    <button class="btn" id="b-evolve" title="用下方 Evolution 的当前模式与配置 + 本窗口范围运行；只出报告，不改配置；LLM 模式会调 1 次文本 LLM"><svg class="btn-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8 4.5 2.8z"/></svg>运行进化（窗口）</button>
+    <button class="btn danger" id="b-stop" disabled title="停止当前 Backtest 窗口任务（拉 raw / 计算 / 从窗口启动的进化）；已完成的 ts 保留，再点只补缺"><svg class="btn-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2"/></svg>Stop</button>
+    <span class="bt-status" id="b-status" role="status" aria-live="polite"></span>
   </div>
   <div id="b-output" class="raw" style="display:none"></div>
 </section>
@@ -48,14 +50,14 @@
 </div>
 <section class="card">
   <div class="filters">
-    <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="r-symbol"></select></div>
+    <div class="field tight"><label class="lbl" for="r-symbol">Symbol</label><select class="input" id="r-symbol"></select></div>
     <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="r-strategies"></div></div>
-    <div class="field tight grow"><span class="lbl">决策点 ts（留空 = 当前最后一根 15m）</span>
-      <input class="input" id="r-ts" placeholder="now 或 1797220800000 / 2026-12-14T04:00Z"></div>
+    <div class="field tight grow"><label class="lbl" for="r-ts">决策点 ts（留空 = 当前最后一根 15m；UTC ISO / ms）</label>
+      <input class="input" id="r-ts" placeholder="now 或 1797220800000 / 2026-12-14T04:00Z" autocomplete="off"></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <div class="row">
         <button class="btn" id="r-plan">预检</button>
-        <button class="btn primary" id="r-run">▶ 运行一次</button>
+        <button class="btn primary" id="r-run"><svg class="btn-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8 4.5 2.8z"/></svg>运行一次</button>
       </div></div>
   </div>
   <div id="r-plan-box"></div>
@@ -69,11 +71,11 @@
 </div>
 <section class="card">
   <div class="filters">
-    <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="a-symbol"></select></div>
+    <div class="field tight"><label class="lbl" for="a-symbol">Symbol</label><select class="input" id="a-symbol"></select></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <div class="row">
-        <button class="btn primary" id="a-run">▶ 运行 audit（全部）</button>
-        <button class="btn danger" id="a-stop" disabled>⏹ Stop</button>
+        <button class="btn primary" id="a-run"><svg class="btn-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8 4.5 2.8z"/></svg>运行 audit（全部）</button>
+        <button class="btn danger" id="a-stop" disabled><svg class="btn-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2"/></svg>Stop</button>
       </div></div>
   </div>
   <div id="a-cover"></div>
@@ -83,37 +85,53 @@
 
 <div class="section-head" id="evolution-sec">
   <h2>Evolution</h2>
-  <span class="hint">两种模式：网格搜索（0 LLM，需自己填网格——<b>无默认网格</b>）或 🤖 LLM 复盘提议（1 次文本 LLM，不重读 read；不用填网格）→ 样本内（train 70%）选优 → 样本外（test 30%）验证；只出报告、写回在报告里点「应用采纳」确认；候选只在内存评估、不落盘</span>
+  <span class="hint">两种模式：网格搜索（0 LLM，需自己填网格——<b>无默认网格</b>）或 LLM 复盘提议（1 次文本 LLM，不重读 read；不用填网格）→ 样本内（train 70%）选优 → 样本外（test 30%）验证；只出报告、写回在报告里点「应用采纳」确认；候选只在内存评估、不落盘</span>
 </div>
 <section class="card">
   <div class="filters">
-    <div class="field tight"><span class="lbl">Symbol</span><select class="input" id="j-symbol"></select></div>
-    <div class="field tight"><span class="lbl">Strategy</span>
+    <div class="field tight"><label class="lbl" for="j-symbol">Symbol</label><select class="input" id="j-symbol"></select></div>
+    <div class="field tight"><label class="lbl" for="j-strategy">Strategy</label>
       <select class="input" id="j-strategy">
         <option value="vp_trend">vp_trend</option>
         <option value="vp_range">vp_range</option>
       </select></div>
-    <div class="field tight"><span class="lbl">From（可选）</span>
-      <input class="input" id="j-from" placeholder="留空 = 全部（到最新）"></div>
-    <div class="field tight"><span class="lbl">To（可选）</span>
-      <input class="input" id="j-to" placeholder="ISO / ms；留空 = 最新"></div>
-    <div class="field tight" style="min-width:110px"><span class="lbl" title="train 候选最少成交笔数；不足则候选不可选（fitness = null）">高级 · min_fills</span>
+    <div class="field tight"><label class="lbl" for="j-from">From（可选，UTC ISO）</label>
+      <input class="input" id="j-from" placeholder="UTC ISO；留空 = 全部（到最新）" autocomplete="off"></div>
+    <div class="field tight"><label class="lbl" for="j-to">To（可选，UTC ISO）</label>
+      <input class="input" id="j-to" placeholder="UTC ISO / ms；留空 = 最新" autocomplete="off"></div>
+    <div class="field tight" style="min-width:110px"><label class="lbl" for="j-min-fills" title="train 候选最少成交笔数；不足则候选不可选（fitness = null）">高级 · min_fills</label>
       <input class="input" id="j-min-fills" type="number" min="1" step="1" value="5" title="train 候选最少成交笔数；不足则候选不可选（fitness = null）"></div>
-    <div class="field tight" style="min-width:120px"><span class="lbl" title="test（样本外）最少成交笔数；不足则结论偏弱">高级 · min_fills_test</span>
+    <div class="field tight" style="min-width:120px"><label class="lbl" for="j-min-fills-test" title="test（样本外）最少成交笔数；不足则结论偏弱">高级 · min_fills_test</label>
       <input class="input" id="j-min-fills-test" type="number" min="0" step="1" value="2" title="test（样本外）最少成交笔数；不足则结论偏弱"></div>
   </div>
   <div class="row wrap" style="margin-top:var(--sp-3);gap:10px">
-    <div class="bt-tabs" id="j-mode"><button type="button" class="bt-tab on" id="j-mode-grid">网格搜索（0 LLM）</button><button type="button" class="bt-tab" id="j-mode-llm">🤖 LLM 复盘提议（1 次 LLM）</button></div>
+    <div class="bt-tabs" id="j-mode" role="tablist" aria-label="进化模式"><button type="button" class="bt-tab on" id="j-mode-grid" role="tab" aria-selected="true" aria-controls="j-evo-panel">网格搜索（0 LLM）</button><button type="button" class="bt-tab" id="j-mode-llm" role="tab" aria-selected="false" aria-controls="j-evo-panel">LLM 复盘提议（1 次 LLM）</button></div>
     <span class="small muted">两种模式都只出报告、不改配置；采纳后写回在报告里确认</span>
   </div>
   <div id="j-llm-note" class="notice" style="display:none;border-color:rgba(74,143,224,.4);background:rgba(74,143,224,.06);color:var(--text-secondary)">
-    <div>🤖 LLM 复盘提议：把 <b>目标策略 / 仲裁 / 模拟 / exit 源码</b> + <b>参数域</b> + <b>当前配置（含 per-symbol exit 合并值）</b> + <b>train 区间逐笔 / 聚合</b> + <b>最近 patch 摘要</b> 交给 LLM；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；候选上限：LLM 网格 ≤60 + LLM 候选 ≤5。</div>
+    <div>LLM 复盘提议：把 <b>目标策略 / 仲裁 / 模拟 / exit 源码</b> + <b>参数域</b> + <b>当前配置（含 per-symbol exit 合并值）</b> + <b>train 区间逐笔 / 聚合</b> + <b>最近 patch 摘要</b> 交给 LLM；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；候选上限：LLM 网格 ≤60 + LLM 候选 ≤5。</div>
     <div class="row wrap" style="margin-top:6px;gap:8px">
       <label class="chk"><input type="checkbox" id="j-include-grid"> 同时评估当前网格（对照）</label>
       <span class="small muted">不勾选时下方网格编辑器不参与本次评估；勾选后会把当前网格一起本地评估作对照。</span>
     </div>
   </div>
   <div id="j-selection" class="bt-meta"></div>
+  <div id="j-evo-panel">
+  <details class="glossary" id="j-help">
+    <summary>怎么读报告 · 术语（点开）</summary>
+    <dl>
+      <dt>选择集</dt><dd>范围内每个 ts 的最新 decision 中，属于<b>当前版本</b>（策略/read/distill/decision 版本）的条目；旧版本会被过滤成「旧版本跳过」，不参与评估。</dd>
+      <dt>旧版本跳过</dt><dd>配置/代码变了之后，旧 decision 不再是当前版本 → 不参与进化。刷新方式：<b>刷新已有范围</b>（只重算已有 decisions，read 复用，0 LLM；推荐）或 Backtest 窗口勾全量（可能含从未读过的 ts → 看预检的 read 新建次数）。</dd>
+      <dt>train / test</dt><dd>选择集按时间顺序 70/30 切分：train 用来排序候选，test（最近 30%）只用来验收最终 chosen（不参与选优）。</dd>
+      <dt>门槛 min_fills / min_fills_test</dt><dd>train 成交少于 min_fills 的候选不可选（fitness = 空，显示「样本不足」）；chosen 的 test 成交少于 min_fills_test 时无法证明样本外有效（结论偏弱，样本偏少）。</dd>
+      <dt>候选 / chosen</dt><dd>候选 = 一次运行里枚举/LLM 提议的全部参数组合（只在内存评估）；chosen = 其中 train 最优、送去 test 验收的那个（报告里高亮）。</dd>
+      <dt>基线</dt><dd>当前生效配置在同一选择集上的表现（train/test 同口径）；候选要赢过基线（test total R > 基线 + margin）才会 ACCEPTED。</dd>
+      <dt>ACCEPTED / REJECTED / 样本脆弱</dt><dd>ACCEPTED = chosen 在 test 上赢过基线；REJECTED = 没赢或样本不足；「样本脆弱」= 成交笔数少（train&lt;10 / test&lt;5），结论仅供参考，建议攒样本再验证。</dd>
+      <dt>全局 vs symbol</dt><dd>策略参数（min_rr、structural_buffer_atr、target_source…）是<b>全局</b>：改了一个策略，所有使用它的 symbol 都变；exit 参数（breakeven_r、trail_*）是<b>按 symbol</b> 覆盖（config/symbols/&lt;SYMBOL&gt;.yaml）。写入时看确认框 / 报告里的作用域标签。</dd>
+      <dt>0 LLM 口径</dt><dd>只有 read 会调 LLM；decision/audit 是本地计算。配置改了只重算 decision/audit（read 复用，0 LLM）；只有「新建 read」才算 LLM 次数。</dd>
+      <dt>写回之后</dt><dd>先刷新（策略变 → 计算+审计；只 exit 变 → 审计）→ 确认选择集「旧版本跳过 0」→ 用新数据/新样本再进化；别在同一小样本上立刻反复进化（多重检验）。</dd>
+    </dl>
+  </details>
   <div class="bt-grid-2">
     <div>
       <div class="bt-grid-head">策略参数网格 <span class="hint">网格模式必填（至少一个参数，或只填 Exit 网格；<b>不再有默认网格</b>）；每行：参数名 + 逗号分隔取值；候选数 = 各行取值数的乘积</span></div>
@@ -128,9 +146,10 @@
   </div>
   <div id="j-estimate" class="small muted" style="margin-top:var(--sp-2)"></div>
   <div class="bt-actions">
-    <button class="btn primary" id="j-run">▶ 运行 evolution</button>
-    <button class="btn danger" id="j-stop" disabled>⏹ Stop</button>
-    <span class="bt-status" id="j-status"></span>
+    <button class="btn primary" id="j-run">运行 evolution</button>
+    <button class="btn danger" id="j-stop" disabled><svg class="btn-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2"/></svg>Stop</button>
+    <span class="bt-status" id="j-status" role="status" aria-live="polite"></span>
+  </div>
   </div>
   <div id="j-output" class="raw" style="display:none"></div>
   <div id="j-report"></div>

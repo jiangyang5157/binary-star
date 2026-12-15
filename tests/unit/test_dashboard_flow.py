@@ -308,6 +308,26 @@ def test_patches_history(mock_root, rows):
     assert d["thresholds"] == {"min_fills": 5, "min_fills_test": 2, "margin": 1.0}
     assert d["grid_limits"]["max_candidates"] == 60
     assert "default_grid" not in d   # 不再有默认网格（网格必须自己填）
+    # 「刷新已有范围」：已有 decisions 的范围（区别于 raw 支持的全量）
+    assert sel["existing_range"] == {"count": 10, "from_ts": 1797210000000, "to_ts": 1797242400000,
+                                     "from": "2026-12-14T01:00:00+00:00", "to": "2026-12-14T10:00:00+00:00",
+                                     "span_days": 0.38}
+    # 当前生效配置（策略 global + 该 symbol exit 生效/覆盖）+ 影响 symbol
+    cc = d["current_config"]
+    assert cc["strategy"] == "vp_trend" and cc["scope"] == {"strategy": "global", "exit": "symbol:XAUTUSDT"}
+    assert cc["params"]["min_rr"] == 1.0 and "min_rr" in cc["param_docs"] and cc["param_docs"]["min_rr"]
+    assert cc["exit"]["effective"]["breakeven_r"] == 1.5 and cc["exit"]["effective"]["trail_distance_r"] == 3.0
+    assert cc["exit"]["effective"]["trail_start_r"] == 1.0 and "breakeven_r" in cc["exit"]["overrides"]
+    assert cc["exit"]["exit_policy_hash"] == sel["exit_policy_hash"]
+    assert d["affected_symbols"] == ["BTCUSDT", "XAUTUSDT"]
+    # 报告评估时的版本/exit hash vs 当前配置：mock 报告用当前版本生成 → ok=True；未写回 → applied_drift=None
+    cm = d["patches"][0]["config_match"]
+    assert cm["ok"] is True and cm["strategy_match"] is True and cm["exit_match"] is True
+    assert cm["recorded_strategy_version"] == cc["strategy_version"]
+    assert cm["recorded_exit_hash"] == sel["exit_policy_hash"] and cm["applied_drift"] is None
+    # 按 strategy 查询当前配置（UI 的 j-strategy 变化时用）
+    d2 = c.get("/api/patches/XAUTUSDT?strategy=vp_range").json()
+    assert d2["current_config"]["strategy"] == "vp_range" and d2["current_config"]["params"].get("min_rr") is not None
     assert [p["run_id"] for p in d["patches"]] == ["20261215_120000", "20261214_180000"]
     assert d["patches"][0]["accepted"] is True and d["patches"][1]["accepted"] is False
     assert c.get("/api/patches/NOPE").status_code == 404
@@ -481,6 +501,9 @@ def test_backtest_plan_preview(mock_root, monkeypatch):
     assert p["counts"] == {"feature_new": 26, "read_new": 26, "read_reuse": 10,
                            "decision_new": 26, "decision_reuse": 10}
     assert p["existing"] == {"decisions": 10, "orders": 8, "audits": 6}
+    assert p["existing_range"] == {"count": 10, "from_ts": 1797210000000, "to_ts": 1797242400000,
+                                   "from": "2026-12-14T01:00:00+00:00", "to": "2026-12-14T10:00:00+00:00",
+                                   "span_days": 0.38}
     assert p["history"]["micro_bars"] == 429 and p["history"]["macro_bars"] == 371
     assert p["preflight"]["ok"] is True
     assert p["estimate"]["llm_calls"] == 26 and p["estimate"]["avg_seconds"] > 0

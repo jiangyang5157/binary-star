@@ -497,6 +497,18 @@ def test_patch_llm_stale_filtered_before_llm(mock_root):
 
 # ── 写回（策略 config 全局 + per-symbol exit）──────────────────────────
 
+def _cur_vp_trend():
+    """当前 vp_trend config（测试不硬编码会被「应用采纳」改掉的值）。"""
+    import yaml
+
+    return yaml.safe_load((ROOT / "config" / "strategies" / "vp_trend" / "config.yaml").read_text(encoding="utf-8")) or {}
+
+
+def _other(cur, value, alt):
+    """返回一个与当前值不同的目标值（用于写回测试；配置可能已被真实 apply 改过）。"""
+    return alt if cur == value else value
+
+
 def _craft_report(symbol, run_id, *, strategy=None, exit_policy=None, accepted=True,
                   strategy_hash_override=None, exit_hash_override=None):
     cur = query.current_versions()
@@ -529,32 +541,38 @@ def test_apply_report_strategy_and_exit(mock_root, tmp_project):
 
     old_strat_hash = strategy_hash("vp_trend")
     old_exit_hash = keys.exit_policy_hash("XAUTUSDT")
+    cur = _cur_vp_trend()
+    cur_buf = cur["structural_buffer_atr"]
+    new_buf = _other(cur_buf, 1.25, 0.75)
 
     # 只有策略参数：写 config/strategies/vp_trend/config.yaml（全局），保留注释
-    _craft_report("XAUTUSDT", "ap1", strategy={"structural_buffer_atr": 1.25})
+    _craft_report("XAUTUSDT", "ap1", strategy={"structural_buffer_atr": new_buf})
     applied = patch_stage.apply_patch_report("XAUTUSDT", "ap1", root=tmp_project)
-    assert applied["strategy"] == {"structural_buffer_atr": {"old": 0.75, "new": 1.25}}
+    assert applied["strategy"] == {"structural_buffer_atr": {"old": cur_buf, "new": new_buf}}
     assert applied["exit"] == {} and applied["files"] == ["config/strategies/vp_trend/config.yaml"]
+    assert applied["skipped"] == {"strategy": [], "exit": []}
     assert applied["new_strategy_version"] != old_strat_hash
     assert applied["new_exit_policy_hash"] is None
     assert applied["scope"] == {"strategy": "global", "exit": "symbol:XAUTUSDT"}
     text = (tmp_project / "config" / "strategies" / "vp_trend" / "config.yaml").read_text(encoding="utf-8")
-    assert "structural_buffer_atr: 1.25" in text and "# 止损放在结构位外侧多少个 ATR" in text
+    assert f"structural_buffer_atr: {new_buf}" in text and "# 止损放在结构位外侧多少个 ATR" in text
     cfg = yaml.safe_load(text)
-    assert cfg["structural_buffer_atr"] == 1.25 and cfg["min_rr"] == 1.2
+    assert cfg["structural_buffer_atr"] == new_buf and cfg["min_rr"] == cur["min_rr"]
     saved = artifacts.load_patch("XAUTUSDT", "ap1")
-    assert saved["applied"]["strategy"]["structural_buffer_atr"]["old"] == 0.75
+    assert saved["applied"]["strategy"]["structural_buffer_atr"]["old"] == cur_buf
     # 重复 apply 被拒
     with pytest.raises(ValueError) as ei:
         patch_stage.apply_patch_report("XAUTUSDT", "ap1", root=tmp_project)
     assert "已写回" in str(ei.value)
 
     # 策略 + exit：exit 只写 config/symbols/XAUTUSDT.yaml（per-symbol），保留注释与其它键
+    cur_ts = _cur_vp_trend().get("target_source") or "macro"
+    new_ts = "micro" if cur_ts != "micro" else "macro"
     _craft_report("XAUTUSDT", "ap2",
-                  strategy={"target_source": "micro"},
+                  strategy={"target_source": new_ts},
                   exit_policy={"trail_distance_r": 2.0, "trail_start_r": 1.5})
     applied2 = patch_stage.apply_patch_report("XAUTUSDT", "ap2", root=tmp_project)
-    assert applied2["strategy"] == {"target_source": {"old": "macro", "new": "micro"}}
+    assert applied2["strategy"] == {"target_source": {"old": cur_ts, "new": new_ts}}
     assert applied2["exit"]["trail_distance_r"] == {"old": 3.0, "new": 2.0, "scope": "symbol:XAUTUSDT"}
     assert applied2["exit"]["trail_start_r"] == {"old": 1.0, "new": 1.5, "scope": "symbol:XAUTUSDT"}
     assert set(applied2["files"]) == {"config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml"}
@@ -601,8 +619,9 @@ def test_apply_report_guards(mock_root, tmp_project):
         patch_stage.apply_patch_report("XAUTUSDT", "ch2", root=tmp_project)
     assert "exit policy hash 不一致" in str(ei.value)
 
-    # 候选与当前配置相同 → 无需写回
-    _craft_report("XAUTUSDT", "noop1", strategy={"structural_buffer_atr": 0.75})
+    # 候选与当前配置相同 → 无需写回（用当前值，避免硬编码被真实 apply 改过）
+    cur = _cur_vp_trend()
+    _craft_report("XAUTUSDT", "noop1", strategy={"structural_buffer_atr": cur["structural_buffer_atr"]})
     with pytest.raises(ValueError) as ei:
         patch_stage.apply_patch_report("XAUTUSDT", "noop1", root=tmp_project)
     assert "无需写回" in str(ei.value)
@@ -617,22 +636,41 @@ def test_apply_report_guards(mock_root, tmp_project):
 
 def test_apply_endpoint(mock_root, tmp_project):
     c = TestClient(app)
-    _craft_report("XAUTUSDT", "ep1", strategy={"structural_buffer_atr": 1.25},
+    cur = _cur_vp_trend()
+    cur_buf = cur["structural_buffer_atr"]
+    new_buf = _other(cur_buf, 1.25, 0.75)
+    # 故意带上一个「等于当前生效值」的键 → 应记入 skipped（不写）；report 的 config_match 在写回前为 ok
+    _craft_report("XAUTUSDT", "ep1",
+                  strategy={"structural_buffer_atr": new_buf, "min_rr": cur["min_rr"]},
                   exit_policy={"trail_distance_r": 2.0})
+    pre = c.get("/api/patches/XAUTUSDT").json()
+    rep_pre = next(p for p in pre["patches"] if p["run_id"] == "ep1")
+    assert rep_pre["config_match"]["ok"] is True
     r = c.post("/api/patches/XAUTUSDT/ep1/apply")
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["ok"] is True and body["run_id"] == "ep1"
-    assert body["applied"]["strategy"]["structural_buffer_atr"] == {"old": 0.75, "new": 1.25}
-    assert body["applied"]["exit"]["trail_distance_r"]["new"] == 2.0
-    # 报告回填 applied；重复应用 → 409
+    applied = body["applied"]
+    assert applied["strategy"]["structural_buffer_atr"] == {"old": cur_buf, "new": new_buf}
+    assert applied["skipped"]["strategy"] == ["min_rr"]
+    assert applied["exit"]["trail_distance_r"]["new"] == 2.0
+    # 写回后建议步骤：策略是全局 → 本 symbol 全量刷新；另一个 symbol 刷新已有范围（避免误花 LLM）
+    assert applied["affected_symbols"] == ["BTCUSDT", "XAUTUSDT"]
+    steps = {s["symbol"]: s for s in applied["next_steps"]}
+    assert steps["XAUTUSDT"]["action"] == "refresh_full"
+    assert steps["BTCUSDT"]["action"] == "refresh_existing"
+    assert steps["BTCUSDT"]["count"] == 6 and steps["BTCUSDT"]["from"] and steps["BTCUSDT"]["to"]
+    assert applied["existing_range"]["count"] == 10
+    # 报告回填 applied（含 next_steps / skipped）；写回后 config_match 变 False（配置已变），且未漂移
     saved = c.get("/api/patches/XAUTUSDT").json()["patches"]
     rep = next(p for p in saved if p["run_id"] == "ep1")
     assert rep["applied"]["apply_mode"] == "ui"
+    assert rep["applied"]["next_steps"] == applied["next_steps"]
+    assert rep["config_match"]["ok"] is False and rep["config_match"]["applied_drift"] is False
     r2 = c.post("/api/patches/XAUTUSDT/ep1/apply")
     assert r2.status_code == 409 and "已写回" in r2.json()["detail"]
     # rejected → 409；不存在 → 404
-    _craft_report("XAUTUSDT", "ep2", strategy={"structural_buffer_atr": 1.25}, accepted=False)
+    _craft_report("XAUTUSDT", "ep2", strategy={"structural_buffer_atr": 0.5}, accepted=False)
     r3 = c.post("/api/patches/XAUTUSDT/ep2/apply")
     assert r3.status_code == 409 and "REJECTED" in r3.json()["detail"]
     assert c.post("/api/patches/XAUTUSDT/nope/apply").status_code == 404

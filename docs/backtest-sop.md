@@ -54,15 +54,15 @@ BINARY_STAR_DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
 3. 点 **拉 raw**：按预检给的起点/终点补 history（`--from` = 窗口起点 − 14 天 − 1h，`--to` = 窗口末）；
    重叠自动跳过（`fetched=0` 也正常）。
 4. 点 **计算（read + decision）**：唯一花钱的一步；进度 `[i/N]`、输出实时可见（状态栏显示最新 `[i/N]` 进度行，
-   `⏹ Stop` 可停；刷新/重开页面会自动续上进度）。中断/失败/Stop 后**再点一次只补缺**（已写入的 read/decision 全复用）。
+   `Stop` 可停；刷新/重开页面会自动续上进度）。中断/失败/Stop 后**再点一次只补缺**（已写入的 read/decision 全复用）。
    ⚠ 跑的时候别改 `.py`（含 `tests/` 以外的源码）——dashboard 默认 `reload=True`，`.py` 变更会自动重启服务并终止在跑任务；
    改 `.js/.html/.md` 不会。想彻底避免：用 `--no-reload` 启动（见 §1）。
 5. 点 **审计**：窗口内已下单的 decision → 未来行情模拟；只写确定结果（tp/sl/no_fill）；open/pending 不落盘。
    Audit 区同步显示覆盖（decisions/orders/resolved/可定未审计/未定）。
-6. 点 **▶ 运行进化（窗口）**：把窗口 ts 填进 Evolution 的 From/To，并按下方 Evolution 的**当前模式与配置**运行
+6. 点 **运行进化（窗口）**：把窗口 ts 填进 Evolution 的 From/To，并按下方 Evolution 的**当前模式与配置**运行
    （网格搜索 = 0 LLM；LLM 复盘提议 = 1 次文本 LLM）；**只出报告、不改配置**。报告在下方：结论 + 来源 + 基线 vs 候选
    （train/test）+ 候选排名 + 下一步；若 `ACCEPTED` 且你要采纳 → 点报告里的 **「应用采纳（写回配置）」**（读完再决定）。
-   想先改网格/策略：直接在 Evolution 区改，再点那里的 `▶ 运行 evolution`（用它自己的 From/To，可任意范围）。
+   想先改网格/策略：直接在 Evolution 区改，再点那里的 `运行 evolution`（用它自己的 From/To，可任意范围）。
 
 **实测（2026-12-15，1 天 × 30m × 2 symbol，XAUT+BTC）**：
 
@@ -106,16 +106,20 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
 2. **拉 raw**：只补缺的 bar（重叠跳过）。
 3. **计算**：只对新增 ts 调 read（LLM）；已读过的 0 成本。
 4. **审计**：只对新增/未定的 order 落新 audit。
-5. **统一刷新**（进化的前置，**0 LLM**）：把范围设为 **全量**（勾「全量」）→ 预检 → 计算（应显示 `read 新建 0`，
-   只新建/复用 decision）→ 审计。这样 `latest_decisions` 全是当前版本（策略/exit 改了之后必须做）。
-   Evolution 的选择集只收**当前版本** decision；旧版本会显示 `旧版本跳过 N` 并提示「去全量刷新」。
+5. **统一刷新**（进化的前置；策略/exit 改了之后必须做）：已有 decision/audit 会变成旧版本 → 刷新成当前版本：
+   - **推荐：刷新已有范围**（只重算已有 decisions；read 复用，**0 LLM**）：Backtest 窗口「该根已有」旁点 **`填入已有范围`**
+     （或 Evolution 黄条 **`刷新已有（N 个，0 LLM）`**）→ 预检应显示 `read 新建 0` → 计算 → 审计。
+   - 想补历史/新 ts 再勾 **全量**：全量 = raw 能支持的全部 ts，**可能包含从未读过的 ts** → 预检里的 `read 新建 N 次` 就是
+     LLM 次数（如 XAUT 全量含 ~50 个未读 ts ≈ 7.4 分钟；BTC 全量只比已有多 2 个新 ts ≈ 0.3 分钟）。看预检再决定。
+   - Evolution 选择集只收**当前版本** decision；旧版本会显示 `旧版本跳过 N` 并给「刷新已有」按钮。
 6. **运行进化**：窗口按钮会带入窗口范围；建议直接用**全量**（`From`/`To` 留空 = 到最新；
-   或填累积区间）→ 可用**网格搜索**（0 LLM）或 **🤖 LLM 复盘提议**（1 次文本 LLM，读 train-only 证据 → 给诊断 +
+   或填累积区间）→ 可用**网格搜索**（0 LLM）或 **LLM 复盘提议**（1 次文本 LLM，读 train-only 证据 → 给诊断 +
    网格 → 本地核对；默认不对手填网格对照，可勾选）；候选按 chrono 70/30 切 train/test（test = 最近 30%）。
    报告是**建议**；`ACCEPTED` 且确定采纳 → 在报告里点「应用采纳（写回配置）」。
 
 > 每次补完 / 采纳后都重复 5–6：这正是「持续自进化」的闭环：
-> **补数据 → 统一刷新（0 LLM）→ 进化 → 若采纳 → 再统一刷新（0 LLM）→ 下一轮**。
+> **补数据 → 刷新（已有范围 0 LLM；补新 ts 才看全量/LLM）→ 进化 → 若采纳 → 按报告下一步刷新 → 下一轮**。
+> 写回后报告会按影响面给「下一步」：当前 symbol 全量 计算+审计；其它受影响 symbol **刷新已有范围**（避免误花 LLM）；只 exit 变 → 只审计。
 
 ## 4. 进化（Evolution）要点
 
@@ -123,7 +127,7 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
 
 **两种模式**（同一个确定性评估器；0 重读 read）：
 - **网格搜索**（`mode=grid`，0 LLM）：**你自己填**策略/exit 网格（**无默认网格**：网格编辑器初始为空，至少填一个参数；空网格运行会被校验拦下）→ 枚举候选 → train 选优 → test 验收。
-- **🤖 LLM 复盘提议**（`mode=llm`，`patch --llm-propose`，**1 次文本 LLM**）：把
+- **LLM 复盘提议**（`mode=llm`，`patch --llm-propose`，**1 次文本 LLM**）：把
   `目标策略/仲裁/模拟/exit 源码 + 参数域 + 当前配置（含 per-symbol exit 合并值与来源）+ train 区间逐笔/聚合 + 最近 patch 摘要`
   交给 LLM（**不给 test 结果**）→ 它输出 `diagnosis + grid/exit_grid + grid_notes（+ 可选 candidates）` → 白名单/域/规模校验 →
   交同一个评估器。LLM 只出假设，**不参与判定、不直接写 config**。`grid` 为空（"样本不足/不建议调参"）不算失败：报告保留诊断、
@@ -134,7 +138,7 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
 
 **selection 与版本**（同 `GET /api/patches` 预览）：
 - 范围内每 ts 最新 decision；**只收当前版本**（策略版本、read 的 model/prompt/visual/read_version、distill、decision_version）+
-  窗口/产物可用；否则 `旧版本跳过 N` / `窗口不足跳过 N`（报告与预览都计数）；全被跳过 → 报错提示先「全量刷新」。
+  窗口/产物可用；否则 `旧版本跳过 N` / `窗口不足跳过 N`（报告与预览都计数）；全被跳过 → 报错提示先「刷新已有范围/全量」。
 - 先过滤后按时间序 **70/30** 切 train/test；test 只验收、不给 LLM。
 - 同一 symbol、同一目标策略；exit 必须是**当前 exit policy** 的 audit（key 强制；缺的按当前 exit 现算）；
   exit 是 per-symbol 生效（`execution.yaml` 全局默认 ⊕ `config/symbols/<SYM>.yaml` 覆盖，deep merge）。
@@ -165,7 +169,7 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
 |---|---|---|
 | `<SYM>/history/`（15m/1h/derived） | **必搬** | 合并后只补缺 ts；重叠按 first-write-wins |
 | `<SYM>/read/` | 有条件下省 LLM | 仅当 feature_key + model/prompt/visual/read_version 相同（同 key）→ 拷贝即复用 |
-| `feature/ decision/ audit/` | 可选 | 有 key 的产物；搬来后仍是旧版本视图，需「统一刷新」 |
+| `feature/ decision/ audit/` | 可选 | 有 key 的产物；搬来后仍是旧版本视图，需「刷新已有范围」（或全量） |
 | `<SYM>/patch/` | 可选 | 进化历史记录（含 LLM 模式报告） |
 | `<SYM>/advice/` | 可选 | LLM 提议的原始 prompt/响应（复盘用；不参与评估） |
 | `live/` | **不要搬** | 实盘 loop 状态 / 实盘 trades，不属于回测 |
@@ -194,15 +198,21 @@ cp -n data/XAUTUSDT/read/*.json backtest/XAUTUSDT/read/
 - **缺 `DEEPSEEK_API_KEY`**：预检直接报错，不会启动；`.env` 或环境变量里补上。
 - **批量跑失败**：凭据/认证类错误会 fast-fail（只记 1 条 error、剩余 ts 不再试）；网络/单点错误只跳过该 ts，
   再点一次「计算」只补缺。
-- **计算跑到一半想停 / 页面刷新 / 服务重启了**：点 `⏹ Stop`（Backtest 窗口动作条）→ 状态变「已停止（已完成的保留；再点继续只补缺）」；
+- **计算跑到一半想停 / 页面刷新 / 服务重启了**：点 `Stop`（Backtest 窗口动作条）→ 状态变「已停止（已完成的保留；再点继续只补缺）」；
   刷新页面会自动续上正在跑的「拉 raw/计算」进度。**若服务被自动重载或重启**：在跑的 job 会被终止，但已写盘的
   read/decision 保留 → 重新预检应显示「复用 N · 新建剩余」→ 再点「计算」只补缺（不会重复调已完成的 LLM）。
 - **改采样率**：`manifest.default_grid_step`（backtest 根 = 2 → 30m）。已有决策的根改步长会在预检里警告
   （会混入不同采样率）；建议换采样率就新建一个数据根（如 `backtest_15m/`）。
 - **`data/` 与 `backtest/`**：两个 dashboard 各连各的根；`data/` 的 live loop 照常；回测不碰 live 状态。
-- **网格模式提示「网格为空」/ 运行按钮灰**：现在**没有默认网格**——在「策略参数网格 / Exit 网格」里至少加一行（如 `structural_buffer_atr → 0.75, 1.5, 2.5`），或改用 `🤖 LLM 复盘提议`（不需要填网格）；勾了「同时评估当前网格（对照）」也必须先填网格。
-- **进化显示「旧版本跳过 N」**：策略/read/distill/decision 版本更新后还没全量重跑 → 点「去全量刷新」（全量 计算 + 审计，0 LLM；
-  若预检显示 read 新建 > 0 说明 read 也旧了，会调 LLM，先看预估）。
+- **网格模式提示「网格为空」/ 运行按钮灰**：现在**没有默认网格**——在「策略参数网格 / Exit 网格」里至少加一行（如 `structural_buffer_atr → 0.75, 1.5, 2.5`），或改用 `LLM 复盘提议`（不需要填网格）；勾了「同时评估当前网格（对照）」也必须先填网格。
+- **进化显示「旧版本跳过 N」**：策略/read/distill/decision 版本更新后还没刷新 → 点黄条 **`刷新已有（N 个，0 LLM）`**（自动填 From/To=已有范围、不勾全量、预检；read 复用，通常 `read 新建 0`）→ 计算 → 审计。
+  想补历史再勾全量（全量可能含未读 ts → 看预检的 `read 新建` 次数）。**不要再把「全量」当成「一定 0 LLM」**：只有 read 已有的范围才是 0 LLM。
+- **报告提示「配置已变：当前配置 ≠ 评估时」/「应用采纳」不见了**：评估之后策略参数或 exit 被改过（手动改 / 另一份报告写回）→ 该报告不能再写回；
+  重新跑一次进化。旧报告仍可查看（历史里「查看」）。若显示「已写回后被手动修改」= 写回之后又手改了配置，报告仅作参考。
+- **报告提示「已写回后被手动修改」**：`applied.new_strategy_version` / `new_exit_policy_hash` 与当前配置不一致（如写回后又手改了 `min_rr`）→ 当前跑的是
+  手改后的配置；刷新数据后以当前配置为基线重新进化即可。
+- **报告出现「旧版报告：无选择集/版本元数据」**：那是旧格式报告（如 1 天样本时期），样本提示按当时样本计算（如 `chosen train 7 / test 0`）；不要拿它和当前选择集对比。
+- **「应用采纳」确认框里的「将跳过」「作用域」「影响 symbol」**：策略参数=全局（列出会受影响的 symbol）；exit=仅当前 symbol；等于当前生效值的键不会写入（跳过）。
 - **进化结果一直是 `REJECTED`**：先看 `选择`（样本量/旧版本跳过）与「样本脆弱」提示；再看是否 train 最优=基线（网格里没有更好）
   或 train 好 test 差（过拟合）。1 天样本属正常；攒样本、扩 From/To、放宽网格或换策略再试。
 - **LLM 提议一直失败/被拒**：看报告 `被拒提议` 与 `advice/<run_id>.json`（原始响应/校验）；常见：未知参数名、值超域、
