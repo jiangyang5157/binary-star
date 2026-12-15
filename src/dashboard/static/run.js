@@ -337,7 +337,7 @@
       (p.fetch && !w.all
         ? '<div class="kv"><span>拉 raw 范围</span><b>' + esc(fmtTime(p.fetch.from)) + " → " + esc(fmtTime(p.fetch.to)) +
           (h.covers ? ' <span class="badge bull">已覆盖</span>' : ' <span class="badge warn">点「拉 raw」按此补</span>') +
-          ' <span class="muted">（按当前 From/To 预检算出；改 From/To 后先预检，或直接点「拉 raw」会自动先预检）</span></b></div>'
+          ' <span class="muted">（按当前 From/To 算出；改完直接点「拉 raw」会自动先预检）</span></b></div>'
         : "") +
       '<div class="kv"><span>feature / decision</span><b>feature 新建 ' + esc(c.feature_new) + " · 复用 " + esc(Math.max(0, n - (c.feature_new || 0))) +
         " · decision 新建 " + esc(c.decision_new) + " · 复用 " + esc(c.decision_reuse) + "</b></div>" +
@@ -739,11 +739,11 @@
     var sym = runParams().sym;
     var box = $("r-recent");
     if (!box || !sym) return;
-    getJSON("/api/history/" + encodeURIComponent(sym) + "?limit=5").then(function (d) {
+    getJSON("/api/history/" + encodeURIComponent(sym) + "?limit=3").then(function (d) {
       var rows = d.runs || [];
       if (!rows.length) { box.innerHTML = ""; return; }
       box.innerHTML = '<div class="divider"></div>' +
-        '<div class="small muted" style="margin-bottom:4px">最近决策（点「填回」把这个 ts 放进上面的输入框，再预检/运行）</div>' +
+        '<div class="small muted" style="margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;align-items:center"><span>最近决策（点「填回」填进上面的 ts 并预检）</span><a class="small" href="/decisions?symbol=' + encodeURIComponent(sym) + '">全部决策 →</a></div>' +
         '<table class="table"><thead><tr><th>Time</th><th>Result</th><th>Strategy / Direction</th>' +
         '<th class="num">RR</th><th></th></tr></thead><tbody>' +
         rows.map(function (r) {
@@ -791,7 +791,7 @@
     var running = !!st.running;
     var status = running ? badge("运行中…", "warn")
       : (st.pending > 0 ? badge("待审计 " + st.pending, "warn") : badge("audit 已最新", "bull"));
-    var sub = running ? "" : (st.pending > 0 ? "点「运行 audit（全部）」补齐 " + st.pending + " 条可定未审计" : "所有能定的结果都已落 audit");
+    var sub = running ? "" : (st.pending > 0 ? "点「运行 audit（全部）」补齐 " + st.pending + " 条" : "全部可定结果已落 audit");
     var html = '<div class="aud-status">' + status +
       (sub ? '<span class="small muted">' + esc(sub) + "</span>" : "") +
       '<span class="spacer"></span>' +
@@ -801,8 +801,8 @@
     html += '<div class="bt-stats cols-4" style="margin-top:var(--sp-2)">' +
       tile("已下单", st.orders, "decisions " + esc(st.decisions) + " · HOLD " + esc(st.hold)) +
       tile("已出结果", st.resolved, "tp " + esc(k.tp || 0) + " · sl " + esc(k.sl || 0) + " · no_fill " + esc(k.no_fill || 0)) +
-      tile("未定", st.open, "open / pending（等后续行情）") +
-      tile("待审计", st.pending, st.pending ? "可定未审计：本地数据够、但还没 audit" : "没有可定未审计") +
+      tile("未定", st.open, "open/pending（等后续行情）") +
+      tile("待审计", st.pending, st.pending ? "本地数据够但还没 audit" : "没有可定未审计") +
       "</div>";
     box.innerHTML = html;
   }
@@ -853,7 +853,7 @@
     box.innerHTML = '<div class="bt-subhead"><h3>最近审计</h3><span class="hint" title="摘要计数只统计下面这批（最近 ' + aRecentList.length +
       ' 条）；全部统计见上方覆盖 tiles；点「查看」进决策详情">' + summary + "</span>" +
       '<span class="spacer"></span><button type="button" class="btn sm" id="a-recent-toggle">' +
-      (aRecentOpen ? "收起最近审计" : "展开最近审计（" + aRecentList.length + " 条）") + "</button></div>" +
+      (aRecentOpen ? "收起最近审计" : "展开最近审计") + "</button></div>" +
       '<div id="a-recent-body"' + (aRecentOpen ? "" : ' style="display:none"') + ">" +
       '<div class="bt-tablewrap"><table class="table"><thead><tr><th>Time</th><th>结果</th><th class="num">P&amp;L R</th>' +
       '<th>策略</th><th>方向</th><th class="num">Bars</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div></div>";
@@ -1094,7 +1094,7 @@
     if (!box) return;
     jReport = p || null;
     if (!p) {
-      box.innerHTML = '<div class="bt-subhead"><h3>最近一次报告</h3><span class="hint">还没有 patch 报告 —— 选模式并配好网格后点「运行 evolution」</span></div>';
+      box.innerHTML = '<div class="bt-subhead"><h3>最近一次报告</h3><span class="hint">还没有 patch 报告 —— 选模式后点「运行 evolution」（网格模式需先填网格）</span></div>';
       return;
     }
     var mode = p.mode || "grid";
@@ -1230,7 +1230,7 @@
     }
 
     if (isLlm && proposal) {
-      html += '<div class="bt-subhead"><h3>LLM 诊断</h3><span class="hint">LLM 只读 train 区间与当前配置（不给 test 结果）；1 次文本 LLM，不重读 read</span></div>';
+      html += '<div class="bt-subhead"><h3>LLM 诊断</h3><span class="hint">LLM 只看 train + 当前配置（不给 test）；1 次文本 LLM，不重读 read</span></div>';
       // 诊断/网格说明 = 自然语言长文：独立卡片 + UI 字体 + 1.75 行距（不再塞进 .bt-meta .kv 的等宽粗体行里）
       html += '<div class="diag-card">';
       if (proposal.diagnosis) {
@@ -1249,7 +1249,7 @@
       if (proposal.advice_ref) metas.push("advice_ref " + esc(proposal.advice_ref));
       if (metas.length) html += '<div class="small muted" style="margin-top:6px">' + metas.join(" · ") + "</div>";
 
-      html += '<div class="bt-subhead"><h3>提议网格</h3><span class="hint">LLM 建议的搜索范围（策略 / exit）；点「带入网格编辑器」= 复制到上方网格编辑器并切到网格 tab（可手动改再用 0 LLM 重跑；不会自动运行、不改配置）</span>' +
+      html += '<div class="bt-subhead"><h3>提议网格</h3><span class="hint">LLM 建议的搜索范围（策略 / exit）；「带入网格编辑器」= 复制到上方编辑器并切网格 tab（不自动运行、不改配置）</span>' +
         '<span class="spacer"></span><button class="btn sm" id="j-copy-grid" title="把这份 LLM 网格复制到上方网格编辑器，并切到「网格搜索」tab；只填编辑器、不自动运行、不改配置">带入网格编辑器</button></div>';
       html += '<div class="bt-meta">' +
         '<div class="bt-changes"><span>策略网格：</span>' + proposalGridHtml(proposal.grid) + "</div>" +
@@ -1265,10 +1265,10 @@
       }
     }
 
-    html += '<div class="bt-subhead"><h3>候选参数覆盖</h3><span class="hint">chosen 的覆盖值；未列出的参数保持当前配置；apply 时与当前生效值相同的键会跳过</span></div>' +
+    html += '<div class="bt-subhead"><h3>候选参数覆盖</h3><span class="hint">chosen 的覆盖值；未列出的保持当前（apply 跳过已是当前值的键）</span></div>' +
       '<div class="bt-tablewrap">' + paramOverrideTable(ovS, ovE) + "</div>";
 
-    html += '<div class="bt-subhead"><h3>基线 vs 候选</h3><span class="hint">train / test 按时间顺序 70 / 30 切分（test = 最近 30%）</span></div>';
+    html += '<div class="bt-subhead"><h3>基线 vs 候选</h3><span class="hint">train 70% 选优 · test 30% 验收（时间序）</span></div>';
     function cell(s, key, fmt, cls) {
       var v = s ? s[key] : null;
       if (v == null) return '<td class="num">—</td>';
@@ -1363,10 +1363,9 @@
       var show = candState.showAll ? filtered : filtered.slice(0, 10);
       var hasChosenObj = !!(p.chosen && (Object.keys(ovS).length || Object.keys(ovE).length || chosenCand));
       var candOpen = !!(candState.open && candState.run === p.run_id);
-      html += '<div class="bt-subhead"><h3>候选排名</h3><span class="hint">来源：网格 / LLM 网格 / LLM 候选；按 train fitness 倒序；chosen 高亮；test 只评 chosen（其余标 —）；候选只在内存评估、不落盘' +
-        (filtered.length > show.length ? " · 显示前 " + show.length + " / 共 " + filtered.length : "") + " · 默认收起，点右侧展开看明细</span>" +
+      html += '<div class="bt-subhead"><h3>候选排名</h3><span class="hint">按 train fitness 倒序；chosen 高亮；test 只评 chosen；候选只在内存评估、不落盘</span>' +
         '<span class="spacer"></span><button type="button" class="btn sm" id="cand-rank-toggle">' +
-        (candOpen ? "收起候选排名" : "展开候选排名（" + cands.length + " 个）") + "</button></div>" +
+        (candOpen ? "收起候选排名" : "展开候选排名") + "</button></div>" +
         '<div id="cand-rank-body"' + (candOpen ? "" : ' style="display:none"') + ">";
       if (srcKeys.length > 1 || candState.source !== "all") {
         html += '<div class="cand-bar"><span class="small muted">来源</span><div class="chips">' +
@@ -1479,7 +1478,7 @@
     }).join("");
     box.innerHTML = '<div class="bt-subhead"><h3>patch 历史</h3><span class="hint">' +
       list.length + " 条 · accepted " + acc + " · 已写回 " + appliedN +
-      " · 当前显示的报告标「当前」；点其它行的「查看」切换（报告在上方）；Reason 悬停看原始英文 reason</span></div>" +
+      " · 点「查看」切换；Reason 悬停看原始英文</span></div>" +
       '<div class="bt-tablewrap"><table class="table patch-hist"><thead><tr><th>Time</th><th>来源 / 策略</th><th>Status</th>' +
       "<th>Reason</th><th></th></tr></thead><tbody>" + rows + "</tbody></table></div>";
     Array.prototype.forEach.call(box.querySelectorAll("button[data-patch]"), function (b) {
@@ -1651,7 +1650,7 @@
       if (includeGrid) {
         llmParts.push(hasAny ? "同时对照当前网格 " + cands + " 个" : "已勾选对照但网格为空 → 请填写网格，或取消勾选");
       } else {
-        llmParts.push("手填网格不参与（勾选「同时评估当前网格」可对照）");
+        llmParts.push("手填网格不参与（可勾选对照）");
       }
       llmParts.push("评估秒级");
       box.innerHTML = llmParts.join(" · ");
@@ -1769,7 +1768,7 @@
         '<div class="cfg-scope"><span class="scope-tag symbol">仅 ' + esc(symNow) + '</span> <span>exit 生效值</span>' +
         ' <span class="muted" title="' + esc((cc.exit || {}).exit_policy_hash || "") + '">· hash ' + esc(String((cc.exit || {}).exit_policy_hash || "").slice(0, 8)) + "</span></div>" +
         '<div class="bt-tablewrap"><table class="cfg-table"><thead><tr><th>参数</th><th>生效值</th><th>来源</th></tr></thead><tbody>' + eRows + "</tbody></table></div>" +
-        '<div class="small muted" style="margin-top:2px">当前生效配置（写回后旧 decision/audit 变旧版本；写回前报告会校验与评估时是否一致）</div>';
+        '<div class="small muted" style="margin-top:2px">当前生效配置（写回后旧 decision/audit 变旧版本；写回前报告校验配置一致性）</div>';
     }
     // 各策略 baseline 统计（决定进化哪个策略 / 数据不足的忽略）：纯展示；数据来自 /api/patches 的 selection.by_strategy
     var bs = s.by_strategy || {};
@@ -1801,11 +1800,11 @@
           "<td>" + judge + "</td></tr>";
       }).join("");
       html += '<div class="bt-subhead" style="margin-top:10px"><h3>各策略 baseline</h3>' +
-        '<span class="hint">当前配置 · 当前版本 · 本区间，按仲裁后结果；选「可进化」的策略，数据不足的忽略（test fills &lt; 门槛时验收会退化，ACCEPTED 不可信）</span></div>' +
+        '<span class="hint">当前配置 · 当前版本 · 本区间，按仲裁后结果；选「可进化」策略，忽略数据不足 / 验收退化</span></div>' +
         '<div class="bt-tablewrap"><table class="table"><thead><tr><th>策略</th><th class="num">产生 orders</th><th class="num">被选中 orders</th>' +
         '<th class="num">fills</th><th class="num">胜-负</th><th class="num">total R</th><th class="num">train / test fills</th><th>判定</th></tr></thead>' +
         "<tbody>" + bsRows + "</tbody></table></div>" +
-        '<div class="small muted" style="margin-top:2px">「产生 orders」= 该策略 action 带单的决策数；「被选中」= 仲裁后成为 chosen 的数（≤ 产生）。fills 含 open；胜-负/total R 基于已结算（tp/sl）。</div>';
+        '<div class="small muted" style="margin-top:2px">产生 = 该策略带单的决策数；被选中 = 仲裁后 chosen（≤ 产生）；fills 含 open；胜-负/total R 只算已结算（tp/sl）。</div>';
     }
     box.innerHTML = html + (warns.length ? '<div class="bt-notices">' + warns.join("") + "</div>" : "");
     var rb = $("j-refresh-btn");

@@ -58,7 +58,7 @@ BINARY_STAR_DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
    ⚠ 跑的时候别改 `.py`（含 `tests/` 以外的源码）——dashboard 默认 `reload=True`，`.py` 变更会自动重启服务并终止在跑任务；
    改 `.js/.html/.md` 不会。想彻底避免：用 `--no-reload` 启动（见 §1）。
 5. 点 **审计**：窗口内已下单的 decision → 未来行情模拟；只写确定结果（tp/sl/no_fill）；open/pending 不落盘。
-   Audit 区同步显示覆盖（decisions/orders/resolved/可定未审计/未定）；「最近审计」默认收起为一行摘要（最近 8 条已定结果的 TP/SL/no_fill 计数 + 最新一条 + 查看），点「展开最近审计（8 条）」看明细（8 只是前端展示上限，不是业务规则）。
+   Audit 区同步显示覆盖（decisions/orders/resolved/可定未审计/未定）；「最近审计」默认收起为一行摘要（最近 8 条已定结果的 TP/SL/no_fill 计数 + 最新一条 + 查看），点「展开最近审计」看明细（8 只是前端展示上限，不是业务规则）。
 6. 点 **运行进化（窗口）**：把窗口 ts 填进 Evolution 的 From/To，并按下方 Evolution 的**当前模式与配置**运行
    （网格搜索 = 0 LLM；LLM 复盘提议 = 1 次文本 LLM）；**只出报告、不改配置**。报告在下方：结论 + 来源 + 基线 vs 候选
    （train/test）+ 候选排名 + 下一步；若 `ACCEPTED` 且你要采纳 → 点报告里的 **「应用采纳（写回配置）」**（读完再决定）。
@@ -174,9 +174,9 @@ LLM 模式（`--llm-propose`）不需要网格；`--eval-grid` 对照需要非�
 
 **两个文件别混**：`patch/<run_id>.json` = 正式报告（LLM 模式含 LLM 提议摘要；评估/选优/test 验收/结论全是**本地代码**，LLM 不决定 ACCEPTED）；`advice/<run_id>.json` = 仅 LLM 模式的原始提议档案（LLM 看到的完整 prompt、原始响应、校验/被拒项；网格模式 0 LLM 没有 advice）。平时看 patch；复盘 LLM 为什么这么提议看 advice（`patch.proposal.advice_ref` 指向同 run_id）。
 
-**页面顺序**：Backtest 窗口 → Audit → Evolution → 单点试算（Run once，默认收起的调试折叠；只在查某个 ts 会怎么决策时用，日常回填/进化用不到）。**口径速查**（Evolution 内点开）只保留 8 条跨区块口径；单项操作看各区块 hint/tooltip。
+**页面顺序**：Backtest 窗口 → Audit → Evolution → 单点试算（Run once，默认收起的调试折叠；只在查某个 ts 会怎么决策时用，日常回填/进化用不到；展开后「最近决策」只显示最近 3 条，其余去「全部决策 →」）。Backtest 窗口字段下有一行 From/To 留空规则。**口径速查**（Evolution 内点开）只保留 8 条跨区块口径；单项操作看各区块 hint/tooltip。
 
-**怎么读报告（UI）**：LLM 诊断/网格说明是自然语言卡片；提议网格用 `参数 ∈ {…}` chips（搜索空间；「带入网格编辑器」只把网格复制到上方编辑器并切到网格 tab，不自动运行/不改配置）；候选参数覆盖与「当前生效配置」都用紧凑表（参数 / 值 / 类别或来源，悬停参数名看说明）；**候选排名默认收起**（点「展开候选排名（N 个）」看候选池明细；切报告自动收起）；patch 历史 Reason 显示中文短结论（原始英文 reason 在 tooltip；列已合并 来源/策略 腾出宽度，不再硬截断）。
+**怎么读报告（UI）**：LLM 诊断/网格说明是自然语言卡片；提议网格用 `参数 ∈ {…}` chips（搜索空间；「带入网格编辑器」只把网格复制到上方编辑器并切到网格 tab，不自动运行/不改配置）；候选参数覆盖与「当前生效配置」都用紧凑表（参数 / 值 / 类别或来源，悬停参数名看说明）；**候选排名默认收起**（点「展开候选排名」看候选池明细；切报告自动收起）；patch 历史 Reason 显示中文短结论（原始英文 reason 在 tooltip；列已合并 来源/策略 腾出宽度，不再硬截断）。
 
 **报告 → 采纳 → 写回**（report-first）：
 - 运行只出报告：`ACCEPTED / REJECTED / NO PROPOSAL` + 中文结论（持平 / 过拟合 / 样本外也赢）+ 来源 + 参数覆盖 +

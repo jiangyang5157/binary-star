@@ -619,12 +619,18 @@ global.fetch = (url, opts) => {
   else if (u.indexOf("/api/patches/") !== -1) data = patches;
   else if (u.indexOf("/api/jobs/status") !== -1) data = { running: false, kind: "evolve", returncode: 0, output: "ok done" };
   else if (u.indexOf("/api/jobs/run") !== -1) data = { started: true };
-  else if (u.indexOf("/api/history/") !== -1) data = { runs: [] };
+  else if (u.indexOf("/api/history/") !== -1) data = { runs: [
+    { ts: 1797213600000, key: "dkey123456789", kind: "tp", pnl_r: 1.8,
+      chosen: { strategy_id: "vp_trend", order: { direction: "SHORT", kind: "limit", rr: 2.0 } } },
+  ] };
   return Promise.resolve({ ok, status, json: () => Promise.resolve(data) });
 };
 
 // 模拟 <select> 的默认选中项（真实浏览器里 innerHTML 后首个 option 自动选中）
 ["r-symbol", "a-symbol", "j-symbol"].forEach((id) => { elements[id] = makeEl(id); elements[id].value = "XAUTUSDT"; });
+// Run once 默认折叠；这里模拟用户已展开 → boot 时懒加载最近决策（limit=3 + 全部决策链接）
+elements["runonce-fold"] = makeEl("runonce-fold");
+elements["runonce-fold"].open = true;
 elements["j-strategy"] = makeEl("j-strategy");
 elements["j-strategy"].value = "vp_trend";
 elements["j-min-fills"] = makeEl("j-min-fills");
@@ -682,8 +688,16 @@ setTimeout(() => {
   ["TP", "vp_trend", "SHORT", "dkey123456789"].forEach((t) => {
     if (recent.indexOf(t) === -1) problems.push("recent audits missing: " + t);
   });
+  // Run once 内「最近决策」：limit=3（不再固定 5）+ 全部决策链接 + 填回
+  const rRecent = (elements["r-recent"] || {})._html || "";
+  ["最近决策（点「填回」填进上面的 ts 并预检）", "全部决策 →", "填回", "dkey123456789"].forEach((t) => {
+    if (rRecent.indexOf(t) === -1) problems.push("r-recent missing: " + t);
+  });
+  if (!urls.some((u) => u.indexOf("/api/history/") !== -1 && u.indexOf("limit=3") !== -1)) {
+    problems.push("recent decisions should request limit=3");
+  }
   // 最近审计默认收起为一行摘要（计数 + 最新一条），点「展开最近审计」才显示表格
-  ["最近审计", "最近 1 条已定（TP 1 · SL 0 · no_fill 0）", "展开最近审计（1 条）",
+  ["最近审计", "最近 1 条已定（TP 1 · SL 0 · no_fill 0）", "展开最近审计",
    'id="a-recent-body" style="display:none"'].forEach((t) => {
     if (recent.indexOf(t) === -1) problems.push("recent audits summary missing: " + t);
   });
@@ -1448,7 +1462,7 @@ setTimeout(() => {
   if (elements["j-include-grid"].checked !== false) problems.push("include_grid should default unchecked");
   let est = (elements["j-estimate"] || {})._html || "";
   ["1 次文本 LLM（不重读 read）", "LLM 网格 ≤60 + 候选 ≤5",
-   "手填网格不参与（勾选「同时评估当前网格」可对照）", "评估秒级"].forEach((t) => {
+   "手填网格不参与（可勾选对照）", "评估秒级"].forEach((t) => {
     if (est.indexOf(t) === -1) problems.push("llm estimate missing: " + t);
   });
   // include_grid 勾选 → 预估显示同时对照当前网格（默认网格 3×2=6）
@@ -1501,7 +1515,7 @@ setTimeout(() => {
   if (report.indexOf("建议采纳（未写回配置）") === -1) problems.push("accepted report missing writeback prompt");
   // T5.2 UX：诊断卡片（不是 .bt-meta .kv 等宽粗体行）；候选参数 chips 有间距（不粘连）
   ["diag-card", "diag-v", "诊断（为什么这么提议）", "网格说明（每个维度想验证什么）", "chg-list",
-   "候选参数覆盖", "候选值", "类别", "展开候选排名（2 个）", 'id="cand-rank-body" style="display:none"'].forEach((t) => {
+   "候选参数覆盖", "候选值", "类别", "展开候选排名", 'id="cand-rank-body" style="display:none"'].forEach((t) => {
     if (report.indexOf(t) === -1) problems.push("llm report ux token missing: " + t);
   });
   if (report.indexOf("1.5trail_distance_r") !== -1) problems.push("candidate params still glued");
@@ -2924,8 +2938,9 @@ def test_run_template_evolution_modes_and_css():
         assert ch not in html, "emoji icon left in run.html: " + ch
     assert 'id="j-help"' in html and "怎么读报告" in html and "口径速查" in html and "全局 vs symbol" in html
     # Run once：移出主流程、默认收起的调试折叠（<details> 不带 open）；主流程只留 Backtest → Audit → Evolution
-    assert 'id="runonce-fold"' in html and "单点试算（Run once" in html and "默认收起" in html
-    assert '<details class="card runonce-fold" id="runonce-fold">' in html
+    assert 'id="runonce-fold"' in html and "单点试算（Run once" in html and "调试用" in html
+    assert '<details class="card runonce-fold" id="runonce-fold">' in html   # 默认收起（无 open）
+    assert "窗口：From 留空" in html and "只填 To → 以 To 为终点" in html
     assert html.index('id="backtest-sec"') < html.index('id="evolution-sec"') < html.index('id="runonce-fold"')
     assert 'id="job-bar"' in html and 'role="tablist"' in html and 'aria-selected="true"' in html
     assert 'aria-live="polite"' in html and "UTC ISO" in html

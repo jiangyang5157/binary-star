@@ -7,7 +7,7 @@
 
 <div class="section-head" id="backtest-sec">
   <h2>Backtest 窗口</h2>
-  <span class="hint">按区间批量跑：拉 raw → 计算 → 审计 → 进化；每步幂等、可续跑，已读过的 read 不重调 LLM · <span class="tz-note">时间显示为 NZ（Asia/Auckland）；From/To 输入 UTC ISO</span></span>
+  <span class="hint">按区间批量跑：拉 raw → 计算 → 审计 → 进化；每步幂等、可续跑；已有 read 不重调 LLM · <span class="tz-note">时间显示 NZ；From/To 输入 UTC ISO</span></span>
   <span class="spacer"></span>
   <span class="badge neutral" id="b-root">数据根 —</span>
 </div>
@@ -20,17 +20,18 @@
         <option value="2">30m（micro ×2）</option>
         <option value="4">1h（micro ×4）</option>
       </select></div>
-    <div class="field tight" style="min-width:96px"><label class="lbl" for="b-days" title="From 留空时生效；From 填了 → 忽略此项（留空/保持任意值都行）">最近 N 天 <span class="muted">（From 留空时生效）</span></label>
+    <div class="field tight" style="min-width:96px"><label class="lbl" for="b-days" title="From 留空时生效；From 填了 → 忽略此项（留空/保持任意值都行）">最近 N 天</label>
       <input class="input" id="b-days" type="number" min="0.25" step="0.25" value="1" title="From 填了后忽略此项；清空 From 才用最近 N 天"></div>
     <div class="field tight"><label class="lbl" for="b-from">From（可选，UTC ISO）</label>
       <input class="input" id="b-from" placeholder="UTC ISO；留空 = 最近 N 天" autocomplete="off"></div>
     <div class="field tight"><label class="lbl" for="b-to">To（可选，UTC ISO）</label>
       <input class="input" id="b-to" placeholder="UTC ISO；留空 = 最后一根已收盘" autocomplete="off"></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
-      <label class="chk" style="height:30px"><input type="checkbox" id="b-all"> 全量（该根全部）</label></div>
+      <label class="chk" style="height:30px" title="该根全部数据（可能含未读 ts → 会花 LLM；先看预检的 read 新建次数）"><input type="checkbox" id="b-all"> 全量</label></div>
     <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="b-strategies"></div></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn" id="b-plan">预检</button></div>
   </div>
+  <div class="small muted" style="margin-top:6px">窗口：From 留空 → 最近 N 天（To 留空 = 到当前）；只填 To → 以 To 为终点往前 N 天；只填 From → 到当前；都填 → 固定区间；全量 → 忽略以上。To 留空 = 现在最后一根已收盘（不是数据末尾）。</div>
   <div id="b-overview" class="bt-overview" style="display:none"></div>
   <div id="b-plan-box"></div>
   <div class="bt-actions">
@@ -46,7 +47,7 @@
 
 <div class="section-head">
   <h2>Audit</h2>
-  <span class="hint">对已下单的 decision 在未来行情上模拟：只写确定结果（tp / sl / no_fill）；open / pending 不写入；不调 LLM。按区间审计用上方「Backtest 窗口」的「审计」。</span>
+  <span class="hint">对已下单 decision 在未来行情上模拟；只写确定结果（tp/sl/no_fill），open/pending 不写；不调 LLM。按区间审计用上方 Backtest 窗口。</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -64,7 +65,7 @@
 
 <div class="section-head" id="evolution-sec">
   <h2>Evolution</h2>
-  <span class="hint">两种模式：网格搜索（0 LLM，需自己填网格——<b>无默认网格</b>）或 LLM 复盘提议（1 次文本 LLM，不重读 read；不用填网格）→ 样本内（train 70%）选优 → 样本外（test 30%）验证；只出报告、写回在报告里点「应用采纳」确认；候选只在内存评估、不落盘</span>
+  <span class="hint">网格搜索（0 LLM，需手填网格、<b>无默认网格</b>）/ LLM 复盘提议（1 次文本 LLM，不重读 read）→ train 70% 选优 → test 30% 验收；只出报告，写回在报告里点「应用采纳」</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -85,39 +86,25 @@
   </div>
   <div class="row wrap" style="margin-top:var(--sp-3);gap:10px">
     <div class="bt-tabs" id="j-mode" role="tablist" aria-label="进化模式"><button type="button" class="bt-tab on" id="j-mode-grid" role="tab" aria-selected="true" aria-controls="j-evo-panel">网格搜索（0 LLM）</button><button type="button" class="bt-tab" id="j-mode-llm" role="tab" aria-selected="false" aria-controls="j-evo-panel">LLM 复盘提议（1 次 LLM）</button></div>
-    <span class="small muted">两种模式都只出报告、不改配置；采纳后写回在报告里确认</span>
+    <span class="small muted">只出报告，不改配置</span>
   </div>
   <div id="j-llm-note" class="notice" style="display:none;border-color:rgba(74,143,224,.4);background:rgba(74,143,224,.06);color:var(--text-secondary)">
-    <div>LLM 复盘提议：把 <b>目标策略 / 仲裁 / 模拟 / exit 源码</b> + <b>参数域</b> + <b>当前生效配置（策略 = global 默认 ⊕ 本 symbol 覆盖；exit = 本 symbol 合并值）</b> + <b>train 区间逐笔 / 聚合</b> + <b>最近 patch 摘要</b> 交给 LLM；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；候选上限：LLM 网格 ≤60 + LLM 候选 ≤5。</div>
+    <div>LLM 看到：<b>目标策略 / 仲裁 / 模拟 / exit 源码</b> + <b>参数域</b> + <b>当前生效配置</b> + <b>train 逐笔/聚合</b> + <b>最近 patch 摘要</b>；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；上限 LLM 网格 ≤60 + 候选 ≤5。</div>
     <div class="row wrap" style="margin-top:6px;gap:8px">
       <label class="chk"><input type="checkbox" id="j-include-grid"> 同时评估当前网格（对照）</label>
-      <span class="small muted">不勾选时下方网格编辑器不参与本次评估；勾选后会把当前网格一起本地评估作对照。</span>
+      <span class="small muted">不勾时手填网格不参与；勾选则一起本地评估作对照。</span>
     </div>
   </div>
   <div id="j-selection" class="bt-meta"></div>
   <div id="j-evo-panel">
-  <details class="glossary" id="j-help">
-    <summary>怎么读报告 · 口径速查（点开）</summary>
-    <div class="small muted" style="margin-top:4px">单项操作说明已内联在对应区块的 hint / tooltip（如「带入网格编辑器」、「展开候选排名」、「最近审计」等）；这里只留跨区块的 8 条口径。完整版：<code>docs/backtest-sop.md</code>。</div>
-    <dl>
-      <dt>选择集 / 旧版本跳过</dt><dd>选择集 = 范围内每个 ts 的最新 decision 中属于<b>当前版本</b>（策略/read/distill/decision）的条目；配置/代码变了之后旧 decision 不再是当前版本 → 显示「旧版本跳过」、不参与进化。刷新用「刷新已有范围 / 填入已有范围」（只重算已有 decisions，read 复用，0 LLM）或 Backtest 窗口勾全量。</dd>
-      <dt>train / test / 门槛</dt><dd>先过滤后按时间顺序 70/30 切：train（前 70%）用来排序候选，test（最近 30%）只验收最终 chosen。候选 train 成交 &lt; min_fills 不可选（显示「样本不足」）；chosen 的 test 成交 &lt; min_fills_test → 样本偏少/样本脆弱（train&lt;10 或 test&lt;5 也标样本脆弱，结论仅供参考）。</dd>
-      <dt>基线 / ACCEPTED / 验收退化</dt><dd>基线 = 当前生效配置在同一选择集上的表现；候选要<b>赢过基线</b>（test total R &gt; 基线 + margin）才 ACCEPTED。若基线自身 test fills &lt; min_fills_test → <b>验收退化</b>：基线 test fitness 变 −∞，候选随便达标就「赢」→ 该策略 ACCEPTED 不可信，别采纳（各策略 baseline 会标红提示）。</dd>
-      <dt>各策略 baseline</dt><dd>按仲裁后结果统计每个策略在当前配置下的表现（产生/被选中 orders、fills、胜-负、total R、train·test fills）；<b>可进化</b>=样本够，<b>数据不足</b>=忽略，<b>验收退化</b>=别采纳。一轮进化只调一个目标策略（其它策略已存 action 固定参与仲裁）。</dd>
-      <dt>patch vs advice</dt><dd><b>patch/&lt;run_id&gt;.json</b> = 正式进化报告（LLM 模式含提议摘要；评估/选优/test 验收/结论都是<b>本地代码</b>算的，LLM 不决定 ACCEPTED）；<b>advice/&lt;run_id&gt;.json</b> = 仅 LLM 模式的原始提议档案（完整 prompt、原始响应、校验/被拒项）；网格模式只有 patch。</dd>
-      <dt>全局 vs symbol（写回范围）</dt><dd>策略默认在 <code>config/strategies/&lt;name&gt;/config.yaml</code>（global）；「应用采纳」只写该 symbol 覆盖 <code>config/strategies/&lt;name&gt;/symbols/&lt;SYMBOL&gt;.yaml</code>（+ exit 走 <code>config/symbols/&lt;SYMBOL&gt;.yaml</code>）；其它 symbol 与 global 不变。生效值 = global ⊕ 本 symbol 覆盖。</dd>
-      <dt>0 LLM 口径</dt><dd>只有 read 会调 LLM；decision/audit 是本地计算。配置改了只重算 decision/audit（read 复用，0 LLM）；只有「新建 read」才算 LLM 次数。</dd>
-      <dt>写回之后</dt><dd>先刷新（策略变 → 计算+审计；只 exit 变 → 审计）→ 确认选择集「旧版本跳过 0」→ 用新数据/新样本再进化；别在同一小样本上立刻反复进化（多重检验）。</dd>
-    </dl>
-  </details>
   <div class="bt-grid-2">
     <div>
-      <div class="bt-grid-head">策略参数网格 <span class="hint">网格模式必填（至少一个参数，或只填 Exit 网格；<b>不再有默认网格</b>）；每行：参数名 + 逗号分隔取值；候选数 = 各行取值数的乘积</span></div>
+      <div class="bt-grid-head">策略参数网格 <span class="hint">网格模式必填（或只填 Exit；<b>不再有默认网格</b>）；每行：参数名 + 逗号分隔取值</span></div>
       <div class="grid-rows" id="j-grid-rows"></div>
       <button class="btn sm" id="j-grid-add" style="margin-top:6px">+ 添加参数</button>
     </div>
     <div>
-      <div class="bt-grid-head">Exit 网格 <span class="hint">可选；例：trail_distance_r → 1, 2, 3（只填 Exit 网格也可以；删掉行 = 不改 exit）</span></div>
+      <div class="bt-grid-head">Exit 网格 <span class="hint">可选；例：trail_distance_r → 1, 2, 3（删掉行 = 不改 exit）</span></div>
       <div class="grid-rows" id="j-exit-rows"></div>
       <button class="btn sm" id="j-exit-add" style="margin-top:6px">+ 添加 exit 参数</button>
     </div>
@@ -132,15 +119,29 @@
   <div id="j-output" class="raw" style="display:none"></div>
   <div id="j-report"></div>
   <div id="j-history"></div>
+  <details class="glossary" id="j-help">
+    <summary>怎么读报告 · 口径速查（点开）</summary>
+    <div class="small muted" style="margin-top:4px">单项说明已内联在各区块 hint/tooltip；这里只留跨区块的 8 条口径。完整版：<code>docs/backtest-sop.md</code>。</div>
+    <dl>
+      <dt>选择集 / 旧版本跳过</dt><dd>选择集 = 范围内每个 ts 的最新 decision 中属于<b>当前版本</b>（策略/read/distill/decision）的条目；配置/代码变了之后旧 decision 不再是当前版本 → 显示「旧版本跳过」、不参与进化。刷新用「刷新已有范围 / 填入已有范围」（只重算已有 decisions，read 复用，0 LLM）或 Backtest 窗口勾全量。</dd>
+      <dt>train / test / 门槛</dt><dd>先过滤后按时间顺序 70/30 切：train（前 70%）用来排序候选，test（最近 30%）只验收最终 chosen。候选 train 成交 &lt; min_fills 不可选（显示「样本不足」）；chosen 的 test 成交 &lt; min_fills_test → 样本偏少/样本脆弱（train&lt;10 或 test&lt;5 也标样本脆弱，结论仅供参考）。</dd>
+      <dt>基线 / ACCEPTED / 验收退化</dt><dd>基线 = 当前生效配置在同一选择集上的表现；候选要<b>赢过基线</b>（test total R &gt; 基线 + margin）才 ACCEPTED。若基线自身 test fills &lt; min_fills_test → <b>验收退化</b>：基线 test fitness 变 −∞，候选随便达标就「赢」→ 该策略 ACCEPTED 不可信，别采纳（各策略 baseline 会标红提示）。</dd>
+      <dt>各策略 baseline</dt><dd>按仲裁后结果统计每个策略在当前配置下的表现（产生/被选中 orders、fills、胜-负、total R、train·test fills）；<b>可进化</b>=样本够，<b>数据不足</b>=忽略，<b>验收退化</b>=别采纳。一轮进化只调一个目标策略（其它策略已存 action 固定参与仲裁）。</dd>
+      <dt>patch vs advice</dt><dd><b>patch/&lt;run_id&gt;.json</b> = 正式进化报告（LLM 模式含提议摘要；评估/选优/test 验收/结论都是<b>本地代码</b>算的，LLM 不决定 ACCEPTED）；<b>advice/&lt;run_id&gt;.json</b> = 仅 LLM 模式的原始提议档案（完整 prompt、原始响应、校验/被拒项）；网格模式只有 patch。</dd>
+      <dt>全局 vs symbol（写回范围）</dt><dd>策略默认在 <code>config/strategies/&lt;name&gt;/config.yaml</code>（global）；「应用采纳」只写该 symbol 覆盖 <code>config/strategies/&lt;name&gt;/symbols/&lt;SYMBOL&gt;.yaml</code>（+ exit 走 <code>config/symbols/&lt;SYMBOL&gt;.yaml</code>）；其它 symbol 与 global 不变。生效值 = global ⊕ 本 symbol 覆盖。</dd>
+      <dt>0 LLM 口径</dt><dd>只有 read 会调 LLM；decision/audit 是本地计算。配置改了只重算 decision/audit（read 复用，0 LLM）；只有「新建 read」才算 LLM 次数。</dd>
+      <dt>写回之后</dt><dd>先刷新（策略变 → 计算+审计；只 exit 变 → 审计）→ 确认选择集「旧版本跳过 0」→ 用新数据/新样本再进化；别在同一小样本上立刻反复进化（多重检验）。</dd>
+    </dl>
+  </details>
 </section>
 
 <details class="card runonce-fold" id="runonce-fold">
-  <summary>单点试算（Run once · 调试用，默认收起）<span class="hint">只在查「某个 ts 会怎么决策」时用（dry-run 不下单；已有 read 复用）；日常回填/进化用上面的 Backtest 窗口与 Evolution</span></summary>
+  <summary>单点试算（Run once · 调试用）<span class="hint">查某个 ts 会怎么决策（dry-run 不下单；已有 read 复用）；日常回填/进化用上面的 Backtest 窗口与 Evolution</span></summary>
   <div class="runonce-body">
     <div class="filters">
       <div class="field tight"><label class="lbl" for="r-symbol">Symbol</label><select class="input" id="r-symbol"></select></div>
       <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="r-strategies"></div></div>
-      <div class="field tight grow"><label class="lbl" for="r-ts">决策点 ts（留空 = 当前最后一根 15m；UTC ISO / ms）</label>
+      <div class="field tight grow"><label class="lbl" for="r-ts">决策点 ts（留空 = 最新 15m；UTC ISO / ms）</label>
         <input class="input" id="r-ts" placeholder="now 或 1797220800000 / 2026-12-14T04:00Z" autocomplete="off"></div>
       <div class="field tight"><span class="lbl">&nbsp;</span>
         <div class="row">
