@@ -1,4 +1,4 @@
-/* BinaryStar dashboard — Decisions list. */
+/* BinaryStar dashboard — Decisions list: 服务端过滤 + 统计 + URL 状态 + 数据集新鲜度. */
 (function () {
   "use strict";
 
@@ -6,12 +6,19 @@
   var U = BS.util || {};
   var esc = U.esc || function (v) { return String(v == null ? "" : v); };
   var getJSON = BS.getJSON;
+  var kindBadge = BS.kindBadge || function (k, p) {
+    return '<span class="badge neutral">' + esc(k || "—") + "</span>" +
+      (p != null ? " " + Number(p).toFixed(2) + "R" : "");
+  };
   var parseDate = U.parseDate || function (v) { return new Date(v); };
 
-  var all = [];
-  var page = 0;
-  var limit = 50;
+  var state = { symbol: "", result: "", strategy: "", direction: "", q: "", limit: 50, offset: 0 };
   var total = 0;
+  var summary = null;
+  var symbols = [];
+  var strategies = [];
+
+  function $(id) { return document.getElementById(id); }
 
   function fmtTime(iso) {
     if (!iso) return "—";
@@ -27,121 +34,221 @@
   }
   function macroBadge(macro) {
     var cls = macro === "TREND_UP" ? "bull" : macro === "TREND_DOWN" ? "bear"
-            : macro === "RANGE" ? "warn" : "neutral";
+      : (macro === "RANGE" || macro === "COILING") ? "warn" : "neutral";
     return '<span class="badge ' + cls + '">' + esc(macro || "—") + "</span>";
   }
-  var TEMPLATE_DESC = {
-    pullback: "强趋势但价格过伸：等回踩结构节点后顺势进场",
-    dle_mean_reversion: "震荡/无强趋势：从价值区边界回归 POC",
-    hit_and_run: "Chaos 行情：从清算簇附近快速进出",
-  };
-
-  function templateCell(t) {
-    if (!t) return '<span class="muted">—</span>';
-    var desc = TEMPLATE_DESC[t];
-    return '<span class="tpl" title="' + esc(t + (desc ? " — " + desc : "")) + '">' + esc(t) + "</span>";
+  function microBadge(micro) {
+    var m = String(micro || "").toUpperCase();
+    var cls = m.indexOf("LONG") === 0 ? "bull" : m.indexOf("SHORT") === 0 ? "bear" : "neutral";
+    return '<span class="badge ' + cls + '">' + esc(m || "—") + "</span>";
+  }
+  function confBadge(c) {
+    c = String(c || "").toLowerCase();
+    if (!c) return '<span class="badge neutral">—</span>';
+    return '<span class="badge ' + (c === "high" ? "gold" : "neutral") + '">' + esc(c) + "</span>";
   }
 
-  function verdictBadge(v) {
-    var map = { TRADED: "bull", NO_ENTRY: "warn", NEUTRAL: "neutral", SKIPPED: "neutral" };
-    return '<span class="badge ' + (map[v] || "neutral") + '">' + esc(v) + "</span>";
+  /* ── URL state ──────────────────────────────────────── */
+  function readUrl() {
+    var p = new URLSearchParams(location.search);
+    state.symbol = (p.get("symbol") || "").toUpperCase();
+    state.result = (p.get("result") || "").toLowerCase();
+    state.strategy = p.get("strategy") || "";
+    state.direction = (p.get("direction") || "").toUpperCase();
+    state.q = p.get("q") || "";
+    var lim = parseInt(p.get("limit"), 10);
+    state.limit = (lim === 25 || lim === 50 || lim === 100) ? lim : 50;
+    state.offset = Math.max(0, parseInt(p.get("offset"), 10) || 0);
+  }
+  function writeUrl() {
+    var p = new URLSearchParams();
+    if (state.symbol) p.set("symbol", state.symbol);
+    if (state.result) p.set("result", state.result);
+    if (state.strategy) p.set("strategy", state.strategy);
+    if (state.direction) p.set("direction", state.direction);
+    if (state.q) p.set("q", state.q);
+    if (state.limit !== 50) p.set("limit", String(state.limit));
+    if (state.offset) p.set("offset", String(state.offset));
+    var qs = p.toString();
+    try { history.replaceState(null, "", "/decisions" + (qs ? "?" + qs : "")); } catch (e) { /* ignore */ }
+  }
+  function syncControls() {
+    if ($("f-symbol")) $("f-symbol").value = state.symbol;
+    if ($("f-result")) $("f-result").value = state.result;
+    if ($("f-strategy")) $("f-strategy").value = state.strategy;
+    if ($("f-direction")) $("f-direction").value = state.direction;
+    if ($("f-search")) $("f-search").value = state.q;
+    if ($("f-limit")) $("f-limit").value = String(state.limit);
+  }
+  function fillSelect(id, values, current) {
+    var sel = $(id);
+    if (!sel) return;
+    sel.innerHTML = '<option value="">全部</option>' + values.map(function (v) {
+      return '<option value="' + esc(v) + '">' + esc(v) + "</option>";
+    }).join("");
+    sel.value = current || "";
   }
 
-  function current() {
-    var symbol = document.getElementById("f-symbol").value;
-    var direction = document.getElementById("f-direction").value;
-    return all.filter(function (s) {
-      if (symbol && s.symbol !== symbol) return false;
-      if (direction && String(s.opinion || "").toUpperCase() !== direction) return false;
-      return true;
+  /* ── summary strip ──────────────────────────────────── */
+  function renderSummary() {
+    var box = $("d-summary");
+    if (!box) return;
+    if (!summary) { box.innerHTML = ""; return; }
+    var s = summary;
+    var b = [];
+    b.push('<span class="badge neutral">共 ' + s.total + "</span>");
+    b.push('<span class="badge neutral">orders ' + s.orders + "</span>");
+    b.push('<span class="badge ' + (s.resolved ? "bull" : "neutral") + '">resolved ' + s.resolved + "</span>");
+    b.push('<span class="badge ' + (s.tp ? "bull" : "neutral") + '">TP ' + s.tp + "</span>");
+    b.push('<span class="badge ' + (s.sl ? "bear" : "neutral") + '">SL ' + s.sl + "</span>");
+    b.push('<span class="badge neutral">NO_FILL ' + s.no_fill + "</span>");
+    b.push('<span class="badge ' + (s.open ? "warn" : "neutral") + '" title="未定：open（已成交未触 TP/SL）或 pending（forward 数据不够）">OPEN ' + s.open + "</span>");
+    b.push('<span class="badge neutral">HOLD ' + s.hold + "</span>");
+    if (s.win_rate != null) {
+      b.push('<span class="badge ' + (s.win_rate >= 50 ? "bull" : "neutral") + '">胜率 ' + s.win_rate.toFixed(1) + "%</span>");
+    }
+    if (s.net_r != null) {
+      b.push('<span class="badge ' + (s.net_r >= 0 ? "bull" : "bear") + '">净 ' +
+        (s.net_r >= 0 ? "+" : "") + Number(s.net_r).toFixed(2) + "R</span>");
+    }
+    box.innerHTML = '<div class="row wrap" style="gap:6px">' + b.join("") + "</div>";
+  }
+
+  /* ── table ──────────────────────────────────────────── */
+  function render(rows) {
+    var body = $("d-body");
+    var count = $("d-count");
+    if (count) {
+      count.textContent = rows.length
+        ? "本页 " + rows.length + " 条 · 共 " + total + " 条" + (total > state.limit ? "（筛选后）" : "")
+        : (total ? "共 " + total + " 条" : "暂无数据");
+    }
+    if (!rows.length) {
+      var filtered = state.symbol || state.result || state.strategy || state.direction || state.q;
+      if (total === 0 && !filtered) {
+        body.innerHTML = '<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">' +
+          '还没有决策 —— 去 <a href="/run">Run 页</a> 跑一次 1→4（先 history / read），或先跑 <code class="mono">src.stages.run</code>。</td></tr>';
+      } else if (total === 0) {
+        body.innerHTML = '<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">' +
+          '没有匹配的决策。 <button class="btn sm" id="d-reset2">重置筛选</button></td></tr>';
+      } else {
+        body.innerHTML = '<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">本页没有数据（offset 超出范围）。</td></tr>';
+      }
+      var r2 = $("d-reset2");
+      if (r2) r2.onclick = resetFilters;
+      return;
+    }
+    body.innerHTML = rows.map(function (s) {
+      return '<tr style="cursor:pointer" data-key="' + esc(s.filename) + '">' +
+        '<td class="num" data-label="Time">' + esc(fmtTime(s.observed_at)) + "</td>" +
+        '<td class="sym" data-label="Symbol">' + esc(s.symbol || "—") + "</td>" +
+        '<td data-label="Macro / Micro">' + macroBadge(s.macro) + " " + microBadge(s.micro) + "</td>" +
+        '<td data-label="Conf">' + confBadge(s.confidence) + "</td>" +
+        '<td data-label="Strategy">' + (s.strategy ? esc(s.strategy) : '<span class="muted">—</span>') + "</td>" +
+        '<td data-label="Direction">' + dirBadge(s.opinion) + "</td>" +
+        '<td class="num" data-label="RR">' + (s.rr != null ? Number(s.rr).toFixed(2) : "—") + "</td>" +
+        '<td data-label="Result">' + kindBadge(s.kind, s.pnl_r) + "</td>" +
+        '<td><a class="btn sm" href="/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
+        "</tr>";
+    }).join("");
+    body.querySelectorAll("tr[data-key]").forEach(function (tr) {
+      tr.onclick = function () {
+        location.href = "/decisions/" + encodeURIComponent(tr.getAttribute("data-key"));
+      };
     });
   }
 
   function renderPager() {
-    var box = document.getElementById("d-pager");
+    var box = $("d-pager");
     if (!box) return;
-    var first = total ? page * limit + 1 : 0;
-    var last = Math.min(total, (page + 1) * limit);
+    var first = total ? state.offset + 1 : 0;
+    var last = Math.min(total, state.offset + state.limit);
+    var prevDisabled = state.offset <= 0;
+    var nextDisabled = state.offset + state.limit >= total;
     box.innerHTML =
-      '<button class="btn sm" id="d-prev"' + (page === 0 ? " disabled" : "") + ">← 上一页</button>" +
-      '<span class="small muted">' + first + "–" + last + " / " + total + " · 第 " + (page + 1) + " 页</span>" +
-      '<button class="btn sm" id="d-next"' + ((page + 1) * limit >= total ? " disabled" : "") + ">下一页 →</button>";
-    var prev = document.getElementById("d-prev");
-    var next = document.getElementById("d-next");
-    if (prev) prev.onclick = function () { if (page > 0) { page -= 1; load(); } };
-    if (next) next.onclick = function () { if ((page + 1) * limit < total) { page += 1; load(); } };
+      '<button class="btn sm" id="d-prev"' + (prevDisabled ? " disabled" : "") + ">← 上一页</button>" +
+      '<span class="small muted">' + first + "–" + last + " / " + total + " · 第 " +
+        (Math.floor(state.offset / state.limit) + 1) + " 页</span>" +
+      '<button class="btn sm" id="d-next"' + (nextDisabled ? " disabled" : "") + ">下一页 →</button>";
+    var prev = $("d-prev");
+    var next = $("d-next");
+    if (prev) prev.onclick = function () {
+      if (state.offset > 0) { state.offset = Math.max(0, state.offset - state.limit); writeUrl(); load(); }
+    };
+    if (next) next.onclick = function () {
+      if (state.offset + state.limit < total) { state.offset += state.limit; writeUrl(); load(); }
+    };
   }
 
-  function render() {
-    var body = document.getElementById("d-body");
-    var rows = current();
-    var count = document.getElementById("d-count");
-    if (count) {
-      count.textContent = "本页 " + rows.length + " 条 · 共 " + total + " 条";
-    }
-
-    if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="9" class="muted">没有匹配的决策。</td></tr>';
-    } else {
-      body.innerHTML = rows.map(function (s) {
-        return "<tr>" +
-          '<td class="num" data-label="Time">' + esc(fmtTime(s.observed_at)) + "</td>" +
-          '<td class="sym" data-label="Symbol">' + esc(s.symbol || "—") +
-            (s.source === "live" ? ' <span class="badge gold" title="live 决策（网格外；无 audit outcome）">live</span>' : "") +
-          "</td>" +
-          '<td data-label="Macro">' + macroBadge(s.macro) + "</td>" +
-          '<td data-label="Direction">' + dirBadge(s.opinion) + "</td>" +
-          '<td class="num" data-label="RR">' + (s.rr != null ? s.rr.toFixed(2) : "—") + "</td>" +
-
-          '<td><a class="btn sm" href="/decisions/' + encodeURIComponent(s.filename) + '">查看</a></td>' +
-        "</tr>";
-      }).join("");
-    }
-    renderPager();
+  /* ── load ───────────────────────────────────────────── */
+  function queryString() {
+    var p = new URLSearchParams();
+    p.set("limit", String(state.limit));
+    p.set("offset", String(state.offset));
+    if (state.symbol) p.set("symbol", state.symbol);
+    if (state.result) p.set("result", state.result);
+    if (state.strategy) p.set("strategy", state.strategy);
+    if (state.direction) p.set("direction", state.direction);
+    if (state.q) p.set("q", state.q);
+    return p.toString();
   }
-
-  function fillSymbols() {
-    var sel = document.getElementById("f-symbol");
-    var seen = {};
-    all.forEach(function (s) { if (s.symbol) seen[s.symbol] = true; });
-    Object.keys(seen).sort().forEach(function (sym) {
-      if (sel.querySelector('option[value="' + sym + '"]')) return;
-      var opt = document.createElement("option");
-      opt.value = sym;
-      opt.textContent = sym;
-      sel.appendChild(opt);
-    });
-  }
-
   function load() {
-    limit = parseInt(document.getElementById("f-limit").value, 10) || 50;
-    var offset = page * limit;
-    getJSON("/api/sessions?limit=" + limit + "&offset=" + offset).then(function (d) {
-      all = d.sessions || [];
+    return getJSON("/api/sessions?" + queryString()).then(function (d) {
       total = d.total || 0;
-      fillSymbols();
-      render();
+      summary = d.summary || null;
+      renderSummary();
+      render(d.sessions || []);
+      renderPager();
     }).catch(function () {
-      document.getElementById("d-body").innerHTML =
-        '<tr><td colspan="9" class="muted">加载失败。</td></tr>';
+      $("d-body").innerHTML = '<tr><td colspan="9" class="muted">加载失败（server 是否在运行？）</td></tr>';
     });
   }
 
-  ["f-symbol", "f-verdict", "f-direction", "f-search"].forEach(function (id) {
-    var el = document.getElementById(id);
-    if (el) el.addEventListener(el.tagName === "INPUT" ? "input" : "change", render);
+  function applyFilters() {
+    state.symbol = ($("f-symbol") || {}).value || "";
+    state.result = ($("f-result") || {}).value || "";
+    state.strategy = ($("f-strategy") || {}).value || "";
+    state.direction = ($("f-direction") || {}).value || "";
+    state.q = (($("f-search") || {}).value || "").trim();
+    state.limit = parseInt(($("f-limit") || {}).value, 10) || 50;
+    state.offset = 0;
+    writeUrl();
+    load();
+  }
+  function resetFilters() {
+    state.symbol = ""; state.result = ""; state.strategy = ""; state.direction = ""; state.q = ""; state.offset = 0;
+    syncControls();
+    writeUrl();
+    load();
+  }
+
+  /* ── init ───────────────────────────────────────────── */
+  readUrl();
+  getJSON("/api/health").then(function (h) {
+    symbols = h.supported_symbols || [];
+    strategies = h.strategies || [];
+    fillSelect("f-symbol", symbols, state.symbol);
+    fillSelect("f-strategy", strategies, state.strategy);
+    if (BS.datasetBanner) BS.datasetBanner("d-banner", symbols);
+    syncControls();
+  }).catch(function () {}).then(function () {
+    ["f-symbol", "f-result", "f-strategy", "f-direction", "f-limit"].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener("change", applyFilters);
+    });
+    var search = $("f-search");
+    if (search) {
+      var timer = null;
+      search.addEventListener("input", function () {
+        clearTimeout(timer);
+        timer = setTimeout(applyFilters, 250);
+      });
+      search.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { clearTimeout(timer); applyFilters(); }
+      });
+    }
+    var reset = $("f-reset");
+    if (reset) reset.onclick = resetFilters;
+    load();
   });
-  var limitSel = document.getElementById("f-limit");
-  if (limitSel) {
-    limitSel.addEventListener("change", function () { page = 0; load(); });
-  }
-
-  getJSON("/api/trades").then(function (d) {
-    (d.trades || []).forEach(function (t) {
-      if (t.session_filename) outcomeByFile[t.session_filename] = t;
-    });
-    render();
-  }).catch(function () {});
-
-  load();
 })();

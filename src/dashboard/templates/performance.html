@@ -3,6 +3,8 @@
 
 {% block content %}
 
+<div id="p-banner"></div>
+
 <section class="grid grid-4" id="p-kpis">
   <div class="card tight"><div class="stat"><span class="label">Net R</span><span class="value" id="k-pnl">—</span><span class="meta" id="k-pnl-meta">—</span></div></div>
   <div class="card tight"><div class="stat"><span class="label">Win rate</span><span class="value" id="k-win">—</span><span class="meta" id="k-win-meta">—</span></div></div>
@@ -15,7 +17,7 @@
   <div class="chart-wrap"><svg class="chart chart-lg" id="p-equity"></svg></div>
 </section>
 
-<div class="section-head"><h2>Decision quality</h2><span class="hint">x = 时间 · y = 信心（high / medium / low）· 气泡大小 = |P&amp;L| · 颜色 = 盈亏 · 空心 = 未命中 TP/SL · 点击查看决策</span></div>
+<div class="section-head"><h2>Decision quality</h2><span class="hint">x = 时间 · y = 信心（high / medium / low）· 气泡大小 = |P&amp;L| · 颜色 = 盈亏 · 空心 = 未命中 TP/SL · 小点 = HOLD · 点击查看决策（跟随下方 Symbol/Result/Direction 过滤）</span></div>
 <section class="card">
   <div class="chart-wrap"><svg class="chart chart-lg" id="p-scatter"></svg></div>
   <div class="legend">
@@ -25,6 +27,17 @@
     <span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px dashed #8a9bb0;margin-right:5px;vertical-align:middle"></i> 空心虚线 = 未定 open / pending</span>
     <span><i style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#6f8098;margin-right:5px;vertical-align:middle"></i> 小点 = HOLD（未下单）</span>
   </div>
+</section>
+
+<div class="section-head"><h2>By strategy</h2><span class="hint">按策略分解（orders / fills / W-L / win rate / avg R / total R）</span></div>
+<section class="card" style="padding:0;overflow:hidden">
+  <table class="table">
+    <thead>
+      <tr><th>Strategy</th><th class="num">Orders</th><th class="num">Fills</th><th class="num">W / L</th>
+      <th class="num">Win rate</th><th class="num">Avg R</th><th class="num">Total R</th></tr>
+    </thead>
+    <tbody id="ps-body"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+  </table>
 </section>
 
 <div class="section-head">
@@ -47,8 +60,8 @@
         <select class="input" id="t-result">
           <option value="">全部</option>
           <option value="TP">TP</option><option value="SL">SL</option>
-          <option value="NEITHER">NEITHER</option><option value="UNFILLED">UNFILLED</option>
-          <option value="OPEN">OPEN（待定）</option>
+          <option value="NO_FILL">NO_FILL（未成交）</option>
+          <option value="OPEN">OPEN（未定）</option>
         </select>
       </div>
       <div class="field tight">
@@ -68,7 +81,7 @@
   </div>
   <table class="table">
     <thead>
-      <tr><th>Time</th><th>Symbol</th><th>Direction</th><th>Strategy</th><th>Conf</th><th>Result</th><th class="num">P&amp;L R</th></tr>
+      <tr><th>Time</th><th>Symbol</th><th>Direction</th><th>Strategy</th><th>Conf</th><th>Result</th><th class="num" id="th-pnl" style="cursor:pointer" title="点击按 P&amp;L R 排序">P&amp;L R ⇅</th></tr>
     </thead>
     <tbody id="t-body"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
   </table>

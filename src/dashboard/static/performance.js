@@ -122,8 +122,18 @@
     var lastX = x(values.length - 1), lastY = y(values[values.length - 1]);
     svg.appendChild(el("circle", { cx: lastX, cy: lastY, r: 3.2, fill: main }));
 
-    text(svg, fmtTime(points[0].time), padL, H - 6);
-    text(svg, fmtTime(points[points.length - 1].time), W - padR, H - 6, "end");
+    // x 轴时间刻度（首 / 中 / 尾）
+    var tickIdx = points.length >= 4 ? [0, Math.floor((points.length - 1) / 2), points.length - 1] : [0, points.length - 1];
+    tickIdx.forEach(function (i, k) {
+      var tx = x(i);
+      if (k > 0 && k < tickIdx.length - 1) {
+        svg.appendChild(el("line", {
+          x1: tx, x2: tx, y1: padT, y2: padT + ih,
+          stroke: "#233043", "stroke-width": 1, "stroke-dasharray": "2 4",
+        }));
+      }
+      text(svg, fmtTime(points[i].time), tx, H - 6, k === 0 ? "start" : k === tickIdx.length - 1 ? "end" : "middle");
+    });
   }
 
   /* ── Decision quality: x = 时间 · y = 信心 · 气泡 = 盈亏 ── */
@@ -144,8 +154,15 @@
       String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   }
   function filteredDecisions() {
-    var sym = document.getElementById("t-symbol").value;
-    return decisions.filter(function (t) { return !sym || t.symbol === sym; });
+    var sym = (document.getElementById("t-symbol") || {}).value || "";
+    var res = (document.getElementById("t-result") || {}).value || "";
+    var dir = (document.getElementById("t-dir") || {}).value || "";
+    return decisions.filter(function (t) {
+      if (sym && t.symbol !== sym) return false;
+      if (res && tradeKind(t) !== res) return false;
+      if (dir && String(t.opinion || "").toUpperCase() !== dir) return false;
+      return true;
+    });
   }
 
   function renderScatter(list) {
@@ -260,11 +277,12 @@
   }
 
   function resultBadge(t) {
-    if (t.status === "open") return '<span class="badge warn">OPEN</span>';
-    if (t.is_filled === false) return '<span class="badge neutral">UNFILLED</span>';
-    var k = resultKind(t);
-    if (k === "tp") return '<span class="badge bull">TP</span>';
-    if (k === "sl") return '<span class="badge bear">SL</span>';
+    var k = tradeKind(t);
+    if (k === "TP") return '<span class="badge bull">TP</span>';
+    if (k === "SL") return '<span class="badge bear">SL</span>';
+    if (k === "NO_FILL") return '<span class="badge neutral">NO_FILL</span>';
+    if (k === "OPEN") return '<span class="badge warn" title="未定：open（已成交未触 TP/SL）或 pending（forward 数据不够）">OPEN</span>';
+    if (k === "HOLD") return '<span class="badge neutral">HOLD</span>';
     return '<span class="badge neutral">' + esc(t.tp_sl_result || "—") + "</span>";
   }
 
@@ -272,24 +290,39 @@
   var tradeLimit = 50;
 
   function tradeKind(t) {
+    if (t.tp_sl_result === "HOLD" || t.status === "hold") return "HOLD";
     if (t.status === "open") return "OPEN";
-    if (t.is_filled === false) return "UNFILLED";
+    if (t.is_filled === false) return "NO_FILL";
     var r = String(t.tp_sl_result || "").toUpperCase();
     if (r.indexOf("TP") === 0) return "TP";
     if (r.indexOf("SL") === 0) return "SL";
-    return "NEITHER";
+    if (r.indexOf("NO_FILL") === 0) return "NO_FILL";
+    if (r.indexOf("OPEN") === 0) return "OPEN";
+    return "OTHER";
   }
 
+  var sortPnl = null;      // null | "asc" | "desc"（按 P&L R 排序）
+
   function filteredTrades() {
-    var sym = document.getElementById("t-symbol").value;
-    var res = document.getElementById("t-result").value;
-    var dir = document.getElementById("t-dir").value;
-    return trades.filter(function (t) {
+    var sym = (document.getElementById("t-symbol") || {}).value || "";
+    var res = (document.getElementById("t-result") || {}).value || "";
+    var dir = (document.getElementById("t-dir") || {}).value || "";
+    var rows = trades.filter(function (t) {
       if (sym && t.symbol !== sym) return false;
       if (res && tradeKind(t) !== res) return false;
       if (dir && String(t.opinion || "").toUpperCase() !== dir) return false;
       return true;
     });
+    if (sortPnl) {
+      rows = rows.slice().sort(function (a, b) {
+        var av = a.pnl_pct, bv = b.pnl_pct;
+        if (av == null && bv == null) return 0;
+        if (av == null) return 1;            // 无 P&L 的排最后
+        if (bv == null) return -1;
+        return sortPnl === "asc" ? (av - bv) : (bv - av);
+      });
+    }
+    return rows;
   }
 
   function renderTradePager(total) {
@@ -369,6 +402,30 @@
     });
   }
 
+  /* ── By strategy ────────────────────────────────────── */
+  function renderByStrategy(bs) {
+    var body = document.getElementById("ps-body");
+    if (!body) return;
+    var names = Object.keys(bs || {});
+    if (!names.length) {
+      body.innerHTML = '<tr><td colspan="7" class="muted">暂无数据</td></tr>';
+      return;
+    }
+    body.innerHTML = names.map(function (name) {
+      var b = bs[name] || {};
+      var rr = b.total_r == null ? "—" : (b.total_r >= 0 ? "+" : "") + Number(b.total_r).toFixed(2) + "R";
+      return "<tr>" +
+        '<td class="sym">' + esc(name) + "</td>" +
+        '<td class="num">' + (b.orders != null ? b.orders : "—") + "</td>" +
+        '<td class="num">' + (b.fills != null ? b.fills : "—") + "</td>" +
+        '<td class="num">' + (b.wins != null ? b.wins : "—") + " / " + (b.losses != null ? b.losses : "—") + "</td>" +
+        '<td class="num">' + (b.win_rate != null ? Number(b.win_rate).toFixed(1) + "%" : "—") + "</td>" +
+        '<td class="num">' + (b.avg_r != null ? (b.avg_r >= 0 ? "+" : "") + Number(b.avg_r).toFixed(2) : "—") + "</td>" +
+        '<td class="num ' + (b.total_r == null ? "" : b.total_r >= 0 ? "ok" : "bad") + '">' + rr + "</td>" +
+        "</tr>";
+    }).join("");
+  }
+
   /* ── Load + resize ──────────────────────────────────── */
   function drawCharts() {
     renderEquity(equityPoints);
@@ -395,6 +452,7 @@
       equityPoints = p.equity_curve || [];
       renderEquity(equityPoints);
       fillStrategies(p.strategies || []);
+      renderByStrategy(p.by_strategy || {});
     }).catch(function () {});
     getJSON("/api/trades" + q).then(function (d) {
       trades = (d.trades || []).slice().sort(function (a, b) {
@@ -426,9 +484,25 @@
     el.addEventListener(el.tagName === "INPUT" ? "input" : "change", function () {
       tradePage = 0;
       renderTrades();
-      if (id === "t-symbol") renderScatter(filteredDecisions());
+      renderScatter(filteredDecisions());
     });
   });
+
+  // P&L 列点击排序
+  var thPnl = document.getElementById("th-pnl");
+  if (thPnl) {
+    thPnl.addEventListener("click", function () {
+      sortPnl = sortPnl === "desc" ? "asc" : "desc";
+      thPnl.textContent = "P&L R " + (sortPnl === "desc" ? "↓" : "↑");
+      tradePage = 0;
+      renderTrades();
+    });
+  }
+
+  // 数据集新鲜度横幅（顶部）
+  getJSON("/api/health").then(function (h) {
+    if (BS.datasetBanner) BS.datasetBanner("p-banner", h.supported_symbols || []);
+  }).catch(function () {});
 
   var limitSel = document.getElementById("t-limit");
   if (limitSel) {

@@ -21,6 +21,7 @@
   </div>
   <div id="r-plan-box"></div>
   <div id="r-result"></div>
+  <div id="r-recent"></div>
 </section>
 
 <div class="section-head">
@@ -44,7 +45,7 @@
 
 <div class="section-head">
   <h2>Evolution</h2>
-  <span class="hint">7（patch）：参数网格 → 样本内选优 → 样本外验证 → 采纳/拒绝；不重调 LLM；用当前 selection 的全部 decision</span>
+  <span class="hint">7（patch）：参数网格 → 样本内选优 → 样本外验证 → 采纳/拒绝；不重调 LLM；用当前 selection 的 decision</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -54,10 +55,10 @@
         <option value="vp_trend">vp_trend</option>
         <option value="vp_range">vp_range</option>
       </select></div>
-    <div class="field tight grow"><span class="lbl">策略参数网格（JSON；留空 = 默认）</span>
-      <input class="input" id="j-grid" placeholder='{"structural_buffer_atr":[0.75,1.5,2.5]}'></div>
-    <div class="field tight grow"><span class="lbl">Exit 网格（JSON，可选）</span>
-      <input class="input" id="j-exit" placeholder='{"trail_distance_r":[1,2,3]}'></div>
+    <div class="field tight"><span class="lbl">From ts（可选）</span>
+      <input class="input" id="j-from" placeholder="2026-12-14 或 1797220800000"></div>
+    <div class="field tight"><span class="lbl">To ts（可选）</span>
+      <input class="input" id="j-to" placeholder="留空 = 到最新"></div>
     <label class="chk"><input type="checkbox" id="j-apply"> 采纳后写回配置（--apply）</label>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <div class="row">
@@ -66,6 +67,18 @@
       </div></div>
   </div>
   <div id="j-selection" class="small muted" style="margin-top:var(--sp-2)"></div>
+  <div class="grid grid-2" style="margin-top:var(--sp-3);align-items:start">
+    <div>
+      <div class="small muted" style="margin-bottom:4px">策略参数网格（每行：参数名 + 逗号分隔取值；空 = 默认）</div>
+      <div class="grid-rows" id="j-grid-rows"></div>
+      <button class="btn sm" id="j-grid-add" style="margin-top:6px">+ 添加参数</button>
+    </div>
+    <div>
+      <div class="small muted" style="margin-bottom:4px">Exit 网格（可选；例：trail_distance_r → 1, 2, 3）</div>
+      <div class="grid-rows" id="j-exit-rows"></div>
+      <button class="btn sm" id="j-exit-add" style="margin-top:6px">+ 添加 exit 参数</button>
+    </div>
+  </div>
   <div id="j-status" class="small muted" style="margin-top:var(--sp-2)"></div>
   <div id="j-output" class="raw" style="display:none"></div>
   <div id="j-report"></div>

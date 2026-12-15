@@ -11,14 +11,15 @@
   </div>
 
   <section class="card dec-hero" id="d-header"><div class="empty">Loading…</div></section>
+  <div id="d-banner"></div>
 
   <div class="grid grid-2" style="margin-top:16px;align-items:start">
     <div>
-      <div class="section-head"><h2>Order</h2><span class="hint">选中的订单（计划）</span></div>
+      <div class="section-head"><h2>Order</h2><span class="hint">选中的订单（计划，来自 decision）</span></div>
       <section class="card"><div id="d-order"></div></section>
     </div>
     <div>
-      <div class="section-head"><h2>Outcome</h2><span class="hint">成交结果</span></div>
+      <div class="section-head"><h2>Outcome</h2><span class="hint">规则模拟（audit，只写 resolved）</span></div>
       <section class="card"><div id="d-outcome"></div></section>
     </div>
   </div>
@@ -28,6 +29,12 @@
 
   <div class="section-head"><h2>Read</h2><span class="hint">LLM 读盘</span></div>
   <section class="card"><div id="d-read"></div></section>
+
+  <div class="section-head"><h2>Live vs audit</h2><span class="hint">实盘真实成交 vs 规则模拟：entry/SL/TP 必须一致，只有 exit/pnl 因滑点略有差异</span></div>
+  <section class="card"><div id="d-live"><span class="muted">—</span></div></section>
+
+  <div class="section-head"><h2>Trace</h2><span class="hint">链路 key、版本与时间线（输入寻址，可回溯）</span></div>
+  <section class="card"><div id="d-trace"><span class="muted">—</span></div></section>
 </div>
 {% endblock %}
 

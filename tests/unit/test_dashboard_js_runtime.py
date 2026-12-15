@@ -138,9 +138,18 @@ const gate = { symbols: [{
   ],
   chosen: { strategy_id: "vp_trend", direction: "SHORT", order: { kind: "limit", entry: 3710, tp: 3690, sl: 3715, rr: 4.0 } },
   run_id: "20261214_094509", key: "abc123def456", loop_running: true,
+  kind: "tp", result: { filled: true, exit_reason: "tp", pnl_r: 1.8 },
+  generated_at: new Date(Date.now() - 20 * 60000).toISOString(),
+  last_trade: { closed_at: new Date(Date.now() - 40 * 60000).toISOString(), decision_key: "oldkey000001",
+    strategy_id: "vp_trend", direction: "SHORT", entry: 3710, exit_price: 3690.4, pnl_r: 1.77, exit_reason: "tp" },
   loop_updated_at: new Date().toISOString(), loop_error: "",
-  loop_events: [{ tick: 1, price: 3709, event: "hold", detail: { reason: "no decision" } }],
-  position: { net_qty: 0.5, status: "open", direction: "SHORT", entry_price: 3700, tp_price: 3720, sl_price: 3690, active_orders: 2 } }] };
+  loop_events: [
+    { tick: 40, price: 3709, event: "hold", detail: { reason: "no decision" } },
+    { tick: 41, price: 3565.25, event: "enter", detail: { direction: "LONG", entry: 3565.25, tp: 3594.01, sl: 3550.87 } },
+  ],
+  position: { net_qty: 0, status: "pending", direction: "LONG", entry_price: 3565.25, tp_price: 3594.01,
+    sl_price: 3550.87, active_orders: 1, strategy_id: "vp_trend", decision_key: "dec999",
+    decision_ts: Date.now() - 50 * 60000 } }] };
 global.fetch = (url) => {
   const u = String(url);
   const data = u.indexOf("health") !== -1 ? health
@@ -155,7 +164,9 @@ require(livePath);
 setTimeout(() => {
   const html = (elements["live-symbols"] || {})._html || "";
   const need = ["XAUTUSDT", "TREND_DOWN", "SHORT_LIMIT", "vp_trend", "SHORT limit",
-                "连接正常", "查看决策", "/decisions/abc123def456"];
+                "连接正常", "查看决策", "/decisions/abc123def456",
+                "TP 止盈", "+1.80R", "最近平仓（live）", "+1.77R", "oldkey000001",
+                "PENDING", "LONG limit", "已等", "/decisions/dec999", "下次", "enter"];
   for (const token of need) {
     if (html.indexOf(token) === -1) {
       console.error("live card missing: " + token + "\n" + html.slice(0, 600));
@@ -223,26 +234,29 @@ global.EventSource = undefined;
 const now = new Date().toISOString();
 const logsData = {
   logs: [
+    { ts: now, level: "error", component: "read", event: "error", symbol: "BTCUSDT", model: "deepseek-flash", error: "HTTP 504", decision_ts: 1797213600000, run_id: "r1" },
     { ts: now, level: "error", component: "live", event: "error", symbol: "XAUTUSDT", error: "boom" },
-    { ts: now, level: "info", component: "llm", event: "call", symbol: "XAUTUSDT", model: "deepseek-flash", elapsed_ms: 5200, macro: "TREND_DOWN", micro: "SHORT_LIMIT" },
+    { ts: now, level: "info", component: "audit", event: "outcome", symbol: "XAUTUSDT", decision_ts: 1797213600000, decision_key: "abc123def456", exit_reason: "tp", pnl_r: 1.8, run_id: "r2" },
+    { ts: now, level: "info", component: "read", event: "call", symbol: "XAUTUSDT", model: "deepseek-flash", elapsed_ms: 5200, macro: "TREND_DOWN", micro: "SHORT_LIMIT", decision_ts: 1797213600000, run_id: "r1" },
     { ts: now, level: "info", component: "live", event: "hold", symbol: "XAUTUSDT", px: 3685.58, reason: "no decision" },
     { ts: now, level: "info", component: "live", event: "hold", symbol: "XAUTUSDT", px: 3647.85, reason: "no decision" },
   ],
   summary: {
-    now, window_minutes: 60,
+    now, window_minutes: 1440,
     last: {
       server: { ts: now, version: "26.12.12", commit: "0ee12d33", port: 8091, data_root: "data" },
       live: { ts: now, event: "hold", symbol: "XAUTUSDT" },
-      llm: { ts: now, event: "call", symbol: "XAUTUSDT" },
+      read: { ts: now, event: "call", symbol: "XAUTUSDT" },
+      audit: { ts: now, event: "done", symbol: "XAUTUSDT", resolved: 6, open: 1, pending: 1, hold: 2, written: 6, elapsed_ms: 900 },
       job: { ts: now, kind: "audit", event: "done", symbol: "XAUTUSDT", returncode: 0, elapsed_ms: 1200 },
     },
-    counts: { live: 3, llm: 1 }, levels: { info: 3, warn: 0, error: 1 },
-    errors: 1, warnings: 0,
+    counts: { live: 3, read: 2, audit: 1 }, levels: { info: 4, warn: 0, error: 2 },
+    errors: 2, warnings: 0,
     error_samples: [{ ts: now, level: "error", component: "live", event: "error", symbol: "XAUTUSDT", error: "boom" }],
-    llm: { calls: 1, errors: 0, fallbacks: 0, avg_ms: 5200, max_ms: 5200 },
+    read: { calls: 1, errors: 1, fallbacks: 0, avg_ms: 5200, max_ms: 5200 },
   },
   live: { running: ["XAUTUSDT"], dry_run: true },
-  components: ["live", "llm", "job", "server"],
+  components: ["history", "feature", "read", "decision", "audit", "patch", "live", "server", "job"],
 };
 global.BSv2 = {
   util: { esc: (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])) },
@@ -254,14 +268,16 @@ require(logsPath);
 setTimeout(() => {
   const health = (elements["log-health"] || {})._html || "";
   const body = (elements["l-body"] || {})._html || "";
-  const needHealth = ["SERVER", "v26.12.12", "运行中", "dry-run", "1 次调用", "ERRORS", "1", "boom"];
+  const needHealth = ["SERVER", "v26.12.12", "运行中", "dry-run", "READ · 24h", "1 次 LLM 调用",
+                      "AUDIT", "resolved 6", "ERRORS", "2", "boom"];
   for (const token of needHealth) {
     if (health.indexOf(token) === -1) {
-      console.error("health card missing: " + token + "\n" + health.slice(0, 800));
+      console.error("health card missing: " + token + "\n" + health.slice(0, 1200));
       process.exit(1);
     }
   }
-  const needBody = ["LLM deepseek-flash", "5.2s", "TREND_DOWN / SHORT_LIMIT", "HOLD", "px 3,685.58", "boom", "×2"];
+  const needBody = ["READ deepseek-flash", "5.2s", "TREND_DOWN / SHORT_LIMIT", "AUDIT TP", "+1.80R",
+                    "abc123def456", "READ error", "HTTP 504", "run r1", "HOLD", "px 3,685.58", "boom", "×2"];
   for (const token of needBody) {
     if (body.indexOf(token) === -1) {
       console.error("log row missing: " + token + "\n" + body.slice(0, 1200));
@@ -417,7 +433,10 @@ function makeEl(id) {
     removeAttribute() {}, addEventListener() {},
     querySelectorAll() { return []; }, querySelector() { return null; },
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
-    appendChild(c) { return c; }, removeChild(c) { return c; }, firstChild: null,
+    appendChild(c) { this.children.push(c); return c; }, removeChild(c) { return c; },
+    firstChild: null,
+    insertAdjacentHTML(pos, html) { this._html += html; this.children.push(makeEl("row")); },
+    get lastElementChild() { return this.children[this.children.length - 1] || null; },
   };
   Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; } });
   return el;
@@ -472,6 +491,11 @@ const patches = {
     { run_id: "20261215_120000", strategy: "vp_trend", accepted: true, created_at: "2026-12-15T12:00:00+00:00",
       reason: "accepted: beats baseline", baseline: { train: { orders: 5, fills: 5, closed: 4, total_r: 1.68, win_rate: 0.5 }, test: { orders: 3, fills: 3, closed: 2, total_r: 0.5, win_rate: 0.5 } },
       chosen: { strategy: { structural_buffer_atr: 1.5 }, exit: { trail_distance_r: 2.0 } },
+      candidates: [
+        { strategy: { structural_buffer_atr: 1.5 }, exit: { trail_distance_r: 2.0 },
+          train: { orders: 5, fills: 5, closed: 4, total_r: 4.44, win_rate: 0.5 }, fitness: 4.44 },
+        { strategy: { structural_buffer_atr: 2.5 }, exit: {}, train: { orders: 5, fills: 3, closed: 2, total_r: 1.0 }, fitness: null },
+      ],
       test_result: { orders: 3, fills: 3, closed: 2, total_r: 1.8, win_rate: 0.5 },
       patch: { strategy: { structural_buffer_atr: 1.5 } }, applied: null },
     { run_id: "20261214_180000", strategy: "vp_trend", accepted: false, created_at: "2026-12-14T18:00:00+00:00",
@@ -534,7 +558,7 @@ setTimeout(() => {
   const recent = (elements["a-recent"] || {})._html || "";
   if (recent.indexOf("TP") === -1 || recent.indexOf("dkey123456789") === -1) problems.push("recent audits not rendered");
   const report = (elements["j-report"] || {})._html || "";
-  ["accepted", "20261215_120000", "baseline train", "chosen", "test result", "未写回配置"].forEach((t) => {
+  ["accepted", "20261215_120000", "baseline train", "chosen", "test result", "未写回配置", "fitness"].forEach((t) => {
     if (report.indexOf(t) === -1) problems.push("patch report missing: " + t);
   });
   const sel = (elements["j-selection"] || {})._html || "";
@@ -552,6 +576,235 @@ def test_run_js_plan_result_coverage_and_patch_report(tmp_path):
     harness = tmp_path / "run_harness.js"
     harness.write_text(RUN_HARNESS, encoding="utf-8")
     proc = subprocess.run([NODE, str(harness), str(APP_JS), str(RUN_JS)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
+DECISIONS_JS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "decisions.js"
+
+DECISIONS_HARNESS = r'''const appPath = process.argv[2];
+const decPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+
+const elements = {};
+function makeEl(id) {
+  const el = {
+    id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    onclick: null, clientWidth: 700,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; },
+    removeAttribute() {}, addEventListener() {},
+    querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { return c; }, removeChild(c) { return c; }, firstChild: null,
+  };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; } });
+  return el;
+}
+global.window = global;
+global.addEventListener = () => {};
+global.document = {
+  getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(tag) { return makeEl(tag); },
+  createElementNS(ns, name) { return makeEl("svg:" + name); },
+  querySelectorAll() { return []; },
+  addEventListener() {},
+};
+global.location = { pathname: "/decisions", search: "?symbol=XAUTUSDT&result=tp" };
+global.history = { replaceState() {} };
+global.setInterval = () => 0;
+global.EventSource = undefined;
+
+const health = { supported_symbols: ["BTCUSDT", "XAUTUSDT"], strategies: ["vp_range", "vp_trend"],
+  pulse: { age_seconds: 120, interval_minutes: 15 }, daemon: { running: false } };
+const ds = (sym) => ({ symbol: sym, decisions: 10, latest_ts: "2026-12-14T10:00:00+00:00",
+  current: {}, stale: { strategy: 0, read: 0, distill: 0 }, up_to_date: true,
+  audit: { orders: 8, resolved: 6, open: 2 } });
+const sessions = {
+  sessions: [
+    { filename: "k_tp", symbol: "XAUTUSDT", source: "grid", observed_at: "2026-12-14T02:00:00+00:00",
+      opinion: "SHORT", confidence: "high", rr: 2.0, verdict: "TRADED", template: "vp_trend",
+      macro: "TREND_DOWN", micro: "SHORT_LIMIT", strategy: "vp_trend", result: "tp",
+      pnl_r: 1.8, status: "resolved", kind: "tp" },
+    { filename: "k_sl", symbol: "XAUTUSDT", source: "grid", observed_at: "2026-12-14T03:00:00+00:00",
+      opinion: "LONG", confidence: "medium", rr: 2.0, verdict: "TRADED", template: "vp_trend",
+      macro: "TREND_UP", micro: "LONG_LIMIT", strategy: "vp_trend", result: "sl",
+      pnl_r: -1.2, status: "resolved", kind: "sl" },
+  ],
+  total: 16, offset: 0, limit: 50, has_more: false,
+  summary: { total: 16, hold: 4, tp: 3, sl: 3, no_fill: 3, open: 3, orders: 12, resolved: 9,
+    closed: 6, wins: 3, win_rate: 50.0, net_r: 0.913 },
+};
+global.fetch = (url) => {
+  const u = String(url);
+  let data = {};
+  if (u.indexOf("/api/health") !== -1) data = health;
+  else if (u.indexOf("/api/gate") !== -1) data = { symbols: [] };
+  else if (u.indexOf("/api/dataset/status/") !== -1) data = ds(u.split("/api/dataset/status/")[1].split("?")[0]);
+  else if (u.indexOf("/api/sessions") !== -1) data = sessions;
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+};
+
+require(appPath);
+require(decPath);
+
+setTimeout(() => {
+  const problems = [];
+  const body = (elements["d-body"] || {})._html || "";
+  ["TP", "+1.80R", "SL", "-1.20R", "vp_trend", "TREND_DOWN", "SHORT_LIMIT",
+   'href="/decisions/k_tp"', 'data-key="k_tp"', "high"].forEach((t) => {
+    if (body.indexOf(t) === -1) problems.push("row missing: " + t);
+  });
+  const sum = (elements["d-summary"] || {})._html || "";
+  ["共 16", "TP 3", "SL 3", "OPEN 3", "HOLD 4", "胜率 50.0%", "净 +0.91R"].forEach((t) => {
+    if (sum.indexOf(t) === -1) problems.push("summary missing: " + t);
+  });
+  const banner = (elements["d-banner"] || {})._html || "";
+  if (banner.indexOf("数据集最新") === -1) problems.push("banner not fresh");
+  const cnt = (elements["d-count"] || {}).textContent || "";
+  if (cnt.indexOf("共 16") === -1) problems.push("count: " + cnt);
+  const pager = (elements["d-pager"] || {})._html || "";
+  if (pager.indexOf("/ 16") === -1) problems.push("pager: " + pager);
+  if (elements["f-symbol"].value !== "XAUTUSDT") problems.push("symbol filter not restored from URL");
+  if (elements["f-result"].value !== "tp") problems.push("result filter not restored from URL");
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  console.log("ok");
+}, 150);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_decisions_js_filters_summary_banner(tmp_path):
+    """Decisions 列表：新列（Conf/Result/Strategy）+ 统计条 + 数据集横幅 + URL 过滤恢复。"""
+    harness = tmp_path / "decisions_harness.js"
+    harness.write_text(DECISIONS_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(harness), str(APP_JS), str(DECISIONS_JS)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
+DECISION_JS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "decision.js"
+
+DECISION_HARNESS = r'''const appPath = process.argv[2];
+const decPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+
+const elements = {};
+function makeEl(id) {
+  const el = {
+    id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    onclick: null, clientWidth: 700,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; },
+    removeAttribute() {}, addEventListener() {},
+    querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { return c; }, removeChild(c) { return c; }, firstChild: null,
+  };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; } });
+  return el;
+}
+global.window = global;
+global.addEventListener = () => {};
+global.document = {
+  getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(tag) { return makeEl(tag); },
+  createElementNS(ns, name) { return makeEl("svg:" + name); },
+  querySelectorAll() { return []; },
+  addEventListener() {},
+};
+global.location = { pathname: "/decisions/abc123", search: "" };
+global.navigator = {};
+global.document.body = makeEl("body");
+global.setInterval = () => 0;
+global.EventSource = undefined;
+const rootEl = global.document.getElementById("decision-root");
+rootEl.getAttribute = (k) => (k === "data-filename" ? "abc123" : null);
+
+const health = { supported_symbols: ["XAUTUSDT"], strategies: ["vp_range", "vp_trend"], pulse: {}, daemon: {} };
+const order = { direction: "SHORT", kind: "limit", entry: 3622.0, tp: 3593.02, sl: 3636.49, rr: 2.0 };
+const outcome = { filled: true, exit_reason: "tp", entry_price: 3622.0, exit_price: 3593.02, pnl_r: 1.8,
+  bars_to_fill: 0, bars_held: 3, mae_r: 0.05, mfe_r: 1.73 };
+const detail = {
+  _run_id: "abc123", _symbol: "XAUTUSDT", generated_at: "2026-12-14T02:00:00+00:00", ts: 1797213600000,
+  decided_at: "2026-12-14T02:15:00+00:00", reference_price: 3622.0,
+  read: { macro: "TREND_DOWN", micro: "SHORT_LIMIT", macro_confidence: "high", reasoning: "bearish retest" },
+  read_key: "rkey123", read_meta: { model: "deepseek-flash", prompt_hash: "ph1", visual_hash: "vh1",
+    read_version: "1", distill_version: "1-dv1" },
+  feature_key: "fkey456", strategies: { vp_trend: "sv1", vp_range: "sv2" },
+  actions: [
+    { strategy_id: "vp_trend", hold: false, direction: "SHORT", order: order, reason: "" },
+    { strategy_id: "vp_range", hold: true, reason: "macro TREND_DOWN not in ['RANGE']" },
+  ],
+  chosen: { strategy_id: "vp_trend", strategy_version: "sv1", direction: "SHORT", order: order, result: outcome },
+  audit_key: "akey1",
+  audit: { key: "akey1", outcome: outcome, forward: { start_ms: 1797214500000, end_ms: 1797216300000 },
+    exit_policy_hash: "eh1", created_at: "2026-12-14T03:00:14+00:00" },
+  status: "resolved", kind: "tp",
+  versions: {
+    current: { distill_version: "1-dv1",
+      read: { model: "deepseek-flash", prompt_hash: "ph1", visual_hash: "vh1", read_version: "1" } },
+    stale: { strategy: false, read: false, distill: false },
+  },
+  live_trades: [
+    { decision_key: "abc123", strategy_id: "vp_trend", direction: "SHORT", entry: 3622.0,
+      exit_price: 3593.42, sl: 3636.49, tp: 3593.02, qty: 0.276, pnl_r: 1.7724,
+      exit_reason: "tp", closed_at: "2026-12-14T03:00:06+00:00" },
+  ],
+};
+global.fetch = (url) => {
+  const u = String(url);
+  let data = {};
+  if (u.indexOf("/api/decisions/") !== -1) data = detail;
+  else if (u.indexOf("/api/health") !== -1) data = health;
+  else if (u.indexOf("/api/gate") !== -1) data = { symbols: [] };
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+};
+
+require(appPath);
+require(decPath);
+
+setTimeout(() => {
+  const problems = [];
+  const header = (elements["d-header"] || {})._html || "";
+  ["TP", "+1.80R", "TREND_DOWN", "SHORT_LIMIT", "vp_trend", "3,622", "重跑 audit"].forEach((t) => {
+    if (header.indexOf(t) === -1) problems.push("header missing: " + t);
+  });
+  const out = (elements["d-outcome"] || {})._html || "";
+  ["已成交", "TP 止盈", "+1.80R", "3,593.02", "确定于"].forEach((t) => {
+    if (out.indexOf(t) === -1) problems.push("outcome missing: " + t);
+  });
+  const acts = (elements["d-actions"] || {})._html || "";
+  ["vp_range", "HOLD", "macro TREND_DOWN"].forEach((t) => {
+    if (acts.indexOf(t) === -1) problems.push("actions missing: " + t);
+  });
+  const read = (elements["d-read"] || {})._html || "";
+  if (read.indexOf("bearish retest") === -1) problems.push("read reasoning missing");
+  const live = (elements["d-live"] || {})._html || "";
+  ["live（真实成交）", "3,593.42", "1.77R", "3,593.02", "1.80R", "entry / SL / TP 与订单一致"].forEach((t) => {
+    if (live.indexOf(t) === -1) problems.push("live compare missing: " + t);
+  });
+  const trace = (elements["d-trace"] || {})._html || "";
+  ["fkey456", "rkey123", "abc123", "akey1", "1-dv1", "deepseek-flash", "vp_trend=sv1",
+   "时间线", "决策时刻"].forEach((t) => {
+    if (trace.indexOf(t) === -1) problems.push("trace missing: " + t);
+  });
+  const banner = (elements["d-banner"] || {})._html || "";
+  if (banner.indexOf("旧版本") !== -1) problems.push("unexpected stale banner");
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  console.log("ok");
+}, 150);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_decision_js_trace_and_live_compare(tmp_path):
+    """Decision 详情：状态徽章 + Outcome + Actions + Read + Live vs audit + Trace（key/版本/时间线）。"""
+    harness = tmp_path / "decision_harness.js"
+    harness.write_text(DECISION_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(harness), str(APP_JS), str(DECISION_JS)],
                           capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert "ok" in proc.stdout

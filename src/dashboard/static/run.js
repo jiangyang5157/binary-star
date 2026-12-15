@@ -36,6 +36,65 @@
   }
   function badge(text, cls) { return '<span class="badge ' + (cls || "neutral") + '">' + esc(text) + "</span>"; }
   function confBadge(c) { return badge(c || "—", c === "high" ? "gold" : "neutral"); }
+  var kindBadge = BS.kindBadge || function (k, p) {
+    return '<span class="badge neutral">' + esc(k || "—") + "</span>" +
+      (p != null ? " " + Number(p).toFixed(2) + "R" : "");
+  };
+
+  /* ── 参数网格编辑器：参数名 + 逗号分隔取值（结构化，替代手写 JSON）── */
+  function parseVal(raw) {
+    var t = String(raw == null ? "" : raw).trim();
+    if (t === "") return null;
+    if (t === "true") return true;
+    if (t === "false") return false;
+    var n = Number(t);
+    return (t !== "" && isFinite(n)) ? n : t;
+  }
+  function gridRowHtml(key, vals) {
+    return '<div class="grid-row">' +
+      '<input class="input g-key" placeholder="参数名（如 structural_buffer_atr）" value="' + esc(key || "") + '">' +
+      '<input class="input g-vals" placeholder="取值（逗号分隔，如 0.75, 1.5, 2.5）" value="' + esc(vals || "") + '">' +
+      '<button class="g-del" title="删除">×</button></div>';
+  }
+  function addGridRow(boxId, key, vals) {
+    var box = $(boxId);
+    if (!box) return;
+    box.insertAdjacentHTML("beforeend", gridRowHtml(key, vals));
+    var row = box.lastElementChild;
+    if (row) {
+      var del = row.querySelector(".g-del");
+      if (del) del.onclick = function () {
+        if (row.parentNode) row.parentNode.removeChild(row);
+      };
+    }
+  }
+  function renderGridEditor(boxId, grid) {
+    var box = $(boxId);
+    if (!box) return;
+    box.innerHTML = "";
+    Object.keys(grid || {}).forEach(function (k) {
+      addGridRow(boxId, k, (grid[k] || []).map(String).join(", "));
+    });
+  }
+  function gridFromEditor(boxId) {
+    var box = $(boxId);
+    var out = {};
+    if (!box) return out;
+    var rows = box.querySelectorAll(".grid-row");
+    for (var i = 0; i < rows.length; i++) {
+      var keyEl = rows[i].querySelector(".g-key");
+      var valEl = rows[i].querySelector(".g-vals");
+      var key = ((keyEl && keyEl.value) || "").trim();
+      var raw = ((valEl && valEl.value) || "").trim();
+      if (!key && !raw) continue;
+      if (!key) throw new Error("网格有一行缺参数名");
+      var vals = raw.split(/[,\s]+/).map(parseVal).filter(function (v) { return v !== null; });
+      if (!vals.length) throw new Error("参数 " + key + " 没有取值");
+      out[key] = vals;
+    }
+    return out;
+  }
+
   function kv(label, valueHtml) {
     return '<div class="kv"><span>' + esc(label) + "</span><b>" + valueHtml + "</b></div>";
   }
@@ -211,6 +270,42 @@
       });
   }
 
+  /* ── 最近决策（点「填回」把 ts 放进输入框）── */
+  function loadRecent() {
+    var sym = runParams().sym;
+    var box = $("r-recent");
+    if (!box || !sym) return;
+    getJSON("/api/history/" + encodeURIComponent(sym) + "?limit=5").then(function (d) {
+      var rows = d.runs || [];
+      if (!rows.length) { box.innerHTML = ""; return; }
+      box.innerHTML = '<div class="divider"></div>' +
+        '<div class="small muted" style="margin-bottom:4px">最近决策（点「填回」把这个 ts 放进上面的输入框，再预检/运行）</div>' +
+        '<table class="table"><thead><tr><th>Time</th><th>Result</th><th>Strategy / Direction</th>' +
+        '<th class="num">RR</th><th></th></tr></thead><tbody>' +
+        rows.map(function (r) {
+          var ch = r.chosen || {};
+          var o = ch.order || {};
+          return "<tr>" +
+            '<td class="num">' + esc(fmtTime(r.generated_at)) + "</td>" +
+            "<td>" + kindBadge(r.kind, r.pnl_r) + "</td>" +
+            '<td class="small">' + (ch.strategy_id
+              ? esc(ch.strategy_id + " " + (o.direction || "") + " " + (o.kind || ""))
+              : '<span class="muted">HOLD</span>') + "</td>" +
+            '<td class="num">' + (o.rr != null ? Number(o.rr).toFixed(2) : "—") + "</td>" +
+            '<td><button class="btn sm" data-ts="' + esc(r.ts != null ? r.ts : "") + '">填回</button> ' +
+              '<a class="btn sm" href="/decisions/' + encodeURIComponent(r.key || "") + '">查看</a></td></tr>';
+        }).join("") + "</tbody></table>";
+      Array.prototype.forEach.call(box.querySelectorAll("button[data-ts]"), function (b) {
+        b.onclick = function () {
+          var tsVal = b.getAttribute("data-ts");
+          if (!tsVal) return;
+          if ($("r-ts")) $("r-ts").value = tsVal;
+          onPlan();
+        };
+      });
+    }).catch(function () {});
+  }
+
   /* ══ Audit（6）═══════════════════════════════════════════ */
   var auditTimer = null;
   var auditWasRunning = false;
@@ -277,7 +372,8 @@
       }
       if (running) {
         auditWasRunning = true;
-        setAuditMsg("audit 运行中…");
+        var lines = txt.split("\n").filter(function (x) { return x.trim(); });
+        setAuditMsg("audit 运行中…" + (lines.length ? " " + lines[lines.length - 1].trim() : ""));
         if (!auditTimer) auditTimer = setInterval(pollAudit, 1500);
       } else {
         if (auditTimer) { clearInterval(auditTimer); auditTimer = null; }
@@ -366,6 +462,23 @@
         ? '<span class="small">' + esc(JSON.stringify(p.applied)) + "</span>"
         : '<span class="muted">否（未写回配置）</span>') +
       "</div>";
+    var cands = p.candidates || [];
+    if (cands.length) {
+      var chS = JSON.stringify((p.chosen || {}).strategy || {});
+      var chE = JSON.stringify((p.chosen || {}).exit || {});
+      html += '<div class="small muted" style="margin:12px 0 4px">候选（按 train fitness 排序；chosen 高亮；候选只在内存评估、不落盘）</div>' +
+        '<table class="table"><thead><tr><th>#</th><th>strategy 覆盖</th><th>exit 覆盖</th><th>train</th>' +
+        '<th class="num">fitness</th></tr></thead><tbody>' +
+        cands.slice(0, 10).map(function (c, i) {
+          var isChosen = JSON.stringify(c.strategy || {}) === chS && JSON.stringify(c.exit || {}) === chE;
+          return "<tr" + (isChosen ? ' style="background:rgba(212,163,72,.08)"' : "") + ">" +
+            '<td class="num">' + (i + 1) + "</td>" +
+            '<td class="mono small">' + esc(JSON.stringify(c.strategy || {})) + "</td>" +
+            '<td class="mono small">' + esc(JSON.stringify(c.exit || {})) + "</td>" +
+            '<td class="small">' + esc(summ(c.train)) + "</td>" +
+            '<td class="num">' + (c.fitness == null ? "—" : Number(c.fitness).toFixed(2)) + "</td></tr>";
+        }).join("") + "</tbody></table>";
+    }
     box.innerHTML = html;
   }
 
@@ -406,9 +519,9 @@
     if (!sym) return;
     getJSON("/api/patches/" + encodeURIComponent(sym)).then(function (d) {
       renderSelection(d);
-      var gridInput = $("j-grid");
-      if (gridInput && !gridInput.value.trim() && d.default_grid) {
-        gridInput.value = JSON.stringify(d.default_grid);
+      var gbox = $("j-grid-rows");
+      if (gbox && gbox.children.length === 0 && d.default_grid) {
+        renderGridEditor("j-grid-rows", d.default_grid);
       }
       var list = d.patches || [];
       renderPatchReport(list[0] || null);
@@ -450,21 +563,27 @@
   function onJobRun() {
     var sym = patchSym();
     var strat = $("j-strategy") ? $("j-strategy").value : "vp_trend";
-    var grid = ($("j-grid") ? $("j-grid").value : "").trim();
-    var exitGrid = ($("j-exit") ? $("j-exit").value : "").trim();
-    var apply = $("j-apply") && $("j-apply").checked;
+    var gridObj, exitObj;
     try {
-      if (grid) JSON.parse(grid);
-      if (exitGrid) JSON.parse(exitGrid);
+      gridObj = gridFromEditor("j-grid-rows");
+      exitObj = gridFromEditor("j-exit-rows");
     } catch (e) {
-      setJobMsg("JSON 解析失败：" + e.message);
+      setJobMsg("网格错误：" + (e && e.message || e));
       return;
     }
+    var grid = Object.keys(gridObj).length ? JSON.stringify(gridObj) : "";
+    var exitGrid = Object.keys(exitObj).length ? JSON.stringify(exitObj) : "";
+    var from = ($("j-from") ? $("j-from").value : "").trim();
+    var to = ($("j-to") ? $("j-to").value : "").trim();
+    var apply = $("j-apply") && $("j-apply").checked;
     if (apply && !window.confirm("采纳后会写回 config/strategies/" + strat + "/config.yaml（--apply）。继续？")) return;
-    if (!window.confirm("跑 evolution（" + sym + " / " + strat + "）？\n\n不重调 LLM；约 10-30s，可 Stop。")) return;
+    var range = (from || to) ? "（ts 范围 " + (from || "最早") + " → " + (to || "最新") + "）" : "（全部 decision）";
+    if (!window.confirm("跑 evolution（" + sym + " / " + strat + "）" + range + "？\n\n不重调 LLM；约 10-30s，可 Stop。")) return;
     var q = new URLSearchParams({ kind: "evolve", symbol: sym, strategy: strat });
     if (grid) q.set("grid", grid);
     if (exitGrid) q.set("exit_grid", exitGrid);
+    if (from) q.set("ts_from", from);
+    if (to) q.set("ts_to", to);
     if (apply) q.set("apply", "true");
     setJobMsg("启动中…");
     postJSON("/api/jobs/run?" + q.toString()).then(function (res) {
@@ -484,13 +603,18 @@
   }
 
   /* ══ Init ════════════════════════════════════════════════ */
-  function initSymbols(symbols) {
+  function initSymbols(symbols, strategies) {
     ["r-symbol", "a-symbol", "j-symbol"].forEach(function (id) { fillSelect(id, symbols); });
     var box = $("r-strategies");
     if (box) {
-      box.innerHTML = ["vp_trend", "vp_range"].map(function (s) {
+      box.innerHTML = (strategies && strategies.length ? strategies : ["vp_trend", "vp_range"]).map(function (s) {
         return '<label class="chk"><input type="checkbox" value="' + esc(s) + '" checked>' + esc(s) + "</label>";
       }).join("");
+    }
+    // ?symbol=XAUTUSDT → 三个选择器都预选
+    var qsym = (new URLSearchParams(location.search).get("symbol") || "").toUpperCase();
+    if (qsym && symbols.indexOf(qsym) !== -1) {
+      ["r-symbol", "a-symbol", "j-symbol"].forEach(function (id) { if ($(id)) $(id).value = qsym; });
     }
   }
 
@@ -509,7 +633,12 @@
       var plan = $("r-plan-box"), res = $("r-result");
       if (plan) plan.innerHTML = "";
       if (res) res.innerHTML = "";
+      loadRecent();
     });
+    var gAdd = $("j-grid-add");
+    if (gAdd) gAdd.onclick = function () { addGridRow("j-grid-rows", "", ""); };
+    var eAdd = $("j-exit-add");
+    if (eAdd) eAdd.onclick = function () { addGridRow("j-exit-rows", "", ""); };
     var aSym = $("a-symbol");
     if (aSym) aSym.addEventListener("change", function () {
       var out = $("a-output"); if (out) out.style.display = "none";
@@ -527,9 +656,10 @@
   function boot() {
     bind();
     getJSON("/api/health").then(function (h) {
-      initSymbols(h.supported_symbols || []);
+      initSymbols(h.supported_symbols || [], h.strategies || []);
       loadAudit();
       loadPatches();
+      loadRecent();
       pollJob();
     }).catch(function () {});
   }

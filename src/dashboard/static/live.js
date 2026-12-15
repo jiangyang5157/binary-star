@@ -168,9 +168,12 @@
   function gateCardHtml(sym) {
     var conn = connState(sym);
     var interval = (healthState && healthState.pulse && healthState.pulse.interval_minutes) || 15;
-    var lastDec = sym.generated_at;
-    var nextDec = (lastDec && sym.loop_running)
-      ? new Date(new Date(lastDec).getTime() + interval * 60000).toISOString() : null;
+    var lastDec = sym.generated_at;                    // 决策 bar 的 open_time
+    var lastMs = lastDec ? new Date(lastDec).getTime() : null;
+    var decidedMs = lastMs != null ? lastMs + interval * 60000 : null;   // 决策在 bar 收盘时做出
+    var decidedIso = decidedMs != null ? new Date(decidedMs).toISOString() : null;
+    var nextDec = (decidedMs != null && sym.loop_running)
+      ? new Date(decidedMs + interval * 60000).toISOString() : null;
     return '<section class="card symbol-card">' +
       '<div class="card-head">' +
         '<span class="sym-name">' + esc(sym.symbol) + "</span>" +
@@ -182,7 +185,8 @@
         '<span class="conn"><span class="conn-dot ' + conn.dot + '"></span>' + esc(conn.text) + "</span>" +
       "</div>" +
       '<div class="pulse-strip">' +
-        '<span>上次决策 <b>' + esc(fmtClock(lastDec)) + "</b> <span class='muted'>(" + esc(fmtAge(lastDec)) + ")</span></span>" +
+        '<span title="决策在该 bar 收盘时做出（+' + esc(interval) + 'm）">上次决策 <b>' + esc(fmtClock(decidedIso || lastDec)) + "</b> " +
+          "<span class='muted'>(bar " + esc(fmtClock(lastDec)) + " · " + esc(fmtAge(decidedIso || lastDec)) + ")</span></span>" +
         '<span class="sep">·</span>' +
         '<span>节奏 <b>' + esc(interval) + "m</b>" +
           (nextDec ? " · 下次 <b>~" + esc(fmtClock(nextDec)) + "</b>" : " · loop 停止") + "</span>" +
@@ -194,9 +198,12 @@
       '<div class="decision-line"><span class="small muted">上次决策</span> ' +
         '<b>' + esc((sym.macro || "—") + " / " + (sym.micro || "—")) + "</b> → " + decisionLine(sym) +
       "</div>" +
+      resultLine(sym) +
+      lastTradeLine(sym) +
+      eventsHtml(sym) +
       '<div class="row" style="margin-top:8px">' +
         (sym.key ? '<a class="btn sm" href="/decisions/' + encodeURIComponent(sym.key) + '">查看决策</a>' : "") +
-        '<a class="btn sm" href="/logs">查看日志</a>' +
+        '<a class="btn sm" href="/logs?symbol=' + encodeURIComponent(sym.symbol || "") + '">查看日志</a>' +
       "</div>" +
     "</section>";
   }
@@ -204,27 +211,108 @@
   function positionSection(sym) {
     var kind = positionKind(sym);
     var pos = sym.position || {};
+    var interval = (healthState && healthState.pulse && healthState.pulse.interval_minutes) || 15;
+    var decKey = pos.decision_key || "";
+    var strat = pos.strategy_id || "";
+    var decBtn = decKey
+      ? '<a class="btn sm" href="/decisions/' + encodeURIComponent(decKey) + '">开仓决策</a>'
+      : "";
     if (kind === "flat") {
       return '<div class="pos-in-card"><span class="badge neutral">FLAT</span> ' +
         '<span class="small muted">无持仓 / 无挂单</span></div>';
     }
     if (kind === "pending") {
+      var waitTxt = "—";
+      if (pos.decision_ts != null && Number(pos.decision_ts) > 0) {
+        var placed = Number(pos.decision_ts) + interval * 60000;
+        var refT = sym.loop_updated_at ? new Date(sym.loop_updated_at).getTime() : Date.now();
+        var waited = Math.max(0, Math.round((refT - placed) / 60000));
+        waitTxt = "已等 " + waited + "m（超时 2h）";
+      }
       return '<div class="pos-in-card">' +
         '<div class="kv"><span><span class="badge warn">PENDING</span> ' +
-          esc(String(pos.direction || "").toUpperCase()) + " limit</span>" +
+          esc(String(pos.direction || "").toUpperCase()) + " limit" +
+          (strat ? ' <span class="small muted">· ' + esc(strat) + "</span>" : "") + "</span>" +
           '<b class="mono">@ ' + fmtPriceOrDash(pos.entry_price) + "</b></div>" +
         positionLane(sym, pos, 0) +
         '<div class="kv"><span>SL / TP</span><b class="mono">' +
           fmtPriceOrDash(pos.sl_price) + " / " + fmtPriceOrDash(pos.tp_price) + "</b></div>" +
+        '<div class="kv"><span>挂单</span><b class="small muted">' + esc(waitTxt) + "</b></div>" +
+        (decBtn ? '<div class="row" style="margin-top:6px">' + decBtn + "</div>" : "") +
       "</div>";
     }
     var qty = Number(pos.net_qty || 0);
     var sideCls = qty > 0 ? "bull" : "bear";
     return '<div class="pos-in-card">' +
-      '<div class="kv"><span><span class="badge ' + sideCls + '">' + (qty > 0 ? "LONG" : "SHORT") + "</span></span>" +
+      '<div class="kv"><span><span class="badge ' + sideCls + '">' + (qty > 0 ? "LONG" : "SHORT") + "</span>" +
+        (strat ? ' <span class="small muted">· ' + esc(strat) + "</span>" : "") + "</span>" +
         '<b class="mono">' + Math.abs(qty) + "</b></div>" +
       positionLane(sym, pos, qty) +
+      (decBtn ? '<div class="row" style="margin-top:6px">' + decBtn + "</div>" : "") +
     "</div>";
+  }
+
+  /* 上次决策的结果（audit 当前版本） */
+  function resultLine(sym) {
+    var kind = sym && sym.kind ? sym.kind : (sym && sym.chosen ? "open" : "hold");
+    if (!kind || kind === "hold") return "";
+    var res = sym.result || {};
+    var labels = {
+      tp: ["TP 止盈", "bull"], sl: ["SL 止损", "bear"],
+      no_fill: ["未成交 no_fill", "neutral"], open: ["未定 open/pending", "warn"],
+    };
+    var m = labels[kind] || [String(kind).toUpperCase(), "neutral"];
+    var pnl = res.pnl_r;
+    var h = '<div class="decision-line" style="margin-top:4px"><span class="small muted">结果</span> ' +
+      '<span class="badge ' + m[1] + '">' + esc(m[0]) + "</span>";
+    if (pnl != null && isFinite(pnl)) {
+      h += ' <b class="mono ' + (pnl >= 0 ? "text-ok" : "text-bad") + '">' +
+        (pnl >= 0 ? "+" : "") + Number(pnl).toFixed(2) + "R</b>";
+    }
+    if (kind === "open") {
+      h += ' <span class="small muted">audit 未落盘（等后续 bar / 去补数据）</span>';
+    }
+    h += "</div>";
+    return h;
+  }
+
+  /* 最近一笔 live 真实平仓 */
+  function lastTradeLine(sym) {
+    var t = sym.last_trade;
+    if (!t || t.pnl_r == null) return "";
+    var cls = t.exit_reason === "tp" ? "bull" : t.exit_reason === "sl" ? "bear" : "neutral";
+    return '<div class="decision-line" style="margin-top:4px"><span class="small muted">最近平仓（live）</span> ' +
+      '<span class="badge ' + cls + '">' + esc(String(t.exit_reason || "").toUpperCase() || "—") + "</span> " +
+      '<b class="mono ' + (t.pnl_r >= 0 ? "text-ok" : "text-bad") + '">' +
+      (t.pnl_r >= 0 ? "+" : "") + Number(t.pnl_r).toFixed(2) + "R</b>" +
+      (t.decision_key ? ' <a class="small" href="/decisions/' + encodeURIComponent(t.decision_key) + '">查看决策</a>' : "") +
+      "</div>";
+  }
+
+  /* loop 最近事件（最多 4 条） */
+  function eventsHtml(sym) {
+    var evs = (sym.loop_events || []).slice(-4);
+    if (!evs.length) return "";
+    var cls = {
+      hold: "neutral", enter: "warn", fill: "neutral", exit: "bull", move_sl: "neutral",
+      partial: "neutral", entry_timeout: "warn", entry_rejected: "warn", error: "bear",
+      stop: "neutral", start: "neutral",
+    };
+    return '<div class="live-events">' + evs.map(function (e) {
+      var d = e.detail || {};
+      var bits = [];
+      if (d.reason) bits.push(d.reason);
+      if (d.entry != null && e.event === "enter") bits.push("e=" + d.entry);
+      if (d.qty != null) bits.push("qty " + d.qty);
+      if (d.pnl_r != null) bits.push((d.pnl_r >= 0 ? "+" : "") + Number(d.pnl_r).toFixed(2) + "R");
+      var txt = String(bits.join(" · ")).slice(0, 110);
+      return '<div class="live-ev">' +
+        '<span class="ev-name">#' + esc(e.tick != null ? e.tick : "—") + "</span>" +
+        '<span class="badge ' + (cls[e.event] || "neutral") + '">' + esc(e.event) + "</span>" +
+        '<span class="ev-px">' + esc(e.price != null ? "$" + price(e.price) : "—") + "</span>" +
+        (txt ? '<span class="muted small">' + esc(txt) + "</span>" : "") +
+        "</div>";
+    }).join("") + "</div>";
   }
 
   function renderSymbols() {
@@ -239,15 +327,17 @@
   }
 
   /* ── Pulse sparkline (one per symbol card) ───────────── */
-  var STRATEGIES = ["vp_trend", "vp_range"];
-  var controlStrategies = STRATEGIES.slice();
+  function strategyList() {
+    return (healthState && healthState.strategies) || ["vp_trend", "vp_range"];
+  }
+  var controlStrategies = strategyList().slice();
   try {
     var savedStr = JSON.parse(sessionStorage.getItem("loop-strategies") || "null");
     if (Array.isArray(savedStr) && savedStr.length) controlStrategies = savedStr;
   } catch (e) { /* ignore */ }
 
   function strategyChoices() {
-    return STRATEGIES.map(function (name) {
+    return strategyList().map(function (name) {
       var checked = controlStrategies.indexOf(name) !== -1 ? " checked" : "";
       return '<label class="chk"><input type="checkbox" value="' + esc(name) + '"' + checked + ">" +
         esc(name) + "</label>";

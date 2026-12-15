@@ -56,6 +56,88 @@
     if (env) env.textContent = (health && health.data_root) || "data";
     var version = document.getElementById("app-version");
     if (version) version.textContent = "v" + ((health && health.version) || "—");
+    var fresh = document.getElementById("app-fresh");
+    if (fresh) {
+      var pulse = (health && health.pulse) || {};
+      var running = !!(health && health.daemon && health.daemon.running);
+      var parts = [];
+      if (pulse.age_seconds != null) parts.push("最新决策 " + duration(pulse.age_seconds) + " 前");
+      if (running) parts.push("loop 运行中");
+      fresh.textContent = parts.join(" · ") || "—";
+      fresh.title = (pulse.at || "") + (running ? " · live loop running" : "");
+      fresh.style.color = running ? "var(--bull)" : "";
+    }
+  }
+
+  /* ── 统一状态徽章：hold | tp | sl | no_fill | open（+ 已定结果的 R）── */
+  function kindBadge(kind, pnlR) {
+    var k = String(kind == null ? "hold" : kind).toLowerCase();
+    var map = {
+      tp: ["TP", "bull"], sl: ["SL", "bear"], no_fill: ["NO_FILL", "neutral"],
+      open: ["OPEN", "warn"], hold: ["HOLD", "neutral"],
+    };
+    var m = map[k] || [String(kind).toUpperCase(), "neutral"];
+    var title = k === "open" ? "未定：open（已成交未触 TP/SL）或 pending（forward 数据不够）"
+      : k === "no_fill" ? "未成交：限价单在 fill_window 内没等到成交"
+      : k === "hold" ? "HOLD：没有策略下单" : "";
+    var html = '<span class="badge ' + m[1] + '"' + (title ? ' title="' + esc(title) + '"' : "") + ">" + esc(m[0]) + "</span>";
+    if (pnlR != null && isFinite(pnlR) && (k === "tp" || k === "sl")) {
+      html += ' <b class="mono ' + (pnlR >= 0 ? "text-ok" : "text-bad") + '">' +
+        (pnlR >= 0 ? "+" : "") + Number(pnlR).toFixed(2) + "R</b>";
+    }
+    return html;
+  }
+
+  function _ageStr(iso) {
+    var d = iso ? new Date(iso) : null;
+    if (!d || isNaN(d.getTime())) return "";
+    var s = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
+    if (s < 60) return s + "s 前";
+    if (s < 3600) return Math.round(s / 60) + "m 前";
+    if (s < 86400) return (s / 3600).toFixed(1) + "h 前";
+    return (s / 86400).toFixed(1) + "d 前";
+  }
+
+  /* ── 数据集新鲜度横幅（Decisions / Performance 共用）── */
+  function datasetBanner(elId, symbols) {
+    var el = document.getElementById(elId);
+    if (!el || !symbols || !symbols.length) return;
+    Promise.all(symbols.map(function (sym) {
+      return getJSON("/api/dataset/status/" + encodeURIComponent(sym)).catch(function () { return null; });
+    })).then(function (list) {
+      var ok = list.filter(Boolean);
+      if (!ok.length) { el.innerHTML = ""; return; }
+      var stale = { strategy: 0, read: 0, distill: 0 };
+      var decisions = 0, orders = 0, resolved = 0, latest = null, staleSym = "";
+      ok.forEach(function (d) {
+        stale.strategy += d.stale.strategy;
+        stale.read += d.stale.read;
+        stale.distill += d.stale.distill;
+        decisions += d.decisions;
+        orders += d.audit.orders;
+        resolved += d.audit.resolved;
+        if (d.latest_ts && (!latest || d.latest_ts > latest)) latest = d.latest_ts;
+        if (d.stale.strategy + d.stale.read + d.stale.distill && !staleSym) staleSym = d.symbol;
+      });
+      var staleTotal = stale.strategy + stale.read + stale.distill;
+      var html;
+      if (!decisions) {
+        html = '<span class="badge neutral">数据集空</span> <span class="small muted">还没有 decision —— 去 <a href="/run">Run 页</a> 跑一次 1→4（先 history/read）。</span>';
+      } else if (!staleTotal) {
+        html = '<span class="badge bull">数据集最新</span> <span class="small muted">' + decisions + " decisions · " +
+          orders + " orders · " + resolved + " resolved" +
+          (latest ? " · 最新 " + _ageStr(latest) : "") + "</span>";
+      } else {
+        var parts = [];
+        if (stale.strategy) parts.push(stale.strategy + " 条旧策略版本");
+        if (stale.read) parts.push(stale.read + " 条旧 read（model/prompt/visual）");
+        if (stale.distill) parts.push(stale.distill + " 条旧 distill");
+        html = '<span class="badge warn">数据集有旧版本</span> <span class="small">' + esc(parts.join(" · ")) +
+          '</span> <a class="btn sm" href="/run' + (staleSym ? "?symbol=" + encodeURIComponent(staleSym) : "") +
+          '">去 Run 页重跑</a>';
+      }
+      el.innerHTML = '<div class="ds-banner">' + html + "</div>";
+    });
   }
 
   /* ── State bus (SSE with polling fallback) ──────────── */
@@ -80,6 +162,8 @@
     },
     getState: function () { return lastState; },
     getJSON: getJSON,
+    kindBadge: kindBadge,
+    datasetBanner: datasetBanner,
     util: { esc: esc, money: money, price: price, duration: duration, parseDate: parseDate },
   };
 

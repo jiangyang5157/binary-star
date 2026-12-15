@@ -65,7 +65,16 @@
   function badge(text, cls) {
     return '<span class="badge ' + cls + '">' + esc(text) + "</span>";
   }
-  function compBadge(c) { return badge(c || "—", c === "live" ? "bull" : c === "llm" ? "gold" : c === "job" ? "warn" : "neutral"); }
+  function compBadge(c) {
+    var cls = c === "live" ? "bull" : c === "read" ? "gold" : (c === "job" || c === "audit") ? "warn"
+      : c === "patch" ? "neutral" : "neutral";
+    return badge(c || "—", cls);
+  }
+  function isoOfMs(ms) {
+    var n = Number(ms);
+    if (!isFinite(n) || n <= 0) return "";
+    return new Date(n).toISOString();
+  }
   function levelBadge(l) { return badge(l || "info", LEVEL_CLS[l] || "neutral"); }
 
   // ── readable message per (component, event) ──────────────
@@ -79,14 +88,95 @@
       }
       return "Server · " + esc(e);
     }
-    if (c === "llm") {
+    if (c === "read") {
       if (e === "call") {
-        return s + "LLM " + esc(r.model || "?") + " · " + fmtMs(r.elapsed_ms) + " · " +
+        return s + "READ " + esc(r.model || "?") + " · " + fmtMs(r.elapsed_ms) + " · " +
           esc(r.macro || "?") + " / " + esc(r.micro || "?") +
-          (r.fallback ? " " + badge("fallback", "warn") : "");
+          (r.fallback ? " " + badge("fallback", "warn") : "") +
+          (r.decision_ts ? ' <span class="log-x">decision ' + esc(fmtTime(isoOfMs(r.decision_ts))) + "</span>" : "");
       }
-      if (e === "error") return s + "LLM error · " + esc(r.error || r.reason || "");
-      return s + "LLM · " + esc(e) + " " + esc(r.reason || "");
+      if (e === "error") return s + "READ error · " + esc(r.error || r.reason || "");
+      if (e === "start") {
+        return s + "READ start · " + (r.count != null ? esc(r.count) + " 个决策点" : "") +
+          (r.dry_run ? "（dry-run，不调 LLM）" : "");
+      }
+      if (e === "done") {
+        return s + "READ done · built " + esc(r.built != null ? r.built : "—") +
+          " · reused " + esc(r.reused != null ? r.reused : "—") +
+          " · skipped " + esc(r.skipped != null ? r.skipped : "—") +
+          " · failed " + esc(r.failed != null ? r.failed : "—") +
+          (r.would_call != null && r.dry_run ? " · 将调用 " + esc(r.would_call) + " 次" : "") +
+          (r.elapsed_ms != null ? " · " + fmtMs(r.elapsed_ms) : "");
+      }
+      return s + "READ · " + esc(e);
+    }
+    if (c === "audit") {
+      if (e === "start") return s + "AUDIT start · " + (r.count != null ? esc(r.count) + " 个 decision" : "");
+      if (e === "outcome") {
+        var pnl = r.pnl_r == null ? "" : ' · <b class="' + (r.pnl_r >= 0 ? "ok" : "bad") + '">' +
+          (r.pnl_r >= 0 ? "+" : "") + Number(r.pnl_r).toFixed(2) + "R</b>";
+        return s + "AUDIT " + esc(String(r.exit_reason || "outcome").toUpperCase()) + pnl +
+          (r.decision_key ? ' <span class="log-x">' + esc(r.decision_key) + "</span>" : "");
+      }
+      if (e === "done") {
+        return s + "AUDIT done · resolved " + esc(r.resolved != null ? r.resolved : "—") +
+          " · open " + esc(r.open != null ? r.open : "—") +
+          " · pending " + esc(r.pending != null ? r.pending : "—") +
+          " · hold " + esc(r.hold != null ? r.hold : "—") +
+          " · written " + esc(r.written != null ? r.written : "—") +
+          (r.elapsed_ms != null ? " · " + fmtMs(r.elapsed_ms) : "");
+      }
+      if (e === "error") return s + "AUDIT error · " + esc(r.error || "");
+      return s + "AUDIT · " + esc(e);
+    }
+    if (c === "decision") {
+      if (e === "start") {
+        return s + "DECISION start · " + esc((r.strategies || []).join(", ")) +
+          (r.count != null ? " · " + esc(r.count) + " 个 ts" : "");
+      }
+      if (e === "done") {
+        return s + "DECISION done · built " + esc(r.built != null ? r.built : "—") +
+          " · reused " + esc(r.reused != null ? r.reused : "—") +
+          " · skipped " + esc(r.skipped != null ? r.skipped : "—") +
+          " · failed " + esc(r.failed != null ? r.failed : "—") +
+          (r.elapsed_ms != null ? " · " + fmtMs(r.elapsed_ms) : "");
+      }
+      if (e === "error") return s + "DECISION error · " + esc(r.error || "");
+      return s + "DECISION · " + esc(e);
+    }
+    if (c === "feature" || c === "history" || c === "patch") {
+      var label = c.toUpperCase();
+      if (e === "start") {
+        if (c === "history") {
+          return s + label + " start · " + (r.from_ms != null ? "from " + esc(r.from_ms) : "") +
+            (r.to_ms != null ? " → " + esc(r.to_ms) : "");
+        }
+        if (c === "patch") {
+          return s + label + " start · " + esc(r.strategy || "") +
+            (r.count != null ? " · " + esc(r.count) + " decisions" : "");
+        }
+        return s + label + " start" + (r.count != null ? " · " + esc(r.count) : "");
+      }
+      if (e === "done") {
+        if (c === "feature") {
+          return s + label + " done · built " + esc(r.built != null ? r.built : "—") +
+            " · reused " + esc(r.reused != null ? r.reused : "—") +
+            " · skipped " + esc(r.skipped != null ? r.skipped : "—") +
+            (r.elapsed_ms != null ? " · " + fmtMs(r.elapsed_ms) : "");
+        }
+        if (c === "history") {
+          return s + label + " done · micro " + esc(r.bars_micro != null ? r.bars_micro : "—") +
+            " · macro " + esc(r.bars_macro != null ? r.bars_macro : "—") +
+            (r.fetched != null ? " · fetched " + esc(r.fetched) : "") +
+            (r.elapsed_ms != null ? " · " + fmtMs(r.elapsed_ms) : "");
+        }
+        return s + label + " done · accepted " +
+          (r.accepted === true ? "yes" : r.accepted === false ? "no" : "—") +
+          (r.candidates != null ? " · " + esc(r.candidates) + " 候选" : "") +
+          (r.elapsed_ms != null ? " · " + fmtMs(r.elapsed_ms) : "");
+      }
+      if (e === "error") return s + label + " error · " + esc(r.error || r.reason || "");
+      return s + label + " · " + esc(e);
     }
     if (c === "job") {
       var kind = esc(r.kind || "job");
@@ -120,10 +210,10 @@
       if (e === "move_sl") return s + "SL moved → " + px(r.new_sl);
       if (e === "partial") return s + "Partial TP · qty " + esc(r.qty) + " @ " + px(r.price);
       if (e === "exit") {
-        var pnl = r.pnl_r == null ? "" :
+        var pnlL = r.pnl_r == null ? "" :
           ' · <b class="' + (r.pnl_r >= 0 ? "ok" : "bad") + '">' +
           (r.pnl_r >= 0 ? "+" : "") + Number(r.pnl_r).toFixed(2) + "R</b>";
-        return s + "EXIT " + esc(r.reason || "") + " @ " + px(r.price) + pnl;
+        return s + "EXIT " + esc(r.reason || "") + " @ " + px(r.price) + pnlL;
       }
       if (e === "entry_timeout") return s + "Pending order timeout → cancelled" + (r.entry != null ? " · entry " + px(r.entry) : "");
       if (e === "entry_rejected") return s + "Entry rejected · " + esc(r.reason || "");
@@ -141,18 +231,28 @@
       '<div class="h-sub" title="' + esc(String(sub).replace(/<[^>]+>/g, "")) + '">' + sub + "</div>" +
       "</div>";
   }
+  function winLabel(win) {
+    win = Number(win || 0);
+    if (!win || win >= 525600) return "全部";
+    if (win < 60) return win + "m";
+    if (win <= 1440) return (win / 60) + "h";        // 60 → 1h；1440 → 24h
+    if (win <= 43200) return (win / 1440) + "d";     // 43200 → 30d
+    return "全部";
+  }
   function renderHealth() {
     var el = document.getElementById("log-health");
     if (!el) return;
     var s = summary || {};
     var last = s.last || {};
-    var llm = s.llm || {};
+    var read = s.read || {};
     var srv = last.server || {};
     var liveLast = last.live || {};
     var jobLast = last.job || {};
+    var auditLast = last.audit || {};
     var running = live.running || [];
     var errs = s.errors || 0, warns = s.warnings || 0;
-    var win = s.window_minutes || 60;
+    var win = s.window_minutes || 1440;
+    var wl = winLabel(win);
 
     var cards = [];
     cards.push(card("server", "SERVER",
@@ -168,12 +268,35 @@
     if (liveLast.ts) liveSub += " · 最近 " + esc(liveLast.event || "") + " " + age(liveLast.ts);
     cards.push(card("live", "LIVE", liveVal, liveSub, running.length ? "ok" : (liveLast.ts ? "warn" : "")));
 
-    cards.push(card("llm", "LLM · " + win + "m",
-      (llm.calls || 0) + " 次调用",
-      "平均 " + (llm.avg_ms != null ? fmtMs(llm.avg_ms) : "—") +
-        " · 失败 " + (llm.errors || 0) + " · fallback " + (llm.fallbacks || 0) +
-        (llm.max_ms != null ? " · 最慢 " + fmtMs(llm.max_ms) : ""),
-      (llm.errors || 0) ? "err" : ((llm.calls || 0) ? "ok" : "")));
+    cards.push(card("read", "READ · " + wl,
+      (read.calls || 0) + " 次 LLM 调用",
+      "平均 " + (read.avg_ms != null ? fmtMs(read.avg_ms) : "—") +
+        " · 失败 " + (read.errors || 0) + " · fallback " + (read.fallbacks || 0) +
+        (read.max_ms != null ? " · 最慢 " + fmtMs(read.max_ms) : ""),
+      (read.errors || 0) ? "err" : ((read.calls || 0) ? "ok" : "")));
+
+    var aVal = "无 audit", aSub = "还没有 audit 记录", aCls = "";
+    if (auditLast.ts) {
+      aCls = "ok";
+      if (auditLast.event === "done") {
+        aVal = "resolved " + esc(auditLast.resolved != null ? auditLast.resolved : "—") +
+          " · open " + esc(auditLast.open != null ? auditLast.open : "—") +
+          " · pending " + esc(auditLast.pending != null ? auditLast.pending : "—");
+        aSub = (auditLast.written != null ? "written " + esc(auditLast.written) + " · " : "") +
+          (auditLast.elapsed_ms != null ? fmtMs(auditLast.elapsed_ms) + " · " : "") + age(auditLast.ts);
+      } else if (auditLast.event === "outcome") {
+        aVal = esc(String(auditLast.exit_reason || "outcome").toUpperCase()) +
+          (auditLast.pnl_r != null ? " " + Number(auditLast.pnl_r).toFixed(2) + "R" : "");
+        aSub = "decision " + (auditLast.decision_key || "—") + " · " + age(auditLast.ts);
+      } else if (auditLast.event === "error") {
+        aVal = "error"; aCls = "err";
+        aSub = (auditLast.error || "") + " · " + age(auditLast.ts);
+      } else {
+        aVal = esc(auditLast.event || "audit");
+        aSub = (auditLast.symbol ? esc(auditLast.symbol) + " · " : "") + age(auditLast.ts);
+      }
+    }
+    cards.push(card("audit", "AUDIT", aVal, aSub, aCls));
 
     var jTitle = jobLast.kind ? esc(jobLast.kind) + " · " + esc(jobLast.event) : "无任务";
     var jSub = jobLast.ts
@@ -187,7 +310,7 @@
     if (errs && s.error_samples && s.error_samples.length) {
       eSub = String(describe(s.error_samples[0]).replace(/<[^>]+>/g, "")).slice(0, 90);
     }
-    cards.push(card("errors", "ERRORS · " + win + "m",
+    cards.push(card("errors", "ERRORS · " + wl,
       errs + (warns ? " / " + warns + " warn" : ""), eSub,
       errs ? "err" : (warns ? "warn" : "ok")));
 
@@ -199,8 +322,8 @@
         var lvl = document.getElementById("l-level");
         var winSel = document.getElementById("l-window");
         if (lvl) lvl.value = "error";
-        if (winSel && errs) winSel.value = "60";
-        renderRows();
+        if (winSel) winSel.value = "";
+        load();
       };
     }
   }
@@ -211,15 +334,23 @@
       component: chipsComponent,
       symbol: ((document.getElementById("l-symbol") || {}).value || "").toUpperCase(),
       level: (document.getElementById("l-level") || {}).value || "",
-      windowMin: Number((document.getElementById("l-window") || {}).value || 0),
+      windowVal: (document.getElementById("l-window") || {}).value || "",
       search: ((document.getElementById("l-search") || {}).value || "").trim().toLowerCase(),
     };
   }
-
-  function inWindow(r, minutes) {
-    if (!minutes) return true;
+  function latestRunId() {
+    for (var i = 0; i < all.length; i++) { if (all[i].run_id) return all[i].run_id; }
+    return null;
+  }
+  function inWindow(r, w) {
+    if (w === "run") {
+      var rid = latestRunId();
+      return !!rid && r.run_id === rid;
+    }
+    var m = Number(w || 0);
+    if (!m) return true;
     var d = parseDate(r.ts);
-    return d ? (Date.now() - d.getTime()) <= minutes * 60000 : false;
+    return d ? (Date.now() - d.getTime()) <= m * 60000 : false;
   }
   function matches(r, q) {
     if (!q) return true;
@@ -228,8 +359,10 @@
   function pass(r, f, ignoreComponent) {
     if (!ignoreComponent && f.component && r.component !== f.component) return false;
     if (f.symbol && String(r.symbol || "").toUpperCase() !== f.symbol) return false;
-    if (f.level && (r.level || "info") !== f.level) return false;
-    if (!inWindow(r, f.windowMin)) return false;
+    if (f.level === "warn+") {
+      if ((r.level || "info") === "info") return false;
+    } else if (f.level && (r.level || "info") !== f.level) return false;
+    if (!inWindow(r, f.windowVal)) return false;
     if (!matches(r, f.search)) return false;
     return true;
   }
@@ -262,7 +395,13 @@
   }
 
   function groupKey(r) {
-    return [r.component, r.event, r.symbol || "", r.reason || "", r.macro || "", r.micro || ""].join("|");
+    // 批量 run 的同类事件按 run_id 聚合（例如一次 run 的 N 条 read/call）；其余按内容区分
+    if (r.run_id && ["read", "decision", "feature", "history"].indexOf(r.component) !== -1 &&
+        r.event !== "error") {
+      return [r.component, r.event, r.symbol || "", r.run_id].join("|");
+    }
+    return [r.component, r.event, r.symbol || "", r.reason || "", r.macro || "", r.micro || "",
+            r.decision_key || ""].join("|");
   }
   function groupRows(rows) {
     var out = [];
@@ -301,7 +440,8 @@
     var groups = groupRows(rows);
     var cnt = document.getElementById("l-count");
     if (cnt) {
-      var wtxt = f.windowMin ? " · 最近 " + (f.windowMin >= 1440 ? (f.windowMin / 1440) + " 天" : f.windowMin >= 60 ? (f.windowMin / 60) + " 小时" : f.windowMin + " 分钟") : " · 全部时间";
+      var wv = f.windowVal;
+      var wtxt = wv === "run" ? " · 最近一次 run" : (wv ? " · 最近 " + (Number(wv) >= 43200 ? (Number(wv) / 43200) + " 天" : Number(wv) >= 1440 ? (Number(wv) / 1440) + " 天" : Number(wv) >= 60 ? (Number(wv) / 60) + " 小时" : Number(wv) + " 分钟") : " · 全部时间");
       cnt.textContent = rows.length + " 条 · " + groups.length + " 组" + wtxt;
     }
     if (!rows.length) {
@@ -326,6 +466,7 @@
         '<td class="msg small">' + describe(head) +
           (n > 1 ? ' <span class="log-x" title="连续相同事件，已合并">×' + n +
             " · 自 " + esc(fmtClock(g.rows[n - 1].ts)) + "</span>" : "") +
+          (head.run_id ? ' <span class="log-x" title="run_id（同一次运行的日志）">run ' + esc(head.run_id) + "</span>" : "") +
         "</td></tr>";
       if (expanded) {
         html += '<tr class="log-detail-row"><td colspan="5">' + detailsHtml(head) + "</td></tr>";
@@ -356,13 +497,30 @@
     if (cur) sel.value = cur;
   }
 
+  function windowParam() {
+    var v = (document.getElementById("l-window") || {}).value || "";
+    if (v === "run" || v === "") return 525600;      // 让 summary 覆盖全部日志
+    return Number(v) || 1440;
+  }
+
   // ── load + auto refresh ──────────────────────────────────
   function load() {
-    return getJSON("/api/logs?limit=1000").then(function (d) {
+    return getJSON("/api/logs?limit=1000&window=" + windowParam()).then(function (d) {
       all = (d && d.logs) || [];
       summary = (d && d.summary) || {};
       live = (d && d.live) || {};
       fillSymbols();
+      // 支持 /logs?symbol=XAUTUSDT（从 Live 卡跳转带过来）
+      var qsym = (new URLSearchParams(location.search).get("symbol") || "").toUpperCase();
+      var sel = document.getElementById("l-symbol");
+      if (qsym && sel) {
+        if (!sel.querySelector('option[value="' + qsym + '"]')) {
+          var opt = document.createElement("option");
+          opt.value = qsym; opt.textContent = qsym;
+          sel.appendChild(opt);
+        }
+        sel.value = qsym;
+      }
       renderHealth();
       renderRows();
     }).catch(function () {
@@ -371,10 +529,12 @@
     });
   }
 
-  ["l-symbol", "l-level", "l-window"].forEach(function (id) {
+  ["l-symbol", "l-level"].forEach(function (id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener("change", renderRows);
   });
+  var winSel = document.getElementById("l-window");
+  if (winSel) winSel.addEventListener("change", load);
   var search = document.getElementById("l-search");
   if (search) {
     var timer = null;
@@ -386,6 +546,8 @@
   var rf = document.getElementById("l-refresh");
   if (rf) rf.onclick = load;
 
+  // 初始时间窗：24h（批量回放/样例数据也能看到）
+  if (winSel) winSel.value = "1440";
   load();
   setInterval(function () {
     var auto = document.getElementById("l-auto");
