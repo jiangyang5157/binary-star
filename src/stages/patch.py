@@ -233,6 +233,12 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
             candidates.append({"strategy": so, "exit": eo, "train": tr,
                                "fitness": _fitness(tr, min_fills)})
     candidates.sort(key=lambda c: c["fitness"], reverse=True)
+
+    def _ser(c: dict) -> dict:      # fitness 可能是 -inf（fills 不够）→ JSON 里用 null（浏览器可解析）
+        out = dict(c)
+        out["fitness"] = None if c["fitness"] == float("-inf") else round(float(c["fitness"]), 4)
+        return out
+
     chosen = candidates[0] if candidates else {"strategy": {}, "exit": {}, "train": base_train, "fitness": 0.0}
     test_res = _eval(test_ts, chosen["strategy"], chosen["exit"])
     accepted = _fitness(test_res, min_fills_test) > _fitness(base_test, min_fills_test) + margin
@@ -255,7 +261,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
         "split": {"train": len(train_ts), "test": len(test_ts)},
         "baseline": {"train": base_train, "test": base_test,
                      "exit_policy_hash": keys.exit_policy_hash(symbol)},
-        "candidates": candidates[:20],
+        "candidates": [_ser(c) for c in candidates[:20]],
         "chosen": {"strategy": chosen["strategy"], "exit": chosen["exit"]},
         "test_result": test_res,
         "accepted": accepted,

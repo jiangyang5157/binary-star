@@ -167,9 +167,10 @@ def _missing_ranges(existing_ts: List[int], lo_ts: int, hi_ts: int, iv: int) -> 
 def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[int] = None,
                    end_ms: Optional[int] = None, client: Any = None,
                    log: bool = True) -> dict:
-    """把 [start_ms, end_ms] 的 klines + derived 增量补进 history（只拉缺的部分；已收 bar 不可变）。"""
-    from src.infrastructure.binance.client import BinanceFuturesClient
+    """把 [start_ms, end_ms] 的 klines + derived 增量补进 history（只拉缺的部分；已收 bar 不可变）。
 
+    无缺失时不建 client、不碰网络（live 每 15m 一次 ensure 的开销 ≈ 读文件）。
+    """
     cfg = cfg or load_system_config()
     symbol = str(symbol).upper()
     tf = (cfg.get("data") or {}).get("timeframes") or {}
@@ -179,38 +180,44 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
     stats: Dict[str, Any] = {"symbol": symbol, "klines": {}, "derived": {}, "fetched": 0}
     if log:
         log_event("history", "start", symbol=symbol, from_ms=start_ms, to_ms=now_ms, run_id=run_id)
-    if client is None:
+    # ── 先算缺什么（只看本地），再决定是否建 client：无缺失 = 不建 client、不碰网络 ──
+    plan: List[Tuple[str, int, int]] = []        # (interval, a, b)
+    for key_name in ("macro", "micro"):
+        interval = str((tf.get(key_name) or {}).get("interval", "15m"))
+        iv = interval_ms(interval)
+        existing_ts = [int(r["open_time"]) for r in load_klines(symbol, interval, cfg)]
+        last_closed = (now_ms // iv) * iv - iv
+        if start_ms is None:
+            lo = (max(existing_ts) + iv) if existing_ts else last_closed
+        else:
+            lo = (int(start_ms) // iv) * iv
+        if lo <= last_closed:
+            for a, b in _missing_ranges(existing_ts, lo, last_closed, iv):
+                plan.append((interval, a, b))
+    derive = (cfg.get("data") or {}).get("derive") or {}
+    want_derived = any(derive.get(k) for k in ("open_interest", "long_short_ratio", "funding_rate", "liquidations"))
+    need_derived = want_derived and not any(load_derived(symbol, k, cfg) for k in DERIVED_KINDS)
+    if (plan or need_derived) and client is None:
+        from src.infrastructure.binance.client import BinanceFuturesClient
         client = BinanceFuturesClient(network_config=(cfg.get("network") or {}).get("binance"))
 
     # ── klines ──
     for key_name in ("macro", "micro"):
         interval = str((tf.get(key_name) or {}).get("interval", "15m"))
-        iv = interval_ms(interval)
-        existing = load_klines(symbol, interval, cfg)
-        existing_ts = [int(r["open_time"]) for r in existing]
-        last_closed = (now_ms // iv) * iv - iv
-        if start_ms is None:
-            # 没指定起点：只补尾部（从最后一根之后到 last_closed）
-            lo = (max(existing_ts) + iv) if existing_ts else last_closed
-        else:
-            lo = (int(start_ms) // iv) * iv
-        hi = last_closed
         fetched = 0
-        if lo <= hi:
-            runs = _missing_ranges(existing_ts, lo, hi, iv)
-            for a, b in runs:
-                bars = fetch_klines(client, symbol, interval, a, b, now_ms=now_ms)
-                fetched += len(bars)
-                merge_klines(symbol, interval, bars, cfg)
-        total = len(load_klines(symbol, interval, cfg))
-        stats["klines"][interval] = {"fetched": fetched, "total": total}
+        for iv_, a, b in plan:
+            if iv_ != interval:
+                continue
+            bars = fetch_klines(client, symbol, interval, a, b, now_ms=now_ms)
+            fetched += len(bars)
+            merge_klines(symbol, interval, bars, cfg)
+        stats["klines"][interval] = {"fetched": fetched, "total": len(load_klines(symbol, interval, cfg))}
         stats["fetched"] += fetched
 
-    # ── derived（best-effort；只在有缺/首次时拉）──
-    derive = (cfg.get("data") or {}).get("derive") or {}
-    if any(derive.get(k) for k in ("open_interest", "long_short_ratio", "funding_rate", "liquidations")):
-        d_start = int(start_ms) if start_ms is not None else now_ms - 30 * 86_400_000
-        if not any(load_derived(symbol, k, cfg) for k in DERIVED_KINDS):
+    # ── derived（best-effort；只在首次/缺时拉）──
+    if want_derived:
+        if need_derived:
+            d_start = int(start_ms) if start_ms is not None else now_ms - 30 * 86_400_000
             try:
                 rows = _derived_records(client, symbol, cfg, d_start, now_ms)
                 for kind, recs in rows.items():

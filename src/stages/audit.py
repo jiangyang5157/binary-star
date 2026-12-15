@@ -72,25 +72,35 @@ def audit_decision(symbol: str, decision: dict, cfg: Optional[dict] = None,
 
     micro_iv = cfg["data"]["timeframes"]["micro"]["interval"]
     micro_ms = common.micro_ms_of(cfg)
-    if ensure:
-        # 补齐 t1 的 forward raw（只拉缺的尾部；不够 = pending）
-        ensure_history(symbol, cfg, start_ms=ts + micro_ms, end_ms=None, client=client, log=False)
-    forward = load_klines(symbol, micro_iv, cfg, start_ms=ts + micro_ms)
-    if not forward:
-        return {"decision_key": dkey, "key": akey, "status": "pending", "written": False, "audit": None}
-    fwd_candles = to_candles(forward)
     policy = load_exit_policy(symbol=symbol)
     fill_window = pending_fill_window(cfg)
-    result = simulate_order(order, fwd_candles, TAKER_FEE, fill_window, exit_policy=policy)
-    reason = result.exit_reason
-    if reason == "bad_order":
-        return {"decision_key": dkey, "key": akey, "status": "pending", "written": False, "audit": None}
-    if reason == "no_data":
-        return {"decision_key": dkey, "key": akey, "status": "pending", "written": False, "audit": None}
-    if reason == "no_fill" and len(forward) < fill_window:
-        return {"decision_key": dkey, "key": akey, "status": "pending", "written": False, "audit": None}
-    if reason == "open":
-        return {"decision_key": dkey, "key": akey, "status": "open", "written": False, "audit": None}
+
+    def _forward() -> List[dict]:
+        return load_klines(symbol, micro_iv, cfg, start_ms=ts + micro_ms)
+
+    def _eval(forward: List[dict]):
+        """→ (result | None, status)：resolved（tp/sl/no_fill 且 fill_window 已走完）| open | pending。"""
+        if not forward:
+            return None, "pending"
+        result = simulate_order(order, to_candles(forward), TAKER_FEE, fill_window, exit_policy=policy)
+        reason = result.exit_reason
+        if reason in ("bad_order", "no_data"):
+            return result, "pending"
+        if reason == "no_fill":
+            return result, ("resolved" if len(forward) >= fill_window else "pending")
+        if reason == "open":
+            return result, "open"
+        return result, "resolved"          # tp / sl
+
+    # 先用本地 forward 定结果（能定就不拉网络）；定不了（open / pending）且 ensure 时才补缺的尾部再试
+    forward = _forward()
+    result, status = _eval(forward)
+    if ensure and status != "resolved":
+        ensure_history(symbol, cfg, start_ms=ts + micro_ms, end_ms=None, client=client, log=False)
+        forward = _forward()
+        result, status = _eval(forward)
+    if status != "resolved" or result is None:
+        return {"decision_key": dkey, "key": akey, "status": status, "written": False, "audit": None}
     # resolved：tp / sl / no_fill（fill_window 已走完）
     payload: Dict[str, Any] = {
         "key": akey, "stage": "audit", "symbol": symbol, "ts": ts,
@@ -106,8 +116,8 @@ def audit_decision(symbol: str, decision: dict, cfg: Optional[dict] = None,
     }
     artifacts.write_artifact("audit", symbol, ts, akey, payload, cfg)
     if log:
-        log_event("audit", "outcome", symbol=symbol, ts=ts, decision_key=dkey,
-                  exit_reason=reason, pnl_r=result.pnl_r)
+        log_event("audit", "outcome", symbol=symbol, decision_ts=ts, decision_key=dkey,
+                  exit_reason=result.exit_reason, pnl_r=result.pnl_r)
     return {"decision_key": dkey, "key": akey, "status": "resolved", "written": True, "audit": payload}
 
 
@@ -125,7 +135,8 @@ def latest_decisions(decisions: List[dict]) -> List[dict]:
 def audit_selection(symbol: str, cfg: Optional[dict] = None, ts_from: Optional[int] = None,
                     ts_to: Optional[int] = None, decision_keys: Optional[List[str]] = None,
                     all_versions: bool = False, ensure: bool = True, client: Any = None,
-                    log: bool = True, run_id: Optional[str] = None) -> dict:
+                    log: bool = True, run_id: Optional[str] = None,
+                    progress: bool = False) -> dict:
     """对一组 decision 做审计（默认：每个 ts 的最新 decision）。"""
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
@@ -144,13 +155,16 @@ def audit_selection(symbol: str, cfg: Optional[dict] = None, ts_from: Optional[i
     if log:
         log_event("audit", "start", symbol=symbol, count=len(decisions), run_id=run_id)
     counts = {"hold": 0, "resolved": 0, "open": 0, "pending": 0, "written": 0, "reused": 0, "failed": 0}
-    for d in decisions:
+    total = len(decisions)
+    for i, d in enumerate(decisions):
         try:
             res = audit_decision(symbol, d, cfg, client=client, ensure=ensure, log=log)
         except Exception as exc:  # noqa: BLE001 - 单点失败不中断
             counts["failed"] += 1
             log_event("audit", "error", level="error", symbol=symbol,
                       decision_key=d.get("key"), error=str(exc)[:300])
+            if progress:
+                print(f"[{i + 1}/{total}] {keys.ts_name(int(d.get('ts') or 0))} {d.get('key')} error", flush=True)
             continue
         st = res["status"]
         counts[st] = counts.get(st, 0) + 1
@@ -158,6 +172,12 @@ def audit_selection(symbol: str, cfg: Optional[dict] = None, ts_from: Optional[i
             counts["written"] += 1
         elif st == "resolved":
             counts["reused"] += 1
+        if progress:
+            reason = ""
+            if res.get("audit"):
+                reason = " " + str((res["audit"].get("outcome") or {}).get("exit_reason") or "")
+            print(f"[{i + 1}/{total}] {keys.ts_name(int(d.get('ts') or 0))} {d.get('key')} {st}{reason}",
+                  flush=True)
     counts["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
     counts["symbol"] = symbol
     if log:
@@ -174,13 +194,15 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--all", action="store_true", help="全部 decision")
     parser.add_argument("--all-versions", action="store_true", help="同一 ts 的多个版本都审计")
     parser.add_argument("--no-fetch", action="store_true", help="不向市场补 forward raw")
+    parser.add_argument("--decision-key", default=None, help="只审计指定 decision key（逗号分隔）")
     args = parser.parse_args(argv)
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
     ts_from = common.parse_ts(args.ts, cfg) if args.ts else (common.parse_ts(args.ts_from, cfg) if args.ts_from else None)
     ts_to = common.parse_ts(args.ts, cfg) if args.ts else (common.parse_ts(args.ts_to, cfg) if args.ts_to else None)
-    st = audit_selection(symbol, cfg, ts_from=ts_from, ts_to=ts_to,
-                         all_versions=args.all_versions, ensure=not args.no_fetch)
+    dkeys = [k.strip() for k in (args.decision_key or "").split(",") if k.strip()] or None
+    st = audit_selection(symbol, cfg, ts_from=ts_from, ts_to=ts_to, decision_keys=dkeys,
+                         all_versions=args.all_versions, ensure=not args.no_fetch, progress=True)
     print(f"{symbol}: " + " ".join(f"{k}={v}" for k, v in st.items() if k != "symbol"))
 
 

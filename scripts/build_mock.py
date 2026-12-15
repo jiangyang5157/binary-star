@@ -409,6 +409,7 @@ def build_symbol(out_dir: Path, symbol: str, anchors, hours_micro: float, hours_
             "feature_key": fkey, "feature_ref": f"feature/{tsname(ts)}_{fkey}.json",
             "read": read, "model": MODEL,
             "prompt_hash": PROMPT_HASH, "visual_hash": VISUAL_HASH, "read_version": READ_VERSION,
+            "distill_version": DISTILL_VERSION,
             "elapsed_ms": 4800 + (idx * 370) % 1800, "created_at": iso(T0 + 12 * 60_000 + idx * 5000),
         }
         dump(root / "read" / f"{tsname(ts)}_{rkey}.json", read_art)
@@ -668,7 +669,7 @@ def _write_logs(out_dir: Path, rows: Dict[str, List[dict]]) -> None:
     for i, r in enumerate(rows["XAUTUSDT"]):
         lg(t + i * 6000, "info", "read", "call", symbol="XAUTUSDT", model=MODEL,
            elapsed_ms=4800 + (i * 370) % 1800, macro=r["macro"], micro=r["micro"],
-           fallback=False, ts=r["ts"], run_id="20261215_111200")
+           fallback=False, run_id="20261215_111200")
     lg(t + 62_000, "info", "read", "done", symbol="XAUTUSDT", built=10, reused=0, skipped=0,
        would_call=0, failed=0, dry_run=False, elapsed_ms=60000, run_id="20261215_111200")
     t = T0 + 26 * 60_000
@@ -684,7 +685,7 @@ def _write_logs(out_dir: Path, rows: Dict[str, List[dict]]) -> None:
     lg(t, "info", "audit", "start", symbol="XAUTUSDT", count=10, run_id="20261215_113500")
     for i, r in enumerate(rows["XAUTUSDT"]):
         if r["audit"]:
-            lg(t + 1000 + i * 400, "info", "audit", "outcome", symbol="XAUTUSDT", ts=r["ts"],
+            lg(t + 1000 + i * 400, "info", "audit", "outcome", symbol="XAUTUSDT", decision_ts=r["ts"],
                decision_key=r["decision"], exit_reason=r["outcome"],
                pnl_r=next((json.loads(p.read_text())["outcome"]["pnl_r"]
                            for p in (out_dir / "XAUTUSDT" / "audit").glob(f"{r['ts_name']}_{r['audit']}.json")), None))
@@ -692,7 +693,7 @@ def _write_logs(out_dir: Path, rows: Dict[str, List[dict]]) -> None:
        pending=n_pend, written=n_res, reused=0, failed=0, elapsed_ms=9000, run_id="20261215_113500")
     # 构建后：BTC 的 read 失败一次（重试成功）
     t = T0 + 38 * 60_000
-    lg(t, "error", "read", "error", symbol="BTCUSDT", model=MODEL, ts=TS_BASE + 2 * MACRO,
+    lg(t, "error", "read", "error", symbol="BTCUSDT", model=MODEL, decision_ts=TS_BASE + 2 * MACRO,
        error="HTTP 504: gateway timeout", elapsed_ms=240000, run_id="20261215_114000")
     # live
     t = T0 + 40 * 60_000

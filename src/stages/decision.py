@@ -142,7 +142,7 @@ def run(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = None,
             rec = build_decision(symbol, ts, names, cfg, client=client)
         except Exception as exc:  # noqa: BLE001 - 单点失败不中断
             failed += 1
-            log_event("decision", "error", level="error", symbol=symbol, ts=int(ts), error=str(exc)[:300])
+            log_event("decision", "error", level="error", symbol=symbol, decision_ts=int(ts), error=str(exc)[:300])
             continue
         if rec is None:
             skipped += 1

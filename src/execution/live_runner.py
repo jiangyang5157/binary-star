@@ -53,6 +53,8 @@ class LiveRunner:
         self._lock = threading.Lock()
         self._price_client = None
         self._last_decision: Optional[dict] = None
+        self._started_at: Optional[str] = None
+        self._started_ts: Optional[float] = None
 
         self.loop = self._build_loop(decide_interval_minutes)
         from src.store.paths import loop_state_path, trades_path
@@ -108,6 +110,8 @@ class LiveRunner:
             if self._thread and self._thread.is_alive():
                 return self.status()
             self._stop.clear()
+            self._started_at = datetime.now(timezone.utc).isoformat()
+            self._started_ts = time.time()
             self._thread = threading.Thread(target=self._run, name=f"live-{self.symbol}", daemon=True)
             self._thread.start()
             from src.utils.run_log import log_event
@@ -194,9 +198,14 @@ class LiveRunner:
     def status(self) -> dict:
         """当前 runner 状态：运行参数用内存里的值，持仓/事件/价格来自落盘。"""
         persisted = _read_json(self.state_path) or {}
+        uptime = None
+        if self.running and self._started_ts is not None:
+            uptime = int(max(0.0, time.time() - self._started_ts))
         return {
             "symbol": self.symbol,
             "running": self.running,
+            "started_at": self._started_at if self.running else None,
+            "uptime_seconds": uptime,
             "dry_run": self.dry_run,
             "cap_usdt": self.cap_usdt,
             "risk_usdt": self.risk_usdt,

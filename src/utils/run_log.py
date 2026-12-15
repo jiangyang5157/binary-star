@@ -54,13 +54,18 @@ def _derive_level(event: str, fields: dict) -> str:
 
 
 def log_event(component: str, event: str, level: Optional[str] = None, **fields: Any) -> None:
-    """追加一条日志记录；任何异常都吞掉。``level`` 默认按 event/returncode 推断。"""
+    """追加一条日志记录；任何异常都吞掉。``level`` 默认按 event/returncode 推断。
+
+    ``ts`` / ``level`` / ``component`` / ``event`` 是保留字段，不会被 ``fields`` 覆盖
+    （要记录决策时间用 ``decision_ts=...``）。
+    """
+    extra = {k: v for k, v in fields.items() if k not in ("ts", "level", "component", "event")}
     record = {
         "ts": datetime.now(timezone.utc).isoformat(),
         "level": level or _derive_level(event, fields),
         "component": component,
         "event": event,
-        **fields,
+        **extra,
     }
     try:
         d = logs_dir()
@@ -115,7 +120,7 @@ def _ts_of(rec: dict) -> Optional[float]:
 
 
 def log_summary(window_minutes: int = 60, logs: Optional[list[dict]] = None) -> dict:
-    """滚动窗口内的健康摘要：各组件最近一条 + 窗口计数/错误/LLM 延迟统计。
+    """滚动窗口内的健康摘要：各组件最近一条 + 窗口计数/错误/LLM 读盘（read）延迟统计。
 
     ``logs`` 可传入已读的日志（避免重复读文件）。
     """
@@ -131,7 +136,8 @@ def log_summary(window_minutes: int = 60, logs: Optional[list[dict]] = None) -> 
         "errors": 0,
         "warnings": 0,
         "error_samples": [],
-        "llm": {"calls": 0, "errors": 0, "fallbacks": 0, "avg_ms": None, "max_ms": None},
+        # LLM 读盘（component=read）的延迟/错误统计
+        "read": {"calls": 0, "errors": 0, "fallbacks": 0, "avg_ms": None, "max_ms": None},
     }
     llm_ms: list[float] = []
     for rec in logs:
@@ -150,17 +156,17 @@ def log_summary(window_minutes: int = 60, logs: Optional[list[dict]] = None) -> 
                 summary["error_samples"].append(rec)
         elif lvl == "warn":
             summary["warnings"] += 1
-        if comp == "llm":
+        if comp == "read":
             if rec.get("event") == "call":
-                summary["llm"]["calls"] += 1
+                summary["read"]["calls"] += 1
                 el = rec.get("elapsed_ms")
                 if isinstance(el, (int, float)) and el >= 0:
                     llm_ms.append(float(el))
                 if rec.get("fallback"):
-                    summary["llm"]["fallbacks"] += 1
+                    summary["read"]["fallbacks"] += 1
             elif lvl == "error":
-                summary["llm"]["errors"] += 1
+                summary["read"]["errors"] += 1
     if llm_ms:
-        summary["llm"]["avg_ms"] = round(sum(llm_ms) / len(llm_ms))
-        summary["llm"]["max_ms"] = round(max(llm_ms))
+        summary["read"]["avg_ms"] = round(sum(llm_ms) / len(llm_ms))
+        summary["read"]["max_ms"] = round(max(llm_ms))
     return summary

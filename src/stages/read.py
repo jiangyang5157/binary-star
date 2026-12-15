@@ -91,6 +91,7 @@ def build_read(symbol: str, ts: int, cfg: Optional[dict] = None, client: Any = N
         },
         "model": rk["model"], "prompt_hash": rk["prompt_hash"],
         "visual_hash": rk["visual_hash"], "read_version": keys.READ_VERSION,
+        "distill_version": keys.distill_version(),     # 输入 feature 的蒸馏版本（数据集新鲜度检查用）
         "elapsed_ms": elapsed_ms, "created_at": keys.now_iso(),
     }
     artifacts.write_artifact("read", symbol, ts, rkey, payload, cfg)
@@ -122,7 +123,7 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, client: Any
             rec = build_read(symbol, ts, cfg, client=client, force=force)
         except Exception as exc:  # noqa: BLE001 - 单点失败不中断；下次补
             failed += 1
-            log_event("read", "error", level="error", symbol=symbol, ts=int(ts), error=str(exc)[:300])
+            log_event("read", "error", level="error", symbol=symbol, decision_ts=int(ts), error=str(exc)[:300])
             continue
         if rec is None:
             skipped += 1

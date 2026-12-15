@@ -162,7 +162,7 @@ def run_many(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = 
             res = run_one(symbol, ts, names, cfg, client=client, do_audit=do_audit)
         except Exception as exc:  # noqa: BLE001 - 单点失败不中断
             failed += 1
-            log_event("decision", "error", level="error", symbol=symbol, ts=int(ts), error=str(exc)[:300])
+            log_event("decision", "error", level="error", symbol=symbol, decision_ts=int(ts), error=str(exc)[:300])
             continue
         if res.get("decision_key") is None:
             skipped += 1
