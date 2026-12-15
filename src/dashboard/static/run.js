@@ -970,7 +970,7 @@
     }).map(function (k) {
       var doc = docs[k] ? ' title="' + esc(docs[k]) + '"' : "";
       return '<span class="chg"' + doc + '><span class="k">' + esc(k) + "</span> → " + esc(String(obj[k])) + "</span>";
-    }).join("");
+    }).join(" ");
   }
   function sameSummary(a, b) {
     if (!a || !b) return false;
@@ -1014,7 +1014,7 @@
       if (e && typeof e === "object") { oldV = e.old; newV = e.new; }
       return '<span class="chg"><span class="k">' + esc(k) + "</span> " +
         esc(String(oldV == null ? "—" : oldV)) + " → " + esc(String(newV == null ? "—" : newV)) + "</span>";
-    }).join("");
+    }).join(" ");
   }
   function proposalGridHtml(g) {
     var keys = Object.keys(g || {});
@@ -1022,7 +1022,7 @@
     return keys.map(function (k) {
       return '<span class="chg"><span class="k">' + esc(k) + "</span> ∈ {" +
         esc((g[k] || []).map(String).join(", ")) + "}</span>";
-    }).join("");
+    }).join(" ");
   }
   function patchStatus(p) {
     if (p.accepted) return p.applied ? "ACCEPTED·已写回" : "ACCEPTED·未写回";
@@ -1191,21 +1191,23 @@
 
     if (isLlm && proposal) {
       html += '<div class="bt-subhead"><h3>LLM 诊断</h3><span class="hint">LLM 只读 train 区间与当前配置（不给 test 结果）；1 次文本 LLM，不重读 read</span></div>';
-      html += '<div class="bt-meta">';
+      // 诊断/网格说明 = 自然语言长文：独立卡片 + UI 字体 + 1.75 行距（不再塞进 .bt-meta .kv 的等宽粗体行里）
+      html += '<div class="diag-card">';
       if (proposal.diagnosis) {
-        html += '<div class="kv"><span>诊断</span><b style="font-weight:500;white-space:pre-wrap">' + esc(proposal.diagnosis) + "</b></div>";
+        html += '<div class="diag-block"><div class="diag-k">诊断（为什么这么提议）</div><div class="diag-v">' + esc(proposal.diagnosis) + "</div></div>";
       }
       if (proposal.grid_notes) {
-        html += '<div class="kv"><span>网格说明</span><b style="font-weight:500;white-space:pre-wrap">' + esc(proposal.grid_notes) + "</b></div>";
+        html += '<div class="diag-block"><div class="diag-k">网格说明（每个维度想验证什么）</div><div class="diag-v">' + esc(proposal.grid_notes) + "</div></div>";
       }
+      html += "</div>";
       var metas = [];
       if (proposal.model) metas.push("model " + esc(proposal.model));
+      if (proposal.params) metas.push("params " + esc(JSON.stringify(proposal.params)));
       if (proposal.prompt_hash) {
         metas.push("prompt_hash " + esc(proposal.prompt_hash));
       }
       if (proposal.advice_ref) metas.push("advice_ref " + esc(proposal.advice_ref));
       if (metas.length) html += '<div class="small muted" style="margin-top:6px">' + metas.join(" · ") + "</div>";
-      html += "</div>";
 
       html += '<div class="bt-subhead"><h3>提议网格</h3><span class="hint">LLM 建议的搜索范围（策略 / exit）；可点「带入网格」放进上方网格编辑器</span>' +
         '<span class="spacer"></span><button class="btn sm" id="j-copy-grid">带入网格</button></div>';
@@ -1340,8 +1342,8 @@
           var rank = cands.indexOf(c) + 1;
           var isChosen = hasChosenObj && (chosenCand ? (c === chosenCand || (sameOverrides(c.strategy, ovS) &&
             sameOverrides(c.exit, ovE))) : rank === 1);
-          var params = paramChanges(c.strategy) + paramChanges(c.exit);
-          if (!params) params = '<span class="muted">—（= 当前配置）</span>';
+          var params = paramChanges(c.strategy) + (paramChanges(c.strategy) && paramChanges(c.exit) ? " " : "") + paramChanges(c.exit);
+          params = params ? '<div class="chg-list">' + params + "</div>" : '<span class="muted">—（= 当前配置）</span>';
           var testCell = isChosen
             ? '<td class="small">' + esc(summ(testRes)) + "</td>"
             : '<td class="small muted" title="test 只评 chosen（最近 30% 样本外）">—</td>';
@@ -1378,6 +1380,31 @@
     if (ab) ab.onclick = onApplyPatch;
   }
 
+  // patch 历史 Reason：显示中文短结论（原始 reason 放 title；不再 slice 硬截断，也不让英文长句占满列）
+  function reasonZh(p) {
+    if (!p) return "";
+    var raw = String(p.reason || "").replace(/^(accepted|rejected):\s*/, "");
+    if (isNoProposal(p)) return "无有效候选（未评估、未改动配置）";
+    if (p.accepted) return "样本外（test）赢过基线 → 可采纳";
+    var baseTrain = (p.baseline || {}).train || {};
+    var cands = p.candidates || [];
+    var ct = null;
+    if (p.chosen && cands.length) {
+      var ovS = (p.chosen || {}).strategy || {}, ovE = (p.chosen || {}).exit || {};
+      for (var i = 0; i < cands.length; i++) {
+        if (sameOverrides(cands[i].strategy, ovS) && sameOverrides(cands[i].exit, ovE)) { ct = cands[i].train || null; break; }
+      }
+      if (!ct && cands[0]) ct = cands[0].train || null;
+    }
+    if (ct && Object.keys(baseTrain).length) {
+      if (sameSummary(ct, baseTrain)) return "train 最优与基线持平/一致（当前配置已是网格内最优）";
+      return "train 更好但 test 未赢基线 → 可能过拟合";
+    }
+    if (/overfit/i.test(raw)) return "未采纳：test 未赢基线（可能过拟合）";
+    if (/does not beat|rejected/i.test(raw)) return "未采纳：样本外未赢基线";
+    return raw || "—";
+  }
+
   function renderPatchHistory(list, activeRunId) {
     var box = $("j-history");
     if (!box) return;
@@ -1387,23 +1414,24 @@
     var acc = list.filter(function (p) { return p.accepted; }).length;
     var appliedN = list.filter(function (p) { return p.accepted && p.applied; }).length;
     var rows = list.map(function (p) {
-      var short = String(p.reason || "").replace(/^(accepted|rejected):\s*/, "");
+      var rawFull = String(p.reason || "");
+      var raw = rawFull.replace(/^(accepted|rejected):\s*/, "");
       var st = patchStatus(p);
       var active = p.run_id === activeRunId;
+      var src = (isLlmReport(p) ? "LLM" : "网格") + " · " + (p.strategy || "—");
       return '<tr' + (active ? ' class="patch-active"' : "") + ">" +
-        '<td class="num" data-label="Time">' + esc(fmtTime(p.created_at)) + "</td>" +
-        '<td data-label="模式"><span class="bt-source">' + (isLlmReport(p) ? "LLM" : "网格") + "</span></td>" +
-        '<td data-label="Strategy">' + esc(p.strategy || "—") + "</td>" +
-        '<td data-label="Verdict">' + badge(st, statusCls(st)) + "</td>" +
-        '<td class="small muted" data-label="Reason" title="' + esc(short) + '">' + esc(short.slice(0, 72)) + "</td>" +
-        '<td><button class="btn sm" data-patch="' + esc(p.run_id || "") + '"' +
+        '<td class="num nowrap" data-label="Time">' + esc(fmtTime(p.created_at)) + "</td>" +
+        '<td class="nowrap" data-label="来源/策略"><span class="bt-source">' + (isLlmReport(p) ? "LLM" : "网格") + "</span> <span class=\"mono small\">" + esc(p.strategy || "—") + "</span></td>" +
+        '<td class="nowrap" data-label="Verdict">' + badge(st, statusCls(st)) + "</td>" +
+        '<td class="reason" data-label="Reason" title="' + esc(rawFull || "—") + '">' + esc(reasonZh(p)) + "</td>" +
+        '<td class="nowrap"><button class="btn sm" data-patch="' + esc(p.run_id || "") + '"' +
           (active ? ' title="当前显示的报告（点击回到上方报告）" style="opacity:.72"' : ' title="切换到这份报告（显示在上方）"') + ">" +
           (active ? "当前" : "查看") + "</button></td></tr>";
     }).join("");
     box.innerHTML = '<div class="bt-subhead"><h3>patch 历史</h3><span class="hint">' +
       list.length + " 条 · accepted " + acc + " · 已写回 " + appliedN +
-      " · 当前显示的报告标「当前」；点其它行的「查看」切换（报告在上方）</span></div>" +
-      '<div class="bt-tablewrap"><table class="table"><thead><tr><th>Time</th><th>模式</th><th>Strategy</th><th>Status</th>' +
+      " · 当前显示的报告标「当前」；点其它行的「查看」切换（报告在上方）；Reason 悬停看原始英文 reason</span></div>" +
+      '<div class="bt-tablewrap"><table class="table patch-hist"><thead><tr><th>Time</th><th>来源 / 策略</th><th>Status</th>' +
       "<th>Reason</th><th></th></tr></thead><tbody>" + rows + "</tbody></table></div>";
     Array.prototype.forEach.call(box.querySelectorAll("button[data-patch]"), function (b) {
       b.onclick = function () {
@@ -1660,25 +1688,37 @@
     var cc = (jSelectionData && jSelectionData.current_config) || jCurrentConfig;
     if (cc && cc.params) {
       var psrc = cc.param_sources || {};
-      var pchips = Object.keys(cc.params).map(function (k) {
+      var symNow = patchSym();
+      var pRows = Object.keys(cc.params).map(function (k) {
         var doc = (cc.param_docs || {})[k] ? ' title="' + esc(cc.param_docs[k]) + '"' : "";
         var tag = psrc[k] === "symbol"
-          ? ' <span class="scope-tag symbol" title="来自 config/strategies/' + esc(cc.strategy || "") + "/symbols/" + esc(patchSym()) + '.yaml（该 symbol 覆盖）">覆盖</span>'
-          : ' <span class="scope-tag" title="来自 config/strategies/' + esc(cc.strategy || "") + '/config.yaml（全局默认）">global</span>';
-        return '<span class="cfg-chip"' + doc + '><span class="k">' + esc(k) + '</span> <span class="v">' + esc(String(cc.params[k])) + "</span>" + tag + "</span>";
+          ? '<span class="scope-tag symbol" title="来自 config/strategies/' + esc(cc.strategy || "") + "/symbols/" + esc(symNow) + '.yaml（该 symbol 覆盖）">覆盖</span>'
+          : '<span class="scope-tag global" title="来自 config/strategies/' + esc(cc.strategy || "") + '/config.yaml（全局默认）">global</span>';
+        return '<tr><td class="k"' + doc + ">" + esc(k) + '</td><td class="v">' + esc(String(cc.params[k])) + '</td><td class="src">' + tag + "</td></tr>";
       }).join("");
       var exEff = (cc.exit || {}).effective || {};
       var exDocs = (cc.exit || {}).docs || {};
-      var exchips = ["breakeven_r", "trail_start_r", "trail_distance_r"].map(function (k) {
+      var exOv = (cc.exit || {}).overrides || {};
+      function _exHasOv(k) {
+        if (Object.prototype.hasOwnProperty.call(exOv, k)) return true;
+        if ((k === "trail_start_r" || k === "trail_distance_r") && exOv.trail && typeof exOv.trail === "object") {
+          return Object.prototype.hasOwnProperty.call(exOv.trail, k === "trail_start_r" ? "start_r" : "distance_r");
+        }
+        return false;
+      }
+      var eRows = ["breakeven_r", "trail_start_r", "trail_distance_r"].map(function (k) {
         var doc = exDocs[k] ? ' title="' + esc(exDocs[k]) + '"' : "";
-        return '<span class="cfg-chip"' + doc + '><span class="k">' + esc(k) + '</span> <span class="v">' + esc(String(exEff[k] == null ? "—" : exEff[k])) + "</span></span>";
+        var tag = _exHasOv(k)
+          ? '<span class="scope-tag symbol" title="来自 config/symbols/' + esc(symNow) + '.yaml（该 symbol 覆盖）">覆盖</span>'
+          : '<span class="scope-tag global" title="来自 config/execution.yaml 的全局默认">global</span>';
+        return '<tr><td class="k"' + doc + ">" + esc(k) + '</td><td class="v">' + esc(String(exEff[k] == null ? "—" : exEff[k])) + '</td><td class="src">' + tag + "</td></tr>";
       }).join("");
-      html += '<div class="cfg-scope"><span class="scope-tag symbol">仅 ' + esc(patchSym()) + '</span> <span>' + esc(cc.strategy || "") + " 生效参数</span>" +
-        '<span class="muted">（global 默认 ⊕ 本 symbol 覆盖；apply 只写本 symbol，其它 symbol 不变）</span></div>' +
-        '<div class="cfg-chips">' + pchips + "</div>" +
-        '<div class="cfg-scope"><span class="scope-tag symbol">仅 ' + esc(patchSym()) + '</span> <span>exit 生效值</span>' +
+      html += '<div class="cfg-scope"><span class="scope-tag symbol">仅 ' + esc(symNow) + '</span> <span>' + esc(cc.strategy || "") + " 生效参数</span>" +
+        '<span class="muted">（global 默认 ⊕ 本 symbol 覆盖；apply 只写本 symbol，其它 symbol 不变；悬停参数名看说明）</span></div>' +
+        '<div class="bt-tablewrap"><table class="cfg-table"><thead><tr><th>参数</th><th>生效值</th><th>来源</th></tr></thead><tbody>' + pRows + "</tbody></table></div>" +
+        '<div class="cfg-scope"><span class="scope-tag symbol">仅 ' + esc(symNow) + '</span> <span>exit 生效值</span>' +
         '<span class="muted" title="' + esc((cc.exit || {}).exit_policy_hash || "") + '">hash ' + esc(String((cc.exit || {}).exit_policy_hash || "").slice(0, 8)) + "</span></div>" +
-        '<div class="cfg-chips">' + exchips + "</div>" +
+        '<div class="bt-tablewrap"><table class="cfg-table"><thead><tr><th>参数</th><th>生效值</th><th>来源</th></tr></thead><tbody>' + eRows + "</tbody></table></div>" +
         '<div class="small muted" style="margin-top:2px">当前生效配置（写回后旧 decision/audit 变旧版本；写回前报告会校验与评估时是否一致）</div>';
     }
     // 各策略 baseline 统计（决定进化哪个策略 / 数据不足的忽略）：纯展示；数据来自 /api/patches 的 selection.by_strategy

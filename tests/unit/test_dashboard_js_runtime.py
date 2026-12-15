@@ -1373,6 +1373,15 @@ setTimeout(() => {
   }
   if (report.indexOf("来源") === -1 || report.indexOf("网格") === -1) problems.push("old report missing source/old tokens");
   if (report.indexOf("旧版报告") === -1 || report.indexOf("无选择集/版本元数据") === -1) problems.push("legacy report banner missing");
+  // T5.2 UX：生效配置改表格；历史 Reason 中文短结论（不 slice 硬截断）+ 原始 reason 放 title
+  ["cfg-table", "生效值", "来源"].forEach((t) => {
+    if (selHtml.indexOf(t) === -1) problems.push("cfg table missing: " + t);
+  });
+  var h0 = histHtml();
+  ["来源 / 策略", "未采纳：test 未赢基线（可能过拟合）"].forEach((t) => {
+    if (h0.indexOf(t) === -1) problems.push("history ux token missing: " + t);
+  });
+  if (h0.indexOf('title="rejected: overfit"') === -1) problems.push("history reason title should keep raw reason");
   if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
   // 「刷新已有（48 个，0 LLM）」→ 回 Backtest 窗口：填 From/To=已有范围（不勾全量）+ 自动预检 + b-status 提示
   if (!elements["j-refresh-btn"] || typeof elements["j-refresh-btn"].onclick !== "function") {
@@ -1473,9 +1482,15 @@ setTimeout(() => {
     if (report.indexOf(t) === -1) problems.push("llm report missing: " + t);
   });
   if (report.indexOf("建议采纳（未写回配置）") === -1) problems.push("accepted report missing writeback prompt");
+  // T5.2 UX：诊断卡片（不是 .bt-meta .kv 等宽粗体行）；候选参数 chips 有间距（不粘连）
+  ["diag-card", "diag-v", "诊断（为什么这么提议）", "网格说明（每个维度想验证什么）", "chg-list"].forEach((t) => {
+    if (report.indexOf(t) === -1) problems.push("llm report ux token missing: " + t);
+  });
+  if (report.indexOf("1.5trail_distance_r") !== -1) problems.push("candidate params still glued");
   const hist = histHtml();
   ["20261215_130000", "20261214_180000", "ACCEPTED·未写回", "REJECTED", "已写回 0",
-   "patch 历史", "2 条 · accepted 1", "LLM", "网格", "当前"].forEach((t) => {
+   "patch 历史", "2 条 · accepted 1", "LLM", "网格", "当前",
+   "样本外（test）赢过基线 → 可采纳", "未采纳：test 未赢基线（可能过拟合）"].forEach((t) => {
     if (hist.indexOf(t) === -1) problems.push("llm history missing: " + t);
   });
   if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
