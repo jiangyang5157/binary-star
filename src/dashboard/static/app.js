@@ -108,6 +108,22 @@
   }
 
   /* ── 数据集新鲜度横幅（Decisions / Performance 共用）── */
+  function _fmtLocal(iso) {
+    var d = iso ? new Date(iso) : null;
+    if (!d || isNaN(d.getTime())) return "—";
+    return (d.getMonth() + 1) + "/" + d.getDate() + " " +
+      String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + " NZ";
+  }
+
+  function _runLink(sym, range, refresh) {
+    var q = "symbol=" + encodeURIComponent(sym);
+    if (range && range.from && range.to) {
+      q += "&from=" + encodeURIComponent(range.from) + "&to=" + encodeURIComponent(range.to);
+      if (refresh) q += "&refresh=1";
+    }
+    return "/run?" + q;
+  }
+
   function datasetBanner(elId, symbols) {
     var el = document.getElementById(elId);
     if (!el || !symbols || !symbols.length) return;
@@ -117,7 +133,8 @@
       var ok = list.filter(Boolean);
       if (!ok.length) { el.innerHTML = ""; return; }
       var stale = { strategy: 0, read: 0, distill: 0 };
-      var decisions = 0, orders = 0, resolved = 0, latest = null, staleSym = "";
+      var decisions = 0, orders = 0, resolved = 0, latest = null;
+      var staleSyms = [];
       ok.forEach(function (d) {
         stale.strategy += d.stale.strategy;
         stale.read += d.stale.read;
@@ -126,7 +143,8 @@
         orders += d.audit.orders;
         resolved += d.audit.resolved;
         if (d.latest_ts && (!latest || d.latest_ts > latest)) latest = d.latest_ts;
-        if (d.stale.strategy + d.stale.read + d.stale.distill && !staleSym) staleSym = d.symbol;
+        var n = d.stale.strategy + d.stale.read + d.stale.distill;
+        if (n > 0) staleSyms.push({ d: d, n: n });
       });
       var staleTotal = stale.strategy + stale.read + stale.distill;
       var html;
@@ -141,9 +159,26 @@
         if (stale.strategy) parts.push(stale.strategy + " 条旧策略版本");
         if (stale.read) parts.push(stale.read + " 条旧 read（model/prompt/visual）");
         if (stale.distill) parts.push(stale.distill + " 条旧 distill");
-        html = '<span class="badge warn">数据集有旧版本</span> <span class="small">' + esc(parts.join(" · ")) +
-          '</span> <a class="btn sm" href="/run' + (staleSym ? "?symbol=" + encodeURIComponent(staleSym) : "") +
-          '">去 Run 页重跑</a>';
+        // 每个 symbol 给出：旧版本条数 + 范围（哪个 ts 段）+ 一键带范围跳 Run 页刷新（0 LLM）
+        var perSym = staleSyms.map(function (x) {
+          var d = x.d, st = d.stale || {}, range = d.stale_range || null;
+          var bits = [];
+          if (st.strategy) bits.push("旧策略版本 " + st.strategy + " 条");
+          if (st.read) bits.push("旧 read " + st.read + " 条");
+          if (st.distill) bits.push("旧 distill " + st.distill + " 条");
+          var rng = range && range.from && range.to
+            ? "（" + esc(_fmtLocal(range.from)) + " → " + esc(_fmtLocal(range.to)) + "，共 " + esc(range.count) + " 个 ts）" : "";
+          var hasRange = !!(range && range.from && range.to);
+          var href = _runLink(d.symbol, range, hasRange);
+          var label = hasRange ? "刷新这 " + x.n + " 个（0 LLM）" : "去 Run 页刷新";
+          var title = "旧版本 = 这些 decision 是用旧配置（策略/read/distill 版本）算出来的；最新口径/进化只用当前版本。" +
+            (hasRange ? "点这里把旧版本范围填进 Run 页 Backtest 窗口（read 已有则 0 LLM）→ 点「计算」→「审计」即刷新。" : "去 Run 页刷新后回来。");
+          return '<span class="ds-stale-sym"><b class="mono">' + esc(d.symbol) + "</b>：" + esc(bits.join(" / ")) + esc(rng) +
+            ' <a class="btn sm" href="' + esc(href) + '" title="' + esc(title) + '">' + esc(label) + "</a></span>";
+        }).join("");
+        html = '<span class="badge warn" title="旧版本 = 这些 decision 用旧配置（策略/read/distill 版本）算的；进化/最新口径只用当前版本">数据集有旧版本</span> ' +
+          '<span class="small">' + esc(parts.join(" · ")) + "</span>" +
+          '<div class="ds-stale-list small">' + perSym + "</div>";
       }
       el.innerHTML = '<div class="ds-banner">' + html + "</div>";
     });

@@ -114,14 +114,26 @@ def dataset_status(symbol: str, cfg: Optional[dict] = None) -> dict:
     rows = decision_rows(sym, cfg)
     cur = _current_versions(cfg)
     stale_strategy = stale_read = stale_distill = 0
+    stale_ts: List[int] = []
     for r in rows:
         meta = r.get("read_meta") or {}
+        row_stale = False
         if _stale_of_strategies(r.get("strategies") or {}, cur):
             stale_strategy += 1
+            row_stale = True
         if _stale_of_read(meta, cur):
             stale_read += 1
+            row_stale = True
         if _stale_of_distill(meta, cur):
             stale_distill += 1
+            row_stale = True
+        if row_stale:
+            stale_ts.append(int(r["ts"]))
+    stale_range = None
+    if stale_ts:
+        f_ts, t_ts = min(stale_ts), max(stale_ts)
+        stale_range = {"from": keys.iso_of(f_ts), "to": keys.iso_of(t_ts),
+                       "from_ts": f_ts, "to_ts": t_ts, "count": len(stale_ts)}
     from collections import Counter
 
     from src.store.history import load_klines
@@ -141,6 +153,8 @@ def dataset_status(symbol: str, cfg: Optional[dict] = None) -> dict:
         "latest_ts": keys.iso_of(latest_ts) if latest_ts else None,
         "current": cur,
         "stale": {"strategy": stale_strategy, "read": stale_read, "distill": stale_distill},
+        # 旧版本 decision 的 ts 范围（给 Decisions/Performance 横幅：可以直接点「刷新这 N 个」带范围跳 Run 页）
+        "stale_range": stale_range,
         "up_to_date": stale_strategy == 0 and stale_read == 0 and stale_distill == 0,
         "audit": {"orders": len(orders), "resolved": len(resolved),
                   "open": max(0, len(orders) - len(resolved))},

@@ -1914,8 +1914,32 @@
     getJSON("/api/health").then(function (h) {
       initSymbols(h.supported_symbols || [], h.strategies || []);
       initB(h.supported_symbols || [], h.strategies || [], h.data_root);
+      // URL 深链：/run?symbol=XAUTUSDT&from=…&to=…&refresh=1（Decisions/Performance 旧版本横幅的「刷新这 N 个」）
+      var qp = new URLSearchParams(location.search || "");
+      var qf = (qp.get("from") || "").trim(), qt = (qp.get("to") || "").trim();
+      if (qf || qt) {
+        if ($("b-all")) $("b-all").checked = false;
+        ["b-days", "b-from", "b-to"].forEach(function (id) { var el = $(id); if (el) el.disabled = false; });
+        if (qf && $("b-from")) $("b-from").value = qf;
+        if (qt && $("b-to")) $("b-to").value = qt;
+      }
       loadBOverview();
-      onBPlan();
+      var bootPlan = onBPlan();
+      if (qp.get("refresh")) {
+        var sec = $("backtest-sec");
+        if (sec && sec.scrollIntoView) {
+          try { sec.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { sec.scrollIntoView(); }
+        }
+        if (bootPlan && bootPlan.then) {
+          bootPlan.then(function () {
+            var g = (bPlan && bPlan.grid) || {}, c = (bPlan && bPlan.counts) || {};
+            var errs = ((bPlan && bPlan.preflight) || {}).errors || [];
+            setBStatus("已填入旧版本范围（" + (g.n != null ? g.n : "?") + " 个 ts）→ 预检：read 新建 " + (c.read_new || 0) +
+              " · decision 新建 " + (c.decision_new || 0) + "（0 LLM）→ 点「计算」→「审计」即刷新" +
+              (errs.length ? "（预检有错误，看下方提示）" : ""));
+          });
+        }
+      }
       loadAudit();
       loadPatches();
       loadRecent();

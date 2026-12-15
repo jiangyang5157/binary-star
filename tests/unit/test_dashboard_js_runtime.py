@@ -805,9 +805,15 @@ global.EventSource = undefined;
 
 const health = { supported_symbols: ["BTCUSDT", "XAUTUSDT"], strategies: ["vp_range", "vp_trend"],
   pulse: { age_seconds: 120, interval_minutes: 15 }, daemon: { running: false } };
-const ds = (sym) => ({ symbol: sym, decisions: 10, latest_ts: "2026-12-14T10:00:00+00:00",
-  current: {}, stale: { strategy: 0, read: 0, distill: 0 }, up_to_date: true,
-  audit: { orders: 8, resolved: 6, open: 2 } });
+const ds = (sym) => (sym === "XAUTUSDT"
+  ? { symbol: sym, decisions: 48, latest_ts: "2026-12-15T02:30:00+00:00",
+      current: {}, stale: { strategy: 9, read: 0, distill: 0 }, up_to_date: false,
+      stale_range: { from: "2026-12-14T03:00:00+00:00", to: "2026-12-14T07:00:00+00:00",
+        from_ts: 1797217200000, to_ts: 1797231600000, count: 9 },
+      audit: { orders: 8, resolved: 6, open: 2 } }
+  : { symbol: sym, decisions: 10, latest_ts: "2026-12-14T10:00:00+00:00",
+      current: {}, stale: { strategy: 0, read: 0, distill: 0 }, up_to_date: true,
+      audit: { orders: 8, resolved: 6, open: 2 } });
 const sessions = {
   sessions: [
     { filename: "k_tp", symbol: "XAUTUSDT", source: "grid", observed_at: "2026-12-14T02:00:00+00:00",
@@ -847,8 +853,16 @@ setTimeout(() => {
   ["共 16", "TP 3", "SL 3", "OPEN 3", "HOLD 4", "胜率 50.0%", "净 +0.91R"].forEach((t) => {
     if (sum.indexOf(t) === -1) problems.push("summary missing: " + t);
   });
+  // 数据集横幅：旧版本按 symbol 给出条数 + 范围 + 带范围跳 Run 页刷新（0 LLM）的链接
   const banner = (elements["d-banner"] || {})._html || "";
-  if (banner.indexOf("数据集最新") === -1) problems.push("banner not fresh");
+  if (banner.indexOf("数据集有旧版本") === -1) problems.push("banner not stale");
+  if (banner.indexOf("9 条旧策略版本") === -1) problems.push("banner stale count missing");
+  ["XAUTUSDT", "旧策略版本 9 条", "共 9 个 ts", "刷新这 9 个（0 LLM）",
+   "/run?symbol=XAUTUSDT&amp;from=2026-12-14T03%3A00%3A00%2B00%3A00&amp;to=2026-12-14T07%3A00%3A00%2B00%3A00&amp;refresh=1",
+   "旧版本 = 这些 decision 是用旧配置"].forEach((t) => {
+    if (banner.indexOf(t) === -1) problems.push("stale banner missing: " + t);
+  });
+  if (banner.indexOf("去 Run 页重跑") !== -1) problems.push("old vague rerun button still present");
   const cnt = (elements["d-count"] || {}).textContent || "";
   if (cnt.indexOf("共 16") === -1) problems.push("count: " + cnt);
   const pager = (elements["d-pager"] || {})._html || "";
@@ -1726,6 +1740,114 @@ def test_run_js_logs_real_payload_and_retry(tmp_path):
     h = tmp_path / "logs_real_harness.js"
     h.write_text(LOGS_REAL_HARNESS, encoding="utf-8")
     proc = subprocess.run([NODE, str(h), str(LOGS_JS)], capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
+RUN_REFRESH_HARNESS = r'''const appPath = process.argv[2];
+const runPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+const elements = {};
+function makeEl(id) {
+  const el = { id, _html: "", children: [], style: {}, className: "", textContent: "", value: "", checked: false, disabled: false,
+    onclick: null, onchange: null, oninput: null, clientWidth: 700,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; }, removeAttribute() {}, addEventListener() {},
+    querySelectorAll(sel) { if (sel === ".grid-row") return this.children.slice(); return []; },
+    querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { this.children.push(c); return c; }, removeChild(c) { return c; }, firstChild: null,
+    insertAdjacentHTML() {}, get lastElementChild() { return this.children[this.children.length - 1] || null; } };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; this.children = []; } });
+  return el;
+}
+global.window = global; global.addEventListener = () => {};
+global.document = { getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(t) { return makeEl(t); }, createElementNS(n, x) { return makeEl("svg:" + x); },
+  querySelectorAll(sel) {
+    if (sel === "#b-strategies input:checked") return [{ value: "vp_trend" }, { value: "vp_range" }];
+    if (sel === "#r-strategies input:checked") return [{ value: "vp_trend" }];
+    return [];
+  }, addEventListener() {} };
+global.location = { pathname: "/run", search: "?symbol=XAUTUSDT&from=2026-12-14T03%3A00%3A00%2B00%3A00&to=2026-12-14T07%3A00%3A00%2B00%3A00&refresh=1" };
+global.confirm = () => true; global.setInterval = () => 0; global.EventSource = undefined;
+const urls = [];
+const health = { supported_symbols: ["BTCUSDT", "XAUTUSDT"], strategies: ["vp_range", "vp_trend"], data_root: "backtest", version: "x" };
+const plan = { symbol: "XAUTUSDT", root: "backtest",
+  window: { from: "2026-12-14T03:00:00+00:00", to: "2026-12-14T07:00:00+00:00", days: 0.17, all: false, step: 2, step_minutes: 30, manifest_step: 2 },
+  grid: { n: 9, requested: 9, skipped: 0, from: "2026-12-14T03:00:00+00:00", to: "2026-12-14T07:00:00+00:00" },
+  history: { start: "2026-11-29T02:45:00+00:00", end: "2026-12-15T02:45:00+00:00", micro_bars: 1537, macro_bars: 385, covers: true, need_from: "2026-11-29T02:00:00+00:00", warmup_days: 14 },
+  fetch: { from: "2026-11-29T02:00:00+00:00", to: "2026-12-14T07:00:00+00:00" },
+  counts: { feature_new: 0, read_new: 0, read_reuse: 9, decision_new: 9, decision_reuse: 0 },
+  estimate: { llm_calls: 0, avg_seconds: 9.0, llm_minutes: 0, orders_min: 1, orders_max: 3 },
+  existing: { decisions: 48, orders: 13, audits: 13 },
+  existing_range: { count: 48, from: "2026-12-14T03:00:00+00:00", to: "2026-12-15T02:30:00+00:00", span_days: 0.98 },
+  preflight: { ok: true, llm_key_ok: true, errors: [], warnings: [] }, strategies: ["vp_range", "vp_trend"] };
+const sel = { decisions: 39, orders: 13, audits: 13, closed: 3, orders_unresolved: 0,
+  total_decisions: 48, range_decisions: 48, skipped_stale: 9, skipped_window: 0,
+  range: { from: null, to: null, all: true }, split: { train: 27, test: 12, train_closed: 0, test_closed: 3 },
+  min_fills: 5, min_fills_test: 2, margin: 1.0, exit_policy_hash: "016b9f2c7286", versions: {},
+  existing_range: { count: 48, from: "2026-12-14T03:00:00+00:00", to: "2026-12-15T02:30:00+00:00", span_days: 0.98 } };
+const currentConfig = { strategy: "vp_trend", strategy_version: "sv", scope: { strategy: "global", exit: "symbol:XAUTUSDT" },
+  params: { min_rr: 1.0, target_source: "micro" }, param_docs: {}, other: {},
+  exit: { effective: { breakeven_r: 1.5, trail_start_r: 1.0, trail_distance_r: 3.0 }, overrides: {}, exit_policy_hash: "016b9f2c7286", docs: {} },
+  affected_symbols: ["BTCUSDT", "XAUTUSDT"] };
+const ds = (sym) => ({ symbol: sym, decisions: 48, latest_ts: "2026-12-15T02:30:00+00:00", up_to_date: true,
+  audit: { orders: 13, resolved: 13, open: 0 }, kinds: {}, stale: { strategy: 0, read: 0, distill: 0 }, stale_range: null, history: {} });
+const auditStatus = { running: false, symbol: "XAUTUSDT", decisions: 48, hold: 35, orders: 13, resolved: 13, pending: 0, open: 0, total: 13, up_to_date: true, output: "" };
+global.fetch = (url) => {
+  const u = String(url); urls.push(u);
+  let data = {};
+  if (u.indexOf("/api/health") !== -1) data = health;
+  else if (u.indexOf("/api/backtest/plan/") !== -1) data = plan;
+  else if (u.indexOf("/api/dataset/status/") !== -1) data = ds(u.split("/api/dataset/status/")[1].split("?")[0]);
+  else if (u.indexOf("/api/audits/status") !== -1) data = auditStatus;
+  else if (u.indexOf("/api/audits/run") !== -1) data = { started: false, up_to_date: true };
+  else if (u.indexOf("/api/audit-history/") !== -1) data = { audits: [] };
+  else if (u.indexOf("/api/patches/") !== -1) data = { symbol: "XAUTUSDT", selection: sel, thresholds: { min_fills: 5, min_fills_test: 2, margin: 1.0 }, current_config: currentConfig, affected_symbols: currentConfig.affected_symbols, patches: [] };
+  else if (u.indexOf("/api/history/") !== -1) data = { runs: [] };
+  else if (u.indexOf("/api/jobs/status") !== -1) data = { running: false, kind: null, returncode: null, output: "" };
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+};
+elements["b-symbol"] = makeEl("b-symbol"); elements["b-days"] = makeEl("b-days"); elements["b-days"].value = "1";
+["r-symbol", "a-symbol", "j-symbol"].forEach((id) => { elements[id] = makeEl(id); });
+elements["j-strategy"] = makeEl("j-strategy"); elements["j-strategy"].value = "vp_trend";
+elements["j-min-fills"] = makeEl("j-min-fills"); elements["j-min-fills"].value = "5";
+elements["j-min-fills-test"] = makeEl("j-min-fills-test"); elements["j-min-fills-test"].value = "2";
+require(appPath); require(runPath);
+setTimeout(() => {
+  const p = [];
+  // 旧版本横幅「刷新这 N 个」深链 → Run 页自动：选 symbol、填 From/To=旧版本范围、不勾全量、自动预检、提示怎么继续
+  if (elements["b-symbol"].value !== "XAUTUSDT") p.push("b-symbol: " + elements["b-symbol"].value);
+  if (elements["j-symbol"].value !== "XAUTUSDT") p.push("j-symbol: " + elements["j-symbol"].value);
+  if (elements["b-all"].checked !== false) p.push("b-all should be unchecked");
+  if (elements["b-from"].value !== "2026-12-14T03:00:00+00:00") p.push("b-from: " + elements["b-from"].value);
+  if (elements["b-to"].value !== "2026-12-14T07:00:00+00:00") p.push("b-to: " + elements["b-to"].value);
+  if (elements["b-days"].disabled !== false) p.push("b-days should be enabled");
+  const plans = urls.filter((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1);
+  if (!plans.some((u) => u.indexOf("from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("to=2026-12-14T07%3A00%3A00%2B00%3A00") !== -1)) p.push("plan not called with stale range: " + plans.join(" | "));
+  if (plans.some((u) => u.indexOf("all=1") !== -1)) p.push("refresh deep-link should not use all=1");
+  const st = (elements["b-status"] || {}).textContent || "";
+  ["已填入旧版本范围（9 个 ts）", "read 新建 0", "decision 新建 9", "点「计算」", "审计"].forEach((t) => {
+    if (st.indexOf(t) === -1) p.push("b-status missing: " + t + " | " + st);
+  });
+  const planHtml = (elements["b-plan-box"] || {})._html || "";
+  ["本次遍历", "LLM 次数 = read 新建", "已有范围", "填入已有范围"].forEach((t) => {
+    if (planHtml.indexOf(t) === -1) p.push("plan box missing: " + t);
+  });
+  if (p.length) { console.error(p.join("; ")); process.exit(1); }
+  console.log("ok");
+}, 260);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_run_js_url_refresh_deeplink_prefills_stale_range(tmp_path):
+    """Decisions 旧版本横幅「刷新这 N 个」深链 → /run?symbol=…&from=…&to=…&refresh=1：
+    自动选 symbol、填旧版本范围、不勾全量、预检、提示 read 新建 0/decision 新建 N → 点计算→审计。"""
+    h = tmp_path / "run_refresh_harness.js"
+    h.write_text(RUN_REFRESH_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(h), str(APP_JS), str(RUN_JS)], capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert "ok" in proc.stdout
 

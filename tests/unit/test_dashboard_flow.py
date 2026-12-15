@@ -394,6 +394,7 @@ def test_dataset_status_fresh_and_stale(built, mock_root, tmp_path, monkeypatch)
     assert st["history"]["micro_bars"] == 429 and st["history"]["macro_bars"] == 371
     assert st["history"]["start"] and st["history"]["end"]
     assert st["current"]["strategies"] == keys.strategy_versions(["vp_range", "vp_trend"])
+    assert st["stale_range"] is None          # 全新鲜 → 无旧版本范围
     assert c.get("/api/dataset/status/NOPE").status_code == 404
 
     # 造一个"旧版本"的 read（改 model）→ stale.read 计数 + up_to_date False
@@ -406,6 +407,20 @@ def test_dataset_status_fresh_and_stale(built, mock_root, tmp_path, monkeypatch)
     monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(root))
     st2 = c.get("/api/dataset/status/XAUTUSDT").json()
     assert st2["stale"]["read"] == 1 and st2["up_to_date"] is False
+    # 旧版本范围：给横幅「刷新这 N 个」带范围跳 Run 页（1 条 → from==to）
+    sr = st2["stale_range"]
+    assert sr["count"] == 1 and sr["from"] == sr["to"] and sr["from_ts"] == sr["to_ts"]
+    assert sr["from"].startswith("2026-12-14T") and sr["from"].endswith("+00:00")
+    # 再让一个 decision 的策略版本变旧 → stale.strategy + 范围（至少覆盖那条旧 read 的 ts）
+    decs = sorted((root / "XAUTUSDT" / "decision").glob("*.json"))
+    drec = json.loads(decs[0].read_text(encoding="utf-8"))
+    drec["strategies"] = {"vp_range": "old-range-v", "vp_trend": "old-trend-v"}
+    decs[0].write_text(json.dumps(drec), encoding="utf-8")
+    st3 = c.get("/api/dataset/status/XAUTUSDT").json()
+    assert st3["stale"]["strategy"] == 1
+    sr3 = st3["stale_range"]
+    assert sr3["count"] >= 1 and sr3["count"] <= 2
+    assert sr3["from_ts"] <= sr3["to_ts"] and sr3["from"].endswith("+00:00")
     # decision 详情里也标记 stale
     key = json.loads(reads[0].read_text(encoding="utf-8"))
     assert key["model"] == "old-model"
