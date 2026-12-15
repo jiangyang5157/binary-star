@@ -337,6 +337,9 @@ def test_dataset_status_fresh_and_stale(built, mock_root, tmp_path, monkeypatch)
     assert st["up_to_date"] is True and st["stale"] == {"strategy": 0, "read": 0, "distill": 0}
     assert st["decisions"] == 10 and st["audit"] == {"orders": 8, "resolved": 6, "open": 2}
     assert st["latest_ts"] == "2026-12-14T10:00:00+00:00"
+    assert st["kinds"] == {"hold": 2, "tp": 2, "sl": 2, "no_fill": 2, "open": 2}
+    assert st["history"]["micro_bars"] == 429 and st["history"]["macro_bars"] == 371
+    assert st["history"]["start"] and st["history"]["end"]
     assert st["current"]["strategies"] == keys.strategy_versions(["vp_range", "vp_trend"])
     assert c.get("/api/dataset/status/NOPE").status_code == 404
 
@@ -434,3 +437,150 @@ def test_performance_by_strategy(mock_root):
     assert bs["vp_trend"]["orders"] == 8 and bs["vp_trend"]["wins"] == 2
     assert bs["vp_trend"]["total_r"] == pytest.approx(-0.887, abs=0.01)
     assert bs["vp_trend"]["win_rate"] == 40.0
+
+
+def test_backtest_plan_preview(mock_root, monkeypatch):
+    """回测窗口预检（0 写入 / 0 LLM）：合法 ts、新建/复用计数、窗口不足提示、混采样率提示、缺 key 预检失败。"""
+    c = TestClient(app)
+    p = c.get("/api/backtest/plan/XAUTUSDT?all=1").json()
+    assert p["window"]["step"] == 4 and p["window"]["manifest_step"] == 4
+    assert p["grid"]["n"] == 36
+    assert p["counts"] == {"feature_new": 26, "read_new": 26, "read_reuse": 10,
+                           "decision_new": 26, "decision_reuse": 10}
+    assert p["existing"] == {"decisions": 10, "orders": 8, "audits": 6}
+    assert p["history"]["micro_bars"] == 429 and p["history"]["macro_bars"] == 371
+    assert p["preflight"]["ok"] is True
+    assert p["estimate"]["llm_calls"] == 26 and p["estimate"]["avg_seconds"] > 0
+    assert p["fetch"]["from"] < p["window"]["to"] and p["fetch"]["to"] == p["window"]["to"]
+
+    # 指定窗口 03:00→10:00：mock 已有 8 个决策 → 全部复用、raw 覆盖
+    p2 = c.get("/api/backtest/plan/XAUTUSDT"
+               "?ts_from=2026-12-14T03:00:00%2B00:00&ts_to=2026-12-14T10:00:00%2B00:00").json()
+    assert p2["grid"]["n"] == 8 and p2["grid"]["requested"] == 8 and p2["grid"]["skipped"] == 0
+    assert p2["counts"]["read_new"] == 0 and p2["counts"]["read_reuse"] == 8
+    assert p2["history"]["covers"] is True
+    assert p2["preflight"]["errors"] == [] and p2["preflight"]["warnings"] == []
+
+    # 窗口向前扩到 raw 之前 → 部分 ts 因窗口未满被跳过 + raw 起点提示 + covers False
+    p3 = c.get("/api/backtest/plan/XAUTUSDT"
+               "?ts_from=2026-12-12T00:00:00%2B00:00&ts_to=2026-12-14T10:00:00%2B00:00").json()
+    assert p3["grid"]["requested"] == 59 and p3["grid"]["n"] == 35 and p3["grid"]["skipped"] == 24
+    assert p3["history"]["covers"] is False
+    assert any("跳过" in w for w in p3["preflight"]["warnings"])
+
+    # 改步长 + 已有数据 → 混采样率警告
+    p4 = c.get("/api/backtest/plan/XAUTUSDT?all=1&step=2").json()
+    assert p4["window"]["step"] == 2 and p4["window"]["manifest_step"] == 4
+    assert any("混入不同采样率" in w for w in p4["preflight"]["warnings"])
+
+    assert c.get("/api/backtest/plan/NOPE").status_code == 404
+
+    # 缺 LLM key → 预检失败（errors，不启动）
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    p5 = c.get("/api/backtest/plan/XAUTUSDT?all=1").json()
+    assert p5["preflight"]["ok"] is False
+    assert p5["preflight"]["llm_key_ok"] is False
+    assert any("DEEPSEEK_API_KEY" in e for e in p5["preflight"]["errors"])
+
+
+def test_job_cmd_kinds():
+    import sys
+
+    from src.dashboard.api.core import _job_cmd
+
+    h = _job_cmd("history", "XAUTUSDT", "vp_trend", "", "", False,
+                 "2026-12-14T03:00:00+00:00", "2026-12-15T02:30:00+00:00")
+    assert h[:4] == [sys.executable, "-m", "src.stages.history", "XAUTUSDT"]
+    assert h[h.index("--from") + 1] == "2026-12-14T03:00:00+00:00"
+    assert h[h.index("--to") + 1] == "2026-12-15T02:30:00+00:00"
+
+    r = _job_cmd("run", "XAUTUSDT", "vp_trend", "", "", False, "a", "b", 2, "vp_trend,vp_range")
+    assert r[:4] == [sys.executable, "-m", "src.stages.run", "XAUTUSDT"]
+    assert "--progress" in r and r[r.index("--step") + 1] == "2"
+    assert r[r.index("--strategies") + 1] == "vp_trend,vp_range"
+    assert r[r.index("--from") + 1] == "a" and r[r.index("--to") + 1] == "b"
+
+    e = _job_cmd("evolve", "XAUTUSDT", "vp_trend", '{"a":[1]}', "", False, "a", "b")
+    assert e[2] == "src.stages.patch" and "--grid" in e and "--all" not in e
+    e2 = _job_cmd("evolve", "XAUTUSDT", "vp_trend", "", "", True)
+    assert "--all" in e2 and "--apply" in e2 and "--progress" not in e2
+
+
+def test_run_job_persists_grid_step_on_fresh_root(tmp_path, monkeypatch):
+    """空根上首次跑 run：把 step 写进该 symbol 的 manifest（后续预检/补数据都沿用）。"""
+    import json as _json
+
+    import src.dashboard.api.core as core_mod
+
+    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(tmp_path))
+    calls = []
+
+    class FakeProc:
+        def __init__(self, cmd, **kw):
+            calls.append(cmd)
+            self.stdout = iter([])
+            self.returncode = None
+        def poll(self):
+            return None
+        def wait(self):
+            self.returncode = 0
+            return 0
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(core_mod.subprocess, "Popen", FakeProc)
+    c = TestClient(app)
+    try:
+        r = c.post("/api/jobs/run?kind=run&symbol=XAUTUSDT"
+                   "&ts_from=2026-12-14T03:00:00%2B00:00&ts_to=2026-12-15T02:30:00%2B00:00"
+                   "&step=2&strategies=vp_trend").json()
+        assert r["started"] is True and r["kind"] == "run"
+        assert calls and calls[0][2] == "src.stages.run"
+        assert calls[0][calls[0].index("--step") + 1] == "2"
+        m = _json.loads((tmp_path / "XAUTUSDT" / "manifest.json").read_text(encoding="utf-8"))
+        assert m["default_grid_step"] == 2
+        assert m["timeframes"] == {"macro": "1h", "micro": "15m"}
+        st = c.get("/api/jobs/status").json()
+        assert st["running"] is True and st["kind"] == "run" and st["symbol"] == "XAUTUSDT"
+        assert c.post("/api/jobs/run?kind=nope&symbol=XAUTUSDT").status_code == 400
+    finally:
+        core_mod._JOB.update({"proc": None, "kind": None, "symbol": None, "cmd": None,
+                              "started_at": None, "output": "", "returncode": None})
+
+
+def test_audit_run_with_range_uses_from_to(tmp_path, monkeypatch):
+    import src.dashboard.api.core as core_mod
+
+    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(tmp_path))
+    calls = []
+
+    class FakeProc:
+        def __init__(self, cmd, **kw):
+            calls.append(cmd)
+            self.stdout = iter(["hello\n"])
+            self.returncode = None
+        def poll(self):
+            return None
+        def wait(self):
+            self.returncode = 0
+            return 0
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(core_mod.subprocess, "Popen", FakeProc)
+    c = TestClient(app)
+    try:
+        r = c.post("/api/audits/run?symbol=XAUTUSDT"
+                   "&ts_from=2026-12-14T03:00:00%2B00:00&ts_to=2026-12-15T02:30:00%2B00:00").json()
+        assert r["started"] is True
+        cmd = calls[0]
+        assert cmd[2] == "src.stages.audit"
+        assert cmd[cmd.index("--from") + 1] == "2026-12-14T03:00:00+00:00"
+        assert cmd[cmd.index("--to") + 1] == "2026-12-15T02:30:00+00:00"
+        assert "--all" not in cmd
+        st = c.get("/api/audits/status?symbol=XAUTUSDT").json()
+        assert st["running"] is True and st["ts_from"].startswith("2026-12-14")
+        assert st["ts_to"].startswith("2026-12-15")
+    finally:
+        core_mod._AUDIT_PROC.update({"proc": None, "symbol": None, "strategies": [], "ts_from": "", "ts_to": "",
+                                     "started_at": None, "output": "", "returncode": None})

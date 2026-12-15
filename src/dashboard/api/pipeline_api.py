@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import os
+import time
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, HTTPException, Query
@@ -62,6 +64,184 @@ def overview(symbol: str) -> Dict[str, Any]:
         "audit": audits[-1] if audits else None,
         "patches": patches[:5],
         "config": _symbol_config(symbol),
+    }
+
+
+def _avg_read_seconds() -> float:
+    """该数据根里 read/call 的实测平均耗时（秒）；没有记录 → 9s 保守值。"""
+    from src.utils.run_log import read_logs
+
+    ms = []
+    try:
+        for r in read_logs(limit=2000):
+            if r.get("component") == "read" and r.get("event") == "call":
+                el = r.get("elapsed_ms")
+                if isinstance(el, (int, float)) and el > 0:
+                    ms.append(float(el))
+    except Exception:  # noqa: BLE001
+        pass
+    return round(sum(ms) / len(ms) / 1000.0, 2) if ms else 9.0
+
+
+@router.get("/backtest/plan/{symbol}")
+def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""),
+                  ts_to: str = Query(""), step: int = Query(0), strategies: str = Query(""),
+                  all_: bool = Query(False, alias="all")) -> Dict[str, Any]:
+    """回测窗口预检（0 写入 / 0 LLM）：合法决策点、新建/复用 feature·read·decision、
+    预计 LLM 次数与耗时、raw 预热范围与预检错误/警告。
+
+    窗口：``all=1`` → 全量；``ts_from`` → 从该 ts 起（对齐到网格）；否则 ``最近 days 天``；
+    ``ts_to`` 默认 = 最后一根已收盘的网格 bar；``step`` 默认 = 该 symbol manifest 的步长。
+    """
+    from src.pipeline.data import load_system_config
+    from src.stages import common
+    from src.stages.feature import feature_key_at
+    from src.stages.read import read_key_for
+    from src.store import artifacts, keys, manifest
+    from src.store.history import interval_ms, load_klines
+    from src.utils.path_utils import data_root_rel
+
+    symbol = symbol.upper()
+    if symbol not in _symbols():
+        raise HTTPException(status_code=404, detail=f"unknown symbol {symbol}")
+    cfg = load_system_config()
+    tf = cfg["data"]["timeframes"]
+    micro_iv = str(tf["micro"]["interval"])
+    macro_iv = str(tf["macro"]["interval"])
+    micro_ms = common.micro_ms_of(cfg)
+    macro_ms = interval_ms(macro_iv)
+    from src.store.history import window_bars
+
+    w_micro, w_macro = window_bars()
+    manifest_step = manifest.grid_step(symbol, cfg)
+    step = int(step or manifest_step)
+    if step < 1:
+        step = 1
+    grid = step * micro_ms
+    now = int(time.time() * 1000)
+    last = ((now - micro_ms) // grid) * grid          # 最后一根已收盘的网格 bar
+    to = last
+    if (ts_to or "").strip():
+        to = (common.parse_ts(ts_to.strip(), cfg) // grid) * grid
+        if to + micro_ms > now:
+            to -= grid
+    all_mode = bool(all_)
+    if all_mode:
+        from_ms = None
+    elif (ts_from or "").strip():
+        t = common.parse_ts(ts_from.strip(), cfg)
+        from_ms = ((t + grid - 1) // grid) * grid       # 对齐向上
+    else:
+        n_days = max(0.25, float(days or 1.0))
+        n_slots = max(1, int(round(n_days * 24 * 60 / (step * 15))))
+        from_ms = to - (n_slots - 1) * grid
+    ts_list = common.grid_ts(symbol, cfg, step, from_ms, to)
+    requested = ((to - from_ms) // grid + 1) if (from_ms is not None and to >= from_ms) else None
+
+    names = common.parse_strategies(strategies or common.default_strategies())
+    sv = keys.strategy_versions(names)
+    valid: List[int] = []
+    feat_new = read_new = read_reuse = dec_new = dec_reuse = 0
+    for ts in ts_list:
+        info = feature_key_at(symbol, ts, cfg)
+        if info is None:
+            continue
+        valid.append(ts)
+        fkey = info[3]
+        if artifacts.load_artifact("feature", symbol, ts, fkey, cfg) is None:
+            feat_new += 1
+        rkey = read_key_for(fkey, cfg)["key"]
+        if artifacts.load_artifact("read", symbol, ts, rkey, cfg) is None:
+            read_new += 1
+        else:
+            read_reuse += 1
+        dkey = keys.decision_key(rkey, sv)
+        if artifacts.load_artifact("decision", symbol, ts, dkey, cfg) is None:
+            dec_new += 1
+        else:
+            dec_reuse += 1
+
+    micro_bars = load_klines(symbol, micro_iv, cfg)
+    macro_bars = load_klines(symbol, macro_iv, cfg)
+    warmup = max(w_micro * micro_ms, w_macro * macro_ms)
+    anchor = from_ms if from_ms is not None else (min(valid) if valid else to)
+    need_from = ((anchor - warmup - 3600_000) // grid) * grid
+    skipped = (requested - len(valid)) if requested is not None else 0
+    covers = bool(valid) and (requested is None or len(valid) >= requested)
+
+    decs = artifacts.list_artifacts("decision", symbol, cfg)
+    existing_decisions = len(decs)
+    existing_orders = sum(1 for d in decs if d.get("chosen"))
+    existing_audits = len(artifacts.list_artifacts("audit", symbol, cfg))
+
+    target = len(valid)
+    if existing_decisions >= 10 and existing_orders:
+        frac = existing_orders / existing_decisions
+        o_min = max(0, int(round(target * frac * 0.7)))
+        o_max = int(round(target * frac * 1.3))
+    else:
+        o_min, o_max = int(round(target * 0.3)), int(round(target * 0.6))
+
+    avg_s = _avg_read_seconds()
+    provider = str((cfg.get("llm") or {}).get("provider", "deepseek")).lower()
+    env_key = "DEEPSEEK_API_KEY" if provider == "deepseek" else "GEMINI_API_KEY"
+    key_ok = bool(os.getenv(env_key))
+    errors: List[str] = []
+    warnings: List[str] = []
+    if not key_ok:
+        errors.append(f"缺少 {env_key}（.env 或环境变量）→ read 会失败")
+    micro_end = int(micro_bars[-1]["open_time"]) if micro_bars else None
+    tail_gap = micro_end is None or micro_end < to          # raw 末尾还没到窗口末尾
+    if not valid and tail_gap:
+        warnings.append(
+            f"窗口内没有合法决策点：raw 只到 {keys.iso_of(micro_end) if micro_end else '—'}"
+            f"（窗口到 {keys.iso_of(to)}）→ 先拉 raw；macro 预热需 {int(warmup / 86_400_000)} 天")
+    elif not valid:
+        warnings.append("窗口内没有合法决策点：raw 起点太晚（macro 需 14 天预热）→ 先拉 raw")
+    elif skipped and tail_gap:
+        warnings.append(
+            f"raw 只到 {keys.iso_of(micro_end)}（窗口到 {keys.iso_of(to)}）：{skipped} 个 ts 会被跳过"
+            f" → 先拉 raw，或把 To 设为 {keys.iso_of(micro_end)}")
+    elif skipped:
+        warnings.append(f"{skipped} 个 ts 因窗口未满被跳过（raw 起点需 ≤ {keys.iso_of(need_from)}）")
+    if existing_decisions and step != manifest_step:
+        warnings.append(
+            f"该根已有 {existing_decisions} 个决策（{manifest_step * 15}m 网格）；改用 {step * 15}m 会混入不同采样率")
+
+    return {
+        "symbol": symbol,
+        "root": data_root_rel(),
+        "window": {
+            "from": keys.iso_of(from_ms) if from_ms is not None else None,
+            "to": keys.iso_of(to), "days": None if (all_mode or (ts_from or "").strip()) else float(days or 1.0),
+            "all": all_mode, "step": step, "step_minutes": step * 15,
+            "manifest_step": manifest_step,
+        },
+        "grid": {
+            "n": len(valid), "requested": requested, "skipped": skipped,
+            "from": keys.iso_of(valid[0]) if valid else None,
+            "to": keys.iso_of(valid[-1]) if valid else None,
+        },
+        "history": {
+            "start": keys.iso_of(int(micro_bars[0]["open_time"])) if micro_bars else None,
+            "end": keys.iso_of(int(micro_bars[-1]["open_time"])) if micro_bars else None,
+            "micro_bars": len(micro_bars), "macro_bars": len(macro_bars),
+            "covers": covers, "need_from": keys.iso_of(need_from), "warmup_days": 14,
+        },
+        "fetch": {"from": keys.iso_of(need_from), "to": keys.iso_of(to)},
+        "counts": {
+            "feature_new": feat_new, "read_new": read_new, "read_reuse": read_reuse,
+            "decision_new": dec_new, "decision_reuse": dec_reuse,
+        },
+        "estimate": {
+            "llm_calls": read_new, "avg_seconds": avg_s,
+            "llm_minutes": round(read_new * avg_s / 60.0, 1),
+            "orders_min": o_min, "orders_max": o_max,
+        },
+        "existing": {"decisions": existing_decisions, "orders": existing_orders,
+                     "audits": existing_audits},
+        "preflight": {"ok": key_ok, "llm_key_ok": key_ok, "errors": errors, "warnings": warnings},
+        "strategies": names,
     }
 
 

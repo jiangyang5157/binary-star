@@ -114,9 +114,19 @@ def dataset_status(symbol: str, cfg: Optional[dict] = None) -> dict:
             stale_read += 1
         if _stale_of_distill(meta, cur):
             stale_distill += 1
+    from collections import Counter
+
+    from src.store.history import load_klines
+
     orders = [r for r in rows if r.get("chosen")]
     resolved = [r for r in orders if r.get("audit")]
     latest_ts = rows[-1]["ts"] if rows else None
+    tf = (cfg.get("data") or {}).get("timeframes") or {}
+    micro_iv = str((tf.get("micro") or {}).get("interval", "15m"))
+    macro_iv = str((tf.get("macro") or {}).get("interval", "1h"))
+    micro_bars = load_klines(sym, micro_iv, cfg)
+    macro_bars = load_klines(sym, macro_iv, cfg)
+    kinds = Counter(r.get("kind") or "hold" for r in rows)
     return {
         "symbol": sym,
         "decisions": len(rows),
@@ -126,6 +136,12 @@ def dataset_status(symbol: str, cfg: Optional[dict] = None) -> dict:
         "up_to_date": stale_strategy == 0 and stale_read == 0 and stale_distill == 0,
         "audit": {"orders": len(orders), "resolved": len(resolved),
                   "open": max(0, len(orders) - len(resolved))},
+        "kinds": {k: kinds.get(k, 0) for k in ("hold", "tp", "sl", "no_fill", "open")},
+        "history": {
+            "start": keys.iso_of(int(micro_bars[0]["open_time"])) if micro_bars else None,
+            "end": keys.iso_of(int(micro_bars[-1]["open_time"])) if micro_bars else None,
+            "micro_bars": len(micro_bars), "macro_bars": len(macro_bars),
+        },
     }
 
 

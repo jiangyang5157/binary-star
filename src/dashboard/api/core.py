@@ -413,10 +413,12 @@ def _drain_audit(proc) -> None:
 def start_audit(symbol: str = Query(""),
                 strategies: str = Query("vp_trend,vp_range"),
                 force: bool = Query(False),
-                decision_key: str = Query("")) -> dict[str, Any]:
+                decision_key: str = Query(""),
+                ts_from: str = Query(""), ts_to: str = Query("")) -> dict[str, Any]:
     """启动 audit（可停止）；本地可定的结果都已审计 → 跳过。
 
     ``decision_key`` 非空 = 只重跑这一个决策（同步，必要时补 forward raw；返回 status/written）。
+    ``ts_from/ts_to`` 非空 = 只审计该范围（回测窗口）。
     """
     from fastapi import HTTPException
     from src.store import query
@@ -448,7 +450,8 @@ def start_audit(symbol: str = Query(""),
             return {"started": False, "up_to_date": res.get("status") in ("resolved", "hold"),
                     "status": res.get("status"), "written": bool(res.get("written")),
                     "symbol": sym, "decision_key": decision_key, "key": res.get("key")}
-        if not force:
+        rng = bool((ts_from or "").strip() or (ts_to or "").strip())
+        if not force and not rng:
             pending = query.audit_pending(sym)
             if pending == 0:
                 from src.store import keys, query as q
@@ -456,10 +459,18 @@ def start_audit(symbol: str = Query(""),
                 latest = keys.ts_name(rows[-1]["ts"]) if rows else ""
                 return {"started": False, "up_to_date": True, "symbol": sym,
                         "strategies": strategies, "run_id": latest}
-        cmd = [sys.executable, "-m", "src.stages.audit", sym, "--all"]
+        cmd = [sys.executable, "-m", "src.stages.audit", sym]
+        if rng:
+            if (ts_from or "").strip():
+                cmd += ["--from", ts_from.strip()]
+            if (ts_to or "").strip():
+                cmd += ["--to", ts_to.strip()]
+        else:
+            cmd += ["--all"]
         proc = subprocess.Popen(cmd, cwd=str(resolve_project_root()), text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         _AUDIT_PROC.update({"proc": proc, "symbol": sym, "strategies": strategies,
+                            "ts_from": (ts_from or "").strip(), "ts_to": (ts_to or "").strip(),
                             "started_at": _now_iso(), "output": "", "returncode": None})
         threading.Thread(target=_drain_audit, args=(proc,), daemon=True, name="audit-drain").start()
         from src.utils.run_log import log_event
@@ -502,6 +513,8 @@ def audit_status(symbol: str = Query("")) -> dict[str, Any]:
             "running": running,
             "symbol": _AUDIT_PROC["symbol"],
             "strategies": _AUDIT_PROC["strategies"],
+            "ts_from": _AUDIT_PROC.get("ts_from", ""),
+            "ts_to": _AUDIT_PROC.get("ts_to", ""),
             "returncode": _AUDIT_PROC["returncode"],
             "started_at": _AUDIT_PROC["started_at"],
             "output": _AUDIT_PROC["output"][-4000:],
@@ -536,7 +549,7 @@ def stop_audit() -> dict[str, Any]:
 
 
 # ── 通用 job runner（evolve / patch，子进程可停）──────────────────
-_JOB: dict[str, Any] = {"proc": None, "kind": None, "cmd": None,
+_JOB: dict[str, Any] = {"proc": None, "kind": None, "symbol": None, "cmd": None,
                         "started_at": None, "output": "", "returncode": None}
 _JOB_LOCK = threading.Lock()
 
@@ -559,7 +572,29 @@ def _drain_job(proc) -> None:
 
 
 def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
-             apply: bool, ts_from: str = "", ts_to: str = "") -> list[str]:
+             apply: bool, ts_from: str = "", ts_to: str = "",
+             step: int = 0, strategies: str = "", audit: bool = False) -> list[str]:
+    """子进程命令：history（拉 raw）/ run（批量 1→4）/ evolve|patch（参数进化）。"""
+    if kind == "history":
+        cmd = [sys.executable, "-m", "src.stages.history", symbol]
+        if ts_from:
+            cmd += ["--from", ts_from]
+        if ts_to:
+            cmd += ["--to", ts_to]
+        return cmd
+    if kind == "run":
+        cmd = [sys.executable, "-m", "src.stages.run", symbol, "--progress"]
+        if ts_from:
+            cmd += ["--from", ts_from]
+        if ts_to:
+            cmd += ["--to", ts_to]
+        if step:
+            cmd += ["--step", str(int(step))]
+        if strategies:
+            cmd += ["--strategies", strategies]
+        if audit:
+            cmd += ["--audit"]
+        return cmd
     cmd = [sys.executable, "-m", "src.stages.patch", symbol, "--strategy", strategy]
     if ts_from or ts_to:
         if ts_from:
@@ -581,12 +616,14 @@ def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
 def start_job(kind: str = Query(...), symbol: str = Query(""),
               strategy: str = Query("vp_trend"), grid: str = Query(""),
               exit_grid: str = Query(""), apply: bool = Query(False),
-              ts_from: str = Query(""), ts_to: str = Query("")) -> dict[str, Any]:
-    """跑 evolve / patch 子进程（可停止）。"""
+              ts_from: str = Query(""), ts_to: str = Query(""),
+              step: int = Query(0), strategies: str = Query(""),
+              audit: bool = Query(False)) -> dict[str, Any]:
+    """跑子进程（可停止）：history（拉 raw）/ run（批量到决策）/ evolve|patch（进化）。"""
     from fastapi import HTTPException
 
-    if kind not in ("evolve", "patch"):
-        raise HTTPException(status_code=400, detail="kind must be evolve|patch")
+    if kind not in ("evolve", "patch", "history", "run"):
+        raise HTTPException(status_code=400, detail="kind must be evolve|patch|history|run")
     with _JOB_LOCK:
         proc = _JOB["proc"]
         if proc is not None and proc.poll() is None:
@@ -594,16 +631,35 @@ def start_job(kind: str = Query(...), symbol: str = Query(""),
         sym = (symbol or "").upper() or (_all_symbols()[0] if _all_symbols() else "")
         if not sym:
             raise HTTPException(status_code=400, detail="no symbol")
+        step_n = int(step or 0)
+        if kind == "run" and step_n > 0:
+            try:
+                from src.pipeline.data import load_system_config
+                from src.store import artifacts, manifest
+                from src.store.io import write_json
+                from src.store.paths import manifest_path
+
+                cfg0 = load_system_config()
+                if not artifacts.list_artifacts("decision", sym, cfg0):
+                    m = manifest.ensure_manifest(sym, cfg0)
+                    if int(m.get("default_grid_step") or 0) != step_n:
+                        m["default_grid_step"] = step_n
+                        write_json(manifest_path(sym, cfg0), m)
+            except Exception:  # noqa: BLE001 - 写 manifest 失败不阻断任务
+                pass
         cmd = _job_cmd(kind, sym, strategy, grid, exit_grid, apply,
-                       (ts_from or "").strip(), (ts_to or "").strip())
+                       (ts_from or "").strip(), (ts_to or "").strip(),
+                       step_n, (strategies or "").strip(), bool(audit))
         proc = subprocess.Popen(cmd, cwd=str(resolve_project_root()), text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        _JOB.update({"proc": proc, "kind": kind, "cmd": " ".join(cmd),
+        _JOB.update({"proc": proc, "kind": kind, "symbol": sym, "cmd": " ".join(cmd),
                      "started_at": _now_iso(), "output": "", "returncode": None})
         threading.Thread(target=_drain_job, args=(proc,), daemon=True, name=f"job-{kind}").start()
         from src.utils.run_log import log_event
-        log_event("job", "start", kind=kind, symbol=sym, strategy=strategy)
-    return {"started": True, "kind": kind, "symbol": sym, "strategy": strategy}
+        log_event("job", "start", kind=kind, symbol=sym,
+                  strategy=strategy if kind in ("evolve", "patch") else None)
+    return {"started": True, "kind": kind, "symbol": sym,
+            "strategy": strategy if kind in ("evolve", "patch") else None}
 
 
 @router.get("/jobs/status")
@@ -616,6 +672,7 @@ def job_status() -> dict[str, Any]:
         return {
             "running": running,
             "kind": _JOB["kind"],
+            "symbol": _JOB.get("symbol"),
             "cmd": _JOB["cmd"],
             "returncode": _JOB["returncode"],
             "started_at": _JOB["started_at"],
