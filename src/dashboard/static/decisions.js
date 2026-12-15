@@ -111,7 +111,7 @@
       b.push('<span class="badge ' + (s.net_r >= 0 ? "bull" : "bear") + '">净 ' +
         (s.net_r >= 0 ? "+" : "") + Number(s.net_r).toFixed(2) + "R</span>");
     }
-    box.innerHTML = '<div class="row wrap" style="gap:6px">' + b.join("") + "</div>";
+    box.innerHTML = '<div class="row wrap">' + b.join("") + "</div>";
   }
 
   /* ── table ──────────────────────────────────────────── */

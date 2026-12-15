@@ -860,3 +860,21 @@ select.input:focus {
 
 .btn-ico { width: 12px; height: 12px; flex: 0 0 auto; display: inline-block; }
 .tz-note { color: var(--text-muted); font-size: 11px; }
+
+/* ── Decisions summary strip: compact text stats (no pill padding), aligned with filters ── */
+.d-summary {
+  padding: 7px 16px; border-bottom: 1px solid var(--border-subtle);
+  font-size: 11px; color: var(--text-muted); line-height: 1.6;
+}
+.d-summary .row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; }
+.d-summary .badge {
+  display: inline-flex; align-items: baseline; background: transparent; padding: 0;
+  border-radius: 0; font-size: 11px; font-weight: 600; letter-spacing: 0; gap: 0;
+}
+.d-summary .badge + .badge::before {
+  content: "·"; color: var(--border-strong); font-weight: 400; margin: 0 7px;
+}
+@media (max-width: 640px) {
+  .d-summary { padding: 6px 12px; }
+  .d-summary .badge + .badge::before { margin: 0 5px; }
+}

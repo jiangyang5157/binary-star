@@ -89,7 +89,7 @@ python3 -m src.dashboard.server --port 8091 --data-root backtest --no-reload   #
 
 页面：
 - **Live** — gate 板：最新 decision（read + 结果 TP/SL/NO_FILL/OPEN/HOLD + 各策略 reason）· 持仓（PENDING 已等/超时 · 开仓决策链接 · 当前 R/距 SL/TP）· 最近 live 平仓 · loop 事件 · Loop 控制；
-- **Decisions** — 列表：Time/Symbol/Macro·Micro/Conf/Strategy/Direction/RR/**Result**（TP/SL/NO_FILL/OPEN/HOLD + R）；**服务端筛选**（Symbol/Result/Strategy/Direction/搜索）+ 统计条 + **URL 状态**（可刷新/分享）+ 顶部**数据集新鲜度**提示（旧版本 → 去 Run 重跑）；整行可点进详情；
+- **Decisions** — 列表：Time/Symbol/Macro·Micro/Conf/Strategy/Direction/RR/**Result**（TP/SL/NO_FILL/OPEN/HOLD + R）；**服务端筛选**（Symbol/Result/Strategy/Direction/搜索）+ **紧凑统计条**（文本式 `共 · orders · resolved · TP · SL · NO_FILL · OPEN · HOLD · 胜率 · 净`，`·` 分隔、无 pill 内边距，左对齐筛选栏，保留语义色与 OPEN tooltip）+ **URL 状态**（可刷新/分享）+ 顶部**数据集新鲜度**提示（旧版本 → 去 Run 重跑）；整行可点进详情；
 - **Decision 详情** — 状态徽章 · Order / Outcome（audit）· Actions · Read · **Live vs audit**（真实成交 vs 规则模拟对照）· **Trace**（feature/read/decision/audit key 可复制 + 版本 + 时间线）· `↻ 重跑 audit`（单点，必要时补 forward 数据）；
 - **Performance** — 顶部数据集新鲜度 · KPI + equity（含时间刻度）· Decision quality（x=时间 · y=信心 · 气泡大小/颜色=盈亏 · 空心=未命中 TP/SL · **HOLD 默认隐藏**——图例显示 `HOLD（未下单）· N 个（已隐藏）`，勾「显示 HOLD」才画小灰点（r=2.6/半透明，压在底层）；Result 过滤时 HOLD 不参与）· **By strategy** 分解 · **By confidence** 分解（按 read 的 macro_confidence：decisions → orders → 已结算 → 胜率 / avg R / total R；HOLD 只计 decisions）· trades 表（含 Conf，P&L 列可点击排序）；
 - **Run** —

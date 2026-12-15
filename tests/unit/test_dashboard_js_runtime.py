@@ -2465,6 +2465,11 @@ def test_run_template_evolution_modes_and_css():
     perf_html = PERF_HTML.read_text(encoding="utf-8")
     assert 'id="p-show-hold"' in perf_html and 'id="p-hold-legend"' in perf_html
     assert "默认隐藏" in perf_html and "显示 HOLD" in perf_html
+    # Decisions 统计条：紧凑文本行（非 pill 内联 padding），不再有内联 padding
+    dec_html = Path(__file__).resolve().parents[2].joinpath("src", "dashboard", "templates", "decisions.html").read_text(encoding="utf-8")
+    assert 'id="d-summary" class="d-summary"' in dec_html and 'padding:8px 14px' not in dec_html
+    css2 = APP_CSS.read_text(encoding="utf-8")
+    assert ".d-summary" in css2 and ".d-summary .badge" in css2 and "background: transparent" in css2
     # UX round 2: 无 emoji 图标（用 SVG）/ 术语帮助 / 全局 job bar / ARIA / UTC 标注
     for ch in ("🤖", "▶", "⏹"):
         assert ch not in html, "emoji icon left in run.html: " + ch
