@@ -1,27 +1,19 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# system.yaml — 系统底座（数据源 / 周期 / 路径 / LLM），策略无关；改它影响所有 symbol。
-#
-# 配置分层（详见 docs/operations.md「配置速查」）：
-#   system.yaml                      ← 这里：数据 / 网络 / LLM
-#   distill.yaml                     蒸馏哪些特征（Step 2）
-#   execution.yaml                   ExitPolicy 默认值 + 费率
-#   symbols/<SYMBOL>.yaml            每标的精度/数量/滑点 + exit 覆盖
-#   strategies/<name>/config.yaml    策略参数（只影响该策略）
-#   visual.yaml                      图表样式
-#   prompts/market_read.md           LLM 读盘 prompt
-# ─────────────────────────────────────────────────────────────────────────────
+# system.yaml — 系统底座（数据源 / 周期 / 路径 / LLM），策略无关；改值影响所有 symbol。
+# 配置分层：system.yaml / distill.yaml / execution.yaml / visual.yaml /
+#           symbols/<SYMBOL>.yaml / strategies/<name>/{config,schema,symbols}.yaml / prompts/*.md
+# 各层含义与「改哪个影响哪一层」见 docs/operations.md。
 
 data:
   quote_currency: "USDT"          # 只支持 USDT 交易对（XAUT / BTC ...）
-  root: "data"                # 数据根（统一；env BINARY_STAR_DATA_ROOT 可覆盖）
-  timeframes:                     # 双周期（日内）
+  root: "data"                    # 默认数据根；env BINARY_STAR_DATA_ROOT / server --data-root 可覆盖（回测根 = backtest）
+  timeframes:                     # raw 拉取窗口；特征窗口见 distill.yaml → window（未显式设时默认 micro 240 / macro 336）
     macro:
       interval: "1h"
-      limit: 336                  # 与 distill.yaml window.macro_bars 一致
+      limit: 336
     micro:
       interval: "15m"
-      limit: 240                  # 与 distill.yaml window.micro_bars 一致（≥ EMA200）
-  grid_step: 4                    # 网格步长：每 N 根 micro bar 一个决策点（manifest 默认值）
+      limit: 240
+  grid_step: 4                    # 新数据根 manifest 的默认步长（每 N 根 micro bar 一个决策点）；已有 manifest 不覆盖（backtest 根 = 2 → 30m）
   derive:                         # 要采集并落盘的衍生数据
     liquidations: true
     open_interest: true
@@ -34,23 +26,22 @@ network:                          # Binance HTTP 传输（超时 / 重试）
     api_timeout_seconds: 30
     retry_count: 2
 
-# Step 3（LLM 读盘）用
-#   可用模型（2026-12）：deepseek-flash = V4.1 Flash（多模态，1M 上下文）
-#                       deepseek-v4-pro（目前路由到 V4.1 Flash）
-#   deepseek-chat / deepseek-reasoner 已于 2026-07-24 停用
+# LLM 只用于两处（decision / audit 全是本地计算，不调 LLM）：
+#   1) read（读盘；每 ts 1 次，主力成本）：采样参数是代码常量（src/pipeline/read.py：
+#      READ_TEMPERATURE=0.3、强制 JSON、thinking 关、max_tokens 用 API 默认）——不进 config/read_key；
+#      要改必须同步 bump keys.READ_VERSION（或以后启用 read_params_hash），否则会静默复用旧 read。
+#   2) advice（进化提议；1 次文本调用/轮，不按 key 复用、不进任何数据 hash）：采样参数在 llm.advice 可调。
+# 模型：deepseek-flash = V4.1 Flash（多模态，1M 上下文）；deepseek-v4-pro 目前也路由到 V4.1 Flash；
+#       deepseek-chat / deepseek-reasoner 已于 2026-07-24 停用。改 model 会进 read_key → 全量新读盘。
 llm:
   provider: "deepseek"
   model: "deepseek-flash"
-  base_url: "https://api.deepseek.com"   # DeepSeek OpenAI 兼容入口
-  api_timeout_seconds: 240               # 单次 LLM 调用超时（实测 read avg ~9s / max ~78s）
-  # read（读盘）的采样参数是代码常量（src/pipeline/read.py：READ_TEMPERATURE=0.3、强制 JSON、thinking 关、
-  # max_tokens 用 API 默认）——不进 config、不进 read_key；要改必须同步 bump READ_VERSION。
-  # 进化提议（LLM 复盘，1 次文本调用/轮；不按 key 复用、不进任何 hash）可在此调：
+  base_url: "https://api.deepseek.com"
+  api_timeout_seconds: 240     # 单次调用超时（read 实测 avg ~8s；偶发几十秒~>60s）
   advice:
     temperature: 0.2
     max_output_tokens: 2048
     thinking: false
 
-# 目录结构（固定，无需配置）：
-#   <SYMBOL>/cache/{klines,derived,distill}      最新一份（覆盖写）
-#   <SYMBOL>/runs/<run_id>/{features.json,decision.json,snapshots/}  历史归档
+# 数据根布局（固定）：
+#   <SYMBOL>/{raw,feature,read,decision,audit,patch,advice}/ + logs/app.jsonl

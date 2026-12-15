@@ -1,19 +1,16 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# vp_range 策略配置（只影响该策略）
-#   RANGE 行情：价格靠近价值区下沿(VAL)做多、上沿(VAH)做空（限价，反向）
-#   结构驱动：只用 read.macro 判震荡，不依赖 read.micro
-# ─────────────────────────────────────────────────────────────────────────────
+# vp_range — 震荡策略（global 默认；只影响该策略；per-symbol 覆盖在 symbols/<SYMBOL>.yaml）
+# RANGE：价格靠近价值区下沿(VAL)做多、上沿(VAH)做空（限价、反向）；结构驱动，只用 read.macro 判震荡，不依赖 read.micro
 enabled: true
 
-min_rr: 1.2                 # 盈亏比下限
-max_entry_distance_atr: 1.5 # 限价单离现价最远多少个 ATR
-structural_buffer_atr: 0.75 # 止损放在价值区边界外侧多少个 ATR
-min_sl_atr: 0.5             # 止损不能窄于多少个 ATR
-edge_zone_atr: 0.5          # 价格离价值区边缘多近才反向挂单（结构驱动，不看 micro）
-require_rejection: true     # 需要"拒绝 K 线"确认（K 线触及边缘且收盘不反向），避免破位接刀
-min_va_atr: 2.0             # 价值区宽度至少多少个 ATR（太窄=噪声，不可 fade）
-quality_lookback_bars: 32   # 检查最近多少根 micro bar 是否破过 VA 边界
-quality_tolerance_atr: 0.25 # 允许的越界容差（ATR 倍数）
+min_rr: 1.2                     # 盈亏比下限
+max_entry_distance_atr: 1.5     # 限价单离现价最远多少个 ATR
+structural_buffer_atr: 0.75     # 止损放在价值区边界外侧多少个 ATR
+min_sl_atr: 0.5                 # 止损不能窄于多少个 ATR
+edge_zone_atr: 0.5              # 价格离价值区边缘多近才反向挂单
+require_rejection: true         # 需要「拒绝 K 线」确认（触及边缘且收盘不反向），避免破位接刀
+min_va_atr: 2.0                 # 价值区宽度至少多少个 ATR（太窄=噪声，不可 fade）
+quality_lookback_bars: 32       # 检查最近多少根 micro bar 有过 VA 边界
+quality_tolerance_atr: 0.25     # 允许的越界容差（ATR 倍数）
 
-allowed_macro:              # 该策略只做震荡行情（趋势交给 vp_trend）
+allowed_macro:                  # 只做震荡（趋势交给 vp_trend）
   - RANGE

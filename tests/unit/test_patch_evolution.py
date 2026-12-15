@@ -58,6 +58,15 @@ def tmp_project(tmp_path, monkeypatch):
     shutil.copytree(ROOT / "config", proj / "config")
     (proj / "src").mkdir()
     shutil.copytree(ROOT / "src" / "strategies", proj / "src" / "strategies")
+    # 测试基线：真实 config 可能已被「应用采纳」改过（per-symbol 策略覆盖 / exit 覆盖）；这里归一成基线，
+    # 让写回/版本测试与线上是否 apply 无关：去掉策略 per-symbol 覆盖，XAUT exit 复位 breakeven 1.5 / trail 3.0。
+    for f in (proj / "config" / "strategies").glob("*/symbols/*.yaml"):
+        f.unlink()
+    (proj / "config" / "symbols" / "XAUTUSDT.yaml").write_text(
+        "# XAUTUSDT — 测试基线（与真实 apply 状态解耦）\n"
+        "symbol: XAUTUSDT\nprecision_qty: 3\nprecision_price: 1\nmin_order_qty: 0.01\nsl_slippage_buffer: 1.0\n\n"
+        "exit_policy:            # 宽 trailing 优于默认\n  breakeven_r: 1.5\n  trail:\n    distance_r: 3.0\n",
+        encoding="utf-8")
     import src.execution.exit_policy as ep
     import src.pipeline.symbol_config as sc
     import src.stages.common as common_mod
@@ -422,8 +431,12 @@ def test_patch_llm_propose_fake_client(mock_root):
     prompt = llm.prompts[0]
     ev = prompt[prompt.index("# 证据（train-only）"): prompt.index("# 当前人工网格")]
     assert "test（仅计数，**结果不提供**）" in ev and "train 70% / test 30%" in ev
+    # XAUT 当前覆盖值（随真实 config 动态断言，避免 apply 后测试挂）
+    from src.execution.exit_policy import load_exit_policy
+
+    ep = load_exit_policy(symbol="XAUTUSDT")
     assert "symbol override (config/symbols/XAUTUSDT.yaml)" in ev   # per-symbol override 生效值
-    assert "breakeven_r=1.5" in ev and "trail_distance_r=3.0" in ev   # XAUT 当前覆盖值
+    assert f"breakeven_r={ep.breakeven_r}" in ev and f"trail_distance_r={ep.trail_distance_r}" in ev
     # mock：train = 01:00–07:00，test = 08:00–10:00 → test 的 ts 不得出现在证据里
     for label in ("12-14 08:00", "12-14 09:00", "12-14 10:00"):
         assert label not in ev

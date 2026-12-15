@@ -332,12 +332,25 @@ def test_patches_history(mock_root, rows):
     assert cc["strategy"] == "vp_trend"
     assert cc["scope"] == {"strategy": "symbol:XAUTUSDT", "exit": "symbol:XAUTUSDT"}
     assert cc["affected_symbols"] == ["XAUTUSDT"] and d["affected_symbols"] == ["XAUTUSDT"]
-    assert cc["params"]["min_rr"] == 1.0 and "min_rr" in cc["param_docs"] and cc["param_docs"]["min_rr"]
-    assert cc["params_global"]["min_rr"] == 1.0 and cc["params_override"] == {}
-    assert cc["param_sources"]["min_rr"] == "global"
-    assert cc["strategy_version"] == cc["global_strategy_version"]
-    assert cc["exit"]["effective"]["breakeven_r"] == 1.5 and cc["exit"]["effective"]["trail_distance_r"] == 3.0
-    assert cc["exit"]["effective"]["trail_start_r"] == 1.0 and "breakeven_r" in cc["exit"]["overrides"]
+    # 生效值随真实 config（含 per-symbol 覆盖）动态断言，不硬编码（否则一 apply 测试就挂）
+    from src.execution.exit_policy import load_exit_policy
+    from src.strategies.base import load_strategy_config, strategy_hash
+
+    g_cfg = load_strategy_config("vp_trend")
+    e_cfg = load_strategy_config("vp_trend", "XAUTUSDT")
+    epol = load_exit_policy(symbol="XAUTUSDT")
+    for k in cc["params"]:
+        assert cc["params"][k] == e_cfg[k], k
+        assert cc["params_global"][k] == g_cfg[k], k
+    assert cc["params_override"] == {k: e_cfg[k] for k in cc["params"] if e_cfg[k] != g_cfg[k]}
+    assert "min_rr" in cc["param_docs"] and cc["param_docs"]["min_rr"]
+    assert cc["param_sources"]["min_rr"] == ("symbol" if e_cfg["min_rr"] != g_cfg["min_rr"] else "global")
+    assert cc["strategy_version"] == strategy_hash("vp_trend", "XAUTUSDT")
+    assert cc["global_strategy_version"] == strategy_hash("vp_trend")
+    assert cc["exit"]["effective"]["breakeven_r"] == epol.breakeven_r
+    assert cc["exit"]["effective"]["trail_distance_r"] == epol.trail_distance_r
+    assert cc["exit"]["effective"]["trail_start_r"] == epol.trail_start_r
+    assert "breakeven_r" in cc["exit"]["overrides"]   # XAUT 覆盖了 breakeven_r（1.5）
     assert cc["exit"]["exit_policy_hash"] == sel["exit_policy_hash"]
     # 报告评估时的版本/exit hash vs 当前配置：mock 报告用当前版本生成 → ok=True；未写回 → applied_drift=None
     cm = d["patches"][0]["config_match"]
@@ -412,7 +425,7 @@ def test_dataset_status_fresh_and_stale(built, mock_root, tmp_path, monkeypatch)
     assert st["kinds"] == {"hold": 2, "tp": 2, "sl": 2, "no_fill": 2, "open": 2}
     assert st["history"]["micro_bars"] == 429 and st["history"]["macro_bars"] == 371
     assert st["history"]["start"] and st["history"]["end"]
-    assert st["current"]["strategies"] == keys.strategy_versions(["vp_range", "vp_trend"])
+    assert st["current"]["strategies"] == keys.strategy_versions(["vp_range", "vp_trend"], "XAUTUSDT")  # per-symbol 生效版本
     assert st["stale_range"] is None          # 全新鲜 → 无旧版本范围
     assert c.get("/api/dataset/status/NOPE").status_code == 404
 

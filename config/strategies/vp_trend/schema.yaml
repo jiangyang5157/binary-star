@@ -1,6 +1,5 @@
-# vp_trend 可调参数白名单 / 域 / 语义。
-# 用途：① 网格搜索与 LLM 提议的校验白名单（未知 key 直接拒绝）；② 喂给 LLM 的参数域说明。
-# 未列出的参数（enabled / allowed_macro）不参与进化网格（allowed_macro 只展示）。
+# vp_trend 可调参数白名单/域/语义 + why（域的依据；防呆护栏，非统计最优证明）。
+# 用途：网格搜索、LLM 提议、apply 写盘前二次校验；未列出的参数（enabled / allowed_macro）不参与进化网格。
 params:
   min_rr:
     type: float
@@ -35,4 +34,3 @@ params:
     values: [macro, micro]
     doc: "TP 来源：macro=macro 结构大目标（RR 高、胜率低）；micro=近目标（易到、RR 低）"
     why: "枚举 macro/micro；macro=结构大目标（RR 高、胜率低），micro=近目标"
-# why = 域的机制/经验依据（为什么是这个上下限）；是防呆护栏，不是统计最优证明；改域时同步更新 why。

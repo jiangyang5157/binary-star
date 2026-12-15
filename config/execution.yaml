@@ -1,22 +1,19 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# execution.yaml — 执行层配置（order management），回测与实盘共用。
-#
-# ExitPolicy 应用到**每一笔策略订单**上（不只是实盘 order management）。
-# 触发点用 R 倍数（entry ± k×R），与 TP 解耦。
-# ─────────────────────────────────────────────────────────────────────────────
+# execution.yaml — 执行层配置（ExitPolicy 默认值 / 挂单超时 / 费率），回测与实盘共用。
+# ExitPolicy 作用到每一笔策略订单（不只是实盘 order management）；触发点用 R 倍数（entry ± k×R），与 TP 解耦。
 
 exit_policy:
   breakeven_r: 1.0          # 盈利到 1R：SL 移到 entry（含手续费缓冲，只向有利方向）
   trail:
     start_r: 1.0            # 从 1R 开始移动 SL
     distance_r: 1.0         # SL 跟随 best_price 后撤 1R（永不放松）
-  partial_tp:               # 可选，空列表 = 关闭
+  partial_tp:               # 可选；空列表 = 关闭
     - { at_r: 2.0, ratio: 0.5 }
+  # per-symbol 覆盖：config/symbols/<SYMBOL>.yaml（deep merge；trail 逐键合并）
 
-  # per-symbol 覆盖在 config/symbols/<SYMBOL>.yaml
-
-# pending timeout：限价单最多等多少根 **macro bar**（按 macro/micro 周期比换算成 micro bars）。
-# 只约束"还没成交"的挂单；成交后不设超时，由 SL/TP + ExitPolicy 结束。
+# 限价单最多等多少根 macro bar（按 macro/micro 周期比换算成 micro bars）；只约束未成交挂单；
+# 成交后不设超时，由 SL/TP + ExitPolicy 结束。
 pending_timeout_macro_bars: 2    # 2 macro bars = 2h = 8 micro bars
 
-taker_fee_rate: 0.001       # 往返手续费率（仓位 sizing 用）
+# 单边 taker 费率 0.1%（Tools 的有效入场/止损缓冲按 2× 计往返）；
+# 注意：audit 回测模拟固定用 TAKER_FEE=0.0004（往返口径），与本项不同，勿混。
+taker_fee_rate: 0.001

@@ -1,7 +1,7 @@
-# exit policy 可调参数白名单 / 域 / 语义（网格搜索 + LLM 提议共用）。
-# 注意：exit policy 是 per-symbol 生效的（config/execution.yaml 全局默认 +
-# config/symbols/<SYMBOL>.yaml 的 exit_policy 覆盖，deep merge；trail 逐键合并）。
-# 未列出的字段不参与网格：partial_tp（列表结构，v1 不做网格/提议）。
+# exit_policy_schema.yaml — exit 可调参数白名单/域/语义（网格搜索 + LLM 提议 + apply 二次校验共用）。
+# exit 是 per-symbol 生效：config/execution.yaml 全局默认 ⊕ config/symbols/<SYMBOL>.yaml 的 exit_policy 覆盖
+# （deep merge；trail 逐键合并）；未列出的字段不参与网格：partial_tp（列表结构，v1 不做网格/提议）。
+# why = 域的机制/经验依据（为什么是这个上下限）；是防呆护栏，不是统计最优证明；改域时同步更新 why。
 params:
   breakeven_r:
     type: float
@@ -21,4 +21,3 @@ params:
     max: 5.0
     doc: "SL 跟随 best_price 后撤多少个 R（永不放松）；调大→给利润更多回撤空间、更少被扫但回吐更多"
     why: "回撤 <0.2R 会被噪声扫出；>5R 失去 trailing 意义（≈固定 SL）→ 0.2–5.0"
-# why = 域的机制/经验依据（为什么是这个上下限）；是防呆护栏，不是统计最优证明；改域时同步更新 why。

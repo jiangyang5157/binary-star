@@ -835,14 +835,16 @@ def build(out_dir: Path) -> Dict[str, List[dict]]:
     old_env = os.environ.get("BINARY_STAR_DATA_ROOT")
     os.environ["BINARY_STAR_DATA_ROOT"] = str(out_dir)   # 真实 window_at / keys 读它
     try:
-        sversions = keys.strategy_versions(STRATEGIES)
+        # 策略版本按 symbol 取（per-symbol 覆盖生效）；否则真实配置一旦 apply 了 symbol 覆盖，
+        # mock 的 decision 会全成「旧版本」。
+        sversions_by_sym = {sym: keys.strategy_versions(STRATEGIES, sym) for sym in ("XAUTUSDT", "BTCUSDT")}
         rows = {
             "XAUTUSDT": build_symbol(out_dir, "XAUTUSDT", XAUT_ANCHORS, 11.25, 11.0, 120000.0,
-                                     XAUT_SPECS, sversions, precision=2),
+                                     XAUT_SPECS, sversions_by_sym["XAUTUSDT"], precision=2),
             "BTCUSDT": build_symbol(out_dir, "BTCUSDT", BTC_ANCHORS, 7.25, 7.0, 85000.0,
-                                    BTC_SPECS, sversions, precision=1),
+                                    BTC_SPECS, sversions_by_sym["BTCUSDT"], precision=1),
         }
-        patches = _write_patch(out_dir, rows["XAUTUSDT"], sversions)
+        patches = _write_patch(out_dir, rows["XAUTUSDT"], sversions_by_sym["XAUTUSDT"])
         _write_live(out_dir, rows["XAUTUSDT"])
         _write_logs(out_dir, rows)
         _write_readme(out_dir, rows, patches)

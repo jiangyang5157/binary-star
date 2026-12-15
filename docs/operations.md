@@ -162,4 +162,6 @@ python3 -m src.execution.loop XAUT --strategies vp_trend,vp_range --ticks 3
 
 **合并**：每层只读自己的文件（无全局合并）；`load_exit_policy(symbol=...)` 以 `execution.yaml` 为 base、逐键被 `symbols/<SYMBOL>.yaml` 覆盖。
 
+**注释安全性（改注释会不会变 hash）**：`strategies/*/config.yaml`、`strategies/*/symbols/*.yaml`、`symbols/*.yaml`、`execution.yaml`、`visual.yaml`、`distill.yaml` 都是**按解析后的值** hash（`strategy_hash` / `exit_policy_hash` / `visual_hash` / `distill_version`）→ 改注释安全；`prompts/market_read.md` 是**按原文** hash → 改注释/格式也会变 `prompt_hash` → 新 `read_key`（要重读）；`schema.yaml` 不参与任何数据 key（只影响网格/提议/apply 校验与 UI 文案）→ 注释安全；`system.yaml` 不进任何 key（只影响 data/llm 行为）→ 注释安全。**特例**：`system_version`（health.system_hash，仅展示）对 `distill.yaml` 是**原始字节** hash → 改 `distill.yaml` 注释会改 system_hash（不影响数据 key）；所以本次清理为保持 system_hash 不变没动 `distill.yaml`。
+
 **timeout 语义**（回测与 live 统一）：`pending_timeout_macro_bars`（默认 2）= 限价单最多等 2 根 macro bar（2h = 8 根 15m micro bar）；没等到 → 撤单（回测 `no_fill` / live `entry_timeout`）。**成交后不设 timeout**，由 SL/TP + ExitPolicy 结束；数据走完仍未出场 → `open`（未决；不写 audit，补足数据后重跑 audit 重算）。

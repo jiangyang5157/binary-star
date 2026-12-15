@@ -177,7 +177,7 @@ def test_read_key_cost_control_and_decision_chain(root):
 
     dec = decision.build_decision(SYMBOL, ts, ["vp_trend", "vp_range"], root, client=fake)
     assert dec is not None
-    sv = keys.strategy_versions(["vp_trend", "vp_range"])
+    sv = keys.strategy_versions(["vp_trend", "vp_range"], SYMBOL)   # per-symbol 覆盖：版本按 symbol 取
     assert dec["key"] == keys.H("decision", r1["key"], sv, keys.DECISION_VERSION)
     assert dec["strategies"] == sv and len(dec["actions"]) == 2
     assert dec["read_ref"] == f"read/{keys.ts_name(ts)}_{r1['key']}.json"
