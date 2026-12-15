@@ -33,11 +33,18 @@
 | `read/<ts>_<key>.json` | **durable（唯一贵产物）** | LLM 读盘；key 覆盖 `feature_key + model + prompt_hash + visual_hash + READ_VERSION`；另记 `distill_version`（数据集新鲜度检查用） |
 | `decision/<ts>_<key>.json` | 可重建（零 LLM） | read + 策略组 → actions + chosen；**= session**（1–4 的链） |
 | `audit/<ts>_<key>.json` | 可重建（零 LLM） | resolved 的模拟结果 + `forward`；key 含 `exit_policy_hash + AUDIT_VERSION` |
-| `patch/<run_id>.json` | durable（记录） | 进化报告：selection 引用 + baseline/candidates/chosen/test_result/accepted/patch |
+| `patch/<run_id>.json` | durable（记录） | 进化报告：`mode/grid_source/grid/exit_grid` + `selection`（used/skipped_stale/skipped_window/train/test/门槛/exit hash/versions）+ baseline/candidates（含 `source`：grid/llm_grid/llm_candidate）/chosen/chosen_source/test_result/accepted/fragile/reason/patch/`applied`（old→new、文件、新 hash）+ `proposal`（LLM 模式：diagnosis/grid/grid_notes/rejected/model/prompt_hash/evidence_hash/advice_ref） |
+| `advice/<run_id>.json` | durable（记录） | LLM 复盘提议原始记录：prompt_text、raw_response、parsed、validated（校验后网格/候选/被拒）、model、prompt_hash、evidence_hash、selection keys、thresholds；**不进 patch 列表** |
 | `live/loop_state.json` | 运行态 | live loop 当前状态（running/dry_run/position/last_decision/events） |
 | `live/trades.jsonl` | durable（真实成交） | 平仓交易（引用 `decision_key`）；与 audit 模拟可不同 |
 
 **git**：`data/` 整体忽略（本地数据）；`mock/` 跟踪（设计样例 + 测试 fixture）。`read/` 是唯一**花钱**的产物 → 备份（见 §5）。
+
+**配置（进化白名单/写回目标）**：
+- `config/strategies/<name>/schema.yaml`：该策略可调参数白名单/类型/域/语义（网格校验 + LLM 提议共用；`enabled`/`allowed_macro` 不参与）；
+- `config/exit_policy_schema.yaml`：exit 可调参数白名单（`breakeven_r` / `trail_start_r` / `trail_distance_r`；`partial_tp` 不参与 v1）；
+- `config/prompts/evolution_advice.md`：LLM 提议的任务/协议/输出契约（改它不影响 read 的 prompt_hash）；
+- 写回作用域：策略参数 → `config/strategies/<name>/config.yaml`（**全局**）；exit 覆盖 → `config/symbols/<SYMBOL>.yaml` 的 `exit_policy`（**仅该 symbol**；生效值 = `execution.yaml` 全局默认 ⊕ 该覆盖）。
 
 ## 2. 初始化（新标的）
 
@@ -94,7 +101,7 @@ python3 -m src.stages.audit XAUT --all                          # 4) 刷新 audi
 | 改 `src/stages` 行为（模拟/解析等） | bump 对应 `*_VERSION` |
 
 **备份**（`data/` 被 git 忽略）：
-- 必留：`<SYMBOL>/read/`（唯一不可免费重算）+ `<SYMBOL>/patch/`（进化记录）+ `logs/`；
+- 必留：`<SYMBOL>/read/`（唯一不可免费重算）+ `<SYMBOL>/patch/`（进化记录）+ `<SYMBOL>/advice/`（LLM 提议原始记录，可选）+ `logs/`；
 - 可重拉/可重算：`history/`（公开 API 重拉）、`feature/`、`decision/`、`audit/`（零 LLM 重算）。
 - 建议：`rsync -a data/ /path/to/backup/data/` 或只备份 `data/*/read data/*/patch data/logs`。
 

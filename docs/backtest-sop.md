@@ -9,7 +9,8 @@
 ```
 backtest/<SYM>/history/         raw（只追加；重叠按 open_time 跳过，目标根优先）
 backtest/<SYM>/{feature,read,decision,audit}/   内容寻址产物（按 key 追加，不覆盖不删除）
-backtest/<SYM>/patch/           进化报告（历史）
+backtest/<SYM>/patch/           进化报告（历史；含 accepted/applied/来源）
+backtest/<SYM>/advice/          LLM 提议原始记录（prompt / 响应 / 校验；不进 patch 列表）
 backtest/logs/                  运行日志
 ```
 
@@ -53,7 +54,10 @@ BINARY_STAR_DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
 4. 点 **计算（read + decision）**：唯一花钱的一步；进度 `[i/N]`、输出实时可见；中断/失败后**再点一次只补缺**。
 5. 点 **审计**：窗口内已下单的 decision → 未来行情模拟；只写确定结果（tp/sl/no_fill）；open/pending 不落盘。
    Audit 区同步显示覆盖（decisions/orders/resolved/可定未审计/未定）。
-6. 点 **▶ 运行进化（窗口）**：把窗口 ts 填进 Evolution 的 From/To，并用下方 Evolution 的当前配置（策略 / 参数网格 / 是否写回配置）直接运行；报告在下方（baseline vs chosen、候选排名、下一步）。想先改网格/策略：直接在 Evolution 区改，再点那里的 `▶ 运行 evolution`（用它自己的 From/To，可任意范围）或再点窗口的「运行进化（窗口）」。
+6. 点 **▶ 运行进化（窗口）**：把窗口 ts 填进 Evolution 的 From/To，并按下方 Evolution 的**当前模式与配置**运行
+   （网格搜索 = 0 LLM；LLM 复盘提议 = 1 次文本 LLM）；**只出报告、不改配置**。报告在下方：结论 + 来源 + 基线 vs 候选
+   （train/test）+ 候选排名 + 下一步；若 `ACCEPTED` 且你要采纳 → 点报告里的 **「应用采纳（写回配置）」**（读完再决定）。
+   想先改网格/策略：直接在 Evolution 区改，再点那里的 `▶ 运行 evolution`（用它自己的 From/To，可任意范围）。
 
 **实测（2026-12-15，1 天 × 30m × 2 symbol，XAUT+BTC）**：
 
@@ -65,7 +69,7 @@ BINARY_STAR_DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
 | order（全部 vp_trend） | 18 | 13 |
 | audit | 17（tp 4 · sl 4 · no_fill 9）· open 1 | 9（sl 6 · no_fill 3）· open 4 |
 | 净 R（已平仓） | −0.04R | −4.37R |
-| patch（`--from/--to` 窗口、vp_trend、默认网格 6 候选） | **rejected**：train fills 5（胜率 80%，+2.57R）→ test fills 3（0%，−2.61R） | **rejected**：train fills 6（−4.37R）→ test fills 0 |
+| patch（`--from/--to` 窗口、vp_trend、默认网格 6 候选） | **rejected**：train fills 5（胜率 80%，+2.57R）→ test fills 3（0%，−2.61R）；报告标「样本脆弱」 | **rejected**：train fills 6（−4.37R）→ test fills 0 |
 | 数据根体积 | 1.3 MB | 1.3 MB |
 
 结论：**1 天样本只够验证流程**；patch 的 train/test 切分（70/30）在 48 个决策上只有 33/15，
@@ -96,23 +100,54 @@ python3 -m src.stages.patch XAUT --strategy vp_trend --from 2026-12-14T03:00:00Z
 4. **审计**：只对新增/未定的 order 落新 audit。
 5. **统一刷新**（进化的前置，**0 LLM**）：把范围设为 **全量**（勾「全量」）→ 预检 → 计算（应显示 `read 新建 0`，
    只新建/复用 decision）→ 审计。这样 `latest_decisions` 全是当前版本（策略/exit 改了之后必须做）。
+   Evolution 的选择集只收**当前版本** decision；旧版本会显示 `旧版本跳过 N` 并提示「去全量刷新」。
 6. **运行进化**：窗口按钮会带入窗口范围；建议直接用**全量**（`From`/`To` 留空 = 到最新；
-   或填累积区间）→ 候选按 chrono 70/30 切 train/test（test = 最近 30%）。
+   或填累积区间）→ 可用**网格搜索**（0 LLM）或 **🤖 LLM 复盘提议**（1 次文本 LLM，读 train-only 证据 → 给诊断 +
+   网格 → 本地核对；默认不对手填网格对照，可勾选）；候选按 chrono 70/30 切 train/test（test = 最近 30%）。
+   报告是**建议**；`ACCEPTED` 且确定采纳 → 在报告里点「应用采纳（写回配置）」。
 
 > 每次补完 / 采纳后都重复 5–6：这正是「持续自进化」的闭环：
 > **补数据 → 统一刷新（0 LLM）→ 进化 → 若采纳 → 再统一刷新（0 LLM）→ 下一轮**。
 
-## 4. 进化（patch）要点
+## 4. 进化（Evolution）要点
 
-- selection = 范围内每个 ts 最新的 decision（所以先做「统一刷新」）；baseline 用该 decision 的 chosen + 当前 exit 的 audit；
-  候选在 read+feature 上重算目标策略 + 复用其它策略的 action → 重新仲裁 → 模拟。
-- 采纳条件：chosen 的 train fitness 显著优于 baseline，且 **test（样本外）不差于 baseline**（`margin`）；
-  不满足就 `rejected: … likely overfit`。`--apply` 才会写回 `config/strategies/<name>/config.yaml`。
-- **样本量**：`min_fills 5 / min_fills_test 2`（CLI/常量）。1 天 48 决策 → train ~33 / test ~15 → 成交太少，
-  基本只会 rejected。建议 **≥ 1 周**（30m 网格 ≈ 336 决策；1h ≈ 168）再认真看进化结论；2 周更稳。
-- 采纳后：策略/exit hash 变 → 立刻做「全量 计算 + 审计」（0 LLM）→ 新版本成为 latest → 可继续下一轮。
-- 回滚/对比：把策略配置改回旧值（或 `git checkout`）→ 重跑 decision/audit → 旧 key 自动命中旧产物；
-  旧版本产物和 patch 报告一直都在。
+> 完整设计见 [`evolution-design.md`](evolution-design.md)。这里只列操作要点与判断口径。
+
+**两种模式**（同一个确定性评估器；0 重读 read）：
+- **网格搜索**（`mode=grid`，0 LLM）：你填策略/exit 网格 → 枚举候选 → train 选优 → test 验收。
+- **🤖 LLM 复盘提议**（`mode=llm`，`patch --llm-propose`，**1 次文本 LLM**）：把
+  `目标策略/仲裁/模拟/exit 源码 + 参数域 + 当前配置（含 per-symbol exit 合并值与来源）+ train 区间逐笔/聚合 + 最近 patch 摘要`
+  交给 LLM（**不给 test 结果**）→ 它输出 `diagnosis + grid/exit_grid + grid_notes（+ 可选 candidates）` → 白名单/域/规模校验 →
+  交同一个评估器。LLM 只出假设，**不参与判定、不直接写 config**。`grid` 为空（"样本不足/不建议调参"）不算失败：报告保留诊断、
+  候选为空、不改配置。冒烟：1 天 XAUT 的 prompt ≈ 35K 字符（≈10K tokens），1 次调用；评估 6–10 个候选 ≈ 秒级。
+- 对照：LLM 模式下勾「同时评估当前网格（对照）」（默认不勾）→ 手填网格候选与 LLM 候选同报告按「来源」列对比；
+  不勾时手填网格不参与评估。
+- 可多轮：每次 LLM 提议的证据里带最近 4 次 patch 摘要（含上次诊断/网格），可再点一次让它避开失败方向（手动，不自动循环）。
+
+**selection 与版本**（同 `GET /api/patches` 预览）：
+- 范围内每 ts 最新 decision；**只收当前版本**（策略版本、read 的 model/prompt/visual/read_version、distill、decision_version）+
+  窗口/产物可用；否则 `旧版本跳过 N` / `窗口不足跳过 N`（报告与预览都计数）；全被跳过 → 报错提示先「全量刷新」。
+- 先过滤后按时间序 **70/30** 切 train/test；test 只验收、不给 LLM。
+- 同一 symbol、同一目标策略；exit 必须是**当前 exit policy** 的 audit（key 强制；缺的按当前 exit 现算）；
+  exit 是 per-symbol 生效（`execution.yaml` 全局默认 ⊕ `config/symbols/<SYM>.yaml` 覆盖，deep merge）。
+- 门槛：`min_fills` / `min_fills_test`（默认 5 / 2，Evolution「高级」可调；`margin=1.0` 固定）；train `fitness=total_r`；
+  test 必须 > 基线 test + margin 才 ACCEPTED；`test fills < 5` 或 `train fills < 10` → 报告标「样本脆弱」。
+- 样本量：1 天 48 决策 → train 33 / test 15（已结算 5/3）→ 基本只会 rejected 且「样本脆弱」。建议 **≥ 1 周**再认真看结论。
+
+**报告 → 采纳 → 写回**（report-first）：
+- 运行只出报告：`ACCEPTED / REJECTED / NO PROPOSAL` + 中文结论（持平 / 过拟合 / 样本外也赢）+ 来源 + 参数覆盖 +
+  基线 vs 候选（train/test）+ 候选排名（来源：网格/LLM 网格/LLM 候选；chosen 高亮；样本不足）+ 下一步；LLM 模式另有
+  诊断 / 提议网格（`带入网格`）/ 被拒提议。
+- **写回要你确认**：`ACCEPTED` 的报告上点「应用采纳（写回配置）」（=`POST /api/patches/{symbol}/{run_id}/apply`）。
+  写回内容：策略覆盖 → `config/strategies/<name>/config.yaml`（**全局**）；exit 覆盖 → `config/symbols/<SYM>.yaml` 的
+  `exit_policy`（**仅该 symbol**；行级 patch 保注释；不动 `execution.yaml` 全局默认）。写后回读校验；报告记录
+  `applied`（old→new、文件、新策略版本、新 exit hash）。apply 前校验报告 accepted/未写回 + 当前策略版本与 exit hash 与评估时一致
+  （不一致 → 409，重跑评估）；mock 数据根拒绝写回（样例）。
+- `REJECTED` = 放弃：不点即可、不改任何配置（历史保留）。回滚：`git checkout config/` 或按 `applied` 的 old 值改回。
+- 采纳后：策略/exit hash 变 → **全量 计算（0 LLM）→ 审计 → 再进化**（exit hash 变只影响该 symbol 的 audit；策略变影响该策略所有 symbol）。
+- 命令行等价：`patch SYMBOL --strategy vp_trend --all --llm-propose`（提议+评估，只出报告）；
+  `--eval-grid`（对照手填网格）；`--min-fills/--min-fills-test`；`--apply`（脚本用；跑完立即写回，含 exit）；
+  失败信息看 `ERROR:`（exit 2）。
 
 ## 5. 跨根导入（数据集扩充）—— 目前未做 UI（下一步）
 
@@ -123,7 +158,8 @@ python3 -m src.stages.patch XAUT --strategy vp_trend --from 2026-12-14T03:00:00Z
 | `<SYM>/history/`（15m/1h/derived） | **必搬** | 合并后只补缺 ts；重叠按 first-write-wins |
 | `<SYM>/read/` | 有条件下省 LLM | 仅当 feature_key + model/prompt/visual/read_version 相同（同 key）→ 拷贝即复用 |
 | `feature/ decision/ audit/` | 可选 | 有 key 的产物；搬来后仍是旧版本视图，需「统一刷新」 |
-| `<SYM>/patch/` | 可选 | 进化历史记录 |
+| `<SYM>/patch/` | 可选 | 进化历史记录（含 LLM 模式报告） |
+| `<SYM>/advice/` | 可选 | LLM 提议的原始 prompt/响应（复盘用；不参与评估） |
 | `live/` | **不要搬** | 实盘 loop 状态 / 实盘 trades，不属于回测 |
 | `logs/` | 可选 | 运行日志 |
 
@@ -153,6 +189,16 @@ cp -n data/XAUTUSDT/read/*.json backtest/XAUTUSDT/read/
 - **改采样率**：`manifest.default_grid_step`（backtest 根 = 2 → 30m）。已有决策的根改步长会在预检里警告
   （会混入不同采样率）；建议换采样率就新建一个数据根（如 `backtest_15m/`）。
 - **`data/` 与 `backtest/`**：两个 dashboard 各连各的根；`data/` 的 live loop 照常；回测不碰 live 状态。
+- **进化显示「旧版本跳过 N」**：策略/read/distill/decision 版本更新后还没全量重跑 → 点「去全量刷新」（全量 计算 + 审计，0 LLM；
+  若预检显示 read 新建 > 0 说明 read 也旧了，会调 LLM，先看预估）。
+- **进化结果一直是 `REJECTED`**：先看 `选择`（样本量/旧版本跳过）与「样本脆弱」提示；再看是否 train 最优=基线（网格里没有更好）
+  或 train 好 test 差（过拟合）。1 天样本属正常；攒样本、扩 From/To、放宽网格或换策略再试。
+- **LLM 提议一直失败/被拒**：看报告 `被拒提议` 与 `advice/<run_id>.json`（原始响应/校验）；常见：未知参数名、值超域、
+  网格 >60 组合、JSON 坏（会自动重试 1 次）；可改用网格搜索。
+- **「应用采纳」按钮点不了/409**：确认报告是 `ACCEPTED` 且未写回；若提示「配置自评估后已变化」→ 配置（策略/exit）在评估后改过，
+  重新跑一次进化再应用；mock 根不支持写回（样例）。
+- **exit 写回后要做什么**：`config/symbols/<SYM>.yaml` 的 `exit_policy` 变了 → 该 symbol 的 audit 失效；
+  下一步「全量 计算（0 LLM）→ 审计 → 再进化」；live loop 也会按新 exit 执行（配置是共享的，留意影响）。
 - **磁盘/体积**：1 天 × 2 symbol 的完整产物 ≈ **2.7 MB**（raw 1.1MB + read/decision/audit 1.6MB）；
   1 周 ≈ 10–15 MB/2 symbol；read 是最贵的（LLM）。
 
@@ -165,8 +211,11 @@ python3 -m src.stages.history XAUT --days 16                     # 拉 raw（尾
 python3 -m src.stages.run XAUT --from <t0> --to <t1> --step 2 --progress   # read+decision（唯一 LLM）
 python3 -m src.stages.audit XAUT --from <t0> --to <t1>           # 审计（0 LLM；可补 forward）
 python3 -m src.stages.audit XAUT --all                           # 全量审计（幂等）
-python3 -m src.stages.patch XAUT --strategy vp_trend --from <t0> --to <t1>   # 进化（0 LLM）
-python3 -m src.stages.patch XAUT --strategy vp_trend --all --apply           # 全量 + 采纳写回配置
+python3 -m src.stages.patch XAUT --strategy vp_trend --from <t0> --to <t1>   # 网格进化（0 LLM；只出报告）
+python3 -m src.stages.patch XAUT --strategy vp_trend --all --llm-propose      # LLM 复盘提议 + 本地核对（1 次文本 LLM）
+python3 -m src.stages.patch XAUT --strategy vp_trend --all --llm-propose --grid '<json>' --eval-grid  # LLM + 手填网格对照
+python3 -m src.stages.patch XAUT --strategy vp_trend --all --min-fills 5 --min-fills-test 2
+python3 -m src.stages.patch XAUT --strategy vp_trend --all --apply           # 脚本用：被采纳时立即写回（策略 + per-symbol exit）
 # 单决定点：run / audit 支持 --ts；audit 支持 --decision-key k1,k2
 ```
 
@@ -179,5 +228,11 @@ POST /api/jobs/run?kind=run&symbol=&ts_from=&ts_to=&step=&strategies=      # 计
 GET  /api/jobs/status                                                      # 进度/输出（[i/N]）
 POST /api/audits/run?symbol=&ts_from=&ts_to=                               # 审计（窗口）
 GET  /api/audits/status?symbol=                                            # 覆盖/进度
-POST /api/jobs/run?kind=evolve&symbol=&strategy=&ts_from=&ts_to=&grid=&exit_grid=&apply=  # 进化
+POST /api/jobs/run?kind=evolve&symbol=&strategy=&ts_from=&ts_to=&mode=grid|llm
+     &min_fills=&min_fills_test=&include_grid=1&grid=&exit_grid=   # 进化（只出报告；不传 apply）
+GET  /api/patches/{symbol}?ts_from=&ts_to=                      # 进化历史 + selection 预览（当前版本过滤/跳过/门槛）
+POST /api/patches/{symbol}/{run_id}/apply                       # 应用采纳（写回策略 config + per-symbol exit）
 ```
+
+> `apply` 只由「应用采纳」触发（读完报告后）；`mock` 数据根拒绝写回。`/api/patches` 返回的 `patches` 含新/旧报告，
+> 新字段见 `evolution-design.md` §6。

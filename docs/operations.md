@@ -43,15 +43,29 @@ python3 -m src.stages.audit XAUT --all
 python3 -m src.stages.audit XAUT --ts 2026-12-14T02:00          # 单点
 python3 -m src.stages.audit XAUT --all --no-fetch               # 不向市场补 forward raw
 
-# 进化（patch）：参数网格 → 样本内选优 → 样本外验证 → 采纳/拒绝
+# 进化（patch）：两种模式 → 同一个确定性评估器（train 选优 → test 验收；不重调 read）
+# A) 网格搜索（0 LLM；只出报告）
 python3 -m src.stages.patch XAUT --strategy vp_trend --all \
-  --grid '{"structural_buffer_atr":[0.75,1.5,2.5]}' \
+  --grid '{"structural_buffer_atr":[0.75,1.5,2.5],"target_source":["macro","micro"]}' \
   --exit-grid '{"trail_distance_r":[1.0,2.0,3.0]}'
-# 默认只提议不写回；确认 holdout 通过后再 --apply（写回 config/strategies/<name>/config.yaml）
+# B) LLM 复盘提议（1 次文本 LLM 读 train-only 证据 → 诊断+网格 → 白名单校验 → 本地核对；只出报告）
+python3 -m src.stages.patch XAUT --strategy vp_trend --all --llm-propose
+python3 -m src.stages.patch XAUT --strategy vp_trend --all --llm-propose \
+  --grid '<json>' --eval-grid            # 同时评估手填网格作对照
+# 默认只出报告；--apply 才写回（策略 config 全局 + per-symbol exit 覆盖）；UI 用报告上的「应用采纳」按钮
 ```
 
-- patch 的 `selection` 引用已有 decision/audit keys；候选只在内存评估（不落盘）→ 报告写 `patch/<run_id>.json`。
-- 事后对比/回滚：改回策略配置或 exit 参数再跑 `decision`/`audit` → 旧版本 key 自动命中（旧产物仍在）。
+- 两种模式共用 `src/stages/patch.py` 的评估器；LLM 只出**假设**（`diagnosis` + `grid`/`exit_grid` + 可选 candidates），
+  白名单/域/规模校验（`config/strategies/<name>/schema.yaml`、`config/exit_policy_schema.yaml`）后交本地评估；
+  证据只含 **train**（test 结果不给 LLM）。LLM 提议细节与输出契约见 [`evolution-design.md`](evolution-design.md)。
+- selection = 范围内每 ts 最新 + **当前版本**（策略/read/distill/decision_version）+ 窗口/产物可用；旧版本/窗口不足会**跳过并计数**
+  （报告与 `/api/patches` 预览同口径）；全被跳过 → 先「全量 计算 + 审计」。先过滤后切 train/test（70/30）。
+- 候选只在内存评估（不落盘）→ 报告写 `patch/<run_id>.json`；LLM 原始记录写 `advice/<run_id>.json`。
+- **写回（report-first）**：`ACCEPTED` 的报告才会出现「应用采纳（写回配置）」；
+  策略覆盖 → `config/strategies/<name>/config.yaml`（全局）；exit 覆盖 → `config/symbols/<SYMBOL>.yaml` 的 `exit_policy`
+  （仅该 symbol，行级保注释，不动 execution.yaml 全局）；apply 前校验报告未写回 + 当前配置未变；记录 `applied`（old→new + 新 hash）。
+  报告里显示 `ACCEPTED·未写回` / `ACCEPTED·已写回` / `REJECTED` / `NO PROPOSAL`。
+- 事后对比/回滚：改回策略配置或 exit 参数再跑 `decision`/`audit` → 旧版本 key 自动命中（旧产物仍在）；或 `git checkout config/`。
 
 ## 5. Dashboard
 
@@ -68,10 +82,10 @@ python3 -m src.dashboard.server --port 8091 --data-root backtest   # 回测 dash
 - **Decision 详情** — 状态徽章 · Order / Outcome（audit）· Actions · Read · **Live vs audit**（真实成交 vs 规则模拟对照）· **Trace**（feature/read/decision/audit key 可复制 + 版本 + 时间线）· `↻ 重跑 audit`（单点，必要时补 forward 数据）；
 - **Performance** — 顶部数据集新鲜度 · KPI + equity（含时间刻度）· Decision quality（x=时间 · y=信心 · 气泡大小/颜色=盈亏 · 空心=未命中 TP/SL · 小点=HOLD）· **By strategy** 分解 · **By confidence** 分解（按 read 的 macro_confidence：decisions → orders → 已结算 → 胜率 / avg R / total R；HOLD 只计 decisions）· trades 表（含 Conf，P&L 列可点击排序）；
 - **Run** —
-  **Backtest 窗口**（按区间批量：Symbol · 决策间隔（默认 manifest，30m）· 最近 N 天 / From-To / 全量 · Strategies → **预检**（0 LLM：合法 ts、新建/复用 feature·read·decision、LLM 次数与预计耗时、raw 预热/窗口不足/缺 key 提示、订单预估）→ **拉 raw**（只补缺、重叠跳过）→ **计算（read + decision）**（唯一 LLM；进度 `[i/N]`、输出实时、失败重试只补缺）→ **审计**（带范围）→ **运行进化（窗口）**（把窗口 ts 填进 Evolution，并用下方 Evolution 的当前配置——策略/网格/写回选项——直接运行；不调 LLM；运行/完成状态也显示在 Backtest 状态行）→ 顶部数据集概览（raw 跨度/decisions/orders/audits/新鲜度））；
+  **Backtest 窗口**（按区间批量：Symbol · 决策间隔（默认 manifest，30m）· 最近 N 天 / From-To / 全量 · Strategies → **预检**（0 LLM：合法 ts、新建/复用 feature·read·decision、LLM 次数与预计耗时、raw 预热/窗口不足/缺 key 提示、订单预估）→ **拉 raw**（只补缺、重叠跳过）→ **计算（read + decision）**（唯一 LLM；进度 `[i/N]`、输出实时、失败重试只补缺）→ **审计**（带范围）→ **运行进化（窗口）**（把窗口 ts 填进 Evolution，并按下方 Evolution 的**当前模式**运行：网格搜索 0 LLM / LLM 复盘提议 1 次文本 LLM；**只出报告、不改配置**；运行/完成状态也显示在 Backtest 状态行）→ 顶部数据集概览（raw 跨度/decisions/orders/audits/新鲜度））；
   **Run once**（单决策点：预检会调几次 LLM / 复用什么 → 运行结果 + 链路 key + 最近决策「填回 ts」；界面不出现阶段编号）·
   **Audit**（状态徽章 audit 已最新/待审计 + 4 卡：已下单 / 已出结果（tp·sl·no_fill）/ 未定 / 待审计 + exit_policy hash；`运行 audit（全部）`/Stop + 实时进度；最近审计表：Time/结果/P&L R/策略/方向/Bars/查看）·
-  **Evolution**（范围预览：decisions/orders/已审计/已结算 + 70/30 切分 + 基线已结算 + 门槛 + 样本偏少提示；结构化参数网格 + 候选数/模拟量预估；`▶ 运行 evolution` 用它自己的 From/To（可任意范围）；报告：ACCEPTED/REJECTED + 中文结论 + 参数覆盖 + **基线 vs 候选**（train/test）对比表 + 候选排名（chosen 高亮 / 样本不足）+ 下一步；patch 历史高亮可切换）；
+  **Evolution**（两模式 tab：`网格搜索（0 LLM）`｜`🤖 LLM 复盘提议（1 次 LLM）`；共享 Symbol/Strategy/From-To/高级 `min_fills`·`min_fills_test`；**选择集块**：可用/总/旧版本跳过/窗口不足/train·test 已结算/门槛/exit_policy hash + 样本偏少/样本脆弱提示 + 「去全量刷新」；网格编辑器（策略/exit）+ 候选数/模拟量预估；LLM tab：证据范围说明 + 「同时评估当前网格（对照）」（默认不勾）+ 运行按钮（确认框注明 1 次 LLM / 范围 / 切分 / 只出报告）；**报告**：ACCEPTED/REJECTED/NO PROPOSAL + 已写回/未写回 + 中文结论 + 来源 + 参数覆盖 + **基线 vs 候选**（train/test）对比表 + 候选排名（来源：网格/LLM 网格/LLM 候选；chosen 高亮 / 样本不足）+ 下一步；LLM 模式另有诊断 / 提议网格（`带入网格`）/ 被拒提议；**`ACCEPTED` 报告上「应用采纳（写回配置）」**（策略全局 + per-symbol exit；写后显示 old→new / 新 hash）+ 历史（模式/状态徽章、当前高亮、查看切换））；
   回测操作步骤见 [`backtest-sop.md`](backtest-sop.md)；
 - **Logs** — 健康卡（SERVER/LIVE/**READ**/AUDIT/JOB/ERRORS）· 可读事件（全组件）· 按 `run_id` 聚合批量事件 · 时间窗（默认 24h / 最近一次 run / 全部）· `/logs?symbol=…&component=…` 直达；
 - **Tools** — 仓位计算（Symbol 精度/最小下单量 + 「从最新决策带入」）。

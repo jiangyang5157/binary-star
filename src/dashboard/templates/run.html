@@ -3,7 +3,7 @@
 
 {% block content %}
 
-<div class="section-head">
+<div class="section-head" id="backtest-sec">
   <h2>Backtest 窗口</h2>
   <span class="hint">按区间批量跑：拉 raw → 计算 → 审计 → 进化；每步幂等、可续跑，已读过的 read 不重调 LLM</span>
   <span class="spacer"></span>
@@ -35,7 +35,7 @@
     <button class="btn" id="b-raw" title="按预检给出的起点/终点补 raw（重叠自动跳过）">拉 raw</button>
     <button class="btn primary" id="b-run" title="计算 feature + read + decision（只有新 read 会调 LLM）">计算（read + decision）</button>
     <button class="btn" id="b-audit" title="审计窗口内已下单的 decision（不调 LLM，可补拉 forward 行情）">审计</button>
-    <button class="btn" id="b-evolve" title="用下方 Evolution 的当前配置（策略 / 网格 / 写回选项）+ 本窗口范围，直接运行 evolution；不重调 LLM（复用已读的 read，只重算策略/exit 模拟），约 10–30s，结果在下方报告">▶ 运行进化（窗口）</button>
+    <button class="btn" id="b-evolve" title="用下方 Evolution 的当前模式与配置 + 本窗口范围运行；只出报告，不改配置；LLM 模式会调 1 次文本 LLM">▶ 运行进化（窗口）</button>
     <span class="bt-status" id="b-status"></span>
   </div>
   <div id="b-output" class="raw" style="display:none"></div>
@@ -82,7 +82,7 @@
 
 <div class="section-head" id="evolution-sec">
   <h2>Evolution</h2>
-  <span class="hint">参数网格 → 样本内（train 70%）选优 → 样本外（test 30%）验证 → 采纳 / 拒绝；不重调 LLM（复用已读的 read，只重算策略 / exit 模拟）；候选只在内存评估、不落盘</span>
+  <span class="hint">两种模式：网格搜索（0 LLM，复用已读的 read）或 🤖 LLM 复盘提议（1 次文本 LLM，不重读 read）→ 样本内（train 70%）选优 → 样本外（test 30%）验证；只出报告、写回在报告里点「应用采纳」确认；候选只在内存评估、不落盘</span>
 </div>
 <section class="card">
   <div class="filters">
@@ -96,18 +96,31 @@
       <input class="input" id="j-from" placeholder="留空 = 全部（到最新）"></div>
     <div class="field tight"><span class="lbl">To（可选）</span>
       <input class="input" id="j-to" placeholder="ISO / ms；留空 = 最新"></div>
-    <div class="field tight"><span class="lbl">&nbsp;</span>
-      <label class="chk" style="height:30px"><input type="checkbox" id="j-apply"> 采纳后写回配置</label></div>
+    <div class="field tight" style="min-width:110px"><span class="lbl" title="train 候选最少成交笔数；不足则候选不可选（fitness = null）">高级 · min_fills</span>
+      <input class="input" id="j-min-fills" type="number" min="1" step="1" value="5" title="train 候选最少成交笔数；不足则候选不可选（fitness = null）"></div>
+    <div class="field tight" style="min-width:120px"><span class="lbl" title="test（样本外）最少成交笔数；不足则结论偏弱">高级 · min_fills_test</span>
+      <input class="input" id="j-min-fills-test" type="number" min="0" step="1" value="2" title="test（样本外）最少成交笔数；不足则结论偏弱"></div>
+  </div>
+  <div class="row wrap" style="margin-top:var(--sp-3);gap:10px">
+    <div class="bt-tabs" id="j-mode"><button type="button" class="bt-tab on" id="j-mode-grid">网格搜索（0 LLM）</button><button type="button" class="bt-tab" id="j-mode-llm">🤖 LLM 复盘提议（1 次 LLM）</button></div>
+    <span class="small muted">两种模式都只出报告、不改配置；采纳后写回在报告里确认</span>
+  </div>
+  <div id="j-llm-note" class="notice" style="display:none;border-color:rgba(74,143,224,.4);background:rgba(74,143,224,.06);color:var(--text-secondary)">
+    <div>🤖 LLM 复盘提议：把 <b>目标策略 / 仲裁 / 模拟 / exit 源码</b> + <b>参数域</b> + <b>当前配置（含 per-symbol exit 合并值）</b> + <b>train 区间逐笔 / 聚合</b> + <b>最近 patch 摘要</b> 交给 LLM；<b>不给 test 结果</b>。1 次文本 LLM，<b>不重读 read</b>；候选上限：LLM 网格 ≤60 + LLM 候选 ≤5。</div>
+    <div class="row wrap" style="margin-top:6px;gap:8px">
+      <label class="chk"><input type="checkbox" id="j-include-grid"> 同时评估当前网格（对照）</label>
+      <span class="small muted">不勾选时下方网格编辑器不参与本次评估；勾选后会把当前网格一起本地评估作对照。</span>
+    </div>
   </div>
   <div id="j-selection" class="bt-meta"></div>
   <div class="bt-grid-2">
     <div>
-      <div class="bt-grid-head">策略参数网格 <span class="hint">每行：参数名 + 逗号分隔取值（空 = 默认）；候选数 = 各行取值数的乘积</span></div>
+      <div class="bt-grid-head">策略参数网格 <span class="hint">每行：参数名 + 逗号分隔取值（删掉行 = 默认）；候选数 = 各行取值数的乘积</span></div>
       <div class="grid-rows" id="j-grid-rows"></div>
       <button class="btn sm" id="j-grid-add" style="margin-top:6px">+ 添加参数</button>
     </div>
     <div>
-      <div class="bt-grid-head">Exit 网格 <span class="hint">可选；例：trail_distance_r → 1, 2, 3（不改 exit 就留空）</span></div>
+      <div class="bt-grid-head">Exit 网格 <span class="hint">可选；例：trail_distance_r → 1, 2, 3（删掉行 = 不改 exit）</span></div>
       <div class="grid-rows" id="j-exit-rows"></div>
       <button class="btn sm" id="j-exit-add" style="margin-top:6px">+ 添加 exit 参数</button>
     </div>

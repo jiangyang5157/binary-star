@@ -2,7 +2,9 @@
 
 Deterministic crypto trading engine. The LLM is a **market reader**, not a
 calculator: it classifies the regime and stance; every price, order and exit is
-computed in Python.
+computed in Python. (Evolution optionally asks the LLM for parameter-grid
+hypotheses — "diagnose train evidence + propose a grid" — but acceptance is always
+a deterministic train/test backtest; the LLM never picks trades or writes config.)
 
 ## Flow
 
@@ -14,7 +16,7 @@ flowchart LR
     S --> R
     R --> D["④ decision (strategies + arbitration)"]
     D --> A["⑥ audit (simulate; resolved only)"]
-    A --> P["⑦ patch (evolve: validate → accept/reject)"]
+    A --> P["⑦ patch / evolution (grid or LLM-proposed grid → local validate → accept/reject; apply after report)"]
     D --> X["⑤ live / execution<br/>ExitPolicy"]
     X --> B["Binance"]
 ```
@@ -32,7 +34,8 @@ cp .env.example .env          # BINANCE_API_KEY, BINANCE_API_SECRET, DEEPSEEK_AP
 ```
 
 Commands (data, decisions, audit/patch, live loop, dashboard) are in
-[`docs/operations.md`](docs/operations.md).
+[`docs/operations.md`](docs/operations.md); the backtest / self-evolution workflow is in
+[`docs/backtest-sop.md`](docs/backtest-sop.md) (design: [`docs/evolution-design.md`](docs/evolution-design.md)).
 
 ## Layout
 
@@ -49,5 +52,7 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 ## Docs
 
 - [`docs/operations.md`](docs/operations.md) — commands / runbook + config quick reference
+- [`docs/backtest-sop.md`](docs/backtest-sop.md) — backtest root workflow (first run, weekly top-up, evolution loop, cross-root import)
+- [`docs/evolution-design.md`](docs/evolution-design.md) — evolution v1 design (grid search + LLM proposal, train-only evidence, selection/version rules, report-first write-back)
 - [`docs/data-sop.md`](docs/data-sop.md) — storage data SOP (layers, keys, cost, backup, recovery)
 - [`docs/architecture.md`](docs/architecture.md) — architecture + work log + backlog

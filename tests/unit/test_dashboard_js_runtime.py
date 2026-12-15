@@ -441,10 +441,15 @@ const elements = {};
 function makeEl(id) {
   const el = {
     id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
-    checked: false, onclick: null, clientWidth: 700,
+    checked: false, disabled: false, onclick: null, clientWidth: 700,
     setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; },
     removeAttribute() {}, addEventListener() {},
-    querySelectorAll() { return []; }, querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel === ".grid-row") return this.children.slice();
+      if (sel === "button[data-patch]") return this._patchBtns || [];
+      return [];
+    },
+    querySelector() { return null; },
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
     appendChild(c) { this.children.push(c); return c; }, removeChild(c) { return c; },
     firstChild: null,
@@ -456,11 +461,26 @@ function makeEl(id) {
       row.querySelector = (sel) => sel === ".g-key" ? { value: vals[0] || "" }
         : sel === ".g-vals" ? { value: vals[1] || "" } : null;
       this.children.push(row);
-      this.querySelectorAll = (sel) => (sel === ".grid-row" ? this.children.slice() : []);
     },
     get lastElementChild() { return this.children[this.children.length - 1] || null; },
   };
-  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; } });
+  Object.defineProperty(el, "innerHTML", {
+    get() { return this._html; },
+    set(v) {
+      this._html = v;
+      this.children = [];
+      // History rows carry 查看 buttons: expose them so 查看 click flows can be simulated.
+      if (this.id === "j-history") {
+        const btns = [];
+        String(v).replace(/<button[^>]*data-patch="([^"]*)"[^>]*>/g, (_, id) => {
+          const b = makeEl("patch-btn");
+          b.getAttribute = (k) => (k === "data-patch" ? id : null);
+          btns.push(b); return _;
+        });
+        this._patchBtns = btns;
+      }
+    },
+  });
   return el;
 }
 global.window = global;
@@ -477,7 +497,8 @@ global.document = {
 };
 global.location = { pathname: "/run" };
 global.setInterval = () => 0;
-global.confirm = () => true;
+const confirmMsgs = [];
+global.confirm = (m) => { confirmMsgs.push(String(m)); return true; };
 global.EventSource = undefined;
 
 const health = { supported_symbols: ["XAUTUSDT", "BTCUSDT"], data_root: "mock", version: "26.12.12" };
@@ -506,25 +527,50 @@ const auditStatus = {
   pending: 0, open: 2, up_to_date: true, total: 8, output: "",
   kinds: { tp: 2, sl: 1, no_fill: 3, open: 2, hold: 2 }, policy_hash: "abcd1234ef56",
 };
+const selection = {
+  decisions: 10, orders: 8, audits: 6, closed: 5, total_decisions: 10, range_decisions: 10,
+  used: 10, train: 7, test: 3,
+  skipped_stale: 0, skipped_window: 0, orders_unresolved: 0,
+  range: { from: null, to: null, all: true },
+  split: { train: 7, test: 3, train_closed: 6, test_closed: 3 },
+  min_fills: 5, min_fills_test: 2, margin: 1.0,
+  exit_policy_hash: "016b9f2cdeadbeef",
+};
+const thresholds = { min_fills: 5, min_fills_test: 2, margin: 1.0 };
+const appliedOk = {
+  strategy: { structural_buffer_atr: { old: 0.75, new: 1.5 } },
+  exit: { trail_distance_r: { old: 1.0, new: 2.0 } },
+  files: ["config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml"],
+  new_strategy_version: "sv2abc",
+  new_exit_policy_hash: "hash1234deadbeef",
+  applied_at: "2026-12-15T12:05:00+00:00",
+  scope: { strategy: "global", exit: "symbol:XAUTUSDT" },
+};
 const patches = {
   symbol: "XAUTUSDT",
-  selection: { decisions: 10, orders: 8, audits: 6, closed: 5, total_decisions: 10,
-    range: { from: null, to: null, all: true },
-    split: { train: 7, test: 3, train_closed: 4, test_closed: 2 },
-    min_fills: 5, min_fills_test: 2 },
+  selection: selection,
   default_grid: { structural_buffer_atr: [0.75, 1.5, 2.5], target_source: ["macro", "micro"] },
+  thresholds: thresholds,
   patches: [
-    { run_id: "20261215_120000", strategy: "vp_trend", accepted: true, created_at: "2026-12-15T12:00:00+00:00",
-      reason: "accepted: beats baseline", baseline: { train: { orders: 5, fills: 5, closed: 4, total_r: 1.68, win_rate: 0.5 }, test: { orders: 3, fills: 3, closed: 2, total_r: 0.5, win_rate: 0.5 } },
+    { run_id: "20261215_120000", symbol: "XAUTUSDT", strategy: "vp_trend", mode: "grid",
+      grid_source: "manual", accepted: true, created_at: "2026-12-15T12:00:00+00:00",
+      elapsed_ms: 2400, fragile: false, thresholds: thresholds, selection: selection,
+      reason: "accepted: beats baseline",
+      baseline: { train: { orders: 5, fills: 5, closed: 4, total_r: 1.68, win_rate: 0.5 },
+        test: { orders: 3, fills: 3, closed: 2, total_r: 0.5, win_rate: 0.5 } },
       chosen: { strategy: { structural_buffer_atr: 1.5 }, exit: { trail_distance_r: 2.0 } },
+      chosen_source: "grid",
       candidates: [
-        { strategy: { structural_buffer_atr: 1.5 }, exit: { trail_distance_r: 2.0 },
+        { source: "grid", strategy: { structural_buffer_atr: 1.5 }, exit: { trail_distance_r: 2.0 },
           train: { orders: 5, fills: 5, closed: 4, total_r: 4.44, win_rate: 0.5 }, fitness: 4.44 },
-        { strategy: { structural_buffer_atr: 2.5 }, exit: {}, train: { orders: 5, fills: 3, closed: 2, total_r: 1.0 }, fitness: null },
+        { strategy: { structural_buffer_atr: 2.5 }, exit: {},
+          train: { orders: 5, fills: 3, closed: 2, total_r: 1.0 }, fitness: null },
       ],
       test_result: { orders: 3, fills: 3, closed: 2, total_r: 1.8, win_rate: 0.5 },
-      patch: { strategy: { structural_buffer_atr: 1.5 } }, applied: null },
-    { run_id: "20261214_180000", strategy: "vp_trend", accepted: false, created_at: "2026-12-14T18:00:00+00:00",
+      patch: { strategy: { structural_buffer_atr: 1.5 }, exit_policy: { trail_distance_r: 2.0 } },
+      applied: null },
+    { run_id: "20261214_180000", strategy: "vp_trend", mode: "grid", accepted: false,
+      created_at: "2026-12-14T18:00:00+00:00",
       reason: "rejected: overfit", baseline: { train: {}, test: {} }, chosen: {}, test_result: {}, patch: {}, applied: null },
   ],
 };
@@ -533,29 +579,53 @@ const audits = { symbol: "XAUTUSDT", audits: [
     exit_reason: "tp", pnl_r: 1.8, filled: true, bars_held: 4,
     strategy_id: "vp_trend", direction: "SHORT" },
 ] };
-global.fetch = (url) => {
+const urls = [];
+const calls = [];
+let applyFails = 1;
+global.fetch = (url, opts) => {
   const u = String(url);
-  let data = {};
+  const method = (opts && opts.method) || "GET";
+  urls.push(u);
+  calls.push({ url: u, method });
+  let data = {}, ok = true, status = 200;
   if (u.indexOf("/api/health") !== -1) data = health;
   else if (u.indexOf("/api/run/plan/") !== -1) data = plan;
   else if (u.indexOf("/api/run/") !== -1) data = run;
   else if (u.indexOf("/api/audits/status") !== -1) data = auditStatus;
   else if (u.indexOf("/api/audits/run") !== -1) data = { started: false, up_to_date: true };
   else if (u.indexOf("/api/audit-history/") !== -1) data = audits;
+  else if (u.indexOf("/apply") !== -1) {
+    if (applyFails > 0) {
+      applyFails -= 1;
+      ok = false; status = 409;
+      data = { detail: "配置在评估后已变化，请重新运行 evolution" };
+    } else {
+      data = { ok: true, run_id: "20261215_120000", applied: appliedOk };
+    }
+  }
   else if (u.indexOf("/api/patches/") !== -1) data = patches;
   else if (u.indexOf("/api/jobs/status") !== -1) data = { running: false, kind: "evolve", returncode: 0, output: "ok done" };
   else if (u.indexOf("/api/jobs/run") !== -1) data = { started: true };
-  return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+  else if (u.indexOf("/api/history/") !== -1) data = { runs: [] };
+  return Promise.resolve({ ok, status, json: () => Promise.resolve(data) });
 };
+
+// 模拟 <select> 的默认选中项（真实浏览器里 innerHTML 后首个 option 自动选中）
+["r-symbol", "a-symbol", "j-symbol"].forEach((id) => { elements[id] = makeEl(id); elements[id].value = "XAUTUSDT"; });
+elements["j-strategy"] = makeEl("j-strategy");
+elements["j-strategy"].value = "vp_trend";
+elements["j-min-fills"] = makeEl("j-min-fills");
+elements["j-min-fills"].value = "5";
+elements["j-min-fills-test"] = makeEl("j-min-fills-test");
+elements["j-min-fills-test"].value = "2";
 
 require(appPath);
 require(runPath);
 
-function setVal(id, v) { if (!elements[id]) elements[id] = makeEl(id); elements[id].value = v; }
+function reportHtml() { return (elements["j-report"] || {})._html || ""; }
+function histHtml() { return (elements["j-history"] || {})._html || ""; }
 
 setTimeout(() => {
-  ["r-symbol", "a-symbol", "j-symbol"].forEach((id) => setVal(id, "XAUTUSDT"));
-  setVal("j-strategy", "vp_trend");
   // 1) 预检
   elements["r-plan"].onclick();
 }, 30);
@@ -565,8 +635,12 @@ setTimeout(() => {
   elements["r-run"].onclick();
   // 3) audit：点 run（已最新分支 → pollAudit）+ 刷新覆盖
   elements["a-run"].onclick();
-  // 4) evolution：点 run（job → 完成后 loadPatches）
+  // 4) evolution：点 run（网格模式；job → 完成后 loadPatches）
   elements["j-run"].onclick();
+  setTimeout(() => {
+    // 5) 等 job 完成后再点「应用采纳」
+    if (typeof elements["j-apply-btn"].onclick === "function") elements["j-apply-btn"].onclick();
+  }, 140);
 }, 90);
 
 setTimeout(() => {
@@ -589,30 +663,84 @@ setTimeout(() => {
   ["TP", "vp_trend", "SHORT", "dkey123456789"].forEach((t) => {
     if (recent.indexOf(t) === -1) problems.push("recent audits missing: " + t);
   });
-  const report = (elements["j-report"] || {})._html || "";
+  const report = reportHtml();
   ["ACCEPTED 采纳", "20261215_120000", "候选在样本外（test）也赢过基线", "基线 vs 候选",
    "structural_buffer_atr", "1.5", "trail_distance_r", "→ 2", "未写回配置", "候选排名",
-   "chosen", "fitness", "4.44", "50%"].forEach((t) => {
+   "chosen", "fitness", "4.44", "50%", "来源", "网格", "样本不足", "样本脆弱",
+   "建议采纳", "应用采纳（写回配置）", "手填网格", "选择：", "使用 10 / 总 10 decisions"].forEach((t) => {
     if (report.indexOf(t) === -1) problems.push("patch report missing: " + t);
   });
   const sel = (elements["j-selection"] || {})._html || "";
-  ["该根已有", "10 decisions", "8 orders", "train 7 / test 3", "门槛 ≥5 / ≥2"].forEach((t) => {
+  ["该根已有", "10 decisions", "usable decisions", "8 orders", "已审计已结算 train 6 / test 3",
+   "train 7 / test 3", "门槛 ≥5 / ≥2", "exit_policy 016b9f2c", "6 已审计（5 已结算）"].forEach((t) => {
     if (sel.indexOf(t) === -1) problems.push("selection missing: " + t);
   });
+  if (sel.indexOf("旧版本跳过") !== -1) problems.push("unexpected stale chip");
+  if (sel.indexOf("样本偏少") !== -1) problems.push("unexpected sample warning");
   const est = (elements["j-estimate"] || {})._html || "";
-  if (est.indexOf("候选 <b>6</b> 个") === -1 || est.indexOf("6 × 7") === -1) problems.push("estimate wrong: " + est.slice(0, 120));
-  const hist = (elements["j-history"] || {})._html || "";
-  ["20261214_180000", "rejected", "accepted 1", "patch 历史"].forEach((t) => {
+  if (est.indexOf("候选 <b>6</b> 个") === -1 || est.indexOf("6 × 7") === -1
+    || est.indexOf("test 只评 chosen（3 个）") === -1 || est.indexOf("不重调 LLM（复用已有 read）") === -1) {
+    problems.push("estimate wrong: " + est.slice(0, 160));
+  }
+  const hist = histHtml();
+  ["20261214_180000", "REJECTED", "ACCEPTED·未写回", "accepted 1", "已写回 0", "patch 历史", "网格"].forEach((t) => {
     if (hist.indexOf(t) === -1) problems.push("patch history missing: " + t);
   });
+  const evolveUrl = urls.filter((u) => u.indexOf("/api/jobs/run?kind=evolve") !== -1);
+  if (!evolveUrl.some((u) => u.indexOf("mode=grid") !== -1 && u.indexOf("min_fills=5") !== -1
+    && u.indexOf("min_fills_test=2") !== -1 && u.indexOf("strategy=vp_trend") !== -1)) {
+    problems.push("evolve url missing mode/min_fills: " + evolveUrl.join(" | "));
+  }
+  if (evolveUrl.some((u) => u.indexOf("apply=") !== -1)) problems.push("evolve url must not send apply");
+  if (!confirmMsgs.some((m) => m.indexOf("只出报告，不改配置") !== -1 && m.indexOf("候选 6 个") !== -1)) {
+    problems.push("grid confirm missing report-only/candidate info");
+  }
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+}, 210);
+
+setTimeout(() => {
+  // 第一次「应用采纳」：后端返回 409 → 报告内 .notice.bad + j-status；按钮仍在
+  const problems = [];
+  const report = reportHtml();
+  const applyUrl = "/api/patches/XAUTUSDT/20261215_120000/apply";
+  if (!calls.some((c) => c.url.indexOf(applyUrl) !== -1 && c.method === "POST")) problems.push("apply POST url missing");
+  ["写回失败", "配置在评估后已变化，请重新运行 evolution"].forEach((t) => {
+    if (report.indexOf(t) === -1) problems.push("apply error report missing: " + t);
+  });
+  if (report.indexOf('class="notice bad"') === -1 && report.indexOf("notice bad") === -1) problems.push("apply error missing .notice.bad");
+  if (report.indexOf("应用采纳（写回配置）") === -1) problems.push("apply button disappeared after error");
+  if (((elements["j-status"] || {}).textContent || "").indexOf("写回失败") === -1) problems.push("j-status apply error missing");
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  // 第二次「应用采纳」：成功
+  if (typeof elements["j-apply-btn"].onclick === "function") elements["j-apply-btn"].onclick();
+}, 360);
+
+setTimeout(() => {
+  const problems = [];
+  const report = reportHtml();
+  ["已写回配置", "0.75 → 1.5", "config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml",
+   "sv2abc", "下一步", "全量 计算（0 LLM）", "已写回"].forEach((t) => {
+    if (report.indexOf(t) === -1) problems.push("applied report missing: " + t);
+  });
+  if (report.indexOf("建议采纳（未写回配置）") !== -1) problems.push("stale writeback prompt after apply");
+  if (report.indexOf("写回失败") !== -1) problems.push("stale apply error after success");
+  const hist = histHtml();
+  ["ACCEPTED·已写回", "已写回 1", "accepted 1", "patch 历史"].forEach((t) => {
+    if (hist.indexOf(t) === -1) problems.push("applied history missing: " + t);
+  });
+  const status = (elements["j-status"] || {}).textContent || "";
+  if (status.indexOf("已写回配置") === -1) problems.push("j-status after apply: " + status);
+  const applyCalls = calls.filter((c) => c.url.indexOf("/api/patches/XAUTUSDT/20261215_120000/apply") !== -1);
+  if (applyCalls.length < 2 || applyCalls.some((c) => c.method !== "POST")) problems.push("apply calls wrong: " + JSON.stringify(applyCalls));
   if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
   console.log("ok");
-}, 220);
+}, 480);
 '''
+
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
 def test_run_js_plan_result_coverage_and_patch_report(tmp_path):
-    """Run 页：预检（LLM 次数/复用）→ 运行结果；audit 覆盖；patch 报告 + 历史。"""
+    """Run 页：预检（LLM 次数/复用）→ 运行结果；audit 覆盖；patch 报告 v2 + 历史 + 应用采纳（失败→成功）。"""
     harness = tmp_path / "run_harness.js"
     harness.write_text(RUN_HARNESS, encoding="utf-8")
     proc = subprocess.run([NODE, str(harness), str(APP_JS), str(RUN_JS)],
@@ -922,6 +1050,432 @@ def test_logs_js_deep_link_component_filter(tmp_path):
     assert "ok" in proc.stdout
 
 
+EVOLUTION_HARNESS = r'''const appPath = process.argv[2];
+const runPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+
+const elements = {};
+function makeEl(id) {
+  const el = {
+    id, _html: "", children: [], style: {}, className: "", textContent: "", value: "",
+    checked: false, disabled: false, onclick: null, clientWidth: 700,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; },
+    removeAttribute() {}, addEventListener() {},
+    querySelectorAll(sel) {
+      if (sel === ".grid-row") return this.children.slice();
+      if (sel === "button[data-patch]") return this._patchBtns || [];
+      return [];
+    },
+    querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { this.children.push(c); return c; }, removeChild(c) { return c; },
+    firstChild: null,
+    insertAdjacentHTML(pos, html) {
+      this._html += html;
+      const vals = [];
+      String(html).replace(/value="([^"]*)"/g, (_, v) => { vals.push(v); return _; });
+      const row = makeEl("row");
+      row.querySelector = (sel) => sel === ".g-key" ? { value: vals[0] || "" }
+        : sel === ".g-vals" ? { value: vals[1] || "" } : null;
+      this.children.push(row);
+    },
+    get lastElementChild() { return this.children[this.children.length - 1] || null; },
+  };
+  Object.defineProperty(el, "innerHTML", {
+    get() { return this._html; },
+    set(v) {
+      this._html = v;
+      this.children = [];
+      // History rows carry 查看 buttons: expose them so 查看 click flows can be simulated.
+      if (this.id === "j-history") {
+        const btns = [];
+        String(v).replace(/<button[^>]*data-patch="([^"]*)"[^>]*>/g, (_, id) => {
+          const b = makeEl("patch-btn");
+          b.getAttribute = (k) => (k === "data-patch" ? id : null);
+          btns.push(b); return _;
+        });
+        this._patchBtns = btns;
+      }
+    },
+  });
+  return el;
+}
+global.window = global;
+global.addEventListener = () => {};
+global.document = {
+  getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(tag) { return makeEl(tag); },
+  createElementNS(ns, name) { return makeEl("svg:" + name); },
+  querySelectorAll() { return []; },
+  addEventListener() {},
+};
+global.location = { pathname: "/run", search: "" };
+global.setInterval = () => 0;
+const confirmMsgs = [];
+global.confirm = (m) => { confirmMsgs.push(String(m)); return true; };
+global.EventSource = undefined;
+
+const health = { supported_symbols: ["XAUTUSDT", "BTCUSDT"], strategies: ["vp_trend", "vp_range"],
+  data_root: "backtest", version: "26.12.15" };
+const plan = {
+  symbol: "XAUTUSDT", root: "backtest",
+  window: { from: "2026-12-14T03:00:00+00:00", to: "2026-12-15T02:30:00+00:00", days: 1, all: false,
+    step: 2, step_minutes: 30, manifest_step: 2 },
+  grid: { n: 48, requested: 48, skipped: 0, from: "2026-12-14T03:00:00+00:00", to: "2026-12-15T02:30:00+00:00" },
+  history: { start: "2026-11-29T02:45:00+00:00", end: "2026-12-15T02:45:00+00:00", micro_bars: 1537,
+    macro_bars: 385, covers: true, need_from: "2026-11-30T02:00:00+00:00", warmup_days: 14 },
+  counts: { feature_new: 0, read_new: 0, read_reuse: 48, decision_new: 0, decision_reuse: 48 },
+  estimate: { llm_calls: 0, avg_seconds: 9.0, llm_minutes: 0, orders_min: 14, orders_max: 29 },
+  existing: { decisions: 48, orders: 18, audits: 17 },
+  preflight: { ok: true, llm_key_ok: true, errors: [], warnings: [] },
+  strategies: ["vp_range", "vp_trend"],
+};
+const ds = (sym) => ({ symbol: sym, decisions: 48, latest_ts: "2026-12-15T02:30:00+00:00", up_to_date: true,
+  audit: { orders: 18, resolved: 17, open: 1 },
+  kinds: { hold: 30, tp: 4, sl: 4, no_fill: 9, open: 1 },
+  history: { start: "2026-11-29T02:45:00+00:00", end: "2026-12-15T02:45:00+00:00", micro_bars: 1537, macro_bars: 385 },
+  stale: { strategy: 0, read: 0, distill: 0 } });
+const auditStatus = { running: false, symbol: "XAUTUSDT", decisions: 48, hold: 30, orders: 18,
+  resolved: 17, pending: 0, open: 1, total: 18, up_to_date: true, output: "" };
+
+const sel = {
+  decisions: 48, orders: 18, audits: 17, closed: 8,
+  total_decisions: 48, range_decisions: 48,
+  skipped_stale: 2, skipped_window: 0, orders_unresolved: 1,
+  range: { from: null, to: null, all: true },
+  split: { train: 33, test: 15, train_closed: 5, test_closed: 3 },
+  min_fills: 5, min_fills_test: 2, margin: 1.0,
+  exit_policy_hash: "016b9f2cdeadbeef",
+};
+const thresholds = { min_fills: 5, min_fills_test: 2, margin: 1.0 };
+const appliedOk = {
+  strategy: { structural_buffer_atr: { old: 0.75, new: 1.5 } },
+  exit: { trail_distance_r: { old: 1.0, new: 2.0 } },
+  files: ["config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml"],
+  new_strategy_version: "sv2abc",
+  new_exit_policy_hash: "hash1234deadbeef",
+  applied_at: "2026-12-15T13:05:00+00:00",
+  scope: { strategy: "global", exit: "symbol:XAUTUSDT" },
+};
+function oldGridReport() {
+  return {
+    run_id: "20261214_180000", symbol: "XAUTUSDT", strategy: "vp_trend", created_at: "2026-12-14T18:00:00+00:00",
+    mode: "grid", grid_source: "manual", accepted: false, fragile: false,
+    reason: "rejected: overfit", baseline: { train: {}, test: {} }, chosen: {}, test_result: {},
+    patch: {}, applied: null,
+  };
+}
+function llmReport() {
+  return {
+    run_id: "20261215_130000", symbol: "XAUTUSDT", strategy: "vp_trend",
+    created_at: "2026-12-15T13:00:00+00:00", elapsed_ms: 5200,
+    mode: "llm", grid_source: "llm", include_grid: false,
+    grid: { structural_buffer_atr: [1.5, 2.5], target_source: ["macro", "micro"] },
+    exit_grid: { trail_distance_r: [1.0, 2.0] },
+    selection: {
+      used: 48, range_decisions: 48, total_decisions: 48, skipped_stale: 2, skipped_window: 0,
+      train: 33, test: 15, train_closed: 5, test_closed: 3,
+      train_orders: 14, test_orders: 4, train_fills: 8, test_fills: 4,
+      range: { from: null, to: null, all: true }, min_fills: 5, min_fills_test: 2, margin: 1.0,
+      exit_policy_hash: "016b9f2cdeadbeef", versions: {},
+    },
+    thresholds: thresholds,
+    baseline: {
+      train: { orders: 12, fills: 9, closed: 8, wins: 4, win_rate: 0.5, avg_r: 0.2, total_r: 1.6 },
+      test: { orders: 4, fills: 3, closed: 3, wins: 1, win_rate: 0.33, avg_r: 0.1, total_r: 0.3 },
+      exit_policy_hash: "016b9f2cdeadbeef",
+    },
+    candidates: [
+      { source: "llm_grid", strategy: { structural_buffer_atr: 1.5 }, exit: { trail_distance_r: 2.0 },
+        rationale: "更宽的结构缓冲 + 更长追踪距离",
+        train: { orders: 12, fills: 8, closed: 7, wins: 4, win_rate: 0.57, avg_r: 0.4, total_r: 2.8 }, fitness: 2.8 },
+      { source: "grid", strategy: { structural_buffer_atr: 2.5 }, exit: {},
+        rationale: "当前网格对照",
+        train: { orders: 11, fills: 9, closed: 8, wins: 3, win_rate: 0.375, avg_r: 0.1, total_r: 0.8 }, fitness: 0.8 },
+    ],
+    chosen: { strategy: { structural_buffer_atr: 1.5 }, exit: { trail_distance_r: 2.0 } },
+    chosen_source: "llm_grid",
+    split: { train: 33, test: 15 },
+    test_result: { orders: 4, fills: 3, closed: 3, wins: 2, win_rate: 0.67, avg_r: 0.5, total_r: 1.5 },
+    accepted: true, fragile: true,
+    reason: "accepted: beats baseline on test",
+    patch: { strategy: { structural_buffer_atr: 1.5 }, exit_policy: { trail_distance_r: 2.0 } },
+    applied: null,
+    proposal: {
+      diagnosis: "趋势策略在震荡段止损偏多；建议放宽结构缓冲并加大追踪距离。",
+      grid: { structural_buffer_atr: [1.5, 2.5], target_source: ["macro", "micro"] },
+      exit_grid: { trail_distance_r: [1.0, 2.0] },
+      grid_notes: "围绕当前配置上下各取一档，不扩大参数域。",
+      candidates: [{ strategy: { structural_buffer_atr: 1.5 }, exit: { trail_distance_r: 2.0 }, rationale: "更宽的缓冲" }],
+      rejected: [{ kind: "dim", detail: "stop_atr_mult 超出参数域" }],
+      model: "deepseek-flash", prompt_hash: "ph1234567890abcdef", evidence_hash: "ev1234567890",
+      advice_ref: "advice/20261215_130000.json", elapsed_ms: 3200,
+    },
+  };
+}
+let evolveRan = false;
+let lastJobKind = "run";
+function patchesPayload() {
+  return {
+    symbol: "XAUTUSDT",
+    selection: sel,
+    default_grid: { structural_buffer_atr: [0.75, 1.5, 2.5], target_source: ["macro", "micro"] },
+    thresholds: thresholds,
+    patches: evolveRan ? [llmReport(), oldGridReport()] : [oldGridReport()],
+  };
+}
+const urls = [];
+const calls = [];
+global.fetch = (url, opts) => {
+  const u = String(url);
+  const method = (opts && opts.method) || "GET";
+  urls.push(u); calls.push({ url: u, method });
+  let data = {}, ok = true, status = 200;
+  if (u.indexOf("/api/health") !== -1) data = health;
+  else if (u.indexOf("/api/backtest/plan/") !== -1) data = plan;
+  else if (u.indexOf("/api/dataset/status/") !== -1) data = ds(u.split("/api/dataset/status/")[1]);
+  else if (u.indexOf("/api/jobs/run") !== -1) {
+    lastJobKind = u.indexOf("kind=evolve") !== -1 ? "evolve"
+      : (u.indexOf("kind=history") !== -1 ? "history" : "run");
+    if (lastJobKind === "evolve") evolveRan = true;
+    data = { started: true, kind: lastJobKind, symbol: "XAUTUSDT" };
+  } else if (u.indexOf("/api/jobs/status") !== -1) {
+    data = { running: false, kind: lastJobKind, symbol: "XAUTUSDT", returncode: 0,
+      output: lastJobKind === "evolve" ? "[1/1] llm proposal ok\nXAUTUSDT: accepted=true\n" : "" };
+  } else if (u.indexOf("/api/audits/status") !== -1) data = auditStatus;
+  else if (u.indexOf("/api/audits/run") !== -1) data = { started: false, up_to_date: true };
+  else if (u.indexOf("/api/audit-history/") !== -1) data = { audits: [] };
+  else if (u.indexOf("/apply") !== -1) {
+    data = { ok: true, run_id: "20261215_130000", applied: appliedOk };
+  }
+  else if (u.indexOf("/api/patches/") !== -1) data = patchesPayload();
+  else if (u.indexOf("/api/history/") !== -1) data = { runs: [] };
+  return Promise.resolve({ ok, status, json: () => Promise.resolve(data) });
+};
+
+// 模拟 <select> / <input> 的默认值
+["r-symbol", "a-symbol", "j-symbol"].forEach((id) => { elements[id] = makeEl(id); elements[id].value = "XAUTUSDT"; });
+elements["b-symbol"] = makeEl("b-symbol");
+elements["b-symbol"].value = "XAUTUSDT";
+elements["b-days"] = makeEl("b-days");
+elements["b-days"].value = "1";
+elements["j-strategy"] = makeEl("j-strategy");
+elements["j-strategy"].value = "vp_trend";
+elements["j-min-fills"] = makeEl("j-min-fills");
+elements["j-min-fills"].value = "5";
+elements["j-min-fills-test"] = makeEl("j-min-fills-test");
+elements["j-min-fills-test"].value = "2";
+
+require(appPath);
+require(runPath);
+
+function reportHtml() { return (elements["j-report"] || {})._html || ""; }
+function histHtml() { return (elements["j-history"] || {})._html || ""; }
+function clickHistory(id) {
+  const btns = (elements["j-history"] || {}).querySelectorAll("button[data-patch]") || [];
+  const b = btns.filter((x) => x.getAttribute("data-patch") === id)[0];
+  if (!b || typeof b.onclick !== "function") throw new Error("history button missing: " + id);
+  b.onclick();
+}
+
+setTimeout(() => {
+  const problems = [];
+  const selHtml = (elements["j-selection"] || {})._html || "";
+  ["旧版本跳过 2", "去全量刷新", "旧版本 decision 2 条未参与（按当前版本过滤）→ 先全量刷新（0 LLM）再进化",
+   "48 usable decisions", "18 orders", "17 已审计（8 已结算）",
+   "train 33 / test 15", "已审计已结算 train 5 / test 3", "门槛 ≥5 / ≥2", "exit_policy 016b9f2c",
+   "1 个 usable order 尚无当前 exit 的 audit"].forEach((t) => {
+    if (selHtml.indexOf(t) === -1) problems.push("selection missing: " + t);
+  });
+  if (selHtml.indexOf("样本偏少") !== -1) problems.push("unexpected sample warning (5/3 vs 5/2)");
+  const report = reportHtml();
+  if (report.indexOf("REJECTED 未采纳") === -1 || report.indexOf("未改动任何配置") === -1) {
+    problems.push("initial old grid report missing");
+  }
+  if (report.indexOf("来源") === -1 || report.indexOf("网格") === -1) problems.push("old report missing source/old tokens");
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  // 「去全量刷新」→ b-all 勾选 + 回 Backtest 预检 + b-status 提示
+  if (!elements["j-refresh-btn"] || typeof elements["j-refresh-btn"].onclick !== "function") {
+    console.error("j-refresh-btn not bound"); process.exit(1);
+  }
+  elements["j-refresh-btn"].onclick();
+}, 30);
+
+setTimeout(() => {
+  const problems = [];
+  if (elements["b-all"].checked !== true) problems.push("b-all not checked by refresh");
+  if (((elements["b-status"] || {}).textContent || "").indexOf("全量") === -1) {
+    problems.push("b-status refresh hint: " + ((elements["b-status"] || {}).textContent || ""));
+  }
+  if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT") !== -1 && u.indexOf("all=1") !== -1)) {
+    problems.push("refresh did not re-plan with all=1");
+  }
+  // 门槛 input：改 min_fills_test → selection 样本偏少告警刷新
+  elements["j-min-fills-test"].value = "4";
+  if (typeof elements["j-min-fills-test"].onchange === "function") elements["j-min-fills-test"].onchange();
+  else problems.push("min_fills_test change handler missing");
+  const selHtml = (elements["j-selection"] || {})._html || "";
+  ["样本偏少：train 已结算 5 / 门槛 5，test 已结算 3 / 门槛 4", "门槛 ≥5 / ≥4"].forEach((t) => {
+    if (selHtml.indexOf(t) === -1) problems.push("min_fills_test warning missing: " + t);
+  });
+  elements["j-min-fills-test"].value = "2";
+  elements["j-min-fills-test"].onchange();
+  // 切到 LLM 模式
+  elements["j-mode-llm"].onclick();
+  if (elements["j-mode-llm"].className.indexOf("on") === -1) problems.push("llm tab not active");
+  if (elements["j-mode-grid"].className.indexOf("on") !== -1) problems.push("grid tab still active");
+  if (elements["j-llm-note"].style.display !== "block") problems.push("llm note not shown");
+  if (((elements["j-run"] || {}).textContent || "").indexOf("LLM 提议") === -1) {
+    problems.push("run label not switched: " + ((elements["j-run"] || {}).textContent || ""));
+  }
+  if (elements["j-include-grid"].checked !== false) problems.push("include_grid should default unchecked");
+  let est = (elements["j-estimate"] || {})._html || "";
+  ["1 次文本 LLM（不重读 read）", "LLM 网格 ≤60 + 候选 ≤5",
+   "手填网格不参与（勾选「同时评估当前网格」可对照）", "评估秒级"].forEach((t) => {
+    if (est.indexOf(t) === -1) problems.push("llm estimate missing: " + t);
+  });
+  // include_grid 勾选 → 预估显示同时对照当前网格（默认网格 3×2=6）
+  elements["j-include-grid"].checked = true;
+  elements["j-include-grid"].onchange();
+  est = (elements["j-estimate"] || {})._html || "";
+  if (est.indexOf("同时对照当前网格 6 个") === -1) problems.push("include_grid estimate: " + est.slice(0, 160));
+  elements["j-include-grid"].checked = false;
+  elements["j-include-grid"].onchange();
+  est = (elements["j-estimate"] || {})._html || "";
+  if (est.indexOf("手填网格不参与") === -1) problems.push("include_grid uncheck estimate: " + est.slice(0, 160));
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  // 运行 LLM 提议
+  elements["j-run"].onclick();
+}, 80);
+
+setTimeout(() => {
+  const problems = [];
+  const confirmMsg = confirmMsgs[confirmMsgs.length - 1] || "";
+  ["将调用 1 次文本 LLM（不重读 read）", "LLM 网格 ≤60 + 候选 ≤5", "手填网格不参与",
+   "只出报告，不改配置", "继续？"].forEach((t) => {
+    if (confirmMsg.indexOf(t) === -1) problems.push("llm confirm missing: " + t);
+  });
+  if (confirmMsg.indexOf("同时评估当前网格") !== -1) problems.push("llm confirm should not claim include_grid");
+  const evolveUrl = urls.filter((u) => u.indexOf("/api/jobs/run?kind=evolve") !== -1);
+  if (!evolveUrl.some((u) => u.indexOf("mode=llm") !== -1 && u.indexOf("min_fills=5") !== -1
+    && u.indexOf("min_fills_test=2") !== -1 && u.indexOf("strategy=vp_trend") !== -1)) {
+    problems.push("llm evolve url missing mode/min_fills: " + evolveUrl.join(" | "));
+  }
+  if (evolveUrl.some((u) => u.indexOf("include_grid=1") !== -1 || u.indexOf("grid=") !== -1 || u.indexOf("apply=") !== -1)) {
+    problems.push("llm evolve url must not include grid/include_grid/apply: " + evolveUrl.join(" | "));
+  }
+  if (((elements["j-status"] || {}).textContent || "").indexOf("evolution 完成") === -1) {
+    problems.push("j-status: " + ((elements["j-status"] || {}).textContent || ""));
+  }
+  if (((elements["b-status"] || {}).textContent || "").indexOf("进化完成") === -1) {
+    problems.push("b-status: " + ((elements["b-status"] || {}).textContent || ""));
+  }
+  const report = reportHtml();
+  ["LLM 诊断", "趋势策略在震荡段止损偏多", "提议网格", "围绕当前配置上下各取一档",
+   "策略网格：", "Exit 网格：", "structural_buffer_atr", "∈ {1.5, 2.5}", "trail_distance_r",
+   "LLM 网格", "网格", "带入网格", "样本脆弱", "应用采纳（写回配置）", "旧", "来源",
+   "ACCEPTED 采纳", "未写回", "候选在样本外（test）也赢过基线", "chosen", "fitness", "2.80",
+   "被拒提议", "stop_atr_mult 超出参数域", "model deepseek-flash", "advice_ref advice/20261215_130000.json",
+   "chosen 来源：LLM 网格", "使用 48 / 总 48 decisions", "旧版本跳过 2"].forEach((t) => {
+    if (report.indexOf(t) === -1) problems.push("llm report missing: " + t);
+  });
+  if (report.indexOf("建议采纳（未写回配置）") === -1) problems.push("accepted report missing writeback prompt");
+  const hist = histHtml();
+  ["20261215_130000", "20261214_180000", "ACCEPTED·未写回", "REJECTED", "已写回 0",
+   "patch 历史", "2 条 · accepted 1", "LLM", "网格"].forEach((t) => {
+    if (hist.indexOf(t) === -1) problems.push("llm history missing: " + t);
+  });
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  // 带入网格
+  if (typeof elements["j-copy-grid"].onclick !== "function") {
+    console.error("j-copy-grid not bound"); process.exit(1);
+  }
+  elements["j-copy-grid"].onclick();
+}, 180);
+
+setTimeout(() => {
+  const problems = [];
+  const grow = (elements["j-grid-rows"] || {}).children || [];
+  const gtxt = grow.map((r) => ((r.querySelector(".g-key") || {}).value || "") + "=" +
+    ((r.querySelector(".g-vals") || {}).value || "")).join(";");
+  ["structural_buffer_atr=1.5, 2.5", "target_source=macro, micro"].forEach((t) => {
+    if (gtxt.indexOf(t) === -1) problems.push("grid editor not filled: " + gtxt);
+  });
+  const erow = (elements["j-exit-rows"] || {}).children || [];
+  const etxt = erow.map((r) => ((r.querySelector(".g-key") || {}).value || "") + "=" +
+    ((r.querySelector(".g-vals") || {}).value || "")).join(";");
+  if (etxt.indexOf("trail_distance_r=1, 2") === -1) problems.push("exit editor not filled: " + etxt);
+  if (elements["j-mode-grid"].className.indexOf("on") === -1) problems.push("copy-grid did not switch to grid mode");
+  if (elements["j-mode-llm"].className.indexOf("on") !== -1) problems.push("llm tab still active after copy-grid");
+  if (elements["j-llm-note"].style.display !== "none") problems.push("llm note still shown after copy-grid");
+  if (((elements["j-run"] || {}).textContent || "").indexOf("▶ 运行 evolution") === -1) {
+    problems.push("run label not restored: " + ((elements["j-run"] || {}).textContent || ""));
+  }
+  if (((elements["j-status"] || {}).textContent || "").indexOf("已把 LLM 网格带入网格编辑器（网格模式）") === -1) {
+    problems.push("j-status copy-grid: " + ((elements["j-status"] || {}).textContent || ""));
+  }
+  const est = (elements["j-estimate"] || {})._html || "";
+  if (est.indexOf("候选 <b>8</b> 个") === -1 || est.indexOf("8 × 33") === -1) {
+    problems.push("grid estimate after copy wrong: " + est.slice(0, 180));
+  }
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  // 切回 LLM 报告（历史「查看」）
+  clickHistory("20261215_130000");
+}, 230);
+
+setTimeout(() => {
+  const problems = [];
+  const report = reportHtml();
+  ["LLM 诊断", "应用采纳（写回配置）", "ACCEPTED 采纳"].forEach((t) => {
+    if (report.indexOf(t) === -1) problems.push("reopened LLM report missing: " + t);
+  });
+  if (typeof elements["j-apply-btn"].onclick !== "function") problems.push("apply button not bound on reopened report");
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  elements["j-apply-btn"].onclick();
+}, 280);
+
+setTimeout(() => {
+  const problems = [];
+  const applyUrl = "/api/patches/XAUTUSDT/20261215_130000/apply";
+  const applyCalls = calls.filter((c) => c.url.indexOf(applyUrl) !== -1);
+  if (!applyCalls.length) problems.push("apply POST url missing");
+  if (applyCalls.some((c) => c.method !== "POST")) problems.push("apply did not use POST");
+  const confirmMsg = confirmMsgs[confirmMsgs.length - 1] || "";
+  ["structural_buffer_atr → 1.5", "trail_distance_r → 2",
+   "config/strategies/vp_trend/config.yaml", "config/symbols/XAUTUSDT.yaml", "样本脆弱"].forEach((t) => {
+    if (confirmMsg.indexOf(t) === -1) problems.push("apply confirm missing: " + t);
+  });
+  const report = reportHtml();
+  ["已写回配置", "0.75 → 1.5", "config/strategies/vp_trend/config.yaml",
+   "config/symbols/XAUTUSDT.yaml", "sv2abc", "下一步", "全量 计算（0 LLM）", "已写回"].forEach((t) => {
+    if (report.indexOf(t) === -1) problems.push("applied report missing: " + t);
+  });
+  if (report.indexOf("建议采纳（未写回配置）") !== -1) problems.push("stale writeback prompt after apply");
+  const hist = histHtml();
+  ["ACCEPTED·已写回", "已写回 1", "patch 历史", "accepted 1"].forEach((t) => {
+    if (hist.indexOf(t) === -1) problems.push("applied history missing: " + t);
+  });
+  if (((elements["j-status"] || {}).textContent || "").indexOf("已写回配置") === -1) {
+    problems.push("j-status after apply: " + ((elements["j-status"] || {}).textContent || ""));
+  }
+  if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+  console.log("ok");
+}, 360);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_run_js_evolution_two_modes_and_apply(tmp_path):
+    """Run 页 Evolution：网格 / LLM 两种模式、旧版本跳过告警 + 去全量刷新、LLM 报告、带入网格、应用采纳写回。"""
+    harness = tmp_path / "evolution_harness.js"
+    harness.write_text(EVOLUTION_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(harness), str(APP_JS), str(RUN_JS)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
 BACKTEST_HARNESS = r'''const appPath = process.argv[2];
 const runPath = process.argv[3];
 process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
@@ -1058,8 +1612,11 @@ setTimeout(() => {
         if (elements["j-symbol"].value !== "XAUTUSDT") p.push("j-symbol not synced");
         if (((elements["b-status"] || {}).textContent || "").indexOf("进化完成") === -1) p.push("evolve status: " + ((elements["b-status"] || {}).textContent || ""));
         if (((elements["j-status"] || {}).textContent || "").indexOf("evolution 完成") === -1) p.push("evolution status: " + ((elements["j-status"] || {}).textContent || ""));
-        if (!urls.some((u) => u.indexOf("/api/jobs/run?kind=evolve") !== -1 && u.indexOf("strategy=vp_trend") !== -1
-          && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("ts_to=2026-12-15T02%3A30%3A00%2B00%3A00") !== -1)) p.push("evolve job url missing");
+        const evoUrls = urls.filter((u) => u.indexOf("/api/jobs/run?kind=evolve") !== -1);
+        if (!evoUrls.some((u) => u.indexOf("strategy=vp_trend") !== -1 && u.indexOf("mode=grid") !== -1
+          && u.indexOf("min_fills=5") !== -1 && u.indexOf("min_fills_test=2") !== -1
+          && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("ts_to=2026-12-15T02%3A30%3A00%2B00%3A00") !== -1)) p.push("evolve job url missing: " + evoUrls.join(" | "));
+        if (evoUrls.some((u) => u.indexOf("apply=") !== -1 || u.indexOf("include_grid=") !== -1)) p.push("evolve job url must not send apply/include_grid in grid mode");
         if (!urls.some((u) => u.indexOf("/api/backtest/plan/XAUTUSDT?") !== -1 && u.indexOf("step=2") !== -1)) p.push("preview not re-fetched with step=2");
         if (p.length) { console.error(p.join("; ")); process.exit(1); }
         console.log("ok");
@@ -1079,3 +1636,34 @@ def test_run_js_backtest_workflow(tmp_path):
                           capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert "ok" in proc.stdout
+
+
+RUN_HTML = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "templates" / "run.html"
+APP_CSS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "app.css"
+
+
+def test_run_template_evolution_modes_and_css():
+    """Evolution 区模板：两种模式 tabs / include_grid / 门槛输入 / LLM 说明 / 无 run-time apply；CSS 有 tabs + source 样式。"""
+    html = RUN_HTML.read_text(encoding="utf-8")
+    need_ids = [
+        "evolution-sec", "j-symbol", "j-strategy", "j-from", "j-to",
+        "j-grid-rows", "j-exit-rows", "j-grid-add", "j-exit-add",
+        "j-estimate", "j-run", "j-stop", "j-status", "j-output", "j-report", "j-history",
+        "j-mode", "j-mode-grid", "j-mode-llm", "j-llm-note", "j-include-grid",
+        "j-min-fills", "j-min-fills-test", "b-evolve",
+    ]
+    for i in need_ids:
+        assert ('id="%s"' % i) in html, "missing id: " + i
+    assert 'id="j-apply"' not in html, "j-apply checkbox must be removed"
+    assert 'value="5"' in html and 'type="number"' in html
+    assert 'value="2"' in html
+    assert "网格搜索（0 LLM）" in html
+    assert "🤖 LLM 复盘提议（1 次 LLM）" in html
+    assert "同时评估当前网格（对照）" in html
+    assert 'id="j-llm-note"' in html and "display:none" in html
+    assert "▶ 运行进化（窗口）" in html
+    assert "只出报告，不改配置" in html and "LLM 模式会调 1 次文本 LLM" in html
+    assert "不重读 read" in html and "不给 test 结果" in html
+    css = APP_CSS.read_text(encoding="utf-8")
+    for t in [".bt-tabs", ".bt-tab", ".bt-tab.on", ".bt-source"]:
+        assert t in css, "css missing: " + t
