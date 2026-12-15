@@ -165,6 +165,8 @@
     });
   }
 
+  function isHold(t) { return t.status === "hold" || t.tp_sl_result === "HOLD"; }
+
   function renderScatter(list) {
     var svg = document.getElementById("p-scatter");
     if (!svg) return;
@@ -172,6 +174,17 @@
     resetSvg(svg, W, H);
     var padL = 62, padR = 18, padT = 20, padB = 28;
     var iw = W - padL - padR, ih = H - padT - padB;
+
+    // HOLD（未下单）默认隐藏：它们数量最多（当前数据 73–95%）且信息量低；勾选「显示 HOLD」才画小灰点。
+    var showHold = !!(document.getElementById("p-show-hold") && document.getElementById("p-show-hold").checked);
+    var holds = list.filter(isHold);
+    var tradesOnly = list.filter(function (t) { return !isHold(t); });
+    var visible = showHold ? holds.concat(tradesOnly) : tradesOnly;   // HOLD 先画（压在底层）
+    var hleg = document.getElementById("p-hold-legend");
+    if (hleg) {
+      hleg.textContent = "HOLD（未下单）· " + holds.length + " 个" +
+        (showHold ? "（已显示）" : (holds.length ? "（已隐藏；勾选「显示 HOLD」查看）" : ""));
+    }
 
     var rows = CONF_ORDER.slice();
     if (list.some(function (t) { return !confOf(t); })) rows.push("");
@@ -186,6 +199,10 @@
       .filter(function (d) { return d && !isNaN(d.getTime()); });
     if (!list.length || !times.length) {
       text(svg, "暂无决策样本（先到 Run 页生成决策）", W / 2, H / 2, "middle", "#6f8098", 12);
+      return;
+    }
+    if (!visible.length) {
+      text(svg, holds.length ? "HOLD 已隐藏（" + holds.length + " 个）；勾选「显示 HOLD」查看" : "暂无交易样本", W / 2, H / 2, "middle", "#6f8098", 12);
       return;
     }
     var tMin = Math.min.apply(null, times.map(function (d) { return d.getTime(); }));
@@ -226,13 +243,13 @@
       .filter(function (v) { return v != null && isFinite(v); });
     var maxAbs = pnls.length ? Math.max.apply(null, pnls) : 1;
 
-    list.forEach(function (t) {
+    visible.forEach(function (t) {
       var cx = xOf(t.time), cy = yOf(confOf(t));
-      var isHold = t.status === "hold" || t.tp_sl_result === "HOLD";
+      var hold = isHold(t);
       var pnl = t.pnl_pct == null ? null : Number(t.pnl_pct);
       var r, fill, stroke, sw, dash = "";
-      if (isHold) {
-        r = 3; fill = "#6f8098"; stroke = "none"; sw = 0;
+      if (hold) {
+        r = 2.6; fill = "#6f8098"; stroke = "none"; sw = 0;
       } else if (pnl == null) {
         r = 5.5; fill = "none"; stroke = "#8a9bb0"; sw = 1.6;
         if (t.status === "open") dash = "3 2";      // 未定（open / pending）虚线；no_fill 实线
@@ -246,11 +263,12 @@
         fill: fill, stroke: stroke, "stroke-width": sw, "pointer-events": "all",
       };
       if (dash) attrs["stroke-dasharray"] = dash;
-      if (pnl != null) attrs["fill-opacity"] = 0.82;
+      if (hold) attrs["fill-opacity"] = 0.35;
+      else if (pnl != null) attrs["fill-opacity"] = 0.82;
       var c = el("circle", attrs);
       var title = el("title", {});
       var parts = [t.symbol || "", shortTime(t.time), "信心 " + (confOf(t) || "—")];
-      if (isHold) parts.push("HOLD（未下单）");
+      if (hold) parts.push("HOLD（未下单）");
       else {
         parts.push(t.strategy_id || "", t.tp_sl_result || "");
         if (pnl != null) parts.push((pnl >= 0 ? "+" : "") + pnl.toFixed(2) + "R");
@@ -505,6 +523,11 @@
     strategySel.addEventListener("change", function () {
       loadAll(strategySel.value);
     });
+  }
+
+  var holdToggle = document.getElementById("p-show-hold");
+  if (holdToggle) {
+    holdToggle.addEventListener("change", function () { renderScatter(filteredDecisions()); });
   }
 
   ["t-symbol", "t-result", "t-dir"].forEach(function (id) {

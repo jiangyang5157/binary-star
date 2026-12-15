@@ -60,11 +60,20 @@
     if (fresh) {
       var pulse = (health && health.pulse) || {};
       var running = !!(health && health.daemon && health.daemon.running);
+      var root = (health && health.data_root) || "data";
+      var isBacktest = root === "backtest";
+      var age = pulse.age_seconds != null ? duration(pulse.age_seconds) + " 前" : "";
       var parts = [];
-      if (pulse.age_seconds != null) parts.push("最新决策 " + duration(pulse.age_seconds) + " 前");
-      if (running) parts.push("loop 运行中");
+      if (age) {
+        // 明确来源：backtest 根 = 回测/手动计算；data 根 = live loop 或 Run once（标注 loop 是否在跑）
+        parts.push(isBacktest ? "回测最新决策 " + age
+          : (running ? "live 运行中 · 最新决策 " + age : "最新决策 " + age + "（loop 未运行）"));
+      } else if (running) parts.push("live 运行中");
       fresh.textContent = parts.join(" · ") || "—";
-      fresh.title = (pulse.at || "") + (running ? " · live loop running" : "");
+      fresh.title = "当前数据根 " + root + " 的最新一条 decision" +
+        (pulse.at ? "（" + pulse.at + "）" : "") +
+        (running ? " · live loop 运行中" : " · live loop 未运行") +
+        "；来源不区分 Run once / 回测计算 / live loop";
       fresh.style.color = running ? "var(--bull)" : "";
     }
   }

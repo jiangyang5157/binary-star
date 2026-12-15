@@ -17,7 +17,7 @@
   <div class="chart-wrap"><svg class="chart chart-lg" id="p-equity"></svg></div>
 </section>
 
-<div class="section-head"><h2>Decision quality</h2><span class="hint">x = 时间 · y = 信心（high / medium / low）· 气泡大小 = |P&amp;L| · 颜色 = 盈亏 · 空心 = 未命中 TP/SL · 小点 = HOLD · 点击查看决策（跟随下方 Symbol/Result/Direction 过滤）</span></div>
+<div class="section-head"><h2>Decision quality</h2><span class="hint">x = 时间 · y = 信心（high / medium / low）· 气泡大小 = |P&amp;L| · 颜色 = 盈亏 · 空心 = 未命中 TP/SL · 小灰点 = HOLD（未下单，<b>默认隐藏</b>，图例处可勾选显示）· 点击查看决策（跟随下方 Symbol/Result/Direction 过滤）</span></div>
 <section class="card">
   <div class="chart-wrap"><svg class="chart chart-lg" id="p-scatter"></svg></div>
   <div class="legend">
@@ -25,7 +25,8 @@
     <span><i class="dot bad"></i> 亏损（大小 = |P&amp;L|）</span>
     <span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid #8a9bb0;margin-right:5px;vertical-align:middle"></i> 空心实线 = 未成交 no_fill</span>
     <span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px dashed #8a9bb0;margin-right:5px;vertical-align:middle"></i> 空心虚线 = 未定 open / pending</span>
-    <span><i style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#6f8098;margin-right:5px;vertical-align:middle"></i> 小点 = HOLD（未下单）</span>
+    <span><i style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#6f8098;margin-right:5px;vertical-align:middle"></i> <span id="p-hold-legend">HOLD（未下单）</span></span>
+    <label class="log-auto small muted" style="margin-left:auto;cursor:pointer"><input type="checkbox" id="p-show-hold"> 显示 HOLD（未下单）</label>
   </div>
 </section>
 

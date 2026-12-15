@@ -29,6 +29,15 @@
   var urlSymbolApplied = false;   // ?symbol= 只应用一次（否则自动刷新会把用户手选的 symbol 顶回去）
 
   // ── helpers ──────────────────────────────────────────────
+  // 字段可能是 list 或逗号分隔字符串（如 job start 的 strategies="vp_trend,vp_range"）→ 统一成可读文本
+  function joinList(v) {
+    if (v == null || v === "") return "";
+    if (Array.isArray(v)) return v.join(", ");
+    if (typeof v === "string") return v;
+    if (typeof v === "object") return Object.keys(v).join(", ");
+    return String(v);
+  }
+
   function parseDate(v) {
     if (!v) return null;
     var d = new Date(v);
@@ -132,7 +141,7 @@
     }
     if (c === "decision") {
       if (e === "start") {
-        return s + "DECISION start · " + esc((r.strategies || []).join(", ")) +
+        return s + "DECISION start · " + esc(joinList(r.strategies)) +
           (r.count != null ? " · " + esc(r.count) + " 个 ts" : "");
       }
       if (e === "done") {
@@ -181,7 +190,7 @@
     }
     if (c === "job") {
       var kind = esc(r.kind || "job");
-      var what = s + esc(r.strategy || (r.strategies || []).join(", ") || "");
+      var what = s + esc(r.strategy || joinList(r.strategies) || "");
       if (e === "start") return "Job " + kind + " started · " + what;
       if (e === "done") {
         return "Job " + kind + " done · " + what +
@@ -193,7 +202,7 @@
     if (c === "live") {
       if (e === "start") {
         return s + "Live loop started · " + (r.dry_run ? "dry-run" : "LIVE") + " · " +
-          esc((r.strategies || []).join(", ")) +
+          esc(joinList(r.strategies)) +
           (r.cap != null ? " · cap " + esc(r.cap) + " · risk " + esc(r.risk) : "");
       }
       if (e === "stop") return s + "Live loop stopped" + (r.reason ? " · " + esc(r.reason) : "");
@@ -514,40 +523,49 @@
     retryTimer = setTimeout(function () { retryTimer = null; if (loadFailed) load(); }, 3000);
   }
 
+  function showLogError(msg, retryable, detail) {
+    loadFailed = !!retryable;
+    var el = document.getElementById("log-health");
+    if (el) {
+      el.innerHTML = '<div class="notice">' + esc(msg) +
+        (lastOkAt ? " · 上次成功 " + esc(lastOkAt.toLocaleTimeString()) : "") +
+        (detail ? ' · <span class="muted">' + esc(detail) + "</span>" : "") +
+        ' <button class="btn sm" type="button" id="log-retry">立即重试</button></div>';
+      var b = document.getElementById("log-retry");
+      if (b) b.onclick = function () { if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; } load(); };
+    }
+    if (retryable) scheduleRetry();
+  }
+
   function load() {
     return getJSON("/api/logs?limit=1000&window=" + windowParam()).then(function (d) {
       lastOkAt = new Date();
       loadFailed = false;
-      all = (d && d.logs) || [];
-      summary = (d && d.summary) || {};
-      live = (d && d.live) || {};
-      fillSymbols();
-      // 支持 /logs?symbol=XAUTUSDT（从 Live 卡 / 决策跳转带过来；只应用一次）
-      var qsym = (new URLSearchParams(location.search).get("symbol") || "").toUpperCase();
-      var sel = document.getElementById("l-symbol");
-      if (!urlSymbolApplied && qsym && sel) {
-        if (!sel.querySelector('option[value="' + qsym + '"]')) {
-          var opt = document.createElement("option");
-          opt.value = qsym; opt.textContent = qsym;
-          sel.appendChild(opt);
+      try {
+        all = (d && d.logs) || [];
+        summary = (d && d.summary) || {};
+        live = (d && d.live) || {};
+        fillSymbols();
+        // 支持 /logs?symbol=XAUTUSDT（从 Live 卡 / 决策跳转带过来；只应用一次）
+        var qsym = (new URLSearchParams(location.search).get("symbol") || "").toUpperCase();
+        var sel = document.getElementById("l-symbol");
+        if (!urlSymbolApplied && qsym && sel) {
+          if (!sel.querySelector('option[value="' + qsym + '"]')) {
+            var opt = document.createElement("option");
+            opt.value = qsym; opt.textContent = qsym;
+            sel.appendChild(opt);
+          }
+          sel.value = qsym;
+          urlSymbolApplied = true;
         }
-        sel.value = qsym;
-        urlSymbolApplied = true;
+        renderHealth();
+        renderRows();
+      } catch (e) {
+        // 渲染/数据形状错误 ≠ 服务挂了：不要冒充「服务正在重启」，也不自动重试
+        showLogError("日志渲染失败（不是服务问题；数据格式异常）", false, String(e && e.message || e));
       }
-      renderHealth();
-      renderRows();
     }).catch(function (e) {
-      loadFailed = true;
-      var el = document.getElementById("log-health");
-      if (el) {
-        el.innerHTML = '<div class="notice">加载日志失败（服务可能正在重启；自动重试中…）' +
-          (lastOkAt ? " · 上次成功 " + lastOkAt.toLocaleTimeString() : "") +
-          ' · <span class="muted">' + esc(String(e && e.message || e)) + "</span>" +
-          ' <button class="btn sm" type="button" id="log-retry">立即重试</button></div>';
-        var b = document.getElementById("log-retry");
-        if (b) b.onclick = function () { if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; } load(); };
-      }
-      scheduleRetry();
+      showLogError("加载日志失败（服务可能正在重启；自动重试中…）", true, String(e && e.message || e));
     });
   }
 
@@ -597,4 +615,20 @@
   if (window.BSv2 && window.BSv2.onConn) {
     window.BSv2.onConn(function (ok) { if (ok && loadFailed) load(); });
   }
+  // 日志路径跟随当前数据根（backtest/logs/app.jsonl vs data/logs/app.jsonl）
+  (function logPathFromState() {
+    function setPath(root) {
+      var el = document.getElementById("log-path");
+      if (el) el.textContent = "运行日志 · " + (root || "data") + "/logs/app.jsonl";
+    }
+    if (window.BSv2 && window.BSv2.getState) {
+      var st = window.BSv2.getState();
+      if (st && st.health && st.health.data_root) setPath(st.health.data_root);
+    }
+    if (BS.onState) {
+      BS.onState(function (state) {
+        if (state && state.health && state.health.data_root) setPath(state.health.data_root);
+      });
+    }
+  })();
 })();

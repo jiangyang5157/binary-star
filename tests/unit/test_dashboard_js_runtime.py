@@ -318,7 +318,7 @@ function makeEl(id) {
     attrs: {}, onclick: null, clientWidth: 700,
     setAttribute(k, v) { this.attrs[k] = v; },
     setAttributeNS() {}, getAttribute(k) { return this.attrs[k] == null ? null : this.attrs[k]; },
-    removeAttribute() {}, addEventListener() {},
+    removeAttribute() {}, _listeners: {}, addEventListener(type, fn) { this._listeners[type] = fn; },
     querySelectorAll() { return []; }, querySelector() { return null; },
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
     appendChild(c) { this.children.push(c); return c; },
@@ -386,27 +386,41 @@ global.fetch = (url) => {
   return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
 };
 
+elements["p-show-hold"] = makeEl("p-show-hold"); elements["p-show-hold"].checked = false;
 require(appPath);
 require(perfPath);
 
 setTimeout(() => {
   const svg = elements["p-scatter"];
-  const circles = svg.children.filter((c) => String(c.id || "").indexOf("svg:circle") === 0);
-  ["bubble", "count"].forEach(() => {});
+  const circles = () => svg.children.filter((c) => String(c.id || "").indexOf("svg:circle") === 0);
   const body = (elements["t-body"] || {})._html || "";
+  const legend = () => (elements["p-hold-legend"] || {}).textContent || "";
   const problems = [];
-  if (circles.length !== decisions.length) problems.push("circles=" + circles.length + " want " + decisions.length);
-  const fills = circles.map((c) => c.attrs.fill);
-  if (fills.indexOf("#3fb968") === -1) problems.push("no green (tp) bubble");
-  if (fills.indexOf("#e2574c") === -1) problems.push("no red (sl) bubble");
-  if (fills.indexOf("none") === -1) problems.push("no hollow bubble");
-  if (fills.indexOf("#6f8098") === -1) problems.push("no hold dot");
+  // ① 默认 HOLD 隐藏：只画 4 个有 order 的点；无灰点；图例计数 + 已隐藏
+  if (circles().length !== trades.length) problems.push("default circles=" + circles().length + " want " + trades.length);
+  const fills0 = circles().map((c) => c.attrs.fill);
+  if (fills0.indexOf("#3fb968") === -1) problems.push("no green (tp) bubble");
+  if (fills0.indexOf("#e2574c") === -1) problems.push("no red (sl) bubble");
+  if (fills0.indexOf("none") === -1) problems.push("no hollow bubble");
+  if (fills0.indexOf("#6f8098") !== -1) problems.push("HOLD should be hidden by default");
+  if (legend().indexOf("HOLD（未下单）· 1 个") === -1 || legend().indexOf("已隐藏") === -1) problems.push("legend hidden: " + legend());
   // x = time：TP(02:00) 与 SL(03:00) 的 cx 不同；y = 信心：high 在 medium 上方
-  const cTp = circles[0], cSl = circles[1], cHold = circles[4];
+  const byFill = (f) => circles().filter((c) => c.attrs.fill === f)[0];
+  const cTp = byFill("#3fb968"), cSl = byFill("#e2574c");
   if (!(Number(cTp.attrs.cx) < Number(cSl.attrs.cx))) problems.push("cx not chronological");
   if (!(Number(cTp.attrs.cy) < Number(cSl.attrs.cy))) problems.push("high not above medium");
-  if (!(Number(cHold.attrs.cy) > Number(cSl.attrs.cy))) problems.push("low not below medium");
   if (body.indexOf("high") === -1 || body.indexOf("TP") === -1) problems.push("table missing conf/result");
+  // ② 勾选「显示 HOLD」→ 5 个点：HOLD 小灰点（r=2.6 / opacity=0.35），low 在 medium 下方；图例显示已显示
+  elements["p-show-hold"].checked = true;
+  elements["p-show-hold"]._listeners.change();
+  if (circles().length !== decisions.length) problems.push("show-hold circles=" + circles().length + " want " + decisions.length);
+  const cHold = byFill("#6f8098");
+  if (!cHold) problems.push("no hold dot after toggle");
+  else {
+    if (cHold.attrs.r !== "2.6" || String(cHold.attrs["fill-opacity"]) !== "0.35") problems.push("hold dot style: r=" + cHold.attrs.r + " op=" + cHold.attrs["fill-opacity"]);
+    if (!(Number(cHold.attrs.cy) > Number(cSl.attrs.cy))) problems.push("low not below medium");
+  }
+  if (legend().indexOf("已显示") === -1) problems.push("legend shown: " + legend());
   // By strategy / By confidence 分解表
   const ps = (elements["ps-body"] || {})._html || "";
   const pc = (elements["pc-body"] || {})._html || "";
@@ -421,7 +435,7 @@ setTimeout(() => {
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
 def test_performance_js_scatter_is_time_x_confidence_y(tmp_path):
-    """Decision quality：x=时间、y=信心；气泡颜色/大小=|P&L|；空心=未命中；HOLD 小点。"""
+    """Decision quality：x=时间、y=信心；气泡颜色/大小=|P&L|；空心=未命中；HOLD 默认隐藏（图例带计数），勾选后小灰点。"""
     harness = tmp_path / "perf_harness.js"
     harness.write_text(PERF_HARNESS, encoding="utf-8")
     proc = subprocess.run([NODE, str(harness), str(APP_JS), str(PERF_JS)],
@@ -1567,13 +1581,18 @@ global.document = {
 global.location = { pathname: "/run", search: "" };
 global.setInterval = () => 0;
 global.EventSource = undefined;
+const MODE = process.argv[3] || "backtest";
 let okNow = false;
 const calls = [];
 global.fetch = (url) => {
   const u = String(url); calls.push(u);
   if (!okNow) return Promise.reject(new Error("connect ECONNREFUSED"));
   let data = {};
-  if (u.indexOf("/api/health") !== -1) data = { data_root: "backtest", version: "v1", pulse: {}, daemon: {} };
+  if (u.indexOf("/api/health") !== -1) data = {
+    data_root: MODE === "backtest" ? "backtest" : "data", version: "v1",
+    pulse: { age_seconds: 7200, at: "2026-12-15T06:00:00+00:00" },
+    daemon: { running: MODE === "live" },
+  };
   else if (u.indexOf("/api/gate") !== -1) data = { symbols: [] };
   return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
 };
@@ -1596,6 +1615,14 @@ setTimeout(() => {
     if (connEvents.indexOf(true) === -1) p.push("onConn(true) not called on recovery");
     if (anchors[1].attributes["aria-current"] !== "page") p.push("nav aria-current missing on active link");
     if (anchors[0].attributes["aria-current"] != null) p.push("inactive nav should not have aria-current");
+    // 侧栏新：按数据根/loop 状态给出明确文案（不再笼统"最新决策"）
+    const fresh = elements["app-fresh"] || {};
+    const want = MODE === "backtest" ? "回测最新决策 2h 前"
+      : (MODE === "live" ? "live 运行中 · 最新决策 2h 前" : "最新决策 2h 前（loop 未运行）");
+    if ((fresh.textContent || "").indexOf(want) === -1) p.push("freshness label: " + (fresh.textContent || "") + " expected " + want);
+    const rootWant = MODE === "backtest" ? "backtest" : "data";
+    if ((fresh.title || "").indexOf("当前数据根 " + rootWant) === -1) p.push("freshness title root: " + (fresh.title || ""));
+    if ((fresh.title || "").indexOf(MODE === "live" ? "live loop 运行中" : "live loop 未运行") === -1) p.push("freshness title loop state: " + (fresh.title || ""));
     if (p.length) { console.error(p.join("; ")); process.exit(1); }
     console.log("ok");
   }, 80);
@@ -1604,11 +1631,101 @@ setTimeout(() => {
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
-def test_app_connectivity_banner_and_reconnect(tmp_path):
-    """服务断连/重启：顶部 conn-banner 持续可见（自动重试中）+ 立即重试；恢复后隐藏、触发 onConn、nav aria-current。"""
+@pytest.mark.parametrize("mode", ["backtest", "data", "live"])
+def test_app_connectivity_banner_and_reconnect(tmp_path, mode):
+    """服务断连/重启：顶部 conn-banner 持续可见（自动重试中）+ 立即重试；恢复后隐藏、触发 onConn、nav aria-current；
+    侧栏新鲜度按数据根/loop 状态给明确文案（回测最新决策 / 最新决策（loop 未运行） / live 运行中）。"""
     h = tmp_path / "app_conn_harness.js"
     h.write_text(APP_CONN_HARNESS, encoding="utf-8")
-    proc = subprocess.run([NODE, str(h), str(APP_JS)], capture_output=True, text=True, timeout=30)
+    proc = subprocess.run([NODE, str(h), str(APP_JS), mode], capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
+LOGS_REAL_HARNESS = r'''const fs = require("fs");
+const logsPath = process.argv[2];
+const P = JSON.parse(fs.readFileSync("/tmp/perf_logs.json", "utf8"));
+process.on("uncaughtException", (e) => { console.error("EXC:", e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error("REJ:", e && e.stack || e); process.exit(1); });
+const elements = {};
+function makeEl(id) {
+  const el = { id, _html: "", children: [], style: {}, className: "", textContent: "", value: "", checked: false, disabled: false,
+    onclick: null, onchange: null, oninput: null, _listeners: {},
+    setAttribute() {}, getAttribute() { return null; }, removeAttribute() {}, appendChild(c) { this.children.push(c); return c; },
+    removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); return c; },
+    addEventListener(type, fn) { this._listeners[type] = fn; },
+    querySelector() { return null; }, querySelectorAll() { return []; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; this.children = []; } });
+  return el;
+}
+global.window = global;
+global.document = { getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(t) { return makeEl(t); }, createElementNS(n, x) { return makeEl("svg:" + x); },
+  querySelectorAll() { return []; }, addEventListener() {}, hidden: false };
+global.location = { pathname: "/logs", search: "" };
+global.setInterval = () => 0;
+let okNow = true;
+const fetchLog = () => {
+  if (!okNow) return Promise.reject(new Error("Failed to fetch"));
+  return Promise.resolve(P.logs);
+};
+const listeners = {};
+function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+window.BSv2 = { getJSON: fetchLog, util: { esc: esc }, onConn: (fn) => { listeners.conn = fn; }, getState: () => ({ health: P.health }), onState: (fn) => { listeners.state = fn; }, datasetBanner: () => {} };
+elements["l-auto"] = makeEl("l-auto"); elements["l-auto"].checked = true;
+elements["l-window"] = makeEl("l-window"); elements["l-window"].value = "525600";
+elements["l-symbol"] = makeEl("l-symbol"); elements["l-symbol"].value = "";
+elements["l-level"] = makeEl("l-level"); elements["l-level"].value = "";
+elements["l-search"] = makeEl("l-search"); elements["l-search"].value = "";
+require(logsPath);
+const healthHtml = () => (elements["log-health"] || {})._html || "";
+const bodyHtml = () => (elements["l-body"] || {})._html || "";
+setTimeout(() => {
+  const p = [];
+  // ① 真实日志：job start 的 strategies 为字符串、decision start 为数组 → 不再崩（原来 .join is not a function）
+  if (healthHtml().indexOf("加载日志失败") !== -1) p.push("unexpected load error: " + healthHtml().slice(0, 160));
+  if (healthHtml().indexOf("渲染日志失败") !== -1) p.push("unexpected render error: " + healthHtml().slice(0, 160));
+  if (bodyHtml().indexOf("vp_trend,vp_range") === -1) p.push("job start strategies string not rendered");
+  if (bodyHtml().indexOf("vp_range, vp_trend") === -1) p.push("decision start strategies list not rendered");
+  if (bodyHtml().indexOf("Job audit started") === -1) p.push("job start row missing");
+  if (bodyHtml().indexOf("DECISION start") === -1) p.push("decision start row missing");
+  if ((bodyHtml().match(/log-row/g) || []).length < 50) p.push("too few log rows rendered");
+  // 日志路径跟随当前数据根（backtest/logs/app.jsonl，而不是写死 data/）
+  var lp = (elements["log-path"] || {}).textContent || "";
+  if (lp.indexOf("backtest/logs/app.jsonl") === -1) p.push("log path not root-aware: " + lp);
+  if (p.length) { console.error(p.join("; ")); process.exit(1); }
+  // ② 网络失败 → 错误文案 + 上次成功时间 + 立即重试；恢复后自动渲染回来
+  okNow = false;
+  elements["l-refresh"].onclick();
+}, 120);
+
+setTimeout(() => {
+  const p = [];
+  if (healthHtml().indexOf("加载日志失败（服务可能正在重启；自动重试中…）") === -1) p.push("network error message missing: " + healthHtml().slice(0, 160));
+  if (healthHtml().indexOf("上次成功") === -1) p.push("last-ok time missing in error");
+  if (!elements["log-retry"] || typeof elements["log-retry"].onclick !== "function") p.push("retry button missing");
+  okNow = true;
+  if (elements["log-retry"] && typeof elements["log-retry"].onclick === "function") elements["log-retry"].onclick();
+}, 300);
+
+setTimeout(() => {
+  const p = [];
+  if (healthHtml().indexOf("加载日志失败") !== -1 || healthHtml().indexOf("渲染日志失败") !== -1) p.push("error not cleared after retry: " + healthHtml().slice(0, 160));
+  if (bodyHtml().indexOf("DECISION start") === -1) p.push("rows not restored after retry");
+  if (p.length) { console.error(p.join("; ")); process.exit(1); }
+  console.log("ok");
+}, 500);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_run_js_logs_real_payload_and_retry(tmp_path):
+    """Logs 页真实数据：job start 的 strategies 为字符串、decision start 为 list → 不再抛 `(r.strategies||[]).join is not a function`；
+    日志路径随当前数据根（backtest/logs/app.jsonl）；网络失败 → 自动重试 + 立即重试；恢复后渲染回来。"""
+    h = tmp_path / "logs_real_harness.js"
+    h.write_text(LOGS_REAL_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(h), str(LOGS_JS)], capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert "ok" in proc.stdout
 
@@ -2315,6 +2432,8 @@ def test_run_js_backtest_workflow(tmp_path):
 
 
 RUN_HTML = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "templates" / "run.html"
+PERF_HTML = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "templates" / "performance.html"
+LOGS_HTML = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "templates" / "logs.html"
 APP_CSS = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static" / "app.css"
 
 
@@ -2341,6 +2460,11 @@ def test_run_template_evolution_modes_and_css():
     assert "不再有默认网格" in html and "网格模式必填" in html
     assert "只出报告，不改配置" in html and "LLM 模式会调 1 次文本 LLM" in html
     assert "不重读 read" in html and "不给 test 结果" in html
+    logs_html = LOGS_HTML.read_text(encoding="utf-8")
+    assert 'id="log-path"' in logs_html and "data/logs/app.jsonl" not in logs_html
+    perf_html = PERF_HTML.read_text(encoding="utf-8")
+    assert 'id="p-show-hold"' in perf_html and 'id="p-hold-legend"' in perf_html
+    assert "默认隐藏" in perf_html and "显示 HOLD" in perf_html
     # UX round 2: 无 emoji 图标（用 SVG）/ 术语帮助 / 全局 job bar / ARIA / UTC 标注
     for ch in ("🤖", "▶", "⏹"):
         assert ch not in html, "emoji icon left in run.html: " + ch
