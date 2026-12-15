@@ -1,10 +1,11 @@
-"""Dashboard 数据链路：用仓库里的 `mock/` 样例数据根验证（decision/read/audit/live/logs）。
+"""Dashboard 数据链路：用 `scripts/build_mock.py` 生成的样例数据根验证（decision/read/audit/live/logs）。
 
-把 `mock/` 拷到 tmp 作为 BINARY_STAR_DATA_ROOT → 走真实 API（不 mock 数据）。
+不依赖本地 `mock/` 目录：测试里调用 builder 生成到 tmp（同一套 key 公式 / 真实模拟）。
+样例覆盖 HOLD / TP / SL / no_fill / open / pending 全部状态。
 """
 from __future__ import annotations
 
-import shutil
+import importlib.util
 from pathlib import Path
 
 import pytest
@@ -12,152 +13,242 @@ from fastapi.testclient import TestClient
 
 from src.dashboard.server import app
 
-MOCK = Path(__file__).resolve().parents[2] / "mock"
-# mock 里的链（见 mock/README.md）
-X_T1 = "32ca5d42bef9"      # 01:00 HOLD（无 audit）
-X_T2 = "e533e7236cb4"      # 02:00 order → TP（audit f1b468a808c9）
-X_T3 = "10a617797d10"      # 03:00 order → open（无 audit）
-X_T4 = "cd2be7b9abb6"      # 04:00 order → no_fill（audit 286b3bfbb32e）
-B_T1 = "4226d7203afd"      # BTC 01:00 HOLD
+BUILDER = Path(__file__).resolve().parents[2] / "scripts" / "build_mock.py"
+
+
+def _load_builder():
+    spec = importlib.util.spec_from_file_location("build_mock", BUILDER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    out = tmp_path_factory.mktemp("mockdata") / "data"
+    rows = _load_builder().build(out)
+    return out, rows
 
 
 @pytest.fixture
-def mock_root(tmp_path, monkeypatch):
-    root = tmp_path / "data"
-    shutil.copytree(MOCK, root)
+def mock_root(built, monkeypatch):
+    root, rows = built
     monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(root))
     from src.utils import run_log
     monkeypatch.setattr(run_log, "logs_dir", lambda: root / "logs")
     return root
 
 
-def test_symbols_and_health(mock_root):
+@pytest.fixture
+def rows(built):
+    return built[1]
+
+
+def _by_ts(rows, symbol):
+    return {r["ts"]: r for r in rows[symbol]}
+
+
+def test_symbols_and_health(mock_root, rows):
     c = TestClient(app)
     assert c.get("/api/symbols").json()["symbols"] == ["BTCUSDT", "XAUTUSDT"]
     h = c.get("/api/health").json()
     assert h["supported_symbols"] == ["BTCUSDT", "XAUTUSDT"]
-    assert h["pulse"]["at"] == "2026-12-14T04:00:00+00:00"     # 最新 decision
+    assert h["pulse"]["at"] == "2026-12-14T10:00:00+00:00"     # 最新 decision（XAUT 10:00）
     assert h["daemon"]["running"] is False
 
 
-def test_overview_reads_decision_audit_patch(mock_root):
+def test_overview_reads_decision_audit_patch(mock_root, rows):
     c = TestClient(app)
+    x = _by_ts(rows, "XAUTUSDT")
     d = c.get("/api/overview/XAUTUSDT").json()
     assert d["symbol"] == "XAUTUSDT"
-    assert d["decision"]["key"] == X_T4 and d["decision"]["status"] == "resolved"
-    assert d["audit"]["key"] == "286b3bfbb32e"
-    assert d["patches"] and d["patches"][0]["run_id"] == "20261215_120000"
+    assert d["decision"]["key"] == x[1797206400000 + 10 * 3600_000]["decision"]
+    assert d["audit"]["key"] == x[1797206400000 + 9 * 3600_000]["audit"]     # 最新 audit（09:00 no_fill）
+    assert len(d["patches"]) == 2 and d["patches"][0]["run_id"] == "20261215_120000"
     assert d["config"]["precision_qty"] == 3
     assert c.get("/api/overview/NOPE").status_code == 404
 
 
-def test_sessions_list_and_chain(mock_root):
+def test_sessions_cover_all_states(mock_root, rows):
     c = TestClient(app)
     d = c.get("/api/sessions?limit=50").json()
-    assert d["total"] == 5                               # XAUT 4 + BTC 1
-    rows = {r["filename"]: r for r in d["sessions"]}
-    assert set(rows) == {X_T1, X_T2, X_T3, X_T4, B_T1}
-    t1, t2, t3, t4 = rows[X_T1], rows[X_T2], rows[X_T3], rows[X_T4]
-    assert t1["verdict"] == "HOLD" and t1["opinion"] == "NEUTRAL" and t1["status"] == "hold"
-    assert t2["verdict"] == "TRADED" and t2["opinion"] == "SHORT"
-    assert t2["template"] == "vp_trend" and t2["rr"] == 2.4
-    assert t2["result"] == "tp" and t2["pnl_r"] == 2.04
-    assert t3["status"] == "open" and t3["result"] is None and t3["verdict"] == "TRADED"
-    assert t4["result"] == "no_fill" and t4["pnl_r"] is None
-    assert rows[B_T1]["symbol"] == "BTCUSDT"
-    # 倒序（最新在前）
-    assert d["sessions"][0]["filename"] == X_T4
+    assert d["total"] == 16                                # XAUT 10 + BTC 6
+    by_key = {r["filename"]: r for r in d["sessions"]}
+    x = _by_ts(rows, "XAUTUSDT")
+    b = _by_ts(rows, "BTCUSDT")
+
+    def row(r):
+        return by_key[r["decision"]]
+
+    # 最新在前（XAUT 10:00 → BTC 06:00 …）
+    assert d["sessions"][0]["filename"] == x[1797206400000 + 10 * 3600_000]["decision"]
+    # HOLD
+    hold = row(x[1797206400000 + 1 * 3600_000])
+    assert hold["verdict"] == "HOLD" and hold["opinion"] == "NEUTRAL" and hold["status"] == "hold"
+    # TP / SL / no_fill / open / pending
+    assert row(x[1797206400000 + 2 * 3600_000])["result"] == "tp"
+    assert row(x[1797206400000 + 3 * 3600_000])["result"] == "sl"
+    nf = row(x[1797206400000 + 4 * 3600_000])
+    assert nf["result"] == "no_fill" and nf["pnl_r"] is None and nf["status"] == "resolved"
+    op = row(x[1797206400000 + 5 * 3600_000])
+    assert op["status"] == "open" and op["result"] is None and op["verdict"] == "TRADED"
+    pend = row(x[1797206400000 + 10 * 3600_000])
+    assert pend["status"] == "open" and pend["result"] is None and pend["verdict"] == "TRADED"
+    assert row(b[1797206400000 + 2 * 3600_000])["symbol"] == "BTCUSDT"
+    assert row(b[1797206400000 + 2 * 3600_000])["result"] == "tp"
 
 
-def test_decision_detail_chain(mock_root):
+def test_decision_detail_chain(mock_root, rows):
     c = TestClient(app)
-    d = c.get(f"/api/decisions/{X_T2}").json()
-    assert d["_symbol"] == "XAUTUSDT" and d["_run_id"] == X_T2
-    assert d["read"]["macro"] == "TREND_DOWN" and d["read"]["micro"] == "SHORT_LIMIT"
-    ch = d["chosen"]
+    x = _by_ts(rows, "XAUTUSDT")
+    tp = c.get(f"/api/decisions/{x[1797206400000 + 2 * 3600_000]['decision']}").json()
+    assert tp["_symbol"] == "XAUTUSDT" and tp["status"] == "resolved"
+    assert tp["read"]["macro"] == "TREND_DOWN" and tp["read"]["micro"] == "SHORT_LIMIT"
+    ch = tp["chosen"]
     assert ch["strategy_id"] == "vp_trend" and ch["direction"] == "SHORT"
-    assert ch["order"]["rr"] == 2.4
-    assert ch["result"]["exit_reason"] == "tp" and ch["result"]["pnl_r"] == 2.04
-    assert d["audit"]["key"] == "f1b468a808c9"
-    assert [a["strategy_id"] for a in d["actions"]] == ["vp_trend", "vp_range"]
-    # hold 决策：chosen=None
-    h = c.get(f"/api/decisions/{X_T1}").json()
-    assert h["chosen"] is None and h["actions"] and h["status"] == "hold"
-    # open 决策：无 audit
-    o = c.get(f"/api/decisions/{X_T3}").json()
-    assert o["audit"] is None and o["status"] == "open"
+    assert ch["result"]["exit_reason"] == "tp"
+    assert [a["strategy_id"] for a in tp["actions"]] == ["vp_trend", "vp_range"]
+    assert tp["audit"]["key"] == x[1797206400000 + 2 * 3600_000]["audit"]
+
+    sl = c.get(f"/api/decisions/{x[1797206400000 + 3 * 3600_000]['decision']}").json()
+    assert sl["chosen"]["result"]["exit_reason"] == "sl" and sl["chosen"]["result"]["pnl_r"] < 0
+
+    nf = c.get(f"/api/decisions/{x[1797206400000 + 4 * 3600_000]['decision']}").json()
+    assert nf["chosen"]["result"]["exit_reason"] == "no_fill"
+    assert nf["chosen"]["result"]["filled"] is False
+
+    op = c.get(f"/api/decisions/{x[1797206400000 + 5 * 3600_000]['decision']}").json()
+    assert op["audit"] is None and op["status"] == "open"
+
+    pend = c.get(f"/api/decisions/{x[1797206400000 + 10 * 3600_000]['decision']}").json()
+    assert pend["audit"] is None and pend["chosen"] is not None
+
+    hold = c.get(f"/api/decisions/{x[1797206400000 + 1 * 3600_000]['decision']}").json()
+    assert hold["chosen"] is None and hold["status"] == "hold" and len(hold["actions"]) == 2
+
     assert c.get("/api/decisions/deadbeef0000").status_code == 404
 
 
-def test_gate_uses_decision_and_live_state(mock_root):
+def test_gate_uses_decision_and_live_state(mock_root, rows):
     c = TestClient(app)
-    d = c.get("/api/gate").json()
-    syms = {s["symbol"]: s for s in d["symbols"]}
-    x = syms["XAUTUSDT"]
-    assert x["key"] == X_T4 and x["macro"] == "TREND_DOWN"
-    assert x["gate_result"] == "pass" and x["chosen"]["strategy_id"] == "vp_trend"
-    assert x["loop_updated_at"] == "2026-12-14T04:05:00+00:00"
-    assert x["loop_events"] and x["loop_events"][-1]["event"] == "exit"
-    assert x["position"]["status"] is None
-    b = syms["BTCUSDT"]
-    assert b["gate_result"] == "hold" and b["chosen"] is None
+    x = _by_ts(rows, "XAUTUSDT")
+    b = _by_ts(rows, "BTCUSDT")
+    syms = {s["symbol"]: s for s in c.get("/api/gate").json()["symbols"]}
+    g = syms["XAUTUSDT"]
+    assert g["key"] == x[1797206400000 + 10 * 3600_000]["decision"]
+    assert g["macro"] == "TREND_UP" and g["gate_result"] == "pass"
+    assert g["chosen"]["strategy_id"] == "vp_trend"
+    assert g["loop_events"] and g["loop_events"][-1]["event"] == "entry_timeout"
+    assert g["position"]["status"] is None
+    gb = syms["BTCUSDT"]
+    assert gb["key"] == b[1797206400000 + 6 * 3600_000]["decision"]
+    assert gb["gate_result"] == "hold" and gb["chosen"] is None
 
 
-def test_trades_and_performance(mock_root):
+def test_trades_and_performance(mock_root, rows):
     c = TestClient(app)
+    x = _by_ts(rows, "XAUTUSDT")
     trades = c.get("/api/trades").json()["trades"]
+    assert len(trades) == 12                               # 有 order 的 decision（hold 不进）
     by_key = {t["key"]: t for t in trades}
-    assert set(by_key) == {X_T2, X_T3, X_T4}            # 有 order 的 decision（hold 不进）
-    assert by_key[X_T2]["tp_sl_result"] == "TP_HIT" and by_key[X_T2]["pnl_pct"] == 2.04
-    assert by_key[X_T4]["tp_sl_result"] == "NO_FILL" and by_key[X_T4]["is_filled"] is False
-    assert by_key[X_T3]["status"] == "open" and by_key[X_T3]["is_filled"] is None
+    kinds = {}
+    for t in trades:
+        kinds[t["tp_sl_result"]] = kinds.get(t["tp_sl_result"], 0) + 1
+    assert kinds == {"TP_HIT": 3, "SL_HIT": 3, "NO_FILL": 3, "OPEN": 3}
+    tp = by_key[x[1797206400000 + 2 * 3600_000]["decision"]]
+    assert tp["tp_sl_result"] == "TP_HIT" and tp["pnl_pct"] > 0 and tp["is_filled"] is True
+    nf = by_key[x[1797206400000 + 4 * 3600_000]["decision"]]
+    assert nf["tp_sl_result"] == "NO_FILL" and nf["is_filled"] is False
+    op = by_key[x[1797206400000 + 5 * 3600_000]["decision"]]
+    assert op["status"] == "open" and op["is_filled"] is None
+
     perf = c.get("/api/performance").json()
     assert perf["unit"] == "R"
-    assert perf["total_sessions"] == 3
-    assert perf["total_filled"] == 1 and perf["total_wins"] == 1
-    assert perf["net_pnl_pct"] == 2.04
-    assert perf["win_rate"] == 100.0
-    # live 源：真实成交（引用 decision_key）
+    assert perf["total_sessions"] == 12
+    assert perf["total_filled"] == 6 and perf["total_wins"] == 3 and perf["total_losses"] == 3
+    assert perf["win_rate"] == 50.0
+    assert perf["max_drawdown_pct"] > 0
+    assert len(perf["equity_curve"]) == 12
+    assert perf["net_pnl_pct"] == pytest.approx(0.913, abs=0.01)
+
     live = c.get("/api/trades?source=live").json()["trades"]
-    assert len(live) == 1 and live[0]["key"] == X_T2 and live[0]["pnl_pct"] == 1.98
+    assert len(live) == 2
+    assert {t["key"] for t in live} == {
+        x[1797206400000 + 2 * 3600_000]["decision"],
+        x[1797206400000 + 8 * 3600_000]["decision"],
+    }
 
 
-def test_history_and_audit_history(mock_root):
+def test_history_and_audit_history(mock_root, rows):
     c = TestClient(app)
-    runs = c.get("/api/history/XAUTUSDT?limit=10").json()["runs"]
-    assert [r["key"] for r in runs] == [X_T4, X_T3, X_T2, X_T1]
-    assert runs[0]["macro"] == "TREND_DOWN" and runs[0]["status"] == "resolved"
-    audits = c.get("/api/audit-history/XAUTUSDT?limit=10").json()["audits"]
-    assert {a["key"] for a in audits} == {"f1b468a808c9", "286b3bfbb32e"}
+    x = _by_ts(rows, "XAUTUSDT")
+    runs = c.get("/api/history/XAUTUSDT?limit=20").json()["runs"]
+    assert len(runs) == 10
+    assert runs[0]["key"] == x[1797206400000 + 10 * 3600_000]["decision"]
+    assert runs[0]["status"] == "open" and runs[0]["macro"] == "TREND_UP"
+    audits = c.get("/api/audit-history/XAUTUSDT?limit=20").json()["audits"]
+    assert len(audits) == 6
+    assert {a["exit_reason"] for a in audits} == {"tp", "sl", "no_fill"}
 
 
 def test_pulse_history(mock_root):
     c = TestClient(app)
-    s = c.get("/api/pulse-history").json()["series"]
-    assert len(s["XAUTUSDT"]) == 4 and len(s["BTCUSDT"]) == 1
+    s = c.get("/api/pulse-history?limit=100").json()["series"]
+    assert len(s["XAUTUSDT"]) == 10 and len(s["BTCUSDT"]) == 6
     assert s["XAUTUSDT"][0]["direction"] == "HOLD"
-    assert s["XAUTUSDT"][1]["confluence_score"] == 2.4
+    assert s["XAUTUSDT"][1]["confluence_score"] is not None
 
 
 def test_logs_from_mock(mock_root):
     c = TestClient(app)
-    d = c.get("/api/logs?limit=100").json()
+    d = c.get("/api/logs?limit=200").json()
     comps = set(d["components"])
-    assert {"history", "feature", "read", "decision", "audit", "patch", "live", "server"} <= comps
-    assert d["logs"] and any(r["component"] == "read" and r["level"] == "error" for r in d["logs"])
+    assert {"history", "feature", "read", "decision", "audit", "patch", "live", "server", "job"} <= comps
+    assert any(r["component"] == "read" and r["level"] == "error" for r in d["logs"])
+    assert any(r["component"] == "audit" and r["event"] == "outcome" for r in d["logs"])
     assert d["summary"]
-    only_live = c.get("/api/logs?component=live&limit=100").json()["logs"]
+    only_live = c.get("/api/logs?component=live&limit=200").json()["logs"]
     assert only_live and all(r["component"] == "live" for r in only_live)
 
 
-def test_audit_status_up_to_date_on_mock(mock_root):
+def test_audit_status_counts_and_up_to_date(mock_root):
     c = TestClient(app)
-    st = c.get("/api/audits/status").json()
-    assert st["running"] is False
-    # mock 里 03:00 是 open（不落盘）；02:00/04:00 已有 audit → 没有"能定但没写"的
-    assert st["up_to_date"] is True and st["pending"] == 0
+    st = c.get("/api/audits/status?symbol=XAUTUSDT").json()
+    assert st["running"] is False and st["up_to_date"] is True and st["pending"] == 0
+    assert st["decisions"] == 10 and st["hold"] == 2 and st["orders"] == 8
+    assert st["resolved"] == 6 and st["open"] == 2          # open(1) + pending(1)
+    b = c.get("/api/audits/status?symbol=BTCUSDT").json()
+    assert b["decisions"] == 6 and b["hold"] == 2 and b["orders"] == 4
+    assert b["resolved"] == 3 and b["open"] == 1
     res = c.post("/api/audits/run?symbol=XAUTUSDT").json()
     assert res["started"] is False and res["up_to_date"] is True
+
+
+def test_run_plan_preview(mock_root, rows):
+    c = TestClient(app)
+    x = _by_ts(rows, "XAUTUSDT")
+    r = x[1797206400000 + 4 * 3600_000]
+    plan = c.get(f"/api/run/plan/XAUTUSDT?ts={r['ts']}&strategies=vp_trend,vp_range").json()
+    assert plan["window_ok"] is True and plan["needs_history"] is False
+    assert plan["feature"] == {"key": r["feature"], "exists": True}
+    assert plan["read"]["key"] == r["read"] and plan["read"]["exists"] is True
+    assert plan["decision"] == {"key": r["decision"], "exists": True}
+    assert plan["would_call_llm"] == 0
+    # 本地 history 没覆盖到 → needs_history
+    late = c.get(f"/api/run/plan/XAUTUSDT?ts={r['ts'] + 30 * 86_400_000}").json()
+    assert late["window_ok"] is False and late["needs_history"] is True
+    assert c.get("/api/run/plan/XAUTUSDT?ts=not-a-ts").status_code == 400
+
+
+def test_patches_history(mock_root, rows):
+    c = TestClient(app)
+    d = c.get("/api/patches/XAUTUSDT").json()
+    assert d["symbol"] == "XAUTUSDT"
+    assert d["selection"] == {"decisions": 10, "orders": 8, "audits": 6}
+    assert d["default_grid"]["structural_buffer_atr"]
+    assert [p["run_id"] for p in d["patches"]] == ["20261215_120000", "20261214_180000"]
+    assert d["patches"][0]["accepted"] is True and d["patches"][1]["accepted"] is False
+    assert c.get("/api/patches/NOPE").status_code == 404
 
 
 def test_loop_status_idle(mock_root):
