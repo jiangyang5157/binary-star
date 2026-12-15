@@ -1972,6 +1972,140 @@ def test_run_js_plan_warns_stale_outside_window(tmp_path):
     assert "ok" in proc.stdout
 
 
+RUN_DIRTY_PLAN_HARNESS = r'''const appPath = process.argv[2];
+const runPath = process.argv[3];
+process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e && e.stack || e); process.exit(1); });
+const elements = {};
+function makeEl(id) {
+  const el = { id, _html: "", children: [], style: {}, className: "", textContent: "", value: "", checked: false, disabled: false,
+    onclick: null, onchange: null, oninput: null, clientWidth: 700,
+    setAttribute() {}, setAttributeNS() {}, getAttribute() { return null; }, removeAttribute() {}, addEventListener() {},
+    querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    appendChild(c) { this.children.push(c); return c; }, removeChild(c) { return c; }, firstChild: null,
+    insertAdjacentHTML() {}, get lastElementChild() { return this.children[this.children.length - 1] || null; } };
+  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v; this.children = []; } });
+  return el;
+}
+global.window = global; global.addEventListener = () => {};
+global.document = { getElementById(id) { if (!elements[id]) elements[id] = makeEl(id); return elements[id]; },
+  createElement(t) { return makeEl(t); }, createElementNS(n, x) { return makeEl("svg:" + x); },
+  querySelectorAll(sel) {
+    if (sel === "#b-strategies input:checked") return [{ value: "vp_trend" }, { value: "vp_range" }];
+    if (sel === "#r-strategies input:checked") return [{ value: "vp_trend" }];
+    return [];
+  }, addEventListener() {} };
+global.location = { pathname: "/run", search: "?symbol=XAUTUSDT" };
+global.confirm = () => true; global.setInterval = () => 0; global.EventSource = undefined;
+const urls = [];
+const health = { supported_symbols: ["BTCUSDT", "XAUTUSDT"], strategies: ["vp_range", "vp_trend"], data_root: "backtest", version: "x" };
+function planFor(u) {
+  const q = new URLSearchParams(u.split("?")[1] || "");
+  const frm = q.get("from"), to = q.get("to") || "2026-12-15T08:00:00+00:00";
+  const base = { symbol: "XAUTUSDT", root: "backtest",
+    history: { start: "2026-11-29T02:45:00+00:00", end: "2026-12-15T08:30:00+00:00", micro_bars: 1560, macro_bars: 390, covers: false,
+      need_from: "2026-11-01T23:00:00+00:00", warmup_days: 14 },
+    estimate: { llm_calls: 0, avg_seconds: 9.0, llm_minutes: 0, orders_min: 18, orders_max: 34 },
+    existing: { decisions: 96, orders: 23, audits: 22 },
+    existing_range: { count: 57, from: "2026-12-14T03:00:00+00:00", to: "2026-12-15T07:00:00+00:00", span_days: 1.17 },
+    preflight: { ok: true, llm_key_ok: true, errors: [], warnings: [] }, strategies: ["vp_range", "vp_trend"] };
+  if (frm) {
+    return Object.assign(base, {
+      window: { from: frm, to: to, days: null, all: false, step: 2, step_minutes: 30, manifest_step: 2 },
+      grid: { n: 1409, requested: 1409, skipped: 0, from: frm, to: to },
+      fetch: { from: "2026-11-01T23:00:00+00:00", to: to },
+      counts: { feature_new: 1361, read_new: 1361, read_reuse: 48, decision_new: 1370, decision_reuse: 39 },
+    });
+  }
+  return Object.assign(base, {
+    window: { from: "2026-12-14T09:00:00+00:00", to: "2026-12-15T08:30:00+00:00", days: 1, all: false, step: 2, step_minutes: 30, manifest_step: 2 },
+    grid: { n: 48, requested: 48, skipped: 0, from: "2026-12-14T09:00:00+00:00", to: "2026-12-15T08:30:00+00:00" },
+    fetch: { from: "2026-11-30T08:00:00+00:00", to: "2026-12-15T08:30:00+00:00" },
+    counts: { feature_new: 3, read_new: 12, read_reuse: 36, decision_new: 12, decision_reuse: 36 },
+  });
+}
+const ds = (sym) => ({ symbol: sym, decisions: 57, latest_ts: "2026-12-15T07:00:00+00:00", up_to_date: false,
+  audit: { orders: 13, resolved: 13, open: 0 }, kinds: {}, stale: { strategy: 9, read: 0, distill: 0 }, stale_range: null,
+  history: {} });
+global.fetch = (url) => {
+  const u = String(url); urls.push(u);
+  let data = {};
+  if (u.indexOf("/api/health") !== -1) data = health;
+  else if (u.indexOf("/api/backtest/plan/") !== -1) data = planFor(u);
+  else if (u.indexOf("/api/dataset/status/") !== -1) data = ds(u.split("/api/dataset/status/")[1].split("?")[0]);
+  else if (u.indexOf("/api/jobs/run") !== -1) {
+    const kind = u.indexOf("kind=history") !== -1 ? "history" : "run";
+    data = { started: true, kind: kind, symbol: "XAUTUSDT" };
+  }
+  else if (u.indexOf("/api/jobs/status") !== -1) data = { running: false, kind: "history", returncode: 0, output: "" };
+  else if (u.indexOf("/api/audits/status") !== -1) data = { running: false, pending: 0, orders: 13, resolved: 13 };
+  else if (u.indexOf("/api/patches/") !== -1) data = { symbol: "XAUTUSDT", selection: { decisions: 0, orders: 0 }, patches: [] };
+  else if (u.indexOf("/api/history/") !== -1) data = { runs: [] };
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+};
+elements["b-symbol"] = makeEl("b-symbol");
+elements["b-days"] = makeEl("b-days"); elements["b-days"].value = "1";
+["r-symbol", "a-symbol", "j-symbol"].forEach((id) => { elements[id] = makeEl(id); });
+require(appPath); require(runPath);
+setTimeout(() => {
+  const p = [];
+  const planHtml0 = (elements["b-plan-box"] || {})._html || "";
+  if (planHtml0.indexOf("拉 raw 范围") === -1) p.push("plan missing 拉 raw 范围 row");
+  if (!/11[\/-]30 2[01]:/.test(planHtml0) && !/12[\/-]01 0[0-9]:/.test(planHtml0)) p.push("default 拉 raw 范围 missing: " + planHtml0.slice(0, 200));
+  if (p.length) { console.error(p.join("; ")); process.exit(1); }
+  // 改 From/To（不触发 change/不点预检）→ 直接点「拉 raw」：必须先按新 From/To 预检，且 history 用新 fetch 范围
+  elements["b-from"].value = "2026-11-16T00:00:00Z";
+  elements["b-to"].value = "2026-12-15T08:00:00Z";
+  const before = urls.length;
+  elements["b-raw"].onclick();
+  setTimeout(() => {
+    const q = [];
+    const newUrls = urls.slice(before);
+    const plans = newUrls.filter((u) => u.indexOf("/api/backtest/plan/") !== -1);
+    if (!plans.some((u) => u.indexOf("from=2026-11-16T00%3A00%3A00Z") !== -1)) q.push("dirty 拉 raw did not re-plan with new From: " + newUrls.join(" | "));
+    const hist = newUrls.filter((u) => u.indexOf("/api/jobs/run") !== -1 && u.indexOf("kind=history") !== -1);
+    if (hist.length !== 1) q.push("history job count: " + hist.length);
+    else if (hist[0].indexOf("ts_from=2026-11-01T23%3A00%3A00%2B00%3A00") === -1) q.push("history used stale fetch range: " + hist[0]);
+    const box = (elements["b-plan-box"] || {})._html || "";
+    if (box.indexOf("1409") === -1) q.push("plan box not refreshed to 1409 after dirty raw");
+    if (q.length) { console.error(q.join("; ")); process.exit(1); }
+    // 再改 From/To（不预检）→ 直接点「计算」：必须用新范围，不用旧 1409 网格
+    elements["b-from"].value = "2026-11-20T00:00:00Z";
+    elements["b-to"].value = "2026-12-15T07:00:00Z";
+    const before2 = urls.length;
+    elements["b-run"].onclick();
+    setTimeout(() => {
+      const q2 = [];
+      const newUrls2 = urls.slice(before2);
+      const plans2 = newUrls2.filter((u) => u.indexOf("/api/backtest/plan/") !== -1);
+      if (!plans2.some((u) => u.indexOf("from=2026-11-20T00%3A00%3A00Z") !== -1)) q2.push("dirty 计算 did not re-plan: " + newUrls2.join(" | "));
+      const runs = newUrls2.filter((u) => u.indexOf("/api/jobs/run") !== -1 && u.indexOf("kind=run") !== -1);
+      if (runs.length !== 1) q2.push("run job count: " + runs.length);
+      else {
+        if (runs[0].indexOf("ts_from=2026-11-20T00%3A00%3A00") === -1) q2.push("run used stale grid.from: " + runs[0]);
+        if (runs[0].indexOf("ts_to=2026-12-15T07%3A00%3A00") === -1) q2.push("run used stale grid.to: " + runs[0]);
+        if (runs[0].indexOf("step=2") === -1) q2.push("run step missing: " + runs[0]);
+      }
+      if (q2.length) { console.error(q2.join("; ")); process.exit(1); }
+      console.log("ok");
+    }, 150);
+  }, 180);
+}, 260);
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_run_js_dirty_from_to_replans_before_raw_and_run(tmp_path):
+    """改 From/To 后不点预检直接点「拉 raw」/「计算」：必须先按当前 From/To 自动预检，再用新 fetch/网格范围
+    （修复：onBRaw/onBRun 用上一次预检的 fetch/grid → 只补默认窗口尾部 / 跑错窗口）；预检框显示「拉 raw 范围」。"""
+    h = tmp_path / "run_dirty_plan_harness.js"
+    h.write_text(RUN_DIRTY_PLAN_HARNESS, encoding="utf-8")
+    proc = subprocess.run([NODE, str(h), str(APP_JS), str(RUN_JS)], capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
+
+
 GRID_REQUIRED_HARNESS = r'''const appPath = process.argv[2];
 const runPath = process.argv[3];
 process.on("uncaughtException", (e) => { console.error(e && e.stack || e); process.exit(1); });

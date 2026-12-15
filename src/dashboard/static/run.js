@@ -124,6 +124,7 @@
 
   /* ══ Backtest 窗口 ═══════════════════════════════════════ */
   var bPlan = null;
+  var bPlanKey = "";        // 最近一次预检对应的 bParams 序列化（判断当前 From/To/step 是否已预检）
   var bDataset = null;      // 该 symbol 的 dataset_status（含 stale_range）：预检时提示「旧版本不在本次窗口内」
   var bStepTouched = false;
   var bTimer = null;
@@ -332,6 +333,11 @@
       (!h.covers && !w.all
         ? '<div class="kv"><span>raw 起点</span><b>建议 ≤ ' + esc(fmtTime(h.need_from)) + "（macro 预热 " + esc(h.warmup_days || 14) + " 天）</b></div>"
         : "") +
+      (p.fetch && !w.all
+        ? '<div class="kv"><span>拉 raw 范围</span><b>' + esc(fmtTime(p.fetch.from)) + " → " + esc(fmtTime(p.fetch.to)) +
+          (h.covers ? ' <span class="badge bull">已覆盖</span>' : ' <span class="badge warn">点「拉 raw」按此补</span>') +
+          ' <span class="muted">（按当前 From/To 预检算出；改 From/To 后先预检，或直接点「拉 raw」会自动先预检）</span></b></div>'
+        : "") +
       '<div class="kv"><span>feature / decision</span><b>feature 新建 ' + esc(c.feature_new) + " · 复用 " + esc(Math.max(0, n - (c.feature_new || 0))) +
         " · decision 新建 " + esc(c.decision_new) + " · 复用 " + esc(c.decision_reuse) + "</b></div>" +
       '<div class="kv"><span>本次遍历</span><b>' + esc(n) + " 个 ts：read 新建 " + esc(c.read_new || 0) + " / 复用 " + esc(c.read_reuse || 0) +
@@ -390,16 +396,29 @@
   function onBPlan() {
     var p = bParams();
     if (!p.sym) return;
+    var key = bQs(p);
     var box = $("b-plan-box");
     if (box) box.innerHTML = '<div class="small muted" style="margin-top:var(--sp-3)">预检中…</div>';
     return Promise.all([
-      getJSON("/api/backtest/plan/" + encodeURIComponent(p.sym) + "?" + bQs(p)),
+      getJSON("/api/backtest/plan/" + encodeURIComponent(p.sym) + "?" + key),
       getJSON("/api/dataset/status/" + encodeURIComponent(p.sym)).catch(function () { return null; }),
     ])
-      .then(function (r) { bPlan = r[0]; bDataset = r[1]; renderBPlan(bPlan); syncBStep(bPlan); })
+      .then(function (r) { bPlan = r[0]; bPlanKey = key; bDataset = r[1]; renderBPlan(bPlan); syncBStep(bPlan); })
       .catch(function (e) {
         if (box) box.innerHTML = '<div class="notice">预检失败：' + esc(String(e && e.message || e)) + "</div>";
       });
+  }
+
+  // 用「当前 From/To/step 对应的预检」执行动作：若字段改过但预检还没回来（或没点预检），先自带预检再继续。
+  // 修复：改 From/To 后直接点「拉 raw」/「计算」会用上一次预检的范围（如默认最近 1 天）→ 只补尾部/跑错窗口。
+  function withBPlan(fn) {
+    var key = bQs(bParams());
+    if (bPlan && bPlanKey === key) { fn(bPlan); return; }
+    setBStatus("先按当前 From/To 更新预检…");
+    onBPlan().then(function () {
+      if (bPlan && bPlanKey === key) fn(bPlan);
+      else setBStatus("预检失败，请先点「预检」或检查 From/To");
+    });
   }
 
   function bStartPoll() {
@@ -451,39 +470,43 @@
   }
 
   function onBRaw() {
-    if (!bPlan || !bPlan.fetch) return;
-    var p = bParams();
-    if (p.all) { setBStatus("全量模式无需拉 raw"); return; }
-    setBStatus("拉 raw 启动中…");
-    if ($("b-stop")) $("b-stop").disabled = false;
-    postJSON("/api/jobs/run?kind=history&symbol=" + encodeURIComponent(p.sym) +
-      "&ts_from=" + encodeURIComponent(bPlan.fetch.from) +
-      "&ts_to=" + encodeURIComponent(bPlan.fetch.to))
-      .then(function (res) {
-        if (!res.ok) { setBStatus("启动失败：" + (res.body.detail || res.status)); return; }
-        bStartPoll();
-      }).catch(function (e) { setBStatus(String(e && e.message || e)); });
+    var p0 = bParams();
+    if (p0.all) { setBStatus("全量模式无需拉 raw"); return; }
+    withBPlan(function (plan) {
+      if (!plan.fetch) { setBStatus("预检缺少 fetch 范围"); return; }
+      setBStatus("拉 raw 启动中…（" + fmtTime(plan.fetch.from) + " → " + fmtTime(plan.fetch.to) + "）");
+      if ($("b-stop")) $("b-stop").disabled = false;
+      postJSON("/api/jobs/run?kind=history&symbol=" + encodeURIComponent(plan.symbol) +
+        "&ts_from=" + encodeURIComponent(plan.fetch.from) +
+        "&ts_to=" + encodeURIComponent(plan.fetch.to))
+        .then(function (res) {
+          if (!res.ok) { setBStatus("启动失败：" + (res.body.detail || res.status)); return; }
+          bStartPoll();
+        }).catch(function (e) { setBStatus(String(e && e.message || e)); });
+    });
   }
 
   function onBRun() {
-    if (!bPlan || !bPlan.grid || !bPlan.grid.n) { setBStatus("先预检（窗口内需有合法决策点）"); return; }
-    var p = bParams();
-    var c = bPlan.counts || {}, e = bPlan.estimate || {};
-    var msg = "计算（" + p.sym + "）：" + bPlan.grid.n + " 个决策点\n\n新建 read " + (c.read_new || 0) +
-      " 次（LLM ≈ " + (e.llm_minutes || 0) + " 分钟）· 复用 " + (c.read_reuse || 0) + " 次\n" +
-      "新建 feature " + (c.feature_new || 0) + " · 新建 decision " + (c.decision_new || 0) + "\n\n继续？";
-    if (!window.confirm(msg)) return;
-    setBStatus("计算启动中…");
-    if ($("b-stop")) $("b-stop").disabled = false;
-    postJSON("/api/jobs/run?kind=run&symbol=" + encodeURIComponent(p.sym) +
-      "&ts_from=" + encodeURIComponent(bPlan.grid.from) +
-      "&ts_to=" + encodeURIComponent(bPlan.grid.to) +
-      "&step=" + encodeURIComponent(String(bPlan.window.step)) +
-      (p.strategies ? "&strategies=" + encodeURIComponent(p.strategies) : ""))
-      .then(function (res) {
-        if (!res.ok) { setBStatus("启动失败：" + (res.body.detail || res.status)); return; }
-        bStartPoll();
-      }).catch(function (e) { setBStatus(String(e && e.message || e)); });
+    withBPlan(function (plan) {
+      if (!plan.grid || !plan.grid.n) { setBStatus("先预检（窗口内需有合法决策点）"); return; }
+      var p = bParams();
+      var c = plan.counts || {}, e = plan.estimate || {};
+      var msg = "计算（" + p.sym + "）：" + plan.grid.n + " 个决策点\n\n新建 read " + (c.read_new || 0) +
+        " 次（LLM ≈ " + (e.llm_minutes || 0) + " 分钟）· 复用 " + (c.read_reuse || 0) + " 次\n" +
+        "新建 feature " + (c.feature_new || 0) + " · 新建 decision " + (c.decision_new || 0) + "\n\n继续？";
+      if (!window.confirm(msg)) return;
+      setBStatus("计算启动中…");
+      if ($("b-stop")) $("b-stop").disabled = false;
+      postJSON("/api/jobs/run?kind=run&symbol=" + encodeURIComponent(plan.symbol) +
+        "&ts_from=" + encodeURIComponent(plan.grid.from) +
+        "&ts_to=" + encodeURIComponent(plan.grid.to) +
+        "&step=" + encodeURIComponent(String(plan.window.step)) +
+        (p.strategies ? "&strategies=" + encodeURIComponent(p.strategies) : ""))
+        .then(function (res) {
+          if (!res.ok) { setBStatus("启动失败：" + (res.body.detail || res.status)); return; }
+          bStartPoll();
+        }).catch(function (e) { setBStatus(String(e && e.message || e)); });
+    });
   }
 
   function bPollAudit() {
@@ -506,41 +529,45 @@
   }
 
   function onBAudit() {
-    if (!bPlan || !bPlan.grid || !bPlan.grid.n) { setBStatus("先预检（窗口内需有合法决策点）"); return; }
-    var p = bParams();
-    if (!window.confirm("审计（" + p.sym + "）：窗口内已下单的 decision\n\n只在结果确定时写入（tp / sl / no_fill）；不调 LLM；必要时补拉后续行情。继续？")) return;
-    setBStatus("审计启动中…");
-    // Audit 区跟随同一个 symbol，进度/覆盖才会同步显示（后端是同一个 audit 任务）
-    if ($("a-symbol")) $("a-symbol").value = p.sym;
-    postJSON("/api/audits/run?symbol=" + encodeURIComponent(p.sym) +
-      "&ts_from=" + encodeURIComponent(bPlan.grid.from) +
-      "&ts_to=" + encodeURIComponent(bPlan.grid.to))
-      .then(function (res) {
-        if (!res.ok) { setBStatus("启动失败：" + (res.body.detail || res.status)); return; }
-        bAuditRunning = true;
-        if (bAuditTimer) clearInterval(bAuditTimer);
-        bAuditTimer = setInterval(bPollAudit, 1500);
-        bPollAudit();
-        loadAudit();
-      }).catch(function (e) { setBStatus(String(e && e.message || e)); });
+    withBPlan(function (plan) {
+      if (!plan.grid || !plan.grid.n) { setBStatus("先预检（窗口内需有合法决策点）"); return; }
+      var p = bParams();
+      if (!window.confirm("审计（" + p.sym + "）：窗口内已下单的 decision\n\n只在结果确定时写入（tp / sl / no_fill）；不调 LLM；必要时补拉后续行情。继续？")) return;
+      setBStatus("审计启动中…");
+      // Audit 区跟随同一个 symbol，进度/覆盖才会同步显示（后端是同一个 audit 任务）
+      if ($("a-symbol")) $("a-symbol").value = p.sym;
+      postJSON("/api/audits/run?symbol=" + encodeURIComponent(p.sym) +
+        "&ts_from=" + encodeURIComponent(plan.grid.from) +
+        "&ts_to=" + encodeURIComponent(plan.grid.to))
+        .then(function (res) {
+          if (!res.ok) { setBStatus("启动失败：" + (res.body.detail || res.status)); return; }
+          bAuditRunning = true;
+          if (bAuditTimer) clearInterval(bAuditTimer);
+          bAuditTimer = setInterval(bPollAudit, 1500);
+          bPollAudit();
+          loadAudit();
+        }).catch(function (e) { setBStatus(String(e && e.message || e)); });
+    });
   }
 
   function onBEvolve() {
-    if (!bPlan || !bPlan.grid || !bPlan.grid.n) { setBStatus("先预检（窗口内需有合法决策点）"); return; }
-    // 用下方 Evolution 的当前模式与配置（策略 / 网格 / LLM 对照）+ 本窗口范围 → 直接运行（只出报告）
-    if ($("j-symbol")) $("j-symbol").value = bSym();
-    if ($("j-from")) $("j-from").value = bPlan.grid.from || "";
-    if ($("j-to")) $("j-to").value = bPlan.grid.to || "";
-    patchViewId = null;
-    loadPatches();
-    var sec = $("evolution-sec");
-    if (sec && sec.scrollIntoView) {
-      try { sec.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { sec.scrollIntoView(); }
-    }
-    setBStatus("已把窗口 ts 填入下方 Evolution → 确认后运行");
-    if (onJobRun() === false) {
-      setBStatus("先在下方 Evolution 配置网格（或切到 LLM 复盘提议）；详见 Evolution 状态");
-    }
+    withBPlan(function (plan) {
+      if (!plan.grid || !plan.grid.n) { setBStatus("先预检（窗口内需有合法决策点）"); return; }
+      // 用下方 Evolution 的当前模式与配置（策略 / 网格 / LLM 对照）+ 本窗口范围 → 直接运行（只出报告）
+      if ($("j-symbol")) $("j-symbol").value = bSym();
+      if ($("j-from")) $("j-from").value = plan.grid.from || "";
+      if ($("j-to")) $("j-to").value = plan.grid.to || "";
+      patchViewId = null;
+      loadPatches();
+      var sec = $("evolution-sec");
+      if (sec && sec.scrollIntoView) {
+        try { sec.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { sec.scrollIntoView(); }
+      }
+      setBStatus("已把窗口 ts 填入下方 Evolution → 确认后运行");
+      if (onJobRun() === false) {
+        setBStatus("先在下方 Evolution 配置网格（或切到 LLM 复盘提议）；详见 Evolution 状态");
+      }
+    });
   }
 
   function initB(symbols, strategies, root) {
