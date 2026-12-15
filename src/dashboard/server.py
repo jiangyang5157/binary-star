@@ -322,19 +322,26 @@ def main():
 
     # ``timeout_graceful_shutdown`` 是兜底（SSE 正常会因 request_shutdown 立即结束；
     # 极端情况 uvicorn 最多等 2s，不会像以前那样看起来卡住）。
-    if args.no_reload:
-        class _GracefulServer(uvicorn.Server):
-            def handle_exit(self, sig, frame):  # noqa: N802 - uvicorn 接口
-                _on_exit()
-                super().handle_exit(sig, frame)
+    try:
+        if args.no_reload:
+            class _GracefulServer(uvicorn.Server):
+                def handle_exit(self, sig, frame):  # noqa: N802 - uvicorn 接口
+                    _on_exit()
+                    super().handle_exit(sig, frame)
 
-        cfg = uvicorn.Config("src.dashboard.server:app", host=args.host, port=args.port,
-                             timeout_graceful_shutdown=2, **uvicorn_kwargs(True))
-        _GracefulServer(cfg).run()
-    else:
-        # --reload：uvicorn 自己管理 reloader/worker 进程；Ctrl-C 由它处理（traceback 仍可能出现，纯日志噪音）。
-        uvicorn.run("src.dashboard.server:app", host=args.host, port=args.port,
-                    timeout_graceful_shutdown=2, **uvicorn_kwargs(False))
+            cfg = uvicorn.Config("src.dashboard.server:app", host=args.host, port=args.port,
+                                 timeout_graceful_shutdown=2, **uvicorn_kwargs(True))
+            _GracefulServer(cfg).run()
+        else:
+            # --reload：uvicorn 自己管理 reloader/worker 进程；Ctrl-C 由它处理。
+            uvicorn.run("src.dashboard.server:app", host=args.host, port=args.port,
+                        timeout_graceful_shutdown=2, **uvicorn_kwargs(False))
+    except KeyboardInterrupt:
+        # uvicorn 0.49 的 capture_signals 在优雅关闭后会把捕获的 SIGINT 重新 raise → Python 3.14 的
+        # asyncio.run 把它转成 KeyboardInterrupt；此时服务其实已正常退出（日志有
+        # "Application shutdown complete / Finished server process"），这里吞掉即可，
+        # 避免 Ctrl-C 后多出一段**假 traceback**（不是错误，不影响数据/任务）。
+        pass
 
 
 if __name__ == "__main__":
