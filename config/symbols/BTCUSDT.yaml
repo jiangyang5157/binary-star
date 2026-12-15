@@ -5,4 +5,6 @@ precision_price: 1
 min_order_qty: 0.001
 sl_slippage_buffer: 10.0
 
-exit_policy: {}         # 使用 config/execution.yaml 的默认 exit_policy
+exit_policy:           # 使用 config/execution.yaml 的默认 exit_policy
+  trail:
+    start_r: 0.5
