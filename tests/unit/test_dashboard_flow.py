@@ -138,8 +138,8 @@ def test_gate_uses_decision_and_live_state(mock_root, rows):
     assert g["key"] == x[1797206400000 + 10 * 3600_000]["decision"]
     assert g["macro"] == "TREND_UP" and g["gate_result"] == "pass"
     assert g["chosen"]["strategy_id"] == "vp_trend"
-    assert g["loop_events"] and g["loop_events"][-1]["event"] == "entry_timeout"
-    assert g["position"]["status"] is None
+    assert g["loop_events"] and g["loop_events"][-1]["event"] == "enter"
+    assert g["position"]["status"] == "pending"          # 10:00 决策的限价单还在等成交
     gb = syms["BTCUSDT"]
     assert gb["key"] == b[1797206400000 + 6 * 3600_000]["decision"]
     assert gb["gate_result"] == "hold" and gb["chosen"] is None
@@ -177,6 +177,48 @@ def test_trades_and_performance(mock_root, rows):
         x[1797206400000 + 2 * 3600_000]["decision"],
         x[1797206400000 + 8 * 3600_000]["decision"],
     }
+
+
+def test_live_trades_match_their_decision_orders(built):
+    """live 真实成交必须引用同一个订单（entry/sl/tp/方向/策略/版本一致）；
+    与 audit 的差异只允许在 exit/pnl（滑点级）。loop_state 的 pending 持仓也来自 10:00 决策。"""
+    import json
+    root, rows = built
+    xroot = root / "XAUTUSDT"
+
+    def _read(path):
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    live = [json.loads(line) for line in (xroot / "live" / "trades.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(live) == 2
+    for t in live:
+        r = next(r for r in rows["XAUTUSDT"] if r["decision"] == t["decision_key"])
+        dec = _read(xroot / "decision" / f"{r['ts_name']}_{r['decision']}.json")
+        order = dec["chosen"]["order"]
+        assert t["direction"] == order["direction"]
+        assert t["entry"] == order["entry"] and t["sl"] == order["sl"] and t["tp"] == order["tp"]
+        assert t["strategy_id"] == dec["chosen"]["strategy_id"]
+        assert t["strategy_version"] == dec["chosen"]["strategy_version"]
+        assert t["decision_ts"] == r["ts"]
+        aud = _read(xroot / "audit" / f"{r['ts_name']}_{r['audit']}.json")
+        assert t["exit_reason"] == aud["outcome"]["exit_reason"]
+        assert t["exit_reason"] in ("tp", "sl")
+        assert t["pnl_r"] < aud["outcome"]["pnl_r"]                 # 滑点：真实成交略差
+        assert abs(t["pnl_r"] - aud["outcome"]["pnl_r"]) < 0.2
+        # live exit 在 audit exit 的不利一侧（滑点方向正确）
+        aud_exit = aud["outcome"]["exit_price"]
+        assert (t["exit_price"] >= aud_exit) if t["direction"] == "SHORT" else (t["exit_price"] <= aud_exit)
+
+    st = _read(xroot / "live" / "loop_state.json")
+    ld = st["last_decision"]
+    r10 = next(r for r in rows["XAUTUSDT"] if r["decision"] == ld["key"])
+    assert r10["ts_name"] == "20261214T100000Z"
+    d10 = _read(xroot / "decision" / f"{r10['ts_name']}_{r10['decision']}.json")
+    p, o10 = st["position"], d10["chosen"]["order"]
+    assert p["status"] == "pending" and p["direction"] == o10["direction"]
+    assert p["entry"] == o10["entry"] and p["sl"] == o10["sl"] and p["tp"] == o10["tp"]
+    assert p["meta"]["decision_key"] == r10["decision"]
+    assert [e["event"] for e in st["events"]].count("exit") == 2
 
 
 def test_history_and_audit_history(mock_root, rows):

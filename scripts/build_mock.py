@@ -552,54 +552,92 @@ def _write_patch(out_dir: Path, xaut_rows: List[dict], sversions: dict) -> List[
     return [rejected, accepted]
 
 
-def _write_live(out_dir: Path, xaut_rows: List[dict], sversions: dict) -> None:
+def _write_live(out_dir: Path, xaut_rows: List[dict]) -> None:
+    """live 运行态（loop_state + trades）——**从真实 decision/audit 派生**。
+
+    约定（与真实执行一致）：entry / sl / tp / direction / strategy / strategy_version 都来自
+    决策订单；真实成交与 audit 模拟的差异只允许在**执行细节**（滑点 → exit_price / pnl_r
+    略有不同）。live 里引用的 decision_key 必须指向产出该订单的 decision。
+    """
+    root = out_dir / "XAUTUSDT"
     by_hour = {r["ts"]: r for r in xaut_rows}
-    t2, t3, t4, t5, t6, t7, t8, t9, t10 = [TS_BASE + h * MACRO for h in (2, 3, 4, 5, 6, 7, 8, 9, 10)]
-    r2, r8, r10 = by_hour[t2], by_hour[t8], by_hour[t10]
-    last_close = 3600.0
-    dump(out_dir / "XAUTUSDT" / "live" / "loop_state.json", {
+    slip = 0.4              # 真实成交滑点（价格）；audit 按 TP/SL 精确价成交
+    risk_usdt = 4.0
+
+    def _load(kind: str, row: dict, key: str) -> dict:
+        return json.loads((root / kind / f"{row['ts_name']}_{key}.json").read_text(encoding="utf-8"))
+
+    closed = []
+    for hour in (2, 8):                      # 02:00 → TP；08:00 → SL
+        row = by_hour[TS_BASE + hour * MACRO]
+        dec = _load("decision", row, row["decision"])
+        aud = _load("audit", row, row["audit"])
+        order = dec["chosen"]["order"]
+        o = aud["outcome"]
+        entry, sl, tp = float(order["entry"]), float(order["sl"]), float(order["tp"])
+        sign = 1.0 if order["direction"] == "SHORT" else -1.0     # 不利方向 = +sign*slip
+        r = abs(entry - sl)
+        exit_price = round((tp if o["exit_reason"] == "tp" else sl) + sign * slip, 2)
+        gross_r = ((entry - exit_price) if sign > 0 else (exit_price - entry)) / r
+        pnl_r = round(gross_r - 2 * TAKER_FEE * entry / r, 4)
+        qty = round(risk_usdt / r, 3)
+        closed.append({
+            "row": row, "dec": dec, "order": order,
+            "trade": {
+                "symbol": "XAUTUSDT",
+                "strategy_id": dec["chosen"]["strategy_id"],
+                "strategy_version": dec["chosen"]["strategy_version"],
+                "decision_key": row["decision"], "decision_ts": row["ts"],
+                "direction": order["direction"],
+                "entry": entry, "exit_price": exit_price,
+                "sl": sl, "tp": tp, "qty": qty,
+                "pnl_r": pnl_r, "exit_reason": o["exit_reason"],
+                "dry_run": False,
+                "closed_at": iso(aud["forward"]["end_ms"] + MICRO + 6_000),
+            },
+        })
+    dump_jsonl(root / "live" / "trades.jsonl", [c["trade"] for c in closed])
+
+    # 最近决策（10:00）→ 已挂 pending 限价单、未成交、未超时（2h 窗口内）→ loop_state 持仓为 PENDING
+    last_row = by_hour[TS_BASE + 10 * MACRO]
+    last_dec = _load("decision", last_row, last_row["decision"])
+    lo = last_dec["chosen"]["order"]
+    position = {
+        "status": "pending", "direction": lo["direction"],
+        "entry": lo["entry"], "sl": lo["sl"], "tp": lo["tp"], "qty": 0.0,
+        "meta": {"strategy_id": last_dec["chosen"]["strategy_id"],
+                 "strategy_version": last_dec["chosen"]["strategy_version"],
+                 "decision_key": last_row["decision"], "decision_ts": last_row["ts"]},
+    }
+    hold_row = by_hour[TS_BASE + 1 * MACRO]
+    events = [{"tick": 4, "price": hold_row["reference_price"], "event": "hold",
+               "detail": {"reason": "vp_trend: LLM micro=HOLD · vp_range: no rejection at a value-area edge"}}]
+    for i, c in enumerate(closed):
+        t = c["trade"]
+        events += [
+            {"tick": 8 + i * 20, "price": t["entry"], "event": "enter",
+             "detail": {"direction": t["direction"], "entry": t["entry"], "tp": t["tp"], "sl": t["sl"],
+                        "strategy": t["strategy_id"], "status": "pending"}},
+            {"tick": 9 + i * 20, "price": t["entry"], "event": "fill",
+             "detail": {"qty": t["qty"], "entry": t["entry"]}},
+            {"tick": 15 + i * 20, "price": t["exit_price"], "event": "exit",
+             "detail": {"reason": t["exit_reason"], "price": t["exit_price"],
+                        "pnl_r": t["pnl_r"], "qty": t["qty"]}},
+        ]
+    events.append({"tick": 40, "price": lo["entry"], "event": "enter",
+                   "detail": {"direction": lo["direction"], "entry": lo["entry"],
+                              "tp": lo["tp"], "sl": lo["sl"],
+                              "strategy": last_dec["chosen"]["strategy_id"], "status": "pending"}})
+    last_close = json.loads((root / "history" / "15m.jsonl").read_text(encoding="utf-8").splitlines()[-1])["close"]
+    dump(root / "live" / "loop_state.json", {
         "symbol": "XAUTUSDT", "running": False, "dry_run": False,
-        "cap_usdt": 400.0, "risk_usdt": 4.0, "price": last_close,
+        "cap_usdt": 400.0, "risk_usdt": risk_usdt, "price": last_close,
         "updated_at": iso(T0 + 50 * 60_000), "error": "",
-        "position": None,
-        "last_decision": {"ts": t10, "key": r10["decision"],
-                          "file": f"decision/{tsname(t10)}_{r10['decision']}.json"},
-        "events": [
-            {"tick": 4, "price": 3610.0, "event": "hold",
-             "detail": {"reason": "vp_trend: LLM micro=HOLD · vp_range: no rejection at a value-area edge"}},
-            {"tick": 8, "price": 3614.0, "event": "enter",
-             "detail": {"direction": "SHORT", "entry": 3614.0, "tp": 3600.0, "sl": 3622.0,
-                        "strategy": "vp_trend", "status": "pending"}},
-            {"tick": 9, "price": 3614.0, "event": "fill", "detail": {"qty": 0.5, "entry": 3614.0}},
-            {"tick": 15, "price": 3602.0, "event": "exit",
-             "detail": {"reason": "tp", "price": 3602.0, "pnl_r": 1.95, "qty": 0.5}},
-            {"tick": 20, "price": 3590.0, "event": "hold",
-             "detail": {"reason": "vp_trend: order rejected by self-validation · vp_range: no rejection at a value-area edge"}},
-            {"tick": 28, "price": 3608.0, "event": "enter",
-             "detail": {"direction": "SHORT", "entry": 3608.0, "tp": 3594.0, "sl": 3616.0,
-                        "strategy": "vp_trend", "status": "pending"}},
-            {"tick": 29, "price": 3608.0, "event": "fill", "detail": {"qty": 0.5, "entry": 3608.0}},
-            {"tick": 33, "price": 3616.0, "event": "exit",
-             "detail": {"reason": "sl", "price": 3616.4, "pnl_r": -1.05, "qty": 0.5}},
-            {"tick": 40, "price": 3596.0, "event": "hold",
-             "detail": {"reason": "vp_trend: 下单被拒（挂单已过期）· vp_range: macro TREND_UP not in ['RANGE']"}},
-            {"tick": 48, "price": 3598.0, "event": "entry_timeout",
-             "detail": {"reason": "pending timeout"}},
-        ],
+        "position": position,
+        "last_decision": {"ts": last_row["ts"], "key": last_row["decision"],
+                          "file": f"decision/{last_row['ts_name']}_{last_row['decision']}.json"},
+        "events": events,
     })
-    trades = [
-        {"symbol": "XAUTUSDT", "strategy_id": "vp_trend", "strategy_version": sversions["vp_trend"],
-         "decision_key": r2["decision"], "decision_ts": t2,
-         "direction": r2["direction"], "entry": 3614.0, "exit_price": 3602.0,
-         "sl": 3622.0, "tp": 3600.0, "qty": 0.5, "pnl_r": 1.95, "exit_reason": "tp",
-         "dry_run": False, "closed_at": iso(t2 + 3 * 3600_000 + 20 * 60_000)},
-        {"symbol": "XAUTUSDT", "strategy_id": "vp_trend", "strategy_version": sversions["vp_trend"],
-         "decision_key": r8["decision"], "decision_ts": t8,
-         "direction": r8["direction"], "entry": 3608.0, "exit_price": 3616.4,
-         "sl": 3616.0, "tp": 3594.0, "qty": 0.5, "pnl_r": -1.05, "exit_reason": "sl",
-         "dry_run": False, "closed_at": iso(t8 + 2 * 3600_000 + 10 * 60_000)},
-    ]
-    dump_jsonl(out_dir / "XAUTUSDT" / "live" / "trades.jsonl", trades)
 
 
 def _write_logs(out_dir: Path, rows: Dict[str, List[dict]]) -> None:
@@ -695,6 +733,8 @@ def _write_readme(out_dir: Path, rows: Dict[str, List[dict]], patches: List[dict
         "> audit 由真实 `simulate_order` + `load_exit_policy` + `pending_fill_window` 在样例 history 上算出，",
         "> 只写 resolved（tp / sl / no_fill）；open / pending 不落盘。",
         "> → 在 mock 上跑真实 stage 会**复用**已有 feature/read/decision（`run/plan` 显示 0 次 LLM）。",
+        "> `live/trades.jsonl`：真实成交引用同一个 `decision_key`；entry/sl/tp/方向/策略/版本与决策订单**一致**，",
+        "> 只有 exit_price / pnl_r 因滑点与 audit 略有不同（例：02:00 audit TP +1.80R → live +1.77R）。",
         "",
         "## 覆盖",
         "",
@@ -802,7 +842,7 @@ def build(out_dir: Path) -> Dict[str, List[dict]]:
                                     BTC_SPECS, sversions, precision=1),
         }
         patches = _write_patch(out_dir, rows["XAUTUSDT"], sversions)
-        _write_live(out_dir, rows["XAUTUSDT"], sversions)
+        _write_live(out_dir, rows["XAUTUSDT"])
         _write_logs(out_dir, rows)
         _write_readme(out_dir, rows, patches)
         return rows
