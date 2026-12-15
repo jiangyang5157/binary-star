@@ -151,3 +151,52 @@ skipped_stale / skipped_window / range / split{train,test,train_closed,test_clos
 - `tests/unit/test_dashboard_flow.py`：`/api/patches` 预览新字段与范围；`_job_cmd`/`/api/jobs/run` 的 mode/min_fills/include_grid 参数。
 - `tests/unit/test_dashboard_js_runtime.py`：RUN/BACKTEST/EVOLUTION harness（两 tab、LLM 运行 URL/确认、诊断/提议网格/来源列/
   带入网格、stale 警告与去全量刷新、门槛改动提示、apply 流程与状态、历史徽章、模板结构）。
+
+## 进化边界：现在优化什么、固定什么（及上层实验路线）
+
+> 2026-12-16 补充。回应「进化只调策略参数/exit，那蒸馏、decision 计算质量怎么信任/进化？」。
+
+### 1. 现在（v1）的进化 scope
+
+- **可进化**：目标策略 `schema.yaml` 白名单参数（`config/strategies/<name>/config.yaml` + per-symbol 覆盖）＋ exit `exit_policy_schema.yaml` 参数（`execution.yaml` 默认 / `symbols/<SYM>.yaml` 覆盖）。
+- **评估时固定**：raw 数据、feature/distill、read（LLM 读盘结果，含 model/prompt/visual）、目标策略代码（`strategy.py`）、其它策略已存 action、仲裁规则（`arbitrate.py`）、模拟/审计口径（`simulate.py`、`exit_policy.py`、`TAKER_FEE`）。
+- 候选只重算**目标策略 action** → 与已存其它策略 action 一起按固定仲裁规则选 chosen → 按当前 exit 重模拟；read 复用（0 LLM）。
+- v1 明确非目标（见 §0）：代码级改动自动应用、prompt/model A/B（重读）、多 symbol 一次进化、walk-forward/多折验收、自动循环。
+
+### 2. 为什么不是「蒸馏/decision 太简单所以无所谓」
+
+不是无所谓，而是**测量层与决策层分开**，每层都有版本 key，改动代价完全不同：
+
+| 层 | 是什么（参数/逻辑在哪） | 改后哪些 key 变 | 旧产物 | 代价 | 进 v1？ |
+|---|---|---|---|---|---|
+| raw/history | 行情 + 衍生数据；回填/区间 | 新 ts；窗口 | 保留 | 网络/时间 | 否（数据准备） |
+| feature/distill | `distill.yaml`（VP/指标/regime 阈值）+ `src/pipeline/distill.py`、`indicators.py` | `distill_version` → `feature_key` → `read_key` → `decision_key` → `audit_key` | 保留但全成旧版本 | **2×1409 全量重读 LLM**（~$5 / 数小时）+ 重算 | 否（手动/上层实验） |
+| read（LLM 读盘） | `prompts/market_read.md`、`visual.yaml`、`llm.model`；采样=代码常量 + `READ_VERSION` | `prompt_hash`/`visual_hash`/`model` → `read_key` → 下游 | 同上 | 全量重读 LLM | 否（A/B 实验） |
+| decision | 策略（`strategy.py` 代码 AST + config 参数；`allowed_macro`/`enabled` 手动）+ **仲裁**（`arbitrate.py`：丢 HOLD → RR 降序取第一） | 策略参数/代码 → `strategy_hash`；仲裁代码改动需手动 bump `DECISION_VERSION` | decisions/audits 成旧版本；**read 复用（0 LLM）** | 本地秒级 | **策略参数：是**；策略代码/仲裁：否（手动） |
+| audit/exit | `execution.yaml` / `symbols/<SYM>.yaml` exit 参数 + `simulate.py`/`exit_policy.py` 口径 | `exit_policy_hash` → `audit_key`（exit 代码逻辑改动需 bump `AUDIT_VERSION`） | audits 成旧版本；decisions/read 复用 | 本地秒级 | **exit 参数：是**；模拟口径代码：否 |
+
+**decision 不是「太简单」**：它 = 策略（代码 + 参数）+ 仲裁；策略参数已是进化主体；策略逻辑/仲裁规则当前固定（改代码是手动研发动作，用 `strategy_hash`/`DECISION_VERSION` 管理）；上游 read/distill 是「测量」，固定它们才能让「同一次 read 下，哪套动作/exit 更好」的对比公平、便宜（秒级、0 LLM）。若上游测量本身有偏差，参数进化只能在这个测量口径内做到最好——这是你需要知道的边界。
+
+### 3. 信任问题：怎么验证「decision 计算质量」
+
+- 已有一切对比都在**同一选择集 + 同版本**下做：`selection` 当前版本过滤 + train 70% 选优 / test 30% 验收 + baseline；报告记录版本/exit hash/advice 原始证据；可复现（read 复用、decision/audit 可重算）。
+- 但要清楚它只能证明：**「在固定 raw/distill/read/其它策略/仲裁/模拟口径下，这套策略参数+exit 比基线好」**；不等于策略逻辑/测量层/真实成交一定好。常见风险：样本小（XAUT test 3 fills）、单一 regime（28 天）、多重检验、read 随机性、模拟 vs 实盘差异（费率/滑点/成交假设）、`warn`/`fragile`/`验收退化` 提示。
+- 上层（distill/read/仲裁/策略代码）不是不能验证，而是要**分层做实验**（见 §4），不要塞进每轮参数进化。
+
+### 4. 上层实验路线（按性价比）
+
+1. **仲裁/规则离线对比（0 LLM，最便宜）**：已有每 ts 的 `actions`（含各策略 order）；可写只读脚本比较不同仲裁规则/阈值（如 RR 优先 vs 其它），重算 decision/audit（本地秒级、read 复用）；验证「decision 计算」的仲裁环节。若值得，再把仲裁参数纳入 schema/决策 key。
+2. **策略代码变体（0 LLM）**：改 `strategy.py`/参数/`allowed_macro` → `strategy_hash` 自动变 → 新 decision/audit，read 复用；在 shadow 数据根/分支上对比（旧产物保留）。
+3. **distill 参数实验（贵，全局）**：改 `distill.yaml` 会同时改两 symbol、所有策略；必须全量重读（`distill_version` 自动变 → 新 feature/read key）。建议：先在子区间（如 1–2 周）少数候选做筛选（仍要重读该子区间），胜出者再全量；报告需更长样本/多 regime；可能体现为「手动 meta 实验」而非自动网格。
+4. **read prompt/model A/B（贵）**：换 prompt/model/visual → 新 `read_key` → 全量重读；用同一 selection 对比；可先小样本筛；注意 LLM 随机性（read 采样常量固定 0.3；可另做重复读方差实验）。
+5. **walk-forward / 多折 / 更多天数据**：解决「28 天单段 + 小 test」的根本样本问题；比在旧样本上反复调参更值。
+
+### 5. 改上层会破坏过去 3K+ 次 LLM 旧数据吗？
+
+**不会删除/破坏**——所有产物都是**内容寻址**（key = 输入+版本 hash），旧 `read/feature/decision/audit` 文件按旧 key 留在磁盘：
+- 改 `distill.yaml`：`distill_version` 自动变 → 旧 feature/read 变成「旧版本」；新版本需要新读盘（LLM 时间/成本）；旧 read 可回滚复用（切回旧配置时 key 对得上，0 LLM）。
+- 改 prompt/model/visual：`read_key` 变；旧 read 保留；新版本重读。
+- 改策略参数/策略代码/exit：read 不变（0 LLM）；旧 decision/audit 保留成旧版本。
+- **注意版本纪律（否则不是破坏数据、而是静默复用旧产物）**：改 `read.py`/`distill.py`/仲裁/模拟等**代码行为**时，必须 bump 对应 `READ_VERSION`/`DISTILL_VERSION`/`DECISION_VERSION`/`AUDIT_VERSION`（`strategy.py` 有 AST 自动 hash；`distill.yaml`/`exit` 配置值自动 hash；`system_version` 只做展示，且对 distill 是原始字节 hash——改 distill 注释也会改 `health.system_hash`，不影响数据 key）。
+- **回滚注意**：`latest decision` 按 `created_at` 取最新；升级后再回滚配置，较新的「旧版本」文件可能仍被当作最新 → 需清理/恢复升级后的那批 decision/audit（或从备份恢复）才能让旧版本重新成为当前；旧文件本身不会被自动删。
+- 因此：**先做便宜的层（仲裁/策略代码/参数/exit），distill/read 作为有预算的显式实验**；任何实验前先备份/用 shadow 根，不删旧产物。
