@@ -1,0 +1,81 @@
+# 蒸馏 v2 设计：VP 支撑/阻力区 + derived 序列 + flow/micro（侧车收集层）
+
+> 2026-12-17 · 目的：在**不动 legacy feature/read/strategy/键**的前提下，先把「有价值、可算、可验证」的蒸馏数据收集起来；LLM 进不进、order 用不用，由后续 0-LLM 诊断 + 策略测试决定。
+> 实现：`scripts/distill_v2_probe.py`（原型/收集）；诊断：[exp-distill-v2.md](exp-distill-v2.md)；样本：`docs/notes/evidence/distill-v2-sample-*.json`；数据：`/tmp/distill_v2/<dataset>.jsonl.gz`（5 个数据集，~7.8k ts，约 5.6MB gz）。
+
+## 1. 为什么做侧车（不直接改 feature）
+
+- 现有 `feature` 的 key = `(window hashes, distill_version)`；`15m_1h` 是 legacy 数据根，**改 distill 字段会改 key / 破坏旧 read/decision/audit 兼容**。
+- 现有 `window_at` 把 derived 截断到 profile lookbacks（如 OI 4 行、LS 1 行、funding 1 行），**raw 里的 5193 行小时 OI/LS、621 行 funding 没被用上**。
+- 所以 v2 先做**侧车数据层**：只读 raw history + 现有 feature 的网格/ATR/regime；输出独立 `distill_v2` 记录，自带版本与字段；等测试证明有价值后，再决定：
+  1. 升级为新 profile/scheme 的 `feature/distill`（legacy 根保留旧 v1）；
+  2. 或作为 LLM observation 的输入（与 feature 分开，不污染策略 key）；
+  3. 或仅保留为研究数据，不进生产。
+
+## 2. 数据内容（每 ts 一条）
+
+### 2.1 VP 支撑/阻力区（核心新增）
+- 计算：`VolumeProfileAnalyzer`（与 feature 同配置：VA 0.68、300 bins、HVN/LVN 阈值 0.3/0.1、gap 0.5 ATR、最多 5 节点）。
+- 窗口：**macro 当前窗口** + **macro 上一等效滚动窗口**（同一 lookback 向前平移一个窗口）+ **micro 当前节点**（来自 feature structure，ATR 宽度 ±0.25）；后续可加 previous-day/session、prior micro。
+- 每个 HVN/LVN 节点扩展为**区间 zone**：按 profile 直方图邻接 bin 扩展（HVN：volume ≥ 0.3×max；LVN：≤0.1×max），输出 `low/high/center/width_atr/strength/volume_share`。
+- 每个 zone 算：`side`（现价上方=resistance，下方=support，内部=at_price）、`dist_atr`、`touches/holds/breaks/last_touch`（最近 120 micro bars 内触碰统计：support 收盘>上沿=hold、<下沿=break；resistance 对称）、`role`（broken/support/resistance）。
+- `vp.evolution`（macro 当前 vs 前窗）：`poc_shift_atr/vah_shift_atr/val_shift_atr/va_width_chg_atr/va_overlap/price_vs_va`。
+- `vp.nearest_support / nearest_resistance`：现价上下最近的 zone（含 source/type/strength/touches/holds/breaks/width/dist_atr）。
+
+### 2.2 derived 序列（之前被截断的 raw 全部利用）
+- OI：`last`、`delta_pct` 1h/4h/24h、7d 分位、24h delta 的 z（历史窗口）。
+- LS ratio：`last`、1h/4h/24h 变化、7d 分位、z。
+- funding：`last`、24h 均值/累计、7d 分位、距上次结算小时数。
+- liquidations：当前 raw **缺失**，显式 `available: false`；不伪造；后续用 estimator/新采集（见 §5）。
+
+### 2.3 flow / micro（现有 K 线可算）
+- 收益：1/4/8/24 bar。
+- taker/CVD：最近 bar taker imbalance、CVD proxy 4/8/24（quote-weighted taker imbalance）、8-bar 价格-CVD 背离（bull_div/bear_div）。
+- 大单：`avg trade quote = quote_volume/trades` 的 30-bar z、当前均值。
+- 量能：quote_volume 30-bar z、feature volume participation。
+- 蜡烛：CLV（收盘位置）、上/下影占比、body、wick_skew。
+- 波动：24-bar realized vol、24-bar range/ATR、range 位置、ATR micro/macro。
+- RSI/trend：RSI、micro/macro trend intensity。
+- regime：原 feature 12 布尔（供上下文/分组）。
+
+### 2.4 记录 schema（简）
+```json
+{"dataset":"btc_180d","symbol":"BTCUSDT","ts":...,"price":...,"atr_macro":...,"atr_micro":...,
+ "vp":{"zones":[{...}],"evolution":{...},"nearest_support":{...},"nearest_resistance":{...},"support_count":..,"resistance_count":..},
+ "flow":{"ret":{...},"taker":{...},"large_trade":{...},"volume":{...},"candle":{...},"volatility":{...},"rsi":{...},"trend":{...}},
+ "derived_series":{"oi":{...},"ls":{...},"funding":{...},"liquidations":{"available":false,"count_24h":0}},
+ "regime":{...},"fwd":{"4":...,"24":...}}
+```
+
+## 3. 本轮 0-LLM 诊断结论（详见 exp-distill-v2.md）
+
+- 覆盖：5 数据集（BTC/XAUT 29d、BTC 60d、BTC/XAUT 180d；共 ~7.9k ts）；zones 平均 17–20 个/ts；nearest support/resistance 覆盖 68–88% / 91–100%；OI/LS/funding、flow 字段 100% 覆盖；liquidations 全缺（available=false）。
+- **VP 区作为支撑/阻力**：
+  - 180d：resistance 4h“守住上沿”61.8%、24h 27.1%；support 4h 51.5%、24h 22.4%；方向收益近 0（±0.1% 内）→ **区间有“触碰/守住/突破”结构，但不自带方向 edge**。
+  - 29d/60d（下跌 regime）：support 做多方向为负、resistance 做空方向为正（24h 方向为正 59–61%、+0.8–1.1%）；这是下跌市偏空 beta，不是 zone alpha；180d 同口径不成立。
+  - **prior 窗口 zone**：60d resistance prior n=57：24h 方向正 94.7% / +1.74%（诱人但小样本 + 下跌段）；XAUT 29d prior n=14/32；180d prior resistance 方向为正 42%/34%（不成立）→ 目前**不稳健**，不能当信号，只能作 LLM 语境/候选目标池。
+- **derived/flow 与未来**（Pearson；仅描述）：
+  - `LS last` 与未来收益负相关（BTC 29d −0.30、BTC 60d −0.21、BTC 180d −0.22、XAUT 29d −0.27）、与未来 |收益| 正相关（+0.28~+0.42）→ LS 更像**波动/反向风险指标**，不是方向信号；与“散户极端”一致。
+  - `OI delta24` 与未来 24h 收益负相关（BTC 29d −0.39、60d −0.25、180d −0.10），与 |收益| 正相关（+0.17~+0.29）→ regime 依赖（下跌市 OI 增→跌）；可作风险/波动语境。
+  - `rv24` 与未来 |收益| 强正相关（+0.23~+0.41）→ 波动聚集，可用于风险/仓位/目标；`cvd8` 弱正（+0.04~+0.11）；`large_trade_z`、`funding`、`wick_skew` 在 180d/29d 不稳定。
+  - 结论：**derived（LS/OI/rv）对“波动/风险/regime”有信息；对方向仍弱**；与之前 E3/方向审计一致。
+- 对 LLM/order 的含义：
+  - VP zones 适合作为 **LLM 的结构语境 + order 层的候选锚点/目标/止损位**（例如 support 上方入场、stop 在 zone 下沿外、target 下一个 zone），可缓解之前 `no_target`/`too_far`；
+  - 但不建议把“zone 触碰=交易信号”直接写成策略；prior-zone 线索需更多样本/OOS；
+  - LS/OI/rv 可作为 LLM 的**风险/波动上下文**，或策略的风险过滤器（非方向）。
+
+## 4. 进 LLM / order 的门槛（按测试结果与策略决定）
+
+- **不直接进 LLM**：先做 0-LLM 验证（已开始）；LLM 输入只加入有诊断价值/策略会用到的字段（避免把 20 个 zone 全塞进去）。
+- **order 层候选化**：如果策略要用 S/R，先定义 zone 候选几何（锚点/止损/目标）并 0-LLM 回测；验证后再让 LLM 在候选方向/模板/zone ID 中选（LLM 不写价格）。
+- **feature/distill 正式化**：若 v2 字段被证明有用，建新 distill scheme/profile（非 legacy）并重跑 shadow；legacy `15m_1h`/旧键不动。
+- **LLM raw 层修复**（上一轮审计）仍待做：raw response/reasoning/usage/finish_reason/prompt/observation 落盘、空/解析失败重试不缓存、参数进 key；在重新启用 LLM 前完成。
+
+## 5. 缺口 / 下一步
+
+- 缺：liquidations 历史（`available:false`）；orderbook/大单 flow probe/2min bar；prior-day/session VP 与 prior micro；zone 的 age/首次形成时间、接受度（时间/成交量在区内）更精细；多品种仅 BTC/XAUT。
+- 下一步（按顺序）：
+  1. 深化 0-LLM 诊断：zone 强度/触碰/acceptance/width 分组 + 控制距离/regime 的对照；prior 窗口 OOS；LS/OI/rv 的波动/regime 条件价值；
+  2. 决定哪些字段进 feature/distill v2（新 scheme）与 LLM observation；建 v2 observation 快照落盘；
+  3. order 层：候选几何（zone 锚点/目标/止损）+ 策略回测（0-LLM），再决定 LLM 是否/如何参与选择；
+  4. liquidations estimator 或前向采集；1d/更高周期上下文；必要时补 5m。

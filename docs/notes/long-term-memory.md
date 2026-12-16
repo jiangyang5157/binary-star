@@ -53,6 +53,15 @@
 - **决定**：不整合阶段 1–3 组件；不再追加 LLM/参数/prompt 预算；维持暂停；脚本/报告/prompt 保留为研究基线。重启需换问题/换数据（非方向性波动/风险、相对价值、订单簿/清算流/leader 等）并先证明毛 edge；或者补全 main 式观察面（清算簇/更多节点/micro anchors）后重新 0-LLM 诊断。
 - 备注：`/tmp/bs_xaut_1h_4h` 已补建 1089 个 1h_4h feature（用于 XAUT 180d OOS）；`/tmp/bs_shadow`、`/tmp/bs_1h_4h_legacy` 仍用于复现。
 
+## 3d. 蒸馏 v2 侧车数据（2026-12-17，已收集 + 0-LLM 初诊）
+
+- 设计：[design-distill-v2.md](design-distill-v2.md)；报告：[exp-distill-v2.md](exp-distill-v2.md)；脚本 `scripts/distill_v2_probe.py`；样本 `evidence/distill-v2-sample-*.json`；数据 `/tmp/distill_v2/*.jsonl.gz`（5 数据集，~7.9k ts，~5.6MB gz；可重跑）。
+- **不改 legacy**：侧车 `distill_v2`；legacy feature/read/strategy/键全部保持；`window_at` 目前只把 derived 截到 4/1/1 行 → v2 直接读 raw 历史（OI/LS 5193 行小时、funding 621 行）。
+- **内容**：VP 支撑/阻力区（macro 当前 + 前一滚动窗口 + micro 节点；zone 宽度/强度/触碰/守住-突破/角色；nearest S/R；VP 演化 POC/VA 迁移）、derived 序列（OI 1/4/24h delta/z/分位、LS 变化/分位/z、funding 24h 均值/累计/分位；liquidations 仍缺失 available=false）、flow/micro（taker/CVD 4/8/24、CVD 背离、大单 z、量能、影线/CLV、realized vol、range 位置、RSI/趋势）。
+- **初诊**：VP zone 180d 有触碰/守住/突破结构但**无方向 edge**（resistance 守 61.8%@4h、support 51.5%@4h，24h 27%/22%，方向收益≈0）；29d/60d support 做多亏/resistance 做空赚=下跌市偏空 beta；prior-window zone 样本小、180d 不成立 → 只宜作 LLM 语境/候选锚点/目标池，不作独立信号。LS 与未来收益负相关/|收益|正相关（BTC 29d −0.30/+0.42；180d −0.22/+0.28）；OI delta24 与未来收益负相关（regime 依赖）、与 |收益| 正相关；rv24 与 |收益| 强正相关（+0.23~0.41）；cvd8 弱正；large_trade/funding/wick 不稳 → 对波动/风险/regime 有价值，方向弱。
+- **LLM/order 门槛（用户原则）**：LLM 进不进看测试/策略；下一步深化 0-LLM 诊断（分组/对照/OOS）→ 决定哪些字段进 feature/distill v2（新 scheme）或 LLM observation；order 候选几何（zone 锚点/止损/目标）先 0-LLM 回测；重新启用 LLM 前先修 raw 可观测性（raw/usage/reasoning/finish_reason/observation 落盘、失败重试不缓存、参数进 key）。
+- 待补：liquidations（estimator/前向采集）、prior-day/session VP、zone age/acceptance、orderbook/flow probe、1d 上下文。
+
 ## 4. 不要再做（已证伪/已决定暂停）
 
 - 不再在 30m/15m/1h 上做参数/exit/风险/入场网格或进化；不再调 `vp_trend`/`vp_range` 参数（`vp_range` OHLC bug 若要修，是未来策略重构的一部分，不是当前方向）。
