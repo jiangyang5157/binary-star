@@ -35,6 +35,15 @@
 - **LLM-as-strategy 设计/证据（未采用）**：`config/prompts/strategy_master.md` + `strategy_vp_structure.md`（实验 prompt，hash `238c27c561d0`）；设计见 [design-llm-strategy-and-evolution.md](design-llm-strategy-and-evolution.md)（含进化 patch 重设计：master 冻结、brief 人写短版本、patch 仅结构化旋钮/预注册变体选择，禁止 prompt free-text append）；pilot 原始结果归档 `docs/notes/evidence/llm-strategy-pilot-results.jsonl.gz`（545 条，含 raw/usage/validator/模拟）+ summary。
 - **数据/评估报告**：主根旧产物未动；旧 v2 patch 报告 4 条不可 apply；v3 报告 0 条（未再进化）。
 
+## 3b. 主分支（main / 双子星）分析（2026-12-17，只读后回到 develop）
+
+- 报告：[analysis-main-branch-twin-star.md](analysis-main-branch-twin-star.md)（main HEAD `70795801`；分析期间只读 main，未改；已回 `develop`）。
+- **记忆纠正**：「LLM 直接给单子」是 main 的**旧版**（Phase-1 重构前：Session Analyst 输出 entry/tp/sl + Critic 18 codes + 最多 2 轮/约 5 次 LLM）；main 已因权威倒置/坐标幻觉/漂移/黑盒 confidence 重构为：**LLM 只输出 `{direction, template, thesis}`（不碰价格）→ Python geometry_builder 确定性算 entry/tp/sl/RR → 5 层 veto → blocking math → 4 因子透明 confidence**；1 次 LLM（gate PASS 才调）。
+- 主分支**最有价值可借鉴**：① 因子/信号 **pre-LLM gate**（10 detectors/5 类、confluence、regime 阈值、来源去重、cooldown、结构指纹；event-driven 调 LLM 而非每格调）；② 权威边界（LLM 只选方向/模板）+ **确定性几何**（Shield Law/betweenness、锚点池 POC/VAH/VAL/HVN/LVN/清算簇、front-run、max entry、RR-first、kinetic fallback）；③ V1–V5 veto + blocking math + 透明 confidence；④ 审计 taxonomy（MFE/MAE 压力分级、justified surrender/catastrophic miss、veto suppression/profit evaporation）；⑤ Evolver 白名单数值 + prompt anchor 精确替换 + 备份 + 防过拟合法则（与我们设计稿一致）；⑥ 因子家族：wick skew、OI delta、清算簇、large trade、CVD divergence/absorption、volume/squeeze、boundary/positioning/leader sync（**先 0-LLM 诊断再决定**）。
+- **不要搬**：旧版 LLM 直出价格/多轮 debate/18 critic codes/19 repair tags/13 维黑盒 confidence；已证伪模板 momentum（84 样本 ~10% 胜）/sweep_and_fade（0/15 TP）/liquidity_hunt；main 硬编码 1h×336/15m×192；frozen gate 数值；未经验证的「方向不错」。
+- **证据诚实**：仓库内**没有** main 的 session/audit 档案（`data/` 仅 manifest/logs；`data/prod/sessions` 不存在）；文档里样本很小且混合（XAUT 8 成交 6 SL 0 TP；BTC 6 次 session 全 NEUTRAL；覆盖率 52%；只有 3/10 detectors 常工作；离线 pullback/momentum/sweep 负期望）。**不能把「双子星方向不错」当已验证 edge**；只能借设计/因子/风控/审计/进化方法。
+- **计划**（见报告 §6）：阶段 1（0 LLM）因子映射+单因子/来源/OOS 诊断 + gate 反事实 → 阶段 2（0 LLM）确定性模板/几何/veto/math/confidence 引擎，用现有 read/rule 方向先测 → 阶段 3（小预算，仅当 1–2 有希望）gate WAKE 才调 LLM classifier（direction/template/thesis，不碰价格）→ 阶段 4 通过 OOS 才整合为 profile-aware 新策略族 + 审计/进化旋钮 → 阶段 5 可选 Guardian 执行层。全程保留我们的 profile/多周期、蒸馏唯一特征源、audit v3、eval v2 门禁、LLM 预算治理、旧产物。
+
 ## 4. 不要再做（已证伪/已决定暂停）
 
 - 不再在 30m/15m/1h 上做参数/exit/风险/入场网格或进化；不再调 `vp_trend`/`vp_range` 参数（`vp_range` OHLC bug 若要修，是未来策略重构的一部分，不是当前方向）。
@@ -50,6 +59,7 @@
 2. **相对价值/配对**：BTC vs XAUT 价差/比值（同属 Spot Margin，可多空；成本 4×0.1% 往返，需大波动）；先 0-LLM 检验协整/均值回归，再考虑成本。
 3. **新数据源**：订单簿/大额成交/清算流/资金费率基差/链上/ETF/新闻等（当前系统没有）；先验证数据可得性与增量，再谈策略。
 4. **更长周期/更宽风险（4h/1d）**：只有在新信号假设下才做；需 BTC 700–1000d 归档（1d warmup 大）；XAUT 仅 ~8.5 个月历史，1d 不现实。
+4b. **主分支路线（阶段 1–2 先做，0 LLM）**：因子/信号 gate 诊断 + 确定性模板/几何/veto/confidence 引擎；见 §3b 与报告。
 5. **成本结构**：maker/limit-only 费率、更大风险（fee_R↓）、更少换手；需先有毛 edge；不要用 exit/风险调参去掩盖无 edge。
 6. **离线 LLM**：仅用于复盘/解释/假设生成/研究，不做逐 bar 交易决策；成本可控、不参与 key/decision。
 **框架层面**：继续保留数据前向采集（history 采集器，0 LLM）可选；保留 profile/eval/audit/healthcheck 作为研究底座；把本页作为入口。
