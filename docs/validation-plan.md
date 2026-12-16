@@ -108,6 +108,12 @@
 
 ### Phase 1 — 少量 LLM（预算先批；只读/shadow，不污染主产物）
 
+> 2026-12-16 追加：在等用户拍板期间做了两项 **0-LLM 只读探索性预研**（P1-0a/b；仅用于选 v2 搜索方向，不作验收）：
+- [x] **P1-0a exit 扫描**（`scripts/validate_exit_scan.py` → [notes/validation-p1-0a-exit-scan.md](notes/validation-p1-0a-exit-scan.md)）：固定当前订单只改 exit；BTC base net −48.95R → `loose_2_2_2` −27.11R（单仓位近似 −22.19→−0.83R）；`no_be_no_trail` −31.54R（−2.82）；XAUT 改善有限。
+- [x] **P1-0b 风险宽度×exit 扫描**（`scripts/validate_risk_scan.py` → [notes/validation-p1-0b-risk-exit-scan.md](notes/validation-p1-0b-risk-exit-scan.md)）：固定当前 LLM read，改 vp_trend buffer/min_sl_atr/min_rr + exit；BTC `risk2.0x_loose_exit`（buffer×2=2.5、min_sl_atr 1.0、BE2/trail2/2）→ net **+9.45R**（46 closed；train +7.02/test +2.42；acc +1.39；risk 1.14%；fee_R 0.233；breakeven 0.188%/边）；XBTC `risk2.0x` −7.92R；XAUT 各组合仅 3–5 closed（test 0）→ **不足判断**。
+- 结论/建议见 [evolution-v2-proposal.md](evolution-v2-proposal.md)（**待拍板**）：先改评估口径（fee 0.001/边 + SL buffer + 单仓位 + 多折 + 毛 edge 门禁）→ 再做新口径定向 exit/risk 网格 → 不过门禁则 kill 参数进化、转策略/特征/周期/数据；read/distill 暂不投。
+- **未执行**：P0-4 口径改动/重算、评估/进化代码改动、LLM 调用、dry-run/实盘——均待用户确认。
+
 - [ ] **P1-1 read 稳定性 / 一致性与规则基线对照**（预计 ~$1–3，1–2h + 跑批）
   - 抽 50–100 个 ts（覆盖 BTC/XAUT、趋势/震荡）；用相同 feature/prompt 重读（如 temp 0 或多次采样；**结果只存临时/shadow，不写主 read**）。
   - 指标：macro/micro 一致率、fallback 率、与已存 read 的一致率、与 P0-3 规则基线方向一致率、耗时/成本。
