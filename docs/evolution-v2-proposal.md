@@ -1,6 +1,6 @@
 # 进化 v2 方案建议（Evolution v2 Proposal）
 
-> 状态：**用户已批准（2026-12-16）**。**P0-4 审计成本口径 v2 已实施并重算 audit**（fee 0.001/边 + SL buffer + `audit_params_hash` + `AUDIT_VERSION=2`；旧 audits 保留；BTC −48.94R / XAUT −19.00R）；**P0-5 评估层 v2（单仓位/多折/门禁/报告/LLM evidence/UI）为下一步，尚未实施**。未改配置值、未改 read/decision、未花 LLM、未实盘。
+> 状态：**用户已批准（2026-12-16）**。**P0-4 审计口径 v2** 与 **P0-5 评估层 v2** 均已实施并验证：audit 成本口径（fee 0.001/边 + SL buffer + `audit_params_hash` + `AUDIT_VERSION=2`，旧 audits 保留，BTC −48.94R / XAUT −19.00R）；`eval_v2` 单仓位 accepted + 3 折 + 成本明细 + 门禁 + fragile；patch/query/预览/UI/LLM prompt 接入。**最终门禁比本提案更严**（test>0、≥2/3 折正、accepted 总净>0、train>0）：v2 复核与定向网格（`notes/validation-p0-5-v2-review.md`、`notes/validation-p0-5-grid.md`）**无组合过门禁** → 按 kill gate 暂停参数进化；下一步需用户决定：补 60–90 天数据（LLM 预算）或转策略/特征/周期/数据。未改配置值、未改 read/decision、未花 LLM、未实盘。
 > 证据来源：[validation-plan.md](validation-plan.md) 的 P0-1 / P0-2 / P0-3 + 探索性 P1-0a/P1-0b：
 > [P0-1 成本口径](notes/validation-p0-1-costs.md) · [P0-2 归因](notes/validation-p0-2-attribution.md) · [P0-3 规则基线](notes/validation-p0-3-rule-baseline.md) · [P1-0a exit 扫描](notes/validation-p1-0a-exit-scan.md) · [P1-0b 风险×exit 扫描](notes/validation-p1-0b-risk-exit-scan.md)
 
@@ -90,7 +90,7 @@
 |---|---|---|---|
 | 0 | 本提案审阅 & 拍板（§6 问题） | — | **是** |
 | 1 | **P0-4 评估口径 v2**：audit fee 0.001/边 + SL buffer（读取 config 单一来源）、`AUDIT_VERSION` bump（+ 参数 hash 入 audit_key）；重算 audit（0 LLM，旧 audit 保留）；tests/docs | 0.5–1 天 | ✅ **已完成 2026-12-16** |
-| 2 | **单仓位过滤 + 多折 + 门禁/报告 v2**：selection/evaluation accepted 口径；报告/预览字段；LLM evidence/prompt；tests | 1–1.5 天 | **已批准，待实施（下一步）** |
+| 2 | **单仓位过滤 + 多折 + 门禁/报告 v2**：selection/evaluation accepted 口径；报告/预览字段；LLM evidence/prompt；tests | 1–1.5 天 | ✅ **已完成 2026-12-16**（eval_v2 + patch/query/UI/prompt；334 tests） |
 | 3 | **定向网格（0 LLM）**：在新口径下跑 exit/risk 小网格（BTC 优先；XAUT 等数据），看是否达门禁；不盲扫全空间 | 数小时 | 是（运行/预算） |
 | 4 | 分支：<br>• 若过门禁 → **更多数据（60–90d，全量重读 ~$5–10）** + 多折复核 → dry-run → 小仓<br>• 若不过 → **kill 参数进化**，转策略逻辑/特征/周期/数据（或暂停实盘） | LLM 预算；数小时–1 天 | 是（预算/方向） |
 | 5 | 后续：read 规则化/LLM A/B（更多数据后）；distill 实验（有预算）；执行/借币利息模型（P4-5） | — | 是 |

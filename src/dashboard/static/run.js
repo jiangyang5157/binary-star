@@ -1229,6 +1229,27 @@
         "</div>";
     }
 
+    if (p.chosen_eval || p.gates) {
+      var ce = p.chosen_eval || {};
+      var cacc = ce.accepted || {};
+      var ctest = (ce.split || {}).test || {};
+      var cfolds = (p.folds || ce.folds || []).map(function (f) { return rTxt(f.total_r); }).join(" / ");
+      var g = p.gates || {};
+      var gchecks = g.checks || {};
+      var gfails = Object.keys(gchecks).filter(function (k) { return !gchecks[k]; });
+      var gt = p.gate_thresholds || {};
+      html += '<div class="bt-notices"><div class="notice ' + (g.accepted ? "" : "warn") + '">' +
+        "v2 口径（成本后 · 单仓位 accepted）：accepted net " + rTxt(cacc.total_r) + "R · test accepted " + rTxt(ctest.total_r) +
+        "R · folds " + (cfolds || "—") + " · 跳过重叠 " + esc(ce.skipped_overlap == null ? "—" : ce.skipped_overlap) + " 单 · breakeven fee/边 " +
+        esc(cacc.breakeven_fee == null ? "—" : (Number(cacc.breakeven_fee) * 100).toFixed(3) + "%") +
+        (g.accepted ? " · 门禁全部通过" : " · 门禁未过：" + esc(gfails.join(", ") || "—")) +
+        "（要求 accepted 总 net&gt;0、train net&gt;0、test &gt; 基线+" + esc(gt.margin == null ? "1" : gt.margin) + "R、fills 总≥" + esc(gt.min_fills_total == null ? "15" : gt.min_fills_total) + "/test≥" + esc(gt.min_fills_test == null ? "5" : gt.min_fills_test) + "、breakeven fee≥" + esc(gt.min_breakeven_fee == null ? "0.0008" : gt.min_breakeven_fee) + "/边）" +
+        "</div></div>";
+      if (p.fragile_reasons && p.fragile_reasons.length) {
+        html += '<div class="bt-notices"><div class="notice warn">fragile：' + esc(p.fragile_reasons.join("；")) + "</div></div>";
+      }
+    }
+
     if (isLlm && proposal) {
       html += '<div class="bt-subhead"><h3>LLM 诊断</h3><span class="hint">LLM 只看 train + 当前配置（不给 test）；1 次文本 LLM，不重读 read</span></div>';
       // 诊断/网格说明 = 自然语言长文：独立卡片 + UI 字体 + 1.75 行距（不再塞进 .bt-meta .kv 的等宽粗体行里）
@@ -1805,6 +1826,17 @@
         '<th class="num">fills</th><th class="num">胜-负</th><th class="num">total R</th><th class="num">train / test fills</th><th>判定</th></tr></thead>' +
         "<tbody>" + bsRows + "</tbody></table></div>" +
         '<div class="small muted" style="margin-top:2px">产生 = 该策略带单的决策数；被选中 = 仲裁后 chosen（≤ 产生）；fills 含 open；胜-负/total R 只算已结算（tp/sl）。</div>';
+    }
+    var _acc = s.accepted;
+    if (_acc) {
+      var _afolds = (s.accepted_folds || []).map(function (f) { return rTxt(f.total_r); }).join(" / ");
+      var _acm = s.cost_model || {};
+      html += '<div class="small muted" style="margin-top:6px">v2 口径（成本后 · 单仓位 accepted）：accepted ' + esc(_acc.orders) +
+        " 单 / closed " + esc(_acc.closed) + " · net " + rTxt(_acc.total_r) + "R · 跳过重叠 " +
+        esc(s.overlap_skipped == null ? "—" : s.overlap_skipped) + " 单 · breakeven fee/边 " +
+        esc(_acc.breakeven_fee == null ? "—" : (Number(_acc.breakeven_fee) * 100).toFixed(3) + "%") +
+        " · folds " + (_afolds || "—") + " · 成本 fee " + esc(_acm.taker_fee_rate == null ? "—" : _acm.taker_fee_rate) +
+        "/边 + SL buffer " + esc(_acm.sl_slippage_buffer == null ? "—" : _acm.sl_slippage_buffer) + "</div>";
     }
     box.innerHTML = html + (warns.length ? '<div class="bt-notices">' + warns.join("") + "</div>" : "");
     var rb = $("j-refresh-btn");

@@ -1,0 +1,115 @@
+# 可持续进化与可信度框架（Evolution System v2）
+
+> 2026-12-16 · 目标：让系统**能持续变好、且每一步都知道为什么可信**；各层（数据/蒸馏/read/decision/audit/执行）都有覆盖，不靠"再调参碰运气"。
+> 相关：[evolution-v2-proposal.md](evolution-v2-proposal.md)（背景与预研）、[validation-plan.md](validation-plan.md)（验证清单/报告）、[evolution-design.md](evolution-design.md)（v1 机制）、[notes/](notes/)（P0/P1 报告）。
+
+## 0. 核心原则
+
+1. **测量层与动作层分开**：raw/distill/read 是"尺子"；策略参数/exit 是"动作"；audit/execution 是"记分"。一次只动一层，才能归因。
+2. **内容寻址 + 版本**：每层产物按输入+版本 hash；改动自动换 key；旧产物保留可复现/可回滚。
+3. **先便宜后昂贵**：参数/exit 改动 0 LLM（本地重放）；read/distill 改动要全量重读 LLM（贵、全局）→ 只在有证据、有预算、有 shadow 方案时做。
+4. **成本后 + 可实现的尺子**：净 R 必须含 taker 0.001/边 + SL buffer；评估按 live 单仓位 accepted；多折；毛 edge 必须覆盖成本（breakeven fee 门禁）。
+5. **验收门禁 + kill gate**：ACCEPTED 必须全部过门禁；若成本后无组合过门禁 → **暂停参数进化**，转策略逻辑/特征/周期/数据（而不是无限调参过拟合）。
+6. **报告先行、默认不写回**：进化只出报告；写回需人工确认 + 配置/口径校验；旧口径报告不可 apply。
+7. **实验登记**：每个假设/实验有记录（`docs/notes/validation-*.md`、patch 报告、architecture log），阈值/指标先写后看，避免事后改口径。
+
+## 1. 分层覆盖矩阵（不遗漏）
+
+| 层 | 内容 | 版本/key | 改动代价 | 怎么验证 | 频率 | v2 可自动进化？ |
+|---|---|---|---|---|---|---|
+| 数据/raw | klines + OI/LS/funding/liquidation；窗口/回填 | ts + window hash | 网络/时间；新 ts | 覆盖率/缺口/regime 分布/窗口完整性；OOS 样本量 | 每次刷新 + 周检 | 否（数据工程） |
+| 蒸馏/feature | `distill.yaml`（VP/指标/regime 阈值/窗口）+ `distill.py` | `distill_version` | 改配置/代码 → feature_key/read_key 全变 → **全量重读 LLM** | 特征 sanity/无前视；规则基线（P0-3）；子区间 A/B | 季度/有预算时 | 否（手动/上层实验，shadow） |
+| read（LLM） | `market_read.md`、`visual.yaml`、`llm.model`；采样=代码常量 | `read_key`（含 feature/model/prompt/visual/READ_VERSION） | 改 prompt/model/visual → **全量重读** | 方向准确率、稳定性/一致性、fallback、与 rule-read 对比（P1-1/P0-3） | 季度/有预算时 | 否（A/B 实验） |
+| decision：策略参数 | schema 白名单参数（min_rr/buffer/min_sl/target_source/…），global ⊕ per-symbol | `strategy_hash`（AST+生效配置） | **0 LLM**（read 复用） | v2 评估（单仓位+成本+多折+门禁） | 每次进化 | **是**（v2 核心） |
+| decision：策略代码/域门控 | `strategy.py`；`allowed_macro`/`enabled` | AST 自动 hash（改代码）；`enabled` 在生效配置 | 0 LLM（策略 hash 变→新 decision，read 复用） | shadow 根/分支对比；v2 评估 | 策略 R&D 时 | 否（手动；P4-2） |
+| decision：仲裁 | `arbitrate.py`（丢 HOLD → RR 降序取一） | 仲裁代码改动需 bump `DECISION_VERSION` | 0 LLM | 只有 ≥2 单/ts 才有影响；离线对比（当前 0 重叠） | 出现重叠时 | 否（P4-4） |
+| exit policy 参数 | breakeven/trail start/dist（`partial_tp` 暂固定） | `exit_policy_hash` | **0 LLM**（audit 重算） | v2 评估（含成本/单仓位/门禁） | 每次进化 | **是**（v2 重点） |
+| audit/成本模型 | taker 0.001/边 + SL buffer（+未来借币利息/滑点） | `audit_params_hash` + `AUDIT_VERSION` | 0 LLM（audit 重算；旧保留） | P0-1 成本敏感性；重放校验；实盘/dry-run 对账 | 口径变更时 + 月检 | 否（口径工程） |
+| evolution 评估/门禁 | 单仓位 accepted、70/30+3 折、成本明细、门禁、fragile | `EVOLVE_VERSION` + report | 0 LLM（重算） | 单测 + 影子重评（不写回） | 每次改动 | 否（元层，需评审） |
+| live/执行 | loop 单仓位、OCO、SL buffer、真实费用、借币利息、延迟 | 执行/配置 | 真金 | dry-run → 极小仓 → 对账（PnL/滑点/费用/成交） | 上线前 + 持续 | 否（人工 gate） |
+
+**当前 v2 自动进化范围**：策略参数 + exit 参数（+ 研究中的风险宽度）。  
+**固定/手动层**：数据、蒸馏、read、策略代码/域门控、仲裁、audit 模型、执行。每一层都有验证口径与触发条件（见 §4–§5），不会"被遗忘"。
+
+## 2. v2 评估口径与门禁（已实现：`src/pipeline/eval_v2.py` + `patch.py` + `query.py`）
+
+**口径**
+- 成本：`taker_fee_rate` 从 `execution.yaml` 读（**0.001/边**，`2·fee·entry/risk`）；`sl_slippage_buffer` 从 `symbols/<SYM>.yaml` 读（BTC 10/XAUT 1），SL 成交价再差 buffer；**不做合约无 funding**；Spot Margin 借币利息暂不计（若常态借币再加）。
+- 单仓位：按 live `loop.py` 状态机（pending/open 期间忽略新决策）过滤重叠订单 → `accepted`；报告并列 all vs accepted；**fitness / 验收用 accepted**。
+- 分折：70/30（train 选优 / test 验收）+ 3 连续折（按 decision 时间三等分）。
+- 成本明细：`net R`（成本后）/ `gross R`（≈净+ fee）/ `fee R` / `avg risk%` / `breakeven fee/边` / 回撤/连亏。
+- 审计 key：`H("audit", decision_key, exit_policy_hash, audit_params_hash(symbol), AUDIT_VERSION)`，旧 `legacy_audit_key` 保留读旧产物。
+
+**ACCEPTED 门禁（全部满足；默认阈值 `GATE_DEFAULTS`，可调但须记录）**
+1. `test net R > baseline test net R + margin`（margin 默认 1.0R）**且 test net R > 0**；
+2. **≥2/3 折 net R > 0**；
+3. `accepted closed ≥ 15` 且 `test accepted closed ≥ 5`（旧 UI 门槛更严时取更严）；
+4. `breakeven fee/边 ≥ 0.0008`（实际 0.001/边；防成本吃光）；
+5. `accepted 总 net R > 0` 且 `train accepted net R > 0`（绝对成本后正期望，不只是"比差基线少亏"）；
+6. train/test 不同时反向。
+- **fragile 提示**（不直接否决，但必须显示）：test fills<5 / train fills<10 / 靠少数大赢（去掉最大 1–2 笔后转负）/ 单折 < −5R / 单仓位过滤改变正负号 / accepted fills <15。
+- **apply guard**：报告必须 `accepted=True`、未 applied、评估时配置=当前配置、`filter.audit_version == AUDIT_VERSION`（旧口径报告拒绝写回）。
+- **kill gate**：新口径 + 定向搜索后，仍无组合过门禁 → 暂停参数进化，转策略/特征/周期/数据（或停）。
+
+## 3. 每轮进化的固定流程
+
+1. **预检**（`/api/patches` 或 `query.selection_health`）：当前版本过滤（stale/window skip）→ usable → 70/30 + 3 折；显示 **accepted baseline**（net/fills/folds/breakeven/跳过重叠）、成本模型、门禁阈值。
+2. **baseline**：当前配置按 v2 口径（audit 优先，或同口径重算）→ accepted all/train/test/folds。
+3. **候选**（手填网格 / LLM 1 次提议）：train accepted 上排序（fitness = accepted train net R；fills < min_fills 不可选）。
+4. **完整评估**：chosen 在全部 usable 上重放 → accepted + 70/30 + 3 折 + 成本明细。
+5. **门禁**：全部满足才 `accepted=True`；否则列出失败项；同时给 `fragile` 原因。
+6. **报告**（Run 页 / patch JSON / advice JSON）：v2 口径块、KPI、LLM 诊断、候选、归因（moved/初始 SL、SL 后回 TP、MFE 等由 P0-2 工具提供）、门禁/fragile。
+7. **写回**（人工确认）：apply guard 校验 → 写 per-symbol 策略/exit 覆盖 → 提示刷新/重算/审计 → 记录。
+8. **复盘**：更新 `docs/notes/`、architecture log；若不过门禁 → kill gate 分流。
+
+## 4. 「无遗漏」检查日历（低成本、可执行）
+
+| 频率 | 检查 | 工具/命令 | 通过标准/动作 |
+|---|---|---|---|
+| 每次进化 | selection 健康（stale/window/单仓位 accepted/folds/cost）；门禁；fragile；apply guard | `patch_selection` / `/api/patches` | 门禁全过；fragile 需人工知情；不过→不写回 |
+| 每次刷新/审计 | audit 覆盖（orders=resolved+open）；成本模型一致（fee/buffer）；旧版本跳过 | `dataset_status` / `audit` / `validate_costs.py` | orders 全部 resolved/open；成本一致；否则先补齐 |
+| 每周（0 LLM） | 数据覆盖/regime 分布；stale；规则基线（P0-3 漂移）；成本/单仓位/folds 复核；SL 归因（moved/初始、SL 后回 TP） | `validate_attribution.py`、`validate_rule_baseline.py`、`validate_v2_review.py` | 指标/门禁不退化；regime 单一/样本少 → 不加速调参 |
+| 每月/口径变更后 | 成本敏感性（fee/SL buffer/funding 假设）；模拟 vs 实际（dry-run/小仓）；参数集中度/回撤；旧报告清理/归档 | `validate_costs.py`、`validate_exit_scan.py`、`validate_risk_scan.py`、dry-run 对账 | 成本模型不低估；偏差可解释 |
+| 季度/有预算 | read 稳定性/规则对照（P1-1）；distill 子区间实验；prompt/model A/B；策略代码变体；仲裁（若重叠） | shadow 根 + 预注册指标 + 预算审批 | 只有 shadow 证据 + 门禁通过才采用；否则保留 |
+| 任意真金上线前 | 60–90 天多 regime + 多折 + 成本后正 + dry-run + 极小仓首单 → 门禁 | 见 validation-plan §4 | 未过 → 不上 |
+
+**当前工具**：`scripts/validate_costs.py`（P0-1）、`validate_attribution.py`（P0-2）、`validate_rule_baseline.py`（P0-3）、`validate_exit_scan.py`（P1-0a）、`validate_risk_scan.py`（P1-0b）、`validate_v2_review.py`（v2 复核）、`validate_v2_grid.py`（v2 定向网格）；全部只读、0 LLM。
+
+## 5. 分层实验协议（上层怎么"进化"而不失控）
+
+对每个上层假设（distill/read/策略代码/仲裁/执行）固定五步：
+1. **假设与指标预注册**：只改一层；写明预期改善指标、样本/折、成本口径、成功/失败标准。
+2. **Shadow 根/影子评估**：不污染主数据根；若必须重读 LLM → 先小样本/子区间筛选，再全量；预算审批。
+3. **统一 v2 门禁 + 归因**：不只看总 R；成本后、多折、单仓位、归因（读错方向 vs 被扫等）。
+4. **对照与可复现**：同 selection/同窗口/同成本；记录版本 hash、prompt/advice、旧数据保留。
+5. **采纳/回滚**：采纳=配置/代码版本 + 新 key + 文档 + 复盘；回滚=恢复配置/版本；旧产物保留（注意 latest 视图的 created_at 遮盖，必要时清理新版本批）。
+
+**路线图（按证据/成本）**
+- **现在（v2）**：成本+单仓位+多折+门禁；定向 exit/风险宽度；kill gate；⚠️ 新口径下当前配置与 28 天候选均未过门禁（见 §6）。
+- **近下一步（需你批 LLM 预算）**：补 60–90 天多 regime 数据（~$5–10/次全重读、数小时–1 天）→ 重新计算/审计 → v2 多折复核 → 再进化；或先做更细 walk-forward（0 LLM）。
+- **之后（0 LLM 可先做）**：策略代码/域门控变体（shadow）；`rule-read` vs LLM read 对照（已有 P0-3：BTC rule 更优；XAUT 小样本）；`partial_tp` 纳入 exit schema/网格；`vp_range` 单独评估或暂禁。
+- **需要预算/更后**：distill 参数（shadow/子区间；`distill_version` 变→全量重读）；read prompt/model/visual A/B；仲裁（仅当 ≥2 单/ts）；借币利息/滑点执行模型；dry-run → 极小仓真实。
+
+## 6. 当前状态（2026-12-16）
+
+- **v2 已落地**：audit 成本口径（fee 0.001/边 + SL buffer + `audit_params_hash` + `AUDIT_VERSION=2`；旧 audits 保留）；`eval_v2`（单仓位 accepted/成本明细/70-30+3 折/门禁/fragile）；`patch.py` 评估接入 v2 + apply guard；`query.selection_health`/`/api/patches` 预览带 v2 字段；Run 页显示 v2 口径块；LLM prompt 加成本/门禁/exit-风险方向约束。
+- **v2 复核结果**（[notes/validation-p0-5-v2-review.md](notes/validation-p0-5-v2-review.md)、[notes/validation-p0-5-grid.md](notes/validation-p0-5-grid.md)）：
+  - 当前配置：BTC accepted net −22.19R（all −48.94R），test accepted −2.12R，folds [−11.01,−8.67,−2.51]；XAUT accepted −11.04R（all −19.00R），test −3.26R，folds [−0.50,−5.60,−4.94] → **均不过门禁**。
+  - 门禁最终版（比提案更严，防"单折/单段幸运"）：test net > baseline+1R **且 test>0**；**≥2/3 折 net>0**；accepted 总 net>0 且 train net>0；accepted closed 总≥15/test≥5；breakeven fee≥0.0008/边；train/test 不同时反向。
+  - BTC 候选：`loose_exit_2_2_2` accepted −0.83R/test +1.20/folds [−4.67,+3.90,−0.06]（旧门禁可过；新门禁因 accepted 总/train 负、仅 1/3 折正而不过）；`r1.75_loose2`（buffer×1.75 + BE2/trail2/2）accepted +2.62/test +0.43/folds [−1.54,+4.88,−0.72] → 仅 folds 1/3 不过；`r1.75_loose2_nopartial` accepted **+4.51**/test +0.43/folds [−1.54,+6.77,−0.72] → 仅 folds 1/3 不过；`r2.0_loose_exit` accepted +1.39/test −1.59/folds [−1.67,+5.79,−2.72] → 不过；`rule_momentum` 下 `r2.0_loose2` accepted +1.99/test +0.49/folds [−0.25,+1.75,+0.49] → 仅因 fills 13<15 不过（最接近；值得更多数据验证）；`r2.0_loose2.5`/`r2.0_loose3` 同样仅 fills 13<15。
+  - **结论**：28 天单样本下**没有组合过 v2 门禁** → 按 kill gate 暂停参数进化；下一步要么补 60–90 天多 regime 数据（**需 LLM 预算批准**），要么转策略逻辑/特征/周期/数据（或先做 0-LLM 的 rule-read/策略变体/walk-forward）。当前已 apply 的 XAUT 配置在新口径为 −19.00R，旧 ACCEPTED 不成立（配置未自动改，是否回滚由用户定）。
+- **下一步决策（需用户）**：是否批准 60–90 天数据重读预算（~$5–10、数小时–1 天）；是否先做 0-LLM 的 walk-forward/策略代码/rule-read 变体；XAUT 已 apply 配置是否回滚；`partial_tp`/`vp_range` 处理。
+
+## 7. 数据 / 版本 / 回滚纪律
+
+- 旧产物不删；实验用 shadow 根/临时副本；报告写 `docs/notes/`；不改主数据根结构。
+- 键/版本：`strategy_hash`（AST+配置）、`exit_policy_hash`、`audit_params_hash`、`distill_version`、`prompt_hash`/`visual_hash`/`model`/`READ_VERSION`、`DECISION_VERSION`、`AUDIT_VERSION`；改代码行为必须 bump 对应版本（或进 key）。
+- 改配置值自动换 key；改注释不影响值（`distill.yaml` 原始字节进 `system_version` 是特例：只改展示 hash，不进数据 key；`prompts` 是内容）。
+- 回滚：按 key 可复用旧产物；`latest decision` 按 created_at，回滚配置后需清理/恢复新版本批，否则"最新"仍指向新版本；旧文件不自动删。
+- 数据根结构不变；若未来需要 shadow 根/新目录，先说明再动；补更多天数=追加数据+新 ts（需重读 LLM，先批预算）。
+
+## 8. 实验登记与纪律
+
+- 每个实验：ID（如 P0-1/P1-0b/P0-5-grid）、假设、口径、脚本、报告、结果、是否采纳/下一步；写入 `docs/notes/` + `docs/architecture.md`。
+- 一次只改一层；先只读/0 LLM；LLM 预算先批；阈值先写后看；不因 test 反复调门禁；不删旧产物；旧报告不得 apply（apply guard 已挡 audit_version 不符）。
+- 本轮（2026-12-16）完成：P0-4 审计 v2、P0-5 评估层 v2、v2 复核/定向网格、框架文档、UI/LLM 证据 v2 字段；未改 config 值/read/decision；未跑 LLM；未 dry-run/live。

@@ -148,7 +148,13 @@
 - [ ] **P4-4 仲裁规则**（当前 0 重叠 → 暂不做；出现 ≥2 单/ts 后再离线对比）。
 - [ ] **P4-5 审计口径增强**（funding、真实成交/滑点模型、部分成交/排队；改代码需 bump `AUDIT_VERSION`）。
 
-- [ ] **P0-5 评估层 v2（用户已批准；下一步实施）**：selection/evolution 层按 live 单仓位过滤重叠订单（all vs accepted 并列，fitness 用 accepted）；报告 70/30 + 3 折；ACCEPTED 门禁（net R、fills、fold、breakeven fee、fragile）；报告/预览/LLM evidence/UI 字段；tests/docs。
+- [x] **P0-5 评估层 v2**（已完成 2026-12-16；0 LLM）：
+  - `src/pipeline/eval_v2.py`：单仓位 accepted 过滤（live 状态机近似）；成本明细（net/gross/fee_R/avg risk%/breakeven fee/回撤/连亏）；70/30 + 3 折；门禁 + fragile；**最终门禁**：test net > baseline+1R **且 test>0**、**≥2/3 折 net>0**、accepted 总 net>0 且 train net>0、accepted closed 总≥15/test≥5、breakeven fee≥0.0008/边、train/test 不同时反向。
+  - `patch.py`：baseline/candidate 接入 v2（train accepted fitness；完整 range accepted/folds/test）；报告新增 `baseline.accepted/folds`、`chosen_eval`、`folds`、`gates`、`gate_thresholds`、`fragile_reasons`、`test_result_accepted`、`selection.accepted_*`；apply guard 拒绝旧口径报告（`filter.audit_version != AUDIT_VERSION`）。
+  - `query.selection_health` + `/api/patches` 预览：新增 accepted/skipped overlap/folds/cost_model/gate_thresholds；Run 页显示 v2 口径块（accepted net/test/folds/fragile/gates）与 selection 的 v2 行；LLM prompt 加成本/门禁/exit-风险方向约束。
+  - 新增 `tests/unit/test_eval_v2.py`（5 条）+ 更新测试；**334 tests passed**。
+  - **v2 复核**（[notes/validation-p0-5-v2-review.md](notes/validation-p0-5-v2-review.md)）：当前配置 BTC accepted −22.19R（all −48.94），test −2.12，folds [−11.01,−8.67,−2.51]；XAUT accepted −11.04R（all −19.00），test −3.26，folds [−0.50,−5.60,−4.94] → 均不过门禁。BTC 候选 `loose_exit` accepted −0.83/test +1.20/folds [−4.67,+3.90,−0.06]（旧门禁可过，新门禁不过）；`r2.0x_loose_exit` accepted +1.39/test −1.59 → 不过；XAUT 候选 fills 3–13/test 0–2 → 全部不过。
+  - **定向网格**（[notes/validation-p0-5-grid.md](notes/validation-p0-5-grid.md)，BTC 11 组合 × LLM/rule read，探索性）：**无组合过最终门禁**；最接近：LLM `r1.75_loose2_nopartial` accepted +4.51/test +0.43/folds [−1.54,+6.77,−0.72]（仅 folds 1/3 不过）；rule `r2.0_loose2` accepted +1.99/test +0.49/folds [−0.25,+1.75,+0.49]（仅 fills 13<15 不过）。→ **kill gate：28 天样本下暂停参数进化；下一步需用户决定：补 60–90 天数据（LLM 预算）或转策略/特征/周期/数据**（详见 `docs/evolution-system.md`）。
 
 ## 4. 上线门禁（Pre-registered；建议草案，P2 后可按结果收紧）
 

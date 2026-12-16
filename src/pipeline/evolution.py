@@ -672,6 +672,11 @@ def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
     parts.append("")
 
     parts += ["# 证据（train-only）", format_evidence(ev)]
+    parts += ["# v2 评估口径与约束（请据此提假设；仍只输出 JSON）",
+              "- 成本：taker 0.001/边 + SL buffer（不做合约无 funding）；净 R 已含成本；毛 R ≈ 净 R + fee；",
+              "- 评估：live 单仓位 accepted（pending/open 时忽略新决策）；70/30 + 3 折；",
+              "- 验收门禁（全部满足才 accepted）：accepted 总 net>0、train net>0、test net > 基线+1R、test>0 或 ≥2/3 折正、accepted fills 总≥15/test≥5、盈亏平衡费率≥0.0008/边；",
+              "- 当前实证：费用占 0.37–0.77R/笔、BE/trailing 过紧被扫是主要亏损源；请优先提 exit（breakeven_r/trail_start_r/trail_distance_r）与风险宽度/换手（structural_buffer_atr/min_sl_atr/min_rr）假设，避免只微调 min_rr；`partial_tp` 暂不在白名单。"]
     parts += ["# 当前人工网格（供参考；是否纳入本次评估见下方）",
               f"- 策略网格: {json.dumps(manual_grid or {}, ensure_ascii=False)}",
               f"- exit 网格: {json.dumps(manual_exit_grid or {}, ensure_ascii=False)}",

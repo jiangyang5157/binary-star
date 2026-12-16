@@ -32,6 +32,7 @@ from src.pipeline import evolution
 from src.pipeline.arbitrate import arbitrate
 from src.pipeline.data import RawMarketData, load_system_config
 from src.pipeline.distill import load_distill_config
+from src.pipeline import eval_v2
 from src.pipeline.config_patch import patch_config_value as _patch_config_value
 from src.pipeline.symbol_config import load_symbol_config
 from src.pipeline.symbol_exit_patch import patch_symbol_exit
@@ -277,6 +278,11 @@ def apply_patch_report(symbol: str, run_id: str, cfg: Optional[dict] = None, *,
     if rep.get("applied"):
         raise ValueError("该报告已写回配置")
     sel = rep.get("selection") or {}
+    rec_audit_ver = (sel.get("filter") or {}).get("audit_version")
+    if rec_audit_ver != keys.AUDIT_VERSION:
+        raise ValueError(
+            f"报告为旧评估口径（audit_version={rec_audit_ver!r}，当前={keys.AUDIT_VERSION!r}），"
+            "请按新口径重新运行进化后再应用")
     rec_strat = (sel.get("versions") or {}).get("strategies") or {}
     rec_exit = (sel.get("filter") or {}).get("exit_policy_hash") or (rep.get("baseline") or {}).get("exit_policy_hash")
     strategy_name = rep.get("strategy") or "vp_trend"
@@ -426,10 +432,19 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                                exit_policy=pol, sl_slippage_buffer=sl_buffer)
             results.append({"ts": ts, "order": order_dict(chosen_a.order), "result": r.__dict__})
         summary = _summary(results)
+        # v2：单仓位 accepted 指标（all 保留在旧 keys；accepted 供 fitness/门禁）
+        ev = eval_v2.evaluate(results, sorted(ts_list), fill_window, micro_ms, fee_rate,
+                              train_ratio=train_ratio)
+        summary["accepted"] = ev["accepted"]
+        summary["overlap_skipped"] = ev["skipped_overlap"]
         return (summary, results) if collect else summary
 
     base_train, base_train_rows = _eval(train_ts, {}, {}, baseline=True, collect=True)
     base_test = _eval(test_ts, {}, {}, baseline=True)
+    usable_ts_all = [int(d["ts"]) for d in usable]
+    _, base_rows_all = _eval(usable_ts_all, {}, {}, baseline=True, collect=True)
+    base_eval = eval_v2.evaluate(base_rows_all, usable_ts_all, fill_window, micro_ms, fee_rate,
+                                 train_ratio=train_ratio)
     base_rows = [{"decision": ctxs[r["ts"]]["decision"], "order": r["order"], "result": r["result"],
                   "read": ctxs[r["ts"]]["ctx"]["read"], "pack": ctxs[r["ts"]]["ctx"]["pack"]}
                  for r in base_train_rows]
@@ -530,8 +545,11 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
     candidates: List[dict] = []
     for cdef in uniq:
         tr = _eval(train_ts, cdef["strategy"], cdef["exit"])
+        tr_acc = tr.get("accepted") or tr
         item = {"source": cdef["source"], "strategy": cdef["strategy"], "exit": cdef["exit"],
-                "train": tr, "fitness": _fitness(tr, min_fills)}
+                "train": tr, "train_accepted": tr_acc,
+                "overlap_skipped": tr.get("overlap_skipped", 0),
+                "fitness": _fitness(tr_acc, min_fills)}
         if cdef.get("rationale"):
             item["rationale"] = cdef["rationale"]
         candidates.append(item)
@@ -545,18 +563,30 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
     no_proposal = mode == "llm" and not candidates
     chosen = None if no_proposal else (candidates[0] if candidates else None)
     test_res = _eval(test_ts, chosen["strategy"], chosen["exit"]) if chosen is not None else None
-    accepted = bool(chosen is not None and test_res is not None
-                    and _fitness(test_res, min_fills_test) > _fitness(base_test, min_fills_test) + margin)
+    chosen_eval = None
+    gate = None
+    fragile_reasons: List[str] = []
+    if chosen is not None:
+        _, chosen_rows_all = _eval(usable_ts_all, chosen["strategy"], chosen["exit"], collect=True)
+        chosen_eval = eval_v2.evaluate(chosen_rows_all, usable_ts_all, fill_window, micro_ms, fee_rate,
+                                       train_ratio=train_ratio)
+        gate = eval_v2.gate_check(chosen_eval, base_eval, margin=margin,
+                                  min_fills=min_fills, min_fills_test=min_fills_test)
+        fragile_reasons = eval_v2.fragile_reasons(chosen_eval, base_eval)
+    accepted = bool(chosen is not None and gate is not None and gate["accepted"])
     if no_proposal:
         detail = "；".join(r.get("detail") or "" for r in ((proposal or {}).get("rejected") or []))[:400]
         reason = "no valid candidates: " + (detail or "LLM 未给出可评估的候选（可能认为样本不足/不建议调参）")
     elif accepted:
-        reason = "accepted: best train candidate also beats baseline on the held-out split"
+        reason = "accepted: v2 gates passed (cost net R, single-position accepted, folds/fills/breakeven)"
+    elif chosen is not None and gate is not None:
+        failed = [k for k, v in gate["checks"].items() if not v]
+        reason = "rejected: v2 gates failed: " + ", ".join(failed)
     else:
-        reason = "rejected: best train candidate does not beat baseline out-of-sample (likely overfit)"
-    fragile = bool(test_res is not None and (
+        reason = "rejected: no valid candidate"
+    fragile = bool((test_res is not None and (
         (test_res.get("fills") or 0) < FRAGILE_TEST_FILLS
-        or (base_train.get("fills") or 0) < FRAGILE_TRAIN_FILLS))
+        or (base_train.get("fills") or 0) < FRAGILE_TRAIN_FILLS)) or fragile_reasons)
 
     range_obj = _range_dict(ts_from, ts_to)
     exit_hash = keys.exit_policy_hash(symbol)
@@ -593,16 +623,30 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
             "range": range_obj,
             "min_fills": min_fills, "min_fills_test": min_fills_test, "margin": margin,
             "exit_policy_hash": exit_hash,
+            # v2：baseline 单仓位 accepted（用于快速预览/对照）
+            "accepted_orders": base_eval["accepted"]["orders"],
+            "accepted_closed": base_eval["accepted"]["closed"],
+            "accepted_net_r": base_eval["accepted"]["total_r"],
+            "accepted_breakeven_fee": base_eval["accepted"]["breakeven_fee"],
+            "skipped_overlap": base_eval["skipped_overlap"],
         },
         "thresholds": {"min_fills": min_fills, "min_fills_test": min_fills_test,
                        "margin": margin, "train_ratio": train_ratio},
+        "gate_thresholds": (gate["thresholds"] if gate else dict(eval_v2.GATE_DEFAULTS)),
         "split": {"train": len(train_ts), "test": len(test_ts)},
-        "baseline": {"train": base_train, "test": base_test, "exit_policy_hash": exit_hash},
+        "baseline": {"train": base_train, "test": base_test, "exit_policy_hash": exit_hash,
+                     "accepted": base_eval["accepted"], "folds": base_eval["folds"],
+                     "skipped_overlap": base_eval["skipped_overlap"]},
         "candidates": [_ser(c) for c in candidates],
         "candidate_count": len(candidates),
         "chosen": ({"strategy": chosen["strategy"], "exit": chosen["exit"]} if chosen else None),
         "chosen_source": (chosen["source"] if chosen else None),
         "test_result": test_res,
+        "test_result_accepted": (chosen_eval["split"]["test"] if chosen_eval else None),
+        "chosen_eval": chosen_eval,
+        "folds": (chosen_eval["folds"] if chosen_eval else None),
+        "gates": gate,
+        "fragile_reasons": fragile_reasons,
         "accepted": accepted,
         "fragile": fragile,
         "reason": reason,

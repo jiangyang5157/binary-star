@@ -1,5 +1,7 @@
 # 进化（Evolution）设计 · v1
 
+> 2026-12-16：**v2 评估口径与门禁已上线**（成本 fee 0.001/边 + SL buffer、单仓位 accepted、3 折、成本后 net R 门禁、fragile、apply guard；`eval_v2.py`）。v1 的 acceptance 规则（仅 test total_r > baseline + margin）已被 v2 取代；框架/校准见 [evolution-system.md](evolution-system.md) 与 [evolution-v2-proposal.md](evolution-v2-proposal.md)。
+
 > 状态：final（2026-12-15）· 实现：`src/stages/patch.py` + `src/pipeline/evolution.py` + `src/pipeline/symbol_exit_patch.py`；
 > 面板：Run 页 Evolution 区（`src/dashboard/static/run.js`、`templates/run.html`）。
 > 相关：`backtest-sop.md`（操作步骤）、`data-sop.md`（产物布局）、`operations.md`（页面说明）。

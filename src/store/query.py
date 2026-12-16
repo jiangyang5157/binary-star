@@ -373,6 +373,30 @@ def selection_health(symbol: str, cfg: Optional[dict] = None,
     orders = [r for r in usable if r.get("chosen")]
     resolved = [r for r in orders if r.get("audit")]
     closed = [r for r in resolved if r.get("pnl_r") is not None]
+    # v2：单仓位 accepted + 多折 + 成本明细（与 patch 评估同函数；失败不阻塞预览）
+    try:
+        from src.execution.exit_policy import audit_cost_params, pending_fill_window
+        from src.pipeline import eval_v2
+        from src.stages import common as _stage_common
+
+        _fee, _buf = audit_cost_params(sym)
+        _ev = eval_v2.evaluate(
+            [{"ts": int(r["ts"]), "order": (r.get("chosen") or {}).get("order"), "result": r.get("result")}
+             for r in usable],
+            [int(r["ts"]) for r in usable],
+            pending_fill_window(cfg), _stage_common.micro_ms_of(cfg), _fee,
+        )
+        _v2 = {
+            "overlap_skipped": _ev["skipped_overlap"],
+            "accepted": _ev["accepted"],
+            "accepted_folds": _ev["folds"],
+            "accepted_split": _ev["split"],
+            "cost_model": {"taker_fee_rate": _fee, "fee_per_side": True,
+                           "sl_slippage_buffer": _buf, "funding": 0.0},
+            "gate_thresholds": eval_v2.GATE_DEFAULTS,
+        }
+    except Exception:  # noqa: BLE001 - 预览降级（旧数据/字段缺失）
+        _v2 = {}
     return {
         "total": len(all_rows),
         "range_decisions": len(rows),
@@ -390,6 +414,7 @@ def selection_health(symbol: str, cfg: Optional[dict] = None,
         "versions": {"strategies": cur["strategies"], "read": cur["read"],
                      "distill_version": cur["distill_version"],
                      "decision_version": cur["decision_version"]},
+        **_v2,
     }
 
 
