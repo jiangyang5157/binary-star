@@ -6,6 +6,11 @@ computed in Python. (Evolution optionally asks the LLM for parameter-grid
 hypotheses — "diagnose train evidence + propose a grid" — but acceptance is always
 a deterministic train/test backtest; the LLM never picks trades or writes config.)
 
+> **当前状态（2026-12-17）**：**方向交易暂停、LLM 支出暂停**。证据见 [长期记忆/决策台账](docs/notes/long-term-memory.md)：
+> 方向（LLM/rule/动量/反转/简单 VP）无稳健预测力；`1h_4h` 高周期仍无成本后正期望；`vp_range` 有 OHLC 确认 bug 且几乎不交易；
+> **LLM-as-strategy v1**（LLM 直接输出 action/订单 + 确定性 validator）pilot 净 −24.98R、no_fill 70%、方向低于 base（[报告](docs/notes/exp-llm-strategy-pilot.md)），**不采用、不改架构**。
+> 系统保留为数据 + 特征 + 审计 + 评估 + 研究平台；无实盘、无运行中的 server/loop。重启条件与可选方向见长期记忆 §5。
+
 ## Flow
 
 ```mermaid
@@ -56,6 +61,7 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - [`docs/evolution-design.md`](docs/evolution-design.md) — evolution v1 design (grid search + LLM proposal, train-only evidence, selection/version rules, report-first write-back)
 - [`docs/validation-plan.md`](docs/validation-plan.md) — **验证/校准计划（待开工）**: cost/audit calibration, walk-forward & loss attribution (读错方向 vs 止损被扫), feature/rule baseline, read stability, dry-run → tiny live gates
 - [`docs/evolution-v2-proposal.md`](docs/evolution-v2-proposal.md) — **进化 v2 提案（待拍板）**: 基于 P0-1/2/3 + P1-0 预研：成本/单仓位/多折口径、门禁、exit/风险宽度搜索、read 取舍、kill gate
+- [`docs/notes/long-term-memory.md`](docs/notes/long-term-memory.md) — **长期记忆/决策台账（先读）**: 当前暂停状态、完整证据链、已建资产、重启条件与可选方向、资产位置/重建命令
 - [`docs/evolution-system.md`](docs/evolution-system.md) — **可持续进化与可信度框架 v2**: 分层覆盖矩阵、v2 口径/门禁、每轮流程、无遗漏检查日历、分层实验协议、路线图与当前状态
 - [`docs/notes/design-timeframe-profiles.md`](docs/notes/design-timeframe-profiles.md) — **周期无关架构设计（调查+方案）**: Timeframe Profiles、自动算/配置/不变分类、key/审计/数据根缺口与迁移路线
 - [`docs/validation-plan.md`](docs/validation-plan.md) · [`docs/notes/`](docs/notes/) — 验证/校准清单与 P0/P1 报告；数据扩展（含 Binance Vision 归档回填可行性）见 `docs/notes/plan-data-*.md`

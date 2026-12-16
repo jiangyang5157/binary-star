@@ -1,0 +1,90 @@
+# 长期记忆 / 决策台账（Long-Term Memory）
+
+> 最后更新：2026-12-17 02:00 NZ（UTC+13）· 最新代码提交见 `git log -1`。
+> 用途：新会话/未来研究直接从这一页恢复上下文；**先读本页，再看具体报告**。只在决定变更时更新。
+
+## 1. 当前状态（一句话）
+
+**方向交易暂停；不再投入 LLM/参数/exit/prompt 调优；系统保留为数据 + 特征 + 审计 + 评估 + 研究框架。** 主数据根 `backtest/` 仍为 29.4 天（BTC/XAUT 各 1409 最新 decisions；read 1416/1418；audit v3 222/40；`up_to_date=True`）；无实盘、无运行中的 server/loop、无后台任务；测试 **340 passed**；`/tmp` 下的实验 shadow 可重建（见 §6）。
+
+## 2. 为什么停（证据链，按时间）
+
+| 阶段 | 结论/关键数字 |
+|---|---|
+| 成本口径 (P0-1) | 审计口径 fee **0.001/边** + SL buffer；BTC audit all −48.94R（accepted −22.19）；XAUT all −19.00R（accepted −11.04）；毛 edge 极薄、fee 占 **0.37–0.77R/笔** |
+| 归因 (P0-2) | read.macro 方向 ≈50%；moved SL 多、BE/trail 过早；live 单仓位会跳过约一半订单 |
+| 规则基线 (P0-3) | rule-read（EMA9/50 + regime + micro EMA9/21/RSI）不差于/优于 LLM read；LLM read 无稳定方向增量 |
+| 28d 近门禁候选 (P0-5) | 周窗/6 折/bootstrap 不稳健；kill gate 确认 |
+| 60d shadow (rule-read, BTC) | 无候选过门禁；28d 近门禁是近期 regime 段；E0 **gross +0.053R/笔 vs fee 0.591R/笔**；E1/E2 目标/入场/风险/周期均无改善；E3 OI≈0、LS/funding 弱 |
+| `1h_4h` 180d（micro=1h/macro=4h，regime 按 legacy 占比校准，rule-read 0 LLM） | accepted 24 closed、net **−7.10R**、gross +0.110R/笔、fee +0.406R/笔、test −2.31、folds/周窗全负、bootstrap P=0.031、门禁 FAIL；高周期改善成本比例但毛 edge 仍 < fee |
+| 策略+蒸馏审计 | `vp_range` **OHLC 确认 bug**（feature last 无 OHLC→恒真）且几乎不交易（BTC 3/222、XAUT 1/40、1h_4h 12/64）；订单 95–99% 来自 vp_trend；read.micro=HOLD 48–75%；no_fill 43–53%；MFE≥1R 仅 ~30%、≥2R≈0；partial 2R/BE 1R 几乎不触发；`target_source=macro` 实取最近 macro 位；KDJ/BB/KC/CVD/vol/OI/LS/funding 未用于策略/rule；CVD 阈值从不触发；edge 依赖少数离群单 |
+| Read/方向审计 | BTC 29.4d（−43.6%）LLM macro 方向：1–8h 50.5–51.2%（≈50%）、24/48/72h 47.3/39.4/45.0%（低于 base：24h base 下跌 58.6%）；TREND_UP 24h 仅 **4.8%** 上涨（n=84，均值 −2.97%）；TREND_DOWN 24h 53.2% 不如 always-short 58.6%；rule 同样（48h 36.3%）；XAUT 无优势。归因：LLM 标签=近期动量外推（TREND_UP 前 24h +4.46%）；prompt 无 horizon/概率/失效条件；输入仅 1h/15m+摘要 |
+| 方向基线对比 | 跨 29d/60d/180d 比较 always/动量/反转/EMA/VP 状态：**无稳健方向源**；29d/60d 正 signed net 多为偏空 beta；180d 仅 rev 24h 准确率 +2.0~2.5pp 但扣费后仍负；26 周无源同时周均 net>0 且 >50% 周正；XAUT VP breakout 聚合强但集中 1 周 |
+| A：VP read（0 LLM） | 4 种 VP read（breakout/strict/poc_trend/poc_strict）在 29d/60d/180d 全部 FAIL、方向 46–53% 无优势；`vp_breakout_strict` 29d −1.77R（9 closed）、60d −16.28R（仍负），180d 全部比 rule 基线 −7.10 更差 |
+| C：XAUT 180d VP breakout OOS | 29d 原线索聚合 24h 68.2%/net +0.65% 但周均 −1.22%、仅 50% 周正；**OOS 前段（3744 ts）24h 准确率 43.8–48.3% < base 52.9%**、net −0.19~−0.30%、周均全负；全段/BTC 对照同样失败 → 线索被 OOS 证伪 |
+| LLM-as-strategy 薄 pilot | master + strategy brief + 完整文本快照 → action/order → validator → simulate/eval；BTC 180d `1h_4h` every=2（8h 网格 545 ts）；HOLD 仅 17%、validator 0 拒绝、no_fill **70%**；accepted 397 orders/117 closed、**net −24.98R**（gross +1.44 / fee +26.42）、test −9.32、折/周窗全负、bootstrap P=0.006、门禁 FAIL；方向 4h 46.3%/24h 47.9%（低于 base）；比 rule 基线更差。token in 1.947M/out 1.995M；**v1 不成立**，不改架构/不继续调 prompt |
+
+**结论**：在这批数据/当前成本（Spot Margin taker 0.1%/边、小止损）和当前模型/输入下，**方向不可预测**；固定策略、规则/EMA、简单 VP、LLM 直出 action 都没有可覆盖成本的稳健 edge。继续加指标/调参/调 prompt/换简单方向源 = 过拟合噪声。
+
+## 3. 已建资产（保留，不再扩展方向）
+
+- **时间框架架构**：所有 profile 显式（`config/timeframes/15m_1h/` 生产 + `1h_4h/`；`config/distill.yaml` 已删；根配置只剩 system/execution/visual + strategies/symbols/prompts）；`config/system.yaml data.profile`；`python3 -m src.pipeline.profile list|show|validate|use|init`；`15m_1h key_era=legacy` 保持旧键/哈希/audit 完全兼容；新 profile `key_era=profile`（profile_hash/scheme_hash；manifest 绑定 scheme_hash，重校准 distill 不需新根）。
+- **数据/归档**：`scripts/backfill_archive.py`（`--profile --fresh --from/--to/--total-days --apply`；monthly klines + daily metrics + monthly funding；warmup 按 profile）；BTC 180d / XAUT 180d 均由归档构建（在 `/tmp`，见 §6）。
+- **读数/评估/审计**：audit v3（fee 0.001/边 + SL buffer + fill_window/profile hash；旧 v1/v2 保留）；eval_v2（单仓位 accepted、成本、3/6 折、周窗、bootstrap、门禁、fragile）；`rule_momentum` 0-LLM read；`scripts/eval_profile_run.py`；`scripts/system_healthcheck.py`（已更新暂停结论）；`tests/unit/test_timeframe_profile.py`。
+- **研究脚本/报告**：`scripts/direction_baselines.py`、`vp_read_experiment.py`、`xaut_vp_oos.py`、`calibrate_profile.py`、`llm_strategy_pilot.py`、`eval_llm_strategy_pilot.py`；报告见 `docs/notes/`（`direction-baselines`、`read-direction-audit`、`strategy-distill-audit`、`exp-*`、`validation-*`、`design-*`）。
+- **LLM-as-strategy 设计/证据（未采用）**：`config/prompts/strategy_master.md` + `strategy_vp_structure.md`（实验 prompt，hash `238c27c561d0`）；设计见 [design-llm-strategy-and-evolution.md](design-llm-strategy-and-evolution.md)（含进化 patch 重设计：master 冻结、brief 人写短版本、patch 仅结构化旋钮/预注册变体选择，禁止 prompt free-text append）；pilot 原始结果归档 `docs/notes/evidence/llm-strategy-pilot-results.jsonl.gz`（545 条，含 raw/usage/validator/模拟）+ summary。
+- **数据/评估报告**：主根旧产物未动；旧 v2 patch 报告 4 条不可 apply；v3 报告 0 条（未再进化）。
+
+## 4. 不要再做（已证伪/已决定暂停）
+
+- 不再在 30m/15m/1h 上做参数/exit/风险/入场网格或进化；不再调 `vp_trend`/`vp_range` 参数（`vp_range` OHLC bug 若要修，是未来策略重构的一部分，不是当前方向）。
+- 不再做 read 的 LLM/rule/EMA/动量/反转/简单 VP 状态方向搜索；不再花 LLM 预算读盘或做 LLM-as-strategy prompt 迭代（v1 失败 + prompt 过拟合风险）。
+- 不按 XAUT 29d VP breakout 线索做策略（OOS 已证伪）。
+- 不实盘；不 apply 旧报告；不改主根数据/旧产物；不引入新指标堆叠（CVD/KDJ/BB/KC/OI/LS/funding 目前未证明增量；CVD 阈值从未触发）。
+- 若重启 LLM-strategy：必须新假设（如强制 HOLD 纪律/action-only/更强 validator/不同任务）、预注册 prompt、预算上限、OOS；沿用设计稿的 patch 治理，不得自由追加 prompt 规则。
+
+## 5. 还能怎么做（如果未来想重启研究）
+
+**0-LLM、先立假设**：
+1. **非方向性目标**：不再预测涨跌，改预测/利用 **波动/区间/风险状态**（OI/LS/funding/CVD/VP 状态 → 未来 realized range/vol），用于风险/仓位/exit 或波动策略；先做 0-LLM 相关/条件收益检验，严格 OOS。
+2. **相对价值/配对**：BTC vs XAUT 价差/比值（同属 Spot Margin，可多空；成本 4×0.1% 往返，需大波动）；先 0-LLM 检验协整/均值回归，再考虑成本。
+3. **新数据源**：订单簿/大额成交/清算流/资金费率基差/链上/ETF/新闻等（当前系统没有）；先验证数据可得性与增量，再谈策略。
+4. **更长周期/更宽风险（4h/1d）**：只有在新信号假设下才做；需 BTC 700–1000d 归档（1d warmup 大）；XAUT 仅 ~8.5 个月历史，1d 不现实。
+5. **成本结构**：maker/limit-only 费率、更大风险（fee_R↓）、更少换手；需先有毛 edge；不要用 exit/风险调参去掩盖无 edge。
+6. **离线 LLM**：仅用于复盘/解释/假设生成/研究，不做逐 bar 交易决策；成本可控、不参与 key/decision。
+**框架层面**：继续保留数据前向采集（history 采集器，0 LLM）可选；保留 profile/eval/audit/healthcheck 作为研究底座；把本页作为入口。
+
+## 6. 资产位置 / 重建（`/tmp` 是临时的，可能被清）
+
+| 资产 | 位置 | 重建/说明 |
+|---|---|---|
+| 主数据根（29.4d 生产/旧产物） | `backtest/` | 不动；BTC/XAUT；audit v3 |
+| 60d BTC shadow（rule-read） | `/tmp/bs_shadow`（~31MB） | 从主根复制 BTCUSDT + `backfill_archive --symbols BTCUSDT --total-days 60 --apply` + feature；旧流程 |
+| 180d BTC `1h_4h` shadow | `/tmp/bs_1h_4h_legacy`（~28MB） | `BINARY_STAR_DATA_ROOT=/tmp/bs_1h_4h` + `backfill_archive.py --profile 1h_4h --fresh --symbols BTCUSDT --total-days 180 --to 2026-12-10T08:00:00+00:00 --apply` + `feature --all` + 校准（`calibrate_profile.py`）；报告 `exp-1h_4h-*` |
+| XAUT 180d 1h/4h raw | `/tmp/bs_xaut_1h_4h`（~2MB） | 同上 `--symbols XAUTUSDT`；`scripts/xaut_vp_oos.py` 用其 1h |
+| Pilot 结果 | `docs/notes/evidence/llm-strategy-pilot-results.jsonl.gz` | 归档；原 `/tmp/llm_strategy_pilot/` 可删 |
+| 归档缓存 | `/tmp/bn_archive` | 可删；重跑自动下载 |
+
+常用命令：
+```
+python3 -m src.pipeline.profile list|show|validate|use|init
+BINARY_STAR_DATA_ROOT=backtest python3 scripts/system_healthcheck.py
+python3 -m pytest tests/ -q
+# 重新生成 1h_4h 180d shadow（示例）：
+export BINARY_STAR_PROFILE=1h_4h BINARY_STAR_DATA_ROOT=/tmp/bs_1h_4h
+python3 scripts/backfill_archive.py --profile 1h_4h --fresh --symbols BTCUSDT --total-days 180 --to 2026-12-10T08:00:00+00:00 --apply
+python3 -m src.stages.feature BTC --all
+```
+（注意：校准后的 `config/timeframes/1h_4h/distill.yaml` 已含阈值；build 前若用旧阈值需重校准；`eval_profile_run.py` 默认 `--profile 1h_4h --data-root /tmp/bs_1h_4h`。）
+
+## 7. 关键限制/注意事项
+
+- 样本：主根 LLM read 仅 29.4d（单崩盘 regime，BTC −43.6%）；60d shadow 也深度下跌（base 24h 下跌 59.6%）；180d `1h_4h` 为 rule-read（无 LLM）；XAUT 期货自 2026-04-01 才有数据（~8.5 个月）。
+- 方向基线里 signed net 在下跌市会被空头 beta 夸大；必须看 accuracy vs base、扣费后 net、按周稳定性。
+- LLM pilot：单 prompt 版本、单品种/时段、文本快照（无图）、every=2（8h 网格 545 ts）非全 4h、temp 0.2 非确定性（raw 已存可 replay）；validator 0 拒绝说明约束宽松/模型遵守，不代表信号好；no_fill 70% 说明限价选择差。
+- 历史报告/旧 audit：v1/v2 与旧口径报告保留但不用于当前评估；v2 报告不可 apply；`15m_1h` 键/哈希兼容，`1h_4h` 及未来 profile 用新 key 体系。
+- 本次 tidy 后 `scripts/system_healthcheck.py` 已把“暂停方向交易/LLM”写入结论；README/本页为当前入口。
+
+## 8. 给未来自己的最短提示
+
+> 先读本页 + `docs/evolution-system.md`。除非有**新假设 + 新数据/新市场**，否则不要把“方向/LLM 策略”重新打开；不要再调 30m/4h 参数、不要花 LLM 猜方向、不要实盘。若重启：先写假设与 OOS 方案，再做 0-LLM 基线，最后才批预算；进化 patch 只用有界结构化旋钮/预注册变体，禁止 prompt 自由膨胀。

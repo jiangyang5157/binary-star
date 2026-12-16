@@ -130,7 +130,8 @@ def render_md(res: dict, data_root: str, out_path) -> str:
     else:
         L.append("**PASS**：数据/审计/成本模型/当前配置就绪度无告警。")
     L.append("")
-    L.append("**建议**：当前 28 天样本下若无可过 v2 门禁的配置，按 kill gate 暂停参数进化；下一步需用户决定补 60–90 天数据（LLM 预算）或转策略/特征/周期/数据；不要实盘。")
+    L.append("**方向/策略状态（2026-12-17 审计结论）**：方向不可预测（LLM/rule/动量/反转/简单 VP 均无稳健 edge；read 1–8h≈50%、24–48h 低于 base；VP read/ XAUT VP breakout OOS 失败；LLM-as-strategy v1 净 −24.98R、no_fill 70%）→ **暂停方向交易、参数/exit/进化调参、LLM 支出**；不要实盘。")
+    L.append("**建议**：保留数据/特征/审计/评估框架与历史产物；若重启研究，需新假设（非方向性波动/regime、相对价值、新数据源等）+ 预注册 + OOS + 预算上限。详见 docs/notes/long-term-memory.md 与 docs/evolution-system.md。")
     L.append("")
     md = "\n".join(L) + "\n"
     if out_path:

@@ -32,7 +32,6 @@ from src.execution.exit_policy import audit_cost_params, load_exit_policy  # noq
 from src.pipeline import profile  # noqa: E402
 from src.pipeline.data import load_system_config  # noqa: E402
 from src.pipeline.read import _build_client  # noqa: E402
-from src.stages import common  # noqa: E402
 from src.stages.simulate import simulate_order  # noqa: E402
 from src.store import keys  # noqa: E402
 from src.pipeline.data import Candle  # noqa: E402
@@ -123,7 +122,6 @@ def validate(dec: dict, snap: dict) -> Tuple[Optional[dict], Optional[str], dict
     action = str((dec or {}).get("action") or "").upper()
     price = float(snap["current_price"])
     fi_mic = (snap.get("micro") or {}).get("indicators") or {}
-    fi_mac = (snap.get("macro") or {}).get("indicators") or {}
     atr = float(fi_mic.get("atr") or 0.0)
     levels = _levels({k: {"structure": snap[k]["structure"]} for k in ("macro", "micro")})
     info = {"action": action, "price": price, "micro_atr": round(atr, 6)}
