@@ -71,10 +71,20 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
             ts = rows[-1]["ts"]
             latest_ts = ts if latest_ts is None else max(latest_ts, ts)
     latest_at = keys.iso_of(latest_ts) if latest_ts else None
+    from src.pipeline import profile as _profile
+    _prof = _profile.active_profile()
+    try:
+        _decide_min = _profile.decision_interval_minutes(symbols[0] if symbols else None)
+    except Exception:  # noqa: BLE001
+        _decide_min = 15.0
     return {
         "data_root": _storage_display_root(),
         "version": get_project_version(),
         "system_hash": system_version(),
+        "profile": {"id": _prof["id"] or "legacy", "legacy": _prof["legacy"],
+                    "micro": _prof["micro"], "macro": _prof["macro"],
+                    "decision_interval_minutes": _decide_min,
+                    "windows": _prof["windows"], "read_mode": _prof["read_mode"]},
         "commit": get_git_commit(),
         "supported_symbols": symbols,
         "strategies": strategies,
@@ -93,7 +103,7 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
         "pulse": {
             "at": latest_at,
             "age_seconds": _age_seconds(latest_at),
-            "interval_minutes": 15.0,
+            "interval_minutes": _decide_min,
         },
     }
 

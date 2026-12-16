@@ -215,8 +215,10 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
     micro_ms = common.micro_ms_of(cfg)
     macro_ms = interval_ms(macro_iv)
     from src.store.history import window_bars
+    from src.pipeline import profile as _profile
 
-    w_micro, w_macro = window_bars()
+    w_micro, w_macro = window_bars(cfg)
+    prof = _profile.active_profile(cfg)
     manifest_step = manifest.grid_step(symbol, cfg)
     step = int(step or manifest_step)
     if step < 1:
@@ -320,8 +322,10 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
         "window": {
             "from": keys.iso_of(from_ms) if from_ms is not None else None,
             "to": keys.iso_of(to), "days": None if (all_mode or (ts_from or "").strip()) else float(days or 1.0),
-            "all": all_mode, "step": step, "step_minutes": step * 15,
+            "all": all_mode, "step": step, "step_minutes": step * prof["micro_minutes"],
             "manifest_step": manifest_step,
+            "profile": prof["id"], "micro_interval": prof["micro"], "macro_interval": prof["macro"],
+            "decision_interval_minutes": prof["decision_interval_minutes"] if not prof["legacy"] else step * prof["micro_minutes"],
         },
         "grid": {
             "n": len(valid), "requested": requested, "skipped": skipped,
@@ -332,7 +336,8 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
             "start": keys.iso_of(int(micro_bars[0]["open_time"])) if micro_bars else None,
             "end": keys.iso_of(int(micro_bars[-1]["open_time"])) if micro_bars else None,
             "micro_bars": len(micro_bars), "macro_bars": len(macro_bars),
-            "covers": covers, "need_from": keys.iso_of(need_from), "warmup_days": 14,
+            "covers": covers, "need_from": keys.iso_of(need_from),
+            "warmup_days": round(max(prof["window_hours"]["micro"], prof["window_hours"]["macro"]) / 24.0, 2),
         },
         "fetch": {"from": keys.iso_of(need_from), "to": keys.iso_of(to)},
         "counts": {
@@ -518,6 +523,7 @@ def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
             "accepted_split": h.get("accepted_split"),
             "cost_model": h.get("cost_model"),
             "gate_thresholds": h.get("gate_thresholds"),
+            "profile": h.get("profile"),
         },
         "current_config": cur,
         "affected_symbols": cur["affected_symbols"],

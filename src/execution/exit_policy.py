@@ -58,6 +58,19 @@ def audit_cost_params(symbol: Optional[str] = None,
     return fee, buf
 
 
+def audit_params(symbol: Optional[str] = None) -> dict:
+    """审计/评估口径参数（全部进 audit key）：fee/边、SL buffer、pending/fill_window、profile。"""
+    from src.pipeline import profile as _profile
+
+    fee, buf = audit_cost_params(symbol)
+    prof = _profile.active_profile()
+    fill_window = pending_fill_window()
+    return {"taker_fee_rate": fee, "fee_per_side": True, "sl_slippage_buffer": buf,
+            "pending_timeout_minutes": float(prof["pending_timeout_minutes"]),
+            "fill_window": int(fill_window),
+            "profile": prof["id"], "profile_hash": prof["profile_hash"]}
+
+
 def pending_timeout_macro_bars(path: str = "config/execution.yaml") -> float:
     """execution.yaml 的 pending_timeout_macro_bars（限价单等成交窗口，单位=macro bar 数）。"""
     root = resolve_project_root()
@@ -68,9 +81,14 @@ def pending_timeout_macro_bars(path: str = "config/execution.yaml") -> float:
 
 def pending_timeout_minutes(sys_cfg: Optional[dict] = None,
                             path: str = "config/execution.yaml") -> float:
-    """pending timeout 换算成分钟：macro_bar 数 × macro 周期。"""
-    from src.pipeline.data import load_system_config
+    """pending timeout 分钟数：当前 profile 的 pending_timeout_minutes（legacy = macro bars × macro 周期）。"""
+    from src.pipeline import profile as _profile
+
+    if path == "config/execution.yaml":
+        return float(_profile.active_profile(sys_cfg)["pending_timeout_minutes"])
     from src.utils.datetime_utils import get_interval_minutes
+    from src.pipeline.data import load_system_config
+
     cfg = sys_cfg or load_system_config()
     tf = (cfg.get("data") or {}).get("timeframes") or {}
     macro_min = get_interval_minutes((tf.get("macro") or {}).get("interval", "1h"))

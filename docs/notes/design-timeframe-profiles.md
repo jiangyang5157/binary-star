@@ -128,3 +128,25 @@ read:
 2. 建议**先做 profile 架构（P1–P2，0 LLM、当前 legacy 完全兼容）**，再做 **`swing_1h_4h`（micro=1h/macro=4h）** 的归档+重校准+rule-read 实验；**不直接跳 4h/1d**。
 3. 周期迁移不会自动创造 edge；P4 仍以「毛 edge 能否覆盖成本」为唯一标准；不过则回到策略逻辑/数据源/停止。
 4. 不改当前 `backtest/`、当前 config 值、当前 read/decision/audit；新 profile 用新数据根 shadow 起步。
+
+## 4. 实施状态（2026-12-16）
+
+### 已完成：P1–P2（commit 见 git log；当前 legacy 完全兼容、0 LLM）
+- **P1 profile 解析**：`src/pipeline/profile.py`（legacy 默认 + `config/timeframes/<id>/{profile,distill}.yaml`）；
+  - 新 profile `swing_1h_4h` 骨架（micro=1h / macro=4h / 决策 4h；windows micro 240h→240 bars、macro 840h→210 bars，满足 EMA200 warmup；pending 240min→fill_window 4；derived OI 4h/LS 1h/funding 8h；vp_range quality 480min→8 bars；**distill/regime 阈值待 P4 按 4h/1h 重校准**）。
+  - `windows` 用「时长→bars」并校验 ≥ 指标 warmup；`decision_interval_minutes → grid_step`；`pending_timeout_minutes → fill_window`；`derived_lookbacks` 时长→行数；`strategy_overrides`（`quality_lookback_minutes→bars`）。
+  - `load_system_config` 对非 legacy profile 覆盖 intervals/limits/grid_step；`load_distill_config`/`window_bars`/`window_at`/`pending_*`/`strategy config` 全部走 profile。
+- **P2 keys / manifest / audit / live 对齐**：
+  - `distill_version`：legacy = 旧公式不变；新 profile = effective distill + profile_hash。
+  - `read_key`：legacy 不变；新 profile 追加 profile_hash；`prompt_hash` 支持 profile prompt；read 产物记录 `profile/profile_hash`；stale 检查含 profile。
+  - `strategy_hash`/`load_strategy_config`：包含 profile 生效覆盖（legacy 无覆盖 → 不变）。
+  - `audit_params_hash`：新增 `pending_timeout_minutes`、`fill_window`、`profile`、`profile_hash`；`AUDIT_VERSION` **2→3**；主根 audit 已重算 v3（BTC 222 / XAUT 40，0 LLM；总额与 v2 一致：all −48.94/−19.00；旧 v1/v2 保留）；旧 v2 patch 报告现在被 apply guard 拒绝（当前 0 条 v3 报告）。
+  - `manifest`：新 profile 写 `profile/profile_hash/decision_interval_minutes` + `default_grid_step=grid_step`；`verify_manifest` 拒绝跨 profile / 跨 grid / legacy↔profile 混用 → 必须独立数据根。
+  - **live/gate/pulse 决策间隔**：`live_runner`/`start_runners` 默认由 profile/manifest 推导（legacy = manifest step×micro = 30m；新 profile = decision_interval）；`health.pulse.interval_minutes` 同步；修复此前 live 默认 15m vs backtest 30m 的不一致。
+  - `/api/health` 增加 `profile`（id/legacy/micro/macro/decision_interval/windows/read_mode）；backtest plan 增加 profile/intervals/decision interval、`step_minutes`/`warmup_days` 由 profile 推导；Run 页 raw 说明用 plan intervals。
+  - 测试：`tests/unit/test_timeframe_profile.py`（legacy 快照 hash 不变、swing 解析/时长→bars、key/read profile、manifest 隔离/拒绝、错误校验）；全量 334+ 测试。
+- **未做 / 后续**：
+  - **P3**：`backfill_archive.py` 扩展（4h/1d klines、任意天数、warmup 前导、profile 驱动）；目前仅 15m/1h/60d 验证过。
+  - **P4**：`swing_1h_4h` 的 distill/regime 重校准 + **rule_momentum read 模式**（profile 已留 `read.mode` 字段，目前实现仅支持 `llm`；rule-read 待 P4 落 `read` 合成与 key/产物）；180–360d BTC 归档 shadow、v2 评估。
+  - UI：`run.html` 的步长下拉标签（15m/30m/1h）仍为 legacy 文案（后端 step/decision 已按 profile）；其他工具页/文档中的 15m/1h 字面量、`build_mock` 的 cost_model 新字段、`scripts` 硬编码 15m 假设待清理。
+  - 1d/4h（micro=4h/macro=1d）与 XAUT profile 未建；XAUT 归档仅 ~8.5 个月。

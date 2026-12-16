@@ -34,7 +34,7 @@ from src.utils.path_utils import resolve_project_root
 DISTILL_VERSION = "1"
 READ_VERSION = "1"
 DECISION_VERSION = "1"
-AUDIT_VERSION = "2"
+AUDIT_VERSION = "3"
 EVOLVE_VERSION = "1"
 
 SCHEMA_VERSION = 1
@@ -74,13 +74,19 @@ def _config(name: str) -> dict:
 
 
 def distill_version() -> str:
-    """feature 版本：显式常量 + distill.yaml 的 canonical hash。"""
-    return f"{DISTILL_VERSION}-{canon_hash(_config('distill.yaml'))}"
+    """feature 版本：legacy = 常量+distill.yaml canon（与旧一致）；非 legacy = effective distill + profile_hash。"""
+    from src.pipeline import profile as _profile
+
+    return _profile.distill_version_str()
 
 
 def prompt_hash() -> str:
-    """读盘 prompt 文件文本的 canonical hash。"""
-    p = Path(resolve_project_root()) / "config" / "prompts" / "market_read.md"
+    """读盘 prompt 文件文本的 canonical hash（profile 可指定自己的 prompt 文件；legacy = 基础模板）。"""
+    from src.pipeline import profile as _profile
+
+    prof = _profile.active_profile()
+    rel = prof.get("prompt_path") or "config/prompts/market_read.md"
+    p = Path(resolve_project_root()) / rel
     return canon_hash(p.read_text(encoding="utf-8") if p.is_file() else "")
 
 
@@ -117,10 +123,17 @@ def feature_key(symbol: str, ts: int, klines_hash: str, derived_hash: str,
 
 def read_key(feature_key_str: str, model: str, prompt_hash_str: Optional[str] = None,
              visual_hash_str: Optional[str] = None,
-             read_version: str = READ_VERSION) -> str:
-    return H("read", feature_key_str, model,
-             prompt_hash_str or prompt_hash(),
-             visual_hash_str or visual_hash(), read_version)
+             read_version: str = READ_VERSION,
+             profile_hash: Optional[str] = None) -> str:
+    from src.pipeline import profile as _profile
+
+    ph = _profile.active_profile()["profile_hash"]
+    if profile_hash is None:
+        profile_hash = ph
+    base = [feature_key_str, model, prompt_hash_str or prompt_hash(),
+            visual_hash_str or visual_hash(), read_version]
+    # legacy：公式与旧版完全一致（不追加 profile_hash）；新 profile：追加 profile_hash
+    return H("read", *base) if not profile_hash else H("read", *base, profile_hash)
 
 
 def decision_key(read_key_str: str, strategies: Dict[str, str],
@@ -129,15 +142,14 @@ def decision_key(read_key_str: str, strategies: Dict[str, str],
 
 
 def audit_params_hash(symbol: Optional[str] = None) -> str:
-    """审计/回测成本参数 hash：taker_fee_rate（每边，来自 execution.yaml）+ sl_slippage_buffer（该 symbol）。
+    """审计口径参数 hash：fee/边 + SL buffer + pending/fill_window + profile（改任一项都换 audit key）。
 
-    改 fee / SL buffer 会自动换 audit key（避免静默复用旧 audit）；不含 funding（不做合约；
-    Spot Margin 借币利息暂不计）。
+    不含 funding（不做合约；Spot Margin 借币利息暂不计）。AUDIT_VERSION=3 起包含 fill_window/profile；
+    旧 v1/v2 audit 仍保留（legacy_audit_key / 旧版本号可读）。
     """
-    from src.execution.exit_policy import audit_cost_params
+    from src.execution.exit_policy import audit_params
 
-    fee, buf = audit_cost_params(symbol)
-    return H("audit_params", {"taker_fee_rate": fee, "sl_slippage_buffer": buf})
+    return H("audit_params", audit_params(symbol))
 
 
 def legacy_audit_key(decision_key_str: str, exit_policy_hash_str: Optional[str] = None,

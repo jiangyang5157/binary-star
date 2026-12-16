@@ -119,6 +119,11 @@ def load_strategy_config(name: str, symbol: Optional[str] = None) -> dict:
         ov = load_symbol_strategy_overrides(name, symbol)
         if ov:
             cfg = {**cfg, **ov}
+    # Timeframe Profile 覆盖（legacy 无覆盖 → 不变）
+    from src.pipeline import profile as _profile
+    pov = _profile.active_profile()["strategy_overrides"].get(name) or {}
+    if pov:
+        cfg = {**cfg, **pov}
     return cfg
 
 
@@ -163,6 +168,10 @@ def strategy_hash(name: str, symbol: Optional[str] = None) -> str:
                 ov = load_symbol_strategy_overrides(name, symbol)
                 if ov:
                     merged = {**merged, **ov}
+            from src.pipeline import profile as _profile
+            pov = _profile.active_profile()["strategy_overrides"].get(name) or {}
+            if pov:
+                merged = {**merged, **pov}
             cfg = json.dumps(merged, sort_keys=True, default=str)
         except Exception:
             cfg = raw

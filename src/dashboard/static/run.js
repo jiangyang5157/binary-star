@@ -329,7 +329,7 @@
     // 明细行
     html += '<div class="bt-meta">' +
       '<div class="kv"><span>raw</span><b>' +
-        (h.start ? esc(fmtTime(h.start)) + " → " + esc(fmtTime(h.end)) + "（" + esc(h.micro_bars) + "×15m / " + esc(h.macro_bars) + "×1h）" : "空") +
+        (h.start ? esc(fmtTime(h.start)) + " → " + esc(fmtTime(h.end)) + "（" + esc(h.micro_bars) + "×" + esc((w.micro_interval || "15m")) + " / " + esc(h.macro_bars) + "×" + esc((w.macro_interval || "1h")) + "）" : "空") +
         " " + (h.covers ? '<span class="badge bull">覆盖窗口</span>' : '<span class="badge warn">需拉取</span>') + "</b></div>" +
       (!h.covers && !w.all
         ? '<div class="kv"><span>raw 起点</span><b>建议 ≤ ' + esc(fmtTime(h.need_from)) + "（macro 预热 " + esc(h.warmup_days || 14) + " 天）</b></div>"

@@ -12,7 +12,7 @@ from typing import Optional
 
 @dataclass
 class GateConfig:
-    interval_minutes: float = 15.0     # 决策间隔 = 微周期（新蜡烛收盘才决策）
+    interval_minutes: float = 15.0     # 决策间隔（优先由 profile/manifest 决定；见 live_runner）
     min_interval_minutes: float = 5.0  # 两次决策的最短间隔（防抖）
 
 

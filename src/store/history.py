@@ -259,12 +259,11 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
 
 # ── 特征窗口 ───────────────────────────────────────────────────────
 def window_bars(cfg: Optional[dict] = None) -> Tuple[int, int]:
-    """(micro_bars, macro_bars)：来自 distill.yaml 的 ``window``（默认 240 / 336）。"""
-    from src.pipeline.distill import load_distill_config
+    """(micro_bars, macro_bars)：来自当前 Timeframe Profile 的 effective distill window（legacy 默认 240/336）。"""
+    from src.pipeline import profile as _profile
 
-    dcfg = cfg or load_distill_config()
-    w = (dcfg.get("window") or {})
-    return int(w.get("micro_bars", 240)), int(w.get("macro_bars", 336))
+    w = _profile.active_profile(cfg)["windows"]
+    return int(w["micro_bars"]), int(w["macro_bars"])
 
 
 def window_at(symbol: str, ts: int, cfg: Optional[dict] = None) -> Optional[dict]:
@@ -279,7 +278,7 @@ def window_at(symbol: str, ts: int, cfg: Optional[dict] = None) -> Optional[dict
     macro_iv = str((tf.get("macro") or {}).get("interval", "1h"))
     micro_ms = interval_ms(micro_iv)
     macro_ms = interval_ms(macro_iv)
-    w_micro, w_macro = window_bars()
+    w_micro, w_macro = window_bars(cfg)
     # 决策时刻 = ts 那根 micro bar 的收盘（ts + micro_ms）：
     #   micro 窗口 = open_time ≤ ts（含决策 bar 本身，已收盘）
     #   macro 窗口 = open_time + macro_ms ≤ ts + micro_ms（**只含已收盘的 macro bar**，避免
@@ -289,9 +288,12 @@ def window_at(symbol: str, ts: int, cfg: Optional[dict] = None) -> Optional[dict
     macro = load_klines(symbol, macro_iv, cfg, end_ms=macro_cutoff)[-w_macro:]
     if len(micro) < w_micro or len(macro) < w_macro:
         return None
-    oi = load_derived(symbol, "open_interest", cfg, end_ms=ts)[-2:]
-    ls = load_derived(symbol, "long_short_ratio", cfg, end_ms=ts)[-1:]
-    fr = load_derived(symbol, "funding_rate", cfg, end_ms=ts)[-1:]
+    from src.pipeline import profile as _profile
+
+    _lb = _profile.active_profile(cfg)["derived_lookbacks"]
+    oi = load_derived(symbol, "open_interest", cfg, end_ms=ts)[-_lb["open_interest"]:]
+    ls = load_derived(symbol, "long_short_ratio", cfg, end_ms=ts)[-_lb["long_short_ratio"]:]
+    fr = load_derived(symbol, "funding_rate", cfg, end_ms=ts)[-_lb["funding_rate"]:]
     liq = load_derived(symbol, "liquidations", cfg, end_ms=ts)
     for kind, rows in (("open_interest", oi), ("long_short_ratio", ls), ("funding_rate", fr)):
         if not rows and load_derived(symbol, kind, cfg):

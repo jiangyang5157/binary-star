@@ -98,6 +98,8 @@ def _compute_decision_rows(sym: str, cfg: dict, ep_hash: str, latest_decisions) 
             "prompt_hash": read_art.get("prompt_hash"),
             "visual_hash": read_art.get("visual_hash"),
             "read_version": read_art.get("read_version"),
+            "profile": read_art.get("profile") or "",
+            "profile_hash": read_art.get("profile_hash") or "",
             "distill_version": read_art.get("distill_version"),
         }
         rows.append({
@@ -128,10 +130,13 @@ def _current_versions(cfg: Optional[dict] = None, symbol: Optional[str] = None) 
     cfg = cfg or load_system_config()
     from src.stages.common import default_strategies
 
+    from src.pipeline import profile as _profile
+    prof = _profile.active_profile(cfg)
     return {
         "strategies": keys.strategy_versions(default_strategies(symbol), symbol),
         "read": {"model": keys.model_of(cfg), "prompt_hash": keys.prompt_hash(),
-                 "visual_hash": keys.visual_hash(), "read_version": keys.READ_VERSION},
+                 "visual_hash": keys.visual_hash(), "read_version": keys.READ_VERSION,
+                 "profile": prof["id"], "profile_hash": prof["profile_hash"]},
         "distill_version": keys.distill_version(),
     }
 
@@ -149,7 +154,14 @@ def _stale_of_strategies(strategies: dict, cur: dict) -> bool:
 
 def _stale_of_read(read_meta: dict, cur: dict) -> bool:
     r = cur["read"]
-    return any(read_meta.get(k) != r[k] for k in ("model", "prompt_hash", "visual_hash", "read_version"))
+    if any(read_meta.get(k) != r[k] for k in ("model", "prompt_hash", "visual_hash", "read_version")):
+        return True
+    cp = r.get("profile") or ""
+    rp = read_meta.get("profile") or ""
+    if cp or rp:
+        if cp != rp or (read_meta.get("profile_hash") or "") != (r.get("profile_hash") or ""):
+            return True
+    return False
 
 
 def _stale_of_distill(read_meta: dict, cur: dict) -> bool:
@@ -251,7 +263,7 @@ def window_readiness(symbol: str, cfg: Optional[dict] = None):
     macro_iv = str((tf.get("macro") or {}).get("interval", "1h"))
     micro_ms = common.micro_ms_of(cfg)
     macro_ms = common.macro_ms_of(cfg)
-    w_micro, w_macro = window_bars()
+    w_micro, w_macro = window_bars(cfg)
     micro_ts = [int(b["open_time"]) for b in load_klines(sym, micro_iv, cfg)]
     macro_ts = [int(b["open_time"]) for b in load_klines(sym, macro_iv, cfg)]
     derived_first: dict = {}

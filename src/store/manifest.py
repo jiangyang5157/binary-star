@@ -37,20 +37,29 @@ def ensure_manifest(symbol: str, cfg: Optional[dict] = None) -> dict:
     m = read_json(p, default=None)
     if isinstance(m, dict) and m.get("symbol"):
         return m
+    from src.pipeline import profile as _profile
+
+    prof = _profile.active_profile(cfg)
     m = {
         "schema": keys.SCHEMA_VERSION,
         "symbol": str(symbol).upper(),
         "timeframes": _timeframes(cfg),
-        "default_grid_step": int((cfg.get("data") or {}).get("grid_step", 4)),
+        "default_grid_step": int(prof["grid_step"]) if not prof["legacy"] else int((cfg.get("data") or {}).get("grid_step", 4)),
         "created_at": keys.now_iso(),
     }
+    if not prof["legacy"]:
+        m.update({"profile": prof["id"], "profile_hash": prof["profile_hash"],
+                  "decision_interval_minutes": prof["decision_interval_minutes"]})
     write_json(p, m)
     return m
 
 
 def verify_manifest(symbol: str, cfg: Optional[dict] = None) -> dict:
-    """校验 config timeframes 与 manifest 一致；不一致 → ManifestMismatch。"""
+    """校验 config/profile 与 manifest 一致；不一致 → ManifestMismatch（换 profile/周期请新建数据根）。"""
+    from src.pipeline import profile as _profile
+
     cfg = cfg or load_system_config()
+    prof = _profile.active_profile(cfg)
     m = ensure_manifest(symbol, cfg)
     want = _timeframes(cfg)
     have = m.get("timeframes") or want
@@ -58,6 +67,19 @@ def verify_manifest(symbol: str, cfg: Optional[dict] = None) -> dict:
         raise ManifestMismatch(
             f"{symbol}: manifest.timeframes={have} 与 config timeframes={want} 不一致；"
             f"换周期请新建数据根（或显式重建 manifest）")
+    if prof["legacy"]:
+        if m.get("profile"):
+            raise ManifestMismatch(
+                f"{symbol}: 该数据根属于 profile={m.get('profile')!r}，当前是 legacy（15m/1h）；"
+                f"请设置 BINARY_STAR_PROFILE/ data.profile 或换数据根")
+        return m
+    if m.get("profile") != prof["id"] or m.get("profile_hash") != prof["profile_hash"]:
+        raise ManifestMismatch(
+            f"{symbol}: 数据根 profile={m.get('profile')!r}/{str(m.get('profile_hash') or '')[:8]} 与当前 "
+            f"profile={prof['id']!r}/{prof['profile_hash'][:8]} 不一致；请为 profile 新建数据根")
+    if int(m.get("default_grid_step") or 0) != int(prof["grid_step"]):
+        raise ManifestMismatch(
+            f"{symbol}: manifest.default_grid_step={m.get('default_grid_step')} 与 profile grid_step={prof['grid_step']} 不一致")
     return m
 
 

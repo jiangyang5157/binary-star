@@ -67,6 +67,9 @@ def _fill(template: str, values: Dict[str, str]) -> str:
 
 def build_prompt(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
                  prompt_path: str = PROMPT_PATH) -> str:
+    from src.pipeline import profile as _profile
+    if prompt_path == PROMPT_PATH:
+        prompt_path = _profile.prompt_path()
     tf = sys_cfg["data"]["timeframes"]
     template = read_prompt_template(os.path.join(resolve_project_root(), prompt_path))
     return _fill(template, {

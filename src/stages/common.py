@@ -79,7 +79,7 @@ def grid_ts(symbol: str, cfg: Optional[dict] = None, step: Optional[int] = None,
     micro = load_klines(symbol, micro_iv, cfg)
     macro_ms = interval_ms(macro_iv)
     macro_ts = [int(b["open_time"]) for b in load_klines(symbol, macro_iv, cfg)]
-    w_micro, w_macro = window_bars()
+    w_micro, w_macro = window_bars(cfg)
     dmaps = _derived_ts_maps(symbol, cfg)
     have_derived = {k: v for k, v in dmaps.items() if v}   # 历史里有的 kind 才要求 ts 之前有
     out: List[int] = []

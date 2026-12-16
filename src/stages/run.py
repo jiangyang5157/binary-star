@@ -21,7 +21,7 @@ from src.utils.run_log import log_event
 def ensure_window_history(symbol: str, ts: int, cfg: dict, client: Any = None,
                           log: bool = False) -> dict:
     """确保 [ts - 窗口跨度, ts] 的 raw 在 history 里（只拉缺的）。"""
-    w_micro, w_macro = window_bars()
+    w_micro, w_macro = window_bars(cfg)
     span = max(w_micro * common.micro_ms_of(cfg), w_macro * common.macro_ms_of(cfg))
     micro_ms = common.micro_ms_of(cfg)
     # end_ms = ts + micro_ms → 最后一根"已收盘"的 bar 正好是 ts

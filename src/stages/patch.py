@@ -283,6 +283,12 @@ def apply_patch_report(symbol: str, run_id: str, cfg: Optional[dict] = None, *,
         raise ValueError(
             f"报告为旧评估口径（audit_version={rec_audit_ver!r}，当前={keys.AUDIT_VERSION!r}），"
             "请按新口径重新运行进化后再应用")
+    from src.pipeline import profile as _profile
+    rec_profile = (sel.get("filter") or {}).get("profile") or ""
+    cur_profile = _profile.active_profile(cfg)["id"]
+    if rec_profile != cur_profile:
+        raise ValueError(
+            f"报告属于 profile={rec_profile!r}，当前 profile={cur_profile!r}；请切换到对应数据根后再应用")
     rec_strat = (sel.get("versions") or {}).get("strategies") or {}
     rec_exit = (sel.get("filter") or {}).get("exit_policy_hash") or (rep.get("baseline") or {}).get("exit_policy_hash")
     strategy_name = rep.get("strategy") or "vp_trend"
@@ -345,6 +351,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
             raise ValueError("网格校验失败：" + "；".join(manual["errors"]))
 
     # ── 选择集：当前版本过滤（策略版本 = global ⊕ 该 symbol 覆盖）+ 窗口/产物检查 ──
+    from src.pipeline import profile as _profile
     cur = query.current_versions(cfg, symbol)
     if strategy_name not in (cur.get("strategies") or {}):
         raise ValueError(f"策略 {strategy_name} 在该 symbol 已被禁用（enabled: false）或不存在，无法进化")
@@ -365,6 +372,8 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
         read_meta = {"model": read_art.get("model"), "prompt_hash": read_art.get("prompt_hash"),
                      "visual_hash": read_art.get("visual_hash"),
                      "read_version": read_art.get("read_version"),
+                     "profile": read_art.get("profile") or "",
+                     "profile_hash": read_art.get("profile_hash") or "",
                      "distill_version": read_art.get("distill_version")}
         if query.stale_reasons(d.get("strategies") or {}, read_meta,
                                d.get("decision_version"), cur=cur):
@@ -607,6 +616,10 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                        "exit_policy_hash": exit_hash,
                        "audit_version": keys.AUDIT_VERSION,
                        "audit_params_hash": keys.audit_params_hash(symbol),
+                       "profile": _profile.active_profile(cfg)["id"],
+                       "profile_hash": _profile.active_profile(cfg)["profile_hash"],
+                       "pending_timeout_minutes": _profile.active_profile(cfg)["pending_timeout_minutes"],
+                       "fill_window": fill_window,
                        "cost_model": {"taker_fee_rate": fee_rate, "fee_per_side": True,
                                       "sl_slippage_buffer": sl_buffer, "funding": 0.0}}, 
             "versions": {"strategies": cur["strategies"],

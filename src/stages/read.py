@@ -31,11 +31,15 @@ def market_read_from_artifact(rec: dict) -> MarketRead:
 
 
 def read_key_for(feature_key_str: str, cfg: dict) -> Dict[str, str]:
+    from src.pipeline import profile as _profile
     model = keys.model_of(cfg)
     ph, vh = keys.prompt_hash(), keys.visual_hash()
+    prof = _profile.active_profile(cfg)
     return {
-        "key": keys.read_key(feature_key_str, model, ph, vh, keys.READ_VERSION),
+        "key": keys.read_key(feature_key_str, model, ph, vh, keys.READ_VERSION,
+                             profile_hash=prof["profile_hash"]),
         "model": model, "prompt_hash": ph, "visual_hash": vh,
+        "profile": prof["id"], "profile_hash": prof["profile_hash"],
     }
 
 
@@ -92,6 +96,7 @@ def build_read(symbol: str, ts: int, cfg: Optional[dict] = None, client: Any = N
         },
         "model": rk["model"], "prompt_hash": rk["prompt_hash"],
         "visual_hash": rk["visual_hash"], "read_version": keys.READ_VERSION,
+        "profile": rk.get("profile", ""), "profile_hash": rk.get("profile_hash", ""),
         "distill_version": keys.distill_version(),     # 输入 feature 的蒸馏版本（数据集新鲜度检查用）
         "elapsed_ms": elapsed_ms, "created_at": keys.now_iso(),
     }

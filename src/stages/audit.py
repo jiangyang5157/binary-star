@@ -15,7 +15,7 @@ import time
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional
 
-from src.execution.exit_policy import audit_cost_params, load_exit_policy, pending_fill_window
+from src.execution.exit_policy import audit_cost_params, audit_params, load_exit_policy, pending_fill_window
 from src.pipeline.data import load_system_config
 from src.stages import common
 from src.stages.simulate import simulate_order
@@ -39,11 +39,11 @@ def _order_of(decision: dict) -> Optional[OrderPlan]:
         return None
 
 
-def _forward_end_ms(forward, result) -> int:
+def _forward_end_ms(forward, result, cfg: Optional[dict] = None) -> int:
     if not forward:
         return 0
     if result.exit_reason == "no_fill":
-        idx = min(len(forward), pending_fill_window()) - 1
+        idx = min(len(forward), pending_fill_window(cfg)) - 1
     else:
         idx = (result.bars_to_fill or 0) + (result.bars_held or 1) - 1
     idx = max(0, min(idx, len(forward) - 1))
@@ -62,7 +62,8 @@ def audit_decision(symbol: str, decision: dict, cfg: Optional[dict] = None,
     ts = int(decision.get("ts") or 0)
     order = _order_of(decision)
     ep_hash = keys.exit_policy_hash(symbol)
-    fee_rate, sl_buffer = audit_cost_params(symbol)      # v2 成本口径：fee 每边来自 execution.yaml + SL buffer
+    fee_rate, sl_buffer = audit_cost_params(symbol)      # 成本口径：fee 每边来自 execution.yaml + SL buffer
+    ap = audit_params(symbol)
     akey = keys.audit_key(dkey, ep_hash, keys.AUDIT_VERSION, symbol=symbol)
     if order is None:
         return {"decision_key": dkey, "key": akey, "status": "hold", "written": False, "audit": None}
@@ -111,10 +112,13 @@ def audit_decision(symbol: str, decision: dict, cfg: Optional[dict] = None,
         "audit_version": keys.AUDIT_VERSION,
         "cost_model": {"taker_fee_rate": fee_rate, "fee_per_side": True,
                        "sl_slippage_buffer": sl_buffer,
+                       "pending_timeout_minutes": ap["pending_timeout_minutes"],
+                       "fill_window": ap["fill_window"],
+                       "profile": ap["profile"], "profile_hash": ap["profile_hash"],
                        "funding": 0.0, "borrow_interest": "not_modeled"},
         "outcome": asdict(result),
         "forward": {"start_ms": int(forward[0]["open_time"]),
-                    "end_ms": _forward_end_ms(forward, result)},
+                    "end_ms": _forward_end_ms(forward, result, cfg)},
         "resolved": True,
         "created_at": keys.now_iso(),
     }

@@ -90,7 +90,7 @@
 - **现在（v2）**：成本+单仓位+多折+门禁；定向 exit/风险宽度；kill gate；⚠️ 新口径下当前配置与 28 天候选均未过门禁（见 §6）。
 - **近下一步（需你批 LLM 预算 + 数据操作）**：补 60–90 天多 regime 数据。**原阻塞（OI/LS 只 30 天）已解锁**：Binance Vision 归档 OI/LS/funding/klines 可回填 60–90d（`scripts/backfill_archive.py`；shadow 验证旧窗口指纹不变；见 [notes/plan-data-archive-feasibility.md](notes/plan-data-archive-feasibility.md)）。现在最快干净路径 = **归档回填（0 LLM）→ 只读新增旧 ts（LLM 或 rule-read）**：旧 29.4d read 全复用；60d 新读 ~$5.6/6.5h、90d ~$11.1/12.9h；XAUT 若要 test fills≥5 建议 90d。可选：先 0-LLM rule-read 评估 60/90d（`scripts/eval_rule_backfill.py`），再决定是否批 LLM。原方案 A（前向累积）作为并行/后续新天采集；B（回填+放宽派生+全读）不再需要。
 - **之后（0 LLM 可先做）**：rule-read 设计/试算（read 层合成 + 新版本 key + 旧数据兼容；P0-3/P0-5 最接近门禁）；策略代码/域门控变体（shadow）；`partial_tp` 纳入 exit schema/网格；`vp_range` 单独评估或暂禁；`system_healthcheck` 周检；数据每日/周前向采集（OI/LS 完整）。
-- **周期架构（2026-12-16 调查/设计，待实施）**：见 [notes/design-timeframe-profiles.md](notes/design-timeframe-profiles.md)：Timeframe Profile（micro/macro/决策间隔/窗口时长/指标/regime/策略/执行超时/派生 lookback），自动算时长→bars、显式配置不可算项、修 key 缺口（distill window/audit fill_window/prompt profile/live 对齐）；下一步 `swing_1h_4h`（micro=1h/macro=4h）不直接跳 4h/1d。
+- **周期架构（2026-12-16 调查/设计 + P1–P2 已实施）**：见 [notes/design-timeframe-profiles.md](notes/design-timeframe-profiles.md)：Timeframe Profile（micro/macro/决策间隔/窗口时长/指标/regime/策略/执行超时/派生 lookback）；**legacy 15m/1h 键/hash 完全不变**；新 profile `swing_1h_4h`（micro=1h/macro=4h/决策 4h）骨架 + manifest 隔离 + audit v3（含 fill_window/profile）+ read/strategy profile hash + live 决策间隔对齐；测试 `tests/unit/test_timeframe_profile.py`。**下一步 P3 归档扩展 → P4 `swing_1h_4h` 重校准 + rule-read（0 LLM）180–360d BTC**；1d/4h 只在 4h 有信号后做；XAUT 仅 ~8.5 个月归档。
 - **需要预算/更后**：distill 参数（shadow/子区间；`distill_version` 变→全量重读）；read prompt/model/visual A/B；仲裁（仅当 ≥2 单/ts）；借币利息/滑点执行模型；dry-run → 极小仓真实。
 
 ## 6. 当前状态（2026-12-16）

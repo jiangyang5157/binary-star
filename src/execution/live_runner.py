@@ -37,7 +37,7 @@ class LiveRunner:
 
     def __init__(self, symbol: str, strategies: List[str], sys_cfg: dict,
                  dry_run: bool = True, cap_usdt: float = 100.0, risk_usdt: float = 1.0,
-                 interval_seconds: float = 60.0, decide_interval_minutes: float = 15.0,
+                 interval_seconds: float = 60.0, decide_interval_minutes: Optional[float] = None,
                  data_root: Optional[str] = None):
         self.symbol = symbol.upper()
         self.strategies = strategies
@@ -56,7 +56,14 @@ class LiveRunner:
         self._started_at: Optional[str] = None
         self._started_ts: Optional[float] = None
 
-        self.loop = self._build_loop(decide_interval_minutes)
+        if decide_interval_minutes is None:
+            try:
+                from src.pipeline import profile as _profile
+                decide_interval_minutes = _profile.decision_interval_minutes(self.symbol, sys_cfg)
+            except Exception:  # noqa: BLE001
+                decide_interval_minutes = 15.0
+        self.decide_interval_minutes = float(decide_interval_minutes)
+        self.loop = self._build_loop(self.decide_interval_minutes)
         from src.store.paths import loop_state_path, trades_path
         self.state_path = loop_state_path(self.symbol)
         self.trades_path = trades_path(self.symbol)
@@ -81,7 +88,7 @@ class LiveRunner:
             dry_run=self.dry_run,
             gate=ExecutionGate(interval_minutes=decide_interval_minutes),
             on_trade=self._log_trade,
-            pending_timeout_ms=int(pending_timeout_minutes() * 60_000),
+            pending_timeout_ms=int(pending_timeout_minutes(self.sys_cfg) * 60_000),
         )
         if not self.dry_run:
             from src.execution.executor import Executor
@@ -236,7 +243,7 @@ def get_runner(symbol: Optional[str] = None) -> Optional["LiveRunner"]:
 
 def start_runners(symbols: List[str], strategies: List[str], sys_cfg: dict,
                   dry_run: bool = True, cap_usdt: float = 100.0, risk_usdt: float = 1.0,
-                  interval_seconds: float = 60.0, decide_interval_minutes: float = 15.0,
+                  interval_seconds: float = 60.0, decide_interval_minutes: Optional[float] = None,
                   data_root: Optional[str] = None) -> dict:
     """启动（或重启）多个 symbol 的 live loop，每个 symbol 一个线程。"""
     stop_runners()

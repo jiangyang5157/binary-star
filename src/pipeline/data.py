@@ -52,6 +52,9 @@ def load_system_config(path: str = "config/system.yaml") -> dict:
         cfg = yaml.safe_load(f) or {}
     if "data" not in cfg:
         raise ValueError("system.yaml 缺少 data 段")
+    if path == "config/system.yaml":
+        from src.pipeline import profile as _profile
+        cfg = _profile.apply_profile_overrides(cfg)
     return cfg
 
 

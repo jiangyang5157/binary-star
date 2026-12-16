@@ -35,7 +35,7 @@ def check_symbol(sym: str, cfg: dict) -> dict:
     fee, buf = audit_cost_params(sym)
     decs = latest_decisions(artifacts.list_artifacts("decision", sym, cfg))
     ep = keys.exit_policy_hash(sym)
-    # audit v2 覆盖 & cost_model 一致性
+    # audit 当前版本覆盖 & cost_model 一致性
     orders = resolved = open_ = 0
     cost_bad = 0
     for dec in decs:
@@ -52,7 +52,7 @@ def check_symbol(sym: str, cfg: dict) -> dict:
         cm = au.get("cost_model") or {}
         if (cm.get("taker_fee_rate") != fee) or (cm.get("sl_slippage_buffer") != buf):
             cost_bad += 1
-    # 旧 v1 audit 保留计数（当前 decisions 的 legacy key 命中）
+    # 旧 v1/v2 audit 保留计数（legacy audit key 命中）
     legacy_ok = 0
     for dec in decs:
         if not ((dec.get("chosen") or {}).get("order")):
@@ -94,7 +94,7 @@ def render_md(res: dict, data_root: str, out_path) -> str:
         L.append(f"## {sym}")
         L.append("")
         L.append(f"- 数据：decisions={st.get('decisions')} · latest={st.get('latest_ts')} · up_to_date={st.get('up_to_date')} · stale={st.get('stale')}")
-        L.append(f"- 审计 v2：orders={r['orders']} · resolved={r['resolved']} · open={r['open']} · cost_model 不一致={r['cost_bad']}（fee={r['fee']}/边, SL buffer={r['buf']}）· 旧 v1 audit 保留命中={r['legacy_ok']}")
+        L.append(f"- 审计 v{keys.AUDIT_VERSION}：orders={r['orders']} · resolved={r['resolved']} · open={r['open']} · cost_model 不一致={r['cost_bad']}（fee={r['fee']}/边, SL buffer={r['buf']}）· 旧 v1 audit 保留命中={r['legacy_ok']}")
         L.append(f"- v2 评估（当前配置 accepted）：orders={acc.get('orders')} · closed={acc.get('closed')} · net **{acc.get('total_r')}R** · test={((h.get('accepted_split') or {}).get('test') or {}).get('total_r')}R · folds={fold} · skipped_overlap={h.get('overlap_skipped')} · breakeven fee/边={acc.get('breakeven_fee')}")
         L.append(f"- 订单 read.macro 分布：{r['macro_ct']}")
         L.append("")
@@ -119,7 +119,7 @@ def render_md(res: dict, data_root: str, out_path) -> str:
     p = res["patches"]
     L.append("## 报告 / 口径")
     L.append("")
-    L.append(f"- patch 报告：旧口径 {p['old']} 条（不可 apply）· v2 口径 {p['new']} 条")
+    L.append(f"- patch 报告：旧口径 {p['old']} 条（不可 apply）· 当前口径（audit v{keys.AUDIT_VERSION}）{p['new']} 条")
     L.append("")
     L.append("## 结论")
     L.append("")
