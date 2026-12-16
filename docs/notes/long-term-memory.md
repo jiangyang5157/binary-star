@@ -44,6 +44,15 @@
 - **证据诚实**：仓库内**没有** main 的 session/audit 档案（`data/` 仅 manifest/logs；`data/prod/sessions` 不存在）；文档里样本很小且混合（XAUT 8 成交 6 SL 0 TP；BTC 6 次 session 全 NEUTRAL；覆盖率 52%；只有 3/10 detectors 常工作；离线 pullback/momentum/sweep 负期望）。**不能把「双子星方向不错」当已验证 edge**；只能借设计/因子/风控/审计/进化方法。
 - **计划**（见报告 §6）：阶段 1（0 LLM）因子映射+单因子/来源/OOS 诊断 + gate 反事实 → 阶段 2（0 LLM）确定性模板/几何/veto/math/confidence 引擎，用现有 read/rule 方向先测 → 阶段 3（小预算，仅当 1–2 有希望）gate WAKE 才调 LLM classifier（direction/template/thesis，不碰价格）→ 阶段 4 通过 OOS 才整合为 profile-aware 新策略族 + 审计/进化旋钮 → 阶段 5 可选 Guardian 执行层。全程保留我们的 profile/多周期、蒸馏唯一特征源、audit v3、eval v2 门禁、LLM 预算治理、旧产物。
 
+## 3c. 阶段 1–3 实验（借鉴 main，2026-12-17；已完成，No-go）
+
+- 综合报告：[exp-sniper-borrow-stages1-3.md](exp-sniper-borrow-stages1-3.md)；阶段报告 `exp-stage1-factor-gate.md`、`exp-stage2-geometry-engine.md`、`exp-stage3-llm-classifier.md`；脚本 `stage1_factor_gate.py`、`stage2_geometry_engine.py`、`stage3_llm_classifier.py`；LLM 原始结果 `evidence/llm-classifier-wake-results.jsonl.gz`；prompt `config/prompts/classifier_master.md` + `classifier_brief_sniper.md`（实验，未采用）。
+- **阶段 1（0 LLM）**：映射 14 因子（flow/structure/trend/positioning/meanrev）；绝大多数无稳健 edge；XAUT 29d 线索在 XAUT 180d OOS 衰减（cvd_momentum 55.3% 但 net −0.02%；boundary_fade 小样本不稳；positioning 55.5% net −0.08）；BTC 29d/60d positioning 在 BTC 180d 不成立；分位 gate 可把 wake 压到 10–20% 但子集无稳健 edge（BTC 180d 24h 略正、4h/周均负；XAUT 180d 全负）。
+- **阶段 2（0 LLM）**：main Phase-1 式模板 pullback/dle/hit_and_run + 确定性几何（macro ATR、buffer 0.75、max_entry 1.2、min_rr 1.0/1.2、chaos×0.65、POC/HVN/LVN 锚点、VAH/VAL 目标、kinetic fallback）+ 确定性方向；5 数据集全部深负：BTC 29d −21.97R、XAUT 29d −55.58R、BTC 60d −66.44R、BTC 180d −34.77R、XAUT 180d −60.70R（纯 SL/TP 也全负）；**gross≈0/负，fee 压穿；方向≈base；模板均负**；大量 `too_far`/`no_target`/`no_anchor`/`rr_low`。
+- **阶段 3（小预算 LLM classifier，209 次）**：G9 gate WAKE（BTC 180d 98 + XAUT 180d 111）→ LLM 只出 `{direction,template,thesis}`（temp 0，JSON；0 失败；tokens in 343.6k/out 170.3k；111s）→ 阶段 2 几何/veto。LLM 偏 pullback（BTC 69、XAUT 84）；BTC 98 事件仅 5 单/3 closed、net −2.61R；XAUT 111 事件 9 单/4 closed、net −4.19R；同事件确定性方向基线 −3.98/−2.35R；方向准确率 BTC 33.3%/50.0%（n=6）、XAUT 55.6%/44.4%（n=9）；门禁全 FAIL；`no_target` 64/72 使多数事件无法成单。**无 edge；样本小但加上阶段 1–2 与旧 LLM/read 证据，不支持 LLM classifier**。
+- **决定**：不整合阶段 1–3 组件；不再追加 LLM/参数/prompt 预算；维持暂停；脚本/报告/prompt 保留为研究基线。重启需换问题/换数据（非方向性波动/风险、相对价值、订单簿/清算流/leader 等）并先证明毛 edge；或者补全 main 式观察面（清算簇/更多节点/micro anchors）后重新 0-LLM 诊断。
+- 备注：`/tmp/bs_xaut_1h_4h` 已补建 1089 个 1h_4h feature（用于 XAUT 180d OOS）；`/tmp/bs_shadow`、`/tmp/bs_1h_4h_legacy` 仍用于复现。
+
 ## 4. 不要再做（已证伪/已决定暂停）
 
 - 不再在 30m/15m/1h 上做参数/exit/风险/入场网格或进化；不再调 `vp_trend`/`vp_range` 参数（`vp_range` OHLC bug 若要修，是未来策略重构的一部分，不是当前方向）。
@@ -59,7 +68,7 @@
 2. **相对价值/配对**：BTC vs XAUT 价差/比值（同属 Spot Margin，可多空；成本 4×0.1% 往返，需大波动）；先 0-LLM 检验协整/均值回归，再考虑成本。
 3. **新数据源**：订单簿/大额成交/清算流/资金费率基差/链上/ETF/新闻等（当前系统没有）；先验证数据可得性与增量，再谈策略。
 4. **更长周期/更宽风险（4h/1d）**：只有在新信号假设下才做；需 BTC 700–1000d 归档（1d warmup 大）；XAUT 仅 ~8.5 个月历史，1d 不现实。
-4b. **主分支路线（阶段 1–2 先做，0 LLM）**：因子/信号 gate 诊断 + 确定性模板/几何/veto/confidence 引擎；见 §3b 与报告。
+4b. **主分支路线（阶段 1–3 已做完，No-go）**：见 §3c；不整合、不再投 LLM。
 5. **成本结构**：maker/limit-only 费率、更大风险（fee_R↓）、更少换手；需先有毛 edge；不要用 exit/风险调参去掩盖无 edge。
 6. **离线 LLM**：仅用于复盘/解释/假设生成/研究，不做逐 bar 交易决策；成本可控、不参与 key/decision。
 **框架层面**：继续保留数据前向采集（history 采集器，0 LLM）可选；保留 profile/eval/audit/healthcheck 作为研究底座；把本页作为入口。

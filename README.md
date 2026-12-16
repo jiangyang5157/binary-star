@@ -62,6 +62,7 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - [`docs/validation-plan.md`](docs/validation-plan.md) — **验证/校准计划（待开工）**: cost/audit calibration, walk-forward & loss attribution (读错方向 vs 止损被扫), feature/rule baseline, read stability, dry-run → tiny live gates
 - [`docs/evolution-v2-proposal.md`](docs/evolution-v2-proposal.md) — **进化 v2 提案（待拍板）**: 基于 P0-1/2/3 + P1-0 预研：成本/单仓位/多折口径、门禁、exit/风险宽度搜索、read 取舍、kill gate
 - [`docs/notes/long-term-memory.md`](docs/notes/long-term-memory.md) — **长期记忆/决策台账（先读）**: 当前暂停状态、完整证据链、已建资产、重启条件与可选方向、资产位置/重建命令
+- [`docs/notes/exp-sniper-borrow-stages1-3.md`](docs/notes/exp-sniper-borrow-stages1-3.md) — **阶段 1–3 实验（借鉴 main；已完成，No-go）**: 因子/gate 诊断（0 LLM）→ 确定性模板/几何引擎（0 LLM）→ gate WAKE 小预算 LLM classifier（209 次）；全负/无 edge，不整合、不再投 LLM
 - [`docs/notes/analysis-main-branch-twin-star.md`](docs/notes/analysis-main-branch-twin-star.md) — **主分支（main/双子星）Session/LLM 分析 + 借鉴计划**: 旧版 LLM 直出单子 vs 现版 classifier+确定性几何/veto/置信度；因子/Sniper gate；Evolver 白名单；分阶段整合计划（保 profile/蒸馏/进化）
 - [`docs/evolution-system.md`](docs/evolution-system.md) — **可持续进化与可信度框架 v2**: 分层覆盖矩阵、v2 口径/门禁、每轮流程、无遗漏检查日历、分层实验协议、路线图与当前状态
 - [`docs/notes/design-timeframe-profiles.md`](docs/notes/design-timeframe-profiles.md) — **周期无关架构设计（调查+方案）**: Timeframe Profiles、自动算/配置/不变分类、key/审计/数据根缺口与迁移路线
