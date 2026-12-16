@@ -87,10 +87,14 @@
     - **执行真实性（重要）**：live `loop.py` 单仓位状态机（pending/open 时不再接新决策），而回测/audit 对每 ts 订单独立审计。近似单仓位过滤后：BTC accepted **108/222**（跳过 114，跳过单 live R −26.76R）→ live R **−22.18R**（全订单 −48.95R）；XAUT accepted **20/40**（跳过 20，跳过单 live R −9.63R）→ live R **−9.36R**（全订单 −19.00R）。→ 仍负，但**回测/进化当前多算约一倍订单与费用**；应在评估口径里模拟单仓位或过滤重叠订单。
     - 结论：**不是「读错方向」单一问题，也不是「初始止损太窄」**；主要是 (a) read/方向 ≈50% 无 edge；(b) breakeven/trailing 保护性止损过早（BTC moved 占 SL 73.5%、76% 之后 24h 内回 TP）；(c) 费用结构（P0-1）；(d) 回测未模拟单仓位（多算机会/费用）。→ 进化方案应先改**评估口径/目标/门禁**（cost-aware + 单仓位 + 多折），再调 exit/策略参数；read/distill 暂不值得投入。
 
-- [ ] **P0-3 特征/规则基线（可选，0 LLM）**（预计 2–3h）
+- [x] **P0-3 特征/规则基线（可选，0 LLM）**（已完成 2026-12-16 · 报告 [notes/validation-p0-3-rule-baseline.md](notes/validation-p0-3-rule-baseline.md) · 脚本 `scripts/validate_rule_baseline.py`，只读）
   - 用现有 features 的简单规则（如 EMA 排列/趋势强度、TREND/RANGE 标志、ATR）构造无 LLM-read 的基线策略（或直接规则），在相同 ts、相同成本口径下评估。
   - 对比当前 LLM-read 决策：fills、胜率、gross/net R、成本后 R、方向正确率。
   - 结论：① LLM read 相对规则基线是否有增量；② features 本身是否含可交易信号；③ 若规则≈或>LLM read，先修成本/策略，不急着优化 read。
+  - **P0-3 结果摘要（2026-12-16；同 ts/策略/exit/成本；audit → live 主口径）**：
+    - **BTC**：规则 `rule_momentum` 112 orders/57 closed → audit **−2.13R**、live **−18.47R**；`rule_macro_only` 330/155 → −22.51/−69.84；LLM 现状 222/126 → −12.88/−48.95。方向正确率（2h/8h）：rule_momentum 50.0%/65.2%、rule_macro_only 60.0%/60.3%、**LLM 48.6%/52.7%**；规则 macro 与 LLM macro 完全一致 71.8%、趋势方向一致 92.3%、micro 方向一致 63.4%。→ **BTC 上简单规则（macro 方向 + micro 动量过滤）比 LLM read 少亏/更优；LLM read 无方向增量；纯 macro 规则方向 60% 但换手太大被成本吃死**。
+    - **XAUT**：rule_momentum 26/17 → audit −18.64/live −63.38；rule_macro_only 92/59 → −49.02/−153.20；LLM 现状 40/23 → −5.94/−19.00。方向正确率（2h/8h）：rule_momentum 38.5%/53.8%、rule_macro_only 40.2%/33.7%、LLM 37.5%/35.0%。→ XAUT 样本小（23 filled），LLM 选单更少、净亏更小，但方向准确率与规则接近；不能证明 read 有显著增量。
+    - **结论**：① LLM read 相对 features 简单规则**没有稳定方向性增量**（BTC 规则更优；XAUT 小样本 LLM 少亏但方向≈随机）；② features 本身存在弱方向信号（BTC macro 60% 2h），但**不足以覆盖成本**；③ 先改评估口径/成本/exit/策略结构，**暂不投入 read/prompt/model 或 distill 重读**；rule-read 可作为 0-LLM 对照/候选（需更多数据再定）。
 
 - [ ] **P0-4（条件项，需用户确认）审计口径定稿 & 重算**（0 LLM；若采纳）
   - 定稿 TAKER_FEE（0.001/边）、SL slippage buffer、是否计 funding/TP/成交假设；改代码/常量 → **bump `AUDIT_VERSION`** → 重算 audit（0 LLM）；旧 audits 保留为旧版本；read/decision 不动。需用户明确确认后执行。
