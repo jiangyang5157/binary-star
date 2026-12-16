@@ -1,0 +1,130 @@
+# 周期无关架构设计：Timeframe Profiles（调查 + 方案）
+
+> 2026-12-16 · 先调查再设计；**本文件只做调查/设计，未改代码/配置/数据**。
+> 背景：当前 `micro=15m / macro=1h / 决策 30m`；E0–E2 证明 30m 策略族毛 edge≈0、费用 0.59R/笔，且大量参数按 15m/1h 调。用户提出：借换周期之机把「周期相关」做成**可切换的 profile 架构**——能用 macro/micro/时长算的就自动算，不能算的显式配置好，未来换周期不牵一发动全身。
+
+## 0. 先对齐命名/顺序（不是「跳过 1h/4h」）
+
+- 当前：`micro=15m`，`macro=1h`，决策网格 = 2×micro = **30m**（backtest manifest `default_grid_step=2`）。
+- 我说的「4h/1h」= **macro=4h、micro=1h、决策 4h**（micro×4；即你说的 1h/4h）。**下一步先做这个**，不是直接跳 4h/1d。
+- 之后再考虑「macro=1d、micro=4h、决策 4h 或 1d」（需要 1d warmup，BTC 才够历史；XAUT 仅 ~8.5 个月）。
+- 以后统一写作 **`micro/macro`**（如 `1h/4h` = micro 1h、macro 4h），不再混用 `4h/1h`。
+
+## 1. 调查：哪些地方和「周期」耦合
+
+### 1.1 已经自适应（可复用，不用大改）
+- **LLM prompt 周期**：`config/prompts/market_read.md` 已有 `<<MACRO_INTERVAL>>`/`<<MICRO_INTERVAL>>`，`read.py build_prompt` 从 `cfg.data.timeframes` 填；chart/read snapshot 也用 config 的 interval。
+- **pending 超时 → fill_window**：`pending_timeout_macro_bars` → `pending_timeout_minutes` → `pending_fill_window`（按 macro/micro 比换算 micro bars）；audit/backtest/live 共用（概念上自适应）。
+- **manifest**：记录 `timeframes`、`default_grid_step`；`verify_manifest` 发现 config 周期 ≠ manifest 会抛 `ManifestMismatch`（已提示「换周期请新建数据根」）。
+- **策略/exit 大部分是 ATR/R 尺度**：`structural_buffer_atr`、`min_sl_atr`、`max_entry_distance_atr`、`min_va_atr`、`edge_zone_atr`、`min_rr`、exit `breakeven_r/trail_*/partial_tp` → 语义上可跨周期（数值仍需重验）。
+- **成本/口径**：`audit_cost_params` 从 execution/symbol 读（fee/SL buffer）；`audit_key` 含 `audit_params_hash`。
+
+### 1.2 需要「由 macro/micro/时长计算」的（当前写死或 bar 数）
+| 项 | 现在 | 问题 |
+|---|---|---|
+| 特征窗口 | `distill.py` 默认 `window={macro_bars:336, micro_bars:240}`；`distill.yaml` **没有 window 段** | 336×1h=14d / 240×15m=2.5d；换周期后同 bar 数=不同日历跨度（336×4h=56d；336×1d=336d）；且**不在 distill 文件 hash 里** |
+| 决策网格 | `system.yaml grid_step: 4` 默认；backtest manifest=2 | 应等于 `决策间隔 / micro`（30m→2；4h→4 micro） |
+| 派生 lookback | `window_at` 写死 `OI[-2:]`、`LS[-1:]`、`funding[-1:]`（`derived_digest_inputs` 同） | 是「最后 2 行/1 行」而非时长；4h/1d 决策下语义变（2h 变？） |
+| `vp_range.quality_lookback_bars: 32` | 32 根 micro（8h） | 换周期=32×1h=32h / 32×4h=5.3d；应按「时长→bars」或 profile 重定 |
+| pending 等待 | `execution.yaml pending_timeout_macro_bars: 2`（=2h） | 可算，但应明确是「时长」还是「macro bars」；且**未进 audit key**（见 1.4） |
+| live/gate 决策间隔 | `gate.py`/`live_runner.py` 默认 15m；`core.pulse.interval_minutes=15.0` | **没跟 manifest/grid step 对齐**：backtest 决策 30m、live 默认 15m（现存不一致） |
+| UI/CLI 标签 | `run.js` 写 `×15m/×1h`；`run.html` 选项 15m/30m/1h；`run.py`/`pipeline_api` 文本 | 换周期后显示错 |
+| chart/prompt 其他 | prompt 已有 interval 占位；chart 用 config interval | 但 prompt 里「趋势/结构」叙述与视觉窗口长度可能需按 profile 重写/校验 |
+| 数据/归档范围 | `history` 30d；`distill` warmup 14d+2.5d | 新 profile warmup 需按窗口时长重新算；XAUT 历史仅 ~8.5 个月 |
+
+### 1.3 只能「显式配置 + 按周期重新校准」的（不能自动算）
+- **指标 bar 长度**：`ema_periods [9,21,50,200]`、`rsi_period 14`、`kdj 9/3/3`、`bollinger 20`、`keltner 20`、`atr_period 14`、`trend_lookback 20`、`volume_ma_period 21`、`cvd_window 48`、`volatility_baseline_window 50`、VP `resolution_bins 300`/node 阈值。
+  - **不能机械 ÷4 或 ×4**：EMA/RSI 的平滑依赖 bar 数；15m 的 EMA9=2.25h，若「日历等价」变 1h 的 EMA2 就失去意义。应按目标周期重新选（如 4h 的 EMA 9/21/50/200 = 1.5/3.5/8/33d，天然 swing）。
+- **regime 阈值**：`trend_intensity 0.2/0.4`、`volatility_ratio 1.25/2.2`、`squeeze 1.0`、`volume_participation 1.0`、CVD 0.25/0.5、LS 1.5/0.6 —— 依赖各周期指标分布，**必须用新周期数据重校准**（预注册分位/分布规则，不在 test 上调）。
+- **策略数值**：ATR/R 参数（buffer/min_sl/max_entry/min_rr/edge/va）虽然尺度无关，但 ATR 时间尺度变了，**仍需按新周期验证**；`target_source`/`allowed_macro`/`quality_lookback` 需重定。
+- **执行**：`sl_slippage_buffer`（价格单位，BTC 10/XAUT 1）是交易所微观滑点、不随周期变，但相对更宽止损占比变小；`partial_tp`/BE/trail 是 R 尺度可保留；`pending_timeout` 应改时长（如 2h→8h/1 macro bar）并进 key。
+- **read/LLM**：若用 LLM read，prompt/visual/模型需按新周期适配（新 `read_key`、重读、预算）；**rule-read 0 LLM 可先绕过**（但 rule 的 EMA/regime 也是 bar 数，见 1.3）。
+
+### 1.4 版本/key 缺口（做 profile 前必须修，否则会静默复用旧产物）
+1. **`distill_version` 没覆盖 window 默认值与 profile/interval**：`distill_version = DISTILL_VERSION + canon_hash(distill.yaml)`；window 默认 336/240 不在文件里 → 改窗口/周期（若不动 distill.yaml）**不会换 feature key** → 错复用旧 feature/read。
+2. **`audit_key` 没覆盖 pending timeout/fill_window / micro 周期**：`audit_params_hash` 只有 fee+SL buffer；把 pending 2h 改成 8h（或换 profile）会改变成交/结果，但 audit key 不变 → 静默复用旧 audit。应把 `fill_window`（或 execution/profile hash）纳入 audit key。
+3. **`read_key` 的 prompt_hash 是模板原文 hash，不含填进去的 interval/时长**：若 profile 只改时间/提示（feature key 未变），可能复用旧 read。应把 profile hash（或 filled prompt hash）纳入 read key。
+4. **`strategy_hash` 只含 global⊕symbol 配置**：若 profile 提供策略覆盖（如 quality lookback 时长→bars），必须把 profile 解析后的生效值纳入 hash。
+5. **同一数据根混 profile**：`latest_decisions` 按 ts+created_at 取最新；不同 profile 的 ts 可能重叠 → 混用。应「一个 profile 一个数据根」+ manifest 记录 `profile/profile_hash/decision_interval` 并在 `verify_manifest` 校验。
+6. **live/backtest 网格不一致**：manifest step=2（30m）vs live gate 默认 15m；profile 应统一 `decision_interval` → backtest grid = live decide interval。
+
+## 2. 方案：Timeframe Profile（目标架构）
+
+### 2.1 核心思想
+- 引入 **profile**：一套自洽的「周期 + 决策间隔 + 窗口 + 指标长度 + regime 阈值 + 策略/exit 覆盖 + execution 超时 + 派生 lookback」配置。
+- **当前 15m/1h 视为 legacy 默认 profile**，配置文件/公式保持兼容（现有 29.4d read/decision/audit key **不变**）；新 profile 用 `config/timeframes/<id>/` + **独立数据根**（manifest 记录 profile）。
+- 代码只从 **profile resolved config** 读取；不再散落写死 15m/1h/336/240/32/2h。
+
+### 2.2 Profile 文件结构（建议）
+```
+config/timeframes/
+  swing_1h_4h/
+    profile.yaml        # 周期/决策间隔/窗口时长/pending 时长/派生 lookback/策略覆盖
+    distill.yaml        # 该 profile 的 features 配置（结构/指标/regime/window；完整独立）
+    prompt.md?          # 可选：该 profile 的 market_read prompt（无则用基础模板 + interval 变量）
+    # 策略：沿用 config/strategies/*/config.yaml（ATR/R 参数）；profile 只放需要按周期的覆盖（如 quality_lookback_minutes、allowed_macro 默认）
+```
+`profile.yaml` 示例（4h 决策 = micro 1h / macro 4h）：
+```yaml
+schema: 1
+id: swing_1h_4h
+timeframes: {micro: 1h, macro: 4h}
+decision_interval: 4h          # → grid_step = 4h / 1h = 4 micro bars
+windows: {micro_hours: 60, macro_hours: 336}   # 日历时长 → bars = hours/interval；校验 ≥ 指标 warmup
+# 也可允许显式 bars；但默认用时长，避免 336 bars 在不同周期变成 14d vs 336d
+execution:
+  pending_timeout: 4h          # 或 macro_bars: 1；→ fill_window = 4h/1h = 4 micro bars（进 audit key）
+derived:
+  lookbacks: {open_interest_hours: 4, long_short_ratio_hours: 1, funding_hours: 8}  # 转成 rows
+strategy_overrides:
+  vp_range: {quality_lookback_minutes: 480}   # 8h → 8 根 1h
+  vp_trend: {}                 # ATR/R 参数沿用；按新周期验证
+read:
+  mode: rule_momentum          # 0 LLM 实验；正式可切 llm（需重读预算）
+```
+- `distill.yaml` 每个 profile 独立（`window` 可以显式写 bars，或由 profile 的 `windows` 计算后注入 effective config；**effective distill 的 canonical hash 进 `distill_version`**）。
+- `windows` 用「时长→bars」：`bars = round(hours*60 / interval_minutes)`；打印/校验实际覆盖的日历时长，避免舍入漂移；每 profile 的指标 warmup（如 EMA200 + lookback）必须 ≤ window，否则启动校验报错。
+
+### 2.3 「自动算 vs 配置 vs 不变」分类（回答需求）
+| 类别 | 项 | 规则 |
+|---|---|---|
+| **自动算（macro/micro/时长）** | 决策网格 step | `decision_interval / micro_interval`（必须整数 ≥1） |
+| | 特征窗口 bars | `windows.*_hours` → bars；校验 ≥ 指标 warmup；注入 effective distill |
+| | pending timeout / fill_window | `execution.pending_timeout`（时长）→ micro bars；进入 audit key |
+| | derived lookback rows | `derived.lookbacks`（时长）÷ 派生数据行间隔（OI/LS 1h、funding 8h）→ 取最后 N 行 |
+| | `quality_lookback_bars` | `quality_lookback_minutes / micro_minutes`（≥1） |
+| | chart/prompt/labels | 由 intervals 渲染；prompt 模板变量；UI 显示由 profile |
+| | live decide interval / gate / pulse | **同 `decision_interval`**（修现存 15m vs 30m 不一致） |
+| | warmup/归档长度 | `max(windows, indicator warmup)` + 余量；归档脚本按 profile 算 |
+| **显式配置（profile/distill）** | 指标 bar 长度 | EMA/RSI/KDJ/BB/KC/ATR/trend_lookback/volume_ma/cvd/vol_baseline/VP bins | 每个 profile 明确值 + 选择理由（不机械缩放） |
+| | regime 阈值 | 每个 profile 用新周期数据**重校准**并记录来源/分位 |
+| | 策略/exit 数值 | ATR/R 参数沿用当前值作起点，按新周期验证；profile 可覆盖 `allowed_macro`/`target_source`/`quality_lookback` |
+| | `sl_slippage_buffer` | 每 symbol 价格单位（交易所微观），默认沿用；可选 profile 覆盖 |
+| | fee / precision / min qty | 不变 |
+| **不变（scale-free）** | exit R 倍数（BE/trail/partial）、min_rr、ATR 乘数、fee、audit 口径 | 语义保留；数值仍需新周期验证 |
+
+### 2.4 版本 / key / 数据根规则（关键）
+- **当前 legacy profile**：`config/distill.yaml`、`system.yaml`、`execution.yaml`、`strategies/*` 原样；`distill_version`/`strategy_hash`/`audit_params_hash`/prompt/visual **公式与值不变** → 现有 29.4d 产物、shadow 60d 产物都继续有效（回归测试锁 hash）。
+- **新 profile**：
+  - `profile_hash = H("profile", {id, timeframes, decision_interval, windows, distill_effective_canon, strategy_effective, execution_timeout, derived_lookbacks, prompt/read mode, visual})`。
+  - `distill_version = f"{DISTILL_VERSION}-{canon_hash(effective_distill)}-{profile_hash}"`（当前 legacy 不加 profile 段）；`feature_key` 自动变 → `read_key` 自动变。
+  - `read_key`：LLM 模式为 `H("read", feature_key, model, prompt_hash(effective/filled), visual_hash, READ_VERSION, profile_hash)`；rule 模式为 `H("read", feature_key, rule_ver, profile_hash)`（无需 LLM；规则版本常量）。
+  - `strategy_hash`：effective strategy config = base ⊕ symbol ⊕ profile overlay → 自动进 hash。
+  - `audit_params_hash = H("audit_params", fee, SL buffer, pending_fill_window, profile_hash)`（若实现时担心旧 key：新公式只用于 profile 或 bump AUDIT_VERSION；推荐一次性 bump `AUDIT_VERSION=3` 并重算 audit 0 LLM；旧 v1/v2 audit 保留）。
+  - `manifest`：加 `profile`/`profile_hash`/`decision_interval`/`grid_step`；`verify_manifest` 校验（换 profile/换周期 → 拒绝旧根，提示新建数据根）。
+  - 数据根：**一个 profile 一个数据根**（如 `backtest/` legacy 当前；`backtest_swing_1h_4h/`）；`BINARY_STAR_DATA_ROOT` 指定；目录结构不变（history/feature/read/decision/audit/patch/live/logs）。
+  - 归档长度/前导：warmup + 目标天数；由 profile 计算；`scripts/backfill_archive.py` 按 profile 的 intervals→klines 拉 1h/4h/1d。
+
+### 2.5 落地阶段（建议；先设计确认再动手）
+- **P1 配置解析层**：profile resolver（legacy 默认 / `config/timeframes/<id>`）；时长→bars 工具（window/decision/pending/quality/derived）；`system/config` 加载 resolved；**当前 key/hash 不变**回归测试；文档。
+- **P2 键/清单/执行对齐**：manifest profile；`distill_version`/`strategy_hash`/`read_key`/`audit_params_hash`（含 fill_window）；`AUDIT_VERSION` bump+重算（0 LLM）；gate/live decision interval = profile decision interval；UI/CLI 标签去硬编码；测试。
+- **P3 归档扩展**：`backfill_archive.py` 支持 `--intervals`/任意 `--total-days`/profile warmup；4h/1d klines；metrics/funding；shadow 验证。
+- **P4 第一个新 profile `swing_1h_4h`**：用 180–360d BTC 归档（XAUT 180d）→ 按分布重校准 regime/指标；rule-read 0 LLM → v2 评估/gross vs fee/folds；对比 30m。只有毛 edge 覆盖成本才谈后续。
+- **P5（仅当 P4 有信号）**：XAUT 4h/1h 180d；LLM read 对照（预算）；若 official 迁移：新数据根/新 profile、旧数据保留。
+- **1d/4h**：只在 4h/1h 有信号后做 BTC（需 ~700–1000d 归档；XAUT 历史不够）。
+
+## 3. 关键结论（给决策）
+1. 你的担心正确：**直接换周期会坏在一堆 bar 数参数上**；且现有代码还有 4 个 key/对齐缺口（distill window 未 hash、audit 未含 fill_window、prompt 未含 interval/profile、live 决策间隔 15m 与 backtest 30m 不一致）。
+2. 建议**先做 profile 架构（P1–P2，0 LLM、当前 legacy 完全兼容）**，再做 **`swing_1h_4h`（micro=1h/macro=4h）** 的归档+重校准+rule-read 实验；**不直接跳 4h/1d**。
+3. 周期迁移不会自动创造 edge；P4 仍以「毛 edge 能否覆盖成本」为唯一标准；不过则回到策略逻辑/数据源/停止。
+4. 不改当前 `backtest/`、当前 config 值、当前 read/decision/audit；新 profile 用新数据根 shadow 起步。
