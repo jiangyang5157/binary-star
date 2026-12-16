@@ -284,12 +284,17 @@ def apply_patch_report(symbol: str, run_id: str, cfg: Optional[dict] = None, *,
             f"报告为旧评估口径（audit_version={rec_audit_ver!r}，当前={keys.AUDIT_VERSION!r}），"
             "请按新口径重新运行进化后再应用")
     from src.pipeline import profile as _profile
+    _ap = _profile.active_profile(cfg)
+    if not _ap["legacy"]:
+        raise ValueError(
+            f"apply 写回目前只在 15m_1h（legacy）profile 开放：{_ap['id']} 的策略/exit 覆盖尚未 profile 化；"
+            "避免改到共享 config/strategies 与 config/execution")
     # 用 key-era profile 身份比较（15m_1h 的 key_profile="" 与旧报告兼容；新 profile 用其 id）
     rec_profile = (sel.get("filter") or {}).get("profile") or ""
-    cur_profile = _profile.active_profile(cfg)["key_profile"]
+    cur_profile = _ap["key_profile"]
     if rec_profile != cur_profile:
         raise ValueError(
-            f"报告属于 profile={rec_profile or '15m_1h'!r}，当前 profile={_profile.active_profile(cfg)['id']!r}；请切换到对应数据根后再应用")
+            f"报告属于 profile={rec_profile or '15m_1h'!r}，当前 profile={_ap['id']!r}；请切换到对应数据根后再应用")
     rec_strat = (sel.get("versions") or {}).get("strategies") or {}
     rec_exit = (sel.get("filter") or {}).get("exit_policy_hash") or (rep.get("baseline") or {}).get("exit_policy_hash")
     strategy_name = rep.get("strategy") or "vp_trend"
@@ -322,6 +327,12 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                     apply_root: Optional[Path] = None) -> dict:
     """评估一次进化：网格模式或 LLM 提议模式 → 报告（不写回，除非 ``apply=True``）。"""
     cfg = cfg or load_system_config()
+    from src.pipeline import profile as _profile
+    _prof = _profile.active_profile(cfg)
+    if not _prof["legacy"]:
+        raise ValueError(
+            f"进化写回目前只在 15m_1h（legacy）profile 开放：{_prof['id']} 的策略/exit 覆盖尚未 profile 化，"
+            "写回会改共享 config/strategies 与 config/execution；请先在 15m_1h 上进化，或直接做评估实验")
     dcfg = load_distill_config()
     symbol = common.resolve(symbol, cfg)
     t0 = time.monotonic()

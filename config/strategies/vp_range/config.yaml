@@ -9,7 +9,6 @@ min_sl_atr: 0.5                 # 止损不能窄于多少个 ATR
 edge_zone_atr: 0.5              # 价格离价值区边缘多近才反向挂单
 require_rejection: true         # 需要「拒绝 K 线」确认（触及边缘且收盘不反向），避免破位接刀
 min_va_atr: 2.0                 # 价值区宽度至少多少个 ATR（太窄=噪声，不可 fade）
-quality_lookback_bars: 32       # 检查最近多少根 micro bar 有过 VA 边界
 quality_tolerance_atr: 0.25     # 允许的越界容差（ATR 倍数）
 
 allowed_macro:                  # 只做震荡（趋势交给 vp_trend）

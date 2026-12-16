@@ -53,6 +53,7 @@ def test_legacy_hashes_and_behavior_unchanged():
     assert pending_timeout_minutes(cfg) == 120.0
     assert pending_fill_window(cfg) == 8
     assert load_strategy_config("vp_range", "BTCUSDT")["quality_lookback_bars"] == 32
+    assert prof["strategy_overrides"]["vp_range"] == {"quality_lookback_bars": 32}
     assert audit_params("BTCUSDT")["profile"] == ""
     assert audit_params("BTCUSDT")["fill_window"] == 8
 

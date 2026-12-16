@@ -41,12 +41,6 @@ params:
     max: 5.0
     doc: "价值区宽度下限（VA 宽 / macro ATR）；调大→只做更宽的区间、过滤更多"
     why: "<0.5 ATR 的 VA 太窄（区间无意义）；>5 ATR 只做极宽区间 → 0.5–5.0"
-  quality_lookback_bars:
-    type: int
-    min: 8
-    max: 96
-    doc: "区间质量回看多少根 micro bar（若近期破过 VA 边界则不可 fade）；调大→过滤更严格"
-    why: "int；<8 根回看太短（噪声）；>96 根≈1 天、过滤过严 → 8–96"
   quality_tolerance_atr:
     type: float
     min: 0.0

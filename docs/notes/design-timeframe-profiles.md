@@ -239,3 +239,11 @@ init <new_id> --from <base>  # 从现有 profile 复制脚手架（自动 key_er
 | `config/prompts/*.md`、`config/symbols/*.yaml` | 读盘 prompt、品种精度/滑点 | 基本无关；prompt 用 `<<MACRO_INTERVAL>>/<<MICRO_INTERVAL>>` 占位；profile 可覆盖 prompt 路径 |
 
 - 结论：**周期相关内容已收口到 `config/timeframes/<id>/`（profile+distill）**；根目录只剩「全局运行时/执行/视觉」；残留的 `long_short_ratio_period`（数据粒度契约）与 `chart_trendline.window`（视觉）已标注、不参与策略/决策。
+
+### 5.6 策略内「与周期相关」的参数怎么处理（已落地部分）
+- **分类**：
+  - **bar 数 / 时间尺度**（只对某周期有意义）→ 必须移出 `config/strategies/`，放 profile，用**时长**声明：`quality_lookback_minutes → quality_lookback_bars` 由 profile 换算。已做：`vp_range.quality_lookback_bars` 从策略 config/schema/进化白名单移除；`15m_1h` profile 加 `quality_lookback_minutes: 480`（→32 bars，strategy_hash 不变）；`1h_4h` 已有 480（→8 bars）。
+  - **ATR / R / ratio / 布尔 / 方向选择**（语义与周期无关）→ 留在策略 config 作共享默认；需要按周期调整时用 `profile.strategy_overrides`（如 `allowed_macro`、`min_rr`、风险宽度、`target_source`）。数值可随周期重验，但不需要换单位。
+  - **策略逻辑**（`micro/macro` 抽象字段）→ 与周期无关；但 `vp_trend`/`vp_range` 的 docstring 仍写 15m/1h（AST 进 strategy_hash；改=新策略版本，留到策略重构时一起做）。
+- **进化/写回**：当前 patch 写的是共享 `config/strategies` 与 `config/execution`；非 legacy profile 上 evolve/apply 已加 guard 拒绝（避免污染 15m_1h）。未来若在 1h_4h 上进化，应把 patch 写入该 profile 的 `strategy_overrides`（profile-scoped patch）——尚未实现。
+- **审计报告**：策略+蒸馏审计见 [strategy-distill-audit.md](strategy-distill-audit.md)（0 LLM；含 `vp_range` 拒绝确认 bug、VP 未参与 read/regime、no_fill/MFE 等证据与最小假设）。
