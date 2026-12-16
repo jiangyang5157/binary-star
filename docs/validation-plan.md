@@ -71,7 +71,7 @@
     - 分折：BTC audit F1/F2/F3 = −13.76/−3.27/+4.15R → 主口径 −23.69/−21.67/−3.58R（全负）；XAUT audit +1.26/−2.46/−4.74R → 主口径 −1.91/−5.25/−11.83R。70/30：BTC audit train −17.03/test +4.15 → 主口径 −45.37/−3.58；XAUT audit −1.20/−4.74 → 主口径 −7.17/−11.83。
     - 详见报告；**尚未改审计口径/代码/数据**。下一步：P0-2（读错方向 vs 止损被扫 + 多折/regime）→ P0-3 → 再议 P0-4 与进化目标/方案调整。
 
-- [ ] **P0-2 Walk-forward / 多折 + 亏损归因：「读错方向 vs 止损太紧被扫」**（预计 2–3h）
+- [x] **P0-2 Walk-forward / 多折 + 亏损归因：「读错方向 vs 止损太紧被扫」**（已完成 2026-12-16 · 报告 [notes/validation-p0-2-attribution.md](notes/validation-p0-2-attribution.md) · 脚本 `scripts/validate_attribution.py`，只读）
   - 多折：28 天切 3 个连续折（+ 可选 rolling/4 折）；逐折：fills、胜率、total R、avg R、成本后 R；重点看 BTC test +5.46R 是否只在某一折、XAUT −5.94R 是否各折一致。
   - Regime 拆分：用 features/regime 标志或 read.macro（趋势/震荡/波动高低）分组；按方向（LONG/SHORT）、按策略拆分。
   - **读错方向 vs 止损太紧**（核心）：
@@ -79,6 +79,13 @@
     - **止损太紧被扫**：SL 交易的 MFE 分布（SL 前最大有利偏移 ≥0.5R/≥1R 占比）；SL 后价格是否在剩余 forward 窗口内回到原 TP（「扫损后反弹」占比）；SL 距离/价格 vs ATR 与 MFE；breakeven/trailing 是否导致提前 SL；对比不同 risk 宽度（如把 SL 放宽到 1.5×/2× 的近似反事实，只读估算）。
     - 输出：亏损来源占比与结论（哪一类主导）；候选改进方向（更宽 SL/更低频/更高 min_rr/exit 调整/换周期），**只给建议，不改配置**。
   - 交付：只读脚本 + 报告（含分折/分 regime/方向/策略表 + 图形可选）。
+  - **P0-2 结果摘要（2026-12-16，audit→live 主口径）**：
+    - **BTC**：closed 126（TP 24/SL 102，no_fill 96）；SL = 初始 27 / moved 75 / gap 0。初始 SL 中 **MFE<0.25R 15/27（55.6%）**、≥0.5R **0/27**（None≥0.75R）；`initial_dir_wrong` −17.18R(15 单)、`initial_small_profit` −13.80R(12 单)、**`moved_loss_reduced` −20.89R(48 单)**、`moved_profit_locked` +8.95R(27 单)。**SL 后 24h 内触及原 TP 68/102（66.7%）**（moved 57/75=76%、初始 11/27=40.7%）；SL 后 24h MFE≥1R 82.4%。risk/ATR 中位 1.25（<1 ATR 仅 3/126）。→ **保护性/追踪止损（breakeven/trailing）被扫是最大已实现亏损来源；初始止损并不窄，但 55.6% 初始 SL 几乎没给有利机会（方向/入场/时机无 edge）**。
+    - **XAUT**：closed 23（TP 3/SL 20）；SL = 初始 10 / moved 10。初始 MFE<0.25R 4/10、≥0.5R 2/10、≥0.75R 1/10；`initial_dir_wrong` −4.91R、`initial_small_profit` −6.35R、`initial_gave_back` −1.20R、`moved_loss_reduced` −1.16R(3)、`moved_profit_locked` +3.10R(7)；SL 后 24h 回 TP 8/20（40%；moved 7/10）；risk/ATR 中位 2.0。→ 样本小，初始 SL 以方向/小幅浮盈回落为主，moved 一半（多为锁利）。
+    - **方向/read**：chosen 方向正确率 BTC 48.6–52.7%、XAUT 35–47.5%；**read.macro 方向正确率 ≈50%**（BTC 49.3–52.5% orders / 50.5–51.2% all；XAUT 33–46% orders / 48.6–51.2% all）→ **当前 read 无方向性 edge（≈抛硬币）**；BTC 订单 206/222 是 TREND_DOWN（几乎全 SHORT），regime 高度集中。
+    - **多折**：BTC audit F1/F2/F3 = −13.76/−3.27/+4.15R → live −23.69/−21.67/−3.58R（全负）；70/30 audit train −17.25/test +4.37 → live −45.76/−3.19。XAUT audit F1/F2/F3 = +1.26/−3.92/−3.29 → live −1.91/−10.60/−6.49；test 3 笔 0 胜。
+    - **执行真实性（重要）**：live `loop.py` 单仓位状态机（pending/open 时不再接新决策），而回测/audit 对每 ts 订单独立审计。近似单仓位过滤后：BTC accepted **108/222**（跳过 114，跳过单 live R −26.76R）→ live R **−22.18R**（全订单 −48.95R）；XAUT accepted **20/40**（跳过 20，跳过单 live R −9.63R）→ live R **−9.36R**（全订单 −19.00R）。→ 仍负，但**回测/进化当前多算约一倍订单与费用**；应在评估口径里模拟单仓位或过滤重叠订单。
+    - 结论：**不是「读错方向」单一问题，也不是「初始止损太窄」**；主要是 (a) read/方向 ≈50% 无 edge；(b) breakeven/trailing 保护性止损过早（BTC moved 占 SL 73.5%、76% 之后 24h 内回 TP）；(c) 费用结构（P0-1）；(d) 回测未模拟单仓位（多算机会/费用）。→ 进化方案应先改**评估口径/目标/门禁**（cost-aware + 单仓位 + 多折），再调 exit/策略参数；read/distill 暂不值得投入。
 
 - [ ] **P0-3 特征/规则基线（可选，0 LLM）**（预计 2–3h）
   - 用现有 features 的简单规则（如 EMA 排列/趋势强度、TREND/RANGE 标志、ATR）构造无 LLM-read 的基线策略（或直接规则），在相同 ts、相同成本口径下评估。
