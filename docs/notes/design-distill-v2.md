@@ -79,3 +79,10 @@
   2. 决定哪些字段进 feature/distill v2（新 scheme）与 LLM observation；建 v2 observation 快照落盘；
   3. order 层：候选几何（zone 锚点/目标/止损）+ 策略回测（0-LLM），再决定 LLM 是否/如何参与选择；
   4. liquidations estimator 或前向采集；1d/更高周期上下文；必要时补 5m。
+
+## 6. 深化诊断后的字段取舍（2026-12-17，详见 exp-distill-v2-deep.md）
+
+- **保留为 P0 风险/波动语境**：`rv24`（5/5 数据集高波动分位→未来 |收益| 更高，前后半段一致）、`ls_last`（高 LS→|收益| 更高且收益偏低，5/5；180d 半段不稳）、`oi_delta24`（4/5 |收益| 更高，regime 依赖）。用途：LLM 风险上下文、策略风险/仓位/波动过滤，**不作方向信号**。
+- **VP 区**：当前窗口 zone 对置换安慰剂的 S/R 优势不稳定；prior 窗口 support 在 XAUT 29d/BTC 180d 略好（60.4% vs 28.1%；68.5% vs 44.6%）但 BTC 60d 反向 → 仅作 LLM 结构语境 + order 候选锚点/目标/止损池，**不作独立信号**；`strength_hi` 略优但不一致；完整 zone 列表留作数据，不整包塞 LLM。
+- **低价值/暂缓**：`cvd8` 弱、`funding_last` / `large_trade_z` 跨数据集不一致；`liquidations` 仍缺（下一步 estimator/前向采集）。
+- **下一步**：① zone 锚点候选几何 0-LLM 回测（可执行性/费用/RR/保护，而非期待 edge）；② 把 P0/P1 字段落进 feature v2 / LLM observation（新 scheme，legacy 不动）；③ 重开 LLM 前修 raw 可观测性（raw/reasoning/usage/observation 落盘、失败不缓存、参数进 key）。

@@ -60,6 +60,10 @@
 - **内容**：VP 支撑/阻力区（macro 当前 + 前一滚动窗口 + micro 节点；zone 宽度/强度/触碰/守住-突破/角色；nearest S/R；VP 演化 POC/VA 迁移）、derived 序列（OI 1/4/24h delta/z/分位、LS 变化/分位/z、funding 24h 均值/累计/分位；liquidations 仍缺失 available=false）、flow/micro（taker/CVD 4/8/24、CVD 背离、大单 z、量能、影线/CLV、realized vol、range 位置、RSI/趋势）。
 - **初诊**：VP zone 180d 有触碰/守住/突破结构但**无方向 edge**（resistance 守 61.8%@4h、support 51.5%@4h，24h 27%/22%，方向收益≈0）；29d/60d support 做多亏/resistance 做空赚=下跌市偏空 beta；prior-window zone 样本小、180d 不成立 → 只宜作 LLM 语境/候选锚点/目标池，不作独立信号。LS 与未来收益负相关/|收益|正相关（BTC 29d −0.30/+0.42；180d −0.22/+0.28）；OI delta24 与未来收益负相关（regime 依赖）、与 |收益| 正相关；rv24 与 |收益| 强正相关（+0.23~0.41）；cvd8 弱正；large_trade/funding/wick 不稳 → 对波动/风险/regime 有价值，方向弱。
 - **LLM/order 门槛（用户原则）**：LLM 进不进看测试/策略；下一步深化 0-LLM 诊断（分组/对照/OOS）→ 决定哪些字段进 feature/distill v2（新 scheme）或 LLM observation；order 候选几何（zone 锚点/止损/目标）先 0-LLM 回测；重新启用 LLM 前先修 raw 可观测性（raw/usage/reasoning/finish_reason/observation 落盘、失败重试不缓存、参数进 key）。
+- **深化诊断（`scripts/distill_v2_deep.py`；[exp-distill-v2-deep.md](exp-distill-v2-deep.md)）**：
+  - VP zone vs 置换安慰剂：整体 held_w 与同分布置换接近（BTC29d support 15.3% vs 15.7%；BTC60d resistance 32.0% vs 35.8%）→ 当前窗 zone 位置无稳定 S/R 优势；`macro_prior` support 在 XAUT29d（60.4% vs 28.1%，n=96）/BTC180d（68.5% vs 44.6%，n=92）略好，但 BTC60d prior resistance 反向（62.1% vs 83.2%）→ 线索不一致、小样本；`strength_hi` 略优但不一致；方向仍随 regime（29d/60d 下跌：resistance 做空 60%+ 正、support 做多 35%）。
+  - derived/flow 条件：`rv24` 高 25% → 未来 24h |收益| 在 5/5 数据集更高（+0.44~+2.52pp），OOS 5/5 同号；`ls_last` 高 → |收益| 5/5 更高、收益 5/5 更低；`oi_delta24` 高 → |收益| 4/5 更高、regime 依赖；`cvd8` 弱；`funding_last`/`large_trade_z` 跨数据集不一致。
+  - 字段取舍：P0（风险/波动语境）rv24/LS/OI delta24；P1（LLM 语境+候选锚点）nearest S/R + zone 强度/触碰/角色/prior zones/VP evolution（少量摘要）；P2 仅数据/暂缓：完整 zones、funding、large_trade、wick、cvd8；liquidations 仍缺。**不作方向信号**；下一步 zone 锚点候选几何 0-LLM 回测 + P0/P1 落 feature v2/observation + LLM raw 可观测性修复。
 - 待补：liquidations（estimator/前向采集）、prior-day/session VP、zone age/acceptance、orderbook/flow probe、1d 上下文。
 
 ## 4. 不要再做（已证伪/已决定暂停）
