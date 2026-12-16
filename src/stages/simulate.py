@@ -5,7 +5,9 @@
 - 限价单在 `fill_window` 根内若价格触及 entry 视为成交；
 - 市价单在决策价成交；
 - 成交后按 SL 先于 TP 的保守顺序扫描（同一根同时触及时算 SL，避免高估）；
-- `pnl_r` = 毛 R − 往返手续费折算的 R。
+- `pnl_r` = 毛 R − 往返手续费折算的 R（`taker_fee` 为**每边**费率，内部按 2× 扣）；
+- `sl_slippage_buffer`：SL 成交价再差 buffer（live executor 的 stop-limit 缓冲；gap 同样再差；
+  partial TP 后按剩余 qty；不改变触发时点；静态路径同样计入）。
 """
 from __future__ import annotations
 
@@ -46,7 +48,8 @@ def _finish(order: OrderPlan, entry: float, exit_price: float, risk: float,
 
 def simulate_order(order: OrderPlan, forward_bars: List[Any], taker_fee: float = 0.0,
                    fill_window: int = 8,
-                   exit_policy: Optional[ExitPolicyConfig] = None) -> TradeResult:
+                   exit_policy: Optional[ExitPolicyConfig] = None,
+                   sl_slippage_buffer: float = 0.0) -> TradeResult:
     """模拟一张订单的成交与结局。
 
     - **pending timeout = ``fill_window``**：限价单最多等这么多根 bar，没等到 → ``no_fill``；
@@ -83,7 +86,8 @@ def simulate_order(order: OrderPlan, forward_bars: List[Any], taker_fee: float =
                            unfilled_proximity_r=round(best / risk, 4) if best is not None else None)
 
     if exit_policy is not None:
-        return _simulate_managed(order, entry, fill_idx, forward_bars, risk, taker_fee, exit_policy)
+        return _simulate_managed(order, entry, fill_idx, forward_bars, risk, taker_fee, exit_policy,
+                                 sl_slippage_buffer)
 
     # 2) static exit scan (SL first — conservative), 同时跟踪 MAE/MFE；不设 post-fill 超时
     mae = mfe = 0.0
@@ -94,14 +98,16 @@ def simulate_order(order: OrderPlan, forward_bars: List[Any], taker_fee: float =
             mae = max(mae, entry - bar.low)
             mfe = max(mfe, bar.high - entry)
             if bar.low <= order.sl:
-                return _finish(order, entry, order.sl, risk, bars_held, fill_idx, "sl", taker_fee, mae, mfe)
+                return _finish(order, entry, order.sl - sl_slippage_buffer, risk, bars_held, fill_idx,
+                               "sl", taker_fee, mae, mfe)
             if bar.high >= order.tp:
                 return _finish(order, entry, order.tp, risk, bars_held, fill_idx, "tp", taker_fee, mae, mfe)
         else:
             mae = max(mae, bar.high - entry)
             mfe = max(mfe, entry - bar.low)
             if bar.high >= order.sl:
-                return _finish(order, entry, order.sl, risk, bars_held, fill_idx, "sl", taker_fee, mae, mfe)
+                return _finish(order, entry, order.sl + sl_slippage_buffer, risk, bars_held, fill_idx,
+                               "sl", taker_fee, mae, mfe)
             if bar.low <= order.tp:
                 return _finish(order, entry, order.tp, risk, bars_held, fill_idx, "tp", taker_fee, mae, mfe)
     return TradeResult(filled=True, exit_reason="open", entry_price=round(entry, 8),
@@ -111,7 +117,8 @@ def simulate_order(order: OrderPlan, forward_bars: List[Any], taker_fee: float =
 
 def _simulate_managed(order: OrderPlan, entry: float, fill_idx: int, bars: List[Any],
                       risk: float, fee: float,
-                      policy: ExitPolicyConfig) -> TradeResult:
+                      policy: ExitPolicyConfig,
+                      sl_slippage_buffer: float = 0.0) -> TradeResult:
     """按 ExitPolicy 管理仓位（breakeven / trailing / partial TP），返回加权 R；不设 post-fill 超时。"""
     long_side = order.direction == "LONG"
     state = ExitState(direction=order.direction, entry=entry, risk=risk,
@@ -120,9 +127,12 @@ def _simulate_managed(order: OrderPlan, entry: float, fill_idx: int, bars: List[
         bar = bars[j]
         res = step(state, bar, policy, fee)
         if res.exited:
+            exit_price = res.exit_price
+            if res.exit_reason == "sl" and sl_slippage_buffer:
+                exit_price = (exit_price - sl_slippage_buffer) if long_side else (exit_price + sl_slippage_buffer)
             state.realized_price_pnl += (
-                (res.exit_price - entry) if long_side else (entry - res.exit_price)) * state.qty
-            return _managed_result(order, entry, res.exit_price, state, risk, fee,
+                (exit_price - entry) if long_side else (entry - exit_price)) * state.qty
+            return _managed_result(order, entry, exit_price, state, risk, fee,
                                    j - fill_idx + 1, fill_idx, res.exit_reason)
 
     # 数据走完仍未出场 → open（未决，不计入已平仓统计）

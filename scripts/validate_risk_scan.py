@@ -18,7 +18,7 @@ import os
 import sys
 from dataclasses import replace
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(__file__).resolve().parent
@@ -36,7 +36,7 @@ from src.stages.feature import feature_pack_from_artifact  # noqa: E402
 from src.stages.read import market_read_from_artifact  # noqa: E402
 from src.store import artifacts, keys  # noqa: E402
 from src.store.history import derived_digest_inputs, load_klines, to_candles  # noqa: E402
-from src.strategies.base import MarketContext, load_strategy_config, load_strategies  # noqa: E402
+from src.strategies.base import MarketContext, load_strategy_config  # noqa: E402
 from src.store.history import window_at  # noqa: E402
 from src.utils.path_utils import data_root_rel  # noqa: E402
 
@@ -92,7 +92,6 @@ def analyze_symbol(sym: str, cfg: dict) -> dict:
     policy = load_exit_policy(symbol=sym)
     fill_window = pending_fill_window(cfg)
     sl_buffer = float(load_symbol_config(sym).get("sl_slippage_buffer", 0.0) or 0.0)
-    ep_hash = keys.exit_policy_hash(sym)
     decs = latest_decisions(artifacts.list_artifacts("decision", sym, cfg))
     names = common.default_strategies(sym)
     # 预载每个 ts 的 context（feature/read/raw；当前 LLM read 固定不变）

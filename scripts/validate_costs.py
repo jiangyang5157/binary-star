@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
-import json
 import math
 import sys
 from dataclasses import dataclass
@@ -39,7 +38,6 @@ from src.stages.audit import latest_decisions  # noqa: E402
 from src.store import artifacts, keys  # noqa: E402
 from src.store.history import load_klines, to_candles  # noqa: E402
 from src.strategies.base import OrderPlan  # noqa: E402
-from src.utils.path_utils import resolve_project_root  # noqa: E402
 
 FEE_AUDIT = 0.0004      # 旧 audit 口径（simulate_order 内按每边扣 2*fee*entry/risk）
 FEE_LIVE = 0.001        # execution.yaml taker_fee_rate（每边；用户确认）
@@ -175,7 +173,6 @@ def analyze(symbol: str, cfg: dict, fee_live: float) -> dict:
     micro_iv = cfg["data"]["timeframes"]["micro"]["interval"]
     micro_ms = common.micro_ms_of(cfg)
     all_bars = load_klines(sym, micro_iv, cfg)
-    bars_ts = [int(b["open_time"]) for b in all_bars]
     policy = load_exit_policy(symbol=sym)
     fill_window = pending_fill_window(cfg)
     sl_buffer = float(load_symbol_config(sym).get("sl_slippage_buffer", 0.0) or 0.0)
@@ -197,7 +194,7 @@ def analyze(symbol: str, cfg: dict, fee_live: float) -> dict:
         if order is None:
             continue
         ts = int(d["ts"])
-        akey = keys.audit_key(d.get("key") or "", ep_hash, keys.AUDIT_VERSION)
+        akey = keys.legacy_audit_key(d.get("key") or "", ep_hash, "1")
         au = artifacts.load_artifact("audit", sym, ts, akey, cfg)
         if au is None:
             continue

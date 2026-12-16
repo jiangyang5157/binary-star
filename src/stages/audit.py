@@ -1,7 +1,7 @@
 """Stage 6 — audit：拿 decision（有 order）在未来 raw 上模拟 → 只有 **resolved** 才落
 ``audit/<ts>_<key>.json``。
 
-- audit key = ``H("audit", decision_key, exit_policy_hash, AUDIT_VERSION)``（只对已定结果；
+- audit key = ``H("audit", decision_key, exit_policy_hash, audit_params_hash(symbol), AUDIT_VERSION)``（只对已定结果；
   key 里没有 forward_end → 严格 1（有 order 的）decision : 1 audit）
 - ``hold``（无 order）→ 不写 audit；``open``（已成交未碰 TP/SL）/ ``pending``（forward 不够）
   → 不写，按需派生（重跑 audit 幂等：已存在 skip，未定下次再算）
@@ -15,7 +15,7 @@ import time
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional
 
-from src.execution.exit_policy import load_exit_policy, pending_fill_window
+from src.execution.exit_policy import audit_cost_params, load_exit_policy, pending_fill_window
 from src.pipeline.data import load_system_config
 from src.stages import common
 from src.stages.simulate import simulate_order
@@ -24,7 +24,6 @@ from src.store.history import ensure_history, load_klines, to_candles
 from src.strategies.base import OrderPlan
 from src.utils.run_log import log_event
 
-TAKER_FEE = 0.0004        # 审计模拟用的往返手续费率（与既有回测口径一致）
 RESOLVED = ("tp", "sl", "no_fill")
 
 
@@ -63,7 +62,8 @@ def audit_decision(symbol: str, decision: dict, cfg: Optional[dict] = None,
     ts = int(decision.get("ts") or 0)
     order = _order_of(decision)
     ep_hash = keys.exit_policy_hash(symbol)
-    akey = keys.audit_key(dkey, ep_hash, keys.AUDIT_VERSION)
+    fee_rate, sl_buffer = audit_cost_params(symbol)      # v2 成本口径：fee 每边来自 execution.yaml + SL buffer
+    akey = keys.audit_key(dkey, ep_hash, keys.AUDIT_VERSION, symbol=symbol)
     if order is None:
         return {"decision_key": dkey, "key": akey, "status": "hold", "written": False, "audit": None}
     existing = artifacts.load_artifact("audit", symbol, ts, akey, cfg)
@@ -82,7 +82,8 @@ def audit_decision(symbol: str, decision: dict, cfg: Optional[dict] = None,
         """→ (result | None, status)：resolved（tp/sl/no_fill 且 fill_window 已走完）| open | pending。"""
         if not forward:
             return None, "pending"
-        result = simulate_order(order, to_candles(forward), TAKER_FEE, fill_window, exit_policy=policy)
+        result = simulate_order(order, to_candles(forward), fee_rate, fill_window,
+                                exit_policy=policy, sl_slippage_buffer=sl_buffer)
         reason = result.exit_reason
         if reason in ("bad_order", "no_data"):
             return result, "pending"
@@ -108,6 +109,9 @@ def audit_decision(symbol: str, decision: dict, cfg: Optional[dict] = None,
         "decision_ref": f"decision/{keys.ts_name(ts)}_{dkey}.json",
         "exit_policy_hash": ep_hash,
         "audit_version": keys.AUDIT_VERSION,
+        "cost_model": {"taker_fee_rate": fee_rate, "fee_per_side": True,
+                       "sl_slippage_buffer": sl_buffer,
+                       "funding": 0.0, "borrow_interest": "not_modeled"},
         "outcome": asdict(result),
         "forward": {"start_ms": int(forward[0]["open_time"]),
                     "end_ms": _forward_end_ms(forward, result)},

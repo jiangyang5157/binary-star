@@ -13,11 +13,10 @@ from __future__ import annotations
 import argparse
 import bisect
 import datetime as _dt
-import math
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(__file__).resolve().parent
@@ -35,7 +34,7 @@ from src.store.history import load_klines, to_candles  # noqa: E402
 from src.strategies.base import OrderPlan  # noqa: E402
 from src.utils.path_utils import data_root_rel  # noqa: E402
 
-from validate_costs import FEE_AUDIT, FEE_LIVE, _run_scenario  # noqa: E402
+from validate_costs import FEE_LIVE, _run_scenario  # noqa: E402
 
 HORIZONS = (4, 8, 16, 32)   # micro bars (15m): 1h / 2h / 4h / 8h
 POST_SL_H = (32, 96)        # after-SL look-ahead: 8h / 24h
@@ -137,7 +136,7 @@ def load_symbol_records(sym: str, cfg: dict, fee_live: float) -> dict:
         if order is None:
             continue
         ts = int(d["ts"])
-        akey = keys.audit_key(d.get("key") or "", ep_hash, keys.AUDIT_VERSION)
+        akey = keys.legacy_audit_key(d.get("key") or "", ep_hash, "1")
         au = artifacts.load_artifact("audit", sym, ts, akey, cfg)
         if au is None:
             continue

@@ -96,8 +96,15 @@
     - **XAUT**：rule_momentum 26/17 → audit −18.64/live −63.38；rule_macro_only 92/59 → −49.02/−153.20；LLM 现状 40/23 → −5.94/−19.00。方向正确率（2h/8h）：rule_momentum 38.5%/53.8%、rule_macro_only 40.2%/33.7%、LLM 37.5%/35.0%。→ XAUT 样本小（23 filled），LLM 选单更少、净亏更小，但方向准确率与规则接近；不能证明 read 有显著增量。
     - **结论**：① LLM read 相对 features 简单规则**没有稳定方向性增量**（BTC 规则更优；XAUT 小样本 LLM 少亏但方向≈随机）；② features 本身存在弱方向信号（BTC macro 60% 2h），但**不足以覆盖成本**；③ 先改评估口径/成本/exit/策略结构，**暂不投入 read/prompt/model 或 distill 重读**；rule-read 可作为 0-LLM 对照/候选（需更多数据再定）。
 
-- [ ] **P0-4（条件项，需用户确认）审计口径定稿 & 重算**（0 LLM；若采纳）
+- [x] **P0-4（用户已批准）审计口径定稿 & 重算**（已完成 2026-12-16；0 LLM；旧 audits 保留）
   - 定稿 TAKER_FEE（0.001/边）、SL slippage buffer、是否计 funding/TP/成交假设；改代码/常量 → **bump `AUDIT_VERSION`** → 重算 audit（0 LLM）；旧 audits 保留为旧版本；read/decision 不动。需用户明确确认后执行。
+  - **P0-4 完成（2026-12-16，用户批准）**：
+    - 成本口径：`taker_fee_rate` 从 `execution.yaml` 单一来源读取（0.001/边，`2*fee*entry/risk`）；`sl_slippage_buffer` 从 `config/symbols/<SYM>.yaml` 读（BTC 10.0 / XAUT 1.0），`simulate_order` 对 SL 成交价再差 buffer（含 gap、partial 剩余 qty；不改变触发时点）；无 funding；借币利息暂不计。
+    - key/版本：**`AUDIT_VERSION` 1→2**；`audit_key = H("audit", decision_key, exit_policy_hash, audit_params_hash(symbol), AUDIT_VERSION)`（fee/SL buffer 进 key，改参数自动换 key）；保留 `keys.legacy_audit_key()` 读 v1 旧 audit；`audit` payload 增加 `cost_model`。`patch.py` 评估（baseline 现算 + candidate 重放）同步用 v2 fee/buffer，并修复 baseline/audit_keys 未按 symbol 取 exit hash/params 的旧 bug；`query.py` 审计读取按 symbol。
+    - **重算结果**：BTC 222 orders（126 closed：TP21/SL105/no_fill96）**v2 total R = −48.94R**；XAUT 40 orders（23 closed：TP2/SL21/no_fill17）**−19.00R**；与 P0-1 `fee_live_plus_slbuf` 场景完全一致（−48.94 / −19.00）。旧 audits 保留（P0-1/0-2/0-3 脚本用 legacy key 仍可复现旧报告：mismatches=0）。read/decision/feature 完全未动（0 LLM）。
+    - tests：更新 mock 期望值/audit key 断言；**329 passed**。`build_mock` 与 live mock 同步 v2（live 在 audit 基础上再加额外不利滑点）。
+    - 注意：当前已 apply 的 XAUT 配置**未改**；在新口径下它是 −19.00R（旧口径 −5.94R）→ 旧「ACCEPTED」不再成立；旧 patch 报告保留为旧口径历史，不应据旧报告继续 apply/上线。
+    - 下一项（已批准，待实施）：**P0-5 评估层 v2**（单仓位 accepted 过滤 + 3 折/70-30 + net R fitness + fills/fold/breakeven 门禁 + 报告/LLM 证据/UI 字段）。
 
 #### 3.1 不做合约 → 没有 funding；对应成本是 Spot Margin 借币利息
 
@@ -140,6 +147,8 @@
 - [ ] **P4-3 distill / read 上层实验**（贵；shadow 根 + 子区间筛候选；`distill_version`/`read_key` 变；旧数据保留；需预算与方案确认）。
 - [ ] **P4-4 仲裁规则**（当前 0 重叠 → 暂不做；出现 ≥2 单/ts 后再离线对比）。
 - [ ] **P4-5 审计口径增强**（funding、真实成交/滑点模型、部分成交/排队；改代码需 bump `AUDIT_VERSION`）。
+
+- [ ] **P0-5 评估层 v2（用户已批准；下一步实施）**：selection/evolution 层按 live 单仓位过滤重叠订单（all vs accepted 并列，fitness 用 accepted）；报告 70/30 + 3 折；ACCEPTED 门禁（net R、fills、fold、breakeven fee、fragile）；报告/预览/LLM evidence/UI 字段；tests/docs。
 
 ## 4. 上线门禁（Pre-registered；建议草案，P2 后可按结果收紧）
 

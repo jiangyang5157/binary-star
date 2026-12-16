@@ -27,9 +27,8 @@ from typing import Dict, List, Optional, Tuple
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.execution.exit_policy import load_exit_policy, pending_fill_window  # noqa: E402
+from src.execution.exit_policy import audit_cost_params, load_exit_policy, pending_fill_window  # noqa: E402
 from src.pipeline.data import Candle  # noqa: E402
-from src.stages.audit import TAKER_FEE  # noqa: E402
 from src.stages.simulate import simulate_order  # noqa: E402
 from src.store import keys  # noqa: E402
 from src.strategies.base import OrderPlan  # noqa: E402
@@ -260,6 +259,7 @@ def _design_order(direction: str, kind: str, ref: float, forward: List[Candle],
                   symbol: str, desired: str, fill_window: int):
     """返回 (OrderPlan, TradeResult) —— 在 forward 上第一次得到 desired 结局的候选。"""
     policy = load_exit_policy(symbol=symbol)
+    fee_rate, sl_buffer = audit_cost_params(symbol)
 
     def sim(entry: float, r: float, m: float):
         r = max(round(r, 2), 0.01)
@@ -268,7 +268,8 @@ def _design_order(direction: str, kind: str, ref: float, forward: List[Candle],
         else:
             tp, sl = round(entry - m * r, 2), round(entry + r, 2)
         order = OrderPlan(direction, kind, entry, tp, sl)
-        res = simulate_order(order, forward, TAKER_FEE, fill_window, exit_policy=policy)
+        res = simulate_order(order, forward, fee_rate, fill_window, exit_policy=policy,
+                             sl_slippage_buffer=sl_buffer)
         return order, res, _classify(res, len(forward), fill_window)
 
     if desired in ("no_fill", "pending"):
@@ -459,7 +460,8 @@ def build_symbol(out_dir: Path, symbol: str, anchors, hours_micro: float, hours_
         if res is not None:
             got = _classify(res, len(forward), fill_window)
             if got in ("tp", "sl", "no_fill"):
-                akey = keys.audit_key(dkey, exit_hash, AUDIT_VERSION)
+                fee_rate, sl_buffer = audit_cost_params(symbol)
+                akey = keys.audit_key(dkey, exit_hash, AUDIT_VERSION, symbol=symbol)
                 if got == "no_fill":
                     end_idx = min(len(forward), fill_window) - 1
                 else:
@@ -471,6 +473,9 @@ def build_symbol(out_dir: Path, symbol: str, anchors, hours_micro: float, hours_
                     "decision_key": dkey,
                     "decision_ref": f"decision/{tsname(ts)}_{dkey}.json",
                     "exit_policy_hash": exit_hash, "audit_version": AUDIT_VERSION,
+                    "cost_model": {"taker_fee_rate": fee_rate, "fee_per_side": True,
+                                   "sl_slippage_buffer": sl_buffer, "funding": 0.0,
+                                   "borrow_interest": "not_modeled"},
                     "outcome": asdict(res),
                     "forward": {"start_ms": forward[0].open_time, "end_ms": fwd_end},
                     "resolved": True,
@@ -489,7 +494,7 @@ def build_symbol(out_dir: Path, symbol: str, anchors, hours_micro: float, hours_
 def _write_patch(out_dir: Path, xaut_rows: List[dict], sversions: dict) -> List[dict]:
     exit_hash = keys.exit_policy_hash("XAUTUSDT")
     decision_keys = [r["decision"] for r in xaut_rows]
-    audit_keys = [keys.audit_key(r["decision"], exit_hash, AUDIT_VERSION)
+    audit_keys = [keys.audit_key(r["decision"], exit_hash, AUDIT_VERSION, symbol="XAUTUSDT")
                   for r in xaut_rows if r["strategy"] is not None]
     S = lambda o, f, c, op, w, wr, avg, tot: {   # noqa: E731
         "orders": o, "fills": f, "closed": c, "open": op, "wins": w,
@@ -562,8 +567,9 @@ def _write_live(out_dir: Path, xaut_rows: List[dict]) -> None:
     """
     root = out_dir / "XAUTUSDT"
     by_hour = {r["ts"]: r for r in xaut_rows}
-    slip = 0.4              # 真实成交滑点（价格）；audit 按 TP/SL 精确价成交
+    slip = 0.4              # 真实成交额外滑点（价格）；audit 已含 SL buffer，live 再差一点（滑点级）
     risk_usdt = 4.0
+    fee_rate, _sl_buffer = audit_cost_params("XAUTUSDT")
 
     def _load(kind: str, row: dict, key: str) -> dict:
         return json.loads((root / kind / f"{row['ts_name']}_{key}.json").read_text(encoding="utf-8"))
@@ -578,9 +584,10 @@ def _write_live(out_dir: Path, xaut_rows: List[dict]) -> None:
         entry, sl, tp = float(order["entry"]), float(order["sl"]), float(order["tp"])
         sign = 1.0 if order["direction"] == "SHORT" else -1.0     # 不利方向 = +sign*slip
         r = abs(entry - sl)
-        exit_price = round((tp if o["exit_reason"] == "tp" else sl) + sign * slip, 2)
+        base_exit = float(o["exit_price"]) if o.get("exit_price") is not None else (tp if o["exit_reason"] == "tp" else sl)
+        exit_price = round(base_exit + sign * slip, 2)
         gross_r = ((entry - exit_price) if sign > 0 else (exit_price - entry)) / r
-        pnl_r = round(gross_r - 2 * TAKER_FEE * entry / r, 4)
+        pnl_r = round(gross_r - 2 * fee_rate * entry / r, 4)
         qty = round(risk_usdt / r, 3)
         closed.append({
             "row": row, "dec": dec, "order": order,

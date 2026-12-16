@@ -17,7 +17,7 @@ import os
 import sys
 from dataclasses import replace
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(__file__).resolve().parent
@@ -30,7 +30,7 @@ from src.pipeline.data import load_system_config  # noqa: E402
 from src.pipeline.symbol_config import load_symbol_config  # noqa: E402
 from src.stages import common  # noqa: E402
 from src.stages.audit import latest_decisions  # noqa: E402
-from src.store import artifacts, keys  # noqa: E402
+from src.store import artifacts  # noqa: E402
 from src.store.history import load_klines, to_candles  # noqa: E402
 from src.strategies.base import OrderPlan  # noqa: E402
 from src.utils.path_utils import data_root_rel  # noqa: E402
@@ -51,7 +51,6 @@ def _order_plan(d: dict) -> Optional[OrderPlan]:
 
 def _policies(base):
     """候选 exit 策略（共同候选 + 保留 base）。"""
-    cur = (base.breakeven_r, base.trail_start_r, base.trail_distance_r, tuple(base.partial_tp or ()))
     out = [("base", base)]
     def add(name, be=None, st=None, dist=None, pt="keep"):
         if be is None: be = base.breakeven_r
@@ -85,7 +84,6 @@ def analyze_symbol(sym: str, cfg: dict) -> dict:
     policy = load_exit_policy(symbol=sym)
     fill_window = pending_fill_window(cfg)
     sl_buffer = float(load_symbol_config(sym).get("sl_slippage_buffer", 0.0) or 0.0)
-    ep_hash = keys.exit_policy_hash(sym)
     decs = latest_decisions(artifacts.list_artifacts("decision", sym, cfg))
     dec_ts = [int(d["ts"]) for d in decs]
     split_ts = dec_ts[max(0, int(len(dec_ts) * 0.7) - 1)] if dec_ts else 0

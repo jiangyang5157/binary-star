@@ -215,7 +215,7 @@ def test_audit_only_writes_resolved(root):
     dec = _order_decision(ts, o)
     res = audit_stage.audit_decision(SYMBOL, dec, root, ensure=False)
     assert res["status"] == "resolved" and res["written"] is True
-    assert res["key"] == keys.audit_key(dec["key"], keys.exit_policy_hash(SYMBOL), keys.AUDIT_VERSION)
+    assert res["key"] == keys.audit_key(dec["key"], keys.exit_policy_hash(SYMBOL), keys.AUDIT_VERSION, symbol=SYMBOL)
     a = res["audit"]
     assert a["resolved"] is True and a["outcome"]["filled"] is True
     assert a["decision_ref"] == f"decision/{keys.ts_name(ts)}_{dec['key']}.json"

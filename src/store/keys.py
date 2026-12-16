@@ -12,7 +12,7 @@
   - feature  : ``distill_version()`` = ``f"{DISTILL_VERSION}-{canon_hash(distill.yaml)}"``
   - read     : ``model`` + ``prompt_hash()`` + ``visual_hash()`` + ``READ_VERSION``
   - decision : ``strategy_versions``（AST+config，``strategy_hash``）+ ``DECISION_VERSION``
-  - audit    : ``exit_policy_hash()`` + ``AUDIT_VERSION``
+  - audit    : ``exit_policy_hash()`` + ``audit_params_hash(symbol)``（fee/SL buffer）+ ``AUDIT_VERSION``
   - patch    : ``EVOLVE_VERSION`` + selection
 
 - ``ts`` = 决策 bar 的 ``open_time``（ms）；文件名 ``<UTC ts>_<key>.json``。
@@ -34,7 +34,7 @@ from src.utils.path_utils import resolve_project_root
 DISTILL_VERSION = "1"
 READ_VERSION = "1"
 DECISION_VERSION = "1"
-AUDIT_VERSION = "1"
+AUDIT_VERSION = "2"
 EVOLVE_VERSION = "1"
 
 SCHEMA_VERSION = 1
@@ -128,10 +128,31 @@ def decision_key(read_key_str: str, strategies: Dict[str, str],
     return H("decision", read_key_str, strategies, decision_version)
 
 
-def audit_key(decision_key_str: str, exit_policy_hash_str: Optional[str] = None,
-              audit_version: str = AUDIT_VERSION, symbol: Optional[str] = None) -> str:
+def audit_params_hash(symbol: Optional[str] = None) -> str:
+    """审计/回测成本参数 hash：taker_fee_rate（每边，来自 execution.yaml）+ sl_slippage_buffer（该 symbol）。
+
+    改 fee / SL buffer 会自动换 audit key（避免静默复用旧 audit）；不含 funding（不做合约；
+    Spot Margin 借币利息暂不计）。
+    """
+    from src.execution.exit_policy import audit_cost_params
+
+    fee, buf = audit_cost_params(symbol)
+    return H("audit_params", {"taker_fee_rate": fee, "sl_slippage_buffer": buf})
+
+
+def legacy_audit_key(decision_key_str: str, exit_policy_hash_str: Optional[str] = None,
+                     audit_version: str = "1", symbol: Optional[str] = None) -> str:
+    """v1 旧 audit key（无 audit_params_hash；AUDIT_VERSION="1"）——仅用于读取历史 audit/复现旧报告。"""
     return H("audit", decision_key_str,
              exit_policy_hash_str or exit_policy_hash(symbol), audit_version)
+
+
+def audit_key(decision_key_str: str, exit_policy_hash_str: Optional[str] = None,
+              audit_version: str = AUDIT_VERSION, symbol: Optional[str] = None,
+              params_hash: Optional[str] = None) -> str:
+    return H("audit", decision_key_str,
+             exit_policy_hash_str or exit_policy_hash(symbol),
+             params_hash or audit_params_hash(symbol), audit_version)
 
 
 # ── 网格 ──────────────────────────────────────────────────────────

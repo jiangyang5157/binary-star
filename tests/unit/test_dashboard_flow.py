@@ -169,7 +169,7 @@ def test_trades_and_performance(mock_root, rows):
     assert perf["win_rate"] == 50.0
     assert perf["max_drawdown_pct"] > 0
     assert len(perf["equity_curve"]) == 12
-    assert perf["net_pnl_pct"] == pytest.approx(0.913, abs=0.01)
+    assert perf["net_pnl_pct"] == pytest.approx(-1.754, abs=0.01)
 
     live = c.get("/api/trades?source=live").json()["trades"]
     assert len(live) == 2
@@ -318,7 +318,7 @@ def test_patches_history(mock_root, rows):
     assert bs["vp_trend"]["closed"] + bs["vp_range"]["closed"] == 4
     assert bs["vp_trend"]["train"]["closed"] + bs["vp_trend"]["test"]["closed"] == bs["vp_trend"]["closed"]
     assert bs["vp_trend"]["orders"] >= bs["vp_trend"]["chosen_orders"]
-    assert bs["vp_trend"]["total_r"] == pytest.approx(-0.72, abs=0.02) and bs["vp_range"]["total_r"] == pytest.approx(1.8, abs=0.02)
+    assert bs["vp_trend"]["total_r"] == pytest.approx(-1.9798, abs=0.02) and bs["vp_range"]["total_r"] == pytest.approx(1.5001, abs=0.02)
     assert d["thresholds"] == {"min_fills": 5, "min_fills_test": 2, "margin": 1.0}
     assert d["grid_limits"]["max_candidates"] == 60
     assert "default_grid" not in d   # 不再有默认网格（网格必须自己填）
@@ -390,7 +390,7 @@ def test_sessions_server_side_filters_and_summary(mock_root, rows):
     s = all_["summary"]
     assert (s["hold"], s["tp"], s["sl"], s["no_fill"], s["open"]) == (4, 3, 3, 3, 3)
     assert s["orders"] == 12 and s["resolved"] == 9 and s["closed"] == 6
-    assert s["wins"] == 3 and s["win_rate"] == 50.0 and s["net_r"] == pytest.approx(0.913, abs=0.01)
+    assert s["wins"] == 3 and s["win_rate"] == 50.0 and s["net_r"] == pytest.approx(-1.754, abs=0.01)
 
     tp = c.get("/api/sessions?limit=100&result=tp").json()
     assert tp["total"] == 3 and all(r["result"] == "tp" for r in tp["sessions"])
@@ -544,9 +544,9 @@ def test_performance_by_strategy(mock_root):
     bs = p["by_strategy"]
     assert set(bs) == {"vp_range", "vp_trend"}
     assert bs["vp_range"]["orders"] == 4 and bs["vp_range"]["wins"] == 1
-    assert bs["vp_range"]["total_r"] == pytest.approx(1.8, abs=0.01)
+    assert bs["vp_range"]["total_r"] == pytest.approx(1.5, abs=0.01)
     assert bs["vp_trend"]["orders"] == 8 and bs["vp_trend"]["wins"] == 2
-    assert bs["vp_trend"]["total_r"] == pytest.approx(-0.887, abs=0.01)
+    assert bs["vp_trend"]["total_r"] == pytest.approx(-3.254, abs=0.01)
     assert bs["vp_trend"]["win_rate"] == 40.0
 
 
@@ -786,9 +786,9 @@ def test_performance_by_confidence(mock_root):
     bc = p["by_confidence"]
     assert set(bc) == {"high", "medium", "low"}
     assert bc["high"] == {"decisions": 4, "orders": 4, "resolved": 3, "closed": 3, "wins": 3,
-                          "losses": 0, "total_r": 4.833, "win_rate": 100.0, "avg_r": 1.611}
+                          "losses": 0, "total_r": 3.833, "win_rate": 100.0, "avg_r": 1.278}
     assert bc["medium"] == {"decisions": 9, "orders": 7, "resolved": 6, "closed": 3, "wins": 0,
-                            "losses": 3, "total_r": -3.92, "win_rate": 0.0, "avg_r": -1.307}
+                            "losses": 3, "total_r": -5.588, "win_rate": 0.0, "avg_r": -1.863}
     assert bc["low"]["decisions"] == 3 and bc["low"]["orders"] == 1
     assert bc["low"]["win_rate"] is None and bc["low"]["avg_r"] is None
     # 分桶合计 = 总样本（HOLD 计入 decisions，不计入 orders）

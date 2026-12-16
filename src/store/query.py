@@ -83,7 +83,7 @@ def _compute_decision_rows(sym: str, cfg: dict, ep_hash: str, latest_decisions) 
         read = read_art.get("read") or {}
         chosen = d.get("chosen") or {}
         order = chosen.get("order") or {}
-        akey = keys.audit_key(d.get("key") or "", ep_hash, keys.AUDIT_VERSION)
+        akey = keys.audit_key(d.get("key") or "", ep_hash, keys.AUDIT_VERSION, symbol=sym)
         audit = artifacts.load_artifact("audit", sym, ts, akey, cfg) or {}
         outcome = audit.get("outcome") or {}
         if not order:
@@ -410,7 +410,7 @@ def decision_detail(key: str, cfg: Optional[dict] = None) -> Optional[dict]:
                 continue
             ts = int(d.get("ts") or 0)
             read_art = artifacts.load_artifact("read", sym, ts, d.get("read_key") or "", cfg) or {}
-            akey = keys.audit_key(d.get("key") or "", keys.exit_policy_hash(sym), keys.AUDIT_VERSION)
+            akey = keys.audit_key(d.get("key") or "", keys.exit_policy_hash(sym), keys.AUDIT_VERSION, symbol=sym)
             audit = artifacts.load_artifact("audit", sym, ts, akey, cfg) or {}
             order = dict(((d.get("chosen") or {}).get("order")) or {})
             if order:
@@ -673,7 +673,7 @@ def audit_pending(symbol: str, cfg: Optional[dict] = None) -> int:
     for d in latest_decisions(artifacts.list_artifacts("decision", sym, cfg)):
         if not d.get("chosen"):
             continue
-        akey = keys.audit_key(d.get("key") or "", ep_hash, keys.AUDIT_VERSION)
+        akey = keys.audit_key(d.get("key") or "", ep_hash, keys.AUDIT_VERSION, symbol=sym)
         if artifacts.has_artifact("audit", sym, int(d["ts"]), akey, cfg):
             continue
         # 不落盘、不 fetch：只看本地已有 forward 是否能定结果

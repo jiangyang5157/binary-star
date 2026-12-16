@@ -32,6 +32,32 @@ def _deep_merge(base: dict, overlay: dict) -> dict:
     return out
 
 
+def taker_fee_rate(path: str = "config/execution.yaml") -> float:
+    """execution.yaml 的 taker_fee_rate（**每边**，如 0.001 = 0.1%/边）。审计/进化统一读它。"""
+    root = resolve_project_root()
+    with open(os.path.join(root, path), encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    return float(cfg.get("taker_fee_rate", 0.001) or 0.0)
+
+
+def audit_cost_params(symbol: Optional[str] = None,
+                      path: str = "config/execution.yaml") -> Tuple[float, float]:
+    """审计/回测 v2 成本口径 → (taker_fee_rate_per_side, sl_slippage_buffer)。
+
+    - taker fee：`execution.yaml → taker_fee_rate`（每边；唯一来源，不硬编码）；
+    - SL 滑点缓冲：`config/symbols/<SYM>.yaml → sl_slippage_buffer`（live executor 对 SL 成交价加 buffer；
+      回测 v2 同样计入，含 gap 情形再差 buffer；无 symbol 时 buffer=0）；
+    - 本系统为 Spot Margin（不做合约）→ 无 funding；借币利息暂不计。
+    """
+    from src.pipeline.symbol_config import load_symbol_config
+
+    fee = taker_fee_rate(path)
+    buf = 0.0
+    if symbol:
+        buf = float(load_symbol_config(str(symbol).upper()).get("sl_slippage_buffer", 0.0) or 0.0)
+    return fee, buf
+
+
 def pending_timeout_macro_bars(path: str = "config/execution.yaml") -> float:
     """execution.yaml 的 pending_timeout_macro_bars（限价单等成交窗口，单位=macro bar 数）。"""
     root = resolve_project_root()

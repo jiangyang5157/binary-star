@@ -18,7 +18,7 @@ import datetime as _dt
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(__file__).resolve().parent
@@ -49,7 +49,6 @@ VARIANTS = ("rule_momentum", "rule_macro_only")
 def _rule_read(pack, variant: str) -> MarketRead:
     reg = pack.regime or {}
     mi = (pack.macro or {}).get("indicators") or {}
-    ml = (pack.macro or {}).get("last") or {}
     ema = mi.get("ema") or {}
     e9, e50 = float(ema.get("9") or 0), float(ema.get("50") or 0)
     if (reg.get("IS_TREND") or reg.get("IS_TREND_STRONG")) and e9 and e50:
@@ -201,7 +200,6 @@ def analyze(sym: str, cfg: dict, fee_live: float) -> dict:
     strategies = load_strategies(names, sym)
     ep_hash = keys.exit_policy_hash(sym)
     decs = latest_decisions(artifacts.list_artifacts("decision", sym, cfg))
-    dec_ts = [int(d["ts"]) for d in decs]
     # forward returns helper（从决策 bar 收盘 / reference_price 起算）
     def fwd_rets(ts: int, ref: float) -> Dict[int, Optional[float]]:
         fwd = cw.fwd_bars(ts)
@@ -291,7 +289,7 @@ def analyze(sym: str, cfg: dict, fee_live: float) -> dict:
     agree_micro_dir = {"ok": 0, "total": 0}
     for d in decs:
         ts = int(d["ts"])
-        akey = keys.audit_key(d.get("key") or "", ep_hash, keys.AUDIT_VERSION)
+        akey = keys.legacy_audit_key(d.get("key") or "", ep_hash, "1")
         au = artifacts.load_artifact("audit", sym, ts, akey, cfg)
         chosen = d.get("chosen") or {}
         order = chosen.get("order") or {}

@@ -26,7 +26,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from src.execution.exit_policy import ExitPolicyConfig, load_exit_policy, pending_fill_window
+from src.execution.exit_policy import (ExitPolicyConfig, audit_cost_params, load_exit_policy,
+                                       pending_fill_window)
 from src.pipeline import evolution
 from src.pipeline.arbitrate import arbitrate
 from src.pipeline.data import RawMarketData, load_system_config
@@ -36,7 +37,7 @@ from src.pipeline.symbol_config import load_symbol_config
 from src.pipeline.symbol_exit_patch import patch_symbol_exit
 from src.pipeline.symbol_strategy_patch import patch_symbol_strategy
 from src.stages import common
-from src.stages.audit import TAKER_FEE, _order_of, latest_decisions
+from src.stages.audit import _order_of, latest_decisions
 from src.stages.feature import feature_pack_from_artifact
 from src.stages.read import market_read_from_artifact
 from src.stages.simulate import simulate_order
@@ -345,6 +346,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
     micro_ms = common.micro_ms_of(cfg)
     base_policy = load_exit_policy(symbol=symbol)
     fill_window = pending_fill_window(cfg)
+    fee_rate, sl_buffer = audit_cost_params(symbol)      # v2 成本口径（fee 每边 + SL buffer）
     skipped_stale = skipped_window = 0
     ctxs: Dict[int, dict] = {}
     usable: List[dict] = []
@@ -392,13 +394,14 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                 if order is None:
                     results.append({"ts": ts, "order": None, "result": None})
                     continue
-                # 基线：已有 audit（当前 exit policy）或重算
-                audit = artifacts.load_artifact("audit", symbol, ts, keys.audit_key(d["key"]), cfg)
+                # 基线：已有 audit（当前 exit policy + 成本口径）或按同口径重算
+                audit = artifacts.load_artifact("audit", symbol, ts,
+                                                keys.audit_key(d["key"], None, keys.AUDIT_VERSION, symbol=symbol), cfg)
                 if audit is not None:
                     results.append({"ts": ts, "order": order_dict(order), "result": audit.get("outcome")})
                 else:
-                    r = simulate_order(order, item["forward"], TAKER_FEE, fill_window,
-                                       exit_policy=base_policy)
+                    r = simulate_order(order, item["forward"], fee_rate, fill_window,
+                                       exit_policy=base_policy, sl_slippage_buffer=sl_buffer)
                     results.append({"ts": ts, "order": order_dict(order), "result": r.__dict__})
                 continue
             strategy = make_strategy(strategy_name, strategy_overrides, symbol)
@@ -419,7 +422,8 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                 results.append({"ts": ts, "order": None, "result": None})
                 continue
             pol = make_exit_policy(base_policy, exit_overrides)
-            r = simulate_order(chosen_a.order, item["forward"], TAKER_FEE, fill_window, exit_policy=pol)
+            r = simulate_order(chosen_a.order, item["forward"], fee_rate, fill_window,
+                               exit_policy=pol, sl_slippage_buffer=sl_buffer)
             results.append({"ts": ts, "order": order_dict(chosen_a.order), "result": r.__dict__})
         summary = _summary(results)
         return (summary, results) if collect else summary
@@ -566,11 +570,15 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
         "include_grid": bool(include_grid),
         "selection": {
             "decision_keys": [d["key"] for d in usable],
-            "audit_keys": [keys.audit_key(d["key"]) for d in usable if d.get("chosen")],
+            "audit_keys": [keys.audit_key(d["key"], exit_hash, keys.AUDIT_VERSION, symbol=symbol)
+                           for d in usable if d.get("chosen")],
             "filter": {"symbol": symbol, "strategy": strategy_name,
                        "ts_from": ts_from, "ts_to": ts_to,
                        "exit_policy_hash": exit_hash,
-                       "audit_version": keys.AUDIT_VERSION},
+                       "audit_version": keys.AUDIT_VERSION,
+                       "audit_params_hash": keys.audit_params_hash(symbol),
+                       "cost_model": {"taker_fee_rate": fee_rate, "fee_per_side": True,
+                                      "sl_slippage_buffer": sl_buffer, "funding": 0.0}}, 
             "versions": {"strategies": cur["strategies"],
                          "read_version": keys.READ_VERSION,
                          "distill_version": cur["distill_version"],
