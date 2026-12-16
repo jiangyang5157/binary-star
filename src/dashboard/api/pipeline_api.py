@@ -239,7 +239,7 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
         from_ms = ((t + grid - 1) // grid) * grid       # 对齐向上
     else:
         n_days = max(0.25, float(days or 1.0))
-        n_slots = max(1, int(round(n_days * 24 * 60 / (step * 15))))
+        n_slots = max(1, int(round(n_days * 24 * 60 / (step * prof["micro_minutes"]))))
         from_ms = to - (n_slots - 1) * grid
     ts_list = common.grid_ts(symbol, cfg, step, from_ms, to)
     requested = ((to - from_ms) // grid + 1) if (from_ms is not None and to >= from_ms) else None
@@ -290,10 +290,11 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
     else:
         o_min, o_max = int(round(target * 0.3)), int(round(target * 0.6))
 
-    avg_s = _avg_read_seconds()
+    is_rule = prof["read_mode"] == "rule_momentum"
+    avg_s = 0.0 if is_rule else _avg_read_seconds()
     provider = str((cfg.get("llm") or {}).get("provider", "deepseek")).lower()
     env_key = "DEEPSEEK_API_KEY" if provider == "deepseek" else "GEMINI_API_KEY"
-    key_ok = bool(os.getenv(env_key))
+    key_ok = True if is_rule else bool(os.getenv(env_key))
     errors: List[str] = []
     warnings: List[str] = []
     if not key_ok:
@@ -314,7 +315,7 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
         warnings.append(f"{skipped} 个 ts 因窗口未满被跳过（raw 起点需 ≤ {keys.iso_of(need_from)}）")
     if existing_decisions and step != manifest_step:
         warnings.append(
-            f"该根已有 {existing_decisions} 个决策（{manifest_step * 15}m 网格）；改用 {step * 15}m 会混入不同采样率")
+            f"该根已有 {existing_decisions} 个决策（{manifest_step * prof['micro_minutes']}m 网格）；改用 {step * prof['micro_minutes']}m 会混入不同采样率")
 
     return {
         "symbol": symbol,
@@ -344,9 +345,10 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
             "feature_new": feat_new, "read_new": read_new, "read_reuse": read_reuse,
             "decision_new": dec_new, "decision_reuse": dec_reuse,
         },
+        "read_mode": prof["read_mode"],
         "estimate": {
-            "llm_calls": read_new, "avg_seconds": avg_s,
-            "llm_minutes": round(read_new * avg_s / 60.0, 1),
+            "llm_calls": 0 if is_rule else read_new, "avg_seconds": avg_s,
+            "llm_minutes": 0.0 if is_rule else round(read_new * avg_s / 60.0, 1),
             "orders_min": o_min, "orders_max": o_max,
         },
         "existing": {"decisions": existing_decisions, "orders": existing_orders,

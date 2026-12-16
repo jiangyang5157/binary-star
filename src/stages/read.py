@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from src.pipeline.data import RawMarketData, load_system_config
 from src.pipeline.distill import load_distill_config
-from src.pipeline.read import MarketRead, read_market
+from src.pipeline.read import MarketRead, read_market, rule_market_read
 from src.stages import common
 from src.stages.feature import ensure_feature, feature_key_at, feature_pack_from_artifact
 from src.store import artifacts, keys
@@ -32,14 +32,24 @@ def market_read_from_artifact(rec: dict) -> MarketRead:
 
 def read_key_for(feature_key_str: str, cfg: dict) -> Dict[str, str]:
     from src.pipeline import profile as _profile
+    prof = _profile.active_profile(cfg)
+    if prof["read_mode"] == "rule_momentum":
+        return {
+            "key": keys.rule_read_key(feature_key_str, prof["profile_hash"]),
+            "model": "rule_momentum", "prompt_hash": "", "visual_hash": "",
+            "read_version": keys.RULE_READ_VERSION,
+            "profile": prof["id"], "profile_hash": prof["profile_hash"],
+            "read_mode": "rule_momentum",
+        }
     model = keys.model_of(cfg)
     ph, vh = keys.prompt_hash(), keys.visual_hash()
-    prof = _profile.active_profile(cfg)
     return {
         "key": keys.read_key(feature_key_str, model, ph, vh, keys.READ_VERSION,
                              profile_hash=prof["profile_hash"]),
         "model": model, "prompt_hash": ph, "visual_hash": vh,
+        "read_version": keys.READ_VERSION,
         "profile": prof["id"], "profile_hash": prof["profile_hash"],
+        "read_mode": "llm",
     }
 
 
@@ -67,9 +77,30 @@ def build_read(symbol: str, ts: int, cfg: Optional[dict] = None, client: Any = N
     rec = artifacts.load_artifact("read", symbol, ts, rkey, cfg)
     if rec is not None and not force:
         return rec
+    from src.pipeline import profile as _profile
+    prof = _profile.active_profile(cfg)
+    is_rule = prof["read_mode"] == "rule_momentum"
     if dry_run:
-        return {"dry_run": True, "would_call_llm": True, "ts": int(ts), "feature_key": fkey,
-                "key": rkey, "model": rk["model"]}
+        return {"dry_run": True, "would_call_llm": (not is_rule), "read_mode": prof["read_mode"],
+                "ts": int(ts), "feature_key": fkey, "key": rkey, "model": rk["model"]}
+    if is_rule:
+        t0 = time.monotonic()
+        pack = feature_pack_from_artifact(feat)
+        read = rule_market_read(pack, variant="rule_momentum")
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        payload: Dict[str, Any] = {
+            "key": rkey, "stage": "read", "symbol": symbol, "ts": int(ts),
+            "feature_key": fkey, "feature_ref": f"feature/{keys.ts_name(ts)}_{fkey}.json",
+            "read": {"macro": read.macro, "micro": read.micro,
+                     "macro_confidence": read.macro_confidence, "reasoning": read.reasoning},
+            "model": "rule_momentum", "prompt_hash": "", "visual_hash": "",
+            "read_version": keys.RULE_READ_VERSION, "read_mode": "rule_momentum",
+            "profile": rk.get("profile", ""), "profile_hash": rk.get("profile_hash", ""),
+            "distill_version": keys.distill_version(),
+            "elapsed_ms": elapsed_ms, "created_at": keys.now_iso(),
+        }
+        artifacts.write_artifact("read", symbol, ts, rkey, payload, cfg)
+        return payload
     window = window_at(symbol, ts, cfg)
     if window is None:
         return None
@@ -95,7 +126,8 @@ def build_read(symbol: str, ts: int, cfg: Optional[dict] = None, client: Any = N
             "macro_confidence": read.macro_confidence, "reasoning": read.reasoning,
         },
         "model": rk["model"], "prompt_hash": rk["prompt_hash"],
-        "visual_hash": rk["visual_hash"], "read_version": keys.READ_VERSION,
+        "visual_hash": rk["visual_hash"], "read_version": rk.get("read_version", keys.READ_VERSION),
+        "read_mode": "llm",
         "profile": rk.get("profile", ""), "profile_hash": rk.get("profile_hash", ""),
         "distill_version": keys.distill_version(),     # 输入 feature 的蒸馏版本（数据集新鲜度检查用）
         "elapsed_ms": elapsed_ms, "created_at": keys.now_iso(),
@@ -144,14 +176,14 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, client: Any
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    parser = argparse.ArgumentParser(description="Stage 3: read（LLM 读盘）")
+    parser = argparse.ArgumentParser(description="Stage 3: read（LLM 或 rule_momentum；由 profile.read.mode 决定）")
     parser.add_argument("symbol", help="如 XAUT / BTC")
     parser.add_argument("--ts", default="now")
     parser.add_argument("--from", dest="ts_from", default=None)
     parser.add_argument("--to", dest="ts_to", default=None)
     parser.add_argument("--all", action="store_true", help="整个网格")
     parser.add_argument("--step", type=int, default=None)
-    parser.add_argument("--dry-run", action="store_true", help="只报会调多少次 LLM")
+    parser.add_argument("--dry-run", action="store_true", help="只报会新建多少个 read（rule 模式不调 LLM）")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
     cfg = load_system_config()

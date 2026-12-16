@@ -33,6 +33,7 @@ from src.utils.path_utils import resolve_project_root
 # ── 显式 stage 版本（行为变了才 bump）──────────────────────────────
 DISTILL_VERSION = "1"
 READ_VERSION = "1"
+RULE_READ_VERSION = "1"
 DECISION_VERSION = "1"
 AUDIT_VERSION = "3"
 EVOLVE_VERSION = "1"
@@ -119,6 +120,14 @@ def feature_key(symbol: str, ts: int, klines_hash: str, derived_hash: str,
                 distill_version_str: Optional[str] = None) -> str:
     return H("feature", symbol, ts, klines_hash, derived_hash,
              distill_version_str or distill_version())
+
+
+def rule_read_key(feature_key_str: str, profile_hash_str: str = "",
+                  rule_version: str = RULE_READ_VERSION) -> str:
+    """rule-read 的 read key：feature_key + rule 版本 + profile（0 LLM；不含 prompt/visual/model）。"""
+    if profile_hash_str:
+        return H("read", feature_key_str, "rule_momentum", rule_version, profile_hash_str)
+    return H("read", feature_key_str, "rule_momentum", rule_version)
 
 
 def read_key(feature_key_str: str, model: str, prompt_hash_str: Optional[str] = None,

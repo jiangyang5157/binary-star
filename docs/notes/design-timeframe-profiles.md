@@ -150,3 +150,21 @@ read:
   - **P4**：`swing_1h_4h` 的 distill/regime 重校准 + **rule_momentum read 模式**（profile 已留 `read.mode` 字段，目前实现仅支持 `llm`；rule-read 待 P4 落 `read` 合成与 key/产物）；180–360d BTC 归档 shadow、v2 评估。
   - UI：`run.html` 的步长下拉标签（15m/30m/1h）仍为 legacy 文案（后端 step/decision 已按 profile）；其他工具页/文档中的 15m/1h 字面量、`build_mock` 的 cost_model 新字段、`scripts` 硬编码 15m 假设待清理。
   - 1d/4h（micro=4h/macro=1d）与 XAUT profile 未建；XAUT 归档仅 ~8.5 个月。
+
+### 已完成：P3–P4（2026-12-16 晚；0 LLM）
+- **P3 归档扩展**：`scripts/backfill_archive.py` 新增 `--profile --fresh --from/--to/--total-days --apply` 新根模式：
+  - klines 用 monthly zip（当前月/缺月回退 daily）、metrics daily（5m→小时 OI/LS）、funding monthly；
+  - raw_start = target_start − profile warmup（swing: 35d+1d）；按 symbol 写 `history/{micro,macro}.jsonl` + derived + manifest；
+  - 本次产出：BTC 180d（target 2026-06-13..2026-12-10；raw 2026-05-08 起）：1h 5193 bars、4h 1299 bars、OI/LS 5193、funding 621 → `/tmp/bs_swing`。
+- **P4a rule_momentum read（0 LLM）**：`src/pipeline/read.py::rule_market_read`（与 P0-3 同口径）+ `keys.RULE_READ_VERSION/rule_read_key`；`read_key_for`/`build_read`/`current_versions`/stale/`run`/plan 估计按 `profile.read.mode` 分派；rule read 产物带 `read_mode=rule_momentum`，不渲染图表/不调 LLM。
+- **P4b 校准**：`scripts/calibrate_swing_profile.py`（写报告 [exp-swing-calibration.md](exp-swing-calibration.md)）：按 legacy regime 占比校准 swing 阈值（calib 前 60%=653 ts；holdout=436）：
+  - trend 0.199 / strong 0.389；vol base 1.161 / extreme 2.511；squeeze 0.976；volpart 0.962；CVD 保留 0.25/0.5（legacy 旧阈值从不触发，占比≈0）；
+  - regime 占比 legacy→swing calib：TREND 0.536→0.533、STRONG 0.181→0.179、EXPANDING 0.201→0.202、CHAOS 0.014→0.015、SQUEEZING 0.253→0.253、VOL_SURGE 0.377→0.377；holdout 有漂移（EXPANDING 0.271）。
+  - **架构修正**：manifest 改为绑定 `scheme_hash`（只含周期/网格/窗口/派生 lookback，即「数据形状」）；`profile_hash`（含 distill/策略/read 模式）变化时 **不要求新建数据根**（feature/read/audit key 自动变）；重校准后复用同一 raw 根。
+- **P4c 全链路（真实产物，0 LLM）**：`feature → rule read → decision → audit → eval`（脚本 `scripts/eval_profile_run.py`）：
+  - `swing_1h_4h` BTC 180d：1089 decisions；64 orders（29 closed / 32 no_fill / 0 open accepted）；accepted 24 closed；
+  - **net −7.10R**（all −7.29R）；**gross +2.65R（+0.110R/笔）**；fee +9.75R（+0.406R/笔）；avg risk 0.646%；win 29.2%；breakeven fee 0.000272/边；
+  - test −2.31R；3 折 [−3.49,−1.30,−2.31]；6 折全负；4 周窗 [−2.66,−0.89,−2.33,−1.22]；bootstrap 95% CI [−14.94,+0.32] P(>0)=0.031；**零基线门禁 FAIL**。
+  - 对比 legacy 30m 60d：每笔净 −0.296 vs −0.573；每笔 fee −0.406 vs −0.591；每笔毛 +0.110 vs +0.053 → **高周期确实改善了成本比例与每笔亏损，但毛 edge 仍 < fee，且所有折/周窗为负**；4h accepted 样本仅 24 笔/180d，仍偏少；[exp-swing-1h-4h.md](exp-swing-1h-4h.md)。
+- **结论**：`1h/4h` + 校准 regime 仍未产生成本后正期望；**不迁移生产、不花 LLM、不实盘**；下一步应换策略逻辑/数据源（或测试更宽风险/更严格入场/4h/1d，但需先有毛 edge 假设，而非继续调参）。
+- **仍未做/优雅度欠账**：UI `run.html` 步长下拉与部分工具页 15m/1h 字面量、无 profile 选择器/初始化命令（仍靠 env+手写 profile 目录+新数据根）；`build_mock`/P0 脚本仍是 legacy-only；rule read 仅 `rule_momentum`；XAUT 180d 未跑；1d/4h 未建；决策/审计全链路在 180d 上约 6 分钟（可优化）。

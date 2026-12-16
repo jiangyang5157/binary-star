@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import csv
 import datetime as _dt
 import io
@@ -26,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -224,6 +226,141 @@ def build_klines_archive(sym: str, iv: str, target_start: int, existing: List[di
             "overlap_max_abs": max(overlap_abs) if overlap_abs else None}
 
 
+def _download_klines_range(sym: str, iv: str, start_ms: int, end_ms: int, cache: Path, log=print) -> List[dict]:
+    """下载 [start_ms, end_ms] 的 klines：完整月用 monthly zip，缺月/当月退回 daily；按 open_time 去重排序。"""
+    rows: Dict[int, dict] = {}
+    months = _months(start_ms, end_ms)
+    for ms in months:
+        got = False
+        data = _download(f"{BASE}/monthly/klines/{sym}/{iv}/{sym}-{iv}-{ms}.zip", cache, log)
+        if data is not None:
+            got = True
+            for r in _zip_csv(data):
+                try:
+                    ts = int(r["open_time"])
+                    if start_ms <= ts <= end_ms:
+                        rows[ts] = {
+                            "open_time": ts, "open": float(r["open"]), "high": float(r["high"]),
+                            "low": float(r["low"]), "close": float(r["close"]), "volume": float(r["volume"]),
+                            "close_time": int(r["close_time"]), "quote_volume": float(r["quote_volume"]),
+                            "trades": int(r["count"]), "taker_buy_base": float(r["taker_buy_volume"]),
+                            "taker_buy_quote": float(r["taker_buy_quote_volume"]),
+                        }
+                except Exception:
+                    continue
+        if not got:
+            # 该月 monthly 缺（如当月）→ 用 daily 归档按天补
+            import datetime as _d
+            y, mo = int(ms[:4]), int(ms[5:7])
+            d0 = _d.datetime(y, mo, 1, tzinfo=_d.timezone.utc)
+            d1 = (d0.replace(day=28) + _d.timedelta(days=4)).replace(day=1)
+            for ds in _dates(int(d0.timestamp() * 1000), int(d1.timestamp() * 1000) - 1):
+                dd = _download(f"{BASE}/daily/klines/{sym}/{iv}/{sym}-{iv}-{ds}.zip", cache, log)
+                if dd is None:
+                    continue
+                for r in _zip_csv(dd):
+                    try:
+                        ts = int(r["open_time"])
+                        if start_ms <= ts <= end_ms:
+                            rows[ts] = {
+                                "open_time": ts, "open": float(r["open"]), "high": float(r["high"]),
+                                "low": float(r["low"]), "close": float(r["close"]), "volume": float(r["volume"]),
+                                "close_time": int(r["close_time"]), "quote_volume": float(r["quote_volume"]),
+                                "trades": int(r["count"]), "taker_buy_base": float(r["taker_buy_volume"]),
+                                "taker_buy_quote": float(r["taker_buy_quote_volume"]),
+                            }
+                    except Exception:
+                        continue
+    return [rows[k] for k in sorted(rows)]
+
+
+def _download_derived_range(sym: str, start_ms: int, end_ms: int, cache: Path, log=print) -> Dict[str, List[dict]]:
+    """下载 [start_ms, end_ms] 的 OI/LS（daily metrics 5m → 小时行）与 funding（monthly）。"""
+    oi: Dict[int, float] = {}; ls: Dict[int, float] = {}; fr: Dict[int, float] = {}
+    for ds in _dates(start_ms, end_ms):
+        data = _download(f"{BASE}/daily/metrics/{sym}/{sym}-metrics-{ds}.zip", cache, log)
+        if data is None:
+            continue
+        for r in _zip_csv(data):
+            try:
+                ct = r.get("create_time") or ""
+                if not ct.endswith(":00:00"):
+                    continue
+                ts = _hour_ms(ct)
+                if ts < start_ms or ts > end_ms:
+                    continue
+                oi[ts] = round(float(r["sum_open_interest"]), 6)
+                ls[ts] = round(float(r["count_long_short_ratio"]), 4)
+            except Exception:
+                continue
+    for ms in _months(start_ms, end_ms):
+        data = _download(f"{BASE}/monthly/fundingRate/{sym}/{sym}-fundingRate-{ms}.zip", cache, log)
+        if data is None:
+            continue
+        for r in _zip_csv(data):
+            try:
+                ts = int(r["calc_time"]); rate = float(r["last_funding_rate"])
+            except Exception:
+                continue
+            if start_ms <= ts <= end_ms:
+                fr[ts] = rate
+    return {"open_interest": [{"ts": k, "open_interest": oi[k]} for k in sorted(oi)],
+            "long_short_ratio": [{"ts": k, "long_short_ratio": ls[k]} for k in sorted(ls)],
+            "funding_rate": [{"ts": k, "funding_rate": fr[k]} for k in sorted(fr)]}
+
+
+def run_fresh_profile(cfg: dict, args) -> int:
+    """为新 profile（独立数据根）回填完整区间 raw/derived（非 append-only；要求空根）。"""
+    from src.pipeline import profile as _profile
+    from src.store import io as _io
+    from src.store import manifest
+    from src.store.paths import derived_path, klines_path, symbol_dir
+
+    prof = _profile.active_profile(cfg)
+    cache = Path(args.cache_dir)
+    if prof["legacy"]:
+        raise SystemExit("fresh 模式需要非 legacy profile（--profile）；legacy 请用 append 模式")
+    grid_ms = int(round(prof["decision_interval_minutes"] * 60_000))
+    micro_ms = int(round(prof["micro_minutes"] * 60_000))
+    to = int(time.time() * 1000) - micro_ms
+    if args.ts_to:
+        to = common.parse_ts(args.ts_to, cfg)
+    to = (to // grid_ms) * grid_ms
+    if args.ts_from:
+        target_start = common.parse_ts(args.ts_from, cfg)
+    else:
+        target_start = to - args.total_days * DAY
+    target_start = ((target_start + grid_ms - 1) // grid_ms) * grid_ms
+    warmup_hours = max(prof["window_hours"]["micro"], prof["window_hours"]["macro"])
+    raw_start = int(((target_start - warmup_hours * 3600_000) // DAY - 1) * DAY)
+    print(f"profile={prof['id']} micro={prof['micro']} macro={prof['macro']} grid={prof['decision_interval_minutes']}m")
+    print(f"target: {keys.iso_of(target_start)} .. {keys.iso_of(to)} ({args.total_days}d); raw_start={keys.iso_of(raw_start)} (warmup {warmup_hours/24:.1f}d + 1d)")
+    for sym0 in [x.strip().upper() for x in args.symbols.split(",") if x.strip()]:
+        sym = common.resolve(sym0, cfg)
+        root = symbol_dir(sym, cfg)
+        kp_micro = klines_path(sym, prof["micro"], cfg)
+        kp_macro = klines_path(sym, prof["macro"], cfg)
+        if kp_micro.exists() or kp_macro.exists():
+            raise SystemExit(f"{sym}: {root} 已有 history（fresh 模式要求空根/新目录）")
+        if not args.apply:
+            print(f"[dry-run] {sym}: 将下载 {prof['micro']}/{prof['macro']} klines [{keys.iso_of(raw_start)}..{keys.iso_of(to)}]、"
+                  f"OI/LS/funding 同区间 → {root}；加 --apply 才下载/写入")
+            continue
+        _io.ensure_dir(root)
+        km = _download_klines_range(sym, prof["micro"], raw_start, to, cache, log=print)
+        kmac = _download_klines_range(sym, prof["macro"], raw_start, to, cache, log=print)
+        der = _download_derived_range(sym, raw_start, to, cache, log=print)
+        # 写入（新根，直接覆盖空文件）
+        _io.write_jsonl(kp_micro, km)
+        _io.write_jsonl(kp_macro, kmac)
+        for k in ("open_interest", "long_short_ratio", "funding_rate"):
+            _io.write_jsonl(derived_path(sym, k, cfg), der[k])
+        manifest.ensure_manifest(sym, cfg)
+        print(f"[applied] {sym}: {prof['micro']}={len(km)} bars ({keys.iso_of(km[0]['open_time']) if km else '—'}..{keys.iso_of(km[-1]['open_time']) if km else '—'}), "
+              f"{prof['macro']}={len(kmac)} bars, OI={len(der['open_interest'])}, LS={len(der['long_short_ratio'])}, funding={len(der['funding_rate'])}")
+    return 0
+
+
 def _fingerprint(sym: str, cfg: dict, tss: List[int]) -> str:
     out = []
     for ts in tss:
@@ -257,8 +394,17 @@ def main(argv=None) -> int:
     ap.add_argument("--cache-dir", default="/tmp/bn_archive")
     ap.add_argument("--apply", action="store_true", help="写回数据根（默认 dry-run）")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--profile", default=None, help="Timeframe Profile id（非 legacy；fresh 模式必填）")
+    ap.add_argument("--fresh", action="store_true", help="为新 profile 空数据根回填完整区间（非 append-only）")
+    ap.add_argument("--from", dest="ts_from", default=None, help="fresh: 首个目标 decision ts（ISO）")
+    ap.add_argument("--to", dest="ts_to", default=None, help="fresh: 最后目标 decision ts（ISO）")
     args = ap.parse_args(argv)
+    if args.profile:
+        os.environ["BINARY_STAR_PROFILE"] = args.profile
     cfg = load_system_config()
+    from src.pipeline import profile as _profile
+    if args.fresh or not _profile.active_profile(cfg)["legacy"]:
+        return run_fresh_profile(cfg, args)
     cache = Path(args.cache_dir)
     report = {"target_days": args.total_days, "apply": args.apply, "symbols": {}}
     lines = ["# 归档回填 dry-run 报告（Binance Vision）", ""]

@@ -49,6 +49,7 @@ def ensure_manifest(symbol: str, cfg: Optional[dict] = None) -> dict:
     }
     if not prof["legacy"]:
         m.update({"profile": prof["id"], "profile_hash": prof["profile_hash"],
+                  "scheme_hash": prof["scheme_hash"],
                   "decision_interval_minutes": prof["decision_interval_minutes"]})
     write_json(p, m)
     return m
@@ -73,13 +74,23 @@ def verify_manifest(symbol: str, cfg: Optional[dict] = None) -> dict:
                 f"{symbol}: 该数据根属于 profile={m.get('profile')!r}，当前是 legacy（15m/1h）；"
                 f"请设置 BINARY_STAR_PROFILE/ data.profile 或换数据根")
         return m
-    if m.get("profile") != prof["id"] or m.get("profile_hash") != prof["profile_hash"]:
+    # 数据根只绑定「数据形状」scheme_hash（周期/网格/窗口/派生 lookback）；
+    # distill 重校准/策略覆盖/read 模式变化 → profile_hash 变（新 feature/read/audit key），但可复用同一 raw 数据根。
+    have_scheme = m.get("scheme_hash")
+    if m.get("profile") != prof["id"] or (
+            (have_scheme is not None and have_scheme != prof["scheme_hash"])
+            or (have_scheme is None and m.get("profile_hash") != prof["profile_hash"])):
         raise ManifestMismatch(
             f"{symbol}: 数据根 profile={m.get('profile')!r}/{str(m.get('profile_hash') or '')[:8]} 与当前 "
-            f"profile={prof['id']!r}/{prof['profile_hash'][:8]} 不一致；请为 profile 新建数据根")
+            f"profile={prof['id']!r}/{prof['profile_hash'][:8]} 的数据形状不一致；请为 profile 新建数据根")
     if int(m.get("default_grid_step") or 0) != int(prof["grid_step"]):
         raise ManifestMismatch(
             f"{symbol}: manifest.default_grid_step={m.get('default_grid_step')} 与 profile grid_step={prof['grid_step']} 不一致")
+    if m.get("profile_hash") != prof["profile_hash"] or m.get("scheme_hash") != prof["scheme_hash"]:
+        # 元数据刷新：窗口/阈值/策略变化后更新 manifest 记录的当前 profile 版本（不改变数据）
+        m["profile_hash"] = prof["profile_hash"]
+        m["scheme_hash"] = prof["scheme_hash"]
+        write_json(manifest_path(symbol, cfg), m)
     return m
 
 

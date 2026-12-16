@@ -116,7 +116,7 @@ def _build_profile(cfg: dict, pid: str) -> dict:
             "read_mode": "llm", "strategy_overrides": {},
             "distill": distill, "distill_path": "config/distill.yaml",
             "prompt_path": "config/prompts/market_read.md",
-            "profile_hash": "",
+            "profile_hash": "", "scheme_hash": "",
         }
     # ── 新 profile ──
     base = _root() / "config" / "timeframes" / pid
@@ -189,6 +189,12 @@ def _build_profile(cfg: dict, pid: str) -> dict:
         "strategy_overrides": so, "distill": distill,
     }
     phash = _H("profile", identity)
+    # 数据根必须匹配的「数据形状」：只含 raw/窗口/网格/派生 lookback（不含 distill 阈值/策略/read 模式）；
+    # 重校准 distill/改策略不需要新建数据根（feature/read/decision/audit key 会随 profile_hash 变）。
+    scheme = {"id": pid, "micro": micro, "macro": macro, "decision_interval_minutes": di,
+              "windows": {"micro_bars": mb, "macro_bars": mb_macro},
+              "derived_lookbacks": {"open_interest": oi_rows, "long_short_ratio": ls_rows, "funding_rate": fr_rows}}
+    schash = _H("profile_scheme", scheme)
     return {
         "id": pid, "legacy": False, "micro": micro, "macro": macro,
         "micro_minutes": micro_min, "macro_minutes": macro_min,
@@ -199,7 +205,7 @@ def _build_profile(cfg: dict, pid: str) -> dict:
         "derived_lookbacks": {"open_interest": oi_rows, "long_short_ratio": ls_rows, "funding_rate": fr_rows},
         "read_mode": read_mode, "strategy_overrides": so,
         "distill": distill, "distill_path": f"config/timeframes/{pid}/distill.yaml",
-        "prompt_path": prompt_rel, "profile_hash": phash,
+        "prompt_path": prompt_rel, "profile_hash": phash, "scheme_hash": schash,
     }
 
 

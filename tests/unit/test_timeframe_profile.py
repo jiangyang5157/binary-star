@@ -58,8 +58,8 @@ def test_swing_profile_resolution(monkeypatch):
     assert prof["pending_timeout_minutes"] == 240.0
     assert prof["derived_lookbacks"] == {"open_interest": 4, "long_short_ratio": 1, "funding_rate": 1}
     assert prof["strategy_overrides"]["vp_range"] == {"quality_lookback_bars": 8}
-    assert prof["read_mode"] == "llm"
-    assert len(prof["profile_hash"]) == 12
+    assert prof["read_mode"] == "rule_momentum"
+    assert len(prof["profile_hash"]) == 12 and len(prof["scheme_hash"]) == 12
 
     cfg = load_system_config()
     assert cfg["data"]["profile"] == "swing_1h_4h"
@@ -88,15 +88,24 @@ def test_swing_changes_keys_and_read_profile(monkeypatch):
     assert sw_read != legacy_read
     assert audit_params("BTCUSDT")["profile"] == "swing_1h_4h"
     assert audit_params("BTCUSDT")["fill_window"] == 4
-    # 旧 read_meta（无 profile）在新 profile 下 stale；新 read_meta 不 stale
+    # 旧 LLM read_meta（无 profile）在新 rule profile 下 stale；新 rule read_meta 不 stale
     cur = query.current_versions(cfg, "BTCUSDT")
+    assert cur["read"]["model"] == "rule_momentum"
+    assert cur["read"]["prompt_hash"] == "" and cur["read"]["visual_hash"] == ""
     old_meta = {"model": keys.model_of(cfg), "prompt_hash": keys.prompt_hash(),
                 "visual_hash": keys.visual_hash(), "read_version": keys.READ_VERSION,
                 "distill_version": legacy_dv}
     assert "read" in query.stale_reasons({}, old_meta, cur=cur)
-    new_meta = dict(old_meta, profile="swing_1h_4h", profile_hash=P.active_profile(cfg)["profile_hash"],
-                    distill_version=keys.distill_version())
+    new_meta = {"model": "rule_momentum", "prompt_hash": "", "visual_hash": "",
+                "read_version": keys.RULE_READ_VERSION,
+                "profile": "swing_1h_4h", "profile_hash": P.active_profile(cfg)["profile_hash"],
+                "distill_version": keys.distill_version()}
     assert query.stale_reasons({}, new_meta, cur=cur) == []
+    # read_key_for 走 rule key（0 LLM、与 legacy/LLM key 不同）
+    from src.stages.read import read_key_for
+    rk = read_key_for("f" * 12, cfg)
+    assert rk["model"] == "rule_momentum" and rk["key"] == keys.rule_read_key("f" * 12, P.active_profile(cfg)["profile_hash"])
+    assert rk["key"] != legacy_read
 
 
 def test_manifest_profile_isolation(monkeypatch, tmp_path):
@@ -105,6 +114,7 @@ def test_manifest_profile_isolation(monkeypatch, tmp_path):
     cfg = load_system_config()
     m = manifest.ensure_manifest("BTCUSDT", cfg)
     assert m["profile"] == "swing_1h_4h" and m["profile_hash"] == P.active_profile(cfg)["profile_hash"]
+    assert m["scheme_hash"] == P.active_profile(cfg)["scheme_hash"]
     assert m["default_grid_step"] == 4 and m["decision_interval_minutes"] == 240.0
     assert manifest.verify_manifest("BTCUSDT", cfg)["profile"] == "swing_1h_4h"
     # 同一数据根切回 legacy → 拒绝（必须为 profile 新建数据根）
@@ -140,3 +150,37 @@ def test_profile_validation_errors(tmp_path, monkeypatch):
     finally:
         link.unlink()
         P._CACHE.clear()
+
+
+def test_rule_read_mode_and_manifest_scheme(monkeypatch, tmp_path):
+    """rule_momentum read（0 LLM）：确定性合成；read_key/current_versions 走 rule；distill/策略变化不改 scheme。"""
+    from src.pipeline.distill import FeaturePack
+    from src.pipeline.read import rule_market_read
+    from src.stages.read import read_key_for
+
+    monkeypatch.setenv("BINARY_STAR_PROFILE", "swing_1h_4h")
+    cfg = load_system_config()
+    pack = FeaturePack(
+        symbol="BTCUSDT", distilled_at="2026-01-01T00:00:00+00:00",
+        macro={"indicators": {"ema": {"9": 110.0, "21": 105.0, "50": 100.0}}},
+        micro={"last": {"close": 106.0}, "indicators": {"ema": {"9": 105.0, "21": 104.0}, "rsi": 55.0}},
+        regime={"IS_TREND": True, "IS_TREND_STRONG": False}, derived={},
+    )
+    rd = rule_market_read(pack, "rule_momentum")
+    assert rd.macro == "TREND_UP" and rd.micro == "LONG_LIMIT" and rd.macro_confidence == "medium"
+    pack_hold = FeaturePack(symbol="BTCUSDT", distilled_at="x",
+                            macro=pack.macro, micro={"last": {"close": 106.0}, "indicators": {"ema": {"9": 100.0, "21": 104.0}, "rsi": 40.0}},
+                            regime={"IS_TREND": True}, derived={})
+    assert rule_market_read(pack_hold, "rule_momentum").micro == "HOLD"
+    rk = read_key_for("f" * 12, cfg)
+    assert rk["model"] == "rule_momentum" and rk["read_version"] == keys.RULE_READ_VERSION
+    assert rk["prompt_hash"] == "" and rk["visual_hash"] == ""
+    # 数据根只绑定 scheme_hash：profile_hash 元数据过期（例如 distill 重校准）不要求新根，verify 会刷新
+    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(tmp_path))
+    cfg = load_system_config()
+    m = manifest.ensure_manifest("BTCUSDT", cfg)
+    import json as _json
+    mp = manifest.manifest_path("BTCUSDT", cfg)
+    m["profile_hash"] = "stale0000000"; mp.write_text(_json.dumps(m), encoding="utf-8")
+    m2 = manifest.verify_manifest("BTCUSDT", cfg)
+    assert m2["profile_hash"] == P.active_profile(cfg)["profile_hash"]

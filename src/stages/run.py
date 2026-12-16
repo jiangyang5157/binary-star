@@ -49,6 +49,8 @@ def run_one(symbol: str, ts: int, strategies: Optional[List[str]] = None,
                 "chosen": None, "actions": [],
                 "reused": {"feature": False, "read": False, "decision": False},
                 "llm_called": False, "would_call_llm": 0}
+    from src.pipeline import profile as _profile
+    _rule_mode = _profile.active_profile(cfg)["read_mode"] != "llm"
     rd = read.build_read(symbol, ts, cfg, client=client)
     dec = decision.build_decision(symbol, ts, names, cfg, client=client)
     out: Dict[str, Any] = {
@@ -62,8 +64,8 @@ def run_one(symbol: str, ts: int, strategies: Optional[List[str]] = None,
         "actions": (dec or {}).get("actions") or [],
         # 复用/新建：本次是否用了已有产物；llm_called = 本次真的调了 LLM
         "reused": {"feature": had_feature, "read": had_read, "decision": had_decision},
-        "llm_called": bool(rd is not None and not had_read),
-        "would_call_llm": 0 if had_read else 1,
+        "llm_called": bool(rd is not None and not had_read and not _rule_mode),
+        "would_call_llm": 0 if (had_read or _rule_mode) else 1,
     }
     if do_audit and dec is not None:
         out["audit"] = audit_stage.audit_decision(symbol, dec, cfg, client=client)
@@ -80,6 +82,8 @@ def run_plan(symbol: str, ts: Optional[int] = None, strategies: Optional[List[st
     symbol = common.resolve(symbol, cfg)
     names = common.parse_strategies(strategies or common.default_strategies(symbol))
     ts = int(ts if ts is not None else common.last_closed_ts(cfg))
+    from src.pipeline import profile as _profile
+    _rule_mode = _profile.active_profile(cfg)["read_mode"] != "llm"
     out: Dict[str, Any] = {
         "symbol": symbol, "ts": ts, "ts_iso": keys.iso_of(ts), "strategies": names,
         "window_ok": False, "needs_history": False, "would_call_llm": None,
@@ -107,7 +111,7 @@ def run_plan(symbol: str, ts: Optional[int] = None, strategies: Optional[List[st
         "feature": {"key": fkey, "exists": artifacts.has_artifact("feature", symbol, ts, fkey, cfg)},
         "read": {"key": rkey, "exists": r_exists, "model": rk["model"]},
         "decision": {"key": dkey, "exists": artifacts.has_artifact("decision", symbol, ts, dkey, cfg)},
-        "would_call_llm": 0 if r_exists else 1,
+        "would_call_llm": 0 if (r_exists or _rule_mode) else 1,
     })
     return out
 

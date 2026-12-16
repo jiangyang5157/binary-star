@@ -43,6 +43,41 @@ class MarketRead:
     macro_confidence: Optional[str] = None   # high|medium|low（旧 reads 缺失时为 None）
 
 
+def rule_market_read(pack: FeaturePack, variant: str = "rule_momentum") -> MarketRead:
+    """确定性 rule read（0 LLM）：由 features 合成 macro/micro，与 P0-3 的 rule_momentum 同口径。
+
+    - macro：regime 趋势（IS_TREND/IS_TREND_STRONG）+ 宏观 EMA9 vs EMA50；CHAOS→RANGE；SQUEEZING→COILING；
+    - micro：rule_momentum 要求 micro 收盘/EMA9/EMA21/RSI 动量对齐（否则 HOLD）；rule_macro_only 只跟 macro。
+    """
+    reg = pack.regime or {}
+    mi = (pack.macro or {}).get("indicators") or {}
+    ema = mi.get("ema") or {}
+    e9, e50 = float(ema.get("9") or 0), float(ema.get("50") or 0)
+    if (reg.get("IS_TREND") or reg.get("IS_TREND_STRONG")) and e9 and e50:
+        macro = "TREND_UP" if e9 > e50 else "TREND_DOWN"
+    elif reg.get("IS_CHAOS"):
+        macro = "RANGE"
+    elif reg.get("IS_SQUEEZING"):
+        macro = "COILING"
+    else:
+        macro = "RANGE"
+    conf = "high" if reg.get("IS_TREND_STRONG") else ("low" if reg.get("IS_CHAOS") else "medium")
+    ni = (pack.micro or {}).get("indicators") or {}
+    nl = (pack.micro or {}).get("last") or {}
+    mema = ni.get("ema") or {}
+    me9, me21 = float(mema.get("9") or 0), float(mema.get("21") or 0)
+    mclose = float(nl.get("close") or 0)
+    rsi = float(ni.get("rsi") or 50.0)
+    if macro == "TREND_UP":
+        micro = "LONG_LIMIT" if (variant == "rule_macro_only" or (mclose > me9 and me9 >= me21 and rsi >= 50)) else "HOLD"
+    elif macro == "TREND_DOWN":
+        micro = "SHORT_LIMIT" if (variant == "rule_macro_only" or (mclose < me9 and me9 <= me21 and rsi <= 50)) else "HOLD"
+    else:
+        micro = "HOLD"
+    return MarketRead(macro=macro, micro=micro, reasoning=f"feature-rule:{variant}",
+                      macro_confidence=conf)
+
+
 def _feature_context(pack: FeaturePack) -> Dict[str, Any]:
     """喂给 LLM 的蒸馏特征（去掉图表用的冗余分布）。"""
     return {

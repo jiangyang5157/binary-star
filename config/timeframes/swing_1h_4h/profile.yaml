@@ -33,5 +33,5 @@ strategy_overrides:
   vp_trend: {}                       # ATR/R 参数沿用当前值；需按 4h/1h 重验
 
 read:
-  mode: llm                          # P4 实验将支持 rule_momentum（0 LLM）
+  mode: rule_momentum                # 0 LLM（features 合成 rule read；P0-3 同口径）；正式可改 llm
   # prompt: config/prompts/market_read.md   # 可选：该 profile 的 prompt
