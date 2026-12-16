@@ -2,6 +2,7 @@
 
 > 生成：2026-12-16T05:10:01+00:00 · data_root=`backtest` · 脚本：`scripts/data_extension_plan.py`。
 > 目的：把「补 60–90 天数据」拆成新 ts/新 read/LLM 预算/耗时/派生数据阻塞点，供用户决策；**本轮未补数据、未重读**。
+> **2026-12-16 追加：方案 C 已验证可行**（Binance Vision 归档 OI/LS/funding/klines 可回填 60–90d，旧 read 可复用）→ 见 [plan-data-archive-feasibility.md](plan-data-archive-feasibility.md) 与 `scripts/backfill_archive.py`；不再需要等 1 个月或改 distill 口径。
 
 ## 1. 当前覆盖
 

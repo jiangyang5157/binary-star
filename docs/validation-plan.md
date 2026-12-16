@@ -115,6 +115,8 @@
 
 > 2026-12-16 追加：**数据扩展估算**见 [notes/plan-data-extension.md](notes/plan-data-extension.md)（`scripts/data_extension_plan.py`，只读 0 LLM）：当前 29.4 天；**OI/LS 仅 30 天历史是补 60–90 天的关键阻塞**；前向累积 60d 新 read ~$5.6/6.5h，但 XAUT 60d 预计 test fills ~4 仍不足（90d 更稳）；回填+放宽旧 ts 派生需 bump distill_version → 60d 全读 ~$10.9/12.8h 且旧半段缺 OI/LS；历史 OI/LS 源待查；rule-read 0 LLM 为替代路径（需架构设计）。**未执行任何数据/LLM 操作。**
 
+- [x] **P0-7 归档回填可行性 + 60d shadow rule-read（0 LLM）**（2026-12-16）：`scripts/backfill_archive.py`（Binance Vision 归档：metrics OI/LS、funding monthly、klines daily；只追加更早行；shadow 现有 window 指纹不变；不改主数据根/未花 LLM）；`scripts/eval_rule_backfill.py` + `notes/validation-rule-60d-shadow.md`：BTC 60d（2881 ts）rule-read **无候选过门禁**；base accepted −29.80R；最好 `rule:r2.0_loose2` accepted −9.30R/test +3.53/4 周窗 [−5.66,−5.63,−3.43,+5.42]/6 折前 4 折负/bootstrap P=0.108 → 28d 近门禁是近期 regime 段，60d 不成立；**kill gate 在 60d rule-read 上确认**。详见 [notes/plan-data-archive-feasibility.md](notes/plan-data-archive-feasibility.md)。下一步建议：shadow 上做 0-LLM 策略逻辑/结构实验，或按需申请一次 LLM 对照；主数据根回填待定。
+
 ### Phase 1 — 少量 LLM（预算先批；只读/shadow，不污染主产物）
 
 > 2026-12-16 追加：在等用户拍板期间做了两项 **0-LLM 只读探索性预研**（P1-0a/b；仅用于选 v2 搜索方向，不作验收）：
