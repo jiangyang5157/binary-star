@@ -303,7 +303,7 @@ def test_patches_history(mock_root, rows):
     assert sel["range"] == {"from": None, "to": None, "all": True}
     # 70/30 时间序切分：train 01:00–07:00（已结算 3）、test 08:00–10:00（已结算 1：08:00 sl）
     assert sel["split"] == {"train": 7, "test": 3, "train_closed": 3, "test_closed": 1}
-    assert (sel["min_fills"], sel["min_fills_test"]) == (5, 2)
+    assert (sel["min_fills"], sel["min_fills_test"]) == (15, 5)
     assert sel["orders_unresolved"] == 2
     assert sel["range_decisions"] == 10 and sel["total_decisions"] == 10
     assert sel["skipped_stale"] == 0 and sel["skipped_window"] == 0
@@ -319,7 +319,7 @@ def test_patches_history(mock_root, rows):
     assert bs["vp_trend"]["train"]["closed"] + bs["vp_trend"]["test"]["closed"] == bs["vp_trend"]["closed"]
     assert bs["vp_trend"]["orders"] >= bs["vp_trend"]["chosen_orders"]
     assert bs["vp_trend"]["total_r"] == pytest.approx(-1.9798, abs=0.02) and bs["vp_range"]["total_r"] == pytest.approx(1.5001, abs=0.02)
-    assert d["thresholds"] == {"min_fills": 5, "min_fills_test": 2, "margin": 1.0}
+    assert d["thresholds"] == {"min_fills": 15, "min_fills_test": 5, "margin": 1.0}
     assert d["grid_limits"]["max_candidates"] == 60
     assert "default_grid" not in d   # 不再有默认网格（网格必须自己填）
     # 「刷新已有范围」：已有 decisions 的范围（区别于 raw 支持的全量）

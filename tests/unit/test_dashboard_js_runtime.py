@@ -2788,7 +2788,7 @@ setTimeout(() => {
         if (((elements["j-status"] || {}).textContent || "").indexOf("evolution 完成") === -1) p.push("evolution status: " + ((elements["j-status"] || {}).textContent || ""));
         const evoUrls = urls.filter((u) => u.indexOf("/api/jobs/run?kind=evolve") !== -1);
         if (!evoUrls.some((u) => u.indexOf("strategy=vp_trend") !== -1 && u.indexOf("mode=grid") !== -1
-          && u.indexOf("min_fills=5") !== -1 && u.indexOf("min_fills_test=2") !== -1
+          && u.indexOf("min_fills=15") !== -1 && u.indexOf("min_fills_test=5") !== -1
           && u.indexOf("grid=") !== -1 && u.indexOf("min_rr") !== -1
           && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1 && u.indexOf("ts_to=2026-12-15T02%3A30%3A00%2B00%3A00") !== -1)) p.push("evolve job url missing: " + evoUrls.join(" | "));
         if (evoUrls.some((u) => u.indexOf("apply=") !== -1 || u.indexOf("include_grid=") !== -1)) p.push("evolve job url must not send apply/include_grid in grid mode");

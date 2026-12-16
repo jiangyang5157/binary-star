@@ -73,7 +73,9 @@
 | 季度/有预算 | read 稳定性/规则对照（P1-1）；distill 子区间实验；prompt/model A/B；策略代码变体；仲裁（若重叠） | shadow 根 + 预注册指标 + 预算审批 | 只有 shadow 证据 + 门禁通过才采用；否则保留 |
 | 任意真金上线前 | 60–90 天多 regime + 多折 + 成本后正 + dry-run + 极小仓首单 → 门禁 | 见 validation-plan §4 | 未过 → 不上 |
 
-**当前工具**：`scripts/validate_costs.py`（P0-1）、`validate_attribution.py`（P0-2）、`validate_rule_baseline.py`（P0-3）、`validate_exit_scan.py`（P1-0a）、`validate_risk_scan.py`（P1-0b）、`validate_v2_review.py`（v2 复核）、`validate_v2_grid.py`（v2 定向网格）；全部只读、0 LLM。
+**当前工具**：`scripts/validate_costs.py`（P0-1）、`validate_attribution.py`（P0-2）、`validate_rule_baseline.py`（P0-3）、`validate_exit_scan.py`（P1-0a）、`validate_risk_scan.py`（P1-0b）、`validate_v2_review.py`（v2 复核）、`validate_v2_grid.py`（v2 定向网格）、`validate_v2_walkforward.py`（周窗/6 折/bootstrap 稳健性）、`system_healthcheck.py`（系统健康自检，周检/刷新后跑）；全部只读、0 LLM。
+
+> **默认门槛已对齐**：`patch.py` 的 `MIN_FILLS=15` / `MIN_FILLS_TEST=5`（与 v2 门禁一致；旧 5/2 已废弃）；Run 页默认阈值同 15/5（若历史 selection/报告自带 5/2 仍按报告显示）。
 
 ## 5. 分层实验协议（上层怎么"进化"而不失控）
 
@@ -97,7 +99,9 @@
   - 当前配置：BTC accepted net −22.19R（all −48.94R），test accepted −2.12R，folds [−11.01,−8.67,−2.51]；XAUT accepted −11.04R（all −19.00R），test −3.26R，folds [−0.50,−5.60,−4.94] → **均不过门禁**。
   - 门禁最终版（比提案更严，防"单折/单段幸运"）：test net > baseline+1R **且 test>0**；**≥2/3 折 net>0**；accepted 总 net>0 且 train net>0；accepted closed 总≥15/test≥5；breakeven fee≥0.0008/边；train/test 不同时反向。
   - BTC 候选：`loose_exit_2_2_2` accepted −0.83R/test +1.20/folds [−4.67,+3.90,−0.06]（旧门禁可过；新门禁因 accepted 总/train 负、仅 1/3 折正而不过）；`r1.75_loose2`（buffer×1.75 + BE2/trail2/2）accepted +2.62/test +0.43/folds [−1.54,+4.88,−0.72] → 仅 folds 1/3 不过；`r1.75_loose2_nopartial` accepted **+4.51**/test +0.43/folds [−1.54,+6.77,−0.72] → 仅 folds 1/3 不过；`r2.0_loose_exit` accepted +1.39/test −1.59/folds [−1.67,+5.79,−2.72] → 不过；`rule_momentum` 下 `r2.0_loose2` accepted +1.99/test +0.49/folds [−0.25,+1.75,+0.49] → 仅因 fills 13<15 不过（最接近；值得更多数据验证）；`r2.0_loose2.5`/`r2.0_loose3` 同样仅 fills 13<15。
-  - **结论**：28 天单样本下**没有组合过 v2 门禁** → 按 kill gate 暂停参数进化；下一步要么补 60–90 天多 regime 数据（**需 LLM 预算批准**），要么转策略逻辑/特征/周期/数据（或先做 0-LLM 的 rule-read/策略变体/walk-forward）。当前已 apply 的 XAUT 配置在新口径为 −19.00R，旧 ACCEPTED 不成立（配置未自动改，是否回滚由用户定）。
+  - **稳健性复核**（[notes/validation-p0-5-walkforward.md](notes/validation-p0-5-walkforward.md)）：把接近门禁的 BTC 候选切 4 个周窗（≈7 天/窗）/6 折 + bootstrap（5000 次，accepted 已结算 PnL）：`r1.75_loose2_nopartial` 4 周窗 [−2.53, 0.08, 5.19, 1.77]、6 折 [1.12, −2.65, −0.91, 7.68, −3.75, 3.03]、95% CI [−10.11, +21.04]、P(net>0)=0.708；rule `r2.0_loose2` 4 周窗 [−1.33, −2.10, 4.77, 0.65]、6 折 [−1.33, 1.08, −3.18, 4.92, −1.42, 1.91]、CI [−7.81, +13.12]、P=0.611；base P≈0.001。→ 近门禁候选**收益集中在 1–2 个窗口/折、CI 宽跨 0；不稳健**，不足以成为「补数据/上线」依据；仅 `r1.75_loose2_nopartial` 有 3/4 周窗为正的弱信号，需 60–90 天新数据才能判断。
+  - **结论**：28 天单样本下**没有组合过 v2 门禁**，且近门禁者在周窗/6 折/bootstrap 下不稳健 → **kill gate 确认：暂停参数进化**；下一步要么补 60–90 天多 regime 数据（**需 LLM 预算批准**），要么转策略逻辑/特征/周期/数据（或先做 0-LLM 的 rule-read/策略变体）。当前已 apply 的 XAUT 配置在新口径为 −19.00R，旧 ACCEPTED 不成立（配置未自动改，是否回滚由用户定）。
+  - **系统健康自检**（[notes/healthcheck-20261216.md](notes/healthcheck-20261216.md)）：数据 up_to_date/stale=0；audit v2 覆盖 BTC 222/222、XAUT 40/40；cost_model 一致（fee 0.001/边 + SL buffer 10/1）；旧 v1 audit 全部保留（222/40 命中）；当前配置 v2 不达标（见上）；patch 报告旧口径 4 条、v2 口径 0 条（旧报告不可 apply，已由 guard 拦截）。
 - **下一步决策（需用户）**：是否批准 60–90 天数据重读预算（~$5–10、数小时–1 天）；是否先做 0-LLM 的 walk-forward/策略代码/rule-read 变体；XAUT 已 apply 配置是否回滚；`partial_tp`/`vp_range` 处理。
 
 ## 7. 数据 / 版本 / 回滚纪律

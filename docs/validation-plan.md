@@ -155,6 +155,9 @@
   - 新增 `tests/unit/test_eval_v2.py`（5 条）+ 更新测试；**334 tests passed**。
   - **v2 复核**（[notes/validation-p0-5-v2-review.md](notes/validation-p0-5-v2-review.md)）：当前配置 BTC accepted −22.19R（all −48.94），test −2.12，folds [−11.01,−8.67,−2.51]；XAUT accepted −11.04R（all −19.00），test −3.26，folds [−0.50,−5.60,−4.94] → 均不过门禁。BTC 候选 `loose_exit` accepted −0.83/test +1.20/folds [−4.67,+3.90,−0.06]（旧门禁可过，新门禁不过）；`r2.0x_loose_exit` accepted +1.39/test −1.59 → 不过；XAUT 候选 fills 3–13/test 0–2 → 全部不过。
   - **定向网格**（[notes/validation-p0-5-grid.md](notes/validation-p0-5-grid.md)，BTC 11 组合 × LLM/rule read，探索性）：**无组合过最终门禁**；最接近：LLM `r1.75_loose2_nopartial` accepted +4.51/test +0.43/folds [−1.54,+6.77,−0.72]（仅 folds 1/3 不过）；rule `r2.0_loose2` accepted +1.99/test +0.49/folds [−0.25,+1.75,+0.49]（仅 fills 13<15 不过）。→ **kill gate：28 天样本下暂停参数进化；下一步需用户决定：补 60–90 天数据（LLM 预算）或转策略/特征/周期/数据**（详见 `docs/evolution-system.md`）。
+  - **稳健性复核**（[notes/validation-p0-5-walkforward.md](notes/validation-p0-5-walkforward.md)，只读 0 LLM）：近门禁候选 4 周窗/6 折/bootstrap 不稳健：LLM `r1.75_loose2_nopartial` 4 周窗 [−2.53,0.08,5.19,1.77]、6 折 [1.12,−2.65,−0.91,7.68,−3.75,3.03]、CI [−10.11,+21.04]、P(net>0)=0.708；rule `r2.0_loose2` 4 周窗 [−1.33,−2.10,4.77,0.65]、6 折 [−1.33,1.08,−3.18,4.92,−1.42,1.91]、CI [−7.81,+13.12]、P=0.611；base P≈0.001 → 近门禁者收益集中在 1–2 窗/折，不稳健；**kill gate 确认**。
+  - **默认门槛对齐**：`patch.py` `MIN_FILLS=15`、`MIN_FILLS_TEST=5`（与 v2 门禁一致；旧 5/2 废弃）；Run 页默认阈值 15/5；相关测试/文案更新。
+  - **系统健康自检**（[notes/healthcheck-20261216.md](notes/healthcheck-20261216.md)）：`scripts/system_healthcheck.py`（只读 0 LLM）→ 数据/审计覆盖/cost_model/当前配置 v2 就绪度/新旧报告统计；当前 WARN（配置不达标、旧口径报告 4 条）；可作为周检/刷新后固定命令。
 
 ## 4. 上线门禁（Pre-registered；建议草案，P2 后可按结果收紧）
 

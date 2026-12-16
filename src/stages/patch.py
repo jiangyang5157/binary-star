@@ -12,7 +12,7 @@
 - 时间序 train 70% / test 30%（在可用 decision 上切分）；
 - baseline = 当前配置（已存 chosen order + 当前 exit policy 的 audit 或现算）；
 - 候选 = 目标策略参数覆盖 + 其它策略已存 action 仲裁 + exit 覆盖模拟；
-- fitness = total_r（train）；fills < min_fills 不可选；test 上 > baseline + margin 才 accepted；
+- fitness = accepted（单仓位）train total_r；fills < min_fills 不可选；验收 = v2 门禁（成本后/多折/fills/breakeven/绝对正期望，见 eval_v2）；
 - **只出报告**：``--apply`` 才写回（**per-symbol** 策略参数覆盖 + per-symbol exit 覆盖；都不改 global 默认）；
   UI 走 ``POST /api/patches/{symbol}/{run_id}/apply``（读完报告后确认）。
 """
@@ -51,8 +51,8 @@ from src.utils.path_utils import resolve_project_root
 from src.utils.run_log import log_event
 
 SUMMARY_KEYS = ("orders", "fills", "closed", "open", "wins", "win_rate", "avg_r", "total_r")
-MIN_FILLS = 5            # train 最少成交笔数（不足 → fitness = -inf，不可选）
-MIN_FILLS_TEST = 2       # test（样本外）最少成交笔数
+MIN_FILLS = 15           # train accepted 最少成交笔数（v2 默认；不足 → fitness = -inf，不可选）
+MIN_FILLS_TEST = 5       # test accepted 最少成交笔数（v2 默认；与门禁一致）
 MAX_TOTAL_CANDIDATES = 120   # 手填网格 ≤60 + LLM 网格 ≤60 + LLM 候选 ≤5 的合并上限
 FRAGILE_TEST_FILLS = 5       # test 成交 < 5 → 报告标记"样本脆弱"（易翻盘）
 FRAGILE_TRAIN_FILLS = 10     # train 成交 < 10 → 同上

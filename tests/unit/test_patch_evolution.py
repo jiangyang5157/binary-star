@@ -330,7 +330,7 @@ def test_patch_grid_report_and_thresholds(mock_root):
     assert {(c["strategy"]["structural_buffer_atr"], c["exit"]["trail_distance_r"]) for c in rep["candidates"]} == {
         (0.75, 1.5), (0.75, 2.0), (1.5, 1.5), (1.5, 2.0)}
     assert "proposal" not in rep and rep["applied"] is None
-    assert rep["thresholds"] == {"min_fills": 5, "min_fills_test": 2, "margin": 1.0, "train_ratio": 0.7}
+    assert rep["thresholds"] == {"min_fills": 15, "min_fills_test": 5, "margin": 1.0, "train_ratio": 0.7}
     sel = rep["selection"]
     assert (sel["used"], sel["range_decisions"], sel["total_decisions"]) == (10, 10, 10)
     assert (sel["skipped_stale"], sel["skipped_window"]) == (0, 0)

@@ -514,7 +514,7 @@ def format_evidence(ev: dict) -> str:
               f"（旧版本跳过 {c.get('skipped_stale', 0)}；窗口/产物不足跳过 {c.get('skipped_window', 0)}）",
               f"- **train**: {c.get('train', 0)} decisions（orders {c.get('train_orders', 0)} / HOLD {c.get('train_holds', 0)} / 已结算 {c.get('train_closed', 0)}）",
               f"- test（仅计数，**结果不提供**）: {c.get('test', 0)} decisions（orders {c.get('test_orders', 0)} / 已结算 {c.get('test_closed', 0)}）",
-              f"- 门槛: train 成交 ≥ {th.get('min_fills', 5)}、test 成交 ≥ {th.get('min_fills_test', 2)}、test 需 > 基线 + {th.get('margin', 1.0)}；"
+              f"- 门槛（v2）: train accepted 成交 ≥ {th.get('min_fills', 15)}、test accepted 成交 ≥ {th.get('min_fills_test', 5)}；验收还须满足 eval_v2 全部门禁（成本后 net>0、≥2/3 折正、breakeven fee≥0.0008/边、test > 基线+{th.get('margin', 1.0)} 等）；"
               f"train 指标不足门槛的候选不可选；最终候选在 test 验收",
               f"- 基线 exit policy（本 symbol 生效值）: breakeven_r={ei.get('effective', {}).get('breakeven_r')}、"
               f"trail_start_r={ei.get('effective', {}).get('trail_start_r')}、trail_distance_r={ei.get('effective', {}).get('trail_distance_r')}、"
@@ -634,8 +634,8 @@ def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
               f"- 选样: 每 ts 最新且当前版本的 decision；时间序 train 70% / test 30%；本次 train={c.get('train', 0)}、test={c.get('test', 0)}",
               "- 候选评估: 复用同一份 cached read+feature 重算目标策略 action → 与其它策略已存 action 按 RR 降序仲裁 → 按 exit policy 在 forward 行情模拟"
               "（手续费 0.0004 往返；限价单等成交窗口 2h=8 根 15m）",
-              f"- 选优: train 上 `fitness = total_r`（已平仓 R 合计）；`fills < {th.get('min_fills', 5)}` 的候选不可选",
-              f"- 验收: 选中候选在 test 上 `test fitness > 基线 test fitness + {th.get('margin', 1.0)}` 且 `test fills ≥ {th.get('min_fills_test', 2)}` 才 ACCEPTED；否则 REJECTED",
+              f"- 选优: train accepted（单仓位）上 `fitness = total_r`（成本后已平仓 R 合计）；accepted fills < {th.get('min_fills', 15)} 的候选不可选",
+              f"- 验收: 按 eval_v2 门禁（accepted 总 net>0、train net>0、test net > 基线+{th.get('margin', 1.0)} 且 >0、≥2/3 折正、accepted fills 总≥{th.get('min_fills', 15)}/test≥{th.get('min_fills_test', 5)}、breakeven fee≥0.0008/边）全部满足才 ACCEPTED；否则 REJECTED",
               "- 基线 = 当前配置（同一 selection 的已存 chosen order + 当前 exit policy 的 audit 或重算）",
               ""]
 

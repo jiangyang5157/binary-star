@@ -939,8 +939,8 @@
   var applyError = "";
   var applyErrorRun = null;
   var J_MODE = "grid";
-  var MIN_FILLS = 5;
-  var MIN_FILLS_TEST = 2;
+  var MIN_FILLS = 15;
+  var MIN_FILLS_TEST = 5;
   var jCurrentConfig = null;   // /api/patches 返回的当前生效配置（策略 global + symbol exit）
   var jParamDocs = {};         // 参数中文说明（schema doc）：tooltip 用
   var jAffected = [];          // 当前策略全局参数影响的 symbols
