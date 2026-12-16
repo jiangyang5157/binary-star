@@ -13,8 +13,8 @@ data:
     micro:
       interval: "15m"
       limit: 240
-  profile: ""                     # Timeframe Profile id（config/timeframes/<id>/）；空 = legacy（当前 15m/1h；配置/键完全不变）。
-                                  # 非空 profile 需独立数据根（manifest 校验）；见 docs/notes/design-timeframe-profiles.md
+  profile: "15m_1h"               # 当前 Timeframe Profile（config/timeframes/<id>/；所有 profile 显式；15m_1h=当前 15m/1h、键/hash 不变）。
+                                  # 换 profile 需独立数据根（manifest 校验）；管理：python3 -m src.pipeline.profile list|use|init
   grid_step: 4                    # 新数据根 manifest 的默认步长（每 N 根 micro bar 一个决策点）；已有 manifest 不覆盖（backtest 根 = 2 → 30m）
   derive:                         # 要采集并落盘的衍生数据
     liquidations: true

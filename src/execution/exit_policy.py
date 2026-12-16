@@ -68,7 +68,7 @@ def audit_params(symbol: Optional[str] = None) -> dict:
     return {"taker_fee_rate": fee, "fee_per_side": True, "sl_slippage_buffer": buf,
             "pending_timeout_minutes": float(prof["pending_timeout_minutes"]),
             "fill_window": int(fill_window),
-            "profile": prof["id"], "profile_hash": prof["profile_hash"]}
+            "profile": prof["key_profile"], "profile_hash": prof["profile_hash"]}
 
 
 def pending_timeout_macro_bars(path: str = "config/execution.yaml") -> float:

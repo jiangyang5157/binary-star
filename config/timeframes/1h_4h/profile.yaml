@@ -1,9 +1,9 @@
-# Timeframe Profile: swing_1h_4h — 下一步候选周期（micro=1h / macro=4h / 决策 4h）
-# 说明：需配合独立数据根（如 BINARY_STAR_DATA_ROOT=backtest_swing_1h_4h）与 manifest profile 校验。
-# 本 profile 为骨架：distill/regime 阈值需按 4h/1h 数据重校准后再用于正式实验（P4）。
+# Timeframe Profile: 1h_4h — micro=1h / macro=4h / 决策 4h（原实验名 swing_1h_4h；配置等价）
+# 说明：需配合独立数据根（如 BINARY_STAR_DATA_ROOT=backtest_1h_4h）与 manifest profile 校验。
+# 本 profile 的 regime 阈值已按 legacy 占比校准（见 docs/notes/exp-swing-calibration.md）；指标 bar 长度保留常规选择。
 schema: 1
-id: swing_1h_4h
-description: "swing: micro=1h, macro=4h, decision=4h"
+id: 1h_4h
+description: "micro=1h, macro=4h, decision=4h"
 
 timeframes:
   micro: "1h"

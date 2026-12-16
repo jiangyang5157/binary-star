@@ -135,11 +135,11 @@ def _current_versions(cfg: Optional[dict] = None, symbol: Optional[str] = None) 
     if prof["read_mode"] == "rule_momentum":
         rd = {"model": "rule_momentum", "prompt_hash": "", "visual_hash": "",
               "read_version": keys.RULE_READ_VERSION,
-              "profile": prof["id"], "profile_hash": prof["profile_hash"]}
+              "profile": prof["key_profile"], "profile_hash": prof["profile_hash"]}
     else:
         rd = {"model": keys.model_of(cfg), "prompt_hash": keys.prompt_hash(),
               "visual_hash": keys.visual_hash(), "read_version": keys.READ_VERSION,
-              "profile": prof["id"], "profile_hash": prof["profile_hash"]}
+              "profile": prof["key_profile"], "profile_hash": prof["profile_hash"]}
     return {
         "strategies": keys.strategy_versions(default_strategies(symbol), symbol),
         "read": rd,

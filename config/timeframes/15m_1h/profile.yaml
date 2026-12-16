@@ -1,0 +1,31 @@
+# Timeframe Profile: 15m_1h — 当前生产/legacy 周期（micro=15m / macro=1h / 决策 30m）
+# 这是**显式**的当前 profile（所有 profile 一视同仁；不再有隐式 legacy 配置）。
+# key_era: legacy → 现有 distill_version/read_key/strategy_hash/audit_params_hash 保持旧公式（旧 read/decision/audit 继续有效）。
+# 数据根：backtest/（manifest 无 profile 或 profile=15m_1h 均可）；换到其它 profile 需独立数据根。
+schema: 1
+id: 15m_1h
+description: "current: micro=15m, macro=1h, decision=30m"
+key_era: legacy
+
+timeframes:
+  micro: "15m"
+  macro: "1h"
+
+decision_interval_minutes: 30       # → grid_step = 30m / 15m = 2（backtest manifest=2；新根仍沿用 config.grid_step 的兼容行为）
+
+windows:                            # 时长 → bars：micro 60h/15m=240、macro 336h/1h=336（与旧默认完全一致）
+  micro_hours: 60
+  macro_hours: 336
+
+execution:
+  pending_timeout_minutes: 120      # = 2 × 1h（旧 execution.pending_timeout_macro_bars=2）；fill_window=8 micro bars
+
+derived_lookbacks:                  # 时长 → 行数（旧硬编码 OI[-2:]/LS[-1:]/funding[-1:]）
+  open_interest_hours: 2
+  long_short_ratio_hours: 1
+  funding_hours: 8
+
+strategy_overrides: {}              # 沿用 config/strategies/*/config.yaml + symbols 覆盖
+
+read:
+  mode: llm                         # 现有 LLM read；prompt = config/prompts/market_read.md

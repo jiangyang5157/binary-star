@@ -69,9 +69,9 @@ def verify_manifest(symbol: str, cfg: Optional[dict] = None) -> dict:
             f"{symbol}: manifest.timeframes={have} 与 config timeframes={want} 不一致；"
             f"换周期请新建数据根（或显式重建 manifest）")
     if prof["legacy"]:
-        if m.get("profile"):
+        if m.get("profile") not in (None, "", prof["id"]):
             raise ManifestMismatch(
-                f"{symbol}: 该数据根属于 profile={m.get('profile')!r}，当前是 legacy（15m/1h）；"
+                f"{symbol}: 该数据根属于 profile={m.get('profile')!r}，当前是 {prof['id']}；"
                 f"请设置 BINARY_STAR_PROFILE/ data.profile 或换数据根")
         return m
     # 数据根只绑定「数据形状」scheme_hash（周期/网格/窗口/派生 lookback）；

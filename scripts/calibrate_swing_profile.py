@@ -80,6 +80,7 @@ def main(argv=None) -> int:
     ap.add_argument("--legacy-root", default="backtest")
     ap.add_argument("--swing-root", default="/tmp/bs_swing")
     ap.add_argument("--symbol", default="BTCUSDT")
+    ap.add_argument("--profile", default="1h_4h")
     ap.add_argument("--calib-frac", type=float, default=0.6)
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--out", default=None)
@@ -106,7 +107,7 @@ def main(argv=None) -> int:
     squeeze_th = _q(raw["squeeze"], f["IS_SQUEEZING"])
     volpart_th = _q(raw["vol_part"], 1 - f["HAS_VOLUME_SURGE"])
     # CVD：legacy 上旧阈值 0.25/0.5 从不触发（占比 0）→ 没有数据支持新阈值；保留旧值（两周期均禁用 CVD 动量）
-    _cfgp = ROOT / "config" / "timeframes" / "swing_1h_4h" / "distill.yaml"
+    _cfgp = ROOT / "config" / "timeframes" / args.profile / "distill.yaml"
     _old_reg = (yaml.safe_load(_cfgp.read_text(encoding="utf-8")) or {}).get("regime") or {}
     if f_cvd < 0.005 or f_cvd_ext < 0.005:
         cvd_th = float(_old_reg.get("cvd_intensity_threshold", 0.25))
@@ -146,11 +147,11 @@ def main(argv=None) -> int:
             })
         return {k: round(_frac(regs, k), 3) for k in regs[0]}
     cal_frac = fracs_with(cal, new); hold_frac = fracs_with(hold, new)
-    cfgp = ROOT / "config" / "timeframes" / "swing_1h_4h" / "distill.yaml"
+    cfgp = ROOT / "config" / "timeframes" / args.profile / "distill.yaml"
     old_cfg = yaml.safe_load(cfgp.read_text(encoding="utf-8"))
     old_reg = old_cfg.get("regime") or {}
     now = _dt.datetime.now(_dt.timezone.utc)
-    L = ["# swing_1h_4h regime 阈值校准（BTC 180d shadow，4h/1h）", "",
+    L = ["# 1h_4h regime 阈值校准（BTC 180d shadow，4h/1h）", "",
          f"> 生成：{now.isoformat(timespec='seconds')} · legacy features={len(legacy)}（backtest 29.4d）· swing features={len(swing)}（180d；calib 前 {len(cal)} / holdout {len(hold)}）",
          "> 目标：保持 **regime 占比** 与 legacy 15m/1h 一致；只用 calib 切片选阈值，holdout 仅验证。指标 bar 长度不缩放（EMA9/21/50/200 等）；LS/OI 阈值保留。", "",
          "## 阈值（旧 → 新）", "", "| 阈值 | legacy 旧值 | swing 校准值 |", "|---|---:|---:|"]

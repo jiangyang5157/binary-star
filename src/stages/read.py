@@ -38,7 +38,7 @@ def read_key_for(feature_key_str: str, cfg: dict) -> Dict[str, str]:
             "key": keys.rule_read_key(feature_key_str, prof["profile_hash"]),
             "model": "rule_momentum", "prompt_hash": "", "visual_hash": "",
             "read_version": keys.RULE_READ_VERSION,
-            "profile": prof["id"], "profile_hash": prof["profile_hash"],
+            "profile": prof["key_profile"], "profile_hash": prof["profile_hash"],
             "read_mode": "rule_momentum",
         }
     model = keys.model_of(cfg)
@@ -48,7 +48,7 @@ def read_key_for(feature_key_str: str, cfg: dict) -> Dict[str, str]:
                              profile_hash=prof["profile_hash"]),
         "model": model, "prompt_hash": ph, "visual_hash": vh,
         "read_version": keys.READ_VERSION,
-        "profile": prof["id"], "profile_hash": prof["profile_hash"],
+        "profile": prof["key_profile"], "profile_hash": prof["profile_hash"],
         "read_mode": "llm",
     }
 

@@ -16,9 +16,9 @@
     <div class="field tight"><label class="lbl" for="b-symbol">Symbol</label><select class="input" id="b-symbol"></select></div>
     <div class="field tight"><label class="lbl" for="b-step">决策间隔</label>
       <select class="input" id="b-step">
-        <option value="1">15m（micro ×1）</option>
-        <option value="2">30m（micro ×2）</option>
-        <option value="4">1h（micro ×4）</option>
+        <option value="1">1×micro（15m 周期→15m）</option>
+        <option value="2">2×micro（15m 周期→30m；默认）</option>
+        <option value="4">4×micro（15m 周期→1h；1h 周期→4h）</option>
       </select></div>
     <div class="field tight" style="min-width:96px"><label class="lbl" for="b-days" title="From 留空时生效；From 填了 → 忽略此项（留空/保持任意值都行）">最近 N 天</label>
       <input class="input" id="b-days" type="number" min="0.25" step="0.25" value="1" title="From 填了后忽略此项；清空 From 才用最近 N 天"></div>

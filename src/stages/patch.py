@@ -284,11 +284,12 @@ def apply_patch_report(symbol: str, run_id: str, cfg: Optional[dict] = None, *,
             f"报告为旧评估口径（audit_version={rec_audit_ver!r}，当前={keys.AUDIT_VERSION!r}），"
             "请按新口径重新运行进化后再应用")
     from src.pipeline import profile as _profile
+    # 用 key-era profile 身份比较（15m_1h 的 key_profile="" 与旧报告兼容；新 profile 用其 id）
     rec_profile = (sel.get("filter") or {}).get("profile") or ""
-    cur_profile = _profile.active_profile(cfg)["id"]
+    cur_profile = _profile.active_profile(cfg)["key_profile"]
     if rec_profile != cur_profile:
         raise ValueError(
-            f"报告属于 profile={rec_profile!r}，当前 profile={cur_profile!r}；请切换到对应数据根后再应用")
+            f"报告属于 profile={rec_profile or '15m_1h'!r}，当前 profile={_profile.active_profile(cfg)['id']!r}；请切换到对应数据根后再应用")
     rec_strat = (sel.get("versions") or {}).get("strategies") or {}
     rec_exit = (sel.get("filter") or {}).get("exit_policy_hash") or (rep.get("baseline") or {}).get("exit_policy_hash")
     strategy_name = rep.get("strategy") or "vp_trend"
@@ -616,7 +617,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                        "exit_policy_hash": exit_hash,
                        "audit_version": keys.AUDIT_VERSION,
                        "audit_params_hash": keys.audit_params_hash(symbol),
-                       "profile": _profile.active_profile(cfg)["id"],
+                       "profile": _profile.active_profile(cfg)["key_profile"],
                        "profile_hash": _profile.active_profile(cfg)["profile_hash"],
                        "pending_timeout_minutes": _profile.active_profile(cfg)["pending_timeout_minutes"],
                        "fill_window": fill_window,

@@ -1,4 +1,4 @@
-"""Timeframe Profile（P1–P2）：legacy 15m/1h 完全兼容 + sibling profile 解析/键/清单/口径对齐。"""
+"""Timeframe Profile：显式 15m_1h（legacy 键不变）+ 1h_4h（profile 键/清单/口径）+ CLI/rule-read。"""
 from __future__ import annotations
 
 import pytest
@@ -30,8 +30,13 @@ def _legacy_env(monkeypatch):
 
 def test_legacy_hashes_and_behavior_unchanged():
     cfg = load_system_config()
-    assert cfg["data"]["profile"] == ""
-    assert P.active_profile(cfg)["legacy"] is True
+    assert cfg["data"]["profile"] == "15m_1h"
+    assert P.list_profiles() == ["15m_1h", "1h_4h"]
+    prof = P.active_profile(cfg)
+    assert prof["legacy"] is True and prof["id"] == "15m_1h" and prof["key_profile"] == ""
+    # 15m_1h 的 distill 单一来源：config/distill.yaml 是指向 profile 的兼容软链
+    assert (P._root() / "config" / "distill.yaml").is_symlink()
+    assert (P._root() / "config" / "distill.yaml").read_text(encoding="utf-8") == (P._root() / "config" / "timeframes" / "15m_1h" / "distill.yaml").read_text(encoding="utf-8")
     assert keys.AUDIT_VERSION == "3"
     assert keys.distill_version() == LEGACY["distill_version"]
     assert keys.prompt_hash() == LEGACY["prompt_hash"]
@@ -49,9 +54,9 @@ def test_legacy_hashes_and_behavior_unchanged():
 
 
 def test_swing_profile_resolution(monkeypatch):
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "swing_1h_4h")
+    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
     prof = P.active_profile()
-    assert prof["legacy"] is False and prof["id"] == "swing_1h_4h"
+    assert prof["legacy"] is False and prof["id"] == "1h_4h" and prof["key_profile"] == "1h_4h"
     assert (prof["micro"], prof["macro"]) == ("1h", "4h")
     assert prof["windows"] == {"micro_bars": 240, "macro_bars": 210}
     assert prof["decision_interval_minutes"] == 240.0 and prof["grid_step"] == 4
@@ -62,7 +67,7 @@ def test_swing_profile_resolution(monkeypatch):
     assert len(prof["profile_hash"]) == 12 and len(prof["scheme_hash"]) == 12
 
     cfg = load_system_config()
-    assert cfg["data"]["profile"] == "swing_1h_4h"
+    assert cfg["data"]["profile"] == "1h_4h"
     tf = cfg["data"]["timeframes"]
     assert tf["micro"]["interval"] == "1h" and tf["micro"]["limit"] == 240
     assert tf["macro"]["interval"] == "4h" and tf["macro"]["limit"] == 210
@@ -79,14 +84,14 @@ def test_swing_changes_keys_and_read_profile(monkeypatch):
     legacy_sr = strategy_hash("vp_range", "BTCUSDT")
     legacy_ap = keys.audit_params_hash("BTCUSDT")
     legacy_read = keys.read_key("f" * 12, "model-x", "p" * 12, "v" * 12)
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "swing_1h_4h")
+    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
     cfg = load_system_config()
     assert keys.distill_version() != legacy_dv
     assert strategy_hash("vp_range", "BTCUSDT") != legacy_sr       # quality lookback 8 vs 32
     assert keys.audit_params_hash("BTCUSDT") != legacy_ap         # fill_window 4 + profile
     sw_read = keys.read_key("f" * 12, "model-x", "p" * 12, "v" * 12)
     assert sw_read != legacy_read
-    assert audit_params("BTCUSDT")["profile"] == "swing_1h_4h"
+    assert audit_params("BTCUSDT")["profile"] == "1h_4h"
     assert audit_params("BTCUSDT")["fill_window"] == 4
     # 旧 LLM read_meta（无 profile）在新 rule profile 下 stale；新 rule read_meta 不 stale
     cur = query.current_versions(cfg, "BTCUSDT")
@@ -98,7 +103,7 @@ def test_swing_changes_keys_and_read_profile(monkeypatch):
     assert "read" in query.stale_reasons({}, old_meta, cur=cur)
     new_meta = {"model": "rule_momentum", "prompt_hash": "", "visual_hash": "",
                 "read_version": keys.RULE_READ_VERSION,
-                "profile": "swing_1h_4h", "profile_hash": P.active_profile(cfg)["profile_hash"],
+                "profile": "1h_4h", "profile_hash": P.active_profile(cfg)["profile_hash"],
                 "distill_version": keys.distill_version()}
     assert query.stale_reasons({}, new_meta, cur=cur) == []
     # read_key_for 走 rule key（0 LLM、与 legacy/LLM key 不同）
@@ -109,21 +114,21 @@ def test_swing_changes_keys_and_read_profile(monkeypatch):
 
 
 def test_manifest_profile_isolation(monkeypatch, tmp_path):
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "swing_1h_4h")
+    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
     monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(tmp_path))
     cfg = load_system_config()
     m = manifest.ensure_manifest("BTCUSDT", cfg)
-    assert m["profile"] == "swing_1h_4h" and m["profile_hash"] == P.active_profile(cfg)["profile_hash"]
+    assert m["profile"] == "1h_4h" and m["profile_hash"] == P.active_profile(cfg)["profile_hash"]
     assert m["scheme_hash"] == P.active_profile(cfg)["scheme_hash"]
     assert m["default_grid_step"] == 4 and m["decision_interval_minutes"] == 240.0
-    assert manifest.verify_manifest("BTCUSDT", cfg)["profile"] == "swing_1h_4h"
+    assert manifest.verify_manifest("BTCUSDT", cfg)["profile"] == "1h_4h"
     # 同一数据根切回 legacy → 拒绝（必须为 profile 新建数据根）
     monkeypatch.delenv("BINARY_STAR_PROFILE", raising=False)
     with pytest.raises(manifest.ManifestMismatch):
         manifest.verify_manifest("BTCUSDT", load_system_config())
     # legacy 数据根（无 profile）用 swing profile → 拒绝
     monkeypatch.delenv("BINARY_STAR_DATA_ROOT", raising=False)
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "swing_1h_4h")
+    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
     with pytest.raises(manifest.ManifestMismatch):
         manifest.verify_manifest("BTCUSDT", load_system_config())
 
@@ -138,7 +143,7 @@ def test_profile_validation_errors(tmp_path, monkeypatch):
         "schema": 1, "id": "bad", "timeframes": {"micro": "1h", "macro": "4h"},
         "decision_interval_minutes": 150, "windows": {"micro_hours": 240, "macro_hours": 840},
     }), encoding="utf-8")
-    (bad / "distill.yaml").write_text((root / "config" / "timeframes" / "swing_1h_4h" / "distill.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (bad / "distill.yaml").write_text((root / "config" / "timeframes" / "1h_4h" / "distill.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setenv("BINARY_STAR_PROFILE", "bad")
     # 临时把 bad 目录挂到 config/timeframes 下（仅测试用；结束后自动恢复）
     link = root / "config" / "timeframes" / "bad"
@@ -158,7 +163,7 @@ def test_rule_read_mode_and_manifest_scheme(monkeypatch, tmp_path):
     from src.pipeline.read import rule_market_read
     from src.stages.read import read_key_for
 
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "swing_1h_4h")
+    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
     cfg = load_system_config()
     pack = FeaturePack(
         symbol="BTCUSDT", distilled_at="2026-01-01T00:00:00+00:00",

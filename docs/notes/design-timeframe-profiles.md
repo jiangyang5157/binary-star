@@ -168,3 +168,56 @@ read:
   - 对比 legacy 30m 60d：每笔净 −0.296 vs −0.573；每笔 fee −0.406 vs −0.591；每笔毛 +0.110 vs +0.053 → **高周期确实改善了成本比例与每笔亏损，但毛 edge 仍 < fee，且所有折/周窗为负**；4h accepted 样本仅 24 笔/180d，仍偏少；[exp-swing-1h-4h.md](exp-swing-1h-4h.md)。
 - **结论**：`1h/4h` + 校准 regime 仍未产生成本后正期望；**不迁移生产、不花 LLM、不实盘**；下一步应换策略逻辑/数据源（或测试更宽风险/更严格入场/4h/1d，但需先有毛 edge 假设，而非继续调参）。
 - **仍未做/优雅度欠账**：UI `run.html` 步长下拉与部分工具页 15m/1h 字面量、无 profile 选择器/初始化命令（仍靠 env+手写 profile 目录+新数据根）；`build_mock`/P0 脚本仍是 legacy-only；rule read 仅 `rule_momentum`；XAUT 180d 未跑；1d/4h 未建；决策/审计全链路在 180d 上约 6 分钟（可优化）。
+
+## 5. P5 优雅度收口：显式 profile（所有周期一视同仁）+ CLI + 命名统一
+
+### 5.1 回应「`config/timeframes/<id>/{profile,distill}.yaml` 算什么 overrides？15m_1h 在哪？」
+- 之前确实是半吊子：只有新 profile 显式（`swing_1h_4h/`）；当前 15m/1h 是**隐式 legacy**（直接用 `config/system.yaml` + `config/distill.yaml` + `config/execution.yaml`，`profile.py` 里特判拼出来）——所以看不到 `15m_1h`，用户问得对。
+- 现在**所有 profile 都显式、平等**：
+```
+config/timeframes/
+  15m_1h/                # 当前生产 profile（原隐式 legacy 的显式化；键/哈希完全不变）
+    profile.yaml         # micro=15m/macro=1h/decision=30m；windows 60h/336h；pending 120m；derived 2h/1h/8h；read=llm
+    distill.yaml         # = 原 config/distill.yaml（单一来源）
+  1h_4h/                 # 原 swing_1h_4h（改名统一为 <micro>_<macro>；配置等价）
+    profile.yaml
+    distill.yaml         # 已按 legacy regime 占比校准
+config/distill.yaml      # 兼容软链 → timeframes/15m_1h/distill.yaml（旧工具/脚本仍可读；单一来源）
+config/system.yaml       # data.profile: "15m_1h"（显式默认）
+```
+- **不再有隐式 legacy 构造**：`profile.py` 统一从 profile 目录解析；只有 `key_era` 一个兼容开关：
+  - `15m_1h`：`key_era: legacy` → `distill_version 1-0f78ad4b75bd`、read_key、strategy_hash、audit_params_hash `0c7a778b689f`、prompt/visual 等**与旧完全一致**（`key_profile=""`；现有 read/decision/audit 继续有效；manifest 无 profile 也兼容）。
+  - 新 profile：`key_era: profile` → `key_profile=id`、`profile_hash/scheme_hash` 进 distill/read/audit key；`scheme_hash` 只含数据形状（周期/网格/窗口/派生 lookback），重校准 distill/改策略/改 read 模式**不需要新建数据根**。
+- 数据根：`15m_1h` → `backtest/`（现有）；新 profile → `backtest_<id>`（manifest profile 校验拒绝混用）；`profile show` 会打印数据根/归档提示。
+- 命名统一：`15m_1h`、`1h_4h`、未来 `4h_1d`；原 `swing_1h_4h` 实验配置等价改名为 `1h_4h`（`/tmp/bs_swing` 是旧 id 的历史 shadow，重跑需按新 id 重建数据根）。
+
+### 5.2 Profile CLI（`python3 -m src.pipeline.profile`）
+```
+list                         # 列出所有 profile（周期/决策/窗口/warmup/read/era/说明；标当前）
+show [id]                    # 解析后的完整生效配置 + 数据根/归档提示
+validate [id]                # 校验文件/周期/决策间隔/窗口≥warmup/pending/derived/read
+use <id> [--dry-run]         # 切换 system.yaml data.profile（提示数据根）
+init <new_id> --from <base>  # 从现有 profile 复制脚手架（自动 key_era=profile + 下一步提示）
+```
+- `init` 后流程：改 profile.yaml/distill.yaml（周期/窗口；regime 需按新周期校准）→ `validate` → `backfill_archive --profile <id> --fresh ...` → feature/read/decision/audit → 评估；不再靠手写两文件+猜字段。
+- UI：`run.html` 步长下拉改为通用 `1×/2×/4×micro`（按当前 profile 解释；`run.js` raw 标签已用 plan intervals）；`/api/health` 带 profile。
+
+### 5.3 优雅度自评（诚实）
+- **已干净**：单一 profile 目录/单一 distill 来源；所有 profile 显式；key/audit/manifest 自动跟 profile；15m_1h 零破坏；重校准不换数据根；CLI 可发现/校验/切换/脚手架；测试 340。
+- **仍不够优雅（有意保留/待做）**：
+  - `key_era: legacy` 特判（15m_1h 之外无）——为了旧产物兼容，必须保留；文档/测试锁定。
+  - 数据根仍靠 env（`BINARY_STAR_DATA_ROOT`），CLI 只给提示；未做「profile 自动绑定并创建数据根」。
+  - `build_mock` / P0 脚本仍是 15m/1h legacy-only；`config/execution.yaml`/`system.yaml` 里保留旧字段作兼容镜像（注释标明 canonical=profile）。
+  - 新 profile 的 LLM read（prompt/visual 适配 + 预算）未接；目前只有 `rule_momentum`。
+  - 无 UI profile 选择器（改 system.yaml/CLI 切换 + 重启）；`run.html` 标签已通用但仍非按 profile 动态渲染。
+  - 性能：180d 4h 全链路 ~6 分钟；未缓存/并行。
+  - 命名：历史报告/`/tmp/bs_swing` 仍带 `swing_1h_4h`（文档已注明）。
+
+### 5.4 下一步：回到策略/蒸馏本身（不再先折腾周期）
+- 用户判断：4h/1d 数据少；策略可能本身有大缺陷/focus 不对/用多用少/蒸馏有空间 → 下一阶段做 **策略+蒸馏审计**（0 LLM）：
+  1. **用途矩阵**：distill 产出（EMA/RSI/KDJ/BB/KC/ATR/CVD/vol/VP/HVN/LVN/VAH/VAL/regime 12 booleans/OI/LS/funding）vs `vp_trend`/`vp_range`/rule-read/LLM prompt 实际使用的字段；找出「算了没用/用了没用对」；
+  2. **策略逻辑审计**：`vp_trend` 入场（结构位、回踩/追单、EMA/RSI/regime 过滤）、`vp_range` fade/rejection、仲裁（trend vs range、HOLD 比例）、target_source、SL/TP、exit（BE 1R/trail 1R/partial 2R）逐个对照 E0 证据（moved SL、BE 过早、TP 太近、方向准确率≈50%）；
+  3. **证据切分**：按 regime/direction/strategy/exit_reason/入场距离/ATR/RR/持有时间 的毛/净 R、MAE/MFE、胜率；看 edge 是否集中在某子集/被谁吃掉；
+  4. **蒸馏空间**：regime 阈值/指标长度（含 CVD 从不触发、vol/trend 占比）、VP bins/结构节点、派生数据（OI/LS/funding 目前基本没用）、read（rule vs LLM 方向准确率≈50%）；
+  5. 输出：缺陷清单 + 可检验的 2–3 个最小策略/蒸馏改动假设（预注册，0 LLM），再决定是否动策略代码/参数。
+- 不再优先：4h/1d（数据少、已证 1h/4h 无成本后正期望）、LLM 预算、生产迁移。
