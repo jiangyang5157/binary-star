@@ -59,11 +59,17 @@
   6. **重算 & 下游**：改后重算 audit（0 LLM；reads/decisions 不动；旧 audits 保留成旧版本）；更新测试/文档；Evolution 的 baseline/chosen、报告、`/api/patches` 需按新 audit 重新评估。
   7. **建议顺序**：先 **P0-1（只读，直接按 0.001/边 + SL buffer 算影响）** → 再 P0-2/P0-3 → 口径一次性定稿（P0-4）→ 重算 audit → 用新口径复核 P0-2 结论。**不要先改口径再跑 P0-1**：P0-1 不改任何东西就能给出答案，且口径细节（SL buffer 如何应用、是否计 funding、是否进 audit key）一次想清楚再改，避免反复 bump/重算。
 
-- [ ] **P0-1 成本/口径校准与敏感性**（预计 1–2h）
+- [x] **P0-1 成本/口径校准与敏感性**（已完成 2026-12-16 · 报告 [notes/validation-p0-1-costs.md](notes/validation-p0-1-costs.md) · 脚本 `scripts/validate_costs.py`，只读）
   - 输入：当前 decisions/audits（BTC/XAUT）、risk/SL buffer、费率口径 = **0.001/边（唯一主口径；不再列其他档位）**，只把旧审计 0.0004/边 作为「改前/改后差」对照。**不估 funding**（不做合约，见 §3.1）。
   - 输出：每 symbol/配置：gross R、审计费用、按 0.001/边费用差、SL buffer 差、成本后 net R、avg/trade、胜率、expectancy、SL/TP 占比；按 fold 拆分；结论：是否存在成本后正期望配置；建议审计口径。
   - 交付：只读脚本（如 `scripts/validate_costs.py`，写盘仅报告 md/控制台）+ 报告；**不改 config/code；若确认要改审计口径 → P0-4**。
   - 通过/否决：无需通过与否；产出「口径定稿建议 + 成本后结论」。
+  - **P0-1 结果摘要（2026-12-16）**：重放校验 mismatches=0（旧口径完全复现磁盘 audit）。
+    - BTC：audit −12.88R → fee 0.001/边 **−45.63R** → +SL buffer **−48.94R**；零费率+SL buffer 仅 **+2.18R**（毛 +5.28R）；打平每边费率 ≈ **0.005%**（实际 0.1%）；fee 成本 18.70R→46.76R。
+    - XAUT：audit −5.94R → **−17.05R** → **−19.00R**；零费率+SL buffer **+0.31R**（毛 +2.07R）；打平每边费率 ≈ **0.002%**；fee 成本 7.09R→17.73R。
+    - 成本结构：fee_R=2·fee·entry/risk；avg risk 0.68%/0.32% → taker 0.1%/边 ≈ 0.37R/0.77R 每笔；SL buffer ≈ −0.03/−0.08R 每笔。**毛 edge（~+0.02～+0.09R/笔）远小于成本 → 不是降费/微调能救；必须提高单笔毛 edge、降换手、放宽 risk 或换策略/数据/周期。**
+    - 分折：BTC audit F1/F2/F3 = −13.76/−3.27/+4.15R → 主口径 −23.69/−21.67/−3.58R（全负）；XAUT audit +1.26/−2.46/−4.74R → 主口径 −1.91/−5.25/−11.83R。70/30：BTC audit train −17.03/test +4.15 → 主口径 −45.37/−3.58；XAUT audit −1.20/−4.74 → 主口径 −7.17/−11.83。
+    - 详见报告；**尚未改审计口径/代码/数据**。下一步：P0-2（读错方向 vs 止损被扫 + 多折/regime）→ P0-3 → 再议 P0-4 与进化目标/方案调整。
 
 - [ ] **P0-2 Walk-forward / 多折 + 亏损归因：「读错方向 vs 止损太紧被扫」**（预计 2–3h）
   - 多折：28 天切 3 个连续折（+ 可选 rolling/4 折）；逐折：fills、胜率、total R、avg R、成本后 R；重点看 BTC test +5.46R 是否只在某一折、XAUT −5.94R 是否各折一致。
