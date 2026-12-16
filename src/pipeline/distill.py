@@ -32,10 +32,9 @@ class FeaturePack:
     derived: Dict[str, Any] = field(default_factory=dict)
 
 
-def load_distill_config(path: str = "config/distill.yaml") -> dict:
-    """特征/蒸馏配置。默认路径 → 当前 Timeframe Profile 的 effective distill（legacy 与旧行为一致）；
-    显式自定义路径（测试/工具）→ 直接按文件读。"""
-    if path == "config/distill.yaml":
+def load_distill_config(path: Optional[str] = None) -> dict:
+    """特征/蒸馏配置：默认 → 当前 Timeframe Profile 的 effective distill；显式自定义路径（测试/工具）→ 按文件读。"""
+    if path in (None, "config/distill.yaml"):
         from src.pipeline import profile as _profile
         return _profile.active_profile()["distill"]
     root = resolve_project_root()

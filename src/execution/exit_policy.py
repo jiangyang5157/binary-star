@@ -72,7 +72,7 @@ def audit_params(symbol: Optional[str] = None) -> dict:
 
 
 def pending_timeout_macro_bars(path: str = "config/execution.yaml") -> float:
-    """execution.yaml 的 pending_timeout_macro_bars（限价单等成交窗口，单位=macro bar 数）。"""
+    """legacy/自定义配置的 pending_timeout_macro_bars（当前 profile 的 pending 在 profile.yaml；缺省 2.0）。"""
     root = resolve_project_root()
     with open(os.path.join(root, path), encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}

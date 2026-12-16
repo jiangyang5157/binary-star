@@ -4,7 +4,7 @@
 - 每个 profile 显式声明：周期（micro/macro）、决策间隔、特征窗口（时长→bars）、pending 超时、派生 lookback、
   策略覆盖、read 模式、key 时代；``distill.yaml`` 是该 profile 的指标/regime/结构配置（单一来源）。
 - ``15m_1h`` 是当前生产 profile（``key_era: legacy``）：沿用旧哈希公式，现有 read/decision/audit 全部有效；
-  ``config/distill.yaml`` 是指向 ``timeframes/15m_1h/distill.yaml`` 的兼容软链（旧工具/文档仍可读，单一来源）。
+  ````config/timeframes/15m_1h/distill.yaml`` 是指向 ``timeframes/15m_1h/distill.yaml`` 的兼容软链（旧工具/文档仍可读，单一来源）。
 - 其他 profile（如 ``1h_4h`` / 未来 ``4h_1d``）用 ``key_era: profile``：distill/read/strategy/audit key 自动带
   profile_hash；需独立数据根（manifest 绑定 scheme_hash = 数据形状；distill 重校准无需新建根）。
 - 切换：``python3 -m src.pipeline.profile list|show|validate|use|init``；或 env ``BINARY_STAR_PROFILE`` / system.yaml ``data.profile``。
@@ -186,7 +186,6 @@ def _build_profile(cfg: dict, pid: str) -> dict:
         "distill": distill, "distill_raw": distill_raw,
         "distill_path": str(PROFILE_DIR / pid / "distill.yaml"),
         "prompt_path": prompt_rel, "profile_hash": phash, "scheme_hash": schash,
-        "description": str(prof.get("description") or ""),
     }
 
 
@@ -210,7 +209,7 @@ def active_profile(cfg: Optional[dict] = None, profile_id: Optional[str] = None)
 
 
 def apply_profile_overrides(cfg: dict) -> dict:
-    """把当前 profile 的 intervals/limits/grid_step 覆盖进 cfg（15m_1h 与旧值一致；grid_step 保留 legacy 行为）。"""
+    """把当前 profile 的 intervals/limits/grid_step 覆盖进 cfg（15m_1h: 240/336 bars + grid_step 2）。"""
     prof = active_profile(cfg)
     data = cfg.setdefault("data", {})
     tf = data.setdefault("timeframes", {})
@@ -219,8 +218,7 @@ def apply_profile_overrides(cfg: dict) -> dict:
     tf["micro"]["limit"] = prof["windows"]["micro_bars"]
     tf["macro"]["limit"] = prof["windows"]["macro_bars"]
     data["profile"] = prof["id"]
-    if not prof["legacy"]:
-        data["grid_step"] = prof["grid_step"]
+    data["grid_step"] = prof["grid_step"]
     return cfg
 
 
@@ -250,7 +248,7 @@ def decision_interval_minutes(symbol: Optional[str] = None, cfg: Optional[dict] 
         except Exception:
             step = None
     if step is None:
-        step = (cfg2.get("data") or {}).get("grid_step", 4)
+        return float(prof["decision_interval_minutes"])
     return float(step) * prof["micro_minutes"]
 
 
@@ -287,11 +285,11 @@ def _cli(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.cmd == "list":
         cur = profile_id_of()
-        print(f"{'id':<12} {'micro':<5} {'macro':<5} {'decision':>8} {'grid':>4} {'warmup':>7} {'read':<13} {'era':<7} 说明")
+        print(f"{'id':<12} {'micro':<5} {'macro':<5} {'decision':>8} {'grid':>4} {'warmup':>7} {'read':<13} {'era':<7}")
         for pid in list_profiles():
             try:
                 p = active_profile(profile_id=pid)
-                print(f"{pid:<12} {p['micro']:<5} {p['macro']:<5} {p['decision_interval_minutes']:>7.0f}m {p['grid_step']:>4} {max(p['window_hours'].values())/24:>6.1f}d {p['read_mode']:<13} {p['key_era']:<7} {p['description']}" + ("  ← 当前" if pid == cur else ""))
+                print(f"{pid:<12} {p['micro']:<5} {p['macro']:<5} {p['decision_interval_minutes']:>7.0f}m {p['grid_step']:>4} {max(p['window_hours'].values())/24:>6.1f}d {p['read_mode']:<13} {p['key_era']:<7}" + ("  ← 当前" if pid == cur else ""))
             except Exception as e:  # noqa: BLE001
                 print(f"{pid:<12} [无效] {e}")
         return 0
@@ -353,13 +351,12 @@ def _cli(argv=None) -> int:
         pf = dst / "profile.yaml"; prof = _read_yaml(pf)
         prof["id"] = nid
         prof["key_era"] = "profile"          # 新 profile 一律新 key 时代
-        prof["description"] = str(prof.get("description") or "") + f" (from {base_id})"
-        pf.write_text("# Timeframe Profile: " + nid + "（由 `profile init` 从 " + base_id + " 复制；请检查周期/窗口/warmup/regime 校准）\n" + yaml.safe_dump(prof, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        pf.write_text(yaml.safe_dump(prof, sort_keys=False, allow_unicode=True), encoding="utf-8")
         print(f"已创建 {dst.relative_to(_root())}（从 {base_id} 复制）。下一步：")
         print("  1) 编辑 profile.yaml / distill.yaml（周期、windows 需 ≥ 指标 warmup；regime 阈值需按新周期校准）")
         print(f"  2) python3 -m src.pipeline.profile validate {nid}")
         print(f"  3) BINARY_STAR_DATA_ROOT=backtest_{nid} python3 scripts/backfill_archive.py --profile {nid} --fresh --symbols BTCUSDT --total-days 180 --to <ISO> --apply")
-        print("  4) 校准/评估：scripts/calibrate_swing_profile.py、scripts/eval_profile_run.py（按需泛化）")
+        print("  4) 校准/评估：scripts/calibrate_profile.py、scripts/eval_profile_run.py")
         return 0
     return 1
 

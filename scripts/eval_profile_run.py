@@ -3,8 +3,8 @@
 
 只读；0 LLM。输出 accepted/all 指标、3/6 折、4 周窗、bootstrap、与零基线门禁、成本/毛 edge 分解。
 用法:
-  BINARY_STAR_PROFILE=1h_4h BINARY_STAR_DATA_ROOT=/tmp/bs_swing \
-      python3 scripts/eval_profile_run.py --symbol BTCUSDT --out docs/notes/exp-swing-1h-4h.md
+  BINARY_STAR_PROFILE=1h_4h BINARY_STAR_DATA_ROOT=/tmp/bs_1h_4h \
+      python3 scripts/eval_profile_run.py --symbol BTCUSDT --out docs/notes/exp-1h_4h-baseline.md
 """
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Evaluate a profile run from real artifacts (read-only, 0 LLM)")
     ap.add_argument("--symbol", default="BTCUSDT")
     ap.add_argument("--profile", default="1h_4h")
-    ap.add_argument("--data-root", default="/tmp/bs_swing")
+    ap.add_argument("--data-root", default="/tmp/bs_1h_4h")
     ap.add_argument("--out", default=None)
     ap.add_argument("--title", default="1h_4h")
     args = ap.parse_args(argv)
@@ -133,7 +133,7 @@ def main(argv=None) -> int:
           "## 解读要点", "",
           f"- **每笔毛 edge ≈ {_fmt(gross_per, 3)}R/笔 vs 每笔 fee ≈ {_fmt(fee_per, 3)}R/笔**（avg risk {a['avg_risk_pct']}%）。",
           "- 若毛 edge 仍 ≈0 且不过门禁 → 高周期/宽风险并未带来可覆盖成本的 edge；若毛 edge 转正且覆盖 fee → 才值得下一步（更多样本/LLM 对照/策略适配）。",
-          "- 局限：swing 的指标/regime 阈值用「与 legacy 相同 regime 占比」校准（见 exp-swing-calibration），非逐参数优化；180d、单品种 BTC、rule-read；4h 决策样本仍有限；regime 阈值/指标长度可再研究。", ""]
+          "- 局限：1h_4h 的指标/regime 阈值用「与 legacy 相同 regime 占比」校准（见 exp-1h_4h-calibration），非逐参数优化；180d、单品种 BTC、rule-read；4h 决策样本仍有限；regime 阈值/指标长度可再研究。", ""]
     md = "\n".join(L) + "\n"
     if args.out:
         Path(args.out).write_text(md, encoding="utf-8")

@@ -1,6 +1,6 @@
-# swing_1h_4h（micro=1h/macro=4h，180d shadow）：真实产物评估（BTCUSDT，swing_1h_4h，rule-read 0 LLM）
+# 1h_4h（micro=1h/macro=4h，180d shadow）：真实产物评估（BTCUSDT，1h_4h，rule-read 0 LLM）
 
-> 生成：2026-12-16T11:01:24+00:00 · data_root=`/tmp/bs_swing` · 区间 2026-06-12T00:00:00+00:00 .. 2026-12-10T08:00:00+00:00（182.3d）· 决策 ts=1089 · 网格=240m（micro=1h/macro=4h）
+> 生成：2026-12-16T11:01:24+00:00 · data_root=`/tmp/bs_1h_4h_legacy` · 区间 2026-06-12T00:00:00+00:00 .. 2026-12-10T08:00:00+00:00（182.3d）· 决策 ts=1089 · 网格=240m（micro=1h/macro=4h）
 > 成本：fee 0.001/边 + SL buffer（来自 execution/symbol）；pending 240min → fill_window 4 micro bars；accepted=live 单仓位近似。
 > 门禁：与**零基线**（baseline total=0，即绝对门槛：test>1R、accepted/train>0、≥2/3 折正、fills≥15/test≥5、breakeven fee≥0.0008）比较；并非相对某候选。
 
@@ -47,5 +47,5 @@
 
 - **每笔毛 edge ≈ +0.110R/笔 vs 每笔 fee ≈ +0.406R/笔**（avg risk 0.646%）。
 - 若毛 edge 仍 ≈0 且不过门禁 → 高周期/宽风险并未带来可覆盖成本的 edge；若毛 edge 转正且覆盖 fee → 才值得下一步（更多样本/LLM 对照/策略适配）。
-- 局限：swing 的指标/regime 阈值用「与 legacy 相同 regime 占比」校准（见 exp-swing-calibration），非逐参数优化；180d、单品种 BTC、rule-read；4h 决策样本仍有限；regime 阈值/指标长度可再研究。
+- 局限：1h_4h 的指标/regime 阈值用「与 legacy 相同 regime 占比」校准（见 exp-1h_4h-calibration），非逐参数优化；180d、单品种 BTC、rule-read；4h 决策样本仍有限；regime 阈值/指标长度可再研究。
 

@@ -44,7 +44,7 @@ def ensure_manifest(symbol: str, cfg: Optional[dict] = None) -> dict:
         "schema": keys.SCHEMA_VERSION,
         "symbol": str(symbol).upper(),
         "timeframes": _timeframes(cfg),
-        "default_grid_step": int(prof["grid_step"]) if not prof["legacy"] else int((cfg.get("data") or {}).get("grid_step", 4)),
+        "default_grid_step": int(prof["grid_step"]),
         "created_at": keys.now_iso(),
     }
     if not prof["legacy"]:

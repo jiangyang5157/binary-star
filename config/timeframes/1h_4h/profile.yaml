@@ -1,37 +1,20 @@
-# Timeframe Profile: 1h_4h — micro=1h / macro=4h / 决策 4h（原实验名 swing_1h_4h；配置等价）
-# 说明：需配合独立数据根（如 BINARY_STAR_DATA_ROOT=backtest_1h_4h）与 manifest profile 校验。
-# 本 profile 的 regime 阈值已按 legacy 占比校准（见 docs/notes/exp-swing-calibration.md）；指标 bar 长度保留常规选择。
-schema: 1
 id: 1h_4h
-description: "micro=1h, macro=4h, decision=4h"
-
+key_era: profile
 timeframes:
-  micro: "1h"
-  macro: "4h"
-
-decision_interval_minutes: 240      # 4h → grid_step = 4h / 1h = 4 micro bars
-
-# 特征窗口用「时长」→ bars；需 ≥ 指标 warmup（当前指标最长 EMA200 → 窗口 ≥200 bars）：
-#   micro: 240h / 1h = 240 bars（10 天；EMA200=8.3d）
-#   macro: 840h / 4h = 210 bars（35 天；EMA200=33d）
-# 若想缩短 warmup，可在 distill.yaml 调短 EMA/指标周期（需重校准）。
+  micro: 1h
+  macro: 4h
+decision_interval_minutes: 240
 windows:
   micro_hours: 240
   macro_hours: 840
-
 execution:
-  pending_timeout_minutes: 240      # 4h（1 macro bar）；fill_window = 240/60 = 4 micro bars
-
-derived_lookbacks:                   # 时长 → 行数（OI/LS 1h 行；funding 8h 行）
-  open_interest_hours: 4             # 4 行
-  long_short_ratio_hours: 1          # 1 行
-  funding_hours: 8                   # 1 行
-
+  pending_timeout_minutes: 240
+derived_lookbacks:
+  open_interest_hours: 4
+  long_short_ratio_hours: 1
+  funding_hours: 8
 strategy_overrides:
   vp_range:
-    quality_lookback_minutes: 480    # 8h → 8 根 1h（与当前 32×15m=8h 等价）
-  vp_trend: {}                       # ATR/R 参数沿用当前值；需按 4h/1h 重验
-
+    quality_lookback_minutes: 480
 read:
-  mode: rule_momentum                # 0 LLM（features 合成 rule read；P0-3 同口径）；正式可改 llm
-  # prompt: config/prompts/market_read.md   # 可选：该 profile 的 prompt
+  mode: rule_momentum

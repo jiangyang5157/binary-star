@@ -1,4 +1,4 @@
-# execution.yaml — 执行层配置（ExitPolicy 默认值 / 挂单超时 / 费率），回测与实盘共用。
+# execution.yaml — 执行层配置（ExitPolicy 默认值 / 费率），回测与实盘共用；pending 超时在 profile.yaml。
 # ExitPolicy 作用到每一笔策略订单（不只是实盘 order management）；触发点用 R 倍数（entry ± k×R），与 TP 解耦。
 
 exit_policy:
@@ -10,10 +10,5 @@ exit_policy:
     - { at_r: 2.0, ratio: 0.5 }
   # per-symbol 覆盖：config/symbols/<SYMBOL>.yaml（deep merge；trail 逐键合并）
 
-# 限价单最多等多少根 macro bar（按 macro/micro 周期比换算成 micro bars）；只约束未成交挂单；
-# 成交后不设超时，由 SL/TP + ExitPolicy 结束。
-pending_timeout_macro_bars: 2    # 2 macro bars = 2h = 8 micro bars
-
-# 单边 taker 费率 0.1%（Tools 的有效入场/止损缓冲按 2× 计往返）；
-# 注意：audit 回测模拟固定用 TAKER_FEE=0.0004（往返口径），与本项不同，勿混。
+# 单边 taker 费率 0.1%（audit/回测/评估统一口径：fee 0.001/边 + symbol.sl_slippage_buffer）。
 taker_fee_rate: 0.001

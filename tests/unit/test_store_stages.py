@@ -99,7 +99,7 @@ def test_manifest_has_no_anchor_and_verifies(root):
     assert m["schema"] == 1 and m["symbol"] == SYMBOL
     assert m["timeframes"] == {"macro": "1h", "micro": "15m"}
     assert "anchor_ms" not in m and "window" not in m
-    assert m["default_grid_step"] == 4
+    assert m["default_grid_step"] == 2   # 15m_1h profile: decision 30m / micro 15m
     assert manifest.verify_manifest(SYMBOL, root)["symbol"] == SYMBOL
     bad = {**root, "data": {**root["data"], "timeframes": {
         "macro": {"interval": "4h"}, "micro": {"interval": "15m"}}}}
@@ -110,7 +110,7 @@ def test_manifest_has_no_anchor_and_verifies(root):
 def test_grid_is_epoch_aligned_and_window_full(root):
     ts_list = common.grid_ts(SYMBOL, root)
     assert FIRST_TS in ts_list
-    assert all(t % (4 * MICRO_MS) == 0 for t in ts_list)        # epoch 对齐
+    assert all(t % (2 * MICRO_MS) == 0 for t in ts_list)        # epoch 对齐（step=2）
     assert min(ts_list) == FIRST_TS
     # 回填 14 天旧数据：已有 ts 的窗口 hash 不变（有界窗口）；网格只在更早处新增
     from src.store.history import load_derived

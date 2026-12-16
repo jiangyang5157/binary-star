@@ -179,11 +179,13 @@ def strategy_hash(name: str, symbol: Optional[str] = None) -> str:
 
 
 def system_version() -> str:
-    """共享底座版本：蒸馏清单 + 读盘 prompt + 策略契约。"""
+    """共享底座版本：当前 profile 的蒸馏清单 + 读盘 prompt + 策略契约。"""
+    from src.pipeline import profile as _profile
     root = Path(resolve_project_root())
+    prof = _profile.active_profile()
     return _hash_files([
-        root / "config" / "distill.yaml",
-        root / "config" / "prompts" / "market_read.md",
+        root / prof["distill_path"],
+        root / (prof.get("prompt_path") or "config/prompts/market_read.md"),
         root / "src" / "strategies" / "base.py",
     ])
 

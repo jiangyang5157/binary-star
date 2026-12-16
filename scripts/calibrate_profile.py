@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""按「与 legacy 15m/1h 相同的 regime 占比」校准 swing profile 的 regime 阈值。
+"""按「与 legacy 15m/1h 相同的 regime 占比」校准目标 profile 的 regime 阈值。
 
 原则（预注册）：
 - 只校准 **regime 阈值**（trend/vol/squeeze/volume/CVD；LS 与 OI 阈值是持仓比/百分比，不随周期改）；
 - 指标 bar 长度保留常规选择（EMA9/21/50/200、RSI14、ATR14、lookback 20…；4h 上 EMA200=33d 等）；
-- 用 **校准切片**（swing 前 60% ts）的分位数匹配 legacy regime 占比；holdout 只用于验证，不参与选阈值；
+- 用 **校准切片**（目标 profile 前 60% ts）的分位数匹配 legacy regime 占比；holdout 只用于验证，不参与选阈值；
 - 不针对收益/门禁调阈值（只用 regime 占比这一结构目标）。
 用法:
-  python3 scripts/calibrate_swing_profile.py --apply --out docs/notes/exp-swing-calibration.md
+  python3 scripts/calibrate_profile.py --profile 1h_4h --target-root /tmp/bs_1h_4h --apply --out docs/notes/exp-1h_4h-calibration.md
 """
 from __future__ import annotations
 
@@ -76,9 +76,9 @@ def _regime_fracs(feats):
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Calibrate swing regime thresholds to legacy regime composition")
+    ap = argparse.ArgumentParser(description="Calibrate a profile's regime thresholds to legacy regime composition")
     ap.add_argument("--legacy-root", default="backtest")
-    ap.add_argument("--swing-root", default="/tmp/bs_swing")
+    ap.add_argument("--target-root", default="/tmp/bs_1h_4h")
     ap.add_argument("--symbol", default="BTCUSDT")
     ap.add_argument("--profile", default="1h_4h")
     ap.add_argument("--calib-frac", type=float, default=0.6)
@@ -86,11 +86,11 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     legacy = _load_features(args.legacy_root, args.symbol)
-    swing = _load_features(args.swing_root, args.symbol)
-    if not legacy or not swing:
-        raise SystemExit(f"features missing: legacy={len(legacy)} swing={len(swing)}")
-    ncal = max(2, int(len(swing) * args.calib_frac))
-    cal, hold = swing[:ncal], swing[ncal:]
+    target = _load_features(args.target_root, args.symbol)
+    if not legacy or not target:
+        raise SystemExit(f"features missing: legacy={len(legacy)} target={len(target)}")
+    ncal = max(2, int(len(target) * args.calib_frac))
+    cal, hold = target[:ncal], target[ncal:]
     lreg = [f["features"].get("regime") or {} for f in legacy]
     lind_i = [f["features"]["micro"]["indicators"] for f in legacy]
     f = {k: round(_frac(lreg, k), 4) for k in ("IS_TREND", "IS_TREND_STRONG", "IS_EXPANDING", "IS_CHAOS",
@@ -152,13 +152,13 @@ def main(argv=None) -> int:
     old_reg = old_cfg.get("regime") or {}
     now = _dt.datetime.now(_dt.timezone.utc)
     L = ["# 1h_4h regime 阈值校准（BTC 180d shadow，4h/1h）", "",
-         f"> 生成：{now.isoformat(timespec='seconds')} · legacy features={len(legacy)}（backtest 29.4d）· swing features={len(swing)}（180d；calib 前 {len(cal)} / holdout {len(hold)}）",
+         f"> 生成：{now.isoformat(timespec='seconds')} · legacy features={len(legacy)}（backtest 29.4d）· target features={len(target)}（180d；calib 前 {len(cal)} / holdout {len(hold)}）",
          "> 目标：保持 **regime 占比** 与 legacy 15m/1h 一致；只用 calib 切片选阈值，holdout 仅验证。指标 bar 长度不缩放（EMA9/21/50/200 等）；LS/OI 阈值保留。", "",
-         "## 阈值（旧 → 新）", "", "| 阈值 | legacy 旧值 | swing 校准值 |", "|---|---:|---:|"]
+         "## 阈值（旧 → 新）", "", "| 阈值 | legacy 旧值 | 目标 profile 校准值 |", "|---|---:|---:|"]
     for k, v in new.items():
         L.append(f"| {k} | {old_reg.get(k)} | **{v}** |")
-    L += ["", "## regime 占比对照（legacy / swing calib / swing holdout）", "",
-          "| 布尔 | legacy | swing calib | swing holdout |", "|---|---:|---:|---:|"]
+    L += ["", "## regime 占比对照（legacy / target calib / target holdout）", "",
+          "| 布尔 | legacy | target calib | target holdout |", "|---|---:|---:|---:|"]
     for k in ("IS_TREND", "IS_TREND_STRONG", "IS_EXPANDING", "IS_CHAOS", "IS_SQUEEZING", "HAS_VOLUME_SURGE", "HAS_CVD_MOMENTUM"):
         L.append(f"| {k} | {f.get(k, f_cvd if k == 'HAS_CVD_MOMENTUM' else '—')} | {cal_frac.get(k)} | {hold_frac.get(k)} |")
     L += ["", f"- legacy CVD 目标占比：HAS_CVD_MOMENTUM={f_cvd}；extreme={f_cvd_ext}（按旧阈值 0.25/0.5 现算）→ **两周期均≈0，CVD 阈值保留旧值 0.25/0.5**（不强行造阈值）",
@@ -171,7 +171,7 @@ def main(argv=None) -> int:
                 continue
             text = re.sub(rf"^(\s*{re.escape(k)}:\s*)[^\s#]+", rf"\g<1>{v}", text, count=1, flags=re.M)
         cfgp.write_text(text, encoding="utf-8")
-        L += [f"- **已写回** `{cfgp.relative_to(ROOT)}`（profile hash/distill_version 随之变化 → 需重建 swing features）。", ""]
+        L += [f"- **已写回** `{cfgp.relative_to(ROOT)}`（profile hash/distill_version 随之变化 → 需重建目标 profile features）。", ""]
     else:
         L += ["- （dry-run：未写回；加 --apply 才更新 distill.yaml）", ""]
     md = "\n".join(L) + "\n"

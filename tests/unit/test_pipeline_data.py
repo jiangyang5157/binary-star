@@ -15,7 +15,7 @@ def test_system_config_loads(tmp_path, monkeypatch):
 
 
 def test_real_system_config_matches_window():
-    """system.yaml 的 timeframes.limit 与 distill.yaml 的 window 一致（窗口的取数上限）。"""
+    """profile 的 timeframes.limit 与 effective distill window 一致（窗口取数上限）；grid_step 由 profile 决策间隔推导。"""
     from src.pipeline.distill import load_distill_config
 
     sys_cfg, dcfg = load_system_config(), load_distill_config()
@@ -24,7 +24,7 @@ def test_real_system_config_matches_window():
     assert tf["macro"]["limit"] == win["macro_bars"]
     assert tf["micro"]["limit"] == win["micro_bars"]
     assert win["micro_bars"] >= 240          # ≥ EMA200
-    assert sys_cfg["data"]["grid_step"] == 4
+    assert sys_cfg["data"]["grid_step"] == 2   # 15m_1h: 30m / 15m
 
 
 def test_data_models_defaults():

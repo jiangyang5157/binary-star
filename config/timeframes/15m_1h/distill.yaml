@@ -1,20 +1,17 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# distill.yaml — 特征工程清单（策略无关，第 2 层 / 3）
-#
-# 这里定义"要蒸馏什么、怎么算"，改它影响所有策略的输入；策略本身不在这里。
-# ─────────────────────────────────────────────────────────────────────────────
-
-structure:                          # Volume Profile 结构
+structure:
   value_area_ratio: 0.68
-  resolution_bins: 300             # 固定分辨率
+  resolution_bins: 300
   atr_period: 14
   max_volume_node_count: 5
   high_volume_node_detection_threshold: 0.3
   low_volume_node_detection_threshold: 0.1
   min_node_gap_atr: 0.5
-
 indicators:
-  ema_periods: [9, 21, 50, 200]
+  ema_periods:
+  - 9
+  - 21
+  - 50
+  - 200
   rsi_period: 14
   kdj:
     period: 9
@@ -30,8 +27,7 @@ indicators:
   volume_ma_period: 21
   cvd_window: 48
   volatility_baseline_window: 50
-
-regime:                              # 阈值
+regime:
   trend_intensity_threshold: 0.2
   trend_intensity_strong: 0.4
   volatility_baseline_ratio: 1.25

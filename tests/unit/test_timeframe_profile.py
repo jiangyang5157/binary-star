@@ -34,9 +34,13 @@ def test_legacy_hashes_and_behavior_unchanged():
     assert P.list_profiles() == ["15m_1h", "1h_4h"]
     prof = P.active_profile(cfg)
     assert prof["legacy"] is True and prof["id"] == "15m_1h" and prof["key_profile"] == ""
-    # 15m_1h 的 distill 单一来源：config/distill.yaml 是指向 profile 的兼容软链
-    assert (P._root() / "config" / "distill.yaml").is_symlink()
-    assert (P._root() / "config" / "distill.yaml").read_text(encoding="utf-8") == (P._root() / "config" / "timeframes" / "15m_1h" / "distill.yaml").read_text(encoding="utf-8")
+    # 根目录不再保留 distill.yaml / timeframes / grid_step（单一来源 = profile 目录）
+    assert not (P._root() / "config" / "distill.yaml").exists()
+    import yaml as _yaml
+    raw_sys = _yaml.safe_load((P._root() / "config" / "system.yaml").read_text(encoding="utf-8"))
+    assert "timeframes" not in raw_sys["data"] and "grid_step" not in raw_sys["data"]
+    assert raw_sys["data"]["profile"] == "15m_1h"
+    assert cfg["data"]["grid_step"] == 2   # 15m_1h: 30m / 15m = 2
     assert keys.AUDIT_VERSION == "3"
     assert keys.distill_version() == LEGACY["distill_version"]
     assert keys.prompt_hash() == LEGACY["prompt_hash"]
@@ -53,7 +57,7 @@ def test_legacy_hashes_and_behavior_unchanged():
     assert audit_params("BTCUSDT")["fill_window"] == 8
 
 
-def test_swing_profile_resolution(monkeypatch):
+def test_1h_4h_profile_resolution(monkeypatch):
     monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
     prof = P.active_profile()
     assert prof["legacy"] is False and prof["id"] == "1h_4h" and prof["key_profile"] == "1h_4h"
@@ -79,7 +83,7 @@ def test_swing_profile_resolution(monkeypatch):
     assert load_strategy_config("vp_range", "BTCUSDT")["quality_lookback_bars"] == 8
 
 
-def test_swing_changes_keys_and_read_profile(monkeypatch):
+def test_1h_4h_changes_keys_and_read_profile(monkeypatch):
     legacy_dv = keys.distill_version()
     legacy_sr = strategy_hash("vp_range", "BTCUSDT")
     legacy_ap = keys.audit_params_hash("BTCUSDT")
@@ -126,7 +130,7 @@ def test_manifest_profile_isolation(monkeypatch, tmp_path):
     monkeypatch.delenv("BINARY_STAR_PROFILE", raising=False)
     with pytest.raises(manifest.ManifestMismatch):
         manifest.verify_manifest("BTCUSDT", load_system_config())
-    # legacy 数据根（无 profile）用 swing profile → 拒绝
+    # legacy 数据根（无 profile）用 1h_4h profile → 拒绝
     monkeypatch.delenv("BINARY_STAR_DATA_ROOT", raising=False)
     monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
     with pytest.raises(manifest.ManifestMismatch):
