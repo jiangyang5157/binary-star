@@ -88,8 +88,8 @@
 
 **路线图（按证据/成本）**
 - **现在（v2）**：成本+单仓位+多折+门禁；定向 exit/风险宽度；kill gate；⚠️ 新口径下当前配置与 28 天候选均未过门禁（见 §6）。
-- **近下一步（需你批 LLM 预算）**：补 60–90 天多 regime 数据（~$5–10/次全重读、数小时–1 天）→ 重新计算/审计 → v2 多折复核 → 再进化；或先做更细 walk-forward（0 LLM）。
-- **之后（0 LLM 可先做）**：策略代码/域门控变体（shadow）；`rule-read` vs LLM read 对照（已有 P0-3：BTC rule 更优；XAUT 小样本）；`partial_tp` 纳入 exit schema/网格；`vp_range` 单独评估或暂禁。
+- **近下一步（需你批 LLM 预算 + 数据策略）**：补 60–90 天多 regime 数据。**关键阻塞**：`open_interest/long_short_ratio` 只有 ~30 天历史（当前 29.4 天刚好覆盖；再往前 `window_at` 窗口不完整）。详见 [notes/plan-data-extension.md](notes/plan-data-extension.md)：方案 A 前向累积（推荐；60 天新 read ~$5.6/6.5h，但 XAUT 60 天预计 test fills ~4 仍不足、90 天更稳）；B 回填+放宽旧 ts 派生（distill_version 变 → 60d 全读 ~$10.9/12.8h，旧一半缺 OI/LS）；C 找历史 OI/LS 源（最干净但可行性未验证）；D rule-read 0 LLM（需 read 层架构改动；rule r2.0_loose2 最接近门禁但 4 周窗/bootstrap 不稳健）。
+- **之后（0 LLM 可先做）**：rule-read 设计/试算（read 层合成 + 新版本 key + 旧数据兼容；P0-3/P0-5 最接近门禁）；策略代码/域门控变体（shadow）；`partial_tp` 纳入 exit schema/网格；`vp_range` 单独评估或暂禁；`system_healthcheck` 周检；数据每日/周前向采集（OI/LS 完整）。
 - **需要预算/更后**：distill 参数（shadow/子区间；`distill_version` 变→全量重读）；read prompt/model/visual A/B；仲裁（仅当 ≥2 单/ts）；借币利息/滑点执行模型；dry-run → 极小仓真实。
 
 ## 6. 当前状态（2026-12-16）
@@ -102,7 +102,7 @@
   - **稳健性复核**（[notes/validation-p0-5-walkforward.md](notes/validation-p0-5-walkforward.md)）：把接近门禁的 BTC 候选切 4 个周窗（≈7 天/窗）/6 折 + bootstrap（5000 次，accepted 已结算 PnL）：`r1.75_loose2_nopartial` 4 周窗 [−2.53, 0.08, 5.19, 1.77]、6 折 [1.12, −2.65, −0.91, 7.68, −3.75, 3.03]、95% CI [−10.11, +21.04]、P(net>0)=0.708；rule `r2.0_loose2` 4 周窗 [−1.33, −2.10, 4.77, 0.65]、6 折 [−1.33, 1.08, −3.18, 4.92, −1.42, 1.91]、CI [−7.81, +13.12]、P=0.611；base P≈0.001。→ 近门禁候选**收益集中在 1–2 个窗口/折、CI 宽跨 0；不稳健**，不足以成为「补数据/上线」依据；仅 `r1.75_loose2_nopartial` 有 3/4 周窗为正的弱信号，需 60–90 天新数据才能判断。
   - **结论**：28 天单样本下**没有组合过 v2 门禁**，且近门禁者在周窗/6 折/bootstrap 下不稳健 → **kill gate 确认：暂停参数进化**；下一步要么补 60–90 天多 regime 数据（**需 LLM 预算批准**），要么转策略逻辑/特征/周期/数据（或先做 0-LLM 的 rule-read/策略变体）。当前已 apply 的 XAUT 配置在新口径为 −19.00R，旧 ACCEPTED 不成立（配置未自动改，是否回滚由用户定）。
   - **系统健康自检**（[notes/healthcheck-20261216.md](notes/healthcheck-20261216.md)）：数据 up_to_date/stale=0；audit v2 覆盖 BTC 222/222、XAUT 40/40；cost_model 一致（fee 0.001/边 + SL buffer 10/1）；旧 v1 audit 全部保留（222/40 命中）；当前配置 v2 不达标（见上）；patch 报告旧口径 4 条、v2 口径 0 条（旧报告不可 apply，已由 guard 拦截）。
-- **下一步决策（需用户）**：是否批准 60–90 天数据重读预算（~$5–10、数小时–1 天）；是否先做 0-LLM 的 walk-forward/策略代码/rule-read 变体；XAUT 已 apply 配置是否回滚；`partial_tp`/`vp_range` 处理。
+- **下一步决策（需用户）**：① 数据策略（先看 [notes/plan-data-extension.md](notes/plan-data-extension.md)：A 前向累积推荐；B 回填+全读 ~$10.9 需批 LLM 且旧一半缺 OI/LS；C 找历史 OI/LS；D rule-read 0 LLM）；② 是否先做 0-LLM rule-read/策略代码变体；③ XAUT 已 apply 配置是否回滚；④ `partial_tp`/`vp_range` 处理。
 
 ## 7. 数据 / 版本 / 回滚纪律
 

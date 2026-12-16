@@ -113,6 +113,8 @@
 - 费用口径因此简化为：**taker 0.001/边（唯一主口径）+ SL slippage buffer**；其余（借币利息、部分成交/排队、funding 特征）先不计。
 - 参考量级（仅说明为什么先不计）：近 28 天 `funding_rate` 平均 BTC 0.0043%/8h、XAUT 0.0023%/8h，折算约 0.006–0.007R/8h；而 taker 费按 0.001/边 约 0.2–0.46R/笔——现货 margin 借币利息通常也是日级别小量（视借币额/利率），远小于费用本身；若 live 后观察到利息显著，再加。
 
+> 2026-12-16 追加：**数据扩展估算**见 [notes/plan-data-extension.md](notes/plan-data-extension.md)（`scripts/data_extension_plan.py`，只读 0 LLM）：当前 29.4 天；**OI/LS 仅 30 天历史是补 60–90 天的关键阻塞**；前向累积 60d 新 read ~$5.6/6.5h，但 XAUT 60d 预计 test fills ~4 仍不足（90d 更稳）；回填+放宽旧 ts 派生需 bump distill_version → 60d 全读 ~$10.9/12.8h 且旧半段缺 OI/LS；历史 OI/LS 源待查；rule-read 0 LLM 为替代路径（需架构设计）。**未执行任何数据/LLM 操作。**
+
 ### Phase 1 — 少量 LLM（预算先批；只读/shadow，不污染主产物）
 
 > 2026-12-16 追加：在等用户拍板期间做了两项 **0-LLM 只读探索性预研**（P1-0a/b；仅用于选 v2 搜索方向，不作验收）：
