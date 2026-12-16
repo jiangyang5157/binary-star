@@ -117,6 +117,13 @@
 
 - [x] **P0-7 归档回填可行性 + 60d shadow rule-read（0 LLM）**（2026-12-16）：`scripts/backfill_archive.py`（Binance Vision 归档：metrics OI/LS、funding monthly、klines daily；只追加更早行；shadow 现有 window 指纹不变；不改主数据根/未花 LLM）；`scripts/eval_rule_backfill.py` + `notes/validation-rule-60d-shadow.md`：BTC 60d（2881 ts）rule-read **无候选过门禁**；base accepted −29.80R；最好 `rule:r2.0_loose2` accepted −9.30R/test +3.53/4 周窗 [−5.66,−5.63,−3.43,+5.42]/6 折前 4 折负/bootstrap P=0.108 → 28d 近门禁是近期 regime 段，60d 不成立；**kill gate 在 60d rule-read 上确认**。详见 [notes/plan-data-archive-feasibility.md](notes/plan-data-archive-feasibility.md)。下一步建议：shadow 上做 0-LLM 策略逻辑/结构实验，或按需申请一次 LLM 对照；主数据根回填待定。
 
+- [x] **E0–E2 结构实验（BTC 60d shadow，rule-read，0 LLM）**（2026-12-16）：`scripts/shadow_experiments.py` → [exp-e0-baseline.md](notes/exp-e0-baseline.md)、[exp-e3-derived-signal.md](notes/exp-e3-derived-signal.md)、[exp-e1-structural.md](notes/exp-e1-structural.md)、[exp-e2-cycle.md](notes/exp-e2-cycle.md)：
+  - E0：accepted 52 / net −29.80R；zero-fee+buffer +0.91R；gross +2.77R（+0.053R/笔）；fee −0.591R/笔；breakeven 0.003%/边 → 毛 edge≈0，费用压倒。
+  - E3：OI 无信号；LS 弱负（24h Pearson −0.22 / Spearman −0.07）；funding<0 组 24h +0.25%/正 51.9%（n=337）但仅 5 单；简单过滤均不过门禁。
+  - E1：10 个结构候选全负/不过门禁；最好 risk1.75x −15.92（test −0.85）；target_macro −55.13；no_market=base。
+  - E2：1h −26.48（risk1.75x −14.31）；4h 仅 12/4 单（−2.38/−0.02）样本不足；周期不解决。
+  - 结论：当前策略族在 60d 无成本后正期望；kill gate 停止参数/结构微调；下一步 E4 新策略逻辑/更长历史测低频（120–180d 归档，0 LLM）或暂停/重设计；不花 LLM。
+
 ### Phase 1 — 少量 LLM（预算先批；只读/shadow，不污染主产物）
 
 > 2026-12-16 追加：在等用户拍板期间做了两项 **0-LLM 只读探索性预研**（P1-0a/b；仅用于选 v2 搜索方向，不作验收）：
