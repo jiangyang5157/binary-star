@@ -1806,6 +1806,10 @@ elements["l-symbol"] = makeEl("l-symbol"); elements["l-symbol"].value = "";
 elements["l-level"] = makeEl("l-level"); elements["l-level"].value = "";
 elements["l-search"] = makeEl("l-search"); elements["l-search"].value = "";
 require(logsPath);
+// logs.js 初始化会把时间窗重置为 24h；本 harness 用历史日志样本（/tmp/perf_logs.json），
+// 显式改成 1 年并刷新一次，避免测试随当前时间漂移（>24h 后旧日志被过滤）。
+elements["l-window"].value = "525600";
+if (elements["l-refresh"] && typeof elements["l-refresh"].onclick === "function") elements["l-refresh"].onclick();
 const healthHtml = () => (elements["log-health"] || {})._html || "";
 const bodyHtml = () => (elements["l-body"] || {})._html || "";
 setTimeout(() => {
@@ -1850,6 +1854,8 @@ setTimeout(() => {
 def test_run_js_logs_real_payload_and_retry(tmp_path):
     """Logs 页真实数据：job start 的 strategies 为字符串、decision start 为 list → 不再抛 `(r.strategies||[]).join is not a function`；
     日志路径随当前数据根（backtest/logs/app.jsonl）；网络失败 → 自动重试 + 立即重试；恢复后渲染回来。"""
+    if not Path("/tmp/perf_logs.json").exists():
+        pytest.skip("需要 /tmp/perf_logs.json（外部日志样本；由 perf 采集生成）")
     h = tmp_path / "logs_real_harness.js"
     h.write_text(LOGS_REAL_HARNESS, encoding="utf-8")
     proc = subprocess.run([NODE, str(h), str(LOGS_JS)], capture_output=True, text=True, timeout=30)
