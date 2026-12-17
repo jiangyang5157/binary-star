@@ -1,0 +1,128 @@
+# 单策略 Run + Strategy Overrides 全局影响分析与布局设计（2026-12-18）
+
+> 背景：用户提议 ① 每个 run 只能选 **一个策略**；② 把根目录 `config/symbols/<SYM>.yaml` 合并进 `config/strategies/<name>/overrides/<SYM>.yaml`；③ override 文件既含“全局/外部 overrides”又含“策略专属 overrides”，布局要能支持任意外部 overrides；④ 此改动 impact 大，要求全局过一遍。
+> 本文是设计 + 全量影响清单，**未改代码/配置**。
+
+## 0. 结论（先看）
+
+1. **单策略 Run 是对的**：与 strategy-specific prompt/read、strategy 级 exit/execution、进化 patch 都更一致；移除同一 ts 的多策略 arbitration，key/artifact/审计归属清晰。建议：**run identity = (profile, data_root, symbol, strategy, ts)**，`--strategy` 单选；删 `--strategies`/`arbitrate`/`others`；旧多策略 artifacts 只读保留。
+2. **不建议让根目录 symbol 配置完全消失**，因为 `precision_qty/precision_price/min_order_qty/sl_slippage_buffer/net_qty_tolerance` 是**品种/交易所事实**，不是策略选择；删掉会导致：每个策略 override 复制品种参数、跨策略漂移、data 采集/dashboard/healthcheck 等非策略命令没有解析入口。**推荐：`config/symbols/` → `config/instruments/<SYM>.yaml` 作为品种基线；`config/strategies/<name>/overrides/<SYM>.yaml` 是唯一的 per-strategy-per-symbol override 文件，可覆盖任意 domain（execution/exit_policy/strategy/read/外部 domain），缺省继承 instruments/全局。** 若坚持根目录没有 symbol 文件，可保留 `overrides/default.yaml` 或内置默认值，但复制/漂移问题仍在。
+3. **Override layout 建议**：领域命名空间 + 显式 `overrides:` 容器（不是平铺顶层 key），保留 `schema`/`symbol`/`meta`；`overrides.<domain>` 任意外部 domain 可扩展；已知 domain 由各自 schema 校验；未知 domain 保留并原样传给 resolver/外部消费者；整份 override 进 hash。
+4. **最大 impact 不是配置文件本身，而是 4 个身份/优先级链**：
+   - `resolve(symbol, strategy, domain)`：品种基线 ⊕ profile defaults ⊕ strategy 默认 ⊕ strategy overrides(default ⊕ symbol)；
+   - **exit/execution 从 symbol 级变为 strategy-aware** → `load_exit_policy/audit_cost_params/exit_policy_hash/audit_params_hash` 都要带 `strategy`；audit key/报告/进化/评估全变；
+   - **decision key** 从 `strategy_versions`（dict）变为单策略 `(name, version)`；audit/patch/evolve/dashboard 读旧格式需要兼容或迁移；
+   - **evolution/patch 写回**：exit 从 `config/symbols/<SYM>.yaml` 写进 strategy override 的 `exit_policy` domain；strategy 写进 `strategy` domain；统一写盘/备份/校验；profile override 优先级坑必须一起修。
+5. **实施必须分阶段**（先兼容 resolver + 新 layout，再切单策略 workflow，再迁 key/旧 artifacts，最后删旧路径），不要一次性全局替换；先写 `config-map`/契约；每阶段有测试。
+
+## 1. Override 文件布局（推荐）
+
+```yaml
+# config/strategies/<name>/overrides/BTCUSDT.yaml
+schema: 1
+symbol: BTCUSDT                # 自检用；与文件名不一致 → 报错
+# 可选：meta 不进生效配置（但可进文件 hash/审计记录）
+meta:
+  note: "2026-12-18 手动调整"
+# 所有 override 都放 namespaces 下（支持任意外部 domain）
+overrides:
+  strategy:                    # 策略参数；schema = config/strategies/<name>/schema.yaml
+    min_rr: 1.2
+    target_source: macro
+  execution:                   # 执行/品种参数（原 config/symbols/<SYM>.yaml 的 execution 部分）
+    precision_qty: 4
+    precision_price: 1
+    min_order_qty: 0.001
+    sl_slippage_buffer: 10.0
+    net_qty_tolerance: 0.0001
+  exit_policy:                 # exit 覆盖；schema = config/exit_policy_schema.yaml（deep merge；trail 逐键）
+    breakeven_r: 1.5
+    trail: {start_r: 0.5, distance_r: 1.5}
+  # 以下是“外部任意 overrides”示例（按消费者注册/读取；未知 domain 保留）
+  read:                        # 未来 LLM/classifier 策略：只允许预注册 prompt_variant，禁止 free-text
+    prompt_variant: base
+  # risk: { ... }              # 目前无仓位/风险 domain；以后可加
+```
+
+可选：`config/strategies/<name>/overrides/default.yaml`（同 layout，所有 symbol 共享；先于 `<SYM>.yaml` 应用），避免多 symbol 重复；不需要就不建。
+
+**保留 key**：`schema`、`symbol`、`meta`、`overrides`。**domain 命名**：`^[a-z][a-z0-9_]*$`；已知 domain：`strategy`/`execution`/`exit_policy`/`read`；未知 domain 允许（resolver 原样返回，外部模块自取/自校验）；**禁止**在 `overrides` 里放与保留 key 同名项。
+**合并语义**：映射 deep merge；标量/列表 replace；`null` = 清除该 override（回退下层）；未知 domain 不合并（整块 replace/透传）。**校验**：加载时对各 known domain 校验（类型/范围/schema）；未知 domain 只做结构检查；patch 写回前二次校验；schema 升级用 `schema` 版本迁移。
+**外部 overrides API**（建议新模块 `src/pipeline/overrides.py`）：
+```python
+load_override(strategy, symbol) -> {"schema", "symbol", "overrides", "meta", "hash"}
+resolve_domain(strategy, symbol, domain) -> merged value   # 已知/未知 domain 通用
+resolve_execution(strategy, symbol) / resolve_exit(strategy, symbol)
+resolve_override_layers(strategy, symbol) -> {layer: {...}} # 调试/UI/进化展示
+```
+**resolver 层顺序（建议）**：
+```
+builtin defaults
+  ⊕ config/execution.yaml (exit_policy 基线与 fee)
+  ⊕ config/instruments/<SYM>.yaml (品种/执行基线)
+  ⊕ profile defaults（仅 timeframe-coupled：如 vp_range.quality_lookback_bars；profile.strategy_defaults）
+  ⊕ config/strategies/<name>/config.yaml (策略全局默认；enabled/allowed_macro 等非 schema 项)
+  ⊕ config/strategies/<name>/overrides/default.yaml (可选，strategy-wide)
+  ⊕ config/strategies/<name>/overrides/<SYMBOL>.yaml (symbol override)
+```
+即 **最具体赢**：`global < profile defaults < strategy config < strategy default override < symbol override`；profile 不再压过 symbol（修当前 `profile.strategy_overrides` 的坑）。
+
+## 2. 根目录 `config/symbols/` 的取舍
+
+| 方案 | 内容 | 优点 | 缺点 |
+|---|---|---|---|
+| A 推荐 | `config/symbols/` → `config/instruments/<SYM>.yaml`（只品种/执行基线：precision、min_qty、sl_slippage_buffer、net_qty_tolerance；exit policy 全局默认在 execution.yaml，可按需放品种默认）；全部 per-run override（策略/exit/execution/read）在 strategy override | 单一事实源；非策略命令（采集/仪表盘/健康检查/执行器）可直接解析；strategy override 可覆盖一切；不复制 | 多一层 instruments 概念；strategy override 非“完整文件”，需理解继承 |
+| B 完全合并 | 删 `config/symbols`；每个 strategy 的 `overrides/<SYM>.yaml` 必须含 execution/exit 全部字段 | run 只需读一个文件 | 每个策略复制品种参数（BTC precision 改动要改 N 个策略）；非策略命令/跨策略一致性风险；新 symbol/新策略易漏；不推荐 |
+| C 折中 | 保留 `config/symbols/<SYM>.yaml` 名字作为品种基线；strategy override 覆盖任意 domain | 改动小 | 与 `overrides/<SYM>` 两个 symbol 文件仍易混；用户希望合并 |
+
+**建议 A**：概念上“根目录的 symbol 不再承载策略/run 配置”；若你希望根目录彻底没有 symbol 文件，则把 A 的 `instruments/` 理解为纯品种元数据，不放在 `symbols/`；**不要 B**。
+- 兼容期：resolver 同时读旧 `config/symbols/<SYM>.yaml`（作为 instruments 基线）+ 新 strategy override；旧 `strategies/<name>/symbols/<SYM>.yaml` 也作为 legacy 层读取；迁移完成后删除旧路径。
+- exit policy：全局 `execution.yaml` 默认；per-symbol 默认可留在 instruments（或 execution.yaml）；strategy override 的 `exit_policy` 最终生效；`load_exit_policy(symbol, strategy)` 新签名（strategy 可空 → 兼容旧）。
+- 非策略命令：`all_symbols()` 读 `config/instruments/`（若目录不存在回退旧 symbols）；dashboard/healthcheck/executor cfg 不传 strategy 时用基线；传 strategy 时叠加 override。
+
+## 3. 单策略 Run：设计与影响
+
+### 3.1 新 run 语义
+- `run_one(symbol, ts, strategy: str, ...)`；`run_many(...)` 同；CLI `--strategy NAME`（必填或由 profile/system `default_strategy`/`enabled` 解析）；移除 `--strategies` 列表 & `arbitrate`（旧 artifact 保留只读）。
+- `default_strategy(symbol)`: 显式 `default_strategy`（system/profile）优先；否则若 enabled 恰好 1 个就用它；若多个 enabled 且未指定 → **报错要求显式选择**（禁止静默 RR-max/多选）；`enabled: false` 仍表示该 symbol 上不可用。
+- `decision` schema v2：`strategy: {name, version, config_hash}`, `action`, `chosen`；不再有 `strategies: {..}`/`actions: [...]`/`chosen` 多策略竞争；`decision_key = H("decision", read_key, strategy.name, strategy.version, DECISION_VERSION)`。
+- `audit`：由 decision 得到 `strategy`；`audit_key = H("audit", decision_key, exit_policy_hash(strategy,symbol), audit_params_hash(strategy,symbol), AUDIT_VERSION)`；`audit_params_hash` 包含 `sl_slippage_buffer`（来自 execution baseline+strategy override）与 fee/profile/fill_window；**exit/execution 的 strategy override 必须进 audit/decision 相关 hash**，否则同 symbol 不同策略同 key。
+- `patch/evolve`：不再需要 `others`/`arbitrate`；只评估当前策略；`make_strategy(name, overrides, symbol)`；报告含 `strategy`、`overrides_hash`、`execution/exit` 哈希、`profile_hash`；apply 写 strategy override 域（`strategy`/`exit_policy`，必要时 execution）；旧 multi-strategy 报告不适用（版本/结构拒绝）。
+- read：规则策略共用全局 read（保持成本）；strategy 若自带 prompt/classifier（`kind: classifier` 或 `prompt:`/`read:` domain），read 变为 strategy-aware（read key 含 strategy prompt hash；rule read 不变）；全局 `market_read.md` 仍是默认；详细方案在 LLM/order 阶段定。
+- live/执行：**一个 live run = 一个 strategy（× 其 symbols）**；不同策略同时跑同一 symbol/账户会争抢仓位/OCO，必须明确隔离（不同账户/子账户，或仅允许一个 run，或以后做 allocator）——单策略 run 不自动解决跨 run 冲突，需写入操作约束/锁。
+
+### 3.2 全局影响清单（“全局过一遍”）
+
+| 层 | 文件/模块 | 受影响点 |
+|---|---|---|
+| Config/解析 | `src/pipeline/symbol_config.py`、`src/execution/exit_policy.py`、`src/strategies/base.py`、`src/pipeline/profile.py`、新 `overrides.py`/`config_paths.py` | 加载基线→instruments；`load_exit_policy/audit_cost_params/exit_policy_hash` 增 `strategy`；strategy override 解析/合并/precedence；profile `strategy_defaults`；路径集中化 |
+| Keys/身份 | `src/store/keys.py` | `strategy_versions`→单 `strategy_version`；`decision_key`/`audit_key`/`exit_policy_hash`/`audit_params_hash` 签名；`DECISION_VERSION`/`AUDIT_VERSION`/`EVOLVE_VERSION` bump；旧 key 兼容 |
+| Workflow stages | `stages/decision.py`、`run.py`、`audit.py`、`patch.py`、`simulate.py`、`common.py`、`pipeline/arbitrate.py` | 单策略参数/默认选择；去 `--strategies`/actions/arbitrate/others；audit/exit 解析带 strategy；event log/run summary |
+| 策略/进化 | `strategies/base.py`、`symbol_strategy_patch.py`、`symbol_exit_patch.py`、`pipeline/evolution.py`、`stages/patch.py` | override 新 layout/统一 patcher；进化目标/展示/校验/apply；strategy hash 含 prompt/override；旧路径兼容 |
+| 执行/实盘 | `execution/exit_policy.py`、`guardian_adapter.py`/executor、live loop/server（`dashboard/api/loop_control.py`、run loop） | executor_cfg/exit policy 需 strategy；单策略进程模型；跨 run/账户冲突约束 |
+| Dashboard/UI | `dashboard/api/pipeline_api.py`、`tools.py`、`core.py`、`audits.py`、`loop_control.py`、`static/{run,decision,decisions,live,performance,logs}.js`、`templates/run.html` | `_symbol_config`/config 端点返回 instruments+strategy overrides；策略多选→单选/必选；默认策略；旧 decision schema 兼容；显示 override 层；run 页/loop 控制 |
+| 数据/产物兼容 | `backtest/` legacy artifacts、`/tmp` shadows、decision/audit/patch JSON | 旧多策略 decision/audit 不可用新 key 复算；旧 artifacts 只读保留；新 run 用新 schema/root；评估/查询要识别旧/新格式；报告引用 |
+| 测试 | `test_symbol_config.py`、`test_patch_evolution.py`、`test_timeframe_profile.py`、`test_store_stages.py`、`test_pipeline_data.py`、`test_dashboard_*`、JS runtime 测试、系统测试 | 路径/优先级/签名/单策略/新 layout/迁移/旧 artifact 读取；新增 resolver/override/patch/precedence 测试 |
+| 脚本/工具 | `scripts/*`（backtest/evolve/eval/healthcheck/validate/stage/LLM pilots 等） | 多策略 CLI→单策略；`load_symbol_config`/`load_exit_policy`/`audit_cost_params` 调用改；报告/路径 |
+| 文档 | `docs/architecture.md`、`evolution-system.md`、`long-term-memory.md`、`design-distill-v2.md`、`config-architecture-review.md`、本文件、README、config-map | 新配置树、优先级、workflow、迁移说明 |
+
+### 3.3 风险与迁移策略
+- **兼容优先**：新增 resolver（读旧 symbols + 新 overrides；旧 `strategies/<name>/symbols/` 作为 legacy 层）与 strategy-aware 新签名（strategy 参数可空，空=基线，兼容旧调用）；先让旧路径/旧测试全绿，再切单策略；新 decision/audit key 版本 bump，旧 artifacts 只读；先 shadows/新根验证，不覆盖 legacy root。
+- **不一次性删根 symbol**：先建 `instruments/` + resolver；所有调用点改完、测试/报告确认后，再移除 `config/symbols`；策略 override 写回统一到新 layout（旧 `symbols/` 文件迁移或拒绝新写）。
+- **优先级坑先修**：profile defaults 不再压过 symbol override；否则进化 symbol patch 失效。
+- **单策略 behavior 变化**：同一 ts 不再有跨策略 RR 竞争 → 交易/审计结果与旧 multi-strategy 不可直接对比；需新 baseline；旧审计保留；不能用旧 multi-strategy 报告 apply。
+- **跨 run 实盘冲突**：写清“一 run 一策略”；同一账户多 run 需互斥（锁/账户隔离）；否则同时下单/Guardian 冲突。
+- **不要做**：不要为了“一个文件”把品种参数复制到每个策略；不要 free-text prompt/任意 overrides 直接进 key 而不 hash；不要不改 key 版本直接切（旧 artifacts 混淆）；不要同时删旧路径与新 key 兼容层。
+
+## 4. 建议实施顺序（P0–P3）
+
+- **P0 契约与兼容层（不改 workflow）**：写 `config-map.md`；新 `overrides.py`/`config_paths.py`；新 layout `strategies/<name>/overrides/<SYM>.yaml`（`overrides:` 域）+ `config/instruments/<SYM>.yaml`；resolver 同时兼容旧 `config/symbols` 与旧 `strategies/<name>/symbols`；`load_exit_policy/audit_cost_params/exit_policy_hash/audit_params_hash` 加可选 `strategy`；**不改变现有 key/行为**；tests。
+- **P1 优先级/写回/进化**：修 profile defaults < symbol override；统一 override patcher（strategy/exit/execution domain）；evolution 展示/校验/apply 新 layout；旧 symbol patcher 迁移/委托；补测试。
+- **P2 单策略 workflow**：decision/audit/run/CLI/dashboard/live 切单策略；新 decision schema/version/key；移除 arbitrate/others/--strategies；旧 artifacts 只读兼容；更新脚本/测试/文档；新 shadow baseline。
+- **P3 清理**：迁移/移除 `config/symbols` 旧文件与旧 strategy symbols 路径；v2 profiles/旧策略清理；实盘跨 run 约束；全量回归。
+- **LLM/order 重构**（独立线）：raw 可观测性修复、strategy prompt/kind、distill v2 observation/read A/B、候选选择实验——需 P2 的单策略身份（strategy + prompt hash + overrides hash）作为基础。
+
+## 5. 需要你拍板的 2 个点
+
+1. **根 symbol 基线**：接受 `config/instruments/<SYM>.yaml`（推荐 A，不复制品种参数），还是坚持 B（每个 strategy override 自带完整 execution）？
+2. **override 的“全局/外部”语义**：`overrides.<domain>` 任意 domain（推荐，含 `default.yaml` 可选）是否满足你的“外部任何 overrides”？还是你希望 top-level 直接 domain keys（更平铺但易与元数据冲突）？
