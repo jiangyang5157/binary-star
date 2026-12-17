@@ -28,7 +28,7 @@
       <input class="input" id="b-to" placeholder="UTC ISO；留空 = 最后一根已收盘" autocomplete="off"></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <label class="chk" style="height:30px" title="该根全部数据（可能含未读 ts → 会花 LLM；先看预检的 read 新建次数）"><input type="checkbox" id="b-all"> 全量</label></div>
-    <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="b-strategies"></div></div>
+    <div class="field tight"><span class="lbl">Strategy</span><div class="chk-group" id="b-strategies"></div></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn" id="b-plan">预检</button></div>
   </div>
   <div class="small muted" style="margin-top:6px">窗口：From 留空 → 最近 N 天（To 留空 = 到当前）；只填 To → 以 To 为终点往前 N 天；只填 From → 到当前；都填 → 固定区间；全量 → 忽略以上。To 留空 = 现在最后一根已收盘（不是数据末尾）。</div>
@@ -126,7 +126,7 @@
   <div class="runonce-body">
     <div class="filters">
       <div class="field tight"><label class="lbl" for="r-symbol">Symbol</label><select class="input" id="r-symbol"></select></div>
-      <div class="field tight"><span class="lbl">Strategies</span><div class="chk-group" id="r-strategies"></div></div>
+      <div class="field tight"><span class="lbl">Strategy</span><div class="chk-group" id="r-strategies"></div></div>
       <div class="field tight grow"><label class="lbl" for="r-ts">决策点 ts（留空 = 最新 15m；UTC ISO / ms）</label>
         <input class="input" id="r-ts" placeholder="now 或 1797220800000 / 2026-12-14T04:00Z" autocomplete="off"></div>
       <div class="field tight"><span class="lbl">&nbsp;</span>

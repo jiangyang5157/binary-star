@@ -330,16 +330,16 @@
   function strategyList() {
     return (healthState && healthState.strategies) || ["vp_trend", "vp_range"];
   }
-  var controlStrategies = strategyList().slice();
+  var controlStrategies = strategyList().slice(0, 1);   // P2d 单策略：一次 live run 只选一个策略
   try {
     var savedStr = JSON.parse(sessionStorage.getItem("loop-strategies") || "null");
-    if (Array.isArray(savedStr) && savedStr.length) controlStrategies = savedStr;
+    if (Array.isArray(savedStr) && savedStr.length) controlStrategies = [savedStr[0]];
   } catch (e) { /* ignore */ }
 
   function strategyChoices() {
-    return strategyList().map(function (name) {
-      var checked = controlStrategies.indexOf(name) !== -1 ? " checked" : "";
-      return '<label class="chk"><input type="checkbox" value="' + esc(name) + '"' + checked + ">" +
+    return strategyList().map(function (name, i) {
+      var checked = controlStrategies[0] === name || (!controlStrategies.length && i === 0) ? " checked" : "";
+      return '<label class="chk"><input type="radio" name="ctl-strategy" value="' + esc(name) + '"' + checked + ">" +
         esc(name) + "</label>";
     }).join("");
   }
@@ -524,11 +524,11 @@
         controlStrategies = Array.prototype.map.call(
           document.querySelectorAll("#ctl-strategies input:checked"),
           function (b) { return b.value; }
-        );
+        ).slice(0, 1);   // P2d 单策略
         var riskPct = parseFloat(controlRisk);
         var cap = controlCap ? parseFloat(controlCap) : null;
         if (!symbols) { setNotice("请至少选择一个交易对。"); return; }
-        if (!controlStrategies.length) { setNotice("请至少选择一个策略。"); return; }
+        if (!controlStrategies.length) { setNotice("请选择一个策略。"); return; }
         sessionStorage.setItem("loop-strategies", JSON.stringify(controlStrategies));
         if (!isFinite(riskPct) || riskPct <= 0 || riskPct > 100) {
           setNotice("风险 % 必须在 0–100 之间。");
@@ -559,7 +559,7 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         symbol_prefix: symbols, trade: trade, balance: cap, risk_per_trade: risk, llm: trade,
-        strategies: controlStrategies.join(","),
+        strategy: controlStrategies[0],
       }),
     }).then(function (r) {
       return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });

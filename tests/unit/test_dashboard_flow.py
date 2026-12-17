@@ -620,6 +620,10 @@ def test_job_cmd_kinds():
     assert "--progress" in r and r[r.index("--step") + 1] == "2"
     assert r[r.index("--strategies") + 1] == "vp_trend,vp_range"
     assert r[r.index("--from") + 1] == "a" and r[r.index("--to") + 1] == "b"
+    # P2d：新前端传 single_strategy → 子进程用 --strategy（而非 --strategies）
+    rs = _job_cmd("run", "XAUTUSDT", "vp_trend", "", "", False, "a", "b", 2, "", single_strategy="vp_trend")
+    assert "--strategy" in rs and rs[rs.index("--strategy") + 1] == "vp_trend"
+    assert "--strategies" not in rs
 
     e = _job_cmd("evolve", "XAUTUSDT", "vp_trend", '{"a":[1]}', "", False, "a", "b")
     assert e[2] == "src.stages.patch" and "--grid" in e and "--all" not in e

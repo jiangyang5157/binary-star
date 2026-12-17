@@ -116,10 +116,9 @@
     }).join("");
   }
   function selectedStrategies() {
-    return Array.prototype.map.call(
-      document.querySelectorAll("#r-strategies input:checked"),
-      function (b) { return b.value; }
-    ).join(",");
+    // P2d 单策略：只取第一个选中的策略（UI 侧单选；后端也用 resolve_strategy 校验）
+    var xs = document.querySelectorAll("#r-strategies input:checked");
+    return xs && xs.length ? xs[0].value : "";
   }
 
   /* ══ Backtest 窗口 ═══════════════════════════════════════ */
@@ -150,11 +149,8 @@
       else p.days = ($("b-days") ? $("b-days").value : "1").trim() || "1";
       if (to) p.ts_to = to;
     }
-    var strats = Array.prototype.map.call(
-      document.querySelectorAll("#b-strategies input:checked"),
-      function (b) { return b.value; }
-    ).join(",");
-    if (strats) p.strategies = strats;
+    var strats = document.querySelectorAll("#b-strategies input:checked");
+    if (strats && strats.length) p.strategy = strats[0].value;
     return p;
   }
   function bQs(p) {
@@ -502,7 +498,7 @@
         "&ts_from=" + encodeURIComponent(plan.grid.from) +
         "&ts_to=" + encodeURIComponent(plan.grid.to) +
         "&step=" + encodeURIComponent(String(plan.window.step)) +
-        (p.strategies ? "&strategies=" + encodeURIComponent(p.strategies) : ""))
+        (p.strategy ? "&single_strategy=" + encodeURIComponent(p.strategy) : ""))
         .then(function (res) {
           if (!res.ok) { setBStatus("启动失败：" + (res.body.detail || res.status)); return; }
           bStartPoll();
@@ -578,8 +574,8 @@
     if (rootEl) rootEl.textContent = "数据根 " + (root || "data");
     var box = $("b-strategies");
     if (box) {
-      box.innerHTML = (strategies && strategies.length ? strategies : ["vp_trend", "vp_range"]).map(function (s) {
-        return '<label class="chk"><input type="checkbox" value="' + esc(s) + '" checked>' + esc(s) + "</label>";
+      box.innerHTML = (strategies && strategies.length ? strategies : ["vp_trend", "vp_range"]).map(function (s, i) {
+        return '<label class="chk"><input type="radio" name="b-strategy" value="' + esc(s) + '"' + (i === 0 ? " checked" : "") + '>' + esc(s) + "</label>";
       }).join("");
     }
     var qsym = (new URLSearchParams(location.search).get("symbol") || "").toUpperCase();
@@ -593,8 +589,8 @@
   function runParams() {
     var sym = $("r-symbol") ? $("r-symbol").value : "";
     var ts = ($("r-ts") ? $("r-ts").value : "").trim() || "now";
-    var strat = selectedStrategies() || "vp_trend,vp_range";
-    return { sym: sym, ts: ts, strat: strat };
+    var strat = selectedStrategies() || "vp_trend";   // P2d 单策略（默认第一个）
+    return { sym: sym, ts: ts, strategy: strat };
   }
   function setRunMsg(text) {
     var el = $("r-run");
@@ -636,7 +632,7 @@
     var box = $("r-plan-box");
     if (box) box.innerHTML = '<div class="small muted" style="margin-top:var(--sp-3)">预检中…</div>';
     getJSON("/api/run/plan/" + encodeURIComponent(p.sym) +
-      "?ts=" + encodeURIComponent(p.ts) + "&strategies=" + encodeURIComponent(p.strat))
+      "?ts=" + encodeURIComponent(p.ts) + "&strategy=" + encodeURIComponent(p.strategy))
       .then(function (plan) { lastPlan = plan; renderPlan(plan); })
       .catch(function (e) {
         if (box) box.innerHTML = '<div class="notice">预检失败：' + esc(String(e && e.message || e)) + "</div>";
@@ -715,7 +711,7 @@
     if (box) box.innerHTML = '<div class="divider"></div><div class="small muted">运行中…（可能先补 history，需几秒）</div>';
     setRunMsg("running");
     postJSON("/api/run/" + encodeURIComponent(p.sym) +
-      "?strategies=" + encodeURIComponent(p.strat) + "&ts=" + encodeURIComponent(p.ts))
+      "?strategy=" + encodeURIComponent(p.strategy) + "&ts=" + encodeURIComponent(p.ts))
       .then(function (res) {
         setRunMsg("");
         if (!res.ok) {
@@ -2024,8 +2020,8 @@
     ["r-symbol", "a-symbol", "j-symbol"].forEach(function (id) { fillSelect(id, symbols); });
     var box = $("r-strategies");
     if (box) {
-      box.innerHTML = (strategies && strategies.length ? strategies : ["vp_trend", "vp_range"]).map(function (s) {
-        return '<label class="chk"><input type="checkbox" value="' + esc(s) + '" checked>' + esc(s) + "</label>";
+      box.innerHTML = (strategies && strategies.length ? strategies : ["vp_trend", "vp_range"]).map(function (s, i) {
+        return '<label class="chk"><input type="radio" name="r-strategy" value="' + esc(s) + '"' + (i === 0 ? " checked" : "") + '>' + esc(s) + "</label>";
       }).join("");
     }
     // ?symbol=XAUTUSDT → 三个选择器都预选

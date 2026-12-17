@@ -201,3 +201,14 @@ symbols:
 - 实现：`pipeline_api`（backtest_plan/run_plan/run_once 单 strategy 参数与校验；run_once single 透传）；`core`（`single_strategy` → `--strategy`；校验恰好 1 个）；`loop_control`（`strategy` 单值校验）；`test_single_strategy` 增加 dashboard plan 单策略/非法/多值 400 测试。
 - 验证：全量 **364 passed**（见提交）；新 API `GET /api/run/plan/BTC?ts=...&strategy=vp_trend` 返回 `strategies=["vp_trend"]`；`nope`/逗号多值 → 400。
 - **P2d 待做**：`run.js`/`run.html`/`live.js` 单选；loop/run 前端改传 `strategy`；移除活跃 `--strategies`/`arbitrate`/`others`；更新 JS harness/`test_dashboard_flow`/mock/scripts；新 shadow baseline；评估 bump `DECISION_VERSION`。
+
+### P2d 已落地（2026-12-18；前端单选 + loop 单选；legacy 参数保留一周期）
+- **分析/推荐（本轮决策）**：
+  1. **前端用 radio 单选、保留原 DOM 容器/选择器**（`#b-strategies`/`#r-strategies`/`#ctl-strategies` 仍存在，只改为 `input[type=radio]`）：JS harness 用 `querySelectorAll("#... input:checked")` 取选中项，取第一个即可；避免改 DOM id/结构导致大规模 harness 重写。推荐且已采用。
+  2. **请求参数切单值**：run plan/run 改传 `strategy=`；backtest 计算任务改传 `single_strategy=`（core alias → `--strategy`）；live loop 改传 `strategy=`；后端 P2c 已支持；不再由 UI 发逗号多值。推荐。
+  3. **保留 legacy `--strategies`/API `strategies` 参数一周期**：`run.py` legacy CLI、core `_job_cmd` legacy `strategies`、API `strategies` 仍接受（旧脚本/旧 mock/测试用），但 UI 已不再使用；推荐在确认无外部脚本后一次性移除（P2e/P3），避免现在硬删导致旧脚本/报告工具瞬间中断。
+  4. **不立刻删 `arbitrate.py`/`others`**：单策略 decision 的 `actions` 只有一个 → `others` 自动为空、`arbitrate([action])` 无跨策略竞争；旧多策略 artifacts 仍需读取/旧 patch 测试仍覆盖；推荐等旧 artifacts/旧 mock 退场后与 legacy 参数一起清理。
+  5. **仍不 bump `DECISION_VERSION`**：兼容 shape 已被旧 audit/query/dashboard 读取；先让单策略 UI/脚本稳定 + 新 shadow baseline 验证，再决定是否 bump/清理多策略字段。
+- 实现：`run.js`（`#b-strategies`/`#r-strategies` radio；`selectedStrategies` 取单个；backtest plan/run 用 `strategy`；job 用 `single_strategy`；run plan/run URL 用 `strategy`）；`live.js`（`#ctl-strategies` radio；`controlStrategies` 单元素；loop start POST 用 `strategy`）；`run.html` label 改 `Strategy`；`test_dashboard_flow` 增加 `_job_cmd(single_strategy=...)` 用法断言；`test_dashboard_js_runtime` job URL 断言改 `single_strategy=vp_range`。
+- 验证：`node --check` 通过；JS runtime 21 tests 通过；全量 **364 passed**；工作区干净。
+- **P2e/P3 待做**：移除 legacy `--strategies`/API `strategies`/core legacy 分支与 `arbitrate.py`/`others`；清理 legacy patcher 模块与脚本/mocks 多策略；新单策略 shadow baseline；评估 `DECISION_VERSION`/字段清理；之后转 LLM raw 可观测性 + strategy prompt/kind + v2 observation/read A/B。

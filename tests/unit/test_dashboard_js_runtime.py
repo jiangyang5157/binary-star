@@ -2774,7 +2774,7 @@ setTimeout(() => {
       const runStatus = (elements["b-status"] || {}).textContent || "";
       if (runStatus.indexOf("计算完成") === -1) p.push("run status: " + runStatus);
       if (!urls.some((u) => u.indexOf("/api/jobs/run?kind=run") !== -1 && u.indexOf("step=2") !== -1
-        && u.indexOf("strategies=vp_range%2Cvp_trend") !== -1 && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1)) p.push("run job url missing");
+        && (u.indexOf("single_strategy=vp_range") !== -1 || u.indexOf("strategy=vp_range") !== -1) && u.indexOf("ts_from=2026-12-14T03%3A00%3A00%2B00%3A00") !== -1)) p.push("run job url missing");
       const out = (elements["b-output"] || {}).textContent || "";
       if (out.indexOf("[2/2] 20261215T020000Z built llm") === -1) p.push("job output not shown");
       if (elements["b-stop"] && elements["b-stop"].disabled !== true) p.push("b-stop not disabled after run done");
