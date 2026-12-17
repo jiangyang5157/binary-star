@@ -1,4 +1,6 @@
-"""per-symbol 策略参数写回：行级 patch ``config/strategies/<name>/symbols/<SYMBOL>.yaml``（仅该 symbol 覆盖）。
+"""DEPRECATED（A′ P1b）：apply/evolution 已改用 src/pipeline/override_patch.py 写 strategies/<name>/overrides/<SYM>.yaml；本模块仅保留 legacy 兼容/旧测试工具（effective_exit_values 等）。
+
+per-symbol 策略参数写回：行级 patch ``config/strategies/<name>/symbols/<SYMBOL>.yaml``（仅该 symbol 覆盖）。
 
 - 生效值 = 全局 ``config/strategies/<name>/config.yaml`` ⊕ 该 symbol 覆盖文件（浅合并，覆盖优先）；
 - 「应用采纳」**只写该文件**，绝不改全局 ``config.yaml``（global 只是新 symbol 的默认值 / 可手动改）；

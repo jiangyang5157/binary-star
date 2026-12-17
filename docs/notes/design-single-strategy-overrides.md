@@ -168,3 +168,9 @@ symbols:
 - **迁移**：仓库原有一个 tracked legacy `config/strategies/vp_trend/symbols/XAUTUSDT.yaml`（structural_buffer_atr=2.0, min_rr=1.3）→ 已迁到 `config/strategies/vp_trend/overrides/XAUTUSDT.yaml`（overrides.strategy），生效值与 strategy_hash 保持旧值（`6cdd8b47b746`）；删除旧 symbols 目录。
 - **测试**：更新 `test_patch_evolution`/`test_overrides` 预期到新文件/新语义；全量 **360 passed**；真实 repo 清理测试产生的 stray override。
 - **仍待 P1c/P2**：dashboard 前端 `run.js` 路径文案与 patches/run 展示还写旧路径/generic；`symbol_exit_patch`/`symbol_strategy_patch`/`effective_exit_values` 旧工具保留（供兼容/旧测试）；旧 patcher 不再被 apply 调用；单策略 workflow（P2）未开始。
+
+### P1c 已落地（2026-12-18；dashboard 前端文案 + patcher 清理）
+- `src/dashboard/static/run.js`：写回路径/确认文案/来源 tooltip 全部切到 `config/strategies/<name>/overrides/<SYM>.yaml`（strategy+exit 同文件）；exit 来源提示改为 instruments 基线或 strategy override；不再出现 `config/symbols/` 与 `.../symbols/`。
+- `stages/patch.py` 移除对 legacy patcher 的 import（apply 只走 `override_patch`）；`symbol_exit_patch.py`/`symbol_strategy_patch.py` 标记 DEPRECATED，仅保留 legacy 兼容/旧测试工具（`effective_exit_values` 等）。
+- `tests/unit/test_dashboard_js_runtime.py` harness 更新到新路径；全量 **360 passed**。
+- **P2 待做**：单策略 workflow（decision/audit/run/CLI/dashboard/live、新 decision schema/key 版本、旧多策略 artifacts 只读、移除 `--strategies`/arbitrate/others）。v2 profiles 仍 research shadows（生产默认 legacy 15m_1h）。

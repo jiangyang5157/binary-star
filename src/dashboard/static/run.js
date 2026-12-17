@@ -1080,12 +1080,10 @@
     var ovS = chosen.strategy || {}, ovE = chosen.exit || {};
     var files = [];
     var sym = (p && p.symbol) || patchSym();
-    // 策略参数 = 该 symbol 的覆盖文件（symbols/<SYM>.yaml）；exit = config/symbols/<SYM>.yaml
-    var stratFile = "config/strategies/" + ((p && p.strategy) || "") + "/symbols/" + sym + ".yaml";
-    var symFile = "config/symbols/" + sym + ".yaml";
-    if (Object.keys(ovS).length) files.push(stratFile);
-    if (Object.keys(ovE).length) files.push(symFile);
-    if (!files.length) files.push(stratFile);
+    // A′：strategy + exit 都写同一个 override 文件（overrides/<SYM>.yaml 的 overrides.<domain>）
+    var overrideFile = "config/strategies/" + ((p && p.strategy) || "") + "/overrides/" + sym + ".yaml";
+    if (Object.keys(ovS).length || Object.keys(ovE).length) files.push(overrideFile);
+    if (!files.length) files.push(overrideFile);
     return files;
   }
 
@@ -1357,9 +1355,8 @@
     } else if (accepted) {
       var canApply = !(cm && cm.ok === false);
       html += '<div class="bt-notices"><div class="notice ok">→ 建议采纳（未写回配置）：读报告后点「应用采纳（写回配置）」或手动改 config；' +
-        "写回会改 config/strategies/" + esc(p.strategy || "") + "/symbols/" + esc(p.symbol || patchSym() || "<SYM>") +
-        ".yaml（策略参数覆盖，仅该 symbol；global 默认不改）及（有 exit 覆盖时）config/symbols/" +
-        esc(p.symbol || patchSym() || "<SYM>") + ".yaml（仅该 symbol）；其它 symbol 不受影响；写回后按报告里「下一步」刷新（策略变 → 本 symbol 计算+审计；只 exit 变 → 只审计）。</div></div>";
+        "写回会改 config/strategies/" + esc(p.strategy || "") + "/overrides/" + esc(p.symbol || patchSym() || "<SYM>") +
+        ".yaml 的 overrides.strategy / overrides.exit_policy（仅该 strategy × symbol；global 默认不改）；其它 symbol 不受影响；写回后按报告里「下一步」刷新（策略变 → 本 symbol 计算+审计；只 exit 变 → 只审计）。</div></div>";
       if (canApply) {
         html += '<div class="row wrap" style="margin-top:8px;gap:8px"><button class="btn primary" id="j-apply-btn">应用采纳（写回配置）</button>' +
           '<span class="small muted">写回会改配置；写回后需刷新（计算 + 审计）</span></div>';
@@ -1762,7 +1759,7 @@
       var pRows = Object.keys(cc.params).map(function (k) {
         var doc = (cc.param_docs || {})[k] ? ' title="' + esc(cc.param_docs[k]) + '"' : "";
         var tag = psrc[k] === "symbol"
-          ? '<span class="scope-tag symbol" title="来自 config/strategies/' + esc(cc.strategy || "") + "/symbols/" + esc(symNow) + '.yaml（该 symbol 覆盖）">覆盖</span>'
+          ? '<span class="scope-tag symbol" title="来自 config/strategies/' + esc(cc.strategy || "") + "/overrides/" + esc(symNow) + '.yaml（该 strategy × symbol 覆盖）">覆盖</span>'
           : '<span class="scope-tag global" title="来自 config/strategies/' + esc(cc.strategy || "") + '/config.yaml（全局默认）">global</span>';
         return '<tr><td class="k"' + doc + ">" + esc(k) + '</td><td class="v">' + esc(String(cc.params[k])) + '</td><td class="src">' + tag + "</td></tr>";
       }).join("");
@@ -1779,7 +1776,7 @@
       var eRows = ["breakeven_r", "trail_start_r", "trail_distance_r"].map(function (k) {
         var doc = exDocs[k] ? ' title="' + esc(exDocs[k]) + '"' : "";
         var tag = _exHasOv(k)
-          ? '<span class="scope-tag symbol" title="来自 config/symbols/' + esc(symNow) + '.yaml（该 symbol 覆盖）">覆盖</span>'
+          ? '<span class="scope-tag symbol" title="来自 config/instruments.yaml 基线或 config/strategies/' + esc(cc.strategy || "") + '/overrides/' + esc(symNow) + '.yaml（该 symbol 覆盖）">覆盖</span>'
           : '<span class="scope-tag global" title="来自 config/execution.yaml 的全局默认">global</span>';
         return '<tr><td class="k"' + doc + ">" + esc(k) + '</td><td class="v">' + esc(String(exEff[k] == null ? "—" : exEff[k])) + '</td><td class="src">' + tag + "</td></tr>";
       }).join("");

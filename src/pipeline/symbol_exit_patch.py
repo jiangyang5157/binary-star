@@ -1,4 +1,6 @@
-"""per-symbol exit_policy 写回：行级 patch ``config/symbols/<SYMBOL>.yaml``（保留注释）。
+"""DEPRECATED（A′ P1b）：apply/evolution 已改用 src/pipeline/override_patch.py 写 strategies/<name>/overrides/<SYM>.yaml；本模块仅保留 legacy 兼容/旧测试工具（effective_exit_values 等）。
+
+per-symbol exit_policy 写回：行级 patch ``config/symbols/<SYMBOL>.yaml``（保留注释）。
 
 生效值 = ``config/execution.yaml`` 的 exit_policy（全局默认）⊕ ``config/symbols/<SYMBOL>.yaml``
 的 exit_policy（该 symbol 覆盖，deep merge；trail 逐键合并）。

@@ -36,8 +36,6 @@ from src.pipeline import eval_v2
 from src.pipeline.config_patch import patch_config_value as _patch_config_value
 from src.pipeline.symbol_config import load_symbol_config
 from src.pipeline.override_patch import patch_override
-from src.pipeline.symbol_exit_patch import patch_symbol_exit
-from src.pipeline.symbol_strategy_patch import patch_symbol_strategy
 from src.stages import common
 from src.stages.audit import _order_of, latest_decisions
 from src.stages.feature import feature_pack_from_artifact

@@ -1279,7 +1279,7 @@ const appliedOk = {
   strategy: { structural_buffer_atr: { old: 0.75, new: 1.5, scope: "symbol:XAUTUSDT" } },
   exit: { trail_distance_r: { old: 1.0, new: 2.0 } },
   skipped: { strategy: ["min_rr"], exit: [] },
-  files: ["config/strategies/vp_trend/symbols/XAUTUSDT.yaml", "config/symbols/XAUTUSDT.yaml"],
+  files: ["config/strategies/vp_trend/overrides/XAUTUSDT.yaml"],
   new_strategy_version: "sv2abc",
   new_exit_policy_hash: "hash1234deadbeef",
   applied_at: "2026-12-15T13:05:00+00:00",
@@ -1635,13 +1635,13 @@ setTimeout(() => {
   if (applyCalls.some((c) => c.method !== "POST")) problems.push("apply did not use POST");
   const confirmMsg = confirmMsgs[confirmMsgs.length - 1] || "";
   ["structural_buffer_atr → 1.5", "trail_distance_r → 2",
-   "config/strategies/vp_trend/symbols/XAUTUSDT.yaml", "config/symbols/XAUTUSDT.yaml", "样本脆弱",
+   "config/strategies/vp_trend/overrides/XAUTUSDT.yaml", "样本脆弱",
    "作用域：策略参数 = 仅 XAUTUSDT 的 symbol 覆盖", "global 默认不改", "exit = 仅 XAUTUSDT"].forEach((t) => {
     if (confirmMsg.indexOf(t) === -1) problems.push("apply confirm missing: " + t);
   });
   const report = reportHtml();
-  ["已写回配置", "0.75 → 1.5", "config/strategies/vp_trend/symbols/XAUTUSDT.yaml",
-   "config/symbols/XAUTUSDT.yaml", "sv2abc", "下一步：",
+  ["已写回配置", "0.75 → 1.5", "config/strategies/vp_trend/overrides/XAUTUSDT.yaml",
+   "sv2abc", "下一步：",
    "全量 计算（read 复用；只有未读 ts 会调 LLM）→ 审计",
    "影响 symbol XAUTUSDT",
    "跳过（已等于当前生效值）min_rr", "已写回"].forEach((t) => {
