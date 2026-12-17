@@ -184,3 +184,11 @@ symbols:
 - 实现：`common.resolve_strategy`；`decision.build_decision(single=True)`（要求恰好 1 个策略、payload 加 `strategy/mode`）；`run.run_one/run_many(single=True)`；`run.py` CLI 加 `--strategy`、默认按 resolve_strategy 单策略、保留 `--strategies` legacy；`tests/unit/test_single_strategy.py`。
 - 验证：单策略 key 与旧多策略 key 不同、payload 兼容、`run_one(single=True)` 生效；全量 **362 passed**。
 - **P2b 待做**：dashboard Run/Live/Decisions/Performance/Patches 切单选策略（不再发 `--strategies`）；audit/query/eval/patch 中依赖多策略（`others`/arbitrate/`actions`）的清理；是否 bump decision schema/key 版本；旧多策略 artifacts 只读兼容；scripts 更新；新 shadow baseline。
+
+### P2b 已落地（2026-12-18；单策略端到端 + 兼容保留；dashboard/UI 单选留 P2c）
+- **分析/推荐（本轮决策）**：
+  1. **单策略链路先打通、旧多策略只读兼容**：验证了 single decision → audit；单策略 decision 的 `actions` 只有目标策略一个 → `patch_selection` 的 `others` 自动为空，不再有跨策略 `arbitrate` 干扰；旧多策略 decision（`strategies` 多 entry/`actions` 多元素）仍可被 `build_decision`（legacy 路径）/查询/旧报告读取。推荐继续保留兼容 shape，不立刻 bump `DECISION_VERSION`。
+  2. **dashboard/UI/loop 单选推迟为 P2c**：`run.js`/`run.html` 策略多选、`core.py`/`loop_control.py`/`pipeline_api.py` 的 `strategies=` 参数、JS harness 与 `test_dashboard_*` 覆盖面大；与 P2b 的后端链路混在一起会放大回归风险。推荐拆成独立 P2c：API 支持单 `strategy`（默认 resolve）→ JS 单选 → 移除 `--strategies`/`others`/arbitrate（保留旧 artifacts 只读）→ 更新 mock/JS 测试。**`--strategies` 目前仅作为 legacy 兼容保留**，新 CLI 默认已走 `--strategy`/`resolve_strategy` 单策略。
+  3. **旧多策略决策的只读兼容**：不迁移旧产物、不删除旧字段读取；新 run 均为单策略；在 P2c 完成迁移前，dashboard 仍能读旧/新两种 decision。
+- 验证：`tests/unit/test_single_strategy.py` 增加 single run+audit 链与 legacy multi 兼容测试；全量 **363 passed**（见提交）。单策略 key 与多策略 key 不同；单策略单子/审计可走通；旧多策略 build_decision 仍可用。
+- **P2c 待做**：dashboard API/JS/loop 单选切流；移除 `--strategies` 与 `arbitrate/others` 活跃路径；旧 artifacts 只读；mock/JS harness 更新；新 shadow baseline。

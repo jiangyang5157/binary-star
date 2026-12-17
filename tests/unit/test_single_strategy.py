@@ -69,3 +69,18 @@ def test_single_decision_payload_and_key_differs_from_multi(data_root):
     res = run.run_one("BTCUSDT", ts, ["vp_trend"], cfg, client=None, ensure=False, single=True)
     assert res["decision"] and res["decision"].get("strategy") == "vp_trend"
     assert res["actions"] and len(res["actions"]) == 1
+
+
+def test_single_run_audit_chain_and_legacy_multi_still_works(data_root):
+    """单策略 run_one + audit 走通；同 ts 旧多策略 build_decision 仍可读（兼容期）。"""
+    import json
+    import os
+    fname = next(iter(sorted(os.listdir(data_root / "BTCUSDT" / "decision"))))
+    ts = int(json.load(open(data_root / "BTCUSDT" / "decision" / fname))["ts"])
+    cfg = load_system_config()
+    res = run.run_one("BTCUSDT", ts, ["vp_trend"], cfg, client=None, ensure=False, do_audit=True, single=True)
+    assert res["decision"] and res["decision"].get("mode") == "single"
+    assert "audit" in res and res["audit"].get("status") in ("hold", "resolved", "open", "pending", "written")
+    # 旧多策略路径（兼容期）仍可构建
+    multi = decision.build_decision("BTCUSDT", ts, ["vp_trend", "vp_range"], cfg, client=None)
+    assert multi is not None and "strategy" not in multi and set(multi["strategies"]) == {"vp_trend", "vp_range"}
