@@ -118,3 +118,8 @@ labs/prompts/                      # 实验 prompt（ classifier_master、strate
 
 - **已执行（P0 prompt 归位）**：实验 prompts `classifier_master.md`、`classifier_brief_sniper.md`、`strategy_master.md`、`strategy_vp_structure.md` 已从 `config/prompts/` 移到 `labs/prompts/`；`config/prompts/` 只保留生产全局合同 `market_read.md`、`evolution_advice.md`；lab 脚本与报告路径已同步；`labs/prompts/README.md` 说明规则。**策略相关 prompt 的最终归属：`config/strategies/<name>/prompt.md`**（策略 bundle；`strategy_hash` 已包含存在的 `prompt.md`；若未来策略自带 LLM/classifier，将 prompt 放这里，不再回全局 `config/prompts/`）；profile 专属 read 可放 `config/timeframes/<id>/prompt.md`（`read.prompt`）；per-symbol 仅预注册 `prompt_variant`，不做 free-text。
 - **已执行**：A′ overrides P0–P1c + P2a–P2c（instruments 注册表、strategies/<name>/overrides/<SYM>.yaml、apply/evolution 新 layout、单策略入口/API/后端单策略）。**待做**：P2d 前端单选/移除 legacy 活跃路径；`--strategies` 兼容清理；`config/symbols` 旧读取 fallback 保留；config-map 文档可补。
+
+### 补：四个实验 prompt 的层级归属（2026-12-18）
+- **系统/框架级（若采纳）**：`strategy_master.md`（LLM-as-strategy 共享 master 合同）、`classifier_master.md`（classifier 共享合同）→ 采纳后放 `config/prompts/`（或共享 master 目录）；它们与具体策略无关。
+- **策略级（若采纳）**：`strategy_vp_structure.md`（VP Structure 策略 brief）→ `config/strategies/vp_structure/prompt.md`；`classifier_brief_sniper.md` → `config/strategies/<name>/prompt.md`。
+- 当前四者都在 `labs/prompts/`，因为对应方案尚未被采纳/未接线；`strategy_vp_structure.md` **不是**系统级 prompt。
