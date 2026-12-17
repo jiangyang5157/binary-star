@@ -190,6 +190,7 @@ def _avg_read_seconds() -> float:
 @router.get("/backtest/plan/{symbol}")
 def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""),
                   ts_to: str = Query(""), step: int = Query(0), strategies: str = Query(""),
+                  strategy: str = Query(""),
                   all_: bool = Query(False, alias="all"),
                   from_: str = Query("", alias="from"), to_: str = Query("", alias="to")) -> Dict[str, Any]:
     """回测窗口预检（0 写入 / 0 LLM）：合法决策点、新建/复用 feature·read·decision、
@@ -248,7 +249,10 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
     ts_list = common.grid_ts(symbol, cfg, step, from_ms, to)
     requested = ((to - from_ms) // grid + 1) if (from_ms is not None and to >= from_ms) else None
 
-    names = common.parse_strategies(strategies or common.default_strategies(symbol))
+    if strategy:
+        names = [common.resolve_strategy(symbol, strategy)]
+    else:
+        names = common.parse_strategies(strategies or common.default_strategies(symbol))
     sv = keys.strategy_versions(names, symbol)
     valid: List[int] = []
     feat_new = read_new = read_reuse = dec_new = dec_reuse = 0
@@ -445,7 +449,8 @@ def audits_history(symbol: str, limit: int = Query(default=10, ge=1, le=200)) ->
 
 @router.get("/run/plan/{symbol}")
 def run_plan(symbol: str, ts: str = Query(default="now"),
-             strategies: str = Query(default=DEFAULT_STRATEGIES)) -> Dict[str, Any]:
+             strategies: str = Query(default=DEFAULT_STRATEGIES),
+             strategy: str = Query("")) -> Dict[str, Any]:
     """预检（本地、不拉网络）：这次 one-off 会复用/新建什么、会调几次 LLM。"""
     from src.pipeline.data import load_system_config
     from src.stages import common
@@ -454,7 +459,13 @@ def run_plan(symbol: str, ts: str = Query(default="now"),
 
     cfg = load_system_config()
     symbol = resolve_symbol(symbol, (cfg.get("data") or {}).get("quote_currency"))
-    names = [n.strip() for n in strategies.split(",") if n.strip()]
+    if strategy:
+        try:
+            names = [common.resolve_strategy(symbol, strategy)]
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    else:
+        names = [n.strip() for n in strategies.split(",") if n.strip()]
     try:
         t = common.parse_ts(ts.strip() if ts else "now", cfg)
     except Exception:
@@ -581,7 +592,7 @@ def apply_patch(symbol: str, run_id: str) -> Dict[str, Any]:
 
 @router.post("/run/{symbol}")
 def run_once(symbol: str, strategies: str = Query(default=DEFAULT_STRATEGIES),
-             ts: str = Query(default="now")) -> Dict[str, Any]:
+             ts: str = Query(default="now"), strategy: str = Query("")) -> Dict[str, Any]:
     """跑一次 one-off（1→4；dry-run 不下单），返回链路产物 + 复用/LLM 情况。"""
     from src.pipeline.data import load_system_config
     from src.stages import common
@@ -591,20 +602,26 @@ def run_once(symbol: str, strategies: str = Query(default=DEFAULT_STRATEGIES),
 
     cfg = load_system_config()
     symbol = resolve_symbol(symbol, (cfg.get("data") or {}).get("quote_currency"))
-    names = [n.strip() for n in strategies.split(",") if n.strip()]
+    if strategy:
+        try:
+            names = [common.resolve_strategy(symbol, strategy)]
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    else:
+        names = [n.strip() for n in strategies.split(",") if n.strip()]
     try:
         t = common.parse_ts(ts.strip() if ts else "now", cfg)
     except Exception:
         raise HTTPException(status_code=400, detail=f"invalid ts: {ts}")
     try:
-        result = run_one(symbol, t, names, cfg, ensure=True)
+        result = run_one(symbol, t, names, cfg, ensure=True, single=bool(strategy))
     except Exception as exc:  # pragma: no cover - surfaced to the UI
         raise HTTPException(status_code=500, detail=f"pipeline failed: {exc}")
     dkey = result.get("decision_key")
     t_num = int(result.get("ts") or t)
     return {
         "run_id": dkey, "ts": t_num, "ts_iso": keys.iso_of(t_num), "symbol": symbol,
-        "strategies": names,
+        "strategies": names, **({"strategy": names[0], "mode": "single"} if strategy else {}),
         "feature_key": result.get("feature_key"), "read_key": result.get("read_key"),
         "decision_key": dkey,
         "reused": result.get("reused") or {}, "llm_called": bool(result.get("llm_called")),

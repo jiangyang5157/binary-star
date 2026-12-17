@@ -17,6 +17,7 @@ class LoopStartRequest(BaseModel):
     risk_per_trade: float | None = None
     llm: bool = False
     strategies: str = "vp_trend,vp_range"
+    strategy: str = ""   # P2c 单策略（推荐）；缺省走 legacy strategies
 
 
 @router.post("/start")
@@ -42,9 +43,21 @@ def loop_start(req: LoopStartRequest, data_root: str = Query("")):
 
     cap = req.balance if req.balance and req.balance > 0 else 100.0
     risk_usdt = cap * req.risk_per_trade if req.risk_per_trade else 1.0
-    names = [n.strip() for n in (req.strategies or "").split(",") if n.strip()]
+    from src.stages import common as _common
+    if req.strategy:
+        try:
+            names = [_common.resolve_strategy(sym, req.strategy) for sym in symbols]
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if len(set(names)) != 1:
+            raise HTTPException(status_code=400, detail="单策略 run 要求所有 symbol 使用同一策略")
+        names = [names[0]]
+    else:
+        names = [n.strip() for n in (req.strategies or "").split(",") if n.strip()]
     if not names:
         raise HTTPException(status_code=400, detail="至少选择一个策略")
+    if len(names) != 1 and req.strategy:
+        raise HTTPException(status_code=400, detail="单策略 run 只能选一个策略")
 
     log.info("Live loops starting | symbols=%s | strategies=%s | dry_run=%s | cap=%.2f | risk=%.2f",
              symbols, names, not req.trade, cap, risk_usdt)

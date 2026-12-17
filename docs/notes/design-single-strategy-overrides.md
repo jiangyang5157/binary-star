@@ -192,3 +192,12 @@ symbols:
   3. **旧多策略决策的只读兼容**：不迁移旧产物、不删除旧字段读取；新 run 均为单策略；在 P2c 完成迁移前，dashboard 仍能读旧/新两种 decision。
 - 验证：`tests/unit/test_single_strategy.py` 增加 single run+audit 链与 legacy multi 兼容测试；全量 **363 passed**（见提交）。单策略 key 与多策略 key 不同；单策略单子/审计可走通；旧多策略 build_decision 仍可用。
 - **P2c 待做**：dashboard API/JS/loop 单选切流；移除 `--strategies` 与 `arbitrate/others` 活跃路径；旧 artifacts 只读；mock/JS harness 更新；新 shadow baseline。
+
+### P2c 已落地（2026-12-18 后端单策略 API；前端单选与 legacy 移除留 P2d）
+- **分析/推荐（本轮决策）**：
+  1. **后端 API 先支持单策略、保留 legacy 参数**：`/api/run/plan/{sym}`、`/api/run/{sym}`、`/api/backtest/plan/{sym}` 新增 `strategy` 单值参数（默认 `resolve_strategy`；多 enabled 未指定仍报错）；`/api/loop/start` 增加 `strategy`，校验所有 symbol 上该策略均启用；`/api/core` run job 增加 `single_strategy`（别名）→ 子进程用 `--strategy`。旧 `strategies` 参数暂保留，dashboard 前端仍发旧参数，旧测试/JS harness 不破。推荐：**先让新 API 可用、再切前端**，否则一次改 API+JS+harness 风险大。
+  2. **前端 `run.js`/`run.html` 多选→单选 + 移除 `--strategies`/`arbitrate`/`others` 活跃路径拆 P2d**：涉及多选 checkbox DOM、URL 参数、plan/run/loop 调用、JS harness、`test_dashboard_flow` 期望（`--strategies vp_trend,vp_range`），建议独立一次改完并同步测试；本轮不做半切。
+  3. **仍不 bump `DECISION_VERSION`**：单策略 decision 兼容 shape（P2a/P2b）已可被旧读取；等 P2d 前端/脚本切完、确认无外部依赖后再决定是否清理多策略字段/版本。
+- 实现：`pipeline_api`（backtest_plan/run_plan/run_once 单 strategy 参数与校验；run_once single 透传）；`core`（`single_strategy` → `--strategy`；校验恰好 1 个）；`loop_control`（`strategy` 单值校验）；`test_single_strategy` 增加 dashboard plan 单策略/非法/多值 400 测试。
+- 验证：全量 **364 passed**（见提交）；新 API `GET /api/run/plan/BTC?ts=...&strategy=vp_trend` 返回 `strategies=["vp_trend"]`；`nope`/逗号多值 → 400。
+- **P2d 待做**：`run.js`/`run.html`/`live.js` 单选；loop/run 前端改传 `strategy`；移除活跃 `--strategies`/`arbitrate`/`others`；更新 JS harness/`test_dashboard_flow`/mock/scripts；新 shadow baseline；评估 bump `DECISION_VERSION`。

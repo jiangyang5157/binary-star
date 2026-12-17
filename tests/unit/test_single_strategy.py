@@ -84,3 +84,23 @@ def test_single_run_audit_chain_and_legacy_multi_still_works(data_root):
     # 旧多策略路径（兼容期）仍可构建
     multi = decision.build_decision("BTCUSDT", ts, ["vp_trend", "vp_range"], cfg, client=None)
     assert multi is not None and "strategy" not in multi and set(multi["strategies"]) == {"vp_trend", "vp_range"}
+
+
+def test_dashboard_plan_accepts_single_strategy(data_root):
+    """P2c：dashboard run/backtest plan 支持单 strategy 参数；非法/未启用 400。"""
+    from fastapi.testclient import TestClient
+    from src.dashboard.server import app
+
+    import json
+    import os
+    fname = next(iter(sorted(os.listdir(data_root / "BTCUSDT" / "decision"))))
+    ts = int(json.load(open(data_root / "BTCUSDT" / "decision" / fname))["ts"])
+    c = TestClient(app)
+    r = c.get("/api/run/plan/BTC", params={"ts": ts, "strategy": "vp_trend"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body.get("strategies") == ["vp_trend"]
+    bad = c.get("/api/run/plan/BTC", params={"ts": ts, "strategy": "nope"})
+    assert bad.status_code == 400
+    multi = c.get("/api/run/plan/BTC", params={"ts": ts, "strategy": "vp_trend,vp_range"})
+    assert multi.status_code == 400

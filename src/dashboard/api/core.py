@@ -654,7 +654,7 @@ def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
              apply: bool, ts_from: str = "", ts_to: str = "",
              step: int = 0, strategies: str = "", audit: bool = False,
              mode: str = "grid", min_fills: int = 0, min_fills_test: int = 0,
-             include_grid: bool = False) -> list[str]:
+             include_grid: bool = False, single_strategy: str = "") -> list[str]:
     """子进程命令：history（拉 raw）/ run（批量 1→4）/ evolve|patch（网格或 LLM 提议 + 本地核对）。"""
     if kind == "history":
         cmd = [sys.executable, "-m", "src.stages.history", symbol]
@@ -671,7 +671,9 @@ def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
             cmd += ["--to", ts_to]
         if step:
             cmd += ["--step", str(int(step))]
-        if strategies:
+        if single_strategy:
+            cmd += ["--strategy", single_strategy]
+        elif strategies:
             cmd += ["--strategies", strategies]
         if audit:
             cmd += ["--audit"]
@@ -707,6 +709,7 @@ def start_job(kind: str = Query(...), symbol: str = Query(""),
               exit_grid: str = Query(""), apply: bool = Query(False),
               ts_from: str = Query(""), ts_to: str = Query(""),
               step: int = Query(0), strategies: str = Query(""),
+              strategy_single: str = Query("", alias="single_strategy"),
               audit: bool = Query(False), mode: str = Query("grid"),
               min_fills: int = Query(0), min_fills_test: int = Query(0),
               include_grid: bool = Query(False)) -> dict[str, Any]:
@@ -747,7 +750,7 @@ def start_job(kind: str = Query(...), symbol: str = Query(""),
                        (ts_from or "").strip(), (ts_to or "").strip(),
                        step_n, (strategies or "").strip(), bool(audit),
                        mode, int(min_fills or 0), int(min_fills_test or 0),
-                       bool(include_grid))
+                       bool(include_grid), (strategy_single or "").strip())
         proc = subprocess.Popen(cmd, cwd=str(resolve_project_root()), text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         _JOB.update({"proc": proc, "kind": kind, "symbol": sym, "cmd": " ".join(cmd),
