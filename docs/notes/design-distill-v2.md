@@ -100,3 +100,15 @@
 - 约束后净亏大幅收敛（C1/C2/C3），但 60 行仅 5 行 net 为正且全部 gate FAIL、折/周窗不稳；ATR 基线多数持平或优于 zone → **成本约束是硬门槛，但不产生 edge；zone 无稳定增量**。
 - XAUT 修正：1.5 ATR 下 fee_R≈1R 不可行；需 risk 1.2–2.0% 价格（宽止损）才降到 fee_R≤0.17，且仍全负；非绝对不可做，但当前不优先，需单独假设（更长持有/maker/策略）。
 - **order 层定稿方向**：成本感知硬门槛（min risk% / fee_R / 成本后 RR）必须内置；名义 RR 不作标准；在找到选择 edge 前不再扩几何参数；下一步：P0/P1 蒸馏落 feature v2/observation → 修 LLM raw 可观测性 → 小规模 LLM 选择实验（进不进按测试/策略决定）。
+
+## 9. Feature v2 落地（2026-12-18；新 scheme，legacy 不动）
+
+- **代码**：`src/pipeline/distill.py` 在 `schema_version >= 2` 时附加 `FeaturePack.v2`；`src/stages/feature.py` 输出 `features.v2`；`tests/unit/test_distill_v2.py` 验证 legacy 输出不变 + v2 字段。
+- **新 profile**：`config/timeframes/15m_1h_v2/{profile,distill}.yaml`、`1h_4h_v2/{profile,distill}.yaml`；`key_era: profile`、`schema_version: 2`、derived lookbacks OI 30h / LS 30h / funding 168h；`read.mode: llm`（尚未跑 read）。
+- **v2 内容**：`features.v2 = {version:2, flow, derived_series, vp}`：
+  - flow：ret 1/4/8/24、CVD/taker 4/8/24 + divergence、large_trade z、volume z、wick/CLV/body、rv24/range/range_pos、rsi；
+  - derived_series：OI 1/4/24 delta + pct、LS delta/pct/z、funding last/mean24/sum24/pct、liquidations available/count；
+  - vp：macro/micro 的 poc/vah/val/va_width_atr、zones（low/high/width_atr/strength/volume_share/side/dist_atr/touches/holds/breaks/last_touch/role）、nearest_support/resistance；`prior` 侧车才有（feature 窗口仅当前窗）。
+- **构建**：`/tmp/bs_15m_1h_v2`（BTC 1411 / XAUT 1410 ts）、`/tmp/bs_1h_4h_v2`（BTC/XAUT 各 1089）；`scripts/feature_v2_stats.py` 统计：[exp-feature-v2.md](exp-feature-v2.md)。v2 覆盖 100%（flow/rv24/cvd8/OI/LS/funding）；zones 平均 6.3–7.4；nearest S/R 覆盖 52–74% / 76–100%；liquidations 仍缺。
+- **兼容性**：legacy `15m_1h` / `1h_4h`、旧 feature/read/decision/audit 键与输出不变；`test_timeframe_profile` 更新 profile 列表（新增两个 v2 profile）；342 tests pass。
+- **边界**：v2 目前只落 feature；read/LLM observation/策略尚未切到 v2；prior-window zones/完整 zones 仍在侧车 distill_v2；下一步 raw 可观测性修复 → observation/read A/B → LLM 选择实验（按测试/策略决定是否引入 LLM）。

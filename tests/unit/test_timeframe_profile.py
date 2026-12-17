@@ -31,7 +31,7 @@ def _legacy_env(monkeypatch):
 def test_legacy_hashes_and_behavior_unchanged():
     cfg = load_system_config()
     assert cfg["data"]["profile"] == "15m_1h"
-    assert P.list_profiles() == ["15m_1h", "1h_4h"]
+    assert P.list_profiles() == ["15m_1h", "15m_1h_v2", "1h_4h", "1h_4h_v2"]
     prof = P.active_profile(cfg)
     assert prof["legacy"] is True and prof["id"] == "15m_1h" and prof["key_profile"] == ""
     # 根目录不再保留 distill.yaml / timeframes / grid_step（单一来源 = profile 目录）

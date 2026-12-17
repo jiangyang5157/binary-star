@@ -26,6 +26,7 @@ def feature_pack_from_artifact(rec: dict) -> FeaturePack:
         symbol=rec.get("symbol", ""), distilled_at=rec.get("created_at", ""),
         macro=f.get("macro") or {}, micro=f.get("micro") or {},
         regime=f.get("regime") or {}, derived=f.get("derived") or {},
+        v2=f.get("v2"),
     )
 
 
@@ -81,6 +82,7 @@ def build_feature(symbol: str, ts: int, cfg: Optional[dict] = None,
         "features": {
             "macro": pack.macro, "micro": pack.micro,
             "regime": pack.regime, "derived": pack.derived,
+            **({"v2": pack.v2} if pack.v2 is not None else {}),
         },
         "created_at": keys.now_iso(),
     }

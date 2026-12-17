@@ -1,0 +1,41 @@
+schema_version: 2
+structure:
+  value_area_ratio: 0.68
+  resolution_bins: 300
+  atr_period: 14
+  max_volume_node_count: 5
+  high_volume_node_detection_threshold: 0.3
+  low_volume_node_detection_threshold: 0.1
+  min_node_gap_atr: 0.5
+indicators:
+  ema_periods:
+  - 9
+  - 21
+  - 50
+  - 200
+  rsi_period: 14
+  kdj:
+    period: 9
+    k_smooth: 3
+    d_smooth: 3
+  bollinger:
+    period: 20
+    std_dev: 2.0
+  keltner:
+    period: 20
+    multiplier: 1.5
+  trend_lookback: 20
+  volume_ma_period: 21
+  cvd_window: 48
+  volatility_baseline_window: 50
+regime:
+  trend_intensity_threshold: 0.199
+  trend_intensity_strong: 0.389
+  volatility_baseline_ratio: 1.161
+  volatility_extreme_ratio: 2.511
+  squeeze_threshold: 0.976
+  min_volume_participation_ratio: 0.962
+  cvd_intensity_threshold: 0.25
+  cvd_intensity_extreme: 0.5
+  long_short_imbalance_ratio: 1.5
+  short_heavy_imbalance_ratio: 0.6

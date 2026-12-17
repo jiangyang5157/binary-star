@@ -62,6 +62,7 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - [`docs/validation-plan.md`](docs/validation-plan.md) — **验证/校准计划（待开工）**: cost/audit calibration, walk-forward & loss attribution (读错方向 vs 止损被扫), feature/rule baseline, read stability, dry-run → tiny live gates
 - [`docs/evolution-v2-proposal.md`](docs/evolution-v2-proposal.md) — **进化 v2 提案（待拍板）**: 基于 P0-1/2/3 + P1-0 预研：成本/单仓位/多折口径、门禁、exit/风险宽度搜索、read 取舍、kill gate
 - [`docs/notes/long-term-memory.md`](docs/notes/long-term-memory.md) — **长期记忆/决策台账（先读）**: 当前暂停状态、完整证据链、已建资产、重启条件与可选方向、资产位置/重建命令
+- [`docs/notes/exp-feature-v2.md`](docs/notes/exp-feature-v2.md) — **Feature v2 落地**: 新 profile `15m_1h_v2`/`1h_4h_v2`；把 P0/P1 蒸馏（flow/derived series/VP zones+nearest S/R）写进 `features.v2`；legacy 不动；4 个 v2 shadow 已构建
 - [`docs/notes/exp-cost-aware-order-probe.md`](docs/notes/exp-cost-aware-order-probe.md) — **成本感知候选几何**: fee_R/min risk%/netRR 硬门槛后净亏收敛但仍无稳健 edge；zone 不优于 ATR 基线；XAUT 需宽止损且仍负
 - [`docs/notes/exp-zone-order-probe.md`](docs/notes/exp-zone-order-probe.md) — **zone 候选几何 0-LLM 回测**: zone 锚点可执行但默认窄止损 fee_R 失控；min_risk 1.5 ATR 后仍全负且不优于 ATR 基线；XAUT 成本结构性不可行
 - [`docs/notes/exp-distill-v2-deep.md`](docs/notes/exp-distill-v2-deep.md) — **蒸馏 v2 深化诊断**: VP 区 vs 置换安慰剂（S/R 位置无稳定优势；prior support 线索不一致）；rv24/LS/OI 对波动/风险有价值、方向弱；字段取舍 P0/P1/P2
