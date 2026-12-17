@@ -70,11 +70,13 @@ def existing_decision(symbol: str, ts: int, names: Optional[List[str]] = None,
 
 
 def build_decision(symbol: str, ts: int, strategies: Optional[List[str]] = None,
-                   cfg: Optional[dict] = None, client: Any = None) -> Optional[dict]:
+                   cfg: Optional[dict] = None, client: Any = None, single: bool = False) -> Optional[dict]:
     """确保 read 存在 → 策略评估 → 仲裁 → decision 产物（已存在直接复用）。"""
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
     names = common.parse_strategies(strategies or common.default_strategies(symbol))
+    if single and len(names) != 1:
+        raise ValueError(f"单策略 decision 要求恰好 1 个策略，收到 {names}")
     dkey = decision_key_for(symbol, ts, names, cfg)
     if dkey is None:
         return None
@@ -117,6 +119,7 @@ def build_decision(symbol: str, ts: int, strategies: Optional[List[str]] = None,
         "decision_version": keys.DECISION_VERSION,
         "actions": [_action_dict(a) for a in actions],
         "chosen": _chosen_dict(chosen),
+        **({"strategy": names[0], "mode": "single"} if single else {}),
         "created_at": keys.now_iso(),
     }
     artifacts.write_artifact("decision", symbol, ts, dkey, payload, cfg)

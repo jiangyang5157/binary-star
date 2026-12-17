@@ -31,11 +31,13 @@ def ensure_window_history(symbol: str, ts: int, cfg: dict, client: Any = None,
 
 def run_one(symbol: str, ts: int, strategies: Optional[List[str]] = None,
             cfg: Optional[dict] = None, client: Any = None, ensure: bool = True,
-            do_audit: bool = False) -> Dict[str, Any]:
+            do_audit: bool = False, single: bool = False) -> Dict[str, Any]:
     """跑一次 one-off（1→4；可选 6）。返回该 ts 的产物摘要。"""
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
     names = common.parse_strategies(strategies or common.default_strategies(symbol))
+    if single and len(names) != 1:
+        raise ValueError(f"单策略 run 要求恰好 1 个策略，收到 {names}")
     ts = int(ts)
     if ensure:
         ensure_window_history(symbol, ts, cfg, client=client)
@@ -52,7 +54,7 @@ def run_one(symbol: str, ts: int, strategies: Optional[List[str]] = None,
     from src.pipeline import profile as _profile
     _rule_mode = _profile.active_profile(cfg)["read_mode"] != "llm"
     rd = read.build_read(symbol, ts, cfg, client=client)
-    dec = decision.build_decision(symbol, ts, names, cfg, client=client)
+    dec = decision.build_decision(symbol, ts, names, cfg, client=client, single=single)
     out: Dict[str, Any] = {
         "symbol": symbol, "ts": ts,
         "feature_key": feat.get("key"),
@@ -155,7 +157,7 @@ def _fatal_error(exc: BaseException) -> bool:
 def run_many(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = None,
              cfg: Optional[dict] = None, client: Any = None, do_audit: bool = False,
              log: bool = True, run_id: Optional[str] = None,
-             progress: bool = False) -> dict:
+             progress: bool = False, single: bool = False) -> dict:
     """批量跑 1→4（可选 6）。幂等：已全链存在的 ts 直接复用。
 
     - ``progress=True``：每 ts 打一行 ``[i/N] <ts_name> reused|built [llm]|...``（给 Run 页进度）。
@@ -164,6 +166,8 @@ def run_many(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = 
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
     names = common.parse_strategies(strategies or common.default_strategies(symbol))
+    if single and len(names) != 1:
+        raise ValueError(f"单策略 run 要求恰好 1 个策略，收到 {names}")
     t0 = time.monotonic()
     run_id = run_id or keys.ts_name(int(time.time() * 1000)).replace("T", "_").replace("Z", "")
     if log:
@@ -185,7 +189,7 @@ def run_many(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = 
                 if progress:
                     print(f"[{i + 1}/{total}] {tsn} reused", flush=True)
                 continue
-            res = run_one(symbol, ts, names, cfg, client=client, do_audit=do_audit)
+            res = run_one(symbol, ts, names, cfg, client=client, do_audit=do_audit, single=single)
         except Exception as exc:  # noqa: BLE001 - 单点失败不中断
             failed += 1
             log_event("decision", "error", level="error", symbol=symbol,
@@ -219,7 +223,8 @@ def run_many(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = 
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="one-off run：1→4（+可选 audit）")
     parser.add_argument("symbol", help="如 XAUT / BTC")
-    parser.add_argument("--strategies", default=None, help="逗号分隔（默认 config 中 enabled 的）")
+    parser.add_argument("--strategy", default=None, help="P2 单策略：本次 run 的唯一策略；省略时按 enabled 唯一策略解析（多个 enabled → 必须显式）")
+    parser.add_argument("--strategies", default=None, help="legacy（多策略；仅兼容旧脚本/UI，P2 后弃用）")
     parser.add_argument("--ts", default="now", help="ts（ms / ISO / now）")
     parser.add_argument("--from", dest="ts_from", default=None)
     parser.add_argument("--to", dest="ts_to", default=None)
@@ -231,13 +236,18 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parser.parse_args(argv)
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
-    names = common.parse_strategies(args.strategies or common.default_strategies(symbol))
+    if args.strategies:
+        names = common.parse_strategies(args.strategies)
+        single = False
+    else:
+        names = [common.resolve_strategy(symbol, args.strategy)]
+        single = True
     if args.all or args.ts_from or args.ts_to:
         lo = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
         hi = common.parse_ts(args.ts_to, cfg) if args.ts_to else None
         ts_list = common.grid_ts(symbol, cfg, args.step, lo, hi)
         st = run_many(symbol, ts_list, names, cfg, do_audit=args.audit, log=not args.no_fetch,
-                      progress=args.progress)
+                      progress=args.progress, single=single)
         print(f"{symbol}: built={st['built']} reused={st['reused']} skipped={st['skipped']} "
               f"failed={st['failed']} ({st['elapsed_ms']}ms)")
         if st.get("fatal"):
@@ -245,7 +255,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             raise SystemExit(2)
     else:
         ts = common.parse_ts(args.ts, cfg)
-        res = run_one(symbol, ts, names, cfg, ensure=not args.no_fetch, do_audit=args.audit)
+        res = run_one(symbol, ts, names, cfg, ensure=not args.no_fetch, do_audit=args.audit, single=single)
         print(f"{symbol} @ {keys.ts_name(ts)}: feature={res.get('feature_key')} "
               f"read={res.get('read_key')} decision={res.get('decision_key')} "
               f"chosen={'yes' if res.get('chosen') else 'hold'}")

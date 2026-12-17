@@ -129,6 +129,29 @@ def default_strategies(symbol: Optional[str] = None) -> List[str]:
     return out              # 有配置但全被该 symbol 禁用 → []（调用方会报"未启用策略"，不会静默回退）
 
 
+def resolve_strategy(symbol: Optional[str] = None, strategy: Optional[str] = None) -> str:
+    """P2 单策略：解析本次 run 的唯一策略。
+
+    - 显式 ``strategy``：必须是该 symbol 已启用策略之一；
+    - 未给：enabled 恰好 1 个 → 用它；0 个 → 报错；>1 个 → **报错要求显式指定**（不静默多选/不按 RR 仲裁）。
+    """
+    from src.strategies.base import load_strategy_config
+
+    enabled = default_strategies(symbol)
+    if strategy:
+        name = str(strategy).strip()
+        if not name or "," in name:
+            raise ValueError(f"一次 run 只能选一个策略（收到 {strategy!r}）")
+        if name not in enabled:
+            raise ValueError(f"策略 {name!r} 在该 symbol 未启用/不存在（enabled: {enabled}）")
+        return name
+    if len(enabled) == 1:
+        return enabled[0]
+    if not enabled:
+        raise ValueError(f"没有启用策略（symbol={symbol or 'global'}）")
+    raise ValueError(f"多个策略已启用 {enabled}；单策略 run 必须显式指定 --strategy <name>")
+
+
 def parse_strategies(value, symbol: Optional[str] = None) -> List[str]:
     if not value:
         return default_strategies(symbol)

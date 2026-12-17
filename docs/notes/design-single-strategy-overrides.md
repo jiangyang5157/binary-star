@@ -174,3 +174,13 @@ symbols:
 - `stages/patch.py` 移除对 legacy patcher 的 import（apply 只走 `override_patch`）；`symbol_exit_patch.py`/`symbol_strategy_patch.py` 标记 DEPRECATED，仅保留 legacy 兼容/旧测试工具（`effective_exit_values` 等）。
 - `tests/unit/test_dashboard_js_runtime.py` harness 更新到新路径；全量 **360 passed**。
 - **P2 待做**：单策略 workflow（decision/audit/run/CLI/dashboard/live、新 decision schema/key 版本、旧多策略 artifacts 只读、移除 `--strategies`/arbitrate/others）。v2 profiles 仍 research shadows（生产默认 legacy 15m_1h）。
+
+### P2a 已落地（2026-12-18；单策略入口 + 兼容 shape）
+- **决策/推荐**：
+  1. 多策略 enabled 且未显式指定 → **报错要求 `--strategy`**（不静默多选/不 RR 仲裁）：避免误跑错策略/错 prompt/错 override；推荐。
+  2. **决策 artifact 暂用兼容 shape**：`strategies` 仍为 `{name: version}`（单 entry）、`actions` 单元素、`chosen` 不变，额外加 `strategy`/`mode:"single"`；key 仍用 `decision_key(read_key, {name: version})`。分析：单策略 dict 与旧多策略 key 天然不同；audit/eval/dashboard 读取不破；避免一次大版本迁移；推荐。P2b 再决定是否 bump DECISION_VERSION/去多策略字段。
+  3. CLI：`--strategy` 为 P2 单策略入口（省略时 `resolve_strategy`：恰好 1 个 enabled 才自动，多个必须显式）；`--strategies` 仅作为 legacy 兼容保留（dashboard/旧脚本），P2b 移除；推荐渐进切换。
+  4. API：`build_decision(..., single=True)` / `run_one`/`run_many(..., single=True)` 可选；不加 `single` 时旧多策略路径不变（保护旧测试/旧脚本）。
+- 实现：`common.resolve_strategy`；`decision.build_decision(single=True)`（要求恰好 1 个策略、payload 加 `strategy/mode`）；`run.run_one/run_many(single=True)`；`run.py` CLI 加 `--strategy`、默认按 resolve_strategy 单策略、保留 `--strategies` legacy；`tests/unit/test_single_strategy.py`。
+- 验证：单策略 key 与旧多策略 key 不同、payload 兼容、`run_one(single=True)` 生效；全量 **362 passed**。
+- **P2b 待做**：dashboard Run/Live/Decisions/Performance/Patches 切单选策略（不再发 `--strategies`）；audit/query/eval/patch 中依赖多策略（`others`/arbitrate/`actions`）的清理；是否 bump decision schema/key 版本；旧多策略 artifacts 只读兼容；scripts 更新；新 shadow baseline。
