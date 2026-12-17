@@ -60,7 +60,11 @@ def existing_read(symbol: str, ts: int, cfg: Optional[dict] = None) -> Optional[
         return None
     _, _, _, fkey = info
     rk = read_key_for(fkey, cfg)
-    return artifacts.load_artifact("read", symbol, ts, rk["key"], cfg)
+    rec = artifacts.load_artifact("read", symbol, ts, rk["key"], cfg)
+    # 旧 fallback read（解析失败/空响应被保守回退）不当作有效缓存 → 允许重试重调
+    if rec is not None and (rec.get("read") or {}).get("fallback"):
+        return None
+    return rec
 
 
 def build_read(symbol: str, ts: int, cfg: Optional[dict] = None, client: Any = None,
@@ -75,7 +79,7 @@ def build_read(symbol: str, ts: int, cfg: Optional[dict] = None, client: Any = N
     rk = read_key_for(fkey, cfg)
     rkey = rk["key"]
     rec = artifacts.load_artifact("read", symbol, ts, rkey, cfg)
-    if rec is not None and not force:
+    if rec is not None and not force and not (rec.get("read") or {}).get("fallback"):
         return rec
     from src.pipeline import profile as _profile
     prof = _profile.active_profile(cfg)
@@ -92,7 +96,8 @@ def build_read(symbol: str, ts: int, cfg: Optional[dict] = None, client: Any = N
             "key": rkey, "stage": "read", "symbol": symbol, "ts": int(ts),
             "feature_key": fkey, "feature_ref": f"feature/{keys.ts_name(ts)}_{fkey}.json",
             "read": {"macro": read.macro, "micro": read.micro,
-                     "macro_confidence": read.macro_confidence, "reasoning": read.reasoning},
+                     "macro_confidence": read.macro_confidence, "reasoning": read.reasoning,
+                     "fallback": False},
             "model": "rule_momentum", "prompt_hash": "", "visual_hash": "",
             "read_version": keys.RULE_READ_VERSION, "read_mode": "rule_momentum",
             "profile": rk.get("profile", ""), "profile_hash": rk.get("profile_hash", ""),
@@ -124,6 +129,20 @@ def build_read(symbol: str, ts: int, cfg: Optional[dict] = None, client: Any = N
         "read": {
             "macro": read.macro, "micro": read.micro,
             "macro_confidence": read.macro_confidence, "reasoning": read.reasoning,
+            "fallback": bool(read.fallback), "fallback_reason": read.fallback_reason,
+        },
+        # LLM 原始可观测性（派生元数据；不进 read_key；旧 reads 无此块 → 兼容）
+        "llm": {
+            "raw_text": read.raw_text,
+            "reasoning_content": read.reasoning_content,
+            "usage": read.usage,
+            "finish_reason": read.finish_reason,
+            "attempts": read.attempts,
+            "prompt_text": read.prompt_text,
+            "prompt_chars": len(read.prompt_text or ""),
+            "temperature": 0.3,
+            "response_format": "json_object",
+            "params_note": "temperature/response_format 是 read.py 代码常量；当前不进 read_key（改动需 bump READ_VERSION）；trace 仅新 reads 有",
         },
         "model": rk["model"], "prompt_hash": rk["prompt_hash"],
         "visual_hash": rk["visual_hash"], "read_version": rk.get("read_version", keys.READ_VERSION),

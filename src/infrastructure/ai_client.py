@@ -47,6 +47,7 @@ class AIResponse:
     tool_calls: list[ToolCall] | None = None
     usage: UsageMetadata | None = None
     reasoning_content: str | None = None  # DeepSeek thinking models
+    finish_reason: str | None = None       # stop | length | content_filter | ...
 
 
 class AbstractAIClient(ABC):

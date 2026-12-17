@@ -41,6 +41,16 @@ class MarketRead:
     reasoning: str
     raw: Optional[Dict[str, Any]] = None
     macro_confidence: Optional[str] = None   # high|medium|low（旧 reads 缺失时为 None）
+    # LLM 可观测性（2026-12-18 起）：原始响应/思维/用量/结束原因/提示词/重试；
+    # 旧 artifacts 没有这些字段（None）→ 兼容；不改变 read_key（派生元数据）。
+    raw_text: Optional[str] = None
+    reasoning_content: Optional[str] = None
+    usage: Optional[Dict[str, Any]] = None
+    finish_reason: Optional[str] = None
+    prompt_text: Optional[str] = None
+    attempts: int = 1
+    fallback: bool = False
+    fallback_reason: Optional[str] = None
 
 
 def rule_market_read(pack: FeaturePack, variant: str = "rule_momentum") -> MarketRead:
@@ -142,10 +152,12 @@ def parse_read(text: str) -> MarketRead:
     payload = _extract_json(clean)
     if payload is None:
         log.warning("LLM read unparseable, conservative fallback | text=%r", clean[:500])
-        return MarketRead("RANGE", "HOLD", "LLM 输出无法解析，保守回退", raw=None)
+        return MarketRead("RANGE", "HOLD", "LLM 输出无法解析，保守回退", raw=None,
+                          fallback=True, fallback_reason="unparseable")
     if not isinstance(payload, dict):
         log.warning("LLM read not a JSON object, conservative fallback | text=%r", clean[:500])
-        return MarketRead("RANGE", "HOLD", "LLM 输出不是对象，保守回退", raw=None)
+        return MarketRead("RANGE", "HOLD", "LLM 输出不是对象，保守回退", raw=None,
+                          fallback=True, fallback_reason="not_object")
 
     macro = str(payload.get("macro", "")).strip().upper()
     micro = str(payload.get("micro", "")).strip().upper()
@@ -186,24 +198,56 @@ def read_market(pack: FeaturePack, bundle: SnapshotBundle, sys_cfg: dict,
     from src.utils.run_log import log_event
 
     t0 = time.monotonic()
-    client.begin_session(system_instruction=None, visual_parts=visual_parts, model=model)
-    try:
-        response = client.generate_content(
-            model=model,
-            contents=[{"role": "user", "text": prompt}],
-            temperature=READ_TEMPERATURE,
-            response_json=True,   # API 强制 JSON 输出（DeepSeek response_format=json_object）
-        )
-    except Exception as exc:
-        log_event("read", "error", symbol=pack.symbol, model=model,
-                  elapsed_ms=int((time.monotonic() - t0) * 1000), error=str(exc)[:300])
-        raise
-    finally:
-        client.end_session()
+    last_read: Optional[MarketRead] = None
+    attempts = 0
+    for attempt in range(2):   # 空响应/解析失败/API 异常 → 重试 1 次；不把 fallback 当正常结果缓存
+        attempts += 1
+        try:
+            client.begin_session(system_instruction=None, visual_parts=visual_parts, model=model)
+            try:
+                response = client.generate_content(
+                    model=model,
+                    contents=[{"role": "user", "text": prompt}],
+                    temperature=READ_TEMPERATURE,
+                    response_json=True,   # API 强制 JSON 输出（DeepSeek response_format=json_object）
+                )
+            finally:
+                client.end_session()
+        except Exception as exc:
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            log_event("read", "error", symbol=pack.symbol, model=model,
+                      elapsed_ms=elapsed_ms, attempt=attempts, error=str(exc)[:300])
+            if attempt == 0:
+                continue
+            raise
+        text = response.text if isinstance(response, AIResponse) else str(response)
+        text = (text or "").strip()
+        usage = None; reasoning = None; finish_reason = None
+        if isinstance(response, AIResponse):
+            u = response.usage
+            if u is not None:
+                usage = {"in": getattr(u, "prompt_token_count", None), "out": getattr(u, "candidates_token_count", None),
+                         "total": getattr(u, "total_token_count", None)}
+            reasoning = response.reasoning_content
+            finish_reason = response.finish_reason
+        if not text:
+            read = MarketRead("RANGE", "HOLD", "LLM 空响应，保守回退", raw=None,
+                              fallback=True, fallback_reason="empty_response")
+        else:
+            read = parse_read(text)
+        read.raw_text = text or None
+        read.reasoning_content = reasoning
+        read.usage = usage
+        read.finish_reason = finish_reason
+        read.prompt_text = prompt
+        read.attempts = attempts
+        last_read = read
+        if not read.fallback:
+            break
 
     elapsed_ms = int((time.monotonic() - t0) * 1000)
-    read = parse_read(response.text if isinstance(response, AIResponse) else str(response))
+    read = last_read or MarketRead("RANGE", "HOLD", "LLM 空响应，保守回退", fallback=True, fallback_reason="empty_response")
     log_event("read", "call", symbol=pack.symbol, model=model, elapsed_ms=elapsed_ms,
-              macro=read.macro, micro=read.micro,
-              fallback=("无法解析" in (read.reasoning or "") or "不是对象" in (read.reasoning or "")))
+              macro=read.macro, micro=read.micro, fallback=bool(read.fallback), attempts=read.attempts,
+              tokens=(read.usage or {}).get("total"), finish_reason=read.finish_reason)
     return read

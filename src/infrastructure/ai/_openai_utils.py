@@ -153,5 +153,6 @@ def parse_openai_response(response, is_json: bool) -> AIResponse:
             candidates_token_count=response.usage.completion_tokens or 0,
         )
     reasoning = getattr(msg, "reasoning_content", None) or None
+    finish_reason = getattr(response.choices[0], "finish_reason", None) if response.choices else None
     return AIResponse(text=text, tool_calls=tool_calls, usage=usage,
-                      reasoning_content=reasoning)
+                      reasoning_content=reasoning, finish_reason=finish_reason)
