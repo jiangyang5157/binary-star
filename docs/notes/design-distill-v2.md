@@ -86,3 +86,10 @@
 - **VP 区**：当前窗口 zone 对置换安慰剂的 S/R 优势不稳定；prior 窗口 support 在 XAUT 29d/BTC 180d 略好（60.4% vs 28.1%；68.5% vs 44.6%）但 BTC 60d 反向 → 仅作 LLM 结构语境 + order 候选锚点/目标/止损池，**不作独立信号**；`strength_hi` 略优但不一致；完整 zone 列表留作数据，不整包塞 LLM。
 - **低价值/暂缓**：`cvd8` 弱、`funding_last` / `large_trade_z` 跨数据集不一致；`liquidations` 仍缺（下一步 estimator/前向采集）。
 - **下一步**：① zone 锚点候选几何 0-LLM 回测（可执行性/费用/RR/保护，而非期待 edge）；② 把 P0/P1 字段落进 feature v2 / LLM observation（新 scheme，legacy 不动）；③ 重开 LLM 前修 raw 可观测性（raw/reasoning/usage/observation 落盘、失败不缓存、参数进 key）。
+
+## 7. zone 候选几何 0-LLM 回测（exp-zone-order-probe.md）后的设计结论
+
+- zone 边界可作限价入场、区间外止损、对侧 zone 目标：built/成交率/结构 RR 提高（fade 成交 65–85%，avgRR 1.7–5.7），但**默认窄止损让 fee_R 失控**（BTC 29d zone_fade fee +93.61R / net −78.90R；BTC 60d fee +261.48R）；加 `min_risk_atr=1.5`（对齐 main `stop_loss_buffer_min`）后亏损收敛但仍全负，且**不优于 ATR 基线**（BTC 180d −8.77 vs −8.75；BTC 60d −35.87 vs −36.63）。
+- XAUT 因 ATR 小 + taker 0.1%/边，单笔 fee_R 可接近/超过 1R → 1h/4h 结构上不可行，需加宽止损/加长持有/maker/或放弃该品种。
+- **order 层硬性要求**：候选几何必须带 **成本感知约束**（最小风险距离/最小 risk%、fee_R 上限、成本后 RR、目标覆盖费用）；否则只是“高 RR 的亏钱单”。
+- 需要方向/选择 edge（目前仍无）；LLM 参与只在候选集/方向上，不能替代 edge。下一步：fee_R 约束下候选几何 + 过滤 → P0/P1 进 feature v2/observation → 修 LLM raw 可观测性 → LLM 小规模选择实验。
