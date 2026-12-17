@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Config 校验（A′）：instruments.yaml 注册表 + strategies/<name>/overrides/*.yaml。
+
+- 校验 override 文件 schema/symbol/域/known domain 字段；
+- 检查 override 引用的 symbol 是否在 instruments/legacy symbols 中（未知 symbol 警告）；
+- 检查 orphan override / default 文件；不修改任何文件。
+"""
+from __future__ import annotations
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from src.pipeline import overrides  # noqa: E402
+from src.pipeline.symbol_config import all_symbols, load_instruments  # noqa: E402
+
+
+def main() -> int:
+    errors = []; warnings = []
+    universe = set(all_symbols())
+    reg = load_instruments()
+    print(f"instruments: {len(reg)} symbols {sorted(reg)}; universe={sorted(universe)}")
+    for strat in overrides.list_configured_strategies():
+        for sym in overrides.known_override_symbols(strat):
+            try:
+                overrides.load_override_doc(strat, sym)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{strat}/overrides/{sym}.yaml: {e}"); continue
+            if sym not in universe:
+                warnings.append(f"{strat}/overrides/{sym}.yaml: symbol {sym} 不在 instruments/legacy 中（orphan/未知）")
+        if overrides.default_override_path(strat).is_file():
+            try:
+                overrides.load_override_doc(strat, "default", default=True)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{strat}/overrides/default.yaml: {e}")
+    for w in warnings:
+        print("WARN", w)
+    for e in errors:
+        print("ERROR", e)
+    print(f"done: errors={len(errors)} warnings={len(warnings)}")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,6 +1,7 @@
 # system.yaml — 系统底座（数据源 / 路径 / LLM），策略无关；改值影响所有 symbol。
 # 配置分层：system.yaml / timeframes/<id>/{profile,distill}.yaml / execution.yaml / visual.yaml /
-#           symbols/<SYMBOL>.yaml / strategies/<name>/{config,schema,symbols}.yaml / prompts/*.md
+#           instruments.yaml（symbol 注册表+品种基线） / strategies/<name>/{config.yaml,schema.yaml,prompt.md,overrides/<SYMBOL>.yaml} / prompts/*.md
+#           （legacy：config/symbols/<SYMBOL>.yaml 与 strategies/<name>/symbols/<SYMBOL>.yaml 仍作为兼容层读取）
 # 周期/窗口/决策间隔等统一在 config/timeframes/<id>/（管理：python3 -m src.pipeline.profile）。
 
 data:

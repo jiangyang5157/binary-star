@@ -96,11 +96,11 @@ def visual_hash() -> str:
     return canon_hash(_config("visual.yaml"))
 
 
-def exit_policy_hash(symbol: Optional[str] = None) -> str:
-    """解析后的 exit_policy（含 per-symbol 覆盖）的 canonical hash。"""
+def exit_policy_hash(symbol: Optional[str] = None, strategy: Optional[str] = None) -> str:
+    """解析后的 exit_policy（含 legacy symbol 覆盖 + strategy override）的 canonical hash。"""
     from src.execution.exit_policy import load_exit_policy
 
-    return canon_hash(asdict(load_exit_policy(symbol=symbol)))
+    return canon_hash(asdict(load_exit_policy(symbol=symbol, strategy=strategy)))
 
 
 def strategy_versions(names: Iterable[str], symbol: Optional[str] = None) -> Dict[str, str]:
@@ -150,7 +150,7 @@ def decision_key(read_key_str: str, strategies: Dict[str, str],
     return H("decision", read_key_str, strategies, decision_version)
 
 
-def audit_params_hash(symbol: Optional[str] = None) -> str:
+def audit_params_hash(symbol: Optional[str] = None, strategy: Optional[str] = None) -> str:
     """审计口径参数 hash：fee/边 + SL buffer + pending/fill_window + profile（改任一项都换 audit key）。
 
     不含 funding（不做合约；Spot Margin 借币利息暂不计）。AUDIT_VERSION=3 起包含 fill_window/profile；
@@ -158,22 +158,23 @@ def audit_params_hash(symbol: Optional[str] = None) -> str:
     """
     from src.execution.exit_policy import audit_params
 
-    return H("audit_params", audit_params(symbol))
+    return H("audit_params", audit_params(symbol, strategy=strategy))
 
 
 def legacy_audit_key(decision_key_str: str, exit_policy_hash_str: Optional[str] = None,
-                     audit_version: str = "1", symbol: Optional[str] = None) -> str:
+                     audit_version: str = "1", symbol: Optional[str] = None,
+                     strategy: Optional[str] = None) -> str:
     """v1 旧 audit key（无 audit_params_hash；AUDIT_VERSION="1"）——仅用于读取历史 audit/复现旧报告。"""
     return H("audit", decision_key_str,
-             exit_policy_hash_str or exit_policy_hash(symbol), audit_version)
+             exit_policy_hash_str or exit_policy_hash(symbol, strategy=strategy), audit_version)
 
 
 def audit_key(decision_key_str: str, exit_policy_hash_str: Optional[str] = None,
               audit_version: str = AUDIT_VERSION, symbol: Optional[str] = None,
-              params_hash: Optional[str] = None) -> str:
+              params_hash: Optional[str] = None, strategy: Optional[str] = None) -> str:
     return H("audit", decision_key_str,
-             exit_policy_hash_str or exit_policy_hash(symbol),
-             params_hash or audit_params_hash(symbol), audit_version)
+             exit_policy_hash_str or exit_policy_hash(symbol, strategy=strategy),
+             params_hash or audit_params_hash(symbol, strategy=strategy), audit_version)
 
 
 # ── 网格 ──────────────────────────────────────────────────────────

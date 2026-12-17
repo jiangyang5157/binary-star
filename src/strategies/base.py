@@ -115,15 +115,21 @@ def load_strategy_config(name: str, symbol: Optional[str] = None) -> dict:
         raise FileNotFoundError(f"策略 {name} 缺少配置: {path}")
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
+    # Timeframe Profile defaults（legacy 无覆盖 → 不变）；放在 symbol override 之前（最具体赢）
+    from src.pipeline import profile as _profile
+    prof = _profile.active_profile()
+    pov = (prof.get("strategy_defaults") or prof.get("strategy_overrides") or {}).get(name) or {}
+    if pov:
+        cfg = {**cfg, **pov}
+    # 兼容层：旧 config/strategies/<name>/symbols/<SYM>.yaml；新布局 override.strategy 最具体
     if symbol:
         ov = load_symbol_strategy_overrides(name, symbol)
         if ov:
             cfg = {**cfg, **ov}
-    # Timeframe Profile 覆盖（legacy 无覆盖 → 不变）
-    from src.pipeline import profile as _profile
-    pov = _profile.active_profile()["strategy_overrides"].get(name) or {}
-    if pov:
-        cfg = {**cfg, **pov}
+        from src.pipeline.overrides import resolve_override
+        ov2 = resolve_override(name, symbol, "strategy")
+        if ov2:
+            cfg = {**cfg, **ov2}
     return cfg
 
 
@@ -164,18 +170,38 @@ def strategy_hash(name: str, symbol: Optional[str] = None) -> str:
         raw = cfg_path.read_text(encoding="utf-8")
         try:
             merged = yaml.safe_load(raw) or {}
+            # 与 load_strategy_config 同顺序：global < profile defaults < legacy symbol < new override.strategy
+            from src.pipeline import profile as _profile
+            prof = _profile.active_profile()
+            pov = (prof.get("strategy_defaults") or prof.get("strategy_overrides") or {}).get(name) or {}
+            if pov:
+                merged = {**merged, **pov}
             if symbol:
                 ov = load_symbol_strategy_overrides(name, symbol)
                 if ov:
                     merged = {**merged, **ov}
-            from src.pipeline import profile as _profile
-            pov = _profile.active_profile()["strategy_overrides"].get(name) or {}
-            if pov:
-                merged = {**merged, **pov}
+                from src.pipeline.overrides import resolve_override
+                ov2 = resolve_override(name, symbol, "strategy")
+                if ov2:
+                    merged = {**merged, **ov2}
             cfg = json.dumps(merged, sort_keys=True, default=str)
         except Exception:
             cfg = raw
-    return _hash_text([code, cfg])
+    extra = []
+    # 策略 prompt（若策略目录有 prompt.md 或 config 指定 prompt）：进 strategy_hash；无 prompt 时保持旧公式
+    prompt_path = root / "config" / "strategies" / name / "prompt.md"
+    if prompt_path.is_file():
+        extra.append(prompt_path.read_text(encoding="utf-8"))
+    # 新 override 文件（含 execution/exit/external 域）：有才加进 hash；旧无文件 → 旧 hash 不变
+    if symbol:
+        try:
+            from src.pipeline.overrides import effective_override_hash
+            oh = effective_override_hash(name, symbol)
+            if oh:
+                extra.append("overrides:" + oh)
+        except Exception:
+            pass
+    return _hash_text([code, cfg, *extra])
 
 
 def system_version() -> str:

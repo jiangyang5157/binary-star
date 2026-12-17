@@ -141,3 +141,14 @@ symbols:
 
 1. **品种基线/符号管理**：选 **A′ 单一 `config/instruments.yaml` + 仅差异 override**（复审推荐），还是 **B 完全自包含 override（N 文件，无共享基线）**，或 **C symbol 单文件含 strategies 映射**？
 2. **override 的“全局/外部”语义**：`overrides.<domain>` 任意 domain（推荐，含 `default.yaml` 可选）是否满足你的“外部任何 overrides”？还是你希望 top-level 直接 domain keys（更平铺但易与元数据冲突）？
+
+## 6. 实施进度（2026-12-18）
+
+### P0 已落地（兼容层；旧 key/行为不变）
+- **instruments 注册表**：`config/instruments.yaml`（BTCUSDT/XAUTUSDT 的 precision/min_qty/sl_slippage_buffer/net_qty_tolerance）；`symbol_config.py` 新增 `load_instruments/instrument_base`，`load_symbol_config(symbol, strategy=None)` 读取 `instruments ⊕ legacy config/symbols ⊕ strategy override.execution`；`all_symbols()` = instruments ∪ legacy symbols。
+- **override resolver**：`src/pipeline/overrides.py`（`load_override_doc/resolve_override/override_layers/effective_override_hash/known_override_symbols`）；layout `{schema, symbol, meta, overrides:{strategy, execution, exit_policy, read, <任意外部 domain>}}`；保留 key/域名校验/未知域透传；可选 `overrides/default.yaml` 先于 symbol 应用。
+- **策略解析/优先级**：`strategies/base.py` 现在顺序 **global config < profile defaults（strategy_defaults/strategy_overrides）< legacy symbols/<SYM>.yaml < 新 override.strategy**（修 profile 压过 symbol 的坑）；`strategy_hash` 纳入生效 config + 可选 `prompt.md` + 新 override 文件 hash（无 prompt/override 时旧 hash 不变）；`load_strategy_config` 支持 profile 的 `strategy_defaults` 别名。
+- **exit/execution strategy-aware**：`load_exit_policy(symbol, strategy=None)`、`audit_cost_params(..., strategy=None)`、`audit_params(..., strategy=None)`；`keys.exit_policy_hash/audit_params_hash/audit_key/legacy_audit_key` 加可选 `strategy`；无 strategy 调用 = 旧行为（旧 hash/键不变，已验证 vp_trend `102f9534a178`、vp_range `89191ec3b014`）。
+- **校验工具**：`scripts/config_validate.py`（override 文件校验 + orphan/未知 symbol 警告）；当前输出 0 errors/0 warnings。
+- **测试**：`tests/unit/test_overrides.py`（instruments/legacy 兼容、域解析/未知域、优先级、default 层、exit/execution/keys、校验错误）；全量 **352 passed**。
+- **未做（P1/P2）**：旧 `config/symbols` 尚未迁移/删除；`symbol_exit_patch`/`symbol_strategy_patch` 仍写旧路径；`decision` 仍多策略（`--strategies`/arbitrate）；dashboard/run/live 未切单策略；`config/symbols` 与 instruments 暂时并存（compat），P1 清理。

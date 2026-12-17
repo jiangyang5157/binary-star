@@ -1,13 +1,13 @@
 """每标的执行参数（新链）：config/symbols/<SYMBOL>.yaml。
 
-- 精度/数量/滑点缓冲（执行层）；
-- exit_policy 覆盖（缺省用 config/execution.yaml 的默认值）；
-- 未来可扩展 per-symbol 策略参数。
+- 品种/执行基线：**单一 `config/instruments.yaml` 注册表**（A′；symbol 列表 + precision/min_qty/slippage 等）；
+- 兼容层：旧 `config/symbols/<SYMBOL>.yaml`（仍读取，legacy；P1 迁移后移除）；
+- per-strategy 覆盖：`config/strategies/<name>/overrides/<SYMBOL>.yaml` 的 `overrides.execution`（可选 strategy 参数）。
 """
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 import yaml
 
@@ -23,32 +23,73 @@ DEFAULTS = {
 
 
 def _symbols_dir() -> Path:
+    """legacy per-symbol 目录（兼容期仍读；P1 迁移后移除）。"""
     return Path(resolve_project_root()) / "config" / "symbols"
 
 
+def instruments_path() -> Path:
+    return Path(resolve_project_root()) / "config" / "instruments.yaml"
+
+
 def symbol_config_path(symbol: str) -> Path:
+    """legacy per-symbol 路径（兼容读写/旧测试）；新布局用 instruments.yaml + strategy overrides。"""
     return _symbols_dir() / f"{symbol}.yaml"
 
 
-def load_symbol_config(symbol: str) -> dict:
-    """读该标的的配置；文件缺失时返回默认值（symbol 字段总是存在）。"""
-    path = symbol_config_path(symbol)
-    data = {}
-    if path.exists():
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return {"symbol": symbol, **DEFAULTS, **data}
+def load_instruments() -> dict:
+    """读单一 instruments.yaml 注册表 → {symbol: {...}}（缺失 → {}）。"""
+    path = instruments_path()
+    if not path.is_file():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    syms = data.get("symbols") or {}
+    return {str(k).upper(): dict(v or {}) for k, v in syms.items()}
+
+
+def instrument_base(symbol: str) -> dict:
+    """品种基线：DEFAULTS ⊕ instruments.yaml[symbol]。"""
+    reg = load_instruments()
+    return {"symbol": str(symbol).upper(), **DEFAULTS, **reg.get(str(symbol).upper(), {})}
+
+
+def load_symbol_config(symbol: str, strategy: Optional[str] = None) -> dict:
+    """该标的生效执行配置：instruments 基线 ⊕ legacy symbols 文件 ⊕ strategy override.execution。
+
+    - ``strategy=None`` → 与原行为一致（legacy symbols 覆盖 instruments；无 strategy override）。
+    - strategy 给出 → 叠加 ``strategies/<strategy>/overrides/<SYMBOL>.yaml`` 的 execution/exit_policy domain。
+    """
+    from src.pipeline.overrides import _deep_merge, resolve_override
+
+    sym = str(symbol).upper()
+    data = instrument_base(sym)
+    legacy_path = symbol_config_path(sym)
+    if legacy_path.exists():
+        legacy = yaml.safe_load(legacy_path.read_text(encoding="utf-8")) or {}
+        data = {**data, **legacy}
+    if strategy:
+        ex = resolve_override(strategy, sym, "execution")
+        if ex:
+            data = {**data, **ex}
+        ep = resolve_override(strategy, sym, "exit_policy")
+        if ep and isinstance(ep, dict):
+            data["exit_policy"] = _deep_merge(data.get("exit_policy") or {}, ep)
+    return {"symbol": sym, **data}
 
 
 def all_symbols() -> List[str]:
+    """symbol universe = instruments.yaml 注册表 ∪ legacy config/symbols/*.yaml。"""
+    syms = set(load_instruments().keys())
     directory = _symbols_dir()
-    return sorted(p.stem for p in directory.glob("*.yaml")) if directory.exists() else []
+    if directory.exists():
+        syms |= {p.stem.upper() for p in directory.glob("*.yaml")}
+    return sorted(syms)
 
 
-def executor_cfg(symbol: str):
+def executor_cfg(symbol: str, strategy: Optional[str] = None):
     """把标的配置转成执行层参数（ExecutorCfg）。"""
     from src.execution.guardian_adapter import ExecutorCfg
 
-    cfg = load_symbol_config(symbol)
+    cfg = load_symbol_config(symbol, strategy)
     return ExecutorCfg(
         precision_qty=int(cfg["precision_qty"]),
         min_order_qty=float(cfg["min_order_qty"]),

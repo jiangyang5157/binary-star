@@ -1,0 +1,17 @@
+# instruments.yaml — 品种注册表 + 品种/执行基线（A′：一个共享文件，不按 symbol 拆）。
+# 加 symbol = 在此加 1 条；删 symbol = 删 1 条；per-strategy 差异放
+# config/strategies/<name>/overrides/<SYMBOL>.yaml 的 overrides.<domain>（仅差异才需要）。
+schema: 1
+symbols:
+  BTCUSDT:
+    precision_qty: 4
+    precision_price: 1
+    min_order_qty: 0.001
+    sl_slippage_buffer: 10.0
+    net_qty_tolerance: 0.0001
+  XAUTUSDT:
+    precision_qty: 3
+    precision_price: 1
+    min_order_qty: 0.01
+    sl_slippage_buffer: 1.0
+    net_qty_tolerance: 0.0001

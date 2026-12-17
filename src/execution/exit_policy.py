@@ -41,7 +41,8 @@ def taker_fee_rate(path: str = "config/execution.yaml") -> float:
 
 
 def audit_cost_params(symbol: Optional[str] = None,
-                      path: str = "config/execution.yaml") -> Tuple[float, float]:
+                      path: str = "config/execution.yaml",
+                      strategy: Optional[str] = None) -> Tuple[float, float]:
     """审计/回测 v2 成本口径 → (taker_fee_rate_per_side, sl_slippage_buffer)。
 
     - taker fee：`execution.yaml → taker_fee_rate`（每边；唯一来源，不硬编码）；
@@ -54,15 +55,15 @@ def audit_cost_params(symbol: Optional[str] = None,
     fee = taker_fee_rate(path)
     buf = 0.0
     if symbol:
-        buf = float(load_symbol_config(str(symbol).upper()).get("sl_slippage_buffer", 0.0) or 0.0)
+        buf = float(load_symbol_config(str(symbol).upper(), strategy).get("sl_slippage_buffer", 0.0) or 0.0)
     return fee, buf
 
 
-def audit_params(symbol: Optional[str] = None) -> dict:
+def audit_params(symbol: Optional[str] = None, strategy: Optional[str] = None) -> dict:
     """审计/评估口径参数（全部进 audit key）：fee/边、SL buffer、pending/fill_window、profile。"""
     from src.pipeline import profile as _profile
 
-    fee, buf = audit_cost_params(symbol)
+    fee, buf = audit_cost_params(symbol, strategy=strategy)
     prof = _profile.active_profile()
     fill_window = pending_fill_window()
     return {"taker_fee_rate": fee, "fee_per_side": True, "sl_slippage_buffer": buf,
@@ -107,19 +108,25 @@ def pending_fill_window(sys_cfg: Optional[dict] = None,
 
 
 def load_exit_policy(path: str = "config/execution.yaml",
-                     symbol: Optional[str] = None) -> ExitPolicyConfig:
+                     symbol: Optional[str] = None,
+                     strategy: Optional[str] = None) -> ExitPolicyConfig:
     root = resolve_project_root()
     with open(os.path.join(root, path), encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
     ep = cfg.get("exit_policy") or {}
     if symbol:
-        # per-symbol 覆盖来自 config/symbols/<SYMBOL>.yaml（新链），
-        # 兼容旧 execution.yaml 的 symbols 段。
+        # 兼容层：legacy config/symbols/<SYMBOL>.yaml（或旧 execution.yaml symbols 段）
         from src.pipeline.symbol_config import load_symbol_config
         override = (load_symbol_config(symbol).get("exit_policy") or {})
         if not override:
             override = (ep.get("symbols") or {}).get(symbol) or {}
         ep = _deep_merge(ep, override)
+        # 新布局：strategy override 的 exit_policy domain（最具体，覆盖 legacy）
+        if strategy:
+            from src.pipeline.overrides import resolve_override
+            ov = resolve_override(strategy, symbol, "exit_policy")
+            if ov:
+                ep = _deep_merge(ep, ov)
     trail = ep.get("trail") or {}
     partials = [(float(p["at_r"]), float(p["ratio"]))
                 for p in (ep.get("partial_tp") or [])]
