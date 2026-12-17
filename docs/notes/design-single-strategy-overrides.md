@@ -5,8 +5,10 @@
 
 ## 0. 结论（先看）
 
+> **2026-12-18 复审更新**：初版推荐 per-symbol `config/instruments/<SYM>.yaml`；用户指出“加/删 symbol 要加多个 YAML”。复审后改为 **A′：单一 `config/instruments.yaml` 注册表（symbol 列表 + 品种基线）**，不再按 symbol 拆文件；strategy override 仅在有差异时存在。详见 §2b；原 per-symbol A 降为不推荐，B/C 作为取舍备选。
+
 1. **单策略 Run 是对的**：与 strategy-specific prompt/read、strategy 级 exit/execution、进化 patch 都更一致；移除同一 ts 的多策略 arbitration，key/artifact/审计归属清晰。建议：**run identity = (profile, data_root, symbol, strategy, ts)**，`--strategy` 单选；删 `--strategies`/`arbitrate`/`others`；旧多策略 artifacts 只读保留。
-2. **不建议让根目录 symbol 配置完全消失**，因为 `precision_qty/precision_price/min_order_qty/sl_slippage_buffer/net_qty_tolerance` 是**品种/交易所事实**，不是策略选择；删掉会导致：每个策略 override 复制品种参数、跨策略漂移、data 采集/dashboard/healthcheck 等非策略命令没有解析入口。**推荐：`config/symbols/` → `config/instruments/<SYM>.yaml` 作为品种基线；`config/strategies/<name>/overrides/<SYM>.yaml` 是唯一的 per-strategy-per-symbol override 文件，可覆盖任意 domain（execution/exit_policy/strategy/read/外部 domain），缺省继承 instruments/全局。** 若坚持根目录没有 symbol 文件，可保留 `overrides/default.yaml` 或内置默认值，但复制/漂移问题仍在。
+2. **不让根目录 symbol 配置完全消失，但也不再按 symbol 拆文件**：`precision_qty/precision_price/min_order_qty/sl_slippage_buffer/net_qty_tolerance` 是**品种/交易所事实**，不是策略选择；删掉会导致每个策略 override 复制品种参数、跨策略漂移、data 采集/dashboard/healthcheck 等非策略命令没有解析入口。**推荐 A′：一个共享 `config/instruments.yaml`（symbol 注册表 + 品种基线；加 symbol = 改 1 个 YAML 的一条；删 = 删一条 + 校验 orphan override）；`config/strategies/<name>/overrides/<SYM>.yaml` 只在需要差异时存在，可覆盖任意 domain（strategy/execution/exit_policy/read/外部）；缺省继承 instruments/全局。** 这样既保留品种事实单一来源/符号清单，也满足“一个 run 一个策略、override 文件包含全局+策略+外部 overrides”。若你更重视“每个 (策略,symbol) 文件完全自包含、支持与否由文件存在声明”，可接受 B（每策略 override 自带全部字段，N 文件 + lint 防漂移）。
 3. **Override layout 建议**：领域命名空间 + 显式 `overrides:` 容器（不是平铺顶层 key），保留 `schema`/`symbol`/`meta`；`overrides.<domain>` 任意外部 domain 可扩展；已知 domain 由各自 schema 校验；未知 domain 保留并原样传给 resolver/外部消费者；整份 override 进 hash。
 4. **最大 impact 不是配置文件本身，而是 4 个身份/优先级链**：
    - `resolve(symbol, strategy, domain)`：品种基线 ⊕ profile defaults ⊕ strategy 默认 ⊕ strategy overrides(default ⊕ symbol)；
@@ -75,8 +77,21 @@ builtin defaults
 | B 完全合并 | 删 `config/symbols`；每个 strategy 的 `overrides/<SYM>.yaml` 必须含 execution/exit 全部字段 | run 只需读一个文件 | 每个策略复制品种参数（BTC precision 改动要改 N 个策略）；非策略命令/跨策略一致性风险；新 symbol/新策略易漏；不推荐 |
 | C 折中 | 保留 `config/symbols/<SYM>.yaml` 名字作为品种基线；strategy override 覆盖任意 domain | 改动小 | 与 `overrides/<SYM>` 两个 symbol 文件仍易混；用户希望合并 |
 
-**建议 A**：概念上“根目录的 symbol 不再承载策略/run 配置”；若你希望根目录彻底没有 symbol 文件，则把 A 的 `instruments/` 理解为纯品种元数据，不放在 `symbols/`；**不要 B**。
-- 兼容期：resolver 同时读旧 `config/symbols/<SYM>.yaml`（作为 instruments 基线）+ 新 strategy override；旧 `strategies/<name>/symbols/<SYM>.yaml` 也作为 legacy 层读取；迁移完成后删除旧路径。
+**建议 A′（复审后）**：**单一 `config/instruments.yaml`** 注册表（不是每 symbol 一个文件）：
+```yaml
+# config/instruments.yaml
+schema: 1
+symbols:
+  BTCUSDT: {precision_qty: 4, precision_price: 1, min_order_qty: 0.001, sl_slippage_buffer: 10.0, net_qty_tolerance: 0.0001}
+  XAUTUSDT: {precision_qty: 3, precision_price: 1, min_order_qty: 0.01, sl_slippage_buffer: 1.0, net_qty_tolerance: 0.0001}
+```
+- **加 symbol** = 在 `instruments.yaml` 加 1 条；**删 symbol** = 删 1 条（`config validate` 报 orphan override / 未知 symbol 引用，提示清理）。
+- 只有需要该策略差异的 symbol 才建 `config/strategies/<name>/overrides/<SYM>.yaml`（strategy/execution/exit_policy/read/外部 domain 都可放）；无 override 时策略用全局/默认。
+- 非策略命令（data 采集、dashboard 符号列表、healthcheck、executor cfg 缺省）从 instruments.yaml 得到 symbol universe + 品种基线；策略/exit 解析按 strategy 叠加 override。
+- 若你更看重“**每个 (策略,symbol) 完全自包含**、支持/不支持由 override 文件存在声明”，则选 **B**（N 文件，每份含 execution/exit/strategy；用 lint/validate 保证同 symbol 的 precision/min_qty/slippage 一致；非策略命令用 union 或额外 symbol list）；代价是 N 文件与复制/漂移。
+- **C（备选）**：`config/symbols/<SYM>.yaml` 单文件含 `instruments:` + `strategies.<name>.overrides:`，加/删 symbol=1 文件、不复制；但策略 override 分散到 symbol 目录，strategy bundle 不自包含，进化写 symbol 文件；若你优先“1 symbol 1 文件”可选。
+- **不推荐**：per-symbol `config/instruments/<SYM>.yaml`（A 原形：加 symbol 多一个文件）；完全无共享基线且无 symbol 清单的 B 变体。
+- 兼容期：resolver 同时读旧 `config/symbols/<SYM>.yaml`（作为品种基线）+ 旧 `strategies/<name>/symbols/<SYM>.yaml`；迁移完成后删除旧路径。
 - exit policy：全局 `execution.yaml` 默认；per-symbol 默认可留在 instruments（或 execution.yaml）；strategy override 的 `exit_policy` 最终生效；`load_exit_policy(symbol, strategy)` 新签名（strategy 可空 → 兼容旧）。
 - 非策略命令：`all_symbols()` 读 `config/instruments/`（若目录不存在回退旧 symbols）；dashboard/healthcheck/executor cfg 不传 strategy 时用基线；传 strategy 时叠加 override。
 
@@ -122,7 +137,7 @@ builtin defaults
 - **P3 清理**：迁移/移除 `config/symbols` 旧文件与旧 strategy symbols 路径；v2 profiles/旧策略清理；实盘跨 run 约束；全量回归。
 - **LLM/order 重构**（独立线）：raw 可观测性修复、strategy prompt/kind、distill v2 observation/read A/B、候选选择实验——需 P2 的单策略身份（strategy + prompt hash + overrides hash）作为基础。
 
-## 5. 需要你拍板的 2 个点
+## 5. 需要你拍板的点
 
-1. **根 symbol 基线**：接受 `config/instruments/<SYM>.yaml`（推荐 A，不复制品种参数），还是坚持 B（每个 strategy override 自带完整 execution）？
+1. **品种基线/符号管理**：选 **A′ 单一 `config/instruments.yaml` + 仅差异 override**（复审推荐），还是 **B 完全自包含 override（N 文件，无共享基线）**，或 **C symbol 单文件含 strategies 映射**？
 2. **override 的“全局/外部”语义**：`overrides.<domain>` 任意 domain（推荐，含 `default.yaml` 可选）是否满足你的“外部任何 overrides”？还是你希望 top-level 直接 domain keys（更平铺但易与元数据冲突）？
