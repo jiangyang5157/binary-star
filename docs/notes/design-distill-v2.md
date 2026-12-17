@@ -93,3 +93,10 @@
 - XAUT 因 ATR 小 + taker 0.1%/边，单笔 fee_R 可接近/超过 1R → 1h/4h 结构上不可行，需加宽止损/加长持有/maker/或放弃该品种。
 - **order 层硬性要求**：候选几何必须带 **成本感知约束**（最小风险距离/最小 risk%、fee_R 上限、成本后 RR、目标覆盖费用）；否则只是“高 RR 的亏钱单”。
 - 需要方向/选择 edge（目前仍无）；LLM 参与只在候选集/方向上，不能替代 edge。下一步：fee_R 约束下候选几何 + 过滤 → P0/P1 进 feature v2/observation → 修 LLM raw 可观测性 → LLM 小规模选择实验。
+
+## 8. 成本感知候选几何探针（exp-cost-aware-order-probe.md）后的设计结论
+
+- 原始 zone 候选 risk% 仅 0.19–0.48%、fee_R 0.41–1.03R → 必须加成本 floor：`min_risk_atr=1.5` + `min_risk_pct`（0.8/1.2/2.0%）+ `fee_R≤0.25/0.17/0.10` + `net_rr≥0.8/1.0`；target 优先对侧 zone，不足则 measured 满足 net RR。
+- 约束后净亏大幅收敛（C1/C2/C3），但 60 行仅 5 行 net 为正且全部 gate FAIL、折/周窗不稳；ATR 基线多数持平或优于 zone → **成本约束是硬门槛，但不产生 edge；zone 无稳定增量**。
+- XAUT 修正：1.5 ATR 下 fee_R≈1R 不可行；需 risk 1.2–2.0% 价格（宽止损）才降到 fee_R≤0.17，且仍全负；非绝对不可做，但当前不优先，需单独假设（更长持有/maker/策略）。
+- **order 层定稿方向**：成本感知硬门槛（min risk% / fee_R / 成本后 RR）必须内置；名义 RR 不作标准；在找到选择 edge 前不再扩几何参数；下一步：P0/P1 蒸馏落 feature v2/observation → 修 LLM raw 可观测性 → 小规模 LLM 选择实验（进不进按测试/策略决定）。
