@@ -7,7 +7,7 @@
 
 | 项 | 现状 | 建议 |
 |---|---|---|
-| `config/prompts/classifier_master.md`、`classifier_brief_sniper.md`、`strategy_master.md`、`strategy_vp_structure.md` | **`src/` 0 引用**；仅 `scripts/llm_strategy_pilot.py` / `stage3_llm_classifier.py` 实验脚本用；`strategy_vp_structure` 甚至没有对应 `config/strategies/vp_structure` | 移到 `labs/prompts/`（或对应策略目录）；不要留在全局 `prompts/` 造成“策略配置很散”的误解；若采纳再进策略 bundle |
+| `labs/prompts/classifier_master.md`、`classifier_brief_sniper.md`、`strategy_master.md`、`strategy_vp_structure.md` | **`src/` 0 引用**；仅 `scripts/llm_strategy_pilot.py` / `stage3_llm_classifier.py` 实验脚本用；`strategy_vp_structure` 甚至没有对应 `config/strategies/vp_structure` | 移到 `labs/prompts/`（或对应策略目录）；不要留在全局 `prompts/` 造成“策略配置很散”的误解；若采纳再进策略 bundle |
 | `config/system.yaml` → `data.derive.liquidations: true` | `backfill_archive.py` 明确“liquidations 不回填”；所有数据根 `liquidations` 为空，v2 `available=false` | 改为 `false` + 注释“历史不可回填；需 estimator/前向采集”，或真正实现采集；不要留 `true` |
 | `config/strategies/vp_range/config.yaml` → `require_rejection`（及 `edge_zone_atr` 附近逻辑） | feature `last` 只有 `close/open_time/volume`，没有 `open/high/low`；`bar_open=bar_close=bar_low=bar_high=price` → `require_rejection` 恒真、touch 退化为 close 比较；vp_range 几乎不交易（已审计） | 先修 feature `last` OHLC 或删除/禁用该策略；在修复前该配置项行为上无价值 |
 | `config/strategies/vp_trend/config.yaml` → `target_source` | config 写 `micro`，代码默认 `macro`（config 生效，但默认值不一致） | 默认与 config 对齐；或把默认放 config 一处 |
@@ -113,3 +113,8 @@ labs/prompts/                      # 实验 prompt（ classifier_master、strate
 - Config 里确实有几样**没价值/误导**：实验 prompts（应移出）、`liquidations: true`（实际没数据）、vp_range 的 `require_rejection`（OHLC bug 导致无行为价值）、system.yaml 注释/两个 symbols 命名；
 - **不要平铺 prompts、不要全局重命名**；按归属放：全局 `config/prompts/`、策略 `config/strategies/<name>/prompt.md`、profile 可选 `timeframes/<id>/prompt.md`、实验 `labs/prompts/`；仅做 `symbols→overrides`、优先级/命名小修；
 - 四大架构：**TF profile 最成熟（修优先级/v2 生命周期/read mode）；策略插件不错但缺 bundle 声明/prompt/仲裁策略；symbol 配置清晰但 prompt 缺失（应保持预注册变体）；进化 symbol overrides 做得好，但 profile 优先级坑与 prompt 边界要定死**。
+
+## 7. 执行状态（2026-12-18 更新）
+
+- **已执行（P0 prompt 归位）**：实验 prompts `classifier_master.md`、`classifier_brief_sniper.md`、`strategy_master.md`、`strategy_vp_structure.md` 已从 `config/prompts/` 移到 `labs/prompts/`；`config/prompts/` 只保留生产全局合同 `market_read.md`、`evolution_advice.md`；lab 脚本与报告路径已同步；`labs/prompts/README.md` 说明规则。**策略相关 prompt 的最终归属：`config/strategies/<name>/prompt.md`**（策略 bundle；`strategy_hash` 已包含存在的 `prompt.md`；若未来策略自带 LLM/classifier，将 prompt 放这里，不再回全局 `config/prompts/`）；profile 专属 read 可放 `config/timeframes/<id>/prompt.md`（`read.prompt`）；per-symbol 仅预注册 `prompt_variant`，不做 free-text。
+- **已执行**：A′ overrides P0–P1c + P2a–P2c（instruments 注册表、strategies/<name>/overrides/<SYM>.yaml、apply/evolution 新 layout、单策略入口/API/后端单策略）。**待做**：P2d 前端单选/移除 legacy 活跃路径；`--strategies` 兼容清理；`config/symbols` 旧读取 fallback 保留；config-map 文档可补。

@@ -37,8 +37,8 @@ from src.stages.simulate import simulate_order  # noqa: E402
 from src.strategies.base import OrderPlan  # noqa: E402
 
 HERE = Path(__file__).resolve().parents[1]
-MASTER = (HERE / "config/prompts/classifier_master.md").read_text(encoding="utf-8")
-BRIEF = (HERE / "config/prompts/classifier_brief_sniper.md").read_text(encoding="utf-8")
+MASTER = (HERE / "labs/prompts/classifier_master.md").read_text(encoding="utf-8")
+BRIEF = (HERE / "labs/prompts/classifier_brief_sniper.md").read_text(encoding="utf-8")
 EVENT_DS = {"btc_180d", "xaut_180d"}
 FEE = 0.001
 
@@ -284,7 +284,7 @@ def main(argv=None):
     for rec in recs:
         by_ds[rec["dataset"]][rec["ts"]] = rec
     L = ["# 阶段 3：小预算 LLM Classifier（Sniper gate WAKE 才调；direction/template/thesis，不碰价格）+ 确定性几何", "",
-         f"> 2026-12-17 · `scripts/stage3_llm_classifier.py`· model `{args.model}`· prompt_hash `{ph}` · prompt = `config/prompts/classifier_master.md` + `classifier_brief_sniper.md` + snapshot；temp 0；JSON；不调 prompt。",
+         f"> 2026-12-17 · `scripts/stage3_llm_classifier.py`· model `{args.model}`· prompt_hash `{ph}` · prompt = `labs/prompts/classifier_master.md` + `classifier_brief_sniper.md` + snapshot；temp 0；JSON；不调 prompt。",
          "> 事件 = 阶段 1 G9 gate（sparse 因子、top10% confluence、act>=2）在 BTC 180d & XAUT 180d 的 WAKE；几何 = 阶段 2 引擎（pullback/dle/hit_and_run；Shield/anchor/buffer/max_entry/RR-first/kinetic）；V3 flow/V5 energy 否决；0.1%/边 + buffer + ExitPolicy + 单仓位。", ""]
     for key in ("btc_180d", "xaut_180d"):
         c = ctx.get(key)

@@ -1,6 +1,6 @@
 # 阶段 3：小预算 LLM Classifier（Sniper gate WAKE 才调；direction/template/thesis，不碰价格）+ 确定性几何
 
-> 2026-12-17 · `scripts/stage3_llm_classifier.py`· model `deepseek-flash`· prompt_hash `c985f242dda9` · prompt = `config/prompts/classifier_master.md` + `classifier_brief_sniper.md` + snapshot；temp 0；JSON；不调 prompt。
+> 2026-12-17 · `scripts/stage3_llm_classifier.py`· model `deepseek-flash`· prompt_hash `c985f242dda9` · prompt = `labs/prompts/classifier_master.md` + `classifier_brief_sniper.md` + snapshot；temp 0；JSON；不调 prompt。
 > 事件 = 阶段 1 G9 gate（sparse 因子、top10% confluence、act>=2）在 BTC 180d & XAUT 180d 的 WAKE；几何 = 阶段 2 引擎（pullback/dle/hit_and_run；Shield/anchor/buffer/max_entry/RR-first/kinetic）；V3 flow/V5 energy 否决；0.1%/边 + buffer + ExitPolicy + 单仓位。
 
 ## BTC 180d 1h_4h shadow（1h/4h；4h 网格）

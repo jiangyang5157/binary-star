@@ -64,7 +64,7 @@ data/history ──> feature/distill（0-LLM，保留全部结构化数据/VP/re
 ## 4. 当前薄 Pilot（本轮实际跑的）
 - **数据**：BTC 180d `1h_4h` shadow（`/tmp/bs_1h_4h_legacy`；1089 个 4h 决策）；**every=2 → 8h 网格 ~545 个 ts**（控成本/时间；不是全部 4h）。
 - **输入**：文本快照（不是图）：macro/micro VP 结构（POC/VAH/VAL/HVN/LVN）、全部指标（EMA/RSI/KDJ/BB/KC/ATR/trend/vol/CVD/squeeze）、12 regime 布尔、derived（OI/LS/funding）、最近 16 根 1h + 8 根 4h K 线、当前价、fee；prompt ≈ 9.8k chars（~3.6k tokens）。
-- **Prompt**：`config/prompts/strategy_master.md`（冻结契约）+ `config/prompts/strategy_vp_structure.md`（VP 结构自适应 brief）；prompt_hash `238c27c561d0`；model deepseek-flash；temp 0.2；JSON 输出。
+- **Prompt**：`labs/prompts/strategy_master.md`（冻结契约）+ `labs/prompts/strategy_vp_structure.md`（VP 结构自适应 brief）；prompt_hash `238c27c561d0`；model deepseek-flash；temp 0.2；JSON 输出。
 - **Validator**：action 枚举；HOLD 直接通过；LIMIT 方向/距离/靠近 VP 结构位（≤0.6×micro ATR）；MARKET entry=现价；risk 0.6%–8% 价格且 0.4–5×micro ATR；RR 1.2–20；价格 sanity；invalid→HOLD。
 - **模拟**：fee 0.001/边 + BTC SL buffer 10；pending fill_window=4（4h）；ExitPolicy 默认（BE1/trail1/partial2R）；单仓位 accepted；forward 1h bars。
 - **评估**：accepted net/gross/fee、test、folds、4 周窗、bootstrap、零基线门禁；action/reject 分布；方向准确率（4h/24h vs base）；与同数据 rule 基线（accepted 24 closed −7.10R，test −2.31，gross +2.65，fee +9.75）对比。
@@ -72,7 +72,7 @@ data/history ──> feature/distill（0-LLM，保留全部结构化数据/VP/re
 - **诚实预期**：可能仍≈50%/负；也可能因直接给 action/order + VP 结构而出现不同行为（尤其 HOLD 率、入场/目标）；无论结果，先看是否过门禁 & OOS；若失败→LLM-as-strategy 也不支持，回到暂停；若成功→再做 60d/29d OOS、多策略、正式架构改造。
 
 ## 5. 需要改的代码/资产（pilot 成功后）
-- `profile.read.mode` 增加 `llm_strategy`（或新 stage `strategy_llm`）；`config/strategies/<name>/{strategy.yaml,prompt.md}`（kind: llm；schema 旋钮；output schema；validator version）；`config/prompts/strategy_master.md` 冻结；prompt_hash/model/validator version 进 decision key；raw response+validated order+reasoning 落 decision；`read`/`prompt/visual` 对 LLM 策略可跳过；`patch/evolution` 改为结构化旋钮/变体选择；`query/UI` 显示 LLM 决策理由；预算/token 统计与门禁；成本/风控不变。
+- `profile.read.mode` 增加 `llm_strategy`（或新 stage `strategy_llm`）；`config/strategies/<name>/{strategy.yaml,prompt.md}`（kind: llm；schema 旋钮；output schema；validator version）；`labs/prompts/strategy_master.md` 冻结；prompt_hash/model/validator version 进 decision key；raw response+validated order+reasoning 落 decision；`read`/`prompt/visual` 对 LLM 策略可跳过；`patch/evolution` 改为结构化旋钮/变体选择；`query/UI` 显示 LLM 决策理由；预算/token 统计与门禁；成本/风控不变。
 - 兼容：旧 `vp_trend`/`vp_range`/read/decision/audit 保留；新流程用新 decision key/独立数据根或版本。
 
 ## 6. 风险清单

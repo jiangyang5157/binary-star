@@ -94,7 +94,7 @@ def main(argv=None):
     def f(x, nd=2, sign=False):
         return "—" if x is None else (f"{x:+.{nd}f}" if sign else f"{x:.{nd}f}")
     L = ["# LLM-as-Strategy 薄 pilot 结果（BTC 180d `1h_4h`，every=2 → 8h 网格）", "",
-         f"> 生成：{datetime.now(timezone.utc).isoformat(timespec='seconds')} · 输入 `{args.inp}` · prompt `config/prompts/strategy_master.md` + `config/prompts/strategy_vp_structure.md`（hash `{recs[0].get('prompt_hash') if recs else '—'}`）· model `{recs[0].get('model') if recs else '—'}`",
+         f"> 生成：{datetime.now(timezone.utc).isoformat(timespec='seconds')} · 输入 `{args.inp}` · prompt `labs/prompts/strategy_master.md` + `labs/prompts/strategy_vp_structure.md`（hash `{recs[0].get('prompt_hash') if recs else '—'}`）· model `{recs[0].get('model') if recs else '—'}`",
          f"> 数据：`/tmp/bs_1h_4h_legacy`（BTC 180d；4h 特征，every=2 → 8h 决策）；文本快照（VP+指标+regime+derived+最近 K 线）；validator 后模拟（fee 0.001/边 + SL buffer 10 + ExitPolicy + single-position）。", "",
          "## 调用/行为统计", "",
          f"- 记录 ts：{len(recs)} · 有 decision：{parsed} · 调用/API 错误：{errors} · 模拟错误：{sum(1 for r in recs if r.get('sim_error'))}",

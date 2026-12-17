@@ -1,6 +1,6 @@
 # LLM-as-Strategy 薄 pilot 结果（BTC 180d `1h_4h`，every=2 → 8h 网格）
 
-> 生成：2026-12-16T12:12:34+00:00 · 输入 `docs/notes/evidence/llm-strategy-pilot-results.jsonl.gz`（原始临时文件 `/tmp/llm_strategy_pilot/results.jsonl` 已归档） · prompt `config/prompts/strategy_master.md` + `config/prompts/strategy_vp_structure.md`（hash `238c27c561d0`）· model `deepseek-flash`
+> 生成：2026-12-16T12:12:34+00:00 · 输入 `docs/notes/evidence/llm-strategy-pilot-results.jsonl.gz`（原始临时文件 `/tmp/llm_strategy_pilot/results.jsonl` 已归档） · prompt `labs/prompts/strategy_master.md` + `labs/prompts/strategy_vp_structure.md`（hash `238c27c561d0`）· model `deepseek-flash`
 > 数据：`/tmp/bs_1h_4h_legacy`（BTC 180d；4h 特征，every=2 → 8h 决策）；文本快照（VP+指标+regime+derived+最近 K 线）；validator 后模拟（fee 0.001/边 + SL buffer 10 + ExitPolicy + single-position）。
 
 ## 调用/行为统计

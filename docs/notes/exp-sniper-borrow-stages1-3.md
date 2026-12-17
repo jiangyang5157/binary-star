@@ -1,7 +1,7 @@
 # 阶段 1–3 综合报告：借鉴主分支（Sniper gate + LLM classifier + 确定性几何/veto/审计）在本分支的实验
 
 > 2026-12-17 · 授权：用户指示直接做阶段 1、2、3（0-LLM 先行；LLM 预算自行判断）。只读 shadow，未改生产数据/旧策略/配置；无实盘。
-> 代码：`scripts/stage1_factor_gate.py`、`scripts/stage2_geometry_engine.py`、`scripts/stage3_llm_classifier.py`；prompt：`config/prompts/classifier_master.md` + `classifier_brief_sniper.md`；报告：`exp-stage1-factor-gate.md`、`exp-stage2-geometry-engine.md`、`exp-stage3-llm-classifier.md`；原始 LLM 结果归档 `docs/notes/evidence/llm-classifier-wake-results.jsonl.gz`。
+> 代码：`scripts/stage1_factor_gate.py`、`scripts/stage2_geometry_engine.py`、`scripts/stage3_llm_classifier.py`；prompt：`labs/prompts/classifier_master.md` + `classifier_brief_sniper.md`；报告：`exp-stage1-factor-gate.md`、`exp-stage2-geometry-engine.md`、`exp-stage3-llm-classifier.md`；原始 LLM 结果归档 `docs/notes/evidence/llm-classifier-wake-results.jsonl.gz`。
 
 ## 结论（先看）
 
