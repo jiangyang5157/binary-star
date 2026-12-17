@@ -192,15 +192,8 @@ def strategy_hash(name: str, symbol: Optional[str] = None) -> str:
     prompt_path = root / "config" / "strategies" / name / "prompt.md"
     if prompt_path.is_file():
         extra.append(prompt_path.read_text(encoding="utf-8"))
-    # 新 override 文件（含 execution/exit/external 域）：有才加进 hash；旧无文件 → 旧 hash 不变
-    if symbol:
-        try:
-            from src.pipeline.overrides import effective_override_hash
-            oh = effective_override_hash(name, symbol)
-            if oh:
-                extra.append("overrides:" + oh)
-        except Exception:
-            pass
+    # 说明：strategy_hash 只覆盖「策略逻辑+策略参数+策略 prompt+profile」；
+    # execution/exit 的 override 由 audit_params_hash/exit_policy_hash 捕获，避免改 exit 导致 decision key 变化。
     return _hash_text([code, cfg, *extra])
 
 

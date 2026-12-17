@@ -158,3 +158,13 @@ symbols:
 - **统一 override patcher**：新 `src/pipeline/override_patch.py::patch_override(symbol, strategy, domains, root, backup, dry_run)`：单文件写 `config/strategies/<name>/overrides/<SYM>.yaml`，支持 `strategy/execution/exit_policy/read/任意外部 domain`；strategy 按 `schema.yaml` 校验、execution/exit 字段白名单；与现有 override deep merge；未变键 skipped、全部未变 ValueError；原子写 + 可选 `.bak`；返回 written/skipped/file/hash/backup。**尚未把 `stages/patch.apply_overrides`/evolution 切到它**（旧 `symbol_exit_patch`/`symbol_strategy_patch` 仍写 legacy `config/symbols` 与 `strategies/<name>/symbols/`；pytest 兼容通过）。
 - **测试**：`tests/unit/test_override_patch.py`（单文件多域写回、二次合并/跳过/备份、schema/域/字段校验、未知外部域）；全量 **360 passed**。
 - **P1b 待做**：`stages/patch.apply_overrides` / `evolution.py` 切换新 patcher（写 `overrides.strategy/exit_policy` 并更新报告/展示/冲突校验/受影响 symbol）；`symbol_exit_patch`/`symbol_strategy_patch` 改为委托/标记 legacy；dashboard static `run.js` 路径文案与 API `_symbol_config`/patches 展示切新 layout；删除/迁移 `config/symbols` 与 `strategies/*/symbols` 旧文件后跑全量回归（旧 key hash 应保持）。
+
+### P1b 已落地（2026-12-18；后端切新 layout + 移除旧 config/symbols）
+- **删除 legacy `config/symbols/*.yaml`**（BTC/XAUT）；品种基线/exit 基线已在 `config/instruments.yaml`；legacy 读取代码仍保留（若未来临时放回文件仍兼容）。
+- **`stages/patch.apply_overrides` 切新 patcher**：strategy+exit 单文件写入 `config/strategies/<name>/overrides/<SYM>.yaml`；写前 schema 校验；与当前生效值相同的键先剔除（全同 → "无需写回"）；返回 `files` 为新文件路径、`backup`、新 `strategy_version`/`exit_policy_hash`（strategy-aware；exit-only 不改 strategy_hash）；`old` 为当前生效值。
+- **exit hash/报告 strategy-aware**：`patch_selection`/`exit_policy_info`/`apply_patch_report`/patches endpoint 的 exit hash 用 `keys.exit_policy_hash(symbol, strategy=...)`；`effective_exit_values(root, symbol, strategy)` 支持 instruments+legacy+override；`exit_policy` 支持 flat `trail_start_r/trail_distance_r`（evolution schema 口径）与 nested `trail`。
+- **`strategy_hash` 不再包含 exit/execution override hash**（保持 decision key 稳定：exit-only patch 不改策略版本；exit/execution 由 audit_params_hash/exit_policy_hash 捕获）；策略 override 仍在 merged config/prompt 中体现。
+- **dashboard 后端**：`pipeline_api` patches `config_match` 用 strategy-aware exit hash；`tools` 的 `symbol_configured` 识别 instruments registry。
+- **迁移**：仓库原有一个 tracked legacy `config/strategies/vp_trend/symbols/XAUTUSDT.yaml`（structural_buffer_atr=2.0, min_rr=1.3）→ 已迁到 `config/strategies/vp_trend/overrides/XAUTUSDT.yaml`（overrides.strategy），生效值与 strategy_hash 保持旧值（`6cdd8b47b746`）；删除旧 symbols 目录。
+- **测试**：更新 `test_patch_evolution`/`test_overrides` 预期到新文件/新语义；全量 **360 passed**；真实 repo 清理测试产生的 stray override。
+- **仍待 P1c/P2**：dashboard 前端 `run.js` 路径文案与 patches/run 展示还写旧路径/generic；`symbol_exit_patch`/`symbol_strategy_patch`/`effective_exit_values` 旧工具保留（供兼容/旧测试）；旧 patcher 不再被 apply 调用；单策略 workflow（P2）未开始。

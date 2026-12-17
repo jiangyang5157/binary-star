@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import os
 import time
+
+from src.store import keys
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, HTTPException, Query
@@ -57,7 +59,9 @@ def _current_config(strategy_name: str, symbol: str) -> Dict[str, Any]:
     from src.store import keys
 
     global_cfg = load_strategy_config(strategy_name)
-    override = load_symbol_strategy_overrides(strategy_name, symbol)
+    from src.pipeline.overrides import resolve_override
+    override = {**load_symbol_strategy_overrides(strategy_name, symbol),
+                **resolve_override(strategy_name, symbol, "strategy")}
     eff = load_strategy_config(strategy_name, symbol)
     pschema = load_param_schema(strategy_name)
     params = {k: eff.get(k) for k in pschema if k in eff}
@@ -66,14 +70,14 @@ def _current_config(strategy_name: str, symbol: str) -> Dict[str, Any]:
     param_sources = {k: ("symbol" if k in override else "global") for k in params}
     param_docs = {k: str((v or {}).get("doc") or "") for k, v in pschema.items() if (v or {}).get("doc")}
     other = {k: eff.get(k) for k in ("enabled", "allowed_macro") if k in eff}
-    policy = load_exit_policy(symbol=symbol)
+    policy = load_exit_policy(symbol=symbol, strategy=strategy_name)
     exit_effective = {
         "breakeven_r": policy.breakeven_r,
         "trail_start_r": policy.trail_start_r,
         "trail_distance_r": policy.trail_distance_r,
         "partial_tp": [list(x) for x in policy.partial_tp],
     }
-    exit_overrides = dict((load_symbol_config(symbol).get("exit_policy") or {}))
+    exit_overrides = dict((load_symbol_config(symbol, strategy_name).get("exit_policy") or {}))
     eschema = load_exit_schema()
     exit_docs = {k: str((v or {}).get("doc") or "") for k, v in eschema.items() if (v or {}).get("doc")}
     return {
@@ -90,7 +94,7 @@ def _current_config(strategy_name: str, symbol: str) -> Dict[str, Any]:
         "exit": {
             "effective": exit_effective,
             "overrides": exit_overrides,
-            "exit_policy_hash": keys.exit_policy_hash(symbol),
+            "exit_policy_hash": keys.exit_policy_hash(symbol, strategy=strategy_name),
             "docs": exit_docs,
         },
         "affected_symbols": [symbol],
@@ -499,7 +503,7 @@ def patches(symbol: str, limit: int = Query(default=20, ge=1, le=100),
         strategy_name = "vp_trend" if "vp_trend" in defaults else (defaults[0] if defaults else "vp_trend")
     cur = _current_config(strategy_name, symbol)
     cur_ver = cur["strategy_version"]
-    cur_exit = h["exit_policy_hash"]
+    cur_exit = keys.exit_policy_hash(symbol, strategy=strategy_name)
     items = [{**it, "config_match": _patch_config_match(it, strategy_name, cur_ver, cur_exit)}
              for it in items]
     return {

@@ -614,7 +614,7 @@ def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
                  include_grid: bool = False, other_versions: Optional[dict] = None) -> Tuple[str, dict]:
     """拼最终 prompt（模板 + 评估协议 + 源码/配置/参数域 + 证据 + 输出提醒）。
 
-    ``symbol`` 给出时：策略配置展示/对比的是**该 symbol 的生效值**（global 默认 ⊕ symbols/<SYM>.yaml 覆盖）。
+    ``symbol`` 给出时：策略配置展示/对比的是**该 symbol 的生效值**（global 默认 ⊕ profile defaults ⊕ legacy symbols ⊕ strategy override）。
     返回 ``(prompt, meta)``；``meta = {prompt_hash, evidence_hash, prompt_chars}``。
     """
     from src.strategies.base import load_strategy_config
@@ -640,7 +640,7 @@ def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
               ""]
 
     parts += ["# 可调参数白名单 / 域（超出或未知会被拒绝）",
-              f"策略参数（本 symbol 生效值 = 全局默认 ⊕ config/strategies/{strategy_name}/symbols/{ev.get('symbol')}.yaml 覆盖；"
+              f"策略参数（本 symbol 生效值 = 全局默认 ⊕ profile defaults ⊕ config/strategies/{strategy_name}/overrides/{ev.get('symbol')}.yaml 覆盖；"
               "采纳只写该 symbol 覆盖、不改 global 默认；`enabled` / `allowed_macro` 不在白名单）："]
     parts += _param_schema_text(s_schema, cur_strategy, title=f"config/strategies/{strategy_name}/schema.yaml")
     parts += ["exit 参数（只影响当前 symbol 的 per-symbol 合并值；`partial_tp` 不在白名单）："]
@@ -650,7 +650,7 @@ def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
               f"- trail_start_r={eff.get('trail_start_r')}（{exit_info.get('sources', {}).get('trail_start_r')}）",
               f"- trail_distance_r={eff.get('trail_distance_r')}（{exit_info.get('sources', {}).get('trail_distance_r')}）",
               f"- partial_tp={eff.get('partial_tp')} · exit_policy_hash={str(exit_info.get('hash') or '')[:12]}",
-              f"- 采纳写回：exit → config/symbols/{ev.get('symbol')}.yaml 的 exit_policy；策略参数 → config/strategies/{strategy_name}/symbols/{ev.get('symbol')}.yaml；**都仅影响该 symbol**（global 默认不改）",
+              f"- 采纳写回：exit → config/strategies/{strategy_name}/overrides/{ev.get('symbol')}.yaml 的 overrides.exit_policy；策略参数 → 同文件 overrides.strategy；**都仅影响该 symbol/策略**（global 默认不改）",
               ""]
 
     parts += ["# 策略与执行逻辑（源码，只读参考）",

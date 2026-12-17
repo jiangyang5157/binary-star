@@ -47,7 +47,7 @@ def _resolve_symbol_params(raw: str | None) -> tuple[str | None, int, float, boo
     if not raw or not raw.strip():
         return None, _DISPLAY_PRECISION, 0.0, False
 
-    from src.pipeline.symbol_config import load_symbol_config, symbol_config_path
+    from src.pipeline.symbol_config import load_instruments, load_symbol_config, symbol_config_path
     from src.utils.symbol_utils import resolve_symbol
 
     try:
@@ -55,7 +55,7 @@ def _resolve_symbol_params(raw: str | None) -> tuple[str | None, int, float, boo
     except ValueError:
         return raw.strip().upper(), _DISPLAY_PRECISION, 0.0, False
 
-    configured = symbol_config_path(full).exists()
+    configured = symbol_config_path(full).exists() or full in load_instruments()
     if not configured:
         return full, _DISPLAY_PRECISION, 0.0, False
     params = load_symbol_config(full)

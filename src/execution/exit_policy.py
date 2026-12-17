@@ -32,6 +32,19 @@ def _deep_merge(base: dict, overlay: dict) -> dict:
     return out
 
 
+def _norm_exit(ep: Optional[dict]) -> dict:
+    """exit domain 兼容：允许 flat trail_start_r/trail_distance_r（evolution schema 口径）或 nested trail。"""
+    d = dict(ep or {})
+    trail = dict(d.get("trail") or {}) if isinstance(d.get("trail"), dict) else {}
+    if "trail_start_r" in d:
+        trail["start_r"] = d.pop("trail_start_r")
+    if "trail_distance_r" in d:
+        trail["distance_r"] = d.pop("trail_distance_r")
+    if trail:
+        d["trail"] = trail
+    return d
+
+
 def taker_fee_rate(path: str = "config/execution.yaml") -> float:
     """execution.yaml 的 taker_fee_rate（**每边**，如 0.001 = 0.1%/边）。审计/进化统一读它。"""
     root = resolve_project_root()
@@ -113,23 +126,24 @@ def load_exit_policy(path: str = "config/execution.yaml",
     root = resolve_project_root()
     with open(os.path.join(root, path), encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
-    ep = cfg.get("exit_policy") or {}
+    ep = _norm_exit(cfg.get("exit_policy") or {})
+    legacy_symbols = (cfg.get("exit_policy") or {}).get("symbols") or {}
     if symbol:
         # 品种基线：instruments.yaml 的 exit_policy（A′）
         from src.pipeline.symbol_config import instrument_base
-        base_ep = (instrument_base(symbol).get("exit_policy") or {})
+        base_ep = _norm_exit(instrument_base(symbol).get("exit_policy") or {})
         if base_ep:
             ep = _deep_merge(ep, base_ep)
         # 兼容层：legacy config/symbols/<SYMBOL>.yaml（或旧 execution.yaml symbols 段）
         from src.pipeline.symbol_config import load_symbol_config
-        override = (load_symbol_config(symbol).get("exit_policy") or {})
+        override = _norm_exit(load_symbol_config(symbol).get("exit_policy") or {})
         if not override:
-            override = (ep.get("symbols") or {}).get(symbol) or {}
+            override = _norm_exit(legacy_symbols.get(symbol) or {})
         ep = _deep_merge(ep, override)
         # 新布局：strategy override 的 exit_policy domain（最具体，覆盖 legacy/instruments）
         if strategy:
             from src.pipeline.overrides import resolve_override
-            ov = resolve_override(strategy, symbol, "exit_policy")
+            ov = _norm_exit(resolve_override(strategy, symbol, "exit_policy"))
             if ov:
                 ep = _deep_merge(ep, ov)
     trail = ep.get("trail") or {}

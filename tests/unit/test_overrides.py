@@ -46,6 +46,7 @@ def test_instruments_registry_and_legacy_symbol_compat(proj):
     cfg = load_symbol_config("BTCUSDT")
     assert cfg["precision_qty"] == 4 and cfg["sl_slippage_buffer"] == 10.0 and cfg["min_order_qty"] == 0.001
     # 旧 config/symbols 仍作为兼容层被读取（不改旧行为）
+    (proj / "config" / "symbols").mkdir(parents=True, exist_ok=True)
     (proj / "config" / "symbols" / "BTCUSDT.yaml").write_text(yaml.safe_dump({"symbol": "BTCUSDT", "sl_slippage_buffer": 7.0}), encoding="utf-8")
     assert load_symbol_config("BTCUSDT")["sl_slippage_buffer"] == 7.0
     # 旧 strategy symbols 覆盖仍生效

@@ -32,19 +32,23 @@ RESERVED = {"schema", "symbol", "meta", "overrides"}
 DOMAIN_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 KNOWN_DOMAINS = ("strategy", "execution", "exit_policy", "read")
 EXEC_KEYS = {"precision_qty", "precision_price", "min_order_qty", "sl_slippage_buffer", "net_qty_tolerance"}
-EXIT_KEYS = {"breakeven_r", "trail", "partial_tp"}
+EXIT_KEYS = {"breakeven_r", "trail_start_r", "trail_distance_r", "trail", "partial_tp"}
 
 
-def _strategy_dir(strategy: str) -> Path:
-    return Path(resolve_project_root()) / "config" / "strategies" / strategy
+def _root(root: Optional[Path] = None) -> Path:
+    return Path(root) if root is not None else Path(resolve_project_root())
 
 
-def override_path(strategy: str, symbol: str) -> Path:
-    return _strategy_dir(strategy) / "overrides" / f"{str(symbol).upper()}.yaml"
+def _strategy_dir(strategy: str, root: Optional[Path] = None) -> Path:
+    return _root(root) / "config" / "strategies" / strategy
 
 
-def default_override_path(strategy: str) -> Path:
-    return _strategy_dir(strategy) / "overrides" / "default.yaml"
+def override_path(strategy: str, symbol: str, root: Optional[Path] = None) -> Path:
+    return _strategy_dir(strategy, root) / "overrides" / f"{str(symbol).upper()}.yaml"
+
+
+def default_override_path(strategy: str, root: Optional[Path] = None) -> Path:
+    return _strategy_dir(strategy, root) / "overrides" / "default.yaml"
 
 
 def _deep_merge(base: dict, overlay: dict) -> dict:
@@ -94,12 +98,15 @@ def _validate_doc(data: Any, path: Path, expect_symbol: Optional[str]) -> dict:
                 raise ValueError(f"exit_policy override 未知字段 {sorted(bad)}: {path}")
             if "trail" in v and not isinstance(v["trail"], dict):
                 raise ValueError(f"exit_policy.trail 必须是 mapping: {path}")
+            if "partial_tp" in v and not isinstance(v["partial_tp"], list):
+                raise ValueError(f"exit_policy.partial_tp 必须是 list: {path}")
     return {"schema": schema, "symbol": str(sym).upper() if sym else None, "meta": meta, "overrides": ov}
 
 
-def load_override_doc(strategy: str, symbol: str, *, default: bool = False) -> Optional[dict]:
+def load_override_doc(strategy: str, symbol: str, *, default: bool = False,
+                      root: Optional[Path] = None) -> Optional[dict]:
     """读单个 override 文件（无 → None）。"""
-    path = default_override_path(strategy) if default else override_path(strategy, symbol)
+    path = default_override_path(strategy, root) if default else override_path(strategy, symbol, root)
     if not path.is_file():
         return None
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -109,32 +116,32 @@ def load_override_doc(strategy: str, symbol: str, *, default: bool = False) -> O
     return doc
 
 
-def override_layers(strategy: str, symbol: str) -> Dict[str, dict]:
+def override_layers(strategy: str, symbol: str, root: Optional[Path] = None) -> Dict[str, dict]:
     """返回 {default: {...}, symbol: {...}, merged: {...}}（每层只含 overrides）。"""
-    d = load_override_doc(strategy, symbol, default=True)
-    s = load_override_doc(strategy, symbol, default=False)
+    d = load_override_doc(strategy, symbol, default=True, root=root)
+    s = load_override_doc(strategy, symbol, default=False, root=root)
     dl = (d or {}).get("overrides") or {}
     sl = (s or {}).get("overrides") or {}
     merged = _deep_merge(dl, sl)
     return {"default": dl, "symbol": sl, "merged": merged}
 
 
-def resolve_override(strategy: str, symbol: str, domain: str) -> dict:
+def resolve_override(strategy: str, symbol: str, domain: str, root: Optional[Path] = None) -> dict:
     """某 domain 的最终 override（default → symbol；deep merge）；无 → {}。未知 domain 原样返回。"""
-    layers = override_layers(strategy, symbol)
+    layers = override_layers(strategy, symbol, root=root)
     return dict(layers["merged"].get(domain) or {})
 
 
-def effective_override_hash(strategy: str, symbol: str) -> str:
+def effective_override_hash(strategy: str, symbol: str, root: Optional[Path] = None) -> str:
     """整个 strategy override（default+symbol）的 canonical hash；无文件 → ""。"""
-    layers = override_layers(strategy, symbol)
+    layers = override_layers(strategy, symbol, root=root)
     if not layers["default"] and not layers["symbol"]:
         return ""
     return _canon_hash({"default": layers["default"], "symbol": layers["symbol"]})
 
 
-def known_override_symbols(strategy: str) -> List[str]:
-    d = _strategy_dir(strategy) / "overrides"
+def known_override_symbols(strategy: str, root: Optional[Path] = None) -> List[str]:
+    d = _strategy_dir(strategy, root) / "overrides"
     if not d.is_dir():
         return []
     return sorted(p.stem for p in d.glob("*.yaml") if p.stem != "default")

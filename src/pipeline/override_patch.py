@@ -62,10 +62,10 @@ def patch_override(symbol: str, strategy: str, domains: Dict[str, dict], *,
     r = _root(root); sym = str(symbol).upper()
     if not isinstance(domains, dict) or not domains:
         raise ValueError("domains 不能为空")
-    path = ovmod.override_path(strategy, sym)
+    path = ovmod.override_path(strategy, sym, root=r)
     existing = None
     if path.is_file():
-        existing = ovmod.load_override_doc(strategy, sym)
+        existing = ovmod.load_override_doc(strategy, sym, root=r)
     else:
         # 检查 strategy 存在（有 config.yaml）
         if not (r / "config" / "strategies" / strategy / "config.yaml").is_file():

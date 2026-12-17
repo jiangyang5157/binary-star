@@ -57,16 +57,30 @@ def _deep_merge(base: dict, overlay: dict) -> dict:
     return out
 
 
-def effective_exit_values(root: Optional[Path], symbol: str) -> dict:
-    """该 symbol 的 exit 生效值（与 load_exit_policy 同口径；不依赖进程 cwd）。"""
+def effective_exit_values(root: Optional[Path], symbol: str, strategy: Optional[str] = None) -> dict:
+    """该 symbol 的 exit 生效值（与 load_exit_policy 同口径；不依赖进程 cwd）。
+
+    层：execution.yaml 默认 ⊕ instruments.exit_policy ⊕ legacy config/symbols（兼容）⊕ strategy override.exit_policy。
+    """
     root = Path(root) if root else Path(resolve_project_root())
 
     def _load(p: Path) -> dict:
         return (yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else {}) or {}
 
-    ex = _load(root / "config" / "execution.yaml").get("exit_policy") or {}
-    sy = _load(root / "config" / "symbols" / f"{symbol}.yaml").get("exit_policy") or {}
-    ep = _deep_merge(ex, sy)
+    def _norm(ep: dict) -> dict:
+        d = dict(ep or {}); tr = dict(d.get("trail") or {}) if isinstance(d.get("trail"), dict) else {}
+        if "trail_start_r" in d: tr["start_r"] = d.pop("trail_start_r")
+        if "trail_distance_r" in d: tr["distance_r"] = d.pop("trail_distance_r")
+        if tr: d["trail"] = tr
+        return d
+    ex = _norm(_load(root / "config" / "execution.yaml").get("exit_policy") or {})
+    inst = (_load(root / "config" / "instruments.yaml").get("symbols") or {}).get(str(symbol).upper()) or {}
+    ep = _deep_merge(ex, _norm(inst.get("exit_policy") or {}))
+    sy = _norm(_load(root / "config" / "symbols" / f"{symbol}.yaml").get("exit_policy") or {})
+    ep = _deep_merge(ep, sy)
+    if strategy:
+        ov = _load(root / "config" / "strategies" / strategy / "overrides" / f"{str(symbol).upper()}.yaml").get("overrides") or {}
+        ep = _deep_merge(ep, _norm(ov.get("exit_policy") or {}))
     trail = ep.get("trail") or {}
     return {
         "breakeven_r": float(ep.get("breakeven_r", 1.0)),

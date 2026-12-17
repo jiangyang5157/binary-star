@@ -35,6 +35,7 @@ from src.pipeline.distill import load_distill_config
 from src.pipeline import eval_v2
 from src.pipeline.config_patch import patch_config_value as _patch_config_value
 from src.pipeline.symbol_config import load_symbol_config
+from src.pipeline.override_patch import patch_override
 from src.pipeline.symbol_exit_patch import patch_symbol_exit
 from src.pipeline.symbol_strategy_patch import patch_symbol_strategy
 from src.stages import common
@@ -156,19 +157,26 @@ def _range_dict(ts_from: Optional[int], ts_to: Optional[int]) -> dict:
             "all": ts_from is None and ts_to is None}
 
 
-def exit_policy_info(symbol: str, base_policy: ExitPolicyConfig) -> dict:
-    """该 symbol 生效 exit 值 + 每个键来源（global / symbol override）。"""
-    over = load_symbol_config(symbol).get("exit_policy") or {}
-    if not isinstance(over, dict):
-        over = {}
-    trail = over.get("trail") if isinstance(over.get("trail"), dict) else {}
-    sym_txt = f"symbol override (config/symbols/{symbol}.yaml)"
+def exit_policy_info(symbol: str, base_policy: ExitPolicyConfig, strategy: Optional[str] = None) -> dict:
+    """该 symbol 生效 exit 值 + 每个键来源（strategy override / instrument+legacy baseline / global）。"""
+    from src.pipeline.overrides import resolve_override
+    from src.pipeline.symbol_config import instrument_base
+    ov = resolve_override(strategy, symbol, "exit_policy") if strategy else {}
+    trail_ov = ov.get("trail") if isinstance(ov.get("trail"), dict) else {}
+    base = instrument_base(symbol).get("exit_policy") or {}
+    trail_base = base.get("trail") if isinstance(base.get("trail"), dict) else {}
+    ov_txt = f"strategy override (config/strategies/{strategy}/overrides/{symbol}.yaml)" if strategy else "strategy override"
+    base_txt = f"symbol baseline (config/instruments.yaml / legacy config/symbols/{symbol}.yaml)"
     glob_txt = "global default (config/execution.yaml)"
 
     def _src(key: str, nested: Optional[str] = None) -> str:
         if nested is not None:
-            return sym_txt if nested in trail else glob_txt
-        return sym_txt if key in over else glob_txt
+            if nested in trail_ov: return ov_txt
+            if nested in trail_base: return base_txt
+            return glob_txt
+        if key in ov: return ov_txt
+        if key in base: return base_txt
+        return glob_txt
 
     return {
         "effective": {"breakeven_r": base_policy.breakeven_r,
@@ -179,7 +187,7 @@ def exit_policy_info(symbol: str, base_policy: ExitPolicyConfig) -> dict:
                     "trail_start_r": _src("start_r", nested="start_r"),
                     "trail_distance_r": _src("distance_r", nested="distance_r"),
                     "partial_tp": _src("partial_tp")},
-        "hash": keys.exit_policy_hash(symbol),
+        "hash": keys.exit_policy_hash(symbol, strategy=strategy),
     }
 
 
@@ -207,57 +215,66 @@ def _same_value(old: Any, new: Any) -> bool:
 
 def apply_overrides(symbol: str, strategy_name: str, chosen: dict, *,
                     root: Optional[Path] = None, apply_mode: str = "cli") -> dict:
-    """把 chosen 的策略覆盖 + exit 覆盖写回**该 symbol 的覆盖文件**；返回 applied（old→new + 新 hash）。
+    """把 chosen 的策略覆盖 + exit 覆盖写回**该 strategy × symbol 的 override 文件**（A′）。
 
-    - 策略覆盖 → ``config/strategies/<name>/symbols/<SYMBOL>.yaml``（**仅该 symbol**；global 默认不改）；
-    - exit 覆盖 → ``config/symbols/<SYMBOL>.yaml`` 的 ``exit_policy``（**仅该 symbol**；行级 patch 保注释）；
-    - **写盘前二次校验**：chosen/patch 的覆盖必须仍在 schema 白名单/类型/域/枚举内（防手改/异常报告写坏配置，
-      ``enabled`` / ``allowed_macro`` / ``partial_tp`` 等不在白名单会被拒）；非法 → raise 且不写任何文件；
-    - 写后回读校验；无实际改动（全等于当前生效值）→ raise ValueError（调用方转成提示）。
+    - 目标：``config/strategies/<name>/overrides/<SYMBOL>.yaml`` 的 ``overrides.strategy`` /
+      ``overrides.exit_policy``（单文件；仅该 symbol；global 默认不改）；
+    - 写前二次校验（schema 白名单/域）；原子写 + .bak；写后回读校验；无实际改动 → ValueError；
+    - 返回 applied（old→new + 新 hash + files/backup）。
     """
     root = Path(root) if root else Path(resolve_project_root())
     strat_new = dict(chosen.get("strategy") or {})
     exit_new = dict(chosen.get("exit") or {})
     if not strat_new and not exit_new:
         raise ValueError("候选与当前配置相同（无参数改动），无需写回")
-    # ── 写盘前二次校验（schema 白名单/域；正常报告已校验过，这里防手改/异常 report）──
+    # 写盘前二次校验（schema 白名单/域；正常报告已校验过，这里防手改/异常 report）
     _s_clean, _s_errs = evolution.clean_overrides(strat_new, evolution.load_param_schema(strategy_name), kind="策略")
     _e_clean, _e_errs = evolution.clean_overrides(exit_new, evolution.load_exit_schema(), kind="exit")
     _errs = list(_s_errs) + list(_e_errs)
     if _errs:
         raise ValueError("写回前校验失败：" + "；".join(_errs))
     strat_new, exit_new = _s_clean, _e_clean
+    # 生效旧值（用于报告 old→new；override 里没有的键 old 应是当前生效值，而不是 None）
+    from src.execution.exit_policy import load_exit_policy as _lep
+    prev_cfg = load_strategy_config(strategy_name, symbol)
+    prev_exit = _lep(symbol=symbol, strategy=strategy_name)
+    prev_exit_map = {"breakeven_r": prev_exit.breakeven_r, "trail_start_r": prev_exit.trail_start_r,
+                     "trail_distance_r": prev_exit.trail_distance_r,
+                     "partial_tp": [list(p) for p in prev_exit.partial_tp]}
+    # 去掉与当前生效值相同的键；全部相同 → 无需写回
+    strat_new = {k: v for k, v in strat_new.items() if prev_cfg.get(k) != v}
+    exit_new = {k: v for k, v in exit_new.items() if prev_exit_map.get(k) != v}
+    if not strat_new and not exit_new:
+        raise ValueError("候选与当前配置相同（无参数改动），无需写回")
+    domains = {}
+    if strat_new: domains["strategy"] = strat_new
+    if exit_new: domains["exit_policy"] = exit_new
+    res = patch_override(symbol, strategy_name, domains, root=root, backup=True)
+    sym = str(symbol).upper()
     written_strategy: Dict[str, dict] = {}
-    skipped_strategy: List[str] = []
-    if strat_new:
-        res = patch_symbol_strategy(symbol, strategy_name, strat_new, root=root)
-        written_strategy = dict(res.get("written") or {})
-        skipped_strategy = list(res.get("skipped") or [])
     written_exit: Dict[str, dict] = {}
-    exit_res: dict = {}
-    if exit_new:
-        exit_res = patch_symbol_exit(symbol, exit_new, root=root)
-        written_exit = dict(exit_res.get("written") or {})
+    for dom, w in res["written"].items():
+        target = written_strategy if dom == "strategy" else (written_exit if dom == "exit_policy" else None)
+        if target is None: continue
+        for k, v in w.items():
+            old_v = prev_cfg.get(k) if dom == "strategy" else prev_exit_map.get(k)
+            target[k] = {"old": old_v, "new": v["new"], "scope": f"symbol:{sym}"}
+    skipped_strategy = list(res["skipped"].get("strategy") or [])
+    skipped_exit = list(res["skipped"].get("exit_policy") or [])
     if not written_strategy and not written_exit:
-        skipped = skipped_strategy + list(exit_res.get("skipped") or [])
-        extra = f"（{', '.join(skipped)} 已是当前值）" if skipped else ""
-        raise ValueError(f"候选与当前配置相同（无参数改动），无需写回{extra}")
-    files: List[str] = []
-    if written_strategy:
-        files.append(f"config/strategies/{strategy_name}/symbols/{str(symbol).upper()}.yaml")
-    if written_exit:
-        files.append(f"config/symbols/{str(symbol).upper()}.yaml")
+        raise ValueError("候选与当前配置相同（无参数改动），无需写回")
+    files = [res["file"]]
     return {
         "strategy": written_strategy,
         "exit": written_exit,
-        "skipped": {"strategy": skipped_strategy,
-                    "exit": list(exit_res.get("skipped") or [])},
+        "skipped": {"strategy": skipped_strategy, "exit": skipped_exit},
         "files": files,
+        "backup": res.get("backup"),
         "new_strategy_version": strategy_hash(strategy_name, symbol) if written_strategy else None,
-        "new_exit_policy_hash": keys.exit_policy_hash(symbol) if written_exit else None,
+        "new_exit_policy_hash": keys.exit_policy_hash(symbol, strategy=strategy_name) if written_exit else None,
         "applied_at": keys.now_iso(),
         "apply_mode": apply_mode,
-        "scope": {"strategy": f"symbol:{str(symbol).upper()}", "exit": f"symbol:{str(symbol).upper()}"},
+        "scope": {"strategy": f"symbol:{sym}", "exit": f"symbol:{sym}"},
     }
 
 
@@ -300,7 +317,7 @@ def apply_patch_report(symbol: str, run_id: str, cfg: Optional[dict] = None, *,
     strategy_name = rep.get("strategy") or "vp_trend"
     if rec_strat.get(strategy_name) and rec_strat[strategy_name] != strategy_hash(strategy_name, symbol):
         raise ValueError("配置自评估后已变化（策略版本不一致），请重新运行进化后再应用")
-    if rec_exit and rec_exit != keys.exit_policy_hash(symbol):
+    if rec_exit and rec_exit != keys.exit_policy_hash(symbol, strategy=strategy_name):
         raise ValueError("配置自评估后已变化（exit policy hash 不一致），请重新运行进化后再应用")
     patch_obj = rep.get("patch") or {}
     chosen = rep.get("chosen") or {}
@@ -369,9 +386,9 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
         raise ValueError(f"策略 {strategy_name} 在该 symbol 已被禁用（enabled: false）或不存在，无法进化")
     micro_iv = cfg["data"]["timeframes"]["micro"]["interval"]
     micro_ms = common.micro_ms_of(cfg)
-    base_policy = load_exit_policy(symbol=symbol)
+    base_policy = load_exit_policy(symbol=symbol, strategy=strategy_name)
     fill_window = pending_fill_window(cfg)
-    fee_rate, sl_buffer = audit_cost_params(symbol)      # v2 成本口径（fee 每边 + SL buffer）
+    fee_rate, sl_buffer = audit_cost_params(symbol, strategy=strategy_name)      # v2 成本口径（fee 每边 + SL buffer）
     skipped_stale = skipped_window = 0
     ctxs: Dict[int, dict] = {}
     usable: List[dict] = []
@@ -423,7 +440,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                     continue
                 # 基线：已有 audit（当前 exit policy + 成本口径）或按同口径重算
                 audit = artifacts.load_artifact("audit", symbol, ts,
-                                                keys.audit_key(d["key"], None, keys.AUDIT_VERSION, symbol=symbol), cfg)
+                                                keys.audit_key(d["key"], None, keys.AUDIT_VERSION, symbol=symbol, strategy=strategy_name), cfg)
                 if audit is not None:
                     results.append({"ts": ts, "order": order_dict(order), "result": audit.get("outcome")})
                 else:
@@ -474,7 +491,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
     proposal: Optional[dict] = None
     prompt_meta: dict = {}
     if llm_propose:
-        exit_info = exit_policy_info(symbol, base_policy)
+        exit_info = exit_policy_info(symbol, base_policy, strategy_name)
         counts = {
             "total_latest": total_latest, "range_decisions": len(decisions), "usable": len(usable),
             "skipped_stale": skipped_stale, "skipped_window": skipped_window,
@@ -610,7 +627,7 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
         or (base_train.get("fills") or 0) < FRAGILE_TRAIN_FILLS)) or fragile_reasons)
 
     range_obj = _range_dict(ts_from, ts_to)
-    exit_hash = keys.exit_policy_hash(symbol)
+    exit_hash = keys.exit_policy_hash(symbol, strategy=strategy_name)
     report: Dict[str, Any] = {
         "run_id": run_id, "stage": "patch", "symbol": symbol, "strategy": strategy_name,
         "created_at": keys.now_iso(), "evolve_version": keys.EVOLVE_VERSION,
