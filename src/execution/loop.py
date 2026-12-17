@@ -292,7 +292,8 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     parser = argparse.ArgumentParser(description="新执行循环（dry-run）")
     parser.add_argument("symbol", help="如 XAUT")
-    parser.add_argument("--strategies", required=True)
+    parser.add_argument("--strategy", default=None, help="P2 单策略（唯一）")
+    parser.add_argument("--strategies", default=None, help="legacy alias（仅单值；多值拒绝）")
     parser.add_argument("--ticks", type=int, default=5)
     parser.add_argument("--interval", type=float, default=0.0, help="tick 间隔秒")
     parser.add_argument("--interval-minutes", type=float, default=None,
@@ -301,8 +302,13 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parser.parse_args(argv)
 
     sys_cfg = load_system_config()
-    names = [n.strip() for n in args.strategies.split(",") if n.strip()]
     symbol = resolve_symbol(args.symbol, sys_cfg["data"].get("quote_currency"))
+    raw_strategy = args.strategy or args.strategies
+    if not raw_strategy:
+        parser.error("需要 --strategy <name>")
+    names = [raw_strategy.strip()]
+    if "," in names[0]:
+        parser.error("一次 run 只能选一个策略（--strategy）；多策略已移除")
     if args.interval_minutes is None:
         try:
             from src.pipeline import profile as _profile

@@ -128,10 +128,11 @@ def build_decision(symbol: str, ts: int, strategies: Optional[List[str]] = None,
 
 def run(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = None,
         cfg: Optional[dict] = None, client: Any = None, log: bool = True,
-        run_id: Optional[str] = None) -> dict:
+        run_id: Optional[str] = None, strategy: Optional[str] = None) -> dict:
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
-    names = common.parse_strategies(strategies or common.default_strategies(symbol))
+    single = bool(strategy)
+    names = [common.resolve_strategy(symbol, strategy)] if strategy else common.parse_strategies(strategies or common.default_strategies(symbol))
     t0 = time.monotonic()
     run_id = run_id or keys.ts_name(int(time.time() * 1000)).replace("T", "_").replace("Z", "")
     if log:
@@ -142,7 +143,7 @@ def run(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = None,
             reused += 1
             continue
         try:
-            rec = build_decision(symbol, ts, names, cfg, client=client)
+            rec = build_decision(symbol, ts, names, cfg, client=client, single=single)
         except Exception as exc:  # noqa: BLE001 - 单点失败不中断
             failed += 1
             log_event("decision", "error", level="error", symbol=symbol, decision_ts=int(ts), error=str(exc)[:300])
@@ -161,7 +162,7 @@ def run(symbol: str, ts_list: List[int], strategies: Optional[List[str]] = None,
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Stage 4: decision（read + 策略 → decision）")
     parser.add_argument("symbol", help="如 XAUT / BTC")
-    parser.add_argument("--strategies", default=None, help="逗号分隔（默认 config 中 enabled 的）")
+    parser.add_argument("--strategy", default=None, help="P2 单策略（省略时按 enabled 唯一策略解析；多个 enabled 必须显式）")
     parser.add_argument("--ts", default="now")
     parser.add_argument("--from", dest="ts_from", default=None)
     parser.add_argument("--to", dest="ts_to", default=None)
@@ -170,14 +171,15 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parser.parse_args(argv)
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
-    names = common.parse_strategies(args.strategies or common.default_strategies(symbol))
+    name = common.resolve_strategy(symbol, args.strategy)
+    names = [name]
     if args.all or args.ts_from or args.ts_to:
         lo = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
         hi = common.parse_ts(args.ts_to, cfg) if args.ts_to else None
         ts_list = common.grid_ts(symbol, cfg, args.step, lo, hi)
     else:
         ts_list = [common.parse_ts(args.ts, cfg)]
-    st = run(symbol, ts_list, names, cfg)
+    st = run(symbol, ts_list, names, cfg, strategy=name)
     print(f"{symbol}: built={st['built']} reused={st['reused']} skipped={st['skipped']} "
           f"failed={st['failed']} ({st['elapsed_ms']}ms)")
 

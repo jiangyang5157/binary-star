@@ -615,15 +615,17 @@ def test_job_cmd_kinds():
     assert h[h.index("--from") + 1] == "2026-12-14T03:00:00+00:00"
     assert h[h.index("--to") + 1] == "2026-12-15T02:30:00+00:00"
 
-    r = _job_cmd("run", "XAUTUSDT", "vp_trend", "", "", False, "a", "b", 2, "vp_trend,vp_range")
-    assert r[:4] == [sys.executable, "-m", "src.stages.run", "XAUTUSDT"]
-    assert "--progress" in r and r[r.index("--step") + 1] == "2"
-    assert r[r.index("--strategies") + 1] == "vp_trend,vp_range"
-    assert r[r.index("--from") + 1] == "a" and r[r.index("--to") + 1] == "b"
-    # P2d：新前端传 single_strategy → 子进程用 --strategy（而非 --strategies）
+    # P2e：run 只接受单策略（single_strategy 或 legacy 单值 strategies）；多值拒绝
     rs = _job_cmd("run", "XAUTUSDT", "vp_trend", "", "", False, "a", "b", 2, "", single_strategy="vp_trend")
+    assert rs[:4] == [sys.executable, "-m", "src.stages.run", "XAUTUSDT"]
+    assert "--progress" in rs and rs[rs.index("--step") + 1] == "2"
     assert "--strategy" in rs and rs[rs.index("--strategy") + 1] == "vp_trend"
-    assert "--strategies" not in rs
+    assert "--strategies" not in rs and rs[rs.index("--from") + 1] == "a" and rs[rs.index("--to") + 1] == "b"
+    r1 = _job_cmd("run", "XAUTUSDT", "vp_trend", "", "", False, "a", "b", 2, "vp_trend")
+    assert r1[r1.index("--strategy") + 1] == "vp_trend"
+    import pytest as _pytest
+    with _pytest.raises(ValueError, match="多值"):
+        _job_cmd("run", "XAUTUSDT", "vp_trend", "", "", False, "a", "b", 2, "vp_trend,vp_range")
 
     e = _job_cmd("evolve", "XAUTUSDT", "vp_trend", '{"a":[1]}', "", False, "a", "b")
     assert e[2] == "src.stages.patch" and "--grid" in e and "--all" not in e

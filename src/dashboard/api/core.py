@@ -674,7 +674,9 @@ def _job_cmd(kind: str, symbol: str, strategy: str, grid: str, exit_grid: str,
         if single_strategy:
             cmd += ["--strategy", single_strategy]
         elif strategies:
-            cmd += ["--strategies", strategies]
+            if "," in strategies:
+                raise ValueError("单策略 run：不再支持 --strategies 多值，请传 single_strategy/strategy")
+            cmd += ["--strategy", strategies]
         if audit:
             cmd += ["--audit"]
         return cmd

@@ -224,7 +224,6 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="one-off run：1→4（+可选 audit）")
     parser.add_argument("symbol", help="如 XAUT / BTC")
     parser.add_argument("--strategy", default=None, help="P2 单策略：本次 run 的唯一策略；省略时按 enabled 唯一策略解析（多个 enabled → 必须显式）")
-    parser.add_argument("--strategies", default=None, help="legacy（多策略；仅兼容旧脚本/UI，P2 后弃用）")
     parser.add_argument("--ts", default="now", help="ts（ms / ISO / now）")
     parser.add_argument("--from", dest="ts_from", default=None)
     parser.add_argument("--to", dest="ts_to", default=None)
@@ -236,12 +235,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parser.parse_args(argv)
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
-    if args.strategies:
-        names = common.parse_strategies(args.strategies)
-        single = False
-    else:
-        names = [common.resolve_strategy(symbol, args.strategy)]
-        single = True
+    names = [common.resolve_strategy(symbol, args.strategy)]
+    single = True
     if args.all or args.ts_from or args.ts_to:
         lo = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
         hi = common.parse_ts(args.ts_to, cfg) if args.ts_to else None

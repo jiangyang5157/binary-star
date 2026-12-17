@@ -212,3 +212,12 @@ symbols:
 - 实现：`run.js`（`#b-strategies`/`#r-strategies` radio；`selectedStrategies` 取单个；backtest plan/run 用 `strategy`；job 用 `single_strategy`；run plan/run URL 用 `strategy`）；`live.js`（`#ctl-strategies` radio；`controlStrategies` 单元素；loop start POST 用 `strategy`）；`run.html` label 改 `Strategy`；`test_dashboard_flow` 增加 `_job_cmd(single_strategy=...)` 用法断言；`test_dashboard_js_runtime` job URL 断言改 `single_strategy=vp_range`。
 - 验证：`node --check` 通过；JS runtime 21 tests 通过；全量 **364 passed**；工作区干净。
 - **P2e/P3 待做**：移除 legacy `--strategies`/API `strategies`/core legacy 分支与 `arbitrate.py`/`others`；清理 legacy patcher 模块与脚本/mocks 多策略；新单策略 shadow baseline；评估 `DECISION_VERSION`/字段清理；之后转 LLM raw 可观测性 + strategy prompt/kind + v2 observation/read A/B。
+
+### P2e 已落地（2026-12-18；移除活跃多策略 CLI/任务入口；旧 artifacts 读取保留）
+- **分析/推荐（本轮决策）**：
+  1. **CLI/任务入口彻底单策略**：`run.py --strategies` 与 `decision.py --strategies` 移除，统一 `--strategy`（默认 `resolve_strategy`；多 enabled 必须显式）；`dashboard core._job_cmd` 不再产出 `--strategies`，job 只传 `single_strategy`（legacy `strategies` 单值会转换，多值 400）；`execution/loop.py` CLI 改 `--strategy`（`--strategies` 仅单值 alias，多值拒绝）。分析：dashboard/前端已 P2d 切单值，继续保留 CLI 多值入口只会让新旧路径分叉；推荐移除。**已采用**。
+  2. **内部 API 的 list 参数暂留**：`build_decision/run_one/run_many` 的 `strategies=[...]` 仍保留（旧 mock/测试/旧 artifacts 读取/旧 patch 评估需要；单策略路径走 `single=True` 或单元素 list）；`arbitrate.py`/`others`/旧 patcher 模块也保留为 legacy 只读/测试工具。分析：旧多策略 mock decisions 与 `test_patch_evolution` 仍用它们；硬删会同时破坏旧 artifact 兼容与测试；推荐在 P3 清理旧 artifacts/mock 时一起删。**暂保留**。
+  3. **仍不 bump `DECISION_VERSION`**：新 run 为单策略，旧 artifacts 兼容 shape 可读；先跑单策略 shadow baseline，确认无旧多策略依赖后再决定字段清理/版本。
+- 实现：`run.py`、`decision.py` CLI 去 `--strategies`/加单 `--strategy`（decision.run 支持 `strategy=`、build_decision single=True）；`execution/loop.py` CLI 单策略；`core._job_cmd` 只产出 `--strategy`，多值 legacy 抛错，`start_job` 校验恰好 1 个；`test_dashboard_flow` `_job_cmd` 断言更新（单值 `--strategy`、多值 ValueError）。
+- 验证：全量 **364 passed**；`node --check` 之前已通过；工作区干净。
+- **P3 待做**：旧多策略 mock/scripts 清理；`arbitrate`/`others`/旧 patcher/`run_one/run_many` list 路径退场；`tests` legacy 依赖清理；新单策略 shadow baseline（按 strategy×symbol×profile 评估）；`DECISION_VERSION`/字段清理决策；之后 LLM raw 可观测性 + strategy prompt/kind + v2 observation/read A/B。
