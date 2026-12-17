@@ -115,13 +115,18 @@ def load_exit_policy(path: str = "config/execution.yaml",
         cfg = yaml.safe_load(f) or {}
     ep = cfg.get("exit_policy") or {}
     if symbol:
+        # 品种基线：instruments.yaml 的 exit_policy（A′）
+        from src.pipeline.symbol_config import instrument_base
+        base_ep = (instrument_base(symbol).get("exit_policy") or {})
+        if base_ep:
+            ep = _deep_merge(ep, base_ep)
         # 兼容层：legacy config/symbols/<SYMBOL>.yaml（或旧 execution.yaml symbols 段）
         from src.pipeline.symbol_config import load_symbol_config
         override = (load_symbol_config(symbol).get("exit_policy") or {})
         if not override:
             override = (ep.get("symbols") or {}).get(symbol) or {}
         ep = _deep_merge(ep, override)
-        # 新布局：strategy override 的 exit_policy domain（最具体，覆盖 legacy）
+        # 新布局：strategy override 的 exit_policy domain（最具体，覆盖 legacy/instruments）
         if strategy:
             from src.pipeline.overrides import resolve_override
             ov = resolve_override(strategy, symbol, "exit_policy")

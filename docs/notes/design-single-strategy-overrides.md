@@ -152,3 +152,9 @@ symbols:
 - **校验工具**：`scripts/config_validate.py`（override 文件校验 + orphan/未知 symbol 警告）；当前输出 0 errors/0 warnings。
 - **测试**：`tests/unit/test_overrides.py`（instruments/legacy 兼容、域解析/未知域、优先级、default 层、exit/execution/keys、校验错误）；全量 **352 passed**。
 - **未做（P1/P2）**：旧 `config/symbols` 尚未迁移/删除；`symbol_exit_patch`/`symbol_strategy_patch` 仍写旧路径；`decision` 仍多策略（`--strategies`/arbitrate）；dashboard/run/live 未切单策略；`config/symbols` 与 instruments 暂时并存（compat），P1 清理。
+
+### P1a 已落地（2026-12-18；仍兼容旧文件，未切 dashboard/evolution）
+- **exit 基线迁入 instruments.yaml**：BTC `trail.start_r=0.5`、XAUT `breakeven_r=1.5,tail.distance_r=1.5` 写入 `config/instruments.yaml`；`load_exit_policy` 叠加顺序为 `execution.yaml 默认 ⊕ instruments.exit_policy ⊕ legacy config/symbols 覆盖 ⊕ strategy override.exit_policy`；**旧 exit_policy_hash/audit_params_hash 完全不变**（BTC `c19b59950c1b`/`0c7a778b689f`，XAUT `4f4a79398e06`/`319e7e165eef`）。
+- **统一 override patcher**：新 `src/pipeline/override_patch.py::patch_override(symbol, strategy, domains, root, backup, dry_run)`：单文件写 `config/strategies/<name>/overrides/<SYM>.yaml`，支持 `strategy/execution/exit_policy/read/任意外部 domain`；strategy 按 `schema.yaml` 校验、execution/exit 字段白名单；与现有 override deep merge；未变键 skipped、全部未变 ValueError；原子写 + 可选 `.bak`；返回 written/skipped/file/hash/backup。**尚未把 `stages/patch.apply_overrides`/evolution 切到它**（旧 `symbol_exit_patch`/`symbol_strategy_patch` 仍写 legacy `config/symbols` 与 `strategies/<name>/symbols/`；pytest 兼容通过）。
+- **测试**：`tests/unit/test_override_patch.py`（单文件多域写回、二次合并/跳过/备份、schema/域/字段校验、未知外部域）；全量 **360 passed**。
+- **P1b 待做**：`stages/patch.apply_overrides` / `evolution.py` 切换新 patcher（写 `overrides.strategy/exit_policy` 并更新报告/展示/冲突校验/受影响 symbol）；`symbol_exit_patch`/`symbol_strategy_patch` 改为委托/标记 legacy；dashboard static `run.js` 路径文案与 API `_symbol_config`/patches 展示切新 layout；删除/迁移 `config/symbols` 与 `strategies/*/symbols` 旧文件后跑全量回归（旧 key hash 应保持）。
