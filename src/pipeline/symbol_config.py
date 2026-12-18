@@ -1,8 +1,8 @@
-"""每标的执行参数（新链）：config/symbols/<SYMBOL>.yaml。
+"""标的注册表与执行/exit 基线（A′）：`config/instruments.yaml` + per-strategy overrides。
 
-- 品种/执行基线：**单一 `config/instruments.yaml` 注册表**（A′；symbol 列表 + precision/min_qty/slippage 等）；
-- 兼容层：旧 `config/symbols/<SYMBOL>.yaml`（仍读取，legacy；P1 迁移后移除）；
-- per-strategy 覆盖：`config/strategies/<name>/overrides/<SYMBOL>.yaml` 的 `overrides.execution`（可选 strategy 参数）。
+- 品种/执行基线：`config/instruments.yaml`（symbol 列表 + precision/min_qty/slippage/exit_policy）；
+- per-strategy 覆盖：`config/strategies/<name>/overrides/<SYMBOL>.yaml` 的 `overrides.execution`；
+- 兼容层：旧 `config/symbols/<SYMBOL>.yaml` 仍读取（legacy fallback；无文件时不影响）。
 """
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def load_symbol_config(symbol: str, strategy: Optional[str] = None) -> dict:
 
 
 def all_symbols() -> List[str]:
-    """symbol universe = instruments.yaml 注册表 ∪ legacy config/symbols/*.yaml。"""
+    """symbol universe = config/instruments.yaml 注册表 ∪ legacy config/symbols/*.yaml（兼容）。"""
     syms = set(load_instruments().keys())
     directory = _symbols_dir()
     if directory.exists():

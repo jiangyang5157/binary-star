@@ -8,7 +8,7 @@
 口径（用户确认）:
 - 主费率 = execution.yaml ``taker_fee_rate: 0.001`` = **每边 0.1%（往返 0.2%）**；
 - 旧审计 = ``src/stages/audit.py: TAKER_FEE=0.0004``，在 ``simulate_order`` 里按每边扣（往返 0.08%）；
-- SL 滑点缓冲 = ``config/symbols/<SYM>.yaml: sl_slippage_buffer``（live executor 对 SL 成交价加 buffer；
+- SL 滑点缓冲 = ``config/instruments.yaml`` / legacy ``config/symbols/<SYM>.yaml`` 的 ``sl_slippage_buffer``（live executor 对 SL 成交价加 buffer；
   审计未计）；本脚本按「SL 成交价再差 buffer」近似（含 gap 情形同样再差 buffer；partial TP 后的剩余仓位
   按剩余 qty 计；不改变触发时点/不模拟 stop-limit 未成交，见报告 caveats）；
 - 不做合约 → 不计 funding；Spot Margin 借币利息暂不计。

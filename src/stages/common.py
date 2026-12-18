@@ -105,7 +105,7 @@ def grid_ts(symbol: str, cfg: Optional[dict] = None, step: Optional[int] = None,
 def default_strategies(symbol: Optional[str] = None) -> List[str]:
     """enabled 的策略（排序；空则回退默认两个）。
 
-    ``symbol`` 给出时按该 symbol 的生效配置（global ⊕ ``config/strategies/<name>/symbols/<SYMBOL>.yaml``）判断 ——
+    ``symbol`` 给出时按该 symbol 的生效配置（global ⊕ profile defaults ⊕ ``config/strategies/<name>/overrides/<SYMBOL>.yaml`` 的 overrides.strategy）判断 ——
     所以可在某个 symbol 上单独关掉某策略（``enabled: false``）；不给 symbol → 只看 global 默认。
     """
     from src.strategies.base import load_strategy_config

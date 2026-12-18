@@ -89,7 +89,7 @@ def _strategy_dir(name: str) -> Path:
 
 
 def symbol_strategy_overrides_path(name: str, symbol: str) -> Path:
-    """per-symbol 策略参数覆盖文件：``config/strategies/<name>/symbols/<SYMBOL>.yaml``。"""
+    """LEGACY per-symbol 覆盖路径：``config/strategies/<name>/symbols/<SYMBOL>.yaml``（新布局见 ``overrides/<SYMBOL>.yaml`` 的 overrides.strategy）。"""
     return _strategy_dir(name) / "symbols" / f"{str(symbol).upper()}.yaml"
 
 
@@ -152,7 +152,7 @@ def strategy_hash(name: str, symbol: Optional[str] = None) -> str:
     """策略身份 = 逻辑(AST，忽略注释/格式) + **生效配置**（全局 ⊕ 该 symbol 覆盖，YAML 解析）的 hash。
 
     - 无 symbol 覆盖时与旧版完全一致（``{**global, **{}} == global``）→ 现有 read/decision/audit 不失效；
-    - 该 symbol 有覆盖（``config/strategies/<name>/symbols/<SYMBOL>.yaml``）→ 只有该 symbol 的版本变；
+    - 该 symbol 有覆盖（``overrides/<SYMBOL>.yaml`` 的 overrides.strategy；legacy ``symbols/<SYM>.yaml`` 仍兼容）→ 只有该 symbol 的版本变；
     - 用解析后的内容而不是原始字节：改注释/空行不应让 strategy_version 变化。
     """
     root = Path(resolve_project_root())
@@ -251,5 +251,5 @@ def load_strategy(name: str, symbol: Optional[str] = None) -> Strategy:
 
 def load_strategies(names: List[str], symbol: Optional[str] = None) -> List[Strategy]:
     if not names:
-        raise ValueError("至少需要启用一个策略（--strategies）")
+        raise ValueError("至少需要启用一个策略（--strategy）")
     return [load_strategy(n, symbol) for n in names]

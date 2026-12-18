@@ -1,6 +1,6 @@
 # exit_policy_schema.yaml — exit 可调参数白名单/域/语义（网格搜索 + LLM 提议 + apply 二次校验共用）。
-# exit 是 per-symbol 生效：config/execution.yaml 全局默认 ⊕ config/symbols/<SYMBOL>.yaml 的 exit_policy 覆盖
-# （deep merge；trail 逐键合并）；未列出的字段不参与网格：partial_tp（列表结构，v1 不做网格/提议）。
+# exit 是 per-symbol 生效：config/execution.yaml 全局默认 ⊕ config/instruments.yaml 的 symbols.<SYM>.exit_policy 基线
+# ⊕ config/strategies/<name>/overrides/<SYMBOL>.yaml 的 overrides.exit_policy（legacy config/symbols 兼容；deep merge；trail 逐键合并）；未列出的字段不参与网格：partial_tp（列表结构，v1 不做网格/提议）。
 # why = 域的机制/经验依据（为什么是这个上下限）；是防呆护栏，不是统计最优证明；改域时同步更新 why。
 params:
   breakeven_r:

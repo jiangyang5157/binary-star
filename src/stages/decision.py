@@ -109,7 +109,11 @@ def build_decision(symbol: str, ts: int, strategies: Optional[List[str]] = None,
         action = strategy.evaluate(ctx)
         action.strategy_version = getattr(strategy, "version", "")
         actions.append(action)
-    chosen = arbitrate(actions)
+    # 单策略：action 直接作为 chosen（不经过跨策略仲裁）；旧多策略 build_decision 仍走 legacy arbitrate
+    if single and len(actions) == 1:
+        chosen = actions[0] if actions[0].order is not None else None
+    else:
+        chosen = arbitrate(actions)
     payload: Dict[str, Any] = {
         "key": dkey, "stage": "decision", "symbol": symbol, "ts": int(ts),
         "read_key": rkey, "feature_key": fkey,

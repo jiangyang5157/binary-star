@@ -632,8 +632,8 @@ def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
     parts += ["# 本次评估协议（程序生成，以此为准）",
               f"- symbol={ev.get('symbol')} · 目标策略={strategy_name}（只调这个策略的参数 + 该 symbol 的 exit 覆盖）",
               f"- 选样: 每 ts 最新且当前版本的 decision；时间序 train 70% / test 30%；本次 train={c.get('train', 0)}、test={c.get('test', 0)}",
-              "- 候选评估: 复用同一份 cached read+feature 重算目标策略 action → 与其它策略已存 action 按 RR 降序仲裁 → 按 exit policy 在 forward 行情模拟"
-              "（手续费 0.0004 往返；限价单等成交窗口 2h=8 根 15m）",
+              "- 候选评估（单策略）: 复用同一份 cached read+feature 重算目标策略 action → 直接按 exit policy 在 forward 行情模拟（不做跨策略仲裁；旧多策略 artifacts 只读兼容才走 legacy 仲裁）"
+              "（手续费 0.001/边、往返 0.002；限价单等成交窗口 2h=8 根 15m）",
               f"- 选优: train accepted（单仓位）上 `fitness = total_r`（成本后已平仓 R 合计）；accepted fills < {th.get('min_fills', 15)} 的候选不可选",
               f"- 验收: 按 eval_v2 门禁（accepted 总 net>0、train net>0、test net > 基线+{th.get('margin', 1.0)} 且 >0、≥2/3 折正、accepted fills 总≥{th.get('min_fills', 15)}/test≥{th.get('min_fills_test', 5)}、breakeven fee≥0.0008/边）全部满足才 ACCEPTED；否则 REJECTED",
               "- 基线 = 当前配置（同一 selection 的已存 chosen order + 当前 exit policy 的 audit 或重算）",
@@ -656,13 +656,13 @@ def build_prompt(ev: dict, *, strategy_name: str, exit_info: dict,
     parts += ["# 策略与执行逻辑（源码，只读参考）",
               f"## 策略生效配置（当前 global 默认 ⊕ {ev.get('symbol')} 覆盖）", "```yaml", cfg_raw.strip(), "```",
               f"## src/strategies/{strategy_name}/strategy.py", "```python", _read_text(f"src/strategies/{strategy_name}/strategy.py").strip(), "```",
-              "## src/pipeline/arbitrate.py（多策略仲裁：丢 HOLD → RR 降序取一）", "```python", _read_text("src/pipeline/arbitrate.py").strip(), "```",
               "## src/stages/simulate.py（限价成交窗口 / SL 优先 / 模拟）", "```python", _read_text("src/stages/simulate.py").strip(), "```",
               "## src/execution/exit_policy.py（breakeven / trailing / partial TP）", "```python", _read_text("src/execution/exit_policy.py").strip(), "```",
               "## config/execution.yaml（全局执行/默认 exit；本 symbol 的覆盖见上）", "```yaml", _read_text("config/execution.yaml").strip(), "```"]
     others = other_versions or {}
     if others:
-        parts += ["## 其它策略（本次不调；它们的已存 action 参与仲裁，固定不变）"]
+        parts += ["## LEGACY 多策略 artifacts（只读兼容）：其它策略已存 action 参与 legacy 仲裁；单策略新路径不使用",
+                  "```python", _read_text("src/pipeline/arbitrate.py").strip(), "```"]
         for name, ver in sorted(others.items()):
             if name == strategy_name:
                 continue

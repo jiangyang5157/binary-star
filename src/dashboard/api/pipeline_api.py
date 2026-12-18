@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 router = APIRouter(prefix="/api", tags=["Dashboard"])
 
+# LEGACY 默认（旧 UI/脚本仍可能传 strategies=；新调用应传 strategy= 单值；P2c/P2d 后前端已切单值）
 DEFAULT_STRATEGIES = "vp_trend,vp_range"
 
 

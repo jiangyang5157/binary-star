@@ -1,0 +1,45 @@
+# 平台冻结记录（2026-12-18）
+
+**状态：FROZEN。** 无 pending action；单策略架构、A′ 配置/overrides、LLM raw trace、prompt 归属与清理均已落地。生产数据根 `backtest/` 未动；默认 profile 仍 legacy `15m_1h`；v2 profiles 仅研究 shadow；实盘未开启；无自动任务/定时任务在跑。
+
+## 冻结时的架构阶段
+
+- **配置/overrides（A′，P0–P1c）**：`config/instruments.yaml` = symbol 注册表 + 品种/执行/exit 基线；`config/strategies/<name>/overrides/<SYM>.yaml` = 唯一 per-strategy×symbol override（`strategy/execution/exit_policy/read/外部域`；可选 `default.yaml`）；旧 `config/symbols/` 与旧 `strategies/*/symbols/` 已删除（读取 fallback 仅兼容）；`apply/evolution` 只写统一 override 文件；`strategy_hash` 含策略逻辑+策略参数+prompt+profile，不含 exit/execution override（由 audit/exit hash 捕获）。
+- **单策略 workflow（P2a–P2e、P3b、P3c）**：活跃入口全部单策略：CLI `--strategy`、`/api/run*`/`/api/backtest/plan` 的 `strategy`、`/api/core` job `single_strategy`、`/api/loop/start` 的 `strategy`、前端 radio 单选、live loop 单策略；多 enabled 未显式指定报错；单策略 decision 直接 action，不走跨策略仲裁；`DECISION_VERSION` **不 bump**（兼容 shape：`strategies` 单 entry + `strategy`/`mode:"single"` + 单 `actions`）。
+- **冻结只读的 legacy**：`src/pipeline/arbitrate.py`（旧多策略仲裁）、`scripts/build_mock.py`（旧多策略 mock）、`build_decision/run_one/run_many` 的 list API、旧多策略 artifacts；旧 patcher 模块已删除（`effective_exit_values` 归入 `symbol_config.py`）。
+- **LLM 可观测性（raw trace）**：read artifact 增 `llm{raw_text,reasoning_content,usage,finish_reason,attempts,prompt_text,temperature,response_format}` + `read.fallback/fallback_reason`；不改 `read_key/READ_VERSION`；空/解析失败/API 异常重试 1 次；fallback 不缓存；旧 reads 兼容（旧 2834 reads 无 raw，不回填；旧 fallback 访问时重试）。图片仅 `visual_hash`+`prompt_text` 文本，未存 PNG。
+- **Prompt 归属**：全局 `config/prompts/` 仅 `market_read.md`（read 合同，冻结不动）、`evolution_advice.md`（进化建议，已优化）；策略 prompt 在 `config/strategies/<name>/prompt.md`（`config.prompt` 可指向策略目录内文件；进 `strategy_hash`；`strategy_kind` rule|classifier|llm 已支持但未接决策流）；实验 prompt 在 `labs/prompts/`；per-symbol 仅预注册 variant，不做 free-text。
+- **验证状态**：全量 **371 tests pass**；`scripts/config_validate.py` 0 err/0 warn；1/4 单策略 baseline（0 LLM，329 ts）与 v2 read A/B（20 次调用）已归档。
+
+## 冻结前的证据结论（决定不再投入方向 LLM）
+
+- 方向无稳定 edge：read 审计、LLM-as-strategy/classifier 失败、v2 read A/B（N=20）方向准确率仍远低于 base（macro 22–44% vs base 55–62%；micro 12.5–37.5%）。
+- v2 富输入未带来方向提升；prompt 中位 28.8k chars / ~10.7k input tokens，成本高。
+- 单策略 baseline：vp_trend 49 单/28 closed，net −3.19R（gross +7.39 / fee +10.58）；vp_range 1 单 −1.26R；单策略本身不产生 edge；费用是最大漏损（fee/closed ≈ 0.38R）。
+- 方向 LLM 路线**不扩投入**；若继续，只做新假设的非方向（rv24/LS/OI → 波动/风险/regime）或 prompt 块级 ablation，并控制预算；满 6–8 周无新证据则归档方向 LLM。
+
+## Prompt 优化规则（本轮执行标准）
+
+1. 删除不改变行为、边界或输出的措辞；**不牺牲安全约束、异常路径或失败处理**。
+2. 祈使句 + 具体名词/动词 + 关键约束前置。
+3. 本轮落地：
+   - `evolution_advice.md`：重写为硬约束优先、可执行；修正旧“与其它策略按 RR 仲裁”与费用口径（当前 0.001/边）为单策略评估（不参与 read/decision key，安全）。
+   - `labs/prompts/*.md`：按同规则收紧；约束/枚举/数值门限全部保留。
+   - `market_read.md`：**冻结期不改**——prompt 文本进 `read_key`；任何改动都会使全部旧 reads/decisions 失效，需要 `READ_VERSION` bump + 重读 LLM 预算。优化稿放 `labs/prompts/market_read_v2_proposed.md`（未启用）；解冻后按版本迁移评估。
+
+## 本轮全局 code review 清理
+
+- 过期注释/路径文案修正到 A′ 布局：`symbol_config.py`、`strategies/base.py`、`stages/common.py`、`execution/exit_policy.py`、`execution/executor.py`、`stages/patch.py`、`scripts/validate_costs.py`、`pipeline/__init__.py`、`dashboard/api/pipeline_api.py`（标 LEGACY 默认）。
+- 旧多策略残留文案/逻辑：`evolution.py` 的 prompt/协议去掉无条件仲裁源码与“其它策略参与仲裁”表述（仅在 legacy `other_versions` 时附仲裁源码）；`decision.py` 单策略直接 action，不再调用 `arbitrate`；`arbitrate.py`/`build_mock.py` 标 LEGACY 冻结保留。
+- 无行为变更项与有行为变更项已区分；未删除旧 artifacts/legacy 读取 fallback（只读兼容）；未动 `config/prompts/market_read.md`。
+
+## 未决 / 可选（非 pending）
+
+- 全量单策略 baseline：`python3 scripts/single_strategy_baseline.py --every 1`（0 LLM，约 6 分钟；可选归档）。
+- 若解冻：先写新假设 + 预算；非方向（波动/风险/regime）或 prompt 块级 ablation；LLM/classifier 策略接入按测试/策略；`DECISION_VERSION`/旧多策略字段清理仅在旧 artifacts 退场时做。
+
+## 解冻清单
+
+1. 写明新假设、评估指标与 LLM 预算；确认不重复已否证方向路线。
+2. 变更 prompt/参数/版本时同步 bump 对应版本（`READ_VERSION` 等）；验证旧 artifacts 兼容或明确迁移。
+3. 跑全量 tests + `config_validate.py` + 相关 shadow；更新 `long-term-memory.md` 与架构记录；保持 `backtest/` 主根可回滚。

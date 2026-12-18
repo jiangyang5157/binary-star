@@ -3,7 +3,7 @@
 - 进场：LIMIT → place_otoco_order（entry + TP/SL 一体）；
         MARKET → place_market_order（成交后由 ExitPolicy 逐步挂保护单）。
 - 仓位管理（breakeven/trailing/partial TP）→ 交给 ExitPolicy + GuardianExitAdapter。
-- 配置：config/symbols/<SYMBOL>.yaml（精度/数量/滑点缓冲），不读旧 global/symbol config。
+- 配置：config/instruments.yaml（精度/数量/滑点缓冲）+ per-strategy overrides.execution（经 symbol_config 合并）。
 """
 from __future__ import annotations
 

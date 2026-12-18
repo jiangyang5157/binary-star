@@ -8,7 +8,9 @@ exit_policy:
     distance_r: 1.0         # SL 跟随 best_price 后撤 1R（永不放松）
   partial_tp:               # 可选；空列表 = 关闭
     - { at_r: 2.0, ratio: 0.5 }
-  # per-symbol 覆盖：config/symbols/<SYMBOL>.yaml（deep merge；trail 逐键合并）
+  # per-symbol 基线：config/instruments.yaml → symbols.<SYM>（execution/exit_policy）；
+  # strategy override：config/strategies/<name>/overrides/<SYM>.yaml 的 overrides.execution / overrides.exit_policy
+  # （deep merge；trail 逐键合并；legacy config/symbols 兼容）
 
 # 单边 taker 费率 0.1%（audit/回测/评估统一口径：fee 0.001/边 + symbol.sl_slippage_buffer）。
 taker_fee_rate: 0.001

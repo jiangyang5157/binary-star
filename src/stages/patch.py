@@ -164,7 +164,7 @@ def exit_policy_info(symbol: str, base_policy: ExitPolicyConfig, strategy: Optio
     base = instrument_base(symbol).get("exit_policy") or {}
     trail_base = base.get("trail") if isinstance(base.get("trail"), dict) else {}
     ov_txt = f"strategy override (config/strategies/{strategy}/overrides/{symbol}.yaml)" if strategy else "strategy override"
-    base_txt = f"symbol baseline (config/instruments.yaml / legacy config/symbols/{symbol}.yaml)"
+    base_txt = f"symbol baseline (config/instruments.yaml; legacy fallback config/symbols/{symbol}.yaml)"
     glob_txt = "global default (config/execution.yaml)"
 
     def _src(key: str, nested: Optional[str] = None) -> str:

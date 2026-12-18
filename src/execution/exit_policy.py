@@ -59,7 +59,7 @@ def audit_cost_params(symbol: Optional[str] = None,
     """审计/回测 v2 成本口径 → (taker_fee_rate_per_side, sl_slippage_buffer)。
 
     - taker fee：`execution.yaml → taker_fee_rate`（每边；唯一来源，不硬编码）；
-    - SL 滑点缓冲：`config/symbols/<SYM>.yaml → sl_slippage_buffer`（live executor 对 SL 成交价加 buffer；
+    - SL 滑点缓冲：`config/instruments.yaml → symbols.<SYM>.sl_slippage_buffer`（live executor 对 SL 成交价加 buffer；
       回测 v2 同样计入，含 gap 情形再差 buffer；无 symbol 时 buffer=0）；
     - 本系统为 Spot Margin（不做合约）→ 无 funding；借币利息暂不计。
     """
@@ -134,7 +134,7 @@ def load_exit_policy(path: str = "config/execution.yaml",
         base_ep = _norm_exit(instrument_base(symbol).get("exit_policy") or {})
         if base_ep:
             ep = _deep_merge(ep, base_ep)
-        # 兼容层：legacy config/symbols/<SYMBOL>.yaml（或旧 execution.yaml symbols 段）
+        # 兼容层：legacy config/symbols/<SYMBOL>.yaml（新布局基线见 instruments.yaml）
         from src.pipeline.symbol_config import load_symbol_config
         override = _norm_exit(load_symbol_config(symbol).get("exit_policy") or {})
         if not override:

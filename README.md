@@ -1,3 +1,5 @@
+> **状态：平台已冻结（2026-12-18）。** 见 [`docs/notes/platform-freeze.md`](docs/notes/platform-freeze.md)。单策略架构/A′ overrides/LLM raw trace/P3c 收尾已完成；旧多策略代码冻结只读；`DECISION_VERSION` 不变；默认 profile 仍 legacy `15m_1h`、主根 `backtest/` 未动；实盘/自动任务未启用。
+
 # BinaryStar
 
 Deterministic crypto trading engine. The LLM is a **market reader**, not a
