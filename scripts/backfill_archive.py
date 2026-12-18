@@ -318,8 +318,8 @@ def run_fresh_profile(cfg: dict, args) -> int:
 
     prof = _profile.active_profile(cfg)
     cache = Path(args.cache_dir)
-    if prof["legacy"]:
-        raise SystemExit("fresh 模式需要非 legacy profile（--profile）；legacy 请用 append 模式")
+    # fresh 模式（新根、空 history）允许 legacy 15m_1h：只做 archive 下载/写入，不改 Step1/2 契约；
+    # legacy 的 append-only 回填仍走 main() 的非 fresh 分支。
     grid_ms = int(round(prof["decision_interval_minutes"] * 60_000))
     micro_ms = int(round(prof["micro_minutes"] * 60_000))
     to = int(time.time() * 1000) - micro_ms
