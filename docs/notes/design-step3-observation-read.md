@@ -1,6 +1,6 @@
 # Step 3 — observation_read（LLM strategy-agnostic 方向/情景/风险 Read；非权威）
 
-> 状态：**FINALIZED / FROZEN（2026-12-19；v1.1 grounding/retry/prompt 修订，read_version=2）**；Step1/Step2 冻结不动；Step4 仅接口约定（未实现）。
+> 状态：**v1.2（2026-12-19；Step3 standalone 新根 120 reads 后的质量修复，read_version=3）**；v1.1（read_version=2）曾 frozen，但新根 standalone 评测发现方向/重试稳定性不达标 → 一次性修复；Step1/Step2 冻结不动；Step4 暂停。
 > 新语义 → 新名字/新 key/新 prompt/新 artifact：**`observation_read`**；**不复用旧 `read` / `READ_VERSION` / `read_key` / `market_read.md`**。旧 read 原样 legacy。
 
 ## 1. 责任与边界
@@ -113,3 +113,28 @@
 - `src/store/keys.py`（+`OBSERVATION_READ_VERSION`, `observation_read_key`）、`paths.py`（+`observation_read_dir`）、`artifacts.py`（+stage）
 - tests：`tests/unit/test_observation.py`（Step3 段）、`test_env_switch.py`（CLI flags）；`scripts/config_validate.py`（+observation_read）
 - samples：`samples/step3/…observation_read.json`；Step4 接口：`design-step4-interface-contract.md`。
+
+## 8. v1.2 repair（2026-12-19；基于新根 Step3 standalone 120 reads）
+
+- 新根 `data/`（15m_1h，BTC+XAUT，~180d；Step2 17,434 obs）上，预注册 120 reads（BTC60+XAUT60；6 时间层；seed 20261219；`step3-standalone-selection.json`）。
+- **v1.1（read_version=2）结果**（`step3-standalone-eval-v11.md` / `step3-standalone-semantic-audit-v11.md` / `step3-standalone-read-run-v11.json`）：
+  - 101/120 首次成功；retry 后 116/120；再重跑失败项恢复 15/19 → 最终 116/120；50/116 含重试；4 个持续失败；成功 read usage 3,845,592 tokens（含失败 attempts 未计）。
+  - grounding/schema：116/116 pass；语义人工抽查 24 条：无清晰高严重度假造；自动数字 flag 7 条多为百分比/单位口径（OI change pct、Williams %R）非明显错误。
+  - 方向：primary directional **42/101 = 41.6%**，同批 base always-long/majority ~51%；XAUT 15/48=31.2%；BTC 27/53=50.9%；range regime 4/17=23.5%；confidence 0.5–0.6 10/34=29.4%，0.6–0.7 32/66=48.5%。**明显不达标**。
+  - 稳性：首轮失败 19/120；43% retry；路径错误（`trend.ema.alignment`、`divergences.kind`、`oi_price_change_pct`、`volume.ratio_vs_ma`、`levels.at_price.center`）、key_levels price/source mismatch、evidence>21、invalid JSON。
+- **Gate 结论：FAIL**（方向 & 重试稳定性不达标）→ 进入**唯一修复轮 v1.2**。
+- **v1.2 变更（全部合并；不逐项补丁；schema 不变）**：
+  1. prompt 加入 **forward-looking bias**：bias 是对 horizon 的前瞻判断，不是趋势复述；考虑 extended/divergence/level room；不追已走完的 move；range/choppy 默认 neutral+horizon=none；`both` 需 micro/macro 对齐；扩展时 confidence cap 0.60，常规 0.50–0.65。
+  2. path-safety cheat-sheet：EMA paths（`trend.alignment` / `trend.ema.<n>.value` / `trend.crosses.<a>x<b>.bars_ago`）、divergences fields、valid key_levels source list、price 必须逐字 copy；无法验证则 omit。
+  3. brevity：evidence 4–8（never >10；schema 1–21）、key_levels 4–8（never >10；schema ≤21）、risks/caveats ≤5、summary 3–6 句 ≤1200 chars、scenario ≤42 words。
+  4. `OBSERVATION_READ_VERSION` 2→3（prompt/version 变 → 新 key；旧 v1.1 artifacts 保留在 /tmp/step3_v11_reads；不混用）；config retries 保持 1。
+- **验证**：同一预注册 120 ts 全部重读（v1.2）；再 eval/audit；若仍不达标 → 停止，不再烧 LLM；报告问题，Step4 继续暂停。
+- 增量复用：同 root/Step1-2/version 的后续新增 read 可复用旧 read；版本/prompt 变需重读。
+
+### v1.2 结果（同一 120 ts；2026-12-19）
+
+- 首轮 115/120（95.8%）→ 失败重试后 119/120（99.2%）；retry read 30/119=25.2%；attempts 149；recorded usage 3,486,457 tokens；1 持续失败（BTC 1796869800000 key_levels source index 不存在）。
+- grounding 119/119；semantic 24 条人工抽查无清晰高严重度假造；自动 flags 7 条为口径误报。
+- 方向 primary directional n=54：hit 23/54=42.6%，always-long 44.4%，majority 57.4%；XAUT 27.6%；range 28.6%；confidence 仅 0.5–0.6 桶（43.4%）、无高层级；neutral 65/119=54.6%。
+- **gate：稳定性/语义改善通过，方向/校准不通过/未证实 → Step3 v1.2 不作为方向 read；Step4 暂停；不再烧 LLM。**
+- 完整报告：`step1-3-final-report.md`；eval：`step3-standalone-eval-v12.md`；semantic audit：`step3-standalone-semantic-audit-v12.md`。

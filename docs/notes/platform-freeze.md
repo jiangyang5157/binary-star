@@ -90,3 +90,11 @@
 - Step4 接口契约：`strategy_decision`（未实现）：主输入 Step2 Observation + 按策略 `read_mode`（required/none/optional）的 Step3 Read；required 缺失→fail-closed 不出新单；none=0-LLM baseline/debug lane；optional 显式；OrderIntent/仓位/价格/SL/TP/pending 全由本地策略+确定性风控/执行 gate；新 key/artifact 不复用旧 decision。
 - 离线 eval 小样本（`scripts/eval_observation_read.py`，0 LLM；`docs/notes/step3-read-offline-eval.md`）：旧参考根副本 12 ts → 11 成功落盘/1 失败（2 attempts 不落）；artifacts 17 attempts（6 条重试），usage_total≈397k tokens（失败 attempts 未计，实际≈19 attempts）；成功读中 6 neutral、5 directional；primary both 4×macro bars 3/4（n=4）、micro 1/1（n=1）；n 太小，无 edge/准确率结论。
 - 已知/残留：单次 live read ~17.5k input + ~3k output、~13s；重试率偏高（6/11）；Step3 不必每 ts 跑；未来 compact projection 可选；grounding 只校验路径/价格，不能保证 summary 语义/事实正确（旧 sample 的 55x200 cross 仍作反例）；旧 read/decision/feature 仍 legacy reference，未来清理见 future-cleanup。
+
+## Step3 v1.2 repair & standalone gate（2026-12-19；after new-root standalone 120 reads）
+
+- v1.1 frozen（read_version=2）在 new-root `data/`（15m_1h, BTC+XAUT, ~180d; Step2 17,434 obs）的 120 预注册 reads 上：116/120 最终成功（first pass 101/120, retry 43.1%）；grounding 116/116；semantic audit 好；方向 primary 42/101=41.6% vs always-long 51.5%/majority 53.5%，XAUT 31.2% → **gate FAIL**。
+- 一次性修复 **v1.2**（`OBSERVATION_READ_VERSION` 2→3；prompt forward-looking bias / range-neutral / confidence cap / path safety / brevity；schema 不变；config retries=1；commit `c14f1711`），同一 120 ts 重读：first pass 115/120（95.8%），retry 后 119/120（99.2%），retry 25.2%，recorded usage 3,486,457；grounding 119/119；semantic audit 24 条无高严重度问题。
+- 方向 primary n=54：42.6% vs always-long 44.4%/majority 57.4%；XAUT 27.6%；confidence 仅 0.5–0.6（43.4%）；neutral 54.6% → **方向/校准不通过/未证实**。
+- **结论：v1.2 不是已证实的方向 read；只能作为事实型 scenario/risk 上下文（owner 决定是否接受）；不可作为 Step4 `required` 方向过滤器；Step4 继续暂停；LLM 已用完唯一修复轮，停止。**
+- 旧数据：`backtest/` 保留未删；新根 `data/`（Step1/2 QA 通过）；旧根在 owner 审阅后删除/归档。报告：`step1-3-final-report.md`；`step3-standalone-eval-v12.md`；`step3-standalone-semantic-audit-v12.md`。
