@@ -1,6 +1,6 @@
 # Step 4 — strategy_decision 设计草案（v0.1；未实现）
 
-> 2026-12-19。状态：**设计草案，等确认后开工实现**；Step1/Step2（`d21a9df9`）与 Step3 v1.1（`8c84b841`）冻结不动；接口边界见 `design-step4-interface-contract.md`。
+> 2026-12-19（v0.2：单策略 `vp_regime` + 两 branch）。状态：**设计草案，等确认后开工实现**；Step1/Step2（`d21a9df9`）与 Step3 v1.1（`8c84b841`）冻结不动；接口边界见 `design-step4-interface-contract.md`。
 > 本文件把 Step4 从“接口契约”落成可实现的设计：输入、schema、策略 v0、风控/退出、key/artifact、0-LLM baseline、read A/B。
 
 ## 1. 责任与边界
@@ -14,7 +14,7 @@
 
 ## 2. 命名 / 版本 / 配置 / 产物
 
-- 包：`src/pipeline/strategy_decision/`（`config.py`, `schema.py`, `strategies/vp_trend.py`, `strategies/vp_range.py`, `risk.py`, `builder.py`）；stage：`src/stages/strategy_decision.py`。
+- 包：`src/pipeline/strategy_decision/`（`config.py`, `schema.py`, `strategies/vp_regime.py`（trend/range 两 branch）, `risk.py`, `builder.py`）；stage：`src/stages/strategy_decision.py`。
 - 配置：`config/strategy_decision.yaml`（策略参数、`read_mode`、risk、cost gate、执行/退出模拟口径；可后续加 profile/symbol 覆盖；**不复用旧策略 config/base**）。
 - 版本：`STRATEGY_DECISION_VERSION = "1"`（新常量/新 key，不复用旧 `DECISION_VERSION`/`decision_key`）。
 - 产物：`<data_root>/<SYM>/strategy_decision/<UTC ts>_<key>.json`（`strategy_decision` 新 artifact stage；immutable）。
@@ -26,7 +26,7 @@
       risk_hash, cost_model_hash)
   ```
   `strategy_hash` = canonical(strategy params + STRATEGY_DECISION_VERSION + 规则实现版本)；`risk_hash` = canonical(risk/exit gate params)；`cost_model_hash` = canonical(taker_fee_rate, sl_slippage_buffer 等执行成本参数)；不含策略外状态（持仓/账户状态另有状态文件/simulation 驱动）；`read_mode`/`read_key` 进 key 保证 A/B 不混。
-- v0 **单策略 per decision**（一条 artifact 只对应一个 `strategy_id`；不做多策略仲裁；旧多策略 legacy 不复活）；`--strategy vp_trend|vp_range`；多策略 A/B 用不同运行/artifact。
+- v0 **单策略 per decision**（一条 artifact 只对应一个 `strategy_id`；不做多策略仲裁；旧多策略 legacy 不复活）；**v0 只有 `vp_regime`**（内部 trend/range branch）；`--strategy vp_regime`（或默认）；不并行跑两个策略。
 - `--read-mode` 不覆盖策略要求：策略配置里的 `read_mode` 是契约（`required` 时缺失 fail-closed）；可用实验 variant `read_mode` 配置/`--variant` 记录。v0 baseline 两策略均 `read_mode: none`；read-aware variant 另配 `required`。
 
 ## 3. 输出 schema：`strategy_decision/v1` + `OrderIntent`
@@ -37,7 +37,7 @@
   "key": "...", "stage": "strategy_decision", "schema": "strategy_decision/v1",
   "symbol": "BTCUSDT", "ts": 1796052600000,
   "observation_key": "...", "observation_ref": "observation/...",
-  "strategy_id": "vp_trend", "strategy_hash": "...", "strategy_version": "1",
+  "strategy_id": "vp_regime", "strategy_hash": "...", "strategy_version": "1", "branch": "trend|range|none",
   "read_mode": "none", "read_used": false, "observation_read_key": null,
   "regime_context": {"macro_trend": "down", "micro_alignment": "bearish_stack"},
   "decision": {
@@ -62,50 +62,62 @@
 - `degraded=true`（如 `read_mode=required` 但 read 不可用/无效）→ `action="hold"`、`degraded_reason="observation_read_unavailable"`；**不产生新 order**。已有持仓的退出/风控由执行层/exit 策略处理（Step4 v0 只做新入场 OrderIntent；退出/平仓策略另节）。
 - 严格校验：action/side/order 一致性；enter 时 `long: sl < entry < tp`、`short: tp < entry < sl`；`risk_pct >0`；数量/有限数值；`hold` 时无 order；`read_used` 与 `read_mode`/key 一致；额外字段拒绝（同 Step3 风格）。
 
-## 4. 策略 v0（两个假设；初始参数，未校准，仅作为 baseline 起点）
+## 4. 策略 v0：**一个 `vp_regime`**（trend + range 两个互斥 branch；v0.2 修订）
 
-> v0 只做 **VP + 趋势/区间过滤 + 结构触发**；**不做指标堆叠**（不加 RSI/MACD/StochRSI/CCI/cross 等条件）；EMA/ADX/regime flags 只作过滤，BOS/形态作触发，VP/levels 作位置/锚点。参数先给默认，后续只通过 A/B/ablation 调；不根据旧样本微调。
+> 2026-12-19 与 owner 对齐：Step4 当前主要目的是 **测试 Step3 + 调试 Step1→4 全 flow + 得到一个相对正确的 Step4 策略**；不是先做两个策略做多策略比较。因此 v0 **只做一个策略 `vp_regime`**（内部两个 regime branch），不做 `vp_trend`/`vp_range` 两个独立策略、不做多策略仲裁。
+> 两个 branch **互斥**（由 macro regime flags 选择）、共享同一份 risk/exit/cost gate；决策 artifact 记录 `branch: trend|range`，A/B 与 eval 可按 branch 拆看。**不合并规则为 OR 乱叠**：趋势走回撤逻辑、区间走 fade 逻辑，不会同时生效。
+> 参数是初始值（未校准），之后按 baseline/ablation 调；v0 不堆指标（EMA/ADX/regime flags 只作过滤，BOS/形态触发，VP/levels 锚点/目标）。
 
-### 4.1 `vp_trend`（趋势回撤；先实现这个）
+### 4.0 策略选择（先判断 branch）
+
+- `regime.flags.macro_trend_range == true` → **range branch**（`vp_regime` 的 range 分支）。
+- 否则 `regime.flags.macro_trending == true`（或 `macro.trend.adx.state` 非 weak 且 `macro_trend_up/down` 明确）→ **trend branch**。
+- 两者都不满足/矛盾/数据质量不满足 → `action=hold, reason_code=no_regime`。
+- 记录 `branch`，并记录 branch 判定用到的 Observation 路径；若 `macro_trend_range` 与 `macro_trending` 同时为 true（异常）→ 保守 hold（`regime_ambiguous`）。
+- 只使用 `timeframes.macro`/`regime.flags` 做 branch 选择；用 `micro` 做触发/锚点/ATR；两者都来自当前 Observation（无未来/无 read）。
+
+### 4.1 trend branch（原 vp_trend；趋势回撤，limit only）
 
 **方向/背景（必须同时满足）**
-- Long：`timeframes.macro.trend.alignment == "bullish_stack"`（或 `regime.flags.macro_trend_up`）；Short：反向。`regime.flags.macro_trending == true`；`macro.trend.adx.value >= min_macro_adx`（默认 `15`，初始值）。
-- 不用 LLM；不要求 macro structure 必须同向（它常滞后/混合；但若 `macro.trend.alignment` 与 macro structure bias 明确相反，可加 `macro_structure_conflict` hold 理由？v0 先记录，不硬过滤——设计待样本验证）。
+- Long：`timeframes.macro.trend.alignment == "bullish_stack"`（或 `regime.flags.macro_trend_up`）；Short：`"bearish_stack"`/`macro_trend_down`。
+- `regime.flags.macro_trending == true`；`macro.trend.adx.value >= min_macro_adx`（初始 `15`）。
+- 不要求 macro structure 必须同向（常滞后/混合）；记录 `macro_structure_bias` 供后续 ablation，不硬过滤。
 
 **位置（回撤，不追）**
-- Long：`levels.nearest_support` 存在，`0 <= dist_atr <= max_entry_distance_atr`（默认 `1.0`），且 `price > nearest_support.low`（未破位）；Short 对称用 `levels.nearest_resistance`（`price < resistance.high`）。
-- 若 `levels.nearest_support`/`resistance` 缺失 → hold（`no_level`）。
+- Long：`levels.nearest_support` 存在，`0 <= dist_atr <= max_entry_distance_atr`（初始 `1.0`），`price > nearest_support.low`（未破位）；Short 对称用 `levels.nearest_resistance`（`price < resistance.high`）。
+- 缺失/距离不符 → hold（`no_level`/`too_far`）。
 
 **触发（micro 结构确认）**
-- Long：micro 最近 `BOS/CHoCH` 为 bull 且 `age_bars <= trigger_max_age`（默认 `4`；取 `micro.trend.market_structure.events` 中最近的 bos/choch）**或** micro patterns 最近 `pattern_max_age`（`2`）内有 bullish reversal（`bullish_engulfing`/`hammer`/`morning_star`/`bullish_harami`/`tweezer`）；Short 对称（bearish）。
+- Long：micro 最近 `BOS/CHoCH` 为 bull 且 `age_bars <= trigger_max_age`（初始 `4`；取 `micro.trend.market_structure.events` 中最近 bos/choch）**或** micro patterns 最近 `pattern_max_age`（`2`）内有 bullish reversal（`bullish_engulfing`/`hammer`/`morning_star`/`bullish_harami`/`tweezer`）；Short 对称（bearish）。
 - 没有 trigger → hold（`no_trigger`）。
 
 **入场/止损/目标**
-- Entry：v0 **limit only**，Long = `nearest_support.center`，Short = `nearest_resistance.center`（不追 market；`allow_market` 留待 v0.2 ablation）。
-- `atr = timeframes.micro.volatility.atr.value`；`buffer = structural_buffer_atr * atr`（默认 `1.0`）；Long SL = `entry - buffer`；Short SL = `entry + buffer`。
-- TP：Long = 从 `levels.resistance`（`center > entry`）按距离最近的 band center；Short = `levels.support`（`center < entry`）按距离最近；若 `target_source: micro` 可用 micro VP POC/VAH/VAL 替代；v0 默认用 **levels 的对侧 band**（避免用 LLM/远端 macro 目标太远）；没有目标 → hold。
-- 校验：`risk = |entry - sl|`；`risk/atr >= min_sl_atr`（`0.5`）；`|entry-price|/atr <= max_entry_distance_atr`（`1.0`）；`reward_risk >= min_rr`（`1.2`）；**cost gate**：`fee_rt = 2*taker_fee_rate`（从 `config/execution.yaml`，当前 0.001/边）；`net_reward = |tp-entry| - fee_rt*entry`；`net_risk = |entry-sl| + sl_slippage_buffer`（`sl_slippage_buffer` 为 `config/instruments.yaml` 的**绝对价格单位**：BTC 10 / XAUT 1.0；见 §5）；`reward_risk_net = net_reward/net_risk >= min_rr_net`（默认 `1.2`）；不满足 → hold（`rr_too_low`/`cost`）。
-- 返回 OrderIntent（含 `risk_pct` 来自风险配置；`pending_timeout_min` 来自配置/ profile execution.pending_timeout_minutes）。
+- Entry：**limit only**，Long = `nearest_support.center`，Short = `nearest_resistance.center`（不追 market；`allow_market` 留待 v0.2+ ablation）。
+- `atr = timeframes.micro.volatility.atr.value`；`buffer = structural_buffer_atr * atr`（初始 `1.0`）；Long SL = `entry - buffer`；Short SL = `entry + buffer`。
+- TP：Long = `levels.resistance` 中 `center > entry` 的最近 band center；Short = `levels.support` 中 `center < entry` 的最近；无目标 → hold；`target_source` 默认 levels 对侧 band（POC/VAH/VAL 可作 ablation）。
+- 校验：`risk=|entry-sl|`；`risk/atr >= min_sl_atr`（`0.5`）；`|entry-price|/atr <= max_entry_distance_atr`（`1.0`）；`reward_risk >= min_rr`（`1.2`）；**cost gate**：`fee_rt = 2*taker_fee_rate`（`execution.yaml` 0.001/边）；`net_reward = |tp-entry| - fee_rt*entry`；`net_risk = |entry-sl| + sl_slippage_buffer`（`instruments.yaml` 绝对价格：BTC 10/XAUT 1.0）；`reward_risk_net = net_reward/net_risk >= min_rr_net`（`1.2`）；不满足 → hold（`rr_too_low`/`cost_gate`）。
+- `risk_pct` 来自 risk 配置（初始 `0.5%`）；`pending_timeout_min` 来自 profile / 配置；`qty` 由 execution/backtest 按 risk_pct 计算（v0 artifact 不写 qty）。
 
-### 4.2 `vp_range`（价值区边界回归；后实现）
+### 4.2 range branch（原 vp_range；价值区边界回归，limit only）
 
-- 背景：`regime.flags.macro_trend_range == true`（或 `macro.trend.adx.value < 20` 且 `macro_trending=false`）；macro VP `val/vah` 有效且 `val < price < vah`；VA 宽度 ≥ `min_va_atr * micro_atr`（默认 `2.0`）。
-- 位置：Long 靠近 macro VAL（`price - val <= edge_zone_atr*micro_atr`，默认 `0.5`）；Short 靠近 macro VAH。
-- 触发：micro 最近 `pattern_max_age`（`2`）有 rejection：Long `hammer`/`bullish_engulfing`/`morning_star` 或 lower-wick ≥ `rejection_wick_ratio`（`0.4`）；Short 对称（shooting_star/bearish_engulfing/evening_star 或 upper-wick）。
-- 入场：Long limit = `macro.vp.val`，Short = `macro.vp.vah`；SL = entry ∓ `structural_buffer_atr * micro_atr`（默认 `0.75`）；TP = `macro.vp.poc`（或对侧 VP 边；默认 POC，目标更近；需 ≥ min RR）；`reward_risk_net`/cost gate 同 §4.1；`max_entry_distance_atr` 默认 `1.5`。
-- 范围破坏保护：最近 `quality_lookback_bars`（`32`）micro bars 的 high/low 不能超过 macro VAH/VAL ± `quality_tolerance_atr`（`0.25`）→ 否则 hold（`va_broken_recently`）。无数据 → hold。
-- 仅 limit；不做 chase / 反手；v0 不依赖 read（`read_mode=none`）。
+- 背景：`regime.flags.macro_trend_range == true`；macro VP `val`/`vah` 有效且 `val < price < vah`；VA 宽度 ≥ `min_va_atr * micro_atr`（初始 `2.0`）。
+- 位置：Long 靠近 macro VAL（`price - val <= edge_zone_atr * micro_atr`，初始 `0.5`）；Short 靠近 macro VAH（`vah - price <= edge_zone_atr * micro_atr`）。
+- 触发：micro 最近 `pattern_max_age`（`2`）有 rejection：Long `hammer`/`bullish_engulfing`/`morning_star`，Short `shooting_star`/`bearish_engulfing`/`evening_star`。
+- 入场：Long limit = `macro.vp.val`，Short = `macro.vp.vah`；SL = entry ∓ `structural_buffer_atr * micro_atr`（初始 `0.75`）；TP = `macro.vp.poc`（默认；需 ≥ min RR）；`max_entry_distance_atr` 初始 `1.5`；cost/RR gate 同 §4.1（使用相同 fee、slippage、min_rr/min_rr_net）。
+- 范围破坏保护：最近 `quality_lookback_bars`（`32`）micro bars 的 high/low 不能超过 macro VAH/VAL ± `quality_tolerance_atr`（`0.25`）；否则 hold（`va_broken_recently`）。无数据 → hold。
+- 仅 limit；不做 chase / 反手；v0 不依赖 read（`read_mode=none` baseline）。
 
 ### 4.3 `read_mode=required` 的消费策略（A/B 用；先定义后实现）
 
 - **只作过滤器/否决，不参与数值**：候选 OrderIntent 已由本地规则生成；仅当 read **有效且通过 grounding**：
-  - 方向一致：Long 要求 `bias == "bullish"`（或 `bias=="neutral"` 且 `confidence` 低于阈值？默认不允许 neutral 放行；见下）；Short 要求 `bearish`；
-  - `confidence >= min_read_confidence`（默认 `0.55`）；
+  - 方向一致：Long 要求 `bias == "bullish"`；Short 要求 `bias == "bearish"`（neutral 不放行）；
+  - `confidence >= min_read_confidence`（初始 `0.55`）；
   - `timeframe_alignment != "conflicting"`；
-  - `horizon` 不要求必须 `both`（可配置 `require_horizon: micro|macro|both`）——建议 baseline 只要求方向一致+confidence+alignment；
-  - read 缺失/无效/`bias` 不符/低 confidence/conflicting → **不出新 order**（`action=hold`, `degraded`/`reason_codes`，不静默忽略 read）。
-- **read 不修改 entry/sl/tp/size**；`read_used=true`，`observation_read_key` 进 key；A/B 同策略/同参数：`read_mode=none` vs `required`。
-- `read_mode=optional` 仅实验用（缺失记录 `read_used=false`），默认不启用；v0 不实现 optional 也许更简单（schema 可留）。**待确认**。
+  - horizon 不硬限制（可配置；A/B 可加 `horizon=both` 实验）。
+  - read 缺失/无效/不符/低 confidence/conflicting → **不出新 order**（`action=hold` + `degraded`/`degraded_reason="observation_read_unavailable"` 或 `read_gate` 原因；不静默忽略 read）。
+- **read 不修改 entry/SL/TP/size**；`read_used=true`、`observation_read_key` 进 key；A/B 同策略/同参数（同 `vp_regime`、branch 不变）：`read_mode=none` vs `required`；按 `branch` 拆看结果。
+- `read_mode=optional` v0 不做（schema 可留字段）。
+- branch 由 Observation 正常选择；read 只过滤已生成的订单，不改变 branch 选择（避免 read 影响 regime 归类；除非将来单独实验）。
 
 ## 5. 风控 / 退出 / 成本 / 回测口径
 
@@ -125,7 +137,7 @@
 | 增量 | 内容 | 验收 |
 |---|---|---|
 | **4.0 设计（本文件）** | 确认下行 open decisions；不碰 Step1–3 | 设计确认 |
-| 4.1 核心 | `strategy_decision` 包/config/schema/risk/key/artifact/CLI；`vp_trend` 先；`vp_range` 后；`read_mode=none` baseline；tests（fake/纯本地） | 0 LLM；schema/OrderIntent 校验；hold 原因；cost gate；单测；旧 Step3 artifact 可读；config_validate 增加 Step4 校验 |
+| 4.1 核心 | `strategy_decision` 包/config/schema/risk/key/artifact/CLI；**`vp_regime` 单一策略（trend + range 两 branch）**；`read_mode=none` baseline；tests（fake/纯本地） | 0 LLM；schema/OrderIntent 校验；branch 互斥/hold 原因；cost gate；单测；config_validate 增加 Step4 校验 |
 | 4.2 baseline eval | `scripts/eval_strategy_decision.py`（0 LLM）；旧根 `15m_1h` 跑 0-LLM baseline；报告 `docs/notes/step4-baseline-eval.md` | trade/net R/胜率/费用/回撤/hold 原因；不宣称 edge；可比、可复跑 |
 | 4.3 read A/B | `read_mode=required` + 过滤策略；生成 read（需 LLM 预算）；同策略 A/B | read 前后净 R/胜率/回撤/样本；read 成本；不显著/变差则 v0 保持 none |
 | 4.4 执行/live（可选，后续） | 接入现有 execution/loop；实际下单/退出 | 单独评审；不改 Step1–3 |
@@ -133,10 +145,12 @@
 ## 7. 需要你确认的 open decisions（我的默认建议）
 
 1. **命名**：`strategy_decision` 包/新 stage/新 key/新 config；单策略 per artifact（`--strategy`），不做多策略仲裁。
-2. **v0 顺序**：先 `vp_trend`，后 `vp_range`；基线都 `read_mode=none`；**limit-only**，market/chase 留待 v0.2。
-3. **策略初始参数**：按 §4 的默认（`min_macro_adx 15`、`max_entry_distance_atr 1.0`、`structural_buffer_atr 1.0`、`min_sl_atr 0.5`、`min_rr 1.2`、`min_rr_net 1.2`、`risk_pct 0.5%`、`pending_timeout_min` 取 profile）——都是先验起点，之后按 baseline/ablation 调。
+2. **v0 只做一个 `vp_regime`**（trend/range 两互斥 branch，branch 进 artifact；不做两个独立策略/不多策略仲裁）；`read_mode=none` baseline；**limit-only**，market/chase 留待后续。
+3. **策略初始参数**：按 §4 的默认（trend：`min_macro_adx 15`、`max_entry_distance_atr 1.0`、`structural_buffer_atr 1.0`、`min_sl_atr 0.5`、`min_rr 1.2`、`min_rr_net 1.2`；range：`edge_zone_atr 0.5`、`structural_buffer_atr 0.75`、`min_va_atr 2.0`、`max_entry_distance_atr 1.5`；共用 `risk_pct 0.5%`、`min_rr_net 1.2`、`pending_timeout_min` 取 profile）——都是先验起点，之后按 baseline/ablation 调。
 4. **read usage**：`required` 只作 filter/veto（bias 同向 + confidence ≥0.55 + alignment != conflicting；horizon 不硬限制）；不改 entry/sl/tp/size；缺失/低信心→hold/fail-closed；`optional` v0 不做。
 5. **退出/成本**：v0 固定 SL/TP（+limit pending timeout）；fee 用 `execution.yaml` 0.001/边，slippage buffer 用 `symbol_config` / 默认 0.25 ATR；同一 bar 同时触 SL/TP 按 SL 先（保守）；不做 trailing/partial。
 6. **数据/区间**：baseline 先旧根 `15m_1h` 全有效网格；之后 1h_4h/新根。新 `strategy_decision` 不改 Step1–3；执行层集成放最后。
+
+> 修订记录：v0.1 曾提议 `vp_trend`/`vp_range` 两个独立策略（便于归因）；v0.2 按 owner 的 Step4 目的（测 Step3 + 全 flow 调试）改为**单一 `vp_regime`**、branch 记录；旧 `vp_trend`/`vp_range` 仅作规则假设参考。
 
 > 以上接受后，下一步实现 4.1（`vp_trend` baseline），跑 4.2 0-LLM baseline；read A/B 等 baseline 出来再花 LLM 预算。
