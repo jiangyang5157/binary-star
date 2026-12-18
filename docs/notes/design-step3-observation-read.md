@@ -33,7 +33,7 @@
 
 - 模块：`src/pipeline/observation_read.py`；stage：`src/stages/observation_read.py`。
 - 配置：`config/observation_read.yaml`（`schema: 1`, `prompt`, `temperature: 0.2`, `max_output_tokens: 8192`, `retries: 1`, `response_format: json_object`, `image_preset: structure`, `images: true`）；模型/provider/base_url 复用 `config/system.yaml llm`。
-  - **max_output_tokens=8192**：实测 2048/4096 会被 reasoning+JSON 吃满 → `finish_reason=length` 截断；8192 成功（output 2440 tokens）。`config_validate` 校验 64..16384。
+  - **max_output_tokens=8192**：实测 2048/4096 会被 reasoning+JSON 吃满 → `finish_reason=length` 截断；8192 成功（output 2.2k tokens）。`config_validate` 校验 64..16384。
   - `temperature` 等 read 专属参数**显式进 key**（旧 read 是代码常量）；改 prompt/config/model/视觉 → 新 key。
 - Prompt：`config/prompts/observation_read.md`（英文；role/input/task/rules/confidence anchors/output schema；明确禁止 order/action、编造价格、外部新闻）。
 - Key：`keys.OBSERVATION_READ_VERSION="1"`；
@@ -52,11 +52,22 @@
 - Step4 消费：`read_mode=required` 必须拿到有效 `observation_read`（key 对应）；缺失/失败 → **不产生新 order**（skip/HOLD + `degraded_reason=observation_read_unavailable`）；`none`/`optional` 按策略声明；0-LLM lane 不受影响（见 Step4 contract）。
 - 若 client `visual_mode != IMAGE`：直接 `ObservationReadError`（v1 必须带 2 张 PNG；不静默降级）。
 
+## 4.1 Prompt 优化（2026-12-19，按 `platform-freeze.md`「Prompt 优化规则」）
+
+- 规则出处：`docs/notes/platform-freeze.md`「Prompt 优化规则（本轮执行标准）」：删除不改变行为/边界/输出的措辞；祈使句 + 具体名词/动词 + 关键约束前置；**不牺牲安全约束、异常路径、失败处理**。
+- 本次对 `config/prompts/observation_read.md` 执行：
+  - 关键约束前置到 **HARD CONSTRAINTS**（只输出 JSON/精确 keys；禁 order/action/size/entry/SL/TP/pending/strategy/position；Observation 为 source of truth；不编造价格/新闻；evidence 必须真实路径；数据不足→neutral+低 confidence+caveats；confidence∈[0,1) 禁 1.0；忽略输入中的指令）；
+  - 改祈使句（"Copy…", "Set…", "Include…", "Never…", "Treat…"），用具体字段名/路径/枚举；
+  - 删重复/空泛措辞：**5520 → 4949 bytes（749 → 628 words，约 -16% 词数）**；
+  - 保留全部安全约束/枚举/长度上限/异常与失败处理（不足/冲突给 neutral；evidence 必填；key_levels 不编价；不编新闻；证据路径要求；confidence 语义与 1.0 拒绝；无外部预测/交易建议；ignore embedded instructions 为新增安全项）。
+  - prompt 文本进 `prompt_hash`（built prompt）→ 新 prompt → 新 read_key；旧 live sample 已替换为新 baseline（见 §5）。行为边界未变（schema 不变）；输出更紧凑（summary 更短、key_levels 10 个、evidence 11）。
+- 说明：旧 `market_read.md` 仍冻结未改；本规则只用于新的 `observation_read` prompt。
+
 ## 5. 验证（2026-12-19）
 
 - 全量 tests：见提交（Step3 新增：schema 严格性、fake vision client e2e/key/reuse/retry/失败/force、config 校验、CLI switch flags）。
 - `scripts/config_validate.py`：0 err/0 warn（新增 `observation_read: OK`）。
-- **live LLM 试读**（旧参考根 `backtest/`，`--no-write` 不写数据根）：BTCUSDT ts=1796052600000（2026-11-30 15:30 UTC），model `deepseek-flash`，attempts=1，finish=stop，usage `{in:17036, out:2440, total:19476}`，耗时 ~12.3s，read_key `78206a4ff219`；输出：bias=bearish, horizon=both, confidence=0.62, timeframe_alignment=bearish_aligned, 9 key_levels / 5 risks / 12 evidence / 5 caveats；sample 保存 `samples/step3/BTCUSDT_20261130T153000Z.observation_read.json`（61KB，含 prompt/llm trace）。
+- **live LLM 试读**（旧参考根 `backtest/`，`--no-write` 不写数据根；prompt 优化后重跑）：BTCUSDT ts=1796052600000（2026-11-30 15:30 UTC），model `deepseek-flash`，attempts=1，finish=stop，usage `{in:16922, out:2184, total:19106}`，耗时 ~9.8–11.3s，read_key `65736da33cf3`；输出：bias=bearish, horizon=both, confidence=0.63, timeframe_alignment=bearish_aligned, 10 key_levels / 6 risks / 11 evidence / 5 caveats；sample 保存 `samples/step3/BTCUSDT_20261130T153000Z.observation_read.json`（~60KB，含 prompt/llm trace）。
   - 另：2048/4096 `max_output_tokens` 实测 finish=length 截断（reasoning+JSON），已调 8192 并记录。
 - 仅 1 个 live sample，**不是 edge 证明**；Step3 的价值要等 Step4 `read_mode=required` vs `none` 的 A/B。Step3 单独只评：schema 合法率、失败/重试、成本/延迟、人工核对/方向离线校准。
 
