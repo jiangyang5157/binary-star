@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 from src.pipeline import overrides  # noqa: E402
 from src.pipeline import profile as _profile  # noqa: E402
 from src.pipeline.observation.config import load_observation_config, validate_observation_config  # noqa: E402
+from src.pipeline.observation_read import load_read_config  # noqa: E402
 from src.pipeline.symbol_config import all_symbols, load_instruments  # noqa: E402
 
 
@@ -59,6 +60,11 @@ def main() -> int:
             print(f"observation: {pid} OK (schema={oc['schema']}, ema={oc['trend']['ema_periods']}, rsi={oc['momentum']['rsi_periods']})")
         except Exception as e:  # noqa: BLE001
             errors.append(f"observation[{pid}]: {e}")
+    try:
+        rc = load_read_config()
+        print(f"observation_read: OK (schema={rc['schema']}, temperature={rc['temperature']}, preset={rc['image_preset']}, images={rc['images']})")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"observation_read: {e}")
     for w in warnings:
         print("WARN", w)
     for e in errors:

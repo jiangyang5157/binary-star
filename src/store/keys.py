@@ -35,6 +35,7 @@ DISTILL_VERSION = "1"
 OBSERVATION_VERSION = "1"
 READ_VERSION = "1"
 RULE_READ_VERSION = "1"
+OBSERVATION_READ_VERSION = "1"
 DECISION_VERSION = "1"
 AUDIT_VERSION = "3"
 EVOLVE_VERSION = "1"
@@ -134,6 +135,14 @@ def observation_key(symbol: str, ts: int, klines_hash: str, derived_hash: str,
     """Observation 内容寻址 key：symbol/ts/window hashes/额外 derived/config+profile 版本。"""
     return H("observation", str(symbol).upper(), int(ts), klines_hash, derived_hash,
              extra_derived_hash or "", observation_version_str or observation_version())
+
+
+def observation_read_key(observation_key_str: str, model: str, prompt_hash_str: str,
+                         read_config_hash: str, image_preset: str, visual_hash_str: Optional[str] = None,
+                         read_version: str = OBSERVATION_READ_VERSION) -> str:
+    """Step3 observation_read key（新公式；不复用旧 read_key）：observation_key + model/prompt/config/image/visual/version。"""
+    return H("observation_read", observation_key_str, model, prompt_hash_str, read_config_hash,
+             image_preset, visual_hash_str or visual_hash(), read_version)
 
 
 def rule_read_key(feature_key_str: str, profile_hash_str: str = "",

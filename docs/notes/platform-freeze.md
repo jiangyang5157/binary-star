@@ -77,3 +77,13 @@
 - 验证：全量 tests（见 review 记录/提交）、`config_validate.py` 0 err/0 warn、`profile validate` 四 profile OK、observation/snapshot smoke、data_inventory、1h_4h e2e。
 - 未来清理：**`future-cleanup.md`**（旧 flow/chart/distill/read、旧根/artifacts/shadows、env/CLI 兼容 shim、旧脚本/labs、samples 等；含触发条件与不要删清单）。
 - 冻结规则：不改 Step1 raw 契约 / Step2 Observation v1 schema·key·config 默认值·snapshot/presets；需要改 → 显式解冻 + bump 版本；重拉新 raw/Step3 只读消费/legacy 清理不视为解冻 Step1/2（清理按 future-cleanup 单独评审）。
+
+## Step 3 observation_read FINALIZED（2026-12-19）
+
+- **状态：Step3 `observation_read`（LLM，strategy-agnostic 非权威方向/情景/风险 Read）FINALIZED / FROZEN；Step4 仅接口契约（未实现）；Step1/Step2 冻结不变。** 详见 `design-step3-observation-read.md`、`design-step4-interface-contract.md`。
+- 新名字/新 key/新 prompt/新 artifact：`observation_read`（不复用旧 `read`/`READ_VERSION`/`read_key`/`market_read.md`）；新增 `config/observation_read.yaml`、`config/prompts/observation_read.md`、`src/pipeline/observation_read.py`、`src/stages/observation_read.py`、`observation_read_dir`/artifact stage、`keys.OBSERVATION_READ_VERSION`/`observation_read_key`（additive；旧 key 未动）。
+- 输入 = Step2 Observation JSON（source of truth；prompt 去掉 `created_at` 等易变元数据）+ 两周期 `structure` overlay PNG（runtime 临时；不落盘）+ symbol/ts/profile；**不读策略/仓位**。输出严格 schema：bias/horizon/confidence 0–1 (1.0 拒绝)/scenario/summary/timeframe_alignment/key_levels(≤10)/risks/evidence(1..12)/caveats；**无 action/order/qty/SL/TP/pending**；额外字段拒绝；失败重试后 `ObservationReadError` 不缓存/不落 artifact；`--dry-run/--no-write/--force`。
+- config：temperature 0.2、max_output_tokens 8192（2048/4096 实测 finish=length 截断）、retries 1、image_preset structure、images true；key 含 observation_key/model/prompt/config/image preset/visual/version。
+- 验证：408 tests（Step3 新增 schema/e2e/key/retry/config/CLI flags）；config_validate 0/0（新增 observation_read OK）；live 试读 BTC 2026-11-30 15:30 UTC：deepseek-flash, attempts 1, stop, in 17036/out 2440 tokens, ~12.3s, bias bearish / horizon both / confidence .62 / bearish_aligned；sample `samples/step3/`；`--no-write` 未写旧根。
+- Step4 接口契约：`strategy_decision`（未实现）：主输入 Step2 Observation + 按策略 `read_mode`（required/none/optional）的 Step3 Read；required 缺失→fail-closed 不出新单；none=0-LLM baseline/debug lane；optional 显式；OrderIntent/仓位/价格/SL/TP/pending 全由本地策略+确定性风控/执行 gate；新 key/artifact 不复用旧 decision。
+- 已知/残留：单次 live read ~17k prompt tokens/~12s 成本偏高（Step3 不必每 ts 跑；未来 compact projection 可选优化）；仅 1 个 live sample，不是 edge 证明（价值待 Step4 A/B）；evidence 路径未强制校验；旧 read/decision/feature 仍 legacy reference，未来清理见 future-cleanup。

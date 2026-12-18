@@ -461,3 +461,133 @@ def test_non_default_profile_1h_4h_observation_and_chart(tmp_path, monkeypatch):
     assert any("_4h_" in n and "_structure.png" in n for n in names)
     assert all(Path(p).is_file() and Path(p).stat().st_size > 5000 for p in sn["png"].values())
     assert not (tmp_path / SYM / "observation").exists()
+
+
+# ── Step 3 observation_read tests ────────────────────────────────
+class _FakeReadClient:
+    """Fake vision LLM client for observation_read tests."""
+
+    def __init__(self, texts):
+        self.texts = list(texts); self.calls = 0; self.begins = 0
+        self.visual_parts = None; self.last_kwargs = {}; self.last_contents = None; self.model = None
+
+    @property
+    def visual_mode(self):
+        from src.infrastructure.ai_client import VisualMode
+        return VisualMode.IMAGE
+
+    def begin_session(self, system_instruction=None, visual_parts=None, model=None):
+        self.begins += 1; self.visual_parts = visual_parts or []; self.model = model
+
+    def end_session(self):
+        pass
+
+    def generate_content(self, model=None, contents=None, **kwargs):
+        from src.infrastructure.ai_client import AIResponse
+        self.calls += 1; self.last_kwargs = dict(kwargs); self.last_contents = contents; self.model = model
+        text = self.texts[min(self.calls - 1, len(self.texts) - 1)]
+        return AIResponse(text=text, usage=None, finish_reason="stop")
+
+
+def _valid_read(**over):
+    base = {
+        "bias": "bearish", "horizon": "both", "confidence": 0.62,
+        "scenario": "trend pullback near support",
+        "summary": "Macro trend is down and micro structure is LH_LL; price sits above a prior-day support band with weak momentum.",
+        "timeframe_alignment": "bearish_aligned",
+        "key_levels": [{"label": "nearest support", "price": 59000.0, "role": "support", "source": "levels.nearest_support.center"}],
+        "risks": ["ATR expansion could invalidate the pullback"],
+        "evidence": [{"observation_path": "timeframes.macro.trend.alignment", "note": "macro alignment is bearish"}],
+        "caveats": ["old reference root lacks taker/top LS and liquidations"],
+    }
+    base.update(over)
+    return base
+
+
+def test_observation_read_schema_strictness():
+    """Step3 read schema：字段/枚举/confidence 0–1/evidence 必填；额外 action/order 字段直接拒绝。"""
+    from src.pipeline.observation_read import validate_read_payload
+    good = _valid_read()
+    assert validate_read_payload(good) is good
+    bads = [
+        {**good, "action": "sell"}, {**good, "order": {"side": "short"}},
+        {**good, "confidence": 1.0}, {**good, "confidence": -0.01}, {**good, "confidence": True},
+        {**good, "bias": "long"}, {**good, "horizon": "1h"}, {**good, "timeframe_alignment": "aligned"},
+        {**good, "evidence": []}, {**good, "evidence": [{"observation_path": "x"}]},
+        {**good, "key_levels": [{"label": "x", "price": 1.0, "role": "support"}]},
+        {**good, "key_levels": [{"label": "x", "price": "59000", "role": "support", "source": "x"}]},
+        {**good, "risks": "not-a-list"},
+        {k: v for k, v in good.items() if k != "caveats"},
+    ]
+    for bad in bads:
+        with pytest.raises(ValueError):
+            validate_read_payload(bad)
+
+
+def test_observation_read_fake_client_artifact_key_and_reuse(tmp_path):
+    """Step3 e2e（fake vision client）：输入=Observation+2 PNG；key 完整；artifact 落盘；复用/失败/配置变更。"""
+    from src.pipeline.observation_read import SCHEMA, ObservationReadError, load_read_config, validate_read_payload
+    from src.stages import observation_read as or_stage
+    cfg = _root(tmp_path)
+    _add_peer(tmp_path)
+    rc = load_read_config()
+    client = _FakeReadClient([json.dumps(_valid_read())])
+    rec = or_stage.build_observation_read(SYM, TS, cfg, rc, client=client, write=True)
+    assert rec is not None and rec["schema"] == SCHEMA and rec["stage"] == "observation_read"
+    assert rec["read"]["bias"] == "bearish" and rec["read"]["confidence"] == 0.62
+    assert validate_read_payload(rec["read"]) is rec["read"]
+    assert rec["observation_key"] and rec["observation_ref"].startswith("observation/")
+    assert rec["observation_persisted"] is False        # 内存构建，不替 Step2 落盘
+    assert not (tmp_path / SYM / "observation").exists()
+    # 输入确实是 2 张 PNG（macro/micro）+ Observation JSON prompt；不是旧 feature
+    assert client.calls == 1 and client.begins == 1 and len(client.visual_parts) == 2
+    assert [v.label.split()[0] for v in client.visual_parts] == ["macro", "micro"]
+    assert client.last_kwargs["response_json"] is True and client.last_kwargs["temperature"] == rc["temperature"]
+    assert client.last_kwargs["max_output_tokens"] == rc["max_output_tokens"]
+    prompt = rec["llm"]["prompt_text"]
+    assert rec["observation_key"] in prompt and "<<OBSERVATION_JSON>>" not in prompt
+    assert '"created_at"' not in prompt          # 易变元数据不进 prompt/key
+    assert "market_read" not in prompt and "FeaturePack" not in prompt
+    assert "bias" in prompt and "action" in prompt  # rules mention forbidden action
+    # artifact 在 observation_read/（新目录；不是旧 read/）
+    p = artifacts.artifact_path("observation_read", SYM, TS, rec["key"], cfg)
+    assert p.is_file() and (tmp_path / SYM / "observation_read").is_dir() and not (tmp_path / SYM / "read").exists()
+    assert artifacts.load_artifact("observation_read", SYM, TS, rec["key"], cfg)["read"] == rec["read"]
+    # 复用：第二次不调 LLM
+    client2 = _FakeReadClient([json.dumps(_valid_read(bias="bullish"))])
+    rec2 = or_stage.build_observation_read(SYM, TS, cfg, rc, client=client2, write=True)
+    assert rec2["key"] == rec["key"] and rec2["read"]["bias"] == "bearish" and client2.calls == 0
+    # 配置变更（temperature）→ 新 key → 重新调用
+    rc2 = dict(rc); rc2["temperature"] = 0.4
+    client3 = _FakeReadClient([json.dumps(_valid_read())])
+    rec3 = or_stage.build_observation_read(SYM, TS, cfg, rc2, client=client3, write=True)
+    assert rec3["key"] != rec["key"] and client3.calls == 1
+    # 失败（schema 不合法）：retries=1 → 2 次尝试后抛错，不为该 ts 写失败 artifact
+    ts_bad = TS - M15
+    bad_client = _FakeReadClient([json.dumps(_valid_read(action="sell")), json.dumps(_valid_read(action="sell"))])
+    n_before = len(list((tmp_path / SYM / "observation_read").glob("*.json")))
+    with pytest.raises(ObservationReadError):
+        or_stage.build_observation_read(SYM, ts_bad, cfg, rc, client=bad_client, write=True, force=True)
+    assert bad_client.calls == 2
+    assert len(list((tmp_path / SYM / "observation_read").glob("*.json"))) == n_before
+    # 重试后成功：attempts=2
+    ts_retry = TS - 2 * M15
+    retry_client = _FakeReadClient(["not json", json.dumps(_valid_read(bias="neutral", confidence=0.5))])
+    rec4 = or_stage.build_observation_read(SYM, ts_retry, cfg, rc, client=retry_client, write=True)
+    assert rec4["read"]["bias"] == "neutral" and rec4["llm"]["attempts"] == 2 and retry_client.calls == 2
+    # dry-run / run stats：已有两条 valid → reused；新 ts 只 would_call；不改 artifact
+    st = or_stage.run(SYM, [TS, TS - M15, TS - 3 * M15, TS - 30 * M15], cfg, rc, client=None, write=False, dry_run=True, log=False)
+    assert st["reused"] == 1 and st["would_call"] == 2 and st["failed"] == 0 and st["skipped"] == 1
+
+
+def test_observation_read_config_validation():
+    """Step3 read config：temperature/images/preset/response_format/retries/prompt 合法性校验。"""
+    from src.pipeline.observation_read import load_read_config, validate_read_config
+    rc = load_read_config()
+    assert rc["schema"] == 1 and rc["images"] is True and rc["image_preset"] == "structure"
+    for field, val in [("temperature", 2.0), ("images", False), ("image_preset", "bad"),
+                       ("response_format", "text"), ("retries", 9), ("prompt", "nope.md"),
+                       ("schema", 2), ("max_output_tokens", 10)]:
+        bad = dict(rc); bad[field] = val
+        with pytest.raises(ValueError):
+            validate_read_config(bad)

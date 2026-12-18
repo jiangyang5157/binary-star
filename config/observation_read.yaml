@@ -1,0 +1,12 @@
+# Step 3 — observation_read（LLM，strategy-agnostic 的方向/情景/风险 Read；非权威、不产 order）。
+# 输入 = Step2 Observation JSON（source of truth）+ 两周期 overlay PNG（runtime 生成，不落盘）。
+# 输出 = 严格 schema 的 observation_read artifact（独立于旧 read/READ_VERSION/read_key；新语义新名字）。
+# 模型/provider/base_url/api_timeout 复用 config/system.yaml 的 llm 段；本文件只放 read 专属参数。
+schema: 1
+prompt: config/prompts/observation_read.md
+temperature: 0.2              # 进 read key（与旧 read 的代码常量不同：参数显式版本化）
+max_output_tokens: 8192       # 含 reasoning tokens（实测 2048/4096 会 finish=length 截断；8192 留余量）
+retries: 1                    # 失败/空响应/JSON或schema不合法 → 重试次数（总尝试 = retries+1）；失败不缓存
+response_format: json_object
+image_preset: structure       # overlay preset（固定 structure；strategy-agnostic 的可比输入）
+images: true                  # v1 必须带 macro/micro 两张图（client 非 vision → 报错，不静默降级）

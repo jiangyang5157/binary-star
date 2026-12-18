@@ -7,7 +7,8 @@
 
 - Step2 文本 digest：`observation_digest`/`_tf_digest`/`build_raw_from_window`、`snapshot.md`、`--source`/`--json` CLI、`source=raw` 文本全景入口（2026-12-19 删除）。
 - 本 review 清理：未用 imports/locals、`_apply_cli_env`、`_walk`、`allv`、`_derive` 等死代码；`DERIVED_KINDS` 统一来源；obs_chart 脱离 legacy chart；`samples/*.snapshot.md` 已删除。
-- 旧 `feature`/`read`/`decision`/`distill`/legacy chart：**现在不删**（legacy reference/测试/Step3 未定）。
+- 旧 `feature`/`read`/`decision`/`distill`/legacy chart：**现在不删**（legacy reference/测试）。
+- Step3 已新增 `observation_read`（独立于旧 `read`）；旧 `read`/`READ_VERSION`/`read_key`/`market_read.md` 为 legacy，Step4 新 `strategy_decision` 只消费 Observation+`observation_read`；旧 read/decision 的清理随 legacy flow 退役（见 B），不影响 Step3/Step4 冻结契约。
 
 ## B. Legacy 旧 flow（触发：Step3 上线并替代旧 `feature/read/decision`，旧 artifacts 确认退役）
 

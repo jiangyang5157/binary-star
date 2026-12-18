@@ -58,6 +58,11 @@ def observation_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "observation"
 
 
+def observation_read_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
+    """Step 3 observation_read 产物目录（LLM read；独立旧 read）。"""
+    return symbol_dir(symbol, cfg) / "observation_read"
+
+
 def read_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "read"
 

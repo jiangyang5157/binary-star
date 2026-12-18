@@ -1,4 +1,4 @@
-# samples/ — 可读样例（Step1 / Step2 / Snapshot charts）
+# samples/ — 可读样例（Step1 / Step2 / Snapshot charts / Step3 observation_read）
 
 > 这里是**样例输出**，不是数据根；数据根仍是 `backtest/`（旧参考数据，finalize 后重拉新根）。样例由当前代码只读生成。
 > 时间基准：`ts=1796052600000` = **2026-11-30 15:30 UTC**（observation `as_of` = 15:45 UTC，最后一根已收盘 15m bar）；样例 tag `20261130T153000Z`。
@@ -61,7 +61,9 @@ DATA_ROOT=backtest python3 scripts/snapshot.py BTC --ts 1796052600000 --png --pr
 ## 文档
 
 - Step2 设计/字段/选择性启发式配置：`docs/notes/design-step2-observation.md`
-- Snapshot（文本 + overlay presets）：`docs/notes/snapshot-generator.md`
+- Snapshot（overlay presets；无文本 digest）：`docs/notes/snapshot-generator.md`
+- Step3 observation_read：`docs/notes/design-step3-observation-read.md`
+- Step4 接口契约（仅接口，未实现）：`docs/notes/design-step4-interface-contract.md`
 - 数据清单：`docs/notes/data-inventory.md`
 - 一次性校准：`docs/notes/step2-calibration.md`
 - Step1 数据契约：`docs/notes/data-v1.md`

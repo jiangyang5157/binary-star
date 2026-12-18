@@ -1,0 +1,77 @@
+# Step 3 — observation_read（LLM strategy-agnostic 方向/情景/风险 Read；非权威）
+
+> 状态：**FINALIZED / FROZEN（2026-12-19）**；Step1/Step2 冻结不动；Step4 仅接口约定（未实现）。
+> 新语义 → 新名字/新 key/新 prompt/新 artifact：**`observation_read`**；**不复用旧 `read` / `READ_VERSION` / `read_key` / `market_read.md`**。旧 read 原样 legacy。
+
+## 1. 责任与边界
+
+- **只做**：读 Step2 Observation（JSON 精确事实 + 两周期 overlay PNG），输出一份结构化、**strategy-agnostic**、**非权威**的 read：方向倾向 `bias`、时间尺度 `horizon`、`confidence`（0–1）、情景/摘要、跨周期对齐、关键位、风险、证据、caveats。
+- **不做**：不知道/不读取策略、仓位、账户、风险预算；**不输出任何 order/action/size/entry/SL/TP/pending/leverage/盈亏比**；不调用交易所；不决定 `hold`/`enter`。额外字段被严格校验直接拒绝（防 action/order 混入）。
+- **非权威**：Step4 的 `read_mode=required` 策略把它当硬依赖（缺失则 fail-closed 不出新 order）；`none` 策略/0-LLM lane 不依赖它；`optional` 策略显式声明才用；可忽略/否决。详见 [design-step4-interface-contract.md](design-step4-interface-contract.md)。
+- **输入**：`Step2 Observation JSON`（source of truth；prompt 中**去掉 `created_at` 等易变元数据**，保证同内容 → 同 prompt/key）+ **macro/micro 两张 PNG**（`obs_chart`，`structure` preset，runtime 临时目录生成，**不落盘**）+ symbol/ts/profile 元信息。不给策略/仓位；不读旧 feature/distill/legacy read。
+- **输出**：严格 JSON object（无 markdown/额外字段），10 个顶层字段（见 §2）。
+
+## 2. 输出 schema（`observation_read/v1`）
+
+| 字段 | 类型/约束 | 说明 |
+|---|---|---|
+| `bias` | `bullish|bearish|neutral` | 方向倾向（不是 action） |
+| `horizon` | `micro|macro|both|none` | 方向适用的时间尺度 |
+| `confidence` | 数值 [0,1)，0–1；**1.0 拒绝** | 对 `bias` 在 `horizon` 上成立的置信度；0.50=无信息/接近随机；0.55–0.65 弱—中；0.65–0.80 多重独立证据一致；>0.80 需例外级证据。`bias=neutral` 时为“无明确方向”的置信度。**不是盈利概率/仓位比例**；Step4 仓位由本地风控决定。以后按分桶置信度 vs 实际命中率做校准，不预设有 edge。 |
+| `scenario` | string ≤200 | 短语，如 `trend pullback near support` / `range edge rejection` |
+| `summary` | string 2–4 句 | 基于输入的事实摘要（英文） |
+| `timeframe_alignment` | `bullish_aligned|bearish_aligned|mixed|conflicting|unclear` | 微宏观对齐 |
+| `key_levels` | list ≤10，条目恰为 `{label, price>0, role, source}`；role=`support|resistance|trigger_up|trigger_down|invalidation|other` | 价格必须抄自 Observation（levels/VP/Fib/round/prior-day）；`source` 写 observation 路径；**不是 order 价/SL/TP**（Step4 仍从 Observation 取精确值） |
+| `risks` | list[str] ≤10 | 风险/数据质量/冲突；不编造外部新闻 |
+| `evidence` | list 1..12，条目恰为 `{observation_path, note}` | 必填；引用 JSON 路径 + 事实 note |
+| `caveats` | list[str] ≤8 | 数据不足/冲突/缺失 derived 等；保守时 `bias=neutral` + 低 confidence |
+
+- 校验：`validate_read_payload` 严格检查缺失/额外字段、枚举、类型、长度、有限数值、`confidence ∈ [0,1)`、`evidence ≥1`；**任何 `action/order/qty/entry/sl/tp/pending` 额外字段直接拒绝**。
+- JSON 解析允许剥离 markdown fence；失败重试；最终失败抛 `ObservationReadError`，**不落 artifact、不缓存**（fail-closed for required strategies）。
+
+## 3. 输入/产物/key/版本（新名字）
+
+- 模块：`src/pipeline/observation_read.py`；stage：`src/stages/observation_read.py`。
+- 配置：`config/observation_read.yaml`（`schema: 1`, `prompt`, `temperature: 0.2`, `max_output_tokens: 8192`, `retries: 1`, `response_format: json_object`, `image_preset: structure`, `images: true`）；模型/provider/base_url 复用 `config/system.yaml llm`。
+  - **max_output_tokens=8192**：实测 2048/4096 会被 reasoning+JSON 吃满 → `finish_reason=length` 截断；8192 成功（output 2440 tokens）。`config_validate` 校验 64..16384。
+  - `temperature` 等 read 专属参数**显式进 key**（旧 read 是代码常量）；改 prompt/config/model/视觉 → 新 key。
+- Prompt：`config/prompts/observation_read.md`（英文；role/input/task/rules/confidence anchors/output schema；明确禁止 order/action、编造价格、外部新闻）。
+- Key：`keys.OBSERVATION_READ_VERSION="1"`；
+  `observation_read_key = H("observation_read", observation_key, model, prompt_hash, read_config_hash, image_preset, visual_hash, read_version)`；**不含策略**（strategy-agnostic）。
+- 产物：`<data_root>/<SYM>/observation_read/<UTC ts>_<key>.json`（`paths.observation_read_dir` / `artifacts` 新增 stage；旧 read/decision 不动）；`immutable`（`--force` 同一 key 会先删旧再重建，用于重试同一输入；`--force` 用于改变随机输出）。
+  - payload：`key, stage="observation_read", schema="observation_read/v1", symbol, ts, observation_key, observation_ref, observation_persisted, read_version, model, prompt_hash, read_config_hash, visual_hash, image_preset, images, profile, profile_hash, read{...}, llm{raw_text, reasoning_content, usage, finish_reason, attempts, prompt_text, prompt_chars, temperature, max_output_tokens, response_format, images, image_preset, elapsed_ms}, elapsed_ms, created_at`。
+  - 不存 PNG bytes；图可由 Observation + raw + preset/visual 重建；`images` 只记 labels（`macro 1h`, `micro 15m`）。
+- 复用：`existing_observation_read` 校验 key/schema/read_version/prompt_hash/config_hash/read payload；同输入复用不调 LLM；损坏/旧缓存不视为有效。`run` 批处理顺序调用（逐 ts；无并发；dry-run 不调 LLM）。
+- CLI：`python3 -m src.stages.observation_read BTC --ts 1796052600000 [--dry-run] [--force] [--no-write] [--from/--to/--all/--step] [--timeframe/--data-root]`；默认 observation 缺失时**内存构建、不写 Step2**；`--no-write` 调 LLM 但不写 read artifact（调试/试读）；失败点不中断批处理，`failed` 计数，CLI 有失败退出码 1。
+- 旧 `read`/`read_key`/`READ_VERSION`/`market_read.md`/`feature` 完全未改；旧 read 仍 reference/legacy。**新增** `observation_read` 到 `keys/paths/artifacts`（additive）。
+
+## 4. 错误 / 重试 / fail-closed
+
+- 重试 `retries` 次（默认 1 → 总 2 attempts）；触发：API 异常、空响应、invalid JSON、schema 校验不合法。
+- 最终失败：`ObservationReadError`；stage 记 `failed`/log；**不写 artifact、不缓存失败**；下次可重调。
+- Step4 消费：`read_mode=required` 必须拿到有效 `observation_read`（key 对应）；缺失/失败 → **不产生新 order**（skip/HOLD + `degraded_reason=observation_read_unavailable`）；`none`/`optional` 按策略声明；0-LLM lane 不受影响（见 Step4 contract）。
+- 若 client `visual_mode != IMAGE`：直接 `ObservationReadError`（v1 必须带 2 张 PNG；不静默降级）。
+
+## 5. 验证（2026-12-19）
+
+- 全量 tests：见提交（Step3 新增：schema 严格性、fake vision client e2e/key/reuse/retry/失败/force、config 校验、CLI switch flags）。
+- `scripts/config_validate.py`：0 err/0 warn（新增 `observation_read: OK`）。
+- **live LLM 试读**（旧参考根 `backtest/`，`--no-write` 不写数据根）：BTCUSDT ts=1796052600000（2026-11-30 15:30 UTC），model `deepseek-flash`，attempts=1，finish=stop，usage `{in:17036, out:2440, total:19476}`，耗时 ~12.3s，read_key `78206a4ff219`；输出：bias=bearish, horizon=both, confidence=0.62, timeframe_alignment=bearish_aligned, 9 key_levels / 5 risks / 12 evidence / 5 caveats；sample 保存 `samples/step3/BTCUSDT_20261130T153000Z.observation_read.json`（61KB，含 prompt/llm trace）。
+  - 另：2048/4096 `max_output_tokens` 实测 finish=length 截断（reasoning+JSON），已调 8192 并记录。
+- 仅 1 个 live sample，**不是 edge 证明**；Step3 的价值要等 Step4 `read_mode=required` vs `none` 的 A/B。Step3 单独只评：schema 合法率、失败/重试、成本/延迟、人工核对/方向离线校准。
+
+## 6. 成本/残留（非阻塞，记录）
+
+- 单次 live read：prompt ~17k tokens（Observation JSON ~? + prompt + 2 图）、out 2.4k、~12s；**成本/延迟偏高** → Step3 不必每个 ts 都跑（可按候选/策略触发）；未来可做 **compact observation projection**（保留 source of truth 键/路径）或 prompt 压缩，作为 v2/优化，不改 v1 冻结契约；本次未做。
+- evidence / key_levels.source 是 LLM 输出的**待人工/Step4 核对引用**，未强制校验路径存在（避免过度重试）；Step4 必须用 Observation 精确值，不信任 LLM 数字。
+- 启发式/方向是否有用待 Step4 A/B；不把单样本当证据。
+- 7 个未知：`observation_read` 当前每 task 调一次、无并发/缓存跨 run；可后续批处理；不改 Step1/2。
+
+## 7. 文件地图
+
+- `config/observation_read.yaml`、`config/prompts/observation_read.md`
+- `src/pipeline/observation_read.py`（config/prompt/schema/key/LLM/retry）
+- `src/stages/observation_read.py`（确保 Observation/临时 PNG/artifact/CLI/run）
+- `src/store/keys.py`（+`OBSERVATION_READ_VERSION`, `observation_read_key`）、`paths.py`（+`observation_read_dir`）、`artifacts.py`（+stage）
+- tests：`tests/unit/test_observation.py`（Step3 段）、`test_env_switch.py`（CLI flags）；`scripts/config_validate.py`（+observation_read）
+- samples：`samples/step3/…observation_read.json`；Step4 接口：`design-step4-interface-contract.md`。
