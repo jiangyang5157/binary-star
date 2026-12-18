@@ -65,17 +65,37 @@ def simulate_arm(sym: str, decisions: List[dict], cfg: dict, dec_cfg: dict, spli
         decs = decisions
     sim = _simulate_symbol(sym, decs, cfg, dec_cfg)
     st = _stats(sim["trades"])
-    # branch stats (trades by decision branch)
+    closed = int(st.get("n", 0)); open_end = int(sim["open_end"]); filled = closed + open_end
+    enter = int(sim["enter_signals"]); busy = int(sim["skipped_busy"]); timeout = int(sim["pending_timeout"])
+    active = max(0, enter - busy)   # orders actually evaluated for fill (not skipped while busy)
+    fills_wait = [t.get("fill_wait_bars") for t in sim["trades"] if t.get("fill_wait_bars") is not None]
+    # branch stats (orders/fills + P&L by decision branch)
     bstats = {}
-    for b in sorted({str(t.get("branch") or "none") for t in sim["trades"]}):
+    branch_keys = set(sim["branch_enter"]) | set(sim["branch_timeout"]) | set(sim["branch_busy"]) | {str(t.get("branch") or "none") for t in sim["trades"]}
+    for b in sorted(branch_keys):
         bs = [t for t in sim["trades"] if str(t.get("branch") or "none") == b]
         bst = _stats(bs)
+        b_enter = int(sim["branch_enter"].get(b, 0)); b_busy = int(sim["branch_busy"].get(b, 0))
+        b_timeout = int(sim["branch_timeout"].get(b, 0)); b_open = int(sim["branch_open_end"].get(b, 0))
+        b_active = max(0, b_enter - b_busy); b_filled = int(bst.get("n", 0)) + b_open
         bstats[b] = {"n": bst.get("n", 0), "win_rate": bst.get("win_rate"), "net_r": bst.get("net_r"),
-                     "gross_r": bst.get("gross_r"), "fee": bst.get("fee"), "avg_r": bst.get("avg_r")}
-    st.update({"decisions": len(decs), "enter_signals": sim["enter_signals"],
-               "pending_timeout": sim["pending_timeout"], "open_end": sim["open_end"],
-               "busy": sim["skipped_busy"], "hold_reasons": dict(sim["hold_reasons"].most_common(10)),
+                     "gross_r": bst.get("gross_r"), "fee": bst.get("fee"), "avg_r": bst.get("avg_r"),
+                     "payoff_ratio": bst.get("payoff_ratio"), "profit_factor": bst.get("profit_factor"),
+                     "enter_signals": b_enter, "busy": b_busy, "timeout": b_timeout,
+                     "filled": b_filled, "fill_rate": (b_filled / b_active if b_active else None),
+                     "timeout_rate": (b_timeout / b_active if b_active else None),
+                     "signal_fill_rate": (b_filled / b_enter if b_enter else None)}
+    st.update({"decisions": len(decs), "enter_signals": enter,
+               "pending_timeout": timeout, "open_end": open_end,
+               "busy": busy, "orders_active": active, "filled": filled,
+               "fill_rate": (filled / active if active else None),
+               "timeout_rate": (timeout / active if active else None),
+               "signal_fill_rate": (filled / enter if enter else None),
+               "busy_rate": (busy / enter if enter else None),
+               "avg_fill_wait_bars": (sum(fills_wait) / len(fills_wait) if fills_wait else None),
+               "hold_reasons": dict(sim["hold_reasons"].most_common(10)),
                "branch_enter": dict(sim["branch_enter"]), "branch_counts": dict(sim["branch_counts"]),
+               "branch_timeout": dict(sim["branch_timeout"]), "branch_busy": dict(sim["branch_busy"]),
                "branches": bstats})
     return {"stats": st, "trades": sim["trades"]}
 
@@ -151,12 +171,21 @@ def main(argv=None) -> int:
                 st = results[v["id"]]["symbols"][sym][sp]["stats"]
                 fmt = lambda x, f=".2f": "—" if x is None else format(x, f)
                 L.append(f"| {v['id']} | {sp} | {sym} | {st.get('n',0)} | {fmt_pct(st.get('win_rate'))} | {st.get('net_r',0):.3f} | {st.get('avg_r',0):.3f} | {st.get('gross_r',0):.3f} | {st.get('fee',0):.3f} | {fmt(st.get('fee_r_per_trade'))} | {fmt(st.get('avg_win_r'))} | {fmt(st.get('avg_loss_r'))} | {fmt(st.get('payoff_ratio'))} | {fmt(st.get('profit_factor'))} | {fmt(st.get('worst_trade_r'))} | {st.get('max_consec_losses',0)} | {st.get('max_dd_r',0):.2f} | {st.get('tp_n',0)}/{st.get('sl_n',0)} |")
-        L += ["", "### Branch（full）", "", "| variant | symbol | branch | closed | win | net R | gross R | fee R | avg R |", "|---|---|---|---:|---:|---:|---:|---:|---:|"]
+        L += ["", "### 订单/入场质量（fillability；**与 P&L 独立评价**）", "",
+              "> 订单能入场也是质量：`enter` 信号 → `busy`（仓位已占用跳过）→ `active=enter-busy`（真正参与入场判定）→ `filled`（成交=closed+open_end）→ `fill_rate=filled/active`；`timeout` 未成交；`signal_fill_rate=filled/enter`（含 busy 稀释）。**未成交不是亏损，但没有验证机会**；limit 低 fill 的策略/分支不能因少数成交就下结论。", "",
+              "| variant | split | symbol | enter | busy | active | filled | closed | open_end | timeout | **fill rate** | timeout rate | signal fill rate | avg fill wait bars |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        for sym in symbols:
+            for sp in ("dev", "val", "full"):
+                st = results[v["id"]]["symbols"][sym][sp]["stats"]
+                fmt = lambda x, f=".2f": "—" if x is None else format(x, f)
+                L.append(f"| {v['id']} | {sp} | {sym} | {st.get('enter_signals',0)} | {st.get('busy',0)} | {st.get('orders_active',0)} | {st.get('filled',0)} | {st.get('n',0)} | {st.get('open_end',0)} | {st.get('pending_timeout',0)} | **{fmt_pct(st.get('fill_rate'))}** | {fmt_pct(st.get('timeout_rate'))} | {fmt_pct(st.get('signal_fill_rate'))} | {fmt(st.get('avg_fill_wait_bars'))} |")
+        L += ["", "### Branch（full；含订单/入场）", "", "| variant | symbol | branch | enter | busy | timeout | filled | fill rate | closed | win | net R | gross R | fee R | payoff | PF |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for sym in symbols:
             for b in sorted(results[v["id"]]["symbols"][sym]["full"]["stats"].get("branches", {}).keys()):
                 bs = results[v["id"]]["symbols"][sym]["full"]["stats"].get("branches", {}).get(b, {})
-                if not bs.get("n"): continue
-                L.append(f"| {v['id']} | {sym} | {b} | {bs.get('n',0)} | {fmt_pct(bs.get('win_rate'))} | {bs.get('net_r',0):.3f} | {bs.get('gross_r',0):.3f} | {bs.get('fee',0):.3f} | {bs.get('avg_r',0):.3f} |")
+                if not bs.get("n") and not bs.get("enter_signals"): continue
+                fmt = lambda x, f=".2f": "—" if x is None else format(x, f)
+                L.append(f"| {v['id']} | {sym} | {b} | {bs.get('enter_signals',0)} | {bs.get('busy',0)} | {bs.get('timeout',0)} | {bs.get('filled',0)} | {fmt_pct(bs.get('fill_rate'))} | {bs.get('n',0)} | {fmt_pct(bs.get('win_rate'))} | {fmt(bs.get('net_r'),'.3f')} | {fmt(bs.get('gross_r'),'.3f')} | {fmt(bs.get('fee'),'.3f')} | {fmt(bs.get('payoff_ratio'))} | {fmt(bs.get('profit_factor'))} |")
         L += ["", "hold reasons（full, top): " + str({sym: results[v['id']]['symbols'][sym]['full']['stats']['hold_reasons'] for sym in symbols}), ""]
     md = "\n".join(L) + "\n"
     Path(args.out).write_text(md, encoding="utf-8")

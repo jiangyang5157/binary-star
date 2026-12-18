@@ -42,6 +42,7 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
     pending_timeout = 0; open_end = 0; skipped_busy = 0
     enter_signals = 0
     branch_enter: Counter = Counter()
+    branch_timeout: Counter = Counter(); branch_busy: Counter = Counter(); branch_open_end: Counter = Counter()
     busy_until_idx = -1
     for d in decisions:
         branch = str(d.get("branch") or "none")
@@ -58,7 +59,7 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
         if start is None:
             continue
         if start <= busy_until_idx:
-            skipped_busy += 1
+            skipped_busy += 1; branch_busy[branch] += 1
             continue
         oi = d["decision"]["order_intent"]
         side = d["decision"]["side"]; entry_ref = float(oi["entry"]); sl = float(oi["stop_loss"]); tp = float(oi["take_profit"])
@@ -70,7 +71,7 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
                 fill_i = start + 1
                 entry = float(bars[fill_i]["open"])
             else:
-                pending_timeout += 1
+                pending_timeout += 1; branch_timeout[branch] += 1
                 busy_until_idx = len(bars) - 1
                 continue
         else:
@@ -86,7 +87,7 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
                 if side == "short" and float(b["high"]) >= entry:
                     fill_i = j; break
             if fill_i is None:
-                pending_timeout += 1
+                pending_timeout += 1; branch_timeout[branch] += 1
                 busy_until_idx = max(busy_until_idx, max([j for j in range(start + 1, len(bars)) if int(bars[j]["open_time"]) <= deadline] or [start]))
                 continue
         risk_unit = abs(entry - sl) + slip
@@ -102,7 +103,7 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
                 if hit_sl: exit_price = sl + slip; exit_reason = "sl"; closed_i = j; break
                 if hit_tp: exit_price = tp; exit_reason = "tp"; closed_i = j; break
         if exit_price is None:
-            open_end += 1
+            open_end += 1; branch_open_end[branch] += 1
             busy_until_idx = len(bars) - 1
             continue
         busy_until_idx = closed_i
@@ -113,10 +114,12 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
         trades.append({"ts": ts, "branch": branch, "side": side, "order_type": order_type,
                        "entry": entry, "exit": exit_price,
                        "exit_reason": exit_reason, "gross": gross, "fee": fee, "net": net,
-                       "r": r, "risk_unit": risk_unit, "bars_held": closed_i - fill_i + 1})
+                       "r": r, "risk_unit": risk_unit, "bars_held": closed_i - fill_i + 1,
+                       "fill_wait_bars": fill_i - start})
     return {"trades": trades, "hold_reasons": hold_reasons, "branch_counts": branch_counts,
             "pending_timeout": pending_timeout, "open_end": open_end, "skipped_busy": skipped_busy,
-            "enter_signals": enter_signals, "branch_enter": branch_enter}
+            "enter_signals": enter_signals, "branch_enter": branch_enter,
+            "branch_timeout": branch_timeout, "branch_busy": branch_busy, "branch_open_end": branch_open_end}
 
 
 def _stats(trades: List[dict]) -> dict:

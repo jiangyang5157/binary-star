@@ -26,6 +26,7 @@
 - “不错”的最低门槛（探索性，不是终审）：fee 后 net/gross 不显著为负、交易数 ≥ 约 50 total（每 symbol 尽量 ≥20–30）、两个 symbol 不互相矛盾、回撤可控、参数不敏感；否则写“本数据未找到 edge”。
 - 每次运行写 research log（variant id / resolved config hash / split / metrics）；最终 best 才固化生产配置。
 - **指标（owner 反馈后修订）**：win rate 仅是诊断；主指标 **net R / avg R（expectancy）/ payoff / PF / maxDD / worst trade / 连续亏损 / 尾部**；胜率低但 payoff 高的组可能更优（E[R] 公式）；目标画像「小输、绝不大输、接受小赢、偶尔大赢」。
+- **订单/入场质量（fillability）独立评估**：enter→busy→active→filled→closed；fill_rate=filled/active；timeout_rate；signal_fill_rate=filled/enter；avg fill wait；按 branch 也报。未成交不算亏损但没有验证机会；低 fill/低样本不能凭少数 closed 下结论；低 fill 需调 order 方式/entry offset/timeout（market vs limit）。
 
 ## 阶段
 

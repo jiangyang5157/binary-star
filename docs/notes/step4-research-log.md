@@ -89,3 +89,23 @@
   - `ema_adx22_target3r`: BTC win 23.1% / gross −3.72 / net −23.85 / PF 0.49（低胜率高 payoff 1.63 但 gross 不成立）；XAUT −24.43；`ema_adx22_atr2p0_target3r`: BTC −11.84 / XAUT −26.89；`ema_atr2p0_target3r`: BTC −55.87 / XAUT −62.05。
   - 结论：**EMA 也在两轮后停止**；最好 `ema_adx22_atr2p0` 两 symbol gross 均正，但 net 均负（XAUT 明显）；BTC val n=14 net 微正（+0.24，PF 1.02）样本太小；未达到“net 正、两 symbol 成立、样本够”的候选。低胜率 3R 没有自动更优——net/expectancy 才说了算。
 - 下一步：`squeeze_breakout`（volatility/Donchian，无 VP；同 split/cost/risk/fixed SL/TP）；然后汇总本轮 best/failed 与报告。0 LLM。
+
+## 订单/入场质量（fillability；owner 2026-12-19 反馈后新增，独立于 P&L）
+
+**原则**：order 出来能入场也是 order 质量；未成交不算亏损，但**没有上桌/验证机会**。报告必须分开看 `enter → busy → active → filled → closed`；不能用少量 closed 的胜率直接下结论，也不能把 timeout 当亏损混入 net R。
+
+新增指标（`scripts/eval_strategy_decision.py` / `scripts/step4_research.py`）：
+- `enter` = enter 信号数；`busy` = 因已有 pending/open 被跳过的信号；`active = enter − busy`（真正参与入场判定）；`filled = closed + open_end`；`fill_rate = filled/active`；`timeout`、`timeout_rate = timeout/active`；`signal_fill_rate = filled/enter`（含 busy 稀释）；`avg fill wait bars`（成交等待）；按 branch 也输出。
+- 报告新增「订单/入场质量」表 + branch 表含 enter/busy/timeout/filled/fill rate；JSON 保留全部字段。
+
+**新根 vp_regime baseline 的实际数字（full）**：
+
+| symbol | enter | busy | active | filled | fill rate | timeout | signal fill rate | avg wait bars |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| BTC | 296 | 85 | 211 | 141 | **66.8%** | 70 | 47.6% | 2.73 |
+| XAUT | 220 | 71 | 149 | 110 | **73.8%** | 39 | 50.0% | 2.29 |
+
+- Branch：range BTC enter 10 / busy 3 / timeout 1 / filled 6 / fill 85.7%；XAUT enter 14 / busy 5 / timeout 1 / filled 8 / fill 88.9%；trend BTC enter 286 / fill 66.2%；XAUT 206 / fill 72.9%。
+- **range 的“单数少”主要是信号生成少（BTC 10 enter、XAUT 14 enter / 8717 decisions），不是 fill 失败**（其 fill rate 反而高）；strict range regime + edge + rejection + RR/cost gate 使样本饥饿；6/8 closed 的 0% 胜率不能下结论。trend 有 1/3 active 单 timeout（limit 未触价），signal fill ~48–50%；busy skip ~29–32% of enters。
+- EMA（market next-open）：active 单 fill **100%**（timeout 0，avg wait 1 bar）；但 busy skip 大（如 baseline BTC enter 236 / busy 113 / active 123 → signal fill 52.1%；best ADX22+ATR2.0 BTC enter 60 / busy 24 / active 36 → signal fill 60%）。所以 market 解决 fill，但仍有信号被 busy 跳过；不能只看 closed。
+- **后续策略/订单设计**：评价必须同时看 P&L（net R/expectancy/payoff/PF/tail/DD）与 fillability（filled/closed 数、fill rate、timeout、busy）；低 fill 策略先改 order 方式/entry offset/timeout（对比 market/limit），或在报告中标注“样本不足”。当前不改变已停止策略结论；squeeze 将同表报告。
