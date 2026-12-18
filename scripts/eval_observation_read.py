@@ -133,8 +133,14 @@ def main(argv=None) -> int:
             base_time = ts + micro_ms
             horizon = str(rd.get("horizon") or "none")
             bias = str(rd.get("bias") or "neutral")
+            fl = (obs.get("regime") or {}).get("flags") or {}
+            if fl.get("macro_trend_up"): regime = "trend_up"
+            elif fl.get("macro_trend_down"): regime = "trend_down"
+            elif fl.get("macro_trend_range"): regime = "range"
+            else: regime = "other"
             row = {"symbol": sym, "ts": ts, "bias": bias, "horizon": horizon,
-                   "confidence": float(rd.get("confidence") or 0.5), "alignment": rd.get("timeframe_alignment")}
+                   "confidence": float(rd.get("confidence") or 0.5), "alignment": rd.get("timeframe_alignment"),
+                   "macro_regime": regime, "macro_trending": bool(fl.get("macro_trending"))}
             # primary/secondary: 按 read 的 horizon 选单位
             unit = "micro" if horizon == "micro" else ("macro" if horizon in ("macro", "both") else None)
             if unit:
@@ -194,6 +200,16 @@ def main(argv=None) -> int:
     L += ["", "## 3. 置信度分桶（primary；directional only）", "", "| confidence bucket | n | hits | hit rate |", "|---|---:|---:|---:|"]
     for k, v in bt.items():
         L.append("| " + k + " | " + str(v["n"]) + " | " + str(v["hits"]) + " | " + ("—" if v["hit_rate"] is None else f"{v['hit_rate']:.1%}") + " |")
+    # per-symbol & per-regime breakdown (primary, directional only)
+    for dim, title in (("symbol", "per-symbol"), ("macro_regime", "per-macro-regime")):
+        L += ["", f"### {title}（primary；directional only）", "", "| " + dim + " | n directional | hits | hit rate | always-long | majority |", "|---|---:|---:|---:|---:|---:|"]
+        vals = sorted({r.get(dim) for r in prim})
+        for v in vals:
+            rs = [r for r in prim if r.get(dim) == v]
+            hits = sum(1 for r in rs if (r["bias"] == "bullish" and r["primary_ret"] > 0) or (r["bias"] == "bearish" and r["primary_ret"] < 0))
+            up = sum(1 for r in rs if r["primary_ret"] > 0)
+            n = len(rs)
+            L.append(f"| {v} | {n} | {hits} | " + (f"{hits/n:.1%} | {up/n:.1%} | {max(up,n-up)/n:.1%} |" if n else "— | — | — |"))
     L += ["", "## 4. 限制（必须读）", "",
           "- n 很小（尤其分桶后），只做趋势观察；不能据此宣称准确率/edge；",
           "- 方向命中 ≠ 交易收益（费用/滑点/入场/止损/仓位未计入）；最终价值看 Step4 `read_mode=required` vs `none` A/B；",
