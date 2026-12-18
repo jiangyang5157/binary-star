@@ -112,7 +112,8 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
         net = gross - fee
         r = net / risk_unit
         trades.append({"ts": ts, "branch": branch, "side": side, "order_type": order_type,
-                       "entry": entry, "exit": exit_price,
+                       "entry": entry, "exit": exit_price, "sl": sl, "tp": tp,
+                       "fill_ts": int(bars[fill_i]["open_time"]), "exit_ts": int(bars[closed_i]["open_time"]),
                        "exit_reason": exit_reason, "gross": gross, "fee": fee, "net": net,
                        "r": r, "risk_unit": risk_unit, "bars_held": closed_i - fill_i + 1,
                        "fill_wait_bars": fill_i - start})

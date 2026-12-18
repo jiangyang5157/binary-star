@@ -7,6 +7,7 @@ from src.pipeline.observation_read import validate_read_grounding, validate_read
 from src.pipeline.strategy_decision.config import cost_model
 from src.pipeline.strategy_decision.vp_regime import evaluate_vp_regime
 from src.pipeline.strategy_decision.ema_trend import evaluate_ema_trend
+from src.pipeline.strategy_decision.squeeze_breakout import evaluate_squeeze_breakout
 from src.store import artifacts, keys
 
 STAGE = "strategy_decision"
@@ -62,6 +63,8 @@ def decide(observation: dict, dec_cfg: dict, cost: dict, pending_timeout_min: in
         eff = evaluate_vp_regime(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
     elif sid == "ema_trend":
         eff = evaluate_ema_trend(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
+    elif sid == "squeeze_breakout":
+        eff = evaluate_squeeze_breakout(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
     else:
         raise ValueError(f"unknown strategy: {sid}")
     branch = eff["branch"]; decision = eff["decision"]; risk = eff["risk"]

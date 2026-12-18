@@ -1,0 +1,13 @@
+# squeeze_breakout baseline（0 LLM；无 VP/levels/read；market next-open；fixed SL/TP）
+- id: sq_base
+  description: Squeeze/Donchian breakout — bw_pct<=20 or squeeze state; no macro filter; ATR 1.5 stop; 2R target; market next-open
+  overrides:
+    strategy: squeeze_breakout
+    read_mode: none
+    squeeze_breakout:
+      max_bandwidth_percentile: 20
+      allow_squeeze_state: true
+      require_macro_alignment: false
+      atr_stop: 1.5
+      target_r: 2.0
+      order_type: market

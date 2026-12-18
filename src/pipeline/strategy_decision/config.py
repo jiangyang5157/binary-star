@@ -27,8 +27,8 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
     if int(cfg.get("schema") or 0) != 1:
         raise ValueError("strategy_decision.schema 必须为 1")
     sid = str(cfg.get("strategy") or "")
-    if sid not in ("vp_regime", "ema_trend"):
-        raise ValueError("strategy_decision.strategy 只能是 vp_regime|ema_trend")
+    if sid not in ("vp_regime", "ema_trend", "squeeze_breakout"):
+        raise ValueError("strategy_decision.strategy 只能是 vp_regime|ema_trend|squeeze_breakout")
     if str(cfg.get("read_mode") or "") not in ("none", "required"):
         raise ValueError("strategy_decision.read_mode 必须是 none|required")
     rd = cfg.get("read") or {}
@@ -48,7 +48,7 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
                 raise ValueError(f"strategy_decision.branches.{name} 缺失")
             if not isinstance(b.get("enabled", True), bool):
                 raise ValueError(f"strategy_decision.branches.{name}.enabled 必须是 bool")
-    else:
+    elif sid == "ema_trend":
         ep = cfg.get("ema_trend")
         if not isinstance(ep, dict):
             raise ValueError("strategy_decision.ema_trend 缺失")
@@ -61,6 +61,16 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
             raise ValueError("ema_trend atr_stop/target_r 必须为正")
         if str(ep.get("order_type") or "market") != "market":
             raise ValueError("ema_trend 目前只支持 order_type=market")
+    else:  # squeeze_breakout
+        sp = cfg.get("squeeze_breakout")
+        if not isinstance(sp, dict):
+            raise ValueError("strategy_decision.squeeze_breakout 缺失")
+        if not (0 <= float(sp.get("max_bandwidth_percentile", 20)) <= 100):
+            raise ValueError("squeeze_breakout.max_bandwidth_percentile 应在 0..100")
+        if float(sp.get("atr_stop", 0) or 0) <= 0 or float(sp.get("target_r", 0) or 0) <= 0:
+            raise ValueError("squeeze_breakout atr_stop/target_r 必须为正")
+        if str(sp.get("order_type") or "market") != "market":
+            raise ValueError("squeeze_breakout 目前只支持 order_type=market")
     return cfg
 
 

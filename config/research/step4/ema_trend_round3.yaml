@@ -1,0 +1,37 @@
+# ema_trend round 3（owner 新目标：至少一个 symbol net 正；BTC 重点；预注册 6 个单因素；dev 选，val 监控）
+- id: ema_adx22_atr2p5
+  description: "H10 — ATR stop 2.5 (fee_R lower)"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, cross_max_age: 4, require_macro_alignment: true, require_trend_ema: true, min_adx: 22, atr_stop: 2.5, target_r: 2.0, order_type: market}
+- id: ema_adx25_atr2p0
+  description: "H11 — ADX >= 25"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, cross_max_age: 4, require_macro_alignment: true, require_trend_ema: true, min_adx: 25, atr_stop: 2.0, target_r: 2.0, order_type: market}
+- id: ema_adx28_atr2p0
+  description: "H12 — ADX >= 28"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, cross_max_age: 4, require_macro_alignment: true, require_trend_ema: true, min_adx: 28, atr_stop: 2.0, target_r: 2.0, order_type: market}
+- id: ema_adx22_atr2p0_age2
+  description: "H13 — cross_max_age 2 (fresher cross only)"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, cross_max_age: 2, require_macro_alignment: true, require_trend_ema: true, min_adx: 22, atr_stop: 2.0, target_r: 2.0, order_type: market}
+- id: ema_adx22_atr2p0_trend200
+  description: "H14 — trend EMA 200 instead of 55"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 200, cross_max_age: 4, require_macro_alignment: true, require_trend_ema: true, min_adx: 22, atr_stop: 2.0, target_r: 2.0, order_type: market}
+- id: ema_adx22_atr2p0_no_trend
+  description: "H15 — drop price-vs-EMA-trend filter"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, cross_max_age: 4, require_macro_alignment: true, require_trend_ema: false, min_adx: 22, atr_stop: 2.0, target_r: 2.0, order_type: market}

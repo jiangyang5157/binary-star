@@ -109,3 +109,13 @@
 - **range 的“单数少”主要是信号生成少（BTC 10 enter、XAUT 14 enter / 8717 decisions），不是 fill 失败**（其 fill rate 反而高）；strict range regime + edge + rejection + RR/cost gate 使样本饥饿；6/8 closed 的 0% 胜率不能下结论。trend 有 1/3 active 单 timeout（limit 未触价），signal fill ~48–50%；busy skip ~29–32% of enters。
 - EMA（market next-open）：active 单 fill **100%**（timeout 0，avg wait 1 bar）；但 busy skip 大（如 baseline BTC enter 236 / busy 113 / active 123 → signal fill 52.1%；best ADX22+ATR2.0 BTC enter 60 / busy 24 / active 36 → signal fill 60%）。所以 market 解决 fill，但仍有信号被 busy 跳过；不能只看 closed。
 - **后续策略/订单设计**：评价必须同时看 P&L（net R/expectancy/payoff/PF/tail/DD）与 fillability（filled/closed 数、fill rate、timeout、busy）；低 fill 策略先改 order 方式/entry offset/timeout（对比 market/limit），或在报告中标注“样本不足”。当前不改变已停止策略结论；squeeze 将同表报告。
+
+## Round 3（EMA；owner 扩大授权后，预注册 6 个单因素）— 接近但仍未净正
+
+文件：`step4-research-ema-trend-round3.md/.json`；`ema_adx28_atr2p0` 审计见 `step4-audit-ema-adx28.md`。
+
+- 最接近：**`ema_adx28_atr2p0`**：BTC 12 closed / win 41.7% / gross +2.779 / fee 3.772 / **net −0.993** / PF 0.89 / val n=5 net −0.281；XAUT 13 closed net −7.838 / gross −1.467。**n=12 太小，不能当正收益候选**。
+- `ema_adx22_atr2p5`：BTC full net −8.089 但 val +2.186（n13）；XAUT −20.43（val −8.05）；`ema_adx22_atr2p0_age2` BTC net −5.152 / val −1.744；`ema_adx25`/`atr2.0` −8.57；`trend200`/`no_trend` −8.58；均未 net 正。
+- `vp`/`ema`/`squeeze` 已有 3 个策略方向；squeeze round2 后**均负**（best 待整理：`sq_bp10` BTC net −35.20；`sq_bp30` BTC −50.32 / XAUT −7.64 gross +2.23；无正）。
+- 当前结论：**尚无 net 正、样本足够的候选**；BTC 最接近仅差 ~1R（n=12，val n=5）→ 继续会很容易过拟合。owner 新目标：至少一个 symbol 正收益；需要 audit 工具 + 更谨慎地做 **成本/几何/过滤**，并准备扩数据/Step2 特征（20/80 MA 当前 Observation 没有；taker/top 仅近 29d）。
+- **Audit 工具**：`step4_data_audit.py`、`step4_strategy_audit.py`；数据审计：字段全非空、taker/top 仅 1411/8717、donchian breakouts 831；候选逐笔/funnel/完整性检查通过（无未来/重叠/价格不一致）。
