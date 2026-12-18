@@ -1,7 +1,7 @@
 {
  "schema": "observation/v1",
  "schema_version": 1,
- "key": "4b299fdf63fc",
+ "key": "4a6b3077d237",
  "stage": "observation",
  "symbol": "BTCUSDT",
  "ts": 1796052600000,
@@ -30,8 +30,8 @@
   "profile": "15m_1h",
   "profile_hash": "",
   "window_klines_hash": "6ddfca56b510",
-  "window_derived_hash": "7824426e33fb",
-  "extra_derived_hash": "3179594a05fe"
+  "window_derived_hash": "461714368413",
+  "extra_derived_hash": "e7c135984a2a"
  },
  "window": {
   "micro_interval": "15m",
@@ -2054,11 +2054,11 @@
    "available": true,
    "last_ts": 1796050800000,
    "last_age_hours": 0.5,
-   "value": 3.3271,
+   "value": 3.3272,
    "delta_pct": {
-    "1h": 3.003,
+    "1h": 3.022,
     "4h": 5.528,
-    "24h": 4.262
+    "24h": 4.249
    },
    "percentile_168h": 99.4,
    "z_168h": 2.123,
@@ -2066,10 +2066,34 @@
    "crowding": "long_crowded"
   },
   "taker_long_short_ratio": {
-   "available": false
+   "available": true,
+   "last_ts": 1796050800000,
+   "last_age_hours": 0.5,
+   "value": 0.9956,
+   "delta_pct": {
+    "1h": 9.31,
+    "4h": 16.649,
+    "24h": 0.545
+   },
+   "percentile_168h": 51.8,
+   "z_168h": -0.029,
+   "level": "normal",
+   "crowding": "neutral"
   },
   "top_long_short_accounts": {
-   "available": false
+   "available": true,
+   "last_ts": 1796050800000,
+   "last_age_hours": 0.5,
+   "value": 3.8948,
+   "delta_pct": {
+    "1h": 3.47,
+    "4h": 5.978,
+    "24h": 7.115
+   },
+   "percentile_168h": 100.0,
+   "z_168h": 2.253,
+   "level": "high",
+   "crowding": "long_crowded"
   },
   "funding_rate": {
    "available": true,
@@ -2281,14 +2305,14 @@
    "long_short_ratio_short_crowded": false,
    "taker_long_short_ratio_long_crowded": false,
    "taker_long_short_ratio_short_crowded": false,
-   "top_long_short_accounts_long_crowded": false,
+   "top_long_short_accounts_long_crowded": true,
    "top_long_short_accounts_short_crowded": false,
    "crowded_long": true,
    "crowded_short": false,
    "funding_high": false,
    "funding_low": false,
    "liquidation_data_missing": true,
-   "optional_derived_missing": true
+   "optional_derived_missing": false
   },
   "cross_timeframe": {
    "trend_direction": {
@@ -2333,18 +2357,16 @@
   "ok": true,
   "warnings": [
    "liquidations unavailable: Binance has no public market-wide endpoint (treated as absent)",
-   "optional derived unavailable: ['taker_long_short_ratio', 'top_long_short_accounts']"
+   "optional derived unavailable: []"
   ],
   "missing": [
-   "liquidations",
-   "taker_long_short_ratio",
-   "top_long_short_accounts"
+   "liquidations"
   ],
   "derived": {
    "open_interest": true,
    "long_short_ratio": true,
-   "taker_long_short_ratio": false,
-   "top_long_short_accounts": false,
+   "taker_long_short_ratio": true,
+   "top_long_short_accounts": true,
    "funding_rate": true,
    "liquidations": false
   },
@@ -2642,5 +2664,5 @@
    "funding_pct_low": 10.0
   }
  },
- "created_at": "2026-12-18T11:34:56.819214+00:00"
+ "created_at": "2026-12-18T14:23:18.855423+00:00"
 }

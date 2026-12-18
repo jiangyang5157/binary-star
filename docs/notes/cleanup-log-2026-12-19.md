@@ -40,3 +40,10 @@
 - 已删本地 `mock/`（592KB，旧 flow mock 数据根；`.gitignore` 忽略；`scripts/build_mock.py` 可重建；tests 不依赖本地 mock）与 `data/logs/app.jsonl`（17 行运行日志：2 条 Dec15 server start + Dec18 Step2；纯日志，可再生成）、根/docs `.DS_Store`。
 - `labs/`（6 个旧实验 prompt，24KB；`src/` 无引用，仅 lab scripts/docs 引用）、`backtest_1h_4h/`（20KB，旧 1h_4h profile shadow/test fixture；`test_timeframe_profile`/`test_env_switch` 仍断言默认路径）**保留**，属 phase2 决策。
 - `samples/` 6 张 PNG 保留作历史样例；Step3 每次只送 2 张（macro 1h + micro 15m，structure，runtime 临时）；`samples/README.md` 已加说明。
+
+## 追加（samples 清理，2026-12-19）
+
+- 旧根生成的历史 samples 已清理：删除 6 张旧 PNG、旧 `samples/step2/XAUT...observation.json`、旧 `samples/step3/...observation_read.json` 与旧 invalid audit 样例；`samples/step3/` 已移除。
+- `samples/step2/BTCUSDT_20261130T153000Z.observation.json` **从新根 `data/` 重新生成**（key `4a6b3077d237`；taker/top 可用；quality 仅 liquidations unavailable），继续作为 `tests/unit/test_strategy_decision.py` fixture；`samples/README.md` 重写为当前状态。
+- 验证：`pytest tests/` 416 passed；旧文档中对旧 samples 的引用作为历史记录保留（`cleanup-log` 记录）；当前 flow/tests 不依赖旧样例。
+- docs/ 未删：它们是设计历史/决策证据，不是旧根数据；旧实验 docs 建议后续统一归档，不在本轮按“旧根样例”删除。
