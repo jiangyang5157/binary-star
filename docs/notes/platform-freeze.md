@@ -54,6 +54,7 @@
 - 新独立 Step2：`src/stages/observation.py` + `src/pipeline/observation/` + `config/observation.yaml`；分组 JSON（timeframes.micro/macro + levels/positioning/regime/quality）；独立 `observation` artifact，不改旧 `feature`/`read`/`decision` key；旧根只读 smoke 验证（27.4KB/obs、0.13s）。详见 `design-step2-observation.md`。
 - 旧 flow 仍走 legacy `feature`；Step3 接入后再切新 observation；旧数据/重拉/归档仍在 post-finalize TODO。
 - Step2 增强（同日）：Stoch RSI、session/day VWAP、Fib/整数关口、BOS/CHoCH、更多 K 线形态、跨品种 BTC↔XAUT（Step1 `data.cross_assets`）；Snapshot generator（`scripts/snapshot.py`，默认不保存图）；数据清单 `data-inventory.md`。
+- 批次缓存/并行（2026-12-19）：`HistoryCache` + `run(workers=N)`（fork 进程池；小批量自动单进程）；CLI `--workers`；24 ts 实测 0.72s@4 vs 旧 4.5s；输出与单 ts 一致（测试）。配置支持 `micro:`/`macro:` 覆盖块；默认两周期共用参数集（快照同 schema、macro+micro+global 文本、PNG 各一张）。
 
 ## 未决 / 可选（非 pending）
 

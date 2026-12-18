@@ -254,3 +254,55 @@ def test_snapshot_generator_observation_raw_and_png(tmp_path):
     # 4) write_observation=True 才落 observation artifact
     sn_w = render_snapshot(SYM, TS, cfg, source="observation", write_observation=True)
     assert sn_w["available"] and (tmp_path / SYM / "observation").is_dir()
+
+
+def test_history_cache_and_batch_workers(tmp_path):
+    """HistoryCache 与磁盘窗口一致；批处理（workers）结果与单 ts 完全一致；重复 run 复用；可按 timeframe 覆盖配置。"""
+    from src.store.history import HistoryCache, window_at
+    cfg = _root(tmp_path)
+    ts_list = [TS - 2 * M15, TS - M15, TS]
+    cache = HistoryCache(cfg)
+    for ts in ts_list:
+        assert window_at(SYM, ts, cfg, cache=cache) == window_at(SYM, ts, cfg)
+    # 单 ts（不落盘）作为基准
+    singles = {ts: obs_stage.build_observation_artifact(SYM, ts, cfg, write=False) for ts in ts_list}
+    assert all(singles[ts] is not None for ts in ts_list)
+    assert not (tmp_path / SYM / "observation").exists()
+    st = obs_stage.run(SYM, ts_list, cfg, write=True, log=False, workers=2)
+    assert st["built"] == 3 and st["reused"] == 0 and st["failed"] == 0
+    assert st["parallel_mode"] == "sequential" and st["workers"] == 1   # 小批量自动单进程（缓存仍生效）
+    assert st["cache"]["misses"] >= 1
+    for ts in ts_list:
+        rec = artifacts.load_artifact("observation", SYM, ts, singles[ts]["key"], cfg)
+        assert rec is not None
+        a = dict(rec); b = dict(singles[ts])
+        a.pop("created_at", None); b.pop("created_at", None)
+        assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    # 第二次：全部复用，不再构建
+    st2 = obs_stage.run(SYM, ts_list, cfg, write=True, log=False, workers=2)
+    assert st2["built"] == 0 and st2["reused"] == 3 and st2["failed"] == 0
+    # 按 timeframe 覆盖配置：micro 只留 RSI7，macro 仍用默认 7/14/21；同窗口不同 obs key
+    cfg2 = load_observation_config()
+    cfg2["micro"] = {"momentum": {"rsi_periods": [7]}}
+    rec2 = obs_stage.build_observation_artifact(SYM, TS, cfg, obs_cfg=cfg2, write=False)
+    assert set(rec2["timeframes"]["micro"]["momentum"]["rsi"]) == {"7"}
+    assert set(rec2["timeframes"]["macro"]["momentum"]["rsi"]) == {"7", "14", "21"}
+    assert rec2["key"] != singles[TS]["key"]
+
+
+def test_batch_process_parallel_equivalence(tmp_path):
+    """批量 process 模式（fork）与单 ts 输出完全一致；失败计数/复用正常。"""
+    cfg = _root(tmp_path)
+    ts_list = [TS - k * M15 for k in (0, 2, 4, 6, 8, 10, 12, 14)]
+    singles = {ts: obs_stage.build_observation_artifact(SYM, ts, cfg, write=False) for ts in ts_list}
+    assert all(singles[ts] is not None for ts in ts_list)
+    st = obs_stage.run(SYM, ts_list, cfg, write=True, log=False, workers=2)
+    assert st["built"] == len(ts_list) and st["failed"] == 0
+    assert st["parallel_mode"] in ("process", "sequential")   # 非 POSIX 环境可退回 sequential
+    for ts in ts_list:
+        rec = artifacts.load_artifact("observation", SYM, ts, singles[ts]["key"], cfg)
+        assert rec is not None
+        a = dict(rec); b = dict(singles[ts]); a.pop("created_at", None); b.pop("created_at", None)
+        assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    st2 = obs_stage.run(SYM, ts_list, cfg, write=True, log=False, workers=2)
+    assert st2["built"] == 0 and st2["reused"] == len(ts_list) and st2["failed"] == 0

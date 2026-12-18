@@ -229,3 +229,17 @@ def test_window_requires_closed_macro_bars(tmp_path):
     d = history.derived_digest_inputs(w)
     assert len(d["open_interest"]) == 2 and len(d["long_short_ratio"]) == 1
     assert len(d["funding_rate"]) == 1 and d["liquidations"] == []
+
+
+def test_history_cache_loaders_equivalent(tmp_path):
+    """HistoryCache 的 klines/derived 切片与磁盘 loader 完全一致（含 start/end 过滤）。"""
+    cfg = _cfg(tmp_path)
+    end = START + 2 * 86_400_000
+    history.ensure_history(SYMBOL, cfg, start_ms=START, end_ms=end, client=FakeBinance(), log=False)
+    cache = history.HistoryCache(cfg)
+    for iv in ("15m", "1h"):
+        assert cache.klines(SYMBOL, iv, cfg, end_ms=end) == history.load_klines(SYMBOL, iv, cfg, end_ms=end)
+        assert cache.klines(SYMBOL, iv, cfg, start_ms=START, end_ms=end) == history.load_klines(SYMBOL, iv, cfg, start_ms=START, end_ms=end)
+    for kind in ("open_interest", "long_short_ratio", "funding_rate"):
+        assert cache.derived(SYMBOL, kind, cfg, end_ms=end) == history.load_derived(SYMBOL, kind, cfg, end_ms=end)
+    assert cache.hits >= 1 or cache.misses >= 1

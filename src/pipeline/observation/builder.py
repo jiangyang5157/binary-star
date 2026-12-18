@@ -84,8 +84,10 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
     macro_iv = str((tf.get("macro") or {}).get("interval", "1h"))
     micro_min = get_interval_seconds(micro_iv) / 60.0
     macro_min = get_interval_seconds(macro_iv) / 60.0
-    micro = tfmod.build_timeframe(window.get("micro") or [], micro_iv, micro_min, cfg)
-    macro = tfmod.build_timeframe(window.get("macro") or [], macro_iv, macro_min, cfg)
+    micro_cfg = cfgmod.resolve_timeframe_config(cfg, "micro")
+    macro_cfg = cfgmod.resolve_timeframe_config(cfg, "macro")
+    micro = tfmod.build_timeframe(window.get("micro") or [], micro_iv, micro_min, micro_cfg)
+    macro = tfmod.build_timeframe(window.get("macro") or [], macro_iv, macro_min, macro_cfg)
     micro_meta = micro.pop("_meta", {}) if isinstance(micro, dict) else {}
     macro_meta = macro.pop("_meta", {}) if isinstance(macro, dict) else {}
     micro_atr = float(micro_meta.get("atr") or 0.0)

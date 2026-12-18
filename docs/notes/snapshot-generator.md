@@ -41,6 +41,12 @@ python3 scripts/snapshot.py BTC --ts ... --json
 - 仅当 `--write-observation` 时才落 observation artifact；其余不写数据根。
 - 浏览器/dashboard 集成（后续）：API 调用 `render_snapshot(..., render_png=True, out_dir=temp)` → 返回临时文件 URL/流；用完删除。
 
+## 周期/配置
+
+- snapshot 由 **active profile** 决定（micro/macro interval、窗口、数据根）；不单独维护 second snapshot 配置。
+- 文本快照：`observation` 源固定「macro 块 + micro 块 + 全局块（levels/positioning/cross/regime/quality）」；`raw` 源输出两周期全景（VisualContextSummarizer）。PNG 每个 timeframe 一张（同一 `visual.yaml`）。
+- 周期参数差异走 `config/observation.yaml` / `config/timeframes/<id>/observation.yaml` / 可选 `micro:`、`macro:` 覆盖块（见 design-step2-observation §3.1）；不同 profile 用独立数据根。
+
 ## 测试
 
 - `tests/unit/test_observation.py::test_snapshot_generator_observation_raw_and_png`：observation 文本（内存、不落盘）、raw 文本、PNG 显式 out_dir（不写数据根）、`write_observation=True` 才落 artifact。

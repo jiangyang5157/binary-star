@@ -95,6 +95,31 @@ observation/v1
 ```
 真实 sample：约 **27.4 KB/observation**，**~0.13 s/ts**（单次构建）；旧根缺失 taker/top LS → `quality.missing` 注明、对应 `available=false`；`liquidations` 固定缺失。
 
+## 3.1 周期/配置关系（micro/macro 与 profile）
+
+- **同一套 schema**：`timeframes.micro` 与 `timeframes.macro` 都走同一个 `build_timeframe()`，字段/公式完全一致；快照文本也是「macro 块 + micro 块 + 全局块（levels/positioning/cross/regime/quality）」。**不做两套设计**，LLM 看两周期时可直接并排比较。
+- **默认参数共用**：`config/observation.yaml` 同时作用于 micro/macro。bar-based 指标（EMA/RSI/MACD/ATR/BB/Stoch/pivot lookback/形态窗口）用相同 **bar 数**，所以实际覆盖时间跨度不同（120 bar = 30h on 15m、120h=5d on 1h），这是“按各自周期结构看”的默认口径；time-based 项（VWAP 6/24/72h、realized vol 24/72h、rolling VP 24h、cross corr hours）按小时换算，两周期口径一致。
+- **可按周期/按 profile 覆盖**：
+  - 全局文件 `config/observation.yaml` → 可选 `config/timeframes/<id>/observation.yaml`（整份覆盖，影响该 profile 的 micro+macro）；
+  - 可选顶层 `micro:` / `macro:` 覆盖块（只覆盖该 timeframe 的指标/结构参数；`levels/positioning/cross/regime` 仍用全局）；`config_validate` 校验；
+  - 配置合并后进 `observation_config_hash` → 不同参数/不同 profile 生成不同 `obs_version`/key，不会混。
+- **建议**：默认先共用一个参数集（公式/统计口径一致、便于对比/校准）；只有样本发现某周期尺度不合适时（例如 4h macro 的 swing/divergence lookback 需要更长）再加 `micro:/macro:` 覆盖，不预先分叉。
+- profile 决定 micro/macro 的 interval/window bar 数（如 15m_1h=240/336；1h_4h=240/210），observation 自动适配；不同 profile 需独立数据根（Step1 manifest 绑定）。
+
+## 3.2 批处理：缓存 + 多进程并行（`HistoryCache` + `--workers`）
+
+- **背景**：单 ts 构建需读全量 derived（OI/LS/taker/top/funding，几千行）+ peer raw；逐 ts 重读会慢（旧：~0.19–0.25s/ts → 1416 ts ≈ 5–6 分钟/品种）。
+- **缓存**：`HistoryCache`（`store/history.py`）一次 run 内按 (symbol, interval/kind) 读入全量 raw/derived 并排序，之后按 `(start_ms,end_ms)` 切片；`window_at(..., cache=cache)`/observation 的 derived/peer 都走同一缓存；与磁盘 loader 逐字段一致（有测试）；**生命周期仅本次 run**，不跨 run（避免 raw 更新后陈旧）；内存 ~几 MB。
+- **并行**：`run(..., workers=N)` 在 ts 数足够（≥ max(2N,6)）且 POSIX 时用 **fork 进程池**（每进程加载一次缓存后顺序处理一段 ts）；小批量/非 POSIX 自动退回单进程（缓存仍生效）；单个 ts 异常计入 `failed/errors` 不拖垮全批；worker 输出与单 ts 完全一致（有测试；created_at 除外）。
+- **实测**（真实参考根 BTC 24 ts，只读/不写）：
+  - 旧路径（无缓存，逐 ts 重读）：~4.5 s；
+  - 新缓存、workers=1：**2.57 s**（~107 ms/ts）；
+  - workers=2（process）：**1.33 s**（~55 ms/ts）；
+  - workers=4（process）：**0.72 s**（~30 ms/ts）；
+  - 1416 ts 投影：单进程 ~2.5 min → 4 进程 ~40–60 s（另加启动/磁盘写）。
+- **CLI**：`python3 -m src.stages.observation BTC --from ... --to ... --workers 4`；默认 workers=4（小批量自动单进程）；单 ts 实时路径仍为 ~0.13–0.25 s。
+- 说明：线程池未采用（pandas/numpy CPU 计算受 GIL 限制，实测无加速）；进程池需 fork，Windows 环境会自动退回单进程。
+
 ## 4. 指标目录（v1 已实现）
 
 | 组 | 指标（策略无关） |
@@ -130,7 +155,7 @@ observation/v1
   # 切换周期/数据根
   python3 -m src.stages.observation BTC --timeframe 15m_1h --data-root backtest --ts ...
   ```
-- 性能：单 ts 约 0.25 s（含 336 macro + 240 micro 指标 + VP + 全量 derived + peer 跨品种读；跨品种关闭/无 peer 时约 0.13 s）；bulk 可加 derived/peer 缓存+并行（见 residual）。样本 **33–37 KB/ts**（含 cross_asset 约 +2–10KB；见 `data-inventory.md`）；40d×30m ≈ 1416 ts → 约 46–50MB/symbol（投影）。
+- 性能：单 ts 约 0.25 s（含 336 macro + 240 micro 指标 + VP + 全量 derived + peer 跨品种读；跨品种关闭/无 peer 时约 0.13 s）；**批处理缓存+多进程已实现**：24 ts 实测 2.57s(1 worker)/1.33s(2)/0.72s(4)，见 §3.2。样本 **33–37 KB/ts**（含 cross_asset 约 +2–10KB；见 `data-inventory.md`）；40d×30m ≈ 1416 ts → 约 46–50MB/symbol（投影）。
 - 测试：`tests/unit/test_obs_indicators.py`（新指标/背离）、`tests/unit/test_observation.py`（结构/分组/levels/positioning/质量/key/幂等/配置版本/round-trip）；全量 **393 passed**；`config_validate` 0 err/0 warn（含四 profile observation 校验）。
 
 ## 6. Step 3 接口（先约定、不实现）
@@ -144,7 +169,7 @@ observation/v1
 已达成：策略/方向无关；EMA8/21/55/200、RSI7/14/21、MACD/Stoch/StochRSI/KDJ/CCI/WR/MFI/ROC、ADX/ER/linreg、ATR/BB/KC/Donchian/RV/squeeze、量能/CVD/OBV/CMF/VWAP（rolling+UTC-day+session）、VP/zones/rolling/prior-day（含 VWAP）、S/R 带合流、Fib/整数关口、BOS/CHoCH、四类背离、更多 K 线形态、事件、持仓/funding/OI-price、regime/cross、context/quality、**跨品种相关/比值/相对强弱/lead-lag**；分组与存储/key/配置/测试/文档齐备；不改旧 key；snapshot generator（按需、不持久化图）已提供。
 
 到 10/10 的候选（按需）：
-1. bulk 构建优化：derived/peer 全量读按 stage run 缓存（当前每 ts 重读）、并行/批量；实测 1416 ts 时间。
+1. ~~bulk 构建优化~~（已实现：HistoryCache + fork 进程池 + `--workers`；24 ts 实测 0.72s@4；1416 ts 投影 ~40–60s；后续若需可在全量跑时再确认内存/磁盘/失败重试）。
 2. 可选 `series`/多 bar 演化块 + 压缩/索引（若 Step3 需要轨迹）。
 3. ~~session VWAP / Stoch RSI / Fib / round / BOS-CHoCH / more patterns / 跨品种~~（已实现；见上）；可继续：跨品种 lead-lag 多窗口、更多形态（如 3-bar 复杂形态）、round/Fib 权重校准。
 4. 校准：用已知 chart/参考库核对 EMA/RSI/ADX/VP 数值；参数/阈值调优（先由 Step3/研究反馈驱动）。
@@ -159,12 +184,18 @@ observation/v1
   - **默认不落盘图片**；`render_png=True` 时临时目录生成（或显式 `out_dir`），用完即弃；不写数据根；只有 `write_observation=True` 才落 observation artifact。
 - Step3 LLM runtime / dashboard 报告按需调用；旧 `read` 流程（`stages/read.py`）保持原逻辑。
 
+## 8.1 周期/快照设计补充（回答「不同周期快照区别/一起用」）
+
+- Observation：共享 schema、共享默认参数；可按 profile / 按 `micro:` `macro:` 覆盖（见 §3.1）；memo：micro/macro 同一公式但 bar 数相同→时间跨度不同，time-based 项口径一致。
+- Snapshot：`source=observation` 文本 = macro 摘要 + micro 摘要 + 全局块（levels/fib/round/positioning/cross/regime/quality），两周期并列；`source=raw` 文本 = 两个周期的 K 线+VP 全景；`--png` 按 profile 渲染两张图（macro/micro），同一 visual 配置；**默认不落盘**。不同 profile 的 snapshot 由 active profile 决定（数据根/interval/window）。
+- 若未来希望「同一图/同一 prompt 对比不同周期」，用 profile 切换/不同数据根各生成一份即可，不混跑。
+
 ## 9. 文件地图
 
 - `config/observation.yaml` — 参数/阈值默认（每 profile 可覆盖）。
 - `src/pipeline/indicators.py` — 新增 MACD/Stoch/ADX/CCI/WR/MFI/OBV/CMF/VWAP/Donchian/linreg/percentile/z/pivots（原函数未改）。
 - `src/pipeline/observation/` — `config.py`（加载/hash/校验）、`vp.py`（VP/zones/rolling/prior-day）、`divergence.py`、`timeframe.py`（单周期指标/事件/形态）、`levels.py`（S/R 带合并）、`positioning.py`（derived/OI-price）、`regime.py`（flags/cross/labels）、`builder.py`（组装/quality/clean）。
-- `src/stages/observation.py` — Stage 2 observation CLI/artifact（`--timeframe/--data-root/--ts/--all/--no-write`）。
+- `src/stages/observation.py` — Stage 2 observation CLI/artifact（`--timeframe/--data-root/--ts/--all/--no-write/--workers/--force`）；`build_one`/`run` 缓存+并行；`HistoryCache` 在 `store/history.py`。
 - `src/pipeline/observation/cross.py` — 跨品种（比值/相关/beta/相对强弱/lead-lag）；`scripts/snapshot.py` — 按需 snapshot CLI。
 - `src/store/{keys,paths,artifacts}.py` — observation key/dir/artifact 注册（旧 key 不变）。
 - `tests/unit/test_obs_indicators.py`、`tests/unit/test_observation.py`。

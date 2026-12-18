@@ -271,6 +271,59 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
 
 
 # ── 特征窗口 ───────────────────────────────────────────────────────
+class HistoryCache:
+    """批处理用的只读 raw 缓存：一次读入全量 klines/derived，再按 (start_ms,end_ms) 切片。
+
+    生命周期绑定一次 batch run；不跨 run 复用（避免 raw 更新后陈旧）。
+    行为与 ``load_klines``/``load_derived`` 完全一致（同一读入+过滤+排序逻辑）。
+    """
+
+    def __init__(self, cfg: Optional[dict] = None):
+        import threading
+        self.cfg = cfg or load_system_config()
+        self._klines: Dict[tuple, List[dict]] = {}
+        self._derived: Dict[tuple, List[dict]] = {}
+        self._lock = threading.Lock()
+        self.hits = 0; self.misses = 0
+
+    @staticmethod
+    def _slice(rows: List[dict], key: str, start_ms: Optional[int], end_ms: Optional[int]) -> List[dict]:
+        out = rows
+        if start_ms is not None:
+            out = [r for r in out if int(r.get(key, 0)) >= start_ms]
+        if end_ms is not None:
+            out = [r for r in out if int(r.get(key, 0)) <= end_ms]
+        return list(out)
+
+    def klines(self, symbol: str, interval: str, cfg: Optional[dict] = None,
+               start_ms: Optional[int] = None, end_ms: Optional[int] = None) -> List[dict]:
+        k = (str(symbol).upper(), str(interval))
+        with self._lock:
+            if k not in self._klines:
+                self.misses += 1
+                rows = load_klines(symbol, interval, cfg or self.cfg)
+                rows.sort(key=lambda r: int(r.get("open_time", 0)))
+                self._klines[k] = rows
+            else:
+                self.hits += 1
+            rows = self._klines[k]
+        return self._slice(rows, "open_time", start_ms, end_ms)
+
+    def derived(self, symbol: str, kind: str, cfg: Optional[dict] = None,
+                start_ms: Optional[int] = None, end_ms: Optional[int] = None) -> List[dict]:
+        k = (str(symbol).upper(), str(kind))
+        with self._lock:
+            if k not in self._derived:
+                self.misses += 1
+                rows = load_derived(symbol, kind, cfg or self.cfg)
+                rows.sort(key=lambda r: int(r.get("ts", 0)))
+                self._derived[k] = rows
+            else:
+                self.hits += 1
+            rows = self._derived[k]
+        return self._slice(rows, "ts", start_ms, end_ms)
+
+
 def window_bars(cfg: Optional[dict] = None) -> Tuple[int, int]:
     """(micro_bars, macro_bars)：来自当前 Timeframe Profile 的 effective distill window（legacy 默认 240/336）。"""
     from src.pipeline import profile as _profile
@@ -279,7 +332,8 @@ def window_bars(cfg: Optional[dict] = None) -> Tuple[int, int]:
     return int(w["micro_bars"]), int(w["macro_bars"])
 
 
-def window_at(symbol: str, ts: int, cfg: Optional[dict] = None) -> Optional[dict]:
+def window_at(symbol: str, ts: int, cfg: Optional[dict] = None,
+              cache: Optional[HistoryCache] = None) -> Optional[dict]:
     """ts 的有界特征窗口；窗口不完整 / 必要 derived 缺失 → None（不是有效决策点）。
 
     返回 ``{micro: [...], macro: [...], derived: {...}, meta: {micro_bars, macro_bars, start_ms, end_ms}}``。
@@ -292,24 +346,26 @@ def window_at(symbol: str, ts: int, cfg: Optional[dict] = None) -> Optional[dict
     micro_ms = interval_ms(micro_iv)
     macro_ms = interval_ms(macro_iv)
     w_micro, w_macro = window_bars(cfg)
+    _lk = cache.klines if cache is not None else load_klines
+    _ld = cache.derived if cache is not None else load_derived
     # 决策时刻 = ts 那根 micro bar 的收盘（ts + micro_ms）：
     #   micro 窗口 = open_time ≤ ts（含决策 bar 本身，已收盘）
     #   macro 窗口 = open_time + macro_ms ≤ ts + micro_ms（**只含已收盘的 macro bar**，避免
     #     "用当前未收盘的 1h bar" 的前视/不确定性问题）
-    micro = load_klines(symbol, micro_iv, cfg, end_ms=ts)[-w_micro:]
+    micro = _lk(symbol, micro_iv, cfg, end_ms=ts)[-w_micro:]
     macro_cutoff = ts + micro_ms - macro_ms
-    macro = load_klines(symbol, macro_iv, cfg, end_ms=macro_cutoff)[-w_macro:]
+    macro = _lk(symbol, macro_iv, cfg, end_ms=macro_cutoff)[-w_macro:]
     if len(micro) < w_micro or len(macro) < w_macro:
         return None
     from src.pipeline import profile as _profile
 
     _lb = _profile.active_profile(cfg)["derived_lookbacks"]
-    oi = load_derived(symbol, "open_interest", cfg, end_ms=ts)[-_lb["open_interest"]:]
-    ls = load_derived(symbol, "long_short_ratio", cfg, end_ms=ts)[-_lb["long_short_ratio"]:]
-    fr = load_derived(symbol, "funding_rate", cfg, end_ms=ts)[-_lb["funding_rate"]:]
-    liq = load_derived(symbol, "liquidations", cfg, end_ms=ts)
+    oi = _ld(symbol, "open_interest", cfg, end_ms=ts)[-_lb["open_interest"]:]
+    ls = _ld(symbol, "long_short_ratio", cfg, end_ms=ts)[-_lb["long_short_ratio"]:]
+    fr = _ld(symbol, "funding_rate", cfg, end_ms=ts)[-_lb["funding_rate"]:]
+    liq = _ld(symbol, "liquidations", cfg, end_ms=ts)
     for kind, rows in (("open_interest", oi), ("long_short_ratio", ls), ("funding_rate", fr)):
-        if not rows and load_derived(symbol, kind, cfg):
+        if not rows and _ld(symbol, kind, cfg):
             return None          # 该 kind 历史里有数据，但 ts 之前没有 → 窗口不完整
     return {
         "micro": micro, "macro": macro,

@@ -45,6 +45,15 @@ def config_schema(cfg: dict) -> int:
     return int((cfg or {}).get("schema", 0))
 
 
+def resolve_timeframe_config(cfg: dict, tfname: str) -> dict:
+    """timeframe 有效配置 = 全局基础配置 + 可选 ``micro:``/``macro:`` 覆盖（只影响该 timeframe 块）。"""
+    base = {k: v for k, v in (cfg or {}).items() if k not in ("micro", "macro")}
+    ov = (cfg or {}).get(tfname) or {}
+    if not isinstance(ov, dict):
+        raise ValueError(f"observation.{tfname} 覆盖必须是 mapping")
+    return _deep_merge(base, ov)
+
+
 def observation_config_hash(cfg: Optional[dict] = None,
                             profile_id: Optional[str] = None) -> str:
     """配置+profile 身份 hash（12 hex）：配置变化 → 新 observation 版本/新 key；不影响旧 feature/read。"""
@@ -118,4 +127,9 @@ def validate_observation_config(cfg: Optional[dict] = None, profile_id: Optional
         raise ValueError("observation.levels.round_numbers 必须是 mapping")
     if not isinstance(cfg["volume"]["sessions"], dict) or not cfg["volume"]["sessions"]:
         raise ValueError("observation.volume.sessions 不能为空")
+    for tfname in ("micro", "macro"):
+        if tfname in cfg:
+            if not isinstance(cfg[tfname], dict):
+                raise ValueError(f"observation.{tfname} 覆盖必须是 mapping")
+            resolve_timeframe_config(cfg, tfname)   # 合并校验（覆盖键可部分）
     return cfg

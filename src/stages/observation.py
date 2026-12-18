@@ -1,13 +1,18 @@
 """Stage 2 (Observation v1)：raw window + derived → 分组观测 JSON（策略无关/方向无关）。
 
 产物：``observation/<ts>_<key>.json``（独立 artifact；不改旧 feature/read/decision key）。
-- 窗口/哈希复用 Step 1：``window_at`` / ``window_hashes``；额外比例类（taker/top LS）单独进 key；
+- 窗口/哈希复用 Step 1：``window_at`` / ``window_hashes``；全量 derived + peer klines hash 进 key；
 - 版本：observation schema + config/profile hash（见 src/pipeline/observation/config.py）；
+- 批处理：``run(..., workers=N)`` 使用 ``HistoryCache``（一次读入全量 raw/derived，再按 ts 切片）+
+  ThreadPool；单 ts 也走同一路径（缓存只加载所需文件）；输出与单 ts 构建完全一致。
 - 不调 LLM、不拉网络；窗口不足→跳过；缺失可选 derived→null/quality note。
 """
 from __future__ import annotations
 
 import argparse
+import multiprocessing as mp
+import os
+import sys
 import time
 from typing import Any, Dict, List, Optional
 
@@ -16,24 +21,24 @@ from src.pipeline.observation import build_observation
 from src.pipeline.observation.config import load_observation_config, observation_config_hash, observation_version
 from src.stages import common
 from src.store import artifacts, keys
-from src.store.history import load_derived, window_at, window_hashes
+from src.store.history import HistoryCache, window_at, window_hashes
 from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.utils.run_log import log_event
 
 ALL_DERIVED_KINDS = ("open_interest", "long_short_ratio", "funding_rate",
-                    "taker_long_short_ratio", "top_long_short_accounts", "liquidations")
+                     "taker_long_short_ratio", "top_long_short_accounts", "liquidations")
 
 
-def _all_derived(symbol: str, ts: int, cfg: dict) -> Dict[str, List[Any]]:
-    """全量 derived 序列（截止 ts；用于 positioning 的 delta/z/percentile 与 content hash）。
-
-    注意：window_at 的 derived 只为 legacy 窗口摘要（lookback 很短）；positioning 需要完整历史，
-    因此 observation 单独读取全量 derived，并把其 hash 纳入 observation key。
-    """
+def _all_derived(symbol: str, ts: int, cfg: dict, cache: Optional[HistoryCache] = None) -> Dict[str, List[Any]]:
+    """全量 derived 序列（截止 ts；用于 positioning 的 delta/z/percentile 与 content hash）。"""
+    if cache is not None:
+        return {k: cache.derived(symbol, k, cfg, end_ms=ts) for k in ALL_DERIVED_KINDS}
+    from src.store.history import load_derived
     return {k: load_derived(symbol, k, cfg, end_ms=ts) for k in ALL_DERIVED_KINDS}
 
 
-def _peer_data(symbol: str, ts: int, cfg: dict, obs_cfg: dict) -> tuple:
+def _peer_data(symbol: str, ts: int, cfg: dict, obs_cfg: dict,
+               cache: Optional[HistoryCache] = None) -> tuple:
     """跨品种 peer windows + hashes（Step1 同 root 多 symbol raw 对齐；缺失 → None/缺失标记）。"""
     ccfg = obs_cfg.get("cross") or {}
     assets = [str(a).upper() for a in (ccfg.get("assets") or (cfg.get("data") or {}).get("cross_assets") or [])]
@@ -42,64 +47,86 @@ def _peer_data(symbol: str, ts: int, cfg: dict, obs_cfg: dict) -> tuple:
     for peer in assets:
         if peer == symbol.upper():
             continue
-        w = window_at(peer, ts, cfg) if peer else None
+        w = window_at(peer, ts, cfg, cache=cache) if peer else None
         windows[peer] = w
         hashes[peer] = (window_hashes(w)[0] if w is not None else None)
     return windows, hashes
 
 
-def observation_key_at(symbol: str, ts: int, cfg: Optional[dict] = None,
-                       obs_cfg: Optional[dict] = None) -> Optional[tuple]:
-    """返回 (window, klines_hash, derived_hash, extra_hash, obs_key, obs_cfg)；窗口不足→None。"""
-    cfg = cfg or load_system_config()
-    obs_cfg = obs_cfg or load_observation_config()
-    window = window_at(symbol, ts, cfg)
+def _plan(symbol: str, ts: int, cfg: dict, obs_cfg: dict,
+          cache: Optional[HistoryCache] = None) -> Optional[dict]:
+    """一次性算出 window/hashes/key/derived/peers（避免重复读盘）。"""
+    window = window_at(symbol, ts, cfg, cache=cache)
     if window is None:
         return None
     klines_hash, derived_hash = window_hashes(window)
-    derived_all = _all_derived(symbol, ts, cfg)
-    _, peer_hashes = _peer_data(symbol, ts, cfg, obs_cfg)
+    derived_all = _all_derived(symbol, ts, cfg, cache=cache)
+    peer_windows, peer_hashes = _peer_data(symbol, ts, cfg, obs_cfg, cache=cache)
     extra_hash = keys.H("obs_derived", derived_all, peer_hashes)
     obs_ver = observation_version(obs_cfg)
     okey = keys.observation_key(symbol, ts, klines_hash, derived_hash, extra_hash, obs_ver)
-    return window, klines_hash, derived_hash, extra_hash, okey, obs_cfg
+    return {"window": window, "klines_hash": klines_hash, "derived_hash": derived_hash,
+            "extra_hash": extra_hash, "key": okey, "derived_all": derived_all,
+            "peer_windows": peer_windows, "obs_ver": obs_ver}
+
+
+def observation_key_at(symbol: str, ts: int, cfg: Optional[dict] = None,
+                       obs_cfg: Optional[dict] = None,
+                       cache: Optional[HistoryCache] = None) -> Optional[tuple]:
+    """返回 (window, klines_hash, derived_hash, extra_hash, obs_key, obs_cfg)；窗口不足→None。"""
+    cfg = cfg or load_system_config()
+    obs_cfg = obs_cfg or load_observation_config()
+    p = _plan(symbol, ts, cfg, obs_cfg, cache=cache)
+    if p is None:
+        return None
+    return p["window"], p["klines_hash"], p["derived_hash"], p["extra_hash"], p["key"], obs_cfg
 
 
 def existing_observation(symbol: str, ts: int, cfg: Optional[dict] = None,
-                         obs_cfg: Optional[dict] = None) -> Optional[dict]:
-    info = observation_key_at(symbol, ts, cfg, obs_cfg)
+                         obs_cfg: Optional[dict] = None,
+                         cache: Optional[HistoryCache] = None) -> Optional[dict]:
+    info = observation_key_at(symbol, ts, cfg, obs_cfg, cache=cache)
     if info is None:
         return None
     return artifacts.load_artifact("observation", symbol, ts, info[4], cfg)
 
 
-def build_observation_artifact(symbol: str, ts: int, cfg: Optional[dict] = None,
-                               obs_cfg: Optional[dict] = None, write: bool = True,
-                               force: bool = False) -> Optional[dict]:
+def build_one(symbol: str, ts: int, cfg: dict, obs_cfg: dict, *, write: bool = True,
+              force: bool = False, cache: Optional[HistoryCache] = None) -> tuple:
+    """构建/复用单个 ts；返回 (payload|None, status: built|reused|skipped)。"""
     from src.pipeline import profile as _profile
-    cfg = cfg or load_system_config()
-    obs_cfg = obs_cfg or load_observation_config()
     symbol = common.resolve(symbol, cfg)
-    info = observation_key_at(symbol, ts, cfg, obs_cfg)
-    if info is None:
-        return None
-    window, klines_hash, derived_hash, extra_hash, okey, obs_cfg = info
-    if not force:
-        rec = artifacts.load_artifact("observation", symbol, ts, okey, cfg)
+    p = _plan(symbol, int(ts), cfg, obs_cfg, cache=cache)
+    if p is None:
+        return None, "skipped"
+    okey = p["key"]
+    path = artifacts.artifact_path("observation", symbol, int(ts), okey, cfg)
+    if force and path.is_file():
+        path.unlink()
+    if not force and path.is_file():
+        rec = artifacts.load_artifact("observation", symbol, int(ts), okey, cfg)
         if rec is not None:
-            return rec
+            return rec, "reused"
     prof = _profile.active_profile()
-    derived = _all_derived(symbol, ts, cfg)
-    peer_windows, _ = _peer_data(symbol, ts, cfg, obs_cfg)
     ver = {"obs_version": observation_version(obs_cfg), "config_hash": observation_config_hash(obs_cfg),
            "profile": prof["id"], "profile_hash": prof["profile_hash"],
-           "klines_hash": klines_hash, "derived_hash": derived_hash, "extra_hash": extra_hash}
-    payload = build_observation(symbol, int(ts), window, derived, cfg=obs_cfg, sys_cfg=cfg,
-                                version_info=ver, key=okey, peer_windows=peer_windows)
+           "klines_hash": p["klines_hash"], "derived_hash": p["derived_hash"], "extra_hash": p["extra_hash"]}
+    payload = build_observation(symbol, int(ts), p["window"], p["derived_all"], cfg=obs_cfg, sys_cfg=cfg,
+                                version_info=ver, key=okey, peer_windows=p["peer_windows"])
     payload["created_at"] = keys.now_iso()
     if write:
         artifacts.write_artifact("observation", symbol, int(ts), okey, payload, cfg)
-    return payload
+    return payload, "built"
+
+
+def build_observation_artifact(symbol: str, ts: int, cfg: Optional[dict] = None,
+                               obs_cfg: Optional[dict] = None, write: bool = True,
+                               force: bool = False,
+                               cache: Optional[HistoryCache] = None) -> Optional[dict]:
+    cfg = cfg or load_system_config()
+    obs_cfg = obs_cfg or load_observation_config()
+    rec, _ = build_one(symbol, ts, cfg, obs_cfg, write=write, force=force, cache=cache)
+    return rec
 
 
 def ensure_observation(symbol: str, ts: int, cfg: Optional[dict] = None,
@@ -107,30 +134,94 @@ def ensure_observation(symbol: str, ts: int, cfg: Optional[dict] = None,
     return build_observation_artifact(symbol, ts, cfg, obs_cfg, write=write)
 
 
+def _chunk_worker(args: tuple) -> dict:
+    """子进程 worker：每个进程加载一次 HistoryCache，顺序处理一段 ts。"""
+    symbol, chunk, cfg, obs_cfg, write, force = args
+    cache = HistoryCache(cfg)
+    counts = {"built": 0, "reused": 0, "skipped": 0, "failed": 0}
+    errors: List[str] = []
+    for ts in chunk:
+        try:
+            _, status = build_one(symbol, ts, cfg, obs_cfg, write=write, force=force, cache=cache)
+            counts[status] = counts.get(status, 0) + 1
+        except Exception as e:  # noqa: BLE001
+            counts["failed"] += 1
+            errors.append(f"{int(ts)}: {type(e).__name__}: {e}")
+    return {"counts": counts, "errors": errors,
+            "cache": {"hits": cache.hits, "misses": cache.misses,
+                      "klines_loaded": len(cache._klines), "derived_loaded": len(cache._derived)}}
+
+
+def _fork_available() -> bool:
+    try:
+        mp.get_context("fork")
+        return hasattr(os, "fork")
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None,
         obs_cfg: Optional[dict] = None, write: bool = True, log: bool = True,
-        run_id: Optional[str] = None) -> dict:
+        run_id: Optional[str] = None, workers: int = 1, force: bool = False) -> dict:
+    """批量构建：一次缓存 raw/derived + 可选多进程并行；每 ts 独立、输出与单 ts 完全一致。
+
+    - ``workers``：并发进程数（fork；每个 worker 加载一次缓存后顺序处理一段 ts）；默认 1；
+      批处理建议 2–4；小批量（<2*workers 个 ts）或非 POSIX 环境自动退回单进程（缓存仍生效）。
+    - 缓存生命周期仅本次 run；不跨 run 复用（避免 raw 更新后陈旧）。
+    - 单 ts 异常不拖垮全批：计入 ``failed/errors``；CLI 有失败时退出码 1。
+    """
     cfg = cfg or load_system_config()
     obs_cfg = obs_cfg or load_observation_config()
     symbol = common.resolve(symbol, cfg)
     t0 = time.monotonic()
     run_id = run_id or keys.ts_name(int(time.time() * 1000)).replace("T", "_").replace("Z", "")
+    n_workers = max(1, int(workers or 1))
+    ts_list = list(ts_list)
+    use_proc = n_workers > 1 and len(ts_list) >= max(2 * n_workers, 6) and _fork_available()
     if log:
-        log_event("observation", "start", symbol=symbol, count=len(ts_list), run_id=run_id)
-    built = reused = skipped = 0
-    for ts in ts_list:
-        if existing_observation(symbol, ts, cfg, obs_cfg) is not None:
-            reused += 1
-            continue
-        rec = build_observation_artifact(symbol, ts, cfg, obs_cfg, write=write)
-        if rec is None:
-            skipped += 1
-        else:
-            built += 1
-    stats = {"symbol": symbol, "built": built, "reused": reused, "skipped": skipped,
-             "elapsed_ms": int((time.monotonic() - t0) * 1000)}
+        log_event("observation", "start", symbol=symbol, count=len(ts_list), run_id=run_id,
+                  workers=n_workers, parallel_mode=("process" if use_proc else "sequential"), cached=True)
+    errors: List[str] = []
+    counts = {"built": 0, "reused": 0, "skipped": 0, "failed": 0}
+    cache_stats = {"hits": 0, "misses": 0, "klines_loaded": 0, "derived_loaded": 0}
+    if use_proc:
+        n_chunks = min(n_workers, len(ts_list))
+        chunks = [ts_list[i::n_chunks] for i in range(n_chunks)]
+        ctx = mp.get_context("fork")
+        try:
+            with ctx.Pool(processes=n_chunks) as pool:
+                res = pool.map(_chunk_worker, [(symbol, ch, cfg, obs_cfg, write, force) for ch in chunks])
+            for r in res:
+                for k in counts:
+                    counts[k] += int(r["counts"].get(k, 0))
+                errors.extend(r.get("errors") or [])
+                for k in cache_stats:
+                    cache_stats[k] += int((r.get("cache") or {}).get(k, 0))
+            mode = "process"
+        except Exception as e:  # noqa: BLE001 - 极端环境（fork 不可用/进程池失败）退回单进程
+            errors.append(f"process pool fallback: {type(e).__name__}: {e}")
+            use_proc = False
+    if not use_proc:
+        cache = HistoryCache(cfg)
+        mode = "sequential"
+        for ts in ts_list:
+            try:
+                _, status = build_one(symbol, ts, cfg, obs_cfg, write=write, force=force, cache=cache)
+                counts[status] = counts.get(status, 0) + 1
+            except Exception as e:  # noqa: BLE001
+                counts["failed"] += 1
+                errors.append(f"{int(ts)}: {type(e).__name__}: {e}")
+                if log:
+                    log_event("observation", "error", level="error", symbol=symbol, error=str(e)[:300], run_id=run_id)
+        cache_stats = {"hits": cache.hits, "misses": cache.misses,
+                       "klines_loaded": len(cache._klines), "derived_loaded": len(cache._derived)}
+    stats = {"symbol": symbol, "built": counts["built"], "reused": counts["reused"],
+             "skipped": counts["skipped"], "failed": counts["failed"],
+             "errors": errors[:10], "elapsed_ms": int((time.monotonic() - t0) * 1000),
+             "workers": n_workers if use_proc else 1, "parallel_mode": mode,
+             "cache": cache_stats}
     if log:
-        log_event("observation", "done", run_id=run_id, **stats)
+        log_event("observation", "done", run_id=run_id, **{k: v for k, v in stats.items() if k != "errors"})
     return stats
 
 
@@ -142,6 +233,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--to", dest="ts_to", default=None)
     parser.add_argument("--all", action="store_true", help="整个网格")
     parser.add_argument("--step", type=int, default=None)
+    parser.add_argument("--workers", type=int, default=4, help="批处理并发线程数（默认 4；单 ts 自动 1）")
     parser.add_argument("--no-write", action="store_true", help="只构建/校验，不写 artifact（演示/测试）")
     parser.add_argument("--force", action="store_true", help="忽略已有 observation 重新构建")
     add_switch_args(parser)
@@ -159,15 +251,13 @@ def main(argv: Optional[List[str]] = None) -> None:
     else:
         ts_list = [common.parse_ts(args.ts, cfg)]
     obs_cfg = load_observation_config()
-    if args.force:
-        for ts in ts_list:
-            info = observation_key_at(symbol, ts, cfg, obs_cfg)
-            if info is not None:
-                p = artifacts.artifact_path("observation", symbol, ts, info[4], cfg)
-                if p.is_file():
-                    p.unlink()
-    st = run(symbol, ts_list, cfg, obs_cfg, write=not args.no_write)
-    print(f"{symbol}: built={st['built']} reused={st['reused']} skipped={st['skipped']} ({st['elapsed_ms']}ms)")
+    st = run(symbol, ts_list, cfg, obs_cfg, write=not args.no_write, workers=args.workers, force=args.force)
+    print(f"{symbol}: built={st['built']} reused={st['reused']} skipped={st['skipped']} failed={st['failed']} "
+          f"({st['elapsed_ms']}ms, workers={st['workers']}, cache={st['cache']})")
+    for err in st.get("errors") or []:
+        print("ERROR", err)
+    if st["failed"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

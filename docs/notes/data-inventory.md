@@ -1,7 +1,7 @@
 # Step 1 / Step 2 数据清单（自动生成）
 
 > 生成：`scripts/data_inventory.py --root backtest`；只读（Step2 样本在内存构建，不写 observation/不写数据根）。
-> 生成时间：2026-12-18T10:52:07Z；profile=`15m_1h`；Step2 observation 版本 `1`。
+> 生成时间：2026-12-18T11:13:32Z；profile=`15m_1h`；Step2 observation 版本 `1`。
 
 ## 一、Step 1 原始数据（raw）
 
