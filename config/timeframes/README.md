@@ -33,3 +33,10 @@ python3 -m src.pipeline.profile use 1h_4h
 - **研究 profile**：`research: true` + `shadow_root`；`profile use` 会警告；`writeback=false`（apply/evolution 拒绝）。
 - **symbol 切换**：`config/instruments.yaml` 注册表为唯一来源；`history` 接受 `BTC`/`BTCUSDT`/`XAUT` 等（`common.resolve`），未注册 symbol 直接报错并列出已注册；支持一次一个或多个 symbol。
 - **长历史**：REST 只能回补 ~30d 的 OI/LS/比例；更早走 `scripts/backfill_archive.py`（Binance Vision 归档；仅追加更早行；默认 dry-run）。liquidations 无公开市场数据，固定缺失/按 `false` 处理。
+
+## Step 2 Observation 配置
+
+- 全局参数/阈值：`config/observation.yaml`（所有 profile 共用）。
+- 可选 per-profile 覆盖：`config/timeframes/<id>/observation.yaml`（深合并；当前无，按需新增）。
+- 校验：`python3 scripts/config_validate.py`（含各 profile 的 observation 配置校验）。
+- 新 Stage 2：`python3 -m src.stages.observation <SYMBOL> --ts ... [--timeframe ...] [--data-root ...] [--no-write]`（见 `docs/notes/design-step2-observation.md`）。

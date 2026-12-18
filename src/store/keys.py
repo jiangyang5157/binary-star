@@ -32,6 +32,7 @@ from src.utils.path_utils import resolve_project_root
 
 # ── 显式 stage 版本（行为变了才 bump）──────────────────────────────
 DISTILL_VERSION = "1"
+OBSERVATION_VERSION = "1"
 READ_VERSION = "1"
 RULE_READ_VERSION = "1"
 DECISION_VERSION = "1"
@@ -120,6 +121,19 @@ def feature_key(symbol: str, ts: int, klines_hash: str, derived_hash: str,
                 distill_version_str: Optional[str] = None) -> str:
     return H("feature", symbol, ts, klines_hash, derived_hash,
              distill_version_str or distill_version())
+
+
+def observation_version(cfg: Optional[dict] = None) -> str:
+    """Step 2 observation 版本：schema + 配置/周期 hash（独立旧 distill_version；不改旧 key）。"""
+    from src.pipeline.observation.config import observation_version as _v
+    return _v(cfg)
+
+
+def observation_key(symbol: str, ts: int, klines_hash: str, derived_hash: str,
+                    extra_derived_hash: str = "", observation_version_str: Optional[str] = None) -> str:
+    """Observation 内容寻址 key：symbol/ts/window hashes/额外 derived/config+profile 版本。"""
+    return H("observation", str(symbol).upper(), int(ts), klines_hash, derived_hash,
+             extra_derived_hash or "", observation_version_str or observation_version())
 
 
 def rule_read_key(feature_key_str: str, profile_hash_str: str = "",

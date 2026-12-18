@@ -49,6 +49,11 @@
 - `profile use --print-env` / `status` 使用新名并识别 legacy alias；脚本 `backfill_archive`/`calibrate_profile`/`eval_profile_run`/`llm_strategy_pilot` 支持 `--timeframe` 别名。
 - Step 1 自评 **9.5/10**；归档脚本、旧数据删除→重拉→归档、前向采集全部记入 **`docs/notes/post-finalize-todo.md`**（非 pending；全 flow finalize 后执行）。
 
+## Step 2 Observation v1（2026-12-18，新增，未接 Step3）
+
+- 新独立 Step2：`src/stages/observation.py` + `src/pipeline/observation/` + `config/observation.yaml`；分组 JSON（timeframes.micro/macro + levels/positioning/regime/quality）；独立 `observation` artifact，不改旧 `feature`/`read`/`decision` key；旧根只读 smoke 验证（27.4KB/obs、0.13s）。详见 `design-step2-observation.md`。
+- 旧 flow 仍走 legacy `feature`；Step3 接入后再切新 observation；旧数据/重拉/归档仍在 post-finalize TODO。
+
 ## 未决 / 可选（非 pending）
 
 - 全量单策略 baseline：`python3 scripts/single_strategy_baseline.py --every 1`（0 LLM，约 6 分钟；可选归档）。

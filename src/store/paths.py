@@ -53,6 +53,11 @@ def feature_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "feature"
 
 
+def observation_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
+    """Step 2 Observation 产物目录（独立于旧 feature/read/decision）。"""
+    return symbol_dir(symbol, cfg) / "observation"
+
+
 def read_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "read"
 

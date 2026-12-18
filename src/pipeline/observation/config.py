@@ -1,0 +1,111 @@
+"""Step 2 observation 配置加载与版本哈希。"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import yaml
+
+from src.utils.path_utils import resolve_project_root
+
+BASE_CONFIG = Path("config/observation.yaml")
+SCHEMA_VERSION = 1
+
+
+def _deep_merge(a: dict, b: dict) -> dict:
+    out = copy.deepcopy(a)
+    for k, v in (b or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def load_observation_config(profile_id: Optional[str] = None,
+                            root: Optional[Path] = None) -> dict:
+    """config/observation.yaml → 可选 config/timeframes/<profile>/observation.yaml 覆盖。"""
+    root = Path(root) if root is not None else Path(resolve_project_root())
+    base = yaml.safe_load((root / BASE_CONFIG).read_text(encoding="utf-8")) or {}
+    if config_schema(base) != SCHEMA_VERSION:
+        raise ValueError(f"observation schema 只支持 {SCHEMA_VERSION}: {base.get('schema')!r}")
+    from src.pipeline import profile as _profile
+    prof = _profile.active_profile(profile_id=profile_id)
+    override_path = root / "config" / "timeframes" / prof["id"] / "observation.yaml"
+    if override_path.is_file():
+        ov = yaml.safe_load(override_path.read_text(encoding="utf-8")) or {}
+        base = _deep_merge(base, ov)
+    return base
+
+
+def config_schema(cfg: dict) -> int:
+    return int((cfg or {}).get("schema", 0))
+
+
+def observation_config_hash(cfg: Optional[dict] = None,
+                            profile_id: Optional[str] = None) -> str:
+    """配置+profile 身份 hash（12 hex）：配置变化 → 新 observation 版本/新 key；不影响旧 feature/read。"""
+    from src.pipeline import profile as _profile
+    prof = _profile.active_profile(profile_id=profile_id)
+    c = cfg if cfg is not None else load_observation_config(profile_id=profile_id)
+    identity = {
+        "schema": SCHEMA_VERSION,
+        "config": c,
+        "profile": {k: prof.get(k) for k in ("id", "legacy", "micro", "macro", "windows",
+                                             "profile_hash", "scheme_hash")},
+    }
+    payload = json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
+
+
+def observation_version(cfg: Optional[dict] = None, profile_id: Optional[str] = None) -> str:
+    return f"{SCHEMA_VERSION}-{observation_config_hash(cfg, profile_id)}"
+
+
+_REQUIRED = {
+    "trend": ("ema_periods", "adx_period", "efficiency_lookback", "linreg_lookback", "swing_left", "swing_right"),
+    "momentum": ("rsi_periods", "macd", "stochastic", "kdj", "cci_period", "williams_r_period", "mfi_period"),
+    "volatility": ("atr_period", "bollinger", "keltner", "donchian_period", "realized_vol_hours"),
+    "volume": ("ma_bars", "cvd_windows", "obv_slope_bars", "cmf_period", "vwap_hours"),
+    "volume_profile": ("value_area_ratio", "resolution_bins", "max_volume_node_count"),
+    "levels": ("merge_atr", "max_per_side"),
+    "divergence": ("lookback_bars", "pivot_left", "pivot_right", "max_age_bars", "indicators"),
+    "thresholds": ("rsi_overbought", "rsi_oversold", "volume_surge", "near_level_atr"),
+}
+
+
+def validate_observation_config(cfg: Optional[dict] = None, profile_id: Optional[str] = None) -> dict:
+    """校验 observation 配置（缺失/空列表/负值/非法顺序 → ValueError）；返回 cfg。"""
+    cfg = cfg if cfg is not None else load_observation_config(profile_id=profile_id)
+    if config_schema(cfg) != SCHEMA_VERSION:
+        raise ValueError(f"observation schema 必须为 {SCHEMA_VERSION}")
+    for sec, keys in _REQUIRED.items():
+        blk = cfg.get(sec)
+        if not isinstance(blk, dict):
+            raise ValueError(f"observation 缺少 section: {sec}")
+        for k in keys:
+            if k not in blk or blk[k] is None:
+                raise ValueError(f"observation.{sec}.{k} 缺失")
+    for sec, key in (("trend", "ema_periods"), ("momentum", "rsi_periods")):
+        vals = cfg[sec][key]
+        if not isinstance(vals, list) or not vals:
+            raise ValueError(f"observation.{sec}.{key} 不能为空")
+        iv = [int(x) for x in vals]
+        if iv != sorted(set(iv)) or any(x <= 1 for x in iv):
+            raise ValueError(f"observation.{sec}.{key} 需为 >1 的升序唯一整数: {vals}")
+    if "rsi" not in cfg["divergence"]["indicators"] and not cfg["divergence"]["indicators"]:
+        raise ValueError("observation.divergence.indicators 不能为空")
+    if not (0.5 <= float(cfg["volume_profile"]["value_area_ratio"]) <= 0.95):
+        raise ValueError("observation.volume_profile.value_area_ratio 应在 0.5..0.95")
+    if int(cfg["volume_profile"]["resolution_bins"]) < 20:
+        raise ValueError("observation.volume_profile.resolution_bins 过小")
+    if float(cfg["levels"]["merge_atr"]) <= 0 or int(cfg["levels"]["max_per_side"]) < 1:
+        raise ValueError("observation.levels 参数非法")
+    if int(cfg["divergence"]["max_age_bars"]) < 1 or int(cfg["divergence"]["pivot_left"]) < 1:
+        raise ValueError("observation.divergence 参数非法")
+    if not (0 < float(cfg["thresholds"]["rsi_oversold"]) < float(cfg["thresholds"]["rsi_overbought"]) < 100):
+        raise ValueError("observation.thresholds RSI 阈值非法")
+    return cfg

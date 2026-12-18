@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Config 校验（A′）：instruments.yaml 注册表 + strategies/<name>/overrides/*.yaml。
+"""Config 校验：instruments.yaml 注册表 + strategies/<name>/overrides/*.yaml + observation.yaml。
 
 - 校验 override 文件 schema/symbol/域/known domain 字段；
 - 检查 override 引用的 symbol 是否在 instruments/legacy symbols 中（未知 symbol 警告）；
-- 检查 orphan override / default 文件；不修改任何文件。
+- 校验 Step 2 observation 配置（全局 + 各 profile 覆盖）；不修改任何文件。
 """
 from __future__ import annotations
 import sys
@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from src.pipeline import overrides  # noqa: E402
+from src.pipeline import profile as _profile  # noqa: E402
+from src.pipeline.observation.config import load_observation_config, validate_observation_config  # noqa: E402
 from src.pipeline.symbol_config import all_symbols, load_instruments  # noqa: E402
 
 
@@ -34,6 +36,13 @@ def main() -> int:
                 overrides.load_override_doc(strat, "default", default=True)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{strat}/overrides/default.yaml: {e}")
+    # Step 2 observation 配置：全局 + 每个 profile 覆盖
+    for pid in _profile.list_profiles():
+        try:
+            oc = validate_observation_config(load_observation_config(profile_id=pid))
+            print(f"observation: {pid} OK (schema={oc['schema']}, ema={oc['trend']['ema_periods']}, rsi={oc['momentum']['rsi_periods']})")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"observation[{pid}]: {e}")
     for w in warnings:
         print("WARN", w)
     for e in errors:

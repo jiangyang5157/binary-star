@@ -1,0 +1,83 @@
+# Step 2 Observation 配置（策略无关 / 方向无关；市场观测指标与阈值）。
+# 加载顺序：本文件 → config/timeframes/<profile>/observation.yaml（可选，覆盖本文件）。
+# 配置 hash 进入 observation_version/key；改参数会产生新 observation 版本（不改变旧 feature/read/decision key）。
+schema: 1
+trend:
+  ema_periods: [8, 21, 55, 200]
+  slope_bars: 5
+  adx_period: 14
+  adx_trend: 22.0
+  efficiency_lookback: 20
+  linreg_lookback: 50
+  swing_left: 3
+  swing_right: 3
+  swing_lookback: 180
+momentum:
+  rsi_periods: [7, 14, 21]
+  rsi_overbought: 70.0
+  rsi_oversold: 30.0
+  macd: {fast: 12, slow: 26, signal: 9}
+  stochastic: {k_period: 14, k_smooth: 3, d_smooth: 3, overbought: 80.0, oversold: 20.0}
+  kdj: {period: 9, k_smooth: 3, d_smooth: 3}
+  cci_period: 20
+  williams_r_period: 14
+  roc_periods: [4, 8, 24]
+  mfi_period: 14
+volatility:
+  atr_period: 14
+  atr_baseline_bars: 50
+  bollinger: {period: 20, std_dev: 2.0}
+  keltner: {period: 20, multiplier: 1.5}
+  donchian_period: 20
+  realized_vol_hours: [24, 72]
+  squeeze_threshold: 1.0
+  expansion_ratio: 1.25
+  extreme_ratio: 2.2
+  bandwidth_pct_low: 20.0
+volume:
+  ma_bars: [20, 50]
+  z_bars: 60
+  cvd_windows: [4, 8, 24, 48]
+  obv_slope_bars: 20
+  cmf_period: 20
+  vwap_hours: [6, 24, 72]
+  large_trade_bars: 30
+volume_profile:
+  value_area_ratio: 0.68
+  resolution_bins: 300
+  atr_period: 14
+  max_volume_node_count: 5
+  high_volume_node_detection_threshold: 0.3
+  low_volume_node_detection_threshold: 0.1
+  min_node_gap_atr: 0.5
+  rolling_hours: 24
+levels:
+  merge_atr: 0.35
+  band_half_width_atr: 0.12
+  nearest_atr: 0.75
+  max_per_side: 8
+  swing_source_left: 3
+  swing_source_right: 3
+  swing_source_lookback: 120
+divergence:
+  lookback_bars: 120
+  pivot_left: 3
+  pivot_right: 3
+  max_age_bars: 12
+  min_bars_between: 5
+  indicators: ["rsi", "macd_hist", "obv", "cvd"]
+patterns:
+  lookback_bars: 6
+events:
+  lookback_bars: 24
+thresholds:
+  rsi_overbought: 70.0
+  rsi_oversold: 30.0
+  stoch_overbought: 80.0
+  stoch_oversold: 20.0
+  volume_surge: 1.5
+  near_level_atr: 0.75
+  oi_crowding_z: 1.5
+  ls_crowding_z: 1.5
+  funding_pct_high: 90.0
+  funding_pct_low: 10.0

@@ -1,0 +1,154 @@
+# Step 2 — Observation v1（策略无关 / 方向无关的市场观测）
+
+> 状态：**Observation v1 已实现**（2026-12-18）。输入 = Step 1 raw（klines + derived）；输出 = 分组观测 JSON（`observation/<ts>_<key>.json`）。**不接 LLM、不做策略/方向判断、不生成订单**；Step 3 如何用（LLM 判方向/操作 or LLM 出 order）以后再说。旧 `feature`/`read`/`decision` 契约与 key 未改（冻结）；新 flow 在 Step 3 接入后切到 observation。
+
+## 1. 目标与原则
+
+- **只做观测**：把原始大量数据压缩成“有长期价值的市场事实”（指标、水平/带、结构、背离、持仓、状态），不替策略做决定。
+- **可回放**：每个 observation 带 window hashes + 版本/config hash；raw 不重复存，回放用 Step 1 + window hash。
+- **可扩展**：按维度分组；新指标加入对应组；配置驱动参数/阈值；版本化 key；不破坏旧 artifacts。
+- **优雅存储**：内容寻址、不可变、自描述、无 NaN/Inf、JSON-safe、大小可控。
+
+## 2. 决策（分析 → 推荐/采用）
+
+1. **新 observation 独立于旧 feature/read（而不是改 distill.py/feature）**
+   - 分析：旧 `distill.yaml`/`distill_version` 进入旧 feature/read/decision key；直接改会破坏冻结 artifacts 与 386+ tests；Step 2 需要新 schema/新分组，旧 v1/v2 只是研究前身。
+   - 推荐/采用：新增 `config/observation.yaml`、`src/pipeline/observation/`、`src/stages/observation.py`、独立 artifact 目录 `observation/`、独立 key/version；**legacy `feature` 保留**，待 Step 3 接入后新 root 全 flow 改走 observation。
+2. **JSON 分组：timeframe-first + 全局块（而不是 dimension-first 或全平铺）**
+   - 分析：
+     - 全平铺（`ema8`, `rsi14`, `vp_poc`…）指标一多就碰撞/难扩展，也没法表达 per-timeframe；
+     - dimension-first（`trend.micro`/`trend.macro`）适合并排比较，但每个维度都要重复 micro/macro 层级，且 Step3 按 timeframe 阅读时要跳组；
+     - timeframe-first（`timeframes.micro`、`timeframes.macro` 同一套 schema）+ 全局 `levels/positioning/regime/quality`：每个 timeframe 自包含、schema 复用、可直接按 `macro`/`micro` 展示；跨周期/全局信息只出现一次。
+   - 推荐/采用：**timeframe-first**；每 timeframe 内按维度分组：`price / trend / momentum / volatility / volume / vp / divergences / patterns / events`；全局：`context / levels / positioning / regime / quality`。
+3. **存什么值：原生水平 + 归一化指标 + 结构对象**
+   - 分析：只存标量（RSI=39）丢掉结构（VP 带、swing、背离、事件）；存全 raw OHLC/全指标序列会重复 Step1 且体积爆炸；Step3/几何需要**真实价位**（S/R 带、POC/VAH/VAL、swing），跨品种/阈值需要**归一化**（ATR 距离、%、z、percentile、state/zone）。
+   - 推荐/采用：原生价格水平 + 归一化值 + 状态/标签 + 结构/事件列表；**不复制 raw bars/完整指标序列**（需要时可按 window hashes 回放）；相关性/偏离等用摘要。
+4. **存储格式：每 (symbol, ts) 一个内容寻址 JSON**
+   - 分析：与现有 artifact 体系一致（不可变、按 ts 复用/审计）；比单一大 JSON/DB 易增量、易回溯、易并行；Step3 可按 ts/key 读取；JSONL/Parquet 合并表可后置（若分析需要）。
+   - 推荐/采用：`<root>/<SYMBOL>/observation/<ts>_<key>.json`；key = `H("observation", symbol, ts, klines_hash, derived_full_hash, obs_version)`；`obs_version = schema + observation_config_hash(config + profile identity)`；旧 key 不变。`--no-write` 可只校验不落盘。
+5. **配置：独立 `config/observation.yaml` + 可选 per-profile 覆盖**
+   - 分析：不改 `distill.yaml` → 不改变旧 `distill_version`/旧 key；但 profile 差异（周期/窗口）仍需要可配；参数错误应早失败。
+   - 推荐/采用：全局 `config/observation.yaml` → 可选 `config/timeframes/<id>/observation.yaml` 深合并；`config_validate.py` 校验所有 profile；配置 hash 进版本/key，并写入 artifact `params` 自描述。
+6. **缺失/失败处理**
+   - 核心窗口不足 → 不产 observation（skip）；可选 derived 缺失（旧根无 taker/top LS；liquidations 无公开 API）→ 对应 `available=false`/null + `quality.missing/warnings`，整体 `ok=true`；不阻塞。liquidations 明确记录“按缺失处理”。
+
+## 3. JSON 结构（分组 / schema）
+
+```
+observation/v1
+├─ schema / schema_version / key / stage / symbol / ts / created_at
+├─ context             # as_of(收盘时刻), hour_utc, weekday, session(asia/europe/us/late), is_weekend, intervals, last_price, atr_micro/macro
+├─ version             # obs_version, config_hash, profile, profile_hash, window_klines_hash, window_derived_hash, extra_derived_hash(=全量 derived hash)
+├─ window              # micro/macro interval, bars, start_ms/end_ms（不重复 raw bars）
+├─ timeframes
+│  ├─ micro.{interval,bars,last_ts,available}
+│  │  ├─ price          # 最后 bar OHLCV/quote/trades、return_1_pct、range_atr、gap_atr、clv、body/wick 比、wick_skew
+│  │  ├─ trend          # ema{8,21,55,200}{value,dist_pct,dist_atr,slope_atr}、ema_stack、alignment、crosses{8x21,21x55,55x200}{state,bars_ago,last_cross_ts}、
+│  │  │                 # adx{value,+di,-di,state,direction}、efficiency_ratio、linreg{slope,r2,direction}、
+│  │  │                 # swings{structure:HH_HL|LH_LL|mixed, highs/lows[{ts,price,age_bars}], broke_last_high/low}
+│  │  ├─ momentum       # rsi{7,14,21}{value,zone,slope_3,percentile}、macd{macd,signal,hist,state,cross,hist_percentile}、
+│  │  │                 # stochastic{k,d,zone,state,k_slope_3}、kdj{k,d,j}、cci、williams_r、mfi、roc_pct{4,8,24}
+│  │  ├─ volatility     # atr{value,pct_of_price,percentile,z,change_5,baseline,expansion_index}、
+│  │  │                 # bollinger{upper,mid,lower,width,width_pct,percent_b,bandwidth_percentile}、keltner、squeeze{ratio,state}、
+│  │  │                 # donchian{upper,mid,lower,width_atr,position,broke_upper/lower}、realized_vol{24h,72h}、range_24h、state(normal/expanding/extreme/compressing)
+│  │  ├─ volume         # volume{volume,quote_volume,trades,avg_trade_quote,ma{20,50},ratio_vs_ma,z,percentile,taker_buy_ratio,large_trade_z}、
+│  │  │                 # cvd{ratio{4,8,24,48},state,net_quote_24}、obv{slope_norm,state,percentile}、cmf{value,zone}、
+│  │  │                 # vwap{6h,24h,72h}{value,dist_pct,dist_atr,state}、price_volume_corr_20
+│  │  ├─ vp             # poc/vah/val、price_location(above_vah/in_va/below_val)、va_width_atr、dist_poc_atr、
+│  │  │                 # hvn/lvn、zones[{type,low,high,center,width_atr,strength,volume_share,side,dist_atr,touches,holds,breaks,last_touch,role}]、
+│  │  │                 # nearest_support/resistance、rolling_24h{current,prior,migration{poc_delta*,poc_direction,va_direction}}
+│  │  ├─ divergences    # [{indicator:rsi|macd_hist|obv|cvd, side:bull|bear, kind:regular_*|hidden_*, price_pivots, osc_pivots, bars_between, age_bars, strength}]
+│  │  ├─ patterns       # 最近 6 bar：doji/hammer/shooting_star/engulfing/inside/outside（bars_ago/side/strength）
+│  │  └─ events         # 最近 24 bar：ema_cross/macd_cross/rsi_threshold/donchian_break/volume_surge/divergence（bars_ago/ts/…）
+│  └─ macro             # 同 micro schema
+├─ levels               # price、atr_ref；support[] / resistance[] / at_price[]（按 dist_atr 排序，最多 8/边）：
+│                       # {side,center,low,high,width_atr,dist_atr,dist_pct,sources,types,n_sources,strength,touches,holds,breaks,role,score}
+│                       # nearest_support/resistance；prior_day{date,open,high,low,close,poc,vah,val}；bands_total
+├─ positioning          # open_interest{value,delta_pct{1h,4h,24h},percentile_168h,z_168h,change_24h_pct}
+│                       # long_short_ratio / taker_long_short_ratio / top_long_short_accounts{value,delta,z,pct,level,crowding}
+│                       # funding_rate{last,mean_24h,sum_24h,percentile,z,state}；liquidations{available:false,reason}
+│                       # oi_price_regime(long_buildup|short_buildup|short_covering|long_unwind|neutral|unavailable)、price_change_24h_pct
+├─ regime               # flags{micro_*/macro_*/near_*/crowded_*/funding_*/oi_*/liquidation_data_missing/optional_derived_missing...}
+│                       # cross_timeframe{trend_direction/alignment, momentum_direction/alignment, volatility_state/alignment, structure_location/alignment}
+│                       # labels[]（人类可读标签，如 macro_trend_down / micro_squeeze / near_resistance / oi_price_short_buildup）
+├─ quality              # ok, warnings[], missing[], derived{kind:available}, window{bars,start/end}, notes[]
+└─ params               # 本次生效 observation 配置快照（自描述；便于回放/审计）
+```
+
+**示例（真实数据 BTCUSDT ts=1796052600000，截取）**：
+```json
+"trend": {"ema": {"8": {"value": 59002.05, "dist_atr": -0.329, "slope_atr": -0.135}, "55": {"value": 59517.71, "dist_atr": -1.718}, "200": {"value": 59633.26, "dist_atr": -2.029}},
+          "ema_stack": "bearish", "alignment": "bearish_stack",
+          "crosses": {"8x21": {"state": "bear", "bars_ago": 38}, "21x55": {"state": "bear", "bars_ago": 30}, "55x200": {"state": "bear", "bars_ago": 8}},
+          "adx": {"value": 23.5, "state": "trending", "direction": "bear"}, "efficiency_ratio": -0.31},
+"momentum": {"rsi": {"14": {"value": 39.41, "zone": "neutral", "percentile": 27.6}}, "macd": {"state": "bearish"}, "stochastic": {"zone": "neutral"}},
+"volatility": {"atr": {"value": 371.24, "pct_of_price": 0.63, "percentile": 100.0, "expansion_index": 1.68}, "squeeze": {"ratio": 1.316, "state": "normal"}, "state": "expanding"},
+"volume": {"cvd": {"ratio": {"4": -0.023, "8": -0.039, "24": -0.018, "48": -0.041}, "state": "neutral"}, "obv": {"state": "falling"}, "cmf": {"value": 0.012}},
+"vp": {"poc": 59295.49, "vah": 60056.7, "val": 59035.57, "price_location": "below_val", "va_width_atr": 2.75, "zones": 3},
+"divergences": [{"indicator": "obv", "kind": "hidden_bearish", "age_bars": 4}],
+"patterns": [{"name": "bullish_engulfing", "bars_ago": 0}, {"name": "inside_bar", "bars_ago": 2}]
+```
+真实 sample：约 **27.4 KB/observation**，**~0.13 s/ts**（单次构建）；旧根缺失 taker/top LS → `quality.missing` 注明、对应 `available=false`；`liquidations` 固定缺失。
+
+## 4. 指标目录（v1 已实现）
+
+| 组 | 指标（策略无关） |
+|---|---|
+| price | 最后 OHLCV、quote_volume、trades、1-bar return、range_atr、gap_atr、CLV、body/wick 比、wick_skew |
+| trend | **EMA 8/21/55/200**（值/距价 ATR/%/斜率 ATR）、EMA stack/alignment、EMA 交叉 8×21 / 21×55 / 55×200（方向/bar 龄/ts）、ADX(14)+DI、Efficiency Ratio(20)、线性回归(50) 斜率/R²、swing 高低点与 HH/HL/LH/LL、突破最近 swing |
+| momentum | **RSI 7/14/21**（值/超买超卖区/3-bar 斜率/percentile）、**MACD**(12,26,9 值/signal/hist/状态/交叉/perc)、**Stochastic**(14,3,3 K/D/区/交叉)、KDJ(9,3,3)、CCI(20)、Williams %R(14)、MFI(14)、ROC 4/8/24 |
+| volatility | ATR(14)（值/%/perc/z/5-bar 变化/基线/expansion）、Bollinger(20,2)（上下轨/width/%B/带宽 perc）、Keltner(20,1.5)、Squeeze(bb/kc)、Donchian(20)（位置/突破）、Realized vol 24h/72h、24h range/位置、状态 normal/expanding/extreme/compressing |
+| volume | volume/quote/trades/avg trade size、MA20/50、vol ratio/z/percentile、taker buy ratio、large trade z、**CVD 4/8/24/48** + 24h net、OBV 斜率/状态、CMF(20)、**VWAP 6h/24h/72h**（距价 ATR/%）、price-volume corr(20) |
+| volume_profile | POC/VAH/VAL、price_location、VA width、dist POC、HVN/LVN、**zones**（HVN/LVN 带：边界/宽度/强度/volume_share/距价/touches/holds/breaks/role）、nearest S/R、**rolling 24h 当前 vs 前 24h VP 迁移**；全局 **prior-day**（前 UTC 日 OHLC+POC/VAH/VAL） |
+| levels | 由 micro/macro VP zones + swing 高低点 + prior-day H/L/POC/VAH/VAL 合并的**支撑/阻力带**（ATR 合并/多源合流评分/距离/触碰/守住/突破/broken support/resistance 角色）；按距离排序；nearest |
+| divergences | **RSI14 / MACD hist / OBV / CVD 累计** 的 regular/hidden bull/bear 背离（最近两个 swing；pivot/最小间隔/最大龄/强度/两 pivot 详情） |
+| patterns | doji、hammer、shooting star、bullish/bearish engulfing、inside/outside bar（最近 6 bar） |
+| events | EMA cross、MACD cross、RSI 70/30 穿越、Donchian 突破、volume surge、divergence（最近 24 bar） |
+| positioning | OI（值、1/4/24h delta、168h 分位/z）、LS 账户比、taker LS、top LS 账户比（同统计 + crowding）、funding（last/24h mean/sum/168h 分位/z/state）、**OI×price 24h 状态**、liquidations 缺失标记 |
+| regime | 每 tf 状态（trend up/down/range/strong、squeeze/expanding/high_vol/low_vol、overbought/oversold、volume surge、bull/bear flow、divergence、breakout、ADX/ER）、全局 near S/R、crowding、funding、OI regime、**cross-timeframe alignment**、labels |
+| context | as_of、UTC hour/weekday、session（asia/europe/us/late）、is_weekend、intervals、last price、ATR micro/macro |
+
+**明确不做**：策略参数/阈值决策、方向/交易建议、entry/SL/TP、订单、LLM、跨品种相关（raw_v1 只有 BTC/XAUT）、orderbook/逐笔（Step1 未采集；klines 的 taker-buy 聚合用于 CVD）、清算（无公开数据）。
+
+## 5. 存储、版本与运行
+
+- 文件：`<data_root>/<SYMBOL>/observation/<UTC ts>_<key>.json`（如 `observation/20261130T143000Z_<12hex>.json`）；不可变；旧 `feature/` 不动。
+- Key：`H("observation", symbol, ts, window_klines_hash, window_derived_hash, derived_full_hash, obs_version)`；`obs_version = "1-" + observation_config_hash`（config + profile identity）；`derived_full_hash` 覆盖全量 derived（切 `window_at` 的短 lookback 不足以算 OI/LS/funding 的 delta/z/pct）。
+- 配置：`config/observation.yaml`（全局默认；所有参数在文件内）+ 可选 `config/timeframes/<id>/observation.yaml`（覆盖）；`config_validate.py` 校验各 profile；artifact `params` 存生效配置快照。
+- 命令：
+  ```bash
+  # 单 ts 构建（只校验不落盘）：新 env/CLI 命名
+  DATA_ROOT=backtest python3 -m src.stages.observation BTC --ts 2026-11-30T14:30:00Z --no-write
+  # 窗口/全量（写 observation/；不调用 LLM）
+  DATA_ROOT=backtest python3 -m src.stages.observation BTC --from 2026-11-16 --to 2026-12-15
+  # 切换周期/数据根
+  python3 -m src.stages.observation BTC --timeframe 15m_1h --data-root backtest --ts ...
+  ```
+- 性能：单 ts 约 0.12–0.15 s（含 336 macro + 240 micro 指标 + VP + 全部 derived 读）；bulk 可加 derived 缓存/并行（见 residual）。27KB/ts；40d×30m ≈ 1416 ts → 约 39MB/symbol。
+- 测试：`tests/unit/test_obs_indicators.py`（新指标/背离）、`tests/unit/test_observation.py`（结构/分组/levels/positioning/质量/key/幂等/配置版本/round-trip）；全量 **393 passed**；`config_validate` 0 err/0 warn（含四 profile observation 校验）。
+
+## 6. Step 3 接口（先约定、不实现）
+
+- Step 3 可按 `(symbol, ts)` 读 `observation`（或直接读 JSON），取所需组；Step3 的 prompt/decision 不直接依赖 `feature`；旧 `read`/`decision` 暂留（冻结/历史）。
+- 不预判 Step3 形态：observation 同时服务“LLM 读结构化观测”和“本地确定性规则/几何”两种消费；真实价位+ATR/百分比归一化+状态标签都在。
+- 后续若 Step3 需要时间序列（如指标轨迹/多 bar 演化），优先在 Step3/分析层按 `window hashes` 回放，或后续加可选 `series` 块；v1 不复制 raw/全序列。
+
+## 7. 自评与 residual（9/10）
+
+已达成：策略/方向无关；EMA8/21/55/200、RSI7/14/21、MACD/Stoch/KDJ/CCI/WR/MFI/ROC、ADX/ER/linreg、ATR/BB/KC/Donchian/RV/squeeze、量能/CVD/OBV/CMF/VWAP、VP/zones/rolling/prior-day、S/R 带合流、四类背离、K 线形态、事件、持仓/funding/OI-price、regime/cross、context/quality；分组与存储/key/配置/测试/文档齐备；不改旧 key。
+
+到 10/10 的候选（按需）：
+1. bulk 构建优化：derived 全量读按 stage run 缓存（当前每 ts 重读全量 derived）、并行/批量；实测 1416 ts 时间。
+2. 可选 `series`/多 bar 演化块 + 压缩/索引（若 Step3 需要轨迹）。
+3. 指标/结构增强：session VWAP、Stoch RSI、Fibonacci/round numbers、BOS/CHoCH 显式事件、more candle patterns、跨品种（BTC↔XAUT）相关/比值（需扩 Step1 数据或同 root 多 symbol）。
+4. 校准：用已知 chart/参考库核对 EMA/RSI/ADX/VP 数值；参数/阈值调优（先由 Step3/研究反馈驱动）。
+5. 旧 `distill.py`/`feature` 与 v2 研究代码在 Step3 接入后归档/清理。
+
+## 8. 文件地图
+
+- `config/observation.yaml` — 参数/阈值默认（每 profile 可覆盖）。
+- `src/pipeline/indicators.py` — 新增 MACD/Stoch/ADX/CCI/WR/MFI/OBV/CMF/VWAP/Donchian/linreg/percentile/z/pivots（原函数未改）。
+- `src/pipeline/observation/` — `config.py`（加载/hash/校验）、`vp.py`（VP/zones/rolling/prior-day）、`divergence.py`、`timeframe.py`（单周期指标/事件/形态）、`levels.py`（S/R 带合并）、`positioning.py`（derived/OI-price）、`regime.py`（flags/cross/labels）、`builder.py`（组装/quality/clean）。
+- `src/stages/observation.py` — Stage 2 observation CLI/artifact（`--timeframe/--data-root/--ts/--all/--no-write`）。
+- `src/store/{keys,paths,artifacts}.py` — observation key/dir/artifact 注册（旧 key 不变）。
+- `tests/unit/test_obs_indicators.py`、`tests/unit/test_observation.py`。
