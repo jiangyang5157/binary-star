@@ -1,7 +1,7 @@
 # Step 4 — strategy_decision 接口契约（仅接口约定；**未实现**，等 Step3 稳定后设计）
 
 > 2026-12-19 与 Step3 冻结一起约定。Step4 = **strategy-specific 的本地策略 + 确定性风控/执行 gate → OrderIntent**；LLM 不拥有 order 权。
-> 新名字/新 key/新 artifact：**`strategy_decision`**；不复用旧 `decision`/`DECISION_VERSION`/旧 decision key。Step4 策略/实现尚未设计，本文件只定边界与消费契约。
+> 新名字/新 key/新 artifact：**`strategy_decision`**；不复用旧 `decision`/`DECISION_VERSION`/旧 decision key。本文件只定边界与消费契约；详细设计草案见 **`design-step4-strategy-decision.md`**（v0.1，未实现）。
 
 ## 1. 输入
 
