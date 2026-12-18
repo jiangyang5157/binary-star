@@ -119,3 +119,16 @@
 - `vp`/`ema`/`squeeze` 已有 3 个策略方向；squeeze round2 后**均负**（best 待整理：`sq_bp10` BTC net −35.20；`sq_bp30` BTC −50.32 / XAUT −7.64 gross +2.23；无正）。
 - 当前结论：**尚无 net 正、样本足够的候选**；BTC 最接近仅差 ~1R（n=12，val n=5）→ 继续会很容易过拟合。owner 新目标：至少一个 symbol 正收益；需要 audit 工具 + 更谨慎地做 **成本/几何/过滤**，并准备扩数据/Step2 特征（20/80 MA 当前 Observation 没有；taker/top 仅近 29d）。
 - **Audit 工具**：`step4_data_audit.py`、`step4_strategy_audit.py`；数据审计：字段全非空、taker/top 仅 1411/8717、donchian breakouts 831；候选逐笔/funnel/完整性检查通过（无未来/重叠/价格不一致）。
+
+## Round 4（EMA；audit 后邻域；仍未净正）与 audit 读数
+
+- `ema_adx28_atr2p0` audit（`step4-audit-ema-adx28.md`）：
+  - BTC n=12；long 6 单 **net +0.472R** / short 6 单 −1.465R；trend_up +0.472 / trend_down −1.465；ADX 25–30 +0.915 / 30+ −1.909；vol compressing +3.425（n2）/ expanding −2.361（n4）/ normal −2.057（n6）；hold 5–9 负、20+ 正；全部 integrity/funnel ✅。
+  - XAUT n=13 net −7.84；long/short 均弱。样本都太小，**不能按 side/ADX/vol 事后挑最优格**。
+- Round4（4 变体；`step4-research-ema-trend-round4.md`）：
+  - **`ema_adx28_atr2p5`**：BTC 12 closed / win 41.7% / gross +2.823 / fee 3.034 / **net −0.211** / PF 0.98 / worst −1.50 / maxDD −3.40；val n=5 net −0.029；XAUT 11 closed net −6.442。
+    - audit：long 6 单 **net +0.966R**（PF 1.24）/ short 6 单 −1.177R；仍 n=6，不能当正收益策略。
+  - `ema_adx30_atr2p0` BTC −3.068 / XAUT −1.955；`ema_adx30_atr2p5` BTC −2.663；`ema_adx28_atr2p5_age2` BTC −0.564 / XAUT −2.492。
+- 当前最接近：BTC `ema_adx28_atr2p5` net **−0.211R / 12 笔**（long-only 6 笔 +0.966R）；`ema_adx22_atr2p0` val +0.24R（n14）；**无 net 正、样本足够的候选**。
+- **判断**：180d 上 ADX≥28 只剩 12 笔；再调就是过拟合。要在“至少一个 symbol 正收益”上拿到更可信结果，优先 **扩历史（archive 360d，0 LLM）→ Step2 重跑**，用同一套 audit；或在明确标注 exploratory 下测试 long-only/成本几何，但暂不当作正收益策略。
+- 0 LLM；移动止损不做；Step1/2 当前 root 未改。

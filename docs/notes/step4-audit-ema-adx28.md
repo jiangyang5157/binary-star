@@ -7,7 +7,7 @@
 - strategy=ema_trend; hash=`bfecdf201fba`; H12 — ADX >= 28
 
 - **P&L**：n=12; win=41.7%; **netR=-0.993**; grossR=2.779; feeR=3.772; avgR=-0.083; avgWin=1.61; avgLoss=-1.29; payoff=1.25; **PF=0.89**; worst=-1.62; maxConsecLoss=3; maxDD=-3.50; TP/SL=5/7
-- **Funnel**：enter=18; busy=6; active=12; filled=12; timeout=0; fill_rate=—; signal_fill=—; avgWait=—
+- **Funnel**：enter=18; busy=6; active=12; filled=12; timeout=0; fill_rate=100.0%; signal_fill=66.7%; avgWait=1.00
 
 ### Integrity checks
 
@@ -104,7 +104,7 @@
 - strategy=ema_trend; hash=`bfecdf201fba`; H12 — ADX >= 28
 
 - **P&L**：n=13; win=30.8%; **netR=-7.838**; grossR=-1.467; feeR=6.371; avgR=-0.603; avgWin=1.39; avgLoss=-1.49; payoff=0.93; **PF=0.42**; worst=-1.60; maxConsecLoss=4; maxDD=-7.84; TP/SL=4/9
-- **Funnel**：enter=16; busy=3; active=13; filled=13; timeout=0; fill_rate=—; signal_fill=—; avgWait=—
+- **Funnel**：enter=16; busy=3; active=13; filled=13; timeout=0; fill_rate=100.0%; signal_fill=81.2%; avgWait=1.00
 
 ### Integrity checks
 

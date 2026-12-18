@@ -197,6 +197,15 @@ def main(argv=None) -> int:
             from scripts.eval_strategy_decision import _simulate_symbol
             sim = _simulate_symbol(sym, ds, cfg, v["dec"])
             st = _stats(sim["trades"])
+            _enter = int(sim["enter_signals"]); _busy = int(sim["skipped_busy"]); _timeout = int(sim["pending_timeout"])
+            _filled = len(sim["trades"]) + int(sim["open_end"]); _active = max(0, _enter - _busy)
+            _waits = [t.get("fill_wait_bars") for t in sim["trades"] if t.get("fill_wait_bars") is not None]
+            st.update({"enter_signals": _enter, "busy": _busy, "pending_timeout": _timeout,
+                       "open_end": int(sim["open_end"]), "filled": _filled, "orders_active": _active,
+                       "fill_rate": (_filled / _active if _active else None),
+                       "timeout_rate": (_timeout / _active if _active else None),
+                       "signal_fill_rate": (_filled / _enter if _enter else None),
+                       "avg_fill_wait_bars": (sum(_waits) / len(_waits) if _waits else None)})
             trades = []
             for tr in sim["trades"]:
                 t = dict(tr); t["symbol"] = sym; t.update(ctx_by[sym].get(int(tr["ts"]), {}))

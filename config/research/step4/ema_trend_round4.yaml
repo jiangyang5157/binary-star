@@ -1,0 +1,25 @@
+# ema_trend round 4（审计后；BTC ADX28 最接近；只测 cost/ADX 邻域，避免大网格）
+- id: ema_adx28_atr2p5
+  description: "H16 — ADX>=28 + ATR stop 2.5"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, cross_max_age: 4, require_macro_alignment: true, require_trend_ema: true, min_adx: 28, atr_stop: 2.5, target_r: 2.0, order_type: market}
+- id: ema_adx30_atr2p0
+  description: "H17 — ADX>=30 + ATR stop 2.0"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, cross_max_age: 4, require_macro_alignment: true, require_trend_ema: true, min_adx: 30, atr_stop: 2.0, target_r: 2.0, order_type: market}
+- id: ema_adx30_atr2p5
+  description: "H18 — ADX>=30 + ATR stop 2.5"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, cross_max_age: 4, require_macro_alignment: true, require_trend_ema: true, min_adx: 30, atr_stop: 2.5, target_r: 2.0, order_type: market}
+- id: ema_adx28_atr2p5_age2
+  description: "H19 — ADX>=28 + ATR 2.5 + fresher cross (age<=2)"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, cross_max_age: 2, require_macro_alignment: true, require_trend_ema: true, min_adx: 28, atr_stop: 2.5, target_r: 2.0, order_type: market}
