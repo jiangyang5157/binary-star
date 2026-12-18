@@ -99,10 +99,21 @@ observation/v1
 
 - **同一套 schema**：`timeframes.micro` 与 `timeframes.macro` 都走同一个 `build_timeframe()`，字段/公式完全一致；快照文本也是「macro 块 + micro 块 + 全局块（levels/positioning/cross/regime/quality）」。**不做两套设计**，LLM 看两周期时可直接并排比较。
 - **默认参数共用**：`config/observation.yaml` 同时作用于 micro/macro。bar-based 指标（EMA/RSI/MACD/ATR/BB/Stoch/pivot lookback/形态窗口）用相同 **bar 数**，所以实际覆盖时间跨度不同（120 bar = 30h on 15m、120h=5d on 1h），这是“按各自周期结构看”的默认口径；time-based 项（VWAP 6/24/72h、realized vol 24/72h、rolling VP 24h、cross corr hours）按小时换算，两周期口径一致。
-- **可按周期/按 profile 覆盖**：
+- **可按周期/按 profile 覆盖（已实现 + 测试）**：
   - 全局文件 `config/observation.yaml` → 可选 `config/timeframes/<id>/observation.yaml`（整份覆盖，影响该 profile 的 micro+macro）；
-  - 可选顶层 `micro:` / `macro:` 覆盖块（只覆盖该 timeframe 的指标/结构参数；`levels/positioning/cross/regime` 仍用全局）；`config_validate` 校验；
+  - 可选顶层 `micro:` / `macro:` 覆盖块：只覆盖该 timeframe 的指标/结构/阈值参数（trend/momentum/volatility/volume/volume_profile/divergence/structure/patterns/events/thresholds）；该 timeframe 的 regime flags 阈值跟随 micro/macro thresholds；`levels`、`positioning`、`cross`、全局 near/crowding/funding/OI flags 与跨周期 alignment 仍用全局 base cfg；
+  - 合并函数 `resolve_timeframe_config()`；`config_validate` 校验（覆盖类型/部分合并）；
   - 配置合并后进 `observation_config_hash` → 不同参数/不同 profile 生成不同 `obs_version`/key，不会混。
+  - 示例（真实可用）：
+    ```yaml
+    # config/observation.yaml（或 config/timeframes/15m_1h/observation.yaml）
+    micro:
+      divergence: {lookback_bars: 90}
+    macro:
+      trend: {swing_lookback: 240}
+      divergence: {lookback_bars: 180, max_age_bars: 18}
+    ```
+  - 测试：`test_per_timeframe_override_scope_and_thresholds`（micro RSI7 vs macro 默认 7/14/21；micro volume_surge 阈值生效、macro 999 不触发；非法覆盖类型报错）、`test_history_cache_and_batch_workers`（覆盖改变 obs key）。
 - **建议**：默认先共用一个参数集（公式/统计口径一致、便于对比/校准）；只有样本发现某周期尺度不合适时（例如 4h macro 的 swing/divergence lookback 需要更长）再加 `micro:/macro:` 覆盖，不预先分叉。
 - profile 决定 micro/macro 的 interval/window bar 数（如 15m_1h=240/336；1h_4h=240/210），observation 自动适配；不同 profile 需独立数据根（Step1 manifest 绑定）。
 

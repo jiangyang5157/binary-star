@@ -75,11 +75,15 @@ def _tf_flags(tf: dict, prefix: str, th: dict) -> Dict[str, bool]:
     }
 
 
-def build_regime(micro: dict, macro: dict, positioning: dict, levels: dict, cfg: dict) -> dict:
+def build_regime(micro: dict, macro: dict, positioning: dict, levels: dict, cfg: dict,
+                 micro_cfg: Optional[dict] = None, macro_cfg: Optional[dict] = None) -> dict:
+    """regime flags。per-timeframe `thresholds` 覆盖会用于该 timeframe 的 flags；全局块仍用 base cfg。"""
     th = cfg.get("thresholds") or {}
+    mth = {**th, **((micro_cfg or {}).get("thresholds") or {})}
+    Mth = {**th, **((macro_cfg or {}).get("thresholds") or {})}
     flags: Dict[str, bool] = {}
-    flags.update(_tf_flags(micro, "micro", th))
-    flags.update(_tf_flags(macro, "macro", th))
+    flags.update(_tf_flags(micro, "micro", mth))
+    flags.update(_tf_flags(macro, "macro", Mth))
     # cross-timeframe
     md, md_dir = _trend_dir(micro), _trend_dir(macro)
     m_mom, m_mom_dir = _momentum_dir(micro), _momentum_dir(macro)

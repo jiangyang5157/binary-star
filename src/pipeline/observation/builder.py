@@ -107,7 +107,7 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
     levels = lvmod.build_levels(micro if isinstance(micro, dict) else {}, macro if isinstance(macro, dict) else {},
                                 prior_day, price, micro_atr, cfg)
     regime = regmod.build_regime(micro if isinstance(micro, dict) else {}, macro if isinstance(macro, dict) else {},
-                                 positioning, levels, cfg)
+                                 positioning, levels, cfg, micro_cfg=micro_cfg, macro_cfg=macro_cfg)
     cross_asset = crossmod.build_cross(symbol, window, peer_windows or {}, cfg, sys_cfg, int(ts))
     # quality
     missing: List[str] = []

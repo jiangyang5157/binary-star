@@ -306,3 +306,24 @@ def test_batch_process_parallel_equivalence(tmp_path):
         assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
     st2 = obs_stage.run(SYM, ts_list, cfg, write=True, log=False, workers=2)
     assert st2["built"] == 0 and st2["reused"] == len(ts_list) and st2["failed"] == 0
+
+
+def test_per_timeframe_override_scope_and_thresholds(tmp_path):
+    """micro:/macro: 覆盖只影响该 timeframe 的指标/结构/阈值（含 regime flags），不污染另一周期。"""
+    cfg = _root(tmp_path)
+    cfg2 = load_observation_config()
+    cfg2["micro"] = {"thresholds": {"volume_surge": 0.0}, "momentum": {"rsi_periods": [7]}}
+    cfg2["macro"] = {"thresholds": {"volume_surge": 999.0}, "trend": {"swing_lookback": 60},
+                     "divergence": {"lookback_bars": 40}}
+    rec = obs_stage.build_observation_artifact(SYM, TS, cfg, obs_cfg=cfg2, write=False)
+    assert set(rec["timeframes"]["micro"]["momentum"]["rsi"]) == {"7"}
+    assert set(rec["timeframes"]["macro"]["momentum"]["rsi"]) == {"7", "14", "21"}
+    flags = rec["regime"]["flags"]
+    assert flags["micro_volume_surge"] is True          # micro threshold=0 → surge
+    assert flags["macro_volume_surge"] is False         # macro threshold=999 → no surge
+    assert rec["timeframes"]["macro"]["trend"]["swings"]["structure"] in ("HH_HL", "LH_LL", "mixed")
+    # 非法覆盖类型 → 校验报错
+    bad = load_observation_config(); bad["micro"] = "not-a-dict"
+    with pytest.raises(ValueError):
+        from src.pipeline.observation.config import validate_observation_config
+        validate_observation_config(bad)

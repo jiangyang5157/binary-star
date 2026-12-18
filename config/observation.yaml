@@ -1,7 +1,8 @@
 # Step 2 Observation 配置（策略无关 / 方向无关；市场观测指标与阈值）。
 # 加载顺序：本文件 → config/timeframes/<profile>/observation.yaml（可选，覆盖本文件）。
 # 不同周期：micro/macro 共用同一套 schema 与这些默认参数；如需按周期分别调，可加顶层 `micro:` / `macro:` 覆盖块
-#   （只覆盖该 timeframe 的指标/结构参数；levels/positioning/cross/regime 仍用全局），或直接放 profile observation.yaml。
+#   （只覆盖该 timeframe 的指标/结构/阈值参数；levels/positioning/cross 与跨周期/全局 regime flags 仍用全局；
+#    该 timeframe 的 regime flags 阈值会跟随 micro:/macro: thresholds），或直接放 profile observation.yaml。
 #   bar-based 指标（EMA/RSI/ATR/形态/pivot lookback 等）在 micro/macro 用相同 bar 数 → 实际覆盖的时间跨度不同；
 #   time-based（VWAP/realized vol hours、rolling VP hours、cross hours）按小时换算 → 两周期口径一致。
 # 配置 hash 进入 observation_version/key；改参数会产生新 observation 版本（不改变旧 feature/read/decision key）。
