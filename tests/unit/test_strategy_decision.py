@@ -166,3 +166,27 @@ def test_trigger_switches_for_research_variants():
     micro["trend"]["market_structure"]["last_bos"] = {}
     assert _structure_trigger(micro, "bull", 4, allow_bos=False)
     assert _structure_trigger(micro, "bull", 4, allow_bos=False, allow_choch=False) is None
+
+
+def test_ema_trend_baseline_enter_long_and_short_symmetry():
+    from src.pipeline.strategy_decision.ema_trend import evaluate_ema_trend
+    dec = load_decision_config(); cost = cost_model("BTCUSDT")
+    o = copy.deepcopy(OBS)
+    o["timeframes"]["micro"]["price"]["close"] = 59600.0
+    o["timeframes"]["micro"]["trend"]["alignment"] = "bullish_stack"
+    o["timeframes"]["macro"]["trend"]["alignment"] = "bullish_stack"
+    o["timeframes"]["micro"]["trend"]["crosses"]["8x21"] = {"state": "bull", "bars_ago": 1, "last_cross_ts": 1796052000000}
+    p = copy.deepcopy(dec); p["strategy"] = "ema_trend"
+    p["ema_trend"] = {"fast": 8, "slow": 21, "trend": 55, "cross_max_age": 4,
+                      "require_macro_alignment": True, "require_trend_ema": True,
+                      "min_adx": 0, "atr_stop": 1.5, "target_r": 2.0, "order_type": "market"}
+    p = validate_decision_config(p)
+    r = evaluate_ema_trend(o, p, p["risk"], cost, 0)
+    assert r["branch"] == "ema_trend" and r["decision"]["action"] == "enter" and r["decision"]["side"] == "long"
+    oi = r["decision"]["order_intent"]
+    assert oi["order_type"] == "market" and oi["reward_risk"] == 2.0 and oi["take_profit"] > oi["entry"] > oi["stop_loss"]
+    assert r["risk"]["checks"]["rr_net"] is True
+    # old cross → hold
+    o["timeframes"]["micro"]["trend"]["crosses"]["8x21"]["bars_ago"] = 10
+    r2 = evaluate_ema_trend(o, p, p["risk"], cost, 0)
+    assert r2["decision"]["action"] == "hold" and "no_cross" in r2["decision"]["reason_codes"]

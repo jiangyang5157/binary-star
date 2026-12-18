@@ -61,22 +61,34 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
             skipped_busy += 1
             continue
         oi = d["decision"]["order_intent"]
-        side = d["decision"]["side"]; entry = float(oi["entry"]); sl = float(oi["stop_loss"]); tp = float(oi["take_profit"])
-        pto = int(oi.get("pending_timeout_min") or 120)
-        deadline = ts + pto * 60_000
+        side = d["decision"]["side"]; entry_ref = float(oi["entry"]); sl = float(oi["stop_loss"]); tp = float(oi["take_profit"])
+        order_type = str(oi.get("order_type") or "limit").lower()
         fill_i = None
-        for j in range(start + 1, len(bars)):
-            b = bars[j]
-            if int(b["open_time"]) > deadline:
-                break
-            if side == "long" and float(b["low"]) <= entry:
-                fill_i = j; break
-            if side == "short" and float(b["high"]) >= entry:
-                fill_i = j; break
-        if fill_i is None:
-            pending_timeout += 1
-            busy_until_idx = max(busy_until_idx, max([j for j in range(start + 1, len(bars)) if int(bars[j]["open_time"]) <= deadline] or [start]))
-            continue
+        if order_type == "market":
+            # market: next micro bar open (no lookahead; decision at ts close)
+            if start + 1 < len(bars):
+                fill_i = start + 1
+                entry = float(bars[fill_i]["open"])
+            else:
+                pending_timeout += 1
+                busy_until_idx = len(bars) - 1
+                continue
+        else:
+            entry = entry_ref
+            pto = int(oi.get("pending_timeout_min") or 120)
+            deadline = ts + pto * 60_000
+            for j in range(start + 1, len(bars)):
+                b = bars[j]
+                if int(b["open_time"]) > deadline:
+                    break
+                if side == "long" and float(b["low"]) <= entry:
+                    fill_i = j; break
+                if side == "short" and float(b["high"]) >= entry:
+                    fill_i = j; break
+            if fill_i is None:
+                pending_timeout += 1
+                busy_until_idx = max(busy_until_idx, max([j for j in range(start + 1, len(bars)) if int(bars[j]["open_time"]) <= deadline] or [start]))
+                continue
         risk_unit = abs(entry - sl) + slip
         exit_price = None; exit_reason = None; closed_i = None
         for j in range(fill_i, len(bars)):
@@ -98,7 +110,8 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
         gross = (exit_price - entry) if side == "long" else (entry - exit_price)
         net = gross - fee
         r = net / risk_unit
-        trades.append({"ts": ts, "branch": branch, "side": side, "entry": entry, "exit": exit_price,
+        trades.append({"ts": ts, "branch": branch, "side": side, "order_type": order_type,
+                       "entry": entry, "exit": exit_price,
                        "exit_reason": exit_reason, "gross": gross, "fee": fee, "net": net,
                        "r": r, "risk_unit": risk_unit, "bars_held": closed_i - fill_i + 1})
     return {"trades": trades, "hold_reasons": hold_reasons, "branch_counts": branch_counts,
@@ -115,9 +128,24 @@ def _stats(trades: List[dict]) -> dict:
     cum = 0.0; peak = 0.0; maxdd = 0.0
     for r in rs:
         cum += r; peak = max(peak, cum); maxdd = min(maxdd, cum - peak)
+    # payoff / tail diagnostics（win rate 只是诊断；net R / expectancy / payoff 才是主指标）
+    streak = 0; max_streak = 0
+    for r in rs:
+        if r <= 0:
+            streak += 1; max_streak = max(max_streak, streak)
+        else:
+            streak = 0
+    pos_sum = sum(wins); neg_sum = sum(losses)  # neg_sum <= 0
+    avg_win = (pos_sum / len(wins) if wins else None)
+    avg_loss = (neg_sum / len(losses) if losses else None)
+    pf = (pos_sum / abs(neg_sum) if neg_sum < 0 else None)
+    payoff = (avg_win / abs(avg_loss) if (avg_win is not None and avg_loss not in (None, 0)) else None)
     return {"n": n, "win_rate": len(wins) / n, "avg_r": sum(rs) / n, "net_r": sum(rs),
             "gross_r": sum(t["gross"] / t["risk_unit"] for t in trades), "fee": sum(t["fee"] / t["risk_unit"] for t in trades),
-            "avg_win_r": (sum(wins) / len(wins) if wins else None), "avg_loss_r": (sum(losses) / len(losses) if losses else None),
+            "fee_r_per_trade": (sum(t["fee"] / t["risk_unit"] for t in trades) / n),
+            "avg_win_r": avg_win, "avg_loss_r": avg_loss, "payoff_ratio": payoff, "profit_factor": pf,
+            "worst_trade_r": min(rs), "best_trade_r": max(rs), "max_consec_losses": max_streak,
+            "tail_loss_1p5": sum(1 for r in rs if r <= -1.5), "big_win_2r": sum(1 for r in rs if r >= 2.0),
             "max_dd_r": maxdd, "tp_n": sum(1 for t in trades if t["exit_reason"] == "tp"),
             "sl_n": sum(1 for t in trades if t["exit_reason"] == "sl")}
 

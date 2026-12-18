@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 from src.pipeline.observation_read import validate_read_grounding, validate_read_payload
 from src.pipeline.strategy_decision.config import cost_model
 from src.pipeline.strategy_decision.vp_regime import evaluate_vp_regime
+from src.pipeline.strategy_decision.ema_trend import evaluate_ema_trend
 from src.store import artifacts, keys
 
 STAGE = "strategy_decision"
@@ -14,13 +15,19 @@ STRATEGY_ID = "vp_regime"
 
 
 def strategy_identity(dec_cfg: dict) -> dict:
-    """strategy/risk hash（新版本常量 + 参数；成本 hash 在 builder 里按 symbol 另算）。"""
-    return {
-        "strategy_id": STRATEGY_ID,
-        "strategy_hash": keys.canon_hash({"strategy_id": STRATEGY_ID, "version": keys.STRATEGY_DECISION_VERSION,
-                                          "branches": dec_cfg.get("branches") or {}, "read": dec_cfg.get("read") or {}}),
-        "risk_hash": keys.canon_hash(dec_cfg.get("risk") or {}),
-    }
+    """strategy/risk hash（新版本常量 + 参数；成本 hash 在 builder 里按 symbol 另算）。
+
+    vp_regime hash 公式保持不变（兼容已有 artifacts）；新策略 hash 含自己的参数块。
+    """
+    sid = str(dec_cfg.get("strategy") or STRATEGY_ID)
+    if sid == "vp_regime":
+        h = {"strategy_id": sid, "version": keys.STRATEGY_DECISION_VERSION,
+             "branches": dec_cfg.get("branches") or {}, "read": dec_cfg.get("read") or {}}
+    else:
+        h = {"strategy_id": sid, "version": keys.STRATEGY_DECISION_VERSION,
+             "config": dec_cfg.get(sid) or {}, "read": dec_cfg.get("read") or {}}
+    return {"strategy_id": sid, "strategy_hash": keys.canon_hash(h),
+            "risk_hash": keys.canon_hash(dec_cfg.get("risk") or {})}
 
 
 def _read_ok(read_record: Optional[dict], observation: dict) -> Optional[dict]:
@@ -50,7 +57,13 @@ def decide(observation: dict, dec_cfg: dict, cost: dict, pending_timeout_min: in
     mode = str(read_mode or dec_cfg.get("read_mode") or "none")
     if mode not in ("none", "required"):
         raise ValueError(f"read_mode 必须是 none|required: {mode!r}")
-    eff = evaluate_vp_regime(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
+    sid = str(dec_cfg.get("strategy") or STRATEGY_ID)
+    if sid == "vp_regime":
+        eff = evaluate_vp_regime(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
+    elif sid == "ema_trend":
+        eff = evaluate_ema_trend(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
+    else:
+        raise ValueError(f"unknown strategy: {sid}")
     branch = eff["branch"]; decision = eff["decision"]; risk = eff["risk"]
     risk.setdefault("checks", {})
     read_used = False; read_key = ""; read_val = None
@@ -97,6 +110,7 @@ def build_decision_artifact(symbol: str, ts: int, observation: dict, cfg: dict, 
     """构造 strategy_decision artifact payload（可写盘）；key 含 observation/strategy/read/risk/cost。"""
     from src.pipeline import profile as _profile
     symbol = str(symbol).upper()
+    sid = str(dec_cfg.get("strategy") or STRATEGY_ID)
     ident = strategy_identity(dec_cfg)
     cost = cost if cost is not None else cost_model(symbol)
     if pending_timeout_min is None:
@@ -104,7 +118,7 @@ def build_decision_artifact(symbol: str, ts: int, observation: dict, cfg: dict, 
     res = decide(observation, dec_cfg, cost, int(pending_timeout_min),
                  read_record=read_record, read_mode=read_mode)
     cost_hash = keys.canon_hash(cost)
-    rkey = keys.strategy_decision_key(str(observation.get("key") or ""), STRATEGY_ID,
+    rkey = keys.strategy_decision_key(str(observation.get("key") or ""), sid,
                                       ident["strategy_hash"], res["read_mode"],
                                       res.get("observation_read_key") or "", ident["risk_hash"], cost_hash)
     payload: Dict[str, Any] = {
@@ -112,7 +126,7 @@ def build_decision_artifact(symbol: str, ts: int, observation: dict, cfg: dict, 
         "symbol": symbol, "ts": int(ts),
         "observation_key": observation.get("key"),
         "observation_ref": f"observation/{keys.ts_name(int(ts))}_{observation.get('key')}.json",
-        "strategy_id": STRATEGY_ID, "strategy_version": keys.STRATEGY_DECISION_VERSION,
+        "strategy_id": sid, "strategy_version": keys.STRATEGY_DECISION_VERSION,
         "strategy_hash": ident["strategy_hash"],
         "branch": res["branch"],
         "read_mode": res["read_mode"], "read_used": bool(res["read_used"]),

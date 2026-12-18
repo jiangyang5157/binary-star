@@ -67,3 +67,25 @@
   1. `ema_trend`：只 EMA（21/55/200 或 8/21/55）+ ATR，简单趋势/回踩；固定 SL/TP；0 LLM；market/limit 需明确；
   2. `squeeze_breakout`：volatility/Donchian/squeeze，无 VP；同样固定 SL/TP。
 - 0 LLM；研究 runner 需扩展为多策略（strategy registry）与 market entry 模拟；先实现 `ema_trend`，再视结果决定 `squeeze_breakout`。
+
+## 评估口径修订（owner 2026-12-19 反馈）
+
+**胜率只是诊断，不是目标。** 主指标：**net R / avg R（expectancy，fee+slip 后）**、payoff（avgWin/|avgLoss|）、profit factor（PF）、maxDD、max consecutive losses、worst trade R、尾部（≤−1.5R 次数）；TP/SL 数量与 avgWin/avgLoss 必须一起看。  
+公式：`E[R] = p*avgWin + (1−p)*avgLoss`。例：30% win、avgWin +2.5R、avgLoss −1.0R → E=+0.05R/trade；40% win、avgWin +1.0R、avgLoss −1.2R → E=−0.32R/trade → **低胜率组更优**。  
+目标画像：**允许小输、绝不大输、接受小赢、偶尔大赢**；固定 SL/TP + sl buffer 让单笔尾部可控，但要看 worst R / 连续亏损 / maxDD，而非追求高胜率。  
+`scripts/eval_strategy_decision.py::_stats` 已新增 `payoff_ratio/profit_factor/fee_r_per_trade/worst_trade_r/best_trade_r/max_consec_losses/tail_loss_1p5/big_win_2r`；research 报告表已改为 net R/avg R/payoff/PF/worst/连续亏损/maxDD/TP-SL 为主，win rate 标为诊断。
+
+## 新策略 A — `ema_trend`（简单 EMA；已实现；0 LLM）
+
+- 实现：`src/pipeline/strategy_decision/ema_trend.py`；Step4 支持 `strategy: ema_trend`；`builder` 多策略 dispatch；`eval_strategy_decision.py` 新增 **market next-open** 成交（`order_type=market`；next micro bar open；limit 路径保持不变）。
+- 基线：`ema_trend_base`：micro 8x21 金叉/死叉（age≤4），macro alignment 同向，price 在 EMA55 同侧；ATR 1.5 stop；2R target；market next-open；fixed SL/TP。
+  - BTC：123 closed，win 35.8%，gross +6.28R，fee 52.43R，**net −46.14R**；avgWin 1.52 / avgLoss −1.43。
+  - XAUT：43 closed，win 32.6%，gross −2.50R，net −24.99R。
+  - 结论：gross 微正但 fee 高；win rate 无意义，net 仍负。
+- Round1（5 变体；`ema_trend_round1`）：
+  - `ema_atr2p0`: BTC net −44.31 / XAUT −36.23；`ema_21x55`: BTC −45.01 / XAUT −4.79（极低 n）；`ema_no_macro`: BTC −167.66 / XAUT −90.20（过度交易）；**`ema_adx22`**：BTC net −12.44（gross +0.39，32 closed，34.4% win，payoff 1.54）；XAUT net −7.66（gross +2.23，18 closed，38.9% win，payoff 1.32）；`ema_target3r`：BTC win 27.7%、gross +11.44、net −69.08（fee 80.5；payoff 2.38 但交易多）；XAUT −83.49。
+- Round2（4 组合；`ema_trend_round2`）：
+  - **`ema_adx22_atr2p0`**（最佳）：BTC 36 closed / win 38.9% / gross +5.37 / fee 12.32 / **net −6.95** / payoff 1.20 / PF 0.77 / worst −1.63 / maxDD −12.59；val n=14 / **net +0.24** / PF 1.02；XAUT 25 closed / win 36.0% / gross +1.14 / fee 11.68 / **net −10.54** / PF 0.55；val XAUT −5.73。
+  - `ema_adx22_target3r`: BTC win 23.1% / gross −3.72 / net −23.85 / PF 0.49（低胜率高 payoff 1.63 但 gross 不成立）；XAUT −24.43；`ema_adx22_atr2p0_target3r`: BTC −11.84 / XAUT −26.89；`ema_atr2p0_target3r`: BTC −55.87 / XAUT −62.05。
+  - 结论：**EMA 也在两轮后停止**；最好 `ema_adx22_atr2p0` 两 symbol gross 均正，但 net 均负（XAUT 明显）；BTC val n=14 net 微正（+0.24，PF 1.02）样本太小；未达到“net 正、两 symbol 成立、样本够”的候选。低胜率 3R 没有自动更优——net/expectancy 才说了算。
+- 下一步：`squeeze_breakout`（volatility/Donchian，无 VP；同 split/cost/risk/fixed SL/TP）；然后汇总本轮 best/failed 与报告。0 LLM。

@@ -26,8 +26,9 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
         raise ValueError("strategy_decision config 必须是 mapping")
     if int(cfg.get("schema") or 0) != 1:
         raise ValueError("strategy_decision.schema 必须为 1")
-    if str(cfg.get("strategy") or "") != "vp_regime":
-        raise ValueError("strategy_decision.strategy 目前只支持 vp_regime")
+    sid = str(cfg.get("strategy") or "")
+    if sid not in ("vp_regime", "ema_trend"):
+        raise ValueError("strategy_decision.strategy 只能是 vp_regime|ema_trend")
     if str(cfg.get("read_mode") or "") not in ("none", "required"):
         raise ValueError("strategy_decision.read_mode 必须是 none|required")
     rd = cfg.get("read") or {}
@@ -39,13 +40,27 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
         v = risk.get(k)
         if not isinstance(v, (int, float)) or float(v) <= 0:
             raise ValueError(f"strategy_decision.risk.{k} 必须是正数")
-    br = cfg.get("branches") or {}
-    for name in ("trend", "range"):
-        b = br.get(name)
-        if not isinstance(b, dict):
-            raise ValueError(f"strategy_decision.branches.{name} 缺失")
-        if not isinstance(b.get("enabled", True), bool):
-            raise ValueError(f"strategy_decision.branches.{name}.enabled 必须是 bool")
+    if sid == "vp_regime":
+        br = cfg.get("branches") or {}
+        for name in ("trend", "range"):
+            b = br.get(name)
+            if not isinstance(b, dict):
+                raise ValueError(f"strategy_decision.branches.{name} 缺失")
+            if not isinstance(b.get("enabled", True), bool):
+                raise ValueError(f"strategy_decision.branches.{name}.enabled 必须是 bool")
+    else:
+        ep = cfg.get("ema_trend")
+        if not isinstance(ep, dict):
+            raise ValueError("strategy_decision.ema_trend 缺失")
+        for k in ("fast", "slow", "trend"):
+            if int(ep.get(k) or 0) not in (8, 21, 55, 200):
+                raise ValueError(f"strategy_decision.ema_trend.{k} 必须是 8|21|55|200")
+        if not (int(ep["fast"]) < int(ep["slow"]) < int(ep["trend"])):
+            raise ValueError("ema_trend 需要 fast < slow < trend")
+        if float(ep.get("atr_stop", 0) or 0) <= 0 or float(ep.get("target_r", 0) or 0) <= 0:
+            raise ValueError("ema_trend atr_stop/target_r 必须为正")
+        if str(ep.get("order_type") or "market") != "market":
+            raise ValueError("ema_trend 目前只支持 order_type=market")
     return cfg
 
 

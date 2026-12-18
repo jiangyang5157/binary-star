@@ -67,8 +67,8 @@ def simulate_arm(sym: str, decisions: List[dict], cfg: dict, dec_cfg: dict, spli
     st = _stats(sim["trades"])
     # branch stats (trades by decision branch)
     bstats = {}
-    for b in ("trend", "range", "none"):
-        bs = [t for t in sim["trades"] if t.get("branch") == b]
+    for b in sorted({str(t.get("branch") or "none") for t in sim["trades"]}):
+        bs = [t for t in sim["trades"] if str(t.get("branch") or "none") == b]
         bst = _stats(bs)
         bstats[b] = {"n": bst.get("n", 0), "win_rate": bst.get("win_rate"), "net_r": bst.get("net_r"),
                      "gross_r": bst.get("gross_r"), "fee": bst.get("fee"), "avg_r": bst.get("avg_r")}
@@ -105,9 +105,10 @@ def main(argv=None) -> int:
         dec = validate_decision_config(_merge(base, v.get("overrides") or {}))
         if str(dec.get("read_mode") or "none") != "none":
             raise SystemExit(f"{rid}: research baseline 只允许 read_mode=none（read 不作方向输入）")
+        _sid = str(dec.get("strategy") or "vp_regime")
         ident = strategy_identity(dec)
         variants.append({"id": rid, "description": v.get("description", ""), "dec": dec,
-                         "strategy_hash": ident["strategy_hash"], "decisions": {s: [] for s in args.symbols.split(",")}})
+                         "strategy_id": _sid, "strategy_hash": ident["strategy_hash"], "decisions": {s: [] for s in args.symbols.split(",")}})
     symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
     pending = int(_profile.active_profile(cfg).get("pending_timeout_minutes", 120))
     t0 = time.time()
@@ -137,22 +138,22 @@ def main(argv=None) -> int:
     L = ["# Step4 research run（0 LLM）", "",
          f"> variants=`{args.variants}`; split dev ts<{SPLIT_TS} / val ts≥{SPLIT_TS}; symbols={symbols}; observations={counts}; read_mode=none; fixed SL/TP; elapsed={time.time()-t0:.1f}s.", ""]
     for v in variants:
-        L += [f"## Variant `{v['id']}`", "", f"{v['description']}", "", f"- strategy_hash: `{v['strategy_hash']}`", ""]
+        L += [f"## Variant `{v['id']}`", "", f"{v['description']}", "", f"- strategy: `{v['strategy_id']}`; strategy_hash: `{v['strategy_hash']}`", ""]
         for sym in symbols:
             for sp in ("full", "dev", "val"):
                 st = results[v["id"]]["symbols"][sym][sp]["stats"]
                 L.append(f"- {sym} [{sp}] decisions={st['decisions']} enter={st['enter_signals']} timeout={st['pending_timeout']} busy={st['busy']} closed={st.get('n',0)} win={fmt_pct(st.get('win_rate'))} netR={st.get('net_r',0):.3f} grossR={st.get('gross_r',0):.3f} feeR={st.get('fee',0):.3f} avgR={st.get('avg_r',0):.3f} maxDD={st.get('max_dd_r',0):.2f} TP/SL={st.get('tp_n',0)}/{st.get('sl_n',0)}")
         # aggregate both symbols table
-        L += ["", "| variant | split | symbol | n | win | net R | avg R | gross R | fee R | avgWinR | avgLossR | maxDD | TP/SL |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+        L += ["", "> 主指标：**net R / avg R（expectancy）/ payoff / profit factor / maxDD / 尾部**；win rate 只是诊断（低胜率 + 高 payoff 可以更好）。", "",
+              "| variant | split | symbol | n | win(诊断) | **net R** | avg R | gross R | fee R | feeR/trade | avgWinR | avgLossR | **payoff** | **PF(net)** | worst R | maxConsecLoss | maxDD | TP/SL |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
         for sym in symbols:
             for sp in ("dev", "val", "full"):
                 st = results[v["id"]]["symbols"][sym][sp]["stats"]
-                aw = "—" if st.get("avg_win_r") is None else f"{st['avg_win_r']:.2f}"
-                al = "—" if st.get("avg_loss_r") is None else f"{st['avg_loss_r']:.2f}"
-                L.append(f"| {v['id']} | {sp} | {sym} | {st.get('n',0)} | {fmt_pct(st.get('win_rate'))} | {st.get('net_r',0):.3f} | {st.get('avg_r',0):.3f} | {st.get('gross_r',0):.3f} | {st.get('fee',0):.3f} | {aw} | {al} | {st.get('max_dd_r',0):.2f} | {st.get('tp_n',0)}/{st.get('sl_n',0)} |")
+                fmt = lambda x, f=".2f": "—" if x is None else format(x, f)
+                L.append(f"| {v['id']} | {sp} | {sym} | {st.get('n',0)} | {fmt_pct(st.get('win_rate'))} | {st.get('net_r',0):.3f} | {st.get('avg_r',0):.3f} | {st.get('gross_r',0):.3f} | {st.get('fee',0):.3f} | {fmt(st.get('fee_r_per_trade'))} | {fmt(st.get('avg_win_r'))} | {fmt(st.get('avg_loss_r'))} | {fmt(st.get('payoff_ratio'))} | {fmt(st.get('profit_factor'))} | {fmt(st.get('worst_trade_r'))} | {st.get('max_consec_losses',0)} | {st.get('max_dd_r',0):.2f} | {st.get('tp_n',0)}/{st.get('sl_n',0)} |")
         L += ["", "### Branch（full）", "", "| variant | symbol | branch | closed | win | net R | gross R | fee R | avg R |", "|---|---|---|---:|---:|---:|---:|---:|---:|"]
         for sym in symbols:
-            for b in ("trend", "range", "none"):
+            for b in sorted(results[v["id"]]["symbols"][sym]["full"]["stats"].get("branches", {}).keys()):
                 bs = results[v["id"]]["symbols"][sym]["full"]["stats"].get("branches", {}).get(b, {})
                 if not bs.get("n"): continue
                 L.append(f"| {v['id']} | {sym} | {b} | {bs.get('n',0)} | {fmt_pct(bs.get('win_rate'))} | {bs.get('net_r',0):.3f} | {bs.get('gross_r',0):.3f} | {bs.get('fee',0):.3f} | {bs.get('avg_r',0):.3f} |")

@@ -1,0 +1,17 @@
+# ema_trend research baseline（0 LLM；与 vp_regime 同一 risk/cost/split/sim；fixed SL/TP；market next-open）
+- id: ema_trend_base
+  description: Simple EMA trend — micro 8x21 cross + macro alignment + price vs EMA55; ATR 1.5 stop; 2R target; market next-open
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend:
+      fast: 8
+      slow: 21
+      trend: 55
+      cross_max_age: 4
+      require_macro_alignment: true
+      require_trend_ema: true
+      min_adx: 0
+      atr_stop: 1.5
+      target_r: 2.0
+      order_type: market
