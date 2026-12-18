@@ -3,11 +3,12 @@
 > 这里是**样例输出**，不是数据根；数据根仍是 `backtest/`（旧参考数据，finalize 后重拉新根）。样例由当前代码只读生成。
 > 时间基准：`ts=1796052600000` = **2026-11-30 15:30 UTC**（observation `as_of` = 15:45 UTC，最后一根已收盘 15m bar）；样例 tag `20261130T153000Z`。
 
-## Step 2 Observation（JSON + 文本快照）
+## Step 2 Observation（JSON；source of truth）
 
 - `samples/step2/BTCUSDT_20261130T153000Z.observation.json` — BTCUSDT，ts=2026-11-30 15:30 UTC 的完整 Observation v1（timeframes + levels/fib/round + positioning + cross_asset + regime + quality + params；pretty 约 51KB，紧凑约 38KB）。
-- `samples/step2/BTCUSDT_20261130T153000Z.snapshot.md` — 同一 ts 的 Step2 文本快照（`scripts/snapshot.py --source observation` 输出；适合直接看/Step3 prompt 草稿）。
-- `samples/step2/XAUTUSDT_20261130T153000Z.*` — XAUTUSDT 同一 ts（跨品种 peer 视角；大小/结构略有差异）。
+- `samples/step2/XAUTUSDT_20261130T153000Z.observation.json` — XAUTUSDT 同一 ts（跨品种 peer 视角；大小/结构略有差异）。
+
+> **不再提供 `snapshot.md` 文本快照样本**：有了 overlay PNG 后，文本 digest 对 Step3 是重复信息（精确数值/结构都在 Observation JSON 里，图负责视觉形态）；默认 Step3 输入建议 = **Observation JSON + 两周期 PNG（structure）**，不再塞文本摘要。`render_snapshot(source="observation")` 的文本 digest 仅保留作 CLI 调试（`--source observation` 不带 `--png`）/人工快速查看，用 `--json` 走 runtime。
 
 ## Snapshot charts（overlay presets；仅 samples 参考，runtime 默认不落盘）
 
@@ -36,18 +37,17 @@ cfg = load_system_config(); ts = 1796052600000; tag = "20261130T153000Z"
 for sym in ("BTCUSDT", "XAUTUSDT"):
     rec = build_observation_artifact(sym, ts, cfg, write=False)
     (Path("samples/step2") / f"{sym}_{tag}.observation.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1) + "\n")
-    sn = render_snapshot(sym, ts, cfg, source="observation")
-    (Path("samples/step2") / f"{sym}_{tag}.snapshot.md").write_text(sn["observation_text"] + "\n")
 for preset in ("structure", "volatility", "levels", "events"):
     render_snapshot("BTCUSDT", ts, cfg, source="observation", render_png=True, out_dir="samples/step2", preset=preset)
 render_snapshot("XAUTUSDT", ts, cfg, source="observation", render_png=True, out_dir="samples/step2", preset="structure")
 PY
 ```
 
-CLI 预览文本快照（不落盘图片）：
+CLI 预览（文本 digest 仅调试；runtime 用 `--json` 或直接 `render_snapshot`）：
 
 ```bash
-DATA_ROOT=backtest python3 scripts/snapshot.py BTC --ts 1796052600000 --source observation
+DATA_ROOT=backtest python3 scripts/snapshot.py BTC --ts 1796052600000 --source observation            # 调试：文本 digest
+DATA_ROOT=backtest python3 scripts/snapshot.py BTC --ts 1796052600000 --source observation --json       # runtime：结构化结果
 DATA_ROOT=backtest python3 scripts/snapshot.py BTC --ts 1796052600000 --source observation --png --preset volatility --out-dir /tmp/snap-demo
 ```
 

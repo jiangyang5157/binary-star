@@ -43,6 +43,12 @@ python3 scripts/snapshot.py BTC --ts ... --json
 - 仅当 `--write-observation` 时才落 observation artifact；其余不写数据根。
 - 浏览器/dashboard 集成（后续）：API 调用 `render_snapshot(..., render_png=True, out_dir=temp)` → 返回临时文件 URL/流；用完删除。
 
+## Step3 默认 payload（2026-12-19 决策）
+
+- **默认 = Observation JSON + 两周期 overlay PNG（structure）**；**不再默认放文本 digest**（`snapshot.md` / `observation_digest`）：有了图后它与 JSON/PNG 重复，精确数值以 JSON 为准。
+- `observation_digest` 文本仅保留 CLI 调试/人工快速查看（`--source observation` 无 `--png`；`--json` 给 runtime）；samples 里已移除 `.snapshot.md`，只留 JSON + PNG。
+- dashboard：数值卡片/表来自 JSON，图来自 `render_snapshot(..., render_png=True)`；文本摘要可选不默认。
+
 ## Overlay presets（`source=observation` 的 PNG；Step2 重新设计后的图）
 
 旧 `chart.py`（mplfinance+自算VP+trendline+清算热力）只保留给 `source=raw` / legacy read；**observation PNG 改用 `src/pipeline/obs_chart.py`**：

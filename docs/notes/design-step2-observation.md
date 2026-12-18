@@ -209,7 +209,7 @@ observation/v1
   - `raw`：Step1 raw → 现有文本全景（`VisualContextSummarizer`）；PNG 仍走旧 `chart.py`（legacy；忽略 preset）；
   - **默认不落盘图片**；`render_png=True` 时临时目录生成（或显式 `out_dir`），用完即弃；不写数据根；只有 `write_observation=True` 才落 observation artifact；
   - **旧 `chart.py` 元素替换**：observation 图不再用旧自算 VP/trendline/空 liquidation heatmap；K 线/量仍来自 raw；VP/S/R/Fib/round/prior-day/BOS/divergences 来自 Observation；EMA/BB 曲线按 Observation params 从 raw 重算；右轴标签防重叠外置；samples 见 `samples/step2/*_structure|volatility|levels|events.png`；详情 `snapshot-generator.md`。
-- Step3 LLM runtime / dashboard 报告按需调用；旧 `read` 流程（`stages/read.py`）保持原逻辑；旧 `chart.py`/`render_snapshots` 保留给 legacy raw 源。
+- **Step3 默认输入建议（2026-12-19 决策）**：**Observation JSON（结构化事实/精确数值）+ 两周期 overlay PNG（默认 structure）**；不再默认塞文本 digest（与 JSON/PNG 重复、精度不如 JSON）。`observation_digest`/`snapshot.md` 仅保留作 CLI 调试/人工查看（`--source observation` 无 `--png`）；dashboard 用 JSON 数据卡片 + PNG；旧 `read` 流程（`stages/read.py`）保持原逻辑；旧 `chart.py`/`render_snapshots` 保留给 legacy raw 源。
 
 ## 8.1 周期/快照设计补充（回答「不同周期快照区别/一起用」）
 
