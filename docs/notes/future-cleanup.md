@@ -64,3 +64,9 @@
 3. 删旧 flow + legacy chart/distill/read + 旧测试/旧 config（按 B/C 逐项 grep 确认无引用）。
 4. 清理旧脚本/labs（按 E 归档/删除）；简化 env/CLI 兼容层。
 5. 更新 README/platform-freeze/long-term-memory/architecture/data-v1 标注退役；跑全量 tests + config_validate + 新根 smoke。
+
+## I. 已执行（2026-12-19；owner 批准，phase 1）
+
+- 已删 `backtest/`（旧参考根 58MB）+ `/tmp` 运行缓存/旧副本；旧 docs/manifests/samples 保留（非运行数据）。
+- 未删旧代码（legacy flow/old strategies/old tests 仍被引用）；phase 2 另做。记录见 `cleanup-log-2026-12-19.md`。
+- 新根 `data/`（1.2GB）为新 flow 唯一数据根；416 tests 在旧根删除后全过。

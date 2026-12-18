@@ -1,0 +1,36 @@
+# Cleanup log — phase 1（2026-12-19；owner 批准后执行）
+
+> Owner 决定：不再看旧数据；后续头脑风暴/测试都走新架构（`data/`、`observation`、`observation_read`、`strategy_decision`）。本轮按 `future-cleanup.md` 顺序先做 **数据清理**；legacy 代码清理仍是独立 phase 2。
+
+## 已删除（phase 1）
+
+- **`backtest/`**（旧参考根，58MB；旧 raw + feature/read/decision/audit；含旧 artifacts）。删除前确认：新根 `data/` 已通过 Step1/2 QA（17,434 obs）；新 flow 不读取旧根；416 tests 不依赖旧根。
+- **`/tmp` 运行缓存/旧副本**：`/tmp/step3_eval_root`、`/tmp/step4_eval_root`、`/tmp/step3_v11_reads`、`/tmp/bn_archive`、`/tmp/step4_ab_ts.json`、`/tmp/step*` 日志/临时评估文件（运行产物；非仓库内容）。
+- 未删除（历史/文档/测试 fixture，非运行数据）：`docs/notes/` 历史报告、`docs/notes/data-v1-manifest.json`、`samples/`（旧根生成的小样例，测试/文档仍在用；如需彻底旧根清零可另行替换成新根样例）、`docs/notes/` 下 v1.1/v1.2 eval/audit 文档。
+- **旧代码/legacy flow 尚未删除**（见下）。
+
+## 保留（新架构/anchor；不要删）
+
+- 新根 **`data/`**（1.2GB）：180d raw（15m/1h/OI/LS/funding + 近30d taker/top）、17,434 observations、119 条 v1.2 observation_read；`data-v2-manifest.json`。
+- Step1/2：`src/store/history.py`、`src/pipeline/observation/*`、`obs_chart.py`、`snapshot.py`、`src/stages/observation.py`、`config/observation.yaml`、`config/timeframes/`。
+- Step3：`observation_read.py`、`src/stages/observation_read.py`、`config/observation_read.yaml`、prompt、eval/audit/selection/run 脚本、samples、docs。
+- Step4 v0：`strategy_decision/`、`src/stages/strategy_decision.py`、`config/strategy_decision.yaml`、eval 脚本/report；`scripts/backfill_archive.py`（新根长历史）、`freeze_raw_data.py`、`config_validate.py`、`data_inventory.py`、`snapshot.py`、`calibrate_profile.py`。
+- 测试：`pytest tests/` 416 passed。
+
+## Legacy 代码 inventory（phase 2；暂保留）
+
+当前 `src/tests/scripts` 引用计数（grep -rl）：
+`src.stages.feature` 25、`src.stages.read` 21、`src.stages.decision` 3、`src.stages.audit` 35、`src.stages.patch` 15、`src.stages.simulate` 25；`src.pipeline.distill` 37、`src.pipeline.read` 35、`src.pipeline.chart` 6；旧 `src.strategies.vp_trend`/`vp_range` 各 4。
+旧 flow 仍被旧 tests、旧 scripts、dashboard/CLI（部分）与旧实验引用；**不能一键 rm**。`future-cleanup.md` 的 B/C/E 仍是清理清单。
+
+**Phase 2 建议**（单独 commit；先 inventory→删/归档→更新 tests/docs→全量验证）：
+1. 旧 flow stages（`feature/read/decision/patch/run/simulate/audit`）与旧 pipeline（`distill/read/chart`）、旧 analyzer chart、旧 strategies；
+2. 对应旧 tests（`test_pipeline_chart.py`、`test_pipeline_distill.py`、`test_pipeline_read.py`、`test_distill_v2.py`、`test_stages_simulate.py` 等）与旧 scripts/labs/config（`distill.yaml`、legacy chart 配置）；
+3. 注意：`src/analyzer/volume_profile.py`、`HistoryCache`/`window_hashes`、`config/visual.yaml` 的 chart 颜色段、`config/instruments.yaml` 等新 flow 依赖**不要删**；
+4. `src/strategies/vp_*` 旧策略：Step4 v0 新 `vp_regime` 不 import 它们；可在确认旧 baseline 报告不再复跑后删除/归档；
+5. 旧 step4 baseline 相关旧 `decision` 代码/scripts 等一并待 phase 2 处置；新 `strategy_decision` 保留。
+
+## 验证（after phase 1）
+
+- `pytest tests/` → **416 passed**（旧根删除后仍全过）；`config_validate` → 0/0；`data/` QA 已过；`backtest/` 已不存在；`data/` 1.2GB；仓库 clean（除本 log 的 commit）。
+- 结论：**数据层面已干净（旧根已删，新根唯一）；代码层面仍是新/旧并存，phase 2 才做 legacy 代码清理。**

@@ -98,3 +98,9 @@
 - 方向 primary n=54：42.6% vs always-long 44.4%/majority 57.4%；XAUT 27.6%；confidence 仅 0.5–0.6（43.4%）；neutral 54.6% → **方向/校准不通过/未证实**。
 - **结论：v1.2 不是已证实的方向 read；只能作为事实型 scenario/risk 上下文（owner 决定是否接受）；不可作为 Step4 `required` 方向过滤器；Step4 继续暂停；LLM 已用完唯一修复轮，停止。**
 - 旧数据：`backtest/` 保留未删；新根 `data/`（Step1/2 QA 通过）；旧根在 owner 审阅后删除/归档。报告：`step1-3-final-report.md`；`step3-standalone-eval-v12.md`；`step3-standalone-semantic-audit-v12.md`。
+
+## Cleanup phase 1（2026-12-19；owner 批准）
+
+- 旧 `backtest/` 已删除（不再看旧数据）；`/tmp` 旧副本/caches 已清；新根 `data/` 保留（1.2GB）；旧 docs/manifests/samples 保留作历史/测试 fixture。
+- 旧 legacy code 仍保留；phase 2 清理另做（inventory 见 `cleanup-log-2026-12-19.md`）。删除旧根后 `pytest tests/` 仍 416 passed、`config_validate` 0/0。
+- 本轮 Q/A 设计说明：Step3 v1.2 方向/校准未证实（primary 42.6% vs always-long 44.4%/majority 57.4%；XAUT 27.6%；confidence 几乎全 0.5–0.6）；只能作为非方向 scenario/risk 上下文候选；Step4 继续暂停；不再烧 LLM。
