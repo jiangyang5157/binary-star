@@ -1,6 +1,6 @@
-# 平台冻结记录（2026-12-18）
+# 平台冻结记录（2026-12-18；Step1/Step2 最终冻结 2026-12-19）
 
-**状态：FROZEN（Step 1 Data v1 已收口）。** 无 pending action；单策略架构、A′ 配置/overrides、LLM raw trace、prompt 归属与清理均已落地。生产数据根 `backtest/` 未动；默认 profile 仍 legacy `15m_1h`；v2 profiles 仅研究 shadow；实盘未开启；无自动任务/定时任务在跑。
+**状态：FROZEN（Step 1 Data v1 + Step 2 Observation v1 已 FINALIZED/FROZEN；等 Step3 设计）。** 最终 review/冻结证据见 `step1-step2-final-review.md`；未来清理见 `future-cleanup.md`。 无 pending action；单策略架构、A′ 配置/overrides、LLM raw trace、prompt 归属与清理均已落地。生产数据根 `backtest/` 未动；默认 profile 仍 legacy `15m_1h`；v2 profiles 仅研究 shadow；实盘未开启；无自动任务/定时任务在跑。
 
 ## 冻结时的架构阶段
 
@@ -55,8 +55,8 @@
 - 旧 flow 仍走 legacy `feature`；Step3 接入后再切新 observation；旧数据/重拉/归档仍在 post-finalize TODO。
 - 新 snapshot 无文本 digest（2026-12-19）：`observation_digest`/`snapshot.md`/`source=raw` 文本全景已删；`render_snapshot` 仅 Observation JSON metadata + overlay PNG；CLI 输出 metadata JSON、`--png` 才渲染；旧 chart/read 仅 legacy。
 - Step2 增强（同日）：Stoch RSI、session/day VWAP、Fib/整数关口、BOS/CHoCH、更多 K 线形态、跨品种 BTC↔XAUT（Step1 `data.cross_assets`）；Snapshot generator（`scripts/snapshot.py`，默认不保存图）；数据清单 `data-inventory.md`。
-- Step2 选择性启发式配置化 + Observation overlay charts（2026-12-19）：`levels.weights`/`volume_profile.touch_bars`/`fibonacci.basis`/`round_numbers.tiers`/`patterns.thresholds`/`cross.state_corr_*` 进 config（默认=旧行为；obs key 随之变化）；`src/pipeline/obs_chart.py` + `--preset structure|volatility|levels|events`；observation PNG 改用 Observation overlays（VP/S/R/Fib/round/prior-day/BOS/divergence；K线/量仍 raw；无视空 liquidation/旧 trendline；raw 源仍 legacy chart）；samples 重生成（ts=2026-11-30 15:30 UTC）并加图；samples README/snapshot/design 更新。
-- 批次缓存/并行（2026-12-19）：`HistoryCache` + `run(workers=N)`（fork 进程池；小批量自动单进程）；CLI `--workers`；24 ts 实测 0.72s@4 vs 旧 4.5s；输出与单 ts 一致（测试）。配置支持 `micro:`/`macro:` 覆盖块；默认两周期共用参数集（快照同 schema、macro+micro+global 文本、PNG 各一张）。
+- Step2 选择性启发式配置化 + Observation overlay charts（2026-12-19）：`levels.weights`/`volume_profile.touch_bars`/`fibonacci.basis`/`round_numbers.tiers`/`patterns.thresholds`/`cross.state_corr_*` 进 config（默认=旧行为；obs key 随之变化）；`src/pipeline/obs_chart.py` + `--preset structure|volatility|levels|events`；observation PNG 改用 Observation overlays（VP/S/R/Fib/round/prior-day/BOS/divergence；K线/量仍 raw；无视空 liquidation/旧 trendline；`source=raw` 快照入口已随后删除，旧 chart 仅 legacy read 使用）；samples 重生成（ts=2026-11-30 15:30 UTC）并加图；samples README/snapshot/design 更新。
+- 批次缓存/并行（2026-12-19）：`HistoryCache` + `run(workers=N)`（fork 进程池；小批量自动单进程）；CLI `--workers`；24 ts 实测 0.72s@4 vs 旧 4.5s；输出与单 ts 一致（测试）。配置支持 `micro:`/`macro:` 覆盖块；默认两周期共用参数集（快照同 schema、PNG 各一张；文本 digest 已删除）。
 
 ## 未决 / 可选（非 pending）
 
@@ -68,3 +68,12 @@
 1. 写明新假设、评估指标与 LLM 预算；确认不重复已否证方向路线。
 2. 变更 prompt/参数/版本时同步 bump 对应版本（`READ_VERSION` 等）；验证旧 artifacts 兼容或明确迁移。
 3. 跑全量 tests + `config_validate.py` + 相关 shadow；更新 `long-term-memory.md` 与架构记录；保持 `backtest/` 主根可回滚。
+
+## Step 1 + Step 2 最终冻结（2026-12-19）
+
+- **状态：Step 1 Data v1 与 Step 2 Observation v1 FINALIZED / FROZEN，等 Step3 设计。** 冻结基线 = 本次 final review 提交（`git log -1`）；上一功能基线 `497e20e9`。
+- 最终 review 重点：symbol 短名/全名/注册/跨品种；大/小周期（profile、micro/macro、窗口边界、per-tf 覆盖、1h_4h 合成根 e2e）；snapshot/obs_chart 周期无关；契约/key/version；批量缓存并行；no-lookahead。
+- 本轮 review 修复/清理：`profile.validate_timeframe_pair` 拒绝 `macro<micro`（防未来 bar）；cross 配置一致性校验（obs assets ⊆ 注册 ∪ system.cross_assets）；关闭 cross 不读 peer/不纳入 key；obs_chart 脱离 legacy chart；unused imports/locals、`_apply_cli_env` 等死代码清理；`DERIVED_KINDS` 单一来源；`ensure_history` macro fallback 修正；新增 1h_4h e2e + 非法周期测试。详见 **`step1-step2-final-review.md`**。
+- 验证：全量 tests（见 review 记录/提交）、`config_validate.py` 0 err/0 warn、`profile validate` 四 profile OK、observation/snapshot smoke、data_inventory、1h_4h e2e。
+- 未来清理：**`future-cleanup.md`**（旧 flow/chart/distill/read、旧根/artifacts/shadows、env/CLI 兼容 shim、旧脚本/labs、samples 等；含触发条件与不要删清单）。
+- 冻结规则：不改 Step1 raw 契约 / Step2 Observation v1 schema·key·config 默认值·snapshot/presets；需要改 → 显式解冻 + bump 版本；重拉新 raw/Step3 只读消费/legacy 清理不视为解冻 Step1/2（清理按 future-cleanup 单独评审）。

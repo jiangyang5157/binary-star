@@ -70,6 +70,18 @@ def profile_id_of(cfg: Optional[dict] = None) -> str:
     return str(((cfg.get("data") or {}).get("profile")) or "").strip() or DEFAULT_PROFILE
 
 
+def validate_timeframe_pair(micro: str, macro: str, *, pid: str = "") -> tuple:
+    """校验 profile 周期对：macro 必须 >= micro（否则 window_at 的 macro cutoff 会包含未来 bar）。
+
+    返回 (micro_minutes, macro_minutes)。micro==macro 允许（两窗口同粒度、同时收盘），macro<micro 拒绝。
+    """
+    mm = float(get_interval_minutes(micro)); MM = float(get_interval_minutes(macro))
+    if MM < mm:
+        prefix = f"profile {pid}: " if pid else ""
+        raise ValueError(f"{prefix}macro 周期 {macro} 不能小于 micro 周期 {micro}（否则 macro 窗口会含未收盘/未来 bar）")
+    return mm, MM
+
+
 def _derive_bars(hours: float, interval_minutes: float, name: str) -> int:
     if hours is None:
         raise ValueError(f"{name}: 缺少时长（hours）")
@@ -116,8 +128,7 @@ def _build_profile(cfg: dict, pid: str) -> dict:
     ptf = prof.get("timeframes") or {}
     micro = str(ptf.get("micro") or "15m")
     macro = str(ptf.get("macro") or "1h")
-    micro_min = float(get_interval_minutes(micro))
-    macro_min = float(get_interval_minutes(macro))
+    micro_min, macro_min = validate_timeframe_pair(micro, macro, pid=pid)
     di = prof.get("decision_interval_minutes")
     if di is None:
         raise ValueError(f"profile {pid}: 缺少 decision_interval_minutes")

@@ -9,20 +9,13 @@
 from __future__ import annotations
 
 import argparse
-import os
 import time
 from typing import List, Optional
 
 from src.pipeline.data import load_system_config
 from src.stages import common
 from src.store.history import ensure_history
-from src.utils.env_switch import ENV_DATA_ROOT, ENV_TIMEFRAME, add_switch_args, apply_switch_args, env_data_root
-
-
-def _apply_cli_env(profile_id: Optional[str], data_root: Optional[str]) -> None:
-    """兼容包装：CLI 显式 --timeframe/--data-root → env（委托 env_switch）。"""
-    from types import SimpleNamespace
-    apply_switch_args(SimpleNamespace(timeframe=profile_id, data_root=data_root))
+from src.utils.env_switch import add_switch_args, apply_switch_args
 
 
 def _resolve_registered(raw: str, cfg: dict, known: List[str]) -> str:

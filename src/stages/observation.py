@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import multiprocessing as mp
 import os
-import sys
 import time
 from typing import Any, Dict, List, Optional
 
@@ -21,12 +20,11 @@ from src.pipeline.observation import build_observation
 from src.pipeline.observation.config import load_observation_config, observation_config_hash, observation_version
 from src.stages import common
 from src.store import artifacts, keys
-from src.store.history import HistoryCache, window_at, window_hashes
+from src.store.history import DERIVED_KINDS, HistoryCache, window_at, window_hashes
 from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.utils.run_log import log_event
 
-ALL_DERIVED_KINDS = ("open_interest", "long_short_ratio", "funding_rate",
-                     "taker_long_short_ratio", "top_long_short_accounts", "liquidations")
+ALL_DERIVED_KINDS = DERIVED_KINDS   # 单一来源：store.history.DERIVED_KINDS
 
 
 def _all_derived(symbol: str, ts: int, cfg: dict, cache: Optional[HistoryCache] = None) -> Dict[str, List[Any]]:
@@ -41,6 +39,8 @@ def _peer_data(symbol: str, ts: int, cfg: dict, obs_cfg: dict,
                cache: Optional[HistoryCache] = None) -> tuple:
     """跨品种 peer windows + hashes（Step1 同 root 多 symbol raw 对齐；缺失 → None/缺失标记）。"""
     ccfg = obs_cfg.get("cross") or {}
+    if ccfg.get("enabled", True) is False:
+        return {}, {}                       # 关闭跨品种：不读 peer，也不把 peer hash 纳入 key
     assets = [str(a).upper() for a in (ccfg.get("assets") or (cfg.get("data") or {}).get("cross_assets") or [])]
     windows: Dict[str, Optional[dict]] = {}
     hashes: Dict[str, Optional[str]] = {}

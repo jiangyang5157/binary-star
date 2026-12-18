@@ -1,7 +1,7 @@
 """Volume Profile / 区间 / S/R zones（Step 2；复用 VolumeProfileEngine）。"""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 import pandas as pd
 

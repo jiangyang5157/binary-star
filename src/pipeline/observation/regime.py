@@ -1,7 +1,7 @@
 """观测状态（regime flags）/ 跨周期对齐 / 标签：描述性，不做交易决策。"""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 
 def _trend_dir(tf: dict) -> str:

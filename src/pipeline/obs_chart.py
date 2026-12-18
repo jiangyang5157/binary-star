@@ -10,12 +10,12 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Dict, List, Optional
 
 import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
-import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 
@@ -49,6 +49,17 @@ def build_overlay_spec(preset: str = "structure") -> dict:
     spec = dict(PRESETS[p])
     spec.update({"preset": p, "liquidation_heatmap": False, "legacy_trendline": False, "vp": True})
     return spec
+
+
+def _load_visual_config() -> Optional[dict]:
+    """只读 config/visual.yaml（不 import legacy chart.py；旧 chart 将来可独立退役）。"""
+    try:
+        import yaml
+        from src.utils.path_utils import resolve_project_root
+        p = Path(resolve_project_root()) / "config" / "visual.yaml"
+        return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _colors(vis: Optional[dict] = None) -> dict:
@@ -149,7 +160,7 @@ def _render_one(symbol: str, ts: int, interval: str, bars: List[dict], tf_obs: d
     # Bollinger (volatility preset; computed from raw using observation params)
     if spec.get("bb"):
         bcfg = params.get("volatility", {}).get("bollinger", {})
-        up, mid, lo, w = ind.bollinger(close_s, int(bcfg.get("period", 20)), float(bcfg.get("std_dev", 2.0)))
+        up, mid, lo, _ = ind.bollinger(close_s, int(bcfg.get("period", 20)), float(bcfg.get("std_dev", 2.0)))
         ax.plot(x, up.to_numpy(), color="#f0883e", linewidth=0.9, alpha=0.8, label="BB upper")
         ax.plot(x, mid.to_numpy(), color="#f0883e", linewidth=0.8, alpha=0.6, linestyle="--")
         ax.plot(x, lo.to_numpy(), color="#f0883e", linewidth=0.9, alpha=0.8, label="BB lower")
@@ -240,7 +251,7 @@ def _render_one(symbol: str, ts: int, interval: str, bars: List[dict], tf_obs: d
     # stats text box
     st = spec.get("stats")
     lines: List[str] = []
-    tr = df.get("trend") or {}; mo = df.get("momentum") or {}; vo = df.get("volatility") or {}; vm = df.get("volume") or {}
+    tr = df.get("trend") or {}; mo = df.get("momentum") or {}; vo = df.get("volatility") or {}
     if st == "structure":
         em = tr.get("ema") or {}
         lines += [f"EMA stack {tr.get('ema_stack')} / align {tr.get('alignment')}",
@@ -284,16 +295,12 @@ def _render_one(symbol: str, ts: int, interval: str, bars: List[dict], tf_obs: d
 
 
 def render_observation_chart(symbol: str, ts: int, window: dict, observation: dict, *,
-                             cfg: Optional[dict] = None, preset: str = "structure",
-                             out_dir: str = ".", vis: Optional[dict] = None) -> dict:
+                             preset: str = "structure", out_dir: str = ".",
+                             vis: Optional[dict] = None) -> dict:
     """按 preset 渲染 macro/micro 两张 overlay PNG（overlays 来自 observation）。返回 {preset, macro, micro, dir}。"""
     build_overlay_spec(preset)   # validate early
     if vis is None:
-        try:
-            from src.pipeline.chart import load_visual_config
-            vis = load_visual_config()
-        except Exception:  # noqa: BLE001
-            vis = None
+        vis = _load_visual_config()
     out = {"preset": str(preset).lower(), "macro": None, "micro": None, "dir": str(out_dir)}
     for tfname, key in (("macro", "macro"), ("micro", "micro")):
         bars = window.get(key) or []

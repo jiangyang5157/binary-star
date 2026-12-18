@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import time
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 import pandas as pd
 
@@ -549,7 +549,6 @@ def _events(df: pd.DataFrame, ts: List[int], blocks: dict, divergences: List[dic
     look = int((cfg.get("events") or {}).get("lookback_bars", 24))
     n = len(df)
     out = []
-    close = df["close"]
 
     def add(etype, age, **kw):
         if age is None or age > look:

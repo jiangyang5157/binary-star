@@ -6,12 +6,11 @@
 """
 from __future__ import annotations
 import argparse
-import glob
+import datetime as _dt
 import json
-import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -19,16 +18,10 @@ if str(ROOT) not in sys.path:
 
 from src.pipeline.data import load_system_config  # noqa: E402
 from src.pipeline.observation.config import load_observation_config  # noqa: E402
-from src.stages import common  # noqa: E402
 from src.stages import observation as obs_stage  # noqa: E402
-from src.store.history import load_derived, load_klines, window_at  # noqa: E402
-
-DERIVED_KINDS = ("open_interest", "long_short_ratio", "taker_long_short_ratio",
-                 "top_long_short_accounts", "funding_rate", "liquidations")
-
+from src.store.history import DERIVED_KINDS, window_at  # noqa: E402
 
 def _iso(ms) -> str:
-    import datetime as _dt
     if ms is None:
         return "—"
     return _dt.datetime.fromtimestamp(int(ms) / 1000, _dt.timezone.utc).strftime("%Y-%m-%d %H:%M")
@@ -72,14 +65,6 @@ def _step1_symbol(symbol: str, root: Path, cfg: dict) -> dict:
     mp = root / symbol / "manifest.json"
     out["manifest"] = json.loads(mp.read_text(encoding="utf-8")) if mp.is_file() else None
     return out
-
-
-def _walk(obj, path="") -> dict:
-    """统计叶子值/数值/null/列表元素/bytes（按顶层与 timeframe 组）。"""
-    if isinstance(obj, dict):
-        return {"dicts": 1, "leaves": 0, "numeric": 0, "nulls": 0, "strings": 0, "bools": 0, "list_items": 0, "bytes": 0,
-                **{k: v for k, v in []}}
-    return {}
 
 
 def _count(obj, path="", acc=None) -> dict:
@@ -194,7 +179,7 @@ def _markdown(inv: dict) -> str:
                 L.append(f"| {o['symbol']} | {tf} | `{g}` | {c['leaves']:,} | {c['numeric']:,} | {_size(c['bytes'])} |")
     L += ["", "**结构/列表计数（样本）**：", "", "| Symbol | support/resistance/at_price | zones(micro/macro) | divergences(micro/macro) | patterns(micro/macro) | events(micro/macro) |", "|---|---|---|---|---|---|"]
     for o in inv["step2"]:
-        lc = o["levels_counts"]; tf = o["timeframe_groups"]; sc = o.get("structure_counts", {})
+        lc = o["levels_counts"]
         L.append(f"| {o['symbol']} | {lc.get('support')}/{lc.get('resistance')}/{lc.get('at_price')} | {o.get('zones',(0,0))[0]}/{o.get('zones',(0,0))[1]} | {o.get('divs',(0,0))[0]}/{o.get('divs',(0,0))[1]} | {o.get('pats',(0,0))[0]}/{o.get('pats',(0,0))[1]} | {o.get('evs',(0,0))[0]}/{o.get('evs',(0,0))[1]} |")
     L += ["", "## 三、转化比 / 投影", "", "| Symbol | 现有决策点 ts（feature 数） | Step2 样本大小 | Step1 raw 总大小 | Step1 raw/ts | Step2 全量投影 | Step2/raw 总大小 | Step2 指标叶子/ts | Step2 全量指标叶子投影 |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for o in inv["step2"]:

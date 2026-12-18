@@ -2,6 +2,10 @@
 
 > 记录 2026-12-18 与用户确认的决定：**旧数据在 finalize 后删除并重新拉取；归档脚本以后再写；前向采集以后再说。** 这些不是当前 pending action，而是下一阶段（新架构全 flow 重跑前）的 checklist。
 
+## 相关
+
+- Step1/Step2 最终冻结记录：`step1-step2-final-review.md`；**未来清理清单（含触发条件/不要删）**：`future-cleanup.md`。
+
 ## 已确认的决定
 
 1. **旧数据 → finalize 后删除 + 重新拉最新 raw**

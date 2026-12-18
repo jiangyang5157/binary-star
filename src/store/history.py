@@ -197,7 +197,7 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
     # ── 先算缺什么（只看本地），再决定是否建 client：无缺失 = 不建 client、不碰网络 ──
     plan: List[Tuple[str, int, int]] = []        # (interval, a, b)
     for key_name in ("macro", "micro"):
-        interval = str((tf.get(key_name) or {}).get("interval", "15m"))
+        interval = str((tf.get(key_name) or {}).get("interval", "1h" if key_name == "macro" else "15m"))
         iv = interval_ms(interval)
         existing_ts = [int(r["open_time"]) for r in load_klines(symbol, interval, cfg)]
         last_closed = (now_ms // iv) * iv - iv
@@ -234,7 +234,7 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
 
     # ── klines ──
     for key_name in ("macro", "micro"):
-        interval = str((tf.get(key_name) or {}).get("interval", "15m"))
+        interval = str((tf.get(key_name) or {}).get("interval", "1h" if key_name == "macro" else "15m"))
         fetched = 0
         for iv_, a, b in plan:
             if iv_ != interval:

@@ -229,6 +229,13 @@ def test_cross_asset_structure_fib_round_and_peer_key(tmp_path):
     rec2 = obs_stage.build_observation_artifact(SYM, TS, cfg)
     assert rec2["key"] != key1
     assert rec2["cross_asset"]["peers"][0]["ratio"] != peer["ratio"]
+    # 关闭跨品种：不读 peer、key 不依赖 peer 数据（改 peer 不影响 key）
+    cfg_off = load_observation_config(); cfg_off["cross"]["enabled"] = False
+    rec3 = obs_stage.build_observation_artifact(SYM, TS, cfg, obs_cfg=cfg_off, write=False)
+    assert rec3["cross_asset"]["enabled"] is False and rec3["cross_asset"]["peers"] == []
+    rows[-1]["close"] = rows[-1]["close"] + 5.0; write_jsonl(path, rows)
+    rec4 = obs_stage.build_observation_artifact(SYM, TS, cfg, obs_cfg=cfg_off, write=False)
+    assert rec4["key"] == rec3["key"]
 
 
 def test_snapshot_generator_observation_json_and_png(tmp_path):
@@ -394,7 +401,7 @@ def test_overlay_presets_and_charts(tmp_path):
     out = tmp_path / "charts"
     win = window_at(SYM, TS, cfg)
     for p in ("structure", "volatility", "levels", "events"):
-        chart = render_observation_chart(SYM, TS, win, rec, cfg=cfg, preset=p, out_dir=str(out))
+        chart = render_observation_chart(SYM, TS, win, rec, preset=p, out_dir=str(out))
         assert chart["preset"] == p and chart["macro"] and chart["micro"]
         for k in ("macro", "micro"):
             fp = Path(chart[k])
@@ -402,3 +409,55 @@ def test_overlay_presets_and_charts(tmp_path):
     assert (out / f"{SYM}_15m_20261215T120000Z_structure.png").is_file()
     assert (out / f"{SYM}_15m_20261215T120000Z_structure.png").read_bytes() != (out / f"{SYM}_15m_20261215T120000Z_volatility.png").read_bytes()
     assert not (tmp_path / SYM / "charts").exists()        # 不写数据根
+
+
+def test_non_default_profile_1h_4h_observation_and_chart(tmp_path, monkeypatch):
+    """大/小周期切换：1h_4h profile 下观测窗口/字段/键/overlay 图按 profile 自动切换（无 15m/1h 残留假设）。"""
+    from src.pipeline.profile import active_profile, validate_timeframe_pair
+    from src.pipeline.snapshot import render_snapshot
+    from src.store.history import window_at, window_bars
+    monkeypatch.setenv("TIMEFRAME_PROFILE", "1h_4h")
+    cfg = load_system_config()
+    cfg = {**cfg, "data": {**cfg["data"], "root": str(tmp_path)}}
+    assert active_profile(cfg)["id"] == "1h_4h"
+    assert window_bars(cfg) == (240, 210)          # micro 240h=240 bars; macro 840h/4h=210 bars
+    assert validate_timeframe_pair("1h", "4h") == (60.0, 240.0)
+    manifest.ensure_manifest(SYM, cfg)
+    # micro 1h: 260 bars，最后 open_time=TS；macro 4h: 230 bars，最后 open_time=TS-4h（已收盘）
+    H4 = 4 * H1
+    micro = []
+    for i in range(260):
+        t = TS - (259 - i) * H1
+        base = 59000 + i * 2.0 + math.sin(i / 8.0) * 120
+        o = base; c = base + (6 if i % 2 == 0 else -4); h = max(o, c) + 8; l = min(o, c) - 6
+        b = _bar(t, o, h, l, c, vol=400 + (i % 5) * 20); b["close_time"] = t + H1 - 1
+        micro.append(b)
+    write_jsonl(klines_path(SYM, "1h", cfg), micro)
+    macro = []
+    for i in range(230):
+        t = TS - H4 - (229 - i) * H4
+        base = 58500 + i * 3.0 + math.sin(i / 10.0) * 200
+        o = base; c = base + (10 if i % 2 == 0 else -8); h = max(o, c) + 20; l = min(o, c) - 18
+        b = _bar(t, o, h, l, c, vol=1600 + (i % 4) * 150); b["close_time"] = t + H4 - 1
+        macro.append(b)
+    write_jsonl(klines_path(SYM, "4h", cfg), macro)
+    hourly = [TS - (199 - i) * HOUR for i in range(200)]
+    write_jsonl(derived_path(SYM, "open_interest", cfg), [{"ts": t, "open_interest": 90000 + i * 50} for i, t in enumerate(hourly)])
+    write_jsonl(derived_path(SYM, "long_short_ratio", cfg), [{"ts": t, "long_short_ratio": 1.1 + 0.3 * math.sin(i / 15.0)} for i, t in enumerate(hourly)])
+    write_jsonl(derived_path(SYM, "funding_rate", cfg), [{"ts": TS - (60 - i) * 8 * HOUR, "funding_rate": 0.0001} for i in range(61)])
+    win = window_at(SYM, TS, cfg)
+    assert win is not None and len(win["micro"]) == 240 and len(win["macro"]) == 210
+    rec = obs_stage.build_observation_artifact(SYM, TS, cfg, write=False)
+    assert rec is not None
+    assert rec["timeframes"]["micro"]["interval"] == "1h" and rec["timeframes"]["macro"]["interval"] == "4h"
+    assert rec["timeframes"]["micro"]["available"] and rec["timeframes"]["macro"]["available"]
+    assert rec["levels"]["fibonacci"] and rec["regime"]["flags"]
+    # overlay 图按 profile 的 1h/4h 渲染（macro/micro 各一张），不落盘 observation
+    out = tmp_path / "charts"
+    sn = render_snapshot(SYM, TS, cfg, render_png=True, out_dir=str(out), preset="structure")
+    assert sn["available"] is True and sn["observation_built"] is True
+    names = {Path(sn["png"]["micro"]).name, Path(sn["png"]["macro"]).name}
+    assert any("_1h_" in n and "_structure.png" in n for n in names)
+    assert any("_4h_" in n and "_structure.png" in n for n in names)
+    assert all(Path(p).is_file() and Path(p).stat().st_size > 5000 for p in sn["png"].values())
+    assert not (tmp_path / SYM / "observation").exists()

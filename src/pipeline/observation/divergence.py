@@ -1,7 +1,7 @@
 """价格-振荡器背离检测（RSI / MACD hist / OBV / CVD）；pivot 基于局部极值。"""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import List
 
 import pandas as pd
 

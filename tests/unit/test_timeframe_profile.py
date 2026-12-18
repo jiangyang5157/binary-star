@@ -230,13 +230,15 @@ def test_history_cli_env_and_registry(monkeypatch):
     from src.pipeline.symbol_config import all_symbols
 
     import os
+    from types import SimpleNamespace
+    from src.utils import env_switch
     saved = {k: os.environ.get(k) for k in ("TIMEFRAME_PROFILE", "DATA_ROOT")}
     os.environ.pop("TIMEFRAME_PROFILE", None); os.environ.pop("DATA_ROOT", None)
     try:
-        hist_cli._apply_cli_env("1h_4h", None)
+        env_switch.apply_switch_args(SimpleNamespace(timeframe="1h_4h", data_root=None))
         assert os.environ["TIMEFRAME_PROFILE"] == "1h_4h"
         assert os.environ["DATA_ROOT"] == "backtest_1h_4h"
-        hist_cli._apply_cli_env(None, "/tmp/custom_root")
+        env_switch.apply_switch_args(SimpleNamespace(timeframe=None, data_root="/tmp/custom_root"))
         assert os.environ["DATA_ROOT"] == "/tmp/custom_root"
         cfg = load_system_config()
         known = sorted(all_symbols())

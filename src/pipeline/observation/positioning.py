@@ -102,7 +102,7 @@ def build_positioning(derived: Optional[Dict[str, Any]], ts: int, cfg: dict,
     """derived: {kind: rows}（rows 为 dict 或 dataclass 列表；只使用 ts 之前的数据）。"""
     derived = derived or {}
     th = cfg.get("thresholds") or {}
-    ls_z = float(th.get("ls_crowding_z", 1.5)); oi_z = float(th.get("oi_crowding_z", 1.5))
+    ls_z = float(th.get("ls_crowding_z", 1.5))
     fh = float(th.get("funding_pct_high", 90)); fl = float(th.get("funding_pct_low", 10))
     # OI
     oi_rows = _rows(derived.get("open_interest"))
@@ -125,7 +125,6 @@ def build_positioning(derived: Optional[Dict[str, Any]], ts: int, cfg: dict,
     fr_rows = _rows(derived.get("funding_rate"))
     fr_last = _at(fr_rows, ts); fr_ts = _at_ts(fr_rows, ts)
     fr24 = [v for t, v in fr_rows if ts - 24 * HOUR <= t <= ts]
-    fr_hist = [v for t, v in fr_rows if ts - LOOKBACK_H * HOUR <= t <= ts]
     funding: Dict[str, Any] = {"available": bool(fr_rows and fr_ts is not None and ts - fr_ts <= 24 * HOUR)}
     if funding["available"]:
         pct = _pct_rank(fr_rows, ts, fr_last)

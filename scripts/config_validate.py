@@ -49,6 +49,13 @@ def main() -> int:
     for pid in _profile.list_profiles():
         try:
             oc = validate_observation_config(load_observation_config(profile_id=pid))
+            obs_assets = [str(x).upper() for x in (oc.get("cross") or {}).get("assets") or []]
+            unknown = [s for s in obs_assets if s not in universe]
+            if unknown:
+                errors.append(f"observation[{pid}].cross.assets 未注册: {unknown}")
+            undeclared = [s for s in obs_assets if s not in set(cross_assets)]
+            if undeclared:
+                errors.append(f"observation[{pid}].cross.assets 未在 system.yaml data.cross_assets 声明: {undeclared}")
             print(f"observation: {pid} OK (schema={oc['schema']}, ema={oc['trend']['ema_periods']}, rsi={oc['momentum']['rsi_periods']})")
         except Exception as e:  # noqa: BLE001
             errors.append(f"observation[{pid}]: {e}")

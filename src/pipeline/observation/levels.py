@@ -1,7 +1,7 @@
 """价格上下的支撑/阻力带：VP zones + swing pivots + prior-day levels → 合并/评分/排序。"""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 DEFAULT_WEIGHTS = {"vp_base": 1.0, "vp_strength": 0.6, "vp_touch": 0.15, "prior_day": 2.0,
                    "prior_vp": 1.2, "fib": 0.95, "fib_ext": 0.85, "round_major": 0.55,
@@ -206,7 +206,6 @@ def _fibonacci(micro: dict, macro: dict, price: float, atr_ref: float, cfg: dict
     for e in exts:
         v = _ext(e)
         ext[f"{e:g}"] = {"level": _r(v, 6), "dist_atr": _r((price - v) / atr_ref, 3), "dist_pct": _r(_pct_dist(price, v), 4)}
-    allv = [(v, f"fib_{k}") for k, v in ret.items()] + [(v, f"fib_ext_{k}") for k, v in ext.items()]
     near_v, near_k = min(((v["level"], k) for k, v in [*ret.items(), *ext.items()]), key=lambda x: abs(price - x[0]))
     return {
         "basis": basis, "swing_high": {"price": _r(hi, 6), "ts": int(lh["ts"]), "age_bars": lh.get("age_bars")},

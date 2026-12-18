@@ -6,7 +6,7 @@ Step1 契约扩展：`system.yaml data.cross_assets` 声明对齐集合；observ
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 HOUR = 3_600_000
 
@@ -127,7 +127,7 @@ def build_cross(self_symbol: str, self_window: dict, peer_windows: Dict[str, Opt
                 cfg: dict, sys_cfg: dict, ts: int) -> dict:
     ccfg = cfg.get("cross") or {}
     if not ccfg.get("enabled", True):
-        return {"enabled": False, "assets": [], "available": False}
+        return {"enabled": False, "assets": [], "available": False, "peers": []}
     micro_iv = str((sys_cfg.get("data", {}).get("timeframes", {}).get("micro", {}) or {}).get("interval", "15m"))
     macro_iv = str((sys_cfg.get("data", {}).get("timeframes", {}).get("macro", {}) or {}).get("interval", "1h"))
     from src.utils.datetime_utils import get_interval_seconds

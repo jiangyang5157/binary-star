@@ -100,6 +100,7 @@
   - samples：`samples/step2/` 修正 UTC tag 为 `20261130T153000Z`（ts=1796052600000 实际 15:30 UTC，非 14:30）；新增 charts（BTC 15m 4 presets + BTC/XAUT 1h structure）；data-inventory 重生成（Step2 33.7/36.1KB；投影 46.6/50.0MB）。
   - 测试：`test_selective_heuristic_knobs`、`test_overlay_presets_and_charts`；全量见提交。
 - **Step2 文本 digest 彻底删除（2026-12-19）**：用户确认有了 overlay PNG 后文本 digest 无用；删除 `observation_digest`/`_tf_digest`/`build_raw_from_window`/`source=raw` 文本全景入口、snapshot 返回的所有 text 字段与 CLI `--source`/`--json`（CLI 现输出 metadata JSON；`--png` 才渲染）。`src/pipeline/snapshot.py` 现只做 Observation → JSON metadata + 可选 `obs_chart` overlay PNG；samples 只留 JSON+6 图。旧 `chart.py`/`render_snapshots`/`render_text_snapshots` 仍仅供 legacy `stages/read.py`，不属于新 snapshot。Step3 默认 = Observation JSON + 两周期 PNG（structure）；测试改 `test_snapshot_generator_observation_json_and_png`。
+- **Step1/Step2 最终 review + 冻结（2026-12-19）**：见 `step1-step2-final-review.md` / `future-cleanup.md`；`platform-freeze.md` 记录 FINALIZED/FROZEN。本轮修复：`profile.validate_timeframe_pair` 拒绝 macro<micro；cross assets 一致性校验；cross 关闭不读 peer/不进 key；obs_chart 脱离 legacy chart；unused/死代码清理；`DERIVED_KINDS` 单一来源；`ensure_history` macro fallback；新增 1h_4h e2e + 非法周期测试。验证：404 tests、config_validate 0/0、profile validate OK、snapshot smoke、inventory；冻结基线=本次 review 提交（上一功能 497e20e9）。Step1=9.0；Step2=9.5；未来清理按 future-cleanup（旧 flow/旧根/兼容 shim/旧脚本/samples）。
 - 待补：liquidations（estimator/前向采集）、prior-day/session VP、zone age/acceptance、orderbook/flow probe、1d 上下文。
 
 ## 4. 不要再做（已证伪/已决定暂停）

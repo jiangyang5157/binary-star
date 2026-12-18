@@ -62,7 +62,7 @@ def render_snapshot(symbol: str, ts: int, cfg: Optional[dict] = None,
             out["notes"].append("PNG 生成跳过：raw window 不可用"); return out
         from src.pipeline.obs_chart import render_observation_chart
         png_dir = str(out_dir) if out_dir else tempfile.mkdtemp(prefix="snapshot-")
-        chart = render_observation_chart(symbol, int(ts), win, rec, cfg=cfg, preset=preset, out_dir=png_dir)
+        chart = render_observation_chart(symbol, int(ts), win, rec, preset=preset, out_dir=png_dir)
         out["png"] = {"macro": chart.get("macro"), "micro": chart.get("micro")}
         out["png_dir"] = png_dir; out["ephemeral"] = out_dir is None
         out["notes"].append(f"PNG 由 Observation overlays 临时生成（preset={preset}；ephemeral={out['ephemeral']}）；不落数据根；用完由调用方清理；不再画空 liquidation/旧 trendline")

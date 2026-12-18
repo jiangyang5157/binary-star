@@ -67,3 +67,14 @@ def test_stage_cli_exposes_switch_flags(mod, capsys):
     out = capsys.readouterr().out
     assert "--timeframe" in out and "--data-root" in out
     assert "--profile" in out   # 兼容别名
+
+
+def test_profile_rejects_macro_shorter_than_micro():
+    """macro < micro 会导致 window_at macro cutoff 含未来 bar → profile 校验必须拒绝。"""
+    assert P.validate_timeframe_pair("15m", "1h") == (15.0, 60.0)
+    assert P.validate_timeframe_pair("1h", "4h") == (60.0, 240.0)
+    assert P.validate_timeframe_pair("1h", "1h") == (60.0, 60.0)
+    with pytest.raises(ValueError):
+        P.validate_timeframe_pair("4h", "1h")
+    with pytest.raises(ValueError):
+        P.validate_timeframe_pair("1h", "15m", pid="bad")
