@@ -47,3 +47,9 @@
 - `samples/step2/BTCUSDT_20261130T153000Z.observation.json` **从新根 `data/` 重新生成**（key `4a6b3077d237`；taker/top 可用；quality 仅 liquidations unavailable），继续作为 `tests/unit/test_strategy_decision.py` fixture；`samples/README.md` 重写为当前状态。
 - 验证：`pytest tests/` 416 passed；旧文档中对旧 samples 的引用作为历史记录保留（`cleanup-log` 记录）；当前 flow/tests 不依赖旧样例。
 - docs/ 未删：它们是设计历史/决策证据，不是旧根数据；旧实验 docs 建议后续统一归档，不在本轮按“旧根样例”删除。
+
+## 追加（structure 样式样例，owner 反馈后）
+
+- 删除旧图片后 owner 提醒保留“最新 structure 样式”；已用**新根 `data/`** 重新生成 2 张当前 structure 样例并保留：`samples/step2/BTCUSDT_1h_20261130T153000Z_structure.png`（160KB）+ `samples/step2/BTCUSDT_15m_20261130T153000Z_structure.png`（162KB）；ts=1796052600000；由 `scripts/snapshot.py --png --preset structure` 只读生成（不是旧样例；tests 不依赖）。
+- 它们就是 Step3 runtime 会送给 LLM 的 macro 1h + micro 15m 两张图样式参考；runtime 仍临时生成、不落盘。
+- `samples/README.md` 更新；旧 4 个 preset/旧 XAUT/旧 read 仍不恢复。
