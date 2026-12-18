@@ -302,12 +302,18 @@ def backtest_plan(symbol: str, days: float = Query(1.0), ts_from: str = Query(""
     is_rule = prof["read_mode"] == "rule_momentum"
     avg_s = 0.0 if is_rule else _avg_read_seconds()
     provider = str((cfg.get("llm") or {}).get("provider", "deepseek")).lower()
-    env_key = "DEEPSEEK_API_KEY" if provider == "deepseek" else "GEMINI_API_KEY"
-    key_ok = True if is_rule else bool(os.getenv(env_key))
+    env_key = "DEEPSEEK_API_KEY"
     errors: List[str] = []
     warnings: List[str] = []
-    if not key_ok:
-        errors.append(f"缺少 {env_key}（.env 或环境变量）→ read 会失败")
+    key_ok = True
+    if not is_rule:
+        if provider != "deepseek":
+            key_ok = False
+            errors.append(f"不支持的 LLM provider: {provider}（仅支持 deepseek）")
+        else:
+            key_ok = bool(os.getenv(env_key))
+            if not key_ok:
+                errors.append(f"缺少 {env_key}（.env 或环境变量）→ read 会失败")
     micro_end = int(micro_bars[-1]["open_time"]) if micro_bars else None
     tail_gap = micro_end is None or micro_end < to          # raw 末尾还没到窗口末尾
     if not valid and tail_gap:

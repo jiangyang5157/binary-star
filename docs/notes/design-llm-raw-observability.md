@@ -18,7 +18,7 @@
 
 4. **prompt/图片/参数存什么？**
    - 推荐/采用：存 `prompt_text`（文本全景+特征+prompt；可复现 LLM 文本输入）、`raw_text`、`reasoning_content`、`usage{in,out,total}`、`finish_reason`、`attempts`；`temperature=0.3`、`response_format=json_object` 记录在 trace，但**暂不进 read_key**（代码常量；改需 bump READ_VERSION）；图片仍只存 `visual_hash`（PNG 临时渲染不落盘；文本 panorama 已在 prompt_text；若要像素级回放需另存图，后续）。
-   - `AIResponse` 增加 `finish_reason`；`_openai_utils.parse_openai_response` 从 `choices[0].finish_reason` 取；Gemini adapter 默认 None。
+   - `AIResponse` 增加 `finish_reason`；`_openai_utils.parse_openai_response` 从 `choices[0].finish_reason` 取；未提供时默认 `None`（当前仅 DeepSeek adapter）。
 
 ## 实现
 

@@ -146,7 +146,7 @@ def decide_action(symbol: str, strategies: Optional[List[str]] = None,
 
 # 凭据 / 认证类错误：整批跑下去没有意义（每条都会同样失败）→ 立即中止
 _FATAL_RE = re.compile(
-    r"(DEEPSEEK_API_KEY|GEMINI_API_KEY|API[_ ]?KEY not found|invalid api key|"
+    r"(DEEPSEEK_API_KEY|API[_ ]?KEY not found|invalid api key|"
     r"unauthorized|authentication|\b401\b|\b403\b)", re.I)
 
 

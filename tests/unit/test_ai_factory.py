@@ -1,4 +1,4 @@
-"""LLM 配置/工厂（DeepSeek-only）与进化提议参数测试：删 Gemini 后的配置接线。"""
+"""LLM 配置/工厂（DeepSeek-only）与进化提议参数测试。"""
 from __future__ import annotations
 
 import json
@@ -36,7 +36,7 @@ def test_factory_legacy_shape_and_defaults(monkeypatch):
 def test_factory_rejects_unknown_provider_and_missing_key(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
     with pytest.raises(ValueError, match="Unknown LLM provider"):
-        AIFactory.create_client(config_dict={"llm": {"provider": "gemini"}})
+        AIFactory.create_client(config_dict={"llm": {"provider": "other"}})
     # 未显式给 key 且 env 没有 → 报错
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     with pytest.raises(ValueError, match="DEEPSEEK_API_KEY"):

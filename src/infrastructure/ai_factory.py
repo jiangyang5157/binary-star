@@ -1,4 +1,4 @@
-"""Factory for AI clients — DeepSeek only（Gemini 适配器已于 2026-12-16 移除）。
+"""Factory for AI clients — DeepSeek only（当前仅支持 deepseek；其它 provider 报错）。
 
 配置来源：``config/system.yaml`` 的 ``llm`` 块（直接传入 ``config_dict=sys_cfg``）::
 
@@ -39,7 +39,7 @@ class AIFactory:
         llm = (config_dict or {}).get("llm", {}) or {}
         provider = str(llm.get("provider") or llm.get("active_provider") or "deepseek").lower()
         if provider != "deepseek":
-            raise ValueError(f"Unknown LLM provider: {provider}（仅支持 deepseek；Gemini 适配器已移除）")
+            raise ValueError(f"Unknown LLM provider: {provider}（仅支持 deepseek）")
         ds = llm.get("deepseek") or {}
         model = str(ds.get("model") or llm.get("model") or DEFAULT_MODEL)
         base_url = str(ds.get("base_url") or llm.get("base_url") or DEFAULT_BASE_URL)
