@@ -32,7 +32,7 @@ from src.store import keys  # noqa: E402
 from src.store.history import interval_ms, load_klines  # noqa: E402
 from src.store.paths import data_root_for  # noqa: E402
 from scripts.eval_strategy_decision import _stats  # noqa: E402
-from scripts.step4_research import SPLIT_TS, _merge, load_obs_files, load_variants  # noqa: E402
+from scripts.step4_research import OLD_CUTOFF, SPLIT_TS, _merge, load_obs_files, load_variants  # noqa: E402
 
 UTC = datetime.timezone.utc
 
@@ -157,7 +157,7 @@ def main(argv=None) -> int:
     ap.add_argument("--variants", default="config/research/step4/ema_trend_round3.yaml")
     ap.add_argument("--variant-id", default="")
     ap.add_argument("--symbols", default="BTCUSDT,XAUTUSDT")
-    ap.add_argument("--split", choices=["full", "dev", "val"], default="full")
+    ap.add_argument("--split", choices=["full", "dev", "val", "old", "new"], default="full")
     ap.add_argument("--out", default="docs/notes/step4-audit.md")
     ap.add_argument("--csv-out", default="")
     ap.add_argument("--json-out", default="")
@@ -194,6 +194,8 @@ def main(argv=None) -> int:
             ds = sorted(decs[sym], key=lambda d: d["ts"])
             if args.split == "dev": ds = [d for d in ds if d["ts"] < SPLIT_TS]
             elif args.split == "val": ds = [d for d in ds if d["ts"] >= SPLIT_TS]
+            elif args.split == "old": ds = [d for d in ds if d["ts"] < OLD_CUTOFF]
+            elif args.split == "new": ds = [d for d in ds if d["ts"] >= OLD_CUTOFF]
             from scripts.eval_strategy_decision import _simulate_symbol
             sim = _simulate_symbol(sym, ds, cfg, v["dec"])
             st = _stats(sim["trades"])

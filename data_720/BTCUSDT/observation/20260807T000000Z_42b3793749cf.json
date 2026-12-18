@@ -1,0 +1,2728 @@
+{
+  "schema": "observation/v1",
+  "schema_version": 1,
+  "key": "42b3793749cf",
+  "stage": "observation",
+  "symbol": "BTCUSDT",
+  "ts": 1786060800000,
+  "context": {
+    "symbol": "BTCUSDT",
+    "ts": 1786060800000,
+    "hour_utc": 0,
+    "weekday": "Friday",
+    "weekday_utc": 4,
+    "session": "asia",
+    "is_weekend": false,
+    "as_of": "2026-08-07T00:15:00Z",
+    "micro_interval": "15m",
+    "macro_interval": "1h",
+    "micro_minutes": 15.0,
+    "macro_minutes": 60.0,
+    "last_price": 64263.8,
+    "atr_micro": 77.15,
+    "atr_macro": 224.235714
+  },
+  "version": {
+    "schema": "observation/v1",
+    "schema_version": 1,
+    "obs_version": "1-6aa4fb5c39e4",
+    "config_hash": "6aa4fb5c39e4",
+    "profile": "15m_1h",
+    "profile_hash": "",
+    "window_klines_hash": "4fe3b318792d",
+    "window_derived_hash": "c491865c662a",
+    "extra_derived_hash": "a74ffac3fd7d"
+  },
+  "window": {
+    "micro_interval": "15m",
+    "macro_interval": "1h",
+    "micro_bars": 240,
+    "macro_bars": 336,
+    "start_ms": 1785845700000,
+    "end_ms": 1786060800000
+  },
+  "timeframes": {
+    "micro": {
+      "available": true,
+      "interval": "15m",
+      "bars": 240,
+      "last_ts": 1786060800000,
+      "price": {
+        "open": 64299.9,
+        "high": 64387.3,
+        "low": 64254.4,
+        "close": 64263.8,
+        "volume": 893.089,
+        "quote_volume": 57441610.97,
+        "trades": 19861,
+        "return_1_pct": -0.0563,
+        "range_atr": 1.723,
+        "gap_atr": -0.001,
+        "clv": 0.0707,
+        "body_ratio": 0.272,
+        "upper_wick_ratio": 0.658,
+        "lower_wick_ratio": 0.071,
+        "wick_skew": -0.587
+      },
+      "trend": {
+        "ema": {
+          "8": {
+            "value": 64289.145269,
+            "dist_pct": -0.0394,
+            "dist_atr": -0.329,
+            "slope_atr": -0.2038
+          },
+          "21": {
+            "value": 64362.218964,
+            "dist_pct": -0.1529,
+            "dist_atr": -1.276,
+            "slope_atr": -0.1666
+          },
+          "55": {
+            "value": 64465.793753,
+            "dist_pct": -0.3133,
+            "dist_atr": -2.618,
+            "slope_atr": -0.108
+          },
+          "200": {
+            "value": 64428.917055,
+            "dist_pct": -0.2563,
+            "dist_atr": -2.14,
+            "slope_atr": -0.0229
+          }
+        },
+        "ema_stack": "mixed",
+        "price_vs_ema_long": "below",
+        "alignment": "mixed",
+        "crosses": {
+          "8x21": {
+            "state": "bear",
+            "bars_ago": 25,
+            "last_cross_ts": 1786038300000
+          },
+          "21x55": {
+            "state": "bear",
+            "bars_ago": 25,
+            "last_cross_ts": 1786038300000
+          },
+          "55x200": {
+            "state": "bull",
+            "bars_ago": null,
+            "last_cross_ts": null
+          }
+        },
+        "adx": {
+          "value": 25.836,
+          "plus_di": 20.056,
+          "minus_di": 25.28,
+          "state": "trending",
+          "direction": "bear"
+        },
+        "efficiency_ratio": -0.1932,
+        "linreg": {
+          "lookback": 50,
+          "slope_per_bar": -5.107035,
+          "slope_per_bar_atr": -0.0662,
+          "slope_atr_total": -3.31,
+          "r2": 0.2136,
+          "direction": "down"
+        },
+        "swings": {
+          "structure": "LH_LL",
+          "highs": [
+            {
+              "ts": 1786015800000,
+              "price": 64629.0,
+              "age_bars": 50
+            },
+            {
+              "ts": 1786028400000,
+              "price": 64962.0,
+              "age_bars": 36
+            },
+            {
+              "ts": 1786035600000,
+              "price": 64807.4,
+              "age_bars": 28
+            },
+            {
+              "ts": 1786046400000,
+              "price": 64510.7,
+              "age_bars": 16
+            },
+            {
+              "ts": 1786050900000,
+              "price": 64490.2,
+              "age_bars": 11
+            }
+          ],
+          "lows": [
+            {
+              "ts": 1786022100000,
+              "price": 64111.0,
+              "age_bars": 43
+            },
+            {
+              "ts": 1786026600000,
+              "price": 64333.0,
+              "age_bars": 38
+            },
+            {
+              "ts": 1786032900000,
+              "price": 64556.7,
+              "age_bars": 31
+            },
+            {
+              "ts": 1786044600000,
+              "price": 64323.2,
+              "age_bars": 18
+            },
+            {
+              "ts": 1786054500000,
+              "price": 64294.3,
+              "age_bars": 7
+            }
+          ],
+          "broke_last_high": false,
+          "broke_last_low": true
+        },
+        "market_structure": {
+          "state": "LH_LL",
+          "bias": "bearish",
+          "last_bos": {
+            "type": "bos",
+            "side": "bear",
+            "level": 64294.3,
+            "pivot_ts": 1786054500000,
+            "break_ts": 1786058100000,
+            "age_bars": 3,
+            "close": 64219.7,
+            "context": "bear"
+          },
+          "last_choch": {
+            "type": "choch",
+            "side": "bear",
+            "level": 64556.7,
+            "pivot_ts": 1786032900000,
+            "break_ts": 1786039200000,
+            "age_bars": 24,
+            "close": 64511.6,
+            "context": "bull"
+          },
+          "events": [
+            {
+              "type": "bos",
+              "side": "bear",
+              "level": 64294.3,
+              "pivot_ts": 1786054500000,
+              "break_ts": 1786058100000,
+              "age_bars": 3,
+              "close": 64219.7,
+              "context": "bear"
+            },
+            {
+              "type": "bos",
+              "side": "bear",
+              "level": 64333.0,
+              "pivot_ts": 1786026600000,
+              "break_ts": 1786055400000,
+              "age_bars": 6,
+              "close": 64310.5,
+              "context": "bear"
+            },
+            {
+              "type": "breakout",
+              "side": "bear",
+              "level": 64323.2,
+              "pivot_ts": 1786044600000,
+              "break_ts": 1786055400000,
+              "age_bars": 6,
+              "close": 64310.5,
+              "context": "mixed"
+            },
+            {
+              "type": "choch",
+              "side": "bear",
+              "level": 64556.7,
+              "pivot_ts": 1786032900000,
+              "break_ts": 1786039200000,
+              "age_bars": 24,
+              "close": 64511.6,
+              "context": "bull"
+            }
+          ]
+        }
+      },
+      "momentum": {
+        "rsi": {
+          "7": {
+            "value": 39.01,
+            "zone": "neutral",
+            "slope_3": 22.29,
+            "percentile": 21.3
+          },
+          "14": {
+            "value": 38.72,
+            "zone": "neutral",
+            "slope_3": 8.68,
+            "percentile": 6.3
+          },
+          "21": {
+            "value": 40.56,
+            "zone": "neutral",
+            "slope_3": 4.56,
+            "percentile": 3.8
+          }
+        },
+        "macd": {
+          "macd": -69.854805,
+          "signal": -61.76722,
+          "hist": -8.087585,
+          "hist_slope_3": 4.718256,
+          "state": "bearish",
+          "cross": {
+            "state": "bear",
+            "bars_ago": 8,
+            "last_cross_ts": 1786053600000
+          },
+          "hist_percentile": 38.3
+        },
+        "stochastic": {
+          "k": 24.3,
+          "d": 20.3,
+          "zone": "neutral",
+          "state": "bullish",
+          "k_slope_3": 11.2
+        },
+        "kdj": {
+          "k": 28.6,
+          "d": 22.95,
+          "j": 39.89
+        },
+        "cci": {
+          "value": -40.49,
+          "zone": "neutral"
+        },
+        "williams_r": {
+          "value": -69.3,
+          "zone": "neutral"
+        },
+        "mfi": {
+          "value": 34.88,
+          "zone": "neutral",
+          "slope_3": 9.73
+        },
+        "roc_pct": {
+          "4": -0.068,
+          "8": -0.216,
+          "24": -0.384
+        },
+        "stoch_rsi": {
+          "k": 37.69,
+          "d": 25.94,
+          "zone": "neutral",
+          "state": "bullish",
+          "k_slope_3": 28.64
+        }
+      },
+      "volatility": {
+        "atr": {
+          "value": 77.15,
+          "pct_of_price": 0.1201,
+          "percentile": 4.8,
+          "z": -1.291,
+          "change_5": 9.178,
+          "baseline": 125.115,
+          "expansion_index": 0.6166
+        },
+        "bollinger": {
+          "upper": 64526.425564,
+          "mid": 64365.14,
+          "lower": 64203.854436,
+          "width": 322.571129,
+          "width_pct": 0.5012,
+          "percent_b": 0.1858,
+          "bandwidth_percentile": 15.4
+        },
+        "keltner": {
+          "upper": 64473.443014,
+          "mid": 64357.470514,
+          "lower": 64241.498014,
+          "width": 231.945
+        },
+        "squeeze": {
+          "ratio": 1.3907,
+          "state": "normal"
+        },
+        "donchian": {
+          "upper": 64510.7,
+          "mid": 64337.1,
+          "lower": 64163.5,
+          "width_atr": 4.5,
+          "position": 0.2889,
+          "broke_upper": false,
+          "broke_lower": false
+        },
+        "realized_vol": {
+          "24h": {
+            "value_pct": 0.1158,
+            "percentile": 7.6
+          },
+          "72h": {
+            "value_pct": null,
+            "percentile": null,
+            "note": "insufficient_bars"
+          }
+        },
+        "range_24h": {
+          "range": 860.7,
+          "range_atr": 11.156,
+          "position": 0.1775
+        },
+        "state": "compressing"
+      },
+      "volume": {
+        "volume": {
+          "volume": 893.089,
+          "quote_volume": 57441610.97,
+          "trades": 19861.0,
+          "avg_trade_quote": 2892.18,
+          "ma": {
+            "ma20": 546.0774,
+            "ma50": 1206.9733
+          },
+          "ratio_vs_ma": 1.635,
+          "z": -0.26,
+          "percentile": 56.7,
+          "taker_buy_ratio": 0.5643,
+          "large_trade_z": 0.133
+        },
+        "cvd": {
+          "ratio": {
+            "4": -0.0866,
+            "8": -0.1191,
+            "24": -0.0583,
+            "48": 0.0069
+          },
+          "state": "bear",
+          "net_quote_24": 8279545.47
+        },
+        "obv": {
+          "slope_norm": -0.1801,
+          "state": "falling",
+          "percentile": 46.7
+        },
+        "cmf": {
+          "value": -0.13,
+          "zone": "selling"
+        },
+        "vwap": {
+          "6h": {
+            "value": 64374.692143,
+            "dist_pct": -0.1723,
+            "dist_atr": -1.437,
+            "state": "below"
+          },
+          "24h": {
+            "value": 64572.06557,
+            "dist_pct": -0.4774,
+            "dist_atr": -3.996,
+            "state": "below"
+          },
+          "72h": {
+            "value": null,
+            "note": "insufficient_bars"
+          },
+          "utc_day": {
+            "session": "utc_day",
+            "value": null,
+            "bars": 1,
+            "note": "insufficient_bars"
+          },
+          "session": {
+            "session": "asia",
+            "range_hours": [
+              0,
+              7
+            ],
+            "value": null,
+            "bars": 1,
+            "note": "insufficient_bars"
+          }
+        },
+        "price_volume_corr_20": -0.224
+      },
+      "vp": {
+        "available": true,
+        "poc": 64153.260333,
+        "vah": 64652.425667,
+        "val": 64009.270333,
+        "price_location": "in_va",
+        "va_width_atr": 8.336,
+        "dist_poc_atr": 1.433,
+        "hvn": [
+          {
+            "price": 64153.26,
+            "strength": 1.0
+          },
+          {
+            "price": 64383.64,
+            "strength": 0.988
+          }
+        ],
+        "lvn": [
+          {
+            "price": 64825.21,
+            "vacuum_score": 0.362
+          },
+          {
+            "price": 64527.63,
+            "vacuum_score": 0.538
+          },
+          {
+            "price": 64258.85,
+            "vacuum_score": 0.651
+          }
+        ],
+        "zones": [
+          {
+            "type": "HVN",
+            "low": 63915.676833,
+            "high": 64894.808833,
+            "center": 64153.26,
+            "width_atr": 12.691,
+            "strength": 1.0,
+            "volume_share": 0.9147,
+            "side": "at_price",
+            "dist_atr": -1.833,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "at_price"
+          },
+          {
+            "type": "HVN",
+            "low": 63915.676833,
+            "high": 64894.808833,
+            "center": 64383.64,
+            "width_atr": 12.691,
+            "strength": 0.988,
+            "volume_share": 0.9147,
+            "side": "at_price",
+            "dist_atr": -1.833,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "at_price"
+          },
+          {
+            "type": "LVN",
+            "low": 64818.014167,
+            "high": 64832.413167,
+            "center": 64825.21,
+            "width_atr": 0.187,
+            "strength": 0.0,
+            "volume_share": 0.0075,
+            "side": "resistance",
+            "dist_atr": -7.277,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "resistance"
+          },
+          {
+            "type": "LVN",
+            "low": 64520.434833,
+            "high": 64534.833833,
+            "center": 64527.63,
+            "width_atr": 0.187,
+            "strength": 0.0,
+            "volume_share": 0.0113,
+            "side": "resistance",
+            "dist_atr": -3.42,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "resistance"
+          },
+          {
+            "type": "LVN",
+            "low": 64251.6535,
+            "high": 64266.0525,
+            "center": 64258.85,
+            "width_atr": 0.187,
+            "strength": 0.0,
+            "volume_share": 0.0132,
+            "side": "at_price",
+            "dist_atr": 0.064,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "at_price"
+          }
+        ],
+        "nearest_support": null,
+        "nearest_resistance": {
+          "type": "LVN",
+          "low": 64520.434833,
+          "high": 64534.833833,
+          "center": 64527.63,
+          "width_atr": 0.187,
+          "strength": 0.0,
+          "volume_share": 0.0113,
+          "side": "resistance",
+          "dist_atr": -3.42,
+          "touches": 0,
+          "holds": 0,
+          "breaks": 0,
+          "last_touch": null,
+          "role": "resistance"
+        },
+        "rolling_24h": {
+          "available": true,
+          "hours": 24.0,
+          "bars_per_window": 96,
+          "current": {
+            "poc": 64483.97,
+            "vah": 64790.953,
+            "val": 64351.996,
+            "price_location": "below_val",
+            "va_width_atr": 5.69
+          },
+          "prior": {
+            "poc": 64152.5,
+            "vah": 64567.666667,
+            "val": 63988.0,
+            "price_location": "in_va",
+            "va_width_atr": 5.579
+          },
+          "migration": {
+            "poc_delta": 331.47,
+            "poc_delta_atr": 4.296,
+            "poc_direction": "up",
+            "vah_delta": 223.286333,
+            "val_delta": 363.996,
+            "va_direction": "up"
+          }
+        }
+      },
+      "divergences": [
+        {
+          "indicator": "macd_hist",
+          "side": "bull",
+          "kind": "regular_bullish",
+          "regular": true,
+          "price_pivots": [
+            {
+              "ts": 1786044600000,
+              "price": 64323.2,
+              "age_bars": 18
+            },
+            {
+              "ts": 1786054500000,
+              "price": 64294.3,
+              "age_bars": 7
+            }
+          ],
+          "osc_pivots": [
+            {
+              "ts": 1786044600000,
+              "value": -27.647,
+              "age_bars": 18
+            },
+            {
+              "ts": 1786054500000,
+              "value": -2.9825,
+              "age_bars": 7
+            }
+          ],
+          "bars_between": 11,
+          "age_bars": 7,
+          "price_change_pct": -0.045,
+          "osc_change_pct": 89.212,
+          "strength": 89.212
+        },
+        {
+          "indicator": "macd_hist",
+          "side": "bear",
+          "kind": "hidden_bearish",
+          "regular": false,
+          "price_pivots": [
+            {
+              "ts": 1786046400000,
+              "price": 64510.7,
+              "age_bars": 16
+            },
+            {
+              "ts": 1786050900000,
+              "price": 64490.2,
+              "age_bars": 11
+            }
+          ],
+          "osc_pivots": [
+            {
+              "ts": 1786046400000,
+              "value": -13.341,
+              "age_bars": 16
+            },
+            {
+              "ts": 1786050900000,
+              "value": -0.9716,
+              "age_bars": 11
+            }
+          ],
+          "bars_between": 5,
+          "age_bars": 11,
+          "price_change_pct": -0.032,
+          "osc_change_pct": 92.717,
+          "strength": 92.717
+        },
+        {
+          "indicator": "obv",
+          "side": "bull",
+          "kind": "regular_bullish",
+          "regular": true,
+          "price_pivots": [
+            {
+              "ts": 1786044600000,
+              "price": 64323.2,
+              "age_bars": 18
+            },
+            {
+              "ts": 1786054500000,
+              "price": 64294.3,
+              "age_bars": 7
+            }
+          ],
+          "osc_pivots": [
+            {
+              "ts": 1786044600000,
+              "value": 19790.413,
+              "age_bars": 18
+            },
+            {
+              "ts": 1786054500000,
+              "value": 20031.974,
+              "age_bars": 7
+            }
+          ],
+          "bars_between": 11,
+          "age_bars": 7,
+          "price_change_pct": -0.045,
+          "osc_change_pct": 1.221,
+          "strength": 1.221
+        }
+      ],
+      "patterns": [
+        {
+          "name": "shooting_star",
+          "side": "bear",
+          "bars_ago": 0,
+          "strength": 0.66
+        },
+        {
+          "name": "outside_bar",
+          "side": "neutral",
+          "bars_ago": 1,
+          "strength": null
+        },
+        {
+          "name": "shooting_star",
+          "side": "bear",
+          "bars_ago": 5,
+          "strength": 0.77
+        },
+        {
+          "name": "inside_bar",
+          "side": "neutral",
+          "bars_ago": 5,
+          "strength": null
+        },
+        {
+          "name": "bullish_harami",
+          "side": "bull",
+          "bars_ago": 5,
+          "strength": null
+        }
+      ],
+      "events": [
+        {
+          "type": "volume_surge",
+          "bars_ago": 0,
+          "ts": 1786060800000,
+          "ratio": 1.635
+        },
+        {
+          "type": "rsi_threshold",
+          "bars_ago": 2,
+          "ts": 1786059000000,
+          "level": "oversold",
+          "value": 28.56
+        },
+        {
+          "type": "bos",
+          "bars_ago": 3,
+          "ts": 1786058100000,
+          "side": "bear",
+          "level": 64294.3,
+          "context": "bear",
+          "close": 64219.7
+        },
+        {
+          "type": "bos",
+          "bars_ago": 6,
+          "ts": 1786055400000,
+          "side": "bear",
+          "level": 64333.0,
+          "context": "bear",
+          "close": 64310.5
+        },
+        {
+          "type": "breakout",
+          "bars_ago": 6,
+          "ts": 1786055400000,
+          "side": "bear",
+          "level": 64323.2,
+          "context": "mixed",
+          "close": 64310.5
+        },
+        {
+          "type": "divergence",
+          "bars_ago": 7,
+          "ts": 1786054500000,
+          "indicator": "macd_hist",
+          "side": "bull",
+          "kind": "regular_bullish"
+        },
+        {
+          "type": "divergence",
+          "bars_ago": 7,
+          "ts": 1786054500000,
+          "indicator": "obv",
+          "side": "bull",
+          "kind": "regular_bullish"
+        },
+        {
+          "type": "macd_cross",
+          "bars_ago": 8,
+          "ts": 1786053600000,
+          "side": "bear"
+        },
+        {
+          "type": "divergence",
+          "bars_ago": 11,
+          "ts": 1786050900000,
+          "indicator": "macd_hist",
+          "side": "bear",
+          "kind": "hidden_bearish"
+        },
+        {
+          "type": "choch",
+          "bars_ago": 24,
+          "ts": 1786039200000,
+          "side": "bear",
+          "level": 64556.7,
+          "context": "bull",
+          "close": 64511.6
+        }
+      ]
+    },
+    "macro": {
+      "available": true,
+      "interval": "1h",
+      "bars": 336,
+      "last_ts": 1786057200000,
+      "price": {
+        "open": 64317.7,
+        "high": 64333.1,
+        "low": 64163.5,
+        "close": 64300.0,
+        "volume": 2763.901,
+        "quote_volume": 177549835.86,
+        "trades": 49585,
+        "return_1_pct": -0.0277,
+        "range_atr": 0.756,
+        "gap_atr": -0.0,
+        "clv": 0.8048,
+        "body_ratio": 0.104,
+        "upper_wick_ratio": 0.091,
+        "lower_wick_ratio": 0.805,
+        "wick_skew": 0.714
+      },
+      "trend": {
+        "ema": {
+          "8": {
+            "value": 64415.079771,
+            "dist_pct": -0.1787,
+            "dist_atr": -0.513,
+            "slope_atr": -0.1385
+          },
+          "21": {
+            "value": 64500.143028,
+            "dist_pct": -0.3103,
+            "dist_atr": -0.893,
+            "slope_atr": -0.0746
+          },
+          "55": {
+            "value": 64367.830067,
+            "dist_pct": -0.1054,
+            "dist_atr": -0.302,
+            "slope_atr": -0.0002
+          },
+          "200": {
+            "value": 64024.344888,
+            "dist_pct": 0.4305,
+            "dist_atr": 1.229,
+            "slope_atr": 0.0157
+          }
+        },
+        "ema_stack": "mixed",
+        "price_vs_ema_long": "above",
+        "alignment": "mixed",
+        "crosses": {
+          "8x21": {
+            "state": "bear",
+            "bars_ago": 6,
+            "last_cross_ts": 1786035600000
+          },
+          "21x55": {
+            "state": "bull",
+            "bars_ago": 79,
+            "last_cross_ts": 1785772800000
+          },
+          "55x200": {
+            "state": "bull",
+            "bars_ago": 43,
+            "last_cross_ts": 1785902400000
+          }
+        },
+        "adx": {
+          "value": 15.447,
+          "plus_di": 20.297,
+          "minus_di": 25.076,
+          "state": "weak",
+          "direction": "bear"
+        },
+        "efficiency_ratio": -0.0881,
+        "linreg": {
+          "lookback": 50,
+          "slope_per_bar": 8.800226,
+          "slope_per_bar_atr": 0.03925,
+          "slope_atr_total": 1.962,
+          "r2": 0.2606,
+          "direction": "up"
+        },
+        "swings": {
+          "structure": "LH_LL",
+          "highs": [
+            {
+              "ts": 1785884400000,
+              "price": 64512.9,
+              "age_bars": 48
+            },
+            {
+              "ts": 1785906000000,
+              "price": 64500.0,
+              "age_bars": 42
+            },
+            {
+              "ts": 1785960000000,
+              "price": 65022.0,
+              "age_bars": 27
+            },
+            {
+              "ts": 1785992400000,
+              "price": 64971.7,
+              "age_bars": 18
+            },
+            {
+              "ts": 1786028400000,
+              "price": 64962.0,
+              "age_bars": 8
+            }
+          ],
+          "lows": [
+            {
+              "ts": 1785891600000,
+              "price": 63917.1,
+              "age_bars": 46
+            },
+            {
+              "ts": 1785913200000,
+              "price": 63962.4,
+              "age_bars": 40
+            },
+            {
+              "ts": 1785934800000,
+              "price": 63847.0,
+              "age_bars": 34
+            },
+            {
+              "ts": 1785981600000,
+              "price": 64386.3,
+              "age_bars": 21
+            },
+            {
+              "ts": 1786021200000,
+              "price": 64111.0,
+              "age_bars": 10
+            }
+          ],
+          "broke_last_high": false,
+          "broke_last_low": false
+        },
+        "market_structure": {
+          "state": "LH_LL",
+          "bias": "bearish",
+          "last_bos": null,
+          "last_choch": null,
+          "events": [
+            {
+              "type": "breakout",
+              "side": "bear",
+              "level": 64386.3,
+              "pivot_ts": 1785981600000,
+              "break_ts": 1786053600000,
+              "age_bars": 1,
+              "close": 64317.8,
+              "context": "mixed"
+            }
+          ]
+        }
+      },
+      "momentum": {
+        "rsi": {
+          "7": {
+            "value": 33.09,
+            "zone": "neutral",
+            "slope_3": -6.07,
+            "percentile": 15.8
+          },
+          "14": {
+            "value": 41.92,
+            "zone": "neutral",
+            "slope_3": -3.31,
+            "percentile": 24.6
+          },
+          "21": {
+            "value": 46.34,
+            "zone": "neutral",
+            "slope_3": -2.32,
+            "percentile": 32.1
+          }
+        },
+        "macd": {
+          "macd": -41.094843,
+          "signal": 7.348185,
+          "hist": -48.443028,
+          "hist_slope_3": -2.4248,
+          "state": "bearish",
+          "cross": {
+            "state": "bear",
+            "bars_ago": 15,
+            "last_cross_ts": 1786003200000
+          },
+          "hist_percentile": 19.2
+        },
+        "stochastic": {
+          "k": 30.03,
+          "d": 36.89,
+          "zone": "neutral",
+          "state": "bearish",
+          "k_slope_3": -10.62
+        },
+        "kdj": {
+          "k": 23.84,
+          "d": 33.39,
+          "j": 4.73
+        },
+        "cci": {
+          "value": -126.39,
+          "zone": "oversold"
+        },
+        "williams_r": {
+          "value": -77.79,
+          "zone": "neutral"
+        },
+        "mfi": {
+          "value": 33.79,
+          "zone": "neutral",
+          "slope_3": -6.67
+        },
+        "roc_pct": {
+          "4": -0.175,
+          "8": -0.471,
+          "24": -0.517
+        },
+        "stoch_rsi": {
+          "k": 5.19,
+          "d": 11.38,
+          "zone": "oversold",
+          "state": "bearish",
+          "k_slope_3": -8.67
+        }
+      },
+      "volatility": {
+        "atr": {
+          "value": 224.235714,
+          "pct_of_price": 0.3487,
+          "percentile": 22.1,
+          "z": -0.8,
+          "change_5": -15.035,
+          "baseline": 263.235143,
+          "expansion_index": 0.8518
+        },
+        "bollinger": {
+          "upper": 64968.70708,
+          "mid": 64581.42,
+          "lower": 64194.13292,
+          "width": 774.57416,
+          "width_pct": 1.1994,
+          "percent_b": 0.1367,
+          "bandwidth_percentile": 25.4
+        },
+        "keltner": {
+          "upper": 64841.934228,
+          "mid": 64498.576728,
+          "lower": 64155.219228,
+          "width": 686.715
+        },
+        "squeeze": {
+          "ratio": 1.1279,
+          "state": "normal"
+        },
+        "donchian": {
+          "upper": 64971.7,
+          "mid": 64541.35,
+          "lower": 64111.0,
+          "width_atr": 3.838,
+          "position": 0.2196,
+          "broke_upper": false,
+          "broke_lower": false
+        },
+        "realized_vol": {
+          "24h": {
+            "value_pct": 0.2066,
+            "percentile": 17.1
+          },
+          "72h": {
+            "value_pct": 0.241,
+            "percentile": 1.2
+          }
+        },
+        "range_24h": {
+          "range": 860.7,
+          "range_atr": 3.838,
+          "position": 0.2196
+        },
+        "state": "normal"
+      },
+      "volume": {
+        "volume": {
+          "volume": 2763.901,
+          "quote_volume": 177549835.86,
+          "trades": 49585.0,
+          "avg_trade_quote": 3580.72,
+          "ma": {
+            "ma20": 4377.7239,
+            "ma50": 5078.7426
+          },
+          "ratio_vs_ma": 0.631,
+          "z": -0.744,
+          "percentile": 30.0,
+          "taker_buy_ratio": 0.4281,
+          "large_trade_z": 0.356
+        },
+        "cvd": {
+          "ratio": {
+            "4": -0.101,
+            "8": -0.0342,
+            "24": -0.0017,
+            "48": 0.0189
+          },
+          "state": "neutral",
+          "net_quote_24": -10674101.93
+        },
+        "obv": {
+          "slope_norm": 0.0841,
+          "state": "rising",
+          "percentile": 67.9
+        },
+        "cmf": {
+          "value": 0.0385,
+          "zone": "neutral"
+        },
+        "vwap": {
+          "6h": {
+            "value": 64386.287862,
+            "dist_pct": -0.134,
+            "dist_atr": -0.385,
+            "state": "below"
+          },
+          "24h": {
+            "value": 64581.077984,
+            "dist_pct": -0.4352,
+            "dist_atr": -1.253,
+            "state": "below"
+          },
+          "72h": {
+            "value": 64275.935144,
+            "dist_pct": 0.0374,
+            "dist_atr": 0.107,
+            "state": "above"
+          },
+          "utc_day": {
+            "session": "utc_day",
+            "value": 64581.077984,
+            "bars": 24,
+            "dist_pct": -0.4352,
+            "dist_atr": -1.253,
+            "state": "below"
+          },
+          "session": {
+            "session": "asia",
+            "range_hours": [
+              0,
+              7
+            ],
+            "value": 64656.82001,
+            "bars": 7,
+            "dist_pct": -0.5519,
+            "dist_atr": -1.591,
+            "state": "below"
+          }
+        },
+        "price_volume_corr_20": -0.022
+      },
+      "vp": {
+        "available": true,
+        "poc": 64004.4,
+        "vah": 64927.712,
+        "val": 63424.370667,
+        "price_location": "in_va",
+        "va_width_atr": 6.704,
+        "dist_poc_atr": 1.318,
+        "hvn": [
+          {
+            "price": 64004.4,
+            "strength": 1.0
+          }
+        ],
+        "lvn": [
+          {
+            "price": 63554.58,
+            "vacuum_score": 0.497
+          },
+          {
+            "price": 64619.94,
+            "vacuum_score": 0.568
+          },
+          {
+            "price": 64276.66,
+            "vacuum_score": 0.679
+          },
+          {
+            "price": 64430.54,
+            "vacuum_score": 0.747
+          },
+          {
+            "price": 64087.26,
+            "vacuum_score": 0.876
+          }
+        ],
+        "zones": [
+          {
+            "type": "HVN",
+            "low": 62921.284,
+            "high": 65016.492,
+            "center": 64004.4,
+            "width_atr": 9.344,
+            "strength": 1.0,
+            "volume_share": 0.8308,
+            "side": "at_price",
+            "dist_atr": 1.477,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "at_price"
+          },
+          {
+            "type": "LVN",
+            "low": 63536.825333,
+            "high": 63572.337333,
+            "center": 63554.58,
+            "width_atr": 0.158,
+            "strength": 0.0,
+            "volume_share": 0.0114,
+            "side": "support",
+            "dist_atr": 3.324,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "support"
+          },
+          {
+            "type": "LVN",
+            "low": 64602.185333,
+            "high": 64637.697333,
+            "center": 64619.94,
+            "width_atr": 0.158,
+            "strength": 0.0,
+            "volume_share": 0.0135,
+            "side": "resistance",
+            "dist_atr": -1.427,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "resistance"
+          },
+          {
+            "type": "LVN",
+            "low": 64258.902667,
+            "high": 64294.414667,
+            "center": 64276.66,
+            "width_atr": 0.158,
+            "strength": 0.0,
+            "volume_share": 0.0153,
+            "side": "support",
+            "dist_atr": 0.104,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "support"
+          },
+          {
+            "type": "LVN",
+            "low": 64412.788,
+            "high": 64448.3,
+            "center": 64430.54,
+            "width_atr": 0.158,
+            "strength": 0.0,
+            "volume_share": 0.0171,
+            "side": "resistance",
+            "dist_atr": -0.582,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "resistance"
+          },
+          {
+            "type": "LVN",
+            "low": 64069.505333,
+            "high": 64105.017333,
+            "center": 64087.26,
+            "width_atr": 0.158,
+            "strength": 0.0,
+            "volume_share": 0.0198,
+            "side": "support",
+            "dist_atr": 0.949,
+            "touches": 0,
+            "holds": 0,
+            "breaks": 0,
+            "last_touch": null,
+            "role": "support"
+          }
+        ],
+        "nearest_support": {
+          "type": "LVN",
+          "low": 64258.902667,
+          "high": 64294.414667,
+          "center": 64276.66,
+          "width_atr": 0.158,
+          "strength": 0.0,
+          "volume_share": 0.0153,
+          "side": "support",
+          "dist_atr": 0.104,
+          "touches": 0,
+          "holds": 0,
+          "breaks": 0,
+          "last_touch": null,
+          "role": "support"
+        },
+        "nearest_resistance": {
+          "type": "LVN",
+          "low": 64412.788,
+          "high": 64448.3,
+          "center": 64430.54,
+          "width_atr": 0.158,
+          "strength": 0.0,
+          "volume_share": 0.0171,
+          "side": "resistance",
+          "dist_atr": -0.582,
+          "touches": 0,
+          "holds": 0,
+          "breaks": 0,
+          "last_touch": null,
+          "role": "resistance"
+        },
+        "rolling_24h": {
+          "available": true,
+          "hours": 24.0,
+          "bars_per_window": 24,
+          "current": {
+            "poc": 64595.861,
+            "vah": 64790.953,
+            "val": 64360.603,
+            "price_location": "below_val",
+            "va_width_atr": 1.919
+          },
+          "prior": {
+            "poc": 64352.25,
+            "vah": 64571.583333,
+            "val": 63999.75,
+            "price_location": "in_va",
+            "va_width_atr": 2.067
+          },
+          "migration": {
+            "poc_delta": 243.611,
+            "poc_delta_atr": 1.086,
+            "poc_direction": "up",
+            "vah_delta": 219.369667,
+            "val_delta": 360.853,
+            "va_direction": "up"
+          }
+        }
+      },
+      "divergences": [
+        {
+          "indicator": "obv",
+          "side": "bull",
+          "kind": "regular_bullish",
+          "regular": true,
+          "price_pivots": [
+            {
+              "ts": 1785981600000,
+              "price": 64386.3,
+              "age_bars": 21
+            },
+            {
+              "ts": 1786021200000,
+              "price": 64111.0,
+              "age_bars": 10
+            }
+          ],
+          "osc_pivots": [
+            {
+              "ts": 1785981600000,
+              "value": -64896.473,
+              "age_bars": 21
+            },
+            {
+              "ts": 1786021200000,
+              "value": -56009.195,
+              "age_bars": 10
+            }
+          ],
+          "bars_between": 11,
+          "age_bars": 10,
+          "price_change_pct": -0.428,
+          "osc_change_pct": 13.695,
+          "strength": 13.695
+        },
+        {
+          "indicator": "obv",
+          "side": "bear",
+          "kind": "hidden_bearish",
+          "regular": false,
+          "price_pivots": [
+            {
+              "ts": 1785992400000,
+              "price": 64971.7,
+              "age_bars": 18
+            },
+            {
+              "ts": 1786028400000,
+              "price": 64962.0,
+              "age_bars": 8
+            }
+          ],
+          "osc_pivots": [
+            {
+              "ts": 1785992400000,
+              "value": -58272.11,
+              "age_bars": 18
+            },
+            {
+              "ts": 1786028400000,
+              "value": -55023.951,
+              "age_bars": 8
+            }
+          ],
+          "bars_between": 10,
+          "age_bars": 8,
+          "price_change_pct": -0.015,
+          "osc_change_pct": 5.574,
+          "strength": 5.574
+        },
+        {
+          "indicator": "cvd",
+          "side": "bull",
+          "kind": "regular_bullish",
+          "regular": true,
+          "price_pivots": [
+            {
+              "ts": 1785981600000,
+              "price": 64386.3,
+              "age_bars": 21
+            },
+            {
+              "ts": 1786021200000,
+              "price": 64111.0,
+              "age_bars": 10
+            }
+          ],
+          "osc_pivots": [
+            {
+              "ts": 1785981600000,
+              "value": 55242057.4,
+              "age_bars": 21
+            },
+            {
+              "ts": 1786021200000,
+              "value": 61800080.3873,
+              "age_bars": 10
+            }
+          ],
+          "bars_between": 11,
+          "age_bars": 10,
+          "price_change_pct": -0.428,
+          "osc_change_pct": 11.871,
+          "strength": 11.871
+        },
+        {
+          "indicator": "cvd",
+          "side": "bear",
+          "kind": "hidden_bearish",
+          "regular": false,
+          "price_pivots": [
+            {
+              "ts": 1785992400000,
+              "price": 64971.7,
+              "age_bars": 18
+            },
+            {
+              "ts": 1786028400000,
+              "price": 64962.0,
+              "age_bars": 8
+            }
+          ],
+          "osc_pivots": [
+            {
+              "ts": 1785992400000,
+              "value": 94279050.775,
+              "age_bars": 18
+            },
+            {
+              "ts": 1786028400000,
+              "value": 112660940.3521,
+              "age_bars": 8
+            }
+          ],
+          "bars_between": 10,
+          "age_bars": 8,
+          "price_change_pct": -0.015,
+          "osc_change_pct": 19.497,
+          "strength": 19.497
+        }
+      ],
+      "patterns": [
+        {
+          "name": "hammer",
+          "side": "bull",
+          "bars_ago": 0,
+          "strength": 0.8
+        },
+        {
+          "name": "bearish_engulfing",
+          "side": "bear",
+          "bars_ago": 1,
+          "strength": null
+        },
+        {
+          "name": "doji",
+          "side": "neutral",
+          "bars_ago": 2,
+          "strength": 0.93
+        },
+        {
+          "name": "doji",
+          "side": "neutral",
+          "bars_ago": 3,
+          "strength": 0.91
+        },
+        {
+          "name": "shooting_star",
+          "side": "bear",
+          "bars_ago": 3,
+          "strength": 0.91
+        },
+        {
+          "name": "bearish_harami",
+          "side": "bear",
+          "bars_ago": 3,
+          "strength": null
+        },
+        {
+          "name": "spinning_top",
+          "side": "neutral",
+          "bars_ago": 4,
+          "strength": null
+        },
+        {
+          "name": "bullish_harami",
+          "side": "bull",
+          "bars_ago": 4,
+          "strength": null
+        }
+      ],
+      "events": [
+        {
+          "type": "breakout",
+          "bars_ago": 1,
+          "ts": 1786053600000,
+          "side": "bear",
+          "level": 64386.3,
+          "context": "mixed",
+          "close": 64317.8
+        },
+        {
+          "type": "ema_cross",
+          "bars_ago": 6,
+          "ts": 1786035600000,
+          "pair": "8x21",
+          "side": "bear"
+        },
+        {
+          "type": "divergence",
+          "bars_ago": 8,
+          "ts": 1786028400000,
+          "indicator": "obv",
+          "side": "bear",
+          "kind": "hidden_bearish"
+        },
+        {
+          "type": "divergence",
+          "bars_ago": 8,
+          "ts": 1786028400000,
+          "indicator": "cvd",
+          "side": "bear",
+          "kind": "hidden_bearish"
+        },
+        {
+          "type": "divergence",
+          "bars_ago": 10,
+          "ts": 1786021200000,
+          "indicator": "obv",
+          "side": "bull",
+          "kind": "regular_bullish"
+        },
+        {
+          "type": "divergence",
+          "bars_ago": 10,
+          "ts": 1786021200000,
+          "indicator": "cvd",
+          "side": "bull",
+          "kind": "regular_bullish"
+        },
+        {
+          "type": "macd_cross",
+          "bars_ago": 15,
+          "ts": 1786003200000,
+          "side": "bear"
+        }
+      ]
+    }
+  },
+  "levels": {
+    "price": 64263.8,
+    "atr_ref": 77.15,
+    "support": [
+      {
+        "side": "support",
+        "center": 64103.086667,
+        "low": 64069.505333,
+        "high": 64120.258,
+        "width_atr": 0.658,
+        "dist_atr": 1.861,
+        "dist_pct": 0.2239,
+        "sources": [
+          "prior_day",
+          "swing_macro",
+          "vp_macro"
+        ],
+        "types": [
+          "VP_LVN",
+          "prior_day_low",
+          "swing_low"
+        ],
+        "n_sources": 3,
+        "strength": 1.0,
+        "touches": 1,
+        "holds": 0,
+        "breaks": 0,
+        "role": "support",
+        "score": 5.4
+      },
+      {
+        "side": "support",
+        "center": 63962.4,
+        "low": 63953.142,
+        "high": 63971.658,
+        "width_atr": 0.24,
+        "dist_atr": 3.787,
+        "dist_pct": 0.4567,
+        "sources": [
+          "swing_macro"
+        ],
+        "types": [
+          "swing_low"
+        ],
+        "n_sources": 1,
+        "strength": 0.5,
+        "touches": 1,
+        "holds": 0,
+        "breaks": 0,
+        "role": "swing_low",
+        "score": 0.8
+      },
+      {
+        "side": "support",
+        "center": 63847.0,
+        "low": 63837.742,
+        "high": 63856.258,
+        "width_atr": 0.24,
+        "dist_atr": 5.282,
+        "dist_pct": 0.6382,
+        "sources": [
+          "swing_macro"
+        ],
+        "types": [
+          "swing_low"
+        ],
+        "n_sources": 1,
+        "strength": 0.5,
+        "touches": 1,
+        "holds": 0,
+        "breaks": 0,
+        "role": "swing_low",
+        "score": 0.8
+      },
+      {
+        "side": "support",
+        "center": 63554.58,
+        "low": 63536.825333,
+        "high": 63572.337333,
+        "width_atr": 0.46,
+        "dist_atr": 8.963,
+        "dist_pct": 1.0877,
+        "sources": [
+          "vp_macro"
+        ],
+        "types": [
+          "VP_LVN"
+        ],
+        "n_sources": 1,
+        "strength": 0.0,
+        "touches": 0,
+        "holds": 0,
+        "breaks": 0,
+        "role": "support",
+        "score": 1.0
+      },
+      {
+        "side": "support",
+        "center": 63500.0,
+        "low": 63490.742,
+        "high": 63509.258,
+        "width_atr": 0.24,
+        "dist_atr": 9.78,
+        "dist_pct": 1.1881,
+        "sources": [
+          "round"
+        ],
+        "types": [
+          "round_minor"
+        ],
+        "n_sources": 1,
+        "strength": 0.35,
+        "touches": 0,
+        "holds": 0,
+        "breaks": 0,
+        "role": "round_minor",
+        "score": 0.4
+      }
+    ],
+    "resistance": [
+      {
+        "side": "resistance",
+        "center": 64294.3,
+        "low": 64285.042,
+        "high": 64303.558,
+        "width_atr": 0.24,
+        "dist_atr": 0.275,
+        "dist_pct": -0.033,
+        "sources": [
+          "swing_micro"
+        ],
+        "types": [
+          "swing_low"
+        ],
+        "n_sources": 1,
+        "strength": 0.5,
+        "touches": 1,
+        "holds": 0,
+        "breaks": 0,
+        "role": "broken_support",
+        "score": 0.8
+      },
+      {
+        "side": "resistance",
+        "center": 64336.065333,
+        "low": 64313.942,
+        "high": 64361.254,
+        "width_atr": 0.613,
+        "dist_atr": 0.65,
+        "dist_pct": -0.078,
+        "sources": [
+          "prior_day",
+          "swing_micro"
+        ],
+        "types": [
+          "prior_day_val",
+          "swing_low"
+        ],
+        "n_sources": 2,
+        "strength": 1.0,
+        "touches": 2,
+        "holds": 0,
+        "breaks": 0,
+        "role": "broken_support",
+        "score": 3.6
+      },
+      {
+        "side": "resistance",
+        "center": 64431.394533,
+        "low": 64406.1082,
+        "high": 64457.5354,
+        "width_atr": 0.667,
+        "dist_atr": 1.845,
+        "dist_pct": -0.221,
+        "sources": [
+          "fib",
+          "vp_macro"
+        ],
+        "types": [
+          "VP_LVN",
+          "fib_0.618",
+          "fib_0.786"
+        ],
+        "n_sources": 2,
+        "strength": 0.9,
+        "touches": 0,
+        "holds": 0,
+        "breaks": 0,
+        "role": "fib_0.618",
+        "score": 3.7
+      },
+      {
+        "side": "resistance",
+        "center": 64496.974,
+        "low": 64474.712,
+        "high": 64519.958,
+        "width_atr": 0.586,
+        "dist_atr": 2.734,
+        "dist_pct": -0.3271,
+        "sources": [
+          "prior_day",
+          "round",
+          "swing_macro",
+          "swing_micro"
+        ],
+        "types": [
+          "prior_day_poc",
+          "round_minor",
+          "swing_high"
+        ],
+        "n_sources": 4,
+        "strength": 1.0,
+        "touches": 3,
+        "holds": 0,
+        "breaks": 0,
+        "role": "prior_day_poc",
+        "score": 6.4
+      },
+      {
+        "side": "resistance",
+        "center": 64527.63,
+        "low": 64520.434833,
+        "high": 64534.833833,
+        "width_atr": 0.187,
+        "dist_atr": 3.326,
+        "dist_pct": -0.3978,
+        "sources": [
+          "vp_micro"
+        ],
+        "types": [
+          "VP_LVN"
+        ],
+        "n_sources": 1,
+        "strength": 0.0,
+        "touches": 0,
+        "holds": 0,
+        "breaks": 0,
+        "role": "resistance",
+        "score": 1.0
+      },
+      {
+        "side": "resistance",
+        "center": 64556.7,
+        "low": 64547.442,
+        "high": 64565.958,
+        "width_atr": 0.24,
+        "dist_atr": 3.677,
+        "dist_pct": -0.4394,
+        "sources": [
+          "swing_micro"
+        ],
+        "types": [
+          "swing_low"
+        ],
+        "n_sources": 1,
+        "strength": 0.5,
+        "touches": 1,
+        "holds": 0,
+        "breaks": 0,
+        "role": "broken_support",
+        "score": 0.8
+      },
+      {
+        "side": "resistance",
+        "center": 64619.94,
+        "low": 64602.185333,
+        "high": 64637.697333,
+        "width_atr": 0.46,
+        "dist_atr": 4.386,
+        "dist_pct": -0.5238,
+        "sources": [
+          "vp_macro"
+        ],
+        "types": [
+          "VP_LVN"
+        ],
+        "n_sources": 1,
+        "strength": 0.0,
+        "touches": 0,
+        "holds": 0,
+        "breaks": 0,
+        "role": "resistance",
+        "score": 1.0
+      },
+      {
+        "side": "resistance",
+        "center": 64797.742,
+        "low": 64778.826,
+        "high": 64816.658,
+        "width_atr": 0.49,
+        "dist_atr": 6.676,
+        "dist_pct": -0.7951,
+        "sources": [
+          "prior_day",
+          "swing_micro"
+        ],
+        "types": [
+          "prior_day_vah",
+          "swing_high"
+        ],
+        "n_sources": 2,
+        "strength": 1.0,
+        "touches": 1,
+        "holds": 0,
+        "breaks": 0,
+        "role": "prior_day_vah",
+        "score": 2.8
+      }
+    ],
+    "at_price": [
+      {
+        "side": "at_price",
+        "center": 64382.83095,
+        "low": 63915.676833,
+        "high": 64894.808833,
+        "width_atr": 12.691,
+        "dist_atr": 0.0,
+        "dist_pct": -0.1849,
+        "sources": [
+          "fib",
+          "swing_macro",
+          "vp_micro"
+        ],
+        "types": [
+          "VP_HVN",
+          "fib_0.382",
+          "fib_0.5",
+          "swing_low"
+        ],
+        "n_sources": 3,
+        "strength": 0.988,
+        "touches": 1,
+        "holds": 0,
+        "breaks": 0,
+        "role": "fib_0.382",
+        "score": 5.893
+      },
+      {
+        "side": "at_price",
+        "center": 64258.841733,
+        "low": 64231.7572,
+        "high": 64294.414667,
+        "width_atr": 0.812,
+        "dist_atr": 0.0,
+        "dist_pct": 0.0077,
+        "sources": [
+          "fib",
+          "vp_macro",
+          "vp_micro"
+        ],
+        "types": [
+          "VP_LVN",
+          "fib_ext_1.272"
+        ],
+        "n_sources": 3,
+        "strength": 0.8,
+        "touches": 0,
+        "holds": 0,
+        "breaks": 0,
+        "role": "fib_ext_1.272",
+        "score": 4.45
+      },
+      {
+        "side": "at_price",
+        "center": 64163.2469,
+        "low": 63915.676833,
+        "high": 64894.808833,
+        "width_atr": 12.691,
+        "dist_atr": 0.0,
+        "dist_pct": 0.1567,
+        "sources": [
+          "fib",
+          "vp_micro"
+        ],
+        "types": [
+          "VP_HVN",
+          "fib_ext_1.618"
+        ],
+        "n_sources": 2,
+        "strength": 1.0,
+        "touches": 0,
+        "holds": 0,
+        "breaks": 0,
+        "role": "at_price",
+        "score": 3.25
+      },
+      {
+        "side": "at_price",
+        "center": 64002.2,
+        "low": 62921.284,
+        "high": 65016.492,
+        "width_atr": 27.158,
+        "dist_atr": 0.0,
+        "dist_pct": 0.4087,
+        "sources": [
+          "round",
+          "vp_macro"
+        ],
+        "types": [
+          "VP_HVN",
+          "round_major"
+        ],
+        "n_sources": 2,
+        "strength": 1.0,
+        "touches": 0,
+        "holds": 0,
+        "breaks": 0,
+        "role": "round_major",
+        "score": 2.95
+      }
+    ],
+    "nearest_support": {
+      "side": "support",
+      "center": 64103.086667,
+      "low": 64069.505333,
+      "high": 64120.258,
+      "width_atr": 0.658,
+      "dist_atr": 1.861,
+      "dist_pct": 0.2239,
+      "sources": [
+        "prior_day",
+        "swing_macro",
+        "vp_macro"
+      ],
+      "types": [
+        "VP_LVN",
+        "prior_day_low",
+        "swing_low"
+      ],
+      "n_sources": 3,
+      "strength": 1.0,
+      "touches": 1,
+      "holds": 0,
+      "breaks": 0,
+      "role": "support",
+      "score": 5.4
+    },
+    "nearest_resistance": {
+      "side": "resistance",
+      "center": 64294.3,
+      "low": 64285.042,
+      "high": 64303.558,
+      "width_atr": 0.24,
+      "dist_atr": 0.275,
+      "dist_pct": -0.033,
+      "sources": [
+        "swing_micro"
+      ],
+      "types": [
+        "swing_low"
+      ],
+      "n_sources": 1,
+      "strength": 0.5,
+      "touches": 1,
+      "holds": 0,
+      "breaks": 0,
+      "role": "broken_support",
+      "score": 0.8
+    },
+    "prior_day": {
+      "date": "2026-08-06",
+      "bars": 96,
+      "open": 64634.0,
+      "high": 64971.7,
+      "low": 64111.0,
+      "close": 64300.0,
+      "vwap": 64574.684241,
+      "poc": 64483.97,
+      "vah": 64788.084,
+      "val": 64351.996
+    },
+    "fibonacci": {
+      "basis": "down",
+      "swing_high": {
+        "price": 64490.2,
+        "ts": 1786050900000,
+        "age_bars": 11
+      },
+      "swing_low": {
+        "price": 64294.3,
+        "ts": 1786054500000,
+        "age_bars": 7
+      },
+      "range": 195.9,
+      "range_atr": 2.539,
+      "retracements": {
+        "0.236": {
+          "level": 64340.5324,
+          "dist_atr": -0.995,
+          "dist_pct": -0.1193,
+          "price_side": "below"
+        },
+        "0.382": {
+          "level": 64369.1338,
+          "dist_atr": -1.365,
+          "dist_pct": -0.1636,
+          "price_side": "below"
+        },
+        "0.5": {
+          "level": 64392.25,
+          "dist_atr": -1.665,
+          "dist_pct": -0.1995,
+          "price_side": "below"
+        },
+        "0.618": {
+          "level": 64415.3662,
+          "dist_atr": -1.965,
+          "dist_pct": -0.2353,
+          "price_side": "below"
+        },
+        "0.786": {
+          "level": 64448.2774,
+          "dist_atr": -2.391,
+          "dist_pct": -0.2862,
+          "price_side": "below"
+        }
+      },
+      "extensions": {
+        "1.272": {
+          "level": 64241.0152,
+          "dist_atr": 0.295,
+          "dist_pct": 0.0355
+        },
+        "1.618": {
+          "level": 64173.2338,
+          "dist_atr": 1.174,
+          "dist_pct": 0.1411
+        }
+      },
+      "nearest": {
+        "label": "1.272",
+        "level": 64241.0152,
+        "dist_atr": 0.295
+      },
+      "band_ratios": [
+        0.382,
+        0.5,
+        0.618,
+        0.786
+      ],
+      "band_extensions": [
+        1.272,
+        1.618
+      ]
+    },
+    "round_numbers": {
+      "steps": [
+        {
+          "step": 1000.0,
+          "kind": "major"
+        },
+        {
+          "step": 500.0,
+          "kind": "minor"
+        }
+      ],
+      "levels": [
+        {
+          "value": 64500.0,
+          "kind": "minor",
+          "step": 500.0,
+          "side": "resistance",
+          "dist_atr": -3.062,
+          "dist_pct": -0.3662
+        },
+        {
+          "value": 64000.0,
+          "kind": "major",
+          "step": 1000.0,
+          "side": "support",
+          "dist_atr": 3.419,
+          "dist_pct": 0.4122
+        },
+        {
+          "value": 65000.0,
+          "kind": "major",
+          "step": 1000.0,
+          "side": "resistance",
+          "dist_atr": -9.542,
+          "dist_pct": -1.1326
+        },
+        {
+          "value": 63500.0,
+          "kind": "minor",
+          "step": 500.0,
+          "side": "support",
+          "dist_atr": 9.9,
+          "dist_pct": 1.2028
+        }
+      ]
+    },
+    "bands_total": 20,
+    "merge_atr": 0.35
+  },
+  "positioning": {
+    "open_interest": {
+      "available": true,
+      "last_ts": 1786060800000,
+      "value": 105767.53,
+      "delta_pct": {
+        "1h": 0.228,
+        "4h": 0.054,
+        "24h": -1.249
+      },
+      "percentile_168h": 9.5,
+      "z_168h": -1.705,
+      "change_24h_pct": -1.249
+    },
+    "long_short_ratio": {
+      "available": true,
+      "last_ts": 1786060800000,
+      "last_age_hours": 0.0,
+      "value": 1.2141,
+      "delta_pct": {
+        "1h": 2.042,
+        "4h": 2.995,
+        "24h": 5.859
+      },
+      "percentile_168h": 18.9,
+      "z_168h": -1.101,
+      "level": "normal",
+      "crowding": "neutral"
+    },
+    "taker_long_short_ratio": {
+      "available": false
+    },
+    "top_long_short_accounts": {
+      "available": false
+    },
+    "funding_rate": {
+      "available": true,
+      "last_ts": 1786060800000,
+      "last": 7.99e-06,
+      "mean_24h": 3.991e-05,
+      "sum_24h": 0.00015965,
+      "percentile_168h": 4.5,
+      "z_168h": -1.545,
+      "state": "low"
+    },
+    "liquidations": {
+      "available": false,
+      "reason": "Binance has no public market-wide liquidation endpoint"
+    },
+    "oi_price_regime": "long_unwind",
+    "price_change_24h_pct": -0.479,
+    "crowding_z_threshold": 1.5
+  },
+  "cross_asset": {
+    "enabled": true,
+    "self": "BTCUSDT",
+    "assets": [
+      "XAUTUSDT"
+    ],
+    "peers": [
+      {
+        "symbol": "XAUTUSDT",
+        "available": false,
+        "reason": "peer window unavailable"
+      }
+    ],
+    "available": false,
+    "definition": {
+      "ratio": "self_close/peer_close",
+      "corr": "pearson of log returns",
+      "beta": "cov(self,peer)/var(peer)",
+      "lead_lag": "lag>0 => peer leads self",
+      "relative_strength_pct": "self_return - peer_return"
+    }
+  },
+  "regime": {
+    "flags": {
+      "micro_trend_up": false,
+      "micro_trend_down": false,
+      "micro_trend_range": true,
+      "micro_trending": true,
+      "micro_trend_strong": false,
+      "micro_squeeze": false,
+      "micro_expanding": false,
+      "micro_high_vol": false,
+      "micro_low_vol": true,
+      "micro_overbought": false,
+      "micro_oversold": false,
+      "micro_volume_surge": true,
+      "micro_bull_flow": false,
+      "micro_bear_flow": true,
+      "micro_breakout_up": false,
+      "micro_breakout_down": true,
+      "micro_divergence_bull": true,
+      "micro_divergence_bear": true,
+      "macro_trend_up": false,
+      "macro_trend_down": false,
+      "macro_trend_range": true,
+      "macro_trending": false,
+      "macro_trend_strong": false,
+      "macro_squeeze": false,
+      "macro_expanding": false,
+      "macro_high_vol": false,
+      "macro_low_vol": false,
+      "macro_overbought": false,
+      "macro_oversold": false,
+      "macro_volume_surge": false,
+      "macro_bull_flow": false,
+      "macro_bear_flow": false,
+      "macro_breakout_up": false,
+      "macro_breakout_down": false,
+      "macro_divergence_bull": true,
+      "macro_divergence_bear": true,
+      "near_support": false,
+      "near_resistance": true,
+      "at_price_level": true,
+      "oi_long_buildup": false,
+      "oi_short_buildup": false,
+      "oi_short_covering": false,
+      "oi_long_unwind": true,
+      "long_short_ratio_long_crowded": false,
+      "long_short_ratio_short_crowded": false,
+      "taker_long_short_ratio_long_crowded": false,
+      "taker_long_short_ratio_short_crowded": false,
+      "top_long_short_accounts_long_crowded": false,
+      "top_long_short_accounts_short_crowded": false,
+      "crowded_long": false,
+      "crowded_short": false,
+      "funding_high": false,
+      "funding_low": true,
+      "liquidation_data_missing": true,
+      "optional_derived_missing": true
+    },
+    "cross_timeframe": {
+      "trend_direction": {
+        "micro": "flat",
+        "macro": "flat"
+      },
+      "trend_alignment": "mixed",
+      "momentum_direction": {
+        "micro": "down",
+        "macro": "down"
+      },
+      "momentum_alignment": "aligned_down",
+      "volatility_state": {
+        "micro": "compressing",
+        "macro": "normal"
+      },
+      "volatility_alignment": "divergent",
+      "structure_location": {
+        "micro": "in_va",
+        "macro": "in_va"
+      },
+      "structure_alignment": "same"
+    },
+    "labels": [
+      "macro_trend_flat",
+      "macro_divergence_bull",
+      "macro_divergence_bear",
+      "micro_trend_flat",
+      "micro_low_vol",
+      "micro_volume_surge",
+      "micro_bear_flow",
+      "micro_divergence_bull",
+      "micro_divergence_bear",
+      "micro_breakout_down",
+      "near_resistance",
+      "funding_low",
+      "oi_price_long_unwind",
+      "trend_alignment_mixed",
+      "momentum_alignment_aligned_down"
+    ]
+  },
+  "quality": {
+    "ok": true,
+    "warnings": [
+      "liquidations unavailable: Binance has no public market-wide endpoint (treated as absent)",
+      "optional derived unavailable: ['taker_long_short_ratio', 'top_long_short_accounts']",
+      "cross asset XAUTUSDT unavailable: peer window unavailable"
+    ],
+    "missing": [
+      "liquidations",
+      "taker_long_short_ratio",
+      "top_long_short_accounts"
+    ],
+    "derived": {
+      "open_interest": true,
+      "long_short_ratio": true,
+      "taker_long_short_ratio": false,
+      "top_long_short_accounts": false,
+      "funding_rate": true,
+      "liquidations": false
+    },
+    "window": {
+      "micro_bars": 240,
+      "macro_bars": 336,
+      "start_ms": 1785845700000,
+      "end_ms": 1786060800000
+    },
+    "notes": [
+      "liquidations intentionally absent (API limit); no key/architecture impact",
+      "raw bars not duplicated; replay via window hashes + history"
+    ]
+  },
+  "params": {
+    "schema": 1,
+    "trend": {
+      "ema_periods": [
+        8,
+        21,
+        55,
+        200
+      ],
+      "slope_bars": 5,
+      "adx_period": 14,
+      "adx_trend": 22.0,
+      "efficiency_lookback": 20,
+      "linreg_lookback": 50,
+      "swing_left": 3,
+      "swing_right": 3,
+      "swing_lookback": 180
+    },
+    "momentum": {
+      "rsi_periods": [
+        7,
+        14,
+        21
+      ],
+      "rsi_overbought": 70.0,
+      "rsi_oversold": 30.0,
+      "macd": {
+        "fast": 12,
+        "slow": 26,
+        "signal": 9
+      },
+      "stochastic": {
+        "k_period": 14,
+        "k_smooth": 3,
+        "d_smooth": 3,
+        "overbought": 80.0,
+        "oversold": 20.0
+      },
+      "kdj": {
+        "period": 9,
+        "k_smooth": 3,
+        "d_smooth": 3
+      },
+      "cci_period": 20,
+      "williams_r_period": 14,
+      "roc_periods": [
+        4,
+        8,
+        24
+      ],
+      "mfi_period": 14,
+      "stoch_rsi": {
+        "rsi_period": 14,
+        "stoch_period": 14,
+        "k_smooth": 3,
+        "d_smooth": 3,
+        "overbought": 80.0,
+        "oversold": 20.0
+      }
+    },
+    "volatility": {
+      "atr_period": 14,
+      "atr_baseline_bars": 50,
+      "bollinger": {
+        "period": 20,
+        "std_dev": 2.0
+      },
+      "keltner": {
+        "period": 20,
+        "multiplier": 1.5
+      },
+      "donchian_period": 20,
+      "realized_vol_hours": [
+        24,
+        72
+      ],
+      "squeeze_threshold": 1.0,
+      "expansion_ratio": 1.25,
+      "extreme_ratio": 2.2,
+      "bandwidth_pct_low": 20.0
+    },
+    "volume": {
+      "ma_bars": [
+        20,
+        50
+      ],
+      "z_bars": 60,
+      "cvd_windows": [
+        4,
+        8,
+        24,
+        48
+      ],
+      "obv_slope_bars": 20,
+      "cmf_period": 20,
+      "vwap_hours": [
+        6,
+        24,
+        72
+      ],
+      "sessions": {
+        "asia": [
+          0,
+          7
+        ],
+        "europe": [
+          7,
+          13
+        ],
+        "us": [
+          13,
+          21
+        ],
+        "late": [
+          21,
+          24
+        ]
+      },
+      "large_trade_bars": 30
+    },
+    "volume_profile": {
+      "value_area_ratio": 0.68,
+      "resolution_bins": 300,
+      "atr_period": 14,
+      "max_volume_node_count": 5,
+      "high_volume_node_detection_threshold": 0.3,
+      "low_volume_node_detection_threshold": 0.1,
+      "min_node_gap_atr": 0.5,
+      "rolling_hours": 24,
+      "touch_bars": null
+    },
+    "levels": {
+      "merge_atr": 0.35,
+      "band_half_width_atr": 0.12,
+      "nearest_atr": 0.75,
+      "max_per_side": 8,
+      "swing_source_left": 3,
+      "swing_source_right": 3,
+      "swing_source_lookback": 120,
+      "weights": {
+        "vp_base": 1.0,
+        "vp_strength": 0.6,
+        "vp_touch": 0.15,
+        "prior_day": 2.0,
+        "prior_vp": 1.2,
+        "fib": 0.95,
+        "fib_ext": 0.85,
+        "round_major": 0.55,
+        "round_minor": 0.4,
+        "swing": 0.8,
+        "source_bonus": 0.8
+      },
+      "fibonacci": {
+        "basis": "auto",
+        "ratios": [
+          0.236,
+          0.382,
+          0.5,
+          0.618,
+          0.786
+        ],
+        "extensions": [
+          1.272,
+          1.618
+        ],
+        "band_ratios": [
+          0.382,
+          0.5,
+          0.618,
+          0.786
+        ],
+        "band_extensions": [
+          1.272,
+          1.618
+        ]
+      },
+      "round_numbers": {
+        "enabled": true,
+        "bands": true,
+        "per_side": 2,
+        "tiers": [
+          {
+            "min_price": 10000,
+            "major": 1000,
+            "minor": 500
+          },
+          {
+            "min_price": 1000,
+            "major": 100,
+            "minor": 50
+          },
+          {
+            "min_price": 100,
+            "major": 10,
+            "minor": 5
+          },
+          {
+            "min_price": 10,
+            "major": 1,
+            "minor": 0.5
+          },
+          {
+            "min_price": 0,
+            "major": 0.1,
+            "minor": 0.05
+          }
+        ]
+      }
+    },
+    "structure": {
+      "lookback_bars": 120,
+      "event_lookback_bars": 24,
+      "min_bars_after_pivot": 1
+    },
+    "cross": {
+      "enabled": true,
+      "assets": [
+        "BTCUSDT",
+        "XAUTUSDT"
+      ],
+      "corr_hours_micro": [
+        24,
+        48
+      ],
+      "corr_hours_macro": [
+        24,
+        72,
+        168
+      ],
+      "beta_hours": [
+        24,
+        48,
+        72,
+        168
+      ],
+      "leadlag_bars": 3,
+      "state_corr_high": 0.7,
+      "state_corr_medium": 0.4
+    },
+    "divergence": {
+      "lookback_bars": 120,
+      "pivot_left": 3,
+      "pivot_right": 3,
+      "max_age_bars": 12,
+      "min_bars_between": 5,
+      "indicators": [
+        "rsi",
+        "macd_hist",
+        "obv",
+        "cvd"
+      ]
+    },
+    "patterns": {
+      "lookback_bars": 6,
+      "thresholds": {
+        "doji_body_ratio": 0.1,
+        "hammer_wick_ratio": 0.25,
+        "hammer_body_mult": 2.0,
+        "shooting_body_mult": 2.0,
+        "marubozu_body_ratio": 0.85,
+        "spinning_body_max": 0.3,
+        "spinning_wick_min": 0.25,
+        "harami_body_ratio": 0.5,
+        "tweezer_tol_ratio": 0.05,
+        "star_body_ratio": 0.35
+      }
+    },
+    "events": {
+      "lookback_bars": 24
+    },
+    "thresholds": {
+      "rsi_overbought": 70.0,
+      "rsi_oversold": 30.0,
+      "stoch_overbought": 80.0,
+      "stoch_oversold": 20.0,
+      "volume_surge": 1.5,
+      "near_level_atr": 0.75,
+      "oi_crowding_z": 1.5,
+      "ls_crowding_z": 1.5,
+      "funding_pct_high": 90.0,
+      "funding_pct_low": 10.0
+    }
+  },
+  "created_at": "2026-12-18T23:02:58.978222+00:00"
+}

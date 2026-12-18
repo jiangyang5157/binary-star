@@ -61,6 +61,11 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
             raise ValueError("ema_trend atr_stop/target_r 必须为正")
         if str(ep.get("order_type") or "market") != "market":
             raise ValueError("ema_trend 目前只支持 order_type=market")
+        if str(ep.get("allow_side") or "both") not in ("both", "long", "short"):
+            raise ValueError("ema_trend.allow_side 必须是 both|long|short")
+        _mn = float(ep.get("min_adx", 0) or 0); _mx = float(ep.get("max_adx", 0) or 0)
+        if _mn < 0 or _mx < 0 or (_mx and _mx < _mn):
+            raise ValueError("ema_trend min_adx/max_adx 无效（max_adx 为 0 关闭）")
     else:  # squeeze_breakout
         sp = cfg.get("squeeze_breakout")
         if not isinstance(sp, dict):

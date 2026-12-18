@@ -49,6 +49,9 @@ def evaluate_ema_trend(observation: dict, cfg: dict, risk_cfg: dict, cost: dict,
     if age is None or int(age) > max_age:
         return _hold("ema_trend", f"EMA cross too old ({age} > {max_age})", ["no_cross"], evidence, _checks_empty())
     direction = "long" if state == "bull" else "short"
+    allow_side = str(p.get("allow_side", "both"))
+    if allow_side in ("long", "short") and direction != allow_side:
+        return _hold("ema_trend", f"side {direction} filtered by allow_side={allow_side}", ["side_filter"], evidence, _checks_empty())
     if bool(p.get("require_macro_alignment", True)):
         want = BULL if direction == "long" else BEAR
         if macro_align != want:
@@ -61,6 +64,9 @@ def evaluate_ema_trend(observation: dict, cfg: dict, risk_cfg: dict, cost: dict,
     adx_v = _num((tr.get("adx") or {}).get("value"))
     if min_adx > 0 and (adx_v is None or adx_v < min_adx):
         return _hold("ema_trend", f"micro ADX {adx_v} < {min_adx}", ["micro_adx_low"], evidence, _checks_empty())
+    max_adx = float(p.get("max_adx", 0) or 0)
+    if max_adx > 0 and adx_v is not None and adx_v > max_adx:
+        return _hold("ema_trend", f"micro ADX {adx_v} > {max_adx} (overextended)", ["micro_adx_high"], evidence, _checks_empty())
     atr_stop = float(p.get("atr_stop", 1.5))
     target_r = float(p.get("target_r", 2.0))
     risk = atr_stop * atr

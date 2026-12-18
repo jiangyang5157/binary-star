@@ -32,6 +32,7 @@ from src.store.paths import data_root_for  # noqa: E402
 from scripts.eval_strategy_decision import _simulate_symbol, _stats  # noqa: E402
 
 SPLIT_TS = 1792108800000   # 2026-10-16 00:00 UTC
+OLD_CUTOFF = 1766361600000  # 2025-12-22 00:00 UTC = data_360 BTC obs start; 720d older period is independent validation
 SPLIT_LABEL = {0: "dev", 1: "val"}
 
 
@@ -61,6 +62,10 @@ def simulate_arm(sym: str, decisions: List[dict], cfg: dict, dec_cfg: dict, spli
         decs = [d for d in decisions if int(d["ts"]) < SPLIT_TS]
     elif split == "val":
         decs = [d for d in decisions if int(d["ts"]) >= SPLIT_TS]
+    elif split == "old":
+        decs = [d for d in decisions if int(d["ts"]) < OLD_CUTOFF]
+    elif split == "new":
+        decs = [d for d in decisions if int(d["ts"]) >= OLD_CUTOFF]
     else:
         decs = decisions
     sim = _simulate_symbol(sym, decs, cfg, dec_cfg)
@@ -150,7 +155,7 @@ def main(argv=None) -> int:
         for sym in symbols:
             decs = sorted(v["decisions"][sym], key=lambda d: d["ts"])
             vres[sym] = {}
-            for sp in ("full", "dev", "val"):
+            for sp in ("full", "dev", "val", "old", "new"):
                 vres[sym][sp] = simulate_arm(sym, decs, cfg, v["dec"], sp)
         results[v["id"]] = {"description": v["description"], "strategy_hash": v["strategy_hash"],
                              "overrides": v["dec"], "symbols": vres}
@@ -160,14 +165,14 @@ def main(argv=None) -> int:
     for v in variants:
         L += [f"## Variant `{v['id']}`", "", f"{v['description']}", "", f"- strategy: `{v['strategy_id']}`; strategy_hash: `{v['strategy_hash']}`", ""]
         for sym in symbols:
-            for sp in ("full", "dev", "val"):
+            for sp in ("full", "dev", "val", "old", "new"):
                 st = results[v["id"]]["symbols"][sym][sp]["stats"]
                 L.append(f"- {sym} [{sp}] decisions={st['decisions']} enter={st['enter_signals']} timeout={st['pending_timeout']} busy={st['busy']} closed={st.get('n',0)} win={fmt_pct(st.get('win_rate'))} netR={st.get('net_r',0):.3f} grossR={st.get('gross_r',0):.3f} feeR={st.get('fee',0):.3f} avgR={st.get('avg_r',0):.3f} maxDD={st.get('max_dd_r',0):.2f} TP/SL={st.get('tp_n',0)}/{st.get('sl_n',0)}")
         # aggregate both symbols table
         L += ["", "> 主指标：**net R / avg R（expectancy）/ payoff / profit factor / maxDD / 尾部**；win rate 只是诊断（低胜率 + 高 payoff 可以更好）。", "",
               "| variant | split | symbol | n | win(诊断) | **net R** | avg R | gross R | fee R | feeR/trade | avgWinR | avgLossR | **payoff** | **PF(net)** | worst R | maxConsecLoss | maxDD | TP/SL |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
         for sym in symbols:
-            for sp in ("dev", "val", "full"):
+            for sp in ("dev", "val", "full", "old", "new"):
                 st = results[v["id"]]["symbols"][sym][sp]["stats"]
                 fmt = lambda x, f=".2f": "—" if x is None else format(x, f)
                 L.append(f"| {v['id']} | {sp} | {sym} | {st.get('n',0)} | {fmt_pct(st.get('win_rate'))} | {st.get('net_r',0):.3f} | {st.get('avg_r',0):.3f} | {st.get('gross_r',0):.3f} | {st.get('fee',0):.3f} | {fmt(st.get('fee_r_per_trade'))} | {fmt(st.get('avg_win_r'))} | {fmt(st.get('avg_loss_r'))} | {fmt(st.get('payoff_ratio'))} | {fmt(st.get('profit_factor'))} | {fmt(st.get('worst_trade_r'))} | {st.get('max_consec_losses',0)} | {st.get('max_dd_r',0):.2f} | {st.get('tp_n',0)}/{st.get('sl_n',0)} |")
@@ -175,7 +180,7 @@ def main(argv=None) -> int:
               "> 订单能入场也是质量：`enter` 信号 → `busy`（仓位已占用跳过）→ `active=enter-busy`（真正参与入场判定）→ `filled`（成交=closed+open_end）→ `fill_rate=filled/active`；`timeout` 未成交；`signal_fill_rate=filled/enter`（含 busy 稀释）。**未成交不是亏损，但没有验证机会**；limit 低 fill 的策略/分支不能因少数成交就下结论。", "",
               "| variant | split | symbol | enter | busy | active | filled | closed | open_end | timeout | **fill rate** | timeout rate | signal fill rate | avg fill wait bars |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for sym in symbols:
-            for sp in ("dev", "val", "full"):
+            for sp in ("dev", "val", "full", "old", "new"):
                 st = results[v["id"]]["symbols"][sym][sp]["stats"]
                 fmt = lambda x, f=".2f": "—" if x is None else format(x, f)
                 L.append(f"| {v['id']} | {sp} | {sym} | {st.get('enter_signals',0)} | {st.get('busy',0)} | {st.get('orders_active',0)} | {st.get('filled',0)} | {st.get('n',0)} | {st.get('open_end',0)} | {st.get('pending_timeout',0)} | **{fmt_pct(st.get('fill_rate'))}** | {fmt_pct(st.get('timeout_rate'))} | {fmt_pct(st.get('signal_fill_rate'))} | {fmt(st.get('avg_fill_wait_bars'))} |")
@@ -193,7 +198,7 @@ def main(argv=None) -> int:
         # drop trade details to keep JSON compact; keep stats only
         slim = {vid: {"description": vr["description"], "strategy_hash": vr["strategy_hash"],
                       "overrides": vr["overrides"],
-                      "symbols": {sym: {sp: vr["symbols"][sym][sp]["stats"] for sp in ("full", "dev", "val")} for sym in symbols}}
+                      "symbols": {sym: {sp: vr["symbols"][sym][sp]["stats"] for sp in ("full", "dev", "val", "old", "new")} for sym in symbols}}
                 for vid, vr in results.items()}
         Path(args.json_out).write_text(json.dumps(slim, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"written {args.out}; elapsed {time.time()-t0:.1f}s")

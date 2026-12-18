@@ -141,3 +141,19 @@
 - 邻域（`step4-research360-ema-robust.md`）：age1 BTC −5.19/XAUT +3.10；age3 BTC +1.33/XAUT −0.72；ADX27 BTC +1.51/XAUT −3.39；ADX29 双负；ATR2.25 BTC −8.43/XAUT +1.55；ATR2.75 BTC +1.45/XAUT −3.50。**BTC 正有邻域一致性；双 symbol 仅在所选格附近，XAUT knife-edge**。
 - 其他 360d：`ema_adx28_atr2p5` BTC +0.610 / XAUT −6.270；vp round2 best BTC −18.33 / XAUT −42.24；squeeze base BTC −109.2 / XAUT −4.15。**唯一双 symbol net 正候选 = ema_adx28_atr2p5_age2；仍 thin/fragile，不称为稳健正收益。**
 - 报告：`step4-strategy-research-report.md`。
+
+## 720d 独立验证（BTC）与最终 candidate（Round 6/7；0 LLM）
+
+- `data_720/`：BTC-only 720d archive + REST + Step2：**34,654 obs**（2024-12→2026-12，dev 31,584 / val 3,070）；data audit `step4-data-audit-720.md`（bad_json 0；字段全非空；taker/top 仅 1,410 obs；cross peer 全缺，EMA 不用 cross）。
+- **old/new 划分**（2025-12-22 = data_360 BTC 起点 1766361600000）：old 为独立更早 360d；new 为原 360d 区间。
+- 旧候选 `ema_adx28_atr2p5_age2`：720d BTC full 44 closed / 43.2% / **net +2.414** / gross 12.410 / fee 9.996 / PF 1.08 / maxDD −7.32；old 23 closed **+1.408** / new 21 **+1.006** → 旧/新都正；仍薄。
+- **审计发现**（360d `ema_adx28_atr2p5_age2`）：ADX 25–30 +5.256 vs ADX 30+ −4.250；ADX 30+ 是 overextended 伤害 → 预注册 **ADX cap 30/31/32**（round7）验证。
+- **最终 best：`ema_adx28_30_atr2p5`（BTC；min_adx=28, max_adx=30，age<=4，ATR2.5，2R，market）**：
+  - 720d full：**30 closed / win 63.3% / net +19.629R / gross 26.440 / fee 6.810 / avgR +0.654 / avgWin 1.71 / avgLoss −1.16 / payoff 1.47 / PF 2.53 / worst −1.34 / maxConsecLoss 2 / maxDD −2.49 / TP-SL 19/11**。
+  - old：16 closed / 68.8% / **+13.248R** / PF 3.26 / maxDD −2.44；new：14 closed / 57.1% / **+6.381R** / PF 1.92 / maxDD −2.49 → **old/new 均正**。
+  - dev：28 closed / 64.3% / **+19.147R** / PF 2.64；val：n=2 / 50% / **+0.482R** / PF 1.44（n 极小）。
+  - Funnel：enter 34 / busy 4 / active 30 / filled 30 / timeout 0 / fill 100% / signal fill 88.2%；audit `step4-audit720-ema-adxcap30.md` 全部 integrity ✅。
+  - 分组：long 16 **+15.465** PF 4.20 / short 14 **+4.165** PF 1.52；trend_up +15.465 / trend_down +4.165 → **两侧/两 regime 都正**；ADX 28–30 为定义内；worst −1.34、maxDD −2.49（小输、受控）。
+- 邻域稳健：cap30 +19.629、cap31 +21.186、cap32 +14.014；age2 cap30 +13.273、age3 cap30 +20.306；均 old/new 正、BTC。**XAUT**：360d cap30 −4.900（age2 cap30 +1.818，age3 −0.950）→ **不稳健**；最终作为 **BTC-only candidate**，不是双 symbol。
+- 其它：vp 720d BTC `vp_trend_wide1p5_adx22` −47.5R；squeeze 360d BTC −109.2R；EMA age4 无 cap +8.326R（cap 后提升到 +19.629R）。
+- **结论：找到一个 BTC-only、old/new 都正、参数邻域与双侧均正的候选**；n=30、val=2、月度/未来数据仍有限 → 属于 **validated-on-720d 的 research candidate**，不是实盘承诺；0 LLM；移动止损尚未做（未来 overlay）；不改变 Step1/2/3 契约。

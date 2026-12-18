@@ -50,3 +50,24 @@
 2. **不要做无边界网格**；邻域已看到很多格单 symbol 负；后续只在预注册假设上测试（如 BTC long/trend_up 过滤、ATR/ADX 邻域）；
 3. 固定 SL/TP、无 trailing 保持；read 不参与；0 LLM；
 4. 若 owner 接受：可把 **BTC-only `ema_adx28_atr2p5_age2`** 作为“候选/研究版”记录（带 val 小、n 小、knife-edge 声明），不直接上实盘/不宣称稳健 edge。
+
+## 6. 720d BTC 独立验证 & 最终候选（2026-12-19 更新）
+
+- `data_720/`：BTC-only 34,654 obs（2024-12→2026-12）；data audit 全字段非空、bad_json 0。
+- **old/new**：old = 2025-12-22 之前（独立更早 360d）；new = 原 360d 段。
+- 最终 best：**`ema_adx28_30_atr2p5`（BTC）** — EMA 8/21（age≤4）+ macro alignment + price>EMA55；**ADX 28–30（上下限）**；ATR 2.5 stop；2R target；market next-open；fixed SL/TP；无 trailing/read。
+
+| split | n | win | **net R** | gross R | fee R | avg R | avgWin/avgLoss | payoff | PF | worst | maxDD | TP/SL |
+|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---|
+| **720d full** | 30 | 63.3% | **+19.629** | +26.440 | 6.810 | +0.654 | 1.71 / −1.16 | 1.47 | 2.53 | −1.34 | −2.49 | 19/11 |
+| old（<2025-12-22） | 16 | 68.8% | +13.248 | +16.744 | 3.496 | +0.828 | 1.74 / −1.17 | 1.48 | 3.26 | −1.34 | −2.44 | 11/5 |
+| new（≥2025-12-22） | 14 | 57.1% | +6.381 | +9.695 | 3.315 | +0.456 | 1.66 / −1.16 | 1.44 | 1.92 | −1.30 | −2.49 | 8/6 |
+| dev | 28 | 64.3% | +19.147 | +25.485 | 6.338 | +0.684 | 1.71 / −1.17 | 1.47 | 2.64 | −1.34 | −2.49 | 18/10 |
+| val | 2 | 50.0% | +0.482 | +0.955 | 0.473 | +0.241 | 1.59 / −1.11 | 1.44 | 1.44 | −1.11 | −1.11 | 1/1 |
+
+- Funnel：enter 34 / busy 4 / active 30 / filled 30 / timeout 0 / fill 100% / signal fill 88.2%；audit 全部 integrity ✅。
+- Side：long 16 **+15.465R** PF 4.20 / short 14 **+4.165R** PF 1.52；regime：trend_up +15.465 / trend_down +4.165。**两侧/两 regime 都正**。
+- 邻域：ADX cap30 +19.629 / cap31 +21.186 / cap32 +14.014；age2+cap30 +13.273 / age3+cap30 +20.306；old/new 均正。**BTC 参数邻域稳健**。
+- **XAUT 不稳健**：360d cap30 −4.900（age2 cap30 +1.818，age3 −0.950）；最终候选定位 **BTC-only**。
+- 早期候选 `ema_adx28_atr2p5_age2`（无 cap）：720d BTC +2.414R（old +1.408/new +1.006），360d 双 symbol +1.006/+0.679；作为历史；cap30 版本是最终 best。
+- 限制：30 trades / val 2；数据仅 2 年 BTC；成本、执行（market next-open、单仓位、无资金费/滑点除 SL buffer）；无 trailing；不构成实盘承诺。下一步建议：forward/延长数据验证、参数邻域已大致健康；可把该候选作为研究版；不要因 30 笔就上实盘。
