@@ -41,17 +41,28 @@ def _checks_empty() -> dict:
     return {"rr": None, "rr_net": None, "sl_atr": None, "entry_distance": None, "cost": None, "read_gate": None}
 
 
-def _structure_trigger(micro: dict, side: str, max_age: int) -> Optional[str]:
-    """micro BOS/CHoCH 最近 side=side 且 age<=max_age → 返回 evidence path；否则 None。"""
+def _structure_trigger(micro: dict, side: str, max_age: int, *, allow_bos: bool = True,
+                       allow_choch: bool = True) -> Optional[str]:
+    """micro BOS/CHoCH 最近 side=side 且 age<=max_age → 返回 evidence path；否则 None。
+
+    allow_bos/allow_choch 是研究可调开关（默认都 True；用于「只认 CHoCH / 不认 BOS」变体）。
+    """
+    allowed = set()
+    if allow_bos:
+        allowed.add("bos")
+    if allow_choch:
+        allowed.add("choch")
+    if not allowed:
+        return None
     ms = (micro.get("trend") or {}).get("market_structure") or {}
     for i, e in enumerate(ms.get("events") or []):
-        if e.get("type") in ("bos", "choch") and e.get("side") == side:
+        if e.get("type") in allowed and e.get("side") == side:
             age = e.get("age_bars", e.get("bars_ago"))
             if age is not None and int(age) <= max_age:
                 return f"timeframes.micro.trend.market_structure.events[{i}]"
     for key in ("last_bos", "last_choch"):
         e = ms.get(key) or {}
-        if e.get("type") in ("bos", "choch") and e.get("side") == side:
+        if e.get("type") in allowed and e.get("side") == side:
             age = e.get("age_bars", e.get("bars_ago"))
             if age is not None and int(age) <= max_age:
                 return f"timeframes.micro.trend.market_structure.{key}"
@@ -171,11 +182,15 @@ def _trend(observation: dict, cfg: dict, risk_cfg: dict, cost: dict, pending: in
         tp = float(target["center"]); entry = float(center); sl = entry + float(bcfg.get("structural_buffer_atr", 1.0)) * atr
         ev2 = ev + [_ev("levels.nearest_resistance.center", f"nearest resistance center={center}"),
                     _ev("levels.support", f"target support center={tp}")]
-    # trigger: structure BOS/CHoCH or reversal pattern
-    trg_path = _structure_trigger(micro, want, int(bcfg.get("trigger_max_age", 4)))
+    # trigger: structure BOS/CHoCH or reversal pattern (research switches; defaults all on)
+    allow_bos = bool(bcfg.get("allow_bos_trigger", True))
+    allow_choch = bool(bcfg.get("allow_choch_trigger", True))
+    allow_patterns = bool(bcfg.get("allow_patterns", True))
+    trg_path = _structure_trigger(micro, want, int(bcfg.get("trigger_max_age", 4)),
+                                  allow_bos=allow_bos, allow_choch=allow_choch)
     if trg_path:
         ev2.append(_ev(trg_path, f"micro {want} BOS/CHoCH within {bcfg.get('trigger_max_age', 4)} bars"))
-    else:
+    elif allow_patterns:
         trg_path = _pattern_trigger(micro, BULL_REVERSAL if want == "bull" else BEAR_REVERSAL, int(bcfg.get("pattern_max_age", 2)))
         if trg_path:
             ev2.append(_ev(trg_path, f"micro {want} reversal pattern"))

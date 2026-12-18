@@ -1,0 +1,436 @@
+{
+ "vp_regime_base": {
+  "description": "New-root baseline, current vp_regime defaults, read_mode=none",
+  "strategy_hash": "4600a8da95b7",
+  "overrides": {
+   "schema": 1,
+   "strategy": "vp_regime",
+   "read_mode": "none",
+   "read": {
+    "min_confidence": 0.55,
+    "require_alignment_not_conflicting": true
+   },
+   "risk": {
+    "risk_pct": 0.5,
+    "min_sl_atr": 0.5,
+    "min_rr": 1.2,
+    "min_rr_net": 1.2
+   },
+   "branches": {
+    "trend": {
+     "enabled": true,
+     "min_macro_adx": 15,
+     "min_entry_distance_atr": 0.25,
+     "max_entry_distance_atr": 1.0,
+     "structural_buffer_atr": 1.0,
+     "trigger_max_age": 4,
+     "pattern_max_age": 2
+    },
+    "range": {
+     "enabled": true,
+     "max_entry_distance_atr": 1.5,
+     "structural_buffer_atr": 0.75,
+     "edge_zone_atr": 0.5,
+     "min_va_atr": 2.0,
+     "pattern_max_age": 2
+    }
+   }
+  },
+  "symbols": {
+   "BTCUSDT": {
+    "full": {
+     "n": 141,
+     "win_rate": 0.28368794326241137,
+     "avg_r": -0.7149523488734594,
+     "net_r": -100.80828119115777,
+     "gross_r": -14.583898055011776,
+     "fee": 86.224383136146,
+     "avg_win_r": 1.5728325863235406,
+     "avg_loss_r": -1.6210057885554396,
+     "max_dd_r": -102.20395632626516,
+     "tp_n": 40,
+     "sl_n": 101,
+     "decisions": 8717,
+     "enter_signals": 296,
+     "pending_timeout": 70,
+     "open_end": 0,
+     "busy": 85,
+     "hold_reasons": {
+      "risk_gate": 2900,
+      "rr_net_failed": 2426,
+      "no_trigger": 1794,
+      "regime_ambiguous": 1282,
+      "rr_failed": 1116,
+      "entry_distance_failed": 1077,
+      "no_regime": 900,
+      "not_at_edge": 846,
+      "outside_va": 429,
+      "macro_adx_low": 270
+     },
+     "branch_enter": {
+      "trend": 286,
+      "range": 10
+     },
+     "branch_counts": {
+      "none": 2182,
+      "trend": 5237,
+      "range": 1298
+     },
+     "branches": {
+      "trend": {
+       "n": 135,
+       "win_rate": 0.2962962962962963,
+       "net_r": -89.1815186048713,
+       "gross_r": -8.583898055011776,
+       "fee": 80.59762054985953,
+       "avg_r": -0.6606038415175652
+      },
+      "range": {
+       "n": 6,
+       "win_rate": 0.0,
+       "net_r": -11.626762586286482,
+       "gross_r": -6.0,
+       "fee": 5.626762586286482,
+       "avg_r": -1.9377937643810803
+      },
+      "none": {
+       "n": 0,
+       "win_rate": null,
+       "net_r": null,
+       "gross_r": null,
+       "fee": null,
+       "avg_r": null
+      }
+     }
+    },
+    "dev": {
+     "n": 75,
+     "win_rate": 0.32,
+     "avg_r": -0.6975663515307353,
+     "net_r": -52.31747636480515,
+     "gross_r": 3.3286424152992664,
+     "fee": 55.646118780104416,
+     "avg_win_r": 1.6568728201048326,
+     "avg_loss_r": -1.8055377264180612,
+     "max_dd_r": -60.49465480349508,
+     "tp_n": 24,
+     "sl_n": 51,
+     "decisions": 5664,
+     "enter_signals": 148,
+     "pending_timeout": 33,
+     "open_end": 0,
+     "busy": 40,
+     "hold_reasons": {
+      "risk_gate": 1827,
+      "rr_net_failed": 1543,
+      "no_trigger": 1138,
+      "regime_ambiguous": 838,
+      "entry_distance_failed": 689,
+      "rr_failed": 644,
+      "not_at_edge": 601,
+      "no_regime": 598,
+      "outside_va": 312,
+      "macro_adx_low": 202
+     },
+     "branch_enter": {
+      "trend": 141,
+      "range": 7
+     },
+     "branch_counts": {
+      "none": 1436,
+      "trend": 3300,
+      "range": 928
+     },
+     "branches": {
+      "trend": {
+       "n": 71,
+       "win_rate": 0.3380281690140845,
+       "net_r": -43.57692253511598,
+       "gross_r": 7.328642415299266,
+       "fee": 50.90556495041525,
+       "avg_r": -0.6137594723255773
+      },
+      "range": {
+       "n": 4,
+       "win_rate": 0.0,
+       "net_r": -8.74055382968917,
+       "gross_r": -4.0,
+       "fee": 4.740553829689169,
+       "avg_r": -2.1851384574222923
+      },
+      "none": {
+       "n": 0,
+       "win_rate": null,
+       "net_r": null,
+       "gross_r": null,
+       "fee": null,
+       "avg_r": null
+      }
+     }
+    },
+    "val": {
+     "n": 66,
+     "win_rate": 0.24242424242424243,
+     "avg_r": -0.7347091640356459,
+     "net_r": -48.49080482635263,
+     "gross_r": -17.912540470311043,
+     "fee": 30.57826435604159,
+     "avg_win_r": 1.4467722356516028,
+     "avg_loss_r": -1.4327832119355657,
+     "max_dd_r": -52.44449606292004,
+     "tp_n": 16,
+     "sl_n": 50,
+     "decisions": 3053,
+     "enter_signals": 148,
+     "pending_timeout": 37,
+     "open_end": 0,
+     "busy": 45,
+     "hold_reasons": {
+      "risk_gate": 1073,
+      "rr_net_failed": 883,
+      "no_trigger": 656,
+      "rr_failed": 472,
+      "regime_ambiguous": 444,
+      "entry_distance_failed": 388,
+      "no_regime": 302,
+      "not_at_edge": 245,
+      "outside_va": 117,
+      "macro_adx_low": 68
+     },
+     "branch_enter": {
+      "trend": 145,
+      "range": 3
+     },
+     "branch_counts": {
+      "range": 370,
+      "none": 746,
+      "trend": 1937
+     },
+     "branches": {
+      "trend": {
+       "n": 64,
+       "win_rate": 0.25,
+       "net_r": -45.60459606975532,
+       "gross_r": -15.912540470311042,
+       "fee": 29.692055599444277,
+       "avg_r": -0.7125718135899268
+      },
+      "range": {
+       "n": 2,
+       "win_rate": 0.0,
+       "net_r": -2.8862087565973127,
+       "gross_r": -2.0,
+       "fee": 0.8862087565973126,
+       "avg_r": -1.4431043782986563
+      },
+      "none": {
+       "n": 0,
+       "win_rate": null,
+       "net_r": null,
+       "gross_r": null,
+       "fee": null,
+       "avg_r": null
+      }
+     }
+    }
+   },
+   "XAUTUSDT": {
+    "full": {
+     "n": 109,
+     "win_rate": 0.1743119266055046,
+     "avg_r": -1.2042123066690391,
+     "net_r": -131.25914142692525,
+     "gross_r": -28.58906418510468,
+     "fee": 102.67007724182056,
+     "avg_win_r": 2.4198366184752267,
+     "avg_loss_r": -1.9692893019772728,
+     "max_dd_r": -131.25914142692523,
+     "tp_n": 19,
+     "sl_n": 90,
+     "decisions": 8717,
+     "enter_signals": 220,
+     "pending_timeout": 39,
+     "open_end": 1,
+     "busy": 71,
+     "hold_reasons": {
+      "risk_gate": 2854,
+      "rr_net_failed": 2457,
+      "no_trigger": 1861,
+      "entry_distance_failed": 1265,
+      "regime_ambiguous": 1186,
+      "not_at_edge": 1022,
+      "no_regime": 944,
+      "rr_failed": 878,
+      "outside_va": 346,
+      "macro_adx_low": 276
+     },
+     "branch_enter": {
+      "range": 14,
+      "trend": 206
+     },
+     "branch_counts": {
+      "trend": 5197,
+      "none": 2130,
+      "range": 1390
+     },
+     "branches": {
+      "trend": {
+       "n": 101,
+       "win_rate": 0.18811881188118812,
+       "net_r": -110.85936074070584,
+       "gross_r": -20.58906418510468,
+       "fee": 90.27029655560116,
+       "avg_r": -1.0976174330762953
+      },
+      "range": {
+       "n": 8,
+       "win_rate": 0.0,
+       "net_r": -20.3997806862194,
+       "gross_r": -8.0,
+       "fee": 12.3997806862194,
+       "avg_r": -2.549972585777425
+      },
+      "none": {
+       "n": 0,
+       "win_rate": null,
+       "net_r": null,
+       "gross_r": null,
+       "fee": null,
+       "avg_r": null
+      }
+     }
+    },
+    "dev": {
+     "n": 59,
+     "win_rate": 0.2033898305084746,
+     "avg_r": -1.0801621929081633,
+     "net_r": -63.72956938158163,
+     "gross_r": -5.410359122689203,
+     "fee": 58.31921025889243,
+     "avg_win_r": 2.679223295831376,
+     "avg_loss_r": -2.040005296416131,
+     "max_dd_r": -63.729569381581626,
+     "tp_n": 12,
+     "sl_n": 47,
+     "decisions": 5664,
+     "enter_signals": 112,
+     "pending_timeout": 20,
+     "open_end": 0,
+     "busy": 33,
+     "hold_reasons": {
+      "risk_gate": 1855,
+      "rr_net_failed": 1618,
+      "no_trigger": 1240,
+      "entry_distance_failed": 827,
+      "not_at_edge": 716,
+      "regime_ambiguous": 714,
+      "no_regime": 658,
+      "rr_failed": 579,
+      "outside_va": 198,
+      "macro_adx_low": 168
+     },
+     "branch_enter": {
+      "range": 8,
+      "trend": 104
+     },
+     "branch_counts": {
+      "trend": 3364,
+      "none": 1372,
+      "range": 928
+     },
+     "branches": {
+      "trend": {
+       "n": 54,
+       "win_rate": 0.2222222222222222,
+       "net_r": -50.37960553938698,
+       "gross_r": -0.41035912268920316,
+       "fee": 49.96924641669778,
+       "avg_r": -0.9329556581367959
+      },
+      "range": {
+       "n": 5,
+       "win_rate": 0.0,
+       "net_r": -13.349963842194654,
+       "gross_r": -5.0,
+       "fee": 8.349963842194652,
+       "avg_r": -2.669992768438931
+      },
+      "none": {
+       "n": 0,
+       "win_rate": null,
+       "net_r": null,
+       "gross_r": null,
+       "fee": null,
+       "avg_r": null
+      }
+     }
+    },
+    "val": {
+     "n": 50,
+     "win_rate": 0.14,
+     "avg_r": -1.3505914409068722,
+     "net_r": -67.52957204534361,
+     "gross_r": -23.178705062415474,
+     "fee": 44.35086698292814,
+     "avg_win_r": 1.9751737430075422,
+     "avg_loss_r": -1.891995075497591,
+     "max_dd_r": -67.52957204534361,
+     "tp_n": 7,
+     "sl_n": 43,
+     "decisions": 3053,
+     "enter_signals": 108,
+     "pending_timeout": 19,
+     "open_end": 1,
+     "busy": 38,
+     "hold_reasons": {
+      "risk_gate": 999,
+      "rr_net_failed": 839,
+      "no_trigger": 621,
+      "regime_ambiguous": 472,
+      "entry_distance_failed": 438,
+      "not_at_edge": 306,
+      "rr_failed": 299,
+      "no_regime": 286,
+      "outside_va": 148,
+      "macro_adx_low": 108
+     },
+     "branch_enter": {
+      "trend": 102,
+      "range": 6
+     },
+     "branch_counts": {
+      "range": 462,
+      "trend": 1833,
+      "none": 758
+     },
+     "branches": {
+      "trend": {
+       "n": 47,
+       "win_rate": 0.14893617021276595,
+       "net_r": -60.479755201318866,
+       "gross_r": -20.178705062415474,
+       "fee": 40.30105013890339,
+       "avg_r": -1.2868033021557206
+      },
+      "range": {
+       "n": 3,
+       "win_rate": 0.0,
+       "net_r": -7.049816844024747,
+       "gross_r": -3.0,
+       "fee": 4.049816844024747,
+       "avg_r": -2.349938948008249
+      },
+      "none": {
+       "n": 0,
+       "win_rate": null,
+       "net_r": null,
+       "gross_r": null,
+       "fee": null,
+       "avg_r": null
+      }
+     }
+    }
+   }
+  }
+ }
+}

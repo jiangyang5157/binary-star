@@ -1,0 +1,25 @@
+# vp_regime round 2（预注册；基于 round1 的 cost-geometry / trigger / trend-filter 单因素结果，组合检验）
+- id: vp_trend_wide1p5_adx22
+  description: H6 — range off; trend stop 1.5 ATR + macro ADX>=22
+  overrides:
+    branches:
+      range: {enabled: false}
+      trend: {structural_buffer_atr: 1.5, min_macro_adx: 22}
+- id: vp_trend_wide1p5_no_bos
+  description: H7 — range off; trend stop 1.5 ATR + no BOS trigger (CHoCH/pattern only)
+  overrides:
+    branches:
+      range: {enabled: false}
+      trend: {structural_buffer_atr: 1.5, allow_bos_trigger: false}
+- id: vp_trend_wide1p5_adx22_no_bos
+  description: H8 — range off; trend stop 1.5 ATR + ADX>=22 + no BOS
+  overrides:
+    branches:
+      range: {enabled: false}
+      trend: {structural_buffer_atr: 1.5, min_macro_adx: 22, allow_bos_trigger: false}
+- id: vp_trend_wide2p0
+  description: H9 — range off; trend stop 2.0 ATR (further reduce fee_R; cost geometry)
+  overrides:
+    branches:
+      range: {enabled: false}
+      trend: {structural_buffer_atr: 2.0}

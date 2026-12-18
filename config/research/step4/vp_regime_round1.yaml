@@ -1,0 +1,30 @@
+# vp_regime round 1（预注册；单因素结构假设；range branch 在 baseline 0% win / n=6+8，先作为对照关闭）
+- id: vp_range_off
+  description: H1 — disable range branch (baseline range 0% win, 14 closed)
+  overrides:
+    branches:
+      range: {enabled: false}
+- id: vp_trend_wide_stop
+  description: H2 — range off; trend stop 1.5 ATR (reduce fee_R / cost geometry)
+  overrides:
+    branches:
+      range: {enabled: false}
+      trend: {structural_buffer_atr: 1.5}
+- id: vp_trend_adx22
+  description: H3 — range off; macro ADX >= 22 (stronger trend filter; baseline min 15)
+  overrides:
+    branches:
+      range: {enabled: false}
+      trend: {min_macro_adx: 22}
+- id: vp_trend_no_bos
+  description: H4 — range off; no BOS trigger (CHoCH or reversal pattern only; BOS may be late/chasing)
+  overrides:
+    branches:
+      range: {enabled: false}
+      trend: {allow_bos_trigger: false}
+- id: vp_trend_patterns_only
+  description: H5 — range off; reversal patterns only (no BOS/CHoCH; pure reaction trigger)
+  overrides:
+    branches:
+      range: {enabled: false}
+      trend: {allow_bos_trigger: false, allow_choch_trigger: false}

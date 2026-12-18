@@ -10,7 +10,7 @@ import pytest
 from src.pipeline.data import load_system_config
 from src.pipeline.strategy_decision import builder as sb
 from src.pipeline.strategy_decision.config import cost_model, load_decision_config, validate_decision_config
-from src.pipeline.strategy_decision.vp_regime import evaluate_vp_regime
+from src.pipeline.strategy_decision.vp_regime import _structure_trigger, evaluate_vp_regime
 from src.store import artifacts
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -154,3 +154,15 @@ def test_config_validation(tmp_path):
         bad = copy.deepcopy(c); bad[field] = val
         with pytest.raises(ValueError):
             validate_decision_config(bad)
+
+
+def test_trigger_switches_for_research_variants():
+    micro = {"trend": {"market_structure": {"events": [{"type": "bos", "side": "bull", "age_bars": 1}],
+                                             "last_bos": {"type": "bos", "side": "bull", "age_bars": 1}}}}
+    assert _structure_trigger(micro, "bull", 4)
+    assert _structure_trigger(micro, "bull", 4, allow_bos=False) is None
+    assert _structure_trigger(micro, "bull", 4, allow_bos=False, allow_choch=False) is None
+    micro["trend"]["market_structure"]["events"] = [{"type": "choch", "side": "bull", "age_bars": 2}]
+    micro["trend"]["market_structure"]["last_bos"] = {}
+    assert _structure_trigger(micro, "bull", 4, allow_bos=False)
+    assert _structure_trigger(micro, "bull", 4, allow_bos=False, allow_choch=False) is None
