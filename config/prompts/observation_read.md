@@ -48,28 +48,40 @@ main risks; data caveats; evidence.
 
 1. Use exact enums: `bias` ∈ `bullish|bearish|neutral`; `horizon` ∈ `micro|macro|both|none`;
    `timeframe_alignment` ∈ `bullish_aligned|bearish_aligned|mixed|conflicting|unclear`.
-2. Define `confidence` as confidence that `bias` describes the market over `horizon`. Anchors:
+   Define `timeframe_alignment` as whether micro and macro point the same way:
+   `bullish_aligned` = both bullish; `bearish_aligned` = both bearish; `mixed` = no clear agreement
+   without explicit opposition (e.g. one neutral, both neutral, or choppy/internal mixed structure);
+   `conflicting` = explicit opposite directions (one bullish, the other bearish); `unclear` =
+   missing/insufficient data to judge. Do not use `unclear` for mixed.
+2. Use `horizon` as the timeframe over which `bias` is claimed; it is not the alignment. If
+   `horizon="both"`, set `timeframe_alignment` to `bullish_aligned` or `bearish_aligned` matching
+   `bias`; if `horizon` is `micro` or `macro`, alignment still describes micro-vs-macro agreement
+   and may be `mixed` or `conflicting`; if `horizon="none"`, alignment may be `mixed`, `conflicting`,
+   or `unclear`. Example: macro bearish + micro bullish with `bias="bullish"`, `horizon="micro"`
+   → `timeframe_alignment="conflicting"`; macro bearish + micro neutral → `mixed`.
+3. Define `confidence` as confidence that `bias` describes the market over `horizon`. Anchors:
    0.50 = no informational edge / coin flip; 0.55–0.65 = weak-to-moderate lean; 0.65–0.80 =
    several independent facts align; >0.80 = exceptional, mutually reinforcing evidence only.
    Lower it when facts conflict. For `bias="neutral"`, confidence means confidence in no clear
    directional bias (0.50 when genuinely two-sided).
-3. `key_levels`: copy prices from Observation (`levels`, `vp`, `fibonacci`, `round_numbers`,
+4. `key_levels`: copy prices from Observation (`levels`, `vp`, `fibonacci`, `round_numbers`,
    `prior_day`, thresholds). Set `source` to the observation path, e.g.
    `levels.nearest_support.center`, `timeframes.micro.vp.poc`,
    `levels.fibonacci.retracements.0.618.level`. `role` ∈
-   `support|resistance|trigger_up|trigger_down|invalidation|other`. Use at most 10 levels; `[]`
-   is allowed when nothing is meaningful.
-4. `evidence`: 1–12 entries. `observation_path` must be a real dotted/indexed path in the JSON
+   `support|resistance|trigger_up|trigger_down|invalidation|other`. Use at most 21 levels; `[]`
+   is allowed when nothing is meaningful. Include only material levels; never fill a quota.
+5. `evidence`: 1–21 entries. `observation_path` must be a real dotted/indexed path in the JSON
    above (e.g. `timeframes.macro.trend.market_structure.state`,
    `timeframes.micro.momentum.rsi.14.value`, `regime.labels`, `levels.nearest_resistance`).
-   `note` must be a short factual statement.
-5. `risks` (≤10) and `caveats` (≤8) may be empty. Include observed data-quality warnings, missing
+   `note` must be a short factual statement. Include only material evidence; never fill a quota.
+6. `risks` (≤10) and `caveats` (≤10) may be empty. Include observed data-quality warnings, missing
    derived data, timeframe conflict, volatility expansion/squeeze, event risk, or level ambiguity;
    never invent external news or events.
-6. Write `scenario` as ≤12 words (e.g. "trend pullback near support", "range edge rejection",
-   "breakout pending after squeeze") and `summary` as 2–4 factual English sentences. Use English
+7. Write `scenario` as ≤42 words (e.g. "trend pullback near support", "range edge rejection",
+   "breakout pending after squeeze") and `summary` as 2–10 factual English sentences. Use English
    for all free-text fields. Base claims only on the Observation and attached charts; no external
-   knowledge, price predictions, or trading advice.
+   knowledge, price predictions, or trading advice. Do not fill quotas; report only material
+   points.
 
 # OUTPUT SCHEMA (exact keys)
 
@@ -77,8 +89,8 @@ main risks; data caveats; evidence.
   "bias": "bullish | bearish | neutral",
   "horizon": "micro | macro | both | none",
   "confidence": 0.0,
-  "scenario": "short phrase",
-  "summary": "2-4 sentence factual summary",
+  "scenario": "short phrase (<=42 words)",
+  "summary": "2-10 sentence factual summary",
   "timeframe_alignment": "bullish_aligned | bearish_aligned | mixed | conflicting | unclear",
   "key_levels": [
     {"label": "short label", "price": 0.0, "role": "support | resistance | trigger_up | trigger_down | invalidation | other", "source": "observation path"}

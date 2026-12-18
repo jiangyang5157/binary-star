@@ -509,7 +509,18 @@ def test_observation_read_schema_strictness():
     from src.pipeline.observation_read import validate_read_payload
     good = _valid_read()
     assert validate_read_payload(good) is good
+    # 新上限：scenario 42 words / summary 2–10 sentences / key_levels 21 / evidence 21 / caveats 10 / risks 10
+    lvl = lambda i: {"label": f"level {i}", "price": 100.0 + i, "role": "support", "source": "levels.support"}
+    ev = lambda i: {"observation_path": "regime.labels", "note": f"evidence {i}"}
+    good_max = _valid_read(scenario=" ".join(["word"] * 42), summary=" ".join(["Sentence."] * 10),
+                            key_levels=[lvl(i) for i in range(21)], evidence=[ev(i) for i in range(21)],
+                            caveats=["caveat"] * 10, risks=["risk"] * 10)
+    assert validate_read_payload(good_max) is good_max
     bads = [
+        {**good, "scenario": " ".join(["word"] * 43)},
+        {**good, "key_levels": [lvl(i) for i in range(22)]},
+        {**good, "evidence": [ev(i) for i in range(22)]},
+        {**good, "caveats": ["c"] * 11}, {**good, "risks": ["r"] * 11},
         {**good, "action": "sell"}, {**good, "order": {"side": "short"}},
         {**good, "confidence": 1.0}, {**good, "confidence": -0.01}, {**good, "confidence": True},
         {**good, "bias": "long"}, {**good, "horizon": "1h"}, {**good, "timeframe_alignment": "aligned"},
@@ -549,6 +560,8 @@ def test_observation_read_fake_client_artifact_key_and_reuse(tmp_path):
     assert '"created_at"' not in prompt          # 易变元数据不进 prompt/key
     assert "market_read" not in prompt and "FeaturePack" not in prompt
     assert "bias" in prompt and "action" in prompt  # rules mention forbidden action
+    assert "conflicting" in prompt and "mixed" in prompt and "unclear" in prompt
+    assert "horizon=\"both\"" in prompt and "≤42 words" in prompt and "1–21 entries" in prompt
     # artifact 在 observation_read/（新目录；不是旧 read/）
     p = artifacts.artifact_path("observation_read", SYM, TS, rec["key"], cfg)
     assert p.is_file() and (tmp_path / SYM / "observation_read").is_dir() and not (tmp_path / SYM / "read").exists()

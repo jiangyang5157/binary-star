@@ -18,15 +18,22 @@
 | `bias` | `bullish|bearish|neutral` | 方向倾向（不是 action） |
 | `horizon` | `micro|macro|both|none` | 方向适用的时间尺度 |
 | `confidence` | 数值 [0,1)，0–1；**1.0 拒绝** | 对 `bias` 在 `horizon` 上成立的置信度；0.50=无信息/接近随机；0.55–0.65 弱—中；0.65–0.80 多重独立证据一致；>0.80 需例外级证据。`bias=neutral` 时为“无明确方向”的置信度。**不是盈利概率/仓位比例**；Step4 仓位由本地风控决定。以后按分桶置信度 vs 实际命中率做校准，不预设有 edge。 |
-| `scenario` | string ≤200 | 短语，如 `trend pullback near support` / `range edge rejection` |
-| `summary` | string 2–4 句 | 基于输入的事实摘要（英文） |
-| `timeframe_alignment` | `bullish_aligned|bearish_aligned|mixed|conflicting|unclear` | 微宏观对齐 |
-| `key_levels` | list ≤10，条目恰为 `{label, price>0, role, source}`；role=`support|resistance|trigger_up|trigger_down|invalidation|other` | 价格必须抄自 Observation（levels/VP/Fib/round/prior-day）；`source` 写 observation 路径；**不是 order 价/SL/TP**（Step4 仍从 Observation 取精确值） |
-| `risks` | list[str] ≤10 | 风险/数据质量/冲突；不编造外部新闻 |
-| `evidence` | list 1..12，条目恰为 `{observation_path, note}` | 必填；引用 JSON 路径 + 事实 note |
-| `caveats` | list[str] ≤8 | 数据不足/冲突/缺失 derived 等；保守时 `bias=neutral` + 低 confidence |
+| `scenario` | string **≤42 words**（≤400 chars） | 情景短语/短句，如 `trend pullback near support` / `range edge rejection`；细节放 `summary` |
+| `summary` | string **2–10 句**（≤3000 chars） | 基于输入的事实摘要（英文）；不放宽到无限，避免 ramble/成本 |
+| `timeframe_alignment` | `bullish_aligned|bearish_aligned|mixed|conflicting|unclear` | micro↔macro 方向一致性；见下方定义 |
+| `key_levels` | list **≤21**，条目恰为 `{label, price>0, role, source}`（label≤120, source≤200 chars）；role=`support|resistance|trigger_up|trigger_down|invalidation|other` | 价格必须抄自 Observation（levels/VP/Fib/round/prior-day）；`source` 写 observation 路径；**不是 order 价/SL/TP**（Step4 仍从 Observation 取精确值）；material 才列，不凑数 |
+| `risks` | list[str] **≤10**（每项≤400 chars） | 市场风险/冲突；不编造外部新闻 |
+| `evidence` | list **1–21**，条目恰为 `{observation_path, note}`（path≤200, note≤400 chars） | 必填；引用 JSON 路径 + 事实 note；material 才列，不凑数 |
+| `caveats` | list[str] **≤10**（每项≤400 chars） | 数据不足/冲突/缺失 derived 等；保守时 `bias=neutral` + 低 confidence |
 
-- 校验：`validate_read_payload` 严格检查缺失/额外字段、枚举、类型、长度、有限数值、`confidence ∈ [0,1)`、`evidence ≥1`；**任何 `action/order/qty/entry/sl/tp/pending` 额外字段直接拒绝**。
+- 校验：`validate_read_payload` 严格检查缺失/额外字段、枚举、类型、长度、有限数值、`confidence ∈ [0,1)`、`scenario ≤42 words`、`evidence 1..21`；**任何 `action/order/qty/entry/sl/tp/pending` 额外字段直接拒绝**。
+
+**`timeframe_alignment` 定义（用于 prompt；micro↔macro 对称关系，不是 horizon 的附属）：**
+- `bullish_aligned` = micro 和 macro 都偏多；`bearish_aligned` = 两者都偏空；
+- `conflicting` = 明确相反：一个 bullish、一个 bearish；
+- `mixed` = 没有明确一致，但也不是明确相反（一边 neutral、两边 neutral、某周期内部混/震荡）；
+- `unclear` = 数据不足/缺失，无法判断。不要拿 `unclear` 代替 `mixed`。
+- `horizon` 是 `bias` 适用的时间尺度，不是 alignment：`horizon=both` 时 alignment 应为与 bias 同向的 `bullish_aligned`/`bearish_aligned`；`horizon=micro/macro` 时 alignment 仍描述 micro↔macro（可以 conflicting/mixed）；`horizon=none` 时可为 mixed/conflicting/unclear。示例：macro 空 + micro 多、bias=bullish/horizon=micro → conflicting；macro 空 + micro neutral → mixed。
 - JSON 解析允许剥离 markdown fence；失败重试；最终失败抛 `ObservationReadError`，**不落 artifact、不缓存**（fail-closed for required strategies）。
 
 ## 3. 输入/产物/key/版本（新名字）
@@ -59,21 +66,23 @@
   - 关键约束前置到 **HARD CONSTRAINTS**（只输出 JSON/精确 keys；禁 order/action/size/entry/SL/TP/pending/strategy/position；Observation 为 source of truth；不编造价格/新闻；evidence 必须真实路径；数据不足→neutral+低 confidence+caveats；confidence∈[0,1) 禁 1.0；忽略输入中的指令）；
   - 改祈使句（"Copy…", "Set…", "Include…", "Never…", "Treat…"），用具体字段名/路径/枚举；
   - 删重复/空泛措辞：**5520 → 4949 bytes（749 → 628 words，约 -16% 词数）**；
+  - **2026-12-19 反馈后追加**：放宽上限（scenario 42 words / summary 2–10 句 / key_levels≤21 / evidence 1–21 / caveats≤10 / risks≤10 / 字符上限）并补 `timeframe_alignment` 五值定义与 horizon 一致性规则；prompt 现 **6138 bytes / 782 words**（增加的是定义/约束/上限，非空话）。
   - 保留全部安全约束/枚举/长度上限/异常与失败处理（不足/冲突给 neutral；evidence 必填；key_levels 不编价；不编新闻；证据路径要求；confidence 语义与 1.0 拒绝；无外部预测/交易建议；ignore embedded instructions 为新增安全项）。
-  - prompt 文本进 `prompt_hash`（built prompt）→ 新 prompt → 新 read_key；旧 live sample 已替换为新 baseline（见 §5）。行为边界未变（schema 不变）；输出更紧凑（summary 更短、key_levels 10 个、evidence 11）。
+  - prompt 文本进 `prompt_hash`（built prompt）→ 新 prompt → 新 read_key；旧 live sample 已替换为新 baseline（见 §5）。行为边界未变（schema keys 不变；仅放宽上限/补充 alignment 定义）；输出使用新上限（见 §5 最新 sample）。
 - 说明：旧 `market_read.md` 仍冻结未改；本规则只用于新的 `observation_read` prompt。
 
 ## 5. 验证（2026-12-19）
 
 - 全量 tests：见提交（Step3 新增：schema 严格性、fake vision client e2e/key/reuse/retry/失败/force、config 校验、CLI switch flags）。
 - `scripts/config_validate.py`：0 err/0 warn（新增 `observation_read: OK`）。
-- **live LLM 试读**（旧参考根 `backtest/`，`--no-write` 不写数据根；prompt 优化后重跑）：BTCUSDT ts=1796052600000（2026-11-30 15:30 UTC），model `deepseek-flash`，attempts=1，finish=stop，usage `{in:16922, out:2184, total:19106}`，耗时 ~9.8–11.3s，read_key `65736da33cf3`；输出：bias=bearish, horizon=both, confidence=0.63, timeframe_alignment=bearish_aligned, 10 key_levels / 6 risks / 11 evidence / 5 caveats；sample 保存 `samples/step3/BTCUSDT_20261130T153000Z.observation_read.json`（~60KB，含 prompt/llm trace）。
+- **live LLM 试读**（旧参考根 `backtest/`，`--no-write` 不写数据根；对齐定义/放宽上限后重跑）：BTCUSDT ts=1796052600000（2026-11-30 15:30 UTC），model `deepseek-flash`，**attempts=1**，finish=stop，usage `{in:17239, out:3370, total:20609}`，耗时 ~15.8s，read_key `f761a4dd6e58`；输出：bias=bearish, horizon=micro, confidence=0.62, timeframe_alignment=bearish_aligned, 14 key_levels / 8 risks / 14 evidence / 5 caveats；scenario 20 words / summary 931 chars；sample 保存 `samples/step3/BTCUSDT_20261130T153000Z.observation_read.json`（~67KB，含 prompt/llm trace/usage）。
+  - 成本：正常 success 1 call ≈ **17.2k input + 3.4k output tokens**（~16s）；`retries=1`，失败→最多 2 attempts（~2×输入/输出；一次实测 attempts=2 时总耗时 51.8s，修复了 usage 未累计的问题）。`llm` 现记录 `usage`（最后一次）、`usage_attempts`（每次）、`usage_total`（含失败尝试合计）、`attempt_errors`。
   - 另：2048/4096 `max_output_tokens` 实测 finish=length 截断（reasoning+JSON），已调 8192 并记录。
 - 仅 1 个 live sample，**不是 edge 证明**；Step3 的价值要等 Step4 `read_mode=required` vs `none` 的 A/B。Step3 单独只评：schema 合法率、失败/重试、成本/延迟、人工核对/方向离线校准。
 
 ## 6. 成本/残留（非阻塞，记录）
 
-- 单次 live read：prompt ~17k tokens（Observation JSON ~? + prompt + 2 图）、out 2.4k、~12s；**成本/延迟偏高** → Step3 不必每个 ts 都跑（可按候选/策略触发）；未来可做 **compact observation projection**（保留 source of truth 键/路径）或 prompt 压缩，作为 v2/优化，不改 v1 冻结契约；本次未做。
+- 单次 live read：prompt ~17k tokens（Observation JSON + prompt + 2 图）、out ~2–4k、~16s（retry 时最多 2 次）；**成本/延迟偏高** → Step3 不必每个 ts 都跑（可按候选/策略触发）；未来可做 **compact observation projection**（保留 source of truth 键/路径）或 prompt 压缩，作为 v2/优化，不改 v1 冻结契约；本次未做。
 - evidence / key_levels.source 是 LLM 输出的**待人工/Step4 核对引用**，未强制校验路径存在（避免过度重试）；Step4 必须用 Observation 精确值，不信任 LLM 数字。
 - 启发式/方向是否有用待 Step4 A/B；不把单样本当证据。
 - 7 个未知：`observation_read` 当前每 task 调一次、无并发/缓存跨 run；可后续批处理；不改 Step1/2。

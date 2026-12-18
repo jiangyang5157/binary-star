@@ -143,36 +143,38 @@ def validate_read_payload(obj: Any) -> dict:
         raise ValueError("confidence 必须是 0..1 的有限数值")
     if float(c) >= 1.0:
         raise ValueError("confidence 不能为 1.0（prompt: never use 1.0）")
-    _require_str(obj["scenario"], "scenario", max_len=200)
-    _require_str(obj["summary"], "summary", max_len=1500)
+    scen = _require_str(obj["scenario"], "scenario", max_len=400)
+    if len(scen.split()) > 42:
+        raise ValueError("scenario 最多 42 words")
+    _require_str(obj["summary"], "summary", max_len=3000)
     _require_str(obj["timeframe_alignment"], "timeframe_alignment", max_len=24)
     if obj["timeframe_alignment"] not in _ALIGN:
         raise ValueError(f"timeframe_alignment 非法: {obj['timeframe_alignment']!r}（{_ALIGN}）")
 
     kl = obj["key_levels"]
-    if not isinstance(kl, list) or len(kl) > 10:
-        raise ValueError("key_levels 必须是 list（<=10 项）")
+    if not isinstance(kl, list) or len(kl) > 21:
+        raise ValueError("key_levels 必须是 list（<=21 项）")
     for i, x in enumerate(kl):
         if not isinstance(x, dict) or set(x) != {"label", "price", "role", "source"}:
             raise ValueError(f"key_levels[{i}] 必须恰有 label/price/role/source")
-        _require_str(x["label"], f"key_levels[{i}].label", max_len=100)
-        _require_str(x["source"], f"key_levels[{i}].source", max_len=160)
+        _require_str(x["label"], f"key_levels[{i}].label", max_len=120)
+        _require_str(x["source"], f"key_levels[{i}].source", max_len=200)
         pr = x["price"]
         if isinstance(pr, bool) or not isinstance(pr, (int, float)) or not math.isfinite(float(pr)) or float(pr) <= 0:
             raise ValueError(f"key_levels[{i}].price 必须是正有限数")
         if x["role"] not in _ROLES:
             raise ValueError(f"key_levels[{i}].role 非法: {x['role']!r}")
 
-    _require_str_list(obj["risks"], "risks", max_n=10, max_len=300)
-    _require_str_list(obj["caveats"], "caveats", max_n=8, max_len=300)
+    _require_str_list(obj["risks"], "risks", max_n=10, max_len=400)
+    _require_str_list(obj["caveats"], "caveats", max_n=10, max_len=400)
     ev = obj["evidence"]
-    if not isinstance(ev, list) or not (1 <= len(ev) <= 12):
-        raise ValueError("evidence 必须是 1..12 项的 list")
+    if not isinstance(ev, list) or not (1 <= len(ev) <= 21):
+        raise ValueError("evidence 必须是 1..21 项的 list")
     for i, x in enumerate(ev):
         if not isinstance(x, dict) or set(x) != {"observation_path", "note"}:
             raise ValueError(f"evidence[{i}] 必须恰有 observation_path/note")
-        _require_str(x["observation_path"], f"evidence[{i}].observation_path", max_len=160)
-        _require_str(x["note"], f"evidence[{i}].note", max_len=300)
+        _require_str(x["observation_path"], f"evidence[{i}].observation_path", max_len=200)
+        _require_str(x["note"], f"evidence[{i}].note", max_len=400)
     return obj
 
 
@@ -247,8 +249,11 @@ def read_observation(symbol: str, ts: int, observation: dict, read_cfg: dict, sy
     last_err: Optional[str] = None
     parsed: Optional[dict] = None
     meta: Dict[str, Any] = {}
+    attempt_usages: List[Optional[dict]] = []
+    attempt_errors: List[str] = []
     for attempt in range(retries + 1):
         attempts += 1
+        usage = None
         try:
             client.begin_session(system_instruction=None, visual_parts=visual_parts, model=model)
             try:
@@ -266,10 +271,11 @@ def read_observation(symbol: str, ts: int, observation: dict, read_cfg: dict, sy
                     pass
             text = response.text if isinstance(response, AIResponse) else str(response)
             text = (text or "").strip()
+            usage = _usage_dict(response)
             meta = {
                 "raw_text": text or None,
                 "reasoning_content": (response.reasoning_content if isinstance(response, AIResponse) else None),
-                "usage": _usage_dict(response),
+                "usage": usage,
                 "finish_reason": (response.finish_reason if isinstance(response, AIResponse) else None),
                 "attempts": attempts,
                 "temperature": float(read_cfg["temperature"]),
@@ -285,11 +291,24 @@ def read_observation(symbol: str, ts: int, observation: dict, read_cfg: dict, sy
             break
         except Exception as exc:  # noqa: BLE001 - 重试/最终转 ObservationReadError
             last_err = f"{type(exc).__name__}: {exc}"
+            attempt_errors.append(f"attempt {attempts}: {last_err}")
             if attempt < retries:
                 continue
+        finally:
+            attempt_usages.append(usage)
     elapsed_ms = int((time.monotonic() - t0) * 1000)
     if parsed is None:
-        raise ObservationReadError(f"observation_read failed after {attempts} attempt(s): {last_err}")
+        raise ObservationReadError(f"observation_read failed after {attempts} attempt(s): {last_err}; errors={attempt_errors}")
+    # 费用可观测：保留最后一次 usage（旧语义）并额外记录各次/合计（含失败尝试，若有）
+    totals = {"in": 0, "out": 0, "total": 0}
+    for u in attempt_usages:
+        if u:
+            for k in totals:
+                totals[k] += int(u.get(k) or 0)
+    meta["attempts"] = attempts
+    meta["usage_attempts"] = attempt_usages
+    meta["usage_total"] = totals
+    meta["attempt_errors"] = attempt_errors
     meta["prompt_text"] = prompt
     meta["prompt_chars"] = len(prompt)
     meta["elapsed_ms"] = elapsed_ms
