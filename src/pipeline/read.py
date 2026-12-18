@@ -89,8 +89,12 @@ def rule_market_read(pack: FeaturePack, variant: str = "rule_momentum") -> Marke
 
 
 def _feature_context(pack: FeaturePack) -> Dict[str, Any]:
-    """喂给 LLM 的蒸馏特征（去掉图表用的冗余分布）。"""
-    return {
+    """喂给 LLM 的蒸馏特征（去掉图表用的冗余分布）。
+
+    v2 profile（`schema_version >= 2`）额外带 `v2` 富蒸馏块（flow/derived_series/VP zones/nearest S/R）；
+    legacy profile `pack.v2 is None` → 输出与旧完全一致（read prompt 输入不变）。
+    """
+    out: Dict[str, Any] = {
         "macro": {
             "structure": pack.macro.get("structure"),
             "indicators": pack.macro.get("indicators"),
@@ -102,6 +106,9 @@ def _feature_context(pack: FeaturePack) -> Dict[str, Any]:
         "regime_booleans": pack.regime,
         "derived": pack.derived,
     }
+    if pack.v2 is not None:
+        out["v2"] = pack.v2
+    return out
 
 
 def _fill(template: str, values: Dict[str, str]) -> str:

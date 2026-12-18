@@ -188,10 +188,13 @@ def strategy_hash(name: str, symbol: Optional[str] = None) -> str:
         except Exception:
             cfg = raw
     extra = []
-    # 策略 prompt（若策略目录有 prompt.md 或 config 指定 prompt）：进 strategy_hash；无 prompt 时保持旧公式
-    prompt_path = root / "config" / "strategies" / name / "prompt.md"
-    if prompt_path.is_file():
-        extra.append(prompt_path.read_text(encoding="utf-8"))
+    # 策略 prompt（config.prompt 指定 or 默认 prompt.md；相对策略目录）：进 strategy_hash；无 prompt 时保持旧公式
+    try:
+        _ptxt = load_strategy_prompt(name, symbol)
+    except Exception:
+        _ptxt = ""
+    if _ptxt:
+        extra.append(_ptxt)
     # 说明：strategy_hash 只覆盖「策略逻辑+策略参数+策略 prompt+profile」；
     # execution/exit 的 override 由 audit_params_hash/exit_policy_hash 捕获，避免改 exit 导致 decision key 变化。
     return _hash_text([code, cfg, *extra])
@@ -207,6 +210,32 @@ def system_version() -> str:
         root / (prof.get("prompt_path") or "config/prompts/market_read.md"),
         root / "src" / "strategies" / "base.py",
     ])
+
+
+def strategy_kind(name: str, symbol: Optional[str] = None) -> str:
+    """策略类型（strategy bundle 声明）：rule（默认）| classifier | llm；未知值报错。"""
+    kind = str(load_strategy_config(name, symbol).get("kind") or "rule").strip().lower()
+    if kind not in ("rule", "classifier", "llm"):
+        raise ValueError(f"策略 {name} 的 kind 非法: {kind!r}（允许 rule|classifier|llm）")
+    return kind
+
+
+def load_strategy_prompt(name: str, symbol: Optional[str] = None) -> str:
+    """读策略 bundle 的 prompt 文本（config `prompt:` 指定相对策略目录的路径；缺省 `prompt.md`；无 → ""）。
+
+    安全：只允许策略目录内的相对路径（禁止绝对路径 / .. 逃逸）。
+    """
+    cfg = load_strategy_config(name, symbol)
+    rel = str(cfg.get("prompt") or "prompt.md").strip()
+    sdir = (Path(resolve_project_root()) / "config" / "strategies" / name).resolve()
+    p = (sdir / rel).resolve()
+    try:
+        p.relative_to(sdir)
+    except ValueError:
+        raise ValueError(f"策略 {name} 的 prompt 路径必须位于策略目录内: {rel!r}")
+    if not p.is_file():
+        return ""
+    return p.read_text(encoding="utf-8")
 
 
 def load_strategy(name: str, symbol: Optional[str] = None) -> Strategy:
