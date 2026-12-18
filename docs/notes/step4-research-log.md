@@ -132,3 +132,12 @@
 - 当前最接近：BTC `ema_adx28_atr2p5` net **−0.211R / 12 笔**（long-only 6 笔 +0.966R）；`ema_adx22_atr2p0` val +0.24R（n14）；**无 net 正、样本足够的候选**。
 - **判断**：180d 上 ADX≥28 只剩 12 笔；再调就是过拟合。要在“至少一个 symbol 正收益”上拿到更可信结果，优先 **扩历史（archive 360d，0 LLM）→ Step2 重跑**，用同一套 audit；或在明确标注 exploratory 下测试 long-only/成本几何，但暂不当作正收益策略。
 - 0 LLM；移动止损不做；Step1/2 当前 root 未改。
+
+## 360d 扩展与候选（Round 5；0 LLM）
+
+- `data_360/`：archive 360d + REST；Step2 **BTC 17,373 / XAUT 12,161**（XAUT archive 只从 2026-03-26 起）；dev/val = 14,304/3,069（BTC）、9,092/3,069（XAUT）；1.9GB；data audit `step4-data-audit-360.md`（bad_json 0；字段全非空；taker/top 仅 1411 obs；早期 BTC cross peer missing 5212）。
+- 360d EMA round4：**`ema_adx28_atr2p5_age2`** = BTC 21 closed / 42.9% / **net +1.006** / gross +5.701 / fee 4.695 / PF 1.07 / worst −1.50 / maxDD −5.21；XAUT 10 closed / 50% / **net +0.679** / gross +4.593 / fee 3.915 / PF 1.10 / maxDD −4.08；funnel fill 100%；audit integrity ✅（`step4-audit360-ema-age2.md`）。
+- 脆弱：BTC dev +1.388 (n18) / **val −0.382 (n3)**；XAUT dev +0.572 (n6) / val +0.107 (n4)；BTC long +5.538 vs short −4.532；trend_up +5.538 vs trend_down −4.532；ADX25–30 +5.256 vs 30+ −4.250。
+- 邻域（`step4-research360-ema-robust.md`）：age1 BTC −5.19/XAUT +3.10；age3 BTC +1.33/XAUT −0.72；ADX27 BTC +1.51/XAUT −3.39；ADX29 双负；ATR2.25 BTC −8.43/XAUT +1.55；ATR2.75 BTC +1.45/XAUT −3.50。**BTC 正有邻域一致性；双 symbol 仅在所选格附近，XAUT knife-edge**。
+- 其他 360d：`ema_adx28_atr2p5` BTC +0.610 / XAUT −6.270；vp round2 best BTC −18.33 / XAUT −42.24；squeeze base BTC −109.2 / XAUT −4.15。**唯一双 symbol net 正候选 = ema_adx28_atr2p5_age2；仍 thin/fragile，不称为稳健正收益。**
+- 报告：`step4-strategy-research-report.md`。
