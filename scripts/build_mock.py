@@ -1,3 +1,4 @@
+# LEGACY（P3c）：生成旧多策略 mock 数据根，供旧 artifacts 兼容/旧 patch/dashboard 测试；单策略新路径不依赖。
 """生成 ``mock/`` 数据根样例（真实 key 公式 + 真实模拟；价格/数值为示意）。
 
 用法::

@@ -237,3 +237,13 @@ symbols:
   3. **单策略 baseline 用 1/4 抽样（329 ts）**：全量预计 ~6 分钟；1/4 足以判断方向与费用结构；**已跑**（0 LLM）。结果：vp_trend 49 单/28 closed、net −3.19R（gross +7.39 / fee +10.58）、test +4.79（9 笔）、门禁 FAIL；vp_range 1 单 −1.26R；单策略不产生 edge；费用仍是主要漏损（fee/closed ≈0.38R）。
 - 实现：`effective_exit_values` 移入 `symbol_config.py`；删除 `src/pipeline/symbol_exit_patch.py`、`src/pipeline/symbol_strategy_patch.py`；`test_patch_evolution` import 更新；`scripts/single_strategy_baseline.py --every 4` 输出 `exp-single-strategy-baseline.md`。
 - 验证：全量测试见提交；主根未动；本轮 0 LLM；v2 A/B 仍是最新 LLM 结果（方向低于 base）。**下一步**：可选全量 baseline（--every 1）；P3c 旧 mock/arbitrate 清理；`DECISION_VERSION` 决策；非方向/ablation LLM 实验需新假设与预算。
+
+### P3c 已落地（2026-12-18；单策略路径与 arbitrate/others 解耦；旧多策略代码冻结只读；DECISION_VERSION 不变）
+- **分析/推荐（本轮决策）**：
+  1. **单策略路径显式绕过跨策略仲裁**：`patch_selection` 识别单策略 decision（`strategy`/`mode=single` 或 actions≤1）→ `others=[]`、候选评估直接 `chosen_a = action`，不调用 `arbitrate`；旧多策略 decision（无 `strategy` 字段且 actions>1）仍走 legacy `others→arbitrate`（旧 artifacts 只读兼容/旧 patch 测试）。**已实现**（新路径不再依赖仲裁代码）。
+  2. **旧多策略 mock/`arbitrate`/`others` 不删除，冻结为 legacy**：`scripts/build_mock.py` 仍被 dashboard/patch 旧测试使用；旧多策略 artifacts 需要只读评估；删它们要重写大量夹具且不改变新路径。推荐保留并标 LEGACY；若以后彻底弃用旧 artifacts，再整批删除。**已采用**（模块 docstring 标 LEGACY）。
+  3. **`DECISION_VERSION` 保持不变（不 bump）**：单策略 compat shape（`strategies` 单 entry + `strategy`/`mode` + 单 `actions`）已被旧 audit/query/dashboard 读取；bump 会要求迁移旧 artifacts/旧 dashboard，收益低。推荐：**不 bump**；未来只有删除旧多策略字段/旧 artifacts 时才升版本。**已决定**。
+  4. **P3 收尾结论**：单策略架构改造（P0–P3c）在活跃路径上完成；旧多策略代码冻结只读；平台可进入冻结/维护，或仅在有新假设时做非方向研究。
+- 实现：`src/stages/patch.py` 单策略 guard（`single` 标记、不构造 others/不 arbitrate）；`src/pipeline/arbitrate.py`、`scripts/build_mock.py` 标 LEGACY；无功能变更到旧多策略路径。
+- 验证：全量测试见提交（371 passed）；0 LLM；主根未动；1/4 baseline 结果不变（vp_trend 49 单/28 closed −3.19R；vp_range 1 单 −1.26R）。
+- **后续建议**：**冻结平台 / 不做方向 LLM**；若继续研究，只做有新假设的非方向（rv24/LS/OI → 波动/风险/regime）或 prompt 块级 ablation，并控制预算；若满 6–8 周无新证据则正式归档方向 LLM 路线。

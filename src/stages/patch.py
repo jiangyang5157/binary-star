@@ -411,8 +411,11 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
             skipped_window += 1
             continue
         fwd = to_candles(load_klines(symbol, micro_iv, cfg, start_ms=ts + micro_ms))
-        others = [a for a in (d.get("actions") or []) if a.get("strategy_id") != strategy_name]
-        ctxs[ts] = {"ctx": ctx, "forward": fwd, "others": others, "decision": d}
+        # P3c：单策略 decision（有 strategy/mode=single 或仅 1 个 action）不构造 others/不参与跨策略仲裁；
+        # 旧多策略 artifacts（只读兼容）仍走 legacy others + arbitrate。
+        is_single = bool(d.get("strategy") or d.get("mode") == "single") or len(d.get("actions") or []) <= 1
+        others = [] if is_single else [a for a in (d.get("actions") or []) if a.get("strategy_id") != strategy_name]
+        ctxs[ts] = {"ctx": ctx, "forward": fwd, "others": others, "decision": d, "single": is_single}
         usable.append(d)
     if not usable:
         raise ValueError(
@@ -451,15 +454,19 @@ def patch_selection(symbol: str, cfg: Optional[dict] = None, strategy_name: str 
                 symbol=symbol, raw=item["ctx"]["raw"], features=item["ctx"]["pack"],
                 read=item["ctx"]["read"]))
             action.strategy_version = strategy.version
-            other_actions = [
-                Action(strategy_id=a["strategy_id"], direction=a.get("direction"),
-                       order=(_order_from_dict(a["order"]) if a.get("order") else None),
-                       reference_price=a.get("reference_price"),
-                       strategy_version=a.get("strategy_version", ""),
-                       meta={"reason": a.get("reason", "")})
-                for a in item["others"]
-            ]
-            chosen_a = arbitrate([action] + other_actions)
+            if item.get("single"):
+                # P3c：单策略路径不做跨策略仲裁（arbitrate/others 仅 legacy 多策略 artifacts 使用）
+                chosen_a = action if action.order is not None else None
+            else:
+                other_actions = [
+                    Action(strategy_id=a["strategy_id"], direction=a.get("direction"),
+                           order=(_order_from_dict(a["order"]) if a.get("order") else None),
+                           reference_price=a.get("reference_price"),
+                           strategy_version=a.get("strategy_version", ""),
+                           meta={"reason": a.get("reason", "")})
+                    for a in item["others"]
+                ]
+                chosen_a = arbitrate([action] + other_actions)
             if chosen_a is None or chosen_a.order is None:
                 results.append({"ts": ts, "order": None, "result": None})
                 continue
