@@ -10,10 +10,19 @@ data:
   profile: "15m_1h"               # 当前 Timeframe Profile（config/timeframes/<id>/；所有 profile 显式；15m_1h=当前 15m/1h、键/hash 不变）。
                                   # 周期/窗口/决策间隔/pending/派生 lookback 都由 profile 提供；换 profile 需独立数据根（manifest 校验）。
   derive:                         # 衍生数据采集策略（全局；与交易周期无关）
-    liquidations: true
+    # API 限制（均已按“有则存、无则注释/缺失”处理，不影响键与架构）：
+    # - klines: 单次 1000 根，client 自动分页；只存已收盘 bar。
+    # - OI / LS / taker LS / top LS 账户比: Binance 只保留 ~30 天 → store/history.py 用 29.4d 上限；
+    #   更早历史只能走 Binance Vision 归档（scripts/backfill_archive.py），不能靠 REST 回补。
+    # - funding_rate: 单次 ≤1000，节奏随 symbol（BTC 8h / XAUT 4h）；无分页，保留期内足够。
+    # - liquidations: Binance 无公开全市场清算接口（forceOrders 仅自己账户；allForceOrders 已废弃），
+    #   所以固定 false、按缺失处理；feature v2 标 available=false；不再尝试抓取。
+    liquidations: false            # API 无数据（见上）；保留 key 便于将来接 estimator/第三方
     open_interest: true
-    long_short_ratio: true
-    long_short_ratio_period: "1h" # 全局数据粒度（小时行）；profile.derived_lookbacks 按时长换算行数，假设此行粒度
+    long_short_ratio: true        # 全市场账户多空比
+    taker_long_short_ratio: true   # 主动买卖量比（flow）
+    top_long_short_accounts: true  # 大户账户多空比
+    long_short_ratio_period: "1h" # 三类比例共用粒度（当前 1h，与 profile.derived_lookbacks 小时换算一致）
     funding_rate: true
 
 network:                          # Binance HTTP 传输（超时 / 重试）

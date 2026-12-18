@@ -1,6 +1,6 @@
 # 平台冻结记录（2026-12-18）
 
-**状态：FROZEN。** 无 pending action；单策略架构、A′ 配置/overrides、LLM raw trace、prompt 归属与清理均已落地。生产数据根 `backtest/` 未动；默认 profile 仍 legacy `15m_1h`；v2 profiles 仅研究 shadow；实盘未开启；无自动任务/定时任务在跑。
+**状态：FROZEN（Step 1 Data v1 已收口）。** 无 pending action；单策略架构、A′ 配置/overrides、LLM raw trace、prompt 归属与清理均已落地。生产数据根 `backtest/` 未动；默认 profile 仍 legacy `15m_1h`；v2 profiles 仅研究 shadow；实盘未开启；无自动任务/定时任务在跑。
 
 ## 冻结时的架构阶段
 
@@ -9,7 +9,7 @@
 - **冻结只读的 legacy**：`src/pipeline/arbitrate.py`（旧多策略仲裁）、`scripts/build_mock.py`（旧多策略 mock）、`build_decision/run_one/run_many` 的 list API、旧多策略 artifacts；旧 patcher 模块已删除（`effective_exit_values` 归入 `symbol_config.py`）。
 - **LLM 可观测性（raw trace）**：read artifact 增 `llm{raw_text,reasoning_content,usage,finish_reason,attempts,prompt_text,temperature,response_format}` + `read.fallback/fallback_reason`；不改 `read_key/READ_VERSION`；空/解析失败/API 异常重试 1 次；fallback 不缓存；旧 reads 兼容（旧 2834 reads 无 raw，不回填；旧 fallback 访问时重试）。图片仅 `visual_hash`+`prompt_text` 文本，未存 PNG。
 - **Prompt 归属**：全局 `config/prompts/` 仅 `market_read.md`（read 合同，冻结不动）、`evolution_advice.md`（进化建议，已优化）；策略 prompt 在 `config/strategies/<name>/prompt.md`（`config.prompt` 可指向策略目录内文件；进 `strategy_hash`；`strategy_kind` rule|classifier|llm 已支持但未接决策流）；实验 prompt 在 `labs/prompts/`；per-symbol 仅预注册 variant，不做 free-text。
-- **验证状态**：全量 **371 tests pass**；`scripts/config_validate.py` 0 err/0 warn；1/4 单策略 baseline（0 LLM，329 ts）与 v2 read A/B（20 次调用）已归档。
+- **验证状态**：全量 **377 tests pass**；`scripts/config_validate.py` 0 err/0 warn；`profile validate` 四 profile OK；raw QA `ok=true`（manifest）；1/4 单策略 baseline（0 LLM，329 ts）与 v2 read A/B（20 次调用）已归档。
 
 ## 冻结前的证据结论（决定不再投入方向 LLM）
 
@@ -33,6 +33,15 @@
 - 旧多策略残留文案/逻辑：`evolution.py` 的 prompt/协议去掉无条件仲裁源码与“其它策略参与仲裁”表述（仅在 legacy `other_versions` 时附仲裁源码）；`decision.py` 单策略直接 action，不再调用 `arbitrate`；`arbitrate.py`/`build_mock.py` 标 LEGACY 冻结保留。
 - 无行为变更项与有行为变更项已区分；未删除旧 artifacts/legacy 读取 fallback（只读兼容）；未动 `config/prompts/market_read.md`。
 - override `meta` 清理：删除 `config/strategies/vp_trend/overrides/XAUTUSDT.yaml` 的迁移 note；约定 meta 仅放真实结构化信息（rationale/owner），空 meta 不落盘，迁移/历史写 git；`override_patch` 不再生成空 `meta: {}`。
+
+## Step 1 Data v1 收口（2026-12-18）
+
+- 契约/QA/切换：`docs/notes/data-v1.md`、`docs/notes/data-v1-manifest.json`、`config/timeframes/README.md`；`scripts/freeze_raw_data.py` / `src/pipeline/data_qa.py`（只读 QA + sha256）。
+- API 数据与限制：klines/OI/LS/funding 保留并补 taker LS、top LS 账户比（新根）；liquidations 固定 `false`+注释（无公开接口，按缺失）；API 限制写入 `system.yaml`/`history.py`/client。
+- 周期切换：`profile status`、`profile use --print-env`、env 覆盖警告、research/shadow 标记、`default_data_root`、`history --profile/--data-root` + 约定根。
+- symbol 切换：`history` 多 symbol + `instruments.yaml` 注册校验；短名/全名解析。
+- 存储：保持 `<root>/<SYMBOL>/history/<iv>.jsonl` + `derived/<kind>.jsonl`（append-only、first-write-wins、只收已收盘）；新增比例类不进 legacy 窗口/hash（旧 key 不变）。
+- 自评 Step 1：**9/10**；10/10 残留：raw 归档包（仓库外持久化）、旧根新增比例类不可回补、所有 stage 的单命令 `--profile/--data-root`、前向采集/长历史自动联动。
 
 ## 未决 / 可选（非 pending）
 

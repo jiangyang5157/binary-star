@@ -48,6 +48,16 @@ class FakeBinance:
         return [RatioData(long_short_ratio=1.1 + i * 0.01, timestamp=t)
                 for i, t in enumerate(range((a // MACRO_MS) * MACRO_MS, b + 1, MACRO_MS))]
 
+    def fetch_taker_long_short_ratio(self, symbol, period, limit=1000, **kwargs):
+        a, b = int(kwargs["startTime"]), int(kwargs["endTime"])
+        return [RatioData(long_short_ratio=1.2 + i * 0.01, timestamp=t)
+                for i, t in enumerate(range((a // MACRO_MS) * MACRO_MS, b + 1, MACRO_MS))]
+
+    def fetch_top_long_short_accounts(self, symbol, period, limit=1000, **kwargs):
+        a, b = int(kwargs["startTime"]), int(kwargs["endTime"])
+        return [RatioData(long_short_ratio=1.3 + i * 0.01, timestamp=t)
+                for i, t in enumerate(range((a // MACRO_MS) * MACRO_MS, b + 1, MACRO_MS))]
+
     def fetch_funding_rate(self, symbol, limit=1000, **kwargs):
         a, b = int(kwargs["startTime"]), int(kwargs["endTime"])
         return [FundingRateData(funding_rate=0.0001, timestamp=t)
@@ -109,6 +119,10 @@ def test_ensure_history_fetches_only_missing_and_derived(tmp_path):
     assert history.load_derived(SYMBOL, "open_interest", cfg)
     assert history.load_derived(SYMBOL, "long_short_ratio", cfg)
     assert history.load_derived(SYMBOL, "funding_rate", cfg)
+    # 增值比例类（taker/top LS）同批抓取；liquidations API 无数据 → 缺失不算错
+    assert history.load_derived(SYMBOL, "taker_long_short_ratio", cfg)
+    assert history.load_derived(SYMBOL, "top_long_short_accounts", cfg)
+    assert history.load_derived(SYMBOL, "liquidations", cfg) == []
     # 再跑一次：没有缺的 → 0 次拉取
     client2 = FakeBinance()
     st2 = history.ensure_history(SYMBOL, cfg, start_ms=START, end_ms=end, client=client2, log=False)

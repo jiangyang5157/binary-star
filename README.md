@@ -64,6 +64,7 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - [`docs/validation-plan.md`](docs/validation-plan.md) — **验证/校准计划（待开工）**: cost/audit calibration, walk-forward & loss attribution (读错方向 vs 止损被扫), feature/rule baseline, read stability, dry-run → tiny live gates
 - [`docs/evolution-v2-proposal.md`](docs/evolution-v2-proposal.md) — **进化 v2 提案（待拍板）**: 基于 P0-1/2/3 + P1-0 预研：成本/单仓位/多折口径、门禁、exit/风险宽度搜索、read 取舍、kill gate
 - [`docs/notes/long-term-memory.md`](docs/notes/long-term-memory.md) — **长期记忆/决策台账（先读）**: 当前暂停状态、完整证据链、已建资产、重启条件与可选方向、资产位置/重建命令
+- [`docs/notes/data-v1.md`](docs/notes/data-v1.md) — **Step 1 Market Raw Data v1（冻结契约）**: 来源/字段/API 限制、存储、QA+sha256 manifest、profile/数据根/symbol 切换 runbook；自评 9/10
 - [`docs/notes/exp-single-strategy-baseline.md`](docs/notes/exp-single-strategy-baseline.md) — **单策略 shadow baseline（0 LLM，1/4 样本 329 ts）**: vp_trend 49 单/28 closed −3.19R（gross +7.39/fee +10.58）、vp_range 1 单 −1.26R；单策略本身不产生 edge；费用仍是漏损
 - [`docs/notes/exp-v2-read-ab.md`](docs/notes/exp-v2-read-ab.md) — **v2 read 小型配对 A/B（N=20）**: 成功/0 fallback/trace 完整，但方向准确率仍远低于 base；v2 富输入未带来方向提升；token 成本高 → 不支持为方向扩 LLM 投入
 - [`docs/notes/design-strategy-prompt-v2-read.md`](docs/notes/design-strategy-prompt-v2-read.md) — **策略 prompt/kind + v2 observation 接 read**: 策略 bundle prompt/kind；v2 digest 仅 v2 profile 进 read 上下文；1 次真实 v2 read smoke trace 验证（input ~9.6k tokens；建议先裁剪 v2 prompt 再做 A/B）

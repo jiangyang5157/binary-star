@@ -18,10 +18,13 @@ from src.store.paths import klines_path, derived_path
 from src.utils.datetime_utils import get_interval_seconds
 from src.utils.run_log import log_event
 
-DERIVED_KINDS = ("open_interest", "long_short_ratio", "funding_rate", "liquidations")
-_DERIVED_LOOKBACK_MS = int(29.4 * 86_400_000)   # OI/LS 交易所保留 ~30 天；30 天整会被 API 拒 → 29.4 天余量
-
-# feature 的 derived 摘要需要出现的三类（liquidations 只取 count，可缺）
+# 已采集的 derived：核心 3 类（feature/窗口用）+ 2 类比例（flow/情绪，step2 可用）+ liquidations（API 无公开数据，按缺失）
+DERIVED_KINDS = ("open_interest", "long_short_ratio", "funding_rate",
+                 "taker_long_short_ratio", "top_long_short_accounts", "liquidations")
+# 交易所 REST 保留窗口：OI 与三类 LS 比例约 30 天；恰好 30 天会被拒（-1130）→ 29.4 天余量。
+# 更早历史不走 REST，走 Binance Vision 归档（scripts/backfill_archive.py）；liquidations 无公开源。
+_DERIVED_LOOKBACK_MS = int(29.4 * 86_400_000)
+# 这些是 feature/窗口的必需项（liquidations 只取 count 可缺；taker/top LS 为增值扩展，不参与 legacy 窗口/hash）
 REQUIRED_DERIVED = ("open_interest", "long_short_ratio", "funding_rate")
 CANDLE_FIELDS = {f.name for f in dc_fields(Candle)}
 
@@ -132,6 +135,13 @@ def _derived_records(client: Any, symbol: str, cfg: dict, start_ms: int, end_ms:
     if derive.get("long_short_ratio"):
         _try("long_short_ratio", client.fetch_long_short_ratio, symbol, period, 1000,
              startTime=start_ms, endTime=end_ms)
+    # 增值比例类（与 OI/LS 同为 ~30d 保留；best-effort；legacy 窗口/hash 不使用，step2 可选消费）
+    if derive.get("taker_long_short_ratio"):
+        _try("taker_long_short_ratio", client.fetch_taker_long_short_ratio, symbol, period, 1000,
+             startTime=start_ms, endTime=end_ms)
+    if derive.get("top_long_short_accounts"):
+        _try("top_long_short_accounts", client.fetch_top_long_short_accounts, symbol, period, 1000,
+             startTime=start_ms, endTime=end_ms)
     if derive.get("funding_rate"):
         _try("funding_rate", client.fetch_funding_rate, symbol, limit=1000,
              startTime=start_ms, endTime=end_ms)
@@ -141,6 +151,8 @@ def _derived_records(client: Any, symbol: str, cfg: dict, start_ms: int, end_ms:
     rows: Dict[str, List[dict]] = {
         "open_interest": [{"ts": int(d.timestamp), "open_interest": float(d.open_interest)} for d in out["open_interest"]],
         "long_short_ratio": [{"ts": int(d.timestamp), "long_short_ratio": float(d.long_short_ratio)} for d in out["long_short_ratio"]],
+        "taker_long_short_ratio": [{"ts": int(d.timestamp), "long_short_ratio": float(d.long_short_ratio)} for d in out["taker_long_short_ratio"]],
+        "top_long_short_accounts": [{"ts": int(d.timestamp), "long_short_ratio": float(d.long_short_ratio)} for d in out["top_long_short_accounts"]],
         "funding_rate": [{"ts": int(d.timestamp), "funding_rate": float(d.funding_rate)} for d in out["funding_rate"]],
         "liquidations": [{"ts": int(d.timestamp), "price": float(d.price), "qty": float(d.qty), "side": d.side} for d in out["liquidations"]],
     }
@@ -197,7 +209,7 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
             for a, b in _missing_ranges(existing_ts, lo, last_closed, iv):
                 plan.append((interval, a, b))
     derive = (cfg.get("data") or {}).get("derive") or {}
-    want_derived = any(derive.get(k) for k in ("open_interest", "long_short_ratio", "funding_rate", "liquidations"))
+    want_derived = any(derive.get(k) for k in DERIVED_KINDS)
     # derived 覆盖目标：max(start, wall_now-29.4d) .. end_ms。OI/多空比交易所只保留约 30 天，且 startTime
     # 恰好 30 天前会被拒（400 -1130）；实测 29.5 天可用 → 取 29.4 天留余量（相对**真实当前时间** wall_now，
     # 不能用 end_ms：run 对历史 ts 逐点 ensure 时 end_ms=ts，若拿 ts 当"现在"会算出早于 30 天的 startTime →
@@ -206,7 +218,8 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
     wall_now = int(time.time() * 1000)
     d_start = max(int(start_ms) if start_ms is not None else now_ms - _DERIVED_LOOKBACK_MS,
                   wall_now - _DERIVED_LOOKBACK_MS)
-    _have_d = {k: load_derived(symbol, k, cfg) for k in ("open_interest", "long_short_ratio", "funding_rate")}
+    # 覆盖判定只看核心 3 类（新增比例类随同一批次机会性抓取，不单独触发重复请求；liquidations 无源）
+    _have_d = {k: load_derived(symbol, k, cfg) for k in REQUIRED_DERIVED}
     _d_first = min((int(rows[0]["ts"]) for rows in _have_d.values() if rows), default=None)
     _d_last = max((int(rows[-1]["ts"]) for rows in _have_d.values() if rows), default=None)
     _can_fetch_d = d_start < now_ms          # 目标窗口整体早于 30 天可回溯范围 → 不请求（无法补）

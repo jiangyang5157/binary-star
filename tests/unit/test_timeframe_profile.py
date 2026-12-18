@@ -194,3 +194,56 @@ def test_rule_read_mode_and_manifest_scheme(monkeypatch, tmp_path):
     m["profile_hash"] = "stale0000000"; mp.write_text(_json.dumps(m), encoding="utf-8")
     m2 = manifest.verify_manifest("BTCUSDT", cfg)
     assert m2["profile_hash"] == P.active_profile(cfg)["profile_hash"]
+
+
+def test_profile_switch_helpers_research_and_print_env(monkeypatch, capsys):
+    """周期切换元数据：约定根/研究标记/写回能力/--print-env（不写 system.yaml）。"""
+    assert P.default_data_root("15m_1h") == "backtest"
+    assert P.default_data_root("1h_4h") == "backtest_1h_4h"
+    assert P.default_data_root("15m_1h_v2") == "/tmp/bs_15m_1h_v2"
+    legacy = P.active_profile(profile_id="15m_1h")
+    assert legacy["writeback"] is True and legacy["research"] is False
+    v2 = P.active_profile(profile_id="15m_1h_v2")
+    assert v2["research"] is True and v2["writeback"] is False and v2["shadow_root"] == "/tmp/bs_15m_1h_v2"
+    sys_bf = (P._root() / "config" / "system.yaml").read_text(encoding="utf-8")
+    rc = P._cli(["use", "1h_4h", "--print-env"])
+    out = capsys.readouterr().out
+    assert rc == 0 and "export BINARY_STAR_PROFILE=1h_4h" in out and "BINARY_STAR_DATA_ROOT=backtest_1h_4h" in out
+    assert (P._root() / "config" / "system.yaml").read_text(encoding="utf-8") == sys_bf   # 不写配置
+
+
+def test_profile_status_readonly(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
+    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(tmp_path))
+    rc = P._cli(["status"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "profile=1h_4h" in out and "source=env BINARY_STAR_PROFILE" in out
+    assert "writeback=False" in out and "research=False" in out
+    assert "数据根无已注册 symbol history" in out   # 空根：只提示，不失败
+
+
+def test_history_cli_env_and_registry(monkeypatch):
+    from src.pipeline.data import load_system_config
+    from src.stages import history as hist_cli
+    from src.stages import common
+    from src.pipeline.symbol_config import all_symbols
+
+    import os
+    saved = {k: os.environ.get(k) for k in ("BINARY_STAR_PROFILE", "BINARY_STAR_DATA_ROOT")}
+    os.environ.pop("BINARY_STAR_PROFILE", None); os.environ.pop("BINARY_STAR_DATA_ROOT", None)
+    try:
+        hist_cli._apply_cli_env("1h_4h", None)
+        assert os.environ["BINARY_STAR_PROFILE"] == "1h_4h"
+        assert os.environ["BINARY_STAR_DATA_ROOT"] == "backtest_1h_4h"
+        hist_cli._apply_cli_env(None, "/tmp/custom_root")
+        assert os.environ["BINARY_STAR_DATA_ROOT"] == "/tmp/custom_root"
+        cfg = load_system_config()
+        known = sorted(all_symbols())
+        assert hist_cli._resolve_registered("BTC", cfg, known) == "BTCUSDT"
+        with pytest.raises(ValueError, match="未知 symbol"):
+            hist_cli._resolve_registered("FOO", cfg, known)
+    finally:
+        for k, v in saved.items():
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v

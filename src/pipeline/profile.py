@@ -186,6 +186,10 @@ def _build_profile(cfg: dict, pid: str) -> dict:
         "distill": distill, "distill_raw": distill_raw,
         "distill_path": str(PROFILE_DIR / pid / "distill.yaml"),
         "prompt_path": prompt_rel, "profile_hash": phash, "scheme_hash": schash,
+        # 切换/展示元数据（不进 profile_hash / scheme_hash / key）
+        "research": bool(prof.get("research") or False),
+        "shadow_root": str(prof.get("shadow_root") or ""),
+        "writeback": key_era == "legacy",   # 仅 legacy 15m_1h 允许 apply/evolution 写回
     }
 
 
@@ -262,10 +266,24 @@ def _profile_dir(pid: str) -> Path:
     return _root() / PROFILE_DIR / pid
 
 
+def default_data_root(pid: str) -> str:
+    """周期切换的约定数据根：legacy→backtest；research→shadow_root；其它→backtest_<id>。"""
+    raw = _read_yaml(_profile_dir(pid) / "profile.yaml")
+    if str(raw.get("key_era") or "") == "legacy" or pid == DEFAULT_PROFILE:
+        return "backtest"
+    if raw.get("research") and raw.get("shadow_root"):
+        return str(raw["shadow_root"])
+    return f"backtest_{pid}"
+
+
 def _data_root_hint(pid: str) -> str:
-    if pid == DEFAULT_PROFILE:
-        return "backtest（现有主根）"
-    return f"backtest_{pid}（新建；BINARY_STAR_DATA_ROOT=backtest_{pid}）"
+    r = default_data_root(pid)
+    raw = _read_yaml(_profile_dir(pid) / "profile.yaml")
+    if pid == DEFAULT_PROFILE or str(raw.get("key_era") or "") == "legacy":
+        return f"{r}（现有主根）"
+    if raw.get("research"):
+        return f"{r}（research shadow；非生产，ephemeral）"
+    return f"{r}（新建；BINARY_STAR_DATA_ROOT={r}）"
 
 
 def _cli(argv=None) -> int:
@@ -279,6 +297,8 @@ def _cli(argv=None) -> int:
     p_use = sub.add_parser("use", help="切换 system.yaml 的 data.profile")
     p_use.add_argument("id", help="目标 profile")
     p_use.add_argument("--dry-run", action="store_true")
+    p_use.add_argument("--print-env", action="store_true", help="只打印 export 行（BINARY_STAR_PROFILE/DATA_ROOT），不改 system.yaml")
+    sub.add_parser("status", help="当前 profile / 数据根 / manifest / 覆盖 / 写回能力（只读）")
     p_init = sub.add_parser("init", help="从现有 profile 复制脚手架（新周期从此开始）")
     p_init.add_argument("new_id", help="新 profile id，如 4h_1d")
     p_init.add_argument("--from", dest="base_id", default=None, help="复制来源（默认当前 profile）")
@@ -298,7 +318,8 @@ def _cli(argv=None) -> int:
         p = active_profile(profile_id=pid)
         keys_show = {k: p[k] for k in ("id", "key_era", "key_profile", "micro", "macro", "decision_interval_minutes", "grid_step",
                                        "windows", "window_hours", "pending_timeout_minutes", "derived_lookbacks",
-                                       "read_mode", "strategy_overrides", "profile_hash", "scheme_hash", "distill_path", "prompt_path")}
+                                       "read_mode", "strategy_overrides", "profile_hash", "scheme_hash", "distill_path", "prompt_path",
+                                       "research", "shadow_root", "writeback")}
         print(yaml.safe_dump(keys_show, sort_keys=False, allow_unicode=True))
         print(f"数据根: {_data_root_hint(pid)}")
         print(f"归档: raw 需覆盖 target_start − {max(p['window_hours'].values())/24:.1f}d warmup；backfill 命令: "
@@ -320,10 +341,21 @@ def _cli(argv=None) -> int:
             print(f"profile {args.id!r} 不存在；可用: {list_profiles()}")
             return 1
         try:
-            active_profile(profile_id=args.id)
+            prof = active_profile(profile_id=args.id)
         except Exception as e:  # noqa: BLE001
             print(f"profile 无效: {e}")
             return 1
+        root_hint = default_data_root(args.id)
+        env_lines = f"export BINARY_STAR_PROFILE={args.id}\nexport BINARY_STAR_DATA_ROOT={root_hint}"
+        if args.print_env:
+            print(env_lines)
+            return 0
+        if os.environ.get("BINARY_STAR_PROFILE"):
+            print(f"注意: 当前 shell 已设置 BINARY_STAR_PROFILE={os.environ['BINARY_STAR_PROFILE']!r}，"
+                  f"env 会覆盖 system.yaml；要真正切到 {args.id!r}，请用下面 export 或 unset：")
+            print(env_lines)
+        if prof.get("research"):
+            print(f"注意: {args.id!r} 是 research shadow profile（非生产；数据根通常为 {root_hint}）。")
         sp = _root() / "config" / "system.yaml"
         text = sp.read_text(encoding="utf-8")
         if re.search(r"^\s*profile:\s*.*$", text, flags=re.M):
@@ -335,8 +367,55 @@ def _cli(argv=None) -> int:
             return 0
         sp.write_text(text2, encoding="utf-8")
         print(f"已切换 system.yaml data.profile → {args.id}；数据根: {_data_root_hint(args.id)}")
+        print("当前 shell 生效：\n" + env_lines)
         if args.id != DEFAULT_PROFILE:
-            print("提示: 换 profile 需独立数据根（manifest 会拒绝混用）；先 archive/feature 或用已有 shadow。")
+            print("提示: 换 profile 需独立数据根（manifest 会拒绝混用）；先 archive/backfill 或用已有 shadow；"
+                  "可用 `python3 -m src.pipeline.profile status` 检查。")
+        return 0
+    if args.cmd == "status":
+        raw_sys = _load_raw_system()
+        env_pid = os.environ.get("BINARY_STAR_PROFILE")
+        src = ("env BINARY_STAR_PROFILE" if env_pid
+               else ("system.yaml data.profile" if (raw_sys.get("data") or {}).get("profile") else "default"))
+        try:
+            prof = active_profile()
+        except Exception as e:  # noqa: BLE001
+            print(f"ERROR profile: {e}"); return 1
+        from src.pipeline.data import load_system_config
+        from src.store.paths import data_root_for
+        cfg = load_system_config()
+        root = Path(data_root_for(cfg))
+        try:
+            root_disp = str(root.relative_to(_root()))
+        except ValueError:
+            root_disp = str(root)
+        print(f"profile={prof['id']} source={src} key_era={prof['key_era']} "
+              f"micro/macro={prof['micro']}/{prof['macro']} decision={prof['decision_interval_minutes']:.0f}m "
+              f"read={prof['read_mode']} research={prof['research']} writeback={prof['writeback']}")
+        print(f"root={root_disp} (env BINARY_STAR_DATA_ROOT={os.environ.get('BINARY_STAR_DATA_ROOT') or '-'})")
+        print(f"hint: {_data_root_hint(prof['id'])}")
+        if prof.get("shadow_root"):
+            print(f"shadow_root={prof['shadow_root']}")
+        try:
+            from src.pipeline import data_qa
+            from src.pipeline.symbol_config import all_symbols
+            known = sorted(all_symbols())
+            present = [s for s in known if (root / s / "history").is_dir()] if root.is_dir() else []
+            if not present:
+                print(f"data: 数据根无已注册 symbol history（已知: {known}）；"
+                      f"需先 `python3 -m src.stages.history <SYMBOL> --profile {prof['id']} --data-root {root_disp}` "
+                      f"或 backfill_archive。")
+            for sym in present:
+                d = data_qa.summarize_symbol(sym, root, cfg, with_hash=False)
+                kl = ", ".join(f"{k['interval']}:{k.get('rows', 0)}" for k in d["klines"])
+                dv = ", ".join(f"{k}:{v.get('rows', 0)}" for k, v in d["derived"].items())
+                print(f"data {sym}: ok={d['ok']} klines[{kl}] derived[{dv}]")
+                for i in d["issues"]:
+                    print(f"  ISSUE: {i}")
+                for n in d["notes"]:
+                    print(f"  note: {n}")
+        except Exception as e:  # noqa: BLE001
+            print(f"data: 检查失败: {e}")
         return 0
     if args.cmd == "init":
         nid = args.new_id
@@ -351,6 +430,7 @@ def _cli(argv=None) -> int:
         pf = dst / "profile.yaml"; prof = _read_yaml(pf)
         prof["id"] = nid
         prof["key_era"] = "profile"          # 新 profile 一律新 key 时代
+        prof.pop("research", None); prof.pop("shadow_root", None)   # 新 profile 默认生产候选，不带研究 shadow 标记
         pf.write_text(yaml.safe_dump(prof, sort_keys=False, allow_unicode=True), encoding="utf-8")
         print(f"已创建 {dst.relative_to(_root())}（从 {base_id} 复制）。下一步：")
         print("  1) 编辑 profile.yaml / distill.yaml（周期、windows 需 ≥ 指标 warmup；regime 阈值需按新周期校准）")
