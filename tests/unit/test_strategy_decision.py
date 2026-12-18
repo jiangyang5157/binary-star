@@ -89,10 +89,16 @@ def test_range_branch_enter(tmp_path):
     assert oi["order_type"] == "limit" and oi["entry"] == pytest.approx(58750.0)
     assert oi["take_profit"] == pytest.approx(59400.0) and oi["stop_loss"] < oi["entry"] < oi["take_profit"]
     assert r["risk"]["checks"]["rr_net"] is True and r["risk"]["checks"]["read_gate"] is None
-    # no rejection pattern → hold no_trigger
+    # patterns 空但最近 bar 触边+收盘不反向（Observation-only rejection）→ 仍可 enter
     o = _range_enter_obs(); o["timeframes"]["micro"]["patterns"] = []
     r2 = evaluate_vp_regime(o, cfg, cfg["risk"], cost, 120)
-    assert r2["branch"] == "range" and r2["decision"]["action"] == "hold" and "no_trigger" in r2["decision"]["reason_codes"]
+    assert r2["branch"] == "range" and r2["decision"]["action"] == "enter"
+    assert any(e["observation_path"] == "timeframes.micro.price" for e in r2["decision"]["evidence"])
+    # 触边但收盘反向（close < open）→ hold no_trigger
+    o2 = _range_enter_obs(); o2["timeframes"]["micro"]["patterns"] = []
+    pc = o2["timeframes"]["micro"]["price"]; pc["open"] = float(pc["close"]) + 10.0
+    r3 = evaluate_vp_regime(o2, cfg, cfg["risk"], cost, 120)
+    assert r3["branch"] == "range" and r3["decision"]["action"] == "hold" and "no_trigger" in r3["decision"]["reason_codes"]
 
 
 def test_read_mode_required_filter_and_fail_closed(tmp_path):

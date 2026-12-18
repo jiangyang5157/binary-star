@@ -78,6 +78,7 @@ def _finalize_order(direction: str, entry: float, sl: float, tp: float, *, branc
     checks = _checks_empty()
     bcfg = (cfg.get("branches") or {}).get(branch) or {}
     max_dist = float(bcfg.get("max_entry_distance_atr", 1.0))
+    min_dist = float(bcfg.get("min_entry_distance_atr", 0.0))
     min_sl_atr = float(risk_cfg.get("min_sl_atr", 0.5))
     min_rr = float(risk_cfg.get("min_rr", 1.2))
     min_rr_net = float(risk_cfg.get("min_rr_net", 1.2))
@@ -87,7 +88,8 @@ def _finalize_order(direction: str, entry: float, sl: float, tp: float, *, branc
     if risk <= 0:
         return _hold(branch, "invalid risk", ["invalid_risk"], evidence, checks)
     checks["sl_atr"] = (risk / atr >= min_sl_atr)
-    checks["entry_distance"] = (abs(entry - price) / atr <= max_dist)
+    dist_atr = abs(entry - price) / atr
+    checks["entry_distance"] = (min_dist <= dist_atr <= max_dist)
     reward = abs(tp - entry)
     rr = reward / risk
     checks["rr"] = (rr >= min_rr)
@@ -214,9 +216,18 @@ def _range(observation: dict, cfg: dict, risk_cfg: dict, cost: dict, pending: in
     ev += [_ev("timeframes.macro.vp.val", f"VAL={val}"), _ev("timeframes.macro.vp.vah", f"VAH={vah}"),
            _ev("timeframes.macro.vp.poc", f"POC={poc}"), _ev("timeframes.micro.price.close", f"price={price}")]
     pat = _pattern_trigger(micro, BULL_REVERSAL if want == "bull" else BEAR_REVERSAL, int(bcfg.get("pattern_max_age", 2)))
-    if not pat:
-        return _hold("range", "no micro rejection pattern", ["no_trigger"], ev, _checks_empty())
-    ev.append(_ev(pat, f"micro {want} rejection pattern"))
+    if pat:
+        ev.append(_ev(pat, f"micro {want} rejection pattern"))
+    else:
+        # 旧 vp_range 的“触边 + 收盘不反向”拒绝确认；仅用 Observation 的最近 micro price bar（不读 raw）
+        pb = micro.get("price") or {}
+        b_low, b_high = _num(pb.get("low")), _num(pb.get("high"))
+        b_open, b_close = _num(pb.get("open")), _num(pb.get("close"))
+        rej = (b_low is not None and b_open is not None and b_close is not None and b_low <= val + edge and b_close >= b_open) if direction == "long" else \
+              (b_high is not None and b_open is not None and b_close is not None and b_high >= vah - edge and b_close <= b_open)
+        if not rej:
+            return _hold("range", "no micro rejection pattern/touch-reject", ["no_trigger"], ev, _checks_empty())
+        ev.append(_ev("timeframes.micro.price", f"micro {want} touch-reject at VP edge (close vs open, low/high)"))
     return _finalize_order(direction, entry, sl, tp, branch="range", atr=atr, price=price,
                            cfg=cfg, risk_cfg=risk_cfg, cost=cost, pending_timeout_min=pending, evidence=ev)
 

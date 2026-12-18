@@ -33,9 +33,9 @@
 - no_trigger: 283
 - regime_ambiguous: 240
 - rr_failed: 206
+- entry_distance_failed: 154
 - not_at_edge: 153
 - no_regime: 136
-- entry_distance_failed: 112
 - outside_va: 46
 - macro_adx_low: 26
 
@@ -46,3 +46,14 @@
 - 尚未做 read_mode=required A/B；Step3 价值需之后同策略 A/B；
 - 若某 branch 无 trades，可能是规则太严或旧样本没有相应 regime；下一轮按 hold 原因/信号数调整参数（先验假设，不按结果过拟合）。
 
+
+## 5. 第一轮 baseline 迭代（2026-12-19，0 LLM）
+
+- 变更（结构性、先验；不按结果挑参数）：
+  1. trend branch 加 `min_entry_distance_atr: 0.25`（limit 不能贴市价立即成交；不追单）；
+  2. range branch 的拒绝确认不只靠 patterns，也接受 **Observation-only 的最近 micro bar 触边 + 收盘不反向**（旧 vp_range 的 touch-reject 语义；只读 `timeframes.micro.price`，不读 raw）。
+- 结果：1411 observations 重跑 1411 decisions；**90 trend enter / 3 range enter / 40 closed 完全不变**（此前被新过滤的候选本来就通不过 RR/cost gate）；`entry_distance_failed` 112→154；其余同上。**net R 仍 −31.745R、win 20.0%**。
+- 结论：这不是“调参数能马上修好”的 baseline；**停止在 40 笔样本上继续调阈值**（避免过拟合）。当前 v0 规则假设在旧 15m_1h 样本上没有 edge；flow/key/risk/模拟器可用。下一步二选一（需 owner 定）：
+  A) 先用 **read_mode=required 做小样本 A/B**（现有 93 个 enter 候选；每个候选需 Step3 read，约 20k tokens/次；可先取 20–30 个候选，验证 read 是否有过滤价值；注意 baseline 负期望，A/B 只能看相对改善，不能证明盈利）；
+  B) 先重做 **Step4 策略假设/结构**（例如 trend 触发/目标/回补逻辑、range 的 regime 定义、是否用 macro structure/EMA 过滤），再谈 read A/B。
+- 我的建议：**先 A（小样本 A/B）**，因为本轮 Step4 的主要目的就是测试 Step3/flow；但把结论限定在“read 是否改善信号质量/过滤亏损单”，不宣称盈利；若 A/B 无改善，再回到 B 重设计假设。

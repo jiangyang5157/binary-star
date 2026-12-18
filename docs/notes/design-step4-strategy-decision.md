@@ -164,4 +164,5 @@
   - 按 branch：trend 38 closed / net -28.859R / win 21.1% / avg -0.759R；range 2 closed / net -2.886R / win 0%。
   - hold 原因（top）：risk_gate 434（含 rr_net_failed 342、rr_failed 206、entry_distance_failed 112 等）、no_trigger 283、regime_ambiguous 240、not_at_edge 153、no_regime 136、outside_va 46、macro_adx_low 26。
   - 说明：这是**初始参数 baseline**，不是 edge 结论；费用/净 RR gate 与 RR 失败表明参数/结构需要后续 baseline 调优或 read A/B；当前先验证 flow/key/artifact/模拟器。range 仅 2 单，range branch 需要先看 regime/参数是否过严。
-- 下一步：根据 baseline 的 hold 原因/信号数做**策略/参数迭代**（先验假设，避免过拟合/未来函数）；然后对候选 ts 做 Step3 read A/B（`read_mode=required` 只作 filter；需 LLM 预算）。
+- **第一轮迭代（结构性，非网格调参；0 LLM）**：trend 加 `min_entry_distance_atr 0.25`；range 接受 Observation-only touch-reject（最近 micro bar 触边+收盘不反向，不读 raw）。重跑 1411 decisions：90 trend enter / 3 range enter / 40 closed **不变**（新过滤的候选本就通不过 RR/cost gate）；`entry_distance_failed` 112→154；net R 仍 −31.745R。结论：**停止在 40 笔样本上继续调阈值**；当前 v0 规则假设无 edge；flow/key/risk/模拟器可用。详见 `step4-baseline-eval.md` §5。
+- 下一步（需 owner 定）：**A) 小样本 read_mode=required A/B**（现有 93 个 enter 候选；先取 20–30 个候选，约 20k tokens/次；只看 read 是否改善信号质量，不宣称盈利）或 **B) 重做 Step4 策略假设/结构**。我的建议：先 A（本轮主要目的测 Step3/flow），A/B 无改善再 B。
