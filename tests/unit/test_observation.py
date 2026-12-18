@@ -489,7 +489,7 @@ class _FakeReadClient:
         return AIResponse(text=text, usage=None, finish_reason="stop")
 
 
-def _valid_read(**over):
+def _valid_read(*, obs=None, **over):
     base = {
         "bias": "bearish", "horizon": "both", "confidence": 0.62,
         "scenario": "trend pullback near support",
@@ -500,6 +500,10 @@ def _valid_read(**over):
         "evidence": [{"observation_path": "timeframes.macro.trend.alignment", "note": "macro alignment is bearish"}],
         "caveats": ["old reference root lacks taker/top LS and liquidations"],
     }
+    if obs is not None:
+        # 让 fake read 对合成 Observation 通过 grounding：price 取自真实 close / band center
+        close = float(obs["timeframes"]["micro"]["price"]["close"])
+        base["key_levels"] = [{"label": "latest close", "price": close, "role": "other", "source": "timeframes.micro.price.close"}]
     base.update(over)
     return base
 
@@ -541,8 +545,9 @@ def test_observation_read_fake_client_artifact_key_and_reuse(tmp_path):
     from src.stages import observation_read as or_stage
     cfg = _root(tmp_path)
     _add_peer(tmp_path)
+    obs = obs_stage.build_observation_artifact(SYM, TS, cfg, write=False)
     rc = load_read_config()
-    client = _FakeReadClient([json.dumps(_valid_read())])
+    client = _FakeReadClient([json.dumps(_valid_read(obs=obs))])
     rec = or_stage.build_observation_read(SYM, TS, cfg, rc, client=client, write=True)
     assert rec is not None and rec["schema"] == SCHEMA and rec["stage"] == "observation_read"
     assert rec["read"]["bias"] == "bearish" and rec["read"]["confidence"] == 0.62
@@ -567,17 +572,17 @@ def test_observation_read_fake_client_artifact_key_and_reuse(tmp_path):
     assert p.is_file() and (tmp_path / SYM / "observation_read").is_dir() and not (tmp_path / SYM / "read").exists()
     assert artifacts.load_artifact("observation_read", SYM, TS, rec["key"], cfg)["read"] == rec["read"]
     # 复用：第二次不调 LLM
-    client2 = _FakeReadClient([json.dumps(_valid_read(bias="bullish"))])
+    client2 = _FakeReadClient([json.dumps(_valid_read(obs=obs, bias="bullish"))])
     rec2 = or_stage.build_observation_read(SYM, TS, cfg, rc, client=client2, write=True)
     assert rec2["key"] == rec["key"] and rec2["read"]["bias"] == "bearish" and client2.calls == 0
     # 配置变更（temperature）→ 新 key → 重新调用
     rc2 = dict(rc); rc2["temperature"] = 0.4
-    client3 = _FakeReadClient([json.dumps(_valid_read())])
+    client3 = _FakeReadClient([json.dumps(_valid_read(obs=obs))])
     rec3 = or_stage.build_observation_read(SYM, TS, cfg, rc2, client=client3, write=True)
     assert rec3["key"] != rec["key"] and client3.calls == 1
     # 失败（schema 不合法）：retries=1 → 2 次尝试后抛错，不为该 ts 写失败 artifact
     ts_bad = TS - M15
-    bad_client = _FakeReadClient([json.dumps(_valid_read(action="sell")), json.dumps(_valid_read(action="sell"))])
+    bad_client = _FakeReadClient([json.dumps(_valid_read(obs=obs, action="sell")), json.dumps(_valid_read(obs=obs, action="sell"))])
     n_before = len(list((tmp_path / SYM / "observation_read").glob("*.json")))
     with pytest.raises(ObservationReadError):
         or_stage.build_observation_read(SYM, ts_bad, cfg, rc, client=bad_client, write=True, force=True)
@@ -585,7 +590,8 @@ def test_observation_read_fake_client_artifact_key_and_reuse(tmp_path):
     assert len(list((tmp_path / SYM / "observation_read").glob("*.json"))) == n_before
     # 重试后成功：attempts=2
     ts_retry = TS - 2 * M15
-    retry_client = _FakeReadClient(["not json", json.dumps(_valid_read(bias="neutral", confidence=0.5))])
+    obs_retry = obs_stage.build_observation_artifact(SYM, ts_retry, cfg, write=False)
+    retry_client = _FakeReadClient(["not json", json.dumps(_valid_read(obs=obs_retry, bias="neutral", confidence=0.5))])
     rec4 = or_stage.build_observation_read(SYM, ts_retry, cfg, rc, client=retry_client, write=True)
     assert rec4["read"]["bias"] == "neutral" and rec4["llm"]["attempts"] == 2 and retry_client.calls == 2
     # dry-run / run stats：已有两条 valid → reused；新 ts 只 would_call；不改 artifact
@@ -604,3 +610,50 @@ def test_observation_read_config_validation():
         bad = dict(rc); bad[field] = val
         with pytest.raises(ValueError):
             validate_read_config(bad)
+
+
+def test_observation_read_grounding_and_retry_feedback(tmp_path):
+    """grounding：evidence 路径/key_levels source 解析 + price 匹配；失败反馈重试；dict source 支持。"""
+    from src.pipeline.observation_read import ObservationReadError, load_read_config, validate_read_grounding
+    from src.stages import observation_read as or_stage
+    cfg = _root(tmp_path)
+    obs = obs_stage.build_observation_artifact(SYM, TS, cfg, write=False)
+    good = _valid_read(obs=obs)
+    assert validate_read_grounding(good, obs)["evidence_ok"] >= 1
+    bad_path = json.loads(json.dumps(good)); bad_path["evidence"][0]["observation_path"] = "timeframes.micro.market_structure.events[0]"
+    with pytest.raises(ValueError, match="observation_path does not resolve"):
+        validate_read_grounding(bad_path, obs)
+    bad_src = json.loads(json.dumps(good)); bad_src["key_levels"][0]["source"] = "timeframes.micro.market_structure.events[0].level"
+    with pytest.raises(ValueError, match="source does not resolve"):
+        validate_read_grounding(bad_src, obs)
+    bad_price = json.loads(json.dumps(good)); bad_price["key_levels"][0]["price"] = float(good["key_levels"][0]["price"]) + 100.0
+    with pytest.raises(ValueError, match="does not match"):
+        validate_read_grounding(bad_price, obs)
+    # source 可以指向 dict（value/level/center/price 之一）
+    nr = obs["levels"].get("nearest_resistance") or obs["levels"].get("nearest_support")
+    assert nr and nr.get("center") is not None
+    dsrc = json.loads(json.dumps(good)); dsrc["key_levels"] = [{"label": "band", "price": float(nr["center"]), "role": "resistance", "source": "levels.nearest_resistance" if nr is obs["levels"].get("nearest_resistance") else "levels.nearest_support"}]
+    assert validate_read_grounding(dsrc, obs)["key_levels_ok"] == 1
+    # dotted key：Fibonacci `retracements["0.618"]` 等 key 本身含点，resolver 必须能解析（真实 live 曾误拒）
+    fib = (obs["levels"].get("fibonacci") or {}).get("retracements") or {}
+    if fib:
+        k = next(iter(fib)); lv = float(fib[k]["level"])
+        fib_read = json.loads(json.dumps(good))
+        fib_read["key_levels"] = [{"label": "fib", "price": lv, "role": "other", "source": f"levels.fibonacci.retracements.{k}.level"}]
+        assert validate_read_grounding(fib_read, obs)["key_levels_ok"] == 1
+    # 失败反馈重试：首轮 invalid evidence path → correction 消息 → 第二轮 valid，attempts=2
+    rc = load_read_config()
+    bad = json.loads(json.dumps(good)); bad["evidence"][0]["observation_path"] = "timeframes.micro.market_structure.events[0]"
+    client = _FakeReadClient([json.dumps(bad), json.dumps(good)])
+    rec = or_stage.build_observation_read(SYM, TS, cfg, rc, client=client, write=True)
+    assert rec["read"] == good and rec["llm"]["attempts"] == 2 and client.calls == 2
+    assert rec["llm"]["attempt_errors"] and "does not resolve" in rec["llm"]["attempt_errors"][0]
+    assert "# RETRY CORRECTION" in client.last_contents[0]["text"]
+    assert "does not resolve" in client.last_contents[0]["text"]
+    # 永远 grounding 失败 → 重试 2 次后抛错，不写 artifact
+    before = len(list((tmp_path / SYM / "observation_read").glob("*.json")))
+    bad_client = _FakeReadClient([json.dumps(bad), json.dumps(bad)])
+    with pytest.raises(ObservationReadError):
+        or_stage.build_observation_read(SYM, TS, cfg, rc, client=bad_client, write=True, force=True)
+    assert bad_client.calls == 2
+    assert len(list((tmp_path / SYM / "observation_read").glob("*.json"))) == before

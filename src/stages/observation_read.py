@@ -98,12 +98,10 @@ def build_observation_read(symbol: str, ts: int, cfg: Optional[dict] = None,
         return None
     ident = _identity(symbol, ts, cfg, read_cfg, observation)
     path = artifacts.artifact_path("observation_read", symbol, ts, ident["key"], cfg)
-    if path.is_file():
-        if not force:
-            rec = _valid_cached(artifacts.load_artifact("observation_read", symbol, ts, ident["key"], cfg), ident)
-            if rec is not None:
-                return rec
-        path.unlink()                    # force 重建，或清理损坏的缓存（同一 key）
+    if path.is_file() and not force:
+        rec = _valid_cached(artifacts.load_artifact("observation_read", symbol, ts, ident["key"], cfg), ident)
+        if rec is not None:
+            return rec
     win = window_at(symbol, ts, cfg)
     if win is None:
         return None
@@ -136,6 +134,8 @@ def build_observation_read(symbol: str, ts: int, cfg: Optional[dict] = None,
         "elapsed_ms": res["elapsed_ms"], "created_at": keys.now_iso(),
     }
     if write:
+        if path.is_file():
+            path.unlink()                # 新结果已通过 grounding；替换旧的 force/损坏缓存
         artifacts.write_artifact("observation_read", symbol, ts, res["read_key"], payload, cfg)
     return payload
 

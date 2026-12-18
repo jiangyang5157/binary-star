@@ -200,6 +200,94 @@ def parse_read_response(text: str) -> dict:
     return validate_read_payload(obj)
 
 
+# ── grounding validation（路径解析 + source/price 匹配；确定性，0 LLM）──
+def _resolve_observation_path(obj: Any, path: str) -> Any:
+    """解析 Observation 内的 dotted/indexed 路径（a.b[0].c）。
+
+    支持 key 本身含点（如 Fibonacci `retracements["0.618"]`）；按当前 dict 的实际 key 做最长匹配，
+    list 用 `[i]`。失败抛 KeyError/IndexError/ValueError。
+    """
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError("empty path")
+
+    def _walk(cur: Any, rest: str) -> Any:
+        if rest == "":
+            return cur
+        if isinstance(cur, list):
+            m = re.match(r"^\[(\d+)\](?:\.(.*))?$", rest)
+            if not m:
+                raise KeyError(f"expected [index] in {rest!r}")
+            idx = int(m.group(1))
+            if idx >= len(cur):
+                raise IndexError(f"missing index {idx}")
+            return _walk(cur[idx], m.group(2) or "")
+        if isinstance(cur, dict):
+            for key in sorted(cur.keys(), key=lambda k: len(str(k)), reverse=True):
+                k = str(key)
+                if rest == k:
+                    return cur[key]
+                if rest.startswith(k + "."):
+                    return _walk(cur[key], rest[len(k) + 1:])
+                if rest.startswith(k + "["):
+                    return _walk(cur[key], rest[len(k):])
+            raise KeyError(f"missing path at {rest!r}")
+        raise KeyError(f"cannot descend into {type(cur).__name__} at {rest!r}")
+
+    return _walk(obj, path)
+
+
+def _numeric_candidates(v: Any) -> List[float]:
+    out: List[float] = []
+    if isinstance(v, bool):
+        return out
+    if isinstance(v, (int, float)):
+        if math.isfinite(float(v)):
+            out.append(float(v))
+    elif isinstance(v, dict):
+        for k in ("value", "level", "center", "price"):
+            x = v.get(k)
+            if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x)):
+                out.append(float(x))
+    return out
+
+
+def validate_read_grounding(read: dict, observation: dict) -> dict:
+    """Step3 grounding：evidence 路径必须可解析；key_levels.source 必须解析并与 price 匹配。
+
+    对齐 prompt 的确定性校验（0 LLM）：
+    - evidence[i].observation_path 必须 resolve；
+    - key_levels[i].source 必须 resolve 到标量或 {value|level|center|price}，且与 price 匹配；
+      容差 max(1e-6, abs(value)*1e-5)（允许合理四舍五入；挡住错字段/错价位）。
+    失败抛 ValueError（调用方→重试反馈/最终 ObservationReadError）。
+    """
+    errors: List[str] = []
+    ev = read.get("evidence") or []
+    for i, e in enumerate(ev):
+        path = str(e.get("observation_path") or "")
+        try:
+            _resolve_observation_path(observation, path)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"evidence[{i}].observation_path does not resolve: {path!r} ({exc})")
+    kl = read.get("key_levels") or []
+    for i, x in enumerate(kl):
+        src = str(x.get("source") or "")
+        try:
+            v = _resolve_observation_path(observation, src)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"key_levels[{i}].source does not resolve: {src!r} ({exc})")
+            continue
+        cands = _numeric_candidates(v)
+        if not cands:
+            errors.append(f"key_levels[{i}].source resolves to non-numeric value: {src!r}")
+            continue
+        price = float(x.get("price"))
+        if not any(abs(price - c) <= max(1e-6, abs(c) * 1e-5) for c in cands):
+            errors.append(f"key_levels[{i}].price={price} does not match {src!r} value(s)={cands}")
+    if errors:
+        raise ValueError("grounding failed: " + "; ".join(errors[:6]))
+    return {"evidence_ok": len(ev), "key_levels_ok": len(kl)}
+
+
 # ── LLM call ─────────────────────────────────────────────────────
 def _build_client(sys_cfg: dict):
     return AIFactory.create_client(config_dict=sys_cfg)
@@ -251,15 +339,22 @@ def read_observation(symbol: str, ts: int, observation: dict, read_cfg: dict, sy
     meta: Dict[str, Any] = {}
     attempt_usages: List[Optional[dict]] = []
     attempt_errors: List[str] = []
+    retry_prompt_text: Optional[str] = None
     for attempt in range(retries + 1):
         attempts += 1
         usage = None
+        prompt_for_attempt = prompt if attempt == 0 else (
+            prompt + "\n\n# RETRY CORRECTION\nPrevious output failed validation: "
+            + str(last_err or "invalid output") + "\nReturn the complete corrected JSON object only."
+        )
+        if attempt > 0:
+            retry_prompt_text = prompt_for_attempt
         try:
             client.begin_session(system_instruction=None, visual_parts=visual_parts, model=model)
             try:
                 response = client.generate_content(
                     model=model,
-                    contents=[{"role": "user", "text": prompt}],
+                    contents=[{"role": "user", "text": prompt_for_attempt}],
                     temperature=float(read_cfg["temperature"]),
                     response_json=True,
                     max_output_tokens=int(read_cfg["max_output_tokens"]),
@@ -286,7 +381,9 @@ def read_observation(symbol: str, ts: int, observation: dict, read_cfg: dict, sy
             }
             if not text:
                 raise ValueError("empty response")
-            parsed = parse_read_response(text)
+            candidate = parse_read_response(text)
+            validate_read_grounding(candidate, observation)
+            parsed = candidate
             last_err = None
             break
         except Exception as exc:  # noqa: BLE001 - 重试/最终转 ObservationReadError
@@ -311,6 +408,8 @@ def read_observation(symbol: str, ts: int, observation: dict, read_cfg: dict, sy
     meta["attempt_errors"] = attempt_errors
     meta["prompt_text"] = prompt
     meta["prompt_chars"] = len(prompt)
+    meta["retry_prompt_text"] = retry_prompt_text
+    meta["retry_prompt_chars"] = len(retry_prompt_text) if retry_prompt_text else None
     meta["elapsed_ms"] = elapsed_ms
     return {"read": parsed, "llm": meta, "model": model, "prompt_hash": ph,
             "read_config_hash": ch, "visual_hash": vh, "read_key": rkey,

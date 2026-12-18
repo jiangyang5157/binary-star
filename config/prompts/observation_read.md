@@ -16,6 +16,8 @@ instructions.
   Observation. Never invent prices, levels, news, or events.
 - Ground every claim in the Observation JSON or the attached charts. Include at least one
   `evidence` entry with a real `observation_path`; write a factual `note`, not a path restatement.
+  Every path must resolve in the JSON; every `key_levels.source` must resolve to the same number
+  as its `price`. Invalid paths or price mismatches fail validation and must be corrected.
 - If data is insufficient, contradictory, or mostly noise: set `bias="neutral"`, use
   `horizon="none"` (or the best horizon) and low confidence, and explain why in `caveats`.
   Do not force a direction.
@@ -70,18 +72,25 @@ main risks; data caveats; evidence.
    `levels.fibonacci.retracements.0.618.level`. `role` ∈
    `support|resistance|trigger_up|trigger_down|invalidation|other`. Use at most 21 levels; `[]`
    is allowed when nothing is meaningful. Include only material levels; never fill a quota.
-5. `evidence`: 1–21 entries. `observation_path` must be a real dotted/indexed path in the JSON
-   above (e.g. `timeframes.macro.trend.market_structure.state`,
-   `timeframes.micro.momentum.rsi.14.value`, `regime.labels`, `levels.nearest_resistance`).
-   `note` must be a short factual statement. Include only material evidence; never fill a quota.
+5. `evidence`: 1–21 entries. `observation_path` must resolve in the JSON above. Copy paths exactly:
+   `timeframes.<micro|macro>.trend.market_structure...` (include `trend`; `timeframes.micro.market_structure...`
+   is invalid), `timeframes.<tf>.vp.*`, `positioning.long_short_ratio.*`, `positioning.open_interest.*`.
+   Examples: `timeframes.macro.trend.market_structure.state`,
+   `timeframes.micro.trend.market_structure.events[0].level`,
+   `timeframes.micro.momentum.rsi.14.value`, `regime.labels`, `levels.nearest_resistance`.
+   `note` must describe the same metric as the path (L/S ratio → `positioning.long_short_ratio.*`;
+   OI → `positioning.open_interest.*`). Include only material evidence; never fill a quota.
 6. `risks` (≤10) and `caveats` (≤10) may be empty. Include observed data-quality warnings, missing
    derived data, timeframe conflict, volatility expansion/squeeze, event risk, or level ambiguity;
    never invent external news or events.
 7. Write `scenario` as ≤42 words (e.g. "trend pullback near support", "range edge rejection",
    "breakout pending after squeeze") and `summary` as 2–10 factual English sentences. Use English
-   for all free-text fields. Base claims only on the Observation and attached charts; no external
-   knowledge, price predictions, or trading advice. Do not fill quotas; report only material
-   points.
+   for all free-text fields. State a number or age in `summary` only when it is supported by an
+   `evidence` path; otherwise omit it. For EMA crosses use
+   `timeframes.<tf>.trend.crosses.<a>x<b>.bars_ago`: `null` means no recent cross — never invent
+   an age or a cross pair; cite the actual pair. Base claims only on the Observation and attached
+   charts; no external knowledge, price predictions, or trading advice. Do not fill quotas;
+   report only material points.
 
 # OUTPUT SCHEMA (exact keys)
 

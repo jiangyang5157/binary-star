@@ -1,6 +1,6 @@
 # Step 3 — observation_read（LLM strategy-agnostic 方向/情景/风险 Read；非权威）
 
-> 状态：**FINALIZED / FROZEN（2026-12-19）**；Step1/Step2 冻结不动；Step4 仅接口约定（未实现）。
+> 状态：**FINALIZED / FROZEN（2026-12-19；v1.1 grounding/retry/prompt 修订，read_version=2）**；Step1/Step2 冻结不动；Step4 仅接口约定（未实现）。
 > 新语义 → 新名字/新 key/新 prompt/新 artifact：**`observation_read`**；**不复用旧 `read` / `READ_VERSION` / `read_key` / `market_read.md`**。旧 read 原样 legacy。
 
 ## 1. 责任与边界
@@ -71,18 +71,35 @@
   - prompt 文本进 `prompt_hash`（built prompt）→ 新 prompt → 新 read_key；旧 live sample 已替换为新 baseline（见 §5）。行为边界未变（schema keys 不变；仅放宽上限/补充 alignment 定义）；输出使用新上限（见 §5 最新 sample）。
 - 说明：旧 `market_read.md` 仍冻结未改；本规则只用于新的 `observation_read` prompt。
 
+## 4.2 Grounding 校验 + 失败反馈重试（Step3 v1.1）
+
+**为什么**：首版 live read 审计发现 2 条 evidence 路径缺 `trend` 层、1 条 evidence 指错字段（`positioning.open_interest` 用于 L/S ratio）、1 个 key_levels source 路径无效、1 处 summary 事实错误（误称 55x200 cross）。schema 校验抓不到这些；v1.1 加确定性 grounding 层（0 LLM）：
+
+- `validate_read_grounding(read, observation)`：
+  - `evidence[i].observation_path` 必须 resolve（支持 dotted/indexed 路径；**支持 key 本身含点**，如 Fibonacci `levels.fibonacci.retracements.0.618.level`——首版 resolver 曾按 `.` 切错误拒，已修复并加测试）；
+  - `key_levels[i].source` 必须 resolve 到标量或 `{value|level|center|price}` 且与 `price` 匹配：容差 `max(1e-6, |value|*1e-5)`；
+  - 任一失败 → ValueError（列出最多 6 条错误）→ 记入 `attempt_errors` → **重试时把错误作为 `# RETRY CORRECTION` 附在 prompt 后面**（`retries=1`，最多 2 attempts）；最终失败仍 `ObservationReadError`、不落 artifact、不缓存；
+  - `--force` 重建失败时**保留旧 valid artifact**（新结果通过 grounding 后才替换）。
+- `OBSERVATION_READ_VERSION` **1 → 2**（输出 schema keys 不变；validation/prompt 行为变更 → 新 key，旧 v1 artifacts 不混用）；key 含 prompt_hash/version。
+- `llm` 元数据：`usage_attempts` / `usage_total`（含失败尝试）/ `attempt_errors` / `retry_prompt_text` / `retry_prompt_chars`；`usage` 仍为最后一次。
+- prompt 同步修正：明确 `timeframes.<tf>.trend.market_structure...`（必须含 trend；反例无效）、`positioning.long_short_ratio.*` vs `positioning.open_interest.*`（note 指标必须与 path 一致）、`trend.crosses.<pair>.bars_ago=null` 表示没有近期交叉（禁止推断 age）、summary 数字/年龄须有 evidence 支持；prompt 现 6980 bytes / 871 words。
+- **旧 live sample 保留为反例**：`samples/step3/audit/BTCUSDT_20261130T153000Z.observation_read.invalid_grounding.json`（read_key `f761a4dd6e58`；已知问题见上；v1.1 grounding 会拒绝）。新 valid sample 是 `samples/step3/BTCUSDT_20261130T153000Z.observation_read.json`（read_key `6ffd315421f1`，16/16 evidence、12/12 key_levels 通过 grounding）。
+- 已知：summary/evidence 的**语义/事实**仍不能完全自动验证（如“55x200 cross”类）；grounding 只保证路径可解析+价格一致；语义靠 prompt 约束 + 离线审计/人工 + Step4 不信任 LLM 数字。
+
 ## 5. 验证（2026-12-19）
 
 - 全量 tests：见提交（Step3 新增：schema 严格性、fake vision client e2e/key/reuse/retry/失败/force、config 校验、CLI switch flags）。
 - `scripts/config_validate.py`：0 err/0 warn（新增 `observation_read: OK`）。
-- **live LLM 试读**（旧参考根 `backtest/`，`--no-write` 不写数据根；对齐定义/放宽上限后重跑）：BTCUSDT ts=1796052600000（2026-11-30 15:30 UTC），model `deepseek-flash`，**attempts=1**，finish=stop，usage `{in:17239, out:3370, total:20609}`，耗时 ~15.8s，read_key `f761a4dd6e58`；输出：bias=bearish, horizon=micro, confidence=0.62, timeframe_alignment=bearish_aligned, 14 key_levels / 8 risks / 14 evidence / 5 caveats；scenario 20 words / summary 931 chars；sample 保存 `samples/step3/BTCUSDT_20261130T153000Z.observation_read.json`（~67KB，含 prompt/llm trace/usage）。
-  - 成本：正常 success 1 call ≈ **17.2k input + 3.4k output tokens**（~16s）；`retries=1`，失败→最多 2 attempts（~2×输入/输出；一次实测 attempts=2 时总耗时 51.8s，修复了 usage 未累计的问题）。`llm` 现记录 `usage`（最后一次）、`usage_attempts`（每次）、`usage_total`（含失败尝试合计）、`attempt_errors`。
+- **live LLM 试读（v1.1；旧参考根 `backtest/`，`--no-write` 不写数据根）**：BTCUSDT ts=1796052600000（2026-11-30 15:30 UTC），model `deepseek-flash`，**attempts=1**，finish=stop，usage `{in:17468, out:2944, total:20412}`，~12.9s，read_key `6ffd315421f1`（read_version=2）；bias=bearish, horizon=both, confidence=0.62, bearish_aligned；12 key_levels / 5 risks / 16 evidence / 4 caveats；scenario 16 words / summary 841 chars；grounding：16/16 evidence、12/12 key_levels 通过。sample 保存 `samples/step3/BTCUSDT_20261130T153000Z.observation_read.json`（~?KB）。
+  - 旧 sample（read_key `f761a4dd6e58`）移至 `samples/step3/audit/...invalid_grounding.json` 作反例。
+  - 成本：正常 success 1 call ≈ **17.5k input + 2.9k output ≈ 20.4k tokens**（~13s）；`retries=1` → 失败最多 2 attempts（首次 v1.1 验证因 Fibonacci dotted-key resolver bug 误拒，attempts=2 共 46,576 tokens；修好 resolver 后重跑 1 attempt = 20,412 tokens）。`llm` 记录 `usage`/`usage_attempts`/`usage_total`/`attempt_errors`/`retry_prompt_text`。
   - 另：2048/4096 `max_output_tokens` 实测 finish=length 截断（reasoning+JSON），已调 8192 并记录。
 - 仅 1 个 live sample，**不是 edge 证明**；Step3 的价值要等 Step4 `read_mode=required` vs `none` 的 A/B。Step3 单独只评：schema 合法率、失败/重试、成本/延迟、人工核对/方向离线校准。
+- **离线 eval 小样本（旧参考根副本，12 ts；`docs/notes/step3-read-offline-eval.md`，脚本 `scripts/eval_observation_read.py`）**：11 成功落盘 / 1 失败（2 attempts，不落 artifact）；artifacts attempts=17（6 条重试）、usage_total≈397k tokens（失败 attempt 未计，实际≈19 attempts）；成功 read 中 6 neutral、5 directional（micro 1/both 4/macro 0）；primary both 4×macro bars 3/4 命中（always-long 0%，majority 100%，n=4）、micro 1/1（n=1）；secondary/诊断见报告。**n 太小，只看趋势；不据此下 edge/准确率结论**；重试/成本高，v1.1 grounding 有效但路径错误/空响应仍会触发重试。
 
 ## 6. 成本/残留（非阻塞，记录）
 
-- 单次 live read：prompt ~17k tokens（Observation JSON + prompt + 2 图）、out ~2–4k、~16s（retry 时最多 2 次）；**成本/延迟偏高** → Step3 不必每个 ts 都跑（可按候选/策略触发）；未来可做 **compact observation projection**（保留 source of truth 键/路径）或 prompt 压缩，作为 v2/优化，不改 v1 冻结契约；本次未做。
+- 单次 live read：prompt ~17.5k tokens（Observation JSON + prompt + 2 图）、out ~3k、~13s（retry 时最多 2 次；v1.1 首次验证因 resolver bug 试过 2 attempts/46.6k tokens）；**成本/延迟偏高** → Step3 不必每个 ts 都跑（可按候选/策略触发）；未来可做 **compact observation projection** 或 prompt 压缩（v2 优化，不改 v1 冻结契约）；本次未做。
 - evidence / key_levels.source 是 LLM 输出的**待人工/Step4 核对引用**，未强制校验路径存在（避免过度重试）；Step4 必须用 Observation 精确值，不信任 LLM 数字。
 - 启发式/方向是否有用待 Step4 A/B；不把单样本当证据。
 - 7 个未知：`observation_read` 当前每 task 调一次、无并发/缓存跨 run；可后续批处理；不改 Step1/2。
@@ -92,6 +109,7 @@
 - `config/observation_read.yaml`、`config/prompts/observation_read.md`
 - `src/pipeline/observation_read.py`（config/prompt/schema/key/LLM/retry）
 - `src/stages/observation_read.py`（确保 Observation/临时 PNG/artifact/CLI/run）
+- `scripts/eval_observation_read.py`（一次性离线 eval，0 LLM；报告 `docs/notes/step3-read-offline-eval.md`）
 - `src/store/keys.py`（+`OBSERVATION_READ_VERSION`, `observation_read_key`）、`paths.py`（+`observation_read_dir`）、`artifacts.py`（+stage）
 - tests：`tests/unit/test_observation.py`（Step3 段）、`test_env_switch.py`（CLI flags）；`scripts/config_validate.py`（+observation_read）
 - samples：`samples/step3/…observation_read.json`；Step4 接口：`design-step4-interface-contract.md`。
