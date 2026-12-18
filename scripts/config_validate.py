@@ -36,6 +36,15 @@ def main() -> int:
                 overrides.load_override_doc(strat, "default", default=True)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{strat}/overrides/default.yaml: {e}")
+    # Step 1 cross assets 注册校验
+    import yaml
+    sys_cfg = yaml.safe_load((ROOT / "config" / "system.yaml").read_text(encoding="utf-8")) or {}
+    cross_assets = [str(x).upper() for x in ((sys_cfg.get("data") or {}).get("cross_assets") or [])]
+    for sym in cross_assets:
+        if sym not in universe:
+            errors.append(f"system.yaml data.cross_assets: {sym} 不在 instruments/legacy 中")
+    if cross_assets:
+        print(f"cross_assets: {cross_assets}")
     # Step 2 observation 配置：全局 + 每个 profile 覆盖
     for pid in _profile.list_profiles():
         try:

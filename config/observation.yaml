@@ -23,6 +23,7 @@ momentum:
   williams_r_period: 14
   roc_periods: [4, 8, 24]
   mfi_period: 14
+  stoch_rsi: {rsi_period: 14, stoch_period: 14, k_smooth: 3, d_smooth: 3, overbought: 80.0, oversold: 20.0}
 volatility:
   atr_period: 14
   atr_baseline_bars: 50
@@ -41,6 +42,7 @@ volume:
   obv_slope_bars: 20
   cmf_period: 20
   vwap_hours: [6, 24, 72]
+  sessions: {asia: [0, 7], europe: [7, 13], us: [13, 21], late: [21, 24]}   # UTC hour ranges（session/day VWAP）
   large_trade_bars: 30
 volume_profile:
   value_area_ratio: 0.68
@@ -59,6 +61,26 @@ levels:
   swing_source_left: 3
   swing_source_right: 3
   swing_source_lookback: 120
+  fibonacci:
+    ratios: [0.236, 0.382, 0.5, 0.618, 0.786]
+    extensions: [1.272, 1.618]
+    band_ratios: [0.382, 0.5, 0.618, 0.786]
+    band_extensions: [1.272, 1.618]
+  round_numbers:
+    enabled: true
+    bands: true
+    per_side: 2
+structure:
+  lookback_bars: 120        # swing pivots used for BOS/CHoCH context
+  event_lookback_bars: 24   # BOS/CHoCH events kept in structure
+  min_bars_after_pivot: 1
+cross:
+  enabled: true
+  assets: [BTCUSDT, XAUTUSDT]   # Step1 同 root 的跨品种集合（需 raw 对齐；计算相关/比值/相对强弱）
+  corr_hours_micro: [24, 48]
+  corr_hours_macro: [24, 72, 168]
+  beta_hours: [24, 48, 72, 168]
+  leadlag_bars: 3
 divergence:
   lookback_bars: 120
   pivot_left: 3

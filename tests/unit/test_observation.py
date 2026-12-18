@@ -6,6 +6,7 @@ import json
 import math
 
 import pytest
+from pathlib import Path
 
 from src.pipeline.data import load_system_config
 from src.pipeline.observation import build_observation, load_observation_config, observation_config_hash
@@ -79,6 +80,30 @@ def _root(tmp_path, *, with_extras=True):
     return cfg
 
 
+def _add_peer(tmp_path):
+    """写 XAUTUSDT peer klines（BTC 的缩放/相关序列），供跨品种相关/比值测试。"""
+    cfg = _cfg(tmp_path)
+    manifest.ensure_manifest("XAUTUSDT", cfg)
+    micro = []
+    for i in range(260):
+        t = TS - (259 - i) * M15
+        base = 3600 + i * 0.18 + math.sin(i / 8.0 + 0.4) * 7.5
+        o = base; c = base + (0.35 if i % 2 == 0 else -0.25); h = max(o, c) + 0.5; l = min(o, c) - 0.4
+        b = _bar(t, o, h, l, c, vol=500 + (i % 5) * 40, taker_ratio=0.5)
+        micro.append(b)
+    write_jsonl(klines_path("XAUTUSDT", "15m", cfg), micro)
+    macro = []
+    for i in range(350):
+        t = TS - H1 - (349 - i) * H1
+        base = 3580 + i * 0.12 + math.sin(i / 10.0 + 0.4) * 12
+        o = base; c = base + (0.6 if i % 2 == 0 else -0.5); h = max(o, c) + 1.2; l = min(o, c) - 1.0
+        b = _bar(t, o, h, l, c, vol=2000 + (i % 4) * 100, taker_ratio=0.5)
+        b["close_time"] = t + H1 - 1
+        macro.append(b)
+    write_jsonl(klines_path("XAUTUSDT", "1h", cfg), macro)
+    return cfg
+
+
 def _assert_finite(x):
     if isinstance(x, dict):
         for v in x.values(): _assert_finite(v)
@@ -107,6 +132,10 @@ def test_build_observation_groups_and_fields(tmp_path):
         assert t["volume"]["cvd"]["ratio"] and "vwap" in t["volume"]
         assert t["vp"]["available"] and t["vp"]["poc"] is not None
         assert isinstance(t["divergences"], list) and isinstance(t["patterns"], list) and isinstance(t["events"], list)
+        assert set(t["momentum"]["stoch_rsi"]) >= {"k", "d", "zone", "state"}
+        assert "utc_day" in t["volume"]["vwap"] and "session" in t["volume"]["vwap"]
+        assert "market_structure" in t["trend"] and "bias" in t["trend"]["market_structure"]
+        assert t["vp"]["rolling_24h"]["available"] is True
     assert rec["levels"]["price"] > 0
     for b in rec["levels"]["support"]:
         assert b["side"] == "support" and b["high"] < rec["levels"]["price"] and b["dist_atr"] >= 0
@@ -115,6 +144,12 @@ def test_build_observation_groups_and_fields(tmp_path):
     if rec["levels"]["nearest_support"]:
         assert rec["levels"]["nearest_support"] == rec["levels"]["support"][0]
     assert rec["levels"]["prior_day"] is not None and rec["levels"]["prior_day"]["high"] > rec["levels"]["prior_day"]["low"]
+    assert rec["levels"]["prior_day"]["vwap"] is not None
+    fib = rec["levels"]["fibonacci"]
+    assert fib and fib["basis"] in ("up", "down") and fib["retracements"]
+    rnd = rec["levels"]["round_numbers"]
+    assert rnd and rnd["levels"]
+    assert rec["levels"]["bands_total"] > 0
     p = rec["positioning"]
     assert p["open_interest"]["available"] and p["open_interest"]["delta_pct"]["24h"] is not None
     assert p["long_short_ratio"]["available"] and p["long_short_ratio"]["z_168h"] is not None
@@ -125,6 +160,8 @@ def test_build_observation_groups_and_fields(tmp_path):
     assert rec["regime"]["labels"]
     assert rec["quality"]["ok"] is True
     assert "liquidations" in rec["quality"]["missing"]
+    # 无 peer 时 cross 明确不可用（不阻塞）
+    assert rec["cross_asset"]["peers"][0]["available"] is False
     assert "micro" in rec["params"] or rec["params"]
     # JSON-safe / 无 NaN/Inf
     _assert_finite(rec)
@@ -161,3 +198,59 @@ def test_optional_derived_missing_is_graceful(tmp_path):
     assert "taker_long_short_ratio" in rec["quality"]["missing"]
     assert rec["regime"]["flags"]["optional_derived_missing"] is True
     assert rec["quality"]["derived"]["liquidations"] is False
+
+
+def test_cross_asset_structure_fib_round_and_peer_key(tmp_path):
+    cfg = _root(tmp_path)
+    _add_peer(tmp_path)
+    rec = obs_stage.build_observation_artifact(SYM, TS, cfg)
+    ca = rec["cross_asset"]
+    assert ca["available"] is True and ca["peers"][0]["symbol"] == "XAUTUSDT"
+    peer = ca["peers"][0]
+    assert peer["available"] is True and peer["ratio"] > 0 and peer["peer_price"] > 0
+    c24 = peer["correlation"]["micro"]["24h"]
+    c72 = peer["correlation"]["macro"]["72h"]
+    assert c24["available"] and c24["corr"] is not None and c72["available"]
+    assert peer["ratio_change_pct"]["24h"]["available"] and peer["ratio_percentile_168h"] is not None
+    assert peer["lead_lag"]["available"] and peer["lead_lag"]["best_lag"] is not None
+    # fib / round 进入 bands 与 dedicated 字段
+    bands = rec["levels"]["support"] + rec["levels"]["resistance"] + rec["levels"]["at_price"]
+    assert any("fib" in b["sources"] for b in bands) and any("round" in b["sources"] for b in bands)
+    # 结构：BOS/CHoCH 字段存在；events 含 structure 类型（若近期发生）
+    for tfname in ("micro", "macro"):
+        ms = rec["timeframes"][tfname]["trend"]["market_structure"]
+        assert ms["bias"] in ("bullish", "bearish", "neutral") and "events" in ms
+    # peer 数据变化 → observation key 变化（peer hash 进 key）
+    key1 = rec["key"]
+    path = klines_path("XAUTUSDT", "15m", cfg)
+    rows = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines()]
+    rows[-1]["close"] = rows[-1]["close"] + 5.0
+    write_jsonl(path, rows)
+    rec2 = obs_stage.build_observation_artifact(SYM, TS, cfg)
+    assert rec2["key"] != key1
+    assert rec2["cross_asset"]["peers"][0]["ratio"] != peer["ratio"]
+
+
+def test_snapshot_generator_observation_raw_and_png(tmp_path):
+    from src.pipeline.snapshot import render_snapshot
+    cfg = _root(tmp_path)
+    # 1) Step2 observation → 文本摘要（默认不落盘）
+    sn = render_snapshot(SYM, TS, cfg, source="observation")
+    assert sn["available"] is True and sn["observation_built"] is True and sn["png"]["macro"] is None
+    assert "[macro 1h]" in sn["observation_text"] and "levels:" in sn["observation_text"]
+    assert "cross_asset" in sn["observation_text"] or "positioning:" in sn["observation_text"]
+    assert not (tmp_path / SYM / "observation").exists()          # 内存构建，不写 artifact
+    # 2) Step1 raw → 现有文本全景
+    sn_raw = render_snapshot(SYM, TS, cfg, source="raw", render_png=False)
+    assert sn_raw["available"] is True and sn_raw["macro_text"] and sn_raw["micro_text"]
+    assert sn_raw["png"]["macro"] is None and sn_raw["png_dir"] is None
+    # 3) 需要图才 runtime 生成（显式 out_dir；不落数据根）
+    out = tmp_path / "snap"
+    sn_png = render_snapshot(SYM, TS, cfg, source="observation", render_png=True, out_dir=str(out))
+    assert sn_png["available"] is True and sn_png["ephemeral"] is False
+    for k in ("macro", "micro"):
+        assert sn_png["png"][k] and (out / Path(sn_png["png"][k]).name).is_file() or (out / sn_png["png"][k]).is_file()
+    assert not (tmp_path / SYM / "runs").exists() and not (tmp_path / SYM / "snapshots").exists()
+    # 4) write_observation=True 才落 observation artifact
+    sn_w = render_snapshot(SYM, TS, cfg, source="observation", write_observation=True)
+    assert sn_w["available"] and (tmp_path / SYM / "observation").is_dir()

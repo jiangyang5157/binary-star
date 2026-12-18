@@ -40,3 +40,4 @@ python3 -m src.pipeline.profile use 1h_4h
 - 可选 per-profile 覆盖：`config/timeframes/<id>/observation.yaml`（深合并；当前无，按需新增）。
 - 校验：`python3 scripts/config_validate.py`（含各 profile 的 observation 配置校验）。
 - 新 Stage 2：`python3 -m src.stages.observation <SYMBOL> --ts ... [--timeframe ...] [--data-root ...] [--no-write]`（见 `docs/notes/design-step2-observation.md`）。
+- 跨品种集合：`config/system.yaml data.cross_assets`（同 root 对齐；用于 cross_asset 观测）；Snapshot：`python3 scripts/snapshot.py <SYMBOL> --ts ... [--source observation|raw] [--png]`。

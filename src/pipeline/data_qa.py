@@ -212,10 +212,15 @@ def build_dataset_manifest(root: Optional[Path] = None, cfg: Optional[dict] = No
         root_disp = str(root.relative_to(Path(resolve_project_root())))
     except ValueError:
         root_disp = str(root)
+    cross = [str(x).upper() for x in ((cfg.get("data") or {}).get("cross_assets") or [])]
+    cross_info = {"declared": cross,
+                  "present": [s for s in cross if (root / s / "history").is_dir()],
+                  "missing": [s for s in cross if not (root / s / "history").is_dir()]}
     return {
         "dataset_version": dataset_version,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "root": root_disp,
+        "cross_assets": cross_info,
         "profile": {"id": prof["id"], "legacy": prof["legacy"], "micro": prof["micro"],
                     "macro": prof["macro"], "profile_hash": prof["profile_hash"],
                     "scheme_hash": prof["scheme_hash"]},

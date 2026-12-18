@@ -26,7 +26,7 @@
   - OI / LS / taker LS / top LS：REST 只能拿最近 ~30d；funding 按 symbol 节奏；liquidations 无公开源（`false` + 注释，按缺失）；
   - 更长 OI/LS/funding/klines：`scripts/backfill_archive.py --timeframe <profile> --fresh …`（Vision 归档；taker/top LS 不在归档内→只有新抓的 30d 有）。
 - [ ] 5. 跑 `scripts/freeze_raw_data.py --root data --out docs/notes/data-vN-manifest.json`；确认 `ok=true`；查看 `profile status`。
-- [ ] 6. 跑新架构全 flow（**Observation v1 → Step3 新 read/decision** → audit → 策略/进化按 finalize 结果）；旧 `feature`/`read` 仅 legacy；新 key/version 下重建 baseline/shadow（若需要）。
+- [ ] 6. 跑新架构全 flow（**Observation v1 → Step3 新 read/decision** → audit → 策略/进化按 finalize 结果）；旧 `feature`/`read` 仅 legacy；新 key/version 下重建 baseline/shadow（若需要）；数据清单 `scripts/data_inventory.py` 更新。
 - [ ] 7. 写 `scripts/archive_raw.py` 并归档最新 raw + manifest（仓库外持久位置；记录 sha256）。
 - [ ] 8. 更新 `README`/`platform-freeze`/`long-term-memory`/`architecture` 与旧文档引用；全量 tests + `config_validate` + 新根 QA。
 - [ ] 9. 可选：旧 `labs/`/v2 profile 去留按 finalize 结论清理；新数据根是否纳入定时前向采集再定。

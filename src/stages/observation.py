@@ -33,6 +33,21 @@ def _all_derived(symbol: str, ts: int, cfg: dict) -> Dict[str, List[Any]]:
     return {k: load_derived(symbol, k, cfg, end_ms=ts) for k in ALL_DERIVED_KINDS}
 
 
+def _peer_data(symbol: str, ts: int, cfg: dict, obs_cfg: dict) -> tuple:
+    """跨品种 peer windows + hashes（Step1 同 root 多 symbol raw 对齐；缺失 → None/缺失标记）。"""
+    ccfg = obs_cfg.get("cross") or {}
+    assets = [str(a).upper() for a in (ccfg.get("assets") or (cfg.get("data") or {}).get("cross_assets") or [])]
+    windows: Dict[str, Optional[dict]] = {}
+    hashes: Dict[str, Optional[str]] = {}
+    for peer in assets:
+        if peer == symbol.upper():
+            continue
+        w = window_at(peer, ts, cfg) if peer else None
+        windows[peer] = w
+        hashes[peer] = (window_hashes(w)[0] if w is not None else None)
+    return windows, hashes
+
+
 def observation_key_at(symbol: str, ts: int, cfg: Optional[dict] = None,
                        obs_cfg: Optional[dict] = None) -> Optional[tuple]:
     """返回 (window, klines_hash, derived_hash, extra_hash, obs_key, obs_cfg)；窗口不足→None。"""
@@ -43,7 +58,8 @@ def observation_key_at(symbol: str, ts: int, cfg: Optional[dict] = None,
         return None
     klines_hash, derived_hash = window_hashes(window)
     derived_all = _all_derived(symbol, ts, cfg)
-    extra_hash = keys.H("obs_derived", derived_all)
+    _, peer_hashes = _peer_data(symbol, ts, cfg, obs_cfg)
+    extra_hash = keys.H("obs_derived", derived_all, peer_hashes)
     obs_ver = observation_version(obs_cfg)
     okey = keys.observation_key(symbol, ts, klines_hash, derived_hash, extra_hash, obs_ver)
     return window, klines_hash, derived_hash, extra_hash, okey, obs_cfg
@@ -74,11 +90,12 @@ def build_observation_artifact(symbol: str, ts: int, cfg: Optional[dict] = None,
             return rec
     prof = _profile.active_profile()
     derived = _all_derived(symbol, ts, cfg)
+    peer_windows, _ = _peer_data(symbol, ts, cfg, obs_cfg)
     ver = {"obs_version": observation_version(obs_cfg), "config_hash": observation_config_hash(obs_cfg),
            "profile": prof["id"], "profile_hash": prof["profile_hash"],
            "klines_hash": klines_hash, "derived_hash": derived_hash, "extra_hash": extra_hash}
     payload = build_observation(symbol, int(ts), window, derived, cfg=obs_cfg, sys_cfg=cfg,
-                                version_info=ver, key=okey)
+                                version_info=ver, key=okey, peer_windows=peer_windows)
     payload["created_at"] = keys.now_iso()
     if write:
         artifacts.write_artifact("observation", symbol, int(ts), okey, payload, cfg)

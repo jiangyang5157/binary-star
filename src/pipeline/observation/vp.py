@@ -194,10 +194,14 @@ def prior_day_vp(micro_candles, ts: int, cfg: dict, interval_ms: int) -> Optiona
     snap = vp_snapshot(sub.to_dict("records"), cfg, price)
     if not snap.get("available"):
         return None
+    tp = (sub["high"] + sub["low"] + sub["close"]) / 3.0
+    vv = float(sub["volume"].sum())
+    pd_vwap = float((tp * sub["volume"]).sum() / vv) if vv > 0 else None
     return {
         "date": time.strftime("%Y-%m-%d", time.gmtime(p0 / 1000)),
         "bars": len(sub), "open": _r(sub["open"].iloc[0], 6), "high": _r(sub["high"].max(), 6),
         "low": _r(sub["low"].min(), 6), "close": _r(sub["close"].iloc[-1], 6),
+        "vwap": _r(pd_vwap, 6),
         "poc": snap.get("poc"), "vah": snap.get("vah"), "val": snap.get("val"),
     }
 

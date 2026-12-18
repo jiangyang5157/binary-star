@@ -67,11 +67,13 @@ def observation_version(cfg: Optional[dict] = None, profile_id: Optional[str] = 
 
 _REQUIRED = {
     "trend": ("ema_periods", "adx_period", "efficiency_lookback", "linreg_lookback", "swing_left", "swing_right"),
-    "momentum": ("rsi_periods", "macd", "stochastic", "kdj", "cci_period", "williams_r_period", "mfi_period"),
+    "momentum": ("rsi_periods", "macd", "stochastic", "kdj", "cci_period", "williams_r_period", "mfi_period", "stoch_rsi"),
     "volatility": ("atr_period", "bollinger", "keltner", "donchian_period", "realized_vol_hours"),
-    "volume": ("ma_bars", "cvd_windows", "obv_slope_bars", "cmf_period", "vwap_hours"),
+    "volume": ("ma_bars", "cvd_windows", "obv_slope_bars", "cmf_period", "vwap_hours", "sessions"),
     "volume_profile": ("value_area_ratio", "resolution_bins", "max_volume_node_count"),
-    "levels": ("merge_atr", "max_per_side"),
+    "levels": ("merge_atr", "max_per_side", "fibonacci", "round_numbers"),
+    "structure": ("lookback_bars", "event_lookback_bars"),
+    "cross": ("enabled", "assets", "corr_hours_micro", "corr_hours_macro", "leadlag_bars"),
     "divergence": ("lookback_bars", "pivot_left", "pivot_right", "max_age_bars", "indicators"),
     "thresholds": ("rsi_overbought", "rsi_oversold", "volume_surge", "near_level_atr"),
 }
@@ -108,4 +110,12 @@ def validate_observation_config(cfg: Optional[dict] = None, profile_id: Optional
         raise ValueError("observation.divergence 参数非法")
     if not (0 < float(cfg["thresholds"]["rsi_oversold"]) < float(cfg["thresholds"]["rsi_overbought"]) < 100):
         raise ValueError("observation.thresholds RSI 阈值非法")
+    if not cfg["cross"]["assets"] or not isinstance(cfg["cross"]["assets"], list):
+        raise ValueError("observation.cross.assets 不能为空")
+    if not isinstance(cfg["levels"]["fibonacci"], dict) or not cfg["levels"]["fibonacci"].get("ratios"):
+        raise ValueError("observation.levels.fibonacci.ratios 不能为空")
+    if not isinstance(cfg["levels"]["round_numbers"], dict):
+        raise ValueError("observation.levels.round_numbers 必须是 mapping")
+    if not isinstance(cfg["volume"]["sessions"], dict) or not cfg["volume"]["sessions"]:
+        raise ValueError("observation.volume.sessions 不能为空")
     return cfg

@@ -228,3 +228,15 @@ def pivot_indices(series: pd.Series, left: int = 3, right: int = 3, mode: str = 
         elif mode == "low" and v == win.min() and (win == v).sum() <= right + 1:
             out.append(i)
     return out
+
+
+def stoch_rsi(close: pd.Series, rsi_period: int = 14, stoch_period: int = 14,
+              k_smooth: int = 3, d_smooth: int = 3):
+    """Stochastic RSI（0..100）。返回 (k, d)。"""
+    r = rsi(close, rsi_period)
+    ll = r.rolling(stoch_period).min()
+    hh = r.rolling(stoch_period).max()
+    raw = (r - ll) / (hh - ll + 1e-12) * 100
+    k = raw.ewm(alpha=1 / k_smooth, adjust=False).mean()
+    d = k.ewm(alpha=1 / d_smooth, adjust=False).mean()
+    return k, d

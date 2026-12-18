@@ -6,6 +6,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from src.pipeline.observation import config as cfgmod
+from src.pipeline.observation import cross as crossmod
 from src.pipeline.observation import levels as lvmod
 from src.pipeline.observation import positioning as posmod
 from src.pipeline.observation import regime as regmod
@@ -65,7 +66,8 @@ def _session(ts: int) -> dict:
 
 def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, List[Any]],
                       cfg: Optional[dict] = None, sys_cfg: Optional[dict] = None,
-                      version_info: Optional[dict] = None, key: Optional[str] = None) -> dict:
+                      version_info: Optional[dict] = None, key: Optional[str] = None,
+                      peer_windows: Optional[Dict[str, Optional[dict]]] = None) -> dict:
     """组装一个 ts 的 Observation。
 
     - window: ``window_at`` 的输出（micro/macro 原始 bars + meta；不重复存 raw）；
@@ -104,6 +106,7 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
                                 prior_day, price, micro_atr, cfg)
     regime = regmod.build_regime(micro if isinstance(micro, dict) else {}, macro if isinstance(macro, dict) else {},
                                  positioning, levels, cfg)
+    cross_asset = crossmod.build_cross(symbol, window, peer_windows or {}, cfg, sys_cfg, int(ts))
     # quality
     missing: List[str] = []
     warnings: List[str] = []
@@ -115,6 +118,9 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
         warnings.append("liquidations unavailable: Binance has no public market-wide endpoint (treated as absent)")
     if missing:
         warnings.append(f"optional derived unavailable: {[m for m in missing if m != 'liquidations']}")
+    for cp in (cross_asset.get("peers") or []):
+        if not cp.get("available"):
+            warnings.append(f"cross asset {cp.get('symbol')} unavailable: {cp.get('reason')}")
     if prior_day is None:
         warnings.append("prior_day_vp unavailable (window insufficient/partial prior UTC day)")
     for name, tf_ in (("micro", micro), ("macro", macro)):
@@ -157,6 +163,7 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
         "timeframes": {"micro": micro, "macro": macro},
         "levels": levels,
         "positioning": positioning,
+        "cross_asset": cross_asset,
         "regime": regime,
         "quality": quality,
         "params": cfg,

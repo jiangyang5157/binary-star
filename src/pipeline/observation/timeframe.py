@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import time
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
@@ -93,6 +94,74 @@ def _cross_info(a: pd.Series, b: pd.Series, price_ts: List[int], max_scan: int =
             "last_cross_ts": int(price_ts[idx]) if idx is not None and 0 <= idx < len(price_ts) else None}
 
 
+
+def _pivot_context(highs: List[dict], lows: List[dict], pivot_ts: int) -> str:
+    """该 pivot 之前的市场结构（HH/HL=up, LH/LL=down, 否则 mixed）。"""
+    ph = [h for h in highs if h["ts"] < pivot_ts][-2:]
+    pl = [l for l in lows if l["ts"] < pivot_ts][-2:]
+    if len(ph) == 2 and len(pl) == 2:
+        hh = ph[-1]["price"] > ph[-2]["price"]; hl = pl[-1]["price"] > pl[-2]["price"]
+        lh = ph[-1]["price"] < ph[-2]["price"]; ll = pl[-1]["price"] < pl[-2]["price"]
+        if hh and hl:
+            return "bull"
+        if lh and ll:
+            return "bear"
+    return "mixed"
+
+
+def _structure_events(df: pd.DataFrame, ts: List[int], highs: List[dict], lows: List[dict], cfg: dict) -> List[dict]:
+    """显式 BOS / CHoCH（break of structure / change of character）。
+
+    对每个已确认 swing pivot，找其后第一根收盘突破该 pivot 的 bar：
+      - 之前结构为 up（HH/HL）+ 突破 swing high → BOS bull；之前为 down + 突破 high → CHoCH bull；
+      - 之前结构为 down（LH/LL）+ 跌破 swing low → BOS bear；之前为 up + 跌破 low → CHoCH bear；
+      - 结构 mixed → breakout（不作 BOS/CHoCH 断言）。
+    """
+    st = cfg.get("structure") or {}
+    ev_look = int(st.get("event_lookback_bars", 24))
+    n = len(df); close = df["close"]
+    out: List[dict] = []
+    for h in highs:
+        if h["i"] >= n - 1:
+            continue
+        j = None
+        for k in range(h["i"] + 1, n):
+            if float(close.iloc[k]) > h["price"]:
+                j = k; break
+        if j is None:
+            continue
+        age = n - 1 - j
+        if age > ev_look:
+            continue
+        ctx = _pivot_context(highs, lows, h["ts"])
+        typ = "bos" if ctx == "bull" else ("choch" if ctx == "bear" else "breakout")
+        out.append({"type": typ, "side": "bull", "level": rnd(h["price"], 6), "pivot_ts": h["ts"],
+                    "break_ts": ts[j], "age_bars": age, "close": rnd(float(close.iloc[j]), 6), "context": ctx})
+    for l in lows:
+        if l["i"] >= n - 1:
+            continue
+        j = None
+        for k in range(l["i"] + 1, n):
+            if float(close.iloc[k]) < l["price"]:
+                j = k; break
+        if j is None:
+            continue
+        age = n - 1 - j
+        if age > ev_look:
+            continue
+        ctx = _pivot_context(highs, lows, l["ts"])
+        typ = "bos" if ctx == "bear" else ("choch" if ctx == "bull" else "breakout")
+        out.append({"type": typ, "side": "bear", "level": rnd(l["price"], 6), "pivot_ts": l["ts"],
+                    "break_ts": ts[j], "age_bars": age, "close": rnd(float(close.iloc[j]), 6), "context": ctx})
+    seen = set(); res = []
+    for e in sorted(out, key=lambda x: (x["age_bars"], x["type"], x["pivot_ts"])):
+        k = (e["type"], e["side"], e["pivot_ts"])
+        if k in seen:
+            continue
+        seen.add(k); res.append(e)
+    return res
+
+
 def _trend_block(df: pd.DataFrame, ts: List[int], atr: float, cfg: dict) -> dict:
     t = cfg.get("trend") or {}
     close = df["close"]; high = df["high"]; low = df["low"]
@@ -150,8 +219,12 @@ def _trend_block(df: pd.DataFrame, ts: List[int], atr: float, cfg: dict) -> dict
     hi_idx = [i for i in ind.pivot_indices(high, sw_l, sw_r, mode="high") if i >= len(df) - sw_look]
     lo_idx = [i for i in ind.pivot_indices(low, sw_l, sw_r, mode="low") if i >= len(df) - sw_look]
     n = len(df)
-    highs = [{"ts": ts[i], "price": rnd(float(high.iloc[i]), 6), "age_bars": n - 1 - i} for i in hi_idx[-5:]]
-    lows = [{"ts": ts[i], "price": rnd(float(low.iloc[i]), 6), "age_bars": n - 1 - i} for i in lo_idx[-5:]]
+    st_cfg = cfg.get("structure") or {}
+    st_look = int(st_cfg.get("lookback_bars", 120))
+    hi_all = [{"i": i, "ts": ts[i], "price": float(high.iloc[i])} for i in hi_idx if i >= n - st_look]
+    lo_all = [{"i": i, "ts": ts[i], "price": float(low.iloc[i])} for i in lo_idx if i >= n - st_look]
+    highs = [{"ts": h["ts"], "price": rnd(h["price"], 6), "age_bars": n - 1 - h["i"]} for h in hi_all[-5:]]
+    lows = [{"ts": l["ts"], "price": rnd(l["price"], 6), "age_bars": n - 1 - l["i"]} for l in lo_all[-5:]]
     structure = "mixed"; broke_high = broke_low = None
     if len(highs) >= 2 and len(lows) >= 2:
         hh = highs[-1]["price"] > highs[-2]["price"]; hl = lows[-1]["price"] > lows[-2]["price"]
@@ -164,6 +237,20 @@ def _trend_block(df: pd.DataFrame, ts: List[int], atr: float, cfg: dict) -> dict
         broke_high = bool(price > highs[-1]["price"])
     if lows:
         broke_low = bool(price < lows[-1]["price"])
+    structure_events = _structure_events(df, ts, hi_all, lo_all, cfg)
+    last_bos = next((e for e in structure_events if e["type"] == "bos"), None)
+    last_choch = next((e for e in structure_events if e["type"] == "choch"), None)
+    if last_bos and (not last_choch or last_bos["age_bars"] <= last_choch["age_bars"]):
+        ms_bias = "bullish" if last_bos["side"] == "bull" else "bearish"
+    elif last_choch:
+        ms_bias = "bearish" if last_choch["side"] == "bull" else "bullish"   # CHoCH bull = 转多; bear = 转空
+    else:
+        ms_bias = ("bullish" if structure == "HH_HL" else ("bearish" if structure == "LH_LL" else "neutral"))
+    market_structure = {
+        "state": structure, "bias": ms_bias,
+        "last_bos": last_bos, "last_choch": last_choch,
+        "events": structure_events[:8],
+    }
     return {
         "ema": emas, "ema_stack": stack, "price_vs_ema_long": price_vs, "alignment": alignment,
         "crosses": crosses,
@@ -172,6 +259,7 @@ def _trend_block(df: pd.DataFrame, ts: List[int], atr: float, cfg: dict) -> dict
         "efficiency_ratio": rnd(er, 4), "linreg": linreg,
         "swings": {"structure": structure, "highs": highs, "lows": lows,
                    "broke_last_high": broke_high, "broke_last_low": broke_low},
+        "market_structure": market_structure,
         "direction_hint": ("up" if (stack == "bullish" or (er or 0) > 0.25) and (er or 0) >= -0.2 else
                            ("down" if (stack == "bearish" or (er or 0) < -0.25) and (er or 0) <= 0.2 else "flat")),
     }
@@ -228,7 +316,23 @@ def _momentum_block(df: pd.DataFrame, atr: float, cfg: dict, ts=None) -> dict:
                 "zone": ("overbought" if mfi_v is not None and mfi_v >= 80 else ("oversold" if mfi_v is not None and mfi_v <= 20 else "neutral")),
                 "slope_3": rnd((mfi_v - mfi_prev) if (mfi_v is not None and mfi_prev is not None) else None, 2)},
         "roc_pct": rocs,
+        "stoch_rsi": _stoch_rsi_block(close, m),
         "_series": {"rsi14": rsi_series.get("14", ind.rsi(close, 14)), "macd_hist": hist_s},
+    }
+
+
+
+def _stoch_rsi_block(close: pd.Series, m: dict) -> dict:
+    c = m.get("stoch_rsi") or {}
+    k_s, d_s = ind.stoch_rsi(close, int(c.get("rsi_period", 14)), int(c.get("stoch_period", 14)),
+                             int(c.get("k_smooth", 3)), int(c.get("d_smooth", 3)))
+    k_v, d_v = _last(k_s), _last(d_s)
+    return {
+        "k": rnd(k_v, 2), "d": rnd(d_v, 2),
+        "zone": ("overbought" if k_v is not None and k_v >= float(c.get("overbought", 80)) else
+                 ("oversold" if k_v is not None and k_v <= float(c.get("oversold", 20)) else "neutral")),
+        "state": ("bullish" if k_v is not None and d_v is not None and k_v > d_v else "bearish"),
+        "k_slope_3": rnd((k_v - _prev(k_s, 3)) if (k_v is not None and _prev(k_s, 3) is not None) else None, 2),
     }
 
 
@@ -300,7 +404,7 @@ def _volatility_block(df: pd.DataFrame, atr: float, cfg: dict, interval_min: flo
     }
 
 
-def _volume_block(df: pd.DataFrame, cfg: dict, interval_min: float) -> dict:
+def _volume_block(df: pd.DataFrame, cfg: dict, interval_min: float, ts: Optional[List[int]] = None) -> dict:
     v = cfg.get("volume") or {}
     close, high, low = df["close"], df["high"], df["low"]
     vol, qv, tbq = df["volume"], df["quote_volume"], df["taker_buy_quote"]
@@ -336,15 +440,39 @@ def _volume_block(df: pd.DataFrame, cfg: dict, interval_min: float) -> dict:
     cmf_v = _last(ind.cmf(high, low, close, vol, int(v.get("cmf_period", 20))))
     cmf_info = {"value": rnd(cmf_v, 4), "zone": ("buying" if cmf_v is not None and cmf_v > 0.1 else ("selling" if cmf_v is not None and cmf_v < -0.1 else "neutral"))}
     vwaps = {}
+    last_atr = _last(ind.atr(high, low, close, 14)) or 1e-9
     for h in v.get("vwap_hours", [6, 24, 72]):
         bars = _bars_for_hours(float(h), interval_min)
         if len(df) >= max(5, bars):
             s = ind.vwap(high, low, close, vol, bars); vv = _last(s)
             vwaps[f"{int(h)}h"] = {"value": rnd(vv, 6), "dist_pct": rnd((price / vv - 1) * 100, 4) if vv else None,
-                                   "dist_atr": rnd((price - vv) / max(_last(ind.atr(high, low, close, 14)) or 1e-9, 1e-9), 3) if vv else None,
+                                   "dist_atr": rnd((price - vv) / last_atr, 3) if vv else None,
                                    "state": ("above" if (vv is not None and price > vv) else "below")}
         else:
             vwaps[f"{int(h)}h"] = {"value": None, "note": "insufficient_bars"}
+    # session/day VWAP（UTC 日 + 当前 session；盘中锚定 VWAP，Step3 常用）
+    now_ts = int(ts[-1]) if ts else int(df["open_time"].iloc[-1])
+    day_start = (now_ts // 86_400_000) * 86_400_000
+    hour = time.gmtime((now_ts + int(round(interval_min * 60_000))) / 1000).tm_hour
+    sessions = v.get("sessions") or {"asia": [0, 7], "europe": [7, 13], "us": [13, 21], "late": [21, 24]}
+    cur_sess = "late"; s_lo, s_hi = 21, 24
+    for name, rng in sessions.items():
+        if int(rng[0]) <= hour < int(rng[1]):
+            cur_sess, s_lo, s_hi = name, int(rng[0]), int(rng[1]); break
+    def _anchored(lo_ms: int, hi_ms: int):
+        sub = df[(df["open_time"] >= lo_ms) & (df["open_time"] < hi_ms)]
+        vv = float(sub["volume"].sum()) if len(sub) else 0.0
+        if len(sub) < 2 or vv <= 0:
+            return {"value": None, "bars": int(len(sub)), "note": "insufficient_bars"}
+        tp = (sub["high"] + sub["low"] + sub["close"]) / 3.0
+        val = float((tp * sub["volume"]).sum() / vv)
+        return {"value": rnd(val, 6), "bars": int(len(sub)),
+                "dist_pct": rnd((price / val - 1) * 100, 4),
+                "dist_atr": rnd((price - val) / last_atr, 3),
+                "state": ("above" if price > val else "below")}
+    vwaps["utc_day"] = {"session": "utc_day", **_anchored(day_start, day_start + 86_400_000)}
+    vwaps["session"] = {"session": cur_sess, "range_hours": [s_lo, s_hi],
+                        **_anchored(day_start + s_lo * 3_600_000, day_start + s_hi * 3_600_000)}
     # price-volume correlation (returns vs volume change)
     ret = close.pct_change(); vchg = vol.pct_change()
     corr = None
@@ -386,7 +514,28 @@ def _patterns(df: pd.DataFrame, ts: List[int], cfg: dict) -> List[dict]:
             out.append({"name": "inside_bar", "side": "neutral", "bars_ago": ago, "strength": None})
         if h > ph and l < pl:
             out.append({"name": "outside_bar", "side": "neutral", "bars_ago": ago, "strength": None})
-    return out[:12]
+        # 更多形态：marubozu / spinning top / harami / tweezer / 三兵·三鸦 / 星线
+        if body >= 0.85 * rng:
+            out.append({"name": "marubozu", "side": ("bull" if c > o else "bear"), "bars_ago": ago, "strength": rnd(body / rng, 2)})
+        if 0.1 * rng < body <= 0.3 * rng and lo >= 0.25 * rng and up >= 0.25 * rng:
+            out.append({"name": "spinning_top", "side": "neutral", "bars_ago": ago, "strength": None})
+        if ago >= 1 and abs(pc - po) > abs(c - o) and abs(c - o) <= 0.5 * abs(pc - po) and max(c, o) <= max(pc, po) and min(c, o) >= min(pc, po):
+            out.append({"name": ("bullish_harami" if pc < po else "bearish_harami"), "side": ("bull" if pc < po else "bear"), "bars_ago": ago, "strength": None})
+        if ago >= 1 and abs(h - ph) <= 0.05 * rng and abs(l - pl) <= 0.05 * rng:
+            out.append({"name": "tweezer", "side": ("bear" if h >= l else "bull"), "bars_ago": ago, "strength": None})
+        if i >= 2:
+            o2, h2, l2, c2 = (float(df[k].iloc[i - 2]) for k in ("open", "high", "low", "close"))
+            if c > o and c2 > o2 and pc > po and c > pc and c2 > po and all(float(df[k].iloc[i - j]) > float(df[k].iloc[i - j - 1]) for j in (0, 1, 2) for k in ("close", "open")):
+                out.append({"name": "three_white_soldiers", "side": "bull", "bars_ago": ago, "strength": None})
+            if c < o and c2 < o2 and pc < po and c < pc and c2 < po and all(float(df[k].iloc[i - j]) < float(df[k].iloc[i - j - 1]) for j in (0, 1, 2) for k in ("close", "open")):
+                out.append({"name": "three_black_crows", "side": "bear", "bars_ago": ago, "strength": None})
+            # morning/evening star：3-bar 反转（中 bar 小实体，当前 bar 收复/跌破第一 bar 实体中点）
+            body2 = abs(pc - po); rng2 = ph - pl
+            if body2 <= 0.35 * rng2 and c2 < o2 and c > o and c >= (o2 + c2) / 2 and min(pc, po) < c2:
+                out.append({"name": "morning_star", "side": "bull", "bars_ago": ago, "strength": None})
+            if body2 <= 0.35 * rng2 and c2 > o2 and c < o and c <= (o2 + c2) / 2 and max(pc, po) > c2:
+                out.append({"name": "evening_star", "side": "bear", "bars_ago": ago, "strength": None})
+    return out[:24]
 
 
 def _events(df: pd.DataFrame, ts: List[int], blocks: dict, divergences: List[dict], cfg: dict,
@@ -402,6 +551,10 @@ def _events(df: pd.DataFrame, ts: List[int], blocks: dict, divergences: List[dic
         idx = n - 1 - int(age)
         out.append({"type": etype, "bars_ago": int(age), "ts": ts[idx] if 0 <= idx < len(ts) else None, **kw})
 
+    # 显式 BOS / CHoCH / breakout
+    for ev in ((blocks["trend"].get("market_structure") or {}).get("events") or []):
+        add(ev.get("type", "structure"), ev.get("age_bars"), side=ev.get("side"), level=ev.get("level"),
+            context=ev.get("context"), close=ev.get("close"))
     # EMA/MACD crosses from cross info
     for pair, ci in (blocks["trend"].get("crosses") or {}).items():
         if ci.get("bars_ago") is not None:
@@ -474,7 +627,7 @@ def build_timeframe(candles, interval: str, interval_min: float, cfg: dict) -> d
     trend = _trend_block(df, ts, atr, cfg)
     momentum = _momentum_block(df, atr, cfg, ts)
     volatility = _volatility_block(df, atr, cfg, interval_min)
-    volume = _volume_block(df, cfg, interval_min)
+    volume = _volume_block(df, cfg, interval_min, ts)
     # VP
     touch_n = min(len(df), 120 if interval_min <= 15 else 60)
     vp = vpmod.vp_snapshot(candles, cfg, price, touch_candles=candles[-touch_n:])

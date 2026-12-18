@@ -17,6 +17,7 @@
 | Orderbook / aggTrades 历史 / 1d 原生 | — | 不采集 | v1 明确不含（1d/prior-day 可从 klines 派生） |
 
 - API 限制已写入 `config/system.yaml data.derive`、`src/store/history.py`、`src/infrastructure/binance/client.py`；缺失项不阻塞任何 key/架构。
+- **Step1 扩展（跨品种）**：`system.yaml data.cross_assets: [BTCUSDT, XAUTUSDT]` 声明同一 root 内对齐的多品种 raw（跨品种相关/比值/相对强弱/lead-lag 输入）；不改 raw 文件格式/旧 key；`config_validate` 校验注册；observation 把 peer klines hash 纳入 key。
 - **当前 `backtest/` 覆盖**（manifest 记录精确值）：klines 2026-11-01T23:00Z → 2026-12-15T07:00/08:00/08:30Z（43.4d）；OI/LS 706 条 2026-11-15T23:00Z → 12-15T08:00Z（29.4d）；funding BTC 131 / XAUT 177；无 liquidations；taker/top LS 为新增项，旧根未采（新根下次 derived 抓取自动带上，只 note 不报错）。
 - 决策窗口从 2026-11-16T00:00Z 起（derived 起点）；raw 多出的 ~14d 是 warmup。
 
@@ -38,7 +39,7 @@
 - `python3 scripts/freeze_raw_data.py --root backtest --out docs/notes/data-v1-manifest.json`（或 `python3 -m src.pipeline.data_qa ...`）：
   - 校验：manifest 匹配、排序、重复、缺口、OHLC 合法、必需字段/扩展字段、derived 必需项存在/非空/排序/去重/字段、坏行；`ok=false` 非零退出；
   - 输出：`dataset_version=raw_v1`、时间、`root`（相对）、profile/hash、source/api_limits、每文件 rows/first/last/gaps/dups/bad/`sha256`/bytes；只读，不写数据根。
-- 当前 manifest：`ok=true`（BTC/XAUT；见 `data-v1-manifest.json`）。
+- 当前 manifest：`ok=true`（BTC/XAUT；见 `data-v1-manifest.json`）；含 `cross_assets` 对齐清单（声明/存在/缺失）。
 - `profile status` 复用同一 QA 摘要（`--no-hash`）显示当前 profile/root/manifest/覆盖/写回能力。
 - 冻结含义：`backtest/` raw 不再写；新数据/新周期进新根；raw 本体不入 git（`.gitignore`），manifest 的 sha256 作为完整性锚点；如需离线归档可 `tar -czf` 打包到仓库外并记录 hash（未做，见 residual）。
 

@@ -30,6 +30,8 @@ def test_macd_stochastic_adx_cci_wr_mfi():
     assert -100 <= wr <= 0
     mfi = ind.mfi(high, low, close, vol).iloc[-1]
     assert 0 <= mfi <= 100
+    k2, d2 = ind.stoch_rsi(close)
+    assert 0 <= k2.iloc[-1] <= 100 and 0 <= d2.iloc[-1] <= 100
 
 
 def test_obv_cmf_vwap_donchian_linreg_pivots():
@@ -67,3 +69,43 @@ def test_divergence_regular_bullish_detected():
     out = dv.detect_divergences(low, high, pd.Series(osc), t, "rsi", cfg)
     assert any(x["kind"] == "regular_bullish" and x["indicator"] == "rsi" for x in out), out
     assert all(x["age_bars"] <= 12 for x in out)
+
+
+def test_bos_choch_structure_and_more_patterns():
+    from src.pipeline.observation.timeframe import _patterns, _structure_events
+
+    cfg = load_observation_config()
+    n = 40
+    ts = list(range(n))
+
+    def _ev(highs, lows, close_at):
+        import pandas as pd
+        df = pd.DataFrame({"close": [100.0] * n})
+        for i, v in close_at.items():
+            df.loc[i, "close"] = v
+        return _structure_events(df, ts, highs, lows, cfg)
+
+    # bull context (HH/HL) + break above pivot high → BOS bull
+    highs = [{"i": 10, "ts": 10, "price": 108.0}, {"i": 20, "ts": 20, "price": 109.0}, {"i": 30, "ts": 30, "price": 110.0}]
+    lows = [{"i": 15, "ts": 15, "price": 95.0}, {"i": 25, "ts": 25, "price": 98.0}]
+    ev = _ev(highs, lows, {34: 112.0})
+    assert any(e["type"] == "bos" and e["side"] == "bull" for e in ev), ev
+    # bear context (LH/LL) + break above pivot high → CHoCH bull
+    highs2 = [{"i": 10, "ts": 10, "price": 112.0}, {"i": 20, "ts": 20, "price": 110.0}, {"i": 30, "ts": 30, "price": 109.0}]
+    lows2 = [{"i": 15, "ts": 15, "price": 100.0}, {"i": 25, "ts": 25, "price": 95.0}]
+    ev2 = _ev(highs2, lows2, {34: 110.0})
+    assert any(e["type"] == "choch" and e["side"] == "bull" for e in ev2), ev2
+
+    # patterns: marubozu / harami / spinning top / morning star
+    import pandas as pd
+    def row(o, h, l, c): return {"open": o, "high": h, "low": l, "close": c}
+    df = pd.DataFrame([
+        row(100, 101, 99, 100.5),
+        row(101, 102.5, 100.5, 100.6),     # bearish prev
+        row(100.7, 101.0, 100.4, 100.8),   # bullish harami inside prev body
+        row(100.8, 101.6, 100.8, 101.5),   # marubozu (body/range≈0.875)
+    ])
+    pats = _patterns(df, list(range(4)), cfg)
+    names = {p["name"] for p in pats}
+    assert "marubozu" in names
+    assert "bullish_harami" in names
