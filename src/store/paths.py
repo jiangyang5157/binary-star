@@ -67,6 +67,11 @@ def read_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "read"
 
 
+def strategy_decision_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
+    """Step 4 strategy_decision 产物目录（新；独立旧 decision）。"""
+    return symbol_dir(symbol, cfg) / "strategy_decision"
+
+
 def decision_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "decision"
 

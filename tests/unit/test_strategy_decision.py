@@ -1,0 +1,150 @@
+"""Step4 strategy_decision v0：vp_regime（trend/range branch）、OrderIntent/risk gate、read filter/key/artifact。"""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from src.pipeline.data import load_system_config
+from src.pipeline.strategy_decision import builder as sb
+from src.pipeline.strategy_decision.config import cost_model, load_decision_config, validate_decision_config
+from src.pipeline.strategy_decision.vp_regime import evaluate_vp_regime
+from src.store import artifacts
+
+ROOT = Path(__file__).resolve().parents[2]
+OBS = json.loads((ROOT / "samples/step2/BTCUSDT_20261130T153000Z.observation.json").read_text(encoding="utf-8"))
+
+
+def _base():
+    return copy.deepcopy(OBS)
+
+
+def _cfg(tmp_path):
+    cfg = load_system_config()
+    return {**cfg, "data": {**cfg["data"], "root": str(tmp_path)}}
+
+
+def _trend_enter_obs():
+    """sample: macro bearish trend, price near nearest resistance; make a short target far enough for net RR."""
+    o = _base()
+    o["levels"]["support"] = [{"center": 58400.0, "low": 58300.0, "high": 58500.0, "sources": ["test"], "types": ["support"], "role": "support"}]
+    return o
+
+
+def _range_enter_obs():
+    o = _base()
+    o["regime"]["flags"]["macro_trend_range"] = True
+    o["regime"]["flags"]["macro_trending"] = False
+    o["timeframes"]["macro"]["vp"].update({"val": 58750.0, "vah": 60000.0, "poc": 59400.0, "price_location": "in_va"})
+    o["timeframes"]["micro"]["patterns"] = [{"name": "hammer", "side": "bull", "bars_ago": 0, "strength": 0.7}]
+    return o
+
+
+def _read_record(bias="bearish", confidence=0.62, alignment="bearish_aligned"):
+    """最小合法 read（grounding 对当前 obs 通过；key_levels 取 obs 的 nearest_resistance 值）。"""
+    nr = OBS["levels"]["nearest_resistance"]
+    read = {"bias": bias, "horizon": "both", "confidence": confidence,
+            "scenario": "trend pullback", "summary": "test read",
+            "timeframe_alignment": alignment,
+            "key_levels": [{"label": "nearest resistance", "price": float(nr["center"]), "role": "resistance",
+                            "source": "levels.nearest_resistance.center"}],
+            "risks": [], "evidence": [{"observation_path": "timeframes.macro.trend.alignment", "note": "macro alignment"}],
+            "caveats": []}
+    return {"key": "read-test-key", "schema": "observation_read/v1", "read": read}
+
+
+def test_branch_selection_and_trend_hold_on_real_sample(tmp_path):
+    cfg = load_decision_config(); cost = cost_model("BTCUSDT")
+    r = evaluate_vp_regime(OBS, cfg, cfg["risk"], cost, 120)
+    assert r["branch"] == "trend" and r["decision"]["action"] == "hold"
+    assert "risk_gate" in r["decision"]["reason_codes"]
+    # 模糊/无 regime → hold none
+    o = _base(); o["regime"]["flags"]["macro_trend_range"] = True; o["regime"]["flags"]["macro_trending"] = True
+    r2 = evaluate_vp_regime(o, cfg, cfg["risk"], cost, 120)
+    assert r2["branch"] == "none" and "regime_ambiguous" in r2["decision"]["reason_codes"]
+    o2 = _base(); o2["regime"]["flags"]["macro_trend_range"] = False; o2["regime"]["flags"]["macro_trending"] = False
+    r3 = evaluate_vp_regime(o2, cfg, cfg["risk"], cost, 120)
+    assert r3["branch"] == "none" and "no_regime" in r3["decision"]["reason_codes"]
+
+
+def test_trend_branch_enter_and_order_intent(tmp_path):
+    cfg = load_decision_config(); cost = cost_model("BTCUSDT")
+    r = evaluate_vp_regime(_trend_enter_obs(), cfg, cfg["risk"], cost, 120)
+    assert r["branch"] == "trend" and r["decision"]["action"] == "enter" and r["decision"]["side"] == "short"
+    oi = r["decision"]["order_intent"]; checks = r["risk"]["checks"]
+    assert oi["order_type"] == "limit" and oi["entry"] == pytest.approx(59050.4122)
+    assert oi["stop_loss"] > oi["entry"] > oi["take_profit"]
+    assert oi["reward_risk"] >= cfg["risk"]["min_rr"] and oi["reward_risk_net"] >= cfg["risk"]["min_rr_net"]
+    assert all(checks[k] is True for k in ("rr", "rr_net", "sl_atr", "entry_distance", "cost"))
+    assert oi["risk_pct"] == cfg["risk"]["risk_pct"] and oi["pending_timeout_min"] == 120
+
+
+def test_range_branch_enter(tmp_path):
+    cfg = load_decision_config(); cost = cost_model("BTCUSDT")
+    r = evaluate_vp_regime(_range_enter_obs(), cfg, cfg["risk"], cost, 120)
+    assert r["branch"] == "range" and r["decision"]["action"] == "enter" and r["decision"]["side"] == "long"
+    oi = r["decision"]["order_intent"]
+    assert oi["order_type"] == "limit" and oi["entry"] == pytest.approx(58750.0)
+    assert oi["take_profit"] == pytest.approx(59400.0) and oi["stop_loss"] < oi["entry"] < oi["take_profit"]
+    assert r["risk"]["checks"]["rr_net"] is True and r["risk"]["checks"]["read_gate"] is None
+    # no rejection pattern → hold no_trigger
+    o = _range_enter_obs(); o["timeframes"]["micro"]["patterns"] = []
+    r2 = evaluate_vp_regime(o, cfg, cfg["risk"], cost, 120)
+    assert r2["branch"] == "range" and r2["decision"]["action"] == "hold" and "no_trigger" in r2["decision"]["reason_codes"]
+
+
+def test_read_mode_required_filter_and_fail_closed(tmp_path):
+    cfg = load_decision_config(); cost = cost_model("BTCUSDT"); obs = _trend_enter_obs()
+    rr = _read_record(bias="bearish", confidence=0.62, alignment="bearish_aligned")
+    ok = sb.decide(obs, cfg, cost, 120, read_record=rr, read_mode="required")
+    assert ok["decision"]["action"] == "enter" and ok["read_used"] is True
+    assert ok["observation_read_key"] == "read-test-key" and ok["risk"]["checks"]["read_gate"] is True
+    # wrong bias → hold read_gate (not degraded)
+    bad = sb.decide(obs, cfg, cost, 120, read_record=_read_record(bias="bullish"), read_mode="required")
+    assert bad["decision"]["action"] == "hold" and "read_gate" in bad["decision"]["reason_codes"]
+    assert bad["decision"]["degraded"] is False and bad["risk"]["checks"]["read_gate"] is False
+    # low confidence → read_gate
+    low = sb.decide(obs, cfg, cost, 120, read_record=_read_record(confidence=0.5), read_mode="required")
+    assert low["decision"]["action"] == "hold" and low["risk"]["checks"]["read_gate"] is False
+    # conflicting alignment → read_gate
+    cf = sb.decide(obs, cfg, cost, 120, read_record=_read_record(alignment="conflicting"), read_mode="required")
+    assert cf["decision"]["action"] == "hold" and "read_gate" in cf["decision"]["reason_codes"]
+    # read missing → fail-closed degraded hold
+    miss = sb.decide(obs, cfg, cost, 120, read_record=None, read_mode="required")
+    assert miss["decision"]["action"] == "hold" and miss["decision"]["degraded"] is True
+    assert miss["decision"]["degraded_reason"] == "observation_read_unavailable"
+    assert miss["read_used"] is False and miss["observation_read_key"] is None
+    # none mode ignores read / no read key
+    none = sb.decide(obs, cfg, cost, 120, read_record=rr, read_mode="none")
+    assert none["decision"]["action"] == "enter" and none["read_used"] is False and none["observation_read_key"] is None
+
+
+def test_artifact_key_branch_and_reuse(tmp_path):
+    cfg = _cfg(tmp_path); dec = load_decision_config(); obs = _trend_enter_obs()
+    p = sb.build_decision_artifact("BTCUSDT", 1796052600000, obs, cfg, dec, read_mode="none", write=True)
+    assert p["schema"] == "strategy_decision/v1" and p["stage"] == "strategy_decision"
+    assert p["branch"] == "trend" and p["decision"]["action"] == "enter" and p["read_mode"] == "none"
+    assert p["read_used"] is False and p["observation_read_key"] is None
+    path = artifacts.artifact_path("strategy_decision", "BTCUSDT", 1796052600000, p["key"], cfg)
+    assert path.is_file() and path.parent.name == "strategy_decision"
+    loaded = artifacts.load_artifact("strategy_decision", "BTCUSDT", 1796052600000, p["key"], cfg)
+    assert loaded["key"] == p["key"] and loaded["decision"]["order_intent"]["entry"] == p["decision"]["order_intent"]["entry"]
+    # read mode / read key → 不同 decision key
+    pr = sb.build_decision_artifact("BTCUSDT", 1796052600000, obs, cfg, dec, read_record=_read_record(),
+                                    read_mode="required", write=False)
+    assert pr["key"] != p["key"] and pr["read_used"] is True and pr["read_mode"] == "required"
+    assert pr["observation_read_key"] == "read-test-key"
+    # strategy identity 稳定；改 branch 参数 → hash 变
+    assert sb.strategy_identity(dec)["strategy_hash"]
+    d2 = copy.deepcopy(dec); d2["branches"]["trend"]["trigger_max_age"] = 10
+    assert sb.strategy_identity(d2)["strategy_hash"] != sb.strategy_identity(dec)["strategy_hash"]
+
+
+def test_config_validation(tmp_path):
+    c = load_decision_config()
+    for field, val in (("strategy", "x"), ("read_mode", "optional"), ("risk", {"risk_pct": 0})):
+        bad = copy.deepcopy(c); bad[field] = val
+        with pytest.raises(ValueError):
+            validate_decision_config(bad)

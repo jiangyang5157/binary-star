@@ -16,6 +16,7 @@ from src.pipeline import overrides  # noqa: E402
 from src.pipeline import profile as _profile  # noqa: E402
 from src.pipeline.observation.config import load_observation_config, validate_observation_config  # noqa: E402
 from src.pipeline.observation_read import load_read_config  # noqa: E402
+from src.pipeline.strategy_decision.config import load_decision_config  # noqa: E402
 from src.pipeline.symbol_config import all_symbols, load_instruments  # noqa: E402
 
 
@@ -65,6 +66,11 @@ def main() -> int:
         print(f"observation_read: OK (schema={rc['schema']}, temperature={rc['temperature']}, preset={rc['image_preset']}, images={rc['images']})")
     except Exception as e:  # noqa: BLE001
         errors.append(f"observation_read: {e}")
+    try:
+        dc = load_decision_config()
+        print(f"strategy_decision: OK (strategy={dc['strategy']}, read_mode={dc['read_mode']}, branches={sorted(dc['branches'])})")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"strategy_decision: {e}")
     for w in warnings:
         print("WARN", w)
     for e in errors:

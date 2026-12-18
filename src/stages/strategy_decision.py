@@ -1,0 +1,142 @@
+"""Stage 4 — strategy_decision（本地确定性 vp_regime + risk/cost gate → OrderIntent / HOLD）。
+
+- 输入：Step2 Observation（主输入；缺失时内存构建、不写）；按 read_mode 的 Step3 observation_read（可选/required）。
+- 产物：``<root>/<SYM>/strategy_decision/<ts>_<key>.json``（新目录/新 key/新 artifact；旧 decision 不动）。
+- v0 只产 OrderIntent；不调交易所/不调 LLM；read_mode=required 时只读已有 read（缺失 fail-closed hold）。
+"""
+from __future__ import annotations
+
+import argparse
+import time
+from typing import List, Optional
+
+from src.pipeline.data import load_system_config
+from src.pipeline.observation.config import load_observation_config
+from src.pipeline.strategy_decision.builder import build_decision_artifact
+from src.pipeline.strategy_decision.config import load_decision_config, validate_decision_config
+from src.stages import common
+from src.stages import observation as obs_stage
+from src.stages import observation_read as read_stage
+from src.store import artifacts, keys
+from src.utils.env_switch import add_switch_args, apply_switch_args
+from src.utils.run_log import log_event
+
+
+def _obs_for(symbol: str, ts: int, cfg: dict, obs_cfg: dict) -> Optional[dict]:
+    rec = obs_stage.existing_observation(symbol, int(ts), cfg, obs_cfg)
+    if rec is not None:
+        return rec
+    return obs_stage.build_observation_artifact(symbol, int(ts), cfg, obs_cfg, write=False)
+
+
+def _read_for(symbol: str, ts: int, cfg: dict, dec_cfg: dict, read_mode: str) -> Optional[dict]:
+    if read_mode != "required":
+        return None
+    try:
+        return read_stage.existing_observation_read(symbol, int(ts), cfg)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def build_decision(symbol: str, ts: int, cfg: Optional[dict] = None, dec_cfg: Optional[dict] = None,
+                   *, read_mode: Optional[str] = None, write: bool = True,
+                   force: bool = False) -> Optional[dict]:
+    cfg = cfg or load_system_config()
+    dec_cfg = validate_decision_config(dec_cfg or load_decision_config())
+    mode = str(read_mode or dec_cfg.get("read_mode") or "none")
+    symbol = common.resolve(symbol, cfg)
+    ts = int(ts)
+    obs = _obs_for(symbol, ts, cfg, load_observation_config())
+    if obs is None:
+        return None
+    read_rec = _read_for(symbol, ts, cfg, dec_cfg, mode)
+    payload = build_decision_artifact(symbol, ts, obs, cfg, dec_cfg, read_record=read_rec,
+                                      read_mode=mode, write=False)
+    path = artifacts.artifact_path("strategy_decision", symbol, ts, payload["key"], cfg)
+    if path.is_file() and not force:
+        rec = artifacts.load_artifact("strategy_decision", symbol, ts, payload["key"], cfg)
+        if rec is not None:
+            return rec
+    if write:
+        if path.is_file():
+            path.unlink()
+        artifacts.write_artifact("strategy_decision", symbol, ts, payload["key"], payload, cfg)
+    return payload
+
+
+def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, dec_cfg: Optional[dict] = None,
+        *, read_mode: Optional[str] = None, write: bool = True, force: bool = False,
+        log: bool = True, run_id: Optional[str] = None) -> dict:
+    cfg = cfg or load_system_config()
+    dec_cfg = validate_decision_config(dec_cfg or load_decision_config())
+    mode = str(read_mode or dec_cfg.get("read_mode") or "none")
+    symbol = common.resolve(symbol, cfg)
+    t0 = time.monotonic()
+    run_id = run_id or keys.ts_name(int(time.time() * 1000)).replace("T", "_").replace("Z", "")
+    if log:
+        log_event("strategy_decision", "start", symbol=symbol, count=len(ts_list), read_mode=mode, run_id=run_id)
+    built = reused = skipped = failed = 0
+    for ts in ts_list:
+        ts = int(ts)
+        try:
+            obs = _obs_for(symbol, ts, cfg, load_observation_config())
+            if obs is None:
+                skipped += 1
+                continue
+            read_rec = _read_for(symbol, ts, cfg, dec_cfg, mode)
+            payload = build_decision_artifact(symbol, ts, obs, cfg, dec_cfg, read_record=read_rec,
+                                              read_mode=mode, write=False)
+            path = artifacts.artifact_path("strategy_decision", symbol, ts, payload["key"], cfg)
+            if path.is_file() and not force:
+                reused += 1
+                continue
+            if write:
+                if path.is_file():
+                    path.unlink()
+                artifacts.write_artifact("strategy_decision", symbol, ts, payload["key"], payload, cfg)
+            built += 1
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            log_event("strategy_decision", "error", level="error", symbol=symbol, ts=ts, error=str(exc)[:300], run_id=run_id)
+    stats = {"symbol": symbol, "built": built, "reused": reused, "skipped": skipped, "failed": failed,
+             "read_mode": mode, "elapsed_ms": int((time.monotonic() - t0) * 1000)}
+    if log:
+        log_event("strategy_decision", "done", run_id=run_id, **stats)
+    return stats
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    ap = argparse.ArgumentParser(description="Stage 4: strategy_decision（本地 vp_regime + risk/cost gate → OrderIntent/HOLD；不调 LLM）")
+    ap.add_argument("symbol", help="如 BTC / BTCUSDT")
+    ap.add_argument("--ts", default="now")
+    ap.add_argument("--from", dest="ts_from", default=None)
+    ap.add_argument("--to", dest="ts_to", default=None)
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--step", type=int, default=None)
+    ap.add_argument("--read-mode", choices=["none", "required"], default=None,
+                    help="覆盖实验 variant（默认 config；none=0-LLM baseline；required=需 Step3 read）")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--no-write", action="store_true")
+    add_switch_args(ap)
+    args = ap.parse_args(argv)
+    try:
+        apply_switch_args(args)
+    except Exception as e:  # noqa: BLE001
+        ap.error(f"timeframe/data-root 无效: {e}")
+    cfg = load_system_config()
+    symbol = common.resolve(args.symbol, cfg)
+    if args.all or args.ts_from or args.ts_to:
+        lo = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
+        hi = common.parse_ts(args.ts_to, cfg) if args.ts_to else None
+        ts_list = common.grid_ts(symbol, cfg, args.step, lo, hi)
+    else:
+        ts_list = [common.parse_ts(args.ts, cfg)]
+    st = run(symbol, ts_list, cfg, read_mode=args.read_mode, write=not args.no_write, force=args.force)
+    print(f"{symbol}: built={st['built']} reused={st['reused']} skipped={st['skipped']} failed={st['failed']} "
+          f"read_mode={st['read_mode']} ({st['elapsed_ms']}ms)")
+    if st["failed"]:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

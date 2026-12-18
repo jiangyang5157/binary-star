@@ -36,6 +36,7 @@ OBSERVATION_VERSION = "1"
 READ_VERSION = "1"
 RULE_READ_VERSION = "1"
 OBSERVATION_READ_VERSION = "2"
+STRATEGY_DECISION_VERSION = "1"
 DECISION_VERSION = "1"
 AUDIT_VERSION = "3"
 EVOLVE_VERSION = "1"
@@ -166,6 +167,15 @@ def read_key(feature_key_str: str, model: str, prompt_hash_str: Optional[str] = 
             visual_hash_str or visual_hash(), read_version]
     # legacy：公式与旧版完全一致（不追加 profile_hash）；新 profile：追加 profile_hash
     return H("read", *base) if not profile_hash else H("read", *base, profile_hash)
+
+
+def strategy_decision_key(observation_key_str: str, strategy_id: str, strategy_hash: str,
+                          read_mode: str = "none", observation_read_key: str = "",
+                          risk_hash: str = "", cost_model_hash: str = "",
+                          decision_version: str = STRATEGY_DECISION_VERSION) -> str:
+    """Step4 strategy_decision key（新公式；不复用旧 decision_key）。"""
+    return H("strategy_decision", observation_key_str, strategy_id, strategy_hash,
+             read_mode, observation_read_key or "", decision_version, risk_hash, cost_model_hash)
 
 
 def decision_key(read_key_str: str, strategies: Dict[str, str],

@@ -1,0 +1,28 @@
+# Step 4 — strategy_decision（本地确定性策略 + risk/exit/cost gate → OrderIntent / HOLD）
+# 新语义/新名字/新 key/新 artifact（不复用旧 decision/DECISION_VERSION）；LLM read 只作可选过滤，不碰数值。
+schema: 1
+strategy: vp_regime            # v0 单一策略：trend + range 两个互斥 branch
+read_mode: none                # none=0-LLM baseline；required=Step3 read 只作 filter/veto（A/B 用）
+read:
+  min_confidence: 0.55
+  require_alignment_not_conflicting: true
+risk:
+  risk_pct: 0.5                # 每笔风险预算（% equity；qty 由 execution/backtest 按 entry-sl 计算）
+  min_sl_atr: 0.5
+  min_rr: 1.2                  # gross reward/risk
+  min_rr_net: 1.2              # net of fees + sl_slippage_buffer
+branches:
+  trend:
+    enabled: true
+    min_macro_adx: 15
+    max_entry_distance_atr: 1.0
+    structural_buffer_atr: 1.0
+    trigger_max_age: 4
+    pattern_max_age: 2
+  range:
+    enabled: true
+    max_entry_distance_atr: 1.5
+    structural_buffer_atr: 0.75
+    edge_zone_atr: 0.5
+    min_va_atr: 2.0
+    pattern_max_age: 2

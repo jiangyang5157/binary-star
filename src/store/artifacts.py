@@ -11,12 +11,13 @@ from typing import List, Optional
 from src.store import keys
 from src.store.io import read_json, write_json
 from src.store.paths import (advice_dir, audit_dir, decision_dir, feature_dir, observation_dir,
-                             observation_read_dir, patch_dir, read_dir)
+                             observation_read_dir, patch_dir, read_dir, strategy_decision_dir)
 
 STAGE_DIRS = {
     "feature": feature_dir,
     "observation": observation_dir,
     "observation_read": observation_read_dir,
+    "strategy_decision": strategy_decision_dir,
     "read": read_dir,
     "decision": decision_dir,
     "audit": audit_dir,

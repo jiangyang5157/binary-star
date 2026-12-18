@@ -1,6 +1,6 @@
 # Step 4 — strategy_decision 设计草案（v0.1；未实现）
 
-> 2026-12-19（v0.2：单策略 `vp_regime` + 两 branch）。状态：**设计草案，等确认后开工实现**；Step1/Step2（`d21a9df9`）与 Step3 v1.1（`8c84b841`）冻结不动；接口边界见 `design-step4-interface-contract.md`。
+> 2026-12-19（v0.2：单策略 `vp_regime` + 两 branch）。状态：**v0.2 核心已实现 + 0-LLM baseline 已跑**（见 §8）；Step1–3 冻结不动；Step1/Step2（`d21a9df9`）与 Step3 v1.1（`8c84b841`）冻结不动；接口边界见 `design-step4-interface-contract.md`。
 > 本文件把 Step4 从“接口契约”落成可实现的设计：输入、schema、策略 v0、风控/退出、key/artifact、0-LLM baseline、read A/B。
 
 ## 1. 责任与边界
@@ -104,7 +104,7 @@
 - 位置：Long 靠近 macro VAL（`price - val <= edge_zone_atr * micro_atr`，初始 `0.5`）；Short 靠近 macro VAH（`vah - price <= edge_zone_atr * micro_atr`）。
 - 触发：micro 最近 `pattern_max_age`（`2`）有 rejection：Long `hammer`/`bullish_engulfing`/`morning_star`，Short `shooting_star`/`bearish_engulfing`/`evening_star`。
 - 入场：Long limit = `macro.vp.val`，Short = `macro.vp.vah`；SL = entry ∓ `structural_buffer_atr * micro_atr`（初始 `0.75`）；TP = `macro.vp.poc`（默认；需 ≥ min RR）；`max_entry_distance_atr` 初始 `1.5`；cost/RR gate 同 §4.1（使用相同 fee、slippage、min_rr/min_rr_net）。
-- 范围破坏保护：最近 `quality_lookback_bars`（`32`）micro bars 的 high/low 不能超过 macro VAH/VAL ± `quality_tolerance_atr`（`0.25`）；否则 hold（`va_broken_recently`）。无数据 → hold。
+- 范围保护（Observation-only；Step4 不读 raw）：要求 `timeframes.macro.vp.price_location == "in_va"` 且 `val < price < vah`；macro VP 缺失/无效 → hold。旧 raw 最近 N bars 的破位检查暂不在 Step4 内做（若需要，由 execution/backtest 层另加；不改变输入边界）。
 - 仅 limit；不做 chase / 反手；v0 不依赖 read（`read_mode=none` baseline）。
 
 ### 4.3 `read_mode=required` 的消费策略（A/B 用；先定义后实现）
@@ -154,3 +154,14 @@
 > 修订记录：v0.1 曾提议 `vp_trend`/`vp_range` 两个独立策略（便于归因）；v0.2 按 owner 的 Step4 目的（测 Step3 + 全 flow 调试）改为**单一 `vp_regime`**、branch 记录；旧 `vp_trend`/`vp_range` 仅作规则假设参考。
 
 > 以上接受后，下一步实现 4.1（`vp_trend` baseline），跑 4.2 0-LLM baseline；read A/B 等 baseline 出来再花 LLM 预算。
+
+## 8. v0.2 实现 & 0-LLM baseline 结果（2026-12-19）
+
+- 已实现：`src/pipeline/strategy_decision/`（config/vp_regime/builder）、`src/stages/strategy_decision.py`、`config/strategy_decision.yaml`、新 `strategy_decision` artifact/key/version（`STRATEGY_DECISION_VERSION="1"`）；`scripts/eval_strategy_decision.py`；tests `tests/unit/test_strategy_decision.py`；config_validate 增加 Step4 校验。
+- 已跑（旧参考根副本 `/tmp/step4_eval_root`，15m_1h，0 LLM）：
+  - Step2 批量：1411 observation（4 workers，36.9s）；Step4 `vp_regime --read-mode none`：1411 decisions（~103s 初版；已减少一次重复 decide）；已平仓 40 单。
+  - baseline：**enter signals 93；pending timeout 21；busy skipped 32；closed 40；win rate 20.0%；avg R -0.794；net R -31.745；gross R -17.1；fee drag 14.7R；max DD -32.48R**。
+  - 按 branch：trend 38 closed / net -28.859R / win 21.1% / avg -0.759R；range 2 closed / net -2.886R / win 0%。
+  - hold 原因（top）：risk_gate 434（含 rr_net_failed 342、rr_failed 206、entry_distance_failed 112 等）、no_trigger 283、regime_ambiguous 240、not_at_edge 153、no_regime 136、outside_va 46、macro_adx_low 26。
+  - 说明：这是**初始参数 baseline**，不是 edge 结论；费用/净 RR gate 与 RR 失败表明参数/结构需要后续 baseline 调优或 read A/B；当前先验证 flow/key/artifact/模拟器。range 仅 2 单，range branch 需要先看 regime/参数是否过严。
+- 下一步：根据 baseline 的 hold 原因/信号数做**策略/参数迭代**（先验假设，避免过拟合/未来函数）；然后对候选 ts 做 Step3 read A/B（`read_mode=required` 只作 filter；需 LLM 预算）。
