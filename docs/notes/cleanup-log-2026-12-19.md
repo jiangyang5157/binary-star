@@ -34,3 +34,9 @@
 
 - `pytest tests/` → **416 passed**（旧根删除后仍全过）；`config_validate` → 0/0；`data/` QA 已过；`backtest/` 已不存在；`data/` 1.2GB；仓库 clean（除本 log 的 commit）。
 - 结论：**数据层面已干净（旧根已删，新根唯一）；代码层面仍是新/旧并存，phase 2 才做 legacy 代码清理。**
+
+## 追加（同轮 Q/A；safe cleanup）
+
+- 已删本地 `mock/`（592KB，旧 flow mock 数据根；`.gitignore` 忽略；`scripts/build_mock.py` 可重建；tests 不依赖本地 mock）与 `data/logs/app.jsonl`（17 行运行日志：2 条 Dec15 server start + Dec18 Step2；纯日志，可再生成）、根/docs `.DS_Store`。
+- `labs/`（6 个旧实验 prompt，24KB；`src/` 无引用，仅 lab scripts/docs 引用）、`backtest_1h_4h/`（20KB，旧 1h_4h profile shadow/test fixture；`test_timeframe_profile`/`test_env_switch` 仍断言默认路径）**保留**，属 phase2 决策。
+- `samples/` 6 张 PNG 保留作历史样例；Step3 每次只送 2 张（macro 1h + micro 15m，structure，runtime 临时）；`samples/README.md` 已加说明。

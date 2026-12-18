@@ -1,3 +1,6 @@
+> **2026-12-19 更新（cleanup phase 1）**：旧 `backtest/` 根已删除；新数据根是 `data/`（180d, BTC+XAUT, 15m_1h）。`samples/` 是**旧根生成的历史样例**（测试/文档 fixture），不是当前运行数据；下文的 `backtest/...` 命令仅为历史记录、已不可执行。
+> **Step3 每次只给 LLM 2 张 PNG**：macro 1h + micro 15m，均 `structure` preset，runtime 临时生成、不落盘；本目录的 6 张 PNG 是 snapshot preset 样例（BTC 15m structure/volatility/levels/events + BTC 1h structure + XAUT 1h structure），**不是全部发给 LLM**。
+
 # samples/ — 可读样例（Step1 / Step2 / Snapshot charts / Step3 observation_read）
 
 > 这里是**样例输出**，不是数据根；数据根仍是 `backtest/`（旧参考数据，finalize 后重拉新根）。样例由当前代码只读生成。
