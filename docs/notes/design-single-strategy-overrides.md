@@ -221,3 +221,11 @@ symbols:
 - 实现：`run.py`、`decision.py` CLI 去 `--strategies`/加单 `--strategy`（decision.run 支持 `strategy=`、build_decision single=True）；`execution/loop.py` CLI 单策略；`core._job_cmd` 只产出 `--strategy`，多值 legacy 抛错，`start_job` 校验恰好 1 个；`test_dashboard_flow` `_job_cmd` 断言更新（单值 `--strategy`、多值 ValueError）。
 - 验证：全量 **364 passed**；`node --check` 之前已通过；工作区干净。
 - **P3 待做**：旧多策略 mock/scripts 清理；`arbitrate`/`others`/旧 patcher/`run_one/run_many` list 路径退场；`tests` legacy 依赖清理；新单策略 shadow baseline（按 strategy×symbol×profile 评估）；`DECISION_VERSION`/字段清理决策；之后 LLM raw 可观测性 + strategy prompt/kind + v2 observation/read A/B。
+
+### P3 部分落地（2026-12-18；单策略 shadow baseline 重放；旧 mock/arbitrate 清理暂缓）
+- **分析/推荐**：
+  1. **先做单策略 shadow baseline 重放（0 LLM）**：验证单策略 decision→simulate 链路与各策略独立表现；比先删旧 mock/arbitrate 更能回答“切单策略本身是否改变结果”。**已做**（1/16 抽样以控运行时间：83 ts，vp_trend 9 单/5 closed −1.30R，vp_range 0 单；门禁 FAIL；链路正常）。推荐正式 baseline 用全量/1/4 重跑。
+  2. **旧 mock/arbitrate/legacy patcher 清理暂缓**：`arbitrate.py`/`others`/旧 patcher/多策略 mock 仍被旧 artifacts 只读与 `test_patch_evolution` 使用；单策略新路径已走 single=True，不依赖它们；硬删风险大、收益低。推荐在旧 mock/scripts 退场时统一删除（P3b），保留 `config/symbols` 读取 fallback 兼容。
+- 实现：`scripts/single_strategy_baseline.py`（复制 backtest 根→`/tmp/bs_single_baseline`，主根不动；复用 read；单策略 `build_decision` + `simulate_order`；eval_v2 口径）；报告 `exp-single-strategy-baseline.md`。
+- 验证：0 LLM；report 生成；主根未动；全量测试待跑（本轮仅新增脚本/文档）。
+- **待做**：全量单策略 baseline；P3b 旧 mock/arbitrate/patcher 清理；`DECISION_VERSION` 决策；非方向/ablation LLM 实验（若继续 LLM）。
