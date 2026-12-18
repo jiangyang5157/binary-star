@@ -107,8 +107,59 @@ def _feature_context(pack: FeaturePack) -> Dict[str, Any]:
         "derived": pack.derived,
     }
     if pack.v2 is not None:
-        out["v2"] = pack.v2
+        out["v2"] = _v2_digest(pack.v2)
     return out
+
+
+def _v2_digest(v2: Dict[str, Any]) -> Dict[str, Any]:
+    """v2 → LLM 摘要（控制 prompt tokens）：P0/P1 关键字段 + nearest S/R + zone 摘要；完整数据留 feature artifact。"""
+    flow = v2.get("flow") or {}
+    ds = v2.get("derived_series") or {}
+    vp = v2.get("vp") or {}
+    def _zone(z):
+        if not isinstance(z, dict): return None
+        return {k: z.get(k) for k in ("type", "source", "low", "high", "width_atr", "strength", "side",
+                                      "dist_atr", "touches", "holds", "breaks", "last_touch", "role") if k in z}
+    def _side(side):
+        d = vp.get(side) or {}
+        zs = d.get("zones") or []
+        # 摘要：nearest + 最多各 3 个较近 zone（按 dist_atr 绝对值）
+        zs2 = sorted(zs, key=lambda z: abs(z.get("dist_atr") or 0))[:6]
+        return {"poc": d.get("poc"), "vah": d.get("vah"), "val": d.get("val"),
+                "va_width_atr": d.get("va_width_atr"),
+                "nearest_support": _zone(d.get("nearest_support")),
+                "nearest_resistance": _zone(d.get("nearest_resistance")),
+                "zones_top": [_zone(z) for z in zs2]}
+    return {
+        "version": v2.get("version", 2),
+        "flow": {
+            "rv24": (flow.get("volatility") or {}).get("rv24"),
+            "range24_atr": (flow.get("volatility") or {}).get("range24_atr"),
+            "range_pos": (flow.get("volatility") or {}).get("range_pos"),
+            "cvd_4": (flow.get("taker") or {}).get("cvd_4"),
+            "cvd_8": (flow.get("taker") or {}).get("cvd_8"),
+            "divergence_8": (flow.get("taker") or {}).get("divergence_8"),
+            "large_trade_z": (flow.get("large_trade") or {}).get("z"),
+            "wick_skew": (flow.get("candle") or {}).get("wick_skew"),
+            "ret_4": (flow.get("ret") or {}).get("4"), "ret_8": (flow.get("ret") or {}).get("8"),
+            "ret_24": (flow.get("ret") or {}).get("24"),
+            "rsi": flow.get("rsi"),
+        },
+        "derived_series": {
+            "oi": {"last": (ds.get("oi") or {}).get("last"),
+                   "delta_pct": (ds.get("oi") or {}).get("delta_pct"), "pct": (ds.get("oi") or {}).get("pct")},
+            "ls": {"last": (ds.get("ls") or {}).get("last"),
+                   "delta_pct": (ds.get("ls") or {}).get("delta_pct"), "pct": (ds.get("ls") or {}).get("pct"),
+                   "z": (ds.get("ls") or {}).get("z")},
+            "funding": {"last": (ds.get("funding") or {}).get("last"),
+                        "mean_24h": (ds.get("funding") or {}).get("mean_24h"),
+                        "pct": (ds.get("funding") or {}).get("pct")},
+            "liquidations": ds.get("liquidations"),
+        },
+        "vp": {"macro": _side("macro"), "micro": _side("micro"),
+               "prior": vp.get("prior"),
+               "note": "完整 zones/derived 序列在 feature artifact；这里为摘要"},
+    }
 
 
 def _fill(template: str, values: Dict[str, str]) -> str:

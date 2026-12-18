@@ -67,5 +67,8 @@ def test_read_feature_context_includes_v2_only_when_present():
                 micro={"structure": {}, "indicators": {}}, regime={}, derived={})
     legacy = _feature_context(FeaturePack(**base))
     assert "v2" not in legacy
-    v2 = _feature_context(FeaturePack(**base, v2={"version": 2, "flow": {"available": True}}))
-    assert v2["v2"]["version"] == 2 and v2["macro"] == legacy["macro"]
+    raw_v2 = {"version": 2, "flow": {"available": True, "volatility": {"rv24": 0.01}},
+              "derived_series": {"oi": {"last": 1.0}}, "vp": {"macro": {"zones": []}, "micro": {}, "prior": {"available": False}}}
+    v2 = _feature_context(FeaturePack(**base, v2=raw_v2))
+    assert v2["v2"]["version"] == 2 and v2["v2"]["flow"]["rv24"] == 0.01
+    assert v2["v2"]["derived_series"]["oi"]["last"] == 1.0 and v2["macro"] == legacy["macro"]

@@ -26,6 +26,7 @@
 - 测试：`tests/unit/test_strategy_bundle.py`（kind 默认/校验、prompt.md/custom path/hash 变化/路径逃逸、v2 context 仅 v2 present）；全量 **371 passed**。
 - **真实 smoke（1 次 LLM 调用，v2 shadow `/tmp/bs_15m_1h_v2`, ts=1796052600000）**：read 成功（5.8s）；trace 完整：raw_text 669 chars、reasoning 2105 chars、usage in 9,585/out 725、finish_reason=stop、attempts=1、prompt 25,499 chars；macro=TREND_DOWN, micro=SHORT_LIMIT。产物仅写 `/tmp/bs_15m_1h_v2/BTCUSDT/read/`（shadow），生产/旧根未动。
 - 开销观察：v2 读的 input tokens 约 legacy read 的数倍（v2 digest + 更大 prompt）；正式 A/B 前应先做 prompt 裁剪/token 预算评估（推荐摘要化 v2 块或只对 P0/P1 字段展开）。
+- **小型配对 A/B 结果（N=20，见 exp-v2-read-ab.md）**：v2 digest 摘要化后执行：20/20 成功、0 fallback、trace 完整；macro/micro 一致率 85%/75%；但方向准确率两版均远低于 base（legacy macro 4/24/48h 27/36/27%，v2 22/44/33%；micro 25/37.5/37.5% vs 12.5/37.5/37.5%）；v2 tokens avg 10,689 in / 1,292 out，prompt 中位 28.8k chars。**结论：v2 富输入未带来方向提升；不支持为方向扩大 LLM 投入**；下一步若继续 LLM，先做 prompt 块级 ablation（P0 摘要/去全景/去 zones）并优先考虑非方向（波动/风险/regime）任务；P3 清理与单策略 shadow baseline 仍待做。
 
 ## 下一步推荐
 
