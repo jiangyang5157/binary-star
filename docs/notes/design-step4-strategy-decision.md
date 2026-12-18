@@ -166,3 +166,13 @@
   - 说明：这是**初始参数 baseline**，不是 edge 结论；费用/净 RR gate 与 RR 失败表明参数/结构需要后续 baseline 调优或 read A/B；当前先验证 flow/key/artifact/模拟器。range 仅 2 单，range branch 需要先看 regime/参数是否过严。
 - **第一轮迭代（结构性，非网格调参；0 LLM）**：trend 加 `min_entry_distance_atr 0.25`；range 接受 Observation-only touch-reject（最近 micro bar 触边+收盘不反向，不读 raw）。重跑 1411 decisions：90 trend enter / 3 range enter / 40 closed **不变**（新过滤的候选本就通不过 RR/cost gate）；`entry_distance_failed` 112→154；net R 仍 −31.745R。结论：**停止在 40 笔样本上继续调阈值**；当前 v0 规则假设无 edge；flow/key/risk/模拟器可用。详见 `step4-baseline-eval.md` §5。
 - 下一步（需 owner 定）：**A) 小样本 read_mode=required A/B**（现有 93 个 enter 候选；先取 20–30 个候选，约 20k tokens/次；只看 read 是否改善信号质量，不宣称盈利）或 **B) 重做 Step4 策略假设/结构**。我的建议：先 A（本轮主要目的测 Step3/flow），A/B 无改善再 B。
+
+## 9. 小样本 read A/B（2026-12-19；预注册 24 个候选；0 LLM 评估，read 生成 24 个 LLM 调用）
+
+- 候选：baseline `read_mode=none` 的 enter 信号按时间升序前 24 个（预注册，不看 read 结果）；只在这 24 个 ts 上两臂模拟：none vs required（同策略/同参数/同模拟器；read 只 filter/veto）。
+- 结果（`docs/notes/step4-read-ab.md`）：
+  - none：24 decisions → 24 enter → **13 closed**，win 23.1%，net **−10.385R**，avg −0.799R，gross −4.8R，fee 5.6R，maxDD −10.39R；
+  - required：24 decisions → **22 enter**（2 个被 gate：1 个 `alignment=conflicting`，1 个 read unavailable）→ **11 closed**，win 18.2%，net **−10.329R**，avg −0.939R，gross −5.7R，fee 4.6R，maxDD −11.44R；
+  - 差异：net R +0.056R（基本不变），少 2 单、胜率更低；**未见 read 过滤改善信号质量的证据**（n 极小，不能证明 read 无用）。
+- Read 成本：24 候选 → 23 成功 read（1 失败：ts 1795584600000，2 attempts，无 artifact）；successful read 含 7 条 attempts=2；usage_total **in 549,950 / out 151,191 / total 701,141 tokens**；失败 attempts 未计 → 实际约 32 attempts、>701k tokens。
+- 结论/下一步：**不把 required read 加进当前 vp_regime**；回到 **B：重做/迭代 Step4 策略假设**（先 0-LLM；trend 触发/目标/回补、range regime 定义等）；等 baseline 至少 gross 不显著为负、信号数合理，再考虑 read A/B 或候选 gating/compact Step3。Step3 保持冻结；不做进一步 Step3 成本优化（除未来有明确需求）。
