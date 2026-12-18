@@ -231,30 +231,31 @@ def test_cross_asset_structure_fib_round_and_peer_key(tmp_path):
     assert rec2["cross_asset"]["peers"][0]["ratio"] != peer["ratio"]
 
 
-def test_snapshot_generator_observation_raw_and_png(tmp_path):
+def test_snapshot_generator_observation_json_and_png(tmp_path):
+    """Snapshot generator = Observation JSON metadata + 可选 overlay PNG；旧文本 digest/raw 源代码已删除。"""
+    from src.pipeline import snapshot as snapshot_mod
     from src.pipeline.snapshot import render_snapshot
     cfg = _root(tmp_path)
-    # 1) Step2 observation → 文本摘要（默认不落盘）
-    sn = render_snapshot(SYM, TS, cfg, source="observation")
+    assert not hasattr(snapshot_mod, "observation_digest")
+    assert not hasattr(snapshot_mod, "build_raw_from_window")
+    # 1) 无 PNG：仅 metadata；observation 内存构建、不落盘；不返回任何 text 字段
+    sn = render_snapshot(SYM, TS, cfg)
     assert sn["available"] is True and sn["observation_built"] is True and sn["png"]["macro"] is None
-    assert sn["preset"] == "structure"
-    assert "[macro 1h]" in sn["observation_text"] and "levels:" in sn["observation_text"]
-    assert "cross_asset" in sn["observation_text"] or "positioning:" in sn["observation_text"]
-    assert not (tmp_path / SYM / "observation").exists()          # 内存构建，不写 artifact
-    # 2) Step1 raw → 现有文本全景
-    sn_raw = render_snapshot(SYM, TS, cfg, source="raw", render_png=False)
-    assert sn_raw["available"] is True and sn_raw["macro_text"] and sn_raw["micro_text"]
-    assert sn_raw["png"]["macro"] is None and sn_raw["png_dir"] is None
-    # 3) 需要图才 runtime 生成（显式 out_dir；不落数据根）
+    assert sn["preset"] == "structure" and sn["observation_key"]
+    assert not any(k in sn for k in ("observation_text", "macro_text", "micro_text", "global_text"))
+    assert not (tmp_path / SYM / "observation").exists()
+    # 2) 需要图才 runtime 生成（显式 out_dir；不落数据根）
     out = tmp_path / "snap"
-    sn_png = render_snapshot(SYM, TS, cfg, source="observation", render_png=True, out_dir=str(out))
+    sn_png = render_snapshot(SYM, TS, cfg, render_png=True, out_dir=str(out))
     assert sn_png["available"] is True and sn_png["ephemeral"] is False and sn_png["preset"] == "structure"
     for k in ("macro", "micro"):
         assert sn_png["png"][k] and Path(sn_png["png"][k]).is_file()
         assert "_structure.png" in sn_png["png"][k]
     assert not (tmp_path / SYM / "runs").exists() and not (tmp_path / SYM / "snapshots").exists()
-    # 4) write_observation=True 才落 observation artifact
-    sn_w = render_snapshot(SYM, TS, cfg, source="observation", write_observation=True)
+    with pytest.raises(ValueError):
+        render_snapshot(SYM, TS, cfg, preset="nope")
+    # 3) write_observation=True 才落 observation artifact
+    sn_w = render_snapshot(SYM, TS, cfg, write_observation=True)
     assert sn_w["available"] and (tmp_path / SYM / "observation").is_dir()
 
 

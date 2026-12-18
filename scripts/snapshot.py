@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""Snapshot 生成器（按需；默认不保存图片/不写数据根）。
+"""Snapshot 生成器（Observation → 按需 overlay PNG；默认不落盘图片/不写数据根；无文本 digest）。
 
 用法：
-  # 从 Step2 Observation 生成文本快照（缺失时内存构建，不落盘）
-  python3 scripts/snapshot.py BTC --ts 2026-11-30T14:30:00Z --source observation
-  # 从 Step1 raw 生成现有文本全景
-  python3 scripts/snapshot.py BTC --ts 2026-11-30T14:30:00Z --source raw
-  # 需要图时 runtime 临时渲染 PNG（默认临时目录；可 --out-dir 指定；不落数据根）
-  python3 scripts/snapshot.py BTC --ts ... --source observation --png
-  # 输出 JSON（供 Step3 runtime / dashboard 集成）
-  python3 scripts/snapshot.py BTC --ts ... --json
+  # 输出 metadata JSON（不落盘；observation 缺失时内存构建）
+  python3 scripts/snapshot.py BTC --ts 1796052600000
+  # runtime 临时渲染两周期 PNG（默认临时目录；可 --out-dir 指定；不落数据根）
+  python3 scripts/snapshot.py BTC --ts 1796052600000 --png --preset structure
+  python3 scripts/snapshot.py BTC --ts 1796052600000 --png --preset volatility --out-dir /tmp/snap-demo
 """
 from __future__ import annotations
 import argparse
@@ -28,15 +25,13 @@ from src.utils.env_switch import add_switch_args, apply_switch_args  # noqa: E40
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="按需生成市场快照（Step2 observation 或 Step1 raw；默认不保存图片）")
+    ap = argparse.ArgumentParser(description="按需生成 Observation snapshot（JSON metadata + 可选 overlay PNG；默认不保存图片）")
     ap.add_argument("symbol", help="如 BTC / BTCUSDT")
     ap.add_argument("--ts", default="now", help="ts（ms / ISO / now）")
-    ap.add_argument("--source", choices=["observation", "raw"], default="observation")
-    ap.add_argument("--png", action="store_true", help="runtime 临时渲染 PNG（默认临时目录，不落数据根）")
+    ap.add_argument("--png", action="store_true", help="runtime 临时渲染 overlay PNG（默认临时目录，不落数据根）")
     ap.add_argument("--preset", choices=["structure", "volatility", "levels", "events"], default="structure",
-                    help="observation PNG overlay preset（默认 structure；source=raw 时忽略）")
+                    help="overlay preset（默认 structure；仅 --png 时生效）")
     ap.add_argument("--out-dir", default=None, help="PNG 输出目录（不指定 → 临时目录；用完由调用方清理）")
-    ap.add_argument("--json", action="store_true", help="输出 JSON（含文本与 PNG 路径）")
     ap.add_argument("--write-observation", action="store_true", help="observation 缺失时落盘 artifact（默认只在内存构建）")
     add_switch_args(ap)
     args = ap.parse_args(argv)
@@ -47,26 +42,10 @@ def main(argv=None) -> int:
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
     ts = common.parse_ts(args.ts, cfg)
-    snap = render_snapshot(symbol, ts, cfg, source=args.source, render_png=args.png,
-                           out_dir=args.out_dir, write_observation=args.write_observation,
-                           preset=args.preset)
-    if args.json:
-        print(json.dumps(snap, ensure_ascii=False, indent=1))
-        return 0 if snap.get("available") else 1
-    if not snap.get("available"):
-        print(f"snapshot unavailable: {snap.get('notes')}")
-        return 1
-    print(f"# snapshot {snap['symbol']} ts={ts} source={snap['source']} preset={snap.get('preset')} "
-          f"obs_key={snap.get('observation_key')} built={snap.get('observation_built')}")
-    if snap.get("observation_text"):
-        print(snap["observation_text"])
-    else:
-        print("## macro\n" + snap["macro_text"] + "\n## micro\n" + snap["micro_text"])
-    if snap.get("png_dir"):
-        print(f"\n# PNG (ephemeral={snap['ephemeral']}): {snap['png']} dir={snap['png_dir']}")
-    for n in snap.get("notes") or []:
-        print(f"# note: {n}")
-    return 0
+    snap = render_snapshot(symbol, ts, cfg, render_png=args.png, out_dir=args.out_dir,
+                           write_observation=args.write_observation, preset=args.preset)
+    print(json.dumps(snap, ensure_ascii=False, indent=1))
+    return 0 if snap.get("available") else 1
 
 
 if __name__ == "__main__":

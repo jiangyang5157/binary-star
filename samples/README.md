@@ -8,11 +8,11 @@
 - `samples/step2/BTCUSDT_20261130T153000Z.observation.json` — BTCUSDT，ts=2026-11-30 15:30 UTC 的完整 Observation v1（timeframes + levels/fib/round + positioning + cross_asset + regime + quality + params；pretty 约 51KB，紧凑约 38KB）。
 - `samples/step2/XAUTUSDT_20261130T153000Z.observation.json` — XAUTUSDT 同一 ts（跨品种 peer 视角；大小/结构略有差异）。
 
-> **不再提供 `snapshot.md` 文本快照样本**：有了 overlay PNG 后，文本 digest 对 Step3 是重复信息（精确数值/结构都在 Observation JSON 里，图负责视觉形态）；默认 Step3 输入建议 = **Observation JSON + 两周期 PNG（structure）**，不再塞文本摘要。`render_snapshot(source="observation")` 的文本 digest 仅保留作 CLI 调试（`--source observation` 不带 `--png`）/人工快速查看，用 `--json` 走 runtime。
+> **文本 digest（`observation_digest`/`snapshot.md`）已完全删除**（不生成、不使用；相关代码已移除）：默认 Step3 输入 = **Observation JSON（精确数值/source of truth）+ 两周期 PNG（structure）**。samples 只留 JSON + PNG。
 
 ## Snapshot charts（overlay presets；仅 samples 参考，runtime 默认不落盘）
 
-由 `render_snapshot(..., source="observation", render_png=True, preset=..., out_dir="samples/step2")` 生成；
+由 `render_snapshot(..., render_png=True, preset=..., out_dir="samples/step2")` 生成；
 overlays 来自 Observation（VP/POC/VAH/VAL、nearest S/R bands、Fib、round、prior-day、BOS/CHoCH、divergences；EMA/BB 曲线按同一 Observation params 从 raw 重算）；**不画空 liquidation heatmap / 旧 trendline**。
 
 - `samples/step2/BTCUSDT_15m_20261130T153000Z_structure.png` — 默认结构图：K线+量+VP(POC/VAH/VAL+zones)+nearest S/R(1/边)+EMA8/21/55+BOS/CHoCH(≤2)。
@@ -22,7 +22,7 @@ overlays 来自 Observation（VP/POC/VAH/VAL、nearest S/R bands、Fib、round�
 - `samples/step2/BTCUSDT_1h_20261130T153000Z_structure.png`、`samples/step2/XAUTUSDT_1h_20261130T153000Z_structure.png` — 1h 结构图对照。
 
 > 图片不进入数据根/不持久化为 workflow 产物；这里只是 samples 参考。Step3/dashboard 需要时 runtime 临时生成（`--png` 默认临时目录，用完即弃）。
-> `--source raw --png` 仍走旧 `chart.py`（mplfinance+VP自算+旧 trendline），保留给 legacy/对照；`--source observation --png` 才走新的 Observation overlay 渲染器。
+> 新 snapshot generator 不再有 `--source raw`/文本全景（已删除）；旧 `chart.py` 仅由 legacy `stages/read.py` 使用。
 
 重新生成（只读，不写数据根）：
 
@@ -38,17 +38,16 @@ for sym in ("BTCUSDT", "XAUTUSDT"):
     rec = build_observation_artifact(sym, ts, cfg, write=False)
     (Path("samples/step2") / f"{sym}_{tag}.observation.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1) + "\n")
 for preset in ("structure", "volatility", "levels", "events"):
-    render_snapshot("BTCUSDT", ts, cfg, source="observation", render_png=True, out_dir="samples/step2", preset=preset)
-render_snapshot("XAUTUSDT", ts, cfg, source="observation", render_png=True, out_dir="samples/step2", preset="structure")
+    render_snapshot("BTCUSDT", ts, cfg, render_png=True, out_dir="samples/step2", preset=preset)
+render_snapshot("XAUTUSDT", ts, cfg, render_png=True, out_dir="samples/step2", preset="structure")
 PY
 ```
 
-CLI 预览（文本 digest 仅调试；runtime 用 `--json` 或直接 `render_snapshot`）：
+CLI（输出 JSON metadata；`--png` 才渲染；无文本 digest）：
 
 ```bash
-DATA_ROOT=backtest python3 scripts/snapshot.py BTC --ts 1796052600000 --source observation            # 调试：文本 digest
-DATA_ROOT=backtest python3 scripts/snapshot.py BTC --ts 1796052600000 --source observation --json       # runtime：结构化结果
-DATA_ROOT=backtest python3 scripts/snapshot.py BTC --ts 1796052600000 --source observation --png --preset volatility --out-dir /tmp/snap-demo
+DATA_ROOT=backtest python3 scripts/snapshot.py BTC --ts 1796052600000                         # metadata JSON
+DATA_ROOT=backtest python3 scripts/snapshot.py BTC --ts 1796052600000 --png --preset volatility --out-dir /tmp/snap-demo
 ```
 
 ## Step 1 raw 样例路径（真实数据，不在 samples 复制）

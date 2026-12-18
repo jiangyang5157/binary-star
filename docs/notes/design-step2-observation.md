@@ -201,20 +201,22 @@ observation/v1
 
 **保留在代码的算法/语义（不配置）**：BOS/CHoCH 上下文判定、pivot 右确认、Fib auto 算法（只暴露 basis 覆盖）、zone touch/hold/break 与 role 判定、level 合并算法、K 线形态定义本身、cross 比值/corr/beta/lead-lag 计算与 lead-lag 判定、level band 合并的 `merge_atr` 逻辑（参数本身已配置）。`validate_observation_config` 对上述旋钮做类型/范围校验；测试见 `test_selective_heuristic_knobs`（fib basis/weights、round tiers、pattern 阈值、cross state、非法值报错）。
 
-## 8. Snapshot generator（按需；不保存图片）
+## 8. Snapshot generator（Observation → runtime overlay PNG；不保存图片；无文本 digest）
 
-- 模块 `src/pipeline/snapshot.py` + CLI `scripts/snapshot.py`；详情见 `docs/notes/snapshot-generator.md`。
-- `render_snapshot(symbol, ts, cfg, source="observation"|"raw", render_png=False, out_dir=None, preset="structure")`：
-  - `observation`：读/内存构建 Step2 Observation → 文本观测摘要（prompt/report）；PNG（`src/pipeline/obs_chart.py`，**Observation-driven overlays**）可选：`structure`（默认，VP+nearest S/R+EMA8/21/55+BOS/CHoCH）/`volatility`（VP+BB+ATR/squeeze）/`levels`（VP+S/R top3+Fib+round+prior-day）/`events`（VP+BOS/CHoCH/divergence）；
-  - `raw`：Step1 raw → 现有文本全景（`VisualContextSummarizer`）；PNG 仍走旧 `chart.py`（legacy；忽略 preset）；
-  - **默认不落盘图片**；`render_png=True` 时临时目录生成（或显式 `out_dir`），用完即弃；不写数据根；只有 `write_observation=True` 才落 observation artifact；
-  - **旧 `chart.py` 元素替换**：observation 图不再用旧自算 VP/trendline/空 liquidation heatmap；K 线/量仍来自 raw；VP/S/R/Fib/round/prior-day/BOS/divergences 来自 Observation；EMA/BB 曲线按 Observation params 从 raw 重算；右轴标签防重叠外置；samples 见 `samples/step2/*_structure|volatility|levels|events.png`；详情 `snapshot-generator.md`。
-- **Step3 默认输入建议（2026-12-19 决策）**：**Observation JSON（结构化事实/精确数值）+ 两周期 overlay PNG（默认 structure）**；不再默认塞文本 digest（与 JSON/PNG 重复、精度不如 JSON）。`observation_digest`/`snapshot.md` 仅保留作 CLI 调试/人工查看（`--source observation` 无 `--png`）；dashboard 用 JSON 数据卡片 + PNG；旧 `read` 流程（`stages/read.py`）保持原逻辑；旧 `chart.py`/`render_snapshots` 保留给 legacy raw 源。
+- 模块 `src/pipeline/snapshot.py` + `src/pipeline/obs_chart.py` + CLI `scripts/snapshot.py`；详情 `docs/notes/snapshot-generator.md`。
+- **`render_snapshot(symbol, ts, cfg=None, render_png=False, out_dir=None, write_observation=False, obs_cfg=None, preset="structure")`**：
+  - 只消费 Step2 Observation（读已有/内存构建；默认不写 artifact；`write_observation=True` 才落）；
+  - `render_png=True` → `obs_chart.py` 渲染两周期 overlay PNG：**structure（默认：VP+nearest S/R+EMA8/21/55+BOS/CHoCH≤2）** / volatility（VP+BB+ATR/squeeze）/ levels（VP+S/R top3+Fib+round+prior-day）/ events（VP+BOS/CHoCH/divergence≤2）；
+  - 返回 JSON metadata：`available, symbol, ts, preset, observation_key, observation_built, png, png_dir, ephemeral, notes`；**无 text 字段**；
+  - **默认不落盘图片**（临时目录或显式 out_dir，用完即弃；不写数据根）。
+- **文本 digest 已删除**：`observation_digest` / `_tf_digest` / `snapshot.md` / `source=raw` 文本全景入口全部移除；新版本不生成/不使用（Step3 默认 = **Observation JSON + 两周期 PNG**）。旧 `chart.py`/`render_snapshots`/`render_text_snapshots` 保留给 legacy `stages/read.py`，不属于新 snapshot。
+- **旧图元素替换**：K线/量来自 raw；VP/S/R/Fib/round/prior-day/BOS/divergences 来自 Observation；EMA/BB 按 Observation params 从 raw 重算；不再画空 liquidation heatmap / 旧 trendline；右轴标签外置防重叠；samples 见 `samples/step2/*_structure|volatility|levels|events.png`。
+- Step3 LLM runtime / dashboard 按需调用；旧 `read` 流程（`stages/read.py`）保持原逻辑。
 
 ## 8.1 周期/快照设计补充（回答「不同周期快照区别/一起用」）
 
 - Observation：共享 schema、共享默认参数；可按 profile / 按 `micro:` `macro:` 覆盖（见 §3.1）；memo：micro/macro 同一公式但 bar 数相同→时间跨度不同，time-based 项口径一致。
-- Snapshot：`source=observation` 文本 = macro 摘要 + micro 摘要 + 全局块（levels/fib/round/positioning/cross/regime/quality），两周期并列；`source=raw` 文本 = 两个周期的 K 线+VP 全景；`--png` 按 profile 渲染两张图（macro/micro），同一 visual 配置；**默认不落盘**。不同 profile 的 snapshot 由 active profile 决定（数据根/interval/window）。
+- Snapshot：只消费 Observation；`--png` 按 profile 渲染两张 overlay 图（macro/micro，preset：structure/volatility/levels/events），同一 visual 配置；**默认不落盘**；**无文本 digest**（已删除，Step3 默认 JSON+PNG）。不同 profile 的 snapshot 由 active profile 决定（数据根/interval/window）。
 - 若未来希望「同一图/同一 prompt 对比不同周期」，用 profile 切换/不同数据根各生成一份即可，不混跑。
 
 ## 9. 文件地图
@@ -223,7 +225,7 @@ observation/v1
 - `src/pipeline/indicators.py` — 新增 MACD/Stoch/ADX/CCI/WR/MFI/OBV/CMF/VWAP/Donchian/linreg/percentile/z/pivots（原函数未改）。
 - `src/pipeline/observation/` — `config.py`（加载/hash/校验）、`vp.py`（VP/zones/rolling/prior-day）、`divergence.py`、`timeframe.py`（单周期指标/事件/形态）、`levels.py`（S/R 带合并）、`positioning.py`（derived/OI-price）、`regime.py`（flags/cross/labels）、`builder.py`（组装/quality/clean）。
 - `src/stages/observation.py` — Stage 2 observation CLI/artifact（`--timeframe/--data-root/--ts/--all/--no-write/--workers/--force`）；`build_one`/`run` 缓存+并行；`HistoryCache` 在 `store/history.py`。
-- `src/pipeline/observation/cross.py` — 跨品种（比值/相关/beta/相对强弱/lead-lag）；`scripts/snapshot.py` — 按需 snapshot CLI；`src/pipeline/obs_chart.py` — Observation overlay PNG（presets；runtime）。
+- `src/pipeline/observation/cross.py` — 跨品种（比值/相关/beta/相对强弱/lead-lag）；`scripts/snapshot.py` — 按需 snapshot CLI（JSON metadata + overlay PNG；无文本 digest）；`src/pipeline/obs_chart.py` — Observation overlay PNG（presets；runtime）。
 - `src/store/{keys,paths,artifacts}.py` — observation key/dir/artifact 注册（旧 key 不变）。
 - `tests/unit/test_obs_indicators.py`、`tests/unit/test_observation.py`。
 - 数据清单：`scripts/data_inventory.py` → `docs/notes/data-inventory.md`。
