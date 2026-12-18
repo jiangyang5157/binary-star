@@ -237,6 +237,7 @@ def test_snapshot_generator_observation_raw_and_png(tmp_path):
     # 1) Step2 observation → 文本摘要（默认不落盘）
     sn = render_snapshot(SYM, TS, cfg, source="observation")
     assert sn["available"] is True and sn["observation_built"] is True and sn["png"]["macro"] is None
+    assert sn["preset"] == "structure"
     assert "[macro 1h]" in sn["observation_text"] and "levels:" in sn["observation_text"]
     assert "cross_asset" in sn["observation_text"] or "positioning:" in sn["observation_text"]
     assert not (tmp_path / SYM / "observation").exists()          # 内存构建，不写 artifact
@@ -247,9 +248,10 @@ def test_snapshot_generator_observation_raw_and_png(tmp_path):
     # 3) 需要图才 runtime 生成（显式 out_dir；不落数据根）
     out = tmp_path / "snap"
     sn_png = render_snapshot(SYM, TS, cfg, source="observation", render_png=True, out_dir=str(out))
-    assert sn_png["available"] is True and sn_png["ephemeral"] is False
+    assert sn_png["available"] is True and sn_png["ephemeral"] is False and sn_png["preset"] == "structure"
     for k in ("macro", "micro"):
-        assert sn_png["png"][k] and (out / Path(sn_png["png"][k]).name).is_file() or (out / sn_png["png"][k]).is_file()
+        assert sn_png["png"][k] and Path(sn_png["png"][k]).is_file()
+        assert "_structure.png" in sn_png["png"][k]
     assert not (tmp_path / SYM / "runs").exists() and not (tmp_path / SYM / "snapshots").exists()
     # 4) write_observation=True 才落 observation artifact
     sn_w = render_snapshot(SYM, TS, cfg, source="observation", write_observation=True)
@@ -327,3 +329,75 @@ def test_per_timeframe_override_scope_and_thresholds(tmp_path):
     with pytest.raises(ValueError):
         from src.pipeline.observation.config import validate_observation_config
         validate_observation_config(bad)
+
+
+def test_selective_heuristic_knobs(tmp_path):
+    """选择性配置化旋钮：Fib basis / round tiers / level weights / pattern thresholds / cross state thresholds / 校验。"""
+    from src.pipeline.observation.config import validate_observation_config
+    from src.pipeline.observation.timeframe import _patterns
+    import pandas as pd
+    cfg = _root(tmp_path)
+    _add_peer(tmp_path)
+    base = obs_stage.build_observation_artifact(SYM, TS, cfg, write=False)
+    base_fib = [b for b in (base["levels"]["support"] + base["levels"]["resistance"] + base["levels"]["at_price"]) if "fib" in b["sources"]]
+    assert base_fib
+    cfg2 = load_observation_config()
+    cfg2["levels"]["fibonacci"]["basis"] = "down"
+    cfg2["levels"]["weights"]["fib"] = 10.0
+    cfg2["levels"]["round_numbers"]["tiers"] = [{"min_price": 0, "major": 250, "minor": 125}]
+    cfg2["cross"]["state_corr_high"] = 0.0; cfg2["cross"]["state_corr_medium"] = 0.0
+    rec = obs_stage.build_observation_artifact(SYM, TS, cfg, obs_cfg=cfg2, write=False)
+    assert rec["levels"]["fibonacci"]["basis"] == "down"
+    for r in rec["levels"]["round_numbers"]["levels"]:
+        assert abs(r["value"] / 125.0 - round(r["value"] / 125.0)) < 1e-6
+    new_fib = [b for b in (rec["levels"]["support"] + rec["levels"]["resistance"] + rec["levels"]["at_price"]) if "fib" in b["sources"]]
+    assert new_fib and max(b["score"] for b in new_fib) > max(b["score"] for b in base_fib)   # fib 权重↑
+    assert rec["cross_asset"]["peers"][0]["state"] == "highly_correlated"
+    # pattern 阈值：默认 0.85 不触发 marubozu；覆盖 0.5 触发
+    df = pd.DataFrame([
+        {"open": 100.0, "high": 100.5, "low": 99.5, "close": 100.1},
+        {"open": 100.0, "high": 101.2, "low": 99.8, "close": 100.8},
+    ])
+    c0 = load_observation_config()
+    assert "marubozu" not in {x["name"] for x in _patterns(df, [0, 1], c0)}
+    c1 = load_observation_config(); c1["patterns"]["thresholds"]["marubozu_body_ratio"] = 0.5
+    assert "marubozu" in {x["name"] for x in _patterns(df, [0, 1], c1)}
+    # 校验：非法旋钮报错
+    bads = []
+    b = load_observation_config(); b["levels"]["weights"]["fib"] = -1; bads.append(b)
+    b = load_observation_config(); b["levels"]["fibonacci"]["basis"] = "sideways"; bads.append(b)
+    b = load_observation_config(); b["levels"]["round_numbers"]["tiers"] = [{"min_price": 0}]; bads.append(b)
+    b = load_observation_config(); b["cross"]["state_corr_high"] = 0.3; b["cross"]["state_corr_medium"] = 0.6; bads.append(b)
+    b = load_observation_config(); b["volume_profile"]["touch_bars"] = 0; bads.append(b)
+    b = load_observation_config(); b["patterns"]["thresholds"]["doji_body_ratio"] = 0; bads.append(b)
+    for bad in bads:
+        with pytest.raises(ValueError):
+            validate_observation_config(bad)
+
+
+def test_overlay_presets_and_charts(tmp_path):
+    """presets 选择正确；overlay chart 从 Observation 渲染 PNG（不写数据根）；liquidation/旧 trendline 不画。"""
+    from src.pipeline.obs_chart import build_overlay_spec, render_observation_chart
+    from src.store.history import window_at
+    cfg = _root(tmp_path)
+    rec = obs_stage.build_observation_artifact(SYM, TS, cfg, write=False)
+    specs = {p: build_overlay_spec(p) for p in ("structure", "volatility", "levels", "events")}
+    for p, sp in specs.items():
+        assert sp["vp"] is True and sp["liquidation_heatmap"] is False and sp["legacy_trendline"] is False
+    assert specs["structure"]["ema"] == [8, 21, 55] and specs["structure"]["bands_per_side"] == 1 and specs["structure"]["bb"] is False
+    assert specs["volatility"]["bb"] is True and specs["volatility"]["ema"] == []
+    assert specs["levels"]["bands_per_side"] == 3 and specs["levels"]["fib"] and specs["levels"]["round"] and specs["levels"]["prior_day"]
+    assert specs["events"]["divergences"] is True and "bos" in specs["events"]["structure_events"]
+    with pytest.raises(ValueError):
+        build_overlay_spec("nope")
+    out = tmp_path / "charts"
+    win = window_at(SYM, TS, cfg)
+    for p in ("structure", "volatility", "levels", "events"):
+        chart = render_observation_chart(SYM, TS, win, rec, cfg=cfg, preset=p, out_dir=str(out))
+        assert chart["preset"] == p and chart["macro"] and chart["micro"]
+        for k in ("macro", "micro"):
+            fp = Path(chart[k])
+            assert fp.is_file() and fp.stat().st_size > 5000 and f"_{p}.png" in fp.name
+    assert (out / f"{SYM}_15m_20261215T120000Z_structure.png").is_file()
+    assert (out / f"{SYM}_15m_20261215T120000Z_structure.png").read_bytes() != (out / f"{SYM}_15m_20261215T120000Z_volatility.png").read_bytes()
+    assert not (tmp_path / SYM / "charts").exists()        # 不写数据根

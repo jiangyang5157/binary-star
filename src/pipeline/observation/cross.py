@@ -180,8 +180,9 @@ def build_cross(self_symbol: str, self_window: dict, peer_windows: Dict[str, Opt
         c72 = ((corr["micro"].get("48h") or {}).get("corr"))
         cM = ((corr["macro"].get("72h") or {}).get("corr"))
         cm = c72 if c72 is not None else cM
-        state = ("highly_correlated" if cm is not None and abs(cm) >= 0.7 else
-                 ("moderately_correlated" if cm is not None and abs(cm) >= 0.4 else "uncorrelated_or_weak"))
+        hi = float(ccfg.get("state_corr_high", 0.7)); mid = float(ccfg.get("state_corr_medium", 0.4))
+        state = ("highly_correlated" if cm is not None and abs(cm) >= hi else
+                 ("moderately_correlated" if cm is not None and abs(cm) >= mid else "uncorrelated_or_weak"))
         peers.append({
             "symbol": peer, "available": True, "peer_price": peer_price, "ratio": ratio,
             "ratio_change_pct": ratio_change, "ratio_percentile_168h": pct, "ratio_z_168h": z,

@@ -154,13 +154,19 @@ def _observation_for(symbol: str, ts: int, cfg: dict, obs_cfg: dict, *,
     return rec, built
 
 
+PRESET_NAMES = ("structure", "volatility", "levels", "events")
+
+
 def render_snapshot(symbol: str, ts: int, cfg: Optional[dict] = None,
                     source: str = "observation", render_png: bool = False,
                     out_dir: Optional[str] = None, write_observation: bool = False,
-                    obs_cfg: Optional[dict] = None) -> Dict[str, Any]:
+                    obs_cfg: Optional[dict] = None, preset: str = "structure") -> Dict[str, Any]:
     """按需生成快照（文本；可选 PNG）。默认不落盘图片、不写数据根。
 
-    返回：{available, symbol, ts, source, observation_key, observation_built,
+    - source=observation：文本=Observation digest；PNG（render_png=True）用 obs_chart overlay presets
+      （structure 默认 / volatility / levels / events；overlays 来自 Observation，不再画空 liquidation/旧 trendline）；
+    - source=raw：文本/PNG 仍走旧 chart.py（raw 全景 + mplfinance），PNG 时忽略 preset。
+    返回：{available, symbol, ts, source, observation_key, observation_built, preset,
            macro_text, micro_text, observation_text, png:{macro,micro}, png_dir, ephemeral, notes}
     """
     cfg = cfg or load_system_config()
@@ -170,7 +176,11 @@ def render_snapshot(symbol: str, ts: int, cfg: Optional[dict] = None,
     if source not in ("observation", "raw"):
         raise ValueError(f"source 必须是 observation|raw: {source!r}")
     obs_cfg = obs_cfg or load_observation_config()
+    preset = str(preset or "structure").lower()
+    if render_png and source == "observation" and preset not in PRESET_NAMES:
+        raise ValueError(f"unknown preset: {preset!r}（可选: {PRESET_NAMES}）")
     out: Dict[str, Any] = {"available": False, "symbol": symbol, "ts": ts, "source": source,
+                           "preset": preset if source == "observation" else None,
                            "observation_key": None, "observation_built": False,
                            "macro_text": "", "micro_text": "", "observation_text": "",
                            "png": {"macro": None, "micro": None}, "png_dir": None,
@@ -187,17 +197,16 @@ def render_snapshot(symbol: str, ts: int, cfg: Optional[dict] = None,
         out["global_text"] = dig["global"]
         out["available"] = True
         if render_png:
-            raw = build_raw_from_window(symbol, ts, cfg)
-            if raw is None:
+            from src.store.history import window_at
+            win = window_at(symbol, ts, cfg)
+            if win is None:
                 out["notes"].append("PNG 生成跳过：raw window 不可用"); return out
-            from src.pipeline.chart import load_visual_config, render_snapshots
-            from src.pipeline import profile as _profile
-            dcfg = _profile.active_profile()["distill"]
+            from src.pipeline.obs_chart import render_observation_chart
             png_dir = str(out_dir) if out_dir else tempfile.mkdtemp(prefix="snapshot-")
-            bundle = render_snapshots(symbol, raw, cfg, dcfg, vis_cfg=load_visual_config(), out_dir=png_dir)
-            out["png"] = {"macro": bundle.macro.png_path, "micro": bundle.micro.png_path}
+            chart = render_observation_chart(symbol, int(ts), win, rec, cfg=cfg, preset=preset, out_dir=png_dir)
+            out["png"] = {"macro": chart.get("macro"), "micro": chart.get("micro")}
             out["png_dir"] = png_dir; out["ephemeral"] = out_dir is None
-            out["notes"].append("PNG 仅临时生成（默认 ephemeral）；不落数据根；用完由调用方清理")
+            out["notes"].append(f"PNG 由 Observation overlays 临时生成（preset={preset}；ephemeral={out['ephemeral']}）；不落数据根；用完由调用方清理；不再画空 liquidation/旧 trendline")
         return out
     # raw source：Step1 raw → 文本全景（+ 可选 PNG）
     raw = build_raw_from_window(symbol, ts, cfg)

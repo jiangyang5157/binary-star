@@ -33,6 +33,8 @@ def main(argv=None) -> int:
     ap.add_argument("--ts", default="now", help="ts（ms / ISO / now）")
     ap.add_argument("--source", choices=["observation", "raw"], default="observation")
     ap.add_argument("--png", action="store_true", help="runtime 临时渲染 PNG（默认临时目录，不落数据根）")
+    ap.add_argument("--preset", choices=["structure", "volatility", "levels", "events"], default="structure",
+                    help="observation PNG overlay preset（默认 structure；source=raw 时忽略）")
     ap.add_argument("--out-dir", default=None, help="PNG 输出目录（不指定 → 临时目录；用完由调用方清理）")
     ap.add_argument("--json", action="store_true", help="输出 JSON（含文本与 PNG 路径）")
     ap.add_argument("--write-observation", action="store_true", help="observation 缺失时落盘 artifact（默认只在内存构建）")
@@ -46,14 +48,15 @@ def main(argv=None) -> int:
     symbol = common.resolve(args.symbol, cfg)
     ts = common.parse_ts(args.ts, cfg)
     snap = render_snapshot(symbol, ts, cfg, source=args.source, render_png=args.png,
-                           out_dir=args.out_dir, write_observation=args.write_observation)
+                           out_dir=args.out_dir, write_observation=args.write_observation,
+                           preset=args.preset)
     if args.json:
         print(json.dumps(snap, ensure_ascii=False, indent=1))
         return 0 if snap.get("available") else 1
     if not snap.get("available"):
         print(f"snapshot unavailable: {snap.get('notes')}")
         return 1
-    print(f"# snapshot {snap['symbol']} ts={ts} source={snap['source']} "
+    print(f"# snapshot {snap['symbol']} ts={ts} source={snap['source']} preset={snap.get('preset')} "
           f"obs_key={snap.get('observation_key')} built={snap.get('observation_built')}")
     if snap.get("observation_text"):
         print(snap["observation_text"])

@@ -127,6 +127,25 @@ def validate_observation_config(cfg: Optional[dict] = None, profile_id: Optional
         raise ValueError("observation.levels.round_numbers 必须是 mapping")
     if not isinstance(cfg["volume"]["sessions"], dict) or not cfg["volume"]["sessions"]:
         raise ValueError("observation.volume.sessions 不能为空")
+    # 选择性启发式旋钮校验（算法语义仍由代码保证）
+    wts = (cfg["levels"].get("weights") or {})
+    if not isinstance(wts, dict) or any(not isinstance(v, (int, float)) or v < 0 for v in wts.values()):
+        raise ValueError("observation.levels.weights 必须是数值 mapping（>=0）")
+    fc = cfg["levels"].get("fibonacci") or {}
+    if str(fc.get("basis", "auto")).lower() not in ("auto", "up", "down"):
+        raise ValueError("observation.levels.fibonacci.basis 必须是 auto|up|down")
+    tiers = (cfg["levels"].get("round_numbers") or {}).get("tiers")
+    if tiers is not None and (not isinstance(tiers, list) or not tiers or any("major" not in t or "minor" not in t for t in tiers)):
+        raise ValueError("observation.levels.round_numbers.tiers 非法")
+    tb = (cfg.get("volume_profile") or {}).get("touch_bars")
+    if tb is not None and (not isinstance(tb, int) or tb <= 0):
+        raise ValueError("observation.volume_profile.touch_bars 必须是正整数或 null")
+    pth = cfg.get("patterns", {}).get("thresholds") or {}
+    if any(not isinstance(v, (int, float)) or v <= 0 for v in pth.values()):
+        raise ValueError("observation.patterns.thresholds 必须是正数")
+    ch = float(cfg["cross"].get("state_corr_high", 0.7)); cm = float(cfg["cross"].get("state_corr_medium", 0.4))
+    if not (0 < cm < ch <= 1):
+        raise ValueError("observation.cross.state_corr_medium/high 需满足 0 < medium < high <= 1")
     for tfname in ("micro", "macro"):
         if tfname in cfg:
             if not isinstance(cfg[tfname], dict):

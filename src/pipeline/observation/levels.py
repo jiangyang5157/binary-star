@@ -3,7 +3,15 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-LEVEL_HEIGHT_WEIGHT = {"prior_day": 2.0, "vp": 1.0, "swing": 0.8, "prior_vp": 1.2}
+DEFAULT_WEIGHTS = {"vp_base": 1.0, "vp_strength": 0.6, "vp_touch": 0.15, "prior_day": 2.0,
+                   "prior_vp": 1.2, "fib": 0.95, "fib_ext": 0.85, "round_major": 0.55,
+                   "round_minor": 0.4, "swing": 0.8, "source_bonus": 0.8}
+
+
+def _weights(cfg: dict) -> dict:
+    w = dict(DEFAULT_WEIGHTS)
+    w.update({k: float(v) for k, v in ((cfg.get("levels") or {}).get("weights") or {}).items() if v is not None})
+    return w
 
 
 def _r(x, nd=4):
@@ -25,6 +33,7 @@ def _pct_dist(price: float, level: float) -> Optional[float]:
 def _raw_bands(micro: dict, macro: dict, prior_day: Optional[dict], price: float,
                atr_ref: float, cfg: dict) -> List[dict]:
     lv = cfg.get("levels") or {}
+    w = _weights(cfg)
     half = float(lv.get("band_half_width_atr", 0.12)) * atr_ref
     out: List[dict] = []
     for tfname, tf in (("micro", micro), ("macro", macro)):
@@ -39,8 +48,8 @@ def _raw_bands(micro: dict, macro: dict, prior_day: Optional[dict], price: float
                 "sources": [f"vp_{tfname}"], "types": [f"VP_{z.get('type', 'zone')}"],
                 "strength": float(z.get("strength") or 0.0), "touches": int(z.get("touches") or 0),
                 "holds": int(z.get("holds") or 0), "breaks": int(z.get("breaks") or 0),
-                "role": z.get("role"), "weight": LEVEL_HEIGHT_WEIGHT["vp"] + 0.6 * float(z.get("strength") or 0)
-                + 0.15 * min(int(z.get("touches") or 0), 4),
+                "role": z.get("role"), "weight": w["vp_base"] + w["vp_strength"] * float(z.get("strength") or 0)
+                + w["vp_touch"] * min(int(z.get("touches") or 0), 4),
             })
         sw = (tf.get("trend") or {}).get("swings") or {}
         for kind, items in (("swing_high", sw.get("highs") or []), ("swing_low", sw.get("lows") or [])):
@@ -52,10 +61,11 @@ def _raw_bands(micro: dict, macro: dict, prior_day: Optional[dict], price: float
                     "center": float(c), "low": float(c) - half, "high": float(c) + half,
                     "sources": [f"swing_{tfname}"], "types": [kind],
                     "strength": 0.5, "touches": 1, "holds": 0, "breaks": 0, "role": kind,
-                    "weight": LEVEL_HEIGHT_WEIGHT["swing"], "age_bars": s.get("age_bars"),
+                    "weight": w["swing"], "age_bars": s.get("age_bars"),
                 })
     if prior_day:
-        for key, w in (("high", 2.0), ("low", 2.0), ("poc", 1.2), ("vah", 1.2), ("val", 1.2)):
+        for key, weight in (("high", w["prior_day"]), ("low", w["prior_day"]),
+                            ("poc", w["prior_vp"]), ("vah", w["prior_vp"]), ("val", w["prior_vp"])):
             c = prior_day.get(key)
             if c is None:
                 continue
@@ -63,12 +73,12 @@ def _raw_bands(micro: dict, macro: dict, prior_day: Optional[dict], price: float
                 "center": float(c), "low": float(c) - half, "high": float(c) + half,
                 "sources": ["prior_day"], "types": [f"prior_day_{key}"],
                 "strength": 1.0, "touches": 0, "holds": 0, "breaks": 0, "role": f"prior_day_{key}",
-                "weight": w,
+                "weight": weight,
             })
     return out
 
 
-def _merge(raw: List[dict], price: float, atr_ref: float, merge_atr: float) -> List[dict]:
+def _merge(raw: List[dict], price: float, atr_ref: float, merge_atr: float, source_bonus: float = 0.8) -> List[dict]:
     if not raw:
         return []
     items = sorted(raw, key=lambda b: b["center"])
@@ -108,7 +118,7 @@ def _merge(raw: List[dict], price: float, atr_ref: float, merge_atr: float) -> L
             "sources": g["sources"], "types": g["types"], "n_sources": len(g["sources"]),
             "strength": _r(g["strength"], 3), "touches": g["touches"], "holds": g["holds"],
             "breaks": g["breaks"], "role": role,
-            "score": _r(g["weight"] + 0.8 * (len(g["sources"]) - 1), 3),
+            "score": _r(g["weight"] + source_bonus * (len(g["sources"]) - 1), 3),
         })
     return out
 
@@ -119,6 +129,7 @@ def build_levels(micro: dict, macro: dict, prior_day: Optional[dict], price: flo
     merge_atr = float(lv.get("merge_atr", 0.35))
     max_per = int(lv.get("max_per_side", 8))
     raw = _raw_bands(micro, macro, prior_day, price, atr_ref, cfg)
+    w = _weights(cfg)
     fib = _fibonacci(micro, macro, price, atr_ref, cfg)
     rounds = _round_levels(price, atr_ref, cfg)
     half = float(lv.get("band_half_width_atr", 0.12)) * atr_ref
@@ -129,20 +140,20 @@ def build_levels(micro: dict, macro: dict, prior_day: Optional[dict], price: flo
             if v is not None:
                 raw.append({"center": float(v), "low": float(v) - half, "high": float(v) + half,
                             "sources": ["fib"], "types": [f"fib_{float(r):g}"], "strength": 0.9,
-                            "touches": 0, "holds": 0, "breaks": 0, "role": f"fib_{float(r):g}", "weight": 0.95})
+                            "touches": 0, "holds": 0, "breaks": 0, "role": f"fib_{float(r):g}", "weight": w["fib"]})
         for e in fc.get("band_extensions", [1.272, 1.618]):
             v = (fib["extensions"].get(f"{float(e):g}") or {}).get("level")
             if v is not None:
                 raw.append({"center": float(v), "low": float(v) - half, "high": float(v) + half,
                             "sources": ["fib"], "types": [f"fib_ext_{float(e):g}"], "strength": 0.8,
-                            "touches": 0, "holds": 0, "breaks": 0, "role": f"fib_ext_{float(e):g}", "weight": 0.85})
+                            "touches": 0, "holds": 0, "breaks": 0, "role": f"fib_ext_{float(e):g}", "weight": w["fib_ext"]})
     if rounds and (lv.get("round_numbers") or {}).get("bands", True):
         for r in rounds.get("levels", []):
             raw.append({"center": float(r["value"]), "low": float(r["value"]) - half, "high": float(r["value"]) + half,
                         "sources": ["round"], "types": [f"round_{r['kind']}"], "strength": 0.35,
                         "touches": 0, "holds": 0, "breaks": 0, "role": f"round_{r['kind']}",
-                        "weight": (0.55 if r["kind"] == "major" else 0.4)})
-    bands = _merge(raw, price, atr_ref, merge_atr)
+                        "weight": (w["round_major"] if r["kind"] == "major" else w["round_minor"])})
+    bands = _merge(raw, price, atr_ref, merge_atr, source_bonus=w["source_bonus"])
     sup = sorted([b for b in bands if b["side"] == "support"], key=lambda b: (b["dist_atr"] if b["dist_atr"] is not None else 1e9, -b["score"]))[:max_per]
     res = sorted([b for b in bands if b["side"] == "resistance"], key=lambda b: (b["dist_atr"] if b["dist_atr"] is not None else 1e9, -b["score"]))[:max_per]
     atp = sorted([b for b in bands if b["side"] == "at_price"], key=lambda b: -b["score"])[:max_per]
@@ -175,7 +186,11 @@ def _fibonacci(micro: dict, macro: dict, price: float, atr_ref: float, cfg: dict
     hi, lo = float(lh["price"]), float(ll["price"])
     if hi <= lo:
         return None
-    basis = "up" if int(lh["ts"]) >= int(ll["ts"]) else "down"
+    basis_cfg = str(fc.get("basis") or "auto").strip().lower()
+    if basis_cfg in ("up", "down"):
+        basis = basis_cfg
+    else:
+        basis = "up" if int(lh["ts"]) >= int(ll["ts"]) else "down"
     rng = hi - lo
     ratios = [float(x) for x in (fc.get("ratios") or [0.236, 0.382, 0.5, 0.618, 0.786])]
     exts = [float(x) for x in (fc.get("extensions") or [1.272, 1.618])]
@@ -215,16 +230,19 @@ def _round_levels(price: float, atr_ref: float, cfg: dict) -> Optional[dict]:
     rc = lv.get("round_numbers") or {}
     if not rc.get("enabled", True) or price <= 0:
         return None
-    if price >= 10000:
-        steps = [(1000.0, "major"), (500.0, "minor")]
-    elif price >= 1000:
-        steps = [(100.0, "major"), (50.0, "minor")]
-    elif price >= 100:
-        steps = [(10.0, "major"), (5.0, "minor")]
-    elif price >= 10:
-        steps = [(1.0, "major"), (0.5, "minor")]
-    else:
-        steps = [(0.1, "major"), (0.05, "minor")]
+    tiers = rc.get("tiers") or [
+        {"min_price": 10000, "major": 1000, "minor": 500},
+        {"min_price": 1000, "major": 100, "minor": 50},
+        {"min_price": 100, "major": 10, "minor": 5},
+        {"min_price": 10, "major": 1, "minor": 0.5},
+        {"min_price": 0, "major": 0.1, "minor": 0.05},
+    ]
+    chosen = None
+    for t in sorted(tiers, key=lambda x: -float(x.get("min_price", 0))):
+        if price >= float(t.get("min_price", 0)):
+            chosen = t; break
+    chosen = chosen or tiers[-1]
+    steps = [(float(chosen["major"]), "major"), (float(chosen["minor"]), "minor")]
     per = int(rc.get("per_side", 2))
     found = {}
     for step, kind in steps:

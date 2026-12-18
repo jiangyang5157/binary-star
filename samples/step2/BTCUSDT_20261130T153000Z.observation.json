@@ -1,7 +1,7 @@
 {
  "schema": "observation/v1",
  "schema_version": 1,
- "key": "a1dc1222d3a8",
+ "key": "4b299fdf63fc",
  "stage": "observation",
  "symbol": "BTCUSDT",
  "ts": 1796052600000,
@@ -25,8 +25,8 @@
  "version": {
   "schema": "observation/v1",
   "schema_version": 1,
-  "obs_version": "1-936f6e43089f",
-  "config_hash": "936f6e43089f",
+  "obs_version": "1-6aa4fb5c39e4",
+  "config_hash": "6aa4fb5c39e4",
   "profile": "15m_1h",
   "profile_hash": "",
   "window_klines_hash": "6ddfca56b510",
@@ -2487,7 +2487,8 @@
    "high_volume_node_detection_threshold": 0.3,
    "low_volume_node_detection_threshold": 0.1,
    "min_node_gap_atr": 0.5,
-   "rolling_hours": 24
+   "rolling_hours": 24,
+   "touch_bars": null
   },
   "levels": {
    "merge_atr": 0.35,
@@ -2497,7 +2498,21 @@
    "swing_source_left": 3,
    "swing_source_right": 3,
    "swing_source_lookback": 120,
+   "weights": {
+    "vp_base": 1.0,
+    "vp_strength": 0.6,
+    "vp_touch": 0.15,
+    "prior_day": 2.0,
+    "prior_vp": 1.2,
+    "fib": 0.95,
+    "fib_ext": 0.85,
+    "round_major": 0.55,
+    "round_minor": 0.4,
+    "swing": 0.8,
+    "source_bonus": 0.8
+   },
    "fibonacci": {
+    "basis": "auto",
     "ratios": [
      0.236,
      0.382,
@@ -2523,7 +2538,34 @@
    "round_numbers": {
     "enabled": true,
     "bands": true,
-    "per_side": 2
+    "per_side": 2,
+    "tiers": [
+     {
+      "min_price": 10000,
+      "major": 1000,
+      "minor": 500
+     },
+     {
+      "min_price": 1000,
+      "major": 100,
+      "minor": 50
+     },
+     {
+      "min_price": 100,
+      "major": 10,
+      "minor": 5
+     },
+     {
+      "min_price": 10,
+      "major": 1,
+      "minor": 0.5
+     },
+     {
+      "min_price": 0,
+      "major": 0.1,
+      "minor": 0.05
+     }
+    ]
    }
   },
   "structure": {
@@ -2552,7 +2594,9 @@
     72,
     168
    ],
-   "leadlag_bars": 3
+   "leadlag_bars": 3,
+   "state_corr_high": 0.7,
+   "state_corr_medium": 0.4
   },
   "divergence": {
    "lookback_bars": 120,
@@ -2568,7 +2612,19 @@
    ]
   },
   "patterns": {
-   "lookback_bars": 6
+   "lookback_bars": 6,
+   "thresholds": {
+    "doji_body_ratio": 0.1,
+    "hammer_wick_ratio": 0.25,
+    "hammer_body_mult": 2.0,
+    "shooting_body_mult": 2.0,
+    "marubozu_body_ratio": 0.85,
+    "spinning_body_max": 0.3,
+    "spinning_wick_min": 0.25,
+    "harami_body_ratio": 0.5,
+    "tweezer_tol_ratio": 0.05,
+    "star_body_ratio": 0.35
+   }
   },
   "events": {
    "lookback_bars": 24
@@ -2586,5 +2642,5 @@
    "funding_pct_low": 10.0
   }
  },
- "created_at": "2026-12-18T10:57:38.552965+00:00"
+ "created_at": "2026-12-18T11:34:56.819214+00:00"
 }

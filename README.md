@@ -67,8 +67,8 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - [`docs/notes/post-finalize-todo.md`](docs/notes/post-finalize-todo.md) — **Post-finalize checklist**: 旧数据删除→新根 `data/` 重拉最新 raw→归档脚本→重跑全 flow；命名已迁 `TIMEFRAME_PROFILE`/`DATA_ROOT`、`--timeframe`/`--data-root`
 - [`docs/notes/design-step2-observation.md`](docs/notes/design-step2-observation.md) — **Step 2 Observation v1**: 分组观测 JSON（timeframes.micro/macro + levels/positioning/regime/quality）；指标/VP/S-R带/背离/持仓/事件；独立 observation artifact（不改旧 key）；393 tests
 - [`docs/notes/step2-calibration.md`](docs/notes/step2-calibration.md) — Step2 一次性数值校准/启发式抽样（非 workflow；参考公式对照/no-lookahead/24 ts 统计）
-- [`samples/README.md`](samples/README.md) — **可读样例**: Step2 observation JSON + 文本快照（BTC/XAUT，2026-11-30 14:30 UTC）；Step1 raw 路径
-- [`docs/notes/data-inventory.md`](docs/notes/data-inventory.md) — **Step1→Step2 数据清单**: Step1 raw 文件/行数/字节/字段；Step2 分组/叶子/字节/投影（BTC 33KB/obs、~1539 指标叶子；XAUT 35.4KB/obs）
+- [`samples/README.md`](samples/README.md) — **可读样例**: Step2 observation JSON + 文本快照（BTC/XAUT，2026-11-30 15:30 UTC）+ 4 个 overlay preset 样例图；Step1 raw 路径
+- [`docs/notes/data-inventory.md`](docs/notes/data-inventory.md) — **Step1→Step2 数据清单**: Step1 raw 文件/行数/字节/字段；Step2 分组/叶子/字节/投影（BTC 33.7KB/obs、~1539 指标叶子；XAUT 36.1KB/obs）
 - [`docs/notes/snapshot-generator.md`](docs/notes/snapshot-generator.md) — **Snapshot Generator**: Step2/Step1 → 文本快照；PNG 仅 runtime 临时生成，不落盘；`scripts/snapshot.py`
 - [`docs/notes/data-v1.md`](docs/notes/data-v1.md) — **Step 1 Market Raw Data v1（冻结契约）**: 来源/字段/API 限制、存储、QA+sha256 manifest、profile/数据根/symbol 切换 runbook；自评 9/10
 - [`docs/notes/exp-single-strategy-baseline.md`](docs/notes/exp-single-strategy-baseline.md) — **单策略 shadow baseline（0 LLM，1/4 样本 329 ts）**: vp_trend 49 单/28 closed −3.19R（gross +7.39/fee +10.58）、vp_range 1 单 −1.26R；单策略本身不产生 edge；费用仍是漏损

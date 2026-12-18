@@ -65,6 +65,7 @@ volume_profile:
   low_volume_node_detection_threshold: 0.1
   min_node_gap_atr: 0.5
   rolling_hours: 24
+  touch_bars: null           # 区带触碰统计回看 bars；null=auto（micro 120 / macro 60）；per-tf 可覆盖
 levels:
   merge_atr: 0.35
   band_half_width_atr: 0.12
@@ -73,7 +74,20 @@ levels:
   swing_source_left: 3
   swing_source_right: 3
   swing_source_lookback: 120
+  weights:                   # 水平带合并评分权重（启发式；可调）
+    vp_base: 1.0
+    vp_strength: 0.6
+    vp_touch: 0.15
+    prior_day: 2.0
+    prior_vp: 1.2
+    fib: 0.95
+    fib_ext: 0.85
+    round_major: 0.55
+    round_minor: 0.4
+    swing: 0.8
+    source_bonus: 0.8
   fibonacci:
+    basis: auto              # auto（最近 swing high/low 谁更近）| up | down（强制回撤方向）
     ratios: [0.236, 0.382, 0.5, 0.618, 0.786]
     extensions: [1.272, 1.618]
     band_ratios: [0.382, 0.5, 0.618, 0.786]
@@ -82,6 +96,12 @@ levels:
     enabled: true
     bands: true
     per_side: 2
+    tiers:                   # 按价格量级选择 major/minor 步长（从高到低匹配 min_price）
+      - {min_price: 10000, major: 1000, minor: 500}
+      - {min_price: 1000, major: 100, minor: 50}
+      - {min_price: 100, major: 10, minor: 5}
+      - {min_price: 10, major: 1, minor: 0.5}
+      - {min_price: 0, major: 0.1, minor: 0.05}
 structure:
   lookback_bars: 120        # swing pivots used for BOS/CHoCH context
   event_lookback_bars: 24   # BOS/CHoCH events kept in structure
@@ -93,6 +113,8 @@ cross:
   corr_hours_macro: [24, 72, 168]
   beta_hours: [24, 48, 72, 168]
   leadlag_bars: 3
+  state_corr_high: 0.7       # |corr| >= high → highly_correlated
+  state_corr_medium: 0.4     # |corr| >= medium → moderately_correlated
 divergence:
   lookback_bars: 120
   pivot_left: 3
@@ -102,6 +124,17 @@ divergence:
   indicators: ["rsi", "macd_hist", "obv", "cvd"]
 patterns:
   lookback_bars: 6
+  thresholds:                # K 线形态判定阈值（ratio 均相对当根 range/body；可调）
+    doji_body_ratio: 0.1
+    hammer_wick_ratio: 0.25
+    hammer_body_mult: 2.0
+    shooting_body_mult: 2.0
+    marubozu_body_ratio: 0.85
+    spinning_body_max: 0.3
+    spinning_wick_min: 0.25
+    harami_body_ratio: 0.5
+    tweezer_tol_ratio: 0.05
+    star_body_ratio: 0.35
 events:
   lookback_bars: 24
 thresholds:

@@ -154,19 +154,19 @@ observation/v1
 
 ## 5. 存储、版本与运行
 
-- 文件：`<data_root>/<SYMBOL>/observation/<UTC ts>_<key>.json`（如 `observation/20261130T143000Z_<12hex>.json`）；不可变；旧 `feature/` 不动。
+- 文件：`<data_root>/<SYMBOL>/observation/<UTC ts>_<key>.json`（如 `observation/20261130T153000Z_<12hex>.json`）；不可变；旧 `feature/` 不动。
 - Key：`H("observation", symbol, ts, window_klines_hash, window_derived_hash, derived_full_hash, obs_version)`；`obs_version = "1-" + observation_config_hash`（config + profile identity）；`derived_full_hash` 覆盖全量 derived（切 `window_at` 的短 lookback 不足以算 OI/LS/funding 的 delta/z/pct）。
 - 配置：`config/observation.yaml`（全局默认；所有参数在文件内）+ 可选 `config/timeframes/<id>/observation.yaml`（覆盖）；`config_validate.py` 校验各 profile；artifact `params` 存生效配置快照。
 - 命令：
   ```bash
   # 单 ts 构建（只校验不落盘）：新 env/CLI 命名
-  DATA_ROOT=backtest python3 -m src.stages.observation BTC --ts 2026-11-30T14:30:00Z --no-write
+  DATA_ROOT=backtest python3 -m src.stages.observation BTC --ts 2026-11-30T15:30:00Z --no-write
   # 窗口/全量（写 observation/；不调用 LLM）
   DATA_ROOT=backtest python3 -m src.stages.observation BTC --from 2026-11-16 --to 2026-12-15
   # 切换周期/数据根
   python3 -m src.stages.observation BTC --timeframe 15m_1h --data-root backtest --ts ...
   ```
-- 性能：单 ts 约 0.25 s（含 336 macro + 240 micro 指标 + VP + 全量 derived + peer 跨品种读；跨品种关闭/无 peer 时约 0.13 s）；**批处理缓存+多进程已实现**：24 ts 实测 2.57s(1 worker)/1.33s(2)/0.72s(4)，见 §3.2。样本 **33–37 KB/ts**（含 cross_asset 约 +2–10KB；见 `data-inventory.md`）；40d×30m ≈ 1416 ts → 约 46–50MB/symbol（投影）。
+- 性能：单 ts 约 0.25 s（含 336 macro + 240 micro 指标 + VP + 全量 derived + peer 跨品种读；跨品种关闭/无 peer 时约 0.13 s）；**批处理缓存+多进程已实现**：24 ts 实测 2.57s(1 worker)/1.33s(2)/0.72s(4)，见 §3.2。样本 **33.7–36.1 KB/ts**（最新配置含选择性旋钮；cross_asset 约 2KB；见 `data-inventory.md`）；40d×30m ≈ 1416 ts → 约 46.6–50.0MB/symbol（投影）。
 - 测试：`tests/unit/test_obs_indicators.py`（新指标/背离）、`tests/unit/test_observation.py`（结构/分组/levels/positioning/质量/key/幂等/配置版本/round-trip）；全量 **393 passed**；`config_validate` 0 err/0 warn（含四 profile observation 校验）。
 
 ## 6. Step 3 接口（先约定、不实现）
@@ -182,18 +182,34 @@ observation/v1
 到 10/10 的候选（按需）：
 1. ~~bulk 构建优化~~（已实现：HistoryCache + fork 进程池 + `--workers`；24 ts 实测 0.72s@4；1416 ts 投影 ~40–60s；后续若需可在全量跑时再确认内存/磁盘/失败重试）。
 2. 可选 `series`/多 bar 演化块 + 压缩/索引（若 Step3 需要轨迹）。
-3. ~~session VWAP / Stoch RSI / Fib / round / BOS-CHoCH / more patterns / 跨品种~~（已实现；见上）；可继续：跨品种 lead-lag 多窗口、更多形态（如 3-bar 复杂形态）、round/Fib 权重校准。
+3. ~~session VWAP / Stoch RSI / Fib / round / BOS-CHoCH / more patterns / 跨品种~~（已实现；见上）；**选择性启发式配置化**（§3.3）与 **Observation overlay charts** 已实现；可继续：跨品种 lead-lag 多窗口、更多形态、round/Fib 权重校准（full flow 后）。
 4. 校准：用已知 chart/参考库核对 EMA/RSI/ADX/VP 数值；参数/阈值调优（先由 Step3/研究反馈驱动）。
 5. 旧 `distill.py`/`feature` 与 v2 研究代码在 Step3 接入后归档/清理。
+
+## 3.3 选择性启发式配置化（已实现；不是“全部配置化”）
+
+原则：**可调的量/阈值/权重进 config；算法语义留在代码**（避免配置爆炸与不可推理）。
+
+| 配置项（`config/observation.yaml`） | 对应启发式 | 默认/说明 |
+|---|---|---|
+| `levels.weights.*` | level 合并评分权重：vp_base/vp_strength/vp_touch/prior_day/prior_vp/fib/fib_ext/round_major/round_minor/swing/source_bonus | 默认等于此前硬编码值（行为不变）；`_merge` 加成用 `source_bonus` |
+| `volume_profile.touch_bars` | 区带触碰回看 bars | `null`=auto（micro 120 / macro 60，保持原行为）；可按 tf 覆盖为正整数 |
+| `levels.fibonacci.basis` | Fib 回撤方向 | `auto`（最近 swing high/low 谁更近）/`up`/`down`（强制） |
+| `levels.round_numbers.tiers` | 整数关口按价格量级选 major/minor 步长 | 默认 10000→1000/500、1000→100/50、100→10/5、10→1/0.5、0→0.1/0.05 |
+| `patterns.thresholds.*` | 形态阈值：doji_body_ratio、hammer_wick_ratio/body_mult、shooting_body_mult、marubozu_body_ratio、spinning_body_max/wick_min、harami_body_ratio、tweezer_tol_ratio、star_body_ratio | 默认等于此前硬编码值 |
+| `cross.state_corr_high/medium` | cross state 相关阈值 | 默认 0.7 / 0.4（`0<medium<high<=1`） |
+
+**保留在代码的算法/语义（不配置）**：BOS/CHoCH 上下文判定、pivot 右确认、Fib auto 算法（只暴露 basis 覆盖）、zone touch/hold/break 与 role 判定、level 合并算法、K 线形态定义本身、cross 比值/corr/beta/lead-lag 计算与 lead-lag 判定、level band 合并的 `merge_atr` 逻辑（参数本身已配置）。`validate_observation_config` 对上述旋钮做类型/范围校验；测试见 `test_selective_heuristic_knobs`（fib basis/weights、round tiers、pattern 阈值、cross state、非法值报错）。
 
 ## 8. Snapshot generator（按需；不保存图片）
 
 - 模块 `src/pipeline/snapshot.py` + CLI `scripts/snapshot.py`；详情见 `docs/notes/snapshot-generator.md`。
-- `render_snapshot(symbol, ts, cfg, source="observation"|"raw", render_png=False, out_dir=None)`：
-  - `observation`：读/内存构建 Step2 Observation → 文本观测摘要（prompt/report）；PNG 可选（用同 ts raw bars 渲染）；
-  - `raw`：Step1 raw → 现有文本全景（`VisualContextSummarizer`）；PNG 可选；
-  - **默认不落盘图片**；`render_png=True` 时临时目录生成（或显式 `out_dir`），用完即弃；不写数据根；只有 `write_observation=True` 才落 observation artifact。
-- Step3 LLM runtime / dashboard 报告按需调用；旧 `read` 流程（`stages/read.py`）保持原逻辑。
+- `render_snapshot(symbol, ts, cfg, source="observation"|"raw", render_png=False, out_dir=None, preset="structure")`：
+  - `observation`：读/内存构建 Step2 Observation → 文本观测摘要（prompt/report）；PNG（`src/pipeline/obs_chart.py`，**Observation-driven overlays**）可选：`structure`（默认，VP+nearest S/R+EMA8/21/55+BOS/CHoCH）/`volatility`（VP+BB+ATR/squeeze）/`levels`（VP+S/R top3+Fib+round+prior-day）/`events`（VP+BOS/CHoCH/divergence）；
+  - `raw`：Step1 raw → 现有文本全景（`VisualContextSummarizer`）；PNG 仍走旧 `chart.py`（legacy；忽略 preset）；
+  - **默认不落盘图片**；`render_png=True` 时临时目录生成（或显式 `out_dir`），用完即弃；不写数据根；只有 `write_observation=True` 才落 observation artifact；
+  - **旧 `chart.py` 元素替换**：observation 图不再用旧自算 VP/trendline/空 liquidation heatmap；K 线/量仍来自 raw；VP/S/R/Fib/round/prior-day/BOS/divergences 来自 Observation；EMA/BB 曲线按 Observation params 从 raw 重算；右轴标签防重叠外置；samples 见 `samples/step2/*_structure|volatility|levels|events.png`；详情 `snapshot-generator.md`。
+- Step3 LLM runtime / dashboard 报告按需调用；旧 `read` 流程（`stages/read.py`）保持原逻辑；旧 `chart.py`/`render_snapshots` 保留给 legacy raw 源。
 
 ## 8.1 周期/快照设计补充（回答「不同周期快照区别/一起用」）
 
@@ -207,7 +223,7 @@ observation/v1
 - `src/pipeline/indicators.py` — 新增 MACD/Stoch/ADX/CCI/WR/MFI/OBV/CMF/VWAP/Donchian/linreg/percentile/z/pivots（原函数未改）。
 - `src/pipeline/observation/` — `config.py`（加载/hash/校验）、`vp.py`（VP/zones/rolling/prior-day）、`divergence.py`、`timeframe.py`（单周期指标/事件/形态）、`levels.py`（S/R 带合并）、`positioning.py`（derived/OI-price）、`regime.py`（flags/cross/labels）、`builder.py`（组装/quality/clean）。
 - `src/stages/observation.py` — Stage 2 observation CLI/artifact（`--timeframe/--data-root/--ts/--all/--no-write/--workers/--force`）；`build_one`/`run` 缓存+并行；`HistoryCache` 在 `store/history.py`。
-- `src/pipeline/observation/cross.py` — 跨品种（比值/相关/beta/相对强弱/lead-lag）；`scripts/snapshot.py` — 按需 snapshot CLI。
+- `src/pipeline/observation/cross.py` — 跨品种（比值/相关/beta/相对强弱/lead-lag）；`scripts/snapshot.py` — 按需 snapshot CLI；`src/pipeline/obs_chart.py` — Observation overlay PNG（presets；runtime）。
 - `src/store/{keys,paths,artifacts}.py` — observation key/dir/artifact 注册（旧 key 不变）。
 - `tests/unit/test_obs_indicators.py`、`tests/unit/test_observation.py`。
 - 数据清单：`scripts/data_inventory.py` → `docs/notes/data-inventory.md`。

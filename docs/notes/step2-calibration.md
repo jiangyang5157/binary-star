@@ -2,7 +2,7 @@
 
 > 性质：**一次性验证**，不是 workflow/CI 门禁；不新增依赖、不改代码/配置。目的：确认 Observation v1 的数值计算无明显错误、启发式字段的默认行为是否合理。
 
-## 1. 数值计算：独立参考实现对照（真实 BTC 15m 窗口 240 bars，ts=2026-11-30 14:30 UTC）
+## 1. 数值计算：独立参考实现对照（真实 BTC 15m 窗口 240 bars，ts=2026-11-30 15:30 UTC）
 
 环境无 TA-Lib / pandas_ta（未安装）；用独立 Python/pandas 参考公式重算（EMA 递归、Wilder RSI、ATR rolling、OBV 循环、MACD 显式、BB、Stoch、MFI、ADX Wilder、Donchian、VWAP、CMF 权重）与本项目 `indicators.py` 对照：
 

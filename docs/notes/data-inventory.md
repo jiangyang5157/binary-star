@@ -1,7 +1,7 @@
 # Step 1 / Step 2 数据清单（自动生成）
 
 > 生成：`scripts/data_inventory.py --root backtest`；只读（Step2 样本在内存构建，不写 observation/不写数据根）。
-> 生成时间：2026-12-18T11:13:32Z；profile=`15m_1h`；Step2 observation 版本 `1`。
+> 生成时间：2026-12-18T11:35:06Z；profile=`15m_1h`；Step2 observation 版本 `1`。
 
 ## 一、Step 1 原始数据（raw）
 
@@ -37,8 +37,8 @@ derived 字段：`open_interest`(ts, open_interest)、`long_short_ratio`/`taker_
 
 | Symbol | 样本 ts | 大小 | 总叶子值 | 数值 | null | 列表元素 | 数据指标叶子（排除 params/version/window/quality/context） | 数值指标 | key |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| BTCUSDT | 1797321600000 (2026-12-15T08:15:00Z) | 33.0 KB | 1,730 | 1,185 | 39 | 251 | 1,539 | 1,034 | `cffd5235db37` |
-| XAUTUSDT | 1797321600000 (2026-12-15T08:15:00Z) | 35.4 KB | 1,876 | 1,278 | 31 | 294 | 1,685 | 1,127 | `6d61ad9b845e` |
+| BTCUSDT | 1797321600000 (2026-12-15T08:15:00Z) | 33.7 KB | 1,770 | 1,223 | 40 | 256 | 1,539 | 1,034 | `f7697e7e4839` |
+| XAUTUSDT | 1797321600000 (2026-12-15T08:15:00Z) | 36.1 KB | 1,916 | 1,316 | 32 | 299 | 1,685 | 1,127 | `3276f1dd3113` |
 
 **按顶层组（字节 / 叶子）**：
 
@@ -46,7 +46,7 @@ derived 字段：`open_interest`(ts, open_interest)、`long_short_ratio`/`taker_
 |---|---|---:|---:|---:|
 | BTCUSDT | `timeframes` | 17.6 KB | 939 | 672 |
 | BTCUSDT | `levels` | 6.5 KB | 386 | 272 |
-| BTCUSDT | `params` | 2.4 KB | 143 | 134 |
+| BTCUSDT | `params` | 3.1 KB | 183 | 172 |
 | BTCUSDT | `regime` | 2.1 KB | 81 | 0 |
 | BTCUSDT | `cross_asset` | 2.0 KB | 91 | 64 |
 | BTCUSDT | `positioning` | 865 B | 35 | 24 |
@@ -63,7 +63,7 @@ derived 字段：`open_interest`(ts, open_interest)、`long_short_ratio`/`taker_
 | BTCUSDT | `schema_version` | 1 B | 1 | 1 |
 | XAUTUSDT | `timeframes` | 19.6 KB | 1,055 | 753 |
 | XAUTUSDT | `levels` | 6.9 KB | 416 | 284 |
-| XAUTUSDT | `params` | 2.4 KB | 143 | 134 |
+| XAUTUSDT | `params` | 3.1 KB | 183 | 172 |
 | XAUTUSDT | `regime` | 2.1 KB | 81 | 0 |
 | XAUTUSDT | `cross_asset` | 1.9 KB | 91 | 64 |
 | XAUTUSDT | `positioning` | 874 B | 35 | 24 |
@@ -147,8 +147,8 @@ derived 字段：`open_interest`(ts, open_interest)、`long_short_ratio`/`taker_
 
 | Symbol | 现有决策点 ts（feature 数） | Step2 样本大小 | Step1 raw 总大小 | Step1 raw/ts | Step2 全量投影 | Step2/raw 总大小 | Step2 指标叶子/ts | Step2 全量指标叶子投影 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| BTCUSDT | 1,416 | 33.0 KB | 1.35 MB | 996 B | 45.57 MB | 33.9× | 1,539 | 2,179,224 |
-| XAUTUSDT | 1,418 | 35.4 KB | 1.31 MB | 966 B | 48.98 MB | 37.5× | 1,685 | 2,389,330 |
+| BTCUSDT | 1,416 | 33.7 KB | 1.35 MB | 996 B | 46.57 MB | 34.6× | 1,539 | 2,179,224 |
+| XAUTUSDT | 1,418 | 36.1 KB | 1.31 MB | 966 B | 49.97 MB | 38.3× | 1,685 | 2,389,330 |
 
 解读：
 - Step 1 是**原始事实**：kline 行（每行 11 字段）+ derived 行（每行 2 字段）；每 30m 决策点只对应少量 raw 行，但需要整段窗口（240 15m + 336 1h + derived lookback）才能计算。

@@ -489,7 +489,13 @@ def _volume_block(df: pd.DataFrame, cfg: dict, interval_min: float, ts: Optional
 
 
 def _patterns(df: pd.DataFrame, ts: List[int], cfg: dict) -> List[dict]:
-    lb = int((cfg.get("patterns") or {}).get("lookback_bars", 6))
+    pcfg = cfg.get("patterns") or {}
+    lb = int(pcfg.get("lookback_bars", 6))
+    th = {"doji_body_ratio": 0.1, "hammer_wick_ratio": 0.25, "hammer_body_mult": 2.0,
+          "shooting_body_mult": 2.0, "marubozu_body_ratio": 0.85, "spinning_body_max": 0.3,
+          "spinning_wick_min": 0.25, "harami_body_ratio": 0.5, "tweezer_tol_ratio": 0.05,
+          "star_body_ratio": 0.35}
+    th.update({k: float(v) for k, v in (pcfg.get("thresholds") or {}).items() if v is not None})
     n = len(df)
     out = []
     for ago in range(0, min(lb, n - 1)):
@@ -500,11 +506,11 @@ def _patterns(df: pd.DataFrame, ts: List[int], cfg: dict) -> List[dict]:
         body = abs(c - o); up = h - max(o, c); lo = min(o, c) - l
         if rng <= 0:
             continue
-        if body <= 0.1 * rng:
+        if body <= th["doji_body_ratio"] * rng:
             out.append({"name": "doji", "side": "neutral", "bars_ago": ago, "strength": rnd(1 - body / rng, 2)})
-        if lo >= 2 * body and up <= 0.25 * rng:
+        if lo >= th["hammer_body_mult"] * body and up <= th["hammer_wick_ratio"] * rng:
             out.append({"name": "hammer", "side": "bull", "bars_ago": ago, "strength": rnd(lo / rng, 2)})
-        if up >= 2 * body and lo <= 0.25 * rng:
+        if up >= th["shooting_body_mult"] * body and lo <= th["hammer_wick_ratio"] * rng:
             out.append({"name": "shooting_star", "side": "bear", "bars_ago": ago, "strength": rnd(up / rng, 2)})
         if c > o and pc < po and c >= po and o <= pc:
             out.append({"name": "bullish_engulfing", "side": "bull", "bars_ago": ago, "strength": None})
@@ -515,13 +521,13 @@ def _patterns(df: pd.DataFrame, ts: List[int], cfg: dict) -> List[dict]:
         if h > ph and l < pl:
             out.append({"name": "outside_bar", "side": "neutral", "bars_ago": ago, "strength": None})
         # 更多形态：marubozu / spinning top / harami / tweezer / 三兵·三鸦 / 星线
-        if body >= 0.85 * rng:
+        if body >= th["marubozu_body_ratio"] * rng:
             out.append({"name": "marubozu", "side": ("bull" if c > o else "bear"), "bars_ago": ago, "strength": rnd(body / rng, 2)})
-        if 0.1 * rng < body <= 0.3 * rng and lo >= 0.25 * rng and up >= 0.25 * rng:
+        if th["doji_body_ratio"] * rng < body <= th["spinning_body_max"] * rng and lo >= th["spinning_wick_min"] * rng and up >= th["spinning_wick_min"] * rng:
             out.append({"name": "spinning_top", "side": "neutral", "bars_ago": ago, "strength": None})
-        if ago >= 1 and abs(pc - po) > abs(c - o) and abs(c - o) <= 0.5 * abs(pc - po) and max(c, o) <= max(pc, po) and min(c, o) >= min(pc, po):
+        if ago >= 1 and abs(pc - po) > abs(c - o) and abs(c - o) <= th["harami_body_ratio"] * abs(pc - po) and max(c, o) <= max(pc, po) and min(c, o) >= min(pc, po):
             out.append({"name": ("bullish_harami" if pc < po else "bearish_harami"), "side": ("bull" if pc < po else "bear"), "bars_ago": ago, "strength": None})
-        if ago >= 1 and abs(h - ph) <= 0.05 * rng and abs(l - pl) <= 0.05 * rng:
+        if ago >= 1 and abs(h - ph) <= th["tweezer_tol_ratio"] * rng and abs(l - pl) <= th["tweezer_tol_ratio"] * rng:
             out.append({"name": "tweezer", "side": ("bear" if h >= l else "bull"), "bars_ago": ago, "strength": None})
         if i >= 2:
             o2, h2, l2, c2 = (float(df[k].iloc[i - 2]) for k in ("open", "high", "low", "close"))
@@ -531,9 +537,9 @@ def _patterns(df: pd.DataFrame, ts: List[int], cfg: dict) -> List[dict]:
                 out.append({"name": "three_black_crows", "side": "bear", "bars_ago": ago, "strength": None})
             # morning/evening star：3-bar 反转（中 bar 小实体，当前 bar 收复/跌破第一 bar 实体中点）
             body2 = abs(pc - po); rng2 = ph - pl
-            if body2 <= 0.35 * rng2 and c2 < o2 and c > o and c >= (o2 + c2) / 2 and min(pc, po) < c2:
+            if body2 <= th["star_body_ratio"] * rng2 and c2 < o2 and c > o and c >= (o2 + c2) / 2 and min(pc, po) < c2:
                 out.append({"name": "morning_star", "side": "bull", "bars_ago": ago, "strength": None})
-            if body2 <= 0.35 * rng2 and c2 > o2 and c < o and c <= (o2 + c2) / 2 and max(pc, po) > c2:
+            if body2 <= th["star_body_ratio"] * rng2 and c2 > o2 and c < o and c <= (o2 + c2) / 2 and max(pc, po) > c2:
                 out.append({"name": "evening_star", "side": "bear", "bars_ago": ago, "strength": None})
     return out[:24]
 
@@ -629,7 +635,8 @@ def build_timeframe(candles, interval: str, interval_min: float, cfg: dict) -> d
     volatility = _volatility_block(df, atr, cfg, interval_min)
     volume = _volume_block(df, cfg, interval_min, ts)
     # VP
-    touch_n = min(len(df), 120 if interval_min <= 15 else 60)
+    tb = (cfg.get("volume_profile") or {}).get("touch_bars")
+    touch_n = min(len(df), int(tb) if tb else (120 if interval_min <= 15 else 60))
     vp = vpmod.vp_snapshot(candles, cfg, price, touch_candles=candles[-touch_n:])
     vp["rolling_24h"] = vpmod.rolling_vp(candles, cfg, price, int(round(interval_min * 60_000)))
     # divergences: rsi14 / macd hist / obv / cvd cumulative
