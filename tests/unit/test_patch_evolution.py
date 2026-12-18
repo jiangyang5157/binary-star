@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from src.dashboard.server import app
 from src.infrastructure.ai_client import AIResponse
 from src.pipeline import evolution
-from src.pipeline.symbol_exit_patch import effective_exit_values
+from src.pipeline.symbol_config import effective_exit_values
 from src.stages import patch as patch_stage
 from src.store import artifacts, keys, query
 

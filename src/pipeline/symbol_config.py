@@ -95,3 +95,37 @@ def executor_cfg(symbol: str, strategy: Optional[str] = None):
         min_order_qty=float(cfg["min_order_qty"]),
         sl_slippage_buffer=float(cfg["sl_slippage_buffer"]),
     )
+
+def effective_exit_values(root: Optional[Path] = None, symbol: str = "", strategy: Optional[str] = None) -> dict:
+    """该 symbol 的 exit 生效值（调试/旧测试用；与 load_exit_policy 同口径，不依赖进程 cwd）。
+
+    层：execution.yaml 默认 ⊕ instruments.exit_policy ⊕ legacy config/symbols（兼容）⊕ strategy override.exit_policy。
+    """
+    root = Path(root) if root is not None else Path(resolve_project_root())
+
+    def _load(pth: Path) -> dict:
+        return (yaml.safe_load(pth.read_text(encoding="utf-8")) if pth.exists() else {}) or {}
+
+    def _norm(ep: dict) -> dict:
+        d = dict(ep or {}); tr = dict(d.get("trail") or {}) if isinstance(d.get("trail"), dict) else {}
+        if "trail_start_r" in d: tr["start_r"] = d.pop("trail_start_r")
+        if "trail_distance_r" in d: tr["distance_r"] = d.pop("trail_distance_r")
+        if tr: d["trail"] = tr
+        return d
+
+    def _deep(a: dict, b: dict) -> dict:
+        out = dict(a)
+        for k, v in b.items():
+            out[k] = _deep(out.get(k) or {}, v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+        return out
+    ex = _norm(_load(root / "config" / "execution.yaml").get("exit_policy") or {})
+    inst = (_load(root / "config" / "instruments.yaml").get("symbols") or {}).get(str(symbol).upper()) or {}
+    ep = _deep(ex, _norm(inst.get("exit_policy") or {}))
+    ep = _deep(ep, _norm(_load(root / "config" / "symbols" / f"{symbol}.yaml").get("exit_policy") or {}))
+    if strategy:
+        ov = _load(root / "config" / "strategies" / strategy / "overrides" / f"{str(symbol).upper()}.yaml").get("overrides") or {}
+        ep = _deep(ep, _norm(ov.get("exit_policy") or {}))
+    trail = ep.get("trail") or {}
+    return {"breakeven_r": float(ep.get("breakeven_r", 1.0)), "trail_start_r": float(trail.get("start_r", 1.0)),
+            "trail_distance_r": float(trail.get("distance_r", 1.0)),
+            "partial_tp": [(float(x["at_r"]), float(x["ratio"])) for x in (ep.get("partial_tp") or [])]}

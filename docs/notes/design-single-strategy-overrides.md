@@ -229,3 +229,11 @@ symbols:
 - 实现：`scripts/single_strategy_baseline.py`（复制 backtest 根→`/tmp/bs_single_baseline`，主根不动；复用 read；单策略 `build_decision` + `simulate_order`；eval_v2 口径）；报告 `exp-single-strategy-baseline.md`。
 - 验证：0 LLM；report 生成；主根未动；全量测试待跑（本轮仅新增脚本/文档）。
 - **待做**：全量单策略 baseline；P3b 旧 mock/arbitrate/patcher 清理；`DECISION_VERSION` 决策；非方向/ablation LLM 实验（若继续 LLM）。
+
+### P3b 已落地（2026-12-18；旧 patcher 清理 + 1/4 单策略 baseline）
+- **分析/推荐**：
+  1. **旧 patcher 模块可以删**：`symbol_exit_patch.py`/`symbol_strategy_patch.py` 已被 `override_patch` 取代（apply/evolution 不再 import）；仅 `test_patch_evolution` 还从旧模块 import `effective_exit_values`。推荐：把 `effective_exit_values` 移入 `symbol_config.py`（调试/旧测试工具），删除两个旧模块；**已执行**。
+  2. **`arbitrate.py`/`others`/旧多策略 mock 暂缓删**：`patch_selection` 对旧多策略 artifacts 仍使用；`test_patch_evolution` mock 仍依赖；单策略新路径不依赖；推荐随旧 mock/artifacts 退场一起清（P3c）。**未删**。
+  3. **单策略 baseline 用 1/4 抽样（329 ts）**：全量预计 ~6 分钟；1/4 足以判断方向与费用结构；**已跑**（0 LLM）。结果：vp_trend 49 单/28 closed、net −3.19R（gross +7.39 / fee +10.58）、test +4.79（9 笔）、门禁 FAIL；vp_range 1 单 −1.26R；单策略不产生 edge；费用仍是主要漏损（fee/closed ≈0.38R）。
+- 实现：`effective_exit_values` 移入 `symbol_config.py`；删除 `src/pipeline/symbol_exit_patch.py`、`src/pipeline/symbol_strategy_patch.py`；`test_patch_evolution` import 更新；`scripts/single_strategy_baseline.py --every 4` 输出 `exp-single-strategy-baseline.md`。
+- 验证：全量测试见提交；主根未动；本轮 0 LLM；v2 A/B 仍是最新 LLM 结果（方向低于 base）。**下一步**：可选全量 baseline（--every 1）；P3c 旧 mock/arbitrate 清理；`DECISION_VERSION` 决策；非方向/ablation LLM 实验需新假设与预算。

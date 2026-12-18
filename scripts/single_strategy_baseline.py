@@ -34,6 +34,9 @@ def _weekly(acc, t0, t1, k=4):
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(); ap.add_argument("--every", type=int, default=16); args = ap.parse_args()
+    every = max(1, int(args.every))
     if DST.exists(): shutil.rmtree(DST_ROOT)
     shutil.copytree(SRC, DST)
     os.environ["BINARY_STAR_DATA_ROOT"] = str(DST_ROOT)
@@ -52,11 +55,11 @@ def main():
     micro_ms = common.micro_ms_of(cfg); fill = pending_fill_window(cfg); fee, buf = audit_cost_params(sym)
     policy = load_exit_policy(symbol=sym)
     read_ts = sorted({int(d["ts"]) for f in (SRC / "read").glob("*.json") for d in [json.load(open(f, encoding="utf-8"))]})
-    ts_list = [t for t in read_ts if t <= max(read_ts) - 2 * 86_400_000][::16]  # 1/16 抽样；留前向空间
+    ts_list = [t for t in read_ts if t <= max(read_ts) - 2 * 86_400_000][::every]  # 每 every 个 read ts 取 1；留前向空间
     raw15 = [json.loads(l) for l in open(DST / "history" / "15m.jsonl", encoding="utf-8")]; raw15.sort(key=lambda b: b["open_time"])
     idx15 = {b["open_time"]: i for i, b in enumerate(raw15)}
     L = ["# 单策略 shadow baseline（0 LLM；backtest/BTCUSDT 临时副本重放）", "",
-         f"> 2026-12-18 · `scripts/single_strategy_baseline.py`；复制 `backtest/BTCUSDT` → `{DST_ROOT}`（主根未动）；复用已有 reads（模型/read 不变）；每个策略单独 `build_decision(single=True)` → `simulate_order`（不写 audit）；同 audit v3 口径（fee 0.001/边 + SL buffer + 单仓位 accepted）。ts={len(ts_list)}（每 16 个 read ts 取 1；留 48h 前向；直接 simulate 不写 audit）。**0 LLM 调用**。", ""]
+         f"> 2026-12-18 · `scripts/single_strategy_baseline.py --every {every}`；复制 `backtest/BTCUSDT` → `{DST_ROOT}`（主根未动）；复用已有 reads（模型/read 不变）；每个策略单独 `build_decision(single=True)` → `simulate_order`（不写 audit）；同 audit v3 口径（fee 0.001/边 + SL buffer + 单仓位 accepted）。ts={len(ts_list)}（每 {every} 个 read ts 取 1；留 48h 前向；直接 simulate 不写 audit）。**0 LLM 调用**。", ""]
     for st in ("vp_trend", "vp_range"):
         t0 = time.time(); rows = []; reasons = collections.Counter(); chosen_n = 0; audit_status = collections.Counter()
         for ts in ts_list:
