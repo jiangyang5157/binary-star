@@ -54,6 +54,6 @@ def test_data_root_is_data(monkeypatch):
     from pathlib import Path
     from src.utils.path_utils import data_root, data_root_rel, resolve_project_root
 
-    monkeypatch.delenv("BINARY_STAR_DATA_ROOT", raising=False)
+    monkeypatch.delenv("DATA_ROOT", raising=False)
     assert data_root_rel() == "data"
     assert data_root() == Path(resolve_project_root()) / "data"

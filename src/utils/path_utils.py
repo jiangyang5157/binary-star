@@ -46,13 +46,15 @@ def setup_project_path() -> str:
 
 
 def data_root() -> Path:
-    """数据根（绝对路径）：BINARY_STAR_DATA_ROOT > system.yaml data.root > data。"""
+    """数据根（绝对路径）：DATA_ROOT > legacy BINARY_STAR_DATA_ROOT > system.yaml data.root > data。"""
     import os
 
     import yaml
 
+    from src.utils.env_switch import env_data_root
+
     root = Path(resolve_project_root())
-    rel = os.environ.get("BINARY_STAR_DATA_ROOT") or ""
+    rel = env_data_root()
     if not rel:
         try:
             cfg = yaml.safe_load((root / "config" / "system.yaml").read_text(encoding="utf-8")) or {}

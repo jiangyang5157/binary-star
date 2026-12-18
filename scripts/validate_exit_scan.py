@@ -181,7 +181,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     cfg = load_system_config()
-    data_root = os.environ.get("BINARY_STAR_DATA_ROOT") or data_root_rel()
+    data_root = os.environ.get("DATA_ROOT") or data_root_rel()
     results = {}
     for sym in [s.strip().upper() for s in args.symbols.split(",") if s.strip()]:
         r = analyze_symbol(sym, cfg)

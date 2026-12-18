@@ -4,7 +4,7 @@
 回答：当前 29.3 天 → 60/90 天需要多少新 ts、新 read（LLM 预算/耗时）、现有派生数据（OI/LS 30 天限制）
 是否支持、各方案（前向累积 / 回填+放宽旧 ts 派生 / 历史 OI/LS 源 / rule-read）代价与风险。
 用法:
-    BINARY_STAR_DATA_ROOT=backtest python3 scripts/data_extension_plan.py \
+    DATA_ROOT=backtest python3 scripts/data_extension_plan.py \
         --symbols BTCUSDT,XAUTUSDT --days 60,90 --out docs/notes/plan-data-extension.md
 """
 from __future__ import annotations
@@ -128,7 +128,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     cfg = load_system_config()
-    data_root = os.environ.get("BINARY_STAR_DATA_ROOT") or data_root_rel()
+    data_root = os.environ.get("DATA_ROOT") or data_root_rel()
     targets = [int(x) for x in args.days.split(",") if x.strip()]
     stats = {s.strip().upper(): sym_stats(s.strip().upper(), cfg) for s in args.symbols.split(",") if s.strip()}
     md = render(stats, targets, data_root, args.out)

@@ -1,9 +1,9 @@
 """Stage 1 — history（raw）：从市场 API 取/补某 symbol 的 klines + derived（append-only）。
 
 切换周期/数据根（任选其一，优先级 env > CLI > 约定）：
-  - 单命令：``python -m src.stages.history BTC XAUT --profile 1h_4h --data-root backtest_1h_4h``
-  - 推荐：``export BINARY_STAR_PROFILE=1h_4h; export BINARY_STAR_DATA_ROOT=backtest_1h_4h``
-  - 不给 --profile 时沿用当前 active profile / 数据根；symbol 支持 ``BTC``/``BTCUSDT``（必须在 instruments.yaml 注册）。
+  - 单命令：``python -m src.stages.history BTC XAUT --timeframe 1h_4h --data-root backtest_1h_4h``
+  - 推荐：``export TIMEFRAME_PROFILE=1h_4h; export DATA_ROOT=backtest_1h_4h``
+  - 不给 --timeframe/--profile 时沿用当前 active profile / 数据根；symbol 支持 ``BTC``/``BTCUSDT``（必须在 instruments.yaml 注册）。
 只拉缺的、只收已收盘 bar；API 限制见 config/system.yaml data.derive 与 docs/notes/data-v1.md。
 """
 from __future__ import annotations
@@ -16,19 +16,13 @@ from typing import List, Optional
 from src.pipeline.data import load_system_config
 from src.stages import common
 from src.store.history import ensure_history
+from src.utils.env_switch import ENV_DATA_ROOT, ENV_TIMEFRAME, add_switch_args, apply_switch_args, env_data_root
 
 
 def _apply_cli_env(profile_id: Optional[str], data_root: Optional[str]) -> None:
-    """CLI 显式 --profile/--data-root 映射到 env（所有 store/profile 读取统一走 env > config）。"""
-    from src.pipeline import profile as _profile
-    if profile_id:
-        _profile.active_profile(profile_id=profile_id)   # 校验存在/有效（失败抛 ValueError）
-        os.environ["BINARY_STAR_PROFILE"] = profile_id
-    if data_root:
-        os.environ["BINARY_STAR_DATA_ROOT"] = data_root
-    elif profile_id and not os.environ.get("BINARY_STAR_DATA_ROOT"):
-        # 显式切 profile 但没给根 → 用约定根（legacy: backtest；其它: backtest_<id>；research: shadow_root）
-        os.environ["BINARY_STAR_DATA_ROOT"] = _profile.default_data_root(profile_id)
+    """兼容包装：CLI 显式 --timeframe/--data-root → env（委托 env_switch）。"""
+    from types import SimpleNamespace
+    apply_switch_args(SimpleNamespace(timeframe=profile_id, data_root=data_root))
 
 
 def _resolve_registered(raw: str, cfg: dict, known: List[str]) -> str:
@@ -41,8 +35,7 @@ def _resolve_registered(raw: str, cfg: dict, known: List[str]) -> str:
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Stage 1: history（raw klines + derived）")
     parser.add_argument("symbol", nargs="+", help="一个或多个：BTC / BTCUSDT / XAUT ...（按 instruments.yaml 注册表）")
-    parser.add_argument("--profile", default=None, help="目标 Timeframe Profile（等价 export BINARY_STAR_PROFILE；默认当前）")
-    parser.add_argument("--data-root", default=None, help="数据根（等价 export BINARY_STAR_DATA_ROOT；默认当前/约定根）")
+    add_switch_args(parser)
     parser.add_argument("--days", type=int, default=30, help="回补天数（默认 30；长历史用 archive/backfill_archive.py）")
     parser.add_argument("--from", dest="ts_from", default=None, help="显式起点（ms / ISO）")
     parser.add_argument("--to", dest="ts_to", default=None, help="显式终点（ms / ISO）；默认 now")
@@ -50,9 +43,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parser.parse_args(argv)
 
     try:
-        _apply_cli_env(args.profile, args.data_root)
+        apply_switch_args(args)
     except Exception as e:  # noqa: BLE001
-        parser.error(f"profile 无效: {e}")
+        parser.error(f"timeframe/data-root 无效: {e}")
     cfg = load_system_config()
     from src.pipeline.symbol_config import all_symbols
     from src.store.paths import data_root_for

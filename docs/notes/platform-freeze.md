@@ -43,6 +43,12 @@
 - 存储：保持 `<root>/<SYMBOL>/history/<iv>.jsonl` + `derived/<kind>.jsonl`（append-only、first-write-wins、只收已收盘）；新增比例类不进 legacy 窗口/hash（旧 key 不变）。
 - 自评 Step 1：**9/10**；10/10 残留：raw 归档包（仓库外持久化）、旧根新增比例类不可回补、所有 stage 的单命令 `--profile/--data-root`、前向采集/长历史自动联动。
 
+## 命名/切换收口（2026-12-18）
+
+- env：`TIMEFRAME_PROFILE` / `DATA_ROOT`（项目无关；旧 `BINARY_STAR_*` 兼容 fallback；新名优先）；CLI：所有 stage/loop/dashboard 支持 `--timeframe`（别名 `--profile`）+ `--data-root`。
+- `profile use --print-env` / `status` 使用新名并识别 legacy alias；脚本 `backfill_archive`/`calibrate_profile`/`eval_profile_run`/`llm_strategy_pilot` 支持 `--timeframe` 别名。
+- Step 1 自评 **9.5/10**；归档脚本、旧数据删除→重拉→归档、前向采集全部记入 **`docs/notes/post-finalize-todo.md`**（非 pending；全 flow finalize 后执行）。
+
 ## 未决 / 可选（非 pending）
 
 - 全量单策略 baseline：`python3 scripts/single_strategy_baseline.py --every 1`（0 LLM，约 6 分钟；可选归档）。

@@ -394,13 +394,13 @@ def main(argv=None) -> int:
     ap.add_argument("--cache-dir", default="/tmp/bn_archive")
     ap.add_argument("--apply", action="store_true", help="写回数据根（默认 dry-run）")
     ap.add_argument("--out", default=None)
-    ap.add_argument("--profile", default=None, help="Timeframe Profile id（非 legacy；fresh 模式必填）")
+    ap.add_argument("--timeframe", "--profile", dest="profile", default=None, help="Timeframe Profile id（非 legacy；fresh 模式必填）")
     ap.add_argument("--fresh", action="store_true", help="为新 profile 空数据根回填完整区间（非 append-only）")
     ap.add_argument("--from", dest="ts_from", default=None, help="fresh: 首个目标 decision ts（ISO）")
     ap.add_argument("--to", dest="ts_to", default=None, help="fresh: 最后目标 decision ts（ISO）")
     args = ap.parse_args(argv)
     if args.profile:
-        os.environ["BINARY_STAR_PROFILE"] = args.profile
+        os.environ["TIMEFRAME_PROFILE"] = args.profile
     cfg = load_system_config()
     from src.pipeline import profile as _profile
     if args.fresh or not _profile.active_profile(cfg)["legacy"]:

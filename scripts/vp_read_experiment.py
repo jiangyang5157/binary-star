@@ -139,7 +139,7 @@ def _weekly(acc: List[dict], t0: int, t1: int) -> List[float]:
 
 
 def run_dataset(ds: dict) -> dict:
-    os_env = {"BINARY_STAR_PROFILE": ds["profile"], "BINARY_STAR_DATA_ROOT": ds["root"]}
+    os_env = {"TIMEFRAME_PROFILE": ds["profile"], "DATA_ROOT": ds["root"]}
     import os
     old = {k: os.environ.get(k) for k in os_env}
     os.environ.update(os_env); profile._CACHE.clear()

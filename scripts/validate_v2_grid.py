@@ -4,7 +4,7 @@
 
 目的：回答「当前 28 天样本里是否存在过 v2 门禁的组合」；不是验收，不以结果写回配置。
 用法:
-    BINARY_STAR_DATA_ROOT=backtest python3 scripts/validate_v2_grid.py --symbol BTCUSDT \
+    DATA_ROOT=backtest python3 scripts/validate_v2_grid.py --symbol BTCUSDT \
         --out docs/notes/validation-p0-5-grid.md
 """
 from __future__ import annotations
@@ -196,7 +196,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     cfg = load_system_config()
-    data_root = os.environ.get("BINARY_STAR_DATA_ROOT") or data_root_rel()
+    data_root = os.environ.get("DATA_ROOT") or data_root_rel()
     r = analyze(args.symbol, cfg)
     for read_name, rd in r["reads"].items():
         print(f"== {args.symbol} read={read_name}")

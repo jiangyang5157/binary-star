@@ -279,7 +279,9 @@ def main():
 
     parser = argparse.ArgumentParser(description="BinaryStar Dashboard")
     parser.add_argument("-p", "--data-root", default=None,
-                        help="Data directory root (default: system.yaml data.root)")
+                        help="Data directory root (default: DATA_ROOT env / system.yaml data.root)")
+    parser.add_argument("--timeframe", "--profile", dest="timeframe", default=None,
+                        help="Timeframe Profile (default: TIMEFRAME_PROFILE env / system.yaml data.profile)")
     parser.add_argument("--port", type=int, default=8080,
                         help="Server port (default: 8080)")
     parser.add_argument("--host", default="127.0.0.1",
@@ -288,7 +290,14 @@ def main():
                         help="关闭 uvicorn 自动重载（跑长任务时推荐：改 .py 不会重启服务/杀掉在跑的任务）")
     args = parser.parse_args()
 
-    # Default to system.yaml data.root; validate before starting
+    # CLI switch args → env (TIMEFRAME_PROFILE / DATA_ROOT)；默认 system.yaml data.root/profile
+    from src.utils.env_switch import apply_switch_args, set_data_root
+
+    try:
+        apply_switch_args(args)
+    except Exception as e:  # noqa: BLE001
+        parser.error(f"timeframe/data-root 无效: {e}")
+
     from pathlib import Path
 
     from src.utils.path_utils import data_root_rel
@@ -299,8 +308,8 @@ def main():
         data_root_path = PROJECT_ROOT / data_root_path
     data_root_path.mkdir(parents=True, exist_ok=True)
 
-    # Use env var so uvicorn reload subprocess inherits the value
-    os.environ["BINARY_STAR_DATA_ROOT"] = str(data_root)
+    # Use env var so uvicorn reload subprocess inherits the value（新名 DATA_ROOT）
+    set_data_root(str(data_root))
 
     print(f"Dashboard: data_root = {data_root}  ({data_root_path.resolve()})")
     try:

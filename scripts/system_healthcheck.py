@@ -4,7 +4,7 @@
 检查：数据/decision 覆盖 & stale；audit v2 覆盖与成本模型一致性；当前配置在 v2 评估层下的
 accepted/folds/成本/门禁就绪度；patch 报告新旧口径统计；旧 audit 保留情况。
 用法:
-    BINARY_STAR_DATA_ROOT=backtest python3 scripts/system_healthcheck.py \
+    DATA_ROOT=backtest python3 scripts/system_healthcheck.py \
         --symbols BTCUSDT,XAUTUSDT --out docs/notes/healthcheck-20261216.md
 """
 from __future__ import annotations
@@ -149,7 +149,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     cfg = load_system_config()
-    data_root = os.environ.get("BINARY_STAR_DATA_ROOT") or data_root_rel()
+    data_root = os.environ.get("DATA_ROOT") or data_root_rel()
     syms = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
     out = {"symbols": {s: check_symbol(s, cfg) for s in syms},
            "patches": check_patches(syms, cfg)}

@@ -3,7 +3,7 @@
 P1-0b 预研候选（只读、0 LLM；不写数据/config/patch 报告）。
 
 用法:
-    BINARY_STAR_DATA_ROOT=backtest python3 scripts/validate_v2_review.py \
+    DATA_ROOT=backtest python3 scripts/validate_v2_review.py \
         --symbols BTCUSDT,XAUTUSDT --out docs/notes/validation-p0-5-v2-review.md
 """
 from __future__ import annotations
@@ -156,7 +156,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     cfg = load_system_config()
-    data_root = os.environ.get("BINARY_STAR_DATA_ROOT") or data_root_rel()
+    data_root = os.environ.get("DATA_ROOT") or data_root_rel()
     all_res: Dict[str, dict] = {}
     for sym in [s.strip().upper() for s in args.symbols.split(",") if s.strip()]:
         r = analyze(sym, cfg)

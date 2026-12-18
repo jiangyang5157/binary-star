@@ -6,7 +6,7 @@
 
 data:
   quote_currency: "USDT"          # 只支持 USDT 交易对（XAUT / BTC ...）
-  root: "data"                    # 默认数据根；env BINARY_STAR_DATA_ROOT / server --data-root 可覆盖（回测根 = backtest）
+  root: "data"                    # 默认数据根；env DATA_ROOT / server --data-root 可覆盖（回测根 = backtest）
   profile: "15m_1h"               # 当前 Timeframe Profile（config/timeframes/<id>/；所有 profile 显式；15m_1h=当前 15m/1h、键/hash 不变）。
                                   # 周期/窗口/决策间隔/pending/派生 lookback 都由 profile 提供；换 profile 需独立数据根（manifest 校验）。
   derive:                         # 衍生数据采集策略（全局；与交易周期无关）

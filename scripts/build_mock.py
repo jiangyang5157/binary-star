@@ -735,7 +735,7 @@ def _write_readme(out_dir: Path, rows: Dict[str, List[dict]], patches: List[dict
         "# `mock/` — 数据根样例（设计样例 + dashboard/测试 fixture）",
         "",
         "由 `scripts/build_mock.py` 生成（`python3 scripts/build_mock.py`；`--out DIR` 可生成到任意目录）。",
-        "与 `data/` 同构：`BINARY_STAR_DATA_ROOT=mock` / `--data-root mock` 即可让真实代码读这套样例。",
+        "与 `data/` 同构：`DATA_ROOT=mock` / `--data-root mock` 即可让真实代码读这套样例。",
         "",
         "> 数值是**示意**（合成价格路径），但 **窗口 / key 公式 / audit 结果**与代码完全一致：",
         "> 窗口用真实 `store.history.window_at`（240 micro / 336 已收盘 macro）；",
@@ -840,8 +840,8 @@ def build(out_dir: Path) -> Dict[str, List[dict]]:
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
-    old_env = os.environ.get("BINARY_STAR_DATA_ROOT")
-    os.environ["BINARY_STAR_DATA_ROOT"] = str(out_dir)   # 真实 window_at / keys 读它
+    old_env = os.environ.get("DATA_ROOT")
+    os.environ["DATA_ROOT"] = str(out_dir)   # 真实 window_at / keys 读它
     try:
         # 策略版本按 symbol 取（per-symbol 覆盖生效）；否则真实配置一旦 apply 了 symbol 覆盖，
         # mock 的 decision 会全成「旧版本」。
@@ -859,9 +859,9 @@ def build(out_dir: Path) -> Dict[str, List[dict]]:
         return rows
     finally:
         if old_env is None:
-            os.environ.pop("BINARY_STAR_DATA_ROOT", None)
+            os.environ.pop("DATA_ROOT", None)
         else:
-            os.environ["BINARY_STAR_DATA_ROOT"] = old_env
+            os.environ["DATA_ROOT"] = old_env
 
 
 def main(argv: Optional[List[str]] = None) -> None:

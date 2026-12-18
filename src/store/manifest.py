@@ -72,7 +72,7 @@ def verify_manifest(symbol: str, cfg: Optional[dict] = None) -> dict:
         if m.get("profile") not in (None, "", prof["id"]):
             raise ManifestMismatch(
                 f"{symbol}: 该数据根属于 profile={m.get('profile')!r}，当前是 {prof['id']}；"
-                f"请设置 BINARY_STAR_PROFILE/ data.profile 或换数据根")
+                f"请设置 TIMEFRAME_PROFILE / data.profile 或换数据根")
         return m
     # 数据根只绑定「数据形状」scheme_hash（周期/网格/窗口/派生 lookback）；
     # distill 重校准/策略覆盖/read 模式变化 → profile_hash 变（新 feature/read/audit key），但可复用同一 raw 数据根。

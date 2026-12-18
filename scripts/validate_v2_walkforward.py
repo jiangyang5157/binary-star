@@ -7,7 +7,7 @@ walk-forward / 周窗口 / bootstrap 检查，判断是稳健方向还是单段�
 - rule_momentum read：base、r2.0_loose2（仅差 fills）、r2.0_loose2.5、r2.0_loose3
 
 用法:
-    BINARY_STAR_DATA_ROOT=backtest python3 scripts/validate_v2_walkforward.py \
+    DATA_ROOT=backtest python3 scripts/validate_v2_walkforward.py \
         --symbol BTCUSDT --out docs/notes/validation-p0-5-walkforward.md
 """
 from __future__ import annotations
@@ -201,7 +201,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     cfg = load_system_config()
-    data_root = os.environ.get("BINARY_STAR_DATA_ROOT") or data_root_rel()
+    data_root = os.environ.get("DATA_ROOT") or data_root_rel()
     r = analyze(args.symbol, cfg)
     for c in r["cands"]:
         e3, e4, e6 = c["ev3"], c["ev4"], c["ev6"]

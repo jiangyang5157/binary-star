@@ -1,6 +1,6 @@
 """数据根下的路径辅助（统一从 env / config data.root / data_root() 解析）。
 
-优先级：``BINARY_STAR_DATA_ROOT``（env）> 显式 ``cfg.data.root`` > system.yaml ``data.root``。
+优先级：``DATA_ROOT``（env；legacy ``BINARY_STAR_DATA_ROOT`` 兼容）> 显式 ``cfg.data.root`` > system.yaml ``data.root``。
 （env 覆盖是 server `--data-root` / 测试切换数据根的入口。）"""
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from src.utils.path_utils import data_root, resolve_project_root
 
 def data_root_for(cfg: Optional[dict] = None) -> Path:
     """数据根：env > cfg.data.root > data_root()。"""
-    if os.environ.get("BINARY_STAR_DATA_ROOT"):
+    from src.utils.env_switch import env_data_root
+    if env_data_root():
         return data_root()
     root = (cfg or {}).get("data", {}).get("root") if cfg else None
     if root:

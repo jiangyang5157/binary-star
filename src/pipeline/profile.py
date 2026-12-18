@@ -7,7 +7,7 @@
   ````config/timeframes/15m_1h/distill.yaml`` 是指向 ``timeframes/15m_1h/distill.yaml`` 的兼容软链（旧工具/文档仍可读，单一来源）。
 - 其他 profile（如 ``1h_4h`` / 未来 ``4h_1d``）用 ``key_era: profile``：distill/read/strategy/audit key 自动带
   profile_hash；需独立数据根（manifest 绑定 scheme_hash = 数据形状；distill 重校准无需新建根）。
-- 切换：``python3 -m src.pipeline.profile list|show|validate|use|init``；或 env ``BINARY_STAR_PROFILE`` / system.yaml ``data.profile``。
+- 切换：``python3 -m src.pipeline.profile list|show|validate|use|init|status``；或 env ``TIMEFRAME_PROFILE``（旧 ``BINARY_STAR_PROFILE`` 兼容）/ system.yaml ``data.profile``；数据根用 ``DATA_ROOT``。
 """
 from __future__ import annotations
 
@@ -61,8 +61,9 @@ def list_profiles() -> List[str]:
 
 
 def profile_id_of(cfg: Optional[dict] = None) -> str:
-    """当前 profile id：env `BINARY_STAR_PROFILE` > cfg.data.profile > 15m_1h。"""
-    env = (os.environ.get("BINARY_STAR_PROFILE") or "").strip()
+    """当前 profile id：env `TIMEFRAME_PROFILE`（旧 `BINARY_STAR_PROFILE` 兼容）> cfg.data.profile > 15m_1h。"""
+    from src.utils.env_switch import env_timeframe
+    env = env_timeframe()
     if env:
         return env
     cfg = cfg if cfg is not None else _load_raw_system()
@@ -283,7 +284,7 @@ def _data_root_hint(pid: str) -> str:
         return f"{r}（现有主根）"
     if raw.get("research"):
         return f"{r}（research shadow；非生产，ephemeral）"
-    return f"{r}（新建；BINARY_STAR_DATA_ROOT={r}）"
+    return f"{r}（新建；DATA_ROOT={r}）"
 
 
 def _cli(argv=None) -> int:
@@ -297,7 +298,7 @@ def _cli(argv=None) -> int:
     p_use = sub.add_parser("use", help="切换 system.yaml 的 data.profile")
     p_use.add_argument("id", help="目标 profile")
     p_use.add_argument("--dry-run", action="store_true")
-    p_use.add_argument("--print-env", action="store_true", help="只打印 export 行（BINARY_STAR_PROFILE/DATA_ROOT），不改 system.yaml")
+    p_use.add_argument("--print-env", action="store_true", help="只打印 export 行（TIMEFRAME_PROFILE/DATA_ROOT），不改 system.yaml")
     sub.add_parser("status", help="当前 profile / 数据根 / manifest / 覆盖 / 写回能力（只读）")
     p_init = sub.add_parser("init", help="从现有 profile 复制脚手架（新周期从此开始）")
     p_init.add_argument("new_id", help="新 profile id，如 4h_1d")
@@ -323,7 +324,7 @@ def _cli(argv=None) -> int:
         print(yaml.safe_dump(keys_show, sort_keys=False, allow_unicode=True))
         print(f"数据根: {_data_root_hint(pid)}")
         print(f"归档: raw 需覆盖 target_start − {max(p['window_hours'].values())/24:.1f}d warmup；backfill 命令: "
-              f"BINARY_STAR_DATA_ROOT={_data_root_hint(pid).split('（')[0]} python3 scripts/backfill_archive.py --profile {pid} --fresh --symbols BTCUSDT --total-days 180 --to <ISO> --apply")
+              f"DATA_ROOT={_data_root_hint(pid).split('（')[0]} python3 scripts/backfill_archive.py --profile {pid} --fresh --symbols BTCUSDT --total-days 180 --to <ISO> --apply")
         return 0
     if args.cmd == "validate":
         pid = args.id or profile_id_of()
@@ -346,13 +347,14 @@ def _cli(argv=None) -> int:
             print(f"profile 无效: {e}")
             return 1
         root_hint = default_data_root(args.id)
-        env_lines = f"export BINARY_STAR_PROFILE={args.id}\nexport BINARY_STAR_DATA_ROOT={root_hint}"
+        env_lines = f"export TIMEFRAME_PROFILE={args.id}\nexport DATA_ROOT={root_hint}"
         if args.print_env:
             print(env_lines)
             return 0
-        if os.environ.get("BINARY_STAR_PROFILE"):
-            print(f"注意: 当前 shell 已设置 BINARY_STAR_PROFILE={os.environ['BINARY_STAR_PROFILE']!r}，"
-                  f"env 会覆盖 system.yaml；要真正切到 {args.id!r}，请用下面 export 或 unset：")
+        from src.utils.env_switch import LEGACY_ENV_TIMEFRAME, env_timeframe_source
+        if env_timeframe_source():
+            print(f"注意: 当前 shell 已设置 {env_timeframe_source()}，env 会覆盖 system.yaml；"
+                  f"要真正切到 {args.id!r}，请用下面 export 或 unset：")
             print(env_lines)
         if prof.get("research"):
             print(f"注意: {args.id!r} 是 research shadow profile（非生产；数据根通常为 {root_hint}）。")
@@ -374,8 +376,9 @@ def _cli(argv=None) -> int:
         return 0
     if args.cmd == "status":
         raw_sys = _load_raw_system()
-        env_pid = os.environ.get("BINARY_STAR_PROFILE")
-        src = ("env BINARY_STAR_PROFILE" if env_pid
+        from src.utils.env_switch import env_data_root_source, env_timeframe_source
+        tf_src = env_timeframe_source()
+        src = (f"env {tf_src}" if tf_src
                else ("system.yaml data.profile" if (raw_sys.get("data") or {}).get("profile") else "default"))
         try:
             prof = active_profile()
@@ -392,7 +395,7 @@ def _cli(argv=None) -> int:
         print(f"profile={prof['id']} source={src} key_era={prof['key_era']} "
               f"micro/macro={prof['micro']}/{prof['macro']} decision={prof['decision_interval_minutes']:.0f}m "
               f"read={prof['read_mode']} research={prof['research']} writeback={prof['writeback']}")
-        print(f"root={root_disp} (env BINARY_STAR_DATA_ROOT={os.environ.get('BINARY_STAR_DATA_ROOT') or '-'})")
+        print(f"root={root_disp} (env {env_data_root_source() or 'DATA_ROOT=-'})")
         print(f"hint: {_data_root_hint(prof['id'])}")
         if prof.get("shadow_root"):
             print(f"shadow_root={prof['shadow_root']}")
@@ -435,7 +438,7 @@ def _cli(argv=None) -> int:
         print(f"已创建 {dst.relative_to(_root())}（从 {base_id} 复制）。下一步：")
         print("  1) 编辑 profile.yaml / distill.yaml（周期、windows 需 ≥ 指标 warmup；regime 阈值需按新周期校准）")
         print(f"  2) python3 -m src.pipeline.profile validate {nid}")
-        print(f"  3) BINARY_STAR_DATA_ROOT=backtest_{nid} python3 scripts/backfill_archive.py --profile {nid} --fresh --symbols BTCUSDT --total-days 180 --to <ISO> --apply")
+        print(f"  3) DATA_ROOT=backtest_{nid} python3 scripts/backfill_archive.py --profile {nid} --fresh --symbols BTCUSDT --total-days 180 --to <ISO> --apply")
         print("  4) 校准/评估：scripts/calibrate_profile.py、scripts/eval_profile_run.py")
         return 0
     return 1

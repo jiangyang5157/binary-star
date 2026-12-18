@@ -298,8 +298,13 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--interval", type=float, default=0.0, help="tick 间隔秒")
     parser.add_argument("--interval-minutes", type=float, default=None,
                         help="决策间隔分钟（默认由 profile/manifest 推导；legacy=manifest step×micro）")
-    parser.add_argument("--data-root", default="data")
+    from src.utils.env_switch import add_switch_args, apply_switch_args
+    add_switch_args(parser)
     args = parser.parse_args(argv)
+    try:
+        apply_switch_args(args)
+    except Exception as e:  # noqa: BLE001
+        parser.error(f"timeframe/data-root 无效: {e}")
 
     sys_cfg = load_system_config()
     symbol = resolve_symbol(args.symbol, sys_cfg["data"].get("quote_currency"))

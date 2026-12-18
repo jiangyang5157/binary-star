@@ -3,7 +3,7 @@
 
 只读；0 LLM。输出 accepted/all 指标、3/6 折、4 周窗、bootstrap、与零基线门禁、成本/毛 edge 分解。
 用法:
-  BINARY_STAR_PROFILE=1h_4h BINARY_STAR_DATA_ROOT=/tmp/bs_1h_4h \
+  TIMEFRAME_PROFILE=1h_4h DATA_ROOT=/tmp/bs_1h_4h \
       python3 scripts/eval_profile_run.py --symbol BTCUSDT --out docs/notes/exp-1h_4h-baseline.md
 """
 from __future__ import annotations
@@ -59,13 +59,13 @@ def _weekly(rows: List[dict], t0: int, t1: int, weeks: int = 4) -> List[dict]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Evaluate a profile run from real artifacts (read-only, 0 LLM)")
     ap.add_argument("--symbol", default="BTCUSDT")
-    ap.add_argument("--profile", default="1h_4h")
+    ap.add_argument("--timeframe", "--profile", dest="profile", default="1h_4h")
     ap.add_argument("--data-root", default="/tmp/bs_1h_4h")
     ap.add_argument("--out", default=None)
     ap.add_argument("--title", default="1h_4h")
     args = ap.parse_args(argv)
-    os.environ["BINARY_STAR_PROFILE"] = args.profile
-    os.environ["BINARY_STAR_DATA_ROOT"] = args.data_root
+    os.environ["TIMEFRAME_PROFILE"] = args.profile
+    os.environ["DATA_ROOT"] = args.data_root
     profile._CACHE.clear()
     cfg = load_system_config()
     sym = common.resolve(args.symbol, cfg)

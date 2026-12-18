@@ -30,7 +30,7 @@ def built(tmp_path_factory):
 @pytest.fixture
 def data_root(built, tmp_path, monkeypatch):
     root = tmp_path / "data"; shutil.copytree(built[0], root)
-    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(root))
+    monkeypatch.setenv("DATA_ROOT", str(root))
     from src.utils import run_log
     monkeypatch.setattr(run_log, "logs_dir", lambda: root / "logs")
     return root

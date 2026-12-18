@@ -44,7 +44,7 @@ def mock_root(built, tmp_path, monkeypatch):
     src = built[0]
     root = tmp_path / "data"
     shutil.copytree(src, root)
-    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(root))
+    monkeypatch.setenv("DATA_ROOT", str(root))
     from src.utils import run_log
     monkeypatch.setattr(run_log, "logs_dir", lambda: root / "logs")
     return root
@@ -823,11 +823,11 @@ def test_apply_endpoint(mock_root, tmp_project):
     mock_dir = mock_root.parent / "mock"
     shutil.copytree(mock_root, mock_dir)
     import os
-    old_env = os.environ.get("BINARY_STAR_DATA_ROOT")
-    os.environ["BINARY_STAR_DATA_ROOT"] = str(mock_dir)
+    old_env = os.environ.get("DATA_ROOT")
+    os.environ["DATA_ROOT"] = str(mock_dir)
     try:
         r4 = c.post("/api/patches/XAUTUSDT/ep3/apply")
         assert r4.status_code == 400 and "mock" in r4.json()["detail"]
     finally:
         if old_env is not None:
-            os.environ["BINARY_STAR_DATA_ROOT"] = old_env
+            os.environ["DATA_ROOT"] = old_env

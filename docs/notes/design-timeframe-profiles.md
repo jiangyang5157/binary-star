@@ -112,7 +112,7 @@ read:
   - `strategy_hash`：effective strategy config = base ⊕ symbol ⊕ profile overlay → 自动进 hash。
   - `audit_params_hash = H("audit_params", fee, SL buffer, pending_fill_window, profile_hash)`（若实现时担心旧 key：新公式只用于 profile 或 bump AUDIT_VERSION；推荐一次性 bump `AUDIT_VERSION=3` 并重算 audit 0 LLM；旧 v1/v2 audit 保留）。
   - `manifest`：加 `profile`/`profile_hash`/`decision_interval`/`grid_step`；`verify_manifest` 校验（换 profile/换周期 → 拒绝旧根，提示新建数据根）。
-  - 数据根：**一个 profile 一个数据根**（如 `backtest/` legacy 当前；`backtest_1h_4h/`）；`BINARY_STAR_DATA_ROOT` 指定；目录结构不变（history/feature/read/decision/audit/patch/live/logs）。
+  - 数据根：**一个 profile 一个数据根**（如 `backtest/` legacy 当前；`backtest_1h_4h/`）；`DATA_ROOT` 指定；目录结构不变（history/feature/read/decision/audit/patch/live/logs）。
   - 归档长度/前导：warmup + 目标天数；由 profile 计算；`scripts/backfill_archive.py` 按 profile 的 intervals→klines 拉 1h/4h/1d。
 
 ### 2.5 落地阶段（建议；先设计确认再动手）
@@ -207,7 +207,7 @@ init <new_id> --from <base>  # 从现有 profile 复制脚手架（自动 key_er
 - **已干净**：单一 profile 目录/单一 distill 来源；所有 profile 显式；key/audit/manifest 自动跟 profile；15m_1h 零破坏；重校准不换数据根；CLI 可发现/校验/切换/脚手架；测试 340。
 - **仍不够优雅（有意保留/待做）**：
   - `key_era: legacy` 特判（15m_1h 之外无）——为了旧产物兼容，必须保留；文档/测试锁定。
-  - 数据根仍靠 env（`BINARY_STAR_DATA_ROOT`），CLI 只给提示；未做「profile 自动绑定并创建数据根」。
+  - 数据根仍靠 env（`DATA_ROOT`），CLI 只给提示；未做「profile 自动绑定并创建数据根」。
   - `build_mock` / P0 脚本仍是 15m/1h legacy-only；`config/execution.yaml`/`system.yaml` 里保留旧字段作兼容镜像（注释标明 canonical=profile）。
   - 新 profile 的 LLM read（prompt/visual 适配 + 预算）未接；目前只有 `rule_momentum`。
   - 无 UI profile 选择器（改 system.yaml/CLI 切换 + 重启）；`run.html` 标签已通用但仍非按 profile 动态渲染。

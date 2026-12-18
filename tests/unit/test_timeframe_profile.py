@@ -23,8 +23,8 @@ LEGACY = {
 
 @pytest.fixture(autouse=True)
 def _legacy_env(monkeypatch):
-    monkeypatch.delenv("BINARY_STAR_PROFILE", raising=False)
-    monkeypatch.delenv("BINARY_STAR_DATA_ROOT", raising=False)
+    monkeypatch.delenv("TIMEFRAME_PROFILE", raising=False)
+    monkeypatch.delenv("DATA_ROOT", raising=False)
     yield
 
 
@@ -59,7 +59,7 @@ def test_legacy_hashes_and_behavior_unchanged():
 
 
 def test_1h_4h_profile_resolution(monkeypatch):
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
+    monkeypatch.setenv("TIMEFRAME_PROFILE", "1h_4h")
     prof = P.active_profile()
     assert prof["legacy"] is False and prof["id"] == "1h_4h" and prof["key_profile"] == "1h_4h"
     assert (prof["micro"], prof["macro"]) == ("1h", "4h")
@@ -89,7 +89,7 @@ def test_1h_4h_changes_keys_and_read_profile(monkeypatch):
     legacy_sr = strategy_hash("vp_range", "BTCUSDT")
     legacy_ap = keys.audit_params_hash("BTCUSDT")
     legacy_read = keys.read_key("f" * 12, "model-x", "p" * 12, "v" * 12)
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
+    monkeypatch.setenv("TIMEFRAME_PROFILE", "1h_4h")
     cfg = load_system_config()
     assert keys.distill_version() != legacy_dv
     assert strategy_hash("vp_range", "BTCUSDT") != legacy_sr       # quality lookback 8 vs 32
@@ -119,8 +119,8 @@ def test_1h_4h_changes_keys_and_read_profile(monkeypatch):
 
 
 def test_manifest_profile_isolation(monkeypatch, tmp_path):
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
-    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(tmp_path))
+    monkeypatch.setenv("TIMEFRAME_PROFILE", "1h_4h")
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     cfg = load_system_config()
     m = manifest.ensure_manifest("BTCUSDT", cfg)
     assert m["profile"] == "1h_4h" and m["profile_hash"] == P.active_profile(cfg)["profile_hash"]
@@ -128,12 +128,12 @@ def test_manifest_profile_isolation(monkeypatch, tmp_path):
     assert m["default_grid_step"] == 4 and m["decision_interval_minutes"] == 240.0
     assert manifest.verify_manifest("BTCUSDT", cfg)["profile"] == "1h_4h"
     # 同一数据根切回 legacy → 拒绝（必须为 profile 新建数据根）
-    monkeypatch.delenv("BINARY_STAR_PROFILE", raising=False)
+    monkeypatch.delenv("TIMEFRAME_PROFILE", raising=False)
     with pytest.raises(manifest.ManifestMismatch):
         manifest.verify_manifest("BTCUSDT", load_system_config())
     # legacy 数据根（无 profile）用 1h_4h profile → 拒绝
-    monkeypatch.delenv("BINARY_STAR_DATA_ROOT", raising=False)
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
+    monkeypatch.delenv("DATA_ROOT", raising=False)
+    monkeypatch.setenv("TIMEFRAME_PROFILE", "1h_4h")
     with pytest.raises(manifest.ManifestMismatch):
         manifest.verify_manifest("BTCUSDT", load_system_config())
 
@@ -149,7 +149,7 @@ def test_profile_validation_errors(tmp_path, monkeypatch):
         "decision_interval_minutes": 150, "windows": {"micro_hours": 240, "macro_hours": 840},
     }), encoding="utf-8")
     (bad / "distill.yaml").write_text((root / "config" / "timeframes" / "1h_4h" / "distill.yaml").read_text(encoding="utf-8"), encoding="utf-8")
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "bad")
+    monkeypatch.setenv("TIMEFRAME_PROFILE", "bad")
     # 临时把 bad 目录挂到 config/timeframes 下（仅测试用；结束后自动恢复）
     link = root / "config" / "timeframes" / "bad"
     link.symlink_to(bad, target_is_directory=True)
@@ -168,7 +168,7 @@ def test_rule_read_mode_and_manifest_scheme(monkeypatch, tmp_path):
     from src.pipeline.read import rule_market_read
     from src.stages.read import read_key_for
 
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
+    monkeypatch.setenv("TIMEFRAME_PROFILE", "1h_4h")
     cfg = load_system_config()
     pack = FeaturePack(
         symbol="BTCUSDT", distilled_at="2026-01-01T00:00:00+00:00",
@@ -186,7 +186,7 @@ def test_rule_read_mode_and_manifest_scheme(monkeypatch, tmp_path):
     assert rk["model"] == "rule_momentum" and rk["read_version"] == keys.RULE_READ_VERSION
     assert rk["prompt_hash"] == "" and rk["visual_hash"] == ""
     # 数据根只绑定 scheme_hash：profile_hash 元数据过期（例如 distill 重校准）不要求新根，verify 会刷新
-    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(tmp_path))
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     cfg = load_system_config()
     m = manifest.ensure_manifest("BTCUSDT", cfg)
     import json as _json
@@ -208,17 +208,17 @@ def test_profile_switch_helpers_research_and_print_env(monkeypatch, capsys):
     sys_bf = (P._root() / "config" / "system.yaml").read_text(encoding="utf-8")
     rc = P._cli(["use", "1h_4h", "--print-env"])
     out = capsys.readouterr().out
-    assert rc == 0 and "export BINARY_STAR_PROFILE=1h_4h" in out and "BINARY_STAR_DATA_ROOT=backtest_1h_4h" in out
+    assert rc == 0 and "export TIMEFRAME_PROFILE=1h_4h" in out and "DATA_ROOT=backtest_1h_4h" in out
     assert (P._root() / "config" / "system.yaml").read_text(encoding="utf-8") == sys_bf   # 不写配置
 
 
 def test_profile_status_readonly(monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
-    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(tmp_path))
+    monkeypatch.setenv("TIMEFRAME_PROFILE", "1h_4h")
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     rc = P._cli(["status"])
     out = capsys.readouterr().out
     assert rc == 0
-    assert "profile=1h_4h" in out and "source=env BINARY_STAR_PROFILE" in out
+    assert "profile=1h_4h" in out and "source=env TIMEFRAME_PROFILE" in out
     assert "writeback=False" in out and "research=False" in out
     assert "数据根无已注册 symbol history" in out   # 空根：只提示，不失败
 
@@ -230,14 +230,14 @@ def test_history_cli_env_and_registry(monkeypatch):
     from src.pipeline.symbol_config import all_symbols
 
     import os
-    saved = {k: os.environ.get(k) for k in ("BINARY_STAR_PROFILE", "BINARY_STAR_DATA_ROOT")}
-    os.environ.pop("BINARY_STAR_PROFILE", None); os.environ.pop("BINARY_STAR_DATA_ROOT", None)
+    saved = {k: os.environ.get(k) for k in ("TIMEFRAME_PROFILE", "DATA_ROOT")}
+    os.environ.pop("TIMEFRAME_PROFILE", None); os.environ.pop("DATA_ROOT", None)
     try:
         hist_cli._apply_cli_env("1h_4h", None)
-        assert os.environ["BINARY_STAR_PROFILE"] == "1h_4h"
-        assert os.environ["BINARY_STAR_DATA_ROOT"] == "backtest_1h_4h"
+        assert os.environ["TIMEFRAME_PROFILE"] == "1h_4h"
+        assert os.environ["DATA_ROOT"] == "backtest_1h_4h"
         hist_cli._apply_cli_env(None, "/tmp/custom_root")
-        assert os.environ["BINARY_STAR_DATA_ROOT"] == "/tmp/custom_root"
+        assert os.environ["DATA_ROOT"] == "/tmp/custom_root"
         cfg = load_system_config()
         known = sorted(all_symbols())
         assert hist_cli._resolve_registered("BTC", cfg, known) == "BTCUSDT"

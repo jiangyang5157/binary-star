@@ -7,7 +7,7 @@
 - 用 **校准切片**（目标 profile 前 60% ts）的分位数匹配 legacy regime 占比；holdout 只用于验证，不参与选阈值；
 - 不针对收益/门禁调阈值（只用 regime 占比这一结构目标）。
 用法:
-  python3 scripts/calibrate_profile.py --profile 1h_4h --target-root /tmp/bs_1h_4h --apply --out docs/notes/exp-1h_4h-calibration.md
+  python3 scripts/calibrate_profile.py --timeframe 1h_4h --target-root /tmp/bs_1h_4h --apply --out docs/notes/exp-1h_4h-calibration.md
 """
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def main(argv=None) -> int:
     ap.add_argument("--legacy-root", default="backtest")
     ap.add_argument("--target-root", default="/tmp/bs_1h_4h")
     ap.add_argument("--symbol", default="BTCUSDT")
-    ap.add_argument("--profile", default="1h_4h")
+    ap.add_argument("--timeframe", "--profile", dest="profile", default="1h_4h")
     ap.add_argument("--calib-frac", type=float, default=0.6)
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--out", default=None)

@@ -74,8 +74,8 @@ def main():
         chosen = [paired_all[i] for i in sorted(set(idx))]
     else:
         chosen = paired_all
-    os.environ["BINARY_STAR_PROFILE"] = "15m_1h_v2"
-    os.environ["BINARY_STAR_DATA_ROOT"] = str(V2_ROOT)
+    os.environ["TIMEFRAME_PROFILE"] = "15m_1h_v2"
+    os.environ["DATA_ROOT"] = str(V2_ROOT)
     from src.pipeline.data import load_system_config
     from src.stages.read import build_read
     from src.utils import run_log

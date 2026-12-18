@@ -11,6 +11,7 @@ import tempfile
 import time
 from typing import Any, Dict, List, Optional
 
+from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.pipeline.data import RawMarketData, load_system_config
 from src.pipeline.distill import load_distill_config
 from src.pipeline.read import MarketRead, read_market, rule_market_read
@@ -204,7 +205,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--step", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true", help="只报会新建多少个 read（rule 模式不调 LLM）")
     parser.add_argument("--force", action="store_true")
+    add_switch_args(parser)
     args = parser.parse_args(argv)
+    try:
+        apply_switch_args(args)
+    except Exception as e:  # noqa: BLE001
+        parser.error(f"timeframe/data-root 无效: {e}")
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
     if args.all or args.ts_from or args.ts_to:

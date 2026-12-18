@@ -3,7 +3,7 @@
 > 日常操作速查。数据维护细节见 [`data-sop.md`](data-sop.md)；样例数据根见 [`../mock/README.md`](../mock/README.md)；
 > **回测 / 自进化数据集（`backtest/`）见 [`backtest-sop.md`](backtest-sop.md)**。
 
-数据根默认 `data/`（`config/system.yaml → data.root`；`BINARY_STAR_DATA_ROOT` 环境变量可覆盖，server 的 `--data-root` 也是这个入口）。
+数据根默认 `data/`（`config/system.yaml → data.root`；`DATA_ROOT` 环境变量可覆盖，server 的 `--data-root` 也是这个入口）。
 
 ## 1. 新标的初始化（一次性）
 

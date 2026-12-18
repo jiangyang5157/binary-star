@@ -198,7 +198,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/tmp/bs_1h_4h_legacy")
     ap.add_argument("--symbol", default="BTCUSDT")
-    ap.add_argument("--profile", default="1h_4h")
+    ap.add_argument("--timeframe", "--profile", dest="profile", default="1h_4h")
     ap.add_argument("--master", default="labs/prompts/strategy_master.md")
     ap.add_argument("--strategy", default="labs/prompts/strategy_vp_structure.md")
     ap.add_argument("--out", default="/tmp/llm_strategy_pilot/results.jsonl")
@@ -211,8 +211,8 @@ def main(argv=None) -> int:
     ap.add_argument("--temperature", type=float, default=0.2)
     ap.add_argument("--dry", action="store_true", help="只构建 prompt，不调 LLM")
     args = ap.parse_args(argv)
-    os.environ["BINARY_STAR_PROFILE"] = args.profile
-    os.environ["BINARY_STAR_DATA_ROOT"] = args.root
+    os.environ["TIMEFRAME_PROFILE"] = args.profile
+    os.environ["DATA_ROOT"] = args.root
     profile._CACHE.clear()
     cfg = load_system_config()
     sym = args.symbol

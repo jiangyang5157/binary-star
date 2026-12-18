@@ -6,7 +6,7 @@
 本脚本用 **rule_momentum read**（features 合成；P0-3/P0-5）在扩展后的 ts 上重算策略 action → 仲裁 → 成本后模拟，
 按 v2 评估层（单仓位 accepted + 3/6 折 + 4 周窗 + bootstrap + 门禁）对比候选；不调用 LLM、不写 read/decision。
 用法（shadow 示例）:
-    BINARY_STAR_DATA_ROOT=/tmp/bs_shadow python3 scripts/eval_rule_backfill.py \
+    DATA_ROOT=/tmp/bs_shadow python3 scripts/eval_rule_backfill.py \
         --symbol BTCUSDT --from 2026-10-16T08:00:00+00:00 --to 2026-12-15T08:00:00+00:00 \
         --out docs/notes/validation-rule-60d-shadow.md
 """

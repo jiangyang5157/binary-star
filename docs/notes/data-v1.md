@@ -45,10 +45,10 @@
 ## 4. 周期切换（优雅）与 symbol 切换
 
 - `profile status`：profile 来源（env/config）、数据根、manifest/覆盖、read mode、writeback、research/shadow。
-- `profile use <id> --print-env`：打印 `export BINARY_STAR_PROFILE=...; BINARY_STAR_DATA_ROOT=...`，不改配置；适合并行/脚本。
-- `profile use <id>`：改 system.yaml；若 shell 已设 `BINARY_STAR_PROFILE` 会警告“env 覆盖”；research profile 警告；打印当前 shell export。
+- `profile use <id> --print-env`：打印 `export TIMEFRAME_PROFILE=...; DATA_ROOT=...`，不改配置；适合并行/脚本。
+- `profile use <id>`：改 system.yaml；若 shell 已设 `TIMEFRAME_PROFILE` 会警告“env 覆盖”；research profile 警告；打印当前 shell export。
 - `profile init/validate/show/list`：新周期脚手架/校验/展示（含 research/writeback/shadow_root）。
-- `BINARY_STAR_PROFILE` + `BINARY_STAR_DATA_ROOT` 是通用切换入口（所有 stage/CLI 生效）；`history` 额外支持 `--profile/--data-root` 单命令；未给根时按约定根（legacy→`backtest`；新→`backtest_<id>`；research→`shadow_root`）。
+- `TIMEFRAME_PROFILE` + `DATA_ROOT` 是通用切换入口（所有 stage/CLI 生效）；`history` 额外支持 `--profile/--data-root` 单命令；未给根时按约定根（legacy→`backtest`；新→`backtest_<id>`；research→`shadow_root`）。
 - `history` 支持多 symbol：`python3 -m src.stages.history BTC XAUT [--profile ...] [--data-root ...]`；symbol 经 `instruments.yaml` 注册表校验（`BTC`/`BTCUSDT` 均可，未知即报错并列出可选项）；path 大写规范化。
 - 切换安全检查：`manifest.json` 绑定 profile/scheme，混根 `ManifestMismatch`；`15m_1h` 专属 apply/evolution 写回（`writeback` 标记；其它 profile 拒绝）。
 - research 标记：v2 profile `research: true` + `shadow_root=/tmp/...`；`profile use/status` 明确提示非生产。
@@ -59,4 +59,10 @@
 - 旧 `backtest/` 缺新增 taker/top LS 两项（API 30d 不可回补；Vision 归档仅覆盖 metrics 的 OI/LS + funding + klines；新根才会带上）。
 - `--profile/--data-root` 单命令目前只在 `history`；其它 stage 走 env/config（`profile use --print-env` + `status` 已覆盖切换路径）。
 - 前向采集器/定时归档未建（冻结期不做）；`history --days` 默认 30 与 profile warmup 未自动联动（长历史用 archive）。
-- 当前自评：**9/10**（v1 契约/切换/存储/QA 达标；archive 打包与全 CLI profile 参数是 10/10 项）。
+- 当前自评：**9.5/10**（v1 契约/切换/存储/QA 达标；所有 stage 已支持 `--timeframe/--data-root`，env 改为 `TIMEFRAME_PROFILE`/`DATA_ROOT`（旧名兼容）；0.5 分是归档包与旧数据重拉，按用户决定延后到 finalize 后执行——见 `post-finalize-todo.md`）。
+
+## 6. 命名与环境变量（2026-12-18 变更）
+
+- env：`TIMEFRAME_PROFILE`（旧 `BINARY_STAR_PROFILE` 兼容 fallback）、`DATA_ROOT`（旧 `BINARY_STAR_DATA_ROOT` 兼容 fallback）；新名优先。
+- CLI：所有 stage 统一 `--timeframe`（别名 `--profile`）+ `--data-root`；profile 相关脚本支持 `--timeframe`（别名 `--profile`）。
+- 新数据根规划：`data/`（不再用 `backtest/`）；旧根 finalize 后删除并重拉，见 `post-finalize-todo.md`。

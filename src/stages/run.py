@@ -10,6 +10,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
+from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.pipeline.data import load_system_config
 from src.stages import audit as audit_stage
 from src.stages import common, decision, feature, read
@@ -232,7 +233,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--audit", action="store_true", help="同时审计（6）")
     parser.add_argument("--progress", action="store_true", help="批量时每 ts 打一行进度（i/N）")
     parser.add_argument("--no-fetch", action="store_true", help="不向市场补 history")
+    add_switch_args(parser)
     args = parser.parse_args(argv)
+    try:
+        apply_switch_args(args)
+    except Exception as e:  # noqa: BLE001
+        parser.error(f"timeframe/data-root 无效: {e}")
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
     names = [common.resolve_strategy(symbol, args.strategy)]

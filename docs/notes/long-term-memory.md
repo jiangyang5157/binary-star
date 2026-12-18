@@ -88,6 +88,7 @@
 - **平台冻结（2026-12-18；见 [platform-freeze.md](platform-freeze.md)）**：FROZEN；无 pending action；架构阶段=A′ overrides + 单策略全链 + raw trace + prompt 归位 + P3c 收尾；legacy 只读冻结（arbitrate/build_mock/list API/旧多策略 artifacts）；`DECISION_VERSION` 不变；tests 371；主根未动；实盘/自动任务未开。**Code review 清理**：过期路径/仲裁/费用注释与 evolution prompt 协议改为单策略（0.001/边）；`decision.py` 单策略不走 arbitrate；`market_read.md` 冻结不动（prompt 在 read_key；优化稿 `labs/prompts/market_read_v2_proposed.md` 未启用）；`evolution_advice.md` 与 labs prompts 按「硬约束优先/祈使句/可执行」优化且不牺牲安全/异常/失败约束。结论：不投方向 LLM；解冻需新假设+预算，优先非方向（rv24/LS/OI→波动/风险/regime）或 prompt 块级 ablation。
 - **override meta 清理（2026-12-18）**：`vp_trend/overrides/XAUTUSDT.yaml` 移除无意义迁移 note 与迁移注释；约定 meta 可选、只放真实结构化信息（rationale/owner），空 meta 不落盘（`override_patch` 省略），迁移/历史写 git；meta 参与 override 文档 hash 但不进 strategy/exit/audit key。
 - **Step 1 Data v1 收口（2026-12-18；377 tests；[data-v1.md](data-v1.md) / [data-v1-manifest.json](data-v1-manifest.json)）**：`liquidations: false`+注释（Binance 无公开全市场接口，按缺失；feature available=false）；新增 taker LS/top LS 账户比（~30d，best-effort，legacy 窗口/hash 不用）；klines/OI/LS/funding 保留；API 限制写注释；`data_qa`/`freeze_raw_data` 只读校验+sha256 manifest（`raw_v1`，ok=true）；`profile status`、`use --print-env`、env 覆盖警告、research/shadow 标记、`default_data_root`；`history` 多 symbol+`instruments.yaml` 校验+`--profile/--data-root`；`config/timeframes/README.md` 切换 runbook。自评 Step 1 **9/10**（10/10 残留：raw 仓库外归档包、旧根新增比例不可回补、全 stage 单命令 profile 参数、前向采集/长历史联动）。
+- **命名/切换收口 + post-finalize TODO（2026-12-18）**：env `TIMEFRAME_PROFILE`/`DATA_ROOT`（旧 `BINARY_STAR_*` 兼容 fallback）；CLI 所有 stage/loop/dashboard `--timeframe`（别名 `--profile`）+ `--data-root`；脚本 `--timeframe` 别名；`profile status/use --print-env` 改新名；docs/scripts/tests 批量迁移。**Post-finalize（已确认）**：全 flow finalize 后删除旧 `backtest/`+`/tmp/bs_*`，用新根 `data/` 重拉最新 raw（klines warmup+window；OI/LS/taker/top LS ~30d；funding；liquidations 缺失）；写 `scripts/archive_raw.py` 归档最新 raw+manifest；重跑全 flow + 新 baseline；记录见 [post-finalize-todo.md](post-finalize-todo.md)。Step1 自评 9.5/10（缺席为延后的归档/重拉）。
 - 待补：liquidations（estimator/前向采集）、prior-day/session VP、zone age/acceptance、orderbook/flow probe、1d 上下文。
 
 ## 4. 不要再做（已证伪/已决定暂停）
@@ -116,7 +117,7 @@
 |---|---|---|
 | 主数据根（29.4d 生产/旧产物） | `backtest/` | 不动；BTC/XAUT；audit v3 |
 | 60d BTC shadow（rule-read） | `/tmp/bs_shadow`（~31MB） | 从主根复制 BTCUSDT + `backfill_archive --symbols BTCUSDT --total-days 60 --apply` + feature；旧流程 |
-| 180d BTC `1h_4h` shadow | `/tmp/bs_1h_4h_legacy`（~28MB） | `BINARY_STAR_DATA_ROOT=/tmp/bs_1h_4h` + `backfill_archive.py --profile 1h_4h --fresh --symbols BTCUSDT --total-days 180 --to 2026-12-10T08:00:00+00:00 --apply` + `feature --all` + 校准（`calibrate_profile.py`）；报告 `exp-1h_4h-*` |
+| 180d BTC `1h_4h` shadow | `/tmp/bs_1h_4h_legacy`（~28MB） | `DATA_ROOT=/tmp/bs_1h_4h` + `backfill_archive.py --profile 1h_4h --fresh --symbols BTCUSDT --total-days 180 --to 2026-12-10T08:00:00+00:00 --apply` + `feature --all` + 校准（`calibrate_profile.py`）；报告 `exp-1h_4h-*` |
 | XAUT 180d 1h/4h raw | `/tmp/bs_xaut_1h_4h`（~2MB） | 同上 `--symbols XAUTUSDT`；`scripts/xaut_vp_oos.py` 用其 1h |
 | Pilot 结果 | `docs/notes/evidence/llm-strategy-pilot-results.jsonl.gz` | 归档；原 `/tmp/llm_strategy_pilot/` 可删 |
 | 归档缓存 | `/tmp/bn_archive` | 可删；重跑自动下载 |
@@ -124,10 +125,10 @@
 常用命令：
 ```
 python3 -m src.pipeline.profile list|show|validate|use|init
-BINARY_STAR_DATA_ROOT=backtest python3 scripts/system_healthcheck.py
+DATA_ROOT=backtest python3 scripts/system_healthcheck.py
 python3 -m pytest tests/ -q
 # 重新生成 1h_4h 180d shadow（示例）：
-export BINARY_STAR_PROFILE=1h_4h BINARY_STAR_DATA_ROOT=/tmp/bs_1h_4h
+export TIMEFRAME_PROFILE=1h_4h DATA_ROOT=/tmp/bs_1h_4h
 python3 scripts/backfill_archive.py --profile 1h_4h --fresh --symbols BTCUSDT --total-days 180 --to 2026-12-10T08:00:00+00:00 --apply
 python3 -m src.stages.feature BTC --all
 ```

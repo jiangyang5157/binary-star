@@ -10,6 +10,7 @@ import argparse
 import time
 from typing import Any, Dict, List, Optional
 
+from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.pipeline.arbitrate import arbitrate
 from src.pipeline.data import RawMarketData, load_system_config
 from src.stages import common
@@ -172,7 +173,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--to", dest="ts_to", default=None)
     parser.add_argument("--all", action="store_true", help="整个网格")
     parser.add_argument("--step", type=int, default=None)
+    add_switch_args(parser)
     args = parser.parse_args(argv)
+    try:
+        apply_switch_args(args)
+    except Exception as e:  # noqa: BLE001
+        parser.error(f"timeframe/data-root 无效: {e}")
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
     name = common.resolve_strategy(symbol, args.strategy)

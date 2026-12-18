@@ -15,6 +15,7 @@ import time
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional
 
+from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.execution.exit_policy import audit_cost_params, audit_params, load_exit_policy, pending_fill_window
 from src.pipeline.data import load_system_config
 from src.stages import common
@@ -203,7 +204,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--all-versions", action="store_true", help="同一 ts 的多个版本都审计")
     parser.add_argument("--no-fetch", action="store_true", help="不向市场补 forward raw")
     parser.add_argument("--decision-key", default=None, help="只审计指定 decision key（逗号分隔）")
+    add_switch_args(parser)
     args = parser.parse_args(argv)
+    try:
+        apply_switch_args(args)
+    except Exception as e:  # noqa: BLE001
+        parser.error(f"timeframe/data-root 无效: {e}")
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
     ts_from = common.parse_ts(args.ts, cfg) if args.ts else (common.parse_ts(args.ts_from, cfg) if args.ts_from else None)

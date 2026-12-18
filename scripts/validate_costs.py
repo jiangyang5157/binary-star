@@ -2,7 +2,7 @@
 """P0-1 成本/口径校准与敏感性（**只读、0 LLM、不写数据根/config**）。
 
 用法:
-    BINARY_STAR_DATA_ROOT=backtest python3 scripts/validate_costs.py \\
+    DATA_ROOT=backtest python3 scripts/validate_costs.py \\
         --symbols BTCUSDT,XAUTUSDT --out docs/notes/validation-p0-1-costs.md
 
 口径（用户确认）:
@@ -365,7 +365,7 @@ def main(argv=None) -> int:
     import os
     from src.utils.path_utils import data_root_rel
     cfg = load_system_config()
-    data_root = os.environ.get("BINARY_STAR_DATA_ROOT") or data_root_rel()
+    data_root = os.environ.get("DATA_ROOT") or data_root_rel()
     results: Dict[str, dict] = {}
     for sym in [s.strip().upper() for s in args.symbols.split(",") if s.strip()]:
         r = analyze(sym, cfg, args.fee)

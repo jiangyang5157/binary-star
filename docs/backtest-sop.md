@@ -35,7 +35,7 @@ python3 -m src.dashboard.server --port 8091 --data-root backtest --no-reload
 # 实盘/日常 dashboard 继续：--port 8090（data/）
 
 # 命令行等价：所有 stage CLI 用环境变量选数据根
-BINARY_STAR_DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
+DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
 ```
 
 > `.env`（`DEEPSEEK_API_KEY` 等）现在 stage CLI 也会自动加载（`src/infrastructure/ai_factory.py`）；
@@ -85,7 +85,7 @@ BINARY_STAR_DATA_ROOT=backtest python3 -m src.stages.history XAUT --days 16
 **命令行等价（首次 1 天）**：
 
 ```bash
-export BINARY_STAR_DATA_ROOT=backtest
+export DATA_ROOT=backtest
 python3 -m src.stages.history XAUT --from 2026-11-30T02:00:00Z --to 2026-12-15T02:30:00Z
 python3 -m src.stages.run XAUT --from 2026-12-14T03:00:00Z --to 2026-12-15T02:30:00Z --step 2 --progress
 python3 -m src.stages.audit XAUT --from 2026-12-14T03:00:00Z --to 2026-12-15T02:30:00Z
@@ -266,7 +266,7 @@ cp -n data/XAUTUSDT/read/*.json backtest/XAUTUSDT/read/
 ## 7. 命令速查
 
 ```bash
-export BINARY_STAR_DATA_ROOT=backtest
+export DATA_ROOT=backtest
 
 python3 -m src.stages.history XAUT --days 16                     # 拉 raw（尾部；只补缺）
 python3 -m src.stages.run XAUT --from <t0> --to <t1> --step 2 --progress   # read+decision（唯一 LLM）

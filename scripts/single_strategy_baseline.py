@@ -39,8 +39,8 @@ def main():
     every = max(1, int(args.every))
     if DST.exists(): shutil.rmtree(DST_ROOT)
     shutil.copytree(SRC, DST)
-    os.environ["BINARY_STAR_DATA_ROOT"] = str(DST_ROOT)
-    os.environ.pop("BINARY_STAR_PROFILE", None)
+    os.environ["DATA_ROOT"] = str(DST_ROOT)
+    os.environ.pop("TIMEFRAME_PROFILE", None)
     from src.pipeline import eval_v2
     from src.pipeline.data import load_system_config
     from src.execution.exit_policy import pending_fill_window, audit_cost_params, load_exit_policy

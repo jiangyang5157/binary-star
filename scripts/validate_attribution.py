@@ -5,7 +5,7 @@
 另外：3 折 walk-forward / 70-30 / regime / 方向；以及 live 单仓位 vs 回测全订单的重叠验证（近似）。
 
 用法:
-    BINARY_STAR_DATA_ROOT=backtest python3 scripts/validate_attribution.py \\
+    DATA_ROOT=backtest python3 scripts/validate_attribution.py \\
         --symbols BTCUSDT,XAUTUSDT --out docs/notes/validation-p0-2-attribution.md
 """
 from __future__ import annotations
@@ -515,7 +515,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     cfg = load_system_config()
-    data_root = os.environ.get("BINARY_STAR_DATA_ROOT") or data_root_rel()
+    data_root = os.environ.get("DATA_ROOT") or data_root_rel()
     results: Dict[str, dict] = {}
     for sym in [s.strip().upper() for s in args.symbols.split(",") if s.strip()]:
         r = analyze_symbol(sym, cfg, args.fee)

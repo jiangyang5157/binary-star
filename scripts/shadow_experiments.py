@@ -6,7 +6,7 @@
 - E1 结构维度筛选（预注册 ≤10 个：target_source / 入场距离 / min_rr / allow_market / 风险宽度）；
 - E2 周期/网格：30m vs 1h vs 4h（现有 30m 特征子集，0 LLM）。
 用法:
-    BINARY_STAR_DATA_ROOT=/tmp/bs_shadow python3 scripts/shadow_experiments.py \\
+    DATA_ROOT=/tmp/bs_shadow python3 scripts/shadow_experiments.py \\
         --from 2026-10-16T08:00:00+00:00 --to 2026-12-15T08:00:00+00:00
 """
 from __future__ import annotations
@@ -261,7 +261,7 @@ def main(argv=None) -> int:
           "gross_per_trade": round(scen["zfn"] / closed_n, 3) if closed_n else None,
           "be_fee": round(scen["zfb"] / (2 * sum_er), 6) if (scen["zfb"] > 0 and sum_er > 0) else None}
     e0_md = ["# E0 基线拆解（BTC 60d shadow，rule-read，0 LLM）", "",
-             f"> 生成：{now.isoformat(timespec='seconds')} · data_root=`{os.environ.get('BINARY_STAR_DATA_ROOT') or data_root_rel()}` · 区间 {keys.iso_of(ts_from)}..{keys.iso_of(ts_to)} · ts={len(ctxs)}",
+             f"> 生成：{now.isoformat(timespec='seconds')} · data_root=`{os.environ.get('DATA_ROOT') or data_root_rel()}` · 区间 {keys.iso_of(ts_from)}..{keys.iso_of(ts_to)} · ts={len(ctxs)}",
              "> accepted = live 单仓位过滤后的已结算单；live = fee 0.001/边 + SL buffer；zero_fee_buf = 0 费率但保留 SL buffer；gross_zero = 零费率零 buffer；fee_cost=live−zfb（近似，fee 也影响 breakeven）；buffer_cost=zfb−zfn。", "",
              "| 指标 | 值 |", "|---|---:|",
              f"| accepted closed | {e0['closed']} |", f"| accepted net（live）| **{e0['live']:+.2f}R** |",

@@ -69,9 +69,9 @@ def main(argv=None):
         if vs:
             up = sum(1 for x in vs if x > 0) / len(vs)
             base[h] = {"n": len(vs), "up": up, "down": 1 - up, "major": max(up, 1 - up), "mean": statistics.mean(vs)}
-    cfg_candidates = ["BINARY_STAR_PROFILE", "BINARY_STAR_DATA_ROOT"]
+    cfg_candidates = ["TIMEFRAME_PROFILE", "DATA_ROOT"]
     import os
-    os.environ["BINARY_STAR_PROFILE"] = "1h_4h"; os.environ["BINARY_STAR_DATA_ROOT"] = "/tmp/bs_1h_4h_legacy"
+    os.environ["TIMEFRAME_PROFILE"] = "1h_4h"; os.environ["DATA_ROOT"] = "/tmp/bs_1h_4h_legacy"
     cfg = load_system_config()
     micro_ms = common.micro_ms_of(cfg)
     ev = eval_v2.evaluate(rows, sorted(usable), 4, micro_ms, 0.001, n_folds=3)

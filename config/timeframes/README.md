@@ -17,8 +17,8 @@ python3 -m src.pipeline.profile status
 
 # 方式 A：export（推荐，不改全局配置；适合并行/脚本）
 python3 -m src.pipeline.profile use 1h_4h --print-env
-export BINARY_STAR_PROFILE=1h_4h
-export BINARY_STAR_DATA_ROOT=backtest_1h_4h
+export TIMEFRAME_PROFILE=1h_4h
+export DATA_ROOT=backtest_1h_4h
 python3 -m src.stages.history BTC XAUT --no-fetch     # 校验根/覆盖；首次需先采集或 backfill_archive
 
 # 方式 B：单命令（仅 history 支持 --profile/--data-root；其它 stage 走 env/config）
@@ -29,7 +29,7 @@ python3 -m src.pipeline.profile use 1h_4h
 ```
 
 - **每个 profile 必须独立数据根**：`manifest.json` 绑定 profile/scheme；混用会 `ManifestMismatch`。
-- **新周期脚手架**：`profile init <new_id> [--from <base>]` → 改 `profile.yaml`/`distill.yaml` → `profile validate` → `backfill_archive.py --profile <id> --fresh ...` → `calibrate_profile.py` / `eval_profile_run.py`。
+- **新周期脚手架**：`profile init <new_id> [--from <base>]` → 改 `profile.yaml`/`distill.yaml` → `profile validate` → `backfill_archive.py --timeframe <id> --fresh ...` → `calibrate_profile.py` / `eval_profile_run.py`。
 - **研究 profile**：`research: true` + `shadow_root`；`profile use` 会警告；`writeback=false`（apply/evolution 拒绝）。
 - **symbol 切换**：`config/instruments.yaml` 注册表为唯一来源；`history` 接受 `BTC`/`BTCUSDT`/`XAUT` 等（`common.resolve`），未注册 symbol 直接报错并列出已注册；支持一次一个或多个 symbol。
 - **长历史**：REST 只能回补 ~30d 的 OI/LS/比例；更早走 `scripts/backfill_archive.py`（Binance Vision 归档；仅追加更早行；默认 dry-run）。liquidations 无公开市场数据，固定缺失/按 `false` 处理。

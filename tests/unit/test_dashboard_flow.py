@@ -33,7 +33,7 @@ def built(tmp_path_factory):
 @pytest.fixture
 def mock_root(built, monkeypatch):
     root, rows = built
-    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(root))
+    monkeypatch.setenv("DATA_ROOT", str(root))
     from src.utils import run_log
     monkeypatch.setattr(run_log, "logs_dir", lambda: root / "logs")
     return root
@@ -436,7 +436,7 @@ def test_dataset_status_fresh_and_stale(built, mock_root, tmp_path, monkeypatch)
     rec = json.loads(reads[0].read_text(encoding="utf-8"))
     rec["model"] = "old-model"
     reads[0].write_text(json.dumps(rec), encoding="utf-8")
-    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(root))
+    monkeypatch.setenv("DATA_ROOT", str(root))
     st2 = c.get("/api/dataset/status/XAUTUSDT").json()
     assert st2["stale"]["read"] == 1 and st2["up_to_date"] is False
     # 旧版本范围：给横幅「刷新这 N 个」带范围跳 Run 页（1 条 → from==to）
@@ -711,7 +711,7 @@ def test_run_job_persists_grid_step_on_fresh_root(tmp_path, monkeypatch):
 
     import src.dashboard.api.core as core_mod
 
-    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(tmp_path))
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     calls = []
 
     class FakeProc:
@@ -750,7 +750,7 @@ def test_run_job_persists_grid_step_on_fresh_root(tmp_path, monkeypatch):
 def test_audit_run_with_range_uses_from_to(tmp_path, monkeypatch):
     import src.dashboard.api.core as core_mod
 
-    monkeypatch.setenv("BINARY_STAR_DATA_ROOT", str(tmp_path))
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     calls = []
 
     class FakeProc:

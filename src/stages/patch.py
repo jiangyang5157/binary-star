@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.execution.exit_policy import (ExitPolicyConfig, audit_cost_params, load_exit_policy,
                                        pending_fill_window)
 from src.pipeline import evolution
@@ -772,7 +773,12 @@ def main(argv: Optional[List[str]] = None) -> None:
                         help=f"test 最少成交笔数（默认 {MIN_FILLS_TEST}）")
     parser.add_argument("--apply", action="store_true",
                         help="被采纳时立即写回（策略 config 全局 + per-symbol exit 覆盖）；默认只出报告")
+    add_switch_args(parser)
     args = parser.parse_args(argv)
+    try:
+        apply_switch_args(args)
+    except Exception as e:  # noqa: BLE001
+        parser.error(f"timeframe/data-root 无效: {e}")
     cfg = load_system_config()
     symbol = common.resolve(args.symbol, cfg)
     grid_raw = json.loads(args.grid) if args.grid else None

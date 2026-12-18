@@ -7,7 +7,7 @@
 仲裁 → 模拟；对比现有 LLM-read decisions；并统计规则 read 与 LLM read 的一致率、方向准确率。
 
 用法:
-    BINARY_STAR_DATA_ROOT=backtest python3 scripts/validate_rule_baseline.py \\
+    DATA_ROOT=backtest python3 scripts/validate_rule_baseline.py \\
         --symbols BTCUSDT,XAUTUSDT --out docs/notes/validation-p0-3-rule-baseline.md
 """
 from __future__ import annotations
@@ -449,7 +449,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     cfg = load_system_config()
-    data_root = os.environ.get("BINARY_STAR_DATA_ROOT") or data_root_rel()
+    data_root = os.environ.get("DATA_ROOT") or data_root_rel()
     results: Dict[str, dict] = {}
     for sym in [s.strip().upper() for s in args.symbols.split(",") if s.strip()]:
         r = analyze(sym, cfg, args.fee)
