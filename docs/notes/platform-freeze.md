@@ -32,6 +32,7 @@
 - 过期注释/路径文案修正到 A′ 布局：`symbol_config.py`、`strategies/base.py`、`stages/common.py`、`execution/exit_policy.py`、`execution/executor.py`、`stages/patch.py`、`scripts/validate_costs.py`、`pipeline/__init__.py`、`dashboard/api/pipeline_api.py`（标 LEGACY 默认）。
 - 旧多策略残留文案/逻辑：`evolution.py` 的 prompt/协议去掉无条件仲裁源码与“其它策略参与仲裁”表述（仅在 legacy `other_versions` 时附仲裁源码）；`decision.py` 单策略直接 action，不再调用 `arbitrate`；`arbitrate.py`/`build_mock.py` 标 LEGACY 冻结保留。
 - 无行为变更项与有行为变更项已区分；未删除旧 artifacts/legacy 读取 fallback（只读兼容）；未动 `config/prompts/market_read.md`。
+- override `meta` 清理：删除 `config/strategies/vp_trend/overrides/XAUTUSDT.yaml` 的迁移 note；约定 meta 仅放真实结构化信息（rationale/owner），空 meta 不落盘，迁移/历史写 git；`override_patch` 不再生成空 `meta: {}`。
 
 ## 未决 / 可选（非 pending）
 

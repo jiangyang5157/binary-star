@@ -1,10 +1,7 @@
-# 仅 XAUTUSDT 的策略参数覆盖（A′ layout：config/strategies/<name>/overrides/<SYMBOL>.yaml）。
-# 由 legacy config/strategies/vp_trend/symbols/XAUTUSDT.yaml 迁移而来（值保持不变）；
-# 全局默认仍看 config/strategies/vp_trend/config.yaml；「应用采纳」只写此文件的 overrides.<domain>。
+# vp_trend × XAUTUSDT 策略参数覆盖（仅该 symbol；全局默认见 ../config.yaml）。
+# 只写与全局默认不同的键；apply/进化只写本文件；其它 symbol 不变。
 schema: 1
 symbol: XAUTUSDT
-meta:
-  note: "migrated from legacy symbols/XAUTUSDT.yaml (structural_buffer_atr=2.0, min_rr=1.3)"
 overrides:
   strategy:
     structural_buffer_atr: 2.0

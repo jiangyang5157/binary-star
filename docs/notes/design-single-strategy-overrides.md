@@ -247,3 +247,10 @@ symbols:
 - 实现：`src/stages/patch.py` 单策略 guard（`single` 标记、不构造 others/不 arbitrate）；`src/pipeline/arbitrate.py`、`scripts/build_mock.py` 标 LEGACY；无功能变更到旧多策略路径。
 - 验证：全量测试见提交（371 passed）；0 LLM；主根未动；1/4 baseline 结果不变（vp_trend 49 单/28 closed −3.19R；vp_range 1 单 −1.26R）。
 - **后续建议**：**冻结平台 / 不做方向 LLM**；若继续研究，只做有新假设的非方向（rv24/LS/OI → 波动/风险/regime）或 prompt 块级 ablation，并控制预算；若满 6–8 周无新证据则正式归档方向 LLM 路线。
+
+### meta 约定（2026-12-18 清理）
+
+- `meta` **可选**；只放真实结构化信息（如 `rationale` / `owner` / `ticket`）；**不写迁移记录、变更历史、参数值复述**（历史在 git，参数值在文件本身）。
+- 空 `meta` 不落盘：`override_patch` 新建/更新时，若 meta 为空则省略该 key；已有非空 meta 保留。
+- `meta` 参与 override 文档 hash（`effective_override_hash`），但不进 `strategy_hash`/`exit_policy_hash`/audit key → 清理 meta 不改策略/exit/审计 hash；避免无意义 churn。
+- 文件用途用简短 YAML 注释说明（不进解析/哈希）；迁移/历史写 git commit message 与设计文档。

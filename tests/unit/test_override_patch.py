@@ -47,6 +47,7 @@ def test_patch_single_file_all_domains(proj):
     p = proj / res["file"]
     doc = yaml.safe_load(p.read_text(encoding="utf-8"))
     assert doc["schema"] == 1 and doc["symbol"] == "BTCUSDT"
+    assert "meta" not in doc   # 空 meta 不落盘；不写迁移/历史备注
     assert doc["overrides"]["execution"]["sl_slippage_buffer"] == 5.0
     assert load_strategy_config("vp_trend", "BTCUSDT")["min_rr"] == 1.4
     assert strategy_hash("vp_trend", "BTCUSDT") != h0
@@ -94,3 +95,14 @@ def test_unknown_external_domain_allowed(proj):
     assert res["written"]["notification"]["channel"]["new"] == "x"
     doc = yaml.safe_load((proj / res["file"]).read_text(encoding="utf-8"))
     assert doc["overrides"]["notification"] == {"channel": "x"}
+
+
+def test_existing_meta_is_preserved(proj):
+    """meta 可选：已有真实结构化 meta 保留；空 meta 不新增。"""
+    p = proj / "config" / "strategies" / "vp_trend" / "overrides" / "BTCUSDT.yaml"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text('schema: 1\nsymbol: BTCUSDT\nmeta:\n  rationale: "wider buffer for BTC volatility"\noverrides:\n  strategy:\n    min_rr: 1.4\n', encoding="utf-8")
+    override_patch.patch_override("BTCUSDT", "vp_trend", {"strategy": {"min_rr": 1.5}}, root=proj)
+    doc = yaml.safe_load(p.read_text(encoding="utf-8"))
+    assert doc["meta"] == {"rationale": "wider buffer for BTC volatility"}
+    assert doc["overrides"]["strategy"]["min_rr"] == 1.5

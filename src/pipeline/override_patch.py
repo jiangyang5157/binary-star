@@ -99,13 +99,15 @@ def patch_override(symbol: str, strategy: str, domains: Dict[str, dict], *,
         if sk:
             skipped[domain] = sk
         doc["overrides"][domain] = new_dom
-    # 清理空 domain
+    # 清理空 domain；meta 可选：仅保留真实结构化信息（rationale/owner 等）；为空则不写（不写迁移/历史备注）
     doc["overrides"] = {k: v for k, v in doc["overrides"].items() if v}
+    if not doc.get("meta"):
+        doc.pop("meta", None)
     # 校验最终文档
     ovmod._validate_doc(doc, path, sym)
     if not written:
         raise ValueError("候选与当前 override 相同（无参数改动），无需写回")
-    new_hash = ovmod._canon_hash({"overrides": doc["overrides"], "meta": doc["meta"]})
+    new_hash = ovmod._canon_hash({"overrides": doc["overrides"], "meta": doc.get("meta") or {}})
     old_hash = (existing or {}).get("hash", "")
     rel = f"config/strategies/{strategy}/overrides/{sym}.yaml"
     backup_rel = None

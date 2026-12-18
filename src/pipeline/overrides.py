@@ -6,7 +6,7 @@ Layout:
 
     schema: 1
     symbol: BTCUSDT
-    meta: {note: "..."}          # 不进生效配置
+    meta: {...}                  # 可选；只放真实结构化信息（如 rationale/owner）；不进生效配置；不写迁移/历史备注
     overrides:
       strategy: {...}            # 策略参数（schema = strategies/<name>/schema.yaml）
       execution: {...}           # 执行/品种参数覆盖（instrument 基线之上）
@@ -15,6 +15,7 @@ Layout:
 
 本模块只做加载/校验/解析/哈希，不决定各消费者如何用；外部 domain 可任意扩展。
 保留 key：schema / symbol / meta / overrides；overrides 内 domain 名 ^[a-z][a-z0-9_]*$。
+meta 可选且为空时不落盘；迁移/变更历史写 git，不写进 override 文件（meta 参与 override 文档 hash，避免无意义 churn）。
 """
 from __future__ import annotations
 
