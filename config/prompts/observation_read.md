@@ -66,6 +66,19 @@ main risks; data caveats; evidence.
    several independent facts align; >0.80 = exceptional, mutually reinforcing evidence only.
    Lower it when facts conflict. For `bias="neutral"`, confidence means confidence in no clear
    directional bias (0.50 when genuinely two-sided).
+3b. Forward-looking bias (critical; v1.2). `bias` is the expected direction over `horizon` from the
+   current state — not a restatement of the past trend or the latest candle. Before choosing a
+   direction, weigh: (a) structure/EMA/ADX/regime; (b) momentum and whether the move is already
+   extended (RSI/MFI overbought/oversold, price far from EMA/ATR, recent run, bearish divergences);
+   (c) room to the nearest opposing level versus adverse excursion; (d) conflict/squeeze.
+   Do NOT mechanically map a macro trend to `bias`: if the trend is already extended, if momentum is
+   divergent, or if price is pinned under resistance/over support with little room, lower confidence
+   or prefer `neutral`. Do not chase a move that has already run.
+   In range/choppy conditions (`macro_trend_range=true`, weak ADX, squeeze, no clean break), prefer
+   `bias="neutral"` with `horizon="none"` unless a clear directional trigger is present. A `both`
+   call requires aligned micro+macro evidence; if micro/macro conflict, prefer `micro` (short horizon)
+   or `neutral`, not `both`. Use 0.50–0.65 normally; 0.65–0.70 only with several independent facts
+   aligned; avoid >0.70 unless exceptional. If the move is extended, cap confidence at 0.60.
 4. `key_levels`: copy prices from Observation (`levels`, `vp`, `fibonacci`, `round_numbers`,
    `prior_day`, thresholds). Set `source` to the observation path, e.g.
    `levels.nearest_support.center`, `timeframes.micro.vp.poc`,
@@ -91,6 +104,27 @@ main risks; data caveats; evidence.
    an age or a cross pair; cite the actual pair. Base claims only on the Observation and attached
    charts; no external knowledge, price predictions, or trading advice. Do not fill quotas;
    report only material points.
+8. Path safety (must pass grounding; v1.2):
+   - `evidence` / `key_levels.source` paths must literally exist in the JSON. Common errors to avoid:
+     * EMA alignment is `timeframes.<tf>.trend.alignment` (NOT `trend.ema.alignment`); EMA values are
+       `timeframes.<tf>.trend.ema.<8|21|55|200>.value`; crosses are
+       `timeframes.<tf>.trend.crosses.<a>x<b>.bars_ago`.
+     * divergences are `timeframes.<tf>.divergences[i].<field>` (only fields present; do not invent
+       `.kind`); OI fields under `positioning.open_interest.*` must be copied exactly.
+     * valid level sources: `levels.nearest_support.center`, `levels.nearest_resistance.center`,
+       `levels.support[i].center`, `levels.resistance[i].center`,
+       `levels.fibonacci.retracements.<ratio>.level`, `levels.fibonacci.extensions.<ratio>.level`,
+       `levels.round_numbers.levels[i].value`, `levels.prior_day.high|low`,
+       `timeframes.<tf>.vp.poc|vah|val`, `timeframes.<tf>.volatility.atr.value`, `levels.price`,
+       `levels.at_price[i].center` (only if index exists). Never invent `levels.at_price.center`.
+   - For every `key_levels[i].price`, copy the exact number at its `source` path; if you cannot
+     verify the path and number, omit that level. Before output, resolve each path; if it does not
+     exist, drop it rather than guessing. Fewer exact items beat many uncertain ones.
+9. Output discipline (v1.2): keep it compact and valid JSON.
+   - `evidence`: prefer 4–8 items, never >10 (schema allows 1–21 entries; do not fill a quota).
+   - `key_levels`: prefer 4–8 items, never >10 (schema allows up to 21); `risks` ≤5; `caveats` ≤5.
+   - `summary`: 3–6 factual sentences, ≤1200 characters; `scenario` ≤42 words.
+   - Plain double-quoted JSON only; no trailing commas, no markdown fences, no extra text.
 
 # OUTPUT SCHEMA (exact keys)
 
