@@ -1,0 +1,47 @@
+# TODO — BinaryStar（2026-12-19）
+
+> 当前阶段：Step1–4 research/decision-data plane 已冻结；**live / order management / dashboard / evolution 尚未接入**。
+> 最近 review：[`docs/notes/step1-4-review-2026-12-19.md`](docs/notes/step1-4-review-2026-12-19.md)。
+
+## P0 — 接执行链（下一步）
+
+- [ ] **Order management / live loop 消费 `portfolio_decision.selected`**
+  - one symbol one order / one position；busy/owner 状态在 execution 层，不在 Step4。
+  - 持仓期间忽略新的 selected（Step4 不产 busy 状态）；只有 owner 退出。
+  - 多策略真实数据：等第二个 XAUT release（或用研究 release）后用 `portfolio_decision`/`portfolio_outcome_audit` 跑一遍。
+- [ ] **Actual execution outcome audit**
+  - `portfolio_outcome_audit` 当前是 `basis=selected_decision` / `counterfactual=true`；不要直接给 evolution 当实际成交。
+  - 接 order management 后加 `basis=executed_order` + `execution_ref/order_id/owner/fill`；或新 `execution_outcome_audit`。
+- [ ] **Forward/paper validation**
+  - BTC / XAUT v1 都只是 research candidate；n 小、XAUT short-only 且只有 9 个月下行样本；先 paper/forward，不直接实盘。
+
+## P1 — 产品化
+
+- [ ] **Dashboard**（先等执行链接好）：只读绑定/priority/owner/selected/suppressed；选 symbol + start/stop；**不做 live 拖拽 priority**；priority 改配置 + 重启 run。
+- [ ] **Evolution**：用 resolved **actual** outcome audit 训练/评估；selected counterfactual 只能作对照；不要混。
+- [ ] **Step4 single-stage / multi-stage 统一 orchestrator**：目前 Step1–4 是独立 stage/CLI；旧 `stages/run.py` 仍旧 flow；需要明确新 Step1→4 orchestration（history→observation→optional read→decision→outcome audit）。
+- [ ] **Step3 决策**：当前 `read_mode:none`、canonical 无 reads、read 归档在 180d；若要用 Step3，需新 reads（预算/授权）+ `read_mode:required` 的 release + A/B；旧 180d reads 不能配 360/720d 数据。
+
+## P2 — 策略/研究
+
+- [ ] **XAUT long / both 策略**：等更多上涨样本或 forward 数据；不要在同一 9 个月下行样本里过拟合；找到后作为独立 release/优先级，用 multi-strategy 研究。
+- [ ] **BTC / XAUT 第二 release 与 priority 组合回测**：有第二 release 后用 `step4_portfolio_research.py` 排 priority（dev 选、val 验）。
+- [ ] **Trailing overlay**：已研究、不采用；partial TP + trail remaining 是未来可选方向（partial 之前 defer）。
+- [ ] **Forward data / longer XAUT history**：XAUT 2026-03-26 才上市；更长 OI/LS 只能 archive；taker/top LS 仅近 30d。
+
+## P2 — 技术债 / 清理
+
+- [ ] **Legacy code**：旧 `stages/decision.py`、`simulate.py`、`audit.py`、`src/strategies`、`src/execution`、旧 `run.py` 仍被旧 dashboard/live 使用；等 Step4 接 order management/live 后再退役；不要现在删。
+- [ ] **Legacy scripts**：`scripts/` 中大量旧实验脚本；按 tests/新 flow 引用情况保留或归档；不要批量删。
+- [ ] **`.git` 历史压缩（可选）**：已 untrack 64k 数据文件（tracked 66,203→699），但历史 commit 仍含大文件；如需干净 clone，用 `git filter-repo` 清除历史大文件并更新 tags。
+- [ ] `scripts/archive_raw.py` / 前向采集计划（如果恢复 forward）。
+- [ ] 旧文档（`docs/archive/legacy-2026-12/`）只读；不要恢复旧架构到主线。
+
+## 已完成（本轮 snapshot）
+
+- [x] Step1/2 freeze；canonical `data/` = BTC 720d + XAUT all；research roots 删除；Step3 reads 归档。
+- [x] BTC v1 `ema_adx_band_btc_v1`（tag `step4-btc-v1`）；XAUT v1 `ema_macro_trend_xaut_v1`（tag `step4-xaut-v1`）。
+- [x] multi-strategy binding + explicit priority + one-symbol-one-order research simulator（phase1）。
+- [x] Step4 无状态多策略输出：`portfolio_decision` candidates/selected/suppressed（phase2）。
+- [x] Step4 outcome audit：`portfolio_outcome_audit`（selected basis / counterfactual；独立 stage）。
+- [x] trailing 研究（不采用）；audit tooling；data cleanup；docs archive；435 tests。

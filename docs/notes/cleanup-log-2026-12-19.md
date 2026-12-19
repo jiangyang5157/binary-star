@@ -53,3 +53,10 @@
 - 删除旧图片后 owner 提醒保留“最新 structure 样式”；已用**新根 `data/`** 重新生成 2 张当前 structure 样例并保留：`samples/step2/BTCUSDT_1h_20261130T153000Z_structure.png`（160KB）+ `samples/step2/BTCUSDT_15m_20261130T153000Z_structure.png`（162KB）；ts=1796052600000；由 `scripts/snapshot.py --png --preset structure` 只读生成（不是旧样例；tests 不依赖）。
 - 它们就是 Step3 runtime 会送给 LLM 的 macro 1h + micro 15m 两张图样式参考；runtime 仍临时生成、不落盘。
 - `samples/README.md` 更新；旧 4 个 preset/旧 XAUT/旧 read 仍不恢复。
+
+## Cleanup 2.0 — Step4 review & tidy（2026-12-19）
+
+- 数据：删除 tracked `data_360/`、`data_720/`、`data_xaut_1h4h/`、`backtest_1h_4h/` 与旧 `research/step4/data_180/`；canonical `data/` 保留（3.0G，gitignored）；Step3 119 reads 归档 `research/step4/archive/step3_reads_180d/`（10M）；tracked files 66,203→699；`.git` 历史仍含旧大文件（可选 filter-repo）。
+- 文档：旧 README / 旧顶层 docs / 旧 docs/notes 52 项 / labs → `docs/archive/legacy-2026-12/`；当前入口重写 `README.md`；新增 `docs/notes/step1-4-review-2026-12-19.md`、`TODO.md`；research 归档保留。
+- 代码：本轮不删 legacy（旧 dashboard/live 仍依赖）；见 TODO。
+- 验证：435 tests passed；config 0/0；0 LLM。
