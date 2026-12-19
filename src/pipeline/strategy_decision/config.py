@@ -47,63 +47,125 @@ def _merge(a: dict, b: dict) -> dict:
     return out
 
 
-def load_decision_config(symbol: Optional[str] = None, path: Optional[str] = None) -> dict:
-    """加载并解析为 flat config。
+def _resolve_binding(symbol: str, raw: dict, binding: dict) -> dict:
+    """symbol binding（单个 strategy entry）→ resolved flat config。"""
+    sym = str(symbol).upper()
+    release = str(binding.get("release") or "")
+    if not release:
+        raise ValueError(f"{sym}: binding 缺少 release")
+    rpath = _root() / STRATEGIES_DIR / f"{release}.yaml"
+    rcfg = _read_yaml(rpath)
+    if int(rcfg.get("schema") or 0) != 1:
+        raise ValueError(f"release config schema 必须为 1: {rpath}")
+    sid = str(binding.get("strategy") or rcfg.get("strategy") or "")
+    if sid and rcfg.get("strategy") and sid != rcfg.get("strategy"):
+        raise ValueError(f"{sym}: binding strategy={sid} 与 release strategy={rcfg.get('strategy')} 不一致")
+    flat = copy.deepcopy(raw.get("defaults") or {})
+    flat = _merge(flat, {"risk": rcfg.get("risk") or {}, "read": rcfg.get("read") or {}})
+    flat["schema"] = 1
+    flat["strategy"] = sid or rcfg.get("strategy")
+    # exit overlay: defaults (none) < release default < symbol binding override; BTC v1 has no override
+    _ov = copy.deepcopy(flat.get("exit_overlay") or {})
+    if rcfg.get("exit_overlay"):
+        _ov = _merge(_ov, rcfg.get("exit_overlay") or {})
+    if binding.get("exit_overlay"):
+        _ov = _merge(_ov, binding.get("exit_overlay") or {})
+    flat["exit_overlay"] = _ov or {"mode": "none"}
+    flat["read_mode"] = str(binding.get("read_mode") or flat.get("read_mode") or "none")
+    flat["read_support"] = list(rcfg.get("read_support") or ["none", "required"])
+    flat["release"] = str(rcfg.get("release") or release)
+    flat["symbol"] = sym
+    flat["binding"] = copy.deepcopy(binding)
+    params = copy.deepcopy(rcfg.get("params") or {})
+    if flat["strategy"] == "ema_adx_band":
+        flat["ema_adx_band"] = params
+    elif flat["strategy"] == "ema_trend":
+        flat["ema_trend"] = params
+    elif flat["strategy"] == "vp_regime":
+        flat["branches"] = params
+    elif flat["strategy"] == "squeeze_breakout":
+        flat["squeeze_breakout"] = params
+    else:
+        raise ValueError(f"{sym}: unsupported strategy in binding: {flat['strategy']}")
+    return validate_decision_config(flat)
 
-    - path 指向 binding 配置（含 `symbols`）时，必须给 symbol；返回该 symbol 的 resolved flat config。
-    - path 指向 flat config（无 `symbols`）时直接返回（symbol 可忽略；用于 research base）。
+
+def _symbol_entries(symbol: str, raw: dict) -> tuple:
+    """返回 (binding_entries, portfolio) —— 兼容 single binding 与 `strategies: [...]` 列表。"""
+    sym = str(symbol).upper()
+    symbols = raw.get("symbols") or {}
+    binding = symbols.get(sym)
+    if not isinstance(binding, dict):
+        raise ValueError(f"no strategy binding for symbol {sym!r}; 未绑定 symbol 不会交易（fail-closed）")
+    portfolio = copy.deepcopy(binding.get("portfolio") or raw.get("portfolio") or {"max_positions": 1, "selection": "priority"})
+    if int(portfolio.get("max_positions", 1) or 1) != 1:
+        raise ValueError("portfolio.max_positions 目前只支持 1（one symbol one order）")
+    if str(portfolio.get("selection") or "priority") != "priority":
+        raise ValueError("portfolio.selection 目前只支持 priority")
+    entries = binding.get("strategies")
+    if entries is None:
+        entries = [{"strategy": binding.get("strategy"), "release": binding.get("release"),
+                    "read_mode": binding.get("read_mode"), "exit_overlay": binding.get("exit_overlay"),
+                    "priority": binding.get("priority", 0)}]
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(f"{sym}: strategies 必须是非空列表")
+    out = []
+    seen_priority = set()
+    for i, e in enumerate(entries):
+        if not isinstance(e, dict):
+            raise ValueError(f"{sym}: strategies[{i}] 必须是 mapping")
+        pr = e.get("priority", i + 1)
+        try:
+            pr = int(pr)
+        except Exception:
+            raise ValueError(f"{sym}: strategies[{i}].priority 必须是整数")
+        if pr in seen_priority:
+            raise ValueError(f"{sym}: priority 重复 {pr}（需要唯一、显式；越小越优先）")
+        seen_priority.add(pr)
+        out.append((pr, i, e))
+    out.sort(key=lambda x: (x[0], x[1]))
+    return out, portfolio
+
+
+def load_decision_portfolio(symbol: str, path: Optional[str] = None) -> dict:
+    """加载 symbol 的完整 portfolio binding：返回 strategies（按 priority）+ portfolio 规则。
+
+    - 支持 `symbols.<SYM>.strategies: [{strategy, release, priority, read_mode, exit_overlay}]`
+    - 兼容 legacy single binding（`strategy/release`）→ 视为单条目 priority=0。
+    - 不改变 flat config 校验；`portfolio.max_positions` 目前仅 1、`selection` 仅 priority。
     """
     p = Path(path) if path else _root() / CONFIG_PATH
     if not p.is_absolute():
         p = _root() / p
     raw = _read_yaml(p)
-    if "symbols" in raw:
-        if not symbol:
-            raise ValueError("strategy_decision 主配置是 symbol binding，必须提供 symbol")
-        sym = str(symbol).upper()
-        symbols = raw.get("symbols") or {}
-        binding = symbols.get(sym)
-        if not isinstance(binding, dict):
-            raise ValueError(f"no strategy binding for symbol {sym!r}; 未绑定 symbol 不会交易（fail-closed）")
-        release = str(binding.get("release") or "")
-        if not release:
-            raise ValueError(f"{sym}: binding 缺少 release")
-        rpath = _root() / STRATEGIES_DIR / f"{release}.yaml"
-        rcfg = _read_yaml(rpath)
-        if int(rcfg.get("schema") or 0) != 1:
-            raise ValueError(f"release config schema 必须为 1: {rpath}")
-        sid = str(binding.get("strategy") or rcfg.get("strategy") or "")
-        if sid and rcfg.get("strategy") and sid != rcfg.get("strategy"):
-            raise ValueError(f"{sym}: binding strategy={sid} 与 release strategy={rcfg.get('strategy')} 不一致")
-        flat = copy.deepcopy(raw.get("defaults") or {})
-        flat = _merge(flat, {"risk": rcfg.get("risk") or {}, "read": rcfg.get("read") or {}})
-        flat["schema"] = 1
-        flat["strategy"] = sid or rcfg.get("strategy")
-        # exit overlay: defaults (none) < release default < symbol binding override; BTC v1 has no override
-        _ov = copy.deepcopy(flat.get("exit_overlay") or {})
-        if rcfg.get("exit_overlay"):
-            _ov = _merge(_ov, rcfg.get("exit_overlay") or {})
-        if binding.get("exit_overlay"):
-            _ov = _merge(_ov, binding.get("exit_overlay") or {})
-        flat["exit_overlay"] = _ov or {"mode": "none"}
-        flat["read_mode"] = str(binding.get("read_mode") or flat.get("read_mode") or "none")
-        flat["read_support"] = list(rcfg.get("read_support") or ["none", "required"])
-        flat["release"] = str(rcfg.get("release") or release)
-        flat["symbol"] = sym
-        flat["binding"] = copy.deepcopy(binding)
-        params = copy.deepcopy(rcfg.get("params") or {})
-        if flat["strategy"] == "ema_adx_band":
-            flat["ema_adx_band"] = params
-        elif flat["strategy"] == "ema_trend":
-            flat["ema_trend"] = params
-        elif flat["strategy"] == "vp_regime":
-            flat["branches"] = params
-        elif flat["strategy"] == "squeeze_breakout":
-            flat["squeeze_breakout"] = params
-        else:
-            raise ValueError(f"{sym}: unsupported strategy in binding: {flat['strategy']}")
-        return validate_decision_config(flat)
-    return validate_decision_config(raw)
+    if "symbols" not in raw:
+        flat = validate_decision_config(raw)
+        return {"symbol": str(symbol).upper(), "strategies": [flat], "portfolio": {"max_positions": 1, "selection": "priority"}}
+    entries, portfolio = _symbol_entries(symbol, raw)
+    strategies = []
+    for pr, _i, e in entries:
+        flat = _resolve_binding(symbol, raw, e)
+        flat["priority"] = pr
+        flat["portfolio"] = copy.deepcopy(portfolio)
+        strategies.append(flat)
+    return {"symbol": str(symbol).upper(), "strategies": strategies, "portfolio": portfolio}
+
+
+def load_decision_configs(symbol: Optional[str] = None, path: Optional[str] = None) -> list:
+    """按 priority 排序的 resolved flat configs（多策略）。flat research config 返回单元素。"""
+    p = Path(path) if path else _root() / CONFIG_PATH
+    if not p.is_absolute():
+        p = _root() / p
+    raw = _read_yaml(p)
+    if "symbols" not in raw:
+        return [validate_decision_config(raw)]
+    return load_decision_portfolio(str(symbol or ""), path=str(p))["strategies"]
+
+
+def load_decision_config(symbol: Optional[str] = None, path: Optional[str] = None) -> dict:
+    """兼容 API：返回该 symbol 的最高优先级 flat config（单策略路径）；多策略用 load_decision_portfolio。"""
+    configs = load_decision_configs(symbol=symbol, path=path)
+    return configs[0]
 
 
 def validate_decision_config(cfg: Optional[dict]) -> dict:

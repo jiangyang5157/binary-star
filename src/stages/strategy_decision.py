@@ -13,7 +13,7 @@ from typing import List, Optional
 from src.pipeline.data import load_system_config
 from src.pipeline.observation.config import load_observation_config
 from src.pipeline.strategy_decision.builder import build_decision_artifact
-from src.pipeline.strategy_decision.config import load_decision_config, validate_decision_config
+from src.pipeline.strategy_decision.config import load_decision_config, load_decision_configs, validate_decision_config
 from src.stages import common
 from src.stages import observation as obs_stage
 from src.stages import observation_read as read_stage
@@ -27,6 +27,20 @@ def _obs_for(symbol: str, ts: int, cfg: dict, obs_cfg: dict) -> Optional[dict]:
     if rec is not None:
         return rec
     return obs_stage.build_observation_artifact(symbol, int(ts), cfg, obs_cfg, write=False)
+
+
+
+
+def _single_dec_cfg(symbol: str, dec_cfg: Optional[dict] = None) -> dict:
+    """阶段 1：主 stage 仍只支持单策略；多策略 binding 必须走 portfolio simulator，避免静默忽略低优先级。"""
+    if dec_cfg is not None:
+        return validate_decision_config(dec_cfg)
+    cfgs = load_decision_configs(symbol=symbol)
+    if len(cfgs) != 1:
+        raise ValueError(
+            f"{symbol}: multi-strategy binding ({len(cfgs)} strategies) is not wired into strategy_decision stage yet; "
+            "phase 1 portfolio simulator only (scripts/step4_portfolio_research.py). Do not silently run only top priority.")
+    return validate_decision_config(cfgs[0])
 
 
 def _read_for(symbol: str, ts: int, cfg: dict, dec_cfg: dict, read_mode: str) -> Optional[dict]:
@@ -43,7 +57,7 @@ def build_decision(symbol: str, ts: int, cfg: Optional[dict] = None, dec_cfg: Op
                    force: bool = False) -> Optional[dict]:
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
-    dec_cfg = validate_decision_config(dec_cfg or load_decision_config(symbol=symbol))
+    dec_cfg = _single_dec_cfg(symbol, dec_cfg)
     mode = str(read_mode or dec_cfg.get("read_mode") or "none")
     if dec_cfg.get("read_support") is not None and mode not in dec_cfg["read_support"]:
         raise ValueError(f"{symbol}: read_mode={mode} 不被 release read_support={dec_cfg['read_support']} 支持")
@@ -73,7 +87,7 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, dec_cfg: Op
         log: bool = True, run_id: Optional[str] = None) -> dict:
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
-    dec_cfg = validate_decision_config(dec_cfg or load_decision_config(symbol=symbol))
+    dec_cfg = _single_dec_cfg(symbol, dec_cfg)
     mode = str(read_mode or dec_cfg.get("read_mode") or "none")
     if dec_cfg.get("read_support") is not None and mode not in dec_cfg["read_support"]:
         raise ValueError(f"{symbol}: read_mode={mode} 不被 release read_support={dec_cfg['read_support']} 支持")

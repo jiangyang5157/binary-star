@@ -1,9 +1,10 @@
-# Step 4 — 主 workflow：symbol binding（策略/发布版本/是否消费 Step3）
-# 历史研究配置在 research/step4/；这里只保留最终 BTC 候选。XAUT 未绑定 → fail-closed，等独立策略。
+# Step 4 — 主 workflow：symbol → strategy portfolio binding
+# one symbol one order；多策略时按显式 priority（越小越优先）仲裁；当前 max_positions=1、selection=priority。
+# priority 固定写在 symbol 配置；dashboard 只选择 symbol / start loop（未来）；运行中不热改 priority。
 schema: 2
 
 defaults:
-  # trailing/exit overlay 的全局默认 = none；BTC 不 override，未来 XAUT/别的 symbol 可在各自 binding 里写
+  # trailing/exit overlay 的全局默认 = none；BTC/XAUT 不 override，未来按 symbol 再议
   exit_overlay:
     mode: none
   read:
@@ -17,12 +18,22 @@ defaults:
 
 symbols:
   BTCUSDT:
-    strategy: ema_adx_band
-    release: ema_adx_band_btc_v1
-    read_mode: none        # v1 = 0 LLM；不读 Step3（Step3 保留为可选层）
+    portfolio:
+      max_positions: 1
+      selection: priority
+    strategies:
+      - strategy: ema_adx_band
+        release: ema_adx_band_btc_v1
+        priority: 10
+        read_mode: none        # v1 = 0 LLM；不读 Step3（Step3 保留为可选层）
 
   XAUTUSDT:
-    strategy: ema_trend
-    release: ema_macro_trend_xaut_v1
-    read_mode: none        # XAUT v1 = 0 LLM；不读 Step3
+    portfolio:
+      max_positions: 1
+      selection: priority
+    strategies:
+      - strategy: ema_trend
+        release: ema_macro_trend_xaut_v1
+        priority: 10
+        read_mode: none        # XAUT v1 = 0 LLM；不读 Step3
     # exit_overlay 不 override → 默认 none

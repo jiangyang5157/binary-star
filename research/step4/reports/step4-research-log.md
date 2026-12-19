@@ -213,3 +213,11 @@
 - **最终 candidate `ema_macro_trend_xaut_v1`**：macro 1h cross age1 short-only + macro ADX≤28 + exclude extreme vol/squeeze；ATR2.0/TP2R；full **+13.917R n55** / dev +9.801 n42 / val +4.116 n13；PF1.41；worst −1.94；maxDD −6.86；audit 全 ✅（`xaut-audit-final-*`）。
 - 邻域：max_adx30 +11.195 / 32 +12.530；exvol_exp +11.483；age2 +9.303；无 filter +2.968 → dev/val 均正。
 - 风险：short-only + 9mo 下行；n小；月度混合；filters 有 post-hoc；fee 19.5R；不 live。已绑定 XAUTUSDT → `ema_trend` / `ema_macro_trend_xaut_v1` / read_mode none；报告 `step4-xaut-strategy-report.md`、`docs/notes/step4-xaut-v1.md`。
+
+
+## Multi-strategy portfolio phase 1（2026-12-19；0 LLM）
+
+- config: `symbols.<SYM>.strategies: [{strategy, release, priority, read_mode, exit_overlay}]` + `portfolio:{max_positions:1, selection:priority}`；legacy single binding 兼容；主线改为 list 形式（每 symbol 仍 1 release）。
+- `src/pipeline/strategy_decision/portfolio.py`：one-symbol-one-order priority arbitration simulator；flat 按 priority；suppressed_busy while position（含 exit bar）；owner-only exit；fixed SL/TP；gap handling；selected/suppressed/owner records。
+- `scripts/step4_portfolio_research.py`；`tests/unit/test_portfolio_priority.py` 4 tests；single portfolio reproduces BTC +19.629R / XAUT +13.917R；426 tests passed；config 0/0。
+- `strategy_decision` stage 对 multi binding 明确报错（不静默只跑 top）；dashboard/live 尚未接（phase2）。
