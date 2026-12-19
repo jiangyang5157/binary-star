@@ -48,7 +48,7 @@
 
 - **A 已确认**：live loop 自己按 decision interval 跑 Step4 决策链（history→observation→strategy_decision/portfolio_decision→selected），由 `ExecutionRunner` 执行；旧 vp/decide_action 不再用；0 LLM。
 - **不设 cap**：risk base = **realtime Binance account equity**（按周期刷新；获取失败 → 不开新仓 + error）；`risk_usdt = equity × risk_pct`；risk_pct 取 decision 或 execution override。
-- **daily-loss halt 语义**：停止新开仓（已有仓位继续 SL/TP/OCO 管理，不自动平仓；手动/次日恢复）；`day_start_equity` vs 当前 equity（建议含未实现，limit 可配；暂定 1%）；`risk/daily_loss_halt` + `live/halted` 日志；尚未实现。
+- **daily-loss halt 已撤回默认（2026-12-19 用户澄清）**：旧 order management 没有 daily halt；用户记得的是 **open/pending 状态机**：open 持仓不新开/不反转，旧仓 SL/TP 管；pending 未成交会被最新 ENTER 替换。新 `ExecutionRunner` 已对齐；daily halt 不再默认/当前计划；只有用户另行要求时才作为独立可选项。
 - **log**：先完成 logging v1（已落盘），live A 按 logging-design §5 事件契约补 live/risk 日志；用户确认 log system ready 后再启动 live。
 
 - **真实 live 测试由用户 run/确认**：不发真实订单给 agent 自动执行；用户看 dashboard、下单、等待订单。

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.execution.brokers import Position
+from src.execution.brokers import BrokerEvent, Position
 from src.execution.decision_sources import (DecisionView, PortfolioDecisionSource,
                                              StrategyDecisionSource)
 from src.execution.execution_runner import ExecutionRunner
@@ -218,3 +218,87 @@ def test_paper_reset_refuses_non_paper_and_clears_paper(tmp_path, monkeypatch):
     led.append({"type": "submitted", "execution_ref": "ex2", "symbol": ROOT, "ts": 2, "mode": "live"})
     with pytest.raises(ValueError):
         reset_paper_state(ROOT, cfg)
+
+
+class ManualBroker:
+    """Broker test double: pending entries wait until explicitly filled (to test replacement)."""
+    def __init__(self):
+        self.pending = None
+        self.position = None
+        self.events = []
+        self._seq = 0
+
+    def on_bar(self, bar):
+        pass
+
+    def drain_events(self):
+        out, self.events = self.events, []
+        return out
+
+    def get_position(self, symbol):
+        return self.position
+
+    def get_avg_entry_price(self, symbol, qty):
+        return self.position.entry_price if self.position else 0.0
+
+    def place_market_order(self, symbol, side, qty, *, stop_loss=None, take_profit=None):
+        if self.pending is not None or self.position is not None:
+            return None
+        self._seq += 1
+        oid = f"m-{self._seq}"
+        self.pending = {"side": side, "qty": qty, "stop_loss": stop_loss,
+                        "take_profit": take_profit, "order_id": oid}
+        return oid
+
+    def fill(self, ts, price=100.0):
+        p, self.pending = self.pending, None
+        assert p is not None
+        self.position = Position("XAUTUSDT", "LONG" if p["side"] == "BUY" else "SHORT",
+                                 p["qty"], price, p.get("stop_loss"), p.get("take_profit"))
+        self.events.append(BrokerEvent("fill", "XAUTUSDT", ts, price, p["qty"], order_id=p["order_id"]))
+
+    def exit(self, ts, price=110.0, reason="tp", fee=0.1):
+        pos, self.position = self.position, None
+        assert pos is not None
+        self.events.append(BrokerEvent("exit", "XAUTUSDT", ts, price, pos.qty, reason=reason,
+                                       fee=fee, bars_held=1))
+
+    def place_oco_order(self, symbol, side, qty, price, stop_price, stop_limit_price):
+        return True
+
+    def cancel_all_symbol_orders(self, symbol):
+        self.pending = None
+        return True
+
+    def execute_market_close(self, symbol):
+        self.exit(0, price=100.0, reason="manual", fee=0.0)
+        return True
+
+
+def test_pending_entry_replaced_by_newer_enter_open_not_replaced(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, monkeypatch)
+    src = SeqSource([_view(TS, "p1")])
+    br = ManualBroker()
+    r = _runner(cfg, tmp_path, source=src, broker=br)
+    b0 = {"open_time": TS, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0}
+    b1 = {"open_time": TS + 900_000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0}
+    r.on_bar(b0)                                   # p1 submitted (pending, not entered)
+    assert r.status()["pending"] and r.ledger.open_state()["execution_ref"].startswith("ex_")
+    old_ref = r.ledger.open_state()["execution_ref"]
+    src.current = _view(TS + 900_000, "p2")        # newer ENTER while pending
+    r.on_bar(b1)
+    ev = r.ledger.events()
+    assert any(e["type"] == "cancelled" and e["execution_ref"] == old_ref for e in ev)
+    subs = [e for e in ev if e["type"] == "submitted"]
+    assert [e["decision_ref"] for e in subs] == ["p1", "p2"]
+    new_ref = r.ledger.open_state()["execution_ref"]
+    assert new_ref != old_ref
+    # fill p2, then a newer signal while OPEN must be ignored (no new order / no close)
+    br.fill(TS + 1_800_000, 100.0)
+    src.current = _view(TS + 2_700_000, "p3")
+    r.on_bar({"open_time": TS + 1_800_000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0})
+    r.on_bar({"open_time": TS + 2_700_000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0})
+    subs = [e for e in r.ledger.events() if e["type"] == "submitted"]
+    assert [e["decision_ref"] for e in subs] == ["p1", "p2"]       # p3 ignored while open
+    assert r.ledger.open_state()["execution_ref"] == new_ref
+    assert r.ledger.closed_trades() == []

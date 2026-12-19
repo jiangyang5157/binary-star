@@ -168,3 +168,18 @@ class ExecutionRunner:
 - `cap` 同时是 **notional cap**；`target_qty` 复用旧 Executor 公式；`qty < min_order_qty` → **size 0 / skip**，不向上凑整。
 - 旧 `loop_control.py` 实际是 `cap*risk_per_trade`，cap 缺省 100；旧 UI 文案写“未设置使用交易所权益”但后端没有 fetch equity → 旧实现与文案不一致。新 runner 按“cap 若设则 cap base，否则 equity base”实现。
 - 例：cap 100 + risk 0.1% = $0.10 → BTC/XAUT 最小数量都不够 → 0；cap 100 + risk 1% = $1，或 no cap + equity $1,000 × 0.1% = $1 → 可执行。
+
+
+## 6.2 Open vs Pending 语义（对齐旧 MarginOrderExecutor，2026-12-19）
+
+旧 `src/agent/order_executor.py::sync_with_opinion`（已退役，git history `95cb92f56^`）实际行为：
+
+- **FLAT**：若 active orders 存在 → `cancel_all_symbol_orders` → 用最新 opinion 下新 OTOCO entry；**pending entry 被最新 ENTER 替换**。
+- **position exists**：direction 相反 → `pivot blocked`（不平旧仓）；same direction → optimize protection（不新开仓）；旧仓由 Guardian/OCO/SL/TP 管理。
+- 旧 `ExecutionLoop`（`src/execution/loop.py`，后一代）反而在 pending/open 时**不调用 decide**（pending 只 timeout），没有 pending 替换；旧 MarginOrderExecutor 的 pending 替换行为在 loop 中缺失。
+
+新 `ExecutionRunner` 已按旧语义修正：
+- **open position**：owner 独占；任何新 ENTER（含反向）不新开、不平旧仓；旧仓只由 SL/TP/OCO/exit 管理。
+- **pending entry（未成交）**：新 ENTER（ts 更新）→ 先 `broker.cancel_all_symbol_orders`（失败则保持旧 pending，不重复下单）→ ledger `cancelled` → 新 `execution_ref`/新订单；`order_cancelled`/`pending_replaced` 日志；HOLD 不替换 pending（保留）；同一 decision 忽略。
+- 被替换的旧 pending 记 `cancelled`，不进 actual audit/closed trades；open_state 忽略 cancelled。
+- **无 daily-loss halt**：旧 order management 没有此概念；我此前提出的 daily halt 默认撤回，未来仅可作为独立可选 risk guard。

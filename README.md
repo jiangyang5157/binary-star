@@ -86,9 +86,12 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `docs/notes/` — 当前设计/冻结/研究文档；旧文档在 `docs/archive/legacy-2026-12/`
 - `docs/order-management/` — order management checklists / risk matrix（未来接入参考）
 - `scripts/` — 当前 Step4 研究/审计脚本 + 大量 legacy 脚本（见 TODO）
-- `tests/` — 451 tests
+- `tests/` — 452 tests
 
 ## Execution core v1（paper-first；2026-12-19）
+
+- **open/pending 语义（对齐旧 MarginOrderExecutor）**：open 持仓 = owner，不新开/不反转，只 SL/TP/OCO；pending 未成交 → 新 ENTER cancel 旧 pending + 新 execution_ref 下单；HOLD 保留 pending；旧 pending `cancelled` 不进 actual audit。**没有 daily-loss halt（旧 order management 无此概念；默认撤回）。**
+
 
 - 新 order management 核心（domain naming，不新增 `step4_*`）：`intents.py` / `decision_sources.py` / `brokers.py` / `exit_policies.py` / `paper_broker.py` / `ledger.py` / `reconciler.py` / `execution_runner.py`。
 - 复用现有 `BinanceMarginClient`/`Executor` sizing/`ExecutionGate` 思路；旧 `live_runner.py`/`exit_policy.py`/`guardian_adapter.py` 仍 legacy（新 `FixedSlTpPolicy` 不启用旧 BE/trail/partial）。
@@ -102,7 +105,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - 结构化日志：`data/logs/app.jsonl`；`run_id` / `flow_id` / `request_id` / `execution_ref` / `decision_ref` 贯穿 Step1–4 → execution → audit → dashboard。
 - 设计/事件目录：`docs/notes/logging-design.md`；查询：`python3 scripts/log_query.py --flow req_... --json` / `--run_id` / `--execution-ref`；dashboard `/logs`（Flow/Run 列）。
 - 已加：history 既有；observation item/skip；strategy_decision per-decision；outcome audit outcome/open/pending；execution reconcile/submitted/fill/protect/exit/skip；paper start/done；actual audit per actual；dashboard request/preflight/paper_replay/audit_run/client_error。
-- 当前 live A 尚未实现；其日志契约（live session/cycle、risk daily_loss_halt 等）已写入 logging-design §5。
+- 当前 live A 尚未实现；其日志契约（live session/cycle、realtime account equity、error 等）已写入 logging-design §5；**daily-loss halt 已撤回默认**（旧 order management 无此概念）。
 
 ## Actual paper execution（2026-12-19）
 

@@ -75,6 +75,11 @@ class ExecutionLedger:
                      "price": float(price), "qty": float(qty), "reason": str(reason),
                      "fee": float(fee), "gap_stop": bool(gap_stop), "bars_held": bars_held})
 
+    def record_cancelled(self, execution_ref: str, *, ts: int, reason: str) -> None:
+        """Pending entry was cancelled before fill (e.g. superseded by a newer ENTER)."""
+        self.append({"type": "cancelled", "execution_ref": execution_ref, "ts": int(ts),
+                     "reason": str(reason)})
+
     # ── queries ──────────────────────────────────────────────────
     def _grouped(self) -> Dict[str, List[dict]]:
         out: Dict[str, List[dict]] = {}
@@ -92,6 +97,8 @@ class ExecutionLedger:
                 s["filled"] = e
             elif t == "closed":
                 s["closed"] = e
+            elif t == "cancelled":
+                s["cancelled"] = e
         return s
 
     def states(self) -> List[dict]:
@@ -108,7 +115,7 @@ class ExecutionLedger:
 
     def open_state(self) -> Optional[dict]:
         for s in self.states():
-            if "submitted" in s and "closed" not in s:
+            if "submitted" in s and "closed" not in s and "cancelled" not in s:
                 return s
         return None
 

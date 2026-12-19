@@ -35,16 +35,17 @@
 | `strategy_decision` | start / done / **decision** / skipped / error | run_id、decision_ts、key、action、release、priority、side、reason_codes、candidates/suppressed、reused、read_mode；skipped reason=no_observation |
 | `portfolio_outcome_audit` | start / done / **outcome** / open / pending / bad_order / error | decision_ts、source_key、release/side、exit_reason、pnl_r、key、written |
 | `execution_outcome_audit` | start / done / **actual** / error | execution_ref、decision_ref、exit_reason、pnl_r、key、written；只从 ledger fills 生成 |
-| `execution` | **reconcile / order_submitted / fill / protect / exit / decision_skipped / order_skipped / error** | run_id/flow_id、symbol、execution_ref、decision_ref、decision_ts、release/priority/side、qty、entry/SL/TP、risk_base/source、risk_pct、risk_usdt、notional、order_id、exit_reason/price/fee/bars_held、skip reason |
+| `execution` | **reconcile / order_submitted / fill / protect / exit / order_cancelled / pending_replaced / decision_skipped / order_skipped / error** | run_id/flow_id、symbol、execution_ref、decision_ref、decision_ts、release/priority/side、qty、entry/SL/TP、risk_base/source、risk_pct、risk_usdt、notional、order_id、exit_reason/price/fee/bars_held、skip reason；pending 被新 ENTER 替换时 `order_cancelled`/`pending_replaced`（old/new execution_ref） |
 | `paper` | start / done | run_id/flow_id、fresh、cap/risk/equity、bars、submitted/closed、blocked、audit counts |
 | `dashboard` | request / preflight / paper_replay / audit_run / actual_audit_run / action_error / client_error | request_id/flow_id、method/path/status/elapsed_ms、action params/result、error、page/message/stack |
 | `server` | start | version/commit/data_root/port |
 | `job` | start / done | 旧后台 job 外壳（legacy 仍保留） |
-| `risk` | **planned** `daily_loss_halt` / `resume` / `account_equity` | live A 接入时新增；见下 |
-| `live` | **planned** session_start/stop、decision_cycle_start/done、halted、error | live loop A；复用 execution 事件 |
+| `risk` | **planned** `account_equity` / `equity_error`（实时账户权益；获取失败不开新仓） | live A 接入时新增；daily-loss halt 已撤回默认 |
+| `live` | **planned** session_start/stop、decision_cycle_start/done、error | live loop A；复用 execution 事件 |
 
 > **`order_skipped` reason**：`bad_intent` / `below_min_qty` / `size_zero` / `broker_rejected`。  
-> **`decision_skipped` reason**：`busy` / `blocked` / `hold` / `already_handled`。  
+> **`decision_skipped` reason**：`busy`（open owner 存在）/ `blocked` / `hold` / `pending_hold`（pending 仍保留）/ `already_handled`。  
+> **open vs pending（旧 order management 语义，已对齐）**：`open` 持仓 = owner，任何新 ENTER（含反向）都不开新单、不平旧仓，旧仓只由 SL/TP/OCO 管理；`pending` 未成交 = 新 ENTER 会 cancel 旧 pending → 新 execution_ref 下单；HOLD 不替换 pending；旧 pending 记录 `cancelled` 不进 actual audit。
 > `busy`/`blocked`/`stale` 只在 decision ref 变化时记一条，避免每 tick 刷屏；execution 的 `run_id+execution_ref` 足以还原 owner/仓位。
 
 ## 4. 现在能诊断什么（对应问题 → 先看哪条）
@@ -74,18 +75,14 @@ Live loop = 每个 decision interval 跑 Step4 决策链（history → observati
   - `execution` 的 reconcile/order_submitted/fill/protect/exit（带 execution_ref）
   - `live/cycle_done`（账号 equity、position、owner、next action）
 - 账号/风控：
-  - `risk/account_equity`（equity、available、source=binance、at；用于 risk base 计算；若 equity 获取失败 → error + halt 不开仓）
-  - `risk/daily_loss_halt`（day_start_equity、current_equity、loss_pct、realized_pnl、unrealized_pnl、limit_pct、reason）
-  - `risk/resume`（by=user、reason）
-  - `live/halted`（owner/positions 仍在管理；不新开）
+  - `risk/account_equity`（equity、available、source=binance、at；用于 risk base 计算；若 equity 获取失败 → error + 不开新仓）
+  - **没有 daily_loss_halt**（已撤回默认；旧 order management 无此概念）。若未来用户要求，再单独设计 risk guard + 日志。
 - 任何 broker/API 异常：`live/error`、`execution/error`、`dashboard/action_error`，带 request_id/run_id/execution_ref；**不记录 API key/secret**。
 
-**Daily loss halt 语义（建议；等 live 接入时按此实现）**：
-- 触发：`(day_start_equity − current_equity) / day_start_equity ≥ daily_loss_limit_pct`（equity 来自 realtime Binance account，含未实现；可按配置选择 realized-only）；
-- 行为：**停止新开仓**；已有仓位继续由 SL/TP/OCO 管理，不自动平仓；不自动恢复；用户手动 resume 或下一 UTC day 重新开始；
-- 记录 `risk/daily_loss_halt` + `live/halted`；若 equity 获取失败同样不开新仓并记录 error；
-- 这是 risk guard，不是策略 exit；不改变 actual audit 语义。
-- 默认 `daily_loss_limit_pct` 待定（建议 1% of day-start equity；最终由用户配置）。
+**Daily loss halt（已撤回默认；不是旧 order management 语义）**：
+- 旧 `MarginOrderExecutor` 没有“每日亏损 halt”；它有的是 **open/pending 状态机**（open 不新开/不反转；pending 被最新 ENTER 替换；旧仓只由 SL/TP/OCO 管）。
+- 我此前把 “daily loss halt” 作为额外 risk guard 提出，与旧语义无关；**不再作为默认/当前 live 计划**。若未来需要，只能作为可选开关单独设计，不能替代 open/pending 规则。
+- 日志契约暂不启用 `risk/daily_loss_halt`；若未来加入再补。
 
 ## 6. 当前 review 结论（日志缺口与已补）
 

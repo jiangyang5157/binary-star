@@ -102,9 +102,29 @@ class ExecutionRunner:
             n += 1
         return n
 
-    def _busy(self) -> bool:
-        return (self._pending is not None or self._open is not None
-                or self.broker.get_position(self.symbol) is not None)
+    def _has_open_position(self) -> bool:
+        return self._open is not None or self.broker.get_position(self.symbol) is not None
+
+    def _cancel_pending(self, reason: str, ts: int) -> bool:
+        p = self._pending
+        if p is None:
+            return True
+        try:
+            ok = bool(self.broker.cancel_all_symbol_orders(self.symbol))
+        except Exception as exc:  # noqa: BLE001
+            ok = False
+            self._log("error", level="error", reason="cancel_pending_exception",
+                      execution_ref=p["execution_ref"], error=str(exc)[:300])
+        if not ok:
+            self._log("order_cancel_failed", level="warn", execution_ref=p["execution_ref"],
+                      reason=reason, error="broker.cancel_all_symbol_orders returned false")
+            return False
+        self.ledger.record_cancelled(p["execution_ref"], ts=int(ts or 0), reason=reason)
+        self._log("order_cancelled", level="warn", execution_ref=p["execution_ref"],
+                  decision_ref=(p.get("view").decision_ref if p.get("view") else None),
+                  reason=reason, replacement="newer_selected")
+        self._pending = None
+        return True
 
     def _bar_ts(self, bar) -> Optional[int]:
         try:
@@ -117,15 +137,13 @@ class ExecutionRunner:
             self.symbol, as_of=self._bar_ts(bar))
         if view is None:
             return
-        busy = self._busy()
-        if busy:
-            # A selected decision that arrives while busy is intentionally ignored;
-            # never execute it later as a stale order.
+        bar_ts = self._bar_ts(bar) or 0
+        # 1) OPEN position: owner owns the symbol; no new order even on opposite signal.
+        if self._has_open_position():
             if self._last_skip_ref != view.decision_ref:
                 self._last_skip_ref = view.decision_ref
                 self._log("decision_skipped", reason="busy", decision_ref=view.decision_ref,
                           decision_ts=view.ts, open=(self._open or {}).get("execution_ref"),
-                          pending=(self._pending or {}).get("execution_ref"),
                           broker_has_position=self.broker.get_position(self.symbol) is not None)
             if self._watermark_ts is None or view.ts > self._watermark_ts:
                 self._watermark_ts = view.ts
@@ -138,6 +156,23 @@ class ExecutionRunner:
             if self._watermark_ts is None or view.ts > self._watermark_ts:
                 self._watermark_ts = view.ts
             return
+        # 2) PENDING entry (not entered yet): a newer ENTER replaces the pending order;
+        #    a HOLD leaves it alone (no new order); same decision is ignored.
+        if self._pending is not None:
+            if self._watermark_ts is not None and view.ts <= self._watermark_ts:
+                return
+            if view.intent is None:
+                self._watermark_ts = view.ts
+                self._last_skip_ref = view.decision_ref
+                self._log("decision_skipped", reason="pending_hold", decision_ref=view.decision_ref,
+                          decision_ts=view.ts, pending=(self._pending or {}).get("execution_ref"))
+                return
+            old = self._pending
+            if not self._cancel_pending("superseded_by_newer_enter", bar_ts):
+                return  # keep old pending; not safe to place another until cancel succeeds
+            self._log("pending_replaced", reason="newer_enter", old_execution_ref=old["execution_ref"],
+                      new_decision_ref=view.decision_ref, new_decision_ts=view.ts)
+            # fall through to submit the new ENTER
         if self._watermark_ts is not None and view.ts <= self._watermark_ts:
             return
         self._last_skip_ref = None
