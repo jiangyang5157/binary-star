@@ -2,14 +2,14 @@
 {% block body_class %}v2-page{% endblock %}
 {% block title %}Logs — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Logs</h2><span class="hint">event stream · data/logs/app.jsonl · read-only</span><span class="spacer"></span><label class="small muted"><input type="checkbox" id="lg-auto"> 自动刷新 10s</label><button class="btn sm" id="lg-refresh">刷新</button></div>
+<div class="section-head"><h2>Logs</h2><span class="hint">event stream · data/logs/app.jsonl · read-only</span><span class="spacer"></span><label class="small muted"><input type="checkbox" id="lg-auto"> Auto refresh 10s</label><button class="btn sm" id="lg-refresh">Refresh</button></div>
 <div id="v2-banner"></div>
 <div class="grid grid-4" id="lg-kpis"></div>
 <section class="card" style="margin-top:16px">
   <div class="filters lg-filters">
     <div class="field tight"><label class="lbl" for="lg-window">窗口</label><select class="input" id="lg-window"><option value="60">最近 1 小时</option><option value="360">最近 6 小时</option><option value="1440" selected>最近 24 小时</option><option value="10080">最近 7 天</option></select></div>
-    <div class="field tight"><label class="lbl" for="lg-level">Level</label><select class="input" id="lg-level"><option value="">全部</option><option value="info">info</option><option value="warn">warn</option><option value="error">error</option><option value="warn+">warn + error</option></select></div>
-    <div class="field tight"><label class="lbl" for="lg-symbol">Symbol</label><select class="input" id="lg-symbol"><option value="">全部</option></select></div>
+    <div class="field tight"><label class="lbl" for="lg-level">Level</label><select class="input" id="lg-level"><option value="">All</option><option value="info">info</option><option value="warn">warn</option><option value="error">error</option><option value="warn+">warn + error</option></select></div>
+    <div class="field tight"><label class="lbl" for="lg-symbol">Symbol</label><select class="input" id="lg-symbol"><option value="">All</option></select></div>
     <div class="field grow"><label class="lbl" for="lg-q">Search</label><input class="input" id="lg-q" placeholder="event / component / message / flow…"></div>
   </div>
   <div class="chips-row" id="lg-chips" style="margin-top:10px"></div>

@@ -32,13 +32,13 @@
     if (el) el.textContent = msg || "";
   }
 
-  /* 从最新 Step4 selected decision 带入 entry / tp / sl / direction / symbol（新 dashboard API） */
+  /* 从最新 selected decision 带入 entry / tp / sl / direction / symbol（新 dashboard API） */
   function prefillFromDecision() {
     var symNow = sym();
     var q = "?action=enter&limit=1" + (symNow ? "&symbol=" + encodeURIComponent(symNow) : "");
     getJSON("/api/step4/decisions" + q).then(function (d) {
       var row = (d.rows || [])[0];
-      if (!row || !row.selected) { note("没有 selected decision（ENTER）；先跑 Step4 决策或换 symbol"); return; }
+      if (!row || !row.selected) { note("没有 selected decision（ENTER）；先生成策略决策或换 symbol"); return; }
       var sel = row.selected; var o = sel.order_intent || {};
       var selSym = document.getElementById("q-symbol");
       if (selSym && selSym.value !== row.symbol) {
