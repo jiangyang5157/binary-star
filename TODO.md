@@ -2,6 +2,8 @@
 
 > 当前阶段：Step1–4 research/decision-data plane 已冻结；**live / order management / dashboard / evolution 尚未接入**。
 > 最近 review：[`docs/notes/step1-4-review-2026-12-19.md`](docs/notes/step1-4-review-2026-12-19.md)。
+> 10/10 roadmap：[`docs/notes/dashboard-10-roadmap.md`](docs/notes/dashboard-10-roadmap.md)。
+> **下一步**：Phase 0 execution contract（paper-first）→ Phase 1 paper execution + actual audit；不要先做 evolution。
 
 ## P0 — 接执行链（下一步）
 
