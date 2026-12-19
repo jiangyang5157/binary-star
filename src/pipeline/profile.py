@@ -129,14 +129,20 @@ def _build_profile(cfg: dict, pid: str) -> dict:
     micro = str(ptf.get("micro") or "15m")
     macro = str(ptf.get("macro") or "1h")
     micro_min, macro_min = validate_timeframe_pair(micro, macro, pid=pid)
+    dmb_raw = prof.get("decision_micro_bars")
     di = prof.get("decision_interval_minutes")
+    if di is None and dmb_raw is not None:
+        di = float(dmb_raw) * micro_min
     if di is None:
-        raise ValueError(f"profile {pid}: 缺少 decision_interval_minutes")
+        raise ValueError(f"profile {pid}: 缺少 decision_interval_minutes / decision_micro_bars")
     di = float(di)
     raw_step = di / micro_min
     step = int(round(raw_step))
     if step < 1 or abs(raw_step - step) > 1e-6:
         raise ValueError(f"profile {pid}: decision_interval_minutes={di} ÷ micro={micro_min} 不是整数 bars")
+    dmb = int(dmb_raw) if dmb_raw is not None else step
+    if dmb <= 0 or abs(dmb * micro_min - di) > 1e-6:
+        raise ValueError(f"profile {pid}: decision_micro_bars={dmb_raw} 与 decision_interval_minutes={di} 不一致（micro={micro_min}）")
     # ── 窗口：时长 → bars；校验 warmup ──
     wins = prof.get("windows") or {}
     mb = _derive_bars(wins.get("micro_hours"), micro_min, f"{pid}.windows.micro_hours")
@@ -197,7 +203,7 @@ def _build_profile(cfg: dict, pid: str) -> dict:
         "micro": micro, "macro": macro, "micro_minutes": micro_min, "macro_minutes": macro_min,
         "windows": {"micro_bars": mb, "macro_bars": mb_macro},
         "window_hours": {"micro": mb * micro_min / 60.0, "macro": mb_macro * macro_min / 60.0},
-        "decision_interval_minutes": di, "grid_step": step,
+        "decision_interval_minutes": di, "grid_step": step, "decision_micro_bars": dmb,
         "pending_timeout_minutes": pending,
         "derived_lookbacks": {"open_interest": oi_rows, "long_short_ratio": ls_rows, "funding_rate": fr_rows},
         "read_mode": read_mode, "strategy_overrides": so,

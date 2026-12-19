@@ -1,0 +1,25 @@
+id: 15m_1h_m15
+key_era: profile
+timeframes:
+  micro: 15m
+  macro: 1h
+decision_micro_bars: 1
+decision_interval_minutes: 15
+windows:
+  micro_hours: 60
+  macro_hours: 336
+execution:
+  pending_timeout_minutes: 120
+derived_lookbacks:
+  open_interest_hours: 2
+  long_short_ratio_hours: 1
+  funding_hours: 8
+strategy_overrides:
+  vp_range:
+    quality_lookback_minutes: 480
+read:
+  mode: llm
+
+# audit horizon for outcome audit: N macro bars (t1 still next micro open); not part of Step1/2 hash
+audit:
+  timeout_macro_bars: 48

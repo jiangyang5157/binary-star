@@ -28,3 +28,13 @@
 - `profile`/live loop：`decision_micro_bars`（默认 `decision_interval_minutes / micro`）；校验 `micro × N == decision_interval`；不要 hardcode 30m。
 - `data`/artifact 目录按 grid/profile 隔离（新 root 或 grid namespace）；manifest 绑定 profile/grid；`strategy_decision`/audit 的 key 可继续按 observation key；但列表/评估必须只读同一 grid。
 - live loop A 的 decision interval 从该 profile 读取；15m live 仅在 15m root/grid 验证通过后启用。
+
+
+## Pilot 结果（2026-12-19）
+
+- 30d pilot（2026-11-19→12-19）：`data_15m` / profile `15m_1h_m15`；30m baseline `data` 同窗口。
+- BTC：n 2→4，netR +0.774→+1.558，avgR +0.387→+0.389，PF 1.70→1.71，maxDD −1.11→−2.20；XAUT：n 13→25，netR +3.788→+7.033，avgR +0.291→+0.281，PF 1.45→1.45，maxDD −5.73→−10.18，fee/gross 43% 持平。
+- 15m ≈ 2× 交易/费用/回撤，per-trade edge 基本不变；样本太小（BTC 4 笔/XAUT 25 笔）**不能证明更好**。
+- 结论：**live 仍默认 30m**；15m full revalidation（BTC 720d/XAUT 9mo，root ~5–6GB，约 1–2h）未做；pilot gate 后再决定。报告：`research/step4/reports/step4-grid15m-v1-pilot.md`。
+- 路径：15m root `data_15m/`（gitignored；raw history symlink）；对比 `research/step4/grid15m/pilot_30d_comparison.{json,md}`；脚本 `scripts/step4_grid_compare.py`。
+- 不能混合 30m/15m artifacts；raw 可共享；live actual ledger/audit 独立。

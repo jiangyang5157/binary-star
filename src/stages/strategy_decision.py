@@ -19,6 +19,7 @@ from src.stages import common
 from src.stages import observation as obs_stage
 from src.stages import observation_read as read_stage
 from src.store import artifacts, keys
+from src.store.history import HistoryCache
 from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.utils.run_log import log_event
 
@@ -50,11 +51,12 @@ def _log_decision(symbol: str, ts: int, payload: dict, *, run_id: str, mode: str
     log_event("strategy_decision", "decision", **fields)
 
 
-def _obs_for(symbol: str, ts: int, cfg: dict, obs_cfg: dict) -> Optional[dict]:
-    rec = obs_stage.existing_observation(symbol, int(ts), cfg, obs_cfg)
+def _obs_for(symbol: str, ts: int, cfg: dict, obs_cfg: dict,
+             cache: Optional[HistoryCache] = None) -> Optional[dict]:
+    rec = obs_stage.existing_observation(symbol, int(ts), cfg, obs_cfg, cache=cache)
     if rec is not None:
         return rec
-    return obs_stage.build_observation_artifact(symbol, int(ts), cfg, obs_cfg, write=False)
+    return obs_stage.build_observation_artifact(symbol, int(ts), cfg, obs_cfg, write=False, cache=cache)
 
 
 
@@ -142,10 +144,11 @@ def _run_portfolio(symbol: str, ts_list: List[int], cfg: dict, portfolio: dict, 
         log_event("strategy_decision", "start", symbol=symbol, count=len(ts_list), read_mode=read_mode or "per-strategy",
                   mode="portfolio", strategies=rels, run_id=run_id)
     built = reused = skipped = failed = 0
+    obs_cache = HistoryCache(cfg)
     for ts in ts_list:
         ts = int(ts)
         try:
-            obs = _obs_for(symbol, ts, cfg, load_observation_config())
+            obs = _obs_for(symbol, ts, cfg, load_observation_config(), cache=obs_cache)
             if obs is None:
                 skipped += 1
                 if log:
@@ -207,10 +210,11 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, dec_cfg: Op
     if log:
         log_event("strategy_decision", "start", symbol=symbol, count=len(ts_list), read_mode=mode, run_id=run_id)
     built = reused = skipped = failed = 0
+    obs_cache = HistoryCache(cfg)
     for ts in ts_list:
         ts = int(ts)
         try:
-            obs = _obs_for(symbol, ts, cfg, load_observation_config())
+            obs = _obs_for(symbol, ts, cfg, load_observation_config(), cache=obs_cache)
             if obs is None:
                 skipped += 1
                 if log:

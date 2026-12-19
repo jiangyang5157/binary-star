@@ -31,7 +31,7 @@ def _legacy_env(monkeypatch):
 def test_legacy_hashes_and_behavior_unchanged():
     cfg = load_system_config()
     assert cfg["data"]["profile"] == "15m_1h"
-    assert P.list_profiles() == ["15m_1h", "15m_1h_v2", "1h_4h", "1h_4h_v2"]
+    assert P.list_profiles() == ["15m_1h", "15m_1h_m15", "15m_1h_v2", "1h_4h", "1h_4h_v2"]
     prof = P.active_profile(cfg)
     assert prof["legacy"] is True and prof["id"] == "15m_1h" and prof["key_profile"] == ""
     # 根目录不再保留 distill.yaml / timeframes / grid_step（单一来源 = profile 目录）
@@ -249,3 +249,14 @@ def test_history_cli_env_and_registry(monkeypatch):
         for k, v in saved.items():
             if v is None: os.environ.pop(k, None)
             else: os.environ[k] = v
+
+
+def test_decision_micro_bars_config_and_15m_grid():
+    """micro × N 可配置：30m baseline N=2；15m research grid N=1；1h_4h N=4。"""
+    a = P.active_profile(profile_id="15m_1h")
+    b = P.active_profile(profile_id="15m_1h_m15")
+    c = P.active_profile(profile_id="1h_4h")
+    assert (a["decision_micro_bars"], a["grid_step"], a["decision_interval_minutes"]) == (2, 2, 30.0)
+    assert (b["decision_micro_bars"], b["grid_step"], b["decision_interval_minutes"]) == (1, 1, 15.0)
+    assert (c["decision_micro_bars"], c["grid_step"], c["decision_interval_minutes"]) == (4, 4, 240.0)
+    assert b["id"] == "15m_1h_m15" and b["key_era"] == "profile"

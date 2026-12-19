@@ -86,7 +86,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `docs/notes/` — 当前设计/冻结/研究文档；旧文档在 `docs/archive/legacy-2026-12/`
 - `docs/order-management/` — order management checklists / risk matrix（未来接入参考）
 - `scripts/` — 当前 Step4 研究/审计脚本 + 大量 legacy 脚本（见 TODO）
-- `tests/` — 452 tests
+- `tests/` — 453 tests
 
 ## Execution core v1（paper-first；2026-12-19）
 
@@ -132,6 +132,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - [Dashboard v2 QA / self-score](docs/notes/dashboard-v2-qa-2026-12-19.md)
 - [9→10/10 roadmap](docs/notes/dashboard-10-roadmap.md)
 - [Decision grid / micro × N](docs/notes/decision-grid.md)
+- [15m grid pilot report](research/step4/reports/step4-grid15m-v1-pilot.md)
 - [Order management 复用地图](docs/notes/order-management-reuse-map.md)
 - [Order management architecture & naming](docs/notes/order-management-architecture.md)
 - [Logging design / event catalog](docs/notes/logging-design.md)

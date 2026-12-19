@@ -6,8 +6,9 @@
 
 | id | 状态 | 数据根 | 说明 |
 |---|---|---|---|
-| **`15m_1h`** | **当前主线 / canonical** | `data/` | micro 15m / macro 1h；BTC 720d + XAUT 全部可用；Step2 Observation 已构建；`config/strategy_decision.yaml` 的 BTC/XAUT releases 都跑此 profile |
+| **`15m_1h`** | **当前主线 / canonical** | `data/` | micro 15m / macro 1h；`decision_micro_bars: 2` → **30m grid**；BTC 720d + XAUT 全部可用；Step2 Observation 已构建；当前 live 默认；`config/strategy_decision.yaml` 的 BTC/XAUT releases 都跑此 profile |
 | `1h_4h` | 研究 profile（当前无 root） | —（需新建独立 root） | micro 1h / macro 4h；曾用于 XAUT 高周期研究（`data_xaut_1h4h/` 已删）；如果再用，`backfill_archive --timeframe 1h_4h --fresh ...` 建新 root，**不可与 `data/` 混用** |
+| **`15m_1h_m15`** | **15m pilot research grid** | **`data_15m/`**（独立；raw history symlink 到 canonical） | micro 15m × **1** = 15m；`decision_micro_bars: 1`；30d pilot only；**不可与 30m `data/` 混用**；见 `research/step4/reports/step4-grid15m-v1-pilot.md` |
 | `15m_1h_v2` | **legacy research shadow** | —（旧 `/tmp` shadow 已退役） | 仅旧 `feature`/`distill` v2 实验与旧测试；**不参与当前 Step1–4**；建议随旧 `distill`/`feature` 退役后归档/删除 |
 | `1h_4h_v2` | **legacy research shadow** | — | 同上 |
 
