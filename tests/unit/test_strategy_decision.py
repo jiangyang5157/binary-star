@@ -14,6 +14,7 @@ from src.pipeline.strategy_decision.vp_regime import _structure_trigger, evaluat
 from src.store import artifacts
 
 ROOT = Path(__file__).resolve().parents[2]
+BASE_CFG = "research/step4/base/strategy_decision.vp_regime.yaml"
 OBS = json.loads((ROOT / "samples/step2/BTCUSDT_20261130T153000Z.observation.json").read_text(encoding="utf-8"))
 
 
@@ -56,7 +57,7 @@ def _read_record(bias="bearish", confidence=0.62, alignment="bearish_aligned"):
 
 
 def test_branch_selection_and_trend_hold_on_real_sample(tmp_path):
-    cfg = load_decision_config(); cost = cost_model("BTCUSDT")
+    cfg = load_decision_config(path=BASE_CFG); cost = cost_model("BTCUSDT")
     r = evaluate_vp_regime(OBS, cfg, cfg["risk"], cost, 120)
     assert r["branch"] == "trend" and r["decision"]["action"] == "hold"
     assert "risk_gate" in r["decision"]["reason_codes"]
@@ -70,7 +71,7 @@ def test_branch_selection_and_trend_hold_on_real_sample(tmp_path):
 
 
 def test_trend_branch_enter_and_order_intent(tmp_path):
-    cfg = load_decision_config(); cost = cost_model("BTCUSDT")
+    cfg = load_decision_config(path=BASE_CFG); cost = cost_model("BTCUSDT")
     r = evaluate_vp_regime(_trend_enter_obs(), cfg, cfg["risk"], cost, 120)
     assert r["branch"] == "trend" and r["decision"]["action"] == "enter" and r["decision"]["side"] == "short"
     oi = r["decision"]["order_intent"]; checks = r["risk"]["checks"]
@@ -82,7 +83,7 @@ def test_trend_branch_enter_and_order_intent(tmp_path):
 
 
 def test_range_branch_enter(tmp_path):
-    cfg = load_decision_config(); cost = cost_model("BTCUSDT")
+    cfg = load_decision_config(path=BASE_CFG); cost = cost_model("BTCUSDT")
     r = evaluate_vp_regime(_range_enter_obs(), cfg, cfg["risk"], cost, 120)
     assert r["branch"] == "range" and r["decision"]["action"] == "enter" and r["decision"]["side"] == "long"
     oi = r["decision"]["order_intent"]
@@ -102,7 +103,7 @@ def test_range_branch_enter(tmp_path):
 
 
 def test_read_mode_required_filter_and_fail_closed(tmp_path):
-    cfg = load_decision_config(); cost = cost_model("BTCUSDT"); obs = _trend_enter_obs()
+    cfg = load_decision_config(path=BASE_CFG); cost = cost_model("BTCUSDT"); obs = _trend_enter_obs()
     rr = _read_record(bias="bearish", confidence=0.62, alignment="bearish_aligned")
     ok = sb.decide(obs, cfg, cost, 120, read_record=rr, read_mode="required")
     assert ok["decision"]["action"] == "enter" and ok["read_used"] is True
@@ -128,7 +129,7 @@ def test_read_mode_required_filter_and_fail_closed(tmp_path):
 
 
 def test_artifact_key_branch_and_reuse(tmp_path):
-    cfg = _cfg(tmp_path); dec = load_decision_config(); obs = _trend_enter_obs()
+    cfg = _cfg(tmp_path); dec = load_decision_config(path=BASE_CFG); obs = _trend_enter_obs()
     p = sb.build_decision_artifact("BTCUSDT", 1796052600000, obs, cfg, dec, read_mode="none", write=True)
     assert p["schema"] == "strategy_decision/v1" and p["stage"] == "strategy_decision"
     assert p["branch"] == "trend" and p["decision"]["action"] == "enter" and p["read_mode"] == "none"
@@ -149,7 +150,7 @@ def test_artifact_key_branch_and_reuse(tmp_path):
 
 
 def test_config_validation(tmp_path):
-    c = load_decision_config()
+    c = load_decision_config(path=BASE_CFG)
     for field, val in (("strategy", "x"), ("read_mode", "optional"), ("risk", {"risk_pct": 0})):
         bad = copy.deepcopy(c); bad[field] = val
         with pytest.raises(ValueError):
@@ -170,7 +171,7 @@ def test_trigger_switches_for_research_variants():
 
 def test_ema_trend_baseline_enter_long_and_short_symmetry():
     from src.pipeline.strategy_decision.ema_trend import evaluate_ema_trend
-    dec = load_decision_config(); cost = cost_model("BTCUSDT")
+    dec = load_decision_config(path=BASE_CFG); cost = cost_model("BTCUSDT")
     o = copy.deepcopy(OBS)
     o["timeframes"]["micro"]["price"]["close"] = 59600.0
     o["timeframes"]["micro"]["trend"]["alignment"] = "bullish_stack"
@@ -190,3 +191,20 @@ def test_ema_trend_baseline_enter_long_and_short_symmetry():
     o["timeframes"]["micro"]["trend"]["crosses"]["8x21"]["bars_ago"] = 10
     r2 = evaluate_ema_trend(o, p, p["risk"], cost, 0)
     assert r2["decision"]["action"] == "hold" and "no_cross" in r2["decision"]["reason_codes"]
+
+
+def test_symbol_binding_and_read_support_contract():
+    dc = load_decision_config("BTCUSDT")
+    assert dc["strategy"] == "ema_adx_band" and dc["release"] == "ema_adx_band_btc_v1"
+    assert dc["read_mode"] == "none" and dc["read_support"] == ["none"]
+    assert dc["ema_adx_band"]["min_adx"] == 28 and dc["ema_adx_band"]["max_adx"] == 30
+    assert dc["symbol"] == "BTCUSDT"
+    with pytest.raises(ValueError):
+        load_decision_config("XAUTUSDT")          # unbound → fail-closed until XAUT strategy
+    bad = copy.deepcopy(dc); bad["read_mode"] = "required"
+    with pytest.raises(ValueError):
+        validate_decision_config(bad)             # release read_support=[none]
+    # ema_adx_band uses same evaluator; builder dispatch must work
+    cost = cost_model("BTCUSDT")
+    r = sb.decide(_base(), dc, cost, 120, read_mode="none")
+    assert r["read_mode"] == "none" and r["decision"]["action"] in ("hold", "enter")

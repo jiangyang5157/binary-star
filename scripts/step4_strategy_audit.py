@@ -154,18 +154,19 @@ def _group_rows(trades: List[dict], keyfn: Callable[[dict], str]) -> List[dict]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Step4 strategy audit（0 LLM）")
     ap.add_argument("--root", default="data")
-    ap.add_argument("--variants", default="config/research/step4/ema_trend_round3.yaml")
+    ap.add_argument("--base", default="research/step4/base/strategy_decision.vp_regime.yaml")
+    ap.add_argument("--variants", default="research/step4/configs/ema_trend_round3.yaml")
     ap.add_argument("--variant-id", default="")
     ap.add_argument("--symbols", default="BTCUSDT,XAUTUSDT")
     ap.add_argument("--split", choices=["full", "dev", "val", "old", "new"], default="full")
-    ap.add_argument("--out", default="docs/notes/step4-audit.md")
+    ap.add_argument("--out", default="research/step4/reports/step4-audit.md")
     ap.add_argument("--csv-out", default="")
     ap.add_argument("--json-out", default="")
     ap.add_argument("--max-trades", type=int, default=200)
     args = ap.parse_args(argv)
     os.environ.setdefault("DATA_ROOT", str(Path(args.root).resolve()))
     cfg = load_system_config(); root = Path(data_root_for(cfg)); root = root if root.is_absolute() else ROOT / root
-    base = validate_decision_config(load_decision_config()); symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+    base = validate_decision_config(load_decision_config(path=args.base)); symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
     pending = int(_profile.active_profile(cfg).get("pending_timeout_minutes", 120))
     variants = []
     for v in load_variants(args.variants):

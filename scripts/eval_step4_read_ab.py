@@ -47,7 +47,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.root:
         os.environ["DATA_ROOT"] = str(Path(args.root).resolve())
-    cfg = load_system_config(); dec_cfg = load_decision_config()
+    cfg = load_system_config(); dec_cfg = load_decision_config(path="research/step4/base/strategy_decision.vp_regime.yaml")
     root = data_root_for(cfg)
     symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
     all_trades: Dict[str, List[dict]] = {"none": [], "required": []}

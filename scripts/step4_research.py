@@ -112,9 +112,10 @@ def fmt_pct(x):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Step4 0-LLM research runner（vp_regime variants）")
     ap.add_argument("--root", default=None)
-    ap.add_argument("--variants", default="config/research/step4/vp_regime_baseline.yaml")
+    ap.add_argument("--base", default="research/step4/base/strategy_decision.vp_regime.yaml")
+    ap.add_argument("--variants", default="research/step4/configs/vp_regime_baseline.yaml")
     ap.add_argument("--symbols", default="BTCUSDT,XAUTUSDT")
-    ap.add_argument("--out", default="docs/notes/step4-research-tmp.md")
+    ap.add_argument("--out", default="research/step4/reports/step4-research-tmp.md")
     ap.add_argument("--json-out", default="")
     args = ap.parse_args(argv)
     if args.root:
@@ -123,7 +124,7 @@ def main(argv=None) -> int:
     root = Path(data_root_for(cfg))
     if not root.is_absolute():
         root = ROOT / root
-    base = validate_decision_config(load_decision_config())
+    base = validate_decision_config(load_decision_config(path=args.base))
     variants = []
     for v in load_variants(args.variants):
         rid = str(v.get("id") or "variant")

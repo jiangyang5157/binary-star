@@ -1,0 +1,37 @@
+# Step4-BTC candidate v1 — `ema_adx_band` / `ema_adx_band_btc_v1`
+
+> 状态：**BTC-only research candidate v1（2026-12-19）**；不是 full Step4 finalized / 不是实盘承诺。
+> 规则模块：`src/pipeline/strategy_decision/ema_trend.py`；release：`config/strategies/ema_adx_band_btc_v1.yaml`；主线 binding：`config/strategy_decision.yaml`。
+> 研究档案：`research/step4/`（configs/reports；不删除）；详见 `research/step4/reports/step4-strategy-research-report.md` §6。
+
+## 主线
+
+- **strategy_id**：`ema_adx_band`；**release**：`ema_adx_band_btc_v1`；**BTCUSDT only**。
+- **read_mode: none**：不读 Step3；Step3 v1.2 仍 frozen 保留为可选层，release `read_support: [none]`，绑定 required 会校验报错；主线零 LLM。
+- **XAUTUSDT 未绑定**：调用 fail-closed（`no strategy binding for symbol`），等 XAUT 独立策略；不得直接复用 BTC 参数（360d XAUT cap30 −4.900R）。
+- 主线 binding 在 `config/strategy_decision.yaml`；参数在 `config/strategies/ema_adx_band_btc_v1.yaml`；研究历史在 `research/step4/`（不参与 workflow）。
+
+## 规则（固定）
+
+- 输入：Step2 Observation（EMA 8/21/55、crosses.8x21、macro alignment、micro ADX、ATR、price.close）；无 VP/levels/fib/round、无 read。
+- 方向：micro EMA 8/21 交叉 `state=bull/bear` 且 `bars_ago≤4`。
+- 过滤：macro alignment 同向；price 在 EMA55 同侧；**micro ADX ∈ [28,30]**（下界趋势 + 上界 overextended）。
+- 入场：market，下一根 micro bar open 成交；固定 SL=2.5×ATR、TP=2R；fee/sl buffer gate；`risk_pct 0.5%`；无 trailing。
+- 单 symbol 一次 1 pending/open；market 无 pending；fill 100%（active）、signal fill 88.2%。
+
+## 720d BTC 结果（audit 口径）
+
+| split | n | win | net R | gross R | fee R | avgWin/avgLoss | payoff | PF | worst | maxDD | TP/SL |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---|
+| full | 30 | 63.3% | **+19.629** | +26.440 | 6.810 | 1.71 / −1.16 | 1.47 | 2.53 | −1.34 | −2.49 | 19/11 |
+| old (<2025-12-22) | 16 | 68.8% | +13.248 | +16.744 | 3.496 | 1.74 / −1.17 | 1.48 | 3.26 | −1.34 | −2.44 | 11/5 |
+| new (≥2025-12-22) | 14 | 57.1% | +6.381 | +9.695 | 3.315 | 1.66 / −1.16 | 1.44 | 1.92 | −1.30 | −2.49 | 8/6 |
+
+- dev +19.147R（28 closed）/ val +0.482R（2 closed；n 太小）；long +15.465R / short +4.165R；trend_up/trend_down 都正；audit 全部 integrity/funnel ✅（`research/step4/reports/step4-audit720-ema-adxcap30.md`）。
+- 邻域：ADX cap30/31/32 = +19.63/+21.19/+14.01；age2/3+cap30 = +13.27/+20.31（BTC old/new 均正）；XP 不稳定。
+
+## 限制 / 下一步
+
+- 30 closed、val n=2、仅 BTC、仅 ~2 年；forward/更长期待验证；当前为 candidate v1，不实盘。
+- 移动止损 **未纳入 v1**；建议作为独立 v1.1 exit overlay 预注册 A/B（BE、ATR trail、无 TP trail），别回写 v1。
+- XAUT 待 BTC final 后独立研究；Step3 保留但本策略不用。

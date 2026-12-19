@@ -138,7 +138,7 @@
 |---|---|---|
 | **4.0 设计（本文件）** | 确认下行 open decisions；不碰 Step1–3 | 设计确认 |
 | 4.1 核心 | `strategy_decision` 包/config/schema/risk/key/artifact/CLI；**`vp_regime` 单一策略（trend + range 两 branch）**；`read_mode=none` baseline；tests（fake/纯本地） | 0 LLM；schema/OrderIntent 校验；branch 互斥/hold 原因；cost gate；单测；config_validate 增加 Step4 校验 |
-| 4.2 baseline eval | `scripts/eval_strategy_decision.py`（0 LLM）；旧根 `15m_1h` 跑 0-LLM baseline；报告 `docs/notes/step4-baseline-eval.md` | trade/net R/胜率/费用/回撤/hold 原因；不宣称 edge；可比、可复跑 |
+| 4.2 baseline eval | `scripts/eval_strategy_decision.py`（0 LLM）；旧根 `15m_1h` 跑 0-LLM baseline；报告 `research/step4/reports/step4-baseline-eval.md` | trade/net R/胜率/费用/回撤/hold 原因；不宣称 edge；可比、可复跑 |
 | 4.3 read A/B | `read_mode=required` + 过滤策略；生成 read（需 LLM 预算）；同策略 A/B | read 前后净 R/胜率/回撤/样本；read 成本；不显著/变差则 v0 保持 none |
 | 4.4 执行/live（可选，后续） | 接入现有 execution/loop；实际下单/退出 | 单独评审；不改 Step1–3 |
 
@@ -170,7 +170,7 @@
 ## 9. 小样本 read A/B（2026-12-19；预注册 24 个候选；0 LLM 评估，read 生成 24 个 LLM 调用）
 
 - 候选：baseline `read_mode=none` 的 enter 信号按时间升序前 24 个（预注册，不看 read 结果）；只在这 24 个 ts 上两臂模拟：none vs required（同策略/同参数/同模拟器；read 只 filter/veto）。
-- 结果（`docs/notes/step4-read-ab.md`）：
+- 结果（`research/step4/reports/step4-read-ab.md`）：
   - none：24 decisions → 24 enter → **13 closed**，win 23.1%，net **−10.385R**，avg −0.799R，gross −4.8R，fee 5.6R，maxDD −10.39R；
   - required：24 decisions → **22 enter**（2 个被 gate：1 个 `alignment=conflicting`，1 个 read unavailable）→ **11 closed**，win 18.2%，net **−10.329R**，avg −0.939R，gross −5.7R，fee 4.6R，maxDD −11.44R；
   - 差异：net R +0.056R（基本不变），少 2 单、胜率更低；**未见 read 过滤改善信号质量的证据**（n 极小，不能证明 read 无用）。

@@ -42,9 +42,11 @@ def build_decision(symbol: str, ts: int, cfg: Optional[dict] = None, dec_cfg: Op
                    *, read_mode: Optional[str] = None, write: bool = True,
                    force: bool = False) -> Optional[dict]:
     cfg = cfg or load_system_config()
-    dec_cfg = validate_decision_config(dec_cfg or load_decision_config())
-    mode = str(read_mode or dec_cfg.get("read_mode") or "none")
     symbol = common.resolve(symbol, cfg)
+    dec_cfg = validate_decision_config(dec_cfg or load_decision_config(symbol=symbol))
+    mode = str(read_mode or dec_cfg.get("read_mode") or "none")
+    if dec_cfg.get("read_support") is not None and mode not in dec_cfg["read_support"]:
+        raise ValueError(f"{symbol}: read_mode={mode} 不被 release read_support={dec_cfg['read_support']} 支持")
     ts = int(ts)
     obs = _obs_for(symbol, ts, cfg, load_observation_config())
     if obs is None:
@@ -68,9 +70,11 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, dec_cfg: Op
         *, read_mode: Optional[str] = None, write: bool = True, force: bool = False,
         log: bool = True, run_id: Optional[str] = None) -> dict:
     cfg = cfg or load_system_config()
-    dec_cfg = validate_decision_config(dec_cfg or load_decision_config())
-    mode = str(read_mode or dec_cfg.get("read_mode") or "none")
     symbol = common.resolve(symbol, cfg)
+    dec_cfg = validate_decision_config(dec_cfg or load_decision_config(symbol=symbol))
+    mode = str(read_mode or dec_cfg.get("read_mode") or "none")
+    if dec_cfg.get("read_support") is not None and mode not in dec_cfg["read_support"]:
+        raise ValueError(f"{symbol}: read_mode={mode} 不被 release read_support={dec_cfg['read_support']} 支持")
     t0 = time.monotonic()
     run_id = run_id or keys.ts_name(int(time.time() * 1000)).replace("T", "_").replace("Z", "")
     if log:

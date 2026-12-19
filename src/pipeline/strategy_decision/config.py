@@ -1,6 +1,16 @@
-"""Step4 strategy_decision 配置加载/校验 + cost model。"""
+"""Step4 strategy_decision 配置加载/校验 + symbol binding + cost model。
+
+配置模型：
+- 主 workflow `config/strategy_decision.yaml`（schema 2）是 **symbol binding**：
+  `symbols.<SYM> = {strategy, release, read_mode}`；策略参数在 `config/strategies/<release>.yaml`；
+  `defaults` 提供 risk/read 默认值；`read_mode` 归属 symbol binding（none/required），并受 release `read_support` 约束。
+- 历史 research 仍可用 flat config（schema 1，如 `research/step4/base/strategy_decision.vp_regime.yaml`）；
+  `load_decision_config(path=..., symbol=...)` 两种都可加载。
+- read_mode 只是 Step4 输入开关；Step3 模块保留，不读时不调用。
+"""
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Optional
 
@@ -9,28 +19,100 @@ import yaml
 from src.utils.path_utils import resolve_project_root
 
 CONFIG_PATH = "config/strategy_decision.yaml"
+STRATEGIES_DIR = "config/strategies"
+STRATEGY_IDS = ("vp_regime", "ema_trend", "ema_adx_band", "squeeze_breakout")
+READ_MODES = ("none", "required")
 
 
 def _root() -> Path:
     return Path(resolve_project_root())
 
 
-def load_decision_config() -> dict:
-    p = _root() / CONFIG_PATH
-    cfg = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-    return validate_decision_config(cfg)
+def _read_yaml(p: Path) -> dict:
+    if not p.is_file():
+        raise ValueError(f"strategy_decision config 不存在: {p}")
+    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"strategy_decision config 必须是 mapping: {p}")
+    return data
+
+
+def _merge(a: dict, b: dict) -> dict:
+    out = copy.deepcopy(a or {})
+    for k, v in (b or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def load_decision_config(symbol: Optional[str] = None, path: Optional[str] = None) -> dict:
+    """加载并解析为 flat config。
+
+    - path 指向 binding 配置（含 `symbols`）时，必须给 symbol；返回该 symbol 的 resolved flat config。
+    - path 指向 flat config（无 `symbols`）时直接返回（symbol 可忽略；用于 research base）。
+    """
+    p = Path(path) if path else _root() / CONFIG_PATH
+    if not p.is_absolute():
+        p = _root() / p
+    raw = _read_yaml(p)
+    if "symbols" in raw:
+        if not symbol:
+            raise ValueError("strategy_decision 主配置是 symbol binding，必须提供 symbol")
+        sym = str(symbol).upper()
+        symbols = raw.get("symbols") or {}
+        binding = symbols.get(sym)
+        if not isinstance(binding, dict):
+            raise ValueError(f"no strategy binding for symbol {sym!r}; 未绑定 symbol 不会交易（fail-closed）")
+        release = str(binding.get("release") or "")
+        if not release:
+            raise ValueError(f"{sym}: binding 缺少 release")
+        rpath = _root() / STRATEGIES_DIR / f"{release}.yaml"
+        rcfg = _read_yaml(rpath)
+        if int(rcfg.get("schema") or 0) != 1:
+            raise ValueError(f"release config schema 必须为 1: {rpath}")
+        sid = str(binding.get("strategy") or rcfg.get("strategy") or "")
+        if sid and rcfg.get("strategy") and sid != rcfg.get("strategy"):
+            raise ValueError(f"{sym}: binding strategy={sid} 与 release strategy={rcfg.get('strategy')} 不一致")
+        flat = copy.deepcopy(raw.get("defaults") or {})
+        flat = _merge(flat, {"risk": rcfg.get("risk") or {}, "read": rcfg.get("read") or {}})
+        flat["schema"] = 1
+        flat["strategy"] = sid or rcfg.get("strategy")
+        flat["read_mode"] = str(binding.get("read_mode") or flat.get("read_mode") or "none")
+        flat["read_support"] = list(rcfg.get("read_support") or ["none", "required"])
+        flat["release"] = str(rcfg.get("release") or release)
+        flat["symbol"] = sym
+        flat["binding"] = copy.deepcopy(binding)
+        params = copy.deepcopy(rcfg.get("params") or {})
+        if flat["strategy"] == "ema_adx_band":
+            flat["ema_adx_band"] = params
+        elif flat["strategy"] == "ema_trend":
+            flat["ema_trend"] = params
+        elif flat["strategy"] == "vp_regime":
+            flat["branches"] = params
+        elif flat["strategy"] == "squeeze_breakout":
+            flat["squeeze_breakout"] = params
+        else:
+            raise ValueError(f"{sym}: unsupported strategy in binding: {flat['strategy']}")
+        return validate_decision_config(flat)
+    return validate_decision_config(raw)
 
 
 def validate_decision_config(cfg: Optional[dict]) -> dict:
     if not isinstance(cfg, dict):
         raise ValueError("strategy_decision config 必须是 mapping")
     if int(cfg.get("schema") or 0) != 1:
-        raise ValueError("strategy_decision.schema 必须为 1")
+        raise ValueError("strategy_decision flat config schema 必须为 1（主 binding 文件由 load_decision_config 解析）")
     sid = str(cfg.get("strategy") or "")
-    if sid not in ("vp_regime", "ema_trend", "squeeze_breakout"):
-        raise ValueError("strategy_decision.strategy 只能是 vp_regime|ema_trend|squeeze_breakout")
-    if str(cfg.get("read_mode") or "") not in ("none", "required"):
+    if sid not in STRATEGY_IDS:
+        raise ValueError(f"strategy_decision.strategy 只能是 {'|'.join(STRATEGY_IDS)}")
+    rm = str(cfg.get("read_mode") or "none")
+    if rm not in READ_MODES:
         raise ValueError("strategy_decision.read_mode 必须是 none|required")
+    support = cfg.get("read_support")
+    if support is not None and rm not in support:
+        raise ValueError(f"read_mode={rm} 不被 release read_support={support} 支持")
     rd = cfg.get("read") or {}
     mc = rd.get("min_confidence", 0.55)
     if not isinstance(mc, (int, float)) or not (0 <= float(mc) <= 1):
@@ -48,25 +130,25 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
                 raise ValueError(f"strategy_decision.branches.{name} 缺失")
             if not isinstance(b.get("enabled", True), bool):
                 raise ValueError(f"strategy_decision.branches.{name}.enabled 必须是 bool")
-    elif sid == "ema_trend":
-        ep = cfg.get("ema_trend")
-        if not isinstance(ep, dict):
-            raise ValueError("strategy_decision.ema_trend 缺失")
+    elif sid in ("ema_trend", "ema_adx_band"):
+        ep = cfg.get("ema_adx_band") or cfg.get("ema_trend") or {}
+        if not isinstance(ep, dict) or not ep:
+            raise ValueError(f"strategy_decision.{sid} 参数缺失")
         for k in ("fast", "slow", "trend"):
             if int(ep.get(k) or 0) not in (8, 21, 55, 200):
-                raise ValueError(f"strategy_decision.ema_trend.{k} 必须是 8|21|55|200")
+                raise ValueError(f"{sid}.{k} 必须是 8|21|55|200")
         if not (int(ep["fast"]) < int(ep["slow"]) < int(ep["trend"])):
-            raise ValueError("ema_trend 需要 fast < slow < trend")
+            raise ValueError(f"{sid} 需要 fast < slow < trend")
         if float(ep.get("atr_stop", 0) or 0) <= 0 or float(ep.get("target_r", 0) or 0) <= 0:
-            raise ValueError("ema_trend atr_stop/target_r 必须为正")
+            raise ValueError(f"{sid} atr_stop/target_r 必须为正")
         if str(ep.get("order_type") or "market") != "market":
-            raise ValueError("ema_trend 目前只支持 order_type=market")
+            raise ValueError(f"{sid} 目前只支持 order_type=market")
         if str(ep.get("allow_side") or "both") not in ("both", "long", "short"):
-            raise ValueError("ema_trend.allow_side 必须是 both|long|short")
+            raise ValueError(f"{sid}.allow_side 必须是 both|long|short")
         _mn = float(ep.get("min_adx", 0) or 0); _mx = float(ep.get("max_adx", 0) or 0)
         if _mn < 0 or _mx < 0 or (_mx and _mx < _mn):
-            raise ValueError("ema_trend min_adx/max_adx 无效（max_adx 为 0 关闭）")
-    else:  # squeeze_breakout
+            raise ValueError(f"{sid} min_adx/max_adx 无效（max_adx 为 0 关闭）")
+    elif sid == "squeeze_breakout":
         sp = cfg.get("squeeze_breakout")
         if not isinstance(sp, dict):
             raise ValueError("strategy_decision.squeeze_breakout 缺失")

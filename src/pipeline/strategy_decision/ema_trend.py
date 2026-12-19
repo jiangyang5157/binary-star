@@ -19,7 +19,7 @@ BEAR = "bearish_stack"
 
 
 def evaluate_ema_trend(observation: dict, cfg: dict, risk_cfg: dict, cost: dict, pending_timeout_min: int) -> dict:
-    p = cfg.get("ema_trend") or {}
+    p = cfg.get("ema_adx_band") or cfg.get("ema_trend") or {}
     micro = (observation.get("timeframes") or {}).get("micro") or {}
     macro = (observation.get("timeframes") or {}).get("macro") or {}
     tr = micro.get("trend") or {}

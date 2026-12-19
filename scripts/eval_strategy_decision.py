@@ -162,7 +162,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.root:
         os.environ["DATA_ROOT"] = str(Path(args.root).resolve())
-    cfg = load_system_config(); dec_cfg = load_decision_config()
+    cfg = load_system_config(); dec_cfg = load_decision_config(symbol="BTCUSDT")
     root = data_root_for(cfg)
     symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
     if not symbols:

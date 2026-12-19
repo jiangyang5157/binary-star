@@ -1,0 +1,39 @@
+# research/step4 — Step4 策略研究归档（2026-12-19）
+
+> **不是主 workflow**。主线只读 `config/strategy_decision.yaml` + `config/strategies/ema_adx_band_btc_v1.yaml` + 最终模块；这里保留研究证据/失败变体/配置/审计，未来调试或审计用，**不删除**。
+
+## 当前 final candidate（2026-12-19）
+
+- **strategy**: `ema_adx_band`；**release**: `ema_adx_band_btc_v1`；**BTC-only**。
+- 规则：EMA 8/21 新鲜交叉（age≤4）+ macro alignment 同向 + price 在 EMA55 同侧 + **micro ADX 28–30** + ATR 2.5 stop + 2R target + market next-open；固定 SL/TP；read_mode=none；无 trailing。
+- 720d BTC：30 closed / win 63.3% / net **+19.629R** / PF 2.53 / worst −1.34 / maxDD −2.49；old +13.248R / new +6.381R；audit 全通过；fill 100% / signal fill 88.2%。
+- 报告：`reports/step4-strategy-research-report.md` §6；审计 `reports/step4-audit720-ema-adxcap30.md`；主线摘要 `docs/notes/step4-btc-v1.md`。
+- **未 finalize full Step4**：30 trades / val 2 / BTC-only / 无 forward/execution；这是 candidate v1，不是实盘承诺；XAUT 后面单独研究。
+
+## 目录
+
+- `base/strategy_decision.vp_regime.yaml`：研究用的原始 flat base（vp_regime 配置；历史研究 runner 的 base）。
+- `configs/`：所有研究 variant YAML（vp_regime rounds、ema_trend rounds 1–7、squeeze rounds、ADX cap、side ablation 等）。
+- `reports/`：baseline / round / 360d / 720d / audit / data-audit / research-log / research-plan / audit-tooling / 早期 step4 read A/B 等（含 JSON/CSV）。
+- 旧 `vp_regime` / `squeeze_breakout` / `ema_trend` 其他版本：代码模块保留为 research/非默认；主线不注册；XAUT 不绑定。
+
+## 复现 / 继续研究
+
+```bash
+# 最终 720d BTC 候选（0 LLM）
+DATA_ROOT=data_720 python3 -m src.stages.strategy_decision BTC --ts 1796052600000 --no-write
+DATA_ROOT=data_720 python3 scripts/step4_research.py --root data_720 --symbols BTCUSDT \
+  --variants research/step4/configs/ema_trend_round7_adxcap.yaml \
+  --out /tmp/check.md
+# 审计
+DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --symbols BTCUSDT \
+  --variants research/step4/configs/ema_trend_round7_adxcap.yaml --variant-id ema_adx28_30_atr2p5 \
+  --split full --out /tmp/audit.md
+```
+
+## 说明
+
+- `old/new`：old = ts<1766361600000（2025-12-22，独立更早 360d）；new = 原 360d 区间；两者都正。
+- Step3（observation_read v1.2）保留 frozen 可选；`ema_adx_band_btc_v1` `read_support:[none]`，主线不会调用；`read_mode: required` 会被拒绝（release 不支持）。未来 context/风险用法需新 `optional_context` + 独立 A/B。
+- 研发 0 LLM；数据 `data_720`（BTC 34,654 obs）/`data_360`（BTC+XAUT）/`data`（180d）。
+- 移动止损：**未纳入 v1**；建议作为独立 v1.1 exit overlay 预注册 A/B（不要回写 v1）。

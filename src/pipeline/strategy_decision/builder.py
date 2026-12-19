@@ -25,8 +25,13 @@ def strategy_identity(dec_cfg: dict) -> dict:
         h = {"strategy_id": sid, "version": keys.STRATEGY_DECISION_VERSION,
              "branches": dec_cfg.get("branches") or {}, "read": dec_cfg.get("read") or {}}
     else:
+        params = dec_cfg.get(sid)
+        if sid == "ema_adx_band":
+            params = dec_cfg.get("ema_adx_band") or dec_cfg.get("ema_trend") or {}
         h = {"strategy_id": sid, "version": keys.STRATEGY_DECISION_VERSION,
-             "config": dec_cfg.get(sid) or {}, "read": dec_cfg.get("read") or {}}
+             "config": params or {}, "read": dec_cfg.get("read") or {}}
+        if dec_cfg.get("release"):
+            h["release"] = dec_cfg.get("release")
     return {"strategy_id": sid, "strategy_hash": keys.canon_hash(h),
             "risk_hash": keys.canon_hash(dec_cfg.get("risk") or {})}
 
@@ -61,7 +66,7 @@ def decide(observation: dict, dec_cfg: dict, cost: dict, pending_timeout_min: in
     sid = str(dec_cfg.get("strategy") or STRATEGY_ID)
     if sid == "vp_regime":
         eff = evaluate_vp_regime(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
-    elif sid == "ema_trend":
+    elif sid in ("ema_trend", "ema_adx_band"):
         eff = evaluate_ema_trend(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
     elif sid == "squeeze_breakout":
         eff = evaluate_squeeze_breakout(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
@@ -130,6 +135,7 @@ def build_decision_artifact(symbol: str, ts: int, observation: dict, cfg: dict, 
         "observation_key": observation.get("key"),
         "observation_ref": f"observation/{keys.ts_name(int(ts))}_{observation.get('key')}.json",
         "strategy_id": sid, "strategy_version": keys.STRATEGY_DECISION_VERSION,
+        "release": dec_cfg.get("release"),
         "strategy_hash": ident["strategy_hash"],
         "branch": res["branch"],
         "read_mode": res["read_mode"], "read_used": bool(res["read_used"]),
