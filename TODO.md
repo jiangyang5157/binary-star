@@ -9,7 +9,7 @@
 
 - [x] **Execution core v1（paper-first）**：canonical `OrderIntent` / `DecisionSource` / `Broker` / `FixedSlTpPolicy` / `PaperBroker` / `ExecutionLedger` / `Reconciler` / `ExecutionRunner`；actual `execution_outcome_audit`（basis=executed_order）；6 tests；**444 tests passed**。
 - [x] **Sizing 语义对齐旧 live**：`risk base = cap（若设）else account equity`；风险=risk base × risk_pct；未给 cap 用 equity；min qty 不够则 skip。
-- [x] **Phase 2a actual dashboard（paper）**：paper replay service/CLI；`execution_outcome_audit`；Audits basis filter、Performance actual selector、Overview actual、`/live` paper 页面（Run paper replay）；真实 paper replay BTC/XAUT 1 笔/边；445 tests；自评 9/10。
+- [x] **Phase 2a actual dashboard（paper）**：paper replay service/CLI；`execution_outcome_audit`；Audits basis filter、Performance actual selector、Overview actual、`/live` paper 页面（controls: cap/risk/equity/preflight + Run fresh paper replay）；historical paper replay（非真钱）BTC 0（cap100/risk0.5% size_zero）/ XAUT 1 TP +1.954；**448 tests**；自评 9/10。
 - [ ] **Phase 2b real-money live（user-operated）**：由用户 run live / 确认订单；我只准备 dashboard UX、preflight、read-only adapter、Binance broker 代码与本地分析；不自动发真实订单。`real_live` 默认 OFF。
 
 - [x] **Order management core 消费 Step4 selected（paper）**（`ExecutionRunner`；real live adapter 仍待 Phase 2）

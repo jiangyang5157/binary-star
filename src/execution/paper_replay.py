@@ -7,6 +7,8 @@ The real-money Binance adapter is intentionally not enabled here.
 """
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
 from typing import Optional
 
 from src.execution.decision_sources import decision_source_for
@@ -29,11 +31,36 @@ def _decision_ts(symbol: str, cfg: dict) -> list[int]:
     return out
 
 
+def reset_paper_state(symbol: str, cfg: Optional[dict] = None) -> dict:
+    """Reset only paper execution artifacts for a fresh deterministic replay.
+
+    Refuses if the ledger/audits contain non-paper (real live) data. This is a paper-only
+    operation; live state must never be reset by a replay button.
+    """
+    cfg = cfg or load_system_config()
+    root = data_root_for(cfg)
+    led = ExecutionLedger(symbol, root=root)
+    ev = led.events()
+    if any(e.get("type") == "submitted" and e.get("mode") != "paper" for e in ev):
+        raise ValueError("non-paper execution ledger found; refuse to reset paper state")
+    audits = artifacts.list_artifacts("execution_outcome_audit", symbol, cfg)
+    if any(str((a.get("outcome") or {}).get("mode") or "paper") != "paper" for a in audits):
+        raise ValueError("non-paper execution_outcome_audit found; refuse to reset paper state")
+    for d in (Path(root) / symbol.upper() / "execution", Path(root) / symbol.upper() / "execution_outcome_audit"):
+        if d.is_dir():
+            shutil.rmtree(d)
+    return {"symbol": symbol.upper(), "reset": True}
+
+
 def run_paper_replay(symbol: str, cfg: Optional[dict] = None, *,
                      ts_from: Optional[int] = None, ts_to: Optional[int] = None,
-                     write_audit: bool = True) -> dict:
+                     write_audit: bool = True, cap_usdt: Optional[float] = 100.0,
+                     risk_pct_override: Optional[float] = None,
+                     balance_usdt: float = 1000.0, fresh: bool = True) -> dict:
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
+    if fresh:
+        reset_paper_state(symbol, cfg)
     source = decision_source_for(symbol, cfg)
     micro = cfg["data"]["timeframes"]["micro"]["interval"]
     bars = load_klines(symbol, micro, cfg)
@@ -60,7 +87,8 @@ def run_paper_replay(symbol: str, cfg: Optional[dict] = None, *,
     except Exception:  # noqa: BLE001
         cfg_exec = None
     runner = ExecutionRunner(symbol, decision_source=source, broker=broker, exit_policy=policy,
-                             ledger=ledger, mode="paper", balance_usdt=1000.0, cap_usdt=100.0,
+                             ledger=ledger, mode="paper", balance_usdt=float(balance_usdt or 1000.0),
+                             cap_usdt=cap_usdt, risk_pct_override=risk_pct_override,
                              executor_cfg=cfg_exec)
     n = runner.run_bars(window)
     audit_counts = {}
@@ -73,4 +101,6 @@ def run_paper_replay(symbol: str, cfg: Optional[dict] = None, *,
             "submitted": sum(1 for e in ev if e.get("type") == "submitted"),
             "execution_refs": sorted({e.get("execution_ref") for e in ev if e.get("execution_ref")}),
             "audit": audit_counts, "blocked": runner.status().get("blocked") or "",
+            "cap_usdt": runner.status().get("cap_usdt"), "risk_pct_override": risk_pct_override,
+            "risk_base_usdt": runner.status().get("risk_base_usdt"),
             "runner": runner.status()}

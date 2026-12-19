@@ -20,6 +20,7 @@ from src.execution.executor import ExecutorConfig, load_executor_config, target_
 from src.execution.intents import OrderIntent
 from src.execution.ledger import ExecutionLedger, make_execution_ref
 from src.execution.reconciler import ReconcileResult, reconcile
+from src.execution.sizing import preview_sizing
 
 
 class ExecutionRunner:
@@ -57,12 +58,13 @@ class ExecutionRunner:
         return res
 
     # ── sizing ───────────────────────────────────────────────────
-    def risk_base_usdt(self) -> float:
-        """Legacy-compatible sizing base: cap if set, otherwise account equity.
+    def sizing(self, intent: OrderIntent):
+        return preview_sizing(intent, self.executor_cfg, cap_usdt=self.cap_usdt,
+                              balance_usdt=self.balance_usdt,
+                              risk_pct_override=self.risk_pct_override)
 
-        cap is the risk base (and notional cap) when provided; if cap is None/0 the
-        account equity is the risk base and the notional cap (no implicit leverage).
-        """
+    def risk_base_usdt(self) -> float:
+        """Legacy-compatible sizing base: cap if set, otherwise account equity."""
         if self.cap_usdt is not None and self.cap_usdt > 0:
             return float(self.cap_usdt)
         return float(self.balance_usdt)
@@ -71,10 +73,7 @@ class ExecutionRunner:
         return float(self.risk_pct_override) if self.risk_pct_override is not None else float(intent.risk_pct)
 
     def size(self, intent: OrderIntent) -> float:
-        risk_usdt = self.risk_base_usdt() * self.effective_risk_pct(intent) / 100.0
-        notional_cap = self.cap_usdt if (self.cap_usdt is not None and self.cap_usdt > 0) else self.balance_usdt
-        return target_qty(intent.entry_ref, intent.stop_loss, notional_cap, risk_usdt,
-                          self.executor_cfg)
+        return self.sizing(intent).qty
 
     # ── bar/tick processing ──────────────────────────────────────
     def on_bar(self, bar) -> List[Any]:

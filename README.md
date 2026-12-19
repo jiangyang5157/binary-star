@@ -86,7 +86,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `docs/notes/` — 当前设计/冻结/研究文档；旧文档在 `docs/archive/legacy-2026-12/`
 - `docs/order-management/` — order management checklists / risk matrix（未来接入参考）
 - `scripts/` — 当前 Step4 研究/审计脚本 + 大量 legacy 脚本（见 TODO）
-- `tests/` — 446 tests
+- `tests/` — 448 tests
 
 ## Execution core v1（paper-first；2026-12-19）
 
@@ -99,9 +99,9 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 
 ## Actual paper execution（2026-12-19）
 
-- 新 core 的 paper replay：`python3 -m src.stages.paper_replay XAUTUSDT`（Step4 selected → ExecutionRunner/PaperBroker → ledger → `execution_outcome_audit`；0 LLM；real-money live OFF）。
-- Dashboard：Audits Basis 筛选（All/Research/Actual paper）、Performance Source selector（Research/Actual）、Overview Actual paper 区、`/live` paper 页面（per-symbol ledger/actual + Run paper replay）。
-- 真实 paper replay（cap 100；risk base=cap；risk 0.5% → $0.50）：BTC size_zero（< min qty）跳过；XAUT 1 closed TP +1.954；XAUT 重叠 selected 被 owner 阻塞，paper actual 1 笔 vs research counterfactual 2 笔。
+- 新 core 的 paper replay：`python3 -m src.stages.paper_replay XAUTUSDT`（Step4 selected → ExecutionRunner/PaperBroker → ledger → `execution_outcome_audit`；**historical replay，不是真钱**；0 LLM；real-money live OFF；默认 fresh 会重置该 symbol 的 paper ledger/actual audits）。
+- Dashboard：Audits Basis 筛选（All/Research/Actual paper）、Performance Source selector（Research/Actual）、Overview Actual paper 区、`/live` Execution controls（mode paper/live-off、symbol、cap、risk override、paper equity、Preflight、Run fresh paper replay）+ per-symbol ledger/actual。
+- 历史 paper replay（historical paper replay；**不是真钱**；cap 100 / risk base=cap / risk 0.5% → $0.50）：BTC size_zero（< min qty）跳过；XAUT 1 closed TP +1.954；XAUT 重叠 selected 被 owner 阻塞，paper actual 1 笔 vs research counterfactual 2 笔。
 - `execution_outcome_audit` artifact：`basis=executed_order`、`counterfactual=false`、`execution_ref`、actual fills/exit/fee。
 - 自评：**9/10**（paper-first execution + actual dashboard）；10/10 还差真实 Binance live adapter/threaded loop、真实 multi-release、legacy 退役、forward。
 - 说明/QA：`docs/notes/execution-actual-v1.md`、`docs/notes/evidence/dashboard-v2/actual-*`、`live-paper.png`。

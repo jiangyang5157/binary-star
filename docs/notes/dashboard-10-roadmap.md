@@ -81,7 +81,7 @@
   - owner 退出后可再进；HOLD 不开仓；bad/rejected 不产生 fill；
   - restart 恢复未平仓/已完成，不重复执行；
   - actual audit `execution_ref`/`basis=executed_order`，与 selected counterfactual key 隔离。
-- **验收 gate**：一条真实 paper run（2–3 天数据/或回放）端到端产出 actual audit；测试全绿；无 LLM。
+- **验收 gate**：一条 historical paper replay（2–3 天数据/或回放）端到端产出 actual audit；测试全绿；无 LLM。
 
 ### Phase 2 — Dashboard actual：`/live` 真页面 + Actual 视图 — **Phase 2a（paper）已落盘；2b 真 live 待定**
 

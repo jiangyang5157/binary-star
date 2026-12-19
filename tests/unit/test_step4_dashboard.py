@@ -102,3 +102,19 @@ def test_actual_basis_api(tmp_path, monkeypatch):
     data = c.get("/api/step4/data").json()
     assert data["symbols"]["XAUTUSDT"]["decisions"]["execution_outcome_audit"] == 1
     assert data["paper_only"] is True
+
+
+def test_live_preflight_cap_risk_and_min_qty(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    c = TestClient(app)
+    pre = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": 100,
+                                                    "risk_pct": 0.5, "balance_usdt": 1000}).json()
+    assert pre["ok"] is True and pre["risk_base_source"] == "cap"
+    assert abs(pre["risk_base_usdt"] - 100.0) < 1e-9 and abs(pre["risk_usdt"] - 0.5) < 1e-9
+    assert pre["qty"] > 0 and pre["notional_usdt"] <= 100.0 + 1e-6
+    skip = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": 100,
+                                                      "risk_pct": 0.1, "balance_usdt": 1000}).json()
+    assert skip["ok"] is False and skip["reason"] == "below_min_qty"
+    eq = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": 0.5,
+                                                    "balance_usdt": 1000}).json()
+    assert eq["ok"] is True and eq["risk_base_source"] == "equity" and eq["risk_base_usdt"] == 1000.0

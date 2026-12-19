@@ -40,7 +40,7 @@
 
 ## Actual paper update（2026-12-19，之后）— 自评仍 9/10（scope 扩大）
 
-- 新增 actual paper execution：`paper_replay` CLI/服务、`execution_outcome_audit`；真实 paper replay（cap100/risk0.5% cap-based）：BTC size_zero（min qty）跳过 / XAUT 1 closed TP +1.954。
+- 新增 actual paper execution：`paper_replay` CLI/服务、`execution_outcome_audit`；historical paper replay（非真钱；cap100/risk0.5% cap-based）：BTC size_zero（min qty）跳过 / XAUT 1 closed TP +1.954。
 - Dashboard：Audits basis (All/Research/Actual paper)、Performance source (Research/Actual/All)、Overview Actual paper 区、Live paper 页面（Run paper replay）；真实 live off。
-- 验证：446 tests；actual filters/overview/live run Playwright 无 console error；证据 `evidence/dashboard-v2/actual-audits.png`、`actual-performance.png`、`live-paper.png`、`overview-actual.png`。
+- 验证：448 tests；actual filters/overview/live controls/preflight/run Playwright 无 console error；证据 `evidence/dashboard-v2/actual-audits.png`、`actual-performance.png`、`live-paper.png`、`overview-actual.png`。
 - 9/10 = paper-first execution core + actual dashboard；10/10 仍差：real Binance live broker/threaded loop、真实 multi-release、legacy 退役、forward。

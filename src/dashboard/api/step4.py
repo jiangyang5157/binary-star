@@ -16,8 +16,11 @@ from fastapi import APIRouter, HTTPException, Query
 
 from src.pipeline.data import load_system_config
 from src.pipeline.strategy_decision.config import load_decision_portfolio
+from src.execution.decision_sources import decision_source_for
+from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
 from src.execution.paper_replay import run_paper_replay
+from src.execution.sizing import preview_sizing
 from src.stages.portfolio_outcome_audit import audit_symbol
 from src.stages.execution_outcome_audit import audit_symbol as audit_actual_symbol
 from src.store import artifacts
@@ -370,12 +373,51 @@ def step4_live() -> dict:
             "per_symbol": {s: _live_symbol(s, root) for s in _symbols()}}
 
 
-@router.post("/live/run")
-def step4_live_run(symbol: str = Query(...), ts_from: Optional[int] = None,
-                   ts_to: Optional[int] = None) -> dict:
+@router.get("/live/preflight")
+def step4_live_preflight(symbol: str = Query(...), cap_usdt: Optional[float] = None,
+                         risk_pct: Optional[float] = None,
+                         balance_usdt: float = 1000.0) -> dict:
+    """Read-only sizing/preflight: latest selected intent + cap/risk/equity → qty/notional/risk."""
     cfg = load_system_config()
     try:
-        return run_paper_replay(symbol, cfg, ts_from=ts_from, ts_to=ts_to, write_audit=True)
+        source = decision_source_for(symbol, cfg)
+        current = source.latest(symbol)
+        view = source.latest_selected(symbol) if hasattr(source, "latest_selected") else current
+        if view is None or view.intent is None:
+            return {"ok": False, "reason": "no_selected_decision", "symbol": symbol.upper()}
+        intent = view.intent
+        cfg_exec = load_executor_config(symbol)
+        from src.pipeline.strategy_decision.config import cost_model
+        cost = cost_model(symbol)
+        cfg_exec.sl_slippage_buffer = float(cost.get("sl_slippage_buffer") or 0.0)
+        cfg_exec.taker_fee_rate = float(cost.get("taker_fee_rate") or 0.0)
+        sp = preview_sizing(intent, cfg_exec, cap_usdt=cap_usdt, balance_usdt=balance_usdt,
+                            risk_pct_override=risk_pct)
+        out = sp.__dict__.copy()
+        out.update({"symbol": symbol.upper(), "decision_ref": view.decision_ref,
+                    "selection_mode": "latest_selected", "current_action": (current.action if current else None),
+                    "current_decision_ref": (current.decision_ref if current else None),
+                    "decision_ts": view.ts, "release": view.release, "priority": view.priority,
+                    "entry_ref": intent.entry_ref, "stop_loss": intent.stop_loss,
+                    "take_profit": intent.take_profit,
+                    "cap_usdt": cap_usdt, "balance_usdt": balance_usdt,
+                    "exchange_min_notional_checked": False,
+                    "note": "risk base = cap if cap set, else equity; qty below min_order_qty → skip (no round-up)"})
+        return out
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/live/run")
+def step4_live_run(symbol: str = Query(...), ts_from: Optional[int] = None,
+                   ts_to: Optional[int] = None, cap_usdt: Optional[float] = None,
+                   risk_pct: Optional[float] = None, balance_usdt: float = 1000.0,
+                   fresh: bool = True) -> dict:
+    cfg = load_system_config()
+    try:
+        return run_paper_replay(symbol, cfg, ts_from=ts_from, ts_to=ts_to, write_audit=True,
+                                cap_usdt=cap_usdt, risk_pct_override=risk_pct,
+                                balance_usdt=balance_usdt, fresh=fresh)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(e))
 

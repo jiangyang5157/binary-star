@@ -108,6 +108,18 @@ class _ArtifactSource:
             self._cache[symbol] = (now, view)
         return view
 
+    def latest_selected(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]:
+        """Most recent decision with a valid ENTER intent (for sizing preflight UX)."""
+        items = self._all_items(symbol.upper())
+        if as_of is not None:
+            items = [d for d in items if int(d.get("ts") or 0) <= int(as_of)]
+        items = sorted(items, key=lambda d: (int(d.get("ts") or 0), str(d.get("created_at") or "")), reverse=True)
+        for payload in items:
+            view = self._to_view(symbol.upper(), payload)
+            if view is not None and view.intent is not None:
+                return view
+        return None
+
     def _to_view(self, symbol: str, payload: dict) -> Optional[DecisionView]:
         raise NotImplementedError
 

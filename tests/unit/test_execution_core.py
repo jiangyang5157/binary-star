@@ -206,3 +206,15 @@ def test_sizing_risk_base_is_cap_then_equity_and_min_qty(tmp_path, monkeypatch):
     # 0.1% of cap 100 = $0.10 → below min qty for the current config → zero (never round up)
     r.cap_usdt = 100.0; r.risk_pct_override = 0.1
     assert r.size(v.intent) == 0.0
+
+
+def test_paper_reset_refuses_non_paper_and_clears_paper(tmp_path, monkeypatch):
+    from src.execution.paper_replay import reset_paper_state
+    cfg = _cfg(tmp_path, monkeypatch)
+    led = ExecutionLedger(ROOT, root=tmp_path)
+    led.append({"type": "submitted", "execution_ref": "ex1", "symbol": ROOT, "ts": 1, "mode": "paper"})
+    reset_paper_state(ROOT, cfg)
+    assert not led.path.exists()
+    led.append({"type": "submitted", "execution_ref": "ex2", "symbol": ROOT, "ts": 2, "mode": "live"})
+    with pytest.raises(ValueError):
+        reset_paper_state(ROOT, cfg)

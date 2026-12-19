@@ -2,17 +2,38 @@
 {% block body_class %}v2-page{% endblock %}
 {% block title %}Live — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Live</h2><span class="hint">Paper execution wired through new ExecutionRunner/PaperBroker · real-money Binance live is OFF</span></div>
+<div class="section-head"><h2>Live</h2><span class="hint">Paper replay / execution controls · real-money Binance live is OFF</span></div>
 <div id="v2-banner"></div>
 <section class="card" id="live2-status"><div class="empty">Loading…</div></section>
-<div class="section-head"><h2>Paper executions</h2><span class="hint">ledger owner / latest actual audit / run paper replay</span></div>
+
+<div class="section-head"><h2>Execution controls</h2><span class="hint">paper replay · cap / risk · preflight</span></div>
+<section class="card" id="live2-control">
+  <div class="filters">
+    <div class="field tight"><span class="lbl">Mode</span><div class="seg" id="live-mode">
+      <button type="button" data-mode="paper" class="on">Paper replay</button>
+      <button type="button" data-mode="live" disabled title="real-money live off; user-operated canary pending Binance adapter">Live (off)</button>
+    </div></div>
+    <div class="field tight"><label class="lbl" for="live-symbol">Symbol</label><select class="input" id="live-symbol"><option value="XAUTUSDT">XAUTUSDT</option><option value="BTCUSDT">BTCUSDT</option></select></div>
+    <div class="field tight"><label class="lbl" for="live-cap">Cap USDT</label><input class="input" id="live-cap" type="number" min="0" step="1" value="100"></div>
+    <div class="field tight"><label class="lbl" for="live-risk">Risk % (override)</label><input class="input" id="live-risk" type="number" min="0" step="0.1" value="0.5" placeholder="decision risk"></div>
+    <div class="field tight"><label class="lbl" for="live-equity">Paper equity USDT</label><input class="input" id="live-equity" type="number" min="0" step="100" value="1000"></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span><button type="button" class="btn" id="live-preflight">Preflight</button></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span><button type="button" class="btn primary" id="live-run">Run paper replay</button></div>
+  </div>
+  <div class="small muted" style="margin-top:8px">risk base = <b>cap if set, else paper equity</b>; risk USDT = risk base × risk%; cap also = notional cap; qty below min_order_qty → <b>skip</b> (no round-up). 旧 live 语义：风险以 cap 为基数；未给 cap 才用 account equity。</div>
+  <div id="live2-preflight" style="margin-top:10px"></div>
+</section>
+
+<div class="section-head"><h2>Paper executions</h2><span class="hint">ledger owner / latest actual audit</span></div>
 <div id="live2-symbols"><div class="card"><div class="empty">Loading…</div></div></div>
-<div class="section-head"><h2>To enable real-money live</h2><span class="hint">deliberate, not automatic</span></div>
+
+<div class="section-head"><h2>To enable real-money live</h2><span class="hint">user-operated, deliberate, not automatic</span></div>
 <section class="card"><ol style="margin:4px 0 0 18px;line-height:1.9;color:var(--text-secondary);font-size:12px">
   <li>New <code>BinanceMarginBroker</code> wrapping existing <code>BinanceMarginClient</code>; live actual fill/exit events + reconciliation.</li>
-  <li>Paper is default and current; real-money live stays off. Enabling it needs explicit config + risk confirmation.</li>
+  <li>Real-money live is OFF; you will run/confirm live orders yourself after UX + read-only preflight ready.</li>
   <li>Busy/owner is execution state (one symbol one position); Step4 remains stateless. Priority is fixed config, not a live drag.</li>
 </ol></section>
+
 <div class="section-head"><h2>Current bindings</h2><span class="hint">priority fixed in config; no drag / no hot edit</span></div>
 <div id="live2-bindings"><div class="card"><div class="empty">Loading…</div></div></div>
 {% endblock %}
