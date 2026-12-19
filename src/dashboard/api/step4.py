@@ -19,8 +19,9 @@ from src.pipeline.strategy_decision.config import load_decision_portfolio
 from src.execution.decision_sources import decision_source_for
 from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
-from src.execution.live_loop import (get_live, live_enabled, live_status, start_live,
-                                     stop_live, validate_cap_usdt, validate_risk_pct)
+from src.execution.live_loop import (arm_live, disarm_live, get_live, live_armed,
+                                     live_available, live_status, start_live, stop_live,
+                                     validate_cap_usdt, validate_risk_pct)
 from src.execution.paper_replay import run_paper_replay
 from src.execution.sizing import preview_sizing
 from src.stages.portfolio_outcome_audit import audit_symbol
@@ -206,16 +207,18 @@ def step4_meta() -> dict:
 
 @router.get("/bindings")
 def step4_bindings() -> dict:
-    return {"symbols": _symbols(), "bindings": _bindings(), "live_wired": live_enabled(),
-            "live_enabled": live_enabled()}
+    return {"symbols": _symbols(), "bindings": _bindings(), "live_wired": live_available(),
+            "live_available": live_available(), "live_armed": live_armed(),
+            "live_enabled": live_armed()}
 
 
 @router.get("/overview")
 def step4_overview() -> dict:
     amap = _audit_map()
     bindings = _bindings()
-    out = {"symbols": _symbols(), "bindings": bindings, "live_wired": live_enabled(),
-           "live_enabled": live_enabled(), "paper_only": False, "research_only": False, "per_symbol": {}}
+    out = {"symbols": _symbols(), "bindings": bindings, "live_wired": live_available(),
+           "live_available": live_available(), "live_armed": live_armed(),
+           "live_enabled": live_armed(), "paper_only": False, "research_only": False, "per_symbol": {}}
     for s in _symbols():
         stage, items = _sources(s)
         decs = _latest_by_ts(items) if items else []
@@ -362,7 +365,9 @@ def step4_data() -> dict:
     out = {"symbols": {}, "profile": {"id": prof.get("id"), "micro": prof.get("micro"), "macro": prof.get("macro"),
                                       "decision_interval_minutes": prof.get("decision_interval_minutes"),
                                       "audit_timeout_macro_bars": prof.get("audit_timeout_macro_bars")},
-           "bindings": _bindings(), "live_wired": live_enabled(), "live_enabled": live_enabled(),
+           "bindings": _bindings(), "live_wired": live_available(),
+           "live_available": live_available(), "live_armed": live_armed(),
+           "live_enabled": live_armed(),
            "paper_only": False, "actual_basis": "executed_order (paper/live)",
            "step3": {"read_mode": "none", "reads_in_canonical": 0}}
     for s in _symbols():
@@ -391,8 +396,8 @@ def _live_symbol(s: str, root) -> dict:
 
 @router.get("/live")
 def step4_live() -> dict:
-    """Live A status only (no paper replay; paper remains under research API)."""
-    enabled = live_enabled()
+    """Live A status: available (creds) / armed (in-memory) / per-symbol sessions."""
+    available = live_available(); armed = live_armed()
     sessions = live_status()
     running = [s for s, x in sessions.items() if x.get("running")]
     stopping = [s for s, x in sessions.items() if x.get("stopping")]
@@ -405,37 +410,48 @@ def step4_live() -> dict:
         "open_positions": sum(1 for x in sessions.values() if x.get("position")),
         "running": len(running), "running_symbols": sorted(running), "stopping_symbols": sorted(stopping),
     }
-    return {"wired": True, "mode": "live", "paper_only": False, "real_live": enabled,
-            "live_enabled": enabled, "sessions": sessions, "account": account,
-            "bindings": _bindings(), "symbols": _symbols(),
-            "message": ("Real-money live is ENABLED (Binance Spot Margin Cross); user must Start/Stop explicitly."
-                        if enabled else
-                        "Real-money live is disabled. Start server with ENABLE_REAL_LIVE=1 to enable; real orders only after you press Start.")}
+    if not available:
+        msg = "LIVE NOT CONFIGURED — Binance Spot Margin Cross credentials missing (BINANCE_API_KEY / BINANCE_API_SECRET in .env); Start disabled."
+    elif not armed:
+        msg = "LIVE READY · UNARMED — click Arm live trading to unlock per-symbol Start. Arm does not start loops or place orders; resets on server restart."
+    else:
+        msg = "LIVE ARMED — per-symbol Start will send real orders on the next decision cycle; Stop is per symbol; Disarm stops all loops (no auto-close)."
+    return {"wired": True, "mode": "live", "paper_only": False,
+            "available": available, "armed": armed, "real_live": armed,
+            "live_enabled": armed, "sessions": sessions, "account": account,
+            "bindings": _bindings(), "symbols": _symbols(), "message": msg}
 
 
-@router.get("/live/equity")
-def step4_live_equity(symbol: str = Query(...)) -> dict:
-    """Read-only realtime Binance cross-margin equity for the small refresh icon; no order."""
-    if not live_enabled():
-        return {"ok": False, "reason": "live_disabled", "symbol": symbol.upper()}
-    try:
-        from src.execution.binance_broker import BinanceMarginBroker
-        from src.infrastructure.binance.margin_client import BinanceMarginClient
-        eq = float(BinanceMarginBroker(BinanceMarginClient(), symbol.upper()).account_equity_usdt())
-        return {"ok": eq > 0, "equity_usdt": eq, "symbol": symbol.upper(),
-                "source": "binance_cross", **({} if eq > 0 else {"reason": "equity_unavailable"})}
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "reason": "equity_unavailable", "symbol": symbol.upper(),
-                "error": str(exc)[:200]}
+@router.post("/live/arm")
+def step4_live_arm(request: Request, confirm: str = Query("")) -> dict:
+    if confirm != "ARM":
+        raise HTTPException(status_code=400, detail="confirmation required: confirm=ARM")
+    if not live_available():
+        _action(request, "live_arm_denied", level="warn", reason="not_configured")
+        raise HTTPException(status_code=400, detail="live not configured: missing Binance Spot Margin Cross credentials")
+    arm_live()
+    _action(request, "live_arm", mode="live")
+    return step4_live()
+
+
+@router.post("/live/disarm")
+def step4_live_disarm(request: Request, confirm: str = Query("")) -> dict:
+    if confirm != "DISARM":
+        raise HTTPException(status_code=400, detail="confirmation required: confirm=DISARM")
+    out = disarm_live()
+    _action(request, "live_disarm", mode="live", stopped=out.get("stopped"))
+    return step4_live()
 
 
 @router.post("/live/start")
 def step4_live_start(request: Request, symbol: str = Query(...),
                      risk_pct: Optional[float] = None, cap_usdt: Optional[float] = None) -> dict:
-    if not live_enabled():
-        _action(request, "live_start_denied", level="warn", symbol=symbol.upper(),
-                reason="ENABLE_REAL_LIVE not enabled")
-        raise HTTPException(status_code=400, detail="real live disabled: start server with ENABLE_REAL_LIVE=1")
+    if not live_available():
+        _action(request, "live_start_denied", level="warn", symbol=symbol.upper(), reason="not_configured")
+        raise HTTPException(status_code=400, detail="live not configured: missing Binance Spot Margin Cross credentials")
+    if not live_armed():
+        _action(request, "live_start_denied", level="warn", symbol=symbol.upper(), reason="unarmed")
+        raise HTTPException(status_code=400, detail="live is unarmed — click Arm live trading first")
     cfg = load_system_config()
     try:
         risk_pct = validate_risk_pct(risk_pct)
@@ -473,7 +489,7 @@ def step4_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: O
         risk_pct = validate_risk_pct(risk_pct)
         cap_usdt = validate_cap_usdt(cap_usdt)
         equity_source = "cap" if cap_usdt is not None else None
-        if balance_usdt is None and cap_usdt is None and live_enabled():
+        if balance_usdt is None and cap_usdt is None and live_armed():
             try:
                 from src.execution.binance_broker import BinanceMarginBroker
                 from src.infrastructure.binance.margin_client import BinanceMarginClient

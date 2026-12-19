@@ -38,9 +38,10 @@ def _setup(tmp_path, monkeypatch):
 
 def test_step4_dashboard_api_and_pages(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
+    monkeypatch.setenv("BINANCE_API_KEY", "test-key"); monkeypatch.setenv("BINANCE_API_SECRET", "test-secret")
     c = TestClient(app)
     b = c.get("/api/step4/bindings").json()
-    assert "XAUTUSDT" in b["symbols"] and b["live_wired"] is False
+    assert "XAUTUSDT" in b["symbols"] and b["live_wired"] is True and b["live_available"] is True
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["release"] == "ema_macro_trend_xaut_v1"
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_macro_bars"] == 48
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_source"] == "profile"
@@ -57,21 +58,29 @@ def test_step4_dashboard_api_and_pages(tmp_path, monkeypatch):
     assert p["n"] == 1 and abs(p["net_r"] - 1.292) < 1e-4 and p["tp_n"] == 1
     assert p["basis"] == "research" and p["basis_label"].startswith("selected")
     ov = c.get("/api/step4/overview").json()
-    assert ov["live_wired"] is False and ov["per_symbol"]["XAUTUSDT"]["latest_audit"]["exit_reason"] == "tp"
+    assert ov["live_wired"] is True and ov["per_symbol"]["XAUTUSDT"]["latest_audit"]["exit_reason"] == "tp"
     data = c.get("/api/step4/data").json()
     assert data["bindings"]["BTCUSDT"]["strategies"][0]["release"] == "ema_adx_band_btc_v1"
     assert data["symbols"]["XAUTUSDT"]["decisions"]["portfolio_decision"] == 1
     live = c.get("/api/step4/live").json()
     assert live["wired"] is True and live["mode"] == "live" and live["paper_only"] is False
+    assert live["available"] is True and live["armed"] is False
     assert live["real_live"] is False and live["live_enabled"] is False
-    assert "ENABLE_REAL_LIVE" in live["message"]
+    assert "UNARMED" in live["message"] and "Arm" in live["message"]
     assert live["sessions"] == {}
     denied = c.post("/api/step4/live/start", params={"symbol": "XAUTUSDT"})
-    assert denied.status_code == 400 and "ENABLE_REAL_LIVE" in denied.json()["detail"]
-    eq = c.get("/api/step4/live/equity", params={"symbol": "XAUTUSDT"}).json()
-    assert eq["ok"] is False and eq["reason"] == "live_disabled" and "equity_usdt" not in eq
+    assert denied.status_code == 400 and "unarmed" in denied.json()["detail"].lower()
+    assert c.get("/api/step4/live/equity", params={"symbol": "XAUTUSDT"}).status_code == 404
+    assert c.post("/api/step4/live/arm").status_code == 400
+    armed = c.post("/api/step4/live/arm", params={"confirm": "ARM"})
+    assert armed.status_code == 200 and armed.json()["armed"] is True
+    assert "ARMED" in armed.json()["message"]
+    assert c.post("/api/step4/live/disarm").status_code == 400
+    dis = c.post("/api/step4/live/disarm", params={"confirm": "DISARM"})
+    assert dis.status_code == 200 and dis.json()["armed"] is False
     ov2 = c.get("/api/step4/overview").json()
     assert ov2["paper_only"] is False and ov2["live_enabled"] is False
+    assert ov2["live_wired"] is True and ov2["live_available"] is True
     logs_page = c.get("/logs")
     assert logs_page.status_code == 200 and 'id="lg-body"' in logs_page.text
     assert 'id="lg-kpis"' in logs_page.text

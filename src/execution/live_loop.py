@@ -439,10 +439,44 @@ class LiveLoop:
 
 _LIVE: Dict[str, LiveLoop] = {}
 _LOCK = threading.Lock()
+_ARMED: bool = False  # in-memory, per server process; resets on restart
 
 
-def live_enabled() -> bool:
-    return str(os.environ.get("ENABLE_REAL_LIVE") or "").strip() in ("1", "true", "yes", "on")
+def live_available() -> bool:
+    """Binance Spot Margin Cross credentials are configured (does NOT arm trading)."""
+    return bool(os.environ.get("BINANCE_API_KEY") and os.environ.get("BINANCE_API_SECRET"))
+
+
+def live_armed() -> bool:
+    """True only after explicit UI/API Arm in this server process; resets on restart."""
+    return _ARMED
+
+
+def arm_live() -> dict:
+    """Unlock per-symbol Start for this server process; does not start loops or place orders."""
+    global _ARMED
+    if not live_available():
+        raise RuntimeError("Binance Spot Margin Cross credentials not configured")
+    with _LOCK:
+        _ARMED = True
+    log_event(_STAGE, "arm", mode="live", available=True)
+    return {"armed": True}
+
+
+def disarm_live() -> dict:
+    """Stop all running loops (do NOT close positions) and return to unarmed."""
+    global _ARMED
+    with _LOCK:
+        loops = dict(_LIVE)
+    for sym, loop in loops.items():
+        try:
+            loop.stop()
+        except Exception:  # noqa: BLE001
+            pass
+    with _LOCK:
+        _ARMED = False
+    log_event(_STAGE, "disarm", mode="live", stopped=sorted(loops))
+    return {"armed": False, "stopped": sorted(loops)}
 
 
 def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
@@ -451,6 +485,10 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
                cycle_fn=None, decision_source=None, tick_seconds: float = 15.0) -> LiveLoop:
     symbol = symbol.upper()
     cfg = load_system_config()
+    if not live_armed():
+        raise RuntimeError("live is unarmed — Arm live trading first")
+    if not live_available():
+        raise RuntimeError("Binance Spot Margin Cross credentials not configured")
     _acquire_process_lock(cfg)
     with _LOCK:
         cur = _LIVE.get(symbol)

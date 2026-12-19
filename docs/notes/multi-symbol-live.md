@@ -24,12 +24,12 @@
 
 - 每 section：symbol/状态 badge、run_id、cycles/last cycle、owner/pending/position、latest decision（ENTER/HOLD + reason codes）、**lifecycle rail**（线段 + 点）、Risk/Cap/Equity、Start/Stop、auto Size preview。
 - lifecycle rail 节点：`Selected → Pending → Entered → Protected → Closed`；实心/空心/active/红/黄表示状态；HOLD 不启动 rail；失败节点写原因；`ref` 对应 execution_ref。
-- Realtime equity 仍是只读；每个 section 小 `↻` icon 调 `GET /api/step4/live/equity`（只读）；Equity/Cap 没有 helper 文案，tooltip/placeholder 说明。
-- **旧 Sniper 退役仍未做**：新 live 路径不依赖 old SniperDaemon / old LiveRunner / Guardian trailing / old LLM read/feature/decision / evolution / old `/run` `/gate` `/sessions`；按 P1 在 multi-symbol live canary 后清。不是本轮删除。
+- Realtime equity 仍只读；**无 fetch 图标**；Start 时首次 fetch 填入（cap 有值仍 fetch 仅显示；risk base=cap）。Equity/Cap 无 helper 文案，tooltip/placeholder 说明。
+- **旧 Sniper/LLM/旧 dashboard 已清理**（2026-12-19 cleanup B/C）；新 live 路径不依赖。
 
 ## 验证 / 限制
 
-- 461 tests passed；config 0/0；页面/API smoke（LIVE DISABLED 模式）通过。
-- 真实 multi-symbol canary 尚未跑；请用 `ENABLE_REAL_LIVE=1` 重启 server，每 symbol 独立 Start；先小仓；目前没有全局 total risk budget。
+- 206 tests passed；config 0/0；页面/API smoke 通过。
+- 真实 multi-symbol canary 尚未跑；**无 env**：重启 server → `/live` → **Arm live trading** → 每 symbol 独立 Start；先小仓；没有全局 total risk budget。
 - 线程/文件边界：同一 symbol 只允许一个 loop；不同 symbol 的 ledger/artifacts 目录独立；共享 `data/logs/app.jsonl`（run_log 进程内锁）+ `data/live.lock`；单进程限制仍需遵守。
 - status 快照在 loop tick 后更新；`/live` 页面不自动轮询（刷新/操作后 load）；若要自动刷新可后续加。

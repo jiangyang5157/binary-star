@@ -62,7 +62,7 @@
     try {
       var live = await api("/api/step4/live");
       var running = Object.keys(live.sessions || {}).filter(function (s) { return (live.sessions[s] || {}).running; });
-      var liveMsg = live.live_enabled ? ("LIVE ENABLED" + (running.length ? " · running " + running.join(", ") : " · no session running")) : "LIVE DISABLED (no real orders)";
+      var liveMsg = live.armed ? ("LIVE ARMED" + (running.length ? " · running " + running.join(", ") : " · no session running")) : (live.available ? "LIVE UNARMED (Arm + Start required; no real orders)" : "LIVE NOT CONFIGURED (no real orders)");
       banner("v2-banner", "Research selected counterfactual + actual execution (executed_order, paper/live). " + liveMsg + ".", "warn");
       var data = await api("/api/step4/overview"); var perf = await api("/api/step4/performance");
       var perfA = await api("/api/step4/performance?basis=actual");
@@ -209,7 +209,7 @@
   }
 
   async function initLive() {
-    var liveEnabled = false, state = {}, symbolList = [], accountData = {};
+    var liveAvailable = false, liveArmed = false, state = {}, symbolList = [], accountData = {};
     function val(id) { var x = (document.getElementById(id).value || "").trim(); return x === "" ? null : Number(x); }
     function currentSymbol() { return document.querySelector("#live-sections [data-live-section]") ? document.querySelector("#live-sections [data-live-section]").getAttribute("data-live-section") : null; }
     function getState(sym) { if (!state[sym]) state[sym] = {risk: "0.5", cap: ""}; return state[sym]; }
@@ -284,7 +284,7 @@
       if (running || stopping) { st.risk = s.risk_pct_override != null ? String(s.risk_pct_override) : st.risk; st.cap = s.cap_usdt != null ? String(s.cap_usdt) : ""; }
       var disabled = (running || stopping) ? " disabled" : "";
       var riskErr = riskErrorFor(sym); var capErr = capErrorFor(sym);
-      var startDisabled = (!liveEnabled || running || stopping || !!riskErr || !!capErr) ? " disabled" : "";
+      var startDisabled = (!liveArmed || running || stopping || !!riskErr || !!capErr) ? " disabled" : "";
       var stopDisabled = (!(running || stopping)) ? " disabled" : "";
       var badgeState = stopping ? badgeText("STOPPING", "warn") : running ? badgeText("RUNNING", "bull") : badgeText("STOPPED", "neutral");
       var pos = s.position; var posHtml = pos ? badge(pos.side, pos.side === "LONG" ? "bull" : "bear") + ' <span class="mono">' + fmt(pos.qty, 4) + ' @ ' + fmt(pos.entry, 2) + '</span>' : '<span class="muted">flat</span>';
@@ -296,7 +296,7 @@
       var html = '<section class="card live-symbol-card" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + badgeState +
           (s.run_id ? '<span class="small muted mono">run ' + esc(s.run_id) + '</span>' : '') + '<span class="spacer"></span>' +
-          '<button type="button" class="btn primary sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + '>Start Live</button>' +
+          '<button type="button" class="btn primary sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + (liveArmed ? '' : ' title="Arm live trading first"') + '>Start Live</button>' +
           '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>Stop Live</button></div>' +
         '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
           '<span>owner ' + owner + '</span><span>pending ' + pending + '</span><span>position ' + posHtml + '</span>' +
@@ -318,7 +318,7 @@
       var errEl = document.querySelector('[data-live-risk-error="' + sym + '"]'); if (errEl) errEl.textContent = err;
       var capEl = document.querySelector('[data-live-cap-error="' + sym + '"]'); if (capEl) capEl.textContent = capErr;
       if (err || capErr) { box.innerHTML = '<div class="live-preview-empty">Size preview: fix Risk % / Cap first.</div>'; return; }
-      if (!liveEnabled) { box.innerHTML = '<div class="live-preview-empty">LIVE disabled — enable ENABLE_REAL_LIVE to preview size.</div>'; return; }
+      if (!liveAvailable) { box.innerHTML = '<div class="live-preview-empty">LIVE not configured — add Binance Spot Margin Cross credentials to .env, then restart.</div>'; return; }
       var st = getState(sym); var risk = st.risk === "" ? null : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
       var eqEl = document.querySelector('[data-live-equity="' + sym + '"]');
       if (cap == null && (!eqEl || eqEl.value === "—" || eqEl.value === "")) {
@@ -333,8 +333,25 @@
     }
     async function load() {
       var d = await api("/api/step4/live");
-      liveEnabled = !!d.live_enabled; accountData = d.account || {};
-      document.getElementById("v2-banner").innerHTML = '<div class="notice ' + (liveEnabled ? 'warn' : '') + '"><b>' + (liveEnabled ? "LIVE ENABLED" : "LIVE DISABLED") + '</b> · real-money Spot Margin Cross · ' + esc(d.message || "") + '</div>';
+      liveAvailable = !!d.available; liveArmed = !!d.armed; accountData = d.account || {};
+      var liveLabel = !liveAvailable ? "LIVE NOT CONFIGURED" : (liveArmed ? "LIVE ARMED" : "LIVE UNARMED");
+      document.getElementById("v2-banner").innerHTML = '<div class="notice ' + (liveArmed ? 'warn' : '') + '"><b>' + liveLabel + '</b> · real-money Spot Margin Cross · ' + esc(d.message || "") + '</div>';
+      var armRow = document.getElementById("live-arm-row");
+      if (armRow) {
+        if (!liveAvailable) armRow.innerHTML = '<span class="small muted">Binance Spot Margin Cross credentials missing — add BINANCE_API_KEY / BINANCE_API_SECRET to .env, then restart server.</span>';
+        else if (!liveArmed) armRow.innerHTML = '<button type="button" class="btn danger" id="live-arm-btn">Arm live trading</button><span class="small muted">Unarmed: Start disabled. Arm only unlocks real-money Start for this server session; no loop/order starts, resets on restart.</span>';
+        else armRow.innerHTML = '<button type="button" class="btn" id="live-arm-btn">Disarm live trading</button><span class="small muted">Armed: per-symbol Start sends real orders. Disarm stops all loops (existing OCO/SL/TP remain; no auto-close).</span>';
+        var armBtn = document.getElementById("live-arm-btn");
+        if (armBtn) armBtn.onclick = async function () {
+          if (!liveArmed) {
+            if (!window.confirm("ARM real-money live trading?\nThis only unlocks per-symbol Start for this server session; it does NOT start loops or place orders. Resets on restart/disarm.")) return;
+            try { await api("/api/step4/live/arm?confirm=ARM", {method: "POST"}); await load(); } catch (e) { alert("Arm failed: " + e.message); }
+          } else {
+            if (!window.confirm("DISARM live trading?\nAll running loops will stop. Existing positions are NOT auto-closed; SL/TP/OCO remain on the exchange.")) return;
+            try { await api("/api/step4/live/disarm?confirm=DISARM", {method: "POST"}); await load(); } catch (e) { alert("Disarm failed: " + e.message); }
+          }
+        };
+      }
       var sessions = d.sessions || {}; symbolList = d.symbols || [];
       symbolList.forEach(function (sym) { var x = sessions[sym]; if (x && !state[sym]) { state[sym] = {risk: x.risk_pct_override != null ? String(x.risk_pct_override) : "0.5", cap: x.cap_usdt != null ? String(x.cap_usdt) : ""}; } else if (x && (x.running || x.stopping)) { var st = getState(sym); st.risk = x.risk_pct_override != null ? String(x.risk_pct_override) : st.risk; st.cap = x.cap_usdt != null ? String(x.cap_usdt) : ""; } });
       document.getElementById("live-sections").innerHTML = symbolList.map(function (sym) { return renderSection(sym, sessions[sym]); }).join("") || '<div class="card"><div class="empty">No symbols.</div></div>';
@@ -366,7 +383,8 @@
       var t = ev.target; var kind = t.getAttribute ? t.getAttribute("data-live-input") : null; if (!kind) return;
       var sym = t.getAttribute("data-symbol"); var st = getState(sym); st[kind] = t.value;
       var errEl = document.querySelector('[data-live-risk-error="' + sym + '"]'); if (errEl) errEl.textContent = riskErrorFor(sym);
-      var startBtn = document.querySelector('[data-live-action="start"][data-symbol="' + sym + '"]'); if (startBtn) startBtn.disabled = !liveEnabled || !!riskErrorFor(sym);
+      var capEl = document.querySelector('[data-live-cap-error="' + sym + '"]'); if (capEl) capEl.textContent = capErrorFor(sym);
+      var startBtn = document.querySelector('[data-live-action="start"][data-symbol="' + sym + '"]'); if (startBtn) startBtn.disabled = !liveArmed || !!riskErrorFor(sym) || !!capErrorFor(sym);
       clearTimeout(t._previewTimer); t._previewTimer = setTimeout(function () { preview(sym); }, 300);
     });
     await load();
