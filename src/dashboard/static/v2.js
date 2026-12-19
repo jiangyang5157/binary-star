@@ -222,9 +222,13 @@
     }
     function riskDisabled(sym, session) { return !!(session && (session.running || session.stopping)); }
     function badgeText(t, cls) { return badge(t, cls); }
-    function lifecycleHtml(lc) {
+    function lifecycleHtml(lc, session) {
       if (!lc) return '<div class="live-preview-empty">No decision / execution yet — waiting for next 30m close.</div>';
       var nodes = lc.nodes || {};
+      // Old paper/actual ledger rows must not render as the current live session's rail.
+      if (session && session.started_ts && lc.state === "closed" && nodes.closed && nodes.closed.ts && nodes.closed.ts < session.started_ts) {
+        return '<div class="live-preview-empty">No trade in this live session yet — waiting for next 30m close.</div>';
+      }
       var order = [["selected", "Selected"], ["pending", "Pending"], ["entered", "Entered"], ["protected", "Protected"], ["closed", "Closed"]];
       return '<div class="lifecycle">' + order.map(function (x) {
         var n = nodes[x[0]] || {}; var st = n.state || "pending";
@@ -280,6 +284,8 @@
       var owner = s.owner ? '<span class="mono">' + esc(s.owner) + '</span>' : '<span class="muted">—</span>';
       var pending = s.pending ? '<span class="mono">' + esc(s.pending) + '</span>' : '<span class="muted">—</span>';
       var eq = s.equity_usdt ? Number(s.equity_usdt).toFixed(2) : "—";
+      var lc0 = s.lifecycle; var oldClosed = !!(s.started_ts && lc0 && lc0.state === "closed" && lc0.nodes && lc0.nodes.closed && lc0.nodes.closed.ts && lc0.nodes.closed.ts < s.started_ts);
+      var sessionClosed = s.ledger_closed != null && s.ledger_closed !== undefined ? (oldClosed ? 0 : s.ledger_closed) : (oldClosed ? 0 : 0);
       var html = '<section class="card live-symbol-card" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + badgeState +
           (s.run_id ? '<span class="small muted mono">run ' + esc(s.run_id) + '</span>' : '') + '<span class="spacer"></span>' +
@@ -287,9 +293,9 @@
           '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>Stop Live</button></div>' +
         '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
           '<span>owner ' + owner + '</span><span>pending ' + pending + '</span><span>position ' + posHtml + '</span>' +
-          '<span>ledger closed <b class="mono">' + esc(s.ledger_closed || 0) + '</b></span>' +
+          '<span>closed this session <b class="mono">' + esc(sessionClosed) + '</b></span>' +
           (s.last_error ? '<span style="color:#e07a7a">last_error ' + esc(s.last_error) + '</span>' : '') + '</div>' +
-        decisionStrip(s) + lifecycleHtml(s.lifecycle) +
+        decisionStrip(s) + lifecycleHtml(s.lifecycle, s) +
         '<div class="live-fields">' +
           '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk % (override)</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="blank = decision default" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = decision risk (0.5%)."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
           '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0" step="1" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = realtime equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '></div>' +

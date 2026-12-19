@@ -170,11 +170,17 @@ class LiveLoop:
         open_ref = st.get("open")
         states = self.ledger.states()
         by_ref = {s.get("execution_ref"): s for s in states}
+        session_start = int(self.started_ts or self.min_decision_ts)
         ref = open_ref or pending_ref
         if not ref and states:
-            def _latest_ts(s):
-                return max(int((s.get(k) or {}).get("ts") or 0) for k in ("submitted", "filled", "closed", "cancelled"))
-            ref = max(states, key=_latest_ts).get("execution_ref")
+            # Only show a closed rail from THIS live session; old paper/actual ledger rows are historical.
+            recent = [s for s in states
+                      if int(((s.get("closed") or {}).get("ts") or 0)) >= session_start
+                      and s.get("closed")]
+            if recent:
+                def _latest_ts(s):
+                    return max(int((s.get(k) or {}).get("ts") or 0) for k in ("submitted", "filled", "closed", "cancelled"))
+                ref = max(recent, key=_latest_ts).get("execution_ref")
         s = by_ref.get(ref) if ref else None
         dec = self._last_decision
         if s is not None:
@@ -273,6 +279,10 @@ class LiveLoop:
             life = self._build_lifecycle(st)
         except Exception:  # noqa: BLE001
             open_risk = notional = pending_risk = 0.0; life = None
+        session_start = int(self.started_ts or self.min_decision_ts)
+        all_closed = self.ledger.closed_trades()
+        session_closed = sum(1 for s in all_closed
+                             if int(((s.get("closed") or {}).get("ts") or 0)) >= session_start)
         pos = None
         p = self._position_cache
         if p is not None:
@@ -292,8 +302,8 @@ class LiveLoop:
             "risk_pct_override": self.runner.risk_pct_override, "cap_usdt": self.cap_usdt,
             "risk_pct_effective": risk_pct, "risk_base_usdt": round(self.runner.risk_base_usdt(), 4),
             "open_risk_usdt": open_risk, "notional_usdt": notional, "pending_risk_usdt": pending_risk,
-            "ledger_closed": len(self.ledger.closed_trades()), "last_decision": dec,
-            "lifecycle": life,
+            "ledger_closed": session_closed, "ledger_total_closed": len(all_closed),
+            "last_decision": dec, "lifecycle": life,
         }
         with self._state_lock:
             self._snapshot = snap

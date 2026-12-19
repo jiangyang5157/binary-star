@@ -258,3 +258,21 @@ def test_live_loop_log_scope_carries_live_run_id(tmp_path, monkeypatch):
                     cycle_fn=cycle, min_decision_ts=0)
     loop.tick(now)
     assert seen and seen[0].get("run_id") == loop.run_id and seen[0].get("symbol") == "XAUTUSDT"
+
+
+def test_live_loop_hides_previous_paper_closed_lifecycle(tmp_path, monkeypatch):
+    """XAUT's old paper actual must not show as the current live session lifecycle."""
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    led = ExecutionLedger("XAUTUSDT", root=tmp_path)
+    old = _view(500, "old"); old_intent = old.intent
+    led.record_submitted("ex_old", old, old_intent, 0.012, mode="paper")
+    led.record_filled("ex_old", ts=1000, price=3676.0, qty=0.012, order_id="p")
+    led.record_protected("ex_old", ts=1000, ok=True, stop_loss=3650, take_profit=3700)
+    led.record_closed("ex_old", ts=2000, price=3700, qty=0.012, reason="tp", fee=0.1)
+    now = 1797390000000
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=FakeLiveBroker(), decision_source=SeqSource(),
+                    min_decision_ts=now)
+    st = loop.status()
+    assert st["ledger_closed"] == 0 and st["ledger_total_closed"] == 1
+    assert st["lifecycle"] is None
