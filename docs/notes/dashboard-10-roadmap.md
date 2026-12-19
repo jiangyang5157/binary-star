@@ -1,9 +1,11 @@
 # Dashboard 9 → 10/10 roadmap（2026-12-19）
 
+> **Historical / mostly superseded（2026-12-19 后续注）**：本文是清理/实现过程中的 roadmap；其中 "/live 是 placeholder"、旧 dashboard/legacy 仍在、测试数（438）等描述已过时。后续已实现 Live A + multi-symbol live、语义化 API/文件（`/api/{meta,bindings,overview,decisions,audits,performance,data,live,executions,paper/replay}`；`dashboard.py`/`dashboard.js`/`*.html`，无 `*_v2`），并清理旧 dashboard/legacy。当前状态见 [`README.md`](../../README.md)、[`TODO.md`](../../TODO.md)、[`live-a-design.md`](live-a-design.md)；本文仅作历史/设计参考。
+
 > 当前：**9/10**（read-only Step4 research dashboard；438 tests；Playwright 桌面/移动 QA 通过）。
 > 10/10 不是“再美化一下”，而是把 **Step4 从 research/decision-data plane 接到真实执行与 actual outcome**，再退役 legacy UI。
 > 本文是计划，不是承诺已实现；实施时每个 Phase 一个 commit + 验收 gate。
-> **重要修正（2026-12-19）**：order management/执行层**大量复用现有 `src/execution/` + `BinanceMarginClient`**，不是从零重写；详见 [`order-management-reuse-map.md`](order-management-reuse-map.md)。
+> **重要修正（2026-12-19）**：order management/执行层**大量复用现有 `src/execution/` + `BinanceMarginClient`**，不是从零重写；详见 [`order-management-reuse-map.md`](../archive/legacy-2026-12/notes/order-management-reuse-map.md)。
 
 ## 1. 当前 9/10 的真实缺口
 
@@ -35,7 +37,7 @@
 
 1. **先 Paper，后 Live**：新执行层先 `mode=paper`，用真实 micro bar next-open 模拟 fill；同一接口换 live adapter。**不直接拿真钱试新链路**。
 2. **Step4 无状态不变**：`portfolio_decision.selected` 只给 proposal；busy/owner/position 只在新 execution/order management。one symbol one order，持仓期间忽略新 selected，只有 owner 退出后才可再进。
-3. **复用 order management 资产，只做 Step4 适配（2026-12-19 修正）**：复用 `BinanceMarginClient` 下单原语、`Executor` sizing/入场、`ExecutionLoop` 状态机（one symbol one position/no redecide/pending timeout）、`GuardianExitAdapter` OCO 管理、`LiveRunner` 生命周期/持久化、`PaperExchange` 回放 harness；**Step4 v1 用 fixed SL/TP**（`ExitPolicyConfig(breakeven_r=0, trail_start_r=0, trail_distance_r=0, partial_tp=[])`），不启用旧默认 trailing/partial/BE；新 `Step4LiveRunner`（或注入 decision source）替换旧 `_decide`；旧 runner 保留 legacy 直到新链路通过。完整复用/缺口表见 [`order-management-reuse-map.md`](order-management-reuse-map.md)。
+3. **复用 order management 资产，只做 Step4 适配（2026-12-19 修正）**：复用 `BinanceMarginClient` 下单原语、`Executor` sizing/入场、`ExecutionLoop` 状态机（one symbol one position/no redecide/pending timeout）、`GuardianExitAdapter` OCO 管理、`LiveRunner` 生命周期/持久化、`PaperExchange` 回放 harness；**Step4 v1 用 fixed SL/TP**（`ExitPolicyConfig(breakeven_r=0, trail_start_r=0, trail_distance_r=0, partial_tp=[])`），不启用旧默认 trailing/partial/BE；新 `Step4LiveRunner`（或注入 decision source）替换旧 `_decide`；旧 runner 保留 legacy 直到新链路通过。完整复用/缺口表见 [`order-management-reuse-map.md`](../archive/legacy-2026-12/notes/order-management-reuse-map.md)。
 4. **Actual audit 独立**：新增 `execution_outcome_audit`（`basis=executed_order`, `execution_ref`）或等价明确结构；`portfolio_outcome_audit` 保留 selected counterfactual。两者可共用 outcome 计算，但 **key/schema/来源不同**，不互相覆盖。
 5. **Timeout 语义分开**：
    - `portfolio_outcome_audit.timeout` = **research evaluation horizon**（macro-relative，15m_1h 48 bars）；

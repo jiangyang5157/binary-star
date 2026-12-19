@@ -1,16 +1,17 @@
-# BinaryStar — Step1–4 research workflow
+# BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
-> **Status: Step1–4 research / decision-data plane 已冻结（2026-12-19）**；live trading、order management 消费 Step4、dashboard、evolution **尚未接入**。
-> 当前 review & 清理记录：[`docs/notes/step1-4-review-2026-12-19.md`](docs/notes/step1-4-review-2026-12-19.md)；下一步 TODO：[`TODO.md`](TODO.md)。
+> **Status (2026-12-19)**：Step1–4 research / decision-data plane 已冻结；**0-LLM execution core、Binance Spot Margin live（Live A + per-symbol multi-symbol live）、只读 dashboard 已接入**。旧 Sniper / Guardian / LiveRunner / LLM / Step3 / 旧 dashboard 已清理。
+> 真实账户 canary / forward validation **尚未开始**；当前 **211 tests**（以 `pytest --collect-only` 为准）。下一步见 [`TODO.md`](TODO.md)；live 设计与限制见 [`docs/notes/live-a-design.md`](docs/notes/live-a-design.md)、[`docs/notes/multi-symbol-live.md`](docs/notes/multi-symbol-live.md)。
 
 ## 当前是什么
 
 - **Step1 raw / Step2 Observation**：冻结；canonical 数据根 `data/` = **BTC 720d（34,654 obs）+ XAUT 全部可用（12,161 obs；2026-03-26 上市后）**；旧 `data_360/`、`data_720/`、`data_xaut_1h4h/`、`data_180/` 已删除（历史报告保留）。
-- **Step3 observation_read**：代码/config/prompt 保留，**可选、默认 `read_mode: none`，当前不调用**；canonical 根没有 reads；历史上 180d 的 119 条 reads 在 `research/step4/archive/step3_reads_180d/`。
+- **Step3 observation_read**：**已退役**（代码/config/prompt 已删；`read_mode=required` 被 builder 拒绝，当前只支持 `read_mode: none`）。canonical 根没有 reads；历史 119 条 reads 已不在归档中。
 - **Step4 strategy_decision / portfolio_decision**：本地 0-LLM 决策；支持 symbol binding、多策略 priority、无状态 candidates + selected。
 - **Step4 portfolio_outcome_audit**：post-trade outcome audit（selected decision → future raw → **tp/sl/timeout** resolved；`t1`=next micro open；timeout=macro-relative `audit.timeout_macro_bars`；counterfactual 标记）。
-- **Dashboard**：`/overview` `/live` `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；dashboard API 使用语义路径 `/api/{meta,bindings,overview,decisions,audits,performance,data,live,executions}`（不再有 `/api/step4`）。
-- **未接**：order management / live loop 消费 Step4 selected；dashboard 的 live 实际交易（placeholder）；evolution；实际成交 audit；forward/live 验证。
+- **Execution core v1**：`OrderIntent → ExecutionRunner + PaperBroker/BinanceMarginBroker + FixedSlTpPolicy + ExecutionLedger + Reconciler`；actual audit 基于 executed order/fill。
+- **Live A + multi-symbol live**：`BinanceMarginBroker` + `LiveLoop`；`/live` 为真实 live 页面（Arm/Disarm + per-symbol Start/Stop）；**无 env gate**。
+- **Dashboard**：`/overview` `/live` `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；dashboard API 使用语义路径（见下，不再有 `/api/step4` 或 `*_v2` 文件）。
 
 ## 当前两个策略（research-final）
 
@@ -22,36 +23,34 @@
 > 两者都是 **research candidate v1**，不是 live/forward validated；XAUT short-only/down-regime 风险最大；详见 [`step4-btc-v1.md`](docs/notes/step4-btc-v1.md)、[`step4-xaut-v1.md`](docs/notes/step4-xaut-v1.md)。
 > Trailing overlay 已研究，**不采用**；v1 保持 fixed SL 2.5 ATR (BTC) / 2.0 ATR (XAUT) + TP 2R。
 
-## 当前 Flow（Step1–4）
+## 当前 Flow（0-LLM）
 
 ```mermaid
 flowchart LR
   H[Step1 history/raw] --> O[Step2 Observation]
-  O -. optional .-> R[Step3 observation_read]
   O --> SD[Step4 strategy_decision<br/>single]
   O --> PD[Step4 portfolio_decision<br/>multi: candidates+selected]
-  R -. read_mode=required .-> SD
-  R -. read_mode=required .-> PD
   SD --> OA[Step4 portfolio_outcome_audit]
   PD --> OA
-  OA -. next .-> DASH[dashboard]
-  OA -. next .-> EVO[evolution]
-  PD -. next .-> OM[order management / live]
-  OM -. next .-> DASH
+  PD --> OM[ExecutionRunner<br/>paper or Binance live]
+  OM --> EA[execution_outcome_audit]
+  OA --> DASH[dashboard]
+  EA --> DASH
+  OM --> DASH
 ```
 
 - **single** binding → `strategy_decision` artifact（保持原路径）。
-- **multi** binding（`strategies: [...]`）→ `portfolio_decision`（无状态）：`candidates` 按 priority、`selected` 最高优先级合法 enter、`suppressed_by_priority`；**不处理 busy/owner**（那属 order management/live loop）。
+- **multi** binding（`strategies: [...]`）→ `portfolio_decision`（无状态）：`candidates` 按 priority、`selected` 最高优先级合法 enter、`suppressed_by_priority`；**不处理 busy/owner**（那属 execution / live loop）。
 - `portfolio_outcome_audit` 审计 **selected decision** 的 forward outcome（`basis=selected_decision`, `counterfactual=true`, `execution_ref=null`）；**不是 actual execution**；resolved = tp/sl/**timeout**；`t1`=next micro open，timeout 用 macro bars（15m_1h 48 / 1h_4h 24，profile `audit.timeout_macro_bars`）。
-- 旧 Stage 6 `src/stages/audit.py`（旧 `decision` + legacy exit_policy）仍在，但**不是 Step4 audit**；旧 dashboard/live 仍走 legacy 链路。
+- 旧 Stage 6 audit / 旧 dashboard / 旧 live 链路已删除；不存在 legacy `stages/audit.py`、`src/strategies`。
 
 ## 配置（主入口）
 
 - 主 binding：[`config/strategy_decision.yaml`](config/strategy_decision.yaml) — `symbols.<SYM>.strategies: [{strategy, release, priority, read_mode, exit_overlay}]` + `portfolio: {max_positions: 1, selection: priority}`；当前 BTC/XAUT 各 1 个 release（priority 10）。
 - releases：`config/strategies/ema_adx_band_btc_v1.yaml`、`config/strategies/ema_macro_trend_xaut_v1.yaml`。
 - defaults：`exit_overlay: {mode: none}`（BTC/XAUT 不 override）；`read_mode: none`；risk_pct 0.5 / min_rr_net 1.2 等。
-- **Overrides 现状**：Step4 用 **release params + symbol binding + research YAML overrides**；旧的 A′ `strategies/<name>/overrides/<SYM>.yaml` 仅 legacy dashboard/live 用，不再用于 Step4 主线。
-- 多策略 priority 固定写配置；dashboard 未来只做选 symbol/start-stop/只读；不 live 拖拽。
+- **Overrides 现状**：Step4 用 **release params + symbol binding + research YAML overrides**；旧 A′ `strategies/<name>/overrides/<SYM>.yaml` 已清理。
+- 多策略 priority 固定写配置；dashboard 只做选 symbol/start-stop/只读；不 live 拖拽。
 
 ## 常用命令
 
@@ -76,68 +75,63 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 ```
 
 > 历史研究命令里出现的 `data_360/`、`data_720/`、`data_xaut_1h4h/` 已删除；canonical `data/` 已合并对应数据；历史报告保留为证据，不要再引用已删根。
+> Dashboard 启动：`python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload`；默认 `UNARMED`（无 env）；`Arm live trading` → per-symbol `Start Live`。
 
-## 目录
+## Execution core v1
 
-- `config/` — 主 binding、releases、Step2/3 configs、legacy configs
-- `src/` — 当前 Step1–4 + legacy（旧 dashboard/live 仍用旧 `src/strategies`、`src/execution`、旧 stages）
-- `research/step4/` — 研究归档：`configs/`、`reports/`、`base/`、`archive/step3_reads_180d/`；索引 [`research/step4/README.md`](research/step4/README.md)
-- `data/` — canonical，gitignored（3.0G）
-- `docs/notes/` — 当前设计/冻结/研究文档；旧文档在 `docs/archive/legacy-2026-12/`
-- `docs/order-management/` — moved to `docs/archive/legacy-2026-12/order-management/` (old MarginOrderExecutor checklists)
-- `scripts/` — 当前 Step4 研究/审计脚本 + 大量 legacy 脚本（见 TODO）
-- `tests/` — 456 tests
-
-## Execution core v1（paper-first；2026-12-19）
-
-- **open/pending 语义（对齐旧 MarginOrderExecutor）**：open 持仓 = owner，不新开/不反转，只 SL/TP/OCO；pending 未成交 → 新 ENTER cancel 旧 pending + 新 execution_ref 下单；HOLD 保留 pending；旧 pending `cancelled` 不进 actual audit。**没有 daily-loss halt（旧 order management 无此概念；默认撤回）。**
-
-
-- 新 order management 核心（domain naming，不新增 `step4_*`）：`intents.py` / `decision_sources.py` / `brokers.py` / `exit_policies.py` / `paper_broker.py` / `ledger.py` / `reconciler.py` / `execution_runner.py`。
-- 复用现有 `BinanceMarginClient`/`Executor` sizing/`ExecutionGate` 思路；旧 `live_runner.py`/`exit_policy.py`/`guardian_adapter.py` 仍 legacy（新 `FixedSlTpPolicy` 不启用旧 BE/trail/partial）。
+- **open/pending 语义**：open 持仓 = owner，不新开/不反转，只 SL/TP/OCO；pending 未成交 → 新 ENTER cancel 旧 pending + 新 execution_ref 下单；HOLD 保留 pending；旧 pending `cancelled` 不进 actual audit。**没有 daily-loss halt**（旧 order management 无此概念；默认撤回/不做）。
+- 新 order management 核心（domain naming，不新增 `step4_*`）：`intents.py` / `decision_sources.py` / `brokers.py` / `exit_policies.py` / `paper_broker.py` / `ledger.py` / `reconciler.py` / `execution_runner.py`；live 用 `binance_broker.py` / `live_loop.py`；下单原语复用 `executor.py`（当前 live 仍依赖，**不是 legacy**）。
+- `FixedSlTpPolicy` 为 v1 退出策略；不启用旧 BE/trail/partial（旧 exit policy 已删）。
 - actual audit：`execution_outcome_audit`（`basis=executed_order`、`counterfactual=false`、`execution_ref`、actual fills/fees）；与 selected `portfolio_outcome_audit` 分开。
-- 已实现 paper：next micro open fill、OHLC/SL-first/gap、fee、one symbol one order、busy 忽略新 decision、startup reconcile、ledger。
-- 尚未：Binance live broker/threaded runner、dashboard Actual/Live 真页面、legacy 退役。
-- 设计/复用：`docs/notes/order-management-architecture.md`（旧 reuse map 在 archive）。
+- paper replay：`POST /api/paper/replay?symbol=XAUTUSDT`（`run_paper_replay`；**historical replay，不是真钱**；0 LLM；默认 fresh 会重置该 symbol 的 paper ledger/actual audits；**当前无 UI 按钮，仅 API/测试用**）。
+- 历史 paper actual（XAUT +1.954R）已归档到 `research/step4/archive/paper_actual_xaut_20261216/`，canonical actual/ledger 归零；`Actual — paper` 不再出现在主 Performance/Audits UI。
 
-## Logging（2026-12-19）
+## Live A / multi-symbol live
 
-- 结构化日志：`data/logs/app.jsonl`；`run_id` / `flow_id` / `request_id` / `execution_ref` / `decision_ref` 贯穿 Step1–4 → execution → audit → dashboard。
-- 设计/事件目录：`docs/notes/logging-design.md`；查询：`python3 scripts/log_query.py --flow req_... --json` / `--run_id` / `--execution-ref`；dashboard `/logs`（Flow/Run 列）。
-- 已加：history 既有；observation item/skip；strategy_decision per-decision；outcome audit outcome/open/pending；execution reconcile/submitted/fill/protect/exit/skip；paper start/done；actual audit per actual；dashboard request/preflight/paper_replay/audit_run/client_error。
-- **Live A（2026-12-19）**：`BinanceMarginBroker` + `LiveLoop` + per-symbol `/live`；**无 env**：启动默认 `UNARMED` → `Arm live trading` → per-symbol Start；cap optional/risk 0.5%/无 daily-loss halt；详见 `docs/notes/live-a-design.md`。真实 canary/forward validation 尚未开始。
-
-## Actual paper execution（2026-12-19）
-
-- 新 core 的 paper replay：`POST /api/paper/replay?symbol=XAUTUSDT`（`run_paper_replay`；Step4 selected → ExecutionRunner/PaperBroker → ledger → `execution_outcome_audit`；**historical replay，不是真钱**；0 LLM；默认 fresh 会重置该 symbol 的 paper ledger/actual audits；**当前无 UI 按钮，仅 API/测试用**）。
-- Dashboard：Audits Basis 筛选（All/Research/Actual live）、Performance Source selector（Research/Actual live）；旧 paper replay 控制已从 `/live` 移除。
-- 历史 paper replay（historical paper replay；**不是真钱**；cap 100 / risk base=cap / risk 0.5% → $0.50）：BTC size_zero（< min qty）跳过；XAUT 1 closed TP +1.954；XAUT 重叠 selected 被 owner 阻塞，paper actual 1 笔 vs research counterfactual 2 笔。**2026-12-19：该旧 paper actual 已归档到 `research/step4/archive/paper_actual_xaut_20261216/`，canonical actual/ledger 归零，避免与 live actual 混淆。**
-- `execution_outcome_audit` artifact：`basis=executed_order`、`counterfactual=false`、`execution_ref`、actual fills/exit/fee。
-- 自评：**9/10**（paper-first execution + actual dashboard）；10/10 还差真实 Binance live adapter/threaded loop、真实 multi-release、legacy 退役、forward。
-- 说明/QA：`docs/notes/execution-actual-v1.md`、`docs/notes/evidence/dashboard-v2/actual-*`、`live-paper.png`。
+- **无 env gate**：`ENABLE_REAL_LIVE` 已移除；server 启动默认 `UNARMED`；`/live` 点 **Arm live trading**（仅内存，重启自动 UNARMED）解锁 per-symbol **Start Live**；`Disarm` 停所有 loop（不自动平仓）。Start 校验 armed + credentials；`Stop` 只停新决策/新单，不自动平仓；已有 SL/TP/OCO 留在交易所。
+- 每个 symbol 独立 `LiveLoop`/Start/Stop；process flock；account 汇总（open risk/notional）；run_id 日志传播；状态快照 no-network；无全局 total risk budget。
+- Sizing：`risk base = cap（若设）else account equity`；`risk_usdt = risk base × risk_pct`；cap optional（留空=equity）且同时是 notional cap；min qty/notional 不足直接 skip；risk 默认 0.5%。live 不再有 cap/equity 手动输入，equity 在 Start 时只读获取。
+- 真实 canary / forward validation 未开始；已知限制（margin borrow interest 未进 R、pending cancel race、multi-release 真实 priority）见 `live-a-design.md` §4 与 `TODO.md`。
 
 ## Dashboard
 
-- 页面：`/overview`（bindings + latest selected/audit + KPIs）、`/live`（per-symbol Live；Arm/Disarm + Start/Stop）、`/decisions`（candidates/selected/suppressed + detail；默认 ENTER）、`/audits`（research counterfactual + Actual live）、`/performance`（Cumulative performance：net R / USDT，按 exit time；by release/side）、`/data`（canonical/bindings）、`/logs`（event stream）、`/tools`（position size）。
-- API 语义路径：`/api/{meta,bindings,overview,decisions,decisions/{symbol}/{key},audits,audits/run,audits/run-actual,performance,data,live,executions,paper/replay}`；**不再有 `/api/step4`**。
-- 启动：`python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload`；live 默认 `UNARMED`（无 env）；`Arm live trading` → per-symbol `Start Live`。
+- 页面：`/overview`（bindings + latest selected/audit + KPIs）、`/live`（per-symbol Live；Arm/Disarm + Start/Stop）、`/decisions`（candidates/selected/suppressed + detail；默认 ENTER）、`/audits`（research counterfactual + Actual executed）、`/performance`（Cumulative performance；按 exit time；Research/Actual）、`/data`（canonical/bindings）、`/logs`（event stream）、`/tools`（position size）。
+- API 语义路径：`/api/{meta,bindings,overview,decisions,decisions/{symbol}/{key},audits,audits/run,audits/run-actual,performance,data,live,executions,paper/replay}`；live 操作：`/api/live/{arm,disarm,start,stop,preflight}`；另有 `/api/logs`、`/api/tools/qty`、`/api/client-error`。**不再有 `/api/step4`**，模板/JS 不再有 `*_v2` 命名。
+- 说明/QA：`docs/notes/performance-metrics.md`、`docs/notes/live-a-design.md`。
 
-## 当前文档（先读）
+## Logging
 
-- [Step1–4 review & verdict](docs/notes/step1-4-review-2026-12-19.md)
-- [TODO / 下一步](TODO.md)
-- [Dashboard redesign plan + audit t1/timeout](docs/archive/legacy-2026-12/notes/dashboard-redesign-plan-2026-12-19.md)
-- [Dashboard v2 QA / self-score](docs/archive/legacy-2026-12/notes/dashboard-v2-qa-2026-12-19.md)
-- [9→10/10 roadmap](docs/notes/dashboard-10-roadmap.md)
-- [Decision grid / micro × N](docs/notes/decision-grid.md)
-- [15m grid pilot report](research/step4/reports/step4-grid15m-v1-pilot.md) — **pilot gate 不支持切 15m（one-position busy）**
-- [Order management 复用地图](docs/archive/legacy-2026-12/notes/order-management-reuse-map.md)
+- 结构化日志：`data/logs/app.jsonl`；`run_id` / `flow_id` / `request_id` / `execution_ref` / `decision_ref` 贯穿 Step1–4 → execution → audit → dashboard。
+- 设计/事件目录：`docs/notes/logging-design.md`；查询：`python3 scripts/log_query.py --flow req_... --json` / `--run_id` / `--execution-ref`；dashboard `/logs`（Flow/Run 列）。
+
+## 目录
+
+- `config/` — 主 binding、releases、执行/观察配置、timeframe profiles
+- `src/` — 当前 0-LLM 链路（Step1–4 + execution + live + dashboard）；旧 code 已清
+- `research/step4/` — 研究证据：`configs/`、`reports/`、`base/`、`grid15m/`、`archive/paper_actual_xaut_20261216/`；索引 [`research/step4/README.md`](research/step4/README.md)（`step4_` 是 workflow 阶段名，**不删**）
+- `data/` — canonical，gitignored（3.0G）
+- `data_15m/` — 15m pilot 研究根，gitignored（416M；去留待 owner 决定）
+- `docs/notes/` — 当前设计/冻结/研究文档；历史/已废弃文档在 `docs/archive/legacy-2026-12/`
+- `scripts/` — 当前 Step4 研究/审计 + 运维脚本；`step4_*` 为研究脚本
+- `tests/` — 211 tests
+
+## 文档入口
+
+**当前**
+- [Live A 设计/实现 + 已知限制](docs/notes/live-a-design.md)
+- [Multi-symbol live](docs/notes/multi-symbol-live.md)
 - [Order management architecture & naming](docs/notes/order-management-architecture.md)
 - [Logging design / event catalog](docs/notes/logging-design.md)
 - [Performance metrics — R / cumulative / USDT](docs/notes/performance-metrics.md)
-- [Step4-BTC v1](docs/notes/step4-btc-v1.md) · [Step4-XAUT v1](docs/notes/step4-xaut-v1.md)
-- [Step4 research archive index](research/step4/README.md)
-- [multi-strategy phase2](research/step4/reports/step4-portfolio-phase2.md) · [outcome audit](research/step4/reports/step4-portfolio-outcome-audit.md)
-- [cleanup log](docs/archive/legacy-2026-12/notes/cleanup-log-2026-12-19.md)
-- Step1/2 冻结（Step3 LLM 已退役）：`docs/notes/design-step2-observation.md`；旧 Step3/旧数据冻结文档在 `docs/archive/legacy-2026-12/notes/`
-- 旧架构/实验/冻结前文档：`docs/archive/legacy-2026-12/`（仅历史参考）
+- [Decision grid / 15m pilot](docs/notes/decision-grid.md)
+- [Step4-BTC v1](docs/notes/step4-btc-v1.md) · [Step4-XAUT v1](docs/notes/step4-xaut-v1.md) · [Step4 research archive index](research/step4/README.md)
+- [TODO / 下一步](TODO.md)
+
+**历史 / 已被替代（只读参考）**
+- [Step1–4 review 2026-12-19](docs/notes/step1-4-review-2026-12-19.md)（当时状态；已被 live/execution 实现超越）
+- [Execution actual v1（Phase 2a paper）](docs/notes/execution-actual-v1.md)（Live A 之前的阶段记录）
+- [Dashboard 10/10 roadmap](docs/notes/dashboard-10-roadmap.md)（计划；大部分已实现/已清理）
+- [Legacy cleanup audit](docs/notes/legacy-cleanup-audit-2026-12-19.md)（清理记录）
+- [Step4 interface contract](docs/notes/design-step4-interface-contract.md) · [Step4 strategy_decision 设计草案](docs/notes/design-step4-strategy-decision.md)（v0.2 `vp_regime` 时期）
+- [Step2 Observation 设计](docs/notes/design-step2-observation.md)（Step1/2 规格；Step3/LLM/snapshot 部分已过时）
+- [docs/archive/legacy-2026-12/](docs/archive/legacy-2026-12/)（旧架构/实验/冻结前文档）

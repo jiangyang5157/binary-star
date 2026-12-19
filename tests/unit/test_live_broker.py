@@ -285,3 +285,98 @@ def test_cap_validation():
     for bad in ("0", "-1", "abc"):
         with pytest.raises(ValueError):
             validate_cap_usdt(bad)
+
+
+def test_binance_broker_api_error_is_not_flat_or_exit(tmp_path, monkeypatch):
+    """A transient position API failure must never emit a fake exit / false flat."""
+    c = FakeMarginClient(); b = BinanceMarginBroker(c, "XAUTUSDT", bar_ms=900_000)
+    assert b.place_market_order("XAUTUSDT", "BUY", 0.5, stop_loss=90.0, take_profit=110.0) == "42"
+    c.position = SimpleNamespace(net_qty=0.5); c.avg = 100.0
+    c.trades = [{"time": 1, "isBuyer": True, "price": 100.0, "qty": 0.5, "commission": 0.05},
+                {"time": 2, "isBuyer": False, "price": 110.0, "qty": 0.5, "commission": 0.1}]
+    b.on_bar({"close": 100.0}); b.drain_events()
+    assert b.place_oco_order("XAUTUSDT", "SELL", 0.5, 110.0, 90.0, 89.9)
+    c.position = None
+    boom = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("network down"))
+    monkeypatch.setattr(c, "get_symbol_position", boom)
+    with pytest.raises(RuntimeError):
+        b.on_bar({"close": 110.0})
+    assert b.drain_events() == [] and b._tracked is not None
+    # place guard also must not trade on unknown state
+    assert b.place_market_order("XAUTUSDT", "BUY", 0.5) is None
+    # recovery: real state + trades -> proper exit
+    monkeypatch.undo(); c.trades = c.trades[:1] + [{"time": int(time.time()*1000)+1000, "isBuyer": False, "price": 110.0, "qty": 0.5, "commission": 0.1}]
+    b.on_bar({"close": 110.0}); ev = b.drain_events()
+    assert len(ev) == 1 and ev[0].kind == "exit" and ev[0].price == 110.0
+
+
+def test_binance_broker_exit_waits_for_closing_trades(tmp_path):
+    c = FakeMarginClient(); b = BinanceMarginBroker(c, "XAUTUSDT", bar_ms=900_000)
+    b.place_market_order("XAUTUSDT", "BUY", 0.5, stop_loss=90.0, take_profit=110.0)
+    c.position = SimpleNamespace(net_qty=0.5); c.avg = 100.0
+    b.on_bar({"close": 100.0}); b.drain_events(); b.place_oco_order("XAUTUSDT", "SELL", 0.5, 110.0, 90.0, 89.9)
+    c.position = None; c.trades = []
+    with pytest.raises(RuntimeError):
+        b.on_bar({"close": 110.0})
+    assert b.drain_events() == [] and b._tracked is not None
+    c.trades = [{"time": int(time.time()*1000)+1000, "isBuyer": False, "price": 110.0, "qty": 0.5, "commission": 0.1}]
+    b.on_bar({"close": 110.0}); ev = b.drain_events()
+    assert len(ev) == 1 and ev[0].kind == "exit" and ev[0].fee == 0.1
+
+
+def test_live_loop_equity_error_still_runs_runner_on_bar(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    class EquityDown(FakeLiveBroker):
+        def account_equity_usdt(self):
+            raise RuntimeError("margin account timeout")
+    broker = EquityDown(); source = SeqSource()
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=broker, decision_source=source,
+                    cycle_fn=lambda *a: {}, min_decision_ts=0, tick_seconds=1.0)
+    calls = []
+    orig = loop.runner.on_bar
+    def spy(bar): calls.append(bar); return orig(bar)
+    loop.runner.on_bar = spy
+    loop.tick(1_797_390_000_000)
+    # one pre-cycle poll + one post-cycle poll (min_ts=0 triggers the empty cycle_fn)
+    assert len(calls) == 2
+    assert loop.status()["equity_usdt"] == 0.0
+
+
+def test_track_existing_restart_reads_trades_since_fill(tmp_path):
+    """After restart with an open ledger-owned position, only trades since fill count."""
+    from src.execution.brokers import Position
+    c = FakeMarginClient(); c.position = SimpleNamespace(net_qty=0.5); c.avg = 100.0
+    c.trades = [
+        {"time": 1000, "isBuyer": False, "price": 80.0, "qty": 0.5, "commission": 9.0},   # old, unrelated
+        {"time": 2000, "isBuyer": False, "price": 110.0, "qty": 0.5, "commission": 0.1},  # this exit
+    ]
+    b = BinanceMarginBroker(c, "XAUTUSDT", bar_ms=900_000)
+    b.track_existing(Position("XAUTUSDT", "LONG", 0.5, 100.0), fill_ts=1500, sl=90.0, tp=110.0)
+    c.position = None
+    b.on_bar({"close": 110.0}); ev = b.drain_events()
+    assert len(ev) == 1 and ev[0].kind == "exit"
+    assert ev[0].price == 110.0 and ev[0].fee == 0.1 and ev[0].reason == "tp" and ev[0].qty == 0.5
+
+
+def test_runner_adopts_accepted_position_under_submitted_ledger_owner(tmp_path, monkeypatch):
+    """Accepted entry with lost fill event: adopt submitted broker position and protect it."""
+    from src.execution.execution_runner import ExecutionRunner
+    from src.execution.exit_policies import FixedSlTpPolicy
+    from src.execution.execution_runner import load_executor_config
+    from src.store.paths import data_root_for
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    led = ExecutionLedger("XAUTUSDT", root=tmp_path)
+    broker = FakeLiveBroker()
+    runner = ExecutionRunner("XAUTUSDT", decision_source=SeqSource(), broker=broker,
+                             exit_policy=FixedSlTpPolicy(), ledger=led, mode="live",
+                             balance_usdt=1000.0, cap_usdt=None)
+    assert runner.status()["blocked"] == ""
+    v = _view(1000, "p-adopt")
+    led.record_submitted("ex_adopt", v, v.intent, 0.5, mode="live")
+    broker.position = Position("XAUTUSDT", "LONG", 0.5, 100.0, 90.0, 110.0)
+    runner.on_bar({"open_time": 2000})
+    assert runner.status()["open"] == "ex_adopt"
+    st = led.open_state()
+    assert st.get("filled") and st.get("protected", {}).get("ok") is True
+    assert runner.status()["blocked"] in ("open", "")

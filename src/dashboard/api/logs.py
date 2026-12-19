@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api", tags=["Logs"])
 
 @router.get("/logs")
 def logs(component: str = Query(""), symbol: str = Query(""),
-         limit: int = Query(200, ge=1, le=5000),
+         limit: int = Query(200, ge=1, le=50000),
          window: int = Query(1440, ge=1, le=525600),
          flow_id: str = Query(""), run_id: str = Query(""), request_id: str = Query(""),
          event: str = Query(""), q: str = Query("")) -> dict[str, Any]:
@@ -20,7 +20,7 @@ def logs(component: str = Query(""), symbol: str = Query(""),
     from src.utils.run_log import COMPONENTS, log_summary, read_logs
 
     sessions = live_status()
-    all_logs = read_logs(limit=5000)
+    all_logs = read_logs(limit=20000)
     summary = log_summary(logs=all_logs, window_minutes=window)
     logs_out = all_logs
     if component:

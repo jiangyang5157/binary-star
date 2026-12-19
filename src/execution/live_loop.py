@@ -128,6 +128,10 @@ def run_decision_cycle(symbol: str, cfg: dict, ts: int, run_id: Optional[str] = 
     o = obs_stage.run(symbol, [ts], cfg, load_observation_config(), write=True, log=True,
                       workers=1, run_id=run_id)
     d = dec_stage.run(symbol, [ts], cfg, write=True, log=True, run_id=run_id)
+    if int((d or {}).get("failed") or 0) > 0:
+        raise RuntimeError(f"strategy_decision failed for ts={ts}: {d}")
+    if int((d or {}).get("built") or 0) + int((d or {}).get("reused") or 0) == 0:
+        raise RuntimeError(f"strategy_decision produced no decision for ts={ts}: {d}")
     return {"ts": ts, "history": h, "observation": o, "decision": d}
 
 
@@ -333,10 +337,18 @@ class LiveLoop:
     # ── tick / loop ──────────────────────────────────────────────
     def tick(self, now_ms: Optional[int] = None) -> None:
         now = int(now_ms if now_ms is not None else time.time() * 1000)
+        self.last_error = ""
+        self.runner.last_error = ""
         try:
             eq = 0.0
-            if hasattr(self.broker, "account_equity_usdt"):
-                eq = float(self.broker.account_equity_usdt() or 0.0)
+            eq_exc = ""
+            # Equity failure must NEVER skip broker poll/exit management below.
+            try:
+                if hasattr(self.broker, "account_equity_usdt"):
+                    eq = float(self.broker.account_equity_usdt() or 0.0)
+            except Exception as exc:  # noqa: BLE001
+                eq = 0.0
+                eq_exc = str(exc)[:200]
             if eq > 0:
                 self.last_equity = eq
                 self.runner.balance_usdt = eq
@@ -345,17 +357,18 @@ class LiveLoop:
             else:
                 self.last_equity = 0.0
                 self.runner.balance_usdt = 0.0
+                self.last_error = "equity_unavailable" + (": " + eq_exc if eq_exc else "")
                 log_event("risk", "equity_error", level="warn", symbol=self.symbol, run_id=self.run_id,
-                          error="realtime equity unavailable/zero; new entries blocked" + ("" if self.cap_usdt is None else " (cap set: risk base = cap)"))
+                          error=("realtime equity fetch failed: " + eq_exc if eq_exc else "realtime equity unavailable/zero; new entries blocked") + ("" if self.cap_usdt is None else " (cap set: risk base = cap)"))
             bar = {"open_time": now, "open": 0.0, "high": 0.0, "low": 0.0, "close": 0.0}
-            self.runner.on_bar(bar)  # poll fills/exits + manage existing owner
+            self.runner.on_bar(bar)  # poll fills/exits + manage existing owner; API errors propagate to outer catch (no false flat)
             ts = latest_closed_grid_ts(now, self.cfg)
             if ts >= self.min_decision_ts and ts != self.last_cycle_ts:
-                self.last_cycle_ts = ts
                 self.last_cycle_at = now
                 try:
                     with log_scope(run_id=self.run_id, symbol=self.symbol):
                         self.cycle_fn(self.symbol, self.cfg, ts)
+                    self.last_cycle_ts = ts
                     self.cycles += 1
                     v = self.source.latest(self.symbol, as_of=now)
                     if v is not None:
@@ -376,8 +389,9 @@ class LiveLoop:
             if closed != self.last_audit_count:
                 try:
                     from src.stages.execution_outcome_audit import audit_symbol as audit_actual
-                    audit_actual(self.symbol, self.cfg, write=True, run_id=self.run_id)
-                    self.last_audit_count = closed
+                    counts = audit_actual(self.symbol, self.cfg, write=True, run_id=self.run_id)
+                    if int((counts or {}).get("failed") or 0) == 0:
+                        self.last_audit_count = closed
                 except Exception as exc:  # noqa: BLE001
                     log_event(_STAGE, "actual_audit_error", level="error", symbol=self.symbol,
                               run_id=self.run_id, error=str(exc)[:300])
@@ -467,14 +481,13 @@ def disarm_live() -> dict:
     """Stop all running loops (do NOT close positions) and return to unarmed."""
     global _ARMED
     with _LOCK:
+        _ARMED = False  # close Start admission BEFORE stopping; no concurrent Start can slip through
         loops = dict(_LIVE)
     for sym, loop in loops.items():
         try:
             loop.stop()
         except Exception:  # noqa: BLE001
             pass
-    with _LOCK:
-        _ARMED = False
     log_event(_STAGE, "disarm", mode="live", stopped=sorted(loops))
     return {"armed": False, "stopped": sorted(loops)}
 
@@ -491,6 +504,8 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         raise RuntimeError("Binance Spot Margin Cross credentials not configured")
     _acquire_process_lock(cfg)
     with _LOCK:
+        if not _ARMED:
+            raise RuntimeError("live is unarmed — Arm live trading first")
         cur = _LIVE.get(symbol)
         if cur is not None and (cur.status().get("running") or cur.status().get("stopping")):
             raise RuntimeError(f"live session already running for {symbol}")

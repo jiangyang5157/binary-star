@@ -11,6 +11,7 @@ core later. Keep this module free of decision-specific naming.
 """
 from __future__ import annotations
 
+import time
 from typing import Any, List, Optional
 
 from src.execution.brokers import Broker
@@ -65,6 +66,22 @@ class ExecutionRunner:
         self._blocked_reason = "" if res.can_trade else res.status
         if res.execution_ref and res.status == "open":
             self._open = {"execution_ref": res.execution_ref}
+            # Hydrate broker tracked state from ledger so restart exit reconciliation only reads
+            # trades since the real fill (not all historical symbol trades).
+            try:
+                st = self.ledger.open_state() or {}
+                filled = st.get("filled") or {}
+                sub = st.get("submitted") or {}
+                tracker = getattr(self.broker, "track_existing", None)
+                fill_ts = int(filled.get("ts") or sub.get("ts") or 0)
+                if tracker is not None and res.position is not None:
+                    tracker(res.position, fill_ts,
+                            sl=sub.get("stop_loss"), tp=sub.get("take_profit"))
+                if not (st.get("protected") or {}).get("ok"):
+                    # Crash between fill and OCO / failed protect: re-establish protection on next bar.
+                    self._open["needs_protect"] = True
+            except Exception:  # noqa: BLE001 - never block reconcile; will be retried/logged
+                self._log("error", level="warn", reason="track_existing_failed")
         self._log("reconcile", level=(None if res.can_trade else "warn"), status=res.status,
                   can_trade=res.can_trade, execution_ref=res.execution_ref, detail=res.detail)
         return res
@@ -92,6 +109,9 @@ class ExecutionRunner:
         self.broker.on_bar(bar)
         events = self.broker.drain_events()
         self._process_events(events)
+        # Retry protection if a fill could not be protected immediately (e.g. position/API lag).
+        if self._open and self._open.get("needs_protect"):
+            self._protect_open(self._open["execution_ref"], self._open.get("intent"), 0)
         self._maybe_enter(bar)
         return events
 
@@ -132,7 +152,47 @@ class ExecutionRunner:
         except Exception:  # noqa: BLE001
             return None
 
+    def _adopt_submitted_position(self) -> bool:
+        """Exchange accepted a submitted entry but fill event was not seen (timeout/restart).
+
+        Only acts when the ledger has an un-filled submitted execution and the broker has a
+        position; manual orphan positions (no ledger owner) are never auto-adopted.
+        """
+        if self._open is not None or self._pending is not None:
+            return False
+        st = self.ledger.open_state() or {}
+        if not st or st.get("filled") or st.get("cancelled"):
+            return False
+        ref = st.get("execution_ref")
+        if not ref:
+            return False
+        try:
+            pos = self.broker.get_position(self.symbol)
+        except Exception:  # noqa: BLE001 - unknown broker state; retry next tick
+            return False
+        if pos is None:
+            return False
+        sub = st.get("submitted") or {}
+        ts = int(time.time() * 1000)
+        price = float(pos.entry_price or sub.get("entry_ref") or 0.0)
+        self.ledger.record_filled(ref, ts=ts, price=price, qty=float(pos.qty),
+                                  order_id=sub.get("order_id"))
+        self._open = {"execution_ref": ref, "intent": None, "needs_protect": True}
+        self._pending = None
+        tracker = getattr(self.broker, "track_existing", None)
+        if tracker is not None:
+            try:
+                tracker(pos, ts, sl=sub.get("stop_loss"), tp=sub.get("take_profit"))
+            except Exception:  # noqa: BLE001
+                pass
+        self._log("adopted_submitted_fill", level="warn", execution_ref=ref,
+                  qty=pos.qty, price=price, reason="broker_position_under_submitted_ledger_owner")
+        self._protect_open(ref, None, ts)
+        return True
+
     def _maybe_enter(self, bar) -> None:
+        if self._open is None and self._pending is None:
+            self._adopt_submitted_position()
         view: Optional[DecisionView] = self.decision_source.latest(
             self.symbol, as_of=self._bar_ts(bar))
         if view is None:
@@ -223,6 +283,38 @@ class ExecutionRunner:
                   risk_usdt=round(sp.risk_usdt, 8), notional_usdt=round(sp.notional_usdt, 4),
                   order_id=order_id, source_stage=view.source_stage)
 
+    def _protect_open(self, ref: str, intent, event_ts: Optional[int] = None) -> None:
+        """Place OCO for an open fill; on failure emergency-close and record every attempt."""
+        try:
+            pos = self.broker.get_position(self.symbol)
+        except Exception:  # noqa: BLE001 - exchange state unknown; retry next tick
+            return
+        if pos is None:
+            return
+        ok = bool(self.exit_policy.protect(self.broker, pos))
+        ts = int(event_ts or time.time() * 1000)
+        self.ledger.record_protected(ref, ts=ts, ok=ok, stop_loss=pos.stop_loss, take_profit=pos.take_profit)
+        self._log("protect", execution_ref=ref, ok=ok, stop_loss=pos.stop_loss, take_profit=pos.take_profit,
+                  level=(None if ok else "warn"))
+        emergency = False
+        if not ok:
+            try:
+                emergency = bool(self.broker.execute_market_close(self.symbol))
+            except Exception:  # noqa: BLE001
+                emergency = False
+            if emergency:
+                try:
+                    self.broker.cancel_all_symbol_orders(self.symbol)
+                except Exception:  # noqa: BLE001
+                    pass
+            self.last_error = "protect_failed_emergency_close" if emergency else "protect_failed"
+            self._log("protect_failed_emergency_close" if emergency else "error",
+                      level="error" if not emergency else "warn",
+                      execution_ref=ref, emergency_close=emergency)
+        if self._open and self._open.get("execution_ref") == ref:
+            # Retry only when both OCO and emergency close failed; otherwise wait for exit poll.
+            self._open["needs_protect"] = bool(not ok and not emergency)
+
     def _process_events(self, events) -> None:
         for ev in events:
             if ev.kind == "fill":
@@ -240,29 +332,14 @@ class ExecutionRunner:
                     continue
                 self.ledger.record_filled(p["execution_ref"], ts=ev.ts, price=ev.price,
                                           qty=ev.qty, order_id=ev.order_id or p.get("order_id"))
-                self._open = {"execution_ref": p["execution_ref"], "intent": p["intent"]}
+                self._open = {"execution_ref": p["execution_ref"], "intent": p["intent"],
+                              "needs_protect": True}
                 self._pending = None
                 self._log("fill", execution_ref=p["execution_ref"], price=ev.price, qty=ev.qty,
                           order_id=ev.order_id or p.get("order_id"), event_ts=ev.ts)
-                pos = self.broker.get_position(self.symbol)
-                if pos is not None:
-                    # fixed SL/TP (paper already carries SL/TP; live places OCO here)
-                    ok = self.exit_policy.protect(self.broker, pos)
-                    self.ledger.record_protected(p["execution_ref"], ts=int(ev.ts), ok=bool(ok),
-                                                 stop_loss=pos.stop_loss, take_profit=pos.take_profit)
-                    self._log("protect", execution_ref=p["execution_ref"], ok=bool(ok),
-                              stop_loss=pos.stop_loss, take_profit=pos.take_profit,
-                              level=(None if ok else "warn"))
-                    if not ok:
-                        # live safety: never leave a filled position naked if OCO placement failed
-                        try:
-                            emergency = bool(self.broker.execute_market_close(self.symbol))
-                        except Exception:  # noqa: BLE001
-                            emergency = False
-                        self.last_error = "protect_failed_emergency_close" if emergency else "protect_failed"
-                        self._log("protect_failed_emergency_close" if emergency else "error",
-                                  level="error" if not emergency else "warn",
-                                  execution_ref=p["execution_ref"], emergency_close=emergency)
+                # fixed SL/TP (paper already carries SL/TP; live places OCO here).
+                # _protect_open retries on subsequent ticks if position/API is not ready yet.
+                self._protect_open(p["execution_ref"], p["intent"], ev.ts)
             elif ev.kind == "exit":
                 ref = (self._open or {}).get("execution_ref") or (self._pending or {}).get("execution_ref")
                 if not ref:

@@ -1,5 +1,7 @@
 # Step 4 — strategy_decision 设计草案（v0.1；未实现）
 
+> **Historical / superseded（2026-12-19 后续注）**：本文记录 v0.1/v0.2 设计期（`vp_regime` + Step3 read A/B）。后续主线改为 `ema_adx_band_btc_v1` / `ema_macro_trend_xaut_v1`，Step3 已退役、`read_mode=required` 被拒绝，vp_regime 仅作 research 模块保留；文中 "未实现"、read A/B、旧根 `15m_1h` 命令/数据等已过时。当前见 [`README.md`](../../README.md)、[`step4-btc-v1.md`](step4-btc-v1.md)、[`step4-xaut-v1.md`](step4-xaut-v1.md)；本文仅作设计历史。
+
 > 2026-12-19（v0.2：单策略 `vp_regime` + 两 branch）。状态：**v0.2 核心已实现 + 0-LLM baseline 已跑**（见 §8）；Step1–3 冻结不动；Step1/Step2（`d21a9df9`）与 Step3 v1.1（`8c84b841`）冻结不动；接口边界见 `design-step4-interface-contract.md`。
 > 本文件把 Step4 从“接口契约”落成可实现的设计：输入、schema、策略 v0、风控/退出、key/artifact、0-LLM baseline、read A/B。
 

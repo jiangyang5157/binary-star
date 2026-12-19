@@ -1,5 +1,7 @@
 # Legacy cleanup audit — 2026-12-19（只审计，未删除）
 
+> **Historical（已执行；2026-12-19 后续注）**：本文上半部分是**清理前**的 inventory（"本轮没有删任何文件"、可清理/保留清单当时状态）；Phase A+B+C 已执行，见文末「执行结果」。文中仍出现的 `live_runner`/`guardian_adapter`/`v2.js`/`*_v2.html`/`api/step4.py`、`research/step4/archive/step3_reads_180d` 等均已不存在；当前状态见 [`README.md`](../../README.md)、[`TODO.md`](../../TODO.md)。保留本文作清理记录，勿据此再删当前模块。
+
 > 目标：清掉旧 Sniper/LLM/旧 dashboard/旧数据/旧文档，只保留 **0-LLM 新架构**：
 > `history → observation → strategy_decision/portfolio_decision → ExecutionRunner → BinanceMarginBroker/LiveLoop → actual audit`。
 > 本文件是 inventory；**本轮没有删任何文件**；等 owner 确认后按阶段执行。

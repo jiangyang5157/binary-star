@@ -1,5 +1,7 @@
 # Step 4 — strategy_decision 接口契约（仅接口约定；**未实现**，等 Step3 稳定后设计）
 
+> **Historical / superseded（2026-12-19 后续注）**：这是 Step4 最早期的接口约定（当时标 "未实现"、假定 Step3 `read_mode=required` 可选/必需）。后续 Step3/observation_read 已退役，`read_mode=required` 被 `builder` 拒绝（当前只支持 `none`）；artifact/schema 已实现，实际字段与行为以当前代码/README 为准。当前见 [`README.md`](../../README.md)；本文仅作设计历史。
+
 > 2026-12-19 与 Step3 冻结一起约定。Step4 = **strategy-specific 的本地策略 + 确定性风控/执行 gate → OrderIntent**；LLM 不拥有 order 权。
 > 新名字/新 key/新 artifact：**`strategy_decision`**；不复用旧 `decision`/`DECISION_VERSION`/旧 decision key。本文件只定边界与消费契约；详细设计草案见 **`design-step4-strategy-decision.md`**（v0.1，未实现）。
 

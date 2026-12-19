@@ -1,5 +1,7 @@
 # Execution actual v1 — paper execution → actual audit → dashboard（2026-12-19）
 
+> **Historical / superseded（2026-12-19 后续注）**：本文是 **Live A 之前**的 Phase 2a 阶段记录（当时 `/live` 还是 paper 页面、`ENABLE_REAL_LIVE` 仍在、legacy 尚未清）；后续已实现 `BinanceMarginBroker`/`LiveLoop`/真实 `/live`、移除 env gate 并清理 legacy。文中测试数、`ENABLE_REAL_LIVE`、`paper_only`、`/api/live` 等描述均已过时。当前行为见 [`README.md`](../../README.md)、[`live-a-design.md`](live-a-design.md)、[`multi-symbol-live.md`](multi-symbol-live.md)、[`performance-metrics.md`](performance-metrics.md)；本文仅作历史记录。
+
 ## 当前自评：9/10（scope: paper-first execution core + actual dashboard）
 
 **9/10 已达成**：新 order management core + paper execution + actual execution outcome audit + dashboard Actual 视图 + `/live` paper 页面 + 真实 CLI paper replay + 445 tests。  

@@ -23,18 +23,14 @@ class BinanceMarginBroker:
         self._last_price = 0.0
 
     # ── helpers ──────────────────────────────────────────────────
-    def _net_qty(self) -> float:
-        try:
-            pos = self.client.get_symbol_position(self.symbol)
-            return abs(float(getattr(pos, "net_qty", 0.0) or 0.0)) if pos else 0.0
-        except Exception:  # noqa: BLE001
-            return 0.0
+    def _fetch_net_qty(self) -> float:
+        """Exchange truth; raises on API error (callers must not treat unknown as flat)."""
+        pos = self.client.get_symbol_position(self.symbol)
+        return abs(float(getattr(pos, "net_qty", 0.0) or 0.0)) if pos else 0.0
 
     def _position_obj(self) -> Optional[Position]:
-        try:
-            pos = self.client.get_symbol_position(self.symbol)
-        except Exception:  # noqa: BLE001
-            return None
+        # Do NOT swallow exchange errors: unknown position must never look flat.
+        pos = self.client.get_symbol_position(self.symbol)
         if pos is None:
             return None
         net = float(getattr(pos, "net_qty", 0.0) or 0.0)
@@ -54,15 +50,13 @@ class BinanceMarginBroker:
         return Position(self.symbol, side, qty, entry, sl, tp)
 
     def _trades(self) -> list:
-        try:
-            fn = getattr(self.client, "get_my_trades", None)
-            if fn is not None:
-                return list(fn(self.symbol, 500) or [])
-            raw = getattr(self.client, "client", None)
-            if raw is not None:
-                return list(raw.margin_my_trades(symbol=self.symbol, limit=500) or [])
-        except Exception:  # noqa: BLE001
-            return []
+        # Exchange truth; raise on API error (exit must not be recorded with fallback price/fee).
+        fn = getattr(self.client, "get_my_trades", None)
+        if fn is not None:
+            return list(fn(self.symbol, 500) or [])
+        raw = getattr(self.client, "client", None)
+        if raw is not None:
+            return list(raw.margin_my_trades(symbol=self.symbol, limit=500) or [])
         return []
 
     def _exit_side(self, side: str) -> str:
@@ -80,11 +74,18 @@ class BinanceMarginBroker:
         self._poll()
 
     def _poll(self) -> None:
-        net = self._net_qty()
+        net = self._fetch_net_qty()
         # fill detection: market order accepted, position now exists
         if self._pending is not None and net > 0:
             p = self._pending
-            entry = self._avg(net) or self._last_price or float(p.get("entry_ref") or 0.0)
+            entry = self._avg(net)
+            if entry <= 0:
+                try:
+                    entry = float(self.client.get_ticker_price(self.symbol) or 0.0)
+                except Exception:  # noqa: BLE001
+                    entry = 0.0
+            if entry <= 0:
+                raise RuntimeError("fill detected but entry price unavailable; retry next tick")
             self._tracked = {"side": p["side"], "qty": net, "entry": entry,
                              "fill_ts": int(p.get("ts") or 0), "sl": p.get("sl"), "tp": p.get("tp")}
             self._pending = None
@@ -100,6 +101,8 @@ class BinanceMarginBroker:
         if self._tracked is not None and net <= 0:
             tr = self._tracked
             since = int(tr.get("fill_ts") or 0)
+            if since <= 0:
+                raise RuntimeError("exit detected but fill timestamp unknown; refusing to aggregate trades")
             closing = self._exit_side(tr["side"])
             rows = []
             for t in self._trades():
@@ -110,8 +113,12 @@ class BinanceMarginBroker:
                         rows.append(t)
                 except Exception:  # noqa: BLE001
                     continue
+            if not rows:
+                raise RuntimeError("exit detected but closing trades unavailable; retry next tick")
             qty_sum = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
             px_sum = sum(float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
+            if qty_sum <= 0:
+                raise RuntimeError("exit detected but closing trade qty is zero; retry next tick")
             fee = sum(float(r.get("commission") or 0) for r in rows)
             exit_price = (px_sum / qty_sum) if qty_sum > 0 else (self._last_price or tr["entry"])
             exit_ts = max([int(r.get("time") or 0) for r in rows] or [0]) or 0
@@ -129,6 +136,15 @@ class BinanceMarginBroker:
                                             gap_stop=False, bars_held=bars))
             self._tracked = None
 
+    def track_existing(self, position: Position, fill_ts: int = 0, *,
+                       sl=None, tp=None) -> None:
+        """Hydrate tracked state for a ledger-owned open position after restart (no fill event)."""
+        self._tracked = {"side": position.side, "qty": float(position.qty),
+                         "entry": float(position.entry_price), "fill_ts": int(fill_ts or 0),
+                         "sl": sl if sl is not None else position.stop_loss,
+                         "tp": tp if tp is not None else position.take_profit}
+        self._pending = None
+
     # ── Broker protocol ──────────────────────────────────────────
     def drain_events(self) -> List[BrokerEvent]:
         out, self._events = self._events, []
@@ -145,7 +161,13 @@ class BinanceMarginBroker:
                            take_profit: Optional[float] = None) -> Optional[str]:
         if symbol.upper() != self.symbol or qty <= 0:
             return None
-        if self._pending is not None or self._net_qty() > 0:
+        if self._pending is not None:
+            return None
+        try:
+            already_open = self._fetch_net_qty() > 0
+        except Exception:  # noqa: BLE001 - unknown broker state: never place a new order
+            return None
+        if already_open:
             return None
         try:
             oid = self.client.place_market_order(symbol, side, float(qty))

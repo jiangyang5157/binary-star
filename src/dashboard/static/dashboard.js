@@ -324,11 +324,15 @@
     function riskDisabled(sym, session) { return !!(session && (session.running || session.stopping)); }
     function badgeText(t, cls) { return badge(t, cls); }
     function lifecycleHtml(lc, session) {
-      if (!lc) return '<div class="live-preview-empty">No decision / execution yet — waiting for next 30m close.</div>';
+      var active = !!(session && session.running);
+      if (!lc) return '<div class="live-preview-empty">' + (active ? 'No decision / execution yet — waiting for next 30m close.' : 'No session running — Start Live to begin.') + '</div>';
       var nodes = lc.nodes || {};
       // Old paper/actual ledger rows must not render as the current live session's rail.
       if (session && session.started_ts && lc.state === "closed" && nodes.closed && nodes.closed.ts && nodes.closed.ts < session.started_ts) {
-        return '<div class="live-preview-empty">No trade in this live session yet — waiting for next 30m close.</div>';
+        return '<div class="live-preview-empty">' + (active ? 'No trade in this live session yet — waiting for next 30m close.' : 'No session running — Start Live to begin.') + '</div>';
+      }
+      if (lc.state === "hold") {
+        return '<div class="live-preview-empty">No trade — ' + esc((nodes.selected || {}).detail || "HOLD") + '</div>';
       }
       var order = [["selected", "Selected"], ["pending", "Pending"], ["entered", "Entered"], ["protected", "Protected"], ["closed", "Closed"]];
       return '<div class="lifecycle">' + order.map(function (x) {
@@ -384,22 +388,26 @@
       var pos = s.position; var posHtml = pos ? badge(pos.side, pos.side === "LONG" ? "bull" : "bear") + ' <span class="mono">' + fmt(pos.qty, 4) + ' @ ' + fmt(pos.entry, 2) + '</span>' : '<span class="muted">flat</span>';
       var owner = s.owner ? '<span class="mono">' + esc(s.owner) + '</span>' : '<span class="muted">—</span>';
       var pending = s.pending ? '<span class="mono">' + esc(s.pending) + '</span>' : '<span class="muted">—</span>';
-      var eq = s.equity_usdt ? Number(s.equity_usdt).toFixed(2) : "—";
+      var eq = s.equity_usdt != null ? Number(s.equity_usdt).toFixed(2) : "—";
+      var blk = s.blocked || ""; var blkText = blk === "orphan_position" ? "broker position has no ledger owner — protect/close before trading" : blk === "missing_position" ? "ledger open but broker flat — investigate before trading" : blk === "pending" ? "ledger pending order is unresolved — investigate before trading" : blk;
+      var alertHtml = "";
+      if (blk && blk !== "open") alertHtml += '<div class="notice bad" role="alert" style="margin:8px 0"><b>Trading blocked: ' + esc(blk) + '</b> — ' + esc(blkText) + '</div>';
+      if (!running && !stopping && pos) alertHtml += '<div class="notice bad" role="alert" style="margin:8px 0"><b>Loop stopped — position still open</b> ' + esc(pos.side) + ' ' + esc(fmt(pos.qty, 4)) + ' @ ' + esc(fmt(pos.entry, 2)) + '. SL/TP/OCO remain on exchange; this loop is not managing it.</div>';
+      if (s.last_error) alertHtml += '<div class="notice warn" role="alert" style="margin:8px 0"><b>last_error</b> ' + esc(s.last_error) + '</div>';
       var lc0 = s.lifecycle; var oldClosed = !!(s.started_ts && lc0 && lc0.state === "closed" && lc0.nodes && lc0.nodes.closed && lc0.nodes.closed.ts && lc0.nodes.closed.ts < s.started_ts);
       var sessionClosed = s.ledger_closed != null && s.ledger_closed !== undefined ? (oldClosed ? 0 : s.ledger_closed) : (oldClosed ? 0 : 0);
       var html = '<section class="card live-symbol-card" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + badgeState +
           (s.run_id ? '<span class="small muted mono">run ' + esc(s.run_id) + '</span>' : '') + '<span class="spacer"></span>' +
-          '<button type="button" class="btn primary sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + (liveArmed ? '' : ' title="Arm live trading first"') + '>Start Live</button>' +
+          '<button type="button" class="btn primary sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + (liveArmed ? '' : ' title="Arm live trading first"') + '>' + (liveArmed ? 'Start Live' : 'Start Live (arm first)') + '</button>' +
           '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>Stop Live</button></div>' +
         '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
           '<span>owner ' + owner + '</span><span>pending ' + pending + '</span><span>position ' + posHtml + '</span>' +
-          '<span>closed this session <b class="mono">' + esc(sessionClosed) + '</b></span>' +
-          (s.last_error ? '<span style="color:#e07a7a">last_error ' + esc(s.last_error) + '</span>' : '') + '</div>' +
-        decisionStrip(s) + lifecycleHtml(s.lifecycle, s) +
+          '<span>closed this session <b class="mono">' + esc(sessionClosed) + '</b></span></div>' +
+        alertHtml + decisionStrip(s) + lifecycleHtml(s.lifecycle, s) +
         '<div class="live-fields">' +
           '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk % (override)</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="blank = decision default" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = decision risk (0.5%)."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
-          '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = realtime equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div></div>' +
+          '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = realtime equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div><div class="small muted" style="margin-top:2px">Cap = risk base &amp; max notional — not a max-loss limit. Blank = realtime equity.</div></div>' +
           '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">Realtime equity (USDT) · read-only</label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eq) + '" readonly placeholder="— (fetched when you Start)" title="Read-only: fetched from Binance when you Start; not manually editable."></div></div>' +
         '</div>' +
         '<div class="live-preview" data-live-preview="' + esc(sym) + '"><div class="live-preview-empty">Start Live to fetch realtime equity & preview size.</div></div>' +
@@ -429,7 +437,8 @@
       var d = await api("/api/live");
       liveAvailable = !!d.available; liveArmed = !!d.armed; accountData = d.account || {};
       var liveLabel = !liveAvailable ? "LIVE NOT CONFIGURED" : (liveArmed ? "LIVE ARMED" : "LIVE UNARMED");
-      document.getElementById("v2-banner").innerHTML = '<div class="notice ' + (liveArmed ? 'warn' : '') + '"><b>' + liveLabel + '</b> · real-money Spot Margin Cross · ' + esc(d.message || "") + '</div>';
+      document.getElementById("v2-banner").innerHTML = '<div class="notice ' + ((liveArmed || !liveAvailable) ? 'bad' : 'warn') + '"><b>' + liveLabel + '</b> · real-money Spot Margin Cross · ' + esc(d.message || "") + '</div>';
+      var upd = document.getElementById("live-updated"); if (upd) upd.textContent = "updated " + new Date().toLocaleTimeString();
       var armRow = document.getElementById("live-arm-row");
       if (armRow) {
         if (!liveAvailable) armRow.innerHTML = '<span class="small muted">Binance Spot Margin Cross credentials missing — add BINANCE_API_KEY / BINANCE_API_SECRET to .env, then restart server.</span>';
@@ -446,7 +455,7 @@
           }
         };
       }
-      var sessions = d.sessions || {}; symbolList = d.symbols || [];
+      var sessions = d.sessions || {}; symbolList = d.symbols || []; window.__liveSessions = sessions;
       symbolList.forEach(function (sym) { var x = sessions[sym]; if (x && !state[sym]) { state[sym] = {risk: x.risk_pct_override != null ? String(x.risk_pct_override) : "0.5", cap: x.cap_usdt != null ? String(x.cap_usdt) : ""}; } else if (x && (x.running || x.stopping)) { var st = getState(sym); st.risk = x.risk_pct_override != null ? String(x.risk_pct_override) : st.risk; st.cap = x.cap_usdt != null ? String(x.cap_usdt) : ""; } });
       document.getElementById("live-sections").innerHTML = symbolList.map(function (sym) { return renderSection(sym, sessions[sym]); }).join("") || '<div class="card"><div class="empty">No symbols.</div></div>';
       renderAccount();
@@ -478,10 +487,16 @@
       var sym = t.getAttribute("data-symbol"); var st = getState(sym); st[kind] = t.value;
       var errEl = document.querySelector('[data-live-risk-error="' + sym + '"]'); if (errEl) errEl.textContent = riskErrorFor(sym);
       var capEl = document.querySelector('[data-live-cap-error="' + sym + '"]'); if (capEl) capEl.textContent = capErrorFor(sym);
-      var startBtn = document.querySelector('[data-live-action="start"][data-symbol="' + sym + '"]'); if (startBtn) startBtn.disabled = !liveArmed || !!riskErrorFor(sym) || !!capErrorFor(sym);
+      var startBtn = document.querySelector('[data-live-action="start"][data-symbol="' + sym + '"]'); if (startBtn) { var ss = (window.__liveSessions || {})[sym] || {}; startBtn.disabled = !liveArmed || !!(ss.running || ss.stopping) || !!riskErrorFor(sym) || !!capErrorFor(sym); }
       clearTimeout(t._previewTimer); t._previewTimer = setTimeout(function () { preview(sym); }, 300);
     });
-    await load();
+    try { await load(); } catch (e) { document.getElementById("v2-banner").innerHTML = '<div class="notice bad">Load failed: ' + esc(e.message) + ' — retrying…</div>'; }
+    async function pollLive() {
+      if (document.hidden) return;
+      var a = document.activeElement; if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return; // don't wipe while editing risk/cap
+      try { await load(); } catch (e) { var u = document.getElementById("live-updated"); if (u) u.textContent = "update failed: " + e.message; }
+    }
+    window.__livePoll = setInterval(pollLive, 15000);
   }
 
   async function initLogs() {
@@ -532,7 +547,7 @@
       document.getElementById("lg-pagesize").onchange = function (e) { pageSize = Number(e.target.value || 100); page = 0; load(); };
     }
     async function load() {
-      var d = await api("/api/logs?limit=5000&window=1440");
+      var d = await api("/api/logs?limit=20000&window=1440");
       var all = d.logs || []; var win = Number(document.getElementById("lg-window").value || 1440) * 60000;
       var now = Date.now();
       var inWin = all.filter(function (r) { return parseLog(r) >= now - win; });
