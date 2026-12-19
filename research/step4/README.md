@@ -35,5 +35,6 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 
 - `old/new`：old = ts<1766361600000（2025-12-22，独立更早 360d）；new = 原 360d 区间；两者都正。
 - Step3（observation_read v1.2）保留 frozen 可选；`ema_adx_band_btc_v1` `read_support:[none]`，主线不会调用；`read_mode: required` 会被拒绝（release 不支持）。未来 context/风险用法需新 `optional_context` + 独立 A/B。
-- 研发 0 LLM；数据 `data_720`（BTC 34,654 obs）/`data_360`（BTC+XAUT）/`data`（180d）。
+- 研发 0 LLM；**canonical `data/` = BTC 720d（34,654 obs）+ XAUT 全部可用（12,161 obs，2026-04→12）**（2026-12-19 收口）；旧 180d + Step3 119 reads 归档 `research/step4/data_180/`；`data_360/`、`data_720/` 作为 research roots 保留。canonical 复测与 data_720 数字一致（BTC full +19.629R / old +13.248 / new +6.381）。
+- 目录新增 `data_180/`（旧 180d + reads；仅归档，不参与主 workflow）。
 - 移动止损：**未纳入 v1**；建议作为独立 v1.1 exit overlay 预注册 A/B（不要回写 v1）。

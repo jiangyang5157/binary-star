@@ -30,6 +30,12 @@
 - dev +19.147R（28 closed）/ val +0.482R（2 closed；n 太小）；long +15.465R / short +4.165R；trend_up/trend_down 都正；audit 全部 integrity/funnel ✅（`research/step4/reports/step4-audit720-ema-adxcap30.md`）。
 - 邻域：ADX cap30/31/32 = +19.63/+21.19/+14.01；age2/3+cap30 = +13.27/+20.31（BTC old/new 均正）；XP 不稳定。
 
+## 数据根（canonical，2026-12-19 收口）
+
+- **`data/` = canonical**：BTC 720d（34,654 obs；2024-12→2026-12）+ XAUT 全部可用（12,161 obs；2026-04→12；XAUT 2026-03-26 上市）；旧 180d 根（含 Step3 119 reads）归档到 `research/step4/data_180/`；`data_360/`、`data_720/` 保留为 research roots。
+- 主 workflow 不再需要手工 `DATA_ROOT`；默认 `data.root=data/` 即最终候选验证数据；在 canonical 上复测：BTC full +19.629R / old +13.248 / new +6.381（与 data_720 一致）；XAUT 仍不绑定。
+- 注意：`data/` 的 BTC observations 来自 data_720（cross_asset 为空；EMA 候选不用 cross）；XAUT observations 来自 data_360（其 cross 用 BTC 360d）；不影响本策略。
+
 ## 限制 / 下一步
 
 - 30 closed、val n=2、仅 BTC、仅 ~2 年；forward/更长期待验证；当前为 candidate v1，不实盘。

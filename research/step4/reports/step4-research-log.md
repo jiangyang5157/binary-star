@@ -167,3 +167,12 @@
 - 归档：`config/research/step4/` → `research/step4/configs/`；`docs/notes/step4-*` → `research/step4/reports/`（含全部失败变体/audit/log/JSON/CSV）；研究 base `research/step4/base/strategy_decision.vp_regime.yaml`；索引 `research/step4/README.md`；最终摘要 `docs/notes/step4-btc-v1.md`。**未删除研究历史**。
 - 研究 runner/audit 默认 base/variants 路径已更新；各 eval/config_validate 更新；测试 419 passed；config_validate 0/0；主线 smoke：BTC `built=1 read_mode=none`，XAUT fail-closed。
 - **trailing**：未加入 v1。建议 v1.1 独立 overlay 预注册 A/B（BE after 1R / ATR trail after 1R / no-TP trail）；不改已冻结 v1。
+
+
+## canonical data root 收口（2026-12-19）
+
+- 旧 `data/`（180d + Step3 119 reads）→ `research/step4/data_180/` 归档。
+- 新 **`data/` = canonical**：BTC 来自 data_720（34,654 obs；720d），XAUT 来自 data_360（12,161 obs；全部可用，2026-03-26 上市后）；`data_360/`、`data_720/` 保留 research roots。
+- data audit canonical：`research/step4/reports/step4-data-audit-canonical.md`（BTC 34,654 / XAUT 12,161；bad_json 0）。
+- canonical 复测最终候选：BTC 30 closed +19.629R / old +13.248 / new +6.381（与 data_720 一致）；XAUT 10 closed −4.900（不绑定，仅研究）；`research/step4/reports/step4-research-canonical-adxcap.md`。
+- 主 workflow 默认 `data.root=data` 不再需要手工 `DATA_ROOT`；XAUT 仍 fail-closed。
