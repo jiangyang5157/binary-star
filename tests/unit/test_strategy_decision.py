@@ -174,3 +174,42 @@ def test_symbol_binding_and_read_support_contract():
     cost = cost_model("BTCUSDT")
     r = sb.decide(_base(), dc, cost, 120, read_mode="none")
     assert r["read_mode"] == "none" and r["decision"]["action"] in ("hold", "enter")
+
+
+def test_macro_pullback_long_short_and_filters():
+    from src.pipeline.strategy_decision.macro_pullback import evaluate_macro_pullback
+    dec = load_decision_config(path="research/step4/base/strategy_decision.macro_pullback_btc_v1.yaml")
+    cost = cost_model("BTCUSDT")
+    o = copy.deepcopy(OBS)
+    m = o["timeframes"]["micro"]
+    m["price"]["close"] = 59600.0
+    m["trend"]["ema"]["21"]["value"] = 59700.0
+    m["trend"]["ema"]["55"]["value"] = 59000.0
+    m["trend"]["ema"]["200"]["value"] = 58000.0
+    m["momentum"]["rsi"]["14"]["value"] = 35.0
+    m["volatility"]["atr"]["value"] = 100.0
+    o["timeframes"]["macro"]["trend"]["alignment"] = "bullish_stack"
+    r = evaluate_macro_pullback(o, dec, dec["risk"], cost, 0)
+    assert r["branch"] == "macro_pullback" and r["decision"]["action"] == "enter" and r["decision"]["side"] == "long"
+    oi = r["decision"]["order_intent"]
+    assert oi["order_type"] == "market" and oi["entry"] == 59600.0
+    assert oi["stop_loss"] == pytest.approx(59300.0) and oi["take_profit"] == pytest.approx(60800.0)
+    assert oi["reward_risk"] == 4.0 and r["risk"]["checks"]["rr_net"] is True
+    # short mirror: macro bear, price below EMA200/55, RSI>60, pullback up to EMA21
+    o2 = copy.deepcopy(o); m2 = o2["timeframes"]["micro"]
+    m2["price"]["close"] = 58400.0; m2["trend"]["ema"]["21"]["value"] = 58300.0
+    m2["trend"]["ema"]["55"]["value"] = 59000.0; m2["trend"]["ema"]["200"]["value"] = 60000.0
+    m2["momentum"]["rsi"]["14"]["value"] = 65.0
+    o2["timeframes"]["macro"]["trend"]["alignment"] = "bearish_stack"
+    r2 = evaluate_macro_pullback(o2, dec, dec["risk"], cost, 0)
+    assert r2["decision"]["action"] == "enter" and r2["decision"]["side"] == "short"
+    assert r2["decision"]["order_intent"]["stop_loss"] > 58400.0 > r2["decision"]["order_intent"]["take_profit"]
+    # mixed macro / no pullback / wrong side -> hold
+    o3 = copy.deepcopy(o); o3["timeframes"]["macro"]["trend"]["alignment"] = "mixed"
+    assert evaluate_macro_pullback(o3, dec, dec["risk"], cost, 0)["decision"]["action"] == "hold"
+    assert "macro_filter" in evaluate_macro_pullback(o3, dec, dec["risk"], cost, 0)["decision"]["reason_codes"]
+    o4 = copy.deepcopy(o); o4["timeframes"]["micro"]["momentum"]["rsi"]["14"]["value"] = 55.0
+    r4 = evaluate_macro_pullback(o4, dec, dec["risk"], cost, 0)
+    assert r4["decision"]["action"] == "hold" and "no_pullback" in r4["decision"]["reason_codes"]
+    o5 = copy.deepcopy(o); o5["timeframes"]["micro"]["price"]["close"] = 59800.0
+    assert evaluate_macro_pullback(o5, dec, dec["risk"], cost, 0)["decision"]["action"] == "hold"

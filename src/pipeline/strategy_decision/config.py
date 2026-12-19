@@ -20,7 +20,7 @@ from src.utils.path_utils import resolve_project_root
 
 CONFIG_PATH = "config/strategy_decision.yaml"
 STRATEGIES_DIR = "config/strategies"
-STRATEGY_IDS = ("vp_regime", "ema_trend", "ema_adx_band", "squeeze_breakout")
+STRATEGY_IDS = ("vp_regime", "ema_trend", "ema_adx_band", "squeeze_breakout", "macro_pullback")
 READ_MODES = ("none", "required")
 
 
@@ -85,6 +85,8 @@ def _resolve_binding(symbol: str, raw: dict, binding: dict) -> dict:
         flat["branches"] = params
     elif flat["strategy"] == "squeeze_breakout":
         flat["squeeze_breakout"] = params
+    elif flat["strategy"] == "macro_pullback":
+        flat["macro_pullback"] = params
     else:
         raise ValueError(f"{sym}: unsupported strategy in binding: {flat['strategy']}")
     return validate_decision_config(flat)
@@ -235,6 +237,23 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
         _mn = float(ep.get("min_adx", 0) or 0); _mx = float(ep.get("max_adx", 0) or 0)
         if _mn < 0 or _mx < 0 or (_mx and _mx < _mn):
             raise ValueError(f"{sid} min_adx/max_adx 无效（max_adx 为 0 关闭）")
+    elif sid == "macro_pullback":
+        pp = cfg.get("macro_pullback")
+        if not isinstance(pp, dict) or not pp:
+            raise ValueError("strategy_decision.macro_pullback 参数缺失")
+        for k in ("fast_ema", "slow_ema", "trend_ema"):
+            if int(pp.get(k) or 0) not in (8, 21, 55, 200):
+                raise ValueError(f"macro_pullback.{k} 必须是 8|21|55|200")
+        if not (int(pp["fast_ema"]) < int(pp["slow_ema"]) < int(pp["trend_ema"])):
+            raise ValueError("macro_pullback 需要 fast_ema < slow_ema < trend_ema")
+        if float(pp.get("atr_stop", 0) or 0) <= 0 or float(pp.get("target_r", 0) or 0) <= 0:
+            raise ValueError("macro_pullback atr_stop/target_r 必须为正")
+        if str(pp.get("order_type") or "market") != "market":
+            raise ValueError("macro_pullback 目前只支持 order_type=market")
+        if str(pp.get("allow_side") or "both") not in ("both", "long", "short"):
+            raise ValueError("macro_pullback.allow_side 必须是 both|long|short")
+        if not (0 < float(pp.get("rsi_long_max", 40)) < 50) or not (50 < float(pp.get("rsi_short_min", 60)) < 100):
+            raise ValueError("macro_pullback RSI thresholds 无效")
     elif sid == "squeeze_breakout":
         sp = cfg.get("squeeze_breakout")
         if not isinstance(sp, dict):

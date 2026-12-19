@@ -55,7 +55,7 @@ FIELDS = [
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Step4 research data audit")
-    ap.add_argument("--root", default="data")
+    ap.add_argument("--root", default="data_15m")
     ap.add_argument("--symbols", default="BTCUSDT,XAUTUSDT")
     ap.add_argument("--out", default="research/step4/reports/step4-data-audit.md")
     ap.add_argument("--json-out", default="")

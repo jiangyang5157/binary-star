@@ -44,3 +44,8 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - **配置默认**：`config/strategy_decision.yaml` 的 `defaults.exit_overlay: {mode: none}`；BTC binding **不 override** → resolved none；主 stage 对 non-none 报错（research only）；未来 XAUT 再按 symbol override。
 
 - **Grid 15m pilot（2026-12-19）**：`decision_micro_bars` 可配置；独立 `data_15m/` + profile `15m_1h_m15`；30d 30m vs 15m 对比：`research/step4/reports/step4-grid15m-v1-pilot.md` / `research/step4/grid15m/`。15m ≈ 2× 交易/费用/回撤、per-trade edge 不变；**live 默认仍 30m**；full 15m revalidation 未做。
+
+## 2026-12-20 — BTC 15m macro pullback candidate
+
+- `research/step4/reports/step4-btc-macro-pullback-v1.md` — new 15m BTC candidate (`macro_pullback_btc_v1`), researched on full 360d observations; **not live-bound**; old `ema_adx_band_btc_v1` remains current binding.
+- 48h live-audit semantics: full n=11, net +13.89R, avg +1.26R, PF 4.56, maxDD -2.57R; dev +6.75R / val +7.14R; old strategy on 15m baseline +0.80R. Small sample / research only.

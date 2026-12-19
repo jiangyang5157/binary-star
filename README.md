@@ -1,7 +1,7 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
 > **Status (2026-12-20)**：**canonical 切换为 15m unified**（`data_15m/` + `15m_1h_m15`，decision grid 15m）；旧 30m `data/` 已删除（raw 15m/1h history 移到 `data_15m/`，旧日志归档）。**0-LLM execution core、Binance Spot Margin live（per-symbol live）、dashboard** 已接入；live 与 research 使用同一个 15m grid/profile。
-> 真实账户 canary / forward validation **尚未开始**；当前 **213 tests**（以 `pytest --collect-only` 为准）。下一步见 [`TODO.md`](TODO.md)；live 设计与限制见 [`docs/notes/live-a-design.md`](docs/notes/live-a-design.md)、[`docs/notes/multi-symbol-live.md`](docs/notes/multi-symbol-live.md)。
+> 真实账户 canary / forward validation **尚未开始**；当前 **214 tests**（以 `pytest --collect-only` 为准）。下一步见 [`TODO.md`](TODO.md)；live 设计与限制见 [`docs/notes/live-a-design.md`](docs/notes/live-a-design.md)、[`docs/notes/multi-symbol-live.md`](docs/notes/multi-symbol-live.md)。
 
 ## 当前是什么
 
@@ -113,7 +113,7 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 - `research/step4/archive/logs-30m-20261220/` — 旧 30m live/pilot 日志归档
 - `docs/notes/` — 当前设计/冻结/研究文档；历史/已废弃文档在 `docs/archive/legacy-2026-12/`
 - `scripts/` — 当前 Step4 研究/审计 + 运维脚本；`step4_*` 为研究脚本
-- `tests/` — 213 tests
+- `tests/` — 214 tests
 
 ## 文档入口
 

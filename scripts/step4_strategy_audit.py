@@ -175,7 +175,7 @@ def _group_rows(trades: List[dict], keyfn: Callable[[dict], str]) -> List[dict]:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Step4 strategy audit（0 LLM）")
-    ap.add_argument("--root", default="data")
+    ap.add_argument("--root", default="data_15m")
     ap.add_argument("--base", default="research/step4/base/strategy_decision.vp_regime.yaml")
     ap.add_argument("--variants", default="research/step4/configs/ema_trend_round3.yaml")
     ap.add_argument("--variant-id", default="")

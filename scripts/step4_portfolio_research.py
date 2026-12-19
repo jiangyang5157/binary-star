@@ -90,7 +90,7 @@ def _checks(sim, cost):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Step4 portfolio priority arbitration research (0 LLM, phase1)")
-    ap.add_argument("--root", default="data")
+    ap.add_argument("--root", default="data_15m")
     ap.add_argument("--symbol", default="XAUTUSDT")
     ap.add_argument("--config", default=None, help="main binding config（默认 config/strategy_decision.yaml）")
     ap.add_argument("--out", required=True)
