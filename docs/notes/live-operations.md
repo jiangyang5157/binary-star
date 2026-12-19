@@ -1,0 +1,90 @@
+# Live operations — terminal start/stop, caffeinate, overnight checks
+
+## Start (foreground, manageable in your terminal)
+
+```bash
+cd /Users/yangjiang/workspace/binary-star
+./scripts/run_live.sh
+```
+
+- **No `ENABLE_REAL_LIVE` env**. The server boots `LIVE READY · UNARMED`.
+- Open `http://127.0.0.1:8123/live` → **Arm live trading** → per-symbol **Start Live**.
+- Run it in a Terminal tab you keep open; the server logs stay in that tab. **Ctrl-C stops the server** (live loops stop; existing positions are NOT auto-closed; SL/TP/OCO remain on Binance).
+- `--no-caffeinate` skips the macOS sleep guard; `--help` prints usage.
+- Do not run a second server for the same `data/` root (`data/live.lock` refuses a second live Start).
+
+## Why caffeinate; does plugged-in power remove the need?
+
+**Plugged in does not mean the Mac will not sleep.** macOS can still idle-sleep on AC.
+`caffeinate` is the macOS utility that takes power assertions to keep it awake.
+
+`caffeinate -s -w <pid>`:
+
+| flag | meaning |
+|---|---|
+| `-s` | prevent **system sleep** while on **AC power** (ignored/ineffective on battery) |
+| `-i` | prevent **idle sleep** (also useful on battery / without AC assertion) |
+| `-w PID` | wait for that process to exit, then `caffeinate` exits too |
+
+- It **does not start or keep the server alive**; it only prevents sleep while the target PID exists.
+- If you start the server in the foreground with `./scripts/run_live.sh`, the script already runs:
+  `caffeinate -s -i -w $$ &` and then `exec` the server (same PID); when the server exits / Ctrl-C, caffeinate ends.
+- `caffeinate` only works while **this Terminal process / Mac is running** and the Terminal stays open; closing the terminal or quitting the app can end the assertion. Keep the Terminal open.
+- If you started the server some other way (no wrapper), find its PID and run a separate terminal command:
+  ```bash
+  pgrep -fl 'src.dashboard.server'
+  caffeinate -s -i -w $(pgrep -f 'src.dashboard.server' | head -1)
+  ```
+  If the PID is wrong/stale, `-w` exits immediately; check `pgrep` first.
+- `caffeinate -s` alone covers AC system sleep; with `-i` it also covers idle sleep. It is not a scheduler/daemon — your terminal process holds it.
+- Plugged in is not enough by itself: check System Settings → Battery/Energy → “Prevent automatic sleeping when display is off” if you do not use caffeinate.
+
+## Check status / logs
+
+```bash
+curl -s http://127.0.0.1:8123/api/live | python3 -m json.tool
+curl -s http://127.0.0.1:8123/api/live | python3 -c 'import sys,json; d=json.load(sys.stdin); print({k:d.get(k) for k in ("available","armed","sessions")})'
+curl -s http://127.0.0.1:8123/api/live | python3 -c 'import sys,json; d=json.load(sys.stdin); [print(s,x.get("running"),x.get("cycles"),x.get("position"),x.get("last_error"),x.get("blocked")) for s,x in d["sessions"].items()]'
+lsof -nP -iTCP:8123 -sTCP:LISTEN
+tail -f data/logs/app.jsonl
+```
+
+The `/live` page auto-refreshes every 15s and shows `updated HH:MM:SS`, blocked alerts, `last_error`, and stopped-open-position warnings. `/logs` auto-refreshes every 10s when enabled.
+
+## Stop / disarm
+
+- Per symbol: **Stop Live** (stops that loop only; does not close positions; OCO remains).
+- Global: **Disarm live trading** (stops all loops; does not close positions).
+- Or **Ctrl-C** in the Terminal running `./scripts/run_live.sh` (graceful server exit; logs `live/stop`; loops stop; positions/OCO remain on Binance).
+- **Do not Restart/Stop/Disarm while a pending order or open position is in flight** if avoidable; in-flight tick / timeout edge cases remain (review 2026-12-19). Overnight: leave both loops running.
+- After Stop, the loop object may remain in `/api/live` as STOPPED with `position`/`owner` preserved; a red warning says the position is still open and not managed by that loop.
+
+## Logs / archive
+
+```bash
+ls -lh data/logs/ data/logs/archive/
+# Archive old logs only while server is STOPPED (server opens app.jsonl append-only):
+mkdir -p data/logs/archive
+mv data/logs/app.jsonl data/logs/archive/app-$(date -u +%Y%m%dT%H%MZ)-prelive.jsonl
+```
+
+- `log_event` auto-rotates `app.jsonl` at 10MB → `app.jsonl.1`; old `.1` is overwritten.
+- Current analysis uses `data/logs/app.jsonl`; old pre-live log is kept in `data/logs/archive/` for reference.
+- For long windows, `/api/logs` reads the latest 20,000 lines; the UI filters client-side. If the 24h count looks low, check `wc -l data/logs/app.jsonl` / archive.
+
+## Overnight checklist
+
+1. `./scripts/run_live.sh` (keep Terminal open; caffeinate auto-started).
+2. `/live` → **Arm live trading** → confirm.
+3. BTCUSDT **Start Live** → confirm; XAUTUSDT **Start Live** → confirm.
+4. Verify both sections are **RUNNING**, `cycles`/last cycle advance, no blocked/red alert, no `last_error`.
+5. Confirm `/live` shows `updated …` changing (15s auto-refresh).
+6. Leave both loops running; do not restart/stop with pending/open; next 30m cycle will appear at the next decision close.
+7. Morning: open `/live`, `/logs` (check Errors/Warnings and run `?q=equity_error` / `blocked`), `/performance` → Actual — live.
+
+## Relevant files
+
+- `scripts/run_live.sh` — foreground launcher + macOS caffeinate.
+- `src/dashboard/server.py` — dashboard server (`--no-reload` required).
+- `src/execution/live_loop.py` — per-symbol loop, Arm/Disarm, Start/Stop.
+- `docs/notes/live-a-design.md`, `multi-symbol-live.md`, `performance-metrics.md` — design/limits.
