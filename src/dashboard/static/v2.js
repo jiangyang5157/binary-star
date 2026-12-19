@@ -259,24 +259,18 @@
   }
 
   async function initLogs() {
-    var autoTimer = null, activeComp = "";
+    var autoTimer = null, activeComp = "", page = 0, pageSize = 100, qTimer = null;
+    var fbox = document.querySelector(".filters");
+    if (fbox) fbox.classList.add("lg-filters");   // backward compatible with cached old template
     function parseLog(rec) {
       var s = rec.ts || rec.time || ""; var t = Date.parse(s); return isNaN(t) ? 0 : t;
     }
     function levelBadge(l) { return l === "error" ? badge("ERROR", "bear") : l === "warn" ? badge("WARN", "warn") : badge("INFO", "neutral"); }
-    async function load() {
-      var d = await api("/api/logs?limit=5000&window=1440");
-      var all = d.logs || []; var win = Number(document.getElementById("lg-window").value || 1440) * 60000; var now = Date.now();
-      var inWin = all.filter(function (r) { return parseLog(r) >= now - win; });
-      var symbols = {}; inWin.forEach(function (r) { if (r.symbol) symbols[String(r.symbol).toUpperCase()] = 1; });
-      var symSel = document.getElementById("lg-symbol");
-      if (symSel.options.length <= 1) Object.keys(symbols).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; symSel.appendChild(o); });
-      var comps = {}; inWin.forEach(function (r) { comps[r.component || "—"] = (comps[r.component || "—"] || 0) + 1; });
-      var chips = document.getElementById("lg-chips");
-      chips.innerHTML = '<button class="chip" data-comp="">全部 ' + inWin.length + '</button>' + Object.keys(comps).sort().map(function (c) { return '<button class="chip' + (activeComp === c ? " on" : "") + '" data-comp="' + esc(c) + '">' + esc(c) + ' ' + comps[c] + '</button>'; }).join("");
-      chips.querySelectorAll("button[data-comp]").forEach(function (b) { b.onclick = function () { activeComp = b.getAttribute("data-comp") || ""; load(); }; });
-      var lvl = document.getElementById("lg-level").value; var sym = symSel.value; var q = (document.getElementById("lg-q").value || "").toLowerCase();
-      var rows = inWin.filter(function (r) {
+    function filterRows(all, win, symSel) {
+      var now = Date.now(); var lvl = document.getElementById("lg-level").value;
+      var sym = symSel.value; var q = (document.getElementById("lg-q").value || "").toLowerCase();
+      return all.filter(function (r) {
+        if (parseLog(r) < now - win) return false;
         if (activeComp && r.component !== activeComp) return false;
         if (lvl === "warn+" && !(r.level === "warn" || r.level === "error")) return false;
         if (lvl && lvl !== "warn+" && r.level !== lvl) return false;
@@ -284,11 +278,56 @@
         if (q && JSON.stringify(r).toLowerCase().indexOf(q) < 0) return false;
         return true;
       });
+    }
+    function renderPager(total) {
+      var pager = document.getElementById("lg-pager");
+      if (!pager) {
+        var body = document.getElementById("lg-body");
+        var card = document.getElementById("lg-table-card") || (body && body.closest ? body.closest(".card") : null);
+        if (card) { pager = document.createElement("div"); pager.id = "lg-pager"; pager.className = "pager"; card.appendChild(pager); }
+      }
+      if (!pager) return;
+      var pages = Math.max(1, Math.ceil(total / pageSize));
+      if (page >= pages) page = pages - 1;
+      if (page < 0) page = 0;
+      var from = total ? page * pageSize + 1 : 0, to = Math.min(total, (page + 1) * pageSize);
+      pager.innerHTML = '<button class="btn sm" id="lg-first"' + (page <= 0 ? ' disabled' : '') + '>« First</button>' +
+        '<button class="btn sm" id="lg-prev"' + (page <= 0 ? ' disabled' : '') + '>← Prev</button>' +
+        '<span class="small muted" id="lg-range">' + (total ? from + '–' + to + ' / ' + total : '0 / 0') + ' · page ' + (page + 1) + ' / ' + pages + '</span>' +
+        '<button class="btn sm" id="lg-next"' + (page + 1 >= pages ? ' disabled' : '') + '>Next →</button>' +
+        '<button class="btn sm" id="lg-last"' + (page + 1 >= pages ? ' disabled' : '') + '>Last »</button>' +
+        '<span class="spacer"></span><label class="small muted" for="lg-pagesize">Per page</label>' +
+        '<select class="input" id="lg-pagesize" aria-label="Rows per page"><option value="50"' + (pageSize === 50 ? ' selected' : '') + '>50</option><option value="100"' + (pageSize === 100 ? ' selected' : '') + '>100</option><option value="250"' + (pageSize === 250 ? ' selected' : '') + '>250</option></select>' +
+        '<span class="small muted">latest first</span>';
+      document.getElementById("lg-first").onclick = function () { page = 0; load(); };
+      document.getElementById("lg-prev").onclick = function () { page = Math.max(0, page - 1); load(); };
+      document.getElementById("lg-next").onclick = function () { page += 1; load(); };
+      document.getElementById("lg-last").onclick = function () { page = pages - 1; load(); };
+      document.getElementById("lg-pagesize").onchange = function (e) { pageSize = Number(e.target.value || 100); page = 0; load(); };
+    }
+    async function load() {
+      var d = await api("/api/logs?limit=5000&window=1440");
+      var all = d.logs || []; var win = Number(document.getElementById("lg-window").value || 1440) * 60000;
+      var now = Date.now();
+      var inWin = all.filter(function (r) { return parseLog(r) >= now - win; });
+      var symbols = {}; inWin.forEach(function (r) { if (r.symbol) symbols[String(r.symbol).toUpperCase()] = 1; });
+      var symSel = document.getElementById("lg-symbol");
+      if (symSel.options.length <= 1) Object.keys(symbols).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; symSel.appendChild(o); });
+      var comps = {}; inWin.forEach(function (r) { comps[r.component || "—"] = (comps[r.component || "—"] || 0) + 1; });
+      var chips = document.getElementById("lg-chips");
+      chips.innerHTML = '<button class="chip" data-comp="">全部 ' + inWin.length + '</button>' + Object.keys(comps).sort().map(function (c) { return '<button class="chip' + (activeComp === c ? " on" : "") + '" data-comp="' + esc(c) + '">' + esc(c) + ' ' + comps[c] + '</button>'; }).join("");
+      chips.querySelectorAll("button[data-comp]").forEach(function (b) { b.onclick = function () { activeComp = b.getAttribute("data-comp") || ""; page = 0; load(); }; });
+      var rows = filterRows(all, win, symSel);
       var errs = inWin.filter(function (r) { return r.level === "error"; }).length; var warns = inWin.filter(function (r) { return r.level === "warn"; }).length;
       var last = inWin.length ? inWin[0].ts : "—";
       var k = [["Events in window", inWin.length], ["Errors", errs], ["Warnings", warns], ["Last event", last && last !== "—" ? fmtTs(Date.parse(last)) : "—"]];
       document.getElementById("lg-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
-      document.getElementById("lg-count").textContent = rows.length + " events" + (activeComp ? " · " + activeComp : "");
+      var pages = Math.max(1, Math.ceil(rows.length / pageSize));
+      if (page >= pages) page = pages - 1;
+      if (page < 0) page = 0;
+      var paged = rows.slice(page * pageSize, (page + 1) * pageSize);
+      var from = rows.length ? page * pageSize + 1 : 0, to = Math.min(rows.length, (page + 1) * pageSize);
+      document.getElementById("lg-count").textContent = rows.length + " events" + (activeComp ? " · " + activeComp : "") + (rows.length ? " · showing " + from + "–" + to : "");
       function logMsg(r) {
         if (r.message) return String(r.message);
         if (r.error) return String(r.error);
@@ -299,18 +338,20 @@
           return k + "=" + v;
         }).join(" · ");
       }
-      document.getElementById("lg-body").innerHTML = rows.length ? rows.slice(0, 500).map(function (r) {
+      document.getElementById("lg-body").innerHTML = paged.length ? paged.map(function (r) {
         var flow = r.flow_id || r.run_id || r.request_id || "—";
         return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(parseLog(r))) + '</td><td data-label="Level">' + levelBadge(r.level) + '</td><td data-label="Component"><span class="badge neutral">' + esc(r.component || "—") + '</span></td><td class="mono" data-label="Symbol">' + esc(r.symbol || "—") + '</td><td data-label="Event">' + esc(r.event || "—") + '</td><td class="mono small" data-label="Flow / Run">' + esc(flow) + '</td><td data-label="Message" style="white-space:normal;line-height:1.5">' + esc(logMsg(r)).slice(0, 420) + '</td></tr>';
       }).join("") : '<tr><td colspan="7" class="muted" style="padding:24px;text-align:center">No events in this window/filter.</td></tr>';
+      renderPager(rows.length);
       var auto = document.getElementById("lg-auto");
       if (auto && auto.checked && !autoTimer) autoTimer = setInterval(load, 10000);
       if (auto && !auto.checked && autoTimer) { clearInterval(autoTimer); autoTimer = null; }
     }
     document.getElementById("lg-refresh").onclick = load;
-    ["lg-window", "lg-level", "lg-symbol"].forEach(function (id) { document.getElementById(id).onchange = load; });
-    document.getElementById("lg-q").oninput = load;
-    document.getElementById("lg-auto").onchange = load;
+    function resetAndLoad() { page = 0; load(); }
+    ["lg-window", "lg-level", "lg-symbol"].forEach(function (id) { document.getElementById(id).onchange = resetAndLoad; });
+    document.getElementById("lg-q").oninput = function () { page = 0; clearTimeout(qTimer); qTimer = setTimeout(load, 180); };
+    document.getElementById("lg-auto").onchange = function () { if (document.getElementById("lg-auto").checked) load(); else load(); };
     await load();
   }
 

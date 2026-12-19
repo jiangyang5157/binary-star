@@ -90,3 +90,11 @@ Live loop = 每个 decision interval 跑 Step4 决策链（history → observati
 - 本轮新增：`run_log` flow/run/request 过滤 + `log_scope`/`new_id`；`COMPONENTS` 扩展；`ExecutionRunner` 全生命周期事件（reconcile/submitted/fill/protect/exit/skip/error）；`paper` start/done；actual audit per actual；strategy/portfolio decision per decision & skip；outcome audit per outcome/open/pending/bad；observation item/skip；dashboard request middleware + preflight/paper/audit actions + client error beacon；logs v2 Flow 列；`scripts/log_query.py`。
 - 仍未实现：live A adapter/loop + risk 事件（真实 live 未接）；`history --no-fetch` 无 fetch 日志（仅本地统计）；下一步 live 接入时按 §5 补。
 - 测试：`tests/unit/test_logging_flow.py`（3）：context/query、execution logs、dashboard request/action/client_error；全量 tests 见 README。
+
+
+## Logs 页 UI（2026-12-19）
+
+- Filters 改为 4 列 grid（Window / Level / Symbol / Search 等高 32px）对齐；search 不再因 flex 宽度/高度与其他控件错位。
+- **翻页**：客户端分页，每页 50/100/250（默认 100）；First/Prev/Next/Last；显示 `showing a–b / total · page x / y`；筛选变化自动回第 1 页；自动刷新保持当前页。
+- 当前 `/api/logs?limit=5000` 仍是最近 5000 条（24h 筛选在客户端）；若日志量 >5000/窗口，后续需 server-side pagination（待做）。
+- 旧缓存模板兼容：新 JS 会补 `lg-filters` class 和 `lg-pager`（刷新页面即可；不需要为 UI 重启 server）。

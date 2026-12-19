@@ -66,3 +66,5 @@
 - [x] Step4 无状态多策略输出：`portfolio_decision` candidates/selected/suppressed（phase2）。
 - [x] Step4 outcome audit：`portfolio_outcome_audit`（selected basis / counterfactual；独立 stage）。
 - [x] trailing 研究（不采用）；audit tooling；data cleanup；docs archive；435 tests。
+
+- [x] **Logs 页 UI**：filter grid 对齐（Window/Level/Symbol/Search 统一 32px）；客户端分页 50/100/250 + First/Prev/Next/Last；`showing a–b / total · page`；当前 API 仍 tail 5000（server-side pagination 待做）。

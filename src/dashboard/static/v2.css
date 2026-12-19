@@ -43,3 +43,23 @@ svg.chart-lg { width: 100%; height: 260px; display: block; }
 .v2-page #lg-body td[data-label="Message"] { max-width: 520px; }
 
 .v2-page a.btn, .v2-page a.btn:hover { color: var(--text-primary); }
+
+
+/* Logs filter row: uniform control height + grid alignment (search no longer a flex outlier). */
+.v2-page .lg-filters {
+  display: grid; grid-template-columns: minmax(110px, 140px) minmax(110px, 140px) minmax(110px, 140px) minmax(240px, 1fr);
+  gap: var(--sp-3); align-items: end;
+}
+.v2-page .lg-filters .field { min-width: 0; margin-bottom: 0; }
+.v2-page .lg-filters .field.grow { min-width: 0; flex: none; }
+.v2-page .lg-filters .input { box-sizing: border-box; height: 32px; line-height: normal; }
+.v2-page .lg-filters .field .lbl { line-height: 1.2; min-height: 12px; }
+.v2-page .lg-filters .field.grow .input { width: 100%; }
+@media (max-width: 900px) {
+  .v2-page .lg-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .v2-page .lg-filters .field.grow { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .v2-page .lg-filters { grid-template-columns: 1fr; }
+}
+#lg-pager select.input { width: auto; height: 28px; padding: 0 26px 0 8px; }
