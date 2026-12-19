@@ -43,18 +43,6 @@ def _range_enter_obs():
     return o
 
 
-def _read_record(bias="bearish", confidence=0.62, alignment="bearish_aligned"):
-    """最小合法 read（grounding 对当前 obs 通过；key_levels 取 obs 的 nearest_resistance 值）。"""
-    nr = OBS["levels"]["nearest_resistance"]
-    read = {"bias": bias, "horizon": "both", "confidence": confidence,
-            "scenario": "trend pullback", "summary": "test read",
-            "timeframe_alignment": alignment,
-            "key_levels": [{"label": "nearest resistance", "price": float(nr["center"]), "role": "resistance",
-                            "source": "levels.nearest_resistance.center"}],
-            "risks": [], "evidence": [{"observation_path": "timeframes.macro.trend.alignment", "note": "macro alignment"}],
-            "caveats": []}
-    return {"key": "read-test-key", "schema": "observation_read/v1", "read": read}
-
 
 def test_branch_selection_and_trend_hold_on_real_sample(tmp_path):
     cfg = load_decision_config(path=BASE_CFG); cost = cost_model("BTCUSDT")
@@ -102,31 +90,6 @@ def test_range_branch_enter(tmp_path):
     assert r3["branch"] == "range" and r3["decision"]["action"] == "hold" and "no_trigger" in r3["decision"]["reason_codes"]
 
 
-def test_read_mode_required_filter_and_fail_closed(tmp_path):
-    cfg = load_decision_config(path=BASE_CFG); cost = cost_model("BTCUSDT"); obs = _trend_enter_obs()
-    rr = _read_record(bias="bearish", confidence=0.62, alignment="bearish_aligned")
-    ok = sb.decide(obs, cfg, cost, 120, read_record=rr, read_mode="required")
-    assert ok["decision"]["action"] == "enter" and ok["read_used"] is True
-    assert ok["observation_read_key"] == "read-test-key" and ok["risk"]["checks"]["read_gate"] is True
-    # wrong bias → hold read_gate (not degraded)
-    bad = sb.decide(obs, cfg, cost, 120, read_record=_read_record(bias="bullish"), read_mode="required")
-    assert bad["decision"]["action"] == "hold" and "read_gate" in bad["decision"]["reason_codes"]
-    assert bad["decision"]["degraded"] is False and bad["risk"]["checks"]["read_gate"] is False
-    # low confidence → read_gate
-    low = sb.decide(obs, cfg, cost, 120, read_record=_read_record(confidence=0.5), read_mode="required")
-    assert low["decision"]["action"] == "hold" and low["risk"]["checks"]["read_gate"] is False
-    # conflicting alignment → read_gate
-    cf = sb.decide(obs, cfg, cost, 120, read_record=_read_record(alignment="conflicting"), read_mode="required")
-    assert cf["decision"]["action"] == "hold" and "read_gate" in cf["decision"]["reason_codes"]
-    # read missing → fail-closed degraded hold
-    miss = sb.decide(obs, cfg, cost, 120, read_record=None, read_mode="required")
-    assert miss["decision"]["action"] == "hold" and miss["decision"]["degraded"] is True
-    assert miss["decision"]["degraded_reason"] == "observation_read_unavailable"
-    assert miss["read_used"] is False and miss["observation_read_key"] is None
-    # none mode ignores read / no read key
-    none = sb.decide(obs, cfg, cost, 120, read_record=rr, read_mode="none")
-    assert none["decision"]["action"] == "enter" and none["read_used"] is False and none["observation_read_key"] is None
-
 
 def test_artifact_key_branch_and_reuse(tmp_path):
     cfg = _cfg(tmp_path); dec = load_decision_config(path=BASE_CFG); obs = _trend_enter_obs()
@@ -138,11 +101,6 @@ def test_artifact_key_branch_and_reuse(tmp_path):
     assert path.is_file() and path.parent.name == "strategy_decision"
     loaded = artifacts.load_artifact("strategy_decision", "BTCUSDT", 1796052600000, p["key"], cfg)
     assert loaded["key"] == p["key"] and loaded["decision"]["order_intent"]["entry"] == p["decision"]["order_intent"]["entry"]
-    # read mode / read key → 不同 decision key
-    pr = sb.build_decision_artifact("BTCUSDT", 1796052600000, obs, cfg, dec, read_record=_read_record(),
-                                    read_mode="required", write=False)
-    assert pr["key"] != p["key"] and pr["read_used"] is True and pr["read_mode"] == "required"
-    assert pr["observation_read_key"] == "read-test-key"
     # strategy identity 稳定；改 branch 参数 → hash 变
     assert sb.strategy_identity(dec)["strategy_hash"]
     d2 = copy.deepcopy(dec); d2["branches"]["trend"]["trigger_max_age"] = 10

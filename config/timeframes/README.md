@@ -42,3 +42,9 @@ python3 -m src.pipeline.profile validate
 - 构建：`python3 -m src.stages.observation <SYMBOL> --ts ... [--timeframe ...] [--data-root ...] [--no-write]`。
 - 跨品种：`config/system.yaml data.cross_assets`（同 root）；Snapshot：`python3 scripts/snapshot.py <SYMBOL> --ts ... [--png]`。
 - 当前 Step4 的 symbol/策略/release/priority/read_mode 不在 timeframes；见 `config/strategy_decision.yaml`。
+
+
+## Cleanup 2026-12-19
+
+- `15m_1h_v2` / `1h_4h_v2` removed (legacy LLM/feature profiles).
+- Kept: `15m_1h` (canonical 30m), `15m_1h_m15` (15m pilot), `1h_4h` (research profile; no root).

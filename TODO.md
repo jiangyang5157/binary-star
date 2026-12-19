@@ -74,4 +74,5 @@
 
 - [x] **Live page ↻ equity**：新增只读 `GET /api/step4/live/equity` + 小 ↻ icon（fetch equity）；Preflight 独立按钮移除，sizing preview 自动显示；旧模板兼容。
 
-- [ ] **Legacy cleanup 审计（2026-12-19）**：见 `docs/notes/legacy-cleanup-audit-2026-12-19.md`；已 inventory，尚未删除。先做 `app.js` shell 拆分（新页面目前仍后台打旧 `/api/health|gate|stream`）→ 拆 `core.py` logs → 去 Step3 builder/guardian/strategies.base 依赖 → 清旧代码/测试/脚本；`data_15m` 416M 可选；canonical `data` 不删。
+- [x] **Legacy cleanup phase A+B（2026-12-19）**：旧 Sniper/Guardian/LiveRunner/LLM/Step3/旧 dashboard/旧 profiles/旧 scripts/tests 已清；`app.js`→`shell.js`，`/api/logs` 独立；旧 `/api/health|gate|sessions|stream|...` 已移除；**203 tests**；详见 `docs/notes/legacy-cleanup-audit-2026-12-19.md`。
+- [ ] 可选数据清理：`data_15m/`（416M，15m pilot；未定）、`research/step4/archive/step3_reads_180d/`（10M，待清）；canonical `data/` 不删。

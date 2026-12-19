@@ -11,3 +11,8 @@
 - `vp_trend/`、`vp_range/` — 旧 `src/strategies` 的 config/schema + `vp_trend/overrides/XAUTUSDT.yaml`；由旧 `LiveRunner`/dashboard（`stages.run`/`decision.py`）使用。
 - **Step4 主线不使用它们**；等 Step4 接 order management/live、旧 dashboard 迁移后一并退役（`TODO.md`）。
 - 旧的 A′ overrides（`config/strategies/<name>/overrides/<SYM>.yaml`）仅 legacy；Step4 的 override 机制是 release params + symbol binding + research YAML。
+
+
+## Cleanup 2026-12-19
+
+- old `vp_range` / `vp_trend` strategy configs removed (legacy LLM chain; 0-LLM active releases are `ema_*`).

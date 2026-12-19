@@ -14,19 +14,6 @@ def test_system_config_loads(tmp_path, monkeypatch):
     assert cfg["data"]["timeframes"]["macro"]["limit"] == 336
 
 
-def test_real_system_config_matches_window():
-    """profile 的 timeframes.limit 与 effective distill window 一致（窗口取数上限）；grid_step 由 profile 决策间隔推导。"""
-    from src.pipeline.distill import load_distill_config
-
-    sys_cfg, dcfg = load_system_config(), load_distill_config()
-    tf = sys_cfg["data"]["timeframes"]
-    win = dcfg["window"]
-    assert tf["macro"]["limit"] == win["macro_bars"]
-    assert tf["micro"]["limit"] == win["micro_bars"]
-    assert win["micro_bars"] >= 240          # ≥ EMA200
-    assert sys_cfg["data"]["grid_step"] == 2   # 15m_1h: 30m / 15m
-
-
 def test_data_models_defaults():
     c = Candle(open_time=0, open=1.0, high=2.0, low=0.5, close=1.5, volume=10.0, close_time=59)
     assert c.quote_volume is None and c.trades is None

@@ -1,4 +1,4 @@
-/* Step4 dashboard v2 — new read-only pages (bindings / decisions / audits / performance / data / live placeholder). */
+/* Dashboard v2 — read-only overview/decisions/audits/performance/data/logs + per-symbol Live. */
 (function () {
   "use strict";
   function reportClientError(payload) {

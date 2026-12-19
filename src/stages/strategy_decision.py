@@ -17,7 +17,6 @@ from src.pipeline.strategy_decision.config import load_decision_config, load_dec
 from src.pipeline.strategy_decision.portfolio_output import build_portfolio_decision_artifact
 from src.stages import common
 from src.stages import observation as obs_stage
-from src.stages import observation_read as read_stage
 from src.store import artifacts, keys
 from src.store.history import HistoryCache
 from src.utils.env_switch import add_switch_args, apply_switch_args
@@ -62,12 +61,8 @@ def _obs_for(symbol: str, ts: int, cfg: dict, obs_cfg: dict,
 
 
 def _read_for(symbol: str, ts: int, cfg: dict, dec_cfg: Optional[dict], read_mode: str) -> Optional[dict]:
-    if read_mode != "required":
-        return None
-    try:
-        return read_stage.existing_observation_read(symbol, int(ts), cfg)
-    except Exception:  # noqa: BLE001
-        return None
+    """0-LLM architecture: Step3 observation_read is retired; read_mode required is rejected by builder."""
+    return None
 
 
 def _portfolio_payload(symbol: str, ts: int, cfg: dict, portfolio: dict, *,

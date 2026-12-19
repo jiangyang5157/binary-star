@@ -84,7 +84,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `research/step4/` — 研究归档：`configs/`、`reports/`、`base/`、`archive/step3_reads_180d/`；索引 [`research/step4/README.md`](research/step4/README.md)
 - `data/` — canonical，gitignored（3.0G）
 - `docs/notes/` — 当前设计/冻结/研究文档；旧文档在 `docs/archive/legacy-2026-12/`
-- `docs/order-management/` — order management checklists / risk matrix（未来接入参考）
+- `docs/order-management/` — moved to `docs/archive/legacy-2026-12/order-management/` (old MarginOrderExecutor checklists)
 - `scripts/` — 当前 Step4 研究/审计脚本 + 大量 legacy 脚本（见 TODO）
 - `tests/` — 456 tests
 
@@ -98,7 +98,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - actual audit：`execution_outcome_audit`（`basis=executed_order`、`counterfactual=false`、`execution_ref`、actual fills/fees）；与 selected `portfolio_outcome_audit` 分开。
 - 已实现 paper：next micro open fill、OHLC/SL-first/gap、fee、one symbol one order、busy 忽略新 decision、startup reconcile、ledger。
 - 尚未：Binance live broker/threaded runner、dashboard Actual/Live 真页面、legacy 退役。
-- 设计/复用：`docs/notes/order-management-architecture.md`、`order-management-reuse-map.md`。
+- 设计/复用：`docs/notes/order-management-architecture.md`（旧 reuse map 在 archive）。
 
 ## Logging（2026-12-19）
 
@@ -122,23 +122,23 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - 新 API：`/api/step4/{bindings,overview,decisions,decision/{symbol}/{key},audits,audits/run,performance,data,live}`。
 - 旧 `/run` → `/overview`；旧 Evolution UI 不在新 nav；旧 `/api/sessions|performance|patches|audits` 仍留供 legacy/tests；旧 dashboard JS/templates 保留未删（后续清理）。
 - 启动：`python3 -m src.dashboard.server -p 8080`（默认数据根 canonical `data/`）；当前 QA 实例运行于 `http://127.0.0.1:8123`。
-- QA：`docs/notes/dashboard-v2-qa-2026-12-19.md`（桌面/390px 移动端；Playwright；self-score 9/10；无 console error；no page overflow）。
+- QA：`docs/archive/legacy-2026-12/notes/dashboard-v2-qa-2026-12-19.md`（桌面/390px 移动端；Playwright；self-score 9/10；无 console error；no page overflow）。
 
 ## 当前文档（先读）
 
 - [Step1–4 review & verdict](docs/notes/step1-4-review-2026-12-19.md)
 - [TODO / 下一步](TODO.md)
-- [Dashboard redesign plan + audit t1/timeout](docs/notes/dashboard-redesign-plan-2026-12-19.md)
-- [Dashboard v2 QA / self-score](docs/notes/dashboard-v2-qa-2026-12-19.md)
+- [Dashboard redesign plan + audit t1/timeout](docs/archive/legacy-2026-12/notes/dashboard-redesign-plan-2026-12-19.md)
+- [Dashboard v2 QA / self-score](docs/archive/legacy-2026-12/notes/dashboard-v2-qa-2026-12-19.md)
 - [9→10/10 roadmap](docs/notes/dashboard-10-roadmap.md)
 - [Decision grid / micro × N](docs/notes/decision-grid.md)
 - [15m grid pilot report](research/step4/reports/step4-grid15m-v1-pilot.md) — **pilot gate 不支持切 15m（one-position busy）**
-- [Order management 复用地图](docs/notes/order-management-reuse-map.md)
+- [Order management 复用地图](docs/archive/legacy-2026-12/notes/order-management-reuse-map.md)
 - [Order management architecture & naming](docs/notes/order-management-architecture.md)
 - [Logging design / event catalog](docs/notes/logging-design.md)
 - [Step4-BTC v1](docs/notes/step4-btc-v1.md) · [Step4-XAUT v1](docs/notes/step4-xaut-v1.md)
 - [Step4 research archive index](research/step4/README.md)
 - [multi-strategy phase2](research/step4/reports/step4-portfolio-phase2.md) · [outcome audit](research/step4/reports/step4-portfolio-outcome-audit.md)
-- [cleanup log](docs/notes/cleanup-log-2026-12-19.md)
-- Step1/2/3 冻结：`docs/notes/step1-step2-final-review.md`、`step1-3-final-report.md`、`design-step2-observation.md`、`design-step3-observation-read.md`、`data-v1.md`、`data-v2.md`
+- [cleanup log](docs/archive/legacy-2026-12/notes/cleanup-log-2026-12-19.md)
+- Step1/2 冻结（Step3 LLM 已退役）：`docs/notes/design-step2-observation.md`；旧 Step3/旧数据冻结文档在 `docs/archive/legacy-2026-12/notes/`
 - 旧架构/实验/冻结前文档：`docs/archive/legacy-2026-12/`（仅历史参考）

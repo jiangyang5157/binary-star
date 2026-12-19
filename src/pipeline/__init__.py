@@ -1,1 +1,1 @@
-"""BinaryStar pipeline — single-strategy steps (data → distill → read → decision); legacy arbitrate only for old multi-strategy artifacts."""
+"""New data pipeline: observation / strategy_decision / audit helpers."""

@@ -1,5 +1,5 @@
 """每标的执行参数（config/symbols/<SYMBOL>.yaml）加载测试。"""
-from src.pipeline.symbol_config import all_symbols, executor_cfg, load_symbol_config
+from src.pipeline.symbol_config import all_symbols, load_symbol_config
 
 
 def test_symbol_config_has_both_symbols():
@@ -21,8 +21,3 @@ def test_missing_symbol_falls_back_to_defaults():
     assert cfg["precision_qty"] == 3
     assert cfg["sl_slippage_buffer"] == 0.0
 
-
-def test_executor_cfg_from_symbol():
-    ec = executor_cfg("BTCUSDT")
-    assert ec.precision_qty == 4
-    assert ec.min_order_qty == 0.001

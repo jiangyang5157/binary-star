@@ -1,1 +1,1 @@
-"""执行层：Action(OrderPlan) → order_executor 的薄适配。"""
+"""New execution core (Step4 selected → ExecutionRunner → broker/ledger/actual audit)."""

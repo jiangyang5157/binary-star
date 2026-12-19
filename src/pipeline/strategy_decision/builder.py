@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from src.pipeline.observation_read import validate_read_grounding, validate_read_payload
 from src.pipeline.strategy_decision.config import cost_model
 from src.pipeline.strategy_decision.vp_regime import evaluate_vp_regime
 from src.pipeline.strategy_decision.ema_trend import evaluate_ema_trend
@@ -36,23 +35,6 @@ def strategy_identity(dec_cfg: dict) -> dict:
             "risk_hash": keys.canon_hash(dec_cfg.get("risk") or {})}
 
 
-def _read_ok(read_record: Optional[dict], observation: dict) -> Optional[dict]:
-    """required 模式：read 必须 schema + grounding 通过；返回 read dict 或 None。"""
-    if not isinstance(read_record, dict):
-        return None
-    rd = read_record.get("read")
-    try:
-        validate_read_payload(rd)
-        validate_read_grounding(rd, observation)
-    except Exception:  # noqa: BLE001
-        return None
-    if str(read_record.get("schema") or "") != "observation_read/v1":
-        return None
-    if not read_record.get("key"):
-        return None
-    return rd
-
-
 def decide(observation: dict, dec_cfg: dict, cost: dict, pending_timeout_min: int, *,
            read_record: Optional[dict] = None, read_mode: Optional[str] = None) -> dict:
     """纯决策（无 IO/无 LLM）：返回 branch/decision/risk/read 使用情况。
@@ -61,8 +43,8 @@ def decide(observation: dict, dec_cfg: dict, cost: dict, pending_timeout_min: in
     不改 entry/SL/TP/size；read 失败/不符合方向/低 confidence/conflicting → 不出新 order。
     """
     mode = str(read_mode or dec_cfg.get("read_mode") or "none")
-    if mode not in ("none", "required"):
-        raise ValueError(f"read_mode 必须是 none|required: {mode!r}")
+    if mode != "none":
+        raise ValueError("read_mode=required is removed: 0-LLM architecture (read_mode must be none)")
     sid = str(dec_cfg.get("strategy") or STRATEGY_ID)
     if sid == "vp_regime":
         eff = evaluate_vp_regime(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
@@ -74,39 +56,9 @@ def decide(observation: dict, dec_cfg: dict, cost: dict, pending_timeout_min: in
         raise ValueError(f"unknown strategy: {sid}")
     branch = eff["branch"]; decision = eff["decision"]; risk = eff["risk"]
     risk.setdefault("checks", {})
-    read_used = False; read_key = ""; read_val = None
-    if mode == "required":
-        read_val = _read_ok(read_record, observation)
-        if read_val is None:
-            decision.update({"action": "hold", "side": "none", "order_intent": None,
-                             "reason": "observation_read unavailable/invalid (required)",
-                             "reason_codes": ["observation_read_unavailable"],
-                             "degraded": True, "degraded_reason": "observation_read_unavailable"})
-            risk["checks"]["read_gate"] = False
-            risk.setdefault("notes", []).append("read_mode=required but read missing/invalid; fail-closed")
-            read_used = False; read_key = ""
-        else:
-            read_used = True; read_key = str(read_record.get("key") or "")
-            if decision.get("action") == "enter":
-                side = decision.get("side"); want = "bullish" if side == "long" else "bearish"
-                bias = str(read_val.get("bias") or ""); conf = float(read_val.get("confidence") or 0.0)
-                align = str(read_val.get("timeframe_alignment") or "")
-                rd_cfg = dec_cfg.get("read") or {}
-                min_conf = float(rd_cfg.get("min_confidence", 0.55))
-                checks = {"bias_ok": bias == want, "confidence_ok": conf >= min_conf,
-                          "alignment_ok": (align != "conflicting") if rd_cfg.get("require_alignment_not_conflicting", True) else True}
-                ok = all(checks.values())
-                risk["checks"]["read_gate"] = ok
-                if not ok:
-                    fails = [k for k, v in checks.items() if not v]
-                    decision.update({"action": "hold", "side": "none", "order_intent": None,
-                                     "reason": f"read gate failed: {','.join(fails)} (bias={bias}, confidence={conf}, alignment={align})",
-                                     "reason_codes": ["read_gate"] + [f"read_{k}" for k in fails],
-                                     "degraded": False, "degraded_reason": None})
-            else:
-                risk["checks"]["read_gate"] = None   # local hold; read loaded but no order to gate
-    else:
-        risk["checks"]["read_gate"] = None
+    risk["checks"]["read_gate"] = None
+    read_used = False; read_key = ""
+    mode = "none"
     return {"branch": branch, "decision": decision, "risk": risk, "read_mode": mode,
             "read_used": read_used, "observation_read_key": read_key or None}
 

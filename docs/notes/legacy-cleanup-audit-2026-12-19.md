@@ -79,3 +79,12 @@
 - **立即可以（确认后）**：旧 JS/旧模板/旧 API 模块/旧 tests（先做 app.js 拆分）；旧 scripts/labs/prompts；旧 LLM stages/pipeline/AI/analyzer chart/vp 策略（按 Phase C 依赖顺序）。
 - **先别删**：`app.js`/`app.css`/`tools.js`/`base.html`/`core.py`（混合）、`observation_read` validator/`guardian_adapter` import/`strategies.base`/旧 profiles 的测试、`data/`、当前 `docs/notes` 设计、`research` 报告。
 - **可选删除以省空间**：`data_15m`（416M）、`research/step4/archive/step3_reads_180d`（10M）、`venv`（421M，本地）；**不建议**为省空间删 canonical `data`（3.0G；重拉+重建 observation 很贵）。
+
+
+## 执行结果（2026-12-19 第二轮；owner 同意后）
+
+- **Phase A done**：`app.js` → `shell.js`；新 base 不再打旧 `/api/health|gate|stream`；`tools.js` 用 `/api/step4/bindings`；新增 `/api/step4/meta`；`/api/logs` 独立 `api/logs.py`；删旧 `core.py/audits.py/loop_control.py/pipeline_api.py`、旧 templates（live/run/logs/decisions/decision/performance）、旧 JS（run/live/logs/decisions/decision/performance/app）、旧 dashboard tests。旧 `/api/health|gate|sessions|stream|pulse-history|performance/trades/loop` 不再注册。
+- **Phase B done**：删旧 execution（live_runner/loop/gate/guardian_adapter/exit_policy/adapter）、旧 stages（feature/read/decision/patch/run/simulate/audit/observation_read/paper_replay）、旧 pipeline（distill/read/chart/arbitrate/evolution/observation_read/obs_chart/config_patch/override_patch/snapshot/eval_v2/data_qa）、旧 analyzer chart/visual、`src/infrastructure/ai*`、旧 strategies vp_*；删旧 configs（prompts/observation_read/visual/exit_policy_schema/vp_* profile v2）、旧 scripts/旧 tests；`builder.py` 去 Step3 read，`strategy_decision` 去 read stage；`symbol_config` 去 guardian import；`keys` 精简为当前 key 公式 + `audit_params.py` 保留 audit hash 兼容；`cost_model` 不再依赖旧 exit_policy。
+- **Docs**：旧 Step3/旧数据/reuse/QA/cleanup docs 移入 `docs/archive/legacy-2026-12/notes/`；`docs/order-management/` 移入 archive。
+- **Data**：canonical `data/` 未删；`data_15m/` 保留（416M，15m pilot；owner 决定是否删）；旧 `research/step4/archive/step3_reads_180d` 待/已清理；`venv` 本地保留。
+- **验证**：`pytest tests/` → 203 passed；config_validate 0/0；新 dashboard/API smoke。test 数减少 = 旧 legacy tests 移除（非丢新能力）。
