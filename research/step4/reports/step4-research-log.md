@@ -176,3 +176,15 @@
 - data audit canonical：`research/step4/reports/step4-data-audit-canonical.md`（BTC 34,654 / XAUT 12,161；bad_json 0）。
 - canonical 复测最终候选：BTC 30 closed +19.629R / old +13.248 / new +6.381（与 data_720 一致）；XAUT 10 closed −4.900（不绑定，仅研究）；`research/step4/reports/step4-research-canonical-adxcap.md`。
 - 主 workflow 默认 `data.root=data` 不再需要手工 `DATA_ROOT`；XAUT 仍 fail-closed。
+
+
+## BTC trailing overlay 调研（Round 1/2；2026-12-19；0 LLM）
+
+- 入场冻结 `ema_adx_band_btc_v1`；只改 exit overlay；bar close 更新 / next bar 生效 / SL-first / gap-through 按 open∓slip；fee/slip 同 v1。
+- Round1（早激活 BE/ATR 1.5–2.5 at +1R/1.5R，TP/no-TP）：全部更差（best full +14.4 vs baseline +19.629）；MFE 分析：19 TP MFE 1.98–4.24R、17/19 post-exit 还有≥2R；11 SL 仅 1 MFE≥1R → 早 trail 杀赢家。
+- Round2（到 +2R 才激活；floor 2R/1.5R/1R；ATR 2/2.5/3/4；no TP）：初版未建模 gap 时虚高；**gap-through 修正后**：
+  - `trail_atr2p0_2r_floor2p0_notp` full +23.852（+4.22）、old 12.788（−0.46）、new 11.064（+4.68）、PF 2.86、worst −1.34、maxDD −2.49；
+  - `trail_atr2p5_2r_floor1p5_notp` full +25.545（+5.92）、old 12.119（−1.13）、new 13.427（+7.05）、PF 3.00；
+  - **所有 trailing 变体 old 都低于 baseline**；full 提升集中在 3 笔新段大赢家（7–9 改善 / 9–12 变差）；不稳健。
+- 结论：**不采用 trailing；v1 fixed SL 2.5 ATR / TP 2R 保持；不创建 v1.1 主 release**；trailing 配置留 archive。若再解 old/new 取舍，需 partial TP at 2R + trail remaining（partial 之前留作未来，本轮未做）。
+- 报告：`research/step4/reports/step4-trailing-report.md`；audit：`step4-audit-trail-atr2p0_2r_floor2p0_notp-full.*` 等；3 个 trailing 语义单测（tests/unit/test_trailing_overlay.py）。

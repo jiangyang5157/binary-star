@@ -30,7 +30,7 @@ def _index(bars: List[dict]) -> Dict[int, int]:
     return {int(b["open_time"]): i for i, b in enumerate(bars)}
 
 
-def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dict) -> dict:
+def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dict, exit_overlay: dict | None = None) -> dict:
     micro_iv = str((cfg["data"]["timeframes"]["micro"] or {}).get("interval", "15m"))
     bars = load_klines(symbol, micro_iv, cfg)
     idx = _index(bars)
@@ -91,17 +91,64 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
                 busy_until_idx = max(busy_until_idx, max([j for j in range(start + 1, len(bars)) if int(bars[j]["open_time"]) <= deadline] or [start]))
                 continue
         risk_unit = abs(entry - sl) + slip
-        exit_price = None; exit_reason = None; closed_i = None
+        overlay = exit_overlay or {}
+        omode = str(overlay.get("mode") or "none")
+        if omode not in ("none", "be", "atr_trail"):
+            raise ValueError(f"unsupported exit_overlay mode: {omode}")
+        activation_r = float(overlay.get("activation_r") or 0.0)
+        trail_atr = float(overlay.get("trail_atr") or 0.0)
+        floor_r = float(overlay.get("floor_r") or 0.0)
+        keep_tp = bool(overlay.get("keep_tp", True))
+        use_tp = (tp is not None) and (omode == "none" or keep_tp)
+        _ep = dec_cfg.get("ema_adx_band") or dec_cfg.get("ema_trend") or {}
+        _atr_stop = float(_ep.get("atr_stop") or 0.0)
+        # 初始 ATR：用 signal close 参考价的 SL 还原（ATR 是 signal bar 已知；实际 entry 为下一根 open）
+        atr_entry = (abs(entry_ref - sl) / _atr_stop) if _atr_stop > 0 else abs(entry_ref - sl)
+        if omode == "atr_trail" and trail_atr <= 0:
+            raise ValueError("atr_trail 需要 trail_atr>0")
+        stop = sl; stop_moved = False; extreme = entry; trail_active = False
+        exit_price = None; exit_reason = None; closed_i = None; exit_stop = None
+        # 所有 trailing 更新只用“已经收盘的 bar”，下一根 bar 才生效（无 intrabar/未来）
         for j in range(fill_i, len(bars)):
             b = bars[j]
             if side == "long":
-                hit_sl = float(b["low"]) <= sl; hit_tp = float(b["high"]) >= tp
-                if hit_sl: exit_price = sl - slip; exit_reason = "sl"; closed_i = j; break
-                if hit_tp: exit_price = tp; exit_reason = "tp"; closed_i = j; break
+                # gap-through: 若 next bar open 已跳过 stop，按 open（再减 slip）成交，而不是 stop 价
+                gap_stop = float(b["open"]) <= stop
+                hit_sl = gap_stop or float(b["low"]) <= stop
+                hit_tp = use_tp and float(b["high"]) >= tp
+                if hit_sl:
+                    exit_price = (float(b["open"]) - slip) if gap_stop else (stop - slip)
+                    exit_reason = "trail" if stop_moved else "sl"; exit_stop = stop; closed_i = j; break
+                if hit_tp:
+                    exit_price = tp; exit_reason = "tp"; exit_stop = stop; closed_i = j; break
+                if omode != "none":
+                    extreme = max(extreme, float(b["high"]))
             else:
-                hit_sl = float(b["high"]) >= sl; hit_tp = float(b["low"]) <= tp
-                if hit_sl: exit_price = sl + slip; exit_reason = "sl"; closed_i = j; break
-                if hit_tp: exit_price = tp; exit_reason = "tp"; closed_i = j; break
+                gap_stop = float(b["open"]) >= stop
+                hit_sl = gap_stop or float(b["high"]) >= stop
+                hit_tp = use_tp and float(b["low"]) <= tp
+                if hit_sl:
+                    exit_price = (float(b["open"]) + slip) if gap_stop else (stop + slip)
+                    exit_reason = "trail" if stop_moved else "sl"; exit_stop = stop; closed_i = j; break
+                if hit_tp:
+                    exit_price = tp; exit_reason = "tp"; exit_stop = stop; closed_i = j; break
+                if omode != "none":
+                    extreme = min(extreme, float(b["low"]))
+            if omode != "none":
+                favorable = (extreme - entry) if side == "long" else (entry - extreme)
+                if not trail_active and favorable >= activation_r * risk_unit:
+                    trail_active = True
+                if trail_active:
+                    if omode == "be":
+                        cand = entry
+                    else:
+                        cand = (extreme - trail_atr * atr_entry) if side == "long" else (extreme + trail_atr * atr_entry)
+                    if floor_r > 0:
+                        floor_px = entry + floor_r * risk_unit if side == "long" else entry - floor_r * risk_unit
+                        cand = max(cand, floor_px) if side == "long" else min(cand, floor_px)
+                    new_stop = max(stop, cand) if side == "long" else min(stop, cand)
+                    if (side == "long" and new_stop > stop + 1e-12) or (side == "short" and new_stop < stop - 1e-12):
+                        stop = new_stop; stop_moved = True
         if exit_price is None:
             open_end += 1; branch_open_end[branch] += 1
             busy_until_idx = len(bars) - 1
@@ -113,6 +160,8 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
         r = net / risk_unit
         trades.append({"ts": ts, "branch": branch, "side": side, "order_type": order_type,
                        "entry": entry, "exit": exit_price, "sl": sl, "tp": tp,
+                       "exit_stop": float(exit_stop if exit_stop is not None else stop),
+                       "trail_active": bool(trail_active), "exit_overlay": omode,
                        "fill_ts": int(bars[fill_i]["open_time"]), "exit_ts": int(bars[closed_i]["open_time"]),
                        "exit_reason": exit_reason, "gross": gross, "fee": fee, "net": net,
                        "r": r, "risk_unit": risk_unit, "bars_held": closed_i - fill_i + 1,
@@ -151,7 +200,8 @@ def _stats(trades: List[dict]) -> dict:
             "worst_trade_r": min(rs), "best_trade_r": max(rs), "max_consec_losses": max_streak,
             "tail_loss_1p5": sum(1 for r in rs if r <= -1.5), "big_win_2r": sum(1 for r in rs if r >= 2.0),
             "max_dd_r": maxdd, "tp_n": sum(1 for t in trades if t["exit_reason"] == "tp"),
-            "sl_n": sum(1 for t in trades if t["exit_reason"] == "sl")}
+            "sl_n": sum(1 for t in trades if t["exit_reason"] == "sl"),
+            "trail_n": sum(1 for t in trades if t["exit_reason"] == "trail")}
 
 
 def main(argv=None) -> int:

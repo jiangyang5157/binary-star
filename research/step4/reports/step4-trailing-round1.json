@@ -1,0 +1,3079 @@
+{
+  "release": "ema_adx_band_btc_v1",
+  "strategy": "ema_adx_band",
+  "symbol": "BTCUSDT",
+  "variants": {
+    "trail_none": {
+      "description": "baseline: fixed SL 2.5 ATR / TP 2R; no trailing",
+      "exit_overlay": {
+        "mode": "none"
+      },
+      "splits": {
+        "full": {
+          "stats": {
+            "n": 30,
+            "win_rate": 0.6333333333333333,
+            "avg_r": 0.6543040113019427,
+            "net_r": 19.629120339058282,
+            "gross_r": 26.4395403119394,
+            "fee": 6.81041997288112,
+            "fee_r_per_trade": 0.22701399909603734,
+            "avg_win_r": 1.7068288837769483,
+            "avg_loss_r": -1.1636934957003393,
+            "payoff_ratio": 1.4667340584813846,
+            "profit_factor": 2.533449737376937,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.871775861852212,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.4900222515587753,
+            "tp_n": 19,
+            "sl_n": 11,
+            "trail_n": 0,
+            "enter_signals": 34,
+            "busy": 4,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 30,
+            "orders_active": 30,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8823529411764706,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "34 == 4+30"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "30 == 0+30"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "30 == 30+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "tp": 19,
+            "sl": 11
+          }
+        },
+        "dev": {
+          "stats": {
+            "n": 28,
+            "win_rate": 0.6428571428571429,
+            "avg_r": 0.6838177982747239,
+            "net_r": 19.14689835169227,
+            "gross_r": 25.484636251289842,
+            "fee": 6.337737899597576,
+            "fee_r_per_trade": 0.22634778212848486,
+            "avg_win_r": 1.7134485308600018,
+            "avg_loss_r": -1.1695175203787762,
+            "payoff_ratio": 1.465090091429379,
+            "profit_factor": 2.637162164572882,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.871775861852212,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.4900222515587753,
+            "tp_n": 18,
+            "sl_n": 10,
+            "trail_n": 0,
+            "enter_signals": 31,
+            "busy": 3,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 28,
+            "orders_active": 28,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.9032258064516129,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "31 == 3+28"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "28 == 0+28"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "28 == 28+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "tp": 18,
+            "sl": 10
+          }
+        },
+        "val": {
+          "stats": {
+            "n": 2,
+            "win_rate": 0.5,
+            "avg_r": 0.24111099368300726,
+            "net_r": 0.4822219873660145,
+            "gross_r": 0.9549040606495585,
+            "fee": 0.472682073283544,
+            "fee_r_per_trade": 0.236341036641772,
+            "avg_win_r": 1.5876752362819841,
+            "avg_loss_r": -1.1054532489159696,
+            "payoff_ratio": 1.4362210594060774,
+            "profit_factor": 1.4362210594060774,
+            "worst_trade_r": -1.1054532489159696,
+            "best_trade_r": 1.5876752362819841,
+            "max_consec_losses": 1,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -1.1054532489159696,
+            "tp_n": 1,
+            "sl_n": 1,
+            "trail_n": 0,
+            "enter_signals": 3,
+            "busy": 1,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 2,
+            "orders_active": 2,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.6666666666666666,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "3 == 1+2"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "2 == 0+2"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "2 == 2+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "tp": 1,
+            "sl": 1
+          }
+        },
+        "old": {
+          "stats": {
+            "n": 16,
+            "win_rate": 0.6875,
+            "avg_r": 0.8280256855461223,
+            "net_r": 13.248410968737957,
+            "gross_r": 16.744316500739956,
+            "fee": 3.495905532002,
+            "fee_r_per_trade": 0.218494095750125,
+            "avg_win_r": 1.7374886271752035,
+            "avg_loss_r": -1.172792786037856,
+            "payoff_ratio": 1.4814966871045538,
+            "profit_factor": 3.2592927116300183,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.871775861852212,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.443463478759589,
+            "tp_n": 11,
+            "sl_n": 5,
+            "trail_n": 0,
+            "enter_signals": 18,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 16,
+            "orders_active": 16,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8888888888888888,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "18 == 2+16"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "16 == 0+16"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "16 == 16+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "tp": 11,
+            "sl": 5
+          }
+        },
+        "new": {
+          "stats": {
+            "n": 14,
+            "win_rate": 0.5714285714285714,
+            "avg_r": 0.4557649550228803,
+            "net_r": 6.380709370320324,
+            "gross_r": 9.695223811199444,
+            "fee": 3.3145144408791203,
+            "fee_r_per_trade": 0.23675103149136573,
+            "avg_win_r": 1.664671736604347,
+            "avg_loss_r": -1.1561107537524087,
+            "payoff_ratio": 1.439889501244836,
+            "profit_factor": 1.919852668326448,
+            "worst_trade_r": -1.2992531104330332,
+            "best_trade_r": 1.79498587589322,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.490022251558775,
+            "tp_n": 8,
+            "sl_n": 6,
+            "trail_n": 0,
+            "enter_signals": 16,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 14,
+            "orders_active": 14,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.875,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "16 == 2+14"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "14 == 0+14"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "14 == 14+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "tp": 8,
+            "sl": 6
+          }
+        }
+      }
+    },
+    "trail_be_1r": {
+      "description": "BE at +1R: stop→entry; TP 2R kept",
+      "exit_overlay": {
+        "mode": "be",
+        "activation_r": 1.0,
+        "keep_tp": true
+      },
+      "splits": {
+        "full": {
+          "stats": {
+            "n": 30,
+            "win_rate": 0.36666666666666664,
+            "avg_r": 0.15800406791645738,
+            "net_r": 4.740122037493721,
+            "gross_r": 11.55054201037484,
+            "fee": 6.81041997288112,
+            "fee_r_per_trade": 0.22701399909603734,
+            "avg_win_r": 1.7291080207378398,
+            "avg_loss_r": -0.7515824310853955,
+            "payoff_ratio": 2.3006232573062593,
+            "profit_factor": 1.331939780545729,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.871775861852212,
+            "max_consec_losses": 5,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.171829632851275,
+            "tp_n": 11,
+            "sl_n": 10,
+            "trail_n": 9,
+            "enter_signals": 34,
+            "busy": 4,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 30,
+            "orders_active": 30,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8823529411764706,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "34 == 4+30"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "30 == 0+30"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "30 == 30+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 9,
+            "sl": 10,
+            "tp": 11
+          }
+        },
+        "dev": {
+          "stats": {
+            "n": 28,
+            "win_rate": 0.35714285714285715,
+            "avg_r": 0.15206785893313238,
+            "net_r": 4.257900050127707,
+            "gross_r": 10.595637949725283,
+            "fee": 6.337737899597576,
+            "fee_r_per_trade": 0.22634778212848486,
+            "avg_win_r": 1.743251299183425,
+            "avg_loss_r": -0.731922941205919,
+            "payoff_ratio": 2.3817415755697415,
+            "profit_factor": 1.323189764205412,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.871775861852212,
+            "max_consec_losses": 5,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.171829632851275,
+            "tp_n": 10,
+            "sl_n": 9,
+            "trail_n": 9,
+            "enter_signals": 31,
+            "busy": 3,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 28,
+            "orders_active": 28,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.9032258064516129,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "31 == 3+28"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "28 == 0+28"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "28 == 28+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 9,
+            "sl": 9,
+            "tp": 10
+          }
+        },
+        "val": {
+          "stats": {
+            "n": 2,
+            "win_rate": 0.5,
+            "avg_r": 0.24111099368300726,
+            "net_r": 0.4822219873660145,
+            "gross_r": 0.9549040606495585,
+            "fee": 0.472682073283544,
+            "fee_r_per_trade": 0.236341036641772,
+            "avg_win_r": 1.5876752362819841,
+            "avg_loss_r": -1.1054532489159696,
+            "payoff_ratio": 1.4362210594060774,
+            "profit_factor": 1.4362210594060774,
+            "worst_trade_r": -1.1054532489159696,
+            "best_trade_r": 1.5876752362819841,
+            "max_consec_losses": 1,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -1.1054532489159696,
+            "tp_n": 1,
+            "sl_n": 1,
+            "trail_n": 0,
+            "enter_signals": 3,
+            "busy": 1,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 2,
+            "orders_active": 2,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.6666666666666666,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "3 == 1+2"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "2 == 0+2"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "2 == 2+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "tp": 1,
+            "sl": 1
+          }
+        },
+        "old": {
+          "stats": {
+            "n": 16,
+            "win_rate": 0.375,
+            "avg_r": 0.26907643362874206,
+            "net_r": 4.305222938059873,
+            "gross_r": 7.801128470061873,
+            "fee": 3.495905532002,
+            "fee_r_per_trade": 0.218494095750125,
+            "avg_win_r": 1.7808920963390322,
+            "avg_loss_r": -0.6380129639974321,
+            "payoff_ratio": 2.791310203449408,
+            "profit_factor": 1.674786122069645,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.871775861852212,
+            "max_consec_losses": 5,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.171829632851275,
+            "tp_n": 6,
+            "sl_n": 4,
+            "trail_n": 6,
+            "enter_signals": 18,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 16,
+            "orders_active": 16,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8888888888888888,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "18 == 2+16"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "16 == 0+16"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "16 == 16+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 6,
+            "sl": 4,
+            "tp": 6
+          }
+        },
+        "new": {
+          "stats": {
+            "n": 14,
+            "win_rate": 0.35714285714285715,
+            "avg_r": 0.031064221388131998,
+            "net_r": 0.43489909943384797,
+            "gross_r": 3.749413540312968,
+            "fee": 3.3145144408791203,
+            "fee_r_per_trade": 0.23675103149136573,
+            "avg_win_r": 1.6669671300164084,
+            "avg_loss_r": -0.8777707278497993,
+            "payoff_ratio": 1.8990917299097418,
+            "profit_factor": 1.0550509610609675,
+            "worst_trade_r": -1.2992531104330332,
+            "best_trade_r": 1.79498587589322,
+            "max_consec_losses": 3,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.570725161870991,
+            "tp_n": 5,
+            "sl_n": 6,
+            "trail_n": 3,
+            "enter_signals": 16,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 14,
+            "orders_active": 14,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.875,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "16 == 2+14"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "14 == 0+14"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "14 == 14+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 3,
+            "sl": 6,
+            "tp": 5
+          }
+        }
+      }
+    },
+    "trail_atr2p5_1r_tp": {
+      "description": "ATR trail 2.5 after +1R; TP 2R kept",
+      "exit_overlay": {
+        "mode": "atr_trail",
+        "activation_r": 1.0,
+        "trail_atr": 2.5,
+        "keep_tp": true
+      },
+      "splits": {
+        "full": {
+          "stats": {
+            "n": 30,
+            "win_rate": 0.5333333333333333,
+            "avg_r": 0.15870881908760748,
+            "net_r": 4.761264572628225,
+            "gross_r": 11.571684545509344,
+            "fee": 6.81041997288112,
+            "fee_r_per_trade": 0.22701399909603734,
+            "avg_win_r": 1.0521501619177724,
+            "avg_loss_r": -0.8623670012897238,
+            "payoff_ratio": 1.2200723825751867,
+            "profit_factor": 1.3943684372287848,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.8607165829145729,
+            "max_consec_losses": 3,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.0574744988509757,
+            "tp_n": 8,
+            "sl_n": 10,
+            "trail_n": 12,
+            "enter_signals": 34,
+            "busy": 4,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 30,
+            "orders_active": 30,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8823529411764706,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "34 == 4+30"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "30 == 0+30"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "30 == 30+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 12,
+            "sl": 10,
+            "tp": 8
+          }
+        },
+        "dev": {
+          "stats": {
+            "n": 28,
+            "win_rate": 0.5357142857142857,
+            "avg_r": 0.15282294947365035,
+            "net_r": 4.27904258526221,
+            "gross_r": 10.616780484859786,
+            "fee": 6.337737899597576,
+            "fee_r_per_trade": 0.22634778212848486,
+            "avg_win_r": 1.0164484902934916,
+            "avg_loss_r": -0.843668059164628,
+            "payoff_ratio": 1.2047966961081176,
+            "profit_factor": 1.390150033970905,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.8607165829145729,
+            "max_consec_losses": 3,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.0574744988509757,
+            "tp_n": 7,
+            "sl_n": 9,
+            "trail_n": 12,
+            "enter_signals": 31,
+            "busy": 3,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 28,
+            "orders_active": 28,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.9032258064516129,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "31 == 3+28"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "28 == 0+28"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "28 == 28+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 12,
+            "sl": 9,
+            "tp": 7
+          }
+        },
+        "val": {
+          "stats": {
+            "n": 2,
+            "win_rate": 0.5,
+            "avg_r": 0.24111099368300726,
+            "net_r": 0.4822219873660145,
+            "gross_r": 0.9549040606495585,
+            "fee": 0.472682073283544,
+            "fee_r_per_trade": 0.236341036641772,
+            "avg_win_r": 1.5876752362819841,
+            "avg_loss_r": -1.1054532489159696,
+            "payoff_ratio": 1.4362210594060774,
+            "profit_factor": 1.4362210594060774,
+            "worst_trade_r": -1.1054532489159696,
+            "best_trade_r": 1.5876752362819841,
+            "max_consec_losses": 1,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -1.1054532489159696,
+            "tp_n": 1,
+            "sl_n": 1,
+            "trail_n": 0,
+            "enter_signals": 3,
+            "busy": 1,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 2,
+            "orders_active": 2,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.6666666666666666,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "3 == 1+2"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "2 == 0+2"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "2 == 2+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "tp": 1,
+            "sl": 1
+          }
+        },
+        "old": {
+          "stats": {
+            "n": 16,
+            "win_rate": 0.5625,
+            "avg_r": 0.36029536701052756,
+            "net_r": 5.764725872168441,
+            "gross_r": 9.260631404170441,
+            "fee": 3.495905532002,
+            "fee_r_per_trade": 0.218494095750125,
+            "avg_win_r": 1.1896181554830862,
+            "avg_loss_r": -0.705976789597048,
+            "payoff_ratio": 1.6850669498101876,
+            "profit_factor": 2.1665146497559555,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.8607165829145729,
+            "max_consec_losses": 3,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.0574744988509757,
+            "tp_n": 5,
+            "sl_n": 4,
+            "trail_n": 7,
+            "enter_signals": 18,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 16,
+            "orders_active": 16,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8888888888888888,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "18 == 2+16"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "16 == 0+16"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "16 == 16+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 7,
+            "sl": 4,
+            "tp": 5
+          }
+        },
+        "new": {
+          "stats": {
+            "n": 14,
+            "win_rate": 0.5,
+            "avg_r": -0.07167580711001545,
+            "net_r": -1.0034612995402163,
+            "gross_r": 2.3110531413389035,
+            "fee": 3.3145144408791203,
+            "fee_r_per_trade": 0.23675103149136573,
+            "avg_win_r": 0.8754055987623687,
+            "avg_loss_r": -1.0187572129823996,
+            "payoff_ratio": 0.8592877553226143,
+            "profit_factor": 0.8592877553226144,
+            "worst_trade_r": -1.2992531104330332,
+            "best_trade_r": 1.7304314526571591,
+            "max_consec_losses": 3,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.490022251558775,
+            "tp_n": 3,
+            "sl_n": 6,
+            "trail_n": 5,
+            "enter_signals": 16,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 14,
+            "orders_active": 14,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.875,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "16 == 2+14"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "14 == 0+14"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "14 == 14+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 5,
+            "sl": 6,
+            "tp": 3
+          }
+        }
+      }
+    },
+    "trail_atr2p0_1r_tp": {
+      "description": "ATR trail 2.0 after +1R; TP 2R kept",
+      "exit_overlay": {
+        "mode": "atr_trail",
+        "activation_r": 1.0,
+        "trail_atr": 2.0,
+        "keep_tp": true
+      },
+      "splits": {
+        "full": {
+          "stats": {
+            "n": 30,
+            "win_rate": 0.6666666666666666,
+            "avg_r": 0.13785463861881492,
+            "net_r": 4.135639158564447,
+            "gross_r": 10.946059131445567,
+            "fee": 6.81041997288112,
+            "fee_r_per_trade": 0.22701399909603734,
+            "avg_win_r": 0.7868773652292342,
+            "avg_loss_r": -1.1601908146020237,
+            "payoff_ratio": 0.6782309903902782,
+            "profit_factor": 1.3564619807805567,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.8607165829145729,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.5569705074085904,
+            "tp_n": 7,
+            "sl_n": 10,
+            "trail_n": 13,
+            "enter_signals": 34,
+            "busy": 4,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 30,
+            "orders_active": 30,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8823529411764706,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "34 == 4+30"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "30 == 0+30"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "30 == 30+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 13,
+            "sl": 10,
+            "tp": 7
+          }
+        },
+        "dev": {
+          "stats": {
+            "n": 28,
+            "win_rate": 0.6785714285714286,
+            "avg_r": 0.1304791846856583,
+            "net_r": 3.653417171198433,
+            "gross_r": 9.991155070796008,
+            "fee": 6.337737899597576,
+            "fee_r_per_trade": 0.22634778212848486,
+            "avg_win_r": 0.7447301088580369,
+            "avg_loss_r": -1.1662727663449184,
+            "payoff_ratio": 0.6385556881277525,
+            "profit_factor": 1.3480620082696997,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.8607165829145729,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.5569705074085904,
+            "tp_n": 6,
+            "sl_n": 9,
+            "trail_n": 13,
+            "enter_signals": 31,
+            "busy": 3,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 28,
+            "orders_active": 28,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.9032258064516129,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "31 == 3+28"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "28 == 0+28"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "28 == 28+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 13,
+            "sl": 9,
+            "tp": 6
+          }
+        },
+        "val": {
+          "stats": {
+            "n": 2,
+            "win_rate": 0.5,
+            "avg_r": 0.24111099368300726,
+            "net_r": 0.4822219873660145,
+            "gross_r": 0.9549040606495585,
+            "fee": 0.472682073283544,
+            "fee_r_per_trade": 0.236341036641772,
+            "avg_win_r": 1.5876752362819841,
+            "avg_loss_r": -1.1054532489159696,
+            "payoff_ratio": 1.4362210594060774,
+            "profit_factor": 1.4362210594060774,
+            "worst_trade_r": -1.1054532489159696,
+            "best_trade_r": 1.5876752362819841,
+            "max_consec_losses": 1,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -1.1054532489159696,
+            "tp_n": 1,
+            "sl_n": 1,
+            "trail_n": 0,
+            "enter_signals": 3,
+            "busy": 1,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 2,
+            "orders_active": 2,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.6666666666666666,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "3 == 1+2"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "2 == 0+2"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "2 == 2+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "tp": 1,
+            "sl": 1
+          }
+        },
+        "old": {
+          "stats": {
+            "n": 16,
+            "win_rate": 0.75,
+            "avg_r": 0.4083749809355134,
+            "net_r": 6.533999694968214,
+            "gross_r": 10.029905226970214,
+            "fee": 3.495905532002,
+            "fee_r_per_trade": 0.218494095750125,
+            "avg_win_r": 0.9332702765395,
+            "avg_loss_r": -1.1663109058764463,
+            "payoff_ratio": 0.8001899595015589,
+            "profit_factor": 2.4005698785046765,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.8607165829145729,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.754351105652272,
+            "tp_n": 5,
+            "sl_n": 4,
+            "trail_n": 7,
+            "enter_signals": 18,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 16,
+            "orders_active": 16,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8888888888888888,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "18 == 2+16"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "16 == 0+16"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "16 == 16+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 7,
+            "sl": 4,
+            "tp": 5
+          }
+        },
+        "new": {
+          "stats": {
+            "n": 14,
+            "win_rate": 0.5714285714285714,
+            "avg_r": -0.17131146688598337,
+            "net_r": -2.398360536403767,
+            "gross_r": 0.9161539044753525,
+            "fee": 3.3145144408791203,
+            "fee_r_per_trade": 0.23675103149136573,
+            "avg_win_r": 0.5672879982638356,
+            "avg_loss_r": -1.1561107537524087,
+            "payoff_ratio": 0.49068655094036545,
+            "profit_factor": 0.6542487345871539,
+            "worst_trade_r": -1.2992531104330332,
+            "best_trade_r": 1.5876752362819841,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.556970507408591,
+            "tp_n": 2,
+            "sl_n": 6,
+            "trail_n": 6,
+            "enter_signals": 16,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 14,
+            "orders_active": 14,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.875,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "16 == 2+14"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "14 == 0+14"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "14 == 14+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 6,
+            "sl": 6,
+            "tp": 2
+          }
+        }
+      }
+    },
+    "trail_atr1p5_1r_tp": {
+      "description": "ATR trail 1.5 after +1R; TP 2R kept",
+      "exit_overlay": {
+        "mode": "atr_trail",
+        "activation_r": 1.0,
+        "trail_atr": 1.5,
+        "keep_tp": true
+      },
+      "splits": {
+        "full": {
+          "stats": {
+            "n": 30,
+            "win_rate": 0.6666666666666666,
+            "avg_r": 0.10986773890432051,
+            "net_r": 3.2960321671296153,
+            "gross_r": 10.106452140010735,
+            "fee": 6.81041997288112,
+            "fee_r_per_trade": 0.22701399909603734,
+            "avg_win_r": 0.7448970156574927,
+            "avg_loss_r": -1.1601908146020237,
+            "payoff_ratio": 0.6420469859632635,
+            "profit_factor": 1.284093971926527,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.7141269768508178,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.3603681533232823,
+            "tp_n": 4,
+            "sl_n": 10,
+            "trail_n": 16,
+            "enter_signals": 34,
+            "busy": 4,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 30,
+            "orders_active": 30,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8823529411764706,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "34 == 4+30"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "30 == 0+30"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "30 == 30+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 16,
+            "sl": 10,
+            "tp": 4
+          }
+        },
+        "dev": {
+          "stats": {
+            "n": 28,
+            "win_rate": 0.6785714285714286,
+            "avg_r": 0.10049322070584289,
+            "net_r": 2.813810179763601,
+            "gross_r": 9.151548079361177,
+            "fee": 6.337737899597576,
+            "fee_r_per_trade": 0.22634778212848486,
+            "avg_win_r": 0.700540267203572,
+            "avg_loss_r": -1.1662727663449184,
+            "payoff_ratio": 0.600665888305919,
+            "profit_factor": 1.2680724308680513,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.7141269768508178,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.3603681533232823,
+            "tp_n": 3,
+            "sl_n": 9,
+            "trail_n": 16,
+            "enter_signals": 31,
+            "busy": 3,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 28,
+            "orders_active": 28,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.9032258064516129,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "31 == 3+28"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "28 == 0+28"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "28 == 28+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 16,
+            "sl": 9,
+            "tp": 3
+          }
+        },
+        "val": {
+          "stats": {
+            "n": 2,
+            "win_rate": 0.5,
+            "avg_r": 0.24111099368300726,
+            "net_r": 0.4822219873660145,
+            "gross_r": 0.9549040606495585,
+            "fee": 0.472682073283544,
+            "fee_r_per_trade": 0.236341036641772,
+            "avg_win_r": 1.5876752362819841,
+            "avg_loss_r": -1.1054532489159696,
+            "payoff_ratio": 1.4362210594060774,
+            "profit_factor": 1.4362210594060774,
+            "worst_trade_r": -1.1054532489159696,
+            "best_trade_r": 1.5876752362819841,
+            "max_consec_losses": 1,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -1.1054532489159696,
+            "tp_n": 1,
+            "sl_n": 1,
+            "trail_n": 0,
+            "enter_signals": 3,
+            "busy": 1,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 2,
+            "orders_active": 2,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.6666666666666666,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "3 == 1+2"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "2 == 0+2"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "2 == 2+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "tp": 1,
+            "sl": 1
+          }
+        },
+        "old": {
+          "stats": {
+            "n": 16,
+            "win_rate": 0.75,
+            "avg_r": 0.30490461173811123,
+            "net_r": 4.87847378780978,
+            "gross_r": 8.37437931981178,
+            "fee": 3.495905532002,
+            "fee_r_per_trade": 0.218494095750125,
+            "avg_win_r": 0.7953097842762972,
+            "avg_loss_r": -1.1663109058764463,
+            "payoff_ratio": 0.6819020385294663,
+            "profit_factor": 2.045706115588399,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.7141269768508178,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.5556970491957234,
+            "tp_n": 2,
+            "sl_n": 4,
+            "trail_n": 10,
+            "enter_signals": 18,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 16,
+            "orders_active": 16,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8888888888888888,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "18 == 2+16"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "16 == 0+16"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "16 == 16+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 10,
+            "sl": 4,
+            "tp": 2
+          }
+        },
+        "new": {
+          "stats": {
+            "n": 14,
+            "win_rate": 0.5714285714285714,
+            "avg_r": -0.11303154433429748,
+            "net_r": -1.5824416206801646,
+            "gross_r": 1.7320728201989553,
+            "fee": 3.3145144408791203,
+            "fee_r_per_trade": 0.23675103149136573,
+            "avg_win_r": 0.6692778627292859,
+            "avg_loss_r": -1.1561107537524087,
+            "payoff_ratio": 0.5789046253198487,
+            "profit_factor": 0.7718728337597982,
+            "worst_trade_r": -1.2992531104330332,
+            "best_trade_r": 1.5876752362819841,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.3603681533232823,
+            "tp_n": 2,
+            "sl_n": 6,
+            "trail_n": 6,
+            "enter_signals": 16,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 14,
+            "orders_active": 14,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.875,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "16 == 2+14"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "14 == 0+14"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "14 == 14+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 6,
+            "sl": 6,
+            "tp": 2
+          }
+        }
+      }
+    },
+    "trail_atr1p5_1r_notp": {
+      "description": "ATR trail 1.5 after +1R; no fixed TP (let winners run)",
+      "exit_overlay": {
+        "mode": "atr_trail",
+        "activation_r": 1.0,
+        "trail_atr": 1.5,
+        "keep_tp": false
+      },
+      "splits": {
+        "full": {
+          "stats": {
+            "n": 30,
+            "win_rate": 0.6666666666666666,
+            "avg_r": 0.16222057017293806,
+            "net_r": 4.8666171051881415,
+            "gross_r": 11.677037078069262,
+            "fee": 6.81041997288112,
+            "fee_r_per_trade": 0.22701399909603734,
+            "avg_win_r": 0.8234262625604188,
+            "avg_loss_r": -1.1601908146020237,
+            "payoff_ratio": 0.7097334784906705,
+            "profit_factor": 1.419466956981341,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 1,
+            "max_dd_r": -3.3603681533232823,
+            "tp_n": 0,
+            "sl_n": 10,
+            "trail_n": 20,
+            "enter_signals": 34,
+            "busy": 4,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 30,
+            "orders_active": 30,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8823529411764706,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "34 == 4+30"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "30 == 0+30"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "30 == 30+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 20,
+            "sl": 10
+          }
+        },
+        "dev": {
+          "stats": {
+            "n": 28,
+            "win_rate": 0.6785714285714286,
+            "avg_r": 0.16373587157804104,
+            "net_r": 4.584604404185149,
+            "gross_r": 10.922342303782726,
+            "fee": 6.337737899597576,
+            "fee_r_per_trade": 0.22634778212848486,
+            "avg_win_r": 0.7937399632257588,
+            "avg_loss_r": -1.1662727663449184,
+            "payoff_ratio": 0.6805783227823523,
+            "profit_factor": 1.4367764592071879,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 1,
+            "max_dd_r": -3.3603681533232823,
+            "tp_n": 0,
+            "sl_n": 9,
+            "trail_n": 19,
+            "enter_signals": 31,
+            "busy": 3,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 28,
+            "orders_active": 28,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.9032258064516129,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "31 == 3+28"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "28 == 0+28"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "28 == 28+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 19,
+            "sl": 9
+          }
+        },
+        "val": {
+          "stats": {
+            "n": 2,
+            "win_rate": 0.5,
+            "avg_r": 0.14100635050149624,
+            "net_r": 0.28201270100299247,
+            "gross_r": 0.7546947742865364,
+            "fee": 0.472682073283544,
+            "fee_r_per_trade": 0.236341036641772,
+            "avg_win_r": 1.387465949918962,
+            "avg_loss_r": -1.1054532489159696,
+            "payoff_ratio": 1.2551104728124323,
+            "profit_factor": 1.2551104728124323,
+            "worst_trade_r": -1.1054532489159696,
+            "best_trade_r": 1.387465949918962,
+            "max_consec_losses": 1,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -1.1054532489159696,
+            "tp_n": 0,
+            "sl_n": 1,
+            "trail_n": 1,
+            "enter_signals": 3,
+            "busy": 1,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 2,
+            "orders_active": 2,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.6666666666666666,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "3 == 1+2"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "2 == 0+2"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "2 == 2+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 1,
+            "sl": 1
+          }
+        },
+        "old": {
+          "stats": {
+            "n": 16,
+            "win_rate": 0.75,
+            "avg_r": 0.24822219996282596,
+            "net_r": 3.9715551994052154,
+            "gross_r": 7.467460731407216,
+            "fee": 3.495905532002,
+            "fee_r_per_trade": 0.218494095750125,
+            "avg_win_r": 0.7197332352425834,
+            "avg_loss_r": -1.1663109058764463,
+            "payoff_ratio": 0.6171023794909354,
+            "profit_factor": 1.8513071384728061,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.2827347198783638,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.5556970491957234,
+            "tp_n": 0,
+            "sl_n": 4,
+            "trail_n": 12,
+            "enter_signals": 18,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 16,
+            "orders_active": 16,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8888888888888888,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "18 == 2+16"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "16 == 0+16"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "16 == 16+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 12,
+            "sl": 4
+          }
+        },
+        "new": {
+          "stats": {
+            "n": 14,
+            "win_rate": 0.5714285714285714,
+            "avg_r": 0.06393299327020899,
+            "net_r": 0.8950619057829259,
+            "gross_r": 4.209576346662046,
+            "fee": 3.3145144408791203,
+            "fee_r_per_trade": 0.23675103149136573,
+            "avg_win_r": 0.9789658035371722,
+            "avg_loss_r": -1.1561107537524087,
+            "payoff_ratio": 0.846775103820915,
+            "profit_factor": 1.12903347176122,
+            "worst_trade_r": -1.2992531104330332,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 1,
+            "max_dd_r": -3.3603681533232823,
+            "tp_n": 0,
+            "sl_n": 6,
+            "trail_n": 8,
+            "enter_signals": 16,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 14,
+            "orders_active": 14,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.875,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "16 == 2+14"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "14 == 0+14"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "14 == 14+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 8,
+            "sl": 6
+          }
+        }
+      }
+    },
+    "trail_atr2p0_1r_notp": {
+      "description": "ATR trail 2.0 after +1R; no fixed TP",
+      "exit_overlay": {
+        "mode": "atr_trail",
+        "activation_r": 1.0,
+        "trail_atr": 2.0,
+        "keep_tp": false
+      },
+      "splits": {
+        "full": {
+          "stats": {
+            "n": 30,
+            "win_rate": 0.6666666666666666,
+            "avg_r": 0.12634929715865667,
+            "net_r": 3.7904789147597,
+            "gross_r": 10.60089888764082,
+            "fee": 6.81041997288112,
+            "fee_r_per_trade": 0.22701399909603734,
+            "avg_win_r": 0.7696193530389969,
+            "avg_loss_r": -1.1601908146020237,
+            "payoff_ratio": 0.6633558405674819,
+            "profit_factor": 1.3267116811349637,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 1,
+            "max_dd_r": -3.5569705074085913,
+            "tp_n": 0,
+            "sl_n": 10,
+            "trail_n": 20,
+            "enter_signals": 34,
+            "busy": 4,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 30,
+            "orders_active": 30,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8823529411764706,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "34 == 4+30"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "30 == 0+30"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "30 == 30+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 20,
+            "sl": 10
+          }
+        },
+        "dev": {
+          "stats": {
+            "n": 28,
+            "win_rate": 0.6785714285714286,
+            "avg_r": 0.1322833474457819,
+            "net_r": 3.7039337284818936,
+            "gross_r": 10.04167162807947,
+            "fee": 6.337737899597576,
+            "fee_r_per_trade": 0.22634778212848486,
+            "avg_win_r": 0.7473888750308506,
+            "avg_loss_r": -1.1662727663449184,
+            "payoff_ratio": 0.6408354002581714,
+            "profit_factor": 1.3528747338783618,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 1,
+            "max_dd_r": -3.5569705074085913,
+            "tp_n": 0,
+            "sl_n": 9,
+            "trail_n": 19,
+            "enter_signals": 31,
+            "busy": 3,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 28,
+            "orders_active": 28,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.9032258064516129,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "31 == 3+28"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "28 == 0+28"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "28 == 28+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 19,
+            "sl": 9
+          }
+        },
+        "val": {
+          "stats": {
+            "n": 2,
+            "win_rate": 0.5,
+            "avg_r": 0.04327259313890319,
+            "net_r": 0.08654518627780639,
+            "gross_r": 0.5592272595613503,
+            "fee": 0.472682073283544,
+            "fee_r_per_trade": 0.236341036641772,
+            "avg_win_r": 1.191998435193776,
+            "avg_loss_r": -1.1054532489159696,
+            "payoff_ratio": 1.0782893228299564,
+            "profit_factor": 1.0782893228299564,
+            "worst_trade_r": -1.1054532489159696,
+            "best_trade_r": 1.191998435193776,
+            "max_consec_losses": 1,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -1.1054532489159696,
+            "tp_n": 0,
+            "sl_n": 1,
+            "trail_n": 1,
+            "enter_signals": 3,
+            "busy": 1,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 2,
+            "orders_active": 2,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.6666666666666666,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "3 == 1+2"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "2 == 0+2"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "2 == 2+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 1,
+            "sl": 1
+          }
+        },
+        "old": {
+          "stats": {
+            "n": 16,
+            "win_rate": 0.75,
+            "avg_r": 0.24417521496409766,
+            "net_r": 3.9068034394255626,
+            "gross_r": 7.402708971427564,
+            "fee": 3.495905532002,
+            "fee_r_per_trade": 0.218494095750125,
+            "avg_win_r": 0.7143372552442789,
+            "avg_loss_r": -1.1663109058764463,
+            "payoff_ratio": 0.612475842972142,
+            "profit_factor": 1.8374275289164257,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.7986921751615157,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.754351105652272,
+            "tp_n": 0,
+            "sl_n": 4,
+            "trail_n": 12,
+            "enter_signals": 18,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 16,
+            "orders_active": 16,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8888888888888888,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "18 == 2+16"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "16 == 0+16"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "16 == 16+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 12,
+            "sl": 4
+          }
+        },
+        "new": {
+          "stats": {
+            "n": 14,
+            "win_rate": 0.5714285714285714,
+            "avg_r": -0.008308894618990204,
+            "net_r": -0.11632452466586285,
+            "gross_r": 3.1981899162132574,
+            "fee": 3.3145144408791203,
+            "fee_r_per_trade": 0.23675103149136573,
+            "avg_win_r": 0.8525424997310737,
+            "avg_loss_r": -1.1561107537524087,
+            "payoff_ratio": 0.7374228610571796,
+            "profit_factor": 0.9832304814095729,
+            "worst_trade_r": -1.2992531104330332,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 1,
+            "max_dd_r": -3.556970507408591,
+            "tp_n": 0,
+            "sl_n": 6,
+            "trail_n": 8,
+            "enter_signals": 16,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 14,
+            "orders_active": 14,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.875,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "16 == 2+14"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "14 == 0+14"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "14 == 14+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 8,
+            "sl": 6
+          }
+        }
+      }
+    },
+    "trail_atr2p5_1r_notp": {
+      "description": "ATR trail 2.5 after +1R; no fixed TP",
+      "exit_overlay": {
+        "mode": "atr_trail",
+        "activation_r": 1.0,
+        "trail_atr": 2.5,
+        "keep_tp": false
+      },
+      "splits": {
+        "full": {
+          "stats": {
+            "n": 30,
+            "win_rate": 0.5333333333333333,
+            "avg_r": 0.22431266421333945,
+            "net_r": 6.729379926400184,
+            "gross_r": 13.539799899281304,
+            "fee": 6.81041997288112,
+            "fee_r_per_trade": 0.22701399909603734,
+            "avg_win_r": 1.1751573715285197,
+            "avg_loss_r": -0.8623670012897238,
+            "payoff_ratio": 1.3627114323379703,
+            "profit_factor": 1.5573844941005375,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 3,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 2,
+            "max_dd_r": -3.0574744988509757,
+            "tp_n": 0,
+            "sl_n": 10,
+            "trail_n": 20,
+            "enter_signals": 34,
+            "busy": 4,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 30,
+            "orders_active": 30,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8823529411764706,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "34 == 4+30"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "30 == 0+30"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "30 == 30+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 20,
+            "sl": 10
+          }
+        },
+        "dev": {
+          "stats": {
+            "n": 28,
+            "win_rate": 0.5357142857142857,
+            "avg_r": 0.24422508053027012,
+            "net_r": 6.838302254847563,
+            "gross_r": 13.17604015444514,
+            "fee": 6.337737899597576,
+            "fee_r_per_trade": 0.22634778212848486,
+            "avg_win_r": 1.1870658015991817,
+            "avg_loss_r": -0.843668059164628,
+            "payoff_ratio": 1.4070294456501942,
+            "profit_factor": 1.6234955142117626,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 3,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 2,
+            "max_dd_r": -3.0574744988509757,
+            "tp_n": 0,
+            "sl_n": 9,
+            "trail_n": 19,
+            "enter_signals": 31,
+            "busy": 3,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 28,
+            "orders_active": 28,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.9032258064516129,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "31 == 3+28"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "28 == 0+28"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "28 == 28+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 19,
+            "sl": 9
+          }
+        },
+        "val": {
+          "stats": {
+            "n": 2,
+            "win_rate": 0.5,
+            "avg_r": -0.05446116422368985,
+            "net_r": -0.1089223284473797,
+            "gross_r": 0.36375974483616424,
+            "fee": 0.472682073283544,
+            "fee_r_per_trade": 0.236341036641772,
+            "avg_win_r": 0.9965309204685899,
+            "avg_loss_r": -1.1054532489159696,
+            "payoff_ratio": 0.9014681728474803,
+            "profit_factor": 0.9014681728474803,
+            "worst_trade_r": -1.1054532489159696,
+            "best_trade_r": 0.9965309204685899,
+            "max_consec_losses": 1,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -1.1054532489159696,
+            "tp_n": 0,
+            "sl_n": 1,
+            "trail_n": 1,
+            "enter_signals": 3,
+            "busy": 1,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 2,
+            "orders_active": 2,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.6666666666666666,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "3 == 1+2"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "2 == 0+2"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "2 == 2+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 1,
+            "sl": 1
+          }
+        },
+        "old": {
+          "stats": {
+            "n": 16,
+            "win_rate": 0.5625,
+            "avg_r": 0.20405695293350226,
+            "net_r": 3.264911246936036,
+            "gross_r": 6.760816778938036,
+            "fee": 3.495905532002,
+            "fee_r_per_trade": 0.218494095750125,
+            "avg_win_r": 0.911860974901708,
+            "avg_loss_r": -0.705976789597048,
+            "payoff_ratio": 1.2916302466858336,
+            "profit_factor": 1.6606674600246432,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.8073550135623813,
+            "max_consec_losses": 3,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -3.0574744988509757,
+            "tp_n": 0,
+            "sl_n": 4,
+            "trail_n": 12,
+            "enter_signals": 18,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 16,
+            "orders_active": 16,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8888888888888888,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "18 == 2+16"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "16 == 0+16"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "16 == 16+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 12,
+            "sl": 4
+          }
+        },
+        "new": {
+          "stats": {
+            "n": 14,
+            "win_rate": 0.5,
+            "avg_r": 0.2474620485331534,
+            "net_r": 3.4644686794641477,
+            "gross_r": 6.778983120343268,
+            "fee": 3.3145144408791203,
+            "fee_r_per_trade": 0.23675103149136573,
+            "avg_win_r": 1.5136813100487065,
+            "avg_loss_r": -1.0187572129823996,
+            "payoff_ratio": 1.4858116249478348,
+            "profit_factor": 1.4858116249478346,
+            "worst_trade_r": -1.2992531104330332,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 3,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 2,
+            "max_dd_r": -2.490022251558775,
+            "tp_n": 0,
+            "sl_n": 6,
+            "trail_n": 8,
+            "enter_signals": 16,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 14,
+            "orders_active": 14,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.875,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "16 == 2+14"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "14 == 0+14"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "14 == 14+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 8,
+            "sl": 6
+          }
+        }
+      }
+    },
+    "trail_atr2p0_15r_notp": {
+      "description": "ATR trail 2.0 after +1.5R; no fixed TP",
+      "exit_overlay": {
+        "mode": "atr_trail",
+        "activation_r": 1.5,
+        "trail_atr": 2.0,
+        "keep_tp": false
+      },
+      "splits": {
+        "full": {
+          "stats": {
+            "n": 30,
+            "win_rate": 0.6666666666666666,
+            "avg_r": 0.4798725596276893,
+            "net_r": 14.39617678883068,
+            "gross_r": 21.2065967617118,
+            "fee": 6.81041997288112,
+            "fee_r_per_trade": 0.22701399909603734,
+            "avg_win_r": 1.2999042467425457,
+            "avg_loss_r": -1.1601908146020237,
+            "payoff_ratio": 1.1204228049232121,
+            "profit_factor": 2.2408456098464247,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 4.294659092164362,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 2,
+            "max_dd_r": -2.754351105652272,
+            "tp_n": 0,
+            "sl_n": 10,
+            "trail_n": 20,
+            "enter_signals": 34,
+            "busy": 4,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 30,
+            "orders_active": 30,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8823529411764706,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "34 == 4+30"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "30 == 0+30"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "30 == 30+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 20,
+            "sl": 10
+          }
+        },
+        "dev": {
+          "stats": {
+            "n": 28,
+            "win_rate": 0.6785714285714286,
+            "avg_r": 0.5110582715197455,
+            "net_r": 14.309631602552873,
+            "gross_r": 20.64736950215045,
+            "fee": 6.337737899597576,
+            "fee_r_per_trade": 0.22634778212848486,
+            "avg_win_r": 1.3055834999819549,
+            "avg_loss_r": -1.1662727663449184,
+            "payoff_ratio": 1.1194495298673863,
+            "profit_factor": 2.3632823408311485,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 4.294659092164362,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 2,
+            "max_dd_r": -2.754351105652272,
+            "tp_n": 0,
+            "sl_n": 9,
+            "trail_n": 19,
+            "enter_signals": 31,
+            "busy": 3,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 28,
+            "orders_active": 28,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.9032258064516129,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "31 == 3+28"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "28 == 0+28"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "28 == 28+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 19,
+            "sl": 9
+          }
+        },
+        "val": {
+          "stats": {
+            "n": 2,
+            "win_rate": 0.5,
+            "avg_r": 0.04327259313890319,
+            "net_r": 0.08654518627780639,
+            "gross_r": 0.5592272595613503,
+            "fee": 0.472682073283544,
+            "fee_r_per_trade": 0.236341036641772,
+            "avg_win_r": 1.191998435193776,
+            "avg_loss_r": -1.1054532489159696,
+            "payoff_ratio": 1.0782893228299564,
+            "profit_factor": 1.0782893228299564,
+            "worst_trade_r": -1.1054532489159696,
+            "best_trade_r": 1.191998435193776,
+            "max_consec_losses": 1,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -1.1054532489159696,
+            "tp_n": 0,
+            "sl_n": 1,
+            "trail_n": 1,
+            "enter_signals": 3,
+            "busy": 1,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 2,
+            "orders_active": 2,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.6666666666666666,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "3 == 1+2"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "2 == 0+2"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "2 == 2+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 1,
+            "sl": 1
+          }
+        },
+        "old": {
+          "stats": {
+            "n": 16,
+            "win_rate": 0.75,
+            "avg_r": 0.4477412967508269,
+            "net_r": 7.163860748013231,
+            "gross_r": 10.659766280015232,
+            "fee": 3.495905532002,
+            "fee_r_per_trade": 0.218494095750125,
+            "avg_win_r": 0.9857586976265846,
+            "avg_loss_r": -1.1663109058764463,
+            "payoff_ratio": 0.8451937580792985,
+            "profit_factor": 2.5355812742378956,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.7986921751615157,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.754351105652272,
+            "tp_n": 0,
+            "sl_n": 4,
+            "trail_n": 12,
+            "enter_signals": 18,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 16,
+            "orders_active": 16,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8888888888888888,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "18 == 2+16"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "16 == 0+16"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "16 == 16+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 12,
+            "sl": 4
+          }
+        },
+        "new": {
+          "stats": {
+            "n": 14,
+            "win_rate": 0.5714285714285714,
+            "avg_r": 0.516594002915532,
+            "net_r": 7.232316040817449,
+            "gross_r": 10.546830481696569,
+            "fee": 3.3145144408791203,
+            "fee_r_per_trade": 0.23675103149136573,
+            "avg_win_r": 1.7711225704164877,
+            "avg_loss_r": -1.1561107537524087,
+            "payoff_ratio": 1.531966175963613,
+            "profit_factor": 2.042621567951484,
+            "worst_trade_r": -1.2992531104330332,
+            "best_trade_r": 4.294659092164362,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 2,
+            "max_dd_r": -2.490022251558775,
+            "tp_n": 0,
+            "sl_n": 6,
+            "trail_n": 8,
+            "enter_signals": 16,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 14,
+            "orders_active": 14,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.875,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "16 == 2+14"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "14 == 0+14"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "14 == 14+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 8,
+            "sl": 6
+          }
+        }
+      }
+    },
+    "trail_atr2p5_15r_notp": {
+      "description": "ATR trail 2.5 after +1.5R; no fixed TP",
+      "exit_overlay": {
+        "mode": "atr_trail",
+        "activation_r": 1.5,
+        "trail_atr": 2.5,
+        "keep_tp": false
+      },
+      "splits": {
+        "full": {
+          "stats": {
+            "n": 30,
+            "win_rate": 0.6666666666666666,
+            "avg_r": 0.404197550859227,
+            "net_r": 12.12592652577681,
+            "gross_r": 18.93634649865793,
+            "fee": 6.81041997288112,
+            "fee_r_per_trade": 0.22701399909603734,
+            "avg_win_r": 1.1863917335898524,
+            "avg_loss_r": -1.1601908146020237,
+            "payoff_ratio": 1.0225832842822637,
+            "profit_factor": 2.045166568564528,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 2,
+            "max_dd_r": -2.95300516210883,
+            "tp_n": 0,
+            "sl_n": 10,
+            "trail_n": 20,
+            "enter_signals": 34,
+            "busy": 4,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 30,
+            "orders_active": 30,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8823529411764706,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "34 == 4+30"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "30 == 0+30"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "30 == 30+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 20,
+            "sl": 10
+          }
+        },
+        "dev": {
+          "stats": {
+            "n": 28,
+            "win_rate": 0.6785714285714286,
+            "avg_r": 0.43695888765086394,
+            "net_r": 12.23484885422419,
+            "gross_r": 18.572586753821767,
+            "fee": 6.337737899597576,
+            "fee_r_per_trade": 0.22634778212848486,
+            "avg_win_r": 1.1963844079646557,
+            "avg_loss_r": -1.1662727663449184,
+            "payoff_ratio": 1.0258186956676583,
+            "profit_factor": 2.1656172464095005,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 2,
+            "max_dd_r": -2.95300516210883,
+            "tp_n": 0,
+            "sl_n": 9,
+            "trail_n": 19,
+            "enter_signals": 31,
+            "busy": 3,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 28,
+            "orders_active": 28,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.9032258064516129,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "31 == 3+28"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "28 == 0+28"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "28 == 28+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 19,
+            "sl": 9
+          }
+        },
+        "val": {
+          "stats": {
+            "n": 2,
+            "win_rate": 0.5,
+            "avg_r": -0.05446116422368985,
+            "net_r": -0.1089223284473797,
+            "gross_r": 0.36375974483616424,
+            "fee": 0.472682073283544,
+            "fee_r_per_trade": 0.236341036641772,
+            "avg_win_r": 0.9965309204685899,
+            "avg_loss_r": -1.1054532489159696,
+            "payoff_ratio": 0.9014681728474803,
+            "profit_factor": 0.9014681728474803,
+            "worst_trade_r": -1.1054532489159696,
+            "best_trade_r": 0.9965309204685899,
+            "max_consec_losses": 1,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -1.1054532489159696,
+            "tp_n": 0,
+            "sl_n": 1,
+            "trail_n": 1,
+            "enter_signals": 3,
+            "busy": 1,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 2,
+            "orders_active": 2,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.6666666666666666,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "3 == 1+2"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "2 == 0+2"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "2 == 2+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 1,
+            "sl": 1
+          }
+        },
+        "old": {
+          "stats": {
+            "n": 16,
+            "win_rate": 0.75,
+            "avg_r": 0.37237439810248835,
+            "net_r": 5.9579903696398135,
+            "gross_r": 9.453895901641813,
+            "fee": 3.495905532002,
+            "fee_r_per_trade": 0.218494095750125,
+            "avg_win_r": 0.8852694994287998,
+            "avg_loss_r": -1.1663109058764463,
+            "payoff_ratio": 0.759033886220542,
+            "profit_factor": 2.277101658661626,
+            "worst_trade_r": -1.3416043691595887,
+            "best_trade_r": 1.8073550135623813,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 0,
+            "max_dd_r": -2.95300516210883,
+            "tp_n": 0,
+            "sl_n": 4,
+            "trail_n": 12,
+            "enter_signals": 18,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 16,
+            "orders_active": 16,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.8888888888888888,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "18 == 2+16"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "16 == 0+16"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "16 == 16+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 12,
+            "sl": 4
+          }
+        },
+        "new": {
+          "stats": {
+            "n": 14,
+            "win_rate": 0.5714285714285714,
+            "avg_r": 0.4405668682954997,
+            "net_r": 6.167936156136996,
+            "gross_r": 9.482450597016117,
+            "fee": 3.3145144408791203,
+            "fee_r_per_trade": 0.23675103149136573,
+            "avg_win_r": 1.638075084831431,
+            "avg_loss_r": -1.1561107537524087,
+            "payoff_ratio": 1.4168842210962076,
+            "profit_factor": 1.8891789614616101,
+            "worst_trade_r": -1.2992531104330332,
+            "best_trade_r": 4.2410530908085455,
+            "max_consec_losses": 2,
+            "tail_loss_1p5": 0,
+            "big_win_2r": 2,
+            "max_dd_r": -2.490022251558775,
+            "tp_n": 0,
+            "sl_n": 6,
+            "trail_n": 8,
+            "enter_signals": 16,
+            "busy": 2,
+            "pending_timeout": 0,
+            "open_end": 0,
+            "filled": 14,
+            "orders_active": 14,
+            "fill_rate": 1.0,
+            "signal_fill_rate": 0.875,
+            "all_checks_ok": true
+          },
+          "checks": [
+            {
+              "check": "funnel: enter == busy + active",
+              "ok": true,
+              "detail": "16 == 2+14"
+            },
+            {
+              "check": "funnel: active == timeout + filled",
+              "ok": true,
+              "detail": "14 == 0+14"
+            },
+            {
+              "check": "funnel: filled == closed + open_end",
+              "ok": true,
+              "detail": "14 == 14+0"
+            },
+            {
+              "check": "all trade integrity checks",
+              "ok": true,
+              "detail": "no errors"
+            }
+          ],
+          "exit_reasons": {
+            "trail": 8,
+            "sl": 6
+          }
+        }
+      }
+    }
+  }
+}

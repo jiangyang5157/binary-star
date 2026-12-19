@@ -1,0 +1,32 @@
+# Step4-BTC v1.1 trailing overlay — pre-registered round 1 (entry frozen = ema_adx_band_btc_v1)
+# 只改退出；不重调 EMA/ADX/ATR/入场。所有 trailing 更新只用已收盘 bar、下一根生效；SL-first；成本同 v1。
+- id: trail_none
+  description: "baseline: fixed SL 2.5 ATR / TP 2R; no trailing"
+  exit_overlay: null
+- id: trail_be_1r
+  description: "BE at +1R: stop→entry; TP 2R kept"
+  exit_overlay: {mode: be, activation_r: 1.0, keep_tp: true}
+- id: trail_atr2p5_1r_tp
+  description: "ATR trail 2.5 after +1R; TP 2R kept"
+  exit_overlay: {mode: atr_trail, activation_r: 1.0, trail_atr: 2.5, keep_tp: true}
+- id: trail_atr2p0_1r_tp
+  description: "ATR trail 2.0 after +1R; TP 2R kept"
+  exit_overlay: {mode: atr_trail, activation_r: 1.0, trail_atr: 2.0, keep_tp: true}
+- id: trail_atr1p5_1r_tp
+  description: "ATR trail 1.5 after +1R; TP 2R kept"
+  exit_overlay: {mode: atr_trail, activation_r: 1.0, trail_atr: 1.5, keep_tp: true}
+- id: trail_atr1p5_1r_notp
+  description: "ATR trail 1.5 after +1R; no fixed TP (let winners run)"
+  exit_overlay: {mode: atr_trail, activation_r: 1.0, trail_atr: 1.5, keep_tp: false}
+- id: trail_atr2p0_1r_notp
+  description: "ATR trail 2.0 after +1R; no fixed TP"
+  exit_overlay: {mode: atr_trail, activation_r: 1.0, trail_atr: 2.0, keep_tp: false}
+- id: trail_atr2p5_1r_notp
+  description: "ATR trail 2.5 after +1R; no fixed TP"
+  exit_overlay: {mode: atr_trail, activation_r: 1.0, trail_atr: 2.5, keep_tp: false}
+- id: trail_atr2p0_15r_notp
+  description: "ATR trail 2.0 after +1.5R; no fixed TP"
+  exit_overlay: {mode: atr_trail, activation_r: 1.5, trail_atr: 2.0, keep_tp: false}
+- id: trail_atr2p5_15r_notp
+  description: "ATR trail 2.5 after +1.5R; no fixed TP"
+  exit_overlay: {mode: atr_trail, activation_r: 1.5, trail_atr: 2.5, keep_tp: false}

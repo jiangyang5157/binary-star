@@ -96,3 +96,5 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - [`docs/notes/step4-btc-v1.md`](docs/notes/step4-btc-v1.md) — **Step4-BTC candidate v1 (`ema_adx_band` / `ema_adx_band_btc_v1`)：主线 symbol binding、read_mode=none、Step3 保留可选；研究归档 `research/step4/`**
 
 - **data canonical 收口（2026-12-19）**：`data/` = BTC 720d（34,654 obs）+ XAUT 全部可用（12,161 obs，2026-03-26 上市后）；旧 180d + Step3 119 reads 归档 `research/step4/data_180/`；`data_360/`、`data_720/` 保留 research roots。
+
+- [`research/step4/reports/step4-trailing-report.md`](research/step4/reports/step4-trailing-report.md) — **BTC trailing overlay 调研：无 old/new 都改善的配置；不采用 trailing，v1 fixed SL/TP 保持**

@@ -78,7 +78,7 @@ def _ctx(obs: dict) -> dict:
             "bw_pct": _get(obs, "timeframes.micro.volatility.bollinger.bandwidth_percentile")}
 
 
-def _audit_checks(trades: List[dict], sym: str, cfg: dict, sim: dict, cost: dict) -> List[dict]:
+def _audit_checks(trades: List[dict], sym: str, cfg: dict, sim: dict, cost: dict, exit_overlay: dict | None = None) -> List[dict]:
     """返回 list of {check, ok, detail}；checks: funnel, trades, entry/exit, recompute, overlap, future."""
     out: List[dict] = []
     micro_iv = str(cfg["data"]["timeframes"]["micro"]["interval"]); m_ms = interval_ms(micro_iv)
@@ -117,12 +117,31 @@ def _audit_checks(trades: List[dict], sym: str, cfg: dict, sim: dict, cost: dict
                 b = bars[i]
                 touched = (side == "long" and float(b["low"]) <= entry) or (side == "short" and float(b["high"]) >= entry)
                 if not touched: bad("limit_fill_not_touched", f"ts={ts} entry={entry} low={b['low']} high={b['high']}")
+        # exit bar open (gap-through stop fill: open beyond stop → open∓slip, not stop∓slip)
+        _ei = by_ts.get(exit_ts)
+        _eopen = float(bars[_ei]["open"]) if _ei is not None else None
+        def _stop_fill_ok(stop_px):
+            normal = (stop_px - slip) if side == "long" else (stop_px + slip)
+            if abs(float(t["exit"]) - normal) <= 1e-6:
+                return True
+            if _eopen is not None:
+                gapped = (_eopen <= stop_px) if side == "long" else (_eopen >= stop_px)
+                gap_px = (_eopen - slip) if side == "long" else (_eopen + slip)
+                if gapped and abs(float(t["exit"]) - gap_px) <= 1e-6:
+                    return True
+            return False
         # exit reason price consistency
         if ex == "tp":
             if abs(float(t["exit"]) - tp) > 1e-6: bad("tp_exit_mismatch", f"ts={ts}")
         elif ex == "sl":
-            want = sl - slip if side == "long" else sl + slip
-            if abs(float(t["exit"]) - want) > 1e-6: bad("sl_exit_mismatch", f"ts={ts} exit={t['exit']} want={want}")
+            if not _stop_fill_ok(sl): bad("sl_exit_mismatch", f"ts={ts} exit={t['exit']} stop={sl}")
+        elif ex == "trail":
+            es = t.get("exit_stop")
+            if es is None: bad("trail_exit_stop_missing", f"ts={ts}")
+            else:
+                if not _stop_fill_ok(float(es)): bad("trail_exit_mismatch", f"ts={ts} exit={t['exit']} stop={es}")
+                if side == "long" and float(es) <= sl: bad("trail_not_tighter", f"ts={ts} exit_stop={es} sl={sl}")
+                if side == "short" and float(es) >= sl: bad("trail_not_tighter", f"ts={ts} exit_stop={es} sl={sl}")
         else: bad("exit_reason", f"ts={ts} {ex}")
         # recompute R/fee/gross
         risk_unit = abs(entry - sl) + slip; fee = 2.0 * fee_rate * entry
@@ -174,7 +193,7 @@ def main(argv=None) -> int:
         if args.variant_id and rid != args.variant_id: continue
         dec = validate_decision_config(_merge(base, v.get("overrides") or {}))
         if str(dec.get("read_mode") or "none") != "none": raise SystemExit("audit 仅 read_mode=none")
-        variants.append({"id": rid, "description": v.get("description", ""), "dec": dec, "strategy_id": str(dec.get("strategy") or "vp_regime")})
+        variants.append({"id": rid, "description": v.get("description", ""), "dec": dec, "strategy_id": str(dec.get("strategy") or "vp_regime"), "exit_overlay": v.get("exit_overlay")})
     if not variants: raise SystemExit(f"no variant matched {args.variant_id!r}")
     # preload contexts only for decisions (store minimal ctx on every enter decision)
     all_rows = []
@@ -198,7 +217,7 @@ def main(argv=None) -> int:
             elif args.split == "old": ds = [d for d in ds if d["ts"] < OLD_CUTOFF]
             elif args.split == "new": ds = [d for d in ds if d["ts"] >= OLD_CUTOFF]
             from scripts.eval_strategy_decision import _simulate_symbol
-            sim = _simulate_symbol(sym, ds, cfg, v["dec"])
+            sim = _simulate_symbol(sym, ds, cfg, v["dec"], exit_overlay=v.get("exit_overlay"))
             st = _stats(sim["trades"])
             _enter = int(sim["enter_signals"]); _busy = int(sim["skipped_busy"]); _timeout = int(sim["pending_timeout"])
             _filled = len(sim["trades"]) + int(sim["open_end"]); _active = max(0, _enter - _busy)
@@ -217,12 +236,12 @@ def main(argv=None) -> int:
                 t["fill_wait_bucket"] = _bucket(t.get("fill_wait_bars"), [2, 4], ["1", "2-3", "4+"])
                 t["hold_bucket"] = _bucket(t.get("bars_held"), [2, 5, 10, 20], ["1", "2-4", "5-9", "10-19", "20+"])
                 trades.append(t)
-            checks = _audit_checks(sim["trades"], sym, cfg, sim, cost_model(sym))
+            checks = _audit_checks(sim["trades"], sym, cfg, sim, cost_model(sym), exit_overlay=v.get("exit_overlay"))
             all_rows.append({"variant": v["id"], "strategy_id": v["strategy_id"], "symbol": sym, "split": args.split,
                              "stats": st, "funnel": {k: st.get(k) for k in ("enter_signals", "busy", "orders_active", "filled", "pending_timeout", "signal_fill_rate", "fill_rate", "timeout_rate", "avg_fill_wait_bars", "open_end")},
                              "checks": checks, "trades": trades, "sim": {k: sim[k] for k in ("enter_signals", "skipped_busy", "pending_timeout", "open_end")}})
             L += [f"## {v['id']} / {sym} / {args.split}", "", f"- strategy={v['strategy_id']}; hash=`{strategy_identity(v['dec'])['strategy_hash']}`; {v['description']}", "",
-                  f"- **P&L**：n={st.get('n',0)}; win={_pct(st.get('win_rate'))}; **netR={_fmt(st.get('net_r'),'.3f')}**; grossR={_fmt(st.get('gross_r'),'.3f')}; feeR={_fmt(st.get('fee'),'.3f')}; avgR={_fmt(st.get('avg_r'),'.3f')}; avgWin={_fmt(st.get('avg_win_r'))}; avgLoss={_fmt(st.get('avg_loss_r'))}; payoff={_fmt(st.get('payoff_ratio'))}; **PF={_fmt(st.get('profit_factor'))}**; worst={_fmt(st.get('worst_trade_r'))}; maxConsecLoss={st.get('max_consec_losses',0)}; maxDD={_fmt(st.get('max_dd_r'))}; TP/SL={st.get('tp_n',0)}/{st.get('sl_n',0)}",
+                  f"- **P&L**：n={st.get('n',0)}; win={_pct(st.get('win_rate'))}; **netR={_fmt(st.get('net_r'),'.3f')}**; grossR={_fmt(st.get('gross_r'),'.3f')}; feeR={_fmt(st.get('fee'),'.3f')}; avgR={_fmt(st.get('avg_r'),'.3f')}; avgWin={_fmt(st.get('avg_win_r'))}; avgLoss={_fmt(st.get('avg_loss_r'))}; payoff={_fmt(st.get('payoff_ratio'))}; **PF={_fmt(st.get('profit_factor'))}**; worst={_fmt(st.get('worst_trade_r'))}; maxConsecLoss={st.get('max_consec_losses',0)}; maxDD={_fmt(st.get('max_dd_r'))}; TP/SL/trail={st.get('tp_n',0)}/{st.get('sl_n',0)}/{st.get('trail_n',0)}",
                   f"- **Funnel**：enter={sim['enter_signals']}; busy={sim['skipped_busy']}; active={sim['enter_signals']-sim['skipped_busy']}; filled={len(sim['trades'])+sim['open_end']}; timeout={sim['pending_timeout']}; fill_rate={_pct(st.get('fill_rate'))}; signal_fill={_pct(st.get('signal_fill_rate'))}; avgWait={_fmt(st.get('avg_fill_wait_bars'))}",
                   "", "### Integrity checks", ""]
             for c in checks:
@@ -246,7 +265,7 @@ def main(argv=None) -> int:
     md = "\n".join(L) + "\n"
     Path(args.out).write_text(md, encoding="utf-8")
     if args.csv_out:
-        fields = ["symbol", "ts", "side", "branch", "order_type", "entry", "exit", "sl", "tp", "exit_reason", "r", "gross", "fee", "risk_unit", "fill_wait_bars", "bars_held", "fill_ts", "exit_ts", "macro_regime", "micro_adx", "macro_align", "micro_align", "vol_state", "squeeze_state", "bw_pct", "adx_bucket", "fill_wait_bucket", "hold_bucket", "hour_bucket"]
+        fields = ["symbol", "ts", "side", "branch", "order_type", "entry", "exit", "sl", "tp", "exit_stop", "trail_active", "exit_overlay", "exit_reason", "r", "gross", "fee", "risk_unit", "fill_wait_bars", "bars_held", "fill_ts", "exit_ts", "macro_regime", "micro_adx", "macro_align", "micro_align", "vol_state", "squeeze_state", "bw_pct", "adx_bucket", "fill_wait_bucket", "hold_bucket", "hour_bucket"]
         with open(args.csv_out, "w", newline="", encoding="utf-8") as fh:
             w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore"); w.writeheader()
             for row in all_rows:

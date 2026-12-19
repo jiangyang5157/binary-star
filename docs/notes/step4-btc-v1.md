@@ -39,5 +39,5 @@
 ## 限制 / 下一步
 
 - 30 closed、val n=2、仅 BTC、仅 ~2 年；forward/更长期待验证；当前为 candidate v1，不实盘。
-- 移动止损 **未纳入 v1**；建议作为独立 v1.1 exit overlay 预注册 A/B（BE、ATR trail、无 TP trail），别回写 v1。
+- **移动止损 trailing overlay 调研（2026-12-19）**：见 `research/step4/reports/step4-trailing-report.md`。Round1 早激活全部更差；Round2 到 +2R + floor 2R/no TP 全期/新段变好，但 **old 段变差**（gap-through 修正后），不稳健 → **不采用 trailing、不创建 v1.1 主 release；v1 fixed SL/TP 保持**。候选配置留在 research archive。
 - XAUT 待 BTC final 后独立研究；Step3 保留但本策略不用。
