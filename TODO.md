@@ -70,3 +70,5 @@
 - [x] **Logs 页 UI**：filter grid 对齐（Window/Level/Symbol/Search 统一 32px）；客户端分页 50/100/250 + First/Prev/Next/Last；`showing a–b / total · page`；当前 API 仍 tail 5000（server-side pagination 待做）。
 
 - [x] **Decisions 页 pager**：和 Logs 一致（First/Prev/range/Next/Last、Per page 50/100/250、latest first）；Debug/keys 默认折叠并说明用途。
+
+- [x] **Live page ↻ equity**：新增只读 `GET /api/step4/live/equity` + 小 ↻ icon（fetch equity）；Preflight 独立按钮移除，sizing preview 自动显示；旧模板兼容。

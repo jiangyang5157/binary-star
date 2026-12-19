@@ -54,7 +54,8 @@ ENABLE_REAL_LIVE=1 python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 
 - 不设 `ENABLE_REAL_LIVE`：UI 显示 LIVE DISABLED；`POST /api/step4/live/start` 返回 400；无 Binance client 创建。
 - `cap_usdt`（可选）：`/api/step4/live/start?symbol=...&cap_usdt=100&risk_pct=0.5`；UI `Cap USDT (optional)`；留空 = no cap / realtime equity。
 - fake client 仅单测（`tests/unit/test_live_broker.py`），不是 gate；真实 canary 直接走真实账户小仓。
-- `preflight` 是可选 sizing 预览（live enabled 且 no cap 时读当前 equity；LIVE DISABLED 时仅用 placehold $1000 并明确告警，**不是账户 equity**）；不是 gate、不下单。`Realtime equity` 字段只读（Binance 实时读取；Preflight/Start 刷新），不能手输。
+- **Realtime equity** 字段只读；旁边 **↻ 小图标** 调 `GET /api/step4/live/equity?symbol=...`（只读 Binance cross account；无订单）；Start 也会刷新。live disabled 时返回 `live_disabled`，字段保持 `—`。
+- **Sizing preview** 现在是自动显示的只读预览（原 Preflight 按钮已移除；旧缓存模板中按钮会被隐藏）；由 latest selected ENTER + equity/cap + risk 计算；不改仓、不下单、不是 gate。LIVE DISABLED 时用 placeholder $1000 并明确告警，**不是账户 equity**。
 
 ## 4. 已知限制 / 尚未验证（必须知道）
 

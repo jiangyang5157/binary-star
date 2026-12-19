@@ -392,6 +392,22 @@ def step4_live() -> dict:
                         "Real-money live is disabled. Start server with ENABLE_REAL_LIVE=1 to enable; real orders only after you press Start.")}
 
 
+@router.get("/live/equity")
+def step4_live_equity(symbol: str = Query(...)) -> dict:
+    """Read-only realtime Binance cross-margin equity for the small refresh icon; no order."""
+    if not live_enabled():
+        return {"ok": False, "reason": "live_disabled", "symbol": symbol.upper()}
+    try:
+        from src.execution.binance_broker import BinanceMarginBroker
+        from src.infrastructure.binance.margin_client import BinanceMarginClient
+        eq = float(BinanceMarginBroker(BinanceMarginClient(), symbol.upper()).account_equity_usdt())
+        return {"ok": eq > 0, "equity_usdt": eq, "symbol": symbol.upper(),
+                "source": "binance_cross", **({} if eq > 0 else {"reason": "equity_unavailable"})}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "reason": "equity_unavailable", "symbol": symbol.upper(),
+                "error": str(exc)[:200]}
+
+
 @router.post("/live/start")
 def step4_live_start(request: Request, symbol: str = Query(...),
                      risk_pct: Optional[float] = None, cap_usdt: Optional[float] = None) -> dict:

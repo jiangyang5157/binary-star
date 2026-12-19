@@ -68,6 +68,8 @@ def test_step4_dashboard_api_and_pages(tmp_path, monkeypatch):
     assert live["sessions"] == {}
     denied = c.post("/api/step4/live/start", params={"symbol": "XAUTUSDT"})
     assert denied.status_code == 400 and "ENABLE_REAL_LIVE" in denied.json()["detail"]
+    eq = c.get("/api/step4/live/equity", params={"symbol": "XAUTUSDT"}).json()
+    assert eq["ok"] is False and eq["reason"] == "live_disabled" and "equity_usdt" not in eq
     assert "paper_only" in c.get("/api/step4/overview").json()
     logs_page = c.get("/logs")
     assert logs_page.status_code == 200 and 'id="lg-body"' in logs_page.text
