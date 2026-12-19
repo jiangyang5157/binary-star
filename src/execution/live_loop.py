@@ -70,12 +70,14 @@ class LiveLoop:
     def __init__(self, symbol: str, *, cfg: Optional[dict] = None, broker: Optional[Broker] = None,
                  cycle_fn: Optional[Callable[[str, dict, int], dict]] = None,
                  decision_source: Optional[DecisionSource] = None,
-                 risk_pct_override: Optional[float] = None, min_decision_ts: Optional[int] = None,
+                 risk_pct_override: Optional[float] = None, cap_usdt: Optional[float] = None,
+                 min_decision_ts: Optional[int] = None,
                  tick_seconds: float = 15.0, run_id: Optional[str] = None):
         self.symbol = symbol.upper()
         self.cfg = cfg or load_system_config()
         self.run_id = run_id or new_id("live")
         self.tick_seconds = max(1.0, float(tick_seconds))
+        self.cap_usdt = None if cap_usdt is None else float(cap_usdt)
         self.broker = broker or BinanceMarginBroker(self._make_client(), self.symbol,
                                                      bar_ms=interval_ms(str(_profile.active_profile(self.cfg)["micro"])))
         self._raw_source = decision_source or decision_source_for(self.symbol, self.cfg, cache_ttl=0.0, items_ttl=0.0)
@@ -87,7 +89,7 @@ class LiveLoop:
         self.ledger = ExecutionLedger(self.symbol, root=data_root_for(self.cfg))
         self.runner = ExecutionRunner(
             self.symbol, decision_source=self.source, broker=self.broker, exit_policy=self.policy,
-            ledger=self.ledger, mode="live", balance_usdt=0.0, cap_usdt=None,
+            ledger=self.ledger, mode="live", balance_usdt=0.0, cap_usdt=self.cap_usdt,
             risk_pct_override=risk_pct_override, run_id=self.run_id)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -121,6 +123,7 @@ class LiveLoop:
                 "position": pos, "pending": st.get("pending"), "owner": st.get("open"),
                 "last_error": self.last_error or st.get("last_error") or "",
                 "risk_pct_override": self.runner.risk_pct_override,
+                "cap_usdt": self.cap_usdt,
                 "blocked": st.get("blocked", ""), "ledger_closed": len(self.ledger.closed_trades())}
 
     # ── tick / loop ──────────────────────────────────────────────
@@ -183,7 +186,7 @@ class LiveLoop:
         self.started_ts = int(time.time() * 1000)
         self._stop.clear()
         log_event(_STAGE, "session_start", symbol=self.symbol, run_id=self.run_id,
-                  mode="live", cap_usdt=None, risk_pct_override=self.runner.risk_pct_override,
+                  mode="live", cap_usdt=self.cap_usdt, risk_pct_override=self.runner.risk_pct_override,
                   min_decision_ts=self.min_decision_ts, broker=type(self.broker).__name__)
         self._thread = threading.Thread(target=self._run, name=f"live-{self.symbol}", daemon=True)
         self._thread.start()
@@ -209,6 +212,7 @@ def live_enabled() -> bool:
 
 
 def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
+               cap_usdt: Optional[float] = None,
                min_decision_ts: Optional[int] = None, broker: Optional[Broker] = None,
                cycle_fn=None, decision_source=None, tick_seconds: float = 15.0) -> LiveLoop:
     symbol = symbol.upper()
@@ -217,7 +221,7 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         if cur is not None and cur.status().get("running"):
             raise RuntimeError(f"live session already running for {symbol}")
         loop = LiveLoop(symbol, risk_pct_override=risk_pct_override,
-                        min_decision_ts=min_decision_ts, broker=broker, cycle_fn=cycle_fn,
+                        cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker, cycle_fn=cycle_fn,
                         decision_source=decision_source, tick_seconds=tick_seconds)
         _LIVE[symbol] = loop
         loop.start()

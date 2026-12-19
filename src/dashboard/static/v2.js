@@ -196,6 +196,7 @@
   async function initLive() {
     function val(id) { var x = (document.getElementById(id).value || "").trim(); return x === "" ? null : Number(x); }
     function currentSymbol() { return document.getElementById("live-symbol").value; }
+    function currentCap() { return val("live-cap"); }
     function renderPreflight(d) {
       var box = document.getElementById("live2-preflight");
       if (!d) { box.innerHTML = ""; return; }
@@ -207,9 +208,9 @@
       box.innerHTML = '<div class="notice"><b>PREFLIGHT — sizing executable.</b> ' + (d.current_action && d.current_action !== "enter" ? '<span class="badge warn">current latest = HOLD; preview uses latest ENTER</span> ' : '') + (d.equity_source === "preview_default_1000" ? '<div class="notice warn" style="margin-top:6px">LIVE DISABLED: preview uses a placeholder $1000 — NOT your Binance account equity. Enable real live to read realtime equity.</div>' : '') + '<div class="grid grid-4" style="margin-top:8px">' + rows.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:12px">' + x[1] + '</span></div>'; }).join("") + '</div>' + (d.exchange_min_notional_checked === false ? '<div class="small muted" style="margin-top:6px">Optional sizing preview only: exchange minNotional / position / OCO are NOT fully checked here; no order is placed.</div>' : '') + '</div>';
     }
     async function preflight() {
-      var sym = currentSymbol(); var risk = val("live-risk");
+      var sym = currentSymbol(); var risk = val("live-risk"); var cap = currentCap();
       try {
-        var d = await api("/api/step4/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : ""));
+        var d = await api("/api/step4/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""));
         if (d && d.equity_source === "binance" && d.risk_base_usdt != null) {
           var eq = document.getElementById("live-equity"); if (eq) eq.value = Number(d.risk_base_usdt).toFixed(2);
         }
@@ -244,10 +245,10 @@
     document.getElementById("live-preflight").onclick = preflight;
     document.getElementById("live-symbol").onchange = function () { load(); preflight(); };
     document.getElementById("live-start").onclick = async function () {
-      var sym = currentSymbol(); var risk = val("live-risk");
-      if (!window.confirm("START REAL-MONEY LIVE for " + sym + "?\nBinance Spot Margin Cross; no cap; risk " + (risk == null ? "0.5" : risk) + "% of realtime equity; no daily-loss halt.\nReal orders will be sent by the live loop after you confirm.")) return;
+      var sym = currentSymbol(); var risk = val("live-risk"); var cap = currentCap();
+      if (!window.confirm("START REAL-MONEY LIVE for " + sym + "?\nBinance Spot Margin Cross; cap " + (cap == null ? "none (risk base = realtime equity)" : "$" + cap) + "; risk " + (risk == null ? "0.5" : risk) + "% of risk base; no daily-loss halt.\nReal orders will be sent by the live loop after you confirm.")) return;
       this.disabled = true;
-      try { await api("/api/step4/live/start?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); } finally { this.disabled = false; }
+      try { await api("/api/step4/live/start?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); } finally { this.disabled = false; }
     };
     document.getElementById("live-stop").onclick = async function () {
       var sym = currentSymbol();

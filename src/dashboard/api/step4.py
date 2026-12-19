@@ -394,17 +394,17 @@ def step4_live() -> dict:
 
 @router.post("/live/start")
 def step4_live_start(request: Request, symbol: str = Query(...),
-                     risk_pct: Optional[float] = None) -> dict:
+                     risk_pct: Optional[float] = None, cap_usdt: Optional[float] = None) -> dict:
     if not live_enabled():
         _action(request, "live_start_denied", level="warn", symbol=symbol.upper(),
                 reason="ENABLE_REAL_LIVE not enabled")
         raise HTTPException(status_code=400, detail="real live disabled: start server with ENABLE_REAL_LIVE=1")
     cfg = load_system_config()
     try:
-        loop = start_live(symbol, risk_pct_override=risk_pct)
+        loop = start_live(symbol, risk_pct_override=risk_pct, cap_usdt=cap_usdt)
         out = loop.status()
         _action(request, "live_start", symbol=symbol.upper(), run_id=out.get("run_id"),
-                risk_pct_override=risk_pct, equity_usdt=out.get("equity_usdt"))
+                risk_pct_override=risk_pct, cap_usdt=cap_usdt, equity_usdt=out.get("equity_usdt"))
         return out
     except Exception as e:  # noqa: BLE001
         _action(request, "action_error", level="error", action="live_start",

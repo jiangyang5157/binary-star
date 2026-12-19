@@ -179,3 +179,17 @@ def test_min_ts_source_filters_stale_decisions():
     assert m.latest("XAUTUSDT") is None
     s.current = _view(600)
     assert m.latest("XAUTUSDT") is not None
+
+
+def test_live_loop_optional_cap_sets_risk_base(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=FakeLiveBroker(), decision_source=SeqSource(),
+                    cap_usdt=100.0, min_decision_ts=0)
+    assert loop.status()["cap_usdt"] == 100.0
+    assert loop.runner.cap_usdt == 100.0
+    assert loop.runner.risk_base_usdt() == 100.0
+    loop2 = LiveLoop("XAUTUSDT", cfg=cfg, broker=FakeLiveBroker(), decision_source=SeqSource(),
+                     cap_usdt=None, min_decision_ts=0)
+    loop2.runner.balance_usdt = 1000.0
+    assert loop2.status()["cap_usdt"] is None and loop2.runner.risk_base_usdt() == 1000.0

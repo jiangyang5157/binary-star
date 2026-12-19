@@ -5,7 +5,7 @@
 - **P0 代码已落盘**：`BinanceMarginBroker` + `LiveLoop` (A) + `/live` real UX + `/api/step4/live/{start,stop}` + live logs + actual audit 触发。
 - **真实账户 canary 尚未跑**（本环境未用真实 key 发单；unit/fake 测试通过）。默认 `ENABLE_REAL_LIVE` 未设置 → Start 拒绝、无真实订单。
 - **live 默认 30m**（profile `15m_1h`，`decision_micro_bars=2`）；15m grid 仍 disabled（pilot one-position gate 不支持）。
-- **无 cap**：risk base = realtime Binance cross-margin account equity；`risk_usdt = equity × risk_pct`；默认 0.5%，可 override 0.1%，后续可 1%。
+- **Cap optional**：`/live` 有 Cap USDT (optional)：**留空 = no cap / risk base = realtime Binance cross-margin equity；填 100 = risk base 100 + notional cap 100**；`risk_usdt = risk_base × risk_pct`；默认 0.5%，可 override 0.1%，后续可 1%。
 - **无 daily-loss halt**。open/pending 旧语义；`Stop` 只停新决策/新单，不自动平仓；已有 SL/TP/OCO 留在交易所。
 - **P1**: forward validation 定义见下；legacy retirement / 多 release 真实 priority 尚未完成（等 live canary 后再动，避免提前删旧路径）。
 
@@ -23,7 +23,7 @@
 
 ```text
 ENABLE_REAL_LIVE=1 server
-  user presses Start Live (symbol; risk override optional)
+  user presses Start Live (symbol; risk override optional; cap optional: blank=equity / 100=cap)
     LiveLoop.start(): min_decision_ts=now
     every tick (default 15s):
       account equity ← Binance cross account (totalNetAssetOfBtc × BTC price; fallback assets)
@@ -52,6 +52,7 @@ ENABLE_REAL_LIVE=1 python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 
 ```
 
 - 不设 `ENABLE_REAL_LIVE`：UI 显示 LIVE DISABLED；`POST /api/step4/live/start` 返回 400；无 Binance client 创建。
+- `cap_usdt`（可选）：`/api/step4/live/start?symbol=...&cap_usdt=100&risk_pct=0.5`；UI `Cap USDT (optional)`；留空 = no cap / realtime equity。
 - fake client 仅单测（`tests/unit/test_live_broker.py`），不是 gate；真实 canary 直接走真实账户小仓。
 - `preflight` 是可选 sizing 预览（live enabled 且 no cap 时读当前 equity；LIVE DISABLED 时仅用 placehold $1000 并明确告警，**不是账户 equity**）；不是 gate、不下单。`Realtime equity` 字段只读（Binance 实时读取；Preflight/Start 刷新），不能手输。
 

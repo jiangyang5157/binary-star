@@ -12,12 +12,13 @@
     <div class="field tight"><span class="lbl">Mode</span><div class="seg"><button type="button" class="on">LIVE</button></div></div>
     <div class="field tight"><label class="lbl" for="live-symbol">Symbol</label><select class="input" id="live-symbol"><option value="XAUTUSDT">XAUTUSDT</option><option value="BTCUSDT">BTCUSDT</option></select></div>
     <div class="field tight"><label class="lbl" for="live-risk">Risk % (override)</label><input class="input" id="live-risk" type="number" min="0.01" step="0.1" value="0.5" placeholder="decision risk (0.5)"></div>
+    <div class="field tight"><label class="lbl" for="live-cap">Cap USDT (optional)</label><input class="input" id="live-cap" type="number" min="0" step="1" placeholder="blank = no cap (equity)"><div class="small muted" style="margin-top:4px">留空 = no cap / realtime equity；填 100 = risk base 100</div></div>
     <div class="field tight"><label class="lbl" for="live-equity">Realtime equity (USDT) · read-only</label><input class="input" id="live-equity" value="—" readonly placeholder="— (read-only; Preflight/Start refreshes)" title="Read-only: from Binance cross margin account; not manually editable. Preflight or a running Live session refreshes it."><div class="small muted" style="margin-top:4px">由 Binance 账户实时读取，不可手输；Preflight / Start 会刷新</div></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button type="button" class="btn primary" id="live-start">Start Live</button></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button type="button" class="btn danger" id="live-stop">Stop Live</button></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button type="button" class="btn" id="live-preflight">Preflight</button></div>
   </div>
-  <div class="small muted" style="margin-top:8px">不设 cap：risk base = realtime Binance equity；risk USDT = equity × risk%；risk_pct 默认 0.5%（可 override 0.1% / 1%）。open 不新开/不反转（旧仓 SL/TP/OCO 管）；pending 被最新 ENTER 替换；<b>无 daily-loss halt</b>。Stop 只停新单，不自动平仓。</div>
+  <div class="small muted" style="margin-top:8px">Cap 留空：risk base = realtime Binance equity；Cap 填 100：risk base = 100（同时 notional cap）。risk USDT = risk_base × risk%；risk_pct 默认 0.5%（可 override 0.1% / 1%）。open 不新开/不反转（旧仓 SL/TP/OCO 管）；pending 被最新 ENTER 替换；<b>无 daily-loss halt</b>。Stop 只停新单，不自动平仓。</div>
   <div id="live2-preflight" style="margin-top:10px"></div>
 </section>
 
@@ -31,7 +32,7 @@
 <section class="card"><ol style="margin:4px 0 0 18px;line-height:1.9;color:var(--text-secondary);font-size:12px">
   <li>Server must be started with <code>ENABLE_REAL_LIVE=1</code> and Binance Spot Margin Cross API credentials in <code>.env</code>; without it, Start is denied and no order is sent.</li>
   <li>Start/Stop is user-operated; no auto-start. Stop stops new entries/cycles; existing positions remain protected by SL/TP/OCO (not auto-closed).</li>
-  <li>No cap: risk base = realtime account equity; default risk 0.5% (override 0.1% / 1%); 15m grid disabled (pilot one-position gate); 30m default.</li>
+  <li>Cap optional: blank = realtime account equity; e.g. 100 = risk base/notional cap 100 (risk 0.5% = $0.50). Default risk 0.5% (override 0.1% / 1%); 15m grid disabled; 30m default.</li>
   <li>No daily-loss halt; no LLM; no evolution; open position is never reversed/replaced; pending entry is replaced by newer ENTER.</li>
 </ol></section>
 
