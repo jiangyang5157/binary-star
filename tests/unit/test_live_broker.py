@@ -206,3 +206,55 @@ def test_live_loop_risk_pct_validation():
     for bad in ("0", "-0.1", "0.55", "0.05", "1.25", "100.1", "abc"):
         with pytest.raises(ValueError):
             validate_risk_pct(bad)
+
+
+def test_live_loop_snapshot_no_network_and_lifecycle_rail(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    class CountingBroker(FakeLiveBroker):
+        def __init__(self):
+            super().__init__(); self.pos_calls = 0
+        def get_position(self, symbol):
+            self.pos_calls += 1
+            return super().get_position(symbol)
+    br = CountingBroker(); source = SeqSource(); now = 1797390000000
+    ts = latest_closed_grid_ts(now, cfg)
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=br, decision_source=source,
+                    cycle_fn=lambda symbol, cfg_, ts_: setattr(source, "current", _view(ts_)),
+                    min_decision_ts=0, tick_seconds=1.0)
+    before = br.pos_calls
+    st = loop.status()
+    assert br.pos_calls == before, "status() must be snapshot-only (no broker network)"
+    loop.tick(now)
+    st = loop.status()
+    assert st["lifecycle"] is not None and st["lifecycle"]["state"] == "pending"
+    assert st["lifecycle"]["nodes"]["selected"]["state"] == "done"
+    assert st["lifecycle"]["nodes"]["pending"]["state"] == "active"
+    assert st["last_decision"]["decision_ref"] == "p1"
+    # fill → entered/protected; exit → closed
+    br.fill(ts + 900_000, 100.0)
+    loop.tick(now + 1000)
+    st = loop.status(); nodes = st["lifecycle"]["nodes"]
+    assert st["lifecycle"]["state"] == "open"
+    assert nodes["entered"]["state"] == "done" and nodes["protected"]["state"] == "done"
+    br.exit(ts + 1_800_000, 110.0, "tp", 0.1)
+    loop.tick(now + 2000)
+    st = loop.status(); nodes = st["lifecycle"]["nodes"]
+    assert st["lifecycle"]["state"] == "closed"
+    assert all(nodes[k]["state"] == "done" for k in ("selected", "pending", "entered", "protected", "closed"))
+    assert st["open_risk_usdt"] == 0.0 and st["lifecycle"]["ref"] is not None
+
+
+def test_live_loop_log_scope_carries_live_run_id(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    from src.utils.run_log import current_context
+    seen = []
+    source = SeqSource(); broker = FakeLiveBroker(); now = 1797390000000
+    ts = latest_closed_grid_ts(now, cfg)
+    def cycle(symbol, cfg_, ts_):
+        seen.append(dict(current_context())); source.current = _view(ts_)
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=broker, decision_source=source,
+                    cycle_fn=cycle, min_decision_ts=0)
+    loop.tick(now)
+    assert seen and seen[0].get("run_id") == loop.run_id and seen[0].get("symbol") == "XAUTUSDT"

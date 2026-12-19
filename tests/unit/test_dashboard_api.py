@@ -77,8 +77,8 @@ def test_live_page_renders():
     # Live page has real controls; the old unused loading placeholder must not come back.
     resp = _client().get("/live")
     assert resp.status_code == 200
-    assert 'id="live2-control"' in resp.text
-    assert 'id="live2-status"' not in resp.text
+    assert 'id="live-sections"' in resp.text and 'id="live-account"' in resp.text
+    assert 'id="live2-control"' not in resp.text and 'id="live2-status"' not in resp.text
 
 
 def test_gate_symbols_carry_decision_fields():

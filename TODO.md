@@ -11,7 +11,8 @@
 - [x] **Logging v1**：`run_log` flow/run/request 过滤 + scope/ids；observation/strategy_decision/outcome audit/execution/paper/actual audit/dashboard 事件 + client error；日志页 Flow 列 + `scripts/log_query.py`；`docs/notes/logging-design.md`；`test_logging_flow.py` 3 tests；**451 tests passed**。
 - [x] **Decision grid 隔离 + 15m pilot**：`decision_micro_bars` 配置化；`15m_1h_m15` + 独立 `data_15m/`（raw symlink）；30d 30m vs 15m audit 对比（独立 selected BTC n2→4 / XAUT n13→25；但 one-position/busy accepted：BTC closed 1/1、XAUT closed 6/6，XAUT accepted net +2.176→+1.442；**pilot gate 不支持切 15m**）。**live 默认仍 30m；full 15m revalidation 未做且暂不建议**；见报告/`docs/notes/decision-grid.md`。
 - [x] **Live A P0（2026-12-19）**：`BinanceMarginBroker` + `LiveLoop` + `/live` Start/Stop（`ENABLE_REAL_LIVE=1`；默认禁用）；realtime equity（或无 cap 的对照：cap optional 留空=equity / 填 100=cap）/risk 0.5%；open/pending 旧语义；无 daily halt；actual fill/exit/OCO/fee；fake tests 456；**真实 canary 未跑**。
-- [ ] **Live P1**：forward validation（启动后累积 ≥30–50 actual closed；不是启动前 gate）；legacy 退役/多 release 真实 priority/interest 补全（见 `docs/notes/live-a-design.md` §5–6）。
+- [x] **Multi-symbol Live / per-symbol sections（2026-12-19）**：每 symbol 独立 LiveLoop/Start/Stop；状态快照 no-network；lifecycle rail；run_id 日志传播；process flock；account 汇总（open risk/notional）；461 tests。真实 multi canary 未跑。
+- [ ] **Live P1**：forward validation（启动后累积 ≥30–50 actual closed；不是启动前 gate）；**旧 Sniper/Guardian/LiveRunner/LLM 链/old dashboard 退役**（multi canary 后）；多 release 真实 priority/interest 补全（见 `docs/notes/live-a-design.md` §5–6、`multi-symbol-live.md`）。
 - [x] **Open/pending 语义对齐旧 order management**：open = owner 不新开/不反转、只 SL/TP/OCO；pending = 新 ENTER cancel 旧 pending 并新 execution_ref 下单；HOLD 保留 pending；旧 pending `cancelled` 不进 actual audit；9 tests。
 - [ ] **Daily-loss halt**：**不是旧 order management 语义；默认撤回/不做**（用户澄清）。只有用户另行要求时作为独立可选 risk guard；旧/当前语义只保留 open/pending 规则。
 

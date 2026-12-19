@@ -180,7 +180,7 @@ def _missing_ranges(existing_ts: List[int], lo_ts: int, hi_ts: int, iv: int) -> 
 
 def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[int] = None,
                    end_ms: Optional[int] = None, client: Any = None,
-                   log: bool = True) -> dict:
+                   log: bool = True, run_id: Optional[str] = None) -> dict:
     """把 [start_ms, end_ms] 的 klines + derived 增量补进 history（只拉缺的部分；已收 bar 不可变）。
 
     无缺失时不建 client、不碰网络（live 每 15m 一次 ensure 的开销 ≈ 读文件）。
@@ -190,7 +190,7 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
     tf = (cfg.get("data") or {}).get("timeframes") or {}
     now_ms = int(end_ms or time.time() * 1000)
     t0 = time.monotonic()
-    run_id = keys.ts_name(now_ms).replace("T", "_").replace("Z", "")
+    run_id = run_id or keys.ts_name(now_ms).replace("T", "_").replace("Z", "")
     stats: Dict[str, Any] = {"symbol": symbol, "klines": {}, "derived": {}, "fetched": 0}
     if log:
         log_event("history", "start", symbol=symbol, from_ms=start_ms, to_ms=now_ms, run_id=run_id)

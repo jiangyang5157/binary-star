@@ -248,6 +248,8 @@ class ExecutionRunner:
                 if pos is not None:
                     # fixed SL/TP (paper already carries SL/TP; live places OCO here)
                     ok = self.exit_policy.protect(self.broker, pos)
+                    self.ledger.record_protected(p["execution_ref"], ts=int(ev.ts), ok=bool(ok),
+                                                 stop_loss=pos.stop_loss, take_profit=pos.take_profit)
                     self._log("protect", execution_ref=p["execution_ref"], ok=bool(ok),
                               stop_loss=pos.stop_loss, take_profit=pos.take_profit,
                               level=(None if ok else "warn"))

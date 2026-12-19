@@ -75,6 +75,12 @@ class ExecutionLedger:
                      "price": float(price), "qty": float(qty), "reason": str(reason),
                      "fee": float(fee), "gap_stop": bool(gap_stop), "bars_held": bars_held})
 
+    def record_protected(self, execution_ref: str, *, ts: int, ok: bool,
+                         stop_loss: Optional[float] = None, take_profit: Optional[float] = None) -> None:
+        """OCO protection result for the lifecycle rail; actual audit only reads fill/close."""
+        self.append({"type": "protected", "execution_ref": execution_ref, "ts": int(ts),
+                     "ok": bool(ok), "stop_loss": stop_loss, "take_profit": take_profit})
+
     def record_cancelled(self, execution_ref: str, *, ts: int, reason: str) -> None:
         """Pending entry was cancelled before fill (e.g. superseded by a newer ENTER)."""
         self.append({"type": "cancelled", "execution_ref": execution_ref, "ts": int(ts),
@@ -97,6 +103,8 @@ class ExecutionLedger:
                 s["filled"] = e
             elif t == "closed":
                 s["closed"] = e
+            elif t == "protected":
+                s["protected"] = e
             elif t == "cancelled":
                 s["cancelled"] = e
         return s

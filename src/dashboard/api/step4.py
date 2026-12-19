@@ -384,8 +384,19 @@ def step4_live() -> dict:
     """Live A status only (no paper replay; paper remains under research API)."""
     enabled = live_enabled()
     sessions = live_status()
+    running = [s for s, x in sessions.items() if x.get("running")]
+    stopping = [s for s, x in sessions.items() if x.get("stopping")]
+    eqs = [float(x.get("equity_usdt") or 0) for x in sessions.values() if float(x.get("equity_usdt") or 0) > 0]
+    account = {
+        "equity_usdt": round(max(eqs), 4) if eqs else None,
+        "open_risk_usdt": round(sum(float(x.get("open_risk_usdt") or 0) for x in sessions.values()), 4),
+        "pending_risk_usdt": round(sum(float(x.get("pending_risk_usdt") or 0) for x in sessions.values()), 4),
+        "notional_usdt": round(sum(float(x.get("notional_usdt") or 0) for x in sessions.values()), 4),
+        "open_positions": sum(1 for x in sessions.values() if x.get("position")),
+        "running": len(running), "running_symbols": sorted(running), "stopping_symbols": sorted(stopping),
+    }
     return {"wired": True, "mode": "live", "paper_only": False, "real_live": enabled,
-            "live_enabled": enabled, "sessions": sessions,
+            "live_enabled": enabled, "sessions": sessions, "account": account,
             "bindings": _bindings(), "symbols": _symbols(),
             "message": ("Real-money live is ENABLED (Binance Spot Margin Cross); user must Start/Stop explicitly."
                         if enabled else

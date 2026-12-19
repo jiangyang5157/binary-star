@@ -27,6 +27,7 @@ class DecisionView:
     strategy: str = ""
     priority: Optional[int] = None
     intent: Optional[OrderIntent] = None
+    reason_codes: tuple = ()
 
 
 class DecisionSource(Protocol):
@@ -135,7 +136,8 @@ class PortfolioDecisionSource(_ArtifactSource):
         selected = payload.get("selected")
         if not selected:
             return DecisionView(symbol=symbol, ts=ts, action="hold", decision_ref=key,
-                                 source_stage=self.stage)
+                                 source_stage=self.stage,
+                                 reason_codes=tuple(payload.get("reason_codes") or ()))
         side = selected.get("side")
         order = selected.get("order_intent") or {}
         release = str(selected.get("release") or "")
@@ -148,7 +150,8 @@ class PortfolioDecisionSource(_ArtifactSource):
         action = "enter" if intent is not None else "hold"
         return DecisionView(symbol=symbol, ts=ts, action=action, decision_ref=key,
                             source_stage=self.stage, release=release,
-                            strategy=str(selected.get("strategy") or ""), priority=pri, intent=intent)
+                            strategy=str(selected.get("strategy") or ""), priority=pri, intent=intent,
+                            reason_codes=tuple(selected.get("reason_codes") or ()))
 
 
 class StrategyDecisionSource(_ArtifactSource):
@@ -171,7 +174,8 @@ class StrategyDecisionSource(_ArtifactSource):
                                         priority=pri, source_stage=self.stage)
         return DecisionView(symbol=symbol, ts=ts, action=("enter" if intent is not None else "hold"),
                             decision_ref=key, source_stage=self.stage, release=release,
-                            strategy=str(payload.get("strategy_id") or ""), priority=pri, intent=intent)
+                            strategy=str(payload.get("strategy_id") or ""), priority=pri, intent=intent,
+                            reason_codes=tuple(dec.get("reason_codes") or ()))
 
 
 def decision_source_for(symbol: str, cfg: Optional[dict] = None, *,

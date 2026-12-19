@@ -1,14 +1,22 @@
-"""Live loop A (user-operated, one symbol per session).
+"""Live loop A (user-operated; one loop per symbol, multiple symbols per server).
 
 Each decision interval: history/update → observation → Step4 decision → selected →
 ExecutionRunner. Real Binance Spot Margin (Cross) via BinanceMarginBroker; realtime
-account equity is the risk base (no cap); risk_pct default comes from decision/override;
-no daily-loss halt; open position is never replaced/reversed; pending entry can be
-superseded by a newer ENTER. All real orders require the user to Start live explicitly.
+account equity is the risk base (no cap) or the optional cap; risk_pct default comes
+from decision/override; no daily-loss halt; open position is never replaced/reversed;
+pending entry can be superseded by a newer ENTER. All real orders require the user to
+Start live explicitly.
+
+Threading model:
+- one worker thread per symbol; only that thread touches broker/runner/ledger;
+- status() reads a cached snapshot and never calls Binance (HTTP-safe);
+- LiveRegistry (start/stop) is guarded; one process only (flock on data/live.lock).
 """
 from __future__ import annotations
 
+import fcntl
 import math
+import os
 import threading
 import time
 from typing import Callable, Dict, Optional
@@ -24,9 +32,11 @@ from src.pipeline.data import load_system_config
 from src.pipeline.strategy_decision.config import cost_model
 from src.store.history import interval_ms
 from src.store.paths import data_root_for
-from src.utils.run_log import log_event, new_id
+from src.utils.run_log import current_context, log_event, log_scope, new_id
 
 _STAGE = "live"
+_PROCESS_LOCK_FD: Optional[int] = None
+_PROCESS_LOCK_PATH: Optional[str] = None
 
 
 def validate_risk_pct(value) -> Optional[float]:
@@ -40,6 +50,32 @@ def validate_risk_pct(value) -> Optional[float]:
     if not math.isfinite(v) or v <= 0 or v > 100 or abs(v * 10 - round(v * 10)) > 1e-9:
         raise ValueError("risk_pct must be > 0, <= 100, with one decimal place (e.g. 0.1, 0.5, 1.0)")
     return round(v, 1)
+
+
+def _acquire_process_lock(cfg: dict) -> None:
+    """One server process may own live loops; a second process must not start another."""
+    global _PROCESS_LOCK_FD, _PROCESS_LOCK_PATH
+    if _PROCESS_LOCK_FD is not None:
+        return
+    try:
+        root = data_root_for(cfg)
+        root.mkdir(parents=True, exist_ok=True)
+        path = str(root / "live.lock")
+        fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            raise RuntimeError("another process is already running live sessions (data/live.lock); "
+                               "do not start a second dashboard/server for the same DATA_ROOT")
+        os.ftruncate(fd, 0)
+        os.write(fd, f"{os.getpid()}\n".encode())
+        _PROCESS_LOCK_FD = fd
+        _PROCESS_LOCK_PATH = path
+    except RuntimeError:
+        raise
+    except Exception:  # noqa: BLE001 - lock is best-effort on unusual platforms
+        return
 
 
 class MinTsDecisionSource:
@@ -65,7 +101,7 @@ def latest_closed_grid_ts(now_ms: int, cfg: dict) -> int:
     return int((last_open // grid_ms) * grid_ms)
 
 
-def run_step4_cycle(symbol: str, cfg: dict, ts: int) -> dict:
+def run_step4_cycle(symbol: str, cfg: dict, ts: int, run_id: Optional[str] = None) -> dict:
     """Default live decision chain: ensure history → observation → Step4 decision (0 LLM)."""
     from src.stages import observation as obs_stage
     from src.stages import strategy_decision as dec_stage
@@ -74,9 +110,11 @@ def run_step4_cycle(symbol: str, cfg: dict, ts: int) -> dict:
 
     ts = int(ts)
     now = int(time.time() * 1000)
-    h = ensure_history(symbol, cfg, start_ms=now - 3 * 86_400_000, end_ms=now, log=True)
-    o = obs_stage.run(symbol, [ts], cfg, load_observation_config(), write=True, log=True, workers=1)
-    d = dec_stage.run(symbol, [ts], cfg, write=True, log=True)
+    run_id = run_id or current_context().get("run_id")
+    h = ensure_history(symbol, cfg, start_ms=now - 3 * 86_400_000, end_ms=now, log=True, run_id=run_id)
+    o = obs_stage.run(symbol, [ts], cfg, load_observation_config(), write=True, log=True,
+                      workers=1, run_id=run_id)
+    d = dec_stage.run(symbol, [ts], cfg, write=True, log=True, run_id=run_id)
     return {"ts": ts, "history": h, "observation": o, "decision": d}
 
 
@@ -108,7 +146,10 @@ class LiveLoop:
             risk_pct_override=risk_pct_override, run_id=self.run_id)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
-        self._lock = threading.Lock()
+        self._state_lock = threading.RLock()
+        self._snapshot: dict = {}
+        self._position_cache = None
+        self._last_decision: Optional[dict] = None
         self.started_ts = 0
         self.last_cycle_ts = 0
         self.last_cycle_at = 0
@@ -116,30 +157,155 @@ class LiveLoop:
         self.last_error = ""
         self.cycles = 0
         self.last_audit_count = 0
+        self._capture_snapshot()
 
     def _make_client(self):
         from src.infrastructure.binance.margin_client import BinanceMarginClient
         return BinanceMarginClient()
 
-    # ── status ───────────────────────────────────────────────────
-    def status(self) -> dict:
-        pos = None
-        try:
-            p = self.broker.get_position(self.symbol)
-            if p is not None:
-                pos = {"side": p.side, "qty": p.qty, "entry": p.entry_price}
-        except Exception:  # noqa: BLE001
-            pos = None
+    # ── lifecycle snapshot ───────────────────────────────────────
+    def _build_lifecycle(self, st: dict) -> Optional[dict]:
+        """Derive the Selected → Pending → Entered → Protected → Closed rail from ledger + runner."""
+        pending_ref = st.get("pending")
+        open_ref = st.get("open")
+        states = self.ledger.states()
+        by_ref = {s.get("execution_ref"): s for s in states}
+        ref = open_ref or pending_ref
+        if not ref and states:
+            def _latest_ts(s):
+                return max(int((s.get(k) or {}).get("ts") or 0) for k in ("submitted", "filled", "closed", "cancelled"))
+            ref = max(states, key=_latest_ts).get("execution_ref")
+        s = by_ref.get(ref) if ref else None
+        dec = self._last_decision
+        if s is not None:
+            sub = s.get("submitted") or {}
+            dec = {"ts": int(sub.get("ts") or 0), "action": "enter",
+                   "decision_ref": sub.get("decision_ref"), "release": sub.get("release"),
+                   "side": sub.get("side"), "reason_codes": []}
+        if s is None and dec is None:
+            return None
+        submitted = bool(s and s.get("submitted"))
+        filled = bool(s and s.get("filled"))
+        protected = (s or {}).get("protected") or {}
+        closed = (s or {}).get("closed") or None
+        cancelled = (s or {}).get("cancelled") or None
+        hold = bool(dec and dec.get("action") == "hold" and not (pending_ref or open_ref))
+        nodes = {}
+        def node(state, ts=None, detail=""):
+            return {"state": state, "ts": int(ts) if ts else None, "detail": detail}
+        # selected
+        if dec and dec.get("action") == "enter":
+            nodes["selected"] = node("done", dec.get("ts"), "ENTER " + str(dec.get("release") or ""))
+        elif dec:
+            nodes["selected"] = node("hold", dec.get("ts"), "HOLD " + ("· " + ", ".join(dec.get("reason_codes") or []) if dec.get("reason_codes") else ""))
+        else:
+            nodes["selected"] = node("pending")
+        # pending/order
+        if submitted:
+            ts = (s.get("submitted") or {}).get("ts")
+            if cancelled:
+                nodes["pending"] = node("fail", (cancelled or {}).get("ts"), "cancelled " + str(cancelled.get("reason") or ""))
+            elif pending_ref == ref and not filled:
+                nodes["pending"] = node("active", ts, "order submitted")
+            else:
+                nodes["pending"] = node("done", ts, "order submitted")
+        else:
+            nodes["pending"] = node("pending")
+        # entered
+        if filled:
+            f = s.get("filled") or {}
+            nodes["entered"] = node("done", f.get("ts"), f"{f.get('qty')} @ {f.get('price')}")
+        else:
+            nodes["entered"] = node("pending")
+        # protected
+        if protected:
+            nodes["protected"] = node("done" if protected.get("ok") else "fail", protected.get("ts"),
+                                      "OCO " + ("ok" if protected.get("ok") else "failed"))
+        elif closed:
+            nodes["protected"] = node("done", (s.get("submitted") or {}).get("ts"), "closed (no protect record)")
+        else:
+            nodes["protected"] = node("pending")
+        # closed
+        if closed:
+            nodes["closed"] = node("done", closed.get("ts"), str(closed.get("reason") or "closed"))
+        else:
+            nodes["closed"] = node("pending")
+        if hold:
+            state = "hold"
+        elif cancelled and not (pending_ref or open_ref):
+            state = "cancelled"
+        elif open_ref == ref:
+            state = "open"
+        elif pending_ref == ref:
+            state = "pending"
+        elif closed:
+            state = "closed"
+        elif submitted:
+            state = "idle"
+        else:
+            state = "idle"
+        return {"ref": ref, "state": state, "nodes": nodes, "active": bool(pending_ref or open_ref)}
+
+    def _open_risk(self) -> tuple:
+        """(open_risk_usdt, notional_usdt, pending_risk_usdt) from the execution state."""
+        states = self.ledger.states()
+        by_ref = {s.get("execution_ref"): s for s in states}
         st = self.runner.status()
-        return {"symbol": self.symbol, "running": self._thread is not None and self._thread.is_alive(),
-                "run_id": self.run_id, "mode": "live", "started_ts": self.started_ts,
-                "last_cycle_ts": self.last_cycle_ts, "last_cycle_at": self.last_cycle_at,
-                "cycles": self.cycles, "equity_usdt": round(self.last_equity, 4),
-                "position": pos, "pending": st.get("pending"), "owner": st.get("open"),
-                "last_error": self.last_error or st.get("last_error") or "",
-                "risk_pct_override": self.runner.risk_pct_override,
-                "cap_usdt": self.cap_usdt,
-                "blocked": st.get("blocked", ""), "ledger_closed": len(self.ledger.closed_trades())}
+        open_ref = st.get("open"); pending_ref = st.get("pending")
+        out = [0.0, 0.0, 0.0]
+        for idx, ref in ((0, open_ref), (2, pending_ref)):
+            s = by_ref.get(ref)
+            sub = (s or {}).get("submitted") or {}
+            try:
+                qty = float(sub.get("qty") or 0); entry = float(sub.get("entry_ref") or 0); sl = float(sub.get("stop_loss") or 0)
+                out[idx] = round(qty * abs(entry - sl), 4)
+                if idx == 0:
+                    out[1] = round(qty * entry, 4)
+            except (TypeError, ValueError):
+                pass
+        return out[0], out[1], out[2]
+
+    def _capture_snapshot(self) -> None:
+        """Called by the loop thread (or before start); never performs network I/O."""
+        st = self.runner.status()
+        try:
+            open_risk, notional, pending_risk = self._open_risk()
+            life = self._build_lifecycle(st)
+        except Exception:  # noqa: BLE001
+            open_risk = notional = pending_risk = 0.0; life = None
+        pos = None
+        p = self._position_cache
+        if p is not None:
+            pos = {"side": p.side, "qty": p.qty, "entry": p.entry_price}
+        dec = None
+        if self._last_decision:
+            dec = dict(self._last_decision)
+        risk_pct = self.runner.risk_pct_override
+        if risk_pct is None and self._last_decision:
+            risk_pct = self._last_decision.get("risk_pct")
+        snap = {
+            "symbol": self.symbol, "run_id": self.run_id, "mode": "live", "started_ts": self.started_ts,
+            "last_cycle_ts": self.last_cycle_ts, "last_cycle_at": self.last_cycle_at,
+            "cycles": self.cycles, "equity_usdt": round(self.last_equity, 4),
+            "position": pos, "pending": st.get("pending"), "owner": st.get("open"),
+            "last_error": self.last_error or st.get("last_error") or "", "blocked": st.get("blocked", ""),
+            "risk_pct_override": self.runner.risk_pct_override, "cap_usdt": self.cap_usdt,
+            "risk_pct_effective": risk_pct, "risk_base_usdt": round(self.runner.risk_base_usdt(), 4),
+            "open_risk_usdt": open_risk, "notional_usdt": notional, "pending_risk_usdt": pending_risk,
+            "ledger_closed": len(self.ledger.closed_trades()), "last_decision": dec,
+            "lifecycle": life,
+        }
+        with self._state_lock:
+            self._snapshot = snap
+
+    # ── status (HTTP-safe; no Binance calls) ─────────────────────
+    def status(self) -> dict:
+        with self._state_lock:
+            snap = dict(self._snapshot) if self._snapshot else {"symbol": self.symbol, "run_id": self.run_id}
+        alive = self._thread is not None and self._thread.is_alive()
+        snap["running"] = bool(alive and not self._stop.is_set())
+        snap["stopping"] = bool(alive and self._stop.is_set())
+        return snap
 
     # ── tick / loop ──────────────────────────────────────────────
     def tick(self, now_ms: Optional[int] = None) -> None:
@@ -164,8 +330,16 @@ class LiveLoop:
                 self.last_cycle_ts = ts
                 self.last_cycle_at = now
                 try:
-                    self.cycle_fn(self.symbol, self.cfg, ts)
+                    with log_scope(run_id=self.run_id, symbol=self.symbol):
+                        self.cycle_fn(self.symbol, self.cfg, ts)
                     self.cycles += 1
+                    v = self.source.latest(self.symbol, as_of=now)
+                    if v is not None:
+                        self._last_decision = {"ts": int(v.ts), "action": v.action,
+                                               "decision_ref": v.decision_ref, "release": v.release,
+                                               "side": (v.intent.side if v.intent is not None else None),
+                                               "reason_codes": list(v.reason_codes or ()),
+                                               "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
                     log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
                               decision_ts=ts, cycles=self.cycles, equity=round(eq, 4))
                 except Exception as exc:  # noqa: BLE001
@@ -173,7 +347,7 @@ class LiveLoop:
                     log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
                               run_id=self.run_id, decision_ts=ts, error=str(exc)[:300])
                 self.runner.on_bar(bar)
-            # actual audit for newly closed fills (also on non-cycle ticks, e.g. TP/SL between decisions)
+            # actual audit for newly closed fills (also on non-cycle ticks)
             closed = len(self.ledger.closed_trades())
             if closed != self.last_audit_count:
                 try:
@@ -187,13 +361,17 @@ class LiveLoop:
             self.last_error = str(exc)[:300]
             log_event(_STAGE, "error", level="error", symbol=self.symbol, run_id=self.run_id,
                       error=str(exc)[:300])
+        finally:
+            try:
+                self._position_cache = self.broker.get_position(self.symbol)
+            except Exception:  # noqa: BLE001
+                pass
+            self._capture_snapshot()
 
     def _run(self) -> None:
         while not self._stop.is_set():
             self.tick()
             self._stop.wait(self.tick_seconds)
-        log_event(_STAGE, "stop", symbol=self.symbol, run_id=self.run_id, cycles=self.cycles,
-                  owner=(self.runner.status() or {}).get("open"))
 
     def start(self) -> dict:
         if self._thread is not None and self._thread.is_alive():
@@ -208,13 +386,29 @@ class LiveLoop:
         return self.status()
 
     def stop(self) -> dict:
+        t = self._thread
+        if t is None and not self._stop.is_set():
+            return self.status()
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=self.tick_seconds + 5)
-        self._thread = None
+        if t is not None:
+            t.join(timeout=self.tick_seconds + 5)
+        alive = t is not None and t.is_alive()
+        if not alive:
+            self._thread = None
+        self._capture_snapshot()
         log_event(_STAGE, "stop", symbol=self.symbol, run_id=self.run_id, cycles=self.cycles,
-                  owner=(self.runner.status() or {}).get("open"))
+                  owner=(self.runner.status() or {}).get("open"), thread_alive=alive)
         return self.status()
+
+    def try_stop(self) -> None:
+        """Internal helper for tests: synchronous stop without waiting tick_seconds."""
+        self._stop.set()
+        t = self._thread
+        if t is not None:
+            t.join(timeout=5)
+        if t is not None and not t.is_alive():
+            self._thread = None
+        self._capture_snapshot()
 
 
 _LIVE: Dict[str, LiveLoop] = {}
@@ -222,7 +416,6 @@ _LOCK = threading.Lock()
 
 
 def live_enabled() -> bool:
-    import os
     return str(os.environ.get("ENABLE_REAL_LIVE") or "").strip() in ("1", "true", "yes", "on")
 
 
@@ -231,13 +424,15 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
                min_decision_ts: Optional[int] = None, broker: Optional[Broker] = None,
                cycle_fn=None, decision_source=None, tick_seconds: float = 15.0) -> LiveLoop:
     symbol = symbol.upper()
+    cfg = load_system_config()
+    _acquire_process_lock(cfg)
     with _LOCK:
         cur = _LIVE.get(symbol)
-        if cur is not None and cur.status().get("running"):
+        if cur is not None and (cur.status().get("running") or cur.status().get("stopping")):
             raise RuntimeError(f"live session already running for {symbol}")
-        loop = LiveLoop(symbol, risk_pct_override=risk_pct_override,
-                        cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker, cycle_fn=cycle_fn,
-                        decision_source=decision_source, tick_seconds=tick_seconds)
+        loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
+                        cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
+                        cycle_fn=cycle_fn, decision_source=decision_source, tick_seconds=tick_seconds)
         _LIVE[symbol] = loop
         loop.start()
         return loop
@@ -251,7 +446,8 @@ def stop_live(symbol: str) -> Optional[dict]:
 
 def live_status() -> dict:
     with _LOCK:
-        return {s: loop.status() for s, loop in _LIVE.items()}
+        loops = dict(_LIVE)
+    return {s: loop.status() for s, loop in loops.items()}
 
 
 def get_live(symbol: str) -> Optional[LiveLoop]:

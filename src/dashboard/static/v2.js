@@ -209,112 +209,168 @@
   }
 
   async function initLive() {
+    var liveEnabled = false, state = {}, symbolList = [], accountData = {};
     function val(id) { var x = (document.getElementById(id).value || "").trim(); return x === "" ? null : Number(x); }
-    function currentSymbol() { return document.getElementById("live-symbol").value; }
-    function currentCap() { return val("live-cap"); }
-    function riskError() {
-      var raw = (document.getElementById("live-risk").value || "").trim();
-      if (raw === "") return ""; // blank = use decision risk (0.5)
+    function currentSymbol() { return document.querySelector("#live-sections [data-live-section]") ? document.querySelector("#live-sections [data-live-section]").getAttribute("data-live-section") : null; }
+    function getState(sym) { if (!state[sym]) state[sym] = {risk: "0.5", cap: ""}; return state[sym]; }
+    function riskErrorFor(sym) {
+      var raw = (getState(sym).risk || "").trim();
+      if (raw === "") return "";
       var r = Number(raw);
       if (!isFinite(r) || r <= 0 || r > 100 || Math.abs(r * 10 - Math.round(r * 10)) > 1e-9) return "Use one decimal place, >0 and <=100 (e.g. 0.1, 0.5, 1.0).";
       return "";
     }
-    var liveEnabled = false;
-    function syncRisk() {
-      var err = riskError();
-      var el = document.getElementById("live-risk-error"); if (el) el.textContent = err;
-      var inp = document.getElementById("live-risk"); if (inp) inp.style.borderColor = err ? "#e07a7a" : "";
-      var st = document.getElementById("live-start"); if (st) st.disabled = !liveEnabled || !!err;
-      return err;
+    function riskDisabled(sym, session) { return !!(session && (session.running || session.stopping)); }
+    function badgeText(t, cls) { return badge(t, cls); }
+    function lifecycleHtml(lc) {
+      if (!lc) return '<div class="live-preview-empty">No decision / execution yet — waiting for next 30m close.</div>';
+      var nodes = lc.nodes || {};
+      var order = [["selected", "Selected"], ["pending", "Pending"], ["entered", "Entered"], ["protected", "Protected"], ["closed", "Closed"]];
+      return '<div class="lifecycle">' + order.map(function (x) {
+        var n = nodes[x[0]] || {}; var st = n.state || "pending";
+        return '<div class="lc-step ' + esc(st) + '"><span class="lc-dot"></span><div class="lc-label">' + esc(x[1]) + '</div>' +
+          (n.detail ? '<div class="lc-detail" title="' + esc(n.detail) + '">' + esc(n.detail) + '</div>' : '') +
+          (n.ts ? '<div class="lc-ts">' + esc(fmtTs(n.ts)) + '</div>' : '') + '</div>';
+      }).join("") + '</div>';
     }
-    function renderPreflight(d) {
-      var box = document.getElementById("live2-preflight");
-      if (!d) { box.innerHTML = ""; return; }
-      if (d.ok === false && d.reason === "no_selected_decision") { box.innerHTML = '<div class="notice warn">No selected decision (ENTER) for this symbol.</div>'; return; }
-      if (d.ok === false && d.reason === "equity_unavailable") { box.innerHTML = '<div class="notice warn"><b>Equity unavailable</b> — realtime Binance account equity could not be read; no new entries should be opened. ' + esc(d.error || "") + '</div>'; return; }
-      if (!d.ok) { box.innerHTML = '<div class="notice warn"><b>SKIP — ' + esc(d.reason || "not executable") + '</b><br>risk base ' + esc(d.risk_base_source || "") + ' $' + esc(fmt(d.risk_base_usdt, 2)) + ' · risk ' + esc(d.risk_pct_effective) + '% = $' + esc(fmt(d.risk_usdt, 2)) + ' · qty ' + esc(fmt(d.qty, 6)) + ' < min qty ' + esc(d.min_order_qty) + (d.equity_source === "preview_default_1000" ? '<br><b>LIVE DISABLED:</b> preview uses a placeholder $1000 — NOT your Binance account equity.' : '') + '</div>'; return; }
-      var eqLabel = d.equity_source === "binance" ? "Binance realtime" : d.equity_source === "preview_default_1000" ? "preview $1000 (LIVE disabled — NOT account)" : d.equity_source === "cap" ? "cap override" : String(d.equity_source || "input");
-      var rows = [["Risk base", esc(d.risk_base_source) + " · $" + fmt(d.risk_base_usdt, 2) + " (" + esc(eqLabel) + ")"], ["Risk %", fmt(d.risk_pct_effective, 3) + "% = $" + fmt(d.risk_usdt, 2)], ["Qty", fmt(d.qty, 6)], ["Notional", "$" + fmt(d.notional_usdt, 2)], ["Min qty", esc(d.min_order_qty)], ["Entry / SL / TP", fmt(d.entry_ref, 2) + " / " + fmt(d.stop_loss, 2) + " / " + fmt(d.take_profit, 2)], ["Decision", esc(d.release || "") + " · " + esc(String(d.decision_ref || "").slice(0, 12))]];
-      box.innerHTML = '<div class="notice"><b>SIZE PREVIEW — executable sizing.</b> ' + (d.current_action && d.current_action !== "enter" ? '<span class="badge warn">current latest = HOLD; preview uses latest ENTER</span> ' : '') + (d.equity_source === "preview_default_1000" ? '<div class="notice warn" style="margin-top:6px">LIVE DISABLED: preview uses a placeholder $1000 — NOT your Binance account equity. Enable real live to read realtime equity.</div>' : '') + '<div class="grid grid-4" style="margin-top:8px">' + rows.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:12px">' + x[1] + '</span></div>'; }).join("") + '</div>' + (d.exchange_min_notional_checked === false ? '<div class="small muted" style="margin-top:6px">Optional sizing preview only: exchange minNotional / position / OCO are NOT fully checked here; no order is placed.</div>' : '') + '</div>';
+    function decisionStrip(session) {
+      var d = session && session.last_decision;
+      if (!d) return '<div class="live-decision-strip">latest decision: <span class="muted">—</span></div>';
+      var rc = (d.reason_codes || []).join(", ");
+      return '<div class="live-decision-strip">latest decision: ' + actionBadge(d.action) +
+        (d.release ? ' <span class="mono">' + esc(d.release) + '</span>' : '') +
+        (rc ? ' · <span class="mono">' + esc(rc) + '</span>' : '') +
+        (d.ts ? ' · <span class="mono">' + esc(fmtTs(d.ts)) + '</span>' : '') + '</div>';
     }
-    async function fetchEquity() {
-      var sym = currentSymbol(); var el = document.getElementById("live-equity"); if (!el) return;
+    function previewText(d) {
+      if (!d) return "";
+      if (d.ok === false) {
+        if (d.reason === "no_selected_decision") return '<div class="live-preview-empty">Size preview: no selected ENTER (latest is HOLD / none).</div>';
+        if (d.reason === "equity_unavailable") return '<div class="live-preview-empty">Size preview: equity unavailable — no new entry should be opened. ' + esc(d.error || "") + '</div>';
+        return '<div class="live-preview-empty">Size preview: SKIP — ' + esc(d.reason || "not executable") +
+          ' · risk base $' + esc(fmt(d.risk_base_usdt, 2)) + ' · risk ' + esc(d.risk_pct_effective) + '% = $' + esc(fmt(d.risk_usdt, 2)) +
+          ' · qty ' + esc(fmt(d.qty, 6)) + ' &lt; min qty ' + esc(d.min_order_qty) +
+          (d.equity_source === "preview_default_1000" ? ' · <b>LIVE DISABLED: preview $1000 is NOT account equity</b>' : '') + '</div>';
+      }
+      var eqLabel = d.equity_source === "binance" ? "Binance realtime" : d.equity_source === "preview_default_1000" ? "preview $1000 (LIVE disabled — NOT account)" : d.equity_source === "cap" ? "cap" : String(d.equity_source || "—");
+      return '<div class="live-preview-empty">Size preview: risk base <b>$' + esc(fmt(d.risk_base_usdt, 2)) + '</b> (' + esc(eqLabel) + ') · risk ' + esc(d.risk_pct_effective) + '% = <b>$' + esc(fmt(d.risk_usdt, 2)) + '</b> · qty ' + esc(fmt(d.qty, 6)) + ' · notional $' + esc(fmt(d.notional_usdt, 2)) + ' · entry/SL/TP ' + esc(fmt(d.entry_ref, 2)) + ' / ' + esc(fmt(d.stop_loss, 2)) + ' / ' + esc(fmt(d.take_profit, 2)) +
+        (d.current_action && d.current_action !== "enter" ? ' · <span class="badge warn">latest=HOLD; preview uses latest ENTER</span>' : '') +
+        (d.equity_source === "preview_default_1000" ? ' · <b>LIVE DISABLED: preview $1000 is NOT account equity</b>' : '') + '</div>';
+    }
+    function renderAccount() {
+      var a = accountData || {}; var eq = a.equity_usdt;
+      var rows = [
+        ["Account equity (USDT)", eq == null ? "—" : "$" + fmt(eq, 2)],
+        ["Running", String(a.running || 0) + " / " + symbolList.length + (a.stopping_symbols && a.stopping_symbols.length ? " · stopping " + a.stopping_symbols.join(",") : "")],
+        ["Open risk (sum)", "$" + fmt(a.open_risk_usdt || 0, 2) + (a.pending_risk_usdt ? " + pending $" + fmt(a.pending_risk_usdt, 2) : "")],
+        ["Notional (sum)", "$" + fmt(a.notional_usdt || 0, 2)],
+        ["Open positions", String(a.open_positions || 0)]
+      ];
+      document.getElementById("live-account").innerHTML = '<div class="live-account-grid">' + rows.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:17px">' + esc(x[1]) + '</span></div>'; }).join("") + '</div><div class="small muted" style="margin-top:8px">Risk is per symbol; account-level sums shown, no global daily halt. 0.5% on two symbols ≈ 1% total open risk.</div>';
+    }
+    function renderSection(sym, session) {
+      var s = session || {}; var running = !!s.running; var stopping = !!s.stopping; var st = getState(sym);
+      if (running || stopping) { st.risk = s.risk_pct_override != null ? String(s.risk_pct_override) : st.risk; st.cap = s.cap_usdt != null ? String(s.cap_usdt) : ""; }
+      var disabled = (running || stopping) ? " disabled" : "";
+      var riskErr = riskErrorFor(sym);
+      var startDisabled = (!liveEnabled || running || stopping || !!riskErr) ? " disabled" : "";
+      var stopDisabled = (!(running || stopping)) ? " disabled" : "";
+      var badgeState = stopping ? badgeText("STOPPING", "warn") : running ? badgeText("RUNNING", "bull") : badgeText("STOPPED", "neutral");
+      var pos = s.position; var posHtml = pos ? badge(pos.side, pos.side === "LONG" ? "bull" : "bear") + ' <span class="mono">' + fmt(pos.qty, 4) + ' @ ' + fmt(pos.entry, 2) + '</span>' : '<span class="muted">flat</span>';
+      var owner = s.owner ? '<span class="mono">' + esc(s.owner) + '</span>' : '<span class="muted">—</span>';
+      var pending = s.pending ? '<span class="mono">' + esc(s.pending) + '</span>' : '<span class="muted">—</span>';
+      var eq = s.equity_usdt ? Number(s.equity_usdt).toFixed(2) : "—";
+      var html = '<section class="card live-symbol-card" data-live-section="' + esc(sym) + '">' +
+        '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + badgeState +
+          (s.run_id ? '<span class="small muted mono">run ' + esc(s.run_id) + '</span>' : '') + '<span class="spacer"></span>' +
+          '<button type="button" class="btn primary sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + '>Start Live</button>' +
+          '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>Stop Live</button></div>' +
+        '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
+          '<span>owner ' + owner + '</span><span>pending ' + pending + '</span><span>position ' + posHtml + '</span>' +
+          '<span>ledger closed <b class="mono">' + esc(s.ledger_closed || 0) + '</b></span>' +
+          (s.last_error ? '<span style="color:#e07a7a">last_error ' + esc(s.last_error) + '</span>' : '') + '</div>' +
+        decisionStrip(s) + lifecycleHtml(s.lifecycle) +
+        '<div class="live-fields">' +
+          '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk % (override)</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="blank = decision default" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = decision risk (0.5%)."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
+          '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0" step="1" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = realtime equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '></div>' +
+          '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">Realtime equity (USDT) · read-only</label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eq) + '" readonly placeholder="— (read-only; ↻ fetches)" title="Read-only: realtime Binance cross-margin equity; not manually editable."><button type="button" class="btn sm" data-live-action="refresh" data-symbol="' + esc(sym) + '" title="Fetch realtime equity from Binance (read-only; no order)" aria-label="Fetch realtime equity">↻</button></div></div>' +
+        '</div>' +
+        '<div class="live-preview" data-live-preview="' + esc(sym) + '"></div>' +
+      '</section>';
+      return html;
+    }
+    async function fetchEquity(sym) {
+      var el = document.querySelector('[data-live-equity="' + sym + '"]'); if (!el) return null;
+      if (!liveEnabled) { el.value = "—"; return null; }
       try {
         var d = await api("/api/step4/live/equity?symbol=" + encodeURIComponent(sym));
-        if (d && d.ok && d.equity_usdt > 0) { el.value = Number(d.equity_usdt).toFixed(2); return; }
-        el.value = "—";
+        if (d && d.ok && d.equity_usdt > 0) { el.value = Number(d.equity_usdt).toFixed(2); return Number(d.equity_usdt); }
+        el.value = "—"; return null;
       } catch (e) {
-        // fallback for an older running server without /live/equity: use no-cap preflight (still read-only)
         try {
           var p = await api("/api/step4/live/preflight?symbol=" + encodeURIComponent(sym));
           if (p && p.risk_base_source === "equity" && p.equity_source !== "preview_default_1000" && p.risk_base_usdt > 0) {
-            el.value = Number(p.risk_base_usdt).toFixed(2);
+            el.value = Number(p.risk_base_usdt).toFixed(2); return Number(p.risk_base_usdt);
           }
-        } catch (e2) { /* keep — */ }
+        } catch (e2) { /* keep */ }
+        return null;
       }
     }
-    var previewTimer = null;
-    async function preflight() {
-      if (syncRisk()) { document.getElementById("live2-preflight").innerHTML = '<div class="notice warn">Fix Risk % first: ' + esc(syncRisk()) + '</div>'; return; }
-      var sym = currentSymbol(); var risk = val("live-risk"); var cap = currentCap();
+    async function preview(sym) {
+      var box = document.querySelector('[data-live-preview="' + sym + '"]'); if (!box) return;
+      var err = riskErrorFor(sym);
+      var errEl = document.querySelector('[data-live-risk-error="' + sym + '"]'); if (errEl) errEl.textContent = err;
+      if (err) { box.innerHTML = '<div class="live-preview-empty">Size preview: fix Risk % first.</div>'; return; }
+      var st = getState(sym); var risk = st.risk === "" ? null : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
       try {
         var d = await api("/api/step4/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""));
-        if (d && d.equity_source === "binance" && d.risk_base_usdt != null) {
-          var eq = document.getElementById("live-equity"); if (eq) eq.value = Number(d.risk_base_usdt).toFixed(2);
-        }
-        renderPreflight(d);
-      } catch (e) { document.getElementById("live2-preflight").innerHTML = '<div class="notice warn">Size preview failed: ' + esc(e.message) + '</div>'; }
-    }
-    function schedulePreview() {
-      syncRisk();
-      clearTimeout(previewTimer);
-      previewTimer = setTimeout(function () { if (syncRisk()) return; fetchEquity(); preflight(); }, 250);
-    }
-    function renderSessions(d) {
-      var sessions = d.sessions || {}; var syms = d.symbols || [];
-      if (!syms.length) { document.getElementById("live2-sessions").innerHTML = '<div class="card"><div class="empty">No symbols.</div></div>'; return; }
-      document.getElementById("live2-sessions").innerHTML = syms.map(function (s) {
-        var x = sessions[s] || {}; var p = x.position;
-        var state = p ? '<span class="badge ' + (p.side === "LONG" ? "bull" : "bear") + '">' + esc(p.side) + ' ' + fmt(p.qty, 4) + ' @ ' + fmt(p.entry, 2) + '</span>' : '<span class="badge neutral">flat</span>';
-        var run = x.running ? badge("RUNNING", "bull") : badge("stopped", "neutral");
-        return '<section class="card" style="margin-bottom:12px"><div class="row wrap" style="margin-bottom:10px"><h3 class="mono" style="font-size:14px">' + esc(s) + '</h3>' + run + state + (x.owner ? badge("owner " + x.owner, "warn") : '') + (x.pending ? badge("pending " + x.pending, "warn") : '') + '</div>' +
-          '<div class="grid grid-4"><div class="stat"><span class="label">Equity USDT</span><span class="value" style="font-size:18px">' + esc(x.equity_usdt == null ? "—" : "$" + fmt(x.equity_usdt, 2)) + '</span></div><div class="stat"><span class="label">Cycles</span><span class="value" style="font-size:18px">' + esc(x.cycles || 0) + '</span></div><div class="stat"><span class="label">Last cycle</span><span class="value mono" style="font-size:12px">' + esc(x.last_cycle_ts ? fmtTs(x.last_cycle_ts) : "—") + '</span></div><div class="stat"><span class="label">Closed</span><span class="value" style="font-size:18px">' + esc(x.ledger_closed || 0) + '</span></div></div>' +
-          (x.last_error ? '<div class="notice warn" style="margin-top:10px">last_error: ' + esc(x.last_error) + '</div>' : '') +
-          (x.run_id ? '<div class="small muted mono" style="margin-top:8px">run_id ' + esc(x.run_id) + '</div>' : '') +
-          '</section>';
-      }).join("");
+        if (d && d.equity_source === "binance" && d.risk_base_usdt != null) { var eqEl = document.querySelector('[data-live-equity="' + sym + '"]'); if (eqEl) eqEl.value = Number(d.risk_base_usdt).toFixed(2); }
+        box.innerHTML = previewText(d);
+      } catch (e) { box.innerHTML = '<div class="live-preview-empty">Size preview failed: ' + esc(e.message) + '</div>'; }
     }
     async function load() {
       var d = await api("/api/step4/live");
-      var enabled = !!d.live_enabled;
-      document.getElementById("v2-banner").innerHTML = '<div class="notice ' + (enabled ? 'warn' : '') + '"><b>' + (enabled ? "LIVE ENABLED" : "LIVE DISABLED") + '</b> · real-money Spot Margin Cross · ' + esc(d.message || "") + '</div>';
-      var eq = document.getElementById("live-equity"); if (eq) { var sessions = d.sessions || {}; var s = sessions[currentSymbol()] || {}; eq.value = s.equity_usdt ? Number(s.equity_usdt).toFixed(2) : "—"; }
-      liveEnabled = enabled;
-      var start = document.getElementById("live-start"), stop = document.getElementById("live-stop");
-      syncRisk();
-      if (stop) stop.disabled = false;
-      renderSessions(d);
+      liveEnabled = !!d.live_enabled; accountData = d.account || {};
+      document.getElementById("v2-banner").innerHTML = '<div class="notice ' + (liveEnabled ? 'warn' : '') + '"><b>' + (liveEnabled ? "LIVE ENABLED" : "LIVE DISABLED") + '</b> · real-money Spot Margin Cross · ' + esc(d.message || "") + '</div>';
+      var sessions = d.sessions || {}; symbolList = d.symbols || [];
+      symbolList.forEach(function (sym) { var x = sessions[sym]; if (x && !state[sym]) { state[sym] = {risk: x.risk_pct_override != null ? String(x.risk_pct_override) : "0.5", cap: x.cap_usdt != null ? String(x.cap_usdt) : ""}; } else if (x && (x.running || x.stopping)) { var st = getState(sym); st.risk = x.risk_pct_override != null ? String(x.risk_pct_override) : st.risk; st.cap = x.cap_usdt != null ? String(x.cap_usdt) : ""; } });
+      document.getElementById("live-sections").innerHTML = symbolList.map(function (sym) { return renderSection(sym, sessions[sym]); }).join("") || '<div class="card"><div class="empty">No symbols.</div></div>';
+      renderAccount();
       document.getElementById("live2-bindings").innerHTML = bindingsHtml(d.bindings || {});
-      try { var a = await api("/api/step4/audits?basis=actual&limit=8"); document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + badge(r.actual ? "ACTUAL (live)" : (r.basis || "—"), r.actual ? "bull" : "neutral") + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>'; } catch (e) { /* keep */ }
+      try {
+        var a = await api("/api/step4/audits?basis=actual&limit=8");
+        document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + badge(r.actual ? "ACTUAL (live)" : (r.basis || "—"), r.actual ? "bull" : "neutral") + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>';
+      } catch (e) { /* keep */ }
+      await Promise.all(symbolList.map(fetchEquity));
+      if (accountData.equity_usdt == null) { var vals = symbolList.map(function (sym) { var el = document.querySelector('[data-live-equity="' + sym + '"]'); return el && el.value !== "—" ? Number(el.value) : null; }).filter(function (x) { return x != null && isFinite(x); }); if (vals.length) { accountData.equity_usdt = Math.max.apply(null, vals); renderAccount(); } }
+      await Promise.all(symbolList.map(preview));
     }
-    var eqBtn = document.getElementById("live-equity-refresh");
-    if (eqBtn) eqBtn.onclick = function () { fetchEquity().then(preflight); };
-    var oldPreflight = document.getElementById("live-preflight"); if (oldPreflight) oldPreflight.style.display = "none";
-    document.getElementById("live-symbol").onchange = function () { load(); fetchEquity(); preflight(); };
-    ["live-risk", "live-cap"].forEach(function (id) { var el = document.getElementById(id); if (el) el.oninput = schedulePreview; });
-    document.getElementById("live-start").onclick = async function () {
-      var sym = currentSymbol(); var risk = val("live-risk"); var cap = currentCap();
-      if (syncRisk()) { alert("Fix Risk % first: " + syncRisk()); return; }
+    async function startSymbol(sym) {
+      var err = riskErrorFor(sym); if (err) { alert("Fix Risk % first: " + err); return; }
+      var st = getState(sym); var risk = st.risk === "" ? null : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
       if (!window.confirm("START REAL-MONEY LIVE for " + sym + "?\nBinance Spot Margin Cross; cap " + (cap == null ? "none (risk base = realtime equity)" : "$" + cap) + "; risk " + (risk == null ? "0.5" : risk) + "% of risk base; no daily-loss halt.\nReal orders will be sent by the live loop after you confirm.")) return;
-      this.disabled = true;
-      try { await api("/api/step4/live/start?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); } finally { this.disabled = false; }
-    };
-    document.getElementById("live-stop").onclick = async function () {
-      var sym = currentSymbol();
+      try { await api("/api/step4/live/start?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); }
+    }
+    async function stopSymbol(sym) {
       if (!window.confirm("Stop live loop for " + sym + "?\nExisting positions are NOT auto-closed; SL/TP/OCO remain.")) return;
       try { await api("/api/step4/live/stop?symbol=" + encodeURIComponent(sym), {method: "POST"}); await load(); } catch (e) { alert("Stop failed: " + e.message); }
-    };
-    await load(); await fetchEquity(); await preflight();
+    }
+    var sectionsEl = document.getElementById("live-sections");
+    sectionsEl.addEventListener("click", function (ev) {
+      var b = ev.target.closest ? ev.target.closest("[data-live-action]") : null; if (!b) return;
+      var sym = b.getAttribute("data-symbol"); var act = b.getAttribute("data-live-action");
+      if (act === "start") startSymbol(sym);
+      else if (act === "stop") stopSymbol(sym);
+      else if (act === "refresh") { fetchEquity(sym).then(function () { preview(sym); }); }
+    });
+    sectionsEl.addEventListener("input", function (ev) {
+      var t = ev.target; var kind = t.getAttribute ? t.getAttribute("data-live-input") : null; if (!kind) return;
+      var sym = t.getAttribute("data-symbol"); var st = getState(sym); st[kind] = t.value;
+      var errEl = document.querySelector('[data-live-risk-error="' + sym + '"]'); if (errEl) errEl.textContent = riskErrorFor(sym);
+      var startBtn = document.querySelector('[data-live-action="start"][data-symbol="' + sym + '"]'); if (startBtn) startBtn.disabled = !liveEnabled || !!riskErrorFor(sym);
+      clearTimeout(t._previewTimer); t._previewTimer = setTimeout(function () { preview(sym); }, 300);
+    });
+    await load();
   }
 
   async function initLogs() {

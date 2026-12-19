@@ -7,7 +7,8 @@
 - **live 默认 30m**（profile `15m_1h`，`decision_micro_bars=2`）；15m grid 仍 disabled（pilot one-position gate 不支持）。
 - **Cap optional**：`/live` 有 Cap USDT (optional)：**留空 = no cap / risk base = realtime Binance cross-margin equity；填 100 = risk base 100 + notional cap 100**；`risk_usdt = risk_base × risk_pct`；默认 0.5%，可 override 0.1%，后续可 1%。
 - **无 daily-loss halt**。open/pending 旧语义；`Stop` 只停新决策/新单，不自动平仓；已有 SL/TP/OCO 留在交易所。
-- **P1**: forward validation 定义见下；legacy retirement / 多 release 真实 priority 尚未完成（等 live canary 后再动，避免提前删旧路径）。
+- **Multi-symbol**：`LiveLoop` per symbol + per-symbol sections（`multi-symbol-live.md`）；status 快照不访问 Binance；`data/live.lock` 单实例；live run_id 传播；account 汇总显示 per-symbol risk 之和；**无全局 total risk budget**。
+- **P1**: forward validation 定义见下；legacy retirement（含旧 Sniper/Guardian/LiveRunner/LLM 链/old dashboard）/ 多 release 真实 priority 尚未完成（等 live canary 后再动，避免提前删旧路径）。
 
 ## 1. 组件
 
