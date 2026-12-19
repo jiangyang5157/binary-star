@@ -25,7 +25,8 @@ from src.execution.reconciler import ReconcileResult, reconcile
 class ExecutionRunner:
     def __init__(self, symbol: str, *, decision_source: DecisionSource, broker: Broker,
                  exit_policy: ExitPolicy, ledger: ExecutionLedger, mode: str = "paper",
-                 balance_usdt: float = 1000.0, cap_usdt: float = 100.0,
+                 balance_usdt: float = 1000.0, cap_usdt: Optional[float] = 100.0,
+                 risk_pct_override: Optional[float] = None,
                  executor_cfg: Optional[ExecutorConfig] = None):
         self.symbol = symbol.upper()
         self.decision_source = decision_source
@@ -33,8 +34,9 @@ class ExecutionRunner:
         self.exit_policy = exit_policy
         self.ledger = ledger
         self.mode = str(mode)
-        self.balance_usdt = float(balance_usdt)
-        self.cap_usdt = float(cap_usdt)
+        self.balance_usdt = float(balance_usdt)          # paper: simulated equity; live: account equity
+        self.cap_usdt = float(cap_usdt) if cap_usdt is not None else None
+        self.risk_pct_override = (float(risk_pct_override) if risk_pct_override is not None else None)
         self.executor_cfg = executor_cfg or load_executor_config(self.symbol)
         self._watermark_ts: Optional[int] = None
         self._pending: Optional[dict] = None
@@ -55,9 +57,23 @@ class ExecutionRunner:
         return res
 
     # ── sizing ───────────────────────────────────────────────────
+    def risk_base_usdt(self) -> float:
+        """Legacy-compatible sizing base: cap if set, otherwise account equity.
+
+        cap is the risk base (and notional cap) when provided; if cap is None/0 the
+        account equity is the risk base and the notional cap (no implicit leverage).
+        """
+        if self.cap_usdt is not None and self.cap_usdt > 0:
+            return float(self.cap_usdt)
+        return float(self.balance_usdt)
+
+    def effective_risk_pct(self, intent: OrderIntent) -> float:
+        return float(self.risk_pct_override) if self.risk_pct_override is not None else float(intent.risk_pct)
+
     def size(self, intent: OrderIntent) -> float:
-        risk_usdt = self.balance_usdt * float(intent.risk_pct) / 100.0
-        return target_qty(intent.entry_ref, intent.stop_loss, self.cap_usdt, risk_usdt,
+        risk_usdt = self.risk_base_usdt() * self.effective_risk_pct(intent) / 100.0
+        notional_cap = self.cap_usdt if (self.cap_usdt is not None and self.cap_usdt > 0) else self.balance_usdt
+        return target_qty(intent.entry_ref, intent.stop_loss, notional_cap, risk_usdt,
                           self.executor_cfg)
 
     # ── bar/tick processing ──────────────────────────────────────
@@ -160,4 +176,6 @@ class ExecutionRunner:
                 "pending": (self._pending or {}).get("execution_ref"),
                 "open": (self._open or {}).get("execution_ref"),
                 "watermark_ts": self._watermark_ts, "last_error": self.last_error,
-                "balance_usdt": self.balance_usdt, "cap_usdt": self.cap_usdt}
+                "balance_usdt": self.balance_usdt, "cap_usdt": self.cap_usdt,
+                "risk_base_usdt": self.risk_base_usdt(),
+                "risk_pct_override": self.risk_pct_override}

@@ -8,8 +8,9 @@
 ## P0 — 接执行链（进行中）
 
 - [x] **Execution core v1（paper-first）**：canonical `OrderIntent` / `DecisionSource` / `Broker` / `FixedSlTpPolicy` / `PaperBroker` / `ExecutionLedger` / `Reconciler` / `ExecutionRunner`；actual `execution_outcome_audit`（basis=executed_order）；6 tests；**444 tests passed**。
+- [x] **Sizing 语义对齐旧 live**：`risk base = cap（若设）else account equity`；风险=risk base × risk_pct；未给 cap 用 equity；min qty 不够则 skip。
 - [x] **Phase 2a actual dashboard（paper）**：paper replay service/CLI；`execution_outcome_audit`；Audits basis filter、Performance actual selector、Overview actual、`/live` paper 页面（Run paper replay）；真实 paper replay BTC/XAUT 1 笔/边；445 tests；自评 9/10。
-- [ ] **Phase 2b real-money live**（需明确批准）：`BinanceMarginBroker` + live actual fill/exit events + threaded runner + real reconcile；当前 real_live OFF。
+- [ ] **Phase 2b real-money live（user-operated）**：由用户 run live / 确认订单；我只准备 dashboard UX、preflight、read-only adapter、Binance broker 代码与本地分析；不自动发真实订单。`real_live` 默认 OFF。
 
 - [x] **Order management core 消费 Step4 selected（paper）**（`ExecutionRunner`；real live adapter 仍待 Phase 2）
   - one symbol one order / one position；busy/owner 状态在 execution 层，不在 Step4。

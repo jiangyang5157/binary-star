@@ -47,7 +47,7 @@ def _runner(cfg, tmp_path, source=None, policy=None, broker=None):
     pol = policy or FixedSlTpPolicy(sl_slippage_buffer=1.0)
     br = broker or PaperBroker(ROOT, pol, taker_fee_rate=0.001, sl_slippage_buffer=1.0)
     led = ExecutionLedger(ROOT, root=tmp_path)
-    ec = ExecutorConfig(symbol=ROOT, precision_qty=3, min_order_qty=0.001,
+    ec = ExecutorConfig(symbol=ROOT, precision_qty=3, min_order_qty=0.01,
                         sl_slippage_buffer=1.0, taker_fee_rate=0.001)
     return ExecutionRunner(ROOT, decision_source=src, broker=br, exit_policy=pol, ledger=led,
                            balance_usdt=1000.0, cap_usdt=1000.0, executor_cfg=ec)
@@ -192,3 +192,17 @@ def test_reconciler_orphan_missing_open_flat(tmp_path, monkeypatch):
     led.append({"type": "filled", "execution_ref": "ex1", "ts": 2, "price": 100.0, "qty": 1.0})
     assert reconcile(ROOT, led, B(None)).status == "missing_position"
     assert reconcile(ROOT, led, B(pos)).status == "open"
+
+
+def test_sizing_risk_base_is_cap_then_equity_and_min_qty(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, monkeypatch)
+    v = _view(TS, "sizing")
+    r = _runner(cfg, tmp_path, source=SeqSource([v]))
+    r.cap_usdt = 100.0; r.balance_usdt = 1000.0
+    q_cap = r.size(v.intent)
+    r.cap_usdt = None
+    q_equity = r.size(v.intent)
+    assert 0 < q_cap < q_equity
+    # 0.1% of cap 100 = $0.10 → below min qty for the current config → zero (never round up)
+    r.cap_usdt = 100.0; r.risk_pct_override = 0.1
+    assert r.size(v.intent) == 0.0

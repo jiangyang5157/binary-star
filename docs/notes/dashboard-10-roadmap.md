@@ -44,6 +44,13 @@
 7. **不把 evolution 放进 dashboard**；actual data/ledger 稳定后再离线设计。
 8. **安全默认**：server 只 bind `127.0.0.1`；start/stop 需明确确认 + mode badge；paper 默认，live 需要显式开关 + 风险确认；所有执行动作写 log + audit。
 
+## 3.1 Live 测试分工（2026-12-19 用户确认方向）
+
+- **真实 live 测试由用户 run/确认**：不发真实订单给 agent 自动执行；用户看 dashboard、下单、等待订单。
+- Agent 负责：本地 architecture / dashboard UX、read-only/preflight、Binance broker 代码、paper replay、actual ledger/audit 分析、问题定位。
+- 重要 sizing 语义：**risk base = cap（设置时）否则 account equity**；`risk_usdt = risk_base × risk_pct`；`cap` 同时是 notional cap；min qty/notional 不足直接 skip；`risk_pct_override` 可在 execution 层设（如 canary 0.1%），不改 Step4 artifact。
+- canary 示例：cap 100 + risk 0.1% = risk $0.10 → BTC/XAUT 都低于最小下单量，会 skip；cap 100 + risk 1% = $1 或 no cap + equity $1,000 × 0.1% = $1 才可执行。
+
 ## 4. 分阶段实施计划（每阶段一个验收 gate）
 
 ### Phase 0 — 冻结契约（0.5–1 天）

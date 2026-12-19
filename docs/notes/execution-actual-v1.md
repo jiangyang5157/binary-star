@@ -20,12 +20,13 @@
   - Overview：新增 **Actual paper execution** 区（actual closed/netR/PF/worst + latest actual audits）；顶部说明 research + actual，真实 live off。
   - Live：**placeholder 已替换为 paper execution 页面**——per symbol ledger/actual/owner/latest actual + **Run paper replay**；明确 `PAPER EXECUTION · real-money live OFF`；真实 live checklist。
   - Data：新增 actual audits / ledger closed。
-- 真实 canonical paper replay（0 LLM，data/ gitignored）：
-  - BTC：2299 bars，submitted 1 / closed 1 → actual audit SL −1.106 (execution_ref `ex_7357ba882d40ff1e`)
-  - XAUT：2298 bars，submitted 1 / closed 1 → actual audit TP +1.954 (execution_ref `ex_138fc1de54580368`)
-  - 说明：两个 selected 在 XAUT 12-16 同时/重叠，owner 只执行第一个；busy 期间另一个被 skip（one symbol one order），所以 paper actual 1 笔而 research counterfactual 2 笔 —— **这正是 actual 与 counterfactual 的区别**。
-- tests：`tests/unit/test_execution_core.py` 6 + actual dashboard test；**445 tests passed**；config 0/0。
-- Playwright：Audits actual filter（2 rows）、Performance actual（n=2 net +0.848）、Overview actual KPI、Live Run paper replay（真实执行）无 console error。
+- 真实 canonical paper replay（0 LLM，data/ gitignored；**cap_usdt=100；risk base=cap；intent risk_pct=0.5% → risk $0.50**）：
+  - BTC：2299 bars，submitted 0 / closed 0 —— qty 计算 ≈0.0005 < min_order_qty 0.001 → **size_zero，跳过（不向上凑整）**
+  - XAUT：2298 bars，submitted 1 / closed 1 → actual audit TP **+1.954**（qty 0.012；execution_ref `ex_138fc1de54580368`）
+  - 说明：XAUT 两个 selected 在 12-16 重叠，owner 只执行第一个，busy 期间第二个被 skip（one symbol one order）；paper actual 1 笔 vs research counterfactual 2 笔 —— **这正是 actual 与 counterfactual 的区别**。
+  - cap/risk 语义（与旧 live 对齐）：**cap 作为风险基数**（`risk_usdt = cap × risk_pct`）；未给 cap 才用 account equity 作为风险基数/名义上限。**0.1% 风险不是 equity 0.1%（除非 cap 未设）**；cap 100 + risk 0.1% = risk $0.10，低于 BTC/XAUT 最小下单量 → preflight 会 skip；cap 100 + risk 1% = risk $1 / 或 no cap + equity $1,000 + risk 0.1% = $1，才可执行。
+- tests：`tests/unit/test_execution_core.py` 7 + actual dashboard test；**446 tests passed**；config 0/0。
+- Playwright：Audits actual filter（1 row）、Performance actual（n=1 net +1.954）、Overview actual KPI、Live Run paper replay（真实执行）无 console error。
 
 ## 关键决定（已执行）
 

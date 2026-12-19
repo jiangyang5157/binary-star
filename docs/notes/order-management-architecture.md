@@ -158,3 +158,12 @@ class ExecutionRunner:
 - 真实多 release priority；forward validation。
 
 **验证**：`444 tests passed`；`config_validate` 0/0；`python3 -m src.stages.execution_outcome_audit XAUTUSDT` smoke（当前无 ledger → closed=0）；旧 dashboard/JS tests 仍 pass。
+
+
+## 6.1 Sizing 语义（2026-12-19 对齐旧 live）
+
+- **risk base**：`cap_usdt` 设置时用 cap；未给 cap 用 `account equity`（paper 的 `balance_usdt` 是 equity 模拟）。
+- `risk_usdt = risk_base × risk_pct`（run 可用 `risk_pct_override`，不改 Step4 artifact）。
+- `cap` 同时是 **notional cap**；`target_qty` 复用旧 Executor 公式；`qty < min_order_qty` → **size 0 / skip**，不向上凑整。
+- 旧 `loop_control.py` 实际是 `cap*risk_per_trade`，cap 缺省 100；旧 UI 文案写“未设置使用交易所权益”但后端没有 fetch equity → 旧实现与文案不一致。新 runner 按“cap 若设则 cap base，否则 equity base”实现。
+- 例：cap 100 + risk 0.1% = $0.10 → BTC/XAUT 最小数量都不够 → 0；cap 100 + risk 1% = $1，或 no cap + equity $1,000 × 0.1% = $1 → 可执行。
