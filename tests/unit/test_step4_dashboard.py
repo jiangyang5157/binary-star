@@ -70,7 +70,8 @@ def test_step4_dashboard_api_and_pages(tmp_path, monkeypatch):
     assert denied.status_code == 400 and "ENABLE_REAL_LIVE" in denied.json()["detail"]
     eq = c.get("/api/step4/live/equity", params={"symbol": "XAUTUSDT"}).json()
     assert eq["ok"] is False and eq["reason"] == "live_disabled" and "equity_usdt" not in eq
-    assert "paper_only" in c.get("/api/step4/overview").json()
+    ov2 = c.get("/api/step4/overview").json()
+    assert ov2["paper_only"] is False and ov2["live_enabled"] is False
     logs_page = c.get("/logs")
     assert logs_page.status_code == 200 and 'id="lg-body"' in logs_page.text
     assert 'id="lg-kpis"' in logs_page.text
@@ -107,7 +108,7 @@ def test_actual_basis_api(tmp_path, monkeypatch):
     assert ov["per_symbol"]["XAUTUSDT"]["latest_actual"]["execution_ref"] == "ex_actual1"
     data = c.get("/api/step4/data").json()
     assert data["symbols"]["XAUTUSDT"]["decisions"]["execution_outcome_audit"] == 1
-    assert data["paper_only"] is True
+    assert data["paper_only"] is False and data["live_enabled"] is False
 
 
 def test_live_preflight_cap_risk_and_min_qty(tmp_path, monkeypatch):

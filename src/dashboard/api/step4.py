@@ -198,15 +198,16 @@ def _all_decisions() -> List[dict]:
 
 @router.get("/bindings")
 def step4_bindings() -> dict:
-    return {"symbols": _symbols(), "bindings": _bindings(), "live_wired": False}
+    return {"symbols": _symbols(), "bindings": _bindings(), "live_wired": live_enabled(),
+            "live_enabled": live_enabled()}
 
 
 @router.get("/overview")
 def step4_overview() -> dict:
     amap = _audit_map()
     bindings = _bindings()
-    out = {"symbols": _symbols(), "bindings": bindings, "live_wired": False, "paper_only": True,
-           "research_only": True, "per_symbol": {}}
+    out = {"symbols": _symbols(), "bindings": bindings, "live_wired": live_enabled(),
+           "live_enabled": live_enabled(), "paper_only": False, "research_only": False, "per_symbol": {}}
     for s in _symbols():
         stage, items = _sources(s)
         decs = _latest_by_ts(items) if items else []
@@ -284,7 +285,7 @@ def step4_audits(symbol: Optional[str] = None, outcome: Optional[str] = None,
     counts = {"all": sum(1 for r in rows), "research": sum(1 for r in rows if not r.get("actual")),
               "actual": sum(1 for r in rows if r.get("actual"))}
     return {"total": len(rows), "rows": rows[:limit], "symbols": _symbols(), "limit": limit,
-            "basis": basis, "counts": counts, "actual_basis": "executed_order (paper)"}
+            "basis": basis, "counts": counts, "actual_basis": "executed_order (paper/live)"}
 
 
 @router.post("/audits/run")
@@ -328,7 +329,7 @@ def step4_performance(symbol: Optional[str] = None,
         return {k: {"n": len(v), "net_r": round(sum(float(x.get("pnl_r") or 0) for x in v), 4),
                     "win_rate": round(sum(1 for x in v if float(x.get("pnl_r") or 0) > 0) / len(v), 4) if v else None}
                 for k, v in sorted(out.items())}
-    label = {"research": "selected_decision (counterfactual)", "actual": "executed_order (actual paper)",
+    label = {"research": "selected_decision (counterfactual)", "actual": "executed_order (actual paper/live)",
              "all": "research + actual"}[basis]
     return {"n": n, "net_r": round(sum(rs), 4), "avg_r": round(sum(rs) / n, 4) if n else None,
             "win_rate": round(len(wins) / n, 4) if n else None, "gross_r": round(sum(float(r.get("gross_r") or 0) for r in rows), 4),
@@ -353,7 +354,8 @@ def step4_data() -> dict:
     out = {"symbols": {}, "profile": {"id": prof.get("id"), "micro": prof.get("micro"), "macro": prof.get("macro"),
                                       "decision_interval_minutes": prof.get("decision_interval_minutes"),
                                       "audit_timeout_macro_bars": prof.get("audit_timeout_macro_bars")},
-           "bindings": _bindings(), "live_wired": False, "paper_only": True,
+           "bindings": _bindings(), "live_wired": live_enabled(), "live_enabled": live_enabled(),
+           "paper_only": False, "actual_basis": "executed_order (paper/live)",
            "step3": {"read_mode": "none", "reads_in_canonical": 0}}
     for s in _symbols():
         obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))

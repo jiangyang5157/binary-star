@@ -120,10 +120,10 @@ def logs(component: str = Query(""), symbol: str = Query(""),
     时间窗/level/组件/搜索过滤 → 卡片计数（error/warn/read 等）与事件流行数同源一致（之前页拉 1000、summary 用 5000，
     点 error 卡只看最近 1000 行 → 显示 0）。
     """
-    from src.execution.live_runner import get_runners
+    from src.execution.live_loop import live_status
     from src.utils.run_log import COMPONENTS, log_summary, read_logs
 
-    runners = get_runners()
+    sessions = live_status()
     all_logs = read_logs(limit=5000)
     summary = log_summary(logs=all_logs, window_minutes=window)
     logs_out = all_logs
@@ -142,8 +142,9 @@ def logs(component: str = Query(""), symbol: str = Query(""),
         "summary": summary,
         "components": list(COMPONENTS),
         "live": {
-            "running": sorted(sym for sym, r in runners.items() if r.running),
-            "dry_run": any(r.dry_run for r in runners.values() if r.running),
+            "running": sorted(sym for sym, x in sessions.items() if x.get("running")),
+            "stopping": sorted(sym for sym, x in sessions.items() if x.get("stopping")),
+            "sessions": len(sessions), "dry_run": False, "source": "live_loop",
         },
     }
 
