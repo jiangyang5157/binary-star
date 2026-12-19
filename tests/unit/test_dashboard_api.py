@@ -74,10 +74,11 @@ def test_sessions_expose_run_history():
     for s in data["sessions"]:
         assert {"filename", "symbol", "observed_at", "opinion", "verdict"} <= set(s)
 def test_live_page_renders():
-    # Step4 dashboard: /live is a placeholder until order management consumes selected.
+    # Live page has real controls; the old unused loading placeholder must not come back.
     resp = _client().get("/live")
     assert resp.status_code == 200
-    assert 'id="live2-status"' in resp.text
+    assert 'id="live2-control"' in resp.text
+    assert 'id="live2-status"' not in resp.text
 
 
 def test_gate_symbols_carry_decision_fields():
