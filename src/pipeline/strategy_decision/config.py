@@ -1,4 +1,4 @@
-"""Step4 strategy_decision 配置加载/校验 + symbol binding + cost model。
+"""strategy_decision 配置加载/校验 + symbol binding + cost model。
 
 配置模型：
 - 主 workflow `config/strategy_decision.yaml`（schema 2）是 **symbol binding**：
@@ -6,7 +6,7 @@
   `defaults` 提供 risk/read 默认值；`read_mode` 归属 symbol binding（none/required），并受 release `read_support` 约束。
 - 历史 research 仍可用 flat config（schema 1，如 `research/step4/base/strategy_decision.vp_regime.yaml`）；
   `load_decision_config(path=..., symbol=...)` 两种都可加载。
-- read_mode 只是 Step4 输入开关；Step3 模块保留，不读时不调用。
+- read_mode 是历史输入开关；legacy read 已退役，当前只有 none。
 """
 from __future__ import annotations
 

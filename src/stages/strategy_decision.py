@@ -61,7 +61,7 @@ def _obs_for(symbol: str, ts: int, cfg: dict, obs_cfg: dict,
 
 
 def _read_for(symbol: str, ts: int, cfg: dict, dec_cfg: Optional[dict], read_mode: str) -> Optional[dict]:
-    """0-LLM architecture: Step3 observation_read is retired; read_mode required is rejected by builder."""
+    """0-LLM architecture: legacy observation_read is retired; read_mode required is rejected by builder."""
     return None
 
 

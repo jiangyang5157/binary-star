@@ -1,4 +1,4 @@
-"""Step4 builder：Observation + 可选 Step3 read → 本地 vp_regime → OrderIntent → artifact payload。"""
+"""strategy_decision builder: observation → bound strategies → OrderIntent → artifact payload (0 LLM)."""
 from __future__ import annotations
 
 from typing import Any, Dict, Optional

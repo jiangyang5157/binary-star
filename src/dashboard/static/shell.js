@@ -17,7 +17,7 @@
   window.BSv2 = { getJSON: getJSON, util: { esc: esc }, getState: function () { return null; }, onState: function () {}, onConn: function () {}, datasetBanner: function () {} };
 
   // sidebar env/version/commit from the small meta endpoint (no old health/gate/SSE)
-  getJSON("/api/step4/meta").then(function (m) {
+  getJSON("/api/meta").then(function (m) {
     var env = document.getElementById("app-env"); if (env) env.textContent = m.data_root || "data";
     var version = document.getElementById("app-version"); if (version) version.textContent = "v" + (m.version || "—");
     var commitEl = document.getElementById("app-commit");

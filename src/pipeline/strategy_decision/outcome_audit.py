@@ -1,4 +1,4 @@
-"""Step4 post-trade / outcome audit（独立于旧 Stage 6 audit）。
+"""Post-trade / outcome audit（独立于旧 Stage 6 audit）。
 
 输入：`portfolio_decision`（selected）或 single `strategy_decision`（enter）；未来 raw bars。
 输出：resolved outcome（tp/sl）artifact：market next-open entry、fixed SL/TP、SL-first、gap-through、fee/slip。
@@ -47,7 +47,7 @@ def selected_from_payload(payload: dict) -> Optional[dict]:
 def simulate_selected(symbol: str, ts: int, selected: dict, bars: List[dict], cost: dict,
                       *, timeout_macro_bars: Optional[int] = None,
                       macro_minutes: Optional[int] = None) -> dict:
-    """模拟一个 selected order 的 forward outcome（Step4 口径；无状态）。
+    """模拟一个 selected order 的 forward outcome（strategy_decision 口径；无状态）。
 
     返回 {"status": "hold"|"pending"|"open"|"resolved"|"bad_order", ...}。
     - pending：还没有下一根 micro bar；open：已成交但未触及 SL/TP 且未到 deadline；resolved：tp/sl/timeout。

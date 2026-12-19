@@ -9,11 +9,11 @@
 
 - `src/execution/decision_sources.py`：`latest(symbol, as_of=...)` — replay 按 bar time 取 **as_of 之前最新 decision**，避免 replay 用未来 decision；`items_ttl` 与 view cache 分离。
 - `src/execution/paper_replay.py` + `src/stages/paper_replay.py`：paper replay service/CLI；Step4 decisions → `ExecutionRunner` → `PaperBroker` → `ExecutionLedger` → actual audit。
-- `src/dashboard/api/step4.py`：
-  - `/api/step4/audits?basis=all|research|actual`：research (`portfolio_outcome_audit`) 与 actual (`execution_outcome_audit`) 合并/筛选；每行 `actual` / `execution_ref` / `owner` / `mode`。
-  - `/api/step4/performance?basis=research|actual|all`：default research（保持兼容）；actual 来自 executed fills；`basis_label`。
-  - `/api/step4/live`：paper status（`paper_only=true`, `real_live=false`, per-symbol ledger/actual）；`POST /api/step4/live/run?symbol=` → paper replay；`POST /api/step4/audits/run-actual`；`GET /api/step4/executions`。
-  - `/api/step4/overview`：per-symbol `actual_count`/`latest_actual`；`/data`：execution_outcome_audit count + ledger counts。
+- `src/dashboard/api/dashboard.py`：
+  - `/api/audits?basis=all|research|actual`：research (`portfolio_outcome_audit`) 与 actual (`execution_outcome_audit`) 合并/筛选；每行 `actual` / `execution_ref` / `owner` / `mode`。
+  - `/api/performance?basis=research|actual|all`：default research（保持兼容）；actual 来自 executed fills；`basis_label`。
+  - `/api/live`：paper status（`paper_only=true`, `real_live=false`, per-symbol ledger/actual）；`POST /api/paper/replay?symbol=` → paper replay；`POST /api/audits/run-actual`；`GET /api/executions`。
+  - `/api/overview`：per-symbol `actual_count`/`latest_actual`；`/data`：execution_outcome_audit count + ledger counts。
 - Dashboard：
   - Audits：Basis 筛选（All / Research / Actual paper）；actual badge `ACTUAL (paper)`；detail actual execution_ref/owner/mode/qty。
   - Performance：Source selector Research / Actual / All；actual KPI/equity/by release/side/trades。
@@ -32,7 +32,7 @@
 
 ## 关键决定（已执行）
 
-- **Real-money live 不启用**：paper 是默认；`/api/step4/live` 明确 `paper_only=true, real_live=false`；无真实下单。
+- **Real-money live 不启用**：paper 是默认；`/api/live` 明确 `paper_only=true, real_live=false`；无真实下单。
 - Actual audited R 来自 **paper fills/exit/fees**（不是 selected counterfactual）；`basis=executed_order`。
 - `ExecutionRunner` busy 期间跳过的新 selected **不追单**；paper actual 与 research counterfactual 数量可以不同。
 - 旧 `src/execution/live_runner.py`/`exit_policy.py`/旧 dashboard 保持 legacy；新核心没新增 `step4_*` 文件。

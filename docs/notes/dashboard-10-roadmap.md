@@ -107,7 +107,7 @@
 - **Audits**：basis filter（Research selected / Actual executed）；actual detail 显示 execution_ref/order/fill/fee/slippage；无 actual 时明确空状态。
 - **Performance**：source selector Research vs Actual；actual 来自 `execution_outcome_audit`；不能混算；可显示 selected vs actual 差异（slippage/fee/exit）。
 - **Data/Logs**：execution artifacts/orphan/last loop logs；operational events；Run paper step（可选）。
-- API：`/api/step4/live`（真状态）、`/api/step4/executions`、`/api/step4/actual-audits`、actual performance；新增 contracts tests。
+- API：`/api/live`（真状态）、`/api/executions`、`/api/audits`、actual performance；新增 contracts tests。
 - **验收 gate**：Playwright 桌面/移动：paper loop → actual audit → Performance Actual；无 console error/溢出；start/stop/确认/错误状态；actual/research 不混。
 
 ### Phase 3 — 真实 multi-strategy（0.5–1 天）

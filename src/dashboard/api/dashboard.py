@@ -1,7 +1,7 @@
-"""Step4-only dashboard API（新 dashboard 数据层；不依赖旧 decision/read/audit/loop）。
+"""Dashboard read/command API (decisions, audits, performance, data, live).
 
 数据源：config binding + `portfolio_decision` / `strategy_decision` + `portfolio_outcome_audit` + canonical data。
-当前 outcome audit 是 selected-decision counterfactual；live/order management 尚未接 Step4。
+Research outcome = selected-decision counterfactual; actual = executed_order (live); paper replay is API-only.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from src.store import artifacts
 from src.store.paths import data_root_for
 from src.utils.run_log import log_event
 
-router = APIRouter(prefix="/api/step4", tags=["Step4 dashboard"])
+router = APIRouter(prefix="/api", tags=["Dashboard"])
 
 
 def _raw_config() -> dict:
@@ -216,7 +216,7 @@ def _all_decisions() -> List[dict]:
 
 
 @router.get("/meta")
-def step4_meta() -> dict:
+def dashboard_meta() -> dict:
     """Small shell metadata for sidebar (env/version/commit); no old /api/health dependency."""
     from src.utils.path_utils import data_root_rel
     from src.utils.versioning import get_git_commit, get_project_version
@@ -224,14 +224,14 @@ def step4_meta() -> dict:
 
 
 @router.get("/bindings")
-def step4_bindings() -> dict:
+def dashboard_bindings() -> dict:
     return {"symbols": _symbols(), "bindings": _bindings(), "live_wired": live_available(),
             "live_available": live_available(), "live_armed": live_armed(),
             "live_enabled": live_armed()}
 
 
 @router.get("/overview")
-def step4_overview() -> dict:
+def dashboard_overview() -> dict:
     amap = _audit_map()
     bindings = _bindings()
     out = {"symbols": _symbols(), "bindings": bindings, "live_wired": live_available(),
@@ -258,7 +258,7 @@ def step4_overview() -> dict:
 
 
 @router.get("/decisions")
-def step4_decisions(symbol: Optional[str] = None, action: Optional[str] = None,
+def dashboard_decisions(symbol: Optional[str] = None, action: Optional[str] = None,
                     limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)) -> dict:
     amap = _audit_map()
     all_rows = _all_decisions()
@@ -278,8 +278,8 @@ def step4_decisions(symbol: Optional[str] = None, action: Optional[str] = None,
     return {"total": total, "rows": page, "limit": limit, "offset": offset, "symbols": _symbols(), "counts": counts}
 
 
-@router.get("/decision/{symbol}/{key}")
-def step4_decision_detail(symbol: str, key: str) -> dict:
+@router.get("/decisions/{symbol}/{key}")
+def dashboard_decision_detail(symbol: str, key: str) -> dict:
     symbol = symbol.upper()
     # keys are in filenames; list and find
     for stage in ("portfolio_decision", "strategy_decision"):
@@ -294,7 +294,7 @@ def step4_decision_detail(symbol: str, key: str) -> dict:
 
 
 @router.get("/audits")
-def step4_audits(symbol: Optional[str] = None, outcome: Optional[str] = None,
+def dashboard_audits(symbol: Optional[str] = None, outcome: Optional[str] = None,
                  basis: str = Query("all", pattern="^(all|research|actual)$"),
                  mode: str = Query("", pattern="^(|live|paper)$"),
                  limit: int = Query(200, ge=1, le=1000)) -> dict:
@@ -322,7 +322,7 @@ def step4_audits(symbol: Optional[str] = None, outcome: Optional[str] = None,
 
 
 @router.post("/audits/run")
-def step4_run_audits(request: Request, symbol: str = Query(...)) -> dict:
+def dashboard_run_audits(request: Request, symbol: str = Query(...)) -> dict:
     cfg = load_system_config()
     try:
         out = audit_symbol(symbol, cfg, source="auto", write=True)
@@ -335,7 +335,7 @@ def step4_run_audits(request: Request, symbol: str = Query(...)) -> dict:
 
 
 @router.get("/performance")
-def step4_performance(symbol: Optional[str] = None,
+def dashboard_performance(symbol: Optional[str] = None,
                       basis: str = Query("research", pattern="^(research|actual|all)$"),
                       mode: str = Query("", pattern="^(|live|paper)$")) -> dict:
     rows = []
@@ -395,7 +395,7 @@ def step4_performance(symbol: Optional[str] = None,
 
 
 @router.get("/data")
-def step4_data() -> dict:
+def dashboard_data() -> dict:
     from src.pipeline import profile as _profile
     cfg = load_system_config()
     prof = _profile.active_profile(cfg)
@@ -433,7 +433,7 @@ def _live_symbol(s: str, root) -> dict:
 
 
 @router.get("/live")
-def step4_live() -> dict:
+def dashboard_live() -> dict:
     """Live A status: available (creds) / armed (in-memory) / per-symbol sessions."""
     available = live_available(); armed = live_armed()
     sessions = live_status()
@@ -461,7 +461,7 @@ def step4_live() -> dict:
 
 
 @router.post("/live/arm")
-def step4_live_arm(request: Request, confirm: str = Query("")) -> dict:
+def dashboard_live_arm(request: Request, confirm: str = Query("")) -> dict:
     if confirm != "ARM":
         raise HTTPException(status_code=400, detail="confirmation required: confirm=ARM")
     if not live_available():
@@ -469,20 +469,20 @@ def step4_live_arm(request: Request, confirm: str = Query("")) -> dict:
         raise HTTPException(status_code=400, detail="live not configured: missing Binance Spot Margin Cross credentials")
     arm_live()
     _action(request, "live_arm", mode="live")
-    return step4_live()
+    return dashboard_live()
 
 
 @router.post("/live/disarm")
-def step4_live_disarm(request: Request, confirm: str = Query("")) -> dict:
+def dashboard_live_disarm(request: Request, confirm: str = Query("")) -> dict:
     if confirm != "DISARM":
         raise HTTPException(status_code=400, detail="confirmation required: confirm=DISARM")
     out = disarm_live()
     _action(request, "live_disarm", mode="live", stopped=out.get("stopped"))
-    return step4_live()
+    return dashboard_live()
 
 
 @router.post("/live/start")
-def step4_live_start(request: Request, symbol: str = Query(...),
+def dashboard_live_start(request: Request, symbol: str = Query(...),
                      risk_pct: Optional[float] = None, cap_usdt: Optional[float] = None) -> dict:
     if not live_available():
         _action(request, "live_start_denied", level="warn", symbol=symbol.upper(), reason="not_configured")
@@ -506,7 +506,7 @@ def step4_live_start(request: Request, symbol: str = Query(...),
 
 
 @router.post("/live/stop")
-def step4_live_stop(request: Request, symbol: str = Query(...)) -> dict:
+def dashboard_live_stop(request: Request, symbol: str = Query(...)) -> dict:
     try:
         out = stop_live(symbol)
         _action(request, "live_stop", symbol=symbol.upper(), stopped=bool(out))
@@ -518,7 +518,7 @@ def step4_live_stop(request: Request, symbol: str = Query(...)) -> dict:
 
 
 @router.get("/live/preflight")
-def step4_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: Optional[float] = None,
+def dashboard_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: Optional[float] = None,
                          risk_pct: Optional[float] = None,
                          balance_usdt: Optional[float] = None) -> dict:
     """Optional read-only sizing check; live-enabled + no cap uses realtime Binance equity (no order)."""
@@ -579,8 +579,8 @@ def step4_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: O
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/live/run")
-def step4_live_run(request: Request, symbol: str = Query(...), ts_from: Optional[int] = None,
+@router.post("/paper/replay")
+def dashboard_paper_replay(request: Request, symbol: str = Query(...), ts_from: Optional[int] = None,
                    ts_to: Optional[int] = None, cap_usdt: Optional[float] = None,
                    risk_pct: Optional[float] = None, balance_usdt: float = 1000.0,
                    fresh: bool = True) -> dict:
@@ -603,7 +603,7 @@ def step4_live_run(request: Request, symbol: str = Query(...), ts_from: Optional
 
 
 @router.post("/audits/run-actual")
-def step4_run_actual_audits(request: Request, symbol: str = Query(...)) -> dict:
+def dashboard_run_actual_audits(request: Request, symbol: str = Query(...)) -> dict:
     cfg = load_system_config()
     rid = _req_id(request)
     try:
@@ -617,7 +617,7 @@ def step4_run_actual_audits(request: Request, symbol: str = Query(...)) -> dict:
 
 
 @router.get("/executions")
-def step4_executions(symbol: Optional[str] = None) -> dict:
+def dashboard_executions(symbol: Optional[str] = None) -> dict:
     cfg = load_system_config()
     root = data_root_for(cfg)
     out = {}
@@ -630,7 +630,7 @@ def step4_executions(symbol: Optional[str] = None) -> dict:
 
 
 @router.post("/client-error")
-async def step4_client_error(request: Request) -> dict:
+async def dashboard_client_error(request: Request) -> dict:
     """Frontend error beacon (window.onerror / unhandledrejection) → dashboard/client_error log."""
     rid = _req_id(request)
     try:

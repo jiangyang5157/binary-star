@@ -7,7 +7,7 @@ via `Broker`; protect with `ExitPolicy`; record every submitted/fill/close in
 
 Not a replacement for the legacy threaded `LiveRunner` yet: `on_bar`/`run_bars` are
 deterministic and used for paper/replay; a live polling/thread wrapper will reuse this
-core later. Keep this module free of Step4-specific naming.
+core later. Keep this module free of decision-specific naming.
 """
 from __future__ import annotations
 

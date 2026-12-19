@@ -3,7 +3,7 @@
   "use strict";
   function reportClientError(payload) {
     try {
-      fetch("/api/step4/client-error", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)}).catch(function () {});
+      fetch("/api/client-error", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)}).catch(function () {});
     } catch (e) { /* never break UI */ }
   }
   window.addEventListener("error", function (e) {
@@ -65,14 +65,14 @@
 
   async function initOverview() {
     try {
-      var live = await api("/api/step4/live");
+      var live = await api("/api/live");
       var running = Object.keys(live.sessions || {}).filter(function (s) { return (live.sessions[s] || {}).running; });
       var liveMsg = live.armed ? ("LIVE ARMED" + (running.length ? " · running " + running.join(", ") : " · no session running")) : (live.available ? "LIVE UNARMED (Arm + Start required; no real orders)" : "LIVE NOT CONFIGURED (no real orders)");
       banner("v2-banner", "Research selected counterfactual + actual execution (executed_order, paper/live). " + liveMsg + ".", "warn");
-      var data = await api("/api/step4/overview"); var perf = await api("/api/step4/performance");
-      var perfA = await api("/api/step4/performance?basis=actual");
-      var dec = await api("/api/step4/decisions?limit=6&action=enter"); var aud = await api("/api/step4/audits?limit=6");
-      if (!(dec.rows || []).length) dec = await api("/api/step4/decisions?limit=6");
+      var data = await api("/api/overview"); var perf = await api("/api/performance");
+      var perfA = await api("/api/performance?basis=actual");
+      var dec = await api("/api/decisions?limit=6&action=enter"); var aud = await api("/api/audits?limit=6");
+      if (!(dec.rows || []).length) dec = await api("/api/decisions?limit=6");
       document.getElementById("v2-bindings").innerHTML = bindingsHtml(data.bindings || {});
       var k = [["Resolved audits", perf.n, "n"], ["Net R", rowNum(perf.net_r), "counterfactual"], ["Profit factor", fmt(perf.pf), "PF"], ["Worst trade", rowNum(perf.worst_r), "R"]];
       document.getElementById("v2-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">' + esc(x[2]) + '</span></div></section>'; }).join("");
@@ -113,7 +113,7 @@
     async function load() {
       var sym = document.getElementById("d2-symbol").value; var act = document.getElementById("d2-action").value;
       var q = "?limit=" + limit + "&offset=" + offset + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (act ? "&action=" + encodeURIComponent(act) : "");
-      var d = await api("/api/step4/decisions" + q); total = d.total;
+      var d = await api("/api/decisions" + q); total = d.total;
       if (offset >= total && total > 0) { offset = Math.max(0, Math.floor((total - 1) / limit) * limit); return load(); }
       var sel = document.getElementById("d2-symbol");
       if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
@@ -126,7 +126,7 @@
     async function showDecision(sym, key) {
       var box = document.getElementById("d2-detail"); box.innerHTML = '<div class="empty">Loading…</div>';
       try {
-        var d = await api("/api/step4/decision/" + encodeURIComponent(sym) + "/" + encodeURIComponent(key));
+        var d = await api("/api/decisions/" + encodeURIComponent(sym) + "/" + encodeURIComponent(key));
         var sel = d.selected; var audit = d.audit;
         var html = '<div class="row wrap" style="margin-bottom:10px">' + badge(sym, "neutral") + actionBadge(d.action) + (sel ? sideBadge(sel.side) : "") + (sel ? badge(sel.release, "gold") : "") + (d.source_stage ? badge(d.source_stage, "neutral") : "") + '</div>';
         if (sel) {
@@ -159,7 +159,7 @@
       var bas = raw.indexOf("actual") === 0 ? "actual" : raw;
       var mode = raw === "actual_live" ? "live" : raw === "actual_paper" ? "paper" : "";
       var q = "?basis=" + encodeURIComponent(bas) + (mode ? "&mode=" + mode : "") + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (out ? "&outcome=" + encodeURIComponent(out) : "");
-      var d = await api("/api/step4/audits" + q); last = d.rows || [];
+      var d = await api("/api/audits" + q); last = d.rows || [];
       var sel = document.getElementById("a2-symbol"); if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
       document.getElementById("a2-body").innerHTML = auditRows(last);
       document.querySelectorAll("#a2-body tr[data-audit]").forEach(function (tr) { tr.onclick = function () { var r = last.filter(function (x) { return x.key === tr.getAttribute("data-audit"); })[0]; if (r) document.getElementById("a2-detail").innerHTML = renderAuditDetail(r); }; });
@@ -167,7 +167,7 @@
     document.getElementById("a2-symbol").onchange = load; document.getElementById("a2-outcome").onchange = load; document.getElementById("a2-basis").onchange = load; document.getElementById("a2-refresh").onclick = load;
     document.getElementById("a2-run").onclick = async function () {
       var sym = document.getElementById("a2-symbol").value || "BTCUSDT"; var note = document.getElementById("a2-note"); note.textContent = "running audit…";
-      try { var r = await api("/api/step4/audits/run?symbol=" + encodeURIComponent(sym), {method: "POST"}); note.textContent = "audit " + sym + ": resolved=" + r.resolved + " written=" + r.written + " open=" + r.open + " pending=" + r.pending; await load(); } catch (e) { note.textContent = "audit failed: " + e.message; }
+      try { var r = await api("/api/audits/run?symbol=" + encodeURIComponent(sym), {method: "POST"}); note.textContent = "audit " + sym + ": resolved=" + r.resolved + " written=" + r.written + " open=" + r.open + " pending=" + r.pending; await load(); } catch (e) { note.textContent = "audit failed: " + e.message; }
     };
     await load();
   }
@@ -277,7 +277,7 @@
       var bas = raw.indexOf("actual") === 0 ? "actual" : raw;
       var mode = raw === "actual_live" ? "live" : raw === "actual_paper" ? "paper" : "";
       var metric = (document.getElementById("p2-metric") || {}).value || "r";
-      var d = await api("/api/step4/performance?basis=" + encodeURIComponent(bas) + (mode ? "&mode=" + mode : "") + (sym ? "&symbol=" + encodeURIComponent(sym) : ""));
+      var d = await api("/api/performance?basis=" + encodeURIComponent(bas) + (mode ? "&mode=" + mode : "") + (sym ? "&symbol=" + encodeURIComponent(sym) : ""));
       var bb = document.getElementById("p2-basis-badge"); if (bb) { bb.textContent = "source: " + (d.basis_label || bas); bb.className = "badge " + (bas === "actual" ? "bull" : bas === "all" ? "neutral" : "warn"); }
       var sel = document.getElementById("p2-symbol");
       if (sel.options.length <= 1) (["BTCUSDT", "XAUTUSDT"]).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
@@ -294,7 +294,7 @@
   }
 
   async function initData() {
-    var d = await api("/api/step4/data");
+    var d = await api("/api/data");
     var p = d.profile || {};
     document.getElementById("data2-profile").innerHTML = [["Profile", p.id], ["Micro / macro", (p.micro || "—") + " / " + (p.macro || "—")], ["Decision grid", (p.decision_interval_minutes || "—") + " min · micro " + (p.micro || "—")], ["Outcome audit timeout", (p.audit_timeout_macro_bars == null ? "—" : p.audit_timeout_macro_bars + " macro bars (~" + p.audit_timeout_macro_bars + "h)")]].map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
     document.getElementById("data2-bindings").innerHTML = bindingsHtml(d.bindings || {});
@@ -420,13 +420,13 @@
         return;
       }
       try {
-        var d = await api("/api/step4/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""));
+        var d = await api("/api/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""));
         if (d && d.equity_source === "binance" && d.risk_base_usdt != null) { var eqEl = document.querySelector('[data-live-equity="' + sym + '"]'); if (eqEl) eqEl.value = Number(d.risk_base_usdt).toFixed(2); }
         box.innerHTML = previewText(d);
       } catch (e) { box.innerHTML = '<div class="live-preview-empty">Size preview failed: ' + esc(e.message) + '</div>'; }
     }
     async function load() {
-      var d = await api("/api/step4/live");
+      var d = await api("/api/live");
       liveAvailable = !!d.available; liveArmed = !!d.armed; accountData = d.account || {};
       var liveLabel = !liveAvailable ? "LIVE NOT CONFIGURED" : (liveArmed ? "LIVE ARMED" : "LIVE UNARMED");
       document.getElementById("v2-banner").innerHTML = '<div class="notice ' + (liveArmed ? 'warn' : '') + '"><b>' + liveLabel + '</b> · real-money Spot Margin Cross · ' + esc(d.message || "") + '</div>';
@@ -439,10 +439,10 @@
         if (armBtn) armBtn.onclick = async function () {
           if (!liveArmed) {
             if (!window.confirm("ARM real-money live trading?\nThis only unlocks per-symbol Start for this server session; it does NOT start loops or place orders. Resets on restart/disarm.")) return;
-            try { await api("/api/step4/live/arm?confirm=ARM", {method: "POST"}); await load(); } catch (e) { alert("Arm failed: " + e.message); }
+            try { await api("/api/live/arm?confirm=ARM", {method: "POST"}); await load(); } catch (e) { alert("Arm failed: " + e.message); }
           } else {
             if (!window.confirm("DISARM live trading?\nAll running loops will stop. Existing positions are NOT auto-closed; SL/TP/OCO remain on the exchange.")) return;
-            try { await api("/api/step4/live/disarm?confirm=DISARM", {method: "POST"}); await load(); } catch (e) { alert("Disarm failed: " + e.message); }
+            try { await api("/api/live/disarm?confirm=DISARM", {method: "POST"}); await load(); } catch (e) { alert("Disarm failed: " + e.message); }
           }
         };
       }
@@ -451,7 +451,7 @@
       document.getElementById("live-sections").innerHTML = symbolList.map(function (sym) { return renderSection(sym, sessions[sym]); }).join("") || '<div class="card"><div class="empty">No symbols.</div></div>';
       renderAccount();
       try {
-        var a = await api("/api/step4/audits?basis=actual&limit=8");
+        var a = await api("/api/audits?basis=actual&limit=8");
         document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>';
       } catch (e) { /* keep */ }
       await Promise.all(symbolList.map(preview));
@@ -460,11 +460,11 @@
       var err = riskErrorFor(sym); var capErr = capErrorFor(sym); if (err || capErr) { alert("Fix Risk % / Cap first: " + (err || capErr)); return; }
       var st = getState(sym); var risk = st.risk === "" ? null : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
       if (!window.confirm("START REAL-MONEY LIVE for " + sym + "?\nBinance Spot Margin Cross; cap " + (cap == null ? "none (risk base = realtime equity)" : "$" + cap) + "; risk " + (risk == null ? "0.5" : risk) + "% of risk base; no daily-loss halt.\nReal orders will be sent by the live loop after you confirm.")) return;
-      try { await api("/api/step4/live/start?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); }
+      try { await api("/api/live/start?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); }
     }
     async function stopSymbol(sym) {
       if (!window.confirm("Stop live loop for " + sym + "?\nExisting positions are NOT auto-closed; SL/TP/OCO remain.")) return;
-      try { await api("/api/step4/live/stop?symbol=" + encodeURIComponent(sym), {method: "POST"}); await load(); } catch (e) { alert("Stop failed: " + e.message); }
+      try { await api("/api/live/stop?symbol=" + encodeURIComponent(sym), {method: "POST"}); await load(); } catch (e) { alert("Stop failed: " + e.message); }
     }
     var sectionsEl = document.getElementById("live-sections");
     sectionsEl.addEventListener("click", function (ev) {

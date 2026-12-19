@@ -1,6 +1,6 @@
 """Paper replay service — run the new execution core over historical micro bars.
 
-This is **paper**, not real-money live: decisions are the existing Step4 artifacts
+This is **paper**, not real-money live: decisions are the existing strategy-decision artifacts
 (portfolio_decision.selected or strategy_decision.enter), fills/exits are deterministic
 next-open/SL-first/gap paper fills, and everything is recorded in the execution ledger.
 The real-money Binance adapter is intentionally not enabled here.

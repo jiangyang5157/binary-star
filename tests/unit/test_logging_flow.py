@@ -73,7 +73,7 @@ def test_execution_runner_emits_correlated_logs(tmp_path, monkeypatch):
 def test_dashboard_request_action_and_client_error_logs(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
-    resp = c.get("/api/step4/live/preflight", params={"symbol": ROOT, "cap_usdt": 100,
+    resp = c.get("/api/live/preflight", params={"symbol": ROOT, "cap_usdt": 100,
                                                       "risk_pct": 0.5, "balance_usdt": 1000})
     assert resp.status_code == 200 and resp.json()["ok"] is True
     rid = resp.headers.get("X-Request-ID")
@@ -85,6 +85,6 @@ def test_dashboard_request_action_and_client_error_logs(tmp_path, monkeypatch):
     api = TestClient(app).get("/api/logs", params={"flow_id": rid}).json()
     assert any(r["event"] == "preflight" for r in api["logs"])
     # client error beacon
-    c.post("/api/step4/client-error", json={"page": "/live", "message": "boom", "stack": "at x"})
+    c.post("/api/client-error", json={"page": "/live", "message": "boom", "stack": "at x"})
     ce = run_log.read_logs(component="dashboard", event="client_error")
     assert ce and ce[0]["message"] == "boom" and ce[0]["page"] == "/live"

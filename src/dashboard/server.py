@@ -21,7 +21,7 @@ from starlette.types import ASGIApp
 import time
 from src.dashboard.api.tools import router as tools_router
 from src.dashboard.api.logs import router as logs_router
-from src.dashboard.api.step4 import router as step4_router
+from src.dashboard.api.dashboard import router as dashboard_router
 from src.utils.path_utils import data_root_rel
 from src.utils.run_log import log_event, new_id
 
@@ -190,7 +190,7 @@ if static_dir.exists():
 
 app.include_router(logs_router)
 app.include_router(tools_router)
-app.include_router(step4_router)
+app.include_router(dashboard_router)
 
 
 @app.middleware("http")
@@ -243,7 +243,7 @@ def render_template(name: str, **kwargs) -> HTMLResponse:
 
 @app.get("/", include_in_schema=False)
 def root_redirect():
-    """New Step4 dashboard lives at /overview (old dashboard routes are legacy)."""
+    """Dashboard lives at /overview."""
     return RedirectResponse(url="/overview", status_code=307)
 
 
@@ -253,19 +253,19 @@ async def favicon():
     return FileResponse(str(static_dir / "favicon.svg"), media_type="image/svg+xml")
 
 
-@app.get("/overview", response_class=HTMLResponse, summary="Overview", tags=["Step4 Pages"])
+@app.get("/overview", response_class=HTMLResponse, summary="Overview", tags=["Dashboard Pages"])
 def overview_view():
-    return render_template("overview_v2.html")
+    return render_template("overview.html")
 
 
-@app.get("/live", response_class=HTMLResponse, summary="Live", tags=["Step4 Pages"])
+@app.get("/live", response_class=HTMLResponse, summary="Live", tags=["Dashboard Pages"])
 def live_view():
-    return render_template("live_v2.html")
+    return render_template("live.html")
 
 
-@app.get("/decisions", response_class=HTMLResponse, summary="Decisions", tags=["Step4 Pages"])
+@app.get("/decisions", response_class=HTMLResponse, summary="Decisions", tags=["Dashboard Pages"])
 def decisions_view():
-    return render_template("decisions_v2.html")
+    return render_template("decisions.html")
 
 
 @app.get("/decisions/{filename}", include_in_schema=False)
@@ -273,24 +273,24 @@ def decision_view(filename: str):
     return RedirectResponse(url="/decisions", status_code=307)
 
 
-@app.get("/audits", response_class=HTMLResponse, summary="Audits", tags=["Step4 Pages"])
+@app.get("/audits", response_class=HTMLResponse, summary="Audits", tags=["Dashboard Pages"])
 def audits_view():
-    return render_template("audits_v2.html")
+    return render_template("audits.html")
 
 
-@app.get("/performance", response_class=HTMLResponse, summary="Performance", tags=["Step4 Pages"])
+@app.get("/performance", response_class=HTMLResponse, summary="Performance", tags=["Dashboard Pages"])
 def performance_view():
-    return render_template("performance_v2.html")
+    return render_template("performance.html")
 
 
-@app.get("/data", response_class=HTMLResponse, summary="Data", tags=["Step4 Pages"])
+@app.get("/data", response_class=HTMLResponse, summary="Data", tags=["Dashboard Pages"])
 def data_view():
-    return render_template("data_v2.html")
+    return render_template("data.html")
 
 
-@app.get("/logs", response_class=HTMLResponse, summary="Logs", tags=["Step4 Pages"])
+@app.get("/logs", response_class=HTMLResponse, summary="Logs", tags=["Dashboard Pages"])
 def logs_view():
-    return render_template("logs_v2.html")
+    return render_template("logs.html")
 
 
 @app.get("/tools", response_class=HTMLResponse, summary="Tools", tags=["Pages"])

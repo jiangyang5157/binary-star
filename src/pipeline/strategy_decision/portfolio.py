@@ -1,4 +1,4 @@
-"""Step4 multi-strategy portfolio（one symbol one order, priority arbitration）.
+"""Multi-strategy portfolio（one symbol one order, priority arbitration）.
 
 Phase 1 scope:
 - 多个 strategy release 绑定同一 symbol；显式 priority（越小越优先）。

@@ -36,49 +36,50 @@ def _setup(tmp_path, monkeypatch):
     return cfg
 
 
-def test_step4_dashboard_api_and_pages(tmp_path, monkeypatch):
+def test_dashboard_api_and_pages(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     monkeypatch.setenv("BINANCE_API_KEY", "test-key"); monkeypatch.setenv("BINANCE_API_SECRET", "test-secret")
     c = TestClient(app)
-    b = c.get("/api/step4/bindings").json()
+    b = c.get("/api/bindings").json()
     assert "XAUTUSDT" in b["symbols"] and b["live_wired"] is True and b["live_available"] is True
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["release"] == "ema_macro_trend_xaut_v1"
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_macro_bars"] == 48
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_source"] == "profile"
-    d = c.get("/api/step4/decisions?symbol=XAUTUSDT").json()
+    d = c.get("/api/decisions?symbol=XAUTUSDT").json()
     assert d["total"] == 1 and d["rows"][0]["action"] == "enter"
     assert d["rows"][0]["priority"] == 10 and d["counts"] == {"all": 1, "enter": 1, "hold": 0}
     assert d["rows"][0]["release"] == "ema_macro_trend_xaut_v1"
     assert d["rows"][0]["audit"]["exit_reason"] == "tp"
-    detail = c.get("/api/step4/decision/XAUTUSDT/pkey").json()
+    detail = c.get("/api/decisions/XAUTUSDT/pkey").json()
     assert detail["selected"]["priority"] == 10 and detail["audit"]["pnl_r"] == 1.292
-    a = c.get("/api/step4/audits?symbol=XAUTUSDT").json()
+    a = c.get("/api/audits?symbol=XAUTUSDT").json()
     assert a["total"] == 1 and a["rows"][0]["counterfactual"] is True and a["rows"][0]["exit_reason"] == "tp"
-    p = c.get("/api/step4/performance?symbol=XAUTUSDT").json()
+    p = c.get("/api/performance?symbol=XAUTUSDT").json()
     assert p["n"] == 1 and abs(p["net_r"] - 1.292) < 1e-4 and p["tp_n"] == 1
     assert p["basis"] == "research" and p["basis_label"].startswith("selected")
-    ov = c.get("/api/step4/overview").json()
+    ov = c.get("/api/overview").json()
     assert ov["live_wired"] is True and ov["per_symbol"]["XAUTUSDT"]["latest_audit"]["exit_reason"] == "tp"
-    data = c.get("/api/step4/data").json()
+    data = c.get("/api/data").json()
     assert data["bindings"]["BTCUSDT"]["strategies"][0]["release"] == "ema_adx_band_btc_v1"
     assert data["symbols"]["XAUTUSDT"]["decisions"]["portfolio_decision"] == 1
-    live = c.get("/api/step4/live").json()
+    live = c.get("/api/live").json()
     assert live["wired"] is True and live["mode"] == "live" and live["paper_only"] is False
     assert live["available"] is True and live["armed"] is False
     assert live["real_live"] is False and live["live_enabled"] is False
     assert "UNARMED" in live["message"] and "Arm" in live["message"]
     assert live["sessions"] == {}
-    denied = c.post("/api/step4/live/start", params={"symbol": "XAUTUSDT"})
+    denied = c.post("/api/live/start", params={"symbol": "XAUTUSDT"})
     assert denied.status_code == 400 and "unarmed" in denied.json()["detail"].lower()
-    assert c.get("/api/step4/live/equity", params={"symbol": "XAUTUSDT"}).status_code == 404
-    assert c.post("/api/step4/live/arm").status_code == 400
-    armed = c.post("/api/step4/live/arm", params={"confirm": "ARM"})
+    assert c.get("/api/live/equity", params={"symbol": "XAUTUSDT"}).status_code == 404
+    assert c.get("/api/step4/live").status_code == 404
+    assert c.post("/api/live/arm").status_code == 400
+    armed = c.post("/api/live/arm", params={"confirm": "ARM"})
     assert armed.status_code == 200 and armed.json()["armed"] is True
     assert "ARMED" in armed.json()["message"]
-    assert c.post("/api/step4/live/disarm").status_code == 400
-    dis = c.post("/api/step4/live/disarm", params={"confirm": "DISARM"})
+    assert c.post("/api/live/disarm").status_code == 400
+    dis = c.post("/api/live/disarm", params={"confirm": "DISARM"})
     assert dis.status_code == 200 and dis.json()["armed"] is False
-    ov2 = c.get("/api/step4/overview").json()
+    ov2 = c.get("/api/overview").json()
     assert ov2["paper_only"] is False and ov2["live_enabled"] is False
     assert ov2["live_wired"] is True and ov2["live_available"] is True
     logs_page = c.get("/logs")
@@ -106,16 +107,16 @@ def test_actual_basis_api(tmp_path, monkeypatch):
                        "mode": "paper", "qty": 0.5, "owner": "ex_actual1", "actual": True}}
     artifacts.write_artifact("execution_outcome_audit", "XAUTUSDT", ts, "akey-actual", pay, cfg)
     c = TestClient(app)
-    a = c.get("/api/step4/audits?symbol=XAUTUSDT&basis=actual").json()
+    a = c.get("/api/audits?symbol=XAUTUSDT&basis=actual").json()
     assert a["total"] == 1 and a["rows"][0]["actual"] is True
     assert a["rows"][0]["execution_ref"] == "ex_actual1" and a["rows"][0]["counterfactual"] is False
-    p = c.get("/api/step4/performance?symbol=XAUTUSDT&basis=actual").json()
+    p = c.get("/api/performance?symbol=XAUTUSDT&basis=actual").json()
     assert p["n"] == 1 and p["basis"] == "actual" and p["actual"] is True and p["net_r"] == 4.0
-    assert c.get("/api/step4/audits?symbol=XAUTUSDT&basis=research").json()["total"] == 1
-    ov = c.get("/api/step4/overview").json()
+    assert c.get("/api/audits?symbol=XAUTUSDT&basis=research").json()["total"] == 1
+    ov = c.get("/api/overview").json()
     assert ov["per_symbol"]["XAUTUSDT"]["actual_count"] == 1
     assert ov["per_symbol"]["XAUTUSDT"]["latest_actual"]["execution_ref"] == "ex_actual1"
-    data = c.get("/api/step4/data").json()
+    data = c.get("/api/data").json()
     assert data["symbols"]["XAUTUSDT"]["decisions"]["execution_outcome_audit"] == 1
     assert data["paper_only"] is False and data["live_enabled"] is False
 
@@ -123,15 +124,15 @@ def test_actual_basis_api(tmp_path, monkeypatch):
 def test_live_preflight_cap_risk_and_min_qty(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
-    pre = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": 100,
+    pre = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": 100,
                                                     "risk_pct": 0.5, "balance_usdt": 1000}).json()
     assert pre["ok"] is True and pre["risk_base_source"] == "cap"
     assert abs(pre["risk_base_usdt"] - 100.0) < 1e-9 and abs(pre["risk_usdt"] - 0.5) < 1e-9
     assert pre["qty"] > 0 and pre["notional_usdt"] <= 100.0 + 1e-6
-    skip = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": 100,
+    skip = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": 100,
                                                       "risk_pct": 0.1, "balance_usdt": 1000}).json()
     assert skip["ok"] is False and skip["reason"] == "below_min_qty"
-    eq = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": 0.5,
+    eq = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": 0.5,
                                                     "balance_usdt": 1000}).json()
     assert eq["ok"] is True and eq["risk_base_source"] == "equity" and eq["risk_base_usdt"] == 1000.0
 
@@ -140,9 +141,9 @@ def test_live_preflight_risk_override_validation(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
     for bad in ("0.55", "0.05", "0", "-0.1", "100.1"):
-        r = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": bad, "balance_usdt": 1000})
+        r = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": bad, "balance_usdt": 1000})
         assert r.status_code == 400, (bad, r.status_code, r.text)
-    ok = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": "1.0", "balance_usdt": 1000})
+    ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": "1.0", "balance_usdt": 1000})
     assert ok.status_code == 200 and ok.json()["risk_pct_effective"] == 1.0
 
 
@@ -150,7 +151,7 @@ def test_live_preflight_cap_validation(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
     for bad in ("0", "-1", "abc"):
-        r = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": bad, "risk_pct": "0.5", "balance_usdt": 1000})
+        r = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": bad, "risk_pct": "0.5", "balance_usdt": 1000})
         assert r.status_code == 422 or r.status_code == 400, (bad, r.status_code)
-    ok = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": "100", "risk_pct": "0.5", "balance_usdt": 1000})
+    ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": "100", "risk_pct": "0.5", "balance_usdt": 1000})
     assert ok.status_code == 200 and ok.json()["risk_base_usdt"] == 100.0

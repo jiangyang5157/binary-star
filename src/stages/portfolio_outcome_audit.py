@@ -1,4 +1,4 @@
-"""Stage 4b — portfolio_outcome_audit（Step4 post-trade outcome audit；独立于旧 Stage 6 audit）。
+"""Stage 4b — portfolio_outcome_audit（strategy decision post-trade outcome audit；独立于旧 Stage 6 audit）。
 
 - 输入：`portfolio_decision`（selected；multi）或 single `strategy_decision`（enter）+ 未来 raw bars；
 - 输出：resolved `portfolio_outcome_audit/<ts>_<key>.json`（tp/sl outcome；basis=selected_decision, counterfactual=true）；
@@ -137,7 +137,7 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, source: str = "auto
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    ap = argparse.ArgumentParser(description="Step4 portfolio_outcome_audit（post-trade outcome audit；0 LLM；不读 order mgmt 状态）")
+    ap = argparse.ArgumentParser(description="portfolio_outcome_audit（post-trade outcome audit；0 LLM；不读 order mgmt 状态）")
     ap.add_argument("symbol", help="如 BTC / BTCUSDT")
     ap.add_argument("--source", choices=["auto", "portfolio", "single"], default="auto",
                     help="auto=已有 portfolio_decision 则优先 portfolio，否则 single strategy_decision")

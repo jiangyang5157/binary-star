@@ -1,1 +1,1 @@
-"""New execution core (Step4 selected → ExecutionRunner → broker/ledger/actual audit)."""
+"""Execution core (selected strategy decision → ExecutionRunner → broker/ledger/actual audit)."""

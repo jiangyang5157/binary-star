@@ -17,7 +17,7 @@
 - **Process lock**：`start_live` 首次 acquire `data/live.lock`（fcntl flock）；第二个进程 Start 报错。单 worker、`--no-reload` 仍必须。
 - **run_id 传播**：live `run_id` 通过 `log_scope` 进入 history/observation/strategy_decision 的日志；`history.ensure_history` 支持 run_id；stage logs 不再只是各自的 stage run_id。
 - **Lifecycle rail 数据**：`ExecutionLedger` 新增 `protected` 事件（OCO ok/fail）；`LiveLoop` 快照输出 `lifecycle`（selected → pending → entered → protected → closed），节点 state = done/active/pending/fail/hold。
-- **Account aggregate**：`GET /api/step4/live` 新增 `account`：equity_usdt / open_risk_usdt / pending_risk_usdt / notional_usdt / open_positions / running / running_symbols / stopping_symbols；per-symbol risk 求和，**不是**全局 cap。
+- **Account aggregate**：`GET /api/live` 新增 `account`：equity_usdt / open_risk_usdt / pending_risk_usdt / notional_usdt / open_positions / running / running_symbols / stopping_symbols；per-symbol risk 求和，**不是**全局 cap。
 - **Risk**：每个 section 独立 Risk % / Cap；Risk `>0, <=100, 一位小数`；Cap 留空=no cap (risk base=realtime equity)，cap 100=risk base/notional cap 100；没有全局 daily halt/全局 cap。
 
 ## UI

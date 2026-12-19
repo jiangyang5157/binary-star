@@ -48,7 +48,7 @@ def test_selected_from_both_sources():
     assert oa.selected_from_payload({**_sdec(), "decision": {"action": "hold"}}) is None
 
 
-def test_simulate_resolved_tp_matches_step4_semantics():
+def test_simulate_resolved_tp_matches_strategy_decision_semantics():
     sel = oa.selected_from_payload(_pdec())
     sim = oa.simulate_selected("XAUTUSDT", 0, sel, _bars(), _cost())
     assert sim["status"] == "resolved"

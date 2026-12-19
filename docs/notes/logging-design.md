@@ -23,7 +23,7 @@
 | `order_id` | broker/paper | 订单提交 ↔ fill |
 | `symbol`, `decision_ts`, `event_ts` | 调用方 | 时间/标的关联 |
 
-示例：`/api/step4/live/run` 的 request_id = `req_...` → `dashboard/request`、`dashboard/paper_replay` → `paper/start` → `execution/order_submitted` → `execution/fill` → `execution/exit` → `paper/done` → `execution_outcome_audit/start/actual/done`；`execution_ref` 贯穿订单↔audit。
+示例：`/api/paper/replay` 的 request_id = `req_...` → `dashboard/request`、`dashboard/paper_replay` → `paper/start` → `execution/order_submitted` → `execution/fill` → `execution/exit` → `paper/done` → `execution_outcome_audit/start/actual/done`；`execution_ref` 贯穿订单↔audit。
 
 ## 3. 组件/事件目录（已实现）
 

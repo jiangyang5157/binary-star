@@ -126,7 +126,7 @@ class _ArtifactSource:
 
 
 class PortfolioDecisionSource(_ArtifactSource):
-    """Read `portfolio_decision.selected` (multi-strategy, stateless Step4 output)."""
+    """Read `portfolio_decision.selected` (multi-strategy, stateless strategy-decision output)."""
 
     stage = "portfolio_decision"
 

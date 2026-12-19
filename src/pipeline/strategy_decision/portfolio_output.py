@@ -1,6 +1,6 @@
-"""Step4 无状态多策略输出（phase 2）。
+"""无状态多策略输出（phase 2）。
 
-- Step4 决策层只做：每 ts 评估全部绑定 strategy → candidates（按 priority）→ selected（最高优先级合法 enter）
+- 策略决策层只做：每 ts 评估全部绑定 strategy → candidates（按 priority）→ selected（最高优先级合法 enter）
   → suppressed_by_priority。**不读取/不保存** busy、owner、仓位状态 —— 这些归 order management / live loop。
 - selected 是唯一可执行 OrderIntent 视图；candidates 保留全部策略的原始 decision 供审计。
 - 与 single strategy_decision artifact 分开：single 模式继续写 `strategy_decision`（兼容）；
@@ -80,7 +80,7 @@ def build_portfolio_decision_artifact(symbol: str, ts: int, observation: dict, c
         raise ValueError("portfolio 目前只支持 max_positions=1, selection=priority")
     for _s in strategies:
         if str((_s.get("exit_overlay") or {}).get("mode") or "none") != "none":
-            raise ValueError(f"{symbol}/{_s.get('release')}: exit_overlay non-none 尚未接入 Step4/执行链（当前只允许 none）")
+            raise ValueError(f"{symbol}/{_s.get('release')}: exit_overlay non-none 尚未接入策略决策/执行链（当前只允许 none）")
     cost = cost if cost is not None else cost_model(symbol)
     if pending_timeout_min is None:
         pending_timeout_min = int(_profile.active_profile(cfg).get("pending_timeout_minutes", 120))

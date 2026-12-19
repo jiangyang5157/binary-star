@@ -78,7 +78,7 @@ def portfolio_decision_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
 
 
 def portfolio_outcome_audit_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
-    """Step4 post-trade outcome audit（selected decision 的 forward 结果；与旧 audit 分开）。"""
+    """Post-trade outcome audit（selected decision 的 forward 结果；与旧 audit 分开）。"""
     return symbol_dir(symbol, cfg) / "portfolio_outcome_audit"
 
 

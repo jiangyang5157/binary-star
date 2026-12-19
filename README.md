@@ -9,7 +9,7 @@
 - **Step3 observation_read**：代码/config/prompt 保留，**可选、默认 `read_mode: none`，当前不调用**；canonical 根没有 reads；历史上 180d 的 119 条 reads 在 `research/step4/archive/step3_reads_180d/`。
 - **Step4 strategy_decision / portfolio_decision**：本地 0-LLM 决策；支持 symbol binding、多策略 priority、无状态 candidates + selected。
 - **Step4 portfolio_outcome_audit**：post-trade outcome audit（selected decision → future raw → **tp/sl/timeout** resolved；`t1`=next micro open；timeout=macro-relative `audit.timeout_macro_bars`；counterfactual 标记）。
-- **New dashboard (v2) 已上线只读页面**：`/overview` `/live`(placeholder) `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；Step4-only API `/api/step4/*`。旧 `/run`/Evolution/旧 decision/read/hash 页面从新 nav 移除（旧 API/JS/tests 保留 legacy）。
+- **Dashboard**：`/overview` `/live` `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；dashboard API 使用语义路径 `/api/{meta,bindings,overview,decisions,audits,performance,data,live,executions}`（不再有 `/api/step4`）。
 - **未接**：order management / live loop 消费 Step4 selected；dashboard 的 live 实际交易（placeholder）；evolution；实际成交 audit；forward/live 验证。
 
 ## 当前两个策略（research-final）
@@ -109,20 +109,18 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 
 ## Actual paper execution（2026-12-19）
 
-- 新 core 的 paper replay：`POST /api/step4/live/run?symbol=XAUTUSDT`（`run_paper_replay`；Step4 selected → ExecutionRunner/PaperBroker → ledger → `execution_outcome_audit`；**historical replay，不是真钱**；0 LLM；默认 fresh 会重置该 symbol 的 paper ledger/actual audits；**当前无 UI 按钮，仅 API/测试用**）。
+- 新 core 的 paper replay：`POST /api/paper/replay?symbol=XAUTUSDT`（`run_paper_replay`；Step4 selected → ExecutionRunner/PaperBroker → ledger → `execution_outcome_audit`；**historical replay，不是真钱**；0 LLM；默认 fresh 会重置该 symbol 的 paper ledger/actual audits；**当前无 UI 按钮，仅 API/测试用**）。
 - Dashboard：Audits Basis 筛选（All/Research/Actual live）、Performance Source selector（Research/Actual live）；旧 paper replay 控制已从 `/live` 移除。
 - 历史 paper replay（historical paper replay；**不是真钱**；cap 100 / risk base=cap / risk 0.5% → $0.50）：BTC size_zero（< min qty）跳过；XAUT 1 closed TP +1.954；XAUT 重叠 selected 被 owner 阻塞，paper actual 1 笔 vs research counterfactual 2 笔。**2026-12-19：该旧 paper actual 已归档到 `research/step4/archive/paper_actual_xaut_20261216/`，canonical actual/ledger 归零，避免与 live actual 混淆。**
 - `execution_outcome_audit` artifact：`basis=executed_order`、`counterfactual=false`、`execution_ref`、actual fills/exit/fee。
 - 自评：**9/10**（paper-first execution + actual dashboard）；10/10 还差真实 Binance live adapter/threaded loop、真实 multi-release、legacy 退役、forward。
 - 说明/QA：`docs/notes/execution-actual-v1.md`、`docs/notes/evidence/dashboard-v2/actual-*`、`live-paper.png`。
 
-## Dashboard v2（Step4-only）
+## Dashboard
 
-- 新页面：`/overview`（bindings + latest selected/audit + KPIs）、`/live`（order mgmt 未接 placeholder）、`/decisions`（candidates/selected/suppressed + detail；默认 ENTER，可切换 all + 分页）、`/audits`（portfolio_outcome_audit；basis=counterfactual；Run audit）、`/performance`（outcome KPIs/equity/by release/side；symbol filter）、`/data`（canonical/Step3/bindings）、`/logs`（v2 event stream）、`/tools`（position size；从 Step4 selected 带入）。
-- 新 API：`/api/step4/{bindings,overview,decisions,decision/{symbol}/{key},audits,audits/run,performance,data,live}`。
-- 旧 `/run` → `/overview`；旧 Evolution UI 不在新 nav；旧 `/api/sessions|performance|patches|audits` 仍留供 legacy/tests；旧 dashboard JS/templates 保留未删（后续清理）。
-- 启动：`python3 -m src.dashboard.server -p 8080`（默认数据根 canonical `data/`）；当前 QA 实例运行于 `http://127.0.0.1:8123`。
-- QA：`docs/archive/legacy-2026-12/notes/dashboard-v2-qa-2026-12-19.md`（桌面/390px 移动端；Playwright；self-score 9/10；无 console error；no page overflow）。
+- 页面：`/overview`（bindings + latest selected/audit + KPIs）、`/live`（per-symbol Live；Arm/Disarm + Start/Stop）、`/decisions`（candidates/selected/suppressed + detail；默认 ENTER）、`/audits`（research counterfactual + Actual live）、`/performance`（Cumulative performance：net R / USDT，按 exit time；by release/side）、`/data`（canonical/bindings）、`/logs`（event stream）、`/tools`（position size）。
+- API 语义路径：`/api/{meta,bindings,overview,decisions,decisions/{symbol}/{key},audits,audits/run,audits/run-actual,performance,data,live,executions,paper/replay}`；**不再有 `/api/step4`**。
+- 启动：`python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload`；live 默认 `UNARMED`（无 env）；`Arm live trading` → per-symbol `Start Live`。
 
 ## 当前文档（先读）
 

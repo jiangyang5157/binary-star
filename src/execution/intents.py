@@ -1,8 +1,8 @@
 """Canonical execution intent — the stable input contract for order management.
 
 This module is deliberately independent of legacy strategy `Action`/`OrderPlan` and of
-Step4 artifacts. Decision sources map their artifacts into `OrderIntent`; the execution
-core only sees this contract. Keep `step4` naming out of this layer.
+Strategy-decision artifacts. Decision sources map their artifacts into `OrderIntent`; the execution
+core only sees this contract. Keep decision-specific naming out of this layer.
 """
 from __future__ import annotations
 

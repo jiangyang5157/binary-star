@@ -57,7 +57,7 @@
 
 ### 需要先解耦（现在删会坏新页面）
 1. **`base.html` 仍加载 `app.js`**；`app.js` 不只 helpers，还会启动旧 `/api/health` + `/api/gate` poll 和 `/api/stream` SSE；`tools.js` 还依赖 `BSv2.getJSON`/`util` 并请求 `/api/health` 取 symbols。  
-   → 不能直接删 `app.js` / `/api/health` / `/api/gate` / `/api/stream`；先抽出 `shell.js`（helpers/nav/mobile），`tools.js` 改读 `/api/step4/bindings`/`/api/step4/data` 的 symbols，去掉旧 SSE/poll，再删旧 core routes。
+   → 不能直接删 `app.js` / `/api/health` / `/api/gate` / `/api/stream`；先抽出 `shell.js`（helpers/nav/mobile），`tools.js` 改读 `/api/bindings`/`/api/data` 的 symbols，去掉旧 SSE/poll，再删旧 core routes。
 2. **`core.py` 混合新 `/api/logs` 与旧 routes** → 先把 logs 拆到独立 router，再删旧 `/health|gate|sessions|pulse-history|stream|audits|jobs`；`server.py` 同时 include 旧 `audits.py`/`loop_control.py`/`pipeline_api.py`。
 3. **`pipeline/strategy_decision/builder.py` 仍 `from src.pipeline.observation_read import validate_read_*`**（即使 read_mode none）→ 要先去掉 Step3 read 依赖/把 validator 移走，才能删 `observation_read.py` / `stages/observation_read.py` / `config/observation_read.yaml` / prompts。
 4. **`pipeline/symbol_config.py::executor_cfg()` 仍 import `execution/guardian_adapter.ExecutorCfg`**（旧）→ 新 `execution/executor.py` 不依赖它；去掉/替换这个函数后才能删 `guardian_adapter.py`；`load_symbol_config` 仍被新路径用。
@@ -83,7 +83,7 @@
 
 ## 执行结果（2026-12-19 第二轮；owner 同意后）
 
-- **Phase A done**：`app.js` → `shell.js`；新 base 不再打旧 `/api/health|gate|stream`；`tools.js` 用 `/api/step4/bindings`；新增 `/api/step4/meta`；`/api/logs` 独立 `api/logs.py`；删旧 `core.py/audits.py/loop_control.py/pipeline_api.py`、旧 templates（live/run/logs/decisions/decision/performance）、旧 JS（run/live/logs/decisions/decision/performance/app）、旧 dashboard tests。旧 `/api/health|gate|sessions|stream|pulse-history|performance/trades/loop` 不再注册。
+- **Phase A done**：`app.js` → `shell.js`；新 base 不再打旧 `/api/health|gate|stream`；`tools.js` 用 `/api/bindings`；新增 `/api/meta`；`/api/logs` 独立 `api/logs.py`；删旧 `core.py/audits.py/loop_control.py/pipeline_api.py`、旧 templates（live/run/logs/decisions/decision/performance）、旧 JS（run/live/logs/decisions/decision/performance/app）、旧 dashboard tests。旧 `/api/health|gate|sessions|stream|pulse-history|performance/trades/loop` 不再注册。
 - **Phase B done**：删旧 execution（live_runner/loop/gate/guardian_adapter/exit_policy/adapter）、旧 stages（feature/read/decision/patch/run/simulate/audit/observation_read/paper_replay）、旧 pipeline（distill/read/chart/arbitrate/evolution/observation_read/obs_chart/config_patch/override_patch/snapshot/eval_v2/data_qa）、旧 analyzer chart/visual、`src/infrastructure/ai*`、旧 strategies vp_*；删旧 configs（prompts/observation_read/visual/exit_policy_schema/vp_* profile v2）、旧 scripts/旧 tests；`builder.py` 去 Step3 read，`strategy_decision` 去 read stage；`symbol_config` 去 guardian import；`keys` 精简为当前 key 公式 + `audit_params.py` 保留 audit hash 兼容；`cost_model` 不再依赖旧 exit_policy。
 - **Docs**：旧 Step3/旧数据/reuse/QA/cleanup docs 移入 `docs/archive/legacy-2026-12/notes/`；`docs/order-management/` 移入 archive。
 - **Data**：canonical `data/` 未删；`data_15m/` 保留（416M，15m pilot；owner 决定是否删）；旧 `research/step4/archive/step3_reads_180d` 待/已清理；`venv` 本地保留。

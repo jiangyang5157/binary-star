@@ -36,7 +36,7 @@
   function prefillFromDecision() {
     var symNow = sym();
     var q = "?action=enter&limit=1" + (symNow ? "&symbol=" + encodeURIComponent(symNow) : "");
-    getJSON("/api/step4/decisions" + q).then(function (d) {
+    getJSON("/api/decisions" + q).then(function (d) {
       var row = (d.rows || [])[0];
       if (!row || !row.selected) { note("没有 selected decision（ENTER）；先生成策略决策或换 symbol"); return; }
       var sel = row.selected; var o = sel.order_intent || {};
@@ -97,7 +97,7 @@
   if (prefillBtn) prefillBtn.onclick = prefillFromDecision;
 
   // Symbol 选项来自新 dashboard bindings（不再读 /api/health）
-  getJSON("/api/step4/bindings").then(function (b) {
+  getJSON("/api/bindings").then(function (b) {
     var sel = document.getElementById("q-symbol");
     if (!sel) return;
     (b.symbols || []).forEach(function (symName) {

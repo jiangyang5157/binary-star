@@ -1,6 +1,6 @@
 """Live loop A (user-operated; one loop per symbol, multiple symbols per server).
 
-Each decision interval: history/update → observation → Step4 decision → selected →
+Each decision interval: history/update → observation → strategy decision → selected →
 ExecutionRunner. Real Binance Spot Margin (Cross) via BinanceMarginBroker; realtime
 account equity is the risk base (no cap) or the optional cap; risk_pct default comes
 from decision/override; no daily-loss halt; open position is never replaced/reversed;
@@ -114,8 +114,8 @@ def latest_closed_grid_ts(now_ms: int, cfg: dict) -> int:
     return int((last_open // grid_ms) * grid_ms)
 
 
-def run_step4_cycle(symbol: str, cfg: dict, ts: int, run_id: Optional[str] = None) -> dict:
-    """Default live decision chain: ensure history → observation → Step4 decision (0 LLM)."""
+def run_decision_cycle(symbol: str, cfg: dict, ts: int, run_id: Optional[str] = None) -> dict:
+    """Default live decision chain: ensure history → observation → strategy decision (0 LLM)."""
     from src.stages import observation as obs_stage
     from src.stages import strategy_decision as dec_stage
     from src.stages.observation import load_observation_config
@@ -149,7 +149,7 @@ class LiveLoop:
         self._raw_source = decision_source or decision_source_for(self.symbol, self.cfg, cache_ttl=0.0, items_ttl=0.0)
         self.min_decision_ts = int(min_decision_ts if min_decision_ts is not None else time.time() * 1000)
         self.source = MinTsDecisionSource(self._raw_source, self.min_decision_ts)
-        self.cycle_fn = cycle_fn or run_step4_cycle
+        self.cycle_fn = cycle_fn or run_decision_cycle
         cost = cost_model(self.symbol)
         self.policy = FixedSlTpPolicy(sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0))
         self.ledger = ExecutionLedger(self.symbol, root=data_root_for(self.cfg))

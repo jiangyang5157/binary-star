@@ -6,13 +6,13 @@ from pathlib import Path
 import pytest
 
 NODE = shutil.which("node")
-V2_JS = sorted((Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static").glob("*.js"))
+DASHBOARD_JS = sorted((Path(__file__).resolve().parents[2] / "src" / "dashboard" / "static").glob("*.js"))
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="node not installed")
 
 
-@pytest.mark.parametrize("path", V2_JS, ids=[p.name for p in V2_JS])
-def test_v2_javascript_parses(path):
+@pytest.mark.parametrize("path", DASHBOARD_JS, ids=[p.name for p in DASHBOARD_JS])
+def test_dashboard_javascript_parses(path):
     proc = subprocess.run(
         [NODE, "--check", str(path)],
         capture_output=True,

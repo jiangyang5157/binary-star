@@ -2,7 +2,7 @@
 
 ## 状态（2026-12-19）
 
-- **P0 代码已落盘**：`BinanceMarginBroker` + `LiveLoop` (A) + `/live` real UX + `/api/step4/live/{start,stop}` + live logs + actual audit 触发。
+- **P0 代码已落盘**：`BinanceMarginBroker` + `LiveLoop` (A) + `/live` real UX + `/api/live/{start,stop}` + live logs + actual audit 触发。
 - **真实账户 canary 尚未跑**（本环境未用真实 key 发单；unit/fake 测试通过）。**无 `ENABLE_REAL_LIVE` 环境变量**：server 启动默认 `UNARMED`；必须先在 `/live` 点 **Arm live trading**，再 per-symbol Start。
 - **live 默认 30m**（profile `15m_1h`，`decision_micro_bars=2`）；15m grid 仍 disabled（pilot one-position gate 不支持）。
 - **Cap optional**：`/live` 有 Cap USDT (optional)：**留空 = no cap / risk base = realtime Binance cross-margin equity；填 100 = risk base 100 + notional cap 100**；`risk_usdt = risk_base × risk_pct`；默认 0.5%，可 override 0.1%，后续可 1%。
@@ -17,8 +17,8 @@
 | `src/execution/binance_broker.py` | `BinanceMarginBroker`：包 `BinanceMarginClient`；place market/OCO/cancel/close/position/avg-entry；poll 真实 fill/exit；`account_equity_usdt()` |
 | `src/execution/live_loop.py` | `LiveLoop`：每 tick 刷新 equity → poll fills/exits → 到 decision grid 收盘跑 Step1→2→3(none)→Step4 → `ExecutionRunner`；`MinTsDecisionSource` 过滤 start 前旧 artifact；actual audit |
 | `src/execution/execution_runner.py` | 原有 open/pending/ledger/risk/sizing 核心（live 复用）；新增 fill order-id mismatch guard + OCO 失败 emergency close |
-| `src/dashboard/api/step4.py` | `GET /api/step4/live`（available/armed/sessions/account）；`POST /api/step4/live/{arm,disarm,start,stop}`；preflight 可选（armed + no cap 时读 realtime equity） |
-| `src/dashboard/templates/live_v2.html` + `v2.js` | `/live` 只保留 Live 控件；Start/Stop 需确认；preflight 可选；live sessions/owner/position/pending/actual |
+| `src/dashboard/api/dashboard.py` | `GET /api/live`（available/armed/sessions/account）；`POST /api/live/{arm,disarm,start,stop}`；preflight 可选（armed + no cap 时读 realtime equity） |
+| `src/dashboard/templates/live.html` + `dashboard.js` | `/live` 只保留 Live 控件；Start/Stop 需确认；preflight 可选；live sessions/owner/position/pending/actual |
 
 ## 2. 真实账户下的执行流
 
@@ -55,15 +55,15 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 
 - **不再有 `ENABLE_REAL_LIVE`**。server 启动默认 `UNARMED`；`Arm live trading` 仅在内存（本次 server 进程）生效，重启自动 `UNARMED`；`Disarm` 停所有 loop（不自动平仓）。
 - 无 Binance credentials → `available=false` / `LIVE NOT CONFIGURED`；Arm/Start 拒绝。
-- `POST /api/step4/live/{arm,disarm}` 需 `confirm=ARM` / `confirm=DISARM`；Start 服务端校验 `armed`。
-- `cap_usdt`（可选）：`/api/step4/live/start?symbol=...&cap_usdt=100&risk_pct=0.5`；UI `Cap USDT (optional)`；留空 = no cap / realtime equity。
+- `POST /api/live/{arm,disarm}` 需 `confirm=ARM` / `confirm=DISARM`；Start 服务端校验 `armed`。
+- `cap_usdt`（可选）：`/api/live/start?symbol=...&cap_usdt=100&risk_pct=0.5`；UI `Cap USDT (optional)`；留空 = no cap / realtime equity。
 - fake client 仅单测（`tests/unit/test_live_broker.py`），不是 gate；真实 canary 直接走真实账户小仓。
 - **Realtime equity** 字段只读，**无 fetch 图标**；点 **Start Live** 时由 live tick 首次读取 Binance cross equity 并填入（`LiveLoop.start` 同步初始 tick，返回时已有 equity）。cap 设置时仍会读取 equity 仅用于显示，risk base = cap；cap 留空时 risk base = equity。运行中按周期刷新。
 - **Sizing preview** 现在是自动显示的只读预览（原 Preflight 按钮已移除）；cap 设置时无需 equity 即可显示；cap 留空且尚未 Start/无 equity 时提示 Start 后显示；不发起新的 equity 请求、不改仓、不下单、不是 gate。
 
 ## 4. 已知限制 / 尚未验证（必须知道）
 
-- **尚未真实账户测试**：`run_step4_cycle` 的 `ensure_history` 真实网络路径、真实 `margin_my_trades`/OCO 状态、实际 fill 延迟与滑点需 canary 验证；fake tests 只覆盖 adapter/loop 逻辑。
+- **尚未真实账户测试**：`run_decision_cycle` 的 `ensure_history` 真实网络路径、真实 `margin_my_trades`/OCO 状态、实际 fill 延迟与滑点需 canary 验证；fake tests 只覆盖 adapter/loop 逻辑。
 - **fee**：`commission` 假设为 quote 资产（USDT）；若 Binance 以 BNB 抵扣，需要再换算；`get_my_trades` 返回的 commission 最终以实际账户为准。
 - **margin borrow interest**：Spot Margin Cross 借币利息未进入 Step4 research/outcome R；live actual audit 也尚未包含 interest（后续 P1 补/监控）。实际 PnL 可能低于 counterfactual。
 - **exit reason**：由成交均价 vs SL/TP 推断；OCO stop-limit 滑点/手动平仓可能归为 `manual` 或 `sl`（需用真实 fill 校正）。
@@ -83,7 +83,7 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   - busy 跳过/owner 冲突、pending 替换、OCO 失败、reconcile 异常；
   - 数据/日志是否可逐笔 `run_id/execution_ref/flow_id` 追溯。
 - 为什么 30–50：统计上小样本（<~20）波动大；30–50 才能初步判断执行偏差/策略衰减；不是“必须 50 才允许 live”——**开始 live 用小风险（0.5%）即可，forward validation 是逐步累积，之后才考虑风险加到 1% / 其他 release**。
-- 怎么算：`/api/step4/performance?basis=actual` / `/audits?basis=actual`；日志按 actual ref 查；达标后再评估。
+- 怎么算：`/api/performance?basis=actual` / `/audits?basis=actual`；日志按 actual ref 查；达标后再评估。
 - 当前：0 笔 real actual closed；尚未开始 forward validation。
 
 ## 6. P1 剩余（待 live canary 后）
