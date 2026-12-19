@@ -9,6 +9,10 @@ from __future__ import annotations
 import time
 from typing import Any, List, Optional
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 from src.execution.brokers import BrokerEvent, Position
 
 
@@ -21,6 +25,7 @@ class BinanceMarginBroker:
         self._tracked: Optional[dict] = None
         self._events: List[BrokerEvent] = []
         self._last_price = 0.0
+        self._cancel_remainder = False
 
     # ── helpers ──────────────────────────────────────────────────
     def _fetch_net_qty(self) -> float:
@@ -73,9 +78,24 @@ class BinanceMarginBroker:
             self._last_price = float(bar.get("close") or bar.get("open") or self._last_price)
         self._poll()
 
+    def _try_cancel_remainder(self) -> bool:
+        """After a partial limit fill, cancel the unfilled remainder (one-owner safety)."""
+        if not self._cancel_remainder:
+            return True
+        try:
+            ok = bool(self.client.cancel_all_symbol_orders(self.symbol))
+        except Exception:  # noqa: BLE001
+            ok = False
+        if ok:
+            self._cancel_remainder = False
+        return ok
+
     def _poll(self) -> None:
+        if self._cancel_remainder:
+            if not self._try_cancel_remainder():
+                raise RuntimeError("partial limit fill: cancel remaining order failed; retry next tick")
         net = self._fetch_net_qty()
-        # fill detection: market order accepted, position now exists
+        # fill detection: accepted entry (market or limit touch) now has a position
         if self._pending is not None and net > 0:
             p = self._pending
             entry = self._avg(net)
@@ -91,6 +111,13 @@ class BinanceMarginBroker:
             self._pending = None
             self._events.append(BrokerEvent("fill", self.symbol, int(self._tracked["fill_ts"]),
                                             float(entry), float(net), order_id=str(p.get("order_id") or "")))
+            if p.get("order_type") == "limit" and float(net) + 1e-9 < float(p.get("qty") or 0.0):
+                # Never leave the unfilled remainder resting: it could add to the position.
+                self._cancel_remainder = True
+                if not self._try_cancel_remainder():
+                    logger.warning("partial limit fill: cancel remainder failed | symbol=%s qty_filled=%s ordered=%s",
+                                   self.symbol, net, p.get("qty"))
+                    raise RuntimeError("partial limit fill: cancel remaining order failed; retry next tick")
         # orphan/live-restart position: track it (no fill event; runner reconcile owns it)
         if self._tracked is None and self._pending is None and net > 0:
             pos = self._position_obj()
@@ -177,7 +204,37 @@ class BinanceMarginBroker:
             return None
         bside = "LONG" if side.upper() == "BUY" else "SHORT"
         self._pending = {"side": bside, "qty": float(qty), "sl": stop_loss, "tp": take_profit,
-                         "order_id": str(oid), "ts": int(time.time() * 1000), "entry_ref": 0.0}
+                         "order_id": str(oid), "ts": int(time.time() * 1000), "entry_ref": 0.0,
+                         "order_type": "market"}
+        return str(oid)
+
+    def place_limit_order(self, symbol: str, side: str, qty: float, price: float, *,
+                          stop_loss: Optional[float] = None,
+                          take_profit: Optional[float] = None,
+                          expires_ts: Optional[int] = None) -> Optional[str]:
+        """Place a GTC limit entry; fills are detected by `_poll` (position appears)."""
+        if symbol.upper() != self.symbol or qty <= 0 or price <= 0:
+            return None
+        if self._pending is not None or self._cancel_remainder:
+            return None
+        try:
+            already_open = self._fetch_net_qty() > 0
+        except Exception:  # noqa: BLE001 - unknown broker state: never place a new order
+            return None
+        if already_open:
+            return None
+        try:
+            oid = self.client.place_limit_order(symbol, side, float(qty), float(price))
+        except Exception:  # noqa: BLE001
+            return None
+        if oid is None:
+            return None
+        bside = "LONG" if side.upper() == "BUY" else "SHORT"
+        self._pending = {"side": bside, "qty": float(qty), "sl": stop_loss, "tp": take_profit,
+                         "order_id": str(oid), "ts": int(time.time() * 1000),
+                         "entry_ref": float(price), "order_type": "limit",
+                         "limit_price": float(price),
+                         "expires_ts": int(expires_ts) if expires_ts is not None else None}
         return str(oid)
 
     def place_oco_order(self, symbol: str, side: str, qty: float, price: float,
@@ -202,6 +259,7 @@ class BinanceMarginBroker:
             return False
         if ok:
             self._pending = None
+            self._cancel_remainder = False
         return ok
 
     def execute_market_close(self, symbol: str) -> bool:

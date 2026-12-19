@@ -1,7 +1,7 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
 > **Status (2026-12-20)**：**canonical 切换为 15m unified**（`data_15m/` + `15m_1h_m15`，decision grid 15m）；旧 30m `data/` 已删除（raw 15m/1h history 移到 `data_15m/`，旧日志归档）。**0-LLM execution core、Binance Spot Margin live（per-symbol live）、dashboard** 已接入；live 与 research 使用同一个 15m grid/profile。
-> 真实账户 canary / forward validation **尚未开始**；当前 **214 tests**（以 `pytest --collect-only` 为准）。下一步见 [`TODO.md`](TODO.md)；live 设计与限制见 [`docs/notes/live-a-design.md`](docs/notes/live-a-design.md)、[`docs/notes/multi-symbol-live.md`](docs/notes/multi-symbol-live.md)。
+> 真实账户 canary / forward validation **尚未开始**；当前 **224 tests**（以 `pytest --collect-only` 为准）。下一步见 [`TODO.md`](TODO.md)；live 设计与限制见 [`docs/notes/live-a-design.md`](docs/notes/live-a-design.md)、[`docs/notes/multi-symbol-live.md`](docs/notes/multi-symbol-live.md)。
 
 ## 当前是什么
 
@@ -79,7 +79,8 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 
 ## Execution core v1
 
-- **open/pending 语义**：open 持仓 = owner，不新开/不反转，只 SL/TP/OCO；pending 未成交 → 新 ENTER cancel 旧 pending + 新 execution_ref 下单；HOLD 保留 pending；旧 pending `cancelled` 不进 actual audit。**没有 daily-loss halt**（旧 order management 无此概念；默认撤回/不做）。
+- **open/pending 语义**：open 持仓 = owner，不新开/不反转，只 SL/TP/OCO。**market pending**：新 ENTER cancel 旧 pending + 新 execution_ref；**limit pending**：默认不自动替换，新 ENTER → `pending_limit_hold`，直到 fill / `pending_timeout_min` 撤单；HOLD 保留 pending；旧 pending `cancelled` 不进 actual audit。没有 daily-loss halt。
+- **market + limit 入场（2026-12-20）**：`OrderIntent.order_type ∈ {market, limit}`，由策略按每次 intent 决定；release 顶层声明 `order_types` + `default_order_type`（当前 releases 均 `[market]`；B0/旧策略不变；`vp_regime` 仅历史参考、不绑定）。`market` 用 `entry_ref` 作信号参考、实际按市场成交；`limit` 用 `limit_price`（缺省 fallback entry_ref）+ `pending_timeout_min`，触价才 fill、未触价 timeout 取消、部分成交立即撤剩余；`execution` 只按 intent 路由，不按距离自动选 type。`pending_order` snapshot 增加 `order_type/limit_price/pending_timeout_min/expires_ts`（dashboard pending lane 显示 LIMIT / expires）。
 - 新 order management 核心（domain naming，不新增 `step4_*`）：`intents.py` / `decision_sources.py` / `brokers.py` / `exit_policies.py` / `paper_broker.py` / `ledger.py` / `reconciler.py` / `execution_runner.py`；live 用 `binance_broker.py` / `live_loop.py`；下单原语复用 `executor.py`（当前 live 仍依赖，**不是 legacy**）。
 - `FixedSlTpPolicy` 为 v1 退出策略；不启用旧 BE/trail/partial（旧 exit policy 已删）。
 - actual audit：`execution_outcome_audit`（`basis=executed_order`、`counterfactual=false`、`execution_ref`、actual fills/fees）；与 selected `portfolio_outcome_audit` 分开。
@@ -109,11 +110,11 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 - `config/` — 主 binding、releases、执行/观察配置、timeframe profiles
 - `src/` — 当前 0-LLM 链路（Step1–4 + execution + live + dashboard）；旧 code 已清
 - `research/step4/` — 研究证据：`configs/`、`reports/`、`base/`、`grid15m/`、`archive/paper_actual_xaut_20261216/`；索引 [`research/step4/README.md`](research/step4/README.md)（`step4_` 是 workflow 阶段名，**不删**）
-- `data_15m/` — **canonical 15m root**（gitignored；当前 ~448M，30d pilot artifacts；正在扩 360d；`history/` 是实际 15m/1h raw JSONL；旧 30m data 已删除）
+- `data_15m/` — **canonical 15m root**（gitignored；BTC 360d 34,564 obs / XAUT 24,332 obs；`history/` 实际 15m/1h raw JSONL；旧 30m data 已删除）
 - `research/step4/archive/logs-30m-20261220/` — 旧 30m live/pilot 日志归档
 - `docs/notes/` — 当前设计/冻结/研究文档；历史/已废弃文档在 `docs/archive/legacy-2026-12/`
 - `scripts/` — 当前 Step4 研究/审计 + 运维脚本；`step4_*` 为研究脚本
-- `tests/` — 214 tests
+- `tests/` — 224 tests
 
 ## 文档入口
 

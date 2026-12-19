@@ -62,6 +62,27 @@ class ExecutionRunner:
     # ── reconciliation ───────────────────────────────────────────
     def reconcile(self) -> ReconcileResult:
         res = reconcile(self.symbol, self.ledger, self.broker)
+        # Restart safety for unfilled entries (especially resting limit orders):
+        # broker flat + ledger submitted/un-filled would otherwise block forever while
+        # an exchange-side order may still be live. Cancel open orders, mark the owner
+        # cancelled, then re-reconcile. Never auto-resume an old entry.
+        if res.status == "pending":
+            st = self.ledger.open_state() or {}
+            if st.get("submitted") and not st.get("filled"):
+                ref = st.get("execution_ref")
+                try:
+                    ok = bool(self.broker.cancel_all_symbol_orders(self.symbol))
+                except Exception:  # noqa: BLE001
+                    ok = False
+                if ok:
+                    self.ledger.record_cancelled(ref, ts=int(time.time() * 1000),
+                                                 reason="restart_pending_cleanup")
+                    self._log("order_cancelled", level="warn", execution_ref=ref,
+                              reason="restart_pending_cleanup")
+                    res = reconcile(self.symbol, self.ledger, self.broker)
+                else:
+                    self._log("order_cancel_failed", level="warn", execution_ref=ref,
+                              reason="restart_pending_cleanup")
         self.reconcile_result = res
         self._blocked_reason = "" if res.can_trade else res.status
         if res.execution_ref and res.status == "open":
@@ -109,6 +130,7 @@ class ExecutionRunner:
         self.broker.on_bar(bar)
         events = self.broker.drain_events()
         self._process_events(events)
+        self._expire_pending(self._bar_ts(bar))
         # Retry protection if a fill could not be protected immediately (e.g. position/API lag).
         if self._open and self._open.get("needs_protect"):
             self._protect_open(self._open["execution_ref"], self._open.get("intent"), 0)
@@ -121,6 +143,18 @@ class ExecutionRunner:
             self.on_bar(bar)
             n += 1
         return n
+
+    def _expire_pending(self, bar_ts: Optional[int]) -> None:
+        p = self._pending
+        if p is None or p.get("expires_ts") is None or bar_ts is None:
+            return
+        if int(bar_ts) > int(p["expires_ts"]):
+            ok = self._cancel_pending("pending_timeout", int(bar_ts))
+            if ok:
+                self._log("pending_timeout", level="warn",
+                          execution_ref=p.get("execution_ref"), order_type=p.get("order_type"),
+                          decision_ts=(p.get("view").ts if p.get("view") else None),
+                          expires_ts=p.get("expires_ts"))
 
     def _has_open_position(self) -> bool:
         return self._open is not None or self.broker.get_position(self.symbol) is not None
@@ -138,6 +172,33 @@ class ExecutionRunner:
         if not ok:
             self._log("order_cancel_failed", level="warn", execution_ref=p["execution_ref"],
                       reason=reason, error="broker.cancel_all_symbol_orders returned false")
+            return False
+        # Cancel/fill race: cancel may have succeeded after the exchange already filled.
+        # Never record cancelled when a position exists; adopt it and protect it.
+        try:
+            pos = self.broker.get_position(self.symbol)
+        except Exception as exc:  # noqa: BLE001 - unknown broker state; keep pending for next poll
+            self._log("order_cancel_position_check_failed", level="warn",
+                      execution_ref=p["execution_ref"], reason=reason, error=str(exc)[:300])
+            return False
+        if pos is not None:
+            ref = p["execution_ref"]; intent = p.get("intent")
+            self.ledger.record_filled(ref, ts=int(ts or time.time() * 1000),
+                                      price=float(pos.entry_price), qty=float(pos.qty),
+                                      order_id=p.get("order_id"))
+            self._open = {"execution_ref": ref, "intent": intent, "needs_protect": True}
+            self._pending = None
+            self._log("order_cancel_race_position", level="warn", execution_ref=ref,
+                      reason=reason, price=float(pos.entry_price), qty=float(pos.qty))
+            tracker = getattr(self.broker, "track_existing", None)
+            if tracker is not None:
+                try:
+                    tracker(pos, int(ts or time.time() * 1000),
+                            sl=getattr(intent, "stop_loss", None),
+                            tp=getattr(intent, "take_profit", None))
+                except Exception:  # noqa: BLE001
+                    pass
+            self._protect_open(ref, intent, ts or int(time.time() * 1000))
             return False
         self.ledger.record_cancelled(p["execution_ref"], ts=int(ts or 0), reason=reason)
         self._log("order_cancelled", level="warn", execution_ref=p["execution_ref"],
@@ -227,6 +288,16 @@ class ExecutionRunner:
                 self._log("decision_skipped", reason="pending_hold", decision_ref=view.decision_ref,
                           decision_ts=view.ts, pending=(self._pending or {}).get("execution_ref"))
                 return
+            if self._pending.get("order_type") == "limit":
+                # Resting limit is intentional: do not cancel/replace on a newer ENTER.
+                # (Avoids churn and a larger cancel/fill race window; timeout/stop still cancels.)
+                self._watermark_ts = view.ts
+                self._last_skip_ref = view.decision_ref
+                self._log("decision_skipped", reason="pending_limit_hold",
+                          decision_ref=view.decision_ref, decision_ts=view.ts,
+                          pending=(self._pending or {}).get("execution_ref"),
+                          order_type="limit")
+                return
             old = self._pending
             if not self._cancel_pending("superseded_by_newer_enter", bar_ts):
                 return  # keep old pending; not safe to place another until cancel succeeds
@@ -264,20 +335,36 @@ class ExecutionRunner:
                       execution_ref=execution_ref)
             return
         self.ledger.record_submitted(execution_ref, view, intent, sp.qty, mode=self.mode)
-        order_id = self.broker.place_market_order(
-            self.symbol, "BUY" if intent.side == "LONG" else "SELL", sp.qty,
-            stop_loss=intent.stop_loss, take_profit=intent.take_profit)
+        bside = "BUY" if intent.side == "LONG" else "SELL"
+        expires_ts = None
+        limit_price = None
+        if intent.order_type == "limit":
+            limit_price = float(intent.limit_price if intent.limit_price is not None else intent.entry_ref)
+            expires_ts = int(view.ts) + int(intent.pending_timeout_min) * 60_000
+            order_id = self.broker.place_limit_order(
+                self.symbol, bside, sp.qty, limit_price,
+                stop_loss=intent.stop_loss, take_profit=intent.take_profit,
+                expires_ts=expires_ts)
+        else:
+            order_id = self.broker.place_market_order(
+                self.symbol, bside, sp.qty,
+                stop_loss=intent.stop_loss, take_profit=intent.take_profit)
         if order_id is None:
             self.last_error = "broker_rejected"
             self._log("order_skipped", level="warn", reason="broker_rejected", execution_ref=execution_ref,
-                      decision_ref=view.decision_ref, qty=sp.qty)
+                      decision_ref=view.decision_ref, qty=sp.qty, order_type=intent.order_type)
             return
         self._pending = {"execution_ref": execution_ref, "intent": intent, "qty": sp.qty,
-                         "order_id": order_id, "view": view}
+                         "order_id": order_id, "view": view,
+                         "order_type": intent.order_type, "limit_price": limit_price,
+                         "pending_timeout_min": int(intent.pending_timeout_min or 0),
+                         "expires_ts": expires_ts}
         self._log("order_submitted", execution_ref=execution_ref, decision_ref=view.decision_ref,
                   decision_ts=view.ts, release=intent.release, priority=intent.priority,
                   strategy=intent.strategy, side=intent.side, order_type=intent.order_type,
-                  qty=sp.qty, entry_ref=intent.entry_ref, stop_loss=intent.stop_loss,
+                  qty=sp.qty, entry_ref=intent.entry_ref, limit_price=limit_price,
+                  pending_timeout_min=int(intent.pending_timeout_min or 0), expires_ts=expires_ts,
+                  stop_loss=intent.stop_loss,
                   take_profit=intent.take_profit, risk_base_usdt=sp.risk_base_usdt,
                   risk_base_source=sp.risk_base_source, risk_pct=sp.risk_pct_effective,
                   risk_usdt=round(sp.risk_usdt, 8), notional_usdt=round(sp.notional_usdt, 4),

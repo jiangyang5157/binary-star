@@ -395,7 +395,8 @@
       var side = String((state === "open" ? p.side : pend.side) || "").toUpperCase();
       var longSide = side === "LONG";
       var qty = Number(state === "open" ? p.qty : pend.qty || 0);
-      var entry = Number(state === "open" ? p.entry : pend.entry_ref);
+      var otype = state === "pending" ? String(pend.order_type || "market").toLowerCase() : "market";
+      var entry = Number(state === "open" ? p.entry : (pend.limit_price != null ? pend.limit_price : pend.entry_ref));
       var sl = Number((state === "open" ? p.stop_loss : pend.stop_loss) || 0);
       var tp = Number((state === "open" ? p.take_profit : pend.take_profit) || 0);
       var mark = Number((state === "open" ? (p.mark_price || s.mark_price) : s.mark_price) || 0);
@@ -428,13 +429,15 @@
         else protHtml = '<span class="badge warn">OCO PENDING</span>';
         if (!(sl > 0 && tp > 0)) protHtml = '<span class="badge bear">NO SL/TP</span>';
       } else {
-        protHtml = '<span class="badge warn">AWAITING FILL</span>';
+        protHtml = '<span class="badge warn">' + (otype === "limit" ? "AWAITING LIMIT" : "AWAITING FILL") + '</span>';
       }
-      var stateBadge = state === "pending" ? badge("PENDING", "warn") : badge("OPEN", "bull");
+      var stateBadge = state === "pending" ? badge(otype === "limit" ? "PENDING LIMIT" : "PENDING", "warn") : badge("OPEN", "bull");
       var markTxt = hasMark ? "mark " + fmt(mark, 2) : "mark unavailable — levels only";
-      var head = '<div class="live-lane-head">' + stateBadge + '<span class="mono">' + esc(side + " " + fmt(qty, 4) + " · " + (state === "pending" ? "planned " : "") + fmt(entry, 2)) + '</span>' +
-        protHtml + (hasMark ? '<span class="mono small">' + esc(markTxt) + (s.mark_ts ? " (" + esc(new Date(s.mark_ts).toLocaleTimeString()) + ")" : "") + '</span>' : '<span class="small muted">' + esc(markTxt) + '</span>') + rHtml + '</div>';
-      var aria = state.toUpperCase() + " " + side + " " + fmt(qty, 4) + " · entry " + fmt(entry, 2) + " · " + markTxt +
+      var planTxt = state === "pending" ? (otype === "limit" ? "limit " : "planned ") : "";
+      var expTxt = (state === "pending" && pend.expires_ts) ? '<span class="small muted">expires ' + esc(new Date(pend.expires_ts).toLocaleTimeString()) + '</span>' : '';
+      var head = '<div class="live-lane-head">' + stateBadge + '<span class="mono">' + esc(side + " " + fmt(qty, 4) + " · " + planTxt + fmt(entry, 2)) + '</span>' +
+        protHtml + expTxt + (hasMark ? '<span class="mono small">' + esc(markTxt) + (s.mark_ts ? " (" + esc(new Date(s.mark_ts).toLocaleTimeString()) + ")" : "") + '</span>' : '<span class="small muted">' + esc(markTxt) + '</span>') + rHtml + '</div>';
+      var aria = state.toUpperCase() + (state === "pending" ? " " + otype.toUpperCase() : "") + " " + side + " " + fmt(qty, 4) + " · " + (state === "pending" ? "limit/planned " : "entry ") + fmt(entry, 2) + " · " + markTxt +
         (g.hasRange ? " · SL " + fmt(sl, 2) + " · TP " + fmt(tp, 2) : "") + (protHtml ? " · " + protHtml.replace(/<[^>]+>/g, "") : "");
       return '<div class="live-lane ' + state + '" role="group" aria-label="' + esc(aria) + '" title="' + esc(aria) + '">' + head +
         '<div class="lane-row">' +

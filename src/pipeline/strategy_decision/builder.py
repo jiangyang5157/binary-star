@@ -58,6 +58,16 @@ def decide(observation: dict, dec_cfg: dict, cost: dict, pending_timeout_min: in
     else:
         raise ValueError(f"unknown strategy: {sid}")
     branch = eff["branch"]; decision = eff["decision"]; risk = eff["risk"]
+    if str(decision.get("action") or "") == "enter":
+        oi = decision.get("order_intent")
+        if isinstance(oi, dict):
+            otype = str(oi.get("order_type") or dec_cfg.get("default_order_type") or "market").lower()
+            allowed = [str(x).lower() for x in (dec_cfg.get("order_types") or ["market", "limit"])]
+            if otype not in allowed:
+                raise ValueError(f"order_type={otype!r} not allowed by release order_types={allowed}")
+            oi["order_type"] = otype
+            if otype == "limit" and oi.get("limit_price") is None:
+                oi["limit_price"] = oi.get("entry")
     risk.setdefault("checks", {})
     risk["checks"]["read_gate"] = None
     read_used = False; read_key = ""

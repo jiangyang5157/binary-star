@@ -114,6 +114,15 @@ class FakeLiveBroker:
         self.pending = {"side": side, "qty": qty, "sl": stop_loss, "tp": take_profit, "order_id": oid}
         return oid
 
+    def place_limit_order(self, symbol, side, qty, price, *, stop_loss=None, take_profit=None, expires_ts=None):
+        if self.pending or self.position:
+            return None
+        self._seq += 1; oid = f"l-{self._seq}"
+        self.pending = {"side": side, "qty": qty, "sl": stop_loss, "tp": take_profit,
+                        "order_id": oid, "order_type": "limit", "limit_price": price,
+                        "expires_ts": expires_ts}
+        return oid
+
     def fill(self, ts, price=100.0):
         p, self.pending = self.pending, None
         self.position = Position("XAUTUSDT", "LONG" if p["side"] == "BUY" else "SHORT", p["qty"], price, p["sl"], p["tp"])
@@ -424,3 +433,30 @@ def test_live_loop_equity_refresh_only_start_and_cycle(tmp_path, monkeypatch):
     loop.tick(ts + 45 * 60 * 1000)  # next 30m cycle: refresh once
     assert broker.eq_calls == 2 and loop.status()["equity_usdt"] == 1111.0
     assert loop.status()["equity_ts"] == ts + 45 * 60 * 1000
+
+
+def test_live_loop_pending_limit_snapshot_and_timeout(tmp_path, monkeypatch):
+    from src.execution.intents import OrderIntent
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    broker = FakeLiveBroker(); source = SeqSource(); now = 1797390000000
+    ts = latest_closed_grid_ts(now, cfg)
+    def make(ts_):
+        intent = OrderIntent("XAUTUSDT", "LONG", "limit", 99.0, 90.0, 110.0, 0.5, "lp1",
+                             "rls", "strat", 10, "strategy_decision", limit_price=99.0,
+                             pending_timeout_min=120)
+        return DecisionView("XAUTUSDT", ts_, "enter", "lp1", "strategy_decision", "rls", "strat", 10, intent)
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=broker, decision_source=source,
+                    cycle_fn=lambda symbol, cfg_, ts_: setattr(source, "current", make(ts_)),
+                    min_decision_ts=0, tick_seconds=1.0)
+    loop.tick(now)
+    po = loop.status()["pending_order"]
+    assert po["order_type"] == "limit" and po["limit_price"] == 99.0
+    assert po["pending_timeout_min"] == 120 and po["expires_ts"] == ts + 120 * 60_000
+    assert loop.status()["pending"] is not None
+    # drive the runner past expiry without waiting for a full cycle
+    loop.runner.on_bar({"open_time": ts + 120 * 60_000 + 1, "open": 0.0, "high": 0.0, "low": 0.0, "close": 0.0})
+    loop._capture_snapshot()
+    st = loop.status()
+    assert st["pending"] is None
+    assert any(e["type"] == "cancelled" and e["reason"] == "pending_timeout" for e in loop.ledger.events())

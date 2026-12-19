@@ -1,6 +1,6 @@
-# TODO — BinaryStar（2026-12-19）
+# TODO — BinaryStar（2026-12-20）
 
-> 当前阶段：**0-LLM 链路已落地** — Step1–4 research/decision plane + execution core + Binance Spot Margin live（Live A / multi-symbol）+ 只读 dashboard。**真实 canary / forward validation 尚未开始**；213 tests（以 `pytest --collect-only` 为准）。
+> 当前阶段：**0-LLM 链路已落地** — Step1–4 research/decision plane + execution core + Binance Spot Margin live（Live A / multi-symbol）+ 只读 dashboard。**真实 canary / forward validation 尚未开始**；224 tests（以 `pytest --collect-only` 为准）。
 > 当前设计：[`docs/notes/live-a-design.md`](docs/notes/live-a-design.md) · [`multi-symbol-live.md`](docs/notes/multi-symbol-live.md) · [`order-management-architecture.md`](docs/notes/order-management-architecture.md) · [`logging-design.md`](docs/notes/logging-design.md) · [`performance-metrics.md`](docs/notes/performance-metrics.md)。
 > 历史记录（已归档状态，不要再当当前行为）：[`step1-4-review-2026-12-19.md`](docs/notes/step1-4-review-2026-12-19.md)、[`execution-actual-v1.md`](docs/notes/execution-actual-v1.md)、[`dashboard-10-roadmap.md`](docs/notes/dashboard-10-roadmap.md)、[`legacy-cleanup-audit-2026-12-19.md`](docs/notes/legacy-cleanup-audit-2026-12-19.md)。
 
@@ -8,10 +8,12 @@
 
 - [ ] **Live P1 / forward validation**：启动后累积 ≥30–50 actual closed（不是启动前 gate）；真实账户 canary 先小仓；当前 0 笔 real actual closed。
 - [ ] **Margin borrow interest + BNB fee 记账**：Spot Margin Cross 借币利息、BNB 抵扣手续费尚未进入 actual audit / R；actual PnL 可能低于 counterfactual。先补采集/记账与展示，再评估是否进 R。
-- [ ] **Pending cancel race / orphan fill reconcile**：cancel 后旧单若仍成交会产生 `fill_order_mismatch`；当前不自动接管 orphan fill。需明确人工处理或补 reconcile 逻辑。
+- [ ] **Limit order real canary（2026-12-20 新）**：workflow 已支持 `market+limit`（策略按 intent 选 type；release `order_types`/`default_order_type`；Paper/Binance/runner/audit/dashboard 已改；224 tests）。**真实 Binance margin limit + cancel + partial-fill + OCO 尚未 canary**；先 paper，再由用户手动小仓确认。
+- [ ] **Pending cancel race / orphan fill reconcile**：market/limit 的 cancel 后若发现 position 会按实际 fill 记账并 protect；启动 unfilled pending 会 cancel + `restart_pending_cleanup`；但真实 Binance 的 cancel/fill 竞态仍未 canary。
+- [ ] **VP 新策略**：`vp_regime` 仅历史参考，不复用/不绑定；等新 VP 理解后再做新模块+release；limit workflow 已就绪。
 - [ ] **退出/fill 记账准确性**：以 exchange truth 记录 exit price/fee（API 错误不写 fallback price/fee）；继续补 fake tests + canary 验证真实 `margin_my_trades` / OCO 状态 / 实际滑点。
 - [ ] **Multi-release 真实 priority**：当前每 symbol 仅 1 个 release；用第二 release（可用研究 release）跑真实 `portfolio_decision`/`priority`/suppressed 对照；dashboard 不做 live 拖拽 priority。
-- [ ] **15m full revalidation**：30d pilot gate 不支持切 15m（one-position busy）；live 默认仍 30m。若要做，全量 BTC 720d / XAUT 9mo + 独立 `data_15m/` 重验，耗时数小时；当前不建议。
+- [x] **15m unified（2026-12-20）**：canonical `data_15m/` + `15m_1h_m15`；live/research 同一 15m grid；旧 30m `data/` 已删；360d BTC/XAUT 数据已建。BTC 新 candidate `macro_pullback_btc_v1`（research，未 live-bound）见 `research/step4/reports/step4-btc-macro-pullback-v1.md`。
 - [ ] **Forward/paper validation（策略）**：BTC / XAUT v1 都只是 research candidate；n 小、XAUT short-only 且只有 9 个月下行样本；先 paper/forward，不直接重仓实盘。
 
 ## P1 — 产品化
@@ -36,14 +38,14 @@
 - [x] **Step1/2 冻结**：canonical `data/` = BTC 720d + XAUT all；research roots 删除；Step3 reads 已清理。
 - [x] **BTC v1** `ema_adx_band_btc_v1`（tag `step4-btc-v1`）；**XAUT v1** `ema_macro_trend_xaut_v1`（tag `step4-xaut-v1`）。
 - [x] **Step4 无状态多策略**：`portfolio_decision` candidates/selected/suppressed；`portfolio_outcome_audit`（selected basis / counterfactual / timeout macro bars）。
-- [x] **Execution core v1**：`OrderIntent` / `DecisionSource` / `Broker` / `FixedSlTpPolicy` / `PaperBroker` / `ExecutionLedger` / `Reconciler` / `ExecutionRunner`；`execution_outcome_audit`（basis=executed_order）；open/pending 语义对齐旧 order management；无 daily-loss halt。
+- [x] **Execution core v1**：`OrderIntent` / `DecisionSource` / `Broker` / `FixedSlTpPolicy` / `PaperBroker` / `ExecutionLedger` / `Reconciler` / `ExecutionRunner`；`execution_outcome_audit`（basis=executed_order）；open/pending 语义对齐旧 order management；无 daily-loss halt。**2026-12-20：market+limit**（策略按 intent 选 type；release `order_types`/`default_order_type`；limit pending/timeout/cancel/partial/restart；research audit limit parity；dashboard pending limit）。
 - [x] **Paper replay / actual dashboard**：`POST /api/paper/replay`（historical replay，非真钱）；Audits research/actual、Performance research/actual；旧 paper actual 归档，canonical actual/ledger 归零。
 - [x] **Live A P0**：`BinanceMarginBroker` + `LiveLoop` + real `/live`；**无 env gate**：默认 `UNARMED` → `Arm live trading` → per-symbol `Start Live`；`Disarm` 停 loop（不自动平仓）；cap optional / risk 0.5%；fake tests + 真实 canary 未跑。
 - [x] **Multi-symbol live**：每 symbol 独立 LiveLoop/Start/Stop；过程 flock；account 汇总；run_id 日志传播；无全局 total risk budget。
 - [x] **Dashboard 语义命名**：`/overview` `/live` `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；API `/api/{meta,bindings,overview,decisions,audits,performance,data,live,executions,paper/replay}`；不再有 `/api/step4`、`*_v2` 模板/JS/CSS、`step4.py`、`v2.js`。
 - [x] **Logging v1**：`run_log` flow/run/request 过滤 + scope/ids；`data/logs/app.jsonl`；`scripts/log_query.py`；`/api/logs`；`docs/notes/logging-design.md`。
 - [x] **Legacy cleanup phase A+B+C**：旧 Sniper/Guardian/LiveRunner/LLM/Step3/旧 dashboard/旧 profiles/旧 scripts/tests 已清；`app.js`→`shell.js`；旧 `/api/health|gate|sessions|stream|...` 已移除；旧 docs → `docs/archive/legacy-2026-12/`。详见 `docs/notes/legacy-cleanup-audit-2026-12-19.md`（历史记录）。
-- [x] **Current tests**：213 tests（`python3 -m pytest tests/ -q`）；`scripts/config_validate.py` 0 errors。
+- [x] **Current tests**：224 tests（`python3 -m pytest tests/ -q`）；`scripts/config_validate.py` 0 errors。
 
 ## 明确不做 / 已撤回
 

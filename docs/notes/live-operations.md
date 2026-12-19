@@ -109,3 +109,14 @@ mv data_15m/logs/app.jsonl data/logs/archive/app-$(date -u +%Y%m%dT%H%MZ)-preliv
 - If mark is unavailable: levels only (`mark unavailable — levels only`), no unrealized R.
 - UX: SL label red / TP label green; price axis low→high (LONG SL-left/TP-right, SHORT TP-left/SL-right); entry = hollow ring, mark = solid dot; pending = dashed amber; open protection is an explicit text badge; read-only, no click action; title/aria-label for details; key values are always visible so color is never the only signal.
 - Actual PnL/R remains the closed `execution_outcome_audit`; the lane is visual-only and is not persisted.
+
+
+## Limit entries（2026-12-20; no live start yet）
+
+- Release declares `order_types` / `default_order_type`; strategy chooses per `OrderIntent`. Current BTC/XAUT strategies remain **market**; B0 unchanged.
+- `limit` uses `limit_price` + `pending_timeout_min` (profile 120m): resting order, fill only on touch, timeout cancels; **no auto fallback to market**.
+- Market pending retains existing "newer ENTER replaces pending"; limit pending default is **hold** (`pending_limit_hold`), not cancel/replace.
+- Partial limit fill: cancel remaining qty immediately; OCO on actual qty; actual audit uses actual fill.
+- Restart with unfilled pending: runner cancels open orders + marks `restart_pending_cleanup`; never auto-resumes old entry.
+- `/live` pending lane: `PENDING LIMIT`, limit price, expiry. Snapshot pending_order adds `order_type`, `limit_price`, `pending_timeout_min`, `expires_ts`.
+- Do not Arm/Start for real orders until paper + small canary; limit/partial/cancel paths have not been run against real Binance margin.

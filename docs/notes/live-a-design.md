@@ -14,7 +14,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `src/execution/binance_broker.py` | `BinanceMarginBroker`：包 `BinanceMarginClient`；place market/OCO/cancel/close/position/avg-entry；poll 真实 fill/exit；`account_equity_usdt()` |
+| `src/execution/binance_broker.py` | `BinanceMarginBroker`：包 `BinanceMarginClient`；place market/limit/OCO/cancel/close/position/avg-entry；poll 真实 fill/exit（limit 部分成交撤剩余）；`account_equity_usdt()` |
 | `src/execution/live_loop.py` | `LiveLoop`：Start + 每个 30m decision cycle 刷新 equity；每 tick poll fills/exits；到 decision grid 收盘跑 history→observation→strategy_decision→`ExecutionRunner`；`MinTsDecisionSource` 过滤 start 前旧 artifact；actual audit |
 | `src/execution/execution_runner.py` | 原有 open/pending/ledger/risk/sizing 核心（live 复用）；新增 fill order-id mismatch guard + OCO 失败 emergency close |
 | `src/dashboard/api/dashboard.py` | `GET /api/live`（available/armed/sessions/account）；`POST /api/live/{arm,disarm,start,stop}`；preflight 只读 sizing（不再读 Binance；UI 传 Start/cycle 的 equity snapshot） |
@@ -39,7 +39,7 @@ server (no env needed; default UNARMED)
 - `decision_ts` = 决策 bar 的 open_time；`window_at` 用该 bar 收盘（ts+micro）的窗口；live 只在 `ts+micro <= now` 后运行该 ts。
 - `MinTsDecisionSource`：session start 之前的旧 decisions（research artifacts）一律不执行。
 - 实时 equity 获取失败/0 → 不开新仓（risk base 0 → size_zero 或 risk/equity_error log）；已有仓位继续管理。
-- `ExecutionRunner`：open owner → 任何新 ENTER 不新开/不反转；pending → 新 ENTER cancel 旧 pending → 新 execution_ref；HOLD 保留；同一 decision 忽略；cancel 失败保留旧 pending 不重复下单。
+- `ExecutionRunner`：open owner → 任何新 ENTER 不新开/不反转；**market pending** → 新 ENTER cancel 旧 pending → 新 execution_ref；**limit pending** → newer ENTER `pending_limit_hold`（不自动替换/取消），HOLD 保留；同一 decision 忽略；cancel 失败保留旧 pending 不重复下单；limit timeout 取消。
 - 真实 fill：position 出现 → `get_avg_entry_price` 为 actual entry；`protect` → `place_oco_order`；OCO 失败 → 立即 `execute_market_close` 并 error log（不裸仓）。
 - 真实 exit：position 消失 → `get_my_trades` 汇总平仓 trades 的加权价格/手续费；reason 由 exit 价 vs SL/TP 推断（`tp`/`sl`/`manual`）；`bars_held` 按 15m 计算。
 - `Stop`：停止 loop（不自动 close）；已有仓位仍由交易所 SL/TP/OCO 保护；要手动平仓/处理。
@@ -67,7 +67,7 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 - **fee**：`commission` 假设为 quote 资产（USDT）；若 Binance 以 BNB 抵扣，需要再换算；`get_my_trades` 返回的 commission 最终以实际账户为准。
 - **margin borrow interest**：Spot Margin Cross 借币利息未进入 Step4 research/outcome R；live actual audit 也尚未包含 interest（后续 P1 补/监控）。实际 PnL 可能低于 counterfactual。
 - **exit reason**：由成交均价 vs SL/TP 推断；OCO stop-limit 滑点/手动平仓可能归为 `manual` 或 `sl`（需用真实 fill 校正）。
-- **pending cancel race**：cancel 后旧单若仍成交，`fill_order_mismatch` 会 error log；当前不会自动接管该 orphan fill（需人工/后续 reconcile 增强）。真实 canary 先小仓观察。
+- **pending cancel race**：`_cancel_pending` 撤单后若发现 position，按实际 fill 记账并 protect（不写 cancelled）；`fill_order_mismatch` 仍会 error log；启动时 unfilled pending 会 cancel + `restart_pending_cleanup`。真实 limit/Binance 行为仍需 canary 观察。
 - **无 daily-loss halt**；无自动平仓；`Stop` 不保护已有仓位的 SL/TP 之外；必须确认 OCO 已挂成功（logs `execution/protect ok=true`）。
 - **15m** 仍 disabled；full 15m revalidation 未做。
 - **multi-release real priority**：当前 live 走 portfolio/strategy selected；多 release 真实优先级/对照尚待 P1。
@@ -113,3 +113,19 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 - 若 mark 不可用：lane 仍显示 SL/entry/TP levels，标 `mark unavailable — levels only`，不显示 unrealized R。
 - **Visual semantics**: 价格轴 low→high；LONG: SL 在左、TP 在右；SHORT: TP 在左、SL 在右；SL label 红 / TP label 绿；entry 空心环（参考/挂单价），mark 实心点（当前价）；pending 用虚线 track + AWAITING FILL; open 显示 SL/TP ARMED / OCO PENDING / OCO FAILED；segment 从 entry→mark 表示浮盈浮亏；`unrl R` 是 gross（不含 fee/interest），actual R 仍来自 closed audit。
 - **Interaction**: read-only；无 click action；lane 整体和 dots 带 `title`/`aria-label`，关键值 always-visible（SL/TP/entry/mark/R/status）；不靠颜色单独传意（有文字 label）。closed 用 summary，不用 live lane 画已平仓。
+
+
+## Limit entry support（2026-12-20）
+
+- **策略决定每次 type**：`OrderIntent.order_type ∈ {market, limit}`；release 的顶层 `order_types` + `default_order_type` 只声明能力/默认。当前 `ema_adx_band` / `ema_trend` / `macro_pullback` release 均 `[market]`、default market；B0 行为不变。`vp_regime` 仅历史参考，不绑定。
+- **market**：`entry_ref` 是 signal reference/sizing/SL/TP 参考；`place_market_order` 实际按市场成交，实际 fill 可不同于 `entry_ref`；actual R 用 actual fill。不会用 ticker 覆盖 `entry_ref`。
+- **limit**：`limit_price`（缺省 fallback `entry_ref`）+ `pending_timeout_min`；GTC；在 timeout 内触价才 fill（long low<=limit / short high>=limit；成交价=limit，保守）；未触价 timeout 取消；**不自动 fallback market**。
+- **pending 状态机**：
+  - market pending：保持旧的 newer ENTER 替换逻辑；
+  - limit pending：**不自动替换**（newer ENTER → `pending_limit_hold`），HOLD 保留；到 `pending_timeout_min` → 撤单 + `ledger.record_cancelled(reason=pending_timeout)`；`cancel_all_symbol_orders` 失败保留 pending 重试。
+  - 部分成交：Binance adapter 接受实际成交 qty，立即撤剩余未成交 qty（防止继续加仓）；OCO 用实际 qty；actual audit 以 actual fill 为准。
+  - 启动：`ExecutionRunner.reconcile` 遇到 ledger submitted-unfilled + broker flat，会 cancel open orders + stop `restart_pending_cleanup`，不自动恢复旧 entry；若发现 position 则由 reconcile 标 orphan/open，需人工处理。
+  - cancel/fill race：`_cancel_pending` 撤单后如发现 position，不写 cancelled；按实际 position 记录 fill 并 protect。
+- **research/audit parity**：`simulate_selected` 支持 limit：pending_timeout 内触价成交、成交价=limit、未触价返回 pending/pending_timeout；market 口径不变；`eval_strategy_decision` 的 limit 口径保持一致。
+- **snapshot/dashboard**：`pending_order` 增加 `order_type`, `limit_price`, `pending_timeout_min`, `expires_ts`；`/live` pending lane 显示 `PENDING LIMIT` / `LIMIT` / expires；market pending 仍显示 PENDING。
+- **测试**：`tests/unit/test_limit_orders.py` 覆盖 contract/config、PaperBroker touch/expiry、runner fill/timeout/no-replace/restart、Binance partial fill cancel、outcome audit limit parity；`test_live_broker` 覆盖 pending limit snapshot/timeout。**真实 Binance margin limit + cancel + OCO 行为仍需 small canary**（未启动 live）。

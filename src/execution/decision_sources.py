@@ -52,14 +52,22 @@ def _intent_from_order(symbol: str, side_raw: str, order: dict, *, decision_ref:
     if side not in ("LONG", "SHORT"):
         return None
     try:
+        order_type = str(order.get("order_type") or "market").lower()
+        entry = float(order["entry"])
+        limit_price = None
+        if order_type == "limit":
+            raw_lp = order.get("limit_price")
+            limit_price = float(raw_lp) if raw_lp is not None else entry
         return OrderIntent(
             symbol=symbol, side=side,
-            order_type=str(order.get("order_type") or "market"),
-            entry_ref=float(order["entry"]), stop_loss=float(order["stop_loss"]),
+            order_type=order_type,
+            entry_ref=entry, stop_loss=float(order["stop_loss"]),
             take_profit=float(order["take_profit"]),
             risk_pct=float(order.get("risk_pct") or 0.5),
             decision_ref=decision_ref, release=str(release or ""), strategy=str(strategy or ""),
             priority=priority, source_stage=source_stage,
+            limit_price=limit_price,
+            pending_timeout_min=int(order.get("pending_timeout_min") or 0),
         )
     except (KeyError, TypeError, ValueError):
         return None

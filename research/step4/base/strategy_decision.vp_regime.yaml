@@ -1,6 +1,8 @@
 # Step 4 — strategy_decision（本地确定性策略 + risk/exit/cost gate → OrderIntent / HOLD）
 # 新语义/新名字/新 key/新 artifact（不复用旧 decision/DECISION_VERSION）；LLM read 只作可选过滤，不碰数值。
 schema: 1
+order_types: [limit]
+default_order_type: limit
 strategy: vp_regime            # v0 单一策略：trend + range 两个互斥 branch
 read_mode: none                # none=0-LLM baseline；required=Step3 read 只作 filter/veto（A/B 用）
 read:

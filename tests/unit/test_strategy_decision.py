@@ -136,6 +136,7 @@ def test_ema_trend_baseline_enter_long_and_short_symmetry():
     o["timeframes"]["macro"]["trend"]["alignment"] = "bullish_stack"
     o["timeframes"]["micro"]["trend"]["crosses"]["8x21"] = {"state": "bull", "bars_ago": 1, "last_cross_ts": 1796052000000}
     p = copy.deepcopy(dec); p["strategy"] = "ema_trend"
+    p["order_types"] = ["market"]; p["default_order_type"] = "market"
     p["ema_trend"] = {"fast": 8, "slow": 21, "trend": 55, "cross_max_age": 4,
                       "require_macro_alignment": True, "require_trend_ema": True,
                       "min_adx": 0, "atr_stop": 1.5, "target_r": 2.0, "order_type": "market"}

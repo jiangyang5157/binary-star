@@ -58,7 +58,9 @@ class ExecutionLedger:
             "symbol": self.symbol, "ts": int(view.ts), "decision_ref": view.decision_ref,
             "source_stage": view.source_stage, "release": intent.release, "strategy": intent.strategy,
             "priority": intent.priority, "side": intent.side, "order_type": intent.order_type,
-            "entry_ref": intent.entry_ref, "stop_loss": intent.stop_loss,
+            "entry_ref": intent.entry_ref, "limit_price": getattr(intent, "limit_price", None),
+            "pending_timeout_min": int(getattr(intent, "pending_timeout_min", 0) or 0),
+            "stop_loss": intent.stop_loss,
             "take_profit": intent.take_profit, "risk_pct": intent.risk_pct,
             "qty": float(qty), "mode": str(mode),
         })

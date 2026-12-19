@@ -50,15 +50,16 @@ def simulate_selected(symbol: str, ts: int, selected: dict, bars: List[dict], co
     """模拟一个 selected order 的 forward outcome（strategy_decision 口径；无状态）。
 
     返回 {"status": "hold"|"pending"|"open"|"resolved"|"bad_order", ...}。
-    - pending：还没有下一根 micro bar；open：已成交但未触及 SL/TP 且未到 deadline；resolved：tp/sl/timeout。
-    - t1 = 下一根 micro bar open（market）；timeout 用 macro 相对：deadline = ts + timeout_macro_bars*macro_minutes。
-    - 到 deadline 后第一根 micro bar open 平仓（exit_reason=timeout）；不 hardcode 30m/1h。
-    - 与 `scripts/eval_strategy_decision._simulate_symbol` 的 fixed SL/TP/gap/fee/slip 口径一致。
+    - pending：还没有下一根 micro bar / limit 未触价超时；open：已成交但未触及 SL/TP 且未到 deadline；resolved：tp/sl/timeout。
+    - market: t1 = 下一根 micro bar open；limit: 在 pending_timeout_min 内 low<=limit (long) / high>=limit (short) 成交，成交价=limit（保守，不放宽到 gap open）。
+    - timeout 用 macro 相对：deadline = ts + timeout_macro_bars*macro_minutes；到 deadline 后第一根 micro bar open 平仓。
+    - 与 `scripts/eval_strategy_decision._simulate_symbol` 的 fixed SL/TP/gap/fee/slip 口径一致（research only；actual audit 用真实 fill）。
     """
     if not selected:
         return {"status": "hold"}
     oi = selected.get("order_intent") or {}
-    if str(oi.get("order_type") or "market").lower() != "market":
+    order_type = str(oi.get("order_type") or "market").lower()
+    if order_type not in ("market", "limit"):
         return {"status": "bad_order", "reason": "unsupported_order_type"}
     side = str(selected.get("side") or "")
     if side not in ("long", "short"):
@@ -74,7 +75,41 @@ def simulate_selected(symbol: str, ts: int, selected: dict, bars: List[dict], co
     fill_i = bisect_right(times, int(ts))
     if fill_i >= len(bars):
         return {"status": "pending", "reason": "no_next_bar"}
-    entry = float(bars[fill_i]["open"])
+    limit_price = None
+    pending_deadline_ms = None
+    if order_type == "market":
+        entry = float(bars[fill_i]["open"])
+    else:
+        try:
+            limit_price = float(oi["limit_price"]) if oi.get("limit_price") is not None else float(oi["entry"])
+        except Exception:  # noqa: BLE001
+            return {"status": "bad_order", "reason": "missing_limit_price"}
+        pto = int(oi.get("pending_timeout_min") or 0)
+        if pto <= 0:
+            return {"status": "bad_order", "reason": "missing_pending_timeout"}
+        if limit_price <= 0:
+            return {"status": "bad_order", "reason": "bad_limit_price"}
+        if side == "long" and not (sl < limit_price < tp):
+            return {"status": "bad_order", "reason": "bad_limit_relative_to_sl_tp"}
+        if side == "short" and not (tp < limit_price < sl):
+            return {"status": "bad_order", "reason": "bad_limit_relative_to_sl_tp"}
+        pending_deadline_ms = int(ts) + pto * 60_000
+        fill_i = None
+        for j in range(bisect_right(times, int(ts)), len(bars)):
+            b = bars[j]
+            if int(b["open_time"]) > pending_deadline_ms:
+                break
+            if side == "long":
+                if float(b["low"]) <= limit_price:
+                    fill_i = j; break
+            else:
+                if float(b["high"]) >= limit_price:
+                    fill_i = j; break
+        if fill_i is None:
+            return {"status": "pending", "reason": "pending_timeout", "order_type": "limit",
+                    "limit_price": limit_price, "pending_timeout_min": pto,
+                    "pending_deadline_ms": pending_deadline_ms}
+        entry = limit_price
     slip = float(cost["sl_slippage_buffer"]); fee_rate = float(cost["taker_fee_rate"])
     risk_unit = abs(entry - sl) + slip
     deadline_ms = None
@@ -124,6 +159,9 @@ def simulate_selected(symbol: str, ts: int, selected: dict, bars: List[dict], co
             "fill_wait_bars": fill_i - start_i, "bars_held": closed_i - fill_i + 1,
             "gap_stop": bool(gap_stop), "forward_end_ms": int(bars[closed_i]["open_time"]),
             "deadline_ms": deadline_ms, "timeout_macro_bars": timeout_macro_bars, "macro_minutes": macro_minutes,
+            "order_type": order_type, "limit_price": limit_price,
+            "pending_timeout_min": int(oi.get("pending_timeout_min") or 0) if order_type == "limit" else None,
+            "pending_deadline_ms": pending_deadline_ms,
         },
     }
 

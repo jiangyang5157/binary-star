@@ -41,16 +41,33 @@ class PaperBroker:
         o, h, l, c, ts = (_v(bar, "open"), _v(bar, "high"), _v(bar, "low"),
                           _v(bar, "close"), _ts(bar))
         self._last_bar = {"open": o, "high": h, "low": l, "close": c, "open_time": ts}
-        # 1) market order placed on the previous bar fills at this bar's open
+        # 1) pending order fills: market at next bar open; limit only on touch
+        #    (bar open_time <= expires_ts; no lookahead; fill price = limit, conservative).
         if self._pending is not None:
             p = self._pending
-            self._pending = None
-            self._position = Position(symbol=self.symbol, side=p["side"], qty=p["qty"],
-                                      entry_price=o, stop_loss=p.get("stop_loss"),
-                                      take_profit=p.get("take_profit"))
-            self._fill_bar_no = self._bar_no
-            self._events.append(BrokerEvent(kind="fill", symbol=self.symbol, ts=ts,
-                                            price=o, qty=float(p["qty"]), order_id=p.get("order_id")))
+            if p.get("order_type") == "limit":
+                expires = p.get("expires_ts")
+                if expires is not None and ts > int(expires):
+                    self._pending = None
+                else:
+                    px = float(p["limit_price"])
+                    touched = (l <= px) if p["side"] == "LONG" else (h >= px)
+                    if touched:
+                        self._pending = None
+                        self._position = Position(symbol=self.symbol, side=p["side"], qty=p["qty"],
+                                                  entry_price=px, stop_loss=p.get("stop_loss"),
+                                                  take_profit=p.get("take_profit"))
+                        self._fill_bar_no = self._bar_no
+                        self._events.append(BrokerEvent(kind="fill", symbol=self.symbol, ts=ts,
+                                                        price=px, qty=float(p["qty"]), order_id=p.get("order_id")))
+            else:
+                self._pending = None
+                self._position = Position(symbol=self.symbol, side=p["side"], qty=p["qty"],
+                                          entry_price=o, stop_loss=p.get("stop_loss"),
+                                          take_profit=p.get("take_profit"))
+                self._fill_bar_no = self._bar_no
+                self._events.append(BrokerEvent(kind="fill", symbol=self.symbol, ts=ts,
+                                                price=o, qty=float(p["qty"]), order_id=p.get("order_id")))
         # 2) fixed SL/TP (SL-first, gap-through) on this bar (fill bar included)
         if self._position is not None:
             dec = self.exit_policy.on_bar(self._position, bar)
@@ -90,6 +107,27 @@ class PaperBroker:
         self._seq += 1
         oid = f"paper-{self._seq}"
         self._pending = {"side": side, "qty": float(qty), "order_id": oid,
+                         "order_type": "market",
+                         "placed_ts": int(self._last_bar["open_time"]),
+                         "stop_loss": stop_loss, "take_profit": take_profit}
+        return oid
+
+    def place_limit_order(self, symbol: str, side: str, qty: float, price: float, *,
+                          stop_loss: Optional[float] = None,
+                          take_profit: Optional[float] = None,
+                          expires_ts: Optional[int] = None) -> Optional[str]:
+        if symbol.upper() != self.symbol or self._position is not None or self._pending is not None or qty <= 0 or price <= 0:
+            return None
+        if self._last_bar is None:
+            return None
+        side = "LONG" if side.upper() == "BUY" else "SHORT" if side.upper() == "SELL" else side.upper()
+        if side not in ("LONG", "SHORT"):
+            return None
+        self._seq += 1
+        oid = f"paper-l-{self._seq}"
+        self._pending = {"side": side, "qty": float(qty), "order_id": oid,
+                         "order_type": "limit", "limit_price": float(price),
+                         "expires_ts": (int(expires_ts) if expires_ts is not None else None),
                          "placed_ts": int(self._last_bar["open_time"]),
                          "stop_loss": stop_loss, "take_profit": take_profit}
         return oid

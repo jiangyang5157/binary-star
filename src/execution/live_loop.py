@@ -302,10 +302,18 @@ class LiveLoop:
             sub = st.get("submitted") or {}
             if not sub:
                 return None
+            otype = str(sub.get("order_type") or "market").lower()
+            timeout = int(sub.get("pending_timeout_min") or 0)
+            exp = None
+            if otype == "limit" and timeout > 0 and sub.get("ts") is not None:
+                exp = int(sub.get("ts")) + timeout * 60_000
             return {"execution_ref": pending_ref, "side": sub.get("side"), "qty": sub.get("qty"),
                     "entry_ref": sub.get("entry_ref"), "stop_loss": sub.get("stop_loss"),
                     "take_profit": sub.get("take_profit"), "release": sub.get("release"),
-                    "decision_ref": sub.get("decision_ref")}
+                    "decision_ref": sub.get("decision_ref"),
+                    "order_type": otype,
+                    "limit_price": sub.get("limit_price") if otype == "limit" else None,
+                    "pending_timeout_min": timeout, "expires_ts": exp}
         return None
 
     def _last_closed_snapshot(self, all_closed: list, session_start: int) -> Optional[dict]:

@@ -75,7 +75,8 @@ def _simulate_symbol(symbol: str, decisions: List[dict], cfg: dict, dec_cfg: dic
                 busy_until_idx = len(bars) - 1
                 continue
         else:
-            entry = entry_ref
+            # limit: fill at explicit limit_price when provided; legacy vp uses entry as limit
+            entry = float(oi.get("limit_price") or entry_ref)
             pto = int(oi.get("pending_timeout_min") or 120)
             deadline = ts + pto * 60_000
             for j in range(start + 1, len(bars)):

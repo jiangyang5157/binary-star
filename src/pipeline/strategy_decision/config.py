@@ -21,6 +21,7 @@ from src.utils.path_utils import resolve_project_root
 CONFIG_PATH = "config/strategy_decision.yaml"
 STRATEGIES_DIR = "config/strategies"
 STRATEGY_IDS = ("vp_regime", "ema_trend", "ema_adx_band", "squeeze_breakout", "macro_pullback")
+ORDER_TYPES = ("market", "limit")
 READ_MODES = ("none", "required")
 
 
@@ -73,6 +74,12 @@ def _resolve_binding(symbol: str, raw: dict, binding: dict) -> dict:
     flat["exit_overlay"] = _ov or {"mode": "none"}
     flat["read_mode"] = str(binding.get("read_mode") or flat.get("read_mode") or "none")
     flat["read_support"] = list(rcfg.get("read_support") or ["none", "required"])
+    # Order-type capability/default are release-level declarations; the actual type
+    # is chosen per OrderIntent by the strategy. Keep legacy flat configs working.
+    if "order_types" in rcfg:
+        flat["order_types"] = copy.deepcopy(rcfg["order_types"])
+    if "default_order_type" in rcfg:
+        flat["default_order_type"] = rcfg["default_order_type"]
     flat["release"] = str(rcfg.get("release") or release)
     flat["symbol"] = sym
     flat["binding"] = copy.deepcopy(binding)
@@ -181,6 +188,20 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
     rm = str(cfg.get("read_mode") or "none")
     if rm not in READ_MODES:
         raise ValueError("strategy_decision.read_mode 必须是 none|required")
+    # order_types / default_order_type: optional for legacy flat configs; shipped
+    # releases declare them explicitly. Default for legacy is both (old vp_regime
+    # emits limit; old ema/macro emit market); default type is market (vp: limit).
+    ots = cfg.get("order_types")
+    if ots is None:
+        ots = list(ORDER_TYPES)
+    if not isinstance(ots, (list, tuple)) or not ots or any(str(x) not in ORDER_TYPES for x in ots):
+        raise ValueError(f"strategy_decision.order_types 必须是 {ORDER_TYPES} 的非空子集")
+    ots = [str(x) for x in ots]
+    default_order_type = str(cfg.get("default_order_type") or ("limit" if sid == "vp_regime" else "market"))
+    if default_order_type not in ORDER_TYPES or default_order_type not in ots:
+        raise ValueError("strategy_decision.default_order_type 必须是 order_types 之一")
+    cfg["order_types"] = ots
+    cfg["default_order_type"] = default_order_type
     support = cfg.get("read_support")
     if support is not None and rm not in support:
         raise ValueError(f"read_mode={rm} 不被 release read_support={support} 支持")
@@ -264,6 +285,12 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
             raise ValueError("squeeze_breakout atr_stop/target_r 必须为正")
         if str(sp.get("order_type") or "market") != "market":
             raise ValueError("squeeze_breakout 目前只支持 order_type=market")
+    # Strategy params may carry a default/legacy order_type; it must be allowed.
+    for _key in ("ema_adx_band", "ema_trend", "macro_pullback", "squeeze_breakout"):
+        _pp = cfg.get(_key)
+        if isinstance(_pp, dict) and _pp.get("order_type"):
+            if str(_pp["order_type"]).lower() not in cfg.get("order_types", list(ORDER_TYPES)):
+                raise ValueError(f"strategy_decision.{_key}.order_type 不被 order_types 支持")
     return cfg
 
 

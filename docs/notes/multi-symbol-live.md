@@ -22,7 +22,7 @@
 
 ## UI
 
-- 每 section：symbol/状态 badge、run_id、cycles/last cycle、owner/pending/position、latest decision（ENTER/HOLD + reason codes）、**lifecycle rail**（线段 + 点）、**position price lane**（open 时：SL/entry/TP/current + unrealized R）、Risk/Cap/Equity、Start/Stop、auto Size preview。
+- 每 section：symbol/状态 badge、run_id、cycles/last cycle、owner/pending/position、latest decision（ENTER/HOLD + reason codes）、**lifecycle rail**（线段 + 点）、**position price lane**（pending limit 显示 PENDING LIMIT/limit/expires；open 时 SL/entry/TP/current + unrealized R）、Risk/Cap/Equity、Start/Stop、auto Size preview。
 - lifecycle rail 节点：`Selected → Pending → Entered → Protected → Closed`；实心/空心/active/红/黄表示状态；HOLD 不启动 rail；失败节点写原因；`ref` 对应 execution_ref。
 - Realtime equity 只读；**无 fetch 图标**；**Start + 每个 30m cycle** 才 fetch（普通 15s tick 不取；cap 有值仍 fetch 仅显示；risk base=cap）。UI 标 `as of HH:MM:SS · Start / each cycle`；Cap 下有可见 helper。
 - **旧 Sniper/LLM/旧 dashboard 已清理**（2026-12-19 cleanup B/C）；新 live 路径不依赖。
