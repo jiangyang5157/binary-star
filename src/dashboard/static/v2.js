@@ -206,13 +206,6 @@
     document.getElementById("data2-bindings").innerHTML = bindingsHtml(d.bindings || {});
     var rows = Object.keys(d.symbols || {}).map(function (s) { var x = d.symbols[s] || {}; var c = x.decisions || {}; return '<tr><td class="mono" data-label="Symbol">' + esc(s) + '</td><td class="num" data-label="Market observations">' + esc(x.observations) + '</td><td class="mono small" data-label="Coverage from">' + esc(fmtFileTs(x.first)) + '</td><td class="mono small" data-label="Coverage to">' + esc(fmtFileTs(x.last)) + '</td><td class="num" data-label="LLM reads">' + esc(x.reads) + '</td><td class="num" data-label="Portfolio decisions">' + esc(c.portfolio_decision || 0) + '</td><td class="num" data-label="Strategy decisions">' + esc(c.strategy_decision || 0) + '</td><td class="num" data-label="Outcome audits (research)">' + esc(c.portfolio_outcome_audit || 0) + '</td><td class="num" data-label="Actual audits (executed)">' + esc(c.execution_outcome_audit || 0) + '</td><td class="num" data-label="Ledger closed">' + esc((x.ledger || {}).closed || 0) + '</td></tr>'; }).join("");
     document.getElementById("data2-symbols").innerHTML = rows;
-    var warns = ["LLM observation reads are disabled in canonical data (read_mode=none; reads=0; 0 LLM). Old 180d read experiment is archived under research/step4/archive/step3_reads_180d/.",
-      "Research outcome audits are selected-decision counterfactuals (independent selected; no busy/owner); actual execution audits are basis=executed_order and separate. Never add/mix the two bases.",
-      "Canonical 30m grid: observations are full history, but strategy decisions/outcome audits are materialized only for requested windows (current 30d research window: 1438 BTC / 1437 XAUT decisions). Missing older counts means \"not materialized\", not a data error.",
-      "15m research grid is a separate root data_15m (pilot only); not shown here and not live-enabled. Live defaults to 30m.",
-      "Legacy dashboard (old Live / Run / Evolution / legacy audit) is not the source of truth; these pages read current strategy/execution artifacts only.",
-      "Actual audits (executed) may lag ledger closed while an exit is open/being reconciled; live fills/exits/actuals appear after cycles run."];
-    document.getElementById("data2-warnings").innerHTML = '<ul style="margin:6px 0 0 18px">' + warns.map(function (w) { return '<li class="small muted" style="margin:4px 0">' + esc(w) + '</li>'; }).join("") + '</ul>';
   }
 
   async function initLive() {
