@@ -167,6 +167,8 @@ def test_live_loop_cycle_equity_entry_fill_and_exit(tmp_path, monkeypatch):
     broker.fill(ts + 900_000, 100.0)
     loop.tick(now + 1000)
     assert loop.status()["owner"] is not None
+    pos = loop.status()["position"]
+    assert pos["entry"] == 100.0 and pos["stop_loss"] == 90.0 and pos["take_profit"] == 110.0
     broker.exit(ts + 1_800_000, 110.0, "tp", 0.1)
     loop.tick(now + 2000)
     assert loop.status()["ledger_closed"] == 1

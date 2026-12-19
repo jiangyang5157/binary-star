@@ -212,6 +212,13 @@ class BinanceMarginBroker:
         except Exception:  # noqa: BLE001
             return False
 
+    def mark_price(self) -> float:
+        """Current ticker price for the optional position price lane (only called while a position is open)."""
+        try:
+            return float(self.client.get_ticker_price(self.symbol) or 0.0)
+        except Exception:  # noqa: BLE001
+            return 0.0
+
     def account_equity_usdt(self) -> float:
         """Realtime cross-margin account net equity in USDT terms (via BTC net asset)."""
         try:

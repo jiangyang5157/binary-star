@@ -172,6 +172,8 @@ class LiveLoop:
         self.last_cycle_at = 0
         self.last_equity = 0.0
         self.last_equity_ts = 0
+        self.last_mark_price = 0.0
+        self.last_mark_ts = 0
         self.equity_error = ""
         self._equity_initialized = False
         self.last_error = ""
@@ -306,7 +308,10 @@ class LiveLoop:
         pos = None
         p = self._position_cache
         if p is not None:
-            pos = {"side": p.side, "qty": p.qty, "entry": p.entry_price}
+            pos = {"side": p.side, "qty": p.qty, "entry": p.entry_price,
+                   "stop_loss": p.stop_loss, "take_profit": p.take_profit,
+                   "mark_price": round(self.last_mark_price, 8) if self.last_mark_price > 0 else None,
+                   "mark_ts": self.last_mark_ts}
         dec = None
         if self._last_decision:
             dec = dict(self._last_decision)
@@ -424,6 +429,21 @@ class LiveLoop:
                 self._position_cache = self.broker.get_position(self.symbol)
             except Exception:  # noqa: BLE001
                 pass
+            # Mark price is only needed while a position is open (optional price lane).
+            # Flat ticks make no extra ticker call; while open, one ticker call per tick.
+            if self._position_cache is not None:
+                try:
+                    mark_fn = getattr(self.broker, "mark_price", None)
+                    if mark_fn is not None:
+                        px = float(mark_fn() or 0.0)
+                        if px > 0:
+                            self.last_mark_price = px
+                            self.last_mark_ts = int(time.time() * 1000)
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                self.last_mark_price = 0.0
+                self.last_mark_ts = 0
             self._capture_snapshot()
 
     def _run(self) -> None:

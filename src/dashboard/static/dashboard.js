@@ -366,6 +366,48 @@
         (d.current_action && d.current_action !== "enter" ? ' · <span class="badge warn">latest=HOLD; preview uses latest ENTER</span>' : '') +
         (d.equity_source === "preview_default_1000" ? ' · <b>LIVE DISABLED: preview $1000 is NOT account equity</b>' : '') + '</div>';
     }
+    function positionLane(s) {
+      var p = s && s.position; if (!p || !p.entry) return "";
+      var entry = Number(p.entry); if (!isFinite(entry) || entry <= 0) return "";
+      var sl = Number(p.stop_loss || 0), tp = Number(p.take_profit || 0);
+      var mark = Number(p.mark_price || 0); var hasMark = isFinite(mark) && mark > 0;
+      var longSide = p.side === "LONG";
+      var hasRange = sl > 0 && tp > 0 && Math.abs(tp - sl) > 1e-9;
+      var cur = hasMark ? mark : entry;
+      var lo, hi, labels = "";
+      if (hasRange) {
+        lo = longSide ? sl : tp; hi = longSide ? tp : sl;
+        labels = '<span class="lane-lbl ' + (longSide ? "sl" : "tp") + '">' + esc(fmt(lo, 2)) + '</span>' +
+                 '<span class="lane-lbl ' + (longSide ? "tp" : "sl") + '">' + esc(fmt(hi, 2)) + '</span>';
+      } else {
+        lo = Math.min(entry, cur); hi = Math.max(entry, cur);
+        var pad = (hi - lo) * 0.12 || entry * 0.001 || 1; lo -= pad; hi += pad;
+      }
+      if (!(hi > lo)) return "";
+      function pct(v) { return ((v - lo) / (hi - lo)) * 100; }
+      function clamp(v) { return Math.max(0, Math.min(100, pct(v))); }
+      var entryPct = pct(entry); var curPct = clamp(cur); var entryOn = entryPct >= 0 && entryPct <= 100;
+      var tone = hasMark ? ((longSide ? cur >= entry : cur <= entry) ? "ok" : "bad") : "pending";
+      var seg = "";
+      if (hasMark && entryOn) {
+        var from = Math.min(entryPct, curPct), width = Math.abs(curPct - entryPct);
+        seg = '<span class="lane-seg ' + tone + '" style="left:' + from.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></span>';
+      }
+      var rHtml = "";
+      if (hasMark && sl > 0 && Math.abs(entry - sl) > 1e-12) {
+        var rv = longSide ? (mark - entry) / Math.abs(entry - sl) : (entry - mark) / Math.abs(entry - sl);
+        if (isFinite(rv)) rHtml = '<span class="lane-r ' + (rv >= 0 ? "ok" : "bad") + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R</span>';
+      }
+      var loLbl = "", hiLbl = "";
+      if (labels) { var split = labels.indexOf("</span>") + "</span>".length; loLbl = labels.slice(0, split); hiLbl = labels.slice(split); }
+      var head = '<div class="small muted" style="margin-top:6px">position price lane · ' + esc(p.side) + ' ' + esc(fmt(p.qty, 4)) + ' @ ' + esc(fmt(entry, 2)) +
+        (hasMark ? ' · mark ' + esc(fmt(mark, 2)) + (p.mark_ts ? ' (' + esc(new Date(p.mark_ts).toLocaleTimeString()) + ')' : '') : ' · mark unavailable — levels only') + '</div>';
+      return '<div class="live-lane">' + head + '<div class="lane-row">' + loLbl + '<div class="lane">' +
+        '<div class="lane-track"></div>' + seg +
+        (entryOn ? '<span class="lane-dot entry" style="left:' + entryPct.toFixed(2) + '%" title="Entry ' + esc(fmt(entry, 2)) + '"></span>' : '') +
+        (hasMark ? '<span class="lane-dot cur ' + tone + '" style="left:' + curPct.toFixed(2) + '%" title="Mark ' + esc(fmt(mark, 2)) + '"></span>' : '') +
+        '</div>' + hiLbl + rHtml + '</div></div>';
+    }
     function renderAccount() {
       var a = accountData || {}; var eq = a.equity_usdt;
       var rows = [
@@ -406,7 +448,7 @@
         '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
           '<span>owner ' + owner + '</span><span>pending ' + pending + '</span><span>position ' + posHtml + '</span>' +
           '<span>closed this session <b class="mono">' + esc(sessionClosed) + '</b></span></div>' +
-        alertHtml + decisionStrip(s) + lifecycleHtml(s.lifecycle, s) +
+        alertHtml + positionLane(s) + decisionStrip(s) + lifecycleHtml(s.lifecycle, s) +
         '<div class="live-fields">' +
           '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk % (override)</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="blank = decision default" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = decision risk (0.5%)."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
           '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = realtime equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div><div class="small muted" style="margin-top:2px">Risk base &amp; max notional — not max loss. Blank = equity.</div></div>' +

@@ -99,3 +99,12 @@ mv data/logs/app.jsonl data/logs/archive/app-$(date -u +%Y%m%dT%H%MZ)-prelive.js
 - `/api/live/preflight` / UI size preview no longer calls Binance; it uses the Start/cycle snapshot (`balance_usdt` from UI). Equity snapshot includes `equity_ts` and `equity_error`.
 - UI equity helper shows `as of HH:MM:SS · Start / each cycle`. `status refreshed` is still the UI auto-refresh marker (15s), not equity freshness.
 - Position polling still happens each tick; equity logging is now ~2 rows per symbol per cycle instead of ~8/min. Restart the server to apply code changes.
+
+
+## Position price lane (2026-12-20)
+
+- When a position is open, `/live` shows a read-only price lane: SL ↔ entry ↔ TP, entry/mark dots, P&L-colored segment, and unrealized R (gross; not actual audit R).
+- Additive snapshot fields only: session `position` now includes `stop_loss`, `take_profit`, `mark_price`, `mark_ts`. No new artifact, ledger, audit, or API path.
+- Mark ticker is fetched only while a position is open (one ticker call per 15s tick); flat ticks make no extra ticker call.
+- If mark is unavailable: levels only (`mark unavailable — levels only`), no unrealized R.
+- Actual PnL/R remains the closed `execution_outcome_audit`; the lane is visual-only and is not persisted.

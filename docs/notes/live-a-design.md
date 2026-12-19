@@ -103,3 +103,12 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 - **2026-12-20 刷新节流**：equity 仅在 **Start（无论 cap）** 和 **每个 30m cycle** 获取；普通 15s tick 不再取 equity（position poll 仍按 tick）。cycle 的 equity 在 `runner.on_bar` 之前取，因此 cap 空时 ENTER sizing 前是新鲜的；preflight/UI preview 不再自行向 Binance 取 equity，使用 snapshot 的 `balance_usdt`。`risk/account_equity` 日志带 `refresh=start|cycle`；UI equity 字段显示 `as of HH:MM:SS · Start / each cycle`。
 - **Cap validation**：optional；blank = no cap；有值必须 finite 且 >0（0/负数/NaN 拒绝；`min=0.01 step=0.01` UI；server `validate_cap_usdt` 在 start/preflight 校验；Start 按钮随 cap/risk 校验禁用）。
 - **Live fields**：risk/cap/equity 三列等宽（`repeat(3,minmax(0,1fr))`），不再让 equity 独占剩余宽；响应式 2/1 列。
+
+
+### 2026-12-20 追加（position price lane）
+
+- `/live` 有 open position 时显示 **position price lane**（只读）：SL ↔ entry ↔ TP 轨道、entry / mark 圆点、当前浮盈浮亏色段、未实现 R（gross，未扣 fee/interest）；adapts old dashboard `positionLane` visual using legacy `.lane-*` CSS (old JS removed).
+- **Contract 只做 additive 扩展**（无新 artifact/无 ledger/audit/API 路径变更）：`/api/live` session `position` 增加 `stop_loss`, `take_profit`, `mark_price`, `mark_ts`。
+- `BinanceMarginBroker.mark_price()` 只在 **position open 时** 每 tick 取一次 ticker；flat tick 不增加 ticker 调用。`stop_loss/take_profit` 来自 `Position`（broker `_tracked` / OCO / restart track_existing）。
+- 若 mark 不可用：lane 仍显示 SL/entry/TP levels，标 `mark unavailable — levels only`，不显示 unrealized R。
+- 这是 UI-only 指标，不写 ledger、不生成 actual audit；actual R 仍只来自 closed execution_outcome_audit。
