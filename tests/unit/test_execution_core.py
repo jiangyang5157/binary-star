@@ -145,7 +145,7 @@ class SeqSource:
         self.views = views
         self.current = views[0]
 
-    def latest(self, symbol):
+    def latest(self, symbol, *, as_of=None):
         return self.current
 
 

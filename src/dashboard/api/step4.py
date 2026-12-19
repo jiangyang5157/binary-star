@@ -16,8 +16,12 @@ from fastapi import APIRouter, HTTPException, Query
 
 from src.pipeline.data import load_system_config
 from src.pipeline.strategy_decision.config import load_decision_portfolio
+from src.execution.ledger import ExecutionLedger
+from src.execution.paper_replay import run_paper_replay
 from src.stages.portfolio_outcome_audit import audit_symbol
+from src.stages.execution_outcome_audit import audit_symbol as audit_actual_symbol
 from src.store import artifacts
+from src.store.paths import data_root_for
 
 router = APIRouter(prefix="/api/step4", tags=["Step4 dashboard"])
 
@@ -95,11 +99,16 @@ def _latest_by_ts(items: List[dict]) -> List[dict]:
     return [by[k] for k in sorted(by)]
 
 
+def _actual(a: dict) -> bool:
+    return bool(a.get("basis") == "executed_order" and a.get("execution_ref"))
+
+
 def _audit_map() -> Dict[tuple, dict]:
     m = {}
     for s in _symbols():
-        for a in artifacts.list_artifacts("portfolio_outcome_audit", s):
-            m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
+        for stage in ("portfolio_outcome_audit", "execution_outcome_audit"):
+            for a in artifacts.list_artifacts(stage, s):
+                m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
     return m
 
 
@@ -152,6 +161,9 @@ def _audit_outcome_view(a: dict) -> dict:
             "release": _sel.get("release"), "strategy": _sel.get("strategy"),
             "priority": _pri, "side": _sel.get("side"),
             "basis": a.get("basis"), "counterfactual": bool(a.get("counterfactual")),
+            "actual": _actual(a), "mode": o.get("mode"), "qty": o.get("qty"),
+            "owner": a.get("owner") or o.get("owner"),
+            "decision_ref": a.get("decision_ref") or a.get("source_key"),
             "execution_ref": a.get("execution_ref"), "exit_reason": o.get("exit_reason"),
             "pnl_r": o.get("pnl_r"), "gross_r": o.get("gross_r"), "fee_r": o.get("fee_r"),
             "entry": o.get("entry"), "exit": o.get("exit"), "bars_held": o.get("bars_held"),
@@ -178,7 +190,8 @@ def step4_bindings() -> dict:
 def step4_overview() -> dict:
     amap = _audit_map()
     bindings = _bindings()
-    out = {"symbols": _symbols(), "bindings": bindings, "live_wired": False, "research_only": True, "per_symbol": {}}
+    out = {"symbols": _symbols(), "bindings": bindings, "live_wired": False, "paper_only": True,
+           "research_only": True, "per_symbol": {}}
     for s in _symbols():
         stage, items = _sources(s)
         decs = _latest_by_ts(items) if items else []
@@ -188,10 +201,14 @@ def step4_overview() -> dict:
             latest_dec["audit"] = _audit_outcome_view(a) if a else None
         audits = [_audit_outcome_view(a) for k, a in amap.items() if k[0] == s]
         audits.sort(key=lambda x: x["ts"], reverse=True)
+        actuals = [_audit_outcome_view(a) for a in artifacts.list_artifacts("execution_outcome_audit", s)]
+        actuals.sort(key=lambda x: int(x.get("exit_ts") or x.get("ts") or 0), reverse=True)
         out["per_symbol"][s] = {"source_stage": stage, "decisions_count": len(decs),
                                 "latest_decision": latest_dec, "audits_count": len(audits),
                                 "latest_audit": audits[0] if audits else None,
-                                "resolved": len(audits)}
+                                "resolved": len(audits),
+                                "actual_count": len(actuals),
+                                "latest_actual": actuals[0] if actuals else None}
     return out
 
 
@@ -233,18 +250,26 @@ def step4_decision_detail(symbol: str, key: str) -> dict:
 
 @router.get("/audits")
 def step4_audits(symbol: Optional[str] = None, outcome: Optional[str] = None,
+                 basis: str = Query("all", pattern="^(all|research|actual)$"),
                  limit: int = Query(200, ge=1, le=1000)) -> dict:
     rows = []
     for s in _symbols():
-        for a in artifacts.list_artifacts("portfolio_outcome_audit", s):
-            rows.append(_audit_outcome_view(a))
+        stages = []
+        if basis in ("all", "research"):
+            stages.append("portfolio_outcome_audit")
+        if basis in ("all", "actual"):
+            stages.append("execution_outcome_audit")
+        for stage in stages:
+            rows.extend(_audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
     rows.sort(key=lambda r: (int(r.get("exit_ts") or r.get("ts") or 0)), reverse=True)
     if symbol:
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
     if outcome:
         rows = [r for r in rows if r["exit_reason"] == outcome]
+    counts = {"all": sum(1 for r in rows), "research": sum(1 for r in rows if not r.get("actual")),
+              "actual": sum(1 for r in rows if r.get("actual"))}
     return {"total": len(rows), "rows": rows[:limit], "symbols": _symbols(), "limit": limit,
-            "basis": "selected_decision (counterfactual)", "execution_ref": None}
+            "basis": basis, "counts": counts, "actual_basis": "executed_order (paper)"}
 
 
 @router.post("/audits/run")
@@ -257,11 +282,17 @@ def step4_run_audits(symbol: str = Query(...)) -> dict:
 
 
 @router.get("/performance")
-def step4_performance(symbol: Optional[str] = None) -> dict:
+def step4_performance(symbol: Optional[str] = None,
+                      basis: str = Query("research", pattern="^(research|actual|all)$")) -> dict:
     rows = []
     for s in _symbols():
-        for a in artifacts.list_artifacts("portfolio_outcome_audit", s):
-            rows.append(_audit_outcome_view(a))
+        stages = []
+        if basis in ("research", "all"):
+            stages.append("portfolio_outcome_audit")
+        if basis in ("actual", "all"):
+            stages.append("execution_outcome_audit")
+        for stage in stages:
+            rows.extend(_audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
     if symbol:
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
     rows.sort(key=lambda r: int(r.get("exit_ts") or r.get("ts") or 0))
@@ -278,6 +309,8 @@ def step4_performance(symbol: Optional[str] = None) -> dict:
         return {k: {"n": len(v), "net_r": round(sum(float(x.get("pnl_r") or 0) for x in v), 4),
                     "win_rate": round(sum(1 for x in v if float(x.get("pnl_r") or 0) > 0) / len(v), 4) if v else None}
                 for k, v in sorted(out.items())}
+    label = {"research": "selected_decision (counterfactual)", "actual": "executed_order (actual paper)",
+             "all": "research + actual"}[basis]
     return {"n": n, "net_r": round(sum(rs), 4), "avg_r": round(sum(rs) / n, 4) if n else None,
             "win_rate": round(len(wins) / n, 4) if n else None, "gross_r": round(sum(float(r.get("gross_r") or 0) for r in rows), 4),
             "fee_r": round(sum(float(r.get("fee_r") or 0) for r in rows), 4),
@@ -286,7 +319,8 @@ def step4_performance(symbol: Optional[str] = None) -> dict:
             "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
             "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
             "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
-            "basis": "selected_decision (counterfactual)", "execution_ref": None,
+            "basis": basis, "basis_label": label, "actual": basis == "actual",
+            "execution_ref": None if basis == "research" else "per-row",
             "equity": eq, "by_release": _grp("release"), "by_side": _grp("side"),
             "by_outcome": _grp("exit_reason"), "trades": list(reversed(rows[-200:]))}
 
@@ -296,22 +330,73 @@ def step4_data() -> dict:
     from src.pipeline import profile as _profile
     cfg = load_system_config()
     prof = _profile.active_profile(cfg)
-    root = Path(cfg["data"]["root"]) if Path(str(cfg["data"]["root"])).is_absolute() else Path(str(cfg["data"]["root"]))
+    root = data_root_for(cfg)
     out = {"symbols": {}, "profile": {"id": prof.get("id"), "micro": prof.get("micro"), "macro": prof.get("macro"),
                                       "decision_interval_minutes": prof.get("decision_interval_minutes"),
                                       "audit_timeout_macro_bars": prof.get("audit_timeout_macro_bars")},
-           "bindings": _bindings(), "live_wired": False, "step3": {"read_mode": "none", "reads_in_canonical": 0}}
+           "bindings": _bindings(), "live_wired": False, "paper_only": True,
+           "step3": {"read_mode": "none", "reads_in_canonical": 0}}
     for s in _symbols():
         obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))
-        dec_counts = {st: len(artifacts.list_artifacts(st, s)) for st in ("portfolio_decision", "strategy_decision", "portfolio_outcome_audit")}
+        dec_counts = {st: len(artifacts.list_artifacts(st, s)) for st in ("portfolio_decision", "strategy_decision", "portfolio_outcome_audit", "execution_outcome_audit")}
+        led = ExecutionLedger(s, root=root)
         out["symbols"][s] = {"observations": len(obs), "first": Path(obs[0]).name[:15] if obs else None,
                              "last": Path(obs[-1]).name[:15] if obs else None,
                              "reads": len(glob.glob(str(root / s / "observation_read" / "*.json"))),
-                             "decisions": dec_counts}
+                             "decisions": dec_counts,
+                             "ledger": {"submitted": sum(1 for e in led.events() if e.get("type") == "submitted"),
+                                        "closed": len(led.closed_trades()), "open": bool(led.open_state())}}
     return out
+
+
+def _live_symbol(s: str, root) -> dict:
+    led = ExecutionLedger(s, root=root)
+    actuals = sorted((_audit_outcome_view(a) for a in artifacts.list_artifacts("execution_outcome_audit", s)),
+                     key=lambda x: int(x.get("exit_ts") or x.get("ts") or 0), reverse=True)
+    state = led.open_state()
+    return {"symbol": s, "open_state": state, "submitted": sum(1 for e in led.events() if e.get("type") == "submitted"),
+            "closed": len(led.closed_trades()), "actual_count": len(actuals),
+            "latest_actual": actuals[0] if actuals else None,
+            "ledger": {"events": len(led.events()), "path": str(led.path)}}
 
 
 @router.get("/live")
 def step4_live() -> dict:
-    return {"wired": False, "message": "Step4 live not wired yet: order management must consume portfolio_decision.selected (one symbol one order; busy/owner in execution). Current dashboard is research/audit only.",
-            "bindings": _bindings(), "symbols": _symbols()}
+    cfg = load_system_config()
+    root = data_root_for(cfg)
+    return {"wired": True, "mode": "paper", "paper_only": True, "real_live": False,
+            "message": "Paper execution is wired through ExecutionRunner/PaperBroker. Real-money Binance live adapter is intentionally not enabled.",
+            "bindings": _bindings(), "symbols": _symbols(),
+            "per_symbol": {s: _live_symbol(s, root) for s in _symbols()}}
+
+
+@router.post("/live/run")
+def step4_live_run(symbol: str = Query(...), ts_from: Optional[int] = None,
+                   ts_to: Optional[int] = None) -> dict:
+    cfg = load_system_config()
+    try:
+        return run_paper_replay(symbol, cfg, ts_from=ts_from, ts_to=ts_to, write_audit=True)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/audits/run-actual")
+def step4_run_actual_audits(symbol: str = Query(...)) -> dict:
+    cfg = load_system_config()
+    try:
+        return audit_actual_symbol(symbol, cfg, write=True)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/executions")
+def step4_executions(symbol: Optional[str] = None) -> dict:
+    cfg = load_system_config()
+    root = data_root_for(cfg)
+    out = {}
+    for s in _symbols():
+        if symbol and s != symbol.upper():
+            continue
+        led = ExecutionLedger(s, root=root)
+        out[s] = {"states": led.states()[-100:]}
+    return {"symbols": _symbols(), "executions": out}

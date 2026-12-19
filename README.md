@@ -86,7 +86,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `docs/notes/` — 当前设计/冻结/研究文档；旧文档在 `docs/archive/legacy-2026-12/`
 - `docs/order-management/` — order management checklists / risk matrix（未来接入参考）
 - `scripts/` — 当前 Step4 研究/审计脚本 + 大量 legacy 脚本（见 TODO）
-- `tests/` — 444 tests
+- `tests/` — 445 tests
 
 ## Execution core v1（paper-first；2026-12-19）
 
@@ -96,6 +96,15 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - 已实现 paper：next micro open fill、OHLC/SL-first/gap、fee、one symbol one order、busy 忽略新 decision、startup reconcile、ledger。
 - 尚未：Binance live broker/threaded runner、dashboard Actual/Live 真页面、legacy 退役。
 - 设计/复用：`docs/notes/order-management-architecture.md`、`order-management-reuse-map.md`。
+
+## Actual paper execution（2026-12-19）
+
+- 新 core 的 paper replay：`python3 -m src.stages.paper_replay XAUTUSDT`（Step4 selected → ExecutionRunner/PaperBroker → ledger → `execution_outcome_audit`；0 LLM；real-money live OFF）。
+- Dashboard：Audits Basis 筛选（All/Research/Actual paper）、Performance Source selector（Research/Actual）、Overview Actual paper 区、`/live` paper 页面（per-symbol ledger/actual + Run paper replay）。
+- 真实 paper replay：BTC 1 closed SL −1.106；XAUT 1 closed TP +1.954；因为 owner 阻塞，paper actual 1 笔 vs research counterfactual 2 笔。
+- `execution_outcome_audit` artifact：`basis=executed_order`、`counterfactual=false`、`execution_ref`、actual fills/exit/fee。
+- 自评：**9/10**（paper-first execution + actual dashboard）；10/10 还差真实 Binance live adapter/threaded loop、真实 multi-release、legacy 退役、forward。
+- 说明/QA：`docs/notes/execution-actual-v1.md`、`docs/notes/evidence/dashboard-v2/actual-*`、`live-paper.png`。
 
 ## Dashboard v2（Step4-only）
 

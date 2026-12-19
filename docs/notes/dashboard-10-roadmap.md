@@ -76,7 +76,10 @@
   - actual audit `execution_ref`/`basis=executed_order`，与 selected counterfactual key 隔离。
 - **验收 gate**：一条真实 paper run（2–3 天数据/或回放）端到端产出 actual audit；测试全绿；无 LLM。
 
-### Phase 2 — Dashboard actual：`/live` 真页面 + Actual 视图（1–2 天）
+### Phase 2 — Dashboard actual：`/live` 真页面 + Actual 视图 — **Phase 2a（paper）已落盘；2b 真 live 待定**
+
+> 2026-12-19：paper actual 已接：Audits basis filter、Performance actual selector、Overview actual、Live paper replay；真实 Binance live/threaded loop 未启用（real_live off）。自评 9/10；详见 `execution-actual-v1.md`。
+
 
 - **/live**：mode badge（PAPER/LIVE）、loop start/stop（明确确认）、per symbol `owner/position/selected/last fill/next action`、busy 状态、last actual audit；未接 live 时只能是 paper。
 - **Overview**：actual KPI 与 research KPI 分开；当前 binding + engine mode + running + owner/position；告警（stale data、disconnected、owner stuck、unexpected open）。

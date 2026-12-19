@@ -36,3 +36,11 @@
 - actual execution outcome audit（executed basis + execution_ref）；
 - old legacy routes/templates/JS/API 的最终退役（tests 旧 JS runtime 仍用）；
 - 可选：新 Tools 页面、浏览器自动化 regression、更多真实 audits 后的 performance 复验。
+
+
+## Actual paper update（2026-12-19，之后）— 自评仍 9/10（scope 扩大）
+
+- 新增 actual paper execution：`paper_replay` CLI/服务、`execution_outcome_audit`；真实 BTC/XAUT paper replay 各 1 closed（BTC SL −1.106 / XAUT TP +1.954）。
+- Dashboard：Audits basis (All/Research/Actual paper)、Performance source (Research/Actual/All)、Overview Actual paper 区、Live paper 页面（Run paper replay）；真实 live off。
+- 验证：445 tests；actual filters/overview/live run Playwright 无 console error；证据 `evidence/dashboard-v2/actual-audits.png`、`actual-performance.png`、`live-paper.png`、`overview-actual.png`。
+- 9/10 = paper-first execution core + actual dashboard；10/10 仍差：real Binance live broker/threaded loop、真实 multi-release、legacy 退役、forward。

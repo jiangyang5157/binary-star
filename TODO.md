@@ -8,13 +8,14 @@
 ## P0 — 接执行链（进行中）
 
 - [x] **Execution core v1（paper-first）**：canonical `OrderIntent` / `DecisionSource` / `Broker` / `FixedSlTpPolicy` / `PaperBroker` / `ExecutionLedger` / `Reconciler` / `ExecutionRunner`；actual `execution_outcome_audit`（basis=executed_order）；6 tests；**444 tests passed**。
-- [ ] **Phase 2 live/actual**：`BinanceMarginBroker`（包装 `BinanceMarginClient`，actual fills/exit events）+ threaded live wrapper；dashboard `/live` 真页面、Actual vs Research selector、actual KPI；见 `dashboard-10-roadmap.md`。
+- [x] **Phase 2a actual dashboard（paper）**：paper replay service/CLI；`execution_outcome_audit`；Audits basis filter、Performance actual selector、Overview actual、`/live` paper 页面（Run paper replay）；真实 paper replay BTC/XAUT 1 笔/边；445 tests；自评 9/10。
+- [ ] **Phase 2b real-money live**（需明确批准）：`BinanceMarginBroker` + live actual fill/exit events + threaded runner + real reconcile；当前 real_live OFF。
 
 - [x] **Order management core 消费 Step4 selected（paper）**（`ExecutionRunner`；real live adapter 仍待 Phase 2）
   - one symbol one order / one position；busy/owner 状态在 execution 层，不在 Step4。
   - 持仓期间忽略新的 selected（Step4 不产 busy 状态）；只有 owner 退出。
   - 多策略真实数据：等第二个 XAUT release（或用研究 release）后用 `portfolio_decision`/`portfolio_outcome_audit` 跑一遍。
-- [ ] **Actual execution outcome audit**
+- [x] **Actual execution outcome audit**（paper fills → `execution_outcome_audit`；real live 待 2b）
   - `portfolio_outcome_audit` 当前是 `basis=selected_decision` / `counterfactual=true`；不要直接给 evolution 当实际成交。
   - 接 order management 后加 `basis=executed_order` + `execution_ref/order_id/owner/fill`；或新 `execution_outcome_audit`。
 - [ ] **Forward/paper validation**

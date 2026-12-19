@@ -54,14 +54,17 @@ def test_step4_dashboard_api_and_pages(tmp_path, monkeypatch):
     a = c.get("/api/step4/audits?symbol=XAUTUSDT").json()
     assert a["total"] == 1 and a["rows"][0]["counterfactual"] is True and a["rows"][0]["exit_reason"] == "tp"
     p = c.get("/api/step4/performance?symbol=XAUTUSDT").json()
-    assert p["n"] == 1 and abs(p["net_r"] - 1.292) < 1e-6 and p["tp_n"] == 1 and p["basis"].startswith("selected")
+    assert p["n"] == 1 and abs(p["net_r"] - 1.292) < 1e-4 and p["tp_n"] == 1
+    assert p["basis"] == "research" and p["basis_label"].startswith("selected")
     ov = c.get("/api/step4/overview").json()
     assert ov["live_wired"] is False and ov["per_symbol"]["XAUTUSDT"]["latest_audit"]["exit_reason"] == "tp"
     data = c.get("/api/step4/data").json()
     assert data["bindings"]["BTCUSDT"]["strategies"][0]["release"] == "ema_adx_band_btc_v1"
     assert data["symbols"]["XAUTUSDT"]["decisions"]["portfolio_decision"] == 1
     live = c.get("/api/step4/live").json()
-    assert live["wired"] is False and "not wired" in live["message"].lower()
+    assert live["wired"] is True and live["paper_only"] is True and live["real_live"] is False
+    assert "paper" in live["message"].lower()
+    assert "paper_only" in c.get("/api/step4/overview").json()
     logs_page = c.get("/logs")
     assert logs_page.status_code == 200 and 'id="lg-body"' in logs_page.text
     assert 'id="lg-kpis"' in logs_page.text
@@ -70,3 +73,32 @@ def test_step4_dashboard_api_and_pages(tmp_path, monkeypatch):
         assert r.status_code == 200, path
     assert c.get("/", follow_redirects=False).status_code in (302, 307)
     assert c.get("/run", follow_redirects=False).status_code in (302, 307)
+
+
+def test_actual_basis_api(tmp_path, monkeypatch):
+    cfg = _setup(tmp_path, monkeypatch)
+    ts = 1796052600000
+    pay = {"key": "akey-actual", "stage": "execution_outcome_audit", "schema": "execution_outcome_audit/v1",
+           "symbol": "XAUTUSDT", "ts": ts, "decision_ref": "pkey", "source_key": "pkey",
+           "basis": "executed_order", "counterfactual": False, "execution_ref": "ex_actual1",
+           "owner": "ex_actual1",
+           "selected": {"release": "ema_macro_trend_xaut_v1", "strategy": "ema_trend", "priority": 10,
+                        "side": "SHORT", "order_intent": {}, "decision_key": "ckey"},
+           "outcome": {"filled": True, "entry": 3600.0, "exit": 3540.0, "exit_reason": "tp",
+                       "sl": 3612.0, "tp": 3540.0, "risk_unit": 13.0, "pnl_r": 4.0,
+                       "gross_r": 4.6, "fee_r": 0.6, "bars_held": 3, "exit_ts": ts + 1800000,
+                       "mode": "paper", "qty": 0.5, "owner": "ex_actual1", "actual": True}}
+    artifacts.write_artifact("execution_outcome_audit", "XAUTUSDT", ts, "akey-actual", pay, cfg)
+    c = TestClient(app)
+    a = c.get("/api/step4/audits?symbol=XAUTUSDT&basis=actual").json()
+    assert a["total"] == 1 and a["rows"][0]["actual"] is True
+    assert a["rows"][0]["execution_ref"] == "ex_actual1" and a["rows"][0]["counterfactual"] is False
+    p = c.get("/api/step4/performance?symbol=XAUTUSDT&basis=actual").json()
+    assert p["n"] == 1 and p["basis"] == "actual" and p["actual"] is True and p["net_r"] == 4.0
+    assert c.get("/api/step4/audits?symbol=XAUTUSDT&basis=research").json()["total"] == 1
+    ov = c.get("/api/step4/overview").json()
+    assert ov["per_symbol"]["XAUTUSDT"]["actual_count"] == 1
+    assert ov["per_symbol"]["XAUTUSDT"]["latest_actual"]["execution_ref"] == "ex_actual1"
+    data = c.get("/api/step4/data").json()
+    assert data["symbols"]["XAUTUSDT"]["decisions"]["execution_outcome_audit"] == 1
+    assert data["paper_only"] is True

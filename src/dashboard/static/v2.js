@@ -7,7 +7,7 @@
   function fmtFileTs(x) { if (!x) return "—"; var m = String(x).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/); if (!m) return String(x); return m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5]; }
   function rowNum(v) { return v == null || !isFinite(Number(v)) ? "—" : (Number(v) >= 0 ? "+" : "") + Number(v).toFixed(3); }
   function badge(text, cls) { return '<span class="badge ' + (cls || "neutral") + '">' + esc(text) + '</span>'; }
-  function sideBadge(s) { return s === "long" ? badge("LONG", "bull") : s === "short" ? badge("SHORT", "bear") : badge("—", "neutral"); }
+  function sideBadge(s) { s = String(s == null ? "" : s).toLowerCase(); return s === "long" ? badge("LONG", "bull") : s === "short" ? badge("SHORT", "bear") : badge("—", "neutral"); }
   function actionBadge(a) { return a === "enter" ? badge("ENTER", "gold") : badge("HOLD", "neutral"); }
   function outcomeBadge(o) { return o === "tp" ? badge("TP", "bull") : o === "sl" ? badge("SL", "bear") : o === "timeout" ? badge("TIMEOUT", "warn") : badge(o || "—", "neutral"); }
   function api(url, opts) { return fetch(url, Object.assign({headers: {Accept: "application/json"}}, opts || {})).then(function (r) { if (!r.ok) return r.json().then(function (x) { throw new Error(x.detail || ("HTTP " + r.status)); }); return r.json(); }); }
@@ -38,7 +38,7 @@
   function auditRows(rows) {
     if (!rows || !rows.length) return '<tr><td colspan="10" class="muted" style="padding:24px;text-align:center">No resolved outcome audits yet. Audit runs need future raw bars + portfolio_decision / strategy_decision source.</td></tr>';
     return rows.map(function (r) {
-      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + (r.counterfactual ? badge("selected / counterfactual", "warn") : badge(r.basis || "—", "neutral")) + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
+      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + (r.actual ? badge("ACTUAL (paper)", "bull") : r.counterfactual ? badge("selected / counterfactual", "warn") : badge(r.basis || "—", "neutral")) + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
     }).join("");
   }
   function auditTable(rows) {
@@ -48,9 +48,10 @@
   function tableRows(rows) { return rows && rows.length ? rows.map(function (r) { return '<tr><td class="mono" data-label="Name">' + esc(r.name || r.release || "—") + '</td><td class="num" data-label="n">' + esc(r.n) + '</td><td class="num" data-label="Net R">' + rowNum(r.net_r) + '</td><td class="num" data-label="Win">' + (r.win_rate == null ? "—" : (r.win_rate * 100).toFixed(1) + "%") + '</td></tr>'; }).join("") : '<tr><td colspan="4" class="muted">No data</td></tr>'; }
 
   async function initOverview() {
-    banner("v2-banner", "Research / decision-data plane. Outcome audit basis = selected decision (counterfactual); Step4 live / order management not wired.", "warn");
+    banner("v2-banner", "Research selected counterfactual + actual paper execution (executed_order). Real-money live is not enabled.", "warn");
     try {
       var data = await api("/api/step4/overview"); var perf = await api("/api/step4/performance");
+      var perfA = await api("/api/step4/performance?basis=actual");
       var dec = await api("/api/step4/decisions?limit=6&action=enter"); var aud = await api("/api/step4/audits?limit=6");
       if (!(dec.rows || []).length) dec = await api("/api/step4/decisions?limit=6");
       document.getElementById("v2-bindings").innerHTML = bindingsHtml(data.bindings || {});
@@ -58,6 +59,11 @@
       document.getElementById("v2-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">' + esc(x[2]) + '</span></div></section>'; }).join("");
       document.getElementById("v2-latest-decisions").innerHTML = decisionTable(dec.rows || [], true);
       document.getElementById("v2-latest-audits").innerHTML = auditTable(aud.rows || []);
+      var ak = [["Actual paper closed", perfA.n], ["Actual net R", rowNum(perfA.net_r)], ["Actual PF", fmt(perfA.pf)], ["Actual worst", rowNum(perfA.worst_r)]];
+      document.getElementById("v2-actual-kpis").innerHTML = ak.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">executed_order · paper</span></div></section>'; }).join("");
+      var aa = []; Object.keys(data.per_symbol || {}).forEach(function (s) { if (data.per_symbol[s].latest_actual) aa.push(data.per_symbol[s].latest_actual); });
+      aa.sort(function (a, b) { return (b.exit_ts || b.ts) - (a.exit_ts || a.ts); });
+      document.getElementById("v2-latest-actual").innerHTML = auditTable(aa);
       document.querySelectorAll("#v2-latest-decisions tr[data-dec]").forEach(function (tr) { tr.onclick = function () { location.href = "/decisions"; }; });
       document.querySelectorAll("#v2-latest-audits tr[data-audit]").forEach(function (tr) { tr.onclick = function () { location.href = "/audits"; }; });
     } catch (e) { banner("v2-banner", "Load failed: " + e.message, "warn"); }
@@ -107,20 +113,21 @@
   async function initAudits() {
     var last = [];
     function renderAuditDetail(r) {
-      var k = [["Outcome", outcomeBadge(r.exit_reason)], ["Net R", rowNum(r.pnl_r)], ["Gross R", rowNum(r.gross_r)], ["Fee R", rowNum(r.fee_r)], ["Symbol", r.symbol], ["Release", r.release || "—"], ["Priority", r.priority == null ? "—" : r.priority], ["Side", r.side || "—"], ["Entry", fmt(r.entry, 2)], ["Exit", fmt(r.exit, 2)], ["Bars held", r.bars_held == null ? "—" : r.bars_held], ["Fill wait", r.fill_wait_bars == null ? "—" : r.fill_wait_bars + " bars"], ["Decision TS", fmtTs(r.ts)], ["Exit TS", fmtTs(r.exit_ts)], ["Basis", r.basis || "—"], ["Counterfactual", r.counterfactual ? "true" : "false"], ["Execution ref", r.execution_ref == null ? "null (not actual)" : r.execution_ref]];
+      var k = [["Outcome", outcomeBadge(r.exit_reason)], ["Net R", rowNum(r.pnl_r)], ["Gross R", rowNum(r.gross_r)], ["Fee R", rowNum(r.fee_r)], ["Symbol", r.symbol], ["Release", r.release || "—"], ["Priority", r.priority == null ? "—" : r.priority], ["Side", r.side || "—"], ["Entry", fmt(r.entry, 2)], ["Exit", fmt(r.exit, 2)], ["Bars held", r.bars_held == null ? "—" : r.bars_held], ["Fill wait", r.fill_wait_bars == null ? "—" : r.fill_wait_bars + " bars"], ["Decision TS", fmtTs(r.ts)], ["Exit TS", fmtTs(r.exit_ts)], ["Basis", r.basis || "—"], ["Counterfactual", r.counterfactual ? "true" : "false"], ["Execution ref", r.execution_ref == null ? "null (not actual)" : r.execution_ref], ["Actual", r.actual ? "true" : "false"], ["Mode", r.mode || "—"], ["Qty", r.qty == null ? "—" : fmt(r.qty, 4)], ["Owner", r.owner || "—"]];
       return '<div class="grid grid-4">' + k.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + (typeof x[1] === "string" && x[1].indexOf("<span") === 0 ? x[1] : esc(x[1])) + '</span></div>'; }).join("") + '</div>' +
         '<div class="notice" style="margin-top:14px">Selected-decision counterfactual outcome; not an executed trade. Actual execution audit will add <code>execution_ref</code> / owner / fill.</div>' +
         '<details class="fold" style="margin-top:10px"><summary>Debug / keys</summary><pre class="raw">' + esc(JSON.stringify({key: r.key, source_key: r.source_key, source_stage: r.source_stage, deadline_ms: r.deadline_ms}, null, 2)) + '</pre></details>';
     }
     async function load() {
       var sym = document.getElementById("a2-symbol").value; var out = document.getElementById("a2-outcome").value;
-      var q = "?" + (sym ? "symbol=" + encodeURIComponent(sym) : "") + (out ? (sym ? "&" : "") + "outcome=" + encodeURIComponent(out) : "");
+      var bas = document.getElementById("a2-basis").value;
+      var q = "?basis=" + encodeURIComponent(bas) + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (out ? "&outcome=" + encodeURIComponent(out) : "");
       var d = await api("/api/step4/audits" + q); last = d.rows || [];
       var sel = document.getElementById("a2-symbol"); if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
       document.getElementById("a2-body").innerHTML = auditRows(last);
       document.querySelectorAll("#a2-body tr[data-audit]").forEach(function (tr) { tr.onclick = function () { var r = last.filter(function (x) { return x.key === tr.getAttribute("data-audit"); })[0]; if (r) document.getElementById("a2-detail").innerHTML = renderAuditDetail(r); }; });
     }
-    document.getElementById("a2-symbol").onchange = load; document.getElementById("a2-outcome").onchange = load; document.getElementById("a2-refresh").onclick = load;
+    document.getElementById("a2-symbol").onchange = load; document.getElementById("a2-outcome").onchange = load; document.getElementById("a2-basis").onchange = load; document.getElementById("a2-refresh").onclick = load;
     document.getElementById("a2-run").onclick = async function () {
       var sym = document.getElementById("a2-symbol").value || "BTCUSDT"; var note = document.getElementById("a2-note"); note.textContent = "running audit…";
       try { var r = await api("/api/step4/audits/run?symbol=" + encodeURIComponent(sym), {method: "POST"}); note.textContent = "audit " + sym + ": resolved=" + r.resolved + " written=" + r.written + " open=" + r.open + " pending=" + r.pending; await load(); } catch (e) { note.textContent = "audit failed: " + e.message; }
@@ -145,8 +152,9 @@
         '<text x="' + L + '" y="' + (H - 8) + '" fill="#7f90a8" font-size="10">start</text><text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end" fill="#7f90a8" font-size="10">latest</text>';
     }
     async function load() {
-      var sym = document.getElementById("p2-symbol").value;
-      var d = await api("/api/step4/performance" + (sym ? "?symbol=" + encodeURIComponent(sym) : ""));
+      var sym = document.getElementById("p2-symbol").value; var bas = document.getElementById("p2-basis").value;
+      var d = await api("/api/step4/performance?basis=" + encodeURIComponent(bas) + (sym ? "&symbol=" + encodeURIComponent(sym) : ""));
+      var bb = document.getElementById("p2-basis-badge"); if (bb) { bb.textContent = "source: " + (d.basis_label || bas); bb.className = "badge " + (bas === "actual" ? "bull" : bas === "all" ? "neutral" : "warn"); }
       var sel = document.getElementById("p2-symbol");
       if (sel.options.length <= 1) (["BTCUSDT", "XAUTUSDT"]).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
       var k = [["Resolved n", d.n], ["Net R", rowNum(d.net_r)], ["PF", fmt(d.pf)], ["Worst R", rowNum(d.worst_r)], ["Avg R", rowNum(d.avg_r)], ["Max DD", fmt(d.max_dd_r)], ["Win", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%"], ["Fee R", fmt(d.fee_r)]];
@@ -155,9 +163,9 @@
       document.getElementById("p2-release").innerHTML = tableRows(Object.keys(d.by_release || {}).map(function (k) { return Object.assign({name: k}, d.by_release[k]); }));
       var g = Object.keys(d.by_outcome || {}).map(function (k) { return Object.assign({name: "Outcome · " + k.toUpperCase()}, d.by_outcome[k]); }).concat(Object.keys(d.by_side || {}).map(function (k) { return Object.assign({name: "Side · " + k}, d.by_side[k]); }));
       document.getElementById("p2-groups").innerHTML = tableRows(g);
-      document.getElementById("p2-trades").innerHTML = (d.trades || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + badge("selected / counterfactual", "warn") + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No resolved audits</td></tr>';
+      document.getElementById("p2-trades").innerHTML = (d.trades || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + (r.actual ? badge("ACTUAL (paper)", "bull") : badge("selected / counterfactual", "warn")) + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No resolved audits</td></tr>';
     }
-    document.getElementById("p2-symbol").onchange = load; document.getElementById("p2-refresh").onclick = load;
+    document.getElementById("p2-symbol").onchange = load; document.getElementById("p2-basis").onchange = load; document.getElementById("p2-refresh").onclick = load;
     await load();
   }
 
@@ -166,7 +174,7 @@
     var p = d.profile || {};
     document.getElementById("data2-profile").innerHTML = [["Profile", p.id], ["Micro / macro", (p.micro || "—") + " / " + (p.macro || "—")], ["Decision interval", (p.decision_interval_minutes || "—") + " min"], ["Audit timeout", (p.audit_timeout_macro_bars == null ? "—" : p.audit_timeout_macro_bars + " macro bars")]].map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
     document.getElementById("data2-bindings").innerHTML = bindingsHtml(d.bindings || {});
-    var rows = Object.keys(d.symbols || {}).map(function (s) { var x = d.symbols[s] || {}; var c = x.decisions || {}; return '<tr><td class="mono" data-label="Symbol">' + esc(s) + '</td><td class="num" data-label="Observations">' + esc(x.observations) + '</td><td class="mono small" data-label="First">' + esc(fmtFileTs(x.first)) + '</td><td class="mono small" data-label="Last">' + esc(fmtFileTs(x.last)) + '</td><td class="num" data-label="Reads">' + esc(x.reads) + '</td><td class="num" data-label="Portfolio decisions">' + esc(c.portfolio_decision || 0) + '</td><td class="num" data-label="Strategy decisions">' + esc(c.strategy_decision || 0) + '</td><td class="num" data-label="Outcome audits">' + esc(c.portfolio_outcome_audit || 0) + '</td></tr>'; }).join("");
+    var rows = Object.keys(d.symbols || {}).map(function (s) { var x = d.symbols[s] || {}; var c = x.decisions || {}; return '<tr><td class="mono" data-label="Symbol">' + esc(s) + '</td><td class="num" data-label="Observations">' + esc(x.observations) + '</td><td class="mono small" data-label="First">' + esc(fmtFileTs(x.first)) + '</td><td class="mono small" data-label="Last">' + esc(fmtFileTs(x.last)) + '</td><td class="num" data-label="Reads">' + esc(x.reads) + '</td><td class="num" data-label="Portfolio decisions">' + esc(c.portfolio_decision || 0) + '</td><td class="num" data-label="Strategy decisions">' + esc(c.strategy_decision || 0) + '</td><td class="num" data-label="Outcome audits">' + esc(c.portfolio_outcome_audit || 0) + '</td><td class="num" data-label="Actual audits">' + esc(c.execution_outcome_audit || 0) + '</td><td class="num" data-label="Ledger closed">' + esc((x.ledger || {}).closed || 0) + '</td></tr>'; }).join("");
     document.getElementById("data2-symbols").innerHTML = rows;
     var warns = ["Step3 observation_read: disabled in canonical data (read_mode none; reads=0). Old 180d reads archived under research/step4/archive/step3_reads_180d/.",
       "Outcome audits are selected-decision counterfactual; actual execution audit is not wired.",
@@ -175,9 +183,26 @@
   }
 
   async function initLive() {
-    var d = await api("/api/step4/live");
-    document.getElementById("live2-status").innerHTML = '<div class="notice warn"><b>Step4 live not wired yet.</b><br>' + esc(d.message || "") + '</div>';
-    document.getElementById("live2-bindings").innerHTML = bindingsHtml(d.bindings || {});
+    async function load() {
+      var d = await api("/api/step4/live");
+      var status = '<div class="notice ' + (d.real_live ? 'warn' : '') + '"><b>' + (d.paper_only ? "PAPER EXECUTION" : "LIVE") + '</b> · real-money live: ' + (d.real_live ? "ON" : "OFF") + '<br>' + esc(d.message || "") + '</div>';
+      document.getElementById("live2-status").innerHTML = status;
+      var syms = Object.keys(d.per_symbol || {});
+      document.getElementById("live2-symbols").innerHTML = syms.map(function (s) {
+        var x = d.per_symbol[s] || {}; var la = x.latest_actual; var st = x.open_state;
+        var state = st ? '<span class="badge warn">OPEN · ' + esc(st.execution_ref || "") + '</span>' : '<span class="badge neutral">flat</span>';
+        return '<section class="card" style="margin-bottom:12px"><div class="row wrap" style="margin-bottom:10px"><h3 class="mono" style="font-size:14px">' + esc(s) + '</h3>' + state + badge("paper", "neutral") + '<span class="spacer"></span><button class="btn sm primary" data-run-paper="' + esc(s) + '">Run paper replay</button></div>' +
+          '<div class="grid grid-4"><div class="stat"><span class="label">Submitted</span><span class="value" style="font-size:18px">' + esc(x.submitted || 0) + '</span></div><div class="stat"><span class="label">Closed</span><span class="value" style="font-size:18px">' + esc(x.closed || 0) + '</span></div><div class="stat"><span class="label">Actual audits</span><span class="value" style="font-size:18px">' + esc(x.actual_count || 0) + '</span></div><div class="stat"><span class="label">Ledger events</span><span class="value" style="font-size:18px">' + esc((x.ledger || {}).events || 0) + '</span></div></div>' +
+          (la ? '<div class="notice" style="margin-top:12px">Latest actual: ' + outcomeBadge(la.exit_reason) + ' <span class="mono">' + rowNum(la.pnl_r) + 'R</span> · ' + esc(la.release || "") + ' · <span class="mono">' + esc(la.execution_ref || "") + '</span></div>' : '<div class="empty" style="margin-top:10px">No actual audit yet — run paper replay.</div>') +
+          '</section>';
+      }).join("");
+      document.querySelectorAll("[data-run-paper]").forEach(function (b) { b.onclick = async function () {
+        var s = b.getAttribute("data-run-paper"); b.disabled = true; b.textContent = "running…";
+        try { var r = await api("/api/step4/live/run?symbol=" + encodeURIComponent(s), {method: "POST"}); b.textContent = "done · closed=" + (r.closed || 0); await load(); } catch (e) { b.textContent = "failed"; alert("paper replay failed: " + e.message); }
+      }; });
+      document.getElementById("live2-bindings").innerHTML = bindingsHtml(d.bindings || {});
+    }
+    await load();
   }
 
   async function initLogs() {

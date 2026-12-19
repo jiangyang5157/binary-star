@@ -79,8 +79,15 @@ class ExecutionRunner:
         return (self._pending is not None or self._open is not None
                 or self.broker.get_position(self.symbol) is not None)
 
+    def _bar_ts(self, bar) -> Optional[int]:
+        try:
+            return int(bar["open_time"] if isinstance(bar, dict) else getattr(bar, "open_time"))
+        except Exception:  # noqa: BLE001
+            return None
+
     def _maybe_enter(self, bar) -> None:
-        view: Optional[DecisionView] = self.decision_source.latest(self.symbol)
+        view: Optional[DecisionView] = self.decision_source.latest(
+            self.symbol, as_of=self._bar_ts(bar))
         if view is None:
             return
         busy = self._busy()

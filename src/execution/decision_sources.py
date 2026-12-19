@@ -30,7 +30,7 @@ class DecisionView:
 
 
 class DecisionSource(Protocol):
-    def latest(self, symbol: str) -> Optional[DecisionView]: ...
+    def latest(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]: ...
 
 
 def _priority_for(symbol: str, release: str) -> Optional[int]:
@@ -69,27 +69,43 @@ class _ArtifactSource:
 
     stage = ""
 
-    def __init__(self, cfg: Optional[dict] = None, cache_ttl: float = 0.5):
+    def __init__(self, cfg: Optional[dict] = None, cache_ttl: float = 0.5,
+                 items_ttl: Optional[float] = None):
         self.cfg = cfg
         self.cache_ttl = float(cache_ttl)
+        self.items_ttl = float(cache_ttl if items_ttl is None else items_ttl)
         self._cache: dict[str, tuple[float, Optional[DecisionView]]] = {}
+        self._items: dict[str, tuple[float, list[dict]]] = {}
 
-    def _latest_artifact(self, symbol: str) -> Optional[dict]:
+    def _all_items(self, symbol: str) -> list[dict]:
+        now = time.monotonic()
+        c = self._items.get(symbol)
+        if c is not None and now - c[0] < self.items_ttl:
+            return c[1]
         items = artifacts.list_artifacts(self.stage, symbol, self.cfg)
+        self._items[symbol] = (now, items)
+        return items
+
+    def _latest_artifact(self, symbol: str, as_of: Optional[int] = None) -> Optional[dict]:
+        items = self._all_items(symbol)
+        if as_of is not None:
+            items = [d for d in items if int(d.get("ts") or 0) <= int(as_of)]
         if not items:
             return None
         # newest decision by ts; if multiple versions at same ts, latest created_at
         return max(items, key=lambda d: (int(d.get("ts") or 0), str(d.get("created_at") or "")))
 
-    def latest(self, symbol: str) -> Optional[DecisionView]:
+    def latest(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]:
         symbol = symbol.upper()
         now = time.monotonic()
-        cached = self._cache.get(symbol)
-        if cached is not None and now - cached[0] < self.cache_ttl:
-            return cached[1]
-        payload = self._latest_artifact(symbol)
+        if as_of is None:
+            cached = self._cache.get(symbol)
+            if cached is not None and now - cached[0] < self.cache_ttl:
+                return cached[1]
+        payload = self._latest_artifact(symbol, as_of=as_of)
         view = self._to_view(symbol, payload) if payload else None
-        self._cache[symbol] = (now, view)
+        if as_of is None:
+            self._cache[symbol] = (now, view)
         return view
 
     def _to_view(self, symbol: str, payload: dict) -> Optional[DecisionView]:

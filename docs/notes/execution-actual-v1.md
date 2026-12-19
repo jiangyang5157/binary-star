@@ -1,0 +1,43 @@
+# Execution actual v1 — paper execution → actual audit → dashboard（2026-12-19）
+
+## 当前自评：9/10（scope: paper-first execution core + actual dashboard）
+
+**9/10 已达成**：新 order management core + paper execution + actual execution outcome audit + dashboard Actual 视图 + `/live` paper 页面 + 真实 CLI paper replay + 445 tests。  
+**不是 10/10**：真实 Binance live broker/live actual fill events/threaded live loop 尚未接入（**real-money live 默认关闭**）；真实 multi-release priority 未跑；legacy dashboard/runner/exit policy 未退役；forward validation 未做。
+
+## 本轮新增（2026-12-19）
+
+- `src/execution/decision_sources.py`：`latest(symbol, as_of=...)` — replay 按 bar time 取 **as_of 之前最新 decision**，避免 replay 用未来 decision；`items_ttl` 与 view cache 分离。
+- `src/execution/paper_replay.py` + `src/stages/paper_replay.py`：paper replay service/CLI；Step4 decisions → `ExecutionRunner` → `PaperBroker` → `ExecutionLedger` → actual audit。
+- `src/dashboard/api/step4.py`：
+  - `/api/step4/audits?basis=all|research|actual`：research (`portfolio_outcome_audit`) 与 actual (`execution_outcome_audit`) 合并/筛选；每行 `actual` / `execution_ref` / `owner` / `mode`。
+  - `/api/step4/performance?basis=research|actual|all`：default research（保持兼容）；actual 来自 executed fills；`basis_label`。
+  - `/api/step4/live`：paper status（`paper_only=true`, `real_live=false`, per-symbol ledger/actual）；`POST /api/step4/live/run?symbol=` → paper replay；`POST /api/step4/audits/run-actual`；`GET /api/step4/executions`。
+  - `/api/step4/overview`：per-symbol `actual_count`/`latest_actual`；`/data`：execution_outcome_audit count + ledger counts。
+- Dashboard：
+  - Audits：Basis 筛选（All / Research / Actual paper）；actual badge `ACTUAL (paper)`；detail actual execution_ref/owner/mode/qty。
+  - Performance：Source selector Research / Actual / All；actual KPI/equity/by release/side/trades。
+  - Overview：新增 **Actual paper execution** 区（actual closed/netR/PF/worst + latest actual audits）；顶部说明 research + actual，真实 live off。
+  - Live：**placeholder 已替换为 paper execution 页面**——per symbol ledger/actual/owner/latest actual + **Run paper replay**；明确 `PAPER EXECUTION · real-money live OFF`；真实 live checklist。
+  - Data：新增 actual audits / ledger closed。
+- 真实 canonical paper replay（0 LLM，data/ gitignored）：
+  - BTC：2299 bars，submitted 1 / closed 1 → actual audit SL −1.106 (execution_ref `ex_7357ba882d40ff1e`)
+  - XAUT：2298 bars，submitted 1 / closed 1 → actual audit TP +1.954 (execution_ref `ex_138fc1de54580368`)
+  - 说明：两个 selected 在 XAUT 12-16 同时/重叠，owner 只执行第一个；busy 期间另一个被 skip（one symbol one order），所以 paper actual 1 笔而 research counterfactual 2 笔 —— **这正是 actual 与 counterfactual 的区别**。
+- tests：`tests/unit/test_execution_core.py` 6 + actual dashboard test；**445 tests passed**；config 0/0。
+- Playwright：Audits actual filter（2 rows）、Performance actual（n=2 net +0.848）、Overview actual KPI、Live Run paper replay（真实执行）无 console error。
+
+## 关键决定（已执行）
+
+- **Real-money live 不启用**：paper 是默认；`/api/step4/live` 明确 `paper_only=true, real_live=false`；无真实下单。
+- Actual audited R 来自 **paper fills/exit/fees**（不是 selected counterfactual）；`basis=executed_order`。
+- `ExecutionRunner` busy 期间跳过的新 selected **不追单**；paper actual 与 research counterfactual 数量可以不同。
+- 旧 `src/execution/live_runner.py`/`exit_policy.py`/旧 dashboard 保持 legacy；新核心没新增 `step4_*` 文件。
+
+## 仍待 10/10
+
+1. `BinanceMarginBroker`（包装 `BinanceMarginClient`）+ live actual fill/exit events + `ExecutionRunner` threaded live loop + real reconciliation；real-money 需明确批准。
+2. dashboard 真 live 状态（owner/position/loop start-stop）；当前 `/live` 是 **paper replay**，不是真钱 live。
+3. 真实 multi-release priority（research release 也可）+ suppressed/busy 对照。
+4. legacy 退役：old dashboard routes/templates/JS/API、old `live_runner`/`exit_policy`/`guardian_adapter`/`adapter`、old `vp_*` configs、old JS runtime tests。
+5. forward validation（≥30–50 actual closed）& rubric 复核。

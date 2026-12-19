@@ -2,14 +2,16 @@
 {% block body_class %}v2-page{% endblock %}
 {% block title %}Live — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Live</h2><span class="hint">Step4 order management / loop integration — not wired yet</span></div>
+<div class="section-head"><h2>Live</h2><span class="hint">Paper execution wired through new ExecutionRunner/PaperBroker · real-money Binance live is OFF</span></div>
 <div id="v2-banner"></div>
 <section class="card" id="live2-status"><div class="empty">Loading…</div></section>
-<div class="section-head"><h2>To enable Step4 live</h2><span class="hint">TODO P0</span></div>
+<div class="section-head"><h2>Paper executions</h2><span class="hint">ledger owner / latest actual audit / run paper replay</span></div>
+<div id="live2-symbols"><div class="card"><div class="empty">Loading…</div></div></div>
+<div class="section-head"><h2>To enable real-money live</h2><span class="hint">deliberate, not automatic</span></div>
 <section class="card"><ol style="margin:4px 0 0 18px;line-height:1.9;color:var(--text-secondary);font-size:12px">
-  <li>Order management / live loop consumes <code>portfolio_decision.selected</code> — one symbol one order; busy/owner state in execution, not Step4.</li>
-  <li>Actual execution outcome audit: <code>basis=executed_order</code> + <code>execution_ref</code> / owner / fill; do not use selected counterfactual as actual for evolution.</li>
-  <li>Then add loop control + owner/positions/current selected here; priority is fixed config, not a live drag.</li>
+  <li>New <code>BinanceMarginBroker</code> wrapping existing <code>BinanceMarginClient</code>; live actual fill/exit events + reconciliation.</li>
+  <li>Paper is default and current; real-money live stays off. Enabling it needs explicit config + risk confirmation.</li>
+  <li>Busy/owner is execution state (one symbol one position); Step4 remains stateless. Priority is fixed config, not a live drag.</li>
 </ol></section>
 <div class="section-head"><h2>Current bindings</h2><span class="hint">priority fixed in config; no drag / no hot edit</span></div>
 <div id="live2-bindings"><div class="card"><div class="empty">Loading…</div></div></div>
