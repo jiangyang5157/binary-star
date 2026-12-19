@@ -155,8 +155,10 @@
     }
     async function load() {
       var sym = document.getElementById("a2-symbol").value; var out = document.getElementById("a2-outcome").value;
-      var bas = document.getElementById("a2-basis").value;
-      var q = "?basis=" + encodeURIComponent(bas) + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (out ? "&outcome=" + encodeURIComponent(out) : "");
+      var raw = document.getElementById("a2-basis").value;
+      var bas = raw.indexOf("actual") === 0 ? "actual" : raw;
+      var mode = raw === "actual_live" ? "live" : raw === "actual_paper" ? "paper" : "";
+      var q = "?basis=" + encodeURIComponent(bas) + (mode ? "&mode=" + mode : "") + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (out ? "&outcome=" + encodeURIComponent(out) : "");
       var d = await api("/api/step4/audits" + q); last = d.rows || [];
       var sel = document.getElementById("a2-symbol"); if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
       document.getElementById("a2-body").innerHTML = auditRows(last);
@@ -221,9 +223,12 @@
         '<text x="' + (W - R) + '" y="' + (Y(lastVal) - 8).toFixed(1) + '" text-anchor="end" fill="' + (lastVal >= 0 ? "#6fbf8f" : "#e07a7a") + '" font-size="11">' + esc(fmtVal(lastVal)) + '</text>';
     }
     async function load() {
-      var sym = document.getElementById("p2-symbol").value; var bas = document.getElementById("p2-basis").value;
+      var sym = document.getElementById("p2-symbol").value;
+      var raw = document.getElementById("p2-basis").value;
+      var bas = raw.indexOf("actual") === 0 ? "actual" : raw;
+      var mode = raw === "actual_live" ? "live" : raw === "actual_paper" ? "paper" : "";
       var metric = (document.getElementById("p2-metric") || {}).value || "r";
-      var d = await api("/api/step4/performance?basis=" + encodeURIComponent(bas) + (sym ? "&symbol=" + encodeURIComponent(sym) : ""));
+      var d = await api("/api/step4/performance?basis=" + encodeURIComponent(bas) + (mode ? "&mode=" + mode : "") + (sym ? "&symbol=" + encodeURIComponent(sym) : ""));
       var bb = document.getElementById("p2-basis-badge"); if (bb) { bb.textContent = "source: " + (d.basis_label || bas); bb.className = "badge " + (bas === "actual" ? "bull" : bas === "all" ? "neutral" : "warn"); }
       var sel = document.getElementById("p2-symbol");
       if (sel.options.length <= 1) (["BTCUSDT", "XAUTUSDT"]).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });

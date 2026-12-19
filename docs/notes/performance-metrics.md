@@ -25,3 +25,15 @@
 - X 轴按 `exit_ts` 时间；每个点 = 一笔已平仓 audit，颜色按 `exit_reason`（TP 绿 / SL 红 / timeout 金 / other 灰）；hover 显示 symbol / side / release / R / USDT / `decision_ref` / `execution_ref` / mode / basis。
 - 空状态：actual 无成交 → “No actual closed trades yet…”；research 无 → “No resolved research outcomes yet.”
 - 所有 actual/research 仍分 basis；不要混算。
+
+## Why "actual" used to include paper — and source split (2026-12-19)
+
+- `basis=executed_order` means **ledger execution actual** (passed through `ExecutionRunner`/`ExecutionLedger`), not "real money". `PaperBroker` and `BinanceMarginBroker` share the same execution path; `mode` is `paper` or `live`. So old paper replay produced `execution_outcome_audit` rows with `mode=paper`; `actual` included both.
+- That is useful for testing but misleading for live performance. Performance/Audits Source now splits:
+  - `Research (counterfactual)`
+  - `Actual — live` (`basis=actual&mode=live`)
+  - `Actual — paper` (`basis=actual&mode=paper`)
+  - `Actual — all (paper + live)` (`basis=actual`, default API behavior)
+  - `All (mixed…)`
+- API: `GET /api/step4/{performance,audits}?basis=...&mode=live|paper`; `basis_label` reflects actual live/paper/all. Badges show `ACTUAL (live)` / `ACTUAL (paper)`.
+- Use **Actual — live** for real-money performance; don't mix paper.

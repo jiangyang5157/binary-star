@@ -296,6 +296,7 @@ def step4_decision_detail(symbol: str, key: str) -> dict:
 @router.get("/audits")
 def step4_audits(symbol: Optional[str] = None, outcome: Optional[str] = None,
                  basis: str = Query("all", pattern="^(all|research|actual)$"),
+                 mode: str = Query("", pattern="^(|live|paper)$"),
                  limit: int = Query(200, ge=1, le=1000)) -> dict:
     rows = []
     for s in _symbols():
@@ -311,10 +312,13 @@ def step4_audits(symbol: Optional[str] = None, outcome: Optional[str] = None,
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
     if outcome:
         rows = [r for r in rows if r["exit_reason"] == outcome]
+    if mode:
+        rows = [r for r in rows if str(r.get("mode") or "") == mode]
     counts = {"all": sum(1 for r in rows), "research": sum(1 for r in rows if not r.get("actual")),
               "actual": sum(1 for r in rows if r.get("actual"))}
+    ab = "executed_order (actual " + (mode if mode else "paper/live") + ")" if mode else "executed_order (paper/live)"
     return {"total": len(rows), "rows": rows[:limit], "symbols": _symbols(), "limit": limit,
-            "basis": basis, "counts": counts, "actual_basis": "executed_order (paper/live)"}
+            "basis": basis, "mode": mode or "all", "counts": counts, "actual_basis": ab}
 
 
 @router.post("/audits/run")
@@ -332,7 +336,8 @@ def step4_run_audits(request: Request, symbol: str = Query(...)) -> dict:
 
 @router.get("/performance")
 def step4_performance(symbol: Optional[str] = None,
-                      basis: str = Query("research", pattern="^(research|actual|all)$")) -> dict:
+                      basis: str = Query("research", pattern="^(research|actual|all)$"),
+                      mode: str = Query("", pattern="^(|live|paper)$")) -> dict:
     rows = []
     for s in _symbols():
         stages = []
@@ -344,6 +349,8 @@ def step4_performance(symbol: Optional[str] = None,
             rows.extend(_audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
     if symbol:
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
+    if mode:
+        rows = [r for r in rows if str(r.get("mode") or "") == mode]
     rows.sort(key=lambda r: int(r.get("exit_ts") or r.get("ts") or 0))
     rs = [float(r.get("pnl_r") or 0.0) for r in rows]
     n = len(rows); wins = [x for x in rs if x > 0]; losses = [x for x in rs if x <= 0]
@@ -369,7 +376,7 @@ def step4_performance(symbol: Optional[str] = None,
         return {k: {"n": len(v), "net_r": round(sum(float(x.get("pnl_r") or 0) for x in v), 4),
                     "win_rate": round(sum(1 for x in v if float(x.get("pnl_r") or 0) > 0) / len(v), 4) if v else None}
                 for k, v in sorted(out.items())}
-    label = {"research": "selected_decision (counterfactual)", "actual": "executed_order (actual paper/live)",
+    label = {"research": "selected_decision (counterfactual)", "actual": "executed_order (actual " + (mode if mode else "paper/live") + ")",
              "all": "research + actual"}[basis]
     return {"n": n, "net_r": round(sum(rs), 4), "avg_r": round(sum(rs) / n, 4) if n else None,
             "win_rate": round(len(wins) / n, 4) if n else None, "gross_r": round(sum(float(r.get("gross_r") or 0) for r in rows), 4),
@@ -381,7 +388,7 @@ def step4_performance(symbol: Optional[str] = None,
             "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
             "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
             "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
-            "basis": basis, "basis_label": label, "actual": basis == "actual",
+            "basis": basis, "mode": mode or "all", "basis_label": label, "actual": basis == "actual",
             "execution_ref": None if basis == "research" else "per-row",
             "equity": eq, "by_release": _grp("release"), "by_side": _grp("side"),
             "by_outcome": _grp("exit_reason"), "trades": list(reversed(rows[-200:]))}
