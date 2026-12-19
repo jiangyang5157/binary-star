@@ -67,3 +67,29 @@ svg.chart-lg { width: 100%; height: 260px; display: block; }
 .v2-page .live-equity-row { align-items: center; }
 .v2-page .live-equity-row .input { flex: 1 1 auto; min-width: 0; }
 .v2-page .live-equity-row #live-equity-refresh { flex: 0 0 auto; height: 32px; padding: 0 9px; font-size: 14px; }
+
+
+/* Live controls: grid with shared top baseline; helper text under Cap/Equity no longer pushes inputs up. */
+.v2-page .live-controls {
+  display: grid;
+  grid-template-columns: minmax(116px, 0.9fr) 142px 142px minmax(172px, 1fr) minmax(238px, 1.25fr) auto auto;
+  gap: var(--sp-3); align-items: start;
+}
+.v2-page .live-controls .field { min-width: 0; margin-bottom: 0; }
+.v2-page .live-controls .field .lbl { min-height: 15px; line-height: 1.2; display: block; }
+.v2-page .live-controls .input { box-sizing: border-box; height: 32px; line-height: normal; }
+.v2-page .live-controls .row { min-height: 32px; align-items: center; }
+.v2-page .live-controls .btn { height: 32px; white-space: nowrap; }
+.v2-page .live-controls .small { line-height: 1.45; }
+@media (max-width: 1150px) {
+  .v2-page .live-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .v2-page .live-controls .field:nth-child(5) { grid-column: span 1; }
+}
+@media (max-width: 720px) {
+  .v2-page .live-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .v2-page .live-controls .field:nth-child(5) { grid-column: 1 / -1; }
+}
+@media (max-width: 480px) {
+  .v2-page .live-controls { grid-template-columns: 1fr; }
+  .v2-page .live-controls .field:nth-child(5) { grid-column: auto; }
+}
