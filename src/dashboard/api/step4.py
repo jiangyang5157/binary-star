@@ -431,16 +431,22 @@ def step4_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: O
     """Optional read-only sizing check; live-enabled + no cap uses realtime Binance equity (no order)."""
     cfg = load_system_config()
     try:
+        equity_source = "cap" if cap_usdt is not None else None
         if balance_usdt is None and cap_usdt is None and live_enabled():
             try:
                 from src.execution.binance_broker import BinanceMarginBroker
                 from src.infrastructure.binance.margin_client import BinanceMarginClient
                 balance_usdt = float(BinanceMarginBroker(BinanceMarginClient(), symbol.upper()).account_equity_usdt())
+                equity_source = "binance"
             except Exception as exc:  # noqa: BLE001
                 return {"ok": False, "reason": "equity_unavailable", "symbol": symbol.upper(),
                         "error": str(exc)[:200]}
         if balance_usdt is None:
             balance_usdt = 1000.0
+            if equity_source is None:
+                equity_source = "preview_default_1000"
+        elif equity_source is None:
+            equity_source = "param"
         source = decision_source_for(symbol, cfg)
         current = source.latest(symbol)
         view = source.latest_selected(symbol) if hasattr(source, "latest_selected") else current
@@ -462,6 +468,7 @@ def step4_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: O
                     "entry_ref": intent.entry_ref, "stop_loss": intent.stop_loss,
                     "take_profit": intent.take_profit,
                     "cap_usdt": cap_usdt, "balance_usdt": balance_usdt,
+                    "equity_source": equity_source,
                     "exchange_min_notional_checked": False,
                     "note": "risk base = cap if cap set, else equity; qty below min_order_qty → skip (no round-up)"})
         _action(request, "preflight", symbol=symbol.upper(), ok=out.get("ok"),

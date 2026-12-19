@@ -12,7 +12,7 @@
     <div class="field tight"><span class="lbl">Mode</span><div class="seg"><button type="button" class="on">LIVE</button></div></div>
     <div class="field tight"><label class="lbl" for="live-symbol">Symbol</label><select class="input" id="live-symbol"><option value="XAUTUSDT">XAUTUSDT</option><option value="BTCUSDT">BTCUSDT</option></select></div>
     <div class="field tight"><label class="lbl" for="live-risk">Risk % (override)</label><input class="input" id="live-risk" type="number" min="0.01" step="0.1" value="0.5" placeholder="decision risk (0.5)"></div>
-    <div class="field tight"><label class="lbl">Realtime equity (USDT)</label><input class="input" id="live-equity" value="—" readonly title="from Binance cross margin account (net asset, USDT terms)"></div>
+    <div class="field tight"><label class="lbl" for="live-equity">Realtime equity (USDT) · read-only</label><input class="input" id="live-equity" value="—" readonly placeholder="— (read-only; Preflight/Start refreshes)" title="Read-only: from Binance cross margin account; not manually editable. Preflight or a running Live session refreshes it."><div class="small muted" style="margin-top:4px">由 Binance 账户实时读取，不可手输；Preflight / Start 会刷新</div></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button type="button" class="btn primary" id="live-start">Start Live</button></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button type="button" class="btn danger" id="live-stop">Stop Live</button></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button type="button" class="btn" id="live-preflight">Preflight</button></div>
