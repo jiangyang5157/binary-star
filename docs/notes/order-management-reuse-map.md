@@ -44,14 +44,22 @@
 
 ## 4. 建议的实现方式（最小改动）
 
-- **不要另起 `src/order_management/` 重写**；在 `src/execution/` 内加：
-  - `step4_adapter.py`（Step4 selected/order_intent → Action/OrderPlan、execution_ref/owner/meta）
-  - `step4_runner.py`（复用 LiveRunner 的线程/持久化/状态，替换 `_decide`；或给 `LiveRunner` 注入 decision source）
+- **不要另起 `src/order_management/` 重写**；在 `src/execution/` 内按 domain name 加（命名详见 [`order-management-architecture.md`](order-management-architecture.md)，**不用 `step4_*` 文件**）：
+  - `intents.py`（canonical `OrderIntent`） + `decision_sources.py`（`PortfolioDecisionSource` / `StrategyDecisionSource`）——取代 `step4_adapter.py`
+  - `execution_runner.py`（generic runner；复用现有 LiveRunner 线程/持久化/状态模式，注入 decision source + broker + exit policy）
   - `paper_broker.py`（从 `test_live_replay.PaperExchange` 提炼，OHLC/gap/fee）
-  - `execution_ledger.py`（append-only execution/fill/exit records；`execution_ref` 主键）
-  - 在 `exit_policy.py` 加 `fixed_sl_tp()`（或直接构造 config），避免默认 trailing/partial。
+  - `brokers.py` / `binance_broker.py`（包装 `BinanceMarginClient`；paper/live 同一接口）
+  - `exit_policies.py`（`FixedSlTpPolicy` v1 + optional legacy adapter；不启用旧默认 trailing/partial）
+  - `ledger.py`（append-only execution/fill/exit records；`execution_ref` 主键）
+  - `reconciler.py`（restart/periodic reconcile）
 - 旧 `LiveRunner` / `live.js` / `/api/loop` 先不删；新 `Step4LiveRunner` 通过新 API 驱动新 `/live`；等新链路通过 paper/actual audit 后再切换/退役旧 runner。
 - 回归：先跑旧执行测试（确保复用不破坏），再加 Step4 adapter/paper/step4 runner/actual audit 测试；`ExecutionLoop` 的 no-redecide、pending timeout、OCO 测试继续复用。
+
+## 4.1 命名更新（2026-12-19）
+
+- 不用 `step4_adapter.py` / `step4_runner.py`；改为 domain name：`intents.py`、`decision_sources.py`、`execution_runner.py`、`paper_broker.py`、`binance_broker.py`、`exit_policies.py`、`ledger.py`、`reconciler.py`。
+- `Step4` 只留在 workflow artifacts/stages（`portfolio_decision` / `strategy_decision` / `portfolio_outcome_audit`）；actual audit 叫 `execution_outcome_audit`，不是 `step4_*`。
+- 完整 ports & adapters 设计见 [`order-management-architecture.md`](order-management-architecture.md)。
 
 ## 5. 一句话
 
