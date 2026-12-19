@@ -230,7 +230,13 @@ class ExecutionRunner:
                 if p is None:
                     self.last_error = "fill_without_pending"
                     self._log("error", level="error", reason="fill_without_pending", price=ev.price,
-                              qty=ev.qty, event_ts=ev.ts)
+                              qty=ev.qty, order_id=ev.order_id, event_ts=ev.ts)
+                    continue
+                if ev.order_id and p.get("order_id") and str(ev.order_id) != str(p["order_id"]):
+                    self.last_error = "fill_order_mismatch"
+                    self._log("error", level="error", reason="fill_order_mismatch",
+                              expected_order_id=p.get("order_id"), event_order_id=ev.order_id,
+                              price=ev.price, qty=ev.qty, event_ts=ev.ts)
                     continue
                 self.ledger.record_filled(p["execution_ref"], ts=ev.ts, price=ev.price,
                                           qty=ev.qty, order_id=ev.order_id or p.get("order_id"))
@@ -245,6 +251,16 @@ class ExecutionRunner:
                     self._log("protect", execution_ref=p["execution_ref"], ok=bool(ok),
                               stop_loss=pos.stop_loss, take_profit=pos.take_profit,
                               level=(None if ok else "warn"))
+                    if not ok:
+                        # live safety: never leave a filled position naked if OCO placement failed
+                        try:
+                            emergency = bool(self.broker.execute_market_close(self.symbol))
+                        except Exception:  # noqa: BLE001
+                            emergency = False
+                        self.last_error = "protect_failed_emergency_close" if emergency else "protect_failed"
+                        self._log("protect_failed_emergency_close" if emergency else "error",
+                                  level="error" if not emergency else "warn",
+                                  execution_ref=p["execution_ref"], emergency_close=emergency)
             elif ev.kind == "exit":
                 ref = (self._open or {}).get("execution_ref") or (self._pending or {}).get("execution_ref")
                 if not ref:
@@ -260,8 +276,6 @@ class ExecutionRunner:
                 self._log("exit", execution_ref=ref, exit_reason=ev.reason, price=ev.price,
                           qty=ev.qty, fee=ev.fee, gap_stop=ev.gap_stop, bars_held=ev.bars_held,
                           event_ts=ev.ts)
-                if self._blocked_reason in ("open",):
-                    self._blocked_reason = ""
                 if self._blocked_reason in ("open",):
                     self._blocked_reason = ""
 

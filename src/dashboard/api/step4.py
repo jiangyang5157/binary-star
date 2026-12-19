@@ -19,6 +19,8 @@ from src.pipeline.strategy_decision.config import load_decision_portfolio
 from src.execution.decision_sources import decision_source_for
 from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
+from src.execution.live_loop import (get_live, live_enabled, live_status, start_live,
+                                     stop_live)
 from src.execution.paper_replay import run_paper_replay
 from src.execution.sizing import preview_sizing
 from src.stages.portfolio_outcome_audit import audit_symbol
@@ -379,21 +381,66 @@ def _live_symbol(s: str, root) -> dict:
 
 @router.get("/live")
 def step4_live() -> dict:
-    cfg = load_system_config()
-    root = data_root_for(cfg)
-    return {"wired": True, "mode": "paper", "paper_only": True, "real_live": False,
-            "message": "Paper execution is wired through ExecutionRunner/PaperBroker. Real-money Binance live adapter is intentionally not enabled.",
+    """Live A status only (no paper replay; paper remains under research API)."""
+    enabled = live_enabled()
+    sessions = live_status()
+    return {"wired": True, "mode": "live", "paper_only": False, "real_live": enabled,
+            "live_enabled": enabled, "sessions": sessions,
             "bindings": _bindings(), "symbols": _symbols(),
-            "per_symbol": {s: _live_symbol(s, root) for s in _symbols()}}
+            "message": ("Real-money live is ENABLED (Binance Spot Margin Cross); user must Start/Stop explicitly."
+                        if enabled else
+                        "Real-money live is disabled. Start server with ENABLE_REAL_LIVE=1 to enable; real orders only after you press Start.")}
+
+
+@router.post("/live/start")
+def step4_live_start(request: Request, symbol: str = Query(...),
+                     risk_pct: Optional[float] = None) -> dict:
+    if not live_enabled():
+        _action(request, "live_start_denied", level="warn", symbol=symbol.upper(),
+                reason="ENABLE_REAL_LIVE not enabled")
+        raise HTTPException(status_code=400, detail="real live disabled: start server with ENABLE_REAL_LIVE=1")
+    cfg = load_system_config()
+    try:
+        loop = start_live(symbol, risk_pct_override=risk_pct)
+        out = loop.status()
+        _action(request, "live_start", symbol=symbol.upper(), run_id=out.get("run_id"),
+                risk_pct_override=risk_pct, equity_usdt=out.get("equity_usdt"))
+        return out
+    except Exception as e:  # noqa: BLE001
+        _action(request, "action_error", level="error", action="live_start",
+                symbol=symbol.upper(), error=str(e)[:300])
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/live/stop")
+def step4_live_stop(request: Request, symbol: str = Query(...)) -> dict:
+    try:
+        out = stop_live(symbol)
+        _action(request, "live_stop", symbol=symbol.upper(), stopped=bool(out))
+        return {"stopped": bool(out), "status": out}
+    except Exception as e:  # noqa: BLE001
+        _action(request, "action_error", level="error", action="live_stop",
+                symbol=symbol.upper(), error=str(e)[:300])
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/live/preflight")
 def step4_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: Optional[float] = None,
                          risk_pct: Optional[float] = None,
-                         balance_usdt: float = 1000.0) -> dict:
-    """Read-only sizing/preflight: latest selected intent + cap/risk/equity → qty/notional/risk."""
+                         balance_usdt: Optional[float] = None) -> dict:
+    """Optional read-only sizing check; live-enabled + no cap uses realtime Binance equity (no order)."""
     cfg = load_system_config()
     try:
+        if balance_usdt is None and cap_usdt is None and live_enabled():
+            try:
+                from src.execution.binance_broker import BinanceMarginBroker
+                from src.infrastructure.binance.margin_client import BinanceMarginClient
+                balance_usdt = float(BinanceMarginBroker(BinanceMarginClient(), symbol.upper()).account_equity_usdt())
+            except Exception as exc:  # noqa: BLE001
+                return {"ok": False, "reason": "equity_unavailable", "symbol": symbol.upper(),
+                        "error": str(exc)[:200]}
+        if balance_usdt is None:
+            balance_usdt = 1000.0
         source = decision_source_for(symbol, cfg)
         current = source.latest(symbol)
         view = source.latest_selected(symbol) if hasattr(source, "latest_selected") else current

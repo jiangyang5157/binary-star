@@ -1,0 +1,89 @@
+# Live A 设计 / 实现（P0）— Binance Spot Margin Cross · user-operated
+
+## 状态（2026-12-19）
+
+- **P0 代码已落盘**：`BinanceMarginBroker` + `LiveLoop` (A) + `/live` real UX + `/api/step4/live/{start,stop}` + live logs + actual audit 触发。
+- **真实账户 canary 尚未跑**（本环境未用真实 key 发单；unit/fake 测试通过）。默认 `ENABLE_REAL_LIVE` 未设置 → Start 拒绝、无真实订单。
+- **live 默认 30m**（profile `15m_1h`，`decision_micro_bars=2`）；15m grid 仍 disabled（pilot one-position gate 不支持）。
+- **无 cap**：risk base = realtime Binance cross-margin account equity；`risk_usdt = equity × risk_pct`；默认 0.5%，可 override 0.1%，后续可 1%。
+- **无 daily-loss halt**。open/pending 旧语义；`Stop` 只停新决策/新单，不自动平仓；已有 SL/TP/OCO 留在交易所。
+- **P1**: forward validation 定义见下；legacy retirement / 多 release 真实 priority 尚未完成（等 live canary 后再动，避免提前删旧路径）。
+
+## 1. 组件
+
+| 文件 | 作用 |
+|---|---|
+| `src/execution/binance_broker.py` | `BinanceMarginBroker`：包 `BinanceMarginClient`；place market/OCO/cancel/close/position/avg-entry；poll 真实 fill/exit；`account_equity_usdt()` |
+| `src/execution/live_loop.py` | `LiveLoop`：每 tick 刷新 equity → poll fills/exits → 到 decision grid 收盘跑 Step1→2→3(none)→Step4 → `ExecutionRunner`；`MinTsDecisionSource` 过滤 start 前旧 artifact；actual audit |
+| `src/execution/execution_runner.py` | 原有 open/pending/ledger/risk/sizing 核心（live 复用）；新增 fill order-id mismatch guard + OCO 失败 emergency close |
+| `src/dashboard/api/step4.py` | `GET /api/step4/live` 状态；`POST /api/step4/live/start|stop`；preflight 可选（live enabled + no cap 时读 realtime equity） |
+| `src/dashboard/templates/live_v2.html` + `v2.js` | `/live` 只保留 Live 控件；Start/Stop 需确认；preflight 可选；live sessions/owner/position/pending/actual |
+
+## 2. 真实账户下的执行流
+
+```text
+ENABLE_REAL_LIVE=1 server
+  user presses Start Live (symbol; risk override optional)
+    LiveLoop.start(): min_decision_ts=now
+    every tick (default 15s):
+      account equity ← Binance cross account (totalNetAssetOfBtc × BTC price; fallback assets)
+      runner.on_bar(): poll fills/exits; manage existing owner
+      if latest closed decision ts >= min_decision_ts and not yet cycled:
+        ensure_history(最近 3d 增量) → observation(ts) → strategy_decision(ts) [Step4 0 LLM]
+        runner.on_bar(): selected → ExecutionRunner
+      if closed count changed → execution_outcome_audit (actual)
+```
+
+- `decision_ts` = 决策 bar 的 open_time；`window_at` 用该 bar 收盘（ts+micro）的窗口；live 只在 `ts+micro <= now` 后运行该 ts。
+- `MinTsDecisionSource`：session start 之前的旧 decisions（research artifacts）一律不执行。
+- 实时 equity 获取失败/0 → 不开新仓（risk base 0 → size_zero 或 risk/equity_error log）；已有仓位继续管理。
+- `ExecutionRunner`：open owner → 任何新 ENTER 不新开/不反转；pending → 新 ENTER cancel 旧 pending → 新 execution_ref；HOLD 保留；同一 decision 忽略；cancel 失败保留旧 pending 不重复下单。
+- 真实 fill：position 出现 → `get_avg_entry_price` 为 actual entry；`protect` → `place_oco_order`；OCO 失败 → 立即 `execute_market_close` 并 error log（不裸仓）。
+- 真实 exit：position 消失 → `get_my_trades` 汇总平仓 trades 的加权价格/手续费；reason 由 exit 价 vs SL/TP 推断（`tp`/`sl`/`manual`）；`bars_held` 按 15m 计算。
+- `Stop`：停止 loop（不自动 close）；已有仓位仍由交易所 SL/TP/OCO 保护；要手动平仓/处理。
+- Logs：`live/session_start|decision_cycle_done|decision_cycle_error|stop|error`、`risk/account_equity|equity_error`、`execution/*`、`history/*`、`observation/*`、`strategy_decision/*`、`execution_outcome_audit/*`。
+
+## 3. 启动
+
+```bash
+# .env: BINANCE_API_KEY / BINANCE_API_SECRET (Spot Margin Cross permissions; not futures)
+ENABLE_REAL_LIVE=1 python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
+# open http://127.0.0.1:8123/live ; optional Preflight; Start Live → confirm
+```
+
+- 不设 `ENABLE_REAL_LIVE`：UI 显示 LIVE DISABLED；`POST /api/step4/live/start` 返回 400；无 Binance client 创建。
+- fake client 仅单测（`tests/unit/test_live_broker.py`），不是 gate；真实 canary 直接走真实账户小仓。
+- `preflight` 是可选 sizing 预览（live enabled 且 no cap 时读当前 equity）；不是 gate。
+
+## 4. 已知限制 / 尚未验证（必须知道）
+
+- **尚未真实账户测试**：`run_step4_cycle` 的 `ensure_history` 真实网络路径、真实 `margin_my_trades`/OCO 状态、实际 fill 延迟与滑点需 canary 验证；fake tests 只覆盖 adapter/loop 逻辑。
+- **fee**：`commission` 假设为 quote 资产（USDT）；若 Binance 以 BNB 抵扣，需要再换算；`get_my_trades` 返回的 commission 最终以实际账户为准。
+- **margin borrow interest**：Spot Margin Cross 借币利息未进入 Step4 research/outcome R；live actual audit 也尚未包含 interest（后续 P1 补/监控）。实际 PnL 可能低于 counterfactual。
+- **exit reason**：由成交均价 vs SL/TP 推断；OCO stop-limit 滑点/手动平仓可能归为 `manual` 或 `sl`（需用真实 fill 校正）。
+- **pending cancel race**：cancel 后旧单若仍成交，`fill_order_mismatch` 会 error log；当前不会自动接管该 orphan fill（需人工/后续 reconcile 增强）。真实 canary 先小仓观察。
+- **无 daily-loss halt**；无自动平仓；`Stop` 不保护已有仓位的 SL/TP 之外；必须确认 OCO 已挂成功（logs `execution/protect ok=true`）。
+- **15m** 仍 disabled；full 15m revalidation 未做。
+- **multi-release real priority**：当前 live 走 portfolio/strategy selected；多 release 真实优先级/对照尚待 P1。
+- **legacy**：旧 dashboard/routes/JS、旧 runner/exit policy、旧 vp_* 仍在（低优先级保留）；P1 等 canary 后清理。
+
+## 5. P1 — forward validation 是什么
+
+**不是启动前必须完成的任务；是启动之后、用真实成交累积的样本验证。**
+
+- 含义：live 运行后，每笔真实 fill → exit 形成 `execution_outcome_audit`（basis=executed_order, actual）；累积 **≥30–50 笔 actual closed** 后，比较：
+  - actual vs research/counterfactual：fill 延迟/滑点、fee、interest、TP/SL/OCO 实际触发、exit 原因分布；
+  - actual n / netR / PF / worst / maxDD / 胜率 vs 预期；
+  - busy 跳过/owner 冲突、pending 替换、OCO 失败、reconcile 异常；
+  - 数据/日志是否可逐笔 `run_id/execution_ref/flow_id` 追溯。
+- 为什么 30–50：统计上小样本（<~20）波动大；30–50 才能初步判断执行偏差/策略衰减；不是“必须 50 才允许 live”——**开始 live 用小风险（0.5%）即可，forward validation 是逐步累积，之后才考虑风险加到 1% / 其他 release**。
+- 怎么算：`/api/step4/performance?basis=actual` / `/audits?basis=actual`；日志按 actual ref 查；达标后再评估。
+- 当前：0 笔 real actual closed；尚未开始 forward validation。
+
+## 6. P1 剩余（待 live canary 后）
+
+- [ ] legacy dashboard/routes/JS、旧 `live_runner/exit_policy/guardian_adapter/adapter`、旧 `vp_*` 退役（先确认新 live 稳定，避免破坏回滚）。
+- [ ] multi-release 真实 priority / suppressed 的 live 观测/对照（当前 portfolio selected）。
+- [ ] actual audit 计入 margin interest / BNB fee 换算（如可得）；真实 fill/exit 原因精确化。
+- [ ] forward validation ≥30–50 actual closed 的对比报告；之后评估 risk 0.5%→1%。
+- [ ] pending cancel race/orphan fill 的 reconcile 增强；可用真实 canary 日志驱动。

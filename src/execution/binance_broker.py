@@ -1,0 +1,213 @@
+"""Binance Spot Margin (Cross) Broker adapter for the new execution core.
+
+Reuses BinanceMarginClient for orders/OCO/position/avg-entry/trades; this adapter only
+translates real exchange state into BrokerEvents (actual fill/exit/fee) and account equity.
+No strategy logic here. Real orders only happen when a LiveLoop is started by the user.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, List, Optional
+
+from src.execution.brokers import BrokerEvent, Position
+
+
+class BinanceMarginBroker:
+    def __init__(self, client: Any, symbol: str, *, bar_ms: int = 900_000):
+        self.client = client
+        self.symbol = symbol.upper()
+        self.bar_ms = int(bar_ms)
+        self._pending: Optional[dict] = None
+        self._tracked: Optional[dict] = None
+        self._events: List[BrokerEvent] = []
+        self._last_price = 0.0
+
+    # ── helpers ──────────────────────────────────────────────────
+    def _net_qty(self) -> float:
+        try:
+            pos = self.client.get_symbol_position(self.symbol)
+            return abs(float(getattr(pos, "net_qty", 0.0) or 0.0)) if pos else 0.0
+        except Exception:  # noqa: BLE001
+            return 0.0
+
+    def _position_obj(self) -> Optional[Position]:
+        try:
+            pos = self.client.get_symbol_position(self.symbol)
+        except Exception:  # noqa: BLE001
+            return None
+        if pos is None:
+            return None
+        net = float(getattr(pos, "net_qty", 0.0) or 0.0)
+        if abs(net) <= 0:
+            return None
+        side = "LONG" if net > 0 else "SHORT"
+        qty = abs(net)
+        entry = 0.0
+        try:
+            entry = float(self.client.get_avg_entry_price(self.symbol, net) or 0.0)
+        except Exception:  # noqa: BLE001
+            entry = 0.0
+        if entry <= 0 and self._tracked:
+            entry = float(self._tracked.get("entry") or 0.0)
+        sl = (self._tracked or {}).get("sl")
+        tp = (self._tracked or {}).get("tp")
+        return Position(self.symbol, side, qty, entry, sl, tp)
+
+    def _trades(self) -> list:
+        try:
+            fn = getattr(self.client, "get_my_trades", None)
+            if fn is not None:
+                return list(fn(self.symbol, 500) or [])
+            raw = getattr(self.client, "client", None)
+            if raw is not None:
+                return list(raw.margin_my_trades(symbol=self.symbol, limit=500) or [])
+        except Exception:  # noqa: BLE001
+            return []
+        return []
+
+    def _exit_side(self, side: str) -> str:
+        return "SELL" if side == "LONG" else "BUY"
+
+    def _avg(self, qty: float) -> float:
+        try:
+            return float(self.client.get_avg_entry_price(self.symbol, qty) or 0.0)
+        except Exception:  # noqa: BLE001
+            return 0.0
+
+    def on_bar(self, bar) -> None:
+        if isinstance(bar, dict):
+            self._last_price = float(bar.get("close") or bar.get("open") or self._last_price)
+        self._poll()
+
+    def _poll(self) -> None:
+        net = self._net_qty()
+        # fill detection: market order accepted, position now exists
+        if self._pending is not None and net > 0:
+            p = self._pending
+            entry = self._avg(net) or self._last_price or float(p.get("entry_ref") or 0.0)
+            self._tracked = {"side": p["side"], "qty": net, "entry": entry,
+                             "fill_ts": int(p.get("ts") or 0), "sl": p.get("sl"), "tp": p.get("tp")}
+            self._pending = None
+            self._events.append(BrokerEvent("fill", self.symbol, int(self._tracked["fill_ts"]),
+                                            float(entry), float(net), order_id=str(p.get("order_id") or "")))
+        # orphan/live-restart position: track it (no fill event; runner reconcile owns it)
+        if self._tracked is None and self._pending is None and net > 0:
+            pos = self._position_obj()
+            if pos is not None:
+                self._tracked = {"side": pos.side, "qty": pos.qty, "entry": pos.entry_price,
+                                 "fill_ts": 0, "sl": pos.stop_loss, "tp": pos.take_profit}
+        # exit detection: tracked position gone
+        if self._tracked is not None and net <= 0:
+            tr = self._tracked
+            since = int(tr.get("fill_ts") or 0)
+            closing = self._exit_side(tr["side"])
+            rows = []
+            for t in self._trades():
+                try:
+                    ts = int(t.get("time") or t.get("updateTime") or 0)
+                    is_buyer = bool(t.get("isBuyer", False))
+                    if ts and ts > since and ((closing == "BUY") == is_buyer):
+                        rows.append(t)
+                except Exception:  # noqa: BLE001
+                    continue
+            qty_sum = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
+            px_sum = sum(float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
+            fee = sum(float(r.get("commission") or 0) for r in rows)
+            exit_price = (px_sum / qty_sum) if qty_sum > 0 else (self._last_price or tr["entry"])
+            exit_ts = max([int(r.get("time") or 0) for r in rows] or [0]) or 0
+            if exit_ts <= 0:
+                exit_ts = since + self.bar_ms
+            sl = tr.get("sl"); tp = tr.get("tp"); reason = "manual"
+            if sl is not None and tp is not None:
+                if tr["side"] == "LONG":
+                    reason = "sl" if exit_price <= float(sl) else ("tp" if exit_price >= float(tp) else "manual")
+                else:
+                    reason = "sl" if exit_price >= float(sl) else ("tp" if exit_price <= float(tp) else "manual")
+            bars = max(1, int(round((exit_ts - since) / self.bar_ms))) if since else None
+            self._events.append(BrokerEvent("exit", self.symbol, int(exit_ts), float(exit_price),
+                                            float(tr["qty"]), reason=reason, fee=float(fee),
+                                            gap_stop=False, bars_held=bars))
+            self._tracked = None
+
+    # ── Broker protocol ──────────────────────────────────────────
+    def drain_events(self) -> List[BrokerEvent]:
+        out, self._events = self._events, []
+        return out
+
+    def get_position(self, symbol: str) -> Optional[Position]:
+        return self._position_obj() if symbol.upper() == self.symbol else None
+
+    def get_avg_entry_price(self, symbol: str, qty: float) -> float:
+        return self._avg(qty) if symbol.upper() == self.symbol else 0.0
+
+    def place_market_order(self, symbol: str, side: str, qty: float, *,
+                           stop_loss: Optional[float] = None,
+                           take_profit: Optional[float] = None) -> Optional[str]:
+        if symbol.upper() != self.symbol or qty <= 0:
+            return None
+        if self._pending is not None or self._net_qty() > 0:
+            return None
+        try:
+            oid = self.client.place_market_order(symbol, side, float(qty))
+        except Exception:  # noqa: BLE001
+            return None
+        if oid is None:
+            return None
+        bside = "LONG" if side.upper() == "BUY" else "SHORT"
+        self._pending = {"side": bside, "qty": float(qty), "sl": stop_loss, "tp": take_profit,
+                         "order_id": str(oid), "ts": int(time.time() * 1000), "entry_ref": 0.0}
+        return str(oid)
+
+    def place_oco_order(self, symbol: str, side: str, qty: float, price: float,
+                        stop_price: float, stop_limit_price: float) -> bool:
+        if symbol.upper() != self.symbol:
+            return False
+        try:
+            ok = bool(self.client.place_oco_order(symbol, side, qty, price, stop_price, stop_limit_price))
+        except Exception:  # noqa: BLE001
+            return False
+        if ok and self._tracked is not None:
+            self._tracked["sl"] = float(stop_price)
+            self._tracked["tp"] = float(price)
+        return ok
+
+    def cancel_all_symbol_orders(self, symbol: str) -> bool:
+        if symbol.upper() != self.symbol:
+            return False
+        try:
+            ok = bool(self.client.cancel_all_symbol_orders(symbol))
+        except Exception:  # noqa: BLE001
+            return False
+        if ok:
+            self._pending = None
+        return ok
+
+    def execute_market_close(self, symbol: str) -> bool:
+        if symbol.upper() != self.symbol:
+            return False
+        try:
+            return bool(self.client.execute_market_close(symbol))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def account_equity_usdt(self) -> float:
+        """Realtime cross-margin account net equity in USDT terms (via BTC net asset)."""
+        try:
+            acct = self.client.get_cross_margin_account()
+            btc = float(getattr(acct, "total_net_asset_of_btc", 0.0) or 0.0)
+            px = float(self.client.get_ticker_price("BTCUSDT") or 0.0)
+            if btc > 0 and px > 0:
+                return btc * px
+            # fallback: USDT net asset + other assets marked at ticker
+            total = 0.0
+            for a in getattr(acct, "assets", []) or []:
+                net = float(getattr(a, "net_asset", 0.0) or 0.0)
+                asset = str(getattr(a, "asset", ""))
+                if asset == "USDT":
+                    total += net
+                elif asset and net:
+                    p = float(self.client.get_ticker_price(asset + "USDT") or 0.0)
+                    total += net * p
+            return total
+        except Exception:  # noqa: BLE001
+            return 0.0

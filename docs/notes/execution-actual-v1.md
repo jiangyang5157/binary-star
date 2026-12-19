@@ -3,7 +3,7 @@
 ## 当前自评：9/10（scope: paper-first execution core + actual dashboard）
 
 **9/10 已达成**：新 order management core + paper execution + actual execution outcome audit + dashboard Actual 视图 + `/live` paper 页面 + 真实 CLI paper replay + 445 tests。  
-**不是 10/10**：真实 Binance live broker/live actual fill events/threaded live loop 尚未接入（**real-money live 默认关闭**）；真实 multi-release priority 未跑；legacy dashboard/runner/exit policy 未退役；forward validation 未做。
+**不是 10/10**：Live A P0 已接入 `BinanceMarginBroker`/`LiveLoop`/real `/live`（`ENABLE_REAL_LIVE=1`；默认关闭；真实 canary 未跑）；真实 multi-release priority 未跑；legacy dashboard/runner/exit policy 未退役；forward validation 未做。
 
 ## 本轮新增（2026-12-19）
 
@@ -28,7 +28,7 @@
 - tests：`tests/unit/test_execution_core.py` 8（含 sizing/reset）+ actual/preflight dashboard tests；**448 tests passed**；config 0/0。
 - Playwright：Audits actual filter（1 row）、Performance actual（n=1 net +1.954）、Overview actual KPI、Live Execution controls/Preflight（cap 100/risk 0.5 OK；cap 100/risk 0.1 SKIP；Risk1.0 OK）/Run fresh paper replay 无 console error。
 - **Fresh replay**：`Run paper replay` 默认 `fresh=True`，先重置该 symbol 的 paper ledger + execution_outcome_audit（若存在 non-paper/live 数据则拒绝）；避免重复 replay 时把历史上 busy 被 skip 的 selected 补执行（之前重复点击曾造成 BTC actual 2 笔不一致）。
-- **Live UX controls**：Mode `Paper replay` / `Live (off)`；symbol、Cap USDT、Risk % (override)、Paper equity USDT、Preflight、Run fresh paper replay；`/api/step4/live/preflight` 只读 sizing；风险基数 cap-if-set-else-equity；min qty 不足 skip。
+- **Live UX controls（2026-12-19 更新）**：`/live` 只保留 Live；symbol、Risk % override、realtime equity、Start/Stop、Preflight；无 cap/equity；`ENABLE_REAL_LIVE=1` 才 enable。Paper replay 从 /live 主流程移除（研究 API 仍保留）。
 
 ## 关键决定（已执行）
 
@@ -48,7 +48,7 @@
 ## Live UX controls（ready for user play，2026-12-19）
 
 - `/live`：`Execution controls`：
-  - Mode: **Paper replay**（active）/ **Live (off)**（disabled；real-money live 未接）
+  - Mode: **Live**（`ENABLE_REAL_LIVE=1` 才可 Start；默认 disabled；paper 不在 /live 主流程）
   - Symbol、Cap USDT、Risk % (override)、Paper equity USDT
   - **Preflight**：只读 sizing；使用 latest ENTER（如 latest 是 HOLD 会标明 “current latest = HOLD; preview uses latest ENTER”）；显示 risk base/source、risk USDT、qty、notional、min qty、entry/SL/TP、decision ref；min qty 不足显示 SKIP。
   - **Run fresh paper replay**：默认重置该 symbol 的 paper ledger/actual audits 后重放；`/live` per-symbol 显示 submitted/closed/actual audits/ledger events/latest actual。

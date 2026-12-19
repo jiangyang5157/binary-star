@@ -40,8 +40,8 @@
 | `dashboard` | request / preflight / paper_replay / audit_run / actual_audit_run / action_error / client_error | request_id/flow_id、method/path/status/elapsed_ms、action params/result、error、page/message/stack |
 | `server` | start | version/commit/data_root/port |
 | `job` | start / done | 旧后台 job 外壳（legacy 仍保留） |
-| `risk` | **planned** `account_equity` / `equity_error`（实时账户权益；获取失败不开新仓） | live A 接入时新增；daily-loss halt 已撤回默认 |
-| `live` | **planned** session_start/stop、decision_cycle_start/done、error | live loop A；复用 execution 事件 |
+| `risk` | **implemented** `account_equity` / `equity_error`（realtime Binance cross equity；获取失败不开新仓） | live A P0；无 daily-loss halt |
+| `live` | **implemented** session_start/stop、decision_cycle_done/error、error | live loop A；复用 execution 事件 |
 
 > **`order_skipped` reason**：`bad_intent` / `below_min_qty` / `size_zero` / `broker_rejected`。  
 > **`decision_skipped` reason**：`busy`（open owner 存在）/ `blocked` / `hold` / `pending_hold`（pending 仍保留）/ `already_handled`。  
@@ -63,7 +63,7 @@
 | 某次 paper replay 不一致 | `paper/start` 参数 fresh/cap/risk/equity → `execution` → `paper/done`；看 fresh reset 是否执行（non-paper ledger 会拒绝） |
 | 重启后是否重复下单 | `execution/reconcile` status（flat/pending/open/orphan_position/missing_position）+ owner/ledger；`decision_skipped/already_handled` |
 
-## 5. Live A（已确认方向；尚未实现）日志契约
+## 5. Live A（P0 已实现；真实 canary 未跑）日志
 
 Live loop = 每个 decision interval 跑 Step4 决策链（history → observation → strategy_decision/portfolio_decision → selected），然后由 `ExecutionRunner` 执行；**目前只实现了 paper replay；真实 Binance adapter/live loop 未接**。接入时按以下事件补齐（component=`live` / `risk` / `execution`）：
 

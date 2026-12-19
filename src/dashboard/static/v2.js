@@ -195,43 +195,56 @@
 
   async function initLive() {
     function val(id) { var x = (document.getElementById(id).value || "").trim(); return x === "" ? null : Number(x); }
-    function qs(sym) {
-      var cap = val("live-cap"); var risk = val("live-risk"); var eq = val("live-equity");
-      return "symbol=" + encodeURIComponent(sym) + (cap != null ? "&cap_usdt=" + cap : "") + (risk != null ? "&risk_pct=" + risk : "") + (eq != null ? "&balance_usdt=" + eq : "");
-    }
+    function currentSymbol() { return document.getElementById("live-symbol").value; }
     function renderPreflight(d) {
       var box = document.getElementById("live2-preflight");
-      if (!d || d.ok === false && d.reason === "no_selected_decision") { box.innerHTML = '<div class="notice warn">No selected decision (ENTER) for this symbol — nothing to execute.</div>'; return; }
-      if (!d.ok) { box.innerHTML = '<div class="notice warn"><b>SKIP — ' + esc(d.reason || "not executable") + '</b> ' + (d.current_action && d.current_action !== "enter" ? '<span class="badge warn">current latest = HOLD</span> ' : '') + '<br>risk base ' + esc(d.risk_base_source || "") + ' $' + esc(fmt(d.risk_base_usdt, 2)) + ' · risk ' + esc(d.risk_pct_effective) + '% = $' + esc(fmt(d.risk_usdt, 2)) + ' · qty ' + esc(fmt(d.qty, 6)) + ' < min qty ' + esc(d.min_order_qty) + '</div>'; return; }
+      if (!d) { box.innerHTML = ""; return; }
+      if (d.ok === false && d.reason === "no_selected_decision") { box.innerHTML = '<div class="notice warn">No selected decision (ENTER) for this symbol.</div>'; return; }
+      if (!d.ok) { box.innerHTML = '<div class="notice warn"><b>SKIP — ' + esc(d.reason || "not executable") + '</b><br>risk base ' + esc(d.risk_base_source || "") + ' $' + esc(fmt(d.risk_base_usdt, 2)) + ' · risk ' + esc(d.risk_pct_effective) + '% = $' + esc(fmt(d.risk_usdt, 2)) + ' · qty ' + esc(fmt(d.qty, 6)) + ' < min qty ' + esc(d.min_order_qty) + '</div>'; return; }
       var rows = [["Risk base", esc(d.risk_base_source) + " · $" + fmt(d.risk_base_usdt, 2)], ["Risk %", fmt(d.risk_pct_effective, 3) + "% = $" + fmt(d.risk_usdt, 2)], ["Qty", fmt(d.qty, 6)], ["Notional", "$" + fmt(d.notional_usdt, 2)], ["Min qty", esc(d.min_order_qty)], ["Entry / SL / TP", fmt(d.entry_ref, 2) + " / " + fmt(d.stop_loss, 2) + " / " + fmt(d.take_profit, 2)], ["Decision", esc(d.release || "") + " · " + esc(String(d.decision_ref || "").slice(0, 12))]];
-      box.innerHTML = '<div class="notice"><b>OK — sizing executable.</b> ' + (d.current_action && d.current_action !== "enter" ? '<span class="badge warn">current latest = HOLD; preview uses latest ENTER</span> ' : '') + '<span class="small muted">' + esc(d.note || "") + '</span><div class="grid grid-4" style="margin-top:8px">' + rows.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:12px">' + x[1] + '</span></div>'; }).join("") + '</div>' + (d.exchange_min_notional_checked === false ? '<div class="small muted" style="margin-top:6px">exchange minNotional not checked (paper only); real live preflight will check.</div>' : '') + '</div>';
+      box.innerHTML = '<div class="notice"><b>PREFLIGHT — sizing executable.</b> ' + (d.current_action && d.current_action !== "enter" ? '<span class="badge warn">current latest = HOLD; preview uses latest ENTER</span> ' : '') + '<div class="grid grid-4" style="margin-top:8px">' + rows.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:12px">' + x[1] + '</span></div>'; }).join("") + '</div>' + (d.exchange_min_notional_checked === false ? '<div class="small muted" style="margin-top:6px">exchange minNotional not checked here; live preflight checks account/position/OCO.</div>' : '') + '</div>';
     }
     async function preflight() {
-      var sym = document.getElementById("live-symbol").value;
-      try { var d = await api("/api/step4/live/preflight?" + qs(sym)); renderPreflight(d); } catch (e) { document.getElementById("live2-preflight").innerHTML = '<div class="notice warn">Preflight failed: ' + esc(e.message) + '</div>'; }
+      var sym = currentSymbol(); var risk = val("live-risk");
+      try { var d = await api("/api/step4/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "")); renderPreflight(d); } catch (e) { document.getElementById("live2-preflight").innerHTML = '<div class="notice warn">Preflight failed: ' + esc(e.message) + '</div>'; }
+    }
+    function renderSessions(d) {
+      var sessions = d.sessions || {}; var syms = d.symbols || [];
+      if (!syms.length) { document.getElementById("live2-sessions").innerHTML = '<div class="card"><div class="empty">No symbols.</div></div>'; return; }
+      document.getElementById("live2-sessions").innerHTML = syms.map(function (s) {
+        var x = sessions[s] || {}; var p = x.position;
+        var state = p ? '<span class="badge ' + (p.side === "LONG" ? "bull" : "bear") + '">' + esc(p.side) + ' ' + fmt(p.qty, 4) + ' @ ' + fmt(p.entry, 2) + '</span>' : '<span class="badge neutral">flat</span>';
+        var run = x.running ? badge("RUNNING", "bull") : badge("stopped", "neutral");
+        return '<section class="card" style="margin-bottom:12px"><div class="row wrap" style="margin-bottom:10px"><h3 class="mono" style="font-size:14px">' + esc(s) + '</h3>' + run + state + (x.owner ? badge("owner " + x.owner, "warn") : '') + (x.pending ? badge("pending " + x.pending, "warn") : '') + '</div>' +
+          '<div class="grid grid-4"><div class="stat"><span class="label">Equity USDT</span><span class="value" style="font-size:18px">' + esc(x.equity_usdt == null ? "—" : "$" + fmt(x.equity_usdt, 2)) + '</span></div><div class="stat"><span class="label">Cycles</span><span class="value" style="font-size:18px">' + esc(x.cycles || 0) + '</span></div><div class="stat"><span class="label">Last cycle</span><span class="value mono" style="font-size:12px">' + esc(x.last_cycle_ts ? fmtTs(x.last_cycle_ts) : "—") + '</span></div><div class="stat"><span class="label">Closed</span><span class="value" style="font-size:18px">' + esc(x.ledger_closed || 0) + '</span></div></div>' +
+          (x.last_error ? '<div class="notice warn" style="margin-top:10px">last_error: ' + esc(x.last_error) + '</div>' : '') +
+          (x.run_id ? '<div class="small muted mono" style="margin-top:8px">run_id ' + esc(x.run_id) + '</div>' : '') +
+          '</section>';
+      }).join("");
     }
     async function load() {
       var d = await api("/api/step4/live");
-      var status = '<div class="notice"><b>' + (d.paper_only ? "PAPER EXECUTION" : "LIVE") + '</b> · real-money live: ' + (d.real_live ? "ON" : "OFF") + '<br>' + esc(d.message || "") + '</div>';
-      document.getElementById("live2-status").innerHTML = status;
-      var syms = Object.keys(d.per_symbol || {});
-      var sel = document.getElementById("live-symbol"); if (sel.options.length === 0) syms.forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
-      document.getElementById("live2-symbols").innerHTML = syms.map(function (s) {
-        var x = d.per_symbol[s] || {}; var la = x.latest_actual; var st = x.open_state;
-        var state = st ? '<span class="badge warn">OPEN · ' + esc(st.execution_ref || "") + '</span>' : '<span class="badge neutral">flat</span>';
-        return '<section class="card" style="margin-bottom:12px"><div class="row wrap" style="margin-bottom:10px"><h3 class="mono" style="font-size:14px">' + esc(s) + '</h3>' + state + badge("paper", "neutral") + '</div>' +
-          '<div class="grid grid-4"><div class="stat"><span class="label">Submitted</span><span class="value" style="font-size:18px">' + esc(x.submitted || 0) + '</span></div><div class="stat"><span class="label">Closed</span><span class="value" style="font-size:18px">' + esc(x.closed || 0) + '</span></div><div class="stat"><span class="label">Actual audits</span><span class="value" style="font-size:18px">' + esc(x.actual_count || 0) + '</span></div><div class="stat"><span class="label">Ledger events</span><span class="value" style="font-size:18px">' + esc((x.ledger || {}).events || 0) + '</span></div></div>' +
-          (la ? '<div class="notice" style="margin-top:12px">Latest actual: ' + outcomeBadge(la.exit_reason) + ' <span class="mono">' + rowNum(la.pnl_r) + 'R</span> · ' + esc(la.release || "") + ' · <span class="mono">' + esc(la.execution_ref || "") + '</span></div>' : '<div class="empty" style="margin-top:10px">No actual audit yet — run paper replay.</div>') +
-          '</section>';
-      }).join("");
+      var enabled = !!d.live_enabled;
+      document.getElementById("v2-banner").innerHTML = '<div class="notice ' + (enabled ? 'warn' : '') + '"><b>' + (enabled ? "LIVE ENABLED" : "LIVE DISABLED") + '</b> · real-money Spot Margin Cross · ' + esc(d.message || "") + '</div>';
+      var eq = document.getElementById("live-equity"); if (eq) { var sessions = d.sessions || {}; var s = sessions[currentSymbol()] || {}; eq.value = s.equity_usdt ? Number(s.equity_usdt).toFixed(2) : "—"; }
+      var start = document.getElementById("live-start"), stop = document.getElementById("live-stop");
+      if (start) start.disabled = !enabled; if (stop) stop.disabled = false;
+      renderSessions(d);
       document.getElementById("live2-bindings").innerHTML = bindingsHtml(d.bindings || {});
+      try { var a = await api("/api/step4/audits?basis=actual&limit=8"); document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + badge(r.actual ? "ACTUAL (live)" : (r.basis || "—"), r.actual ? "bull" : "neutral") + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>'; } catch (e) { /* keep */ }
     }
     document.getElementById("live-preflight").onclick = preflight;
-    document.getElementById("live-run").onclick = async function () {
-      var sym = document.getElementById("live-symbol").value; var b = this;
-      if (!window.confirm("Run PAPER replay for " + sym + "?\nNo real orders will be sent.")) return;
-      b.disabled = true; b.textContent = "running paper replay…";
-      try { var r = await api("/api/step4/live/run?" + qs(sym), {method: "POST"}); document.getElementById("live2-preflight").innerHTML = '<div class="notice"><b>Paper replay done.</b> bars=' + esc(r.bars || 0) + ' · submitted=' + esc(r.submitted || 0) + ' · closed=' + esc(r.closed || 0) + ' · cap=' + esc(r.cap_usdt == null ? "equity base" : r.cap_usdt) + '</div>'; await load(); await preflight(); } catch (e) { alert("paper replay failed: " + e.message); } finally { b.disabled = false; b.textContent = "Run paper replay"; }
+    document.getElementById("live-symbol").onchange = function () { load(); preflight(); };
+    document.getElementById("live-start").onclick = async function () {
+      var sym = currentSymbol(); var risk = val("live-risk");
+      if (!window.confirm("START REAL-MONEY LIVE for " + sym + "?\nBinance Spot Margin Cross; no cap; risk " + (risk == null ? "0.5" : risk) + "% of realtime equity; no daily-loss halt.\nReal orders will be sent by the live loop after you confirm.")) return;
+      this.disabled = true;
+      try { await api("/api/step4/live/start?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); } finally { this.disabled = false; }
+    };
+    document.getElementById("live-stop").onclick = async function () {
+      var sym = currentSymbol();
+      if (!window.confirm("Stop live loop for " + sym + "?\nExisting positions are NOT auto-closed; SL/TP/OCO remain.")) return;
+      try { await api("/api/step4/live/stop?symbol=" + encodeURIComponent(sym), {method: "POST"}); await load(); } catch (e) { alert("Stop failed: " + e.message); }
     };
     await load(); await preflight();
   }

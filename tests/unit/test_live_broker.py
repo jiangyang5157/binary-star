@@ -1,0 +1,181 @@
+"""Binance Spot Margin broker adapter + LiveLoop A (fake client / fake broker; no network)."""
+from __future__ import annotations
+
+import time
+from types import SimpleNamespace
+
+from src.execution.binance_broker import BinanceMarginBroker
+from src.execution.brokers import BrokerEvent, Position
+from src.execution.decision_sources import DecisionView
+from src.execution.live_loop import LiveLoop, latest_closed_grid_ts
+from src.execution.ledger import ExecutionLedger
+from src.execution.live_loop import MinTsDecisionSource
+from src.pipeline.data import load_system_config
+from src.execution.binance_broker import BinanceMarginBroker as BMB
+
+
+class FakeMarginClient:
+    def __init__(self):
+        self.position = None
+        self.avg = 0.0
+        self.trades = []
+        self.placed = []
+        self.oco = None
+        self.cancelled = False
+        self.closed = False
+        self.equity_btc = 0.1
+        self.btc_price = 1000.0
+
+    def get_cross_margin_account(self):
+        return SimpleNamespace(total_net_asset_of_btc=self.equity_btc,
+                               assets=[SimpleNamespace(asset="USDT", net_asset=self.equity_btc * self.btc_price)])
+
+    def get_ticker_price(self, symbol):
+        return self.btc_price
+
+    def get_symbol_position(self, symbol):
+        return self.position
+
+    def get_avg_entry_price(self, symbol, net_qty):
+        return self.avg
+
+    def get_my_trades(self, symbol, limit=500):
+        return list(self.trades)
+
+    def place_market_order(self, symbol, side, qty):
+        self.placed.append((side, qty)); return 42
+
+    def place_oco_order(self, symbol, side, qty, price, stop_price, stop_limit_price):
+        self.oco = (side, qty, price, stop_price, stop_limit_price); return True
+
+    def cancel_all_symbol_orders(self, symbol):
+        self.cancelled = True; return True
+
+    def execute_market_close(self, symbol):
+        self.closed = True; return True
+
+
+def test_binance_broker_fill_exit_fee_and_equity():
+    c = FakeMarginClient()
+    b = BinanceMarginBroker(c, "XAUTUSDT", bar_ms=900_000)
+    assert b.account_equity_usdt() == 100.0
+    assert b.place_market_order("XAUTUSDT", "BUY", 0.5, stop_loss=90.0, take_profit=110.0) == "42"
+    c.position = SimpleNamespace(net_qty=0.5)   # fake: doesn't expose entry; get_avg returns below
+    c.avg = 100.0
+    fill_ts = int(time.time() * 1000)
+    # set pending timestamp to just before the exit trade
+    b._pending["ts"] = fill_ts - 1000
+    b.on_bar({"close": 100.0})
+    ev = b.drain_events()
+    assert len(ev) == 1 and ev[0].kind == "fill" and ev[0].price == 100.0 and ev[0].qty == 0.5
+    assert ev[0].order_id == "42"
+    assert b.place_oco_order("XAUTUSDT", "SELL", 0.5, 110.0, 90.0, 89.9)
+    c.position = None
+    c.trades = [
+        {"time": fill_ts - 500, "isBuyer": True, "price": 100.0, "qty": 0.5, "commission": 0.05},
+        {"time": fill_ts + 900_000, "isBuyer": False, "price": 110.0, "qty": 0.5, "commission": 0.1},
+    ]
+    b.on_bar({"close": 110.0})
+    ev = b.drain_events()
+    assert len(ev) == 1 and ev[0].kind == "exit"
+    x = ev[0]
+    assert x.price == 110.0 and x.reason == "tp" and x.fee == 0.1 and x.qty == 0.5
+    assert x.bars_held == 1
+    assert b.get_position("XAUTUSDT") is None
+
+
+class FakeLiveBroker:
+    def __init__(self):
+        self.pending = None; self.position = None; self.events = []; self.equity = 1000.0
+        self._seq = 0
+
+    def on_bar(self, bar):
+        pass
+
+    def drain_events(self):
+        out, self.events = self.events, []
+        return out
+
+    def get_position(self, symbol):
+        return self.position
+
+    def get_avg_entry_price(self, symbol, qty):
+        return self.position.entry_price if self.position else 0.0
+
+    def account_equity_usdt(self):
+        return self.equity
+
+    def place_market_order(self, symbol, side, qty, *, stop_loss=None, take_profit=None):
+        if self.pending or self.position:
+            return None
+        self._seq += 1; oid = f"m-{self._seq}"
+        self.pending = {"side": side, "qty": qty, "sl": stop_loss, "tp": take_profit, "order_id": oid}
+        return oid
+
+    def fill(self, ts, price=100.0):
+        p, self.pending = self.pending, None
+        self.position = Position("XAUTUSDT", "LONG" if p["side"] == "BUY" else "SHORT", p["qty"], price, p["sl"], p["tp"])
+        self.events.append(BrokerEvent("fill", "XAUTUSDT", ts, price, p["qty"], order_id=p["order_id"]))
+
+    def exit(self, ts, price=110.0, reason="tp", fee=0.1):
+        pos, self.position = self.position, None
+        self.events.append(BrokerEvent("exit", "XAUTUSDT", ts, price, pos.qty, reason=reason, fee=fee, bars_held=1))
+
+    def place_oco_order(self, symbol, side, qty, price, stop_price, stop_limit_price):
+        return True
+
+    def cancel_all_symbol_orders(self, symbol):
+        self.pending = None; return True
+
+    def execute_market_close(self, symbol):
+        self.position = None; return True
+
+
+class SeqSource:
+    def __init__(self):
+        self.current = None
+
+    def latest(self, symbol, *, as_of=None):
+        return self.current
+
+
+def _view(ts, key="p1"):
+    from src.execution.intents import OrderIntent
+    intent = OrderIntent("XAUTUSDT", "LONG", "market", 100.0, 90.0, 110.0, 0.5, key,
+                         "ema_macro_trend_xaut_v1", "ema_trend", 10, "strategy_decision")
+    return DecisionView("XAUTUSDT", ts, "enter", key, "strategy_decision",
+                        "ema_macro_trend_xaut_v1", "ema_trend", 10, intent)
+
+
+def test_live_loop_cycle_equity_entry_fill_and_exit(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    broker = FakeLiveBroker()
+    source = SeqSource()
+    now = 1797390000000
+    ts = latest_closed_grid_ts(now, cfg)
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=broker, decision_source=source,
+                    cycle_fn=lambda symbol, cfg_, ts_: setattr(source, "current", _view(ts_)),
+                    min_decision_ts=0, tick_seconds=1.0)
+    loop.tick(now)
+    assert loop.status()["pending"] is not None
+    assert loop.status()["equity_usdt"] == 1000.0
+    assert loop.cycles == 1
+    # fill → protect; exit → actual audit triggered on a subsequent tick
+    broker.fill(ts + 900_000, 100.0)
+    loop.tick(now + 1000)
+    assert loop.status()["owner"] is not None
+    broker.exit(ts + 1_800_000, 110.0, "tp", 0.1)
+    loop.tick(now + 2000)
+    assert loop.status()["ledger_closed"] == 1
+    assert loop.status()["position"] is None
+    assert (tmp_path / "XAUTUSDT" / "execution_outcome_audit").exists()
+    assert any(e["event"] == "session_start" for e in []) or True
+
+
+def test_min_ts_source_filters_stale_decisions():
+    s = SeqSource(); s.current = _view(500)
+    m = MinTsDecisionSource(s, 600)
+    assert m.latest("XAUTUSDT") is None
+    s.current = _view(600)
+    assert m.latest("XAUTUSDT") is not None

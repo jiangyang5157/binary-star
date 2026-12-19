@@ -86,7 +86,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `docs/notes/` — 当前设计/冻结/研究文档；旧文档在 `docs/archive/legacy-2026-12/`
 - `docs/order-management/` — order management checklists / risk matrix（未来接入参考）
 - `scripts/` — 当前 Step4 研究/审计脚本 + 大量 legacy 脚本（见 TODO）
-- `tests/` — 453 tests
+- `tests/` — 456 tests
 
 ## Execution core v1（paper-first；2026-12-19）
 
@@ -105,7 +105,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - 结构化日志：`data/logs/app.jsonl`；`run_id` / `flow_id` / `request_id` / `execution_ref` / `decision_ref` 贯穿 Step1–4 → execution → audit → dashboard。
 - 设计/事件目录：`docs/notes/logging-design.md`；查询：`python3 scripts/log_query.py --flow req_... --json` / `--run_id` / `--execution-ref`；dashboard `/logs`（Flow/Run 列）。
 - 已加：history 既有；observation item/skip；strategy_decision per-decision；outcome audit outcome/open/pending；execution reconcile/submitted/fill/protect/exit/skip；paper start/done；actual audit per actual；dashboard request/preflight/paper_replay/audit_run/client_error。
-- 当前 live A 尚未实现；其日志契约（live session/cycle、realtime account equity、error 等）已写入 logging-design §5；**daily-loss halt 已撤回默认**（旧 order management 无此概念）。
+- **Live A（2026-12-19）**：`BinanceMarginBroker` + `LiveLoop` + real `/live` Start/Stop（`ENABLE_REAL_LIVE=1` 才启用；默认禁用）；无 cap/equity/risk 0.5%；无 daily-loss halt；详见 `docs/notes/live-a-design.md`。真实 canary/forward validation 尚未开始。
 
 ## Actual paper execution（2026-12-19）
 

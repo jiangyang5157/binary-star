@@ -60,7 +60,7 @@
 
 - **真实 live 直接走 Binance Spot Margin（Cross）**：fake client 只是 adapter/loop 的单元测试，不是上线 gate；不要求先 fake-only 阶段。
 - **preflight = 可选只读健康检查**（account equity / position / OCO / exchange filters / freshness），不是必须停留的阶段，不是“不产生 order 的模式”；可在 Start 前一键检查，也可直接 Start Live（失败/告警自动 log）。
-- **Paper 不是生产必需**：只是本地确定性验证/回放；从 `/live` 主流程移除（或移到 Research/Paper），不再要求用户用 paper 当 live。
+- **Paper 不是生产必需**：只是本地确定性验证/回放；**`/live` 已改为 Live-only（2026-12-19）**；不再要求用户用 paper 当 live。
 - **不设 cap**：risk base = realtime Binance account equity；`risk_usdt = equity × risk_pct`；默认 risk_pct **0.5%**，可 override **0.1%**，稳定后用户可改 **1%**。
 - **decision interval**：不 hardcode 30m；从 profile `decision_interval_minutes` / `micro × N` 推导。当前 `15m_1h` = micro 15m × **2 = 30m**（v1 研究/回测的 grid）；live 默认沿用 30m。1×micro=15m 可行（bar 收盘后可决策），但属于改变 grid，需重新验证 v1；不静默切换。
 - **无 daily-loss halt**（旧 order management 无此概念；用户确认撤回默认）。open/pending 规则按旧语义。

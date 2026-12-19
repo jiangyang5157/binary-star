@@ -174,8 +174,9 @@ class StrategyDecisionSource(_ArtifactSource):
                             strategy=str(payload.get("strategy_id") or ""), priority=pri, intent=intent)
 
 
-def decision_source_for(symbol: str, cfg: Optional[dict] = None) -> DecisionSource:
+def decision_source_for(symbol: str, cfg: Optional[dict] = None, *,
+                        cache_ttl: float = 0.5, items_ttl: Optional[float] = None) -> DecisionSource:
     """Auto source: portfolio_decision if present, else strategy_decision (same as outcome audit)."""
     if artifacts.list_artifacts("portfolio_decision", symbol.upper(), cfg):
-        return PortfolioDecisionSource(cfg=cfg)
-    return StrategyDecisionSource(cfg=cfg)
+        return PortfolioDecisionSource(cfg=cfg, cache_ttl=cache_ttl, items_ttl=items_ttl)
+    return StrategyDecisionSource(cfg=cfg, cache_ttl=cache_ttl, items_ttl=items_ttl)

@@ -112,7 +112,7 @@ class ExecutionRunner:
 - **一个 symbol 一个 runner/position**；owner = `execution_ref`；Step4 `selected` 只有被 runner 接单后才有 `execution_ref`；HOLD 不产 order。
 - **exit policy 可插拔**：v1 默认 `FixedSlTpPolicy`（fixed SL/TP, SL-first, gap-through, OCO protect）；旧 `ExitPolicy` 的 BE/trail/partial 做成 legacy adapter，默认不启用；未来 timeout/partial/trailing 作为新 policy 实现，不影响 broker/runner。
 - **broker 可插拔**：paper/live 同一 runner；future venue 新增 `Broker` 实现；旧 `BinanceMarginClient` 是 adapter 内部实现，不向上暴露。
-- **Live A（用户已确认方向，待实现）**：live loop 每 decision interval 跑 Step4 决策链（history→observation→strategy_decision/portfolio_decision→selected）；新 Binance broker/adapter 负责真实 fills/exit/OCO/fee/reconcile；无 cap → realtime account equity risk base；user-run start/stop；旧 LiveRunner 仍 legacy。
+- **Live A（P0 已实现，2026-12-19）**：`BinanceMarginBroker` + `LiveLoop` 每 decision interval 跑 Step4 决策链；真实 fill/exit/OCO/fee/reconcile；无 cap → realtime equity；user-run Start/Stop；`ENABLE_REAL_LIVE=1`；详见 `live-a-design.md`。旧 LiveRunner 仍 legacy。
 - **decision source 可插拔**：未来新的决策 artifact/策略源只实现 `DecisionSource`，不动 runner/order management。
 - **ledger/reconcile 独立**：actual audit 只读 ledger + broker fills；不靠重建/猜测；restart 不重复下单。
 

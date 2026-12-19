@@ -62,8 +62,12 @@ def test_step4_dashboard_api_and_pages(tmp_path, monkeypatch):
     assert data["bindings"]["BTCUSDT"]["strategies"][0]["release"] == "ema_adx_band_btc_v1"
     assert data["symbols"]["XAUTUSDT"]["decisions"]["portfolio_decision"] == 1
     live = c.get("/api/step4/live").json()
-    assert live["wired"] is True and live["paper_only"] is True and live["real_live"] is False
-    assert "paper" in live["message"].lower()
+    assert live["wired"] is True and live["mode"] == "live" and live["paper_only"] is False
+    assert live["real_live"] is False and live["live_enabled"] is False
+    assert "ENABLE_REAL_LIVE" in live["message"]
+    assert live["sessions"] == {}
+    denied = c.post("/api/step4/live/start", params={"symbol": "XAUTUSDT"})
+    assert denied.status_code == 400 and "ENABLE_REAL_LIVE" in denied.json()["detail"]
     assert "paper_only" in c.get("/api/step4/overview").json()
     logs_page = c.get("/logs")
     assert logs_page.status_code == 200 and 'id="lg-body"' in logs_page.text

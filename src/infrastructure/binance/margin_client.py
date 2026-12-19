@@ -406,6 +406,14 @@ class BinanceMarginClient:
 
         return sum(p * q for p, q in queue) / total_qty
 
+    def get_my_trades(self, symbol: str, limit: int = 500) -> list:
+        """Recent margin trades for actual fill/exit/fee reconciliation (read-only)."""
+        try:
+            return self.client.margin_my_trades(symbol=symbol, limit=int(limit)) or []
+        except Exception as e:  # noqa: BLE001 - caller falls back to ticker/avg entry
+            logger.warning("margin my trades fetch failed | symbol=%s | error=%s", symbol, e)
+            return []
+
     def get_avg_entry_price(self, symbol: str, net_qty: float) -> float:
         """Returns average entry price for current net position. Cached per symbol.
 
