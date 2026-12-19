@@ -19,13 +19,10 @@ from jinja2 import Environment, FileSystemLoader
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp
 import time
-from src.dashboard.api.audits import router as audits_router
-from src.dashboard.api.loop_control import router as loop_control_router
 from src.dashboard.api.tools import router as tools_router
-from src.dashboard.api.core import router as core_router
-from src.utils.path_utils import data_root_rel
-from src.dashboard.api.pipeline_api import router as pipeline_router
+from src.dashboard.api.logs import router as logs_router
 from src.dashboard.api.step4 import router as step4_router
+from src.utils.path_utils import data_root_rel
 from src.utils.run_log import log_event, new_id
 
 app = FastAPI(title="BinaryStar Dashboard", version="2.0")
@@ -191,11 +188,8 @@ static_dir = Path(__file__).parent / "static"
 if static_dir.exists():
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
-app.include_router(audits_router)
-app.include_router(loop_control_router)
+app.include_router(logs_router)
 app.include_router(tools_router)
-app.include_router(core_router)
-app.include_router(pipeline_router)
 app.include_router(step4_router)
 
 
@@ -370,10 +364,12 @@ def main():
     print(f"Dashboard: http://{args.host}:{args.port}")
 
     def _on_exit() -> None:
-        """信号到达时：先让 SSE 收尾、终止在跑的子任务，再走 uvicorn 自己的退出流程。"""
+        """停掉各 symbol 的 LiveLoop（不自动平仓；OCO/SL/TP 留在交易所）。"""
         try:
-            from src.dashboard.api.core import request_shutdown
-            request_shutdown()
+            from src.execution.live_loop import live_status, stop_live
+            for _sym, _st in live_status().items():
+                if _st.get("running") or _st.get("stopping"):
+                    stop_live(_sym)
         except Exception:  # noqa: BLE001 - 退出路径绝不抛
             pass
 

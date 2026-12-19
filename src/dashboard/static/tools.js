@@ -96,11 +96,11 @@
   var prefillBtn = document.getElementById("q-prefill");
   if (prefillBtn) prefillBtn.onclick = prefillFromDecision;
 
-  // Symbol 选项（来自配置的 supported_symbols）
-  getJSON("/api/health").then(function (h) {
+  // Symbol 选项来自新 dashboard bindings（不再读 /api/health）
+  getJSON("/api/step4/bindings").then(function (b) {
     var sel = document.getElementById("q-symbol");
     if (!sel) return;
-    (h.supported_symbols || []).forEach(function (symName) {
+    (b.symbols || []).forEach(function (symName) {
       var o = document.createElement("option");
       o.value = symName; o.textContent = symName;
       sel.appendChild(o);

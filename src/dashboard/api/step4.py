@@ -196,6 +196,14 @@ def _all_decisions() -> List[dict]:
     return rows
 
 
+@router.get("/meta")
+def step4_meta() -> dict:
+    """Small shell metadata for sidebar (env/version/commit); no old /api/health dependency."""
+    from src.utils.path_utils import data_root_rel
+    from src.utils.versioning import get_git_commit, get_project_version
+    return {"data_root": data_root_rel(), "version": get_project_version(), "commit": get_git_commit()}
+
+
 @router.get("/bindings")
 def step4_bindings() -> dict:
     return {"symbols": _symbols(), "bindings": _bindings(), "live_wired": live_enabled(),
