@@ -1,0 +1,13 @@
+/* Step4 dashboard v2 — small additions; base tokens/components reuse app.css. */
+.filters-bar { padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border-subtle); }
+.table-wrap { overflow-x: auto; }
+.v2-pre { white-space: pre-wrap; word-break: break-word; }
+.notice { line-height: 1.6; }
+.notice.warn { border-color: rgba(217,162,58,.35); }
+.card .notice:last-child { margin-bottom: 0; }
+#v2-banner .notice, #v2-banner:empty { margin-bottom: 0; }
+#v2-banner:not(:empty) { margin-bottom: var(--sp-4); }
+.section-head .hint b { color: var(--warn); font-weight: 600; }
+.chart-wrap { overflow-x: auto; }
+svg.chart-lg { width: 100%; height: 260px; display: block; }
+@media (max-width: 900px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid-2 { grid-template-columns: 1fr; } }

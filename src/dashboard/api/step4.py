@@ -1,0 +1,277 @@
+"""Step4-only dashboard API（新 dashboard 数据层；不依赖旧 decision/read/audit/loop）。
+
+数据源：config binding + `portfolio_decision` / `strategy_decision` + `portfolio_outcome_audit` + canonical data。
+当前 outcome audit 是 selected-decision counterfactual；live/order management 尚未接 Step4。
+"""
+from __future__ import annotations
+
+import glob
+import math
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import yaml
+from fastapi import APIRouter, HTTPException, Query
+
+from src.pipeline.data import load_system_config
+from src.pipeline.strategy_decision.config import load_decision_portfolio
+from src.stages.portfolio_outcome_audit import audit_symbol
+from src.store import artifacts
+
+router = APIRouter(prefix="/api/step4", tags=["Step4 dashboard"])
+
+
+def _raw_config() -> dict:
+    from src.utils.path_utils import resolve_project_root
+    p = Path(resolve_project_root()) / "config/strategy_decision.yaml"
+    return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+
+
+def _symbols() -> List[str]:
+    return [str(x).upper() for x in ((_raw_config().get("symbols") or {}).keys())]
+
+
+def _bindings() -> Dict[str, dict]:
+    out = {}
+    for s in _symbols():
+        try:
+            p = load_decision_portfolio(s)
+            out[s] = {"strategies": [{"strategy": x.get("strategy"), "release": x.get("release"),
+                                      "priority": x.get("priority"), "read_mode": x.get("read_mode"),
+                                      "read_support": x.get("read_support"), "exit_overlay": x.get("exit_overlay"),
+                                      "audit_timeout_macro_bars": x.get("audit_timeout_macro_bars")}
+                                     for x in p["strategies"]],
+                      "portfolio": p["portfolio"]}
+        except Exception as e:  # noqa: BLE001
+            out[s] = {"error": str(e)}
+    return out
+
+
+def _sources(symbol: str) -> tuple:
+    """(source_stage, artifacts) — multi portfolio_decision if present else single strategy_decision."""
+    for stage in ("portfolio_decision", "strategy_decision"):
+        items = artifacts.list_artifacts(stage, symbol)
+        if items:
+            return stage, items
+    return "none", []
+
+
+def _latest_by_ts(items: List[dict]) -> List[dict]:
+    by = {}
+    for d in items:
+        ts = int(d.get("ts") or 0)
+        cur = by.get(ts)
+        if cur is None or str(d.get("created_at") or "") > str(cur.get("created_at") or ""):
+            by[ts] = d
+    return [by[k] for k in sorted(by)]
+
+
+def _audit_map() -> Dict[tuple, dict]:
+    m = {}
+    for s in _symbols():
+        for a in artifacts.list_artifacts("portfolio_outcome_audit", s):
+            m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
+    return m
+
+
+def _normalize_decision(symbol: str, p: dict) -> dict:
+    stage = str(p.get("stage") or "")
+    ts = int(p.get("ts") or 0)
+    if stage == "portfolio_decision":
+        sel = p.get("selected")
+        cands = p.get("candidates") or []
+        suppressed = p.get("suppressed_by_priority") or []
+        row = {"key": p.get("key"), "ts": ts, "symbol": symbol, "source_stage": stage,
+               "selected": sel, "candidates": cands, "suppressed_by_priority": suppressed,
+               "action": "enter" if sel else "hold", "release": (sel or {}).get("release"),
+               "strategy": (sel or {}).get("strategy"), "priority": (sel or {}).get("priority"),
+               "side": (sel or {}).get("side"), "n_candidates": len(cands)}
+    elif stage == "strategy_decision":
+        dec = p.get("decision") or {}
+        action = str(dec.get("action") or "hold")
+        sel = None
+        if action == "enter":
+            sel = {"release": p.get("release"), "strategy": p.get("strategy_id"), "priority": None,
+                   "branch": p.get("branch"), "side": dec.get("side"), "order_intent": dec.get("order_intent") or {},
+                   "decision_key": p.get("key"), "read_mode": p.get("read_mode"), "read_used": p.get("read_used")}
+        cands = [{"release": p.get("release"), "strategy": p.get("strategy_id"), "priority": None,
+                  "branch": p.get("branch"), "decision": dec, "risk": p.get("risk") or {},
+                  "decision_key": p.get("key"), "read_mode": p.get("read_mode")}]
+        row = {"key": p.get("key"), "ts": ts, "symbol": symbol, "source_stage": stage,
+               "selected": sel, "candidates": cands, "suppressed_by_priority": [],
+               "action": action, "release": p.get("release"), "strategy": p.get("strategy_id"),
+               "priority": None, "side": dec.get("side") if sel else None, "n_candidates": 1}
+    else:
+        row = {"key": p.get("key"), "ts": ts, "symbol": symbol, "source_stage": stage,
+               "selected": None, "candidates": [], "suppressed_by_priority": [],
+               "action": "hold", "release": None, "strategy": None, "priority": None, "side": None, "n_candidates": 0}
+    return row
+
+
+def _audit_outcome_view(a: dict) -> dict:
+    o = a.get("outcome") or {}
+    return {"key": a.get("key"), "ts": int(a.get("ts") or 0), "symbol": a.get("symbol"),
+            "source_stage": a.get("source_stage"), "source_key": a.get("source_key") or a.get("decision_key"),
+            "release": (a.get("selected") or {}).get("release"), "strategy": (a.get("selected") or {}).get("strategy"),
+            "priority": (a.get("selected") or {}).get("priority"), "side": (a.get("selected") or {}).get("side"),
+            "basis": a.get("basis"), "counterfactual": bool(a.get("counterfactual")),
+            "execution_ref": a.get("execution_ref"), "exit_reason": o.get("exit_reason"),
+            "pnl_r": o.get("pnl_r"), "gross_r": o.get("gross_r"), "fee_r": o.get("fee_r"),
+            "entry": o.get("entry"), "exit": o.get("exit"), "bars_held": o.get("bars_held"),
+            "fill_wait_bars": o.get("fill_wait_bars"), "exit_ts": o.get("exit_ts"),
+            "deadline_ms": o.get("deadline_ms"), "created_at": a.get("created_at")}
+
+
+def _all_decisions() -> List[dict]:
+    rows = []
+    for s in _symbols():
+        stage, items = _sources(s)
+        for p in _latest_by_ts(items):
+            rows.append(_normalize_decision(s, p))
+    rows.sort(key=lambda r: (int(r.get("ts") or 0), r.get("symbol") or ""), reverse=True)
+    return rows
+
+
+@router.get("/bindings")
+def step4_bindings() -> dict:
+    return {"symbols": _symbols(), "bindings": _bindings(), "live_wired": False}
+
+
+@router.get("/overview")
+def step4_overview() -> dict:
+    amap = _audit_map()
+    bindings = _bindings()
+    out = {"symbols": _symbols(), "bindings": bindings, "live_wired": False, "research_only": True, "per_symbol": {}}
+    for s in _symbols():
+        stage, items = _sources(s)
+        decs = _latest_by_ts(items) if items else []
+        latest_dec = _normalize_decision(s, decs[-1]) if decs else None
+        if latest_dec:
+            a = amap.get((s, str(latest_dec.get("key"))))
+            latest_dec["audit"] = _audit_outcome_view(a) if a else None
+        audits = [_audit_outcome_view(a) for k, a in amap.items() if k[0] == s]
+        audits.sort(key=lambda x: x["ts"], reverse=True)
+        out["per_symbol"][s] = {"source_stage": stage, "decisions_count": len(decs),
+                                "latest_decision": latest_dec, "audits_count": len(audits),
+                                "latest_audit": audits[0] if audits else None,
+                                "resolved": len(audits)}
+    return out
+
+
+@router.get("/decisions")
+def step4_decisions(symbol: Optional[str] = None, action: Optional[str] = None,
+                    limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)) -> dict:
+    amap = _audit_map()
+    rows = _all_decisions()
+    if symbol:
+        rows = [r for r in rows if r["symbol"] == symbol.upper()]
+    if action:
+        rows = [r for r in rows if r["action"] == action]
+    total = len(rows)
+    page = rows[offset:offset + limit]
+    for r in page:
+        a = amap.get((r["symbol"], str(r.get("key"))))
+        r["audit"] = _audit_outcome_view(a) if a else None
+        r.pop("candidates", None)  # detail endpoint only
+    return {"total": total, "rows": page, "limit": limit, "offset": offset, "symbols": _symbols()}
+
+
+@router.get("/decision/{symbol}/{key}")
+def step4_decision_detail(symbol: str, key: str) -> dict:
+    symbol = symbol.upper()
+    # keys are in filenames; list and find
+    for stage in ("portfolio_decision", "strategy_decision"):
+        for p in artifacts.list_artifacts(stage, symbol):
+            if str(p.get("key")) == key:
+                row = _normalize_decision(symbol, p)
+                a = _audit_map().get((symbol, key))
+                row["audit"] = _audit_outcome_view(a) if a else None
+                row["source_payload"] = {"source_stage": stage, "ts": p.get("ts"), "key": key}
+                return row
+    raise HTTPException(status_code=404, detail="decision not found")
+
+
+@router.get("/audits")
+def step4_audits(symbol: Optional[str] = None, outcome: Optional[str] = None,
+                 limit: int = Query(200, ge=1, le=1000)) -> dict:
+    rows = []
+    for s in _symbols():
+        for a in artifacts.list_artifacts("portfolio_outcome_audit", s):
+            rows.append(_audit_outcome_view(a))
+    rows.sort(key=lambda r: (int(r.get("exit_ts") or r.get("ts") or 0)), reverse=True)
+    if symbol:
+        rows = [r for r in rows if r["symbol"] == symbol.upper()]
+    if outcome:
+        rows = [r for r in rows if r["exit_reason"] == outcome]
+    return {"total": len(rows), "rows": rows[:limit], "symbols": _symbols(), "limit": limit,
+            "basis": "selected_decision (counterfactual)", "execution_ref": None}
+
+
+@router.post("/audits/run")
+def step4_run_audits(symbol: str = Query(...)) -> dict:
+    cfg = load_system_config()
+    try:
+        return audit_symbol(symbol, cfg, source="auto", write=True)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/performance")
+def step4_performance(symbol: Optional[str] = None) -> dict:
+    rows = []
+    for s in _symbols():
+        for a in artifacts.list_artifacts("portfolio_outcome_audit", s):
+            rows.append(_audit_outcome_view(a))
+    if symbol:
+        rows = [r for r in rows if r["symbol"] == symbol.upper()]
+    rows.sort(key=lambda r: int(r.get("exit_ts") or r.get("ts") or 0))
+    rs = [float(r.get("pnl_r") or 0.0) for r in rows]
+    n = len(rows); wins = [x for x in rs if x > 0]; losses = [x for x in rs if x <= 0]
+    cum = 0.0; peak = 0.0; mdd = 0.0; eq = []
+    for x in rs:
+        cum += x; peak = max(peak, cum); mdd = min(mdd, cum - peak); eq.append({"i": len(eq), "r": round(cum, 4)})
+    pos = sum(wins); neg = sum(losses)
+    def _grp(key):
+        out = {}
+        for r in rows:
+            k = str(r.get(key)); out.setdefault(k, []).append(r)
+        return {k: {"n": len(v), "net_r": round(sum(float(x.get("pnl_r") or 0) for x in v), 4),
+                    "win_rate": round(sum(1 for x in v if float(x.get("pnl_r") or 0) > 0) / len(v), 4) if v else None}
+                for k, v in sorted(out.items())}
+    return {"n": n, "net_r": round(sum(rs), 4), "avg_r": round(sum(rs) / n, 4) if n else None,
+            "win_rate": round(len(wins) / n, 4) if n else None, "gross_r": round(sum(float(r.get("gross_r") or 0) for r in rows), 4),
+            "fee_r": round(sum(float(r.get("fee_r") or 0) for r in rows), 4),
+            "pf": round(pos / abs(neg), 4) if neg < 0 else None,
+            "worst_r": round(min(rs), 4) if rs else None, "max_dd_r": round(mdd, 4),
+            "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
+            "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
+            "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
+            "basis": "selected_decision (counterfactual)", "execution_ref": None,
+            "equity": eq, "by_release": _grp("release"), "by_side": _grp("side"),
+            "by_outcome": _grp("exit_reason"), "trades": list(reversed(rows[-200:]))}
+
+
+@router.get("/data")
+def step4_data() -> dict:
+    from src.pipeline import profile as _profile
+    cfg = load_system_config()
+    prof = _profile.active_profile(cfg)
+    root = Path(cfg["data"]["root"]) if Path(str(cfg["data"]["root"])).is_absolute() else Path(str(cfg["data"]["root"]))
+    out = {"symbols": {}, "profile": {"id": prof.get("id"), "micro": prof.get("micro"), "macro": prof.get("macro"),
+                                      "decision_interval_minutes": prof.get("decision_interval_minutes"),
+                                      "audit_timeout_macro_bars": prof.get("audit_timeout_macro_bars")},
+           "bindings": _bindings(), "live_wired": False, "step3": {"read_mode": "none", "reads_in_canonical": 0}}
+    for s in _symbols():
+        obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))
+        dec_counts = {st: len(artifacts.list_artifacts(st, s)) for st in ("portfolio_decision", "strategy_decision", "portfolio_outcome_audit")}
+        out["symbols"][s] = {"observations": len(obs), "first": Path(obs[0]).name[:15] if obs else None,
+                             "last": Path(obs[-1]).name[:15] if obs else None,
+                             "reads": len(glob.glob(str(root / s / "observation_read" / "*.json"))),
+                             "decisions": dec_counts}
+    return out
+
+
+@router.get("/live")
+def step4_live() -> dict:
+    return {"wired": False, "message": "Step4 live not wired yet: order management must consume portfolio_decision.selected (one symbol one order; busy/owner in execution). Current dashboard is research/audit only.",
+            "bindings": _bindings(), "symbols": _symbols()}

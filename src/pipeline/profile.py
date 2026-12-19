@@ -168,6 +168,12 @@ def _build_profile(cfg: dict, pid: str) -> dict:
     if read_mode not in ("llm", "rule_momentum"):
         raise ValueError(f"profile {pid}: 未知 read.mode {read_mode}")
     prompt_rel = str((prof.get("read") or {}).get("prompt") or "config/prompts/market_read.md")
+    audit_cfg = prof.get("audit") or {}
+    audit_timeout = audit_cfg.get("timeout_macro_bars")
+    if audit_timeout is not None:
+        audit_timeout = int(audit_timeout)
+        if audit_timeout <= 0:
+            raise ValueError(f"profile {pid}: audit.timeout_macro_bars 必须 >0")
     # ── key 时代 ──
     if key_era == "legacy":
         key_profile = ""; phash = ""; schash = ""
@@ -198,6 +204,8 @@ def _build_profile(cfg: dict, pid: str) -> dict:
         "distill": distill, "distill_raw": distill_raw,
         "distill_path": str(PROFILE_DIR / pid / "distill.yaml"),
         "prompt_path": prompt_rel, "profile_hash": phash, "scheme_hash": schash,
+        # audit horizon（metadata；不进 Step1/2 profile_hash；outcome audit 用）
+        "audit_timeout_macro_bars": (int(audit_timeout) if audit_timeout is not None else None),
         # 切换/展示元数据（不进 profile_hash / scheme_hash / key）
         "research": bool(prof.get("research") or False),
         "shadow_root": str(prof.get("shadow_root") or ""),

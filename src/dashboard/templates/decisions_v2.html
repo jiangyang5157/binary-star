@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Decisions — BinaryStar{% endblock %}
+{% block content %}
+<div class="section-head"><h2>Decisions</h2><span class="hint">portfolio_decision / strategy_decision · candidates sorted by priority · selected is the only executable proposal</span></div>
+<div id="v2-banner"></div>
+<section class="card" style="padding:0;overflow:hidden">
+  <div class="filters-bar"><div class="filters">
+    <div class="field tight"><label class="lbl" for="d2-symbol">Symbol</label><select class="input" id="d2-symbol"><option value="">全部</option></select></div>
+    <div class="field tight"><label class="lbl" for="d2-action">Action</label><select class="input" id="d2-action"><option value="">全部</option><option value="enter">ENTER</option><option value="hold">HOLD</option></select></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn sm" id="d2-refresh">刷新</button></div>
+    <span class="spacer"></span><span class="small muted" id="d2-count">—</span>
+  </div></div>
+  <table class="table"><thead><tr><th>Time</th><th>Symbol</th><th>Source</th><th>Release</th><th>Priority</th><th>Side</th><th>Action</th><th>Suppressed</th><th>Audit</th></tr></thead><tbody id="d2-body"><tr><td colspan="9" class="muted">Loading…</td></tr></tbody></table>
+</section>
+<div class="section-head"><h2>Detail</h2><span class="hint">selected order / candidates / suppressed / outcome audit</span></div>
+<section class="card" id="d2-detail"><div class="empty">Click a decision row.</div></section>
+{% endblock %}
+{% block scripts %}<script src="/static/v2.js"></script>{% endblock %}

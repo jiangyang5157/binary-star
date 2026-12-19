@@ -85,6 +85,26 @@ def test_pending_and_open_statuses():
     assert oa.simulate_selected("XAUTUSDT", 0, sel, bars, _cost())["status"] == "open"
 
 
+def test_macro_relative_timeout_exit():
+    bars = [
+        {"open_time": 0, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0},
+        {"open_time": 900000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0},
+        {"open_time": 1800000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0},
+        {"open_time": 2700000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0},
+        {"open_time": 3600000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0},
+        {"open_time": 4500000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0},
+    ]
+    sel = oa.selected_from_payload(_pdec(sl=90.0, tp=130.0))
+    sim = oa.simulate_selected("XAUTUSDT", 0, sel, bars, _cost(), timeout_macro_bars=1, macro_minutes=60)
+    assert sim["status"] == "resolved"
+    o = sim["outcome"]
+    assert o["exit_reason"] == "timeout" and o["exit_ts"] == 4500000 and o["deadline_ms"] == 3600000
+    assert o["exit"] == 100.0 and o["gap_stop"] is False
+    # no timeout configured → still open (not resolved)
+    sim2 = oa.simulate_selected("XAUTUSDT", 0, sel, bars, _cost())
+    assert sim2["status"] == "open"
+
+
 def test_stage_writes_resolved_audit_with_basis_and_counterfactual(monkeypatch, tmp_path):
     cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
     root = tmp_path / "XAUTUSDT" / "portfolio_decision"

@@ -116,3 +116,13 @@
 - **先改 audit 的 timeout/t1 逻辑 + tests**（后端）；**再上 dashboard 新只读 API/页面**。
 - **Evolution 从 dashboard 先拿掉**；旧 dashboard 的 Run/Evolution/旧 decision/read 数据不要搬进新首页。
 - **保留 style/UX**，重写信息架构；hash/key 降级为 Debug，release/priority/basis/audit outcome 为主。
+
+
+## 7. 实施状态（2026-12-19 追加）
+
+- **已实现**：profile `audit.timeout_macro_bars`（15m_1h=48 / 1h_4h=24）+ outcome audit `timeout`（`deadline = ts + N*macro`；next micro open exit）；tests。
+- **已实现 dashboard v2（只读）**：`/overview`（bindings/latest/KPI）、`/live`（placeholder，明确 Step4 live not wired）、`/decisions`（candidates/selected/suppressed + detail）、`/audits`（outcome/basis、Run audit）、`/performance`（KPIs/equity/by release/side）、`/data`（canonical/Step3/bindings）、`/logs`、`/tools`。
+- 新 API：`/api/step4/{bindings,overview,decisions,decision/{symbol}/{key},audits,audits/run,performance,data,live}`。
+- 新 nav 已移除 `/run`、Evolution、旧 decision/read/hash 主展示；`/` → `/overview`；`/run` → `/overview`；旧 `/api/sessions|performance|patches|audits` 与旧 JS/templates 保留 legacy（tests 仍用）。
+- 验证：**438 tests passed**；`config_validate` 0/0；旧 dashboard flow/JS runtime tests 仍 pass；新 dashboard API/page test 通过。
+- **尚未做**：Live 真正接 order management/owner/positions；actual execution outcome audit；dashboard 的旧 API/旧 templates 最终退役；browser 视觉逐页验收（当前只有 TestClient 200 + JS syntax check）。

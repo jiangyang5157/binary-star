@@ -10,12 +10,12 @@ def _client():
     return TestClient(S.app)
 
 
-def test_root_redirects_to_live():
-    """/ 不再有 Overview 页 → 直接跳 /live。"""
+def test_root_redirects_to_overview():
+    """/ → Step4 dashboard Overview（旧 Live 首页已替换）。"""
     c = _client()
     r = c.get("/", follow_redirects=False)
-    assert r.status_code == 307 and r.headers["location"] == "/live"
-    page = c.get("/live")
+    assert r.status_code == 307 and r.headers["location"] == "/overview"
+    page = c.get("/overview")
     assert page.status_code == 200 and "sidebar" in page.text
 
 
@@ -74,10 +74,10 @@ def test_sessions_expose_run_history():
     for s in data["sessions"]:
         assert {"filename", "symbol", "observed_at", "opinion", "verdict"} <= set(s)
 def test_live_page_renders():
-    # 新架构转正：/live 现在是流程页（含 Live Loop）
+    # Step4 dashboard: /live is a placeholder until order management consumes selected.
     resp = _client().get("/live")
     assert resp.status_code == 200
-    assert 'id="live-symbols"' in resp.text
+    assert 'id="live2-status"' in resp.text
 
 
 def test_gate_symbols_carry_decision_fields():
@@ -102,7 +102,7 @@ def test_sse_stream_emits_state_event():
 def test_decisions_page_renders():
     resp = _client().get("/decisions")
     assert resp.status_code == 200
-    assert 'id="d-body"' in resp.text
+    assert 'id="d2-body"' in resp.text
 
 
 def test_decision_detail_rejects_unknown_run():
@@ -115,13 +115,14 @@ def test_decision_detail_rejects_unknown_run():
 def test_performance_page_renders():
     resp = _client().get("/performance")
     assert resp.status_code == 200
-    assert 'id="p-equity"' in resp.text
+    assert 'id="p2-equity"' in resp.text
 
 
 def test_tools_and_run_pages_render():
     c = _client()
     assert c.get("/tools").status_code == 200
-    assert c.get("/run").status_code == 200
+    r = c.get("/run", follow_redirects=False)
+    assert r.status_code in (302, 307) and r.headers["location"] == "/overview"
 
 
 def test_audit_status_shape():

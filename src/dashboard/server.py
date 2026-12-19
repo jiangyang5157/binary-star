@@ -25,6 +25,7 @@ from src.dashboard.api.tools import router as tools_router
 from src.dashboard.api.core import router as core_router
 from src.utils.path_utils import data_root_rel
 from src.dashboard.api.pipeline_api import router as pipeline_router
+from src.dashboard.api.step4 import router as step4_router
 
 app = FastAPI(title="BinaryStar Dashboard", version="2.0")
 
@@ -194,6 +195,7 @@ app.include_router(loop_control_router)
 app.include_router(tools_router)
 app.include_router(core_router)
 app.include_router(pipeline_router)
+app.include_router(step4_router)
 
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -216,8 +218,8 @@ def render_template(name: str, **kwargs) -> HTMLResponse:
 
 @app.get("/", include_in_schema=False)
 def root_redirect():
-    """Overview 页已移除：/ 直接跳 Live。"""
-    return RedirectResponse(url="/live", status_code=307)
+    """New Step4 dashboard lives at /overview (old dashboard routes are legacy)."""
+    return RedirectResponse(url="/overview", status_code=307)
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -226,24 +228,39 @@ async def favicon():
     return FileResponse(str(static_dir / "favicon.svg"), media_type="image/svg+xml")
 
 
-@app.get("/live", response_class=HTMLResponse, summary="Live", tags=["Pages"])
+@app.get("/overview", response_class=HTMLResponse, summary="Overview", tags=["Step4 Pages"])
+def overview_view():
+    return render_template("overview_v2.html")
+
+
+@app.get("/live", response_class=HTMLResponse, summary="Live", tags=["Step4 Pages"])
 def live_view():
-    return render_template("live.html")
+    return render_template("live_v2.html")
 
 
-@app.get("/decisions", response_class=HTMLResponse, summary="Decisions", tags=["Pages"])
+@app.get("/decisions", response_class=HTMLResponse, summary="Decisions", tags=["Step4 Pages"])
 def decisions_view():
-    return render_template("decisions.html")
+    return render_template("decisions_v2.html")
 
 
-@app.get("/decisions/{filename}", response_class=HTMLResponse, summary="Decision detail", tags=["Pages"])
+@app.get("/decisions/{filename}", include_in_schema=False)
 def decision_view(filename: str):
-    return render_template("decision.html", filename=filename)
+    return RedirectResponse(url="/decisions", status_code=307)
 
 
-@app.get("/performance", response_class=HTMLResponse, summary="Performance", tags=["Pages"])
+@app.get("/audits", response_class=HTMLResponse, summary="Audits", tags=["Step4 Pages"])
+def audits_view():
+    return render_template("audits_v2.html")
+
+
+@app.get("/performance", response_class=HTMLResponse, summary="Performance", tags=["Step4 Pages"])
 def performance_view():
-    return render_template("performance.html")
+    return render_template("performance_v2.html")
+
+
+@app.get("/data", response_class=HTMLResponse, summary="Data", tags=["Step4 Pages"])
+def data_view():
+    return render_template("data_v2.html")
 
 
 @app.get("/logs", response_class=HTMLResponse, summary="Logs", tags=["Pages"])
@@ -256,9 +273,9 @@ def tools_view():
     return render_template("tools.html")
 
 
-@app.get("/run", response_class=HTMLResponse, summary="Run", tags=["Pages"])
+@app.get("/run", include_in_schema=False)
 def run_view():
-    return render_template("run.html")
+    return RedirectResponse(url="/overview", status_code=307)
 
 
 

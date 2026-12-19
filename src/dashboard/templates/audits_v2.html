@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Audits — BinaryStar{% endblock %}
+{% block content %}
+<div class="section-head"><h2>Audits</h2><span class="hint">portfolio_outcome_audit · tp/sl/timeout resolved · <b>basis = selected_decision (counterfactual)</b> · actual execution audit is future</span></div>
+<div id="v2-banner"></div>
+<section class="card">
+  <div class="filters">
+    <div class="field tight"><label class="lbl" for="a2-symbol">Symbol</label><select class="input" id="a2-symbol"><option value="">全部</option></select></div>
+    <div class="field tight"><label class="lbl" for="a2-outcome">Outcome</label><select class="input" id="a2-outcome"><option value="">全部</option><option value="tp">TP</option><option value="sl">SL</option><option value="timeout">TIMEOUT</option></select></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn sm" id="a2-refresh">刷新</button></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn primary sm" id="a2-run">运行 audit</button></div>
+    <span class="small muted" id="a2-note">selected-decision counterfactual；timeout = macro-relative horizon</span>
+  </div>
+</section>
+<section class="card" style="padding:0;overflow:hidden;margin-top:16px">
+  <table class="table"><thead><tr><th>Decision TS</th><th>Exit TS</th><th>Symbol</th><th>Release</th><th>Priority</th><th>Side</th><th>Outcome</th><th class="num">R</th><th>Basis</th><th>Bars</th></tr></thead><tbody id="a2-body"><tr><td colspan="10" class="muted">Loading…</td></tr></tbody></table>
+</section>
+<div class="section-head"><h2>Detail</h2><span class="hint">audit payload</span></div>
+<section class="card" id="a2-detail"><div class="empty">Click an audit row.</div></section>
+{% endblock %}
+{% block scripts %}<script src="/static/v2.js"></script>{% endblock %}

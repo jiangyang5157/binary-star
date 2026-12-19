@@ -44,11 +44,15 @@ def selected_from_payload(payload: dict) -> Optional[dict]:
     raise ValueError(f"unsupported outcome-audit source stage: {stage!r}")
 
 
-def simulate_selected(symbol: str, ts: int, selected: dict, bars: List[dict], cost: dict) -> dict:
+def simulate_selected(symbol: str, ts: int, selected: dict, bars: List[dict], cost: dict,
+                      *, timeout_macro_bars: Optional[int] = None,
+                      macro_minutes: Optional[int] = None) -> dict:
     """模拟一个 selected order 的 forward outcome（Step4 口径；无状态）。
 
     返回 {"status": "hold"|"pending"|"open"|"resolved"|"bad_order", ...}。
-    - pending：还没有下一根 micro bar；open：已成交但到数据末尾仍未触及 SL/TP；resolved：tp/sl。
+    - pending：还没有下一根 micro bar；open：已成交但未触及 SL/TP 且未到 deadline；resolved：tp/sl/timeout。
+    - t1 = 下一根 micro bar open（market）；timeout 用 macro 相对：deadline = ts + timeout_macro_bars*macro_minutes。
+    - 到 deadline 后第一根 micro bar open 平仓（exit_reason=timeout）；不 hardcode 30m/1h。
     - 与 `scripts/eval_strategy_decision._simulate_symbol` 的 fixed SL/TP/gap/fee/slip 口径一致。
     """
     if not selected:
@@ -73,11 +77,19 @@ def simulate_selected(symbol: str, ts: int, selected: dict, bars: List[dict], co
     entry = float(bars[fill_i]["open"])
     slip = float(cost["sl_slippage_buffer"]); fee_rate = float(cost["taker_fee_rate"])
     risk_unit = abs(entry - sl) + slip
+    deadline_ms = None
+    if timeout_macro_bars is not None and macro_minutes is not None:
+        if int(timeout_macro_bars) <= 0 or int(macro_minutes) <= 0:
+            return {"status": "bad_order", "reason": "bad_timeout_config"}
+        deadline_ms = int(ts) + int(timeout_macro_bars) * int(macro_minutes) * 60_000
     if risk_unit <= 0:
         return {"status": "bad_order", "reason": "nonpositive_risk_unit"}
     exit_price = None; exit_reason = None; closed_i = None; gap_stop = False
     for j in range(fill_i, len(bars)):
         b = bars[j]; op = float(b["open"])
+        # timeout after deadline: exit at first micro bar open with open_time > deadline (no lookahead)
+        if deadline_ms is not None and int(b["open_time"]) > deadline_ms:
+            exit_price = op; exit_reason = "timeout"; exit_stop = None; closed_i = j; break
         if side == "long":
             gap_stop = op <= sl
             hit_sl = gap_stop or float(b["low"]) <= sl
@@ -111,6 +123,7 @@ def simulate_selected(symbol: str, ts: int, selected: dict, bars: List[dict], co
             "fill_ts": int(bars[fill_i]["open_time"]), "exit_ts": int(bars[closed_i]["open_time"]),
             "fill_wait_bars": fill_i - start_i, "bars_held": closed_i - fill_i + 1,
             "gap_stop": bool(gap_stop), "forward_end_ms": int(bars[closed_i]["open_time"]),
+            "deadline_ms": deadline_ms, "timeout_macro_bars": timeout_macro_bars, "macro_minutes": macro_minutes,
         },
     }
 

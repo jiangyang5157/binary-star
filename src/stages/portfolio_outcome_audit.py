@@ -13,7 +13,8 @@ from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
 from src.pipeline.data import load_system_config
-from src.pipeline.strategy_decision.config import cost_model
+from src.pipeline.strategy_decision.config import cost_model, load_decision_portfolio
+from src.pipeline import profile as _profile
 from src.pipeline.strategy_decision.outcome_audit import (BASIS, build_outcome_audit_payload,
                                                            selected_from_payload, simulate_selected)
 from src.stages import common
@@ -62,7 +63,16 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, source: str = "auto
     if not all_versions:
         items = _latest_by_ts(items)
     items.sort(key=lambda d: int(d.get("ts") or 0))
-    cost = cost_model(symbol); aph = keys.audit_params_hash(symbol)
+    cost = cost_model(symbol); aph_base = keys.audit_params_hash(symbol)
+    # timeout: release override > profile audit.timeout_macro_bars (macro-relative; not fixed seconds)
+    try:
+        _port = load_decision_portfolio(symbol)
+        _rel_cfg = {str(x.get("release")): x for x in _port["strategies"]}
+    except Exception:  # noqa: BLE001
+        _rel_cfg = {}
+    _prof = _profile.active_profile(cfg)
+    _profile_timeout = _prof.get("audit_timeout_macro_bars")
+    _macro_minutes = int(_prof.get("macro_minutes") or 60)
     micro_iv = str(cfg["data"]["timeframes"]["micro"]["interval"])
     bars = load_klines(symbol, micro_iv, cfg) if items else []
     counts = {"source": src, "source_stage": src_stage, "decisions": len(items),
@@ -77,7 +87,13 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, source: str = "auto
             if selected is None:
                 counts["hold"] += 1
                 continue
-            sim = simulate_selected(symbol, ts, selected, bars, cost)
+            _rc = _rel_cfg.get(str(selected.get("release"))) or {}
+            _timeout = _rc.get("audit_timeout_macro_bars", _profile_timeout)
+            _timeout = int(_timeout) if _timeout is not None else None
+            aph = keys.canon_hash({"audit_params": aph_base, "audit_timeout_macro_bars": _timeout,
+                                   "macro_minutes": _macro_minutes})
+            sim = simulate_selected(symbol, ts, selected, bars, cost,
+                                    timeout_macro_bars=_timeout, macro_minutes=_macro_minutes)
             st = str(sim.get("status") or "")
             if st != "resolved":
                 counts[st] = counts.get(st, 0) + 1

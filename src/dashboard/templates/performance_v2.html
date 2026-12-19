@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Performance — BinaryStar{% endblock %}
+{% block content %}
+<div class="section-head"><h2>Performance</h2><span class="hint">from portfolio_outcome_audit · <b>Research: selected decision counterfactual</b> · actual execution basis is future</span></div>
+<div id="v2-banner"></div>
+<div class="grid grid-4" id="p2-kpis"></div>
+<div class="section-head"><h2>Equity</h2><span class="hint">cumulative net R (outcome audit)</span></div>
+<section class="card"><div class="chart-wrap"><svg class="chart chart-lg" id="p2-equity" viewBox="0 0 900 260" preserveAspectRatio="none"></svg></div></section>
+<div class="grid grid-2" style="margin-top:16px;align-items:start">
+  <div><div class="section-head"><h2>By release</h2></div><section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Release</th><th class="num">n</th><th class="num">Net R</th><th class="num">Win</th></tr></thead><tbody id="p2-release"></tbody></table></section></div>
+  <div><div class="section-head"><h2>By outcome / side</h2></div><section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Group</th><th class="num">n</th><th class="num">Net R</th><th class="num">Win</th></tr></thead><tbody id="p2-groups"></tbody></table></section></div>
+</div>
+<div class="section-head"><h2>Trades</h2><span class="hint">most recent 200 resolved outcomes</span></div>
+<section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Time</th><th>Symbol</th><th>Release</th><th>Side</th><th>Outcome</th><th class="num">R</th><th>Basis</th></tr></thead><tbody id="p2-trades"></tbody></table></section>
+{% endblock %}
+{% block scripts %}<script src="/static/v2.js"></script>{% endblock %}

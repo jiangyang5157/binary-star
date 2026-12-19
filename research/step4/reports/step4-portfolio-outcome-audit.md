@@ -1,6 +1,6 @@
 # Step4 portfolio_outcome_audit — post-trade / outcome audit（2026-12-19；0 LLM）
 
-> 状态：**独立 Step4 outcome audit stage 已准备**；消费 `portfolio_decision.selected`（兼容 single `strategy_decision` enter）+ 未来 raw；写 `portfolio_outcome_audit` artifact。**不读 order management 的 busy/owner/实际成交**；`basis=selected_decision`、`counterfactual=true`、`execution_ref=null`。旧 Stage 6 audit 不动；order management/live/dashboard/evolution 未改。
+> 状态：**独立 Step4 outcome audit stage 已准备**；消费 `portfolio_decision.selected`（兼容 single `strategy_decision` enter）+ 未来 raw；写 `portfolio_outcome_audit` artifact。**不读 order management 的 busy/owner/实际成交**；`basis=selected_decision`、`counterfactual=true`、`execution_ref=null`。**timeout 已实现（macro-relative）**；旧 Stage 6 audit 不动；order management/live/evolution 未改；dashboard v2 只读页已接。
 
 ## 这是什么
 
@@ -18,7 +18,7 @@ portfolio_decision (selected) / strategy_decision (enter)
 ## 口径（与 Step4 固定 SL/TP 模拟一致）
 
 - market：**下一根 micro bar open** 成交；
-- **fixed SL/TP**（来自 `selected.order_intent`）；**SL-first**；
+- **fixed SL/TP**（来自 `selected.order_intent`）；**SL-first**；**timeout = macro-relative**（profile `audit.timeout_macro_bars`：15m_1h=48 / 1h_4h=24；t1=next micro open；deadline 后第一根 micro open 平仓；不 hardcode）；
 - **gap-through**：next bar open 已跳过 stop → 按 `open∓slip` 成交；
 - fee = 2×taker_fee_rate×entry；sl_slippage_buffer 计入 risk_unit/stop fill；
 - **无 trailing/partial**；无资金费；不重算策略。
@@ -52,7 +52,7 @@ portfolio_decision (selected) / strategy_decision (enter)
 }
 ```
 
-- **只写 resolved（tp/sl）**；`hold`（selected null）/`pending`（没有下一根 bar）/`open`（已成交但还没触及 SL/TP）/`bad_order` 不写最终 audit（可重跑；等未来数据够再 resolved；沿用旧 Stage 6 audit 语义）。
+- **只写 resolved（tp/sl/timeout）**；`hold`（selected null）/`pending`（没有下一根 bar）/`open`（已成交但未触及 SL/TP 且未到 deadline）/`bad_order` 不写最终 audit（可重跑；等未来数据够再 resolved；沿用旧 Stage 6 audit 语义）。
 - 一个 source key 一个 audit：`portfolio_outcome_audit_key(source_key, symbol, audit_params_hash, basis='selected_decision')`；不含 forward_end → 幂等；已存在不覆盖。
 - `basis=selected_decision` + `counterfactual=true` + `execution_ref=null`：明确这是 selected 决策的反事实结果，不是实际成交。
 
@@ -95,3 +95,11 @@ python3 -m src.stages.portfolio_outcome_audit XAUTUSDT --no-write
 - order management / live 接入后应增加：`basis=executed_order` + `execution_ref/order_id/owner/fill`；或新 `execution_outcome_audit`；selected counterfactual 保留作对照。
 - dashboard / evolution 尚未接入；后续读取 `portfolio_outcome_audit` 做展示/训练/进化。
 - 旧 Stage 6 audit 仍保留（legacy 链路）；不要混用。
+
+
+## 追加：macro-relative timeout（2026-12-19）
+
+- `t1` 仍 = 下一根 micro bar open（market）；**timeout 不再 fixed**：profile `audit.timeout_macro_bars`（`15m_1h`: 48；`1h_4h`: 24）→ `deadline = ts + N*macro_minutes*60000`；release/binding 可 override `audit_timeout_macro_bars`。
+- 到 deadline 后第一根 micro bar open 平仓（`exit_reason=timeout`），fee/R 同口径；`resolved = tp|sl|timeout`；`open` = 未到 deadline 且未碰；`pending` = 无下一根 bar。
+- key：`audit_params_hash` 现在包含 timeout/macro_minutes（改 timeout → 新 audit key）；`outcome` 记录 `deadline_ms/timeout_macro_bars/macro_minutes`。
+- 测试：`tests/unit/test_portfolio_outcome_audit.py` 7 tests（含 timeout）；全量 438 passed。

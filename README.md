@@ -8,8 +8,9 @@
 - **Step1 raw / Step2 Observation**：冻结；canonical 数据根 `data/` = **BTC 720d（34,654 obs）+ XAUT 全部可用（12,161 obs；2026-03-26 上市后）**；旧 `data_360/`、`data_720/`、`data_xaut_1h4h/`、`data_180/` 已删除（历史报告保留）。
 - **Step3 observation_read**：代码/config/prompt 保留，**可选、默认 `read_mode: none`，当前不调用**；canonical 根没有 reads；历史上 180d 的 119 条 reads 在 `research/step4/archive/step3_reads_180d/`。
 - **Step4 strategy_decision / portfolio_decision**：本地 0-LLM 决策；支持 symbol binding、多策略 priority、无状态 candidates + selected。
-- **Step4 portfolio_outcome_audit**：post-trade outcome audit（selected decision → future raw → tp/sl resolved；counterfactual 标记）。
-- **未接**：order management / live loop 消费 Step4 selected；dashboard；evolution；实际成交 audit；forward/live 验证。
+- **Step4 portfolio_outcome_audit**：post-trade outcome audit（selected decision → future raw → **tp/sl/timeout** resolved；`t1`=next micro open；timeout=macro-relative `audit.timeout_macro_bars`；counterfactual 标记）。
+- **New dashboard (v2) 已上线只读页面**：`/overview` `/live`(placeholder) `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；Step4-only API `/api/step4/*`。旧 `/run`/Evolution/旧 decision/read/hash 页面从新 nav 移除（旧 API/JS/tests 保留 legacy）。
+- **未接**：order management / live loop 消费 Step4 selected；dashboard 的 live 实际交易（placeholder）；evolution；实际成交 audit；forward/live 验证。
 
 ## 当前两个策略（research-final）
 
@@ -41,7 +42,7 @@ flowchart LR
 
 - **single** binding → `strategy_decision` artifact（保持原路径）。
 - **multi** binding（`strategies: [...]`）→ `portfolio_decision`（无状态）：`candidates` 按 priority、`selected` 最高优先级合法 enter、`suppressed_by_priority`；**不处理 busy/owner**（那属 order management/live loop）。
-- `portfolio_outcome_audit` 审计 **selected decision** 的 forward outcome（`basis=selected_decision`, `counterfactual=true`, `execution_ref=null`）；**不是 actual execution**。
+- `portfolio_outcome_audit` 审计 **selected decision** 的 forward outcome（`basis=selected_decision`, `counterfactual=true`, `execution_ref=null`）；**不是 actual execution**；resolved = tp/sl/**timeout**；`t1`=next micro open，timeout 用 macro bars（15m_1h 48 / 1h_4h 24，profile `audit.timeout_macro_bars`）。
 - 旧 Stage 6 `src/stages/audit.py`（旧 `decision` + legacy exit_policy）仍在，但**不是 Step4 audit**；旧 dashboard/live 仍走 legacy 链路。
 
 ## 配置（主入口）
@@ -86,6 +87,13 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `docs/order-management/` — order management checklists / risk matrix（未来接入参考）
 - `scripts/` — 当前 Step4 研究/审计脚本 + 大量 legacy 脚本（见 TODO）
 - `tests/` — 435 tests
+
+## Dashboard v2（Step4-only）
+
+- 新页面：`/overview`（bindings + latest decision/audit + KPIs）、`/live`（order mgmt 未接 placeholder）、`/decisions`（candidates/selected/suppressed + detail）、`/audits`（portfolio_outcome_audit；basis=counterfactual）、`/performance`（outcome KPIs/equity/by release/side）、`/data`（canonical/Step3/bindings）、`/logs`、`/tools`。
+- 新 API：`/api/step4/{bindings,overview,decisions,decision/{symbol}/{key},audits,audits/run,performance,data,live}`。
+- 旧 `/run` → `/overview`；旧 Evolution UI 不在新 nav；旧 `/api/sessions|performance|patches|audits` 仍留供 legacy/tests；旧 dashboard JS/templates 保留未删（后续清理）。
+- 启动：`python3 -m src.dashboard.server -p 8080`（默认数据根 canonical `data/`）。
 
 ## 当前文档（先读）
 
