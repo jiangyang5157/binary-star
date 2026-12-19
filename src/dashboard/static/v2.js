@@ -181,20 +181,28 @@
         return;
       }
       if (!eq || eq.length < 1) {
-        var msg = basis === "actual" ? "No actual closed trades yet — live actual fills & exits will appear here." : (basis === "all" ? "No resolved outcomes yet." : "No resolved research outcomes yet.");
+        var msg = basis === "actual" ? "No actual closed trades yet — live actual fills & exits will appear here." : "No resolved research outcomes yet.";
         svg.innerHTML = '<text x="20" y="40" fill="#7f90a8" font-size="12">' + esc(msg) + '</text>';
         return;
       }
-      var vals = eq.map(function (p) { return metric === "usdt" ? Number(p.usdt || 0) : Number(p.r || 0); });
-      var series = [0].concat(vals);
       var hasTs = eq.some(function (p) { return Number(p.exit_ts || 0) > 0; });
-      var ts = eq.map(function (p) { return Number(p.exit_ts || 0); });
-      var t0 = hasTs ? Math.min.apply(null, ts) - 1 : 0;
-      var t1 = hasTs ? Math.max.apply(null, ts) : eq.length;
+      // Group trades by exit time: cumulative R at a time is the sum of that time's exits; ordering inside a group is irrelevant.
+      var map = {}, order = [];
+      eq.forEach(function (p, idx) {
+        var key = hasTs ? String(p.exit_ts) : String(idx);
+        if (!map[key]) { map[key] = {key: key, t: hasTs ? Number(p.exit_ts) : 0, trades: [], pnl_r: 0, usdt: 0}; order.push(map[key]); }
+        var g = map[key]; g.trades.push(p); g.pnl_r += Number(p.pnl_r || 0); g.usdt += Number(p.net_usdt || 0);
+      });
+      var rr = 0, uu = 0;
+      order.forEach(function (g) { rr += g.pnl_r; uu += g.usdt; g.r = rr; g.usdt = uu; });
+      var vals = order.map(function (g) { return metric === "usdt" ? g.usdt : g.r; });
+      var series = [0].concat(vals);
+      var t0 = hasTs ? Math.min.apply(null, order.map(function (g) { return g.t; })) - 1 : 0;
+      var t1 = hasTs ? Math.max.apply(null, order.map(function (g) { return g.t; })) : order.length;
       function Xidx(i) {
         if (i === 0) return L;
-        if (!hasTs) return L + i * (W - L - R) / Math.max(1, eq.length);
-        return L + (ts[i - 1] - t0) / Math.max(1, t1 - t0) * (W - L - R);
+        if (!hasTs) return L + i * (W - L - R) / Math.max(1, order.length);
+        return L + (order[i - 1].t - t0) / Math.max(1, t1 - t0) * (W - L - R);
       }
       var mn = Math.min.apply(null, [0].concat(series)); var mx = Math.max.apply(null, [0].concat(series)); var span = (mx - mn) || 1;
       function Y(v) { return T + (mx - v) / span * (H - T - B); }
@@ -204,17 +212,17 @@
         return (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
       }
       var ticks = [mx, (mx + mn) / 2, mn]; var grid = ticks.map(function (v) { return '<line x1="' + L + '" y1="' + Y(v).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(v).toFixed(1) + '" stroke="#233043" stroke-dasharray="3 4"/><text x="' + (L - 8) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + esc(fmtVal(v)) + '</text>'; }).join("");
-      function dotColor(p) { return p.exit_reason === "tp" ? "#6fbf8f" : p.exit_reason === "sl" ? "#e07a7a" : p.exit_reason === "timeout" ? "#d4a348" : "#9fb0c4"; }
-      var dots = eq.map(function (p, i) {
+      var dots = order.map(function (g, i) {
         var x = Xidx(i + 1).toFixed(1), y = Y(vals[i]).toFixed(1);
-        var tip = [p.symbol || "", (p.side || "").toUpperCase(), (p.exit_reason || "").toUpperCase(),
-          rowNum(p.pnl_r) + "R", (p.net_usdt == null ? "USDT —" : "$" + Number(p.net_usdt).toFixed(2)),
-          p.release || "", (p.actual ? "ACTUAL " + (p.mode || "") : "research / counterfactual"),
-          p.execution_ref ? "ex " + String(p.execution_ref).slice(0, 14) : "", p.decision_ref ? "dec " + String(p.decision_ref).slice(0, 12) : ""].filter(function (x) { return x !== ""; }).join(" · ");
-        return '<circle cx="' + x + '" cy="' + y + '" r="3.2" fill="' + dotColor(p) + '" stroke="#0b0f16" stroke-width="1"><title>' + esc(tip) + '</title></circle>';
+        var allTp = g.trades.every(function (t) { return t.exit_reason === "tp"; });
+        var allSl = g.trades.every(function (t) { return t.exit_reason === "sl"; });
+        var color = allTp ? "#6fbf8f" : allSl ? "#e07a7a" : "#d4a348";
+        var detail = g.trades.map(function (t) { return [t.symbol, (t.side || "").toUpperCase(), (t.exit_reason || "").toUpperCase(), rowNum(t.pnl_r) + "R", (t.actual ? "ACTUAL " + (t.mode || "") : "research"), t.release || "", t.execution_ref ? "ex " + String(t.execution_ref).slice(0, 12) : ""].filter(function (x) { return x !== ""; }).join(" "); }).join(" | ");
+        var tip = g.trades.length + " trade(s) at this exit time · group net " + rowNum(g.pnl_r) + "R · " + (usdtAvailable ? "$" + Number(g.usdt).toFixed(2) : "USDT —") + " · " + detail;
+        return '<circle cx="' + x + '" cy="' + y + '" r="' + (3 + Math.min(2, g.trades.length - 1) * 0.7).toFixed(1) + '" fill="' + color + '" stroke="#0b0f16" stroke-width="1"><title>' + esc(tip) + '</title></circle>';
       }).join("");
-      var firstLabel = hasTs ? new Date(Math.min.apply(null, ts)).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "start";
-      var lastLabel = hasTs ? new Date(Math.max.apply(null, ts)).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "latest";
+      var firstLabel = hasTs ? new Date(Math.min.apply(null, order.map(function (g) { return g.t; }))).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "start";
+      var lastLabel = hasTs ? new Date(Math.max.apply(null, order.map(function (g) { return g.t; }))).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "latest";
       var lastVal = series[series.length - 1];
       svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
       svg.innerHTML = grid + '<line x1="' + L + '" y1="' + Y(0).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(0).toFixed(1) + '" stroke="#324258"/>' +
