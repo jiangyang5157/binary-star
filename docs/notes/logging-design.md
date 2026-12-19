@@ -98,3 +98,9 @@ Live loop = 每个 decision interval 跑 Step4 决策链（history → observati
 - **翻页**：客户端分页，每页 50/100/250（默认 100）；First/Prev/Next/Last；显示 `showing a–b / total · page x / y`；筛选变化自动回第 1 页；自动刷新保持当前页。
 - 当前 `/api/logs?limit=5000` 仍是最近 5000 条（24h 筛选在客户端）；若日志量 >5000/窗口，后续需 server-side pagination（待做）。
 - 旧缓存模板兼容：新 JS 会补 `lg-filters` class 和 `lg-pager`（刷新页面即可；不需要为 UI 重启 server）。
+
+
+## Decisions 页 UI（2026-12-19）
+
+- Pager 与 Logs 一致：First/Prev/Next/Last、range/page、Per page 50/100/250、latest first；默认 100/page（之前 25、仅 Prev/Next）。
+- `Debug / keys` 保持 `<details>` **默认折叠**；仅用于排障/日志关联（symbol/key/ts/source_stage/action/release/selected intent/audit 摘要/source_payload）；不含 API secret。Logs 搜索其 key/decision_ref 或 `scripts/log_query.py` 可对应；日常 review 不需要展开。

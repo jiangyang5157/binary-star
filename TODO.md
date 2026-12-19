@@ -68,3 +68,5 @@
 - [x] trailing 研究（不采用）；audit tooling；data cleanup；docs archive；435 tests。
 
 - [x] **Logs 页 UI**：filter grid 对齐（Window/Level/Symbol/Search 统一 32px）；客户端分页 50/100/250 + First/Prev/Next/Last；`showing a–b / total · page`；当前 API 仍 tail 5000（server-side pagination 待做）。
+
+- [x] **Decisions 页 pager**：和 Logs 一致（First/Prev/range/Next/Last、Per page 50/100/250、latest first）；Debug/keys 默认折叠并说明用途。

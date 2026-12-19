@@ -81,7 +81,27 @@
   }
 
   async function initDecisions() {
-    var offset = 0, limit = 25, total = 0;
+    var offset = 0, limit = 100, total = 0;
+    function renderPager(rowsLen) {
+      var pager = document.getElementById("d2-pager");
+      if (!pager) return;
+      var pages = Math.max(1, Math.ceil(total / limit));
+      if (offset >= total && total > 0) offset = Math.max(0, Math.floor((total - 1) / limit) * limit);
+      var from = total ? offset + 1 : 0, to = Math.min(total, offset + rowsLen);
+      pager.innerHTML = '<button class="btn sm" id="d2-first"' + (offset <= 0 ? ' disabled' : '') + '>« First</button>' +
+        '<button class="btn sm" id="d2-prev"' + (offset <= 0 ? ' disabled' : '') + '>← Prev</button>' +
+        '<span class="small muted">' + (total ? from + '–' + to + ' / ' + total : '0 / 0') + ' · page ' + (Math.floor(offset / limit) + 1) + ' / ' + pages + '</span>' +
+        '<button class="btn sm" id="d2-next"' + (offset + limit >= total ? ' disabled' : '') + '>Next →</button>' +
+        '<button class="btn sm" id="d2-last"' + (offset + limit >= total ? ' disabled' : '') + '>Last »</button>' +
+        '<span class="spacer"></span><label class="small muted" for="d2-pagesize">Per page</label>' +
+        '<select class="input" id="d2-pagesize" aria-label="Rows per page"><option value="50"' + (limit === 50 ? ' selected' : '') + '>50</option><option value="100"' + (limit === 100 ? ' selected' : '') + '>100</option><option value="250"' + (limit === 250 ? ' selected' : '') + '>250</option></select>' +
+        '<span class="small muted">latest first</span>';
+      document.getElementById("d2-first").onclick = function () { offset = 0; load(); };
+      document.getElementById("d2-prev").onclick = function () { offset = Math.max(0, offset - limit); load(); };
+      document.getElementById("d2-next").onclick = function () { offset += limit; load(); };
+      document.getElementById("d2-last").onclick = function () { offset = Math.max(0, (pages - 1) * limit); load(); };
+      document.getElementById("d2-pagesize").onchange = function (e) { limit = Number(e.target.value || 100); offset = 0; load(); };
+    }
     async function load() {
       var sym = document.getElementById("d2-symbol").value; var act = document.getElementById("d2-action").value;
       var q = "?limit=" + limit + "&offset=" + offset + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (act ? "&action=" + encodeURIComponent(act) : "");
@@ -90,13 +110,9 @@
       var sel = document.getElementById("d2-symbol");
       if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
       var c = d.counts || {};
-      document.getElementById("d2-count").textContent = (sym || act) ? (d.total + " shown / " + (c.all != null ? c.all : d.total) + " total") : ((c.enter != null ? c.enter + " selected · " + c.hold + " hold · " : "") + d.total + " total");
+      document.getElementById("d2-count").textContent = (sym || act) ? (d.total + " filtered / " + (c.all != null ? c.all : d.total) + " total · " + (c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD" : "")) : ((c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD · " : "") + d.total + " total");
       document.getElementById("d2-body").innerHTML = decisionRows(d.rows || [], true, true);
-      var pager = document.getElementById("d2-pager");
-      if (pager) pager.innerHTML = '<button class="btn sm" id="d2-prev"' + (offset <= 0 ? ' disabled' : '') + '>← Prev</button><span class="small muted">' + (total ? (offset + 1) + '–' + Math.min(offset + (d.rows || []).length, total) + ' / ' + total : '0 / 0') + '</span><button class="btn sm" id="d2-next"' + (offset + limit >= total ? ' disabled' : '') + '>Next →</button><span class="spacer"></span><span class="small muted">latest first</span>';
-      var pv = document.getElementById("d2-prev"), nx = document.getElementById("d2-next");
-      if (pv) pv.onclick = function () { offset = Math.max(0, offset - limit); load(); };
-      if (nx) nx.onclick = function () { offset += limit; load(); };
+      renderPager((d.rows || []).length);
       document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) { tr.onclick = function () { var a = tr.getAttribute("data-dec").split("|"); showDecision(a[0], a[1]); }; });
     }
     async function showDecision(sym, key) {
@@ -112,7 +128,7 @@
         } else { html += '<div class="notice">No selected order — all candidates HOLD.</div>'; }
         html += '<div class="section-head"><h2>Candidates</h2><span class="hint">priority order</span></div>' + '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Release</th><th class="num">Priority</th><th>Action</th><th>Side</th><th>Entry</th><th>SL</th><th>TP</th><th>Suppressed</th></tr></thead><tbody>' + (d.candidates || []).map(function (c, i) { var dd = c.decision || {}; var oi = dd.order_intent || {}; return '<tr><td>' + (i + 1) + '</td><td class="mono">' + esc(c.release) + '</td><td class="num">' + esc(c.priority == null ? "—" : c.priority) + '</td><td>' + actionBadge(dd.action || "hold") + '</td><td>' + esc(dd.side || "—") + '</td><td class="mono">' + fmt(oi.entry, 2) + '</td><td class="mono">' + fmt(oi.stop_loss, 2) + '</td><td class="mono">' + fmt(oi.take_profit, 2) + '</td><td>' + ((d.suppressed_by_priority || []).indexOf(c.release) >= 0 ? badge("by priority", "warn") : "") + '</td></tr>'; }).join("") + '</tbody></table></div>';
         html += '<div class="section-head"><h2>Outcome audit</h2></div>' + (audit ? '<div class="notice ' + (audit.exit_reason === "tp" ? "" : "warn") + '">' + outcomeBadge(audit.exit_reason) + ' <span class="mono">' + rowNum(audit.pnl_r) + 'R</span> · ' + esc(audit.basis || "") + (audit.counterfactual ? " · counterfactual" : "") + '</div>' : '<div class="empty">No resolved outcome audit for this decision yet.</div>');
-        html += '<details class="fold" style="margin-top:12px"><summary>Debug / keys</summary><pre class="raw">' + esc(JSON.stringify({symbol: sym, key: key, source_stage: d.source_stage, source_payload: d.source_payload}, null, 2)) + '</pre></details>';
+        html += '<details class="fold" style="margin-top:12px"><summary>Debug / keys (collapsed — for log correlation)</summary><div class="small muted" style="margin:6px 0">Only for troubleshooting: copy the source key / decision key into Logs search or <code>scripts/log_query.py</code>; no API credentials. Collapsed by default so normal review stays clean.</div><pre class="raw">' + esc(JSON.stringify({symbol: sym, key: key, ts: d.ts, source_stage: d.source_stage, action: d.action, release: d.release, selected: sel, audit: audit ? {exit_reason: audit.exit_reason, pnl_r: audit.pnl_r, basis: audit.basis, counterfactual: audit.counterfactual} : null, source_payload: d.source_payload}, null, 2)) + '</pre></details>';
         box.innerHTML = html;
       } catch (e) { box.innerHTML = '<div class="notice warn">Load failed: ' + esc(e.message) + '</div>'; }
     }
