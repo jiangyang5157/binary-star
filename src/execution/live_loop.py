@@ -293,6 +293,47 @@ class LiveLoop:
                 pass
         return out[0], out[1], out[2]
 
+    def _pending_order_snapshot(self, pending_ref) -> Optional[dict]:
+        if not pending_ref:
+            return None
+        for st in self.ledger.states():
+            if st.get("execution_ref") != pending_ref:
+                continue
+            sub = st.get("submitted") or {}
+            if not sub:
+                return None
+            return {"execution_ref": pending_ref, "side": sub.get("side"), "qty": sub.get("qty"),
+                    "entry_ref": sub.get("entry_ref"), "stop_loss": sub.get("stop_loss"),
+                    "take_profit": sub.get("take_profit"), "release": sub.get("release"),
+                    "decision_ref": sub.get("decision_ref")}
+        return None
+
+    def _last_closed_snapshot(self, all_closed: list, session_start: int) -> Optional[dict]:
+        recent = [s for s in all_closed if int(((s.get("closed") or {}).get("ts") or 0)) >= session_start]
+        if not recent:
+            return None
+        st = max(recent, key=lambda s: int((s.get("closed") or {}).get("ts") or 0))
+        sub = st.get("submitted") or {}; fill = st.get("filled") or {}; close = st.get("closed") or {}
+        try:
+            side = str(sub.get("side") or "").upper()
+            entry = float(fill.get("price") or 0.0); exit_price = float(close.get("price") or 0.0)
+            qty = float(fill.get("qty") or sub.get("qty") or 0.0)
+            sl = float(sub.get("stop_loss") or 0.0); tp = float(sub.get("take_profit") or 0.0)
+            fee_total = float(close.get("fee") or 0.0)
+            if entry <= 0 or exit_price <= 0 or qty <= 0 or sl <= 0:
+                return None
+            risk_unit = abs(entry - sl) + float(self.policy.sl_slippage_buffer or 0.0)
+            if risk_unit <= 0:
+                return None
+            gross = (exit_price - entry) if side == "LONG" else (entry - exit_price)
+            net = gross - (fee_total / qty)
+            return {"execution_ref": st.get("execution_ref"), "side": side, "qty": qty,
+                    "entry": entry, "exit": exit_price, "stop_loss": sl, "take_profit": tp,
+                    "exit_reason": str(close.get("reason") or ""), "exit_ts": int(close.get("ts") or 0),
+                    "pnl_r": round(net / risk_unit, 4), "qty": qty, "fee_total": fee_total}
+        except (TypeError, ValueError, ZeroDivisionError):
+            return None
+
     def _capture_snapshot(self) -> None:
         """Called by the loop thread (or before start); never performs network I/O."""
         st = self.runner.status()
@@ -318,12 +359,16 @@ class LiveLoop:
         risk_pct = self.runner.risk_pct_override
         if risk_pct is None and self._last_decision:
             risk_pct = self._last_decision.get("risk_pct")
+        pending_ref = st.get("pending")
         snap = {
             "symbol": self.symbol, "run_id": self.run_id, "mode": "live", "started_ts": self.started_ts,
             "last_cycle_ts": self.last_cycle_ts, "last_cycle_at": self.last_cycle_at,
             "cycles": self.cycles, "equity_usdt": round(self.last_equity, 4),
             "equity_ts": self.last_equity_ts, "equity_error": self.equity_error,
-            "position": pos, "pending": st.get("pending"), "owner": st.get("open"),
+            "mark_price": round(self.last_mark_price, 8) if self.last_mark_price > 0 else None,
+            "mark_ts": self.last_mark_ts,
+            "position": pos, "pending": pending_ref, "pending_order": self._pending_order_snapshot(pending_ref),
+            "owner": st.get("open"), "last_closed": self._last_closed_snapshot(all_closed, session_start),
             "last_error": self.last_error or st.get("last_error") or "", "blocked": st.get("blocked", ""),
             "risk_pct_override": self.runner.risk_pct_override, "cap_usdt": self.cap_usdt,
             "risk_pct_effective": risk_pct, "risk_base_usdt": round(self.runner.risk_base_usdt(), 4),
@@ -431,7 +476,7 @@ class LiveLoop:
                 pass
             # Mark price is only needed while a position is open (optional price lane).
             # Flat ticks make no extra ticker call; while open, one ticker call per tick.
-            if self._position_cache is not None:
+            if self._position_cache is not None or self.runner.status().get("pending"):
                 try:
                     mark_fn = getattr(self.broker, "mark_price", None)
                     if mark_fn is not None:

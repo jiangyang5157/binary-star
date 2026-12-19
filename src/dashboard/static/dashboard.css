@@ -168,3 +168,19 @@ svg.chart-lg { width: 100%; height: 260px; display: block; }
 /* Optional position price lane (reuses legacy .lane-* styles in app.css). */
 .live-lane { margin: 8px 0 2px; }
 .live-lane .lane-row { margin: 4px 0 2px; }
+
+
+/* Position price lane states: entry is hollow, mark solid; pending uses dashed track. */
+.live-lane { margin: 8px 0 4px; }
+.live-lane-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; }
+.live-lane .lane-row { margin: 2px 0; gap: 8px; }
+.live-lane .lane { height: 18px; }
+.live-lane .lane-track { top: 7px; height: 4px; border-radius: 2px; }
+.live-lane .lane-seg { top: 7px; height: 4px; border-radius: 2px; }
+.live-lane .lane-dot { width: 11px; height: 11px; top: 3px; box-sizing: border-box; }
+.live-lane .lane-dot.entry { background: transparent; border: 2px solid var(--text-secondary); }
+.live-lane .lane-dot.cur { width: 13px; height: 13px; top: 2px; box-shadow: 0 0 0 2px rgba(11, 15, 22, .85); }
+.live-lane.pending .lane-track { background: repeating-linear-gradient(90deg, #4a5b70 0 5px, transparent 5px 9px); }
+.live-lane.pending .lane-dot.entry { border-color: var(--warn); }
+.live-lane .lane-lbl { font-size: 10px; white-space: nowrap; }
+.live-closed-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0 4px; font-size: 11px; }

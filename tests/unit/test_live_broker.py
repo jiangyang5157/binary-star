@@ -161,6 +161,8 @@ def test_live_loop_cycle_equity_entry_fill_and_exit(tmp_path, monkeypatch):
                     min_decision_ts=0, tick_seconds=1.0)
     loop.tick(now)
     assert loop.status()["pending"] is not None
+    po = loop.status()["pending_order"]
+    assert po["side"] == "LONG" and po["entry_ref"] == 100.0 and po["stop_loss"] == 90.0 and po["take_profit"] == 110.0
     assert loop.status()["equity_usdt"] == 1000.0
     assert loop.cycles == 1
     # fill → protect; exit → actual audit triggered on a subsequent tick
@@ -173,6 +175,8 @@ def test_live_loop_cycle_equity_entry_fill_and_exit(tmp_path, monkeypatch):
     loop.tick(now + 2000)
     assert loop.status()["ledger_closed"] == 1
     assert loop.status()["position"] is None
+    lc = loop.status()["last_closed"]
+    assert lc["side"] == "LONG" and lc["exit_reason"] == "tp" and lc["exit"] == 110.0 and lc["pnl_r"] > 0
     assert (tmp_path / "XAUTUSDT" / "execution_outcome_audit").exists()
     assert any(e["event"] == "session_start" for e in []) or True
 

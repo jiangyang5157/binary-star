@@ -366,47 +366,85 @@
         (d.current_action && d.current_action !== "enter" ? ' · <span class="badge warn">latest=HOLD; preview uses latest ENTER</span>' : '') +
         (d.equity_source === "preview_default_1000" ? ' · <b>LIVE DISABLED: preview $1000 is NOT account equity</b>' : '') + '</div>';
     }
-    function positionLane(s) {
-      var p = s && s.position; if (!p || !p.entry) return "";
-      var entry = Number(p.entry); if (!isFinite(entry) || entry <= 0) return "";
-      var sl = Number(p.stop_loss || 0), tp = Number(p.take_profit || 0);
-      var mark = Number(p.mark_price || 0); var hasMark = isFinite(mark) && mark > 0;
-      var longSide = p.side === "LONG";
+    function laneGeometry(entry, sl, tp, mark) {
+      var longSide = false; // caller passes side separately; geometry is side-agnostic once lo/hi chosen
       var hasRange = sl > 0 && tp > 0 && Math.abs(tp - sl) > 1e-9;
-      var cur = hasMark ? mark : entry;
-      var lo, hi, labels = "";
-      if (hasRange) {
-        lo = longSide ? sl : tp; hi = longSide ? tp : sl;
-        labels = '<span class="lane-lbl ' + (longSide ? "sl" : "tp") + '">' + esc(fmt(lo, 2)) + '</span>' +
-                 '<span class="lane-lbl ' + (longSide ? "tp" : "sl") + '">' + esc(fmt(hi, 2)) + '</span>';
-      } else {
-        lo = Math.min(entry, cur); hi = Math.max(entry, cur);
-        var pad = (hi - lo) * 0.12 || entry * 0.001 || 1; lo -= pad; hi += pad;
+      var lo, hi;
+      if (hasRange) { lo = Math.min(sl, tp); hi = Math.max(sl, tp); }
+      else { lo = Math.min(entry, mark || entry); hi = Math.max(entry, mark || entry); var pad = (hi - lo) * 0.12 || entry * 0.001 || 1; lo -= pad; hi += pad; }
+      if (!(hi > lo)) return null;
+      return {lo: lo, hi: hi, hasRange: hasRange, pct: function (v) { return ((v - lo) / (hi - lo)) * 100; }};
+    }
+    function positionLane(s) {
+      var p = s && s.position;
+      var pend = s && s.pending_order;
+      var state = p && Number(p.entry) > 0 ? "open" : (pend && Number(pend.entry_ref) > 0 ? "pending" : "");
+      if (!state) {
+        var c = s && s.last_closed;
+        if (!c) return "";
+        var cSide = String(c.side || "").toUpperCase(); var cR = c.pnl_r == null ? null : Number(c.pnl_r);
+        var cTone = cR == null ? "neutral" : cR >= 0 ? "bull" : "bear";
+        var cTxt = "LAST CLOSED · " + cSide + " " + fmt(c.qty, 4) + " · " + String(c.exit_reason || "").toUpperCase() + " · " + fmt(c.entry, 2) + " → " + fmt(c.exit, 2) +
+          (cR == null ? "" : " · " + (cR >= 0 ? "+" : "") + cR.toFixed(2) + "R") + (c.exit_ts ? " · " + new Date(c.exit_ts).toLocaleTimeString() : "");
+        return '<div class="live-closed-summary" role="status" aria-label="' + esc(cTxt) + '"><span class="badge neutral">LAST CLOSED</span><span class="mono">' + esc(cSide + " " + fmt(c.qty, 4)) + '</span>' +
+          '<span class="badge ' + cTone + '">' + esc(String(c.exit_reason || "").toUpperCase()) + '</span>' +
+          '<span class="small muted">' + esc(fmt(c.entry, 2) + " → " + fmt(c.exit, 2)) + '</span>' +
+          (cR == null ? "" : '<span class="lane-r ' + (cR >= 0 ? "ok" : "bad") + '">' + esc((cR >= 0 ? "+" : "") + cR.toFixed(2) + "R") + '</span>') +
+          (c.exit_ts ? '<span class="small muted">' + esc(new Date(c.exit_ts).toLocaleTimeString()) + '</span>' : '') + '</div>';
       }
-      if (!(hi > lo)) return "";
-      function pct(v) { return ((v - lo) / (hi - lo)) * 100; }
-      function clamp(v) { return Math.max(0, Math.min(100, pct(v))); }
-      var entryPct = pct(entry); var curPct = clamp(cur); var entryOn = entryPct >= 0 && entryPct <= 100;
-      var tone = hasMark ? ((longSide ? cur >= entry : cur <= entry) ? "ok" : "bad") : "pending";
+      var side = String((state === "open" ? p.side : pend.side) || "").toUpperCase();
+      var longSide = side === "LONG";
+      var qty = Number(state === "open" ? p.qty : pend.qty || 0);
+      var entry = Number(state === "open" ? p.entry : pend.entry_ref);
+      var sl = Number((state === "open" ? p.stop_loss : pend.stop_loss) || 0);
+      var tp = Number((state === "open" ? p.take_profit : pend.take_profit) || 0);
+      var mark = Number((state === "open" ? (p.mark_price || s.mark_price) : s.mark_price) || 0);
+      var hasMark = isFinite(mark) && mark > 0;
+      var g = laneGeometry(entry, sl, tp, hasMark ? mark : 0);
+      if (!g) return "";
+      var entryPct = g.pct(entry); var markPct = hasMark ? Math.max(0, Math.min(100, g.pct(mark))) : null;
+      var entryOn = entryPct >= 0 && entryPct <= 100;
+      var tone = state === "pending" ? "pending" : (longSide ? mark >= entry : mark <= entry) ? "ok" : "bad";
+      var lowIsSl = sl > 0 && tp > 0 && sl < tp;
+      var lowClass = g.hasRange ? (lowIsSl ? "sl" : "tp") : "entry";
+      var highClass = g.hasRange ? (lowIsSl ? "tp" : "sl") : "entry";
+      var lowLbl = g.hasRange ? (lowIsSl ? "SL " : "TP ") + fmt(g.lo, 2) : "";
+      var highLbl = g.hasRange ? (lowIsSl ? "TP " : "SL ") + fmt(g.hi, 2) : "";
       var seg = "";
-      if (hasMark && entryOn) {
-        var from = Math.min(entryPct, curPct), width = Math.abs(curPct - entryPct);
+      if (state === "open" && hasMark && entryOn) {
+        var from = Math.min(entryPct, markPct), width = Math.abs(markPct - entryPct);
         seg = '<span class="lane-seg ' + tone + '" style="left:' + from.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></span>';
       }
       var rHtml = "";
-      if (hasMark && sl > 0 && Math.abs(entry - sl) > 1e-12) {
+      if (state === "open" && hasMark && sl > 0 && Math.abs(entry - sl) > 1e-12) {
         var rv = longSide ? (mark - entry) / Math.abs(entry - sl) : (entry - mark) / Math.abs(entry - sl);
-        if (isFinite(rv)) rHtml = '<span class="lane-r ' + (rv >= 0 ? "ok" : "bad") + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R</span>';
+        if (isFinite(rv)) rHtml = '<span class="lane-r ' + (rv >= 0 ? "ok" : "bad") + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R unrl</span>';
       }
-      var loLbl = "", hiLbl = "";
-      if (labels) { var split = labels.indexOf("</span>") + "</span>".length; loLbl = labels.slice(0, split); hiLbl = labels.slice(split); }
-      var head = '<div class="small muted" style="margin-top:6px">position price lane · ' + esc(p.side) + ' ' + esc(fmt(p.qty, 4)) + ' @ ' + esc(fmt(entry, 2)) +
-        (hasMark ? ' · mark ' + esc(fmt(mark, 2)) + (p.mark_ts ? ' (' + esc(new Date(p.mark_ts).toLocaleTimeString()) + ')' : '') : ' · mark unavailable — levels only') + '</div>';
-      return '<div class="live-lane">' + head + '<div class="lane-row">' + loLbl + '<div class="lane">' +
-        '<div class="lane-track"></div>' + seg +
-        (entryOn ? '<span class="lane-dot entry" style="left:' + entryPct.toFixed(2) + '%" title="Entry ' + esc(fmt(entry, 2)) + '"></span>' : '') +
-        (hasMark ? '<span class="lane-dot cur ' + tone + '" style="left:' + curPct.toFixed(2) + '%" title="Mark ' + esc(fmt(mark, 2)) + '"></span>' : '') +
-        '</div>' + hiLbl + rHtml + '</div></div>';
+      var protHtml = "";
+      if (state === "open") {
+        var pn = ((s.lifecycle || {}).nodes || {}).protected || {};
+        if (pn.state === "done") protHtml = '<span class="badge bull">SL/TP ARMED</span>';
+        else if (pn.state === "fail") protHtml = '<span class="badge bear">OCO FAILED</span>';
+        else protHtml = '<span class="badge warn">OCO PENDING</span>';
+        if (!(sl > 0 && tp > 0)) protHtml = '<span class="badge bear">NO SL/TP</span>';
+      } else {
+        protHtml = '<span class="badge warn">AWAITING FILL</span>';
+      }
+      var stateBadge = state === "pending" ? badge("PENDING", "warn") : badge("OPEN", "bull");
+      var markTxt = hasMark ? "mark " + fmt(mark, 2) : "mark unavailable — levels only";
+      var head = '<div class="live-lane-head">' + stateBadge + '<span class="mono">' + esc(side + " " + fmt(qty, 4) + " · " + (state === "pending" ? "planned " : "") + fmt(entry, 2)) + '</span>' +
+        protHtml + (hasMark ? '<span class="mono small">' + esc(markTxt) + (s.mark_ts ? " (" + esc(new Date(s.mark_ts).toLocaleTimeString()) + ")" : "") + '</span>' : '<span class="small muted">' + esc(markTxt) + '</span>') + rHtml + '</div>';
+      var aria = state.toUpperCase() + " " + side + " " + fmt(qty, 4) + " · entry " + fmt(entry, 2) + " · " + markTxt +
+        (g.hasRange ? " · SL " + fmt(sl, 2) + " · TP " + fmt(tp, 2) : "") + (protHtml ? " · " + protHtml.replace(/<[^>]+>/g, "") : "");
+      return '<div class="live-lane ' + state + '" role="group" aria-label="' + esc(aria) + '" title="' + esc(aria) + '">' + head +
+        '<div class="lane-row">' +
+          '<span class="lane-lbl ' + lowClass + '">' + esc(lowLbl) + '</span>' +
+          '<div class="lane"><div class="lane-track"></div>' + seg +
+            (entryOn ? '<span class="lane-dot entry" style="left:' + entryPct.toFixed(2) + '%" title="' + esc((state === "pending" ? "Planned entry " : "Entry ") + fmt(entry, 2)) + '"></span>' : '') +
+            (hasMark ? '<span class="lane-dot cur ' + tone + '" style="left:' + markPct.toFixed(2) + '%" title="' + esc("Mark " + fmt(mark, 2)) + '"></span>' : '') +
+          '</div>' +
+          '<span class="lane-lbl ' + highClass + '">' + esc(highLbl) + '</span>' +
+        '</div></div>';
     }
     function renderAccount() {
       var a = accountData || {}; var eq = a.equity_usdt;

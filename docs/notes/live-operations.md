@@ -103,8 +103,9 @@ mv data/logs/app.jsonl data/logs/archive/app-$(date -u +%Y%m%dT%H%MZ)-prelive.js
 
 ## Position price lane (2026-12-20)
 
-- When a position is open, `/live` shows a read-only price lane: SL ↔ entry ↔ TP, entry/mark dots, P&L-colored segment, and unrealized R (gross; not actual audit R).
-- Additive snapshot fields only: session `position` now includes `stop_loss`, `take_profit`, `mark_price`, `mark_ts`. No new artifact, ledger, audit, or API path.
-- Mark ticker is fetched only while a position is open (one ticker call per 15s tick); flat ticks make no extra ticker call.
+- When a position is **pending**, `/live` shows dashed amber lane with planned entry/SL/TP (AWAITING FILL). When **open**, solid lane: SL ↔ entry ↔ TP, hollow entry + solid mark, P&L segment, protection status (SL/TP ARMED / OCO PENDING / OCO FAILED), and unrealized R (gross; not actual audit R). After **close**, a compact LAST CLOSED summary shows side/qty/exit reason/entry→exit/realized R (actual audit remains authoritative).
+- Additive snapshot fields only: session `position` includes `stop_loss`, `take_profit`, `mark_price`, `mark_ts`; session adds `pending_order`, `last_closed`, `mark_price`, `mark_ts`. No new artifact, ledger, audit, or API path.
+- Mark ticker is fetched only while a position is open or pending (one ticker call per 15s tick); flat ticks make no extra ticker call.
 - If mark is unavailable: levels only (`mark unavailable — levels only`), no unrealized R.
+- UX: SL label red / TP label green; price axis low→high (LONG SL-left/TP-right, SHORT TP-left/SL-right); entry = hollow ring, mark = solid dot; pending = dashed amber; open protection is an explicit text badge; read-only, no click action; title/aria-label for details; key values are always visible so color is never the only signal.
 - Actual PnL/R remains the closed `execution_outcome_audit`; the lane is visual-only and is not persisted.

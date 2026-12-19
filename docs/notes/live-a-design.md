@@ -107,8 +107,9 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 
 ### 2026-12-20 追加（position price lane）
 
-- `/live` 有 open position 时显示 **position price lane**（只读）：SL ↔ entry ↔ TP 轨道、entry / mark 圆点、当前浮盈浮亏色段、未实现 R（gross，未扣 fee/interest）；adapts old dashboard `positionLane` visual using legacy `.lane-*` CSS (old JS removed).
-- **Contract 只做 additive 扩展**（无新 artifact/无 ledger/audit/API 路径变更）：`/api/live` session `position` 增加 `stop_loss`, `take_profit`, `mark_price`, `mark_ts`。
-- `BinanceMarginBroker.mark_price()` 只在 **position open 时** 每 tick 取一次 ticker；flat tick 不增加 ticker 调用。`stop_loss/take_profit` 来自 `Position`（broker `_tracked` / OCO / restart track_existing）。
+- `/live` 的 **position price lane**（只读）覆盖状态：**PENDING**（本地 pending，planned entry/SL/TP；dashed amber track，无 PnL 段）、**OPEN**（实际 entry/SL/TP + mark；entry 空心环、mark 实心点、盈利/亏损色段、unrealized R gross）、**CLOSED**（`last_closed` 紧凑 summary：side/qty/exit reason/entry→exit/realized R；不再画 live lane）。
+- **Contract additive only**（无新 artifact/ledger/audit/API 路径）：`/api/live` session 增加 `pending_order`, `last_closed`, `mark_price`, `mark_ts`；`position` 增加 `stop_loss`, `take_profit`, `mark_price`, `mark_ts`。
+- `BinanceMarginBroker.mark_price()` 只在 **position open 或 pending** 时每 tick 取一次 ticker；flat tick 不增加 ticker 调用。`stop_loss/take_profit` 来自 `Position`（broker `_tracked` / OCO / restart track_existing）；pending 来自 ledger `submitted`。
 - 若 mark 不可用：lane 仍显示 SL/entry/TP levels，标 `mark unavailable — levels only`，不显示 unrealized R。
-- 这是 UI-only 指标，不写 ledger、不生成 actual audit；actual R 仍只来自 closed execution_outcome_audit。
+- **Visual semantics**: 价格轴 low→high；LONG: SL 在左、TP 在右；SHORT: TP 在左、SL 在右；SL label 红 / TP label 绿；entry 空心环（参考/挂单价），mark 实心点（当前价）；pending 用虚线 track + AWAITING FILL; open 显示 SL/TP ARMED / OCO PENDING / OCO FAILED；segment 从 entry→mark 表示浮盈浮亏；`unrl R` 是 gross（不含 fee/interest），actual R 仍来自 closed audit。
+- **Interaction**: read-only；无 click action；lane 整体和 dots 带 `title`/`aria-label`，关键值 always-visible（SL/TP/entry/mark/R/status）；不靠颜色单独传意（有文字 label）。closed 用 summary，不用 live lane 画已平仓。
