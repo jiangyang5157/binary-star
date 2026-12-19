@@ -13,7 +13,7 @@ cd /Users/yangjiang/workspace/binary-star
 - Open `http://127.0.0.1:8123/live` → **Arm live trading** → per-symbol **Start Live**.
 - Run it in a Terminal tab you keep open; the server logs stay in that tab. **Ctrl-C stops the server** (live loops stop; existing positions are NOT auto-closed; SL/TP/OCO remain on Binance).
 - `--no-caffeinate` skips the macOS sleep guard; `--help` prints usage.
-- Do not run a second server for the same `data/` root (`data/live.lock` refuses a second live Start).
+- Do not run a second server for the same `data_15m/` root (`data_15m/live.lock` refuses a second live Start).
 
 ## Why caffeinate; does plugged-in power remove the need?
 
@@ -48,7 +48,7 @@ curl -s http://127.0.0.1:8123/api/live | python3 -m json.tool
 curl -s http://127.0.0.1:8123/api/live | python3 -c 'import sys,json; d=json.load(sys.stdin); print({k:d.get(k) for k in ("available","armed","sessions")})'
 curl -s http://127.0.0.1:8123/api/live | python3 -c 'import sys,json; d=json.load(sys.stdin); [print(s,x.get("running"),x.get("cycles"),x.get("position"),x.get("last_error"),x.get("blocked")) for s,x in d["sessions"].items()]'
 lsof -nP -iTCP:8123 -sTCP:LISTEN
-tail -f data/logs/app.jsonl
+tail -f data_15m/logs/app.jsonl
 ```
 
 The `/live` page auto-refreshes every 15s and shows `status refreshed HH:MM:SS · auto 15s` (client time of the last successful /api/live load; not exchange/cycle time), blocked alerts, `last_error`, and stopped-open-position warnings. `/logs` auto-refreshes every 10s when enabled.
@@ -67,12 +67,12 @@ The `/live` page auto-refreshes every 15s and shows `status refreshed HH:MM:SS �
 ls -lh data/logs/ data/logs/archive/
 # Archive old logs only while server is STOPPED (server opens app.jsonl append-only):
 mkdir -p data/logs/archive
-mv data/logs/app.jsonl data/logs/archive/app-$(date -u +%Y%m%dT%H%MZ)-prelive.jsonl
+mv data_15m/logs/app.jsonl data/logs/archive/app-$(date -u +%Y%m%dT%H%MZ)-prelive.jsonl
 ```
 
 - `log_event` auto-rotates `app.jsonl` at 10MB → `app.jsonl.1`; old `.1` is overwritten.
-- Current analysis uses `data/logs/app.jsonl`; old pre-live log is kept in `data/logs/archive/` for reference.
-- For long windows, `/api/logs` reads the latest 20,000 lines; the UI filters client-side. If the 24h count looks low, check `wc -l data/logs/app.jsonl` / archive.
+- Current analysis uses `data_15m/logs/app.jsonl`; old pre-live log is kept in `data/logs/archive/` for reference.
+- For long windows, `/api/logs` reads the latest 20,000 lines; the UI filters client-side. If the 24h count looks low, check `wc -l data_15m/logs/app.jsonl` / archive.
 
 ## Overnight checklist
 

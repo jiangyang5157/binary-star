@@ -36,7 +36,7 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 
 - `old/new`：old = ts<1766361600000（2025-12-22，独立更早 360d）；new = 原 360d 区间；两者都正。
 - Step3（observation_read v1.2）保留 frozen 可选；`ema_adx_band_btc_v1` `read_support:[none]`，主线不会调用；`read_mode: required` 会被拒绝（release 不支持）。未来 context/风险用法需新 `optional_context` + 独立 A/B。
-- 研发 0 LLM；**canonical `data/` = BTC 720d（34,654 obs）+ XAUT 全部可用（12,161 obs，2026-04→12）**（2026-12-19 收口）。
+- **2026-12-20：canonical 已切到 15m `data_15m/` + `15m_1h_m15`；旧 30m `data/` 已删除（raw 15m/1h 移入 data_15m；旧日志归档 `archive/logs-30m-20261220/`）。** 以下 30m 研究报告保留为 historical baseline。
 - **2026-12-19 tidy**：`data_360/`、`data_720/`、`data_xaut_1h4h/`、旧 `research/step4/data_180/` 已删除（报告保留）；Step3 119 reads 归档 `research/step4/archive/step3_reads_180d/`。历史报告命令中的已删根不可再运行；canonical `data/` 包含对应数据。当前 review 见 `docs/notes/step1-4-review-2026-12-19.md`。
 - **Post-trade outcome audit（2026-12-19）**：独立 `portfolio_outcome_audit` stage 消费 `portfolio_decision.selected`/single `strategy_decision` + 未来 raw → resolved tp/sl outcome；`basis=selected_decision,counterfactual=true`；报告 `reports/step4-portfolio-outcome-audit.md`；不动 order management/live/dashboard。
 - **Multi-strategy portfolio（phase 1/2，2026-12-19）**：`symbols.<SYM>.strategies: [...]` + 显式 priority + `portfolio:{max_positions:1,selection:priority}`；`portfolio.py` one-symbol-one-order research simulator；**phase 2：`portfolio_decision` 无状态 stage 输出（candidates + selected + suppressed_by_priority；无 busy/owner）**；`scripts/step4_portfolio_research.py`；报告 `reports/step4-portfolio-phase1.md` / `step4-portfolio-phase2.md`；order management/live/dashboard 尚未接。

@@ -1,3 +1,5 @@
+> **Historical 30m research (2026-12-20):** results below are the 30m baseline from old `data/`; canonical is now 15m (`data_15m/`, `15m_1h_m15`). Not current 15m validation.
+
 # Step4-XAUT candidate v1 — `ema_macro_trend_xaut_v1`
 
 > 状态：**Step4-XAUT research candidate v1（2026-12-19）**；不绑定前向验证/实盘承诺。

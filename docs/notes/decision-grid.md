@@ -1,4 +1,6 @@
-# Decision grid / micro × N（2026-12-19）
+# Decision grid / micro × N（2026-12-19；2026-12-20 更新）
+
+> **2026-12-20 更新：已统一切到 15m。** canonical = `data_15m/` + profile `15m_1h_m15`（micro 15m × 1 → 15m decision grid）；live 与 research 使用同一配置。旧 30m `data/` 已删除；raw 15m/1h history 已移入 `data_15m/<SYM>/history/`；旧 30m 研究结果/报告保留为历史 baseline。15m 当前仅 30d pilot artifacts，正在扩 360d。下面 2026-12-19 的 30m 内容为历史记录。
 
 ## 现状（不能静默改）
 
@@ -45,3 +47,11 @@
 - one-position pilot：BTC 30m/15m 均 enter 2/4 → busy 1/3 → accepted closed **1/1**（均 −1.105）；XAUT enter 15/29 → busy 8/22 → accepted closed **6/6**，accepted net **+2.176 / +1.442**，avgR +0.363/+0.240。
 - 15m 额外信号主要被 busy 吃掉，没有增加 accepted trades；XAUT accepted net 反而更低。**pilot gate 不支持切 15m**；full revalidation 暂不建议（~1–2h/5–6GB），除非用户坚持做全量排除。
 - 文件：`research/step4/grid15m/pilot_30d_one_position.json`；`scripts/step4_grid_compare_one_position.py`；报告 `step4-grid15m-v1-pilot.md`。
+
+## 2026-12-20 — 15m unified（current）
+
+- `config/system.yaml`: `data.root: data_15m`, `data.profile: 15m_1h_m15`; **one config for research + live**.
+- Live cycle = micro × 1 = **15m**; one-position / owner / OCO / ledger unchanged.
+- Old `data/` (30m) deleted; old 30m logs archived `research/step4/archive/logs-30m-20261220/`; raw 15m/1h moved to `data_15m/<SYM>/history/`.
+- `data_15m` current 30d pilot (2026-11-19→12-18); expand to **360d** (BTC) / all available (XAUT) add-only; profile/params/cost frozen inside root.
+- 15m prior pilot (30d): independent selected net ~2x, avgR same, fee/maxDD ~2x; one-position accepted unchanged, XAUT lower; not proof 15m better; current live switch is accepted risk + research track; baseline + new strategy research needed.

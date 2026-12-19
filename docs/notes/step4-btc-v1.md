@@ -1,3 +1,5 @@
+> **Historical 30m research (2026-12-20):** results below are the 30m baseline from old `data/`; canonical is now 15m (`data_15m/`, `15m_1h_m15`). Not current 15m validation.
+
 # Step4-BTC candidate v1 — `ema_adx_band` / `ema_adx_band_btc_v1`
 
 > 状态：**FINAL — Step4-BTC v1 research candidate frozen（2026-12-19）**；不是实盘/forward 验证承诺。

@@ -2,15 +2,15 @@
 
 `config/timeframes/<id>/{profile.yaml, distill.yaml}` 是周期配置；每个 profile 显式声明 micro/macro、decision interval、窗口、pending、derived lookbacks 与 strategy defaults。
 
-## 当前状态（2026-12-19）
+## 当前状态（2026-12-20 — 15m unified）
 
 | id | 状态 | 数据根 | 说明 |
 |---|---|---|---|
-| **`15m_1h`** | **当前主线 / canonical** | `data/` | micro 15m / macro 1h；`decision_micro_bars: 2` → **30m grid**；BTC 720d + XAUT 全部可用；Step2 Observation 已构建；当前 live 默认；`config/strategy_decision.yaml` 的 BTC/XAUT releases 都跑此 profile |
-| **`15m_1h_m15`** | **15m pilot research grid** | **`data_15m/`**（独立；raw history symlink 到 canonical） | micro 15m × **1** = 15m；`decision_micro_bars: 1`；30d pilot only；**不可与 30m `data/` 混用**；见 `research/step4/reports/step4-grid15m-v1-pilot.md` |
-| `1h_4h` | 研究 profile（当前无 root） | —（需新建独立 root） | micro 1h / macro 4h；曾用于 XAUT 高周期研究（`data_xaut_1h4h/` 已删）；如再用需新建独立 root，**不可与 `data/` 混用** |
+| `15m_1h` | 历史 30m profile（旧 baseline；无数据根） | —（data/ 已删） | micro 15m / macro 1h；`decision_micro_bars: 2` → 30m grid；旧 30m 数据已删除；仅保留配置供历史研究对照 |
+| **`15m_1h_m15`** | **当前主线 / canonical** | **`data_15m/`**（raw history 实际 15m/1h） | micro 15m × **1** = 15m；`decision_micro_bars: 1`；**live 与 research 统一使用**；当前 30d pilot artifacts，正在扩 360d；见 `data_15m/README.md` |
+| `1h_4h` | 研究 profile（当前无 root） | —（需新建独立 root） | micro 1h / macro 4h；曾用于 XAUT 高周期研究（`data_xaut_1h4h/` 已删）；如再用需新建独立 root，**不可与 `data_15m/` 混用** |
 
-> `data/` 是 canonical；`data_360/`、`data_720/`、`data_xaut_1h4h/`、`backtest_1h_4h/`、`backtest/` 已删除（历史证据见 `research/step4/`）。
+> **`data_15m/` 是 canonical**；旧 `data/`（30m）、`data_360/`、`data_720/`、`data_xaut_1h4h/`、`backtest_1h_4h/`、`backtest/` 已删除（历史证据见 `research/step4/`）；`data_15m/` 内不要混 30m。
 > profile 是 Step1–2/策略运行的时间粒度配置；当前 Step4 的 symbol/策略/优先级/read_mode/exit_overlay 在 `config/strategy_decision.yaml`（symbol binding），不在此处。
 
 ## 查看 / 校验 / 新 profile

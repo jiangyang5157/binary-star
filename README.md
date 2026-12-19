@@ -1,11 +1,11 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
-> **Status (2026-12-19)**：Step1–4 research / decision-data plane 已冻结；**0-LLM execution core、Binance Spot Margin live（Live A + per-symbol multi-symbol live）、只读 dashboard 已接入**。旧 Sniper / Guardian / LiveRunner / LLM / Step3 / 旧 dashboard 已清理。
+> **Status (2026-12-20)**：**canonical 切换为 15m unified**（`data_15m/` + `15m_1h_m15`，decision grid 15m）；旧 30m `data/` 已删除（raw 15m/1h history 移到 `data_15m/`，旧日志归档）。**0-LLM execution core、Binance Spot Margin live（per-symbol live）、dashboard** 已接入；live 与 research 使用同一个 15m grid/profile。
 > 真实账户 canary / forward validation **尚未开始**；当前 **213 tests**（以 `pytest --collect-only` 为准）。下一步见 [`TODO.md`](TODO.md)；live 设计与限制见 [`docs/notes/live-a-design.md`](docs/notes/live-a-design.md)、[`docs/notes/multi-symbol-live.md`](docs/notes/multi-symbol-live.md)。
 
 ## 当前是什么
 
-- **Step1 raw / Step2 Observation**：冻结；canonical 数据根 `data/` = **BTC 720d（34,654 obs）+ XAUT 全部可用（12,161 obs；2026-03-26 上市后）**；旧 `data_360/`、`data_720/`、`data_xaut_1h4h/`、`data_180/` 已删除（历史报告保留）。
+- **Step1 raw / Step2 Observation**：canonical 数据根 **`data_15m/`**（`15m_1h_m15`，15m decision grid）；现有 30d 15m pilot artifacts（2026-11-19→12-18），正在扩到 360d；raw 15m/1h history 已移入 `data_15m/<SYM>/history/`。旧 30m `data/` 已删除（见 `research/step4/archive/data-30m-removed-20261220.md`）。
 - **Step3 observation_read**：**已退役**（代码/config/prompt 已删；`read_mode=required` 被 builder 拒绝，当前只支持 `read_mode: none`）。canonical 根没有 reads；历史 119 条 reads 已不在归档中。
 - **Step4 strategy_decision / portfolio_decision**：本地 0-LLM 决策；支持 symbol binding、多策略 priority、无状态 candidates + selected。
 - **Step4 portfolio_outcome_audit**：post-trade outcome audit（selected decision → future raw → **tp/sl/timeout** resolved；`t1`=next micro open；timeout=macro-relative `audit.timeout_macro_bars`；counterfactual 标记）。
@@ -13,9 +13,9 @@
 - **Live A + multi-symbol live**：`BinanceMarginBroker` + `LiveLoop`；`/live` 为真实 live 页面（Arm/Disarm + per-symbol Start/Stop）；**无 env gate**。
 - **Dashboard**：`/overview` `/live` `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；dashboard API 使用语义路径（见下，不再有 `/api/step4` 或 `*_v2` 文件）。
 
-## 当前两个策略（research-final）
+## 当前两个策略（30m research-final / 旧 baseline）
 
-| symbol | release | 方向 | 数据 / split | full net R | PF | worst | maxDD | 备注 |
+| symbol | release | 方向 | 数据 / split (30m historical) | full net R | PF | worst | maxDD | 备注 |
 |---|---|---|---|---:|---:|---:|---:|---|
 | BTCUSDT | `ema_adx_band_btc_v1` | both | 720d / dev+val | **+19.629**（n30） | 2.53 | −1.34 | −2.49 | old +13.248 / new +6.381；tag `step4-btc-v1` |
 | XAUTUSDT | `ema_macro_trend_xaut_v1` | **short-only** | 9mo / dev+val | **+13.917**（n55） | 1.41 | −1.94 | −6.86 | dev +9.801 / val +4.116；仅 2026-04→12 下行期；tag `step4-xaut-v1` |
@@ -67,14 +67,14 @@ python3 -m src.stages.portfolio_outcome_audit BTCUSDT
 python3 -m src.stages.portfolio_outcome_audit XAUTUSDT --source single
 
 # multi-strategy research（需要 >=2 个 release 的 binding；当前仅单测合成验证）
-python3 scripts/step4_portfolio_research.py --root data --symbol XAUTUSDT --config <multi.yaml> --out /tmp/portfolio.md
+python3 scripts/step4_portfolio_research.py --root data_15m --symbol XAUTUSDT --config <multi.yaml> --out /tmp/portfolio.md
 
 # Step4 research / data audit
-python3 scripts/step4_data_audit.py --root data --symbols BTCUSDT,XAUTUSDT --out /tmp/audit.md
-python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base research/step4/base/strategy_decision.ema_adx_band_btc_v1.yaml --variants research/step4/configs/ema_trend_round7_adxcap.yaml --variant-id ema_adx28_30_atr2p5 --out /tmp/strategy-audit.md
+python3 scripts/step4_data_audit.py --root data_15m --symbols BTCUSDT,XAUTUSDT --out /tmp/audit.md
+python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base research/step4/base/strategy_decision.ema_adx_band_btc_v1.yaml --variants research/step4/configs/ema_trend_round7_adxcap.yaml --variant-id ema_adx28_30_atr2p5 --out /tmp/strategy-audit.md
 ```
 
-> 历史研究命令里出现的 `data_360/`、`data_720/`、`data_xaut_1h4h/` 已删除；canonical `data/` 已合并对应数据；历史报告保留为证据，不要再引用已删根。
+> 历史 30m 研究命令里的 `data/`/`data_360/`/`data_720/`/`data_xaut_1h4h/` 已删除（旧 30m 报告保留为历史证据，不再对应当前数据）；当前 canonical 是 **`data_15m/` + `15m_1h_m15`**。
 > Dashboard 启动：`python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload`；默认 `UNARMED`（无 env）；`Arm live trading` → per-symbol `Start Live`。
 
 ## Execution core v1
@@ -101,7 +101,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 
 ## Logging
 
-- 结构化日志：`data/logs/app.jsonl`；`run_id` / `flow_id` / `request_id` / `execution_ref` / `decision_ref` 贯穿 Step1–4 → execution → audit → dashboard。
+- 结构化日志：`data_15m/logs/app.jsonl`；`run_id` / `flow_id` / `request_id` / `execution_ref` / `decision_ref` 贯穿 Step1–4 → execution → audit → dashboard。
 - 设计/事件目录：`docs/notes/logging-design.md`；查询：`python3 scripts/log_query.py --flow req_... --json` / `--run_id` / `--execution-ref`；dashboard `/logs`（Flow/Run 列）。
 
 ## 目录
@@ -109,8 +109,8 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `config/` — 主 binding、releases、执行/观察配置、timeframe profiles
 - `src/` — 当前 0-LLM 链路（Step1–4 + execution + live + dashboard）；旧 code 已清
 - `research/step4/` — 研究证据：`configs/`、`reports/`、`base/`、`grid15m/`、`archive/paper_actual_xaut_20261216/`；索引 [`research/step4/README.md`](research/step4/README.md)（`step4_` 是 workflow 阶段名，**不删**）
-- `data/` — canonical，gitignored（3.0G）
-- `data_15m/` — 15m pilot 研究根，gitignored（416M；去留待 owner 决定）
+- `data_15m/` — **canonical 15m root**（gitignored；当前 ~448M，30d pilot artifacts；正在扩 360d；`history/` 是实际 15m/1h raw JSONL；旧 30m data 已删除）
+- `research/step4/archive/logs-30m-20261220/` — 旧 30m live/pilot 日志归档
 - `docs/notes/` — 当前设计/冻结/研究文档；历史/已废弃文档在 `docs/archive/legacy-2026-12/`
 - `scripts/` — 当前 Step4 研究/审计 + 运维脚本；`step4_*` 为研究脚本
 - `tests/` — 213 tests
