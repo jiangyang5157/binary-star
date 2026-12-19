@@ -131,6 +131,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - [Dashboard redesign plan + audit t1/timeout](docs/notes/dashboard-redesign-plan-2026-12-19.md)
 - [Dashboard v2 QA / self-score](docs/notes/dashboard-v2-qa-2026-12-19.md)
 - [9→10/10 roadmap](docs/notes/dashboard-10-roadmap.md)
+- [Decision grid / micro × N](docs/notes/decision-grid.md)
 - [Order management 复用地图](docs/notes/order-management-reuse-map.md)
 - [Order management architecture & naming](docs/notes/order-management-architecture.md)
 - [Logging design / event catalog](docs/notes/logging-design.md)
