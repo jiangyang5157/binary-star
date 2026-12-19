@@ -21,18 +21,44 @@ entry_timeout / entry_rejected / fallback → warn；其余 info。
 """
 from __future__ import annotations
 
+import contextvars
 import json
+import secrets
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from src.utils.path_utils import data_root
 
 _LOCK = threading.Lock()
 _MAX_BYTES = 10 * 1024 * 1024
-COMPONENTS = ("history", "feature", "read", "decision", "audit", "patch", "live", "server", "job")
-_WARN_EVENTS = {"entry_timeout", "entry_rejected", "fallback", "derived_error"}
+COMPONENTS = ("history", "observation", "observation_read", "feature", "read", "decision",
+              "strategy_decision", "portfolio_outcome_audit", "execution_outcome_audit",
+              "execution", "paper", "live", "risk", "audit", "patch", "server", "job", "dashboard")
+_WARN_EVENTS = {"entry_timeout", "entry_rejected", "fallback", "derived_error", "skip",
+                "size_zero", "broker_rejected", "stale_decision", "halt", "blocked"}
+_CTX: contextvars.ContextVar[dict] = contextvars.ContextVar("run_log_ctx", default={})
+
+
+def new_id(prefix: str = "run") -> str:
+    """Short correlation id for logs: run_/flow_/req_YYYYMMDDTHHMMSS_hex."""
+    return f"{prefix}_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}_{secrets.token_hex(3)}"
+
+
+@contextmanager
+def log_scope(**fields: Any) -> Iterator[None]:
+    """Attach correlation fields (run_id/flow_id/request_id/symbol/...) to every log in scope."""
+    token = _CTX.set({**_CTX.get(), **fields})
+    try:
+        yield
+    finally:
+        _CTX.reset(token)
+
+
+def current_context() -> dict:
+    return dict(_CTX.get())
 
 
 def logs_dir() -> Path:
@@ -59,7 +85,8 @@ def log_event(component: str, event: str, level: Optional[str] = None, **fields:
     ``ts`` / ``level`` / ``component`` / ``event`` 是保留字段，不会被 ``fields`` 覆盖
     （要记录决策时间用 ``decision_ts=...``）。
     """
-    extra = {k: v for k, v in fields.items() if k not in ("ts", "level", "component", "event")}
+    merged = {**_CTX.get(), **fields}
+    extra = {k: v for k, v in merged.items() if k not in ("ts", "level", "component", "event")}
     record = {
         "ts": datetime.now(timezone.utc).isoformat(),
         "level": level or _derive_level(event, fields),
@@ -82,8 +109,10 @@ def log_event(component: str, event: str, level: Optional[str] = None, **fields:
 
 
 def read_logs(component: Optional[str] = None, symbol: Optional[str] = None,
-              level: Optional[str] = None, limit: int = 200) -> list[dict]:
-    """按时间倒序返回最近 N 条（新的在前）。"""
+              level: Optional[str] = None, limit: int = 200, *, flow_id: Optional[str] = None,
+              run_id: Optional[str] = None, request_id: Optional[str] = None,
+              event: Optional[str] = None, q: Optional[str] = None) -> list[dict]:
+    """按时间倒序返回最近 N 条（新的在前）；支持 flow/run/request/event/文本过滤。"""
     p = log_path()
     if not p.is_file():
         return []
@@ -105,6 +134,16 @@ def read_logs(component: Optional[str] = None, symbol: Optional[str] = None,
         if symbol and str(rec.get("symbol") or "").upper() != symbol.upper():
             continue
         if level and (rec.get("level") or "info") != level:
+            continue
+        if flow_id and rec.get("flow_id") != flow_id:
+            continue
+        if run_id and rec.get("run_id") != run_id:
+            continue
+        if request_id and rec.get("request_id") != request_id:
+            continue
+        if event and rec.get("event") != event:
+            continue
+        if q and q.lower() not in json.dumps(rec, ensure_ascii=False).lower():
             continue
         out.append(rec)
         if len(out) >= limit:

@@ -173,7 +173,7 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None,
                                              write=write, force=force, observation=obs)
         except Exception as exc:  # noqa: BLE001 - 单点失败不中断；不写失败 artifact
             failed += 1
-            log_event("observation_read", "error", level="error", symbol=symbol, ts=ts, error=str(exc)[:300], run_id=run_id)
+            log_event("observation_read", "error", level="error", symbol=symbol, decision_ts=int(ts), error=str(exc)[:300], run_id=run_id)
             continue
         if payload is None:
             skipped += 1

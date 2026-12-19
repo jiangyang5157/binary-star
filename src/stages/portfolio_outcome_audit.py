@@ -97,6 +97,11 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, source: str = "auto
             st = str(sim.get("status") or "")
             if st != "resolved":
                 counts[st] = counts.get(st, 0) + 1
+                if log and st in ("open", "pending", "bad_order"):
+                    log_event(STAGE, st, symbol=symbol, decision_ts=ts,
+                              source_key=str(d.get("key") or ""),
+                              release=selected.get("release"), side=selected.get("side"),
+                              reason=sim.get("reason"), entry=sim.get("entry"))
                 continue
             payload = build_outcome_audit_payload(symbol, ts, d, selected, sim, cost, aph)
             akey = payload["key"]
@@ -104,15 +109,27 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, source: str = "auto
             if existing is not None:
                 counts["reused"] += 1
                 counts["resolved"] += 1
+                if log:
+                    o = payload.get("outcome") or {}
+                    log_event(STAGE, "outcome", symbol=symbol, decision_ts=ts, key=akey,
+                              source_key=str(d.get("key") or ""), release=selected.get("release"),
+                              side=selected.get("side"), exit_reason=o.get("exit_reason"),
+                              pnl_r=o.get("pnl_r"), written=False)
                 continue
             if write:
                 artifacts.write_artifact(STAGE, symbol, ts, akey, payload, cfg)
             counts["written"] += 1
             counts["resolved"] += 1
+            if log:
+                o = payload.get("outcome") or {}
+                log_event(STAGE, "outcome", symbol=symbol, decision_ts=ts, key=akey,
+                          source_key=str(d.get("key") or ""), release=selected.get("release"),
+                          side=selected.get("side"), exit_reason=o.get("exit_reason"),
+                          pnl_r=o.get("pnl_r"), written=True)
         except Exception as exc:  # noqa: BLE001
             counts["failed"] += 1
             if log:
-                log_event(STAGE, "error", level="error", symbol=symbol, ts=d.get("ts"), error=str(exc)[:300])
+                log_event(STAGE, "error", level="error", symbol=symbol, decision_ts=d.get("ts"), error=str(exc)[:300])
     counts["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
     if log:
         log_event(STAGE, "done", symbol=symbol, **counts)

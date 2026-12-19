@@ -1,6 +1,17 @@
 /* Step4 dashboard v2 — new read-only pages (bindings / decisions / audits / performance / data / live placeholder). */
 (function () {
   "use strict";
+  function reportClientError(payload) {
+    try {
+      fetch("/api/step4/client-error", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)}).catch(function () {});
+    } catch (e) { /* never break UI */ }
+  }
+  window.addEventListener("error", function (e) {
+    reportClientError({page: location.pathname, message: (e && e.message) || String((e && e.error) || ""), source: (e && e.filename) || "", line: e && e.lineno, column: e && e.colno, stack: (e && e.error && e.error.stack) || ""});
+  });
+  window.addEventListener("unhandledrejection", function (e) {
+    var r = e && e.reason; reportClientError({page: location.pathname, message: "unhandledrejection: " + String((r && r.message) || r || ""), stack: (r && r.stack) || ""});
+  });
   function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
   function fmtTs(ms) { if (!ms) return "—"; try { return new Date(Number(ms)).toLocaleString(); } catch (e) { return String(ms); } }
   function fmt(v, n) { if (v == null || !isFinite(Number(v))) return "—"; return Number(v).toFixed(n == null ? 3 : n); }
@@ -267,8 +278,9 @@
         }).join(" · ");
       }
       document.getElementById("lg-body").innerHTML = rows.length ? rows.slice(0, 500).map(function (r) {
-        return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(parseLog(r))) + '</td><td data-label="Level">' + levelBadge(r.level) + '</td><td data-label="Component"><span class="badge neutral">' + esc(r.component || "—") + '</span></td><td class="mono" data-label="Symbol">' + esc(r.symbol || "—") + '</td><td data-label="Event">' + esc(r.event || "—") + '</td><td data-label="Message" style="white-space:normal;line-height:1.5">' + esc(logMsg(r)).slice(0, 420) + '</td></tr>';
-      }).join("") : '<tr><td colspan="6" class="muted" style="padding:24px;text-align:center">No events in this window/filter.</td></tr>';
+        var flow = r.flow_id || r.run_id || r.request_id || "—";
+        return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(parseLog(r))) + '</td><td data-label="Level">' + levelBadge(r.level) + '</td><td data-label="Component"><span class="badge neutral">' + esc(r.component || "—") + '</span></td><td class="mono" data-label="Symbol">' + esc(r.symbol || "—") + '</td><td data-label="Event">' + esc(r.event || "—") + '</td><td class="mono small" data-label="Flow / Run">' + esc(flow) + '</td><td data-label="Message" style="white-space:normal;line-height:1.5">' + esc(logMsg(r)).slice(0, 420) + '</td></tr>';
+      }).join("") : '<tr><td colspan="7" class="muted" style="padding:24px;text-align:center">No events in this window/filter.</td></tr>';
       var auto = document.getElementById("lg-auto");
       if (auto && auto.checked && !autoTimer) autoTimer = setInterval(load, 10000);
       if (auto && !auto.checked && autoTimer) { clearInterval(autoTimer); autoTimer = null; }

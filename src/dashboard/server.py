@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
@@ -26,6 +26,7 @@ from src.dashboard.api.core import router as core_router
 from src.utils.path_utils import data_root_rel
 from src.dashboard.api.pipeline_api import router as pipeline_router
 from src.dashboard.api.step4 import router as step4_router
+from src.utils.run_log import log_event, new_id
 
 app = FastAPI(title="BinaryStar Dashboard", version="2.0")
 
@@ -196,6 +197,36 @@ app.include_router(tools_router)
 app.include_router(core_router)
 app.include_router(pipeline_router)
 app.include_router(step4_router)
+
+
+@app.middleware("http")
+async def log_api_flow(request: Request, call_next):
+    """Log every /api flow (except log/stream reads) with request_id/flow_id + latency.
+
+    Endpoint actions (preflight/live run/audit run) log a second `dashboard` action row
+    with the same request_id/flow_id; background executions carry run_id/execution_ref.
+    Secrets/body are never logged; only path/method/status/timing.
+    """
+    path = request.url.path
+    if (not path.startswith("/api/") or path.startswith("/api/logs")
+            or path.startswith("/api/stream")):
+        return await call_next(request)
+    rid = new_id("req")
+    request.state.request_id = rid
+    t0 = time.monotonic()
+    try:
+        resp = await call_next(request)
+    except Exception as exc:  # noqa: BLE001
+        log_event("dashboard", "request", level="error", request_id=rid, flow_id=rid,
+                  method=request.method, path=path, elapsed_ms=int((time.monotonic() - t0) * 1000),
+                  error=(type(exc).__name__ + ": " + str(exc))[:300])
+        raise
+    elapsed = int((time.monotonic() - t0) * 1000)
+    level = "error" if resp.status_code >= 500 else "warn" if resp.status_code >= 400 else "info"
+    resp.headers["X-Request-ID"] = rid
+    log_event("dashboard", "request", level=level, request_id=rid, flow_id=rid,
+              method=request.method, path=path, status=resp.status_code, elapsed_ms=elapsed)
+    return resp
 
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"

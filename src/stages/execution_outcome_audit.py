@@ -17,7 +17,8 @@ from src.utils.run_log import log_event
 STAGE = "execution_outcome_audit"
 
 
-def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, write: bool = True) -> dict:
+def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, write: bool = True,
+                 run_id: Optional[str] = None, flow_id: Optional[str] = None) -> dict:
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
     t0 = time.monotonic()
@@ -27,22 +28,28 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, write: bool = True)
     payloads = actual_audit_payloads(symbol, root=root, cfg=cfg)
     counts = {"symbol": symbol, "closed": len(closed), "resolved": len(payloads),
               "written": 0, "reused": 0, "failed": 0}
-    log_event(STAGE, "start", symbol=symbol, closed=len(closed))
+    log_event(STAGE, "start", symbol=symbol, run_id=run_id, flow_id=flow_id, closed=len(closed))
     for p in payloads:
         try:
             ts = int(p["ts"]); key = p["key"]
-            if artifacts.load_artifact(STAGE, symbol, ts, key, cfg) is not None:
+            existed = artifacts.load_artifact(STAGE, symbol, ts, key, cfg) is not None
+            if existed:
                 counts["reused"] += 1
-                continue
-            if write:
-                artifacts.write_artifact(STAGE, symbol, ts, key, p, cfg)
-            counts["written"] += 1
+            else:
+                if write:
+                    artifacts.write_artifact(STAGE, symbol, ts, key, p, cfg)
+                counts["written"] += 1
+            o = p.get("outcome") or {}
+            log_event(STAGE, "actual", symbol=symbol, run_id=run_id, flow_id=flow_id,
+                      execution_ref=p.get("execution_ref"), decision_ref=p.get("decision_ref"),
+                      decision_ts=ts, exit_reason=o.get("exit_reason"), pnl_r=o.get("pnl_r"),
+                      written=(not existed), key=key)
         except Exception as exc:  # noqa: BLE001
             counts["failed"] += 1
             log_event(STAGE, "error", level="error", symbol=symbol, error=str(exc)[:300])
     counts["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
     _log_counts = {k: v for k, v in counts.items() if k != "symbol"}
-    log_event(STAGE, "done", **({"symbol": symbol, **_log_counts}))
+    log_event(STAGE, "done", run_id=run_id, flow_id=flow_id, **({"symbol": symbol, **_log_counts}))
     return counts
 
 

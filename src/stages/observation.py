@@ -182,6 +182,7 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None,
         log_event("observation", "start", symbol=symbol, count=len(ts_list), run_id=run_id,
                   workers=n_workers, parallel_mode=("process" if use_proc else "sequential"), cached=True)
     errors: List[str] = []
+    skipped_ts: List[int] = []
     counts = {"built": 0, "reused": 0, "skipped": 0, "failed": 0}
     cache_stats = {"hits": 0, "misses": 0, "klines_loaded": 0, "derived_loaded": 0}
     if use_proc:
@@ -206,18 +207,26 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None,
         mode = "sequential"
         for ts in ts_list:
             try:
-                _, status = build_one(symbol, ts, cfg, obs_cfg, write=write, force=force, cache=cache)
+                payload, status = build_one(symbol, ts, cfg, obs_cfg, write=write, force=force, cache=cache)
                 counts[status] = counts.get(status, 0) + 1
+                if status == "skipped":
+                    skipped_ts.append(int(ts))
+                if log and len(ts_list) <= 8:
+                    log_event("observation", "item", symbol=symbol, run_id=run_id, decision_ts=int(ts),
+                              status=status, key=(payload or {}).get("key") if isinstance(payload, dict) else None,
+                              obs_ref=("observation/" + keys.ts_name(int(ts)) + "_" + str((payload or {}).get("key")) + ".json") if isinstance(payload, dict) and payload.get("key") else None)
             except Exception as e:  # noqa: BLE001
                 counts["failed"] += 1
                 errors.append(f"{int(ts)}: {type(e).__name__}: {e}")
                 if log:
-                    log_event("observation", "error", level="error", symbol=symbol, error=str(e)[:300], run_id=run_id)
+                    log_event("observation", "error", level="error", symbol=symbol, error=str(e)[:300],
+                              run_id=run_id, decision_ts=int(ts))
         cache_stats = {"hits": cache.hits, "misses": cache.misses,
                        "klines_loaded": len(cache._klines), "derived_loaded": len(cache._derived)}
     stats = {"symbol": symbol, "built": counts["built"], "reused": counts["reused"],
              "skipped": counts["skipped"], "failed": counts["failed"],
-             "errors": errors[:10], "elapsed_ms": int((time.monotonic() - t0) * 1000),
+             "errors": errors[:10], "skipped_ts": skipped_ts[:20],
+             "elapsed_ms": int((time.monotonic() - t0) * 1000),
              "workers": n_workers if use_proc else 1, "parallel_mode": mode,
              "cache": cache_stats}
     if log:

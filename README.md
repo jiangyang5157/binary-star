@@ -86,7 +86,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `docs/notes/` — 当前设计/冻结/研究文档；旧文档在 `docs/archive/legacy-2026-12/`
 - `docs/order-management/` — order management checklists / risk matrix（未来接入参考）
 - `scripts/` — 当前 Step4 研究/审计脚本 + 大量 legacy 脚本（见 TODO）
-- `tests/` — 448 tests
+- `tests/` — 451 tests
 
 ## Execution core v1（paper-first；2026-12-19）
 
@@ -96,6 +96,13 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - 已实现 paper：next micro open fill、OHLC/SL-first/gap、fee、one symbol one order、busy 忽略新 decision、startup reconcile、ledger。
 - 尚未：Binance live broker/threaded runner、dashboard Actual/Live 真页面、legacy 退役。
 - 设计/复用：`docs/notes/order-management-architecture.md`、`order-management-reuse-map.md`。
+
+## Logging（2026-12-19）
+
+- 结构化日志：`data/logs/app.jsonl`；`run_id` / `flow_id` / `request_id` / `execution_ref` / `decision_ref` 贯穿 Step1–4 → execution → audit → dashboard。
+- 设计/事件目录：`docs/notes/logging-design.md`；查询：`python3 scripts/log_query.py --flow req_... --json` / `--run_id` / `--execution-ref`；dashboard `/logs`（Flow/Run 列）。
+- 已加：history 既有；observation item/skip；strategy_decision per-decision；outcome audit outcome/open/pending；execution reconcile/submitted/fill/protect/exit/skip；paper start/done；actual audit per actual；dashboard request/preflight/paper_replay/audit_run/client_error。
+- 当前 live A 尚未实现；其日志契约（live session/cycle、risk daily_loss_halt 等）已写入 logging-design §5。
 
 ## Actual paper execution（2026-12-19）
 
@@ -123,6 +130,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - [9→10/10 roadmap](docs/notes/dashboard-10-roadmap.md)
 - [Order management 复用地图](docs/notes/order-management-reuse-map.md)
 - [Order management architecture & naming](docs/notes/order-management-architecture.md)
+- [Logging design / event catalog](docs/notes/logging-design.md)
 - [Step4-BTC v1](docs/notes/step4-btc-v1.md) · [Step4-XAUT v1](docs/notes/step4-xaut-v1.md)
 - [Step4 research archive index](research/step4/README.md)
 - [multi-strategy phase2](research/step4/reports/step4-portfolio-phase2.md) · [outcome audit](research/step4/reports/step4-portfolio-outcome-audit.md)

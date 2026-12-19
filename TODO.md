@@ -2,10 +2,15 @@
 
 > 当前阶段：Step1–4 research/decision-data plane 已冻结；**live / order management / dashboard / evolution 尚未接入**。
 > 最近 review：[`docs/notes/step1-4-review-2026-12-19.md`](docs/notes/step1-4-review-2026-12-19.md)。
+> 日志设计：[`docs/notes/logging-design.md`](docs/notes/logging-design.md)。
 > 10/10 roadmap：[`docs/notes/dashboard-10-roadmap.md`](docs/notes/dashboard-10-roadmap.md)。
 > **下一步**：Phase 0 execution contract（paper-first）→ Phase 1 paper execution + actual audit；不要先做 evolution。
 
 ## P0 — 接执行链（进行中）
+
+- [x] **Logging v1**：`run_log` flow/run/request 过滤 + scope/ids；observation/strategy_decision/outcome audit/execution/paper/actual audit/dashboard 事件 + client error；日志页 Flow 列 + `scripts/log_query.py`；`docs/notes/logging-design.md`；`test_logging_flow.py` 3 tests；**451 tests passed**。
+- [ ] **Live A（user-confirmed）**：live loop 每个 decision interval 跑 Step1→2→3（none）→ Step4（strategy_decision/portfolio_decision）→ ExecutionRunner；**无 cap → risk base = realtime Binance account equity**；user-run start/stop；`BinanceMarginBroker` + real fills/exit/OCO/fee/reconcile + live risk guard。日志契约见 logging-design §5。
+- [ ] **Daily-loss halt（待定参数）**：定义 = 停止新开仓（已有仓位仍由 SL/TP/OCO 管理，不自动平仓；手动/次日恢复）；建议 day-start equity drawdown 1%，尚未实现；等 live A 接入。
 
 - [x] **Execution core v1（paper-first）**：canonical `OrderIntent` / `DecisionSource` / `Broker` / `FixedSlTpPolicy` / `PaperBroker` / `ExecutionLedger` / `Reconciler` / `ExecutionRunner`；actual `execution_outcome_audit`（basis=executed_order）；6 tests；**444 tests passed**。
 - [x] **Sizing 语义对齐旧 live**：`risk base = cap（若设）else account equity`；风险=risk base × risk_pct；未给 cap 用 equity；min qty 不够则 skip。

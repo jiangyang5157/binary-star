@@ -1,0 +1,95 @@
+# Logging design — Step1–4 → execution → audit → dashboard（2026-12-19）
+
+> 目标：**任何一条 flow 出 unexpected，都能从 `data/logs/app.jsonl` 还原“哪一步、哪个 decision/owner、为什么没下单/没成交/没 exit”。**
+> 日志是诊断数据，不是交易状态源；交易事实仍以 `execution/ledger.jsonl`、`execution_outcome_audit`、broker 为准。日志写入失败绝不阻断交易。
+
+## 1. 位置与基本结构
+
+- 文件：`<data_root>/logs/app.jsonl`（JSONL，追加写；>10MB 轮转 `app.jsonl.1`；默认 `data/logs/app.jsonl`；gitignored）。
+- 每条：`{"ts": ISO(UTC), "level": info|warn|error, "component": "...", "event": "...", ...fields}`。
+- `ts` 是**日志写入时间**；决策 bar 时间用 `decision_ts`，成交/退出用 `event_ts`/`exit_ts`；不要用 `ts` 存业务时间（会与保留字段冲突被丢弃）。
+- 查询：Dashboard `Logs`（v2）或 `/api/logs?flow_id=... / run_id=... / request_id=... / component=... / event=... / symbol=... / q=...`；CLI：`python3 scripts/log_query.py --flow ... --json`。
+- 级别：event 含 `error` / `ok=false` / returncode≠0 → error；`skip/size_zero/broker_rejected/stale/halt/blocked/...` → warn（多数显式传入）。
+
+## 2. 关联 ID（诊断主键）
+
+| id | 由谁产生 | 关联 |
+|---|---|---|
+| `run_id` | 每个 stage 批/`paper_replay`/live session | 一次批量/一次循环的所有日志 |
+| `flow_id` | dashboard 请求 request_id（或由调用方指定） | 一次用户动作 + 它触发的后台日志 |
+| `request_id` | dashboard middleware（每个 `/api/*` 请求） | request + action 行；响应头 `X-Request-ID` |
+| `execution_ref` | `ExecutionRunner`（`ex_...`，owner） | submitted → filled → closed → actual audit |
+| `decision_ref`/`key` | Step4 artifact key | strategy_decision / portfolio_decision / audit / execution |
+| `order_id` | broker/paper | 订单提交 ↔ fill |
+| `symbol`, `decision_ts`, `event_ts` | 调用方 | 时间/标的关联 |
+
+示例：`/api/step4/live/run` 的 request_id = `req_...` → `dashboard/request`、`dashboard/paper_replay` → `paper/start` → `execution/order_submitted` → `execution/fill` → `execution/exit` → `paper/done` → `execution_outcome_audit/start/actual/done`；`execution_ref` 贯穿订单↔audit。
+
+## 3. 组件/事件目录（已实现）
+
+| component | 事件 | 关键字段 / 用途 |
+|---|---|---|
+| `history` | start / done / warn / error | run_id、from_ms/to_ms、fetched/klines/derived；缺数据/derived 错误 |
+| `observation` | start / done / item / skipped / error | run_id、count、built/reused/skipped/failed、skipped_ts、errors；≤8 ts 时逐条 `item`（status/key） |
+| `observation_read` | start / done / call / fallback / error | run_id、read key、model/usage/elapsed_ms/fallback；Step3 可选 |
+| `strategy_decision` | start / done / **decision** / skipped / error | run_id、decision_ts、key、action、release、priority、side、reason_codes、candidates/suppressed、reused、read_mode；skipped reason=no_observation |
+| `portfolio_outcome_audit` | start / done / **outcome** / open / pending / bad_order / error | decision_ts、source_key、release/side、exit_reason、pnl_r、key、written |
+| `execution_outcome_audit` | start / done / **actual** / error | execution_ref、decision_ref、exit_reason、pnl_r、key、written；只从 ledger fills 生成 |
+| `execution` | **reconcile / order_submitted / fill / protect / exit / decision_skipped / order_skipped / error** | run_id/flow_id、symbol、execution_ref、decision_ref、decision_ts、release/priority/side、qty、entry/SL/TP、risk_base/source、risk_pct、risk_usdt、notional、order_id、exit_reason/price/fee/bars_held、skip reason |
+| `paper` | start / done | run_id/flow_id、fresh、cap/risk/equity、bars、submitted/closed、blocked、audit counts |
+| `dashboard` | request / preflight / paper_replay / audit_run / actual_audit_run / action_error / client_error | request_id/flow_id、method/path/status/elapsed_ms、action params/result、error、page/message/stack |
+| `server` | start | version/commit/data_root/port |
+| `job` | start / done | 旧后台 job 外壳（legacy 仍保留） |
+| `risk` | **planned** `daily_loss_halt` / `resume` / `account_equity` | live A 接入时新增；见下 |
+| `live` | **planned** session_start/stop、decision_cycle_start/done、halted、error | live loop A；复用 execution 事件 |
+
+> **`order_skipped` reason**：`bad_intent` / `below_min_qty` / `size_zero` / `broker_rejected`。  
+> **`decision_skipped` reason**：`busy` / `blocked` / `hold` / `already_handled`。  
+> `busy`/`blocked`/`stale` 只在 decision ref 变化时记一条，避免每 tick 刷屏；execution 的 `run_id+execution_ref` 足以还原 owner/仓位。
+
+## 4. 现在能诊断什么（对应问题 → 先看哪条）
+
+| 现象 | 查询/期望 |
+|---|---|
+| 为什么没有新 decision | `strategy_decision` start/done/skipped/decision；`observation` skipped/item/error；`history` error |
+| 为什么 decision 是 HOLD | `strategy_decision/decision` 的 `action`、`reason_codes`、`release/priority` |
+| 为什么没下单 | `execution/decision_skipped`（busy/blocked/hold/already_handled）或 `order_skipped`（bad_intent/below_min_qty/size_zero/broker_rejected）；看 `risk_base_source/qty/risk_usdt/min_order_qty` |
+| 为什么 risk 0.1% 没单 | `order_skipped` reason=`below_min_qty`，qty=0；cap-based risk base cap |
+| 为什么没成交 | 有 `order_submitted` 无 `fill`；看 order_id/broker；`reconcile` 显示 pending/missing |
+| 为什么没 exit / open | 有 `fill` 无 `exit`；market 未到 SL/TP；reconcile/账号仓位；paper replay 是否 fresh |
+| actual 与 research 不同 | `execution` 的 owner/busy skip；`execution_outcome_audit` execution_ref；`portfolio_outcome_audit` counterfactual |
+| dashboard 操作没反应 | `dashboard/request`（status/elapsed/error）+ `dashboard/preflight|paper_replay|action_error`；`client_error`（页面 JS error） |
+| 某次 paper replay 不一致 | `paper/start` 参数 fresh/cap/risk/equity → `execution` → `paper/done`；看 fresh reset 是否执行（non-paper ledger 会拒绝） |
+| 重启后是否重复下单 | `execution/reconcile` status（flat/pending/open/orphan_position/missing_position）+ owner/ledger；`decision_skipped/already_handled` |
+
+## 5. Live A（已确认方向；尚未实现）日志契约
+
+Live loop = 每个 decision interval 跑 Step4 决策链（history → observation → strategy_decision/portfolio_decision → selected），然后由 `ExecutionRunner` 执行；**目前只实现了 paper replay；真实 Binance adapter/live loop 未接**。接入时按以下事件补齐（component=`live` / `risk` / `execution`）：
+
+- `live/session_start`：run_id、mode=live、symbol、cap(=null)、equity_start、risk_pct(decision/override)、account source、enabled_by(user)、server commit。
+- 每个 cycle：
+  - `live/decision_cycle_start`（cycle_id、bar_ts、run_id）
+  - 复用 `history`/`observation`/`strategy_decision`/`portfolio_decision` 日志（带 run_id/cycle_id）
+  - `live/decision_cycle_done`（selected/action、decision_ref、reason_codes、elapsed_ms、error）
+  - `execution` 的 reconcile/order_submitted/fill/protect/exit（带 execution_ref）
+  - `live/cycle_done`（账号 equity、position、owner、next action）
+- 账号/风控：
+  - `risk/account_equity`（equity、available、source=binance、at；用于 risk base 计算；若 equity 获取失败 → error + halt 不开仓）
+  - `risk/daily_loss_halt`（day_start_equity、current_equity、loss_pct、realized_pnl、unrealized_pnl、limit_pct、reason）
+  - `risk/resume`（by=user、reason）
+  - `live/halted`（owner/positions 仍在管理；不新开）
+- 任何 broker/API 异常：`live/error`、`execution/error`、`dashboard/action_error`，带 request_id/run_id/execution_ref；**不记录 API key/secret**。
+
+**Daily loss halt 语义（建议；等 live 接入时按此实现）**：
+- 触发：`(day_start_equity − current_equity) / day_start_equity ≥ daily_loss_limit_pct`（equity 来自 realtime Binance account，含未实现；可按配置选择 realized-only）；
+- 行为：**停止新开仓**；已有仓位继续由 SL/TP/OCO 管理，不自动平仓；不自动恢复；用户手动 resume 或下一 UTC day 重新开始；
+- 记录 `risk/daily_loss_halt` + `live/halted`；若 equity 获取失败同样不开新仓并记录 error；
+- 这是 risk guard，不是策略 exit；不改变 actual audit 语义。
+- 默认 `daily_loss_limit_pct` 待定（建议 1% of day-start equity；最终由用户配置）。
+
+## 6. 当前 review 结论（日志缺口与已补）
+
+- 旧日志覆盖：history、observation 基础、observation_read、old feature/read/decision/audit、old live runner、server/job；**缺少**：Step4 `strategy_decision` 逐 decision 结果、portfolio decision 细节、outcome audit 逐 result、新的 execution/paper/actual audit、dashboard 请求/动作、client errors、flow 关联。
+- 本轮新增：`run_log` flow/run/request 过滤 + `log_scope`/`new_id`；`COMPONENTS` 扩展；`ExecutionRunner` 全生命周期事件（reconcile/submitted/fill/protect/exit/skip/error）；`paper` start/done；actual audit per actual；strategy/portfolio decision per decision & skip；outcome audit per outcome/open/pending/bad；observation item/skip；dashboard request middleware + preflight/paper/audit actions + client error beacon；logs v2 Flow 列；`scripts/log_query.py`。
+- 仍未实现：live A adapter/loop + risk 事件（真实 live 未接）；`history --no-fetch` 无 fetch 日志（仅本地统计）；下一步 live 接入时按 §5 补。
+- 测试：`tests/unit/test_logging_flow.py`（3）：context/query、execution logs、dashboard request/action/client_error；全量 tests 见 README。

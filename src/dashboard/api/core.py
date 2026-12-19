@@ -111,7 +111,9 @@ def health(data_root: str = Query("")) -> dict[str, Any]:
 @router.get("/logs")
 def logs(component: str = Query(""), symbol: str = Query(""),
          limit: int = Query(200, ge=1, le=5000),
-         window: int = Query(1440, ge=1, le=525600)) -> dict[str, Any]:
+         window: int = Query(1440, ge=1, le=525600),
+         flow_id: str = Query(""), run_id: str = Query(""), request_id: str = Query(""),
+         event: str = Query(""), q: str = Query("")) -> dict[str, Any]:
     """运行日志（data/logs/app.jsonl 的 tail，新的在前）+ 健康摘要（window = 统计窗口分钟，默认 24h）。
 
     ``summary`` 统计的是 ``read_logs(limit=5000)`` 的最近 5000 条；Logs 页整页拉 ``limit=5000`` 并在本地做
@@ -129,6 +131,12 @@ def logs(component: str = Query(""), symbol: str = Query(""),
         logs_out = [r for r in logs_out if r.get("component") == component]
     if symbol:
         logs_out = [r for r in logs_out if str(r.get("symbol") or "").upper() == symbol.upper()]
+    for _k, _v in (("flow_id", flow_id), ("run_id", run_id), ("request_id", request_id),
+                   ("event", event)):
+        if _v:
+            logs_out = [r for r in logs_out if str(r.get(_k) or "") == _v]
+    if q:
+        logs_out = [r for r in logs_out if q.lower() in json.dumps(r, ensure_ascii=False).lower()]
     return {
         "logs": logs_out[:limit],
         "summary": summary,

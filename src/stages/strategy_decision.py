@@ -23,6 +23,33 @@ from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.utils.run_log import log_event
 
 
+def _log_decision(symbol: str, ts: int, payload: dict, *, run_id: str, mode: str,
+                  reused: bool, read_mode: Optional[str] = None) -> None:
+    """One structured decision log per ts — action/selected/hold reason (for live diagnosis)."""
+    if not isinstance(payload, dict):
+        return
+    q = payload.get("selected")
+    if q is None and mode == "portfolio":
+        q = payload.get("selected") or {}
+    selected = q or {}
+    dec = payload.get("decision") or {}
+    action = str(dec.get("action") or ("enter" if selected else "hold"))
+    fields = {
+        "symbol": symbol, "run_id": run_id, "mode": mode, "decision_ts": int(ts),
+        "key": payload.get("key"), "action": action, "reused": bool(reused),
+        "release": selected.get("release") or payload.get("release") or "",
+        "priority": selected.get("priority"),
+        "side": selected.get("side") or dec.get("side") or "none",
+        "reason_codes": dec.get("reason_codes") or [],
+        "read_mode": read_mode or payload.get("read_mode") or "none",
+        "read_used": bool(payload.get("read_used")),
+    }
+    if mode == "portfolio":
+        fields["candidates"] = len(payload.get("candidates") or [])
+        fields["suppressed_by_priority"] = payload.get("suppressed_by_priority") or []
+    log_event("strategy_decision", "decision", **fields)
+
+
 def _obs_for(symbol: str, ts: int, cfg: dict, obs_cfg: dict) -> Optional[dict]:
     rec = obs_stage.existing_observation(symbol, int(ts), cfg, obs_cfg)
     if rec is not None:
@@ -121,6 +148,9 @@ def _run_portfolio(symbol: str, ts_list: List[int], cfg: dict, portfolio: dict, 
             obs = _obs_for(symbol, ts, cfg, load_observation_config())
             if obs is None:
                 skipped += 1
+                if log:
+                    log_event("strategy_decision", "skipped", level="warn", symbol=symbol, decision_ts=int(ts),
+                              run_id=run_id, reason="no_observation", mode="portfolio")
                 continue
             required = any(str(x.get("read_mode") or "none") == "required" for x in strategies)
             read_rec = _read_for(symbol, ts, cfg, None, "required") if required else None
@@ -130,15 +160,22 @@ def _run_portfolio(symbol: str, ts_list: List[int], cfg: dict, portfolio: dict, 
             path = artifacts.artifact_path("portfolio_decision", symbol, ts, payload["key"], cfg)
             if path.is_file() and not force:
                 reused += 1
+                rec = artifacts.load_artifact("portfolio_decision", symbol, ts, payload["key"], cfg)
+                if log and rec is not None:
+                    _log_decision(symbol, ts, rec, run_id=run_id, mode="portfolio", reused=True,
+                                  read_mode=read_mode)
                 continue
             if write:
                 if path.is_file():
                     path.unlink()
                 artifacts.write_artifact("portfolio_decision", symbol, ts, payload["key"], payload, cfg)
             built += 1
+            if log:
+                _log_decision(symbol, ts, payload, run_id=run_id, mode="portfolio", reused=False,
+                              read_mode=read_mode)
         except Exception as exc:  # noqa: BLE001
             failed += 1
-            log_event("strategy_decision", "error", level="error", symbol=symbol, ts=ts, error=str(exc)[:300], run_id=run_id)
+            log_event("strategy_decision", "error", level="error", symbol=symbol, decision_ts=int(ts), error=str(exc)[:300], run_id=run_id)
     stats = {"symbol": symbol, "built": built, "reused": reused, "skipped": skipped, "failed": failed,
              "read_mode": read_mode or "per-strategy", "mode": "portfolio", "strategies": rels,
              "elapsed_ms": int((time.monotonic() - t0) * 1000)}
@@ -176,6 +213,9 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, dec_cfg: Op
             obs = _obs_for(symbol, ts, cfg, load_observation_config())
             if obs is None:
                 skipped += 1
+                if log:
+                    log_event("strategy_decision", "skipped", level="warn", symbol=symbol, decision_ts=int(ts),
+                              run_id=run_id, reason="no_observation", mode="single")
                 continue
             read_rec = _read_for(symbol, ts, cfg, dec_cfg, mode)
             payload = build_decision_artifact(symbol, ts, obs, cfg, dec_cfg, read_record=read_rec,
@@ -183,15 +223,20 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, dec_cfg: Op
             path = artifacts.artifact_path("strategy_decision", symbol, ts, payload["key"], cfg)
             if path.is_file() and not force:
                 reused += 1
+                rec = artifacts.load_artifact("strategy_decision", symbol, ts, payload["key"], cfg)
+                if log and rec is not None:
+                    _log_decision(symbol, ts, rec, run_id=run_id, mode="single", reused=True, read_mode=mode)
                 continue
             if write:
                 if path.is_file():
                     path.unlink()
                 artifacts.write_artifact("strategy_decision", symbol, ts, payload["key"], payload, cfg)
             built += 1
+            if log:
+                _log_decision(symbol, ts, payload, run_id=run_id, mode="single", reused=False, read_mode=mode)
         except Exception as exc:  # noqa: BLE001
             failed += 1
-            log_event("strategy_decision", "error", level="error", symbol=symbol, ts=ts, error=str(exc)[:300], run_id=run_id)
+            log_event("strategy_decision", "error", level="error", symbol=symbol, decision_ts=int(ts), error=str(exc)[:300], run_id=run_id)
     stats = {"symbol": symbol, "built": built, "reused": reused, "skipped": skipped, "failed": failed,
              "read_mode": mode, "mode": "single", "elapsed_ms": int((time.monotonic() - t0) * 1000)}
     if log:

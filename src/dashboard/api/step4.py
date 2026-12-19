@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from src.pipeline.data import load_system_config
 from src.pipeline.strategy_decision.config import load_decision_portfolio
@@ -25,6 +25,7 @@ from src.stages.portfolio_outcome_audit import audit_symbol
 from src.stages.execution_outcome_audit import audit_symbol as audit_actual_symbol
 from src.store import artifacts
 from src.store.paths import data_root_for
+from src.utils.run_log import log_event
 
 router = APIRouter(prefix="/api/step4", tags=["Step4 dashboard"])
 
@@ -37,6 +38,15 @@ def _raw_config() -> dict:
 
 def _symbols() -> List[str]:
     return [str(x).upper() for x in ((_raw_config().get("symbols") or {}).keys())]
+
+
+def _req_id(request: Request) -> Optional[str]:
+    return getattr(request.state, "request_id", None)
+
+
+def _action(request: Request, event: str, level: str = "info", **fields) -> None:
+    rid = _req_id(request)
+    log_event("dashboard", event, level=level, request_id=rid, flow_id=rid, **fields)
 
 
 def _profile_timeout() -> Optional[int]:
@@ -276,11 +286,15 @@ def step4_audits(symbol: Optional[str] = None, outcome: Optional[str] = None,
 
 
 @router.post("/audits/run")
-def step4_run_audits(symbol: str = Query(...)) -> dict:
+def step4_run_audits(request: Request, symbol: str = Query(...)) -> dict:
     cfg = load_system_config()
     try:
-        return audit_symbol(symbol, cfg, source="auto", write=True)
+        out = audit_symbol(symbol, cfg, source="auto", write=True)
+        _action(request, "audit_run", symbol=symbol.upper(), result=out)
+        return out
     except Exception as e:  # noqa: BLE001
+        _action(request, "action_error", level="error", action="audit_run", symbol=symbol.upper(),
+                error=str(e)[:300])
         raise HTTPException(status_code=400, detail=str(e))
 
 
@@ -374,7 +388,7 @@ def step4_live() -> dict:
 
 
 @router.get("/live/preflight")
-def step4_live_preflight(symbol: str = Query(...), cap_usdt: Optional[float] = None,
+def step4_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: Optional[float] = None,
                          risk_pct: Optional[float] = None,
                          balance_usdt: float = 1000.0) -> dict:
     """Read-only sizing/preflight: latest selected intent + cap/risk/equity → qty/notional/risk."""
@@ -403,31 +417,53 @@ def step4_live_preflight(symbol: str = Query(...), cap_usdt: Optional[float] = N
                     "cap_usdt": cap_usdt, "balance_usdt": balance_usdt,
                     "exchange_min_notional_checked": False,
                     "note": "risk base = cap if cap set, else equity; qty below min_order_qty → skip (no round-up)"})
+        _action(request, "preflight", symbol=symbol.upper(), ok=out.get("ok"),
+                reason=out.get("reason") or "", cap_usdt=cap_usdt, risk_pct=risk_pct,
+                balance_usdt=balance_usdt, risk_base_source=out.get("risk_base_source"),
+                risk_base_usdt=out.get("risk_base_usdt"), qty=out.get("qty"),
+                risk_usdt=out.get("risk_usdt"), decision_ref=out.get("decision_ref"),
+                current_action=out.get("current_action"))
         return out
     except Exception as e:  # noqa: BLE001
+        _action(request, "action_error", level="error", action="preflight", symbol=symbol.upper(),
+                error=str(e)[:300])
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/live/run")
-def step4_live_run(symbol: str = Query(...), ts_from: Optional[int] = None,
+def step4_live_run(request: Request, symbol: str = Query(...), ts_from: Optional[int] = None,
                    ts_to: Optional[int] = None, cap_usdt: Optional[float] = None,
                    risk_pct: Optional[float] = None, balance_usdt: float = 1000.0,
                    fresh: bool = True) -> dict:
     cfg = load_system_config()
+    rid = _req_id(request)
     try:
-        return run_paper_replay(symbol, cfg, ts_from=ts_from, ts_to=ts_to, write_audit=True,
-                                cap_usdt=cap_usdt, risk_pct_override=risk_pct,
-                                balance_usdt=balance_usdt, fresh=fresh)
+        out = run_paper_replay(symbol, cfg, ts_from=ts_from, ts_to=ts_to, write_audit=True,
+                               cap_usdt=cap_usdt, risk_pct_override=risk_pct,
+                               balance_usdt=balance_usdt, fresh=fresh, flow_id=rid)
+        _action(request, "paper_replay", symbol=symbol.upper(), run_id=out.get("run_id"),
+                submitted=out.get("submitted"), closed=out.get("closed"),
+                bars=out.get("bars"), fresh=fresh, cap_usdt=cap_usdt,
+                risk_pct_override=risk_pct, balance_usdt=balance_usdt,
+                blocked=out.get("blocked"))
+        return out
     except Exception as e:  # noqa: BLE001
+        _action(request, "action_error", level="error", action="paper_replay",
+                symbol=symbol.upper(), error=str(e)[:300])
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/audits/run-actual")
-def step4_run_actual_audits(symbol: str = Query(...)) -> dict:
+def step4_run_actual_audits(request: Request, symbol: str = Query(...)) -> dict:
     cfg = load_system_config()
+    rid = _req_id(request)
     try:
-        return audit_actual_symbol(symbol, cfg, write=True)
+        out = audit_actual_symbol(symbol, cfg, write=True, flow_id=rid)
+        _action(request, "actual_audit_run", symbol=symbol.upper(), result=out, run_id=None)
+        return out
     except Exception as e:  # noqa: BLE001
+        _action(request, "action_error", level="error", action="actual_audit_run",
+                symbol=symbol.upper(), error=str(e)[:300])
         raise HTTPException(status_code=400, detail=str(e))
 
 
@@ -442,3 +478,19 @@ def step4_executions(symbol: Optional[str] = None) -> dict:
         led = ExecutionLedger(s, root=root)
         out[s] = {"states": led.states()[-100:]}
     return {"symbols": _symbols(), "executions": out}
+
+
+@router.post("/client-error")
+async def step4_client_error(request: Request) -> dict:
+    """Frontend error beacon (window.onerror / unhandledrejection) → dashboard/client_error log."""
+    rid = _req_id(request)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    log_event("dashboard", "client_error", level="error", request_id=rid, flow_id=rid,
+              page=str(body.get("page") or "")[:200], message=str(body.get("message") or "")[:500],
+              source=str(body.get("source") or "")[:300], line=body.get("line"),
+              column=body.get("column"),
+              stack=str(body.get("stack") or "")[:1200])
+    return {"ok": True}
