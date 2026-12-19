@@ -51,7 +51,7 @@ lsof -nP -iTCP:8123 -sTCP:LISTEN
 tail -f data/logs/app.jsonl
 ```
 
-The `/live` page auto-refreshes every 15s and shows `updated HH:MM:SS`, blocked alerts, `last_error`, and stopped-open-position warnings. `/logs` auto-refreshes every 10s when enabled.
+The `/live` page auto-refreshes every 15s and shows `status refreshed HH:MM:SS · auto 15s` (client time of the last successful /api/live load; not exchange/cycle time), blocked alerts, `last_error`, and stopped-open-position warnings. `/logs` auto-refreshes every 10s when enabled.
 
 ## Stop / disarm
 

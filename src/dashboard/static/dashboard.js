@@ -438,7 +438,7 @@
       liveAvailable = !!d.available; liveArmed = !!d.armed; accountData = d.account || {};
       var liveLabel = !liveAvailable ? "LIVE NOT CONFIGURED" : (liveArmed ? "LIVE ARMED" : "LIVE UNARMED");
       document.getElementById("v2-banner").innerHTML = '<div class="notice ' + ((liveArmed || !liveAvailable) ? 'bad' : 'warn') + '"><b>' + liveLabel + '</b> · real-money Spot Margin Cross · ' + esc(d.message || "") + '</div>';
-      var upd = document.getElementById("live-updated"); if (upd) upd.textContent = "updated " + new Date().toLocaleTimeString();
+      var upd = document.getElementById("live-updated"); if (upd) { upd.textContent = "status refreshed " + new Date().toLocaleTimeString() + " · auto 15s"; upd.title = "Client-side time of the last successful /api/live load. Auto-refreshes every 15s while the page is visible; pauses when hidden or while editing inputs. This is a UI freshness marker, not a decision cycle or exchange time."; }
       var armRow = document.getElementById("live-arm-row");
       if (armRow) {
         if (!liveAvailable) armRow.innerHTML = '<span class="small muted">Binance Spot Margin Cross credentials missing — add BINANCE_API_KEY / BINANCE_API_SECRET to .env, then restart server.</span>';
