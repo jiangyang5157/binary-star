@@ -210,7 +210,7 @@ observation/v1
   - 返回 JSON metadata：`available, symbol, ts, preset, observation_key, observation_built, png, png_dir, ephemeral, notes`；**无 text 字段**；
   - **默认不落盘图片**（临时目录或显式 out_dir，用完即弃；不写数据根）。
 - **文本 digest 已删除**：`observation_digest` / `_tf_digest` / `snapshot.md` / `source=raw` 文本全景入口全部移除；新版本不生成/不使用（Step3 默认 = **Observation JSON + 两周期 PNG**）。旧 `chart.py`/`render_snapshots`/`render_text_snapshots` 保留给 legacy `stages/read.py`，不属于新 snapshot。
-- **旧图元素替换**：K线/量来自 raw；VP/S/R/Fib/round/prior-day/BOS/divergences 来自 Observation；EMA/BB 按 Observation params 从 raw 重算；不再画空 liquidation heatmap / 旧 trendline；右轴标签外置防重叠；samples 见 `samples/step2/*_structure|volatility|levels|events.png`。
+- **旧图元素替换**：K线/量来自 raw；VP/S/R/Fib/round/prior-day/BOS/divergences 来自 Observation；EMA/BB 按 Observation params 从 raw 重算；不再画空 liquidation heatmap / 旧 trendline；右轴标签外置防重叠；当前 structure 参考图见 `docs/notes/evidence/step2-structure/`（旧 samples 已清理）。
 - Step3 LLM runtime / dashboard 按需调用；旧 `read` 流程（`stages/read.py`）保持原逻辑。
 
 ## 8.1 周期/快照设计补充（回答「不同周期快照区别/一起用」）

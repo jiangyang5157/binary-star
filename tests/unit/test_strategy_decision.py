@@ -15,7 +15,7 @@ from src.store import artifacts
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE_CFG = "research/step4/base/strategy_decision.vp_regime.yaml"
-OBS = json.loads((ROOT / "samples/step2/BTCUSDT_20261130T153000Z.observation.json").read_text(encoding="utf-8"))
+OBS = json.loads((ROOT / "tests/fixtures/step2/BTCUSDT_20261130T153000Z.observation.json").read_text(encoding="utf-8"))
 
 
 def _base():

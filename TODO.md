@@ -31,6 +31,7 @@
 
 ## P2 — 技术债 / 清理
 
+- [ ] **Legacy configs/profiles**：`config/strategies/vp_trend|vp_range` 与 `config/timeframes/*_v2` 目前保留（旧 dashboard/live / 旧 feature/distill 测试依赖）；等 Step4 接 live 后一起归档/删除；见 `config/strategies/README.md`、`config/timeframes/README.md`。
 - [ ] **Legacy code**：旧 `stages/decision.py`、`simulate.py`、`audit.py`、`src/strategies`、`src/execution`、旧 `run.py` 仍被旧 dashboard/live 使用；等 Step4 接 order management/live 后再退役；不要现在删。
 - [ ] **Legacy scripts**：`scripts/` 中大量旧实验脚本；按 tests/新 flow 引用情况保留或归档；不要批量删。
 - [ ] **`.git` 历史压缩（可选）**：已 untrack 64k 数据文件（tracked 66,203→699），但历史 commit 仍含大文件；如需干净 clone，用 `git filter-repo` 清除历史大文件并更新 tags。

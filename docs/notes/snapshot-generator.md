@@ -40,7 +40,7 @@ python3 scripts/snapshot.py BTC --ts 1796052600000 --png --preset volatility --o
 - **数据来源**：K线/量来自 Step1 raw（Observation 不重复存 bars）；VP、S/R、Fib、round、prior-day、BOS/CHoCH、divergences 全部来自 **Observation**；EMA/BB 曲线用 Observation 的 `params`（含 per-tf 覆盖）从 raw 重算，末端值与 Observation 的 EMA/BB 数值一致；**不重算第二套 VP/trendline**。
 - **去噪**：右侧标签外置 + 自动防重叠；stats box 只放该 preset 的关键 stats；bounded labels（bands 每侧≤2 标签、Fib 只标 0.382/0.5/0.618/0.786、round 最近 2、prior-day 只标 H/L/POC、结构事件≤2、divergence≤2）。
 - **不再画**：空 `liquidation_heatmap`（旧 chart 永远空，噪音）；旧 `trendline`（peak/window 启发式与 Observation 结构不一致）——用 Observation 的 swing/BOS/CHoCH 取代。
-- **samples**：`samples/step2/BTCUSDT_15m_..._{structure,volatility,levels,events}.png` + `BTCUSDT/XAUTUSDT 1h_structure`。
+- **samples**：`docs/notes/evidence/step2-structure/` 当前 structure 参考图（旧 samples 目录已清理）。
 
 ## 周期/配置
 

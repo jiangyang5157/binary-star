@@ -1,43 +1,43 @@
 # Timeframe Profiles
 
-`config/timeframes/<id>/{profile.yaml, distill.yaml}` 是周期配置的单一来源。每个 profile 显式声明 micro/macro（固定 2 个）、decision interval、窗口、pending、derived lookbacks、read mode、strategy defaults；`key_era` 决定键空间（只有 `15m_1h` 是 legacy）。
+`config/timeframes/<id>/{profile.yaml, distill.yaml}` 是周期配置的单一来源；每个 profile 显式声明 micro/macro、decision interval、窗口、pending、derived lookbacks、read mode 与 strategy defaults。
 
-| id | 状态 | 数据根 | 用途 / 说明 |
+## 当前状态（2026-12-19）
+
+| id | 状态 | 数据根 | 说明 |
 |---|---|---|---|
-| `15m_1h` | **生产默认 / FROZEN** | `backtest/` | key_era=legacy（旧 research/read/decision/audit key 不变）；唯一允许 apply/evolution 写回 |
-| `1h_4h` | 备选 profile | `backtest_1h_4h` | key_era=profile；rule_momentum read；用于 profile 切换测试/历史研究 |
-| `15m_1h_v2` | research shadow | `/tmp/bs_15m_1h_v2` | schema v2 富蒸馏 + 更长 derived lookbacks；只读/探索；**不可写回**；`/tmp` ephemeral |
-| `1h_4h_v2` | research shadow | `/tmp/bs_1h_4h_v2` | 同上（1h/4h）；只读/探索 |
+| **`15m_1h`** | **当前主线 / canonical** | `data/` | micro 15m / macro 1h；BTC 720d + XAUT 全部可用；Step2 Observation 已构建；`config/strategy_decision.yaml` 的 BTC/XAUT releases 都跑此 profile |
+| `1h_4h` | 研究 profile（当前无 root） | —（需新建独立 root） | micro 1h / macro 4h；曾用于 XAUT 高周期研究（`data_xaut_1h4h/` 已删）；如果再用，`backfill_archive --timeframe 1h_4h --fresh ...` 建新 root，**不可与 `data/` 混用** |
+| `15m_1h_v2` | **legacy research shadow** | —（旧 `/tmp` shadow 已退役） | 仅旧 `feature`/`distill` v2 实验与旧测试；**不参与当前 Step1–4**；建议随旧 `distill`/`feature` 退役后归档/删除 |
+| `1h_4h_v2` | **legacy research shadow** | — | 同上 |
 
-## 切换（推荐流程）
+> `data/` 是 canonical；`data_360/`、`data_720/`、`data_xaut_1h4h/`、`backtest_1h_4h/`、`backtest/` 已删除（历史证据见 `research/step4/`）。
+> profile 是 Step1–2/策略运行的时间粒度配置；Step4 的 symbol/策略/优先级/read_mode/exit_overlay 在 `config/strategy_decision.yaml`（symbol binding），不在此处。
+
+## 切换 / 新 profile
 
 ```bash
-# 查看当前状态（profile 来源 / 数据根 / manifest / 覆盖 / 是否可写回）
+# 查看当前 profile/数据根来源
 python3 -m src.pipeline.profile status
 
-# 方式 A：export（推荐，不改全局配置；适合并行/脚本）
-python3 -m src.pipeline.profile use 1h_4h --print-env
-export TIMEFRAME_PROFILE=1h_4h
-export DATA_ROOT=backtest_1h_4h
-python3 -m src.stages.history BTC XAUT --no-fetch     # 校验根/覆盖；首次需先采集或 backfill_archive
+# 新数据根：必须独立；manifest 绑定 profile/scheme；不可与 data/ 混用
+DATA_ROOT=data_xaut_1h4h TIMEFRAME_PROFILE=1h_4h \
+  python3 scripts/backfill_archive.py --fresh --profile 1h_4h --total-days 360 \
+  --to 2026-12-18T00:00:00Z --symbols XAUTUSDT --apply
 
-# 方式 B：单命令（仅 history 支持 --profile/--data-root；其它 stage 走 env/config）
-python3 -m src.stages.history BTC XAUT --profile 1h_4h --data-root backtest_1h_4h
-
-# 方式 C：改 system.yaml 默认（影响所有进程；env 优先于它，注意 profile use 的 env 警告）
-python3 -m src.pipeline.profile use 1h_4h
+# 新 profile 脚手架（研究/其他周期用）
+python3 -m src.pipeline.profile init <new_id> [--from <base>]
+python3 -m src.pipeline.profile validate
 ```
 
-- **每个 profile 必须独立数据根**：`manifest.json` 绑定 profile/scheme；混用会 `ManifestMismatch`。
-- **新周期脚手架**：`profile init <new_id> [--from <base>]` → 改 `profile.yaml`/`distill.yaml` → `profile validate` → `backfill_archive.py --timeframe <id> --fresh ...` → `calibrate_profile.py` / `eval_profile_run.py`。
-- **研究 profile**：`research: true` + `shadow_root`；`profile use` 会警告；`writeback=false`（apply/evolution 拒绝）。
-- **symbol 切换**：`config/instruments.yaml` 注册表为唯一来源；`history` 接受 `BTC`/`BTCUSDT`/`XAUT` 等（`common.resolve`），未注册 symbol 直接报错并列出已注册；支持一次一个或多个 symbol。
-- **长历史**：REST 只能回补 ~30d 的 OI/LS/比例；更早走 `scripts/backfill_archive.py`（Binance Vision 归档；仅追加更早行；默认 dry-run）。liquidations 无公开市场数据，固定缺失/按 `false` 处理。
+- 环境变量：`DATA_ROOT` / `TIMEFRAME_PROFILE`；`--data-root` / `--timeframe`（旧 `--profile` 兼容）。
+- `15m_1h` 是唯一当前主线；其他 profile 不要作为默认写在 `config/system.yaml`。
+- **v2 profiles**（`15m_1h_v2` / `1h_4h_v2`）仅 legacy `feature`/`distill` v2 旧实验（旧测试仍会读取）；新 Step2 Observation 不读 distill，不依赖 v2；后续清理 legacy 时一并处理（见 `TODO.md`）。
 
-## Step 2 Observation 配置
+## Step2 Observation
 
-- 全局参数/阈值：`config/observation.yaml`（所有 profile 共用）。
-- 可选 per-profile 覆盖：`config/timeframes/<id>/observation.yaml`（深合并；当前无，按需新增）。
-- 校验：`python3 scripts/config_validate.py`（含各 profile 的 observation 配置校验）。
-- 新 Stage 2：`python3 -m src.stages.observation <SYMBOL> --ts ... [--timeframe ...] [--data-root ...] [--no-write]`（见 `docs/notes/design-step2-observation.md`）。
-- 跨品种集合：`config/system.yaml data.cross_assets`（同 root 对齐；用于 cross_asset 观测）；Snapshot：`python3 scripts/snapshot.py <SYMBOL> --ts ... [--source observation|raw] [--png]`。
+- 全局参数/阈值：`config/observation.yaml`；per-profile 覆盖：`config/timeframes/<id>/observation.yaml`（可选，当前无）。
+- 校验：`python3 scripts/config_validate.py`。
+- 构建：`python3 -m src.stages.observation <SYMBOL> --ts ... [--timeframe ...] [--data-root ...] [--no-write]`。
+- 跨品种：`config/system.yaml data.cross_assets`（同 root）；Snapshot：`python3 scripts/snapshot.py <SYMBOL> --ts ... [--png]`。
+- 当前 Step4 的 symbol/策略/release/priority/read_mode 不在 timeframes；见 `config/strategy_decision.yaml`。

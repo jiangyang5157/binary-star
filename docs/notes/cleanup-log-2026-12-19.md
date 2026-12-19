@@ -60,3 +60,11 @@
 - 文档：旧 README / 旧顶层 docs / 旧 docs/notes 52 项 / labs → `docs/archive/legacy-2026-12/`；当前入口重写 `README.md`；新增 `docs/notes/step1-4-review-2026-12-19.md`、`TODO.md`；research 归档保留。
 - 代码：本轮不删 legacy（旧 dashboard/live 仍依赖）；见 TODO。
 - 验证：435 tests passed；config 0/0；0 LLM。
+
+
+## Tidy 3 — samples / research / legacy configs / timeframes README（2026-12-19）
+
+- `samples/` 拆掉：Observation fixture → `tests/fixtures/step2/`；2 张 structure 图 → `docs/notes/evidence/step2-structure/`；旧 README → `docs/archive/legacy-2026-12/samples-README.md`；旧 `samples/` 删除。
+- `research/` 保持顶层独立（不搬 docs）；`research/step4/README.md` 索引。
+- `config/strategies/vp_trend|vp_range` 暂留（legacy dashboard/live）；`config/timeframes/*_v2` 暂留（legacy feature/distill + tests）；新增 `config/strategies/README.md`、重写 `config/timeframes/README.md`，明确当前/legacy 边界。
+- 435 tests passed；config 0/0；0 LLM。
