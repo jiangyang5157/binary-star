@@ -56,7 +56,16 @@
 - 重要 sizing 语义：**risk base = cap（设置时）否则 account equity**；`risk_usdt = risk_base × risk_pct`；`cap` 同时是 notional cap；min qty/notional 不足直接 skip；`risk_pct_override` 可在 execution 层设（如 canary 0.1%），不改 Step4 artifact。
 - canary 示例：cap 100 + risk 0.1% = risk $0.10 → BTC/XAUT 都低于最小下单量，会 skip；cap 100 + risk 1% = $1 或 no cap + equity $1,000 × 0.1% = $1 才可执行。
 
-## 4. 分阶段实施计划（每阶段一个验收 gate）
+## 3.2 Live-first 修正（2026-12-19 用户确认）
+
+- **真实 live 直接走 Binance Spot Margin（Cross）**：fake client 只是 adapter/loop 的单元测试，不是上线 gate；不要求先 fake-only 阶段。
+- **preflight = 可选只读健康检查**（account equity / position / OCO / exchange filters / freshness），不是必须停留的阶段，不是“不产生 order 的模式”；可在 Start 前一键检查，也可直接 Start Live（失败/告警自动 log）。
+- **Paper 不是生产必需**：只是本地确定性验证/回放；从 `/live` 主流程移除（或移到 Research/Paper），不再要求用户用 paper 当 live。
+- **不设 cap**：risk base = realtime Binance account equity；`risk_usdt = equity × risk_pct`；默认 risk_pct **0.5%**，可 override **0.1%**，稳定后用户可改 **1%**。
+- **decision interval**：不 hardcode 30m；从 profile `decision_interval_minutes` / `micro × N` 推导。当前 `15m_1h` = micro 15m × **2 = 30m**（v1 研究/回测的 grid）；live 默认沿用 30m。1×micro=15m 可行（bar 收盘后可决策），但属于改变 grid，需重新验证 v1；不静默切换。
+- **无 daily-loss halt**（旧 order management 无此概念；用户确认撤回默认）。open/pending 规则按旧语义。
+- **fake client test 目的**：仅验证 adapter/loop/reconcile/日志的确定性；真实 prod 验证 = real account + 极小仓 canary + actual audit/log。
+
 
 ### Phase 0 — 冻结契约（0.5–1 天）
 

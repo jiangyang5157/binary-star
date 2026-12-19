@@ -9,7 +9,7 @@
 ## P0 — 接执行链（进行中）
 
 - [x] **Logging v1**：`run_log` flow/run/request 过滤 + scope/ids；observation/strategy_decision/outcome audit/execution/paper/actual audit/dashboard 事件 + client error；日志页 Flow 列 + `scripts/log_query.py`；`docs/notes/logging-design.md`；`test_logging_flow.py` 3 tests；**451 tests passed**。
-- [ ] **Live A（user-confirmed）**：live loop 每个 decision interval 跑 Step1→2→3（none）→ Step4（strategy_decision/portfolio_decision）→ ExecutionRunner；**无 cap → risk base = realtime Binance account equity**；user-run start/stop；`BinanceMarginBroker` + real fills/exit/OCO/fee/reconcile + live risk guard。日志契约见 logging-design §5。
+- [ ] **Live A（user-confirmed；live-first）**：live loop 每个 decision interval 跑 Step1→2→3（none）→ Step4（strategy_decision/portfolio_decision）→ ExecutionRunner；**无 cap → risk base = realtime Binance account equity**（Spot Margin Cross）；risk_pct 默认 0.5%（可 override 0.1%，后续可 1%）；user-run start/stop；`BinanceMarginBroker` + real fills/exit/OCO/fee/reconcile；**fake client 仅单测，不是 gate**；preflight 可选只读；paper 从 /live 主流程移除。
 - [x] **Open/pending 语义对齐旧 order management**：open = owner 不新开/不反转、只 SL/TP/OCO；pending = 新 ENTER cancel 旧 pending 并新 execution_ref 下单；HOLD 保留 pending；旧 pending `cancelled` 不进 actual audit；9 tests。
 - [ ] **Daily-loss halt**：**不是旧 order management 语义；默认撤回/不做**（用户澄清）。只有用户另行要求时作为独立可选 risk guard；旧/当前语义只保留 open/pending 规则。
 
