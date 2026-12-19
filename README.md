@@ -103,6 +103,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - [Dashboard redesign plan + audit t1/timeout](docs/notes/dashboard-redesign-plan-2026-12-19.md)
 - [Dashboard v2 QA / self-score](docs/notes/dashboard-v2-qa-2026-12-19.md)
 - [9→10/10 roadmap](docs/notes/dashboard-10-roadmap.md)
+- [Order management 复用地图](docs/notes/order-management-reuse-map.md)
 - [Step4-BTC v1](docs/notes/step4-btc-v1.md) · [Step4-XAUT v1](docs/notes/step4-xaut-v1.md)
 - [Step4 research archive index](research/step4/README.md)
 - [multi-strategy phase2](research/step4/reports/step4-portfolio-phase2.md) · [outcome audit](research/step4/reports/step4-portfolio-outcome-audit.md)

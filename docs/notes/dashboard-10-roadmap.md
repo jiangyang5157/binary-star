@@ -3,6 +3,7 @@
 > 当前：**9/10**（read-only Step4 research dashboard；438 tests；Playwright 桌面/移动 QA 通过）。
 > 10/10 不是“再美化一下”，而是把 **Step4 从 research/decision-data plane 接到真实执行与 actual outcome**，再退役 legacy UI。
 > 本文是计划，不是承诺已实现；实施时每个 Phase 一个 commit + 验收 gate。
+> **重要修正（2026-12-19）**：order management/执行层**大量复用现有 `src/execution/` + `BinanceMarginClient`**，不是从零重写；详见 [`order-management-reuse-map.md`](order-management-reuse-map.md)。
 
 ## 1. 当前 9/10 的真实缺口
 
@@ -34,7 +35,7 @@
 
 1. **先 Paper，后 Live**：新执行层先 `mode=paper`，用真实 micro bar next-open 模拟 fill；同一接口换 live adapter。**不直接拿真钱试新链路**。
 2. **Step4 无状态不变**：`portfolio_decision.selected` 只给 proposal；busy/owner/position 只在新 execution/order management。one symbol one order，持仓期间忽略新 selected，只有 owner 退出后才可再进。
-3. **新执行层独立于旧 LiveRunner**：不复用旧 `ExitPolicy` / trailing / partial；Step4 固定 SL/TP。旧 `src/execution/live_runner.py` 继续 legacy 直到新链路替换；不要边改旧边接新。
+3. **复用 order management 资产，只做 Step4 适配（2026-12-19 修正）**：复用 `BinanceMarginClient` 下单原语、`Executor` sizing/入场、`ExecutionLoop` 状态机（one symbol one position/no redecide/pending timeout）、`GuardianExitAdapter` OCO 管理、`LiveRunner` 生命周期/持久化、`PaperExchange` 回放 harness；**Step4 v1 用 fixed SL/TP**（`ExitPolicyConfig(breakeven_r=0, trail_start_r=0, trail_distance_r=0, partial_tp=[])`），不启用旧默认 trailing/partial/BE；新 `Step4LiveRunner`（或注入 decision source）替换旧 `_decide`；旧 runner 保留 legacy 直到新链路通过。完整复用/缺口表见 [`order-management-reuse-map.md`](order-management-reuse-map.md)。
 4. **Actual audit 独立**：新增 `execution_outcome_audit`（`basis=executed_order`, `execution_ref`）或等价明确结构；`portfolio_outcome_audit` 保留 selected counterfactual。两者可共用 outcome 计算，但 **key/schema/来源不同**，不互相覆盖。
 5. **Timeout 语义分开**：
    - `portfolio_outcome_audit.timeout` = **research evaluation horizon**（macro-relative，15m_1h 48 bars）；
@@ -56,9 +57,11 @@
 
 ### Phase 1 — Paper execution + actual outcome audit（核心，2–4 天）
 
-- 新建 **paper execution / order management**（独立模块，如 `src/execution/step4/` 或 `src/order_management/`）：
-  - 输入 `portfolio_decision.selected`（single 也兼容）；one symbol one order；busy/owner；fill at next micro open；SL/TP/SL-first/gap；fee/slippage；exit；记录 fills。
-  - `mode=paper` adapter；`live` adapter 留接口。
+- **复用 `src/execution/` 资产，不重写 order management**：
+  - `Step4OrderAdapter`：`selected.order_intent` → 旧 `OrderPlan`/`Action`（或直接构造 `Executor` 入参）；`risk_pct` + balance → `risk_usdt`；`execution_ref`/owner/meta。
+  - `ExecutionLoop`/`Executor`/`GuardianExitAdapter` 复用；`ExitPolicyConfig` **fixed SL/TP**（BE/trail/partial 全关）；`BinanceMarginClient` 原语复用。
+  - `PaperExchange` → `PaperBroker`：micro bar next-open fill、OHLC/SL-first/gap、fee/slip、OCO；`mode=paper` 默认。
+  - 新 `Step4LiveRunner`：复用 `LiveRunner` 线程/状态/日志模式，替换 `_decide` 为 Step4 selected；加 `execution_ref/owner`、actual fill（`get_avg_entry_price`/fills）、execution ledger、**restart reconcile**（现有 LiveRunner 不 hydrate，是 gap）。
   - 与 Step4 决策循环解耦（可手动/按时序跑 paper loop）。
 - 新增 `execution_outcome_audit`：从 paper execution 的实际 fills 生成 actual outcome；`basis=executed_order`、`execution_ref`；tp/sl/timeout/manual；open 未决；idempotent。
 - 保留 `portfolio_outcome_audit`（selected counterfactual）不变/兼容；新增对比视图数据。
@@ -114,7 +117,8 @@
 
 ## 6. 风险 & 过度设计防护
 
-- **不要把 old ExitPolicy/trailing/partial 带进新执行层**：Step4 v1 fixed SL/TP；新层保持简单。
+- **不要重写 order management**：复用 `BinanceMarginClient` + `Executor` + `ExecutionLoop` + `GuardianExitAdapter` + `LiveRunner` 生命周期；只做 Step4 adapter。**不要启用旧默认 trailing/partial/BE**（fixed SL/TP 配置）；详见 `order-management-reuse-map.md`。
+- **必须补齐旧 execution 的 4 个 gap**：actual fill 价（不是参考价）、actual fee/ledger、execution_ref/owner、restart reconcile；旧 `PaperExchange` 只是价格路径测试，需升级为 OHLC paper broker。
 - **不要为了让 live 看起来完成而自动开真钱**：paper 默认；live 显式确认/风险 gate。
 - **不要用 actual audit 混 selected counterfactual**：任何 KPI/进化都分 basis；否则 10/10 是假的。
 - **不要先做 evolution**：无 actual execution 的进化=过拟合 counterfactual。
