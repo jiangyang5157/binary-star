@@ -206,7 +206,11 @@
       }
       var mn = Math.min.apply(null, [0].concat(series)); var mx = Math.max.apply(null, [0].concat(series)); var span = (mx - mn) || 1;
       function Y(v) { return T + (mx - v) / span * (H - T - B); }
-      var pts = series.map(function (v, i) { return Xidx(i).toFixed(1) + "," + Y(v).toFixed(1); }).join(" ");
+      // Realized R/USDT only changes at exit: step-after line (flat between exits), not a continuous accrual.
+      var stepPts = [L.toFixed(1) + "," + Y(0).toFixed(1)]; var prevV = 0;
+      order.forEach(function (g, i) { var sx = Xidx(i + 1).toFixed(1); stepPts.push(sx + "," + Y(prevV).toFixed(1)); stepPts.push(sx + "," + Y(vals[i]).toFixed(1)); prevV = vals[i]; });
+      stepPts.push((W - R).toFixed(1) + "," + Y(prevV).toFixed(1));
+      var pts = stepPts.join(" ");
       function fmtVal(v) {
         if (metric === "usdt") return (v >= 0 ? "+$" : "-$") + Math.abs(v).toFixed(2);
         return (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
@@ -226,7 +230,7 @@
       var lastVal = series[series.length - 1];
       svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
       svg.innerHTML = grid + '<line x1="' + L + '" y1="' + Y(0).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(0).toFixed(1) + '" stroke="#324258"/>' +
-        '<polyline fill="none" stroke="#d4a348" stroke-width="2" stroke-linejoin="round" points="' + pts + '"/>' + dots +
+        '<polyline fill="none" stroke="#d4a348" stroke-width="2" stroke-linejoin="round" step-after="true" points="' + pts + '"/>' + dots +
         '<text x="' + L + '" y="' + (H - 8) + '" fill="#7f90a8" font-size="10">' + esc(firstLabel) + '</text><text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + esc(lastLabel) + '</text>' +
         '<text x="' + (W - R) + '" y="' + (Y(lastVal) - 8).toFixed(1) + '" text-anchor="end" fill="' + (lastVal >= 0 ? "#6fbf8f" : "#e07a7a") + '" font-size="11">' + esc(fmtVal(lastVal)) + '</text>';
     }
