@@ -4,65 +4,82 @@
   function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
   function fmtTs(ms) { if (!ms) return "—"; try { return new Date(Number(ms)).toLocaleString(); } catch (e) { return String(ms); } }
   function fmt(v, n) { if (v == null || !isFinite(Number(v))) return "—"; return Number(v).toFixed(n == null ? 3 : n); }
+  function fmtFileTs(x) { if (!x) return "—"; var m = String(x).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/); if (!m) return String(x); return m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5]; }
   function rowNum(v) { return v == null || !isFinite(Number(v)) ? "—" : (Number(v) >= 0 ? "+" : "") + Number(v).toFixed(3); }
   function badge(text, cls) { return '<span class="badge ' + (cls || "neutral") + '">' + esc(text) + '</span>'; }
   function sideBadge(s) { return s === "long" ? badge("LONG", "bull") : s === "short" ? badge("SHORT", "bear") : badge("—", "neutral"); }
   function actionBadge(a) { return a === "enter" ? badge("ENTER", "gold") : badge("HOLD", "neutral"); }
   function outcomeBadge(o) { return o === "tp" ? badge("TP", "bull") : o === "sl" ? badge("SL", "bear") : o === "timeout" ? badge("TIMEOUT", "warn") : badge(o || "—", "neutral"); }
   function api(url, opts) { return fetch(url, Object.assign({headers: {Accept: "application/json"}}, opts || {})).then(function (r) { if (!r.ok) return r.json().then(function (x) { throw new Error(x.detail || ("HTTP " + r.status)); }); return r.json(); }); }
-  function banner(el, text, cls) { if (el) el.innerHTML = '<div class="notice ' + (cls || "") + '">' + esc(text) + '</div>'; }
+  function banner(el, text, cls) { if (typeof el === "string") el = document.getElementById(el); if (el) el.innerHTML = '<div class="notice ' + (cls || "") + '">' + esc(text) + '</div>'; }
   function bindingsHtml(bindings) {
     var syms = Object.keys(bindings || {});
     if (!syms.length) return '<div class="empty">No symbols bound.</div>';
     return '<div class="grid grid-2">' + syms.map(function (s) {
       var b = bindings[s] || {};
       var rows = (b.strategies || []).map(function (x) {
-        return '<tr><td class="mono">' + esc(x.release) + '</td><td class="num">' + esc(x.priority) + '</td><td>' + esc(x.strategy) + '</td><td>' + esc(x.read_mode || "none") + '</td><td>' + esc((x.exit_overlay || {}).mode || "none") + '</td><td class="small muted">' + (x.audit_timeout_macro_bars != null ? esc(x.audit_timeout_macro_bars) + " macro bars" : "profile default") + '</td></tr>';
+        return '<tr><td class="mono" data-label="Release">' + esc(x.release) + '</td><td class="num" data-label="Priority">' + esc(x.priority) + '</td><td data-label="Strategy">' + esc(x.strategy) + '</td><td data-label="Read">' + esc(x.read_mode || "none") + '</td><td data-label="Exit overlay">' + esc((x.exit_overlay || {}).mode || "none") + '</td><td class="small muted" data-label="Audit timeout" title="macro bars (t1 = next micro open)">' + (x.audit_timeout_macro_bars != null ? esc(x.audit_timeout_macro_bars) + " bars" : "—") + '</td></tr>';
       }).join("");
       return '<section class="card"><div class="card-head"><h3>' + esc(s) + '</h3><span class="badge neutral">' + esc((b.portfolio || {}).max_positions || 1) + ' position · ' + esc((b.portfolio || {}).selection || "priority") + '</span></div>' +
         '<table class="table"><thead><tr><th>Release</th><th class="num">Priority</th><th>Strategy</th><th>Read</th><th>Exit overlay</th><th>Audit timeout</th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="muted">No strategies</td></tr>') + '</tbody></table></section>';
     }).join("") + '</div>';
   }
-  function decisionTable(rows, clickable) {
-    if (!rows || !rows.length) return '<div class="empty">No decisions yet. Run Step4 strategy_decision / portfolio_decision first.</div>';
-    return '<table class="table"><thead><tr><th>Time</th><th>Symbol</th><th>Release</th><th class="num">Priority</th><th>Side</th><th>Action</th><th>Suppressed</th><th>Outcome</th></tr></thead><tbody>' + rows.map(function (r) {
+  function decisionRows(rows, clickable, withSource) {
+    if (!rows || !rows.length) return '<tr><td colspan="' + (withSource ? 9 : 8) + '" class="muted" style="padding:24px;text-align:center">No decisions for this filter. Run Step4 strategy_decision / portfolio_decision first or switch Action.</td></tr>';
+    return rows.map(function (r) {
       var a = r.audit; var out = a ? outcomeBadge(a.exit_reason) + ' <span class="mono">' + rowNum(a.pnl_r) + 'R</span>' : '<span class="muted">—</span>';
-      return '<tr' + (clickable ? ' data-dec="' + esc(r.symbol + "|" + r.key) + '" style="cursor:pointer"' : '') + '><td class="mono">' + esc(fmtTs(r.ts)) + '</td><td class="mono">' + esc(r.symbol) + '</td><td class="mono">' + esc(r.release || "—") + '</td><td class="num">' + esc(r.priority == null ? "—" : r.priority) + '</td><td>' + sideBadge(r.side) + '</td><td>' + actionBadge(r.action) + '</td><td class="small muted">' + esc((r.suppressed_by_priority || []).join(", ") || "—") + '</td><td>' + out + '</td></tr>';
-    }).join("") + '</tbody></table>';
+      return '<tr' + (clickable ? ' data-dec="' + esc(r.symbol + "|" + r.key) + '" style="cursor:pointer"' : '') + '><td class="mono" data-label="Time">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td>' + (withSource ? '<td data-label="Source">' + badge(r.source_stage === "portfolio_decision" ? "portfolio" : "single", "neutral") + '</td>' : '') + '<td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Action">' + actionBadge(r.action) + '</td><td class="small muted" data-label="Suppressed">' + esc((r.suppressed_by_priority || []).join(", ") || "—") + '</td><td data-label="Outcome">' + out + '</td></tr>';
+    }).join("");
+  }
+  function decisionTable(rows, clickable, withSource) {
+    if (!rows || !rows.length) return '<div class="empty">No decisions yet. Run Step4 strategy_decision / portfolio_decision first.</div>';
+    return '<table class="table"><thead><tr><th>Time</th><th>Symbol</th>' + (withSource ? '<th>Source</th>' : '') + '<th>Release</th><th class="num">Priority</th><th>Side</th><th>Action</th><th>Suppressed</th><th>Outcome</th></tr></thead><tbody>' + decisionRows(rows, clickable, withSource) + '</tbody></table>';
+  }
+  function auditRows(rows) {
+    if (!rows || !rows.length) return '<tr><td colspan="10" class="muted" style="padding:24px;text-align:center">No resolved outcome audits yet. Audit runs need future raw bars + portfolio_decision / strategy_decision source.</td></tr>';
+    return rows.map(function (r) {
+      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + (r.counterfactual ? badge("selected / counterfactual", "warn") : badge(r.basis || "—", "neutral")) + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
+    }).join("");
   }
   function auditTable(rows) {
     if (!rows || !rows.length) return '<div class="empty">No resolved outcome audits yet. Audit runs need future raw bars + portfolio_decision / strategy_decision source.</div>';
-    return '<table class="table"><thead><tr><th>Decision TS</th><th>Exit TS</th><th>Symbol</th><th>Release</th><th class="num">Priority</th><th>Side</th><th>Outcome</th><th class="num">R</th><th>Basis</th><th class="num">Bars</th></tr></thead><tbody>' + rows.map(function (r) {
-      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono">' + esc(fmtTs(r.ts)) + '</td><td class="mono">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono">' + esc(r.symbol) + '</td><td class="mono">' + esc(r.release || "—") + '</td><td class="num">' + esc(r.priority == null ? "—" : r.priority) + '</td><td>' + sideBadge(r.side) + '</td><td>' + outcomeBadge(r.exit_reason) + '</td><td class="num mono">' + rowNum(r.pnl_r) + '</td><td>' + (r.counterfactual ? badge("selected / counterfactual", "warn") : badge(r.basis || "—", "neutral")) + '</td><td class="num">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
-    }).join("") + '</tbody></table>';
+    return '<table class="table"><thead><tr><th>Decision TS</th><th>Exit TS</th><th>Symbol</th><th>Release</th><th class="num">Priority</th><th>Side</th><th>Outcome</th><th class="num">R</th><th>Basis</th><th class="num">Bars</th></tr></thead><tbody>' + auditRows(rows) + '</tbody></table>';
   }
-  function tableRows(rows) { return rows && rows.length ? rows.map(function (r) { return '<tr><td class="mono">' + esc(r.name || r.release || "—") + '</td><td class="num">' + esc(r.n) + '</td><td class="num">' + rowNum(r.net_r) + '</td><td class="num">' + (r.win_rate == null ? "—" : (r.win_rate * 100).toFixed(1) + "%") + '</td></tr>'; }).join("") : '<tr><td colspan="3" class="muted">No data</td></tr>'; }
+  function tableRows(rows) { return rows && rows.length ? rows.map(function (r) { return '<tr><td class="mono" data-label="Name">' + esc(r.name || r.release || "—") + '</td><td class="num" data-label="n">' + esc(r.n) + '</td><td class="num" data-label="Net R">' + rowNum(r.net_r) + '</td><td class="num" data-label="Win">' + (r.win_rate == null ? "—" : (r.win_rate * 100).toFixed(1) + "%") + '</td></tr>'; }).join("") : '<tr><td colspan="4" class="muted">No data</td></tr>'; }
 
   async function initOverview() {
     banner("v2-banner", "Research / decision-data plane. Outcome audit basis = selected decision (counterfactual); Step4 live / order management not wired.", "warn");
     try {
       var data = await api("/api/step4/overview"); var perf = await api("/api/step4/performance");
+      var dec = await api("/api/step4/decisions?limit=6&action=enter"); var aud = await api("/api/step4/audits?limit=6");
+      if (!(dec.rows || []).length) dec = await api("/api/step4/decisions?limit=6");
       document.getElementById("v2-bindings").innerHTML = bindingsHtml(data.bindings || {});
       var k = [["Resolved audits", perf.n, "n"], ["Net R", rowNum(perf.net_r), "counterfactual"], ["Profit factor", fmt(perf.pf), "PF"], ["Worst trade", rowNum(perf.worst_r), "R"]];
       document.getElementById("v2-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">' + esc(x[2]) + '</span></div></section>'; }).join("");
-      var d = data.per_symbol || {}; var lrows = []; var arows = [];
-      Object.keys(d).forEach(function (s) { if (d[s].latest_decision) lrows.push(d[s].latest_decision); if (d[s].latest_audit) arows.push(d[s].latest_audit); });
-      lrows.sort(function (a, b) { return b.ts - a.ts; }); arows.sort(function (a, b) { return b.ts - a.ts; });
-      document.getElementById("v2-latest-decisions").innerHTML = decisionTable(lrows, true);
-      document.getElementById("v2-latest-audits").innerHTML = auditTable(arows);
+      document.getElementById("v2-latest-decisions").innerHTML = decisionTable(dec.rows || [], true);
+      document.getElementById("v2-latest-audits").innerHTML = auditTable(aud.rows || []);
       document.querySelectorAll("#v2-latest-decisions tr[data-dec]").forEach(function (tr) { tr.onclick = function () { location.href = "/decisions"; }; });
+      document.querySelectorAll("#v2-latest-audits tr[data-audit]").forEach(function (tr) { tr.onclick = function () { location.href = "/audits"; }; });
     } catch (e) { banner("v2-banner", "Load failed: " + e.message, "warn"); }
   }
 
   async function initDecisions() {
+    var offset = 0, limit = 25, total = 0;
     async function load() {
       var sym = document.getElementById("d2-symbol").value; var act = document.getElementById("d2-action").value;
-      var q = "?limit=200" + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (act ? "&action=" + encodeURIComponent(act) : "");
-      var d = await api("/api/step4/decisions" + q);
+      var q = "?limit=" + limit + "&offset=" + offset + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (act ? "&action=" + encodeURIComponent(act) : "");
+      var d = await api("/api/step4/decisions" + q); total = d.total;
+      if (offset >= total && total > 0) { offset = Math.max(0, Math.floor((total - 1) / limit) * limit); return load(); }
       var sel = document.getElementById("d2-symbol");
       if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
-      document.getElementById("d2-count").textContent = d.total + " decisions";
-      document.getElementById("d2-body").innerHTML = decisionTable(d.rows || [], true);
+      var c = d.counts || {};
+      document.getElementById("d2-count").textContent = (sym || act) ? (d.total + " shown / " + (c.all != null ? c.all : d.total) + " total") : ((c.enter != null ? c.enter + " selected · " + c.hold + " hold · " : "") + d.total + " total");
+      document.getElementById("d2-body").innerHTML = decisionRows(d.rows || [], true, true);
+      var pager = document.getElementById("d2-pager");
+      if (pager) pager.innerHTML = '<button class="btn sm" id="d2-prev"' + (offset <= 0 ? ' disabled' : '') + '>← Prev</button><span class="small muted">' + (total ? (offset + 1) + '–' + Math.min(offset + (d.rows || []).length, total) + ' / ' + total : '0 / 0') + '</span><button class="btn sm" id="d2-next"' + (offset + limit >= total ? ' disabled' : '') + '>Next →</button><span class="spacer"></span><span class="small muted">latest first</span>';
+      var pv = document.getElementById("d2-prev"), nx = document.getElementById("d2-next");
+      if (pv) pv.onclick = function () { offset = Math.max(0, offset - limit); load(); };
+      if (nx) nx.onclick = function () { offset += limit; load(); };
       document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) { tr.onclick = function () { var a = tr.getAttribute("data-dec").split("|"); showDecision(a[0], a[1]); }; });
     }
     async function showDecision(sym, key) {
@@ -76,25 +93,32 @@
           html += '<div class="section-head"><h2>Selected order</h2><span class="hint">唯一可执行 proposal</span></div><div class="grid grid-4">' +
             [["Release", sel.release], ["Priority", sel.priority], ["Side", sel.side], ["Entry ref", fmt(oi.entry, 2)], ["Stop loss", fmt(oi.stop_loss, 2)], ["Take profit", fmt(oi.take_profit, 2)], ["Order type", oi.order_type || "market"], ["Decision key", String(sel.decision_key || "").slice(0, 12) + "…"]].map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + esc(x[1]) + '</span></div>'; }).join("") + '</div>';
         } else { html += '<div class="notice">No selected order — all candidates HOLD.</div>'; }
-        html += '<div class="section-head"><h2>Candidates</h2><span class="hint">priority order</span></div>' + '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Release</th><th class="num">Priority</th><th>Action</th><th>Side</th><th>Entry</th><th>SL</th><th>TP</th><th>Suppressed</th></tr></thead><tbody>' + (d.candidates || []).map(function (c) { var dd = c.decision || {}; var oi = dd.order_intent || {}; return '<tr><td>' + esc(c.priority) + '</td><td class="mono">' + esc(c.release) + '</td><td class="num">' + esc(c.priority) + '</td><td>' + actionBadge(dd.action || "hold") + '</td><td>' + esc(dd.side || "—") + '</td><td class="mono">' + fmt(oi.entry, 2) + '</td><td class="mono">' + fmt(oi.stop_loss, 2) + '</td><td class="mono">' + fmt(oi.take_profit, 2) + '</td><td>' + ((d.suppressed_by_priority || []).indexOf(c.release) >= 0 ? badge("by priority", "warn") : "") + '</td></tr>'; }).join("") + '</tbody></table></div>';
+        html += '<div class="section-head"><h2>Candidates</h2><span class="hint">priority order</span></div>' + '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Release</th><th class="num">Priority</th><th>Action</th><th>Side</th><th>Entry</th><th>SL</th><th>TP</th><th>Suppressed</th></tr></thead><tbody>' + (d.candidates || []).map(function (c, i) { var dd = c.decision || {}; var oi = dd.order_intent || {}; return '<tr><td>' + (i + 1) + '</td><td class="mono">' + esc(c.release) + '</td><td class="num">' + esc(c.priority == null ? "—" : c.priority) + '</td><td>' + actionBadge(dd.action || "hold") + '</td><td>' + esc(dd.side || "—") + '</td><td class="mono">' + fmt(oi.entry, 2) + '</td><td class="mono">' + fmt(oi.stop_loss, 2) + '</td><td class="mono">' + fmt(oi.take_profit, 2) + '</td><td>' + ((d.suppressed_by_priority || []).indexOf(c.release) >= 0 ? badge("by priority", "warn") : "") + '</td></tr>'; }).join("") + '</tbody></table></div>';
         html += '<div class="section-head"><h2>Outcome audit</h2></div>' + (audit ? '<div class="notice ' + (audit.exit_reason === "tp" ? "" : "warn") + '">' + outcomeBadge(audit.exit_reason) + ' <span class="mono">' + rowNum(audit.pnl_r) + 'R</span> · ' + esc(audit.basis || "") + (audit.counterfactual ? " · counterfactual" : "") + '</div>' : '<div class="empty">No resolved outcome audit for this decision yet.</div>');
         html += '<details class="fold" style="margin-top:12px"><summary>Debug / keys</summary><pre class="raw">' + esc(JSON.stringify({symbol: sym, key: key, source_stage: d.source_stage, source_payload: d.source_payload}, null, 2)) + '</pre></details>';
         box.innerHTML = html;
       } catch (e) { box.innerHTML = '<div class="notice warn">Load failed: ' + esc(e.message) + '</div>'; }
     }
-    document.getElementById("d2-symbol").onchange = load; document.getElementById("d2-action").onchange = load; document.getElementById("d2-refresh").onclick = load;
+    var onFilt = function () { offset = 0; load(); };
+    document.getElementById("d2-symbol").onchange = onFilt; document.getElementById("d2-action").onchange = onFilt; document.getElementById("d2-refresh").onclick = load;
     await load();
   }
 
   async function initAudits() {
     var last = [];
+    function renderAuditDetail(r) {
+      var k = [["Outcome", outcomeBadge(r.exit_reason)], ["Net R", rowNum(r.pnl_r)], ["Gross R", rowNum(r.gross_r)], ["Fee R", rowNum(r.fee_r)], ["Symbol", r.symbol], ["Release", r.release || "—"], ["Priority", r.priority == null ? "—" : r.priority], ["Side", r.side || "—"], ["Entry", fmt(r.entry, 2)], ["Exit", fmt(r.exit, 2)], ["Bars held", r.bars_held == null ? "—" : r.bars_held], ["Fill wait", r.fill_wait_bars == null ? "—" : r.fill_wait_bars + " bars"], ["Decision TS", fmtTs(r.ts)], ["Exit TS", fmtTs(r.exit_ts)], ["Basis", r.basis || "—"], ["Counterfactual", r.counterfactual ? "true" : "false"], ["Execution ref", r.execution_ref == null ? "null (not actual)" : r.execution_ref]];
+      return '<div class="grid grid-4">' + k.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + (typeof x[1] === "string" && x[1].indexOf("<span") === 0 ? x[1] : esc(x[1])) + '</span></div>'; }).join("") + '</div>' +
+        '<div class="notice" style="margin-top:14px">Selected-decision counterfactual outcome; not an executed trade. Actual execution audit will add <code>execution_ref</code> / owner / fill.</div>' +
+        '<details class="fold" style="margin-top:10px"><summary>Debug / keys</summary><pre class="raw">' + esc(JSON.stringify({key: r.key, source_key: r.source_key, source_stage: r.source_stage, deadline_ms: r.deadline_ms}, null, 2)) + '</pre></details>';
+    }
     async function load() {
       var sym = document.getElementById("a2-symbol").value; var out = document.getElementById("a2-outcome").value;
       var q = "?" + (sym ? "symbol=" + encodeURIComponent(sym) : "") + (out ? (sym ? "&" : "") + "outcome=" + encodeURIComponent(out) : "");
       var d = await api("/api/step4/audits" + q); last = d.rows || [];
       var sel = document.getElementById("a2-symbol"); if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
-      document.getElementById("a2-body").innerHTML = auditTable(last);
-      document.querySelectorAll("#a2-body tr[data-audit]").forEach(function (tr) { tr.onclick = function () { var r = last.filter(function (x) { return x.key === tr.getAttribute("data-audit"); })[0]; if (r) document.getElementById("a2-detail").innerHTML = '<pre class="raw">' + esc(JSON.stringify(r, null, 2)) + '</pre>'; }; });
+      document.getElementById("a2-body").innerHTML = auditRows(last);
+      document.querySelectorAll("#a2-body tr[data-audit]").forEach(function (tr) { tr.onclick = function () { var r = last.filter(function (x) { return x.key === tr.getAttribute("data-audit"); })[0]; if (r) document.getElementById("a2-detail").innerHTML = renderAuditDetail(r); }; });
     }
     document.getElementById("a2-symbol").onchange = load; document.getElementById("a2-outcome").onchange = load; document.getElementById("a2-refresh").onclick = load;
     document.getElementById("a2-run").onclick = async function () {
@@ -105,20 +129,36 @@
   }
 
   async function initPerformance() {
-    var d = await api("/api/step4/performance");
-    var k = [["Resolved n", d.n], ["Net R", rowNum(d.net_r)], ["PF", fmt(d.pf)], ["Worst R", rowNum(d.worst_r)], ["Avg R", rowNum(d.avg_r)], ["Max DD", fmt(d.max_dd_r)], ["Win", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%"], ["Fee R", fmt(d.fee_r)]];
-    document.getElementById("p2-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
-    var eq = d.equity || []; var svg = document.getElementById("p2-equity"); var W = 900, H = 260;
-    if (eq.length > 1) {
+    function drawEquity(eq) {
+      var svg = document.getElementById("p2-equity"); var W = 900, H = 260, L = 48, R = 14, T = 12, B = 28;
+      if (!eq || eq.length < 1) { svg.innerHTML = '<text x="20" y="40" fill="#7f90a8" font-size="12">Not enough resolved audits</text>'; return; }
+      eq = [{i: 0, r: 0}].concat(eq);
       var rs = eq.map(function (p) { return p.r; }); var mn = Math.min(0, Math.min.apply(null, rs)); var mx = Math.max(0, Math.max.apply(null, rs)); var span = (mx - mn) || 1;
-      var pts = eq.map(function (p, i) { return (i * W / (eq.length - 1)).toFixed(1) + "," + (H - 20 - ((p.r - mn) / span) * (H - 40)).toFixed(1); }).join(" ");
-      var y0 = H - 20 - ((0 - mn) / span) * (H - 40);
-      svg.innerHTML = '<line x1="0" y1="' + y0 + '" x2="' + W + '" y2="' + y0 + '" stroke="#324258" stroke-dasharray="4 4"/><polyline fill="none" stroke="#d4a348" stroke-width="2" points="' + pts + '"/>';
-    } else { svg.innerHTML = '<text x="20" y="40" fill="#7f90a8" font-size="12">Not enough resolved audits</text>'; }
-    document.getElementById("p2-release").innerHTML = tableRows(Object.keys(d.by_release || {}).map(function (k) { return Object.assign({name: k}, d.by_release[k]); }));
-    var g = Object.keys(d.by_outcome || {}).map(function (k) { return Object.assign({name: "outcome:" + k}, d.by_outcome[k]); }).concat(Object.keys(d.by_side || {}).map(function (k) { return Object.assign({name: "side:" + k}, d.by_side[k]); }));
-    document.getElementById("p2-groups").innerHTML = tableRows(g);
-    document.getElementById("p2-trades").innerHTML = (d.trades || []).map(function (r) { return '<tr><td class="mono">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono">' + esc(r.symbol) + '</td><td class="mono">' + esc(r.release || "—") + '</td><td>' + sideBadge(r.side) + '</td><td>' + outcomeBadge(r.exit_reason) + '</td><td class="num mono">' + rowNum(r.pnl_r) + '</td><td>' + badge("selected / counterfactual", "warn") + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No resolved audits</td></tr>';
+      function X(i) { return L + i * (W - L - R) / (eq.length - 1); }
+      function Y(v) { return T + (mx - v) / span * (H - T - B); }
+      var pts = eq.map(function (p, i) { return X(i).toFixed(1) + "," + Y(p.r).toFixed(1); }).join(" ");
+      var ticks = [mx, (mx + mn) / 2, mn]; var grid = ticks.map(function (v) { return '<line x1="' + L + '" y1="' + Y(v).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(v).toFixed(1) + '" stroke="#233043" stroke-dasharray="3 4"/><text x="' + (L - 8) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + (v >= 0 ? "+" : "") + v.toFixed(2) + 'R</text>'; }).join("");
+      svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      svg.innerHTML = grid + '<line x1="' + L + '" y1="' + Y(0).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(0).toFixed(1) + '" stroke="#324258"/>' +
+        '<polyline fill="none" stroke="#d4a348" stroke-width="2" stroke-linejoin="round" points="' + pts + '"/>' +
+        '<circle cx="' + X(eq.length - 1).toFixed(1) + '" cy="' + Y(rs[rs.length - 1]).toFixed(1) + '" r="3.5" fill="#d4a348"/>' +
+        '<text x="' + L + '" y="' + (H - 8) + '" fill="#7f90a8" font-size="10">start</text><text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end" fill="#7f90a8" font-size="10">latest</text>';
+    }
+    async function load() {
+      var sym = document.getElementById("p2-symbol").value;
+      var d = await api("/api/step4/performance" + (sym ? "?symbol=" + encodeURIComponent(sym) : ""));
+      var sel = document.getElementById("p2-symbol");
+      if (sel.options.length <= 1) (["BTCUSDT", "XAUTUSDT"]).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
+      var k = [["Resolved n", d.n], ["Net R", rowNum(d.net_r)], ["PF", fmt(d.pf)], ["Worst R", rowNum(d.worst_r)], ["Avg R", rowNum(d.avg_r)], ["Max DD", fmt(d.max_dd_r)], ["Win", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%"], ["Fee R", fmt(d.fee_r)]];
+      document.getElementById("p2-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
+      drawEquity(d.equity || []);
+      document.getElementById("p2-release").innerHTML = tableRows(Object.keys(d.by_release || {}).map(function (k) { return Object.assign({name: k}, d.by_release[k]); }));
+      var g = Object.keys(d.by_outcome || {}).map(function (k) { return Object.assign({name: "Outcome · " + k.toUpperCase()}, d.by_outcome[k]); }).concat(Object.keys(d.by_side || {}).map(function (k) { return Object.assign({name: "Side · " + k}, d.by_side[k]); }));
+      document.getElementById("p2-groups").innerHTML = tableRows(g);
+      document.getElementById("p2-trades").innerHTML = (d.trades || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + badge("selected / counterfactual", "warn") + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No resolved audits</td></tr>';
+    }
+    document.getElementById("p2-symbol").onchange = load; document.getElementById("p2-refresh").onclick = load;
+    await load();
   }
 
   async function initData() {
@@ -126,7 +166,7 @@
     var p = d.profile || {};
     document.getElementById("data2-profile").innerHTML = [["Profile", p.id], ["Micro / macro", (p.micro || "—") + " / " + (p.macro || "—")], ["Decision interval", (p.decision_interval_minutes || "—") + " min"], ["Audit timeout", (p.audit_timeout_macro_bars == null ? "—" : p.audit_timeout_macro_bars + " macro bars")]].map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
     document.getElementById("data2-bindings").innerHTML = bindingsHtml(d.bindings || {});
-    var rows = Object.keys(d.symbols || {}).map(function (s) { var x = d.symbols[s] || {}; var c = x.decisions || {}; return '<tr><td class="mono">' + esc(s) + '</td><td class="num">' + esc(x.observations) + '</td><td class="mono small">' + esc(x.first || "—") + '</td><td class="mono small">' + esc(x.last || "—") + '</td><td class="num">' + esc(x.reads) + '</td><td class="num">' + esc(c.portfolio_decision || 0) + '</td><td class="num">' + esc(c.strategy_decision || 0) + '</td><td class="num">' + esc(c.portfolio_outcome_audit || 0) + '</td></tr>'; }).join("");
+    var rows = Object.keys(d.symbols || {}).map(function (s) { var x = d.symbols[s] || {}; var c = x.decisions || {}; return '<tr><td class="mono" data-label="Symbol">' + esc(s) + '</td><td class="num" data-label="Observations">' + esc(x.observations) + '</td><td class="mono small" data-label="First">' + esc(fmtFileTs(x.first)) + '</td><td class="mono small" data-label="Last">' + esc(fmtFileTs(x.last)) + '</td><td class="num" data-label="Reads">' + esc(x.reads) + '</td><td class="num" data-label="Portfolio decisions">' + esc(c.portfolio_decision || 0) + '</td><td class="num" data-label="Strategy decisions">' + esc(c.strategy_decision || 0) + '</td><td class="num" data-label="Outcome audits">' + esc(c.portfolio_outcome_audit || 0) + '</td></tr>'; }).join("");
     document.getElementById("data2-symbols").innerHTML = rows;
     var warns = ["Step3 observation_read: disabled in canonical data (read_mode none; reads=0). Old 180d reads archived under research/step4/archive/step3_reads_180d/.",
       "Outcome audits are selected-decision counterfactual; actual execution audit is not wired.",
@@ -140,6 +180,61 @@
     document.getElementById("live2-bindings").innerHTML = bindingsHtml(d.bindings || {});
   }
 
+  async function initLogs() {
+    var autoTimer = null, activeComp = "";
+    function parseLog(rec) {
+      var s = rec.ts || rec.time || ""; var t = Date.parse(s); return isNaN(t) ? 0 : t;
+    }
+    function levelBadge(l) { return l === "error" ? badge("ERROR", "bear") : l === "warn" ? badge("WARN", "warn") : badge("INFO", "neutral"); }
+    async function load() {
+      var d = await api("/api/logs?limit=5000&window=1440");
+      var all = d.logs || []; var win = Number(document.getElementById("lg-window").value || 1440) * 60000; var now = Date.now();
+      var inWin = all.filter(function (r) { return parseLog(r) >= now - win; });
+      var symbols = {}; inWin.forEach(function (r) { if (r.symbol) symbols[String(r.symbol).toUpperCase()] = 1; });
+      var symSel = document.getElementById("lg-symbol");
+      if (symSel.options.length <= 1) Object.keys(symbols).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; symSel.appendChild(o); });
+      var comps = {}; inWin.forEach(function (r) { comps[r.component || "—"] = (comps[r.component || "—"] || 0) + 1; });
+      var chips = document.getElementById("lg-chips");
+      chips.innerHTML = '<button class="chip" data-comp="">全部 ' + inWin.length + '</button>' + Object.keys(comps).sort().map(function (c) { return '<button class="chip' + (activeComp === c ? " on" : "") + '" data-comp="' + esc(c) + '">' + esc(c) + ' ' + comps[c] + '</button>'; }).join("");
+      chips.querySelectorAll("button[data-comp]").forEach(function (b) { b.onclick = function () { activeComp = b.getAttribute("data-comp") || ""; load(); }; });
+      var lvl = document.getElementById("lg-level").value; var sym = symSel.value; var q = (document.getElementById("lg-q").value || "").toLowerCase();
+      var rows = inWin.filter(function (r) {
+        if (activeComp && r.component !== activeComp) return false;
+        if (lvl === "warn+" && !(r.level === "warn" || r.level === "error")) return false;
+        if (lvl && lvl !== "warn+" && r.level !== lvl) return false;
+        if (sym && String(r.symbol || "").toUpperCase() !== sym) return false;
+        if (q && JSON.stringify(r).toLowerCase().indexOf(q) < 0) return false;
+        return true;
+      });
+      var errs = inWin.filter(function (r) { return r.level === "error"; }).length; var warns = inWin.filter(function (r) { return r.level === "warn"; }).length;
+      var last = inWin.length ? inWin[0].ts : "—";
+      var k = [["Events in window", inWin.length], ["Errors", errs], ["Warnings", warns], ["Last event", last && last !== "—" ? fmtTs(Date.parse(last)) : "—"]];
+      document.getElementById("lg-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
+      document.getElementById("lg-count").textContent = rows.length + " events" + (activeComp ? " · " + activeComp : "");
+      function logMsg(r) {
+        if (r.message) return String(r.message);
+        if (r.error) return String(r.error);
+        if (r.detail) return String(r.detail);
+        var skip = {ts: 1, time: 1, level: 1, component: 1, symbol: 1, event: 1};
+        return Object.keys(r).filter(function (k) { return !skip[k] && r[k] != null && r[k] !== ""; }).map(function (k) {
+          var v = r[k]; if (typeof v === "object") v = JSON.stringify(v);
+          return k + "=" + v;
+        }).join(" · ");
+      }
+      document.getElementById("lg-body").innerHTML = rows.length ? rows.slice(0, 500).map(function (r) {
+        return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(parseLog(r))) + '</td><td data-label="Level">' + levelBadge(r.level) + '</td><td data-label="Component"><span class="badge neutral">' + esc(r.component || "—") + '</span></td><td class="mono" data-label="Symbol">' + esc(r.symbol || "—") + '</td><td data-label="Event">' + esc(r.event || "—") + '</td><td data-label="Message" style="white-space:normal;line-height:1.5">' + esc(logMsg(r)).slice(0, 420) + '</td></tr>';
+      }).join("") : '<tr><td colspan="6" class="muted" style="padding:24px;text-align:center">No events in this window/filter.</td></tr>';
+      var auto = document.getElementById("lg-auto");
+      if (auto && auto.checked && !autoTimer) autoTimer = setInterval(load, 10000);
+      if (auto && !auto.checked && autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+    }
+    document.getElementById("lg-refresh").onclick = load;
+    ["lg-window", "lg-level", "lg-symbol"].forEach(function (id) { document.getElementById(id).onchange = load; });
+    document.getElementById("lg-q").oninput = load;
+    document.getElementById("lg-auto").onchange = load;
+    await load();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     var p = location.pathname.replace(/\/$/, "");
     try {
@@ -149,6 +244,7 @@
       else if (p === "/performance") initPerformance();
       else if (p === "/data") initData();
       else if (p === "/live") initLive();
+      else if (p === "/logs") initLogs();
     } catch (e) { console.error(e); }
   });
 })();

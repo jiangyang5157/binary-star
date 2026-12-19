@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import glob
 import math
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -31,20 +32,48 @@ def _symbols() -> List[str]:
     return [str(x).upper() for x in ((_raw_config().get("symbols") or {}).keys())]
 
 
+def _profile_timeout() -> Optional[int]:
+    try:
+        from src.pipeline import profile as _profile
+        return _profile.active_profile(load_system_config()).get("audit_timeout_macro_bars")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+_BINDINGS_TTL = 5.0
+_BINDINGS_CACHE: Dict[str, Any] = {"at": 0.0, "data": None}
+
+
 def _bindings() -> Dict[str, dict]:
+    now = time.monotonic()
+    if _BINDINGS_CACHE["data"] is not None and now - _BINDINGS_CACHE["at"] < _BINDINGS_TTL:
+        return _BINDINGS_CACHE["data"]
     out = {}
+    default_to = _profile_timeout()
     for s in _symbols():
         try:
             p = load_decision_portfolio(s)
             out[s] = {"strategies": [{"strategy": x.get("strategy"), "release": x.get("release"),
                                       "priority": x.get("priority"), "read_mode": x.get("read_mode"),
                                       "read_support": x.get("read_support"), "exit_overlay": x.get("exit_overlay"),
-                                      "audit_timeout_macro_bars": x.get("audit_timeout_macro_bars")}
+                                      "audit_timeout_macro_bars": (x.get("audit_timeout_macro_bars") if x.get("audit_timeout_macro_bars") is not None else default_to),
+                                      "audit_timeout_source": ("release" if x.get("audit_timeout_macro_bars") is not None else "profile")}
                                      for x in p["strategies"]],
                       "portfolio": p["portfolio"]}
         except Exception as e:  # noqa: BLE001
             out[s] = {"error": str(e)}
+    _BINDINGS_CACHE.update({"at": now, "data": out})
     return out
+
+
+def _priority_for(symbol: str, release: Optional[str]) -> Optional[int]:
+    if not release:
+        return None
+    b = _bindings().get(symbol) or {}
+    for x in b.get("strategies") or []:
+        if x.get("release") == release:
+            return x.get("priority")
+    return None
 
 
 def _sources(symbol: str) -> tuple:
@@ -91,16 +120,19 @@ def _normalize_decision(symbol: str, p: dict) -> dict:
         action = str(dec.get("action") or "hold")
         sel = None
         if action == "enter":
-            sel = {"release": p.get("release"), "strategy": p.get("strategy_id"), "priority": None,
+            _pri = _priority_for(symbol, p.get("release"))
+            sel = {"release": p.get("release"), "strategy": p.get("strategy_id"), "priority": _pri,
                    "branch": p.get("branch"), "side": dec.get("side"), "order_intent": dec.get("order_intent") or {},
                    "decision_key": p.get("key"), "read_mode": p.get("read_mode"), "read_used": p.get("read_used")}
-        cands = [{"release": p.get("release"), "strategy": p.get("strategy_id"), "priority": None,
+        else:
+            _pri = _priority_for(symbol, p.get("release"))
+        cands = [{"release": p.get("release"), "strategy": p.get("strategy_id"), "priority": _pri,
                   "branch": p.get("branch"), "decision": dec, "risk": p.get("risk") or {},
                   "decision_key": p.get("key"), "read_mode": p.get("read_mode")}]
         row = {"key": p.get("key"), "ts": ts, "symbol": symbol, "source_stage": stage,
                "selected": sel, "candidates": cands, "suppressed_by_priority": [],
                "action": action, "release": p.get("release"), "strategy": p.get("strategy_id"),
-               "priority": None, "side": dec.get("side") if sel else None, "n_candidates": 1}
+               "priority": _pri, "side": dec.get("side") if sel else None, "n_candidates": 1}
     else:
         row = {"key": p.get("key"), "ts": ts, "symbol": symbol, "source_stage": stage,
                "selected": None, "candidates": [], "suppressed_by_priority": [],
@@ -110,10 +142,15 @@ def _normalize_decision(symbol: str, p: dict) -> dict:
 
 def _audit_outcome_view(a: dict) -> dict:
     o = a.get("outcome") or {}
+    _sel = a.get("selected") or {}
+    _sym = a.get("symbol")
+    _pri = _sel.get("priority")
+    if _pri is None:
+        _pri = _priority_for(str(_sym or ""), _sel.get("release"))
     return {"key": a.get("key"), "ts": int(a.get("ts") or 0), "symbol": a.get("symbol"),
             "source_stage": a.get("source_stage"), "source_key": a.get("source_key") or a.get("decision_key"),
-            "release": (a.get("selected") or {}).get("release"), "strategy": (a.get("selected") or {}).get("strategy"),
-            "priority": (a.get("selected") or {}).get("priority"), "side": (a.get("selected") or {}).get("side"),
+            "release": _sel.get("release"), "strategy": _sel.get("strategy"),
+            "priority": _pri, "side": _sel.get("side"),
             "basis": a.get("basis"), "counterfactual": bool(a.get("counterfactual")),
             "execution_ref": a.get("execution_ref"), "exit_reason": o.get("exit_reason"),
             "pnl_r": o.get("pnl_r"), "gross_r": o.get("gross_r"), "fee_r": o.get("fee_r"),
@@ -162,7 +199,10 @@ def step4_overview() -> dict:
 def step4_decisions(symbol: Optional[str] = None, action: Optional[str] = None,
                     limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)) -> dict:
     amap = _audit_map()
-    rows = _all_decisions()
+    all_rows = _all_decisions()
+    counts = {"all": len(all_rows), "enter": sum(1 for r in all_rows if r["action"] == "enter"),
+              "hold": sum(1 for r in all_rows if r["action"] == "hold")}
+    rows = all_rows
     if symbol:
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
     if action:
@@ -173,7 +213,7 @@ def step4_decisions(symbol: Optional[str] = None, action: Optional[str] = None,
         a = amap.get((r["symbol"], str(r.get("key"))))
         r["audit"] = _audit_outcome_view(a) if a else None
         r.pop("candidates", None)  # detail endpoint only
-    return {"total": total, "rows": page, "limit": limit, "offset": offset, "symbols": _symbols()}
+    return {"total": total, "rows": page, "limit": limit, "offset": offset, "symbols": _symbols(), "counts": counts}
 
 
 @router.get("/decision/{symbol}/{key}")

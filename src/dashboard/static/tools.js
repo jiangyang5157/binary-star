@@ -32,32 +32,24 @@
     if (el) el.textContent = msg || "";
   }
 
-  /* 从最新（有订单的）决策带入 entry / tp / sl / direction / symbol */
+  /* 从最新 Step4 selected decision 带入 entry / tp / sl / direction / symbol（新 dashboard API） */
   function prefillFromDecision() {
     var symNow = sym();
-    var load = symNow ? Promise.resolve(symNow) : getJSON("/api/health").then(function (h) {
-      return (h.supported_symbols || [])[0] || "";
-    });
-    load.then(function (symbol) {
-      if (!symbol) { note("没有可用 symbol"); return; }
-      return getJSON("/api/history/" + encodeURIComponent(symbol) + "?limit=10").then(function (d) {
-        var rows = d.runs || [];
-        var pick = null;
-        for (var i = 0; i < rows.length; i++) { if (rows[i].chosen && rows[i].chosen.order) { pick = rows[i]; break; } }
-        if (!pick) { note("最近 10 条决策都是 HOLD（无订单）"); return; }
-        var o = pick.chosen.order;
-        var sel = document.getElementById("q-symbol");
-        if (sel && symNow !== symbol) {
-          sel.value = symbol;
+    var q = "?action=enter&limit=1" + (symNow ? "&symbol=" + encodeURIComponent(symNow) : "");
+    getJSON("/api/step4/decisions" + q).then(function (d) {
+      var row = (d.rows || [])[0];
+      if (!row || !row.selected) { note("没有 selected decision（ENTER）；先跑 Step4 决策或换 symbol"); return; }
+      var sel = row.selected; var o = sel.order_intent || {};
+      var selSym = document.getElementById("q-symbol");
+      if (selSym && selSym.value !== row.symbol) {
+        if (!Array.prototype.some.call(selSym.options, function (op) { return op.value === row.symbol; })) {
+          var opt = document.createElement("option"); opt.value = row.symbol; opt.textContent = row.symbol; selSym.appendChild(opt);
         }
-        setVal("q-entry", o.entry);
-        setVal("q-sl", o.sl);
-        setVal("q-tp", o.tp);
-        setDirection(o.direction || "LONG");
-        var t = new Date(pick.generated_at);
-        var when = isNaN(t.getTime()) ? pick.generated_at : t.toLocaleString([], { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-        note("已带入 " + symbol + " · " + when + " · " + pick.chosen.strategy_id + " " + (o.direction || "") + " " + (o.kind || ""));
-      });
+        selSym.value = row.symbol;
+      }
+      setVal("q-entry", o.entry); setVal("q-sl", o.stop_loss); setVal("q-tp", o.take_profit);
+      setDirection(sel.side === "short" ? "SHORT" : "LONG");
+      note("已带入 " + row.symbol + " · " + new Date(row.ts).toLocaleString() + " · " + sel.release + " " + sel.side + " · selected (counterfactual)");
     }).catch(function (e) { note("带入失败：" + String(e && e.message || e)); });
   }
 

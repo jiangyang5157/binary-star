@@ -263,9 +263,9 @@ def data_view():
     return render_template("data_v2.html")
 
 
-@app.get("/logs", response_class=HTMLResponse, summary="Logs", tags=["Pages"])
+@app.get("/logs", response_class=HTMLResponse, summary="Logs", tags=["Step4 Pages"])
 def logs_view():
-    return render_template("logs.html")
+    return render_template("logs_v2.html")
 
 
 @app.get("/tools", response_class=HTMLResponse, summary="Tools", tags=["Pages"])

@@ -18,10 +18,11 @@
 ## P1 — 产品化 / audit timeout
 
 - [x] **audit timeout 改为 macro 相对**：`audit.timeout_macro_bars`（15m_1h=48 / 1h_4h=24 macro bars；支持 release binding override）；`t1` 仍 next micro open；`tp/sl/timeout` resolved；`open/pending` 未决；tests 覆盖。
-- [x] **Dashboard v2（只读）**：`/overview` `/live`(placeholder) `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；`/api/step4/*`；旧 nav 中 Run/Evolution 等已移除；旧 templates/JS/API 保留 legacy。待后续：真实 Live 接 order management、更深 UI 打磨。
+- [x] **Dashboard v2（只读）**：`/overview` `/live`(placeholder) `/decisions` `/audits` `/performance` `/data` `/logs`(新 v2) `/tools`；`/api/step4/*`；旧 nav 中 Run/Evolution 等已移除；旧 templates/JS/API 保留 legacy。**桌面/移动端 Playwright QA 完成（self-score 9/10）**；见 `docs/notes/dashboard-v2-qa-2026-12-19.md`。
 
 
 - [ ] **Dashboard Live / start-stop**：当前 `/live` placeholder；等 order management 接入后显示 owner/positions/selected，再实现选 symbol/start-stop；**不做 live 拖拽 priority**。
+- [ ] **Dashboard 后续**：旧 `/tools` 页面仍复用旧模板（已改接 Step4 selected，可用）；旧 legacy routes/templates/JS 等 Live 接完后清理；可选浏览器自动化 regression。
 - [ ] **Evolution**：用 resolved **actual** outcome audit 训练/评估；selected counterfactual 只能作对照；不要混。
 - [ ] **Step4 single-stage / multi-stage 统一 orchestrator**：目前 Step1–4 是独立 stage/CLI；旧 `stages/run.py` 仍旧 flow；需要明确新 Step1→4 orchestration（history→observation→optional read→decision→outcome audit）。
 - [ ] **Step3 决策**：当前 `read_mode:none`、canonical 无 reads、read 归档在 180d；若要用 Step3，需新 reads（预算/授权）+ `read_mode:required` 的 release + A/B；旧 180d reads 不能配 360/720d 数据。

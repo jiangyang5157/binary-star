@@ -1,9 +1,15 @@
 {% extends "base.html" %}
+{% block body_class %}v2-page{% endblock %}
 {% block title %}Performance — BinaryStar{% endblock %}
 {% block content %}
 <div class="section-head"><h2>Performance</h2><span class="hint">from portfolio_outcome_audit · <b>Research: selected decision counterfactual</b> · actual execution basis is future</span></div>
 <div id="v2-banner"></div>
-<div class="grid grid-4" id="p2-kpis"></div>
+<section class="card"><div class="filters">
+  <div class="field tight"><label class="lbl" for="p2-symbol">Symbol</label><select class="input" id="p2-symbol"><option value="">全部</option></select></div>
+  <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn sm" id="p2-refresh">刷新</button></div>
+  <span class="spacer"></span><span class="badge warn">source: selected decision (counterfactual)</span>
+</div></section>
+<div class="grid grid-4" id="p2-kpis" style="margin-top:16px"></div>
 <div class="section-head"><h2>Equity</h2><span class="hint">cumulative net R (outcome audit)</span></div>
 <section class="card"><div class="chart-wrap"><svg class="chart chart-lg" id="p2-equity" viewBox="0 0 900 260" preserveAspectRatio="none"></svg></div></section>
 <div class="grid grid-2" style="margin-top:16px;align-items:start">

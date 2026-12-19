@@ -11,3 +11,35 @@
 .chart-wrap { overflow-x: auto; }
 svg.chart-lg { width: 100%; height: 260px; display: block; }
 @media (max-width: 900px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid-2 { grid-template-columns: 1fr; } }
+
+/* new pages: keep wide tables inside cards on narrow screens */
+.card { overflow-x: auto; }
+.pager .spacer { flex: 1; }
+
+
+/* v2 tables: 641–900px horizontal scroll inside cards; <640px stacked cards with data-label. */
+@media (min-width: 641px) and (max-width: 900px) {
+  .v2-page .table { min-width: 760px; }
+}
+@media (max-width: 640px) {
+  .v2-page .table { min-width: 0; }
+}
+@media (max-width: 640px) {
+  .v2-page .section-head { flex-wrap: wrap; gap: 4px 10px; }
+  .v2-page .section-head h2 { font-size: 13px; }
+  .v2-page .table td { font-size: 12px; }
+  .v2-page .table tr { padding: 10px 12px; }
+  .v2-page .table td .badge { white-space: nowrap; }
+  .v2-page .pager { flex-wrap: wrap; gap: 8px; }
+  .v2-page .filters { gap: 10px; }
+  .v2-page .chart-wrap { overflow-x: auto; }
+  .v2-page svg.chart-lg { min-width: 620px; }
+}
+
+.chips-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips-row .chip { background: var(--bg-inset); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 999px; padding: 3px 9px; font: 11px var(--font-ui); cursor: pointer; }
+.chips-row .chip:hover { color: var(--text-primary); }
+.chips-row .chip.on { border-color: var(--gold); color: var(--gold); }
+.v2-page #lg-body td[data-label="Message"] { max-width: 520px; }
+
+.v2-page a.btn, .v2-page a.btn:hover { color: var(--text-primary); }

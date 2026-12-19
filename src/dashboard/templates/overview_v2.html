@@ -1,13 +1,15 @@
 {% extends "base.html" %}
+{% block body_class %}v2-page{% endblock %}
 {% block title %}Overview — BinaryStar{% endblock %}
 {% block content %}
 <div class="section-head"><h2>Overview</h2><span class="hint">Step4 · research / decision-data plane · outcome = selected decision counterfactual · live not wired</span></div>
 <div id="v2-banner"></div>
-<section class="grid grid-2" id="v2-bindings"><div class="card"><div class="empty">Loading…</div></div></section>
+<div class="row wrap" style="margin-bottom:12px"><a class="btn sm" href="/decisions">Decisions →</a><a class="btn sm" href="/audits">Audits →</a><a class="btn sm" href="/performance">Performance →</a><a class="btn sm" href="/data">Data →</a></div>
+<section id="v2-bindings"><div class="card"><div class="empty">Loading…</div></div></section>
 <div class="grid grid-4" id="v2-kpis" style="margin-top:16px"></div>
-<div class="grid grid-2" style="margin-top:16px;align-items:start">
-  <div><div class="section-head"><h2>Latest decisions</h2><span class="hint">selected / suppressed</span></div><section class="card" id="v2-latest-decisions"><div class="empty">Loading…</div></section></div>
-  <div><div class="section-head"><h2>Latest audits</h2><span class="hint">portfolio_outcome_audit · counterfactual</span></div><section class="card" id="v2-latest-audits"><div class="empty">Loading…</div></section></div>
+<div style="margin-top:16px">
+  <div class="section-head"><h2>Latest selected decisions</h2><span class="hint">enter only · selected / suppressed</span></div><section class="card" id="v2-latest-decisions"><div class="empty">Loading…</div></section>
+  <div class="section-head"><h2>Latest audits</h2><span class="hint">portfolio_outcome_audit · counterfactual</span></div><section class="card" id="v2-latest-audits"><div class="empty">Loading…</div></section>
 </div>
 {% endblock %}
 {% block scripts %}<script src="/static/v2.js"></script>{% endblock %}

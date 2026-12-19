@@ -140,7 +140,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     hi = common.parse_ts(args.ts_to, cfg) if args.ts_to else None
     st = audit_symbol(symbol, cfg, source=args.source, ts_from=lo, ts_to=hi,
                       all_versions=args.all_versions, write=not args.no_write)
-    print("{symbol}: source={src_stage} decisions={decisions} hold={hold} resolved={resolved} "
+    print("{symbol}: source={source_stage} decisions={decisions} hold={hold} resolved={resolved} "
           "open={open} pending={pending} bad_order={bad_order} written={written} reused={reused} failed={failed} "
           "({elapsed_ms}ms)".format(symbol=symbol, **st))
     if st.get("failed"):

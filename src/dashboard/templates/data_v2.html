@@ -1,11 +1,12 @@
 {% extends "base.html" %}
+{% block body_class %}v2-page{% endblock %}
 {% block title %}Data — BinaryStar{% endblock %}
 {% block content %}
 <div class="section-head"><h2>Data & Config</h2><span class="hint">canonical root · bindings · Step1–4 artifact counts · Step3 status</span></div>
 <div id="v2-banner"></div>
 <div class="grid grid-2" id="data2-profile"></div>
 <div class="section-head"><h2>Bindings</h2><span class="hint">symbol → strategies (priority) / read_mode / exit_overlay</span></div>
-<section class="card" id="data2-bindings"><div class="empty">Loading…</div></section>
+<div id="data2-bindings"><div class="card"><div class="empty">Loading…</div></div></div>
 <div class="section-head"><h2>Canonical data</h2></div>
 <section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Symbol</th><th class="num">Observations</th><th>First</th><th>Last</th><th class="num">Reads</th><th class="num">Portfolio decisions</th><th class="num">Strategy decisions</th><th class="num">Outcome audits</th></tr></thead><tbody id="data2-symbols"></tbody></table></section>
 <div class="section-head"><h2>Warnings</h2></div><section class="card" id="data2-warnings"></section>

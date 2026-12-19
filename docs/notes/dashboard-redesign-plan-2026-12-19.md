@@ -126,3 +126,12 @@
 - 新 nav 已移除 `/run`、Evolution、旧 decision/read/hash 主展示；`/` → `/overview`；`/run` → `/overview`；旧 `/api/sessions|performance|patches|audits` 与旧 JS/templates 保留 legacy（tests 仍用）。
 - 验证：**438 tests passed**；`config_validate` 0/0；旧 dashboard flow/JS runtime tests 仍 pass；新 dashboard API/page test 通过。
 - **尚未做**：Live 真正接 order management/owner/positions；actual execution outcome audit；dashboard 的旧 API/旧 templates 最终退役；browser 视觉逐页验收（当前只有 TestClient 200 + JS syntax check）。
+
+
+## 8. Iteration 2 — browser QA & polish（2026-12-19）
+
+- 用 Playwright headless Chromium 逐页验收 1440×1000 与 390×844；截图/proof 见 `docs/notes/evidence/dashboard-v2/`、QA 记录 `docs/notes/dashboard-v2-qa-2026-12-19.md`。
+- 修复：overview banner bug、嵌套 table、double grid、裁切、single priority、bindings timeout、mobile 表格 data-label、logs message、API binding cache（4.2s → <0.1s）、Tools prefill 改接 Step4 selected。
+- 新 v2 Logs 页（`/logs`）；旧 Logs/LLM 读盘卡退役（旧模板保留 legacy）；base nav 换成 SVG 图标；8 个 nav 页。
+- Playwright 交互验证：Decisions 默认 ENTER/切 all+分页、detail、Audits detail + Run audit、Performance symbol filter、Tools prefill/calculate、Logs 搜索/过滤、空 root 空状态。
+- 最终：438 tests passed；config 0/0；桌面/移动无 console error/page overflow；**self-score 9/10**（剩余：Live 未接真实执行；legacy routes/templates 未最终删除；Tools 复用旧模板）。

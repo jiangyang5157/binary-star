@@ -42,8 +42,11 @@ def test_step4_dashboard_api_and_pages(tmp_path, monkeypatch):
     b = c.get("/api/step4/bindings").json()
     assert "XAUTUSDT" in b["symbols"] and b["live_wired"] is False
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["release"] == "ema_macro_trend_xaut_v1"
+    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_macro_bars"] == 48
+    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_source"] == "profile"
     d = c.get("/api/step4/decisions?symbol=XAUTUSDT").json()
     assert d["total"] == 1 and d["rows"][0]["action"] == "enter"
+    assert d["rows"][0]["priority"] == 10 and d["counts"] == {"all": 1, "enter": 1, "hold": 0}
     assert d["rows"][0]["release"] == "ema_macro_trend_xaut_v1"
     assert d["rows"][0]["audit"]["exit_reason"] == "tp"
     detail = c.get("/api/step4/decision/XAUTUSDT/pkey").json()
@@ -59,6 +62,9 @@ def test_step4_dashboard_api_and_pages(tmp_path, monkeypatch):
     assert data["symbols"]["XAUTUSDT"]["decisions"]["portfolio_decision"] == 1
     live = c.get("/api/step4/live").json()
     assert live["wired"] is False and "not wired" in live["message"].lower()
+    logs_page = c.get("/logs")
+    assert logs_page.status_code == 200 and 'id="lg-body"' in logs_page.text
+    assert 'id="lg-kpis"' in logs_page.text
     for path in ("/overview", "/decisions", "/audits", "/performance", "/data", "/live", "/logs", "/tools"):
         r = c.get(path, follow_redirects=False)
         assert r.status_code == 200, path
