@@ -91,6 +91,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 
 - [Step1–4 review & verdict](docs/notes/step1-4-review-2026-12-19.md)
 - [TODO / 下一步](TODO.md)
+- [Dashboard redesign plan + audit t1/timeout](docs/notes/dashboard-redesign-plan-2026-12-19.md)
 - [Step4-BTC v1](docs/notes/step4-btc-v1.md) · [Step4-XAUT v1](docs/notes/step4-xaut-v1.md)
 - [Step4 research archive index](research/step4/README.md)
 - [multi-strategy phase2](research/step4/reports/step4-portfolio-phase2.md) · [outcome audit](research/step4/reports/step4-portfolio-outcome-audit.md)

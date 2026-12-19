@@ -15,7 +15,11 @@
 - [ ] **Forward/paper validation**
   - BTC / XAUT v1 都只是 research candidate；n 小、XAUT short-only 且只有 9 个月下行样本；先 paper/forward，不直接实盘。
 
-## P1 — 产品化
+## P1 — 产品化 / audit timeout
+
+- [ ] **audit timeout 改为 macro 相对**：`audit_timeout_macro_bars`（profile/release，非 fixed 秒）；`t1` 仍 next micro open；`tp/sl/timeout` resolved；`open/pending` 未决；见 `docs/notes/dashboard-redesign-plan-2026-12-19.md`。
+- [ ] **Dashboard 新版**：保留 style/UX；新 IA = Overview / Live / Decisions / Audits / Performance / Data / Logs；移除旧 Run/Evolution/旧 read/confidence/hash 主展示；旧 API 标 legacy；详情见 dashboard redesign plan。
+
 
 - [ ] **Dashboard**（先等执行链接好）：只读绑定/priority/owner/selected/suppressed；选 symbol + start/stop；**不做 live 拖拽 priority**；priority 改配置 + 重启 run。
 - [ ] **Evolution**：用 resolved **actual** outcome audit 训练/评估；selected counterfactual 只能作对照；不要混。
