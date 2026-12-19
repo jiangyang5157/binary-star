@@ -21,6 +21,11 @@
   function sideBadge(s) { s = String(s == null ? "" : s).toLowerCase(); return s === "long" ? badge("LONG", "bull") : s === "short" ? badge("SHORT", "bear") : badge("—", "neutral"); }
   function actionBadge(a) { return a === "enter" ? badge("ENTER", "gold") : badge("HOLD", "neutral"); }
   function outcomeBadge(o) { return o === "tp" ? badge("TP", "bull") : o === "sl" ? badge("SL", "bear") : o === "timeout" ? badge("TIMEOUT", "warn") : badge(o || "—", "neutral"); }
+  function actualBadge(r) {
+    if (!r || !r.actual) return r && r.counterfactual ? badge("selected / counterfactual", "warn") : badge((r && r.basis) || "—", "neutral");
+    var m = r.mode ? String(r.mode).toLowerCase() : "";
+    return badge("ACTUAL" + (m ? " (" + m + ")" : " (executed)"), "bull");
+  }
   function api(url, opts) { return fetch(url, Object.assign({headers: {Accept: "application/json"}}, opts || {})).then(function (r) { if (!r.ok) return r.json().then(function (x) { throw new Error(x.detail || ("HTTP " + r.status)); }); return r.json(); }); }
   function banner(el, text, cls) { if (typeof el === "string") el = document.getElementById(el); if (el) el.innerHTML = '<div class="notice ' + (cls || "") + '">' + esc(text) + '</div>'; }
   function bindingsHtml(bindings) {
@@ -49,7 +54,7 @@
   function auditRows(rows) {
     if (!rows || !rows.length) return '<tr><td colspan="10" class="muted" style="padding:24px;text-align:center">No resolved outcome audits yet. Audit runs need future raw bars + portfolio_decision / strategy_decision source.</td></tr>';
     return rows.map(function (r) {
-      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + (r.actual ? badge("ACTUAL (executed)", "bull") : r.counterfactual ? badge("selected / counterfactual", "warn") : badge(r.basis || "—", "neutral")) + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
+      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
     }).join("");
   }
   function auditTable(rows) {
@@ -193,7 +198,7 @@
       document.getElementById("p2-release").innerHTML = tableRows(Object.keys(d.by_release || {}).map(function (k) { return Object.assign({name: k}, d.by_release[k]); }));
       var g = Object.keys(d.by_outcome || {}).map(function (k) { return Object.assign({name: "Outcome · " + k.toUpperCase()}, d.by_outcome[k]); }).concat(Object.keys(d.by_side || {}).map(function (k) { return Object.assign({name: "Side · " + k}, d.by_side[k]); }));
       document.getElementById("p2-groups").innerHTML = tableRows(g);
-      document.getElementById("p2-trades").innerHTML = (d.trades || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + (r.actual ? badge("ACTUAL (executed)", "bull") : badge("selected / counterfactual", "warn")) + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No resolved audits</td></tr>';
+      document.getElementById("p2-trades").innerHTML = (d.trades || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No resolved audits</td></tr>';
     }
     document.getElementById("p2-symbol").onchange = load; document.getElementById("p2-basis").onchange = load; document.getElementById("p2-refresh").onclick = load;
     await load();
@@ -358,7 +363,7 @@
       renderAccount();
       try {
         var a = await api("/api/step4/audits?basis=actual&limit=8");
-        document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + badge(r.actual ? "ACTUAL (live)" : (r.basis || "—"), r.actual ? "bull" : "neutral") + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>';
+        document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>';
       } catch (e) { /* keep */ }
       await Promise.all(symbolList.map(preview));
     }
