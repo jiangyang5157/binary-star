@@ -71,6 +71,7 @@ Old `ema_adx_band_btc_v1` (designed on the old 30m grid) run on the new 15m obse
 ## 5. Robustness / caveats
 
 - **Small sample**: 11 accepted fills in 360d (~0.9/month); val only 5. OOS positive, but not statistically strong; forward/paper is required before live.
+- **dev vs val**: dev = earlier 296d (`2025-12-24` → `<2026-10-16`); val = last ~64d (`>=2026-10-16` → `2026-12-19`); split is temporal, not random. The candidate search did inspect full/raw history, so **val is a temporal consistency check, not a pristine untouched holdout**; true OOS is only future/paper/forward.
 - **Candidate search risk**: many rule families were scanned; this is the best surviving hypothesis, not a pre-registered single test. The raw 720d proxy for the same rule is positive (n=34, net ~+20.6R, avg ~0.61R, DD ~-3.8R) but uses independently computed raw features, not the 720d observation audit; it is directional only. 720d 15m observations were not built.
 - **Parameter sensitivity**: RSI 40/60 + 3ATR/4R is a narrow region; RSI 45 produces many low-quality trades and loses. Do not tune on val/OOS.
 - **Timeout**: 48h; 4 of 11 full trades expire at timeout; allowing 96h increases net to +19.35R. Do not change timeout silently.
@@ -106,3 +107,14 @@ Files:
 - research flat: `research/step4/base/strategy_decision.macro_pullback_btc_v1.yaml`
 - variants: `research/step4/configs/macro_pullback_btc_candidates.yaml`
 - tests: 214 passed (new `test_macro_pullback_long_short_and_filters`).
+
+
+## 8. Next research: support/resistance exits (not yet tested)
+
+The current candidate deliberately uses fixed `3×ATR` SL / `4R` TP; this isolates the entry edge and matches the existing fixed-OCO execution/audit baseline. It is **not** a claim that fixed levels are optimal. A separate branch can test, on the same `macro_pullback` entries:
+
+- fixed ATR SL + TP at nearest overhead resistance / below support (use `levels.*`, `vp.vah/val/poc`, prior-day high/low, swing points; level known at signal bar; buffer; skip/fallback if net RR too low);
+- structural SL (beyond swing/level + buffer) with fixed 4R;
+- both structural SL and TP; compare win/netR/avgR/PF/DD/fee and timeout mix.
+
+Keep the saved `macro_pullback_btc_v1` baseline unchanged; evaluate any SR variant on dev then val, avoid tuning on val, and require forward confirmation before replacing. With only 11 accepted trades, SR exits can easily overfit the same trades.
