@@ -73,3 +73,5 @@
 - [x] **Decisions 页 pager**：和 Logs 一致（First/Prev/range/Next/Last、Per page 50/100/250、latest first）；Debug/keys 默认折叠并说明用途。
 
 - [x] **Live page ↻ equity**：新增只读 `GET /api/step4/live/equity` + 小 ↻ icon（fetch equity）；Preflight 独立按钮移除，sizing preview 自动显示；旧模板兼容。
+
+- [ ] **Legacy cleanup 审计（2026-12-19）**：见 `docs/notes/legacy-cleanup-audit-2026-12-19.md`；已 inventory，尚未删除。先做 `app.js` shell 拆分（新页面目前仍后台打旧 `/api/health|gate|stream`）→ 拆 `core.py` logs → 去 Step3 builder/guardian/strategies.base 依赖 → 清旧代码/测试/脚本；`data_15m` 416M 可选；canonical `data` 不删。
