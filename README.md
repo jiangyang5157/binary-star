@@ -1,7 +1,7 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
 > **Status (2026-12-19)**：Step1–4 research / decision-data plane 已冻结；**0-LLM execution core、Binance Spot Margin live（Live A + per-symbol multi-symbol live）、只读 dashboard 已接入**。旧 Sniper / Guardian / LiveRunner / LLM / Step3 / 旧 dashboard 已清理。
-> 真实账户 canary / forward validation **尚未开始**；当前 **211 tests**（以 `pytest --collect-only` 为准）。下一步见 [`TODO.md`](TODO.md)；live 设计与限制见 [`docs/notes/live-a-design.md`](docs/notes/live-a-design.md)、[`docs/notes/multi-symbol-live.md`](docs/notes/multi-symbol-live.md)。
+> 真实账户 canary / forward validation **尚未开始**；当前 **212 tests**（以 `pytest --collect-only` 为准）。下一步见 [`TODO.md`](TODO.md)；live 设计与限制见 [`docs/notes/live-a-design.md`](docs/notes/live-a-design.md)、[`docs/notes/multi-symbol-live.md`](docs/notes/multi-symbol-live.md)。
 
 ## 当前是什么
 
@@ -113,7 +113,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `data_15m/` — 15m pilot 研究根，gitignored（416M；去留待 owner 决定）
 - `docs/notes/` — 当前设计/冻结/研究文档；历史/已废弃文档在 `docs/archive/legacy-2026-12/`
 - `scripts/` — 当前 Step4 研究/审计 + 运维脚本；`step4_*` 为研究脚本
-- `tests/` — 211 tests
+- `tests/` — 212 tests
 
 ## 文档入口
 

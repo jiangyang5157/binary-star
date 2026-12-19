@@ -380,3 +380,20 @@ def test_runner_adopts_accepted_position_under_submitted_ledger_owner(tmp_path, 
     st = led.open_state()
     assert st.get("filled") and st.get("protected", {}).get("ok") is True
     assert runner.status()["blocked"] in ("open", "")
+
+
+def test_stop_reports_stopped_and_retains_pending_for_ui(tmp_path, monkeypatch):
+    """Stop is per loop; status must flip running=false and keep pending/owner visible for the UI warning."""
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    broker = FakeLiveBroker(); source = SeqSource(); now = 1797390000000
+    ts = latest_closed_grid_ts(now, cfg)
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=broker, decision_source=source,
+                    cycle_fn=lambda symbol, cfg_, ts_: setattr(source, "current", _view(ts_)),
+                    min_decision_ts=0, tick_seconds=1.0)
+    loop.tick(now)
+    assert loop.status()["pending"] is not None and loop.status()["running"] is False
+    out = loop.stop()
+    st = loop.status()
+    assert out["running"] is False and st["running"] is False and st["stopping"] is False
+    assert st["pending"] is not None
