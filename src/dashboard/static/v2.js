@@ -36,14 +36,14 @@
     }).join("") + '</div>';
   }
   function decisionRows(rows, clickable, withSource) {
-    if (!rows || !rows.length) return '<tr><td colspan="' + (withSource ? 9 : 8) + '" class="muted" style="padding:24px;text-align:center">No decisions for this filter. Run Step4 strategy_decision / portfolio_decision first or switch Action.</td></tr>';
+    if (!rows || !rows.length) return '<tr><td colspan="' + (withSource ? 9 : 8) + '" class="muted" style="padding:24px;text-align:center">No decisions for this filter. Generate strategy decisions first or switch Action.</td></tr>';
     return rows.map(function (r) {
       var a = r.audit; var out = a ? outcomeBadge(a.exit_reason) + ' <span class="mono">' + rowNum(a.pnl_r) + 'R</span>' : '<span class="muted">—</span>';
       return '<tr' + (clickable ? ' data-dec="' + esc(r.symbol + "|" + r.key) + '" style="cursor:pointer"' : '') + '><td class="mono" data-label="Time">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td>' + (withSource ? '<td data-label="Source">' + badge(r.source_stage === "portfolio_decision" ? "portfolio" : "single", "neutral") + '</td>' : '') + '<td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Action">' + actionBadge(r.action) + '</td><td class="small muted" data-label="Suppressed">' + esc((r.suppressed_by_priority || []).join(", ") || "—") + '</td><td data-label="Outcome">' + out + '</td></tr>';
     }).join("");
   }
   function decisionTable(rows, clickable, withSource) {
-    if (!rows || !rows.length) return '<div class="empty">No decisions yet. Run Step4 strategy_decision / portfolio_decision first.</div>';
+    if (!rows || !rows.length) return '<div class="empty">No decisions yet. Generate strategy decisions first.</div>';
     return '<table class="table"><thead><tr><th>Time</th><th>Symbol</th>' + (withSource ? '<th>Source</th>' : '') + '<th>Release</th><th class="num">Priority</th><th>Side</th><th>Action</th><th>Suppressed</th><th>Outcome</th></tr></thead><tbody>' + decisionRows(rows, clickable, withSource) + '</tbody></table>';
   }
   function auditRows(rows) {
@@ -183,13 +183,16 @@
   async function initData() {
     var d = await api("/api/step4/data");
     var p = d.profile || {};
-    document.getElementById("data2-profile").innerHTML = [["Profile", p.id], ["Micro / macro", (p.micro || "—") + " / " + (p.macro || "—")], ["Decision interval", (p.decision_interval_minutes || "—") + " min"], ["Audit timeout", (p.audit_timeout_macro_bars == null ? "—" : p.audit_timeout_macro_bars + " macro bars")]].map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
+    document.getElementById("data2-profile").innerHTML = [["Profile", p.id], ["Micro / macro", (p.micro || "—") + " / " + (p.macro || "—")], ["Decision grid", (p.decision_interval_minutes || "—") + " min · micro " + (p.micro || "—")], ["Outcome audit timeout", (p.audit_timeout_macro_bars == null ? "—" : p.audit_timeout_macro_bars + " macro bars (~" + p.audit_timeout_macro_bars + "h)")]].map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
     document.getElementById("data2-bindings").innerHTML = bindingsHtml(d.bindings || {});
-    var rows = Object.keys(d.symbols || {}).map(function (s) { var x = d.symbols[s] || {}; var c = x.decisions || {}; return '<tr><td class="mono" data-label="Symbol">' + esc(s) + '</td><td class="num" data-label="Observations">' + esc(x.observations) + '</td><td class="mono small" data-label="First">' + esc(fmtFileTs(x.first)) + '</td><td class="mono small" data-label="Last">' + esc(fmtFileTs(x.last)) + '</td><td class="num" data-label="Reads">' + esc(x.reads) + '</td><td class="num" data-label="Portfolio decisions">' + esc(c.portfolio_decision || 0) + '</td><td class="num" data-label="Strategy decisions">' + esc(c.strategy_decision || 0) + '</td><td class="num" data-label="Outcome audits">' + esc(c.portfolio_outcome_audit || 0) + '</td><td class="num" data-label="Actual audits">' + esc(c.execution_outcome_audit || 0) + '</td><td class="num" data-label="Ledger closed">' + esc((x.ledger || {}).closed || 0) + '</td></tr>'; }).join("");
+    var rows = Object.keys(d.symbols || {}).map(function (s) { var x = d.symbols[s] || {}; var c = x.decisions || {}; return '<tr><td class="mono" data-label="Symbol">' + esc(s) + '</td><td class="num" data-label="Market observations">' + esc(x.observations) + '</td><td class="mono small" data-label="First">' + esc(fmtFileTs(x.first)) + '</td><td class="mono small" data-label="Last">' + esc(fmtFileTs(x.last)) + '</td><td class="num" data-label="LLM reads">' + esc(x.reads) + '</td><td class="num" data-label="Portfolio decisions">' + esc(c.portfolio_decision || 0) + '</td><td class="num" data-label="Strategy decisions">' + esc(c.strategy_decision || 0) + '</td><td class="num" data-label="Outcome audits (research)">' + esc(c.portfolio_outcome_audit || 0) + '</td><td class="num" data-label="Actual audits (executed)">' + esc(c.execution_outcome_audit || 0) + '</td><td class="num" data-label="Ledger closed">' + esc((x.ledger || {}).closed || 0) + '</td></tr>'; }).join("");
     document.getElementById("data2-symbols").innerHTML = rows;
-    var warns = ["Step3 observation_read: disabled in canonical data (read_mode none; reads=0). Old 180d reads archived under research/step4/archive/step3_reads_180d/.",
-      "Outcome audits are selected-decision counterfactual; actual execution audit is not wired.",
-      "Old dashboard (Live / Run / Evolution / legacy audit) is not the Step4 source of truth; new pages read only Step4 artifacts."];
+    var warns = ["LLM observation reads are disabled in canonical data (read_mode=none; reads=0; 0 LLM). Old 180d read experiment is archived under research/step4/archive/step3_reads_180d/.",
+      "Research outcome audits are selected-decision counterfactuals (independent selected; no busy/owner); actual execution audits are basis=executed_order and separate. Never add/mix the two bases.",
+      "Canonical 30m grid: observations are full history, but strategy decisions/outcome audits are materialized only for requested windows (current 30d research window: 1438 BTC / 1437 XAUT decisions). Missing older counts means \"not materialized\", not a data error.",
+      "15m research grid is a separate root data_15m (pilot only); not shown here and not live-enabled. Live defaults to 30m.",
+      "Legacy dashboard (old Live / Run / Evolution / legacy audit) is not the source of truth; these pages read current strategy/execution artifacts only.",
+      "Actual audits (executed) may lag ledger closed while an exit is open/being reconciled; live fills/exits/actuals appear after cycles run."];
     document.getElementById("data2-warnings").innerHTML = '<ul style="margin:6px 0 0 18px">' + warns.map(function (w) { return '<li class="small muted" style="margin:4px 0">' + esc(w) + '</li>'; }).join("") + '</ul>';
   }
 
