@@ -461,7 +461,7 @@
       document.getElementById("live-sections").innerHTML = symbolList.map(function (sym) { return renderSection(sym, sessions[sym]); }).join("") || '<div class="card"><div class="empty">No symbols.</div></div>';
       renderAccount();
       try {
-        var a = await api("/api/audits?basis=actual&limit=8");
+        var a = await api("/api/audits?basis=actual&mode=live&limit=8");
         document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>';
       } catch (e) { /* keep */ }
       await Promise.all(symbolList.map(preview));
