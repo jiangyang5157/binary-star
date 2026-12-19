@@ -165,6 +165,22 @@ def _normalize_decision(symbol: str, p: dict) -> dict:
     return row
 
 
+def _net_usdt(o: dict):
+    """Net PnL in USDT = qty × net(price points); None if unavailable."""
+    try:
+        return round(float(o.get("qty")) * float(o.get("net")), 6)
+    except (TypeError, ValueError):
+        return None
+
+
+def _risk_usdt(o: dict):
+    """Initial risk in USDT = qty × risk_unit(price points)."""
+    try:
+        return round(float(o.get("qty")) * float(o.get("risk_unit")), 6)
+    except (TypeError, ValueError):
+        return None
+
+
 def _audit_outcome_view(a: dict) -> dict:
     o = a.get("outcome") or {}
     _sel = a.get("selected") or {}
@@ -182,6 +198,8 @@ def _audit_outcome_view(a: dict) -> dict:
             "decision_ref": a.get("decision_ref") or a.get("source_key"),
             "execution_ref": a.get("execution_ref"), "exit_reason": o.get("exit_reason"),
             "pnl_r": o.get("pnl_r"), "gross_r": o.get("gross_r"), "fee_r": o.get("fee_r"),
+            "net": o.get("net"), "net_usdt": _net_usdt(o), "risk_unit": o.get("risk_unit"),
+            "risk_usdt": _risk_usdt(o), "entry_ref": o.get("entry_ref"), "sl": o.get("sl"), "tp": o.get("tp"),
             "entry": o.get("entry"), "exit": o.get("exit"), "bars_held": o.get("bars_held"),
             "fill_wait_bars": o.get("fill_wait_bars"), "exit_ts": o.get("exit_ts"),
             "deadline_ms": o.get("deadline_ms"), "created_at": a.get("created_at")}
@@ -329,9 +347,20 @@ def step4_performance(symbol: Optional[str] = None,
     rows.sort(key=lambda r: int(r.get("exit_ts") or r.get("ts") or 0))
     rs = [float(r.get("pnl_r") or 0.0) for r in rows]
     n = len(rows); wins = [x for x in rs if x > 0]; losses = [x for x in rs if x <= 0]
-    cum = 0.0; peak = 0.0; mdd = 0.0; eq = []
-    for x in rs:
-        cum += x; peak = max(peak, cum); mdd = min(mdd, cum - peak); eq.append({"i": len(eq), "r": round(cum, 4)})
+    cum = 0.0; peak = 0.0; mdd = 0.0; eq = []; cum_usdt = 0.0
+    usdt_available = bool(rows) and all(r.get("net_usdt") is not None for r in rows)
+    risk_available = bool(rows) and all(r.get("risk_usdt") is not None for r in rows)
+    for i, r in enumerate(rows):
+        x = rs[i]
+        cum += x
+        if usdt_available:
+            cum_usdt += float(r.get("net_usdt") or 0.0)
+        peak = max(peak, cum); mdd = min(mdd, cum - peak)
+        eq.append({"i": len(eq), "r": round(cum, 4), "usdt": round(cum_usdt, 4) if usdt_available else None, "exit_ts": int(r.get("exit_ts") or r.get("ts") or 0),
+                   "symbol": r.get("symbol"), "release": r.get("release"), "side": r.get("side"),
+                   "exit_reason": r.get("exit_reason"), "pnl_r": r.get("pnl_r"), "net_usdt": r.get("net_usdt"),
+                   "decision_ref": r.get("decision_ref"), "execution_ref": r.get("execution_ref"),
+                   "mode": r.get("mode"), "actual": bool(r.get("actual")), "basis": r.get("basis")})
     pos = sum(wins); neg = sum(losses)
     def _grp(key):
         out = {}
@@ -346,6 +375,8 @@ def step4_performance(symbol: Optional[str] = None,
             "win_rate": round(len(wins) / n, 4) if n else None, "gross_r": round(sum(float(r.get("gross_r") or 0) for r in rows), 4),
             "fee_r": round(sum(float(r.get("fee_r") or 0) for r in rows), 4),
             "pf": round(pos / abs(neg), 4) if neg < 0 else None,
+            "net_usdt": round(cum_usdt, 4) if usdt_available else None,
+            "risk_usdt": round(sum(float(r.get("risk_usdt") or 0) for r in rows), 4) if risk_available else None,
             "worst_r": round(min(rs), 4) if rs else None, "max_dd_r": round(mdd, 4),
             "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
             "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),

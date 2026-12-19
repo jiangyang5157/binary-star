@@ -171,36 +171,71 @@
   }
 
   async function initPerformance() {
-    function drawEquity(eq) {
-      var svg = document.getElementById("p2-equity"); var W = 900, H = 260, L = 48, R = 14, T = 12, B = 28;
-      if (!eq || eq.length < 1) { svg.innerHTML = '<text x="20" y="40" fill="#7f90a8" font-size="12">Not enough resolved audits</text>'; return; }
-      eq = [{i: 0, r: 0}].concat(eq);
-      var rs = eq.map(function (p) { return p.r; }); var mn = Math.min(0, Math.min.apply(null, rs)); var mx = Math.max(0, Math.max.apply(null, rs)); var span = (mx - mn) || 1;
-      function X(i) { return L + i * (W - L - R) / (eq.length - 1); }
+    function drawEquity(eq, metric, basis, usdtAvailable) {
+      var svg = document.getElementById("p2-equity"); var W = 900, H = 260, L = 52, R = 16, T = 16, B = 30;
+      if (metric === "usdt" && !usdtAvailable) {
+        var umsg = basis === "actual" ? "No actual closed trades yet — live actual fills & exits will appear here." : "Net PnL (USDT) is only available for actual executed trades (qty × net). Research counterfactual has no qty/capital; use Cumulative net R.";
+        svg.innerHTML = '<text x="20" y="40" fill="#7f90a8" font-size="12">' + esc(umsg) + '</text>';
+        return;
+      }
+      if (!eq || eq.length < 1) {
+        var msg = basis === "actual" ? "No actual closed trades yet — live actual fills & exits will appear here." : (basis === "all" ? "No resolved outcomes yet." : "No resolved research outcomes yet.");
+        svg.innerHTML = '<text x="20" y="40" fill="#7f90a8" font-size="12">' + esc(msg) + '</text>';
+        return;
+      }
+      var vals = eq.map(function (p) { return metric === "usdt" ? Number(p.usdt || 0) : Number(p.r || 0); });
+      var series = [0].concat(vals);
+      var hasTs = eq.some(function (p) { return Number(p.exit_ts || 0) > 0; });
+      var ts = eq.map(function (p) { return Number(p.exit_ts || 0); });
+      var t0 = hasTs ? Math.min.apply(null, ts) - 1 : 0;
+      var t1 = hasTs ? Math.max.apply(null, ts) : eq.length;
+      function Xidx(i) {
+        if (i === 0) return L;
+        if (!hasTs) return L + i * (W - L - R) / Math.max(1, eq.length);
+        return L + (ts[i - 1] - t0) / Math.max(1, t1 - t0) * (W - L - R);
+      }
+      var mn = Math.min.apply(null, [0].concat(series)); var mx = Math.max.apply(null, [0].concat(series)); var span = (mx - mn) || 1;
       function Y(v) { return T + (mx - v) / span * (H - T - B); }
-      var pts = eq.map(function (p, i) { return X(i).toFixed(1) + "," + Y(p.r).toFixed(1); }).join(" ");
-      var ticks = [mx, (mx + mn) / 2, mn]; var grid = ticks.map(function (v) { return '<line x1="' + L + '" y1="' + Y(v).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(v).toFixed(1) + '" stroke="#233043" stroke-dasharray="3 4"/><text x="' + (L - 8) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + (v >= 0 ? "+" : "") + v.toFixed(2) + 'R</text>'; }).join("");
+      var pts = series.map(function (v, i) { return Xidx(i).toFixed(1) + "," + Y(v).toFixed(1); }).join(" ");
+      function fmtVal(v) {
+        if (metric === "usdt") return (v >= 0 ? "+$" : "-$") + Math.abs(v).toFixed(2);
+        return (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
+      }
+      var ticks = [mx, (mx + mn) / 2, mn]; var grid = ticks.map(function (v) { return '<line x1="' + L + '" y1="' + Y(v).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(v).toFixed(1) + '" stroke="#233043" stroke-dasharray="3 4"/><text x="' + (L - 8) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + esc(fmtVal(v)) + '</text>'; }).join("");
+      function dotColor(p) { return p.exit_reason === "tp" ? "#6fbf8f" : p.exit_reason === "sl" ? "#e07a7a" : p.exit_reason === "timeout" ? "#d4a348" : "#9fb0c4"; }
+      var dots = eq.map(function (p, i) {
+        var x = Xidx(i + 1).toFixed(1), y = Y(vals[i]).toFixed(1);
+        var tip = [p.symbol || "", (p.side || "").toUpperCase(), (p.exit_reason || "").toUpperCase(),
+          rowNum(p.pnl_r) + "R", (p.net_usdt == null ? "USDT —" : "$" + Number(p.net_usdt).toFixed(2)),
+          p.release || "", (p.actual ? "ACTUAL " + (p.mode || "") : "research / counterfactual"),
+          p.execution_ref ? "ex " + String(p.execution_ref).slice(0, 14) : "", p.decision_ref ? "dec " + String(p.decision_ref).slice(0, 12) : ""].filter(function (x) { return x !== ""; }).join(" · ");
+        return '<circle cx="' + x + '" cy="' + y + '" r="3.2" fill="' + dotColor(p) + '" stroke="#0b0f16" stroke-width="1"><title>' + esc(tip) + '</title></circle>';
+      }).join("");
+      var firstLabel = hasTs ? new Date(Math.min.apply(null, ts)).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "start";
+      var lastLabel = hasTs ? new Date(Math.max.apply(null, ts)).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "latest";
+      var lastVal = series[series.length - 1];
       svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
       svg.innerHTML = grid + '<line x1="' + L + '" y1="' + Y(0).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(0).toFixed(1) + '" stroke="#324258"/>' +
-        '<polyline fill="none" stroke="#d4a348" stroke-width="2" stroke-linejoin="round" points="' + pts + '"/>' +
-        '<circle cx="' + X(eq.length - 1).toFixed(1) + '" cy="' + Y(rs[rs.length - 1]).toFixed(1) + '" r="3.5" fill="#d4a348"/>' +
-        '<text x="' + L + '" y="' + (H - 8) + '" fill="#7f90a8" font-size="10">start</text><text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end" fill="#7f90a8" font-size="10">latest</text>';
+        '<polyline fill="none" stroke="#d4a348" stroke-width="2" stroke-linejoin="round" points="' + pts + '"/>' + dots +
+        '<text x="' + L + '" y="' + (H - 8) + '" fill="#7f90a8" font-size="10">' + esc(firstLabel) + '</text><text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + esc(lastLabel) + '</text>' +
+        '<text x="' + (W - R) + '" y="' + (Y(lastVal) - 8).toFixed(1) + '" text-anchor="end" fill="' + (lastVal >= 0 ? "#6fbf8f" : "#e07a7a") + '" font-size="11">' + esc(fmtVal(lastVal)) + '</text>';
     }
     async function load() {
       var sym = document.getElementById("p2-symbol").value; var bas = document.getElementById("p2-basis").value;
+      var metric = (document.getElementById("p2-metric") || {}).value || "r";
       var d = await api("/api/step4/performance?basis=" + encodeURIComponent(bas) + (sym ? "&symbol=" + encodeURIComponent(sym) : ""));
       var bb = document.getElementById("p2-basis-badge"); if (bb) { bb.textContent = "source: " + (d.basis_label || bas); bb.className = "badge " + (bas === "actual" ? "bull" : bas === "all" ? "neutral" : "warn"); }
       var sel = document.getElementById("p2-symbol");
       if (sel.options.length <= 1) (["BTCUSDT", "XAUTUSDT"]).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
-      var k = [["Resolved n", d.n], ["Net R", rowNum(d.net_r)], ["PF", fmt(d.pf)], ["Worst R", rowNum(d.worst_r)], ["Avg R", rowNum(d.avg_r)], ["Max DD", fmt(d.max_dd_r)], ["Win", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%"], ["Fee R", fmt(d.fee_r)]];
+      var k = [["Resolved n", d.n], ["Net R", rowNum(d.net_r)], ["Net PnL (USDT)", d.net_usdt == null ? "—" : "$" + fmt(d.net_usdt, 2)], ["PF", fmt(d.pf)], ["Worst R", rowNum(d.worst_r)], ["Avg R", rowNum(d.avg_r)], ["Max DD", fmt(d.max_dd_r)], ["Win", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%"], ["Fee R", fmt(d.fee_r)]];
       document.getElementById("p2-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
-      drawEquity(d.equity || []);
+      drawEquity(d.equity || [], metric, bas, d.net_usdt != null);
       document.getElementById("p2-release").innerHTML = tableRows(Object.keys(d.by_release || {}).map(function (k) { return Object.assign({name: k}, d.by_release[k]); }));
       var g = Object.keys(d.by_outcome || {}).map(function (k) { return Object.assign({name: "Outcome · " + k.toUpperCase()}, d.by_outcome[k]); }).concat(Object.keys(d.by_side || {}).map(function (k) { return Object.assign({name: "Side · " + k}, d.by_side[k]); }));
       document.getElementById("p2-groups").innerHTML = tableRows(g);
       document.getElementById("p2-trades").innerHTML = (d.trades || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No resolved audits</td></tr>';
     }
-    document.getElementById("p2-symbol").onchange = load; document.getElementById("p2-basis").onchange = load; document.getElementById("p2-refresh").onclick = load;
+    document.getElementById("p2-symbol").onchange = load; document.getElementById("p2-basis").onchange = load; document.getElementById("p2-metric").onchange = load; document.getElementById("p2-refresh").onclick = load;
     await load();
   }
 

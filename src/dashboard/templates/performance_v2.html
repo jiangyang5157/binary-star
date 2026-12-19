@@ -7,12 +7,16 @@
 <section class="card"><div class="filters">
   <div class="field tight"><label class="lbl" for="p2-basis">Source</label><select class="input" id="p2-basis"><option value="research" selected>Research (selected)</option><option value="actual">Actual (executed)</option><option value="all">All (mixed — not recommended)</option></select></div>
   <div class="field tight"><label class="lbl" for="p2-symbol">Symbol</label><select class="input" id="p2-symbol"><option value="">All</option></select></div>
+  <div class="field tight"><label class="lbl" for="p2-metric">Metric</label><select class="input" id="p2-metric"><option value="r" selected>Cumulative net R</option><option value="usdt">Cumulative net PnL (USDT)</option></select></div>
   <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn sm" id="p2-refresh">Refresh</button></div>
   <span class="spacer"></span><span class="badge warn" id="p2-basis-badge">source: research (selected)</span>
 </div></section>
 <div class="grid grid-4" id="p2-kpis" style="margin-top:16px"></div>
-<div class="section-head"><h2>Equity</h2><span class="hint">cumulative net R (outcome audit)</span></div>
-<section class="card"><div class="chart-wrap"><svg class="chart chart-lg" id="p2-equity" viewBox="0 0 900 260" preserveAspectRatio="none"></svg></div></section>
+<div class="section-head"><h2>Cumulative performance</h2><span class="hint"><b>R</b> = net PnL ÷ initial risk (|entry − SL| + slippage buffer) · +1R = gain equal to initial risk · fee included · <b>not account equity</b></span></div>
+<section class="card">
+  <div class="chart-wrap"><svg class="chart chart-lg" id="p2-equity" viewBox="0 0 900 260" preserveAspectRatio="none" aria-label="Cumulative net R or net PnL USDT over time"></svg></div>
+  <div class="small muted" style="margin-top:8px" id="p2-equity-meta">Each dot = one closed audit outcome; hover for symbol / side / release / R / USDT / refs. R is risk-normalized; USDT is actual or counterfactual net PnL at qty.</div>
+</section>
 <div class="grid grid-2" style="margin-top:16px;align-items:start">
   <div><div class="section-head"><h2>By release</h2></div><section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Release</th><th class="num">n</th><th class="num">Net R</th><th class="num">Win</th></tr></thead><tbody id="p2-release"></tbody></table></section></div>
   <div><div class="section-head"><h2>By outcome / side</h2></div><section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Group</th><th class="num">n</th><th class="num">Net R</th><th class="num">Win</th></tr></thead><tbody id="p2-groups"></tbody></table></section></div>

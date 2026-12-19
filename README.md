@@ -136,6 +136,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - [Order management 复用地图](docs/archive/legacy-2026-12/notes/order-management-reuse-map.md)
 - [Order management architecture & naming](docs/notes/order-management-architecture.md)
 - [Logging design / event catalog](docs/notes/logging-design.md)
+- [Performance metrics — R / cumulative / USDT](docs/notes/performance-metrics.md)
 - [Step4-BTC v1](docs/notes/step4-btc-v1.md) · [Step4-XAUT v1](docs/notes/step4-xaut-v1.md)
 - [Step4 research archive index](research/step4/README.md)
 - [multi-strategy phase2](research/step4/reports/step4-portfolio-phase2.md) · [outcome audit](research/step4/reports/step4-portfolio-outcome-audit.md)
