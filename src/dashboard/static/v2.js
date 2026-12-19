@@ -59,8 +59,11 @@
   function tableRows(rows) { return rows && rows.length ? rows.map(function (r) { return '<tr><td class="mono" data-label="Name">' + esc(r.name || r.release || "—") + '</td><td class="num" data-label="n">' + esc(r.n) + '</td><td class="num" data-label="Net R">' + rowNum(r.net_r) + '</td><td class="num" data-label="Win">' + (r.win_rate == null ? "—" : (r.win_rate * 100).toFixed(1) + "%") + '</td></tr>'; }).join("") : '<tr><td colspan="4" class="muted">No data</td></tr>'; }
 
   async function initOverview() {
-    banner("v2-banner", "Research selected counterfactual + actual paper execution (executed_order). Real-money live is not enabled.", "warn");
     try {
+      var live = await api("/api/step4/live");
+      var running = Object.keys(live.sessions || {}).filter(function (s) { return (live.sessions[s] || {}).running; });
+      var liveMsg = live.live_enabled ? ("LIVE ENABLED" + (running.length ? " · running " + running.join(", ") : " · no session running")) : "LIVE DISABLED (no real orders)";
+      banner("v2-banner", "Research selected counterfactual + actual execution (executed_order, paper/live). " + liveMsg + ".", "warn");
       var data = await api("/api/step4/overview"); var perf = await api("/api/step4/performance");
       var perfA = await api("/api/step4/performance?basis=actual");
       var dec = await api("/api/step4/decisions?limit=6&action=enter"); var aud = await api("/api/step4/audits?limit=6");
@@ -70,8 +73,8 @@
       document.getElementById("v2-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">' + esc(x[2]) + '</span></div></section>'; }).join("");
       document.getElementById("v2-latest-decisions").innerHTML = decisionTable(dec.rows || [], true);
       document.getElementById("v2-latest-audits").innerHTML = auditTable(aud.rows || []);
-      var ak = [["Actual paper closed", perfA.n], ["Actual net R", rowNum(perfA.net_r)], ["Actual PF", fmt(perfA.pf)], ["Actual worst", rowNum(perfA.worst_r)]];
-      document.getElementById("v2-actual-kpis").innerHTML = ak.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">executed_order · paper</span></div></section>'; }).join("");
+      var ak = [["Actual closed", perfA.n], ["Actual net R", rowNum(perfA.net_r)], ["Actual PF", fmt(perfA.pf)], ["Actual worst", rowNum(perfA.worst_r)]];
+      document.getElementById("v2-actual-kpis").innerHTML = ak.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">executed_order · paper/live</span></div></section>'; }).join("");
       var aa = []; Object.keys(data.per_symbol || {}).forEach(function (s) { if (data.per_symbol[s].latest_actual) aa.push(data.per_symbol[s].latest_actual); });
       aa.sort(function (a, b) { return (b.exit_ts || b.ts) - (a.exit_ts || a.ts); });
       document.getElementById("v2-latest-actual").innerHTML = auditTable(aa);
