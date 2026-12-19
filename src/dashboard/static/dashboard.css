@@ -102,7 +102,10 @@ svg.chart-lg { width: 100%; height: 260px; display: block; }
 .live-symbol-head .spacer { flex: 1; }
 .live-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 8px; font-size: 11px; color: var(--text-muted); }
 .live-meta .mono { color: var(--text-secondary); }
-.live-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); align-items: end; margin-top: 10px; }
+/* .wrap is also the page-container class in app.css; a flex row must NOT inherit its padding/max-width. */
+.row.wrap { max-width: none; width: auto; margin: 0; padding: 0; }
+
+.live-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; margin-top: 10px; }
 .live-fields .field { min-width: 0; margin-bottom: 0; }
 .live-fields .field .lbl { min-height: 15px; line-height: 1.2; display: block; }
 .live-fields .input { box-sizing: border-box; height: 32px; line-height: normal; }
