@@ -2,12 +2,13 @@
 
 > **不是主 workflow**。主线只读 `config/strategy_decision.yaml` + `config/strategies/ema_adx_band_btc_v1.yaml` + 最终模块；这里保留研究证据/失败变体/配置/审计，未来调试或审计用，**不删除**。
 
-## 当前 final candidate（2026-12-19）
+## 当前 FINAL candidate（2026-12-19；tag `step4-btc-v1`）
 
 - **strategy**: `ema_adx_band`；**release**: `ema_adx_band_btc_v1`；**BTC-only**。
 - 规则：EMA 8/21 新鲜交叉（age≤4）+ macro alignment 同向 + price 在 EMA55 同侧 + **micro ADX 28–30** + ATR 2.5 stop + 2R target + market next-open；固定 SL/TP；read_mode=none；无 trailing。
 - 720d BTC：30 closed / win 63.3% / net **+19.629R** / PF 2.53 / worst −1.34 / maxDD −2.49；old +13.248R / new +6.381R；audit 全通过；fill 100% / signal fill 88.2%。
-- 报告：`reports/step4-strategy-research-report.md` §6；审计 `reports/step4-audit720-ema-adxcap30.md`；主线摘要 `docs/notes/step4-btc-v1.md`。
+- 报告：`reports/step4-strategy-research-report.md` §6；final audit `reports/step4-audit-btc-v1-final.md`；主线摘要 `docs/notes/step4-btc-v1.md`；tag `step4-btc-v1`。
+- 状态：**FINAL research candidate**（参数/配置/审计/归档冻结）；forward/实盘未做；XAUT 下一 track，未绑定。
 - **未 finalize full Step4**：30 trades / val 2 / BTC-only / 无 forward/execution；这是 candidate v1，不是实盘承诺；XAUT 后面单独研究。
 
 ## 目录

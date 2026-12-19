@@ -1,6 +1,7 @@
 # Step4-BTC candidate v1 — `ema_adx_band` / `ema_adx_band_btc_v1`
 
-> 状态：**BTC-only research candidate v1（2026-12-19）**；不是 full Step4 finalized / 不是实盘承诺。
+> 状态：**FINAL — Step4-BTC v1 research candidate frozen（2026-12-19）**；不是实盘/forward 验证承诺。
+> 冻结内容：`ema_adx_band` / `ema_adx_band_btc_v1` 的参数、main binding、read_mode=none、fixed SL 2.5 ATR / TP 2R、exit_overlay none；之后不再调 BTC 参数。
 > 规则模块：`src/pipeline/strategy_decision/ema_trend.py`；release：`config/strategies/ema_adx_band_btc_v1.yaml`；主线 binding：`config/strategy_decision.yaml`。
 > 研究档案：`research/step4/`（configs/reports；不删除）；详见 `research/step4/reports/step4-strategy-research-report.md` §6。
 
@@ -42,3 +43,11 @@
 - 30 closed、val n=2、仅 BTC、仅 ~2 年；forward/更长期待验证；当前为 candidate v1，不实盘。
 - **移动止损 trailing overlay 调研（2026-12-19）**：见 `research/step4/reports/step4-trailing-report.md`。Round1 早激活全部更差；Round2 到 +2R + floor 2R/no TP 全期/新段变好，但 **old 段变差**（gap-through 修正后），不稳健 → **不采用 trailing、不创建 v1.1 主 release；v1 fixed SL/TP 保持**。候选配置留在 research archive。
 - XAUT 待 BTC final 后独立研究；Step3 保留但本策略不用。
+
+
+## Final freeze（2026-12-19）
+
+- **tag**：`step4-btc-v1`；final audit：`research/step4/reports/step4-audit-btc-v1-final.md`（canonical `data/`；n=30，net +19.629R，PF 2.53，worst −1.34，maxDD −2.49，funnel/integrity 全部 ✅）。
+- 主线：`config/strategy_decision.yaml` → BTCUSDT → `ema_adx_band` / `ema_adx_band_btc_v1`；XAUT 未绑定 fail-closed；`defaults.exit_overlay: {mode:none}`，BTC 无 override；`read_mode:none`（Step3 保留可选）。
+- 冻结边界：**research-final**（数据/规则/配置/审计/归档已冻结）；**forward/paper/实盘验证未做**，不宣称 live validated。trailing 调研结论是不采用，保持 fixed SL/TP。
+- 下一 track：XAUT 独立研究（不继承 BTC release；`data/XAUTUSDT` 12,161 obs，2026-03-26 上市后全部可用；研究通过后才建自己的 release/binding）。BTC forward 可并行另行开始，不阻塞 XAUT。

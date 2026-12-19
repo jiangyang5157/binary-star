@@ -196,3 +196,10 @@
 - `exit_overlay` 的 merge 层级：defaults < release < symbol binding；`read_mode` 同理 binding。
 - 主 `strategy_decision` stage 对 non-none `exit_overlay` 明确报错（research-only；尚未接执行链）；XAUT 以后按独立 binding 再议。
 - fixed SL/TP 是 release params `atr_stop=2.5`/`target_r=2.0` + `ema_trend.py` 公式 → OrderIntent 固定 stop_loss/take_profit；不是硬编码、也不是 trailing。
+
+
+## BTC v1 FINAL freeze（2026-12-19）
+
+- `step4-btc-v1` tag；final audit `research/step4/reports/step4-audit-btc-v1-final.md`（canonical data；n=30，net +19.629R，PF 2.53，worst −1.34，maxDD −2.49，全部 checks ✅）。
+- 冻结：`ema_adx_band` / `ema_adx_band_btc_v1`、BTC binding、read_mode none、fixed SL 2.5 ATR/TP 2R、exit_overlay default none、BTC 无 override。
+- 边界：research-final，不是 live/forward validated；trailing 已研究不采用；XAUT 独立下一 track。
