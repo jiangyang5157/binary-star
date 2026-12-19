@@ -82,6 +82,11 @@ def portfolio_outcome_audit_dir(symbol: str, cfg: Optional[dict] = None) -> Path
     return symbol_dir(symbol, cfg) / "portfolio_outcome_audit"
 
 
+def execution_outcome_audit_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
+    """Actual execution outcome audit（basis=executed_order；source=execution ledger）。"""
+    return symbol_dir(symbol, cfg) / "execution_outcome_audit"
+
+
 def decision_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "decision"
 

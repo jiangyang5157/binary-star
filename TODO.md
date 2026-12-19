@@ -5,9 +5,12 @@
 > 10/10 roadmap：[`docs/notes/dashboard-10-roadmap.md`](docs/notes/dashboard-10-roadmap.md)。
 > **下一步**：Phase 0 execution contract（paper-first）→ Phase 1 paper execution + actual audit；不要先做 evolution。
 
-## P0 — 接执行链（下一步）
+## P0 — 接执行链（进行中）
 
-- [ ] **Order management / live loop 消费 `portfolio_decision.selected`**
+- [x] **Execution core v1（paper-first）**：canonical `OrderIntent` / `DecisionSource` / `Broker` / `FixedSlTpPolicy` / `PaperBroker` / `ExecutionLedger` / `Reconciler` / `ExecutionRunner`；actual `execution_outcome_audit`（basis=executed_order）；6 tests；**444 tests passed**。
+- [ ] **Phase 2 live/actual**：`BinanceMarginBroker`（包装 `BinanceMarginClient`，actual fills/exit events）+ threaded live wrapper；dashboard `/live` 真页面、Actual vs Research selector、actual KPI；见 `dashboard-10-roadmap.md`。
+
+- [x] **Order management core 消费 Step4 selected（paper）**（`ExecutionRunner`；real live adapter 仍待 Phase 2）
   - one symbol one order / one position；busy/owner 状态在 execution 层，不在 Step4。
   - 持仓期间忽略新的 selected（Step4 不产 busy 状态）；只有 owner 退出。
   - 多策略真实数据：等第二个 XAUT release（或用研究 release）后用 `portfolio_decision`/`portfolio_outcome_audit` 跑一遍。

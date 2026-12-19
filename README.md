@@ -86,7 +86,16 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `docs/notes/` — 当前设计/冻结/研究文档；旧文档在 `docs/archive/legacy-2026-12/`
 - `docs/order-management/` — order management checklists / risk matrix（未来接入参考）
 - `scripts/` — 当前 Step4 研究/审计脚本 + 大量 legacy 脚本（见 TODO）
-- `tests/` — 438 tests
+- `tests/` — 444 tests
+
+## Execution core v1（paper-first；2026-12-19）
+
+- 新 order management 核心（domain naming，不新增 `step4_*`）：`intents.py` / `decision_sources.py` / `brokers.py` / `exit_policies.py` / `paper_broker.py` / `ledger.py` / `reconciler.py` / `execution_runner.py`。
+- 复用现有 `BinanceMarginClient`/`Executor` sizing/`ExecutionGate` 思路；旧 `live_runner.py`/`exit_policy.py`/`guardian_adapter.py` 仍 legacy（新 `FixedSlTpPolicy` 不启用旧 BE/trail/partial）。
+- actual audit：`execution_outcome_audit`（`basis=executed_order`、`counterfactual=false`、`execution_ref`、actual fills/fees）；与 selected `portfolio_outcome_audit` 分开。
+- 已实现 paper：next micro open fill、OHLC/SL-first/gap、fee、one symbol one order、busy 忽略新 decision、startup reconcile、ledger。
+- 尚未：Binance live broker/threaded runner、dashboard Actual/Live 真页面、legacy 退役。
+- 设计/复用：`docs/notes/order-management-architecture.md`、`order-management-reuse-map.md`。
 
 ## Dashboard v2（Step4-only）
 

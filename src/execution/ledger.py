@@ -1,0 +1,120 @@
+"""Append-only execution ledger — actual fills/exits are the source for actual audit.
+
+One JSONL record per event (`submitted` / `filled` / `closed`) under
+`<data_root>/<SYMBOL>/execution/ledger.jsonl`. `execution_ref` is the stable owner id
+for one decision → order → position → exit. Not to be confused with legacy
+`live/trades.jsonl` (kept for the old dashboard until cutover).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from src.utils.path_utils import data_root
+
+
+def make_execution_ref(symbol: str, decision_ref: str) -> str:
+    raw = f"{symbol.upper()}|{decision_ref}".encode("utf-8")
+    return "ex_" + hashlib.sha1(raw).hexdigest()[:16]
+
+
+def ledger_path(symbol: str, root: Optional[Path | str] = None) -> Path:
+    base = Path(root) if root is not None else data_root()
+    return base / symbol.upper() / "execution" / "ledger.jsonl"
+
+
+class ExecutionLedger:
+    def __init__(self, symbol: str, root: Optional[Path | str] = None):
+        self.symbol = symbol.upper()
+        self.root = root
+        self.path = ledger_path(self.symbol, root)
+
+    # ── raw append/read ──────────────────────────────────────────
+    def append(self, event: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+    def events(self) -> List[dict]:
+        if not self.path.is_file():
+            return []
+        out: List[dict] = []
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        return out
+
+    # ── typed events ─────────────────────────────────────────────
+    def record_submitted(self, execution_ref: str, view, intent, qty: float, *, mode: str) -> None:
+        self.append({
+            "type": "submitted", "execution_ref": execution_ref, "owner": execution_ref,
+            "symbol": self.symbol, "ts": int(view.ts), "decision_ref": view.decision_ref,
+            "source_stage": view.source_stage, "release": intent.release, "strategy": intent.strategy,
+            "priority": intent.priority, "side": intent.side, "order_type": intent.order_type,
+            "entry_ref": intent.entry_ref, "stop_loss": intent.stop_loss,
+            "take_profit": intent.take_profit, "risk_pct": intent.risk_pct,
+            "qty": float(qty), "mode": str(mode),
+        })
+
+    def record_filled(self, execution_ref: str, *, ts: int, price: float, qty: float,
+                      order_id: Optional[str] = None) -> None:
+        self.append({"type": "filled", "execution_ref": execution_ref, "ts": int(ts),
+                     "price": float(price), "qty": float(qty), "order_id": order_id})
+
+    def record_closed(self, execution_ref: str, *, ts: int, price: float, qty: float,
+                      reason: str, fee: float = 0.0, gap_stop: bool = False,
+                      bars_held: Optional[int] = None) -> None:
+        self.append({"type": "closed", "execution_ref": execution_ref, "ts": int(ts),
+                     "price": float(price), "qty": float(qty), "reason": str(reason),
+                     "fee": float(fee), "gap_stop": bool(gap_stop), "bars_held": bars_held})
+
+    # ── queries ──────────────────────────────────────────────────
+    def _grouped(self) -> Dict[str, List[dict]]:
+        out: Dict[str, List[dict]] = {}
+        for e in self.events():
+            out.setdefault(str(e.get("execution_ref") or ""), []).append(e)
+        return out
+
+    def _state(self, evs: List[dict]) -> dict:
+        s: dict = {"execution_ref": evs[0].get("execution_ref") if evs else None}
+        for e in evs:
+            t = e.get("type")
+            if t == "submitted":
+                s["submitted"] = e
+            elif t == "filled":
+                s["filled"] = e
+            elif t == "closed":
+                s["closed"] = e
+        return s
+
+    def states(self) -> List[dict]:
+        return [self._state(evs) for evs in self._grouped().values()]
+
+    def closed_trades(self) -> List[dict]:
+        out = []
+        for evs in self._grouped().values():
+            s = self._state(evs)
+            if "closed" in s and "submitted" in s and "filled" in s:
+                out.append(s)
+        out.sort(key=lambda s: int((s.get("closed") or {}).get("ts") or 0))
+        return out
+
+    def open_state(self) -> Optional[dict]:
+        for s in self.states():
+            if "submitted" in s and "closed" not in s:
+                return s
+        return None
+
+    def has_decision(self, decision_ref: str) -> bool:
+        return any(e.get("type") == "submitted" and e.get("decision_ref") == decision_ref
+                   for e in self.events())
+
+    def has_execution(self, execution_ref: str) -> bool:
+        return execution_ref in self._grouped()

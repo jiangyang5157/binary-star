@@ -55,7 +55,10 @@
 - 状态机：`selected → proposed → filled → closed`；busy/owner；restart reconciliation；rejection 原因枚举。
 - **验收**：contract reviewed；无旧 `ExitPolicy` 字段混入；schema tests；决定 paper 数据目录/文件命名。
 
-### Phase 1 — Paper execution + actual outcome audit（核心，2–4 天）
+### Phase 1 — Paper execution + actual outcome audit（核心）— **v1 core 已落盘（2026-12-19）**
+
+> 已实现：`intents/decision_sources/brokers/exit_policies/paper_broker/ledger/reconciler/execution_runner` + `execution_outcome_audit`；6 tests；444 passed。尚未：live BinanceBroker/threaded runner；dashboard actual（Phase 2）。
+
 
 - **复用 `src/execution/` 资产，不重写 order management**：
   - `Step4OrderAdapter`：`selected.order_intent` → 旧 `OrderPlan`/`Action`（或直接构造 `Executor` 入参）；`risk_pct` + balance → `risk_usdt`；`execution_ref`/owner/meta。

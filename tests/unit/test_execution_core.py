@@ -1,0 +1,194 @@
+"""New execution core: DecisionSource → OrderIntent → PaperBroker/ExecutionRunner → ledger → actual audit."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from src.execution.brokers import Position
+from src.execution.decision_sources import (DecisionView, PortfolioDecisionSource,
+                                             StrategyDecisionSource)
+from src.execution.execution_runner import ExecutionRunner
+from src.execution.exit_policies import FixedSlTpPolicy
+from src.execution.executor import ExecutorConfig
+from src.execution.ledger import ExecutionLedger, make_execution_ref
+from src.execution.paper_broker import PaperBroker
+from src.execution.reconciler import reconcile
+from src.pipeline.data import load_system_config
+from src.store import artifacts
+
+ROOT = "XAUTUSDT"
+TS = 1_000_000
+BARS = [
+    {"open_time": TS, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0},
+    {"open_time": TS + 900_000, "open": 100.0, "high": 111.0, "low": 99.0, "close": 110.0},
+    {"open_time": TS + 1_800_000, "open": 110.0, "high": 112.0, "low": 109.0, "close": 111.0},
+]
+COST = {"taker_fee_rate": 0.001, "sl_slippage_buffer": 1.0}
+
+
+def _cfg(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    return load_system_config()
+
+
+def _write_strategy(cfg, *, ts=TS, key="d1", side="long", entry=100.0, sl=90.0, tp=110.0):
+    p = {"stage": "strategy_decision", "key": key, "ts": ts, "symbol": ROOT,
+         "release": "ema_macro_trend_xaut_v1", "strategy_id": "ema_trend",
+         "decision": {"action": "enter", "side": side,
+                      "order_intent": {"order_type": "market", "entry": entry,
+                                       "stop_loss": sl, "take_profit": tp, "risk_pct": 0.5}}}
+    artifacts.write_artifact("strategy_decision", ROOT, ts, key, p, cfg)
+    return p
+
+
+def _runner(cfg, tmp_path, source=None, policy=None, broker=None):
+    src = source or StrategyDecisionSource(cfg=cfg, cache_ttl=0)
+    pol = policy or FixedSlTpPolicy(sl_slippage_buffer=1.0)
+    br = broker or PaperBroker(ROOT, pol, taker_fee_rate=0.001, sl_slippage_buffer=1.0)
+    led = ExecutionLedger(ROOT, root=tmp_path)
+    ec = ExecutorConfig(symbol=ROOT, precision_qty=3, min_order_qty=0.001,
+                        sl_slippage_buffer=1.0, taker_fee_rate=0.001)
+    return ExecutionRunner(ROOT, decision_source=src, broker=br, exit_policy=pol, ledger=led,
+                           balance_usdt=1000.0, cap_usdt=1000.0, executor_cfg=ec)
+
+
+def test_strategy_decision_source_maps_intent_and_hold(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, monkeypatch)
+    _write_strategy(cfg)
+    src = StrategyDecisionSource(cfg=cfg, cache_ttl=0)
+    v = src.latest(ROOT)
+    assert v is not None and v.ts == TS and v.action == "enter" and v.decision_ref == "d1"
+    assert v.source_stage == "strategy_decision"
+    assert v.intent is not None and v.intent.side == "LONG" and v.intent.stop_loss == 90.0
+    assert v.priority == 10
+    # HOLD artifact at a later ts → no intent
+    later = TS + 900_000
+    p = {"stage": "strategy_decision", "key": "d2", "ts": later, "symbol": ROOT,
+         "release": "ema_macro_trend_xaut_v1", "strategy_id": "ema_trend",
+         "decision": {"action": "hold", "side": "none", "order_intent": None}}
+    artifacts.write_artifact("strategy_decision", ROOT, later, "d2", p, cfg)
+    v2 = src.latest(ROOT)
+    assert v2 is not None and v2.ts == later and v2.action == "hold" and v2.intent is None
+
+
+def test_portfolio_decision_source_maps_selected(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, monkeypatch)
+    sel = {"release": "ema_macro_trend_xaut_v1", "strategy": "ema_trend", "priority": 10,
+           "side": "short", "decision_key": "ck",
+           "order_intent": {"order_type": "market", "entry": 100.0, "stop_loss": 110.0,
+                            "take_profit": 80.0, "risk_pct": 0.5}}
+    p = {"stage": "portfolio_decision", "key": "p1", "ts": TS, "symbol": ROOT,
+         "selected": sel, "candidates": [sel], "suppressed_by_priority": []}
+    artifacts.write_artifact("portfolio_decision", ROOT, TS, "p1", p, cfg)
+    v = PortfolioDecisionSource(cfg=cfg, cache_ttl=0).latest(ROOT)
+    assert v is not None and v.source_stage == "portfolio_decision" and v.decision_ref == "p1"
+    assert v.intent is not None and v.intent.side == "SHORT" and v.intent.take_profit == 80.0
+    assert v.intent.priority == 10 and v.action == "enter"
+
+
+def test_paper_broker_next_open_tp_sl_and_gap():
+    pol = FixedSlTpPolicy(sl_slippage_buffer=1.0)
+    br = PaperBroker(ROOT, pol, taker_fee_rate=0.001, sl_slippage_buffer=1.0)
+    # bar0: place market order — no same-bar fill
+    br.on_bar(BARS[0])
+    oid = br.place_market_order(ROOT, "BUY", 0.5, stop_loss=90.0, take_profit=110.0)
+    assert oid and br.get_position(ROOT) is None and br.drain_events() == []
+    # bar1: fill at open=100, TP=110 same bar; fee recorded
+    br.on_bar(BARS[1])
+    ev = br.drain_events()
+    assert [e.kind for e in ev] == ["fill", "exit"]
+    assert ev[0].price == 100.0 and ev[1].price == 110.0 and ev[1].reason == "tp"
+    assert ev[1].fee > 0 and br.get_position(ROOT) is None
+    # SL gap-through: entry at 100, next bar opens 85 (< SL 90) → exit at open - buffer = 84
+    br2 = PaperBroker(ROOT, pol, taker_fee_rate=0.001, sl_slippage_buffer=1.0)
+    br2.on_bar({"open_time": 0, "open": 100, "high": 101, "low": 99, "close": 100})
+    br2.place_market_order(ROOT, "BUY", 1.0, stop_loss=90.0, take_profit=120.0)
+    br2.on_bar({"open_time": 900_000, "open": 100, "high": 101, "low": 99, "close": 100})
+    br2.drain_events()
+    br2.on_bar({"open_time": 1_800_000, "open": 85, "high": 86, "low": 84, "close": 85})
+    ex = [e for e in br2.drain_events() if e.kind == "exit"][0]
+    assert ex.reason == "sl" and ex.price == 84.0 and ex.gap_stop is True
+
+
+def test_runner_one_order_actual_tp_and_audit(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, monkeypatch)
+    _write_strategy(cfg)
+    r = _runner(cfg, tmp_path)
+    r.run_bars(BARS[:2])
+    led = r.ledger
+    assert len(led.closed_trades()) == 1
+    trade = led.closed_trades()[0]
+    assert trade["filled"]["price"] == 100.0 and trade["closed"]["price"] == 110.0
+    assert trade["closed"]["reason"] == "tp"
+    # already closed; same decision must not be re-entered
+    r.run_bars(BARS[2:])
+    assert len(led.closed_trades()) == 1 and led.open_state() is None
+    # actual audit generated from ledger (not selected counterfactual)
+    from src.stages.execution_outcome_audit import audit_symbol
+    st = audit_symbol(ROOT, cfg)
+    assert st["written"] == 1 and st["resolved"] == 1
+    audits = artifacts.list_artifacts("execution_outcome_audit", ROOT, cfg)
+    assert len(audits) == 1
+    a = audits[0]
+    assert a["basis"] == "executed_order" and a["counterfactual"] is False
+    assert a["execution_ref"] == trade["execution_ref"] and a["outcome"]["actual"] is True
+    assert a["outcome"]["entry"] == 100.0 and a["outcome"]["exit"] == 110.0
+    assert a["outcome"]["exit_reason"] == "tp"
+    assert a["selected"]["release"] == "ema_macro_trend_xaut_v1"
+    # idempotent reuse
+    assert audit_symbol(ROOT, cfg)["reused"] == 1
+
+
+class SeqSource:
+    def __init__(self, views):
+        self.views = views
+        self.current = views[0]
+
+    def latest(self, symbol):
+        return self.current
+
+
+def _view(ts, ref, side="LONG"):
+    from src.execution.intents import OrderIntent
+    intent = OrderIntent(ROOT, side, "market", 100.0, 90.0 if side == "LONG" else 110.0,
+                         120.0 if side == "LONG" else 80.0, 0.5, ref, "rls", "strat", 10, "strategy_decision")
+    return DecisionView(ROOT, ts, "enter", ref, "strategy_decision", "rls", "strat", 10, intent)
+
+
+def test_runner_ignores_decision_while_busy_and_does_not_reenter_stale(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, monkeypatch)
+    src = SeqSource([_view(TS, "d1")])
+    r = _runner(cfg, tmp_path, source=src)
+    b0 = {"open_time": TS, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0}
+    b1 = {"open_time": TS + 900_000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0}
+    b2 = {"open_time": TS + 1_800_000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0}
+    b3 = {"open_time": TS + 2_700_000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0}
+    r.on_bar(b0)                                  # submit d1
+    r.on_bar(b1)                                  # fill d1 (no TP: tp=120)
+    src.current = _view(TS + 1_800_000, "d2")     # new selected while busy
+    r.on_bar(b2)                                  # d2 must be skipped, watermark advances
+    assert r.broker.execute_market_close(ROOT)    # manual actual exit
+    r.on_bar(b3)                                  # process exit; stale d2 must not execute
+    refs = [e for e in r.ledger.events() if e.get("type") == "submitted"]
+    assert len(refs) == 1
+    assert refs[0]["decision_ref"] == "d1"
+    assert r.ledger.open_state() is None
+
+
+def test_reconciler_orphan_missing_open_flat(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, monkeypatch)
+    led = ExecutionLedger(ROOT, root=tmp_path)
+
+    class B:
+        def __init__(self, pos): self.pos = pos
+        def get_position(self, symbol): return self.pos
+
+    pos = Position(ROOT, "LONG", 1.0, 100.0, 90.0, 110.0)
+    assert reconcile(ROOT, led, B(pos)).status == "orphan_position"
+    assert reconcile(ROOT, led, B(None)).status == "flat"
+    led.append({"type": "submitted", "execution_ref": "ex1", "symbol": ROOT, "ts": 1})
+    assert reconcile(ROOT, led, B(None)).status == "pending"
+    led.append({"type": "filled", "execution_ref": "ex1", "ts": 2, "price": 100.0, "qty": 1.0})
+    assert reconcile(ROOT, led, B(None)).status == "missing_position"
+    assert reconcile(ROOT, led, B(pos)).status == "open"

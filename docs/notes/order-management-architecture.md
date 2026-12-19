@@ -126,3 +126,35 @@ class ExecutionRunner:
 ## 5. 一句话
 
 **`Step4` 是 workflow 名，不用于 order management 文件名。执行层做成 `DecisionSource → OrderIntent → ExecutionRunner + Broker/ExitPolicy/Ledger/Reconciler → execution_outcome_audit` 的 ports & adapters；现有 BinanceMarginClient/Executor/ExecutionLoop/Guardian/LiveRunner 作为实现复用，不重写、不把旧默认 exit 语义带进来。**
+
+## 6. 实现进度（v1 core，2026-12-19）
+
+已落盘（新核心，paper-first；**未新增 `step4_*` 执行文件**）：
+
+| 文件 | 作用 |
+|---|---|
+| `src/execution/intents.py` | canonical `OrderIntent` + validation（LONG/SHORT、SL/TP 方向、market、risk_pct） |
+| `src/execution/decision_sources.py` | `DecisionSource` protocol、`PortfolioDecisionSource`、`StrategyDecisionSource`、`decision_source_for()`（auto） |
+| `src/execution/brokers.py` | `Position` / `BrokerEvent` / `Broker` protocol |
+| `src/execution/exit_policies.py` | `ExitDecision` / `ExitPolicy` protocol / `FixedSlTpPolicy`（fixed SL/TP、SL-first、gap、slip buffer；无 BE/trail/partial） |
+| `src/execution/paper_broker.py` | 确定性 paper broker：next micro open market fill、same-bar SL/TP、gap、fee、events |
+| `src/execution/ledger.py` | `ExecutionLedger`（submitted/filled/closed，`execution_ref` = owner；JSONL） |
+| `src/execution/reconciler.py` | `reconcile()`：flat / pending / open / orphan_position / missing_position |
+| `src/execution/execution_runner.py` | generic one-symbol runner：one position/one order、busy 期间忽略新 decision 且不追旧单、sizing（复用 `target_qty`/`ExecutorConfig`）、submit→fill→protect→exit→ledger、startup reconcile |
+| `src/pipeline/execution_outcome_audit.py` + `src/stages/execution_outcome_audit.py` | actual outcome audit：`basis=executed_order`、`counterfactual=false`、`execution_ref`、actual entry/exit/fee/R；artifact `execution_outcome_audit/v1` |
+| `tests/unit/test_execution_core.py` | 6 tests：source mapping（single/portfolio）、paper next-open/TP/SL/gap、runner one-order/TP/actual audit、busy/不追旧单、reconcile 4 状态 |
+| `src/store/{paths,artifacts,keys}.py` | `execution_outcome_audit` 新 artifact 目录/key；不碰 `portfolio_outcome_audit` |
+
+**行为已保证**：
+- `portfolio_outcome_audit`（selected counterfactual）不变；actual audit 独立 `execution_outcome_audit`；basis/key 分离。
+- Paper fill = next micro open；actual audit 用 paper/broker 记录的 **actual fill/exit/fee**，不用 `entry_ref` 当实际成交；`risk_unit` = |actual entry − stop_loss| + sl_slip。
+- runner 初始化自动 `reconcile()`；ledger open + broker flat → blocked（不重复进）；orphan position → blocked；open 正常管理；closed 后恢复。
+- `FixedSlTpPolicy` 不启用旧默认 BE/trail/partial；旧 `exit_policy.py` 保持 legacy 不动。
+
+**尚未做（Phase 2+）**：
+- `BinanceMarginBroker`（thin wrapper 现有 `BinanceMarginClient`）+ live fill/exit events + `ExecutionRunner` 线程/轮询 live wrapper；
+- actual audit 接入 dashboard（Actual vs Research selector、`/live` 真页面）；
+- legacy dashboard/JS/API 退役；
+- 真实多 release priority；forward validation。
+
+**验证**：`444 tests passed`；`config_validate` 0/0；`python3 -m src.stages.execution_outcome_audit XAUTUSDT` smoke（当前无 ledger → closed=0）；旧 dashboard/JS tests 仍 pass。
