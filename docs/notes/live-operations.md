@@ -1,10 +1,12 @@
-# Live operations — terminal start/stop, caffeinate, overnight checks
+# Live operations — dashboard start/stop, caffeinate, overnight checks
 
-## Start (foreground, manageable in your terminal)
+## Start the dashboard (foreground, manageable in your terminal)
+
+`run_dashboard.sh` only starts the **dashboard server**; it does NOT Arm/Start any live loop and does NOT place orders. Live starts only after you click Arm + per-symbol Start in `/live`.
 
 ```bash
 cd /Users/yangjiang/workspace/binary-star
-./scripts/run_live.sh
+./scripts/run_dashboard.sh
 ```
 
 - **No `ENABLE_REAL_LIVE` env**. The server boots `LIVE READY · UNARMED`.
@@ -27,7 +29,7 @@ cd /Users/yangjiang/workspace/binary-star
 | `-w PID` | wait for that process to exit, then `caffeinate` exits too |
 
 - It **does not start or keep the server alive**; it only prevents sleep while the target PID exists.
-- If you start the server in the foreground with `./scripts/run_live.sh`, the script already runs:
+- If you start the server in the foreground with `./scripts/run_dashboard.sh`, the script already runs:
   `caffeinate -s -i -w $$ &` and then `exec` the server (same PID); when the server exits / Ctrl-C, caffeinate ends.
 - `caffeinate` only works while **this Terminal process / Mac is running** and the Terminal stays open; closing the terminal or quitting the app can end the assertion. Keep the Terminal open.
 - If you started the server some other way (no wrapper), find its PID and run a separate terminal command:
@@ -55,7 +57,7 @@ The `/live` page auto-refreshes every 15s and shows `updated HH:MM:SS`, blocked 
 
 - Per symbol: **Stop Live** (stops that loop only; does not close positions; OCO remains).
 - Global: **Disarm live trading** (stops all loops; does not close positions).
-- Or **Ctrl-C** in the Terminal running `./scripts/run_live.sh` (graceful server exit; logs `live/stop`; loops stop; positions/OCO remain on Binance).
+- Or **Ctrl-C** in the Terminal running `./scripts/run_dashboard.sh` (graceful server exit; logs `live/stop`; loops stop; positions/OCO remain on Binance).
 - **Do not Restart/Stop/Disarm while a pending order or open position is in flight** if avoidable; in-flight tick / timeout edge cases remain (review 2026-12-19). Overnight: leave both loops running.
 - After Stop, the loop object may remain in `/api/live` as STOPPED with `position`/`owner` preserved; a red warning says the position is still open and not managed by that loop.
 
@@ -74,7 +76,7 @@ mv data/logs/app.jsonl data/logs/archive/app-$(date -u +%Y%m%dT%H%MZ)-prelive.js
 
 ## Overnight checklist
 
-1. `./scripts/run_live.sh` (keep Terminal open; caffeinate auto-started).
+1. `./scripts/run_dashboard.sh` (keep Terminal open; caffeinate auto-started).
 2. `/live` → **Arm live trading** → confirm.
 3. BTCUSDT **Start Live** → confirm; XAUTUSDT **Start Live** → confirm.
 4. Verify both sections are **RUNNING**, `cycles`/last cycle advance, no blocked/red alert, no `last_error`.
@@ -84,7 +86,7 @@ mv data/logs/app.jsonl data/logs/archive/app-$(date -u +%Y%m%dT%H%MZ)-prelive.js
 
 ## Relevant files
 
-- `scripts/run_live.sh` — foreground launcher + macOS caffeinate.
+- `scripts/run_dashboard.sh` — foreground launcher + macOS caffeinate.
 - `src/dashboard/server.py` — dashboard server (`--no-reload` required).
 - `src/execution/live_loop.py` — per-symbol loop, Arm/Disarm, Start/Stop.
 - `docs/notes/live-a-design.md`, `multi-symbol-live.md`, `performance-metrics.md` — design/limits.
