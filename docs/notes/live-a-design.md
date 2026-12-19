@@ -55,8 +55,8 @@ ENABLE_REAL_LIVE=1 python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 
 - 不设 `ENABLE_REAL_LIVE`：UI 显示 LIVE DISABLED；`POST /api/step4/live/start` 返回 400；无 Binance client 创建。
 - `cap_usdt`（可选）：`/api/step4/live/start?symbol=...&cap_usdt=100&risk_pct=0.5`；UI `Cap USDT (optional)`；留空 = no cap / realtime equity。
 - fake client 仅单测（`tests/unit/test_live_broker.py`），不是 gate；真实 canary 直接走真实账户小仓。
-- **Realtime equity** 字段只读；旁边 **↻ 小图标** 调 `GET /api/step4/live/equity?symbol=...`（只读 Binance cross account；无订单）；Start 也会刷新。live disabled 时返回 `live_disabled`，字段保持 `—`。
-- **Sizing preview** 现在是自动显示的只读预览（原 Preflight 按钮已移除；旧缓存模板中按钮会被隐藏）；由 latest selected ENTER + equity/cap + risk 计算；不改仓、不下单、不是 gate。LIVE DISABLED 时用 placeholder $1000 并明确告警，**不是账户 equity**。
+- **Realtime equity** 字段只读，**无 fetch 图标**；点 **Start Live** 时由 live tick 首次读取 Binance cross equity 并填入（`LiveLoop.start` 同步初始 tick，返回时已有 equity）。cap 设置时仍会读取 equity 仅用于显示，risk base = cap；cap 留空时 risk base = equity。运行中按周期刷新。
+- **Sizing preview** 现在是自动显示的只读预览（原 Preflight 按钮已移除）；cap 设置时无需 equity 即可显示；cap 留空且尚未 Start/无 equity 时提示 Start 后显示；不发起新的 equity 请求、不改仓、不下单、不是 gate。
 
 ## 4. 已知限制 / 尚未验证（必须知道）
 
@@ -90,3 +90,12 @@ ENABLE_REAL_LIVE=1 python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 
 - [ ] actual audit 计入 margin interest / BNB fee 换算（如可得）；真实 fill/exit 原因精确化。
 - [ ] forward validation ≥30–50 actual closed 的对比报告；之后评估 risk 0.5%→1%。
 - [ ] pending cancel race/orphan fill 的 reconcile 增强；可用真实 canary 日志驱动。
+
+
+### 2026-12-19 追加（equity fetch / cap validation）
+
+- 移除 Realtime equity 的 `↻` fetch 图标与页面自动 fetch；**Start 时首次 fetch 填入**；cap 设置仍 fetch 仅显示，risk/qty 用 cap。
+- **Start 时**：no cap 且 equity 无效/0 → **拒绝 Start**（fail fast；避免以 risk base 0 启动）；cap 已设 → 允许 Start（risk base=cap），equity 仅显示，可能为 `—`。
+- **Start 后**：equity 暂时失败**不自动 Stop**；cap 空 → 新开仓被 block（risk/equity_error + size_zero），已有 OCO/仓不变；cap 设 → 不依赖 equity，继续；每 tick 重试。运行中 `last_equity` 失败会归 0（显示 `—`），不沿用旧值。
+- **Cap validation**：optional；blank = no cap；有值必须 finite 且 >0（0/负数/NaN 拒绝；`min=0.01 step=0.01` UI；server `validate_cap_usdt` 在 start/preflight 校验；Start 按钮随 cap/risk 校验禁用）。
+- **Live fields**：risk/cap/equity 三列等宽（`repeat(3,minmax(0,1fr))`），不再让 equity 独占剩余宽；响应式 2/1 列。

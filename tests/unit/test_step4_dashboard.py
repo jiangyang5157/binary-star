@@ -135,3 +135,13 @@ def test_live_preflight_risk_override_validation(tmp_path, monkeypatch):
         assert r.status_code == 400, (bad, r.status_code, r.text)
     ok = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": "1.0", "balance_usdt": 1000})
     assert ok.status_code == 200 and ok.json()["risk_pct_effective"] == 1.0
+
+
+def test_live_preflight_cap_validation(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    c = TestClient(app)
+    for bad in ("0", "-1", "abc"):
+        r = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": bad, "risk_pct": "0.5", "balance_usdt": 1000})
+        assert r.status_code == 422 or r.status_code == 400, (bad, r.status_code)
+    ok = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": "100", "risk_pct": "0.5", "balance_usdt": 1000})
+    assert ok.status_code == 200 and ok.json()["risk_base_usdt"] == 100.0

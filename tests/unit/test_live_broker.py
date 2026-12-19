@@ -276,3 +276,12 @@ def test_live_loop_hides_previous_paper_closed_lifecycle(tmp_path, monkeypatch):
     st = loop.status()
     assert st["ledger_closed"] == 0 and st["ledger_total_closed"] == 1
     assert st["lifecycle"] is None
+
+
+def test_cap_validation():
+    from src.execution.live_loop import validate_cap_usdt
+    assert validate_cap_usdt(None) is None and validate_cap_usdt("") is None
+    assert validate_cap_usdt("100") == 100.0 and validate_cap_usdt(50.5) == 50.5
+    for bad in ("0", "-1", "abc"):
+        with pytest.raises(ValueError):
+            validate_cap_usdt(bad)

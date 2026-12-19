@@ -220,6 +220,13 @@
       if (!isFinite(r) || r <= 0 || r > 100 || Math.abs(r * 10 - Math.round(r * 10)) > 1e-9) return "Use one decimal place, >0 and <=100 (e.g. 0.1, 0.5, 1.0).";
       return "";
     }
+    function capErrorFor(sym) {
+      var raw = (getState(sym).cap || "").trim();
+      if (raw === "") return ""; // blank = no cap
+      var v = Number(raw);
+      if (!isFinite(v) || v <= 0) return "Cap must be > 0 (blank = no cap).";
+      return "";
+    }
     function riskDisabled(sym, session) { return !!(session && (session.running || session.stopping)); }
     function badgeText(t, cls) { return badge(t, cls); }
     function lifecycleHtml(lc, session) {
@@ -276,8 +283,8 @@
       var s = session || {}; var running = !!s.running; var stopping = !!s.stopping; var st = getState(sym);
       if (running || stopping) { st.risk = s.risk_pct_override != null ? String(s.risk_pct_override) : st.risk; st.cap = s.cap_usdt != null ? String(s.cap_usdt) : ""; }
       var disabled = (running || stopping) ? " disabled" : "";
-      var riskErr = riskErrorFor(sym);
-      var startDisabled = (!liveEnabled || running || stopping || !!riskErr) ? " disabled" : "";
+      var riskErr = riskErrorFor(sym); var capErr = capErrorFor(sym);
+      var startDisabled = (!liveEnabled || running || stopping || !!riskErr || !!capErr) ? " disabled" : "";
       var stopDisabled = (!(running || stopping)) ? " disabled" : "";
       var badgeState = stopping ? badgeText("STOPPING", "warn") : running ? badgeText("RUNNING", "bull") : badgeText("STOPPED", "neutral");
       var pos = s.position; var posHtml = pos ? badge(pos.side, pos.side === "LONG" ? "bull" : "bear") + ' <span class="mono">' + fmt(pos.qty, 4) + ' @ ' + fmt(pos.entry, 2) + '</span>' : '<span class="muted">flat</span>';
@@ -298,36 +305,26 @@
         decisionStrip(s) + lifecycleHtml(s.lifecycle, s) +
         '<div class="live-fields">' +
           '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk % (override)</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="blank = decision default" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = decision risk (0.5%)."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
-          '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0" step="1" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = realtime equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '></div>' +
-          '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">Realtime equity (USDT) · read-only</label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eq) + '" readonly placeholder="— (read-only; ↻ fetches)" title="Read-only: realtime Binance cross-margin equity; not manually editable."><button type="button" class="btn sm" data-live-action="refresh" data-symbol="' + esc(sym) + '" title="Fetch realtime equity from Binance (read-only; no order)" aria-label="Fetch realtime equity">↻</button></div></div>' +
+          '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = realtime equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div></div>' +
+          '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">Realtime equity (USDT) · read-only</label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eq) + '" readonly placeholder="— (fetched when you Start)" title="Read-only: fetched from Binance when you Start; not manually editable."></div></div>' +
         '</div>' +
-        '<div class="live-preview" data-live-preview="' + esc(sym) + '"></div>' +
+        '<div class="live-preview" data-live-preview="' + esc(sym) + '"><div class="live-preview-empty">Start Live to fetch realtime equity & preview size.</div></div>' +
       '</section>';
       return html;
     }
-    async function fetchEquity(sym) {
-      var el = document.querySelector('[data-live-equity="' + sym + '"]'); if (!el) return null;
-      if (!liveEnabled) { el.value = "—"; return null; }
-      try {
-        var d = await api("/api/step4/live/equity?symbol=" + encodeURIComponent(sym));
-        if (d && d.ok && d.equity_usdt > 0) { el.value = Number(d.equity_usdt).toFixed(2); return Number(d.equity_usdt); }
-        el.value = "—"; return null;
-      } catch (e) {
-        try {
-          var p = await api("/api/step4/live/preflight?symbol=" + encodeURIComponent(sym));
-          if (p && p.risk_base_source === "equity" && p.equity_source !== "preview_default_1000" && p.risk_base_usdt > 0) {
-            el.value = Number(p.risk_base_usdt).toFixed(2); return Number(p.risk_base_usdt);
-          }
-        } catch (e2) { /* keep */ }
-        return null;
-      }
-    }
     async function preview(sym) {
       var box = document.querySelector('[data-live-preview="' + sym + '"]'); if (!box) return;
-      var err = riskErrorFor(sym);
+      var err = riskErrorFor(sym); var capErr = capErrorFor(sym);
       var errEl = document.querySelector('[data-live-risk-error="' + sym + '"]'); if (errEl) errEl.textContent = err;
-      if (err) { box.innerHTML = '<div class="live-preview-empty">Size preview: fix Risk % first.</div>'; return; }
+      var capEl = document.querySelector('[data-live-cap-error="' + sym + '"]'); if (capEl) capEl.textContent = capErr;
+      if (err || capErr) { box.innerHTML = '<div class="live-preview-empty">Size preview: fix Risk % / Cap first.</div>'; return; }
+      if (!liveEnabled) { box.innerHTML = '<div class="live-preview-empty">LIVE disabled — enable ENABLE_REAL_LIVE to preview size.</div>'; return; }
       var st = getState(sym); var risk = st.risk === "" ? null : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
+      var eqEl = document.querySelector('[data-live-equity="' + sym + '"]');
+      if (cap == null && (!eqEl || eqEl.value === "—" || eqEl.value === "")) {
+        box.innerHTML = '<div class="live-preview-empty">Start Live to fetch realtime equity & preview size.</div>';
+        return;
+      }
       try {
         var d = await api("/api/step4/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""));
         if (d && d.equity_source === "binance" && d.risk_base_usdt != null) { var eqEl = document.querySelector('[data-live-equity="' + sym + '"]'); if (eqEl) eqEl.value = Number(d.risk_base_usdt).toFixed(2); }
@@ -346,12 +343,10 @@
         var a = await api("/api/step4/audits?basis=actual&limit=8");
         document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + badge(r.actual ? "ACTUAL (live)" : (r.basis || "—"), r.actual ? "bull" : "neutral") + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>';
       } catch (e) { /* keep */ }
-      await Promise.all(symbolList.map(fetchEquity));
-      if (accountData.equity_usdt == null) { var vals = symbolList.map(function (sym) { var el = document.querySelector('[data-live-equity="' + sym + '"]'); return el && el.value !== "—" ? Number(el.value) : null; }).filter(function (x) { return x != null && isFinite(x); }); if (vals.length) { accountData.equity_usdt = Math.max.apply(null, vals); renderAccount(); } }
       await Promise.all(symbolList.map(preview));
     }
     async function startSymbol(sym) {
-      var err = riskErrorFor(sym); if (err) { alert("Fix Risk % first: " + err); return; }
+      var err = riskErrorFor(sym); var capErr = capErrorFor(sym); if (err || capErr) { alert("Fix Risk % / Cap first: " + (err || capErr)); return; }
       var st = getState(sym); var risk = st.risk === "" ? null : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
       if (!window.confirm("START REAL-MONEY LIVE for " + sym + "?\nBinance Spot Margin Cross; cap " + (cap == null ? "none (risk base = realtime equity)" : "$" + cap) + "; risk " + (risk == null ? "0.5" : risk) + "% of risk base; no daily-loss halt.\nReal orders will be sent by the live loop after you confirm.")) return;
       try { await api("/api/step4/live/start?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); }
@@ -366,7 +361,6 @@
       var sym = b.getAttribute("data-symbol"); var act = b.getAttribute("data-live-action");
       if (act === "start") startSymbol(sym);
       else if (act === "stop") stopSymbol(sym);
-      else if (act === "refresh") { fetchEquity(sym).then(function () { preview(sym); }); }
     });
     sectionsEl.addEventListener("input", function (ev) {
       var t = ev.target; var kind = t.getAttribute ? t.getAttribute("data-live-input") : null; if (!kind) return;

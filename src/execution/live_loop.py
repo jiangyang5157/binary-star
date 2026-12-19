@@ -52,6 +52,19 @@ def validate_risk_pct(value) -> Optional[float]:
     return round(v, 1)
 
 
+def validate_cap_usdt(value) -> Optional[float]:
+    """Optional cap: blank = no cap; if set must be finite and > 0."""
+    if value is None or value == "":
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("cap_usdt must be a positive number or blank")
+    if not math.isfinite(v) or v <= 0:
+        raise ValueError("cap_usdt must be > 0 (or blank for no cap)")
+    return round(v, 8)
+
+
 def _acquire_process_lock(cfg: dict) -> None:
     """One server process may own live loops; a second process must not start another."""
     global _PROCESS_LOCK_FD, _PROCESS_LOCK_PATH
@@ -129,7 +142,7 @@ class LiveLoop:
         self.cfg = cfg or load_system_config()
         self.run_id = run_id or new_id("live")
         self.tick_seconds = max(1.0, float(tick_seconds))
-        self.cap_usdt = None if cap_usdt is None else float(cap_usdt)
+        self.cap_usdt = validate_cap_usdt(cap_usdt)
         risk_pct_override = validate_risk_pct(risk_pct_override)
         self.broker = broker or BinanceMarginBroker(self._make_client(), self.symbol,
                                                      bar_ms=interval_ms(str(_profile.active_profile(self.cfg)["micro"])))
@@ -330,9 +343,10 @@ class LiveLoop:
                 log_event("risk", "account_equity", symbol=self.symbol, run_id=self.run_id,
                           equity=round(eq, 4), source="binance_cross")
             else:
+                self.last_equity = 0.0
                 self.runner.balance_usdt = 0.0
                 log_event("risk", "equity_error", level="warn", symbol=self.symbol, run_id=self.run_id,
-                          error="realtime equity unavailable/zero; new entries blocked")
+                          error="realtime equity unavailable/zero; new entries blocked" + ("" if self.cap_usdt is None else " (cap set: risk base = cap)"))
             bar = {"open_time": now, "open": 0.0, "high": 0.0, "low": 0.0, "close": 0.0}
             self.runner.on_bar(bar)  # poll fills/exits + manage existing owner
             ts = latest_closed_grid_ts(now, self.cfg)
@@ -391,6 +405,8 @@ class LiveLoop:
         log_event(_STAGE, "session_start", symbol=self.symbol, run_id=self.run_id,
                   mode="live", cap_usdt=self.cap_usdt, risk_pct_override=self.runner.risk_pct_override,
                   min_decision_ts=self.min_decision_ts, broker=type(self.broker).__name__)
+        # Initial synchronous tick: fetch equity + snapshot before Start returns (no decision due min_ts).
+        self.tick()
         self._thread = threading.Thread(target=self._run, name=f"live-{self.symbol}", daemon=True)
         self._thread.start()
         return self.status()
@@ -445,6 +461,10 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
                         cycle_fn=cycle_fn, decision_source=decision_source, tick_seconds=tick_seconds)
         _LIVE[symbol] = loop
         loop.start()
+        if loop.cap_usdt is None and float(loop.status().get("equity_usdt") or 0.0) <= 0:
+            loop.stop()
+            _LIVE.pop(symbol, None)
+            raise RuntimeError("realtime equity unavailable/invalid and no cap set — Start refused; retry or set Cap")
         return loop
 
 
