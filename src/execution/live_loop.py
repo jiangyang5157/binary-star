@@ -240,9 +240,9 @@ class LiveLoop:
             state = "hold"
         elif cancelled and not (pending_ref or open_ref):
             state = "cancelled"
-        elif open_ref == ref:
+        elif open_ref is not None and open_ref == ref:
             state = "open"
-        elif pending_ref == ref:
+        elif pending_ref is not None and pending_ref == ref:
             state = "pending"
         elif closed:
             state = "closed"
