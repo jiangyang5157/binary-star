@@ -104,3 +104,5 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - [`research/step4/reports/step4-portfolio-phase1.md`](research/step4/reports/step4-portfolio-phase1.md) — **multi-strategy portfolio phase1：symbol `strategies` + 显式 priority + one-symbol-one-order arbitration simulator；426 tests；live/stage/dashboard 接入待 phase2**
 
 - [`research/step4/reports/step4-portfolio-phase2.md`](research/step4/reports/step4-portfolio-phase2.md) — **multi-strategy portfolio phase2：Step4 无状态 `portfolio_decision`（candidates + selected + suppressed_by_priority；无 busy/owner）；429 tests**
+
+- [`research/step4/reports/step4-portfolio-outcome-audit.md`](research/step4/reports/step4-portfolio-outcome-audit.md) — **Step4 post-trade outcome audit：`portfolio_outcome_audit` stage（selected decision → future raw → tp/sl resolved；counterfactual 标记；435 tests）**

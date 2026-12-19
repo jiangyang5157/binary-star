@@ -230,3 +230,11 @@
 - stage multi binding：`build_decision`/`run` 走 portfolio_decision；`mode=portfolio`；phase1 的 multi raise 已移除；非 none exit_overlay 明确报错；`portfolio.py` stateful simulator 保留仅作研究/回测，不是 stage 依赖。
 - tests: `tests/unit/test_portfolio_output.py` 3 tests + phase1 4 tests；**429 tests passed**；config 0/0；单策略行为不变。
 - 未改 order management / live loop / dashboard（下一阶段消费 selected；busy/owner 属执行层）。
+
+
+## Step4 post-trade outcome audit（2026-12-19；0 LLM）
+
+- 新独立 stage `src/stages/portfolio_outcome_audit.py` + `src/pipeline/strategy_decision/outcome_audit.py`；输入 `portfolio_decision.selected`（兼容 single `strategy_decision` enter）+ 未来 raw；Step4 fixed SL/TP / market next-open / SL-first / gap-through / fee-slip 口径。
+- 新 artifact `portfolio_outcome_audit`（`portfolio_outcome_audit/v1`）；key=`portfolio_outcome_audit_key(source_key, symbol, audit_params_hash, basis='selected_decision')`；只写 resolved tp/sl；hold/pending/open 不写；幂等。
+- `basis=selected_decision`、`counterfactual=true`、`execution_ref=null`；**不读 order management busy/owner/实际成交**；actual execution audit 随后续 execution_ref。
+- 旧 `src/stages/audit.py` 不动；order management/live/dashboard/evolution 不改；6 tests; full **435 passed**; config 0/0。

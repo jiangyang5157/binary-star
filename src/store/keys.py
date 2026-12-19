@@ -38,6 +38,7 @@ RULE_READ_VERSION = "1"
 OBSERVATION_READ_VERSION = "3"
 STRATEGY_DECISION_VERSION = "1"
 PORTFOLIO_DECISION_VERSION = "1"
+PORTFOLIO_OUTCOME_AUDIT_VERSION = "1"
 DECISION_VERSION = "1"
 AUDIT_VERSION = "3"
 EVOLVE_VERSION = "1"
@@ -189,6 +190,14 @@ def portfolio_decision_key(observation_key_str: str, binding_hash: str,
     """
     return H("portfolio_decision", observation_key_str, binding_hash, observation_read_key or "",
              decision_version)
+
+
+def portfolio_outcome_audit_key(source_key: str, symbol: str, audit_params_hash_str: str,
+                                basis: str = "selected_decision",
+                                audit_version: str = PORTFOLIO_OUTCOME_AUDIT_VERSION) -> str:
+    """Step4 post-trade outcome audit key（source = portfolio_decision or strategy_decision key）。"""
+    return H("portfolio_outcome_audit", source_key, str(symbol).upper(), audit_params_hash_str,
+             basis, audit_version)
 
 
 def decision_key(read_key_str: str, strategies: Dict[str, str],
