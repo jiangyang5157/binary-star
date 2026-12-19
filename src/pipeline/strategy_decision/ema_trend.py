@@ -22,12 +22,16 @@ def evaluate_ema_trend(observation: dict, cfg: dict, risk_cfg: dict, cost: dict,
     p = cfg.get("ema_adx_band") or cfg.get("ema_trend") or {}
     micro = (observation.get("timeframes") or {}).get("micro") or {}
     macro = (observation.get("timeframes") or {}).get("macro") or {}
-    tr = micro.get("trend") or {}
+    signal_tf = str(p.get("signal_timeframe") or "micro")
+    if signal_tf not in ("micro", "macro"):
+        return _hold("ema_trend", f"bad signal_timeframe {signal_tf}", ["bad_signal_timeframe"], [], _checks_empty())
+    sig = micro if signal_tf == "micro" else macro
+    tr = sig.get("trend") or {}
     mtr = macro.get("trend") or {}
     fast = str(int(p.get("fast", 8))); slow = str(int(p.get("slow", 21))); trend_n = str(int(p.get("trend", 55)))
     cross_key = f"{fast}x{slow}"
-    price = _num((micro.get("price") or {}).get("close"))
-    atr = _num((micro.get("volatility") or {}).get("atr", {}).get("value"))
+    price = _num((sig.get("price") or {}).get("close"))
+    atr = _num((sig.get("volatility") or {}).get("atr", {}).get("value"))
     ema = tr.get("ema") or {}
     fast_v = _num((ema.get(fast) or {}).get("value"))
     slow_v = _num((ema.get(slow) or {}).get("value"))
@@ -35,11 +39,11 @@ def evaluate_ema_trend(observation: dict, cfg: dict, risk_cfg: dict, cost: dict,
     cross = (tr.get("crosses") or {}).get(cross_key) or {}
     max_age = int(p.get("cross_max_age", 4))
     macro_align = str(mtr.get("alignment") or "")
-    evidence = [_ev("timeframes.micro.price.close", f"price={price}"),
-                _ev("timeframes.micro.volatility.atr.value", f"ATR={atr}"),
-                _ev(f"timeframes.micro.trend.ema.{fast}.value", f"EMA{fast}={fast_v}"),
-                _ev(f"timeframes.micro.trend.ema.{slow}.value", f"EMA{slow}={slow_v}"),
-                _ev(f"timeframes.micro.trend.crosses.{cross_key}", f"cross={cross}")]
+    evidence = [_ev(f"timeframes.{signal_tf}.price.close", f"price={price}"),
+                _ev(f"timeframes.{signal_tf}.volatility.atr.value", f"ATR={atr}"),
+                _ev(f"timeframes.{signal_tf}.trend.ema.{fast}.value", f"EMA{fast}={fast_v}"),
+                _ev(f"timeframes.{signal_tf}.trend.ema.{slow}.value", f"EMA{slow}={slow_v}"),
+                _ev(f"timeframes.{signal_tf}.trend.crosses.{cross_key}", f"cross={cross}")]
     if price is None or atr is None or atr <= 0 or fast_v is None or slow_v is None or trend_v is None:
         return _hold("ema_trend", "missing EMA/price/ATR", ["missing_ema_inputs"], evidence, _checks_empty())
     state = str(cross.get("state") or "")
@@ -59,6 +63,16 @@ def evaluate_ema_trend(observation: dict, cfg: dict, risk_cfg: dict, cost: dict,
     if bool(p.get("require_trend_ema", True)):
         if (direction == "long" and price <= trend_v) or (direction == "short" and price >= trend_v):
             return _hold("ema_trend", f"price {price} wrong side of EMA{trend_n} {trend_v}", ["trend_ema_filter"], evidence, _checks_empty())
+    # optional research risk filters (default off; XAUT only unless configured)
+    _ex_vol = [str(x) for x in (p.get("exclude_vol_states") or [])]
+    if _ex_vol:
+        _vs = str(((micro.get("volatility") or {}).get("state") or ""))
+        if _vs in _ex_vol:
+            return _hold("ema_trend", f"vol_state {_vs} excluded", ["vol_filter"], evidence, _checks_empty())
+    if bool(p.get("exclude_squeeze", False)):
+        _sq = str((((micro.get("volatility") or {}).get("squeeze") or {}).get("state") or ""))
+        if _sq == "squeeze":
+            return _hold("ema_trend", "squeeze state excluded", ["squeeze_filter"], evidence, _checks_empty())
     # optional ADX filter (default 0 = off; simple EMA-only variant)
     min_adx = float(p.get("min_adx", 0) or 0)
     adx_v = _num((tr.get("adx") or {}).get("value"))

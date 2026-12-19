@@ -1,0 +1,2545 @@
+{
+ "xaut_ma1_short_base": {
+  "description": "control: macro age1 short ATR2.0 TP2R",
+  "strategy_hash": "488d0fc4ae43",
+  "overrides": {
+   "schema": 1,
+   "strategy": "ema_trend",
+   "read_mode": "none",
+   "read": {
+    "min_confidence": 0.55,
+    "require_alignment_not_conflicting": true
+   },
+   "risk": {
+    "risk_pct": 0.5,
+    "min_sl_atr": 0.5,
+    "min_rr": 1.2,
+    "min_rr_net": 1.2
+   },
+   "branches": {
+    "trend": {
+     "enabled": true,
+     "min_macro_adx": 15,
+     "min_entry_distance_atr": 0.25,
+     "max_entry_distance_atr": 1.0,
+     "structural_buffer_atr": 1.0,
+     "trigger_max_age": 4,
+     "pattern_max_age": 2
+    },
+    "range": {
+     "enabled": true,
+     "max_entry_distance_atr": 1.5,
+     "structural_buffer_atr": 0.75,
+     "edge_zone_atr": 0.5,
+     "min_va_atr": 2.0,
+     "pattern_max_age": 2
+    }
+   },
+   "ema_trend": {
+    "fast": 8,
+    "slow": 21,
+    "trend": 55,
+    "signal_timeframe": "macro",
+    "cross_max_age": 1,
+    "require_macro_alignment": false,
+    "require_trend_ema": true,
+    "min_adx": 0,
+    "atr_stop": 2.0,
+    "target_r": 2.0,
+    "order_type": "market",
+    "allow_side": "short"
+   }
+  },
+  "symbols": {
+   "XAUTUSDT": {
+    "full": {
+     "n": 70,
+     "win_rate": 0.5,
+     "avg_r": 0.04240012776920179,
+     "net_r": 2.9680089438441253,
+     "gross_r": 30.521637876409184,
+     "fee": 27.553628932565058,
+     "fee_r_per_trade": 0.3936232704652151,
+     "avg_win_r": 1.5367005644521508,
+     "avg_loss_r": -1.4519003089137472,
+     "payoff_ratio": 1.058406389900039,
+     "profit_factor": 1.058406389900039,
+     "worst_trade_r": -4.48449246795384,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 4,
+     "big_win_2r": 3,
+     "max_dd_r": -14.095304323820484,
+     "tp_n": 35,
+     "sl_n": 35,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 176,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 105,
+     "orders_active": 71,
+     "filled": 71,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4034090909090909,
+     "busy_rate": 0.5965909090909091,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "risk_gate": 48,
+      "rr_net_failed": 48,
+      "trend_ema_filter": 46
+     },
+     "branch_enter": {
+      "ema_trend": 176
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 105
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 70,
+       "win_rate": 0.5,
+       "net_r": 2.9680089438441253,
+       "gross_r": 30.521637876409184,
+       "fee": 27.553628932565058,
+       "avg_r": 0.04240012776920179,
+       "payoff_ratio": 1.058406389900039,
+       "profit_factor": 1.058406389900039,
+       "enter_signals": 176,
+       "busy": 105,
+       "timeout": 0,
+       "filled": 71,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4034090909090909
+      }
+     }
+    },
+    "dev": {
+     "n": 52,
+     "win_rate": 0.5192307692307693,
+     "avg_r": 0.055552706447031246,
+     "net_r": 2.8887407352456247,
+     "gross_r": 24.929594325851014,
+     "fee": 22.040853590605387,
+     "fee_r_per_trade": 0.4238625690501036,
+     "avg_win_r": 1.497989570692879,
+     "avg_loss_r": -1.5022791069384842,
+     "payoff_ratio": 0.997144647605233,
+     "profit_factor": 1.0769162194136517,
+     "worst_trade_r": -4.48449246795384,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 2,
+     "max_dd_r": -14.095304323820484,
+     "tp_n": 27,
+     "sl_n": 25,
+     "trail_n": 0,
+     "decisions": 9092,
+     "enter_signals": 134,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 82,
+     "orders_active": 52,
+     "filled": 52,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.3880597014925373,
+     "busy_rate": 0.6119402985074627,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 8668,
+      "side_filter": 212,
+      "risk_gate": 48,
+      "rr_net_failed": 48,
+      "trend_ema_filter": 30
+     },
+     "branch_enter": {
+      "ema_trend": 134
+     },
+     "branch_counts": {
+      "ema_trend": 9092
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 82
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 52,
+       "win_rate": 0.5192307692307693,
+       "net_r": 2.8887407352456247,
+       "gross_r": 24.929594325851014,
+       "fee": 22.040853590605387,
+       "avg_r": 0.055552706447031246,
+       "payoff_ratio": 0.997144647605233,
+       "profit_factor": 1.0769162194136517,
+       "enter_signals": 134,
+       "busy": 82,
+       "timeout": 0,
+       "filled": 52,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.3880597014925373
+      }
+     }
+    },
+    "val": {
+     "n": 18,
+     "win_rate": 0.4444444444444444,
+     "avg_r": 0.004403789366583372,
+     "net_r": 0.0792682085985007,
+     "gross_r": 5.592043550558172,
+     "fee": 5.512775341959671,
+     "fee_r_per_trade": 0.30626529677553727,
+     "avg_win_r": 1.6673501683896934,
+     "avg_loss_r": -1.3259533138519046,
+     "payoff_ratio": 1.2574727563718124,
+     "profit_factor": 1.00597820509745,
+     "worst_trade_r": -1.7575844144225823,
+     "best_trade_r": 2.049272221436273,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 1,
+     "big_win_2r": 1,
+     "max_dd_r": -4.872106801024821,
+     "tp_n": 8,
+     "sl_n": 10,
+     "trail_n": 0,
+     "decisions": 3069,
+     "enter_signals": 42,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 23,
+     "orders_active": 19,
+     "filled": 19,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4523809523809524,
+     "busy_rate": 0.5476190476190477,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 2955,
+      "side_filter": 56,
+      "trend_ema_filter": 16
+     },
+     "branch_enter": {
+      "ema_trend": 42
+     },
+     "branch_counts": {
+      "ema_trend": 3069
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 23
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 18,
+       "win_rate": 0.4444444444444444,
+       "net_r": 0.0792682085985007,
+       "gross_r": 5.592043550558172,
+       "fee": 5.512775341959671,
+       "avg_r": 0.004403789366583372,
+       "payoff_ratio": 1.2574727563718124,
+       "profit_factor": 1.00597820509745,
+       "enter_signals": 42,
+       "busy": 23,
+       "timeout": 0,
+       "filled": 19,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4523809523809524
+      }
+     }
+    },
+    "old": {
+     "n": 0,
+     "decisions": 0,
+     "enter_signals": 0,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 0,
+     "orders_active": 0,
+     "filled": 0,
+     "fill_rate": null,
+     "timeout_rate": null,
+     "signal_fill_rate": null,
+     "busy_rate": null,
+     "avg_fill_wait_bars": null,
+     "hold_reasons": {},
+     "branch_enter": {},
+     "branch_counts": {},
+     "branch_timeout": {},
+     "branch_busy": {},
+     "branches": {}
+    },
+    "new": {
+     "n": 70,
+     "win_rate": 0.5,
+     "avg_r": 0.04240012776920179,
+     "net_r": 2.9680089438441253,
+     "gross_r": 30.521637876409184,
+     "fee": 27.553628932565058,
+     "fee_r_per_trade": 0.3936232704652151,
+     "avg_win_r": 1.5367005644521508,
+     "avg_loss_r": -1.4519003089137472,
+     "payoff_ratio": 1.058406389900039,
+     "profit_factor": 1.058406389900039,
+     "worst_trade_r": -4.48449246795384,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 4,
+     "big_win_2r": 3,
+     "max_dd_r": -14.095304323820484,
+     "tp_n": 35,
+     "sl_n": 35,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 176,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 105,
+     "orders_active": 71,
+     "filled": 71,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4034090909090909,
+     "busy_rate": 0.5965909090909091,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "risk_gate": 48,
+      "rr_net_failed": 48,
+      "trend_ema_filter": 46
+     },
+     "branch_enter": {
+      "ema_trend": 176
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 105
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 70,
+       "win_rate": 0.5,
+       "net_r": 2.9680089438441253,
+       "gross_r": 30.521637876409184,
+       "fee": 27.553628932565058,
+       "avg_r": 0.04240012776920179,
+       "payoff_ratio": 1.058406389900039,
+       "profit_factor": 1.058406389900039,
+       "enter_signals": 176,
+       "busy": 105,
+       "timeout": 0,
+       "filled": 71,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4034090909090909
+      }
+     }
+    }
+   }
+  }
+ },
+ "xaut_ma1_short_maxadx30": {
+  "description": "macro age1 short + max_adx 30",
+  "strategy_hash": "1e1579677e94",
+  "overrides": {
+   "schema": 1,
+   "strategy": "ema_trend",
+   "read_mode": "none",
+   "read": {
+    "min_confidence": 0.55,
+    "require_alignment_not_conflicting": true
+   },
+   "risk": {
+    "risk_pct": 0.5,
+    "min_sl_atr": 0.5,
+    "min_rr": 1.2,
+    "min_rr_net": 1.2
+   },
+   "branches": {
+    "trend": {
+     "enabled": true,
+     "min_macro_adx": 15,
+     "min_entry_distance_atr": 0.25,
+     "max_entry_distance_atr": 1.0,
+     "structural_buffer_atr": 1.0,
+     "trigger_max_age": 4,
+     "pattern_max_age": 2
+    },
+    "range": {
+     "enabled": true,
+     "max_entry_distance_atr": 1.5,
+     "structural_buffer_atr": 0.75,
+     "edge_zone_atr": 0.5,
+     "min_va_atr": 2.0,
+     "pattern_max_age": 2
+    }
+   },
+   "ema_trend": {
+    "fast": 8,
+    "slow": 21,
+    "trend": 55,
+    "signal_timeframe": "macro",
+    "cross_max_age": 1,
+    "require_macro_alignment": false,
+    "require_trend_ema": true,
+    "min_adx": 0,
+    "max_adx": 30,
+    "atr_stop": 2.0,
+    "target_r": 2.0,
+    "order_type": "market",
+    "allow_side": "short"
+   }
+  },
+  "symbols": {
+   "XAUTUSDT": {
+    "full": {
+     "n": 66,
+     "win_rate": 0.5151515151515151,
+     "avg_r": 0.14071240625137585,
+     "net_r": 9.287018812590807,
+     "gross_r": 32.60050777039889,
+     "fee": 23.313488957808087,
+     "fee_r_per_trade": 0.3532346811789104,
+     "avg_win_r": 1.563566471656534,
+     "avg_loss_r": -1.3710700382416048,
+     "payoff_ratio": 1.1403986871901932,
+     "profit_factor": 1.2116736051395804,
+     "worst_trade_r": -2.7148528547388464,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 3,
+     "max_dd_r": -11.562664580139238,
+     "tp_n": 34,
+     "sl_n": 32,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 164,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 97,
+     "orders_active": 67,
+     "filled": 67,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.40853658536585363,
+     "busy_rate": 0.5914634146341463,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "risk_gate": 48,
+      "rr_net_failed": 48,
+      "trend_ema_filter": 46,
+      "micro_adx_high": 12
+     },
+     "branch_enter": {
+      "ema_trend": 164
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 97
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 66,
+       "win_rate": 0.5151515151515151,
+       "net_r": 9.287018812590807,
+       "gross_r": 32.60050777039889,
+       "fee": 23.313488957808087,
+       "avg_r": 0.14071240625137585,
+       "payoff_ratio": 1.1403986871901932,
+       "profit_factor": 1.2116736051395804,
+       "enter_signals": 164,
+       "busy": 97,
+       "timeout": 0,
+       "filled": 67,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.40853658536585363
+      }
+     }
+    },
+    "dev": {
+     "n": 50,
+     "win_rate": 0.52,
+     "avg_r": 0.13308948805017035,
+     "net_r": 6.654474402508518,
+     "gross_r": 25.00846421984072,
+     "fee": 18.353989817332202,
+     "fee_r_per_trade": 0.36707979634664406,
+     "avg_win_r": 1.53163302650787,
+     "avg_loss_r": -1.381999345279004,
+     "payoff_ratio": 1.108273337277636,
+     "profit_factor": 1.2006294487174392,
+     "worst_trade_r": -2.7148528547388464,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 2,
+     "big_win_2r": 2,
+     "max_dd_r": -11.562664580139238,
+     "tp_n": 26,
+     "sl_n": 24,
+     "trail_n": 0,
+     "decisions": 9092,
+     "enter_signals": 126,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 76,
+     "orders_active": 50,
+     "filled": 50,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.3968253968253968,
+     "busy_rate": 0.6031746031746031,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 8668,
+      "side_filter": 212,
+      "risk_gate": 48,
+      "rr_net_failed": 48,
+      "trend_ema_filter": 30,
+      "micro_adx_high": 8
+     },
+     "branch_enter": {
+      "ema_trend": 126
+     },
+     "branch_counts": {
+      "ema_trend": 9092
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 76
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 50,
+       "win_rate": 0.52,
+       "net_r": 6.654474402508518,
+       "gross_r": 25.00846421984072,
+       "fee": 18.353989817332202,
+       "avg_r": 0.13308948805017035,
+       "payoff_ratio": 1.108273337277636,
+       "profit_factor": 1.2006294487174392,
+       "enter_signals": 126,
+       "busy": 76,
+       "timeout": 0,
+       "filled": 50,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.3968253968253968
+      }
+     }
+    },
+    "val": {
+     "n": 16,
+     "win_rate": 0.5,
+     "avg_r": 0.16453402563014308,
+     "net_r": 2.6325444100822892,
+     "gross_r": 7.592043550558172,
+     "fee": 4.959499140475883,
+     "fee_r_per_trade": 0.30996869627974266,
+     "avg_win_r": 1.6673501683896934,
+     "avg_loss_r": -1.3382821171294073,
+     "payoff_ratio": 1.2458884020404692,
+     "profit_factor": 1.2458884020404692,
+     "worst_trade_r": -1.7575844144225823,
+     "best_trade_r": 2.049272221436273,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 1,
+     "big_win_2r": 1,
+     "max_dd_r": -3.6119150353117524,
+     "tp_n": 8,
+     "sl_n": 8,
+     "trail_n": 0,
+     "decisions": 3069,
+     "enter_signals": 38,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 21,
+     "orders_active": 17,
+     "filled": 17,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4473684210526316,
+     "busy_rate": 0.5526315789473685,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 2955,
+      "side_filter": 56,
+      "trend_ema_filter": 16,
+      "micro_adx_high": 4
+     },
+     "branch_enter": {
+      "ema_trend": 38
+     },
+     "branch_counts": {
+      "ema_trend": 3069
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 21
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 16,
+       "win_rate": 0.5,
+       "net_r": 2.6325444100822892,
+       "gross_r": 7.592043550558172,
+       "fee": 4.959499140475883,
+       "avg_r": 0.16453402563014308,
+       "payoff_ratio": 1.2458884020404692,
+       "profit_factor": 1.2458884020404692,
+       "enter_signals": 38,
+       "busy": 21,
+       "timeout": 0,
+       "filled": 17,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4473684210526316
+      }
+     }
+    },
+    "old": {
+     "n": 0,
+     "decisions": 0,
+     "enter_signals": 0,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 0,
+     "orders_active": 0,
+     "filled": 0,
+     "fill_rate": null,
+     "timeout_rate": null,
+     "signal_fill_rate": null,
+     "busy_rate": null,
+     "avg_fill_wait_bars": null,
+     "hold_reasons": {},
+     "branch_enter": {},
+     "branch_counts": {},
+     "branch_timeout": {},
+     "branch_busy": {},
+     "branches": {}
+    },
+    "new": {
+     "n": 66,
+     "win_rate": 0.5151515151515151,
+     "avg_r": 0.14071240625137585,
+     "net_r": 9.287018812590807,
+     "gross_r": 32.60050777039889,
+     "fee": 23.313488957808087,
+     "fee_r_per_trade": 0.3532346811789104,
+     "avg_win_r": 1.563566471656534,
+     "avg_loss_r": -1.3710700382416048,
+     "payoff_ratio": 1.1403986871901932,
+     "profit_factor": 1.2116736051395804,
+     "worst_trade_r": -2.7148528547388464,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 3,
+     "max_dd_r": -11.562664580139238,
+     "tp_n": 34,
+     "sl_n": 32,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 164,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 97,
+     "orders_active": 67,
+     "filled": 67,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.40853658536585363,
+     "busy_rate": 0.5914634146341463,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "risk_gate": 48,
+      "rr_net_failed": 48,
+      "trend_ema_filter": 46,
+      "micro_adx_high": 12
+     },
+     "branch_enter": {
+      "ema_trend": 164
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 97
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 66,
+       "win_rate": 0.5151515151515151,
+       "net_r": 9.287018812590807,
+       "gross_r": 32.60050777039889,
+       "fee": 23.313488957808087,
+       "avg_r": 0.14071240625137585,
+       "payoff_ratio": 1.1403986871901932,
+       "profit_factor": 1.2116736051395804,
+       "enter_signals": 164,
+       "busy": 97,
+       "timeout": 0,
+       "filled": 67,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.40853658536585363
+      }
+     }
+    }
+   }
+  }
+ },
+ "xaut_ma1_short_exvol": {
+  "description": "macro age1 short + exclude extreme vol",
+  "strategy_hash": "f7aab659d0d4",
+  "overrides": {
+   "schema": 1,
+   "strategy": "ema_trend",
+   "read_mode": "none",
+   "read": {
+    "min_confidence": 0.55,
+    "require_alignment_not_conflicting": true
+   },
+   "risk": {
+    "risk_pct": 0.5,
+    "min_sl_atr": 0.5,
+    "min_rr": 1.2,
+    "min_rr_net": 1.2
+   },
+   "branches": {
+    "trend": {
+     "enabled": true,
+     "min_macro_adx": 15,
+     "min_entry_distance_atr": 0.25,
+     "max_entry_distance_atr": 1.0,
+     "structural_buffer_atr": 1.0,
+     "trigger_max_age": 4,
+     "pattern_max_age": 2
+    },
+    "range": {
+     "enabled": true,
+     "max_entry_distance_atr": 1.5,
+     "structural_buffer_atr": 0.75,
+     "edge_zone_atr": 0.5,
+     "min_va_atr": 2.0,
+     "pattern_max_age": 2
+    }
+   },
+   "ema_trend": {
+    "fast": 8,
+    "slow": 21,
+    "trend": 55,
+    "signal_timeframe": "macro",
+    "cross_max_age": 1,
+    "require_macro_alignment": false,
+    "require_trend_ema": true,
+    "min_adx": 0,
+    "atr_stop": 2.0,
+    "target_r": 2.0,
+    "order_type": "market",
+    "allow_side": "short",
+    "exclude_vol_states": [
+     "extreme"
+    ]
+   }
+  },
+  "symbols": {
+   "XAUTUSDT": {
+    "full": {
+     "n": 62,
+     "win_rate": 0.5161290322580645,
+     "avg_r": 0.14629595168365578,
+     "net_r": 9.070349004386658,
+     "gross_r": 30.87579280005583,
+     "fee": 21.80544379566917,
+     "fee_r_per_trade": 0.3517007063817608,
+     "avg_win_r": 1.5534728612301825,
+     "avg_loss_r": -1.3546927518326393,
+     "payoff_ratio": 1.146734459993701,
+     "profit_factor": 1.2231834239932813,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 3,
+     "max_dd_r": -7.565089563599851,
+     "tp_n": 32,
+     "sl_n": 30,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 158,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 95,
+     "orders_active": 63,
+     "filled": 63,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.3987341772151899,
+     "busy_rate": 0.6012658227848101,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "trend_ema_filter": 46,
+      "vol_filter": 37,
+      "risk_gate": 29,
+      "rr_net_failed": 29
+     },
+     "branch_enter": {
+      "ema_trend": 158
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 95
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 62,
+       "win_rate": 0.5161290322580645,
+       "net_r": 9.070349004386658,
+       "gross_r": 30.87579280005583,
+       "fee": 21.80544379566917,
+       "avg_r": 0.14629595168365578,
+       "payoff_ratio": 1.146734459993701,
+       "profit_factor": 1.2231834239932813,
+       "enter_signals": 158,
+       "busy": 95,
+       "timeout": 0,
+       "filled": 63,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.3987341772151899
+      }
+     }
+    },
+    "dev": {
+     "n": 46,
+     "win_rate": 0.5434782608695652,
+     "avg_r": 0.2104039315665271,
+     "net_r": 9.678580852060247,
+     "gross_r": 26.908209713825183,
+     "fee": 17.229628861764937,
+     "fee_r_per_trade": 0.37455714916880295,
+     "avg_win_r": 1.532800881369338,
+     "avg_loss_r": -1.363878151532057,
+     "payoff_ratio": 1.1238547077299599,
+     "profit_factor": 1.337922271107095,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 2,
+     "big_win_2r": 2,
+     "max_dd_r": -7.565089563599851,
+     "tp_n": 25,
+     "sl_n": 21,
+     "trail_n": 0,
+     "decisions": 9092,
+     "enter_signals": 120,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 74,
+     "orders_active": 46,
+     "filled": 46,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.38333333333333336,
+     "busy_rate": 0.6166666666666667,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 8668,
+      "side_filter": 212,
+      "vol_filter": 33,
+      "trend_ema_filter": 30,
+      "risk_gate": 29,
+      "rr_net_failed": 29
+     },
+     "branch_enter": {
+      "ema_trend": 120
+     },
+     "branch_counts": {
+      "ema_trend": 9092
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 74
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 46,
+       "win_rate": 0.5434782608695652,
+       "net_r": 9.678580852060247,
+       "gross_r": 26.908209713825183,
+       "fee": 17.229628861764937,
+       "avg_r": 0.2104039315665271,
+       "payoff_ratio": 1.1238547077299599,
+       "profit_factor": 1.337922271107095,
+       "enter_signals": 120,
+       "busy": 74,
+       "timeout": 0,
+       "filled": 46,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.38333333333333336
+      }
+     }
+    },
+    "val": {
+     "n": 16,
+     "win_rate": 0.4375,
+     "avg_r": -0.03801449047959921,
+     "net_r": -0.6082318476735874,
+     "gross_r": 3.967583086230646,
+     "fee": 4.575814933904233,
+     "fee_r_per_trade": 0.2859884333690146,
+     "avg_win_r": 1.6273013607331988,
+     "avg_loss_r": -1.3332601525339975,
+     "payoff_ratio": 1.2205430107847637,
+     "profit_factor": 0.9493112306103718,
+     "worst_trade_r": -1.7575844144225823,
+     "best_trade_r": 2.049272221436273,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 1,
+     "big_win_2r": 1,
+     "max_dd_r": -4.246990665722078,
+     "tp_n": 7,
+     "sl_n": 9,
+     "trail_n": 0,
+     "decisions": 3069,
+     "enter_signals": 38,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 21,
+     "orders_active": 17,
+     "filled": 17,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4473684210526316,
+     "busy_rate": 0.5526315789473685,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 2955,
+      "side_filter": 56,
+      "trend_ema_filter": 16,
+      "vol_filter": 4
+     },
+     "branch_enter": {
+      "ema_trend": 38
+     },
+     "branch_counts": {
+      "ema_trend": 3069
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 21
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 16,
+       "win_rate": 0.4375,
+       "net_r": -0.6082318476735874,
+       "gross_r": 3.967583086230646,
+       "fee": 4.575814933904233,
+       "avg_r": -0.03801449047959921,
+       "payoff_ratio": 1.2205430107847637,
+       "profit_factor": 0.9493112306103718,
+       "enter_signals": 38,
+       "busy": 21,
+       "timeout": 0,
+       "filled": 17,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4473684210526316
+      }
+     }
+    },
+    "old": {
+     "n": 0,
+     "decisions": 0,
+     "enter_signals": 0,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 0,
+     "orders_active": 0,
+     "filled": 0,
+     "fill_rate": null,
+     "timeout_rate": null,
+     "signal_fill_rate": null,
+     "busy_rate": null,
+     "avg_fill_wait_bars": null,
+     "hold_reasons": {},
+     "branch_enter": {},
+     "branch_counts": {},
+     "branch_timeout": {},
+     "branch_busy": {},
+     "branches": {}
+    },
+    "new": {
+     "n": 62,
+     "win_rate": 0.5161290322580645,
+     "avg_r": 0.14629595168365578,
+     "net_r": 9.070349004386658,
+     "gross_r": 30.87579280005583,
+     "fee": 21.80544379566917,
+     "fee_r_per_trade": 0.3517007063817608,
+     "avg_win_r": 1.5534728612301825,
+     "avg_loss_r": -1.3546927518326393,
+     "payoff_ratio": 1.146734459993701,
+     "profit_factor": 1.2231834239932813,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 3,
+     "max_dd_r": -7.565089563599851,
+     "tp_n": 32,
+     "sl_n": 30,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 158,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 95,
+     "orders_active": 63,
+     "filled": 63,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.3987341772151899,
+     "busy_rate": 0.6012658227848101,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "trend_ema_filter": 46,
+      "vol_filter": 37,
+      "risk_gate": 29,
+      "rr_net_failed": 29
+     },
+     "branch_enter": {
+      "ema_trend": 158
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 95
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 62,
+       "win_rate": 0.5161290322580645,
+       "net_r": 9.070349004386658,
+       "gross_r": 30.87579280005583,
+       "fee": 21.80544379566917,
+       "avg_r": 0.14629595168365578,
+       "payoff_ratio": 1.146734459993701,
+       "profit_factor": 1.2231834239932813,
+       "enter_signals": 158,
+       "busy": 95,
+       "timeout": 0,
+       "filled": 63,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.3987341772151899
+      }
+     }
+    }
+   }
+  }
+ },
+ "xaut_ma1_short_exsqueeze": {
+  "description": "macro age1 short + exclude squeeze state",
+  "strategy_hash": "c73ab9220cca",
+  "overrides": {
+   "schema": 1,
+   "strategy": "ema_trend",
+   "read_mode": "none",
+   "read": {
+    "min_confidence": 0.55,
+    "require_alignment_not_conflicting": true
+   },
+   "risk": {
+    "risk_pct": 0.5,
+    "min_sl_atr": 0.5,
+    "min_rr": 1.2,
+    "min_rr_net": 1.2
+   },
+   "branches": {
+    "trend": {
+     "enabled": true,
+     "min_macro_adx": 15,
+     "min_entry_distance_atr": 0.25,
+     "max_entry_distance_atr": 1.0,
+     "structural_buffer_atr": 1.0,
+     "trigger_max_age": 4,
+     "pattern_max_age": 2
+    },
+    "range": {
+     "enabled": true,
+     "max_entry_distance_atr": 1.5,
+     "structural_buffer_atr": 0.75,
+     "edge_zone_atr": 0.5,
+     "min_va_atr": 2.0,
+     "pattern_max_age": 2
+    }
+   },
+   "ema_trend": {
+    "fast": 8,
+    "slow": 21,
+    "trend": 55,
+    "signal_timeframe": "macro",
+    "cross_max_age": 1,
+    "require_macro_alignment": false,
+    "require_trend_ema": true,
+    "min_adx": 0,
+    "atr_stop": 2.0,
+    "target_r": 2.0,
+    "order_type": "market",
+    "allow_side": "short",
+    "exclude_squeeze": true
+   }
+  },
+  "symbols": {
+   "XAUTUSDT": {
+    "full": {
+     "n": 68,
+     "win_rate": 0.5147058823529411,
+     "avg_r": 0.10292916791051414,
+     "net_r": 6.999183417914962,
+     "gross_r": 33.908962900949234,
+     "fee": 26.909779483034274,
+     "fee_r_per_trade": 0.3957320512210923,
+     "avg_win_r": 1.5501081078466898,
+     "avg_loss_r": -1.4319575865672478,
+     "payoff_ratio": 1.0825097910634893,
+     "profit_factor": 1.1481164450673371,
+     "worst_trade_r": -4.48449246795384,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 4,
+     "big_win_2r": 3,
+     "max_dd_r": -11.952373301415829,
+     "tp_n": 35,
+     "sl_n": 33,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 163,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 94,
+     "orders_active": 69,
+     "filled": 69,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4233128834355828,
+     "busy_rate": 0.5766871165644172,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "trend_ema_filter": 46,
+      "risk_gate": 42,
+      "rr_net_failed": 42,
+      "squeeze_filter": 19
+     },
+     "branch_enter": {
+      "ema_trend": 163
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 94
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 68,
+       "win_rate": 0.5147058823529411,
+       "net_r": 6.999183417914962,
+       "gross_r": 33.908962900949234,
+       "fee": 26.909779483034274,
+       "avg_r": 0.10292916791051414,
+       "payoff_ratio": 1.0825097910634893,
+       "profit_factor": 1.1481164450673371,
+       "enter_signals": 163,
+       "busy": 94,
+       "timeout": 0,
+       "filled": 69,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4233128834355828
+      }
+     }
+    },
+    "dev": {
+     "n": 51,
+     "win_rate": 0.5294117647058824,
+     "avg_r": 0.11029513827342997,
+     "net_r": 5.6250520519449285,
+     "gross_r": 27.316919350391064,
+     "fee": 21.691867298446134,
+     "fee_r_per_trade": 0.42533073134208105,
+     "avg_win_r": 1.5153697195376519,
+     "avg_loss_r": -1.4704137656488196,
+     "payoff_ratio": 1.0305736758857091,
+     "profit_factor": 1.1593953853714227,
+     "worst_trade_r": -4.48449246795384,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 2,
+     "max_dd_r": -11.952373301415829,
+     "tp_n": 27,
+     "sl_n": 24,
+     "trail_n": 0,
+     "decisions": 9092,
+     "enter_signals": 124,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 73,
+     "orders_active": 51,
+     "filled": 51,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4112903225806452,
+     "busy_rate": 0.5887096774193549,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 8668,
+      "side_filter": 212,
+      "risk_gate": 42,
+      "rr_net_failed": 42,
+      "trend_ema_filter": 30,
+      "squeeze_filter": 16
+     },
+     "branch_enter": {
+      "ema_trend": 124
+     },
+     "branch_counts": {
+      "ema_trend": 9092
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 73
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 51,
+       "win_rate": 0.5294117647058824,
+       "net_r": 5.6250520519449285,
+       "gross_r": 27.316919350391064,
+       "fee": 21.691867298446134,
+       "avg_r": 0.11029513827342997,
+       "payoff_ratio": 1.0305736758857091,
+       "profit_factor": 1.1593953853714227,
+       "enter_signals": 124,
+       "busy": 73,
+       "timeout": 0,
+       "filled": 51,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4112903225806452
+      }
+     }
+    },
+    "val": {
+     "n": 17,
+     "win_rate": 0.47058823529411764,
+     "avg_r": 0.08083125682176666,
+     "net_r": 1.3741313659700332,
+     "gross_r": 6.592043550558172,
+     "fee": 5.217912184588139,
+     "fee_r_per_trade": 0.30693601085812583,
+     "avg_win_r": 1.6673501683896934,
+     "avg_loss_r": -1.3294077756830571,
+     "payoff_ratio": 1.2542052174570737,
+     "profit_factor": 1.1148490821840655,
+     "worst_trade_r": -1.7575844144225823,
+     "best_trade_r": 2.049272221436273,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 1,
+     "big_win_2r": 1,
+     "max_dd_r": -4.891551706278666,
+     "tp_n": 8,
+     "sl_n": 9,
+     "trail_n": 0,
+     "decisions": 3069,
+     "enter_signals": 39,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 21,
+     "orders_active": 18,
+     "filled": 18,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.46153846153846156,
+     "busy_rate": 0.5384615384615384,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 2955,
+      "side_filter": 56,
+      "trend_ema_filter": 16,
+      "squeeze_filter": 3
+     },
+     "branch_enter": {
+      "ema_trend": 39
+     },
+     "branch_counts": {
+      "ema_trend": 3069
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 21
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 17,
+       "win_rate": 0.47058823529411764,
+       "net_r": 1.3741313659700332,
+       "gross_r": 6.592043550558172,
+       "fee": 5.217912184588139,
+       "avg_r": 0.08083125682176666,
+       "payoff_ratio": 1.2542052174570737,
+       "profit_factor": 1.1148490821840655,
+       "enter_signals": 39,
+       "busy": 21,
+       "timeout": 0,
+       "filled": 18,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.46153846153846156
+      }
+     }
+    },
+    "old": {
+     "n": 0,
+     "decisions": 0,
+     "enter_signals": 0,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 0,
+     "orders_active": 0,
+     "filled": 0,
+     "fill_rate": null,
+     "timeout_rate": null,
+     "signal_fill_rate": null,
+     "busy_rate": null,
+     "avg_fill_wait_bars": null,
+     "hold_reasons": {},
+     "branch_enter": {},
+     "branch_counts": {},
+     "branch_timeout": {},
+     "branch_busy": {},
+     "branches": {}
+    },
+    "new": {
+     "n": 68,
+     "win_rate": 0.5147058823529411,
+     "avg_r": 0.10292916791051414,
+     "net_r": 6.999183417914962,
+     "gross_r": 33.908962900949234,
+     "fee": 26.909779483034274,
+     "fee_r_per_trade": 0.3957320512210923,
+     "avg_win_r": 1.5501081078466898,
+     "avg_loss_r": -1.4319575865672478,
+     "payoff_ratio": 1.0825097910634893,
+     "profit_factor": 1.1481164450673371,
+     "worst_trade_r": -4.48449246795384,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 4,
+     "big_win_2r": 3,
+     "max_dd_r": -11.952373301415829,
+     "tp_n": 35,
+     "sl_n": 33,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 163,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 94,
+     "orders_active": 69,
+     "filled": 69,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4233128834355828,
+     "busy_rate": 0.5766871165644172,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "trend_ema_filter": 46,
+      "risk_gate": 42,
+      "rr_net_failed": 42,
+      "squeeze_filter": 19
+     },
+     "branch_enter": {
+      "ema_trend": 163
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 94
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 68,
+       "win_rate": 0.5147058823529411,
+       "net_r": 6.999183417914962,
+       "gross_r": 33.908962900949234,
+       "fee": 26.909779483034274,
+       "avg_r": 0.10292916791051414,
+       "payoff_ratio": 1.0825097910634893,
+       "profit_factor": 1.1481164450673371,
+       "enter_signals": 163,
+       "busy": 94,
+       "timeout": 0,
+       "filled": 69,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4233128834355828
+      }
+     }
+    }
+   }
+  }
+ },
+ "xaut_ma1_short_exvol_squeeze": {
+  "description": "macro age1 short + exclude extreme vol & squeeze",
+  "strategy_hash": "82048b724217",
+  "overrides": {
+   "schema": 1,
+   "strategy": "ema_trend",
+   "read_mode": "none",
+   "read": {
+    "min_confidence": 0.55,
+    "require_alignment_not_conflicting": true
+   },
+   "risk": {
+    "risk_pct": 0.5,
+    "min_sl_atr": 0.5,
+    "min_rr": 1.2,
+    "min_rr_net": 1.2
+   },
+   "branches": {
+    "trend": {
+     "enabled": true,
+     "min_macro_adx": 15,
+     "min_entry_distance_atr": 0.25,
+     "max_entry_distance_atr": 1.0,
+     "structural_buffer_atr": 1.0,
+     "trigger_max_age": 4,
+     "pattern_max_age": 2
+    },
+    "range": {
+     "enabled": true,
+     "max_entry_distance_atr": 1.5,
+     "structural_buffer_atr": 0.75,
+     "edge_zone_atr": 0.5,
+     "min_va_atr": 2.0,
+     "pattern_max_age": 2
+    }
+   },
+   "ema_trend": {
+    "fast": 8,
+    "slow": 21,
+    "trend": 55,
+    "signal_timeframe": "macro",
+    "cross_max_age": 1,
+    "require_macro_alignment": false,
+    "require_trend_ema": true,
+    "min_adx": 0,
+    "atr_stop": 2.0,
+    "target_r": 2.0,
+    "order_type": "market",
+    "allow_side": "short",
+    "exclude_vol_states": [
+     "extreme"
+    ],
+    "exclude_squeeze": true
+   }
+  },
+  "symbols": {
+   "XAUTUSDT": {
+    "full": {
+     "n": 60,
+     "win_rate": 0.5333333333333333,
+     "avg_r": 0.19757065580570812,
+     "net_r": 11.854239348342487,
+     "gross_r": 32.87579280005583,
+     "fee": 21.02155345171334,
+     "fee_r_per_trade": 0.35035922419522236,
+     "avg_win_r": 1.5534728612301825,
+     "avg_loss_r": -1.3520318646794054,
+     "payoff_ratio": 1.148991308424926,
+     "profit_factor": 1.3131329239142011,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 3,
+     "max_dd_r": -6.200178652501339,
+     "tp_n": 32,
+     "sl_n": 28,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 147,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 86,
+     "orders_active": 61,
+     "filled": 61,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.41496598639455784,
+     "busy_rate": 0.5850340136054422,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "trend_ema_filter": 46,
+      "vol_filter": 37,
+      "risk_gate": 27,
+      "rr_net_failed": 27,
+      "squeeze_filter": 13
+     },
+     "branch_enter": {
+      "ema_trend": 147
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 86
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 60,
+       "win_rate": 0.5333333333333333,
+       "net_r": 11.854239348342487,
+       "gross_r": 32.87579280005583,
+       "fee": 21.02155345171334,
+       "avg_r": 0.19757065580570812,
+       "payoff_ratio": 1.148991308424926,
+       "profit_factor": 1.3131329239142011,
+       "enter_signals": 147,
+       "busy": 86,
+       "timeout": 0,
+       "filled": 61,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.41496598639455784
+      }
+     }
+    },
+    "dev": {
+     "n": 45,
+     "win_rate": 0.5555555555555556,
+     "avg_r": 0.24816906752543424,
+     "net_r": 11.167608038644541,
+     "gross_r": 27.908209713825183,
+     "fee": 16.740601675180642,
+     "fee_r_per_trade": 0.37201337055956984,
+     "avg_win_r": 1.532800881369338,
+     "avg_loss_r": -1.3576206997794453,
+     "payoff_ratio": 1.129034701384821,
+     "profit_factor": 1.4112933767310265,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 2,
+     "tail_loss_1p5": 2,
+     "big_win_2r": 2,
+     "max_dd_r": -6.200178652501339,
+     "tp_n": 25,
+     "sl_n": 20,
+     "trail_n": 0,
+     "decisions": 9092,
+     "enter_signals": 112,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 67,
+     "orders_active": 45,
+     "filled": 45,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4017857142857143,
+     "busy_rate": 0.5982142857142857,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 8668,
+      "side_filter": 212,
+      "vol_filter": 33,
+      "trend_ema_filter": 30,
+      "risk_gate": 27,
+      "rr_net_failed": 27,
+      "squeeze_filter": 10
+     },
+     "branch_enter": {
+      "ema_trend": 112
+     },
+     "branch_counts": {
+      "ema_trend": 9092
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 67
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 45,
+       "win_rate": 0.5555555555555556,
+       "net_r": 11.167608038644541,
+       "gross_r": 27.908209713825183,
+       "fee": 16.740601675180642,
+       "avg_r": 0.24816906752543424,
+       "payoff_ratio": 1.129034701384821,
+       "profit_factor": 1.4112933767310265,
+       "enter_signals": 112,
+       "busy": 67,
+       "timeout": 0,
+       "filled": 45,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4017857142857143
+      }
+     }
+    },
+    "val": {
+     "n": 15,
+     "win_rate": 0.4666666666666667,
+     "avg_r": 0.04577542064652966,
+     "net_r": 0.686631309697945,
+     "gross_r": 4.967583086230646,
+     "fee": 4.280951776532701,
+     "fee_r_per_trade": 0.2853967851021801,
+     "avg_win_r": 1.6273013607331988,
+     "avg_loss_r": -1.3380597769293057,
+     "payoff_ratio": 1.216164919378766,
+     "profit_factor": 1.0641443044564203,
+     "worst_trade_r": -1.7575844144225823,
+     "best_trade_r": 2.049272221436273,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 1,
+     "big_win_2r": 1,
+     "max_dd_r": -3.6313599405655976,
+     "tp_n": 7,
+     "sl_n": 8,
+     "trail_n": 0,
+     "decisions": 3069,
+     "enter_signals": 35,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 19,
+     "orders_active": 16,
+     "filled": 16,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.45714285714285713,
+     "busy_rate": 0.5428571428571428,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 2955,
+      "side_filter": 56,
+      "trend_ema_filter": 16,
+      "vol_filter": 4,
+      "squeeze_filter": 3
+     },
+     "branch_enter": {
+      "ema_trend": 35
+     },
+     "branch_counts": {
+      "ema_trend": 3069
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 19
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 15,
+       "win_rate": 0.4666666666666667,
+       "net_r": 0.686631309697945,
+       "gross_r": 4.967583086230646,
+       "fee": 4.280951776532701,
+       "avg_r": 0.04577542064652966,
+       "payoff_ratio": 1.216164919378766,
+       "profit_factor": 1.0641443044564203,
+       "enter_signals": 35,
+       "busy": 19,
+       "timeout": 0,
+       "filled": 16,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.45714285714285713
+      }
+     }
+    },
+    "old": {
+     "n": 0,
+     "decisions": 0,
+     "enter_signals": 0,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 0,
+     "orders_active": 0,
+     "filled": 0,
+     "fill_rate": null,
+     "timeout_rate": null,
+     "signal_fill_rate": null,
+     "busy_rate": null,
+     "avg_fill_wait_bars": null,
+     "hold_reasons": {},
+     "branch_enter": {},
+     "branch_counts": {},
+     "branch_timeout": {},
+     "branch_busy": {},
+     "branches": {}
+    },
+    "new": {
+     "n": 60,
+     "win_rate": 0.5333333333333333,
+     "avg_r": 0.19757065580570812,
+     "net_r": 11.854239348342487,
+     "gross_r": 32.87579280005583,
+     "fee": 21.02155345171334,
+     "fee_r_per_trade": 0.35035922419522236,
+     "avg_win_r": 1.5534728612301825,
+     "avg_loss_r": -1.3520318646794054,
+     "payoff_ratio": 1.148991308424926,
+     "profit_factor": 1.3131329239142011,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 3,
+     "max_dd_r": -6.200178652501339,
+     "tp_n": 32,
+     "sl_n": 28,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 147,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 86,
+     "orders_active": 61,
+     "filled": 61,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.41496598639455784,
+     "busy_rate": 0.5850340136054422,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "trend_ema_filter": 46,
+      "vol_filter": 37,
+      "risk_gate": 27,
+      "rr_net_failed": 27,
+      "squeeze_filter": 13
+     },
+     "branch_enter": {
+      "ema_trend": 147
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 86
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 60,
+       "win_rate": 0.5333333333333333,
+       "net_r": 11.854239348342487,
+       "gross_r": 32.87579280005583,
+       "fee": 21.02155345171334,
+       "avg_r": 0.19757065580570812,
+       "payoff_ratio": 1.148991308424926,
+       "profit_factor": 1.3131329239142011,
+       "enter_signals": 147,
+       "busy": 86,
+       "timeout": 0,
+       "filled": 61,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.41496598639455784
+      }
+     }
+    }
+   }
+  }
+ },
+ "xaut_ma1_short_allfilters": {
+  "description": "macro age1 short + exclude extreme vol & squeeze + max_adx30",
+  "strategy_hash": "f06004159e8e",
+  "overrides": {
+   "schema": 1,
+   "strategy": "ema_trend",
+   "read_mode": "none",
+   "read": {
+    "min_confidence": 0.55,
+    "require_alignment_not_conflicting": true
+   },
+   "risk": {
+    "risk_pct": 0.5,
+    "min_sl_atr": 0.5,
+    "min_rr": 1.2,
+    "min_rr_net": 1.2
+   },
+   "branches": {
+    "trend": {
+     "enabled": true,
+     "min_macro_adx": 15,
+     "min_entry_distance_atr": 0.25,
+     "max_entry_distance_atr": 1.0,
+     "structural_buffer_atr": 1.0,
+     "trigger_max_age": 4,
+     "pattern_max_age": 2
+    },
+    "range": {
+     "enabled": true,
+     "max_entry_distance_atr": 1.5,
+     "structural_buffer_atr": 0.75,
+     "edge_zone_atr": 0.5,
+     "min_va_atr": 2.0,
+     "pattern_max_age": 2
+    }
+   },
+   "ema_trend": {
+    "fast": 8,
+    "slow": 21,
+    "trend": 55,
+    "signal_timeframe": "macro",
+    "cross_max_age": 1,
+    "require_macro_alignment": false,
+    "require_trend_ema": true,
+    "min_adx": 0,
+    "max_adx": 30,
+    "atr_stop": 2.0,
+    "target_r": 2.0,
+    "order_type": "market",
+    "allow_side": "short",
+    "exclude_vol_states": [
+     "extreme"
+    ],
+    "exclude_squeeze": true
+   }
+  },
+  "symbols": {
+   "XAUTUSDT": {
+    "full": {
+     "n": 59,
+     "win_rate": 0.5254237288135594,
+     "avg_r": 0.18975374677695953,
+     "net_r": 11.195471059840612,
+     "gross_r": 31.95466269404554,
+     "fee": 20.759191634204925,
+     "fee_r_per_trade": 0.3518507056644902,
+     "avg_win_r": 1.5834797367697653,
+     "avg_loss_r": -1.3533000278579324,
+     "payoff_ratio": 1.1700877146039614,
+     "profit_factor": 1.2954542554543858,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 3,
+     "max_dd_r": -8.152031376773934,
+     "tp_n": 31,
+     "sl_n": 28,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 141,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 81,
+     "orders_active": 60,
+     "filled": 60,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.425531914893617,
+     "busy_rate": 0.574468085106383,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "trend_ema_filter": 46,
+      "vol_filter": 37,
+      "risk_gate": 27,
+      "rr_net_failed": 27,
+      "squeeze_filter": 13,
+      "micro_adx_high": 6
+     },
+     "branch_enter": {
+      "ema_trend": 141
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 81
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 59,
+       "win_rate": 0.5254237288135594,
+       "net_r": 11.195471059840612,
+       "gross_r": 31.95466269404554,
+       "fee": 20.759191634204925,
+       "avg_r": 0.18975374677695953,
+       "payoff_ratio": 1.1700877146039614,
+       "profit_factor": 1.2954542554543858,
+       "enter_signals": 141,
+       "busy": 81,
+       "timeout": 0,
+       "filled": 60,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.425531914893617
+      }
+     }
+    },
+    "dev": {
+     "n": 45,
+     "win_rate": 0.5333333333333333,
+     "avg_r": 0.2047945625415988,
+     "net_r": 9.215755314371947,
+     "gross_r": 25.98707960781489,
+     "fee": 16.771324293442945,
+     "fee_r_per_trade": 0.3726960954098432,
+     "avg_win_r": 1.5706984297804303,
+     "avg_loss_r": -1.3562384285884943,
+     "payoff_ratio": 1.1581285389584008,
+     "profit_factor": 1.323575473095315,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 2,
+     "big_win_2r": 2,
+     "max_dd_r": -8.152031376773934,
+     "tp_n": 24,
+     "sl_n": 21,
+     "trail_n": 0,
+     "decisions": 9092,
+     "enter_signals": 108,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 63,
+     "orders_active": 45,
+     "filled": 45,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4166666666666667,
+     "busy_rate": 0.5833333333333334,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 8668,
+      "side_filter": 212,
+      "vol_filter": 33,
+      "trend_ema_filter": 30,
+      "risk_gate": 27,
+      "rr_net_failed": 27,
+      "squeeze_filter": 10,
+      "micro_adx_high": 4
+     },
+     "branch_enter": {
+      "ema_trend": 108
+     },
+     "branch_counts": {
+      "ema_trend": 9092
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 63
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 45,
+       "win_rate": 0.5333333333333333,
+       "net_r": 9.215755314371947,
+       "gross_r": 25.98707960781489,
+       "fee": 16.771324293442945,
+       "avg_r": 0.2047945625415988,
+       "payoff_ratio": 1.1581285389584008,
+       "profit_factor": 1.323575473095315,
+       "enter_signals": 108,
+       "busy": 63,
+       "timeout": 0,
+       "filled": 45,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4166666666666667
+      }
+     }
+    },
+    "val": {
+     "n": 14,
+     "win_rate": 0.5,
+     "avg_r": 0.14140826753347602,
+     "net_r": 1.9797157454686642,
+     "gross_r": 5.967583086230646,
+     "fee": 3.9878673407619813,
+     "fee_r_per_trade": 0.2848476671972844,
+     "avg_win_r": 1.6273013607331988,
+     "avg_loss_r": -1.3444848256662465,
+     "payoff_ratio": 1.2103530881628248,
+     "profit_factor": 1.2103530881628248,
+     "worst_trade_r": -1.7575844144225823,
+     "best_trade_r": 2.049272221436273,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 1,
+     "big_win_2r": 1,
+     "max_dd_r": -3.6313599405655976,
+     "tp_n": 7,
+     "sl_n": 7,
+     "trail_n": 0,
+     "decisions": 3069,
+     "enter_signals": 33,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 18,
+     "orders_active": 15,
+     "filled": 15,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.45454545454545453,
+     "busy_rate": 0.5454545454545454,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 2955,
+      "side_filter": 56,
+      "trend_ema_filter": 16,
+      "vol_filter": 4,
+      "squeeze_filter": 3,
+      "micro_adx_high": 2
+     },
+     "branch_enter": {
+      "ema_trend": 33
+     },
+     "branch_counts": {
+      "ema_trend": 3069
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 18
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 14,
+       "win_rate": 0.5,
+       "net_r": 1.9797157454686642,
+       "gross_r": 5.967583086230646,
+       "fee": 3.9878673407619813,
+       "avg_r": 0.14140826753347602,
+       "payoff_ratio": 1.2103530881628248,
+       "profit_factor": 1.2103530881628248,
+       "enter_signals": 33,
+       "busy": 18,
+       "timeout": 0,
+       "filled": 15,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.45454545454545453
+      }
+     }
+    },
+    "old": {
+     "n": 0,
+     "decisions": 0,
+     "enter_signals": 0,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 0,
+     "orders_active": 0,
+     "filled": 0,
+     "fill_rate": null,
+     "timeout_rate": null,
+     "signal_fill_rate": null,
+     "busy_rate": null,
+     "avg_fill_wait_bars": null,
+     "hold_reasons": {},
+     "branch_enter": {},
+     "branch_counts": {},
+     "branch_timeout": {},
+     "branch_busy": {},
+     "branches": {}
+    },
+    "new": {
+     "n": 59,
+     "win_rate": 0.5254237288135594,
+     "avg_r": 0.18975374677695953,
+     "net_r": 11.195471059840612,
+     "gross_r": 31.95466269404554,
+     "fee": 20.759191634204925,
+     "fee_r_per_trade": 0.3518507056644902,
+     "avg_win_r": 1.5834797367697653,
+     "avg_loss_r": -1.3533000278579324,
+     "payoff_ratio": 1.1700877146039614,
+     "profit_factor": 1.2954542554543858,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 3,
+     "max_dd_r": -8.152031376773934,
+     "tp_n": 31,
+     "sl_n": 28,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 141,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 81,
+     "orders_active": 60,
+     "filled": 60,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.425531914893617,
+     "busy_rate": 0.574468085106383,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "trend_ema_filter": 46,
+      "vol_filter": 37,
+      "risk_gate": 27,
+      "rr_net_failed": 27,
+      "squeeze_filter": 13,
+      "micro_adx_high": 6
+     },
+     "branch_enter": {
+      "ema_trend": 141
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 81
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 59,
+       "win_rate": 0.5254237288135594,
+       "net_r": 11.195471059840612,
+       "gross_r": 31.95466269404554,
+       "fee": 20.759191634204925,
+       "avg_r": 0.18975374677695953,
+       "payoff_ratio": 1.1700877146039614,
+       "profit_factor": 1.2954542554543858,
+       "enter_signals": 141,
+       "busy": 81,
+       "timeout": 0,
+       "filled": 60,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.425531914893617
+      }
+     }
+    }
+   }
+  }
+ },
+ "xaut_ma1_short_exvol_adx": {
+  "description": "macro age1 short + exclude extreme vol + max_adx30",
+  "strategy_hash": "9245328509e5",
+  "overrides": {
+   "schema": 1,
+   "strategy": "ema_trend",
+   "read_mode": "none",
+   "read": {
+    "min_confidence": 0.55,
+    "require_alignment_not_conflicting": true
+   },
+   "risk": {
+    "risk_pct": 0.5,
+    "min_sl_atr": 0.5,
+    "min_rr": 1.2,
+    "min_rr_net": 1.2
+   },
+   "branches": {
+    "trend": {
+     "enabled": true,
+     "min_macro_adx": 15,
+     "min_entry_distance_atr": 0.25,
+     "max_entry_distance_atr": 1.0,
+     "structural_buffer_atr": 1.0,
+     "trigger_max_age": 4,
+     "pattern_max_age": 2
+    },
+    "range": {
+     "enabled": true,
+     "max_entry_distance_atr": 1.5,
+     "structural_buffer_atr": 0.75,
+     "edge_zone_atr": 0.5,
+     "min_va_atr": 2.0,
+     "pattern_max_age": 2
+    }
+   },
+   "ema_trend": {
+    "fast": 8,
+    "slow": 21,
+    "trend": 55,
+    "signal_timeframe": "macro",
+    "cross_max_age": 1,
+    "require_macro_alignment": false,
+    "require_trend_ema": true,
+    "min_adx": 0,
+    "max_adx": 30,
+    "atr_stop": 2.0,
+    "target_r": 2.0,
+    "order_type": "market",
+    "allow_side": "short",
+    "exclude_vol_states": [
+     "extreme"
+    ]
+   }
+  },
+  "symbols": {
+   "XAUTUSDT": {
+    "full": {
+     "n": 61,
+     "win_rate": 0.5081967213114754,
+     "avg_r": 0.13789476583417679,
+     "net_r": 8.411580715884783,
+     "gross_r": 29.95466269404554,
+     "fee": 21.543081978160753,
+     "fee_r_per_trade": 0.35316527833050415,
+     "avg_win_r": 1.5834797367697653,
+     "avg_loss_r": -1.3558763707992645,
+     "payoff_ratio": 1.1678643944774498,
+     "profit_factor": 1.206793207626698,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 3,
+     "max_dd_r": -9.516942287872444,
+     "tp_n": 31,
+     "sl_n": 30,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 152,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 90,
+     "orders_active": 62,
+     "filled": 62,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.40789473684210525,
+     "busy_rate": 0.5921052631578947,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "trend_ema_filter": 46,
+      "vol_filter": 37,
+      "risk_gate": 29,
+      "rr_net_failed": 29,
+      "micro_adx_high": 6
+     },
+     "branch_enter": {
+      "ema_trend": 152
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 90
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 61,
+       "win_rate": 0.5081967213114754,
+       "net_r": 8.411580715884783,
+       "gross_r": 29.95466269404554,
+       "fee": 21.543081978160753,
+       "avg_r": 0.13789476583417679,
+       "payoff_ratio": 1.1678643944774498,
+       "profit_factor": 1.206793207626698,
+       "enter_signals": 152,
+       "busy": 90,
+       "timeout": 0,
+       "filled": 62,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.40789473684210525
+      }
+     }
+    },
+    "dev": {
+     "n": 46,
+     "win_rate": 0.5217391304347826,
+     "avg_r": 0.1679723506040794,
+     "net_r": 7.726728127787652,
+     "gross_r": 24.98707960781489,
+     "fee": 17.26035148002724,
+     "fee_r_per_trade": 0.3752250321745052,
+     "avg_win_r": 1.5706984297804303,
+     "avg_loss_r": -1.362274281224667,
+     "payoff_ratio": 1.1529971984558003,
+     "profit_factor": 1.2578151255881458,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 2,
+     "big_win_2r": 2,
+     "max_dd_r": -9.516942287872444,
+     "tp_n": 24,
+     "sl_n": 22,
+     "trail_n": 0,
+     "decisions": 9092,
+     "enter_signals": 116,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 70,
+     "orders_active": 46,
+     "filled": 46,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.39655172413793105,
+     "busy_rate": 0.603448275862069,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 8668,
+      "side_filter": 212,
+      "vol_filter": 33,
+      "trend_ema_filter": 30,
+      "risk_gate": 29,
+      "rr_net_failed": 29,
+      "micro_adx_high": 4
+     },
+     "branch_enter": {
+      "ema_trend": 116
+     },
+     "branch_counts": {
+      "ema_trend": 9092
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 70
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 46,
+       "win_rate": 0.5217391304347826,
+       "net_r": 7.726728127787652,
+       "gross_r": 24.98707960781489,
+       "fee": 17.26035148002724,
+       "avg_r": 0.1679723506040794,
+       "payoff_ratio": 1.1529971984558003,
+       "profit_factor": 1.2578151255881458,
+       "enter_signals": 116,
+       "busy": 70,
+       "timeout": 0,
+       "filled": 46,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.39655172413793105
+      }
+     }
+    },
+    "val": {
+     "n": 15,
+     "win_rate": 0.4666666666666667,
+     "avg_r": 0.045656839206475466,
+     "net_r": 0.684852588097132,
+     "gross_r": 4.967583086230646,
+     "fee": 4.282730498133514,
+     "fee_r_per_trade": 0.28551536654223425,
+     "avg_win_r": 1.6273013607331988,
+     "avg_loss_r": -1.3382821171294073,
+     "payoff_ratio": 1.2159628675482363,
+     "profit_factor": 1.0639675091047067,
+     "worst_trade_r": -1.7575844144225823,
+     "best_trade_r": 2.049272221436273,
+     "max_consec_losses": 3,
+     "tail_loss_1p5": 1,
+     "big_win_2r": 1,
+     "max_dd_r": -3.6119150353117524,
+     "tp_n": 7,
+     "sl_n": 8,
+     "trail_n": 0,
+     "decisions": 3069,
+     "enter_signals": 36,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 20,
+     "orders_active": 16,
+     "filled": 16,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.4444444444444444,
+     "busy_rate": 0.5555555555555556,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 2955,
+      "side_filter": 56,
+      "trend_ema_filter": 16,
+      "vol_filter": 4,
+      "micro_adx_high": 2
+     },
+     "branch_enter": {
+      "ema_trend": 36
+     },
+     "branch_counts": {
+      "ema_trend": 3069
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 20
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 15,
+       "win_rate": 0.4666666666666667,
+       "net_r": 0.684852588097132,
+       "gross_r": 4.967583086230646,
+       "fee": 4.282730498133514,
+       "avg_r": 0.045656839206475466,
+       "payoff_ratio": 1.2159628675482363,
+       "profit_factor": 1.0639675091047067,
+       "enter_signals": 36,
+       "busy": 20,
+       "timeout": 0,
+       "filled": 16,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.4444444444444444
+      }
+     }
+    },
+    "old": {
+     "n": 0,
+     "decisions": 0,
+     "enter_signals": 0,
+     "pending_timeout": 0,
+     "open_end": 0,
+     "busy": 0,
+     "orders_active": 0,
+     "filled": 0,
+     "fill_rate": null,
+     "timeout_rate": null,
+     "signal_fill_rate": null,
+     "busy_rate": null,
+     "avg_fill_wait_bars": null,
+     "hold_reasons": {},
+     "branch_enter": {},
+     "branch_counts": {},
+     "branch_timeout": {},
+     "branch_busy": {},
+     "branches": {}
+    },
+    "new": {
+     "n": 61,
+     "win_rate": 0.5081967213114754,
+     "avg_r": 0.13789476583417679,
+     "net_r": 8.411580715884783,
+     "gross_r": 29.95466269404554,
+     "fee": 21.543081978160753,
+     "fee_r_per_trade": 0.35316527833050415,
+     "avg_win_r": 1.5834797367697653,
+     "avg_loss_r": -1.3558763707992645,
+     "payoff_ratio": 1.1678643944774498,
+     "profit_factor": 1.206793207626698,
+     "worst_trade_r": -1.9368327434327033,
+     "best_trade_r": 2.1649930735990552,
+     "max_consec_losses": 4,
+     "tail_loss_1p5": 3,
+     "big_win_2r": 3,
+     "max_dd_r": -9.516942287872444,
+     "tp_n": 31,
+     "sl_n": 30,
+     "trail_n": 0,
+     "decisions": 12161,
+     "enter_signals": 152,
+     "pending_timeout": 0,
+     "open_end": 1,
+     "busy": 90,
+     "orders_active": 62,
+     "filled": 62,
+     "fill_rate": 1.0,
+     "timeout_rate": 0.0,
+     "signal_fill_rate": 0.40789473684210525,
+     "busy_rate": 0.5921052631578947,
+     "avg_fill_wait_bars": 1.0,
+     "hold_reasons": {
+      "no_cross": 11623,
+      "side_filter": 268,
+      "trend_ema_filter": 46,
+      "vol_filter": 37,
+      "risk_gate": 29,
+      "rr_net_failed": 29,
+      "micro_adx_high": 6
+     },
+     "branch_enter": {
+      "ema_trend": 152
+     },
+     "branch_counts": {
+      "ema_trend": 12161
+     },
+     "branch_timeout": {},
+     "branch_busy": {
+      "ema_trend": 90
+     },
+     "branches": {
+      "ema_trend": {
+       "n": 61,
+       "win_rate": 0.5081967213114754,
+       "net_r": 8.411580715884783,
+       "gross_r": 29.95466269404554,
+       "fee": 21.543081978160753,
+       "avg_r": 0.13789476583417679,
+       "payoff_ratio": 1.1678643944774498,
+       "profit_factor": 1.206793207626698,
+       "enter_signals": 152,
+       "busy": 90,
+       "timeout": 0,
+       "filled": 62,
+       "fill_rate": 1.0,
+       "timeout_rate": 0.0,
+       "signal_fill_rate": 0.40789473684210525
+      }
+     }
+    }
+   }
+  }
+ }
+}

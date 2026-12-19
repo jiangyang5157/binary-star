@@ -1,0 +1,50 @@
+# XAUT round2: 15m EMA entries too costly (fee ~0.44R/trade on short-only ADX22).
+# Test macro (1h) EMA cross as the signal (fewer, larger trades); entry still next 15m open; fixed ATR SL/TP.
+- id: xaut_macro_short_base
+  description: "XAUT: macro 1h EMA 8/21/55 cross, short-only, no macro alignment req, ADX0, ATR2.0"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 4, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short}
+- id: xaut_macro_short_both
+  description: "XAUT: macro 1h cross, both sides, ADX0, ATR2.0"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 4, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: both}
+- id: xaut_macro_short_adx20
+  description: "XAUT: macro 1h cross short-only ADX>=20 ATR2.0"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 4, require_macro_alignment: false, require_trend_ema: true, min_adx: 20, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short}
+- id: xaut_macro_short_adx25
+  description: "XAUT: macro 1h cross short-only ADX>=25 ATR2.0"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 4, require_macro_alignment: false, require_trend_ema: true, min_adx: 25, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short}
+- id: xaut_macro_short_atr2p5
+  description: "XAUT: macro 1h cross short-only ADX0 ATR2.5"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 4, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, atr_stop: 2.5, target_r: 2.0, order_type: market, allow_side: short}
+- id: xaut_macro_short_target1p5
+  description: "XAUT: macro 1h cross short-only ADX0 ATR2.0 target1.5R"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 4, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, atr_stop: 2.0, target_r: 1.5, order_type: market, allow_side: short}
+- id: xaut_macro_short_age2
+  description: "XAUT: macro 1h cross short-only ADX0 ATR2.0 cross_age<=2"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 2, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short}
+- id: xaut_macro_21x55_short
+  description: "XAUT: macro 1h EMA 21/55/200 cross short-only ADX0 ATR2.0"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 21, slow: 55, trend: 200, signal_timeframe: macro, cross_max_age: 4, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short}

@@ -1,0 +1,33 @@
+schema: 1
+strategy: ema_trend
+read_mode: none
+read_support:
+- none
+release: ema_macro_trend_xaut_v1
+read:
+  min_confidence: 0.55
+  require_alignment_not_conflicting: true
+risk:
+  risk_pct: 0.5
+  min_sl_atr: 0.5
+  min_rr: 1.2
+  min_rr_net: 1.2
+ema_trend:
+  fast: 8
+  slow: 21
+  trend: 55
+  signal_timeframe: macro
+  cross_max_age: 1
+  require_macro_alignment: false
+  require_trend_ema: true
+  min_adx: 0
+  max_adx: 28
+  atr_stop: 2.0
+  target_r: 2.0
+  order_type: market
+  allow_side: short
+  exclude_vol_states:
+  - extreme
+  exclude_squeeze: true
+exit_overlay:
+  mode: none

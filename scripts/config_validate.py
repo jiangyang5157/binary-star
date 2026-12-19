@@ -70,10 +70,10 @@ def main() -> int:
         dc = load_decision_config(symbol="BTCUSDT")
         print(f"strategy_decision: OK (BTCUSDT -> strategy={dc['strategy']} release={dc.get('release')} read_mode={dc['read_mode']} read_support={dc.get('read_support')} exit_overlay={dc.get('exit_overlay')})")
         try:
-            load_decision_config(symbol="XAUTUSDT")
-            print("WARN strategy_decision: XAUTUSDT is bound (currently expected unbound until XAUT strategy final)")
+            xc = load_decision_config(symbol="XAUTUSDT")
+            print(f"strategy_decision: OK (XAUTUSDT -> strategy={xc['strategy']} release={xc.get('release')} read_mode={xc['read_mode']} exit_overlay={xc.get('exit_overlay')})")
         except Exception:
-            print("strategy_decision: XAUTUSDT unbound (expected; XAUT strategy later)")
+            print("strategy_decision: XAUTUSDT unbound")
         load_decision_config(path="research/step4/base/strategy_decision.vp_regime.yaml")
         print("strategy_decision: research base OK (vp_regime)")
     except Exception as e:  # noqa: BLE001

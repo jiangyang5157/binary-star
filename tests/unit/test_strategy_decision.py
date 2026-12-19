@@ -200,8 +200,15 @@ def test_symbol_binding_and_read_support_contract():
     assert dc["exit_overlay"] == {"mode": "none"}   # trailing default none; BTC has no override
     assert dc["ema_adx_band"]["min_adx"] == 28 and dc["ema_adx_band"]["max_adx"] == 30
     assert dc["symbol"] == "BTCUSDT"
+    xc = load_decision_config("XAUTUSDT")
+    assert xc["strategy"] == "ema_trend" and xc["release"] == "ema_macro_trend_xaut_v1"
+    assert xc["read_mode"] == "none" and xc["read_support"] == ["none"]
+    assert xc["exit_overlay"] == {"mode": "none"}
+    p = xc["ema_trend"]
+    assert p["signal_timeframe"] == "macro" and p["allow_side"] == "short" and p["max_adx"] == 28
+    assert p["exclude_vol_states"] == ["extreme"] and p["exclude_squeeze"] is True
     with pytest.raises(ValueError):
-        load_decision_config("XAUTUSDT")          # unbound → fail-closed until XAUT strategy
+        load_decision_config("ETHUSDT")           # unknown/unbound symbol → fail-closed
     bad = copy.deepcopy(dc); bad["read_mode"] = "required"
     with pytest.raises(ValueError):
         validate_decision_config(bad)             # release read_support=[none]

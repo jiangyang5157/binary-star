@@ -1,0 +1,44 @@
+# XAUT round5: audit of macro-age1 short (full +2.97R) showed extreme vol -8.04R (n9), squeeze -6.88R (n6), ADX30+ -7.65R (n14).
+# Pre-register simple risk filters (not broad tuning): avoid extreme vol / squeeze / ADX30+.
+- id: xaut_ma1_short_base
+  description: "control: macro age1 short ATR2.0 TP2R"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 1, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short}
+- id: xaut_ma1_short_maxadx30
+  description: "macro age1 short + max_adx 30"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 1, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, max_adx: 30, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short}
+- id: xaut_ma1_short_exvol
+  description: "macro age1 short + exclude extreme vol"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 1, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short, exclude_vol_states: [extreme]}
+- id: xaut_ma1_short_exsqueeze
+  description: "macro age1 short + exclude squeeze state"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 1, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short, exclude_squeeze: true}
+- id: xaut_ma1_short_exvol_squeeze
+  description: "macro age1 short + exclude extreme vol & squeeze"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 1, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short, exclude_vol_states: [extreme], exclude_squeeze: true}
+- id: xaut_ma1_short_allfilters
+  description: "macro age1 short + exclude extreme vol & squeeze + max_adx30"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 1, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, max_adx: 30, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short, exclude_vol_states: [extreme], exclude_squeeze: true}
+- id: xaut_ma1_short_exvol_adx
+  description: "macro age1 short + exclude extreme vol + max_adx30"
+  overrides:
+    strategy: ema_trend
+    read_mode: none
+    ema_trend: {fast: 8, slow: 21, trend: 55, signal_timeframe: macro, cross_max_age: 1, require_macro_alignment: false, require_trend_ema: true, min_adx: 0, max_adx: 30, atr_stop: 2.0, target_r: 2.0, order_type: market, allow_side: short, exclude_vol_states: [extreme]}

@@ -101,8 +101,11 @@ def _audit_checks(trades: List[dict], sym: str, cfg: dict, sim: dict, cost: dict
         if ts in seen: bad("duplicate_ts", f"ts={ts}")
         seen.add(ts)
         if not (math.isfinite(entry) and math.isfinite(sl) and math.isfinite(tp) and math.isfinite(r)): bad("nonfinite", f"ts={ts}")
-        if side == "long" and not (sl < entry < tp): bad("sl_tp_side", f"long ts={ts} sl={sl} entry={entry} tp={tp}")
-        if side == "short" and not (tp < entry < sl): bad("sl_tp_side", f"short ts={ts} sl={sl} entry={entry} tp={tp}")
+        # market entry can gap through the initial stop on the next open; allow that specific case
+        # (stop is already breached at entry; simulator exits on the fill bar at open∓slip)
+        _gap_entry = (otype == "market" and ((side == "long" and entry <= sl < tp) or (side == "short" and tp < sl <= entry)))
+        if side == "long" and not (sl < entry < tp) and not _gap_entry: bad("sl_tp_side", f"long ts={ts} sl={sl} entry={entry} tp={tp}")
+        if side == "short" and not (tp < entry < sl) and not _gap_entry: bad("sl_tp_side", f"short ts={ts} sl={sl} entry={entry} tp={tp}")
         if fill_ts <= ts: bad("fill_after_signal", f"ts={ts} fill_ts={fill_ts}")
         if exit_ts < fill_ts: bad("exit_before_fill", f"ts={ts} fill_ts={fill_ts} exit_ts={exit_ts}")
         if int(fill_ts - ts) < int(t.get("fill_wait_bars", 0) * m_ms) - 1: bad("fill_wait_consistency", f"ts={ts}")

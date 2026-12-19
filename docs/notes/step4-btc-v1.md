@@ -9,7 +9,7 @@
 
 - **strategy_id**：`ema_adx_band`；**release**：`ema_adx_band_btc_v1`；**BTCUSDT only**。
 - **read_mode: none**：不读 Step3；Step3 v1.2 仍 frozen 保留为可选层，release `read_support: [none]`，绑定 required 会校验报错；主线零 LLM。
-- **XAUTUSDT 未绑定**：调用 fail-closed（`no strategy binding for symbol`），等 XAUT 独立策略；不得直接复用 BTC 参数（360d XAUT cap30 −4.900R）。
+由独立 XAUT 策略 `ema_macro_trend_xaut_v1` 处理（见 `docs/notes/step4-xaut-v1.md`）；**不得直接复用 BTC 参数**（360d XAUT cap30 −4.900R）。
 - 主线 binding 在 `config/strategy_decision.yaml`；参数在 `config/strategies/ema_adx_band_btc_v1.yaml`；研究历史在 `research/step4/`（不参与 workflow）。
 
 ## 规则（固定）
@@ -48,6 +48,6 @@
 ## Final freeze（2026-12-19）
 
 - **tag**：`step4-btc-v1`；final audit：`research/step4/reports/step4-audit-btc-v1-final.md`（canonical `data/`；n=30，net +19.629R，PF 2.53，worst −1.34，maxDD −2.49，funnel/integrity 全部 ✅）。
-- 主线：`config/strategy_decision.yaml` → BTCUSDT → `ema_adx_band` / `ema_adx_band_btc_v1`；XAUT 未绑定 fail-closed；`defaults.exit_overlay: {mode:none}`，BTC 无 override；`read_mode:none`（Step3 保留可选）。
+- 主线：`config/strategy_decision.yaml` → BTCUSDT → `ema_adx_band` / `ema_adx_band_btc_v1`；XAUT → 独立 `ema_macro_trend_xaut_v1`；`defaults.exit_overlay: {mode:none}`，BTC 无 override；`read_mode:none`（Step3 保留可选）。
 - 冻结边界：**research-final**（数据/规则/配置/审计/归档已冻结）；**forward/paper/实盘验证未做**，不宣称 live validated。trailing 调研结论是不采用，保持 fixed SL/TP。
-- 下一 track：XAUT 独立研究（不继承 BTC release；`data/XAUTUSDT` 12,161 obs，2026-03-26 上市后全部可用；研究通过后才建自己的 release/binding）。BTC forward 可并行另行开始，不阻塞 XAUT。
+- 下一 track：XAUT 独立研究已完成 candidate v1（`docs/notes/step4-xaut-v1.md`；`ema_macro_trend_xaut_v1`，short-only macro 1h cross + risk filters；research candidate，非 live）。

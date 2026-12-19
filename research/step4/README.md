@@ -16,7 +16,7 @@
 - `base/strategy_decision.vp_regime.yaml`：研究用的原始 flat base（vp_regime 配置；历史研究 runner 的 base）。
 - `configs/`：所有研究 variant YAML（vp_regime rounds、ema_trend rounds 1–7、squeeze rounds、ADX cap、side ablation 等）。
 - `reports/`：baseline / round / 360d / 720d / audit / data-audit / research-log / research-plan / audit-tooling / 早期 step4 read A/B 等（含 JSON/CSV）。
-- 旧 `vp_regime` / `squeeze_breakout` / `ema_trend` 其他版本：代码模块保留为 research/非默认；主线不注册；XAUT 不绑定。
+- 旧 `vp_regime` / `squeeze_breakout` / `ema_trend` 其他版本：代码模块保留为 research/非默认；主线不注册。XAUT 只绑定自己的 `ema_macro_trend_xaut_v1`。
 
 ## 复现 / 继续研究
 

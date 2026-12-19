@@ -163,6 +163,13 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
             raise ValueError(f"{sid} 目前只支持 order_type=market")
         if str(ep.get("allow_side") or "both") not in ("both", "long", "short"):
             raise ValueError(f"{sid}.allow_side 必须是 both|long|short")
+        if str(ep.get("signal_timeframe") or "micro") not in ("micro", "macro"):
+            raise ValueError(f"{sid}.signal_timeframe 必须是 micro|macro")
+        _ev = ep.get("exclude_vol_states") or []
+        if not isinstance(_ev, list) or any(str(x) not in ("normal", "compressing", "expanding", "extreme") for x in _ev):
+            raise ValueError(f"{sid}.exclude_vol_states 必须是 vol state 列表")
+        if not isinstance(ep.get("exclude_squeeze", False), bool):
+            raise ValueError(f"{sid}.exclude_squeeze 必须是 bool")
         _mn = float(ep.get("min_adx", 0) or 0); _mx = float(ep.get("max_adx", 0) or 0)
         if _mn < 0 or _mx < 0 or (_mx and _mx < _mn):
             raise ValueError(f"{sid} min_adx/max_adx 无效（max_adx 为 0 关闭）")

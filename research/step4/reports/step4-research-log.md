@@ -203,3 +203,13 @@
 - `step4-btc-v1` tag；final audit `research/step4/reports/step4-audit-btc-v1-final.md`（canonical data；n=30，net +19.629R，PF 2.53，worst −1.34，maxDD −2.49，全部 checks ✅）。
 - 冻结：`ema_adx_band` / `ema_adx_band_btc_v1`、BTC binding、read_mode none、fixed SL 2.5 ATR/TP 2R、exit_overlay default none、BTC 无 override。
 - 边界：research-final，不是 live/forward validated；trailing 已研究不采用；XAUT 独立下一 track。
+
+## XAUT 独立调研（2026-12-19；0 LLM）
+
+- 数据：canonical XAUT 12,161 obs（2026-04→12；−23.3% 下行）；dev 9,092 / val 3,069；无 old/new；另建 1h_4h 1,396 obs（未采用）。
+- 15m EMA 全系多为负（short-only ADX22 ATR2.0 −1.06R n25；long-only −12.37R）；squeeze −4.15R；vp −42R；1h_4h micro −3.8R / macro age4 short +0.59R。
+- **macro 1h EMA 8/21 cross age1 short-only baseline**：full +2.968R n70（dev +2.889 / val +0.079）。
+- audit 显示 extreme vol −8.04R、squeeze −6.88R、ADX30+ −7.65R 是尾部亏损源；加风险 filters。
+- **最终 candidate `ema_macro_trend_xaut_v1`**：macro 1h cross age1 short-only + macro ADX≤28 + exclude extreme vol/squeeze；ATR2.0/TP2R；full **+13.917R n55** / dev +9.801 n42 / val +4.116 n13；PF1.41；worst −1.94；maxDD −6.86；audit 全 ✅（`xaut-audit-final-*`）。
+- 邻域：max_adx30 +11.195 / 32 +12.530；exvol_exp +11.483；age2 +9.303；无 filter +2.968 → dev/val 均正。
+- 风险：short-only + 9mo 下行；n小；月度混合；filters 有 post-hoc；fee 19.5R；不 live。已绑定 XAUTUSDT → `ema_trend` / `ema_macro_trend_xaut_v1` / read_mode none；报告 `step4-xaut-strategy-report.md`、`docs/notes/step4-xaut-v1.md`。

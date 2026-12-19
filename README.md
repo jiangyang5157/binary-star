@@ -98,3 +98,5 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - **data canonical 收口（2026-12-19）**：`data/` = BTC 720d（34,654 obs）+ XAUT 全部可用（12,161 obs，2026-03-26 上市后）；旧 180d + Step3 119 reads 归档 `research/step4/data_180/`；`data_360/`、`data_720/` 保留 research roots。
 
 - [`research/step4/reports/step4-trailing-report.md`](research/step4/reports/step4-trailing-report.md) — **BTC trailing overlay 调研：无 old/new 都改善的配置；不采用 trailing，v1 fixed SL/TP 保持**
+
+- [`docs/notes/step4-xaut-v1.md`](docs/notes/step4-xaut-v1.md) — **Step4-XAUT candidate v1 (`ema_macro_trend_xaut_v1`)：macro 1h cross short-only + risk filters；55 closed net +13.917R / PF 1.41；dev +9.80 / val +4.12；short-only/down-regime 风险**
