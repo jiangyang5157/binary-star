@@ -124,3 +124,13 @@ def test_live_preflight_cap_risk_and_min_qty(tmp_path, monkeypatch):
     eq = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": 0.5,
                                                     "balance_usdt": 1000}).json()
     assert eq["ok"] is True and eq["risk_base_source"] == "equity" and eq["risk_base_usdt"] == 1000.0
+
+
+def test_live_preflight_risk_override_validation(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    c = TestClient(app)
+    for bad in ("0.55", "0.05", "0", "-0.1", "100.1"):
+        r = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": bad, "balance_usdt": 1000})
+        assert r.status_code == 400, (bad, r.status_code, r.text)
+    ok = c.get("/api/step4/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": "1.0", "balance_usdt": 1000})
+    assert ok.status_code == 200 and ok.json()["risk_pct_effective"] == 1.0

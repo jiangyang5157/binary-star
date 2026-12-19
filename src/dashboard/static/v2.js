@@ -212,6 +212,21 @@
     function val(id) { var x = (document.getElementById(id).value || "").trim(); return x === "" ? null : Number(x); }
     function currentSymbol() { return document.getElementById("live-symbol").value; }
     function currentCap() { return val("live-cap"); }
+    function riskError() {
+      var raw = (document.getElementById("live-risk").value || "").trim();
+      if (raw === "") return ""; // blank = use decision risk (0.5)
+      var r = Number(raw);
+      if (!isFinite(r) || r <= 0 || r > 100 || Math.abs(r * 10 - Math.round(r * 10)) > 1e-9) return "Use one decimal place, >0 and <=100 (e.g. 0.1, 0.5, 1.0).";
+      return "";
+    }
+    var liveEnabled = false;
+    function syncRisk() {
+      var err = riskError();
+      var el = document.getElementById("live-risk-error"); if (el) el.textContent = err;
+      var inp = document.getElementById("live-risk"); if (inp) inp.style.borderColor = err ? "#e07a7a" : "";
+      var st = document.getElementById("live-start"); if (st) st.disabled = !liveEnabled || !!err;
+      return err;
+    }
     function renderPreflight(d) {
       var box = document.getElementById("live2-preflight");
       if (!d) { box.innerHTML = ""; return; }
@@ -240,6 +255,7 @@
     }
     var previewTimer = null;
     async function preflight() {
+      if (syncRisk()) { document.getElementById("live2-preflight").innerHTML = '<div class="notice warn">Fix Risk % first: ' + esc(syncRisk()) + '</div>'; return; }
       var sym = currentSymbol(); var risk = val("live-risk"); var cap = currentCap();
       try {
         var d = await api("/api/step4/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""));
@@ -250,8 +266,9 @@
       } catch (e) { document.getElementById("live2-preflight").innerHTML = '<div class="notice warn">Size preview failed: ' + esc(e.message) + '</div>'; }
     }
     function schedulePreview() {
+      syncRisk();
       clearTimeout(previewTimer);
-      previewTimer = setTimeout(function () { fetchEquity(); preflight(); }, 250);
+      previewTimer = setTimeout(function () { if (syncRisk()) return; fetchEquity(); preflight(); }, 250);
     }
     function renderSessions(d) {
       var sessions = d.sessions || {}; var syms = d.symbols || [];
@@ -272,8 +289,10 @@
       var enabled = !!d.live_enabled;
       document.getElementById("v2-banner").innerHTML = '<div class="notice ' + (enabled ? 'warn' : '') + '"><b>' + (enabled ? "LIVE ENABLED" : "LIVE DISABLED") + '</b> · real-money Spot Margin Cross · ' + esc(d.message || "") + '</div>';
       var eq = document.getElementById("live-equity"); if (eq) { var sessions = d.sessions || {}; var s = sessions[currentSymbol()] || {}; eq.value = s.equity_usdt ? Number(s.equity_usdt).toFixed(2) : "—"; }
+      liveEnabled = enabled;
       var start = document.getElementById("live-start"), stop = document.getElementById("live-stop");
-      if (start) start.disabled = !enabled; if (stop) stop.disabled = false;
+      syncRisk();
+      if (stop) stop.disabled = false;
       renderSessions(d);
       document.getElementById("live2-bindings").innerHTML = bindingsHtml(d.bindings || {});
       try { var a = await api("/api/step4/audits?basis=actual&limit=8"); document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + badge(r.actual ? "ACTUAL (live)" : (r.basis || "—"), r.actual ? "bull" : "neutral") + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>'; } catch (e) { /* keep */ }
@@ -285,6 +304,7 @@
     ["live-risk", "live-cap"].forEach(function (id) { var el = document.getElementById(id); if (el) el.oninput = schedulePreview; });
     document.getElementById("live-start").onclick = async function () {
       var sym = currentSymbol(); var risk = val("live-risk"); var cap = currentCap();
+      if (syncRisk()) { alert("Fix Risk % first: " + syncRisk()); return; }
       if (!window.confirm("START REAL-MONEY LIVE for " + sym + "?\nBinance Spot Margin Cross; cap " + (cap == null ? "none (risk base = realtime equity)" : "$" + cap) + "; risk " + (risk == null ? "0.5" : risk) + "% of risk base; no daily-loss halt.\nReal orders will be sent by the live loop after you confirm.")) return;
       this.disabled = true;
       try { await api("/api/step4/live/start?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); } finally { this.disabled = false; }

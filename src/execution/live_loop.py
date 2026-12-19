@@ -8,6 +8,7 @@ superseded by a newer ENTER. All real orders require the user to Start live expl
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 from typing import Callable, Dict, Optional
@@ -26,6 +27,19 @@ from src.store.paths import data_root_for
 from src.utils.run_log import log_event, new_id
 
 _STAGE = "live"
+
+
+def validate_risk_pct(value) -> Optional[float]:
+    """Risk override: optional; if set must be > 0, <= 100, and one decimal place."""
+    if value is None or value == "":
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("risk_pct must be a number with one decimal place (0.1–100)")
+    if not math.isfinite(v) or v <= 0 or v > 100 or abs(v * 10 - round(v * 10)) > 1e-9:
+        raise ValueError("risk_pct must be > 0, <= 100, with one decimal place (e.g. 0.1, 0.5, 1.0)")
+    return round(v, 1)
 
 
 class MinTsDecisionSource:
@@ -78,6 +92,7 @@ class LiveLoop:
         self.run_id = run_id or new_id("live")
         self.tick_seconds = max(1.0, float(tick_seconds))
         self.cap_usdt = None if cap_usdt is None else float(cap_usdt)
+        risk_pct_override = validate_risk_pct(risk_pct_override)
         self.broker = broker or BinanceMarginBroker(self._make_client(), self.symbol,
                                                      bar_ms=interval_ms(str(_profile.active_profile(self.cfg)["micro"])))
         self._raw_source = decision_source or decision_source_for(self.symbol, self.cfg, cache_ttl=0.0, items_ttl=0.0)

@@ -20,7 +20,7 @@ from src.execution.decision_sources import decision_source_for
 from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
 from src.execution.live_loop import (get_live, live_enabled, live_status, start_live,
-                                     stop_live)
+                                     stop_live, validate_risk_pct)
 from src.execution.paper_replay import run_paper_replay
 from src.execution.sizing import preview_sizing
 from src.stages.portfolio_outcome_audit import audit_symbol
@@ -417,6 +417,7 @@ def step4_live_start(request: Request, symbol: str = Query(...),
         raise HTTPException(status_code=400, detail="real live disabled: start server with ENABLE_REAL_LIVE=1")
     cfg = load_system_config()
     try:
+        risk_pct = validate_risk_pct(risk_pct)
         loop = start_live(symbol, risk_pct_override=risk_pct, cap_usdt=cap_usdt)
         out = loop.status()
         _action(request, "live_start", symbol=symbol.upper(), run_id=out.get("run_id"),
@@ -447,6 +448,7 @@ def step4_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: O
     """Optional read-only sizing check; live-enabled + no cap uses realtime Binance equity (no order)."""
     cfg = load_system_config()
     try:
+        risk_pct = validate_risk_pct(risk_pct)
         equity_source = "cap" if cap_usdt is not None else None
         if balance_usdt is None and cap_usdt is None and live_enabled():
             try:

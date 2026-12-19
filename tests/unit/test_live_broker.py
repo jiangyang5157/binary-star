@@ -4,6 +4,8 @@ from __future__ import annotations
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from src.execution.binance_broker import BinanceMarginBroker
 from src.execution.brokers import BrokerEvent, Position
 from src.execution.decision_sources import DecisionView
@@ -193,3 +195,14 @@ def test_live_loop_optional_cap_sets_risk_base(tmp_path, monkeypatch):
                      cap_usdt=None, min_decision_ts=0)
     loop2.runner.balance_usdt = 1000.0
     assert loop2.status()["cap_usdt"] is None and loop2.runner.risk_base_usdt() == 1000.0
+
+
+def test_live_loop_risk_pct_validation():
+    import pytest
+    from src.execution.live_loop import validate_risk_pct
+    assert validate_risk_pct(None) is None and validate_risk_pct("") is None
+    assert validate_risk_pct("0.1") == 0.1 and validate_risk_pct(0.5) == 0.5
+    assert validate_risk_pct("1.0") == 1.0 and validate_risk_pct(100) == 100.0
+    for bad in ("0", "-0.1", "0.55", "0.05", "1.25", "100.1", "abc"):
+        with pytest.raises(ValueError):
+            validate_risk_pct(bad)
