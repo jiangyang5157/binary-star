@@ -12,15 +12,6 @@
 <div class="section-head"><h2>Recent actual audits</h2><span class="hint">execution_outcome_audit · executed_order · paper/live</span></div>
 <section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Time</th><th>Symbol</th><th>Release</th><th>Side</th><th>Outcome</th><th class="num">R</th><th>Basis</th></tr></thead><tbody id="live2-actual"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody></table></section>
 
-<div class="section-head"><h2>Before you Start</h2><span class="hint">Spot Margin Cross · real money</span></div>
-<section class="card"><ol style="margin:4px 0 0 18px;line-height:1.9;color:var(--text-secondary);font-size:12px">
-  <li>Server must be started with <code>ENABLE_REAL_LIVE=1</code> and Binance Spot Margin Cross API credentials in <code>.env</code>; without it, Start is denied and no order is sent.</li>
-  <li>Start/Stop is per symbol and user-operated; no auto-start. Stop stops that symbol's loop; existing positions remain protected by SL/TP/OCO (not auto-closed).</li>
-  <li>One dashboard/server process only (single worker, no reload). Do not start a second server for the same DATA_ROOT.</li>
-  <li>No daily-loss halt; no LLM; no evolution; no gap/stop here. Open position is never reversed/replaced; pending entry is replaced by newer ENTER.</li>
-  <li>Risk is per symbol: blank cap → realtime equity × risk%; cap 100 → risk base/notional cap 100. 0.5% on two symbols ⇒ total open risk up to ~1% (shown in account summary).</li>
-</ol></section>
-
 <div class="section-head"><h2>Current bindings</h2><span class="hint">strategy release · priority · read mode · exit overlay</span></div>
 <div id="live2-bindings"><div class="card"><div class="empty">Loading…</div></div></div>
 {% endblock %}
