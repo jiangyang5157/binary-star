@@ -13,7 +13,8 @@ from typing import List, Optional
 from src.pipeline.data import load_system_config
 from src.pipeline.observation.config import load_observation_config
 from src.pipeline.strategy_decision.builder import build_decision_artifact
-from src.pipeline.strategy_decision.config import load_decision_config, load_decision_configs, validate_decision_config
+from src.pipeline.strategy_decision.config import load_decision_config, load_decision_portfolio, validate_decision_config
+from src.pipeline.strategy_decision.portfolio_output import build_portfolio_decision_artifact
 from src.stages import common
 from src.stages import observation as obs_stage
 from src.stages import observation_read as read_stage
@@ -31,19 +32,7 @@ def _obs_for(symbol: str, ts: int, cfg: dict, obs_cfg: dict) -> Optional[dict]:
 
 
 
-def _single_dec_cfg(symbol: str, dec_cfg: Optional[dict] = None) -> dict:
-    """阶段 1：主 stage 仍只支持单策略；多策略 binding 必须走 portfolio simulator，避免静默忽略低优先级。"""
-    if dec_cfg is not None:
-        return validate_decision_config(dec_cfg)
-    cfgs = load_decision_configs(symbol=symbol)
-    if len(cfgs) != 1:
-        raise ValueError(
-            f"{symbol}: multi-strategy binding ({len(cfgs)} strategies) is not wired into strategy_decision stage yet; "
-            "phase 1 portfolio simulator only (scripts/step4_portfolio_research.py). Do not silently run only top priority.")
-    return validate_decision_config(cfgs[0])
-
-
-def _read_for(symbol: str, ts: int, cfg: dict, dec_cfg: dict, read_mode: str) -> Optional[dict]:
+def _read_for(symbol: str, ts: int, cfg: dict, dec_cfg: Optional[dict], read_mode: str) -> Optional[dict]:
     if read_mode != "required":
         return None
     try:
@@ -52,18 +41,51 @@ def _read_for(symbol: str, ts: int, cfg: dict, dec_cfg: dict, read_mode: str) ->
         return None
 
 
+def _portfolio_payload(symbol: str, ts: int, cfg: dict, portfolio: dict, *,
+                       read_mode: Optional[str] = None, write: bool = True, force: bool = False) -> Optional[dict]:
+    """构造/落盘一个 ts 的无状态 portfolio_decision artifact（candidates + selected；无 busy/owner）。"""
+    ts = int(ts)
+    strategies = portfolio["strategies"]
+    if len(strategies) <= 1:
+        raise ValueError("portfolio path requires >=2 strategies")
+    required = any(str(x.get("read_mode") or "none") == "required" for x in strategies)
+    obs = _obs_for(symbol, ts, cfg, load_observation_config())
+    if obs is None:
+        return None
+    read_rec = _read_for(symbol, ts, cfg, None, "required") if required else None
+    payload = build_portfolio_decision_artifact(
+        symbol, ts, obs, cfg, strategies, portfolio["portfolio"], read_record=read_rec,
+        read_mode_override=read_mode, write=False)
+    path = artifacts.artifact_path("portfolio_decision", symbol, ts, payload["key"], cfg)
+    if path.is_file() and not force:
+        rec = artifacts.load_artifact("portfolio_decision", symbol, ts, payload["key"], cfg)
+        if rec is not None:
+            return rec
+    if write:
+        if path.is_file():
+            path.unlink()
+        artifacts.write_artifact("portfolio_decision", symbol, ts, payload["key"], payload, cfg)
+    return payload
+
+
 def build_decision(symbol: str, ts: int, cfg: Optional[dict] = None, dec_cfg: Optional[dict] = None,
                    *, read_mode: Optional[str] = None, write: bool = True,
                    force: bool = False) -> Optional[dict]:
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
-    dec_cfg = _single_dec_cfg(symbol, dec_cfg)
+    ts = int(ts)
+    if dec_cfg is None:
+        portfolio = load_decision_portfolio(symbol)
+        if len(portfolio["strategies"]) > 1:
+            return _portfolio_payload(symbol, ts, cfg, portfolio, read_mode=read_mode, write=write, force=force)
+        dec_cfg = validate_decision_config(portfolio["strategies"][0])
+    else:
+        dec_cfg = validate_decision_config(dec_cfg)
     mode = str(read_mode or dec_cfg.get("read_mode") or "none")
     if dec_cfg.get("read_support") is not None and mode not in dec_cfg["read_support"]:
         raise ValueError(f"{symbol}: read_mode={mode} 不被 release read_support={dec_cfg['read_support']} 支持")
     if str((dec_cfg.get("exit_overlay") or {}).get("mode") or "none") != "none":
         raise ValueError(f"{symbol}: exit_overlay non-none 尚未接入主执行链（research only）；当前只允许 none")
-    ts = int(ts)
     obs = _obs_for(symbol, ts, cfg, load_observation_config())
     if obs is None:
         return None
@@ -82,12 +104,62 @@ def build_decision(symbol: str, ts: int, cfg: Optional[dict] = None, dec_cfg: Op
     return payload
 
 
+def _run_portfolio(symbol: str, ts_list: List[int], cfg: dict, portfolio: dict, *,
+                   read_mode: Optional[str] = None, write: bool = True, force: bool = False,
+                   log: bool = True, run_id: Optional[str] = None) -> dict:
+    t0 = time.monotonic()
+    run_id = run_id or keys.ts_name(int(time.time() * 1000)).replace("T", "_").replace("Z", "")
+    strategies = sorted(portfolio["strategies"], key=lambda x: int(x.get("priority", 0)))
+    rels = [s.get("release") for s in strategies]
+    if log:
+        log_event("strategy_decision", "start", symbol=symbol, count=len(ts_list), read_mode=read_mode or "per-strategy",
+                  mode="portfolio", strategies=rels, run_id=run_id)
+    built = reused = skipped = failed = 0
+    for ts in ts_list:
+        ts = int(ts)
+        try:
+            obs = _obs_for(symbol, ts, cfg, load_observation_config())
+            if obs is None:
+                skipped += 1
+                continue
+            required = any(str(x.get("read_mode") or "none") == "required" for x in strategies)
+            read_rec = _read_for(symbol, ts, cfg, None, "required") if required else None
+            payload = build_portfolio_decision_artifact(
+                symbol, ts, obs, cfg, strategies, portfolio["portfolio"], read_record=read_rec,
+                read_mode_override=read_mode, write=False)
+            path = artifacts.artifact_path("portfolio_decision", symbol, ts, payload["key"], cfg)
+            if path.is_file() and not force:
+                reused += 1
+                continue
+            if write:
+                if path.is_file():
+                    path.unlink()
+                artifacts.write_artifact("portfolio_decision", symbol, ts, payload["key"], payload, cfg)
+            built += 1
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            log_event("strategy_decision", "error", level="error", symbol=symbol, ts=ts, error=str(exc)[:300], run_id=run_id)
+    stats = {"symbol": symbol, "built": built, "reused": reused, "skipped": skipped, "failed": failed,
+             "read_mode": read_mode or "per-strategy", "mode": "portfolio", "strategies": rels,
+             "elapsed_ms": int((time.monotonic() - t0) * 1000)}
+    if log:
+        log_event("strategy_decision", "done", run_id=run_id, **stats)
+    return stats
+
+
 def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, dec_cfg: Optional[dict] = None,
         *, read_mode: Optional[str] = None, write: bool = True, force: bool = False,
         log: bool = True, run_id: Optional[str] = None) -> dict:
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
-    dec_cfg = _single_dec_cfg(symbol, dec_cfg)
+    if dec_cfg is None:
+        portfolio = load_decision_portfolio(symbol)
+        if len(portfolio["strategies"]) > 1:
+            return _run_portfolio(symbol, ts_list, cfg, portfolio, read_mode=read_mode, write=write,
+                                  force=force, log=log, run_id=run_id)
+        dec_cfg = validate_decision_config(portfolio["strategies"][0])
+    else:
+        dec_cfg = validate_decision_config(dec_cfg)
     mode = str(read_mode or dec_cfg.get("read_mode") or "none")
     if dec_cfg.get("read_support") is not None and mode not in dec_cfg["read_support"]:
         raise ValueError(f"{symbol}: read_mode={mode} 不被 release read_support={dec_cfg['read_support']} 支持")
@@ -121,11 +193,10 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, dec_cfg: Op
             failed += 1
             log_event("strategy_decision", "error", level="error", symbol=symbol, ts=ts, error=str(exc)[:300], run_id=run_id)
     stats = {"symbol": symbol, "built": built, "reused": reused, "skipped": skipped, "failed": failed,
-             "read_mode": mode, "elapsed_ms": int((time.monotonic() - t0) * 1000)}
+             "read_mode": mode, "mode": "single", "elapsed_ms": int((time.monotonic() - t0) * 1000)}
     if log:
         log_event("strategy_decision", "done", run_id=run_id, **stats)
     return stats
-
 
 def main(argv: Optional[List[str]] = None) -> None:
     ap = argparse.ArgumentParser(description="Stage 4: strategy_decision（本地 vp_regime + risk/cost gate → OrderIntent/HOLD；不调 LLM）")
@@ -155,7 +226,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         ts_list = [common.parse_ts(args.ts, cfg)]
     st = run(symbol, ts_list, cfg, read_mode=args.read_mode, write=not args.no_write, force=args.force)
     print(f"{symbol}: built={st['built']} reused={st['reused']} skipped={st['skipped']} failed={st['failed']} "
-          f"read_mode={st['read_mode']} ({st['elapsed_ms']}ms)")
+          f"mode={st.get('mode','single')} read_mode={st['read_mode']} ({st['elapsed_ms']}ms)")
     if st["failed"]:
         raise SystemExit(1)
 

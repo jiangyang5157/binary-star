@@ -102,3 +102,5 @@ Commands (data, decisions, audit/patch, live loop, dashboard) are in
 - [`docs/notes/step4-xaut-v1.md`](docs/notes/step4-xaut-v1.md) — **Step4-XAUT candidate v1 (`ema_macro_trend_xaut_v1`)：macro 1h cross short-only + risk filters；55 closed net +13.917R / PF 1.41；dev +9.80 / val +4.12；short-only/down-regime 风险**
 
 - [`research/step4/reports/step4-portfolio-phase1.md`](research/step4/reports/step4-portfolio-phase1.md) — **multi-strategy portfolio phase1：symbol `strategies` + 显式 priority + one-symbol-one-order arbitration simulator；426 tests；live/stage/dashboard 接入待 phase2**
+
+- [`research/step4/reports/step4-portfolio-phase2.md`](research/step4/reports/step4-portfolio-phase2.md) — **multi-strategy portfolio phase2：Step4 无状态 `portfolio_decision`（candidates + selected + suppressed_by_priority；无 busy/owner）；429 tests**

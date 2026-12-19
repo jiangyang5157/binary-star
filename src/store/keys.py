@@ -37,6 +37,7 @@ READ_VERSION = "1"
 RULE_READ_VERSION = "1"
 OBSERVATION_READ_VERSION = "3"
 STRATEGY_DECISION_VERSION = "1"
+PORTFOLIO_DECISION_VERSION = "1"
 DECISION_VERSION = "1"
 AUDIT_VERSION = "3"
 EVOLVE_VERSION = "1"
@@ -176,6 +177,18 @@ def strategy_decision_key(observation_key_str: str, strategy_id: str, strategy_h
     """Step4 strategy_decision key（新公式；不复用旧 decision_key）。"""
     return H("strategy_decision", observation_key_str, strategy_id, strategy_hash,
              read_mode, observation_read_key or "", decision_version, risk_hash, cost_model_hash)
+
+
+def portfolio_decision_key(observation_key_str: str, binding_hash: str,
+                           observation_read_key: str = "",
+                           decision_version: str = PORTFOLIO_DECISION_VERSION) -> str:
+    """Step4 无状态多策略输出 key：observation + portfolio binding hash + read + version。
+
+    binding_hash 含：release/strategy/priority/read_mode/exits/params/risk/cost/pending。
+    不包含 busy/owner/仓位（这些属 order management/live loop，不参与 Step4 key）。
+    """
+    return H("portfolio_decision", observation_key_str, binding_hash, observation_read_key or "",
+             decision_version)
 
 
 def decision_key(read_key_str: str, strategies: Dict[str, str],

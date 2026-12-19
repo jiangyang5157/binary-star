@@ -221,3 +221,12 @@
 - `src/pipeline/strategy_decision/portfolio.py`：one-symbol-one-order priority arbitration simulator；flat 按 priority；suppressed_busy while position（含 exit bar）；owner-only exit；fixed SL/TP；gap handling；selected/suppressed/owner records。
 - `scripts/step4_portfolio_research.py`；`tests/unit/test_portfolio_priority.py` 4 tests；single portfolio reproduces BTC +19.629R / XAUT +13.917R；426 tests passed；config 0/0。
 - `strategy_decision` stage 对 multi binding 明确报错（不静默只跑 top）；dashboard/live 尚未接（phase2）。
+
+
+## Multi-strategy portfolio phase 2 — 无状态 Step4 输出（2026-12-19；0 LLM）
+
+- 新 `portfolio_output.py`：candidates（priority 升序）+ `selected`（最高优先级合法 enter）+ `suppressed_by_priority`；**无 busy/owner/仓位状态**；不输出多张可执行订单。
+- 新 artifact `portfolio_decision`（`portfolio_decision/v1`；`stateless:true`）；key=`portfolio_decision_key(obs, binding_hash, read_key)`；binding_hash 含 release/priority/read/risk/cost/pending。single 仍写 `strategy_decision` 不变。
+- stage multi binding：`build_decision`/`run` 走 portfolio_decision；`mode=portfolio`；phase1 的 multi raise 已移除；非 none exit_overlay 明确报错；`portfolio.py` stateful simulator 保留仅作研究/回测，不是 stage 依赖。
+- tests: `tests/unit/test_portfolio_output.py` 3 tests + phase1 4 tests；**429 tests passed**；config 0/0；单策略行为不变。
+- 未改 order management / live loop / dashboard（下一阶段消费 selected；busy/owner 属执行层）。

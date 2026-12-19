@@ -1,6 +1,6 @@
 # Step4 multi-strategy portfolio — phase 1（priority arbitration；2026-12-19；0 LLM）
 
-> 状态：**phase 1 已实现 research/portfolio simulator + multi-strategy binding**；主 `strategy_decision` stage / live / dashboard 的 stateful 仲裁**尚未接入**（multi binding 时 stage 会明确报错，避免静默只跑 top priority）。dashboard 仍按约定：只选 symbol / start-stop，priority 固定配置（本 phase 未改 dashboard）。
+> 状态：**phase 1 已实现 research/portfolio simulator + multi-strategy binding**；**phase 2 已把无状态多策略输出接进 stage（`portfolio_decision`）**，见 `step4-portfolio-phase2.md`。order management / live loop / dashboard 仍未改；dashboard 仍按约定只选 symbol / start-stop，priority 固定配置。
 
 ## 已实现
 
