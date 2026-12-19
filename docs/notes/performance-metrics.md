@@ -37,3 +37,10 @@
   - `All (mixed…)`
 - API: `GET /api/step4/{performance,audits}?basis=...&mode=live|paper`; `basis_label` reflects actual live/paper/all. Badges show `ACTUAL (live)` / `ACTUAL (paper)`.
 - Use **Actual — live** for real-money performance; don't mix paper.
+
+
+## Where does "paper actual" / old "live paper" come from? (2026-12-19)
+
+- There is **no live paper loop**. The current `/live` page only starts real-money `LiveLoop` (`mode=live`, BinanceMarginBroker) after Arm + per-symbol Start.
+- Paper actual is produced only by explicit **historical paper replay**: `POST /api/step4/live/run` → `run_paper_replay()` → `ExecutionRunner` + `PaperBroker` + `PaperLedger` → `execution_outcome_audit` with `mode=paper`. There is no UI button for it after cleanup; it is for testing the execution path, not live performance.
+- Old QA paper replay (XAUT +1.954R, mode=paper) was archived to `research/step4/archive/paper_actual_xaut_20261216/`; canonical actual/ledger now 0. `Actual — paper` was removed from the main Performance/Audits UI to avoid confusion; API mode=paper remains for paper-testing.

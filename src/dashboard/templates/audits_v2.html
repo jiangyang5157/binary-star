@@ -2,16 +2,16 @@
 {% block body_class %}v2-page{% endblock %}
 {% block title %}Audits — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Audits</h2><span class="hint">Research = selected-decision counterfactual · Actual = executed fills · choose live / paper · TP/SL/timeout</span></div>
+<div class="section-head"><h2>Audits</h2><span class="hint">Research = selected-decision counterfactual · Actual = live executed fills · TP/SL/timeout</span></div>
 <div id="v2-banner"></div>
 <section class="card">
   <div class="filters">
     <div class="field tight"><label class="lbl" for="a2-symbol">Symbol</label><select class="input" id="a2-symbol"><option value="">All</option></select></div>
-    <div class="field tight"><label class="lbl" for="a2-basis">Basis</label><select class="input" id="a2-basis"><option value="all">All (list)</option><option value="research">Research (counterfactual)</option><option value="actual_live">Actual — live</option><option value="actual_paper">Actual — paper</option></select></div>
+    <div class="field tight"><label class="lbl" for="a2-basis">Basis</label><select class="input" id="a2-basis"><option value="all">All (list)</option><option value="research">Research (counterfactual)</option><option value="actual_live">Actual — live</option></select></div>
     <div class="field tight"><label class="lbl" for="a2-outcome">Outcome</label><select class="input" id="a2-outcome"><option value="">All</option><option value="tp">TP</option><option value="sl">SL</option><option value="timeout">TIMEOUT</option></select></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn sm" id="a2-refresh">Refresh</button></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn primary sm" id="a2-run">Run audit</button></div>
-    <span class="small muted" id="a2-note">research = selected counterfactual · actual live = real orders · actual paper = simulated · timeout = macro-relative</span>
+    <span class="small muted" id="a2-note">research = selected counterfactual · actual live = real orders · paper replay is API-only (not in this UI) · timeout = macro-relative</span>
   </div>
 </section>
 <section class="card" style="padding:0;overflow:hidden;margin-top:16px">

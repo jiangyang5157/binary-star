@@ -109,8 +109,8 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 
 ## Actual paper execution（2026-12-19）
 
-- 新 core 的 paper replay：`python3 -m src.stages.paper_replay XAUTUSDT`（Step4 selected → ExecutionRunner/PaperBroker → ledger → `execution_outcome_audit`；**historical replay，不是真钱**；0 LLM；real-money live OFF；默认 fresh 会重置该 symbol 的 paper ledger/actual audits）。
-- Dashboard：Audits Basis 筛选（All/Research/Actual paper）、Performance Source selector（Research/Actual）、Overview Actual paper 区、`/live` Execution controls（mode paper/live-off、symbol、cap、risk override、paper equity、Preflight、Run fresh paper replay）+ per-symbol ledger/actual。
+- 新 core 的 paper replay：`POST /api/step4/live/run?symbol=XAUTUSDT`（`run_paper_replay`；Step4 selected → ExecutionRunner/PaperBroker → ledger → `execution_outcome_audit`；**historical replay，不是真钱**；0 LLM；默认 fresh 会重置该 symbol 的 paper ledger/actual audits；**当前无 UI 按钮，仅 API/测试用**）。
+- Dashboard：Audits Basis 筛选（All/Research/Actual live）、Performance Source selector（Research/Actual live）；旧 paper replay 控制已从 `/live` 移除。
 - 历史 paper replay（historical paper replay；**不是真钱**；cap 100 / risk base=cap / risk 0.5% → $0.50）：BTC size_zero（< min qty）跳过；XAUT 1 closed TP +1.954；XAUT 重叠 selected 被 owner 阻塞，paper actual 1 笔 vs research counterfactual 2 笔。**2026-12-19：该旧 paper actual 已归档到 `research/step4/archive/paper_actual_xaut_20261216/`，canonical actual/ledger 归零，避免与 live actual 混淆。**
 - `execution_outcome_audit` artifact：`basis=executed_order`、`counterfactual=false`、`execution_ref`、actual fills/exit/fee。
 - 自评：**9/10**（paper-first execution + actual dashboard）；10/10 还差真实 Binance live adapter/threaded loop、真实 multi-release、legacy 退役、forward。
