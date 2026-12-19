@@ -132,7 +132,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - [Dashboard v2 QA / self-score](docs/notes/dashboard-v2-qa-2026-12-19.md)
 - [9→10/10 roadmap](docs/notes/dashboard-10-roadmap.md)
 - [Decision grid / micro × N](docs/notes/decision-grid.md)
-- [15m grid pilot report](research/step4/reports/step4-grid15m-v1-pilot.md)
+- [15m grid pilot report](research/step4/reports/step4-grid15m-v1-pilot.md) — **pilot gate 不支持切 15m（one-position busy）**
 - [Order management 复用地图](docs/notes/order-management-reuse-map.md)
 - [Order management architecture & naming](docs/notes/order-management-architecture.md)
 - [Logging design / event catalog](docs/notes/logging-design.md)

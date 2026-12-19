@@ -38,3 +38,10 @@
 - 结论：**live 仍默认 30m**；15m full revalidation（BTC 720d/XAUT 9mo，root ~5–6GB，约 1–2h）未做；pilot gate 后再决定。报告：`research/step4/reports/step4-grid15m-v1-pilot.md`。
 - 路径：15m root `data_15m/`（gitignored；raw history symlink）；对比 `research/step4/grid15m/pilot_30d_comparison.{json,md}`；脚本 `scripts/step4_grid_compare.py`。
 - 不能混合 30m/15m artifacts；raw 可共享；live actual ledger/audit 独立。
+
+## One-position 修正（关键）
+
+- 独立 selected 的 30d 对比里 15m 净R翻倍，但那是**每笔独立 counterfactual**；v1 全量 audit 与 live 是 **one-position/busy**。
+- one-position pilot：BTC 30m/15m 均 enter 2/4 → busy 1/3 → accepted closed **1/1**（均 −1.105）；XAUT enter 15/29 → busy 8/22 → accepted closed **6/6**，accepted net **+2.176 / +1.442**，avgR +0.363/+0.240。
+- 15m 额外信号主要被 busy 吃掉，没有增加 accepted trades；XAUT accepted net 反而更低。**pilot gate 不支持切 15m**；full revalidation 暂不建议（~1–2h/5–6GB），除非用户坚持做全量排除。
+- 文件：`research/step4/grid15m/pilot_30d_one_position.json`；`scripts/step4_grid_compare_one_position.py`；报告 `step4-grid15m-v1-pilot.md`。
