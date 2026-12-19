@@ -138,3 +138,9 @@ svg.chart-lg { width: 100%; height: 260px; display: block; }
 .live-account-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 900px) { .live-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } .live-account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .live-fields { grid-template-columns: 1fr; } .live-account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lc-detail { display: none; } }
+
+
+/* Cap is a bound/limit; native spinner arrows are not useful. Keep type=number + validation, hide arrows only. */
+.v2-page input[type="number"][data-live-input="cap"]::-webkit-outer-spin-button,
+.v2-page input[type="number"][data-live-input="cap"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.v2-page input[type="number"][data-live-input="cap"] { -moz-appearance: textfield; appearance: textfield; }
