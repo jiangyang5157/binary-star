@@ -175,6 +175,8 @@
   async function initPerformance() {
     function drawEquity(eq, metric, basis, usdtAvailable) {
       var svg = document.getElementById("p2-equity"); var W = 900, H = 260, L = 52, R = 16, T = 16, B = 30;
+      var tip = document.getElementById("p2-equity-tip"), detail = document.getElementById("p2-equity-detail");
+      if (tip) tip.hidden = true; if (detail) { detail.hidden = true; detail.innerHTML = ""; }
       if (metric === "usdt" && !usdtAvailable) {
         var umsg = basis === "actual" ? "No actual closed trades yet — live actual fills & exits will appear here." : "Net PnL (USDT) is only available for actual executed trades (qty × net). Research counterfactual has no qty/capital; use Cumulative net R.";
         svg.innerHTML = '<text x="20" y="40" fill="#7f90a8" font-size="12">' + esc(umsg) + '</text>';
@@ -190,11 +192,11 @@
       var map = {}, order = [];
       eq.forEach(function (p, idx) {
         var key = hasTs ? String(p.exit_ts) : String(idx);
-        if (!map[key]) { map[key] = {key: key, t: hasTs ? Number(p.exit_ts) : 0, trades: [], pnl_r: 0, usdt: 0}; order.push(map[key]); }
-        var g = map[key]; g.trades.push(p); g.pnl_r += Number(p.pnl_r || 0); g.usdt += Number(p.net_usdt || 0);
+        if (!map[key]) { map[key] = {key: key, t: hasTs ? Number(p.exit_ts) : 0, trades: [], pnl_r: 0, group_usdt: 0}; order.push(map[key]); }
+        var g = map[key]; g.trades.push(p); g.pnl_r += Number(p.pnl_r || 0); g.group_usdt += Number(p.net_usdt || 0);
       });
       var rr = 0, uu = 0;
-      order.forEach(function (g) { rr += g.pnl_r; uu += g.usdt; g.r = rr; g.usdt = uu; });
+      order.forEach(function (g) { rr += g.pnl_r; uu += g.group_usdt; g.r = rr; g.usdt = uu; });
       var vals = order.map(function (g) { return metric === "usdt" ? g.usdt : g.r; });
       var series = [0].concat(vals);
       var t0 = hasTs ? Math.min.apply(null, order.map(function (g) { return g.t; })) - 1 : 0;
@@ -206,14 +208,26 @@
       }
       var mn = Math.min.apply(null, [0].concat(series)); var mx = Math.max.apply(null, [0].concat(series)); var span = (mx - mn) || 1;
       function Y(v) { return T + (mx - v) / span * (H - T - B); }
-      // Realized R/USDT only changes at exit: step-after line (flat between exits), not a continuous accrual.
-      var stepPts = [L.toFixed(1) + "," + Y(0).toFixed(1)]; var prevV = 0;
-      order.forEach(function (g, i) { var sx = Xidx(i + 1).toFixed(1); stepPts.push(sx + "," + Y(prevV).toFixed(1)); stepPts.push(sx + "," + Y(vals[i]).toFixed(1)); prevV = vals[i]; });
-      stepPts.push((W - R).toFixed(1) + "," + Y(prevV).toFixed(1));
-      var pts = stepPts.join(" ");
+      var pts = series.map(function (v, i) { return Xidx(i).toFixed(1) + "," + Y(v).toFixed(1); }).join(" ");
       function fmtVal(v) {
         if (metric === "usdt") return (v >= 0 ? "+$" : "-$") + Math.abs(v).toFixed(2);
         return (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
+      }
+      function tradeLine(t) {
+        return [t.symbol, (t.side || "").toUpperCase(), (t.exit_reason || "").toUpperCase(), rowNum(t.pnl_r) + "R",
+          (t.actual ? "ACTUAL " + (t.mode || "") : "research"), t.release || "",
+          t.net_usdt == null ? "" : "$" + Number(t.net_usdt).toFixed(2),
+          t.execution_ref ? "ex " + String(t.execution_ref).slice(0, 14) : "",
+          t.decision_ref ? "dec " + String(t.decision_ref).slice(0, 14) : ""].filter(function (x) { return x !== ""; }).join(" · ");
+      }
+      function groupHtml(g, full) {
+        var groupVal = metric === "usdt" ? "$" + fmt(g.group_usdt, 2) : rowNum(g.pnl_r) + "R";
+        var cumVal = metric === "usdt" ? "$" + fmt(g.usdt, 2) : rowNum(g.r) + "R";
+        var head = fmtTs(g.t) + " · " + g.trades.length + " trade" + (g.trades.length > 1 ? "s" : "");
+        var sub = "group net " + rowNum(g.pnl_r) + "R" + (metric === "usdt" ? " ($" + fmt(g.group_usdt, 2) + ")" : "") + " · cumulative " + cumVal;
+        var rows = g.trades.map(function (t) { return '<div class="ct-trade">' + esc(tradeLine(t)) + '</div>'; }).join("");
+        if (full) return '<div class="ct-head">' + esc(head) + '</div><div class="ct-sub">' + esc(sub) + '</div><div class="ct-trades">' + rows + '</div><div class="small muted" style="margin-top:6px">Pinned group · click another dot to switch · <a href="/audits">Open Audits →</a></div>';
+        return '<div class="ct-head">' + esc(head) + '</div><div class="ct-sub">' + esc(sub) + '</div><div class="ct-trades">' + rows + '</div>';
       }
       var ticks = [mx, (mx + mn) / 2, mn]; var grid = ticks.map(function (v) { return '<line x1="' + L + '" y1="' + Y(v).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(v).toFixed(1) + '" stroke="#233043" stroke-dasharray="3 4"/><text x="' + (L - 8) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + esc(fmtVal(v)) + '</text>'; }).join("");
       var dots = order.map(function (g, i) {
@@ -221,18 +235,41 @@
         var allTp = g.trades.every(function (t) { return t.exit_reason === "tp"; });
         var allSl = g.trades.every(function (t) { return t.exit_reason === "sl"; });
         var color = allTp ? "#6fbf8f" : allSl ? "#e07a7a" : "#d4a348";
-        var detail = g.trades.map(function (t) { return [t.symbol, (t.side || "").toUpperCase(), (t.exit_reason || "").toUpperCase(), rowNum(t.pnl_r) + "R", (t.actual ? "ACTUAL " + (t.mode || "") : "research"), t.release || "", t.execution_ref ? "ex " + String(t.execution_ref).slice(0, 12) : ""].filter(function (x) { return x !== ""; }).join(" "); }).join(" | ");
-        var tip = g.trades.length + " trade(s) at this exit time · group net " + rowNum(g.pnl_r) + "R · " + (usdtAvailable ? "$" + Number(g.usdt).toFixed(2) : "USDT —") + " · " + detail;
-        return '<circle cx="' + x + '" cy="' + y + '" r="' + (3 + Math.min(2, g.trades.length - 1) * 0.7).toFixed(1) + '" fill="' + color + '" stroke="#0b0f16" stroke-width="1"><title>' + esc(tip) + '</title></circle>';
+        var aria = fmtTs(g.t) + " · " + g.trades.length + " trade(s) · group net " + rowNum(g.pnl_r) + "R · cumulative " + (metric === "usdt" ? "$" + fmt(g.usdt, 2) : rowNum(g.r) + "R");
+        return '<circle cx="' + x + '" cy="' + y + '" r="' + (3 + Math.min(2, g.trades.length - 1) * 0.7).toFixed(1) + '" fill="' + color + '" stroke="#0b0f16" stroke-width="1" pointer-events="none"/>' +
+          '<circle cx="' + x + '" cy="' + y + '" r="11" fill="transparent" data-g="' + i + '" tabindex="0" role="button" aria-label="' + esc(aria) + '" style="cursor:pointer"/>';
       }).join("");
       var firstLabel = hasTs ? new Date(Math.min.apply(null, order.map(function (g) { return g.t; }))).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "start";
       var lastLabel = hasTs ? new Date(Math.max.apply(null, order.map(function (g) { return g.t; }))).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "latest";
       var lastVal = series[series.length - 1];
       svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
       svg.innerHTML = grid + '<line x1="' + L + '" y1="' + Y(0).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(0).toFixed(1) + '" stroke="#324258"/>' +
-        '<polyline fill="none" stroke="#d4a348" stroke-width="2" stroke-linejoin="round" step-after="true" points="' + pts + '"/>' + dots +
+        '<polyline fill="none" stroke="#d4a348" stroke-width="2" stroke-linejoin="round" points="' + pts + '"/>' + dots +
         '<text x="' + L + '" y="' + (H - 8) + '" fill="#7f90a8" font-size="10">' + esc(firstLabel) + '</text><text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + esc(lastLabel) + '</text>' +
         '<text x="' + (W - R) + '" y="' + (Y(lastVal) - 8).toFixed(1) + '" text-anchor="end" fill="' + (lastVal >= 0 ? "#6fbf8f" : "#e07a7a") + '" font-size="11">' + esc(fmtVal(lastVal)) + '</text>';
+      var hits = svg.querySelectorAll("[data-g]");
+      function pin(el) {
+        var i = Number(el.getAttribute("data-g"));
+        if (detail) { detail.innerHTML = groupHtml(order[i], true); detail.hidden = false; }
+      }
+      function showTip(el) {
+        if (!tip) return;
+        var i = Number(el.getAttribute("data-g"));
+        tip.innerHTML = groupHtml(order[i], false); tip.hidden = false;
+        var r = el.getBoundingClientRect(); var tw = tip.offsetWidth, th = tip.offsetHeight;
+        var left = Math.min(Math.max(8, r.left + r.width / 2 - tw / 2), Math.max(8, window.innerWidth - tw - 8));
+        var top = r.top - th - 12; if (top < 8) top = r.bottom + 12;
+        tip.style.left = left + "px"; tip.style.top = top + "px";
+      }
+      function hideTip() { if (tip) tip.hidden = true; }
+      hits.forEach(function (el) {
+        el.addEventListener("mouseenter", function () { showTip(el); });
+        el.addEventListener("focus", function () { showTip(el); });
+        el.addEventListener("mouseleave", hideTip);
+        el.addEventListener("blur", hideTip);
+        el.addEventListener("click", function () { pin(el); });
+        el.addEventListener("keydown", function (ev) { if (ev.key === "Enter") pin(el); });
+      });
     }
     async function load() {
       var sym = document.getElementById("p2-symbol").value;

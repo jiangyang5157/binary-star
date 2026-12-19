@@ -15,7 +15,9 @@
 <div class="section-head"><h2>Cumulative performance</h2><span class="hint"><b>R</b> = net PnL ÷ initial risk (|entry − SL| + slippage buffer) · +1R = gain equal to initial risk · fee included · <b>not account equity</b></span></div>
 <section class="card">
   <div class="chart-wrap"><svg class="chart chart-lg" id="p2-equity" viewBox="0 0 900 260" preserveAspectRatio="none" aria-label="Cumulative net R or net PnL USDT over time"></svg></div>
-  <div class="small muted" style="margin-top:8px" id="p2-equity-meta">Step line: realized R/USDT only changes at exit, flat between exits (not continuous accrual). Dots are exit-time groups (hover lists trades). <b>Research</b> is independent counterfactual (overlapping selected outcomes; not one account path); <b>Actual live</b> is the executed path. R is risk-normalized; USDT only for actual (qty × net).</div>
+  <div id="p2-equity-tip" class="chart-tip" hidden></div>
+  <div id="p2-equity-detail" class="chart-detail" hidden></div>
+  <div class="small muted" style="margin-top:8px" id="p2-equity-meta">Line connects <b>exit-time groups</b> (dots); no mark-to-market between exits. Hover a dot for a quick tooltip; click (or keyboard focus + Enter) to pin details below. <b>Research</b> is independent counterfactual (overlapping selected outcomes; not one account path); <b>Actual live</b> is the executed path. R is risk-normalized; USDT only for actual (qty × net).</div>
 </section>
 <div class="grid grid-2" style="margin-top:16px;align-items:start">
   <div><div class="section-head"><h2>By release</h2></div><section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Release</th><th class="num">n</th><th class="num">Net R</th><th class="num">Win</th></tr></thead><tbody id="p2-release"></tbody></table></section></div>
