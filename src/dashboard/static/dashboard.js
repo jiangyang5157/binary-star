@@ -361,7 +361,7 @@
           ' · qty ' + esc(fmt(d.qty, 6)) + ' &lt; min qty ' + esc(d.min_order_qty) +
           (d.equity_source === "preview_default_1000" ? ' · <b>LIVE DISABLED: preview $1000 is NOT account equity</b>' : '') + '</div>';
       }
-      var eqLabel = d.equity_source === "binance" ? "Binance realtime" : d.equity_source === "preview_default_1000" ? "preview $1000 (LIVE disabled — NOT account)" : d.equity_source === "cap" ? "cap" : String(d.equity_source || "—");
+      var eqLabel = d.equity_source === "snapshot" ? "equity snapshot (Start / each cycle)" : d.equity_source === "binance" ? "Binance realtime" : d.equity_source === "preview_default_1000" ? "preview $1000 (NOT account equity)" : d.equity_source === "cap" ? "cap" : String(d.equity_source || "—");
       return '<div class="live-preview-empty">Size preview: risk base <b>$' + esc(fmt(d.risk_base_usdt, 2)) + '</b> (' + esc(eqLabel) + ') · risk ' + esc(d.risk_pct_effective) + '% = <b>$' + esc(fmt(d.risk_usdt, 2)) + '</b> · qty ' + esc(fmt(d.qty, 6)) + ' · notional $' + esc(fmt(d.notional_usdt, 2)) + ' · entry/SL/TP ' + esc(fmt(d.entry_ref, 2)) + ' / ' + esc(fmt(d.stop_loss, 2)) + ' / ' + esc(fmt(d.take_profit, 2)) +
         (d.current_action && d.current_action !== "enter" ? ' · <span class="badge warn">latest=HOLD; preview uses latest ENTER</span>' : '') +
         (d.equity_source === "preview_default_1000" ? ' · <b>LIVE DISABLED: preview $1000 is NOT account equity</b>' : '') + '</div>';
@@ -389,6 +389,7 @@
       var owner = s.owner ? '<span class="mono">' + esc(s.owner) + '</span>' : '<span class="muted">—</span>';
       var pending = s.pending ? '<span class="mono">' + esc(s.pending) + '</span>' : '<span class="muted">—</span>';
       var eq = s.equity_usdt != null ? Number(s.equity_usdt).toFixed(2) : "—";
+      var eqTs = s.equity_ts ? new Date(s.equity_ts).toLocaleTimeString() : "—";
       var blk = s.blocked || ""; var blkText = blk === "orphan_position" ? "broker position has no ledger owner — protect/close before trading" : blk === "missing_position" ? "ledger open but broker flat — investigate before trading" : blk === "pending" ? "ledger pending order is unresolved — investigate before trading" : blk;
       var alertHtml = "";
       if (blk && blk !== "open") alertHtml += '<div class="notice bad" role="alert" style="margin:8px 0"><b>Trading blocked: ' + esc(blk) + '</b> — ' + esc(blkText) + '</div>';
@@ -409,7 +410,7 @@
         '<div class="live-fields">' +
           '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk % (override)</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="blank = decision default" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = decision risk (0.5%)."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
           '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = realtime equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div><div class="small muted" style="margin-top:2px">Risk base &amp; max notional — not max loss. Blank = equity.</div></div>' +
-          '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">Realtime equity (USDT) · read-only</label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eq) + '" readonly placeholder="— (fetched when you Start)" title="Read-only: fetched from Binance when you Start; not manually editable."></div></div>' +
+          '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">Realtime equity (USDT) · read-only</label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eq) + '" readonly placeholder="— (fetched at Start / cycle)" title="Read-only: fetched at Start and at each 30m cycle (not every 15s tick); not manually editable."></div><div class="small muted" style="margin-top:2px">as of ' + esc(eqTs) + ' · Start / each cycle' + (s.equity_error ? ' · <span style="color:#e07a7a">' + esc(s.equity_error) + '</span>' : '') + '</div></div>' +
         '</div>' +
         '<div class="live-preview" data-live-preview="' + esc(sym) + '"><div class="live-preview-empty">Start Live to fetch realtime equity & preview size.</div></div>' +
       '</section>';
@@ -429,7 +430,8 @@
         return;
       }
       try {
-        var d = await api("/api/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""));
+        var eqParam = (cap == null && eqEl && eqEl.value !== "—" && eqEl.value !== "") ? "&balance_usdt=" + encodeURIComponent(Number(eqEl.value)) : "";
+        var d = await api("/api/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : "") + eqParam);
         if (d && d.equity_source === "binance" && d.risk_base_usdt != null) { var eqEl = document.querySelector('[data-live-equity="' + sym + '"]'); if (eqEl) eqEl.value = Number(d.risk_base_usdt).toFixed(2); }
         box.innerHTML = previewText(d);
       } catch (e) { box.innerHTML = '<div class="live-preview-empty">Size preview failed: ' + esc(e.message) + '</div>'; }

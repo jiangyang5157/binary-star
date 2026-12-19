@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-19）
 
-> 当前阶段：**0-LLM 链路已落地** — Step1–4 research/decision plane + execution core + Binance Spot Margin live（Live A / multi-symbol）+ 只读 dashboard。**真实 canary / forward validation 尚未开始**；212 tests（以 `pytest --collect-only` 为准）。
+> 当前阶段：**0-LLM 链路已落地** — Step1–4 research/decision plane + execution core + Binance Spot Margin live（Live A / multi-symbol）+ 只读 dashboard。**真实 canary / forward validation 尚未开始**；213 tests（以 `pytest --collect-only` 为准）。
 > 当前设计：[`docs/notes/live-a-design.md`](docs/notes/live-a-design.md) · [`multi-symbol-live.md`](docs/notes/multi-symbol-live.md) · [`order-management-architecture.md`](docs/notes/order-management-architecture.md) · [`logging-design.md`](docs/notes/logging-design.md) · [`performance-metrics.md`](docs/notes/performance-metrics.md)。
 > 历史记录（已归档状态，不要再当当前行为）：[`step1-4-review-2026-12-19.md`](docs/notes/step1-4-review-2026-12-19.md)、[`execution-actual-v1.md`](docs/notes/execution-actual-v1.md)、[`dashboard-10-roadmap.md`](docs/notes/dashboard-10-roadmap.md)、[`legacy-cleanup-audit-2026-12-19.md`](docs/notes/legacy-cleanup-audit-2026-12-19.md)。
 
@@ -43,7 +43,7 @@
 - [x] **Dashboard 语义命名**：`/overview` `/live` `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；API `/api/{meta,bindings,overview,decisions,audits,performance,data,live,executions,paper/replay}`；不再有 `/api/step4`、`*_v2` 模板/JS/CSS、`step4.py`、`v2.js`。
 - [x] **Logging v1**：`run_log` flow/run/request 过滤 + scope/ids；`data/logs/app.jsonl`；`scripts/log_query.py`；`/api/logs`；`docs/notes/logging-design.md`。
 - [x] **Legacy cleanup phase A+B+C**：旧 Sniper/Guardian/LiveRunner/LLM/Step3/旧 dashboard/旧 profiles/旧 scripts/tests 已清；`app.js`→`shell.js`；旧 `/api/health|gate|sessions|stream|...` 已移除；旧 docs → `docs/archive/legacy-2026-12/`。详见 `docs/notes/legacy-cleanup-audit-2026-12-19.md`（历史记录）。
-- [x] **Current tests**：212 tests（`python3 -m pytest tests/ -q`）；`scripts/config_validate.py` 0 errors。
+- [x] **Current tests**：213 tests（`python3 -m pytest tests/ -q`）；`scripts/config_validate.py` 0 errors。
 
 ## 明确不做 / 已撤回
 

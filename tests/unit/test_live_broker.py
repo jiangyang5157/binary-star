@@ -397,3 +397,24 @@ def test_stop_reports_stopped_and_retains_pending_for_ui(tmp_path, monkeypatch):
     st = loop.status()
     assert out["running"] is False and st["running"] is False and st["stopping"] is False
     assert st["pending"] is not None
+
+
+def test_live_loop_equity_refresh_only_start_and_cycle(tmp_path, monkeypatch):
+    """Equity is fetched at Start + each 30m cycle, NOT every 15s tick."""
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    class CountBroker(FakeLiveBroker):
+        def __init__(self): super().__init__(); self.eq_calls = 0
+        def account_equity_usdt(self): self.eq_calls += 1; return self.equity
+    broker = CountBroker(); source = SeqSource(); now = 1797390000000
+    ts = latest_closed_grid_ts(now, cfg)
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=broker, decision_source=source,
+                    cycle_fn=lambda *a: {}, min_decision_ts=0, tick_seconds=1.0)
+    loop.tick(now)
+    assert broker.eq_calls == 1 and loop.status()["equity_usdt"] == 1000.0
+    broker.equity = 1111.0
+    loop.tick(now + 1000)  # non-cycle tick: no equity refresh
+    assert broker.eq_calls == 1 and loop.status()["equity_usdt"] == 1000.0
+    loop.tick(ts + 45 * 60 * 1000)  # next 30m cycle: refresh once
+    assert broker.eq_calls == 2 and loop.status()["equity_usdt"] == 1111.0
+    assert loop.status()["equity_ts"] == ts + 45 * 60 * 1000

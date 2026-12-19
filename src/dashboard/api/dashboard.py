@@ -521,27 +521,21 @@ def dashboard_live_stop(request: Request, symbol: str = Query(...)) -> dict:
 def dashboard_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: Optional[float] = None,
                          risk_pct: Optional[float] = None,
                          balance_usdt: Optional[float] = None) -> dict:
-    """Optional read-only sizing check; live-enabled + no cap uses realtime Binance equity (no order)."""
+    """Optional read-only sizing check (no order, no Binance call).
+
+    Equity comes from the caller's balance_usdt (UI passes the start/cycle snapshot) or preview default.
+    """
     cfg = load_system_config()
     try:
         risk_pct = validate_risk_pct(risk_pct)
         cap_usdt = validate_cap_usdt(cap_usdt)
         equity_source = "cap" if cap_usdt is not None else None
-        if balance_usdt is None and cap_usdt is None and live_armed():
-            try:
-                from src.execution.binance_broker import BinanceMarginBroker
-                from src.infrastructure.binance.margin_client import BinanceMarginClient
-                balance_usdt = float(BinanceMarginBroker(BinanceMarginClient(), symbol.upper()).account_equity_usdt())
-                equity_source = "binance"
-            except Exception as exc:  # noqa: BLE001
-                return {"ok": False, "reason": "equity_unavailable", "symbol": symbol.upper(),
-                        "error": str(exc)[:200]}
         if balance_usdt is None:
             balance_usdt = 1000.0
             if equity_source is None:
                 equity_source = "preview_default_1000"
         elif equity_source is None:
-            equity_source = "param"
+            equity_source = "snapshot"  # supplied by UI from Start/cycle equity snapshot; no Binance call
         source = decision_source_for(symbol, cfg)
         current = source.latest(symbol)
         view = source.latest_selected(symbol) if hasattr(source, "latest_selected") else current

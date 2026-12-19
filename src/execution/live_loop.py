@@ -171,6 +171,9 @@ class LiveLoop:
         self.last_cycle_ts = 0
         self.last_cycle_at = 0
         self.last_equity = 0.0
+        self.last_equity_ts = 0
+        self.equity_error = ""
+        self._equity_initialized = False
         self.last_error = ""
         self.cycles = 0
         self.last_audit_count = 0
@@ -314,6 +317,7 @@ class LiveLoop:
             "symbol": self.symbol, "run_id": self.run_id, "mode": "live", "started_ts": self.started_ts,
             "last_cycle_ts": self.last_cycle_ts, "last_cycle_at": self.last_cycle_at,
             "cycles": self.cycles, "equity_usdt": round(self.last_equity, 4),
+            "equity_ts": self.last_equity_ts, "equity_error": self.equity_error,
             "position": pos, "pending": st.get("pending"), "owner": st.get("open"),
             "last_error": self.last_error or st.get("last_error") or "", "blocked": st.get("blocked", ""),
             "risk_pct_override": self.runner.risk_pct_override, "cap_usdt": self.cap_usdt,
@@ -335,35 +339,51 @@ class LiveLoop:
         return snap
 
     # ── tick / loop ──────────────────────────────────────────────
+    def _refresh_equity(self, reason: str, now: int) -> None:
+        """Fetch Binance cross equity. Called at Start and at each decision cycle only.
+
+        With cap set it is display-only; with cap blank it is the risk base and must be
+        refreshed before any new entry. Failure never stops the loop or skips exit polling.
+        """
+        eq = 0.0
+        eq_exc = ""
+        try:
+            if hasattr(self.broker, "account_equity_usdt"):
+                eq = float(self.broker.account_equity_usdt() or 0.0)
+        except Exception as exc:  # noqa: BLE001
+            eq = 0.0
+            eq_exc = str(exc)[:200]
+        self.last_equity_ts = int(now)
+        if eq > 0:
+            self.last_equity = eq
+            self.runner.balance_usdt = eq
+            self.equity_error = ""
+            log_event("risk", "account_equity", symbol=self.symbol, run_id=self.run_id,
+                      equity=round(eq, 4), source="binance_cross", refresh=reason)
+        else:
+            self.last_equity = 0.0
+            self.runner.balance_usdt = 0.0
+            self.equity_error = "equity_unavailable" + (": " + eq_exc if eq_exc else "")
+            self.last_error = self.equity_error
+            log_event("risk", "equity_error", level="warn", symbol=self.symbol, run_id=self.run_id,
+                      refresh=reason,
+                      error=("realtime equity fetch failed: " + eq_exc if eq_exc else "realtime equity unavailable/zero; new entries blocked") + ("" if self.cap_usdt is None else " (cap set: risk base = cap)"))
+        self._equity_initialized = True
+
     def tick(self, now_ms: Optional[int] = None) -> None:
         now = int(now_ms if now_ms is not None else time.time() * 1000)
         self.last_error = ""
         self.runner.last_error = ""
         try:
-            eq = 0.0
-            eq_exc = ""
-            # Equity failure must NEVER skip broker poll/exit management below.
-            try:
-                if hasattr(self.broker, "account_equity_usdt"):
-                    eq = float(self.broker.account_equity_usdt() or 0.0)
-            except Exception as exc:  # noqa: BLE001
-                eq = 0.0
-                eq_exc = str(exc)[:200]
-            if eq > 0:
-                self.last_equity = eq
-                self.runner.balance_usdt = eq
-                log_event("risk", "account_equity", symbol=self.symbol, run_id=self.run_id,
-                          equity=round(eq, 4), source="binance_cross")
-            else:
-                self.last_equity = 0.0
-                self.runner.balance_usdt = 0.0
-                self.last_error = "equity_unavailable" + (": " + eq_exc if eq_exc else "")
-                log_event("risk", "equity_error", level="warn", symbol=self.symbol, run_id=self.run_id,
-                          error=("realtime equity fetch failed: " + eq_exc if eq_exc else "realtime equity unavailable/zero; new entries blocked") + ("" if self.cap_usdt is None else " (cap set: risk base = cap)"))
+            ts = latest_closed_grid_ts(now, self.cfg)
+            cycle_due = ts >= self.min_decision_ts and ts != self.last_cycle_ts
+            # Equity refresh is intentionally NOT per-tick: Start + each decision cycle only.
+            # A cycle refresh happens BEFORE runner.on_bar so cap-blank sizing sees fresh equity.
+            if (not self._equity_initialized) or cycle_due:
+                self._refresh_equity("start" if not self._equity_initialized else "cycle", now)
             bar = {"open_time": now, "open": 0.0, "high": 0.0, "low": 0.0, "close": 0.0}
             self.runner.on_bar(bar)  # poll fills/exits + manage existing owner; API errors propagate to outer catch (no false flat)
-            ts = latest_closed_grid_ts(now, self.cfg)
-            if ts >= self.min_decision_ts and ts != self.last_cycle_ts:
+            if cycle_due:
                 self.last_cycle_at = now
                 try:
                     with log_scope(run_id=self.run_id, symbol=self.symbol):
@@ -378,7 +398,7 @@ class LiveLoop:
                                                "reason_codes": list(v.reason_codes or ()),
                                                "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
                     log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
-                              decision_ts=ts, cycles=self.cycles, equity=round(eq, 4))
+                              decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4))
                 except Exception as exc:  # noqa: BLE001
                     self.last_error = "cycle: " + str(exc)[:300]
                     log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
@@ -415,6 +435,7 @@ class LiveLoop:
         if self._thread is not None and self._thread.is_alive():
             return self.status()
         self.started_ts = int(time.time() * 1000)
+        self._equity_initialized = False
         self._stop.clear()
         log_event(_STAGE, "session_start", symbol=self.symbol, run_id=self.run_id,
                   mode="live", cap_usdt=self.cap_usdt, risk_pct_override=self.runner.risk_pct_override,

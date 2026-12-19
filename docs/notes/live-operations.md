@@ -90,3 +90,12 @@ mv data/logs/app.jsonl data/logs/archive/app-$(date -u +%Y%m%dT%H%MZ)-prelive.js
 - `src/dashboard/server.py` — dashboard server (`--no-reload` required).
 - `src/execution/live_loop.py` — per-symbol loop, Arm/Disarm, Start/Stop.
 - `docs/notes/live-a-design.md`, `multi-symbol-live.md`, `performance-metrics.md` — design/limits.
+
+
+## Equity refresh cadence (2026-12-20)
+
+- `LiveLoop` fetches Binance cross equity **at Start (regardless of cap) and at each 30m decision cycle**; normal 15s ticks do NOT refresh equity anymore.
+- With cap set, equity is display-only (risk base=cap). With cap blank, the cycle refresh happens before `runner.on_bar`, so any ENTER sizing uses fresh equity.
+- `/api/live/preflight` / UI size preview no longer calls Binance; it uses the Start/cycle snapshot (`balance_usdt` from UI). Equity snapshot includes `equity_ts` and `equity_error`.
+- UI equity helper shows `as of HH:MM:SS · Start / each cycle`. `status refreshed` is still the UI auto-refresh marker (15s), not equity freshness.
+- Position polling still happens each tick; equity logging is now ~2 rows per symbol per cycle instead of ~8/min. Restart the server to apply code changes.

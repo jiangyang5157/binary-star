@@ -1,7 +1,7 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
 > **Status (2026-12-19)**：Step1–4 research / decision-data plane 已冻结；**0-LLM execution core、Binance Spot Margin live（Live A + per-symbol multi-symbol live）、只读 dashboard 已接入**。旧 Sniper / Guardian / LiveRunner / LLM / Step3 / 旧 dashboard 已清理。
-> 真实账户 canary / forward validation **尚未开始**；当前 **212 tests**（以 `pytest --collect-only` 为准）。下一步见 [`TODO.md`](TODO.md)；live 设计与限制见 [`docs/notes/live-a-design.md`](docs/notes/live-a-design.md)、[`docs/notes/multi-symbol-live.md`](docs/notes/multi-symbol-live.md)。
+> 真实账户 canary / forward validation **尚未开始**；当前 **213 tests**（以 `pytest --collect-only` 为准）。下一步见 [`TODO.md`](TODO.md)；live 设计与限制见 [`docs/notes/live-a-design.md`](docs/notes/live-a-design.md)、[`docs/notes/multi-symbol-live.md`](docs/notes/multi-symbol-live.md)。
 
 ## 当前是什么
 
@@ -90,7 +90,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 
 - **无 env gate**：`ENABLE_REAL_LIVE` 已移除；server 启动默认 `UNARMED`；`/live` 点 **Arm live trading**（仅内存，重启自动 UNARMED）解锁 per-symbol **Start Live**；`Disarm` 停所有 loop（不自动平仓）。Start 校验 armed + credentials；`Stop` 只停新决策/新单，不自动平仓；已有 SL/TP/OCO 留在交易所。
 - 每个 symbol 独立 `LiveLoop`/Start/Stop；process flock；account 汇总（open risk/notional）；run_id 日志传播；状态快照 no-network；无全局 total risk budget。
-- Sizing：`risk base = cap（若设）else account equity`；`risk_usdt = risk base × risk_pct`；cap optional（留空=equity）且同时是 notional cap；min qty/notional 不足直接 skip；risk 默认 0.5%。live 不再有 cap/equity 手动输入，equity 在 Start 时只读获取。
+- Sizing：`risk base = cap（若设）else account equity`；`risk_usdt = risk base × risk_pct`；cap optional（留空=equity）且同时是 notional cap；min qty/notional 不足直接 skip；risk 默认 0.5%。live 不再有 cap/equity 手动输入；equity 在 Start 和每个 30m cycle 只读获取（不每 15s tick 取；cap 有值仅显示）。
 - 真实 canary / forward validation 未开始；已知限制（margin borrow interest 未进 R、pending cancel race、multi-release 真实 priority）见 `live-a-design.md` §4 与 `TODO.md`。
 
 ## Dashboard
@@ -113,7 +113,7 @@ python3 scripts/step4_strategy_audit.py --root data --symbols BTCUSDT --base res
 - `data_15m/` — 15m pilot 研究根，gitignored（416M；去留待 owner 决定）
 - `docs/notes/` — 当前设计/冻结/研究文档；历史/已废弃文档在 `docs/archive/legacy-2026-12/`
 - `scripts/` — 当前 Step4 研究/审计 + 运维脚本；`step4_*` 为研究脚本
-- `tests/` — 212 tests
+- `tests/` — 213 tests
 
 ## 文档入口
 

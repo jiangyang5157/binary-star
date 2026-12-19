@@ -15,9 +15,9 @@
 | 文件 | 作用 |
 |---|---|
 | `src/execution/binance_broker.py` | `BinanceMarginBroker`：包 `BinanceMarginClient`；place market/OCO/cancel/close/position/avg-entry；poll 真实 fill/exit；`account_equity_usdt()` |
-| `src/execution/live_loop.py` | `LiveLoop`：每 tick 刷新 equity → poll fills/exits → 到 decision grid 收盘跑 Step1→2→3(none)→Step4 → `ExecutionRunner`；`MinTsDecisionSource` 过滤 start 前旧 artifact；actual audit |
+| `src/execution/live_loop.py` | `LiveLoop`：Start + 每个 30m decision cycle 刷新 equity；每 tick poll fills/exits；到 decision grid 收盘跑 history→observation→strategy_decision→`ExecutionRunner`；`MinTsDecisionSource` 过滤 start 前旧 artifact；actual audit |
 | `src/execution/execution_runner.py` | 原有 open/pending/ledger/risk/sizing 核心（live 复用）；新增 fill order-id mismatch guard + OCO 失败 emergency close |
-| `src/dashboard/api/dashboard.py` | `GET /api/live`（available/armed/sessions/account）；`POST /api/live/{arm,disarm,start,stop}`；preflight 可选（armed + no cap 时读 realtime equity） |
+| `src/dashboard/api/dashboard.py` | `GET /api/live`（available/armed/sessions/account）；`POST /api/live/{arm,disarm,start,stop}`；preflight 只读 sizing（不再读 Binance；UI 传 Start/cycle 的 equity snapshot） |
 | `src/dashboard/templates/live.html` + `dashboard.js` | `/live` 只保留 Live 控件；Start/Stop 需确认；preflight 可选；live sessions/owner/position/pending/actual |
 
 ## 2. 真实账户下的执行流
@@ -58,7 +58,7 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 - `POST /api/live/{arm,disarm}` 需 `confirm=ARM` / `confirm=DISARM`；Start 服务端校验 `armed`。
 - `cap_usdt`（可选）：`/api/live/start?symbol=...&cap_usdt=100&risk_pct=0.5`；UI `Cap USDT (optional)`；留空 = no cap / realtime equity。
 - fake client 仅单测（`tests/unit/test_live_broker.py`），不是 gate；真实 canary 直接走真实账户小仓。
-- **Realtime equity** 字段只读，**无 fetch 图标**；点 **Start Live** 时由 live tick 首次读取 Binance cross equity 并填入（`LiveLoop.start` 同步初始 tick，返回时已有 equity）。cap 设置时仍会读取 equity 仅用于显示，risk base = cap；cap 留空时 risk base = equity。运行中按周期刷新。
+- **Realtime equity** 字段只读，**无 fetch 图标**；点 **Start Live** 时由 live tick 首次读取 Binance cross equity 并填入（`LiveLoop.start` 同步初始 tick，返回时已有 equity）。cap 设置时仍会读取 equity 仅用于显示，risk base = cap；cap 留空时 risk base = equity。运行中每个 30m cycle 刷新（不再每 15s tick 刷新）。
 - **Sizing preview** 现在是自动显示的只读预览（原 Preflight 按钮已移除）；cap 设置时无需 equity 即可显示；cap 留空且尚未 Start/无 equity 时提示 Start 后显示；不发起新的 equity 请求、不改仓、不下单、不是 gate。
 
 ## 4. 已知限制 / 尚未验证（必须知道）
@@ -99,6 +99,7 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 
 - 移除 Realtime equity 的 `↻` fetch 图标与页面自动 fetch；**Start 时首次 fetch 填入**；cap 设置仍 fetch 仅显示，risk/qty 用 cap。
 - **Start 时**：no cap 且 equity 无效/0 → **拒绝 Start**（fail fast；避免以 risk base 0 启动）；cap 已设 → 允许 Start（risk base=cap），equity 仅显示，可能为 `—`。
-- **Start 后**：equity 暂时失败**不自动 Stop**；cap 空 → 新开仓被 block（risk/equity_error + size_zero），已有 OCO/仓不变；cap 设 → 不依赖 equity，继续；每 tick 重试。运行中 `last_equity` 失败会归 0（显示 `—`），不沿用旧值。
+- **Start 后**：equity 暂时失败**不自动 Stop**；cap 空 → 新开仓被 block（risk/equity_error + size_zero），已有 OCO/仓不变；cap 设 → 不依赖 equity，继续；在下一个 cycle 重试。`last_equity` 失败会归 0（显示 `—`），不沿用旧值；snapshot 增加 `equity_ts` / `equity_error`。
+- **2026-12-20 刷新节流**：equity 仅在 **Start（无论 cap）** 和 **每个 30m cycle** 获取；普通 15s tick 不再取 equity（position poll 仍按 tick）。cycle 的 equity 在 `runner.on_bar` 之前取，因此 cap 空时 ENTER sizing 前是新鲜的；preflight/UI preview 不再自行向 Binance 取 equity，使用 snapshot 的 `balance_usdt`。`risk/account_equity` 日志带 `refresh=start|cycle`；UI equity 字段显示 `as of HH:MM:SS · Start / each cycle`。
 - **Cap validation**：optional；blank = no cap；有值必须 finite 且 >0（0/负数/NaN 拒绝；`min=0.01 step=0.01` UI；server `validate_cap_usdt` 在 start/preflight 校验；Start 按钮随 cap/risk 校验禁用）。
 - **Live fields**：risk/cap/equity 三列等宽（`repeat(3,minmax(0,1fr))`），不再让 equity 独占剩余宽；响应式 2/1 列。
