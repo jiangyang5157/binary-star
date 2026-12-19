@@ -3,6 +3,9 @@
 schema: 2
 
 defaults:
+  # trailing/exit overlay 的全局默认 = none；BTC 不 override，未来 XAUT/别的 symbol 可在各自 binding 里写
+  exit_overlay:
+    mode: none
   read:
     min_confidence: 0.55
     require_alignment_not_conflicting: true

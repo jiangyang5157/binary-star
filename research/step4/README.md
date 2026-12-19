@@ -38,3 +38,4 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - 研发 0 LLM；**canonical `data/` = BTC 720d（34,654 obs）+ XAUT 全部可用（12,161 obs，2026-04→12）**（2026-12-19 收口）；旧 180d + Step3 119 reads 归档 `research/step4/data_180/`；`data_360/`、`data_720/` 作为 research roots 保留。canonical 复测与 data_720 数字一致（BTC full +19.629R / old +13.248 / new +6.381）。
 - 目录新增 `data_180/`（旧 180d + reads；仅归档，不参与主 workflow）。
 - **Trailing overlay 调研（2026-12-19）**：见 `reports/step4-trailing-report.md`；round1 早激活全差；round2 到 +2R + floor/no-TP 全期变好但 old 变差（gap-through 修正后）→ **不采用 trailing，保持 v1 fixed SL/TP；不创建 v1.1 主 release**。trailing 配置保留在 `configs/ema_adx_band_trailing_round1/2.yaml`。
+- **配置默认**：`config/strategy_decision.yaml` 的 `defaults.exit_overlay: {mode: none}`；BTC binding **不 override** → resolved none；主 stage 对 non-none 报错（research only）；未来 XAUT 再按 symbol override。

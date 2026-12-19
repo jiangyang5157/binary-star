@@ -47,6 +47,8 @@ def build_decision(symbol: str, ts: int, cfg: Optional[dict] = None, dec_cfg: Op
     mode = str(read_mode or dec_cfg.get("read_mode") or "none")
     if dec_cfg.get("read_support") is not None and mode not in dec_cfg["read_support"]:
         raise ValueError(f"{symbol}: read_mode={mode} 不被 release read_support={dec_cfg['read_support']} 支持")
+    if str((dec_cfg.get("exit_overlay") or {}).get("mode") or "none") != "none":
+        raise ValueError(f"{symbol}: exit_overlay non-none 尚未接入主执行链（research only）；当前只允许 none")
     ts = int(ts)
     obs = _obs_for(symbol, ts, cfg, load_observation_config())
     if obs is None:
@@ -75,6 +77,8 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None, dec_cfg: Op
     mode = str(read_mode or dec_cfg.get("read_mode") or "none")
     if dec_cfg.get("read_support") is not None and mode not in dec_cfg["read_support"]:
         raise ValueError(f"{symbol}: read_mode={mode} 不被 release read_support={dec_cfg['read_support']} 支持")
+    if str((dec_cfg.get("exit_overlay") or {}).get("mode") or "none") != "none":
+        raise ValueError(f"{symbol}: exit_overlay non-none 尚未接入主执行链（research only）；当前只允许 none")
     t0 = time.monotonic()
     run_id = run_id or keys.ts_name(int(time.time() * 1000)).replace("T", "_").replace("Z", "")
     if log:

@@ -44,5 +44,6 @@
 
 - **v1 保持不动**：`ema_adx_band_btc_v1` / fixed SL 2.5 ATR / TP 2R / no trailing；主 binding 仍 v1。
 - **不创建 v1.1 主 release**；trailing 配置留在 research archive（`research/step4/configs/ema_adx_band_trailing_round1/2.yaml`）。
+- 配置默认：`config/strategy_decision.yaml → defaults.exit_overlay: {mode: none}`；BTCUSDT binding 不 override → resolved none；主 stage 目前对 non-none 报错（未接执行链）；XAUT 未来再议。
 - 若未来还要解 old/new 取舍：更合理的是 **partial TP at 2R + trail 剩余仓**（旧段锁 2R，新段留尾部），但 partial 是你之前明确留作未来的功能，本轮未做；需要单独预注册与审计。
 - 其他方向：forward 数据验证、XAUT 独立策略；不建议继续在 720d 上扫 trailing 参数。

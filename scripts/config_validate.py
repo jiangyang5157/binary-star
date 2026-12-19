@@ -68,7 +68,7 @@ def main() -> int:
         errors.append(f"observation_read: {e}")
     try:
         dc = load_decision_config(symbol="BTCUSDT")
-        print(f"strategy_decision: OK (BTCUSDT -> strategy={dc['strategy']} release={dc.get('release')} read_mode={dc['read_mode']} read_support={dc.get('read_support')})")
+        print(f"strategy_decision: OK (BTCUSDT -> strategy={dc['strategy']} release={dc.get('release')} read_mode={dc['read_mode']} read_support={dc.get('read_support')} exit_overlay={dc.get('exit_overlay')})")
         try:
             load_decision_config(symbol="XAUTUSDT")
             print("WARN strategy_decision: XAUTUSDT is bound (currently expected unbound until XAUT strategy final)")

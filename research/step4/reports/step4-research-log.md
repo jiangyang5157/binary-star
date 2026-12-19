@@ -188,3 +188,11 @@
   - **所有 trailing 变体 old 都低于 baseline**；full 提升集中在 3 笔新段大赢家（7–9 改善 / 9–12 变差）；不稳健。
 - 结论：**不采用 trailing；v1 fixed SL 2.5 ATR / TP 2R 保持；不创建 v1.1 主 release**；trailing 配置留 archive。若再解 old/new 取舍，需 partial TP at 2R + trail remaining（partial 之前留作未来，本轮未做）。
 - 报告：`research/step4/reports/step4-trailing-report.md`；audit：`step4-audit-trail-atr2p0_2r_floor2p0_notp-full.*` 等；3 个 trailing 语义单测（tests/unit/test_trailing_overlay.py）。
+
+
+## exit_overlay 默认 none（2026-12-19）
+
+- `config/strategy_decision.yaml` `defaults.exit_overlay: {mode: none}`；**BTCUSDT 不 override**；resolved flat `exit_overlay={"mode":"none"}`；release `ema_adx_band_btc_v1` 无 trailing 字段。
+- `exit_overlay` 的 merge 层级：defaults < release < symbol binding；`read_mode` 同理 binding。
+- 主 `strategy_decision` stage 对 non-none `exit_overlay` 明确报错（research-only；尚未接执行链）；XAUT 以后按独立 binding 再议。
+- fixed SL/TP 是 release params `atr_stop=2.5`/`target_r=2.0` + `ema_trend.py` 公式 → OrderIntent 固定 stop_loss/take_profit；不是硬编码、也不是 trailing。

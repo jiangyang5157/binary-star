@@ -16,7 +16,8 @@
 - 输入：Step2 Observation（EMA 8/21/55、crosses.8x21、macro alignment、micro ADX、ATR、price.close）；无 VP/levels/fib/round、无 read。
 - 方向：micro EMA 8/21 交叉 `state=bull/bear` 且 `bars_ago≤4`。
 - 过滤：macro alignment 同向；price 在 EMA55 同侧；**micro ADX ∈ [28,30]**（下界趋势 + 上界 overextended）。
-- 入场：market，下一根 micro bar open 成交；固定 SL=2.5×ATR、TP=2R；fee/sl buffer gate；`risk_pct 0.5%`；无 trailing。
+- 入场：market，下一根 micro bar open 成交；**SL/TP 的数值写在 release params（`atr_stop: 2.5`, `target_r: 2.0`），公式写在 `ema_trend.py`**：SL=signal close∓2.5×ATR，TP=signal close±2×risk；OrderIntent 携带固定 `stop_loss/take_profit`，模拟器按这两个价格退出；`risk_pct 0.5%`；无 trailing。
+- **exit_overlay / trailing 配置：全局默认 none**（`config/strategy_decision.yaml` 的 `defaults.exit_overlay: {mode: none}`）；**BTCUSDT 不 override** → resolved `{"mode": "none"}`；`ema_adx_band_btc_v1` release 里没有 trailing 字段。trailing 逻辑只在 research simulator / 历史 exit_policy 中；主 stage 目前对 non-none 会明确报错（尚未接执行链）。未来 XAUT 可在自己的 symbol binding 写 `exit_overlay`，但要等执行链支持。
 - 单 symbol 一次 1 pending/open；market 无 pending；fill 100%（active）、signal fill 88.2%。
 
 ## 720d BTC 结果（audit 口径）

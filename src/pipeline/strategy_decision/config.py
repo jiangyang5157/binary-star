@@ -79,6 +79,13 @@ def load_decision_config(symbol: Optional[str] = None, path: Optional[str] = Non
         flat = _merge(flat, {"risk": rcfg.get("risk") or {}, "read": rcfg.get("read") or {}})
         flat["schema"] = 1
         flat["strategy"] = sid or rcfg.get("strategy")
+        # exit overlay: defaults (none) < release default < symbol binding override; BTC v1 has no override
+        _ov = copy.deepcopy(flat.get("exit_overlay") or {})
+        if rcfg.get("exit_overlay"):
+            _ov = _merge(_ov, rcfg.get("exit_overlay") or {})
+        if binding.get("exit_overlay"):
+            _ov = _merge(_ov, binding.get("exit_overlay") or {})
+        flat["exit_overlay"] = _ov or {"mode": "none"}
         flat["read_mode"] = str(binding.get("read_mode") or flat.get("read_mode") or "none")
         flat["read_support"] = list(rcfg.get("read_support") or ["none", "required"])
         flat["release"] = str(rcfg.get("release") or release)
@@ -113,6 +120,17 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
     support = cfg.get("read_support")
     if support is not None and rm not in support:
         raise ValueError(f"read_mode={rm} 不被 release read_support={support} 支持")
+    ov = cfg.get("exit_overlay")
+    if ov is not None:
+        if not isinstance(ov, dict):
+            raise ValueError("strategy_decision.exit_overlay 必须是 mapping 或省略（默认 none）")
+        om = str(ov.get("mode") or "none")
+        if om not in ("none", "be", "atr_trail"):
+            raise ValueError("exit_overlay.mode 必须是 none|be|atr_trail")
+        if float(ov.get("activation_r", 0) or 0) < 0 or float(ov.get("floor_r", 0) or 0) < 0:
+            raise ValueError("exit_overlay activation_r/floor_r 必须 >=0")
+        if om == "atr_trail" and float(ov.get("trail_atr", 0) or 0) <= 0:
+            raise ValueError("exit_overlay atr_trail 需要 trail_atr>0")
     rd = cfg.get("read") or {}
     mc = rd.get("min_confidence", 0.55)
     if not isinstance(mc, (int, float)) or not (0 <= float(mc) <= 1):
