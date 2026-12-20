@@ -28,6 +28,8 @@ def validate_portfolio_rules(portfolio: Optional[dict]) -> dict:
         raise ValueError("portfolio.max_positions 目前只支持 1（one symbol one order）")
     if str(p.get("selection") or "priority") != "priority":
         raise ValueError("portfolio.selection 目前只支持 priority")
+    if "live_enabled" in p and not isinstance(p["live_enabled"], bool):
+        raise ValueError("portfolio.live_enabled 必须是 bool")
     return p
 
 

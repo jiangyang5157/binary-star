@@ -169,10 +169,13 @@ def test_symbol_binding_and_read_support_contract():
     p = xc["xaut_trend_pullback_short"]
     assert p["atr_stop"] == 5.0 and p["target_r"] == 20.0 and p["min_atr_percentile"] == 50
     from src.pipeline.strategy_decision.config import load_decision_portfolio
-    xp = load_decision_portfolio("XAUTUSDT")["strategies"]
-    assert [x["strategy"] for x in xp] == ["xaut_trend_pullback_short", "xaut_val_reclaim_long"]
-    assert [x["priority"] for x in xp] == [10, 20]
-    assert xp[0]["order_types"] == ["limit"] and xp[1]["order_types"] == ["market"]
+    xport = load_decision_portfolio("XAUTUSDT")
+    xp = xport["strategies"]
+    # XAUT is paused: VAL removed (C); Trend old 20R remains as a non-live placeholder.
+    assert xport["portfolio"].get("live_enabled") is False
+    assert [x["strategy"] for x in xp] == ["xaut_trend_pullback_short"]
+    assert [x["priority"] for x in xp] == [10]
+    assert xp[0]["order_types"] == ["limit"]
     with pytest.raises(ValueError):
         load_decision_config("ETHUSDT")           # unknown/unbound symbol → fail-closed
     bad = copy.deepcopy(dc); bad["read_mode"] = "required"

@@ -117,3 +117,10 @@ Anonymous risk report confirmed; do **not** Arm/Start XAUT live:
 - Exit paths `execute_market_close`, `execute_partial_market_close`, `place_oco_order` now use `AUTO_REPAY`; entry market/limit remain `MARGIN_BUY` (per Binance margin sideEffectType semantics; canary verification still required).
 - Tests: 232 passed; commit `bd5cf836a`.
 - Full paper replay: deferred per user request (still >3min unfinished after source bisect + quiet mode); **not complete**; no live start/orders. Live root remains 0.
+
+
+## 2026-12-21 — XAUT paused / VAL C
+
+- `config/strategy_decision.yaml`: XAUT `portfolio.live_enabled: false`; VAL Long removed from live binding (C); only old Trend placeholder remains (not cleared; must not start).
+- `start_live` now refuses when `portfolio.live_enabled` is false; `validate_portfolio_rules` validates bool.
+- BTC binding unchanged; live root remains 0; no orders.

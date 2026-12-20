@@ -29,7 +29,7 @@ from src.execution.exit_policies import FixedSlTpPolicy
 from src.execution.ledger import ExecutionLedger
 from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
-from src.pipeline.strategy_decision.config import cost_model
+from src.pipeline.strategy_decision.config import cost_model, load_decision_portfolio
 from src.store.history import interval_ms
 from src.store.paths import data_root_for
 from src.utils.run_log import current_context, log_event, log_scope, new_id
@@ -596,6 +596,12 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         raise RuntimeError("live is unarmed — Arm live trading first")
     if not live_available():
         raise RuntimeError("Binance Spot Margin Cross credentials not configured")
+    try:
+        port = load_decision_portfolio(symbol)
+    except Exception as exc:  # noqa: BLE001 - unbound/broken binding must never start live
+        raise RuntimeError(f"live disabled for {symbol}: {exc}") from exc
+    if not bool((port.get("portfolio") or {}).get("live_enabled", True)):
+        raise RuntimeError(f"live disabled for {symbol} in config/strategy_decision.yaml")
     _acquire_process_lock(cfg)
     with _LOCK:
         if not _ARMED:

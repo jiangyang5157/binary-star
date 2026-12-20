@@ -31,13 +31,11 @@ symbols:
     portfolio:
       max_positions: 1
       selection: priority
+      live_enabled: false     # PAUSED 2026-12-21: XAUT exit/OCO not cleared; Trend B awaits Gate; VAL = C (no live)
     strategies:
       - strategy: xaut_trend_pullback_short
         release: xaut_trend_pullback_short_r1
         priority: 10
-        read_mode: none        # XAUT Trend Pullback Short (Step6 research asset)
-      - strategy: xaut_val_reclaim_long
-        release: xaut_val_reclaim_long_r1
-        priority: 20
-        read_mode: none        # XAUT VAL Reclaim Long (Step6 mean-reversion asset)
+        read_mode: none        # old 20R placeholder only; NOT cleared for live (live_enabled=false)
+      # xaut_val_reclaim_long removed from live binding: B no-timeout test negative -> C
     # exit_overlay 不 override → 默认 none
