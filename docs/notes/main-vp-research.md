@@ -85,3 +85,29 @@ python3 scripts/research_audit.py --symbol BTCUSDT \
 ```
 
 Change `--config` to `main_vp_edge_fade_poc_va86.yaml`, `main_vp_flip_retest_va84_wide.yaml`, `main_vp_flip_retest_va84_rr15.yaml`, `main_vp_edge_fade_poc_va84_widestop.yaml`, `main_vp_edge_fade_poc_va84_range.yaml`, `main_vp_flip_retest_va84.yaml`, `main_vp_anchor_trend_va84.yaml`, etc. For VA/window: `va_ratio`, `vp_bars` (default profile macro bars), VP node params all in YAML; macro/micro intervals/windows come from the active timeframe profile.
+
+
+## Context selector test (1h POC/HVN/LVN/swing + 15m rejection + RANGE/trend pullback)
+
+Implemented as `mode: context` in `main_vp.py` (configs `main_vp_context_va84_*.yaml`):
+
+- 1h structure from macro VP: POC / HVN / LVN + 1h swing highs/lows; band half-width `band_atr` × macro ATR.
+- 15m confirmation: **low enters support band + close back above band + bullish body + lower wick ≥ `reject_wick_atr` × micro ATR** (short mirror).
+- Direction/regime selector:
+  - 1h RANGE (`macro_trend_range`): support rejection → long; resistance rejection → short (only inside VA).
+  - 1h TREND UP: support rejection → long (pullback only); TREND DOWN: resistance rejection → short. Never counter-trend fade.
+  - no trade in ambiguous regime.
+- Entry: market next 15m open after confirmation close.
+- SL: **band far edge + buffer_atr × macro ATR** (base buffer 2.0 ATR; tested 1.5).
+- TP config: 1h POC / opposite VA edge / next 1h HVN.
+
+| variant | n | enter | net R | gross R | fee R | avg R | win | PF | TP/SL/TO | dev net | val net |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|
+| context rejection, TP=POC | 78 | 591 | **−12.32** | **−1.95** | 10.38 | −0.158 | 41.0% | 0.74 | 18/38/22 | −8.8 | −3.5 |
+| context rejection, TP=next HVN | 151 | 1210 | **−20.54** | **−0.03** | 20.51 | −0.136 | 41.7% | 0.77 | 40/72/39 | −16.1 | −4.4 |
+| context rejection, TP=opposite VA | 178 | 2481 | **−49.19** | −25.83 | 23.36 | −0.276 | 35.4% | 0.56 | 24/88/66 | −31.4 | −18.3 |
+| context rejection, TP=opp, buffer=1.5 ATR | 202 | 2694 | **−56.34** | −25.05 | 31.29 | −0.279 | 36.1% | 0.59 | 33/113/56 | −32.9 | −22.7 |
+
+**Finding:** the conditional selector **does improve over unconditional fade** (edge fade VA84 gross −20.1R → context POC gross −1.95R / next HVN gross ≈0R), so the direction/regime layer matters. But **gross is still not above zero enough to pay fees**; POC is the best target but net −12.3R, dev −8.8 / val −3.5. With buffer 2.0 ATR feeR is only ~0.13/trade, so we need ~+0.13R/trade gross edge; context POC gross is ~−0.025R/trade. Still no quality candidate.
+
+This test covers the **rejection/fade branch** of the conditional selector. The **acceptance/breakout branch** (close outside band + hold/retest → role flip) is the earlier `flip_retest` test: gross +15.4R but fee 36.9R/net −21.4R (wide stop net −6.9R). A combined selector would need both branches and a filter that keeps only high-quality ones; not implemented yet.

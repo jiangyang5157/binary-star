@@ -82,3 +82,5 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - PNG: current Step4 no active PNG/read; old main PNG was same macro observation window; if reintroduced, use same observation/VP config, not separate period.
 
 - 追加诊断：tight structural stop（~1 ATR risk）导致 feeR ~0.28–0.48/trade；widen stop（2.25–2.5 ATR）后 edge fade gross −20→+8R、flip net −21.4→−6.9R、feeR 降低、win 提升——但仍净负（flip 宽止损仅接近 breakeven：dev −12.4 / val +5.5）。不是“太复杂”，是 entry edge 薄 + stop/fee 几何；宽止损测试见 `main-vp-*_wide/widestop/rr15*.json`。
+
+- 追加 conditional selector test：`mode: context`（1h POC/HVN/LVN/swing 带 + 15m rejection + RANGE/trend pullback + 2 ATR buffer + TP POC/next HVN/opp）。POC: n78 gross −1.95 / fee 10.38 / net −12.32 (dev −8.8, val −3.5)；next HVN gross ≈0 / net −20.5；opp 更差。条件选择比固定 fade gross 改善（−20→−2）但仍无净 edge；rejection 分支只到 gross 打平，fee 仍杀。

@@ -263,6 +263,145 @@ def _flip_retest(obs: List[dict], snaps: List[Optional[dict]], params: dict, pen
     return out
 
 
+def _target_context(side: str, entry: float, sl: float, vp: dict, atr: float, params: dict) -> Optional[float]:
+    """Target for the conditional 1h-structure / 15m-confirmation mode.
+
+    opp: opposite 1h VA edge; poc: 1h POC; next_hvn: next 1h HVN (fallback VA edge); rr.
+    """
+    target = str(params.get("target", "opp"))
+    early = float(params.get("tp_early_atr", 0.0)) * atr
+    if side == "long":
+        if target == "poc": tp = _f(vp.get("poc")) - early
+        elif target == "opp": tp = _f(vp.get("vah")) - early
+        elif target == "rr": tp = entry + float(params.get("rr", 2.0)) * (entry - sl)
+        elif target == "next_hvn":
+            cand = sorted(_f(x.get("price")) for x in (vp.get("hvn") or []) if _f(x.get("price")) > entry + early)
+            tp = (cand[0] - early) if cand else (_f(vp.get("vah")) - early)
+        else: raise ValueError(f"unknown target: {target}")
+        return tp if tp is not None and tp > entry else None
+    if target == "poc": tp = _f(vp.get("poc")) + early
+    elif target == "opp": tp = _f(vp.get("val")) + early
+    elif target == "rr": tp = entry - float(params.get("rr", 2.0)) * (sl - entry)
+    elif target == "next_hvn":
+        cand = sorted((_f(x.get("price")) for x in (vp.get("hvn") or []) if 0 < _f(x.get("price")) < entry - early), reverse=True)
+        tp = (cand[0] + early) if cand else (_f(vp.get("val")) + early)
+    else: raise ValueError(f"unknown target: {target}")
+    return tp if tp is not None and tp < entry else None
+
+
+def _context(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending: int) -> List[dict]:
+    """Conditional 1h POC/HVN/LVN/swing band rejection with 15m close confirmation.
+
+    Trades only:
+    - 1h RANGE: rejection at a support band -> long; at a resistance band -> short.
+    - 1h TREND pullback: rejection at a support band in an uptrend -> long;
+      rejection at a resistance band in a downtrend -> short; never counter-trend fade.
+    No trade for ambiguous/transition regimes, or when the 15m bar only "touches"
+    without closing back on the rejection side.
+
+    SL = band far edge + buffer_atr * macro ATR; entry = market next 15m open after
+    the confirmation close. TP = 1h opposite VA / POC / next HVN / RR (config).
+    """
+    out: List[dict] = []
+    half_atr = float(params.get("band_atr", 0.5))
+    buf = float(params.get("buffer_atr", 2.0))
+    wick_atr = float(params.get("reject_wick_atr", 0.2))
+    body_dir = bool(params.get("require_body_dir", True))
+    min_rr = float(params.get("min_rr", 1.0))
+    entry_mode = str(params.get("entry_mode", "market"))
+    allow_range = bool(params.get("allow_range", True))
+    allow_trend = bool(params.get("allow_trend", True))
+    range_inside = bool(params.get("range_require_inside_va", True))
+    types = [str(x) for x in (params.get("level_types") or ["poc", "hvn", "lvn", "swing"])]
+    risk_pct = float(params.get("risk_pct", 0.5))
+    atr_src = str(params.get("atr_source", "macro"))
+    micro_atr_src = str(params.get("wick_atr_source", "micro"))
+    for o, vp in zip(obs, snaps):
+        if not vp: continue
+        m = o["timeframes"]["micro"]; atr = _atr(o, atr_src); matr = _atr(o, micro_atr_src)
+        if atr <= 0 or matr <= 0:
+            continue
+        poc, vah, val = _f(vp.get("poc")), _f(vp.get("vah")), _f(vp.get("val"))
+        price = _f(m.get("price", {}).get("close")); op = _f(m.get("price", {}).get("open"))
+        high = _f(m.get("price", {}).get("high")); low = _f(m.get("price", {}).get("low"))
+        if not (poc and vah and val and price and op and high and low and vah > val):
+            continue
+        flags = ((o.get("regime") or {}).get("flags") or {})
+        is_range = bool(flags.get("macro_trend_range"))
+        is_up = bool(flags.get("macro_trend_up"))
+        is_down = bool(flags.get("macro_trend_down"))
+        if is_range and not allow_range:
+            continue
+        if (is_up or is_down) and not allow_trend:
+            continue
+        if not (is_range or is_up or is_down):
+            continue
+        if is_range and range_inside and not (val <= price <= vah):
+            continue
+        # Build 1h structure levels (POC / HVN / LVN / swing highs & lows).
+        levels: List[tuple[float, str]] = []
+        if "poc" in types:
+            levels.append((poc, "poc"))
+        for kind, key in (("hvn", "hvn"), ("lvn", "lvn")):
+            if kind in types:
+                levels += [(_f(x.get("price")), kind) for x in (vp.get(key) or []) if _f(x.get("price")) > 0]
+        if "swing" in types:
+            sw = ((o["timeframes"].get("macro") or {}).get("trend") or {}).get("swings") or {}
+            levels += [(_f(x.get("price")), "swing_high") for x in (sw.get("highs") or []) if _f(x.get("price")) > 0]
+            levels += [(_f(x.get("price")), "swing_low") for x in (sw.get("lows") or []) if _f(x.get("price")) > 0]
+        # Dedup near-identical prices (keep first kind).
+        uniq: List[tuple[float, str]] = []
+        for px, kind in sorted(levels, key=lambda x: x[0]):
+            if not uniq or abs(px - uniq[-1][0]) > 0.1 * atr:
+                uniq.append((px, kind))
+        half = half_atr * atr
+        body = price - op
+        # Rejection long: low enters support band, close back ABOVE band, bullish body,
+        # lower wick >= wick_atr * micro ATR. Short mirror.
+        long_ok = (body > 0 if body_dir else True) and (min(op, price) - low) >= wick_atr * matr
+        short_ok = (body < 0 if body_dir else True) and (high - max(op, price)) >= wick_atr * matr
+        chosen = None
+        if long_ok and (is_range or is_up):
+            cands = [(lvl, kind) for lvl, kind in uniq
+                     if lvl <= price - half and low <= lvl + half and price >= lvl + half]
+            if cands:
+                chosen = ("long", max(cands, key=lambda x: x[0]))
+        if chosen is None and short_ok and (is_range or is_down):
+            cands = [(lvl, kind) for lvl, kind in uniq
+                     if lvl >= price + half and high >= lvl - half and price <= lvl - half]
+            if cands:
+                chosen = ("short", min(cands, key=lambda x: x[0]))
+        if chosen is None:
+            continue
+        side, (lvl, kind) = chosen
+        if side == "long":
+            sl = lvl - half - buf * atr
+            tp = _target_context("long", price, sl, vp, atr, params)
+        else:
+            sl = lvl + half + buf * atr
+            tp = _target_context("short", price, sl, vp, atr, params)
+        if tp is None or not _rr_ok(price, sl, tp, min_rr):
+            continue
+        if entry_mode == "market":
+            out.append(_decision(o["ts"], "main_vp_context", side, price, sl, tp,
+                                 order_type="market", limit_price=None, pending=pending,
+                                 risk_pct=risk_pct,
+                                 meta={"regime": "range" if is_range else ("trend_up" if is_up else "trend_down"),
+                                       "level": lvl, "level_kind": kind, "band_atr": half_atr,
+                                       "buffer_atr": buf}))
+        else:
+            entry = lvl
+            if abs(entry - price) / atr > float(params.get("max_entry_distance_atr", 1.0)): continue
+            if not _rr_ok(entry, sl, tp, min_rr): continue
+            out.append(_decision(o["ts"], "main_vp_context", side, entry, sl, tp,
+                                 order_type="limit", limit_price=entry, pending=pending,
+                                 risk_pct=risk_pct,
+                                 meta={"regime": "range" if is_range else ("trend_up" if is_up else "trend_down"),
+                                       "level": lvl, "level_kind": kind, "band_atr": half_atr,
+                                       "buffer_atr": buf}))
+    return out
+
+
 def _anchor(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending: int) -> List[dict]:
     """Old-main geometry: nearest same-side POC/HVN/LVN limit anchor; TP nearest target."""
     out: List[dict] = []
@@ -321,4 +460,6 @@ def main_vp(observations: List[dict], dec_cfg: dict, cost: dict, pending: int,
         return _flip_retest(observations, snaps, params, pending, context["profile"])
     if mode == "anchor":
         return _anchor(observations, snaps, params, pending)
+    if mode == "context":
+        return _context(observations, snaps, params, pending)
     raise ValueError(f"unknown main_vp mode: {mode}")
