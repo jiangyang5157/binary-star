@@ -29,6 +29,7 @@ def main():
             p = t.get("price") or {}; tr = t.get("trend") or {}; mo = t.get("momentum") or {}; vo = t.get("volatility") or {}; vu = t.get("volume") or {}; vp = t.get("vp") or {}
             row[f"{name}_open"] = p.get("open"); row[f"{name}_high"] = p.get("high"); row[f"{name}_low"] = p.get("low"); row[f"{name}_close"] = p.get("close"); row[f"{name}_volume"] = p.get("volume")
             row[f"{name}_ret1"] = p.get("return_1_pct")
+            row[f"{name}_clv"] = p.get("clv"); row[f"{name}_body_ratio"] = p.get("body_ratio"); row[f"{name}_upper_wick"] = p.get("upper_wick_ratio"); row[f"{name}_lower_wick"] = p.get("lower_wick_ratio")
             for per in ("8", "21", "55", "200"):
                 row[f"{name}_ema{per}"] = g(tr, "ema", per, "value")
                 row[f"{name}_ema{per}_dist_atr"] = g(tr, "ema", per, "dist_atr")
@@ -43,7 +44,9 @@ def main():
             row[f"{name}_vol_state"] = vo.get("state")
             row[f"{name}_vol_ratio"] = g(vu, "volume", "ratio_vs_ma"); row[f"{name}_vol_pct"] = g(vu, "volume", "percentile")
             row[f"{name}_cvd_state"] = g(vu, "cvd", "state"); row[f"{name}_cvd_ratio4"] = g(vu, "cvd", "ratio", "4")
+            row[f"{name}_cvd_ratio8"] = g(vu, "cvd", "ratio", "8"); row[f"{name}_cvd_ratio24"] = g(vu, "cvd", "ratio", "24")
             row[f"{name}_taker_buy"] = g(vu, "volume", "taker_buy_ratio")
+            row[f"{name}_vwap_utc"] = g(vu, "vwap", "utc_day", "value"); row[f"{name}_vwap6_dist_atr"] = g(vu, "vwap", "6h", "dist_atr"); row[f"{name}_vwap24_dist_atr"] = g(vu, "vwap", "24h", "dist_atr")
             row[f"{name}_poc"] = vp.get("poc"); row[f"{name}_vah"] = vp.get("vah"); row[f"{name}_val"] = vp.get("val")
             row[f"{name}_price_loc"] = vp.get("price_location"); row[f"{name}_dist_poc_atr"] = vp.get("dist_poc_atr"); row[f"{name}_va_width_atr"] = vp.get("va_width_atr")
         flags = (o.get("regime") or {}).get("flags") or {}
