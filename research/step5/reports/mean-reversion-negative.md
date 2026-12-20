@@ -39,3 +39,8 @@ Approximately 4,000+ configurations were evaluated in the `explore1/2/3/4/5/6/7/
 ## Additional combined-flow tests (explore12)
 
 Added CVD-state/taker-buy/wick-confirmed oversold/overbought combinations across all/range/up/bull regimes (4,656 configs). 16 positive subsets only, all weak/low-PF: best n145 +7.96R PF1.10 avg .055 win 48.3%; high-win subsets still PF<1 (e.g. win 74.4%, PF0.90, net −1.01R). No high-win/small-R replicable asset; not promoted.
+
+
+## Update (2026-12-21): short-only exhaustion asset found
+
+Follow-up new-extreme + flow-divergence tests found one **short-only** mean-reversion/exhaustion asset: **BTC CVD Divergence Short** (new 40-bar high + CVD bear + upper wick≥0.3; short next open; 4ATR SL; 2.5R TP). n63, +21.996R, PF1.59, DD−8.94, early +13.49/current +8.50, 6/8 quarters positive. It is **not high-win/small-R** (win 47.6%, target 2.5R); the high-win/small-R mean-reversion objective remains unmet. Report `btc-cvd-divergence-short.md`; long mirror negative. The ~4,000+ negative tests above remain valid for those families; no forced high-win MR.

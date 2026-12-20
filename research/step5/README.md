@@ -10,3 +10,4 @@
 
 - `reports/mean-reversion-negative.md` — mean-reversion families tested, all negative after next-open/fee/stops; no quality MR asset yet.
 - `walkforward.py` — expanding-window walk-forward checks for the trend-pullback family; added walk-forward section to the trend report.
+- `reports/btc-cvd-divergence-short.md` — short-only CVD divergence/exhaustion mean-reversion asset (n63 +21.996R, PF1.59, DD−8.94); not high-win/small-R.

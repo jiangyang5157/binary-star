@@ -108,3 +108,6 @@
 - [x] **Step5 trend asset: BTC Trend Pullback Limit** — both sides, low win/large R; n49 +33.88R, PF1.85, DD−14.34R; early +16.76 / current +17.12; 7/8 quarters positive; research only.
 - [x] mean-reversion negative: ~4,000 configs across RSI/BB/VP rejection/PD+sweep/VWAP/CVD/wick/range/low-vol/macro oversold; no quality asset; documented `reports/mean-reversion-negative.md`. No forced strategy.
 - [ ] forward/paper validation; no live binding.
+
+- [x] **Step5 mean-reversion asset: BTC CVD Divergence Short** — short-only exhaustion; n63 +22.00R, PF1.59, DD−8.94; early +13.49/current +8.50; 6/8 quarters positive; not high-win/small-R; research only.
+- [ ] high-win/small-R mean-reversion still not found; no live.
