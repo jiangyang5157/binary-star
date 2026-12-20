@@ -1,4 +1,6 @@
-# XAUT 254d — mean-reversion search (negative evidence, 2026-12-21)
+# XAUT 254d — mean-reversion search (negative evidence + later VP boundary successes, 2026-12-21)
+
+> **Update:** earlier broad MR families were negative, but a targeted **VP boundary** test found two mean-reversion assets: **XAUT VAL Reclaim Long** (n45 +13.565R, PF1.49) and **XAUT VAH Rejection Short** (n22 +5.164R, win63.6%). See their reports. The negative evidence below remains for the other families.
 
 Research only; all available XAUT (254d). Same lab: next-open market entry, fixed SL/TP, 48h default, fee 0.075%/side, XAUT slip 1 USD, one-position.
 

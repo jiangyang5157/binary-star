@@ -126,3 +126,7 @@
 - [x] XAUT walk-forward (2 folds): fixed OOS n36 +28.25R PF2.01; WF-selected n35 +11.52R PF1.41; only 2 folds/254d. Long MR recheck no quality (best macro RSI<20 n27 +4.20R, current negative).
 
 - [x] XAUT long strong-trend recheck / sweep/VWAP/CVD/wick families: no long/MR asset; short trend asset remains only XAUT asset.
+
+- [x] **XAUT VAL Reclaim Long** (mean-reversion long): n45 +13.565R PF1.49 DD−6.78; early+4.22/current+9.35; long-only.
+- [x] **XAUT VAH Rejection Short** (mean-reversion short high-win): n22 +5.164R win63.6% PF1.51 DD−4.21; short-only; all quarters positive.
+- [x] XAUT now: trend short + MR long + MR short; research only; no XAUT live change.

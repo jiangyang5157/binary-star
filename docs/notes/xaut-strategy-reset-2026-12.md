@@ -60,3 +60,10 @@ No quality high-win/small-R XAUT asset found. Long MR families (below VAL/RSI/BB
 - Long strong-trend (f_macro_trend_strong/trending/bull_flow + ATR filters etc, 2,304 configs): only n77 +1.50R (PF1.02), no long asset.
 - Sweep/VWAP/CVD/wick/volume-climax/PD-sweep families (explore9/13/14): strongly negative; no mean-reversion asset.
 - XAUT short trend-pullback remains only retained asset; no long/MR asset yet.
+
+
+## Additional XAUT assets (2026-12-21): VP mean-reversion
+
+- **XAUT VAL Reclaim Long** (mean-reversion, long-only): low<=macro VAL+0.5ATR, close back in VA, ATR>=30, 5ATR stop, 20R target, 72h; n45 +13.565R, PF1.49, DD−6.78; early+4.22/current+9.35; Q2−1.65/Q3+5.95/Q4+9.26.
+- **XAUT VAH Rejection Short** (mean-reversion, short-only, high-win): macro bullish_stack, high>=VAH−0.25ATR, close back below VAH, ATR>=30, 5ATR stop, 1.5R target, 72h; n22 +5.164R, win63.6%, PF1.51, DD−4.21; early+3.92/current+1.24; Q2/Q3/Q4 positive.
+- Now XAUT has trend short + mean-reversion long + mean-reversion short assets; all research only; no XAUT live binding change.
