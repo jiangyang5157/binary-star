@@ -29,3 +29,10 @@ No XAUT high-win/small-R mean-reversion asset. XAUT is in a persistent down regi
 3,456 long MR configs (macro below VAL, micro below VAL, macro RSI<20/25/30, micro RSI<25/30, BB lower, VWAP, down/range filters; ATR 0/40/50/60; stop 3–6 ATR; target 1.5–20R; timeout 48/72/96). 105 positive subsets, all tiny/weak:
 - best: macro RSI14<20, s5, t2, 72h: n27 **+4.20R**, avg +0.156, win 55.6%, PF1.33, DD−5.47 — early +7.64 but current −3.44, val −1.30; not replicable/quality.
 - No long mean-reversion asset. Short overbought RSI weak; no high-win/small-R XAUT asset.
+
+
+## Long strong-trend recheck / sweep families
+
+- `f_macro_trend_strong` / `f_macro_trending` / bull-flow long with ATR≥0/40/50/60, stop 3–5, target 4–20R, limit/market, 48/72h: 2,304 configs → only 1 positive (n77 +1.50R, PF1.02); no long asset.
+- Sweep/VWAP/CVD/wick/volume-climax/PD-sweep families on XAUT (explore9/13/14) were strongly negative after fee/ATR; low ATR periods inflate feeR; no mean-reversion asset.
+- XAUT long trend and long MR both absent in 254d; short trend-pullback remains the only retained XAUT asset.

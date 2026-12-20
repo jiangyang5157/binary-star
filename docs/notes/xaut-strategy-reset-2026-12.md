@@ -53,3 +53,10 @@ No quality high-win/small-R XAUT asset found. Long MR families (below VAL/RSI/BB
 - walk-forward-selected: n35 +11.52R, PF1.41, DD−9.6R.
 - only 2 folds / 254d; all data diagnosis; not pristine OOS.
 - no long/MR quality asset; long MR recheck best macro RSI<20 only n27 +4.20R and current/val negative; documented.
+
+
+## Additional negative checks
+
+- Long strong-trend (f_macro_trend_strong/trending/bull_flow + ATR filters etc, 2,304 configs): only n77 +1.50R (PF1.02), no long asset.
+- Sweep/VWAP/CVD/wick/volume-climax/PD-sweep families (explore9/13/14): strongly negative; no mean-reversion asset.
+- XAUT short trend-pullback remains only retained asset; no long/MR asset yet.

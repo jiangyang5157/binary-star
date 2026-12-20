@@ -124,3 +124,5 @@
 - [ ] continue XAUT long/MR new hypotheses; paper replay; no XAUT live binding change.
 
 - [x] XAUT walk-forward (2 folds): fixed OOS n36 +28.25R PF2.01; WF-selected n35 +11.52R PF1.41; only 2 folds/254d. Long MR recheck no quality (best macro RSI<20 n27 +4.20R, current negative).
+
+- [x] XAUT long strong-trend recheck / sweep/VWAP/CVD/wick families: no long/MR asset; short trend asset remains only XAUT asset.
