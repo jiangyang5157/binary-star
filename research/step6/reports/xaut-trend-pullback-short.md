@@ -71,3 +71,10 @@
 - fixed current candidate across folds: n36 **+28.25R**, avg +0.785, PF **2.01**, DD−9.6R (Q3 +19.67 / Q4 +8.58; lab semantics).
 - walk-forward-selected aggregate: n35 **+11.52R**, avg +0.329, PF1.41, DD−9.6R.
 - Interpretation: candidate is positive in both test quarters, but only 2 folds / 254d; all data used for diagnosis; not pristine OOS; forward/paper needed.
+
+## Production / live binding (2026-12-21)
+
+- Production evaluator `src/pipeline/strategy_decision/xaut_trend_pullback_short.py`; release `config/strategies/xaut_trend_pullback_short_r1.yaml`.
+- XAUT live binding set to two strategies: `xaut_trend_pullback_short_r1` (priority 10) + `xaut_val_reclaim_long_r1` (priority 20); one-position/priority; no live loop/orders started.
+- Production entry parity: **2957/2957** research enter signals (trend short); **559/559** for VAL reclaim long; config_validate 0/0; tests 228.
+- Live exits only SL/TP (no position timeout); 72h is research/audit only. Full paper replay not completed.

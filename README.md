@@ -149,3 +149,5 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 - **XAUT reset (2026-12-21)**: XAUT Trend Pullback Short (short-only, limit EMA21, 5ATR stop, 72h research horizon): n49 +32.72R, PF1.95, DD−11.06; research only, no XAUT live binding change. Report `research/step6/reports/xaut-trend-pullback-short.md`; mean-reversion negative `xaut-mean-reversion-negative.md`.
 
 - **XAUT mean-reversion assets (2026-12-21)**: VAL Reclaim Long (n45 +13.565R, PF1.49) and VAH Rejection Short high-win (n22 +5.164R, win63.6%); research only; no XAUT live change. Reports in `research/step6/reports/`.
+
+- **2026-12-21**: XAUT live binding set to two Step6 assets (Trend Pullback Short priority 10 + VAL Reclaim Long priority 20; one-position/priority); production parity 2957/2957 + 559/559; no live start/orders; paper replay pending. VAH Rejection Short not bound.

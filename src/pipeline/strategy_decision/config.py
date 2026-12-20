@@ -20,7 +20,7 @@ from src.utils.path_utils import resolve_project_root
 
 CONFIG_PATH = "config/strategy_decision.yaml"
 STRATEGIES_DIR = "config/strategies"
-STRATEGY_IDS = ("vp_regime", "ema_trend", "ema_adx_band", "squeeze_breakout", "macro_pullback", "trend_pullback_limit")
+STRATEGY_IDS = ("vp_regime", "ema_trend", "ema_adx_band", "squeeze_breakout", "macro_pullback", "trend_pullback_limit", "xaut_trend_pullback_short", "xaut_val_reclaim_long")
 ORDER_TYPES = ("market", "limit")
 READ_MODES = ("none", "required")
 
@@ -101,6 +101,10 @@ def _resolve_binding(symbol: str, raw: dict, binding: dict) -> dict:
         flat["macro_pullback"] = params
     elif flat["strategy"] == "trend_pullback_limit":
         flat["trend_pullback_limit"] = params
+    elif flat["strategy"] == "xaut_trend_pullback_short":
+        flat["xaut_trend_pullback_short"] = params
+    elif flat["strategy"] == "xaut_val_reclaim_long":
+        flat["xaut_val_reclaim_long"] = params
     else:
         raise ValueError(f"{sym}: unsupported strategy in binding: {flat['strategy']}")
     return validate_decision_config(flat)
@@ -282,6 +286,26 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
             raise ValueError("macro_pullback.allow_side 必须是 both|long|short")
         if not (0 < float(pp.get("rsi_long_max", 40)) < 50) or not (50 < float(pp.get("rsi_short_min", 60)) < 100):
             raise ValueError("macro_pullback RSI thresholds 无效")
+    elif sid == "xaut_trend_pullback_short":
+        xp = cfg.get("xaut_trend_pullback_short")
+        if not isinstance(xp, dict) or not xp:
+            raise ValueError("strategy_decision.xaut_trend_pullback_short 参数缺失")
+        if float(xp.get("atr_stop", 0) or 0) <= 0 or float(xp.get("target_r", 0) or 0) <= 0:
+            raise ValueError("xaut_trend_pullback_short atr_stop/target_r 必须为正")
+        if str(xp.get("order_type") or "limit") != "limit":
+            raise ValueError("xaut_trend_pullback_short 目前只支持 order_type=limit")
+        if not (0 <= float(xp.get("min_atr_percentile", 50)) <= 100):
+            raise ValueError("xaut_trend_pullback_short min_atr_percentile 应在 0..100")
+    elif sid == "xaut_val_reclaim_long":
+        xp = cfg.get("xaut_val_reclaim_long")
+        if not isinstance(xp, dict) or not xp:
+            raise ValueError("strategy_decision.xaut_val_reclaim_long 参数缺失")
+        if float(xp.get("atr_stop", 0) or 0) <= 0 or float(xp.get("target_r", 0) or 0) <= 0:
+            raise ValueError("xaut_val_reclaim_long atr_stop/target_r 必须为正")
+        if str(xp.get("order_type") or "market") != "market":
+            raise ValueError("xaut_val_reclaim_long 目前只支持 order_type=market")
+        if not (0 <= float(xp.get("min_atr_percentile", 30)) <= 100):
+            raise ValueError("xaut_val_reclaim_long min_atr_percentile 应在 0..100")
     elif sid == "trend_pullback_limit":
         tp = cfg.get("trend_pullback_limit")
         if not isinstance(tp, dict) or not tp:
@@ -305,7 +329,7 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
         if str(sp.get("order_type") or "market") != "market":
             raise ValueError("squeeze_breakout 目前只支持 order_type=market")
     # Strategy params may carry a default/legacy order_type; it must be allowed.
-    for _key in ("ema_adx_band", "ema_trend", "macro_pullback", "squeeze_breakout", "trend_pullback_limit"):
+    for _key in ("ema_adx_band", "ema_trend", "macro_pullback", "squeeze_breakout", "trend_pullback_limit", "xaut_trend_pullback_short", "xaut_val_reclaim_long"):
         _pp = cfg.get(_key)
         if isinstance(_pp, dict) and _pp.get("order_type"):
             if str(_pp["order_type"]).lower() not in cfg.get("order_types", list(ORDER_TYPES)):

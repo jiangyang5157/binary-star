@@ -130,3 +130,5 @@
 - [x] **XAUT VAL Reclaim Long** (mean-reversion long): n45 +13.565R PF1.49 DD−6.78; early+4.22/current+9.35; long-only.
 - [x] **XAUT VAH Rejection Short** (mean-reversion short high-win): n22 +5.164R win63.6% PF1.51 DD−4.21; short-only; all quarters positive.
 - [x] XAUT now: trend short + MR long + MR short; research only; no XAUT live change.
+
+- [x] **XAUT live binding set** to two strategies: `xaut_trend_pullback_short_r1` (priority 10) + `xaut_val_reclaim_long_r1` (priority 20); production parity 2957/2957 + 559/559; tests 228; no live start/orders; paper replay pending. VAH rejection remains satellite.

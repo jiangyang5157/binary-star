@@ -162,12 +162,17 @@ def test_symbol_binding_and_read_support_contract():
     assert dc["order_types"] == ["limit"] and dc["default_order_type"] == "limit"
     assert dc["symbol"] == "BTCUSDT"
     xc = load_decision_config("XAUTUSDT")
-    assert xc["strategy"] == "ema_trend" and xc["release"] == "ema_macro_trend_xaut_v1"
+    assert xc["strategy"] == "xaut_trend_pullback_short" and xc["release"] == "xaut_trend_pullback_short_r1"
     assert xc["read_mode"] == "none" and xc["read_support"] == ["none"]
     assert xc["exit_overlay"] == {"mode": "none"}
-    p = xc["ema_trend"]
-    assert p["signal_timeframe"] == "macro" and p["allow_side"] == "short" and p["max_adx"] == 28
-    assert p["exclude_vol_states"] == ["extreme"] and p["exclude_squeeze"] is True
+    assert xc["order_types"] == ["limit"] and xc["default_order_type"] == "limit"
+    p = xc["xaut_trend_pullback_short"]
+    assert p["atr_stop"] == 5.0 and p["target_r"] == 20.0 and p["min_atr_percentile"] == 50
+    from src.pipeline.strategy_decision.config import load_decision_portfolio
+    xp = load_decision_portfolio("XAUTUSDT")["strategies"]
+    assert [x["strategy"] for x in xp] == ["xaut_trend_pullback_short", "xaut_val_reclaim_long"]
+    assert [x["priority"] for x in xp] == [10, 20]
+    assert xp[0]["order_types"] == ["limit"] and xp[1]["order_types"] == ["market"]
     with pytest.raises(ValueError):
         load_decision_config("ETHUSDT")           # unknown/unbound symbol → fail-closed
     bad = copy.deepcopy(dc); bad["read_mode"] = "required"

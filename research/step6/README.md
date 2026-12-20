@@ -17,3 +17,9 @@
 3. **VAH Rejection Short** (short-only high-win mean-reversion) — n22 +5.164R, win63.6%, PF1.51, DD−4.21.
 
 All research only; no XAUT live binding change.
+
+## Production releases / XAUT live binding (2026-12-21)
+
+- `src/pipeline/strategy_decision/xaut_trend_pullback_short.py`, `xaut_val_reclaim_long.py`; releases `config/strategies/xaut_trend_pullback_short_r1.yaml`, `xaut_val_reclaim_long_r1.yaml`.
+- XAUT binding: trend short priority 10 + VAL reclaim long priority 20; max_positions=1/priority; VAH Rejection Short not bound.
+- parity 2957/2957 and 559/559; tests 228; config_validate 0/0; no live start/orders; no position timeout live.

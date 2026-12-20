@@ -40,3 +40,9 @@
 - strategy: `research/step6/strategies/xaut_val_reclaim_long.py:xaut_val_reclaim_long`
 - config: `research/step6/configs/xaut_val_reclaim_long.yaml`
 - audit JSON: `research/step6/reports/xaut-val-reclaim-long.json`
+
+## Production / live binding (2026-12-21)
+
+- Production evaluator `src/pipeline/strategy_decision/xaut_val_reclaim_long.py`; release `config/strategies/xaut_val_reclaim_long_r1.yaml`.
+- XAUT live binding now lists both XAUT assets: trend short (priority 10) + VAL reclaim long (priority 20); one-position/priority; no live loop/orders started.
+- Production entry parity: **559/559** research enter signals; config_validate 0/0; tests 228. Live no position timeout; 72h research/audit only.

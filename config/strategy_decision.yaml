@@ -32,8 +32,12 @@ symbols:
       max_positions: 1
       selection: priority
     strategies:
-      - strategy: ema_trend
-        release: ema_macro_trend_xaut_v1
+      - strategy: xaut_trend_pullback_short
+        release: xaut_trend_pullback_short_r1
         priority: 10
-        read_mode: none        # XAUT v1 = 0 LLM；不读 Step3
+        read_mode: none        # XAUT Trend Pullback Short (Step6 research asset)
+      - strategy: xaut_val_reclaim_long
+        release: xaut_val_reclaim_long_r1
+        priority: 20
+        read_mode: none        # XAUT VAL Reclaim Long (Step6 mean-reversion asset)
     # exit_overlay 不 override → 默认 none

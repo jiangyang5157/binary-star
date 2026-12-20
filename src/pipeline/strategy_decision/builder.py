@@ -9,6 +9,8 @@ from src.pipeline.strategy_decision.ema_trend import evaluate_ema_trend
 from src.pipeline.strategy_decision.squeeze_breakout import evaluate_squeeze_breakout
 from src.pipeline.strategy_decision.macro_pullback import evaluate_macro_pullback
 from src.pipeline.strategy_decision.trend_pullback_limit import evaluate_trend_pullback_limit
+from src.pipeline.strategy_decision.xaut_trend_pullback_short import evaluate_xaut_trend_pullback_short
+from src.pipeline.strategy_decision.xaut_val_reclaim_long import evaluate_xaut_val_reclaim_long
 from src.store import artifacts, keys
 
 STAGE = "strategy_decision"
@@ -58,6 +60,10 @@ def decide(observation: dict, dec_cfg: dict, cost: dict, pending_timeout_min: in
         eff = evaluate_macro_pullback(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
     elif sid == "trend_pullback_limit":
         eff = evaluate_trend_pullback_limit(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
+    elif sid == "xaut_trend_pullback_short":
+        eff = evaluate_xaut_trend_pullback_short(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
+    elif sid == "xaut_val_reclaim_long":
+        eff = evaluate_xaut_val_reclaim_long(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
     else:
         raise ValueError(f"unknown strategy: {sid}")
     branch = eff["branch"]; decision = eff["decision"]; risk = eff["risk"]

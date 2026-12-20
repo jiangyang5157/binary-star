@@ -79,3 +79,16 @@ No quality high-win/small-R XAUT asset found. Long MR families (below VAL/RSI/BB
 - All research only; **no XAUT live binding change**; old XAUT binding remains `ema_trend` / `ema_macro_trend_xaut_v1`; no orders.
 - All 254d used for diagnosis; early/current/quarter/WF are robustness, not pristine OOS; forward/paper still required.
 - XAUT old strategies are history only; BTC Trend live binding unchanged.
+
+
+## XAUT live binding (2026-12-21, user request)
+
+- BTC binding remains `trend_pullback_limit` / `btc_trend_pullback_limit_r1`.
+- XAUT binding set to **two strategies** in `config/strategy_decision.yaml`:
+  - priority 10: `xaut_trend_pullback_short` / `xaut_trend_pullback_short_r1` (limit)
+  - priority 20: `xaut_val_reclaim_long` / `xaut_val_reclaim_long_r1` (market)
+  - portfolio: max_positions=1, selection=priority.
+- Production evaluators added; entry parity: trend 2957/2957 and VAL 559/559 research enter signals; config_validate 0/0; tests 228.
+- VAH Rejection Short remains research satellite only; not bound.
+- **No live loop/start; no orders**; full paper replay pending; live has no position timeout (72h research/audit only).
+- Dashboard live card is per-symbol config-driven; strategy list is fixed in config (no per-strategy UI checkbox/composition control); two XAUT strategies share one position/priority.
