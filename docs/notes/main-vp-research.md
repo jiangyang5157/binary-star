@@ -155,3 +155,5 @@ Extending target R from 2R to **4R** (same 1h bear regime + macro VP VAL role-fl
 - Still short-only BTC; long side negative; XAUT 4R −5.51R; range fade/joint failed; no 5m/partial/trailing; not live-bound.
 - Report: `research/step4/reports/step4-btc-vp-roleflip-short-4r.md`; config `research/step4/configs/vp_roleflip_short_4r.yaml`; JSON `reports/step4-btc-vp-roleflip-short-4r.json`.
 - Current best VP research candidate = **VP Role-Flip Short 4R**; v1 RR2 remains documented as the earlier candidate.
+
+- 4R scope probes: short-only +27.54 (chosen); both sides +18.26 (long drags); long-only −9.28; XAUT −5.51. Candidate is **BTC short-only**. Not finalized for live; frozen for paper/forward; no further parameter tuning on same data.

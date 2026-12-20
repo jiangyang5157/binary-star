@@ -61,6 +61,16 @@ Key: **4R is the sweet spot in this sample; 5R falls back** (more timeouts / few
 - **B0 comparison**: B0 full +14.67R, n11, avg +1.33, PF 4.99, DD −2.43; VP 4R full +27.54R, n39, avg +0.71, PF 2.12, DD −10.16. VP has larger net/more trades but lower per-trade quality/PF and deeper DD; B0 remains lower-DD leader. **Do not replace B0/live without paper/forward.**
 - **Not live-bound**; no orders.
 
+## 4b. Side scope probes (4R, same config)
+
+| scope | n | net R | dev | val | PF | DD | note |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **short only (candidate)** | 39 | **+27.54** | +22.28 | +5.26 | 2.12 | −10.16 | chosen |
+| both sides | 75 | +18.26 | +15.49 | +2.78 | 1.32 | −15.81 | long side drags |
+| long only | 36 | **−9.28** | −6.79 | −2.48 | 0.71 | −17.93 | fails |
+
+XAUT same 4R short-only: n22 net −5.51R (dev −10.16, val +4.65). Therefore candidate is **BTC-only, short-only**; do not run both sides/XAUT with this config.
+
 ## 5. Decision
 
 - **Current best VP-primary research candidate: VP Role-Flip Short 4R** (BTC short-only, 1h bear regime, macro VP VAL role-flip + 15m retest + CVD/volume; 4R target).
