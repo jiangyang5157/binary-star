@@ -96,4 +96,4 @@
 ## 2026-12-20 — XAUT VP research
 
 - [x] pure XAUT VP modes (role flip/edge fade/context/anchor/VAH reject/regime break) tested; all weak/negative.
-- [x] XAUT candidate: **VP-conditioned EMA POC Short** — EMA baseline 2ATR/3R + 1h macro VP POC-above + CVD non-bull; full n21 +15.73R (PF2.38, DD−4.63), dev +9.56 / val +6.18; n21/val3 small; hybrid; not live-bound. Paper/forward needed.
+- [x] XAUT candidate: **VP-conditioned EMA POC Short** — EMA baseline 2ATR/3R + 1h macro VP POC-above + CVD non-bull; final tol .25 full n23 +16.23R (PF2.29, DD−4.63), dev +10.06 / val +6.18; strict n21 +15.73; n23/val3 small; hybrid; not live-bound. Paper/forward needed.

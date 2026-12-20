@@ -25,7 +25,7 @@ XAUT event study did show some conditional forward-return structure (VAH rejecti
 
 The survivor is **VP as a structure filter on the existing XAUT EMA candidate**:
 - EMA: existing `ema_macro_trend_xaut_v1` direction/timing — macro 1h EMA 8/21 death cross (age ≤ 1), macro close < EMA55, macro ADX ≤ 28, exclude extreme/squeeze; short-only.
-- **VP primary filter**: 1h macro VP (VA 84%, profile-derived macro bars, 336×1h current profile): require **price ≥ POC** at signal (do not short when price is already far below fair value). Note: price is typically 3–4 ATR above the 14d POC in this downtrend; POC = 1h value reference.
+- **VP primary filter**: 1h macro VP (VA 84%, profile-derived macro bars, 336×1h current profile): require **price ≥ POC − 0.25×ATR** at signal (`poc_tol_atr: 0.25`; do not short when price is already far below fair value). Note: price is typically 3–4 ATR above the 14d POC in this downtrend; POC = 1h value reference.
 - **Aux filter**: micro CVD state ∈ {bear, neutral} (exclude bull at entry). No volume filter.
 - Entry market next open; **SL = 2×macro ATR; TP = 3R**; 48h; one-position.
 - Base EMA with 2ATR/3R (no VP filter): n64, full +12.75R, avg +0.199, PF1.27, DD −7.44. Filtering above POC + CVD leaves n21 but raises avg/PF/DD sharply.
@@ -34,21 +34,23 @@ The survivor is **VP as a structure filter on the existing XAUT EMA candidate**:
 
 | period | n | net R | gross R | fee R | avg R | win | PF | maxDD | TP/SL/TO |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| dev (<2026-10-16) | 18 | **+9.556** | +16.983 | 7.427 | +0.531 | 55.6% | 1.84 | −4.63 | 6/7/5 |
+| dev (<2026-10-16) | 20 | **+10.059** | +17.797 | 7.738 | +0.503 | 55.0% | 1.80 | −4.63 | 6/8/6 |
 | val (>=2026-10-16) | 3 | **+6.175** | +6.685 | 0.510 | +2.058 | 100% | — | 0.00 | 2/0/1 |
-| **full 254d** | **21** | **+15.731** | **+23.668** | **7.937** | **+0.749** | **61.9%** | **2.38** | **−4.63** | 8/7/6 |
+| **full 254d** | **23** | **+16.234** | **+24.482** | **8.248** | **+0.706** | **60.9%** | **2.29** | **−4.63** | 8/8/7 |
 
 - gross > fee; dev/val/full all positive.
-- At old 0.1%/side fee: gross 23.67, fee ~10.58, net ≈ **+13.09R** — still positive.
-- Bootstrap 95% CI on mean R: **−0.081 to +1.573**, P(mean≤0) ≈ **0.039** — lower bound crosses 0 because n=21; not strong proof.
-- Monthly (7 observed months): Apr +6.14, May +1.68, Jul −1.97, Aug +1.65, Sep +2.08, Oct −0.03, Nov +6.17 → **5/7 positive**; Q2 +7.82, Q3 +1.76, Q4 +6.15 (all quarters positive).
-- avg hold ≈ 104 bars (~26h); TP/SL/TO = 8/7/6; enter=75, busy=54; market fills; 0 open_end.
+- At old 0.1%/side fee: gross 24.48, fee ~11.00, net ≈ **+13.48R** — still positive.
+- Bootstrap 95% CI on mean R: **−0.074 to +1.454**, P(mean≤0) ≈ **0.038** — lower bound crosses 0 because n=23; not strong proof.
+- Monthly (7 observed months): Apr +4.65, May +5.02, Jul −1.97, Aug +1.65, Sep +1.94, Oct −1.23, Nov +6.17 → **5/7 positive**; Q2 +? / Q3 +? / Q4 +?; all quarters positive in strict variant; exact tol .25 monthly above.
+- avg hold ≈ ~100 bars (~25h); TP/SL/TO = 8/8/7; enter=86, busy=63; market fills; 0 open_end.
+- `poc_tol_atr: 0.25` (allow price up to 0.25 ATR below POC); strict `0.0` variant: n21 **+15.731R** (avg .749, PF2.38, DD−4.63), dev +9.556, val +6.175.
 
 ## 3. Variants
 
 | variant | n | net R | avg | PF | DD | dev / val |
 |---|---:|---:|---:|---:|---:|---|
-| **VP POC-above + CVD not bull (v1)** | 21 | **+15.73** | +0.749 | 2.38 | −4.63 | +9.56 / +6.18 |
+| **VP POC-above + CVD not bull (v1, tol 0.25)** | 23 | **+16.23** | +0.706 | 2.29 | −4.63 | +10.06 / +6.18 |
+| strict POC-above (tol 0.0) + CVD | 21 | +15.73 | +0.749 | 2.38 | −4.63 | +9.56 / +6.18 |
 | POC-above, no CVD filter | 22 | +14.66 | +0.667 | 2.15 | −5.90 | +8.49 / +6.18 |
 | POC tolerance 0.5 ATR + CVD filter | 24 | +14.94 | +0.622 | 2.07 | −5.65 | +8.77 / +6.18 |
 | EMA baseline 2ATR/3R, no VP filter | 64 | +12.75 | +0.199 | 1.27 | −7.44 | +5.78 / +6.97 |
@@ -59,7 +61,7 @@ VP POC filter improves avg/PF/DD; CVD filter adds a little; tolerance 0.5 gives 
 
 ## 4. Caveats (must read)
 
-- **n=21, val=3** — very small; val 100% win is not evidence of robustness. XAUT has only 254d of history.
+- **n=23, val=3** — very small; val 100% win is not evidence of robustness. XAUT has only 254d of history.
 - **Short-only + downtrend sample** (XAUT −23%): directional selection risk; if gold regime changes, likely fails.
 - **Hybrid, not pure VP**: EMA supplies direction/timing; VP supplies POC structure filter + CVD confirmation. Pure VP XAUT branches failed. If the requirement is strictly "VP-only entry", this is not that.
 - **VP filter may be period-specific**: 1h POC is far below price in this downtrend; the filter is effectively "don't short already-extended below value". Needs forward confirmation.

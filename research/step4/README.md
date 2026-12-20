@@ -101,5 +101,5 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 ## 2026-12-20 — XAUT VP-conditioned EMA POC Short (research candidate)
 
 - Pure XAUT VP branches failed; survivor is existing XAUT macro-EMA short candidate (2ATR/3R) + 1h macro VP POC-above filter + micro CVD non-bull filter; market next open; 48h; 0.075% fee.
-- full n21 **+15.731R** (gross 23.67, fee 7.94, avg +0.749, win 61.9%, PF 2.38, DD −4.63); dev n18 +9.56 / val n3 +6.18; monthly 5/7; n21/val3 too small, short-only, hybrid not pure VP; **not live-bound**.
+- final tol .25: full n23 **+16.234R** (gross 24.48, fee 8.25, avg +0.706, win 60.9%, PF 2.29, DD −4.63); dev n20 +10.06 / val n3 +6.18; monthly 5/7; strict tol0 n21 +15.73. n23/val3 too small, short-only, hybrid not pure VP; **not live-bound**.
 - Report `reports/step4-xaut-vp-ema-poc-short.md`; config `configs/xaut_vp_ema_poc_short.yaml`; JSON `reports/step4-xaut-vp-ema-poc-short.json`.
