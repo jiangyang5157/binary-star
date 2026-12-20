@@ -145,3 +145,5 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 - [docs/archive/legacy-2026-12/](docs/archive/legacy-2026-12/)（旧架构/实验/冻结前文档）
 
 - **2026-12-21**: BTC live binding set to `trend_pullback_limit` / `btc_trend_pullback_limit_r1`; research/audit horizon set to **72h**; live no position timeout (SL/TP only); production evaluator parity 69/69; no orders started; paper replay pending. CVD short archived.
+
+- **XAUT reset (2026-12-21)**: XAUT Trend Pullback Short (short-only, limit EMA21, 5ATR stop, 72h research horizon): n49 +32.72R, PF1.95, DD−11.06; research only, no XAUT live binding change. Report `research/step6/reports/xaut-trend-pullback-short.md`; mean-reversion negative `xaut-mean-reversion-negative.md`.

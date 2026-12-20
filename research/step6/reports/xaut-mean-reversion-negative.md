@@ -1,0 +1,24 @@
+# XAUT 254d — mean-reversion search (negative evidence, 2026-12-21)
+
+Research only; all available XAUT (254d). Same lab: next-open market entry, fixed SL/TP, 48h default, fee 0.075%/side, XAUT slip 1 USD, one-position.
+
+## Long mean-reversion families tested (all negative)
+
+- macro below VAL / micro below VAL / macro above VAH (continuation long)
+- macro RSI14 <30 / <35, micro RSI <25/<30
+- micro Bollinger lower band
+- macro/micro VWAP 24h distance < −2 ATR
+- range + below VAL, macro down + below VAL
+- stop 2–5 ATR; target 0.5–20R; ATR filter 0/30/50/60
+
+Best long subset was still negative (e.g. range+below_val atr≥50 s5 t0.5: n49 −9.90R, win 63.3%, PF 0.49), reflecting fee + wide stop. No quality long MR asset.
+
+## Short mean-reversion
+
+- macro RSI >70 with ATR≥60, s4 t20: n64 +20.0R, PF1.48, DD−19.1 — weakly positive but low win (43.8%), large DD, not high-win/small-R; early +16.8/current +3.2; not promoted.
+- macro above VAH / micro above VAH / micro RSI>70/75 / BB upper — mostly negative or weak.
+- micro RSI/BB/VP rejection exploratory set (explore5) negative.
+
+## Conclusion
+
+No XAUT high-win/small-R mean-reversion asset. XAUT is in a persistent down regime; short trend-pullback is the retained XAUT asset. Do not force "mean reversion"; continue only new hypotheses.

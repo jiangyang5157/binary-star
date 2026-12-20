@@ -1,0 +1,47 @@
+# XAUT strategy reset — 2026-12-21
+
+## Scope
+
+- XAUTUSDT, **all available XAUT data**: raw 15m/1h 2026-03-26 → 2026-12-19 (268d); observation 2026-04-09 → 2026-12-19 (**254d, 24,414 obs**; warmup accounts for the rest). 15m decision / 1h macro; canonical `data_15m`; VA84; one-position; fee 0.075%/side; BTC stop slippage buffer 1 USD; no 5m/partial/trailing; no live binding changes.
+- Old XAUT strategies (VP/EMA/union) are history only; not benchmarks.
+- Goal: long+short, trend-following and mean-reversion assets separately; keep quality assets; no live XAUT changes.
+
+## Diagnosis (all 254d)
+
+- XAUT is in a persistent **down** regime; 1h macro down H96 mean **−2.95 ATR**, above VAH H96 +1.04, below VAL H96 +1.40, aligned_up +0.01.
+- Tail risk: ATR percentile <10 has median feeR ~1.49 with 2.5ATR stop; low-vol periods make fees economically huge. Filtering **ATR percentile ≥50** improves feeR to ~0.31 and is a key design requirement.
+- Long trend/mean-reversion candidates tested (below VAL, RSI<30, BB lower, VWAP, above VAH) were negative; no long asset yet.
+- Short trend-pullback with wide stop works: macro bearish stack + 15m pullback below EMA21 + sell limit at EMA21; 5ATR stop; 20R target (effectively timeout); 72h audit horizon.
+
+## Web research note
+
+Brief web/literature check (gold/ XAUT intraday): common ideas are trend pullbacks, RSI-based pullback entries, ATR stops, session filters, and low-volatility/gap caution. Examples: [Gold RSI Trend Pullback M15](https://il.tradingview.com/script/MRHOUa7H-Gold-RSI-Trend-Pullback-M15/#1), [Trend Pullback Lab](https://in.tradingview.com/script/uaz7VSVr-Trend-Pullback-Lab-11-Methods/#1), [XAUUSD pullback window](https://github.com/ilahuerta-IA/backtrader-pullback-window-xauusd#1). These are inspirations only; no external backtest was used as evidence.
+
+## Asset 1 — XAUT Trend Pullback Short (short-only; trend-following)
+
+- Rules:
+  1. 1h macro alignment = `bearish_stack`.
+  2. micro `ATR percentile >= 50`.
+  3. micro close < EMA55 and close < EMA21 (pullback).
+  4. **SELL LIMIT at micro EMA21**; pending 120m.
+  5. SL = 5×micro ATR above limit; TP = 20R below (effectively timeout); **72h research/audit horizon**; live no timeout rule (not bound).
+  6. one-position; fee 0.075%/side; XAUT stop slippage 1 USD.
+- Results (research audit, 72h; 254d):
+  - n=49, **net +32.724R**, avg +0.668, win 38.8%, PF **1.95**, maxDD −11.06R, gross 45.53/fee 12.81; TP/SL/TO 2/27/20.
+  - dev +16.051 n38 / val +16.673 n11; early (before 2026-09-01) +10.53 n25 / current +22.20 n24.
+  - Q2 +2.02, Q3 +20.71, Q4 +9.99 — all 3 quarters positive (only 3).
+  - Funnel: 2957 enter signals → 2856 busy skipped → 52 pending-timeout unfilled → **49 filled/closed**; **101 limit orders placed**; fill rate 49/101 (48.5%).
+  - 48h variant: n58 +31.35R, PF1.85, DD−9.48; 72h chosen for consistency/PF/val.
+- **Short-only**; long mirror negative; no long asset; no live binding change.
+- Caveats: all 254d used for diagnosis; no pristine OOS; n49; high DD; 72h is research/audit horizon only; **live no timeout** (not bound; old XAUT live strategy unchanged); limit fill/pending risk must be paper-validated.
+
+## Mean reversion
+
+No quality high-win/small-R XAUT asset found. Long MR families (below VAL/RSI/BB/VWAP) all negative; short overbought `h_rsi>70` at ATR≥60 s4 t20 is weakly positive (n64 +20.0R, PF1.48, DD−19.1) but low quality/not high-win; not promoted. Report `research/step6/reports/xaut-mean-reversion-negative.md`.
+
+## Status
+
+- Active XAUT research asset: **XAUT Trend Pullback Short**, short-only, research only.
+- **No XAUT live binding change**; old XAUT binding remains `ema_trend` / `ema_macro_trend_xaut_v1`.
+- BTC Trend live binding unchanged.
+- No live orders; full paper replay not done.

@@ -115,3 +115,10 @@
 
 - [x] **BTC live binding set** to `trend_pullback_limit` / `btc_trend_pullback_limit_r1`; **research/audit horizon set to 72h** (`audit_timeout_macro_bars: 72`; research_audit defaults to config); live no position timeout (SL/TP only); production entry parity 69/69; commit `34be6b7fd`; no live loop/orders started; full paper replay pending. XAUT unchanged.
 - [ ] continue 720d high-win/small-R mean-reversion research in parallel (new hypothesis only; not a blocker for Trend live); no further Trend tuning on 720d.
+
+## 2026-12-21 — XAUT reset
+
+- [x] all available XAUT (24,414 obs, 254d; raw 268d) diagnostics; ATR/fee insight (feeR huge in low ATR; ATR pct≥50 filter).
+- [x] **XAUT Trend Pullback Short** — short-only; n49 +32.72R, PF1.95, DD−11.06; early+10.53/current+22.20; Q2/Q3/Q4 positive; research only; no live change.
+- [x] long trend / long MR all negative; short overbought RSI weak; no high-win/small-R XAUT asset yet.
+- [ ] continue XAUT long/MR new hypotheses; paper replay; no XAUT live binding change.

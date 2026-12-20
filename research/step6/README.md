@@ -1,0 +1,8 @@
+# Step6 — XAUT 254d strategy reset
+
+- `build_features.py` → `data/xaut_features.pkl` (local, ignored); all canonical XAUT observations (24,414; 2026-04-09 → 2026-12-19).
+- `lab.py` — XAUT fast research simulator (next-open market/limit, pending, one-position, SL-first, gap/slip, fee 0.075%, slip 1 USD).
+- `explore_trend.py` — XAUT short/long trend exploration (~2,880 configs); `explore_mr.py` — long/short mean reversion; `explore5.py` etc.
+- `strategies/xaut_trend_pullback_short.py` + `configs/xaut_trend_pullback_short.yaml` — active XAUT research asset (short-only trend-pullback, limit EMA21, 5ATR stop, 20R target, 72h research horizon).
+- `reports/xaut-trend-pullback-short.md` — asset report; `reports/xaut-mean-reversion-negative.md` — negative evidence.
+- All research only; no XAUT live binding change; no orders.
