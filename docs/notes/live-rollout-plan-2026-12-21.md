@@ -73,3 +73,26 @@ No guarantee: can be weeks without a BTC trade; XAUT can have clusters.
 - **Not fully production-validated**: full 720d/254d paper replay (execution/limit-fill parity) is not complete; all research data used in diagnosis; no pristine OOS.
 - If the user chooses to Arm/Start now: start small, monitor first fills, and treat it as live forward validation. If paper replay is required before live, run it first.
 - No live orders placed by the agent; user starts via dashboard.
+
+
+## Clean baseline before live (checked 2026-12-21)
+
+- Dashboard server: **not running** (port 8123 not listening); no live sessions / armed state (in-memory; none).
+- Live root `data_15m` counts, both BTCUSDT and XAUTUSDT:
+  - strategy_decision: **0**
+  - portfolio_decision: **0**
+  - execution: **0**
+  - execution_outcome_audit: **0**
+  - portfolio_outcome_audit: **0**
+- No `data_15m/live.lock`, no ledger/execution dirs, no open positions.
+- Observations intact: BTC 34,645; XAUT 24,414.
+- Old pre-reset Step4 artifacts (BTC 34,564 strategy_decision + 35 audits; XAUT 24,332 strategy_decision + 261 audits; ~231 MB) moved to **`data_15m_archived_step4_20261221/`** — not deleted; excluded from dashboard because no longer under `data_15m/<symbol>/`.
+- `data_15m_720d` contains research/paper artifacts only; not the live root.
+
+## Does live block development of other symbols?
+
+- Live manager: **one server process may own multiple per-symbol loops** (`_LIVE: Dict[str, LiveLoop]`; one thread per symbol; no global symbol limit). Starting BTC and XAUT does not block starting another symbol inside the same server.
+- `live.lock` is a **per-DATA_ROOT process lock**: you cannot run a **second dashboard/live server** for `data_15m` while one owns live loops. Research scripts do not take this lock.
+- Research/dev for other symbols is **not blocked**: run it in separate processes and, preferably, a separate research root (`data_15m_720d` / new root). Do **not** rebuild observations or mutate `data_15m` while live is running.
+- Live loops share `data_15m` raw/artifacts; avoid concurrent research writes there.
+- Adding a new symbol requires raw data, manifest/observations, strategy release, binding, and a Start from the same dashboard server; code changes/restart will stop in-memory live sessions (disarm/stop semantics), so do not restart the server while a live position/pending order is open.
