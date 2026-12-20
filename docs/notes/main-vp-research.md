@@ -141,3 +141,5 @@ After the context-rejection test (gross ≈0, fee kills), extended the 1h-struct
   - **VP Role-Flip Short v1**: full **n42 net +14.182R** (gross +20.455, fee 6.273, avg +0.338, win 52.4%, PF 1.64, DD −10.02); dev +10.205R (n31), val +3.977R (n11). Monthly 7/12 positive.
   - Long side fails (n42 net −10.59); XAUT same config fails (n23 net −2.61); candidate is BTC short-only/regime-specific. B0 still higher risk-adjusted quality.
   - More details + ablations: `research/step4/reports/step4-btc-vp-roleflip-short-v1.md`; config `research/step4/configs/vp_roleflip_short_v1.yaml`; JSON `reports/step4-btc-vp-roleflip-short-v1.json`.
+
+- v1 robustness: bootstrap 95% CI on mean R −0.09..+0.77 (p≈0.065); quarterly Q1 +9.88, Q2 +3.92, Q3 −7.80, Q4 +8.18; 7/12 months positive; at old 0.1% fee net +12.09R. Limit entry/micro-EMA/VA86 probes worse. Candidate is first VP-primary research candidate, not live-ready.

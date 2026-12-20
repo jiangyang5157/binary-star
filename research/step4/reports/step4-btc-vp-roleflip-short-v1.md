@@ -73,6 +73,17 @@ Key ablation findings:
 - **3R** raises net/avg but lowers win and val; 2R is the primary; 3R is a near-equivalent variant.
 - `macro_trend_strong` filter over-filters (n25, net flat); not used.
 
+## 4b. Statistical / robustness probes
+
+- Bootstrap (20k resamples of 42 trade R): mean +0.338R, 95% CI **−0.092 to +0.769**, P(mean ≤ 0) ≈ **0.065**. Marginal, not a strong statistical proof.
+- Quarterly net: Q1 +9.88R (12), Q2 +3.92R (8), **Q3 −7.80R (7)**, Q4 +8.18R (15). 7/12 months positive; Q3 is the weak quarter.
+- Fee sensitivity: at old 0.1%/side, gross +20.46, fee ~8.36, net **+12.09R** (still positive).
+- More probes (all worse than v1):
+  - limit at VAL (instead of market): n30, net +3.01R;
+  - require micro EMA55/200 alignment: n38, net +11.57R;
+  - VA 86%: n44, net +9.45R.
+- These probes were not adopted; v1 stays config above.
+
 ## 5. What failed / limits (must read)
 
 - **Long side fails**. For the same role-flip setup in 1h bullish stack: full long-only (no CVD/vol) n42 net −10.59R; with CVD+vol n35 net −11.07R. The 1h VAH breakout + retest long did not work on this BTC sample. Do **not** force symmetry; v1 is intentionally **short-only**.

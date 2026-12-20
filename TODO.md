@@ -83,3 +83,5 @@
 - [x] 条件选择器实验：context rejection / EMA trend / joint range+trend / trend role-flip + CVD/volume filters.
 - [x] **research candidate**: VP Role-Flip Short v1 (BTC short-only, 1h bear regime + macro VP VAL role flip + 15m retest; full n42 +14.18R, dev +10.21 / val +3.98; PF1.64; DD−10.02; 0.075% fee).
 - [ ] Paper replay / forward watch; XAUT separate; long side unresolved; no live binding yet.
+
+- v1 robustness: bootstrap mean CI −0.09..+0.77 (p≈0.065); Q3 −7.80R; 7/12 months positive; 0.1% fee net +12.09R; limit/microEMA/VA86 worse. Marginal; paper/forward required; no live.
