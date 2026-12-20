@@ -74,3 +74,9 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 ## 2026-12-20 — main-branch old LLM VP reference
 
 - `docs/notes/main-branch-vp-reference.md`：old main Sniper/Binary Star VP = **macro 1h × 336 (14d)**, micro 15m × 192 (48h) aux; VA **84%**; POC/VAH/VAL + HVN/LVN anchors; LLM only direction/template; geometry/veto/risk/OTOCO deterministic. Useful reference: anchor→target ordering, risk-first geometry, max-entry/min-RR/physics, limit entry, veto/quality structure. Not adopted; current B0/live unchanged.
+
+## 2026-12-20 — macro-VP 0-LLM research
+
+- `research/step4/strategies/main_vp.py` + `research/step4/configs/main_vp_*.yaml`：old-main-inspired macro VP (bar count from profile, config VA 84/86%, band/SL, POC/opp/RR, flip-retest, anchor); 15m only; no 5m.
+- 结果：`docs/notes/main-vp-research.md` + `reports/main-vp-*.json`。Edge fade 84/86 gross negative; ADX/range filters no; flip-retest gross +15.4R but fee 36.9 / dev −25.1 / full −21.4; anchor trend gross +13.9 but fee 192; all fail quality, B0/live unchanged.
+- PNG: current Step4 no active PNG/read; old main PNG was same macro observation window; if reintroduced, use same observation/VP config, not separate period.

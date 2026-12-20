@@ -1,0 +1,78 @@
+# Macro-VP research — old-main-inspired 0-LLM experiments (2026-12-20)
+
+**Status:** research only; no production binding/live change. Configurable configs + strategy adapter; raw output JSON in `research/step4/reports/main-vp-*.json`.  
+**Source of idea:** old `main` Sniper/Binary Star: macro VP 1h×336 (14d), VA 84%, POC/VAH/VAL + HVN/LVN, deterministic anchor/target/SL geometry; LLM only picked direction/template. See [`main-branch-vp-reference.md`](main-branch-vp-reference.md).
+
+## What was tested
+
+`research/step4/strategies/main_vp.py:main_vp` + `--sequence-strategy` in `scripts/research_audit.py`:
+
+- **Terrain**: macro VP recomputed from raw **macro bars**; `vp_bars` defaults to **active profile `windows.macro_bars`** (336 for current 15m profile) and macro interval from profile — **not** a hardcoded 1h/15m.
+- **VA ratio**: from **config** (`va_ratio`); tested **84%** (old main) and **86%** (user note).
+- **Strategy configs**: all thresholds/bands/targets/filters in YAML under `research/step4/configs/main_vp_*.yaml`; nothing strategy-specific fixed in code.
+- **Micro grid**: current 15m observations; **no 5m added** (user decision; 5m complexity/value not justified).
+- **Exit**: fixed full TP (no partial/trailing yet); TP at POC / opposite VA / fixed RR; `tp_early_atr` supported.
+- **Band/SL**: VA boundary band half-width `band_atr` (ATR), SL beyond **band far edge** + `buffer_atr` ATR by default; `sl_ref: band_avg` variant uses band average instead.
+- **Role flip/retest**: stateful 15m break outside VAH/VAL → retest band + close back outside → entry (market next open or limit at broken boundary); SL beyond band far edge; TP fixed RR by default.
+- **Anchor**: old-main geometry reference: nearest same-side POC/HVN/LVN limit anchor; TP nearest VAH/VAL/next anchor; SL `entry ∓ buffer_atr × macro ATR`; `bias: trend` (ADX direction) or fade (below/above POC).
+- **Filters**: optional macro ADX range filter (`adx_max`), all config.
+- **Costs**: real 0.1% taker each side + BTC 10 USD stop slippage; one-position/busy; 48h audit timeout; dev/val/full via `research_audit`.
+
+## Results (BTCUSDT 15m, 360d; full unless noted)
+
+| variant | n | enter | net R | gross R | fee R | avg R | win | PF | TP/SL/TO | dev net | val net |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|
+| edge POC, VA84 | 182 | 1583 | **−88.80** | −20.08 | 68.72 | −0.488 | 19.2% | 0.56 | 27/145/10 | −69.5 | −19.3 |
+| edge POC, VA86 | 173 | 1523 | **−76.29** | −12.64 | 63.65 | −0.441 | 21.4% | 0.59 | 23/134/16 | −55.2 | −21.0 |
+| edge opposite TP, VA86 | 169 | 1524 | **−84.85** | −22.35 | 62.50 | −0.502 | 17.8% | 0.55 | 2/136/31 | −50.2 | −34.7 |
+| edge POC, VA84, ADX≤20 | 57 | 455 | **−42.77** | −17.88 | 24.89 | −0.750 | 15.8% | 0.37 | 6/47/4 | −33.3 | −9.5 |
+| edge POC, VA84, SL=band avg | 220 | 1584 | **−150.72** | −40.47 | 110.25 | −0.685 | 14.5% | 0.47 | 21/188/11 | −126.2 | −24.5 |
+| edge RR1.5, VA84, ADX≤20 | 67 | 455 | **−30.69** | −0.09 | 30.60 | −0.458 | 38.8% | 0.46 | 27/39/1 | −24.7 | −6.0 |
+| flip/retest, market, VA84 | 132 | 427 | **−21.41** | **+15.43** | 36.85 | −0.162 | 39.4% | 0.79 | 47/80/5 | −25.1 | **+3.7** |
+| flip/retest, limit, VA84 | 117 | 427 | **−34.71** | +9.89 | 44.60 | −0.297 | 36.8% | 0.66 | 43/74/0 | −39.6 | +4.9 |
+| anchor, trend bias, VA84 | 403 | 9042 | **−178.55** | **+13.91** | 192.45 | −0.443 | 31.3% | 0.56 | 119/277/7 | −158.0 | −20.5 |
+| anchor, fade bias, VA84 | 513 | 8614 | **−291.53** | −23.23 | 268.30 | −0.568 | 27.1% | 0.49 | 134/374/5 | −254.1 | −38.7 |
+
+(TP/SL/TO counts are resolved trades; `enter` includes busy/pending signals; full JSON has integrity checks.)
+
+## Interpretation
+
+1. **Old-main 84/86% macro 14d VP + 15m boundary fade does not rescue VP.**
+   - Edge fade is negative **gross** (−20R VA84, −12.6R VA86) before fees; fees add ~0.35–0.38R/trade. Direction/entry is the problem, not just costs.
+   - VA86 is slightly less bad than VA84 but still negative; no quality candidate.
+   - Adding a macro ADX≤20 range filter cuts sample (n182→57) and makes average worse; it does not produce an edge.
+2. **Band far edge vs band average for SL**: band far edge (VA84 POC default) is better than band average (−88.8R vs −150.7R), but both are negative; band far edge + ATR buffer is the right *geometry* direction, not a fix for no edge.
+3. **TP earlier (`rr1.5`) with ADX range filter**: gross ~break-even (−0.09R over 67), fees −30.6R; still no net edge. Full POC TP is not the only issue.
+4. **Role flip/retest is the only branch with positive gross (+15.4R market, +9.9R limit) and val positive (+3.7R/+4.9R)** — but dev is −25.1R, full net −21.4R; feeR ~0.28/trade eats the small gross edge. It is implementable on 15m (state machine) and worth a **focused** follow-up if desired, but not a candidate yet; full-sample/ dev fail.
+5. **Old-main anchor geometry (trend/fade) 0-LLM overfires**: 9,000+ enter signals, 400–500 accepted; gross is slightly positive for trend (+13.9R) but fee 192R → −178.6R net. Old main had LLM direction/template + Sniper gate; without that, nearest-anchor limit entries are not selective. This does not verify the old LLM edge.
+6. **No 5m**: not added; 15m-only result. No partial/trailing implemented; research TP is full at POC/opposite/RR.
+
+## PNG / visualization question
+
+- **Old main**: PNG was **not independent** from VP. `MarketObserver.observe()` loaded `raw.macro_klines` (1h×336) and `raw.micro_klines` (15m×192), computed macro VP from macro window, and `_generate_snapshots()` rendered **macro PNG from m_df** and **micro PNG from n_df** with the same macro VP context. So PNG VP = strategy VP = macro 1h×336; micro PNG shows the micro window with the same macro VP overlay.
+- **Current Step4/develop**: there is **no PNG/LLM visual read in the active observation→decision path** (current `src/pipeline` has no chart generator; `read` stage is gone; research uses Observation JSON). So there is nothing to update now and no PNG/VP mismatch in current code.
+- **If we later reintroduce PNG / LLM read**: treat PNG as a **view of the same Observation**, not a separate period:
+  - derive macro window from the active profile (`macro_interval`, `windows.macro_bars`) — for old-main-like config it is 336×1h, but not hardcoded;
+  - VP overlay in PNG should use the **same VP terrain/config** (VA, node params, window) as the strategy/observation; label macro VP (14d) on the macro pane; micro pane can show same macro VP levels over the micro window (and optionally clearly-labelled micro VP);
+  - if production taxonomy changes to VA 84/86, change `config/observation.yaml` (new observation version), then both VP and PNG follow; don't change PNG separately.
+  - do not show a different "PNG period" VP than the strategy's VP; that would make the LLM/human see contradictory structure.
+
+## Next (only if continuing VP)
+
+1. **Flip/retest focus** (only positive gross branch): try `retest` with `target=next` (next HVN/LVN) or POC, and/or trade only val-period; not sweep all params blindly. Check whether gross edge survives dev; currently dev negative.
+2. **Old-main anchor + explicit regime/template**: replace our weak ADX/fade proxies with a **single explicit template** (e.g. trend pullback only, no 9k entries); old main used LLM/gate; 0-LLM needs a narrower direction rule, not more anchors.
+3. **VA ratio** is now real in config; **VA84 vs 86** difference mostly widened bands (VA84: 84% vol; 86% wider) — tested; not a rescue.
+4. **Do not add 5m / partial/trailing** until a gross-positive, dev-positive entry exists; current all fail before management.
+5. **No production binding/live changes** from this research.
+
+## Reproduction
+
+```bash
+python3 scripts/research_audit.py --symbol BTCUSDT \
+  --config research/step4/configs/main_vp_edge_fade_poc_va84.yaml \
+  --sequence-strategy research/step4/strategies/main_vp.py:main_vp \
+  --timeout-hours 48 --split all \
+  --out /tmp/main-vp.md --json-out /tmp/main-vp.json --csv-out /tmp/main-vp.csv
+```
+
+Change `--config` to `main_vp_edge_fade_poc_va86.yaml`, `main_vp_edge_fade_poc_va84_range.yaml`, `main_vp_flip_retest_va84.yaml`, `main_vp_anchor_trend_va84.yaml`, etc. For VA/window: `va_ratio`, `vp_bars` (default profile macro bars), VP node params all in YAML; macro/micro intervals/windows come from the active timeframe profile.

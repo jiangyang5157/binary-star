@@ -161,6 +161,20 @@ Priority order:
 - **Liquidation heat-band widths** (`atr × multiplier`) — chart visuals, not geometry; don't use as S/R band without proof.
 - **main's 84%/window values copied blindly** — parameter test needed.
 
+## 7b. 用户补充的 VP 设计参考（未直接采纳，供后续实验）
+
+- **15m VP 边界回归**：未来 POC 部分止盈（research 可先全 TP）；剩余移动止损或者放在 VP 远端。当前 research 只测全 TP（POC/对侧/RR），未实现 partial/trailing。
+- **15m VP 边界被趋势打穿**：原阻力/支撑 → 支撑/阻力；考虑回踩确认（可能难实现）。已在 `main_vp.py` 用 15m 状态机做简版 `flip_retest` 研究；见 `main-vp-research.md`。
+- **带状 SL**：VP 边界支撑/阻力用带状远端或带平均值，配合 ATR 作为 SL；TP 提前，SL 是 buffer。已做 band far/avg 对比；结果见研究文档。
+- **周期**：micro 15m 足够；**不引入 5m**（太复杂，价值不大）。
+- **VA 参数**：即使像 84/86 这种和 timeframe 无关的值也放 config；所有 timeframe 相关的窗口用 profile 的 macro/micro bar count 推导，不写死。
+
+## 7c. PNG 与 VP period 的关系
+
+- 旧 main：PNG 和 VP 同源 —— `MarketObserver` 用同一份 `raw.macro_klines` / `raw.micro_klines` 计算 VP 和生成 macro/micro PNG；macro PNG 是 336×1h，micro PNG 是 192×15m、叠加同一份 macro VP。**没有独立的“PNG period”。**
+- 当前 Step4：没有 active PNG/LLM read，Observation JSON 是唯一输入；因此当前不存在 PNG/VP 不一致问题。
+- 如果以后重新引入 PNG/LLM 视觉 read：PNG 应只是同一 Observation 的渲染；VP overlay 使用与策略一致的 profile 窗口/VA/节点配置；不要单独固定 PNG period。若 VA 要切 84/86，应改 observation 配置/new version，让 PNG/策略一起跟随。
+
 ## 8. Sources (main branch)
 
 Use `git show main:<path>`; main commit `707958013`:

@@ -64,3 +64,10 @@
 
 - [x] `docs/notes/main-branch-vp-reference.md`: old main Sniper LLM VP: macro 1h×336 (14d) VP, 84% VA, micro 15m×192 aux; LLM only direction/template; deterministic geometry/anchors/SL/TP/veto; reference-only, not adopted.
 - [ ] Next VP experiment (if resumed): 0-LLM macro 14d VP boundary + anchor/target geometry + limit entry; test 84% VA vs current 68% and RANGE/flow filters; do not port LLM classifier or old thresholds.
+
+## 2026-12-20 — Macro-VP 0-LLM research
+
+- [x] `main_vp.py` + configs + report: profile-derived VP bar count, config VA 84/86%, band far/avg SL, POC/opp/RR TP, ADX range filter, 15m flip/retest, old-main anchor geometry; no 5m; no partial/trailing.
+- [x] Result: all negative after fees; only flip/retest has +gross (+15.4R) but dev negative/fee kills; no candidate; B0/live unchanged.
+- [ ] Optional: flip/retest focused follow-up (target next HVN/POC; regime/template filter; dev OOS) only if we decide it is worth it.
+- [ ] If later reintroduce PNG/LLM visual read: derive from same Observation/profile VP config (no separate PNG period); current Step4 has no active PNG.

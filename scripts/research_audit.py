@@ -25,6 +25,7 @@ import argparse
 import csv
 import glob
 import importlib.util
+import inspect
 import json
 import os
 import sys
@@ -85,8 +86,16 @@ def _decisions_stateless(obs: List[dict], dec_cfg: dict, cost: dict, pending: in
     return out
 
 
-def _decisions_stateful(fn: Callable, obs: List[dict], dec_cfg: dict, cost: dict, pending: int) -> List[dict]:
-    res = fn(obs, dec_cfg, cost, pending)
+def _decisions_stateful(fn: Callable, obs: List[dict], dec_cfg: dict, cost: dict, pending: int,
+                        context: Optional[dict] = None) -> List[dict]:
+    # Sequence strategies receive an optional fifth `context` argument for
+    # timeframe/profile-aware research features (e.g. configurable macro VP).
+    params = [p for p in inspect.signature(fn).parameters.values()
+              if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
+    if len(params) >= 5:
+        res = fn(obs, dec_cfg, cost, pending, context or {})
+    else:
+        res = fn(obs, dec_cfg, cost, pending)
     if not isinstance(res, list):
         raise SystemExit("sequence strategy must return a list of decision records")
     return [d for d in res if isinstance(d, dict)]
@@ -175,16 +184,18 @@ def main(argv=None) -> int:
     config_path = Path(args.config); config_path = config_path if config_path.is_absolute() else ROOT / config_path
     if not config_path.is_file():
         raise SystemExit(f"config not found: {config_path}")
+    prof_for_context = _profile.active_profile(cfg)
     if args.sequence_strategy:
         raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
         if not isinstance(raw, dict):
             raise SystemExit("sequence strategy config must be a mapping")
         dec_cfg = raw
         pending = int((dec_cfg.get("pending_timeout_min") or
-                       _profile.active_profile(cfg).get("pending_timeout_minutes") or 120))
+                       prof_for_context.get("pending_timeout_minutes") or 120))
         sequence_fn = _load_callable(args.sequence_strategy)
         observations = _load_observations(root, symbol)
-        decisions = _decisions_stateful(sequence_fn, observations, dec_cfg, cost_model(symbol), pending)
+        context = {"root": str(root), "symbol": symbol, "cfg": cfg, "profile": prof_for_context}
+        decisions = _decisions_stateful(sequence_fn, observations, dec_cfg, cost_model(symbol), pending, context)
     else:
         dec_cfg = load_decision_config(path=str(config_path))
         pending = int(_profile.active_profile(cfg).get("pending_timeout_minutes") or 120)

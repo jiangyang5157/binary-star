@@ -67,7 +67,8 @@ def my_strategy(observations: list[dict], dec_cfg: dict, cost: dict, pending_tim
 ```
 
 - The function owns state and emits only ENTERs; HOLD bars are omitted.
-- For **production/live**, a stateful strategy would need the same state visible to the live loop (or precomputed into observation); this is NOT solved by the research harness. `vp_scenarios.py` is research-only and not registered in production `STRATEGY_IDS`/binding.
+- Sequence functions may accept an optional **5th `context` argument** (`root`, `symbol`, `cfg`, `profile`) for timeframe/profile-aware features; e.g. `main_vp.py` derives macro interval/VP bars from the active profile and recomputes configurable macro VP. Existing 4-arg functions still work.
+- For **production/live**, a stateful strategy would need the same state visible to the live loop (or precomputed into observation); this is NOT solved by the research harness. `vp_scenarios.py`/`main_vp.py` are research-only and not registered in production `STRATEGY_IDS`/binding.
 - `research/step4/strategies/vp_scenarios.py` contains the scenario-1/2 adapters used for regression; configs in `research/step4/configs/vp_value_rejection.yaml` and `vp_lvn_breakout.yaml`.
 
 ## Simulation semantics (single source)
