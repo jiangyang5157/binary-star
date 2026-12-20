@@ -57,6 +57,7 @@ flowchart LR
 ```bash
 # 校验 / 测试
 python3 scripts/research_audit.py --symbol BTCUSDT --config research/step4/base/strategy_decision.macro_pullback_btc_v1.yaml --timeout-hours 48 --split all --out /tmp/research-b0.md --json-out /tmp/research-b0.json
+python3 scripts/obs_snapshot_png.py --symbol BTC --layout separate   # workflow-consistent macro 1h×336 + micro 15m×240
 python3 scripts/obs_snapshot_png.py --symbol BTC --out research/step4/reports/snapshots/obs_snapshot_btc_20261219.png
 python3 scripts/config_validate.py
 python3 -m pytest tests/ -q

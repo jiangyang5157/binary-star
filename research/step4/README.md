@@ -122,3 +122,5 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - `scripts/obs_snapshot_png.py` renders a research snapshot from an Observation (1h macro VP + 15m micro structure, EMA, VP/HVN/LVN, prior-day, S/R bands, volume, footer).
 - Sample: `reports/snapshots/obs_snapshot_btc_20261219.png` (BTCUSDT latest observation; current observation macro VP VA 68%).
 - Research VP candidates currently recompute macro VP at VA84; snapshot uses current Observation VA68; if VA84 is adopted for strategy, regenerate snapshot with same research VP/observation config.
+
+- 2026-12-20: added workflow-consistent **separate** layout (`--layout separate`): `reports/snapshots/obs_macro_1h_BTCUSDT_20261219.png` (1h×336=14d) + `obs_micro_15m_BTCUSDT_20261219.png` (15m×240=60h); generated from the actual Observation `/window`; combined sample remains optional overview. Current Step4 workflow itself has no active PNG/read stage; these are visualization only.

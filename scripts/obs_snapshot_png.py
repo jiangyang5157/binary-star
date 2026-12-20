@@ -239,14 +239,78 @@ def render(symbol="BTC", ts=None, out=None, obs_dir="data_15m"):
     return out
 
 
+def render_separate(symbol="BTC", ts=None, out_dir=None, obs_dir="data_15m"):
+    """Render one PNG per workflow timeframe using the actual Observation window.
+
+    This follows the old main / current Observation-window convention:
+      - macro PNG: macro bars only (current profile: 1h x 336 = 14d)
+      - micro PNG: micro bars only (current profile: 15m x 240 = 60h)
+    Both use the same Observation's VP/regime/level data; no combined image.
+    """
+    cfg = load_system_config(); sym = symbol.upper()
+    if not sym.endswith("USDT"): sym += "USDT"
+    obs_files = sorted(glob.glob(f"{obs_dir}/{sym}/observation/*.json"))
+    if not obs_files: raise SystemExit(f"no observation for {sym}")
+    if ts is None:
+        obs_path = obs_files[-1]
+    else:
+        target = _dt.datetime.fromtimestamp(int(ts) / 1000, _dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        obs_path = next((f for f in obs_files if os.path.basename(f).startswith(target + "_")), None)
+        if obs_path is None: raise SystemExit(f"observation ts={target} not found for {sym}")
+    obs = json.load(open(obs_path)); ots = int(obs["ts"]); win = obs.get("window") or {}
+    micro_all = load_klines(sym, "15m", cfg); macro_all = load_klines(sym, "1h", cfg)
+    mb = int(win.get("macro_bars") or 336); nb = int(win.get("micro_bars") or 240)
+    micro = [b for b in micro_all if int(b["open_time"]) < ots][-nb:]
+    macro = [b for b in macro_all if int(b["open_time"]) < ots][-mb:]
+    out_dir = Path(out_dir or "research/step4/reports/snapshots"); out_dir.mkdir(parents=True, exist_ok=True)
+    date = _fmt_ts(ots).split(" ")[0].replace("-", "")
+    # Macro-only image
+    fig = plt.figure(figsize=(17, 7.8), facecolor="white")
+    gs = fig.add_gridspec(2, 1, height_ratios=[5.4, 1.35], hspace=0.30,
+                          left=0.06, right=0.86, top=0.86, bottom=0.04)
+    ax = fig.add_subplot(gs[0]); _draw_macro(ax, obs, macro)
+    ax.set_title(f"WORKFLOW SNAPSHOT · MACRO 1h · {len(macro)} bars / {len(macro)*60/60/24:.0f}d  ·  observation window {win.get('macro_interval','1h')}×{win.get('macro_bars','—')}",
+                 loc="left", fontsize=11, color=INK, pad=9)
+    axf = fig.add_subplot(gs[1]); axf.axis("off")
+    lines = _footer(obs).split("\n")
+    axf.text(0.0, 1.0, "\n".join([lines[0], lines[1], lines[2], lines[4]]), va="top", ha="left",
+             family="monospace", fontsize=8.0, color=INK, linespacing=1.45)
+    fig.suptitle(f"OBSERVATION SNAPSHOT  ·  {sym}  ·  {_fmt_ts(ots)}  ·  macro workflow view",
+                 x=0.06, y=0.975, ha="left", fontsize=14, fontweight="bold", color=INK)
+    out_m = out_dir / f"obs_macro_1h_{sym}_{date}.png"
+    fig.savefig(out_m, dpi=150, facecolor="white", bbox_inches="tight"); plt.close(fig)
+    # Micro-only image
+    fig = plt.figure(figsize=(17, 9.0), facecolor="white")
+    gs = fig.add_gridspec(3, 1, height_ratios=[5.0, 0.9, 1.35], hspace=0.30,
+                          left=0.06, right=0.86, top=0.87, bottom=0.04)
+    ax = fig.add_subplot(gs[0]); _draw_micro(ax, obs, micro)
+    ax.set_title(f"WORKFLOW SNAPSHOT · MICRO 15m · {len(micro)} bars / {len(micro)*15/60:.0f}h  ·  observation window {win.get('micro_interval','15m')}×{win.get('micro_bars','—')}  ·  macro VP overlaid",
+                 loc="left", fontsize=10.5, color=INK, pad=9)
+    axv = fig.add_subplot(gs[1]); _draw_volume(axv, micro)
+    axf = fig.add_subplot(gs[2]); axf.axis("off")
+    lines = _footer(obs).split("\n")
+    axf.text(0.0, 1.0, "\n".join([lines[0], lines[3], lines[4]]), va="top", ha="left",
+             family="monospace", fontsize=8.5, color=INK, linespacing=1.45)
+    fig.suptitle(f"OBSERVATION SNAPSHOT  ·  {sym}  ·  {_fmt_ts(ots)}  ·  micro workflow view",
+                 x=0.06, y=0.975, ha="left", fontsize=14, fontweight="bold", color=INK)
+    out_n = out_dir / f"obs_micro_15m_{sym}_{date}.png"
+    fig.savefig(out_n, dpi=150, facecolor="white", bbox_inches="tight"); plt.close(fig)
+    return out_m, out_n
+
+
 def main():
     ap = argparse.ArgumentParser(description="Render an Observation snapshot PNG (research visualization)")
     ap.add_argument("--symbol", default="BTC")
     ap.add_argument("--ts", default=None, help="observation ts (ms); default latest")
+    ap.add_argument("--layout", choices=["combined", "separate"], default="combined")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--out-dir", default=None)
     ap.add_argument("--obs-dir", default="data_15m")
     a = ap.parse_args()
-    print(render(a.symbol, a.ts, a.out, a.obs_dir))
+    if a.layout == "separate":
+        print(*render_separate(a.symbol, a.ts, a.out_dir, a.obs_dir), sep="\n")
+    else:
+        print(render(a.symbol, a.ts, a.out, a.obs_dir))
 
 
 if __name__ == "__main__":
