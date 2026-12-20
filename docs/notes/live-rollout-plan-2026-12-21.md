@@ -86,7 +86,7 @@ No guarantee: can be weeks without a BTC trade; XAUT can have clusters.
   - portfolio_outcome_audit: **0**
 - No `data_15m/live.lock`, no ledger/execution dirs, no open positions.
 - Observations intact: BTC 34,645; XAUT 24,414.
-- Old pre-reset Step4 artifacts (BTC 34,564 strategy_decision + 35 audits; XAUT 24,332 strategy_decision + 261 audits; ~231 MB) moved to **`data_15m_archived_step4_20261221/`** — not deleted; excluded from dashboard because no longer under `data_15m/<symbol>/`.
+- Old pre-reset Step4 artifacts (BTC 34,564 strategy_decision + 35 audits; XAUT 24,332 strategy_decision + 261 audits; ~231 MB) were moved to **`data_15m_archived_step4_20261221/`** during cleanup, then **deleted on 2026-12-21 per user request**; no backup. Live root remains clean.
 - `data_15m_720d` contains research/paper artifacts only; not the live root.
 
 ## Does live block development of other symbols?
