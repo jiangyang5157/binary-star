@@ -116,3 +116,9 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - **VP Role-Flip Short 4R early OOS: n36 net −3.103R** (gross 1.30, fee 4.41, PF0.89, DD−10.74); current +27.54; full 720d +24.44. **Fails earlier OOS** — period-specific; do not live-bind.
 - **B0 early OOS: n14 +4.043R** (PF1.37, DD−6.24); current +14.67; full 720d +18.71. B0 remains robust leader.
 - Report `reports/step4-btc-720d-validation.md`; JSON `reports/step4-btc-720d-{vp4r,b0}.json`.
+
+## 2026-12-20 — Observation snapshot PNG sample
+
+- `scripts/obs_snapshot_png.py` renders a research snapshot from an Observation (1h macro VP + 15m micro structure, EMA, VP/HVN/LVN, prior-day, S/R bands, volume, footer).
+- Sample: `reports/snapshots/obs_snapshot_btc_20261219.png` (BTCUSDT latest observation; current observation macro VP VA 68%).
+- Research VP candidates currently recompute macro VP at VA84; snapshot uses current Observation VA68; if VA84 is adopted for strategy, regenerate snapshot with same research VP/observation config.
