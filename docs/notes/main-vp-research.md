@@ -157,3 +157,5 @@ Extending target R from 2R to **4R** (same 1h bear regime + macro VP VAL role-fl
 - Current best VP research candidate = **VP Role-Flip Short 4R**; v1 RR2 remains documented as the earlier candidate.
 
 - 4R scope probes: short-only +27.54 (chosen); both sides +18.26 (long drags); long-only −9.28; XAUT −5.51. Candidate is **BTC short-only**. Not finalized for live; frozen for paper/forward; no further parameter tuning on same data.
+
+- XAUT 4R probes: short-only −5.51R (n22; dev −10.16, val +4.65); long-only −8.11R (n10); both −13.61R (n32). XAUT role-flip does not work; BTC-only candidate. Candidate is saved as research artifacts (`vp_roleflip_short_4r.yaml`, report, JSON); not a production release/live binding.

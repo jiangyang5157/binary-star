@@ -90,3 +90,5 @@
 
 - [x] TP 4R on v1 setup: full n39 +27.54R (avg +0.706, PF 2.12, DD −10.16); dev +22.28 / val +5.26; bootstrap CI +0.01..+1.42; monthly 7/12; Q3 −7.80R. 4R robust flags/EMA; 5R worse.
 - [ ] Paper replay / forward; XAUT separate; long side unresolved; short-only/regime-specific; no live binding.
+
+- XAUT 4R probes: short-only −5.51R; long −8.11R; both −13.61R → XAUT role-flip fails. BTC short-only research candidate saved; no live binding/release yet.

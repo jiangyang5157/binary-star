@@ -54,7 +54,7 @@ Key: **4R is the sweet spot in this sample; 5R falls back** (more timeouts / few
 ## 4. Limits / caveats (must read)
 
 - **Short-only BTC, bear-regime specific**. Long side (1h bull stack + VAH breakout/retest) failed: full long-only n42 net −10.59R; with CVD+vol n35 net −11.07R. Do not force symmetry.
-- **XAUT fails**: same 4R config on XAUT full n22 net **−5.51R** (dev −10.16, val +4.65). BTC-only candidate.
+- **XAUT fails**: same 4R config on XAUT full n22 net **−5.51R** (dev −10.16, val +4.65). BTC-only candidate. XAUT side probes: long-only n10 **−8.11R**, both n32 **−13.61R**; earlier 2R XAUT short −11.97 / both −30.96 / long −18.99. No XAUT version of this role-flip setup works.
 - **Range fade / joint selector failed**: 1h POC/HVN/LVN/swing rejection full n70 net −4.58R; joint range-fade + trend-continuation n154 net −8.95R. Role-flip short only is the surviving branch.
 - **Selection risk**: many variants were scanned; dev/val are temporal checks, not pristine holdout; val n10; Q3 −7.8R; 4R chosen after seeing 3R/5R; bootstrap lower bound +0.01 is marginal.
 - **No 5m, no partial/trailing, no add/reverse**; TP is fixed 4R.
