@@ -11,3 +11,4 @@
 - `reports/mean-reversion-negative.md` — mean-reversion families tested; no high-win/small-R asset; CVD short asset archived.
 - `walkforward.py` — expanding-window walk-forward checks for the trend-pullback family; added walk-forward section to the trend report.
 - **ARCHIVED**: `archive/cvd-divergence-short/` — short-only CVD divergence/exhaustion (n63 +21.996R, PF1.59, DD−8.94); archived by user; not active, not productionized. **Active candidate: BTC Trend Pullback Limit only.**
+- `reports/btc-timeout-sensitivity.md` — exact 24h-multiple timeout sweep; 72h best balance; post-hoc caveat; research/audit vs live timeout semantics.

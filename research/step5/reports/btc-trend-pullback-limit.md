@@ -72,3 +72,7 @@
 - **Fixed current candidate** (rsi50/50 s2.5 t6 + macro_trending) across the same test folds: n36 **+15.61R**, avg +0.434, PF **1.47**, maxDD −10.6R; Q3'25 −7.18, Q4'25 +5.64, Q1'26 +13.79, Q2'26 +3.47, Q3'26 −0.51, Q4'26 +0.40.
 - **Walk-forward-selected** aggregate: n40 **+11.37R**, avg +0.284, PF **1.29**, DD −12.1R.
 - Interpretation: the candidate is positive over the walk-forward test period, but Q3'25 is a clear bad quarter and recent 2026Q3/Q4 are slightly negative; edge is not uniform. Candidate remains research asset, not live; all-720d design used; forward/paper needed.
+
+## Timeout sensitivity
+
+See `btc-timeout-sensitivity.md` (exact 24h-multiple sweep): 72h is the best balance (+40.39R, PF1.99, same DD), 96h close (+38.44R); 48h current +33.88R. Post-hoc same-720d evidence; do not switch live/audit without forward; live has no position timeout.
