@@ -101,3 +101,10 @@
 - XAUT current best: **VP-Conditioned EMA POC Union Short** — baseline 2ATR/3R + (price≥POC−0.25ATR OR CVD bull) + volume<1.0; full n35 +20.17R (PF1.90, DD−7.63), dev+9.48/val+10.68; n small, hybrid, selection risk; not live.
 
 - [x] VA84 canonical rebuild done (2026-12-20): config/distill/vp all 0.84; canonical BTC 34,645 / XAUT 24,414; 720d BTC 69,398; old VA68 archived; results unchanged; no live change. micro.vp kept at VA84; one-VP cleanup separate.
+
+## 2026-12-21 — Strategy reset
+
+- [x] restarted BTC 720d research; all 720d diagnosis; old 3 candidates history only.
+- [x] **Step5 trend asset: BTC Trend Pullback Limit** — both sides, low win/large R; n49 +33.88R, PF1.85, DD−14.34R; early +16.76 / current +17.12; 7/8 quarters positive; research only.
+- [ ] mean-reversion asset: tested RSI/BB/VP rejection/range families, all negative so far; continue.
+- [ ] forward/paper validation; no live binding.
