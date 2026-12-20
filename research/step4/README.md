@@ -109,3 +109,10 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - EMA baseline 2ATR/3R short-only + **VP POC/CVD union** (price ≥ POC−0.25ATR OR CVD bull) + volume<1.0; full n35 +20.167R (avg .576, PF1.90, DD−7.63), dev n26 +9.48 / val n9 +10.68; monthly 6/8; bootstrap CI −0.109..+1.241; at 0.1% fee +15.42.
 - n35/val9, short-only, 254d down, hybrid; selection risk; not live. Previous n23 v1 +16.23; baseline EMA n64 +12.75.
 - Report `reports/step4-xaut-vp-ema-union-poc-short.md`; config `configs/xaut_vp_ema_union_poc_short.yaml`; JSON `reports/step4-xaut-vp-ema-union-poc-short.json`.
+
+## 2026-12-20 — BTC 720d validation (early OOS)
+
+- Separate root `data_15m_720d/`; 69,316 obs 2024-12-27→2026-12-19; no tuning; fixed configs.
+- **VP Role-Flip Short 4R early OOS: n36 net −3.103R** (gross 1.30, fee 4.41, PF0.89, DD−10.74); current +27.54; full 720d +24.44. **Fails earlier OOS** — period-specific; do not live-bind.
+- **B0 early OOS: n14 +4.043R** (PF1.37, DD−6.24); current +14.67; full 720d +18.71. B0 remains robust leader.
+- Report `reports/step4-btc-720d-validation.md`; JSON `reports/step4-btc-720d-{vp4r,b0}.json`.

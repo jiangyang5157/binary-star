@@ -181,3 +181,19 @@ After v1 (POC-above + CVD non-bull, n23 +16.23), baseline trade inspection found
 - Report `research/step4/reports/step4-xaut-vp-ema-union-poc-short.md`; config `research/step4/configs/xaut_vp_ema_union_poc_short.yaml`; JSON `reports/step4-xaut-vp-ema-union-poc-short.json`.
 
 - XAUT union+vol ADX30 variant: n38 +20.38R (dev+10.85/val+9.53, PF1.83, DD−7.63, monthly 5/8, bootstrap p≈0.051); n35 max_adx28 candidate retained (PF1.90, monthly 6/8); no live.
+
+
+## BTC 720d validation (2026-12-20)
+
+Built separate `data_15m_720d/` (69,316 obs; 2024-12-27→2026-12-19) and evaluated frozen configs without tuning.
+
+| strategy/window | n | net R | avg | PF | DD |
+|---|---:|---:|---:|---:|---:|
+| VP Role-Flip Short 4R. early OOS (2024-12→2025-12) | 36 | **−3.103** | −0.086 | 0.89 | −10.74 |
+| VP Role-Flip Short 4R. current 360d | 39 | +27.542 | +0.706 | 2.12 | −10.16 |
+| VP Role-Flip Short 4R. full 720d | 75 | +24.439 | +0.326 | 1.46 | −10.74 |
+| B0 macro_pullback. early OOS | 14 | **+4.043** | +0.289 | 1.37 | −6.24 |
+| B0 macro_pullback. current 360d | 11 | +14.668 | +1.333 | 4.99 | −2.43 |
+| B0 macro_pullback. full 720d | 25 | +18.711 | +0.748 | 2.27 | −6.24 |
+
+**Verdict: VP 4R fails earlier OOS** (early net −3.10R; fee 4.41 vs gross 1.30); 720d full positive only from current segment. **B0 passes earlier OOS** and remains more robust. Do not live-bind VP 4R; do not tune on early window. Report: `research/step4/reports/step4-btc-720d-validation.md`.
