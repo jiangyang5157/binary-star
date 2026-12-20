@@ -22,3 +22,10 @@ Best long subset was still negative (e.g. range+below_val atr≥50 s5 t0.5: n49 
 ## Conclusion
 
 No XAUT high-win/small-R mean-reversion asset. XAUT is in a persistent down regime; short trend-pullback is the retained XAUT asset. Do not force "mean reversion"; continue only new hypotheses.
+
+
+## Recheck with 48/72/96h horizons and wider stops
+
+3,456 long MR configs (macro below VAL, micro below VAL, macro RSI<20/25/30, micro RSI<25/30, BB lower, VWAP, down/range filters; ATR 0/40/50/60; stop 3–6 ATR; target 1.5–20R; timeout 48/72/96). 105 positive subsets, all tiny/weak:
+- best: macro RSI14<20, s5, t2, 72h: n27 **+4.20R**, avg +0.156, win 55.6%, PF1.33, DD−5.47 — early +7.64 but current −3.44, val −1.30; not replicable/quality.
+- No long mean-reversion asset. Short overbought RSI weak; no high-win/small-R XAUT asset.

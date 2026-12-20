@@ -6,3 +6,4 @@
 - `strategies/xaut_trend_pullback_short.py` + `configs/xaut_trend_pullback_short.yaml` — active XAUT research asset (short-only trend-pullback, limit EMA21, 5ATR stop, 20R target, 72h research horizon).
 - `reports/xaut-trend-pullback-short.md` — asset report; `reports/xaut-mean-reversion-negative.md` — negative evidence.
 - All research only; no XAUT live binding change; no orders.
+- `walkforward.py` — expanding walk-forward for XAUT Trend Pullback Short (fixed OOS n36 +28.25R PF2.01; WF-selected n35 +11.52R PF1.41; lab semantics).

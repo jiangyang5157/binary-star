@@ -122,3 +122,5 @@
 - [x] **XAUT Trend Pullback Short** — short-only; n49 +32.72R, PF1.95, DD−11.06; early+10.53/current+22.20; Q2/Q3/Q4 positive; research only; no live change.
 - [x] long trend / long MR all negative; short overbought RSI weak; no high-win/small-R XAUT asset yet.
 - [ ] continue XAUT long/MR new hypotheses; paper replay; no XAUT live binding change.
+
+- [x] XAUT walk-forward (2 folds): fixed OOS n36 +28.25R PF2.01; WF-selected n35 +11.52R PF1.41; only 2 folds/254d. Long MR recheck no quality (best macro RSI<20 n27 +4.20R, current negative).

@@ -45,3 +45,11 @@ No quality high-win/small-R XAUT asset found. Long MR families (below VAL/RSI/BB
 - **No XAUT live binding change**; old XAUT binding remains `ema_trend` / `ema_macro_trend_xaut_v1`.
 - BTC Trend live binding unchanged.
 - No live orders; full paper replay not done.
+
+
+## Walk-forward (XAUT short trend)
+
+- fixed candidate: Q3'26 +19.67R (n19), Q4'26 +8.58R (n17), aggregate n36 **+28.25R**, PF2.01, DD−9.6R (lab semantics; 72h).
+- walk-forward-selected: n35 +11.52R, PF1.41, DD−9.6R.
+- only 2 folds / 254d; all data diagnosis; not pristine OOS.
+- no long/MR quality asset; long MR recheck best macro RSI<20 only n27 +4.20R and current/val negative; documented.

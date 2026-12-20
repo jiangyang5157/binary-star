@@ -57,3 +57,17 @@
     --split all --out /tmp/xaut_trend.md --json-out /tmp/xaut_trend.json
   ```
   (default timeout 72 via config `audit_timeout_macro_bars: 72`)
+
+
+## Walk-forward (expanding; 72h lab horizon)
+
+`walkforward.py`: train before test; test folds 2026Q3 and 2026Q4; grid ATR 40/50/60, stop 4/5, target 10/20, below55 false/true. Training picks best net with n≥5.
+
+| fold | chosen | train n | test n | test net | test PF |
+|---|---|---:|---:|---:|---:|
+| 2026Q3 | atr60 s4 t10 no-below55 | 17 | 18 | +2.93R | 1.19 |
+| 2026Q4 | atr50 s5 t20 below55 | 34 | 17 | +8.58R | 1.66 |
+
+- fixed current candidate across folds: n36 **+28.25R**, avg +0.785, PF **2.01**, DD−9.6R (Q3 +19.67 / Q4 +8.58; lab semantics).
+- walk-forward-selected aggregate: n35 **+11.52R**, avg +0.329, PF1.41, DD−9.6R.
+- Interpretation: candidate is positive in both test quarters, but only 2 folds / 254d; all data used for diagnosis; not pristine OOS; forward/paper needed.
