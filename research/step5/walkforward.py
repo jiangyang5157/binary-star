@@ -22,8 +22,8 @@ def run(rsiL, rsiS, stop, tgt, trending):
     if trending:
         ex = df.f_macro_trending.fillna(False).astype(bool); L = L & ex; S = S & ex
     parts = []
-    if L.any(): parts.append(simulate(df, sig(L, 'long', stop, tgt)))
-    if S.any(): parts.append(simulate(df, sig(S, 'short', stop, tgt)))
+    if L.any(): parts.append(simulate(df, sig(L, 'long', stop, tgt), timeout=288))
+    if S.any(): parts.append(simulate(df, sig(S, 'short', stop, tgt), timeout=288))
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
 
 def ms(tr, a, b):

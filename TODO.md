@@ -113,5 +113,5 @@
 - [ ] high-win/small-R mean-reversion still not found; no live.
 - [ ] **Active candidate: BTC Trend Pullback Limit only** — next: productionization + paper replay (no live binding change).
 
-- [x] **BTC live binding set** to `trend_pullback_limit` / `btc_trend_pullback_limit_r1` on 2026-12-21 per user request; config_validate OK; production entry parity 69/69; no live loop/orders started; full paper replay pending. XAUT unchanged.
+- [x] **BTC live binding set** to `trend_pullback_limit` / `btc_trend_pullback_limit_r1`; **research/audit horizon set to 72h** (`audit_timeout_macro_bars: 72`; research_audit defaults to config); live no position timeout (SL/TP only); production entry parity 69/69; commit `34be6b7fd`; no live loop/orders started; full paper replay pending. XAUT unchanged.
 - [ ] continue 720d high-win/small-R mean-reversion research in parallel (new hypothesis only; not a blocker for Trend live); no further Trend tuning on 720d.

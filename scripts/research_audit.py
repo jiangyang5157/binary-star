@@ -170,7 +170,7 @@ def main(argv=None) -> int:
     ap.add_argument("--config", required=True, help="flat research config / release params YAML")
     ap.add_argument("--sequence-strategy", default="", help="path.py:function for stateful research strategies")
     ap.add_argument("--split", choices=["all", "dev", "val", "full"], default="all")
-    ap.add_argument("--timeout-hours", type=float, default=48.0, help="explicit research horizon; 0 disables timeout")
+    ap.add_argument("--timeout-hours", type=float, default=None, help="research horizon override; default: config audit_timeout_macro_bars -> profile audit timeout -> 48h; 0 disables")
     ap.add_argument("--from", dest="ts_from", default=None)
     ap.add_argument("--to", dest="ts_to", default=None)
     ap.add_argument("--out", default="research/step4/reports/research-audit.md")
@@ -205,6 +205,16 @@ def main(argv=None) -> int:
     bars = load_klines(symbol, micro_iv, cfg)
     prof = _profile.active_profile(cfg)
     macro_minutes = int(prof.get("macro_minutes") or 60)
+    # single-source default: explicit CLI > config/release audit_timeout_macro_bars > profile > 48h
+    if args.timeout_hours is None:
+        _cfg_timeout = None
+        if args.sequence_strategy:
+            _cfg_timeout = (raw or {}).get("audit_timeout_macro_bars") if isinstance(raw, dict) else None
+        else:
+            _cfg_timeout = (dec_cfg or {}).get("audit_timeout_macro_bars")
+        if _cfg_timeout is None:
+            _cfg_timeout = prof.get("audit_timeout_macro_bars")
+        args.timeout_hours = float(_cfg_timeout if _cfg_timeout is not None else 48.0)
     ts_from = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
     ts_to = common.parse_ts(args.ts_to, cfg) if args.ts_to else None
     splits = SPLITS if args.split == "all" else (args.split,)

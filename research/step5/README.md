@@ -4,7 +4,7 @@
 - `lab.py` — fast research simulator (next-open market / limit-with-pending, one-position, SL-first, gap/slip, 48h, fee 0.075%).
 - `explore*.py` — diagnosis/hypothesis exploration (results in `data/explore*_results.csv`).
 - `strategies/trend_pullback_limit.py` — production-shaped sequence strategy for research audit.
-- `configs/btc_trend_pullback_limit_trending.yaml` — current trend asset (limit at EMA21, 2.5 ATR, 6R, macro_trending).
+- `configs/btc_trend_pullback_limit_trending.yaml` — current trend asset (limit at EMA21, 2.5 ATR, 6R, macro_trending; 72h research/audit horizon; live no timeout).
 - `reports/btc-trend-pullback-limit.md` — trend asset report.
 - All research only; no live binding/orders.
 

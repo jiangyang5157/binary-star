@@ -62,6 +62,10 @@ Old three candidates (BTC VP 4R, XAUT VP union, B0) are **history / experience o
 - BTC CVD Divergence Short archived; not active.
 - Continue high-win/small-R 720d research in parallel; not a blocker.
 
+## Timeout horizon (2026-12-21): 72h research/audit; live no timeout
+
+**Applied:** release `audit_timeout_macro_bars: 72`; research config `audit_timeout_macro_bars: 72`; `research_audit` defaults to config override > profile > 48; explicit `--timeout-hours` overrides; release override now propagated in `_resolve_binding`; live remains SL/TP only (no position timeout). Trend report updated to 72h: n49 +40.395R, PF1.99, DD−14.33; dev+33.203/val+7.192; early+18.60/current+21.79; WF fixed OOS n36 +21.27 PF1.66; WF-selected n40 +22.01 PF1.59.
+
 ## Timeout sensitivity (2026-12-21)
 
 Exact 24h-multiple sweep for Trend: 48h +33.88R (PF1.85), 72h **+40.39R (PF1.99, same DD−14.33)**, 96h +38.44R (PF1.91); 168h +41.44R. 72h is best balance; same-720d post-hoc — pre-register, do not switch live solely on this. Live no position timeout accepted; research/audit horizon only. Report `research/step5/reports/btc-timeout-sensitivity.md`.

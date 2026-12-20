@@ -80,6 +80,11 @@ def _resolve_binding(symbol: str, raw: dict, binding: dict) -> dict:
         flat["order_types"] = copy.deepcopy(rcfg["order_types"])
     if "default_order_type" in rcfg:
         flat["default_order_type"] = rcfg["default_order_type"]
+    if rcfg.get("audit_timeout_macro_bars") is not None:
+        _at = int(rcfg["audit_timeout_macro_bars"])
+        if _at <= 0:
+            raise ValueError(f"{sym}: audit_timeout_macro_bars 必须 >0")
+        flat["audit_timeout_macro_bars"] = _at
     flat["release"] = str(rcfg.get("release") or release)
     flat["symbol"] = sym
     flat["binding"] = copy.deepcopy(binding)
