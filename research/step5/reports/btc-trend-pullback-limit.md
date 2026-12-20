@@ -3,7 +3,7 @@
 - Date: 2026-12-21 (NZ)
 - Data: canonical **BTC 720d** `data_15m_720d`, 69,398 obs (2024-12-26 23:45 → 2026-12-19 21:00 UTC), VA84, macro 1h×336.
 - Status: **research asset; BTC live binding set to `btc_trend_pullback_limit_r1`**; live exits only SL/TP (no position timeout); no live loop/orders started by research; full paper replay pending. All 720d used for diagnosis; period splits are robustness checks, not pristine OOS.
-- **Research/audit horizon: 72h** (`audit_timeout_macro_bars: 72`); this is an audit horizon only, **not** a live exit rule.
+- **Research/audit horizon: 72h** — single source: release `config/strategies/btc_trend_pullback_limit_r1.yaml` `audit_timeout_macro_bars: 72`; `research_audit` reads release; research sequence config has no duplicate; profile remains 48 for other strategies. Audit horizon only, **not** a live exit rule.
 
 ## Rules
 
@@ -57,7 +57,7 @@
     --sequence-strategy research/step5/strategies/trend_pullback_limit.py:trend_pullback_limit \
     --split all --out /tmp/btc_tpl.md --json-out /tmp/btc_tpl.json
   ```
-  (defaults to config `audit_timeout_macro_bars: 72`; explicit `--timeout-hours` overrides)
+  (defaults via release `btc_trend_pullback_limit_r1` `audit_timeout_macro_bars: 72`; explicit `--timeout-hours` overrides)
 
 ## Expanding-window walk-forward (72h research horizon)
 

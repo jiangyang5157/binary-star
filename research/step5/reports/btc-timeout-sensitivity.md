@@ -26,10 +26,11 @@ Date: 2026-12-21. Same 720d canonical observations, same 69 enter decisions, sam
 
 ## Config sources (why two/three places)
 
-- `research_audit.py --timeout-hours` (default **48**) — research CLI override; must be passed consistently.
-- `config/timeframes/15m_1h_m15/profile.yaml` `audit.timeout_macro_bars: 48` — canonical profile audit horizon used by `portfolio_outcome_audit`.
-- release `audit_timeout_macro_bars` — optional per-release override (currently absent → profile 48).
-- **Same engine** (`simulate_selected`) for research and audit, but **not one config source**; pass the same value to keep parity.
-- **Live execution has no position-timeout exit** (`FixedSlTpPolicy` only SL/TP; 120m pending timeout is limit expiry, not position timeout). This is accepted by user; research/audit timeout is an audit horizon, not a live exit rule.
+- **72h single source**: `config/strategies/btc_trend_pullback_limit_r1.yaml` → `audit_timeout_macro_bars: 72`.
+- `research_audit.py`: default `--timeout-hours` now reads config `audit_timeout_macro_bars` → release file `config/strategies/<release>.yaml` → profile; explicit CLI still overrides. The research sequence config no longer duplicates 72; it references release `btc_trend_pullback_limit_r1`.
+- `portfolio_outcome_audit` / dashboard read the same release override (`_resolve_binding` now propagates `audit_timeout_macro_bars`).
+- `config/timeframes/15m_1h_m15/profile.yaml` still has `audit.timeout_macro_bars: 48` as the **global default for strategies without an override** (XAUT / old releases); it is not a fallback for Trend. The old hard-coded 48 fallback in `research_audit` was removed.
+- **Same engine** (`simulate_selected`) for research and audit; same value (72) for Trend.
+- **Live execution has no position-timeout exit** (`FixedSlTpPolicy` only SL/TP; 120m pending timeout is limit expiry, not position timeout). Accepted by user; 72h is research/audit only.
 
 **Applied 2026-12-21:** release `audit_timeout_macro_bars: 72`, research config `audit_timeout_macro_bars: 72`; `research_audit` defaults to config (explicit `--timeout-hours` still overrides); live remains no-timeout (SL/TP only). 72h is research/audit horizon only. Do not tune further on 720d.

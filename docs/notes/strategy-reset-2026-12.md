@@ -64,7 +64,7 @@ Old three candidates (BTC VP 4R, XAUT VP union, B0) are **history / experience o
 
 ## Timeout horizon (2026-12-21): 72h research/audit; live no timeout
 
-**Applied:** release `audit_timeout_macro_bars: 72`; research config `audit_timeout_macro_bars: 72`; `research_audit` defaults to config override > profile > 48; explicit `--timeout-hours` overrides; release override now propagated in `_resolve_binding`; live remains SL/TP only (no position timeout). Trend report updated to 72h: n49 +40.395R, PF1.99, DD−14.33; dev+33.203/val+7.192; early+18.60/current+21.79; WF fixed OOS n36 +21.27 PF1.66; WF-selected n40 +22.01 PF1.59.
+**Applied:** 72h single source in release `config/strategies/btc_trend_pullback_limit_r1.yaml` (`audit_timeout_macro_bars: 72`); research sequence config references that release and no longer duplicates 72; `research_audit` resolves explicit CLI > config > release > profile (hard-coded 48 fallback removed); release override propagated in `_resolve_binding`; profile 48 remains default for XAUT/old strategies without override; live remains SL/TP only (no position timeout). Trend report updated to 72h: n49 +40.395R, PF1.99, DD−14.33; dev+33.203/val+7.192; early+18.60/current+21.79; WF fixed OOS n36 +21.27 PF1.66; WF-selected n40 +22.01 PF1.59.
 
 ## Timeout sensitivity (2026-12-21)
 

@@ -205,16 +205,21 @@ def main(argv=None) -> int:
     bars = load_klines(symbol, micro_iv, cfg)
     prof = _profile.active_profile(cfg)
     macro_minutes = int(prof.get("macro_minutes") or 60)
-    # single-source default: explicit CLI > config/release audit_timeout_macro_bars > profile > 48h
+    # single-source timeout: explicit CLI > config audit_timeout_macro_bars >
+    # release audit_timeout_macro_bars (config/strategies/<release>.yaml) > profile.
     if args.timeout_hours is None:
-        _cfg_timeout = None
-        if args.sequence_strategy:
-            _cfg_timeout = (raw or {}).get("audit_timeout_macro_bars") if isinstance(raw, dict) else None
-        else:
-            _cfg_timeout = (dec_cfg or {}).get("audit_timeout_macro_bars")
+        _cfg_obj = raw if args.sequence_strategy and isinstance(raw, dict) else (dec_cfg or {})
+        _cfg_timeout = _cfg_obj.get("audit_timeout_macro_bars")
+        if _cfg_timeout is None and _cfg_obj.get("release"):
+            _rp = ROOT / "config" / "strategies" / f"{_cfg_obj['release']}.yaml"
+            if _rp.is_file():
+                _rc = yaml.safe_load(_rp.read_text(encoding="utf-8")) or {}
+                _cfg_timeout = _rc.get("audit_timeout_macro_bars")
         if _cfg_timeout is None:
             _cfg_timeout = prof.get("audit_timeout_macro_bars")
-        args.timeout_hours = float(_cfg_timeout if _cfg_timeout is not None else 48.0)
+        if _cfg_timeout is None:
+            raise SystemExit("no timeout configured: pass --timeout-hours or set audit_timeout_macro_bars (config/release/profile)")
+        args.timeout_hours = float(_cfg_timeout)
     ts_from = common.parse_ts(args.ts_from, cfg) if args.ts_from else None
     ts_to = common.parse_ts(args.ts_to, cfg) if args.ts_to else None
     splits = SPLITS if args.split == "all" else (args.split,)
