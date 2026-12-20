@@ -67,3 +67,15 @@ No quality high-win/small-R XAUT asset found. Long MR families (below VAL/RSI/BB
 - **XAUT VAL Reclaim Long** (mean-reversion, long-only): low<=macro VAL+0.5ATR, close back in VA, ATR>=30, 5ATR stop, 20R target, 72h; n45 +13.565R, PF1.49, DD−6.78; early+4.22/current+9.35; Q2−1.65/Q3+5.95/Q4+9.26.
 - **XAUT VAH Rejection Short** (mean-reversion, short-only, high-win): macro bullish_stack, high>=VAH−0.25ATR, close back below VAH, ATR>=30, 5ATR stop, 1.5R target, 72h; n22 +5.164R, win63.6%, PF1.51, DD−4.21; early+3.92/current+1.24; Q2/Q3/Q4 positive.
 - Now XAUT has trend short + mean-reversion long + mean-reversion short assets; all research only; no XAUT live binding change.
+
+
+## Current XAUT assets (final 2026-12-21)
+
+1. **XAUT Trend Pullback Short** — short-only trend-following; n49 +32.724R, PF1.95, DD−11.06; WF fixed OOS n36 +28.25R PF2.01.
+2. **XAUT VAL Reclaim Long** — long-only mean-reversion (macro VAL sweep/reclaim); n45 +13.565R, PF1.49, DD−6.78; early+4.22/current+9.35; Q2 −1.65/Q3 +5.95/Q4 +9.26.
+3. **XAUT VAH Rejection Short** — short-only mean-reversion high-win (macro VAH rejection in bullish_stack); n22 +5.164R, win63.6%, PF1.51, DD−4.21; all 3 quarters positive.
+
+- Long+short coverage: yes (trend short; MR long + MR short); multi-strategy.
+- All research only; **no XAUT live binding change**; old XAUT binding remains `ema_trend` / `ema_macro_trend_xaut_v1`; no orders.
+- All 254d used for diagnosis; early/current/quarter/WF are robustness, not pristine OOS; forward/paper still required.
+- XAUT old strategies are history only; BTC Trend live binding unchanged.

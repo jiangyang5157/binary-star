@@ -9,3 +9,11 @@
 - `walkforward.py` — expanding walk-forward for XAUT Trend Pullback Short (fixed OOS n36 +28.25R PF2.01; WF-selected n35 +11.52R PF1.41; lab semantics).
 - `reports/xaut-val-reclaim-long.md` — **mean-reversion long** asset (macro VAL reclaim): n45 +13.565R, PF1.49, DD−6.78; long-only.
 - `reports/xaut-vah-rejection-short.md` — **mean-reversion short high-win** asset (macro VAH rejection in bullish_stack): n22 +5.164R, win63.6%, PF1.51, DD−4.21; short-only.
+
+## Current XAUT assets
+
+1. **Trend Pullback Short** (short-only trend) — n49 +32.724R, PF1.95, DD−11.06; WF fixed OOS n36 +28.25R PF2.01.
+2. **VAL Reclaim Long** (long-only mean-reversion) — n45 +13.565R, PF1.49, DD−6.78.
+3. **VAH Rejection Short** (short-only high-win mean-reversion) — n22 +5.164R, win63.6%, PF1.51, DD−4.21.
+
+All research only; no XAUT live binding change.

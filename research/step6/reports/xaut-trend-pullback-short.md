@@ -38,7 +38,7 @@
 
 ## Caveats
 
-- **Short-only**; no long asset yet; XAUT 254d is a persistent down period. Long trend/MR candidates all negative.
+- **Short-only**; no long trend asset; XAUT 254d is a persistent down period. Separate mean-reversion assets now exist: VAL Reclaim Long and VAH Rejection Short (see `xaut-val-reclaim-long.md`, `xaut-vah-rejection-short.md`).
 - **All 254d used for diagnosis; no pristine OOS.** early/current/quarters are robustness only.
 - n49; maxDD −11.06R; 20 timeouts / 27 SL / 2 TP; 72h horizon influences exits; live has no timeout.
 - Limit fill risk: 52/101 orders expired unfilled; 120m pending.
