@@ -128,3 +128,16 @@ Key variants rerun at 0.075%:
 | edge fade POC wide stop | 103 | +8.03 | 13.70 | **−5.67** | −2.24 / −3.43 |
 
 All still negative; no candidate. B0 at the same 0.075% fee: full n11 **+14.668R** (was +13.890 at 0.1%); dev +7.249 / val +7.419. B0 remains the only quality candidate; VP unchanged. Reports: `reports/main-vp-*_fee075.json`, `reports/b0-fee075.json`.
+
+
+## Round 2 — conditional selector → VP Role-Flip Short v1 candidate (2026-12-20)
+
+After the context-rejection test (gross ≈0, fee kills), extended the 1h-structure + 15m selector:
+
+- **EMA-trend context rejection** (`main_vp_context_va84_ema_poc`): full n70 gross +2.23R, fee 6.81, net −4.58R; dev −1.50, val −3.08 — still no net.
+- **Joint range-fade + trend-continuation**: full n154 net −8.95R; range fade dragged; dropped.
+- **Trend role-flip + 1h EMA/flags + aux filters** found the first positive VP-primary branch:
+  - 1h bear regime (`macro_trend_down`), 15m close below macro VP VAL, wait retest ≤8h, retest close below VAL, micro CVD not bull + volume ratio ≥1, market next open, SL = VAL + 1.25 ATR, TP=2R, 48h, one-position, 0.075% fee.
+  - **VP Role-Flip Short v1**: full **n42 net +14.182R** (gross +20.455, fee 6.273, avg +0.338, win 52.4%, PF 1.64, DD −10.02); dev +10.205R (n31), val +3.977R (n11). Monthly 7/12 positive.
+  - Long side fails (n42 net −10.59); XAUT same config fails (n23 net −2.61); candidate is BTC short-only/regime-specific. B0 still higher risk-adjusted quality.
+  - More details + ablations: `research/step4/reports/step4-btc-vp-roleflip-short-v1.md`; config `research/step4/configs/vp_roleflip_short_v1.yaml`; JSON `reports/step4-btc-vp-roleflip-short-v1.json`.

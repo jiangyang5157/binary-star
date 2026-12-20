@@ -84,3 +84,10 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - 追加诊断：tight structural stop（~1 ATR risk）导致 feeR ~0.28–0.48/trade；widen stop（2.25–2.5 ATR）后 edge fade gross −20→+8R、flip net −21.4→−6.9R、feeR 降低、win 提升——但仍净负（flip 宽止损仅接近 breakeven：dev −12.4 / val +5.5）。不是“太复杂”，是 entry edge 薄 + stop/fee 几何；宽止损测试见 `main-vp-*_wide/widestop/rr15*.json`。
 
 - 追加 conditional selector test：`mode: context`（1h POC/HVN/LVN/swing 带 + 15m rejection + RANGE/trend pullback + 2 ATR buffer + TP POC/next HVN/opp）。POC: n78 gross −1.95 / fee 10.38 / net −12.32 (dev −8.8, val −3.5)；next HVN gross ≈0 / net −20.5；opp 更差。条件选择比固定 fade gross 改善（−20→−2）但仍无净 edge；rejection 分支只到 gross 打平，fee 仍杀。
+
+## 2026-12-20 — VP Role-Flip Short v1 (research candidate)
+
+- 条件选择器 → 趋势 role-flip：1h macro VP VAL breakdown + 1h bear regime + 15m retest + micro CVD/volume 确认；short-only BTC；SL=band far + 1.0 ATR (≈VAL+1.25ATR)；TP=2R；48h。
+- full **n42, net +14.182R** (gross +20.455, fee 6.273, avg +0.338, win 52.4%, PF 1.64, DD −10.02); dev +10.205 (n31) / val +3.977 (n11); monthly 7/12 positive。
+- 限制：long side 失败；XAUT 同配置 −2.61R；short-only/regime-specific；selection risk；**非 live-bound**；B0 仍 risk-adjusted leader。
+- 报告 `reports/step4-btc-vp-roleflip-short-v1.md`；config `configs/vp_roleflip_short_v1.yaml`；JSON `reports/step4-btc-vp-roleflip-short-v1.json`。

@@ -77,3 +77,9 @@
 - [x] Conditional selector test (`mode:context`): 1h POC/HVN/LVN/swing band + 15m rejection + RANGE/trend pullback + 2 ATR buffer; gross improves vs fixed fade but POC net −12.3, next HVN −20.5; no quality candidate. Acceptance/breakout branch still separate (flip test).
 
 - 2026-12-20 cost correction: `taker_fee_rate: 0.00075` (BNB 25% discount; actual 0.075%/side); keep simple `2×fee×entry` R normalization. B0 rerun +14.668R; key VP numbers recalibrated; conclusions unchanged. No dual-notional complexity.
+
+## 2026-12-20 — VP Role-Flip Short v1
+
+- [x] 条件选择器实验：context rejection / EMA trend / joint range+trend / trend role-flip + CVD/volume filters.
+- [x] **research candidate**: VP Role-Flip Short v1 (BTC short-only, 1h bear regime + macro VP VAL role flip + 15m retest; full n42 +14.18R, dev +10.21 / val +3.98; PF1.64; DD−10.02; 0.075% fee).
+- [ ] Paper replay / forward watch; XAUT separate; long side unresolved; no live binding yet.

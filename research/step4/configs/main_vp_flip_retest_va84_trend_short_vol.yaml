@@ -1,0 +1,25 @@
+# Old-main-style 0-LLM role-flip / retest at macro VP boundary. Research only.
+strategy: main_vp
+pending_timeout_min: 120
+params:
+  mode: flip_retest
+  va_ratio: 0.84
+  resolution_bins: 300
+  atr_period: 14
+  max_node_count: 3
+  hvn_threshold: 0.15
+  lvn_threshold: 0.05
+  min_node_gap_atr: 1.2
+  band_atr: 0.25
+  buffer_atr: 1.0
+  trend_filter: ema_stack
+  break_atr: 0.25           # close outside VA boundary by this many ATR
+  retest_max_wait_hours: 8.0
+  retest_entry: market      # confirmation close -> next micro open
+  target: rr
+  rr: 2.0
+  min_rr: 1.0
+  atr_source: macro
+  allow_side: short        # side asymmetry diagnostic: only 1h bear-stack breakdown/retest
+  volume_min: 1.0
+  risk_pct: 0.5

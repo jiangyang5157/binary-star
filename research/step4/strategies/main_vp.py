@@ -207,6 +207,11 @@ def _flip_retest(obs: List[dict], snaps: List[Optional[dict]], params: dict, pen
     max_wait_hours = float(params.get("retest_max_wait_hours", 8.0))
     max_wait = max(1, int(round(max_wait_hours * 60.0 / float(prof["micro_minutes"]))))
     max_dist = params.get("max_entry_distance_atr")
+    accept_bars = int(params.get("accept_bars", 1))
+    break_volume_min = params.get("break_volume_min")
+    trend_strength_min = params.get("trend_strength_min")
+    require_macro_strong = bool(params.get("require_macro_strong", False))
+    allow_side = str(params.get("allow_side", "both"))
     state: Optional[dict] = None
     for i, (o, vp) in enumerate(zip(obs, snaps)):
         if not vp:
@@ -218,10 +223,21 @@ def _flip_retest(obs: List[dict], snaps: List[Optional[dict]], params: dict, pen
         if not (price and low and high and vah > val): continue
         half = band * atr
         if state is None:
-            if price > vah + break_atr * atr:
-                state = {"side": "long", "i": i, "level": vah}
-            elif price < val - break_atr * atr:
-                state = {"side": "short", "i": i, "level": val}
+            tf = str(params.get("trend_filter", "none"))
+            macro = o["timeframes"].get("macro") or {}
+            alignment = str(((macro.get("trend") or {}).get("alignment")) or "")
+            flags = ((o.get("regime") or {}).get("flags") or {})
+            allow_long = (tf == "none" or (tf == "ema_stack" and alignment == "bullish_stack") or (tf == "flags" and bool(flags.get("macro_trend_up")))) and allow_side in ("both", "long")
+            allow_short = (tf == "none" or (tf == "ema_stack" and alignment == "bearish_stack") or (tf == "flags" and bool(flags.get("macro_trend_down")))) and allow_side in ("both", "short")
+            micro_vol = float((((m.get("volume") or {}).get("volume") or {}).get("ratio_vs_ma")) or 0.0)
+            adx = _f(((macro.get("trend") or {}).get("adx") or {}).get("value"), 0.0)
+            ok_strength = (not require_macro_strong or bool(flags.get("macro_trend_strong"))) and \
+                          (trend_strength_min is None or adx >= float(trend_strength_min))
+            ok_vol = break_volume_min is None or micro_vol >= float(break_volume_min)
+            if price > vah + break_atr * atr and allow_long and ok_strength and ok_vol:
+                state = {"side": "long", "i": i, "level": vah, "outside": 1}
+            elif price < val - break_atr * atr and allow_short and ok_strength and ok_vol:
+                state = {"side": "short", "i": i, "level": val, "outside": 1}
             continue
         if i - state["i"] > max_wait:
             state = None; continue
@@ -230,36 +246,48 @@ def _flip_retest(obs: List[dict], snaps: List[Optional[dict]], params: dict, pen
             if price < level - half:      # fell back inside -> failed break
                 state = None; continue
             retest = low <= level + half and price > level
-            if not retest: continue
-            entry = price if entry_mode == "market" else level
-            sl = level - half - buf * atr
-            tp = _target_for_long(params, entry, sl, vp, atr, target_side="long")
-            if tp is None or not _rr_ok(entry, sl, tp, min_rr): state = None; continue
-            if entry_mode == "limit" and max_dist is not None and abs(entry - price) / atr > float(max_dist): state = None; continue
-            out.append(_decision(o["ts"], "main_vp_flip_retest", side, entry, sl, tp,
-                                 order_type="market" if entry_mode == "market" else "limit",
-                                 limit_price=None if entry_mode == "market" else level,
-                                 pending=pending, risk_pct=risk_pct,
-                                 meta={"break_level": level, "break_i": state["i"], "retest_i": i,
-                                       "va_ratio": params.get("va_ratio")}))
-            state = None
+            if retest and state.get("outside", 0) >= accept_bars:
+                if _aux_filters(o, "long", params):
+                    entry = price if entry_mode == "market" else level
+                    sl = level - half - buf * atr
+                    tp = _target_for_long(params, entry, sl, vp, atr, target_side="long")
+                    if tp is not None and _rr_ok(entry, sl, tp, min_rr) and not (entry_mode == "limit" and max_dist is not None and abs(entry - price) / atr > float(max_dist)):
+                        out.append(_decision(o["ts"], "main_vp_flip_retest", side, entry, sl, tp,
+                                             order_type="market" if entry_mode == "market" else "limit",
+                                             limit_price=None if entry_mode == "market" else level,
+                                             pending=pending, risk_pct=risk_pct,
+                                             meta={"break_level": level, "break_i": state["i"], "retest_i": i,
+                                                   "va_ratio": params.get("va_ratio"), "accept_bars": accept_bars}))
+                    state = None
+                else:
+                    state = None
+                continue
+            if price > level:
+                state["outside"] = state.get("outside", 0) + 1
+            continue
         else:
             if price > level + half:
                 state = None; continue
             retest = high >= level - half and price < level
-            if not retest: continue
-            entry = price if entry_mode == "market" else level
-            sl = level + half + buf * atr
-            tp = _target_for_long(params, entry, sl, vp, atr, target_side="short")
-            if tp is None or not _rr_ok(entry, sl, tp, min_rr): state = None; continue
-            if entry_mode == "limit" and max_dist is not None and abs(entry - price) / atr > float(max_dist): state = None; continue
-            out.append(_decision(o["ts"], "main_vp_flip_retest", side, entry, sl, tp,
-                                 order_type="market" if entry_mode == "market" else "limit",
-                                 limit_price=None if entry_mode == "market" else level,
-                                 pending=pending, risk_pct=risk_pct,
-                                 meta={"break_level": level, "break_i": state["i"], "retest_i": i,
-                                       "va_ratio": params.get("va_ratio")}))
-            state = None
+            if retest and state.get("outside", 0) >= accept_bars:
+                if _aux_filters(o, "short", params):
+                    entry = price if entry_mode == "market" else level
+                    sl = level + half + buf * atr
+                    tp = _target_for_long(params, entry, sl, vp, atr, target_side="short")
+                    if tp is not None and _rr_ok(entry, sl, tp, min_rr) and not (entry_mode == "limit" and max_dist is not None and abs(entry - price) / atr > float(max_dist)):
+                        out.append(_decision(o["ts"], "main_vp_flip_retest", side, entry, sl, tp,
+                                             order_type="market" if entry_mode == "market" else "limit",
+                                             limit_price=None if entry_mode == "market" else level,
+                                             pending=pending, risk_pct=risk_pct,
+                                             meta={"break_level": level, "break_i": state["i"], "retest_i": i,
+                                                   "va_ratio": params.get("va_ratio"), "accept_bars": accept_bars}))
+                    state = None
+                else:
+                    state = None
+                continue
+            if price < level:
+                state["outside"] = state.get("outside", 0) + 1
+            continue
     return out
 
 
@@ -287,6 +315,32 @@ def _target_context(side: str, entry: float, sl: float, vp: dict, atr: float, pa
         tp = (cand[0] + early) if cand else (_f(vp.get("val")) + early)
     else: raise ValueError(f"unknown target: {target}")
     return tp if tp is not None and tp < entry else None
+
+
+def _aux_filters(o: dict, side: str, params: dict) -> bool:
+    """Optional micro auxiliary confirmations (EMA/RSI/volume/CVD); all config-driven."""
+    m = o["timeframes"]["micro"]
+    if params.get("require_micro_ema"):
+        tr = m.get("trend") or {}; ema = tr.get("ema") or {}
+        price = _f((m.get("price") or {}).get("close"))
+        slow = _f((ema.get("55") or {}).get("value")); longv = _f((ema.get("200") or {}).get("value"))
+        if side == "long" and not (price > slow and price > longv): return False
+        if side == "short" and not (price < slow and price < longv): return False
+    rsi_raw = ((m.get("momentum") or {}).get("rsi") or {}).get("14", {})
+    rsi = _f(rsi_raw.get("value"), 0.0) if isinstance(rsi_raw, dict) else _f(rsi_raw, 0.0)
+    if side == "long" and params.get("rsi_long_max") is not None and not (rsi < float(params["rsi_long_max"])): return False
+    if side == "short" and params.get("rsi_short_min") is not None and not (rsi > float(params["rsi_short_min"])): return False
+    vol = float((((m.get("volume") or {}).get("volume") or {}).get("ratio_vs_ma")) or 0.0)
+    if params.get("volume_min") is not None and vol < float(params["volume_min"]): return False
+    cvd = str((((m.get("volume") or {}).get("cvd") or {}).get("state")) or "")
+    mode = str(params.get("cvd_filter") or "")
+    if mode == "not_opposite":
+        if side == "long" and cvd == "bear": return False
+        if side == "short" and cvd == "bull": return False
+    elif mode == "confirm":
+        if side == "long" and cvd != "bull": return False
+        if side == "short" and cvd != "bear": return False
+    return True
 
 
 def _context(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending: int) -> List[dict]:
@@ -327,9 +381,19 @@ def _context(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending
         if not (poc and vah and val and price and op and high and low and vah > val):
             continue
         flags = ((o.get("regime") or {}).get("flags") or {})
-        is_range = bool(flags.get("macro_trend_range"))
-        is_up = bool(flags.get("macro_trend_up"))
-        is_down = bool(flags.get("macro_trend_down"))
+        alignment = str((((o["timeframes"].get("macro") or {}).get("trend") or {}).get("alignment")) or "")
+        trend_source = str(params.get("trend_source", "flags"))
+        flag_range = bool(flags.get("macro_trend_range"))
+        flag_up = bool(flags.get("macro_trend_up")); flag_down = bool(flags.get("macro_trend_down"))
+        ema_up = alignment == "bullish_stack"; ema_down = alignment == "bearish_stack"
+        if trend_source == "ema_stack":
+            is_up = ema_up; is_down = ema_down
+            is_range = flag_range and not (ema_up or ema_down)
+        elif trend_source == "flags+ema":
+            is_up = flag_up and ema_up; is_down = flag_down and ema_down
+            is_range = flag_range and not (ema_up or ema_down)
+        else:
+            is_range = flag_range; is_up = flag_up; is_down = flag_down
         if is_range and not allow_range:
             continue
         if (is_up or is_down) and not allow_trend:
@@ -374,6 +438,8 @@ def _context(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending
         if chosen is None:
             continue
         side, (lvl, kind) = chosen
+        if not _aux_filters(o, side, params):
+            continue
         if side == "long":
             sl = lvl - half - buf * atr
             tp = _target_context("long", price, sl, vp, atr, params)
@@ -450,6 +516,21 @@ def _anchor(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending:
     return out
 
 
+def _joint(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending: int, prof: dict) -> List[dict]:
+    """Joint conditional selector:
+    - 1h RANGE: 15m rejection at POC/HVN/LVN/swing band -> fade toward POC.
+    - 1h TREND: VAH/VAL role-flip acceptance + 15m retest -> continuation.
+    Both branches are pre-declared and mutually exclusive by regime.
+    """
+    rp = dict(params); rp.update(params.get("range") or {})
+    tp = dict(params); tp.update(params.get("trend") or {})
+    rp.update({"mode": "context", "allow_range": True, "allow_trend": False, "trend_source": "ema_stack"})
+    tp.update({"mode": "flip_retest", "trend_filter": "ema_stack"})
+    out = _context(obs, snaps, rp, pending) + _flip_retest(obs, snaps, tp, pending, prof)
+    out.sort(key=lambda x: int(x.get("ts") or 0))
+    return out
+
+
 def main_vp(observations: List[dict], dec_cfg: dict, cost: dict, pending: int,
             context: Optional[dict] = None) -> List[dict]:
     params = _p(dec_cfg); mode = str(params.get("mode", "edge_fade"))
@@ -462,4 +543,6 @@ def main_vp(observations: List[dict], dec_cfg: dict, cost: dict, pending: int,
         return _anchor(observations, snaps, params, pending)
     if mode == "context":
         return _context(observations, snaps, params, pending)
+    if mode == "joint":
+        return _joint(observations, snaps, params, pending, context["profile"])
     raise ValueError(f"unknown main_vp mode: {mode}")
