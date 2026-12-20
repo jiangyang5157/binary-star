@@ -108,3 +108,12 @@ Anonymous risk report confirmed; do **not** Arm/Start XAUT live:
 - `sideEffectType` exit check (`MARGIN_BUY` vs `AUTO_REPAY`) pending.
 - full paper replay pending; O(n²) decision source fix pending.
 - See `docs/notes/xaut-exit-retest-2026-12-21.md`.
+
+
+## 2026-12-21 — OCO preflight + exit AUTO_REPAY implemented (replay deferred)
+
+- `src/infrastructure/binance/price_filters.py`: `PERCENT_PRICE_BY_SIDE` checker; **BUY→bidMultiplier, SELL→askMultiplier**.
+- `BinanceMarginClient.get_price_filters/get_avg_price`; `BinanceMarginBroker.preflight_order`; `ExecutionRunner` now rejects entry before ledger/submit when TP/SL/limit is outside the band (fail-closed on unavailable metadata; fake clients without filter support tolerated).
+- Exit paths `execute_market_close`, `execute_partial_market_close`, `place_oco_order` now use `AUTO_REPAY`; entry market/limit remain `MARGIN_BUY` (per Binance margin sideEffectType semantics; canary verification still required).
+- Tests: 232 passed; commit `bd5cf836a`.
+- Full paper replay: deferred per user request (still >3min unfinished after source bisect + quiet mode); **not complete**; no live start/orders. Live root remains 0.
