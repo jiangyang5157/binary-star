@@ -159,3 +159,13 @@ Extending target R from 2R to **4R** (same 1h bear regime + macro VP VAL role-fl
 - 4R scope probes: short-only +27.54 (chosen); both sides +18.26 (long drags); long-only −9.28; XAUT −5.51. Candidate is **BTC short-only**. Not finalized for live; frozen for paper/forward; no further parameter tuning on same data.
 
 - XAUT 4R probes: short-only −5.51R (n22; dev −10.16, val +4.65); long-only −8.11R (n10); both −13.61R (n32). XAUT role-flip does not work; BTC-only candidate. Candidate is saved as research artifacts (`vp_roleflip_short_4r.yaml`, report, JSON); not a production release/live binding.
+
+
+## XAUT track — VP-conditioned EMA POC Short (research candidate)
+
+Pure XAUT VP branches failed (role-flip short −5.51, long −8.11, both −13.61; context rejection −37.93; edge fade −25.74; anchor trend −238.6; VAH rejection best +1.00; event-study regime breaks tiny/negative). Survivor = **existing XAUT macro-EMA short candidate (2ATR/3R) + 1h macro VP POC-above filter + micro CVD non-bull filter**:
+
+- full n21 **+15.731R** (gross 23.668, fee 7.937, avg +0.749, win 61.9%, PF 2.38, DD −4.63); dev n18 +9.556 / val n3 +6.175; monthly 5/7 positive; bootstrap 95% CI −0.081..+1.573; at 0.1% fee net +13.09.
+- Baseline EMA 2ATR/3R n64 +12.75 (avg .199, PF1.27, DD−7.44); VP filter raises avg/PF/DD but reduces n to 21.
+- Caveats: n21/val3, 254d down-only sample, short-only, **hybrid VP filter + EMA direction (not pure VP)**; not live-bound; existing XAUT binding unchanged.
+- Report: `research/step4/reports/step4-xaut-vp-ema-poc-short.md`; config `research/step4/configs/xaut_vp_ema_poc_short.yaml`; JSON `reports/step4-xaut-vp-ema-poc-short.json`.

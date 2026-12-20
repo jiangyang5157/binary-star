@@ -333,7 +333,12 @@ def _aux_filters(o: dict, side: str, params: dict) -> bool:
     vol = float((((m.get("volume") or {}).get("volume") or {}).get("ratio_vs_ma")) or 0.0)
     if params.get("volume_min") is not None and vol < float(params["volume_min"]): return False
     cvd = str((((m.get("volume") or {}).get("cvd") or {}).get("state")) or "")
+    allowed_cvd = params.get("cvd_states")
+    if allowed_cvd is not None and cvd not in [str(x) for x in allowed_cvd]:
+        return False
     mode = str(params.get("cvd_filter") or "")
+    if mode == "not_neutral":
+        if cvd == "neutral": return False
     if mode == "not_opposite":
         if side == "long" and cvd == "bear": return False
         if side == "short" and cvd == "bull": return False
@@ -516,6 +521,172 @@ def _anchor(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending:
     return out
 
 
+def _vah_reject(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending: int) -> List[dict]:
+    """XAUT-specific research mode: 15m rejection at macro VP VAH, short only,
+    in 1h UP or RANGE (never in 1h DOWN). Market next-open entry.
+
+    Event study on XAUT: VAH rejection in UP/RANGE had positive short forward
+    returns at 8-32 bars; in DOWN it failed. Entry = close after rejection
+    (market next open); SL = VAH + band + buffer; TP = POC/VAL/RR.
+    """
+    out: List[dict] = []
+    band = float(params.get("band_atr", 0.25)); buf = float(params.get("buffer_atr", 1.5))
+    min_rr = float(params.get("min_rr", 1.0)); wick_atr = float(params.get("reject_wick_atr", 0.2))
+    require_body = bool(params.get("require_bear_body", True))
+    allow_up = bool(params.get("allow_up", True)); allow_range = bool(params.get("allow_range", True))
+    require_inside = bool(params.get("require_inside_va", True))
+    atr_src = str(params.get("atr_source", "macro")); wick_src = str(params.get("wick_atr_source", "micro"))
+    risk_pct = float(params.get("risk_pct", 0.5)); target = str(params.get("target", "poc"))
+    early = float(params.get("tp_early_atr", 0.0))
+    for o, vp in zip(obs, snaps):
+        if not vp: continue
+        m = o["timeframes"]["micro"]; atr = _atr(o, atr_src); matr = _atr(o, wick_src)
+        if atr <= 0 or matr <= 0: continue
+        poc, vah, val = _f(vp.get("poc")), _f(vp.get("vah")), _f(vp.get("val"))
+        price = _f(m.get("price", {}).get("close")); op = _f(m.get("price", {}).get("open"))
+        high = _f(m.get("price", {}).get("high")); low = _f(m.get("price", {}).get("low"))
+        if not (poc and vah and val and price and op and high and low and vah > val): continue
+        fl = ((o.get("regime") or {}).get("flags") or {})
+        is_up = bool(fl.get("macro_trend_up")); is_range = bool(fl.get("macro_trend_range"))
+        if not ((is_up and allow_up) or (is_range and allow_range)): continue
+        if require_inside and not (val <= price <= vah): continue
+        half = band * atr
+        touch = high >= vah - half and price <= vah
+        if not touch: continue
+        body = price - op
+        if require_body and not (body < 0): continue
+        upper_wick = high - max(op, price)
+        if upper_wick < wick_atr * matr: continue
+        # target
+        if target == "poc": tp = poc - early * atr
+        elif target == "val": tp = val - early * atr
+        elif target == "rr": tp = price - float(params.get("rr", 2.0)) * ((vah + half + buf * atr) - price)
+        elif target == "next":
+            cand = [_f(vp.get("val"))] + [_f(x.get("price")) for x in (vp.get("hvn") or []) + (vp.get("lvn") or [])]
+            cand = sorted((x for x in cand if 0 < x < price - early * atr), reverse=True)
+            tp = (cand[0] + early * atr) if cand else None
+        else: raise ValueError(f"unknown target: {target}")
+        sl = vah + half + buf * atr
+        if tp is None or tp >= price: continue
+        if not _rr_ok(price, sl, tp, min_rr): continue
+        out.append(_decision(o["ts"], "main_vp_vah_reject", "short", price, sl, tp,
+                             order_type="market", limit_price=None, pending=pending,
+                             risk_pct=risk_pct,
+                             meta={"regime": "up" if is_up else "range", "vah": vah,
+                                   "band_atr": band, "buffer_atr": buf, "target": target}))
+    return out
+
+
+def _regime_break(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending: int) -> List[dict]:
+    """XAUT-specific research: breakdown/breakout of macro VP boundary in a chosen
+    1h regime, based on XAUT event-study findings.
+
+    - direction=short, level=val, regime=up: VAL breakdown short in 1h UP
+    - direction=long,  level=vah, regime=down: VAH breakout long in 1h DOWN
+    Market next open; SL = level +/- (band+buffer)*ATR; TP = POC / RR / next; optional
+    micro CVD/volume confirmation via _aux_filters.
+    """
+    out: List[dict] = []
+    direction = str(params.get("direction", "short")); regime = str(params.get("regime", "up"))
+    level_name = str(params.get("level", "val"))
+    break_atr = float(params.get("break_atr", 0.25)); band = float(params.get("band_atr", 1.0))
+    buf = float(params.get("buffer_atr", 1.5)); min_rr = float(params.get("min_rr", 1.0))
+    atr_src = str(params.get("atr_source", "macro")); risk_pct = float(params.get("risk_pct", 0.5))
+    target = str(params.get("target", "poc")); early = float(params.get("tp_early_atr", 0.0))
+    require_dir_body = bool(params.get("require_dir_body", False))
+    for o, vp in zip(obs, snaps):
+        if not vp: continue
+        m = o["timeframes"]["micro"]; atr = _atr(o, atr_src)
+        if atr <= 0: continue
+        poc, vah, val = _f(vp.get("poc")), _f(vp.get("vah")), _f(vp.get("val"))
+        price = _f(m.get("price", {}).get("close")); op = _f(m.get("price", {}).get("open"))
+        if not (poc and vah and val and price and op and vah > val): continue
+        fl = ((o.get("regime") or {}).get("flags") or {})
+        reg_ok = (regime == "up" and bool(fl.get("macro_trend_up"))) or \
+                 (regime == "down" and bool(fl.get("macro_trend_down"))) or \
+                 (regime == "range" and bool(fl.get("macro_trend_range")))
+        if not reg_ok: continue
+        level = val if level_name == "val" else vah
+        if direction == "short":
+            if not (price < level - break_atr * atr): continue
+            if require_dir_body and not (price < op): continue
+            sl = level + band * atr + buf * atr
+        else:
+            if not (price > level + break_atr * atr): continue
+            if require_dir_body and not (price > op): continue
+            sl = level - band * atr - buf * atr
+        tp = _target_for_long(params, price, sl, vp, atr, target_side=direction)
+        if tp is None or not _rr_ok(price, sl, tp, min_rr): continue
+        if not _aux_filters(o, direction, params): continue
+        out.append(_decision(o["ts"], "main_vp_regime_break", direction, price, sl, tp,
+                             order_type="market", limit_price=None, pending=pending,
+                             risk_pct=risk_pct,
+                             meta={"regime": regime, "level": level_name, "break_atr": break_atr,
+                                   "band_atr": band, "buffer_atr": buf, "target": target}))
+    return out
+
+
+def _ema_vp(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending: int,
+            cost: dict, context: Optional[dict]) -> List[dict]:
+    """XAUT hybrid: existing macro-EMA trend candidate + VP structure filter/override.
+
+    VP is the reference structure; the EMA candidate provides direction/timing.
+    Configurable: poc_side (above/below), poc_tol_atr, cvd_states/volume_min,
+    tp_mode (poc/val/vah/rr), sl_mode (vp/atr), etc.
+    """
+    from pathlib import Path
+    from src.pipeline.strategy_decision import builder as _sb
+    from src.pipeline.strategy_decision.config import load_decision_config
+    root = Path(__file__).resolve().parents[3]
+    bp = params.get("base_flat") or "research/step4/base/strategy_decision.ema_macro_trend_xaut_v1.yaml"
+    base_cfg = load_decision_config(path=str((root / bp).resolve()))
+    out: List[dict] = []
+    poc_side = str(params.get("poc_side", "any"))
+    tol = float(params.get("poc_tol_atr", 0.0)); band = float(params.get("band_atr", 0.25)); buf = float(params.get("buffer_atr", 1.5))
+    for o, vp in zip(obs, snaps):
+        r = _sb.decide(o, base_cfg, cost, pending, read_mode="none")
+        dec0 = r.get("decision") or {}
+        if str(dec0.get("action") or "") != "enter":
+            continue
+        if not vp:
+            continue
+        m = o["timeframes"]["micro"]; price = _f((m.get("price") or {}).get("close")); atr = _atr(o, "macro")
+        if not (price and atr > 0):
+            continue
+        poc, vah, val = _f(vp.get("poc")), _f(vp.get("vah")), _f(vp.get("val"))
+        if not (poc and vah and val):
+            continue
+        side = str(dec0.get("side") or "")
+        if side == "short":
+            if poc_side == "above" and not (price >= poc - tol * atr): continue
+            if poc_side == "below" and not (price <= poc + tol * atr): continue
+        else:
+            if poc_side == "above" and not (price <= poc + tol * atr): continue
+            if poc_side == "below" and not (price >= poc - tol * atr): continue
+        if not _aux_filters(o, side, params):
+            continue
+        dec = dict(dec0); oi = dict(dec.get("order_intent") or {})
+        entry = _f(oi.get("entry"), price); sl = _f(oi.get("stop_loss")); tp = _f(oi.get("take_profit"))
+        if params.get("sl_mode") == "vp":
+            sl = (vah + band * atr + buf * atr) if side == "short" else (val - band * atr - buf * atr)
+            oi["stop_loss"] = float(sl)
+        tmode = str(params.get("tp_mode") or "")
+        if tmode:
+            tp2 = _target_for_long({"target": tmode, "rr": params.get("rr", 2.0), "tp_early_atr": params.get("tp_early_atr", 0.0)},
+                                   entry, sl, vp, atr, target_side=side)
+            if tp2 is None or not _rr_ok(entry, sl, tp2, float(params.get("min_rr", 1.0))):
+                continue
+            oi["take_profit"] = float(tp2)
+            tp = tp2
+        if not _rr_ok(entry, sl, tp, float(params.get("min_rr", 1.0))):
+            continue
+        dec["order_intent"] = oi
+        out.append({"ts": int(o["ts"]), "branch": r.get("branch") or "xaut_ema_vp",
+                    "decision": dec, "risk": r.get("risk"),
+                    "release": "xaut_ema_vp", "strategy": "xaut_ema_vp"})
+    return out
+
+
 def _joint(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending: int, prof: dict) -> List[dict]:
     """Joint conditional selector:
     - 1h RANGE: 15m rejection at POC/HVN/LVN/swing band -> fade toward POC.
@@ -545,4 +716,10 @@ def main_vp(observations: List[dict], dec_cfg: dict, cost: dict, pending: int,
         return _context(observations, snaps, params, pending)
     if mode == "joint":
         return _joint(observations, snaps, params, pending, context["profile"])
+    if mode == "vah_reject":
+        return _vah_reject(observations, snaps, params, pending)
+    if mode == "regime_break":
+        return _regime_break(observations, snaps, params, pending)
+    if mode == "ema_vp":
+        return _ema_vp(observations, snaps, params, pending, cost, context)
     raise ValueError(f"unknown main_vp mode: {mode}")

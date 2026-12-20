@@ -1,0 +1,25 @@
+# XAUT-specific VP research: macro VP VAL breakdown short in 1h UP regime (event-study lead).
+strategy: main_vp
+pending_timeout_min: 120
+params:
+  mode: regime_break
+  direction: long
+  regime: down
+  level: vah
+  va_ratio: 0.84
+  resolution_bins: 300
+  atr_period: 14
+  max_node_count: 3
+  hvn_threshold: 0.15
+  lvn_threshold: 0.05
+  min_node_gap_atr: 1.2
+  break_atr: 0.25
+  band_atr: 1.0
+  buffer_atr: 1.5
+  target: rr
+  tp_early_atr: 0.0
+  rr: 2.0
+  min_rr: 1.0
+  require_dir_body: false
+  atr_source: macro
+  risk_pct: 0.5

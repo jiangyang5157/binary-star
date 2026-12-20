@@ -1,0 +1,22 @@
+# XAUT hybrid: existing macro-EMA trend candidate (3ATR/3R) + VP POC filter/override.
+strategy: main_vp
+pending_timeout_min: 120
+params:
+  mode: ema_vp
+  base_flat: research/step4/configs/xaut_ema_s2.0_t3.0.yaml
+  va_ratio: 0.84
+  resolution_bins: 300
+  atr_period: 14
+  max_node_count: 3
+  hvn_threshold: 0.15
+  lvn_threshold: 0.05
+  min_node_gap_atr: 1.2
+  # baseline EMA candidate is 2ATR/2R; override via base_flat copy? use existing base 2ATR/2R; params below are VP only
+  poc_side: above
+  poc_tol_atr: 0.0
+  tp_mode: rr
+  rr: 3.0
+  sl_mode: atr
+  atr_stop: 2.0
+  min_rr: 1.0
+  risk_pct: 0.5
