@@ -124,3 +124,5 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - Research VP candidates currently recompute macro VP at VA84; snapshot uses current Observation VA68; if VA84 is adopted for strategy, regenerate snapshot with same research VP/observation config.
 
 - 2026-12-20: added workflow-consistent **separate** layout (`--layout separate`): `reports/snapshots/obs_macro_1h_BTCUSDT_20261219.png` (1h×336=14d) + `obs_micro_15m_BTCUSDT_20261219.png` (15m×240=60h); generated from the actual Observation `/window`; combined sample remains optional overview. Current Step4 workflow itself has no active PNG/read stage; these are visualization only.
+
+- 2026-12-20: `config/observation.yaml volume_profile.value_area_ratio` set **0.68 → 0.84** (old-main-compatible VA). Snapshot generator recomputes macro VP from raw at this ratio (default 84); updated images show VA84: VAH 48,321.4 / VAL 42,858.6 / POC 47,565.6. **Existing observation artifacts were built at 68% and are not rebuilt yet**; BTC roleflip recomputes raw VA84, XAUT hybrid uses POC (unchanged), B0 no VP; old VP fields in artifacts remain 68 until rebuild. No live change.

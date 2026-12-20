@@ -24,11 +24,14 @@ import pandas as pd
 from matplotlib.patches import Rectangle
 
 import sys
+import copy
+import yaml
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from src.pipeline.data import load_system_config
 from src.store.history import load_klines
+from src.pipeline.observation.vp import vp_snapshot
 
 GREEN = "#1a9c5e"; RED = "#d24b4b"; INK = "#17212b"; MUTED = "#697586"
 POC = "#1f6fb2"; VAH = "#2b8a5a"; VAL = "#2b8a5a"; HVN = "#d98b2b"; LVN = "#8b63c7"
@@ -71,6 +74,25 @@ def _label_right(ax, value, text, color=INK, fontsize=7.5, bold=False):
             clip_on=False)
 
 
+def _macro_tune(obs, macro, va_ratio=None):
+    """Recompute macro VP from raw macro bars with the chart's VA ratio (default: observation.yaml)."""
+    try:
+        base = yaml.safe_load((ROOT / "config" / "observation.yaml").read_text()).get("volume_profile") or {}
+    except Exception:
+        base = {}
+    vcfg = dict(base)
+    if va_ratio is not None:
+        vcfg["value_area_ratio"] = float(va_ratio)
+    vcfg.setdefault("value_area_ratio", 0.84)
+    snap = vp_snapshot(macro, {"volume_profile": vcfg}, price=float(obs["timeframes"]["macro"]["price"]["close"]))
+    o = copy.deepcopy(obs)
+    vp = dict((o["timeframes"].get("macro") or {}).get("vp") or {})
+    vp.update({k: snap.get(k) for k in ("poc", "vah", "val", "va_width_atr", "price_location", "hvn", "lvn", "zones") if snap.get(k) is not None})
+    o["timeframes"]["macro"]["vp"] = vp
+    o["_va_ratio"] = float(vcfg["value_area_ratio"])
+    return o
+
+
 def _draw_macro(ax, obs, macro):
     ma = obs["timeframes"]["macro"]; vp = ma.get("vp") or {}; lv = obs.get("levels") or {}
     _candles(ax, macro)
@@ -110,7 +132,8 @@ def _draw_macro(ax, obs, macro):
     ax.axhline(price, color=INK, lw=0.75, ls=":", alpha=0.7)
     _label_right(ax, price, f"now {price:,.1f}", INK, 8, True)
     ax.set_ylabel("Price (USDT)", color=MUTED)
-    ax.set_title("1h MACRO  ·  VP terrain 336×1h (14d)  ·  current observation VP (VA 68%)  ·  "
+    ax.set_title("1h MACRO  ·  VP terrain 336×1h (14d)  ·  snapshot VP "
+                 f"(VA {obs.get('_va_ratio', 84)*100:.0f}%)  ·  "
                  f"VA width {vp.get('va_width_atr','—')} ATR", loc="left", fontsize=10.5, color=INK, pad=9)
     ax.grid(axis="y", color="#e5e9ef", lw=0.6, zorder=0)
     ax.set_xlim(-1, len(macro))
@@ -189,7 +212,7 @@ def _footer(obs):
         return f"{name}: {f(z.get('center'))} [{f(z.get('low'))}–{f(z.get('high'))}] {z.get('role','')}"
     lines = [
         f"{obs.get('symbol','?')}   {_fmt_ts(int(obs.get('ts',0)))}   profile=15m_1h_m15   window: macro 1h×336 / micro 15m×240   (latest closed bars; observation source)",
-        f"MACRO 1h: alignment={mtr.get('alignment','—')}  ADX={f(adx.get('value'))} {adx.get('state','')}/{adx.get('direction','')}  price_location={vp.get('price_location','—')}  VP: POC {f(vp.get('poc'))} | VAH {f(vp.get('vah'))} | VAL {f(vp.get('val'))}   (current obs VA 68%; HVN/LVN lines)",
+        f"MACRO 1h: alignment={mtr.get('alignment','—')}  ADX={f(adx.get('value'))} {adx.get('state','')}/{adx.get('direction','')}  price_location={vp.get('price_location','—')}  VP: POC {f(vp.get('poc'))} | VAH {f(vp.get('vah'))} | VAL {f(vp.get('val'))}   (snapshot VP VA {obs.get('_va_ratio',84)*100:.0f}%)",
         f"PRIOR DAY: {pd_.get('date','—')}  POC {f(pd_.get('poc'))} | VAH {f(pd_.get('vah'))} | VAL {f(pd_.get('val'))} | high {f(pd_.get('high'))} low {f(pd_.get('low'))}",
         f"MICRO 15m: RSI14 {f((rsi or {}).get('value'))}  CVD={cvd.get('state','—')}  vol_ratio={f(vol.get('ratio_vs_ma'),2)}  EMA21 {f((ema.get('21') or {}).get('value'))} / EMA55 {f((ema.get('55') or {}).get('value'))} / EMA200 {f((ema.get('200') or {}).get('value'))}",
         f"BANDS: {band(ns,'nearest support')}   |   {band(nr,'nearest resistance')}",
@@ -197,7 +220,7 @@ def _footer(obs):
     return "\n".join(lines)
 
 
-def render(symbol="BTC", ts=None, out=None, obs_dir="data_15m"):
+def render(symbol="BTC", ts=None, out=None, obs_dir="data_15m", va_ratio=None):
     cfg = load_system_config()
     sym = symbol.upper()
     if not sym.endswith("USDT"):
@@ -221,6 +244,7 @@ def render(symbol="BTC", ts=None, out=None, obs_dir="data_15m"):
     micro_all = load_klines(sym, "15m", cfg); macro_all = load_klines(sym, "1h", cfg)
     micro = [b for b in micro_all if int(b["open_time"]) < ots][-240:]
     macro = [b for b in macro_all if int(b["open_time"]) < ots][-336:]
+    obs = _macro_tune(obs, macro, va_ratio)
     fig = plt.figure(figsize=(18, 11.6), facecolor="white")
     gs = fig.add_gridspec(4, 1, height_ratios=[4.1, 4.1, 0.85, 1.55], hspace=0.34,
                           left=0.055, right=0.865, top=0.90, bottom=0.035)
@@ -239,7 +263,7 @@ def render(symbol="BTC", ts=None, out=None, obs_dir="data_15m"):
     return out
 
 
-def render_separate(symbol="BTC", ts=None, out_dir=None, obs_dir="data_15m"):
+def render_separate(symbol="BTC", ts=None, out_dir=None, obs_dir="data_15m", va_ratio=None):
     """Render one PNG per workflow timeframe using the actual Observation window.
 
     This follows the old main / current Observation-window convention:
@@ -262,6 +286,7 @@ def render_separate(symbol="BTC", ts=None, out_dir=None, obs_dir="data_15m"):
     mb = int(win.get("macro_bars") or 336); nb = int(win.get("micro_bars") or 240)
     micro = [b for b in micro_all if int(b["open_time"]) < ots][-nb:]
     macro = [b for b in macro_all if int(b["open_time"]) < ots][-mb:]
+    obs = _macro_tune(obs, macro, va_ratio)
     out_dir = Path(out_dir or "research/step4/reports/snapshots"); out_dir.mkdir(parents=True, exist_ok=True)
     date = _fmt_ts(ots).split(" ")[0].replace("-", "")
     # Macro-only image
@@ -306,11 +331,12 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--out-dir", default=None)
     ap.add_argument("--obs-dir", default="data_15m")
+    ap.add_argument("--va-ratio", type=float, default=None, help="override observation.yaml value_area_ratio (default: current config 0.84)")
     a = ap.parse_args()
     if a.layout == "separate":
-        print(*render_separate(a.symbol, a.ts, a.out_dir, a.obs_dir), sep="\n")
+        print(*render_separate(a.symbol, a.ts, a.out_dir, a.obs_dir, a.va_ratio), sep="\n")
     else:
-        print(render(a.symbol, a.ts, a.out, a.obs_dir))
+        print(render(a.symbol, a.ts, a.out, a.obs_dir, a.va_ratio))
 
 
 if __name__ == "__main__":

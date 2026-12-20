@@ -99,3 +99,5 @@
 - [x] XAUT candidate: **VP-conditioned EMA POC Short** — EMA baseline 2ATR/3R + 1h macro VP POC-above + CVD non-bull; final tol .25 full n23 +16.23R (PF2.29, DD−4.63), dev +10.06 / val +6.18; strict n21 +15.73; n23/val3 small; hybrid; not live-bound. Paper/forward needed.
 
 - XAUT current best: **VP-Conditioned EMA POC Union Short** — baseline 2ATR/3R + (price≥POC−0.25ATR OR CVD bull) + volume<1.0; full n35 +20.17R (PF1.90, DD−7.63), dev+9.48/val+10.68; n small, hybrid, selection risk; not live.
+
+- observation VA changed to 0.84; snapshot recomputes macro VP VA84; existing data_15m observations (68%) not rebuilt — rebuild if canonical VP fields need 84. No live change.
