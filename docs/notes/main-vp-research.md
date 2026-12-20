@@ -202,7 +202,7 @@ Built separate `data_15m_720d/` (69,316 obs; 2024-12-27→2026-12-19) and evalua
 ## VA84 canonical rebuild (2026-12-20)
 
 - VA **0.84** is canonical (observation.yaml, legacy distill configs, vp fallback all 0.84).
-- Rebuilt local observations from raw: canonical BTC 34,645 / XAUT 24,414; 720d BTC 69,398; old VA68 observations archived under `data_15m_va68_obs/` and `data_15m_720d_va68_obs/`.
+- Rebuilt local observations from raw: canonical BTC 34,645 / XAUT 24,414; 720d BTC 69,398; old VA68 observations were archived under `data_15m_va68_obs/` and `data_15m_720d_va68_obs/`; **deleted 2026-12-21 per user request, no backup** (see `docs/notes/data-cleanup-2026-12-21.md`).
 - Re-ran frozen configs: B0 360d n11 +14.668, 720d n25 +18.711; VP4R 360d n39 +27.542, 720d n75 +24.439; XAUT n35 +20.167 — identical. 228 tests; config_validate 0/0; no live change.
 - micro.vp kept at VA84; levels still uses micro VP zones; no deletion yet; old decision/outcome artifacts not rebuilt.
 - Report `research/step4/reports/step4-va84-canonical-rebuild.md`.

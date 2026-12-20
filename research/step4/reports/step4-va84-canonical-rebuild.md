@@ -12,8 +12,8 @@ Decision: **VA 0.84 is canonical**. No revert to 0.68.
 ## Data rebuild (local only — no raw re-fetch)
 
 - Old VA68 canonical observations archived:
-  - `data_15m_va68_obs/` (old 0.68 BTC/XAUT observations; plus partial rebuild)
-  - `data_15m_720d_va68_obs/` (old 0.68 720d observations)
+  - `data_15m_va68_obs/` (old 0.68 BTC/XAUT observations; plus partial rebuild) — **deleted 2026-12-21, no backup**
+  - `data_15m_720d_va68_obs/` (old 0.68 720d observations) — **deleted 2026-12-21, no backup**
 - Rebuilt with VA84:
   - canonical `data_15m/BTCUSDT/observation`: **34,645** (360d + late bars)
   - canonical `data_15m/XAUTUSDT/observation`: **24,414** (254d + late bars)

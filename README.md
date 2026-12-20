@@ -153,3 +153,5 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 - **2026-12-21**: XAUT live binding set to two Step6 assets (Trend Pullback Short priority 10 + VAL Reclaim Long priority 20; one-position/priority); production parity 2957/2957 + 559/559; no live start/orders; paper replay pending. VAH Rejection Short not bound.
 
 - **Live rollout plan (2026-12-21)**: `docs/notes/live-rollout-plan-2026-12-21.md` — 2 symbols / 3 strategies; preflight OK; no live start/orders; paper replay pending.
+
+- **Data cleanup (2026-12-21)**: old VA68 + partial/old-profile roots (`data_15m_va68_obs`, `data_15m_720d_va68_obs`, 11.8G) deleted per user request, no backup; see `docs/notes/data-cleanup-2026-12-21.md`.
