@@ -96,3 +96,15 @@ No guarantee: can be weeks without a BTC trade; XAUT can have clusters.
 - Research/dev for other symbols is **not blocked**: run it in separate processes and, preferably, a separate research root (`data_15m_720d` / new root). Do **not** rebuild observations or mutate `data_15m` while live is running.
 - Live loops share `data_15m` raw/artifacts; avoid concurrent research writes there.
 - Adding a new symbol requires raw data, manifest/observations, strategy release, binding, and a Start from the same dashboard server; code changes/restart will stop in-memory live sessions (disarm/stop semantics), so do not restart the server while a live position/pending order is open.
+
+
+## 2026-12-21 BLOCKED — XAUT live hold
+
+Anonymous risk report confirmed; do **not** Arm/Start XAUT live:
+
+- XAUT `PERCENT_PRICE_BY_SIDE`: BUY band `[0.8,1.1]`, SELL `[0.9,1.2]`; actual XAUT TP outside 20% band: Trend 16/49 (32.7%), VAL 22/45 (48.9%); OCO failure → emergency market close.
+- OCO preflight not yet implemented; correct mapping is BUY→bidMultiplier, SELL→askMultiplier.
+- XAUT 20R + no live timeout mismatch; B re-test: Trend no-timeout 4R/6R remains positive but weaker (n25/27, ~+12.5R); VAL no-timeout is negative (PF 0.52–0.71) → VAL C (no live) unless A is chosen.
+- `sideEffectType` exit check (`MARGIN_BUY` vs `AUTO_REPAY`) pending.
+- full paper replay pending; O(n²) decision source fix pending.
+- See `docs/notes/xaut-exit-retest-2026-12-21.md`.
