@@ -59,3 +59,8 @@
 - [x] B0/VP1/VP2 regression; 228 tests。
 - [ ] Stateful strategy live state model（VP scenario 2 若要 live，需要状态来源/持久化）；当前研究 harness 的 `--sequence-strategy` 仅 research。
 - [ ] `--from/--to` 目前是 decisions 后过滤，state 可能从窗口前带入；严格 OOS 需在窗口内重建或重置 state。
+
+## 2026-12-20 — main-branch VP reference
+
+- [x] `docs/notes/main-branch-vp-reference.md`: old main Sniper LLM VP: macro 1h×336 (14d) VP, 84% VA, micro 15m×192 aux; LLM only direction/template; deterministic geometry/anchors/SL/TP/veto; reference-only, not adopted.
+- [ ] Next VP experiment (if resumed): 0-LLM macro 14d VP boundary + anchor/target geometry + limit entry; test 84% VA vs current 68% and RANGE/flow filters; do not port LLM classifier or old thresholds.

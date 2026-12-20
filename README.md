@@ -104,6 +104,7 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 ## Logging
 
 - 结构化日志：`data_15m/logs/app.jsonl`；`run_id` / `flow_id` / `request_id` / `execution_ref` / `decision_ref` 贯穿 Step1–4 → execution → audit → dashboard。
+- Main 分支旧 VP/结构逻辑参考（只读归档）：[`docs/notes/main-branch-vp-reference.md`](docs/notes/main-branch-vp-reference.md)；
 - 设计/事件目录：`docs/notes/logging-design.md`；查询：`python3 scripts/log_query.py --flow req_... --json` / `--run_id` / `--execution-ref`；dashboard `/logs`（Flow/Run 列）。
 
 ## 目录

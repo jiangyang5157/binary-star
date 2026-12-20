@@ -70,3 +70,7 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - `scripts/research_audit.py` + `src/pipeline/strategy_decision/research.py` + `outcome_audit.simulate_selected`：统一 one-position、显式 timeout（默认 48h）、dev/val/full、MD/JSON/CSV；`--sequence-strategy path.py:function` 支持 stateful research 策略（VP scenario adapters 在 `strategies/vp_scenarios.py`）。
 - `docs/notes/research-harness.md`；回归：B0 48h n11 +13.89R（dev/val 一致）；VP1 n570 -406.4R（旧临时 n569 -405.2R，一笔边缘差异）；VP2 n273 -94.26R 精确一致。
 - 新研究优先走 `research_audit.py`；旧 `step4_strategy_audit.py` 仍保留做分组/完整性/旧研究；最终 candidate 仍需 paper replay + actual audit；stateful 生产/live 状态问题仍未解决。
+
+## 2026-12-20 — main-branch old LLM VP reference
+
+- `docs/notes/main-branch-vp-reference.md`：old main Sniper/Binary Star VP = **macro 1h × 336 (14d)**, micro 15m × 192 (48h) aux; VA **84%**; POC/VAH/VAL + HVN/LVN anchors; LLM only direction/template; geometry/veto/risk/OTOCO deterministic. Useful reference: anchor→target ordering, risk-first geometry, max-entry/min-RR/physics, limit entry, veto/quality structure. Not adopted; current B0/live unchanged.
