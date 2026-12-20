@@ -97,7 +97,7 @@
 - Entry：**limit only**，Long = `nearest_support.center`，Short = `nearest_resistance.center`（不追 market；`allow_market` 留待 v0.2+ ablation）。
 - `atr = timeframes.micro.volatility.atr.value`；`buffer = structural_buffer_atr * atr`（初始 `1.0`）；Long SL = `entry - buffer`；Short SL = `entry + buffer`。
 - TP：Long = `levels.resistance` 中 `center > entry` 的最近 band center；Short = `levels.support` 中 `center < entry` 的最近；无目标 → hold；`target_source` 默认 levels 对侧 band（POC/VAH/VAL 可作 ablation）。
-- 校验：`risk=|entry-sl|`；`risk/atr >= min_sl_atr`（`0.5`）；`|entry-price|/atr <= max_entry_distance_atr`（`1.0`）；`reward_risk >= min_rr`（`1.2`）；**cost gate**：`fee_rt = 2*taker_fee_rate`（`execution.yaml` 0.001/边）；`net_reward = |tp-entry| - fee_rt*entry`；`net_risk = |entry-sl| + sl_slippage_buffer`（`instruments.yaml` 绝对价格：BTC 10/XAUT 1.0）；`reward_risk_net = net_reward/net_risk >= min_rr_net`（`1.2`）；不满足 → hold（`rr_too_low`/`cost_gate`）。
+- 校验：`risk=|entry-sl|`；`risk/atr >= min_sl_atr`（`0.5`）；`|entry-price|/atr <= max_entry_distance_atr`（`1.0`）；`reward_risk >= min_rr`（`1.2`）；**cost gate**：`fee_rt = 2*taker_fee_rate`（`execution.yaml` 0.00075/边（BNB 折扣实际；未折扣 0.001））；`net_reward = |tp-entry| - fee_rt*entry`；`net_risk = |entry-sl| + sl_slippage_buffer`（`instruments.yaml` 绝对价格：BTC 10/XAUT 1.0）；`reward_risk_net = net_reward/net_risk >= min_rr_net`（`1.2`）；不满足 → hold（`rr_too_low`/`cost_gate`）。
 - `risk_pct` 来自 risk 配置（初始 `0.5%`）；`pending_timeout_min` 来自 profile / 配置；`qty` 由 execution/backtest 按 risk_pct 计算（v0 artifact 不写 qty）。
 
 ### 4.2 range branch（原 vp_range；价值区边界回归，limit only）
@@ -150,7 +150,7 @@
 2. **v0 只做一个 `vp_regime`**（trend/range 两互斥 branch，branch 进 artifact；不做两个独立策略/不多策略仲裁）；`read_mode=none` baseline；**limit-only**，market/chase 留待后续。
 3. **策略初始参数**：按 §4 的默认（trend：`min_macro_adx 15`、`max_entry_distance_atr 1.0`、`structural_buffer_atr 1.0`、`min_sl_atr 0.5`、`min_rr 1.2`、`min_rr_net 1.2`；range：`edge_zone_atr 0.5`、`structural_buffer_atr 0.75`、`min_va_atr 2.0`、`max_entry_distance_atr 1.5`；共用 `risk_pct 0.5%`、`min_rr_net 1.2`、`pending_timeout_min` 取 profile）——都是先验起点，之后按 baseline/ablation 调。
 4. **read usage**：`required` 只作 filter/veto（bias 同向 + confidence ≥0.55 + alignment != conflicting；horizon 不硬限制）；不改 entry/sl/tp/size；缺失/低信心→hold/fail-closed；`optional` v0 不做。
-5. **退出/成本**：v0 固定 SL/TP（+limit pending timeout）；fee 用 `execution.yaml` 0.001/边，slippage buffer 用 `symbol_config` / 默认 0.25 ATR；同一 bar 同时触 SL/TP 按 SL 先（保守）；不做 trailing/partial。
+5. **退出/成本**：v0 固定 SL/TP（+limit pending timeout）；fee 用 `execution.yaml` 0.00075/边（BNB 折扣实际；未折扣 0.001），slippage buffer 用 `symbol_config` / 默认 0.25 ATR；同一 bar 同时触 SL/TP 按 SL 先（保守）；不做 trailing/partial。
 6. **数据/区间**：baseline 先旧根 `15m_1h` 全有效网格；之后 1h_4h/新根。新 `strategy_decision` 不改 Step1–3；执行层集成放最后。
 
 > 修订记录：v0.1 曾提议 `vp_trend`/`vp_range` 两个独立策略（便于归因）；v0.2 按 owner 的 Step4 目的（测 Step3 + 全 flow 调试）改为**单一 `vp_regime`**、branch 记录；旧 `vp_trend`/`vp_range` 仅作规则假设参考。

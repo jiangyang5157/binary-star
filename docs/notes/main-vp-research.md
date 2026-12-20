@@ -16,7 +16,7 @@
 - **Role flip/retest**: stateful 15m break outside VAH/VAL → retest band + close back outside → entry (market next open or limit at broken boundary); SL beyond band far edge; TP fixed RR by default.
 - **Anchor**: old-main geometry reference: nearest same-side POC/HVN/LVN limit anchor; TP nearest VAH/VAL/next anchor; SL `entry ∓ buffer_atr × macro ATR`; `bias: trend` (ADX direction) or fade (below/above POC).
 - **Filters**: optional macro ADX range filter (`adx_max`), all config.
-- **Costs**: real 0.1% taker each side + BTC 10 USD stop slippage; one-position/busy; 48h audit timeout; dev/val/full via `research_audit`.
+- **Costs**: originally 0.1% taker each side; **updated 2026-12-20 to actual BNB-discounted 0.075%/side** (`config/execution.yaml taker_fee_rate: 0.00075`); BTC 10 USD stop slippage; one-position/busy; 48h audit timeout; dev/val/full via `research_audit`.
 
 ## Results (BTCUSDT 15m, 360d; full unless noted)
 
@@ -111,3 +111,20 @@ Implemented as `mode: context` in `main_vp.py` (configs `main_vp_context_va84_*.
 **Finding:** the conditional selector **does improve over unconditional fade** (edge fade VA84 gross −20.1R → context POC gross −1.95R / next HVN gross ≈0R), so the direction/regime layer matters. But **gross is still not above zero enough to pay fees**; POC is the best target but net −12.3R, dev −8.8 / val −3.5. With buffer 2.0 ATR feeR is only ~0.13/trade, so we need ~+0.13R/trade gross edge; context POC gross is ~−0.025R/trade. Still no quality candidate.
 
 This test covers the **rejection/fade branch** of the conditional selector. The **acceptance/breakout branch** (close outside band + hold/retest → role flip) is the earlier `flip_retest` test: gross +15.4R but fee 36.9R/net −21.4R (wide stop net −6.9R). A combined selector would need both branches and a filter that keeps only high-quality ones; not implemented yet.
+
+
+## Fee correction 0.075%/side (2026-12-20)
+
+Actual Binance Spot Margin taker is **0.075%/side** with BNB fee payment (0.1% × 0.75). `config/execution.yaml` updated to `taker_fee_rate: 0.00075`; no dual-notional complexity (still `fee = 2 × rate × entry`; small approximation accepted). `feeR` is 25% lower than the 0.1% tables above; conclusions unchanged.
+
+Key variants rerun at 0.075%:
+
+| variant | n | gross R | fee R | net R | dev / val |
+|---|---:|---:|---:|---:|---|
+| context rejection, TP=POC | 78 | −1.95 | 7.79 | **−9.73** | −6.62 / −3.11 |
+| context rejection, TP=next HVN | 151 | −0.03 | 15.38 | **−15.41** | −11.58 / −3.83 |
+| context rejection, TP=opp, buffer=1.5 ATR | 202 | −25.05 | 23.47 | **−48.51** | −26.17 / −21.77 |
+| flip/retest wide stop | 105 | +6.06 | 9.69 | **−3.63** | −9.60 / +5.97 |
+| edge fade POC wide stop | 103 | +8.03 | 13.70 | **−5.67** | −2.24 / −3.43 |
+
+All still negative; no candidate. B0 at the same 0.075% fee: full n11 **+14.668R** (was +13.890 at 0.1%); dev +7.249 / val +7.419. B0 remains the only quality candidate; VP unchanged. Reports: `reports/main-vp-*_fee075.json`, `reports/b0-fee075.json`.

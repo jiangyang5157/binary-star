@@ -3,7 +3,7 @@
 - Date: 2026-12-20 (NZ)
 - Data: `data_15m/BTCUSDT/observation` (15m grid, `15m_1h_m15`, micro 15m × 1 → **15m decision**, macro 1h)
 - Window: 2025-12-24 → 2026-12-19 (360d, 34,564 observations)
-- Semantics: one-position / one-owner; market entry at **next 15m open**; fixed SL/TP; no trailing; fee 0.1% taker × 2 + `sl_slippage_buffer` (BTC 10 USD); timeout 48h = profile `audit.timeout_macro_bars=48`; no overlap.
+- Semantics: one-position / one-owner; market entry at **next 15m open**; fixed SL/TP; no trailing; fee **0.075% taker × 2** (Binance Spot Margin taker 0.1% × BNB 25% discount; actual, user-confirmed) + `sl_slippage_buffer` (BTC 10 USD); timeout 48h = profile `audit.timeout_macro_bars=48`; no overlap.
 - Status: **research candidate only — NOT live-bound**; current BTC binding remains `ema_adx_band_btc_v1`; no live server started.
 
 ## 1. Hypothesis
@@ -39,11 +39,11 @@ One-position; busy signals skipped. Source: observation features + 15m raw simul
 
 | period | n | net R | avg R | win | PF | maxDD R | TP / SL / timeout | busy skipped |
 |---|---:|---:|---:|---:|---:|---:|---|---:|
-| dev (`< 2026-10-16`) | 6 | **+6.750** | +1.125 | 66.7% | 3.66 | -1.33 | 2 / 2 / 2 | 5 |
-| val (`>= 2026-10-16`) | 5 | **+7.139** | +1.428 | 80.0% | 6.25 | -1.36 | 2 / 1 / 2 | 2 |
-| **full 360d** | **11** | **+13.890** | **+1.263** | **72.7%** | **4.56** | **-2.57** | 4 / 3 / 4 | 7 |
+| dev (`< 2026-10-16`) | 6 | **+7.249** | +1.208 | 66.7% | 4.02 | -1.25 | 2 / 2 / 2 | 5 |
+| val (`>= 2026-10-16`) | 5 | **+7.419** | +1.484 | 80.0% | 6.84 | -1.27 | 2 / 1 / 2 | 2 |
+| **full 360d** | **11** | **+14.668** | **+1.333** | **72.7%** | **4.99** | **-2.43** | 4 / 3 / 4 | 7 |
 
-- gross R = +17.002; fee R = 3.112; worst trade = −1.36R; avg hold ~120.5 bars (~30h).
+- gross R = +17.002; fee R = 2.334 (at 0.075%/side); worst trade = −1.269R; avg hold ~120.5 bars (~30h).
 - enter signals = 18 (long 8, short 10); accepted closed = 11; signal fill = 61.1%; all 11 accepted filled (market); no open_end.
 - Long/short (no-timeout research audit, same trades): long n=4 net +4.740R; short n=7 net +10.594R — both sides positive, but short side dominates and long sample is only 4.
 
@@ -53,20 +53,20 @@ Run: `scripts/step4_strategy_audit.py --root data_15m ... --split full|dev|val`.
 
 | period | n | net R | avg R | win | PF | maxDD R | TP / SL |
 |---|---:|---:|---:|---:|---:|---:|---|
-| dev | 6 | +6.633 | +1.106 | 50.0% | 2.81 | -1.33 | 3 / 3 |
-| val | 5 | +8.700 | +1.740 | 60.0% | 4.43 | -2.54 | 3 / 2 |
-| full | 11 | +15.334 | +1.394 | 54.5% | 3.48 | -3.75 | 6 / 5 |
+| dev | 6 | +7.132 | +1.189 | 50.0% | 3.04 | -1.25 | 3 / 3 |
+| val | 5 | +8.980 | +1.796 | 60.0% | 4.74 | -2.40 | 3 / 2 |
+| full | 11 | +16.112 | +1.465 | 54.5% | 3.73 | -3.56 | 6 / 5 |
 
 All integrity checks passed: funnel, no overlap, market fill next-bar-open, SL/TP direction, R/fee/gross recompute, no lookahead. `step4_strategy_audit` reports `enter=18, busy=7, filled=11` for full.
 
-Timeout sensitivity: 96h gives full +19.348R / val +10.479R; 48h gives +13.890R / val +7.139R. The candidate is **timeout-sensitive**; 48h is the current live audit horizon and the headline number uses it.
+Timeout sensitivity (fee 0.075%/side): 96h gives full +20.126R / val +10.759R; 48h gives +14.668R / val +7.419R. The candidate is **timeout-sensitive**; 48h is the current live audit horizon and the headline number uses it.
 
 ## 4. Baseline — old BTC strategy on 15m
 
 Old `ema_adx_band_btc_v1` (designed on the old 30m grid) run on the new 15m observations with the same audit harness:
 
 - n=23; net **+0.803R**; avg +0.035R; win 43.5%; PF 1.05; maxDD -8.32R; fee 5.81R; TP/SL 10/13; enter 35 / busy 12.
-- Its historical +19.6R 720d result belongs to the old 30m root (now deleted); it does **not** carry to 15m. New candidate is a clear improvement on 360d 15m: +13.89R (48h) vs +0.80R, avg 1.26R vs 0.035R, DD -2.57R vs -8.32R.
+- Its historical +19.6R 720d result belongs to the old 30m root (now deleted); it does **not** carry to 15m. New candidate is a clear improvement on 360d 15m: +14.67R (48h, 0.075% fee) vs +0.80R (old baseline at 0.1% fee), avg 1.33R vs 0.035R, DD -2.43R vs -8.32R.
 
 ## 5. Robustness / caveats
 
@@ -75,7 +75,7 @@ Old `ema_adx_band_btc_v1` (designed on the old 30m grid) run on the new 15m obse
 - **Candidate search risk**: many rule families were scanned; this is the best surviving hypothesis, not a pre-registered single test. The raw 720d proxy for the same rule is positive (n=34, net ~+20.6R, avg ~0.61R, DD ~-3.8R) but uses independently computed raw features, not the 720d observation audit; it is directional only. 720d 15m observations were not built.
 - **Parameter sensitivity**: RSI 40/60 + 3ATR/4R is a narrow region; RSI 45 produces many low-quality trades and loses. Do not tune on val/OOS.
 - **Timeout**: 48h; 4 of 11 full trades expire at timeout; allowing 96h increases net to +19.35R. Do not change timeout silently.
-- **Costs**: 0.1% taker each side + 10 USD stop slippage; funding/margin interest not modeled; actual Binance OCO/slippage not yet canaried.
+- **Costs**: **0.075% effective taker each side** (0.1% × BNB 25% discount; if not paying in BNB, use 0.1%) + 10 USD stop slippage; funding/margin interest not modeled; actual Binance OCO/slippage not yet canaried. Research fee formula is the simple round-trip approximation `2 × fee × entry` (not dual-notional; difference small).
 - **Direction**: both sides; long only 4 trades, so long-side evidence is thin; short side positive in this sample.
 - **Execution**: current `macro_pullback` is a new strategy id; release added but **not bound**; live binding unchanged (user wants current strategy kept until BTC and XAUT new candidates are ready).
 

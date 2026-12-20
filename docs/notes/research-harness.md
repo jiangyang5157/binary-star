@@ -77,14 +77,14 @@ Per decision (`outcome_audit.simulate_selected`):
 
 - market: next 15m open
 - limit: for `pending_timeout_min` bars, long fills if `low <= limit_price`, short if `high >= limit_price`; fill price = limit; unfilled → `pending_timeout` (no trade; busy until pending deadline)
-- fee: 2 × `taker_fee_rate` × entry; stop slippage buffer from instrument config
+- fee: 2 × `taker_fee_rate` × entry; current `config/execution.yaml` = **0.00075/side** (0.1% × BNB 25% discount; actual effective; research formula is simple round-trip at entry, not dual-notional); stop slippage buffer from instrument config
 - fixed SL/TP; SL-first; gap stop; optional timeout exit at first open after `timeout_hours` deadline
 - one-position: an ENTER at `ts <= busy_until_ts` is counted `busy`; new entries only after exit/pending expiration
 - `enter == resolved + busy + pending_timeout/no_bar + open_end + bad_order`
 
 ## Regression evidence (2026-12-20)
 
-- **B0 `macro_pullback_btc_v1`** (48h, one-position): harness full n11 +13.890R avg +1.263 DD -2.57; dev n6 +6.750; val n5 +7.139 — matches the saved B0 report.
+- **B0 `macro_pullback_btc_v1`** (48h, one-position, fee 0.00075/side BNB-discounted): harness full n11 +14.668R avg +1.333 DD -2.43; dev n6 +7.249; val n5 +7.419 — matches the saved B0 report (old 0.1% numbers: +13.890R).
 - **VP scenario 1** (`one_bar buf0.5 TP opposite`): harness full n570 -406.416R vs earlier temp n569 -405.181R (one extra late/edge trade; same direction/magnitude; no quality).
 - **VP scenario 2** (`vol≥1.2, 2R, buf1.0`): harness full n273 -94.264R / dev n226 -83.460 / val n47 -10.804 — exact match.
 - Tests: `tests/unit/test_research_audit.py` covers timeout conversion, one-position/busy, limit/timeout, integrity, split masks.

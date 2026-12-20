@@ -48,12 +48,12 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 ## 2026-12-20 — BTC 15m macro pullback candidate
 
 - `research/step4/reports/step4-btc-macro-pullback-v1.md` — new 15m BTC candidate (`macro_pullback_btc_v1`), researched on full 360d observations; **not live-bound**; old `ema_adx_band_btc_v1` remains current binding.
-- 48h live-audit semantics: full n=11, net +13.89R, avg +1.26R, PF 4.56, maxDD -2.57R; dev +6.75R / val +7.14R; old strategy on 15m baseline +0.80R. Small sample / research only.
+- 48h live-audit semantics (fee 0.075%/side BNB): full n=11, net +14.67R, avg +1.33R, PF 4.99, maxDD -2.43R; dev +7.25R / val +7.42R; old 0.1%: +13.89R; old strategy on 15m baseline +0.80R. Small sample / research only.
 
 ## 2026-12-20 — checklist ablation (negative / no replacement)
 
 - `research/step4/reports/step4-btc-pullback-checklist-ablation.md`: tested EMA8/21/55 + intraday VWAP + EMA8–21 pullback/rejection/volume checklist vs `macro_pullback_btc_v1` (B0).
-- Verdict: **B0 remains the quality winner** (full 360d: n=11, net +13.89R, avg +1.26R, PF 4.56, DD -2.57R). Checklist simplified variant C3 (rejection+volume<0.6, 3ATR/3R) has more fills (n=140, net +39.60R) but fails quality: avg +0.28R, PF 1.43, DD -19.75R, fee/gross 45.5%; research-only, not live-bound.
+- Verdict: **B0 remains the quality winner** (full 360d: n=11, net +14.67R at 0.075% BNB fee, avg +1.33R, PF 4.99, DD -2.43R; at old 0.1%: +13.89R). Checklist simplified variant C3 (rejection+volume<0.6, 3ATR/3R) has more fills (n=140, net +39.60R) but fails quality: avg +0.28R, PF 1.43, DD -19.75R, fee/gross 45.5%; research-only, not live-bound.
 - VWAP/macro slope/micro fanning did not add value; micro EMA8–21 zone alone is noisy; rejection+volume helped but narrow and low quality. Structural SL/2R worse; fixed 3ATR/4R best for B0. Partial/trailing not tested (not supported by live OCO).
 
 ## 2026-12-20 — VP value-edge rejection v1 (tailored scenario 1; negative)
@@ -68,7 +68,7 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 ## 2026-12-20 — reusable research harness
 
 - `scripts/research_audit.py` + `src/pipeline/strategy_decision/research.py` + `outcome_audit.simulate_selected`：统一 one-position、显式 timeout（默认 48h）、dev/val/full、MD/JSON/CSV；`--sequence-strategy path.py:function` 支持 stateful research 策略（VP scenario adapters 在 `strategies/vp_scenarios.py`）。
-- `docs/notes/research-harness.md`；回归：B0 48h n11 +13.89R（dev/val 一致）；VP1 n570 -406.4R（旧临时 n569 -405.2R，一笔边缘差异）；VP2 n273 -94.26R 精确一致。
+- `docs/notes/research-harness.md`；回归：B0 48h n11 +14.67R（fee 0.075% BNB；dev/val 一致）；VP1 n570 -406.4R（旧临时 n569 -405.2R，一笔边缘差异）；VP2 n273 -94.26R 精确一致。
 - 新研究优先走 `research_audit.py`；旧 `step4_strategy_audit.py` 仍保留做分组/完整性/旧研究；最终 candidate 仍需 paper replay + actual audit；stateful 生产/live 状态问题仍未解决。
 
 ## 2026-12-20 — main-branch old LLM VP reference

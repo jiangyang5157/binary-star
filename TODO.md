@@ -75,3 +75,5 @@
 - 追加：tight stop ~1 ATR → feeR 0.28–0.48；widen stop 2.25–2.5 ATR 明显改善但仍净负；不是复杂度问题，是 gross edge < cost；若继续，先解决 entry edge/selection，不要先加 partial/trailing。
 
 - [x] Conditional selector test (`mode:context`): 1h POC/HVN/LVN/swing band + 15m rejection + RANGE/trend pullback + 2 ATR buffer; gross improves vs fixed fade but POC net −12.3, next HVN −20.5; no quality candidate. Acceptance/breakout branch still separate (flip test).
+
+- 2026-12-20 cost correction: `taker_fee_rate: 0.00075` (BNB 25% discount; actual 0.075%/side); keep simple `2×fee×entry` R normalization. B0 rerun +14.668R; key VP numbers recalibrated; conclusions unchanged. No dual-notional complexity.

@@ -15,7 +15,7 @@ def test_btc_sizing_with_symbol_precision():
     assert r["symbol"] == "BTCUSDT"
     assert r["symbol_configured"] is True
     assert r["precision_qty"] == 4
-    # max_loss 2.5; eff_delta = 1000 + 2*0.001*48000 = 1096 -> raw 0.002281 -> 4dp
+    # max_loss 2.5; eff_delta = 1000 + 2*0.00075*48000 = 1072 -> raw 0.002281 -> 4dp
     assert r["qty"] == pytest.approx(0.0023)
     assert r["max_loss"] == pytest.approx(2.5)
     assert r["rr"] == pytest.approx(2.0)
@@ -25,7 +25,7 @@ def test_pure_math_without_symbol():
     r = _calc(entry=48000, sl=47000, tp=50000, risk_usdt=2.5)
     assert r["symbol"] is None
     assert r["precision_qty"] == 6
-    assert r["qty"] == pytest.approx(2.5 / 1096, abs=1e-6)
+    assert r["qty"] == pytest.approx(2.5 / 1072, abs=1e-6)
     assert r["rr"] == pytest.approx(2.0)
 
 
@@ -107,7 +107,7 @@ def test_pct_and_usdt_paths_agree():
 
 def test_profit_at_tp_is_net_of_round_trip_fees():
     r = _calc(entry=100, sl=90, tp=120, risk_usdt=10)
-    expected = r["qty"] * 20 - r["qty"] * 0.001 * (100 + 120)
+    expected = r["qty"] * 20 - r["qty"] * 0.00075 * (100 + 120)
     assert r["profit"] == pytest.approx(expected)
 
 
@@ -117,5 +117,5 @@ def test_profit_none_without_tp():
 
 def test_profit_short_side():
     r = _calc(direction="SHORT", entry=100, sl=110, tp=80, risk_usdt=10)
-    expected = r["qty"] * 20 - r["qty"] * 0.001 * (100 + 80)
+    expected = r["qty"] * 20 - r["qty"] * 0.00075 * (100 + 80)
     assert r["profit"] == pytest.approx(expected)
