@@ -9,3 +9,4 @@
 - All research only; no live binding/orders.
 
 - `reports/mean-reversion-negative.md` — mean-reversion families tested, all negative after next-open/fee/stops; no quality MR asset yet.
+- `walkforward.py` — expanding-window walk-forward checks for the trend-pullback family; added walk-forward section to the trend report.

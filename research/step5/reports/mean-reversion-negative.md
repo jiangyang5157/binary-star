@@ -34,3 +34,8 @@ Approximately 4,000+ configurations were evaluated in the `explore1/2/3/4/5/6/7/
 - `explore*.py` and `data/explore*_results.csv` (local) — experiment records.
 - `docs/notes/strategy-reset-2026-12.md`
 - Trend asset: `research/step5/reports/btc-trend-pullback-limit.md`
+
+
+## Additional combined-flow tests (explore12)
+
+Added CVD-state/taker-buy/wick-confirmed oversold/overbought combinations across all/range/up/bull regimes (4,656 configs). 16 positive subsets only, all weak/low-PF: best n145 +7.96R PF1.10 avg .055 win 48.3%; high-win subsets still PF<1 (e.g. win 74.4%, PF0.90, net −1.01R). No high-win/small-R replicable asset; not promoted.

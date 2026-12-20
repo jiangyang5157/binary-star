@@ -54,3 +54,21 @@
     --sequence-strategy research/step5/strategies/trend_pullback_limit.py:trend_pullback_limit \
     --timeout-hours 48 --split all --out /tmp/btc_tpl.md --json-out /tmp/btc_tpl.json
   ```
+
+
+## Expanding-window walk-forward
+
+`walkforward.py`: expanding train from 2024-12-27; test quarters 2025Q3–2026Q4; parameter grid (rsi 45/55,48/52,50/50,52/48; stop 2.5/3.5; target 5/6/8; macro_trending false/true). Training picks best net R with n≥8; test is next quarter.
+
+| test fold | selected params | test n | test net R | test PF |
+|---|---|---:|---:|---:|
+| 2025Q3 | rsi50/50 s2.5 t8 no-trending | 5 | −7.176 | 0.00 |
+| 2025Q4 | rsi50/50 s2.5 t8 no-trending | 6 | +0.656 | 1.10 |
+| 2026Q1 | rsi50/50 s2.5 t6 no-trending | 6 | +13.788 | 5.06 |
+| 2026Q2 | rsi50/50 s2.5 t6 no-trending | 12 | +9.128 | 1.88 |
+| 2026Q3 | rsi50/50 s2.5 t6 no-trending | 7 | −3.752 | 0.56 |
+| 2026Q4 | rsi50/50 s2.5 t6 no-trending | 4 | −1.276 | 0.61 |
+
+- **Fixed current candidate** (rsi50/50 s2.5 t6 + macro_trending) across the same test folds: n36 **+15.61R**, avg +0.434, PF **1.47**, maxDD −10.6R; Q3'25 −7.18, Q4'25 +5.64, Q1'26 +13.79, Q2'26 +3.47, Q3'26 −0.51, Q4'26 +0.40.
+- **Walk-forward-selected** aggregate: n40 **+11.37R**, avg +0.284, PF **1.29**, DD −12.1R.
+- Interpretation: the candidate is positive over the walk-forward test period, but Q3'25 is a clear bad quarter and recent 2026Q3/Q4 are slightly negative; edge is not uniform. Candidate remains research asset, not live; all-720d design used; forward/paper needed.
