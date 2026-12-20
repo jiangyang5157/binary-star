@@ -10,7 +10,7 @@
 - [ ] **Margin borrow interest + BNB fee 记账**：Spot Margin Cross 借币利息、BNB 抵扣手续费尚未进入 actual audit / R；actual PnL 可能低于 counterfactual。先补采集/记账与展示，再评估是否进 R。
 - [ ] **Limit order real canary（2026-12-20 新）**：workflow 已支持 `market+limit`（策略按 intent 选 type；release `order_types`/`default_order_type`；Paper/Binance/runner/audit/dashboard 已改；224 tests）。**真实 Binance margin limit + cancel + partial-fill + OCO 尚未 canary**；先 paper，再由用户手动小仓确认。
 - [ ] **Pending cancel race / orphan fill reconcile**：market/limit 的 cancel 后若发现 position 会按实际 fill 记账并 protect；启动 unfilled pending 会 cancel + `restart_pending_cleanup`；但真实 Binance 的 cancel/fill 竞态仍未 canary。
-- [ ] **VP 新策略**：`vp_regime` 仅历史参考，不复用/不绑定；等新 VP 理解后再做新模块+release；limit workflow 已就绪。
+- [ ] **VP 新策略**：`vp_regime` 仅历史参考，不复用/不绑定；limit workflow 已就绪。**2026-12-20 V1 scenario 1（prior-day VAH/VAL rejection，15m，market，structural SL，fixed TP）无 quality candidate**，见 `research/step4/reports/step4-btc-vp-value-rejection-v1.md`；scenario 2（LVN break/retest）未测。
 - [ ] **退出/fill 记账准确性**：以 exchange truth 记录 exit price/fee（API 错误不写 fallback price/fee）；继续补 fake tests + canary 验证真实 `margin_my_trades` / OCO 状态 / 实际滑点。
 - [ ] **Multi-release 真实 priority**：当前每 symbol 仅 1 个 release；用第二 release（可用研究 release）跑真实 `portfolio_decision`/`priority`/suppressed 对照；dashboard 不做 live 拖拽 priority。
 - [x] **15m unified（2026-12-20）**：canonical `data_15m/` + `15m_1h_m15`；live/research 同一 15m grid；旧 30m `data/` 已删；360d BTC/XAUT 数据已建。BTC 新 candidate `macro_pullback_btc_v1`（research，未 live-bound）见 `research/step4/reports/step4-btc-macro-pullback-v1.md`。

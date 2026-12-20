@@ -55,3 +55,8 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - `research/step4/reports/step4-btc-pullback-checklist-ablation.md`: tested EMA8/21/55 + intraday VWAP + EMA8–21 pullback/rejection/volume checklist vs `macro_pullback_btc_v1` (B0).
 - Verdict: **B0 remains the quality winner** (full 360d: n=11, net +13.89R, avg +1.26R, PF 4.56, DD -2.57R). Checklist simplified variant C3 (rejection+volume<0.6, 3ATR/3R) has more fills (n=140, net +39.60R) but fails quality: avg +0.28R, PF 1.43, DD -19.75R, fee/gross 45.5%; research-only, not live-bound.
 - VWAP/macro slope/micro fanning did not add value; micro EMA8–21 zone alone is noisy; rejection+volume helped but narrow and low quality. Structural SL/2R worse; fixed 3ATR/4R best for B0. Partial/trailing not tested (not supported by live OCO).
+
+## 2026-12-20 — VP value-edge rejection v1 (tailored scenario 1; negative)
+
+- `research/step4/reports/step4-btc-vp-value-rejection-v1.md`: 15m adaptation, prior-day VAH/VAL edge rejection, market entry, structural SL, fixed TP, 48h timeout, existing observation fields only.
+- **No quality candidate**: unfiltered families lose heavily; best filtered rows have n=7–88 with avg 0.07–0.85R and/or fail val; B0 remains quality winner. No new release/binding; no partial/trailing/add; scenario 2 (LVN break/retest) not yet tested.
