@@ -124,3 +124,15 @@ Anonymous risk report confirmed; do **not** Arm/Start XAUT live:
 - `config/strategy_decision.yaml`: XAUT `portfolio.live_enabled: false`; VAL Long removed from live binding (C); only old Trend placeholder remains (not cleared; must not start).
 - `start_live` now refuses when `portfolio.live_enabled` is false; `validate_portfolio_rules` validates bool.
 - BTC binding unchanged; live root remains 0; no orders.
+
+
+## 2026-12-21 — Phase 2 minimal gate result
+
+- Added `research/experiments.jsonl` (baseline 31,689 saved Step5/Step6 exploration rows; approximate, includes copied families) and `scripts/experiment_gate.py`.
+- Gate: standard 72h + `--timeout-hours 0`, exchangeInfo TP/SL exceedance==0, bootstrap p05, quarter ratio, n>=30, 10% APR interest sensitivity.
+- XAUT Trend B candidates 3R/4R/6R: **all REJECT**:
+  - 4R: n25<30, bootstrap p05 <0; standard n49; net after interest positive.
+  - 6R: n27<30, bootstrap p05 <0.
+  - 3R: n41 but bootstrap p05 <0, quarter ratio 2/3.
+- Therefore XAUT Trend B does not pass the gate; XAUT remains paused; VAL=C; BTC is the only live candidate.
+- Reports: `research/experiments/2026-12-21/`; tests 235; no live start/orders.

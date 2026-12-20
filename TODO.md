@@ -136,3 +136,5 @@
 - [x] **Live rollout plan** `docs/notes/live-rollout-plan-2026-12-21.md`: 2 symbols / 3 strategies; config/tests/parity pass; **no live start/orders**; full paper replay pending; user to Arm/Start.
 
 - [x] **Phase 1 v0 — deterministic `scripts/diagnose_strategy.py`**: research JSON + features + exchangeInfo; digest flags timeout share, TP/SL price-band exceedance, feature slices, quarters, worst trades; sample outputs `research/diagnostics/2026-12-21/`; no LLM, read-only.
+
+- [x] **Phase 2 minimal gate**: `scripts/experiment_gate.py` + `research/experiments.jsonl` baseline 31,689; XAUT Trend B 3R/4R/6R all REJECT (n<30 / bootstrap p05<0); XAUT paused, VAL C; BTC only live candidate.

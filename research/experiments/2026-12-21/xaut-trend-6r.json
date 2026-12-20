@@ -1,0 +1,95 @@
+{
+ "ts": "2026-12-20T23:45:21.117502+00:00",
+ "kind": "experiment",
+ "label": "xaut-trend-6r",
+ "symbol": "XAUTUSDT",
+ "config": "research/step6/configs/xaut_trend_pullback_short.yaml",
+ "sequence_strategy": "research/step6/strategies/xaut_trend_pullback_short.py:xaut_trend_pullback_short",
+ "sets": [
+  "target_r=6"
+ ],
+ "standard_hours": 72.0,
+ "borrow_apr": 0.1,
+ "metrics_standard": {
+  "n": 53,
+  "net_r": 14.126,
+  "net_r_before_interest": 17.299,
+  "avg_r": 0.267,
+  "interest_drag_r": 3.173,
+  "win_rate": 0.3774,
+  "pf": 1.4860649207168346,
+  "max_dd_r": -12.1993470217635,
+  "timeout_n": 18,
+  "filter_has": true,
+  "tp_fail": 0,
+  "sl_fail": 0,
+  "tp_fail_rate": 0.0,
+  "bootstrap_p05": -0.2276,
+  "bootstrap_net_p05": -12.06,
+  "quarter_ratio": 1.0,
+  "quarters": [
+   {
+    "q": "2026Q2",
+    "net_r": 2.286
+   },
+   {
+    "q": "2026Q3",
+    "net_r": 5.527
+   },
+   {
+    "q": "2026Q4",
+    "net_r": 9.487
+   }
+  ]
+ },
+ "metrics_no_timeout": {
+  "n": 27,
+  "net_r": 8.661,
+  "net_r_before_interest": 12.317,
+  "avg_r": 0.321,
+  "interest_drag_r": 3.657,
+  "win_rate": 0.2593,
+  "pf": 1.5028617223295722,
+  "max_dd_r": -9.535531684565916,
+  "timeout_n": 0,
+  "filter_has": true,
+  "tp_fail": 0,
+  "sl_fail": 0,
+  "tp_fail_rate": 0.0,
+  "bootstrap_p05": -0.5712,
+  "bootstrap_net_p05": -15.423,
+  "quarter_ratio": 1.0,
+  "quarters": [
+   {
+    "q": "2026Q2",
+    "net_r": 5.774
+   },
+   {
+    "q": "2026Q3",
+    "net_r": 6.102
+   },
+   {
+    "q": "2026Q4",
+    "net_r": 0.442
+   }
+  ]
+ },
+ "criteria": {
+  "no_timeout_net_r>0": true,
+  "standard_net_r>0": true,
+  "n>=min_n": false,
+  "bootstrap_p05>min": false,
+  "quarter_positive_ratio>=min": true,
+  "tp_exceedance==0": true,
+  "sl_exceedance==0": true,
+  "interest:net_r>0": true
+ },
+ "verdict": "REJECT",
+ "reject_reasons": [
+  "n>=min_n",
+  "bootstrap_p05>min"
+ ],
+ "exchange_info": "research/diagnostics/2026-12-21/xaut_exchange_info.json",
+ "cumulative_n_trials": 31691,
+ "n_trials_added": 1
+}
