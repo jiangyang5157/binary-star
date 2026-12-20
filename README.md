@@ -151,3 +151,5 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 - **XAUT mean-reversion assets (2026-12-21)**: VAL Reclaim Long (n45 +13.565R, PF1.49) and VAH Rejection Short high-win (n22 +5.164R, win63.6%); research only; no XAUT live change. Reports in `research/step6/reports/`.
 
 - **2026-12-21**: XAUT live binding set to two Step6 assets (Trend Pullback Short priority 10 + VAL Reclaim Long priority 20; one-position/priority); production parity 2957/2957 + 559/559; no live start/orders; paper replay pending. VAH Rejection Short not bound.
+
+- **Live rollout plan (2026-12-21)**: `docs/notes/live-rollout-plan-2026-12-21.md` — 2 symbols / 3 strategies; preflight OK; no live start/orders; paper replay pending.

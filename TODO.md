@@ -132,3 +132,5 @@
 - [x] XAUT now: trend short + MR long + MR short; research only; no XAUT live change.
 
 - [x] **XAUT live binding set** to two strategies: `xaut_trend_pullback_short_r1` (priority 10) + `xaut_val_reclaim_long_r1` (priority 20); production parity 2957/2957 + 559/559; tests 228; no live start/orders; paper replay pending. VAH rejection remains satellite.
+
+- [x] **Live rollout plan** `docs/notes/live-rollout-plan-2026-12-21.md`: 2 symbols / 3 strategies; config/tests/parity pass; **no live start/orders**; full paper replay pending; user to Arm/Start.

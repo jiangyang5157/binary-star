@@ -1,0 +1,75 @@
+# Live rollout plan — 2 symbols / 3 strategies (2026-12-21)
+
+## Scope
+
+| symbol | release | strategy | direction | priority | order | audit horizon | live timeout |
+|---|---|---|---|---:|---|---:|---|
+| BTCUSDT | `btc_trend_pullback_limit_r1` | `trend_pullback_limit` | long+short | 10 | limit @ EMA21 | 72h | **none; SL/TP only** |
+| XAUTUSDT | `xaut_trend_pullback_short_r1` | `xaut_trend_pullback_short` | short-only | 10 | limit @ EMA21 | 72h | **none; SL/TP only** |
+| XAUTUSDT | `xaut_val_reclaim_long_r1` | `xaut_val_reclaim_long` | long-only | 20 | market | 72h | **none; SL/TP only** |
+
+- canonical data root `data_15m`; profile `15m_1h_m15`; 15m cycle; VA84.
+- XAUT: `max_positions=1`, `selection=priority`; Trend Short priority 10 dominates; VAL Long priority 20; not simultaneous.
+- `XAUT VAH Rejection Short` is research satellite only; **not bound**.
+- risk_pct 0.5% per trade; fee 0.075%/side; BTC stop slippage 10 USD; XAUT stop slip 1 USD; one-position; no 5m/partial/trailing; no trailing/exit overlay.
+- 72h is **research/audit horizon only**; live has **no position timeout** (accepted). Limit pending 120m is order expiry, not position timeout.
+
+## Preflight — status
+
+| check | status |
+|---|---|
+| `config_validate` | **0 errors / 0 warnings** |
+| tests | **228 passed** |
+| BTC production entry parity | **69/69** research enter signals |
+| XAUT Trend Short parity | **2957/2957** |
+| XAUT VAL Reclaim Long parity | **559/559** |
+| live loop / orders | **not started; 0 orders** |
+| complete paper replay | **NOT DONE** (production entry parity only; full execution/limit-fill parity pending) |
+| pristine OOS | **none**; all 720d / 254d used for diagnosis |
+
+## Expected frequency (research averages, not a guarantee)
+
+| symbol / strategy | filled orders | avg | notes |
+|---|---:|---:|---|
+| BTC Trend Pullback Limit | 50 / 720d | **≈14.4d / filled order** (≈2.1/mo) | 69 signals; 19 busy; 49 closed +1 open |
+| XAUT Trend Pullback Short | 49 / 254d | **≈5.2d / filled order** (≈5.8/mo) | 101 limit orders placed (49 fills + 52 pending expiries) |
+| XAUT VAL Reclaim Long | 45 / 254d | **≈5.6d / filled order** (≈5.3/mo) | 559 signals; 514 busy |
+| XAUT combined (priority/one-position) | 94 / 254d additive | additive ≈2.7d; **actual likely 3–5d** | **31.1% of VAL enter signals overlap Trend short signals**; priority 10 suppresses them; busy/pending also reduce |
+| 2 symbols combined | — | rough **1/2–3d** order across both | not additive; regime dependent |
+
+No guarantee: can be weeks without a BTC trade; XAUT can have clusters.
+
+## Go-live steps (user/dashboard)
+
+1. Confirm `config/strategy_decision.yaml` is the committed version:
+   - BTC: `trend_pullback_limit` / `btc_trend_pullback_limit_r1`, priority 10.
+   - XAUT: `xaut_trend_pullback_short` priority 10 + `xaut_val_reclaim_long` priority 20; max_positions 1.
+2. Refresh/reload dashboard; verify `/api/bindings`/live card shows 3 releases and audit timeout 72 (release override).
+3. Confirm live account/cap/risk; start with **small cap / conservative risk** for initial forward validation.
+4. **Arm / Start** only by user (research does not start live loop/place orders). Start one symbol at a time if possible; check BTC first.
+5. Observe first cycles: no duplicate orders; one position per symbol; limit pending 120m; XAUT priority/busy; SL/TP.
+6. No manual chase; no parameter change after seeing first losses; record first 20–30 fills before scaling.
+
+## Monitoring / alerts
+
+- Per symbol: submitted orders, fills, pending expiries, busy/suppressed counts, open position, SL/TP, realized R, maxDD.
+- XAUT: track how often VAL Long is suppressed by Trend priority and by busy; compare with standalone research expectations.
+- BTC: low frequency (~14d); validate limit fill and pending expiry.
+- Daily/weekly review: actual fill vs research limit assumptions, fee/slippage, live timeout (none) vs 72h audit.
+- Stop/Disarm triggers: repeated order errors, >15R drawdown, unexpected duplicate positions, symbol/pair mismatch, execution/account issues, or user risk limit.
+
+## Rollback
+
+- Dashboard Stop/Disarm first; ensure no pending/open position or handle manually.
+- Restore previous bindings if desired:
+  - BTC old release remains `ema_adx_band_btc_v1` (`strategy: ema_adx_band`) — available in `config/strategies/`.
+  - XAUT old release remains `ema_macro_trend_xaut_v1` (`strategy: ema_trend`) — available.
+  - Revert `config/strategy_decision.yaml` changes and re-run config_validate; no deletion of new releases needed.
+- Do not delete old data/artifacts; XAUT/ BTC history retained.
+
+## Known gaps / decision
+
+- **Conditional Go for production binding**: config, production evaluators, releases, entry parity, tests all pass; bindings are live-ready.
+- **Not fully production-validated**: full 720d/254d paper replay (execution/limit-fill parity) is not complete; all research data used in diagnosis; no pristine OOS.
+- If the user chooses to Arm/Start now: start small, monitor first fills, and treat it as live forward validation. If paper replay is required before live, run it first.
+- No live orders placed by the agent; user starts via dashboard.
