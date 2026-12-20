@@ -64,3 +64,9 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 ## 2026-12-20 — VP scenario 2 LVN breakout/retest (negative)
 
 - `research/step4/reports/step4-btc-vp-lvn-breakout-v1.md`: prior-day VAH/VAL breakout + volume + retest/rejection, market entry, structural SL, next-HVN/fixed TP. No unfiltered or filtered variant passes quality; B0 remains. Scenario 1 + 2 both fail as fixed-exit 15m tailored versions; no new release/binding. `accept_bars` 1/2 were identical in implementation; not a separate evidence claim.
+
+## 2026-12-20 — reusable research harness
+
+- `scripts/research_audit.py` + `src/pipeline/strategy_decision/research.py` + `outcome_audit.simulate_selected`：统一 one-position、显式 timeout（默认 48h）、dev/val/full、MD/JSON/CSV；`--sequence-strategy path.py:function` 支持 stateful research 策略（VP scenario adapters 在 `strategies/vp_scenarios.py`）。
+- `docs/notes/research-harness.md`；回归：B0 48h n11 +13.89R（dev/val 一致）；VP1 n570 -406.4R（旧临时 n569 -405.2R，一笔边缘差异）；VP2 n273 -94.26R 精确一致。
+- 新研究优先走 `research_audit.py`；旧 `step4_strategy_audit.py` 仍保留做分组/完整性/旧研究；最终 candidate 仍需 paper replay + actual audit；stateful 生产/live 状态问题仍未解决。
