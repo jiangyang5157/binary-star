@@ -14,6 +14,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from src.execution.brokers import BrokerEvent, Position
+from src.infrastructure.binance.price_filters import check_percent_price_by_side
 
 
 class BinanceMarginBroker:
@@ -66,6 +67,49 @@ class BinanceMarginBroker:
 
     def _exit_side(self, side: str) -> str:
         return "SELL" if side == "LONG" else "BUY"
+
+    def preflight_order(self, intent) -> tuple[bool, str]:
+        """Validate entry/exit prices against Binance PERCENT_PRICE_BY_SIDE before entry.
+
+        Exit side is the side of the OCO order: SELL for a long exit, BUY for a short
+        exit.  BUY orders use bid multipliers, SELL orders use ask multipliers.
+        Missing filter support on a test/fake client is tolerated; a real client's
+        failed filter/avg-price fetch fails closed so we never enter an order whose
+        OCO would predictably be rejected.
+        """
+        get_filters = getattr(self.client, "get_price_filters", None)
+        if not callable(get_filters):
+            return True, "price_filters_unavailable"
+        try:
+            filters = get_filters(self.symbol)
+        except Exception as e:  # noqa: BLE001
+            return False, f"price_filters_error: {e}"
+        if filters is None:
+            return False, "price_filters_unavailable"
+        get_avg = getattr(self.client, "get_avg_price", None)
+        if not callable(get_avg):
+            return False, "avg_price_unavailable"
+        try:
+            avg = float(get_avg(self.symbol) or 0.0)
+        except Exception as e:  # noqa: BLE001
+            return False, f"avg_price_error: {e}"
+        if avg <= 0:
+            return False, "avg_price_unavailable"
+
+        position_side = str(intent.side or "").upper()
+        entry_side = "BUY" if position_side == "LONG" else "SELL"
+        exit_side = self._exit_side(position_side)
+        checks = []
+        if str(intent.order_type or "market").lower() == "limit":
+            px = intent.limit_price if intent.limit_price is not None else intent.entry_ref
+            checks.append((entry_side, float(px), "entry_limit"))
+        checks.append((exit_side, float(intent.take_profit), "take_profit"))
+        checks.append((exit_side, float(intent.stop_loss), "stop_loss"))
+        for order_side, price, label in checks:
+            ok, detail = check_percent_price_by_side(filters, order_side, price, avg)
+            if not ok:
+                return False, f"{label}: {detail}"
+        return True, ""
 
     def _avg(self, qty: float) -> float:
         try:

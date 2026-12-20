@@ -31,7 +31,8 @@ class ExecutionRunner:
                  balance_usdt: float = 1000.0, cap_usdt: Optional[float] = 100.0,
                  risk_pct_override: Optional[float] = None,
                  executor_cfg: Optional[ExecutorConfig] = None,
-                 run_id: Optional[str] = None, flow_id: Optional[str] = None):
+                 run_id: Optional[str] = None, flow_id: Optional[str] = None,
+                 quiet: bool = False):
         self.symbol = symbol.upper()
         self.decision_source = decision_source
         self.broker = broker
@@ -49,6 +50,9 @@ class ExecutionRunner:
         self.last_error = ""
         self.run_id = run_id
         self.flow_id = flow_id
+        # Deterministic replay is dominated by per-bar skip logs; keep audit/ledger writes,
+        # but let the callers suppress the execution log stream for speed.
+        self.quiet = bool(quiet)
         self._last_seen_view_ts: Optional[int] = None
         self._last_skip_ref: Optional[str] = None
         self.reconcile_result: Optional[ReconcileResult] = None
@@ -56,6 +60,8 @@ class ExecutionRunner:
         self.reconcile()
 
     def _log(self, event: str, level: Optional[str] = None, **fields) -> None:
+        if self.quiet:
+            return
         fields = {**fields, "symbol": self.symbol, "run_id": self.run_id, "flow_id": self.flow_id}
         log_event("execution", event, level=level, **{k: v for k, v in fields.items() if v is not None})
 
@@ -329,6 +335,22 @@ class ExecutionRunner:
                       risk_usdt=round(sp.risk_usdt, 8), cap_usdt=sp.notional_cap_usdt,
                       min_order_qty=sp.min_order_qty, entry_ref=intent.entry_ref, stop_loss=intent.stop_loss)
             return
+        # Fail-closed price-band preflight (Binance PERCENT_PRICE_BY_SIDE): catch a
+        # predictably rejected OCO *before* submitting an entry, not after the fill.
+        preflight = getattr(self.broker, "preflight_order", None)
+        if callable(preflight):
+            try:
+                pf_ok, pf_reason = preflight(intent)
+            except Exception as exc:  # noqa: BLE001 - unknown filter state -> do not enter
+                pf_ok, pf_reason = False, f"price_band_preflight_error: {exc}"
+            if not pf_ok:
+                self.last_error = "price_band_preflight"
+                self._log("order_skipped", level="warn", reason="price_band_preflight",
+                          detail=str(pf_reason), decision_ref=view.decision_ref,
+                          release=intent.release, side=intent.side, qty=sp.qty,
+                          stop_loss=intent.stop_loss, take_profit=intent.take_profit,
+                          limit_price=intent.limit_price, entry_ref=intent.entry_ref)
+                return
         execution_ref = make_execution_ref(self.symbol, view.decision_ref)
         if self.ledger.has_execution(execution_ref) or self.ledger.has_decision(view.decision_ref):
             self._log("decision_skipped", reason="already_handled", decision_ref=view.decision_ref,

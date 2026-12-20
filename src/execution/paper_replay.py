@@ -97,7 +97,8 @@ def run_paper_replay(symbol: str, cfg: Optional[dict] = None, *,
     runner = ExecutionRunner(symbol, decision_source=source, broker=broker, exit_policy=policy,
                              ledger=ledger, mode="paper", balance_usdt=float(balance_usdt or 1000.0),
                              cap_usdt=cap_usdt, risk_pct_override=risk_pct_override,
-                             executor_cfg=cfg_exec, run_id=run_id, flow_id=flow_id)
+                             executor_cfg=cfg_exec, run_id=run_id, flow_id=flow_id,
+                             quiet=True)  # replay: suppress per-bar skip logs (keep ledger/audits)
     n = runner.run_bars(window)
     audit_counts = {}
     if write_audit:

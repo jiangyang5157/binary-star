@@ -37,6 +37,7 @@ class BinanceMarginClient:
         logger.info(f"margin client HTTP timeout | {self.timeout}s")
         self._precisions_cache: dict = {}  # symbol → (p_qty, p_price, tolerance)
         self._entry_cache: dict = {}  # symbol → (net_qty, avg_entry)
+        self._price_filters_cache: dict = {}  # symbol → exchangeInfo filters
         logger.info("initialized for Spot Margin access")
 
     def close(self):
@@ -139,6 +140,28 @@ class BinanceMarginClient:
             logger.error(f"ticker price fetch failed | symbol={symbol} | error={e}")
             return 0.0
 
+    def get_price_filters(self, symbol: str) -> Optional[list[dict]]:
+        """Cached exchangeInfo filters for spot/margin price-band preflight."""
+        if symbol in self._price_filters_cache:
+            return self._price_filters_cache[symbol]
+        try:
+            resp = self.client.exchange_info(symbol=symbol)
+            filters = list((resp or {}).get("filters") or [])
+            self._price_filters_cache[symbol] = filters
+            return filters
+        except Exception as e:  # noqa: BLE001 - caller decides fail-closed behavior
+            logger.error(f"price filters fetch failed | symbol={symbol} | error={e}")
+            return None
+
+    def get_avg_price(self, symbol: str) -> float:
+        """Average trade price over the exchange's avgPriceMins window (filter reference)."""
+        try:
+            resp = self.client.avg_price(symbol=symbol)
+            return float((resp or {}).get("price") or 0)
+        except Exception as e:  # noqa: BLE001
+            logger.error(f"avg price fetch failed | symbol={symbol} | error={e}")
+            return 0.0
+
     def get_symbol_position(self, symbol: str) -> Optional[MarginPosition]:
         """
         Derived helper to get the net position for a specific symbol.
@@ -220,7 +243,7 @@ class BinanceMarginClient:
                 side=side,
                 type="MARKET",
                 quantity=qty,
-                sideEffectType="MARGIN_BUY"  # Instructs to use auto-borrow logic if necessary
+                sideEffectType="AUTO_REPAY"  # exit: repay borrowed asset after closing
             )
             logger.info(f"market closed | symbol={symbol} | qty={qty} | side={side}")
             return True
@@ -243,7 +266,7 @@ class BinanceMarginClient:
                 side=side,
                 type="MARKET",
                 quantity=round(qty, p_qty),
-                sideEffectType="MARGIN_BUY"
+                sideEffectType="AUTO_REPAY"  # exit: repay borrowed asset after closing
             )
             executed = resp.get('executedQty')
             if executed is None:
@@ -269,7 +292,7 @@ class BinanceMarginClient:
             resp = self.client.new_margin_order(
                 symbol=symbol, side=side, type="MARKET",
                 quantity=round(qty, p_qty),
-                sideEffectType="MARGIN_BUY",
+                sideEffectType="MARGIN_BUY",  # entry: auto-borrow to open long/short
             )
             order_id = resp.get("orderId")
             logger.info(f"market order placed | symbol={symbol} | side={side} | qty={qty} | order_id={order_id}")
@@ -487,7 +510,7 @@ class BinanceMarginClient:
                 stopLimitPrice=self._round_price(stop_limit_price, p_price, side),
                 stopLimitTimeInForce="GTC",
                 listClientOrderId=tag,
-                sideEffectType="MARGIN_BUY",
+                sideEffectType="AUTO_REPAY",  # exit OCO: repay borrowed asset after closing
             )
             logger.info(f"OCO placed | tag={tag} | symbol={symbol} | side={side} | qty={qty}")
             return True
