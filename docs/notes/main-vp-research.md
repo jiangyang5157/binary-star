@@ -169,3 +169,13 @@ Pure XAUT VP branches failed (role-flip short −5.51, long −8.11, both −13.
 - Baseline EMA 2ATR/3R n64 +12.75 (avg .199, PF1.27, DD−7.44); VP filter raises avg/PF/DD but reduces n to 21.
 - Caveats: n21/val3, 254d down-only sample, short-only, **hybrid VP filter + EMA direction (not pure VP)**; not live-bound; existing XAUT binding unchanged.
 - Report: `research/step4/reports/step4-xaut-vp-ema-poc-short.md`; config `research/step4/configs/xaut_vp_ema_poc_short.yaml`; JSON `reports/step4-xaut-vp-ema-poc-short.json`.
+
+
+## XAUT — VP-Conditioned EMA POC Union Short (current best XAUT candidate)
+
+After v1 (POC-above + CVD non-bull, n23 +16.23), baseline trade inspection found a **union rule**:
+- short if **price ≥ POC − 0.25×ATR OR micro CVD == bull**, and **micro volume ratio < 1.0**; baseline EMA 2ATR/3R short-only.
+- full **n35 +20.167R** (gross 34.394, fee 14.227, avg +0.576, win 60.0%, PF 1.90, DD −7.63); dev n26 +9.484 / val n9 +10.683; monthly 6/8; bootstrap 95% CI −0.109..+1.241; at 0.1% fee net +15.42.
+- Union no volume cap: n42 +13.23; previous v1 n23 +16.23; volume cap is important.
+- Caveats: n35/val9, short-only, 254d down-only, hybrid (EMA direction + VP/CVD/volume filter), selection risk, CI lower bound <0; **not live-bound**.
+- Report `research/step4/reports/step4-xaut-vp-ema-union-poc-short.md`; config `research/step4/configs/xaut_vp_ema_union_poc_short.yaml`; JSON `reports/step4-xaut-vp-ema-union-poc-short.json`.

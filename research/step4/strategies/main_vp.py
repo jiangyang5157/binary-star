@@ -332,6 +332,7 @@ def _aux_filters(o: dict, side: str, params: dict) -> bool:
     if side == "short" and params.get("rsi_short_min") is not None and not (rsi > float(params["rsi_short_min"])): return False
     vol = float((((m.get("volume") or {}).get("volume") or {}).get("ratio_vs_ma")) or 0.0)
     if params.get("volume_min") is not None and vol < float(params["volume_min"]): return False
+    if params.get("volume_max") is not None and vol > float(params["volume_max"]): return False
     cvd = str((((m.get("volume") or {}).get("cvd") or {}).get("state")) or "")
     allowed_cvd = params.get("cvd_states")
     if allowed_cvd is not None and cvd not in [str(x) for x in allowed_cvd]:
@@ -657,11 +658,17 @@ def _ema_vp(obs: List[dict], snaps: List[Optional[dict]], params: dict, pending:
         if not (poc and vah and val):
             continue
         side = str(dec0.get("side") or "")
+        cvd_state = str((((m.get("volume") or {}).get("cvd") or {}).get("state")) or "")
+        union_cvd = bool(params.get("poc_or_cvd_bull", False))
         if side == "short":
-            if poc_side == "above" and not (price >= poc - tol * atr): continue
+            if poc_side == "above":
+                ok = (price >= poc - tol * atr) or (union_cvd and cvd_state == "bull")
+                if not ok: continue
             if poc_side == "below" and not (price <= poc + tol * atr): continue
         else:
-            if poc_side == "above" and not (price <= poc + tol * atr): continue
+            if poc_side == "above":
+                ok = (price <= poc + tol * atr) or (union_cvd and cvd_state == "bear")
+                if not ok: continue
             if poc_side == "below" and not (price >= poc - tol * atr): continue
         if not _aux_filters(o, side, params):
             continue

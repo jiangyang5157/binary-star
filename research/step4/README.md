@@ -103,3 +103,9 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - Pure XAUT VP branches failed; survivor is existing XAUT macro-EMA short candidate (2ATR/3R) + 1h macro VP POC-above filter + micro CVD non-bull filter; market next open; 48h; 0.075% fee.
 - final tol .25: full n23 **+16.234R** (gross 24.48, fee 8.25, avg +0.706, win 60.9%, PF 2.29, DD −4.63); dev n20 +10.06 / val n3 +6.18; monthly 5/7; strict tol0 n21 +15.73. n23/val3 too small, short-only, hybrid not pure VP; **not live-bound**.
 - Report `reports/step4-xaut-vp-ema-poc-short.md`; config `configs/xaut_vp_ema_poc_short.yaml`; JSON `reports/step4-xaut-vp-ema-poc-short.json`.
+
+## 2026-12-20 — XAUT VP-Conditioned EMA POC Union Short (current best XAUT)
+
+- EMA baseline 2ATR/3R short-only + **VP POC/CVD union** (price ≥ POC−0.25ATR OR CVD bull) + volume<1.0; full n35 +20.167R (avg .576, PF1.90, DD−7.63), dev n26 +9.48 / val n9 +10.68; monthly 6/8; bootstrap CI −0.109..+1.241; at 0.1% fee +15.42.
+- n35/val9, short-only, 254d down, hybrid; selection risk; not live. Previous n23 v1 +16.23; baseline EMA n64 +12.75.
+- Report `reports/step4-xaut-vp-ema-union-poc-short.md`; config `configs/xaut_vp_ema_union_poc_short.yaml`; JSON `reports/step4-xaut-vp-ema-union-poc-short.json`.
