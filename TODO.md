@@ -106,5 +106,5 @@
 
 - [x] restarted BTC 720d research; all 720d diagnosis; old 3 candidates history only.
 - [x] **Step5 trend asset: BTC Trend Pullback Limit** — both sides, low win/large R; n49 +33.88R, PF1.85, DD−14.34R; early +16.76 / current +17.12; 7/8 quarters positive; research only.
-- [ ] mean-reversion asset: tested RSI/BB/VP rejection/range families, all negative so far; continue.
+- [x] mean-reversion negative: ~4,000 configs across RSI/BB/VP rejection/PD+sweep/VWAP/CVD/wick/range/low-vol/macro oversold; no quality asset; documented `reports/mean-reversion-negative.md`. No forced strategy.
 - [ ] forward/paper validation; no live binding.

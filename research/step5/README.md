@@ -7,3 +7,5 @@
 - `configs/btc_trend_pullback_limit_trending.yaml` — current trend asset (limit at EMA21, 2.5 ATR, 6R, macro_trending).
 - `reports/btc-trend-pullback-limit.md` — trend asset report.
 - All research only; no live binding/orders.
+
+- `reports/mean-reversion-negative.md` — mean-reversion families tested, all negative after next-open/fee/stops; no quality MR asset yet.

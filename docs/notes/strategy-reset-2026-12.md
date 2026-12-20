@@ -39,4 +39,4 @@ Old three candidates (BTC VP 4R, XAUT VP union, B0) are **history / experience o
 
 ### Mean reversion
 
-- Not yet found; all tested families negative; continue next.
+- **No quality asset found yet.** After next-open lookahead fix, ~4,000 configs across micro/macro RSI, BB, VP rejection, PD/sweep, VWAP, CVD, wick, range EMA, low-vol, macro oversold were tested; none has replicable positive edge (high-win variants PF<1). See `research/step5/reports/mean-reversion-negative.md`. Do not force; only continue with genuinely new hypothesis.
