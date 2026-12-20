@@ -227,8 +227,8 @@ def _flip_retest(obs: List[dict], snaps: List[Optional[dict]], params: dict, pen
             macro = o["timeframes"].get("macro") or {}
             alignment = str(((macro.get("trend") or {}).get("alignment")) or "")
             flags = ((o.get("regime") or {}).get("flags") or {})
-            allow_long = (tf == "none" or (tf == "ema_stack" and alignment == "bullish_stack") or (tf == "flags" and bool(flags.get("macro_trend_up")))) and allow_side in ("both", "long")
-            allow_short = (tf == "none" or (tf == "ema_stack" and alignment == "bearish_stack") or (tf == "flags" and bool(flags.get("macro_trend_down")))) and allow_side in ("both", "short")
+            allow_long = (tf == "none" or (tf == "ema_stack" and alignment == "bullish_stack") or (tf == "flags" and bool(flags.get("macro_trend_up"))) or (tf == "flags+ema" and bool(flags.get("macro_trend_up")) and alignment == "bullish_stack")) and allow_side in ("both", "long")
+            allow_short = (tf == "none" or (tf == "ema_stack" and alignment == "bearish_stack") or (tf == "flags" and bool(flags.get("macro_trend_down"))) or (tf == "flags+ema" and bool(flags.get("macro_trend_down")) and alignment == "bearish_stack")) and allow_side in ("both", "short")
             micro_vol = float((((m.get("volume") or {}).get("volume") or {}).get("ratio_vs_ma")) or 0.0)
             adx = _f(((macro.get("trend") or {}).get("adx") or {}).get("value"), 0.0)
             ok_strength = (not require_macro_strong or bool(flags.get("macro_trend_strong"))) and \

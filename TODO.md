@@ -85,3 +85,8 @@
 - [ ] Paper replay / forward watch; XAUT separate; long side unresolved; no live binding yet.
 
 - v1 robustness: bootstrap mean CI −0.09..+0.77 (p≈0.065); Q3 −7.80R; 7/12 months positive; 0.1% fee net +12.09R; limit/microEMA/VA86 worse. Marginal; paper/forward required; no live.
+
+## 2026-12-20 — VP Role-Flip Short 4R (current best)
+
+- [x] TP 4R on v1 setup: full n39 +27.54R (avg +0.706, PF 2.12, DD −10.16); dev +22.28 / val +5.26; bootstrap CI +0.01..+1.42; monthly 7/12; Q3 −7.80R. 4R robust flags/EMA; 5R worse.
+- [ ] Paper replay / forward; XAUT separate; long side unresolved; short-only/regime-specific; no live binding.

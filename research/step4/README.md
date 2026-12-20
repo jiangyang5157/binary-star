@@ -91,3 +91,9 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - full **n42, net +14.182R** (gross +20.455, fee 6.273, avg +0.338, win 52.4%, PF 1.64, DD −10.02); dev +10.205 (n31) / val +3.977 (n11); monthly 7/12 positive。
 - 限制：long side 失败；XAUT 同配置 −2.61R；short-only/regime-specific；selection risk；**非 live-bound**；B0 仍 risk-adjusted leader。
 - 报告 `reports/step4-btc-vp-roleflip-short-v1.md`；config `configs/vp_roleflip_short_v1.yaml`；JSON `reports/step4-btc-vp-roleflip-short-v1.json`。
+
+## 2026-12-20 — VP Role-Flip Short 4R (current best VP candidate)
+
+- Same setup as v1, **TP 4R** (config `vp_roleflip_short_4r.yaml`): full **n39 net +27.54R** (gross 33.25, fee 5.71, avg +0.706, win 43.6%, PF 2.12, DD −10.16); dev +22.28 / val +5.26; bootstrap 95% CI +0.01..+1.42; monthly 7/12; Q3 −7.80. 4R robust flags vs EMA; 5R worse (14.33).
+- Limits: short-only BTC; long side negative; XAUT 4R −5.51; range fade/joint failed; selection risk; **not live-bound**; B0 remains lower-DD leader (B0 +14.67R/DD−2.43 vs VP +27.54R/DD−10.16).
+- Report `reports/step4-btc-vp-roleflip-short-4r.md`; config `configs/vp_roleflip_short_4r.yaml`; JSON `reports/step4-btc-vp-roleflip-short-4r.json`. **Current best VP candidate = 4R**; v1 RR2 remains historical.

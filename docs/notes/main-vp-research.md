@@ -143,3 +143,15 @@ After the context-rejection test (gross ≈0, fee kills), extended the 1h-struct
   - More details + ablations: `research/step4/reports/step4-btc-vp-roleflip-short-v1.md`; config `research/step4/configs/vp_roleflip_short_v1.yaml`; JSON `reports/step4-btc-vp-roleflip-short-v1.json`.
 
 - v1 robustness: bootstrap 95% CI on mean R −0.09..+0.77 (p≈0.065); quarterly Q1 +9.88, Q2 +3.92, Q3 −7.80, Q4 +8.18; 7/12 months positive; at old 0.1% fee net +12.09R. Limit entry/micro-EMA/VA86 probes worse. Candidate is first VP-primary research candidate, not live-ready.
+
+
+## Round 3 — VP Role-Flip Short 4R (current best VP candidate)
+
+Extending target R from 2R to **4R** (same 1h bear regime + macro VP VAL role-flip + 15m retest + CVD/volume, flags trend) materially improved net/avg/PF:
+
+- **Full n39: net +27.542R, gross +33.252, fee 5.711, avg +0.706R, win 43.6%, PF 2.12, DD −10.16**; dev +22.283 (n29) / val +5.258 (n10).
+- Bootstrap mean 95% CI **+0.010..+1.424**, P(mean≤0) ≈ 0.023. Monthly 7/12 positive; Q3 −7.80R is the weak quarter; Q1 +16.91 / Q2 +11.79 / Q4 +6.64.
+- 4R robust to trend filter: flags +27.54 vs ema_stack +27.24. **5R worsens** (n38 net +14.33); 3R +14.73; **4R sweet spot**.
+- Still short-only BTC; long side negative; XAUT 4R −5.51R; range fade/joint failed; no 5m/partial/trailing; not live-bound.
+- Report: `research/step4/reports/step4-btc-vp-roleflip-short-4r.md`; config `research/step4/configs/vp_roleflip_short_4r.yaml`; JSON `reports/step4-btc-vp-roleflip-short-4r.json`.
+- Current best VP research candidate = **VP Role-Flip Short 4R**; v1 RR2 remains documented as the earlier candidate.
