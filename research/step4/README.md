@@ -1,3 +1,5 @@
+> **Historical archive only (status 2026-12-21):** Step4 is retained as read-only research evidence. Current live-bound assets are BTC Trend Pullback Limit + XAUT Trend Pullback Short / VAL Reclaim Long (see root README and `research/step5/`, `research/step6/`). Old VA68/partial data and Step4 live artifacts were deleted 2026-12-21; old releases remain for rollback reference only.
+
 # research/step4 — Step4 策略研究归档（2026-12-19）
 
 > **不是主 workflow**。主线只读 `config/strategy_decision.yaml` + `config/strategies/ema_adx_band_btc_v1.yaml` + 最终模块；这里保留研究证据/失败变体/配置/审计，未来调试或审计用，**不删除**。

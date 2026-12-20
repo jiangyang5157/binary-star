@@ -1,3 +1,5 @@
+> **Historical research (2026-12-20):** old Step4/VP research; not current live-bound. Current assets are BTC Trend Pullback Limit + XAUT Trend Pullback Short / VAL Reclaim Long; old VA68/partial data deleted 2026-12-21.
+
 # Macro-VP research — old-main-inspired 0-LLM experiments (2026-12-20)
 
 **Status:** research only; no production binding/live change. Configurable configs + strategy adapter; raw output JSON in `research/step4/reports/main-vp-*.json`.  
