@@ -179,3 +179,5 @@ After v1 (POC-above + CVD non-bull, n23 +16.23), baseline trade inspection found
 - Union no volume cap: n42 +13.23; previous v1 n23 +16.23; volume cap is important.
 - Caveats: n35/val9, short-only, 254d down-only, hybrid (EMA direction + VP/CVD/volume filter), selection risk, CI lower bound <0; **not live-bound**.
 - Report `research/step4/reports/step4-xaut-vp-ema-union-poc-short.md`; config `research/step4/configs/xaut_vp_ema_union_poc_short.yaml`; JSON `reports/step4-xaut-vp-ema-union-poc-short.json`.
+
+- XAUT union+vol ADX30 variant: n38 +20.38R (dev+10.85/val+9.53, PF1.83, DD−7.63, monthly 5/8, bootstrap p≈0.051); n35 max_adx28 candidate retained (PF1.90, monthly 6/8); no live.

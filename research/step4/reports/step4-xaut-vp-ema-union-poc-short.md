@@ -39,12 +39,14 @@ VP / CVD structure filters:
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | **union + vol<1, tol 0.25 (v2)** | 35 | **+20.17** | 34.39 | 14.23 | +0.576 | 60.0% | 1.90 | −7.63 | +9.48 / +10.68 |
 | union + vol<1, tol 0.0 | 33 | +19.50 | 33.14 | 13.64 | +0.591 | 60.6% | 1.92 | −6.43 | +8.82 / +10.68 |
+| union + vol<1, tol 0.25, max_adx 30 | 38 | +20.38 | 35.25 | 14.87 | +0.536 | 57.9% | 1.83 | −7.63 | +10.85 / +9.53 |
 | union no volume cap, tol 0.25 | 42 | +13.23 | 27.55 | 14.33 | +0.315 | 47.6% | 1.46 | −5.78 | +5.44 / +7.79 |
 | previous v1: POC-above + CVD not bull, tol 0.25 | 23 | +16.23 | 24.48 | 8.25 | +0.706 | 60.9% | 2.29 | −4.63 | +10.06 / +6.18 |
 | EMA baseline 3ATR/3R, no VP | 60 | +13.12 | — | — | +0.219 | — | 1.35 | −10.13 | +4.41 / +8.71 |
 | EMA baseline 2ATR/3R, no VP | 64 | +12.75 | 37.55 | 24.80 | +0.199 | 48% | 1.27 | −7.44 | +5.78 / +6.97 |
 
 - Union rule boosts sample vs v1 (35 vs 23), net +20.17 vs +16.23, val +10.68 vs +6.18; DD deeper (−7.63 vs −4.63) and PF lower.
+- max_adx 30 variant: n38 +20.38, dev +10.85 / val +9.53, PF1.83, DD−7.63; monthly 5/8, bootstrap p≈0.051. Almost same as n35 candidate; n35 (max_adx 28) retained for higher PF/monthly consistency; ADX30 is a sample-robustness variant, not a new candidate.
 - Volume cap < 1.0 is important: without it union n42 net +13.23.
 - Strict POC-above + CVD not bull v1 remains a lower-DD variant.
 
