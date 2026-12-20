@@ -5,6 +5,7 @@ to implement `DecisionSource` and can be injected into `ExecutionRunner`.
 """
 from __future__ import annotations
 
+import bisect
 import time
 from dataclasses import dataclass
 from typing import Optional, Protocol
@@ -85,6 +86,7 @@ class _ArtifactSource:
         self.items_ttl = float(cache_ttl if items_ttl is None else items_ttl)
         self._cache: dict[str, tuple[float, Optional[DecisionView]]] = {}
         self._items: dict[str, tuple[float, list[dict]]] = {}
+        self._keys: dict[str, list[tuple[int, str]]] = {}
 
     def _all_items(self, symbol: str) -> list[dict]:
         now = time.monotonic()
@@ -92,17 +94,21 @@ class _ArtifactSource:
         if c is not None and now - c[0] < self.items_ttl:
             return c[1]
         items = artifacts.list_artifacts(self.stage, symbol, self.cfg)
+        # Sort once per cache fill; replay calls latest(as_of) every bar -> bisect O(log n)
+        # instead of max/filter O(n) per bar (69k bars x 69k artifacts = O(n^2)).
+        items.sort(key=lambda d: (int(d.get("ts") or 0), str(d.get("created_at") or "")))
         self._items[symbol] = (now, items)
+        self._keys[symbol] = [(int(d.get("ts") or 0), str(d.get("created_at") or "")) for d in items]
         return items
 
     def _latest_artifact(self, symbol: str, as_of: Optional[int] = None) -> Optional[dict]:
         items = self._all_items(symbol)
-        if as_of is not None:
-            items = [d for d in items if int(d.get("ts") or 0) <= int(as_of)]
         if not items:
             return None
-        # newest decision by ts; if multiple versions at same ts, latest created_at
-        return max(items, key=lambda d: (int(d.get("ts") or 0), str(d.get("created_at") or "")))
+        if as_of is None:
+            return items[-1]
+        i = bisect.bisect_right(self._keys[symbol], (int(as_of), "\uffff")) - 1
+        return items[i] if i >= 0 else None
 
     def latest(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]:
         symbol = symbol.upper()
@@ -119,11 +125,14 @@ class _ArtifactSource:
 
     def latest_selected(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]:
         """Most recent decision with a valid ENTER intent (for sizing preflight UX)."""
-        items = self._all_items(symbol.upper())
+        symbol = symbol.upper()
+        items = self._all_items(symbol)
         if as_of is not None:
-            items = [d for d in items if int(d.get("ts") or 0) <= int(as_of)]
-        items = sorted(items, key=lambda d: (int(d.get("ts") or 0), str(d.get("created_at") or "")), reverse=True)
-        for payload in items:
+            i = bisect.bisect_right(self._keys[symbol], (int(as_of), "\uffff")) - 1
+            if i < 0:
+                return None
+            items = items[:i + 1]
+        for payload in reversed(items):
             view = self._to_view(symbol.upper(), payload)
             if view is not None and view.intent is not None:
                 return view

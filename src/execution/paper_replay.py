@@ -67,7 +67,9 @@ def run_paper_replay(symbol: str, cfg: Optional[dict] = None, *,
               balance_usdt=balance_usdt, ts_from=ts_from, ts_to=ts_to)
     if fresh:
         reset_paper_state(symbol, cfg)
-    source = decision_source_for(symbol, cfg)
+    # Replay reads a static decision set; keep the artifact list cached for the whole run.
+    # The live path passes ttl=0/0.5 separately; replay must not re-scan 69k artifacts per bar.
+    source = decision_source_for(symbol, cfg, items_ttl=10**9)
     micro = cfg["data"]["timeframes"]["micro"]["interval"]
     bars = load_klines(symbol, micro, cfg)
     dts = _decision_ts(symbol, cfg)
