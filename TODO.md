@@ -109,5 +109,6 @@
 - [x] mean-reversion negative: ~4,000 configs across RSI/BB/VP rejection/PD+sweep/VWAP/CVD/wick/range/low-vol/macro oversold; no quality asset; documented `reports/mean-reversion-negative.md`. No forced strategy.
 - [ ] forward/paper validation; no live binding.
 
-- [x] **Step5 mean-reversion asset: BTC CVD Divergence Short** — short-only exhaustion; n63 +22.00R, PF1.59, DD−8.94; early +13.49/current +8.50; 6/8 quarters positive; not high-win/small-R; research only.
+- [x] ~~Step5 mean-reversion asset: BTC CVD Divergence Short~~ — **ARCHIVED 2026-12-21** by user; lower quality than Trend; short-only; files in `research/step5/archive/cvd-divergence-short/`; not active.
 - [ ] high-win/small-R mean-reversion still not found; no live.
+- [ ] **Active candidate: BTC Trend Pullback Limit only** — next: productionization + paper replay (no live binding change).

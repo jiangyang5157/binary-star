@@ -42,7 +42,9 @@ Old three candidates (BTC VP 4R, XAUT VP union, B0) are **history / experience o
 - **No quality asset found yet.** After next-open lookahead fix, ~4,000 configs across micro/macro RSI, BB, VP rejection, PD/sweep, VWAP, CVD, wick, range EMA, low-vol, macro oversold were tested; none has replicable positive edge (high-win variants PF<1). See `research/step5/reports/mean-reversion-negative.md`. Do not force; only continue with genuinely new hypothesis.
 
 
-### BTC CVD Divergence Short (mean-reversion/exhaustion; short-only) — added 2026-12-21
+### BTC CVD Divergence Short (ARCHIVED 2026-12-21; not active)
+
+**Archived by user decision** — lower quality than Trend; short-only; not high-win/small-R. Files moved to `research/step5/archive/cvd-divergence-short/`; do not productionize/live. Historical details below kept for audit.
 
 - Rules: new 40-bar high (previous 40 highs) + micro CVD bear + upper wick≥0.3; short next open; SL 4×ATR; TP 2.5R; 48h; one-position.
 - n63, +21.996R, avg .349, win 47.6%, PF1.59, maxDD −8.94R; early +13.49/current +8.50; val +3.26 (n3); 6/8 quarters positive (Q1'26 −4.17).
