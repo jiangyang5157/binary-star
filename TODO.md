@@ -71,3 +71,5 @@
 - [x] Result: all negative after fees; only flip/retest has +gross (+15.4R) but dev negative/fee kills; no candidate; B0/live unchanged.
 - [ ] Optional: flip/retest focused follow-up (target next HVN/POC; regime/template filter; dev OOS) only if we decide it is worth it.
 - [ ] If later reintroduce PNG/LLM visual read: derive from same Observation/profile VP config (no separate PNG period); current Step4 has no active PNG.
+
+- 追加：tight stop ~1 ATR → feeR 0.28–0.48；widen stop 2.25–2.5 ATR 明显改善但仍净负；不是复杂度问题，是 gross edge < cost；若继续，先解决 entry edge/selection，不要先加 partial/trailing。

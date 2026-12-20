@@ -32,16 +32,25 @@
 | flip/retest, limit, VA84 | 117 | 427 | **−34.71** | +9.89 | 44.60 | −0.297 | 36.8% | 0.66 | 43/74/0 | −39.6 | +4.9 |
 | anchor, trend bias, VA84 | 403 | 9042 | **−178.55** | **+13.91** | 192.45 | −0.443 | 31.3% | 0.56 | 119/277/7 | −158.0 | −20.5 |
 | anchor, fade bias, VA84 | 513 | 8614 | **−291.53** | −23.23 | 268.30 | −0.568 | 27.1% | 0.49 | 134/374/5 | −254.1 | −38.7 |
+| **flip/retest, market, wide stop (2.5 ATR risk)** | 105 | 1406 | **−6.86** | **+6.06** | 12.92 | −0.065 | 39.0% | 0.88 | 22/43/40 | −12.4 | +5.5 |
+| flip/retest, market, RR1.5 (1 ATR risk) | 144 | 427 | **−19.73** | **+20.22** | 39.95 | −0.137 | 47.2% | 0.80 | 64/76/4 | −26.2 | +6.5 |
+| **edge POC, VA84, wide stop (2.25 ATR risk)** | 103 | 1450 | **−10.23** | **+8.03** | 18.26 | −0.099 | 39.0% | 0.86 | 25/58/20 | −6.3 | −3.9 |
 
 (TP/SL/TO counts are resolved trades; `enter` includes busy/pending signals; full JSON has integrity checks.)
 
 ## Interpretation
 
+0. **Two failure modes, not "too complex":**
+   - **No robust directional edge**: tight-stop edge fade is gross-negative; flip/retest gross is only ~+0.12R/trade; anchor gross ~+0.03R/trade. Adding complexity/filters did not create edge.
+   - **Cost vs stop width**: tight structural stops (~1 ATR risk) make feeR 0.28–0.48R/trade. Widening stop to 2.25–2.5 ATR **dramatically improves** results (edge gross −20→+8R; flip net −21.4→−6.9R; feeR 0.38→0.18 / 0.28→0.12; win 19→39%), but **still net-negative**; flip wide is only near break-even (dev −12.4, val +5.5). So tight structural stop was a major reason for the bad headline, but not the only one; even with wider stops there is no proven net edge.
+   - **Trade frequency/selection**: 0-LLM anchor mode fires 9k signals; old main had LLM direction/template + Sniper gate. Without that selection, nearest-anchor entries are mostly low-edge. "SL/TP accurate" is geometry; it is not proof of entry edge.
+   - **Cost math**: need average gross R/trade comfortably above feeR/trade. Edge fade tight: gross −0.11R vs fee 0.38R; flip tight: gross +0.12R vs fee 0.28R; B0: avg +1.26R vs fee 0.28R (only 11 trades). Most VP variants are on the wrong side of this arithmetic; widening stop reduces feeR but also changes gross/win.
+
 1. **Old-main 84/86% macro 14d VP + 15m boundary fade does not rescue VP.**
    - Edge fade is negative **gross** (−20R VA84, −12.6R VA86) before fees; fees add ~0.35–0.38R/trade. Direction/entry is the problem, not just costs.
    - VA86 is slightly less bad than VA84 but still negative; no quality candidate.
    - Adding a macro ADX≤20 range filter cuts sample (n182→57) and makes average worse; it does not produce an edge.
-2. **Band far edge vs band average for SL**: band far edge (VA84 POC default) is better than band average (−88.8R vs −150.7R), but both are negative; band far edge + ATR buffer is the right *geometry* direction, not a fix for no edge.
+1b. **Band far edge vs band average for SL**: band far edge (VA84 POC default) is better than band average (−88.8R vs −150.7R), but both are negative; band far edge + ATR buffer is the right *geometry* direction, not a fix for no edge.
 3. **TP earlier (`rr1.5`) with ADX range filter**: gross ~break-even (−0.09R over 67), fees −30.6R; still no net edge. Full POC TP is not the only issue.
 4. **Role flip/retest is the only branch with positive gross (+15.4R market, +9.9R limit) and val positive (+3.7R/+4.9R)** — but dev is −25.1R, full net −21.4R; feeR ~0.28/trade eats the small gross edge. It is implementable on 15m (state machine) and worth a **focused** follow-up if desired, but not a candidate yet; full-sample/ dev fail.
 5. **Old-main anchor geometry (trend/fade) 0-LLM overfires**: 9,000+ enter signals, 400–500 accepted; gross is slightly positive for trend (+13.9R) but fee 192R → −178.6R net. Old main had LLM direction/template + Sniper gate; without that, nearest-anchor limit entries are not selective. This does not verify the old LLM edge.
@@ -75,4 +84,4 @@ python3 scripts/research_audit.py --symbol BTCUSDT \
   --out /tmp/main-vp.md --json-out /tmp/main-vp.json --csv-out /tmp/main-vp.csv
 ```
 
-Change `--config` to `main_vp_edge_fade_poc_va86.yaml`, `main_vp_edge_fade_poc_va84_range.yaml`, `main_vp_flip_retest_va84.yaml`, `main_vp_anchor_trend_va84.yaml`, etc. For VA/window: `va_ratio`, `vp_bars` (default profile macro bars), VP node params all in YAML; macro/micro intervals/windows come from the active timeframe profile.
+Change `--config` to `main_vp_edge_fade_poc_va86.yaml`, `main_vp_flip_retest_va84_wide.yaml`, `main_vp_flip_retest_va84_rr15.yaml`, `main_vp_edge_fade_poc_va84_widestop.yaml`, `main_vp_edge_fade_poc_va84_range.yaml`, `main_vp_flip_retest_va84.yaml`, `main_vp_anchor_trend_va84.yaml`, etc. For VA/window: `va_ratio`, `vp_bars` (default profile macro bars), VP node params all in YAML; macro/micro intervals/windows come from the active timeframe profile.

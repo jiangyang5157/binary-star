@@ -80,3 +80,5 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - `research/step4/strategies/main_vp.py` + `research/step4/configs/main_vp_*.yaml`：old-main-inspired macro VP (bar count from profile, config VA 84/86%, band/SL, POC/opp/RR, flip-retest, anchor); 15m only; no 5m.
 - 结果：`docs/notes/main-vp-research.md` + `reports/main-vp-*.json`。Edge fade 84/86 gross negative; ADX/range filters no; flip-retest gross +15.4R but fee 36.9 / dev −25.1 / full −21.4; anchor trend gross +13.9 but fee 192; all fail quality, B0/live unchanged.
 - PNG: current Step4 no active PNG/read; old main PNG was same macro observation window; if reintroduced, use same observation/VP config, not separate period.
+
+- 追加诊断：tight structural stop（~1 ATR risk）导致 feeR ~0.28–0.48/trade；widen stop（2.25–2.5 ATR）后 edge fade gross −20→+8R、flip net −21.4→−6.9R、feeR 降低、win 提升——但仍净负（flip 宽止损仅接近 breakeven：dev −12.4 / val +5.5）。不是“太复杂”，是 entry edge 薄 + stop/fee 几何；宽止损测试见 `main-vp-*_wide/widestop/rr15*.json`。
