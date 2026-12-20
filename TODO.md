@@ -112,3 +112,6 @@
 - [x] ~~Step5 mean-reversion asset: BTC CVD Divergence Short~~ — **ARCHIVED 2026-12-21** by user; lower quality than Trend; short-only; files in `research/step5/archive/cvd-divergence-short/`; not active.
 - [ ] high-win/small-R mean-reversion still not found; no live.
 - [ ] **Active candidate: BTC Trend Pullback Limit only** — next: productionization + paper replay (no live binding change).
+
+- [x] **BTC live binding set** to `trend_pullback_limit` / `btc_trend_pullback_limit_r1` on 2026-12-21 per user request; config_validate OK; production entry parity 69/69; no live loop/orders started; full paper replay pending. XAUT unchanged.
+- [ ] continue 720d high-win/small-R mean-reversion research in parallel (new hypothesis only; not a blocker for Trend live); no further Trend tuning on 720d.

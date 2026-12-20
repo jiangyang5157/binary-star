@@ -22,10 +22,10 @@ symbols:
       max_positions: 1
       selection: priority
     strategies:
-      - strategy: ema_adx_band
-        release: ema_adx_band_btc_v1
+      - strategy: trend_pullback_limit
+        release: btc_trend_pullback_limit_r1
         priority: 10
-        read_mode: none        # v1 = 0 LLM；不读 Step3（Step3 保留为可选层）
+        read_mode: none        # Step5 Trend Pullback Limit; 0 LLM; paper/live binding requested 2026-12-21
 
   XAUTUSDT:
     portfolio:

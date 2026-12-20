@@ -143,3 +143,5 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 - [Step4 interface contract](docs/notes/design-step4-interface-contract.md) · [Step4 strategy_decision 设计草案](docs/notes/design-step4-strategy-decision.md)（v0.2 `vp_regime` 时期）
 - [Step2 Observation 设计](docs/notes/design-step2-observation.md)（Step1/2 规格；Step3/LLM/snapshot 部分已过时）
 - [docs/archive/legacy-2026-12/](docs/archive/legacy-2026-12/)（旧架构/实验/冻结前文档）
+
+- **2026-12-21**: BTC live binding set to `trend_pullback_limit` / `btc_trend_pullback_limit_r1` per user request; production evaluator parity 69/69; no orders started; paper replay pending. CVD short archived.

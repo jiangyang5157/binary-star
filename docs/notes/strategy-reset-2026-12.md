@@ -50,3 +50,14 @@ Old three candidates (BTC VP 4R, XAUT VP union, B0) are **history / experience o
 - n63, +21.996R, avg .349, win 47.6%, PF1.59, maxDD −8.94R; early +13.49/current +8.50; val +3.26 (n3); 6/8 quarters positive (Q1'26 −4.17).
 - **Short-only**, not high-win/small-R; high-win/small-R mean reversion still not found; long mirror negative.
 - Report `research/step5/reports/btc-cvd-divergence-short.md`; config `research/step5/configs/btc_extreme_cvd_short_wick.yaml`; strategy `research/step5/strategies/extreme_cvd_short.py`.
+
+
+## Live binding (2026-12-21 user request)
+
+- BTCUSDT binding set to `trend_pullback_limit` / `btc_trend_pullback_limit_r1` in `config/strategy_decision.yaml`.
+- Production evaluator `src/pipeline/strategy_decision/trend_pullback_limit.py`; release `config/strategies/btc_trend_pullback_limit_r1.yaml`.
+- Production entry parity vs research: 69/69 enter signals on 720d; `config_validate` 0/0; tests pass.
+- XAUT binding unchanged (`ema_trend` / `ema_macro_trend_xaut_v1`); live cycle remains 15m.
+- **No live loop/start; no orders placed.** Full 720d paper replay not completed (slow O(n^2) source); pending. Paper/forward validation still recommended.
+- BTC CVD Divergence Short archived; not active.
+- Continue high-win/small-R 720d research in parallel; not a blocker.

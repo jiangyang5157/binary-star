@@ -154,10 +154,12 @@ def test_ema_trend_baseline_enter_long_and_short_symmetry():
 
 def test_symbol_binding_and_read_support_contract():
     dc = load_decision_config("BTCUSDT")
-    assert dc["strategy"] == "ema_adx_band" and dc["release"] == "ema_adx_band_btc_v1"
+    assert dc["strategy"] == "trend_pullback_limit" and dc["release"] == "btc_trend_pullback_limit_r1"
     assert dc["read_mode"] == "none" and dc["read_support"] == ["none"]
     assert dc["exit_overlay"] == {"mode": "none"}   # trailing default none; BTC has no override
-    assert dc["ema_adx_band"]["min_adx"] == 28 and dc["ema_adx_band"]["max_adx"] == 30
+    assert dc["trend_pullback_limit"]["rsi_long_max"] == 50 and dc["trend_pullback_limit"]["rsi_short_min"] == 50
+    assert dc["trend_pullback_limit"]["atr_stop"] == 2.5 and dc["trend_pullback_limit"]["target_r"] == 6.0
+    assert dc["order_types"] == ["limit"] and dc["default_order_type"] == "limit"
     assert dc["symbol"] == "BTCUSDT"
     xc = load_decision_config("XAUTUSDT")
     assert xc["strategy"] == "ema_trend" and xc["release"] == "ema_macro_trend_xaut_v1"
