@@ -163,3 +163,5 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 - **Live rollout plan (2026-12-21)**: `docs/notes/live-rollout-plan-2026-12-21.md` — 2 symbols / 3 strategies; preflight OK; no live start/orders; paper replay pending.
 
 - **Data cleanup (2026-12-21)**: old VA68 + partial/old-profile roots (`data_15m_va68_obs`, `data_15m_720d_va68_obs`, 11.8G) deleted per user request, no backup; see `docs/notes/data-cleanup-2026-12-21.md`.
+
+- **Diagnostics v0 (2026-12-21)**: `scripts/diagnose_strategy.py` deterministic digest (research JSON + features + exchangeInfo filters); samples `research/diagnostics/2026-12-21/`; no LLM/no live.

@@ -134,3 +134,5 @@
 - [x] **XAUT live binding set** to two strategies: `xaut_trend_pullback_short_r1` (priority 10) + `xaut_val_reclaim_long_r1` (priority 20); production parity 2957/2957 + 559/559; tests 228; no live start/orders; paper replay pending. VAH rejection remains satellite.
 
 - [x] **Live rollout plan** `docs/notes/live-rollout-plan-2026-12-21.md`: 2 symbols / 3 strategies; config/tests/parity pass; **no live start/orders**; full paper replay pending; user to Arm/Start.
+
+- [x] **Phase 1 v0 — deterministic `scripts/diagnose_strategy.py`**: research JSON + features + exchangeInfo; digest flags timeout share, TP/SL price-band exceedance, feature slices, quarters, worst trades; sample outputs `research/diagnostics/2026-12-21/`; no LLM, read-only.
