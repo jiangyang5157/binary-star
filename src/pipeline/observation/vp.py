@@ -39,7 +39,7 @@ def _df(candles) -> pd.DataFrame:
 def vp_cfg_from(cfg: dict) -> VolumeProfileConfig:
     v = cfg.get("volume_profile") or {}
     return VolumeProfileConfig(
-        value_area_ratio=float(v.get("value_area_ratio", 0.68)),
+        value_area_ratio=float(v.get("value_area_ratio", 0.84)),
         atr_period=int(v.get("atr_period", 14)),
         max_volume_node_count=int(v.get("max_volume_node_count", 5)),
         high_volume_node_detection_threshold=float(v.get("high_volume_node_detection_threshold", 0.3)),

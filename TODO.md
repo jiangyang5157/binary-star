@@ -100,4 +100,4 @@
 
 - XAUT current best: **VP-Conditioned EMA POC Union Short** — baseline 2ATR/3R + (price≥POC−0.25ATR OR CVD bull) + volume<1.0; full n35 +20.17R (PF1.90, DD−7.63), dev+9.48/val+10.68; n small, hybrid, selection risk; not live.
 
-- observation VA changed to 0.84; snapshot recomputes macro VP VA84; existing data_15m observations (68%) not rebuilt — rebuild if canonical VP fields need 84. No live change.
+- [x] VA84 canonical rebuild done (2026-12-20): config/distill/vp all 0.84; canonical BTC 34,645 / XAUT 24,414; 720d BTC 69,398; old VA68 archived; results unchanged; no live change. micro.vp kept at VA84; one-VP cleanup separate.

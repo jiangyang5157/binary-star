@@ -126,3 +126,11 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 - 2026-12-20: added workflow-consistent **separate** layout (`--layout separate`): `reports/snapshots/obs_macro_1h_BTCUSDT_20261219.png` (1h×336=14d) + `obs_micro_15m_BTCUSDT_20261219.png` (15m×240=60h); generated from the actual Observation `/window`; combined sample remains optional overview. Current Step4 workflow itself has no active PNG/read stage; these are visualization only.
 
 - 2026-12-20: `config/observation.yaml volume_profile.value_area_ratio` set **0.68 → 0.84** (old-main-compatible VA). Snapshot generator recomputes macro VP from raw at this ratio (default 84); updated images show VA84: VAH 48,321.4 / VAL 42,858.6 / POC 47,565.6. **Existing observation artifacts were built at 68% and are not rebuilt yet**; BTC roleflip recomputes raw VA84, XAUT hybrid uses POC (unchanged), B0 no VP; old VP fields in artifacts remain 68 until rebuild. No live change.
+
+## 2026-12-20 — VA84 canonical rebuild
+
+- Decision: VA84 canonical (no 0.68). Config: observation.yaml/distill/vp fallback = 0.84.
+- Rebuilt local observations: canonical BTC 34,645; XAUT 24,414; 720d BTC 69,398; current profile hash f11b69b2fe8d. Old VA68 archived under `data_15m_va68_obs/` + `data_15m_720d_va68_obs/`; raw not refetched.
+- Verified identical results: B0 360d n11 +14.668 / 720d n25 +18.711; VP4R 360d n39 +27.542 / 720d n75 +24.439; XAUT n35 +20.167. 228 tests; config_validate 0/0. No live change.
+- `micro.vp` kept at VA84; levels still uses micro VP zones; one-VP cleanup separate. Old decision/outcome artifacts not rebuilt.
+- Report `reports/step4-va84-canonical-rebuild.md`.
