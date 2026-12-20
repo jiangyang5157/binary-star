@@ -60,3 +60,7 @@ DATA_ROOT=data_720 python3 scripts/step4_strategy_audit.py --root data_720 --sym
 
 - `research/step4/reports/step4-btc-vp-value-rejection-v1.md`: 15m adaptation, prior-day VAH/VAL edge rejection, market entry, structural SL, fixed TP, 48h timeout, existing observation fields only.
 - **No quality candidate**: unfiltered families lose heavily; best filtered rows have n=7–88 with avg 0.07–0.85R and/or fail val; B0 remains quality winner. No new release/binding; no partial/trailing/add; scenario 2 (LVN break/retest) not yet tested.
+
+## 2026-12-20 — VP scenario 2 LVN breakout/retest (negative)
+
+- `research/step4/reports/step4-btc-vp-lvn-breakout-v1.md`: prior-day VAH/VAL breakout + volume + retest/rejection, market entry, structural SL, next-HVN/fixed TP. No unfiltered or filtered variant passes quality; B0 remains. Scenario 1 + 2 both fail as fixed-exit 15m tailored versions; no new release/binding. `accept_bars` 1/2 were identical in implementation; not a separate evidence claim.
