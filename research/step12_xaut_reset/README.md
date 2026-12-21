@@ -65,3 +65,23 @@ No-trend weekday atr60 s3.5 t3: n82 net +26.39R PF1.44 DD−12.2; early +14.06 /
 - `scan_xaut.py`, `scan_long.py`, `scan_results.csv`, `scan_long_results.csv`
 - current 4 frozen: `research/archive/live_strategies_2026-12-22/`; tag `live-strategies-2026-12-22`
 - no live/config changes; dashboard stopped; no orders.
+
+## Gate attempt — XAUT breakout candidate (exact replay)
+
+Candidate: `ma3_px55`, London/NY weekdays (07–21 UTC), n20 prior high/low breakout, ATR pct≥20, stop 5ATR, TP 8R, both sides, market, no timeout.
+
+- `reports/xaut-breakout-ma3px55-london-atr20-s5-t8-n20.md`
+- **Gate REJECT** (exact `research_audit` on `data/live_fut_15m`):
+  - standard: n=80, net **−16.52R**, PF 0.80, boot −0.518; timeout 47; **tp_fail 2**;
+  - no-timeout: n=33, net **+10.16R**, PF 1.49, boot −0.501; **tp_fail 1** (price-band);
+  - quarter ratio 0.333 both.
+- Lab pre-scan had shown n=34, +31.42R; **exact Gate replay is authoritative and rejects** (n/no-timeout 33; quality much weaker; TP-band failure too). Do not accept the lab row as a candidate.
+- Root cause of lab-vs-Gate difference not yet solved; treat lab scans as only a screen, never as Gate evidence.
+- `xaut_breakout.py` is research only; no release/binding.
+
+### Current state after round 2
+
+- No XAUT 21/55 candidate is Gate-ready.
+- Short breakout lab result did not survive exact Gate; long scan still weak (best n≈21 +6.4R, no Gate).
+- Current 4 live strategies remain the frozen reference; no live/binding changes; dashboard stopped.
+- Next: fix/align lab vs Gate discrepancy (features/observation date range; session fields; TP-band check) before more candidate scanning; then retry XAUT long+short with exact Gate semantics.
