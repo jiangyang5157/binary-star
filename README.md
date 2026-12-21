@@ -16,6 +16,10 @@
 
 Offline EMA8/21/55 fast-trend experiment: BTC fast **REJECT** (more orders, bootstrap negative); ETH fast **PASS** (orders +46–58%, net +12–18%, PF/DD/bootstrap softer). No live changes. See [`research/step10_alignment/README.md`](research/step10_alignment/README.md).
 
+## Step11 trend choice (2026-12-22)
+
+Offline 8/21/55 vs 21/55 study: BTC 8 adds no difference vs 21/55 (old 200 alignment still best; fast/VP candidates REJECT); ETH 8/21/55 passes Gate, 21/55 fails (bootstrap). Recommend 8/21/55 globally; no live changes. See [`research/step11_trend_choice/README.md`](research/step11_trend_choice/README.md).
+
 ## Data layout (2026-12-22)
 
 All local data roots now live under `data/` with a uniform naming convention `<scope>_<asset?>_<venue>_<tf>_<range>`:
