@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-ROOT_DIR = ROOT / "data_15m_720d"
+ROOT_DIR = ROOT / "data/research/btc_fut_15m_720d"
 OUT = ROOT / "research" / "step5" / "data"
 
 def g(d, *keys, default=None):

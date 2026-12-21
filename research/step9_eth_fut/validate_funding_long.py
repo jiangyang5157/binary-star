@@ -3,7 +3,7 @@ from lab import simulate, stats
 import pandas as pd, numpy as np
 pd.set_option('display.width',300)
 df=pd.read_pickle('research/step9_eth_fut/data/eth_fut_long_features.pkl').sort_values('ts').reset_index(drop=True)
-fr=pd.read_json('data_15m_eth_fut_long/ETHUSDT/history/derived/funding_rate.jsonl',lines=True).sort_values('ts')
+fr=pd.read_json('data/research/eth_fut_15m_2020_2026/ETHUSDT/history/derived/funding_rate.jsonl',lines=True).sort_values('ts')
 fr['f_pct90']=fr.funding_rate.rolling(90).rank(pct=True)*100; fr['f_z90']=(fr.funding_rate-fr.funding_rate.rolling(90).mean())/fr.funding_rate.rolling(90).std()
 df=pd.merge_asof(df.sort_values('ts'),fr[['ts','funding_rate','f_pct90','f_z90']].sort_values('ts'),on='ts',direction='backward')
 def run(mode='pct90',thr=85,atr_min=60,stop=2.5,tgt=8):

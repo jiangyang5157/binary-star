@@ -12,7 +12,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "research/step5/data/btc_720d_features.pkl"
-RAW = ROOT / "data_15m_720d/BTCUSDT/history/15m.jsonl"
+RAW = ROOT / "data/research/btc_fut_15m_720d/BTCUSDT/history/15m.jsonl"
 
 FEE = 0.00075
 SLIP = 10.0

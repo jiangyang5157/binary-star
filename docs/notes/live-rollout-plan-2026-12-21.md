@@ -8,7 +8,7 @@
 | XAUTUSDT | `xaut_trend_pullback_short_r1` | `xaut_trend_pullback_short` | short-only | 10 | limit @ EMA21 | 72h | **none; SL/TP only** |
 | XAUTUSDT | `xaut_val_reclaim_long_r1` | `xaut_val_reclaim_long` | long-only | 20 | market | 72h | **none; SL/TP only** |
 
-- canonical data root `data_15m`; profile `15m_1h_m15`; 15m cycle; VA84.
+- canonical data root `data/live_fut_15m`; profile `15m_1h_m15`; 15m cycle; VA84.
 - XAUT: `max_positions=1`, `selection=priority`; Trend Short priority 10 dominates; VAL Long priority 20; not simultaneous.
 - `XAUT VAH Rejection Short` is research satellite only; **not bound**.
 - risk_pct 0.5% per trade; fee 0.075%/side; BTC stop slippage 10 USD; XAUT stop slip 1 USD; one-position; no 5m/partial/trailing; no trailing/exit overlay.
@@ -78,23 +78,23 @@ No guarantee: can be weeks without a BTC trade; XAUT can have clusters.
 ## Clean baseline before live (checked 2026-12-21)
 
 - Dashboard server: **not running** (port 8123 not listening); no live sessions / armed state (in-memory; none).
-- Live root `data_15m` counts, both BTCUSDT and XAUTUSDT:
+- Live root `data/live_fut_15m` counts, both BTCUSDT and XAUTUSDT:
   - strategy_decision: **0**
   - portfolio_decision: **0**
   - execution: **0**
   - execution_outcome_audit: **0**
   - portfolio_outcome_audit: **0**
-- No `data_15m/live.lock`, no ledger/execution dirs, no open positions.
+- No `data/live_fut_15m/live.lock`, no ledger/execution dirs, no open positions.
 - Observations intact: BTC 34,645; XAUT 24,414.
-- Old pre-reset Step4 artifacts (BTC 34,564 strategy_decision + 35 audits; XAUT 24,332 strategy_decision + 261 audits; ~231 MB) were moved to **`data_15m_archived_step4_20261221/`** during cleanup, then **deleted on 2026-12-21 per user request**; no backup. Live root remains clean.
-- `data_15m_720d` contains research/paper artifacts only; not the live root.
+- Old pre-reset Step4 artifacts (BTC 34,564 strategy_decision + 35 audits; XAUT 24,332 strategy_decision + 261 audits; ~231 MB) were moved to **`data/live_fut_15m_archived_step4_20261221/`** during cleanup, then **deleted on 2026-12-21 per user request**; no backup. Live root remains clean.
+- `data/research/btc_fut_15m_720d` contains research/paper artifacts only; not the live root.
 
 ## Does live block development of other symbols?
 
 - Live manager: **one server process may own multiple per-symbol loops** (`_LIVE: Dict[str, LiveLoop]`; one thread per symbol; no global symbol limit). Starting BTC and XAUT does not block starting another symbol inside the same server.
-- `live.lock` is a **per-DATA_ROOT process lock**: you cannot run a **second dashboard/live server** for `data_15m` while one owns live loops. Research scripts do not take this lock.
-- Research/dev for other symbols is **not blocked**: run it in separate processes and, preferably, a separate research root (`data_15m_720d` / new root). Do **not** rebuild observations or mutate `data_15m` while live is running.
-- Live loops share `data_15m` raw/artifacts; avoid concurrent research writes there.
+- `live.lock` is a **per-DATA_ROOT process lock**: you cannot run a **second dashboard/live server** for `data/live_fut_15m` while one owns live loops. Research scripts do not take this lock.
+- Research/dev for other symbols is **not blocked**: run it in separate processes and, preferably, a separate research root (`data/research/btc_fut_15m_720d` / new root). Do **not** rebuild observations or mutate `data/live_fut_15m` while live is running.
+- Live loops share `data/live_fut_15m` raw/artifacts; avoid concurrent research writes there.
 - Adding a new symbol requires raw data, manifest/observations, strategy release, binding, and a Start from the same dashboard server; code changes/restart will stop in-memory live sessions (disarm/stop semantics), so do not restart the server while a live position/pending order is open.
 
 
@@ -161,7 +161,7 @@ Anonymous risk report confirmed; do **not** Arm/Start XAUT live:
 - Recipe: macro `bearish_stack` + micro RSI14 >65 + ATR percentile >=60; market; 5x micro ATR SL; 4R TP; no live timeout; risk 0.5%.
 - Gate PASS (72h/no-timeout, 10% APR, spot exchange filters): std n=71 +25.62R; no-TO n=45 +35.28R; PF 2.26; DD −8.44R; boot p05 +0.2286; 0 TP/SL fail; quarter 0.625.
 - **Fragile**: n=45; early boot p05 −0.157; 2026Q4 7 trades +17.33R; RSI60 variant fails bootstrap; multiple testing; **canary only**.
-- Data path: `data.spot_symbols=[ETHUSDT]`; `store.history.ensure_history` uses public **Binance Spot klines** (`/api/v3/klines`) and skips futures derived for ETH; ETH raw history (spot, 690d) installed in `data_15m/ETHUSDT/history`; live root observations build on demand.
+- Data path: `data.spot_symbols=[ETHUSDT]`; `store.history.ensure_history` uses public **Binance Spot klines** (`/api/v3/klines`) and skips futures derived for ETH; ETH raw history (spot, 690d) installed in `data/live_fut_15m/ETHUSDT/history`; live root observations build on demand.
 - Production evaluator `src/pipeline/strategy_decision/eth_trend_short.py`; release `config/strategies/eth_trend_short_r1.yaml`; binding `config/strategy_decision.yaml`; instrument `config/instruments.yaml`.
 - Parity: research signals 385 / production 385; tests **239 passed**; config_validate 0/0.
 - **Dashboard restart required** to load new code/config and use ETH spot path; do not restart while BTC/XAUT has open position/pending. I did not start/stop the dashboard.
@@ -170,7 +170,7 @@ Anonymous risk report confirmed; do **not** Arm/Start XAUT live:
 
 ## 2026-12-22 — ETH futures funding-short live release (post user stop)
 
-- User stopped ETH + dashboard; live spot `data_15m/ETHUSDT` was deleted and replaced with **USD-M futures** raw + funding derived; `spot_symbols` is now `[]`.
+- User stopped ETH + dashboard; live spot `data/live_fut_15m/ETHUSDT` was deleted and replaced with **USD-M futures** raw + funding derived; `spot_symbols` is now `[]`.
 - Old spot `eth_trend_short_r1` unbound (it failed futures revalidation).
 - New release/binding: `eth_funding_short_r1` / `eth_funding_short` (short-only, priority 10, `live_enabled: true`), execution remains **Spot Margin**.
 - Rule: macro bearish_stack + funding_rate 90-event percentile >85 + micro ATR percentile>=60 + TP band feasibility (`target_r*atr_stop*ATR/close <=20%`); market short; SL 2.5×ATR; TP 8R; no timeout; risk 0.5%.

@@ -12,7 +12,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "research/step6/data/xaut_features.pkl"
-RAW = ROOT / "data_15m/XAUTUSDT/history/15m.jsonl"
+RAW = ROOT / "data/live_fut_15m/XAUTUSDT/history/15m.jsonl"
 
 FEE = 0.00075
 SLIP = 1.0

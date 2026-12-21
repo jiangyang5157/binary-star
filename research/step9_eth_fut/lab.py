@@ -12,7 +12,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "research/step9_eth_fut/data/eth_fut_features.pkl"
-RAW = ROOT / "data_15m_eth_fut/ETHUSDT/history/15m.jsonl"
+RAW = ROOT / "data/research/eth_fut_15m_720d/ETHUSDT/history/15m.jsonl"
 
 FEE = 0.00075
 SLIP = 1.0

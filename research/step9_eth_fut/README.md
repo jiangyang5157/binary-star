@@ -1,7 +1,7 @@
 # Step9 — ETHUSDT futures-data revalidation & long/short re-research
 
 **Status: futures revalidation FAILED to produce a Gate PASS for ETH. No ETH futures release/binding.**
-Spot research roots were deleted (`data_15m_eth`, `data_15m_eth_long`, `research/step8_eth/data`). **Live root `data_15m/ETHUSDT` spot data was NOT deleted** because the running ETH live session uses it; it must be stopped before deleting/replacing.
+Spot research roots were deleted (`data/research/eth_spot_15m_720d`, `data/research/eth_spot_15m_2020_2026`, `research/step8_eth/data`). **Live root `data/live_fut_15m/ETHUSDT` spot data was NOT deleted** because the running ETH live session uses it; it must be stopped before deleting/replacing.
 
 ## Data
 
@@ -9,8 +9,8 @@ Spot research roots were deleted (`data_15m_eth`, `data_15m_eth_long`, `research
 - 720d: 15m 69,493; 1h 17,374; 2024-12-26 → 2026-12-19; gaps 0
 - funding: public `/fapi/v1/fundingRate`; 2,172 rows; written to `history/derived/funding_rate.jsonl`
 - OI/LS/taker history: not available for 720d via REST/Vision at this time (only ~30d REST); not collected
-- isolated root: `data_15m_eth_fut`; observations 68,150; features 180 columns (`eth_fut_features.pkl`, ignored)
-- Long-history futures: 2020-01-01 → 2026-12-19; 15m 244,309; 1h 61,078; root `data_15m_eth_fut_long`; features 244,308 (`eth_fut_long_features.pkl`, ignored)
+- isolated root: `data/research/eth_fut_15m_720d`; observations 68,150; features 180 columns (`eth_fut_features.pkl`, ignored)
+- Long-history futures: 2020-01-01 → 2026-12-19; 15m 244,309; 1h 61,078; root `data/research/eth_fut_15m_2020_2026`; features 244,308 (`eth_fut_long_features.pkl`, ignored)
 - execution remains **Spot Margin**; Gate uses spot `eth_exchange_info` + 10% APR borrow + 0.075%/side + $1 slip. Futures research vs spot execution basis is accepted (current ~4bps).
 
 ## Revalidation of the existing spot release
@@ -60,7 +60,7 @@ No futures short candidate passes Gate (several are close on no-timeout but fail
 
 - **Futures data does not validate the previous spot short, and produces no Gate PASS long or short.**
 - **Current live ETH is still the old spot-based `eth_trend_short_r1`, running**; it is fragile and futures-failed. I did **not** stop it (user manages dashboard) and did **not** delete its live data.
-- Recommended: **stop ETH live now**; then we can delete `data_15m/ETHUSDT` spot live data and decide whether to keep ETH out of live until a futures-validated candidate exists (or accept the old spot canary separately).
+- Recommended: **stop ETH live now**; then we can delete `data/live_fut_15m/ETHUSDT` spot live data and decide whether to keep ETH out of live until a futures-validated candidate exists (or accept the old spot canary separately).
 - BTC/XAUT live untouched; they do not use ETH data.
 - Next if continuing: use funding/OI/LS more carefully; but OI/LS 720d history is not available in this archive path; funding was fetched. A proper futures long/positioning study needs longer derivatives history.
 
@@ -124,9 +124,9 @@ The first run without the causal `max_tp_pct=20` feasibility filter failed only 
 ### Live status
 
 - **Not released, not bound, no production evaluator for `eth_funding_short` yet.**
-- Current running ETH live is still the old **spot** `eth_trend_short_r1` (fails futures revalidation). I did not stop it and did not delete live spot `data_15m/ETHUSDT`.
+- Current running ETH live is still the old **spot** `eth_trend_short_r1` (fails futures revalidation). I did not stop it and did not delete live spot `data/live_fut_15m/ETHUSDT`.
 - To use the futures funding short live, user must **Stop ETH / restart dashboard**; then we need to:
-  1. delete/replace `data_15m/ETHUSDT` spot data with futures raw.
+  1. delete/replace `data/live_fut_15m/ETHUSDT` spot data with futures raw.
   2. remove ETH from `spot_symbols`.
   3. install futures funding derived in live root (or let ensure_history fetch recent 29d).
   4. productionize `eth_funding_short`, tests/parity, release; rebuild live observations; then start.
@@ -165,7 +165,7 @@ By year: 2022 +17.93, 2023 +2.28, **2024 −4.40**, 2025 +14.09, **2026 +49.15**
 
 User stopped ETH/dashboard. Data path switched:
 
-- deleted live spot `data_15m/ETHUSDT` (old spot) and replaced it with **USD-M futures** raw + funding derived; `config/system.yaml spot_symbols: []`.
+- deleted live spot `data/live_fut_15m/ETHUSDT` (old spot) and replaced it with **USD-M futures** raw + funding derived; `config/system.yaml spot_symbols: []`.
 - added additive observation fields `positioning.funding_rate.percentile_90e` / `z_90e` (backfilled 68,150 research observations; live observations build with them).
 - production evaluator `src/pipeline/strategy_decision/eth_funding_short.py`; release `config/strategies/eth_funding_short_r1.yaml`; binding `ETHUSDT -> eth_funding_short_r1` priority10, live_enabled true; old spot `eth_trend_short_r1` unbound.
 - **Field-based Gate PASS** (uses observation `percentile_90e`; matches production exactly): std n39 +31.975R PF2.17 DD−9.68; no-TO n31 +50.775R PF3.20 DD−4.62; boot p05 +0.0309/+0.5057; 0 TP/SL; quarter noTO 0.714. Report `eth-fut-fund-field-pct90-thr85-atr60-s2.5-t8-max20.{md,json}`.

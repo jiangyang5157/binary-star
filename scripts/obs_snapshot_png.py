@@ -220,7 +220,7 @@ def _footer(obs):
     return "\n".join(lines)
 
 
-def render(symbol="BTC", ts=None, out=None, obs_dir="data_15m", va_ratio=None):
+def render(symbol="BTC", ts=None, out=None, obs_dir="data/live_fut_15m", va_ratio=None):
     cfg = load_system_config()
     sym = symbol.upper()
     if not sym.endswith("USDT"):
@@ -263,7 +263,7 @@ def render(symbol="BTC", ts=None, out=None, obs_dir="data_15m", va_ratio=None):
     return out
 
 
-def render_separate(symbol="BTC", ts=None, out_dir=None, obs_dir="data_15m", va_ratio=None):
+def render_separate(symbol="BTC", ts=None, out_dir=None, obs_dir="data/live_fut_15m", va_ratio=None):
     """Render one PNG per workflow timeframe using the actual Observation window.
 
     This follows the old main / current Observation-window convention:
@@ -330,7 +330,7 @@ def main():
     ap.add_argument("--layout", choices=["combined", "separate"], default="combined")
     ap.add_argument("--out", default=None)
     ap.add_argument("--out-dir", default=None)
-    ap.add_argument("--obs-dir", default="data_15m")
+    ap.add_argument("--obs-dir", default="data/live_fut_15m")
     ap.add_argument("--va-ratio", type=float, default=None, help="override observation.yaml value_area_ratio (default: current config 0.84)")
     a = ap.parse_args()
     if a.layout == "separate":

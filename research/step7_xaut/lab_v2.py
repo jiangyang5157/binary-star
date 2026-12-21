@@ -7,7 +7,7 @@ Matches `outcome_audit.simulate_selected` and `scripts/experiment_gate.py` seman
 - Exits: fixed SL/TP, SL-first, gap-stop + $1 slip; optional timeout.
 - Costs: 0.075%/side fee + 10% APR margin borrow interest sensitivity.
 - Checks: PERCENT_PRICE_BY_SIDE, bootstrap p05, quarterly positive ratio.
-Read-only on data_15m/ and research/diagnostics/.
+Read-only on data/live_fut_15m/ and research/diagnostics/.
 """
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ if str(ROOT) not in sys.path:
 from src.infrastructure.binance.price_filters import check_percent_price_by_side
 
 FEAT = ROOT / "research/step6/data/xaut_features.pkl"
-RAW15 = ROOT / "data_15m/XAUTUSDT/history/15m.jsonl"
-DERIVED_DIR = ROOT / "data_15m/XAUTUSDT/history/derived"
+RAW15 = ROOT / "data/live_fut_15m/XAUTUSDT/history/15m.jsonl"
+DERIVED_DIR = ROOT / "data/live_fut_15m/XAUTUSDT/history/derived"
 EX_INFO = ROOT / "research/diagnostics/2026-12-21/xaut_exchange_info.json"
 
 FEE = 0.00075

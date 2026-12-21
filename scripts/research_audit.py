@@ -165,7 +165,7 @@ def _write_csv(path: Path, rows: List[dict]) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Reusable research audit (one-position, explicit timeout)")
-    ap.add_argument("--root", default="data_15m", help="data root (default data_15m)")
+    ap.add_argument("--root", default="data/live_fut_15m", help="data root (default data/live_fut_15m)")
     ap.add_argument("--symbol", default="BTCUSDT")
     ap.add_argument("--config", required=True, help="flat research config / release params YAML")
     ap.add_argument("--sequence-strategy", default="", help="path.py:function for stateful research strategies")

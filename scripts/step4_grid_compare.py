@@ -5,7 +5,7 @@ Reads portfolio_outcome_audit (selected counterfactual) + strategy_decision ente
 per-symbol/per-grid metrics; writes JSON/Markdown. Read-only; 0 LLM.
 
 Usage:
-  python3 scripts/step4_grid_compare.py --a data --b data_15m \
+  python3 scripts/step4_grid_compare.py --a data --b data/live_fut_15m \
     --a-label 30m --b-label 15m --symbols BTCUSDT,XAUTUSDT \
     --from 2026-11-19T00:00:00Z --to 2026-12-19T00:00:00Z \
     --out-json research/step4/grid15m/pilot_30d_comparison.json \
@@ -67,7 +67,7 @@ def metrics(rows, entries, total_decisions):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Compare Step4 grids from two artifact roots")
-    ap.add_argument("--a", default="data"); ap.add_argument("--b", default="data_15m")
+    ap.add_argument("--a", default="data"); ap.add_argument("--b", default="data/live_fut_15m")
     ap.add_argument("--a-label", default="30m"); ap.add_argument("--b-label", default="15m")
     ap.add_argument("--symbols", default="BTCUSDT,XAUTUSDT")
     ap.add_argument("--from", dest="ts_from", required=True); ap.add_argument("--to", dest="ts_to", required=True)

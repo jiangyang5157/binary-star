@@ -7,7 +7,7 @@ import csv, io, json, zipfile, urllib.request, datetime as dt
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[2]
-OUT=ROOT/'data_15m_eth_fut_long'/'ETHUSDT'/'history'
+OUT=ROOT/'data/research/eth_fut_15m_2020_2026'/'ETHUSDT'/'history'
 START=int(dt.datetime(2017,8,1,tzinfo=dt.timezone.utc).timestamp()*1000)
 END=int(dt.datetime(2026,12,19,21,0,tzinfo=dt.timezone.utc).timestamp()*1000)  # inclusive last bar open
 BASE='https://data.binance.vision/data/futures/um'

@@ -2,7 +2,7 @@
 """Fetch ETHUSDT USD-M funding-rate history for the 720d research window (public REST)."""
 import json, time, urllib.request, urllib.parse
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[2]; OUT=ROOT/'data_15m_eth_fut/ETHUSDT/history/derived'; OUT.mkdir(parents=True,exist_ok=True)
+ROOT=Path(__file__).resolve().parents[2]; OUT=ROOT/'data/research/eth_fut_15m_720d/ETHUSDT/history/derived'; OUT.mkdir(parents=True,exist_ok=True)
 START=1735171200000; END=1797714000000
 def get(url):
  for i in range(4):

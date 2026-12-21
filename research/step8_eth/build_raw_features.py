@@ -33,8 +33,8 @@ def _feat(df, pfx, tf_bar_ms):
     return out
 
 def main():
-    raw=pd.read_json(ROOT/'data_15m_eth/ETHUSDT/history/15m.jsonl',lines=True).sort_values('open_time').drop_duplicates('open_time').reset_index(drop=True)
-    h1=pd.read_json(ROOT/'data_15m_eth/ETHUSDT/history/1h.jsonl',lines=True).sort_values('open_time').drop_duplicates('open_time').reset_index(drop=True)
+    raw=pd.read_json(ROOT/'data/research/eth_spot_15m_720d/ETHUSDT/history/15m.jsonl',lines=True).sort_values('open_time').drop_duplicates('open_time').reset_index(drop=True)
+    h1=pd.read_json(ROOT/'data/research/eth_spot_15m_720d/ETHUSDT/history/1h.jsonl',lines=True).sort_values('open_time').drop_duplicates('open_time').reset_index(drop=True)
     m=_feat(raw,'m',900000); h=_feat(h1,'h',3600000)
     df=m.merge(h,left_on='ts',right_on='ts',how='left')  # same ts open; macro h at open (partial) - exploration only; final obs will be exact
     # ATR percentile over trailing 30d (2880 bars)

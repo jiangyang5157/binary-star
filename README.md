@@ -1,10 +1,10 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
-> **Status (2026-12-21)**：**canonical 15m unified**（`data_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC Trend Pullback Limit** + **XAUT Step7 pair: ny_pdvah_rejection_short (10) + capitulation_bounce_long (20)** + **ETH Step8 short: eth_trend_short (10)**；research/audit horizon **72h**（旧 profile 48 仅作为无 override 的全局默认）；live **无 position timeout**，仅 SL/TP。production parity verified（BTC 69/69；Step7 XAUT ny 301/301、cap 153/153；ETH funding-short 555/555 signals）；**239 tests**；BTC/XAUT canary 由用户启动；ETH **futures funding-short** 已 release/binding；dashboard 当前由用户停止，待其重启/Start；full paper replay pending。见 [`live-rollout-plan-2026-12-21.md`](docs/notes/live-rollout-plan-2026-12-21.md)、[`xaut-strategy-reset-2026-12.md`](docs/notes/xaut-strategy-reset-2026-12.md)。
+> **Status (2026-12-21)**：**canonical 15m unified**（`data/live_fut_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC Trend Pullback Limit** + **XAUT Step7 pair: ny_pdvah_rejection_short (10) + capitulation_bounce_long (20)** + **ETH Step9 short: eth_funding_short (10)**；research/audit horizon **72h**（旧 profile 48 仅作为无 override 的全局默认）；live **无 position timeout**，仅 SL/TP。production parity verified（BTC 69/69；Step7 XAUT ny 301/301、cap 153/153；ETH funding-short 555/555 signals）；**239 tests**；BTC/XAUT canary 由用户启动；ETH **futures funding-short** 已 release/binding；dashboard 当前由用户停止，待其重启/Start；full paper replay pending。见 [`live-rollout-plan-2026-12-21.md`](docs/notes/live-rollout-plan-2026-12-21.md)、[`xaut-strategy-reset-2026-12.md`](docs/notes/xaut-strategy-reset-2026-12.md)。
 
 ## 当前是什么
 
-- **Step1 raw / Step2 Observation**：canonical live root **`data_15m/`**（`15m_1h_m15`，15m decision grid）；BTC observation **34,645**（约 360d）、XAUT **24,414**（约 254d）；BTC 720d research root **`data_15m_720d/`**（69,398 obs；raw history symlink 到 `data_15m`）。旧 30m `data/` 已删除；旧 VA68/partial/Step4 archive 已于 2026-12-21 清理（见 `docs/notes/data-cleanup-2026-12-21.md`）。
+- **Step1 raw / Step2 Observation**：canonical live root **`data/live_fut_15m/`**（`15m_1h_m15`，15m decision grid）；BTC observation **34,645**（约 360d）、XAUT **24,414**（约 254d）；BTC 720d research root **`data/research/btc_fut_15m_720d/`**（69,398 obs；raw history symlink 到 `data/live_fut_15m`）。旧 30m `data/` 已删除；旧 VA68/partial/Step4 archive 已于 2026-12-21 清理（见 `docs/notes/data-cleanup-2026-12-21.md`）。
 - **Step3 observation_read**：**已退役**（代码/config/prompt 已删；`read_mode=required` 被 builder 拒绝，当前只支持 `read_mode: none`）。canonical 根没有 reads；历史 119 条 reads 已不在归档中。
 - **Step4 strategy_decision / portfolio_decision**：本地 0-LLM 决策；支持 symbol binding、多策略 priority、无状态 candidates + selected。
 - **Step4 portfolio_outcome_audit**：post-trade outcome audit（selected decision → future raw → **tp/sl/timeout** resolved；`t1`=next micro open；timeout=macro-relative `audit.timeout_macro_bars`；counterfactual 标记）。
@@ -12,9 +12,27 @@
 - **Live A + multi-symbol live**：`BinanceMarginBroker` + `LiveLoop`；`/live` 为真实 live 页面（Arm/Disarm + per-symbol Start/Stop）；**无 env gate**。
 - **Dashboard**：`/overview` `/live` `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；dashboard API 使用语义路径（见下，不再有 `/api/step4` 或 `*_v2` 文件）。
 
+## Data layout (2026-12-22)
+
+All local data roots now live under `data/` with a uniform naming convention `<scope>_<asset?>_<venue>_<tf>_<range>`:
+
+```text
+data/
+  live_fut_15m/                  # canonical live root (BTC/XAUT/ETH; all USD-M futures data, Spot Margin execution)
+  research/
+    btc_fut_15m_720d/            # BTC futures 720d research root
+    eth_fut_15m_720d/            # ETH futures 720d research root
+    eth_fut_15m_2020_2026/       # ETH futures long-history research root
+```
+
+- `config/system.yaml data.root = data/live_fut_15m`
+- `.gitignore` ignores all of `data/`
+- Old `data_15m*` names are removed; scripts/docs/config point to the new paths.
+- ETH live root is futures raw + funding derived; `spot_symbols: []`; old spot ETH data deleted.
+
 ## 当前 live-bound 策略（4 个 release / 3 symbols，2026-12-21）
 
-> **ETH futures switch (2026-12-22):** after user stopped ETH/dashboard, live root `data_15m/ETHUSDT` was replaced with **USD-M futures** raw+funding; spot research roots deleted; old spot `eth_trend_short_r1` is no longer bound. New **futures funding-crowding short `eth_funding_short_r1`** is release/bound (Gate PASS field-based candidate; n=31 no-timeout; fragile; **no long**). Dashboard is stopped; user must restart and Arm/Start ETH. See [`research/step9_eth_fut/README.md`](research/step9_eth_fut/README.md).
+> **ETH futures switch (2026-12-22):** after user stopped ETH/dashboard, live root `data/live_fut_15m/ETHUSDT` was replaced with **USD-M futures** raw+funding; spot research roots deleted; old spot `eth_trend_short_r1` is no longer bound. New **futures funding-crowding short `eth_funding_short_r1`** is release/bound (Gate PASS field-based candidate; n=31 no-timeout; fragile; **no long**). Dashboard is stopped; user must restart and Arm/Start ETH. See [`research/step9_eth_fut/README.md`](research/step9_eth_fut/README.md).
 
 | symbol | release | strategy | 方向 | priority | n | net R (research) | PF | maxDD | 备注 |
 |---|---|---|---|---|---:|---:|---:|---:|---|
@@ -80,14 +98,14 @@ python3 -m src.stages.portfolio_outcome_audit BTCUSDT
 python3 -m src.stages.portfolio_outcome_audit XAUTUSDT --source single
 
 # multi-strategy research（需要 >=2 个 release 的 binding；当前 XAUT 已用真实双 release binding）
-python3 scripts/step4_portfolio_research.py --root data_15m --symbol XAUTUSDT --config <multi.yaml> --out /tmp/portfolio.md
+python3 scripts/step4_portfolio_research.py --root data/live_fut_15m --symbol XAUTUSDT --config <multi.yaml> --out /tmp/portfolio.md
 
 # Step4 research / data audit
-python3 scripts/step4_data_audit.py --root data_15m --symbols BTCUSDT,XAUTUSDT --out /tmp/audit.md
-python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base research/step4/base/strategy_decision.ema_adx_band_btc_v1.yaml --variants research/step4/configs/ema_trend_round7_adxcap.yaml --variant-id ema_adx28_30_atr2p5 --out /tmp/strategy-audit.md
+python3 scripts/step4_data_audit.py --root data/live_fut_15m --symbols BTCUSDT,XAUTUSDT --out /tmp/audit.md
+python3 scripts/step4_strategy_audit.py --root data/live_fut_15m --symbols BTCUSDT --base research/step4/base/strategy_decision.ema_adx_band_btc_v1.yaml --variants research/step4/configs/ema_trend_round7_adxcap.yaml --variant-id ema_adx28_30_atr2p5 --out /tmp/strategy-audit.md
 ```
 
-> 历史 30m 研究命令里的 `data/`/`data_360/`/`data_720/`/`data_xaut_1h4h/` 已删除（旧 30m 报告保留为历史证据，不再对应当前数据）；当前 canonical live root 是 **`data_15m/` + `15m_1h_m15`**；BTC 720d research root 是 **`data_15m_720d/`**。
+> 历史 30m 研究命令里的 `data/`/`data_360/`/`data_720/`/`data_xaut_1h4h/` 已删除（旧 30m 报告保留为历史证据，不再对应当前数据）；当前 canonical live root 是 **`data/live_fut_15m/` + `15m_1h_m15`**；BTC 720d research root 是 **`data/research/btc_fut_15m_720d/`**。
 > Dashboard 启动：`python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload`；默认 `UNARMED`（无 env）；`Arm live trading` → per-symbol `Start Live`。
 
 ## Execution core v1
@@ -115,7 +133,7 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 
 ## Logging
 
-- 结构化日志：`data_15m/logs/app.jsonl`；`run_id` / `flow_id` / `request_id` / `execution_ref` / `decision_ref` 贯穿 Step1–4 → execution → audit → dashboard。
+- 结构化日志：`data/live_fut_15m/logs/app.jsonl`；`run_id` / `flow_id` / `request_id` / `execution_ref` / `decision_ref` 贯穿 Step1–4 → execution → audit → dashboard。
 - Main 分支旧 VP/结构逻辑参考（只读归档）：[`docs/notes/main-branch-vp-reference.md`](docs/notes/main-branch-vp-reference.md)；
 - **当前研究入口**：BTC Trend — [`research/step5/reports/btc-trend-pullback-limit.md`](research/step5/reports/btc-trend-pullback-limit.md)（72h，n49 +40.39R，PF1.99；**BTC live binding**）；XAUT reset — [`docs/notes/xaut-strategy-reset-2026-12.md`](docs/notes/xaut-strategy-reset-2026-12.md) 与 [`research/step6/reports/`](research/step6/reports/)（Trend Short / VAL Reclaim Long 已绑定；VAH Short satellite）；[`mean-reversion-negative.md`](research/step5/reports/mean-reversion-negative.md)；[`archive/cvd-divergence-short/report.md`](research/step5/archive/cvd-divergence-short/report.md)（archived）。
 - **历史（只读参考，已不再 live-bound）**：Macro-VP 15m research [`docs/notes/main-vp-research.md`](docs/notes/main-vp-research.md)；old Step4 VP/B0/XAUT 报告在 [`research/step4/reports/`](research/step4/reports/)；old XAUT VP hybrid `step4-xaut-vp-ema-union-poc-short.md`（n35 +20.17R）已被 Step6 XAUT 资产取代（非 live）；VA84 canonical rebuild [`step4-va84-canonical-rebuild.md`](research/step4/reports/step4-va84-canonical-rebuild.md)。
@@ -127,8 +145,8 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 - `src/` — 当前 0-LLM 链路（Step1–4 + execution + live + dashboard）；旧 code 已清
 - `research/step4/` — **历史研究归档**（旧 B0/VP/XAUT union）：`configs/`、`reports/`、`base/`、`grid15m/`、`archive/`；索引 [`research/step4/README.md`](research/step4/README.md)
 - `research/step5/` — BTC 720d 研究（当前 BTC Trend；历史 CVD archive）；`research/step6/` — XAUT 254d reset（当前 XAUT Trend Short + VAL Reclaim Long；VAH satellite）
-- `data_15m/` — **canonical live root**（gitignored；BTC 34,645 obs / XAUT 24,414 obs；history raw 15m/1h；约 360d/254d obs）
-- `data_15m_720d/` — BTC 720d research root（gitignored；69,398 obs + 69,398 decisions；raw history symlink → data_15m；4.7G）
+- `data/live_fut_15m/` — **canonical live root**（gitignored；BTC 34,645 obs / XAUT 24,414 obs；history raw 15m/1h；约 360d/254d obs）
+- `data/research/btc_fut_15m_720d/` — BTC 720d research root（gitignored；69,398 obs + 69,398 decisions；raw history symlink → data/live_fut_15m；4.7G）
 - `research/step4/archive/logs-30m-20261220/` — 旧 30m live/pilot 日志归档（历史）
 - `docs/notes/` — 当前设计/冻结/研究文档；历史/已废弃文档在 `docs/archive/legacy-2026-12/`
 - `scripts/` — 当前 Step4 研究/审计 + 运维脚本；`step4_*` 为研究脚本；**新策略研究统一用 `scripts/research_audit.py`**（one-position + 显式 timeout + dev/val/full + MD/JSON/CSV；stateful 用 `--sequence-strategy`；见 [`docs/notes/research-harness.md`](docs/notes/research-harness.md)）
@@ -168,6 +186,6 @@ python3 scripts/step4_strategy_audit.py --root data_15m --symbols BTCUSDT --base
 
 - **Live rollout plan (2026-12-21)**: `docs/notes/live-rollout-plan-2026-12-21.md` — 2 symbols / 3 strategies; preflight OK; no live start/orders; paper replay pending.
 
-- **Data cleanup (2026-12-21)**: old VA68 + partial/old-profile roots (`data_15m_va68_obs`, `data_15m_720d_va68_obs`, 11.8G) deleted per user request, no backup; see `docs/notes/data-cleanup-2026-12-21.md`.
+- **Data cleanup (2026-12-21)**: old VA68 + partial/old-profile roots (`data/live_fut_15m_va68_obs`, `data/research/btc_fut_15m_720d_va68_obs`, 11.8G) deleted per user request, no backup; see `docs/notes/data-cleanup-2026-12-21.md`.
 
 - **Diagnostics v0 (2026-12-21)**: `scripts/diagnose_strategy.py` deterministic digest (research JSON + features + exchangeInfo filters); samples `research/diagnostics/2026-12-21/`; no LLM/no live.

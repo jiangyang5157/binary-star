@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only deep microstructure & forward-return diagnosis for XAUTUSDT (254d).
 
-Does NOT touch data_15m writes or logs; reads xaut_features.pkl + raw 15m klines + derived.
+Does NOT touch data/live_fut_15m writes or logs; reads xaut_features.pkl + raw 15m klines + derived.
 """
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 FEAT = ROOT / "research/step6/data/xaut_features.pkl"
-RAW15 = ROOT / "data_15m/XAUTUSDT/history/15m.jsonl"
-DERIVED_DIR = ROOT / "data_15m/XAUTUSDT/history/derived"
+RAW15 = ROOT / "data/live_fut_15m/XAUTUSDT/history/15m.jsonl"
+DERIVED_DIR = ROOT / "data/live_fut_15m/XAUTUSDT/history/derived"
 
 FEE = 0.00075
 SLIP = 1.0

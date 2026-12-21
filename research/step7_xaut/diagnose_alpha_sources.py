@@ -16,9 +16,9 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 FEAT = ROOT / "research/step6/data/xaut_features.pkl"
-RAW15 = ROOT / "data_15m/XAUTUSDT/history/15m.jsonl"
-BTC15 = ROOT / "data_15m/BTCUSDT/history/15m.jsonl"
-DERIVED_DIR = ROOT / "data_15m/XAUTUSDT/history/derived"
+RAW15 = ROOT / "data/live_fut_15m/XAUTUSDT/history/15m.jsonl"
+BTC15 = ROOT / "data/live_fut_15m/BTCUSDT/history/15m.jsonl"
+DERIVED_DIR = ROOT / "data/live_fut_15m/XAUTUSDT/history/derived"
 
 
 def load_derived_df() -> pd.DataFrame:

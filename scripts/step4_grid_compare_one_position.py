@@ -46,7 +46,7 @@ def _sim(label, root, profile, symbol, lo, hi):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--a", default="data"); ap.add_argument("--b", default="data_15m")
+    ap.add_argument("--a", default="data"); ap.add_argument("--b", default="data/live_fut_15m")
     ap.add_argument("--a-profile", default="15m_1h"); ap.add_argument("--b-profile", default="15m_1h_m15")
     ap.add_argument("--symbols", default="BTCUSDT,XAUTUSDT")
     ap.add_argument("--from", dest="ts_from", required=True); ap.add_argument("--to", dest="ts_to", required=True)

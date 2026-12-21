@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import json,time,urllib.request
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[2]; OUT=ROOT/'data_15m_eth_fut_long/ETHUSDT/history/derived'; OUT.mkdir(parents=True,exist_ok=True)
+ROOT=Path(__file__).resolve().parents[2]; OUT=ROOT/'data/research/eth_fut_15m_2020_2026/ETHUSDT/history/derived'; OUT.mkdir(parents=True,exist_ok=True)
 START=1577836800000; END=1797714000000
 def get(u):
  for i in range(5):

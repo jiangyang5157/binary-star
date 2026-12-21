@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="data_15m_720d")
+    ap.add_argument("--root", default="data/research/btc_fut_15m_720d")
     ap.add_argument("--skip-build", action="store_true")
     ap.add_argument("--from-ts", type=int, default=None)
     ap.add_argument("--to-ts", type=int, default=None)

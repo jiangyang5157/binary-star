@@ -32,10 +32,10 @@ def resample(df,rule):
  return df.set_index('dt').resample(rule,label='left',closed='left').agg(open=('open','first'),high=('high','max'),low=('low','min'),close=('close','last'),volume=('volume','sum')).dropna().reset_index()
 
 def main():
- raw=pd.DataFrame([json.loads(x) for x in open(ROOT/'data_15m_eth_fut_long/ETHUSDT/history/15m.jsonl')])
+ raw=pd.DataFrame([json.loads(x) for x in open(ROOT/'data/research/eth_fut_15m_2020_2026/ETHUSDT/history/15m.jsonl')])
  raw=raw[(raw.open_time>=START)&(raw.open_time<=END)].sort_values('open_time').drop_duplicates('open_time').reset_index(drop=True)
  raw['dt']=pd.to_datetime(raw.open_time,unit='ms',utc=True); raw['ts']=raw.open_time.astype('int64')
- h1=pd.DataFrame([json.loads(x) for x in open(ROOT/'data_15m_eth_fut_long/ETHUSDT/history/1h.jsonl')])
+ h1=pd.DataFrame([json.loads(x) for x in open(ROOT/'data/research/eth_fut_15m_2020_2026/ETHUSDT/history/1h.jsonl')])
  h1['dt']=pd.to_datetime(h1.open_time,unit='ms',utc=True); h1['ts']=h1.open_time.astype('int64')
  h1=h1[(h1.ts>=START-3*86400000)&(h1.ts<=END+86400000)].sort_values('ts').drop_duplicates('ts')
  # 15m features (current closed 15m bar)

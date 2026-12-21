@@ -30,7 +30,7 @@ def eval_cfg(df, filters, family, name, mask, side, sl_dist, target_r, limit_arr
 def main() -> None:
     df, filters = load_xaut_universe()
     # Add BTC returns for Family 6
-    btc = pd.read_json("data_15m/BTCUSDT/history/15m.jsonl", lines=True)
+    btc = pd.read_json("data/live_fut_15m/BTCUSDT/history/15m.jsonl", lines=True)
     btc["ts"] = btc["open_time"].astype("int64")
     btc = btc.sort_values("ts").drop_duplicates("ts")
     btc["btc_ret_4h"] = btc["close"].pct_change(16) * 100.0

@@ -159,7 +159,7 @@ def main() -> None:
     ap.add_argument("--sequence-strategy", required=True)
     ap.add_argument("--exchange-info", required=True)
     ap.add_argument("--features", default=None)
-    ap.add_argument("--root", default="data_15m")
+    ap.add_argument("--root", default="data/live_fut_15m")
     ap.add_argument("--standard-hours", type=float, default=72.0)
     ap.add_argument("--set", action="append", default=[])
     ap.add_argument("--label", default="candidate")

@@ -3,8 +3,8 @@
 import glob,json,statistics
 from pathlib import Path
 import pandas as pd
-files=sorted(glob.glob('data_15m_eth_fut/ETHUSDT/observation/*.json'))
-fr=pd.read_json('data_15m_eth_fut/ETHUSDT/history/derived/funding_rate.jsonl',lines=True).sort_values('ts')
+files=sorted(glob.glob('data/research/eth_fut_15m_720d/ETHUSDT/observation/*.json'))
+fr=pd.read_json('data/research/eth_fut_15m_720d/ETHUSDT/history/derived/funding_rate.jsonl',lines=True).sort_values('ts')
 frows=[(int(t),float(v)) for t,v in zip(fr.ts,fr.funding_rate)]
 ptr=0; vals=[]; n=0
 for i,f in enumerate(files):
