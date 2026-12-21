@@ -1,3 +1,5 @@
+> **2026-12-22 path rename:** data roots moved to `data/live_fut_15m` + `data/research/*`; this historical table uses pre-rename names. See [`data-layout-2026-12-22.md`](data-layout-2026-12-22.md).
+
 # Data cleanup — 2026-12-21
 
 User explicitly requested full deletion of old VA68 and partial/old-profile data, **no compression and no backup**.

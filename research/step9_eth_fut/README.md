@@ -172,3 +172,6 @@ User stopped ETH/dashboard. Data path switched:
 - Production parity: **555/555** signals; 239 tests; config_validate 0/0.
 - **No long**; still fragile (n31 no-timeout; standard quarter 0.429; 2026-concentrated; funding-only derivatives).
 - Dashboard remains **stopped**; user must restart, Arm, Start ETH. No orders placed by research.
+
+
+Historical audit artifacts (`fund_short_audit.json/.md`, etc.) contain the old `data_15m_eth_fut` data_root string as provenance; active paths are now `data/research/eth_fut_15m_720d`. See `docs/notes/data-layout-2026-12-22.md`.

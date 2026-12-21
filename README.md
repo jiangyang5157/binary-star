@@ -27,7 +27,7 @@ data/
 
 - `config/system.yaml data.root = data/live_fut_15m`
 - `.gitignore` ignores all of `data/`
-- Old `data_15m*` names are removed; scripts/docs/config point to the new paths.
+- Old `data_15m*` names are removed; scripts/docs/config point to the new paths. Mapping and reference-audit: [`data-layout-2026-12-22.md`](docs/notes/data-layout-2026-12-22.md).
 - ETH live root is futures raw + funding derived; `spot_symbols: []`; old spot ETH data deleted.
 
 ## 当前 live-bound 策略（4 个 release / 3 symbols，2026-12-21）

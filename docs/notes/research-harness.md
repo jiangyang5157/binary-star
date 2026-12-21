@@ -11,7 +11,7 @@ Before this, research was split across `step4_strategy_audit.py` (no audit timeo
 ## What it does
 
 ```text
-observations / data_15m
+observations / data/live_fut_15m
 → strategy decisions (stateless evaluator from flat config, or stateful sequence function)
 → one-position/one-owner simulation
    market: next micro open; limit: touch within pending_timeout_min
@@ -45,7 +45,7 @@ python3 scripts/research_audit.py --symbol BTCUSDT \
 
 Options:
 
-- `--root` default `data_15m`; `--symbol` default `BTCUSDT`
+- `--root` default `data/live_fut_15m`; `--symbol` default `BTCUSDT`
 - `--config` flat research config (same format as `research/step4/base/*.yaml`)
 - `--sequence-strategy path.py:function` for stateful research strategies
 - `--split all|dev|val|full`; dev `<2026-10-16`, val `>=2026-10-16`

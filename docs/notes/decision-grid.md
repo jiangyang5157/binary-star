@@ -1,6 +1,6 @@
 # Decision grid / micro × N（2026-12-19；2026-12-20 更新）
 
-> **2026-12-20 更新：已统一切到 15m。** canonical = `data_15m/` + profile `15m_1h_m15`（micro 15m × 1 → 15m decision grid）；live 与 research 使用同一配置。旧 30m `data/` 已删除；raw 15m/1h history 已移入 `data_15m/<SYM>/history/`；旧 30m 研究结果/报告保留为历史 baseline。15m 当前仅 30d pilot artifacts，正在扩 360d。下面 2026-12-19 的 30m 内容为历史记录。
+> **2026-12-20 更新：已统一切到 15m。** canonical = `data/live_fut_15m/` + profile `15m_1h_m15`（micro 15m × 1 → 15m decision grid）；live 与 research 使用同一配置。旧 30m `data/` 已删除；raw 15m/1h history 已移入 `data/live_fut_15m/<SYM>/history/`；旧 30m 研究结果/报告保留为历史 baseline。15m 当前仅 30d pilot artifacts，正在扩 360d。下面 2026-12-19 的 30m 内容为历史记录。
 
 ## 现状（不能静默改）
 
@@ -34,11 +34,11 @@
 
 ## Pilot 结果（2026-12-19）
 
-- 30d pilot（2026-11-19→12-19）：`data_15m` / profile `15m_1h_m15`；30m baseline `data` 同窗口。
+- 30d pilot（2026-11-19→12-19）：`data/live_fut_15m` / profile `15m_1h_m15`；30m baseline `data` 同窗口。
 - BTC：n 2→4，netR +0.774→+1.558，avgR +0.387→+0.389，PF 1.70→1.71，maxDD −1.11→−2.20；XAUT：n 13→25，netR +3.788→+7.033，avgR +0.291→+0.281，PF 1.45→1.45，maxDD −5.73→−10.18，fee/gross 43% 持平。
 - 15m ≈ 2× 交易/费用/回撤，per-trade edge 基本不变；样本太小（BTC 4 笔/XAUT 25 笔）**不能证明更好**。
 - 结论：**live 仍默认 30m**；15m full revalidation（BTC 720d/XAUT 9mo，root ~5–6GB，约 1–2h）未做；pilot gate 后再决定。报告：`research/step4/reports/step4-grid15m-v1-pilot.md`。
-- 路径：15m root `data_15m/`（gitignored；raw history symlink）；对比 `research/step4/grid15m/pilot_30d_comparison.{json,md}`；脚本 `scripts/step4_grid_compare.py`。
+- 路径：15m root `data/live_fut_15m/`（gitignored；raw history symlink）；对比 `research/step4/grid15m/pilot_30d_comparison.{json,md}`；脚本 `scripts/step4_grid_compare.py`。
 - 不能混合 30m/15m artifacts；raw 可共享；live actual ledger/audit 独立。
 
 ## One-position 修正（关键）
@@ -50,8 +50,8 @@
 
 ## 2026-12-20 — 15m unified（current）
 
-- `config/system.yaml`: `data.root: data_15m`, `data.profile: 15m_1h_m15`; **one config for research + live**.
+- `config/system.yaml`: `data.root: data/live_fut_15m`, `data.profile: 15m_1h_m15`; **one config for research + live**.
 - Live cycle = micro × 1 = **15m**; one-position / owner / OCO / ledger unchanged.
-- Old `data/` (30m) deleted; old 30m logs archived `research/step4/archive/logs-30m-20261220/`; raw 15m/1h moved to `data_15m/<SYM>/history/`.
-- `data_15m` current 30d pilot (2026-11-19→12-18); expand to **360d** (BTC) / all available (XAUT) add-only; profile/params/cost frozen inside root.
+- Old `data/` (30m) deleted; old 30m logs archived `research/step4/archive/logs-30m-20261220/`; raw 15m/1h moved to `data/live_fut_15m/<SYM>/history/`.
+- `data/live_fut_15m` current 30d pilot (2026-11-19→12-18); expand to **360d** (BTC) / all available (XAUT) add-only; profile/params/cost frozen inside root.
 - 15m prior pilot (30d): independent selected net ~2x, avgR same, fee/maxDD ~2x; one-position accepted unchanged, XAUT lower; not proof 15m better; current live switch is accepted risk + research track; baseline + new strategy research needed.

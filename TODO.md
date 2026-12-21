@@ -13,7 +13,7 @@
 - [ ] **VP 新策略**：`vp_regime` 仅历史参考，不复用/不绑定；limit workflow 已就绪。**2026-12-20：scenario 1（prior-day VAH/VAL rejection）与 scenario 2（LVN breakout/retest）均未通过 quality gate**；见 `research/step4/reports/step4-btc-vp-value-rejection-v1.md`、`step4-btc-vp-lvn-breakout-v1.md`。暂停 VP 固定 OCO 方向；仅在有新数据/新假设时 revisit；B0 保持。
 - [ ] **退出/fill 记账准确性**：以 exchange truth 记录 exit price/fee（API 错误不写 fallback price/fee）；继续补 fake tests + canary 验证真实 `margin_my_trades` / OCO 状态 / 实际滑点。
 - [ ] **Multi-release 真实 priority**：当前每 symbol 仅 1 个 release；用第二 release（可用研究 release）跑真实 `portfolio_decision`/`priority`/suppressed 对照；dashboard 不做 live 拖拽 priority。
-- [x] **15m unified（2026-12-20）**：canonical `data_15m/` + `15m_1h_m15`；live/research 同一 15m grid；旧 30m `data/` 已删；360d BTC/XAUT 数据已建。BTC 新 candidate `macro_pullback_btc_v1`（research，未 live-bound）见 `research/step4/reports/step4-btc-macro-pullback-v1.md`。
+- [x] **15m unified（2026-12-20）**：canonical `data/live_fut_15m/` + `15m_1h_m15`；live/research 同一 15m grid；旧 30m `data/` 已删；360d BTC/XAUT 数据已建。BTC 新 candidate `macro_pullback_btc_v1`（research，未 live-bound）见 `research/step4/reports/step4-btc-macro-pullback-v1.md`。
 - [ ] **Forward/paper validation（策略）**：BTC / XAUT v1 都只是 research candidate；n 小、XAUT short-only 且只有 9 个月下行样本；先 paper/forward，不直接重仓实盘。
 
 ## P1 — 产品化
@@ -25,7 +25,7 @@
 
 ## P2 — 技术债 / 清理
 
-- [ ] **可选数据清理**：`data_15m/`（416M，15m pilot 研究根；历史 raw 为 `data/` symlink，observation 可重建）去留由 owner 决定；`research/step4/archive/step3_reads_180d/` **已删**，不再存在；canonical `data/` **不删**。
+- [ ] **可选数据清理**：`data/live_fut_15m/`（416M，15m pilot 研究根；历史 raw 为 `data/` symlink，observation 可重建）去留由 owner 决定；`research/step4/archive/step3_reads_180d/` **已删**，不再存在；canonical `data/` **不删**。
 - [ ] **文档残留**：`docs/notes` 中带历史 banner 的文档可按需移入 `docs/archive/legacy-2026-12/notes/`；`docs/notes/evidence/dashboard-v2/` 是旧 UI 截图（历史证据）。
 - [ ] **代码注释/死代码**：`app.css` 中 Run/Evolution/Sniper/LLM 等已无页面使用的样式（约 160/253 class 无引用）；`store/paths.py`、`store/artifacts.py` 中 feature/read/decision/audit/patch/advice 等旧 helper；`run_log.py` 旧 component 列表；`profile.py` 仍保留 `read.mode`/`prompt_path` 校验。删除前需确认无测试/调用（**不要改 `key_era: profile` 的 profile 身份字段**，会影响 hash/keys）。
 - [ ] **`.git` 历史压缩（可选）**：已 untrack 大文件（tracked 510），但历史 commit 仍含大文件（`du -sh .git` ~517M）；如需干净 clone，用 `git filter-repo` 清历史并更新 tags——谨慎、需 owner 明确同意。
