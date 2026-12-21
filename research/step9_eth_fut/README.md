@@ -100,14 +100,14 @@ Funding uses the latest funding event `positioning.funding_rate.last` / `last_ts
 | n | 43 | 33 |
 | net R after interest | **+32.289** | **+56.277** |
 | avg R | +0.751 | +1.705 |
-| win rate | 48.8% (1 - ?)* | 33.3% |
+| win rate | 34.88% | 33.33% |
 | PF | 2.085 | 3.306 |
 | max DD | −6.15R | −8.39R |
 | bootstrap p05 | **+0.0174** | **+0.5913** |
 | quarter ratio | 0.571 | 0.714 |
 | TP/SL fail | 0/0 | 0/0 |
 
-*win rate is 1 − 0.488? use report; see JSON. All 8 Gate criteria PASS.
+All 8 Gate criteria PASS.
 The first run without the causal `max_tp_pct=20` feasibility filter failed only because one 2025-10-10 trade had a TP 75% below entry (outside Binance 20% PERCENT_PRICE_BY_SIDE); filtering impossible TPs is a causal exchange-feasibility rule, not fitted to returns.
 
 `z90` variant (`funding z-score >1`, same ATR/stop/TP/max20) also Passes Gate (no-TO n44 +52.73R, boot +0.217) but its standard bootstrap is −0.018 and is weaker; `pct90` is selected.
