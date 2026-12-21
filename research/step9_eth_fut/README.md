@@ -133,3 +133,29 @@ The first run without the causal `max_tp_pct=20` feasibility filter failed only 
 - **No ETH long**.
 
 Artifacts: `eth-fut-fund-short-pct90-thr85-atr60-s2.5-t8-max20.{md,json}`, `eth-fut-fund-short-z90-thr1-atr60-s2.5-t8-max20.{md,json}`, `fund_short_audit.{md,json}`, `strategies/eth_funding_short.py`, `configs/eth_funding_short.yaml`, `explore_funding_results.csv`.
+
+## Long-history funding-short validation (2020–2026 futures, raw features)
+
+`validate_funding_long.py` replays the same `eth_funding_short` rule on 2020-01→2026-12 futures (funding history 7,635 events; 244k 15m bars):
+`bearish_stack + funding 90-event percentile>85 + ATR percentile>=60 + TP-band<=20% + stop2.5ATR + TP8R + no timeout`.
+
+| split | n | net R | avg R | PF | max DD | bootstrap p05 |
+|---|---:|---:|---:|---:|---:|---:|
+| full 2020–2026 | 74 | **+79.04** | +1.068 | 2.25 | −11.10 | **+0.364** |
+| train 2020–2023 | 34 | +20.21 | +0.594 | 1.65 | −8.67 | **−0.396** |
+| OOS 2024–2026 | 40 | +58.83 | +1.471 | 2.83 | −8.54 | **+0.383** |
+| recent 2025–2026 | 36 | **+63.23** | +1.756 | 3.28 | −8.54 | — |
+
+By year: 2022 +17.93, 2023 +2.28, **2024 −4.40**, 2025 +14.09, **2026 +49.15**; 2026Q4 +33.20, 2026Q3 −8.54.
+
+**Interpretation:** the funding-crowding short has positive full/OOS/recent evidence in futures, but:
+- train 2020–2023 is weak and bootstrap negative;
+- 2024 is negative;
+- 2026 (especially Q4) dominates;
+- 74 trades over 7 years; no independent untouched OOS;
+- therefore still **fragile research candidate**, not production.
+- no ETH long candidate in futures either.
+
+**Productionization caveat:** `eth_funding_short` needs a rolling 90-funding-event percentile. The existing production `decide()` is stateless and a single observation only carries `funding_rate.percentile_168h` (7d), not 30d/90-event percentile. To release it live, we need either a stateful funding evaluator or add the 90-event percentile to observation; the current research strategy cannot be dropped into the stateless evaluator unchanged. No production evaluator/release/binding exists for it yet.
+
+**Live:** still old spot `eth_trend_short_r1` running; no switch; user must stop ETH/dashboard before data path switch.
