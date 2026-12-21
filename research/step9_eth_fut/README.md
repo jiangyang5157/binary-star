@@ -1,0 +1,75 @@
+# Step9 — ETHUSDT futures-data revalidation & long/short re-research
+
+**Status: futures revalidation FAILED to produce a Gate PASS for ETH. No ETH futures release/binding.**
+Spot research roots were deleted (`data_15m_eth`, `data_15m_eth_long`, `research/step8_eth/data`). **Live root `data_15m/ETHUSDT` spot data was NOT deleted** because the running ETH live session uses it; it must be stopped before deleting/replacing.
+
+## Data
+
+- source: **Binance Vision USD-M futures** `futures/um/monthly|daily/klines/ETHUSDT/15m|1h`
+- 720d: 15m 69,493; 1h 17,374; 2024-12-26 → 2026-12-19; gaps 0
+- funding: public `/fapi/v1/fundingRate`; 2,172 rows; written to `history/derived/funding_rate.jsonl`
+- OI/LS/taker history: not available for 720d via REST/Vision at this time (only ~30d REST); not collected
+- isolated root: `data_15m_eth_fut`; observations 68,150; features 180 columns (`eth_fut_features.pkl`, ignored)
+- Long-history futures: 2020-01-01 → 2026-12-19; 15m 244,309; 1h 61,078; root `data_15m_eth_fut_long`; features 244,308 (`eth_fut_long_features.pkl`, ignored)
+- execution remains **Spot Margin**; Gate uses spot `eth_exchange_info` + 10% APR borrow + 0.075%/side + $1 slip. Futures research vs spot execution basis is accepted (current ~4bps).
+
+## Revalidation of the existing spot release
+
+`eth_trend_short_r1` (rsi65, atr60, stop5, TP4, market) on **futures** 720d:
+
+| metric | 72h | no-timeout |
+|---|---:|---:|
+| n | 114 | 84 |
+| net R (after int.) | +2.366 | +34.64 |
+| PF | 1.045 | 1.489 |
+| max DD | −16.09R | −14.56R |
+| bootstrap p05 | **−0.3305** | **−0.1971** |
+| quarter ratio | 0.50 | 0.625 |
+| TP/SL fail | 0/0 | 0/0 |
+
+**REJECT** (bootstrap, and standard net only marginally positive).  
+→ The spot Gate PASS **does not transfer** to futures; do not silently switch the release.
+
+## Futures short scans / Gate results
+
+Full scans: `data/explore_trend_results.csv` (3,193), `data/explore_mr_results.csv` (2,304), `data/explore_long_results.csv` (2,664).
+
+All tested Gate candidates **REJECT** (mostly only bootstrap fails):
+
+| candidate | n no-TO | net no-TO | PF | DD | boot p05 | standard net | Gate |
+|---|---:|---:|---:|---:|---:|---:|---|
+| rsi65 atr60 s5 t4 (current spot recipe) | 84 | +34.64 | 1.49 | −14.56 | −0.197 | +2.37 | REJECT |
+| rsi60 atr50 s2.5 t8 | 105 | +44.00 | 1.50 | −16.77 | −0.137 | +20.07 | REJECT |
+| rsi60 atr60 s5 t4 | 53 | +20.64 | 1.58 | −7.61 | **−0.0808** | +20.13 | REJECT |
+| rsi60 atr40 s2.5 t8 | 114 | +24.09 | 1.26 | −20.25 | −0.253 | +12.15 | REJECT |
+| rsi60 atr60 s3.5 t8 | 55 | +8.62 | 1.23 | −17.14 | −0.481 | +13.16 | REJECT (tp fail 1) |
+| below55/200, no RSI, atr20 s3.5 t6 | 85 | +42.10 | 1.65 | −15.77 | −0.022 | −6.82 | REJECT |
+| below55/200, rsi50 atr40 s4 t4 | 91 | +27.34 | 1.43 | −11.71 | −0.073 | −5.63 | REJECT |
+| dnflag below55, rsi50 atr40 s4 t4 | 123 | +35.83 | 1.42 | −18.89 | **−0.0318** | +3.80 | REJECT |
+| short MR h_rsi70 atr60 s4 t6 | 106 | +13.75 | 1.20 | −19.63 | −0.262 | −7.99 | REJECT |
+
+No futures short candidate passes Gate (several are close on no-timeout but fail bootstrap; some have negative standard 72h). **Do not release a futures short.**
+
+## Long revalidation
+
+- 720d futures `explore_long.py` (2,664 configs): bullish macro/breakout/MR all positive **early only**; current/validation mostly negative or no trades. Example best `LONG bull_stack above55 atr>=60 s3.0 t6` n=105 +27.80R, early +34.32, current −6.51, validation −1.06 — not current-valid.
+- 2020–2026 futures long scans (`explore_long_regime.py` 384; `explore_long_tight.py` 256): full/train positive but recent 2025–2026 weak/negative; `PB` large TP candidates not price-band-safe; no durable current long.
+- **No ETH long candidate**; no Gate run can fix a regime/current-edge failure.
+
+## Conclusion / live decision
+
+- **Futures data does not validate the previous spot short, and produces no Gate PASS long or short.**
+- **Current live ETH is still the old spot-based `eth_trend_short_r1`, running**; it is fragile and futures-failed. I did **not** stop it (user manages dashboard) and did **not** delete its live data.
+- Recommended: **stop ETH live now**; then we can delete `data_15m/ETHUSDT` spot live data and decide whether to keep ETH out of live until a futures-validated candidate exists (or accept the old spot canary separately).
+- BTC/XAUT live untouched; they do not use ETH data.
+- Next if continuing: use funding/OI/LS more carefully; but OI/LS 720d history is not available in this archive path; funding was fetched. A proper futures long/positioning study needs longer derivatives history.
+
+## Artifacts
+
+- `revalidate_short_rsi65.{md,json}`
+- `eth-fut-short-*`, `eth-fut-v2-*`, `eth-fut-short-mr-*` Gate reports
+- `explore_trend.py`, `explore_mr.py`, `explore_long.py`, `explore_long_regime.py`, `explore_long_tight.py`
+- `strategies/eth_short_v2.py`, `configs/eth_short_v2.yaml`
+- `research/experiments.jsonl`: futures Gate entries + 8,801-scan batch; cumulative **51,394**
+
+**No ETH futures release; no ETH live switch; no live orders were placed by this research.**

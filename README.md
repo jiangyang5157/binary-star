@@ -14,6 +14,8 @@
 
 ## 当前 live-bound 策略（4 个 release / 3 symbols，2026-12-21）
 
+> **ETH futures revalidation (2026-12-21):** spot ETH research data deleted; futures revalidation produced **no Gate PASS** long or short; the old spot `eth_trend_short_r1` still runs in the existing live process but is **not futures-validated**. See [`research/step9_eth_fut/README.md`](research/step9_eth_fut/README.md). Do not switch ETH to futures until a new release is validated.
+
 | symbol | release | strategy | 方向 | priority | n | net R (research) | PF | maxDD | 备注 |
 |---|---|---|---|---|---:|---:|---:|---:|---|
 | BTCUSDT | `btc_trend_pullback_limit_r1` | `trend_pullback_limit` | long+short | 10 | 49 | **+40.395R** | 1.99 | −14.33 | 72h audit；limit @ EMA21；2.5ATR stop / 6R TP |

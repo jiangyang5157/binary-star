@@ -1,3 +1,5 @@
+> **SUPERSEDED / spot data deleted (2026-12-21):** spot roots `data_15m_eth`, `data_15m_eth_long` and `research/step8_eth/data` were deleted. Futures revalidation is in `research/step9_eth_fut/README.md`; it produced no Gate PASS long or short. Live `data_15m/ETHUSDT` spot data was retained only because the old spot ETH live session was still running.
+
 # Step8 — ETHUSDT spot-margin long/short research (2026-12-21)
 
 **Status: research only. No live binding, no release, no orders.**
