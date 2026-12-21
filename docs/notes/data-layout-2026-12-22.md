@@ -28,3 +28,8 @@ Synced to new paths:
 - `.gitignore`: ignores `data/` (and legacy `data_*/`)
 
 **Intentionally historical (not rewritten):** generated research reports/audits/JSON and old notes under `research/step4/reports/`, `research/step5/`, `research/step6/`, `research/step7_xaut/`, `research/step8_eth/`, `research/step9_eth_fut/*_audit*`, `research/experiments.jsonl` still contain old path strings as provenance of when they were generated. Runtime code never reads those report paths. If you want historical reports mass-rewritten to new names, that is a separate docs-only cleanup; mapping is in this file.
+
+
+## Broken symlinks found and fixed (2026-12-22)
+
+After moving `data_15m` → `data/live_fut_15m`, the 720d BTC research root had two old relative symlinks (`data/research/btc_fut_15m_720d/{BTCUSDT,XAUTUSDT}/history -> ../../data_15m/...`) that became broken. Fixed to `../../../live_fut_15m/{BTCUSDT,XAUTUSDT}/history`; both resolve. No other symlinks were found under `data/`. This was a real missed reference in the rename audit.

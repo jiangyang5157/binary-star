@@ -12,6 +12,10 @@
 - **Live A + multi-symbol live**：`BinanceMarginBroker` + `LiveLoop`；`/live` 为真实 live 页面（Arm/Disarm + per-symbol Start/Stop）；**无 env gate**。
 - **Dashboard**：`/overview` `/live` `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；dashboard API 使用语义路径（见下，不再有 `/api/step4` 或 `*_v2` 文件）。
 
+## Step10 alignment impact (2026-12-22)
+
+Offline EMA8/21/55 fast-trend experiment: BTC fast **REJECT** (more orders, bootstrap negative); ETH fast **PASS** (orders +46–58%, net +12–18%, PF/DD/bootstrap softer). No live changes. See [`research/step10_alignment/README.md`](research/step10_alignment/README.md).
+
 ## Data layout (2026-12-22)
 
 All local data roots now live under `data/` with a uniform naming convention `<scope>_<asset?>_<venue>_<tf>_<range>`:
