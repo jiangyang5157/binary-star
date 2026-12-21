@@ -460,3 +460,21 @@ def test_live_loop_pending_limit_snapshot_and_timeout(tmp_path, monkeypatch):
     st = loop.status()
     assert st["pending"] is None
     assert any(e["type"] == "cancelled" and e["reason"] == "pending_timeout" for e in loop.ledger.events())
+
+
+def test_orphan_manual_position_close_clears_tracking_and_does_not_block_loop():
+    """Manual/orphan position close must not raise forever with unknown fill_ts."""
+    c = FakeMarginClient()
+    b = BinanceMarginBroker(c, "XAUTUSDT", bar_ms=900_000)
+    c.position = SimpleNamespace(net_qty=0.5)
+    c.avg = 100.0
+    b.on_bar({"close": 100.0})
+    assert b.drain_events() == [] and b._tracked is not None and b._tracked["fill_ts"] == 0
+    c.position = None
+    c.trades = []
+    # Before the fix this raised RuntimeError on every tick.
+    b.on_bar({"close": 100.0})
+    assert b._tracked is None
+    assert b.drain_events() == []
+    # Flat now: broker remains usable for the next live cycle.
+    assert b.get_position("XAUTUSDT") is None

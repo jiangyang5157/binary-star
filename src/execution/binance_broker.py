@@ -173,7 +173,17 @@ class BinanceMarginBroker:
             tr = self._tracked
             since = int(tr.get("fill_ts") or 0)
             if since <= 0:
-                raise RuntimeError("exit detected but fill timestamp unknown; refusing to aggregate trades")
+                # Orphan/manual position (not opened by this live loop, or adopted after a
+                # restart without a fill timestamp): there is no owner/execution_ref to
+                # attribute, so do NOT emit an exit event or aggregate trades.  Clear the
+                # tracking state and continue: otherwise every tick raises forever and
+                # blocks future live decision cycles on this symbol.
+                logger.warning(
+                    "orphan position closed without fill timestamp; clearing tracking "
+                    "(no trade attribution) | symbol=%s side=%s qty=%s",
+                    self.symbol, tr.get("side"), tr.get("qty"))
+                self._tracked = None
+                return
             closing = self._exit_side(tr["side"])
             rows = []
             for t in self._trades():

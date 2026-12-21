@@ -145,3 +145,11 @@ Anonymous risk report confirmed; do **not** Arm/Start XAUT live:
 - Estimated fills: combo n75 / 254d = **0.295/day**, ~1 per 3.4 days, ~8.9/month; busiest suppression; market orders, no pending; no guarantee.
 - Important caveat: pair is a post-hoc combo; individual Gate REJECT; combo no-timeout bootstrap p05 +0.007 from `check_portfolio_combo.py`; **not official 72h dual Gate**; canary only; do not treat as validated production.
 - **Dashboard server restart required** to load new strategy modules/releases; do not restart while BTC has open position/pending order.
+
+
+## 2026-12-21 — orphan/manual close fix
+
+- Manual XAUT position while live running was adopted as orphan `_tracked` (fill_ts=0); manual close raised `exit detected but fill timestamp unknown; refusing to aggregate trades` every tick, blocking XAUT decisions.
+- Fix: when an orphan `_tracked` position goes flat with unknown fill_ts, log warning + clear `_tracked` + return; no exit event / no trade attribution (manual trade not owned by live ledger). BTC unaffected.
+- Regression test added in `tests/unit/test_live_broker.py`.
+- **Restart dashboard to load fix**; old process still has the blocking behavior.
