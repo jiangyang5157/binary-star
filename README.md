@@ -1,6 +1,6 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
-> **Status (2026-12-21)**：**canonical 15m unified**（`data_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC Trend Pullback Limit** + **XAUT Step7 pair: ny_pdvah_rejection_short (10) + capitulation_bounce_long (20)** + **ETH Step8 short: eth_trend_short (10)**；research/audit horizon **72h**（旧 profile 48 仅作为无 override 的全局默认）；live **无 position timeout**，仅 SL/TP。production parity verified（BTC 69/69；Step7 XAUT ny 301/301、cap 153/153；ETH 385/385 signals）；**239 tests**；BTC/XAUT canary 由用户启动；ETH Step8 short 已 release/binding（spot data path），尚未自动启动；full paper replay pending。见 [`live-rollout-plan-2026-12-21.md`](docs/notes/live-rollout-plan-2026-12-21.md)、[`xaut-strategy-reset-2026-12.md`](docs/notes/xaut-strategy-reset-2026-12.md)。
+> **Status (2026-12-21)**：**canonical 15m unified**（`data_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC Trend Pullback Limit** + **XAUT Step7 pair: ny_pdvah_rejection_short (10) + capitulation_bounce_long (20)** + **ETH Step8 short: eth_trend_short (10)**；research/audit horizon **72h**（旧 profile 48 仅作为无 override 的全局默认）；live **无 position timeout**，仅 SL/TP。production parity verified（BTC 69/69；Step7 XAUT ny 301/301、cap 153/153；ETH funding-short 555/555 signals）；**239 tests**；BTC/XAUT canary 由用户启动；ETH **futures funding-short** 已 release/binding；dashboard 当前由用户停止，待其重启/Start；full paper replay pending。见 [`live-rollout-plan-2026-12-21.md`](docs/notes/live-rollout-plan-2026-12-21.md)、[`xaut-strategy-reset-2026-12.md`](docs/notes/xaut-strategy-reset-2026-12.md)。
 
 ## 当前是什么
 
@@ -14,14 +14,14 @@
 
 ## 当前 live-bound 策略（4 个 release / 3 symbols，2026-12-21）
 
-> **ETH futures revalidation (2026-12-21):** spot ETH research data deleted. The old spot `eth_trend_short_r1` **fails futures revalidation**; a new **futures funding-crowding short** research candidate (`eth_funding_short`, Gate PASS, n=33 no-timeout, fragile) was found but is **not released/bound**. The old spot ETH release still runs in the existing live process. No long candidate. See [`research/step9_eth_fut/README.md`](research/step9_eth_fut/README.md); do not switch live until a new release/parity and user stop/restart.
+> **ETH futures switch (2026-12-22):** after user stopped ETH/dashboard, live root `data_15m/ETHUSDT` was replaced with **USD-M futures** raw+funding; spot research roots deleted; old spot `eth_trend_short_r1` is no longer bound. New **futures funding-crowding short `eth_funding_short_r1`** is release/bound (Gate PASS field-based candidate; n=31 no-timeout; fragile; **no long**). Dashboard is stopped; user must restart and Arm/Start ETH. See [`research/step9_eth_fut/README.md`](research/step9_eth_fut/README.md).
 
 | symbol | release | strategy | 方向 | priority | n | net R (research) | PF | maxDD | 备注 |
 |---|---|---|---|---|---:|---:|---:|---:|---|
 | BTCUSDT | `btc_trend_pullback_limit_r1` | `trend_pullback_limit` | long+short | 10 | 49 | **+40.395R** | 1.99 | −14.33 | 72h audit；limit @ EMA21；2.5ATR stop / 6R TP |
 | XAUTUSDT | `ny_pdvah_rejection_short_r1` | `ny_pdvah_rejection_short` | short-only | 10 | 49 | **+17.896R** (no-TO after int.) | 1.58 | −9.42 | Step7 pair short leg；12–17 UTC PD VAH rejection；2hATR SL / 3R TP；market |
 | XAUTUSDT | `capitulation_bounce_long_r1` | `capitulation_bounce_long` | long-only | 20 | 32 | **+6.110R** (no-TO after int.) | 1.43 | −4.73 | Step7 pair long leg；h_adx≥40 + bear DI + RSI<35 + CLV>0.3；2.5hATR SL / 1.5R TP；market |
-| ETHUSDT | `eth_trend_short_r1` | `eth_trend_short` | short-only | 10 | 45 | **+35.277R** (no-TO after int.) | 2.26 | −8.44 | Step8 spot；Gate PASS but **fragile**：macro bearish_stack + RSI>65 + ATR pct≥60；5ATR SL / 4R TP；market；early boot −0.157 |
+| ETHUSDT | `eth_funding_short_r1` | `eth_funding_short` | short-only | 10 | 31 | **+50.775R** (no-TO after int.) | 3.20 | −4.62 | **futures funding-crowding short (new, 2026-12-22)**：bearish_stack + funding 90-event pct>85 + ATR pct≥60 + TP band≤20%；2.5ATR SL / 8R TP；market；fragile；no line long |
 
 - ETHUSDT: `max_positions=1`, `selection=priority`；仅 short `eth_trend_short`，`live_enabled: true`；数据走 **spot**（`data.spot_symbols`），不是 futures；**无 ETH long**。
 - XAUT: `max_positions=1`, `selection=priority`；Step7 pair 共享一个 position；priority 10 `ny_pdvah_rejection_short` 优先；`live_enabled: true`（release 2026-12-21）。

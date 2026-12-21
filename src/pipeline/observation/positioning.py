@@ -67,6 +67,11 @@ def _pct_rank(series: List[tuple], ts: int, value, lookback_h: int = LOOKBACK_H)
     return sum(1 for v in vals if v <= value) / len(vals) * 100.0
 
 
+def _last_events(series: List[tuple], ts: int, n: int = 90) -> List[float]:
+    vals = [v for t, v in series if t <= ts]
+    return vals[-n:]
+
+
 def _z(series: List[tuple], ts: int, value, lookback_h: int = LOOKBACK_H) -> Optional[float]:
     vals = [v for t, v in series if ts - lookback_h * HOUR <= t <= ts]
     if len(vals) < 3 or value is None:
@@ -128,6 +133,12 @@ def build_positioning(derived: Optional[Dict[str, Any]], ts: int, cfg: dict,
     funding: Dict[str, Any] = {"available": bool(fr_rows and fr_ts is not None and ts - fr_ts <= 24 * HOUR)}
     if funding["available"]:
         pct = _pct_rank(fr_rows, ts, fr_last)
+        ev = _last_events(fr_rows, ts, 90)
+        pct90 = (sum(1 for v in ev if v <= fr_last) / len(ev) * 100.0) if len(ev) >= 90 and fr_last is not None else None
+        z90 = None
+        if len(ev) >= 90 and fr_last is not None:
+            mu90 = statistics.mean(ev); sd90 = statistics.pstdev(ev)
+            z90 = (fr_last - mu90) / sd90 if sd90 > 0 else None
         state = "neutral"
         if pct is not None and pct >= fh:
             state = "high"
@@ -140,6 +151,7 @@ def build_positioning(derived: Optional[Dict[str, Any]], ts: int, cfg: dict,
             "mean_24h": _num(statistics.mean(fr24), 8) if fr24 else None,
             "sum_24h": _num(sum(fr24), 8) if fr24 else None,
             "percentile_168h": _num(pct, 1), "z_168h": _num(_z(fr_rows, ts, fr_last), 3),
+            "percentile_90e": _num(pct90, 6), "z_90e": _num(z90, 6),
             "state": state,
         })
     # OI × price 24h

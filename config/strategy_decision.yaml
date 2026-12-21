@@ -49,8 +49,8 @@ symbols:
       selection: priority
       live_enabled: true      # Step8 ETH short-trend release (Gate PASS, fragile; no long)
     strategies:
-      - strategy: eth_trend_short
-        release: eth_trend_short_r1
+      - strategy: eth_funding_short
+        release: eth_funding_short_r1
         priority: 10
-        read_mode: none        # Step8 ETH short only; spot data path
+        read_mode: none        # Step9 ETH futures funding-crowding short; Spot Margin execution
     # exit_overlay 不 override → 默认 none

@@ -166,3 +166,16 @@ Anonymous risk report confirmed; do **not** Arm/Start XAUT live:
 - Parity: research signals 385 / production 385; tests **239 passed**; config_validate 0/0.
 - **Dashboard restart required** to load new code/config and use ETH spot path; do not restart while BTC/XAUT has open position/pending. I did not start/stop the dashboard.
 - Caveat: P1 spot vs futures for BTC/XAUT remains unchanged; ETH is spot. Full paper replay pending.
+
+
+## 2026-12-22 — ETH futures funding-short live release (post user stop)
+
+- User stopped ETH + dashboard; live spot `data_15m/ETHUSDT` was deleted and replaced with **USD-M futures** raw + funding derived; `spot_symbols` is now `[]`.
+- Old spot `eth_trend_short_r1` unbound (it failed futures revalidation).
+- New release/binding: `eth_funding_short_r1` / `eth_funding_short` (short-only, priority 10, `live_enabled: true`), execution remains **Spot Margin**.
+- Rule: macro bearish_stack + funding_rate 90-event percentile >85 + micro ATR percentile>=60 + TP band feasibility (`target_r*atr_stop*ATR/close <=20%`); market short; SL 2.5×ATR; TP 8R; no timeout; risk 0.5%.
+- Observation: added additive `positioning.funding_rate.percentile_90e` / `z_90e`; backfilled 68,150 futures research observations; live builds on demand.
+- Gate (field-based candidate): std n39 +31.98R PF2.17 DD−9.68; no-TO n31 +50.78R PF3.20 DD−4.62; boot p05 +0.0309 / +0.5057; 0 TP/SL fail; quarter ratio noTO 0.714.
+- Production parity 555/555 signals; 239 tests; config_validate 0/0.
+- **Fragile**: no-timeout n31; 2026 concentration; standard quarter 0.429; 2020–2026 validation event-based: train weak/2024 negative/2026 dominated; funding-only data (OI/LS long history unavailable). **No long**.
+- Dashboard was not restarted by agent; user must restart, Arm and Start ETH.

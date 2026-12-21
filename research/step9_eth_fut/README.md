@@ -159,3 +159,16 @@ By year: 2022 +17.93, 2023 +2.28, **2024 −4.40**, 2025 +14.09, **2026 +49.15**
 **Productionization caveat:** `eth_funding_short` needs a rolling 90-funding-event percentile. The existing production `decide()` is stateless and a single observation only carries `funding_rate.percentile_168h` (7d), not 30d/90-event percentile. To release it live, we need either a stateful funding evaluator or add the 90-event percentile to observation; the current research strategy cannot be dropped into the stateless evaluator unchanged. No production evaluator/release/binding exists for it yet.
 
 **Live:** still old spot `eth_trend_short_r1` running; no switch; user must stop ETH/dashboard before data path switch.
+
+
+## 2026-12-22 — field-based production release (after user stop)
+
+User stopped ETH/dashboard. Data path switched:
+
+- deleted live spot `data_15m/ETHUSDT` (old spot) and replaced it with **USD-M futures** raw + funding derived; `config/system.yaml spot_symbols: []`.
+- added additive observation fields `positioning.funding_rate.percentile_90e` / `z_90e` (backfilled 68,150 research observations; live observations build with them).
+- production evaluator `src/pipeline/strategy_decision/eth_funding_short.py`; release `config/strategies/eth_funding_short_r1.yaml`; binding `ETHUSDT -> eth_funding_short_r1` priority10, live_enabled true; old spot `eth_trend_short_r1` unbound.
+- **Field-based Gate PASS** (uses observation `percentile_90e`; matches production exactly): std n39 +31.975R PF2.17 DD−9.68; no-TO n31 +50.775R PF3.20 DD−4.62; boot p05 +0.0309/+0.5057; 0 TP/SL; quarter noTO 0.714. Report `eth-fut-fund-field-pct90-thr85-atr60-s2.5-t8-max20.{md,json}`.
+- Production parity: **555/555** signals; 239 tests; config_validate 0/0.
+- **No long**; still fragile (n31 no-timeout; standard quarter 0.429; 2026-concentrated; funding-only derivatives).
+- Dashboard remains **stopped**; user must restart, Arm, Start ETH. No orders placed by research.
