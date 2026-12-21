@@ -1,0 +1,90 @@
+{
+ "ts": "2026-12-21T00:11:18.936859+00:00",
+ "kind": "experiment",
+ "label": "xaut-step7-macro-vah-short",
+ "symbol": "XAUTUSDT",
+ "config": "research/step7_xaut/macro_vah_short.yaml",
+ "sequence_strategy": "research/step7_xaut/strategies.py:macro_vah_rejection_short",
+ "sets": [],
+ "standard_hours": 72.0,
+ "borrow_apr": 0.1,
+ "metrics_standard": {
+  "n": 35,
+  "net_r": 10.162,
+  "net_r_before_interest": 12.012,
+  "avg_r": 0.29,
+  "interest_drag_r": 1.85,
+  "win_rate": 0.4857,
+  "pf": 1.5179297491861983,
+  "max_dd_r": -5.506702863242285,
+  "timeout_n": 7,
+  "filter_has": true,
+  "tp_fail": 0,
+  "sl_fail": 0,
+  "tp_fail_rate": 0.0,
+  "bootstrap_p05": -0.199,
+  "bootstrap_net_p05": -6.967,
+  "quarter_ratio": 1.0,
+  "quarters": [
+   {
+    "q": "2026Q2",
+    "net_r": 6.224
+   },
+   {
+    "q": "2026Q3",
+    "net_r": 3.121
+   },
+   {
+    "q": "2026Q4",
+    "net_r": 2.668
+   }
+  ]
+ },
+ "metrics_no_timeout": {
+  "n": 33,
+  "net_r": 13.095,
+  "net_r_before_interest": 15.305,
+  "avg_r": 0.397,
+  "interest_drag_r": 2.209,
+  "win_rate": 0.4545,
+  "pf": 1.637561988515309,
+  "max_dd_r": -5.506702863242287,
+  "timeout_n": 0,
+  "filter_has": true,
+  "tp_fail": 0,
+  "sl_fail": 0,
+  "tp_fail_rate": 0.0,
+  "bootstrap_p05": -0.1406,
+  "bootstrap_net_p05": -4.639,
+  "quarter_ratio": 1.0,
+  "quarters": [
+   {
+    "q": "2026Q2",
+    "net_r": 8.281
+   },
+   {
+    "q": "2026Q3",
+    "net_r": 1.162
+   },
+   {
+    "q": "2026Q4",
+    "net_r": 5.862
+   }
+  ]
+ },
+ "criteria": {
+  "no_timeout_net_r>0": true,
+  "standard_net_r>0": true,
+  "n>=min_n": true,
+  "bootstrap_p05>min": false,
+  "quarter_positive_ratio>=min": true,
+  "tp_exceedance==0": true,
+  "sl_exceedance==0": true,
+  "interest:net_r>0": true
+ },
+ "verdict": "REJECT",
+ "reject_reasons": [
+  "bootstrap_p05>min"
+ ],
+ "exchange_info": "research/diagnostics/2026-12-21/xaut_exchange_info.json"
+}

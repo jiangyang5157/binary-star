@@ -136,3 +136,12 @@ Anonymous risk report confirmed; do **not** Arm/Start XAUT live:
   - 3R: n41 but bootstrap p05 <0, quarter ratio 2/3.
 - Therefore XAUT Trend B does not pass the gate; XAUT remains paused; VAL=C; BTC is the only live candidate.
 - Reports: `research/experiments/2026-12-21/`; tests 235; no live start/orders.
+
+
+## 2026-12-21 — Step7 XAUT pair release
+
+- Released `ny_pdvah_rejection_short_r1` (short, priority 10) + `capitulation_bounce_long_r1` (long, priority 20); XAUT `live_enabled: true`; old Step6 Trend/VAL removed; `macro_vah_rejection_short` not selected.
+- Production parity: ny **301/301**, cap **153/153** signals; 235 tests; config_validate 0/0.
+- Estimated fills: combo n75 / 254d = **0.295/day**, ~1 per 3.4 days, ~8.9/month; busiest suppression; market orders, no pending; no guarantee.
+- Important caveat: pair is a post-hoc combo; individual Gate REJECT; combo no-timeout bootstrap p05 +0.007 from `check_portfolio_combo.py`; **not official 72h dual Gate**; canary only; do not treat as validated production.
+- **Dashboard server restart required** to load new strategy modules/releases; do not restart while BTC has open position/pending order.

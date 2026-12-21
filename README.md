@@ -1,6 +1,6 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
-> **Status (2026-12-21)**：**canonical 15m unified**（`data_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC Trend Pullback Limit** + **XAUT Trend Pullback Short (priority 10) + XAUT VAL Reclaim Long (priority 20)**；research/audit horizon **72h**（旧 profile 48 仅作为无 override 的全局默认）；live **无 position timeout**，仅 SL/TP。production entry parity verified；**228 tests**；**尚未启动 live / 无 live orders**，完整 paper replay pending。见 [`live-rollout-plan-2026-12-21.md`](docs/notes/live-rollout-plan-2026-12-21.md)、[`xaut-strategy-reset-2026-12.md`](docs/notes/xaut-strategy-reset-2026-12.md)。
+> **Status (2026-12-21)**：**canonical 15m unified**（`data_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC Trend Pullback Limit** + **XAUT Step7 pair: ny_pdvah_rejection_short (priority 10) + capitulation_bounce_long (priority 20)**；research/audit horizon **72h**（旧 profile 48 仅作为无 override 的全局默认）；live **无 position timeout**，仅 SL/TP。production parity verified（BTC 69/69；Step7 XAUT ny 301/301、cap 153/153）；**235 tests**；BTC canary 由用户启动；XAUT Step7 pair 已 release/binding，尚未自动启动；full paper replay pending。见 [`live-rollout-plan-2026-12-21.md`](docs/notes/live-rollout-plan-2026-12-21.md)、[`xaut-strategy-reset-2026-12.md`](docs/notes/xaut-strategy-reset-2026-12.md)。
 
 ## 当前是什么
 
@@ -17,13 +17,14 @@
 | symbol | release | strategy | 方向 | priority | n | net R (research) | PF | maxDD | 备注 |
 |---|---|---|---|---|---:|---:|---:|---:|---|
 | BTCUSDT | `btc_trend_pullback_limit_r1` | `trend_pullback_limit` | long+short | 10 | 49 | **+40.395R** | 1.99 | −14.33 | 72h audit；limit @ EMA21；2.5ATR stop / 6R TP |
-| XAUTUSDT | `xaut_trend_pullback_short_r1` | `xaut_trend_pullback_short` | short-only | 10 | 49 | **+32.724R** | 1.95 | −11.06 | 72h audit；ATR pct≥50；5ATR stop / 20R TP；limit @ EMA21 |
-| XAUTUSDT | `xaut_val_reclaim_long_r1` | `xaut_val_reclaim_long` | long-only | 20 | 45 | **+13.565R** | 1.49 | −6.78 | 72h audit；macro VAL sweep/reclaim；5ATR stop / 20R TP；market |
+| XAUTUSDT | `ny_pdvah_rejection_short_r1` | `ny_pdvah_rejection_short` | short-only | 10 | 49 | **+17.896R** (no-TO after int.) | 1.58 | −9.42 | Step7 pair short leg；12–17 UTC PD VAH rejection；2hATR SL / 3R TP；market |
+| XAUTUSDT | `capitulation_bounce_long_r1` | `capitulation_bounce_long` | long-only | 20 | 32 | **+6.110R** (no-TO after int.) | 1.43 | −4.73 | Step7 pair long leg；h_adx≥40 + bear DI + RSI<35 + CLV>0.3；2.5hATR SL / 1.5R TP；market |
 
-- XAUT: `max_positions=1`, `selection=priority`；两个 XAUT 资产共享一个 position；priority 10 Trend Short 优先。
-- `XAUT VAH Rejection Short`（short-only mean-reversion，high-win n22 +5.164R，win 63.6%）保留为 **research satellite**，**未绑定 live**。
-- **research only / 未 live-start**；全 720d/254d 用于诊断，无 pristine OOS；live no position timeout；72h 仅 research/audit。
-- 详见: [`research/step5/reports/btc-trend-pullback-limit.md`](research/step5/reports/btc-trend-pullback-limit.md)、[`research/step6/reports/xaut-trend-pullback-short.md`](research/step6/reports/xaut-trend-pullback-short.md)、[`research/step6/reports/xaut-val-reclaim-long.md`](research/step6/reports/xaut-val-reclaim-long.md)。
+- XAUT: `max_positions=1`, `selection=priority`；Step7 pair 共享一个 position；priority 10 `ny_pdvah_rejection_short` 优先；`live_enabled: true`（release 2026-12-21）。
+- Step7 pair combo (`check_portfolio_combo.py`, no-timeout, 10% APR, one-position priority): n75 +24.10R, avg +0.321R, PF1.59, DD−8.5R, bootstrap p05 **+0.007**, 3/3 quarters positive; **post-hoc combo; not official 72h dual gate; canary only**.
+- `XAUT VAH Rejection Short` is Step6 research satellite, unbound; Step6 Trend/VAL removed from live binding. `macro_vah_rejection_short` Step7 backup, not selected.
+- **research only / canary caveat**: all 720d/254d in-sample; no pristine OOS; live no position timeout; 72h research/audit only.
+- Step7 details: [`research/step7_xaut/README.md`](research/step7_xaut/README.md); Step6 details: [`research/step6/reports/xaut-trend-pullback-short.md`](research/step6/reports/xaut-trend-pullback-short.md).
 - 历史旧候选（不再 live-bound，只读归档）：`ema_adx_band_btc_v1`（BTC B0）与 `ema_macro_trend_xaut_v1`（XAUT old EMA）；文档 [`step4-btc-v1.md`](docs/notes/step4-btc-v1.md)、[`step4-xaut-v1.md`](docs/notes/step4-xaut-v1.md) 仅作历史参考。
 
 ## 当前 Flow（0-LLM）

@@ -34,7 +34,7 @@ def _cfg(tmp_path, monkeypatch):
 
 def _write_strategy(cfg, *, ts=TS, key="d1", side="long", entry=100.0, sl=90.0, tp=110.0):
     p = {"stage": "strategy_decision", "key": key, "ts": ts, "symbol": ROOT,
-         "release": "xaut_trend_pullback_short_r1", "strategy_id": "xaut_trend_pullback_short",
+         "release": "ny_pdvah_rejection_short_r1", "strategy_id": "ny_pdvah_rejection_short",
          "decision": {"action": "enter", "side": side,
                       "order_intent": {"order_type": "market", "entry": entry,
                                        "stop_loss": sl, "take_profit": tp, "risk_pct": 0.5}}}
@@ -65,7 +65,7 @@ def test_strategy_decision_source_maps_intent_and_hold(tmp_path, monkeypatch):
     # HOLD artifact at a later ts → no intent
     later = TS + 900_000
     p = {"stage": "strategy_decision", "key": "d2", "ts": later, "symbol": ROOT,
-         "release": "xaut_trend_pullback_short_r1", "strategy_id": "xaut_trend_pullback_short",
+         "release": "ny_pdvah_rejection_short_r1", "strategy_id": "ny_pdvah_rejection_short",
          "decision": {"action": "hold", "side": "none", "order_intent": None}}
     artifacts.write_artifact("strategy_decision", ROOT, later, "d2", p, cfg)
     v2 = src.latest(ROOT)
@@ -74,7 +74,7 @@ def test_strategy_decision_source_maps_intent_and_hold(tmp_path, monkeypatch):
 
 def test_portfolio_decision_source_maps_selected(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path, monkeypatch)
-    sel = {"release": "xaut_trend_pullback_short_r1", "strategy": "xaut_trend_pullback_short", "priority": 10,
+    sel = {"release": "ny_pdvah_rejection_short_r1", "strategy": "ny_pdvah_rejection_short", "priority": 10,
            "side": "short", "decision_key": "ck",
            "order_intent": {"order_type": "market", "entry": 100.0, "stop_loss": 110.0,
                             "take_profit": 80.0, "risk_pct": 0.5}}
@@ -135,7 +135,7 @@ def test_runner_one_order_actual_tp_and_audit(tmp_path, monkeypatch):
     assert a["execution_ref"] == trade["execution_ref"] and a["outcome"]["actual"] is True
     assert a["outcome"]["entry"] == 100.0 and a["outcome"]["exit"] == 110.0
     assert a["outcome"]["exit_reason"] == "tp"
-    assert a["selected"]["release"] == "xaut_trend_pullback_short_r1"
+    assert a["selected"]["release"] == "ny_pdvah_rejection_short_r1"
     # idempotent reuse
     assert audit_symbol(ROOT, cfg)["reused"] == 1
 

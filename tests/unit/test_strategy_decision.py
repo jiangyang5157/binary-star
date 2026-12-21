@@ -162,20 +162,20 @@ def test_symbol_binding_and_read_support_contract():
     assert dc["order_types"] == ["limit"] and dc["default_order_type"] == "limit"
     assert dc["symbol"] == "BTCUSDT"
     xc = load_decision_config("XAUTUSDT")
-    assert xc["strategy"] == "xaut_trend_pullback_short" and xc["release"] == "xaut_trend_pullback_short_r1"
+    assert xc["strategy"] == "ny_pdvah_rejection_short" and xc["release"] == "ny_pdvah_rejection_short_r1"
     assert xc["read_mode"] == "none" and xc["read_support"] == ["none"]
     assert xc["exit_overlay"] == {"mode": "none"}
-    assert xc["order_types"] == ["limit"] and xc["default_order_type"] == "limit"
-    p = xc["xaut_trend_pullback_short"]
-    assert p["atr_stop"] == 5.0 and p["target_r"] == 20.0 and p["min_atr_percentile"] == 50
+    assert xc["order_types"] == ["market"] and xc["default_order_type"] == "market"
+    p = xc["ny_pdvah_rejection_short"]
+    assert p["stop_h_atr"] == 2.0 and p["target_r"] == 3.0 and p["min_atr_percentile"] == 40
     from src.pipeline.strategy_decision.config import load_decision_portfolio
     xport = load_decision_portfolio("XAUTUSDT")
     xp = xport["strategies"]
-    # XAUT is paused: VAL removed (C); Trend old 20R remains as a non-live placeholder.
-    assert xport["portfolio"].get("live_enabled") is False
-    assert [x["strategy"] for x in xp] == ["xaut_trend_pullback_short"]
-    assert [x["priority"] for x in xp] == [10]
-    assert xp[0]["order_types"] == ["limit"]
+    # Step7 pair release: ny short + cap long; old Step6 XAUT binding removed.
+    assert xport["portfolio"].get("live_enabled") is True
+    assert [x["strategy"] for x in xp] == ["ny_pdvah_rejection_short", "capitulation_bounce_long"]
+    assert [x["priority"] for x in xp] == [10, 20]
+    assert xp[0]["order_types"] == ["market"] and xp[1]["order_types"] == ["market"]
     with pytest.raises(ValueError):
         load_decision_config("ETHUSDT")           # unknown/unbound symbol → fail-closed
     bad = copy.deepcopy(dc); bad["read_mode"] = "required"

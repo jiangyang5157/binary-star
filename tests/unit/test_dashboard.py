@@ -12,8 +12,8 @@ def _setup(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
     ts = 1796052600000
-    sel = {"release": "xaut_trend_pullback_short_r1", "strategy": "xaut_trend_pullback_short", "priority": 10,
-           "branch": "xaut_trend_pullback_short", "side": "short", "decision_key": "ckey",
+    sel = {"release": "ny_pdvah_rejection_short_r1", "strategy": "ny_pdvah_rejection_short", "priority": 10,
+           "branch": "ny_pdvah_rejection_short", "side": "short", "decision_key": "ckey",
            "read_mode": "none", "read_used": False,
            "order_intent": {"entry": 3600.0, "stop_loss": 3612.0, "take_profit": 3576.0, "order_type": "market"}}
     pdec = {"stage": "portfolio_decision", "schema": "portfolio_decision/v1", "stateless": True,
@@ -25,7 +25,7 @@ def _setup(tmp_path, monkeypatch):
     audit = {"key": "akey", "stage": "portfolio_outcome_audit", "schema": "portfolio_outcome_audit/v1",
              "symbol": "XAUTUSDT", "ts": ts, "source_stage": "portfolio_decision", "source_key": "pkey",
              "decision_key": "pkey", "basis": "selected_decision", "counterfactual": True, "execution_ref": None,
-             "selected": {"release": "xaut_trend_pullback_short_r1", "strategy": "xaut_trend_pullback_short", "priority": 10,
+             "selected": {"release": "ny_pdvah_rejection_short_r1", "strategy": "ny_pdvah_rejection_short", "priority": 10,
                           "side": "short", "order_intent": sel["order_intent"], "decision_key": "ckey"},
              "outcome": {"filled": True, "entry": 3600.0, "exit": 3576.0, "exit_reason": "tp", "sl": 3612.0,
                          "tp": 3576.0, "risk_unit": 13.0, "gross": 24.0, "fee": 7.2, "net": 16.8,
@@ -42,13 +42,13 @@ def test_dashboard_api_and_pages(tmp_path, monkeypatch):
     c = TestClient(app)
     b = c.get("/api/bindings").json()
     assert "XAUTUSDT" in b["symbols"] and b["live_wired"] is True and b["live_available"] is True
-    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["release"] == "xaut_trend_pullback_short_r1"
+    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["release"] == "ny_pdvah_rejection_short_r1"
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_macro_bars"] == 72
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_source"] == "release"
     d = c.get("/api/decisions?symbol=XAUTUSDT").json()
     assert d["total"] == 1 and d["rows"][0]["action"] == "enter"
     assert d["rows"][0]["priority"] == 10 and d["counts"] == {"all": 1, "enter": 1, "hold": 0}
-    assert d["rows"][0]["release"] == "xaut_trend_pullback_short_r1"
+    assert d["rows"][0]["release"] == "ny_pdvah_rejection_short_r1"
     assert d["rows"][0]["audit"]["exit_reason"] == "tp"
     detail = c.get("/api/decisions/XAUTUSDT/pkey").json()
     assert detail["selected"]["priority"] == 10 and detail["audit"]["pnl_r"] == 1.292
@@ -99,7 +99,7 @@ def test_actual_basis_api(tmp_path, monkeypatch):
            "symbol": "XAUTUSDT", "ts": ts, "decision_ref": "pkey", "source_key": "pkey",
            "basis": "executed_order", "counterfactual": False, "execution_ref": "ex_actual1",
            "owner": "ex_actual1",
-           "selected": {"release": "xaut_trend_pullback_short_r1", "strategy": "xaut_trend_pullback_short", "priority": 10,
+           "selected": {"release": "ny_pdvah_rejection_short_r1", "strategy": "ny_pdvah_rejection_short", "priority": 10,
                         "side": "SHORT", "order_intent": {}, "decision_key": "ckey"},
            "outcome": {"filled": True, "entry": 3600.0, "exit": 3540.0, "exit_reason": "tp",
                        "sl": 3612.0, "tp": 3540.0, "risk_unit": 13.0, "pnl_r": 4.0,

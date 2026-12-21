@@ -11,6 +11,8 @@ from src.pipeline.strategy_decision.macro_pullback import evaluate_macro_pullbac
 from src.pipeline.strategy_decision.trend_pullback_limit import evaluate_trend_pullback_limit
 from src.pipeline.strategy_decision.xaut_trend_pullback_short import evaluate_xaut_trend_pullback_short
 from src.pipeline.strategy_decision.xaut_val_reclaim_long import evaluate_xaut_val_reclaim_long
+from src.pipeline.strategy_decision.ny_pdvah_rejection_short import evaluate_ny_pdvah_rejection_short
+from src.pipeline.strategy_decision.capitulation_bounce_long import evaluate_capitulation_bounce_long
 from src.store import artifacts, keys
 
 STAGE = "strategy_decision"
@@ -64,6 +66,10 @@ def decide(observation: dict, dec_cfg: dict, cost: dict, pending_timeout_min: in
         eff = evaluate_xaut_trend_pullback_short(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
     elif sid == "xaut_val_reclaim_long":
         eff = evaluate_xaut_val_reclaim_long(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
+    elif sid == "ny_pdvah_rejection_short":
+        eff = evaluate_ny_pdvah_rejection_short(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
+    elif sid == "capitulation_bounce_long":
+        eff = evaluate_capitulation_bounce_long(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
     else:
         raise ValueError(f"unknown strategy: {sid}")
     branch = eff["branch"]; decision = eff["decision"]; risk = eff["risk"]

@@ -85,8 +85,8 @@ def test_order_type_config_contract_and_default_behavior():
     assert b["order_types"] == ["market"] and b["default_order_type"] == "market"
     assert load_decision_config("BTCUSDT")["order_types"] == ["limit"]
     assert load_decision_config("BTCUSDT")["default_order_type"] == "limit"
-    assert load_decision_config("XAUTUSDT")["order_types"] == ["limit"]
-    assert load_decision_config("XAUTUSDT")["default_order_type"] == "limit"
+    assert load_decision_config("XAUTUSDT")["order_types"] == ["market"]
+    assert load_decision_config("XAUTUSDT")["default_order_type"] == "market"
     # vp reference emits limit; its base declares [limit]
     vp = load_decision_config(path="research/step4/base/strategy_decision.vp_regime.yaml")
     assert vp["order_types"] == ["limit"] and vp["default_order_type"] == "limit"
