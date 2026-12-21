@@ -107,3 +107,22 @@ Fresh short hypothesis: prior-day VAH rejection on **weekdays**, ATR pct≥60, s
 - If **mean-reversion short may run without trend**, there is a Gate-PASS XAUT short candidate, but still no XAUT long.
 - No live/binding changes; current 4 still frozen; dashboard stopped.
 - Next: decide exception policy; continue long research (possibly ADX/DI or other non-EMA long regime, since pure 21/55 long is weak); Gate any truly 21/55 candidate.
+
+## Round 6 — long deep dive: still no quality long
+
+Added two long scans (no 200; EMA21/55 optional; fresh hypotheses):
+- `scan_xaut_long_adx.py`: long + ADX/DI context (long_di / bear_di), RSI, CLV, micro ATR stop; 1,304 rows.
+- `scan_xaut_long_hatr.py`: long + macro 1h ATR stop (closer to old `cap` risk unit), ADX/DI, RSI, CLV; 981 rows.
+
+Best long candidates (n≥15; all weak):
+- `none bear_di adx40 rsi35 clv0.3 atr40 all stop2.5hATR tgt1.5`: n32, net **+5.23R**, PF1.30, DD−4.73; early +5.04 / current +0.18 / val −1.75.
+- `bear21_55 bear_di adx40 rsi35 clv0.3 atr40 all stop2.5hATR tgt1.5`: n30, +5.02R, PF1.31; early+3.70/current+1.32/val−1.75.
+- `bull21_55 bear_di adx0 rsi35 clv0.5 atr40 london_ny stop2.5hATR tgt2`: n22, +3.88R, PF1.28; early+2.98/current+0.90/val+4.95.
+
+None reach n≥30 with strong PF/bootstrap or pass Gate; val is negative for the best broad candidates. **No long candidate selected; old `cap` ADX/DI logic does not generalize cleanly on the current 254d sample.**
+
+### Current overall state (Round 6)
+
+- 21/55 trend: no Gate-ready long or short (breakout rejected; long weak).
+- no-trend PDVA short: Gate PASS (n78/60, +31.70/+37.53R, PF1.74/2.12, boot +0.0727/+0.2386, quarter 1.00/1.00), but **not 21/55**; awaits user exception decision.
+- No live/binding changes; current 4 frozen; dashboard stopped.
