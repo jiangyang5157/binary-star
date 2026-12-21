@@ -85,3 +85,25 @@ Candidate: `ma3_px55`, London/NY weekdays (07–21 UTC), n20 prior high/low brea
 - Short breakout lab result did not survive exact Gate; long scan still weak (best n≈21 +6.4R, no Gate).
 - Current 4 live strategies remain the frozen reference; no live/binding changes; dashboard stopped.
 - Next: fix/align lab vs Gate discrepancy (features/observation date range; session fields; TP-band check) before more candidate scanning; then retry XAUT long+short with exact Gate semantics.
+
+## Round 5 — a Gate PASS exists, but it is a no-trend mean-reversion short
+
+Fresh short hypothesis: prior-day VAH rejection on **weekdays**, ATR pct≥60, stop 3.5×micro ATR, TP 3R, market, no timeout, **no trend filter**. This is a from-scratch XAUT short (not old `ny`: no fixed 12–17 UTC session, different SL/TP, wider days).
+
+- `reports/xaut-pdva-short-weekday-atr60-s3.5-t3-notrend.*`
+- **Gate PASS**:
+  - standard: n=78, net **+31.70R**, PF 1.74, DD −11.51R, boot **+0.0727**, quarter **1.00**;
+  - no-timeout: n=60, net **+37.53R**, PF 2.12, DD −10.55R, boot **+0.2386**, quarter **1.00**;
+  - tp_fail 0 / sl_fail 0.
+- **But it fails the user's default constraint: no 21/55 trend.**
+  - Adding `ema21<ema55` / `ema8<21<55` backdrop to this PDVA short drops n to ≤34 and makes current/val weak/negative (best: ma2 ny_overlap atr60 s5 t4, n18 +19.23; no Gate).
+  - So XAUT's short edge here is **mean-reversion, not 21/55 trend**. I will not call it a 21/55 strategy or release it without a user decision on the exception.
+- **Short breakout with 21/55** remains Gate REJECT (Round 4 corrected).
+- **Long**: still no quality candidate; best long n≥25 is bull21_55 london_ny atr40 rsi35 clv0.5 s3.5 t2, n28 +4.45R, PF1.25, DD−7.06; weak; no Gate.
+
+### Current read
+
+- If the rule is "21/55 default for all", **XAUT has no Gate-ready long or short yet**.
+- If **mean-reversion short may run without trend**, there is a Gate-PASS XAUT short candidate, but still no XAUT long.
+- No live/binding changes; current 4 still frozen; dashboard stopped.
+- Next: decide exception policy; continue long research (possibly ADX/DI or other non-EMA long regime, since pure 21/55 long is weak); Gate any truly 21/55 candidate.
