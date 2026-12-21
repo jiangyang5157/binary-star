@@ -35,13 +35,14 @@ Examples (raw 2019–2026 features; full / train / OOS / recent):
 
 | family | n | full net R | train net | OOS net | recent net | PF | DD |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| PB h_bull pullback, stop6, TP12R | 131 | +81.0 | +? | +? | +? | 1.68 | — |
-| BRK n96 atr60 s3.5 t8 | 446 | +96.6 | +59.85 | +36.75 | +10.48 | 1.24 | — |
-| BRK n40 atr60 s4 t6 | 453 | +? | +? | +41.35 | +27.94 | 1.29 | −32.6 |
+| PB h_bull pullback, stop6, TP12R | 131 | +81.0 | +82.71 | −1.71 | +8.60 (720d n=28) | 1.68 | −23.17 |
+| BRK n96 atr60 s3.5 t6 | 536 | +130.67 | +122.54 | +8.13 | −4.25 | 1.28 | −31.05 |
+| BRK n96 atr60 s3.5 t8 | 446 | +96.6 | +59.85 | +36.75 | +10.48 | 1.24 | −38.89 |
+| BRK n40 atr60 s4 t6 | 523 | +101.97 | +92.96 | +9.01 | −11.86 | 1.23 | −36.37 |
 
 (Exact split numbers for selected rows are in the CSVs; the raw feature table was rebuilt twice while matching observation formulas, so the final CSV is authoritative.)
 
-The visible long profits are **mostly 2019–2024 bull / early**; current 2025–2026 is at best marginal. The earlier 720d (2024-12→2026, −55.8%) period has no durable long edge.
+The visible long profits are **mostly 2019–2024 bull / early**; current 2025–2026 is at best marginal (some candidates negative). The earlier 720d (2024-12→2026, −55.8%) period has no durable long edge: exact Gate rejects both breakout candidates, and the PB12R pullback has only 28 trades over 720d and is not price-band-safe.
 
 ### 2) Exact Gate rejects the long candidates in current 720d data
 
