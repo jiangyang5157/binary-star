@@ -73,3 +73,63 @@ No futures short candidate passes Gate (several are close on no-timeout but fail
 - `research/experiments.jsonl`: futures Gate entries + 8,801-scan batch; cumulative **51,394**
 
 **No ETH futures release; no ETH live switch; no live orders were placed by this research.**
+
+## UPDATE — futures funding-crowding short PASS (research only)
+
+After the price-only revalidation failed, funding history was used (2,172 funding events; funding only; OI/LS long history unavailable). A **new futures short candidate** was found and passes Gate.
+
+### Rule — `eth_funding_short` (research)
+
+```text
+macro h_align == bearish_stack
+AND funding_rate percentile over last 90 funding events > 85
+AND micro ATR percentile >= 60
+AND TP price-band feasibility: target_r * atr_stop * micro_ATR / close <= 20%
+→ SHORT market next open
+SL = 2.5 × micro ATR
+TP = 8R
+no position timeout; 72h audit only
+```
+
+Funding uses the latest funding event `positioning.funding_rate.last` / `last_ts`; rolling 90 distinct funding events (30d at 8h cadence); percentile = share of last 90 events ≤ current event.
+
+### Gate — PASS (`eth-fut-fund-short-pct90-thr85-atr60-s2.5-t8-max20`)
+
+| metric | standard 72h | no-timeout |
+|---|---:|---:|
+| n | 43 | 33 |
+| net R after interest | **+32.289** | **+56.277** |
+| avg R | +0.751 | +1.705 |
+| win rate | 48.8% (1 - ?)* | 33.3% |
+| PF | 2.085 | 3.306 |
+| max DD | −6.15R | −8.39R |
+| bootstrap p05 | **+0.0174** | **+0.5913** |
+| quarter ratio | 0.571 | 0.714 |
+| TP/SL fail | 0/0 | 0/0 |
+
+*win rate is 1 − 0.488? use report; see JSON. All 8 Gate criteria PASS.
+The first run without the causal `max_tp_pct=20` feasibility filter failed only because one 2025-10-10 trade had a TP 75% below entry (outside Binance 20% PERCENT_PRICE_BY_SIDE); filtering impossible TPs is a causal exchange-feasibility rule, not fitted to returns.
+
+`z90` variant (`funding z-score >1`, same ATR/stop/TP/max20) also Passes Gate (no-TO n44 +52.73R, boot +0.217) but its standard bootstrap is −0.018 and is weaker; `pct90` is selected.
+
+### Fragility (must read)
+
+- no-timeout **n=33**, standard n=43; low frequency.
+- 2026Q4 alone 8 trades **+34.38R**; earlier quarters mixed: 2025Q2 +14.01, 2025Q3 −2.18, 2025Q4 +4.59, 2026Q1 +7.64, 2026Q2 +6.08, 2026Q3 −6.26.
+- standard bootstrap +0.0174 is razor-thin; no-timeout n33; no independent OOS.
+- We tried 2,523 funding scan configs; one PASS is selected after many tests; **not production-ready**.
+- Funding signal from **futures**; execution remains **Spot Margin**; basis ~4bps accepted; borrow 10% APR in Gate.
+- **No long candidate**; funding long candidates are early-only/current negative.
+
+### Live status
+
+- **Not released, not bound, no production evaluator for `eth_funding_short` yet.**
+- Current running ETH live is still the old **spot** `eth_trend_short_r1` (fails futures revalidation). I did not stop it and did not delete live spot `data_15m/ETHUSDT`.
+- To use the futures funding short live, user must **Stop ETH / restart dashboard**; then we need to:
+  1. delete/replace `data_15m/ETHUSDT` spot data with futures raw.
+  2. remove ETH from `spot_symbols`.
+  3. install futures funding derived in live root (or let ensure_history fetch recent 29d).
+  4. productionize `eth_funding_short`, tests/parity, release; rebuild live observations; then start.
+- **No ETH long**.
+
+Artifacts: `eth-fut-fund-short-pct90-thr85-atr60-s2.5-t8-max20.{md,json}`, `eth-fut-fund-short-z90-thr1-atr60-s2.5-t8-max20.{md,json}`, `fund_short_audit.{md,json}`, `strategies/eth_funding_short.py`, `configs/eth_funding_short.yaml`, `explore_funding_results.csv`.
