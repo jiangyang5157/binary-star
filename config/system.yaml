@@ -6,7 +6,8 @@
 
 data:
   quote_currency: "USDT"          # 只支持 USDT 交易对（XAUT / BTC ...）
-  root: "data_15m"                # canonical 15m root（2026-12-20 起；BTC 360d + XAUT 全部可用；旧 30m data/ 已删除/归档；env DATA_ROOT 可覆盖）
+  root: "data_15m"
+  spot_symbols: ["ETHUSDT"]   # spot klines for Spot Margin execution; others remain USD-M futures data                # canonical 15m root（2026-12-20 起；BTC 360d + XAUT 全部可用；旧 30m data/ 已删除/归档；env DATA_ROOT 可覆盖）
   cross_assets: ["BTCUSDT", "XAUTUSDT"]   # Step1 多品种对齐集合（跨品种相关/比值/相对强弱；同一 root 内 raw 需对齐）
   profile: "15m_1h_m15"           # 当前 Timeframe Profile（15m micro × 1 = 15m decision；live 与 research 统一；manifest 必须匹配）。
                                   # 周期/窗口/决策间隔/pending/派生 lookback 都由 profile 提供；换 profile 需独立数据根（manifest 校验）。

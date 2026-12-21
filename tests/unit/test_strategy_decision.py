@@ -177,7 +177,7 @@ def test_symbol_binding_and_read_support_contract():
     assert [x["priority"] for x in xp] == [10, 20]
     assert xp[0]["order_types"] == ["market"] and xp[1]["order_types"] == ["market"]
     with pytest.raises(ValueError):
-        load_decision_config("ETHUSDT")           # unknown/unbound symbol → fail-closed
+        load_decision_config("SOLUSDT")           # unknown/unbound symbol → fail-closed
     bad = copy.deepcopy(dc); bad["read_mode"] = "required"
     with pytest.raises(ValueError):
         validate_decision_config(bad)             # release read_support=[none]
@@ -224,3 +224,32 @@ def test_macro_pullback_long_short_and_filters():
     assert r4["decision"]["action"] == "hold" and "no_pullback" in r4["decision"]["reason_codes"]
     o5 = copy.deepcopy(o); o5["timeframes"]["micro"]["price"]["close"] = 59800.0
     assert evaluate_macro_pullback(o5, dec, dec["risk"], cost, 0)["decision"]["action"] == "hold"
+
+
+def test_eth_trend_short_binding_and_evaluator():
+    from src.pipeline.strategy_decision.config import load_decision_portfolio
+    from src.pipeline.strategy_decision.eth_trend_short import evaluate_eth_trend_short
+    port = load_decision_portfolio("ETHUSDT")
+    assert port["portfolio"].get("live_enabled") is True
+    assert [(s["strategy"], s["release"], s["priority"]) for s in port["strategies"]] == [
+        ("eth_trend_short", "eth_trend_short_r1", 10)]
+    cfg = port["strategies"][0]; cost = cost_model("ETHUSDT")
+    o = copy.deepcopy(OBS)
+    o["timeframes"]["macro"]["trend"]["alignment"] = "bearish_stack"
+    m = o["timeframes"]["micro"]
+    m["price"]["close"] = 3000.0
+    m["momentum"]["rsi"]["14"]["value"] = 70.0
+    m["volatility"]["atr"]["percentile"] = 70.0
+    m["volatility"]["atr"]["value"] = 10.0
+    r = evaluate_eth_trend_short(o, cfg, cfg["risk"], cost, 0)
+    assert r["branch"] == "eth_trend_short" and r["decision"]["action"] == "enter"
+    assert r["decision"]["side"] == "short"
+    oi = r["decision"]["order_intent"]
+    assert oi["order_type"] == "market" and oi["entry"] == 3000.0
+    assert oi["stop_loss"] == pytest.approx(3050.0) and oi["take_profit"] == pytest.approx(2800.0)
+    assert oi["reward_risk"] == 4.0 and oi["pending_timeout_min"] == 0
+    # RSI 65 is the strict boundary (must be >65); macro must be bearish
+    o2 = copy.deepcopy(o); o2["timeframes"]["micro"]["momentum"]["rsi"]["14"]["value"] = 65.0
+    assert evaluate_eth_trend_short(o2, cfg, cfg["risk"], cost, 0)["decision"]["action"] == "hold"
+    o3 = copy.deepcopy(o); o3["timeframes"]["macro"]["trend"]["alignment"] = "mixed"
+    assert "macro_alignment_filter" in evaluate_eth_trend_short(o3, cfg, cfg["risk"], cost, 0)["decision"]["reason_codes"]

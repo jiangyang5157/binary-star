@@ -1,0 +1,23 @@
+# Step8 ETH spot-margin short-trend research candidate (Gate PASS, fragile).
+# Research/release: 720d spot in-sample; no independent OOS; canary only.
+schema: 1
+release: eth_trend_short_r1
+order_types: [market]
+default_order_type: market
+strategy: eth_trend_short
+read_support: [none]
+audit_timeout_macro_bars: 72
+params:
+  rsi_min: 65.0
+  min_atr_percentile: 60
+  atr_stop: 5.0
+  target_r: 4.0
+  order_type: market
+  risk_pct: 0.5
+risk:
+  risk_pct: 0.5
+  min_sl_atr: 0.5
+  min_rr: 1.2
+  min_rr_net: 0.0001   # research parity: no extra net-R filter beyond Gate; outcome audit handles fees
+read:
+  min_confidence: 0.55

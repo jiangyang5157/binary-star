@@ -1,6 +1,6 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
-> **Status (2026-12-21)**：**canonical 15m unified**（`data_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC Trend Pullback Limit** + **XAUT Step7 pair: ny_pdvah_rejection_short (priority 10) + capitulation_bounce_long (priority 20)**；research/audit horizon **72h**（旧 profile 48 仅作为无 override 的全局默认）；live **无 position timeout**，仅 SL/TP。production parity verified（BTC 69/69；Step7 XAUT ny 301/301、cap 153/153）；**235 tests**；BTC canary 由用户启动；XAUT Step7 pair 已 release/binding，尚未自动启动；full paper replay pending。见 [`live-rollout-plan-2026-12-21.md`](docs/notes/live-rollout-plan-2026-12-21.md)、[`xaut-strategy-reset-2026-12.md`](docs/notes/xaut-strategy-reset-2026-12.md)。
+> **Status (2026-12-21)**：**canonical 15m unified**（`data_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC Trend Pullback Limit** + **XAUT Step7 pair: ny_pdvah_rejection_short (10) + capitulation_bounce_long (20)** + **ETH Step8 short: eth_trend_short (10)**；research/audit horizon **72h**（旧 profile 48 仅作为无 override 的全局默认）；live **无 position timeout**，仅 SL/TP。production parity verified（BTC 69/69；Step7 XAUT ny 301/301、cap 153/153；ETH 385/385 signals）；**239 tests**；BTC/XAUT canary 由用户启动；ETH Step8 short 已 release/binding（spot data path），尚未自动启动；full paper replay pending。见 [`live-rollout-plan-2026-12-21.md`](docs/notes/live-rollout-plan-2026-12-21.md)、[`xaut-strategy-reset-2026-12.md`](docs/notes/xaut-strategy-reset-2026-12.md)。
 
 ## 当前是什么
 
@@ -12,15 +12,18 @@
 - **Live A + multi-symbol live**：`BinanceMarginBroker` + `LiveLoop`；`/live` 为真实 live 页面（Arm/Disarm + per-symbol Start/Stop）；**无 env gate**。
 - **Dashboard**：`/overview` `/live` `/decisions` `/audits` `/performance` `/data` `/logs` `/tools`；dashboard API 使用语义路径（见下，不再有 `/api/step4` 或 `*_v2` 文件）。
 
-## 当前 live-bound 策略（3 个 release / 2 symbols，2026-12-21）
+## 当前 live-bound 策略（4 个 release / 3 symbols，2026-12-21）
 
 | symbol | release | strategy | 方向 | priority | n | net R (research) | PF | maxDD | 备注 |
 |---|---|---|---|---|---:|---:|---:|---:|---|
 | BTCUSDT | `btc_trend_pullback_limit_r1` | `trend_pullback_limit` | long+short | 10 | 49 | **+40.395R** | 1.99 | −14.33 | 72h audit；limit @ EMA21；2.5ATR stop / 6R TP |
 | XAUTUSDT | `ny_pdvah_rejection_short_r1` | `ny_pdvah_rejection_short` | short-only | 10 | 49 | **+17.896R** (no-TO after int.) | 1.58 | −9.42 | Step7 pair short leg；12–17 UTC PD VAH rejection；2hATR SL / 3R TP；market |
 | XAUTUSDT | `capitulation_bounce_long_r1` | `capitulation_bounce_long` | long-only | 20 | 32 | **+6.110R** (no-TO after int.) | 1.43 | −4.73 | Step7 pair long leg；h_adx≥40 + bear DI + RSI<35 + CLV>0.3；2.5hATR SL / 1.5R TP；market |
+| ETHUSDT | `eth_trend_short_r1` | `eth_trend_short` | short-only | 10 | 45 | **+35.277R** (no-TO after int.) | 2.26 | −8.44 | Step8 spot；Gate PASS but **fragile**：macro bearish_stack + RSI>65 + ATR pct≥60；5ATR SL / 4R TP；market；early boot −0.157 |
 
+- ETHUSDT: `max_positions=1`, `selection=priority`；仅 short `eth_trend_short`，`live_enabled: true`；数据走 **spot**（`data.spot_symbols`），不是 futures；**无 ETH long**。
 - XAUT: `max_positions=1`, `selection=priority`；Step7 pair 共享一个 position；priority 10 `ny_pdvah_rejection_short` 优先；`live_enabled: true`（release 2026-12-21）。
+- ETH Step8 short Gate PASS：n=45 no-timeout +35.28R / PF2.26 / DD−8.44R / bootstrap +0.2286；**research candidate 非 validated production**（**n=45；early boot −0.157；Q4 2026 集中；RSI60 未过**）；spot 数据源已接 live，`spot_symbols=[ETHUSDT]`，无 ETH 衍生品数据。
 - Step7 pair combo (`check_portfolio_combo.py`, no-timeout, 10% APR, one-position priority): n75 +24.10R, avg +0.321R, PF1.59, DD−8.5R, bootstrap p05 **+0.007**, 3/3 quarters positive; **post-hoc combo; not official 72h dual gate; canary only**.
 - `XAUT VAH Rejection Short` is Step6 research satellite, unbound; Step6 Trend/VAL removed from live binding. `macro_vah_rejection_short` Step7 backup, not selected.
 - **research only / canary caveat**: all 720d/254d in-sample; no pristine OOS; live no position timeout; 72h research/audit only.

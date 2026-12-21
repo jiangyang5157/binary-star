@@ -153,3 +153,16 @@ Anonymous risk report confirmed; do **not** Arm/Start XAUT live:
 - Fix: when an orphan `_tracked` position goes flat with unknown fill_ts, log warning + clear `_tracked` + return; no exit event / no trade attribution (manual trade not owned by live ledger). BTC unaffected.
 - Regression test added in `tests/unit/test_live_broker.py`.
 - **Restart dashboard to load fix**; old process still has the blocking behavior.
+
+
+## 2026-12-21 — ETH Step8 short release
+
+- Released/bound `eth_trend_short_r1` (short-only, priority 10) on ETHUSDT; `live_enabled: true`; **no ETH long**.
+- Recipe: macro `bearish_stack` + micro RSI14 >65 + ATR percentile >=60; market; 5x micro ATR SL; 4R TP; no live timeout; risk 0.5%.
+- Gate PASS (72h/no-timeout, 10% APR, spot exchange filters): std n=71 +25.62R; no-TO n=45 +35.28R; PF 2.26; DD −8.44R; boot p05 +0.2286; 0 TP/SL fail; quarter 0.625.
+- **Fragile**: n=45; early boot p05 −0.157; 2026Q4 7 trades +17.33R; RSI60 variant fails bootstrap; multiple testing; **canary only**.
+- Data path: `data.spot_symbols=[ETHUSDT]`; `store.history.ensure_history` uses public **Binance Spot klines** (`/api/v3/klines`) and skips futures derived for ETH; ETH raw history (spot, 690d) installed in `data_15m/ETHUSDT/history`; live root observations build on demand.
+- Production evaluator `src/pipeline/strategy_decision/eth_trend_short.py`; release `config/strategies/eth_trend_short_r1.yaml`; binding `config/strategy_decision.yaml`; instrument `config/instruments.yaml`.
+- Parity: research signals 385 / production 385; tests **239 passed**; config_validate 0/0.
+- **Dashboard restart required** to load new code/config and use ETH spot path; do not restart while BTC/XAUT has open position/pending. I did not start/stop the dashboard.
+- Caveat: P1 spot vs futures for BTC/XAUT remains unchanged; ETH is spot. Full paper replay pending.

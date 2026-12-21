@@ -116,3 +116,13 @@ python3 scripts/experiment_gate.py --symbol ETHUSDT --root data_15m_eth \
 - `research/diagnostics/2026-12-21/eth_exchange_info.json` — spot filters used by Gate
 
 **No production evaluator, no `config/strategies` release, no `config/strategy_decision.yaml` binding, no live orders.** Next validation must be independent/forward data (or paper); do not tune further on this 720d sample and do not call it production-ready.
+
+
+## Production release (2026-12-21) — ETH short only
+
+- Release: `config/strategies/eth_trend_short_r1.yaml` → `eth_trend_short_r1`; strategy id `eth_trend_short`; production evaluator `src/pipeline/strategy_decision/eth_trend_short.py`.
+- Binding: `config/strategy_decision.yaml` ETHUSDT, priority 10, `live_enabled: true`; instrument `config/instruments.yaml`.
+- Data path: `config/system.yaml data.spot_symbols=["ETHUSDT"]`; `store.history.ensure_history` uses **Binance Spot public klines** for ETH and skips futures derived (no OI/funding/LS for ETH); ETH spot raw history installed at `data_15m/ETHUSDT/history`; live observation builds on demand.
+- Parity: research 385 signals / production 385; 239 tests; config_validate 0/0.
+- **Still fragile**: n=45 no-timeout; early bootstrap −0.157; Q4 2026 concentration; RSI60 fails; canary only. No ETH long.
+- **Dashboard restart required**; user starts/stops dashboard; do not restart with BTC/XAUT position/pending.

@@ -188,6 +188,8 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
     cfg = cfg or load_system_config()
     symbol = str(symbol).upper()
     tf = (cfg.get("data") or {}).get("timeframes") or {}
+    spot_symbols = {str(x).upper() for x in ((cfg.get("data") or {}).get("spot_symbols") or [])}
+    is_spot = symbol in spot_symbols
     now_ms = int(end_ms or time.time() * 1000)
     t0 = time.monotonic()
     run_id = run_id or keys.ts_name(now_ms).replace("T", "_").replace("Z", "")
@@ -209,7 +211,9 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
             for a, b in _missing_ranges(existing_ts, lo, last_closed, iv):
                 plan.append((interval, a, b))
     derive = (cfg.get("data") or {}).get("derive") or {}
-    want_derived = any(derive.get(k) for k in DERIVED_KINDS)
+    # Spot symbols use spot klines to match Spot Margin execution; there is no
+    # futures OI/funding/LS series for them in this public spot data path.
+    want_derived = (not is_spot) and any(derive.get(k) for k in DERIVED_KINDS)
     # derived 覆盖目标：max(start, wall_now-29.4d) .. end_ms。OI/多空比交易所只保留约 30 天，且 startTime
     # 恰好 30 天前会被拒（400 -1130）；实测 29.5 天可用 → 取 29.4 天留余量（相对**真实当前时间** wall_now，
     # 不能用 end_ms：run 对历史 ts 逐点 ensure 时 end_ms=ts，若拿 ts 当"现在"会算出早于 30 天的 startTime →
@@ -229,8 +233,12 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
         or _d_last is None or _d_last < now_ms - 2 * 3_600_000
     )
     if (plan or need_derived) and client is None:
-        from src.infrastructure.binance.client import BinanceFuturesClient
-        client = BinanceFuturesClient(network_config=(cfg.get("network") or {}).get("binance"))
+        if is_spot:
+            from src.infrastructure.binance.spot_client import BinanceSpotKlinesClient
+            client = BinanceSpotKlinesClient(network_config=(cfg.get("network") or {}).get("binance"))
+        else:
+            from src.infrastructure.binance.client import BinanceFuturesClient
+            client = BinanceFuturesClient(network_config=(cfg.get("network") or {}).get("binance"))
 
     # ── klines ──
     for key_name in ("macro", "micro"):

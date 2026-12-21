@@ -42,3 +42,15 @@ symbols:
         priority: 20
         read_mode: none        # Step7 XAUT pair long leg
     # exit_overlay 不 override → 默认 none
+
+  ETHUSDT:
+    portfolio:
+      max_positions: 1
+      selection: priority
+      live_enabled: true      # Step8 ETH short-trend release (Gate PASS, fragile; no long)
+    strategies:
+      - strategy: eth_trend_short
+        release: eth_trend_short_r1
+        priority: 10
+        read_mode: none        # Step8 ETH short only; spot data path
+    # exit_overlay 不 override → 默认 none
