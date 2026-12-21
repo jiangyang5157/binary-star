@@ -1,7 +1,7 @@
 {
- "ts": "2026-12-21T23:08:56.180312+00:00",
+ "ts": "2026-12-21T23:10:52.673455+00:00",
  "kind": "experiment",
- "label": "xaut-breakout-ma3px55-london-atr20-s5-t8-n20",
+ "label": "xaut-breakout-ma3px55-london-atr20-s5-t8-n20-openhr",
  "symbol": "XAUTUSDT",
  "config": "research/step12_xaut_reset/configs/xaut_breakout.yaml",
  "sequence_strategy": "research/step12_xaut_reset/strategies/xaut_breakout.py:xaut_breakout",
@@ -9,58 +9,58 @@
  "standard_hours": 72.0,
  "borrow_apr": 0.1,
  "metrics_standard": {
-  "n": 80,
-  "net_r": -16.523,
-  "net_r_before_interest": -12.029,
-  "avg_r": -0.207,
-  "interest_drag_r": 4.494,
-  "win_rate": 0.3125,
-  "pf": 0.7984501396935076,
-  "max_dd_r": -16.53096646450318,
-  "timeout_n": 29,
+  "n": 79,
+  "net_r": -16.758,
+  "net_r_before_interest": -12.299,
+  "avg_r": -0.212,
+  "interest_drag_r": 4.459,
+  "win_rate": 0.3165,
+  "pf": 0.7882227024852266,
+  "max_dd_r": -16.273696045271205,
+  "timeout_n": 30,
   "filter_has": true,
   "tp_fail": 2,
   "sl_fail": 0,
-  "tp_fail_rate": 0.025,
-  "bootstrap_p05": -0.5183,
-  "bootstrap_net_p05": -41.466,
+  "tp_fail_rate": 0.0253,
+  "bootstrap_p05": -0.5186,
+  "bootstrap_net_p05": -40.972,
   "quarter_ratio": 0.333,
   "quarters": [
    {
     "q": "2026Q2",
-    "net_r": 2.773
+    "net_r": 2.691
    },
    {
     "q": "2026Q3",
-    "net_r": -7.545
+    "net_r": -7.535
    },
    {
     "q": "2026Q4",
-    "net_r": -7.257
+    "net_r": -7.456
    }
   ]
  },
  "metrics_no_timeout": {
-  "n": 33,
-  "net_r": 10.162,
-  "net_r_before_interest": 15.082,
-  "avg_r": 0.308,
-  "interest_drag_r": 4.92,
-  "win_rate": 0.1818,
-  "pf": 1.4890315344497622,
+  "n": 31,
+  "net_r": 20.974,
+  "net_r_before_interest": 25.992,
+  "avg_r": 0.677,
+  "interest_drag_r": 5.018,
+  "win_rate": 0.2258,
+  "pf": 1.9465411820022607,
   "max_dd_r": -11.588945941654526,
   "timeout_n": 0,
   "filter_has": true,
   "tp_fail": 1,
   "sl_fail": 0,
-  "tp_fail_rate": 0.0303,
-  "bootstrap_p05": -0.5006,
-  "bootstrap_net_p05": -16.521,
-  "quarter_ratio": 0.333,
+  "tp_fail_rate": 0.0323,
+  "bootstrap_p05": -0.3961,
+  "bootstrap_net_p05": -12.279,
+  "quarter_ratio": 0.667,
   "quarters": [
    {
     "q": "2026Q2",
-    "net_r": -0.215
+    "net_r": -0.184
    },
    {
     "q": "2026Q3",
@@ -68,7 +68,7 @@
    },
    {
     "q": "2026Q4",
-    "net_r": -0.46
+    "net_r": 10.419
    }
   ]
  },
@@ -77,7 +77,7 @@
   "standard_net_r>0": false,
   "n>=min_n": true,
   "bootstrap_p05>min": false,
-  "quarter_positive_ratio>=min": false,
+  "quarter_positive_ratio>=min": true,
   "tp_exceedance==0": false,
   "sl_exceedance==0": true,
   "interest:net_r>0": true
@@ -86,10 +86,9 @@
  "reject_reasons": [
   "standard_net_r>0",
   "bootstrap_p05>min",
-  "quarter_positive_ratio>=min",
   "tp_exceedance==0"
  ],
  "exchange_info": "research/diagnostics/2026-12-21/xaut_exchange_info.json",
- "cumulative_n_trials": 53936,
+ "cumulative_n_trials": 53937,
  "n_trials_added": 1
 }

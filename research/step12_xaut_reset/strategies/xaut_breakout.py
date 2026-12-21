@@ -1,6 +1,7 @@
 """XAUT fresh 21/55 breakout research candidate: london_ny weekday, n20 prior high/low, both sides."""
 from __future__ import annotations
 from collections import deque
+from datetime import datetime, timezone
 def _num(x):
     try: return float(x)
     except Exception: return None
@@ -8,7 +9,8 @@ def xaut_breakout(observations, dec_cfg, cost, pending, context=None):
     p=dec_cfg.get('params') or {}; n=int(p.get('lookback',20)); atr_min=float(p.get('min_atr_percentile',20)); stop_atr=float(p.get('atr_stop',5.0)); target_r=float(p.get('target_r',8.0)); session=str(p.get('session','london_ny')); mode=str(p.get('trend_mode','ma3_px55'))
     out=[]; highs=deque(maxlen=n); lows=deque(maxlen=n)
     for o in observations:
-        ctx=o.get('context') or {}; h=int(ctx.get('hour_utc',0) or 0); wd=ctx.get('weekday_utc',0); wd=int(wd or 0); weekend=bool(ctx.get('is_weekend',False))
+        # IMPORTANT: research features hour/dow are bar-open UTC; observation context.hour_utc/weekday_utc are bar-CLOSE. Use bar-open for parity with scan/old ny.
+        dt=datetime.fromtimestamp(int(o['ts'])/1000, tz=timezone.utc); h=dt.hour; wd=dt.weekday(); weekend=wd>=5
         ma=(o.get('timeframes') or {}).get('macro') or {}; mi=(o.get('timeframes') or {}).get('micro') or {}
         tr=ma.get('trend') or {}; ema=tr.get('ema') or {}; mtr=mi.get('trend') or {}; pr=mi.get('price') or {}; vo=mi.get('volatility') or {}; mtr_ema=mtr.get('ema') or {}
         e8=_num((ema.get('8') or {}).get('value')); e21=_num((ema.get('21') or {}).get('value')); e55=_num((ema.get('55') or {}).get('value')); hc=_num((ma.get('price') or {}).get('close'))
