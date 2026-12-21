@@ -1,0 +1,24 @@
+# BTC Trend Pullback Limit — Step5 research asset production-shaped release.
+# Step5 research asset. BTC live binding set 2026-12-21. audit_timeout_macro_bars = 72 is RESEARCH/AUDIT horizon only; live exits only SL/TP (no position timeout); full paper replay parity pending.
+schema: 1
+release: btc_trend_pullback_limit_r1
+order_types: [limit]
+default_order_type: limit
+strategy: trend_pullback_limit
+read_support: [none]
+audit_timeout_macro_bars: 72   # research/audit horizon only; live has no position timeout
+params:
+  rsi_long_max: 50.0
+  rsi_short_min: 50.0
+  atr_stop: 2.5
+  target_r: 6.0
+  pending_timeout_min: 120
+  order_type: limit
+  allow_side: both
+risk:
+  risk_pct: 0.5
+  min_sl_atr: 0.5
+  min_rr: 1.2
+  min_rr_net: 1.2
+read:
+  min_confidence: 0.55

@@ -1,0 +1,56 @@
+# Step 4 — 主 workflow：symbol → strategy portfolio binding
+# one symbol one order；多策略时按显式 priority（越小越优先）仲裁；当前 max_positions=1、selection=priority。
+# priority 固定写在 symbol 配置；dashboard 只选择 symbol / start loop（未来）；运行中不热改 priority。
+schema: 2
+
+defaults:
+  # trailing/exit overlay 的全局默认 = none；BTC/XAUT 不 override，未来按 symbol 再议
+  exit_overlay:
+    mode: none
+  read:
+    min_confidence: 0.55
+    require_alignment_not_conflicting: true
+  risk:
+    risk_pct: 0.5
+    min_sl_atr: 0.5
+    min_rr: 1.2
+    min_rr_net: 1.2
+
+symbols:
+  BTCUSDT:
+    portfolio:
+      max_positions: 1
+      selection: priority
+    strategies:
+      - strategy: trend_pullback_limit
+        release: btc_trend_pullback_limit_r1
+        priority: 10
+        read_mode: none        # Step5 Trend Pullback Limit; 0 LLM; paper/live binding requested 2026-12-21
+
+  XAUTUSDT:
+    portfolio:
+      max_positions: 1
+      selection: priority
+      live_enabled: true      # Step7 pair release: ny_pdvah_short + capitulation_bounce_long
+    strategies:
+      - strategy: ny_pdvah_rejection_short
+        release: ny_pdvah_rejection_short_r1
+        priority: 10
+        read_mode: none        # Step7 XAUT pair short leg
+      - strategy: capitulation_bounce_long
+        release: capitulation_bounce_long_r1
+        priority: 20
+        read_mode: none        # Step7 XAUT pair long leg
+    # exit_overlay 不 override → 默认 none
+
+  ETHUSDT:
+    portfolio:
+      max_positions: 1
+      selection: priority
+      live_enabled: true      # Step8 ETH short-trend release (Gate PASS, fragile; no long)
+    strategies:
+      - strategy: eth_funding_short
+        release: eth_funding_short_r1
+        priority: 10
+        read_mode: none        # Step9 ETH futures funding-crowding short; Spot Margin execution
+    # exit_overlay 不 override → 默认 none
