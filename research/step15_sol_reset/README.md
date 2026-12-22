@@ -63,3 +63,13 @@ Top lab candidates (no-timeout; no Gate yet):
   - no-timeout n103, +21.849R, PF1.29, boot −0.1603, quarter .556.
 - Lab/Gate simulation mismatch persists for SOL (n and bootstrap differ); exact Gate authoritative. No SOL Gate PASS.
 - Other short-only lab candidates with positive standard boot: none material; standalone long negative (no long candidate). SOL remains research only; no live change.
+
+## Round 4 — additional short-only Gate attempt
+
+`ma3` short-only, all sessions, n20, ATR≥60, vol≥1.2, stop5, TP8:
+- `sol-breakout-short-ma3-all-n20-atr60-vr12-s5-t8` — **REJECT**:
+  - standard n140, +19.273R, PF1.25, DD−19.85, boot −0.1329, quarter .667;
+  - no-timeout n60, +39.476R, PF1.86, DD−16.86, boot −0.0627, quarter .444.
+- No SOL candidate passes exact Gate. Long-only remains negative; short-only edge is real in lab but fails bootstrap/quarter in Gate.
+
+**SOL research conclusion:** no Gate PASS long/short in current 720d; no SOL release/binding; BTC/XAUT/ETH live unchanged.
