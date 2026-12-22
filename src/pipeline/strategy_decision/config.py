@@ -20,7 +20,7 @@ from src.utils.path_utils import resolve_project_root
 
 CONFIG_PATH = "config/strategy_decision.yaml"
 STRATEGIES_DIR = "config/strategies"
-STRATEGY_IDS = ("vp_regime", "ema_trend", "ema_adx_band", "squeeze_breakout", "macro_pullback", "trend_pullback_limit", "xaut_trend_pullback_short", "xaut_val_reclaim_long", "ny_pdvah_rejection_short", "capitulation_bounce_long", "eth_trend_short", "eth_funding_short", "xaut_pdva_short")
+STRATEGY_IDS = ("vp_regime", "ema_trend", "ema_adx_band", "squeeze_breakout", "macro_pullback", "trend_pullback_limit", "xaut_trend_pullback_short", "xaut_val_reclaim_long", "ny_pdvah_rejection_short", "capitulation_bounce_long", "eth_trend_short", "eth_funding_short", "xaut_pdva_short", "btc_pdva")
 ORDER_TYPES = ("market", "limit")
 READ_MODES = ("none", "required")
 
@@ -115,6 +115,8 @@ def _resolve_binding(symbol: str, raw: dict, binding: dict) -> dict:
         flat["eth_funding_short"] = params
     elif flat["strategy"] == "xaut_pdva_short":
         flat["xaut_pdva_short"] = params
+    elif flat["strategy"] == "btc_pdva":
+        flat["btc_pdva"] = params
     else:
         raise ValueError(f"{sym}: unsupported strategy in binding: {flat['strategy']}")
     return validate_decision_config(flat)
@@ -318,6 +320,20 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
             raise ValueError("ny_pdvah_rejection_short 目前只支持 order_type=market")
         if not (0 <= float(xp.get("min_atr_percentile", 40)) <= 100):
             raise ValueError("ny_pdvah_rejection_short min_atr_percentile 应在 0..100")
+    elif sid == "btc_pdva":
+        xp = cfg.get("btc_pdva")
+        if not isinstance(xp, dict) or not xp:
+            raise ValueError("strategy_decision.btc_pdva 参数缺失")
+        if float(xp.get("atr_stop", 0) or 0) <= 0 or float(xp.get("target_r", 0) or 0) <= 0:
+            raise ValueError("btc_pdva atr_stop/target_r 必须为正")
+        if str(xp.get("order_type") or "market") != "market":
+            raise ValueError("btc_pdva 目前只支持 order_type=market")
+        if not (0 <= float(xp.get("min_atr_percentile", 30)) <= 100):
+            raise ValueError("btc_pdva min_atr_percentile 应在 0..100")
+        if str(xp.get("session") or "ny_overlap") not in ("ny_overlap", "london_ny", "weekday"):
+            raise ValueError("btc_pdva session 无效")
+        if str(xp.get("trend_mode") or "ma2_px55") not in ("ma2", "ma2_px55", "ma3", "ma3_px55"):
+            raise ValueError("btc_pdva trend_mode 无效")
     elif sid == "xaut_pdva_short":
         xp = cfg.get("xaut_pdva_short")
         if not isinstance(xp, dict) or not xp:
@@ -397,7 +413,7 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
         if str(sp.get("order_type") or "market") != "market":
             raise ValueError("squeeze_breakout 目前只支持 order_type=market")
     # Strategy params may carry a default/legacy order_type; it must be allowed.
-    for _key in ("ema_adx_band", "ema_trend", "macro_pullback", "squeeze_breakout", "trend_pullback_limit", "xaut_trend_pullback_short", "xaut_val_reclaim_long", "ny_pdvah_rejection_short", "capitulation_bounce_long", "eth_trend_short", "eth_funding_short", "xaut_pdva_short"):
+    for _key in ("ema_adx_band", "ema_trend", "macro_pullback", "squeeze_breakout", "trend_pullback_limit", "xaut_trend_pullback_short", "xaut_val_reclaim_long", "ny_pdvah_rejection_short", "capitulation_bounce_long", "eth_trend_short", "eth_funding_short", "xaut_pdva_short", "btc_pdva"):
         _pp = cfg.get(_key)
         if isinstance(_pp, dict) and _pp.get("order_type"):
             if str(_pp["order_type"]).lower() not in cfg.get("order_types", list(ORDER_TYPES)):

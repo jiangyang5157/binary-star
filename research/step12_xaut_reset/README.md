@@ -131,3 +131,8 @@ None reach n≥30 with strong PF/bootstrap or pass Gate; val is negative for the
 ## Release 2026-12-22
 
 User approved no-trend mean-reversion short for live; bound as `xaut_pdva_short_r1` under XAUT (priority 10), replacing old short `ny_pdvah_rejection_short_r1` (archived). Old `capitulation_bounce_long_r1` long was initially removed by interpretation; restored/retained at priority 20 (ADX/DI long, old Step7; no new XAUT long). Production evaluator parity: **294/294** entries; 241 tests; config validate 0/0. Dashboard remains stopped; user will restart/Arm/Start.
+
+
+## Final live state 2026-12-22
+
+After BTC PDVA approval, old XAUT long `capitulation_bounce_long_r1` was removed from XAUT binding (archived); XAUT live is now **short-only `xaut_pdva_short_r1`**. New BTC `btc_pdva_r1` is live; ETH unchanged.

@@ -37,5 +37,5 @@
 ## Recommendation / decision required
 
 - If **21/55 applies to all strategies**: XAUT has no Gate-passing long or short in this 254d sample; do not replace the frozen XAUT pair yet.
-- If **mean-reversion may be trend-free** (user clarified 2026-12-22): the prior-day VAH short is a Gate-PASS short candidate; **released/bound** as XAUT short; old `capitulation_bounce_long` also restored/retained; no new XAUT long.
+- If **mean-reversion may be trend-free** (user clarified 2026-12-22): the prior-day VAH short is a Gate-PASS short candidate; **released/bound** as XAUT short; old `capitulation_bounce_long` was retained after XAUT release, then removed on 2026-12-22 when user approved both new strategies live; XAUT is now short-only; no XAUT long.
 - Do not force 21/55 or add 200 to rescue; report the negative result.

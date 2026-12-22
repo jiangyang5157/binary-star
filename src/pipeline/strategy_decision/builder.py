@@ -16,6 +16,7 @@ from src.pipeline.strategy_decision.capitulation_bounce_long import evaluate_cap
 from src.pipeline.strategy_decision.eth_trend_short import evaluate_eth_trend_short
 from src.pipeline.strategy_decision.eth_funding_short import evaluate_eth_funding_short
 from src.pipeline.strategy_decision.xaut_pdva_short import evaluate_xaut_pdva_short
+from src.pipeline.strategy_decision.btc_pdva import evaluate_btc_pdva
 from src.store import artifacts, keys
 
 STAGE = "strategy_decision"
@@ -79,6 +80,8 @@ def decide(observation: dict, dec_cfg: dict, cost: dict, pending_timeout_min: in
         eff = evaluate_eth_funding_short(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
     elif sid == "xaut_pdva_short":
         eff = evaluate_xaut_pdva_short(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
+    elif sid == "btc_pdva":
+        eff = evaluate_btc_pdva(observation, dec_cfg, dec_cfg.get("risk") or {}, cost, int(pending_timeout_min))
     else:
         raise ValueError(f"unknown strategy: {sid}")
     branch = eff["branch"]; decision = eff["decision"]; risk = eff["risk"]

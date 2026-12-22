@@ -21,26 +21,23 @@ symbols:
     portfolio:
       max_positions: 1
       selection: priority
+      live_enabled: true      # Step13 BTC fresh PDVA: 21/55+px55, no 200; old trend_pullback archived
     strategies:
-      - strategy: trend_pullback_limit
-        release: btc_trend_pullback_limit_r1
+      - strategy: btc_pdva
+        release: btc_pdva_r1
         priority: 10
-        read_mode: none        # Step5 Trend Pullback Limit; 0 LLM; paper/live binding requested 2026-12-21
+        read_mode: none        # Step13 BTC PDVA long+short; Gate PASS
 
   XAUTUSDT:
     portfolio:
       max_positions: 1
       selection: priority
-      live_enabled: true      # Step12 XAUT: new VAH rejection short (10) + old capitulation long (20); old ny short archived
+      live_enabled: true      # Step12/13 reset: XAUT PDVA short only (new); old ny + old cap archived
     strategies:
       - strategy: xaut_pdva_short
         release: xaut_pdva_short_r1
         priority: 10
         read_mode: none        # Step12 XAUT fresh short; no trend/EMA200; weekday VAH rejection
-      - strategy: capitulation_bounce_long
-        release: capitulation_bounce_long_r1
-        priority: 20
-        read_mode: none        # Step7 old long leg retained; ADX/DI capitulation bounce; archived reference
     # exit_overlay 不 override → 默认 none
 
   ETHUSDT:

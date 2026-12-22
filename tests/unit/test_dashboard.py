@@ -60,7 +60,7 @@ def test_dashboard_api_and_pages(tmp_path, monkeypatch):
     ov = c.get("/api/overview").json()
     assert ov["live_wired"] is True and ov["per_symbol"]["XAUTUSDT"]["latest_audit"]["exit_reason"] == "tp"
     data = c.get("/api/data").json()
-    assert data["bindings"]["BTCUSDT"]["strategies"][0]["release"] == "btc_trend_pullback_limit_r1"
+    assert data["bindings"]["BTCUSDT"]["strategies"][0]["release"] == "btc_pdva_r1"
     assert data["symbols"]["XAUTUSDT"]["decisions"]["portfolio_decision"] == 1
     live = c.get("/api/live").json()
     assert live["wired"] is True and live["mode"] == "live" and live["paper_only"] is False

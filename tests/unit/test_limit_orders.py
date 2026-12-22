@@ -83,8 +83,8 @@ def test_limit_intent_validation_and_decision_source_mapping(tmp_path, monkeypat
 def test_order_type_config_contract_and_default_behavior():
     b = load_decision_config(path="research/step4/base/strategy_decision.macro_pullback_btc_v1.yaml")
     assert b["order_types"] == ["market"] and b["default_order_type"] == "market"
-    assert load_decision_config("BTCUSDT")["order_types"] == ["limit"]
-    assert load_decision_config("BTCUSDT")["default_order_type"] == "limit"
+    assert load_decision_config("BTCUSDT")["order_types"] == ["market"]
+    assert load_decision_config("BTCUSDT")["default_order_type"] == "market"
     assert load_decision_config("XAUTUSDT")["order_types"] == ["market"]
     assert load_decision_config("XAUTUSDT")["default_order_type"] == "market"
     # vp reference emits limit; its base declares [limit]

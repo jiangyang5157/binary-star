@@ -116,3 +116,8 @@ Gate-tested nearby PDVA `ma2_px55` NY-overlap variants (stop 3.5 × micro ATR; s
 - No-timeout: 7/8 quarters positive (2026Q3 −1.57R).
 - No trades after 2026-11-01 in no-timeout run (val n=0), so **no pristine late OOS**; Gate PASS is in-sample + quarterly. Do not call validated production.
 - **Current BTC live `trend_pullback_limit` is unchanged; candidate not released.** Await user approval.
+
+
+## Release 2026-12-22
+
+User approved both new strategies live. BTC binding replaced old `trend_pullback_limit` with new `btc_pdva_r1` (priority 10; long+short). Production evaluator `src/pipeline/strategy_decision/btc_pdva.py`; parity **74/74** signals vs research sequence. XAUT binding now only `xaut_pdva_short_r1`; old XAUT long `capitulation_bounce_long_r1` removed/archived in this same reset. Current live: BTC PDVA, XAUT PDVA short, ETH funding-short. Tests 244 passed; config_validate 0/0; dashboard still stopped; user restarts/Arms/Starts.

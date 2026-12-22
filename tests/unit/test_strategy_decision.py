@@ -154,12 +154,12 @@ def test_ema_trend_baseline_enter_long_and_short_symmetry():
 
 def test_symbol_binding_and_read_support_contract():
     dc = load_decision_config("BTCUSDT")
-    assert dc["strategy"] == "trend_pullback_limit" and dc["release"] == "btc_trend_pullback_limit_r1"
+    assert dc["strategy"] == "btc_pdva" and dc["release"] == "btc_pdva_r1"
     assert dc["read_mode"] == "none" and dc["read_support"] == ["none"]
-    assert dc["exit_overlay"] == {"mode": "none"}   # trailing default none; BTC has no override
-    assert dc["trend_pullback_limit"]["rsi_long_max"] == 50 and dc["trend_pullback_limit"]["rsi_short_min"] == 50
-    assert dc["trend_pullback_limit"]["atr_stop"] == 2.5 and dc["trend_pullback_limit"]["target_r"] == 6.0
-    assert dc["order_types"] == ["limit"] and dc["default_order_type"] == "limit"
+    assert dc["exit_overlay"] == {"mode": "none"}
+    assert dc["btc_pdva"]["trend_mode"] == "ma2_px55" and dc["btc_pdva"]["session"] == "ny_overlap"
+    assert dc["btc_pdva"]["atr_stop"] == 3.5 and dc["btc_pdva"]["target_r"] == 3.0 and dc["btc_pdva"]["min_atr_percentile"] == 30
+    assert dc["order_types"] == ["market"] and dc["default_order_type"] == "market"
     assert dc["symbol"] == "BTCUSDT"
     xc = load_decision_config("XAUTUSDT")
     assert xc["strategy"] == "xaut_pdva_short" and xc["release"] == "xaut_pdva_short_r1"
@@ -171,11 +171,11 @@ def test_symbol_binding_and_read_support_contract():
     from src.pipeline.strategy_decision.config import load_decision_portfolio
     xport = load_decision_portfolio("XAUTUSDT")
     xp = xport["strategies"]
-    # Step12 XAUT: new no-trend VAH rejection short (10) + old capitulation long (20); old ny short archived.
+    # Step13 live reset: XAUT PDVA short only (new); old ny + old cap archived.
     assert xport["portfolio"].get("live_enabled") is True
-    assert [x["strategy"] for x in xp] == ["xaut_pdva_short", "capitulation_bounce_long"]
-    assert [x["priority"] for x in xp] == [10, 20]
-    assert xp[0]["order_types"] == ["market"] and xp[1]["order_types"] == ["market"]
+    assert [x["strategy"] for x in xp] == ["xaut_pdva_short"]
+    assert [x["priority"] for x in xp] == [10]
+    assert xp[0]["order_types"] == ["market"]
     with pytest.raises(ValueError):
         load_decision_config("SOLUSDT")           # unknown/unbound symbol → fail-closed
     bad = copy.deepcopy(dc); bad["read_mode"] = "required"
