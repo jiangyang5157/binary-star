@@ -123,6 +123,22 @@
       renderPager((d.rows || []).length);
       document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) { tr.onclick = function () { var a = tr.getAttribute("data-dec").split("|"); showDecision(a[0], a[1]); }; });
     }
+    function strategyChecks(cands) {
+      if (!cands || !cands.length) return "";
+      var blocks = cands.map(function (c) {
+        var dd = c.decision || {}; var rc = (dd.reason_codes || []).map(function (x) { return badge(x, "neutral"); }).join(" ");
+        var ev = dd.evidence || [];
+        var evRows = ev.map(function (e) { return '<tr><td class="mono small">' + esc(e.observation_path || "") + '</td><td class="small">' + esc(e.note || "") + '</td></tr>'; }).join("");
+        return '<div class="card" style="margin:8px 0;padding:10px">' +
+          '<div class="row wrap" style="margin-bottom:4px">' + actionBadge(dd.action || "hold") +
+          ' <span class="mono">' + esc(c.release || "") + '</span>' + (dd.side && dd.side !== "none" ? ' ' + sideBadge(dd.side) : '') + '</div>' +
+          '<div class="small" style="margin:6px 0"><b>Reason:</b> ' + esc(dd.reason || "—") + '</div>' +
+          (rc ? '<div class="small muted" style="margin-bottom:6px">Checks: ' + rc + '</div>' : '') +
+          (ev.length ? '<details class="fold" style="margin-top:6px"><summary>Evidence (' + ev.length + ')</summary><div class="table-wrap"><table class="table"><thead><tr><th>Observation path</th><th>Value / note</th></tr></thead><tbody>' + evRows + '</tbody></table></div></details>' : '') +
+          '</div>';
+      }).join("");
+      return '<div class="section-head"><h2>Strategy checks</h2><span class="hint">deterministic evaluator reason / evidence — no LLM</span></div>' + blocks;
+    }
     async function showDecision(sym, key) {
       var box = document.getElementById("d2-detail"); box.innerHTML = '<div class="empty">Loading…</div>';
       try {
@@ -135,6 +151,7 @@
             [["Release", sel.release], ["Priority", sel.priority], ["Side", sel.side], ["Entry ref", fmt(oi.entry, 2)], ["Stop loss", fmt(oi.stop_loss, 2)], ["Take profit", fmt(oi.take_profit, 2)], ["Order type", oi.order_type || "market"], ["Decision key", String(sel.decision_key || "").slice(0, 12) + "…"]].map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + esc(x[1]) + '</span></div>'; }).join("") + '</div>';
         } else { html += '<div class="notice">No selected order — all candidates HOLD.</div>'; }
         html += '<div class="section-head"><h2>Candidates</h2><span class="hint">priority order</span></div>' + '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Release</th><th class="num">Priority</th><th>Action</th><th>Side</th><th>Entry</th><th>SL</th><th>TP</th><th>Suppressed</th></tr></thead><tbody>' + (d.candidates || []).map(function (c, i) { var dd = c.decision || {}; var oi = dd.order_intent || {}; return '<tr><td>' + (i + 1) + '</td><td class="mono">' + esc(c.release) + '</td><td class="num">' + esc(c.priority == null ? "—" : c.priority) + '</td><td>' + actionBadge(dd.action || "hold") + '</td><td>' + esc(dd.side || "—") + '</td><td class="mono">' + fmt(oi.entry, 2) + '</td><td class="mono">' + fmt(oi.stop_loss, 2) + '</td><td class="mono">' + fmt(oi.take_profit, 2) + '</td><td>' + ((d.suppressed_by_priority || []).indexOf(c.release) >= 0 ? badge("by priority", "warn") : "") + '</td></tr>'; }).join("") + '</tbody></table></div>';
+        html += strategyChecks(d.candidates || []);
         html += '<div class="section-head"><h2>Outcome audit</h2></div>' + (audit ? '<div class="notice ' + (audit.exit_reason === "tp" ? "" : "warn") + '">' + outcomeBadge(audit.exit_reason) + ' <span class="mono">' + rowNum(audit.pnl_r) + 'R</span> · ' + esc(audit.basis || "") + (audit.counterfactual ? " · counterfactual" : "") + '</div>' : '<div class="empty">No resolved outcome audit for this decision yet.</div>');
         html += '<details class="fold" style="margin-top:12px"><summary>Debug / keys (collapsed — for log correlation)</summary><div class="small muted" style="margin:6px 0">Only for troubleshooting: copy the source key / decision key into Logs search or <code>scripts/log_query.py</code>; no API credentials. Collapsed by default so normal review stays clean.</div><pre class="raw">' + esc(JSON.stringify({symbol: sym, key: key, ts: d.ts, source_stage: d.source_stage, action: d.action, release: d.release, selected: sel, audit: audit ? {exit_reason: audit.exit_reason, pnl_r: audit.pnl_r, basis: audit.basis, counterfactual: audit.counterfactual} : null, source_payload: d.source_payload}, null, 2)) + '</pre></details>';
         box.innerHTML = html;
