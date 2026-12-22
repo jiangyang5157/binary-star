@@ -42,3 +42,25 @@ Candidate: EMA21>EMA55 & close>EMA55 long (mirror short), London/NY weekdays 07�
 - No ETH Gate-ready long or short yet.
 - **ETH live `eth_funding_short_r1` unchanged** (old 200-based strategy); no live/binding changes; no orders.
 - Next: fix funding feature (merge observation percentile_90e), re-scan FUND; dual-horizon screen BRK/PDVA; Gate top candidates.
+
+## Round 2 — funding scan fixed to observation percentile_90e; still no Gate PASS
+
+Merged observation `positioning.funding_rate.percentile_90e` into `eth_fut_funding_v2.pkl` (66,644 mapped of 68,149; local untracked research artifact). Re-scanned funding extremes.
+
+Best dual-horizon lab candidates (lab boot; exact Gate below):
+- ma2, ny_overlap, fthr=82, atr>=25, stop5, target6: n54/84, noTO +38.94R PF1.92 boot +0.084; std +28.66R PF1.70 boot +0.017.
+- ma2, ny_overlap, fthr=82, atr>=30, stop5, target6: n54/84, +39.00/+27.95R, boot +0.086/+0.014.
+- ma2, ny_overlap, fthr=82, atr>=10, stop5, target6: n55/85, +37.78/+29.01R, boot +0.062/+0.015.
+
+**Exact Gate for `ma2 ny_overlap fthr82 atr25 s5 t6` (picked from top):**
+- `reports/eth-fund-ma2-nyoverlap-f82-atr25-s5-t6.*` — **REJECT**:
+  - standard: n81, net +24.873R, PF1.65, boot **−0.0182**, quarter .875; tp_fail 1;
+  - no-timeout: n47, net +29.405R, PF1.88, boot **−0.0881**, quarter .875; tp/sl fail 0/0.
+- Lab had n54/84 and boot +0.084/+0.017; exact Gate differs (n and boot); exact Gate is authoritative. Do not use lab as Gate evidence; exact sequence/lab alignment for this funding candidate still needs investigation (merge only fixed the field mismatch, not full parity).
+
+## Current state after Round 2
+
+- **ETH live still old `eth_funding_short_r1`; no ETH live change.**
+- No ETH Gate-ready long or short yet.
+- No 200 in candidates; 8 optional; 21/55 default.
+- Next: exact Gate/lab parity for funding; evaluate high-n BRK/PDVA candidates; look for long/short Gate pass.
