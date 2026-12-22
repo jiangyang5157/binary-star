@@ -34,8 +34,9 @@ same live clock/decision/risk path, not a historical replay.
 - Each symbol card has a mode pill (`PAPER LIVE` / `LIVE`), a subtle left accent, and mode-specific
   actions: `Start Paper` / `Stop Paper`; `Start Live` / `Stop Live`.
 - No Arm/Disarm controls: selecting Live means real Start is allowed (credentials required); Start Live still asks for a single real-money confirmation. Paper never needs Arm/credentials.
-- Paper cards use an editable **Paper equity (USDT)** field; Live cards keep the real-time equity
-  read-only. Cap override works in both.
+- Paper cards show a fixed read-only **Paper equity (USDT) = 1000**; Live cards show real-time equity
+  read-only. Cap override works in both; risk base = cap if set, else Paper equity 1000 for Paper,
+  real equity for Live.
 - No separate LIVE ARMED/UNARMED banner; the mode switch + Arm/Disarm control is the status.
   Paper mode hides the Arm row entirely; Live mode shows the compact Arm/Disarm control.
 - Stopped sessions of the other mode are hidden when switching; running sessions of both modes remain
@@ -104,3 +105,10 @@ same live clock/decision/risk path, not a historical replay.
   read view; a single `mode` provenance on orders/audits; **no mode flag or filter on decisions**.
 - Rationale for not removing execution provenance: real broker reconciliation must never see paper
   open/pending records; real vs paper capital/PnL/audit must remain distinguishable.
+
+
+## 2026-12-23 follow-up: Paper equity fixed
+
+- Paper equity is not editable (no number spinner); fixed 1000 default.
+- Risk base precedence is identical to Live: `cap` if set, else Paper equity 1000 (Paper) / real equity (Live).
+- No Binance account/equity read is needed or used in Paper Live.

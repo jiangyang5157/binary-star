@@ -393,13 +393,6 @@
       if (!isFinite(v) || v <= 0) return "Cap must be > 0 (blank = no cap).";
       return "";
     }
-    function equityErrorFor(sym) {
-      var raw = (getState(sym).equity || "").trim();
-      if (raw === "") return "Paper equity is required and must be > 0.";
-      var v = Number(raw);
-      if (!isFinite(v) || v <= 0) return "Paper equity must be > 0 (e.g. 1000).";
-      return "";
-    }
     function riskDisabled(sym, session) { return !!(session && (session.running || session.stopping)); }
     function badgeText(t, cls) { return badge(t, cls); }
     function lifecycleHtml(lc, session) {
@@ -564,8 +557,8 @@
         if (isPaper && s.equity_usdt != null) st.equity = String(s.equity_usdt);
       }
       var disabled = (running || stopping) ? " disabled" : "";
-      var riskErr = riskErrorFor(sym); var capErr = capErrorFor(sym); var eqErr = isPaper ? equityErrorFor(sym) : "";
-      var startDisabled = (running || stopping || !!riskErr || !!capErr || (isPaper ? !!eqErr : !liveAvailable)) ? " disabled" : "";
+      var riskErr = riskErrorFor(sym); var capErr = capErrorFor(sym);
+      var startDisabled = (running || stopping || !!riskErr || !!capErr || (isPaper ? false : !liveAvailable)) ? " disabled" : "";
       var startTitle = isPaper ? "Start a simulated Paper Live session — no real orders" : (!liveAvailable ? "LIVE not configured — no Binance credentials" : "Start a real-money live session");
       var startLabel = isPaper ? "Start Paper" : "Start Live";
       var stopDisabled = (!(running || stopping)) ? " disabled" : "";
@@ -586,10 +579,10 @@
       if (s.last_error) alertHtml += '<div class="notice warn" role="alert" style="margin:8px 0"><b>last_error</b> ' + esc(s.last_error) + '</div>';
       var lc0 = s.lifecycle; var oldClosed = !!(s.started_ts && lc0 && lc0.state === "closed" && lc0.nodes && lc0.nodes.closed && lc0.nodes.closed.ts && lc0.nodes.closed.ts < s.started_ts);
       var sessionClosed = s.ledger_closed != null && s.ledger_closed !== undefined ? (oldClosed ? 0 : s.ledger_closed) : (oldClosed ? 0 : 0);
-      var eqLabel = isPaper ? "Paper equity (USDT)" : "Realtime equity (USDT) · read-only";
-      var eqAttrs = isPaper ? (' data-live-input="equity" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01"' + disabled) : '';
-      var eqReadonly = (!isPaper || running || stopping) ? " readonly" : "";
-      var eqHelp = isPaper ? 'Simulated · risk base = cap if set, else this equity.' : ('as of ' + esc(eqTs) + ' · Start / each cycle' + (s.equity_error ? ' · <span style="color:#e07a7a">' + esc(s.equity_error) + '</span>' : ''));
+      var eqLabel = isPaper ? "Paper equity (USDT) · fixed" : "Realtime equity (USDT) · read-only";
+      var eqAttrs = "";
+      var eqReadonly = " readonly";
+      var eqHelp = isPaper ? 'Default 1000 · risk base = cap if set, else 1000.' : ('as of ' + esc(eqTs) + ' · Start / each cycle' + (s.equity_error ? ' · <span style="color:#e07a7a">' + esc(s.equity_error) + '</span>' : ''));
       var html = '<section class="card live-symbol-card mode-' + esc(smode) + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState +
           (s.run_id ? '<span class="small muted mono">run ' + esc(s.run_id) + '</span>' : '') + '<span class="spacer"></span>' +
@@ -611,11 +604,11 @@
     async function preview(sym) {
       var box = document.querySelector('[data-live-preview="' + sym + '"]'); if (!box) return;
       var isPaper = isPaperMode(sym);
-      var err = riskErrorFor(sym); var capErr = capErrorFor(sym); var eqErr = isPaper ? equityErrorFor(sym) : "";
+      var err = riskErrorFor(sym); var capErr = capErrorFor(sym);
       var errEl = document.querySelector('[data-live-risk-error="' + sym + '"]'); if (errEl) errEl.textContent = err;
       var capEl = document.querySelector('[data-live-cap-error="' + sym + '"]'); if (capEl) capEl.textContent = capErr;
-      var eqErrEl = document.querySelector('[data-live-equity-error="' + sym + '"]'); if (eqErrEl) eqErrEl.textContent = eqErr;
-      if (err || capErr || (isPaper && eqErr)) { box.innerHTML = '<div class="live-preview-empty">Size preview: fix Risk % / Cap' + (isPaper ? ' / Paper equity' : '') + ' first.</div>'; return; }
+      var eqErrEl = document.querySelector('[data-live-equity-error="' + sym + '"]'); if (eqErrEl) eqErrEl.textContent = "";
+      if (err || capErr) { box.innerHTML = '<div class="live-preview-empty">Size preview: fix Risk % / Cap first.</div>'; return; }
       if (!isPaper && !liveAvailable) { box.innerHTML = '<div class="live-preview-empty">LIVE not configured — add Binance Spot Margin Cross credentials to .env, then restart. Paper Live still works.</div>'; return; }
       var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
       var eqEl = document.querySelector('[data-live-equity="' + sym + '"]');
@@ -684,11 +677,11 @@
     }
     async function startSymbol(sym) {
       var isPaper = liveMode === "paper";
-      var err = riskErrorFor(sym); var capErr = capErrorFor(sym); var eqErr = isPaper ? equityErrorFor(sym) : "";
-      if (err || capErr || eqErr) { alert("Fix inputs first: " + (err || capErr || eqErr)); return; }
+      var err = riskErrorFor(sym); var capErr = capErrorFor(sym);
+      if (err || capErr) { alert("Fix inputs first: " + (err || capErr)); return; }
       var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
       if (isPaper) {
-        var eq = Number(st.equity);
+        var eq = 1000;
         if (!window.confirm("START PAPER LIVE for " + sym + "?\nSame live analysis/decision/risk sizing; simulated fills only; no Binance orders.\nPaper equity $" + eq + "; cap " + (cap == null ? "none (risk base = paper equity)" : "$" + cap) + "; risk " + (risk == null ? "1" : risk) + "% of risk base; separate paper ledger.")) return;
         try { await api("/api/live/start?symbol=" + encodeURIComponent(sym) + "&mode=paper" + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : "") + "&equity_usdt=" + eq, {method: "POST"}); await load(); } catch (e) { alert("Paper start failed: " + e.message); }
       } else {
@@ -718,11 +711,10 @@
       var sym = t.getAttribute("data-symbol"); var st = getState(sym); st[kind] = t.value;
       var errEl = document.querySelector('[data-live-risk-error="' + sym + '"]'); if (errEl) errEl.textContent = riskErrorFor(sym);
       var capEl = document.querySelector('[data-live-cap-error="' + sym + '"]'); if (capEl) capEl.textContent = capErrorFor(sym);
-      var eqErrEl = document.querySelector('[data-live-equity-error="' + sym + '"]'); var sm0 = modeFor(sym); if (eqErrEl) eqErrEl.textContent = (sm0 === "paper" ? equityErrorFor(sym) : "");
       var startBtn = document.querySelector('[data-live-action="start"][data-symbol="' + sym + '"]');
       if (startBtn) {
         var ss = (window.__liveSessions || {})[sym] || {}; var sm = (ss.running || ss.stopping) ? (ss.mode === "paper" ? "paper" : "live") : liveMode;
-        startBtn.disabled = !!(ss.running || ss.stopping) || !!riskErrorFor(sym) || !!capErrorFor(sym) || (sm === "paper" ? !!equityErrorFor(sym) : (!liveAvailable));
+        startBtn.disabled = !!(ss.running || ss.stopping) || !!riskErrorFor(sym) || !!capErrorFor(sym) || (sm === "paper" ? false : (!liveAvailable));
       }
       clearTimeout(t._previewTimer); t._previewTimer = setTimeout(function () { preview(sym); }, 300);
     });
