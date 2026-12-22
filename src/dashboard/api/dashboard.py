@@ -19,13 +19,14 @@ from src.pipeline.strategy_decision.config import load_decision_portfolio
 from src.execution.decision_sources import decision_source_for
 from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
-from src.execution.live_loop import (get_live, live_available, live_status, paper_status,
-                                     start_live, start_paper_live, stop_live,
+from src.execution.live_loop import (get_live, live_available, live_status, paper_live_root,
+                                     paper_status, start_live, start_paper_live, stop_live,
                                      validate_cap_usdt, validate_risk_pct)
 from src.execution.paper_replay import run_paper_replay
 from src.execution.sizing import preview_sizing
 from src.stages.portfolio_outcome_audit import audit_symbol
 from src.stages.execution_outcome_audit import audit_symbol as audit_actual_symbol
+from src.pipeline.execution_outcome_audit import actual_audit_payloads
 from src.store import artifacts
 from src.store.paths import data_root_for
 from src.utils.run_log import log_event
@@ -230,6 +231,19 @@ def dashboard_bindings() -> dict:
             "live_enabled": live_available()}
 
 
+def _paper_live_actual_rows() -> list:
+    """Read-only actual rows from the separate Paper Live ledger (never written as live audits)."""
+    cfg = load_system_config()
+    root = paper_live_root(cfg)
+    rows = []
+    for s in _symbols():
+        try:
+            rows.extend(_audit_outcome_view(p) for p in actual_audit_payloads(s, root=root, cfg=cfg))
+        except Exception:  # noqa: BLE001 - no paper ledger / malformed paper data must not break live view
+            continue
+    return rows
+
+
 @router.get("/overview")
 def dashboard_overview() -> dict:
     amap = _audit_map()
@@ -247,6 +261,7 @@ def dashboard_overview() -> dict:
         audits = [_audit_outcome_view(a) for k, a in amap.items() if k[0] == s]
         audits.sort(key=lambda x: x["ts"], reverse=True)
         actuals = [_audit_outcome_view(a) for a in artifacts.list_artifacts("execution_outcome_audit", s)]
+        actuals += [r for r in _paper_live_actual_rows() if r.get("symbol") == s]
         actuals.sort(key=lambda x: int(x.get("exit_ts") or x.get("ts") or 0), reverse=True)
         out["per_symbol"][s] = {"source_stage": stage, "decisions_count": len(decs),
                                 "latest_decision": latest_dec, "audits_count": len(audits),
@@ -307,6 +322,8 @@ def dashboard_audits(symbol: Optional[str] = None, outcome: Optional[str] = None
             stages.append("execution_outcome_audit")
         for stage in stages:
             rows.extend(_audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
+    if basis in ("all", "actual"):
+        rows.extend(_paper_live_actual_rows())
     rows.sort(key=lambda r: (int(r.get("exit_ts") or r.get("ts") or 0)), reverse=True)
     if symbol:
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
@@ -347,6 +364,8 @@ def dashboard_performance(symbol: Optional[str] = None,
             stages.append("execution_outcome_audit")
         for stage in stages:
             rows.extend(_audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
+    if basis in ("actual", "all"):
+        rows.extend(_paper_live_actual_rows())
     if symbol:
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
     if mode:

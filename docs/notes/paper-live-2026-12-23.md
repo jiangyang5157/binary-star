@@ -84,3 +84,23 @@ same live clock/decision/risk path, not a historical replay.
 - Backend enforces the same lock: starting Live while any Paper session runs (or vice versa) is
   refused; stop all sessions first. Sessions of the same mode on other symbols can still be started.
 - If a session is already running in a mode, the page auto-selects that mode on load.
+
+
+## Decision / Performance read model (2026-12-23)
+
+- **Decision layer**: Paper Live and Live share the same history → observation → strategy_decision
+  pipeline and the same decision artifacts. Decisions page has no mode flag/filter; a decision is
+  mode-agnostic.
+- **Execution layer**: mode is provenance and must be kept. Paper Live ledger is separate
+  (`paper_live/<SYMBOL>/execution/ledger.jsonl`) for reconciliation/safety; actual audit rows carry
+  `mode = paper|live`.
+- **Performance / Audits read model**: `basis=actual` now merges live execution audits and Paper Live
+  actual rows computed read-only from the paper ledger. Existing mode filters work:
+  `actual_all` / `actual_live` / `actual_paper` (API: `basis=actual&mode=live|paper`); rows carry
+  `mode` and show `ACTUAL (live)` / `ACTUAL (paper)`.
+- `Recent actual audits` on Live page shows both live + paper rows (mode badge); paper closes still
+  also appear on the paper card.
+- Recommended complexity split: one decision pipeline + one execution core + one unified performance
+  read view; a single `mode` provenance on orders/audits; **no mode flag or filter on decisions**.
+- Rationale for not removing execution provenance: real broker reconciliation must never see paper
+  open/pending records; real vs paper capital/PnL/audit must remain distinguishable.

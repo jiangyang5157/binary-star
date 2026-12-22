@@ -750,7 +750,7 @@ def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         cur = _PAPER.get(symbol)
         if cur is not None and (cur.status().get("running") or cur.status().get("stopping")):
             raise RuntimeError(f"paper session already running for {symbol}")
-        ledger_root = Path(data_root_for(cfg)) / "paper_live"
+        ledger_root = paper_live_root(cfg)
         loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
                         cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
                         cycle_fn=cycle_fn, decision_source=decision_source,
@@ -759,6 +759,11 @@ def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         _PAPER[symbol] = loop
         loop.start()
         return loop
+
+
+def paper_live_root(cfg: Optional[dict] = None) -> Path:
+    """Root of the separate Paper Live ledger (never mixed with real live ledger)."""
+    return Path(data_root_for(cfg)) / "paper_live"
 
 
 def paper_status() -> dict:
