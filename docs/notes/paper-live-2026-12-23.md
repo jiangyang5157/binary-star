@@ -75,3 +75,12 @@ same live clock/decision/risk path, not a historical replay.
 - Paper tab = simulated, no credentials, no Arm.
 - API `armed` is a legacy alias of `available`; `arm_required: false`.
 - UI default risk %=1.0; release config risk_pct=1.0; `config/strategy_decision.yaml` default risk=1.0.
+
+
+## Mode switch lock (2026-12-23 final)
+
+- While any `running`/`stopping` session exists (Paper or Live), the Paper Live / Live switch is
+  disabled and shows `Stop all sessions to switch mode.`
+- Backend enforces the same lock: starting Live while any Paper session runs (or vice versa) is
+  refused; stop all sessions first. Sessions of the same mode on other symbols can still be started.
+- If a session is already running in a mode, the page auto-selects that mode on load.

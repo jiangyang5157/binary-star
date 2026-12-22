@@ -701,9 +701,11 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         cur = _LIVE.get(symbol)
         if cur is not None and (cur.status().get("running") or cur.status().get("stopping")):
             raise RuntimeError(f"live session already running for {symbol}")
-        other = _PAPER.get(symbol)
-        if other is not None and (other.status().get("running") or other.status().get("stopping")):
-            raise RuntimeError(f"paper session is running for {symbol} — stop it before starting live")
+        paper_running = [s for s, lp in _PAPER.items()
+                         if lp.status().get("running") or lp.status().get("stopping")]
+        if paper_running:
+            raise RuntimeError("Paper Live session(s) running (" + ", ".join(sorted(paper_running)) +
+                               ") — stop all sessions before switching to Live")
         loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
                         cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
                         cycle_fn=cycle_fn, decision_source=decision_source, tick_seconds=tick_seconds)
@@ -740,9 +742,11 @@ def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
     cap_usdt = validate_cap_usdt(cap_usdt)
     _acquire_process_lock(cfg)
     with _LOCK:
-        other = _LIVE.get(symbol)
-        if other is not None and (other.status().get("running") or other.status().get("stopping")):
-            raise RuntimeError(f"live session is running for {symbol} — stop it before starting paper")
+        live_running = [s for s, lp in _LIVE.items()
+                        if lp.status().get("running") or lp.status().get("stopping")]
+        if live_running:
+            raise RuntimeError("Live session(s) running (" + ", ".join(sorted(live_running)) +
+                               ") — stop all sessions before switching to Paper Live")
         cur = _PAPER.get(symbol)
         if cur is not None and (cur.status().get("running") or cur.status().get("stopping")):
             raise RuntimeError(f"paper session already running for {symbol}")

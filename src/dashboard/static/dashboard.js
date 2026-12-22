@@ -634,12 +634,14 @@
       var liveS = d.live_sessions || {}, paperS = d.paper_sessions || {};
       var liveRun = Object.keys(liveS).filter(function (k) { var x = liveS[k]; return x.running || x.stopping; });
       var paperRun = Object.keys(paperS).filter(function (k) { var x = paperS[k]; return x.running || x.stopping; });
-      var hint = liveMode === "paper"
+      var anyRun = paperRun.length > 0 || liveRun.length > 0;
+      var hint = anyRun ? "Stop all sessions to switch mode." : (liveMode === "paper"
         ? "Simulated fills · same analysis & sizing · no real orders."
-        : (!liveAvailable ? "Binance credentials missing — Paper Live works." : "Real Binance orders.");
+        : (!liveAvailable ? "Binance credentials missing — Paper Live works." : "Real Binance orders."));
+      var lockAttr = anyRun ? ' disabled title="Stop all sessions before switching mode"' : "";
       bar.innerHTML = '<div class="exec-segmented" role="tablist" aria-label="Execution mode">' +
-          '<button type="button" role="tab" aria-selected="' + (liveMode === "paper") + '" class="exec-seg paper' + (liveMode === "paper" ? " active" : "") + '" data-exec-mode="paper"><span class="exec-seg-title">Paper Live</span></button>' +
-          '<button type="button" role="tab" aria-selected="' + (liveMode === "live") + '" class="exec-seg live' + (liveMode === "live" ? " active" : "") + '" data-exec-mode="live"><span class="exec-seg-title">Live</span></button>' +
+          '<button type="button" role="tab" aria-selected="' + (liveMode === "paper") + '" class="exec-seg paper' + (liveMode === "paper" ? " active" : "") + '" data-exec-mode="paper"' + lockAttr + '><span class="exec-seg-title">Paper Live</span></button>' +
+          '<button type="button" role="tab" aria-selected="' + (liveMode === "live") + '" class="exec-seg live' + (liveMode === "live" ? " active" : "") + '" data-exec-mode="live"' + lockAttr + '><span class="exec-seg-title">Live</span></button>' +
         '</div><div class="live-mode-hint">' + esc(hint) + '</div>';
       document.querySelectorAll("#live-mode-bar [data-exec-mode]").forEach(function (b) { b.onclick = function () { setLiveMode(b.getAttribute("data-exec-mode")); }; });
       var note = document.getElementById("live-mode-note");
@@ -647,10 +649,12 @@
         var bits = [];
         if (paperRun.length) bits.push("Paper: " + esc(paperRun.join(", ")));
         if (liveRun.length) bits.push("Live: " + esc(liveRun.join(", ")));
-        note.innerHTML = bits.length ? ('<span>Running <span class="mono">' + bits.join(" · ") + '</span> — running sessions keep their mode.</span>') : "";
+        note.innerHTML = bits.length ? ('<span>Running <span class="mono">' + bits.join(" · ") + '</span> — stop all to switch mode.</span>') : "";
       }
     }
     async function setLiveMode(m) {
+      var any = Object.keys(window.__liveSessions || {}).some(function (k) { var x = window.__liveSessions[k] || {}; return x.running || x.stopping; });
+      if (any) return;
       m = m === "live" ? "live" : "paper";
       if (m === liveMode) return;
       liveMode = m;
@@ -660,6 +664,10 @@
     async function load() {
       var d = await api("/api/live");
       liveAvailable = !!d.available; accountData = d.account || {};
+      var _liveRun = Object.keys(d.live_sessions || {}).some(function (k) { var x = d.live_sessions[k] || {}; return x.running || x.stopping; });
+      var _paperRun = Object.keys(d.paper_sessions || {}).some(function (k) { var x = d.paper_sessions[k] || {}; return x.running || x.stopping; });
+      if (_liveRun && !_paperRun) liveMode = "live";
+      else if (_paperRun && !_liveRun) liveMode = "paper";
       renderModeBar(d);
       document.getElementById("v2-banner").innerHTML = "";
       var upd = document.getElementById("live-updated"); if (upd) { upd.textContent = "status refreshed " + new Date().toLocaleTimeString() + " · auto 15s"; upd.title = "Client-side time of the last successful /api/live load. Auto-refreshes every 15s while the page is visible; pauses when hidden or while editing inputs. This is a UI freshness marker, not a decision cycle or exchange time."; }
