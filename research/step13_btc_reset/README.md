@@ -50,3 +50,49 @@ Gate-tested closer PDVA variants:
 - Lower ATR (atr20) gives more n but worse PF/DD/boot; higher ATR (atr60) gives PF ~2 but n=30 and noTO boot −0.0654.
 - Adding 8 (`ma3`) / London session does not rescue bootstrap in this family.
 - **No Gate-ready BTC long or short yet; no live changes.** Next: dual-horizon search outside this grid (funding/OI/CVD/volume/session combinations; or alternative entry/target geometry) rather than over-tuning PDVA threshold on the same data.
+
+## Gate PASS — BTC fresh candidate (2026-12-22)
+
+**`ma2_px55 ny_overlap atr30 s3.5 t3`**
+
+```text
+EMA21 > EMA55 且 close > EMA55（空头镜像）
+weekday NY overlap 12–17 UTC
+prior-day VAL sweep long / VAH rejection short
+ATR pct >= 30
+stop 3.5 × micro ATR
+TP 3R
+market, no timeout
+无 EMA8；无 EMA200
+```
+
+`reports/btc-pdva-ma2px55-nyoverlap-atr30-s3.5-t3.{md,json}` — **Gate PASS**:
+
+| metric | standard 72h | no-timeout |
+|---|---:|---:|
+| n | 37 | 36 |
+| net R | **+23.261** | **+22.321** |
+| avg R | +0.629 | +0.620 |
+| PF | **2.35** | **2.06** |
+| maxDD | −5.00R | −6.00R |
+| bootstrap p05 | **+0.1534** | **+0.0689** |
+| quarter ratio | **1.00** | 0.875 |
+| tp/sl fail | 0/0 | 0/0 |
+
+Side split (lab, same config, no-timeout):
+- long n15 +6.87R, PF1.67, DD−5.67;
+- short n21 +16.73R, PF2.39, DD−4.39.
+
+Standard side split (lab):
+- long n15 +7.51R PF1.82 DD−4.57;
+- short n22 +17.72R PF3.01 DD−2.91.
+
+Splits (no-timeout): early 31 trades +21.19R; current 5 +2.40R; **val (after 2026-11-01): 0 trades**. Candidate is in-sample; Gate PASS but **no late OOS trades**; not a pristine forward validation.
+
+Order frequency: n37 over 722.9d ≈ **1 order / 19.5 days** (standard) / n36 ≈ 1 / 20.1 days (no-timeout). Low frequency.
+
+## Current state
+
+- **BTC live still old `trend_pullback_limit`; not changed.**
+- New candidate is **not released/bound**; awaits user approval (goal: no live changes without approval).
+- Current XAUT: `xaut_pdva_short` (10) + old `capitulation_bounce_long` (20); unchanged.
