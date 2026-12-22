@@ -141,3 +141,17 @@ Best long-only lab rows (all boot p05 negative):
 - ETH short: **Gate PASS** candidate `eth_fund_short` (n37/34, +30.88/+30.74R, PF2.87/2.47, boot +0.2744/+0.1932, quarter .625/.625; short-only, no 8/200).
 - ETH long: **no Gate PASS**.
 - ETH live: still old `eth_funding_short_r1`; no changes; no release; no orders.
+
+## Round 6 — long capitulation/reversal also fails
+
+Scanned 2,546 long-only capitulation/reversal configs: RSI<25–40, CLV>0.2–0.5, ATR≥20–60, stop 2.5–5 ATR, TP 2–4R, session all/weekday/London-NY/NY-overlap/Asia, context none / bear 21/55 / bull 21/55 / 8-21-55 bear/bull. No 200.
+
+- Every candidate with n≥20 had **negative bootstrap p05** in at least one horizon; best min_boot ≈ **−0.197**.
+- Examples: `ma3_bear asia atr20 rsi40 clv0.2 s2.5 t2` n179 +? net −5.38R boot−0.197; `bull21_55 all atr20 rsi25 clv0.2 s3.5 t3` n93 +13.22R noTO boot −0.157, std +4.56R boot −0.220.
+- **No ETH long Gate PASS.** Long-only ETH remains unresolved; all tried families (BRK/PB/PDVA/FUND/capitulation) fail Gate.
+
+## Current state (Round 6)
+
+- ETH short: **Gate PASS** `eth_fund_short` (n37/34, +30.88/+30.74R, PF2.87/2.47, boot +0.2744/+0.1932, quarter .625/.625; short-only, no 8/200).
+- ETH long: **no Gate PASS** after 5 long families.
+- ETH live: `eth_funding_short_r1` unchanged; no release/binding/orders.
