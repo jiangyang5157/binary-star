@@ -80,3 +80,11 @@ Best lab candidates (both lab boots positive):
 - Sequence and lab signal sets are identical (**1008/1008**), so mismatch is in simulation/horizon/entry semantics, not signal definition. Exact Gate remains authoritative.
 
 No ETH Gate PASS yet; ETH live unchanged.
+
+## Round 3 — additional ETH funding Gate attempts (all reject)
+
+- `eth-fund-extreme-ma2px55-london-atr40-s5-t4` (funding 90e >85 / <15, EMA21/55+px55, London/NY, ATR≥40, stop5, TP4) — **Gate REJECT**: standard n74 +16.89R PF1.42 boot −0.1116; noTO n55 +13.21R PF1.36 boot −0.2040; quarter .875/.625; tp/sl 0/0.
+- Previous Round 2 refined `ma2 ny_overlap fthr82 atr25 s5 t6` — **REJECT** (standard n81 +24.87R boot −0.0182; noTO n47 +29.41R boot −0.0881).
+- Round 1 `ma2_px55 london fthr85 atr60 s5 t4` — **REJECT** (noTO n49 +15.15R PF1.46 boot −0.1895).
+
+No ETH Gate PASS yet. Lab/Gate simulation mismatch remains unresolved for ETH; exact Gate authoritative. ETH live unchanged.
