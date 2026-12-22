@@ -64,23 +64,15 @@ def test_dashboard_api_and_pages(tmp_path, monkeypatch):
     assert data["symbols"]["XAUTUSDT"]["decisions"]["portfolio_decision"] == 1
     live = c.get("/api/live").json()
     assert live["wired"] is True and live["mode"] == "live" and live["paper_only"] is False
-    assert live["available"] is True and live["armed"] is False
-    assert live["real_live"] is False and live["live_enabled"] is False
-    assert "UNARMED" in live["message"] and "Arm" in live["message"]
+    assert live["available"] is True and live["armed"] is True
+    assert live["real_live"] is True and live["live_enabled"] is True
+    assert live["arm_required"] is False
+    assert "LIVE READY" in live["message"] and "real" in live["message"]
     assert live["sessions"] == {}
-    denied = c.post("/api/live/start", params={"symbol": "XAUTUSDT"})
-    assert denied.status_code == 400 and "unarmed" in denied.json()["detail"].lower()
     assert c.get("/api/live/equity", params={"symbol": "XAUTUSDT"}).status_code == 404
     assert c.get("/api/step4/live").status_code == 404
-    assert c.post("/api/live/arm").status_code == 400
-    armed = c.post("/api/live/arm", params={"confirm": "ARM"})
-    assert armed.status_code == 200 and armed.json()["armed"] is True
-    assert "ARMED" in armed.json()["message"]
-    assert c.post("/api/live/disarm").status_code == 400
-    dis = c.post("/api/live/disarm", params={"confirm": "DISARM"})
-    assert dis.status_code == 200 and dis.json()["armed"] is False
     ov2 = c.get("/api/overview").json()
-    assert ov2["paper_only"] is False and ov2["live_enabled"] is False
+    assert ov2["paper_only"] is False and ov2["live_enabled"] is True
     assert ov2["live_wired"] is True and ov2["live_available"] is True
     logs_page = c.get("/logs")
     assert logs_page.status_code == 200 and 'id="lg-body"' in logs_page.text
@@ -118,7 +110,7 @@ def test_actual_basis_api(tmp_path, monkeypatch):
     assert ov["per_symbol"]["XAUTUSDT"]["latest_actual"]["execution_ref"] == "ex_actual1"
     data = c.get("/api/data").json()
     assert data["symbols"]["XAUTUSDT"]["decisions"]["execution_outcome_audit"] == 1
-    assert data["paper_only"] is False and data["live_enabled"] is False
+    assert data["paper_only"] is False and data["live_enabled"] is True
 
 
 def test_live_preflight_cap_risk_and_min_qty(tmp_path, monkeypatch):

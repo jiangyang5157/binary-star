@@ -688,8 +688,6 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
                cycle_fn=None, decision_source=None, tick_seconds: float = 15.0) -> LiveLoop:
     symbol = symbol.upper()
     cfg = load_system_config()
-    if not live_armed():
-        raise RuntimeError("live is unarmed — Arm live trading first")
     if not live_available():
         raise RuntimeError("Binance Spot Margin Cross credentials not configured")
     try:
@@ -700,8 +698,6 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         raise RuntimeError(f"live disabled for {symbol} in config/strategy_decision.yaml")
     _acquire_process_lock(cfg)
     with _LOCK:
-        if not _ARMED:
-            raise RuntimeError("live is unarmed — Arm live trading first")
         cur = _LIVE.get(symbol)
         if cur is not None and (cur.status().get("running") or cur.status().get("stopping")):
             raise RuntimeError(f"live session already running for {symbol}")

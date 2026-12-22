@@ -33,7 +33,7 @@ same live clock/decision/risk path, not a historical replay.
   the mode bar shows `Paper running: ...` / `Live running: ...`.
 - Each symbol card has a mode pill (`PAPER LIVE` / `LIVE`), a subtle left accent, and mode-specific
   actions: `Start Paper` / `Stop Paper`; `Start Live` / `Stop Live`.
-- Paper mode never needs Arm; Live still needs Arm + explicit real-money confirmation.
+- No Arm/Disarm controls: selecting Live means real Start is allowed (credentials required); Start Live still asks for a single real-money confirmation. Paper never needs Arm/credentials.
 - Paper cards use an editable **Paper equity (USDT)** field; Live cards keep the real-time equity
   read-only. Cap override works in both.
 - No separate LIVE ARMED/UNARMED banner; the mode switch + Arm/Disarm control is the status.
@@ -47,9 +47,9 @@ same live clock/decision/risk path, not a historical replay.
   `paper_available`, `modes`.
 - `POST /api/live/start?symbol=...&mode=paper&equity_usdt=1000&cap_usdt=...&risk_pct=...`
   starts Paper Live without Arm/Binance credentials.
-- `POST /api/live/start?mode=live` keeps the existing real flow (Arm + credentials).
+- `POST /api/live/start?mode=live` starts real live directly when credentials + binding exist (no Arm step).
 - `POST /api/live/stop` stops whichever mode owns the symbol.
-- `POST /api/live/disarm` stops real live loops only; Paper Live sessions are unaffected.
+- Arm/Disarm API routes removed; stop real loops per symbol with `/api/live/stop`. Paper Live sessions are separate.
 - `POST /api/paper/replay` remains the historical replay API (not Paper Live).
 
 ## Smoke tests
@@ -66,3 +66,12 @@ same live clock/decision/risk path, not a historical replay.
   (`btc_pdva_r1`, `xaut_pdva_short_r1`, `eth_fund_short_r1`) params.risk_pct = 1.0.
 - Top `LIVE ARMED` banner removed; section hints shortened; mode bar reduced to tabs + one hint;
   running-sessions note only appears when sessions are running.
+
+
+## 2026-12-23 follow-up: no Arm/Disarm gating
+
+- Removed the Arm/Disarm UI row and `/api/live/arm` / `/api/live/disarm` routes.
+- Live tab = real mode is allowed when Binance credentials + binding exist; Start Live has one confirmation.
+- Paper tab = simulated, no credentials, no Arm.
+- API `armed` is a legacy alias of `available`; `arm_required: false`.
+- UI default risk %=1.0; release config risk_pct=1.0; `config/strategy_decision.yaml` default risk=1.0.

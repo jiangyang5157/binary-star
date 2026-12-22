@@ -19,8 +19,7 @@ from src.pipeline.strategy_decision.config import load_decision_portfolio
 from src.execution.decision_sources import decision_source_for
 from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
-from src.execution.live_loop import (arm_live, disarm_live, get_live, live_armed,
-                                     live_available, live_status, paper_status,
+from src.execution.live_loop import (get_live, live_available, live_status, paper_status,
                                      start_live, start_paper_live, stop_live,
                                      validate_cap_usdt, validate_risk_pct)
 from src.execution.paper_replay import run_paper_replay
@@ -227,8 +226,8 @@ def dashboard_meta() -> dict:
 @router.get("/bindings")
 def dashboard_bindings() -> dict:
     return {"symbols": _symbols(), "bindings": _bindings(), "live_wired": live_available(),
-            "live_available": live_available(), "live_armed": live_armed(),
-            "live_enabled": live_armed()}
+            "live_available": live_available(), "live_armed": live_available(),
+            "live_enabled": live_available()}
 
 
 @router.get("/overview")
@@ -236,8 +235,8 @@ def dashboard_overview() -> dict:
     amap = _audit_map()
     bindings = _bindings()
     out = {"symbols": _symbols(), "bindings": bindings, "live_wired": live_available(),
-           "live_available": live_available(), "live_armed": live_armed(),
-           "live_enabled": live_armed(), "paper_only": False, "research_only": False, "per_symbol": {}}
+           "live_available": live_available(), "live_armed": live_available(),
+           "live_enabled": live_available(), "paper_only": False, "research_only": False, "per_symbol": {}}
     for s in _symbols():
         stage, items = _sources(s)
         decs = _latest_by_ts(items) if items else []
@@ -405,8 +404,8 @@ def dashboard_data() -> dict:
                                       "decision_interval_minutes": prof.get("decision_interval_minutes"),
                                       "audit_timeout_macro_bars": prof.get("audit_timeout_macro_bars")},
            "bindings": _bindings(), "live_wired": live_available(),
-           "live_available": live_available(), "live_armed": live_armed(),
-           "live_enabled": live_armed(),
+           "live_available": live_available(), "live_armed": live_available(),
+           "live_enabled": live_available(),
            "paper_only": False, "actual_basis": "executed_order (paper/live)",
            "step3": {"read_mode": "none", "reads_in_canonical": 0}}
     for s in _symbols():
@@ -436,7 +435,7 @@ def _live_symbol(s: str, root) -> dict:
 @router.get("/live")
 def dashboard_live() -> dict:
     """Live status: real (armed) + paper-live sessions, merged by symbol (one mode per symbol)."""
-    available = live_available(); armed = live_armed()
+    available = live_available(); armed = available
     live_sessions = live_status(); paper_sessions = paper_status()
     sessions = {**live_sessions, **paper_sessions}
     running = [s for s, x in sessions.items() if x.get("running")]
@@ -458,37 +457,14 @@ def dashboard_live() -> dict:
     }
     if not available:
         msg = "LIVE NOT CONFIGURED — Binance Spot Margin Cross credentials missing (BINANCE_API_KEY / BINANCE_API_SECRET in .env); real live Start disabled; Paper Live still works."
-    elif not armed:
-        msg = "LIVE READY · UNARMED — click Arm live trading to unlock per-symbol real Start. Arm does not start loops or place orders; resets on server restart. Paper Live needs no arm."
     else:
-        msg = "LIVE ARMED — real per-symbol Start sends real orders on the next decision cycle; Stop is per symbol; Disarm stops all real loops (no auto-close). Paper Live sessions are separate and unaffected by Disarm."
+        msg = "LIVE READY — selecting Live and starting a symbol sends real Binance orders on the next decision cycle; Stop is per symbol. Paper Live is separate."
     return {"wired": True, "mode": "live", "paper_only": False, "modes": ["paper", "live"],
-            "paper_available": True,
+            "paper_available": True, "arm_required": False,
             "available": available, "armed": armed, "real_live": armed,
             "live_enabled": armed, "sessions": sessions,
             "live_sessions": live_sessions, "paper_sessions": paper_sessions,
             "account": account, "bindings": _bindings(), "symbols": _symbols(), "message": msg}
-
-
-@router.post("/live/arm")
-def dashboard_live_arm(request: Request, confirm: str = Query("")) -> dict:
-    if confirm != "ARM":
-        raise HTTPException(status_code=400, detail="confirmation required: confirm=ARM")
-    if not live_available():
-        _action(request, "live_arm_denied", level="warn", reason="not_configured")
-        raise HTTPException(status_code=400, detail="live not configured: missing Binance Spot Margin Cross credentials")
-    arm_live()
-    _action(request, "live_arm", mode="live")
-    return dashboard_live()
-
-
-@router.post("/live/disarm")
-def dashboard_live_disarm(request: Request, confirm: str = Query("")) -> dict:
-    if confirm != "DISARM":
-        raise HTTPException(status_code=400, detail="confirmation required: confirm=DISARM")
-    out = disarm_live()
-    _action(request, "live_disarm", mode="live", stopped=out.get("stopped"))
-    return dashboard_live()
 
 
 @router.post("/live/start")
@@ -511,9 +487,6 @@ def dashboard_live_start(request: Request, symbol: str = Query(...),
         if not live_available():
             _action(request, "live_start_denied", level="warn", symbol=symbol.upper(), reason="not_configured")
             raise HTTPException(status_code=400, detail="live not configured: missing Binance Spot Margin Cross credentials")
-        if not live_armed():
-            _action(request, "live_start_denied", level="warn", symbol=symbol.upper(), reason="unarmed")
-            raise HTTPException(status_code=400, detail="live is unarmed — click Arm live trading first")
         loop = start_live(symbol, risk_pct_override=risk_pct, cap_usdt=cap_usdt)
         out = loop.status()
         _action(request, "live_start", symbol=symbol.upper(), run_id=out.get("run_id"),
