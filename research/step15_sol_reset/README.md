@@ -53,3 +53,13 @@ Top lab candidates (no-timeout; no Gate yet):
 - SOL data/observations/features are ready (`data/research/sol_fut_15m_720d`, 70,678 obs; `sol_features.pkl`).
 - SOL has **no Gate PASS**, no release, no live binding. BTC/XAUT/ETH live unchanged.
 - Next: dual-horizon search targeting positive standard + no-timeout bootstrap and quarter stability; SOL short edge is promising but not Gate-ready.
+
+## Round 3 — short-only dual-horizon search; still no Gate PASS
+
+`scan_short_top.py` (108 short-only rows; BRK/PB/PDVA; both horizons + bootstrap):
+- Best dual-boot lab: BRK ma3_slope ny_overlap n20 atr40 vr1.2 stop3 target4: n96/100, +35.95/+33.51R, PF1.50/1.48, boot +0.0208/+0.0173.
+- Exact Gate for that candidate: **REJECT**:
+  - standard n106, +17.435R, PF1.25, boot −0.1623, quarter .556;
+  - no-timeout n103, +21.849R, PF1.29, boot −0.1603, quarter .556.
+- Lab/Gate simulation mismatch persists for SOL (n and bootstrap differ); exact Gate authoritative. No SOL Gate PASS.
+- Other short-only lab candidates with positive standard boot: none material; standalone long negative (no long candidate). SOL remains research only; no live change.
