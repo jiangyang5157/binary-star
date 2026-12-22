@@ -126,3 +126,8 @@ None reach n≥30 with strong PF/bootstrap or pass Gate; val is negative for the
 - 21/55 trend: no Gate-ready long or short (breakout rejected; long weak).
 - no-trend PDVA short: Gate PASS (n78/60, +31.70/+37.53R, PF1.74/2.12, boot +0.0727/+0.2386, quarter 1.00/1.00), but **not 21/55**; awaits user exception decision.
 - No live/binding changes; current 4 frozen; dashboard stopped.
+
+
+## Release 2026-12-22
+
+User approved no-trend mean-reversion short for live; bound as `xaut_pdva_short_r1` under XAUT (priority 10), replacing old `ny_pdvah_rejection_short_r1` + `capitulation_bounce_long_r1` (archived). Production evaluator parity: **294/294** entries; 241 tests; config validate 0/0. Dashboard remains stopped; user will restart/Arm/Start.

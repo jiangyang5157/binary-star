@@ -32,10 +32,10 @@
 - Prior-day VAH rejection, weekday, ATR pct>=60, 3.5×micro ATR stop, 3R TP, market, no trend, no 200:
   - Gate **PASS**: n=78/60; net +31.70/+37.53R; PF1.74/2.12; DD−11.51/−10.55; boot +0.0727/+0.2386; quarter 1.00/1.00; tp/sl fail 0/0.
 - Adding 21/55 bearish context reduces n to <=34 and weakens current/val; no Gate.
-- **This is a mean-reversion short, not a 21/55 strategy.** Not released; needs user policy decision and OOS/paper validation.
+- **This is a mean-reversion short, not a 21/55 strategy.** After user clarification (mean-reversion may be trend-free; only EMA-based strategies need prefer 21/55), it was **released/bound on XAUT 2026-12-22** as `xaut_pdva_short_r1`; old XAUT pair archived; no XAUT long.
 
 ## Recommendation / decision required
 
 - If **21/55 applies to all strategies**: XAUT has no Gate-passing long or short in this 254d sample; do not replace the frozen XAUT pair yet.
-- If **mean-reversion may be trend-free**: the prior-day VAH short is a Gate-PASS short candidate; still no XAUT long; continue OOS/forward validation before any release.
+- If **mean-reversion may be trend-free** (user clarified 2026-12-22): the prior-day VAH short is a Gate-PASS short candidate; **released/bound** as XAUT short; still no XAUT long.
 - Do not force 21/55 or add 200 to rescue; report the negative result.
