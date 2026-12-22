@@ -155,3 +155,16 @@ Scanned 2,546 long-only capitulation/reversal configs: RSI<25–40, CLV>0.2–0.
 - ETH short: **Gate PASS** `eth_fund_short` (n37/34, +30.88/+30.74R, PF2.87/2.47, boot +0.2744/+0.1932, quarter .625/.625; short-only, no 8/200).
 - ETH long: **no Gate PASS** after 5 long families.
 - ETH live: `eth_funding_short_r1` unchanged; no release/binding/orders.
+
+## Round 7 — long-history (2020–2026) long-only scan: still no Gate-usable long
+
+Scanned 945 long-only configs on `eth_fut_long_features.pkl` (244,308 rows, 2020-01-01 → 2026-12-19; no 200; 21/55; 8 optional where available); BRK / PB / CAP.
+
+Long-history headline:
+- BRK ma3 london_ny n96 atr60 s4 t6: n251 +112.72R PF1.55 DD−20.45; **early +115.64 / current −2.92 / val −3.19**.
+- PB ma3 weekday atr60 s4 t6: n81 +52.30R PF1.82; early +59.84 / current −7.54 / val −4.30.
+- CAP bull21_55 all atr40 s5 t4: n312 +47.74R PF1.19; early +58.49 / current −10.74 / val −7.52.
+- Every top long-history long is **early-period driven; current and val negative**.
+- No 720d Gate PASS; no long-history candidate is acceptable as current ETH long. 2020–2026 long edge does not persist into the recent 720d regime.
+
+**Final ETH research read:** short has a Gate PASS fresh candidate (`eth_fund_short`); long has no Gate PASS across BRK/PB/PDVA/FUND/capitulation/2020–2026 long-history. ETH live remains old `eth_funding_short_r1`; no changes.
