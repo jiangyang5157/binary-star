@@ -740,6 +740,10 @@ def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         raise ValueError("equity_usdt must be > 0")
     risk_pct_override = validate_risk_pct(risk_pct_override)
     cap_usdt = validate_cap_usdt(cap_usdt)
+    if min_decision_ts is None:
+        # Paper Live should show a decision immediately: start from the latest closed
+        # grid bar rather than waiting for the next 15m close (live still uses now).
+        min_decision_ts = latest_closed_grid_ts(int(time.time() * 1000), cfg)
     _acquire_process_lock(cfg)
     with _LOCK:
         live_running = [s for s, lp in _LIVE.items()
@@ -773,10 +777,29 @@ def paper_status() -> dict:
 
 
 def stop_live(symbol: str) -> Optional[dict]:
-    """Stop whichever mode session owns the symbol (live or paper; never both)."""
+    """Stop the *running/stopping* session for symbol (live or paper; never both).
+
+    A stopped loop may remain in the registry for UI history, so never select it by
+    dictionary order: after stop-live -> paper-start, the stale live loop must not
+    shadow the running paper loop.
+    """
+    sym = symbol.upper()
     with _LOCK:
-        loop = _LIVE.get(symbol.upper()) or _PAPER.get(symbol.upper())
-    return loop.stop() if loop is not None else None
+        loop = None
+        for registry in (_LIVE, _PAPER):
+            lp = registry.get(sym)
+            if lp is not None and (lp.status().get("running") or lp.status().get("stopping")):
+                loop = lp
+                break
+        if loop is None:
+            return None
+    out = loop.stop()
+    with _LOCK:
+        # clean both registries: a stale stopped loop of the other mode must not shadow
+        # the next start/stop cycle for this symbol.
+        _LIVE.pop(sym, None)
+        _PAPER.pop(sym, None)
+    return out
 
 
 def live_status() -> dict:

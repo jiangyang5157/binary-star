@@ -478,3 +478,29 @@ def test_orphan_manual_position_close_clears_tracking_and_does_not_block_loop():
     assert b.drain_events() == []
     # Flat now: broker remains usable for the next live cycle.
     assert b.get_position("XAUTUSDT") is None
+
+
+def test_stop_live_prefers_running_paper_over_stale_live(monkeypatch):
+    """Regression: stop-live -> paper-start must stop the paper loop, not stale stopped live."""
+    from src.execution import live_loop
+
+    class Fake:
+        def __init__(self, running):
+            self.running = running
+            self.stopped = False
+        def status(self):
+            return {"running": self.running, "stopping": False}
+        def stop(self):
+            self.stopped = True
+            self.running = False
+            return self.status()
+
+    stale_live = Fake(False)
+    paper = Fake(True)
+    monkeypatch.setitem(live_loop._LIVE, "BTCUSDT", stale_live)
+    monkeypatch.setitem(live_loop._PAPER, "BTCUSDT", paper)
+    out = live_loop.stop_live("BTCUSDT")
+    assert out is not None and out["running"] is False
+    assert paper.stopped is True
+    assert stale_live.stopped is False
+    assert "BTCUSDT" not in live_loop._LIVE and "BTCUSDT" not in live_loop._PAPER

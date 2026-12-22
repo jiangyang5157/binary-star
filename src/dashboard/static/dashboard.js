@@ -436,7 +436,7 @@
     function previewText(d) {
       if (!d) return "";
       if (d.ok === false) {
-        if (d.reason === "no_selected_decision") return '<div class="live-preview-empty">Size preview: no selected ENTER (latest is HOLD / none).</div>';
+        if (d.reason === "no_selected_decision") return '<div class="live-preview-empty">Size preview: latest decision is HOLD — no ENTER to size. A preview appears when a new ENTER is selected.</div>';
         if (d.reason === "equity_unavailable") return '<div class="live-preview-empty">Size preview: equity unavailable — no new entry should be opened. ' + esc(d.error || "") + '</div>';
         return '<div class="live-preview-empty">Size preview: SKIP — ' + esc(d.reason || "not executable") +
           ' · risk base $' + esc(fmt(d.risk_base_usdt, 2)) + ' · risk ' + esc(d.risk_pct_effective) + '% = $' + esc(fmt(d.risk_usdt, 2)) +
