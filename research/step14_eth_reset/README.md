@@ -122,3 +122,22 @@ market, no timeout, short-only
 - Exact Gate is authoritative; lab/Gate simulation mismatch issue remains a research caveat, but this exact Gate PASS is direct evidence.
 - ETH live is still old `eth_funding_short_r1`; **not changed / not released**; awaits approval.
 - Compare old ETH funding short: old Gate PASS n39/31, net +31.98/+50.78R, PF2.17/3.20, boot +0.0309/+0.5057; new n37/34, net +30.88/+30.74R, PF2.87/2.47, boot +0.2744/+0.1932, quarter .625/.625; new no 200, lower noTO net, higher standard boot/PF, lower noTO boot. Both are candidate-grade; choose after comparison.
+
+## Round 5 — long-only search: still no Gate PASS
+
+Evaluated 144 long-only ETH candidates (BRK/PB/PDVA/FUND; 21/55; no 200) with dual-horizon bootstrap (`long_top_results.csv`).
+
+Best long-only lab rows (all boot p05 negative):
+- BRK ma2_slope london_ny n40 atr60 stop2 tgt3: n157, +24.69R, PF1.21, DD−17.04, boot −0.068; standard n157 +27.69R, boot −0.052.
+- BRK ma3_slope london_ny n20 atr60 stop2 tgt3: n168, +23.05R, PF1.18, DD−16.11, boot −0.082.
+- PDVA ma2 all atr20 s5 t4: n77, +26.14R, PF1.45, DD−11.86, boot −0.044; standard n119 +16.40R, boot −0.134.
+- PDVA ma2 london_ny atr20 s5 t4: n51, +24.90R, PF1.67, DD−9.65, boot +0.003; standard n75 +8.86R, boot −0.198.
+- Funding long-only: PF ≈1.1–1.2 / boot negative.
+
+**No ETH long Gate PASS.** Best long-only candidates have either negative bootstrap or fail standard / split stability. ETH long remains open.
+
+## Current state (Round 5)
+
+- ETH short: **Gate PASS** candidate `eth_fund_short` (n37/34, +30.88/+30.74R, PF2.87/2.47, boot +0.2744/+0.1932, quarter .625/.625; short-only, no 8/200).
+- ETH long: **no Gate PASS**.
+- ETH live: still old `eth_funding_short_r1`; no changes; no release; no orders.
