@@ -20,6 +20,12 @@ def test_interest_sensitivity_reduces_r_by_risk_distance_and_hold():
     assert mod._pnl_after_interest(trades2, 0.10)[0] == 1.0
 
 
+def test_zero_interest_is_noop():
+    trades = [{"pnl_r": 1.0, "entry": 100.0, "sl": 95.0, "bars_held": 96}]
+    out = mod._pnl_after_interest(trades, borrow_apr=0.0, bar_minutes=15.0)
+    assert out[0] == 1.0
+
+
 def test_bootstrap_and_quarters():
     b = mod._bootstrap_p05(np.array([1.0, 2.0, -1.0, 3.0]), n_boot=200, seed=1)
     assert b["mean_p05"] is not None and b["mean_p50"] > 0

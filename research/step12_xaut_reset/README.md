@@ -136,3 +136,13 @@ User approved no-trend mean-reversion short for live; bound as `xaut_pdva_short_
 ## Final live state 2026-12-22
 
 After BTC PDVA approval, old XAUT long `capitulation_bounce_long_r1` was removed from XAUT binding (archived); XAUT live is now **short-only `xaut_pdva_short_r1`**. New BTC `btc_pdva_r1` is live; ETH unchanged.
+
+
+### 2026-12-22 — APR default 0 re-Gate (PASS)
+
+Gate default changed to `borrow_apr=0.0` (fee/slippage still included; interest excluded). Old `.md/.json` with borrow_apr=0.1 are legacy.
+
+- `reports/xaut-pdva-short-weekday-atr60-s3.5-t3-notrend-apr0.*` — **Gate PASS**:
+  - standard n79 +37.867R avg +0.479R PF1.80 DD−11.51R boot +.1375 quarter 1.00;
+  - no-timeout n60 +41.240R avg +0.687R PF2.12 boot +.2954 quarter 1.00; tp/sl fail 0/0.
+- See `docs/notes/gate-apr-default-2026-12-22.md`.

@@ -173,3 +173,13 @@ Long-history headline:
 ## Release 2026-12-22
 
 User approved new ETH strategy live. ETH binding replaced old `eth_funding_short_r1` with `eth_fund_short_r1` (priority 10; short-only). Production evaluator `src/pipeline/strategy_decision/eth_fund_short.py`; parity **418/418** signals vs research sequence; config_validate 0/0; 244 tests passed. Dashboard was running (BTC/XAUT sessions active, no positions); **restart required** to load new ETH release; ETH Start after restart.
+
+
+### 2026-12-22 — APR default 0 re-Gate (PASS)
+
+Gate default changed to `borrow_apr=0.0` (fee/slippage still included; interest excluded). Old `.md/.json` with borrow_apr=0.1 are legacy.
+
+- `reports/eth-fund-short-ma2px55-nyoverlap-f82-atr15-s4-t4-apr0.*` — **Gate PASS**:
+  - standard n37 +31.732R avg +0.858R PF2.87 DD−5.49R boot +.2939 quarter .625;
+  - no-timeout n34 +31.806R avg +0.935R PF2.47 boot +.2239 quarter .625; tp/sl fail 0/0.
+- See `docs/notes/gate-apr-default-2026-12-22.md`.

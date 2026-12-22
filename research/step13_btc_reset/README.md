@@ -121,3 +121,13 @@ Gate-tested nearby PDVA `ma2_px55` NY-overlap variants (stop 3.5 × micro ATR; s
 ## Release 2026-12-22
 
 User approved both new strategies live. BTC binding replaced old `trend_pullback_limit` with new `btc_pdva_r1` (priority 10; long+short). Production evaluator `src/pipeline/strategy_decision/btc_pdva.py`; parity **74/74** signals vs research sequence. XAUT binding now only `xaut_pdva_short_r1`; old XAUT long `capitulation_bounce_long_r1` removed/archived in this same reset. Current live: BTC PDVA, XAUT PDVA short, ETH funding-short. Tests 244 passed; config_validate 0/0; dashboard still stopped; user restarts/Arms/Starts.
+
+
+### 2026-12-22 — APR default 0 re-Gate (PASS)
+
+Gate default changed to `borrow_apr=0.0` (fee/slippage still included; interest excluded). Old `.md/.json` with borrow_apr=0.1 are legacy.
+
+- `reports/btc-pdva-ma2px55-nyoverlap-atr30-s3.5-t3-apr0.*` — **Gate PASS** (`--set min_atr_percentile=30`):
+  - standard n37 +24.218R avg +0.655R PF2.35 DD−5.00R boot +.1784 quarter 1.00;
+  - no-timeout n36 +23.594R avg +0.655R PF2.06 boot +.1029 quarter .875; tp/sl fail 0/0.
+- See `docs/notes/gate-apr-default-2026-12-22.md`.

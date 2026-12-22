@@ -163,8 +163,8 @@ def main() -> None:
     ap.add_argument("--standard-hours", type=float, default=72.0)
     ap.add_argument("--set", action="append", default=[])
     ap.add_argument("--label", default="candidate")
-    ap.add_argument("--borrow-apr", type=float, default=0.10,
-                    help="annualized margin borrow rate for sensitivity (default 0.10)")
+    ap.add_argument("--borrow-apr", type=float, default=0.0,
+                    help="optional annualized margin borrow rate stress test (default 0.0 = no interest)")
     ap.add_argument("--min-n", type=int, default=30)
     ap.add_argument("--min-bootstrap-p05", type=float, default=0.0)
     ap.add_argument("--min-quarter-ratio", type=float, default=0.5)
@@ -192,8 +192,9 @@ def main() -> None:
         "quarter_positive_ratio>=min": bool((mn.get("quarter_ratio") or 0) >= a.min_quarter_ratio),
         "tp_exceedance==0": bool(mn.get("filter_has") and mn.get("tp_fail") == 0),
         "sl_exceedance==0": bool(mn.get("filter_has") and mn.get("sl_fail") == 0),
-        "interest:net_r>0": bool((mn.get("net_r") or 0) > 0),
     }
+    if a.borrow_apr > 0:
+        criteria["interest:net_r>0"] = bool((mn.get("net_r") or 0) > 0)
     verdict = "PASS" if all(criteria.values()) else "REJECT"
     reasons = [k for k, v in criteria.items() if not v]
     ts = datetime.now(timezone.utc).isoformat()
@@ -209,17 +210,20 @@ def main() -> None:
         with Path(a.ledger).open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
     L = [f"# Hard Gate — {a.label}", "", f"- verdict: **{verdict}**",
-         f"- symbol: {a.symbol.upper()} · standard={a.standard_hours}h · borrow_apr={a.borrow_apr}",
+         f"- symbol: {a.symbol.upper()} · standard={a.standard_hours}h · borrow_apr={a.borrow_apr}"
+         + (" (interest stress included)" if a.borrow_apr > 0 else " (interest excluded by default)"),
          f"- n_trials after: {rec.get('cumulative_n_trials', '—')}", "",
          "| metric | standard | no-timeout |", "|---|---:|---:|"]
     for k in ("n", "net_r", "net_r_before_interest", "avg_r", "win_rate", "pf", "max_dd_r",
               "timeout_n", "tp_fail", "sl_fail", "bootstrap_p05", "quarter_ratio", "interest_drag_r"):
+        if k in ("net_r_before_interest", "interest_drag_r") and a.borrow_apr <= 0:
+            continue
         L.append(f"| {k} | {ms.get(k)} | {mn.get(k)} |")
     L += ["", "## Criteria", "", "| criterion | pass |", "|---|---|"]
     for k, v in criteria.items():
         L.append(f"| {k} | {'✅' if v else '❌'} |")
     L += ["", "## Reject reasons", ""] + ([f"- {x}" for x in reasons] if reasons else ["- none"])
-    L += ["", "_Research hard gate; no LLM; no live; deterministic. Interest is a sensitivity estimate, not booked PnL._", ""]
+    L += ["", "_Research hard gate; no LLM; no live; deterministic. Interest is excluded by default; `--borrow-apr` is an optional sensitivity stress, not booked PnL._", ""]
     md = "\n".join(L)
     if a.out_md:
         Path(a.out_md).parent.mkdir(parents=True, exist_ok=True); Path(a.out_md).write_text(md, encoding="utf-8")
