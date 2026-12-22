@@ -450,6 +450,23 @@ class LiveLoop:
                       error=("realtime equity fetch failed: " + eq_exc if eq_exc else "realtime equity unavailable/zero; new entries blocked") + ("" if self.cap_usdt is None else " (cap set: risk base = cap)"))
         self._equity_initialized = True
 
+    def _notify_order_intent(self, v) -> None:
+        """Email on a new ENTER decision/order intent (paper or live), before any fill."""
+        try:
+            if v is None or getattr(v, "action", None) != "enter" or getattr(v, "intent", None) is None:
+                return
+            from src.notifications.order_email import notify_order_intent
+            sizing = None
+            try:
+                sizing = self.runner.sizing(v.intent)
+            except Exception:  # noqa: BLE001 - sizing is supplementary; still alert the intent
+                sizing = None
+            notify_order_intent(symbol=self.symbol, mode=self.mode, view=v, sizing=sizing,
+                                runner_status=self.runner.status())
+        except Exception as exc:  # noqa: BLE001 - email must never break trading
+            log_event("email", "order_intent_notify_error", level="warn",
+                      symbol=self.symbol, run_id=self.run_id, error=str(exc)[:300])
+
     def _paper_tick(self, now: int) -> None:
         """Paper-live tick: read the latest closed micro bar, run the same decision
         cycle, then feed the bar to the paper broker once. No Binance calls/orders."""
@@ -482,6 +499,7 @@ class LiveLoop:
                                                "reason_codes": list(v.reason_codes or ()),
                                                "checks": list(v.checks or ()),
                                                "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
+                        self._notify_order_intent(v)
                     log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
                               decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4),
                               mode="paper")
@@ -541,6 +559,7 @@ class LiveLoop:
                                                "reason_codes": list(v.reason_codes or ()),
                                                "checks": list(v.checks or ()),
                                                "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
+                        self._notify_order_intent(v)
                     log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
                               decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4))
                 except Exception as exc:  # noqa: BLE001

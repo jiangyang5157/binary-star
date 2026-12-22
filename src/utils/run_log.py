@@ -36,7 +36,7 @@ _LOCK = threading.Lock()
 _MAX_BYTES = 10 * 1024 * 1024
 COMPONENTS = ("history", "observation", "observation_read", "feature", "read", "decision",
               "strategy_decision", "portfolio_outcome_audit", "execution_outcome_audit",
-              "execution", "paper", "live", "risk", "audit", "patch", "server", "job", "dashboard")
+              "execution", "paper", "live", "risk", "audit", "patch", "server", "job", "dashboard", "email")
 _WARN_EVENTS = {"entry_timeout", "entry_rejected", "fallback", "derived_error", "skip",
                 "size_zero", "broker_rejected", "stale_decision", "halt", "blocked"}
 _CTX: contextvars.ContextVar[dict] = contextvars.ContextVar("run_log_ctx", default={})
