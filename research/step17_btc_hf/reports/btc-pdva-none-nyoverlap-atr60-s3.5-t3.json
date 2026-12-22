@@ -1,0 +1,137 @@
+{
+ "ts": "2026-12-22T20:46:26.656293+00:00",
+ "kind": "experiment",
+ "label": "btc-pdva-none-nyoverlap-atr60-s3.5-t3",
+ "symbol": "BTCUSDT",
+ "config": "research/step13_btc_reset/configs/btc_pdva.yaml",
+ "sequence_strategy": "research/step13_btc_reset/strategies/btc_pdva.py:btc_pdva",
+ "sets": [
+  "session=ny_overlap",
+  "trend_mode=none",
+  "min_atr_percentile=60",
+  "atr_stop=3.5",
+  "target_r=3.0"
+ ],
+ "standard_hours": 72.0,
+ "borrow_apr": 0.0,
+ "metrics_standard": {
+  "n": 172,
+  "net_r": 0.749,
+  "net_r_before_interest": 0.749,
+  "avg_r": 0.004,
+  "interest_drag_r": 0.0,
+  "win_rate": 0.3547,
+  "pf": 1.006419981728448,
+  "max_dd_r": -24.898325773874742,
+  "timeout_n": 39,
+  "filter_has": true,
+  "tp_fail": 0,
+  "sl_fail": 0,
+  "tp_fail_rate": 0.0,
+  "bootstrap_p05": -0.1932,
+  "bootstrap_net_p05": -33.235,
+  "quarter_ratio": 0.5,
+  "quarters": [
+   {
+    "q": "2025Q1",
+    "net_r": 0.158
+   },
+   {
+    "q": "2025Q2",
+    "net_r": 14.378
+   },
+   {
+    "q": "2025Q3",
+    "net_r": -9.415
+   },
+   {
+    "q": "2025Q4",
+    "net_r": 14.931
+   },
+   {
+    "q": "2026Q1",
+    "net_r": 4.252
+   },
+   {
+    "q": "2026Q2",
+    "net_r": -10.152
+   },
+   {
+    "q": "2026Q3",
+    "net_r": -6.926
+   },
+   {
+    "q": "2026Q4",
+    "net_r": -6.477
+   }
+  ]
+ },
+ "metrics_no_timeout": {
+  "n": 145,
+  "net_r": 17.506,
+  "net_r_before_interest": 17.506,
+  "avg_r": 0.121,
+  "interest_drag_r": 0.0,
+  "win_rate": 0.3103,
+  "pf": 1.1570674777571077,
+  "max_dd_r": -22.64681736464646,
+  "timeout_n": 0,
+  "filter_has": true,
+  "tp_fail": 0,
+  "sl_fail": 0,
+  "tp_fail_rate": 0.0,
+  "bootstrap_p05": -0.1263,
+  "bootstrap_net_p05": -18.316,
+  "quarter_ratio": 0.5,
+  "quarters": [
+   {
+    "q": "2025Q1",
+    "net_r": 9.377
+   },
+   {
+    "q": "2025Q2",
+    "net_r": 12.912
+   },
+   {
+    "q": "2025Q3",
+    "net_r": -9.207
+   },
+   {
+    "q": "2025Q4",
+    "net_r": 23.569
+   },
+   {
+    "q": "2026Q1",
+    "net_r": 2.4
+   },
+   {
+    "q": "2026Q2",
+    "net_r": -5.389
+   },
+   {
+    "q": "2026Q3",
+    "net_r": -4.728
+   },
+   {
+    "q": "2026Q4",
+    "net_r": -11.427
+   }
+  ]
+ },
+ "criteria": {
+  "no_timeout_net_r>0": true,
+  "standard_net_r>0": true,
+  "n>=min_n": true,
+  "bootstrap_p05>min": false,
+  "quarter_positive_ratio>=min": true,
+  "tp_exceedance==0": true,
+  "sl_exceedance==0": true
+ },
+ "verdict": "REJECT",
+ "reject_reasons": [
+  "bootstrap_p05>min"
+ ],
+ "exchange_info": "research/diagnostics/2026-12-21/btc_exchange_info.json",
+ "cumulative_n_trials": 53966,
+ "n_trials_added": 1
+}

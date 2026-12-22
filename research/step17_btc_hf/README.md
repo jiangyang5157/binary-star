@@ -74,3 +74,40 @@ Top standalone short candidates by net among n>=180:
 - More independent setups (multi-branch short; long only if a real high-freq long edge exists).
 - Block bootstrap / regime stability; exact Gate first on high-freq candidates.
 - Consider that per-strategy 3–4d may be incompatible with current BTC edge; report tradeoff rather than force it.
+
+## Follow-up: target 3–14 days/order (n 52–240 over 720d)
+
+Target window: `720/14 = 51.4 → n >= 52`; `720/3 = 240`; so n 52–240. Current live BTC n36 (~20d) is outside this window.
+
+Searched existing BTC scans for n 52–240 and re-Gated top PDVA candidates (APR default 0).
+
+### Existing no-timeout stars that fail standard 72h
+
+- `BRK ma2_slope asia n20 atr60 vr1.2 s5 t8`: noTO n61 +61.167R, PF2.36, boot +.176, quarter .75; **standard n114 −6.981R, PF0.956 → REJECT (standard_net_r>0)**. The 72h timeout converts a strong no-timeout result to negative.
+- `PDVA ma2 london_ny atr20 s5 t4`: noTO n87 +39.3R PF1.675 boot +.054; **standard n118 −0.325R → REJECT**. Same pattern.
+- So 3–14d frequency alone is not the blocker; **surviving both 72h and no-timeout** is hard for these asymmetric (5ATR stop/8R TP) / slow mean-reversion candidates.
+
+### PDVA candidates with both horizons positive, but bootstrap fails
+
+All exact Gate REJECT; bootstrap p05 is the failing criterion:
+
+| candidate | n std/noTO | net std/noTO | PF std/noTO | boot std/noTO | quarter std/noTO |
+|---|---:|---:|---:|---:|---:|
+| PDVA ma3 weekday atr40 s3.5 t3 | 72/68 | +13.623/+10.906 | 1.28/1.21 | −.1507/−.1958 | .667/.667 |
+| PDVA none asia atr60 s5 t4 | 145/65 | +12.411/+14.368 | 1.14/1.28 | −.1217/−.2376 | .667/.571 |
+| PDVA ma2_px55 all atr60 s2.5 t2 | 90/88 | +11.265/+11.880 | 1.20/1.21 | −.1046/−.1105 | .667/.667 |
+| PDVA ma2_px55 weekday atr60 s2.5 t2 | 71/70 | +5.843/+8.168 | 1.13/1.18 | −.2025/−.1780 | .444/.556 |
+| PDVA none ny_overlap atr60 s3.5 t3 | 172/145 | +0.749/+17.506 | 1.01/1.16 | −.1932/−.1263 | .500/.500 |
+
+- These are **no-trend / mean-reversion** PDVA; they have enough n (65–145 noTO) and positive net both horizons, but avg R ~0.1–0.2 with too much dispersion → bootstrap p05 < 0.
+- Reports: `reports/btc-pdva-*.{md,json}`.
+- `btc_pdva.py` extended backward-compatibly with `none` trend and `asia` session to run these.
+
+### Conclusion for 3–14d
+
+- No Gate PASS in the tested 3–14 day window.
+- The candidates split into:
+  1. high-quality no-timeout (e.g. BRK Asia n61, net +61R) but **72h standard fails**;
+  2. both-horizon positive PDVA but **bootstrap fails**.
+- Current BTC `btc_pdva_r1` n36 (~20d) remains the only BTC Gate PASS; it is outside 3–14d.
+- No live changes.
