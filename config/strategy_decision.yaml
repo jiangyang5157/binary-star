@@ -31,12 +31,16 @@ symbols:
     portfolio:
       max_positions: 1
       selection: priority
-      live_enabled: true      # Step12 XAUT reset: prior-day VAH rejection short (no trend); old pair archived
+      live_enabled: true      # Step12 XAUT: new VAH rejection short (10) + old capitulation long (20); old ny short archived
     strategies:
       - strategy: xaut_pdva_short
         release: xaut_pdva_short_r1
         priority: 10
         read_mode: none        # Step12 XAUT fresh short; no trend/EMA200; weekday VAH rejection
+      - strategy: capitulation_bounce_long
+        release: capitulation_bounce_long_r1
+        priority: 20
+        read_mode: none        # Step7 old long leg retained; ADX/DI capitulation bounce; archived reference
     # exit_overlay 不 override → 默认 none
 
   ETHUSDT:

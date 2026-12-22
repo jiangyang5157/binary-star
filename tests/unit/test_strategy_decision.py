@@ -171,11 +171,11 @@ def test_symbol_binding_and_read_support_contract():
     from src.pipeline.strategy_decision.config import load_decision_portfolio
     xport = load_decision_portfolio("XAUTUSDT")
     xp = xport["strategies"]
-    # Step12 XAUT reset: old pair archived; single new no-trend VAH rejection short.
+    # Step12 XAUT: new no-trend VAH rejection short (10) + old capitulation long (20); old ny short archived.
     assert xport["portfolio"].get("live_enabled") is True
-    assert [x["strategy"] for x in xp] == ["xaut_pdva_short"]
-    assert [x["priority"] for x in xp] == [10]
-    assert xp[0]["order_types"] == ["market"]
+    assert [x["strategy"] for x in xp] == ["xaut_pdva_short", "capitulation_bounce_long"]
+    assert [x["priority"] for x in xp] == [10, 20]
+    assert xp[0]["order_types"] == ["market"] and xp[1]["order_types"] == ["market"]
     with pytest.raises(ValueError):
         load_decision_config("SOLUSDT")           # unknown/unbound symbol → fail-closed
     bad = copy.deepcopy(dc); bad["read_mode"] = "required"

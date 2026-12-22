@@ -1,6 +1,6 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
-> **Status (2026-12-22)**：**canonical 15m unified**（`data/live_fut_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC Trend Pullback Limit** + **XAUT Step12 new short: xaut_pdva_short (no-trend weekday VAH rejection, Gate PASS)** + **ETH Step9 short: eth_funding_short (10)**；research/audit horizon **72h**；live **无 position timeout**，仅 SL/TP。production parity：XAUT new short **294/294** decisions/entries vs research sequence；**241 tests**；当前 dashboard 由用户停止，待其重启/Start；**current 4 old strategies archived** at `research/archive/live_strategies_2026-12-22/`; XAUT old pair (`ny`+`cap`) removed from binding. See [`research/step12_xaut_reset/README.md`](research/step12_xaut_reset/README.md).
+> **Status (2026-12-22)**：**canonical 15m unified**（`data/live_fut_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC Trend Pullback Limit** + **XAUT: new short xaut_pdva_short (10, no-trend weekday VAH rejection) + old capitulation_bounce_long (20, retained)** + **ETH Step9 short: eth_funding_short (10)**；research/audit horizon **72h**；live **无 position timeout**，仅 SL/TP。production parity：XAUT new short **294/294** decisions/entries vs research sequence；**241 tests**；当前 dashboard 由用户停止，待其重启/Start；**old 4 strategies archived** at `research/archive/live_strategies_2026-12-22/`; XAUT old short `ny` removed from binding; old long `cap` retained. See [`research/step12_xaut_reset/README.md`](research/step12_xaut_reset/README.md).
 
 ## 当前是什么
 
@@ -42,7 +42,7 @@ data/
 - Old `data_15m*` names are removed; scripts/docs/config point to the new paths. Mapping and reference-audit: [`data-layout-2026-12-22.md`](docs/notes/data-layout-2026-12-22.md).
 - ETH live root is futures raw + funding derived; `spot_symbols: []`; old spot ETH data deleted.
 
-## 当前 live-bound 策略（3 个 release / 3 symbols，2026-12-22）
+## 当前 live-bound 策略（4 个 release / 3 symbols，2026-12-22）
 
 > **ETH futures switch (2026-12-22):** after user stopped ETH/dashboard, live root `data/live_fut_15m/ETHUSDT` was replaced with **USD-M futures** raw+funding; spot research roots deleted; old spot `eth_trend_short_r1` is no longer bound. New **futures funding-crowding short `eth_funding_short_r1`** is release/bound (Gate PASS field-based candidate; n=31 no-timeout; fragile; **no long**). Dashboard is stopped; user must restart and Arm/Start ETH. See [`research/step9_eth_fut/README.md`](research/step9_eth_fut/README.md).
 
@@ -50,10 +50,11 @@ data/
 |---|---|---|---|---|---:|---:|---:|---:|---|
 | BTCUSDT | `btc_trend_pullback_limit_r1` | `trend_pullback_limit` | long+short | 10 | 49 | **+40.395R** | 1.99 | −14.33 | 72h audit；limit @ EMA21；2.5ATR stop / 6R TP |
 | XAUTUSDT | `xaut_pdva_short_r1` | `xaut_pdva_short` | short-only | 10 | 78 | **+31.704R** (std) / +37.526R (no-TO) | 1.74 / 2.12 | −11.51 / −10.55 | **Step12 new no-trend short**：weekday bar-open UTC、prior-day VAH rejection、ATR pct≥60、3.5×microATR SL、3R TP、market、no timeout；**Gate PASS**；old XAUT pair archived |
+| XAUTUSDT | `capitulation_bounce_long_r1` | `capitulation_bounce_long` | long-only | 20 | 32 | **+6.110R** (no-TO after int.) | 1.43 | −4.73 | **old Step7 long retained**；ADX≥40 + −DI>+DI + RSI<35 + CLV>0.3；2.5hATR SL / 1.5R TP；market；no EMA200 |
 | ETHUSDT | `eth_funding_short_r1` | `eth_funding_short` | short-only | 10 | 31 | **+50.775R** (no-TO after int.) | 3.20 | −4.62 | **futures funding-crowding short (new, 2026-12-22)**：bearish_stack + funding 90-event pct>85 + ATR pct≥60 + TP band≤20%；2.5ATR SL / 8R TP；market；fragile；no line long |
 
 - ETHUSDT: `max_positions=1`, `selection=priority`；仅 short `eth_trend_short`，`live_enabled: true`；数据走 **spot**（`data.spot_symbols`），不是 futures；**无 ETH long**。
-- XAUT: `max_positions=1`, `selection=priority`；**only `xaut_pdva_short` (priority 10)**；`live_enabled: true`；old `ny_pdvah_rejection_short` + `capitulation_bounce_long` removed from binding and archived (no XAUT long currently).
+- XAUT: `max_positions=1`, `selection=priority`；**new `xaut_pdva_short` (priority 10) + old `capitulation_bounce_long` (priority 20)**；`live_enabled: true`；old `ny_pdvah_rejection_short` removed from binding and archived; old long retained, no new XAUT long candidate yet.
 - ETH Step8 short Gate PASS：n=45 no-timeout +35.28R / PF2.26 / DD−8.44R / bootstrap +0.2286；**research candidate 非 validated production**（**n=45；early boot −0.157；Q4 2026 集中；RSI60 未过**）；spot 数据源已接 live，`spot_symbols=[ETHUSDT]`，无 ETH 衍生品数据。
 - Step7 pair combo (`check_portfolio_combo.py`, no-timeout, 10% APR, one-position priority): n75 +24.10R, avg +0.321R, PF1.59, DD−8.5R, bootstrap p05 **+0.007**, 3/3 quarters positive; **post-hoc combo; not official 72h dual gate; canary only**.
 - `XAUT VAH Rejection Short` is Step6 research satellite, unbound; Step6 Trend/VAL removed from live binding. `macro_vah_rejection_short` Step7 backup, not selected.
