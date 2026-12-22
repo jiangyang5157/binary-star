@@ -88,3 +88,37 @@ No ETH Gate PASS yet; ETH live unchanged.
 - Round 1 `ma2_px55 london fthr85 atr60 s5 t4` — **REJECT** (noTO n49 +15.15R PF1.46 boot −0.1895).
 
 No ETH Gate PASS yet. Lab/Gate simulation mismatch remains unresolved for ETH; exact Gate authoritative. ETH live unchanged.
+
+## Gate PASS — ETH fresh funding short-only (2026-12-22)
+
+**`eth_fund_short` — ma2_px55, ny_overlap, funding>82, ATR≥15, stop4, TP4**
+
+```text
+EMA21<EMA55 且 close<EMA55
+weekday NY overlap 12–17 UTC
+funding 90-event pct > 82
+ATR pct >= 15
+stop 4×micro ATR
+TP 4R
+market, no timeout, short-only
+无 EMA8；无 EMA200
+```
+
+`reports/eth-fund-short-ma2px55-nyoverlap-f82-atr15-s4-t4.{md,json}` — **Gate PASS**:
+
+| metric | standard 72h | no-timeout |
+|---|---:|---:|
+| n | 37 | 34 |
+| net R | **+30.878** | **+30.738** |
+| avg R | +0.835 | +0.904 |
+| PF | **2.87** | **2.47** |
+| maxDD | −5.49R | −6.70R |
+| bootstrap p05 | **+0.2744** | **+0.1932** |
+| quarter ratio | 0.625 | 0.625 |
+| tp/sl fail | 0/0 | 0/0 |
+
+- This is a **short-only** candidate. **No ETH long Gate PASS yet.**
+- It is a fresh 21/55 + funding crowding short; no EMA8, no EMA200.
+- Exact Gate is authoritative; lab/Gate simulation mismatch issue remains a research caveat, but this exact Gate PASS is direct evidence.
+- ETH live is still old `eth_funding_short_r1`; **not changed / not released**; awaits approval.
+- Compare old ETH funding short: old Gate PASS n39/31, net +31.98/+50.78R, PF2.17/3.20, boot +0.0309/+0.5057; new n37/34, net +30.88/+30.74R, PF2.87/2.47, boot +0.2744/+0.1932, quarter .625/.625; new no 200, lower noTO net, higher standard boot/PF, lower noTO boot. Both are candidate-grade; choose after comparison.
