@@ -96,3 +96,23 @@ Order frequency: n37 over 722.9d ≈ **1 order / 19.5 days** (standard) / n36 �
 - **BTC live still old `trend_pullback_limit`; not changed.**
 - New candidate is **not released/bound**; awaits user approval (goal: no live changes without approval).
 - Current XAUT: `xaut_pdva_short` (10) + old `capitulation_bounce_long` (20); unchanged.
+
+## Round 3 — robustness around the selected candidate
+
+Gate-tested nearby PDVA `ma2_px55` NY-overlap variants (stop 3.5 × micro ATR; session/trend fixed):
+
+| candidate | n std/noTO | net R std/noTO | PF std/noTO | maxDD std/noTO | boot p05 std/noTO | Gate |
+|---|---:|---:|---:|---:|---:|---|
+| **atr30, target 3R — SELECTED** | 37 / 36 | +23.26 / +22.32 | 2.35 / 2.06 | −5.00 / −6.00 | +0.1534 / +0.0689 | **PASS** |
+| atr30, target 4R | 35 / 34 | +15.99 / +20.15 | 1.94 / 1.89 | −5.00 / −5.56 | −0.0189 / +0.0038 | PASS |
+| atr50, target 4R | 33 / 32 | +16.19 / +22.59 | 2.02 / 2.09 | −4.46 / −5.56 | −0.0022 / +0.0839 | PASS |
+| atr40, target 3R | 35 / 34 | +17.62 / +16.69 | 2.03 / 1.81 | −5.00 / −6.00 | +0.0226 / −0.0893 | REJECT |
+| atr20, target 3R | 42 / 41 | +18.77 / +16.15 | 1.87 / 1.62 | −6.26 / −9.03 | −0.0014 / −0.0947 | REJECT |
+| atr60, target 3R | 31 / 30 | +14.84 / +17.40 | 2.04 / 1.99 | −3.35 / −4.86 | +0.0005 / −0.0654 | REJECT |
+
+- **Selected: atr30 + target 3R** — best standard net/PF, highest both-horizon bootstrap, n37/36.
+- **Not a fully robust parameter plateau**: atr30-target3 / atr30-target4 / atr50-target4 pass; atr20/40/60-target3 fail no-timeout bootstrap. At least two target geometries and two ATR thresholds pass, but selection is still in-sample.
+- Standard-quarter performance of selected candidate: **8/8 quarters positive** (2025Q1–2026Q4): +2.38, +4.44, +2.80, +4.31, +4.84, +2.94, +0.58, +1.92R.
+- No-timeout: 7/8 quarters positive (2026Q3 −1.57R).
+- No trades after 2026-11-01 in no-timeout run (val n=0), so **no pristine late OOS**; Gate PASS is in-sample + quarterly. Do not call validated production.
+- **Current BTC live `trend_pullback_limit` is unchanged; candidate not released.** Await user approval.
