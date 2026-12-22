@@ -36,3 +36,20 @@ Top lab candidates (no-timeout; no Gate yet):
 - SOL has no live binding / no release; BTC/XAUT/ETH live unchanged.
 - No live changes; no orders.
 - Next: search **dual-horizon SOL candidates** with robust standard + boot; price/VP/breakout/pullback; maybe use 30d funding/OI only as satellite; no 200; 8 optional.
+
+## Round 2 — short-only breakout and standalone long checks
+
+- Combined BRK top looked both-sides positive, but **standalone long is negative**:
+  - BRK1 (`ma2_slope all n20 atr60 vr1.2 s5 t8`): standalone long noTO n81 −15.59R PF0.80; short noTO n58 +45.05R PF1.94; standalone short is the source of the combined edge.
+  - BRK3 (`ma3_px55 ny_overlap n96 atr40 vr1.2 s4 t6`): long noTO n48 −3.24R PF0.93; short noTO n60 +31.54R PF1.65.
+- **Short-only BRK1 Gate**: `sol-breakout-short-ma2slope-all-n20-atr60-vr12-s5-t8` — **REJECT**:
+  - standard n136, +20.573R, PF1.27, boot −0.1396, quarter .667;
+  - no-timeout n59, +40.550R, PF1.90, boot −0.0372, quarter .444.
+  - Gate still rejects; no SOL candidate yet.
+- **No SOL long candidate**; short-only still fails bootstrap/quarter.
+
+## Current state (Round 2)
+
+- SOL data/observations/features are ready (`data/research/sol_fut_15m_720d`, 70,678 obs; `sol_features.pkl`).
+- SOL has **no Gate PASS**, no release, no live binding. BTC/XAUT/ETH live unchanged.
+- Next: dual-horizon search targeting positive standard + no-timeout bootstrap and quarter stability; SOL short edge is promising but not Gate-ready.

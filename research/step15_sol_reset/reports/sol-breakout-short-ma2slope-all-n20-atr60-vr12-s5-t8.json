@@ -1,0 +1,143 @@
+{
+ "ts": "2026-12-22T05:45:22.592548+00:00",
+ "kind": "experiment",
+ "label": "sol-breakout-short-ma2slope-all-n20-atr60-vr12-s5-t8",
+ "symbol": "SOLUSDT",
+ "config": "research/step15_sol_reset/configs/sol_breakout_short.yaml",
+ "sequence_strategy": "research/step15_sol_reset/strategies/sol_breakout_short.py:sol_breakout_short",
+ "sets": [],
+ "standard_hours": 72.0,
+ "borrow_apr": 0.1,
+ "metrics_standard": {
+  "n": 136,
+  "net_r": 20.573,
+  "net_r_before_interest": 22.927,
+  "avg_r": 0.151,
+  "interest_drag_r": 2.355,
+  "win_rate": 0.3529,
+  "pf": 1.2729895356440486,
+  "max_dd_r": -18.865464946123502,
+  "timeout_n": 56,
+  "filter_has": false,
+  "tp_fail": 0,
+  "sl_fail": 0,
+  "tp_fail_rate": 0.0,
+  "bootstrap_p05": -0.1396,
+  "bootstrap_net_p05": -18.982,
+  "quarter_ratio": 0.667,
+  "quarters": [
+   {
+    "q": "2024Q4",
+    "net_r": -0.238
+   },
+   {
+    "q": "2025Q1",
+    "net_r": 19.434
+   },
+   {
+    "q": "2025Q2",
+    "net_r": 0.952
+   },
+   {
+    "q": "2025Q3",
+    "net_r": 1.684
+   },
+   {
+    "q": "2025Q4",
+    "net_r": -3.464
+   },
+   {
+    "q": "2026Q1",
+    "net_r": 8.984
+   },
+   {
+    "q": "2026Q2",
+    "net_r": 2.176
+   },
+   {
+    "q": "2026Q3",
+    "net_r": -15.6
+   },
+   {
+    "q": "2026Q4",
+    "net_r": 9.0
+   }
+  ]
+ },
+ "metrics_no_timeout": {
+  "n": 59,
+  "net_r": 40.55,
+  "net_r_before_interest": 44.018,
+  "avg_r": 0.687,
+  "interest_drag_r": 3.469,
+  "win_rate": 0.2034,
+  "pf": 1.895385280810554,
+  "max_dd_r": -16.86129500043964,
+  "timeout_n": 0,
+  "filter_has": false,
+  "tp_fail": 0,
+  "sl_fail": 0,
+  "tp_fail_rate": 0.0,
+  "bootstrap_p05": -0.0372,
+  "bootstrap_net_p05": -2.195,
+  "quarter_ratio": 0.444,
+  "quarters": [
+   {
+    "q": "2024Q4",
+    "net_r": -2.089
+   },
+   {
+    "q": "2025Q1",
+    "net_r": 22.534
+   },
+   {
+    "q": "2025Q2",
+    "net_r": -1.659
+   },
+   {
+    "q": "2025Q3",
+    "net_r": -3.75
+   },
+   {
+    "q": "2025Q4",
+    "net_r": 8.459
+   },
+   {
+    "q": "2026Q1",
+    "net_r": 21.999
+   },
+   {
+    "q": "2026Q2",
+    "net_r": -4.164
+   },
+   {
+    "q": "2026Q3",
+    "net_r": -11.616
+   },
+   {
+    "q": "2026Q4",
+    "net_r": 14.306
+   }
+  ]
+ },
+ "criteria": {
+  "no_timeout_net_r>0": true,
+  "standard_net_r>0": true,
+  "n>=min_n": true,
+  "bootstrap_p05>min": false,
+  "quarter_positive_ratio>=min": false,
+  "tp_exceedance==0": false,
+  "sl_exceedance==0": false,
+  "interest:net_r>0": true
+ },
+ "verdict": "REJECT",
+ "reject_reasons": [
+  "bootstrap_p05>min",
+  "quarter_positive_ratio>=min",
+  "tp_exceedance==0",
+  "sl_exceedance==0"
+ ],
+ "exchange_info": "research/diagnostics/2026-12-22/sol_exchange_info.json",
+ "cumulative_n_trials": 53953,
+ "n_trials_added": 1
+}
