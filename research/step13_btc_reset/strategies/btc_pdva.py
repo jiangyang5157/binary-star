@@ -15,8 +15,11 @@ def btc_pdva(observations, dec_cfg, cost, pending, context=None):
         if any(x is None for x in (high,low,close,atr,atr_pct,vah,val)) or atr<=0 or atr_pct<atr_min: continue
         ma=(o.get('timeframes') or {}).get('macro') or {}; tr=ma.get('trend') or {}; ema=tr.get('ema') or {}; e21=_num((ema.get('21') or {}).get('value')); e55=_num((ema.get('55') or {}).get('value')); pc=_num((ma.get('price') or {}).get('close'))
         if e21 is None or e55 is None: continue
+        e8=_num((ema.get('8') or {}).get('value'))
         if mode=='ma2': bull=e21>e55; bear=e21<e55
         elif mode=='ma2_px55': bull=e21>e55 and pc>e55; bear=e21<e55 and pc<e55
+        elif mode=='ma3': bull=e8 is not None and e8>e21>e55; bear=e8 is not None and e8<e21<e55
+        elif mode=='ma3_px55': bull=e8 is not None and e8>e21>e55 and pc>e55; bear=e8 is not None and e8<e21<e55 and pc<e55
         else: raise ValueError(mode)
         side=None
         if bull and low<=val and close>val: side='long'

@@ -34,3 +34,19 @@ Artifacts: `scan_results.csv`, `scan_std_top.log`, `reports/`.
 - Current BTC live remains old `trend_pullback_limit` (`btc_trend_pullback_limit_r1`, EMA8/21/55/200) — **not changed**.
 - No live binding/config changes from this research; dashboard state unchanged.
 - Next: dual-horizon scan; try PDVA atr20/atr60 and ma3 variants; improve n/bootstrap; only Gate PASS candidates go forward.
+
+## Round 2 — PDVA threshold variants, still no Gate PASS
+
+Gate-tested closer PDVA variants:
+
+| candidate | n std/noTO | net R std/noTO | PF std/noTO | boot p05 std/noTO | Gate |
+|---|---|---:|---:|---:|---|
+| ma2_px55 ny_overlap atr20 s3.5 t3 | 42 / 41 | +18.77 / +16.15 | 1.87 / 1.62 | −0.0014 / −0.0947 | REJECT |
+| ma2_px55 ny_overlap atr40 s3.5 t3 | 35 / 34 | +17.62 / +16.69 | 2.03 / 1.81 | +0.0226 / −0.0893 | REJECT |
+| ma2_px55 ny_overlap atr60 s3.5 t3 | 31 / 30 | +14.84 / +17.40 | 2.04 / 1.99 | +0.0005 / −0.0654 | REJECT |
+| ma3 london_ny atr20 s3.5 t3 | 42 / 38 | +15.64 / +11.89 | 1.70 / 1.49 | −0.0731 / −0.2082 | REJECT |
+
+- **Closest remains `ma2_px55 ny_overlap atr40 s3.5 t3`**: standard passes all; no-timeout net/PF/DD/quarter are okay; only no-timeout bootstrap p05 −0.0893 fails.
+- Lower ATR (atr20) gives more n but worse PF/DD/boot; higher ATR (atr60) gives PF ~2 but n=30 and noTO boot −0.0654.
+- Adding 8 (`ma3`) / London session does not rescue bootstrap in this family.
+- **No Gate-ready BTC long or short yet; no live changes.** Next: dual-horizon search outside this grid (funding/OI/CVD/volume/session combinations; or alternative entry/target geometry) rather than over-tuning PDVA threshold on the same data.
