@@ -64,3 +64,19 @@ Best dual-horizon lab candidates (lab boot; exact Gate below):
 - No ETH Gate-ready long or short yet.
 - No 200 in candidates; 8 optional; 21/55 default.
 - Next: exact Gate/lab parity for funding; evaluate high-n BRK/PDVA candidates; look for long/short Gate pass.
+
+## Round 2 — refined funding thresholds; Gate still rejects
+
+Scanned around the near-pass `ma2 ny_overlap` funding family (fthr 75–85, ATR 10–30, stop 4–6, target 3–6) using observation `percentile_90e` (v2).
+
+Best lab candidates (both lab boots positive):
+- `ma2 ny_overlap fthr82 atr25 s5 t6`: n54/84, +38.94/+28.66R, PF1.92/1.70, boot +0.084/+0.017.
+- `ma2 ny_overlap fthr82 atr30 s5 t6`: n54/84, +39.00/+27.95R, boot +0.086/+0.014.
+- `ma2 ny_overlap fthr82 atr10 s5 t6`: n55/85, +37.78/+29.01R, boot +0.062/+0.015.
+
+**Exact Gate for `ma2 ny_overlap fthr82 atr25 s5 t6`: REJECT**
+- standard: n81, +24.873R, PF1.65, DD−9.38R, boot **−0.0182**, quarter .875, tp_fail 1;
+- no-timeout: n47, +29.405R, PF1.88, DD−7.45R, boot **−0.0881**, quarter .875.
+- Sequence and lab signal sets are identical (**1008/1008**), so mismatch is in simulation/horizon/entry semantics, not signal definition. Exact Gate remains authoritative.
+
+No ETH Gate PASS yet; ETH live unchanged.
