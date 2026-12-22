@@ -88,41 +88,6 @@
     } catch (e) { banner("v2-banner", "Load failed: " + e.message, "warn"); }
   }
 
-  async function initDecisions() {
-    var offset = 0, limit = 100, total = 0;
-    function renderPager(rowsLen) {
-      var pager = document.getElementById("d2-pager");
-      if (!pager) return;
-      var pages = Math.max(1, Math.ceil(total / limit));
-      if (offset >= total && total > 0) offset = Math.max(0, Math.floor((total - 1) / limit) * limit);
-      var from = total ? offset + 1 : 0, to = Math.min(total, offset + rowsLen);
-      pager.innerHTML = '<button class="btn sm" id="d2-first"' + (offset <= 0 ? ' disabled' : '') + '>« First</button>' +
-        '<button class="btn sm" id="d2-prev"' + (offset <= 0 ? ' disabled' : '') + '>← Prev</button>' +
-        '<span class="small muted">' + (total ? from + '–' + to + ' / ' + total : '0 / 0') + ' · page ' + (Math.floor(offset / limit) + 1) + ' / ' + pages + '</span>' +
-        '<button class="btn sm" id="d2-next"' + (offset + limit >= total ? ' disabled' : '') + '>Next →</button>' +
-        '<button class="btn sm" id="d2-last"' + (offset + limit >= total ? ' disabled' : '') + '>Last »</button>' +
-        '<span class="spacer"></span><label class="small muted" for="d2-pagesize">Per page</label>' +
-        '<select class="input" id="d2-pagesize" aria-label="Rows per page"><option value="50"' + (limit === 50 ? ' selected' : '') + '>50</option><option value="100"' + (limit === 100 ? ' selected' : '') + '>100</option><option value="250"' + (limit === 250 ? ' selected' : '') + '>250</option></select>' +
-        '<span class="small muted">latest first</span>';
-      document.getElementById("d2-first").onclick = function () { offset = 0; load(); };
-      document.getElementById("d2-prev").onclick = function () { offset = Math.max(0, offset - limit); load(); };
-      document.getElementById("d2-next").onclick = function () { offset += limit; load(); };
-      document.getElementById("d2-last").onclick = function () { offset = Math.max(0, (pages - 1) * limit); load(); };
-      document.getElementById("d2-pagesize").onchange = function (e) { limit = Number(e.target.value || 100); offset = 0; load(); };
-    }
-    async function load() {
-      var sym = document.getElementById("d2-symbol").value; var act = document.getElementById("d2-action").value;
-      var q = "?limit=" + limit + "&offset=" + offset + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (act ? "&action=" + encodeURIComponent(act) : "");
-      var d = await api("/api/decisions" + q); total = d.total;
-      if (offset >= total && total > 0) { offset = Math.max(0, Math.floor((total - 1) / limit) * limit); return load(); }
-      var sel = document.getElementById("d2-symbol");
-      if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
-      var c = d.counts || {};
-      document.getElementById("d2-count").textContent = (sym || act) ? (d.total + " filtered / " + (c.all != null ? c.all : d.total) + " total · " + (c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD" : "")) : ((c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD · " : "") + d.total + " total");
-      document.getElementById("d2-body").innerHTML = decisionRows(d.rows || [], true, true);
-      renderPager((d.rows || []).length);
-      document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) { tr.onclick = function () { var a = tr.getAttribute("data-dec").split("|"); showDecision(a[0], a[1]); }; });
-    }
     var EVIDENCE_LABELS = {
       "context.hour_open_utc": "Bar-open hour (UTC)",
       "context.hour_utc/open_time": "Bar-open hour (UTC)",
@@ -181,6 +146,41 @@
           '</article>';
       }).join("");
       return '<div class="section-head"><h2>Strategy checks</h2><span class="hint">deterministic evaluator — no LLM</span></div><div class="strategy-check-list">' + blocks + '</div>';
+    }
+  async function initDecisions() {
+    var offset = 0, limit = 100, total = 0;
+    function renderPager(rowsLen) {
+      var pager = document.getElementById("d2-pager");
+      if (!pager) return;
+      var pages = Math.max(1, Math.ceil(total / limit));
+      if (offset >= total && total > 0) offset = Math.max(0, Math.floor((total - 1) / limit) * limit);
+      var from = total ? offset + 1 : 0, to = Math.min(total, offset + rowsLen);
+      pager.innerHTML = '<button class="btn sm" id="d2-first"' + (offset <= 0 ? ' disabled' : '') + '>« First</button>' +
+        '<button class="btn sm" id="d2-prev"' + (offset <= 0 ? ' disabled' : '') + '>← Prev</button>' +
+        '<span class="small muted">' + (total ? from + '–' + to + ' / ' + total : '0 / 0') + ' · page ' + (Math.floor(offset / limit) + 1) + ' / ' + pages + '</span>' +
+        '<button class="btn sm" id="d2-next"' + (offset + limit >= total ? ' disabled' : '') + '>Next →</button>' +
+        '<button class="btn sm" id="d2-last"' + (offset + limit >= total ? ' disabled' : '') + '>Last »</button>' +
+        '<span class="spacer"></span><label class="small muted" for="d2-pagesize">Per page</label>' +
+        '<select class="input" id="d2-pagesize" aria-label="Rows per page"><option value="50"' + (limit === 50 ? ' selected' : '') + '>50</option><option value="100"' + (limit === 100 ? ' selected' : '') + '>100</option><option value="250"' + (limit === 250 ? ' selected' : '') + '>250</option></select>' +
+        '<span class="small muted">latest first</span>';
+      document.getElementById("d2-first").onclick = function () { offset = 0; load(); };
+      document.getElementById("d2-prev").onclick = function () { offset = Math.max(0, offset - limit); load(); };
+      document.getElementById("d2-next").onclick = function () { offset += limit; load(); };
+      document.getElementById("d2-last").onclick = function () { offset = Math.max(0, (pages - 1) * limit); load(); };
+      document.getElementById("d2-pagesize").onchange = function (e) { limit = Number(e.target.value || 100); offset = 0; load(); };
+    }
+    async function load() {
+      var sym = document.getElementById("d2-symbol").value; var act = document.getElementById("d2-action").value;
+      var q = "?limit=" + limit + "&offset=" + offset + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (act ? "&action=" + encodeURIComponent(act) : "");
+      var d = await api("/api/decisions" + q); total = d.total;
+      if (offset >= total && total > 0) { offset = Math.max(0, Math.floor((total - 1) / limit) * limit); return load(); }
+      var sel = document.getElementById("d2-symbol");
+      if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
+      var c = d.counts || {};
+      document.getElementById("d2-count").textContent = (sym || act) ? (d.total + " filtered / " + (c.all != null ? c.all : d.total) + " total · " + (c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD" : "")) : ((c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD · " : "") + d.total + " total");
+      document.getElementById("d2-body").innerHTML = decisionRows(d.rows || [], true, true);
+      renderPager((d.rows || []).length);
+      document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) { tr.onclick = function () { var a = tr.getAttribute("data-dec").split("|"); showDecision(a[0], a[1]); }; });
     }
     async function showDecision(sym, key) {
       var box = document.getElementById("d2-detail"); box.innerHTML = '<div class="empty">Loading…</div>';
@@ -392,7 +392,9 @@
         return '<div class="live-preview-empty">' + (active ? 'No trade in this live session yet — waiting for next 30m close.' : 'No session running — Start Live to begin.') + '</div>';
       }
       if (lc.state === "hold") {
-        return '<div class="live-preview-empty">No trade — ' + esc((nodes.selected || {}).detail || "HOLD") + '</div>';
+        var hd = (session && session.last_decision) || {};
+        if (hd.checks && hd.checks.length) return "";
+        return '<div class="live-preview-empty">No new entry — HOLD' + ((hd.reason_codes || []).length ? ' · ' + esc((hd.reason_codes || []).map(humanizeCode).join(" · ")) : '') + '</div>';
       }
       var order = [["selected", "Selected"], ["pending", "Pending"], ["entered", "Entered"], ["protected", "Protected"], ["closed", "Closed"]];
       return '<div class="lifecycle">' + order.map(function (x) {
@@ -405,11 +407,12 @@
     function decisionStrip(session) {
       var d = session && session.last_decision;
       if (!d) return '<div class="live-decision-strip">latest decision: <span class="muted">—</span></div>';
-      var rc = (d.reason_codes || []).join(", ");
-      return '<div class="live-decision-strip">latest decision: ' + actionBadge(d.action) +
+      var rc = (d.reason_codes || []).map(function (x) { return humanizeCode(x); }).join(" · ");
+      var stillOpen = (d.action === "hold" && (session.position || session.pending)) ? ' <span class="badge warn">position still open</span>' : '';
+      return '<div class="live-decision-strip">latest signal: ' + actionBadge(d.action) +
         (d.release ? ' <span class="mono">' + esc(d.release) + '</span>' : '') +
         (rc ? ' · <span class="mono">' + esc(rc) + '</span>' : '') +
-        (d.ts ? ' · <span class="mono">' + esc(fmtTs(d.ts)) + '</span>' : '') + '</div>';
+        (d.ts ? ' · <span class="mono">' + esc(fmtTs(d.ts)) + '</span>' : '') + stillOpen + '</div>';
     }
     function previewText(d) {
       if (!d) return "";
@@ -491,7 +494,7 @@
       } else {
         protHtml = '<span class="badge warn">' + (otype === "limit" ? "AWAITING LIMIT" : "AWAITING FILL") + '</span>';
       }
-      var stateBadge = state === "pending" ? badge(otype === "limit" ? "PENDING LIMIT" : "PENDING", "warn") : badge("OPEN", "bull");
+      var stateBadge = state === "pending" ? badge(otype === "limit" ? "PENDING LIMIT" : "PENDING", "warn") : badge("OPEN", "neutral");
       var markTxt = hasMark ? "mark " + fmt(mark, 2) : "mark unavailable — levels only";
       var planTxt = state === "pending" ? (otype === "limit" ? "limit " : "planned ") : "";
       var expTxt = (state === "pending" && pend.expires_ts) ? '<span class="small muted">expires ' + esc(new Date(pend.expires_ts).toLocaleTimeString()) + '</span>' : '';
@@ -520,6 +523,17 @@
       ];
       document.getElementById("live-account").innerHTML = '<div class="live-account-grid">' + rows.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:17px">' + esc(x[1]) + '</span></div>'; }).join("") + '</div><div class="small muted" style="margin-top:8px">Risk is per symbol; account-level sums shown, no global daily halt. 0.5% on two symbols ≈ 1% total open risk.</div>';
     }
+    function stateLine(s) {
+      var running = !!s.running, stopping = !!s.stopping;
+      var loop = stopping ? "STOPPING" : running ? "RUNNING" : "STOPPED";
+      var pos = s.position ? (String(s.position.side || "").toUpperCase() + " " + fmt(s.position.qty, 4) + " OPEN") : (s.pending_order ? ((String(s.pending_order.side || "").toUpperCase()) + " " + (String(s.pending_order.order_type || "").toLowerCase() === "limit" ? "LIMIT" : "ORDER") + " PENDING") : "FLAT");
+      var d = s.last_decision; var sig = d ? (d.action === "enter" ? "ENTER" : "HOLD") : "—";
+      return '<div class="live-state-line"><span>loop <b>' + esc(loop) + '</b></span><span>position <b>' + esc(pos) + '</b></span><span>latest signal <b>' + esc(sig) + '</b></span>' + (liveArmed ? '' : '<span class="badge warn">UNARMED</span>') + '</div>';
+    }
+    function holdChecks(s) {
+      var d = s && s.last_decision; if (!d || d.action !== "hold" || !(d.checks || []).length) return "";
+      return strategyChecks(d.checks);
+    }
     function renderSection(sym, session) {
       var s = session || {}; var running = !!s.running; var stopping = !!s.stopping; var st = getState(sym);
       if (running || stopping) { st.risk = s.risk_pct_override != null ? String(s.risk_pct_override) : st.risk; st.cap = s.cap_usdt != null ? String(s.cap_usdt) : ""; }
@@ -546,10 +560,10 @@
           (s.run_id ? '<span class="small muted mono">run ' + esc(s.run_id) + '</span>' : '') + '<span class="spacer"></span>' +
           '<button type="button" class="btn primary sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + (liveArmed ? '' : ' title="Arm live trading first"') + '>' + (liveArmed ? 'Start Live' : 'Start Live (arm first)') + '</button>' +
           '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>Stop Live</button></div>' +
-        '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
+        stateLine(s) + '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
           '<span>owner ' + owner + '</span><span>pending ' + pending + '</span><span>position ' + posHtml + '</span>' +
           '<span>closed this session <b class="mono">' + esc(sessionClosed) + '</b></span></div>' +
-        alertHtml + positionLane(s) + decisionStrip(s) + lifecycleHtml(s.lifecycle, s) +
+        alertHtml + positionLane(s) + decisionStrip(s) + holdChecks(s) + lifecycleHtml(s.lifecycle, s) +
         '<div class="live-fields">' +
           '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk % (override)</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="blank = decision default" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = decision risk (0.5%)."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
           '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = realtime equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div><div class="small muted" style="margin-top:2px">Risk base &amp; max notional — not max loss. Blank = equity.</div></div>' +

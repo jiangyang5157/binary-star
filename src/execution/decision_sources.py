@@ -29,6 +29,7 @@ class DecisionView:
     priority: Optional[int] = None
     intent: Optional[OrderIntent] = None
     reason_codes: tuple = ()
+    checks: tuple = ()
 
 
 class DecisionSource(Protocol):
@@ -151,10 +152,12 @@ class PortfolioDecisionSource(_ArtifactSource):
         key = str(payload.get("key") or "")
         ts = int(payload.get("ts") or 0)
         selected = payload.get("selected")
+        checks = tuple({"release": c.get("release"), "decision": c.get("decision") or {}}
+                       for c in (payload.get("candidates") or []))
         if not selected:
             return DecisionView(symbol=symbol, ts=ts, action="hold", decision_ref=key,
                                  source_stage=self.stage,
-                                 reason_codes=tuple(payload.get("reason_codes") or ()))
+                                 reason_codes=tuple(payload.get("reason_codes") or ()), checks=checks)
         side = selected.get("side")
         order = selected.get("order_intent") or {}
         release = str(selected.get("release") or "")
@@ -168,7 +171,7 @@ class PortfolioDecisionSource(_ArtifactSource):
         return DecisionView(symbol=symbol, ts=ts, action=action, decision_ref=key,
                             source_stage=self.stage, release=release,
                             strategy=str(selected.get("strategy") or ""), priority=pri, intent=intent,
-                            reason_codes=tuple(selected.get("reason_codes") or ()))
+                            reason_codes=tuple(selected.get("reason_codes") or ()), checks=checks)
 
 
 class StrategyDecisionSource(_ArtifactSource):
@@ -192,7 +195,8 @@ class StrategyDecisionSource(_ArtifactSource):
         return DecisionView(symbol=symbol, ts=ts, action=("enter" if intent is not None else "hold"),
                             decision_ref=key, source_stage=self.stage, release=release,
                             strategy=str(payload.get("strategy_id") or ""), priority=pri, intent=intent,
-                            reason_codes=tuple(dec.get("reason_codes") or ()))
+                            reason_codes=tuple(dec.get("reason_codes") or ()),
+                            checks=({"release": release, "decision": dec},))
 
 
 def decision_source_for(symbol: str, cfg: Optional[dict] = None, *,

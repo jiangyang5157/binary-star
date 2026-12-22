@@ -454,6 +454,7 @@ class LiveLoop:
                                                "decision_ref": v.decision_ref, "release": v.release,
                                                "side": (v.intent.side if v.intent is not None else None),
                                                "reason_codes": list(v.reason_codes or ()),
+                                               "checks": list(v.checks or ()),
                                                "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
                     log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
                               decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4))
