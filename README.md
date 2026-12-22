@@ -1,6 +1,6 @@
 # BinaryStar — 0-LLM live trading + Step1–4 research workflow
 
-> **Status (2026-12-22)**：**canonical 15m unified**（`data/live_fut_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC new PDVA `btc_pdva_r1` (21/55+px55, no 200; Gate PASS)** + **XAUT new PDVA short `xaut_pdva_short_r1` (Gate PASS, no-trend)** + **ETH `eth_funding_short_r1`**；research/audit horizon **72h**；live **无 position timeout**，仅 SL/TP。production parity：BTC PDVA **74/74** signals; XAUT PDVA short **294/294**; **244 tests**; dashboard currently stopped by user; restart/Start by user. **Old 4 live strategies archived** at `research/archive/live_strategies_2026-12-22/`; old BTC trend_pullback, old XAUT ny/cap removed from live. See [`research/step13_btc_reset/README.md`](research/step13_btc_reset/README.md) and [`research/step12_xaut_reset/README.md`](research/step12_xaut_reset/README.md).
+> **Status (2026-12-22)**：**canonical 15m unified**（`data/live_fut_15m/` + `15m_1h_m15`，decision grid 15m）；live binding = **BTC new PDVA `btc_pdva_r1` (21/55+px55, no 200; Gate PASS)** + **XAUT new PDVA short `xaut_pdva_short_r1` (Gate PASS, no-trend)** + **ETH new funding short `eth_fund_short_r1` (21/55+px55, no 200; Gate PASS)**；research/audit horizon **72h**；live **无 position timeout**，仅 SL/TP。production parity：BTC PDVA **74/74**; XAUT PDVA short **294/294**; ETH new short **418/418**; **244 tests**; dashboard running by user; **restart required to load new ETH release** (BTC/XAUT running; no open positions at check). **Old 4 live strategies archived** at `research/archive/live_strategies_2026-12-22/`; old BTC trend_pullback, old XAUT ny/cap, old ETH funding_short removed from live. See [`research/step13_btc_reset/README.md`](research/step13_btc_reset/README.md) and [`research/step12_xaut_reset/README.md`](research/step12_xaut_reset/README.md).
 
 ## 当前是什么
 
@@ -24,6 +24,10 @@ Offline 8/21/55 vs 21/55 study: BTC 8 adds no difference vs 21/55 (old 200 align
 
 New no-trend prior-day VAH rejection short Gate PASS and bound for XAUT (`xaut_pdva_short_r1`); old XAUT pair frozen in archive. No XAUT long found. Details: [`research/step12_xaut_reset/CONCLUSION.md`](research/step12_xaut_reset/CONCLUSION.md).
 
+## Step14 ETH reset (2026-12-22)
+
+New ETH funding-crowding short `eth_fund_short_r1` Gate PASS (n=37/34, +30.88/+30.74R, PF2.87/2.47, boot +0.2744/+0.1932); short-only, no EMA8/EMA200, NY overlap, funding pct>82, ATR>=15, 4ATR SL/4R TP. Old ETH `eth_funding_short_r1` archived. No ETH long found. Details: [`research/step14_eth_reset/README.md`](research/step14_eth_reset/README.md).
+
 ## Data layout (2026-12-22)
 
 All local data roots now live under `data/` with a uniform naming convention `<scope>_<asset?>_<venue>_<tf>_<range>`:
@@ -44,17 +48,17 @@ data/
 
 ## 当前 live-bound 策略（3 个 release / 3 symbols，2026-12-22）
 
-> **ETH futures switch (2026-12-22):** after user stopped ETH/dashboard, live root `data/live_fut_15m/ETHUSDT` was replaced with **USD-M futures** raw+funding; spot research roots deleted; old spot `eth_trend_short_r1` is no longer bound. New **futures funding-crowding short `eth_funding_short_r1`** is release/bound (Gate PASS field-based candidate; n=31 no-timeout; fragile; **no long**). Dashboard is stopped; user must restart and Arm/Start ETH. See [`research/step9_eth_fut/README.md`](research/step9_eth_fut/README.md).
+> **ETH futures switch (2026-12-22):** live root is **USD-M futures** raw+funding; old spot roots deleted. Current ETH release is **`eth_fund_short_r1`** (Step14 fresh 21/55 funding short, short-only; Gate PASS n=37/34; no EMA8/EMA200; **no long**). Old `eth_funding_short_r1` is archived. Dashboard is running by user; restart required to load the new ETH release. See [`research/step14_eth_reset/README.md`](research/step14_eth_reset/README.md).
 
 | symbol | release | strategy | 方向 | priority | n | net R (research) | PF | maxDD | 备注 |
 |---|---|---|---|---|---:|---:|---:|---:|---|
 | BTCUSDT | `btc_pdva_r1` | `btc_pdva` | long+short | 10 | 37 | **+23.261R** (std) / +22.321R (no-TO) | 2.35 / 2.06 | −5.00 / −6.00 | **Step13 new PDVA**：21/55+px55, NY overlap, prior-day VAL/VAH, ATR≥30, 3.5ATR SL / 3R TP; Gate PASS; no 200; no 8 |
 | XAUTUSDT | `xaut_pdva_short_r1` | `xaut_pdva_short` | short-only | 10 | 78 | **+31.704R** (std) / +37.526R (no-TO) | 1.74 / 2.12 | −11.51 / −10.55 | **Step12 new no-trend short**：weekday bar-open UTC、prior-day VAH rejection、ATR pct≥60、3.5×microATR SL、3R TP、market、no timeout；**Gate PASS**；old XAUT pair archived |
-| ETHUSDT | `eth_funding_short_r1` | `eth_funding_short` | short-only | 10 | 31 | **+50.775R** (no-TO after int.) | 3.20 | −4.62 | **futures funding-crowding short (new, 2026-12-22)**：bearish_stack + funding 90-event pct>85 + ATR pct≥60 + TP band≤20%；2.5ATR SL / 8R TP；market；fragile；no line long |
+| ETHUSDT | `eth_fund_short_r1` | `eth_fund_short` | short-only | 10 | 37 | **+30.878R** (std) / +30.738R (no-TO) | 2.87 / 2.47 | −5.49 / −6.70 | **Step14 fresh ETH funding short**：EMA21/55+px55; NY overlap; funding pct>82; ATR≥15; 4ATR SL / 4R TP; Gate PASS; no 8/200; no ETH long |
 
-- ETHUSDT: `max_positions=1`, `selection=priority`；仅 short `eth_trend_short`，`live_enabled: true`；数据走 **spot**（`data.spot_symbols`），不是 futures；**无 ETH long**。
+- ETHUSDT: `max_positions=1`, `selection=priority`；only short `eth_fund_short`；`live_enabled: true`；futures data / Spot Margin execution；**no ETH long**.
 - XAUT: `max_positions=1`, `selection=priority`；**only new `xaut_pdva_short` (priority 10)**；`live_enabled: true`；old `ny` + old `capitulation_bounce_long` archived/removed; no XAUT long currently.
-- ETH Step8 short Gate PASS：n=45 no-timeout +35.28R / PF2.26 / DD−8.44R / bootstrap +0.2286；**research candidate 非 validated production**（**n=45；early boot −0.157；Q4 2026 集中；RSI60 未过**）；spot 数据源已接 live，`spot_symbols=[ETHUSDT]`，无 ETH 衍生品数据。
+- Historical: old ETH `eth_funding_short_r1` Gate PASS but replaced/archived; old spot `eth_trend_short` no longer bound. No ETH long Gate PASS.
 - Step7 pair combo (`check_portfolio_combo.py`, no-timeout, 10% APR, one-position priority): n75 +24.10R, avg +0.321R, PF1.59, DD−8.5R, bootstrap p05 **+0.007**, 3/3 quarters positive; **post-hoc combo; not official 72h dual gate; canary only**.
 - `XAUT VAH Rejection Short` is Step6 research satellite, unbound; Step6 Trend/VAL removed from live binding. `macro_vah_rejection_short` Step7 backup, not selected.
 - **research only / canary caveat**: all 720d/254d in-sample; no pristine OOS; live no position timeout; 72h research/audit only.

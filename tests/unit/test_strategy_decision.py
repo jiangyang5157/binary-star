@@ -226,35 +226,35 @@ def test_macro_pullback_long_short_and_filters():
     assert evaluate_macro_pullback(o5, dec, dec["risk"], cost, 0)["decision"]["action"] == "hold"
 
 
-def test_eth_funding_short_binding_and_evaluator():
+def test_eth_fund_short_binding_and_evaluator():
     from src.pipeline.strategy_decision.config import load_decision_portfolio
-    from src.pipeline.strategy_decision.eth_funding_short import evaluate_eth_funding_short
+    from src.pipeline.strategy_decision.eth_fund_short import evaluate_eth_fund_short
     port = load_decision_portfolio("ETHUSDT")
     assert port["portfolio"].get("live_enabled") is True
     assert [(s["strategy"], s["release"], s["priority"]) for s in port["strategies"]] == [
-        ("eth_funding_short", "eth_funding_short_r1", 10)]
+        ("eth_fund_short", "eth_fund_short_r1", 10)]
     cfg = port["strategies"][0]; cost = cost_model("ETHUSDT")
     o = copy.deepcopy(OBS)
-    o["timeframes"]["macro"]["trend"]["alignment"] = "bearish_stack"
+    ma = o["timeframes"]["macro"]
+    ma["price"]["close"] = 3000.0
+    ma["trend"]["ema"] = {"21": {"value": 2990.0}, "55": {"value": 3010.0}}
     m = o["timeframes"]["micro"]
     m["price"]["close"] = 3000.0
     m["volatility"]["atr"]["percentile"] = 70.0
     m["volatility"]["atr"]["value"] = 10.0
     fr = o.setdefault("positioning", {}).setdefault("funding_rate", {})
     fr.update({"available": True, "last": 0.0001, "percentile_90e": 90.0})
-    r = evaluate_eth_funding_short(o, cfg, cfg["risk"], cost, 0)
-    assert r["branch"] == "eth_funding_short" and r["decision"]["action"] == "enter"
+    r = evaluate_eth_fund_short(o, cfg, cfg["risk"], cost, 0)
+    assert r["branch"] == "eth_fund_short" and r["decision"]["action"] == "enter"
     assert r["decision"]["side"] == "short"
     oi = r["decision"]["order_intent"]
     assert oi["order_type"] == "market" and oi["entry"] == 3000.0
-    assert oi["stop_loss"] == pytest.approx(3025.0) and oi["take_profit"] == pytest.approx(2800.0)
-    assert oi["reward_risk"] == 8.0 and oi["pending_timeout_min"] == 0
-    # funding percentile must be >85, macro must be bearish
-    o2 = copy.deepcopy(o); o2["positioning"]["funding_rate"]["percentile_90e"] = 85.0
-    assert evaluate_eth_funding_short(o2, cfg, cfg["risk"], cost, 0)["decision"]["action"] == "hold"
-    o3 = copy.deepcopy(o); o3["timeframes"]["macro"]["trend"]["alignment"] = "mixed"
-    assert "macro_alignment_filter" in evaluate_eth_funding_short(o3, cfg, cfg["risk"], cost, 0)["decision"]["reason_codes"]
-    # TP >20% price band must be skipped (causal exchange feasibility)
-    o4 = copy.deepcopy(o); o4["timeframes"]["micro"]["volatility"]["atr"]["value"] = 200.0
-    r4 = evaluate_eth_funding_short(o4, cfg, cfg["risk"], cost, 0)
-    assert r4["decision"]["action"] == "hold" and "tp_price_band_filter" in r4["decision"]["reason_codes"]
+    assert oi["stop_loss"] == pytest.approx(3040.0) and oi["take_profit"] == pytest.approx(2840.0)
+    assert oi["reward_risk"] == 4.0 and oi["pending_timeout_min"] == 0
+    # funding percentile must be >82, ATR pct >=15, trend must be bearish 21/55+px55
+    o2 = copy.deepcopy(o); o2["positioning"]["funding_rate"]["percentile_90e"] = 82.0
+    assert evaluate_eth_fund_short(o2, cfg, cfg["risk"], cost, 0)["decision"]["action"] == "hold"
+    o3 = copy.deepcopy(o); o3["timeframes"]["micro"]["volatility"]["atr"]["percentile"] = 14.0
+    assert evaluate_eth_fund_short(o3, cfg, cfg["risk"], cost, 0)["decision"]["action"] == "hold"
+    o4 = copy.deepcopy(o); o4["timeframes"]["macro"]["trend"]["ema"]["21"]["value"] = 3020.0
+    assert evaluate_eth_fund_short(o4, cfg, cfg["risk"], cost, 0)["decision"]["action"] == "hold"

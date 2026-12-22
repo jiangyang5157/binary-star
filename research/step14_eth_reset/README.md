@@ -168,3 +168,8 @@ Long-history headline:
 - No 720d Gate PASS; no long-history candidate is acceptable as current ETH long. 2020–2026 long edge does not persist into the recent 720d regime.
 
 **Final ETH research read:** short has a Gate PASS fresh candidate (`eth_fund_short`); long has no Gate PASS across BRK/PB/PDVA/FUND/capitulation/2020–2026 long-history. ETH live remains old `eth_funding_short_r1`; no changes.
+
+
+## Release 2026-12-22
+
+User approved new ETH strategy live. ETH binding replaced old `eth_funding_short_r1` with `eth_fund_short_r1` (priority 10; short-only). Production evaluator `src/pipeline/strategy_decision/eth_fund_short.py`; parity **418/418** signals vs research sequence; config_validate 0/0; 244 tests passed. Dashboard was running (BTC/XAUT sessions active, no positions); **restart required** to load new ETH release; ETH Start after restart.

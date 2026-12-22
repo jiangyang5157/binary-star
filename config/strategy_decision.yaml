@@ -44,10 +44,10 @@ symbols:
     portfolio:
       max_positions: 1
       selection: priority
-      live_enabled: true      # Step8 ETH short-trend release (Gate PASS, fragile; no long)
+      live_enabled: true      # Step14 ETH fresh funding short-only (21/55, no 200); old ETH short archived
     strategies:
-      - strategy: eth_funding_short
-        release: eth_funding_short_r1
+      - strategy: eth_fund_short
+        release: eth_fund_short_r1
         priority: 10
-        read_mode: none        # Step9 ETH futures funding-crowding short; Spot Margin execution
+        read_mode: none        # Step14 ETH funding-crowding short; NY overlap; no 200/8
     # exit_overlay 不 override → 默认 none
