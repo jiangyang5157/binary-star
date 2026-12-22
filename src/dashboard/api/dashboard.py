@@ -20,7 +20,8 @@ from src.execution.decision_sources import decision_source_for
 from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
 from src.execution.live_loop import (arm_live, disarm_live, get_live, live_armed,
-                                     live_available, live_status, start_live, stop_live,
+                                     live_available, live_status, paper_status,
+                                     start_live, start_paper_live, stop_live,
                                      validate_cap_usdt, validate_risk_pct)
 from src.execution.paper_replay import run_paper_replay
 from src.execution.sizing import preview_sizing
@@ -434,9 +435,10 @@ def _live_symbol(s: str, root) -> dict:
 
 @router.get("/live")
 def dashboard_live() -> dict:
-    """Live A status: available (creds) / armed (in-memory) / per-symbol sessions."""
+    """Live status: real (armed) + paper-live sessions, merged by symbol (one mode per symbol)."""
     available = live_available(); armed = live_armed()
-    sessions = live_status()
+    live_sessions = live_status(); paper_sessions = paper_status()
+    sessions = {**live_sessions, **paper_sessions}
     running = [s for s, x in sessions.items() if x.get("running")]
     stopping = [s for s, x in sessions.items() if x.get("stopping")]
     eqs = [float(x.get("equity_usdt") or 0) for x in sessions.values() if float(x.get("equity_usdt") or 0) > 0]
@@ -447,17 +449,25 @@ def dashboard_live() -> dict:
         "notional_usdt": round(sum(float(x.get("notional_usdt") or 0) for x in sessions.values()), 4),
         "open_positions": sum(1 for x in sessions.values() if x.get("position")),
         "running": len(running), "running_symbols": sorted(running), "stopping_symbols": sorted(stopping),
+        "live_running": sum(1 for x in live_sessions.values() if x.get("running")),
+        "paper_running": sum(1 for x in paper_sessions.values() if x.get("running")),
+        "live_symbols": sorted(s for s, x in live_sessions.items() if x.get("running") or x.get("stopping")),
+        "paper_symbols": sorted(s for s, x in paper_sessions.items() if x.get("running") or x.get("stopping")),
+        "live_equity_usdt": round(max([float(x.get("equity_usdt") or 0) for x in live_sessions.values()] or [0]), 4) or None,
+        "paper_equity_usdt": round(max([float(x.get("equity_usdt") or 0) for x in paper_sessions.values()] or [0]), 4) or None,
     }
     if not available:
-        msg = "LIVE NOT CONFIGURED — Binance Spot Margin Cross credentials missing (BINANCE_API_KEY / BINANCE_API_SECRET in .env); Start disabled."
+        msg = "LIVE NOT CONFIGURED — Binance Spot Margin Cross credentials missing (BINANCE_API_KEY / BINANCE_API_SECRET in .env); real live Start disabled; Paper Live still works."
     elif not armed:
-        msg = "LIVE READY · UNARMED — click Arm live trading to unlock per-symbol Start. Arm does not start loops or place orders; resets on server restart."
+        msg = "LIVE READY · UNARMED — click Arm live trading to unlock per-symbol real Start. Arm does not start loops or place orders; resets on server restart. Paper Live needs no arm."
     else:
-        msg = "LIVE ARMED — per-symbol Start will send real orders on the next decision cycle; Stop is per symbol; Disarm stops all loops (no auto-close)."
-    return {"wired": True, "mode": "live", "paper_only": False,
+        msg = "LIVE ARMED — real per-symbol Start sends real orders on the next decision cycle; Stop is per symbol; Disarm stops all real loops (no auto-close). Paper Live sessions are separate and unaffected by Disarm."
+    return {"wired": True, "mode": "live", "paper_only": False, "modes": ["paper", "live"],
+            "paper_available": True,
             "available": available, "armed": armed, "real_live": armed,
-            "live_enabled": armed, "sessions": sessions, "account": account,
-            "bindings": _bindings(), "symbols": _symbols(), "message": msg}
+            "live_enabled": armed, "sessions": sessions,
+            "live_sessions": live_sessions, "paper_sessions": paper_sessions,
+            "account": account, "bindings": _bindings(), "symbols": _symbols(), "message": msg}
 
 
 @router.post("/live/arm")
@@ -483,25 +493,37 @@ def dashboard_live_disarm(request: Request, confirm: str = Query("")) -> dict:
 
 @router.post("/live/start")
 def dashboard_live_start(request: Request, symbol: str = Query(...),
-                     risk_pct: Optional[float] = None, cap_usdt: Optional[float] = None) -> dict:
-    if not live_available():
-        _action(request, "live_start_denied", level="warn", symbol=symbol.upper(), reason="not_configured")
-        raise HTTPException(status_code=400, detail="live not configured: missing Binance Spot Margin Cross credentials")
-    if not live_armed():
-        _action(request, "live_start_denied", level="warn", symbol=symbol.upper(), reason="unarmed")
-        raise HTTPException(status_code=400, detail="live is unarmed — click Arm live trading first")
+                     risk_pct: Optional[float] = None, cap_usdt: Optional[float] = None,
+                     mode: str = Query("live", pattern="^(live|paper)$"),
+                     equity_usdt: Optional[float] = None) -> dict:
     cfg = load_system_config()
     try:
         risk_pct = validate_risk_pct(risk_pct)
         cap_usdt = validate_cap_usdt(cap_usdt)
+        if mode == "paper":
+            eq = 1000.0 if equity_usdt is None else float(equity_usdt)
+            loop = start_paper_live(symbol, risk_pct_override=risk_pct, cap_usdt=cap_usdt,
+                                    equity_usdt=eq)
+            out = loop.status()
+            _action(request, "paper_live_start", symbol=symbol.upper(), run_id=out.get("run_id"),
+                    risk_pct_override=risk_pct, cap_usdt=cap_usdt, equity_usdt=out.get("equity_usdt"))
+            return out
+        if not live_available():
+            _action(request, "live_start_denied", level="warn", symbol=symbol.upper(), reason="not_configured")
+            raise HTTPException(status_code=400, detail="live not configured: missing Binance Spot Margin Cross credentials")
+        if not live_armed():
+            _action(request, "live_start_denied", level="warn", symbol=symbol.upper(), reason="unarmed")
+            raise HTTPException(status_code=400, detail="live is unarmed — click Arm live trading first")
         loop = start_live(symbol, risk_pct_override=risk_pct, cap_usdt=cap_usdt)
         out = loop.status()
         _action(request, "live_start", symbol=symbol.upper(), run_id=out.get("run_id"),
                 risk_pct_override=risk_pct, cap_usdt=cap_usdt, equity_usdt=out.get("equity_usdt"))
         return out
+    except HTTPException:
+        raise
     except Exception as e:  # noqa: BLE001
         _action(request, "action_error", level="error", action="live_start",
-                symbol=symbol.upper(), error=str(e)[:300])
+                symbol=symbol.upper(), mode=mode, error=str(e)[:300])
         raise HTTPException(status_code=400, detail=str(e))
 
 

@@ -89,6 +89,10 @@ class PaperBroker:
         out, self._events = self._events, []
         return out
 
+    def mark_price(self) -> float:
+        """Latest known paper mark (last fed bar close); live-like lane mark only."""
+        return float(self._last_bar["close"]) if self._last_bar else 0.0
+
     def get_position(self, symbol: str) -> Optional[Position]:
         return self._position if symbol.upper() == self.symbol else None
 

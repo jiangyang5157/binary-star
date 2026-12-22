@@ -19,6 +19,7 @@ import math
 import os
 import threading
 import time
+from pathlib import Path
 from typing import Callable, Dict, Optional
 
 from src.execution.binance_broker import BinanceMarginBroker
@@ -27,10 +28,11 @@ from src.execution.decision_sources import DecisionSource, decision_source_for
 from src.execution.execution_runner import ExecutionRunner
 from src.execution.exit_policies import FixedSlTpPolicy
 from src.execution.ledger import ExecutionLedger
+from src.execution.paper_broker import PaperBroker
 from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
 from src.pipeline.strategy_decision.config import cost_model, load_decision_portfolio
-from src.store.history import interval_ms
+from src.store.history import interval_ms, load_klines
 from src.store.paths import data_root_for
 from src.utils.run_log import current_context, log_event, log_scope, new_id
 
@@ -141,26 +143,36 @@ class LiveLoop:
                  decision_source: Optional[DecisionSource] = None,
                  risk_pct_override: Optional[float] = None, cap_usdt: Optional[float] = None,
                  min_decision_ts: Optional[int] = None,
-                 tick_seconds: float = 15.0, run_id: Optional[str] = None):
+                 tick_seconds: float = 15.0, run_id: Optional[str] = None,
+                 mode: str = "live", equity_usdt: Optional[float] = None,
+                 ledger_root: Optional[Path] = None):
         self.symbol = symbol.upper()
         self.cfg = cfg or load_system_config()
-        self.run_id = run_id or new_id("live")
+        self.mode = "paper" if str(mode).lower() == "paper" else "live"
+        self.run_id = run_id or new_id("paper" if self.mode == "paper" else "live")
         self.tick_seconds = max(1.0, float(tick_seconds))
         self.cap_usdt = validate_cap_usdt(cap_usdt)
         risk_pct_override = validate_risk_pct(risk_pct_override)
-        self.broker = broker or BinanceMarginBroker(self._make_client(), self.symbol,
-                                                     bar_ms=interval_ms(str(_profile.active_profile(self.cfg)["micro"])))
+        self.starting_equity = float(equity_usdt or 0.0)
+        cost = cost_model(self.symbol)
+        self.policy = FixedSlTpPolicy(sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0))
+        if self.mode == "paper":
+            self.broker = broker or PaperBroker(
+                self.symbol, self.policy, taker_fee_rate=float(cost.get("taker_fee_rate") or 0.0),
+                sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0))
+        else:
+            self.broker = broker or BinanceMarginBroker(self._make_client(), self.symbol,
+                                                         bar_ms=interval_ms(str(_profile.active_profile(self.cfg)["micro"])))
         self._raw_source = decision_source or decision_source_for(self.symbol, self.cfg, cache_ttl=0.0, items_ttl=0.0)
         self.min_decision_ts = int(min_decision_ts if min_decision_ts is not None else time.time() * 1000)
         self.source = MinTsDecisionSource(self._raw_source, self.min_decision_ts)
         self.cycle_fn = cycle_fn or run_decision_cycle
-        cost = cost_model(self.symbol)
-        self.policy = FixedSlTpPolicy(sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0))
-        self.ledger = ExecutionLedger(self.symbol, root=data_root_for(self.cfg))
+        self.ledger = ExecutionLedger(self.symbol, root=(ledger_root or data_root_for(self.cfg)))
         self.runner = ExecutionRunner(
             self.symbol, decision_source=self.source, broker=self.broker, exit_policy=self.policy,
-            ledger=self.ledger, mode="live", balance_usdt=0.0, cap_usdt=self.cap_usdt,
+            ledger=self.ledger, mode=self.mode, balance_usdt=(self.starting_equity if self.mode == "paper" else 0.0), cap_usdt=self.cap_usdt,
             risk_pct_override=risk_pct_override, run_id=self.run_id)
+        self._last_paper_bar_ts = 0
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._state_lock = threading.RLock()
@@ -369,7 +381,7 @@ class LiveLoop:
             risk_pct = self._last_decision.get("risk_pct")
         pending_ref = st.get("pending")
         snap = {
-            "symbol": self.symbol, "run_id": self.run_id, "mode": "live", "started_ts": self.started_ts,
+            "symbol": self.symbol, "run_id": self.run_id, "mode": self.mode, "started_ts": self.started_ts,
             "last_cycle_ts": self.last_cycle_ts, "last_cycle_at": self.last_cycle_at,
             "cycles": self.cycles, "equity_usdt": round(self.last_equity, 4),
             "equity_ts": self.last_equity_ts, "equity_error": self.equity_error,
@@ -403,6 +415,16 @@ class LiveLoop:
         With cap set it is display-only; with cap blank it is the risk base and must be
         refreshed before any new entry. Failure never stops the loop or skips exit polling.
         """
+        if self.mode == "paper":
+            eq = float(self.starting_equity or 0.0)
+            self.last_equity_ts = int(now)
+            self.last_equity = eq
+            self.runner.balance_usdt = eq
+            self.equity_error = "" if eq > 0 else "paper_equity_unavailable"
+            self._equity_initialized = True
+            log_event("risk", "paper_equity", symbol=self.symbol, run_id=self.run_id,
+                      equity=round(eq, 4), refresh=reason)
+            return
         eq = 0.0
         eq_exc = ""
         try:
@@ -428,8 +450,71 @@ class LiveLoop:
                       error=("realtime equity fetch failed: " + eq_exc if eq_exc else "realtime equity unavailable/zero; new entries blocked") + ("" if self.cap_usdt is None else " (cap set: risk base = cap)"))
         self._equity_initialized = True
 
+    def _paper_tick(self, now: int) -> None:
+        """Paper-live tick: read the latest closed micro bar, run the same decision
+        cycle, then feed the bar to the paper broker once. No Binance calls/orders."""
+        self.last_error = ""
+        self.runner.last_error = ""
+        try:
+            prof = _profile.active_profile(self.cfg)
+            ts = latest_closed_grid_ts(now, self.cfg)
+            cycle_due = ts >= self.min_decision_ts and ts != self.last_cycle_ts
+            if (not self._equity_initialized) or cycle_due:
+                self._refresh_equity("start" if not self._equity_initialized else "cycle", now)
+            bars = load_klines(self.symbol, str(prof["micro"]), self.cfg)
+            bar = None
+            for b in reversed(bars):
+                if int(b.get("open_time") or 0) <= ts:
+                    bar = b
+                    break
+            if cycle_due and bar is not None and int(bar.get("open_time") or 0) == ts:
+                self.last_cycle_at = now
+                try:
+                    with log_scope(run_id=self.run_id, symbol=self.symbol):
+                        self.cycle_fn(self.symbol, self.cfg, ts)
+                    self.last_cycle_ts = ts
+                    self.cycles += 1
+                    v = self.source.latest(self.symbol, as_of=now)
+                    if v is not None:
+                        self._last_decision = {"ts": int(v.ts), "action": v.action,
+                                               "decision_ref": v.decision_ref, "release": v.release,
+                                               "side": (v.intent.side if v.intent is not None else None),
+                                               "reason_codes": list(v.reason_codes or ()),
+                                               "checks": list(v.checks or ()),
+                                               "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
+                    log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
+                              decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4),
+                              mode="paper")
+                except Exception as exc:  # noqa: BLE001
+                    self.last_error = "cycle: " + str(exc)[:300]
+                    log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
+                              run_id=self.run_id, decision_ts=ts, error=str(exc)[:300], mode="paper")
+            if bar is not None:
+                bts = int(bar.get("open_time") or 0)
+                if bts > self._last_paper_bar_ts:
+                    self.runner.on_bar(bar)
+                    self._last_paper_bar_ts = bts
+            self.last_mark_ts = now
+            self._position_cache = self.broker.get_position(self.symbol)
+            mark_fn = getattr(self.broker, "mark_price", None)
+            if mark_fn is not None and self._position_cache is not None:
+                px = float(mark_fn() or 0.0)
+                if px > 0:
+                    self.last_mark_price = px
+            else:
+                self.last_mark_price = 0.0
+            self._capture_snapshot()
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = str(exc)[:300]
+            log_event(_STAGE, "error", level="error", symbol=self.symbol, run_id=self.run_id,
+                      error=str(exc)[:300], mode="paper")
+            self._capture_snapshot()
+
     def tick(self, now_ms: Optional[int] = None) -> None:
         now = int(now_ms if now_ms is not None else time.time() * 1000)
+        if self.mode == "paper":
+            self._paper_tick(now)
+            return
         self.last_error = ""
         self.runner.last_error = ""
         try:
@@ -512,11 +597,12 @@ class LiveLoop:
         self._equity_initialized = False
         self._stop.clear()
         log_event(_STAGE, "session_start", symbol=self.symbol, run_id=self.run_id,
-                  mode="live", cap_usdt=self.cap_usdt, risk_pct_override=self.runner.risk_pct_override,
-                  min_decision_ts=self.min_decision_ts, broker=type(self.broker).__name__)
+                  mode=self.mode, cap_usdt=self.cap_usdt, risk_pct_override=self.runner.risk_pct_override,
+                  min_decision_ts=self.min_decision_ts, broker=type(self.broker).__name__,
+                  equity_usdt=(self.starting_equity if self.mode == "paper" else None))
         # Initial synchronous tick: fetch equity + snapshot before Start returns (no decision due min_ts).
         self.tick()
-        self._thread = threading.Thread(target=self._run, name=f"live-{self.symbol}", daemon=True)
+        self._thread = threading.Thread(target=self._run, name=f"{self.mode}-{self.symbol}", daemon=True)
         self._thread.start()
         return self.status()
 
@@ -547,8 +633,17 @@ class LiveLoop:
 
 
 _LIVE: Dict[str, LiveLoop] = {}
+_PAPER: Dict[str, LiveLoop] = {}
 _LOCK = threading.Lock()
 _ARMED: bool = False  # in-memory, per server process; resets on restart
+
+
+def _running_loop(symbol: str) -> Optional[LiveLoop]:
+    for registry in (_LIVE, _PAPER):
+        loop = registry.get(symbol.upper())
+        if loop is not None and (loop.status().get("running") or loop.status().get("stopping")):
+            return loop
+    return None
 
 
 def live_available() -> bool:
@@ -610,6 +705,9 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         cur = _LIVE.get(symbol)
         if cur is not None and (cur.status().get("running") or cur.status().get("stopping")):
             raise RuntimeError(f"live session already running for {symbol}")
+        other = _PAPER.get(symbol)
+        if other is not None and (other.status().get("running") or other.status().get("stopping")):
+            raise RuntimeError(f"paper session is running for {symbol} — stop it before starting live")
         loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
                         cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
                         cycle_fn=cycle_fn, decision_source=decision_source, tick_seconds=tick_seconds)
@@ -622,9 +720,57 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         return loop
 
 
-def stop_live(symbol: str) -> Optional[dict]:
+def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
+                     cap_usdt: Optional[float] = None, equity_usdt: float = 1000.0,
+                     min_decision_ts: Optional[int] = None, broker: Optional[Broker] = None,
+                     cycle_fn=None, decision_source=None, tick_seconds: float = 15.0) -> LiveLoop:
+    """Start a Paper Live session: same live clock/decision/risk path, PaperBroker fills,
+    separate paper ledger, no Binance credentials/arm/orders."""
+    symbol = symbol.upper()
+    cfg = load_system_config()
+    try:
+        port = load_decision_portfolio(symbol)
+    except Exception as exc:  # noqa: BLE001 - unbound symbol must never start
+        raise RuntimeError(f"paper live disabled for {symbol}: {exc}") from exc
+    if not port.get("strategies"):
+        raise RuntimeError(f"paper live disabled for {symbol}: no strategy binding")
+    try:
+        eq = float(equity_usdt)
+    except (TypeError, ValueError):
+        raise ValueError("equity_usdt must be a positive number")
+    if not math.isfinite(eq) or eq <= 0:
+        raise ValueError("equity_usdt must be > 0")
+    risk_pct_override = validate_risk_pct(risk_pct_override)
+    cap_usdt = validate_cap_usdt(cap_usdt)
+    _acquire_process_lock(cfg)
     with _LOCK:
-        loop = _LIVE.get(symbol.upper())
+        other = _LIVE.get(symbol)
+        if other is not None and (other.status().get("running") or other.status().get("stopping")):
+            raise RuntimeError(f"live session is running for {symbol} — stop it before starting paper")
+        cur = _PAPER.get(symbol)
+        if cur is not None and (cur.status().get("running") or cur.status().get("stopping")):
+            raise RuntimeError(f"paper session already running for {symbol}")
+        ledger_root = Path(data_root_for(cfg)) / "paper_live"
+        loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
+                        cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
+                        cycle_fn=cycle_fn, decision_source=decision_source,
+                        tick_seconds=tick_seconds, mode="paper", equity_usdt=eq,
+                        ledger_root=ledger_root)
+        _PAPER[symbol] = loop
+        loop.start()
+        return loop
+
+
+def paper_status() -> dict:
+    with _LOCK:
+        loops = dict(_PAPER)
+    return {s: loop.status() for s, loop in loops.items()}
+
+
+def stop_live(symbol: str) -> Optional[dict]:
+    """Stop whichever mode session owns the symbol (live or paper; never both)."""
+    with _LOCK:
+        loop = _LIVE.get(symbol.upper()) or _PAPER.get(symbol.upper())
     return loop.stop() if loop is not None else None
 
 

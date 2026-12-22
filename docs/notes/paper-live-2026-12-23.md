@@ -1,0 +1,59 @@
+# Paper Live — live-page simulation mode (2026-12-23)
+
+## Name
+
+**Paper Live** (UI badge `PAPER LIVE`); the real mode is **Live** (`LIVE · real money`).
+
+Chosen because it is explicit ("paper" = no real orders) while "Live" communicates that it runs the
+same live clock/decision/risk path, not a historical replay.
+
+## What Paper Live does
+
+- Same live clock: latest closed 15m bar (15m decision grid).
+- Same decision chain: history → observation → strategy decision → selected decision.
+- Same risk sizing: `risk_pct`, `cap_usdt`, and paper equity as risk base when cap is blank.
+- Same `ExecutionRunner` core, but `PaperBroker`: market orders fill at next 15m open, SL-first,
+  fixed SL/TP, fee/slippage from the symbol cost model.
+- No Binance credentials, no Arm, no Binance order calls.
+- Separate paper ledger: `<data_root>/paper_live/<SYMBOL>/execution/ledger.jsonl`; real live ledger is
+  `<data_root>/<SYMBOL>/execution/ledger.jsonl`. They are never mixed.
+- Paper fills/positions use the same live-card lane (entry→mark, SL/TP, `unrl R`), lifecycle and
+  last-closed summary.
+- One session per symbol across both modes: starting Paper while a symbol has a live session (or
+  vice versa) is refused; stop it first.
+- Paper Live does **not** write execution_outcome_audit yet; the last-closed paper summary comes from
+  the paper ledger. The Recent actual audits table is live-only.
+
+## UX / switching
+
+- A top **Execution mode** bar at the top of Live:
+  - `Paper Live — simulated · no orders` (default; remembered in localStorage)
+  - `Live — real money · arm required`
+- **Switching only selects the mode for the next Start.** Running sessions keep their own mode;
+  the mode bar shows `Paper running: ...` / `Live running: ...`.
+- Each symbol card has a mode pill (`PAPER LIVE` / `LIVE`), a subtle left accent, and mode-specific
+  actions: `Start Paper` / `Stop Paper`; `Start Live` / `Stop Live`.
+- Paper mode never needs Arm; Live still needs Arm + explicit real-money confirmation.
+- Paper cards use an editable **Paper equity (USDT)** field; Live cards keep the real-time equity
+  read-only. Cap override works in both.
+- Mode banner: Paper shows "simulated fills only · no Binance orders, credentials or Arm required";
+  Live shows real-money status.
+- Stopped sessions of the other mode are hidden when switching; running sessions of both modes remain
+  visible with their own badge.
+
+## API
+
+- `GET /api/live` → merged `sessions` (with `mode`), plus `live_sessions`, `paper_sessions`,
+  `paper_available`, `modes`.
+- `POST /api/live/start?symbol=...&mode=paper&equity_usdt=1000&cap_usdt=...&risk_pct=...`
+  starts Paper Live without Arm/Binance credentials.
+- `POST /api/live/start?mode=live` keeps the existing real flow (Arm + credentials).
+- `POST /api/live/stop` stops whichever mode owns the symbol.
+- `POST /api/live/disarm` stops real live loops only; Paper Live sessions are unaffected.
+- `POST /api/paper/replay` remains the historical replay API (not Paper Live).
+
+## Smoke tests
+
+- Direct `LiveLoop(mode="paper")` tick: same cycle, fake hold/enter, paper broker fill/close,
+  ledger events `submitted → filled → closed`, separate ledger path; equity 1000.
+- Full suite: 245 passed.
