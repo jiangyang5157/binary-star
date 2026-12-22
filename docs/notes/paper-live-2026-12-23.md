@@ -26,7 +26,7 @@ same live clock/decision/risk path, not a historical replay.
 
 ## UX / switching
 
-- A top **Execution mode** bar at the top of Live:
+- A compact top **Paper Live / Live** switch:
   - `Paper Live — simulated · no orders` (default; remembered in localStorage)
   - `Live — real money · arm required`
 - **Switching only selects the mode for the next Start.** Running sessions keep their own mode;
@@ -36,8 +36,8 @@ same live clock/decision/risk path, not a historical replay.
 - Paper mode never needs Arm; Live still needs Arm + explicit real-money confirmation.
 - Paper cards use an editable **Paper equity (USDT)** field; Live cards keep the real-time equity
   read-only. Cap override works in both.
-- Mode banner: Paper shows "simulated fills only · no Binance orders, credentials or Arm required";
-  Live shows real-money status.
+- No separate LIVE ARMED/UNARMED banner; the mode switch + Arm/Disarm control is the status.
+  Paper mode hides the Arm row entirely; Live mode shows the compact Arm/Disarm control.
 - Stopped sessions of the other mode are hidden when switching; running sessions of both modes remain
   visible with their own badge.
 
@@ -57,3 +57,12 @@ same live clock/decision/risk path, not a historical replay.
 - Direct `LiveLoop(mode="paper")` tick: same cycle, fake hold/enter, paper broker fill/close,
   ledger events `submitted → filled → closed`, separate ledger path; equity 1000.
 - Full suite: 245 passed.
+
+
+## Defaults (2026-12-23 follow-up)
+
+- Default risk % on the Live page = **1.0** (was 0.5); blank risk input falls back to 1.0.
+- `config/strategy_decision.yaml` default `risk_pct` = 1.0; live release configs
+  (`btc_pdva_r1`, `xaut_pdva_short_r1`, `eth_fund_short_r1`) params.risk_pct = 1.0.
+- Top `LIVE ARMED` banner removed; section hints shortened; mode bar reduced to tabs + one hint;
+  running-sessions note only appears when sessions are running.
