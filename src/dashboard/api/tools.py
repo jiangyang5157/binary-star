@@ -162,3 +162,24 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
         "leverage": (notional / equity_used) if equity_used else None,
         "notes": notes,
     }
+
+
+@router.get("/forecast")
+def forecast_view(symbol: str = "XAUTUSDT") -> dict[str, Any]:
+    """Latest stored Step2F forecast view (read-only; never order/decision side effects)."""
+    from src.pipeline.forecast.view import build_forecast_tool_view, supported_symbols
+    from src.utils.symbol_utils import resolve_symbol
+
+    try:
+        sym = resolve_symbol(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if sym not in supported_symbols():
+        raise HTTPException(
+            status_code=404,
+            detail=f"no TimesFM forecast view for {sym}; available: {', '.join(supported_symbols())}",
+        )
+    try:
+        return build_forecast_tool_view(sym)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

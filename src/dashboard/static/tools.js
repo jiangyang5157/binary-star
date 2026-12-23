@@ -138,3 +138,146 @@
   };
 
 })();
+
+/* TimesFM ForecastView — read-only risk forecast viewer (no orders, no writes). */
+(function () {
+  "use strict";
+  var BS = window.BSv2 || {};
+  var U = BS.util || {};
+  var esc = U.esc || function (v) { return String(v == null ? "" : v); };
+  var getJSON = BS.getJSON;
+  var sel = document.getElementById("fv-symbol");
+  var button = document.getElementById("fv-load");
+  var notice = document.getElementById("fv-notice");
+  var body = document.getElementById("fv-body");
+  if (!sel || !button || !notice || !body) return;
+
+  function num(v, digits) {
+    return (v == null || !isFinite(Number(v))) ? "—" : Number(v).toFixed(digits == null ? 2 : digits);
+  }
+  function pct(v, digits) {
+    return (v == null || !isFinite(Number(v))) ? "—" : Number(v).toFixed(digits == null ? 2 : digits) + "%";
+  }
+  function ts(v) {
+    if (!v) return "—";
+    return new Date(Number(v)).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+  }
+  function kv(label, value) {
+    return '<div class="kv"><span>' + esc(label) + "</span><b>" + value + "</b></div>";
+  }
+  function levelText(level) {
+    if (!level) return "—";
+    return esc(num(level.center, 2)) + " · " + esc(num(level.dist_atr, 2)) + " ATR · strength " + esc(num(level.strength, 2));
+  }
+  function clusterList(rows) {
+    if (!rows || !rows.length) return '<span class="muted">无簇</span>';
+    return rows.map(function (x) {
+      return esc(num(x.price, 2)) + " · " + esc(num(x.distance_atr, 2)) + " ATR · intensity " + esc(num(x.intensity, 2));
+    }).join("<br>");
+  }
+
+  function render(r) {
+    var f = r.freshness || {};
+    var isLatest = !!f.is_latest;
+    var head = '<div class="notice ' + (isLatest ? "" : "warn") + '">' +
+      "<b>" + esc(r.symbol) + " · 只读预测视图</b><br>" +
+      "预测 as of " + esc(ts(f.latest_forecast_as_of_ms)) +
+      " · 最新 1h bar " + esc(ts(f.latest_1h_bar_ts_ms)) +
+      " · lag " + (f.lag_hours == null ? "—" : esc(num(f.lag_hours, 1)) + "h") +
+      (isLatest ? " · <span class=\"badge gold\">已对齐最新 bar</span>"
+                : " · <span class=\"badge warn\">不是最新 bar</span>") +
+      (f.market_data_age_hours != null ? "<br><span class=\"small muted\">data age " + esc(num(f.market_data_age_hours, 1)) + "h</span>" : "") +
+      "</div>";
+
+    if (!r.targets || !r.targets.length) {
+      body.innerHTML = head + '<div class="empty">没有 forecast targets。</div>';
+      return;
+    }
+    var rows = r.targets.map(function (t) {
+      var res = t.research || {};
+      var state = '<span class="badge ' + esc(res.severity || "neutral") + '" title="' + esc(res.caveat || "") + '">' +
+        esc(res.verdict_label || res.verdict || "—") + "</span>";
+      if (!t.available) {
+        return "<tr><td>" + esc(t.label) + '</td><td colspan="5"><span class="badge neutral">不可用</span> ' +
+          esc(t.reason || "") + "</td></tr>";
+      }
+      var d = t.display || {};
+      var unit = d.unit === "high_low_span_pct" ? "高低跨度（exp(q)−1）" : "小时 RMS 波动率（exp(q)）";
+      var strong = res.pinball_improvement_vs_best_strong_pct;
+      return "<tr><td><b>" + esc(t.label) + "</b><br><span class=\"small muted\">" + esc(unit) +
+        "</span></td>" +
+        '<td class="num">' + esc(pct(d.q10)) + "</td>" +
+        '<td class="num">' + esc(pct(d.q50)) + "</td>" +
+        '<td class="num">' + esc(pct(d.q90)) + "</td>" +
+        '<td class="num">' + esc(pct(res.coverage_80 == null ? null : res.coverage_80 * 100, 1)) +
+        (strong == null ? "" : '<br><span class="small muted">vs HAR pinball ' + esc(num(strong, 1)) + "%</span>") + "</td>" +
+        "<td>" + state + "</td></tr>";
+    }).join("");
+    var table = '<div class="table-wrap"><table class="table"><thead><tr>' +
+      "<th>目标</th><th class=\"num\">低 q10</th><th class=\"num\">中位 q50</th><th class=\"num\">高 q90</th>" +
+      "<th class=\"num\">历史80%覆盖</th><th>研究状态</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
+    var legend = '<div class="small muted" style="margin-top:6px">' +
+      "range = 未来最高价/最低价−1（大小，不是方向，也不是上下价格边界）；vol = 未来已实现波动率（每小时 RMS）。" +
+      "历史覆盖/强基线来自研究评估，不是本次预测的保证。</div>";
+
+    var context = "";
+    var c = r.context;
+    if (c) {
+      context += '<div class="divider"></div><div class="card-head"><h3>Step2 context · as of ' + esc(ts(c.as_of_ts)) +
+        '</h3><span class="small muted">与预测分开的独立快照，不参与 forecast</span></div>' +
+        '<div class="grid grid-2">' +
+        '<div>' +
+        kv("Last price", esc(num(c.last_price, 2))) +
+        kv("ATR percentile", esc(num(c.atr_percentile, 1))) +
+        kv("Nearest support", levelText(c.nearest_support)) +
+        kv("Nearest resistance", levelText(c.nearest_resistance)) +
+        "</div><div>" +
+        kv("Prior-day VAH", esc(num((c.prior_day || {}).vah, 2))) +
+        kv("Prior-day VAL", esc(num((c.prior_day || {}).val, 2))) +
+        kv("Prior-day POC", esc(num((c.prior_day || {}).poc, 2))) +
+        "</div></div>";
+      var liq = c.liquidation_estimates || {};
+      context += '<div class="card-head" style="margin-top:10px"><h3>Estimated liquidation clusters</h3>' +
+        '<span class="small muted">合成估算，不是实际强平；intensity 只在同侧比较</span></div>';
+      if (liq.available) {
+        context += '<div class="grid grid-2"><div>' + kv("下方 long_liquidation", clusterList(liq.long_liquidation)) +
+          "</div><div>" + kv("上方 short_liquidation", clusterList(liq.short_liquidation)) + "</div></div>";
+      } else {
+        context += '<div class="notice warn">无可用清算估算：' + esc(liq.reason || "not available") +
+          '<br><span class="small muted">现有 observation 若在配置更新前生成，需要重建后才会带这个字段。</span></div>';
+      }
+    } else {
+      context = '<div class="notice warn">没有可用的 Step2 Observation context。</div>';
+    }
+
+    var notes = (r.notices || []).map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("");
+    body.innerHTML = head + table + legend + context +
+      '<div class="notice" style="margin-top:10px"><ul style="margin:0;padding-left:18px">' + notes + "</ul></div>";
+  }
+
+  function loadForecast() {
+    var symbol = sel.value;
+    if (!symbol) return;
+    notice.textContent = "读取已保存预测…";
+    getJSON("/api/tools/forecast?symbol=" + encodeURIComponent(symbol)).then(function (r) {
+      notice.textContent = "";
+      render(r);
+    }).catch(function (e) {
+      notice.textContent = "读取失败：" + String(e && e.message || e);
+      body.innerHTML = '<div class="empty">无法读取 forecast。</div>';
+    });
+  }
+
+  button.onclick = loadForecast;
+  sel.onchange = loadForecast;
+  getJSON("/api/bindings").then(function (b) {
+    (b.symbols || []).forEach(function (symName) {
+      var o = document.createElement("option");
+      o.value = symName; o.textContent = symName; sel.appendChild(o);
+    });
+    if (Array.prototype.some.call(sel.options, function (o) { return o.value === "XAUTUSDT"; })) {
+      sel.value = "XAUTUSDT";
+    }
+    loadForecast();
+  }).catch(function (e) { notice.textContent = "读取 symbol 列表失败：" + String(e && e.message || e); });
+})();

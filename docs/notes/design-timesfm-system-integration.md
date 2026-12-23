@@ -173,3 +173,19 @@ range/vol 是宽度信息，不是方向信息。**不能直接把预计 range �
 为每个（symbol, as_of）的策略候选关联当时的 q10–q90、强基线、实际 realized
 vol/range，记录成一个可查询的历史表。这个影子层不改变执行；等确认后再决定
 是否加一个小的 volatility throttle。当前这一轮到此为止，不启动新策略。
+
+## 已实现的只读 ForecastView / Tool（2026-12-24）
+
+- `/tools` 的 **TimesFM risk forecast** 是只读查看器；API 为
+  `GET /api/tools/forecast?symbol=...`。
+- 它读取最新已保存的 `ForecastInputSnapshot → Forecast` pair，不重新计算、不写新
+  artifact，不读/写 Policy 或 OrderIntent。展示四个风险目标
+  （range24、vol24、vol72、range72）的 q10/q50/q90、研究 verdict、历史覆盖率和
+  强基线对比。
+- Step2 Observation 只作为独立的 `context` 展示（价格、ATR、support/resistance、
+  prior-day VAH/VAL/POC、liquidation_estimates），有自己的 `as_of`；不反向进入
+  forecast。
+- 如果最新 snapshot 还没有 forecast，或 forecast 落后最新 1h bar，页面会明确标成
+  不可用/不是最新，不能把旧预测当当前信号。
+- 当前按需生成 forecast 走现有 `python -m src.stages.forecast run`，还是将来
+  scheduler/策略触发的入口；Tool 本身不负责生成，不复制一份算法输出。

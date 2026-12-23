@@ -1,0 +1,127 @@
+"""Tests for the read-only ForecastView + dashboard forecast tool."""
+from __future__ import annotations
+
+import json
+import math
+
+import pytest
+from fastapi import HTTPException
+
+from src.dashboard.api.tools import forecast_view as forecast_tool_endpoint
+from src.pipeline.forecast import (
+    QUANTILE_LEVELS,
+    forecast_key,
+    forecast_model_hash,
+    load_forecast_input_spec,
+    load_forecast_model_profile,
+)
+from src.pipeline.forecast.contract import forecast_input_spec_hash
+from src.pipeline.forecast.storage import forecast_path
+from src.pipeline.forecast.view import build_forecast_tool_view, latest_forecast_pair
+from src.store.io import write_json
+from src.store.paths import data_root_for, klines_path, observation_dir
+
+TS = 1797966000000
+SPEC_ID = "xaut_log_range24_1h_t1024_h24_v1"
+MODEL_ID = "timesfm3_mlx_research"
+
+
+def _fixture(tmp_path):
+    cfg = {"data": {"root": str(tmp_path)}}
+    spec = load_forecast_input_spec(SPEC_ID)
+    profile = load_forecast_model_profile(MODEL_ID)
+    input_key = "a1b2c3d4e5f60708"
+    qrow = [-0.02, -0.015, -0.01, -0.005, 0.0, 0.005, 0.01, 0.02, 0.03]
+    quantiles = [[list(qrow) for _ in range(spec.horizon_steps)]]
+    fc_key = forecast_key(input_key, forecast_model_hash(profile))
+
+    snap = {
+        "schema": "forecast_input/v1", "key": input_key, "ts_ms": TS,
+        "information_cutoff_ms": TS + 3_600_000,
+        "spec": {"id": SPEC_ID, "hash": forecast_input_spec_hash(spec)},
+        "grid": {"interval": "1h", "context_bars": spec.context_bars,
+                 "horizon_steps": spec.horizon_steps, "step_ms": spec.step_ms},
+    }
+    write_json(data_root_for(cfg) / "forecast_input" / SPEC_ID / f"20261222T190000Z_{input_key}.json", snap)
+    fc = {
+        "schema": "forecast/v1", "key": fc_key, "input_key": input_key,
+        "ts_ms": TS, "information_cutoff_ms": TS + 3_600_000,
+        "input_spec": {"id": SPEC_ID, "hash": snap["spec"]["hash"]},
+        "model_profile": {"id": MODEL_ID, "hash": forecast_model_hash(profile)},
+        "horizon": {"steps": spec.horizon_steps, "step_ms": spec.step_ms},
+        "quantile_levels": list(QUANTILE_LEVELS), "quantiles": quantiles,
+    }
+    write_json(forecast_path(MODEL_ID, TS, fc_key, cfg), fc)
+
+    klines_path("XAUTUSDT", "1h", cfg).parent.mkdir(parents=True, exist_ok=True)
+    klines_path("XAUTUSDT", "1h", cfg).write_text(
+        json.dumps({"open_time": TS, "close": 4000.0}) + "\n", encoding="utf-8")
+    obs = {
+        "ts": TS, "created_at": "2026-12-22T19:00:00Z",
+        "context": {"last_price": 4000.0, "atr_micro": 2.0},
+        "timeframes": {"micro": {"volatility": {"atr": {"percentile": 72.5}}}},
+        "levels": {
+            "nearest_support": {"center": 3900.0, "dist_atr": 1.2, "strength": 0.8,
+                                "sources": ["swing"], "types": ["support"]},
+            "nearest_resistance": {"center": 4100.0, "dist_atr": 1.6, "strength": 0.7,
+                                   "sources": ["vah"], "types": ["resistance"]},
+            "prior_day": {"vah": 4050.0, "val": 3950.0, "poc": 4000.0},
+        },
+        "liquidation_estimates": {
+            "available": True, "estimated": True, "method": "synthetic_leverage_clusters_v1",
+            "long_liquidation": [{"price": 3800.0, "intensity": 0.9, "distance_atr": 2.0, "distance_pct": -5.0}],
+            "short_liquidation": [{"price": 4200.0, "intensity": 0.6, "distance_atr": 2.0, "distance_pct": 5.0}],
+        },
+    }
+    write_json(observation_dir("XAUTUSDT", cfg) / "20261222T190000Z_obs.json", obs)
+    return cfg, fc, qrow
+
+
+def test_forecast_tool_view_reads_latest_stored_forecast_and_context(tmp_path):
+    cfg, fc, qrow = _fixture(tmp_path)
+    view = build_forecast_tool_view("XAUTUSDT", cfg)
+    assert view["schema"] == "forecast_tool_view/v1"
+    assert view["read_only"] is True
+    assert view["freshness"]["is_latest"] is True
+    assert view["freshness"]["lag_hours"] == 0
+    first = view["targets"][0]
+    assert first["target_id"] == "range_24h"
+    assert first["available"] is True
+    assert first["display"]["q50"] == pytest.approx((math.exp(qrow[4]) - 1) * 100)
+    assert first["quantiles"][-1]["level"] == 0.9
+    assert first["provenance"]["forecast_key"] == fc["key"]
+    assert first["research"]["verdict"] == "strong_baseline_passed"
+    assert view["context"]["liquidation_estimates"]["available"] is True
+    assert view["context"]["liquidation_estimates"]["short_liquidation"][0]["price"] == 4200.0
+    # Read-only helper must not create another forecast/view artifact.
+    before = sorted(p.name for p in (data_root_for(cfg) / "forecast").rglob("*.json"))
+    build_forecast_tool_view("XAUTUSDT", cfg)
+    after = sorted(p.name for p in (data_root_for(cfg) / "forecast").rglob("*.json"))
+    assert before == after
+
+
+def test_latest_forecast_pair_falls_back_when_latest_snapshot_has_no_forecast(tmp_path):
+    cfg, _fc, _qrow = _fixture(tmp_path)
+    # Newer snapshot, but no forecast artifact for its key.
+    newer_ts = TS + 3_600_000
+    snap_dir = data_root_for(cfg) / "forecast_input" / SPEC_ID
+    write_json(snap_dir / f"20261222T200000Z_ffffffffffffffff.json",
+               {"key": "ffffffffffffffff", "ts_ms": newer_ts})
+    pair = latest_forecast_pair(SPEC_ID, cfg)
+    assert pair is not None
+    assert pair[0]["ts_ms"] == TS
+
+
+def test_forecast_tool_rejects_symbol_without_capability_summary():
+    with pytest.raises(HTTPException) as exc:
+        forecast_tool_endpoint("ETHUSDT")
+    assert exc.value.status_code == 404
+
+
+def test_dashboard_registers_forecast_tool_page_and_endpoint():
+    from fastapi.testclient import TestClient
+    from src.dashboard.server import app
+
+    c = TestClient(app)
+    assert 'id="fv-symbol"' in c.get("/tools").text
+    assert c.get("/api/tools/forecast", params={"symbol": "ETHUSDT"}).status_code == 404

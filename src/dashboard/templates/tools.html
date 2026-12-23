@@ -42,6 +42,22 @@
   </div>
 </section>
 
+<div class="section-head" id="forecast-viewer">
+  <h2>TimesFM risk forecast</h2>
+  <span class="hint">只读 · 1h macro → 未来24/72h · 非方向性幅度 · 不下单</span>
+</div>
+
+<section class="card">
+  <div class="filters" style="margin-bottom:var(--sp-3)">
+    <div class="field tight"><label class="lbl" for="fv-symbol">Symbol</label>
+      <select class="input" id="fv-symbol"><option value="">—</option></select></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span>
+      <button class="btn sm" id="fv-load">查看最新预测</button></div>
+    <span class="small muted" id="fv-notice"></span>
+  </div>
+  <div id="fv-body"><div class="empty">选择 symbol 后点击“查看最新预测”。</div></div>
+</section>
+
 {% endblock %}
 
 {% block scripts %}<script src="/static/tools.js"></script>{% endblock %}
