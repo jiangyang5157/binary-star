@@ -5,19 +5,21 @@
 ## Status
 
 - Decision / execution path: **0-LLM deterministic**.
-- Current live releases (3 symbols):
+- Current live releases (2 symbols):
 
 | symbol | release | strategy | side | priority |
 |---|---|---|---|---:|
 | BTCUSDT | `btc_pdva_r1` | `btc_pdva` | long+short | 10 |
 | XAUTUSDT | `xaut_pdva_short_r1` | `xaut_pdva_short` | short-only | 10 |
-| ETHUSDT | `eth_fund_short_r1` | `eth_fund_short` | short-only | 10 |
+
+ETH live binding was removed on 2026-12-24. ETH releases remain archived for research,
+and ETH data/instruments are still retained in the broader data registry.
 
 - **Paper Live + real Live** share the same decision/risk path; Paper uses a separate `paper_live/` ledger and no Binance orders.
 - **ENTER order-intent email** is sent for both modes (Gmail SMTP, HTML + plain text; not TP/SL, not fill confirmation). See [`docs/notes/order-email-2026-12-23.md`](docs/notes/order-email-2026-12-23.md).
 - `Stop` cancels an unfilled pending entry after the loop is quiescent; unresolved pending/position keeps the stopped card and blocks mode switching / same-symbol restart. No auto-close / no flatten.
 - **No Arm/Disarm step**; live Start is per symbol after selecting Live. Dashboard is local-only (`127.0.0.1`); `DASHBOARD_TOKEN`/CSRF hardening is a known pending security item.
-- Tests: **268 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes, the Forecast-layer tests, volatility-target tests, capability-summary tests (including the XAUT split), and the Step2 liquidation-estimate tests.
+- Tests: **269 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes, the Forecast-layer tests, volatility-target tests, capability-summary tests (including the XAUT split), and the Step2 liquidation-estimate tests.
 - Research status: Gate is still **in-sample**; current strategies are canaries, not out-of-sample validated. Read the review before real size: [`full-project-code-review-2026-12-23.md`](docs/reviews/full-project-code-review-2026-12-23.md).
 
 ## What the system is

@@ -1,6 +1,8 @@
 # instruments.yaml — 品种注册表 + 品种/执行基线（A′：一个共享文件，不按 symbol 拆）。
 # 加 symbol = 在此加 1 条；删 symbol = 删 1 条；per-strategy 差异放
 # config/strategies/<name>/overrides/<SYMBOL>.yaml 的 overrides.<domain>（仅差异才需要）。
+# 注意：live universe 由 config/strategy_decision.yaml 的 symbols 决定（当前仅 BTC/XAUT）；
+# 本注册表同时服务历史研究，保留 ETH/SOL 用于数据和回测，不代表 live 绑定。
 schema: 1
 symbols:
   BTCUSDT:

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from src.pipeline.data import load_system_config
 from src.pipeline.strategy_decision import builder as sb
@@ -226,14 +227,32 @@ def test_macro_pullback_long_short_and_filters():
     assert evaluate_macro_pullback(o5, dec, dec["risk"], cost, 0)["decision"]["action"] == "hold"
 
 
-def test_eth_fund_short_binding_and_evaluator():
+def test_live_bindings_are_only_btc_and_xaut():
+    raw = yaml.safe_load((ROOT / "config/strategy_decision.yaml").read_text(encoding="utf-8"))
+    assert set(raw["symbols"]) == {"BTCUSDT", "XAUTUSDT"}
+
+
+def test_eth_fund_short_is_unbound_but_archived_evaluator_still_works():
     from src.pipeline.strategy_decision.config import load_decision_portfolio
     from src.pipeline.strategy_decision.eth_fund_short import evaluate_eth_fund_short
-    port = load_decision_portfolio("ETHUSDT")
-    assert port["portfolio"].get("live_enabled") is True
-    assert [(s["strategy"], s["release"], s["priority"]) for s in port["strategies"]] == [
-        ("eth_fund_short", "eth_fund_short_r1", 10)]
-    cfg = port["strategies"][0]; cost = cost_model("ETHUSDT")
+    with pytest.raises(ValueError, match="no strategy binding"):
+        load_decision_portfolio("ETHUSDT")
+
+    release = yaml.safe_load(
+        (ROOT / "config/strategies/eth_fund_short_r1.yaml").read_text(encoding="utf-8")
+    )
+    cfg = validate_decision_config({
+        "schema": 1,
+        "strategy": "eth_fund_short",
+        "read_mode": "none",
+        "read_support": release["read_support"],
+        "risk": release["risk"],
+        "exit_overlay": {"mode": "none"},
+        "order_types": release["order_types"],
+        "default_order_type": release["default_order_type"],
+        "eth_fund_short": release["params"],
+    })
+    cost = cost_model("ETHUSDT")
     o = copy.deepcopy(OBS)
     ma = o["timeframes"]["macro"]
     ma["price"]["close"] = 3000.0

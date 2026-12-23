@@ -39,15 +39,3 @@ symbols:
         priority: 10
         read_mode: none        # Step12 XAUT fresh short; no trend/EMA200; weekday VAH rejection
     # exit_overlay 不 override → 默认 none
-
-  ETHUSDT:
-    portfolio:
-      max_positions: 1
-      selection: priority
-      live_enabled: true      # Step14 ETH fresh funding short-only (21/55, no 200); old ETH short archived
-    strategies:
-      - strategy: eth_fund_short
-        release: eth_fund_short_r1
-        priority: 10
-        read_mode: none        # Step14 ETH funding-crowding short; NY overlap; no 200/8
-    # exit_overlay 不 override → 默认 none
