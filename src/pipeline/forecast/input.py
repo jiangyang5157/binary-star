@@ -16,10 +16,12 @@ from .contract import (
     FORECAST_INPUT_SCHEMA,
     ForecastInputSpec,
     PAST_DERIVED_FIELDS,
+    TARGET_UNITS,
     data_hash,
     forecast_input_key,
     forecast_input_spec_hash,
 )
+from .targets import target_series
 from .storage import forecast_input_path, write_immutable
 
 
@@ -164,12 +166,20 @@ def build_forecast_input(
     if any(opens[i] - opens[i - 1] != spec.step_ms for i in range(1, len(opens))):
         return None
     try:
-        closes = np.asarray([float(b["close"]) for b in window], dtype=np.float32)
+        if spec.transform == "ln_close_v1":
+            # Keep the original float32 path so existing ln_close snapshot keys stay stable.
+            closes = np.asarray([float(b["close"]) for b in window], dtype=np.float32)
+            if not np.isfinite(closes).all() or (closes <= 0).any():
+                return None
+            target = np.log(closes).astype(np.float32).reshape(1, spec.context_bars)
+        else:
+            full_target = target_series(spec.transform, bars[:idx + 1], spec.step_ms)
+            values = full_target[idx - spec.context_bars + 1: idx + 1]
+            if len(values) != spec.context_bars or not np.isfinite(values).all():
+                return None
+            target = np.asarray(values, dtype=np.float32).reshape(1, spec.context_bars)
     except (KeyError, TypeError, ValueError):
         return None
-    if not np.isfinite(closes).all() or (closes <= 0).any():
-        return None
-    target = np.log(closes).astype(np.float32).reshape(1, spec.context_bars)
     window_ts = np.asarray(opens, dtype=np.int64)
     start_ms = ts_ms - (spec.context_bars - 1) * spec.step_ms
     cov_ts = start_ms + np.arange(spec.context_bars + spec.horizon_steps, dtype=np.int64) * spec.step_ms
@@ -232,7 +242,7 @@ def build_forecast_input(
             "symbol": spec.target_symbol,
             "field": spec.target_field,
             "transform": spec.transform,
-            "unit": "ln_price",
+            "unit": TARGET_UNITS[spec.transform],
             "values": _snapshot_values(target)[0],
             "anchor": float(target[0, -1]),
         }],

@@ -5,6 +5,9 @@
 >
 > 后续已增加独立 15m spec 和三组协变量消融；仍不改变首版 1h 无协变量 spec。
 >
+> 后续也增加了 realized-volatility / range 目标变换；它们仍是 Forecast 层，
+> 与具体策略无关。见 `research/forecast_eval/volatility/`。
+>
 > 范围：只设计并实现 **Forecast（预测）层**。Policy / Strategy、OrderIntent、执行不进入本期实现。
 
 ## 1. 目标与不做什么

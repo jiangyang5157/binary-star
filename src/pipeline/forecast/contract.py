@@ -20,7 +20,23 @@ FORECAST_SCHEMA = "forecast/v1"
 FORECAST_INPUT_VERSION = "1"
 FORECAST_VERSION = "1"
 QUANTILE_LEVELS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
-SUPPORTED_TRANSFORM = "ln_close_v1"
+SUPPORTED_TRANSFORMS = (
+    "ln_close_v1",
+    "ln_rv24_v1", "ln_rv72_v1",
+    "ln_range24_v1", "ln_range72_v1",
+)
+ROLLING_TARGET_WINDOW_HOURS = {
+    "ln_rv24_v1": 24, "ln_rv72_v1": 72,
+    "ln_range24_v1": 24, "ln_range72_v1": 72,
+}
+TARGET_UNITS = {
+    "ln_close_v1": "ln_price",
+    "ln_rv24_v1": "ln_realized_vol_24h",
+    "ln_rv72_v1": "ln_realized_vol_72h",
+    "ln_range24_v1": "ln_realized_range_24h",
+    "ln_range72_v1": "ln_realized_range_72h",
+}
+VOLATILITY_TRANSFORMS = ("ln_rv24_v1", "ln_rv72_v1", "ln_range24_v1", "ln_range72_v1")
 SUPPORTED_PROVIDER = "local_timesfm"
 SUPPORTED_BACKEND = "mlx"
 USAGE_SCOPES = ("research_only",)
@@ -185,10 +201,10 @@ def parse_forecast_input_spec(raw: dict) -> ForecastInputSpec:
     t_interval = str(src.get("interval") or interval)
     transform = str(t.get("transform") or "")
     _require(t_symbol == scope[0], f"{spec_id}: target symbol must match scope")
-    _require(t_field == "close", f"{spec_id}: v1 only supports close target")
+    _require(t_field in ("close", "ohlc"), f"{spec_id}: target field must be close or ohlc")
     _require(t_interval == interval, f"{spec_id}: target interval must match grid.interval")
-    _require(transform == SUPPORTED_TRANSFORM,
-             f"{spec_id}: v1 only supports transform={SUPPORTED_TRANSFORM}")
+    _require(transform in SUPPORTED_TRANSFORMS,
+             f"{spec_id}: unsupported transform={transform}")
     past = _parse_covariates(raw.get("past_covariates"), spec_id, past_future=False)
     future = _parse_covariates(raw.get("past_future_covariates"), spec_id, past_future=True)
     all_names = [c["name"] for c in (*past, *future)]

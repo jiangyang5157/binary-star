@@ -12,8 +12,9 @@ from src.pipeline.forecast import (
     run_forecast,
 )
 from src.pipeline.forecast.backends import make_backend
-from src.pipeline.forecast.contract import PAST_DERIVED_FIELDS
+from src.pipeline.forecast.contract import PAST_DERIVED_FIELDS, VOLATILITY_TRANSFORMS
 from src.pipeline.forecast.evaluation import evaluate_forecasts
+from src.pipeline.forecast.volatility_evaluation import evaluate_volatility_forecasts
 from src.store.history import load_derived, load_klines
 from src.utils.path_utils import resolve_project_root
 
@@ -79,7 +80,8 @@ def _evaluate(spec_id: str, model_id: str, start: str | None, end: str | None,
     spec = load_forecast_input_spec(spec_id)
     profile = load_forecast_model_profile(model_id)
     cfg = load_system_config()
-    report = evaluate_forecasts(
+    evaluator = evaluate_volatility_forecasts if spec.transform in VOLATILITY_TRANSFORMS else evaluate_forecasts
+    report = evaluator(
         spec, profile.id, cfg,
         start_ms=_parse_ms(start) if start else None,
         end_ms=_parse_ms(end) if end else None,

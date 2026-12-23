@@ -17,6 +17,8 @@ from src.pipeline.forecast.contract import QUANTILE_LEVELS
 from src.pipeline.forecast.evaluation import evaluate_forecasts
 from src.pipeline.forecast.input import forecast_input_arrays
 from src.pipeline.forecast.storage import forecast_input_path, forecast_path
+from src.pipeline.forecast.targets import target_series
+from src.pipeline.forecast.volatility_evaluation import evaluate_volatility_forecasts
 from src.store.history import klines_path
 from src.store.io import read_json, write_jsonl
 
@@ -218,3 +220,43 @@ def test_invalid_covariate_config_is_rejected():
     }
     with pytest.raises(ValueError, match="max_staleness_ms"):
         parse_forecast_input_spec(raw)
+
+
+def test_volatility_targets_match_manual_formulas_and_are_past_only():
+    bars = _bars(n=160, interval_ms=3600000)
+    closes = np.asarray([float(b["close"]) for b in bars])
+    highs = np.asarray([float(b["high"]) for b in bars])
+    lows = np.asarray([float(b["low"]) for b in bars])
+    rv24 = target_series("ln_rv24_v1", bars, 3600000)
+    rng24 = target_series("ln_range24_v1", bars, 3600000)
+    assert np.isnan(rv24[:24]).all() and np.isfinite(rv24[24:]).all()
+    assert np.isnan(rng24[:23]).all() and np.isfinite(rng24[23:]).all()
+    i = 40
+    returns_tail = np.diff(np.log(closes[:i + 1]))[-24:]
+    assert rv24[i] == pytest.approx(np.log(np.sqrt(np.mean(returns_tail ** 2))), abs=1e-12)
+    assert rng24[i] == pytest.approx(
+        np.log(highs[i - 23:i + 1].max() / lows[i - 23:i + 1].min()), abs=1e-12,
+    )
+    changed = [dict(b) for b in bars]
+    changed[-1]["close"] = 999999.0
+    assert target_series("ln_rv24_v1", changed, 3600000)[i] == rv24[i]
+
+
+def test_volatility_snapshot_and_distribution_evaluator(tmp_path):
+    spec = load_forecast_input_spec("btc_log_rv24_1h_t1024_h24_v1")
+    profile = load_forecast_model_profile("timesfm3_mlx_research")
+    cfg = _cfg(tmp_path)
+    bars = _bars(n=1200)
+    ts = bars[1100]["open_time"]
+    write_jsonl(klines_path("BTCUSDT", "1h", cfg), bars)
+    snap = build_forecast_input(spec, ts, cfg)
+    assert snap is not None and snap["targets"][0]["unit"] == "ln_realized_vol_24h"
+    assert snap["targets"][0]["transform"] == "ln_rv24_v1"
+    run_forecast(snap, profile, backend=FakeBackend(), cfg=cfg)
+    report = evaluate_volatility_forecasts(
+        spec, profile.id, cfg, horizons=(24,), lookback=100,
+    )
+    assert report["schema"] == "forecast_volatility_evaluation/v1"
+    assert report["target"]["transform"] == "ln_rv24_v1"
+    assert report["results"]["24"]["n_forecasts"] == 1
+    assert "pinball_improvement_pct" in report["results"]["24"]
