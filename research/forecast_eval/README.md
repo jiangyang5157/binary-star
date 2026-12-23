@@ -3,6 +3,7 @@
 > 探索性首轮，2026-12-24。未接 Policy / OrderIntent / 执行。
 
 > 波动率目标的首轮研究与结果：[volatility/README.md](volatility/README.md)。
+> 其他目标的探索性筛选：[target_screen/README.md](target_screen/README.md)。
 
 ## 设置
 

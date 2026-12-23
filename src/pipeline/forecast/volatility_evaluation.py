@@ -12,8 +12,8 @@ from src.store.io import read_json
 from .contract import (
     ForecastInputSpec,
     QUANTILE_LEVELS,
+    DISTRIBUTION_TARGET_TRANSFORMS,
     TARGET_UNITS,
-    VOLATILITY_TRANSFORMS,
     forecast_input_spec_hash,
     forecast_model_hash,
     load_forecast_model_profile,
@@ -42,8 +42,8 @@ def evaluate_volatility_forecasts(
     previous ``lookback`` h-step changes in the same target series.
     """
     cfg = cfg or load_system_config()
-    if spec.transform not in VOLATILITY_TRANSFORMS:
-        raise ValueError(f"not a volatility/range target: {spec.transform}")
+    if spec.transform not in DISTRIBUTION_TARGET_TRANSFORMS:
+        raise ValueError(f"not a distribution target: {spec.transform}")
     if horizons is None:
         horizons = (spec.horizon_steps,)
     bars = load_klines(spec.target_symbol, spec.interval, cfg)
@@ -84,11 +84,15 @@ def evaluate_volatility_forecasts(
             if len(hist) < lookback or not np.isfinite(hist[-lookback:]).all():
                 continue
             base_change = np.quantile(hist[-lookback:], QUANTILE_LEVELS)
+            raw_levels = target[max(0, i - lookback + 1):i + 1]
+            if len(raw_levels) < lookback or not np.isfinite(raw_levels).all():
+                continue
+            unconditional = np.quantile(raw_levels, QUANTILE_LEVELS)
             # Score changes from the current target level (translation invariant for
             # pinball/coverage, and keeps direction_accuracy meaningful for ln(RV)).
             anchor = float(target[i])
             rows.append((ts, h, float(target[i + h]) - anchor,
-                         q[0, h - 1] - anchor, base_change))
+                         q[0, h - 1] - anchor, base_change, unconditional - anchor))
     if not rows:
         raise ValueError(f"no evaluable volatility forecasts for {spec.id} / {profile_id}")
 
@@ -99,12 +103,18 @@ def evaluate_volatility_forecasts(
         y = np.asarray([r[2] for r in selected], dtype=float)
         pred = np.asarray([r[3] for r in selected], dtype=float)
         base = np.asarray([r[4] for r in selected], dtype=float)
+        uncond = np.asarray([r[5] for r in selected], dtype=float)
         f_metrics = _metrics(y, pred, levels)
         b_metrics = _metrics(y, base, levels)
+        u_metrics = _metrics(y, uncond, levels)
         results[str(h)] = {
             "forecast": f_metrics,
             "baseline_persistence": b_metrics,
+            "baseline_unconditional": u_metrics,
             "pinball_improvement_pct": float((f_metrics["pinball"] / b_metrics["pinball"] - 1.0) * 100.0),
+            "pinball_improvement_vs_unconditional_pct": float(
+                (f_metrics["pinball"] / u_metrics["pinball"] - 1.0) * 100.0
+            ),
             "n_forecasts": len(selected),
         }
     return {
@@ -118,6 +128,7 @@ def evaluate_volatility_forecasts(
         "range": {"first_ts_ms": rows[0][0], "last_ts_ms": rows[-1][0]},
         "sampling": {"stride_hours": stride_hours, "start_ms": start_ms, "end_ms": end_ms},
         "baseline_description": "persistence log-level + rolling empirical h-step changes (1024)",
+        "unconditional_baseline_description": "empirical distribution of the previous 1024 target values",
         "lookback": lookback,
         "results": results,
         "interpretation": "Marginal volatility-target quality only; not trading PnL or execution evidence.",

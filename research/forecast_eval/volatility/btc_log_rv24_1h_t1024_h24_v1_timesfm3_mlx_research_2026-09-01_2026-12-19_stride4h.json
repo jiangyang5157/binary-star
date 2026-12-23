@@ -22,6 +22,7 @@
     "end_ms": 1797706800000
   },
   "baseline_description": "persistence log-level + rolling empirical h-step changes (1024)",
+  "unconditional_baseline_description": "empirical distribution of the previous 1024 target values",
   "lookback": 1024,
   "results": {
     "24": {
@@ -39,7 +40,15 @@
         "median_abs_error": 0.47928070881246515,
         "direction_accuracy": 0.4370257966616085
       },
+      "baseline_unconditional": {
+        "pinball": 0.16957737284158608,
+        "coverage_80": 0.7678300455235205,
+        "interval_width_log": 1.3196554434271803,
+        "median_abs_error": 0.43159210360721667,
+        "direction_accuracy": 0.7132018209408194
+      },
       "pinball_improvement_pct": -24.011541839568686,
+      "pinball_improvement_vs_unconditional_pct": -16.281068285428834,
       "n_forecasts": 659
     }
   },

@@ -24,10 +24,16 @@ SUPPORTED_TRANSFORMS = (
     "ln_close_v1",
     "ln_rv24_v1", "ln_rv72_v1",
     "ln_range24_v1", "ln_range72_v1",
+    "ln_volume24_v1", "ln_volume72_v1",
+    "taker_buy_share24_v1", "taker_buy_share72_v1",
+    "trend_efficiency24_v1", "trend_efficiency72_v1",
 )
 ROLLING_TARGET_WINDOW_HOURS = {
     "ln_rv24_v1": 24, "ln_rv72_v1": 72,
     "ln_range24_v1": 24, "ln_range72_v1": 72,
+    "ln_volume24_v1": 24, "ln_volume72_v1": 72,
+    "taker_buy_share24_v1": 24, "taker_buy_share72_v1": 72,
+    "trend_efficiency24_v1": 24, "trend_efficiency72_v1": 72,
 }
 TARGET_UNITS = {
     "ln_close_v1": "ln_price",
@@ -35,8 +41,14 @@ TARGET_UNITS = {
     "ln_rv72_v1": "ln_realized_vol_72h",
     "ln_range24_v1": "ln_realized_range_24h",
     "ln_range72_v1": "ln_realized_range_72h",
+    "ln_volume24_v1": "ln_volume_24h",
+    "ln_volume72_v1": "ln_volume_72h",
+    "taker_buy_share24_v1": "taker_buy_share_24h",
+    "taker_buy_share72_v1": "taker_buy_share_72h",
+    "trend_efficiency24_v1": "trend_efficiency_24h",
+    "trend_efficiency72_v1": "trend_efficiency_72h",
 }
-VOLATILITY_TRANSFORMS = ("ln_rv24_v1", "ln_rv72_v1", "ln_range24_v1", "ln_range72_v1")
+DISTRIBUTION_TARGET_TRANSFORMS = tuple(t for t in SUPPORTED_TRANSFORMS if t != "ln_close_v1")
 SUPPORTED_PROVIDER = "local_timesfm"
 SUPPORTED_BACKEND = "mlx"
 USAGE_SCOPES = ("research_only",)
