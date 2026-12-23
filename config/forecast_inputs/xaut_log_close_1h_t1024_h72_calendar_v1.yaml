@@ -1,0 +1,15 @@
+schema: 1
+id: xaut_log_close_1h_t1024_h72_calendar_v1
+scope: [XAUTUSDT]
+grid: {interval: 1h, context_bars: 1024}
+horizon: {steps: 72}
+targets:
+  - name: xaut_log_close
+    source: {symbol: XAUTUSDT, field: close, interval: 1h}
+    transform: ln_close_v1
+past_covariates: []
+past_future_covariates:
+  - {name: hour_sin, source: calendar, field: hour_sin}
+  - {name: hour_cos, source: calendar, field: hour_cos}
+  - {name: weekday_sin, source: calendar, field: weekday_sin}
+  - {name: weekday_cos, source: calendar, field: weekday_cos}

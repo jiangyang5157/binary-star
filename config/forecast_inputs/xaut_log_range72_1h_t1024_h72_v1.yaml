@@ -1,0 +1,11 @@
+schema: 1
+id: xaut_log_range72_1h_t1024_h72_v1
+scope: [XAUTUSDT]
+grid: {interval: 1h, context_bars: 1024}
+horizon: {steps: 72}
+targets:
+  - name: xaut_log_range72
+    source: {symbol: XAUTUSDT, field: ohlc, interval: 1h}
+    transform: ln_range72_v1
+past_covariates: []
+past_future_covariates: []

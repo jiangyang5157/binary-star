@@ -1,0 +1,56 @@
+{
+  "schema": "forecast_volatility_evaluation/v1",
+  "input_spec": {
+    "id": "xaut_taker_buy_share72_1h_t1024_h72_v1",
+    "hash": "73fa9d9143481315"
+  },
+  "model_profile": {
+    "id": "timesfm3_mlx_research",
+    "hash": "a8904249def09ec5"
+  },
+  "target": {
+    "transform": "taker_buy_share72_v1",
+    "unit": "taker_buy_share_72h"
+  },
+  "range": {
+    "first_ts_ms": 1788220800000,
+    "last_ts_ms": 1797696000000
+  },
+  "sampling": {
+    "stride_hours": 4.0,
+    "start_ms": 1788220800000,
+    "end_ms": 1797706800000
+  },
+  "baseline_description": "persistence log-level + rolling empirical h-step changes (1024)",
+  "unconditional_baseline_description": "empirical distribution of the previous 1024 target values",
+  "lookback": 1024,
+  "results": {
+    "72": {
+      "forecast": {
+        "pinball": 0.006220024473922653,
+        "coverage_80": 0.7192716236722306,
+        "interval_width_log": 0.04427997724962886,
+        "median_abs_error": 0.015837706450577017,
+        "direction_accuracy": 0.6904400606980273
+      },
+      "baseline_persistence": {
+        "pinball": 0.007115802298119047,
+        "coverage_80": 0.7602427921092565,
+        "interval_width_log": 0.057709221619365765,
+        "median_abs_error": 0.017946756330601846,
+        "direction_accuracy": 0.41122913505311076
+      },
+      "baseline_unconditional": {
+        "pinball": 0.005796721548977365,
+        "coverage_80": 0.6388467374810318,
+        "interval_width_log": 0.03858589944821237,
+        "median_abs_error": 0.015346143036758178,
+        "direction_accuracy": 0.701062215477997
+      },
+      "pinball_improvement_pct": -12.5885709954755,
+      "pinball_improvement_vs_unconditional_pct": 7.302454005574344,
+      "n_forecasts": 659
+    }
+  },
+  "interpretation": "Marginal volatility-target quality only; not trading PnL or execution evidence."
+}

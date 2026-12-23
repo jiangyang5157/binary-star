@@ -1,0 +1,41 @@
+{
+  "schema": "xaut_target_robustness/v1",
+  "note": "posthoc robustness check; overlapping origins, not independent validation",
+  "bootstrap": {
+    "method": "resample UTC-day blocks with replacement",
+    "replicates": 20000,
+    "seed": 20261224,
+    "comparison": "mean pinball of TimesFM relative to HAR baseline"
+  },
+  "targets": {
+    "range_24h": {
+      "n_origins": 659,
+      "pinball_improvement_vs_har_pct": -17.96,
+      "day_bootstrap_95ci_pct": [-25.54, -9.80],
+      "monthly_pinball_improvement_vs_har_pct": {
+        "2026-09": -25.6, "2026-10": -31.4, "2026-11": -8.6, "2026-12": -11.1
+      }
+    },
+    "volatility_24h": {
+      "n_origins": 659,
+      "pinball_improvement_vs_har_pct": -37.70,
+      "day_bootstrap_95ci_pct": [-45.91, -27.66],
+      "monthly_pinball_improvement_vs_har_pct": {
+        "2026-09": -51.5, "2026-10": -46.2, "2026-11": -18.8, "2026-12": -28.2
+      }
+    },
+    "volatility_72h": {
+      "n_origins": 659,
+      "pinball_improvement_vs_har_pct": -9.96,
+      "day_bootstrap_95ci_pct": [-20.78, 2.56],
+      "monthly_pinball_improvement_vs_har_pct": {
+        "2026-09": -9.8, "2026-10": -2.4, "2026-11": -22.6, "2026-12": 3.1
+      }
+    },
+    "range_24h_btc_reference": {
+      "n_origins": 659,
+      "pinball_improvement_vs_har_pct": -2.50,
+      "day_bootstrap_95ci_pct": [-8.23, 4.91]
+    }
+  }
+}

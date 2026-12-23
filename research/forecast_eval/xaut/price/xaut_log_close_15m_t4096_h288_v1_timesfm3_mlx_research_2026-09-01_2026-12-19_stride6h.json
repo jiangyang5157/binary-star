@@ -1,0 +1,106 @@
+{
+  "schema": "forecast_evaluation/v1",
+  "input_spec": {
+    "id": "xaut_log_close_15m_t4096_h288_v1",
+    "hash": "183d6ab56ef61076"
+  },
+  "model_profile": {
+    "id": "timesfm3_mlx_research",
+    "hash": "a8904249def09ec5"
+  },
+  "n_forecasts": 440,
+  "range": {
+    "first_ts_ms": 1788220800000,
+    "last_ts_ms": 1797703200000
+  },
+  "sampling": {
+    "stride_hours": 6.0,
+    "start_ms": 1788220800000,
+    "end_ms": 1797706800000
+  },
+  "horizons": [
+    4,
+    16,
+    96,
+    192,
+    288
+  ],
+  "nominal_coverage": 0.8,
+  "forecast": {
+    "4": {
+      "pinball": 0.0007525013010922961,
+      "coverage_80": 0.7227272727272728,
+      "interval_width_log": 0.004774930260398171,
+      "median_abs_error": 0.0018272637959153852,
+      "direction_accuracy": 0.4818181818181818
+    },
+    "16": {
+      "pinball": 0.0014605935805936017,
+      "coverage_80": 0.7363636363636363,
+      "interval_width_log": 0.010124509984796698,
+      "median_abs_error": 0.0035753631220350156,
+      "direction_accuracy": 0.4727272727272727
+    },
+    "96": {
+      "pinball": 0.003663284572516836,
+      "coverage_80": 0.759090909090909,
+      "interval_width_log": 0.02843452366915616,
+      "median_abs_error": 0.00881445043930058,
+      "direction_accuracy": 0.4636363636363636
+    },
+    "192": {
+      "pinball": 0.00528701833877318,
+      "coverage_80": 0.7545454545454545,
+      "interval_width_log": 0.041027834198691625,
+      "median_abs_error": 0.012748356161705434,
+      "direction_accuracy": 0.5068181818181818
+    },
+    "288": {
+      "pinball": 0.006734874104336415,
+      "coverage_80": 0.7386363636363636,
+      "interval_width_log": 0.048878476836464624,
+      "median_abs_error": 0.01622473467321964,
+      "direction_accuracy": 0.5590909090909091
+    }
+  },
+  "baseline": {
+    "name": "random_walk_rolling_empirical_1024",
+    "lookback": 1024,
+    "4": {
+      "pinball": 0.0007738842285029549,
+      "coverage_80": 0.7477272727272727,
+      "interval_width_log": 0.005010024100997755,
+      "median_abs_error": 0.0018058263502045504,
+      "direction_accuracy": 0.4954545454545455
+    },
+    "16": {
+      "pinball": 0.0014759228230399617,
+      "coverage_80": 0.775,
+      "interval_width_log": 0.010747751608781582,
+      "median_abs_error": 0.0034933172275370696,
+      "direction_accuracy": 0.5272727272727272
+    },
+    "96": {
+      "pinball": 0.003739972615336979,
+      "coverage_80": 0.7340909090909091,
+      "interval_width_log": 0.028812330047845947,
+      "median_abs_error": 0.008841261626793117,
+      "direction_accuracy": 0.5113636363636364
+    },
+    "192": {
+      "pinball": 0.005485257646993455,
+      "coverage_80": 0.6818181818181818,
+      "interval_width_log": 0.04034702291371644,
+      "median_abs_error": 0.013208613539196019,
+      "direction_accuracy": 0.5568181818181818
+    },
+    "288": {
+      "pinball": 0.007131254495299602,
+      "coverage_80": 0.6204545454545455,
+      "interval_width_log": 0.0474660100849177,
+      "median_abs_error": 0.017699173438084814,
+      "direction_accuracy": 0.5636363636363636
+    }
+  },
+  "interpretation": "Marginal forecast quality only; not trading PnL or execution evidence."
+}

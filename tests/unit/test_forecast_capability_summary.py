@@ -5,6 +5,7 @@ from src.pipeline.forecast import load_forecast_input_spec
 
 ROOT = Path(__file__).resolve().parents[2]
 SUMMARY = ROOT / "research" / "forecast_eval" / "timesfm_capability_summary.json"
+SUMMARY_XAUT = ROOT / "research" / "forecast_eval" / "xaut" / "timesfm_capability_summary.json"
 
 
 def test_capability_summary_is_self_consistent_and_not_policy_ready():
@@ -36,3 +37,14 @@ def test_capability_summary_first_screen_and_strong_baseline_status():
         assert s["targets"][key]["verdict"] == "strong_baseline_not_cleared"
         assert s["targets"][key]["checks"]["beats_best_strong_baseline_by_5pct"] is False
     assert s["targets"]["volatility_72h"]["verdict"] == "rejected_by_strong_baseline"
+
+
+def test_xaut_summary_keeps_the_strong_range_candidate_separate():
+    s = json.loads(SUMMARY_XAUT.read_text(encoding="utf-8"))
+    assert s["scope"]["symbol"] == "XAUTUSDT"
+    assert s["status"] == "research_candidate_passed_screen_not_policy_ready"
+    assert s["cleared_candidates"] == ["range_24h"]
+    assert s["targets"]["range_24h"]["verdict"] == "strong_baseline_passed"
+    assert s["targets"]["volatility_24h"]["verdict"] == "strong_signal_coverage_fail"
+    assert s["targets"]["volatility_24h"]["metrics"]["forecast"]["coverage_80"] < 0.75
+    assert s["targets"]["range_24h"]["n_forecasts"] == 659

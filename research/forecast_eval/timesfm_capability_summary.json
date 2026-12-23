@@ -1,6 +1,6 @@
 {
   "schema": "timesfm_capability_summary/v1",
-  "generated_at_utc": "2026-12-23T14:01:52+00:00",
+  "generated_at_utc": "2026-12-23T14:56:48+00:00",
   "status": "research_only_not_policy_ready",
   "scope": {
     "symbol": "BTCUSDT",
@@ -15,7 +15,7 @@
       "note": "overlapping forecast horizons; not 659 independent observations"
     }
   },
-  "status_note": "EWMA/GARCH/HAR strong-baseline check did not clear any volatility/range candidate",
+  "cleared_candidates": [],
   "artifacts": {
     "step2_observation": {
       "stage": "observation",
@@ -112,7 +112,7 @@
       "verdict": "strong_baseline_not_cleared",
       "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "只比最强 HAR 好约 2.5%，未达 5% 门槛",
+      "caveat": "vs strongest baseline har: pinball -2.5% (negative=better)",
       "evaluation_report": "research/forecast_eval/target_screen/btc_log_range24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "range_72h": {
@@ -180,7 +180,7 @@
       "verdict": "rejected_by_strong_baseline",
       "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "相对无条件仅 -0.3%，且输给 HAR 约 10.8%",
+      "caveat": "vs strongest baseline har: pinball +10.8% (negative=better)",
       "evaluation_report": "research/forecast_eval/target_screen/btc_log_range72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "taker_buy_share_24h": {
@@ -230,7 +230,7 @@
       "verdict": "rejected_no_incremental_value",
       "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "相对无条件分布基线更差（+1.8%）",
+      "caveat": "no statistical strong baseline was evaluated for this target family",
       "evaluation_report": "research/forecast_eval/target_screen/btc_taker_buy_share24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "taker_buy_share_72h": {
@@ -280,7 +280,7 @@
       "verdict": "rejected_no_incremental_value",
       "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "相对无条件分布基线更差（+13.8%）",
+      "caveat": "no statistical strong baseline was evaluated for this target family",
       "evaluation_report": "research/forecast_eval/target_screen/btc_taker_buy_share72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "trend_efficiency_24h": {
@@ -330,7 +330,7 @@
       "verdict": "rejected_no_incremental_value",
       "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "相对无条件分布基线更差（+1.5%）",
+      "caveat": "no statistical strong baseline was evaluated for this target family",
       "evaluation_report": "research/forecast_eval/target_screen/btc_trend_efficiency24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "trend_efficiency_72h": {
@@ -380,7 +380,7 @@
       "verdict": "rejected_no_incremental_value",
       "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "相对无条件分布基线更差（+2.3%）",
+      "caveat": "no statistical strong baseline was evaluated for this target family",
       "evaluation_report": "research/forecast_eval/target_screen/btc_trend_efficiency72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "volatility_24h": {
@@ -456,7 +456,7 @@
       "verdict": "strong_baseline_not_cleared",
       "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "比 EWMA/GARCH 好，但只比最强 HAR 好 4.2%，未达 5% 门槛",
+      "caveat": "vs strongest baseline har: pinball -4.2% (negative=better)",
       "evaluation_report": "research/forecast_eval/volatility/btc_log_rv24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "volatility_72h": {
@@ -532,7 +532,7 @@
       "verdict": "rejected_by_strong_baseline",
       "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "覆盖率 71.6% 不足，且输给 HAR 基线约 2.7%",
+      "caveat": "80% coverage 71.6% is outside 75-85%; vs strongest baseline har: pinball +2.7% (negative=better)",
       "evaluation_report": "research/forecast_eval/volatility/btc_log_rv72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "volume_24h": {
@@ -585,7 +585,7 @@
         "execution_estimate"
       ],
       "direction_meaning": "not_price_direction",
-      "caveat": "不是方向信号；覆盖率略低于门槛",
+      "caveat": "80% coverage 75.0% is outside 75-85%; no statistical strong baseline was evaluated for this target family",
       "evaluation_report": "research/forecast_eval/target_screen/btc_log_volume24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "volume_72h": {
@@ -638,7 +638,7 @@
         "execution_estimate"
       ],
       "direction_meaning": "not_price_direction",
-      "caveat": "不是方向信号；覆盖率略低于门槛",
+      "caveat": "80% coverage 74.8% is outside 75-85%; no statistical strong baseline was evaluated for this target family",
       "evaluation_report": "research/forecast_eval/target_screen/btc_log_volume72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     }
   },

@@ -1,0 +1,20 @@
+schema: 1
+id: xaut_log_close_15m_t4096_h288_activity_v1
+scope: [XAUTUSDT]
+grid:
+  interval: 15m
+  context_bars: 4096
+horizon:
+  steps: 288
+targets:
+  - name: xaut_log_close
+    source:
+      symbol: XAUTUSDT
+      field: close
+      interval: 15m
+    transform: ln_close_v1
+past_covariates:
+  - {name: intraday_range, source: kline, field: log_range}
+  - {name: log_volume, source: kline, field: log1p_volume}
+  - {name: taker_buy_share, source: kline, field: taker_buy_share}
+past_future_covariates: []

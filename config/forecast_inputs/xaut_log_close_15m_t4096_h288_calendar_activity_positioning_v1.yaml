@@ -1,0 +1,27 @@
+schema: 1
+id: xaut_log_close_15m_t4096_h288_calendar_activity_positioning_v1
+scope: [XAUTUSDT]
+grid:
+  interval: 15m
+  context_bars: 4096
+horizon:
+  steps: 288
+targets:
+  - name: xaut_log_close
+    source:
+      symbol: XAUTUSDT
+      field: close
+      interval: 15m
+    transform: ln_close_v1
+past_covariates:
+  - {name: intraday_range, source: kline, field: log_range}
+  - {name: log_volume, source: kline, field: log1p_volume}
+  - {name: taker_buy_share, source: kline, field: taker_buy_share}
+  - {name: funding_rate, source: derived, field: funding_rate, max_staleness_ms: 32400000}
+  - {name: log_open_interest, source: derived, field: log_open_interest, max_staleness_ms: 7200000}
+  - {name: log_long_short_ratio, source: derived, field: log_long_short_ratio, max_staleness_ms: 7200000}
+past_future_covariates:
+  - {name: hour_sin, source: calendar, field: hour_sin}
+  - {name: hour_cos, source: calendar, field: hour_cos}
+  - {name: weekday_sin, source: calendar, field: weekday_sin}
+  - {name: weekday_cos, source: calendar, field: weekday_cos}

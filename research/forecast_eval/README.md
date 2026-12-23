@@ -7,6 +7,7 @@
 > 其他目标的探索性筛选：[target_screen/README.md](target_screen/README.md)。
 > 机器可读的能力汇总：[timesfm_capability_summary.json](timesfm_capability_summary.json)；
 > 产物边界与消费方式见 [`docs/notes/design-timesfm-result-summary.md`](../../docs/notes/design-timesfm-result-summary.md)。
+> XAUT 的完整复现（15m/1h、4h 主采样、协变量、非价格目标与强基线）：[xaut/README.md](xaut/README.md)。
 
 ## 设置
 

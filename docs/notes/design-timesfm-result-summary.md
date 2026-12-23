@@ -35,13 +35,16 @@ Top-level fields:
   - `verdict`, `candidate_use`, `caveat`, and report path.
 - `recommended_next_research` and `other_findings`.
 
-Current scope: BTCUSDT 1h, T=1024, 24h/72h targets, TimesFM 3.0 research profile,
-2026-09-01..2026-12-19 at 4h evaluation stride (659 origins). This is exploratory
-research evidence, not out-of-sample trading proof.
+Current scope: BTCUSDT and XAUTUSDT 1h, T=1024, 24h/72h targets, TimesFM 3.0 research
+profile, 2026-09-01..2026-12-19 at 4h evaluation stride (659 origins). This is
+exploratory research evidence, not out-of-sample trading proof. XAUT uses its own summary at
+`research/forecast_eval/xaut/timesfm_capability_summary.json`.
 
 After the EWMA/GARCH/HAR follow-up the summary verdict changed from `risk_candidate`
 to `strong_baseline_not_cleared` for the two 24h candidates, and
 `rejected_by_strong_baseline` for both 72h candidates. No target is cleared for Policy.
+The XAUT summary has one cleared candidate (`range_24h`) after the same screen; this is a
+research candidate, not a policy approval.
 
 ## Reading and using
 
@@ -63,4 +66,5 @@ The summary can be regenerated after re-running evaluation:
 
 ```bash
 python3 scripts/build_forecast_capability_summary.py
+python3 scripts/build_forecast_capability_summary.py --symbol XAUTUSDT
 ```

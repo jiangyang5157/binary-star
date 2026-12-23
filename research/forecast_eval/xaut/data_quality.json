@@ -1,0 +1,18 @@
+{
+  "schema": "forecast_data_quality_repair/v1",
+  "symbol": "XAUTUSDT",
+  "field": "open_interest",
+  "file": "data/live_fut_15m/XAUTUSDT/history/derived/open_interest.jsonl",
+  "issue": "four hourly OI values on 2026-10-15 are zero or ~98% too low",
+  "source_url": "https://data.binance.vision/data/futures/um/daily/metrics/XAUTUSDT/XAUTUSDT-metrics-2026-10-15.zip",
+  "source_field": "sum_open_interest",
+  "source_sha256": "0b21000d22d8bd686ca5d223bd20609ab1c84c773d81ff4397408479b4038a5e",
+  "pre_repair_file_sha256": "20edeeb6108bfd31e2f9c366055c60af6653df4cd95d01572cfdeb7b8faeeb0b",
+  "changes": [
+    {"ts": 1792062000000, "utc": "2026-10-15T11:00:00Z", "before": 0.0, "after": 13810.735},
+    {"ts": 1792065600000, "utc": "2026-10-15T12:00:00Z", "before": 261.758, "after": 13743.699},
+    {"ts": 1792069200000, "utc": "2026-10-15T13:00:00Z", "before": 0.0, "after": 13693.638},
+    {"ts": 1792072800000, "utc": "2026-10-15T14:00:00Z", "before": 0.0, "after": 13709.195}
+  ],
+  "effect": "positioning inputs built per 4h origin rose from 402/659 to 659/659; all other data unchanged"
+}

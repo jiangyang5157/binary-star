@@ -1,0 +1,11 @@
+schema: 1
+id: xaut_taker_buy_share24_1h_t1024_h24_v1
+scope: [XAUTUSDT]
+grid: {interval: 1h, context_bars: 1024}
+horizon: {steps: 24}
+targets:
+  - name: xaut_taker_buy_share24
+    source: {symbol: XAUTUSDT, field: ohlc, interval: 1h}
+    transform: taker_buy_share24_v1
+past_covariates: []
+past_future_covariates: []

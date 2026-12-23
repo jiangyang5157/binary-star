@@ -1,0 +1,661 @@
+{
+  "schema": "timesfm_capability_summary/v1",
+  "generated_at_utc": "2026-12-23T14:56:49+00:00",
+  "status": "research_candidate_passed_screen_not_policy_ready",
+  "scope": {
+    "symbol": "XAUTUSDT",
+    "grid": "1h",
+    "context_bars": 1024,
+    "model_profile": "timesfm3_mlx_research",
+    "evaluation": {
+      "start": "2026-09-01",
+      "end": "2026-12-19",
+      "origin_stride_hours": 4,
+      "n_origins": 659,
+      "note": "overlapping forecast horizons; not 659 independent observations"
+    }
+  },
+  "cleared_candidates": [
+    "range_24h"
+  ],
+  "artifacts": {
+    "step2_observation": {
+      "stage": "observation",
+      "schema": "observation/v1",
+      "path_template": "<DATA_ROOT>/<SYMBOL>/observation/<ts>_<key>.json",
+      "note": "contains distilled observations and optional estimated liquidation clusters; distinct from TimesFM forecasts"
+    },
+    "forecast_input": {
+      "stage": "forecast_input",
+      "schema": "forecast_input/v1",
+      "path_template": "<DATA_ROOT>/forecast_input/<input_spec_id>/<ts>_<key>.json"
+    },
+    "forecast": {
+      "stage": "forecast",
+      "schema": "forecast/v1",
+      "path_template": "<DATA_ROOT>/forecast/<model_profile_id>/<ts>_<key>.json",
+      "contains": "quantiles only; no side, SL/TP, risk or order",
+      "quantile_levels": [
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9
+      ]
+    }
+  },
+  "targets": {
+    "range_24h": {
+      "spec_id": "xaut_log_range24_1h_t1024_h24_v1",
+      "spec_hash": "4e469e4567779579",
+      "target_transform": "ln_range24_v1",
+      "unit": "ln_realized_range_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.002541965231289689,
+          "coverage_80": 0.779969650986343,
+          "interval_width_log": 0.019986720089355488,
+          "median_abs_error": 0.006476805946742075,
+          "direction_accuracy": 0.7678300455235205
+        },
+        "baseline_persistence": {
+          "pinball": 0.003928235388947664,
+          "coverage_80": 0.7769347496206374,
+          "interval_width_log": 0.030798313348234307,
+          "median_abs_error": 0.010050538423552982,
+          "direction_accuracy": 0.47344461305007585
+        },
+        "baseline_unconditional": {
+          "pinball": 0.0033547271082026734,
+          "coverage_80": 0.7496206373292867,
+          "interval_width_log": 0.025530384152004156,
+          "median_abs_error": 0.008572566942771866,
+          "direction_accuracy": 0.6919575113808801
+        },
+        "pinball_improvement_vs_persistence_pct": -35.28989534482412,
+        "pinball_improvement_vs_unconditional_pct": -24.227361889606257
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": true
+      },
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": -17.96108675800385,
+        "metrics": {
+          "ewma_level": {
+            "pinball": 0.0033887687552085623,
+            "coverage_80": 0.7996965098634294,
+            "interval_width_log": 0.028938271123595434,
+            "median_abs_error": 0.008565305690365727,
+            "direction_accuracy": 0.6737481031866465
+          },
+          "har": {
+            "pinball": 0.003098487206664317,
+            "coverage_80": 0.7708649468892261,
+            "interval_width_log": 0.023974111856835005,
+            "median_abs_error": 0.007819388164014897,
+            "direction_accuracy": 0.7147192716236722
+          }
+        },
+        "improvement_pct": {
+          "ewma_level": -24.988530793590748,
+          "har": -17.96108675800385
+        }
+      },
+      "verdict": "strong_baseline_passed",
+      "candidate_use": [
+        "risk_regime",
+        "position_sizing",
+        "stop_width"
+      ],
+      "direction_meaning": "not_price_direction",
+      "caveat": "vs strongest baseline har: pinball -18.0% (negative=better)",
+      "evaluation_report": "research/forecast_eval/xaut/targets/xaut_log_range24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "range_72h": {
+      "spec_id": "xaut_log_range72_1h_t1024_h72_v1",
+      "spec_hash": "8d610319349840bd",
+      "target_transform": "ln_range72_v1",
+      "unit": "ln_realized_range_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.004388278252313894,
+          "coverage_80": 0.8179059180576631,
+          "interval_width_log": 0.03920461936134489,
+          "median_abs_error": 0.011122457104210002,
+          "direction_accuracy": 0.8179059180576631
+        },
+        "baseline_persistence": {
+          "pinball": 0.006736320834777251,
+          "coverage_80": 0.7389984825493171,
+          "interval_width_log": 0.05114980282258202,
+          "median_abs_error": 0.017743763913363287,
+          "direction_accuracy": 0.48406676783004554
+        },
+        "baseline_unconditional": {
+          "pinball": 0.004875932686831412,
+          "coverage_80": 0.7192716236722306,
+          "interval_width_log": 0.0340070194258904,
+          "median_abs_error": 0.012502950399608519,
+          "direction_accuracy": 0.7572078907435509
+        },
+        "pinball_improvement_vs_persistence_pct": -34.856454139494666,
+        "pinball_improvement_vs_unconditional_pct": -10.001254443781427
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": false
+      },
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": 2.2412357227009183,
+        "metrics": {
+          "ewma_level": {
+            "pinball": 0.004514467260522868,
+            "coverage_80": 0.8042488619119879,
+            "interval_width_log": 0.03602855095481971,
+            "median_abs_error": 0.01155733372939968,
+            "direction_accuracy": 0.7830045523520486
+          },
+          "har": {
+            "pinball": 0.004292082564627642,
+            "coverage_80": 0.7435508345978755,
+            "interval_width_log": 0.02981017433001726,
+            "median_abs_error": 0.010991910328270462,
+            "direction_accuracy": 0.7996965098634294
+          }
+        },
+        "improvement_pct": {
+          "ewma_level": -2.7952137190681237,
+          "har": 2.2412357227009183
+        }
+      },
+      "verdict": "rejected_by_strong_baseline",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "vs strongest baseline har: pinball +2.2% (negative=better)",
+      "evaluation_report": "research/forecast_eval/xaut/targets/xaut_log_range72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "taker_buy_share_24h": {
+      "spec_id": "xaut_taker_buy_share24_1h_t1024_h24_v1",
+      "spec_hash": "5634abb7337960e2",
+      "target_transform": "taker_buy_share24_v1",
+      "unit": "taker_buy_share_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.008715301592450517,
+          "coverage_80": 0.7860394537177542,
+          "interval_width_log": 0.06575253931452182,
+          "median_abs_error": 0.0219335842577871,
+          "direction_accuracy": 0.7025796661608498
+        },
+        "baseline_persistence": {
+          "pinball": 0.010710956749521366,
+          "coverage_80": 0.7769347496206374,
+          "interval_width_log": 0.08208146237392186,
+          "median_abs_error": 0.027097539907999887,
+          "direction_accuracy": 0.417298937784522
+        },
+        "baseline_unconditional": {
+          "pinball": 0.008620723790435375,
+          "coverage_80": 0.7298937784522003,
+          "interval_width_log": 0.06095563068322116,
+          "median_abs_error": 0.02210023820642558,
+          "direction_accuracy": 0.6995447647951442
+        },
+        "pinball_improvement_vs_persistence_pct": -18.63190379477564,
+        "pinball_improvement_vs_unconditional_pct": 1.0970981592064888
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
+      },
+      "verdict": "rejected_no_incremental_value",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "no statistical strong baseline was evaluated for this target family",
+      "evaluation_report": "research/forecast_eval/xaut/targets/xaut_taker_buy_share24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "taker_buy_share_72h": {
+      "spec_id": "xaut_taker_buy_share72_1h_t1024_h72_v1",
+      "spec_hash": "73fa9d9143481315",
+      "target_transform": "taker_buy_share72_v1",
+      "unit": "taker_buy_share_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.006220024473922653,
+          "coverage_80": 0.7192716236722306,
+          "interval_width_log": 0.04427997724962886,
+          "median_abs_error": 0.015837706450577017,
+          "direction_accuracy": 0.6904400606980273
+        },
+        "baseline_persistence": {
+          "pinball": 0.007115802298119047,
+          "coverage_80": 0.7602427921092565,
+          "interval_width_log": 0.057709221619365765,
+          "median_abs_error": 0.017946756330601846,
+          "direction_accuracy": 0.41122913505311076
+        },
+        "baseline_unconditional": {
+          "pinball": 0.005796721548977365,
+          "coverage_80": 0.6388467374810318,
+          "interval_width_log": 0.03858589944821237,
+          "median_abs_error": 0.015346143036758178,
+          "direction_accuracy": 0.701062215477997
+        },
+        "pinball_improvement_vs_persistence_pct": -12.5885709954755,
+        "pinball_improvement_vs_unconditional_pct": 7.302454005574344
+      },
+      "checks": {
+        "passes_persistence_gate": false,
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
+      },
+      "verdict": "rejected_no_incremental_value",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "80% coverage 71.9% is outside 75-85%; no statistical strong baseline was evaluated for this target family",
+      "evaluation_report": "research/forecast_eval/xaut/targets/xaut_taker_buy_share72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "trend_efficiency_24h": {
+      "spec_id": "xaut_trend_efficiency24_1h_t1024_h24_v1",
+      "spec_hash": "1e1db99c9dd40b56",
+      "target_transform": "trend_efficiency24_v1",
+      "unit": "trend_efficiency_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.04994155003091373,
+          "coverage_80": 0.8012139605462822,
+          "interval_width_log": 0.41662790769872243,
+          "median_abs_error": 0.13088933693426133,
+          "direction_accuracy": 0.7450682852807283
+        },
+        "baseline_persistence": {
+          "pinball": 0.0737727414779124,
+          "coverage_80": 0.8179059180576631,
+          "interval_width_log": 0.6385967572637574,
+          "median_abs_error": 0.18662617563909842,
+          "direction_accuracy": 0.4597875569044006
+        },
+        "baseline_unconditional": {
+          "pinball": 0.05010506133860823,
+          "coverage_80": 0.8012139605462822,
+          "interval_width_log": 0.4200362388178712,
+          "median_abs_error": 0.1311047086437961,
+          "direction_accuracy": 0.7465857359635811
+        },
+        "pinball_improvement_vs_persistence_pct": -32.303518846637616,
+        "pinball_improvement_vs_unconditional_pct": -0.3263369075421241
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
+      },
+      "verdict": "rejected_no_incremental_value",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "no statistical strong baseline was evaluated for this target family",
+      "evaluation_report": "research/forecast_eval/xaut/targets/xaut_trend_efficiency24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "trend_efficiency_72h": {
+      "spec_id": "xaut_trend_efficiency72_1h_t1024_h72_v1",
+      "spec_hash": "9be757871bb2788b",
+      "target_transform": "trend_efficiency72_v1",
+      "unit": "trend_efficiency_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.03656087167001337,
+          "coverage_80": 0.7966616084977238,
+          "interval_width_log": 0.3065147844110707,
+          "median_abs_error": 0.09384681490484738,
+          "direction_accuracy": 0.7450682852807283
+        },
+        "baseline_persistence": {
+          "pinball": 0.05078607897871114,
+          "coverage_80": 0.7981790591805766,
+          "interval_width_log": 0.41746414662523323,
+          "median_abs_error": 0.1283875978703236,
+          "direction_accuracy": 0.4279210925644917
+        },
+        "baseline_unconditional": {
+          "pinball": 0.03502901535062909,
+          "coverage_80": 0.7541729893778453,
+          "interval_width_log": 0.2797498762235587,
+          "median_abs_error": 0.08856712978525672,
+          "direction_accuracy": 0.7663125948406677
+        },
+        "pinball_improvement_vs_persistence_pct": -28.01005235048917,
+        "pinball_improvement_vs_unconditional_pct": 4.373106991592235
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
+      },
+      "verdict": "rejected_no_incremental_value",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "no statistical strong baseline was evaluated for this target family",
+      "evaluation_report": "research/forecast_eval/xaut/targets/xaut_trend_efficiency72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "volatility_24h": {
+      "spec_id": "xaut_log_rv24_1h_t1024_h24_v1",
+      "spec_hash": "743ea54e66090098",
+      "target_transform": "ln_rv24_v1",
+      "unit": "ln_realized_vol_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.1247754560062792,
+          "coverage_80": 0.7025796661608498,
+          "interval_width_log": 0.9091556321869128,
+          "median_abs_error": 0.32044721413305544,
+          "direction_accuracy": 0.7450682852807283
+        },
+        "baseline_persistence": {
+          "pinball": 0.26982636051059916,
+          "coverage_80": 0.7996965098634294,
+          "interval_width_log": 2.3090824964488132,
+          "median_abs_error": 0.6426470050254114,
+          "direction_accuracy": 0.5356600910470409
+        },
+        "baseline_unconditional": {
+          "pinball": 0.21819641759234656,
+          "coverage_80": 0.7223065250379362,
+          "interval_width_log": 1.944879317883039,
+          "median_abs_error": 0.5303957489645019,
+          "direction_accuracy": 0.661608497723824
+        },
+        "pinball_improvement_vs_persistence_pct": -53.75712892907739,
+        "pinball_improvement_vs_unconditional_pct": -42.815075800467305
+      },
+      "checks": {
+        "passes_persistence_gate": false,
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": true
+      },
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": -37.70312628541146,
+        "metrics": {
+          "ewma": {
+            "pinball": 0.22901152761201138,
+            "coverage_80": 0.8163884673748103,
+            "interval_width_log": 2.0252322461843306,
+            "median_abs_error": 0.5635225511757722,
+            "direction_accuracy": 0.5993930197268589
+          },
+          "garch11": {
+            "pinball": 0.20285318037579225,
+            "coverage_80": 0.7647951441578149,
+            "interval_width_log": 1.6573750907452869,
+            "median_abs_error": 0.505878664759931,
+            "direction_accuracy": 0.6509863429438544
+          },
+          "har": {
+            "pinball": 0.20029168169487063,
+            "coverage_80": 0.7344461305007587,
+            "interval_width_log": 1.5604301067389572,
+            "median_abs_error": 0.5000023063865974,
+            "direction_accuracy": 0.6783004552352049
+          }
+        },
+        "improvement_pct": {
+          "ewma": -45.51564399078097,
+          "garch11": -38.48977088989754,
+          "har": -37.70312628541146
+        }
+      },
+      "verdict": "strong_signal_coverage_fail",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "80% coverage 70.3% is outside 75-85%; vs strongest baseline har: pinball -37.7% (negative=better)",
+      "evaluation_report": "research/forecast_eval/xaut/targets/xaut_log_rv24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "volatility_72h": {
+      "spec_id": "xaut_log_rv72_1h_t1024_h72_v1",
+      "spec_hash": "9356298fb932ef51",
+      "target_transform": "ln_rv72_v1",
+      "unit": "ln_realized_vol_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.0864747936864684,
+          "coverage_80": 0.7025796661608498,
+          "interval_width_log": 0.628836228742585,
+          "median_abs_error": 0.22011878422453474,
+          "direction_accuracy": 0.849772382397572
+        },
+        "baseline_persistence": {
+          "pinball": 0.14444683747886006,
+          "coverage_80": 0.8254931714719271,
+          "interval_width_log": 1.2565914369045708,
+          "median_abs_error": 0.38137880603896457,
+          "direction_accuracy": 0.45220030349013657
+        },
+        "baseline_unconditional": {
+          "pinball": 0.11292723976017181,
+          "coverage_80": 0.6737481031866465,
+          "interval_width_log": 0.7758802806935491,
+          "median_abs_error": 0.2817905160630208,
+          "direction_accuracy": 0.6919575113808801
+        },
+        "pinball_improvement_vs_persistence_pct": -40.13382695268487,
+        "pinball_improvement_vs_unconditional_pct": -23.42432714186723
+      },
+      "checks": {
+        "passes_persistence_gate": false,
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": true
+      },
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": -9.96206244979918,
+        "metrics": {
+          "ewma": {
+            "pinball": 0.10560058057522939,
+            "coverage_80": 0.8315629742033384,
+            "interval_width_log": 0.9724809314667925,
+            "median_abs_error": 0.27280471277779816,
+            "direction_accuracy": 0.7830045523520486
+          },
+          "garch11": {
+            "pinball": 0.13652171204607766,
+            "coverage_80": 0.8239757207890743,
+            "interval_width_log": 1.227107715646565,
+            "median_abs_error": 0.3524961156961573,
+            "direction_accuracy": 0.669195751138088
+          },
+          "har": {
+            "pinball": 0.0960426194105726,
+            "coverage_80": 0.5933232169954477,
+            "interval_width_log": 0.5468769280696986,
+            "median_abs_error": 0.24663061870240802,
+            "direction_accuracy": 0.7723823975720789
+          }
+        },
+        "improvement_pct": {
+          "ewma": -18.111441039981646,
+          "garch11": -36.65857804560628,
+          "har": -9.96206244979918
+        }
+      },
+      "verdict": "strong_signal_coverage_fail",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "80% coverage 70.3% is outside 75-85%; vs strongest baseline har: pinball -10.0% (negative=better)",
+      "evaluation_report": "research/forecast_eval/xaut/targets/xaut_log_rv72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "volume_24h": {
+      "spec_id": "xaut_log_volume24_1h_t1024_h24_v1",
+      "spec_hash": "a3785b048d0831dc",
+      "target_transform": "ln_volume24_v1",
+      "unit": "ln_volume_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.12784331619299447,
+          "coverage_80": 0.7556904400606981,
+          "interval_width_log": 0.9308892041670896,
+          "median_abs_error": 0.32959435380971003,
+          "direction_accuracy": 0.7784522003034902
+        },
+        "baseline_persistence": {
+          "pinball": 0.24926809519678023,
+          "coverage_80": 0.8057663125948407,
+          "interval_width_log": 2.263431664350198,
+          "median_abs_error": 0.6187852785190519,
+          "direction_accuracy": 0.4946889226100152
+        },
+        "baseline_unconditional": {
+          "pinball": 0.20902166303772243,
+          "coverage_80": 0.7678300455235205,
+          "interval_width_log": 1.7799177324895823,
+          "median_abs_error": 0.517855862082635,
+          "direction_accuracy": 0.6995447647951442
+        },
+        "pinball_improvement_vs_persistence_pct": -48.71252332069579,
+        "pinball_improvement_vs_unconditional_pct": -38.837288759910784
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
+      },
+      "verdict": "activity_candidate",
+      "candidate_use": [
+        "liquidity_activity",
+        "execution_estimate"
+      ],
+      "direction_meaning": "not_price_direction",
+      "caveat": "no statistical strong baseline was evaluated for this target family",
+      "evaluation_report": "research/forecast_eval/xaut/targets/xaut_log_volume24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "volume_72h": {
+      "spec_id": "xaut_log_volume72_1h_t1024_h72_v1",
+      "spec_hash": "4e8ad4944e442fff",
+      "target_transform": "ln_volume72_v1",
+      "unit": "ln_volume_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.09097801790743205,
+          "coverage_80": 0.7192716236722306,
+          "interval_width_log": 0.6205342904931678,
+          "median_abs_error": 0.2303726033375445,
+          "direction_accuracy": 0.8846737481031867
+        },
+        "baseline_persistence": {
+          "pinball": 0.2036157165539367,
+          "coverage_80": 0.7617602427921093,
+          "interval_width_log": 1.615608680578611,
+          "median_abs_error": 0.5449297130681803,
+          "direction_accuracy": 0.5128983308042488
+        },
+        "baseline_unconditional": {
+          "pinball": 0.1279403193980773,
+          "coverage_80": 0.7147192716236722,
+          "interval_width_log": 0.9156090473517019,
+          "median_abs_error": 0.3293780958663499,
+          "direction_accuracy": 0.8406676783004552
+        },
+        "pinball_improvement_vs_persistence_pct": -55.318764461223466,
+        "pinball_improvement_vs_unconditional_pct": -28.890268263001317
+      },
+      "checks": {
+        "passes_persistence_gate": false,
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
+      },
+      "verdict": "activity_candidate",
+      "candidate_use": [
+        "liquidity_activity",
+        "execution_estimate"
+      ],
+      "direction_meaning": "not_price_direction",
+      "caveat": "80% coverage 71.9% is outside 75-85%; no statistical strong baseline was evaluated for this target family",
+      "evaluation_report": "research/forecast_eval/xaut/targets/xaut_log_volume72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    }
+  },
+  "recommended_next_research": [
+    "range_24h cleared the current screen; validate on an independent period/symbol",
+    "do not treat volatility or range as price direction",
+    "do not enter Policy or live from this summary"
+  ],
+  "other_findings": {
+    "price_direction": "no reliable direction edge; covariates improve long-horizon pinball slightly, not direction accuracy",
+    "covariates": "unlike BTC, most covariate groups improve long-horizon pinball vs no-cov; requires stronger price baselines",
+    "volume": "strong magnitude forecast but likely activity/liquidity information, not alpha direction"
+  }
+}

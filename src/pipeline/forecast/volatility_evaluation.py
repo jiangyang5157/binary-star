@@ -22,12 +22,6 @@ from .contract import (
 from .evaluation import _load_forecasts, _metrics, _forecast_ts
 from .storage import forecast_input_path
 from .targets import target_series
-from .volatility_baselines import (
-    ewma_baseline,
-    ewma_level_baseline,
-    garch11_baseline,
-    har_baseline,
-)
 
 VOLATILITY_EVALUATION_SCHEMA = "forecast_volatility_evaluation/v1"
 
@@ -132,6 +126,8 @@ def evaluate_volatility_forecasts(
             "n_forecasts": len(selected),
         }
         if closes is not None:
+            from .volatility_baselines import ewma_baseline, garch11_baseline, har_baseline
+
             idx = np.asarray([r[6] for r in selected], dtype=int)
             anchors = np.asarray([target[i] for i in idx], dtype=float)
             for name, fn in (
@@ -148,6 +144,8 @@ def evaluate_volatility_forecasts(
                 )
                 entry[f"metadata_{name}"] = baseline.metadata
         elif spec.transform.startswith("ln_range"):
+            from .volatility_baselines import ewma_level_baseline, har_baseline
+
             idx = np.asarray([r[6] for r in selected], dtype=int)
             anchors = np.asarray([target[i] for i in idx], dtype=float)
             for name, baseline in (

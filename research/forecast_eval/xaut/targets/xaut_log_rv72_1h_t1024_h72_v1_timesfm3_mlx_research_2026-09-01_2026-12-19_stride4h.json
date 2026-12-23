@@ -1,0 +1,105 @@
+{
+  "schema": "forecast_volatility_evaluation/v1",
+  "input_spec": {
+    "id": "xaut_log_rv72_1h_t1024_h72_v1",
+    "hash": "9356298fb932ef51"
+  },
+  "model_profile": {
+    "id": "timesfm3_mlx_research",
+    "hash": "a8904249def09ec5"
+  },
+  "target": {
+    "transform": "ln_rv72_v1",
+    "unit": "ln_realized_vol_72h"
+  },
+  "range": {
+    "first_ts_ms": 1788220800000,
+    "last_ts_ms": 1797696000000
+  },
+  "sampling": {
+    "stride_hours": 4.0,
+    "start_ms": 1788220800000,
+    "end_ms": 1797706800000
+  },
+  "baseline_description": "persistence log-level + rolling empirical h-step changes (1024)",
+  "unconditional_baseline_description": "empirical distribution of the previous 1024 target values",
+  "lookback": 1024,
+  "results": {
+    "72": {
+      "forecast": {
+        "pinball": 0.0864747936864684,
+        "coverage_80": 0.7025796661608498,
+        "interval_width_log": 0.628836228742585,
+        "median_abs_error": 0.22011878422453474,
+        "direction_accuracy": 0.849772382397572
+      },
+      "baseline_persistence": {
+        "pinball": 0.14444683747886006,
+        "coverage_80": 0.8254931714719271,
+        "interval_width_log": 1.2565914369045708,
+        "median_abs_error": 0.38137880603896457,
+        "direction_accuracy": 0.45220030349013657
+      },
+      "baseline_unconditional": {
+        "pinball": 0.11292723976017181,
+        "coverage_80": 0.6737481031866465,
+        "interval_width_log": 0.7758802806935491,
+        "median_abs_error": 0.2817905160630208,
+        "direction_accuracy": 0.6919575113808801
+      },
+      "pinball_improvement_pct": -40.13382695268487,
+      "pinball_improvement_vs_unconditional_pct": -23.42432714186723,
+      "n_forecasts": 659,
+      "baseline_ewma": {
+        "pinball": 0.10560058057522939,
+        "coverage_80": 0.8315629742033384,
+        "interval_width_log": 0.9724809314667925,
+        "median_abs_error": 0.27280471277779816,
+        "direction_accuracy": 0.7830045523520486
+      },
+      "pinball_improvement_vs_ewma_pct": -18.111441039981646,
+      "metadata_ewma": {
+        "lambda": 0.99,
+        "family": "RiskMetrics EWMA variance"
+      },
+      "baseline_garch11": {
+        "pinball": 0.13652171204607766,
+        "coverage_80": 0.8239757207890743,
+        "interval_width_log": 1.227107715646565,
+        "median_abs_error": 0.3524961156961573,
+        "direction_accuracy": 0.669195751138088
+      },
+      "pinball_improvement_vs_garch11_pct": -36.65857804560628,
+      "metadata_garch11": {
+        "omega": 2.188816410044989e-07,
+        "alpha": 0.15268291337422818,
+        "beta": 0.8111220999951375,
+        "family": "zero-mean GARCH(1,1), variance targeting, QMLE"
+      },
+      "baseline_har": {
+        "pinball": 0.0960426194105726,
+        "coverage_80": 0.5933232169954477,
+        "interval_width_log": 0.5468769280696986,
+        "median_abs_error": 0.24663061870240802,
+        "direction_accuracy": 0.7723823975720789
+      },
+      "pinball_improvement_vs_har_pct": -9.96206244979918,
+      "metadata_har": {
+        "coefficients": [
+          -4.073695862344809,
+          -0.05399594436151672,
+          -0.7066429816334812,
+          1.1003252290229966
+        ],
+        "features": [
+          "intercept",
+          "x_t",
+          "mean_x24",
+          "mean_x168"
+        ],
+        "family": "HAR-style OLS (pre-evaluation fit)"
+      }
+    }
+  },
+  "interpretation": "Marginal volatility-target quality only; not trading PnL or execution evidence."
+}

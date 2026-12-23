@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Build the machine-readable TimesFM capability summary from evaluation reports."""
+"""Build the machine-readable TimesFM capability summary for one symbol."""
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from datetime import datetime, timezone
@@ -12,82 +13,55 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.pipeline.forecast import load_forecast_input_spec  # noqa: E402
 from src.store.io import write_json  # noqa: E402
 
 EVAL_ROOT = ROOT / "research" / "forecast_eval"
-OUTPUT = EVAL_ROOT / "timesfm_capability_summary.json"
+OUTPUTS = {
+    "BTCUSDT": EVAL_ROOT / "timesfm_capability_summary.json",
+    "XAUTUSDT": EVAL_ROOT / "xaut" / "timesfm_capability_summary.json",
+}
 
-TARGETS = {
-    "ln_rv24_v1": {
-        "id": "volatility_24h",
-        "verdict": "strong_baseline_not_cleared",
-        "use": [],
-        "limit": "比 EWMA/GARCH 好，但只比最强 HAR 好 4.2%，未达 5% 门槛",
+TARGET_IDS = {
+    "ln_rv24_v1": "volatility_24h",
+    "ln_rv72_v1": "volatility_72h",
+    "ln_range24_v1": "range_24h",
+    "ln_range72_v1": "range_72h",
+    "ln_volume24_v1": "volume_24h",
+    "ln_volume72_v1": "volume_72h",
+    "taker_buy_share24_v1": "taker_buy_share_24h",
+    "taker_buy_share72_v1": "taker_buy_share_72h",
+    "trend_efficiency24_v1": "trend_efficiency_24h",
+    "trend_efficiency72_v1": "trend_efficiency_72h",
+}
+RISK_TRANSFORMS = {"ln_rv24_v1", "ln_rv72_v1", "ln_range24_v1", "ln_range72_v1"}
+ACTIVITY_TRANSFORMS = {"ln_volume24_v1", "ln_volume72_v1"}
+
+OTHER_FINDINGS = {
+    "BTCUSDT": {
+        "price_direction": "not supported as a stable edge in 15m/1h tests",
+        "covariates": "calendar-only showed only small 15m improvement; not promoted",
+        "volume": "strong magnitude forecast but likely activity/liquidity information, not alpha direction",
     },
-    "ln_rv72_v1": {
-        "id": "volatility_72h",
-        "verdict": "rejected_by_strong_baseline",
-        "use": [],
-        "limit": "覆盖率 71.6% 不足，且输给 HAR 基线约 2.7%",
-    },
-    "ln_range24_v1": {
-        "id": "range_24h",
-        "verdict": "strong_baseline_not_cleared",
-        "use": [],
-        "limit": "只比最强 HAR 好约 2.5%，未达 5% 门槛",
-    },
-    "ln_range72_v1": {
-        "id": "range_72h",
-        "verdict": "rejected_by_strong_baseline",
-        "use": [],
-        "limit": "相对无条件仅 -0.3%，且输给 HAR 约 10.8%",
-    },
-    "ln_volume24_v1": {
-        "id": "volume_24h",
-        "verdict": "activity_candidate",
-        "use": ["liquidity_activity", "execution_estimate"],
-        "limit": "不是方向信号；覆盖率略低于门槛",
-    },
-    "ln_volume72_v1": {
-        "id": "volume_72h",
-        "verdict": "activity_candidate",
-        "use": ["liquidity_activity", "execution_estimate"],
-        "limit": "不是方向信号；覆盖率略低于门槛",
-    },
-    "taker_buy_share24_v1": {
-        "id": "taker_buy_share_24h",
-        "verdict": "rejected_no_incremental_value",
-        "use": [],
-        "limit": "相对无条件分布基线更差（+1.8%）",
-    },
-    "taker_buy_share72_v1": {
-        "id": "taker_buy_share_72h",
-        "verdict": "rejected_no_incremental_value",
-        "use": [],
-        "limit": "相对无条件分布基线更差（+13.8%）",
-    },
-    "trend_efficiency24_v1": {
-        "id": "trend_efficiency_24h",
-        "verdict": "rejected_no_incremental_value",
-        "use": [],
-        "limit": "相对无条件分布基线更差（+1.5%）",
-    },
-    "trend_efficiency72_v1": {
-        "id": "trend_efficiency_72h",
-        "verdict": "rejected_no_incremental_value",
-        "use": [],
-        "limit": "相对无条件分布基线更差（+2.3%）",
+    "XAUTUSDT": {
+        "price_direction": "no reliable direction edge; covariates improve long-horizon pinball slightly, not direction accuracy",
+        "covariates": "unlike BTC, most covariate groups improve long-horizon pinball vs no-cov; requires stronger price baselines",
+        "volume": "strong magnitude forecast but likely activity/liquidity information, not alpha direction",
     },
 }
 
 
-def _load_reports() -> list[dict[str, Any]]:
+def _load_reports(symbol: str) -> list[dict[str, Any]]:
     reports = []
     for p in sorted(EVAL_ROOT.glob("**/*stride4h.json")):
         rec = json.loads(p.read_text(encoding="utf-8"))
-        if rec.get("schema") == "forecast_volatility_evaluation/v1":
-            rec["_path"] = str(p.relative_to(ROOT))
-            reports.append(rec)
+        if rec.get("schema") != "forecast_volatility_evaluation/v1":
+            continue
+        spec = load_forecast_input_spec(rec["input_spec"]["id"])
+        if spec.target_symbol != symbol:
+            continue
+        rec["_path"] = str(p.relative_to(ROOT))
+        reports.append(rec)
     return reports
 
 
@@ -101,24 +75,46 @@ def _compact_metrics(section: dict) -> dict:
     }
 
 
-def build() -> dict:
-    reports = _load_reports()
+def _classify(transform: str, passes_persistence: bool, coverage_ok: bool,
+              beats_unconditional: bool, strong_gate: bool | None,
+              better_than_strong: bool = False) -> tuple[str, list[str]]:
+    if strong_gate is not None:
+        if passes_persistence and strong_gate:
+            return "strong_baseline_passed", (
+                ["risk_regime", "position_sizing", "stop_width"]
+                if transform in RISK_TRANSFORMS else []
+            )
+        if strong_gate and not coverage_ok:
+            return "strong_signal_coverage_fail", []
+        if better_than_strong:
+            return "strong_baseline_not_cleared", []
+        return "rejected_by_strong_baseline", []
+    if transform in ACTIVITY_TRANSFORMS and beats_unconditional:
+        return "activity_candidate", ["liquidity_activity", "execution_estimate"]
+    if passes_persistence and beats_unconditional:
+        return "first_screen_candidate_no_strong_baseline", []
+    return "rejected_no_incremental_value", []
+
+
+def build(symbol: str) -> dict:
+    reports = _load_reports(symbol)
     targets = {}
     for rec in reports:
         transform = rec["target"]["transform"]
-        meta = TARGETS.get(transform)
-        if meta is None:
+        if transform not in TARGET_IDS:
             continue
         h = str(next(iter(rec["results"])))
         result = rec["results"][h]
         f = result["forecast"]
         bp = result["baseline_persistence"]
         bu = result["baseline_unconditional"]
-        pass_persistence = (
+        coverage_ok = 0.75 <= f["coverage_80"] <= 0.85
+        passes_persistence = (
             result["pinball_improvement_pct"] <= -5.0
-            and 0.75 <= f["coverage_80"] <= 0.85
+            and coverage_ok
             and f["median_abs_error"] <= bp["median_abs_error"]
         )
+        beats_unconditional = result["pinball_improvement_vs_unconditional_pct"] <= -5.0
         strong_names = [
             k[len("baseline_"):] for k in result
             if k.startswith("baseline_") and k not in ("baseline_persistence", "baseline_unconditional")
@@ -131,10 +127,22 @@ def build() -> dict:
         }
         best_strong = min(strong_names, key=lambda x: strong_metrics[x]["pinball"]) if strong_names else None
         strong_gate = (
-            strong_improvement[best_strong] <= -5.0
-            if best_strong is not None else None
+            strong_improvement[best_strong] <= -5.0 if best_strong is not None else None
         )
-        targets[meta["id"]] = {
+        verdict, candidate_use = _classify(
+            transform, passes_persistence, coverage_ok, beats_unconditional, strong_gate,
+            bool(strong_improvement.get(best_strong, 0) < 0),
+        )
+        caveats = []
+        if not coverage_ok:
+            caveats.append(f"80% coverage {f['coverage_80']:.1%} is outside 75-85%")
+        if best_strong is not None:
+            caveats.append(
+                f"vs strongest baseline {best_strong}: pinball {strong_improvement[best_strong]:+.1f}% (negative=better)"
+            )
+        else:
+            caveats.append("no statistical strong baseline was evaluated for this target family")
+        targets[TARGET_IDS[transform]] = {
             "spec_id": rec["input_spec"]["id"],
             "spec_hash": rec["input_spec"]["hash"],
             "target_transform": transform,
@@ -150,8 +158,8 @@ def build() -> dict:
                 "pinball_improvement_vs_unconditional_pct": result["pinball_improvement_vs_unconditional_pct"],
             },
             "checks": {
-                "passes_persistence_gate": pass_persistence,
-                "beats_unconditional_by_5pct": result["pinball_improvement_vs_unconditional_pct"] <= -5.0,
+                "passes_persistence_gate": passes_persistence,
+                "beats_unconditional_by_5pct": beats_unconditional,
                 "beats_best_strong_baseline_by_5pct": strong_gate,
             },
             "strong_baseline": {
@@ -162,19 +170,32 @@ def build() -> dict:
                 "metrics": strong_metrics,
                 "improvement_pct": strong_improvement,
             },
-            "verdict": meta["verdict"],
-            "candidate_use": meta["use"],
+            "verdict": verdict,
+            "candidate_use": candidate_use,
             "direction_meaning": "not_price_direction",
-            "caveat": meta["limit"],
+            "caveat": "; ".join(caveats),
             "evaluation_report": rec["_path"],
         }
     targets = dict(sorted(targets.items()))
+    cleared = sorted(k for k, v in targets.items() if v["verdict"] == "strong_baseline_passed")
+    if cleared:
+        next_research = [
+            f"{cleared[0]} cleared the current screen; validate on an independent period/symbol",
+            "do not treat volatility or range as price direction",
+            "do not enter Policy or live from this summary",
+        ]
+    else:
+        next_research = [
+            "no candidate cleared the strong-baseline gate",
+            "do not enter Policy or live from the current summary",
+            "if revisiting, use a new independent period/symbol or genuinely new data; do not retune on this sample",
+        ]
     return {
         "schema": "timesfm_capability_summary/v1",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "status": "research_only_not_policy_ready",
+        "status": "research_candidate_passed_screen_not_policy_ready" if cleared else "research_only_not_policy_ready",
         "scope": {
-            "symbol": "BTCUSDT",
+            "symbol": symbol,
             "grid": "1h",
             "context_bars": 1024,
             "model_profile": "timesfm3_mlx_research",
@@ -186,7 +207,7 @@ def build() -> dict:
                 "note": "overlapping forecast horizons; not 659 independent observations",
             },
         },
-        "status_note": "EWMA/GARCH/HAR strong-baseline check did not clear any volatility/range candidate",
+        "cleared_candidates": cleared,
         "artifacts": {
             "step2_observation": {
                 "stage": "observation",
@@ -208,23 +229,22 @@ def build() -> dict:
             },
         },
         "targets": targets,
-        "recommended_next_research": [
-            "no candidate cleared the strong-baseline gate",
-            "do not enter Policy or live from the current summary",
-            "if revisiting, use a new independent period/symbol or genuinely new data; do not retune on this sample",
-        ],
-        "other_findings": {
-            "price_direction": "not supported as a stable edge in 15m/1h tests",
-            "covariates": "calendar-only showed only small 15m improvement; not promoted",
-            "volume": "strong magnitude forecast but likely activity/liquidity information, not alpha direction",
-        },
+        "recommended_next_research": next_research,
+        "other_findings": OTHER_FINDINGS.get(symbol, {}),
     }
 
 
 def main() -> int:
-    summary = build()
-    write_json(OUTPUT, summary)
-    print(f"wrote {OUTPUT} ({len(summary['targets'])} targets)")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--symbol", default="BTCUSDT")
+    ap.add_argument("--output", type=Path)
+    args = ap.parse_args()
+    summary = build(args.symbol)
+    output = args.output or OUTPUTS.get(args.symbol)
+    if output is None:
+        raise SystemExit(f"no default output for {args.symbol}; pass --output")
+    write_json(output, summary)
+    print(f"wrote {output} ({len(summary['targets'])} targets, cleared={summary['cleared_candidates']})")
     return 0
 
 
