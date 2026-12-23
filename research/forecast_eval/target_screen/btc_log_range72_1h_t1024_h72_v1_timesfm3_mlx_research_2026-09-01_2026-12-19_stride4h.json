@@ -49,7 +49,42 @@
       },
       "pinball_improvement_pct": -21.358932959228618,
       "pinball_improvement_vs_unconditional_pct": -0.33918318025186744,
-      "n_forecasts": 659
+      "n_forecasts": 659,
+      "baseline_ewma_level": {
+        "pinball": 0.014224302876831645,
+        "coverage_80": 0.7116843702579666,
+        "interval_width_log": 0.07002030603247511,
+        "median_abs_error": 0.033930423796155885,
+        "direction_accuracy": 0.6707132018209409
+      },
+      "pinball_improvement_vs_ewma_level_pct": -8.5956037745323,
+      "metadata_ewma_level": {
+        "lambda": 0.99,
+        "family": "exponentially weighted target level"
+      },
+      "baseline_har": {
+        "pinball": 0.011738502784705859,
+        "coverage_80": 0.7526555386949925,
+        "interval_width_log": 0.06166219558765516,
+        "median_abs_error": 0.028242148100425243,
+        "direction_accuracy": 0.7678300455235205
+      },
+      "pinball_improvement_vs_har_pct": 10.760617434019615,
+      "metadata_har": {
+        "coefficients": [
+          0.03237467523589243,
+          0.3513927357624064,
+          -0.19439324265255248,
+          0.3075318253709423
+        ],
+        "features": [
+          "intercept",
+          "x_t",
+          "mean_x24",
+          "mean_x168"
+        ],
+        "family": "HAR-style OLS (pre-evaluation fit)"
+      }
     }
   },
   "interpretation": "Marginal volatility-target quality only; not trading PnL or execution evidence."

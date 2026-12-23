@@ -24,7 +24,7 @@ def test_capability_summary_is_self_consistent_and_not_policy_ready():
         assert target["checks"]["passes_persistence_gate"] in (True, False)
 
 
-def test_capability_summary_top_targets_are_volatility_and_range():
+def test_capability_summary_first_screen_and_strong_baseline_status():
     s = json.loads(SUMMARY.read_text(encoding="utf-8"))
     candidates = {
         k for k, v in s["targets"].items()
@@ -32,5 +32,7 @@ def test_capability_summary_top_targets_are_volatility_and_range():
         and v["checks"]["beats_unconditional_by_5pct"]
     }
     assert candidates == {"volatility_24h", "range_24h"}
-    assert s["targets"]["volatility_24h"]["verdict"] == "risk_candidate"
-    assert s["targets"]["range_24h"]["verdict"] == "risk_candidate"
+    for key in candidates:
+        assert s["targets"][key]["verdict"] == "strong_baseline_not_cleared"
+        assert s["targets"][key]["checks"]["beats_best_strong_baseline_by_5pct"] is False
+    assert s["targets"]["volatility_72h"]["verdict"] == "rejected_by_strong_baseline"

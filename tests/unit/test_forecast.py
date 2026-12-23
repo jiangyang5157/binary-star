@@ -266,3 +266,6 @@ def test_volatility_snapshot_and_distribution_evaluator(tmp_path):
     assert report["target"]["transform"] == "ln_rv24_v1"
     assert report["results"]["24"]["n_forecasts"] == 1
     assert "pinball_improvement_pct" in report["results"]["24"]
+    assert "baseline_har" in report["results"]["24"]
+    assert "baseline_garch11" in report["results"]["24"]
+    assert "baseline_ewma" in report["results"]["24"]

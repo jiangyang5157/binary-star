@@ -3,6 +3,7 @@
 > 探索性首轮，2026-12-24。未接 Policy / OrderIntent / 执行。
 
 > 波动率目标的首轮研究与结果：[volatility/README.md](volatility/README.md)。
+> 强基线（EWMA / GARCH / HAR）对照：[volatility/strong_baselines.md](volatility/strong_baselines.md)。
 > 其他目标的探索性筛选：[target_screen/README.md](target_screen/README.md)。
 > 机器可读的能力汇总：[timesfm_capability_summary.json](timesfm_capability_summary.json)；
 > 产物边界与消费方式见 [`docs/notes/design-timesfm-result-summary.md`](../../docs/notes/design-timesfm-result-summary.md)。

@@ -78,3 +78,10 @@ trend:   abs(close_t - close_{t-W}) / sum(abs(close_i-close_{i-1})) over W hours
   能否实际用于执行/风控还需单独研究。
 - 接下来不要先加新数据。应给波动率/区间补上 EWMA/HAR/GARCH 等强基线、
   检查跨时段稳定性，再决定是否进入 Policy。目前仍未接 Policy 或交易。
+
+## 后续强基线验证
+
+已在 24h/72h 的波动率与区间候选上补入 EWMA、GARCH(1,1)、HAR 风格回归：
+TimesFM 在 24h 波动率上只比最强 HAR 好 4.2%，24h 区间只比 HAR 好 2.5%；
+72h 波动率和区间比 HAR 更差。按 5% 门槛，四个候选均未通过。
+详见 [波动率强基线验证](../volatility/strong_baselines.md)。

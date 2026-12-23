@@ -20,27 +20,27 @@ OUTPUT = EVAL_ROOT / "timesfm_capability_summary.json"
 TARGETS = {
     "ln_rv24_v1": {
         "id": "volatility_24h",
-        "verdict": "risk_candidate",
-        "use": ["risk_regime", "position_sizing", "stop_width"],
-        "limit": "价格方向无关；覆盖率刚过门槛，仍需强基线验证",
+        "verdict": "strong_baseline_not_cleared",
+        "use": [],
+        "limit": "比 EWMA/GARCH 好，但只比最强 HAR 好 4.2%，未达 5% 门槛",
     },
     "ln_rv72_v1": {
         "id": "volatility_72h",
-        "verdict": "promising_calibration_weak",
-        "use": ["risk_regime", "position_sizing", "stop_width"],
-        "limit": "分布评分好，但覆盖率 71.6% 低于门槛",
+        "verdict": "rejected_by_strong_baseline",
+        "use": [],
+        "limit": "覆盖率 71.6% 不足，且输给 HAR 基线约 2.7%",
     },
     "ln_range24_v1": {
         "id": "range_24h",
-        "verdict": "risk_candidate",
-        "use": ["risk_regime", "stop_width", "target_width"],
-        "limit": "价格方向无关；仍需强基线验证",
+        "verdict": "strong_baseline_not_cleared",
+        "use": [],
+        "limit": "只比最强 HAR 好约 2.5%，未达 5% 门槛",
     },
     "ln_range72_v1": {
         "id": "range_72h",
-        "verdict": "research_only_no_incremental_over_unconditional",
+        "verdict": "rejected_by_strong_baseline",
         "use": [],
-        "limit": "相对无条件分布基线仅 -0.3%，没有额外价值",
+        "limit": "相对无条件仅 -0.3%，且输给 HAR 约 10.8%",
     },
     "ln_volume24_v1": {
         "id": "volume_24h",
@@ -119,6 +119,21 @@ def build() -> dict:
             and 0.75 <= f["coverage_80"] <= 0.85
             and f["median_abs_error"] <= bp["median_abs_error"]
         )
+        strong_names = [
+            k[len("baseline_"):] for k in result
+            if k.startswith("baseline_") and k not in ("baseline_persistence", "baseline_unconditional")
+        ]
+        strong_metrics = {
+            name: _compact_metrics(result[f"baseline_{name}"]) for name in strong_names
+        }
+        strong_improvement = {
+            name: result[f"pinball_improvement_vs_{name}_pct"] for name in strong_names
+        }
+        best_strong = min(strong_names, key=lambda x: strong_metrics[x]["pinball"]) if strong_names else None
+        strong_gate = (
+            strong_improvement[best_strong] <= -5.0
+            if best_strong is not None else None
+        )
         targets[meta["id"]] = {
             "spec_id": rec["input_spec"]["id"],
             "spec_hash": rec["input_spec"]["hash"],
@@ -137,6 +152,15 @@ def build() -> dict:
             "checks": {
                 "passes_persistence_gate": pass_persistence,
                 "beats_unconditional_by_5pct": result["pinball_improvement_vs_unconditional_pct"] <= -5.0,
+                "beats_best_strong_baseline_by_5pct": strong_gate,
+            },
+            "strong_baseline": {
+                "best": best_strong,
+                "best_pinball_improvement_pct": (
+                    strong_improvement[best_strong] if best_strong is not None else None
+                ),
+                "metrics": strong_metrics,
+                "improvement_pct": strong_improvement,
             },
             "verdict": meta["verdict"],
             "candidate_use": meta["use"],
@@ -162,6 +186,7 @@ def build() -> dict:
                 "note": "overlapping forecast horizons; not 659 independent observations",
             },
         },
+        "status_note": "EWMA/GARCH/HAR strong-baseline check did not clear any volatility/range candidate",
         "artifacts": {
             "step2_observation": {
                 "stage": "observation",
@@ -184,10 +209,9 @@ def build() -> dict:
         },
         "targets": targets,
         "recommended_next_research": [
-            "compare volatility/range candidates with EWMA, HAR and GARCH baselines",
-            "check calibration/stability on new periods and symbols before any risk use",
-            "do not treat volatility or range forecasts as price direction",
+            "no candidate cleared the strong-baseline gate",
             "do not enter Policy or live from the current summary",
+            "if revisiting, use a new independent period/symbol or genuinely new data; do not retune on this sample",
         ],
         "other_findings": {
             "price_direction": "not supported as a stable edge in 15m/1h tests",

@@ -1,6 +1,7 @@
 """Evaluate forecast distributions of future realized volatility / range."""
 from __future__ import annotations
 
+from bisect import bisect_left
 from typing import Optional
 
 import numpy as np
@@ -21,6 +22,12 @@ from .contract import (
 from .evaluation import _load_forecasts, _metrics, _forecast_ts
 from .storage import forecast_input_path
 from .targets import target_series
+from .volatility_baselines import (
+    ewma_baseline,
+    ewma_level_baseline,
+    garch11_baseline,
+    har_baseline,
+)
 
 VOLATILITY_EVALUATION_SCHEMA = "forecast_volatility_evaluation/v1"
 
@@ -92,11 +99,18 @@ def evaluate_volatility_forecasts(
             # pinball/coverage, and keeps direction_accuracy meaningful for ln(RV)).
             anchor = float(target[i])
             rows.append((ts, h, float(target[i + h]) - anchor,
-                         q[0, h - 1] - anchor, base_change, unconditional - anchor))
+                         q[0, h - 1] - anchor, base_change, unconditional - anchor, i))
     if not rows:
         raise ValueError(f"no evaluable volatility forecasts for {spec.id} / {profile_id}")
 
     levels = np.asarray(QUANTILE_LEVELS)
+    opens = [int(b["open_time"]) for b in bars]
+    starts = [r[6] for r in rows]
+    train_end_idx = (
+        bisect_left(opens, int(start_ms)) if start_ms is not None else min(starts)
+    )
+    closes = np.asarray([float(b["close"]) for b in bars], dtype=float) \
+        if spec.transform in ("ln_rv24_v1", "ln_rv72_v1") else None
     results = {}
     for h in sorted(set(r[1] for r in rows)):
         selected = [r for r in rows if r[1] == h]
@@ -107,7 +121,7 @@ def evaluate_volatility_forecasts(
         f_metrics = _metrics(y, pred, levels)
         b_metrics = _metrics(y, base, levels)
         u_metrics = _metrics(y, uncond, levels)
-        results[str(h)] = {
+        entry = {
             "forecast": f_metrics,
             "baseline_persistence": b_metrics,
             "baseline_unconditional": u_metrics,
@@ -117,6 +131,37 @@ def evaluate_volatility_forecasts(
             ),
             "n_forecasts": len(selected),
         }
+        if closes is not None:
+            idx = np.asarray([r[6] for r in selected], dtype=int)
+            anchors = np.asarray([target[i] for i in idx], dtype=float)
+            for name, fn in (
+                ("ewma", lambda: ewma_baseline(target, closes, h, train_end_idx)),
+                ("garch11", lambda: garch11_baseline(target, closes, h, train_end_idx)),
+                ("har", lambda: har_baseline(target, h, train_end_idx)),
+            ):
+                baseline = fn()
+                q = baseline.quantiles[idx] - anchors[:, None]
+                metrics = _metrics(y, q, levels)
+                entry[f"baseline_{name}"] = metrics
+                entry[f"pinball_improvement_vs_{name}_pct"] = float(
+                    (f_metrics["pinball"] / metrics["pinball"] - 1.0) * 100.0
+                )
+                entry[f"metadata_{name}"] = baseline.metadata
+        elif spec.transform.startswith("ln_range"):
+            idx = np.asarray([r[6] for r in selected], dtype=int)
+            anchors = np.asarray([target[i] for i in idx], dtype=float)
+            for name, baseline in (
+                ("ewma_level", ewma_level_baseline(target, h, train_end_idx)),
+                ("har", har_baseline(target, h, train_end_idx)),
+            ):
+                q = baseline.quantiles[idx] - anchors[:, None]
+                metrics = _metrics(y, q, levels)
+                entry[f"baseline_{name}"] = metrics
+                entry[f"pinball_improvement_vs_{name}_pct"] = float(
+                    (f_metrics["pinball"] / metrics["pinball"] - 1.0) * 100.0
+                )
+                entry[f"metadata_{name}"] = baseline.metadata
+        results[str(h)] = entry
     return {
         "schema": VOLATILITY_EVALUATION_SCHEMA,
         "input_spec": {"id": spec.id, "hash": forecast_input_spec_hash(spec)},

@@ -1,5 +1,8 @@
 # Volatility forecast research — first screen
 
+> 强基线验证结果见 [strong_baselines.md](strong_baselines.md)：24h 波动率/区间未达
+> 5% 强基线门槛，72h 被 HAR 击败，当前不进入 Policy。
+
 > 状态：首轮实验方案，2026-12-24。目标不是交易 PnL，而是先验证现有数据下
 > TimesFM 是否比强持续性基线更能预测未来波动率分布。
 

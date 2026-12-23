@@ -1,6 +1,6 @@
 {
   "schema": "timesfm_capability_summary/v1",
-  "generated_at_utc": "2026-12-23T13:53:38+00:00",
+  "generated_at_utc": "2026-12-23T14:01:52+00:00",
   "status": "research_only_not_policy_ready",
   "scope": {
     "symbol": "BTCUSDT",
@@ -15,6 +15,7 @@
       "note": "overlapping forecast horizons; not 659 independent observations"
     }
   },
+  "status_note": "EWMA/GARCH/HAR strong-baseline check did not clear any volatility/range candidate",
   "artifacts": {
     "step2_observation": {
       "stage": "observation",
@@ -81,16 +82,37 @@
       },
       "checks": {
         "passes_persistence_gate": true,
-        "beats_unconditional_by_5pct": true
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": false
       },
-      "verdict": "risk_candidate",
-      "candidate_use": [
-        "risk_regime",
-        "stop_width",
-        "target_width"
-      ],
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": -2.504754507892859,
+        "metrics": {
+          "ewma_level": {
+            "pinball": 0.007253976953700111,
+            "coverage_80": 0.7101669195751138,
+            "interval_width_log": 0.04200072504803028,
+            "median_abs_error": 0.0175128892359729,
+            "direction_accuracy": 0.7101669195751138
+          },
+          "har": {
+            "pinball": 0.006729509194217897,
+            "coverage_80": 0.6843702579666161,
+            "interval_width_log": 0.038866892053195656,
+            "median_abs_error": 0.016386261317695786,
+            "direction_accuracy": 0.7116843702579666
+          }
+        },
+        "improvement_pct": {
+          "ewma_level": -9.553730992072595,
+          "har": -2.504754507892859
+        }
+      },
+      "verdict": "strong_baseline_not_cleared",
+      "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "价格方向无关；仍需强基线验证",
+      "caveat": "只比最强 HAR 好约 2.5%，未达 5% 门槛",
       "evaluation_report": "research/forecast_eval/target_screen/btc_log_range24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "range_72h": {
@@ -128,12 +150,37 @@
       },
       "checks": {
         "passes_persistence_gate": true,
-        "beats_unconditional_by_5pct": false
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": false
       },
-      "verdict": "research_only_no_incremental_over_unconditional",
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": 10.760617434019615,
+        "metrics": {
+          "ewma_level": {
+            "pinball": 0.014224302876831645,
+            "coverage_80": 0.7116843702579666,
+            "interval_width_log": 0.07002030603247511,
+            "median_abs_error": 0.033930423796155885,
+            "direction_accuracy": 0.6707132018209409
+          },
+          "har": {
+            "pinball": 0.011738502784705859,
+            "coverage_80": 0.7526555386949925,
+            "interval_width_log": 0.06166219558765516,
+            "median_abs_error": 0.028242148100425243,
+            "direction_accuracy": 0.7678300455235205
+          }
+        },
+        "improvement_pct": {
+          "ewma_level": -8.5956037745323,
+          "har": 10.760617434019615
+        }
+      },
+      "verdict": "rejected_by_strong_baseline",
       "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "相对无条件分布基线仅 -0.3%，没有额外价值",
+      "caveat": "相对无条件仅 -0.3%，且输给 HAR 约 10.8%",
       "evaluation_report": "research/forecast_eval/target_screen/btc_log_range72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "taker_buy_share_24h": {
@@ -171,7 +218,14 @@
       },
       "checks": {
         "passes_persistence_gate": true,
-        "beats_unconditional_by_5pct": false
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
       },
       "verdict": "rejected_no_incremental_value",
       "candidate_use": [],
@@ -214,7 +268,14 @@
       },
       "checks": {
         "passes_persistence_gate": true,
-        "beats_unconditional_by_5pct": false
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
       },
       "verdict": "rejected_no_incremental_value",
       "candidate_use": [],
@@ -257,7 +318,14 @@
       },
       "checks": {
         "passes_persistence_gate": true,
-        "beats_unconditional_by_5pct": false
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
       },
       "verdict": "rejected_no_incremental_value",
       "candidate_use": [],
@@ -300,7 +368,14 @@
       },
       "checks": {
         "passes_persistence_gate": true,
-        "beats_unconditional_by_5pct": false
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
       },
       "verdict": "rejected_no_incremental_value",
       "candidate_use": [],
@@ -343,16 +418,45 @@
       },
       "checks": {
         "passes_persistence_gate": true,
-        "beats_unconditional_by_5pct": true
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": false
       },
-      "verdict": "risk_candidate",
-      "candidate_use": [
-        "risk_regime",
-        "position_sizing",
-        "stop_width"
-      ],
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": -4.195034509177109,
+        "metrics": {
+          "ewma": {
+            "pinball": 0.16205168206685136,
+            "coverage_80": 0.7405159332321699,
+            "interval_width_log": 1.186985595680192,
+            "median_abs_error": 0.41054281055690145,
+            "direction_accuracy": 0.6600910470409712
+          },
+          "garch11": {
+            "pinball": 0.1560549652154818,
+            "coverage_80": 0.7389984825493171,
+            "interval_width_log": 1.1566325720283186,
+            "median_abs_error": 0.39480180054752906,
+            "direction_accuracy": 0.6843702579666161
+          },
+          "har": {
+            "pinball": 0.1481847670893533,
+            "coverage_80": 0.7298937784522003,
+            "interval_width_log": 1.0820620230132796,
+            "median_abs_error": 0.37157331463187887,
+            "direction_accuracy": 0.7359635811836115
+          }
+        },
+        "improvement_pct": {
+          "ewma": -12.39315558968106,
+          "garch11": -9.026691475929471,
+          "har": -4.195034509177109
+        }
+      },
+      "verdict": "strong_baseline_not_cleared",
+      "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "价格方向无关；覆盖率刚过门槛，仍需强基线验证",
+      "caveat": "比 EWMA/GARCH 好，但只比最强 HAR 好 4.2%，未达 5% 门槛",
       "evaluation_report": "research/forecast_eval/volatility/btc_log_rv24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "volatility_72h": {
@@ -390,16 +494,45 @@
       },
       "checks": {
         "passes_persistence_gate": false,
-        "beats_unconditional_by_5pct": true
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": false
       },
-      "verdict": "promising_calibration_weak",
-      "candidate_use": [
-        "risk_regime",
-        "position_sizing",
-        "stop_width"
-      ],
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": 2.6794118714931203,
+        "metrics": {
+          "ewma": {
+            "pinball": 0.10979330289009512,
+            "coverage_80": 0.7678300455235205,
+            "interval_width_log": 0.8475716214374356,
+            "median_abs_error": 0.2815366760222698,
+            "direction_accuracy": 0.7056145675265554
+          },
+          "garch11": {
+            "pinball": 0.12700172656304076,
+            "coverage_80": 0.7647951441578149,
+            "interval_width_log": 0.9603401514632538,
+            "median_abs_error": 0.31740666051947375,
+            "direction_accuracy": 0.6813353566009105
+          },
+          "har": {
+            "pinball": 0.1076633500817148,
+            "coverage_80": 0.7572078907435509,
+            "interval_width_log": 0.8219335350182949,
+            "median_abs_error": 0.2719529759730914,
+            "direction_accuracy": 0.7617602427921093
+          }
+        },
+        "improvement_pct": {
+          "ewma": 0.6874661341702337,
+          "garch11": -12.955439538707436,
+          "har": 2.6794118714931203
+        }
+      },
+      "verdict": "rejected_by_strong_baseline",
+      "candidate_use": [],
       "direction_meaning": "not_price_direction",
-      "caveat": "分布评分好，但覆盖率 71.6% 低于门槛",
+      "caveat": "覆盖率 71.6% 不足，且输给 HAR 基线约 2.7%",
       "evaluation_report": "research/forecast_eval/volatility/btc_log_rv72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
     "volume_24h": {
@@ -437,7 +570,14 @@
       },
       "checks": {
         "passes_persistence_gate": false,
-        "beats_unconditional_by_5pct": true
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
       },
       "verdict": "activity_candidate",
       "candidate_use": [
@@ -483,7 +623,14 @@
       },
       "checks": {
         "passes_persistence_gate": false,
-        "beats_unconditional_by_5pct": true
+        "beats_unconditional_by_5pct": true,
+        "beats_best_strong_baseline_by_5pct": null
+      },
+      "strong_baseline": {
+        "best": null,
+        "best_pinball_improvement_pct": null,
+        "metrics": {},
+        "improvement_pct": {}
       },
       "verdict": "activity_candidate",
       "candidate_use": [
@@ -496,10 +643,9 @@
     }
   },
   "recommended_next_research": [
-    "compare volatility/range candidates with EWMA, HAR and GARCH baselines",
-    "check calibration/stability on new periods and symbols before any risk use",
-    "do not treat volatility or range forecasts as price direction",
-    "do not enter Policy or live from the current summary"
+    "no candidate cleared the strong-baseline gate",
+    "do not enter Policy or live from the current summary",
+    "if revisiting, use a new independent period/symbol or genuinely new data; do not retune on this sample"
   ],
   "other_findings": {
     "price_direction": "not supported as a stable edge in 15m/1h tests",

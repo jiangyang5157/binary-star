@@ -39,6 +39,10 @@ Current scope: BTCUSDT 1h, T=1024, 24h/72h targets, TimesFM 3.0 research profile
 2026-09-01..2026-12-19 at 4h evaluation stride (659 origins). This is exploratory
 research evidence, not out-of-sample trading proof.
 
+After the EWMA/GARCH/HAR follow-up the summary verdict changed from `risk_candidate`
+to `strong_baseline_not_cleared` for the two 24h candidates, and
+`rejected_by_strong_baseline` for both 72h candidates. No target is cleared for Policy.
+
 ## Reading and using
 
 1. A future policy chooses a `targets.<id>.spec_id` from the summary according to its
