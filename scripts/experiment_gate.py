@@ -15,6 +15,7 @@ Example:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import math
@@ -152,6 +153,37 @@ def _ledger_next(path: str) -> int:
     return last + 1
 
 
+def _root_provenance(symbol: str, root: str) -> dict:
+    """Record which data root/coverage a Gate verdict actually read (anti root-drift)."""
+    base = Path(root) / symbol.upper()
+    obs = sorted((base / "observation").glob("*.json")) if (base / "observation").is_dir() else []
+    names = [p.name for p in obs]
+    hist = {}
+    for iv in ("15m", "1h"):
+        f = base / "history" / f"{iv}.jsonl"
+        if f.is_file():
+            h = hashlib.sha256()
+            with f.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            hist[iv] = {"rows": sum(1 for _ in f.open("rb")), "sha256": h.hexdigest()}
+    mf = base / "manifest.json"
+    try:
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(ROOT), capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:  # noqa: BLE001
+        sha = ""
+    return {
+        "data_root": str(Path(root).resolve()),
+        "observation_count": len(obs),
+        "first_observation": names[0] if names else None,
+        "last_observation": names[-1] if names else None,
+        "observation_filenames_sha256": hashlib.sha256("\n".join(names).encode()).hexdigest(),
+        "manifest_sha256": hashlib.sha256(mf.read_bytes()).hexdigest() if mf.is_file() else None,
+        "history": hist,
+        "git_sha": sha,
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Minimal Phase-2 hard gate")
     ap.add_argument("--symbol", required=True)
@@ -202,7 +234,8 @@ def main() -> None:
            "config": a.config, "sequence_strategy": a.sequence_strategy, "sets": a.set,
            "standard_hours": a.standard_hours, "borrow_apr": a.borrow_apr,
            "metrics_standard": ms, "metrics_no_timeout": mn, "criteria": criteria,
-           "verdict": verdict, "reject_reasons": reasons, "exchange_info": a.exchange_info}
+           "verdict": verdict, "reject_reasons": reasons, "exchange_info": a.exchange_info,
+           "root_provenance": _root_provenance(a.symbol, a.root)}
     if not a.no_ledger:
         n = _ledger_next(a.ledger)
         rec["cumulative_n_trials"] = n
@@ -212,7 +245,9 @@ def main() -> None:
     L = [f"# Hard Gate — {a.label}", "", f"- verdict: **{verdict}**",
          f"- symbol: {a.symbol.upper()} · standard={a.standard_hours}h · borrow_apr={a.borrow_apr}"
          + (" (interest stress included)" if a.borrow_apr > 0 else " (interest excluded by default)"),
-         f"- n_trials after: {rec.get('cumulative_n_trials', '—')}", "",
+         f"- n_trials after: {rec.get('cumulative_n_trials', '—')}",
+         f"- data root: `{a.root}` · obs {rec['root_provenance']['observation_count']} "
+         f"({rec['root_provenance']['first_observation']} → {rec['root_provenance']['last_observation']})", "",
          "| metric | standard | no-timeout |", "|---|---:|---:|"]
     for k in ("n", "net_r", "net_r_before_interest", "avg_r", "win_rate", "pf", "max_dd_r",
               "timeout_n", "tp_fail", "sl_fail", "bootstrap_p05", "quarter_ratio", "interest_drag_r"):
