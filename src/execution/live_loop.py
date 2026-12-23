@@ -488,13 +488,10 @@ class LiveLoop:
             cycle_due = ts >= self.min_decision_ts and ts != self.last_cycle_ts
             if (not self._equity_initialized) or cycle_due:
                 self._refresh_equity("start" if not self._equity_initialized else "cycle", now)
-            bars = load_klines(self.symbol, str(prof["micro"]), self.cfg)
-            bar = None
-            for b in reversed(bars):
-                if int(b.get("open_time") or 0) <= ts:
-                    bar = b
-                    break
-            if cycle_due and bar is not None and int(bar.get("open_time") or 0) == ts:
+            # Run the cycle BEFORE requiring the local bar. run_decision_cycle() calls
+            # ensure_history(); if local history is behind, the old order (look for bar
+            # first, only then run cycle) deadlocked forever (cycles stayed 0).
+            if cycle_due:
                 self.last_cycle_at = now
                 try:
                     with log_scope(run_id=self.run_id, symbol=self.symbol):
@@ -517,6 +514,13 @@ class LiveLoop:
                     self.last_error = "cycle: " + str(exc)[:300]
                     log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
                               run_id=self.run_id, decision_ts=ts, error=str(exc)[:300], mode="paper")
+            # Reload after the cycle: ensure_history() may have just filled the missing bar.
+            bars = load_klines(self.symbol, str(prof["micro"]), self.cfg)
+            bar = None
+            for b in reversed(bars):
+                if int(b.get("open_time") or 0) <= ts:
+                    bar = b
+                    break
             if bar is not None:
                 bts = int(bar.get("open_time") or 0)
                 if bts > self._last_paper_bar_ts:
