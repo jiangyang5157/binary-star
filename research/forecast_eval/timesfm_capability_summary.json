@@ -1,0 +1,509 @@
+{
+  "schema": "timesfm_capability_summary/v1",
+  "generated_at_utc": "2026-12-23T13:53:38+00:00",
+  "status": "research_only_not_policy_ready",
+  "scope": {
+    "symbol": "BTCUSDT",
+    "grid": "1h",
+    "context_bars": 1024,
+    "model_profile": "timesfm3_mlx_research",
+    "evaluation": {
+      "start": "2026-09-01",
+      "end": "2026-12-19",
+      "origin_stride_hours": 4,
+      "n_origins": 659,
+      "note": "overlapping forecast horizons; not 659 independent observations"
+    }
+  },
+  "artifacts": {
+    "step2_observation": {
+      "stage": "observation",
+      "schema": "observation/v1",
+      "path_template": "<DATA_ROOT>/<SYMBOL>/observation/<ts>_<key>.json",
+      "note": "contains distilled observations and optional estimated liquidation clusters; distinct from TimesFM forecasts"
+    },
+    "forecast_input": {
+      "stage": "forecast_input",
+      "schema": "forecast_input/v1",
+      "path_template": "<DATA_ROOT>/forecast_input/<input_spec_id>/<ts>_<key>.json"
+    },
+    "forecast": {
+      "stage": "forecast",
+      "schema": "forecast/v1",
+      "path_template": "<DATA_ROOT>/forecast/<model_profile_id>/<ts>_<key>.json",
+      "contains": "quantiles only; no side, SL/TP, risk or order",
+      "quantile_levels": [
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9
+      ]
+    }
+  },
+  "targets": {
+    "range_24h": {
+      "spec_id": "btc_log_range24_1h_t1024_h24_v1",
+      "spec_hash": "a2608028aa638701",
+      "target_transform": "ln_range24_v1",
+      "unit": "ln_realized_range_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.00656095150931666,
+          "coverage_80": 0.7830045523520486,
+          "interval_width_log": 0.048071228781763085,
+          "median_abs_error": 0.01647673952364164,
+          "direction_accuracy": 0.7207890743550834
+        },
+        "baseline_persistence": {
+          "pinball": 0.00856707619276782,
+          "coverage_80": 0.7511380880121397,
+          "interval_width_log": 0.0557828451650287,
+          "median_abs_error": 0.02091484008667355,
+          "direction_accuracy": 0.511380880121396
+        },
+        "baseline_unconditional": {
+          "pinball": 0.007347998151550887,
+          "coverage_80": 0.7663125948406677,
+          "interval_width_log": 0.04488132466830637,
+          "median_abs_error": 0.018123041893170017,
+          "direction_accuracy": 0.6722306525037937
+        },
+        "pinball_improvement_vs_persistence_pct": -23.416678436275575,
+        "pinball_improvement_vs_unconditional_pct": -10.711034842436796
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": true
+      },
+      "verdict": "risk_candidate",
+      "candidate_use": [
+        "risk_regime",
+        "stop_width",
+        "target_width"
+      ],
+      "direction_meaning": "not_price_direction",
+      "caveat": "价格方向无关；仍需强基线验证",
+      "evaluation_report": "research/forecast_eval/target_screen/btc_log_range24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "range_72h": {
+      "spec_id": "btc_log_range72_1h_t1024_h72_v1",
+      "spec_hash": "a517ca8dd5699680",
+      "target_transform": "ln_range72_v1",
+      "unit": "ln_realized_range_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.013001638161849797,
+          "coverage_80": 0.7526555386949925,
+          "interval_width_log": 0.08705563914194726,
+          "median_abs_error": 0.03254661838974549,
+          "direction_accuracy": 0.701062215477997
+        },
+        "baseline_persistence": {
+          "pinball": 0.016532886252813826,
+          "coverage_80": 0.6479514415781487,
+          "interval_width_log": 0.0909275015683625,
+          "median_abs_error": 0.039272975285574795,
+          "direction_accuracy": 0.48710166919575115
+        },
+        "baseline_unconditional": {
+          "pinball": 0.013045887618365854,
+          "coverage_80": 0.7814871016691958,
+          "interval_width_log": 0.07155133888329744,
+          "median_abs_error": 0.0317713529475488,
+          "direction_accuracy": 0.7192716236722306
+        },
+        "pinball_improvement_vs_persistence_pct": -21.358932959228618,
+        "pinball_improvement_vs_unconditional_pct": -0.33918318025186744
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false
+      },
+      "verdict": "research_only_no_incremental_over_unconditional",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "相对无条件分布基线仅 -0.3%，没有额外价值",
+      "evaluation_report": "research/forecast_eval/target_screen/btc_log_range72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "taker_buy_share_24h": {
+      "spec_id": "btc_taker_buy_share24_1h_t1024_h24_v1",
+      "spec_hash": "0ee1780e2c6b4a2b",
+      "target_transform": "taker_buy_share24_v1",
+      "unit": "taker_buy_share_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.004181666148046574,
+          "coverage_80": 0.8209408194233687,
+          "interval_width_log": 0.036671815538985235,
+          "median_abs_error": 0.010901734528298557,
+          "direction_accuracy": 0.7177541729893778
+        },
+        "baseline_persistence": {
+          "pinball": 0.005560326147866617,
+          "coverage_80": 0.8437025796661608,
+          "interval_width_log": 0.05155200740423417,
+          "median_abs_error": 0.014254311707153987,
+          "direction_accuracy": 0.4309559939301973
+        },
+        "baseline_unconditional": {
+          "pinball": 0.004106951891943494,
+          "coverage_80": 0.8300455235204856,
+          "interval_width_log": 0.0367137416102856,
+          "median_abs_error": 0.010664616319966855,
+          "direction_accuracy": 0.7253414264036419
+        },
+        "pinball_improvement_vs_persistence_pct": -24.794588719386667,
+        "pinball_improvement_vs_unconditional_pct": 1.819214299774119
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false
+      },
+      "verdict": "rejected_no_incremental_value",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "相对无条件分布基线更差（+1.8%）",
+      "evaluation_report": "research/forecast_eval/target_screen/btc_taker_buy_share24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "taker_buy_share_72h": {
+      "spec_id": "btc_taker_buy_share72_1h_t1024_h72_v1",
+      "spec_hash": "f0bac5796ce80d2c",
+      "target_transform": "taker_buy_share72_v1",
+      "unit": "taker_buy_share_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.003071742492691552,
+          "coverage_80": 0.7890743550834598,
+          "interval_width_log": 0.027283500331667376,
+          "median_abs_error": 0.007696164372733064,
+          "direction_accuracy": 0.7025796661608498
+        },
+        "baseline_persistence": {
+          "pinball": 0.0037036857505278174,
+          "coverage_80": 0.8406676783004552,
+          "interval_width_log": 0.03416132485590575,
+          "median_abs_error": 0.009474720374028911,
+          "direction_accuracy": 0.5295902883156297
+        },
+        "baseline_unconditional": {
+          "pinball": 0.0026999829692187253,
+          "coverage_80": 0.7663125948406677,
+          "interval_width_log": 0.024262381242035943,
+          "median_abs_error": 0.006801818171999398,
+          "direction_accuracy": 0.795144157814871
+        },
+        "pinball_improvement_vs_persistence_pct": -17.06255066986193,
+        "pinball_improvement_vs_unconditional_pct": 13.768958090146777
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false
+      },
+      "verdict": "rejected_no_incremental_value",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "相对无条件分布基线更差（+13.8%）",
+      "evaluation_report": "research/forecast_eval/target_screen/btc_taker_buy_share72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "trend_efficiency_24h": {
+      "spec_id": "btc_trend_efficiency24_1h_t1024_h24_v1",
+      "spec_hash": "bf6686aa74c0df80",
+      "target_transform": "trend_efficiency24_v1",
+      "unit": "trend_efficiency_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.049712145509950574,
+          "coverage_80": 0.7981790591805766,
+          "interval_width_log": 0.41533742040079175,
+          "median_abs_error": 0.12870600360970408,
+          "direction_accuracy": 0.7344461305007587
+        },
+        "baseline_persistence": {
+          "pinball": 0.06830551965730998,
+          "coverage_80": 0.787556904400607,
+          "interval_width_log": 0.5489628903368009,
+          "median_abs_error": 0.17353651285637423,
+          "direction_accuracy": 0.4779969650986343
+        },
+        "baseline_unconditional": {
+          "pinball": 0.04898566648431068,
+          "coverage_80": 0.8072837632776935,
+          "interval_width_log": 0.4182300752423783,
+          "median_abs_error": 0.12706441293181953,
+          "direction_accuracy": 0.7420333839150227
+        },
+        "pinball_improvement_vs_persistence_pct": -27.220895530321265,
+        "pinball_improvement_vs_unconditional_pct": 1.4830440775416953
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false
+      },
+      "verdict": "rejected_no_incremental_value",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "相对无条件分布基线更差（+1.5%）",
+      "evaluation_report": "research/forecast_eval/target_screen/btc_trend_efficiency24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "trend_efficiency_72h": {
+      "spec_id": "btc_trend_efficiency72_1h_t1024_h72_v1",
+      "spec_hash": "9d7e24452e0f3c06",
+      "target_transform": "trend_efficiency72_v1",
+      "unit": "trend_efficiency_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.031157972315581768,
+          "coverage_80": 0.7754172989377845,
+          "interval_width_log": 0.2515638060811257,
+          "median_abs_error": 0.07827816524770867,
+          "direction_accuracy": 0.7344461305007587
+        },
+        "baseline_persistence": {
+          "pinball": 0.041951674939607775,
+          "coverage_80": 0.7814871016691958,
+          "interval_width_log": 0.3350231260428824,
+          "median_abs_error": 0.10359328060703417,
+          "direction_accuracy": 0.44157814871016693
+        },
+        "baseline_unconditional": {
+          "pinball": 0.030471187887546537,
+          "coverage_80": 0.7663125948406677,
+          "interval_width_log": 0.2608571978147587,
+          "median_abs_error": 0.07546486000949992,
+          "direction_accuracy": 0.779969650986343
+        },
+        "pinball_improvement_vs_persistence_pct": -25.728895543656506,
+        "pinball_improvement_vs_unconditional_pct": 2.2538813733478325
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false
+      },
+      "verdict": "rejected_no_incremental_value",
+      "candidate_use": [],
+      "direction_meaning": "not_price_direction",
+      "caveat": "相对无条件分布基线更差（+2.3%）",
+      "evaluation_report": "research/forecast_eval/target_screen/btc_trend_efficiency72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "volatility_24h": {
+      "spec_id": "btc_log_rv24_1h_t1024_h24_v1",
+      "spec_hash": "a51c620c8b0ed0d1",
+      "target_transform": "ln_rv24_v1",
+      "unit": "ln_realized_vol_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.1419683649726112,
+          "coverage_80": 0.7526555386949925,
+          "interval_width_log": 1.060577949732316,
+          "median_abs_error": 0.3615243582830476,
+          "direction_accuracy": 0.7223065250379362
+        },
+        "baseline_persistence": {
+          "pinball": 0.1868288532356838,
+          "coverage_80": 0.8103186646433991,
+          "interval_width_log": 1.5410927336059363,
+          "median_abs_error": 0.47928070881246515,
+          "direction_accuracy": 0.4370257966616085
+        },
+        "baseline_unconditional": {
+          "pinball": 0.16957737284158608,
+          "coverage_80": 0.7678300455235205,
+          "interval_width_log": 1.3196554434271803,
+          "median_abs_error": 0.43159210360721667,
+          "direction_accuracy": 0.7132018209408194
+        },
+        "pinball_improvement_vs_persistence_pct": -24.011541839568686,
+        "pinball_improvement_vs_unconditional_pct": -16.281068285428834
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": true
+      },
+      "verdict": "risk_candidate",
+      "candidate_use": [
+        "risk_regime",
+        "position_sizing",
+        "stop_width"
+      ],
+      "direction_meaning": "not_price_direction",
+      "caveat": "价格方向无关；覆盖率刚过门槛，仍需强基线验证",
+      "evaluation_report": "research/forecast_eval/volatility/btc_log_rv24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "volatility_72h": {
+      "spec_id": "btc_log_rv72_1h_t1024_h72_v1",
+      "spec_hash": "b0d2d2a328c7674b",
+      "target_transform": "ln_rv72_v1",
+      "unit": "ln_realized_vol_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.11054809466505147,
+          "coverage_80": 0.716236722306525,
+          "interval_width_log": 0.78498619062224,
+          "median_abs_error": 0.28390847682623604,
+          "direction_accuracy": 0.7496206373292867
+        },
+        "baseline_persistence": {
+          "pinball": 0.14200147973413424,
+          "coverage_80": 0.7632776934749621,
+          "interval_width_log": 1.127287374627898,
+          "median_abs_error": 0.37094175686811487,
+          "direction_accuracy": 0.38694992412746587
+        },
+        "baseline_unconditional": {
+          "pinball": 0.12853057740634288,
+          "coverage_80": 0.7344461305007587,
+          "interval_width_log": 0.8930424403514395,
+          "median_abs_error": 0.3217693080095449,
+          "direction_accuracy": 0.6858877086494689
+        },
+        "pinball_improvement_vs_persistence_pct": -22.15004035730623,
+        "pinball_improvement_vs_unconditional_pct": -13.990820786901715
+      },
+      "checks": {
+        "passes_persistence_gate": false,
+        "beats_unconditional_by_5pct": true
+      },
+      "verdict": "promising_calibration_weak",
+      "candidate_use": [
+        "risk_regime",
+        "position_sizing",
+        "stop_width"
+      ],
+      "direction_meaning": "not_price_direction",
+      "caveat": "分布评分好，但覆盖率 71.6% 低于门槛",
+      "evaluation_report": "research/forecast_eval/volatility/btc_log_rv72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "volume_24h": {
+      "spec_id": "btc_log_volume24_1h_t1024_h24_v1",
+      "spec_hash": "a579686df4dafddc",
+      "target_transform": "ln_volume24_v1",
+      "unit": "ln_volume_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.12480819303520896,
+          "coverage_80": 0.7496206373292867,
+          "interval_width_log": 0.9251866347872976,
+          "median_abs_error": 0.3183457663922384,
+          "direction_accuracy": 0.7223065250379362
+        },
+        "baseline_persistence": {
+          "pinball": 0.18199393745087686,
+          "coverage_80": 0.8330804248861912,
+          "interval_width_log": 1.6883841079318662,
+          "median_abs_error": 0.46079090194971223,
+          "direction_accuracy": 0.5386949924127465
+        },
+        "baseline_unconditional": {
+          "pinball": 0.17859322085938562,
+          "coverage_80": 0.7814871016691958,
+          "interval_width_log": 1.4388801328372884,
+          "median_abs_error": 0.4522961276774195,
+          "direction_accuracy": 0.7040971168437026
+        },
+        "pinball_improvement_vs_persistence_pct": -31.4217853718909,
+        "pinball_improvement_vs_unconditional_pct": -30.11594032817405
+      },
+      "checks": {
+        "passes_persistence_gate": false,
+        "beats_unconditional_by_5pct": true
+      },
+      "verdict": "activity_candidate",
+      "candidate_use": [
+        "liquidity_activity",
+        "execution_estimate"
+      ],
+      "direction_meaning": "not_price_direction",
+      "caveat": "不是方向信号；覆盖率略低于门槛",
+      "evaluation_report": "research/forecast_eval/target_screen/btc_log_volume24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "volume_72h": {
+      "spec_id": "btc_log_volume72_1h_t1024_h72_v1",
+      "spec_hash": "28892d7696909d9c",
+      "target_transform": "ln_volume72_v1",
+      "unit": "ln_volume_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.10808410958605419,
+          "coverage_80": 0.7481031866464339,
+          "interval_width_log": 0.7709639611482982,
+          "median_abs_error": 0.27652270882950625,
+          "direction_accuracy": 0.8118361153262519
+        },
+        "baseline_persistence": {
+          "pinball": 0.16363854812266573,
+          "coverage_80": 0.787556904400607,
+          "interval_width_log": 1.312379657004127,
+          "median_abs_error": 0.44398170884547355,
+          "direction_accuracy": 0.37632776934749623
+        },
+        "baseline_unconditional": {
+          "pinball": 0.1364442250498272,
+          "coverage_80": 0.723823975720789,
+          "interval_width_log": 0.9012489058735963,
+          "median_abs_error": 0.3460744159986352,
+          "direction_accuracy": 0.7541729893778453
+        },
+        "pinball_improvement_vs_persistence_pct": -33.94948144795759,
+        "pinball_improvement_vs_unconditional_pct": -20.78513433120116
+      },
+      "checks": {
+        "passes_persistence_gate": false,
+        "beats_unconditional_by_5pct": true
+      },
+      "verdict": "activity_candidate",
+      "candidate_use": [
+        "liquidity_activity",
+        "execution_estimate"
+      ],
+      "direction_meaning": "not_price_direction",
+      "caveat": "不是方向信号；覆盖率略低于门槛",
+      "evaluation_report": "research/forecast_eval/target_screen/btc_log_volume72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    }
+  },
+  "recommended_next_research": [
+    "compare volatility/range candidates with EWMA, HAR and GARCH baselines",
+    "check calibration/stability on new periods and symbols before any risk use",
+    "do not treat volatility or range forecasts as price direction",
+    "do not enter Policy or live from the current summary"
+  ],
+  "other_findings": {
+    "price_direction": "not supported as a stable edge in 15m/1h tests",
+    "covariates": "calendar-only showed only small 15m improvement; not promoted",
+    "volume": "strong magnitude forecast but likely activity/liquidity information, not alpha direction"
+  }
+}
