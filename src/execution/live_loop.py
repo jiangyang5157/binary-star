@@ -641,7 +641,7 @@ class LiveLoop:
 
     def stop(self) -> dict:
         t = self._thread
-        if t is None and not self._stop.is_set():
+        if t is None and not self._stop.is_set() and not (self.runner.status() or {}).get("pending"):
             return self.status()
         self._stop.set()
         if t is not None:
@@ -649,6 +649,14 @@ class LiveLoop:
         alive = t is not None and t.is_alive()
         if not alive:
             self._thread = None
+            # The loop is quiescent. A still-unfilled pending entry must not be left
+            # resting on the exchange after Stop (it could fill with no loop/OCO).
+            try:
+                if (self.runner.status() or {}).get("pending"):
+                    self.runner.cancel_pending_for_stop()
+            except Exception as exc:  # noqa: BLE001 - retain pending + stopped state for UI
+                log_event(_STAGE, "stop_pending_cancel_error", level="warn", symbol=self.symbol,
+                          run_id=self.run_id, error=str(exc)[:200])
         self._capture_snapshot()
         log_event(_STAGE, "stop", symbol=self.symbol, run_id=self.run_id, cycles=self.cycles,
                   owner=(self.runner.status() or {}).get("open"), thread_alive=alive)
@@ -677,6 +685,12 @@ def _running_loop(symbol: str) -> Optional[LiveLoop]:
         if loop is not None and (loop.status().get("running") or loop.status().get("stopping")):
             return loop
     return None
+
+
+def _unresolved(loop: LiveLoop) -> bool:
+    """True while a loop needs operator attention: live worker, pending entry, or position."""
+    st = loop.status()
+    return bool(st.get("running") or st.get("stopping") or st.get("pending") or st.get("position"))
 
 
 def live_available() -> bool:
@@ -732,12 +746,12 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
     _acquire_process_lock(cfg)
     with _LOCK:
         cur = _LIVE.get(symbol)
-        if cur is not None and (cur.status().get("running") or cur.status().get("stopping")):
-            raise RuntimeError(f"live session already running for {symbol}")
-        paper_running = [s for s, lp in _PAPER.items()
-                         if lp.status().get("running") or lp.status().get("stopping")]
+        if cur is not None and _unresolved(cur):
+            raise RuntimeError(f"live session already running or unresolved for {symbol}; "
+                               "resolve pending/position before starting again")
+        paper_running = [s for s, lp in _PAPER.items() if _unresolved(lp)]
         if paper_running:
-            raise RuntimeError("Paper Live session(s) running (" + ", ".join(sorted(paper_running)) +
+            raise RuntimeError("Paper Live session(s) running/unresolved (" + ", ".join(sorted(paper_running)) +
                                ") — stop all sessions before switching to Live")
         loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
                         cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
@@ -779,14 +793,14 @@ def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         min_decision_ts = latest_closed_grid_ts(int(time.time() * 1000), cfg)
     _acquire_process_lock(cfg)
     with _LOCK:
-        live_running = [s for s, lp in _LIVE.items()
-                        if lp.status().get("running") or lp.status().get("stopping")]
+        live_running = [s for s, lp in _LIVE.items() if _unresolved(lp)]
         if live_running:
-            raise RuntimeError("Live session(s) running (" + ", ".join(sorted(live_running)) +
+            raise RuntimeError("Live session(s) running/unresolved (" + ", ".join(sorted(live_running)) +
                                ") — stop all sessions before switching to Paper Live")
         cur = _PAPER.get(symbol)
-        if cur is not None and (cur.status().get("running") or cur.status().get("stopping")):
-            raise RuntimeError(f"paper session already running for {symbol}")
+        if cur is not None and _unresolved(cur):
+            raise RuntimeError(f"paper session already running or unresolved for {symbol}; "
+                               "resolve pending/position before starting again")
         ledger_root = paper_live_root(cfg)
         loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
                         cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
@@ -827,11 +841,14 @@ def stop_live(symbol: str) -> Optional[dict]:
         if loop is None:
             return None
     out = loop.stop()
+    st = loop.status()
+    unresolved = bool(st.get("stopping") or st.get("pending") or st.get("position"))
     with _LOCK:
-        # clean both registries: a stale stopped loop of the other mode must not shadow
-        # the next start/stop cycle for this symbol.
-        _LIVE.pop(sym, None)
-        _PAPER.pop(sym, None)
+        # Clean only a fully-flat stopped loop. Keep a stopped loop with an open
+        # position / pending entry so the UI warning, mode lock and evidence remain.
+        if not unresolved:
+            _LIVE.pop(sym, None)
+            _PAPER.pop(sym, None)
     return out
 
 

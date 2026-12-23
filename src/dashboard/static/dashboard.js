@@ -556,9 +556,9 @@
         st.cap = s.cap_usdt != null ? String(s.cap_usdt) : "";
         if (isPaper && s.equity_usdt != null) st.equity = String(s.equity_usdt);
       }
-      var disabled = (running || stopping) ? " disabled" : "";
+      var disabled = (running || stopping || s.pending || s.position) ? " disabled" : "";
       var riskErr = riskErrorFor(sym); var capErr = capErrorFor(sym);
-      var startDisabled = (running || stopping || !!riskErr || !!capErr || (isPaper ? false : !liveAvailable)) ? " disabled" : "";
+      var startDisabled = (running || stopping || s.pending || s.position || !!riskErr || !!capErr || (isPaper ? false : !liveAvailable)) ? " disabled" : "";
       var startTitle = isPaper ? "Start a simulated Paper Live session — no real orders" : (!liveAvailable ? "LIVE not configured — no Binance credentials" : "Start a real-money live session");
       var startLabel = isPaper ? "Start Paper" : "Start Live";
       var stopDisabled = (!(running || stopping)) ? " disabled" : "";
@@ -625,13 +625,13 @@
     function renderModeBar(d) {
       var bar = document.getElementById("live-mode-bar"); if (!bar) return;
       var liveS = d.live_sessions || {}, paperS = d.paper_sessions || {};
-      var liveRun = Object.keys(liveS).filter(function (k) { var x = liveS[k]; return x.running || x.stopping; });
-      var paperRun = Object.keys(paperS).filter(function (k) { var x = paperS[k]; return x.running || x.stopping; });
+      var liveRun = Object.keys(liveS).filter(function (k) { var x = liveS[k]; return x.running || x.stopping || x.pending || x.position; });
+      var paperRun = Object.keys(paperS).filter(function (k) { var x = paperS[k]; return x.running || x.stopping || x.pending || x.position; });
       var anyRun = paperRun.length > 0 || liveRun.length > 0;
-      var hint = anyRun ? "Stop all sessions to switch mode." : (liveMode === "paper"
+      var hint = anyRun ? "Resolve running sessions / pending orders / open positions before switching mode." : (liveMode === "paper"
         ? "Simulated fills · same analysis & sizing · no real orders."
         : (!liveAvailable ? "Binance credentials missing — Paper Live works." : "Real Binance orders."));
-      var lockAttr = anyRun ? ' disabled title="Stop all sessions before switching mode"' : "";
+      var lockAttr = anyRun ? ' disabled title="Resolve running sessions / pending / open positions before switching mode"' : "";
       bar.innerHTML = '<div class="exec-segmented" role="tablist" aria-label="Execution mode">' +
           '<button type="button" role="tab" aria-selected="' + (liveMode === "paper") + '" class="exec-seg paper' + (liveMode === "paper" ? " active" : "") + '" data-exec-mode="paper"' + lockAttr + '><span class="exec-seg-title">Paper Live</span></button>' +
           '<button type="button" role="tab" aria-selected="' + (liveMode === "live") + '" class="exec-seg live' + (liveMode === "live" ? " active" : "") + '" data-exec-mode="live"' + lockAttr + '><span class="exec-seg-title">Live</span></button>' +
@@ -642,11 +642,11 @@
         var bits = [];
         if (paperRun.length) bits.push("Paper: " + esc(paperRun.join(", ")));
         if (liveRun.length) bits.push("Live: " + esc(liveRun.join(", ")));
-        note.innerHTML = bits.length ? ('<span>Running <span class="mono">' + bits.join(" · ") + '</span> — stop all to switch mode.</span>') : "";
+        note.innerHTML = bits.length ? ('<span>Attention <span class="mono">' + bits.join(" · ") + '</span> — resolve running/pending/open before switching mode.</span>') : "";
       }
     }
     async function setLiveMode(m) {
-      var any = Object.keys(window.__liveSessions || {}).some(function (k) { var x = window.__liveSessions[k] || {}; return x.running || x.stopping; });
+      var any = Object.keys(window.__liveSessions || {}).some(function (k) { var x = window.__liveSessions[k] || {}; return x.running || x.stopping || x.pending || x.position; });
       if (any) return;
       m = m === "live" ? "live" : "paper";
       if (m === liveMode) return;
@@ -657,8 +657,8 @@
     async function load() {
       var d = await api("/api/live");
       liveAvailable = !!d.available; accountData = d.account || {};
-      var _liveRun = Object.keys(d.live_sessions || {}).some(function (k) { var x = d.live_sessions[k] || {}; return x.running || x.stopping; });
-      var _paperRun = Object.keys(d.paper_sessions || {}).some(function (k) { var x = d.paper_sessions[k] || {}; return x.running || x.stopping; });
+      var _liveRun = Object.keys(d.live_sessions || {}).some(function (k) { var x = d.live_sessions[k] || {}; return x.running || x.stopping || x.pending || x.position; });
+      var _paperRun = Object.keys(d.paper_sessions || {}).some(function (k) { var x = d.paper_sessions[k] || {}; return x.running || x.stopping || x.pending || x.position; });
       if (_liveRun && !_paperRun) liveMode = "live";
       else if (_paperRun && !_liveRun) liveMode = "paper";
       renderModeBar(d);

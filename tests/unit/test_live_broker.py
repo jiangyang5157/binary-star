@@ -397,8 +397,86 @@ def test_runner_adopts_accepted_position_under_submitted_ledger_owner(tmp_path, 
     assert runner.status()["blocked"] in ("open", "")
 
 
-def test_stop_reports_stopped_and_retains_pending_for_ui(tmp_path, monkeypatch):
-    """Stop is per loop; status must flip running=false and keep pending/owner visible for the UI warning."""
+def test_broker_reject_clears_zombie_submitted(tmp_path):
+    """Broker rejection/exception must record cancelled; no zombie open_state owner."""
+    from src.execution.execution_runner import ExecutionRunner
+    from src.execution.exit_policies import FixedSlTpPolicy
+    from src.execution.ledger import ExecutionLedger
+
+    class RejectBroker(FakeLiveBroker):
+        def place_market_order(self, symbol, side, qty, *, stop_loss=None, take_profit=None):
+            return None
+
+    led = ExecutionLedger("XAUTUSDT", root=tmp_path)
+    src = SeqSource(); src.current = _view(1000, "reject-1")
+    runner = ExecutionRunner("XAUTUSDT", decision_source=src, broker=RejectBroker(),
+                             exit_policy=FixedSlTpPolicy(), ledger=led, mode="live",
+                             balance_usdt=1000.0, cap_usdt=None)
+    runner.on_bar({"open_time": 2000, "open": 100, "high": 101, "low": 99, "close": 100})
+    assert led.open_state() is None
+    assert [e["type"] for e in led.events()][-1] == "cancelled"
+    assert [e for e in led.events() if e["type"] == "cancelled"][-1]["reason"] == "broker_rejected"
+    assert runner.status()["pending"] is None
+
+
+def test_protect_existing_oco_is_idempotent(tmp_path):
+    """If an OCO is already resting but ledger protected.ok is missing, do not place another."""
+    from src.execution.execution_runner import ExecutionRunner
+    from src.execution.exit_policies import FixedSlTpPolicy
+    from src.execution.ledger import ExecutionLedger
+
+    class ActiveOCOBroker(FakeLiveBroker):
+        def __init__(self):
+            super().__init__()
+            self.oco_calls = 0
+
+        def has_active_exit_orders(self, symbol, side, qty):
+            return True
+
+        def place_oco_order(self, *a, **k):
+            self.oco_calls += 1
+            return True
+
+    led = ExecutionLedger("XAUTUSDT", root=tmp_path)
+    v = _view(1000, "oco-idem-1")
+    led.record_submitted("ex_oco", v, v.intent, 0.5, mode="live")
+    led.record_filled("ex_oco", ts=1500, price=100.0, qty=0.5)
+    broker = ActiveOCOBroker()
+    broker.position = Position("XAUTUSDT", "LONG", 0.5, 100.0, 90.0, 110.0)
+    runner = ExecutionRunner("XAUTUSDT", decision_source=SeqSource(), broker=broker,
+                             exit_policy=FixedSlTpPolicy(), ledger=led, mode="live",
+                             balance_usdt=1000.0, cap_usdt=None)
+    runner.on_bar({"open_time": 2000})
+    assert broker.oco_calls == 0
+    assert led.open_state().get("protected", {}).get("ok") is True
+
+
+def test_reconcile_recovers_trade_closed_while_loop_was_down(tmp_path):
+    """filled+broker flat must be rebuilt from broker trades instead of blocking forever."""
+    from src.execution.execution_runner import ExecutionRunner
+    from src.execution.exit_policies import FixedSlTpPolicy
+    from src.execution.ledger import ExecutionLedger
+
+    class RecoveryBroker(FakeLiveBroker):
+        def recover_exit_event(self, position, fill_ts):
+            return BrokerEvent("exit", "XAUTUSDT", 2000, 110.0, position.qty,
+                               reason="tp", fee=0.1, bars_held=1)
+
+    led = ExecutionLedger("XAUTUSDT", root=tmp_path)
+    v = _view(1000, "recover-1")
+    led.record_submitted("ex_rec", v, v.intent, 0.5, mode="live")
+    led.record_filled("ex_rec", ts=1500, price=100.0, qty=0.5)
+    runner = ExecutionRunner("XAUTUSDT", decision_source=SeqSource(), broker=RecoveryBroker(),
+                             exit_policy=FixedSlTpPolicy(), ledger=led, mode="live",
+                             balance_usdt=1000.0, cap_usdt=None)
+    assert led.open_state() is None
+    closed = [e for e in led.events() if e["type"] == "closed"]
+    assert len(closed) == 1 and closed[0]["price"] == 110.0 and closed[0]["reason"] == "tp"
+    assert runner.status()["blocked"] == ""
+
+
+def test_stop_cancels_unfilled_pending_entry(tmp_path, monkeypatch):
+    """Stop must cancel an unfilled entry, not leave a resting order with no loop/OCO."""
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
     broker = FakeLiveBroker(); source = SeqSource(); now = 1797390000000
@@ -407,11 +485,13 @@ def test_stop_reports_stopped_and_retains_pending_for_ui(tmp_path, monkeypatch):
                     cycle_fn=lambda symbol, cfg_, ts_: setattr(source, "current", _view(ts_)),
                     min_decision_ts=0, tick_seconds=1.0)
     loop.tick(now)
-    assert loop.status()["pending"] is not None and loop.status()["running"] is False
+    assert loop.status()["pending"] is not None and broker.pending is not None
     out = loop.stop()
     st = loop.status()
     assert out["running"] is False and st["running"] is False and st["stopping"] is False
-    assert st["pending"] is not None
+    assert st["pending"] is None and broker.pending is None
+    assert any(e["type"] == "cancelled" and e["reason"] == "loop_stopped_pending_cancel"
+               for e in loop.ledger.events())
 
 
 def test_live_loop_equity_refresh_only_start_and_cycle(tmp_path, monkeypatch):

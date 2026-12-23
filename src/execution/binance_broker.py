@@ -304,6 +304,71 @@ class BinanceMarginBroker:
             self._tracked["tp"] = float(price)
         return ok
 
+    def has_active_exit_orders(self, symbol: str, side: str, qty: float) -> bool:
+        """True when an active opposite-side exit order already exists for this position.
+
+        Used before placing an OCO: after a crash between exchange acceptance and the
+        local protected.ok write, reconciliation must recover protection instead of
+        placing a second OCO (which could open an unintended opposite position).
+        """
+        if symbol.upper() != self.symbol:
+            return False
+        fn = getattr(self.client, "get_active_orders", None)
+        if fn is None:
+            return False
+        orders = fn(self.symbol) or []
+        want = str(side).upper()
+        need = float(qty or 0.0)
+        for o in orders:
+            try:
+                if str(getattr(o, "side", "")).upper() != want:
+                    continue
+                if str(getattr(o, "status", "")).upper() in ("CANCELED", "CANCELLED", "FILLED", "EXPIRED", "REJECTED"):
+                    continue
+                orig = float(getattr(o, "orig_qty", 0.0) or 0.0)
+                if orig > 0 and orig + 1e-9 >= need:
+                    return True
+            except (TypeError, ValueError):
+                continue
+        return False
+
+    def recover_exit_event(self, position: Position, fill_ts: int):
+        """Reconstruct a closing trade while the loop was down; None if not enough evidence."""
+        side = "SELL" if position.side == "LONG" else "BUY"
+        since = int(fill_ts or 0)
+        rows = []
+        for t in self._trades():
+            try:
+                ts = int(t.get("time") or t.get("updateTime") or 0)
+                is_buyer = bool(t.get("isBuyer", False))
+                if ts > since and ((side == "BUY") == is_buyer):
+                    rows.append(t)
+            except Exception:  # noqa: BLE001
+                continue
+        if not rows:
+            return None
+        qty_sum = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
+        if qty_sum <= 0 or qty_sum + 1e-9 < float(position.qty) * 0.99:
+            return None
+        px_sum = sum(float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
+        exit_price = px_sum / qty_sum
+        fee = sum(float(r.get("commission") or 0) for r in rows)
+        exit_ts = max(int(r.get("time") or 0) for r in rows)
+        sl = position.stop_loss
+        tp = position.take_profit
+        reason = "manual"
+        if sl is not None and tp is not None:
+            if position.side == "LONG":
+                reason = "sl" if exit_price <= float(sl) else ("tp" if exit_price >= float(tp) else "manual")
+            else:
+                reason = "sl" if exit_price >= float(sl) else ("tp" if exit_price <= float(tp) else "manual")
+        bars = None
+        if since > 0:
+            bars = max(1, int(round((exit_ts - since) / self.bar_ms)))
+        return BrokerEvent("exit", self.symbol, int(exit_ts), float(exit_price),
+                           float(position.qty), reason=reason, fee=float(fee),
+                           gap_stop=False, bars_held=bars)
+
     def cancel_all_symbol_orders(self, symbol: str) -> bool:
         if symbol.upper() != self.symbol:
             return False

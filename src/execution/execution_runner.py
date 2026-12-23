@@ -14,7 +14,7 @@ from __future__ import annotations
 import time
 from typing import Any, List, Optional
 
-from src.execution.brokers import Broker
+from src.execution.brokers import Broker, Position
 from src.execution.decision_sources import DecisionSource, DecisionView
 from src.execution.exit_policies import ExitPolicy
 from src.execution.executor import ExecutorConfig, load_executor_config, target_qty
@@ -89,6 +89,45 @@ class ExecutionRunner:
                 else:
                     self._log("order_cancel_failed", level="warn", execution_ref=ref,
                               reason="restart_pending_cleanup")
+        # A fill may happen while the loop is down: broker position exists but the
+        # ledger only has `submitted`. Promote it to filled before hydrating ownership.
+        if res.status == "open" and res.execution_ref and res.position is not None:
+            st = self.ledger.open_state() or {}
+            if st.get("submitted") and not st.get("filled"):
+                self.ledger.record_filled(
+                    res.execution_ref, ts=int(time.time() * 1000),
+                    price=float(res.position.entry_price), qty=float(res.position.qty),
+                    order_id=(st.get("submitted") or {}).get("order_id"))
+                self._log("reconcile_filled_owner", level="warn",
+                          execution_ref=res.execution_ref, price=float(res.position.entry_price),
+                          qty=float(res.position.qty))
+        # Position + ledger owner both exist, but the position closed while the loop
+        # was down. Rebuild the exit from broker trades so the trade is not lost and
+        # the loop is not blocked by stale `missing_position` forever.
+        if res.status == "missing_position":
+            st = self.ledger.open_state() or {}
+            sub = st.get("submitted") or {}
+            filled = st.get("filled") or {}
+            ref = st.get("execution_ref") or res.execution_ref
+            recover = getattr(self.broker, "recover_exit_event", None)
+            if callable(recover) and ref and filled:
+                try:
+                    pos = Position(self.symbol, str(sub.get("side") or "LONG"),
+                                   float(filled.get("qty") or sub.get("qty") or 0.0),
+                                   float(filled.get("price") or 0.0),
+                                   sub.get("stop_loss"), sub.get("take_profit"))
+                    ev = recover(pos, int(filled.get("ts") or 0))
+                    if ev is not None:
+                        self.ledger.record_closed(ref, ts=ev.ts, price=ev.price, qty=ev.qty,
+                                                  reason=ev.reason, fee=ev.fee,
+                                                  gap_stop=ev.gap_stop, bars_held=ev.bars_held)
+                        self._log("reconcile_closed_from_trades", level="warn",
+                                  execution_ref=ref, price=ev.price, qty=ev.qty,
+                                  reason=ev.reason, fee=ev.fee)
+                        res = reconcile(self.symbol, self.ledger, self.broker)
+                except Exception as exc:  # noqa: BLE001 - keep blocked if reconstruction is uncertain
+                    self._log("error", level="warn", reason="reconcile_recovery_failed",
+                              execution_ref=ref, detail=str(exc)[:160])
         self.reconcile_result = res
         self._blocked_reason = "" if res.can_trade else res.status
         if res.execution_ref and res.status == "open":
@@ -212,6 +251,10 @@ class ExecutionRunner:
                   reason=reason, replacement="newer_selected")
         self._pending = None
         return True
+
+    def cancel_pending_for_stop(self) -> bool:
+        """Cancel an unfilled entry after the loop thread is quiescent (Stop path)."""
+        return self._cancel_pending("loop_stopped_pending_cancel", int(time.time() * 1000))
 
     def _bar_ts(self, bar) -> Optional[int]:
         try:
@@ -360,19 +403,28 @@ class ExecutionRunner:
         bside = "BUY" if intent.side == "LONG" else "SELL"
         expires_ts = None
         limit_price = None
-        if intent.order_type == "limit":
-            limit_price = float(intent.limit_price if intent.limit_price is not None else intent.entry_ref)
-            expires_ts = int(view.ts) + int(intent.pending_timeout_min) * 60_000
-            order_id = self.broker.place_limit_order(
-                self.symbol, bside, sp.qty, limit_price,
-                stop_loss=intent.stop_loss, take_profit=intent.take_profit,
-                expires_ts=expires_ts)
-        else:
-            order_id = self.broker.place_market_order(
-                self.symbol, bside, sp.qty,
-                stop_loss=intent.stop_loss, take_profit=intent.take_profit)
+        try:
+            if intent.order_type == "limit":
+                limit_price = float(intent.limit_price if intent.limit_price is not None else intent.entry_ref)
+                expires_ts = int(view.ts) + int(intent.pending_timeout_min) * 60_000
+                order_id = self.broker.place_limit_order(
+                    self.symbol, bside, sp.qty, limit_price,
+                    stop_loss=intent.stop_loss, take_profit=intent.take_profit,
+                    expires_ts=expires_ts)
+            else:
+                order_id = self.broker.place_market_order(
+                    self.symbol, bside, sp.qty,
+                    stop_loss=intent.stop_loss, take_profit=intent.take_profit)
+        except Exception as exc:  # noqa: BLE001 - close the ledger entry; never leave a zombie submitted
+            self.last_error = "broker_error"
+            self._record_entry_failure(execution_ref, reason="broker_error")
+            self._log("order_skipped", level="warn", reason="broker_error", execution_ref=execution_ref,
+                      decision_ref=view.decision_ref, qty=sp.qty, order_type=intent.order_type,
+                      detail=str(exc)[:160])
+            return
         if order_id is None:
             self.last_error = "broker_rejected"
+            self._record_entry_failure(execution_ref, reason="broker_rejected")
             self._log("order_skipped", level="warn", reason="broker_rejected", execution_ref=execution_ref,
                       decision_ref=view.decision_ref, qty=sp.qty, order_type=intent.order_type)
             return
@@ -392,6 +444,14 @@ class ExecutionRunner:
                   risk_usdt=round(sp.risk_usdt, 8), notional_usdt=round(sp.notional_usdt, 4),
                   order_id=order_id, source_stage=view.source_stage)
 
+    def _record_entry_failure(self, execution_ref: str, *, reason: str) -> None:
+        """Close a submitted-but-never-accepted entry so it cannot become a zombie ledger owner."""
+        try:
+            self.ledger.record_cancelled(execution_ref, ts=int(time.time() * 1000), reason=reason)
+        except Exception as exc:  # noqa: BLE001 - never mask the original broker failure
+            self._log("error", level="error", reason="entry_failure_record_failed",
+                      execution_ref=execution_ref, detail=str(exc)[:160])
+
     def _protect_open(self, ref: str, intent, event_ts: Optional[int] = None) -> None:
         """Place OCO for an open fill; on failure emergency-close and record every attempt."""
         try:
@@ -400,8 +460,28 @@ class ExecutionRunner:
             return
         if pos is None:
             return
-        ok = bool(self.exit_policy.protect(self.broker, pos))
         ts = int(event_ts or time.time() * 1000)
+        checker = getattr(self.broker, "has_active_exit_orders", None)
+        if callable(checker):
+            try:
+                existing = bool(checker(self.symbol, "SELL" if pos.side == "LONG" else "BUY", pos.qty))
+            except Exception as exc:  # noqa: BLE001 - cannot verify; do not risk a duplicate OCO
+                self.last_error = "protect_check_failed"
+                self._log("error", level="warn", reason="protect_check_failed",
+                          execution_ref=ref, detail=str(exc)[:160])
+                if self._open and self._open.get("execution_ref") == ref:
+                    self._open["needs_protect"] = True
+                return
+            if existing:
+                # OCO already accepted on the exchange; just repair local evidence.
+                self.ledger.record_protected(ref, ts=ts, ok=True,
+                                              stop_loss=pos.stop_loss, take_profit=pos.take_profit)
+                self._log("protect_existing", execution_ref=ref,
+                          stop_loss=pos.stop_loss, take_profit=pos.take_profit)
+                if self._open and self._open.get("execution_ref") == ref:
+                    self._open["needs_protect"] = False
+                return
+        ok = bool(self.exit_policy.protect(self.broker, pos))
         self.ledger.record_protected(ref, ts=ts, ok=ok, stop_loss=pos.stop_loss, take_profit=pos.take_profit)
         self._log("protect", execution_ref=ref, ok=ok, stop_loss=pos.stop_loss, take_profit=pos.take_profit,
                   level=(None if ok else "warn"))
