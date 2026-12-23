@@ -1,6 +1,8 @@
 # Step 2 — Observation v1（策略无关 / 方向无关的市场观测）
 
 > **Historical spec（Step1/2 规格仍有效；2026-12-19 后续注）**：Step2 Observation 规格与当前实现一致；但文中涉及 **Step3 LLM/observation_read、snapshot generator（`scripts/snapshot.py`、`src/pipeline/snapshot.py`/`obs_chart.py`）、`stages/read.py`、旧 feature/distill** 的部分已过时——Step3 已退役、相关代码/脚本已删除（`config/prompts` 也不存在）。当前实际行为见 [`README.md`](../../README.md)；本文按 Step1/2 冻结规格保留。
+>
+> 新增的估算清算簇见 [design-liquidation-estimates.md](design-liquidation-estimates.md)。
 
 > 状态：**Observation v1 已实现**（2026-12-18）。输入 = Step 1 raw（klines + derived）；输出 = 分组观测 JSON（`observation/<ts>_<key>.json`）。**不接 LLM、不做策略/方向判断、不生成订单**；Step 3 如何用（LLM 判方向/操作 or LLM 出 order）以后再说。旧 `feature`/`read`/`decision` 契约与 key 未改（冻结）；新 flow 在 Step 3 接入后切到 observation。
 

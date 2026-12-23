@@ -85,6 +85,12 @@ _REQUIRED = {
     "cross": ("enabled", "assets", "corr_hours_micro", "corr_hours_macro", "leadlag_bars"),
     "divergence": ("lookback_bars", "pivot_left", "pivot_right", "max_age_bars", "indicators"),
     "thresholds": ("rsi_overbought", "rsi_oversold", "volume_surge", "near_level_atr"),
+    "liquidation_estimates": (
+        "enabled", "lookback_bars", "volume_moving_average_period",
+        "volume_surge_vs_ma_ratio", "max_clusters_per_side",
+        "long_taker_threshold", "short_taker_threshold", "gaussian_sigma",
+        "grid_bins", "grid_padding_atr", "leverage_levels", "max_staleness_ms",
+    ),
 }
 
 
@@ -146,6 +152,25 @@ def validate_observation_config(cfg: Optional[dict] = None, profile_id: Optional
     ch = float(cfg["cross"].get("state_corr_high", 0.7)); cm = float(cfg["cross"].get("state_corr_medium", 0.4))
     if not (0 < cm < ch <= 1):
         raise ValueError("observation.cross.state_corr_medium/high 需满足 0 < medium < high <= 1")
+    li = cfg["liquidation_estimates"]
+    if not isinstance(li.get("enabled"), bool):
+        raise ValueError("observation.liquidation_estimates.enabled 必须是 bool")
+    if (int(li["lookback_bars"]) < 2
+            or int(li["volume_moving_average_period"]) < 2
+            or int(li["lookback_bars"]) < int(li["volume_moving_average_period"])):
+        raise ValueError("observation.liquidation_estimates lookback/MA period 非法")
+    if (float(li["volume_surge_vs_ma_ratio"]) <= 0
+            or int(li["max_clusters_per_side"]) < 1
+            or float(li["gaussian_sigma"]) <= 0
+            or int(li["grid_bins"]) < 20
+            or float(li["grid_padding_atr"]) < 0
+            or int(li["max_staleness_ms"]) <= 0):
+        raise ValueError("observation.liquidation_estimates 参数非法")
+    if not (0 < float(li["short_taker_threshold"]) < float(li["long_taker_threshold"])):
+        raise ValueError("observation.liquidation_estimates taker thresholds 非法")
+    if (not isinstance(li["leverage_levels"], list) or not li["leverage_levels"]
+            or any(float(x) <= 1 for x in li["leverage_levels"])):
+        raise ValueError("observation.liquidation_estimates.leverage_levels 必须是 >1 的列表")
     for tfname in ("micro", "macro"):
         if tfname in cfg:
             if not isinstance(cfg[tfname], dict):

@@ -156,6 +156,11 @@ def test_build_observation_groups_and_fields(tmp_path):
     assert p["taker_long_short_ratio"]["available"] and p["top_long_short_accounts"]["available"]
     assert p["funding_rate"]["available"] and p["liquidations"]["available"] is False
     assert p["oi_price_regime"] != "unavailable"
+    le = rec["liquidation_estimates"]
+    assert le["available"] is True and le["estimated"] is True
+    assert le["method"] == "synthetic_leverage_clusters_v1"
+    assert set(le) >= {"counts", "long_liquidation", "short_liquidation", "reason"}
+    assert rec["quality"]["derived"]["liquidation_estimates"] is True
     assert rec["regime"]["flags"] and rec["regime"]["cross_timeframe"]["trend_alignment"]
     assert rec["regime"]["labels"]
     assert rec["quality"]["ok"] is True
@@ -198,6 +203,8 @@ def test_optional_derived_missing_is_graceful(tmp_path):
     assert "taker_long_short_ratio" in rec["quality"]["missing"]
     assert rec["regime"]["flags"]["optional_derived_missing"] is True
     assert rec["quality"]["derived"]["liquidations"] is False
+    assert rec["liquidation_estimates"]["available"] is False
+    assert rec["liquidation_estimates"]["reason"] == "missing_taker_long_short_ratio"
 
 
 def test_cross_asset_structure_fib_round_and_peer_key(tmp_path):
@@ -354,7 +361,6 @@ def test_selective_heuristic_knobs(tmp_path):
     for bad in bads:
         with pytest.raises(ValueError):
             validate_observation_config(bad)
-
 
 
 

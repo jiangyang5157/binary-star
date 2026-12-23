@@ -148,3 +148,16 @@ thresholds:
   ls_crowding_z: 1.5
   funding_pct_high: 90.0
   funding_pct_low: 10.0
+liquidation_estimates:
+  enabled: true
+  lookback_bars: 192                 # 192 × 15m = 48h; main's micro lookback
+  volume_moving_average_period: 21
+  volume_surge_vs_ma_ratio: 1.5
+  max_clusters_per_side: 2
+  long_taker_threshold: 1.05
+  short_taker_threshold: 0.95
+  gaussian_sigma: 2.0
+  grid_bins: 500
+  grid_padding_atr: 5.0
+  leverage_levels: [50.0, 25.0]      # projected distance = 1 / leverage
+  max_staleness_ms: 7200000          # 2h; current OI is hourly

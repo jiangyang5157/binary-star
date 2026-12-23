@@ -17,12 +17,13 @@
 - **ENTER order-intent email** is sent for both modes (Gmail SMTP, HTML + plain text; not TP/SL, not fill confirmation). See [`docs/notes/order-email-2026-12-23.md`](docs/notes/order-email-2026-12-23.md).
 - `Stop` cancels an unfilled pending entry after the loop is quiescent; unresolved pending/position keeps the stopped card and blocks mode switching / same-symbol restart. No auto-close / no flatten.
 - **No Arm/Disarm step**; live Start is per symbol after selecting Live. Dashboard is local-only (`127.0.0.1`); `DASHBOARD_TOKEN`/CSRF hardening is a known pending security item.
-- Tests: **261 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes and the Forecast-layer tests.
+- Tests: **263 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes, the Forecast-layer tests, and the Step2 liquidation-estimate tests.
 - Research status: Gate is still **in-sample**; current strategies are canaries, not out-of-sample validated. Read the review before real size: [`full-project-code-review-2026-12-23.md`](docs/reviews/full-project-code-review-2026-12-23.md).
 
 ## What the system is
 
-- **Step1 data / Step2 Observation**: 15m decision grid + 1h macro; 0-LLM.
+- **Step1 data / Step2 Observation**: 15m decision grid + 1h macro; 0-LLM. Step2 also includes
+  explicitly-labelled estimated liquidation clusters (not actual liquidation events).
 - **Step3 observation_read**: retired; only `read_mode: none`.
 - **Step4 strategy_decision / portfolio_decision**: deterministic single/multi-strategy selection.
 - **Outcome audit**: `portfolio_outcome_audit` = selected-decision counterfactual; `execution_outcome_audit` = actual fills/fees.

@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from src.pipeline.observation import config as cfgmod
 from src.pipeline.observation import cross as crossmod
 from src.pipeline.observation import levels as lvmod
+from src.pipeline.observation import liquidation_estimates as liqestmod
 from src.pipeline.observation import positioning as posmod
 from src.pipeline.observation import regime as regmod
 from src.pipeline.observation import timeframe as tfmod
@@ -104,6 +105,10 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
     prior_day = vpmod.prior_day_vp(window.get("micro") or [], ts, cfg, int(round(micro_min * 60_000))) if price else None
     price = float(price) if price is not None else 0.0
     positioning = posmod.build_positioning(derived, ts, cfg, price_change_24h_pct=ret24)
+    liquidation_estimates = liqestmod.build_liquidation_estimates(
+        window.get("micro") or [], derived, int(ts), price, micro_atr,
+        cfg.get("liquidation_estimates") or {},
+    )
     levels = lvmod.build_levels(micro if isinstance(micro, dict) else {}, macro if isinstance(macro, dict) else {},
                                 prior_day, price, micro_atr, cfg)
     regime = regmod.build_regime(micro if isinstance(micro, dict) else {}, macro if isinstance(macro, dict) else {},
@@ -125,6 +130,8 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
             warnings.append(f"cross asset {cp.get('symbol')} unavailable: {cp.get('reason')}")
     if prior_day is None:
         warnings.append("prior_day_vp unavailable (window insufficient/partial prior UTC day)")
+    if not liquidation_estimates.get("available"):
+        warnings.append(f"liquidation_estimates unavailable: {liquidation_estimates.get('reason')}")
     for name, tf_ in (("micro", micro), ("macro", macro)):
         if not isinstance(tf_, dict) or not tf_.get("available"):
             warnings.append(f"{name} timeframe observation unavailable: {(tf_ or {}).get('reason') if isinstance(tf_, dict) else 'invalid'}")
@@ -133,10 +140,12 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
         "ok": bool(isinstance(micro, dict) and micro.get("available") and isinstance(macro, dict) and macro.get("available")),
         "warnings": warnings, "missing": sorted(set(missing)),
         "derived": {k: bool((positioning.get(k) or {}).get("available")) for k in
-                    ("open_interest", "long_short_ratio", "taker_long_short_ratio", "top_long_short_accounts", "funding_rate", "liquidations")},
+                    ("open_interest", "long_short_ratio", "taker_long_short_ratio", "top_long_short_accounts", "funding_rate", "liquidations")}
+                   | {"liquidation_estimates": bool(liquidation_estimates.get("available"))},
         "window": {"micro_bars": meta.get("micro_bars"), "macro_bars": meta.get("macro_bars"),
                    "start_ms": meta.get("start_ms"), "end_ms": meta.get("end_ms")},
-        "notes": ["liquidations intentionally absent (API limit); no key/architecture impact",
+        "notes": ["liquidations (actual events) intentionally absent (API limit); no key/architecture impact",
+                  "liquidation_estimates is derived from klines + OI + taker flow, not actual liquidations",
                   "raw bars not duplicated; replay via window hashes + history"],
     }
     vi = dict(version_info or {})
@@ -165,6 +174,7 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
         "timeframes": {"micro": micro, "macro": macro},
         "levels": levels,
         "positioning": positioning,
+        "liquidation_estimates": liquidation_estimates,
         "cross_asset": cross_asset,
         "regime": regime,
         "quality": quality,
