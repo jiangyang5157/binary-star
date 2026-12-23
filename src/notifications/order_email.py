@@ -104,7 +104,8 @@ def _reward_risk(intent):
 
 
 def render_order_email(*, symbol: str, mode: str, view, sizing=None,
-                       runner_status: Optional[dict] = None) -> tuple[str, str]:
+                       runner_status: Optional[dict] = None,
+                       current_price: Optional[float] = None) -> tuple[str, str]:
     """Pure renderer -> (subject, body). Testable without SMTP."""
     mode = "paper" if str(mode) == "paper" else "live"
     intent = getattr(view, "intent", None)
@@ -123,6 +124,7 @@ def render_order_email(*, symbol: str, mode: str, view, sizing=None,
         f"Priority: {getattr(view, 'priority', None) if getattr(view, 'priority', None) is not None else '—'}",
         f"Decision time: {_utc(getattr(view, 'ts', None))}",
         f"Decision ref: {getattr(view, 'decision_ref', '') or '—'}",
+        f"Current price: {_fmt_num(current_price if current_price is not None else getattr(intent, 'entry_ref', None), 4)}",
         "",
         "ORDER PLAN (from the decision; not a fill confirmation)",
         f"Entry reference: {_fmt_num(getattr(intent, 'entry_ref', None), 4)}",
@@ -172,7 +174,8 @@ def render_order_email(*, symbol: str, mode: str, view, sizing=None,
 
 
 def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
-                            runner_status: Optional[dict] = None) -> str:
+                            runner_status: Optional[dict] = None,
+                            current_price: Optional[float] = None) -> str:
     """Beautiful Gmail-friendly, inline-CSS order-intent HTML (no external assets)."""
     h = _html.escape
     mode = "paper" if str(mode) == "paper" else "live"
@@ -186,6 +189,7 @@ def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
     entry = _fmt_num(getattr(intent, "entry_ref", None), 4)
     sl = _fmt_num(getattr(intent, "stop_loss", None), 4)
     tp = _fmt_num(getattr(intent, "take_profit", None), 4)
+    cur = _fmt_num(current_price if current_price is not None else getattr(intent, "entry_ref", None), 4)
     rr = _fmt_num(_reward_risk(intent), 2)
     risk_pct = _fmt_num(getattr(intent, "risk_pct", None), 2)
     subject = f"[{label}] ORDER ENTER {symbol} {side} — {release}".strip()
@@ -251,6 +255,7 @@ def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
   <div style="margin-top:16px;font-size:30px;line-height:1.15;font-weight:800;color:#f8fafc;letter-spacing:-0.02em;">{h(symbol)} <span style="color:{side_color};">{h(side)}</span></div>
   <div style="margin-top:8px;font-size:13px;color:#cbd5e1;">ENTER · {h(release)}</div>
   <div style="margin-top:5px;font-size:11px;color:#94a3b8;">{decision_line}</div>
+  <div style="margin-top:12px;display:inline-block;padding:6px 10px;border-radius:8px;background-color:#1e293b;color:#e2e8f0;font-size:11px;">Current price&nbsp; <span style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;font-weight:700;color:#ffffff;">{h(cur)}</span></div>
 </td></tr>
 <tr><td style="padding:20px 28px 0 28px;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:12px 14px;background-color:{soft};border-left:4px solid {accent};font-size:12px;line-height:1.65;color:#334155;"><b style="color:{accent};">ORDER INTENT — not a fill confirmation.</b> {h(mode_note)}</td></tr></table>
@@ -310,14 +315,15 @@ def _mode_of(subject: str) -> str:
 
 
 def send_order_email(*, symbol: str, mode: str, view, sizing=None,
-                     runner_status: Optional[dict] = None) -> bool:
+                     runner_status: Optional[dict] = None,
+                     current_price: Optional[float] = None) -> bool:
     """Synchronous send (for tests / direct use). Returns True on success."""
     if not email_configured():
         return False
     subject, body = render_order_email(symbol=symbol, mode=mode, view=view, sizing=sizing,
-                                       runner_status=runner_status)
+                                       runner_status=runner_status, current_price=current_price)
     html_body = render_order_email_html(symbol=symbol, mode=mode, view=view, sizing=sizing,
-                                        runner_status=runner_status)
+                                        runner_status=runner_status, current_price=current_price)
     ok = _send_sync(subject, body, html_body)
     if ok:
         log_event("email", "order_email_sent", symbol=symbol, mode=mode,
@@ -327,7 +333,8 @@ def send_order_email(*, symbol: str, mode: str, view, sizing=None,
 
 
 def notify_order_intent(*, symbol: str, mode: str, view, sizing=None,
-                        runner_status: Optional[dict] = None) -> bool:
+                        runner_status: Optional[dict] = None,
+                        current_price: Optional[float] = None) -> bool:
     """Idempotent async order-intent email. Returns True if dispatched."""
     if not email_configured():
         return False
@@ -337,9 +344,9 @@ def notify_order_intent(*, symbol: str, mode: str, view, sizing=None,
             return False
         _SENT.add(key)
     subject, body = render_order_email(symbol=symbol, mode=mode, view=view, sizing=sizing,
-                                       runner_status=runner_status)
+                                       runner_status=runner_status, current_price=current_price)
     html_body = render_order_email_html(symbol=symbol, mode=mode, view=view, sizing=sizing,
-                                        runner_status=runner_status)
+                                        runner_status=runner_status, current_price=current_price)
 
     def _run() -> None:
         ok = _send_sync(subject, body, html_body)

@@ -461,8 +461,18 @@ class LiveLoop:
                 sizing = self.runner.sizing(v.intent)
             except Exception:  # noqa: BLE001 - sizing is supplementary; still alert the intent
                 sizing = None
+            current_price = None
+            try:
+                if self.mode == "live":
+                    fn = getattr(self.broker, "mark_price", None)
+                    if fn is not None:
+                        current_price = float(fn() or 0.0) or None
+            except Exception:  # noqa: BLE001 - fall back to decision close
+                current_price = None
+            if current_price is None:
+                current_price = float(getattr(v.intent, "entry_ref", 0) or 0) or None
             notify_order_intent(symbol=self.symbol, mode=self.mode, view=v, sizing=sizing,
-                                runner_status=self.runner.status())
+                                runner_status=self.runner.status(), current_price=current_price)
         except Exception as exc:  # noqa: BLE001 - email must never break trading
             log_event("email", "order_intent_notify_error", level="warn",
                       symbol=self.symbol, run_id=self.run_id, error=str(exc)[:300])

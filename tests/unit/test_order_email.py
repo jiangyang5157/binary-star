@@ -25,6 +25,7 @@ def test_render_order_email_includes_mode_and_order_plan():
     assert "Entry reference: 100" in body
     assert "Stop loss: 95" in body
     assert "Take profit: 115" in body
+    assert "Current price: 100" in body
     assert "not a fill confirmation" in body
     assert "Reward / risk: 3R" in body
     assert "no real order was sent" in body
@@ -35,6 +36,7 @@ def test_render_order_email_includes_mode_and_order_plan():
                                                              notional_cap_usdt=1000))
     assert "ORDER INTENT — not a fill confirmation" in html
     assert "PAPER LIVE" in html and "BTCUSDT" in html and "Stop loss" in html
+    assert "Current price" in html
     assert "<script" not in html and "http://" not in html
 
 
