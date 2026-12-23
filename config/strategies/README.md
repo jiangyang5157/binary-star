@@ -1,17 +1,20 @@
 # config/strategies
 
-## 当前 Step4 releases（主线）
+## Current live-bound releases (2026-12-23)
 
-- `ema_adx_band_btc_v1.yaml` — BTC `ema_adx_band`，both，fixed SL/TP，read none。
-- `ema_macro_trend_xaut_v1.yaml` — XAUT `ema_trend` (macro signal short-only + risk filters)，read none。
-- `macro_pullback_btc_v1.yaml` — BTC 15m research candidate（macro 1h stack + 15m pullback；**未绑定 live**），read none。
+- `btc_pdva_r1.yaml` — BTC `btc_pdva` (long+short); current live binding, priority 10.
+- `xaut_pdva_short_r1.yaml` — XAUT `xaut_pdva_short` (short-only); current live binding, priority 10.
+- `eth_fund_short_r1.yaml` — ETH `eth_fund_short` (short-only); current live binding, priority 10.
 
-所有 release 顶层声明 `order_types` / `default_order_type`；当前 releases 都是 `[market]` / `market`。策略每次 `order_intent` 决定 type；`limit` 需要 `limit_price` 与 `pending_timeout_min`。执行层只按 intent 路由，不自动按距离选 market/limit。
-- 这些文件被 `config/strategy_decision.yaml` 的 `symbols.<SYM>.strategies[].release` 引用；`strategy_decision` / `portfolio_decision` 只读它们。
-- Step4 的 override 机制 = release params + symbol binding + research YAML；旧 A′ `overrides/<SYM>.yaml` 已清理。
+These are the only releases bound in `config/strategy_decision.yaml`. Old releases (`ema_adx_band_btc_v1`, `ema_macro_trend_xaut_v1`, `btc_trend_pullback_limit_r1`, `xaut_trend_pullback_short_r1`, `xaut_val_reclaim_long_r1`, `eth_funding_short_r1`, etc.) are historical/archive only unless re-bound explicitly.
 
-## Cleanup 2026-12-19
+## Release contract
 
-- old `vp_trend` / `vp_range` strategy configs + `vp_trend/overrides/XAUTUSDT.yaml` removed（legacy LLM chain；0-LLM active releases are `ema_*`）。
-- 旧 `src/strategies/vp_*` 与旧 `LiveRunner`/dashboard 已删除；本目录当前有上述 3 个 release（其中 `macro_pullback_btc_v1` 未绑定 live）。
-- 所有 release 顶层声明 `order_types` + `default_order_type`；当前均为 `[market]` / `market`。`vp_regime` 仅历史参考，不复用/不绑定。
+- Each release declares `order_types` / `default_order_type`; current live releases use `market`.
+- `strategy_decision` / `portfolio_decision` read these only via `config/strategy_decision.yaml`.
+- Execution routes strictly by each `OrderIntent`; it does not auto-pick market vs limit.
+
+## Related
+
+- Review and current risks: [`docs/reviews/full-project-code-review-2026-12-23.md`](../../docs/reviews/full-project-code-review-2026-12-23.md)
+- Data/state cleanup: [`docs/reviews/state-integrity-and-root-unification-2026-12-23.md`](../../docs/reviews/state-integrity-and-root-unification-2026-12-23.md)
