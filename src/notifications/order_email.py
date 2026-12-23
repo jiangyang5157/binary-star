@@ -90,6 +90,19 @@ def _evidence_lines(view) -> list[str]:
     return lines[:12]
 
 
+
+def _reward_risk(intent):
+    """OrderIntent has no reward_risk field; derive from entry/SL/TP when possible."""
+    try:
+        entry = float(getattr(intent, "entry_ref"))
+        sl = float(getattr(intent, "stop_loss"))
+        tp = float(getattr(intent, "take_profit"))
+        risk = abs(entry - sl)
+        return abs(tp - entry) / risk if risk > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 def render_order_email(*, symbol: str, mode: str, view, sizing=None,
                        runner_status: Optional[dict] = None) -> tuple[str, str]:
     """Pure renderer -> (subject, body). Testable without SMTP."""
@@ -117,7 +130,7 @@ def render_order_email(*, symbol: str, mode: str, view, sizing=None,
         f"Take profit: {_fmt_num(getattr(intent, 'take_profit', None), 4)}",
         f"Order type: {getattr(intent, 'order_type', '') or 'market'}",
         f"Risk override / intent: {_fmt_num(getattr(intent, 'risk_pct', None), 2)}%",
-        f"Reward / risk: {_fmt_num(getattr(intent, 'reward_risk', None), 2)}R",
+        f"Reward / risk: {_fmt_num(_reward_risk(intent), 2)}R",
         f"Pending timeout: {getattr(intent, 'pending_timeout_min', 0) or 0} min",
     ]
     if sizing is not None:
@@ -173,7 +186,7 @@ def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
     entry = _fmt_num(getattr(intent, "entry_ref", None), 4)
     sl = _fmt_num(getattr(intent, "stop_loss", None), 4)
     tp = _fmt_num(getattr(intent, "take_profit", None), 4)
-    rr = _fmt_num(getattr(intent, "reward_risk", None), 2)
+    rr = _fmt_num(_reward_risk(intent), 2)
     risk_pct = _fmt_num(getattr(intent, "risk_pct", None), 2)
     subject = f"[{label}] ORDER ENTER {symbol} {side} — {release}".strip()
     decision_line = f"{_utc(getattr(view, 'ts', None))} · <span style=\"font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace\">{h(str(getattr(view, 'decision_ref', '') or '—'))}</span>"
