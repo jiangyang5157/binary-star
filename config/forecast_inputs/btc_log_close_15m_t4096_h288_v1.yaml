@@ -1,0 +1,17 @@
+schema: 1
+id: btc_log_close_15m_t4096_h288_v1
+scope: [BTCUSDT]
+grid:
+  interval: 15m
+  context_bars: 4096
+horizon:
+  steps: 288
+targets:
+  - name: btc_log_close
+    source:
+      symbol: BTCUSDT
+      field: close
+      interval: 15m
+    transform: ln_close_v1
+past_covariates: []
+past_future_covariates: []

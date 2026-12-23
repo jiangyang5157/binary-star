@@ -1,0 +1,17 @@
+schema: 1
+id: btc_log_close_1h_t1024_h72_v1
+scope: [BTCUSDT]
+grid:
+  interval: 1h
+  context_bars: 1024
+horizon:
+  steps: 72
+targets:
+  - name: btc_log_close
+    source:
+      symbol: BTCUSDT
+      field: close
+      interval: 1h
+    transform: ln_close_v1
+past_covariates: []
+past_future_covariates: []

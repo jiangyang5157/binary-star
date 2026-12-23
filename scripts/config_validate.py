@@ -17,6 +17,10 @@ from src.pipeline import profile as _profile  # noqa: E402
 from src.pipeline.observation.config import load_observation_config, validate_observation_config  # noqa: E402
 from src.pipeline.strategy_decision.config import load_decision_config  # noqa: E402
 from src.pipeline.symbol_config import all_symbols, load_instruments  # noqa: E402
+from src.pipeline.forecast.contract import (  # noqa: E402
+    load_forecast_input_spec, load_forecast_model_profile,
+    parse_forecast_input_spec, parse_forecast_model_profile,
+)
 
 
 def main() -> int:
@@ -72,6 +76,18 @@ def main() -> int:
         print("strategy_decision: research base OK (vp_regime)")
     except Exception as e:  # noqa: BLE001
         errors.append(f"strategy_decision: {e}")
+    try:
+        import yaml
+        for path in sorted((ROOT / "config" / "forecast_inputs").glob("*.yaml")):
+            spec = parse_forecast_input_spec(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+            load_forecast_input_spec(spec.id)
+            print(f"forecast_input: {spec.id} OK")
+        for path in sorted((ROOT / "config" / "forecast_models").glob("*.yaml")):
+            profile = parse_forecast_model_profile(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+            load_forecast_model_profile(profile.id)
+            print(f"forecast_model: {profile.id} OK")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"forecast: {e}")
     for w in warnings:
         print("WARN", w)
     for e in errors:

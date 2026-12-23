@@ -17,7 +17,7 @@
 - **ENTER order-intent email** is sent for both modes (Gmail SMTP, HTML + plain text; not TP/SL, not fill confirmation). See [`docs/notes/order-email-2026-12-23.md`](docs/notes/order-email-2026-12-23.md).
 - `Stop` cancels an unfilled pending entry after the loop is quiescent; unresolved pending/position keeps the stopped card and blocks mode switching / same-symbol restart. No auto-close / no flatten.
 - **No Arm/Disarm step**; live Start is per symbol after selecting Live. Dashboard is local-only (`127.0.0.1`); `DASHBOARD_TOKEN`/CSRF hardening is a known pending security item.
-- Tests: **252 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes.
+- Tests: **261 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes and the Forecast-layer tests.
 - Research status: Gate is still **in-sample**; current strategies are canaries, not out-of-sample validated. Read the review before real size: [`full-project-code-review-2026-12-23.md`](docs/reviews/full-project-code-review-2026-12-23.md).
 
 ## What the system is
@@ -86,6 +86,20 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 - `/audits` and `/performance`: research vs actual (live/paper) modes; paper actual is separate from live actual.
 - Order-intent email samples: [`docs/samples/order-intent-paper.html`](docs/samples/order-intent-paper.html), [`docs/samples/order-intent-live.html`](docs/samples/order-intent-live.html).
 - Security TODO: set `DASHBOARD_TOKEN` and add CSRF/Origin checks before exposing beyond localhost; never expose port 8123 publicly.
+
+## Forecast layer — experimental Step 2F
+
+- Strategy-independent prediction layer: `ForecastInputSnapshot → TimesFM Forecast → offline quality evaluation`.
+- It reads Step1 raw data, not Step2 Observation. No Policy, OrderIntent or live wiring exists yet.
+- Design: [`docs/notes/design-step2f-forecast.md`](docs/notes/design-step2f-forecast.md)
+- First report: [`research/forecast_eval/README.md`](research/forecast_eval/README.md)
+- Local research model weights (gitignored): `.models/timesfm-3.0-pytorch-297aa8f8/`.
+  TimesFM 3.0 weights are non-commercial/non-production; do not bind them to live.
+- Use a separate ML environment: `python3 -m venv .venv-forecast && .venv-forecast/bin/pip install -e '.[forecast-mlx]'`.
+  A fresh checkout can populate the pinned local checkpoint with
+  `hf download google/timesfm-3.0-pytorch --revision 297aa8f81ab7e152fa70c00de64e2da596d50572 --local-dir .models/timesfm-3.0-pytorch-297aa8f8`.
+  Then run `python -m src.stages.forecast run --spec <id> --model <id> --from <ISO> --to <ISO>`
+  and `python -m src.stages.forecast evaluate --spec <id> --model <id> --stride-hours <h> --output <json>`.
 
 ## Common commands
 
