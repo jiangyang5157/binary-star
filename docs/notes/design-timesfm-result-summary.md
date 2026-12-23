@@ -68,3 +68,6 @@ The summary can be regenerated after re-running evaluation:
 python3 scripts/build_forecast_capability_summary.py
 python3 scripts/build_forecast_capability_summary.py --symbol XAUTUSDT
 ```
+
+System-level role and the read-only validation path for any future use:
+[`design-timesfm-system-integration.md`](design-timesfm-system-integration.md).
