@@ -27,6 +27,27 @@ def test_render_order_email_includes_mode_and_order_plan():
     assert "Take profit: 115" in body
     assert "not a fill confirmation" in body
     assert "no real order was sent" in body
+    html = oe.render_order_email_html(symbol="BTCUSDT", mode="paper", view=_view(),
+                                      sizing=SimpleNamespace(ok=True, reason="", risk_base_usdt=1000,
+                                                             risk_base_source="equity", risk_pct_effective=1.0,
+                                                             risk_usdt=10, qty=0.2, notional_usdt=20,
+                                                             notional_cap_usdt=1000))
+    assert "ORDER INTENT — not a fill confirmation" in html
+    assert "PAPER LIVE" in html and "BTCUSDT" in html and "Stop loss" in html
+    assert "<script" not in html and "http://" not in html
+
+
+def test_legacy_main_email_env_names(monkeypatch):
+    for k in ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_TO"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("EMAIL_ADDRESS", "old@example.com")
+    monkeypatch.setenv("EMAIL_APP_PASSWORD", "app-pw")
+    monkeypatch.setenv("EMAIL_SMTP_SERVER", "smtp.gmail.com")
+    monkeypatch.setenv("EMAIL_SMTP_PORT", "587")
+    s = oe.email_settings()
+    assert s["host"] == "smtp.gmail.com" and s["user"] == "old@example.com"
+    assert s["password"] == "app-pw" and s["to"] == ["jiangyang5157@gmail.com"]
+    assert oe.email_configured() is True
 
 
 def test_send_order_email_via_smtp(monkeypatch):

@@ -14,6 +14,7 @@ asynchronous; failures are logged (component=email) and never affect a loop.
 """
 from __future__ import annotations
 
+import html as _html
 import os
 import smtplib
 import threading
@@ -25,6 +26,7 @@ from src.utils.run_log import log_event
 
 _SENT: set[tuple[str, str, str]] = set()
 _SENT_LOCK = threading.Lock()
+_DEFAULT_TO = "jiangyang5157@gmail.com"   # old main recipient (overridable via SMTP_TO/EMAIL_TO)
 
 
 def _setting(name: str, default: str = "") -> str:
@@ -32,20 +34,25 @@ def _setting(name: str, default: str = "") -> str:
 
 
 def email_settings() -> dict:
-    host = _setting("SMTP_HOST")
-    to = [x.strip() for x in _setting("SMTP_TO").split(",") if x.strip()]
-    port_raw = _setting("SMTP_PORT", "587")
+    # New names first; also accept old main-branch names:
+    # EMAIL_ADDRESS / EMAIL_APP_PASSWORD / EMAIL_SMTP_SERVER / EMAIL_SMTP_PORT.
+    host = _setting("SMTP_HOST") or _setting("EMAIL_SMTP_SERVER") or "smtp.gmail.com"
+    to_raw = _setting("SMTP_TO") or _setting("EMAIL_TO") or _DEFAULT_TO
+    to = [x.strip() for x in to_raw.split(",") if x.strip()]
+    port_raw = _setting("SMTP_PORT") or _setting("EMAIL_SMTP_PORT") or "587"
     try:
         port = int(port_raw)
     except ValueError:
         port = 587
-    user = _setting("SMTP_USER")
+    user = _setting("SMTP_USER") or _setting("EMAIL_ADDRESS")
+    password = _setting("SMTP_PASS") or _setting("EMAIL_APP_PASSWORD")
+    sender = _setting("SMTP_FROM") or _setting("EMAIL_ADDRESS") or user
     return {
         "host": host,
         "port": port,
         "user": user,
-        "password": _setting("SMTP_PASS"),
-        "sender": _setting("SMTP_FROM") or user,
+        "password": password,
+        "sender": sender,
         "to": to,
         "ssl": _setting("SMTP_SSL", "0") in ("1", "true", "yes", "on") or port == 465,
         "starttls": _setting("SMTP_STARTTLS", "1") not in ("0", "false", "no", "off"),
@@ -54,7 +61,7 @@ def email_settings() -> dict:
 
 def email_configured() -> bool:
     s = email_settings()
-    return bool(s["host"] and s["to"] and s["sender"])
+    return bool(s["host"] and s["to"] and s["sender"] and (s["password"] if s["user"] else True))
 
 
 def _fmt_num(x: Any, digits: int = 4) -> str:
@@ -151,13 +158,120 @@ def render_order_email(*, symbol: str, mode: str, view, sizing=None,
     return subject, "\n".join(lines)
 
 
-def _send_sync(subject: str, body: str) -> bool:
+def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
+                            runner_status: Optional[dict] = None) -> str:
+    """Beautiful Gmail-friendly, inline-CSS order-intent HTML (no external assets)."""
+    h = _html.escape
+    mode = "paper" if str(mode) == "paper" else "live"
+    intent = getattr(view, "intent", None)
+    side = str(getattr(intent, "side", "") or "").upper()
+    release = str(getattr(view, "release", "") or "")
+    label = "PAPER LIVE" if mode == "paper" else "LIVE"
+    accent = "#2563eb" if mode == "paper" else "#dc2626"
+    soft = "#eff6ff" if mode == "paper" else "#fef2f2"
+    side_color = "#16a34a" if side == "LONG" else "#dc2626"
+    entry = _fmt_num(getattr(intent, "entry_ref", None), 4)
+    sl = _fmt_num(getattr(intent, "stop_loss", None), 4)
+    tp = _fmt_num(getattr(intent, "take_profit", None), 4)
+    rr = _fmt_num(getattr(intent, "reward_risk", None), 2)
+    risk_pct = _fmt_num(getattr(intent, "risk_pct", None), 2)
+    subject = f"[{label}] ORDER ENTER {symbol} {side} — {release}".strip()
+    decision_line = f"{_utc(getattr(view, 'ts', None))} · <span style=\"font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace\">{h(str(getattr(view, 'decision_ref', '') or '—'))}</span>"
+    def stat(label_, value, color="#0f172a"):
+        return (f'<td valign="top" style="padding:10px 12px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">'
+                f'<div style="font-size:10px;font-weight:700;letter-spacing:0.07em;text-transform:uppercase;color:#64748b;margin-bottom:4px;">{h(label_)}</div>'
+                f'<div style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px;font-weight:700;color:{color};">{h(str(value))}</div></td>')
+    stats1 = ('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-spacing:8px 0;"><tr>'
+              + stat("Stop loss", sl, "#b91c1c") + stat("Entry ref", entry) + stat("Take profit", tp, "#15803d")
+              + '</tr></table>')
+    rows = []
+    if sizing is not None:
+        ok = bool(getattr(sizing, "ok", False))
+        if not ok:
+            rows.append(("Sizing", f"SKIP — {getattr(sizing, 'reason', '') or 'not executable'}", "#b45309"))
+        rows += [
+            ("Risk base", f"{_fmt_num(getattr(sizing, 'risk_base_usdt', None), 2)} USDT ({getattr(sizing, 'risk_base_source', '') or '—'})", "#0f172a"),
+            ("Risk %", f"{_fmt_num(getattr(sizing, 'risk_pct_effective', None), 2)}%", "#0f172a"),
+            ("1R risk", f"{_fmt_num(getattr(sizing, 'risk_usdt', None), 2)} USDT", "#0f172a"),
+            ("Quantity", _fmt_num(getattr(sizing, 'qty', None), 6), "#0f172a"),
+            ("Notional", f"{_fmt_num(getattr(sizing, 'notional_usdt', None), 2)} USDT", "#0f172a"),
+            ("Notional cap", f"{_fmt_num(getattr(sizing, 'notional_cap_usdt', None), 2)} USDT", "#0f172a"),
+        ]
+    stats_rows = "".join(
+        f'<tr><td style="padding:7px 0;border-bottom:1px solid #f1f5f9;font-size:12px;color:#64748b;">{h(k)}</td>'
+        f'<td align="right" style="padding:7px 0;border-bottom:1px solid #f1f5f9;font-size:12px;color:{c};font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:600;">{h(str(v))}</td></tr>'
+        for k, v, c in rows)
+    ev = [x[2:] if x.startswith("- ") else x for x in _evidence_lines(view)]
+    ev_html = ""
+    if ev:
+        ev_html = ('<div style="margin-top:20px;"><div style="font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px;">What the strategy saw</div>'
+                   '<ul style="margin:0;padding-left:18px;color:#334155;font-size:12px;line-height:1.65;">' + "".join(f'<li style="margin:3px 0;">{h(x)}</li>' for x in ev) + "</ul></div>")
+    codes = list(getattr(view, "reason_codes", ()) or ())
+    codes_html = ""
+    if codes:
+        chips = "".join(f'<span style="display:inline-block;margin:2px 4px 2px 0;padding:3px 8px;border-radius:999px;background-color:#f1f5f9;color:#475569;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;">{h(str(c))}</span>' for c in codes)
+        codes_html = f'<div style="margin-top:14px;font-size:11px;color:#64748b;">Reason codes: {chips}</div>'
+    runner_html = ""
+    if runner_status:
+        bits = []
+        if runner_status.get("open"):
+            bits.append("existing position open — this ENTER may be skipped by the loop")
+        if runner_status.get("pending"):
+            bits.append("pending order — this ENTER may replace/skip")
+        if runner_status.get("blocked"):
+            bits.append(f"runner blocked={runner_status.get('blocked')}")
+        if bits:
+            runner_html = ('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:18px;"><tr><td style="padding:11px 14px;background-color:#fffbeb;border-left:4px solid #d97706;color:#92400e;font-size:12px;line-height:1.6;">'
+                           '<b>Runner context:</b> ' + h("; ".join(bits)) + '</td></tr></table>')
+    mode_note = ("Paper Live — simulated fills only. No real Binance order was sent." if mode == "paper"
+                 else "Live — real-money order intent. Fill and OMS handling are separate.")
+    return f"""<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{h(subject)}</title></head>
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#334155;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f1f5f9;padding:24px 12px;"><tr><td align="center">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:640px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
+<tr><td style="background-color:#0f172a;padding:24px 28px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td style="color:#94a3b8;font-size:10px;letter-spacing:0.12em;font-weight:700;text-transform:uppercase;">BinaryStar · Order intent</td>
+    <td align="right"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:{soft};color:{accent};font-size:10px;font-weight:800;letter-spacing:0.06em;">{h(label)}</span></td>
+  </tr></table>
+  <div style="margin-top:16px;font-size:30px;line-height:1.15;font-weight:800;color:#f8fafc;letter-spacing:-0.02em;">{h(symbol)} <span style="color:{side_color};">{h(side)}</span></div>
+  <div style="margin-top:8px;font-size:13px;color:#cbd5e1;">ENTER · {h(release)}</div>
+  <div style="margin-top:5px;font-size:11px;color:#94a3b8;">{decision_line}</div>
+</td></tr>
+<tr><td style="padding:20px 28px 0 28px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:12px 14px;background-color:{soft};border-left:4px solid {accent};font-size:12px;line-height:1.65;color:#334155;"><b style="color:{accent};">ORDER INTENT — not a fill confirmation.</b> {h(mode_note)}</td></tr></table>
+  <div style="margin:22px 0 8px;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">Order plan</div>
+  {stats1}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;"><tr>
+    <td width="50%" valign="top" style="padding-right:10px;"><div style="font-size:12px;color:#64748b;">Reward / risk</div><div style="font-size:20px;font-weight:800;color:#0f172a;">{h(str(rr))}R</div></td>
+    <td width="50%" valign="top" style="padding-left:10px;"><div style="font-size:12px;color:#64748b;">Risk override / intent</div><div style="font-size:20px;font-weight:800;color:#0f172a;">{h(str(risk_pct))}%</div></td>
+  </tr></table>
+  <div style="margin:20px 0 4px;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">Sizing at decision time</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">{stats_rows}</table>
+  {codes_html}{ev_html}{runner_html}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:22px;"><tr><td style="padding:12px 14px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:11px;line-height:1.65;color:#64748b;">
+    Review this plan and decide whether to act manually. This alert was sent when the ENTER decision/order intent was produced, before any Binance fill; it is not a TP/SL notice. {h(mode_note)}
+  </td></tr></table>
+</td></tr>
+<tr><td style="padding:18px 28px 24px 28px;color:#94a3b8;font-size:10px;line-height:1.7;">
+  BinaryStar · deterministic order-intent alert · {h(label)} · {h(symbol)} · {h(str(getattr(view, 'decision_ref', '') or ''))}<br>
+  This is an execution alert, not investment advice. Manual intervention is your decision.
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>"""
+
+
+def _send_sync(subject: str, body: str, html_body: Optional[str] = None) -> bool:
     s = email_settings()
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = s["sender"]
     msg["To"] = ", ".join(s["to"])
     msg.set_content(body)
+    if html_body:
+        msg.add_alternative(html_body, subtype="html")
     try:
         if s["ssl"]:
             with smtplib.SMTP_SSL(s["host"], s["port"], timeout=20) as smtp:
@@ -189,7 +303,9 @@ def send_order_email(*, symbol: str, mode: str, view, sizing=None,
         return False
     subject, body = render_order_email(symbol=symbol, mode=mode, view=view, sizing=sizing,
                                        runner_status=runner_status)
-    ok = _send_sync(subject, body)
+    html_body = render_order_email_html(symbol=symbol, mode=mode, view=view, sizing=sizing,
+                                        runner_status=runner_status)
+    ok = _send_sync(subject, body, html_body)
     if ok:
         log_event("email", "order_email_sent", symbol=symbol, mode=mode,
                   decision_ref=getattr(view, "decision_ref", None),
@@ -209,9 +325,11 @@ def notify_order_intent(*, symbol: str, mode: str, view, sizing=None,
         _SENT.add(key)
     subject, body = render_order_email(symbol=symbol, mode=mode, view=view, sizing=sizing,
                                        runner_status=runner_status)
+    html_body = render_order_email_html(symbol=symbol, mode=mode, view=view, sizing=sizing,
+                                        runner_status=runner_status)
 
     def _run() -> None:
-        ok = _send_sync(subject, body)
+        ok = _send_sync(subject, body, html_body)
         if ok:
             log_event("email", "order_email_sent", symbol=symbol, mode=mode,
                       decision_ref=getattr(view, "decision_ref", None), subject=subject)

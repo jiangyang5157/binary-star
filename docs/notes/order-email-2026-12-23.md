@@ -50,3 +50,19 @@ SMTP_STARTTLS=1       # 0 to disable STARTTLS
 - `LiveLoop._notify_order_intent` hook is called for both paper and live cycles after an
   ENTER `DecisionView` is read; sizing is computed from `ExecutionRunner.sizing(intent)`.
 - `tests/unit/test_order_email.py` — renderer + fake SMTP send.
+
+
+## HTML email + old main-branch env compatibility
+
+- Sends `multipart/alternative`: plain text + polished inline-CSS HTML (Gmail-friendly tables,
+  no external images/scripts, no `<style>` dependency).
+- HTML shows mode badge (blue PAPER LIVE / red LIVE), symbol+side hero, stop/entry/target cards,
+  R:R, risk %, sizing grid (qty/notional/risk base), evidence, runner context, and a clear
+  "not a fill confirmation" notice.
+- Old main-branch env names are supported as fallback:
+  `EMAIL_ADDRESS`, `EMAIL_APP_PASSWORD`, `EMAIL_SMTP_SERVER`, `EMAIL_SMTP_PORT`.
+  Recipient fallback (if SMTP_TO/EMAIL_TO absent): `jiangyang5157@gmail.com` (old main config).
+- Search result (2026-12-23): old main history `a24ae910b` had
+  `notifications.recipient_email: jiangyang5157@gmail.com` and smtp.gmail.com:587; actual
+  `EMAIL_APP_PASSWORD` is not in git or current `.env` (old env keys were removed earlier),
+  so a real send still needs the Gmail app password in `.env`.
