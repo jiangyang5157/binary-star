@@ -1,0 +1,128 @@
+{
+ "ts": "2026-12-21T11:27:35.356990+00:00",
+ "kind": "experiment",
+ "label": "eth-fut-fund-short-z90-thr1-atr60-s2.5-t8-max20",
+ "symbol": "ETHUSDT",
+ "config": "research/step9_eth_fut/configs/eth_funding_short.yaml",
+ "sequence_strategy": "research/step9_eth_fut/strategies/eth_funding_short.py:eth_funding_short",
+ "sets": [
+  "mode=z90",
+  "threshold=1",
+  "min_atr_percentile=60",
+  "atr_stop=2.5",
+  "target_r=8"
+ ],
+ "standard_hours": 72.0,
+ "borrow_apr": 0.1,
+ "metrics_standard": {
+  "n": 49,
+  "net_r": 32.567,
+  "net_r_before_interest": 33.788,
+  "avg_r": 0.665,
+  "interest_drag_r": 1.22,
+  "win_rate": 0.3061,
+  "pf": 1.8923766818956596,
+  "max_dd_r": -8.011327110449104,
+  "timeout_n": 9,
+  "filter_has": true,
+  "tp_fail": 0,
+  "sl_fail": 0,
+  "tp_fail_rate": 0.0,
+  "bootstrap_p05": -0.018,
+  "bootstrap_net_p05": -0.884,
+  "quarter_ratio": 0.714,
+  "quarters": [
+   {
+    "q": "2025Q2",
+    "net_r": 1.263
+   },
+   {
+    "q": "2025Q3",
+    "net_r": -1.093
+   },
+   {
+    "q": "2025Q4",
+    "net_r": 3.989
+   },
+   {
+    "q": "2026Q1",
+    "net_r": 7.643
+   },
+   {
+    "q": "2026Q2",
+    "net_r": 9.53
+   },
+   {
+    "q": "2026Q3",
+    "net_r": -6.561
+   },
+   {
+    "q": "2026Q4",
+    "net_r": 19.017
+   }
+  ]
+ },
+ "metrics_no_timeout": {
+  "n": 44,
+  "net_r": 52.729,
+  "net_r_before_interest": 54.249,
+  "avg_r": 1.198,
+  "interest_drag_r": 1.519,
+  "win_rate": 0.2727,
+  "pf": 2.478001836440449,
+  "max_dd_r": -8.868379498333027,
+  "timeout_n": 0,
+  "filter_has": true,
+  "tp_fail": 0,
+  "sl_fail": 0,
+  "tp_fail_rate": 0.0,
+  "bootstrap_p05": 0.2173,
+  "bootstrap_net_p05": 9.563,
+  "quarter_ratio": 0.714,
+  "quarters": [
+   {
+    "q": "2025Q2",
+    "net_r": 14.008
+   },
+   {
+    "q": "2025Q3",
+    "net_r": -1.093
+   },
+   {
+    "q": "2025Q4",
+    "net_r": 7.72
+   },
+   {
+    "q": "2026Q1",
+    "net_r": 7.643
+   },
+   {
+    "q": "2026Q2",
+    "net_r": 14.372
+   },
+   {
+    "q": "2026Q3",
+    "net_r": -8.541
+   },
+   {
+    "q": "2026Q4",
+    "net_r": 20.14
+   }
+  ]
+ },
+ "criteria": {
+  "no_timeout_net_r>0": true,
+  "standard_net_r>0": true,
+  "n>=min_n": true,
+  "bootstrap_p05>min": true,
+  "quarter_positive_ratio>=min": true,
+  "tp_exceedance==0": true,
+  "sl_exceedance==0": true,
+  "interest:net_r>0": true
+ },
+ "verdict": "PASS",
+ "reject_reasons": [],
+ "exchange_info": "research/diagnostics/2026-12-21/eth_exchange_info.json",
+ "cumulative_n_trials": 51402,
+ "n_trials_added": 1
+}

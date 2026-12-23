@@ -183,3 +183,6 @@ Gate default changed to `borrow_apr=0.0` (fee/slippage still included; interest 
   - standard n37 +31.732R avg +0.858R PF2.87 DD−5.49R boot +.2939 quarter .625;
   - no-timeout n34 +31.806R avg +0.935R PF2.47 boot +.2239 quarter .625; tp/sl fail 0/0.
 - See `docs/notes/gate-apr-default-2026-12-22.md`.
+
+
+> **Archive note (2026-12-23):** old lab `scan_*.py` scripts and feature `.pkl` cache moved to `research/archive/old_scans_2026-12-23/`; release configs/strategies/reports remain here. See archive README.

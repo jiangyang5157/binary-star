@@ -73,3 +73,6 @@ Top lab candidates (no-timeout; no Gate yet):
 - No SOL candidate passes exact Gate. Long-only remains negative; short-only edge is real in lab but fails bootstrap/quarter in Gate.
 
 **SOL research conclusion:** no Gate PASS long/short in current 720d; no SOL release/binding; BTC/XAUT/ETH live unchanged.
+
+
+> **Archive note (2026-12-23):** old lab `scan_*.py` scripts and feature `.pkl` cache moved to `research/archive/old_scans_2026-12-23/`; release configs/strategies/reports remain here. See archive README.
