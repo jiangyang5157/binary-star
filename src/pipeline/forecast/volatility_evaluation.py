@@ -143,7 +143,7 @@ def evaluate_volatility_forecasts(
                     (f_metrics["pinball"] / metrics["pinball"] - 1.0) * 100.0
                 )
                 entry[f"metadata_{name}"] = baseline.metadata
-        elif spec.transform.startswith("ln_range"):
+        elif spec.transform.startswith(("ln_range", "up_excursion", "down_excursion")):
             from .volatility_baselines import ewma_level_baseline, har_baseline
 
             idx = np.asarray([r[6] for r in selected], dtype=int)

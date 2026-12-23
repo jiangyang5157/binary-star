@@ -232,6 +232,8 @@ def test_volatility_targets_match_manual_formulas_and_are_past_only():
     vol24 = target_series("ln_volume24_v1", bars, 3600000)
     share24 = target_series("taker_buy_share24_v1", bars, 3600000)
     eff24 = target_series("trend_efficiency24_v1", bars, 3600000)
+    up24 = target_series("up_excursion24_v1", bars, 3600000)
+    down24 = target_series("down_excursion24_v1", bars, 3600000)
     assert np.isnan(rv24[:24]).all() and np.isfinite(rv24[24:]).all()
     assert np.isnan(rng24[:23]).all() and np.isfinite(rng24[23:]).all()
     i = 40
@@ -243,6 +245,10 @@ def test_volatility_targets_match_manual_formulas_and_are_past_only():
     assert vol24[i] == pytest.approx(np.log(24 * 2.0), abs=1e-12)
     assert share24[i] == pytest.approx(1.2 / 2.0, abs=1e-12)
     assert eff24[i] == pytest.approx(1.0, abs=1e-12)
+    assert np.isnan(up24[:24]).all() and np.isfinite(up24[24:]).all()
+    assert np.isnan(down24[:24]).all() and np.isfinite(down24[24:]).all()
+    assert up24[i] == pytest.approx(np.log(highs[17:i + 1].max() / closes[16]), abs=1e-12)
+    assert down24[i] == pytest.approx(np.log(lows[17:i + 1].min() / closes[16]), abs=1e-12)
     changed = [dict(b) for b in bars]
     changed[-1]["close"] = 999999.0
     assert target_series("ln_rv24_v1", changed, 3600000)[i] == rv24[i]

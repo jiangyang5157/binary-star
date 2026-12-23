@@ -114,3 +114,6 @@
 原始逐 spec 评估在 [price/](price/) 和 [targets/](targets/)。
 机器可读能力汇总：[timesfm_capability_summary.json](timesfm_capability_summary.json)。
 强基线与稳健性数字：[robustness.json](robustness.json)。
+
+后续为按方向做 TP/SL 而新增的 `up_excursion24/72`、`down_excursion24/72`
+目标也未通过强基线，详见 [../excursion/README.md](../excursion/README.md)。

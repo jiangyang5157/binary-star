@@ -29,6 +29,8 @@ def target_series(transform: str, bars: list[dict], step_ms: int) -> np.ndarray:
         return np.log(close)
     if transform not in (
         "ln_rv24_v1", "ln_rv72_v1", "ln_range24_v1", "ln_range72_v1",
+        "up_excursion24_v1", "up_excursion72_v1",
+        "down_excursion24_v1", "down_excursion72_v1",
         "ln_volume24_v1", "ln_volume72_v1",
         "taker_buy_share24_v1", "taker_buy_share72_v1",
         "trend_efficiency24_v1", "trend_efficiency72_v1",
@@ -58,6 +60,30 @@ def target_series(transform: str, bars: list[dict], step_ms: int) -> np.ndarray:
         out = np.full(n, np.nan)
         with np.errstate(divide="ignore", invalid="ignore"):
             out[window - 1:] = np.log(highs / lows)
+        return out
+    # Excursion targets are anchored at the close *before* the future window:
+    # at t+h, up_excursion is ln(max(high[t+1..t+h]) / close[t]), and
+    # down_excursion is ln(min(low[t+1..t+h]) / close[t]).
+    if transform in (
+        "up_excursion24_v1", "up_excursion72_v1",
+        "down_excursion24_v1", "down_excursion72_v1",
+    ):
+        close = _col(bars, "close")
+        high = _col(bars, "high")
+        low = _col(bars, "low")
+        if (
+            (close <= 0).any() or (high <= 0).any() or (low <= 0).any()
+            or not (np.isfinite(close).all() and np.isfinite(high).all() and np.isfinite(low).all())
+        ):
+            raise ValueError("close/high/low must be finite and positive")
+        anchors = close[:n - window]
+        out = np.full(n, np.nan)
+        if transform.startswith("up_excursion"):
+            extremes = np.lib.stride_tricks.sliding_window_view(high[1:], window).max(axis=1)
+        else:
+            extremes = np.lib.stride_tricks.sliding_window_view(low[1:], window).min(axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out[window:] = np.log(extremes / anchors)
         return out
     volumes = _col(bars, "volume")
     if (volumes < 0).any() or not np.isfinite(volumes).all():

@@ -27,6 +27,10 @@ TARGET_IDS = {
     "ln_rv72_v1": "volatility_72h",
     "ln_range24_v1": "range_24h",
     "ln_range72_v1": "range_72h",
+    "up_excursion24_v1": "upside_excursion_24h",
+    "up_excursion72_v1": "upside_excursion_72h",
+    "down_excursion24_v1": "downside_excursion_24h",
+    "down_excursion72_v1": "downside_excursion_72h",
     "ln_volume24_v1": "volume_24h",
     "ln_volume72_v1": "volume_72h",
     "taker_buy_share24_v1": "taker_buy_share_24h",
@@ -42,11 +46,13 @@ OTHER_FINDINGS = {
         "price_direction": "not supported as a stable edge in 15m/1h tests",
         "covariates": "calendar-only showed only small 15m improvement; not promoted",
         "volume": "strong magnitude forecast but likely activity/liquidity information, not alpha direction",
+        "excursion": "tested for directional TP/SL bounds; not better than strong baselines",
     },
     "XAUTUSDT": {
         "price_direction": "no reliable direction edge; covariates improve long-horizon pinball slightly, not direction accuracy",
         "covariates": "unlike BTC, most covariate groups improve long-horizon pinball vs no-cov; requires stronger price baselines",
         "volume": "strong magnitude forecast but likely activity/liquidity information, not alpha direction",
+        "excursion": "tested for directional TP/SL bounds; not better than strong baselines",
     },
 }
 
@@ -172,7 +178,10 @@ def build(symbol: str) -> dict:
             },
             "verdict": verdict,
             "candidate_use": candidate_use,
-            "direction_meaning": "not_price_direction",
+            "direction_meaning": (
+                "directional_excursion_boundary"
+                if "excursion" in transform else "not_price_direction"
+            ),
             "caveat": "; ".join(caveats),
             "evaluation_report": rec["_path"],
         }

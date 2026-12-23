@@ -1,6 +1,6 @@
 {
   "schema": "timesfm_capability_summary/v1",
-  "generated_at_utc": "2026-12-23T14:56:48+00:00",
+  "generated_at_utc": "2026-12-23T22:59:15+00:00",
   "status": "research_only_not_policy_ready",
   "scope": {
     "symbol": "BTCUSDT",
@@ -47,6 +47,142 @@
     }
   },
   "targets": {
+    "downside_excursion_24h": {
+      "spec_id": "btc_down_excursion24_1h_t1024_h24_v1",
+      "spec_hash": "d6904dbc73e8a811",
+      "target_transform": "down_excursion24_v1",
+      "unit": "ln_future_low_return_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.006491986889331972,
+          "coverage_80": 0.7617602427921093,
+          "interval_width_log": 0.04118314794192659,
+          "median_abs_error": 0.01632424103210642,
+          "direction_accuracy": 0.716236722306525
+        },
+        "baseline_persistence": {
+          "pinball": 0.008718668737529165,
+          "coverage_80": 0.7374810318664643,
+          "interval_width_log": 0.052770819937458205,
+          "median_abs_error": 0.021149987553521057,
+          "direction_accuracy": 0.4946889226100152
+        },
+        "baseline_unconditional": {
+          "pinball": 0.0064548832553131905,
+          "coverage_80": 0.7572078907435509,
+          "interval_width_log": 0.03746426524352208,
+          "median_abs_error": 0.0158101551800061,
+          "direction_accuracy": 0.7420333839150227
+        },
+        "pinball_improvement_vs_persistence_pct": -25.53924131344192,
+        "pinball_improvement_vs_unconditional_pct": 0.5748149509635203
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": false
+      },
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": -0.44209722444089605,
+        "metrics": {
+          "ewma_level": {
+            "pinball": 0.007132792641070672,
+            "coverage_80": 0.7359635811836115,
+            "interval_width_log": 0.039563676033551376,
+            "median_abs_error": 0.017020100618694717,
+            "direction_accuracy": 0.716236722306525
+          },
+          "har": {
+            "pinball": 0.0065208152324857105,
+            "coverage_80": 0.7526555386949925,
+            "interval_width_log": 0.0362429970944847,
+            "median_abs_error": 0.01582791576808186,
+            "direction_accuracy": 0.7283763277693475
+          }
+        },
+        "improvement_pct": {
+          "ewma_level": -8.983939166392362,
+          "har": -0.44209722444089605
+        }
+      },
+      "verdict": "strong_baseline_not_cleared",
+      "candidate_use": [],
+      "direction_meaning": "directional_excursion_boundary",
+      "caveat": "vs strongest baseline har: pinball -0.4% (negative=better)",
+      "evaluation_report": "research/forecast_eval/excursion/btc_down_excursion24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "downside_excursion_72h": {
+      "spec_id": "btc_down_excursion72_1h_t1024_h72_v1",
+      "spec_hash": "b2eca98f8469c978",
+      "target_transform": "down_excursion72_v1",
+      "unit": "ln_future_low_return_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.013533351879781828,
+          "coverage_80": 0.7056145675265554,
+          "interval_width_log": 0.0741919873830649,
+          "median_abs_error": 0.033309706717878466,
+          "direction_accuracy": 0.7283763277693475
+        },
+        "baseline_persistence": {
+          "pinball": 0.018183202111100784,
+          "coverage_80": 0.6403641881638846,
+          "interval_width_log": 0.08350710290765234,
+          "median_abs_error": 0.04299824871593533,
+          "direction_accuracy": 0.47040971168437024
+        },
+        "baseline_unconditional": {
+          "pinball": 0.012361481038208135,
+          "coverage_80": 0.701062215477997,
+          "interval_width_log": 0.0599521416883404,
+          "median_abs_error": 0.0295047559824124,
+          "direction_accuracy": 0.7344461305007587
+        },
+        "pinball_improvement_vs_persistence_pct": -25.572229813582936,
+        "pinball_improvement_vs_unconditional_pct": 9.480019731871558
+      },
+      "checks": {
+        "passes_persistence_gate": false,
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": false
+      },
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": 5.514906052976731,
+        "metrics": {
+          "ewma_level": {
+            "pinball": 0.014848453288697844,
+            "coverage_80": 0.7298937784522003,
+            "interval_width_log": 0.0751291131830595,
+            "median_abs_error": 0.03456946786368373,
+            "direction_accuracy": 0.7207890743550834
+          },
+          "har": {
+            "pinball": 0.012826009505222918,
+            "coverage_80": 0.7723823975720789,
+            "interval_width_log": 0.06485186914121174,
+            "median_abs_error": 0.03023991588778497,
+            "direction_accuracy": 0.7389984825493171
+          }
+        },
+        "improvement_pct": {
+          "ewma_level": -8.856824231767146,
+          "har": 5.514906052976731
+        }
+      },
+      "verdict": "rejected_by_strong_baseline",
+      "candidate_use": [],
+      "direction_meaning": "directional_excursion_boundary",
+      "caveat": "80% coverage 70.6% is outside 75-85%; vs strongest baseline har: pinball +5.5% (negative=better)",
+      "evaluation_report": "research/forecast_eval/excursion/btc_down_excursion72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
     "range_24h": {
       "spec_id": "btc_log_range24_1h_t1024_h24_v1",
       "spec_hash": "a2608028aa638701",
@@ -383,6 +519,142 @@
       "caveat": "no statistical strong baseline was evaluated for this target family",
       "evaluation_report": "research/forecast_eval/target_screen/btc_trend_efficiency72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
     },
+    "upside_excursion_24h": {
+      "spec_id": "btc_up_excursion24_1h_t1024_h24_v1",
+      "spec_hash": "5c61fe8367c986ca",
+      "target_transform": "up_excursion24_v1",
+      "unit": "ln_future_high_return_24h",
+      "horizon_steps": 24,
+      "horizon_hours": 24,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.004849601572640135,
+          "coverage_80": 0.7572078907435509,
+          "interval_width_log": 0.03484340697069043,
+          "median_abs_error": 0.012125046403328331,
+          "direction_accuracy": 0.7314112291350531
+        },
+        "baseline_persistence": {
+          "pinball": 0.007027226460098168,
+          "coverage_80": 0.7420333839150227,
+          "interval_width_log": 0.04688872343935868,
+          "median_abs_error": 0.016743056718068274,
+          "direction_accuracy": 0.44309559939301973
+        },
+        "baseline_unconditional": {
+          "pinball": 0.004604496227923528,
+          "coverage_80": 0.7647951441578149,
+          "interval_width_log": 0.033138581880079634,
+          "median_abs_error": 0.011312499803250456,
+          "direction_accuracy": 0.7556904400606981
+        },
+        "pinball_improvement_vs_persistence_pct": -30.988397767212582,
+        "pinball_improvement_vs_unconditional_pct": 5.323173971349782
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": false
+      },
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": 4.300066430679772,
+        "metrics": {
+          "ewma_level": {
+            "pinball": 0.004924690608768792,
+            "coverage_80": 0.7708649468892261,
+            "interval_width_log": 0.03548781072965306,
+            "median_abs_error": 0.012187133851235717,
+            "direction_accuracy": 0.701062215477997
+          },
+          "har": {
+            "pinball": 0.0046496629758747965,
+            "coverage_80": 0.7723823975720789,
+            "interval_width_log": 0.03358600958043462,
+            "median_abs_error": 0.011516607671640174,
+            "direction_accuracy": 0.7450682852807283
+          }
+        },
+        "improvement_pct": {
+          "ewma_level": -1.524746265175625,
+          "har": 4.300066430679772
+        }
+      },
+      "verdict": "rejected_by_strong_baseline",
+      "candidate_use": [],
+      "direction_meaning": "directional_excursion_boundary",
+      "caveat": "vs strongest baseline har: pinball +4.3% (negative=better)",
+      "evaluation_report": "research/forecast_eval/excursion/btc_up_excursion24_1h_t1024_h24_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
+    "upside_excursion_72h": {
+      "spec_id": "btc_up_excursion72_1h_t1024_h72_v1",
+      "spec_hash": "50a51847b43e6c6c",
+      "target_transform": "up_excursion72_v1",
+      "unit": "ln_future_high_return_72h",
+      "horizon_steps": 72,
+      "horizon_hours": 72,
+      "n_forecasts": 659,
+      "metrics": {
+        "forecast": {
+          "pinball": 0.008111742220743155,
+          "coverage_80": 0.7572078907435509,
+          "interval_width_log": 0.05967569409138968,
+          "median_abs_error": 0.020561126748517337,
+          "direction_accuracy": 0.7587253414264037
+        },
+        "baseline_persistence": {
+          "pinball": 0.010445391397438367,
+          "coverage_80": 0.7268588770864947,
+          "interval_width_log": 0.07576576604700333,
+          "median_abs_error": 0.025374869540004327,
+          "direction_accuracy": 0.47344461305007585
+        },
+        "baseline_unconditional": {
+          "pinball": 0.007631332204352197,
+          "coverage_80": 0.7541729893778453,
+          "interval_width_log": 0.061584070042433416,
+          "median_abs_error": 0.01896915506232241,
+          "direction_accuracy": 0.7602427921092565
+        },
+        "pinball_improvement_vs_persistence_pct": -22.341423962988284,
+        "pinball_improvement_vs_unconditional_pct": 6.295231337419405
+      },
+      "checks": {
+        "passes_persistence_gate": true,
+        "beats_unconditional_by_5pct": false,
+        "beats_best_strong_baseline_by_5pct": false
+      },
+      "strong_baseline": {
+        "best": "har",
+        "best_pinball_improvement_pct": 11.846270141340742,
+        "metrics": {
+          "ewma_level": {
+            "pinball": 0.008415036691627582,
+            "coverage_80": 0.7465857359635811,
+            "interval_width_log": 0.061635171886436635,
+            "median_abs_error": 0.021253060139839634,
+            "direction_accuracy": 0.7207890743550834
+          },
+          "har": {
+            "pinball": 0.0072525817897121665,
+            "coverage_80": 0.7420333839150227,
+            "interval_width_log": 0.05439652597959656,
+            "median_abs_error": 0.018383840491981208,
+            "direction_accuracy": 0.7905918057663126
+          }
+        },
+        "improvement_pct": {
+          "ewma_level": -3.604196654141578,
+          "har": 11.846270141340742
+        }
+      },
+      "verdict": "rejected_by_strong_baseline",
+      "candidate_use": [],
+      "direction_meaning": "directional_excursion_boundary",
+      "caveat": "vs strongest baseline har: pinball +11.8% (negative=better)",
+      "evaluation_report": "research/forecast_eval/excursion/btc_up_excursion72_1h_t1024_h72_v1_timesfm3_mlx_research_2026-09-01_2026-12-19_stride4h.json"
+    },
     "volatility_24h": {
       "spec_id": "btc_log_rv24_1h_t1024_h24_v1",
       "spec_hash": "a51c620c8b0ed0d1",
@@ -650,6 +922,7 @@
   "other_findings": {
     "price_direction": "not supported as a stable edge in 15m/1h tests",
     "covariates": "calendar-only showed only small 15m improvement; not promoted",
-    "volume": "strong magnitude forecast but likely activity/liquidity information, not alpha direction"
+    "volume": "strong magnitude forecast but likely activity/liquidity information, not alpha direction",
+    "excursion": "tested for directional TP/SL bounds; not better than strong baselines"
   }
 }

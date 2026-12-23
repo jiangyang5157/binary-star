@@ -13,9 +13,12 @@ def test_capability_summary_is_self_consistent_and_not_policy_ready():
     assert s["schema"] == "timesfm_capability_summary/v1"
     assert s["status"] == "research_only_not_policy_ready"
     assert s["scope"]["evaluation"]["n_origins"] == 659
-    assert len(s["targets"]) == 10
+    assert len(s["targets"]) == 14
     for target in s["targets"].values():
-        assert target["direction_meaning"] == "not_price_direction"
+        if "excursion" in target["target_transform"]:
+            assert target["direction_meaning"] == "directional_excursion_boundary"
+        else:
+            assert target["direction_meaning"] == "not_price_direction"
         spec = load_forecast_input_spec(target["spec_id"])
         assert spec.transform == target["target_transform"]
         assert spec.horizon_steps == target["horizon_steps"]
@@ -48,3 +51,7 @@ def test_xaut_summary_keeps_the_strong_range_candidate_separate():
     assert s["targets"]["volatility_24h"]["verdict"] == "strong_signal_coverage_fail"
     assert s["targets"]["volatility_24h"]["metrics"]["forecast"]["coverage_80"] < 0.75
     assert s["targets"]["range_24h"]["n_forecasts"] == 659
+    assert len(s["targets"]) == 14
+    assert s["targets"]["upside_excursion_24h"]["verdict"] in (
+        "rejected_by_strong_baseline", "strong_baseline_not_cleared"
+    )
