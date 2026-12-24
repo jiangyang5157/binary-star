@@ -530,7 +530,7 @@ def dashboard_live_start(request: Request, symbol: str = Query(...),
                      risk_pct: Optional[float] = None, cap_usdt: Optional[float] = None,
                      mode: str = Query("live", pattern="^(live|paper)$"),
                      equity_usdt: Optional[float] = None,
-                     strategy_mode: str = Query("python", pattern="^(python|llm)$")) -> dict:
+                     strategy_mode: str = Query("llm", pattern="^(python|llm)$")) -> dict:
     cfg = load_system_config()
     try:
         risk_pct = validate_risk_pct(risk_pct)

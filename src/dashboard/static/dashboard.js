@@ -434,7 +434,7 @@
     function modePill(m) { return '<span class="mode-pill ' + (m === "paper" ? 'paper' : 'live') + '">' + (m === "paper" ? 'PAPER LIVE' : 'LIVE') + '</span>'; }
     function val(id) { var x = (document.getElementById(id).value || "").trim(); return x === "" ? null : Number(x); }
     function currentSymbol() { return document.querySelector("#live-sections [data-live-section]") ? document.querySelector("#live-sections [data-live-section]").getAttribute("data-live-section") : null; }
-    function getState(sym) { if (!state[sym]) state[sym] = {risk: "1", cap: "", equity: "1000", strategy: "python"}; return state[sym]; }
+    function getState(sym) { if (!state[sym]) state[sym] = {risk: "1", cap: "", equity: "1000", strategy: "llm"}; return state[sym]; }
     function riskErrorFor(sym) {
       var raw = (getState(sym).risk || "").trim();
       if (raw === "") return "";
@@ -649,7 +649,7 @@
           '<span>closed this session <b class="mono">' + esc(sessionClosed) + '</b></span></div>' +
         alertHtml + positionLane(s) + decisionStrip(s) + holdChecks(s) + lifecycleHtml(s.lifecycle, s) +
         '<div class="live-fields">' +
-          '<div class="field tight"><label class="lbl" for="live-strategy-' + esc(sym) + '">Strategy</label><select class="input" id="live-strategy-' + esc(sym) + '" data-live-input="strategy" data-symbol="' + esc(sym) + '" title="Python: deterministic Step4 strategy. LLM: 1h Light Gate -> TimesFM -> LLM -> Hard Guard."' + disabled + '><option value="python"' + (st.strategy === "python" ? ' selected' : '') + '>Python (Step4)</option><option value="llm"' + (st.strategy === "llm" ? ' selected' : '') + '>LLM (Light Gate + Guard)</option></select></div>' +
+          '<div class="field tight"><label class="lbl" for="live-strategy-' + esc(sym) + '">Strategy</label><select class="input" id="live-strategy-' + esc(sym) + '" data-live-input="strategy" data-symbol="' + esc(sym) + '" title="LLM Strategy: 1h Light Gate -> TimesFM -> LLM -> Hard Guard. Python Rules: deterministic PDVA rules."' + disabled + '><option value="llm"' + (st.strategy === "llm" ? ' selected' : '') + '>LLM Strategy (Light Gate + Guard)</option><option value="python"' + (st.strategy === "python" ? ' selected' : '') + '>Python Rules (Deterministic)</option></select></div>' +
           '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk %</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="1.0" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = 1% default."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
           '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div><div class="small muted" style="margin-top:2px">Risk base &amp; max notional — not max loss. Blank = equity.</div></div>' +
           '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">' + esc(eqLabel) + '</label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eqInputVal) + '" placeholder="' + (isPaper ? "1000" : "—") + '"' + eqReadonly + eqAttrs + ' title="' + (isPaper ? 'Simulated paper equity used as risk base when Cap is blank. No Binance account is read.' : 'Read-only: fetched at Start and at each cycle.') + '"></div><div class="small muted" style="margin-top:2px">' + eqHelp + '</div><div class="live-risk-error" data-live-equity-error="' + esc(sym) + '">' + '' + '</div></div>' +
@@ -736,7 +736,7 @@
       var isPaper = liveMode === "paper";
       var err = riskErrorFor(sym); var capErr = capErrorFor(sym);
       if (err || capErr) { alert("Fix inputs first: " + (err || capErr)); return; }
-      var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap); var strat = st.strategy === "llm" ? "llm" : "python";
+      var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap); var strat = st.strategy === "python" ? "python" : "llm";
       if (isPaper) {
         var eq = 1000;
         if (!window.confirm("START PAPER LIVE for " + sym + " (" + strat.toUpperCase() + ")?\nSame live analysis/decision/risk sizing; simulated fills only; no Binance orders.\nPaper equity $" + eq + "; cap " + (cap == null ? "none (risk base = paper equity)" : "$" + cap) + "; risk " + (risk == null ? "1" : risk) + "% of risk base; separate paper ledger.")) return;
