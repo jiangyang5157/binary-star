@@ -568,8 +568,8 @@
     (r.body.symbols || []).forEach(function (s) {
       var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o);
     });
-    if (Array.prototype.some.call(sel.options, function (o) { return o.value === "XAUTUSDT"; })) sel.value = "XAUTUSDT";
-    else if (sel.options.length) sel.selectedIndex = 1;
+    if (Array.prototype.some.call(sel.options, function (o) { return o.value === "BTCUSDT"; })) sel.value = "BTCUSDT";
+    else if (sel.options.length) sel.selectedIndex = 0;
     updateChannelUi();
     loadLatest();
     refreshLiveState();

@@ -321,8 +321,10 @@
       var o = document.createElement("option");
       o.value = symName; o.textContent = symName; sel.appendChild(o);
     });
-    if (Array.prototype.some.call(sel.options, function (o) { return o.value === "XAUTUSDT"; })) {
-      sel.value = "XAUTUSDT";
+    if (Array.prototype.some.call(sel.options, function (o) { return o.value === "BTCUSDT"; })) {
+      sel.value = "BTCUSDT";
+    } else if (sel.options.length) {
+      sel.selectedIndex = 0;
     }
     loadForecast();
   }).catch(function (e) { notice.textContent = "读取 symbol 列表失败：" + String(e && e.message || e); });

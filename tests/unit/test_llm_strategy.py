@@ -250,6 +250,12 @@ def test_dashboard_exposes_llm_single_run_controls():
     order = [page.index('id="llm-strategy-run"'), page.index('id="forecast-viewer"'),
              page.index("Symbol（精度 / 最小下单量）")]
     assert order == sorted(order)
+    assert '<select class="input" id="ls-symbol"></select>' in page
+    assert '<select class="input" id="fv-symbol"></select>' in page
+    nav_order = ["/overview", "/live", "/tools", "/decisions", "/audits",
+                 "/performance", "/data", "/logs"]
+    nav_pos = [page.index('data-nav="' + path + '"') for path in nav_order]
+    assert nav_pos == sorted(nav_pos) and "Data & Config</a>" in page
     assert '<option value="chat_manual" selected>' in page
     assert 'id="ls-cap"' in page and 'data-no-spin="cap" value="500"' in page
     denied = c.post("/api/tools/llm-strategy/submit-live",

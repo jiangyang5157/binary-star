@@ -148,6 +148,8 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   read-only from `config/execution.yaml`; there is no account sizing block in
   `config/llm_strategy.yaml`.
 - Tools section order: **LLM 单次策略 → TimesFM 风险预测 → Position size**.
+  Both the LLM and TimesFM Symbol selects default to **BTCUSDT** and have no
+  blank `—` option; Position size keeps its generic blank option.
 - Python validation is advisory in the ticket/popup and never removes the
   submit button; the execution layer's unavoidable OrderIntent/broker checks
   still apply. A run_id can be submitted at most once (ledger-enforced), and a

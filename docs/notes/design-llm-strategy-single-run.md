@@ -629,7 +629,8 @@ strategy layer:
 
 Suggested defaults (all easy to change in design):
 
-1. First symbol: **XAUTUSDT** only; allow BTC later.
+1. Symbols: **XAUTUSDT** and **BTCUSDT**; both Tools Symbol selects default
+   to **BTCUSDT** and have no blank option.
 2. Timeframe: **1h decisions** with 15m micro context.
 3. Output: **single LIMIT only** (no market orders in v1).
 4. `valid_for_hours` is model-provided within **1–72h** (max = longest

@@ -48,7 +48,9 @@
 
 ## LLM single-run — implemented v0/v1 state
 
-- Entry: `/tools` → “LLM 单次策略”. Channel defaults to `config/llm_strategy.yaml channel`.
+- Entry: `/tools` → “LLM 单次策略” (section order LLM → TimesFM → Position
+  size). Channel defaults to `config/llm_strategy.yaml channel` (chat_manual);
+  both LLM and TimesFM Symbol selects default to BTCUSDT with no blank option.
 - Input: Step2 8 slices + 48×1h + 32×15m recent bars + four Step2F targets
   (q10/q50/q90 display units) + account context + provenance/hash.
 - Model: `deepseek-flash`, temperature 0, `thinking: enabled`,

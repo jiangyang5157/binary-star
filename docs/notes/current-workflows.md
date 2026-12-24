@@ -152,7 +152,8 @@ user clicks 「提交 Live LIMIT」 → modal + checkbox
 ### Channel switch — API vs chat_manual
 
 `config/llm_strategy.yaml` has a default `channel: chat_manual`; the Tools
-Channel select can override per run (API or Chat manual).
+Channel select can override per run (API or Chat manual). Both the LLM and
+TimesFM Symbol selects default to BTCUSDT and contain no blank option.
 
 ```text
 API:       single-run → DeepSeek API → finalize → llm_strategy_run
