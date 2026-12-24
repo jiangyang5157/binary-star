@@ -32,8 +32,8 @@ not an order.
 - No live order, no simulated submission, no `OrderIntent`, no change to any
   StrategyDecision / portfolio / execution / live binding.
 - No strategy templates, named setups, indicator recipes, direction gates, RR
-  thresholds, deterministic confidence scoring, or critic/debate loop. The
-  model's own decision-level confidence is recorded as self-report only.
+  thresholds, confidence scoring, or critic/debate loop. An uncalibrated
+  self-reported confidence adds little; it is removed from v1.
 - No quality evaluation yet; first make the pipeline, input and output clean
   and inspectable. Evaluation (fill model, fees, folds, OOS) comes later.
 - No automatic looping. One click = one frozen 1h state = one LLM call.
@@ -115,8 +115,8 @@ Lessons for this design:
    `direction` mandates, no pre-written entry/exit rules. The model may choose
    any setup it sees in the observations and forecasts.
 3. **Minimal output.** `HOLD` or one `LIMIT` order with side, limit, SL, TP,
-   validity, plus one decision-level confidence and a short rationale. No
-   size, leverage, or multi-leg orders.
+   validity, plus a short rationale. No size, leverage, confidence or
+   multi-leg orders.
 4. **Validation, not a strategy.** Code checks structure, finite numbers, and
    order direction and computes neutral facts; it never edits the decision or
    decides whether the trade idea is good.
@@ -199,7 +199,8 @@ needed.
 
 ### 5.1 Structure
 
-Conceptual payload (fields can be trimmed after seeing token usage):
+Exact top-level contract for v1 (nested observation slices are the existing
+Observation fields, copied without reinterpretation):
 
 ```json
 {
@@ -239,13 +240,34 @@ Conceptual payload (fields can be trimmed after seeing token usage):
       }
     ]
   },
-  "quality": {"warnings": [], "missing": []},
   "provenance": {
     "observation_key": "...", "forecast_keys": {"range_24h": "..."},
     "input_hash": "..."
   }
 }
 ```
+
+Required field rules:
+
+| field | source / rule |
+|---|---|
+| `schema` | constant `llm_strategy_input/v1` |
+| `symbol`, `timeframe` | `XAUTUSDT`, `1h` (v1) |
+| `decision_as_of_ms`, `information_cutoff_ms` | Step2F cutoff; both equal |
+| `observation_bar_open_ms` | latest Step2 Observation `ts`; equals cutoff − 15m |
+| `reference_price` | latest Step2 `context.last_price`; this exact number must be echoed by the LLM |
+| `account_context` | deterministic account/config snapshot: `position=flat`, `open_orders=0`, `risk_budget_usdt`, `max_notional_usdt`, `max_leverage`, `taker_fee_rate` |
+| `observation` | exactly these eight slices of the latest Step2 Observation: `context`, `timeframes`, `levels`, `positioning`, `liquidation_estimates`, `cross_asset`, `regime`, `quality`; values copied verbatim, no extra selections |
+| `recent_bars.15m` | exactly the last 32 closed 15m bars (ascending); each has `ts_ms,open,high,low,close,volume` |
+| `recent_bars.1h` | exactly the last 48 closed 1h bars (ascending); same six fields |
+| `forecast.information_cutoff_ms` | must equal `decision_as_of_ms` |
+| `forecast.targets` | the four current Tool targets in order `range_24h, volatility_24h, volatility_72h, range_72h`; each target has `target_id`, `spec_id`, `horizon_hours`, `unit`, `available`, `quantile_levels`, `quantiles`, `research`; `quantiles` is the final horizon row in **display units** (range: `exp(q)−1` percent; vol: `exp(q)` percent per hour) |
+| `provenance` | `observation_key`, `forecast_keys`, `input_hash`; hash computed over canonical JSON of the input, excluding the hash field |
+
+No arbitrary "max payload bytes" gate in v1. The payload is bounded by the exact
+list rules above; record actual prompt/input token usage. If it is too large for
+the model, treat that as an operational error and adjust the selection rule
+later — do not silently trim fields.
 
 ### 5.2 What actually goes in
 
@@ -254,9 +276,9 @@ Conceptual payload (fields can be trimmed after seeing token usage):
   units and sign conventions unchanged from Observation.
 - `levels` (POC/VAH/VAL, nearest support/resistance, HVN/LVN zones and
   sources), `regime`, `positioning`, `liquidation_estimates`, `cross_asset`,
-  `quality`; if a large list must be capped, state the cap explicitly.
-- **Recent raw bars**: a bounded tail (e.g. last 48×1h and 32×15m) to give the
-  model actual path shape without feeding the 1024-value forecast-input arrays.
+  `quality`; include the existing lists verbatim (no extra strategy filtering).
+- **Recent raw bars**: exactly the last 48×1h and 32×15m to give the model
+  actual path shape without feeding the 1024-value forecast-input arrays.
 - **Step2F**: all four current Tool targets (`range_24h`, `volatility_24h`,
   `volatility_72h`, `range_72h`) at their final horizon. Include all nine
   quantiles if available, plus horizon/unit/research status. Never give the 24
@@ -323,7 +345,6 @@ Model returns **only**:
 {
   "reference_price": 3624.16,
   "action": "LIMIT",
-  "confidence": 64,
   "order": {
     "side": "long",
     "limit_price": 3600.00,
@@ -338,7 +359,7 @@ Model returns **only**:
 or:
 
 ```json
-{"reference_price": 3624.16, "action": "HOLD", "confidence": 41,
+{"reference_price": 3624.16, "action": "HOLD",
  "order": null, "rationale": "2-8 short sentences."}
 ```
 
@@ -347,13 +368,14 @@ or:
   must copy it exactly; a mismatch is a structural error.
 - `side`: `long|short`; only a resting `LIMIT` in v1.
 - `limit_price`, `stop_loss`, `take_profit`: plain quote-currency numbers.
-- `valid_for_hours`: integer 1–168 (outer mechanical bound). It says how long
-  the resting order is valid; it is not a profit target.
-- `confidence`: **decision-level** self-report, 0–100 integer. It belongs to
-  the chosen action, so HOLD also has one: "how confident I am that HOLD is
-  the right decision now". It is **not** an order-level probability that TP
-  is hit, not expected R, and not a deterministic confidence score. A separate
-  order/TP probability can be added later only with calibration.
+- `valid_for_hours`: integer **1–72**. It says how long the resting order is
+  valid; it is not a profit target. 72h is the longest validated Step2F horizon
+  we provide — do not accept a horizon beyond what the model can see.
+  It does not have to equal a forecast horizon; shorter is allowed.
+- **v1 has no confidence field.** A raw self-reported number was considered
+  and deliberately dropped: it is uncalibrated, invites false precision and
+  adds no decision value. Revisit only after a larger evaluation can give it
+  a reference scale; do not silently use it as a gate.
 - No `qty`, `leverage`, `risk_percent`, or `template`.
 - `rationale`: short, public explanation, not hidden chain-of-thought. Usually
   2–4 short sentences are plenty; allow up to 8 and cap around 600 characters.
@@ -368,8 +390,8 @@ replace a proposal with HOLD, or add a separate quality verdict. Invalid →
 record `status=invalid` and keep the original proposal with reasons.
 
 - JSON parse; `action` exactly `HOLD` or `LIMIT`; no unknown action.
-- `reference_price` matches the frozen input `reference_price`; `confidence`
-  is an integer 0–100 and rationale is present.
+- `reference_price` matches the frozen input `reference_price`; rationale is
+  present.
 - HOLD → `order` must be `null`.
 - LIMIT → `order` present with only allowed fields; finite positive numbers;
   valid side.
@@ -377,7 +399,7 @@ record `status=invalid` and keep the original proposal with reasons.
 - Short: `take_profit < limit_price < stop_loss`.
 - Long limit must be at/below the frozen reference price; short limit at/above
   it (a crossed "limit" is not a resting limit).
-- `valid_for_hours` in 1–168.
+- `valid_for_hours` in 1–72 (no requirement that it equal the forecast horizon).
 - Do not require a particular RR, ATR distance, structure anchor, trend
   alignment, or direction. Those are **strategy quality**, not order validity,
   and are explicitly out of scope for v1.
@@ -417,13 +439,27 @@ are not gates, rankings, confidence scores, or advice. A value like "SL is
 0.4 ATR below nearest support" is factual; "SL is unprotected" would be a
 strategy verdict and must not be emitted.
 
+Concretely, the facts block uses numbers and fixed enums, not judgement prose:
+
+| Factual output | Do not output |
+|---|---|
+| `SL is 0.4 ATR below nearest support` | `SL is protected` |
+| `RR gross = 1.2` | `RR is too low` |
+| `cluster lies between entry and SL` | `liquidation is a magnet` |
+| `TP distance = 1.4 × range24 q50` | `TP is likely / reasonable` |
+| `valid_for_hours = 24; forecast horizon = 72h` | `holding window is appropriate` |
+
+The renderer may lay these fields out in a readable sentence, but it must keep
+the same neutral wording. Validator failure uses the word "invalid" only for
+structural failure, never for a low-quality trade idea.
+
 ### 7.3 One-call policy
 
 - One user click → one LLM call. No critic, no self-review, no second
   "synthesis" round, no prompt surgery.
 - If the response is invalid: preserve it and the reason; no hidden retry.
-- If the model returns HOLD: accept and show it; its self-reported `confidence`
-  is stored as-is and labelled uncalibrated, never used as a gate.
+- If the model returns HOLD: accept and show it; no confidence score is
+  requested or required.
 - Re-clicking on the same frozen input should reuse the stored run by key
   (prompt_hash, model, settings, input_hash) rather than spend another call.
   An explicit force-new request can sample again in a later iteration.
@@ -484,8 +520,8 @@ Evaluation must not call the LLM again. It reads the saved proposals as-is.
 - R: calculate gross R, fee R, net R; report total/expectancy, max DD,
   bootstrap CI, and time folds. Use the same cost/slippage definitions as
   the existing audit, not a new "research-only" cost model.
-- `confidence`: record its calibration only as an exploratory diagnostic
-  (e.g. Brier-like/quantile bins), never use it as a selection gate.
+- Confidence was removed from v1; if a later version adds it, calibrate it only
+  as an exploratory diagnostic and never use it as a gate.
 - This single-run UI is not where the estimate lives: a single observation
   says nothing about HOLD rate or fill rate. Those need the historical batch
   replay after the single-run record format is stable.
@@ -520,7 +556,7 @@ in live decisions. Suggested shape:
   "input": {},
   "response": {"raw_text": "...", "usage": {}, "finish_reason": "..."},
   "validation": {"valid": true, "errors": []},
-  "decision": {"reference_price": 3624.16, "action": "HOLD", "confidence": 41,
+  "decision": {"reference_price": 3624.16, "action": "HOLD",
                "order": null, "rationale": "..."},
   "facts": {
     "rr_gross": null,
@@ -555,7 +591,7 @@ strategy layer:
 - during run: step statuses (fetch → Observation → forecast → LLM → save);
 - result card:
   - `as_of`, reference price, `HOLD` / `LIMIT LONG` / `LIMIT SHORT`, prices,
-    LLM-reported confidence, structural validity;
+    structural validity;
   - **LLM decision block** exactly as returned (order + rationale);
   - separately **Python facts block**: RR/risk%/fee_R, level/liquidation/forecast
     relations with neutral labels; clearly marked "facts, not advice";
@@ -570,16 +606,16 @@ Suggested defaults (all easy to change in design):
 1. First symbol: **XAUTUSDT** only; allow BTC later.
 2. Timeframe: **1h decisions** with 15m micro context.
 3. Output: **single LIMIT only** (no market orders in v1).
-4. `valid_for_hours` is model-provided (1–168) or fixed? — default allow
-   model-provided within bound.
+4. `valid_for_hours` is model-provided within **1–72h** (max = longest
+   validated forecast horizon); not fixed and not required to equal it.
 5. Include bounded recent raw bars in addition to Step2 summary? — default yes
    (48×1h + 32×15m), to let the model see path shape.
 6. Include all four current Step2F targets or only `range24`? — default all four,
    with research status; Step2F remains optional in the input type for ablation.
 7. No screenshot/image in v1.
 8. `rationale`: target 2–4 short sentences, allow up to 8 (≤~600 chars).
-9. Output `reference_price` (echo of the input anchor) and top-level
-   `confidence` for both HOLD and LIMIT; no separate order confidence.
+9. Output `reference_price` (echo of the input anchor). No confidence field
+   in v1; it was deliberately dropped until it can be calibrated.
 
 ## 11. Later, after this design is stable
 
