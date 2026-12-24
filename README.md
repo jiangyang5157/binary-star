@@ -19,7 +19,7 @@ and ETH data/instruments are still retained in the broader data registry.
 - **ENTER order-intent email** is sent for both modes (Gmail SMTP, HTML + plain text; not TP/SL, not fill confirmation). See [`docs/notes/order-email-2026-12-23.md`](docs/notes/order-email-2026-12-23.md).
 - `Stop` cancels an unfilled pending entry after the loop is quiescent; unresolved pending/position keeps the stopped card and blocks mode switching / same-symbol restart. No auto-close / no flatten.
 - **No Arm/Disarm step**; live Start is per symbol after selecting Live. Dashboard is local-only (`127.0.0.1`); `DASHBOARD_TOKEN`/CSRF hardening is a known pending security item.
-- Tests: **277 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes, the Forecast-layer tests, volatility-target tests, capability-summary tests (including the XAUT split), the read-only ForecastView/tool tests, on-demand refresh tests, and the Step2 liquidation-estimate tests.
+- Tests: **278 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes, the Forecast-layer tests, volatility-target tests, capability-summary tests (including the XAUT split), the read-only ForecastView/tool tests, on-demand data/forecast refresh tests, and the Step2 liquidation-estimate tests.
 - Research status: Gate is still **in-sample**; current strategies are canaries, not out-of-sample validated. Read the review before real size: [`full-project-code-review-2026-12-23.md`](docs/reviews/full-project-code-review-2026-12-23.md).
 
 ## What the system is
@@ -100,12 +100,13 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   `/api/tools/forecast?symbol=...`). It reads the latest stored TimesFM forecast cache and
   shows `range24` / `vol24/72` plus a separate market background snapshot; it never places orders or
   writes forecasts. Stale forecasts are explicitly marked.
-- “生成最新预测” button → POST `/api/tools/forecast/refresh?symbol=...`: picks the latest
-  **closed** 1h bar, builds the existing immutable snapshot, runs the same forecast stage
-  with one backend for the four risk-target specs, and reuses an existing forecast for the
-  same bar. It uses `FORECAST_PYTHON` if set, otherwise `.venv-forecast/bin/python`.
-  It does not refresh the market data itself; if the latest bar is already forecast, it returns
-  `already_latest`.
+- “拉取最新行情并预测” button → POST `/api/tools/forecast/refresh?symbol=...`: first calls
+  Step1 `ensure_history` to pull missing 1h/15m klines + derived, rebuilds the latest 15m
+  Observation for market context, then picks the latest **closed** 1h bar, builds the existing
+  immutable snapshot, and runs the same forecast stage for the four risk-target specs.
+  It uses `FORECAST_PYTHON` if set, otherwise `.venv-forecast/bin/python`. If the bar is
+  already forecast and wall-clock current, it returns `already_latest`; no order or strategy
+  state is changed.
 - Local research model weights (gitignored): `.models/timesfm-3.0-pytorch-297aa8f8/`.
   TimesFM 3.0 weights are non-commercial/non-production; do not bind them to live.
 - Use a separate ML environment: `python3 -m venv .venv-forecast && .venv-forecast/bin/pip install -e '.[forecast-mlx]'`.

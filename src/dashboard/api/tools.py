@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -190,12 +191,14 @@ def forecast_view(symbol: str = "XAUTUSDT") -> dict[str, Any]:
 
 
 @router.post("/forecast/refresh")
-async def refresh_forecast_view(symbol: str = "XAUTUSDT") -> dict[str, Any]:
-    """Trigger the existing Step2F pipeline for the latest closed 1h bar.
+async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) -> dict[str, Any]:
+    """Trigger the latest-forecast path, with optional Step1 data refresh.
 
     The dashboard's interpreter normally has no TimesFM/mlx, so this launches the
-    documented forecast environment as one short-lived subprocess. The subprocess
-    writes only the canonical immutable snapshot/forecast artifacts.
+    documented forecast environment as one short-lived subprocess. With
+    ``fetch=True`` (default) it first pulls missing history/derived via Step1 and
+    rebuilds the latest Observation for context, then writes the canonical
+    immutable snapshot/forecast. It never places orders or changes strategy.
     """
     from src.pipeline.forecast.ondemand import forecast_python
     from src.pipeline.forecast.view import build_forecast_tool_view, supported_symbols
@@ -212,8 +215,19 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT") -> dict[str, Any]:
     def _is_current(view: dict[str, Any]) -> bool:
         return bool(view.get("freshness", {}).get("is_latest"))
 
+    def _data_is_wallclock_current(view: dict[str, Any]) -> bool:
+        """True only when the latest stored 1h bar is the last fully closed wall-clock hour."""
+        f = view.get("freshness") or {}
+        bar_ts = f.get("latest_1h_bar_ts_ms")
+        if bar_ts is None or not _is_current(view):
+            return False
+        now_ms = int(time.time() * 1000)
+        expected = (now_ms // 3_600_000) * 3_600_000 - 3_600_000
+        return int(bar_ts) == expected
+
     current = build_forecast_tool_view(sym)
-    if _is_current(current):
+    need_fetch = bool(fetch and not _data_is_wallclock_current(current))
+    if _is_current(current) and not need_fetch:
         return {"status": "already_latest", "view": current}
     python = forecast_python()
     if not python:
@@ -226,11 +240,15 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT") -> dict[str, Any]:
         )
     async with _FORECAST_REFRESH_LOCK:
         current = build_forecast_tool_view(sym)
-        if _is_current(current):
+        need_fetch = bool(fetch and not _data_is_wallclock_current(current))
+        if _is_current(current) and not need_fetch:
             return {"status": "already_latest", "view": current}
         try:
+            cmd = [python, "-m", "src.stages.forecast", "refresh", "--symbol", sym]
+            if need_fetch:
+                cmd.append("--fetch")
             proc = await asyncio.create_subprocess_exec(
-                python, "-m", "src.stages.forecast", "refresh", "--symbol", sym,
+                *cmd,
                 cwd=str(resolve_project_root()),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -245,7 +263,7 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT") -> dict[str, Any]:
                 pass
             raise HTTPException(status_code=504, detail="TimesFM forecast refresh timed out") from exc
         if proc.returncode != 0:
-            detail = stderr.decode("utf-8", "replace").strip()[-1200:]
+            detail = (stderr.decode("utf-8", "replace") + "\n" + stdout.decode("utf-8", "replace")).strip()[-1200:]
             raise HTTPException(status_code=502, detail=f"TimesFM refresh failed: {detail}")
     refreshed = build_forecast_tool_view(sym)
     run_info = None

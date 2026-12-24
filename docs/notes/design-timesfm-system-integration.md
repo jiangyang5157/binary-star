@@ -174,7 +174,7 @@ range/vol 是宽度信息，不是方向信息。**不能直接把预计 range �
 vol/range，记录成一个可查询的历史表。这个影子层不改变执行；等确认后再决定
 是否加一个小的 volatility throttle。当前这一轮到此为止，不启动新策略。
 
-## 已实现的只读 ForecastView / Tool（2026-12-24）
+## 已实现的只读 ForecastView / Tool 与按需刷新（2026-12-24）
 
 - `/tools` 的 **TimesFM risk forecast** 是只读查看器；API 为
   `GET /api/tools/forecast?symbol=...`。
@@ -187,12 +187,16 @@ vol/range，记录成一个可查询的历史表。这个影子层不改变执�
   有自己的 `as_of`；不反向进入 forecast。
 - 如果最新 snapshot 还没有 forecast，或 forecast 落后最新 1h bar，页面会明确标成
   不可用/不是最新，不能把旧预测当当前信号。
-- 按需生成：Tool 的“生成最新预测”调用
-  `POST /api/tools/forecast/refresh?symbol=...` → async subprocess
-  `python -m src.stages.forecast refresh --symbol ...`（一个 model backend、四个 spec），
-  选择最新**已收盘** 1h bar，按现有 `ForecastInputSnapshot → Forecast` 路径构建；
-  同一内容 key 已存在则 reuse，不写第二份结果。Dashboard 的 Python 环境不需要装 TimesFM；
-  使用 `FORECAST_PYTHON` 或 `.venv-forecast/bin/python`。
-- 这个按钮不负责刷新行情数据本身：若 data root 的最新 1h bar 还没更新，它只会针对那个
-  旧的最新 bar；页面会显示 `market_data_age_hours`，不要误以为是“当前时刻”预测。
+- 按需生成：Tool 的“拉取最新行情并预测”调用
+  `POST /api/tools/forecast/refresh?symbol=...`（默认 `fetch=true`）→ async subprocess
+  `python -m src.stages.forecast refresh --symbol ... --fetch`（一个 model backend、四个 spec）。
+  它先调用现有 Step1 `ensure_history` 增量补 1h/15m klines + derived，再用最新已收盘
+  15m 重建 Observation 作为市场背景，选择最新已收盘 1h bar，按现有
+  `ForecastInputSnapshot → Forecast` 路径构建；同一内容 key 已存在则 reuse。
+  Forecast 输入仍不读 Observation；Observation 仅用于展示背景。
+- 若当前 wall-clock 已落后于本地最新 1h bar，按钮会先补行情；若已有最新 bar，则跳过
+  数据拉取，直接读取/生成 forecast（已是 `already_latest` 时直接返回）。
+  页面显示 `market_data_age_hours`；数据拉取失败时保留旧缓存并明确提示。
+- Dashboard 的 Python 环境不需要装 TimesFM；使用 `FORECAST_PYTHON` 或
+  `.venv-forecast/bin/python`。该环境还需项目基础依赖（`pip install -e .`）。
 - 若没有 ML runtime，API 返回 503，并提示设置 `FORECAST_PYTHON` 或建立 `.venv-forecast`。

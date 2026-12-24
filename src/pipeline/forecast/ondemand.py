@@ -2,7 +2,9 @@
 
 The service builds point-in-time snapshots from the latest closed 1h bar and
 writes a Forecast only if the content-addressed pair does not already exist.
-It never reads Step2, creates orders, or touches strategy settings.
+With ``fetch=True`` it first calls the existing Step1 incremental history and
+rebuilds the latest Observation only for dashboard context. Forecast input never
+reads that Observation; it never creates orders or touches strategy settings.
 """
 from __future__ import annotations
 
@@ -11,7 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.pipeline.data import load_system_config
-from src.store.history import load_derived, load_klines
+from src.store.history import interval_ms, load_derived, load_klines
 
 from .contract import PAST_DERIVED_FIELDS, load_forecast_input_spec, load_forecast_model_profile
 from .input import build_forecast_input
@@ -30,11 +32,14 @@ def view_specs(symbol: str) -> list[str]:
     return out
 
 
-def latest_closed_bar_ts(symbol: str, cfg: dict, *, now_ms: Optional[int] = None) -> Optional[int]:
-    """Last completed 1h bar's open timestamp; never a partially formed bar."""
-    bars = load_klines(symbol, "1h", cfg)
+def latest_closed_bar_ts(
+    symbol: str, cfg: dict, *, now_ms: Optional[int] = None, interval: str = "1h"
+) -> Optional[int]:
+    """Last completed interval bar's open timestamp; never a partially formed bar."""
+    bars = load_klines(symbol, interval, cfg)
+    step = interval_ms(interval)
     now = int(now_ms if now_ms is not None else time.time() * 1000)
-    eligible = [int(b["open_time"]) for b in bars if int(b["open_time"]) + 3_600_000 <= now]
+    eligible = [int(b["open_time"]) for b in bars if int(b["open_time"]) + step <= now]
     return eligible[-1] if eligible else None
 
 
@@ -46,15 +51,44 @@ def refresh_latest(
     now_ms: Optional[int] = None,
     backend=None,
     write: bool = True,
+    fetch: bool = False,
 ) -> dict:
     symbol = str(symbol).upper()
     cfg = cfg or load_system_config()
+    now = int(now_ms if now_ms is not None else time.time() * 1000)
     specs = [load_forecast_input_spec(s) for s in (spec_ids or view_specs(symbol))]
     if not specs:
         raise ValueError(f"no forecast targets configured for {symbol}")
     if any(s.target_symbol != symbol for s in specs):
         raise ValueError(f"spec target symbol does not match {symbol}")
-    ts = latest_closed_bar_ts(symbol, cfg, now_ms=now_ms)
+    history_stats = None
+    observation_stats = None
+    if fetch:
+        from src.store.history import ensure_history
+
+        existing = load_klines(symbol, "1h", cfg)
+        # A fresh data root needs a full context window, not just the latest bar.
+        start_ms = None if existing else now - 60 * 86_400_000
+        try:
+            history_stats = ensure_history(symbol, cfg, start_ms=start_ms, end_ms=now, log=False)
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "symbol": symbol, "requested_ts_ms": None, "status": "fetch_failed",
+                "targets": [], "error": f"{type(exc).__name__}: {str(exc)[:500]}",
+            }
+        # The context view uses the latest 15m observation. Rebuild it after history;
+        # a failure here must not erase the forecast result.
+        obs_ts = latest_closed_bar_ts(symbol, cfg, now_ms=now, interval="15m")
+        if obs_ts is not None:
+            try:
+                from src.stages.observation import ensure_observation
+
+                ensure_observation(symbol, obs_ts, cfg)
+                observation_stats = {"ts_ms": obs_ts, "status": "ok"}
+            except Exception as exc:  # noqa: BLE001
+                observation_stats = {"ts_ms": obs_ts, "status": "error",
+                                     "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+    ts = latest_closed_bar_ts(symbol, cfg, now_ms=now)
     if ts is None:
         return {"symbol": symbol, "requested_ts_ms": None, "status": "no_closed_1h_bar", "targets": []}
     bars = load_klines(symbol, "1h", cfg)
@@ -80,7 +114,7 @@ def refresh_latest(
             "as_of_ts_ms": ts, "forecast_key": fc.get("key"),
             "input_key": snap.get("key"),
         })
-    return {
+    out = {
         "symbol": symbol,
         "requested_ts_ms": ts,
         "status": "ok",
@@ -90,6 +124,10 @@ def refresh_latest(
         "skipped": sum(t["status"] == "skipped" for t in targets),
         "model": {"id": MODEL_ID, "profile_hash": profile_hash(profile)},
     }
+    if history_stats is not None:
+        out["history"] = history_stats
+        out["observation"] = observation_stats
+    return out
 
 
 def profile_hash(profile) -> str:

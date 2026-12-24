@@ -102,10 +102,10 @@ def _evaluate(spec_id: str, model_id: str, start: str | None, end: str | None,
     return 0
 
 
-def _refresh(symbol: str, now_ms: int | None) -> int:
+def _refresh(symbol: str, now_ms: int | None, fetch: bool = False) -> int:
     from src.pipeline.forecast.ondemand import refresh_latest
 
-    result = refresh_latest(symbol, now_ms=now_ms)
+    result = refresh_latest(symbol, now_ms=now_ms, fetch=fetch)
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result.get("status") == "ok" else 1
 
@@ -135,13 +135,14 @@ def main() -> int:
     rf = sub.add_parser("refresh", help="build/run the latest closed 1h forecast targets for a symbol")
     rf.add_argument("--symbol", required=True)
     rf.add_argument("--now-ms", type=int)
+    rf.add_argument("--fetch", action="store_true", help="first pull missing Step1 history/derived")
 
     args = ap.parse_args()
     if args.cmd == "run":
         return _run(args.spec, args.model, args.start, args.end, args.stride_hours,
                     args.limit, args.checkpoint, not args.no_write)
     if args.cmd == "refresh":
-        return _refresh(args.symbol, args.now_ms)
+        return _refresh(args.symbol, args.now_ms, args.fetch)
     return _evaluate(args.spec, args.model, args.start, args.end, args.output, args.stride_hours)
 
 

@@ -77,6 +77,26 @@ def test_refresh_latest_rejects_cross_symbol_spec(tmp_path):
         )
 
 
+def test_refresh_latest_can_pull_missing_history_first(tmp_path, monkeypatch):
+    cfg = {"data": {"root": str(tmp_path)}}
+    bars = _bars()
+    now_ms = bars[-1]["open_time"] + 3_600_000
+    calls = {}
+
+    def fake_ensure_history(symbol, cfg=None, start_ms=None, end_ms=None, **kwargs):
+        calls.update(symbol=symbol, start_ms=start_ms, end_ms=end_ms)
+        _write_bars(cfg, bars)
+        return {"symbol": symbol, "klines": {}, "derived": {}, "fetched": len(bars)}
+
+    monkeypatch.setattr("src.store.history.ensure_history", fake_ensure_history)
+    result = refresh_latest("XAUTUSDT", cfg, spec_ids=[SPEC_ID], now_ms=now_ms,
+                            backend=FakeBackend(), fetch=True)
+    assert calls["symbol"] == "XAUTUSDT" and calls["end_ms"] == now_ms
+    assert calls["start_ms"] == now_ms - 60 * 86_400_000
+    assert result["status"] == "ok" and result["built"] == 1
+    assert result["history"]["fetched"] == len(bars)
+
+
 def test_refresh_endpoint_explains_when_timesfm_runtime_is_unavailable(tmp_path, monkeypatch):
     import asyncio
     from fastapi import HTTPException

@@ -275,7 +275,7 @@
     if (!symbol) return;
     refreshButton.disabled = true;
     button.disabled = true;
-    notice.textContent = "正在生成最新预测…（首次加载模型可能需要十几秒）";
+    notice.textContent = "正在拉取行情并生成最新预测…（首次加载模型可能需要十几秒）";
     fetch("/api/tools/forecast/refresh?symbol=" + encodeURIComponent(symbol), { method: "POST" })
       .then(function (r) {
         return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
