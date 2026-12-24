@@ -59,6 +59,65 @@ svg.chart-lg { width: 100%; height: 260px; display: block; }
   .v2-page .lg-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .v2-page .lg-filters .field.grow { grid-column: 1 / -1; }
 }
+
+/* Tools — runtime forecast chart (Canvas; no rendered-image artifact). */
+.fv-chart-wrap { margin-bottom: var(--sp-4); }
+.fv-chart-head {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px; margin-bottom: 8px;
+}
+.fv-chart-title { font-size: 13px; color: var(--text-secondary); }
+.fv-chart-title b { color: var(--text-primary); font-weight: 600; }
+.fv-chart-title span { color: var(--text-muted); font-size: 12px; }
+.fv-targets { display: flex; flex-wrap: wrap; gap: 6px; }
+.fv-target {
+  border: 1px solid var(--border-subtle); background: var(--bg-inset);
+  color: var(--text-secondary); border-radius: 999px; padding: 4px 10px;
+  font: 500 11px/1.3 var(--font-ui); cursor: pointer;
+}
+.fv-target:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.fv-target.on {
+  color: var(--gold); border-color: var(--gold);
+  background: rgba(212, 163, 72, .08);
+}
+.fv-target.unavailable { opacity: .48; }
+.fv-chart-frame {
+  position: relative; border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md); overflow: hidden;
+  background: linear-gradient(180deg, rgba(26,36,50,.5), rgba(13,19,28,.45));
+}
+.fv-canvas-price { display: block; width: 100%; height: 380px; }
+.fv-canvas-risk { display: block; width: 100%; height: 170px; }
+.fv-chart-tip {
+  position: absolute; z-index: 3; pointer-events: none; min-width: 188px;
+  padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  background: rgba(11, 15, 22, .95); color: var(--text-primary);
+  font: 11px/1.55 var(--font-mono); box-shadow: 0 4px 16px rgba(0,0,0,.35);
+}
+.fv-chart-tip .muted { color: var(--text-muted); }
+.fv-risk-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  flex-wrap: wrap; gap: 6px 14px; margin: 12px 2px 7px;
+}
+.fv-risk-head b { font-size: 13px; color: var(--text-primary); font-weight: 600; }
+.fv-risk-head span { color: var(--text-muted); font-size: 11px; margin-left: 8px; }
+.fv-risk-values {
+  font: 12px var(--font-mono); color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.fv-chart-footnote {
+  margin-top: 7px; color: var(--text-muted); font-size: 11px; line-height: 1.65;
+}
+.fv-chart-empty {
+  padding: 24px 12px; border: 1px dashed var(--border-subtle);
+  border-radius: var(--r-md); color: var(--text-muted); text-align: center;
+}
+@media (max-width: 700px) {
+  .fv-canvas-price { height: 340px; }
+  .fv-canvas-risk { height: 165px; }
+  .fv-risk-values { width: 100%; }
+  .fv-chart-footnote { font-size: 10px; }
+}
 @media (max-width: 640px) {
   .v2-page .lg-filters { grid-template-columns: 1fr; }
 }

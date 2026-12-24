@@ -55,9 +55,10 @@
       <button class="btn sm primary" id="fv-refresh">拉取最新行情并预测</button></div>
     <span class="small muted" id="fv-notice">切换 symbol 会自动读取已保存预测；需要拉最新行情时点右侧按钮。</span>
   </div>
+  <div id="fv-chart" class="fv-chart-wrap"><div class="fv-chart-empty">选择 symbol 后显示图表。</div></div>
   <div id="fv-body"><div class="empty">选择 symbol 后点击“查看最新预测”。</div></div>
 </section>
 
 {% endblock %}
 
-{% block scripts %}<script src="/static/tools.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/forecast_chart.js"></script><script src="/static/tools.js"></script>{% endblock %}

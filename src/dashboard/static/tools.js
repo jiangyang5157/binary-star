@@ -150,7 +150,8 @@
   var refreshButton = document.getElementById("fv-refresh");
   var notice = document.getElementById("fv-notice");
   var body = document.getElementById("fv-body");
-  if (!sel || !refreshButton || !notice || !body) return;
+  var chartHost = document.getElementById("fv-chart");
+  if (!sel || !refreshButton || !notice || !body || !chartHost) return;
 
   function num(v, digits) {
     return (v == null || !isFinite(Number(v))) ? "—" : Number(v).toFixed(digits == null ? 2 : digits);
@@ -264,16 +265,27 @@
       '<div class="notice" style="margin-top:10px"><ul style="margin:0;padding-left:18px">' + notes + "</ul></div>";
   }
 
-  function loadForecast() {
+  function loadForecast(doneMessage) {
     var symbol = sel.value;
     if (!symbol) return;
     notice.textContent = "读取已保存预测…";
+    if (window.BSv2ForecastChart) window.BSv2ForecastChart.clear(chartHost, "读取图表…");
     getJSON("/api/tools/forecast?symbol=" + encodeURIComponent(symbol)).then(function (r) {
-      notice.textContent = "";
+      if (sel.value !== symbol) return;
       render(r);
+      return getJSON("/api/tools/forecast/chart?symbol=" + encodeURIComponent(symbol) + "&bars=168").then(function (c) {
+        if (sel.value !== symbol) return;
+        window.BSv2ForecastChart.render(chartHost, c);
+        notice.textContent = doneMessage || "";
+      }).catch(function (e) {
+        window.BSv2ForecastChart.clear(chartHost, "图表读取失败：" + String(e && e.message || e));
+        notice.textContent = doneMessage || "";
+      });
     }).catch(function (e) {
+      if (sel.value !== symbol) return;
       notice.textContent = "读取失败：" + String(e && e.message || e);
       body.innerHTML = '<div class="empty">无法读取 forecast。</div>';
+      window.BSv2ForecastChart.clear(chartHost, "无法读取图表。");
     });
   }
 
@@ -294,10 +306,9 @@
           notice.textContent = "生成失败：" + (res.body.detail || res.status);
           return;
         }
-        render(res.body.view);
-        notice.textContent = res.body.status === "already_latest"
+        loadForecast(res.body.status === "already_latest"
           ? "已是最新 1h bar 的预测。"
-          : "已生成：仍是同一套 immutable forecast artifact。";
+          : "已生成：仍是同一套 immutable forecast artifact。");
       }).catch(function (e) {
         refreshButton.disabled = false;
         sel.disabled = false;

@@ -190,6 +190,27 @@ def forecast_view(symbol: str = "XAUTUSDT") -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@router.get("/forecast/chart")
+def forecast_chart(symbol: str = "XAUTUSDT", bars: int = 168) -> dict[str, Any]:
+    """Runtime-only chart snapshot: 1h bars + context + current forecast."""
+    from src.pipeline.forecast.chart import build_forecast_chart_snapshot, MAX_BARS, MIN_BARS
+    from src.pipeline.forecast.view import supported_symbols
+    from src.utils.symbol_utils import resolve_symbol
+
+    try:
+        sym = resolve_symbol(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if sym not in supported_symbols():
+        raise HTTPException(status_code=404, detail=f"no TimesFM forecast view for {sym}")
+    if not (MIN_BARS <= bars <= MAX_BARS):
+        raise HTTPException(status_code=422, detail=f"bars must be between {MIN_BARS} and {MAX_BARS}")
+    try:
+        return build_forecast_chart_snapshot(sym, bar_count=bars)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @router.post("/forecast/refresh")
 async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) -> dict[str, Any]:
     """Trigger the latest-forecast path, with optional Step1 data refresh.

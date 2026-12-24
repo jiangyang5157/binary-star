@@ -7,6 +7,7 @@ import math
 import pytest
 from fastapi import HTTPException
 
+from src.dashboard.api.tools import forecast_chart as forecast_chart_endpoint
 from src.dashboard.api.tools import forecast_view as forecast_tool_endpoint
 from src.pipeline.forecast import (
     QUANTILE_LEVELS,
@@ -15,6 +16,7 @@ from src.pipeline.forecast import (
     load_forecast_input_spec,
     load_forecast_model_profile,
 )
+from src.pipeline.forecast.chart import build_forecast_chart_snapshot
 from src.pipeline.forecast.contract import forecast_input_spec_hash
 from src.pipeline.forecast.storage import forecast_path
 from src.pipeline.forecast.view import build_forecast_tool_view, latest_forecast_pair
@@ -55,7 +57,8 @@ def _fixture(tmp_path):
 
     klines_path("XAUTUSDT", "1h", cfg).parent.mkdir(parents=True, exist_ok=True)
     klines_path("XAUTUSDT", "1h", cfg).write_text(
-        json.dumps({"open_time": TS, "close": 4000.0}) + "\n", encoding="utf-8")
+        json.dumps({"open_time": TS, "open": 3995.0, "high": 4010.0, "low": 3980.0,
+                    "close": 4000.0, "volume": 100.0}) + "\n", encoding="utf-8")
     obs = {
         "ts": TS, "created_at": "2026-12-22T19:00:00Z",
         "context": {"last_price": 4000.0, "atr_micro": 2.0},
@@ -121,6 +124,45 @@ def test_forecast_tool_rejects_symbol_without_capability_summary():
     assert exc.value.status_code == 404
 
 
+def test_forecast_chart_snapshot_is_aligned_and_read_only(tmp_path):
+    cfg, _fc, _qrow = _fixture(tmp_path)
+    rows = []
+    for i in range(72):
+        t = TS - (71 - i) * 3_600_000
+        rows.append({"open_time": t, "open": 3990.0, "high": 4015.0, "low": 3985.0,
+                     "close": 4000.0 + (i % 6), "volume": 100.0 + i})
+    klines_path("XAUTUSDT", "1h", cfg).write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    chart = build_forecast_chart_snapshot("XAUTUSDT", cfg, bar_count=60)
+    assert chart["schema"] == "forecast_chart_view/v1"
+    assert chart["timeframe"] == "1h" and chart["read_only"] is True
+    assert len(chart["bars"]) == 60
+    assert chart["bars"][-1]["ts"] == TS
+    assert len(chart["target_history"]["range_24h"]["values"]) == 60
+    assert chart["target_history"]["range_24h"]["values"][-1] is not None
+    assert {x["kind"] for x in chart["levels"]} == {
+        "support", "resistance", "vah", "val", "poc"}
+    assert chart["liquidation_estimates"]["available"] is True
+    vp = chart["volume_profile"]["bins"]
+    assert vp and abs(sum(b["share"] for b in vp) - 1.0) < 1e-4
+    assert chart["view"]["symbol"] == "XAUTUSDT"
+    # Chart rendering is a pure runtime projection.
+    before = sorted(p.name for p in data_root_for(cfg).rglob("*.json"))
+    build_forecast_chart_snapshot("XAUTUSDT", cfg, bar_count=60)
+    assert before == sorted(p.name for p in data_root_for(cfg).rglob("*.json"))
+    with pytest.raises(ValueError):
+        build_forecast_chart_snapshot("XAUTUSDT", cfg, bar_count=10)
+
+
+def test_forecast_chart_endpoint_validates_symbol_and_bars():
+    with pytest.raises(HTTPException) as exc:
+        forecast_chart_endpoint("ETHUSDT", 168)
+    assert exc.value.status_code == 404
+    with pytest.raises(HTTPException) as exc:
+        forecast_chart_endpoint("XAUTUSDT", 10)
+    assert exc.value.status_code == 422
+
+
 def test_dashboard_registers_forecast_tool_page_and_endpoint():
     from fastapi.testclient import TestClient
     from src.dashboard.server import app
@@ -128,6 +170,8 @@ def test_dashboard_registers_forecast_tool_page_and_endpoint():
     c = TestClient(app)
     page = c.get("/tools").text
     assert 'id="fv-symbol"' in page and 'id="fv-refresh"' in page
+    assert 'id="fv-chart"' in page and "/static/forecast_chart.js" in page
     assert 'id="fv-load"' not in page
     assert c.get("/api/tools/forecast", params={"symbol": "ETHUSDT"}).status_code == 404
+    assert c.get("/api/tools/forecast/chart", params={"symbol": "ETHUSDT"}).status_code == 404
     assert c.post("/api/tools/forecast/refresh", params={"symbol": "ETHUSDT"}).status_code == 404
