@@ -1,12 +1,39 @@
 # LLM single-run model/prompt settings. Risk % and Cap USDT are entered per run.
+#
+# Provider presets (copy-paste into the active fields below to switch):
+#
+# --- Preset A: DeepSeek Flash (requires DEEPSEEK_API_KEY in .env) ---
+# provider: deepseek
+# model: deepseek-flash
+# base_url: https://api.deepseek.com
+# temperature: 0.0
+# thinking: enabled
+# reasoning_effort: high
+# max_output_tokens: 65536
+# timeout_seconds: 180
+#
+# --- Preset B: Gemini Flash (requires GEMINI_API_KEY in .env) ---
+# Always-latest aliases:
+#   - gemini-flash-lite-latest  (recommended Free Tier: fast, high availability)
+#   - gemini-flash-latest       (full Flash latest; occasional 503 under peak load)
+#   - gemini-3.1-flash-lite     (pinned version)
+# provider: gemini
+# model: gemini-flash-lite-latest
+# base_url: https://generativelanguage.googleapis.com/v1beta
+# temperature: 1.0               # Gemini 3 thinking models recommend 1.0
+# thinking: enabled
+# reasoning_effort: high         # Gemini 3.x: minimal | low | medium | high
+# max_output_tokens: 16384
+# timeout_seconds: 120
 schema: 1
 channel: chat_manual         # default UI channel: api | chat_manual
 prompt_path: config/prompts/llm_strategy_v1.md
 prompt_id: llm_strategy_v1
-model: deepseek-flash
-base_url: https://api.deepseek.com
-temperature: 0.0
+provider: gemini             # deepseek | gemini (optional; also auto-inferred from model prefix)
+model: gemini-flash-lite-latest
+base_url: https://generativelanguage.googleapis.com/v1beta
+temperature: 1.0
 thinking: enabled
 reasoning_effort: high
-max_output_tokens: 65536
-timeout_seconds: 180
+max_output_tokens: 16384
+timeout_seconds: 120

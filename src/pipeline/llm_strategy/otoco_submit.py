@@ -31,9 +31,10 @@ from .live_submit import (
 
 OTOCO_KIND = "otoco"
 ACTIVE_STATUSES = {"pending", "filled"}
-TERMINAL_STATUSES = {"closed", "cancelled", "rejected"}
+TERMINAL_STATUSES = {"closed", "cancelled", "rejected", "oco_cancelled"}
 _MONITOR_INTERVAL_SECONDS = 10.0
 _SUBMIT_LOCK = threading.Lock()
+_IO_LOCK = threading.Lock()
 _monitor_lock = threading.Lock()
 _monitor_started = False
 
@@ -66,11 +67,22 @@ def _stop_limit_price(symbol: str, ticket: dict) -> float:
 
 def _order_ids_from_response(resp: dict) -> list:
     ids = []
+    seen = set()
     for row in (resp.get("orderReports") or []) + (resp.get("orders") or []):
         oid = row.get("orderId")
-        if oid is not None:
+        if oid is not None and str(oid) not in seen:
+            seen.add(str(oid))
             ids.append(oid)
     return ids
+
+
+def _close_quietly(client) -> None:
+    close = getattr(client, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def submit_otoco_order(record: dict, *, now_ms: Optional[int] = None,
@@ -92,13 +104,18 @@ def submit_otoco_order(record: dict, *, now_ms: Optional[int] = None,
 
         _view, ticket = build_live_view(record, now_ms=now_ms)
         from src.infrastructure.binance.margin_client import BinanceMarginClient
+        owns_client = client is None
         client = client or BinanceMarginClient()
         side = _entry_side(ticket["side"])
-        resp = client.place_otoco_order_response(
-            symbol, side, float(ticket["qty"]), float(ticket["limit_price"]),
-            float(ticket["take_profit"]), float(ticket["stop_loss"]),
-            _stop_limit_price(symbol, ticket),
-        )
+        try:
+            resp = client.place_otoco_order_response(
+                symbol, side, float(ticket["qty"]), float(ticket["limit_price"]),
+                float(ticket["take_profit"]), float(ticket["stop_loss"]),
+                _stop_limit_price(symbol, ticket),
+            )
+        finally:
+            if owns_client:
+                _close_quietly(client)
         if not resp or resp.get("orderListId") is None:
             raise LiveSubmitError(
                 "Binance did not return an OTOCO orderListId; no submission record written. "
@@ -181,10 +198,18 @@ def _derive_status(submission: dict, order_list: dict, client) -> None:
         child = fill_children[0]
         submission["status"] = "closed"
         submission["exit_type"] = str(child.get("type") or "")
-        submission["exit_price"] = _num(child.get("avgPrice")) or _num(child.get("price"))
+        c_exec = _num(child.get("executedQty")) or 0.0
+        c_quote = _num(child.get("cummulativeQuoteQty"))
+        if c_exec > 0 and c_quote is not None and c_quote > 0:
+            submission["exit_price"] = round(c_quote / c_exec, 8)
+        else:
+            submission["exit_price"] = _num(child.get("avgPrice")) or _num(child.get("price"))
         submission["closed_at_ms"] = child.get("updateTime") or child.get("time")
     elif str(order_list.get("listOrderStatus") or "").upper() == "ALL_DONE":
-        if submission.get("status") not in ("filled", "closed"):
+        if submission.get("status") == "filled":
+            submission["status"] = "oco_cancelled"
+            submission["warning"] = "working_filled_oco_ended_without_fill; check exchange position"
+        elif submission.get("status") not in ("closed", "oco_cancelled"):
             submission["status"] = "cancelled"
             submission["cancel_reason"] = "list_all_done"
 
@@ -222,6 +247,7 @@ def refresh_otoco_order(submission: dict, *, client=None, now_ms: Optional[int] 
         return submission
     from src.infrastructure.binance.margin_client import BinanceMarginClient
     now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+    owns_client = client is None
     try:
         if client is None:
             client = BinanceMarginClient()
@@ -234,6 +260,9 @@ def refresh_otoco_order(submission: dict, *, client=None, now_ms: Optional[int] 
             submission["last_refresh_error"] = "order_list_unavailable"
     except Exception as exc:  # noqa: BLE001 - status refresh must not break reads
         submission["last_refresh_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+    finally:
+        if owns_client and client is not None:
+            _close_quietly(client)
     submission["last_checked_at"] = now_iso()
     return submission
 
@@ -241,14 +270,15 @@ def refresh_otoco_order(submission: dict, *, client=None, now_ms: Optional[int] 
 def refresh_submission(symbol: str, run_id: str, *, cfg: Optional[dict] = None,
                        client=None, now_ms: Optional[int] = None) -> Optional[dict]:
     cfg = cfg or load_system_config()
-    sub = read_submission(symbol, run_id, cfg)
-    if sub is None or sub.get("submission_kind") != OTOCO_KIND:
+    with _IO_LOCK:
+        sub = read_submission(symbol, run_id, cfg)
+        if sub is None or sub.get("submission_kind") != OTOCO_KIND:
+            return sub
+        before = {k: v for k, v in sub.items() if k != "last_checked_at"}
+        refresh_otoco_order(sub, client=client, now_ms=now_ms)
+        if {k: v for k, v in sub.items() if k != "last_checked_at"} != before:
+            write_submission(symbol, run_id, sub, cfg)
         return sub
-    before = {k: v for k, v in sub.items() if k != "last_checked_at"}
-    refresh_otoco_order(sub, client=client, now_ms=now_ms)
-    if {k: v for k, v in sub.items() if k != "last_checked_at"} != before:
-        write_submission(symbol, run_id, sub, cfg)
-    return sub
 
 
 def _active_otoco_submissions(cfg: dict) -> list[dict]:
@@ -270,12 +300,21 @@ def refresh_active_otoco_submissions(*, client=None, now_ms: Optional[int] = Non
     if not rows:
         return 0
     from src.infrastructure.binance.margin_client import BinanceMarginClient
+    owns_client = client is None
     client = client or BinanceMarginClient()
-    for sub in rows:
-        before = {k: v for k, v in sub.items() if k != "last_checked_at"}
-        refresh_otoco_order(sub, client=client, now_ms=now_ms)
-        if {k: v for k, v in sub.items() if k != "last_checked_at"} != before:
-            write_submission(sub["symbol"], sub["run_id"], sub, cfg)
+    try:
+        for sub in rows:
+            with _IO_LOCK:
+                cur = read_submission(sub["symbol"], sub["run_id"], cfg)
+                if cur is None or cur.get("status") not in ACTIVE_STATUSES:
+                    continue
+                before = {k: v for k, v in cur.items() if k != "last_checked_at"}
+                refresh_otoco_order(cur, client=client, now_ms=now_ms)
+                if {k: v for k, v in cur.items() if k != "last_checked_at"} != before:
+                    write_submission(cur["symbol"], cur["run_id"], cur, cfg)
+    finally:
+        if owns_client:
+            _close_quietly(client)
     return len(rows)
 
 

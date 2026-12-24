@@ -71,3 +71,34 @@ def test_send_order_email_via_smtp(monkeypatch):
     assert ok is True and len(sent) == 1
     assert sent[0]["Subject"].startswith("[LIVE]")
     assert sent[0]["To"] == "a@example.com, b@example.com"
+
+
+def test_live_loop_notify_only_sends_for_actionable_real_live(monkeypatch):
+    from src.execution.live_loop import LiveLoop
+
+    called = []
+    monkeypatch.setattr(oe, "notify_order_intent", lambda **kw: called.append(kw) or True)
+
+    def _fake_loop(mode, *, open_ref=None, blocked="", sizing_ok=True):
+        lp = object.__new__(LiveLoop)
+        lp.symbol = "BTCUSDT"
+        lp.mode = mode
+        lp.run_id = "r1"
+        lp.last_mark_price = 100.5
+        lp.runner = SimpleNamespace(
+            status=lambda: {"open": open_ref, "blocked": blocked},
+            sizing=lambda intent: SimpleNamespace(ok=sizing_ok),
+        )
+        return lp
+
+    # Paper Live -> never emails
+    _fake_loop("paper")._notify_order_intent(_view())
+    assert called == []
+    # Real Live while busy (open position) or blocked or sizing failed -> never emails
+    _fake_loop("live", open_ref="ex_1")._notify_order_intent(_view())
+    _fake_loop("live", blocked="orphan_position")._notify_order_intent(_view())
+    _fake_loop("live", sizing_ok=False)._notify_order_intent(_view())
+    assert called == []
+    # Real Live actionable ENTER -> emails once with cached mark price
+    _fake_loop("live")._notify_order_intent(_view())
+    assert len(called) == 1 and called[0]["mode"] == "live" and called[0]["current_price"] == 100.5

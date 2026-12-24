@@ -199,9 +199,57 @@ class StrategyDecisionSource(_ArtifactSource):
                             checks=({"release": release, "decision": dec},))
 
 
+class AutoDecisionSource:
+    """Read the freshest available Python decision across portfolio/single stages.
+
+    Avoids stale legacy `portfolio_decision` artifacts shadowing newer
+    `strategy_decision` outputs when a symbol moves from multi- to single-strategy
+    binding (and vice versa).
+    """
+
+    def __init__(self, cfg: Optional[dict] = None, cache_ttl: float = 0.5,
+                 items_ttl: Optional[float] = None):
+        self._portfolio = PortfolioDecisionSource(cfg=cfg, cache_ttl=cache_ttl, items_ttl=items_ttl)
+        self._strategy = StrategyDecisionSource(cfg=cfg, cache_ttl=cache_ttl, items_ttl=items_ttl)
+
+    @staticmethod
+    def _prefer_portfolio(symbol: str) -> bool:
+        try:
+            port = load_decision_portfolio(symbol)
+            return len(port.get("strategies") or []) > 1
+        except Exception:  # noqa: BLE001
+            return True
+
+    def _pick(self, symbol: str, p: Optional[DecisionView],
+              s: Optional[DecisionView]) -> Optional[DecisionView]:
+        if p is None:
+            return s
+        if s is None:
+            return p
+        if int(s.ts) > int(p.ts):
+            return s
+        if int(p.ts) > int(s.ts):
+            return p
+        return p if self._prefer_portfolio(symbol) else s
+
+    def latest(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]:
+        sym = symbol.upper()
+        return self._pick(
+            sym,
+            self._portfolio.latest(sym, as_of=as_of),
+            self._strategy.latest(sym, as_of=as_of),
+        )
+
+    def latest_selected(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]:
+        sym = symbol.upper()
+        return self._pick(
+            sym,
+            self._portfolio.latest_selected(sym, as_of=as_of),
+            self._strategy.latest_selected(sym, as_of=as_of),
+        )
+
+
 def decision_source_for(symbol: str, cfg: Optional[dict] = None, *,
                         cache_ttl: float = 0.5, items_ttl: Optional[float] = None) -> DecisionSource:
-    """Auto source: portfolio_decision if present, else strategy_decision (same as outcome audit)."""
-    if artifacts.list_artifacts("portfolio_decision", symbol.upper(), cfg):
-        return PortfolioDecisionSource(cfg=cfg, cache_ttl=cache_ttl, items_ttl=items_ttl)
-    return StrategyDecisionSource(cfg=cfg, cache_ttl=cache_ttl, items_ttl=items_ttl)
+    """Auto source: dynamically select the newest stage between portfolio and single strategy."""
+    return AutoDecisionSource(cfg=cfg, cache_ttl=cache_ttl, items_ttl=items_ttl)

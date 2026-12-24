@@ -1,4 +1,4 @@
-"""Small DeepSeek OpenAI-compatible client for the single-run research tool."""
+"""Small multi-provider LLM client (DeepSeek + Gemini) for the strategy layer."""
 from __future__ import annotations
 
 import os
@@ -7,9 +7,47 @@ from typing import Any
 
 import requests
 
+DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+
 
 class LLMClientError(RuntimeError):
-    pass
+    """Base error for provider HTTP / network / schema failures."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        retryable: bool = False,
+        is_rate_limit: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retryable = retryable
+        self.is_rate_limit = is_rate_limit
+
+
+class LLMRateLimitError(LLMClientError):
+    """Raised on HTTP 429 (RPM/TPM/RPD quota exceeded); callers should fail fast & skip bar."""
+
+    def __init__(self, message: str, *, status_code: int = 429) -> None:
+        super().__init__(message, status_code=status_code, retryable=True, is_rate_limit=True)
+
+
+def infer_provider(params: dict[str, Any]) -> str:
+    """Resolve provider name ('gemini' | 'deepseek') from explicit config or model id."""
+    explicit = str(params.get("provider") or "").strip().lower()
+    if explicit in ("gemini", "deepseek"):
+        return explicit
+    model = str(params.get("model") or "").strip().lower()
+    if model.startswith("gemini") or model.startswith("models/gemini"):
+        return "gemini"
+    return "deepseek"
+
+
+def default_base_url_for(provider: str) -> str:
+    return DEFAULT_GEMINI_BASE_URL if provider == "gemini" else DEFAULT_DEEPSEEK_BASE_URL
 
 
 def call_deepseek(
@@ -19,14 +57,14 @@ def call_deepseek(
     api_key: str | None = None,
     session: Any = None,
 ) -> dict[str, Any]:
-    """Make one chat-completions call and return content + metadata.
+    """Make one DeepSeek chat-completions call and return content + metadata.
 
     The returned dict never contains the API key or request headers.
     """
     key = api_key or os.environ.get("DEEPSEEK_API_KEY")
     if not key:
         raise LLMClientError("DEEPSEEK_API_KEY is not configured")
-    base = str(params.get("base_url") or "https://api.deepseek.com").rstrip("/")
+    base = str(params.get("base_url") or DEFAULT_DEEPSEEK_BASE_URL).rstrip("/")
     payload = {
         "model": params["model"],
         "messages": messages,
@@ -47,9 +85,18 @@ def call_deepseek(
             json=payload, timeout=(10, timeout),
         )
     except Exception as exc:  # requests exceptions or network errors
-        raise LLMClientError(f"request failed: {type(exc).__name__}: {str(exc)[:400]}") from exc
+        raise LLMClientError(
+            f"request failed: {type(exc).__name__}: {str(exc)[:400]}",
+            retryable=True,
+        ) from exc
+    if response.status_code == 429:
+        raise LLMRateLimitError(f"HTTP 429: {response.text[:600]}")
     if response.status_code < 200 or response.status_code >= 300:
-        raise LLMClientError(f"HTTP {response.status_code}: {response.text[:600]}")
+        raise LLMClientError(
+            f"HTTP {response.status_code}: {response.text[:600]}",
+            status_code=response.status_code,
+            retryable=response.status_code >= 500,
+        )
     try:
         data = response.json()
     except Exception as exc:
@@ -69,3 +116,164 @@ def call_deepseek(
         "response_id": data.get("id"),
         "latency_ms": int((time.monotonic() - started) * 1000),
     }
+
+
+def _messages_to_gemini_body(messages: list[dict[str, str]], params: dict[str, Any]) -> dict[str, Any]:
+    """Translate OpenAI-style messages + params into Gemini generateContent JSON."""
+    system_parts: list[dict[str, str]] = []
+    contents: list[dict[str, Any]] = []
+    for msg in messages:
+        role = str(msg.get("role") or "user").strip().lower()
+        text = str(msg.get("content") or "")
+        if role == "system":
+            if text:
+                system_parts.append({"text": text})
+            continue
+        gem_role = "model" if role in ("assistant", "model") else "user"
+        contents.append({"role": gem_role, "parts": [{"text": text}]})
+    if not contents:
+        raise LLMClientError("no user/model messages provided for Gemini request")
+
+    gen_cfg: dict[str, Any] = {
+        "temperature": float(params.get("temperature", 0.0)),
+        "maxOutputTokens": int(params.get("max_tokens", 8192)),
+        "responseMimeType": "application/json",
+    }
+
+    thinking_mode = str(params.get("thinking") or "").strip().lower()
+    thinking_budget = params.get("thinking_budget")
+    thinking_level = str(params.get("thinking_level") or params.get("reasoning_effort") or "").strip().lower()
+    model_l = str(params.get("model") or "").strip().lower()
+    is_gemini_3 = ("gemini-3" in model_l) or model_l.endswith("-latest")
+    if thinking_mode in ("disabled", "off", "none", "false"):
+        if not is_gemini_3:
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+    elif thinking_budget is not None and str(thinking_budget) != "":
+        tcfg: dict[str, Any] = {"thinkingBudget": int(thinking_budget)}
+        if int(thinking_budget) > 0:
+            tcfg["includeThoughts"] = True
+        gen_cfg["thinkingConfig"] = tcfg
+    elif thinking_mode in ("enabled", "on", "true"):
+        tcfg = {"includeThoughts": True}
+        if is_gemini_3 and thinking_level in ("minimal", "low", "medium", "high"):
+            tcfg["thinkingLevel"] = thinking_level.upper()
+        gen_cfg["thinkingConfig"] = tcfg
+
+    body: dict[str, Any] = {
+        "contents": contents,
+        "generationConfig": gen_cfg,
+    }
+    if system_parts:
+        body["systemInstruction"] = {"parts": system_parts}
+    return body
+
+
+def call_gemini(
+    messages: list[dict[str, str]],
+    params: dict[str, Any],
+    *,
+    api_key: str | None = None,
+    session: Any = None,
+) -> dict[str, Any]:
+    """Make one Gemini generateContent REST call and return unified content + metadata.
+
+    - Authenticates via `x-goog-api-key` header (never query params, never returned).
+    - Fails fast on HTTP 429 (`LLMRateLimitError`) so LiveLoop/callers can skip the bar
+      and recover automatically on the next cycle without blocking or crashing.
+    """
+    key = api_key or os.environ.get("GEMINI_API_KEY")
+    if not key:
+        raise LLMClientError("GEMINI_API_KEY is not configured")
+    model = str(params.get("model") or "gemini-2.5-flash").strip()
+    if model.startswith("models/"):
+        model = model[len("models/"):]
+    base = str(params.get("base_url") or DEFAULT_GEMINI_BASE_URL).rstrip("/")
+    url = f"{base}/models/{model}:generateContent"
+    payload = _messages_to_gemini_body(messages, params)
+    timeout = float(params.get("timeout_seconds", 120))
+    started = time.monotonic()
+    try:
+        response = (session or requests).post(
+            url,
+            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+            json=payload,
+            timeout=(10, timeout),
+        )
+    except Exception as exc:
+        raise LLMClientError(
+            f"request failed: {type(exc).__name__}: {str(exc)[:400]}",
+            retryable=True,
+        ) from exc
+
+    if response.status_code == 429:
+        raise LLMRateLimitError(f"HTTP 429 (quota/rate limit): {response.text[:600]}")
+    if response.status_code < 200 or response.status_code >= 300:
+        raise LLMClientError(
+            f"HTTP {response.status_code}: {response.text[:600]}",
+            status_code=response.status_code,
+            retryable=response.status_code >= 500,
+        )
+    try:
+        data = response.json()
+    except Exception as exc:
+        raise LLMClientError("provider response is not JSON") from exc
+
+    candidates = data.get("candidates") or []
+    if not candidates:
+        block_reason = ((data.get("promptFeedback") or {}).get("blockReason"))
+        detail = f" (blockReason={block_reason})" if block_reason else ""
+        raise LLMClientError(f"provider returned no candidates{detail}")
+
+    cand = candidates[0] or {}
+    parts = ((cand.get("content") or {}).get("parts")) or []
+    text_parts: list[str] = []
+    thought_parts: list[str] = []
+    for part in parts:
+        if not isinstance(part, dict):
+            continue
+        t = part.get("text")
+        if not isinstance(t, str):
+            continue
+        if part.get("thought"):
+            thought_parts.append(t)
+        else:
+            text_parts.append(t)
+
+    content = "".join(text_parts).strip()
+    if not content:
+        raise LLMClientError(
+            f"provider returned no text content (finishReason={cand.get('finishReason')})"
+        )
+
+    usage_meta = data.get("usageMetadata") or {}
+    usage = {
+        "prompt_tokens": usage_meta.get("promptTokenCount"),
+        "completion_tokens": usage_meta.get("candidatesTokenCount"),
+        "thoughts_tokens": usage_meta.get("thoughtsTokenCount"),
+        "total_tokens": usage_meta.get("totalTokenCount"),
+        "cached_tokens": usage_meta.get("cachedContentTokenCount"),
+    }
+    usage = {k: v for k, v in usage.items() if v is not None}
+
+    return {
+        "content": content,
+        "reasoning_content": "".join(thought_parts) or None,
+        "finish_reason": cand.get("finishReason"),
+        "usage": usage,
+        "response_id": data.get("responseId"),
+        "latency_ms": int((time.monotonic() - started) * 1000),
+    }
+
+
+def call_llm(
+    messages: list[dict[str, str]],
+    params: dict[str, Any],
+    *,
+    api_key: str | None = None,
+    session: Any = None,
+) -> dict[str, Any]:
+    """Dispatch to Gemini or DeepSeek based on params['provider'] or model prefix."""
+    provider = infer_provider(params)
+    if provider == "gemini":
+        return call_gemini(messages, params, api_key=api_key, session=session)
+    return call_deepseek(messages, params, api_key=api_key, session=session)

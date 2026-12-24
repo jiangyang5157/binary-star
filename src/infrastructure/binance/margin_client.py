@@ -142,15 +142,30 @@ class BinanceMarginClient:
 
     def get_price_filters(self, symbol: str) -> Optional[list[dict]]:
         """Cached exchangeInfo filters for spot/margin price-band preflight."""
-        if symbol in self._price_filters_cache:
-            return self._price_filters_cache[symbol]
+        sym = str(symbol).upper()
+        if sym in self._price_filters_cache:
+            return self._price_filters_cache[sym]
         try:
-            resp = self.client.exchange_info(symbol=symbol)
-            filters = list((resp or {}).get("filters") or [])
-            self._price_filters_cache[symbol] = filters
+            resp = self.client.exchange_info(symbol=sym)
+            filters = None
+            if isinstance(resp, dict):
+                symbols = resp.get("symbols")
+                if isinstance(symbols, list) and symbols:
+                    match = next(
+                        (s for s in symbols if isinstance(s, dict) and str(s.get("symbol") or "").upper() == sym),
+                        symbols[0] if isinstance(symbols[0], dict) else None,
+                    )
+                    if isinstance(match, dict) and isinstance(match.get("filters"), list):
+                        filters = list(match["filters"])
+                elif isinstance(resp.get("filters"), list):
+                    filters = list(resp["filters"])
+            if not filters:
+                logger.error(f"price filters missing in exchangeInfo | symbol={sym}")
+                return None
+            self._price_filters_cache[sym] = filters
             return filters
         except Exception as e:  # noqa: BLE001 - caller decides fail-closed behavior
-            logger.error(f"price filters fetch failed | symbol={symbol} | error={e}")
+            logger.error(f"price filters fetch failed | symbol={sym} | error={e}")
             return None
 
     def get_avg_price(self, symbol: str) -> float:
@@ -537,16 +552,19 @@ class BinanceMarginClient:
             pending_side = "SELL" if side == "BUY" else "BUY"
 
             # Formulating parameters for SAPI OTOCO
+            # Entry limit rounds conservatively (BUY -> floor, SELL -> ceil), which is the
+            # opposite of exit rounding (_round_price(..., pending_side)).
+            # AUTO_BORROW_REPAY borrows when needed on entry and auto-repays debt on fills.
             params = {
                 "symbol": symbol,
                 "workingType": "LIMIT",
                 "workingSide": side,
-                "workingPrice": self._round_price(entry_price, p_price, side),
+                "workingPrice": self._round_price(entry_price, p_price, pending_side),
                 "workingQuantity": round(qty, p_qty),
                 "pendingQuantity": round(qty, p_qty),
                 "workingTimeInForce": "GTC",
                 "pendingSide": pending_side,
-                "sideEffectType": "MARGIN_BUY",
+                "sideEffectType": "AUTO_BORROW_REPAY",
             }
 
             if side == "BUY":

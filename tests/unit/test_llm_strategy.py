@@ -397,6 +397,14 @@ def test_otoco_params_use_same_ticket_qty_for_entry_and_oco():
     assert p["workingQuantity"] == p["pendingQuantity"] == 0.0083
     assert p["pendingAboveType"] == "LIMIT_MAKER"
     assert p["pendingBelowType"] == "STOP_LOSS_LIMIT"
+    assert p["sideEffectType"] == "AUTO_BORROW_REPAY"
+
+    # Entry limit rounding is conservative: BUY floors, SELL ceils (never pays worse price).
+    client._get_precisions = lambda symbol: (4, 1, 0)
+    client.place_otoco_order_response("BTCUSDT", "BUY", 0.01, 47500.19, 48800.0, 46850.0, 46840.0)
+    assert transport.params[2]["workingPrice"] == 47500.1
+    client.place_otoco_order_response("BTCUSDT", "SELL", 0.01, 47500.11, 46000.0, 48000.0, 48010.0)
+    assert transport.params[2]["workingPrice"] == 47500.2
 
 
 def test_otoco_refresh_tracks_fill_and_oco_close(tmp_path):
@@ -414,10 +422,35 @@ def test_otoco_refresh_tracks_fill_and_oco_close(tmp_path):
     otoco_submit.refresh_otoco_order(sub, client=fake, now_ms=CUTOFF + 60_000)
     assert sub["status"] == "filled" and sub["filled_avg_price"] == pytest.approx(47500.0, abs=0.01)
 
-    fake.orders[1]["status"] = "FILLED"
+    fake.orders[1].update({"status": "FILLED", "price": "46840.0",
+                           "executedQty": "0.0083", "cummulativeQuoteQty": "388.855"})
     fake.list_order_status = "ALL_DONE"
     otoco_submit.refresh_otoco_order(sub, client=fake, now_ms=CUTOFF + 60_000)
     assert sub["status"] == "closed"
+    # Uses actual fill average (cummulativeQuoteQty / executedQty), not limit price 46840
+    assert sub["exit_price"] == pytest.approx(388.855 / 0.0083, rel=1e-6)
+
+
+def test_otoco_order_ids_deduplicated_and_manual_oco_cancel_is_terminal():
+    assert otoco_submit._order_ids_from_response({
+        "orderReports": [{"orderId": 111}],
+        "orders": [{"orderId": 111}, {"orderId": 222}],
+    }) == [111, 222]
+
+    fake = _FakeOtocoClient()
+    fake.orders = [
+        {"symbol": SYMBOL, "orderId": 111, "status": "FILLED", "executedQty": "0.01", "cummulativeQuoteQty": "475.0"},
+        {"symbol": SYMBOL, "orderId": 222, "status": "CANCELED"},
+        {"symbol": SYMBOL, "orderId": 333, "status": "CANCELED"},
+    ]
+    fake.list_order_status = "ALL_DONE"
+    sub = {"submission_kind": "otoco", "symbol": SYMBOL, "run_id": "r_cancel",
+           "status": "filled", "order_list_id": 123, "working_order_id": 111,
+           "ticket": {"qty": 0.01, "valid_until_ms": CUTOFF + 24 * H}}
+    otoco_submit.refresh_otoco_order(sub, client=fake, now_ms=CUTOFF + 60_000)
+    assert sub["status"] == "oco_cancelled"
+    assert sub["status"] in otoco_submit.TERMINAL_STATUSES
+    assert "warning" in sub
 
 
 def test_otoco_expiry_cancels_unfilled_order_list():
@@ -428,3 +461,88 @@ def test_otoco_expiry_cancels_unfilled_order_list():
     otoco_submit.refresh_otoco_order(sub, client=fake, now_ms=2000)
     assert sub["status"] == "cancelled" and sub["cancel_reason"] == "expired"
     assert fake.cancel_calls == [(SYMBOL, 123)]
+
+
+class _FakeHttpResp:
+    def __init__(self, status_code: int, payload=None, text: str = ""):
+        self.status_code = status_code
+        self._payload = payload
+        self.text = text or (json.dumps(payload) if payload is not None else "")
+
+    def json(self):
+        return self._payload
+
+
+class _FakeHttpSession:
+    def __init__(self, resp: _FakeHttpResp):
+        self.resp = resp
+        self.calls = []
+
+    def post(self, url, *, headers=None, json=None, timeout=None):
+        self.calls.append({"url": url, "headers": headers, "json": json, "timeout": timeout})
+        return self.resp
+
+
+def test_gemini_client_happy_path_and_thought_separation():
+    from src.pipeline.llm_strategy.client import call_gemini, call_llm, infer_provider
+
+    assert infer_provider({"model": "gemini-2.5-flash"}) == "gemini"
+    assert infer_provider({"model": "deepseek-flash"}) == "deepseek"
+    assert infer_provider({"provider": "gemini", "model": "custom"}) == "gemini"
+
+    resp_body = {
+        "responseId": "gem_resp_1",
+        "candidates": [{
+            "finishReason": "STOP",
+            "content": {
+                "role": "model",
+                "parts": [
+                    {"text": "thinking step...", "thought": True},
+                    {"text": json.dumps({"action": "HOLD", "confidence": 0.4, "rationale": "chop"})},
+                ],
+            },
+        }],
+        "usageMetadata": {
+            "promptTokenCount": 1200,
+            "candidatesTokenCount": 40,
+            "thoughtsTokenCount": 300,
+            "totalTokenCount": 1540,
+        },
+    }
+    sess = _FakeHttpSession(_FakeHttpResp(200, resp_body))
+    msgs = [{"role": "system", "content": "sys prompt"}, {"role": "user", "content": "user json"}]
+    out = call_llm(
+        msgs,
+        {"model": "gemini-2.5-flash", "temperature": 0.0, "max_tokens": 4096, "thinking": "enabled"},
+        api_key="test-key-never-in-url",
+        session=sess,
+    )
+    assert len(sess.calls) == 1
+    c = sess.calls[0]
+    assert c["url"].endswith("/models/gemini-2.5-flash:generateContent")
+    assert "test-key" not in c["url"]
+    assert c["headers"]["x-goog-api-key"] == "test-key-never-in-url"
+    assert c["json"]["systemInstruction"]["parts"][0]["text"] == "sys prompt"
+    assert c["json"]["generationConfig"]["responseMimeType"] == "application/json"
+    assert c["json"]["generationConfig"]["thinkingConfig"] == {"includeThoughts": True}
+    assert json.loads(out["content"])["action"] == "HOLD"
+    assert out["reasoning_content"] == "thinking step..."
+    assert out["usage"]["prompt_tokens"] == 1200
+    assert out["usage"]["thoughts_tokens"] == 300
+    assert out["finish_reason"] == "STOP"
+
+
+def test_gemini_client_429_raises_rate_limit_error():
+    from src.pipeline.llm_strategy.client import LLMClientError, LLMRateLimitError, call_gemini
+
+    sess = _FakeHttpSession(_FakeHttpResp(429, text='{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}'))
+    with pytest.raises(LLMRateLimitError) as exc_info:
+        call_gemini(
+            [{"role": "user", "content": "hi"}],
+            {"model": "gemini-2.5-flash"},
+            api_key="k",
+            session=sess,
+        )
+    assert isinstance(exc_info.value, LLMClientError)
+    assert exc_info.value.is_rate_limit is True
+    assert exc_info.value.status_code == 429

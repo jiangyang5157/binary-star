@@ -139,3 +139,14 @@ def test_stage_single_strategy_source(monkeypatch, tmp_path):
     recs = artifacts.list_artifacts("portfolio_outcome_audit", "XAUTUSDT", cfg)
     assert len(recs) == 1 and recs[0]["source_stage"] == "strategy_decision"
     assert recs[0]["selected"]["strategy"] == "ema_trend"
+
+
+def test_stage_auto_source_prefers_newer_strategy_over_stale_portfolio(monkeypatch, tmp_path):
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    artifacts.write_artifact("portfolio_decision", "XAUTUSDT", 0, "pkey_old", _pdec(), cfg)
+    newer = _sdec(); newer["ts"] = 900000; newer["key"] = "skey_new"
+    artifacts.write_artifact("strategy_decision", "XAUTUSDT", 900000, "skey_new", newer, cfg)
+    bars = _bars() + [{"open_time": 2700000, "open": 125.0, "high": 130.0, "low": 124.0, "close": 128.0}]
+    monkeypatch.setattr(stg, "load_klines", lambda *a, **k: bars)
+    st = stg.audit_symbol("XAUTUSDT", cfg, source="auto")
+    assert st["source_stage"] == "strategy_decision" and st["resolved"] == 1

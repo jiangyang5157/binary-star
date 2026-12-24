@@ -93,3 +93,25 @@ def test_margin_exit_orders_use_auto_repay_while_entry_uses_margin_buy():
     assert kinds == ["oco", "order"]
     assert c.client.calls[0][1]["sideEffectType"] == "AUTO_REPAY"
     assert c.client.calls[1][1]["sideEffectType"] == "MARGIN_BUY"
+
+
+def test_margin_client_get_price_filters_parses_real_exchange_info_shape():
+    c = BinanceMarginClient(api_key="k", api_secret="s")
+    c.client = SimpleNamespace(
+        exchange_info=lambda symbol: {
+            "timezone": "UTC",
+            "symbols": [{"symbol": symbol, "filters": XAUT_FILTERS}],
+        }
+    )
+    filters = c.get_price_filters("XAUTUSDT")
+    assert filters == XAUT_FILTERS
+    # Real BinanceMarginBroker preflight rejects out-of-band TP using those parsed filters
+    c.get_avg_price = lambda symbol: 100.0
+    b = BinanceMarginBroker(c, "XAUTUSDT")
+    ok, why = b.preflight_order(_intent("LONG", 125, 95))
+    assert ok is False and "take_profit" in why
+
+    # Missing/empty symbols fails closed (returns None instead of [])
+    c2 = BinanceMarginClient(api_key="k", api_secret="s")
+    c2.client = SimpleNamespace(exchange_info=lambda symbol: {"timezone": "UTC", "symbols": []})
+    assert c2.get_price_filters("XAUTUSDT") is None

@@ -29,6 +29,17 @@
 
 ## P1 — productisation
 
+- [ ] **Gemini API adapter (Free Tier / multi-provider)**: when adding
+  `GEMINI_API_KEY` support alongside DeepSeek:
+  - Treat `429 Resource Exhausted` (RPM/TPM/RPD) and HTTP timeouts as a
+    non-fatal per-bar skip (`status=error`, logged), **never** crash or stop
+    `LiveLoop`, and never require a Dashboard restart.
+  - Existing open-position / OCO monitoring must keep running untouched while
+    LLM calls are rate-limited; once quota resets (e.g. PT midnight RPD reset),
+    the loop recovers automatically on the next cycle.
+  - Fail fast on daily quota `429` (do not tight-loop retries); stagger
+    multi-symbol calls (e.g. BTC / XAUT spaced by ~10s) to stay well below
+    free-tier RPM/TPM limits; configure explicit connect/read timeouts.
 - [ ] **Evolution**: not implemented in the current architecture. Use resolved
   **actual** outcome audits; selected counterfactual is only a comparison.
   Do not add automatic prompt/strategy patches before actual data exists.

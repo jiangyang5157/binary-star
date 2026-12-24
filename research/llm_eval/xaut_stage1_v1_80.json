@@ -1,0 +1,963 @@
+{
+  "symbol": "XAUTUSDT",
+  "gate": {
+    "version": "light_gate/v1",
+    "config": {
+      "min_micro_atr_pct": 30.0,
+      "near_prior_day_va_atr": 0.4,
+      "vol_expansion_atr_pct": 75.0,
+      "positioning_min_atr_pct": 50.0,
+      "cooldown_hours": 8.0,
+      "enable_near_prior_day_va": true,
+      "enable_fresh_macro_breakout": true,
+      "enable_fresh_macro_volume_surge": true,
+      "enable_vol_expansion": true,
+      "enable_positioning_extreme": true
+    },
+    "config_hash": "fe2e618b3f5a",
+    "total_cutoffs": 654,
+    "raw_hits": 252,
+    "cooldown_skipped": 88,
+    "selected": 164,
+    "trigger_rate": 0.2508,
+    "reason_counts": {
+      "fresh_macro_breakout": 21,
+      "fresh_macro_volume_surge": 84,
+      "near_prior_day_va": 40,
+      "positioning_extreme": 29,
+      "vol_expansion": 73
+    },
+    "blocked_counts": {
+      "low_volatility": 208,
+      "no_trigger": 194
+    }
+  },
+  "report": {
+    "symbol": "XAUTUSDT",
+    "timeout_hours": 72,
+    "counts": {
+      "total": 80,
+      "ok": 80,
+      "invalid": 0,
+      "error": 0,
+      "hold": 19,
+      "limit": 61,
+      "long": 19,
+      "short": 42,
+      "hard_guard_allowed": 11,
+      "hard_guard_blocked": 50
+    },
+    "rates": {
+      "hold_rate": 0.2375,
+      "limit_rate": 0.7625,
+      "fill_rate": 0.7377,
+      "pending_timeout_rate": 0.2623,
+      "hard_guard_pass_rate": 0.1803
+    },
+    "counterfactual": {
+      "resolved": 45,
+      "pending_timeout": 16,
+      "open": 0,
+      "bad_order": 0,
+      "all": {
+        "n": 45,
+        "net_r": -24.1151,
+        "avg_r": -0.5359,
+        "gross_r": -4.1178,
+        "fee_r": 19.9972,
+        "win_rate": 0.2889,
+        "pf": 0.452,
+        "max_dd_r": -27.2517,
+        "worst_r": -2.0383,
+        "tp_n": 14,
+        "sl_n": 31,
+        "timeout_n": 0
+      },
+      "hard_guarded": {
+        "n": 8,
+        "net_r": 1.235,
+        "avg_r": 0.1544,
+        "gross_r": 2.7766,
+        "fee_r": 1.5416,
+        "win_rate": 0.5,
+        "pf": 1.258,
+        "max_dd_r": -2.3774,
+        "worst_r": -1.2107,
+        "tp_n": 4,
+        "sl_n": 4,
+        "timeout_n": 0
+      },
+      "by_side": {
+        "long": {
+          "proposals": 19,
+          "fill_rate": 0.7368,
+          "n": 14,
+          "net_r": -13.357,
+          "avg_r": -0.9541,
+          "gross_r": -7.5455,
+          "fee_r": 5.8115,
+          "win_rate": 0.1429,
+          "pf": 0.19,
+          "max_dd_r": -14.7647,
+          "worst_r": -1.6256,
+          "tp_n": 2,
+          "sl_n": 12,
+          "timeout_n": 0
+        },
+        "short": {
+          "proposals": 42,
+          "fill_rate": 0.7381,
+          "n": 31,
+          "net_r": -10.7581,
+          "avg_r": -0.347,
+          "gross_r": 3.4276,
+          "fee_r": 14.1857,
+          "win_rate": 0.3548,
+          "pf": 0.609,
+          "max_dd_r": -14.9426,
+          "worst_r": -2.0383,
+          "tp_n": 12,
+          "sl_n": 19,
+          "timeout_n": 0
+        }
+      }
+    },
+    "one_position_replay": {
+      "raw": {
+        "busy_skipped": 7,
+        "unfilled_expired": 13,
+        "n": 41,
+        "net_r": -20.9299,
+        "avg_r": -0.5105,
+        "gross_r": -3.0269,
+        "fee_r": 17.9029,
+        "win_rate": 0.2927,
+        "pf": 0.469,
+        "max_dd_r": -22.6587,
+        "worst_r": -2.0383,
+        "tp_n": 13,
+        "sl_n": 28,
+        "timeout_n": 0
+      },
+      "hard_guarded": {
+        "busy_skipped": 0,
+        "unfilled_expired": 3,
+        "n": 8,
+        "net_r": 1.235,
+        "avg_r": 0.1544,
+        "gross_r": 2.7766,
+        "fee_r": 1.5416,
+        "win_rate": 0.5,
+        "pf": 1.258,
+        "max_dd_r": -2.3774,
+        "worst_r": -1.2107,
+        "tp_n": 4,
+        "sl_n": 4,
+        "timeout_n": 0
+      }
+    },
+    "hard_guard": {
+      "max_fee_r": 0.25,
+      "min_rr_gross": 1.0,
+      "block_reasons": {
+        "fee_r_above_max": 50
+      }
+    },
+    "rationale_citations": {
+      "prior_day_va": 20,
+      "levels_sr": 79,
+      "ema_trend": 28,
+      "rsi_momentum": 42,
+      "atr_volatility": 40,
+      "volume_vp": 46,
+      "positioning": 42,
+      "liquidation_est": 2,
+      "timesfm_forecast": 43,
+      "cross_asset": 0
+    },
+    "usage": {
+      "prompt_miss": 1423150,
+      "prompt_hit": 61440,
+      "completion": 374909,
+      "reasoning": 360019,
+      "calls_with_usage": 80,
+      "cost": {
+        "peak_rmb": 5.848,
+        "offpeak_rmb": 2.924
+      }
+    },
+    "per_record": [
+      {
+        "run_id": "f6ee04419d547fad",
+        "cutoff_ms": 1788253200000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3595>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "926d19ac85d6bfcd",
+        "cutoff_ms": 1788354000000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.2867>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.274657894736842,
+        "fee_r": 0.2746578947368421
+      },
+      {
+        "run_id": "b21653cc7782d70f",
+        "cutoff_ms": 1788526800000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.5077>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.4714285714285715,
+        "fee_r": 0.4714285714285715
+      },
+      {
+        "run_id": "43bb6a82d9a77495",
+        "cutoff_ms": 1788714000000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.9747>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.8040961538460885,
+        "fee_r": 0.8497499999999801
+      },
+      {
+        "run_id": "649d4ef7eee61130",
+        "cutoff_ms": 1788771600000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.5084>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.472125,
+        "fee_r": 0.472125
+      },
+      {
+        "run_id": "3376f0286531b65f",
+        "cutoff_ms": 1788858000000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.6592>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.59925,
+        "fee_r": 0.5992500000000001
+      },
+      {
+        "run_id": "cb6b3062d37ffce9",
+        "cutoff_ms": 1788973200000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3459>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.32865,
+        "fee_r": 0.32865
+      },
+      {
+        "run_id": "2afee626f3c3fbdb",
+        "cutoff_ms": 1789102800000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.5007>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.464892857142857,
+        "fee_r": 0.4648928571428571
+      },
+      {
+        "run_id": "168ea7ca6c33fb64",
+        "cutoff_ms": 1789347600000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.6041>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.9217118644067346,
+        "fee_r": 0.5528644067796524
+      },
+      {
+        "run_id": "5d972385f4e37864",
+        "cutoff_ms": 1789405200000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.2552>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "44bca3096eed8654",
+        "cutoff_ms": 1789549200000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.4821>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.4488103448275864,
+        "fee_r": 0.4488103448275862
+      },
+      {
+        "run_id": "4fa0a0a5c72e7d25",
+        "cutoff_ms": 1790010000000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.6022758620689657,
+        "fee_r": 0.2253103448275862
+      },
+      {
+        "run_id": "ce156ae78437614e",
+        "cutoff_ms": 1790240400000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.5577>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.5668799999999998,
+        "fee_r": 0.51312
+      },
+      {
+        "run_id": "16363bff854d2056",
+        "cutoff_ms": 1790355600000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.4033>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "680ff3d8bbbeb778",
+        "cutoff_ms": 1790614800000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.2107372881355931,
+        "fee_r": 0.21073728813559323
+      },
+      {
+        "run_id": "87c068815cd6f138",
+        "cutoff_ms": 1790672400000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.4611>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.4293103448275863,
+        "fee_r": 0.42931034482758623
+      },
+      {
+        "run_id": "c1ec4a7a7f5d801e",
+        "cutoff_ms": 1790845200000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3789>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.3572571428571427,
+        "fee_r": 0.35725714285714283
+      },
+      {
+        "run_id": "5a12ce1c64a18aaf",
+        "cutoff_ms": 1790917200000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3453>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.327328125000003,
+        "fee_r": 0.32732812500000313
+      },
+      {
+        "run_id": "06b771b6d9917622",
+        "cutoff_ms": 1791190800000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.499>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.4620000000000002,
+        "fee_r": 0.462
+      },
+      {
+        "run_id": "2ea0a058aa48541d",
+        "cutoff_ms": 1791262800000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.4183>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.3918227848101221,
+        "fee_r": 0.39182278481012206
+      },
+      {
+        "run_id": "001814827ae79992",
+        "cutoff_ms": 1791766800000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.6234>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.567229729729711,
+        "fee_r": 0.5672297297297112
+      },
+      {
+        "run_id": "56d522463654b8ce",
+        "cutoff_ms": 1792054800000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.8299>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.4442058823529411,
+        "fee_r": 0.732264705882353
+      },
+      {
+        "run_id": "5aa732d6d86f2388",
+        "cutoff_ms": 1792342800000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:1.9759>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": -0.3190240963854387,
+        "fee_r": 1.4997469879519387
+      },
+      {
+        "run_id": "75de4bcd53a4af2f",
+        "cutoff_ms": 1792400400000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3772>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.3556714285714286,
+        "fee_r": 0.3556714285714286
+      },
+      {
+        "run_id": "fb484d66e5a3934e",
+        "cutoff_ms": 1792458000000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3807>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.6181618497109551,
+        "fee_r": 0.3587167630057766
+      },
+      {
+        "run_id": "254937a7fd3fdba3",
+        "cutoff_ms": 1792515600000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.5893>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.5380434782608696,
+        "fee_r": 0.5380434782608695
+      },
+      {
+        "run_id": "7e9c79bcf06c1dd8",
+        "cutoff_ms": 1792616400000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.6959>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.625590909090932,
+        "fee_r": 0.6255909090909321
+      },
+      {
+        "run_id": "ba3eda4fdbd9bfcc",
+        "cutoff_ms": 1792976400000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.4177>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.3904543973941392,
+        "fee_r": 0.3904543973941391
+      },
+      {
+        "run_id": "916efb0ea68fbc77",
+        "cutoff_ms": 1793034000000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.4295>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.40085,
+        "fee_r": 0.40085000000000004
+      },
+      {
+        "run_id": "97ac0abb684fc558",
+        "cutoff_ms": 1793106000000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.5444>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.4993884297520699,
+        "fee_r": 0.4993884297520699
+      },
+      {
+        "run_id": "8efe24f23f948242",
+        "cutoff_ms": 1793379600000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3257>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "ed5643bf12238f05",
+        "cutoff_ms": 1793566800000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:1.264>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -2.0382678571427895,
+        "fee_r": 1.0382678571427897
+      },
+      {
+        "run_id": "f2aa062e00345936",
+        "cutoff_ms": 1793682000000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3805>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.3574090909090908,
+        "fee_r": 0.35740909090909095
+      },
+      {
+        "run_id": "5b6efd243d25539f",
+        "cutoff_ms": 1793754000000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3886>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "6322336769b76fa0",
+        "cutoff_ms": 1793811600000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "7cec334a266ced55",
+        "cutoff_ms": 1793926800000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3783>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "f41e57e631a5f9b0",
+        "cutoff_ms": 1794330000000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3265>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.3097307692307691,
+        "fee_r": 0.3097307692307692
+      },
+      {
+        "run_id": "730cadbba5b9bc8e",
+        "cutoff_ms": 1794445200000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.5681>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.5187391304347826,
+        "fee_r": 0.5187391304347827
+      },
+      {
+        "run_id": "6bfaafd2becd8afc",
+        "cutoff_ms": 1794502800000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.5333823529411763,
+        "fee_r": 0.17250000000000001
+      },
+      {
+        "run_id": "769e78520d3b3981",
+        "cutoff_ms": 1794589200000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3883>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "002d745e95a9f0b0",
+        "cutoff_ms": 1794704400000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3702>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.3477727272727273,
+        "fee_r": 0.3477727272727273
+      },
+      {
+        "run_id": "ce30f2bdce47cdcf",
+        "cutoff_ms": 1794834000000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3849>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.36084375,
+        "fee_r": 0.36084375
+      },
+      {
+        "run_id": "93892d781095ec05",
+        "cutoff_ms": 1794963600000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3361>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "923d73782e4c1cc3",
+        "cutoff_ms": 1795064400000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.311074074074074,
+        "fee_r": 0.20744444444444443
+      },
+      {
+        "run_id": "26e4e282613cb4b0",
+        "cutoff_ms": 1795165200000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "54340f3c4b648fb7",
+        "cutoff_ms": 1795237200000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3389>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "3fc99486adef0adf",
+        "cutoff_ms": 1795395600000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3953>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "34c1e9444075648b",
+        "cutoff_ms": 1795453200000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.1933992932862179,
+        "fee_r": 0.19339929328621785
+      },
+      {
+        "run_id": "dc24e66c66391653",
+        "cutoff_ms": 1795539600000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.5697898550724638,
+        "fee_r": 0.15484782608695652
+      },
+      {
+        "run_id": "2399c091e471040b",
+        "cutoff_ms": 1795611600000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.2853>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.2706923076923078,
+        "fee_r": 0.2706923076923077
+      },
+      {
+        "run_id": "e478aeaa6f41def9",
+        "cutoff_ms": 1795770000000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3083>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.2918856382978696,
+        "fee_r": 0.29188563829786957
+      },
+      {
+        "run_id": "af3c8b9752ecba02",
+        "cutoff_ms": 1795971600000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.9758>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.717500000000051,
+        "fee_r": 0.8279545454545569
+      },
+      {
+        "run_id": "706cf5530624c093",
+        "cutoff_ms": 1796086800000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3872>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.0719333333333334,
+        "fee_r": 0.3614
+      },
+      {
+        "run_id": "73afbbc197e5c9b7",
+        "cutoff_ms": 1796302800000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.1799032258064515,
+        "fee_r": 0.1799032258064516
+      },
+      {
+        "run_id": "6ed8c2f56732b941",
+        "cutoff_ms": 1796619600000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3827>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.3168025477707275,
+        "fee_r": 0.3583566878980934
+      },
+      {
+        "run_id": "a8b54d27ff5a8a3b",
+        "cutoff_ms": 1796691600000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.5318>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "74d5640303ad6e56",
+        "cutoff_ms": 1796835600000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.1974473684210527,
+        "fee_r": 0.19744736842105262
+      },
+      {
+        "run_id": "fdf81414051e87d3",
+        "cutoff_ms": 1796922000000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "9122f384a4d26214",
+        "cutoff_ms": 1797008400000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3985>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "56cb9a4160710bbc",
+        "cutoff_ms": 1797253200000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.281>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "156a9d1c2eb48822",
+        "cutoff_ms": 1797310800000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.5515>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.40775,
+        "fee_r": 0.5013409090909091
+      }
+    ]
+  }
+}

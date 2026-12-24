@@ -1,0 +1,188 @@
+"""Deterministic, strategy-agnostic Light Gate for LLM triggering.
+
+Reads only canonical Step2 Observation fields. Purpose: filter out low-signal
+quiet 1h bars before spending an LLM call, without encoding a trade direction.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import math
+from typing import Any, Iterable, Optional
+
+from src.store import keys
+
+LIGHT_GATE_VERSION = "light_gate/v1"
+
+
+@dataclass(frozen=True)
+class LightGateConfig:
+    min_micro_atr_pct: float = 30.0
+    near_prior_day_va_atr: float = 0.4
+    vol_expansion_atr_pct: float = 75.0
+    positioning_min_atr_pct: float = 50.0
+    cooldown_hours: float = 4.0
+    enable_near_prior_day_va: bool = True
+    enable_fresh_macro_breakout: bool = True
+    enable_fresh_macro_volume_surge: bool = True
+    enable_vol_expansion: bool = True
+    enable_positioning_extreme: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def config_hash(self) -> str:
+        return keys.canon_hash({"version": LIGHT_GATE_VERSION, **self.to_dict()})
+
+
+DEFAULT_LIGHT_GATE = LightGateConfig()
+
+
+@dataclass(frozen=True)
+class LightGateResult:
+    triggered: bool
+    reasons: tuple[str, ...]
+    blocked_reason: Optional[str] = None
+    metrics: dict[str, Any] = None  # type: ignore[assignment]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "triggered": self.triggered,
+            "reasons": list(self.reasons),
+            "blocked_reason": self.blocked_reason,
+            "metrics": dict(self.metrics or {}),
+        }
+
+
+def _num(v: Any) -> Optional[float]:
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def evaluate_light_gate(
+    observation: dict,
+    cfg: LightGateConfig = DEFAULT_LIGHT_GATE,
+) -> LightGateResult:
+    """Evaluate one Step2 Observation at a 1h information cutoff."""
+    if not isinstance(observation, dict):
+        return LightGateResult(False, (), "invalid_observation", {})
+    quality = observation.get("quality") or {}
+    if not bool(quality.get("ok")):
+        return LightGateResult(False, (), "quality_not_ok", {})
+
+    ctx = observation.get("context") or {}
+    tfs = observation.get("timeframes") or {}
+    micro = tfs.get("micro") or {}
+    macro = tfs.get("macro") or {}
+    matr = ((micro.get("volatility") or {}).get("atr") or {})
+    price = _num(ctx.get("last_price")) or _num((micro.get("price") or {}).get("close"))
+    m_atr = _num(matr.get("value"))
+    m_atr_pct = _num(matr.get("percentile"))
+    if price is None or price <= 0 or m_atr is None or m_atr <= 0 or m_atr_pct is None:
+        return LightGateResult(False, (), "missing_price_or_atr", {})
+
+    metrics: dict[str, Any] = {
+        "price": round(price, 6),
+        "micro_atr": round(m_atr, 6),
+        "micro_atr_pct": round(m_atr_pct, 2),
+    }
+    if m_atr_pct < float(cfg.min_micro_atr_pct):
+        return LightGateResult(False, (), "low_volatility", metrics)
+
+    reasons: list[str] = []
+    flags = (observation.get("regime") or {}).get("flags") or {}
+
+    if cfg.enable_near_prior_day_va:
+        pd_lv = (observation.get("levels") or {}).get("prior_day") or {}
+        best_dist = None
+        best_anchor = None
+        for k in ("vah", "val", "poc"):
+            v = _num(pd_lv.get(k))
+            if v is None or v <= 0:
+                continue
+            d_atr = abs(price - v) / m_atr
+            if best_dist is None or d_atr < best_dist:
+                best_dist = d_atr
+                best_anchor = k
+        if best_dist is not None:
+            metrics["prior_day_va_dist_atr"] = round(best_dist, 3)
+            metrics["prior_day_va_anchor"] = best_anchor
+            if best_dist <= float(cfg.near_prior_day_va_atr):
+                reasons.append("near_prior_day_va")
+
+    fresh_macro_types = {
+        str(e.get("type") or "")
+        for e in (macro.get("events") or [])
+        if isinstance(e, dict) and int(e.get("bars_ago") if e.get("bars_ago") is not None else 99) == 0
+    }
+    if fresh_macro_types:
+        metrics["fresh_macro_events"] = sorted(fresh_macro_types)
+    if cfg.enable_fresh_macro_breakout and "breakout" in fresh_macro_types:
+        reasons.append("fresh_macro_breakout")
+    if cfg.enable_fresh_macro_volume_surge and "volume_surge" in fresh_macro_types:
+        reasons.append("fresh_macro_volume_surge")
+
+    if cfg.enable_vol_expansion:
+        if m_atr_pct >= float(cfg.vol_expansion_atr_pct) and bool(flags.get("macro_expanding")):
+            reasons.append("vol_expansion")
+
+    if cfg.enable_positioning_extreme:
+        crowded = bool(flags.get("crowded_long") or flags.get("crowded_short"))
+        funding = bool(flags.get("funding_high") or flags.get("funding_low"))
+        if m_atr_pct >= float(cfg.positioning_min_atr_pct) and crowded and funding:
+            reasons.append("positioning_extreme")
+
+    return LightGateResult(bool(reasons), tuple(reasons), None if reasons else "no_trigger", metrics)
+
+
+def filter_gated_cutoffs(
+    items: Iterable[tuple[int, dict]],
+    cfg: LightGateConfig = DEFAULT_LIGHT_GATE,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Apply LightGate + cooldown across chronological (cutoff_ms, observation) pairs."""
+    cooldown_ms = int(round(max(0.0, float(cfg.cooldown_hours)) * 3_600_000))
+    last_ts: Optional[int] = None
+    selected: list[dict[str, Any]] = []
+    reason_counts: dict[str, int] = {}
+    blocked_counts: dict[str, int] = {}
+    total = 0
+    raw_hits = 0
+    cooldown_skipped = 0
+
+    for cutoff_ms, obs in sorted(items, key=lambda x: int(x[0])):
+        total += 1
+        res = evaluate_light_gate(obs, cfg)
+        if not res.triggered:
+            b = res.blocked_reason or "no_trigger"
+            blocked_counts[b] = blocked_counts.get(b, 0) + 1
+            continue
+        raw_hits += 1
+        if last_ts is not None and cooldown_ms > 0 and (int(cutoff_ms) - last_ts) < cooldown_ms:
+            cooldown_skipped += 1
+            continue
+        last_ts = int(cutoff_ms)
+        for r in res.reasons:
+            reason_counts[r] = reason_counts.get(r, 0) + 1
+        selected.append({
+            "cutoff_ms": int(cutoff_ms),
+            "observation": obs,
+            "gate": res.to_dict(),
+        })
+
+    summary = {
+        "version": LIGHT_GATE_VERSION,
+        "config": cfg.to_dict(),
+        "config_hash": cfg.config_hash(),
+        "total_cutoffs": total,
+        "raw_hits": raw_hits,
+        "cooldown_skipped": cooldown_skipped,
+        "selected": len(selected),
+        "trigger_rate": round(len(selected) / total, 4) if total else 0.0,
+        "reason_counts": dict(sorted(reason_counts.items())),
+        "blocked_counts": dict(sorted(blocked_counts.items())),
+    }
+    return selected, summary

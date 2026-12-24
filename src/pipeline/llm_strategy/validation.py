@@ -310,3 +310,55 @@ def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
         "risk_budget_usdt": round(risk_budget, 8), "cap_usdt": round(cap, 8),
         "precision_qty": ex.precision_qty, "min_order_qty": ex.min_order_qty,
     }
+
+
+def check_live_hard_guard(
+    inp: dict,
+    decision: Any,
+    facts: Optional[dict] = None,
+    sizing: Optional[dict] = None,
+    *,
+    max_fee_r: float = 0.25,
+    min_rr_gross: float = 1.0,
+) -> dict:
+    """Hard safety gate for unattended automated Live execution (not used by manual Tools).
+
+    HOLD is always allowed. LIMIT must pass structural validity (including non-crossing
+    limit_price vs reference_price), minimum gross RR, maximum fee-to-risk drag, and
+    feasible sizing.
+    """
+    blocks: list[str] = []
+    if not isinstance(decision, dict):
+        return {"allowed": False, "blocks": ["decision_not_object"]}
+    action = decision.get("action")
+    if action == "HOLD":
+        return {"allowed": True, "blocks": []}
+    if action != "LIMIT":
+        return {"allowed": False, "blocks": [f"unsupported_action:{action}"]}
+
+    ref = _num((inp or {}).get("reference_price"))
+    if ref is None or ref <= 0:
+        blocks.append("missing_reference_price")
+    else:
+        val = validate_proposal(decision, ref)
+        if not val.get("valid"):
+            for err in val.get("errors") or []:
+                blocks.append(f"structural:{err}")
+
+    f = facts if isinstance(facts, dict) else None
+    if f is None or not f.get("applicable"):
+        blocks.append("missing_facts")
+    else:
+        rr = _num(f.get("rr_gross"))
+        if rr is None or rr < float(min_rr_gross):
+            blocks.append(f"rr_gross_below_min:{rr}<{min_rr_gross}")
+        fee_r = _num(f.get("fee_r_estimate"))
+        if fee_r is None or fee_r > float(max_fee_r):
+            blocks.append(f"fee_r_above_max:{fee_r}>{max_fee_r}")
+
+    s = sizing if isinstance(sizing, dict) else None
+    if s is None or not s.get("feasible") or (_num(s.get("qty")) or 0.0) <= 0:
+        reason = (s or {}).get("reason") or (s or {}).get("binding_constraint") or "infeasible"
+        blocks.append(f"sizing:{reason}")
+
+    return {"allowed": not blocks, "blocks": blocks}

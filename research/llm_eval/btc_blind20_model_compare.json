@@ -1,0 +1,749 @@
+{
+  "symbol": "BTCUSDT",
+  "n_points": 20,
+  "cutoffs_ms": [
+    1788253200000,
+    1788771600000,
+    1789318800000,
+    1789722000000,
+    1790038800000,
+    1790499600000,
+    1790917200000,
+    1791378000000,
+    1791824400000,
+    1792371600000,
+    1792976400000,
+    1793379600000,
+    1793826000000,
+    1794286800000,
+    1794704400000,
+    1795194000000,
+    1795626000000,
+    1796187600000,
+    1796475600000,
+    1797166800000
+  ],
+  "deepseek_flash": {
+    "symbol": "BTCUSDT",
+    "timeout_hours": 72,
+    "counts": {
+      "total": 20,
+      "ok": 20,
+      "invalid": 0,
+      "error": 0,
+      "hold": 5,
+      "limit": 15,
+      "long": 6,
+      "short": 9,
+      "hard_guard_allowed": 11,
+      "hard_guard_blocked": 4
+    },
+    "rates": {
+      "hold_rate": 0.25,
+      "limit_rate": 0.75,
+      "fill_rate": 0.7333,
+      "pending_timeout_rate": 0.2667,
+      "hard_guard_pass_rate": 0.7333
+    },
+    "counterfactual": {
+      "resolved": 11,
+      "pending_timeout": 4,
+      "open": 0,
+      "bad_order": 0,
+      "all": {
+        "n": 11,
+        "net_r": -1.9436,
+        "avg_r": -0.1767,
+        "gross_r": 0.4756,
+        "fee_r": 2.4192,
+        "win_rate": 0.3636,
+        "pf": 0.769,
+        "max_dd_r": -4.7693,
+        "worst_r": -1.5172,
+        "tp_n": 4,
+        "sl_n": 7,
+        "timeout_n": 0
+      },
+      "hard_guarded": {
+        "n": 8,
+        "net_r": -3.6845,
+        "avg_r": -0.4606,
+        "gross_r": -2.4266,
+        "fee_r": 1.2579,
+        "win_rate": 0.25,
+        "pf": 0.466,
+        "max_dd_r": -5.199,
+        "worst_r": -1.2278,
+        "tp_n": 2,
+        "sl_n": 6,
+        "timeout_n": 0
+      },
+      "by_side": {
+        "long": {
+          "proposals": 6,
+          "fill_rate": 0.8333,
+          "n": 5,
+          "net_r": -3.5821,
+          "avg_r": -0.7164,
+          "gross_r": -2.2727,
+          "fee_r": 1.3094,
+          "win_rate": 0.2,
+          "pf": 0.297,
+          "max_dd_r": -5.0967,
+          "worst_r": -1.5172,
+          "tp_n": 1,
+          "sl_n": 4,
+          "timeout_n": 0
+        },
+        "short": {
+          "proposals": 9,
+          "fill_rate": 0.6667,
+          "n": 6,
+          "net_r": 1.6385,
+          "avg_r": 0.2731,
+          "gross_r": 2.7483,
+          "fee_r": 1.1098,
+          "win_rate": 0.5,
+          "pf": 1.494,
+          "max_dd_r": -3.3181,
+          "worst_r": -1.125,
+          "tp_n": 3,
+          "sl_n": 3,
+          "timeout_n": 0
+        }
+      }
+    },
+    "one_position_replay": {
+      "raw": {
+        "busy_skipped": 0,
+        "unfilled_expired": 4,
+        "n": 11,
+        "net_r": -1.9436,
+        "avg_r": -0.1767,
+        "gross_r": 0.4756,
+        "fee_r": 2.4192,
+        "win_rate": 0.3636,
+        "pf": 0.769,
+        "max_dd_r": -4.7693,
+        "worst_r": -1.5172,
+        "tp_n": 4,
+        "sl_n": 7,
+        "timeout_n": 0
+      },
+      "hard_guarded": {
+        "busy_skipped": 0,
+        "unfilled_expired": 3,
+        "n": 8,
+        "net_r": -3.6845,
+        "avg_r": -0.4606,
+        "gross_r": -2.4266,
+        "fee_r": 1.2579,
+        "win_rate": 0.25,
+        "pf": 0.466,
+        "max_dd_r": -5.199,
+        "worst_r": -1.2278,
+        "tp_n": 2,
+        "sl_n": 6,
+        "timeout_n": 0
+      }
+    },
+    "hard_guard": {
+      "max_fee_r": 0.25,
+      "min_rr_gross": 1.0,
+      "block_reasons": {
+        "fee_r_above_max": 4
+      }
+    },
+    "rationale_citations": {
+      "prior_day_va": 5,
+      "levels_sr": 20,
+      "ema_trend": 9,
+      "rsi_momentum": 14,
+      "atr_volatility": 7,
+      "volume_vp": 10,
+      "positioning": 6,
+      "liquidation_est": 0,
+      "timesfm_forecast": 17,
+      "cross_asset": 0
+    },
+    "usage": {
+      "prompt_miss": 353172,
+      "prompt_hit": 14848,
+      "completion": 68803,
+      "reasoning": 65079,
+      "calls_with_usage": 20,
+      "cost": {
+        "peak_rmb": 1.2574,
+        "offpeak_rmb": 0.6287
+      }
+    },
+    "per_record": [
+      {
+        "run_id": "54accb3cb3c886f2",
+        "cutoff_ms": 1788253200000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3346>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.3111285714285714,
+        "fee_r": 0.3345857142857143
+      },
+      {
+        "run_id": "27b3f0c029a4edeb",
+        "cutoff_ms": 1788771600000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3524>0.25"
+        ],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "fa9257c4e85b4730",
+        "cutoff_ms": 1789722000000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.5145454545454546,
+        "fee_r": 0.21272727272727274
+      },
+      {
+        "run_id": "ae020c4112ea997c",
+        "cutoff_ms": 1790038800000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "78fe507bd2dcbe64",
+        "cutoff_ms": 1790499600000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.5172>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.5171938775510203,
+        "fee_r": 0.5171938775510204
+      },
+      {
+        "run_id": "ad6a4af7d25c3be1",
+        "cutoff_ms": 1790917200000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.18225,
+        "fee_r": 0.18225
+      },
+      {
+        "run_id": "c2d456190a4c8108",
+        "cutoff_ms": 1791378000000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "f3b227299ce4170a",
+        "cutoff_ms": 1792371600000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.2278333333333333,
+        "fee_r": 0.22783333333333333
+      },
+      {
+        "run_id": "84dd4c93ddcfb868",
+        "cutoff_ms": 1792976400000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.3095>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.9469487179487177,
+        "fee_r": 0.30946153846153845
+      },
+      {
+        "run_id": "0389bb158dacb0d3",
+        "cutoff_ms": 1793379600000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "1fbff6a05a9635f7",
+        "cutoff_ms": 1793826000000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.1693928571428571,
+        "fee_r": 0.16939285714285715
+      },
+      {
+        "run_id": "5e1283e7ab02055d",
+        "cutoff_ms": 1794704400000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.6985769230769232,
+        "fee_r": 0.14757692307692308
+      },
+      {
+        "run_id": "0ce4dd913b672ba8",
+        "cutoff_ms": 1795194000000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.1249583333333333,
+        "fee_r": 0.12495833333333334
+      },
+      {
+        "run_id": "d8ad8432f3275311",
+        "cutoff_ms": 1795626000000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.1148961038961038,
+        "fee_r": 0.1148961038961039
+      },
+      {
+        "run_id": "273004bf94964994",
+        "cutoff_ms": 1796475600000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.07828125,
+        "fee_r": 0.07828125
+      }
+    ]
+  },
+  "current_model": {
+    "symbol": "BTCUSDT",
+    "timeout_hours": 72,
+    "counts": {
+      "total": 20,
+      "ok": 20,
+      "invalid": 0,
+      "error": 0,
+      "hold": 3,
+      "limit": 17,
+      "long": 6,
+      "short": 11,
+      "hard_guard_allowed": 14,
+      "hard_guard_blocked": 3
+    },
+    "rates": {
+      "hold_rate": 0.15,
+      "limit_rate": 0.85,
+      "fill_rate": 0.7647,
+      "pending_timeout_rate": 0.2353,
+      "hard_guard_pass_rate": 0.8235
+    },
+    "counterfactual": {
+      "resolved": 13,
+      "pending_timeout": 4,
+      "open": 0,
+      "bad_order": 0,
+      "all": {
+        "n": 13,
+        "net_r": -3.3083,
+        "avg_r": -0.2545,
+        "gross_r": -0.9811,
+        "fee_r": 2.3273,
+        "win_rate": 0.3077,
+        "pf": 0.68,
+        "max_dd_r": -6.7301,
+        "worst_r": -1.302,
+        "tp_n": 4,
+        "sl_n": 9,
+        "timeout_n": 0
+      },
+      "hard_guarded": {
+        "n": 10,
+        "net_r": -5.4958,
+        "avg_r": -0.5496,
+        "gross_r": -4.0,
+        "fee_r": 1.4958,
+        "win_rate": 0.2,
+        "pf": 0.392,
+        "max_dd_r": -7.4614,
+        "worst_r": -1.2234,
+        "tp_n": 2,
+        "sl_n": 8,
+        "timeout_n": 0
+      },
+      "by_side": {
+        "long": {
+          "proposals": 6,
+          "fill_rate": 0.6667,
+          "n": 4,
+          "net_r": -4.7942,
+          "avg_r": -1.1986,
+          "gross_r": -4.0,
+          "fee_r": 0.7942,
+          "win_rate": 0.0,
+          "pf": 0.0,
+          "max_dd_r": -4.7942,
+          "worst_r": -1.302,
+          "tp_n": 0,
+          "sl_n": 4,
+          "timeout_n": 0
+        },
+        "short": {
+          "proposals": 11,
+          "fill_rate": 0.8182,
+          "n": 9,
+          "net_r": 1.4859,
+          "avg_r": 0.1651,
+          "gross_r": 3.0189,
+          "fee_r": 1.533,
+          "win_rate": 0.4444,
+          "pf": 1.268,
+          "max_dd_r": -4.3209,
+          "worst_r": -1.2234,
+          "tp_n": 4,
+          "sl_n": 5,
+          "timeout_n": 0
+        }
+      }
+    },
+    "one_position_replay": {
+      "raw": {
+        "busy_skipped": 0,
+        "unfilled_expired": 4,
+        "n": 13,
+        "net_r": -3.3083,
+        "avg_r": -0.2545,
+        "gross_r": -0.9811,
+        "fee_r": 2.3273,
+        "win_rate": 0.3077,
+        "pf": 0.68,
+        "max_dd_r": -6.7301,
+        "worst_r": -1.302,
+        "tp_n": 4,
+        "sl_n": 9,
+        "timeout_n": 0
+      },
+      "hard_guarded": {
+        "busy_skipped": 0,
+        "unfilled_expired": 4,
+        "n": 10,
+        "net_r": -5.4958,
+        "avg_r": -0.5496,
+        "gross_r": -4.0,
+        "fee_r": 1.4958,
+        "win_rate": 0.2,
+        "pf": 0.392,
+        "max_dd_r": -7.4614,
+        "worst_r": -1.2234,
+        "tp_n": 2,
+        "sl_n": 8,
+        "timeout_n": 0
+      }
+    },
+    "hard_guard": {
+      "max_fee_r": 0.25,
+      "min_rr_gross": 1.0,
+      "block_reasons": {
+        "fee_r_above_max": 3
+      }
+    },
+    "rationale_citations": {
+      "prior_day_va": 12,
+      "levels_sr": 19,
+      "ema_trend": 18,
+      "rsi_momentum": 16,
+      "atr_volatility": 13,
+      "volume_vp": 18,
+      "positioning": 17,
+      "liquidation_est": 0,
+      "timesfm_forecast": 19,
+      "cross_asset": 0
+    },
+    "usage": {
+      "prompt_miss": 0,
+      "prompt_hit": 0,
+      "completion": 0,
+      "reasoning": 0,
+      "calls_with_usage": 0,
+      "cost": {
+        "peak_rmb": 0.0,
+        "offpeak_rmb": 0.0
+      }
+    },
+    "per_record": [
+      {
+        "run_id": "blind20_00",
+        "cutoff_ms": 1788253200000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.96555,
+        "fee_r": 0.23445000000000002
+      },
+      {
+        "run_id": "blind20_01",
+        "cutoff_ms": 1788771600000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.2711>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.456215909090909,
+        "fee_r": 0.2710568181818182
+      },
+      {
+        "run_id": "blind20_03",
+        "cutoff_ms": 1789722000000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "blind20_04",
+        "cutoff_ms": 1790038800000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "blind20_05",
+        "cutoff_ms": 1790499600000,
+        "side": "long",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.302>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.301964285714286,
+        "fee_r": 0.30196428571428574
+      },
+      {
+        "run_id": "blind20_06",
+        "cutoff_ms": 1790917200000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.16078125,
+        "fee_r": 0.16078125
+      },
+      {
+        "run_id": "blind20_07",
+        "cutoff_ms": 1791378000000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "blind20_08",
+        "cutoff_ms": 1791824400000,
+        "side": "short",
+        "hard_guard_allowed": false,
+        "hard_guard_blocks": [
+          "fee_r_above_max:0.2584>0.25"
+        ],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 2.0332291666666666,
+        "fee_r": 0.2584375
+      },
+      {
+        "run_id": "blind20_10",
+        "cutoff_ms": 1792976400000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.2233888888888889,
+        "fee_r": 0.2233888888888889
+      },
+      {
+        "run_id": "blind20_11",
+        "cutoff_ms": 1793379600000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "pending",
+        "exit_reason": null,
+        "pnl_r": null,
+        "fee_r": null
+      },
+      {
+        "run_id": "blind20_12",
+        "cutoff_ms": 1793826000000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.1405588235294117,
+        "fee_r": 0.14055882352941176
+      },
+      {
+        "run_id": "blind20_13",
+        "cutoff_ms": 1794286800000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "tp",
+        "pnl_r": 1.57515,
+        "fee_r": 0.22485
+      },
+      {
+        "run_id": "blind20_14",
+        "cutoff_ms": 1794704400000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.1127647058823529,
+        "fee_r": 0.11276470588235295
+      },
+      {
+        "run_id": "blind20_15",
+        "cutoff_ms": 1795194000000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.075375,
+        "fee_r": 0.075375
+      },
+      {
+        "run_id": "blind20_16",
+        "cutoff_ms": 1795626000000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.11053125,
+        "fee_r": 0.11053125
+      },
+      {
+        "run_id": "blind20_17",
+        "cutoff_ms": 1796187600000,
+        "side": "long",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.1909148936170213,
+        "fee_r": 0.1909148936170213
+      },
+      {
+        "run_id": "blind20_18",
+        "cutoff_ms": 1796475600000,
+        "side": "short",
+        "hard_guard_allowed": true,
+        "hard_guard_blocks": [],
+        "sim_status": "resolved",
+        "exit_reason": "sl",
+        "pnl_r": -1.0221896551724137,
+        "fee_r": 0.02218965517241379
+      }
+    ]
+  },
+  "agreement": {
+    "both_hold": 2,
+    "same_side": 14,
+    "opp_side": 0,
+    "ds_only_limit": 1,
+    "cm_only_limit": 3
+  },
+  "geometry": {
+    "deepseek_flash": {
+      "n_limit": 15,
+      "stop_pct_med": 0.705,
+      "stop_pct_mean": 0.812,
+      "fee_r_med": 0.213,
+      "fee_r_mean": 0.23,
+      "rr_med": 1.92
+    },
+    "current_model": {
+      "n_limit": 17,
+      "stop_pct_med": 0.901,
+      "stop_pct_mean": 1.309,
+      "fee_r_med": 0.166,
+      "fee_r_mean": 0.17,
+      "rr_med": 2.04
+    }
+  },
+  "market_entry_sensitivity": {
+    "deepseek_flash": {
+      "all": {
+        "n": 0
+      },
+      "hard_guard": {
+        "n": 0
+      }
+    },
+    "current_model": {
+      "all": {
+        "n": 0
+      },
+      "hard_guard": {
+        "n": 0
+      }
+    }
+  }
+}

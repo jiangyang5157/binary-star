@@ -1,9 +1,11 @@
 """FastAPI dashboard server for BinaryStar session visualization."""
 import base64
+from contextlib import asynccontextmanager
 import os
 import secrets
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -25,7 +27,18 @@ from src.dashboard.api.dashboard import router as dashboard_router
 from src.utils.path_utils import data_root_rel
 from src.utils.run_log import log_event, new_id
 
-app = FastAPI(title="BinaryStar Dashboard", version="2.0")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        try:
+            from src.pipeline.llm_strategy.otoco_submit import ensure_otoco_monitor
+            ensure_otoco_monitor()
+        except Exception:  # noqa: BLE001
+            pass
+    yield
+
+
+app = FastAPI(title="BinaryStar Dashboard", version="2.0", lifespan=_lifespan)
 
 # ── Security Headers Middleware (pure ASGI) ─────────────────────────────
 # Pure ASGI on purpose: BaseHTTPMiddleware wraps the response body, which
@@ -183,6 +196,54 @@ class TokenAuthMiddleware:
         await response(scope, receive, send)
 
 app.add_middleware(TokenAuthMiddleware)
+
+
+# ── Cross-site request guard (mutating endpoints) ───────────────────────
+_MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+class SameOriginMiddleware:
+    """Block cross-site browser POST/PUT/PATCH/DELETE requests (CSRF defense).
+
+    Same-origin browser calls and non-browser callers (curl / TestClient) pass.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or scope.get("method", "").upper() not in _MUTATING_METHODS:
+            await self.app(scope, receive, send)
+            return
+
+        headers = Headers(scope=scope)
+        sec_fetch = headers.get("sec-fetch-site", "").strip().lower()
+        if sec_fetch and sec_fetch not in ("same-origin", "none"):
+            response = Response("Forbidden: cross-site request blocked", status_code=403, media_type="text/plain")
+            await response(scope, receive, send)
+            return
+
+        host = headers.get("host", "").strip().lower()
+        origin = headers.get("origin", "").strip()
+        if origin:
+            origin_host = urlparse(origin).netloc.lower()
+            if not origin_host or not host or origin_host != host:
+                response = Response("Forbidden: origin mismatch", status_code=403, media_type="text/plain")
+                await response(scope, receive, send)
+                return
+        else:
+            referer = headers.get("referer", "").strip()
+            if referer:
+                ref_host = urlparse(referer).netloc.lower()
+                if not ref_host or not host or ref_host != host:
+                    response = Response("Forbidden: referer mismatch", status_code=403, media_type="text/plain")
+                    await response(scope, receive, send)
+                    return
+
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(SameOriginMiddleware)
 
 static_dir = Path(__file__).parent / "static"
 if static_dir.exists():

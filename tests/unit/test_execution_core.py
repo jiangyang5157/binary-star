@@ -302,3 +302,27 @@ def test_pending_entry_replaced_by_newer_enter_open_not_replaced(tmp_path, monke
     assert [e["decision_ref"] for e in subs] == ["p1", "p2"]       # p3 ignored while open
     assert r.ledger.open_state()["execution_ref"] == new_ref
     assert r.ledger.closed_trades() == []
+
+
+def test_decision_source_for_picks_newer_strategy_over_stale_portfolio(tmp_path, monkeypatch):
+    from src.execution.decision_sources import decision_source_for
+    cfg = _cfg(tmp_path, monkeypatch)
+    # Historical portfolio_decision at TS
+    sel = {"release": "xaut_pdva_short_r1", "strategy": "xaut_pdva_short", "priority": 10,
+           "side": "short", "decision_key": "ck",
+           "order_intent": {"order_type": "market", "entry": 100.0, "stop_loss": 110.0,
+                            "take_profit": 80.0, "risk_pct": 0.5}}
+    p = {"stage": "portfolio_decision", "key": "p_old", "ts": TS, "symbol": ROOT,
+         "selected": sel, "candidates": [sel], "suppressed_by_priority": []}
+    artifacts.write_artifact("portfolio_decision", ROOT, TS, "p_old", p, cfg)
+    src = decision_source_for(ROOT, cfg, cache_ttl=0.0, items_ttl=0.0)
+    # Before any newer strategy_decision exists, reads historical portfolio_decision
+    v0 = src.latest(ROOT)
+    assert v0 is not None and v0.decision_ref == "p_old" and v0.source_stage == "portfolio_decision"
+    # Once a newer strategy_decision is written (e.g. single-strategy live cycle), sees it immediately
+    newer = TS + 900_000
+    _write_strategy(cfg, ts=newer, key="s_new", side="short", entry=100.0, sl=110.0, tp=80.0)
+    v1 = src.latest(ROOT)
+    assert v1 is not None and v1.decision_ref == "s_new" and v1.source_stage == "strategy_decision"
+    v_sel = src.latest_selected(ROOT)
+    assert v_sel is not None and v_sel.decision_ref == "s_new"

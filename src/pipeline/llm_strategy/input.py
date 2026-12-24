@@ -102,6 +102,8 @@ def build_llm_strategy_input(
     *,
     include_forecast: bool = True,
     account_context: Optional[dict] = None,
+    bars_1h: Optional[list[dict]] = None,
+    bars_15m: Optional[list[dict]] = None,
 ) -> dict:
     """Return the exact LLMStrategyInput/v1 for one information cutoff.
 
@@ -135,8 +137,8 @@ def build_llm_strategy_input(
             if t.get("information_cutoff_ms") != cutoff:
                 raise ValueError(f"forecast target cutoff mismatch: {t.get('target_id')}")
 
-    bars_1h = load_klines(symbol, "1h", cfg)
-    bars_15m = load_klines(symbol, "15m", cfg)
+    bars_1h = bars_1h if bars_1h is not None else load_klines(symbol, "1h", cfg)
+    bars_15m = bars_15m if bars_15m is not None else load_klines(symbol, "15m", cfg)
     tail_1h = _bar_tail(bars_1h, cutoff, HOUR, RECENT_1H_BARS)
     tail_15m = _bar_tail(bars_15m, cutoff, MICRO, RECENT_15M_BARS)
     if len(tail_1h) != RECENT_1H_BARS or len(tail_15m) != RECENT_15M_BARS:

@@ -20,7 +20,7 @@ from src.store.keys import now_iso, ts_name
 from src.store.paths import data_root_for
 from src.utils.path_utils import resolve_project_root
 
-from .client import call_deepseek
+from .client import call_deepseek, call_llm, default_base_url_for, infer_provider
 from .contract import (
     MAX_VALID_FOR_HOURS, PROMPT_ID, RUN_SCHEMA, VALIDATOR_VERSION,
     load_llm_strategy_config,
@@ -77,15 +77,18 @@ def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
     prompt_text = load_prompt_text(lcfg)
     ph = prompt_hash(prompt_text)
     messages = build_messages(prompt_text, inp)
+    model_id = str(lcfg.get("model") or "deepseek-flash")
+    provider = infer_provider({"provider": lcfg.get("provider"), "model": model_id})
     params = {
-        "model": str(lcfg.get("model") or "deepseek-flash"),
+        "provider": provider,
+        "model": model_id,
         "temperature": float(lcfg.get("temperature", 0.0)),
         "thinking": str(lcfg.get("thinking") or ""),
         "reasoning_effort": str(lcfg.get("reasoning_effort") or ""),
         "max_tokens": int(lcfg.get("max_output_tokens", 900)),
         "response_format": {"type": "json_object"},
         "timeout_seconds": int(lcfg.get("timeout_seconds", 180)),
-        "base_url": str(lcfg.get("base_url") or "https://api.deepseek.com"),
+        "base_url": str(lcfg.get("base_url") or default_base_url_for(provider)),
     }
     public_params = {k: v for k, v in params.items() if k != "base_url"}
     return {"input": inp, "messages": messages, "params": params,
@@ -282,8 +285,9 @@ def run_single_llm_strategy(
     record = build_run_record(symbol, plan, run_id=run_id, transport={"kind": "api"})
     started = time.monotonic()
     try:
-        call = llm_call or call_deepseek
-        res = call(messages, {"base_url": params["base_url"], "model": params["model"],
+        call = llm_call or call_llm
+        res = call(messages, {"provider": params.get("provider"),
+                              "base_url": params["base_url"], "model": params["model"],
                               "temperature": params["temperature"],
                               "thinking": params.get("thinking"),
                               "reasoning_effort": params.get("reasoning_effort"),

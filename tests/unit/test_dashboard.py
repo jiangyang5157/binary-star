@@ -147,3 +147,27 @@ def test_live_preflight_cap_validation(tmp_path, monkeypatch):
         assert r.status_code == 422 or r.status_code == 400, (bad, r.status_code)
     ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": "100", "risk_pct": "0.5", "balance_usdt": 1000})
     assert ok.status_code == 200 and ok.json()["risk_base_usdt"] == 100.0
+
+
+def test_same_origin_middleware_blocks_cross_site_posts(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    c = TestClient(app)
+    # Cross-site Origin on POST -> 403
+    r1 = c.post("/api/live/stop", params={"symbol": "BTCUSDT"},
+                headers={"Origin": "https://evil.example"})
+    assert r1.status_code == 403
+    # Cross-site Sec-Fetch-Site on POST -> 403
+    r2 = c.post("/api/live/stop", params={"symbol": "BTCUSDT"},
+                headers={"Sec-Fetch-Site": "cross-site"})
+    assert r2.status_code == 403
+    # Cross-site Referer (no Origin) on POST -> 403
+    r3 = c.post("/api/live/stop", params={"symbol": "BTCUSDT"},
+                headers={"Referer": "https://evil.example/attack.html"})
+    assert r3.status_code == 403
+    # Same-origin POST -> allowed
+    r4 = c.post("/api/live/stop", params={"symbol": "BTCUSDT"},
+                headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"})
+    assert r4.status_code == 200
+    # Cross-site GET remains allowed (navigation)
+    r5 = c.get("/overview", headers={"Sec-Fetch-Site": "cross-site"})
+    assert r5.status_code == 200

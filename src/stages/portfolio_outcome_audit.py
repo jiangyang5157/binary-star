@@ -42,7 +42,15 @@ def _choose_source(symbol: str, cfg: dict, source: str) -> str:
         return source
     if source != "auto":
         raise ValueError(f"source must be auto|portfolio|single: {source!r}")
-    if artifacts.list_artifacts("portfolio_decision", symbol, cfg):
+    p_items = artifacts.list_artifacts("portfolio_decision", symbol, cfg)
+    s_items = artifacts.list_artifacts("strategy_decision", symbol, cfg)
+    if p_items and s_items:
+        p_max = max(int(x.get("ts") or 0) for x in p_items)
+        s_max = max(int(x.get("ts") or 0) for x in s_items)
+        if s_max > p_max:
+            return "single"
+        return "portfolio"
+    if p_items:
         return "portfolio"
     return "single"
 

@@ -451,9 +451,14 @@ class LiveLoop:
         self._equity_initialized = True
 
     def _notify_order_intent(self, v) -> None:
-        """Email on a new ENTER decision/order intent (paper or live), before any fill."""
+        """Email on an actionable real-Live ENTER decision/order intent only (never paper/busy/blocked)."""
         try:
+            if self.mode != "live":
+                return
             if v is None or getattr(v, "action", None) != "enter" or getattr(v, "intent", None) is None:
+                return
+            runner_st = self.runner.status() or {}
+            if runner_st.get("open") or runner_st.get("blocked"):
                 return
             from src.notifications.order_email import notify_order_intent
             sizing = None
@@ -461,18 +466,14 @@ class LiveLoop:
                 sizing = self.runner.sizing(v.intent)
             except Exception:  # noqa: BLE001 - sizing is supplementary; still alert the intent
                 sizing = None
-            current_price = None
-            try:
-                if self.mode == "live":
-                    fn = getattr(self.broker, "mark_price", None)
-                    if fn is not None:
-                        current_price = float(fn() or 0.0) or None
-            except Exception:  # noqa: BLE001 - fall back to decision close
-                current_price = None
-            if current_price is None:
-                current_price = float(getattr(v.intent, "entry_ref", 0) or 0) or None
+            if sizing is not None and not getattr(sizing, "ok", False):
+                return
+            current_price = (
+                float(self.last_mark_price) if float(self.last_mark_price or 0.0) > 0
+                else (float(getattr(v.intent, "entry_ref", 0) or 0) or None)
+            )
             notify_order_intent(symbol=self.symbol, mode=self.mode, view=v, sizing=sizing,
-                                runner_status=self.runner.status(), current_price=current_price)
+                                runner_status=runner_st, current_price=current_price)
         except Exception as exc:  # noqa: BLE001 - email must never break trading
             log_event("email", "order_intent_notify_error", level="warn",
                       symbol=self.symbol, run_id=self.run_id, error=str(exc)[:300])

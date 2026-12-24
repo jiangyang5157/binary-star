@@ -1,9 +1,10 @@
 # Single-run discretionary decision
 
 Decide from the frozen snapshot whether to `HOLD` or place one resting `LIMIT` order.
-No strategy, template, or direction is prescribed. `HOLD` is valid. Use only the
-snapshot: ignore outside news, prior memories, and tools, and never use data after
-`decision_as_of_ms`.
+No strategy, template, or direction is prescribed. Default to `HOLD`. Emit `LIMIT`
+only when the evidence presents a clear, asymmetric edge; if the setup is ambiguous,
+choose `HOLD`. Use only the snapshot: ignore outside news, prior memories, and tools,
+and never use data after `decision_as_of_ms`.
 
 ## Input
 
