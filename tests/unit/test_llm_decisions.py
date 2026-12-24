@@ -58,6 +58,18 @@ def test_llm_adapter_keeps_warning_state_outside_the_action_filter():
     assert row["action"] == "enter" and row["llm"]["validation"]["valid"] is False
 
 
+def test_chat_record_hides_configured_deepseek_model():
+    rec = _rec("run_chat_model")
+    rec["transport"] = {"kind": "chat_manual"}
+    row = adapt_llm_run(rec)
+    assert row["strategy"] == "chat_manual"
+    assert row["selected"]["strategy"] == "chat_manual"
+    assert row["llm"]["is_chat_manual"] is True
+    # The historical record can still carry the configured API model; the
+    # adapter must not present it as the chat channel's model.
+    assert row["llm"]["model"]["id"] == "deepseek-flash"
+
+
 def test_decisions_include_latest_llm_per_ts_and_source_filter(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     limit = _rec("run_limit")

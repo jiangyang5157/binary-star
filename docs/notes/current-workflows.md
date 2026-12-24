@@ -172,7 +172,9 @@ chat_manual:
 - Chat record transport is `{"kind":"chat_manual","request_id":...,
   "chat_bundle_hash":...,"usage":null}` (optional labels only if supplied).
   `model.id` is `chat_manual`; the configured API model label is kept as
-  `model.configured_model`. `run_id` is the request_id
+  `model.configured_model` (not displayed as the chat model). Chat records
+  hide model/thinking-high in UI; legacy records with old `model.id` are shown
+  as `chat manual · model unknown`. `run_id` is the request_id
   (`chat_<hex>`) so API and chat results never share the same record.
 - One request can be imported once; invalid JSON is saved as an invalid record
   (no retry/reimport is silently performed).

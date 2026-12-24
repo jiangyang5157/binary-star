@@ -78,6 +78,9 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
     ts = int(rec.get("decision_as_of_ms") or 0)
     model = rec.get("model") if isinstance(rec.get("model"), dict) else {}
     model_id = str(model.get("id") or "")
+    transport = rec.get("transport") if isinstance(rec.get("transport"), dict) else {}
+    is_chat = transport.get("kind") == "chat_manual"
+    display_model = "chat_manual" if is_chat else model_id
     size = rec.get("sizing") if isinstance(rec.get("sizing"), dict) else {}
     validation = rec.get("validation") if isinstance(rec.get("validation"), dict) else {}
     facts = rec.get("facts") if isinstance(rec.get("facts"), dict) else {}
@@ -86,7 +89,7 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
     selected = None
     if src_action == "LIMIT":
         selected = {
-            "release": LLM_RELEASE, "strategy": model_id, "priority": None,
+            "release": LLM_RELEASE, "strategy": display_model, "priority": None,
             "branch": None, "side": side, "order_intent": oi,
             "decision_key": key, "read_mode": "none", "read_used": False,
         }
@@ -102,6 +105,8 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
         "validation": validation,
         "sizing": size,
         "model": model,
+        "transport": transport,
+        "is_chat_manual": is_chat,
         "runtime_ms": rec.get("runtime_ms"),
         "usage": (rec.get("response") or {}).get("usage"),
         "prompt_hash": rec.get("prompt_hash"),
@@ -120,7 +125,7 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
         "key": key, "ts": ts, "symbol": str(rec.get("symbol") or "").upper(),
         "source_stage": LLM_SOURCE_STAGE, "source_action": src_action,
         "action": action, "side": side if action == "enter" else None,
-        "release": LLM_RELEASE, "strategy": model_id, "priority": None,
+        "release": LLM_RELEASE, "strategy": display_model, "priority": None,
         "selected": selected, "candidates": [], "suppressed_by_priority": [],
         "n_candidates": 1, "created_at": rec.get("created_at"),
         "llm": llm,

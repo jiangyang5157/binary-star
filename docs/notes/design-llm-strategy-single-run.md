@@ -832,6 +832,12 @@ kept only as `model.configured_model`; `request.params` keeps the frozen plan
 for provenance. The import API still accepts optional labels for external
 callers.
 
+Legacy chat records created before this cleanup may contain the old
+`model.id = deepseek-flash`; the Tools header and Decisions adapter treat all
+`transport.kind = chat_manual` rows as model unknown and show `chat manual`.
+The Live submit strip shows the frozen `risk` and `cap` only; qty remains in
+the sizing preview and is recalculated by `preview_sizing` on submission.
+
 ### What is intentionally not done
 
 - No browser automation/cookie/session scrape, no harness-specific API, no

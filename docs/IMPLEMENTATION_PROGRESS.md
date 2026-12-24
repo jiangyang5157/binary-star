@@ -74,9 +74,14 @@
   default; UI Channel can switch to Chat (manual). Preparing a chat request
   saves `llm_strategy_chat_request/v1` (same input/messages/prompt hashes) and
   never calls the API; the page offers copy/download of a prompt bundle,
-  provider/model label fields, a paste textarea and import. The import uses
-  the same `finalize_model_response` → record schema with `transport.kind =
+  a paste textarea and import. No provider/model label fields are shown:
+  any LLM can be used; chat records expose `model.id = chat_manual` and
+  `model.configured_model` only as provenance. The import uses the same
+  `finalize_model_response` → record schema with `transport.kind =
   chat_manual` and `usage: null`. No harness-specific interface is used.
+- The Live submit strip shows the frozen `risk` and `cap` values only; qty is
+  shown in the sizing preview and is recalculated by `preview_sizing` at
+  submission time using the same account_context.
 
 ## Audit / evaluation state
 
@@ -125,7 +130,7 @@
 ## Current test / command checks
 
 ```bash
-python3 -m pytest -q          # 304 passed, 5 warnings (2026-12-24)
+python3 -m pytest -q          # 305 passed, 5 warnings (2026-12-24)
 python3 scripts/config_validate.py   # errors=0 warnings=0
 ```
 

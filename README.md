@@ -23,7 +23,7 @@ and ETH data/instruments are still retained in the broader data registry.
 - **ENTER order-intent email** is sent for both modes (Gmail SMTP, HTML + plain text; not TP/SL, not fill confirmation). See [`docs/notes/order-email-2026-12-23.md`](docs/notes/order-email-2026-12-23.md).
 - `Stop` cancels an unfilled pending entry after the loop is quiescent; unresolved pending/position keeps the stopped card and blocks mode switching / same-symbol restart. No auto-close / no flatten.
 - **No Arm/Disarm step**; live Start is per symbol after selecting Live. Dashboard is local-only (`127.0.0.1`); `DASHBOARD_TOKEN`/CSRF hardening is a known pending security item.
-- Tests: **304 passed**; latest code includes the Forecast layer, TimesFM tools viewer/
+- Tests: **305 passed**; latest code includes the Forecast layer, TimesFM tools viewer/
   on-demand refresh, LLM single-run + live LIMIT submission + Decisions adapter,
   and the Step2 liquidation-estimate tests. See
   [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md).

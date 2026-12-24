@@ -188,12 +188,11 @@
       html += factsHtml(rec);
       html += submissionHtml(rec);
       if (liveTicketReady(rec)) {
-        var ss = rec.sizing || {};
         var acct = (rec.input && rec.input.account_context) || {};
         html += '<div class="ls-livebar"><button type="button" class="btn sm primary" id="ls-live-submit">提交 Live LIMIT</button>' +
           '<span class="small muted" title="Frozen in this run account_context from config/llm_strategy.yaml">' +
           "risk " + esc(num(acct.risk_budget_usdt, 2)) + " USDT · cap " + esc(num(acct.max_notional_usdt, 2)) +
-          " USDT · qty " + esc(num(ss.qty, 3)) + "</span>" +
+          " USDT</span>" +
           '<span class="small muted" id="ls-live-note">读取 Live 状态…</span></div>';
       } else if (d.action === "LIMIT") {
         html += '<div class="small muted">这个 LIMIT 缺少可执行数字字段，无法构建 live 单。</div>';

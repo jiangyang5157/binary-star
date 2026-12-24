@@ -164,7 +164,8 @@
         badge(src, isLimit ? "gold" : "neutral") + (isLimit ? sideBadge(d.side) : "") +
         badge("LLM single-run", "gold") + '</div>';
       html += '<div class="small muted" style="margin-bottom:10px">run ' + esc(ll.run_id || "") +
-        ' · ' + esc(fmtTs(d.ts)) + ' · ' + esc((ll.model && ll.model.id) || "") + '</div>';
+        ' · ' + esc(fmtTs(d.ts)) + ' · ' +
+        esc(ll.is_chat_manual ? "chat manual · model unknown" : ((ll.model && ll.model.id) || "")) + '</div>';
       if (isLimit) {
         html += '<div class="section-head"><h2>LLM order</h2><span class="hint">raw proposal · validation is advisory</span></div><div class="grid grid-4">' +
           [["Limit", fmt(oi.limit_price != null ? oi.limit_price : oi.entry, 2)], ["Stop loss", fmt(oi.stop_loss, 2)],
