@@ -175,6 +175,11 @@ Invariants before the call:
 
 If these fail, do not pass the state to the LLM as current.
 
+**Run state (confirmed).** A single run assumes `position = flat`, no pending
+or open orders, and considers exactly one candidate LIMIT order. It does not
+support add-on, hedge, reversal or scale-in. The run is read-only and does not
+know about any old `strategy_decision` or live position.
+
 ### 4.2 Where it lives
 
 New research-only namespace (names indicative, not yet implemented):
@@ -205,6 +210,13 @@ Conceptual payload (fields can be trimmed after seeing token usage):
   "information_cutoff_ms": 1798088400000,
   "observation_bar_open_ms": 1798087500000,
   "reference_price": 3624.16,
+  "account_context": {
+    "position": "flat", "open_orders": 0,
+    "risk_budget_usdt": 25.0,
+    "max_notional_usdt": 5000.0,
+    "max_leverage": 1.0,
+    "taker_fee_rate": 0.001
+  },
   "observation": {
     "timeframes": {"micro": {}, "macro": {}},
     "regime": {},
@@ -252,6 +264,9 @@ Conceptual payload (fields can be trimmed after seeing token usage):
   target row is the validated horizon.
 - If a target is unavailable, keep its absence explicit (`null` + reason) —
   don't silently omit it.
+- `account_context` is deterministic, operator/config supplied input: flat
+  position + risk budget + notional/leverage cap + fee. The LLM may see it to
+  keep its plan realistic, but it must not compute qty from it (see §7.4).
 - Include warnings from the source (`is_latest`, market data age, failed
   validity checks) so the model can decide whether to HOLD.
 
@@ -413,6 +428,68 @@ strategy verdict and must not be emitted.
   (prompt_hash, model, settings, input_hash) rather than spend another call.
   An explicit force-new request can sample again in a later iteration.
 
+### 7.4 Deterministic sizing — a separate step after validation
+
+Do **not** add `qty`, `cap` or `risk` to the LLM output. `cap` and `risk` are
+deterministic account/config inputs (`account_context` above), and qty is
+derived after the proposal is structural-valid. This keeps "LLM decision" and
+"position sizing" separate and makes sizing auditable.
+
+Use the existing execution sizing convention rather than inventing a second
+one. Conceptually:
+
+```text
+effective_delta   = |entry−SL| + round-trip taker fees on entry   # same as existing sizer
+qty_by_risk       = risk_budget_usdt / effective_delta
+qty_by_cap        = max_notional_usdt / entry
+qty_raw           = min(qty_by_risk, qty_by_cap)
+qty               = floor_to_symbol_step(qty_raw)
+```
+
+`sizing` is a separate derived block, not part of `decision`:
+
+```json
+{
+  "qty_by_risk": 0.034,
+  "qty_by_cap": 1.38,
+  "qty": 0.034,
+  "notional": 122.4,
+  "effective_delta": 736.0,
+  "estimated_max_loss_usdt": 25.0,
+  "binding_constraint": "risk",
+  "feasible": true
+}
+```
+
+- `binding_constraint`: `risk | notional | min_qty | none`.
+- If `qty` rounds to zero or below venue `min_order_qty`, set
+  `sizing.feasible=false` and show the reason. Do **not** change the LLM order
+  or replace it with HOLD.
+- Rounding/lot rules come from symbol config; record their version/config hash.
+- `max_leverage` is a display/cap consistency check, not another qty target.
+- Sizing is next-step work. The first single-run may show only the LIMIT plan
+  and Python facts; when added, it must stay a separate block.
+
+### 7.5 Evaluation contract — next step, after single runs are clean
+
+Evaluation must not call the LLM again. It reads the saved proposals as-is.
+
+- Universe: frozen decisions/runs, one per `decision_as_of`; report
+  `n_runs`, valid/invalid counts, **HOLD rate**, valid LIMIT count, **fill
+  rate**, TP/SL/timeout/waiting/no-fill counts.
+- Fill: reuse the existing audit v3 convention (15m micro path, conservative
+  SL-before-TP ordering, gaps, fee, configured SL slippage). A LIMIT is
+  pending for at most its `valid_for_hours`; after fill, check TP/SL. No
+  re-calling the model.
+- R: calculate gross R, fee R, net R; report total/expectancy, max DD,
+  bootstrap CI, and time folds. Use the same cost/slippage definitions as
+  the existing audit, not a new "research-only" cost model.
+- `confidence`: record its calibration only as an exploratory diagnostic
+  (e.g. Brier-like/quantile bins), never use it as a selection gate.
+- This single-run UI is not where the estimate lives: a single observation
+  says nothing about HOLD rate or fill rate. Those need the historical batch
+  replay after the single-run record format is stable.
+
 ## 8. Run record — `LLMStrategyRun/v1`
 
 One JSON file per run under a **research-only** path; it does not participate
@@ -430,6 +507,14 @@ in live decisions. Suggested shape:
   "model": {"id": "deepseek-flash", "temperature": 0.0},
   "prompt_id": "llm_strategy_v1",
   "prompt_hash": "...",
+  "request": {
+    "messages": [
+      {"role": "system", "content": "..."},
+      {"role": "user", "content": "..."}
+    ],
+    "params": {"temperature": 0.0, "response_format": {"type": "json_object"},
+               "max_tokens": 0}
+  },
   "input_hash": "...",
   "provenance": {"observation_key": "...", "forecast_keys": {}},
   "input": {},
@@ -452,6 +537,14 @@ in live decisions. Suggested shape:
 Store the exact `input` and `raw_text` for debugging. Never write these fields
 into canonical strategy/order artifacts. `status=invalid` must stay invalid;
 it is not HOLD-for-execution.
+
+**Save the actual request messages**, captured at call time: the two rendered
+`messages` (system + user) and request parameters (`model`, temperature,
+response_format/max_tokens) exactly as sent. Keep `prompt_id/prompt_hash` as a
+template reference, but do not rely on reconstructing the messages later from
+a template and the input. Hash the captured messages (`request_hash`) and
+record it too. Never store API keys or request headers. This is the minimum
+needed for a faithful replay/debug of what the LLM actually saw.
 
 ## 9. Minimal UI in Tools
 
