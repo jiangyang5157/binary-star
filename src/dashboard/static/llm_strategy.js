@@ -265,7 +265,7 @@
     updateLiveGate();
   }
 
-  function channelValue() { return (chSel && chSel.value) || "api"; }
+  function channelValue() { return (chSel && chSel.value) || "chat_manual"; }
 
   function updateChannelUi() {
     var chat = channelValue() === "chat_manual";

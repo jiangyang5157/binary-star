@@ -142,7 +142,7 @@ user clicks 「提交 Live LIMIT」 → modal + checkbox
 - Requires no normal live strategy session for the symbol and no
   pending/position. A manual-only loop is reused after its first creation.
 - `valid_for_hours` becomes an absolute expiry from decision cutoff.
-- `risk_pct` (Risk %, default 1.0) and `cap_usdt` (Cap USDT, required) are
+- `risk_pct` (Risk %, default 1.0) and `cap_usdt` (Cap USDT, default 500, required) are
   Tools inputs at run/prepare time, frozen into `account_context`; `risk_budget`
   is derived (`cap_usdt * risk_pct / 100`), not LLM output. `taker_fee_rate`
   remains read-only from execution config. Legacy records with
@@ -151,8 +151,8 @@ user clicks 「提交 Live LIMIT」 → modal + checkbox
 
 ### Channel switch — API vs chat_manual
 
-`config/llm_strategy.yaml` has a default `channel: api`; the Tools Channel
-select can override per run.
+`config/llm_strategy.yaml` has a default `channel: chat_manual`; the Tools
+Channel select can override per run (API or Chat manual).
 
 ```text
 API:       single-run → DeepSeek API → finalize → llm_strategy_run

@@ -264,7 +264,7 @@ Required field rules:
 | `decision_as_of_ms`, `information_cutoff_ms` | Step2F cutoff; both equal |
 | `observation_bar_open_ms` | latest Step2 Observation `ts`; equals cutoff − 15m |
 | `reference_price` | latest Step2 `context.last_price`; this exact number must be echoed by the LLM |
-| `account_context` | deterministic per-run snapshot: `position=flat`, `open_orders=0`, `risk_pct` (UI Risk %, default 1.0), `cap_usdt` (UI Cap USDT, required), `taker_fee_rate` (execution config, read-only) |
+| `account_context` | deterministic per-run snapshot: `position=flat`, `open_orders=0`, `risk_pct` (UI Risk %, default 1.0), `cap_usdt` (UI Cap USDT, default 500, required), `taker_fee_rate` (execution config, read-only) |
 | `observation` | exactly these eight slices of the latest Step2 Observation: `context`, `timeframes`, `levels`, `positioning`, `liquidation_estimates`, `cross_asset`, `regime`, `quality`; values copied verbatim, no extra selections |
 | `recent_bars.15m` | exactly the last 32 closed 15m bars (ascending); each has `ts_ms,open,high,low,close,volume` |
 | `recent_bars.1h` | exactly the last 48 closed 1h bars (ascending); same six fields |
@@ -707,7 +707,7 @@ LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT」
 
 **Account input update (2026-12-24):** the old config block
 `account.risk_budget_usdt / max_notional_usdt` was removed. The Tools page now
-has `/live`-style `Risk %` (default 1.0) and `Cap USDT` (required for
+has `/live`-style `Risk %` (default 1.0) and `Cap USDT` (default 500, required for
 single-run, because there is no live equity lookup). The frozen
 `account_context` stores those two values; `risk_budget_usdt` is derived and
 displayed, not an editable config field. Legacy records with the old
@@ -773,7 +773,7 @@ prompt, same frozen input, same output contract and same saved record.
 `config/llm_strategy.yaml`:
 
 ```yaml
-channel: api          # default: api | chat_manual
+channel: chat_manual  # default: api | chat_manual
 ```
 
 - The Tools page has a **Channel** selector (`API` / `Chat (manual)`) initialized
@@ -804,7 +804,8 @@ resumed after page reload: `/api/tools/llm-strategy/latest` returns
 
 ### User operations
 
-1. choose Channel `Chat (manual)` and click **准备 chat prompt**;
+1. Channel defaults to `Chat (manual)`; click **准备 chat prompt** (switch to
+   API only when you want the API path);
 2. copy the full prompt (or download `.txt`) and open a fresh chat;
 3. paste the bundle, wait for the reply, copy the raw reply;
 4. paste it into the Tools textarea;

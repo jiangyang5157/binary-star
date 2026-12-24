@@ -60,7 +60,7 @@
   for sizing/filtering/gating). No qty or risk fields from the model.
 - Validation: JSON/structural checks and warnings are advisory; facts/sizing
   still computed when order numbers are parseable; values are never auto-edited.
-- Sizing: Tools inputs `Risk %` (default 1.0) and `Cap USDT` (required) are
+- Sizing: Tools inputs `Risk %` (default 1.0) and `Cap USDT` (default 500, required) are
   frozen into `account_context.risk_pct / cap_usdt`; `risk_budget =
   cap_usdt * risk_pct / 100`. Deterministic `preview_sizing`; fee from
   `config/execution.yaml`; ticket qty = runner qty. No single-run account
@@ -74,8 +74,8 @@
   execution `decision_ref`, so actual execution audits link automatically.
 - Prompt: `config/prompts/llm_strategy_v1.md`, tightened 2026-12-24
   (research-only/human-process meta text removed).
-- **chat_manual channel (implemented 2026-12-24)**: config `channel: api`
-  default; UI Channel can switch to Chat (manual). Preparing a chat request
+- **chat_manual channel (implemented 2026-12-24)**: config `channel: chat_manual`
+  default; UI Channel can switch to API. Preparing a chat request
   saves `llm_strategy_chat_request/v1` (same input/messages/prompt hashes) and
   never calls the API; the page offers copy/download of a prompt bundle,
   a paste textarea and import. No provider/model label fields are shown:

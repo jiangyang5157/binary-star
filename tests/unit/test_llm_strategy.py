@@ -247,6 +247,11 @@ def test_dashboard_exposes_llm_single_run_controls():
     assert c.get("/api/tools/llm-strategy/latest", params={"symbol": "ETHUSDT"}).status_code == 404
     assert c.post("/api/tools/llm-strategy/single-run", params={"symbol": "ETHUSDT"}).status_code == 404
     assert 'id="ls-confirm"' in page and 'id="ls-live-submit"' not in page  # button is per-record
+    order = [page.index('id="llm-strategy-run"'), page.index('id="forecast-viewer"'),
+             page.index("Symbol（精度 / 最小下单量）")]
+    assert order == sorted(order)
+    assert '<option value="chat_manual" selected>' in page
+    assert 'id="ls-cap"' in page and 'data-no-spin="cap" value="500"' in page
     denied = c.post("/api/tools/llm-strategy/submit-live",
                     json={"symbol": "XAUTUSDT", "run_id": "not-used", "confirm": False})
     assert denied.status_code == 400 and "confirmation" in denied.json()["detail"]
