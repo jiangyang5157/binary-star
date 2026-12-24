@@ -470,9 +470,9 @@ class LiveLoop:
         self._equity_initialized = True
 
     def _notify_order_intent(self, v) -> None:
-        """Email on an actionable real-Live ENTER decision/order intent only (never paper/busy/blocked)."""
+        """Email on an actionable Live or Paper Live ENTER intent only (never busy/blocked/infeasible)."""
         try:
-            if self.mode != "live":
+            if self.mode not in ("live", "paper"):
                 return
             if v is None or getattr(v, "action", None) != "enter" or getattr(v, "intent", None) is None:
                 return

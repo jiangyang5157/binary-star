@@ -73,7 +73,7 @@ def test_send_order_email_via_smtp(monkeypatch):
     assert sent[0]["To"] == "a@example.com, b@example.com"
 
 
-def test_live_loop_notify_only_sends_for_actionable_real_live(monkeypatch):
+def test_live_loop_notify_sends_for_actionable_live_and_paper_only(monkeypatch):
     from src.execution.live_loop import LiveLoop
 
     called = []
@@ -91,14 +91,15 @@ def test_live_loop_notify_only_sends_for_actionable_real_live(monkeypatch):
         )
         return lp
 
-    # Paper Live -> never emails
-    _fake_loop("paper")._notify_order_intent(_view())
-    assert called == []
-    # Real Live while busy (open position) or blocked or sizing failed -> never emails
+    # Busy (open position), blocked, or sizing failed -> never emails (in live or paper)
     _fake_loop("live", open_ref="ex_1")._notify_order_intent(_view())
+    _fake_loop("paper", open_ref="ex_1")._notify_order_intent(_view())
     _fake_loop("live", blocked="orphan_position")._notify_order_intent(_view())
-    _fake_loop("live", sizing_ok=False)._notify_order_intent(_view())
+    _fake_loop("paper", sizing_ok=False)._notify_order_intent(_view())
     assert called == []
-    # Real Live actionable ENTER -> emails once with cached mark price
+    # Paper Live actionable ENTER -> emails with mode="paper"
+    _fake_loop("paper")._notify_order_intent(_view())
+    assert len(called) == 1 and called[0]["mode"] == "paper" and called[0]["current_price"] == 100.5
+    # Real Live actionable ENTER -> emails with mode="live"
     _fake_loop("live")._notify_order_intent(_view())
-    assert len(called) == 1 and called[0]["mode"] == "live" and called[0]["current_price"] == 100.5
+    assert len(called) == 2 and called[1]["mode"] == "live" and called[1]["current_price"] == 100.5
