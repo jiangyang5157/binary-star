@@ -59,6 +59,22 @@
   <div id="fv-body"><div class="empty">选择 symbol 后点击“查看最新预测”。</div></div>
 </section>
 
+<div class="section-head" id="llm-strategy-run">
+  <h2>LLM 单次策略</h2>
+  <span class="hint">Read-only research · 1h macro → HOLD / LIMIT · Python facts · 不下单 · 不改策略/组合/执行</span>
+</div>
+
+<section class="card">
+  <div class="filters" style="margin-bottom:var(--sp-3)">
+    <div class="field tight"><label class="lbl" for="ls-symbol">Symbol</label>
+      <select class="input" id="ls-symbol"><option value="">—</option></select></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span>
+      <button class="btn sm primary" id="ls-run">LLM single run</button></div>
+    <span class="small muted" id="ls-notice">运行会先拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，再调用 DeepSeek Flash 一次。</span>
+  </div>
+  <div id="ls-result"><div class="empty">还没有 LLM single run 记录。</div></div>
+</section>
+
 {% endblock %}
 
-{% block scripts %}<script src="/static/forecast_chart.js"></script><script src="/static/tools.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/forecast_chart.js"></script><script src="/static/tools.js"></script><script src="/static/llm_strategy.js"></script>{% endblock %}

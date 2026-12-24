@@ -1,0 +1,218 @@
+"""One-click, one-call LLM strategy research run.
+
+No live strategy/order integration: this writes only LLMStrategyRun records.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+from src.pipeline.data import load_system_config
+from src.pipeline.forecast.view import build_forecast_tool_view
+from src.stages.observation import ensure_observation
+from src.store.io import read_json, write_json
+from src.store.keys import now_iso, ts_name
+from src.store.paths import data_root_for
+from src.utils.path_utils import resolve_project_root
+
+from .client import call_deepseek
+from .contract import (
+    MAX_VALID_FOR_HOURS, PROMPT_ID, RUN_SCHEMA, VALIDATOR_VERSION,
+    load_llm_strategy_config,
+)
+from .input import build_llm_strategy_input, canonical_json, sha256_text
+from .validation import compute_facts, size_proposal, validate_proposal
+
+HOUR = 3_600_000
+MICRO = 900_000
+
+
+def load_prompt_text(cfg: dict) -> str:
+    p = Path(resolve_project_root()) / cfg["prompt_path"]
+    return p.read_text(encoding="utf-8")
+
+
+def prompt_hash(text: str) -> str:
+    return sha256_text(text)
+
+
+def build_messages(prompt_text: str, input_payload: dict) -> list[dict[str, str]]:
+    user = ("Frozen LLMStrategyInput/v1 follows. Use only this JSON as evidence.\n\n"
+            + canonical_json(input_payload))
+    return [{"role": "system", "content": prompt_text}, {"role": "user", "content": user}]
+
+
+def _run_dir(symbol: str, cfg: dict) -> Path:
+    return data_root_for(cfg) / str(symbol).upper() / "llm_strategy_run"
+
+
+def _run_key(inp: dict, *, messages: list[dict], params: dict, prompt_hash_: str) -> str:
+    key_obj = {
+        "input_hash": inp["provenance"]["input_hash"],
+        "prompt_hash": prompt_hash_,
+        "request_hash": sha256_text(canonical_json({"messages": messages, "params": params})),
+        "model": params.get("model"),
+        "validator_version": VALIDATOR_VERSION,
+    }
+    return sha256_text(canonical_json(key_obj))
+
+
+def prepare_run(symbol: str, cfg: Optional[dict] = None) -> tuple[dict, dict]:
+    """Return a co-timed (ForecastView, raw Step2 Observation).
+
+    This does not fetch. The HTTP route first runs the existing forecast
+    refresh path, then this function ensures the exact Step2 snapshot exists.
+    """
+    cfg = cfg or load_system_config()
+    view = build_forecast_tool_view(symbol, cfg)
+    f = view.get("freshness") or {}
+    if not f.get("is_latest"):
+        raise ValueError("forecast view is not aligned to the latest 1h bar")
+    cutoff = int(f["forecast_information_cutoff_ms"])
+    obs_ts = cutoff - MICRO
+    obs = ensure_observation(symbol, obs_ts, cfg)
+    if not isinstance(obs, dict) or int(obs.get("ts") or -1) != obs_ts:
+        raise ValueError("could not build the Step2 Observation at information cutoff")
+    # rebuild the view after ensuring context exists (context may be independent)
+    view = build_forecast_tool_view(symbol, cfg)
+    if ((view.get("freshness") or {}).get("forecast_information_cutoff_ms")) != cutoff:
+        raise ValueError("forecast cutoff changed while preparing the run")
+    return view, obs
+
+
+def _write_record(symbol: str, cfg: dict, record: dict) -> Path:
+    d = _run_dir(symbol, cfg)
+    d.mkdir(parents=True, exist_ok=True)
+    path = d / (ts_name(record["decision_as_of_ms"]) + "_" + record["run_id"] + ".json")
+    write_json(path, record)
+    return path
+
+
+def read_latest_run(symbol: str, cfg: Optional[dict] = None) -> Optional[dict]:
+    cfg = cfg or load_system_config()
+    d = _run_dir(symbol, cfg)
+    if not d.is_dir():
+        return None
+    files = sorted(d.glob("*.json"), key=lambda p: (p.stat().st_mtime, p.name))
+    for p in reversed(files):
+        rec = read_json(p, default=None)
+        if isinstance(rec, dict) and rec.get("schema") == RUN_SCHEMA:
+            return rec
+    return None
+
+
+def run_single_llm_strategy(
+    symbol: str,
+    cfg: Optional[dict] = None,
+    *,
+    llm_call: Optional[Callable[[list[dict], dict], dict]] = None,
+    include_forecast: bool = True,
+) -> dict:
+    """Build input, make exactly one call, validate, annotate, persist.
+
+    Caller should first make sure Step1/Step2/Step2F are current (the dashboard
+    route does this through the existing refresh path). Errors are persisted as
+    a record with status=error/invalid; no proposal is silently rewritten.
+    """
+    cfg = cfg or load_system_config()
+    lcfg = load_llm_strategy_config()
+    view, obs = prepare_run(symbol, cfg)
+    inp = build_llm_strategy_input(symbol, view, obs, cfg, include_forecast=include_forecast)
+    prompt_text = load_prompt_text(lcfg)
+    ph = prompt_hash(prompt_text)
+    messages = build_messages(prompt_text, inp)
+    params = {
+        "model": str(lcfg.get("model") or "deepseek-flash"),
+        "temperature": float(lcfg.get("temperature", 0.0)),
+        "thinking": str(lcfg.get("thinking") or ""),
+        "max_tokens": int(lcfg.get("max_output_tokens", 900)),
+        "response_format": {"type": "json_object"},
+        "timeout_seconds": int(lcfg.get("timeout_seconds", 180)),
+        "base_url": str(lcfg.get("base_url") or "https://api.deepseek.com"),
+    }
+    run_key = _run_key(inp, messages=messages, params={k: v for k, v in params.items() if k != "base_url"},
+                       prompt_hash_=ph)
+    run_id = run_key[:16]
+    path = _run_dir(symbol, cfg) / (ts_name(inp["decision_as_of_ms"]) + "_" + run_id + ".json")
+    existing = read_json(path, default=None)
+    if isinstance(existing, dict) and existing.get("schema") == RUN_SCHEMA:
+        return existing
+
+    record = {
+        "schema": RUN_SCHEMA,
+        "run_id": run_id,
+        "created_at": now_iso(),
+        "symbol": str(symbol).upper(),
+        "decision_as_of_ms": inp["decision_as_of_ms"],
+        "information_cutoff_ms": inp["information_cutoff_ms"],
+        "read_only": True,
+        "model": {"id": params["model"], "temperature": params["temperature"]},
+        "prompt_id": PROMPT_ID,
+        "prompt_hash": ph,
+        "input_hash": inp["provenance"]["input_hash"],
+        "request_hash": sha256_text(canonical_json({"messages": messages, "params": {
+            k: v for k, v in params.items() if k != "base_url"}})),
+        "provenance": {
+            "observation_key": inp["provenance"].get("observation_key"),
+            "forecast_keys": inp["provenance"].get("forecast_keys") or {},
+        },
+        "input": inp,
+        "request": {
+            "messages": messages,
+            "params": {k: v for k, v in params.items() if k != "base_url"},
+        },
+    }
+    started = time.monotonic()
+    try:
+        call = llm_call or call_deepseek
+        res = call(messages, {"base_url": params["base_url"], "model": params["model"],
+                              "temperature": params["temperature"],
+                              "thinking": params.get("thinking"),
+                              "max_tokens": params["max_tokens"],
+                              "timeout_seconds": params["timeout_seconds"]})
+    except Exception as exc:  # provider/service error
+        record["status"] = "error"
+        record["error"] = f"{type(exc).__name__}: {str(exc)[:3000]}"
+        record["validation"] = {"valid": False, "errors": [], "validator_version": VALIDATOR_VERSION}
+        record["decision"] = None
+        record["facts"] = None
+        record["sizing"] = None
+        record["runtime_ms"] = int((time.monotonic() - started) * 1000)
+        _write_record(symbol, cfg, record)
+        return record
+
+    content = res.get("content") if isinstance(res, dict) else res
+    record["response"] = {
+        "raw_text": content,
+        "finish_reason": (res or {}).get("finish_reason") if isinstance(res, dict) else None,
+        "usage": (res or {}).get("usage") if isinstance(res, dict) else {},
+        "response_id": (res or {}).get("response_id") if isinstance(res, dict) else None,
+        "latency_ms": (res or {}).get("latency_ms") if isinstance(res, dict) else None,
+    }
+    parsed = None
+    try:
+        parsed = json.loads(content.strip())
+    except Exception as exc:
+        record["status"] = "invalid"
+        record["validation"] = {"valid": False, "errors": [f"invalid JSON: {exc}"],
+                                "validator_version": VALIDATOR_VERSION}
+        record["decision"] = None
+        record["facts"] = None
+        record["sizing"] = None
+        record["runtime_ms"] = int((time.monotonic() - started) * 1000)
+        _write_record(symbol, cfg, record)
+        return record
+
+    val = validate_proposal(parsed, inp["reference_price"])
+    record["validation"] = val
+    record["decision"] = parsed
+    record["facts"] = compute_facts(inp, parsed) if val["valid"] else None
+    record["sizing"] = size_proposal(symbol, inp, parsed) if val["valid"] else None
+    record["status"] = "ok" if val["valid"] else "invalid"
+    record["runtime_ms"] = int((time.monotonic() - started) * 1000)
+    _write_record(symbol, cfg, record)
+    return record

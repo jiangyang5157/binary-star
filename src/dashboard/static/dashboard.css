@@ -119,6 +119,46 @@ svg.chart-lg { width: 100%; height: 260px; display: block; }
   .fv-risk-values { width: 100%; }
   .fv-chart-footnote { font-size: 10px; }
 }
+
+/* Tools — read-only LLM single-run result. */
+.ls-result-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  flex-wrap: wrap; gap: 6px 14px; padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.ls-order {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px; padding: 14px 0 8px;
+}
+.ls-order > div span, .ls-sizing .ls-order > div span { display: block; color: var(--text-muted); font-size: 11px; }
+.ls-order > div b { display: block; margin-top: 4px; font-size: 17px; font-weight: 600; }
+.ls-order > div b.ls-long { color: var(--bull); }
+.ls-order > div b.ls-short { color: var(--bear); }
+.ls-order-hold { grid-template-columns: 1fr; }
+.ls-order-hold b { color: var(--gold); font-size: 20px; }
+.ls-rationale { margin: 8px 0 12px; line-height: 1.7; color: var(--text-primary); }
+.ls-block { border-top: 1px solid var(--border-subtle); padding-top: 12px; margin-top: 10px; }
+.ls-block-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.ls-subhead { margin: 14px 0 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.ls-subhead .small { font-weight: 400; margin-left: 6px; }
+.ls-sizing { margin-top: 12px; }
+.ls-sizing > .small { margin-left: 8px; }
+.ls-sizing .ls-order { padding: 8px 0 0; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ls-sizing .ls-order b { font-size: 14px; }
+.ls-more { margin-top: 10px; color: var(--text-secondary); font-size: 12px; }
+.ls-more summary { cursor: pointer; }
+.ls-json {
+  margin-top: 8px; padding: 10px; max-height: 420px; overflow: auto;
+  border: 1px solid var(--border-subtle); border-radius: var(--r-sm);
+  background: var(--bg-inset); color: var(--text-secondary);
+  font: 11px/1.55 var(--font-mono); white-space: pre-wrap; word-break: break-word;
+}
+.ls-foot { margin-top: 8px; }
+.ls-sizing .notice { margin-top: 8px; }
+@media (max-width: 760px) {
+  .ls-order { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ls-sizing .ls-order { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 640px) {
   .v2-page .lg-filters { grid-template-columns: 1fr; }
 }

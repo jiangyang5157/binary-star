@@ -115,6 +115,22 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   Then run `python -m src.stages.forecast run --spec <id> --model <id> --from <ISO> --to <ISO>`
   and `python -m src.stages.forecast evaluate --spec <id> --model <id> --stride-hours <h> --output <json>`.
 
+## LLM single-run research (v0)
+
+- `/tools` → “LLM 单次策略” → **LLM single run**: fetches the latest 1h/15m data,
+  prepares the Step2 market snapshot and the four TimesFM forecasts at one
+  information cutoff, calls DeepSeek Flash once, and shows `HOLD` or a
+  read-only `LIMIT` proposal with separate Python facts and deterministic
+  sizing. It never creates StrategyDecision / PortfolioDecision / OrderIntent
+  and never places an order.
+- Each run is saved as `LLMStrategyRun/v1` under
+  `data/live_fut_15m/<SYMBOL>/llm_strategy_run/` with the exact request
+  messages, raw response, hashes, validation, facts and sizing.
+- Design: [`docs/notes/design-llm-strategy-single-run.md`](docs/notes/design-llm-strategy-single-run.md).
+  Config: `config/llm_strategy.yaml`; prompt: `config/prompts/llm_strategy_v1.md`.
+- Requires `DEEPSEEK_API_KEY`. v1 sends `thinking: {"type":"disabled"}` so one
+  call returns the JSON decision; the token parameter is recorded per run.
+
 ## Common commands
 
 ```bash

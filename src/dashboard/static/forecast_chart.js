@@ -210,7 +210,7 @@
       });
       ctx.fillStyle = "rgba(159,176,196,.58)";
       ctx.textAlign = "left";
-      ctx.fillText("VP 7d · Step2 engine", left + 4, 12);
+      ctx.fillText("VP 7d · Volume Profile 引擎", left + 4, 12);
     }
 
     // Estimated liquidation bands. Width is a visual aid, not an interval estimate.
@@ -525,9 +525,9 @@
       '<div class="fv-chart-frame"><canvas id="fv-risk-canvas" class="fv-canvas-risk" role="img" ' +
         'aria-label="历史已实现值和 TimesFM 风险预测分位数"></canvas></div>' +
       '<div class="fv-chart-footnote">' +
-        '来源：1h K 线/成交量 = Step1；SUP/RES、清算簇 = Step2 context；预测 = Step2F。' +
-        'SUP/RES 是混合 timeframe 的 Step2 levels（micro/macro/prior-day 等），不是这条窗口 VP 的 S/R；' +
-        '蓝色 VP 柱及 VAH/VAL/POC 线 = Step2 Volume Profile 引擎在可见 168 根 1h bars 上重算（300档→60档显示）；' +
+        '来源：1h K 线/成交量 = 原始行情；SUP/RES、清算簇 = 市场蒸馏快照；预测 = TimesFM 风险预测。' +
+        'SUP/RES 是混合 timeframe 的市场结构位（micro/macro/prior-day 等），不是这条窗口 VP 的 S/R；' +
+        '蓝色 VP 柱及 VAH/VAL/POC 线 = 系统 Volume Profile 引擎在可见 168 根 1h bars 上重算（300档→60档显示）；' +
         '下方 context 的 prior-day VP 仍是另一个窗口。' +
         '淡色带宽度仅示意；预测是高低幅度/波动率，不是方向，也不是价格通道。' +
       "</div>";

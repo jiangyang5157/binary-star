@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/tools", tags=["Tools"])
 _FORECAST_REFRESH_LOCK = asyncio.Lock()
+_LLM_STRATEGY_LOCK = asyncio.Lock()
 
 # Pure-math display precision when no exchange symbol is supplied.
 _DISPLAY_PRECISION = 6
@@ -296,3 +297,47 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) ->
                 pass
             break
     return {"status": "refreshed", "run": run_info, "view": refreshed}
+
+
+@router.post("/llm-strategy/single-run")
+async def llm_strategy_single_run(symbol: str = "XAUTUSDT", fetch: bool = True) -> dict[str, Any]:
+    """Prepare fresh Step1/2/2F data and run one read-only LLM decision.
+
+    The existing forecast refresh path is deliberately reused for data
+    preparation. This route writes only an LLMStrategyRun research record; it
+    never creates StrategyDecision / PortfolioDecision / OrderIntent.
+    """
+    from src.pipeline.llm_strategy.runner import run_single_llm_strategy
+    from src.pipeline.forecast.view import supported_symbols
+    from src.utils.symbol_utils import resolve_symbol
+
+    try:
+        sym = resolve_symbol(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if sym not in supported_symbols():
+        raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
+    await refresh_forecast_view(symbol=sym, fetch=fetch)
+    async with _LLM_STRATEGY_LOCK:
+        try:
+            return await asyncio.to_thread(run_single_llm_strategy, sym)
+        except ValueError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - surface provider/storage error
+            raise HTTPException(status_code=502, detail=f"LLM strategy run failed: {type(exc).__name__}: {str(exc)[:1000]}") from exc
+
+
+@router.get("/llm-strategy/latest")
+def llm_strategy_latest(symbol: str = "XAUTUSDT") -> dict[str, Any]:
+    """Read the newest persisted research record (never calls the LLM)."""
+    from src.pipeline.llm_strategy.runner import read_latest_run
+    from src.pipeline.forecast.view import supported_symbols
+    from src.utils.symbol_utils import resolve_symbol
+
+    try:
+        sym = resolve_symbol(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if sym not in supported_symbols():
+        raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
+    return {"record": read_latest_run(sym)}

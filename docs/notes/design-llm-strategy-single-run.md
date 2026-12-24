@@ -1,6 +1,8 @@
-# LLM Strategy — single-run design (v0, discussion draft)
+# LLM Strategy — single-run design (v0, implemented research tool)
 
-> 2026-12-24 · status: **design only**, not implemented, no live/orders.
+> 2026-12-24 · status: **v0 research tool implemented**, read-only; no live/orders.
+> Code: `src/pipeline/llm_strategy/`, prompt: `config/prompts/llm_strategy_v1.md`,
+> config: `config/llm_strategy.yaml`, UI: Tools → "LLM 单次策略".
 >
 > This is a deliberate new research track: let an LLM interpret the full
 > point-in-time dataset itself, instead of naming a strategy/template or
@@ -215,7 +217,6 @@ Observation fields, copied without reinterpretation):
     "position": "flat", "open_orders": 0,
     "risk_budget_usdt": 25.0,
     "max_notional_usdt": 5000.0,
-    "max_leverage": 1.0,
     "taker_fee_rate": 0.001
   },
   "observation": {
@@ -256,7 +257,7 @@ Required field rules:
 | `decision_as_of_ms`, `information_cutoff_ms` | Step2F cutoff; both equal |
 | `observation_bar_open_ms` | latest Step2 Observation `ts`; equals cutoff − 15m |
 | `reference_price` | latest Step2 `context.last_price`; this exact number must be echoed by the LLM |
-| `account_context` | deterministic account/config snapshot: `position=flat`, `open_orders=0`, `risk_budget_usdt`, `max_notional_usdt`, `max_leverage`, `taker_fee_rate` |
+| `account_context` | deterministic account/config snapshot: `position=flat`, `open_orders=0`, `risk_budget_usdt`, `max_notional_usdt`, `taker_fee_rate` |
 | `observation` | exactly these eight slices of the latest Step2 Observation: `context`, `timeframes`, `levels`, `positioning`, `liquidation_estimates`, `cross_asset`, `regime`, `quality`; values copied verbatim, no extra selections |
 | `recent_bars.15m` | exactly the last 32 closed 15m bars (ascending); each has `ts_ms,open,high,low,close,volume` |
 | `recent_bars.1h` | exactly the last 48 closed 1h bars (ascending); same six fields |
@@ -333,6 +334,11 @@ Operational choices to freeze and record:
 - model: `deepseek-flash` (from config, not hard-coded in examples)
 - temperature: `0.0` for the first version; if retries are needed for
   non-determinism, record them separately
+- **thinking mode: disabled** in v1. DeepSeek Flash defaults to thinking; with
+  it on, the 900/4096-token completion budget was fully consumed by reasoning
+  with empty content. We send `thinking: {"type":"disabled"}` so one call
+  returns the JSON decision. Record this parameter; enable it later only as a
+  separate A/B variant.
 - no tools / no web / no image in v1
 - `max_output_tokens` sufficient for the small JSON object only
 - no automatic retry on semantic rejection (a JSON parse retry can be a later
@@ -505,7 +511,6 @@ qty               = floor_to_symbol_step(qty_raw)
   `sizing.feasible=false` and show the reason. Do **not** change the LLM order
   or replace it with HOLD.
 - Rounding/lot rules come from symbol config; record their version/config hash.
-- `max_leverage` is a display/cap consistency check, not another qty target.
 - Sizing is next-step work. The first single-run may show only the LIMIT plan
   and Python facts; when added, it must stay a separate block.
 
