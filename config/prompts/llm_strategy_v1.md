@@ -33,8 +33,11 @@ snapshot: ignore outside news, prior memories, and tools, and never use data aft
   - Long: `stop_loss < limit_price < take_profit` and `limit_price <= reference_price`.
   - Short: `take_profit < limit_price < stop_loss` and `limit_price >= reference_price`.
   - `valid_for_hours` is an integer from 1 to 72.
-- No quantity, leverage, risk percentage, confidence, template, or extra top-level
-  fields.
+- `confidence` is required: a number from 0 to 1 giving your self-reported
+  confidence in this proposed action (`LIMIT` or `HOLD`). It is recorded for
+  comparison only; it must not drive qty, prices, or risk. It is not a
+  probability guarantee.
+- No quantity, leverage, risk percentage, template, or extra top-level fields.
 - Rationale: 2–8 short sentences, normally 2–4, citing the input fields relied on.
   Do not mention hidden reasoning.
 
@@ -58,9 +61,10 @@ numbers in this shape are placeholders—never copy them; echo the input
     "take_profit": 103.0,
     "valid_for_hours": 24
   },
+  "confidence": 0.65,
   "rationale": "2–8 short sentences citing input fields."
 }
 ```
 
 For a hold, use `"action":"HOLD"` and `"order":null`, with `reference_price` and
-`rationale`.
+`confidence` and `rationale`.

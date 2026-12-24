@@ -162,7 +162,10 @@
       var oi = (d.selected && d.selected.order_intent) || {};
       var html = '<div class="row wrap" style="margin-bottom:10px">' + badge(d.symbol, "neutral") +
         badge(src, isLimit ? "gold" : "neutral") + (isLimit ? sideBadge(d.side) : "") +
-        badge("LLM single-run", "gold") + '</div>';
+        badge("LLM single-run", "gold") +
+        (ll.decision && ll.decision.confidence != null
+          ? ' <span class="badge neutral" title="LLM self-reported; record only, not used in sizing">confidence ' +
+            esc(fmt(ll.decision.confidence, 2)) + "</span>" : "") + '</div>';
       html += '<div class="small muted" style="margin-bottom:10px">run ' + esc(ll.run_id || "") +
         ' · ' + esc(fmtTs(d.ts)) + ' · ' +
         esc(ll.is_chat_manual ? "chat manual · model unknown" : ((ll.model && ll.model.id) || "")) + '</div>';

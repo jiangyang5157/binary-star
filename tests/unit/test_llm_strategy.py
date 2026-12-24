@@ -110,10 +110,11 @@ def _input(tmp_path):
     return cfg, inp
 
 
-def _limit(entry=99.0, sl=97.0, tp=103.0, vh=24):
+def _limit(entry=99.0, sl=97.0, tp=103.0, vh=24, confidence=0.6):
     return {"reference_price": REF, "action": "LIMIT", "order": {
         "side": "long", "limit_price": entry, "stop_loss": sl, "take_profit": tp,
-        "valid_for_hours": vh}, "rationale": "Uses levels.nearest_support and range_24h q50."}
+        "valid_for_hours": vh}, "confidence": confidence,
+        "rationale": "Uses levels.nearest_support and range_24h q50."}
 
 
 def test_input_contract_units_hash_and_timing(tmp_path):
@@ -152,8 +153,14 @@ def test_validator_is_only_structural(tmp_path):
     bad = _limit(entry=101.0)  # long limit above reference
     res = validate_proposal(bad, REF)
     assert res["valid"] is False and any("below" in e for e in res["errors"])
-    extra = copy.deepcopy(_limit()); extra["confidence"] = 50
+    extra = copy.deepcopy(_limit()); extra["unexpected"] = 1
     assert validate_proposal(extra, REF)["valid"] is False
+    bad_conf = copy.deepcopy(_limit()); bad_conf["confidence"] = 50
+    assert validate_proposal(bad_conf, REF)["valid"] is False
+    # confidence is record-only: changing it must not change deterministic sizing
+    low = size_proposal(SYMBOL, inp, _limit(confidence=0.1))
+    high = size_proposal(SYMBOL, inp, _limit(confidence=0.9))
+    assert low == high
     # no low-RR gate: tiny target but mechanically valid
     small = _limit(entry=99.0, sl=98.0, tp=99.1)
     assert validate_proposal(small, REF)["valid"] is True

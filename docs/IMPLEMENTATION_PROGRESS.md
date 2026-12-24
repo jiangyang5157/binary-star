@@ -55,8 +55,9 @@
   `reasoning_effort: high`, `max_output_tokens: 65536`. The one-input high vs
   max check is [exp-llm-strategy-thinking-ab.md](notes/exp-llm-strategy-thinking-ab.md).
 - Output: `HOLD` or one LIMIT (`side`, `limit_price`, `stop_loss`, `take_profit`,
-  `valid_for_hours`) + short rationale. No confidence, qty or risk fields from
-  the model.
+  `valid_for_hours`) + short rationale + record-only `confidence` (0–1,
+  self-reported, not used for sizing/filtering/gating). No qty or risk fields
+  from the model.
 - Validation: JSON/structural checks and warnings are advisory; facts/sizing
   still computed when order numbers are parseable; values are never auto-edited.
 - Sizing: Tools inputs `Risk %` (default 1.0) and `Cap USDT` (required) are

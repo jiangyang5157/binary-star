@@ -121,9 +121,10 @@ Input: eight Step2 slices, 48×1h + 32×15m recent bars, four forecast target
 final-horizon quantiles (display units), account context, provenance/hash.
 
 Output: `HOLD` or one resting `LIMIT` with
-`side / limit_price / stop_loss / take_profit / valid_for_hours` and a rationale.
-No confidence or qty from the LLM. Validation warnings do not remove the
-ticket or block submission; the LLM values are never auto-edited.
+`side / limit_price / stop_loss / take_profit / valid_for_hours`, a rationale,
+and a record-only `confidence` (0–1, self-reported; never used for sizing,
+filtering, ranking, or gating). No qty from the LLM. Validation warnings do not
+remove the ticket or block submission; the LLM values are never auto-edited.
 
 **Live submission path (not paper):**
 

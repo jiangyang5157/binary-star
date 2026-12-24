@@ -37,8 +37,9 @@ not an order until the user explicitly confirms the live popup (§12).
   user-confirmed live LIMIT submission through a manual-only LiveLoop (§12);
   it still does not change StrategyDecision / portfolio.
 - No strategy templates, named setups, indicator recipes, direction gates, RR
-  thresholds, confidence scoring, or critic/debate loop. An uncalibrated
-  self-reported confidence adds little; it is removed from v1.
+  thresholds, confidence-based scoring, or critic/debate loop. A self-reported
+  `confidence` is recorded as a diagnostic only; it is uncalibrated and never
+  used for sizing, filtering, ranking, or gate decisions.
 - No quality evaluation yet; first make the pipeline, input and output clean
   and inspectable. Evaluation (fill model, fees, folds, OOS) comes later.
 - No automatic looping. One click = one frozen 1h state = one LLM call.
@@ -121,8 +122,8 @@ Lessons for this design:
    `direction` mandates, no pre-written entry/exit rules. The model may choose
    any setup it sees in the observations and forecasts.
 3. **Minimal output.** `HOLD` or one `LIMIT` order with side, limit, SL, TP,
-   validity, plus a short rationale. No size, leverage, confidence or
-   multi-leg orders.
+   validity, a short rationale, and a record-only self-reported confidence.
+   No size, leverage, or multi-leg orders.
 4. **Validation, not a strategy.** Code checks structure, finite numbers, and
    order direction and computes neutral facts; it never edits the decision or
    decides whether the trade idea is good.
@@ -367,6 +368,7 @@ Model returns **only**:
     "take_profit": 3650.00,
     "valid_for_hours": 24
   },
+  "confidence": 0.65,
   "rationale": "2-8 short sentences citing the fields used."
 }
 ```
@@ -375,7 +377,7 @@ or:
 
 ```json
 {"reference_price": 3624.16, "action": "HOLD",
- "order": null, "rationale": "2-8 short sentences."}
+ "order": null, "confidence": 0.55, "rationale": "2-8 short sentences."}
 ```
 
 - `reference_price`: required echo of the input's frozen `reference_price`;
@@ -389,10 +391,10 @@ or:
   currently passing the strong-baseline gate). Do not accept a horizon beyond
   what the model can see. It does not have to equal a forecast horizon;
   shorter is allowed.
-- **v1 has no confidence field.** A raw self-reported number was considered
-  and deliberately dropped: it is uncalibrated, invites false precision and
-  adds no decision value. Revisit only after a larger evaluation can give it
-  a reference scale; do not silently use it as a gate.
+- `confidence`: a required LLM self-report from 0 to 1 for the proposed
+  `HOLD`/`LIMIT`, stored in `decision.confidence`. It is record-only and
+  uncalibrated: it must not change qty, prices, sizing, filtering, ranking,
+  or validation gates. It is not a probability guarantee.
 - No `qty`, `leverage`, `risk_percent`, or `template`.
 - `rationale`: short, public explanation, not hidden chain-of-thought. Usually
   2–4 short sentences are plenty; allow up to 8 and cap around 600 characters.
@@ -475,8 +477,8 @@ structural failure, never for a low-quality trade idea.
 - One user click → one LLM call. No critic, no self-review, no second
   "synthesis" round, no prompt surgery.
 - If the response is invalid: preserve it and the reason; no hidden retry.
-- If the model returns HOLD: accept and show it; no confidence score is
-  requested or required.
+- If the model returns HOLD: accept and show it; `confidence` is still
+  recorded, but never gates the action.
 - Re-clicking on the same frozen input should reuse the stored run by key
   (prompt_hash, model, settings, input_hash) rather than spend another call.
   An explicit force-new request can sample again in a later iteration.
@@ -575,7 +577,7 @@ in live decisions. Suggested shape:
   "response": {"raw_text": "...", "usage": {}, "finish_reason": "..."},
   "validation": {"valid": true, "errors": []},
   "decision": {"reference_price": 3624.16, "action": "HOLD",
-               "order": null, "rationale": "..."},
+               "order": null, "confidence": 0.55, "rationale": "..."},
   "facts": {
     "rr_gross": null,
     "risk_pct": null,
@@ -638,8 +640,8 @@ Suggested defaults (all easy to change in design):
    with research status; Step2F remains optional in the input type for ablation.
 7. No screenshot/image in v1.
 8. `rationale`: target 2–4 short sentences, allow up to 8 (≤~600 chars).
-9. Output `reference_price` (echo of the input anchor). No confidence field
-   in v1; it was deliberately dropped until it can be calibrated.
+9. Output `reference_price` (echo of the input anchor) and `confidence`
+   (0–1, self-reported, record-only, never used for sizing or gates).
 
 ## 11. Later, after this design is stable
 

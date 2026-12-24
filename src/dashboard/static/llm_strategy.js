@@ -209,6 +209,7 @@
     var cls = status === "ok" ? "gold" : (status === "invalid" ? "warn" : "neutral");
     var ref = rec.input && rec.input.reference_price;
     var params = (rec.request && rec.request.params) || {};
+    var conf = (rec.decision && rec.decision.confidence != null) ? rec.decision.confidence : null;
     var transport = rec.transport || {};
     var effort = transport.kind === "chat_manual" ? ""
       : (params.reasoning_effort ? " · thinking " + params.reasoning_effort : "");
@@ -218,7 +219,9 @@
     var html = '<div class="ls-result">' +
       '<div class="ls-result-head"><div><b>' + esc(rec.symbol) + "</b> · decision as of " +
       esc(ts(rec.decision_as_of_ms)) + " " + badge(status, cls) +
-      (ref != null ? ' <span class="badge neutral">reference ' + esc(num(ref, 2)) + "</span>" : "") + "</div>" +
+      (ref != null ? ' <span class="badge neutral">reference ' + esc(num(ref, 2)) + "</span>" : "") +
+      (conf != null ? ' <span class="badge neutral" title="LLM self-reported; record only, not used in sizing">confidence ' +
+        esc(num(conf, 2)) + "</span>" : "") + "</div>" +
       '<span class="small muted">run ' + esc(rec.run_id || "") + (modelLabel ? " · " + esc(modelLabel) : "") +
       esc(effort) + (rec.runtime_ms != null ? " · " + esc(Math.round(rec.runtime_ms / 100) / 10) + "s" : "") +
       transportHtml + "</span></div>";

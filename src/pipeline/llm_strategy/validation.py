@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 from .contract import MAX_VALID_FOR_HOURS, VALIDATOR_VERSION
 
-TOP_FIELDS = {"reference_price", "action", "order", "rationale"}
+TOP_FIELDS = {"reference_price", "action", "order", "rationale", "confidence"}
 ORDER_FIELDS = {"side", "limit_price", "stop_loss", "take_profit", "valid_for_hours"}
 
 
@@ -63,6 +63,9 @@ def validate_proposal(decision: Any, reference_price: float) -> dict:
     rp = _num(decision.get("reference_price"))
     if rp is None or not math.isclose(rp, float(reference_price), rel_tol=0.0, abs_tol=1e-6):
         errors.append("reference_price does not match input.reference_price")
+    confidence = _num(decision.get("confidence"))
+    if confidence is None or confidence < 0 or confidence > 1:
+        errors.append("confidence must be a number between 0 and 1")
     rationale = decision.get("rationale")
     if not isinstance(rationale, str) or not rationale.strip():
         errors.append("rationale must be a non-empty string")
