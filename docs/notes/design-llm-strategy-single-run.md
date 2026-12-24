@@ -283,7 +283,8 @@ later — do not silently trim fields.
   `volatility_72h`, `range_72h`) at their final horizon. Include all nine
   quantiles if available, plus horizon/unit/research status. Never give the 24
   or 72 rolling-step rows as if they were a forward path; only the final
-  target row is the validated horizon.
+  target row is the intended 24h/72h horizon; always carry its research
+  status (only XAUT `range_24h` currently passes the strong-baseline gate).
 - If a target is unavailable, keep its absence explicit (`null` + reason) —
   don't silently omit it.
 - `account_context` is deterministic, operator/config supplied input: flat
@@ -369,9 +370,11 @@ or:
 - `side`: `long|short`; only a resting `LIMIT` in v1.
 - `limit_price`, `stop_loss`, `take_profit`: plain quote-currency numbers.
 - `valid_for_hours`: integer **1–72**. It says how long the resting order is
-  valid; it is not a profit target. 72h is the longest validated Step2F horizon
-  we provide — do not accept a horizon beyond what the model can see.
-  It does not have to equal a forecast horizon; shorter is allowed.
+  valid; it is not a profit target. 72h is the longest Step2F horizon available
+  in the input (not a quality claim: XAUT `range_24h` is the only target
+  currently passing the strong-baseline gate). Do not accept a horizon beyond
+  what the model can see. It does not have to equal a forecast horizon;
+  shorter is allowed.
 - **v1 has no confidence field.** A raw self-reported number was considered
   and deliberately dropped: it is uncalibrated, invites false precision and
   adds no decision value. Revisit only after a larger evaluation can give it
@@ -607,7 +610,8 @@ Suggested defaults (all easy to change in design):
 2. Timeframe: **1h decisions** with 15m micro context.
 3. Output: **single LIMIT only** (no market orders in v1).
 4. `valid_for_hours` is model-provided within **1–72h** (max = longest
-   validated forecast horizon); not fixed and not required to equal it.
+   available forecast horizon, not a quality claim); not fixed and not
+   required to equal it.
 5. Include bounded recent raw bars in addition to Step2 summary? — default yes
    (48×1h + 32×15m), to let the model see path shape.
 6. Include all four current Step2F targets or only `range24`? — default all four,
