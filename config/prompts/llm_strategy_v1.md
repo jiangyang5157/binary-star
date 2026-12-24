@@ -7,9 +7,10 @@ the independent strategist. We provide the current distilled market state and
 TimesFM forecast distributions. We have **not** supplied a strategy brief,
 named setup, template menu, or rule checklist. There is no required answer.
 
-Your decision will be recorded and shown as a **research proposal**. It will
-not be sent to an exchange. We will later compare it with the actual future
-path.
+Your decision will be recorded and shown as a **research proposal**. A human
+can separately confirm a `LIMIT` ticket and submit it to live execution; you
+do not control execution. The execution layer computes qty from the account
+constraints. We will later compare your decision with the actual future path.
 
 ## What we expect
 
@@ -36,8 +37,8 @@ after `decision_as_of_ms`; no outside news, memories, or tools are allowed.
   about this forecast.
 - `liquidation_estimates` are synthetic leverage-cluster estimates, not
   observed liquidation volumes. Their intensity is only within-side relative.
-- `account_context` describes the flat research account. Sizing is not your
-  job; output price levels only.
+- `account_context` describes the flat account and the risk cap used if a human
+  confirms a live ticket. Sizing is not your job; output price levels only.
 - Times are milliseconds since Unix epoch UTC. `decision_as_of_ms` is the
   information cutoff; never use data after it.
 
@@ -61,8 +62,9 @@ after `decision_as_of_ms`; no outside news, memories, or tools are allowed.
   relied on (for example `timeframes.macro.vp.vah` or the `range_24h`
   forecast). Do not mention hidden reasoning.
 
-These mechanics are not a strategy quality gate. Whether the idea is good is
-your judgement, not the validator's.
+These mechanics describe the intended resting LIMIT contract; a Python
+validation warning is shown to the human and does not silently change your
+order. Whether the idea is good is your judgement, not the validator's.
 
 ## Output contract
 

@@ -120,12 +120,21 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 - `/tools` → “LLM 单次策略” → **LLM single run**: fetches the latest 1h/15m data,
   prepares the Step2 market snapshot and the four TimesFM forecasts at one
   information cutoff, calls DeepSeek Flash once, and shows `HOLD` or a
-  read-only `LIMIT` proposal with separate Python facts and deterministic
-  sizing. It never creates StrategyDecision / PortfolioDecision / OrderIntent
-  and never places an order.
+  `LIMIT` proposal with separate Python facts and deterministic sizing. A
+  `LIMIT` ticket can be submitted **live** only after the user ticks the
+  confirmation checkbox in the in-page popup. That creates/reuses a
+  manual-only LiveLoop (no local strategy cycle) and hands an OrderIntent to
+  the existing ExecutionRunner/Binance broker/ledger. HOLD places nothing and
+  the LLM run does not write StrategyDecision / PortfolioDecision.
+- Python validation is advisory in the ticket/popup and never removes the
+  submit button; the execution layer's unavoidable OrderIntent/broker checks
+  still apply. A run_id can be submitted at most once (ledger-enforced), and a
+  normal live strategy session for the symbol must be stopped first.
 - Each run is saved as `LLMStrategyRun/v1` under
   `data/live_fut_15m/<SYMBOL>/llm_strategy_run/` with the exact request
   messages, raw response, hashes, validation, facts and sizing.
+- Live confirmations are saved as `llm_strategy_live_submission/v1` under
+  `data/live_fut_15m/<SYMBOL>/llm_strategy_submission/`.
 - Design: [`docs/notes/design-llm-strategy-single-run.md`](docs/notes/design-llm-strategy-single-run.md).
   Config: `config/llm_strategy.yaml`; prompt: `config/prompts/llm_strategy_v1.md`.
 - Requires `DEEPSEEK_API_KEY`. v1 uses `thinking: enabled`, `reasoning_effort:

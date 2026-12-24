@@ -1,6 +1,7 @@
-"""Research-only LLM single-run strategy layer.
+"""LLM single-run strategy layer.
 
-This package never writes StrategyDecision / PortfolioDecision / OrderIntent
-and never places orders. It is a read-only experiment around one frozen
-information cutoff.
+The runner/prompt are a research experiment around one frozen cutoff and never
+write StrategyDecision / PortfolioDecision. A separate, explicitly
+user-confirmed submission can turn a LIMIT into an OrderIntent via a
+manual-only LiveLoop (see live_submit).
 """

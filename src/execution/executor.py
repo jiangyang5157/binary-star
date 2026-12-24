@@ -26,12 +26,14 @@ class ExecutorConfig:
 
 def load_executor_config(symbol: str) -> ExecutorConfig:
     cfg = load_symbol_config(symbol)
+    from src.execution.audit_params import taker_fee_rate
     return ExecutorConfig(
         symbol=symbol,
         precision_qty=int(cfg["precision_qty"]),
         precision_price=int(cfg["precision_price"]),
         min_order_qty=float(cfg["min_order_qty"]),
         sl_slippage_buffer=float(cfg["sl_slippage_buffer"]),
+        taker_fee_rate=float(taker_fee_rate()),
     )
 
 

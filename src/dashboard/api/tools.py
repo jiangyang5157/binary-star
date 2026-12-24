@@ -39,6 +39,12 @@ class QtyRequest(BaseModel):
     symbol: str | None = None
 
 
+class LLMSubmitLiveRequest(BaseModel):
+    symbol: str
+    run_id: str
+    confirm: bool = False
+
+
 def _normalize_direction(raw: str) -> str:
     d = (raw or "").strip().upper()
     if d in ("LONG", "BULLISH", "BUY"):
@@ -340,4 +346,41 @@ def llm_strategy_latest(symbol: str = "XAUTUSDT") -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if sym not in supported_symbols():
         raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
-    return {"record": read_latest_run(sym)}
+    rec = read_latest_run(sym)
+    sub = None
+    if rec and rec.get("run_id"):
+        from src.pipeline.llm_strategy.live_submit import read_submission
+        sub = read_submission(sym, str(rec["run_id"]))
+    return {"record": rec, "submission": sub}
+
+
+@router.post("/llm-strategy/submit-live")
+async def llm_strategy_submit_live(req: LLMSubmitLiveRequest) -> dict[str, Any]:
+    """Submit one user-confirmed LLM LIMIT to the live execution path.
+
+    This is an explicit real-order action. Python validation is advisory; the
+    existing OrderIntent/ExecutionRunner/broker constraints are not bypassed.
+    """
+    from src.pipeline.llm_strategy.live_submit import LiveSubmitError, submit_live_order
+    from src.pipeline.llm_strategy.runner import read_run
+    from src.pipeline.forecast.view import supported_symbols
+    from src.utils.symbol_utils import resolve_symbol
+
+    if not req.confirm:
+        raise HTTPException(status_code=400, detail="explicit user confirmation is required")
+    try:
+        sym = resolve_symbol(req.symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if sym not in supported_symbols():
+        raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
+    rec = read_run(sym, req.run_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail="LLM strategy run not found")
+    try:
+        sub = await asyncio.to_thread(submit_live_order, rec)
+    except LiveSubmitError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"live submit failed: {type(exc).__name__}: {str(exc)[:1000]}") from exc
+    return {"submission": sub}

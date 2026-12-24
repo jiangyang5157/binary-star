@@ -8,6 +8,7 @@ import math
 import pytest
 
 from src.pipeline.llm_strategy import runner
+from src.pipeline.llm_strategy import live_submit
 from src.pipeline.llm_strategy.input import build_llm_strategy_input, canonical_json, input_hash, sha256_text
 from src.pipeline.llm_strategy.validation import (
     _level_anchors, compute_facts, size_proposal, validate_proposal,
@@ -208,3 +209,139 @@ def test_dashboard_exposes_llm_single_run_controls():
     assert "/static/llm_strategy.js" in page
     assert c.get("/api/tools/llm-strategy/latest", params={"symbol": "ETHUSDT"}).status_code == 404
     assert c.post("/api/tools/llm-strategy/single-run", params={"symbol": "ETHUSDT"}).status_code == 404
+    assert 'id="ls-confirm"' in page and 'id="ls-live-submit"' not in page  # button is per-record
+    denied = c.post("/api/tools/llm-strategy/submit-live",
+                    json={"symbol": "XAUTUSDT", "run_id": "not-used", "confirm": False})
+    assert denied.status_code == 400 and "confirmation" in denied.json()["detail"]
+
+
+def _live_record(tmp_path, decision=None, run_id="live_run_1"):
+    cfg, inp = _input(tmp_path)
+    dec = decision or _limit()
+    return cfg, {
+        "schema": runner.RUN_SCHEMA, "run_id": run_id, "symbol": SYMBOL,
+        "decision_as_of_ms": CUTOFF, "decision": dec, "input": inp,
+        "validation": validate_proposal(dec, REF),
+    }
+
+
+def test_live_view_stays_available_when_validation_warns(tmp_path):
+    """The LLM's validation verdict is advisory; a numeric LIMIT still builds a ticket."""
+    _, rec = _live_record(tmp_path, _limit(entry=101.0))  # long limit above reference: validator warning
+    assert rec["validation"]["valid"] is False
+    view, ticket = live_submit.build_live_view(rec, now_ms=CUTOFF + 60_000)
+    assert view.intent.limit_price == 101.0
+    assert ticket["limit_price"] == 101.0 and ticket["qty"] > 0
+    assert view.reason_codes == ("validation_warning",)
+    with pytest.raises(live_submit.LiveSubmitError, match="expired"):
+        live_submit.build_live_view(rec, now_ms=CUTOFF + 25 * H)
+    bad = copy.deepcopy(rec)
+    bad["decision"]["order"]["stop_loss"] = 102.0
+    with pytest.raises(live_submit.LiveSubmitError, match="execution contract"):
+        live_submit.build_live_view(bad, now_ms=CUTOFF + 60_000)
+
+
+def test_manual_decision_source_is_one_shot_and_time_aware(tmp_path):
+    _, rec = _live_record(tmp_path)
+    view, _ = live_submit.build_live_view(rec, now_ms=CUTOFF + 60_000)
+    source = live_submit.ManualDecisionSource()
+    assert source.latest(SYMBOL, as_of=view.ts) is None
+    source.submit(view)
+    assert source.latest(SYMBOL, as_of=view.ts - 1) is None
+    assert source.latest(SYMBOL, as_of=view.ts) is view
+
+
+class _FakeLiveLoop:
+    def __init__(self):
+        self.symbol = SYMBOL
+        self.run_id = "live-test"
+        self.cap_usdt = 5000.0
+        self.llm_manual = True
+        self.llm_manual_source = live_submit.ManualDecisionSource()
+
+    def status(self):
+        return {"running": True, "stopping": False, "pending": None,
+                "position": None, "pending_order": None, "last_error": ""}
+
+
+def _patch_live(monkeypatch, loop):
+    monkeypatch.setattr(live_submit.live_loop_module, "live_available", lambda: True)
+    monkeypatch.setattr(live_submit.live_loop_module, "get_live", lambda symbol: loop)
+
+
+def test_submit_live_uses_existing_session_and_persists_confirmed_ticket(tmp_path, monkeypatch):
+    cfg, rec = _live_record(tmp_path, _limit(entry=101.0), "run_with_warning")
+    loop = _FakeLiveLoop()
+    _patch_live(monkeypatch, loop)
+    monkeypatch.setattr(live_submit, "load_system_config", lambda: cfg)
+    monkeypatch.setattr(live_submit, "_wait_for_outcome",
+                        lambda loop, ref, timeout=20: {"status": "pending", "order_id": "fake-oid", "execution_ref": "ex_fake"})
+    sub = live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
+    assert sub["status"] == "pending" and sub["user_confirmed"] is True
+    assert sub["validation"]["valid"] is False
+    assert sub["ticket"]["qty"] > 0 and sub["ticket"]["max_notional_usdt"] == 5000.0
+    assert loop.llm_manual_source.latest(SYMBOL).intent.side == "LONG"
+    assert live_submit.read_submission(SYMBOL, "run_with_warning", cfg)["run_id"] == "run_with_warning"
+    with pytest.raises(live_submit.LiveSubmitError, match="already has a live submission"):
+        live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
+
+
+def test_submit_live_creates_manual_only_session_with_no_strategy_cycle(tmp_path, monkeypatch):
+    cfg, rec = _live_record(tmp_path, run_id="run_new_session")
+    captured = {}
+    loop = _FakeLiveLoop()
+    loop.llm_manual = False
+    loop.llm_manual_source = None
+    _patch_live(monkeypatch, None)
+    def fake_start(symbol, **kw):
+        captured.update(kw)
+        captured["symbol"] = symbol
+        loop.llm_manual_source = kw["decision_source"]
+        return loop
+    monkeypatch.setattr(live_submit.live_loop_module, "start_live", fake_start)
+    monkeypatch.setattr(live_submit, "load_system_config", lambda: cfg)
+    monkeypatch.setattr(live_submit, "_wait_for_outcome",
+                        lambda loop, ref, timeout=20: {"status": "pending", "order_id": "fake-oid", "execution_ref": "ex_fake"})
+    sub = live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
+    assert sub["status"] == "pending" and captured["symbol"] == SYMBOL
+    assert captured["cycle_fn"] is live_submit._noop_cycle
+    assert isinstance(captured["decision_source"], live_submit.ManualDecisionSource)
+    assert captured["cap_usdt"] == 5000.0 and captured["min_decision_ts"] == 0
+
+
+def test_submit_live_requires_live_available_and_refuses_normal_strategy_session(tmp_path, monkeypatch):
+    cfg, rec = _live_record(tmp_path, run_id="run_not_available")
+    monkeypatch.setattr(live_submit.live_loop_module, "live_available", lambda: False)
+    with pytest.raises(live_submit.LiveSubmitError, match="not configured"):
+        live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
+    monkeypatch.setattr(live_submit.live_loop_module, "live_available", lambda: True)
+    loop = _FakeLiveLoop()
+    loop.llm_manual = False
+    monkeypatch.setattr(live_submit.live_loop_module, "get_live", lambda s: loop)
+    with pytest.raises(live_submit.LiveSubmitError, match="normal live strategy session"):
+        live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
+
+
+def test_manual_source_enters_real_execution_runner_without_strategy_cycle(tmp_path, monkeypatch):
+    """One fake-broker tick: manual source -> OrderIntent -> ExecutionRunner pending limit."""
+    from src.execution.live_loop import LiveLoop
+    from tests.unit.test_live_broker import FakeLiveBroker
+    cfg, rec = _live_record(tmp_path, _limit(entry=101.0))
+    view, ticket = live_submit.build_live_view(rec, now_ms=CUTOFF + 60_000)
+    broker = FakeLiveBroker()
+    source = live_submit.ManualDecisionSource()
+    loop = LiveLoop(SYMBOL, cfg=cfg, broker=broker, decision_source=source,
+                    cycle_fn=live_submit._noop_cycle, min_decision_ts=0, tick_seconds=1.0,
+                    cap_usdt=5000.0, ledger_root=tmp_path)
+    loop.tick(CUTOFF + 60_000)
+    assert loop.status().get("pending") is None
+    source.submit(view)
+    loop.tick(CUTOFF + 62_000)
+    st = loop.status()
+    assert st["pending"] is not None
+    po = st["pending_order"]
+    assert po["decision_ref"] == view.decision_ref
+    assert po["side"] == "LONG" and po["entry_ref"] == 101.0 and po["qty"] == ticket["qty"]
+    assert po["stop_loss"] == 97.0 and po["take_profit"] == 103.0
+    assert st["risk_pct_effective"] == pytest.approx(0.5)
+    assert st["risk_base_usdt"] == 5000.0

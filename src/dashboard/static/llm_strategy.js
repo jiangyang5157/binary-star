@@ -1,4 +1,4 @@
-/* Read-only LLM single-run research viewer. No order/actions. */
+/* LLM single-run viewer + user-confirmed live LIMIT submission. */
 (function () {
   "use strict";
   var sel = document.getElementById("ls-symbol");
@@ -6,6 +6,9 @@
   var notice = document.getElementById("ls-notice");
   var out = document.getElementById("ls-result");
   if (!sel || !btn || !notice || !out) return;
+  var currentRecord = null;
+  var currentSubmission = null;
+  var liveInfo = null;
 
   function esc(v) {
     return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -22,6 +25,16 @@
   function badge(text, cls) { return '<span class="badge ' + (cls || "neutral") + '">' + esc(text) + "</span>"; }
   function kv(label, value) {
     return '<div class="kv"><span>' + esc(label) + "</span><b>" + value + "</b></div>";
+  }
+  function liveTicketReady(rec) {
+    var d = rec && rec.decision;
+    if (!d || d.action !== "LIMIT" || !d.order) return false;
+    var o = d.order;
+    if (String(o.side || "").toLowerCase() !== "long" && String(o.side || "").toLowerCase() !== "short") return false;
+    return Number(o.limit_price) > 0 && isFinite(Number(o.limit_price)) &&
+      Number(o.stop_loss) > 0 && isFinite(Number(o.stop_loss)) &&
+      Number(o.take_profit) > 0 && isFinite(Number(o.take_profit)) &&
+      Number(o.valid_for_hours) > 0 && isFinite(Number(o.valid_for_hours));
   }
 
   function relationText(l) {
@@ -54,8 +67,9 @@
     var f = rec.facts;
     if (!f || !f.applicable) return "";
     var s = rec.sizing || {};
+    var acct = (rec.input && rec.input.account_context) || {};
     var html = '<div class="ls-block"><div class="ls-block-head"><b>Python facts</b>' +
-      '<span class="small muted">结构校验后的事实，不是建议、不是 gate</span></div>';
+      '<span class="small muted">中性事实，不是建议、不是 gate；validation 不通过也照常显示</span></div>';
     html += '<div class="grid grid-2"><div>' +
       kv("RR gross", esc(num(f.rr_gross, 2))) +
       kv("Risk / reward", esc(pct(f.risk_pct, 2)) + " / " + esc(pct(f.reward_pct, 2))) +
@@ -70,6 +84,9 @@
       html += '<div class="ls-sizing">' +
         "<b>Deterministic sizing</b>" +
         '<span class="small muted">risk budget / notional cap · 独立于 validator</span>' +
+        '<div class="ls-riskline"><span>Risk budget <b>' + esc(num(acct.risk_budget_usdt, 2)) +
+        " USDT</b></span><span>Notional cap <b>" + esc(num(acct.max_notional_usdt, 2)) +
+        " USDT</b></span><span>Taker fee <b>" + esc(pct((Number(acct.taker_fee_rate) || 0) * 100, 3)) + "</b></span></div>" +
         '<div class="ls-order">' +
         '<div><span>Qty</span><b class="num">' + esc(s.qty) + "</b></div>" +
         '<div><span>Notional</span><b class="num">' + esc(num(s.notional_usdt, 2)) + "</b></div>" +
@@ -81,19 +98,21 @@
     }
     var levels = f.level_relations || [];
     if (levels.length) {
-      html += '<div class="ls-subhead">市场结构位关系 <span class="small muted">where the level sits; no protected/invalid verdict</span></div>' +
+      html += '<details class="ls-more"><summary>市场结构位关系 · ' + esc(levels.length) +
+        ' 条 <span class="small muted">where the level sits; no protected/invalid verdict</span></summary>' +
         '<div class="table-wrap"><table class="table compact"><thead><tr><th>Level</th><th>Source / timeframe</th><th class="num">Price</th><th>Relation</th><th class="num">Entry Δ ATR</th></tr></thead><tbody>' +
         levels.map(function (l) {
           return "<tr><td>" + esc(l.name) + "</td><td>" + esc(l.source) + "<br><span class=\"small muted\">" +
             esc(l.timeframe) + " · " + esc((l.sources || []).join(",") || "—") + "</span></td>" +
             '<td class="num">' + esc(num(l.price, 2)) + "</td><td>" + esc(relationText(l)) + "</td>" +
             '<td class="num">' + esc(num(l.distance_from_entry_atr_micro, 2)) + "</td></tr>";
-        }).join("") + "</tbody></table></div>";
+        }).join("") + "</tbody></table></div></details>";
     }
     var fc = (f.forecast_context || {}).targets || {};
     var fids = Object.keys(fc);
     if (fids.length) {
-      html += '<div class="ls-subhead">TimesFM 风险预测上下文 <span class="small muted">range = width only; not direction; not probability</span></div>' +
+      html += '<details class="ls-more"><summary>TimesFM 风险预测上下文 · ' + esc(fids.length) +
+        ' 个 target <span class="small muted">range = width only; not direction; not probability</span></summary>' +
         '<div class="table-wrap"><table class="table compact"><thead><tr><th>Target</th><th class="num">q10</th><th class="num">q50</th><th class="num">q90</th><th>Order distances</th></tr></thead><tbody>' +
         fids.map(function (id) {
           var x = fc[id], extra = "";
@@ -104,37 +123,66 @@
           return "<tr><td>" + esc(id) + '<br><span class="small muted">' + esc(x.horizon_hours) + "h" + esc(unit) + "</span></td>" +
             '<td class="num">' + esc(num(x.q10, 2)) + "</td><td class=\"num\">" + esc(num(x.q50, 2)) +
             '</td><td class="num">' + esc(num(x.q90, 2)) + "</td><td>" + extra + "</td></tr>";
-        }).join("") + "</tbody></table></div>";
+        }).join("") + "</tbody></table></div></details>";
     }
     html += '<details class="ls-more"><summary>Python facts JSON</summary><pre class="ls-json">' +
       esc(JSON.stringify(f, null, 2)) + "</pre></details></div>";
     return html;
   }
 
+  function submissionHtml(rec) {
+    var s = currentSubmission;
+    if (!s || s.run_id !== rec.run_id) return "";
+    var label = s.status === "pending" ? "LIVE LIMIT 已挂单"
+      : (s.status === "filled" ? "LIVE 已成交"
+      : (s.status === "queued" ? "已提交，等待执行" : s.status));
+    var cls = s.status === "filled" ? "gold" : (s.status === "pending" ? "warn" : "neutral");
+    var line = "qty " + esc(s.ticket && s.ticket.qty) + " · limit " +
+      esc(num(s.ticket && s.ticket.limit_price, 2)) + " · " +
+      esc(s.decision_ref || "");
+    if (s.order_id) line += " · order " + esc(s.order_id);
+    if (s.error) line += " · " + esc(s.error);
+    return '<div class="ls-submission">' + badge(label, cls) + " " + line + "</div>";
+  }
+
   function render(rec) {
-    if (!rec || !rec.schema) {
+    currentRecord = (rec && rec.schema) ? rec : null;
+    if (!currentRecord) {
       out.innerHTML = '<div class="empty">还没有 LLM single run 记录。</div>';
       return;
     }
+    rec = currentRecord;
     var d = rec.decision || {};
     var status = rec.status || "?";
     var cls = status === "ok" ? "gold" : (status === "invalid" ? "warn" : "neutral");
+    var ref = rec.input && rec.input.reference_price;
+    var params = (rec.request && rec.request.params) || {};
+    var effort = params.reasoning_effort ? " · thinking " + params.reasoning_effort : "";
     var html = '<div class="ls-result">' +
       '<div class="ls-result-head"><div><b>' + esc(rec.symbol) + "</b> · decision as of " +
       esc(ts(rec.decision_as_of_ms)) + " " + badge(status, cls) +
-      (rec.raw_only ? "" : "") + "</div>" +
-      '<span class="small muted">run ' + esc(rec.run_id || "") + " · " + esc(rec.model && rec.model.id || "") + "</span></div>";
+      (ref != null ? ' <span class="badge neutral">reference ' + esc(num(ref, 2)) + "</span>" : "") + "</div>" +
+      '<span class="small muted">run ' + esc(rec.run_id || "") + " · " + esc(rec.model && rec.model.id || "") +
+      esc(effort) + (rec.runtime_ms != null ? " · " + esc(Math.round(rec.runtime_ms / 100) / 10) + "s" : "") + "</span></div>";
 
     if (status === "error") {
       html += '<div class="notice warn"><b>LLM run error</b><br>' + esc(rec.error || "unknown error") + "</div>";
     } else {
       html += orderHtml(rec);
       if (d.rationale) html += '<div class="ls-rationale"><span class="small muted">LLM rationale</span><br>' + esc(d.rationale) + "</div>";
-      if (status === "invalid" && rec.validation && rec.validation.errors) {
-        html += '<div class="notice warn"><b>Structural invalid</b><ul><li>' +
-          rec.validation.errors.map(esc).join("</li><li>") + "</li></ul></div>";
+      var val = rec.validation || {};
+      if (val.valid === false && val.errors && val.errors.length) {
+        html += '<div class="notice warn"><b>Python validation 提醒（不阻断下单）</b><ul><li>' +
+          val.errors.map(esc).join("</li><li>") + "</li></ul></div>";
       }
       html += factsHtml(rec);
+      html += submissionHtml(rec);
+      if (liveTicketReady(rec)) {
+        html += '<div class="ls-livebar"><button type="button" class="btn sm primary" id="ls-live-submit">提交 Live LIMIT</button>' +
+          '<span class="small muted" id="ls-live-note">读取 Live 状态…</span></div>';
+      } else if (d.action === "LIMIT") {
+        html += '<div class="small muted">这个 LIMIT 缺少可执行数字字段，无法构建 live 单。</div>';
+      }
     }
     html += '<details class="ls-more"><summary>LLM raw output</summary><pre class="ls-json">' +
       esc((rec.response && rec.response.raw_text) || "(no raw text)") + "</pre></details>";
@@ -144,8 +192,11 @@
         request_hash: rec.request_hash, validation: rec.validation, usage: rec.response && rec.response.usage,
         runtime_ms: rec.runtime_ms, input: rec.input
       }, null, 2)) + "</pre></details>";
-    html += '<div class="small muted ls-foot">只读研究提案 · 不是订单 · 不写 StrategyDecision / PortfolioDecision / OrderIntent</div></div>';
+    html += '<div class="small muted ls-foot">LLM 原始提案 · Python validation 仅为提醒 · 确认后提交 Live LIMIT，由 ExecutionRunner 接管</div></div>';
     out.innerHTML = html;
+    var liveBtn = document.getElementById("ls-live-submit");
+    if (liveBtn) liveBtn.onclick = openConfirm;
+    updateLiveGate();
   }
 
   function getJSON(url) {
@@ -154,12 +205,119 @@
     });
   }
 
+  function updateLiveGate() {
+    var b = document.getElementById("ls-live-submit");
+    var note = document.getElementById("ls-live-note");
+    if (!b || !note) return;
+    if (!liveInfo) { note.textContent = "读取 Live 状态…"; return; }
+    if (!liveInfo.available) {
+      b.disabled = true;
+      note.textContent = "LIVE 未配置：缺少 Binance credentials。";
+      return;
+    }
+    if (currentSubmission && currentSubmission.run_id === currentRecord.run_id) {
+      b.disabled = true;
+      note.textContent = "此 run 已有 Live 提交记录；不会重复下单。";
+      return;
+    }
+    var sess = (liveInfo.sessions || {})[currentRecord && currentRecord.symbol];
+    if (sess && sess.running && !sess.manual_only) {
+      b.disabled = true;
+      note.textContent = "普通 Live 策略 session 正在运行；先停止，才能提交 LLM 单。";
+      return;
+    }
+    if (sess && (sess.pending || sess.position)) {
+      b.disabled = true;
+      note.textContent = "LLM Live session 有 pending / position；当前不能提交新单。";
+      return;
+    }
+    b.disabled = false;
+    note.textContent = "LIVE available · 点击后仍需二次确认";
+  }
+
+  function refreshLiveState() {
+    getJSON("/api/live").then(function (r) {
+      liveInfo = r.ok ? r.body : null;
+      updateLiveGate();
+    }).catch(function () { liveInfo = null; updateLiveGate(); });
+  }
+
+  function confirmBodyHtml(rec) {
+    var o = rec.decision.order;
+    var s = rec.sizing || {};
+    var acct = (rec.input && rec.input.account_context) || {};
+    var errs = (rec.validation && rec.validation.errors) || [];
+    var html = '<div class="ls-confirm-grid">' +
+      '<span>Side</span><b>' + esc(String(o.side).toUpperCase()) + "</b>" +
+      '<span>Limit</span><b class="num">' + esc(num(o.limit_price, 4)) + "</b>" +
+      '<span>Stop loss</span><b class="num">' + esc(num(o.stop_loss, 4)) + "</b>" +
+      '<span>Take profit</span><b class="num">' + esc(num(o.take_profit, 4)) + "</b>" +
+      '<span>Qty</span><b class="num">' + esc(s.qty != null ? s.qty : "—") + "</b>" +
+      '<span>Notional</span><b class="num">' + esc(num(s.notional_usdt, 2)) + " USDT</b>" +
+      '<span>Risk budget</span><b class="num">' + esc(num(acct.risk_budget_usdt, 2)) + " USDT</b>" +
+      '<span>Notional cap</span><b class="num">' + esc(num(acct.max_notional_usdt, 2)) + " USDT</b>" +
+      '<span>Est. max loss</span><b class="num">' + esc(num(s.estimated_max_loss_usdt, 2)) + " USDT</b>" +
+      '<span>Valid for</span><b>' + esc(o.valid_for_hours) + " h from decision cutoff</b>" +
+      "</div>";
+    if (errs.length) {
+      html += '<div class="notice warn"><b>Python validation 提醒（不阻断提交）</b><ul class="ls-warn-list"><li>' +
+        errs.map(esc).join("</li><li>") + "</li></ul></div>";
+    } else {
+      html += '<div class="small muted">Python validation 通过。</div>';
+    }
+    html += '<div class="ls-error" id="ls-confirm-error"></div>';
+    return html;
+  }
+
+  function openConfirm() {
+    if (!currentRecord || !liveTicketReady(currentRecord)) return;
+    var dialog = document.getElementById("ls-confirm");
+    var body = document.getElementById("ls-confirm-body");
+    var check = document.getElementById("ls-confirm-check");
+    var ok = document.getElementById("ls-confirm-ok");
+    if (!dialog || !body || !check || !ok || typeof dialog.showModal !== "function") return;
+    body.innerHTML = confirmBodyHtml(currentRecord);
+    check.checked = false;
+    ok.disabled = true;
+    ok.onclick = submitConfirmed;
+    dialog.showModal();
+  }
+
+  function submitConfirmed() {
+    var rec = currentRecord, dialog = document.getElementById("ls-confirm");
+    var ok = document.getElementById("ls-confirm-ok"), err = document.getElementById("ls-confirm-error");
+    if (!rec || !dialog) return;
+    ok.disabled = true;
+    if (err) err.textContent = "";
+    fetch("/api/tools/llm-strategy/submit-live", {
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ symbol: rec.symbol, run_id: rec.run_id, confirm: true })
+    }).then(function (r) {
+      return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
+    }).then(function (res) {
+      if (!res.ok) {
+        if (err) err.textContent = (res.body && res.body.detail) || ("HTTP " + res.status);
+        ok.disabled = false;
+        return;
+      }
+      dialog.close();
+      currentSubmission = res.body.submission || null;
+      notice.textContent = "已提交 Live：" + ((currentSubmission && currentSubmission.status) || "queued");
+      render(rec);
+      refreshLiveState();
+    }).catch(function (e) {
+      if (err) err.textContent = String(e && e.message || e);
+      ok.disabled = false;
+    });
+  }
+
   var timer = null;
   function loadLatest() {
     if (!sel.value) return;
     getJSON("/api/tools/llm-strategy/latest?symbol=" + encodeURIComponent(sel.value)).then(function (r) {
       if (!r.ok) return;
-      if (r.body.record) render(r.body.record);
+      currentSubmission = r.body.submission || null;
+      render(r.body.record);
     }).catch(function () {});
   }
 
@@ -184,9 +342,10 @@
           notice.textContent = "运行失败：" + msg;
           return;
         }
+        currentSubmission = null;
         notice.textContent = res.body.status === "ok"
-          ? "已完成：LLM 提案 + Python facts（只读）。"
-          : "已返回记录，但不是结构合法的提案：" + res.body.status;
+          ? "已完成：LLM 提案 + Python facts。"
+          : "已返回记录；Python validation 提醒不阻断查看/" + "按 LLM 原始单确认提交。";
         render(res.body);
       }).catch(function (e) {
         window.clearInterval(timer); timer = null;
@@ -194,7 +353,18 @@
         notice.textContent = "运行失败：" + String(e && e.message || e);
       });
   };
-  sel.onchange = function () { render(null); loadLatest(); };
+  sel.onchange = function () { currentSubmission = null; render(null); loadLatest(); };
+
+  var confirmDialog = document.getElementById("ls-confirm");
+  var confirmCheck = document.getElementById("ls-confirm-check");
+  var confirmOk = document.getElementById("ls-confirm-ok");
+  var confirmCancel = document.getElementById("ls-confirm-cancel");
+  if (confirmCheck && confirmOk) {
+    confirmCheck.onchange = function () { confirmOk.disabled = !confirmCheck.checked; };
+  }
+  if (confirmCancel && confirmDialog) {
+    confirmCancel.onclick = function () { confirmDialog.close(); };
+  }
 
   getJSON("/api/bindings").then(function (r) {
     if (!r.ok) return;
@@ -204,8 +374,9 @@
     if (Array.prototype.some.call(sel.options, function (o) { return o.value === "XAUTUSDT"; })) sel.value = "XAUTUSDT";
     else if (sel.options.length) sel.selectedIndex = 1;
     loadLatest();
+    refreshLiveState();
   });
 
-  // Read-only debug hook for local render checks; it never calls the API.
-  window.BSv2LLMStrategy = { render: render };
+  // Local render hook for checks; it never calls the API.
+  window.BSv2LLMStrategy = { render: render, openConfirm: openConfirm };
 })();

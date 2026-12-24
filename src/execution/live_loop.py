@@ -406,6 +406,7 @@ class LiveLoop:
         alive = self._thread is not None and self._thread.is_alive()
         snap["running"] = bool(alive and not self._stop.is_set())
         snap["stopping"] = bool(alive and self._stop.is_set())
+        snap["manual_only"] = bool(getattr(self, "llm_manual", False))
         return snap
 
     # ── tick / loop ──────────────────────────────────────────────
@@ -558,6 +559,18 @@ class LiveLoop:
                 self._refresh_equity("start" if not self._equity_initialized else "cycle", now)
             bar = {"open_time": now, "open": 0.0, "high": 0.0, "low": 0.0, "close": 0.0}
             self.runner.on_bar(bar)  # poll fills/exits + manage existing owner; API errors propagate to outer catch (no false flat)
+            # A manual LLM ticket can be consumed by runner.on_bar outside the
+            # normal 15m strategy cycle; keep the live snapshot/notifications
+            # aligned with the decision actually consumed.
+            v_now = self.source.latest(self.symbol, as_of=now)
+            if v_now is not None and (self._last_decision or {}).get("decision_ref") != v_now.decision_ref:
+                self._last_decision = {"ts": int(v_now.ts), "action": v_now.action,
+                                       "decision_ref": v_now.decision_ref, "release": v_now.release,
+                                       "side": (v_now.intent.side if v_now.intent is not None else None),
+                                       "reason_codes": list(v_now.reason_codes or ()),
+                                       "checks": list(v_now.checks or ()),
+                                       "risk_pct": (v_now.intent.risk_pct if v_now.intent is not None else None)}
+                self._notify_order_intent(v_now)
             if cycle_due:
                 self.last_cycle_at = now
                 try:

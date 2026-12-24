@@ -1,6 +1,7 @@
 """One-click, one-call LLM strategy research run.
 
-No live strategy/order integration: this writes only LLMStrategyRun records.
+This module writes only LLMStrategyRun records; explicit user-confirmed live
+submission lives in live_submit.py.
 """
 from __future__ import annotations
 
@@ -101,6 +102,16 @@ def read_latest_run(symbol: str, cfg: Optional[dict] = None) -> Optional[dict]:
     for p in reversed(files):
         rec = read_json(p, default=None)
         if isinstance(rec, dict) and rec.get("schema") == RUN_SCHEMA:
+            return rec
+    return None
+
+
+def read_run(symbol: str, run_id: str, cfg: Optional[dict] = None) -> Optional[dict]:
+    cfg = cfg or load_system_config()
+    d = _run_dir(symbol, cfg)
+    for p in d.glob("*_" + str(run_id) + ".json"):
+        rec = read_json(p, default=None)
+        if isinstance(rec, dict) and rec.get("schema") == RUN_SCHEMA and rec.get("run_id") == run_id:
             return rec
     return None
 
@@ -213,8 +224,23 @@ def run_single_llm_strategy(
     val = validate_proposal(parsed, inp["reference_price"])
     record["validation"] = val
     record["decision"] = parsed
-    record["facts"] = compute_facts(inp, parsed) if val["valid"] else None
-    record["sizing"] = size_proposal(symbol, inp, parsed) if val["valid"] else None
+    # Validation is advisory: keep the ticket/facts/sizing available for a
+    # parseable LIMIT even when structural checks warn. Missing or non-numeric
+    # order fields still cannot produce an executable ticket.
+    if isinstance(parsed, dict):
+        try:
+            record["facts"] = compute_facts(inp, parsed)
+        except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+            record["facts"] = None
+            record["annotation_error"] = f"facts: {type(exc).__name__}: {str(exc)[:300]}"
+        try:
+            record["sizing"] = size_proposal(symbol, inp, parsed)
+        except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+            record["sizing"] = None
+            record["annotation_error"] = f"sizing: {type(exc).__name__}: {str(exc)[:300]}"
+    else:
+        record["facts"] = None
+        record["sizing"] = None
     record["status"] = "ok" if val["valid"] else "invalid"
     record["runtime_ms"] = int((time.monotonic() - started) * 1000)
     _write_record(symbol, cfg, record)

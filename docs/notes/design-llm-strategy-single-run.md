@@ -1,6 +1,8 @@
 # LLM Strategy — single-run design (v0, implemented research tool)
 
-> 2026-12-24 · status: **v0 research tool implemented**, read-only; no live/orders.
+> 2026-12-24 · status: **v0 research tool implemented**, later extended with
+> explicit user-confirmed live LIMIT submission (see §12; it supersedes the
+> earlier "read-only / no live" statements in this document).
 > Code: `src/pipeline/llm_strategy/`, prompt: `config/prompts/llm_strategy_v1.md`,
 > config: `config/llm_strategy.yaml`, UI: Tools → "LLM 单次策略".
 >
@@ -27,12 +29,13 @@ Add a **"LLM single run"** button to the local Tools page:
 
 The point is to find out what the model can discover from our data when we do
 not give it a strategy menu. The single-run output is a **research proposal**,
-not an order.
+not an order until the user explicitly confirms the live popup (§12).
 
 ### Non-goals for this version
 
-- No live order, no simulated submission, no `OrderIntent`, no change to any
-  StrategyDecision / portfolio / execution / live binding.
+- v0 originally had no live order. That was later replaced by explicit,
+  user-confirmed live LIMIT submission through a manual-only LiveLoop (§12);
+  it still does not change StrategyDecision / portfolio.
 - No strategy templates, named setups, indicator recipes, direction gates, RR
   thresholds, confidence scoring, or critic/debate loop. An uncalibrated
   self-reported confidence adds little; it is removed from v1.
@@ -81,7 +84,8 @@ not an order.
 - **The old Session Analyst free-text planner's authority inversion**: the
   previous implementation let LLM prices survive even when math was broken.
   We keep LLM price authorship, but only in a **read-only research artifact**
-  and with mechanical validation. Never live.
+  and with mechanical validation. Later (§12) a human may explicitly confirm
+  a LIMIT for live execution; the validator is advisory and never changes it.
 - **The template menu + deterministic geometry + confidence formula**.
   Those encode a strategy. We want the model to discover its own structure.
 - **Sniper gates / confluence / pre-LLM thresholds**. Not needed for a manual
@@ -124,8 +128,9 @@ Lessons for this design:
    decides whether the trade idea is good.
 5. **Record first.** Save exactly what the model saw, what it returned, what
    we validated, and the identities of the input artifacts.
-6. **No execution path.** The entire feature is read-only research. No
-   `OrderIntent`, no execution, no strategy/live binding.
+6. **Explicit execution only.** v0 had no execution path. Later (§12) an
+   explicitly user-confirmed LIMIT becomes an `OrderIntent` through a
+   manual-only LiveLoop; no strategy/portfolio binding is written.
 
 ## 4. Single-run workflow
 
@@ -179,8 +184,9 @@ If these fail, do not pass the state to the LLM as current.
 
 **Run state (confirmed).** A single run assumes `position = flat`, no pending
 or open orders, and considers exactly one candidate LIMIT order. It does not
-support add-on, hedge, reversal or scale-in. The run is read-only and does not
-know about any old `strategy_decision` or live position.
+support add-on, hedge, reversal or scale-in. The LLM run does not read any old
+`strategy_decision`; live submission refuses if the symbol already has a
+pending order or position.
 
 ### 4.2 Where it lives
 
@@ -319,7 +325,8 @@ back into Observation/Forecast storage.
 One frozen system/contract prompt, no strategy brief. The prompt says:
 
 - you are making one discretionary XAUT decision from a point-in-time dataset;
-- destination is a read-only research proposal, **no order will be executed**;
+- the output is a research proposal; a human may explicitly confirm a LIMIT
+  for live submission, and the execution layer computes qty;
 - choose HOLD or ONE resting LIMIT order with SL/TP;
 - use only the provided snapshot and forecasts; no outside/current web facts;
 - price levels are your choice and must be consistent with your own reasoning;
@@ -609,8 +616,9 @@ strategy layer:
   - separately **Python facts block**: RR/risk%/fee_R, level/liquidation/forecast
     relations with neutral labels; clearly marked "facts, not advice";
   - expandable raw JSON / input / prompt hash for debugging;
-- big disclaimer: **read-only research proposal, not an order**;
-- no "execute" button, no "auto arm", no change to Decisions/Live pages.
+- v0 originally showed a read-only research proposal with no execute button.
+  This was superseded by §12: the ticket now shows cap/risk and a
+  **"提交 Live LIMIT"** button that opens a confirmation popup.
 
 ## 10. Decisions to confirm before implementation
 
@@ -650,3 +658,65 @@ Suggested defaults (all easy to change in design):
   history, **not to copy**.
 - our earlier docs in `docs/archive/legacy-2026-12/notes/`: LLM-as-strategy
   design + pilot results.
+
+## 12. Explicit live LIMIT submission (added after UX review)
+
+The user explicitly required **live**, not paper, and made Python validation
+advisory for the ticket. The route is:
+
+```text
+LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT」
+          → popup + checkbox → POST /api/tools/llm-strategy/submit-live
+          → manual-only LiveLoop → existing ExecutionRunner → Binance broker
+```
+
+### Behaviour
+
+- Any parseable `LIMIT` with finite positive prices and `valid_for_hours > 0`
+  shows the ticket and submit button, even when `validation.valid == false`.
+  Validation is shown as a warning in the ticket and popup. The LLM numbers are
+  never silently changed.
+- `facts` and `sizing` are still computed when `validation.valid == false` if
+  the numeric fields are readable. Missing/unparseable orders have no ticket.
+- The popup shows side, limit/SL/TP, qty, notional, risk budget, notional cap,
+  estimated max loss, validity, and all validation warnings; the checkbox must
+  be ticked to enable confirm. This is the only execution consent gate.
+- The submit creates or reuses a **manual-only LiveLoop** for that symbol:
+  `cycle_fn` is a no-op (no local strategy cycle), `ManualDecisionSource`
+  supplies the confirmed `DecisionView`, and the existing
+  `ExecutionRunner`/`BinanceMarginBroker`/`ExecutionLedger` handle the order,
+  fill, OCO/TP/SL protection and Guardian. If a normal strategy live session or
+  another pending/open position exists, submit is refused.
+- `qty` shown is the same `preview_sizing` calculation the ExecutionRunner
+  will use; `risk_pct = risk_budget_usdt / max_notional_usdt * 100`. The ticket
+  uses `preview_sizing` and the effective fee from `ExecutorConfig`.
+- `valid_for_hours` becomes an absolute expiry from `decision_as_of_ms`;
+  the remaining time is passed as `pending_timeout_min`. Expired tickets are
+  refused rather than silently extended. `valid_for_hours` can be >72 for the
+  advisory validator; the execution expiry still applies.
+- One `run_id` can submit at most once; the ExecutionLedger decision_ref
+  (`llm_strategy_run:<run_id>`) enforces it. Confirmations and outcomes are
+  written as `llm_strategy_live_submission/v1` under
+  `data/live_fut_15m/<SYMBOL>/llm_strategy_submission/<run_id>.json`.
+- `live_available()` is required; the legacy `live_armed()` flag is not used by
+  the current dashboard live path and is not a new gate. The dashboard's
+  `/api/live` "armed" field is currently just `live_available()`.
+- Not bypassed: `OrderIntent.validation_error()` (mechanical order contract),
+  min qty, notional cap, broker price-band preflight and broker rejection.
+  Failing these yields an explicit submission error; it never fabricates or
+  rewrites an LLM order.
+
+### Bug fixed during this pass
+
+`load_executor_config` did not read `config/execution.yaml taker_fee_rate`
+(0.00075) and fell back to the dataclass default 0.001. This made
+`ExecutionRunner` size a different qty from the LLM ticket's `size_proposal`.
+`load_executor_config` now reads the configured fee, and the live ticket uses
+the same `preview_sizing` as the runner. The fake-broker test asserts the
+accepted qty, SL/TP, risk pct and risk base match exactly.
+
+### Not tested against Binance
+
+Automated tests use a fake broker and never call Binance. No real live order
+was sent during this implementation; the browser check opened the popup but
+did not press confirm.
