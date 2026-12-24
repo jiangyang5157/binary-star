@@ -250,6 +250,8 @@ def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
 
     ts_list = [t["as_of_ts_ms"] for t in targets if t["available"]]
     fc_ts = max(ts_list) if ts_list else None
+    cutoff_list = [t["information_cutoff_ms"] for t in targets if t["available"]]
+    cutoff_ts = max(cutoff_list) if cutoff_list else None
     if latest_bar_ts is not None and ts_list:
         lag_hours = max(0.0, (latest_bar_ts - min(ts_list)) / 3600000.0)
         is_latest = (
@@ -261,6 +263,7 @@ def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
     freshness = {
         "latest_1h_bar_ts_ms": latest_bar_ts,
         "latest_forecast_as_of_ms": fc_ts,
+        "forecast_information_cutoff_ms": cutoff_ts,
         "lag_hours": lag_hours,
         "is_latest": is_latest,
         "market_data_age_hours": (

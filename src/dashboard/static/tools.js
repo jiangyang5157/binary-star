@@ -181,7 +181,7 @@
     var isLatest = !!f.is_latest;
     var head = '<div class="notice ' + (isLatest ? "" : "warn") + '">' +
       "<b>" + esc(r.symbol) + " · 只读预测视图</b><br>" +
-      "预测 as of " + esc(ts(f.latest_forecast_as_of_ms)) +
+      "预测基准时点（1h bar 收盘）" + esc(ts(f.forecast_information_cutoff_ms || f.latest_forecast_as_of_ms)) +
       " · 最新 1h bar " + esc(ts(f.latest_1h_bar_ts_ms)) +
       " · lag " + (f.lag_hours == null ? "—" : esc(num(f.lag_hours, 1)) + "h") +
       (isLatest ? " · <span class=\"badge gold\">已对齐最新 bar</span>"

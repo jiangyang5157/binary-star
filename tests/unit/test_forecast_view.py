@@ -85,6 +85,7 @@ def test_forecast_tool_view_reads_latest_stored_forecast_and_context(tmp_path):
     # Only range_24h exists in this fixture, so the four-target view is not all current.
     assert view["freshness"]["is_latest"] is False
     assert view["freshness"]["latest_forecast_as_of_ms"] == TS
+    assert view["freshness"]["forecast_information_cutoff_ms"] == TS + 3_600_000
     assert view["freshness"]["lag_hours"] == 0
     first = view["targets"][0]
     assert first["target_id"] == "range_24h"
