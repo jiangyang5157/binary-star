@@ -32,7 +32,8 @@ not an order.
 - No live order, no simulated submission, no `OrderIntent`, no change to any
   StrategyDecision / portfolio / execution / live binding.
 - No strategy templates, named setups, indicator recipes, direction gates, RR
-  thresholds, confidence scores, or critic/debate loop.
+  thresholds, deterministic confidence scoring, or critic/debate loop. The
+  model's own decision-level confidence is recorded as self-report only.
 - No quality evaluation yet; first make the pipeline, input and output clean
   and inspectable. Evaluation (fill model, fees, folds, OOS) comes later.
 - No automatic looping. One click = one frozen 1h state = one LLM call.
@@ -114,9 +115,11 @@ Lessons for this design:
    `direction` mandates, no pre-written entry/exit rules. The model may choose
    any setup it sees in the observations and forecasts.
 3. **Minimal output.** `HOLD` or one `LIMIT` order with side, limit, SL, TP,
-   validity. No size, leverage, confidence theater, multi-leg orders.
-4. **Only mechanical validation.** Code checks structure, finite numbers, and
-   order direction; it does not decide whether the trade idea is good.
+   validity, plus one decision-level confidence and a short rationale. No
+   size, leverage, or multi-leg orders.
+4. **Validation, not a strategy.** Code checks structure, finite numbers, and
+   order direction and computes neutral facts; it never edits the decision or
+   decides whether the trade idea is good.
 5. **Record first.** Save exactly what the model saw, what it returned, what
    we validated, and the identities of the input artifacts.
 6. **No execution path.** The entire feature is read-only research. No
@@ -303,7 +306,9 @@ Model returns **only**:
 
 ```json
 {
+  "reference_price": 3624.16,
   "action": "LIMIT",
+  "confidence": 64,
   "order": {
     "side": "long",
     "limit_price": 3600.00,
@@ -311,31 +316,46 @@ Model returns **only**:
     "take_profit": 3650.00,
     "valid_for_hours": 24
   },
-  "rationale": "2-4 short sentences citing the fields used."
+  "rationale": "2-8 short sentences citing the fields used."
 }
 ```
 
 or:
 
 ```json
-{"action": "HOLD", "order": null, "rationale": "2-4 short sentences."}
+{"reference_price": 3624.16, "action": "HOLD", "confidence": 41,
+ "order": null, "rationale": "2-8 short sentences."}
 ```
 
+- `reference_price`: required echo of the input's frozen `reference_price`;
+  this is the current-price anchor for the run, not a prediction. The model
+  must copy it exactly; a mismatch is a structural error.
 - `side`: `long|short`; only a resting `LIMIT` in v1.
 - `limit_price`, `stop_loss`, `take_profit`: plain quote-currency numbers.
 - `valid_for_hours`: integer 1–168 (outer mechanical bound). It says how long
   the resting order is valid; it is not a profit target.
-- No `qty`, `leverage`, `risk_percent`, `confidence`, or `template`.
-- `rationale`: short, public explanation, not hidden chain-of-thought. It
-  should reference specific input fields; this is for debugging, not a
+- `confidence`: **decision-level** self-report, 0–100 integer. It belongs to
+  the chosen action, so HOLD also has one: "how confident I am that HOLD is
+  the right decision now". It is **not** an order-level probability that TP
+  is hit, not expected R, and not a deterministic confidence score. A separate
+  order/TP probability can be added later only with calibration.
+- No `qty`, `leverage`, `risk_percent`, or `template`.
+- `rationale`: short, public explanation, not hidden chain-of-thought. Usually
+  2–4 short sentences are plenty; allow up to 8 and cap around 600 characters.
+  It should reference specific input fields; this is for debugging, not a
   validated causal claim.
 
-### 7.1 Mechanical validator only
+### 7.1 Structural validator only — it never changes the LLM decision
 
-Reject → record `status=invalid`; do **not** silently manufacture a HOLD.
+The LLM's decision is the final proposal. Python validates only whether it is a
+well-formed order; it must not change side/prices, round to a valid level,
+replace a proposal with HOLD, or add a separate quality verdict. Invalid →
+record `status=invalid` and keep the original proposal with reasons.
 
 - JSON parse; `action` exactly `HOLD` or `LIMIT`; no unknown action.
-- HOLD → `order` must be `null` (rationale required).
+- `reference_price` matches the frozen input `reference_price`; `confidence`
+  is an integer 0–100 and rationale is present.
+- HOLD → `order` must be `null`.
 - LIMIT → `order` present with only allowed fields; finite positive numbers;
   valid side.
 - Long: `stop_loss < limit_price < take_profit`.
@@ -347,16 +367,48 @@ Reject → record `status=invalid`; do **not** silently manufacture a HOLD.
   alignment, or direction. Those are **strategy quality**, not order validity,
   and are explicitly out of scope for v1.
 
-The validator may compute display-only facts (RR, percent distances). They are
-not gates yet.
+### 7.2 Python facts — annotations, not a verdict
 
-### 7.2 One-call policy
+After structural validity, Python produces a separate, deterministic facts
+block from the frozen input + LLM order. It never edits the order and never
+turns it into HOLD. It also does not say "good/bad trade": it only states
+measurable relationships from the data.
+
+Minimum useful facts:
+
+- **price geometry**: `rr_gross = |TP−entry| / |entry−SL|`,
+  `risk_pct`, `reward_pct`, entry distance from reference price in % and
+  ATR units (label both micro15m ATR and macro1h ATR; do not pick one silently).
+- **cost fact**: `fee_R ≈ 2 × fee × entry / |entry−SL|` using the configured
+  taker fee; label it gross-R vs fee_R (no minimum threshold).
+- **Step2 level relations**: for nearest support/resistance, POC/VAH/VAL
+  (include which timeframe each comes from): is the level between entry and
+  SL, between entry and TP, or beyond; distance from entry/SL/TP in ATR/%.
+  This lets the user see "SL is below/inside/beyond this level" without Python
+  calling it protected or invalid.
+- **liquidation relations**: nearest long/short estimated clusters to
+  entry/SL/TP; whether any cluster lies between SL and entry or entry and TP;
+  always label them synthetic estimates.
+- **Step2F context**: for range forecasts, display order distances as a
+  fraction of q50 and against the q10–q90 range; for volatility forecasts,
+  show q10/q50/q90 with their unit. Also record `valid_for_hours` vs the
+  forecast horizon (24/72h). These are comparisons, not probabilities: range
+  is a non-directional high-low span.
+- **time/provenance**: decision as-of, observation/forecast keys, unit
+  conversions, quality warnings, and whether all data share one cutoff.
+
+These facts are neutral statements for the reader and later evaluation. They
+are not gates, rankings, confidence scores, or advice. A value like "SL is
+0.4 ATR below nearest support" is factual; "SL is unprotected" would be a
+strategy verdict and must not be emitted.
+
+### 7.3 One-call policy
 
 - One user click → one LLM call. No critic, no self-review, no second
   "synthesis" round, no prompt surgery.
 - If the response is invalid: preserve it and the reason; no hidden retry.
-- If the model returns HOLD: accept and show it; no `confidence` field forcing
-  false precision.
+- If the model returns HOLD: accept and show it; its self-reported `confidence`
+  is stored as-is and labelled uncalibrated, never used as a gate.
 - Re-clicking on the same frozen input should reuse the stored run by key
   (prompt_hash, model, settings, input_hash) rather than spend another call.
   An explicit force-new request can sample again in a later iteration.
@@ -382,8 +434,16 @@ in live decisions. Suggested shape:
   "provenance": {"observation_key": "...", "forecast_keys": {}},
   "input": {},
   "response": {"raw_text": "...", "usage": {}, "finish_reason": "..."},
-  "validation": {"valid": true, "reasons": []},
-  "decision": {"action": "HOLD", "order": null, "rationale": "..."},
+  "validation": {"valid": true, "errors": []},
+  "decision": {"reference_price": 3624.16, "action": "HOLD", "confidence": 41,
+               "order": null, "rationale": "..."},
+  "facts": {
+    "rr_gross": null,
+    "risk_pct": null,
+    "fee_R": null,
+    "level_relations": [],
+    "forecast_context": {}
+  },
   "runtime_ms": 0,
   "read_only": true
 }
@@ -401,8 +461,11 @@ strategy layer:
 - symbol picker (same supported symbols); button **"LLM single run"**;
 - during run: step statuses (fetch → Observation → forecast → LLM → save);
 - result card:
-  - `as_of`, `HOLD` / `LIMIT LONG` / `LIMIT SHORT`, prices, validity, RR (display);
-  - rationale;
+  - `as_of`, reference price, `HOLD` / `LIMIT LONG` / `LIMIT SHORT`, prices,
+    LLM-reported confidence, structural validity;
+  - **LLM decision block** exactly as returned (order + rationale);
+  - separately **Python facts block**: RR/risk%/fee_R, level/liquidation/forecast
+    relations with neutral labels; clearly marked "facts, not advice";
   - expandable raw JSON / input / prompt hash for debugging;
 - big disclaimer: **read-only research proposal, not an order**;
 - no "execute" button, no "auto arm", no change to Decisions/Live pages.
@@ -421,6 +484,9 @@ Suggested defaults (all easy to change in design):
 6. Include all four current Step2F targets or only `range24`? — default all four,
    with research status; Step2F remains optional in the input type for ablation.
 7. No screenshot/image in v1.
+8. `rationale`: target 2–4 short sentences, allow up to 8 (≤~600 chars).
+9. Output `reference_price` (echo of the input anchor) and top-level
+   `confidence` for both HOLD and LIMIT; no separate order confidence.
 
 ## 11. Later, after this design is stable
 
@@ -441,4 +507,3 @@ Suggested defaults (all easy to change in design):
   history, **not to copy**.
 - our earlier docs in `docs/archive/legacy-2026-12/notes/`: LLM-as-strategy
   design + pilot results.
-
