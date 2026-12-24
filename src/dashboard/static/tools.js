@@ -147,11 +147,10 @@
   var esc = U.esc || function (v) { return String(v == null ? "" : v); };
   var getJSON = BS.getJSON;
   var sel = document.getElementById("fv-symbol");
-  var button = document.getElementById("fv-load");
   var refreshButton = document.getElementById("fv-refresh");
   var notice = document.getElementById("fv-notice");
   var body = document.getElementById("fv-body");
-  if (!sel || !button || !refreshButton || !notice || !body) return;
+  if (!sel || !refreshButton || !notice || !body) return;
 
   function num(v, digits) {
     return (v == null || !isFinite(Number(v))) ? "—" : Number(v).toFixed(digits == null ? 2 : digits);
@@ -269,12 +268,11 @@
     });
   }
 
-  button.onclick = loadForecast;
   refreshButton.onclick = function () {
     var symbol = sel.value;
     if (!symbol) return;
     refreshButton.disabled = true;
-    button.disabled = true;
+    sel.disabled = true;
     notice.textContent = "正在拉取行情并生成最新预测…（首次加载模型可能需要十几秒）";
     fetch("/api/tools/forecast/refresh?symbol=" + encodeURIComponent(symbol), { method: "POST" })
       .then(function (r) {
@@ -282,7 +280,7 @@
       })
       .then(function (res) {
         refreshButton.disabled = false;
-        button.disabled = false;
+        sel.disabled = false;
         if (!res.ok) {
           notice.textContent = "生成失败：" + (res.body.detail || res.status);
           return;
@@ -293,7 +291,7 @@
           : "已生成：仍是同一套 immutable forecast artifact。";
       }).catch(function (e) {
         refreshButton.disabled = false;
-        button.disabled = false;
+        sel.disabled = false;
         notice.textContent = "生成失败：" + String(e && e.message || e);
       });
   };

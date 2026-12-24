@@ -125,6 +125,8 @@ def test_dashboard_registers_forecast_tool_page_and_endpoint():
     from src.dashboard.server import app
 
     c = TestClient(app)
-    assert 'id="fv-symbol"' in c.get("/tools").text
+    page = c.get("/tools").text
+    assert 'id="fv-symbol"' in page and 'id="fv-refresh"' in page
+    assert 'id="fv-load"' not in page
     assert c.get("/api/tools/forecast", params={"symbol": "ETHUSDT"}).status_code == 404
     assert c.post("/api/tools/forecast/refresh", params={"symbol": "ETHUSDT"}).status_code == 404
