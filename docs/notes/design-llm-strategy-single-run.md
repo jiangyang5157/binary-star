@@ -706,7 +706,8 @@ LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT + OCO�
   cancels an unfilled ticket at expiry. A partially filled working ticket at
   expiry is flagged for manual protection rather than cancelled into a naked
   partial position.
-- One `run_id` can submit at most once; the submission record enforces it.
+- One `run_id` can submit at most once; the submission record enforces it
+  (an explicitly verified no-order `retryable` rejection is the exception).
   Confirmations and OTOCO state are written as
   `llm_strategy_live_submission/v1` under
   `data/live_fut_15m/<SYMBOL>/llm_strategy_submission/<run_id>.json`

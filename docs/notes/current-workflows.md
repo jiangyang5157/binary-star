@@ -137,7 +137,8 @@ user clicks 「提交 Live LIMIT + OCO」 → confirmation modal
   → working LIMIT entry + post-fill OCO (TP/SL), both quantities = ticket.qty
 ```
 
-- One `run_id` submits at most once; submission record is
+- One `run_id` submits at most once (a verified no-order `retryable`
+  rejection is the exception); submission record is
   `llm_strategy_live_submission/v1`.
 - The independent sender does not read or modify the broker position. Existing
   BTC/margin positions are external and do not block the ticket. The OCO

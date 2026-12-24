@@ -71,7 +71,8 @@
   (`working LIMIT` + post-fill OCO at TP/SL) sent by `otoco_submit.py`.
   `workingQuantity = pendingQuantity = ticket.qty`; it does not use LiveLoop,
   ignores existing broker positions, and does not write the live ledger.
-  One `run_id` submits at most once (submission-file guard). Record path:
+  One `run_id` submits at most once (submission-file guard; verified no-order
+  `retryable` rejection is the exception). Record path:
   `<root>/<SYM>/llm_strategy_run/` and `llm_strategy_submission/`.
 - Decisions page: read-only adapter adds LLM rows with raw `LIMIT/HOLD`,
   Source filter and LLM-specific detail. The OTOCO ticket keeps

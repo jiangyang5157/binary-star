@@ -154,8 +154,9 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 - Python validation is advisory in the ticket/popup and never removes the
   submit button; the execution layer's unavoidable OrderIntent/broker checks
   still apply. A run_id can be submitted at most once (submission-record
-  enforced). A normal live strategy session or an existing broker position
-  does not block this independent OTOCO ticket.
+  enforced); only a verified no-order rejection marked `retryable` may retry
+  the same ticket. A normal live strategy session or an existing broker
+  position does not block this independent OTOCO ticket.
 - Each run is saved as `llm_strategy_run/v1` under
   `data/live_fut_15m/<SYMBOL>/llm_strategy_run/` with the exact request
   messages, raw response, hashes, validation, facts and sizing.

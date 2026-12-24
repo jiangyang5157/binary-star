@@ -63,11 +63,12 @@
   no Arm/Disarm; explicit per-symbol start.
 - [x] **Dashboard**: overview / live / decisions / audits / performance / data /
   logs / tools; Decisions merges LLM proposals via adapter + Source filter;
-  LLM detail + audit link.
+  LLM detail + submission state.
 - [x] **LLM single-run**: frozen input → DeepSeek Flash (thinking high,
   65536 completion) → HOLD/LIMIT → facts/sizing → record; validation advisory;
-  user-confirmed live LIMIT → manual-only LiveLoop; one run_id one submission.
-- [x] **LLM channel=chat_manual**: config default API + Tools Channel select;
+  user-confirmed live LIMIT → independent OTOCO (LIMIT + qty-matched OCO);
+  one run_id one submission (verified no-order `retryable` is the exception).
+- [x] **LLM channel=chat_manual**: config default chat_manual + Tools Channel select;
   prepare-chat saves `llm_strategy_chat_request/v1` (same plan/input/messages),
   copy/download bundle → paste reply → import uses same finalize; record
   `transport.kind=chat_manual`, pending request resumable; no API call.
