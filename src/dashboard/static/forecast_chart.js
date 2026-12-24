@@ -254,7 +254,9 @@
       hline(ctx, left, right, y);
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
-      levelY.push({ y: y, text: (LEVEL_TAG[lv.kind] || lv.kind) + " " + fmtPrice(lp), color: color });
+      levelY.push({
+        y: y, tag: LEVEL_TAG[lv.kind] || lv.kind, price: lp, color: color
+      });
     });
 
     // Candles.
@@ -270,19 +272,26 @@
       ctx.fillRect(x - bodyW / 2, yTop, bodyW, bh);
     });
 
-    // Level labels: avoid overlapping each other, but keep lines visible.
+    // Level labels: merge nearly coincident levels instead of silently dropping one.
     levelY.sort(function (a, b) { return a.y - b.y; });
-    var lastLabelY = -999;
+    var groups = [];
+    levelY.forEach(function (z) {
+      var last = groups[groups.length - 1];
+      if (last && Math.abs(z.y - last.y) < 12) last.items.push(z);
+      else groups.push({ y: z.y, items: [z] });
+    });
     ctx.font = "10px sans-serif";
     ctx.textAlign = "left";
-    levelY.forEach(function (z) {
-      if (Math.abs(z.y - lastLabelY) < 12) return;
-      var tw = ctx.measureText(z.text).width + 6;
+    groups.forEach(function (g) {
+      var tags = [];
+      g.items.forEach(function (z) { if (tags.indexOf(z.tag) < 0) tags.push(z.tag); });
+      var avg = g.items.reduce(function (s, z) { return s + z.price; }, 0) / g.items.length;
+      var text = tags.join("/") + " " + fmtPrice(avg);
+      var tw = ctx.measureText(text).width + 6;
       ctx.fillStyle = "rgba(11,15,22,.78)";
-      ctx.fillRect(left + 3, z.y - 12, tw, 12);
-      ctx.fillStyle = z.color;
-      ctx.fillText(z.text, left + 6, z.y - 3);
-      lastLabelY = z.y;
+      ctx.fillRect(left + 3, g.y - 12, tw, 12);
+      ctx.fillStyle = g.items[0].color;
+      ctx.fillText(text, left + 6, g.y - 3);
     });
 
     // Detail-context price (same reference Step2 levels use), falling back to the 1h close.
@@ -492,6 +501,8 @@
     }
     var f = chart.view.freshness || {};
     var contextAsOf = (chart.view.context || {}).as_of_ts;
+    var stale = f.is_latest === false
+      ? ' · <b class="fv-stale">不是最新 1h bar</b>' : "";
     var tabs = targets.map(function (t) {
       return '<button type="button" class="fv-target' + (t.target_id === state.targetId ? " on" : "") +
         (t.available ? "" : " unavailable") + '" data-fv-target="' + esc(t.target_id) + '"' +
@@ -501,7 +512,7 @@
       '<div class="fv-chart-head">' +
         '<div class="fv-chart-title"><b>1h 图景</b><span> · macro 1h · 最近 ' + esc(chart.bar_count) +
         'h · 预测基准 ' + esc(fmtTs(f.forecast_information_cutoff_ms)) +
-        (contextAsOf ? " · 市场背景 " + esc(fmtTs(contextAsOf)) : "") + "</span></div>" +
+        (contextAsOf ? " · 市场背景 " + esc(fmtTs(contextAsOf)) : "") + stale + "</span></div>" +
         '<div class="fv-targets" role="tablist" aria-label="TimesFM 目标">' + tabs + "</div>" +
       "</div>" +
       '<div class="fv-chart-frame">' +
@@ -515,6 +526,7 @@
         'aria-label="历史已实现值和 TimesFM 风险预测分位数"></canvas></div>' +
       '<div class="fv-chart-footnote">' +
         '来源：1h K 线/成交量 = Step1；SUP/RES、清算簇 = Step2 context；预测 = Step2F。' +
+        'SUP/RES 是混合 timeframe 的 Step2 levels（micro/macro/prior-day 等），不是这条窗口 VP 的 S/R；' +
         '蓝色 VP 柱及 VAH/VAL/POC 线 = Step2 Volume Profile 引擎在可见 168 根 1h bars 上重算（300档→60档显示）；' +
         '下方 context 的 prior-day VP 仍是另一个窗口。' +
         '淡色带宽度仅示意；预测是高低幅度/波动率，不是方向，也不是价格通道。' +

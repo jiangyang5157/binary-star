@@ -138,6 +138,11 @@ def test_forecast_chart_snapshot_is_aligned_and_read_only(tmp_path):
     assert chart["timeframe"] == "1h" and chart["read_only"] is True
     assert len(chart["bars"]) == 60
     assert chart["bars"][-1]["ts"] == TS
+    f = chart["view"]["freshness"]
+    assert chart["bars"][-1]["ts"] + 3_600_000 == f["forecast_information_cutoff_ms"]
+    for t in chart["view"]["targets"]:
+        if t["available"]:
+            assert t["information_cutoff_ms"] == f["forecast_information_cutoff_ms"]
     assert len(chart["target_history"]["range_24h"]["values"]) == 60
     assert chart["target_history"]["range_24h"]["values"][-1] is not None
     assert {x["kind"] for x in chart["levels"]} == {
@@ -148,6 +153,9 @@ def test_forecast_chart_snapshot_is_aligned_and_read_only(tmp_path):
     assert chart["volume_profile"]["window_bars"] == 60
     assert chart["volume_profile"]["resolution_bins"] == 300
     assert vp and abs(sum(b["share"] for b in vp) - 1.0) < 1e-4
+    for kind in ("poc", "vah", "val"):
+        assert next(x["price"] for x in chart["levels"] if x["kind"] == kind) == pytest.approx(
+            chart["volume_profile"][kind])
     assert chart["view"]["symbol"] == "XAUTUSDT"
     # Chart rendering is a pure runtime projection.
     before = sorted(p.name for p in data_root_for(cfg).rglob("*.json"))
