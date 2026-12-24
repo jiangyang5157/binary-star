@@ -56,6 +56,23 @@
     }
     return {risk_pct: rp, cap_usdt: cap};
   }
+  function pendingSizingHtml(q) {
+    var an = accountNums((q.input && q.input.account_context) || {});
+    var cr = Number(riskInp && riskInp.value), cc = Number(capInp && capInp.value);
+    var same = isFinite(an.riskPct) && isFinite(an.cap) && isFinite(cr) && isFinite(cc) &&
+      Math.abs(an.riskPct - cr) < 1e-9 && Math.abs(an.cap - cc) < 1e-9;
+    var cls = same ? "small muted" : "notice warn";
+    var curCap = capInp && String(capInp.value).trim() ? esc(num(cc, 2)) + " USDT" : "未填";
+    return '<div id="ls-chat-frozen" class="' + cls + '">该 request 已将 account_context 冻结为 ' +
+      "Risk " + esc(num(an.riskPct, 2)) + "% · " + esc(num(an.budget, 2)) + " USDT · Cap " +
+      esc(num(an.cap, 2)) + " USDT。当前上方输入为 Risk " + esc(num(cr, 2)) + "% · Cap " + curCap +
+      (same ? "。" : "，与 request 不一致；导入会按 request 的冻结值计算。要按当前输入，请重新点「准备 chat prompt」生成新 request。") +
+      "</div>";
+  }
+  function refreshPendingSizing() {
+    var el = document.getElementById("ls-chat-frozen");
+    if (el && currentChatRequest) el.outerHTML = pendingSizingHtml(currentChatRequest);
+  }
   function sizingQuery() {
     var x = readSizingInputs();
     return x ? "&risk_pct=" + encodeURIComponent(x.risk_pct) + "&cap_usdt=" + encodeURIComponent(x.cap_usdt) : null;
@@ -282,6 +299,7 @@
       badge("awaiting_chat", "warn") + ' <span class="small muted">request ' + esc(q.request_id) + '</span></div>' +
       '<div class="small muted">decision as of ' + esc(ts(q.decision_as_of_ms)) +
       ' · input ' + esc(String(q.input_hash || "").slice(0, 16)) + '…</div>' +
+      pendingSizingHtml(q) +
       '<div class="ls-chat-actions"><button type="button" class="btn sm" id="ls-chat-copy">复制完整 prompt</button>' +
       '<button type="button" class="btn sm" id="ls-chat-dl">下载 .txt</button></div>' +
       '<textarea id="ls-chat-reply" rows="5" placeholder="粘贴 chat 返回的原始 JSON（不要改写）"></textarea>' +
@@ -528,6 +546,8 @@
     renderChatRequest(); render(null); loadLatest();
   };
   if (chSel) chSel.onchange = updateChannelUi;
+  if (riskInp) riskInp.addEventListener("input", refreshPendingSizing);
+  if (capInp) capInp.addEventListener("input", refreshPendingSizing);
 
   var confirmDialog = document.getElementById("ls-confirm");
   var confirmCheck = document.getElementById("ls-confirm-check");

@@ -170,6 +170,10 @@ chat_manual:
   (`{symbol, request_id, raw_text}`); it never switches channel for the
   request. Optional provider/model/chat-url labels exist only for API callers,
   not the standard UI (chat can be any LLM).
+- A pending chat request also freezes its `account_context` (Risk % / Cap
+  USDT) into the prompt/input. The UI shows that frozen value and warns when
+  the current top inputs differ. Import always uses the request snapshot; to
+  apply new inputs, prepare a new chat prompt/request first.
 - Pending requests are resumable after reload via
   `GET /api/tools/llm-strategy/latest` (`channel`, `chat_request`).
 - Chat record transport is `{"kind":"chat_manual","request_id":...,
