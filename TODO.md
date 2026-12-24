@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-24）
 
-> Current snapshot: `exp`, **306 tests passed**, `scripts/config_validate.py` 0 errors / 0 warnings.
+> Current snapshot: `exp`, **308 tests passed**, `scripts/config_validate.py` 0 errors / 0 warnings.
 > Status: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · workflows:
 > [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · docs index:
 > [`docs/README.md`](docs/README.md).
@@ -72,7 +72,7 @@
   copy/download bundle → paste reply → import uses same finalize; record
   `transport.kind=chat_manual`, pending request resumable; no API call.
 - [x] **Logging + order-intent email**.
-- [x] **Tests**: 306 passed (2026-12-24).
+- [x] **Tests**: 308 passed (2026-12-24).
 
 ## Explicitly not doing / retired
 

@@ -200,7 +200,7 @@ def _wait_for_outcome(loop, decision_ref: str, timeout: float = 20.0) -> dict:
         if status.get("pending") == execution_ref or pending_order.get("decision_ref") == decision_ref:
             pending = getattr(loop.runner, "_pending", None) or {}
             return {"status": "pending", "order_id": pending.get("order_id"), "execution_ref": execution_ref}
-        if status.get("position") is not None or status.get("owner") == execution_ref:
+        if status.get("owner") == execution_ref:
             return {"status": "filled", "execution_ref": execution_ref}
         err = str(status.get("last_error") or "")
         if err and err not in ("broker_rejected", "size_zero") and "bad_intent" not in err:
@@ -241,6 +241,8 @@ def submit_live_order(record: dict, *, now_ms: Optional[int] = None) -> dict:
                 raise LiveSubmitError("the LLM live session for this symbol is not running")
             if st.get("pending") or st.get("position"):
                 raise LiveSubmitError("the LLM live session already has a pending order or open position")
+            if st.get("blocked"):
+                raise LiveSubmitError(f"the LLM live session is blocked ({st.get('blocked')})")
             if loop.cap_usdt is None or abs(float(loop.cap_usdt) - ticket["cap_usdt"]) > 1e-8:
                 raise LiveSubmitError("the active LLM live session cap differs from this run; stop it and retry")
             source = getattr(loop, "llm_manual_source", None)
@@ -259,6 +261,17 @@ def submit_live_order(record: dict, *, now_ms: Optional[int] = None) -> dict:
                 raise LiveSubmitError(f"could not start manual-only live session: {exc}") from exc
             loop.llm_manual = True
             loop.llm_manual_source = source
+            st = loop.status()
+            if st.get("position") is not None or st.get("blocked"):
+                try:
+                    live_loop_module.stop_live(symbol)
+                except Exception:  # noqa: BLE001 - preserve the preflight refusal
+                    pass
+                raise LiveSubmitError(
+                    f"live preflight refused ({st.get('blocked') or 'position_present'}): "
+                    "broker already has a position with no ledger owner; protect/close it before trading. "
+                    "No LLM order was sent."
+                )
         if source is None:
             raise LiveSubmitError("active LLM live session has no manual decision source")
 

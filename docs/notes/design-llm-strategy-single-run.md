@@ -694,6 +694,11 @@ LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT」
   `ExecutionRunner`/`BinanceMarginBroker`/`ExecutionLedger` handle the order,
   fill, OCO/TP/SL protection and Guardian. If a normal strategy live session or
   another pending/open position exists, submit is refused.
+- A freshly started manual loop is rechecked against reconcile state before
+  the decision is submitted. `orphan_position` (broker position with no ledger
+  owner) refuses the submission, stops the newly started loop, and writes no
+  submission record. `_wait_for_outcome` marks `filled` only when
+  `status.owner == execution_ref`, not merely because any position exists.
 - `qty` shown is the same `preview_sizing` calculation the ExecutionRunner
   will use; `risk_budget = cap_usdt * risk_pct / 100`. The ticket uses
   `preview_sizing` and the effective fee from `ExecutorConfig`.

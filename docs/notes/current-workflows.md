@@ -147,6 +147,11 @@ user clicks 「提交 Live LIMIT」 → modal + checkbox
   is derived (`cap_usdt * risk_pct / 100`), not LLM output. `taker_fee_rate`
   remains read-only from execution config. Legacy records with
   `risk_budget_usdt/max_notional_usdt` are still readable.
+- Before accepting a manual live submission, reconciliation must be `flat`
+  (no broker position, pending order, or ledger mismatch). An
+  `orphan_position` blocks the submit (no order is sent) and starts no
+  accepted outcome; `_wait_for_outcome` marks `filled` only when the ledger
+  owner equals this `execution_ref`.
 - No real-money canary of this path has been performed; tests use fake brokers.
 
 ### Channel switch — API vs chat_manual

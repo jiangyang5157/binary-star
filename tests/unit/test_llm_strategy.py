@@ -370,6 +370,58 @@ def test_submit_live_requires_live_available_and_refuses_normal_strategy_session
         live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
 
 
+def test_wait_for_outcome_does_not_treat_an_unowned_position_as_filled():
+    class ExistingPositionLoop:
+        symbol = SYMBOL
+
+        def status(self):
+            return {"pending": None, "pending_order": {}, "owner": None,
+                    "position": {"side": "LONG", "qty": 0.015}, "last_error": ""}
+
+    outcome = live_submit._wait_for_outcome(ExistingPositionLoop(), "not-ours", timeout=0.01)
+    assert outcome["status"] == "queued"
+
+    owner = live_submit.make_execution_ref(SYMBOL, "dec")
+
+    class FilledLoop(ExistingPositionLoop):
+        def status(self):
+            return {"pending": None, "pending_order": {}, "owner": owner,
+                    "position": {"side": "LONG", "qty": 0.01}, "last_error": ""}
+
+    assert live_submit._wait_for_outcome(FilledLoop(), "dec", timeout=0.1)["status"] == "filled"
+
+
+def test_submit_live_refuses_new_manual_session_blocked_by_orphan_position(tmp_path, monkeypatch):
+    cfg, rec = _live_record(tmp_path, run_id="run_orphan_refused")
+    loop = _FakeLiveLoop()
+    loop.llm_manual = False
+    loop.llm_manual_source = None
+
+    class _OrphanLoop(_FakeLiveLoop):
+        def status(self):
+            st = super().status()
+            st.update({"blocked": "orphan_position", "owner": None,
+                       "position": {"side": "LONG", "qty": 0.015}})
+            return st
+
+    loop.__class__ = _OrphanLoop
+    _patch_live(monkeypatch, None)
+    stopped = []
+    monkeypatch.setattr(live_submit.live_loop_module, "stop_live", lambda s: stopped.append(s))
+
+    def fake_start(symbol, **kw):
+        loop.llm_manual_source = kw["decision_source"]
+        return loop
+
+    monkeypatch.setattr(live_submit.live_loop_module, "start_live", fake_start)
+    monkeypatch.setattr(live_submit, "load_system_config", lambda: cfg)
+    with pytest.raises(live_submit.LiveSubmitError, match="orphan_position"):
+        live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
+    assert stopped == [SYMBOL]
+    assert loop.llm_manual_source.latest(SYMBOL) is None
+    assert live_submit.read_submission(SYMBOL, "run_orphan_refused", cfg) is None
+
+
 def test_manual_source_enters_real_execution_runner_without_strategy_cycle(tmp_path, monkeypatch):
     """One fake-broker tick: manual source -> OrderIntent -> ExecutionRunner pending limit."""
     from src.execution.live_loop import LiveLoop

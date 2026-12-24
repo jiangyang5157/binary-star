@@ -187,8 +187,10 @@
     if (!s || s.run_id !== rec.run_id) return "";
     var label = s.status === "pending" ? "LIVE LIMIT 已挂单"
       : (s.status === "filled" ? "LIVE 已成交"
-      : (s.status === "queued" ? "已提交，等待执行" : s.status));
-    var cls = s.status === "filled" ? "gold" : (s.status === "pending" ? "warn" : "neutral");
+      : (s.status === "queued" ? "已提交，等待执行"
+      : (s.status === "rejected" ? "LIVE 未提交" : s.status)));
+    var cls = s.status === "filled" ? "gold"
+      : ((s.status === "pending" || s.status === "rejected") ? "warn" : "neutral");
     var line = "qty " + esc(s.ticket && s.ticket.qty) + " · limit " +
       esc(num(s.ticket && s.ticket.limit_price, 2)) + " · " +
       esc(s.decision_ref || "");
