@@ -619,3 +619,19 @@ def test_llm_decision_source_and_live_cycle_precheck(tmp_path):
     out = cyc(SYMBOL, cfg, CUTOFF - M)
     assert out["skipped"] == "open_position"
     assert called["llm"] == 0
+
+    # 5) LLMLiveCycle evaluates LightGateResult dataclass cleanly (miss -> skipped='light_gate')
+    import src.store.history as hist_mod
+    import src.stages.observation as obs_mod
+    orig_eh = hist_mod.ensure_history
+    orig_eo = obs_mod.ensure_observation
+    try:
+        hist_mod.ensure_history = lambda *a, **kw: {"fetched": 0}
+        obs_mod.ensure_observation = lambda *a, **kw: _obs()  # no ATR pct -> LightGateResult(triggered=False)
+        cyc2 = LLMLiveCycle(has_open_position_fn=lambda: False)
+        out2 = cyc2(SYMBOL, cfg, CUTOFF - M)
+        assert out2["skipped"] == "light_gate"
+        assert isinstance(out2["gate"], dict) and out2["gate"]["triggered"] is False
+    finally:
+        hist_mod.ensure_history = orig_eh
+        obs_mod.ensure_observation = orig_eo

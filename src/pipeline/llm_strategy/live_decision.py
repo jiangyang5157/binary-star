@@ -232,11 +232,13 @@ class LLMLiveCycle:
         if not isinstance(obs, dict):
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "missing_observation"}
         gate = evaluate_light_gate(obs, self.gate_cfg)
-        if not gate.get("triggered"):
+        gate_dict = gate.to_dict()
+        if not gate.triggered:
             log_event(_STAGE, "light_gate_miss", symbol=sym, run_id=run_id,
                       ts=ts, cutoff_ms=cutoff_ms,
-                      reasons=gate.get("reasons"), atr_pct=gate.get("micro_atr_pct"))
-            return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate, "skipped": "light_gate"}
+                      blocked_reason=gate.blocked_reason,
+                      atr_pct=(gate.metrics or {}).get("micro_atr_pct"))
+            return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict, "skipped": "light_gate"}
 
         # 5) Gate triggered: refresh TimesFM forecast (if enabled) and call LLM once.
         fc_res = None
@@ -268,14 +270,14 @@ class LLMLiveCycle:
             symbol=sym, run_id=run_id, ts=ts, cutoff_ms=cutoff_ms,
             llm_run_id=rec.get("run_id"), status=rec.get("status"),
             action=(rec.get("decision") or {}).get("action"),
-            gate_triggers=gate.get("triggers"),
+            gate_triggers=list(gate.reasons),
             error=str(rec.get("error") or "")[:200] or None,
         )
         return {
             "ts": ts,
             "cutoff_ms": cutoff_ms,
             "history": h,
-            "gate": gate,
+            "gate": gate_dict,
             "forecast": fc_res,
             "llm_run_id": rec.get("run_id"),
             "status": rec.get("status"),
