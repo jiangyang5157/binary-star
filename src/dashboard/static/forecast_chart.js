@@ -79,9 +79,10 @@
     if (cutoff == null) cutoff = last + HOUR;
     var horizon = num(target && target.horizon_hours) || 24;
     var tEnd = cutoff + horizon * HOUR;
+    var ctxAsOf = num(view.context && view.context.as_of_ts) || 0;
     return {
       t0: Number(bars[0].ts), tEnd: tEnd, cutoff: cutoff, horizon: horizon,
-      tMax: Math.max(tEnd + HOUR, last + HOUR)
+      tMax: Math.max(tEnd + HOUR, last + HOUR, ctxAsOf + HOUR)
     };
   }
   function makeX(w, td) {
@@ -104,6 +105,8 @@
       if (num(l.high) != null) hi = Math.max(hi, l.high);
     });
     var ctx = view.context || {};
+    var ctxPrice = num(ctx.last_price);
+    if (ctxPrice != null) { lo = Math.min(lo, ctxPrice); hi = Math.max(hi, ctxPrice); }
     var liq = ctx.liquidation_estimates || {};
     var atr = num(ctx.atr_micro) || 0;
     var last = bars.length ? Number(bars[bars.length - 1].close) : 0;
@@ -158,6 +161,8 @@
     var slot = (right - left) / ((td.tMax - td.t0) / HOUR);
     var bodyW = Math.max(1, Math.min(8, slot * 0.64));
     var last = bars[n - 1];
+    var lastPrice = num((view.context || {}).last_price);
+    if (lastPrice == null) lastPrice = Number(last.close);
     var xCut = xOf(td.cutoff), xEnd = xOf(td.tEnd);
 
     ctx.font = "11px " + (window.getComputedStyle ? getComputedStyle(document.body).fontFamily : "sans-serif");
@@ -212,7 +217,7 @@
     var lctx = view.context || {};
     var liq = lctx.liquidation_estimates || {};
     var atr = num(lctx.atr_micro) || 0;
-    var bandHalf = Math.max(atr * 0.45, Number(last.close) * 0.001);
+    var bandHalf = Math.max(atr * 0.45, lastPrice * 0.001);
     if (liq.available) {
       ["long_liquidation", "short_liquidation"].forEach(function (side) {
         var rgb = side === "long_liquidation" ? C.liqLong : C.liqShort;
@@ -280,13 +285,13 @@
       lastLabelY = z.y;
     });
 
-    // Last 1h close tag.
-    var lastY = Y(last.close);
+    // Detail-context price (same reference Step2 levels use), falling back to the 1h close.
+    var lastY = Y(lastPrice);
     ctx.strokeStyle = "rgba(230,237,245,.32)";
     ctx.setLineDash([2, 3]);
     hline(ctx, left, right, lastY);
     ctx.setLineDash([]);
-    var lastTxt = fmtPrice(last.close);
+    var lastTxt = fmtPrice(lastPrice);
     ctx.font = "10px monospace";
     var ltw = ctx.measureText(lastTxt).width + 7;
     rect(ctx, right + 3, lastY - 9, ltw, 16, C.gold);
@@ -450,9 +455,17 @@
     var values = host.querySelector("#fv-risk-values");
     if (name) name.textContent = target ? target.label : "TimesFM";
     if (sub) sub.textContent = target && target.available
-      ? "历史为已实现值 · 预测点为 information cutoff + " + target.horizon_hours + "h · 单位：" + unitText(target)
-      : "历史为已实现值 · 该目标暂无可用预测";
-    if (values) values.textContent = target ? targetStats(target) : "";
+      ? "X = UTC 时间；历史 = trailing " + target.horizon_hours + "h 已实现；右侧 = cutoff +" +
+        target.horizon_hours + "h 的单点预测 · 单位：" + unitText(target)
+      : "X = UTC 时间；历史 = 已实现值 · 该目标暂无可用预测";
+    if (values) {
+      values.textContent = target ? targetStats(target) : "";
+      if (target && target.available && target.display &&
+          target.display.unit === "high_low_span_pct") {
+        var px = num((state.view.context || {}).last_price);
+        if (px != null) values.textContent += " · q50 价差≈$" + (px * target.display.q50 / 100).toFixed(1);
+      }
+    }
   }
 
   function drawCharts() {
@@ -478,6 +491,7 @@
       state.targetId = defaultTarget(chart.view);
     }
     var f = chart.view.freshness || {};
+    var contextAsOf = (chart.view.context || {}).as_of_ts;
     var tabs = targets.map(function (t) {
       return '<button type="button" class="fv-target' + (t.target_id === state.targetId ? " on" : "") +
         (t.available ? "" : " unavailable") + '" data-fv-target="' + esc(t.target_id) + '"' +
@@ -486,7 +500,8 @@
     host.innerHTML =
       '<div class="fv-chart-head">' +
         '<div class="fv-chart-title"><b>1h 图景</b><span> · macro 1h · 最近 ' + esc(chart.bar_count) +
-        'h · 预测基准 ' + esc(fmtTs(f.forecast_information_cutoff_ms)) + "</span></div>" +
+        'h · 预测基准 ' + esc(fmtTs(f.forecast_information_cutoff_ms)) +
+        (contextAsOf ? " · 市场背景 " + esc(fmtTs(contextAsOf)) : "") + "</span></div>" +
         '<div class="fv-targets" role="tablist" aria-label="TimesFM 目标">' + tabs + "</div>" +
       "</div>" +
       '<div class="fv-chart-frame">' +
@@ -499,8 +514,9 @@
       '<div class="fv-chart-frame"><canvas id="fv-risk-canvas" class="fv-canvas-risk" role="img" ' +
         'aria-label="历史已实现值和 TimesFM 风险预测分位数"></canvas></div>' +
       '<div class="fv-chart-footnote">' +
-        '主图：1h K 线 / 成交量 · VP 柱为最近窗口按典型价重算 · 虚线为 Step2 context 的关键位 · ' +
-        '淡色带为估算清算簇（非实际强平量，宽度仅示意） · 预测是高低幅度/波动率，不是方向，也不是价格通道。' +
+        '来源：1h K 线/成交量 = Step1；SUP/RES、VAH/VAL/POC、清算簇 = Step2 context；预测 = Step2F。' +
+        '蓝色 VP 柱 = 本图用最近窗口 1h 典型价重算（24档，不是 Step2 VP）。' +
+        '淡色带宽度仅示意；预测是高低幅度/波动率，不是方向，也不是价格通道。' +
       "</div>";
     Array.prototype.forEach.call(host.querySelectorAll("[data-fv-target]"), function (b) {
       b.onclick = function () {
