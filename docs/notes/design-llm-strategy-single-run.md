@@ -720,3 +720,28 @@ accepted qty, SL/TP, risk pct and risk base match exactly.
 Automated tests use a fake broker and never call Binance. No real live order
 was sent during this implementation; the browser check opened the popup but
 did not press confirm.
+
+## 13. Decisions page adapter
+
+`/api/decisions` merges LLM single-run proposals without changing either source
+schema:
+
+- `strategy_decision` / `portfolio_decision` keep their existing normalization.
+- `llm_strategy_run` is mapped read-only by
+  `src/dashboard/llm_decision_adapter.py`: LLM `LIMIT` → common `enter`,
+  `HOLD` → `hold`; `source_action` preserves the raw label for display.
+- `entry` uses `limit_price`, and `order_intent` includes the same
+  `order_type/entry/stop_loss/take_profit/risk_pct/pending_timeout_min` names
+  consumed by the decisions detail view.
+- Each source+timestamp keeps its latest run (by `created_at`), so old
+  same-cutoff experiments do not appear as contradictory duplicate decisions.
+  The source filter is `portfolio | strategy | llm` (or all), and the common
+  `action` filter continues to be `enter | hold`.
+- The row key is `llm_strategy_run:<run_id>`, equal to the execution
+  `decision_ref`. That makes an actual `execution_outcome_audit` (whose
+  `source_key` is the decision_ref) findable by `_audit_map`; the audit UI
+  labels it with the LLM single-run source. The same audit rows continue to
+  flow into `/api/audits` and `/api/performance`; no audit schema changed.
+- LLM rows have no portfolio priority or suppression and are not labelled as
+  portfolio-selected candidates. Their detail view is LLM-specific: rationale,
+  validation warnings, sizing/cap/risk, live submission, audit, provenance.

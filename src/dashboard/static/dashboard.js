@@ -20,6 +20,12 @@
   function badge(text, cls) { return '<span class="badge ' + (cls || "neutral") + '">' + esc(text) + '</span>'; }
   function sideBadge(s) { s = String(s == null ? "" : s).toLowerCase(); return s === "long" ? badge("LONG", "bull") : s === "short" ? badge("SHORT", "bear") : badge("—", "neutral"); }
   function actionBadge(a) { return a === "enter" ? badge("ENTER", "gold") : badge("HOLD", "neutral"); }
+  function sourceBadge(stage) {
+    if (stage === "portfolio_decision") return badge("portfolio", "neutral");
+    if (stage === "strategy_decision") return badge("strategy", "neutral");
+    if (stage === "llm_strategy_run") return badge("LLM single-run", "gold");
+    return badge(stage || "—", "neutral");
+  }
   function outcomeBadge(o) { return o === "tp" ? badge("TP", "bull") : o === "sl" ? badge("SL", "bear") : o === "timeout" ? badge("TIMEOUT", "warn") : badge(o || "—", "neutral"); }
   function actualBadge(r) {
     if (!r || !r.actual) return r && r.counterfactual ? badge("selected / counterfactual", "warn") : badge((r && r.basis) || "—", "neutral");
@@ -44,7 +50,7 @@
     if (!rows || !rows.length) return '<tr><td colspan="' + (withSource ? 9 : 8) + '" class="muted" style="padding:24px;text-align:center">No decisions for this filter. Generate strategy decisions first or switch Action.</td></tr>';
     return rows.map(function (r) {
       var a = r.audit; var out = a ? outcomeBadge(a.exit_reason) + ' <span class="mono">' + rowNum(a.pnl_r) + 'R</span>' : '<span class="muted">—</span>';
-      return '<tr' + (clickable ? ' data-dec="' + esc(r.symbol + "|" + r.key) + '" style="cursor:pointer"' : '') + '><td class="mono" data-label="Time">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td>' + (withSource ? '<td data-label="Source">' + badge(r.source_stage === "portfolio_decision" ? "portfolio" : "single", "neutral") + '</td>' : '') + '<td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Action">' + actionBadge(r.action) + '</td><td class="small muted" data-label="Suppressed">' + esc((r.suppressed_by_priority || []).join(", ") || "—") + '</td><td data-label="Outcome">' + out + '</td></tr>';
+      return '<tr' + (clickable ? ' data-dec="' + esc(r.symbol + "|" + r.key) + '" style="cursor:pointer"' : '') + '><td class="mono" data-label="Time">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td>' + (withSource ? '<td data-label="Source">' + sourceBadge(r.source_stage) + '</td>' : '') + '<td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Action">' + (r.source_stage === "llm_strategy_run" && r.source_action ? badge(r.source_action, r.action === "enter" ? "gold" : "neutral") : actionBadge(r.action)) + '</td><td class="small muted" data-label="Suppressed">' + esc((r.suppressed_by_priority || []).join(", ") || "—") + '</td><td data-label="Outcome">' + out + '</td></tr>';
     }).join("");
   }
   function decisionTable(rows, clickable, withSource) {
@@ -54,7 +60,7 @@
   function auditRows(rows) {
     if (!rows || !rows.length) return '<tr><td colspan="10" class="muted" style="padding:24px;text-align:center">No resolved outcome audits yet. Audit runs need future raw bars + portfolio_decision / strategy_decision source.</td></tr>';
     return rows.map(function (r) {
-      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
+      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + (r.source_stage === "llm_strategy_run" ? " " + sourceBadge(r.source_stage) : "") + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
     }).join("");
   }
   function auditTable(rows) {
@@ -77,7 +83,7 @@
       document.getElementById("v2-bindings").innerHTML = bindingsHtml(data.bindings || {});
       var k = [["Resolved audits", perf.n, "n"], ["Net R", rowNum(perf.net_r), "counterfactual"], ["Profit factor", fmt(perf.pf), "PF"], ["Worst trade", rowNum(perf.worst_r), "R"]];
       document.getElementById("v2-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">' + esc(x[2]) + '</span></div></section>'; }).join("");
-      document.getElementById("v2-latest-decisions").innerHTML = decisionTable(dec.rows || [], true);
+      document.getElementById("v2-latest-decisions").innerHTML = decisionTable(dec.rows || [], true, true);
       document.getElementById("v2-latest-audits").innerHTML = auditTable(aud.rows || []);
       var ak = [["Actual closed", perfA.n], ["Actual net R", rowNum(perfA.net_r)], ["Actual PF", fmt(perfA.pf)], ["Actual worst", rowNum(perfA.worst_r)]];
       document.getElementById("v2-actual-kpis").innerHTML = ak.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">executed_order · paper/live</span></div></section>'; }).join("");
@@ -148,6 +154,60 @@
       }).join("");
       return '<div class="section-head"><h2>Strategy checks</h2><span class="hint">deterministic evaluator — no LLM</span></div><div class="strategy-check-list">' + blocks + '</div>';
     }
+    function llmDecisionDetail(d) {
+      var ll = d.llm || {}, s = ll.sizing || {}, v = ll.validation || {};
+      var acct = ll.account_context || {}, sub = ll.submission, f = ll.facts || {};
+      var src = ll.source_action || d.source_action || d.action;
+      var isLimit = src === "LIMIT";
+      var oi = (d.selected && d.selected.order_intent) || {};
+      var html = '<div class="row wrap" style="margin-bottom:10px">' + badge(d.symbol, "neutral") +
+        badge(src, isLimit ? "gold" : "neutral") + (isLimit ? sideBadge(d.side) : "") +
+        badge("LLM single-run", "gold") + '</div>';
+      html += '<div class="small muted" style="margin-bottom:10px">run ' + esc(ll.run_id || "") +
+        ' · ' + esc(fmtTs(d.ts)) + ' · ' + esc((ll.model && ll.model.id) || "") + '</div>';
+      if (isLimit) {
+        html += '<div class="section-head"><h2>LLM order</h2><span class="hint">raw proposal · validation is advisory</span></div><div class="grid grid-4">' +
+          [["Limit", fmt(oi.limit_price != null ? oi.limit_price : oi.entry, 2)], ["Stop loss", fmt(oi.stop_loss, 2)],
+           ["Take profit", fmt(oi.take_profit, 2)], ["Valid for", (ll.valid_for_hours == null ? "—" : ll.valid_for_hours + "h")],
+           ["Reference price", fmt(ll.reference_price, 2)], ["Valid until", fmtTs(ll.valid_until_ms)],
+           ["Status", String(ll.status || "—")], ["Run", String(ll.run_id || "").slice(0, 16)]]
+            .map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + esc(x[1]) + '</span></div>'; }).join("") + '</div>';
+      } else {
+        html += '<div class="notice">HOLD — no LLM order.</div>';
+      }
+      if (ll.rationale) html += '<div class="section-head"><h2>LLM rationale</h2></div><div>' + esc(ll.rationale) + '</div>';
+      if (v.valid === false && (v.errors || []).length) {
+        html += '<div class="notice warn" style="margin-top:12px"><b>Python validation 提醒（不阻断）</b><ul><li>' +
+          v.errors.map(esc).join("</li><li>") + '</li></ul></div>';
+      } else if (v.valid === true) {
+        html += '<div class="notice" style="margin-top:12px">Python validation 通过</div>';
+      }
+      if (s.qty != null) {
+        html += '<div class="section-head"><h2>Deterministic sizing</h2><span class="hint">cap / risk</span></div><div class="grid grid-4">' +
+          [["Qty", esc(s.qty)], ["Notional", fmt(s.notional_usdt, 2) + " USDT"],
+           ["Risk budget", fmt(acct.risk_budget_usdt, 2) + " USDT"],
+           ["Notional cap", fmt(acct.max_notional_usdt, 2) + " USDT"],
+           ["Est. max loss", fmt(s.estimated_max_loss_usdt, 2) + " USDT"],
+           ["Binding", s.binding_constraint || "—"], ["RR gross", fmt(f.rr_gross, 2)],
+           ["Fee R", fmt(f.fee_r_estimate, 3)]]
+            .map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + esc(x[1]) + '</span></div>'; }).join("") + '</div>';
+      }
+      if (sub) {
+        var subStatus = sub.status === "pending" ? "LIVE LIMIT 已挂单" : (sub.status === "filled" ? "LIVE 已成交" : sub.status);
+        html += '<div class="notice" style="margin-top:12px">Live submission: <b>' + esc(subStatus) + '</b>' +
+          (sub.order_id ? ' · order ' + esc(sub.order_id) : '') + (sub.error ? ' · ' + esc(sub.error) : '') + '</div>';
+      }
+      html += '<div class="section-head"><h2>Outcome audit</h2></div>' +
+        (d.audit ? '<div class="notice ' + (d.audit.exit_reason === "tp" ? "" : "warn") + '">' + outcomeBadge(d.audit.exit_reason) +
+          ' <span class="mono">' + rowNum(d.audit.pnl_r) + 'R</span> · ' + esc(d.audit.basis || "") + '</div>'
+          : '<div class="empty">No resolved outcome audit for this decision yet.</div>');
+      html += '<details class="fold" style="margin-top:12px"><summary>Raw LLM decision / provenance</summary><pre class="raw">' +
+        esc(JSON.stringify({run_id: ll.run_id, source_action: src, status: ll.status, validation: v,
+          sizing: s, facts: f, prompt_hash: ll.prompt_hash, input_hash: ll.input_hash,
+          request_params: ll.request_params, usage: ll.usage}, null, 2)) + '</pre></details>';
+      html += '<div class="small muted" style="margin-top:8px"><a href="/tools#llm-strategy-run">Open LLM single-run</a></div>';
+      return html;
+    }
   async function initDecisions() {
     var offset = 0, limit = 100, total = 0;
     function renderPager(rowsLen) {
@@ -172,7 +232,8 @@
     }
     async function load() {
       var sym = document.getElementById("d2-symbol").value; var act = document.getElementById("d2-action").value;
-      var q = "?limit=" + limit + "&offset=" + offset + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (act ? "&action=" + encodeURIComponent(act) : "");
+      var src = document.getElementById("d2-source").value;
+      var q = "?limit=" + limit + "&offset=" + offset + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (act ? "&action=" + encodeURIComponent(act) : "") + (src ? "&source=" + encodeURIComponent(src) : "");
       var d = await api("/api/decisions" + q); total = d.total;
       if (offset >= total && total > 0) { offset = Math.max(0, Math.floor((total - 1) / limit) * limit); return load(); }
       var sel = document.getElementById("d2-symbol");
@@ -187,6 +248,7 @@
       var box = document.getElementById("d2-detail"); box.innerHTML = '<div class="empty">Loading…</div>';
       try {
         var d = await api("/api/decisions/" + encodeURIComponent(sym) + "/" + encodeURIComponent(key));
+        if (d.source_stage === "llm_strategy_run") { box.innerHTML = llmDecisionDetail(d); return; }
         var sel = d.selected; var audit = d.audit;
         var html = '<div class="row wrap" style="margin-bottom:10px">' + badge(sym, "neutral") + actionBadge(d.action) + (sel ? sideBadge(sel.side) : "") + (sel ? badge(sel.release, "gold") : "") + (d.source_stage ? badge(d.source_stage, "neutral") : "") + '</div>';
         if (sel) {
@@ -202,14 +264,14 @@
       } catch (e) { box.innerHTML = '<div class="notice warn">Load failed: ' + esc(e.message) + '</div>'; }
     }
     var onFilt = function () { offset = 0; load(); };
-    document.getElementById("d2-symbol").onchange = onFilt; document.getElementById("d2-action").onchange = onFilt; document.getElementById("d2-refresh").onclick = load;
+    document.getElementById("d2-symbol").onchange = onFilt; document.getElementById("d2-action").onchange = onFilt; document.getElementById("d2-source").onchange = onFilt; document.getElementById("d2-refresh").onclick = load;
     await load();
   }
 
   async function initAudits() {
     var last = [];
     function renderAuditDetail(r) {
-      var k = [["Outcome", outcomeBadge(r.exit_reason)], ["Net R", rowNum(r.pnl_r)], ["Gross R", rowNum(r.gross_r)], ["Fee R", rowNum(r.fee_r)], ["Symbol", r.symbol], ["Release", r.release || "—"], ["Priority", r.priority == null ? "—" : r.priority], ["Side", r.side || "—"], ["Entry", fmt(r.entry, 2)], ["Exit", fmt(r.exit, 2)], ["Bars held", r.bars_held == null ? "—" : r.bars_held], ["Fill wait", r.fill_wait_bars == null ? "—" : r.fill_wait_bars + " bars"], ["Decision TS", fmtTs(r.ts)], ["Exit TS", fmtTs(r.exit_ts)], ["Basis", r.basis || "—"], ["Counterfactual", r.counterfactual ? "true" : "false"], ["Execution ref", r.execution_ref == null ? "null (not actual)" : r.execution_ref], ["Actual", r.actual ? "true" : "false"], ["Mode", r.mode || "—"], ["Qty", r.qty == null ? "—" : fmt(r.qty, 4)], ["Owner", r.owner || "—"]];
+      var k = [["Outcome", outcomeBadge(r.exit_reason)], ["Net R", rowNum(r.pnl_r)], ["Gross R", rowNum(r.gross_r)], ["Fee R", rowNum(r.fee_r)], ["Symbol", r.symbol], ["Source", r.source_stage || "—"], ["Release", r.release || "—"], ["Priority", r.priority == null ? "—" : r.priority], ["Side", r.side || "—"], ["Entry", fmt(r.entry, 2)], ["Exit", fmt(r.exit, 2)], ["Bars held", r.bars_held == null ? "—" : r.bars_held], ["Fill wait", r.fill_wait_bars == null ? "—" : r.fill_wait_bars + " bars"], ["Decision TS", fmtTs(r.ts)], ["Exit TS", fmtTs(r.exit_ts)], ["Basis", r.basis || "—"], ["Counterfactual", r.counterfactual ? "true" : "false"], ["Execution ref", r.execution_ref == null ? "null (not actual)" : r.execution_ref], ["Actual", r.actual ? "true" : "false"], ["Mode", r.mode || "—"], ["Qty", r.qty == null ? "—" : fmt(r.qty, 4)], ["Owner", r.owner || "—"]];
       return '<div class="grid grid-4">' + k.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + (typeof x[1] === "string" && x[1].indexOf("<span") === 0 ? x[1] : esc(x[1])) + '</span></div>'; }).join("") + '</div>' +
         '<div class="notice" style="margin-top:14px">' + (r.actual ? 'Actual execution audit · basis <code>executed_order</code> · mode ' + esc(r.mode || '—') + ' · execution_ref ' + esc(r.execution_ref || '—') + '.' : 'Research selected-decision counterfactual; not an executed trade. Actual execution is tracked separately (basis <code>executed_order</code>).') + '</div>' +
         '<details class="fold" style="margin-top:10px"><summary>Debug / keys</summary><pre class="raw">' + esc(JSON.stringify({key: r.key, source_key: r.source_key, source_stage: r.source_stage, deadline_ms: r.deadline_ms}, null, 2)) + '</pre></details>';

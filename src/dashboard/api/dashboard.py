@@ -30,6 +30,7 @@ from src.pipeline.execution_outcome_audit import actual_audit_payloads
 from src.store import artifacts
 from src.store.paths import data_root_for
 from src.utils.run_log import log_event
+from src.dashboard.llm_decision_adapter import LLM_SOURCE_STAGE, adapt_llm_run, llm_decision_key
 
 router = APIRouter(prefix="/api", tags=["Dashboard"])
 
@@ -212,6 +213,12 @@ def _all_decisions() -> List[dict]:
         stage, items = _sources(s)
         for p in _latest_by_ts(items):
             rows.append(_normalize_decision(s, p))
+        try:
+            from src.pipeline.llm_strategy.runner import list_runs
+            llm_rows = [r for r in (adapt_llm_run(x) for x in list_runs(s)) if r]
+            rows.extend(_latest_by_ts(llm_rows))
+        except Exception:  # noqa: BLE001 - an unreadable/malformed LLM run must not break the decision log
+            log_event("dashboard", "llm_decision_adapter_error", level="warn", symbol=s)
     rows.sort(key=lambda r: (int(r.get("ts") or 0), r.get("symbol") or ""), reverse=True)
     return rows
 
@@ -274,28 +281,54 @@ def dashboard_overview() -> dict:
 
 @router.get("/decisions")
 def dashboard_decisions(symbol: Optional[str] = None, action: Optional[str] = None,
+                    source: Optional[str] = None,
                     limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)) -> dict:
     amap = _audit_map()
     all_rows = _all_decisions()
     counts = {"all": len(all_rows), "enter": sum(1 for r in all_rows if r["action"] == "enter"),
               "hold": sum(1 for r in all_rows if r["action"] == "hold")}
+    source_counts = {k: sum(1 for r in all_rows if r["source_stage"] == v)
+                     for k, v in {"portfolio": "portfolio_decision", "strategy": "strategy_decision",
+                                  "llm": LLM_SOURCE_STAGE}.items()}
     rows = all_rows
     if symbol:
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
     if action:
         rows = [r for r in rows if r["action"] == action]
+    if source and source != "all":
+        want = {"portfolio": "portfolio_decision", "strategy": "strategy_decision",
+                "llm": LLM_SOURCE_STAGE}.get(source)
+        if want is None:
+            raise HTTPException(status_code=422, detail="source must be all|portfolio|strategy|llm")
+        rows = [r for r in rows if r["source_stage"] == want]
     total = len(rows)
     page = rows[offset:offset + limit]
     for r in page:
         a = amap.get((r["symbol"], str(r.get("key"))))
         r["audit"] = _audit_outcome_view(a) if a else None
         r.pop("candidates", None)  # detail endpoint only
-    return {"total": total, "rows": page, "limit": limit, "offset": offset, "symbols": _symbols(), "counts": counts}
+    return {"total": total, "rows": page, "limit": limit, "offset": offset, "symbols": _symbols(),
+            "counts": counts, "source_counts": source_counts}
 
 
 @router.get("/decisions/{symbol}/{key}")
 def dashboard_decision_detail(symbol: str, key: str) -> dict:
     symbol = symbol.upper()
+    if key.startswith(LLM_SOURCE_STAGE + ":"):
+        from src.pipeline.llm_strategy.runner import read_run
+        rec = read_run(symbol, key.split(":", 1)[1])
+        if rec is None:
+            raise HTTPException(status_code=404, detail="LLM strategy run not found")
+        row = adapt_llm_run(rec, detail=True)
+        if row is None:
+            raise HTTPException(status_code=404, detail="LLM strategy run has no HOLD/LIMIT decision")
+        a = _audit_map().get((symbol, key))
+        row["audit"] = _audit_outcome_view(a) if a else None
+        from src.pipeline.llm_strategy.live_submit import read_submission
+        row["llm"]["submission"] = read_submission(symbol, str(rec.get("run_id")))
+        row["source_payload"] = {"source_stage": LLM_SOURCE_STAGE,
+                                 "ts": rec.get("decision_as_of_ms"), "key": key}
+        return row
     # keys are in filenames; list and find
     for stage in ("portfolio_decision", "strategy_decision"):
         for p in artifacts.list_artifacts(stage, symbol):

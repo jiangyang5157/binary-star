@@ -106,6 +106,20 @@ def read_latest_run(symbol: str, cfg: Optional[dict] = None) -> Optional[dict]:
     return None
 
 
+def list_runs(symbol: str, cfg: Optional[dict] = None) -> list[dict]:
+    """All valid LLMStrategyRun records for a symbol, oldest first."""
+    cfg = cfg or load_system_config()
+    d = _run_dir(symbol, cfg)
+    if not d.is_dir():
+        return []
+    out = []
+    for p in sorted(d.glob("*.json"), key=lambda x: (x.stat().st_mtime, x.name)):
+        rec = read_json(p, default=None)
+        if isinstance(rec, dict) and rec.get("schema") == RUN_SCHEMA:
+            out.append(rec)
+    return out
+
+
 def read_run(symbol: str, run_id: str, cfg: Optional[dict] = None) -> Optional[dict]:
     cfg = cfg or load_system_config()
     d = _run_dir(symbol, cfg)

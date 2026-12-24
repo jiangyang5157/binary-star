@@ -1,0 +1,127 @@
+"""Read-only adapter: LLMStrategyRun records → Decisions page rows.
+
+The dashboard has one presentation contract used by strategy_decision and
+portfolio_decision.  LLM runs keep their own artifact/schema; this module only
+maps them into that contract for reading, without writing or relabelling the
+source artifacts.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Optional
+
+from src.pipeline.llm_strategy.contract import RUN_SCHEMA
+
+LLM_SOURCE_STAGE = "llm_strategy_run"
+LLM_RELEASE = "llm_single_run"
+
+
+def llm_decision_key(run_id: str) -> str:
+    """Stable dashboard key; equals the ExecutionRunner decision_ref/audit source_key."""
+    return f"{LLM_SOURCE_STAGE}:{run_id}"
+
+
+def _num(v: Any) -> Optional[float]:
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def _safe_int(v: Any) -> Optional[int]:
+    x = _num(v)
+    return int(x) if x is not None else None
+
+
+def _order_intent(rec: dict, order: dict) -> tuple[dict, Optional[float]]:
+    """Map the LLM order to the same price names used by the dashboard detail view."""
+    limit = _num(order.get("limit_price"))
+    sl = _num(order.get("stop_loss"))
+    tp = _num(order.get("take_profit"))
+    hours = _num(order.get("valid_for_hours"))
+    acct = ((rec.get("input") or {}).get("account_context") or {})
+    risk_budget = _num(acct.get("risk_budget_usdt"))
+    cap = _num(acct.get("max_notional_usdt"))
+    risk_pct = (risk_budget / cap * 100.0) if (risk_budget is not None and cap and cap > 0) else None
+    oi = {
+        "order_type": "limit",
+        "entry": limit,
+        "limit_price": limit,
+        "stop_loss": sl,
+        "take_profit": tp,
+        "valid_for_hours": hours,
+        "pending_timeout_min": _safe_int(hours * 60) if hours is not None else None,
+    }
+    if risk_pct is not None:
+        oi["risk_pct"] = round(risk_pct, 8)
+    return oi, hours
+
+
+def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
+    """Return a Decisions-page row for a parseable LLM HOLD/LIMIT, else None."""
+    if not isinstance(rec, dict) or rec.get("schema") != RUN_SCHEMA:
+        return None
+    decision = rec.get("decision")
+    if not isinstance(decision, dict):
+        return None
+    src_action = str(decision.get("action") or "").upper()
+    if src_action not in ("HOLD", "LIMIT"):
+        return None
+    action = "enter" if src_action == "LIMIT" else "hold"
+    order = decision.get("order") if isinstance(decision.get("order"), dict) else {}
+    side = str(order.get("side") or "").lower() or None
+    run_id = str(rec.get("run_id") or "")
+    key = llm_decision_key(run_id)
+    ts = int(rec.get("decision_as_of_ms") or 0)
+    model = rec.get("model") if isinstance(rec.get("model"), dict) else {}
+    model_id = str(model.get("id") or "")
+    size = rec.get("sizing") if isinstance(rec.get("sizing"), dict) else {}
+    validation = rec.get("validation") if isinstance(rec.get("validation"), dict) else {}
+    facts = rec.get("facts") if isinstance(rec.get("facts"), dict) else {}
+
+    oi, hours = _order_intent(rec, order)
+    selected = None
+    if src_action == "LIMIT":
+        selected = {
+            "release": LLM_RELEASE, "strategy": model_id, "priority": None,
+            "branch": None, "side": side, "order_intent": oi,
+            "decision_key": key, "read_mode": "none", "read_used": False,
+        }
+    llm = {
+        "run_id": run_id,
+        "status": rec.get("status"),
+        "source_action": src_action,
+        "reference_price": (rec.get("input") or {}).get("reference_price"),
+        "account_context": (rec.get("input") or {}).get("account_context"),
+        "valid_for_hours": hours,
+        "valid_until_ms": (ts + int(hours * 3_600_000)) if hours is not None else None,
+        "rationale": decision.get("rationale"),
+        "validation": validation,
+        "sizing": size,
+        "model": model,
+        "runtime_ms": rec.get("runtime_ms"),
+        "usage": (rec.get("response") or {}).get("usage"),
+        "prompt_hash": rec.get("prompt_hash"),
+        "input_hash": rec.get("input_hash"),
+    }
+    if detail:
+        llm.update({
+            "facts": facts,
+            "decision": decision,
+            "request_params": (rec.get("request") or {}).get("params"),
+            "created_at": rec.get("created_at"),
+            "prompt_id": rec.get("prompt_id"),
+            "request_hash": rec.get("request_hash"),
+        })
+    return {
+        "key": key, "ts": ts, "symbol": str(rec.get("symbol") or "").upper(),
+        "source_stage": LLM_SOURCE_STAGE, "source_action": src_action,
+        "action": action, "side": side if action == "enter" else None,
+        "release": LLM_RELEASE, "strategy": model_id, "priority": None,
+        "selected": selected, "candidates": [], "suppressed_by_priority": [],
+        "n_candidates": 1, "created_at": rec.get("created_at"),
+        "llm": llm,
+    }

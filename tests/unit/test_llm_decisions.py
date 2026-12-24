@@ -1,0 +1,113 @@
+"""Dashboard Decisions adapter for LLMStrategyRun (fake artifacts, no real orders)."""
+from __future__ import annotations
+
+from urllib.parse import quote
+
+from fastapi.testclient import TestClient
+
+from src.dashboard.llm_decision_adapter import adapt_llm_run, llm_decision_key
+from src.dashboard.server import app
+from src.pipeline.data import load_system_config
+from src.pipeline.llm_strategy import runner
+from src.store import artifacts
+
+SYMBOL = "XAUTUSDT"
+TS = 1798088400000
+
+
+def _rec(run_id: str, action: str = "LIMIT", *, ts: int = TS,
+         created: str = "2026-12-24T06:45:00+00:00") -> dict:
+    order = {"side": "long", "limit_price": 99.0, "stop_loss": 97.0,
+             "take_profit": 103.0, "valid_for_hours": 24}
+    decision = {"reference_price": 100.0, "action": action,
+                "order": order if action == "LIMIT" else None, "rationale": "from the snapshot"}
+    return {
+        "schema": "llm_strategy_run/v1", "run_id": run_id, "symbol": SYMBOL,
+        "decision_as_of_ms": ts, "created_at": created, "status": "ok",
+        "model": {"id": "deepseek-flash"}, "decision": decision,
+        "validation": {"valid": True, "errors": [], "validator_version": "x"},
+        "sizing": {"qty": 1.382, "notional_usdt": 136.82, "estimated_max_loss_usdt": 2.764},
+        "facts": {"applicable": True, "rr_gross": 2.0, "fee_r_estimate": 0.1},
+        "input": {"reference_price": 100.0, "account_context": {
+            "risk_budget_usdt": 25.0, "max_notional_usdt": 5000.0}},
+        "request": {"params": {"reasoning_effort": "high"}},
+        "response": {"usage": {"total_tokens": 23002}},
+        "prompt_hash": "p", "input_hash": "i",
+    }
+
+
+def test_llm_adapter_maps_limit_hold_and_preserves_raw_action():
+    row = adapt_llm_run(_rec("run_a"))
+    assert row["source_stage"] == "llm_strategy_run"
+    assert row["source_action"] == "LIMIT" and row["action"] == "enter"
+    assert row["key"] == "llm_strategy_run:run_a" == llm_decision_key("run_a")
+    oi = row["selected"]["order_intent"]
+    assert oi["entry"] == oi["limit_price"] == 99.0
+    assert oi["stop_loss"] == 97.0 and oi["take_profit"] == 103.0
+    assert oi["risk_pct"] == 0.5 and oi["pending_timeout_min"] == 1440
+    hold = adapt_llm_run(_rec("run_h", "HOLD"))
+    assert hold["action"] == "hold" and hold["source_action"] == "HOLD"
+    assert hold["selected"] is None and hold["side"] is None
+    assert adapt_llm_run(_rec("run_x", "NOPE")) is None
+
+
+def test_llm_adapter_keeps_warning_state_outside_the_action_filter():
+    rec = _rec("run_warn")
+    rec["validation"] = {"valid": False, "errors": ["synthetic warning"]}
+    row = adapt_llm_run(rec)
+    assert row["action"] == "enter" and row["llm"]["validation"]["valid"] is False
+
+
+def test_decisions_include_latest_llm_per_ts_and_source_filter(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    limit = _rec("run_limit")
+    hold = _rec("run_hold", "HOLD", ts=TS - 3_600_000, created="2026-12-24T05:45:00+00:00")
+    hidden = _rec("run_old_duplicate", created="2026-12-24T06:40:00+00:00")
+    monkeypatch.setattr(runner, "list_runs", lambda s: [limit, hidden, hold] if s == SYMBOL else [])
+    c = TestClient(app)
+    d = c.get("/api/decisions", params={"symbol": SYMBOL}).json()
+    keys = [r["key"] for r in d["rows"]]
+    assert keys == ["llm_strategy_run:run_limit", "llm_strategy_run:run_hold"]
+    assert "llm_strategy_run:run_old_duplicate" not in keys
+    assert d["counts"] == {"all": 2, "enter": 1, "hold": 1}
+    assert d["source_counts"]["llm"] == 2
+    assert c.get("/api/decisions", params={"source": "llm"}).json()["total"] == 2
+    assert c.get("/api/decisions", params={"source": "portfolio"}).json()["total"] == 0
+    assert c.get("/api/decisions", params={"source": "strategy"}).json()["total"] == 0
+    assert c.get("/api/decisions", params={"source": "nope"}).status_code == 422
+    assert [r["key"] for r in c.get("/api/decisions", params={"source": "llm", "action": "hold"}).json()["rows"]] == [
+        "llm_strategy_run:run_hold"]
+
+
+def test_llm_decision_detail_and_actual_audit_link(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    rec = _rec("run_detail")
+    monkeypatch.setattr(runner, "list_runs", lambda s: [rec] if s == SYMBOL else [])
+    monkeypatch.setattr(runner, "read_run", lambda s, rid: rec if rid == "run_detail" else None)
+    cfg = load_system_config()
+    cfg["data"]["root"] = str(tmp_path)
+    key = rec_key = llm_decision_key("run_detail")
+    audit = {
+        "key": "a_llm_actual", "stage": "execution_outcome_audit",
+        "schema": "execution_outcome_audit/v1", "symbol": SYMBOL, "ts": TS + 900_000,
+        "source_stage": "llm_strategy_run", "source_key": key, "decision_key": key,
+        "decision_ref": key, "basis": "executed_order", "execution_ref": "ex_test",
+        "counterfactual": False,
+        "selected": {"release": "llm_single_run", "strategy": "deepseek-flash",
+                     "priority": None, "side": "long", "order_intent": {
+                         "entry": 99.0, "stop_loss": 97.0, "take_profit": 103.0, "order_type": "limit"}},
+        "outcome": {"exit_reason": "tp", "pnl_r": 1.7, "gross_r": 2.0, "fee_r": 0.3,
+                    "exit_ts": TS + 1_800_000, "entry": 99.0, "exit": 103.0},
+    }
+    artifacts.write_artifact("execution_outcome_audit", SYMBOL, TS + 900_000, "a_llm_actual", audit, cfg)
+    c = TestClient(app)
+    rows = c.get("/api/decisions", params={"symbol": SYMBOL}).json()["rows"]
+    assert rows and rows[0]["audit"]["exit_reason"] == "tp"
+    assert rows[0]["audit"]["actual"] is True
+    d = c.get("/api/decisions/%s/%s" % (SYMBOL, quote(rec_key, safe=""))).json()
+    assert d["source_stage"] == "llm_strategy_run"
+    assert d["llm"]["rationale"] == "from the snapshot"
+    assert d["llm"]["facts"]["rr_gross"] == 2.0
+    assert d["audit"]["pnl_r"] == 1.7
+    a = c.get("/api/audits", params={"symbol": SYMBOL, "basis": "actual"}).json()
+    assert any(r["source_stage"] == "llm_strategy_run" for r in a["rows"])
