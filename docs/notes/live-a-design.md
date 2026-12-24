@@ -1,5 +1,14 @@
 # Live A 设计 / 实现（P0）— Binance Spot Margin Cross · user-operated
 
+> **Historical P0 design (written 2026-12-19).** Some details below were
+> superseded: canonical timing is now the 15m profile, **Arm/Disarm was removed**
+> (no routes/controls; live Start is per-symbol after credential availability
+> and confirmation), and Paper Live exists as a separate mode. Current behaviour:
+> [current-workflows.md](current-workflows.md),
+> [../IMPLEMENTATION_PROGRESS.md](../IMPLEMENTATION_PROGRESS.md),
+> [live-operations.md](live-operations.md). This file is kept as the original
+> P0 design record.
+
 ## 状态（2026-12-19）
 
 - **P0 代码已落盘**：`BinanceMarginBroker` + `LiveLoop` (A) + `/live` real UX + `/api/live/{start,stop}` + live logs + actual audit 触发。

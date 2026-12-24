@@ -99,12 +99,16 @@ def _priority_for(symbol: str, release: Optional[str]) -> Optional[int]:
 
 
 def _sources(symbol: str) -> tuple:
-    """(source_stage, artifacts) — multi portfolio_decision if present else single strategy_decision."""
+    """The most recent populated Python source (for overview's single latest card)."""
+    groups = []
     for stage in ("portfolio_decision", "strategy_decision"):
         items = artifacts.list_artifacts(stage, symbol)
         if items:
-            return stage, items
-    return "none", []
+            groups.append((max(int(x.get("ts") or 0) for x in items), stage, items))
+    if not groups:
+        return "none", []
+    _, stage, items = max(groups, key=lambda x: (x[0], x[1] == "portfolio_decision"))
+    return stage, items
 
 
 def _latest_by_ts(items: List[dict]) -> List[dict]:
@@ -210,9 +214,11 @@ def _audit_outcome_view(a: dict) -> dict:
 def _all_decisions() -> List[dict]:
     rows = []
     for s in _symbols():
-        stage, items = _sources(s)
-        for p in _latest_by_ts(items):
-            rows.append(_normalize_decision(s, p))
+        py_rows = []
+        for stage in ("portfolio_decision", "strategy_decision"):
+            for p in _latest_by_ts(artifacts.list_artifacts(stage, s)):
+                py_rows.append(_normalize_decision(s, p))
+        rows.extend(_latest_by_ts(py_rows))
         try:
             from src.pipeline.llm_strategy.runner import list_runs
             llm_rows = [r for r in (adapt_llm_run(x) for x in list_runs(s)) if r]

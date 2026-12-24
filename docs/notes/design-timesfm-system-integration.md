@@ -1,7 +1,10 @@
 # TimesFM 在系统中的角色与整合设计
 
-> 2026-12-24。状态：**研究边界已定；不进入 Policy / live**。
+> 2026-12-24。状态：**研究边界已定；没有确定性的 Policy 规则，也不自动下单**。
 > 这是一份系统设计草案，不是已验证的交易规则。
+> 同日后续：LLM single-run 将四个 target 的最终 horizon q10/q50/q90 作为
+> context 读入；它是单独的 LLM proposal，经人工确认后才可提交 live LIMIT。
+> 这不是把 forecast 变成 deterministic policy，也不改变下面的验证门槛。
 
 ## 决策摘要
 

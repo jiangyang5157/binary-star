@@ -1,7 +1,9 @@
 # Step 2F — Forecast 层设计 v1
 
 > 状态：设计定稿，2026-12-24。首步已实现；首轮探索性评估见
-> [research/forecast_eval/README.md](../../research/forecast_eval/README.md)。未进入 Policy / live。
+> [research/forecast_eval/README.md](../../research/forecast_eval/README.md)。
+> 没有 deterministic Policy / 自动 live wiring；后续 LLM single-run 仅把 forecast
+> quantiles 作为 context，经人工确认才可能提交 live LIMIT。
 >
 > 后续已增加独立 15m spec 和三组协变量消融；仍不改变首版 1h 无协变量 spec。
 >

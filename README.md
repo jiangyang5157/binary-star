@@ -1,6 +1,10 @@
 # BinaryStar — deterministic trading + research
 
-> Current snapshot: **2026-12-23**. This README replaces the stale 2026-12-22 snapshot, which is archived at [`docs/archive/README-2026-12-22.md`](docs/archive/README-2026-12-22.md).
+> Current snapshot: **2026-12-24**. Start with the docs index:
+> [`docs/README.md`](docs/README.md) · current status:
+> [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md).
+> The old 2026-12-22 README is at
+> [`docs/archive/README-2026-12-22.md`](docs/archive/README-2026-12-22.md).
 
 ## Status
 
@@ -19,7 +23,10 @@ and ETH data/instruments are still retained in the broader data registry.
 - **ENTER order-intent email** is sent for both modes (Gmail SMTP, HTML + plain text; not TP/SL, not fill confirmation). See [`docs/notes/order-email-2026-12-23.md`](docs/notes/order-email-2026-12-23.md).
 - `Stop` cancels an unfilled pending entry after the loop is quiescent; unresolved pending/position keeps the stopped card and blocks mode switching / same-symbol restart. No auto-close / no flatten.
 - **No Arm/Disarm step**; live Start is per symbol after selecting Live. Dashboard is local-only (`127.0.0.1`); `DASHBOARD_TOKEN`/CSRF hardening is a known pending security item.
-- Tests: **278 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes, the Forecast-layer tests, volatility-target tests, capability-summary tests (including the XAUT split), the read-only ForecastView/tool tests, on-demand data/forecast refresh tests, and the Step2 liquidation-estimate tests.
+- Tests: **300 passed**; latest code includes the Forecast layer, TimesFM tools viewer/
+  on-demand refresh, LLM single-run + live LIMIT submission + Decisions adapter,
+  and the Step2 liquidation-estimate tests. See
+  [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md).
 - Research status: Gate is still **in-sample**; current strategies are canaries, not out-of-sample validated. Read the review before real size: [`full-project-code-review-2026-12-23.md`](docs/reviews/full-project-code-review-2026-12-23.md).
 
 ## What the system is
@@ -39,9 +46,9 @@ Canonical root: **`data/live_fut_15m/`**, profile `15m_1h_m15`, `config/system.y
 
 | Symbol | observations | coverage (UTC) | 15m history | 1h history |
 |---|---:|---|---:|---:|
-| BTCUSDT | 69,546 | 2024-12-26 → 2026-12-22 | 71,026 | 17,756 |
-| XAUTUSDT | 24,555 | 2026-04-09 → 2026-12-22 (254d max) | 26,042 | 6,510 |
-| ETHUSDT | 68,187 | 2025-01-08 → 2026-12-22 | 69,778 | 17,444 |
+| BTCUSDT | 69,549 | 2024-12-26 → 2026-12-24 | 71,156 | 17,789 |
+| XAUTUSDT | 24,562 | 2026-04-09 → 2026-12-24 | 26,178 | 6,544 |
+| ETHUSDT (research only) | 68,187 | 2025-01-08 → 2026-12-22 | 69,778 | 17,444 |
 
 - BTC/ETH 720d observation caches were hardlinked from `data/research/*_fut_15m_720d` into the canonical live root; existing live observations were not overwritten.
 - `data/live_fut_15m/ROOT_MANIFEST.json` (gitignored) records coverage, hashes and git SHA.
@@ -93,7 +100,8 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 ## Forecast layer — experimental Step 2F
 
 - Strategy-independent prediction layer: `ForecastInputSnapshot → TimesFM Forecast → offline quality evaluation`.
-- It reads Step1 raw data, not Step2 Observation. No Policy, OrderIntent or live wiring exists yet.
+- It reads Step1 raw data, not Step2 Observation. No deterministic Policy or
+  order wiring exists; its forecasts appear only as context in LLM single-run.
 - Design: [`docs/notes/design-step2f-forecast.md`](docs/notes/design-step2f-forecast.md)
 - First report: [`research/forecast_eval/README.md`](research/forecast_eval/README.md)
 - Read-only dashboard viewer: `/tools` → “TimesFM 风险预测” (GET
@@ -130,7 +138,7 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   submit button; the execution layer's unavoidable OrderIntent/broker checks
   still apply. A run_id can be submitted at most once (ledger-enforced), and a
   normal live strategy session for the symbol must be stopped first.
-- Each run is saved as `LLMStrategyRun/v1` under
+- Each run is saved as `llm_strategy_run/v1` under
   `data/live_fut_15m/<SYMBOL>/llm_strategy_run/` with the exact request
   messages, raw response, hashes, validation, facts and sizing.
 - Live confirmations are saved as `llm_strategy_live_submission/v1` under

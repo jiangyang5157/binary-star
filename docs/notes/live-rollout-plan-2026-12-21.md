@@ -1,5 +1,10 @@
 # Live rollout plan — 2 symbols / 3 strategies (2026-12-21)
 
+> **Historical plan (2026-12-21).** The rollout scope below uses old
+> trend-pullback releases; current bindings are `btc_pdva_r1` and
+> `xaut_pdva_short_r1`. Current state:
+> [../IMPLEMENTATION_PROGRESS.md](../IMPLEMENTATION_PROGRESS.md).
+
 ## Scope
 
 | symbol | release | strategy | direction | priority | order | audit horizon | live timeout |

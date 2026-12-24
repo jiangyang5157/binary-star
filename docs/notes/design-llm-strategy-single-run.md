@@ -542,7 +542,7 @@ Evaluation must not call the LLM again. It reads the saved proposals as-is.
   says nothing about HOLD rate or fill rate. Those need the historical batch
   replay after the single-run record format is stable.
 
-## 8. Run record — `LLMStrategyRun/v1`
+## 8. Run record — `llm_strategy_run/v1`
 
 One JSON file per run under a **research-only** path; it does not participate
 in live decisions. Suggested shape:

@@ -1,6 +1,7 @@
 # Forecast 质量评估
 
-> 探索性首轮，2026-12-24。未接 Policy / OrderIntent / 执行。
+> 探索性首轮，2026-12-24。没有 deterministic Policy / 自动 OrderIntent；
+> LLM single-run 后把 forecast quantiles 作为 context，经人工确认才可能提交 live LIMIT。
 
 > 波动率目标的首轮研究与结果：[volatility/README.md](volatility/README.md)。
 > 强基线（EWMA / GARCH / HAR）对照：[volatility/strong_baselines.md](volatility/strong_baselines.md)。
