@@ -117,15 +117,18 @@ def test_live_preflight_cap_risk_and_min_qty(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
     pre = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": 100,
-                                                    "risk_pct": 0.5, "balance_usdt": 1000}).json()
+                                                    "risk_pct": 0.5, "balance_usdt": 1000,
+                                                    "strategy_mode": "python"}).json()
     assert pre["ok"] is True and pre["risk_base_source"] == "cap"
     assert abs(pre["risk_base_usdt"] - 100.0) < 1e-9 and abs(pre["risk_usdt"] - 0.5) < 1e-9
     assert pre["qty"] > 0 and pre["notional_usdt"] <= 100.0 + 1e-6
     skip = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": 100,
-                                                      "risk_pct": 0.1, "balance_usdt": 1000}).json()
+                                                      "risk_pct": 0.1, "balance_usdt": 1000,
+                                                      "strategy_mode": "python"}).json()
     assert skip["ok"] is False and skip["reason"] == "below_min_qty"
     eq = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": 0.5,
-                                                    "balance_usdt": 1000}).json()
+                                                    "balance_usdt": 1000,
+                                                    "strategy_mode": "python"}).json()
     assert eq["ok"] is True and eq["risk_base_source"] == "equity" and eq["risk_base_usdt"] == 1000.0
 
 
@@ -133,9 +136,9 @@ def test_live_preflight_risk_override_validation(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
     for bad in ("0.55", "0.05", "0", "-0.1", "100.1"):
-        r = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": bad, "balance_usdt": 1000})
+        r = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": bad, "balance_usdt": 1000, "strategy_mode": "python"})
         assert r.status_code == 400, (bad, r.status_code, r.text)
-    ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": "1.0", "balance_usdt": 1000})
+    ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": "1.0", "balance_usdt": 1000, "strategy_mode": "python"})
     assert ok.status_code == 200 and ok.json()["risk_pct_effective"] == 1.0
 
 
@@ -143,9 +146,9 @@ def test_live_preflight_cap_validation(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
     for bad in ("0", "-1", "abc"):
-        r = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": bad, "risk_pct": "0.5", "balance_usdt": 1000})
+        r = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": bad, "risk_pct": "0.5", "balance_usdt": 1000, "strategy_mode": "python"})
         assert r.status_code == 422 or r.status_code == 400, (bad, r.status_code)
-    ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": "100", "risk_pct": "0.5", "balance_usdt": 1000})
+    ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": "100", "risk_pct": "0.5", "balance_usdt": 1000, "strategy_mode": "python"})
     assert ok.status_code == 200 and ok.json()["risk_base_usdt"] == 100.0
 
 

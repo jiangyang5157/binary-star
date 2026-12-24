@@ -27,6 +27,29 @@ from src.dashboard.api.dashboard import router as dashboard_router
 from src.utils.path_utils import data_root_rel
 from src.utils.run_log import log_event, new_id
 
+def _stop_all_loops() -> None:
+    """停掉各 symbol 的 LiveLoop（含 live 与 paper；不自动平仓，OCO/SL/TP 留在交易所）。"""
+    try:
+        from src.execution.live_loop import live_status, paper_status, stop_live
+        stopped: set[str] = set()
+        for status_fn in (live_status, paper_status):
+            try:
+                sessions = status_fn() or {}
+            except Exception:  # noqa: BLE001
+                continue
+            for _sym, _st in sessions.items():
+                if _sym in stopped:
+                    continue
+                if isinstance(_st, dict) and (_st.get("running") or _st.get("stopping")):
+                    stopped.add(_sym)
+                    try:
+                        stop_live(_sym)
+                    except Exception:  # noqa: BLE001
+                        pass
+    except Exception:  # noqa: BLE001 - 退出路径绝不抛
+        pass
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     if not os.environ.get("PYTEST_CURRENT_TEST"):
@@ -35,7 +58,10 @@ async def _lifespan(_app: FastAPI):
             ensure_otoco_monitor()
         except Exception:  # noqa: BLE001
             pass
-    yield
+    try:
+        yield
+    finally:
+        _stop_all_loops()
 
 
 app = FastAPI(title="BinaryStar Dashboard", version="2.0", lifespan=_lifespan)
@@ -254,13 +280,22 @@ app.include_router(tools_router)
 app.include_router(dashboard_router)
 
 
+_QUIET_GET_PATHS = frozenset({
+    "/api/live",
+    "/api/live/preflight",
+    "/api/audits",
+    "/api/meta",
+    "/api/bindings",
+})
+_SLOW_REQUEST_MS = 2000
+
+
 @app.middleware("http")
 async def log_api_flow(request: Request, call_next):
-    """Log every /api flow (except log/stream reads) with request_id/flow_id + latency.
+    """Log /api flows (excluding high-frequency 2xx read GETs, /api/logs, /api/stream).
 
-    Endpoint actions (preflight/live run/audit run) log a second `dashboard` action row
-    with the same request_id/flow_id; background executions carry run_id/execution_ref.
-    Secrets/body are never logged; only path/method/status/timing.
+    High-frequency read GETs are still logged when ``status >= 400`` or slow
+    (``elapsed_ms >= 2000``). Secrets/body are never logged; only path/method/status/timing.
     """
     path = request.url.path
     if (not path.startswith("/api/") or path.startswith("/api/logs")
@@ -277,10 +312,17 @@ async def log_api_flow(request: Request, call_next):
                   error=(type(exc).__name__ + ": " + str(exc))[:300])
         raise
     elapsed = int((time.monotonic() - t0) * 1000)
-    level = "error" if resp.status_code >= 500 else "warn" if resp.status_code >= 400 else "info"
     resp.headers["X-Request-ID"] = rid
-    log_event("dashboard", "request", level=level, request_id=rid, flow_id=rid,
-              method=request.method, path=path, status=resp.status_code, elapsed_ms=elapsed)
+    is_quiet = (
+        request.method == "GET"
+        and path in _QUIET_GET_PATHS
+        and resp.status_code < 400
+        and elapsed < _SLOW_REQUEST_MS
+    )
+    if not is_quiet:
+        level = "error" if resp.status_code >= 500 else "warn" if resp.status_code >= 400 else "info"
+        log_event("dashboard", "request", level=level, request_id=rid, flow_id=rid,
+                  method=request.method, path=path, status=resp.status_code, elapsed_ms=elapsed)
     return resp
 
 
@@ -424,32 +466,12 @@ def main():
         pass
     print(f"Dashboard: http://{args.host}:{args.port}")
 
-    def _on_exit() -> None:
-        """停掉各 symbol 的 LiveLoop（不自动平仓；OCO/SL/TP 留在交易所）。"""
-        try:
-            from src.execution.live_loop import live_status, stop_live
-            for _sym, _st in live_status().items():
-                if _st.get("running") or _st.get("stopping"):
-                    stop_live(_sym)
-        except Exception:  # noqa: BLE001 - 退出路径绝不抛
-            pass
-
     # ``timeout_graceful_shutdown`` 是兜底（SSE 正常会因 request_shutdown 立即结束；
-    # 极端情况 uvicorn 最多等 2s，不会像以前那样看起来卡住）。
+    # 优雅关闭所有 Live/Paper loops 已统一放在 FastAPI ``_lifespan``，在 --reload /
+    # --no-reload / 直接 uvicorn 下均生效）。
     try:
-        if args.no_reload:
-            class _GracefulServer(uvicorn.Server):
-                def handle_exit(self, sig, frame):  # noqa: N802 - uvicorn 接口
-                    _on_exit()
-                    super().handle_exit(sig, frame)
-
-            cfg = uvicorn.Config("src.dashboard.server:app", host=args.host, port=args.port,
-                                 timeout_graceful_shutdown=2, **uvicorn_kwargs(True))
-            _GracefulServer(cfg).run()
-        else:
-            # --reload：uvicorn 自己管理 reloader/worker 进程；Ctrl-C 由它处理。
-            uvicorn.run("src.dashboard.server:app", host=args.host, port=args.port,
-                        timeout_graceful_shutdown=2, **uvicorn_kwargs(False))
+        uvicorn.run("src.dashboard.server:app", host=args.host, port=args.port,
+                    timeout_graceful_shutdown=2, **uvicorn_kwargs(args.no_reload))
     except KeyboardInterrupt:
         # uvicorn 0.49 的 capture_signals 在优雅关闭后会把捕获的 SIGINT 重新 raise → Python 3.14 的
         # asyncio.run 把它转成 KeyboardInterrupt；此时服务其实已正常退出（日志有

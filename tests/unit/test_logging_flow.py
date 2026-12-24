@@ -73,17 +73,24 @@ def test_execution_runner_emits_correlated_logs(tmp_path, monkeypatch):
 def test_dashboard_request_action_and_client_error_logs(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
+    # Fast 2xx read-only preflight returns X-Request-ID but does not spam app.jsonl (P1-14)
     resp = c.get("/api/live/preflight", params={"symbol": ROOT, "cap_usdt": 100,
-                                                      "risk_pct": 0.5, "balance_usdt": 1000})
+                                                      "risk_pct": 0.5, "balance_usdt": 1000,
+                                                      "strategy_mode": "python"})
     assert resp.status_code == 200 and resp.json()["ok"] is True
-    rid = resp.headers.get("X-Request-ID")
+    assert resp.headers.get("X-Request-ID")
+    assert run_log.read_logs(component="dashboard", flow_id=resp.headers["X-Request-ID"]) == []
+    # Mutating / error actions still log correlated request + action rows
+    stop_resp = c.post("/api/live/stop", params={"symbol": ROOT})
+    assert stop_resp.status_code == 200
+    rid = stop_resp.headers.get("X-Request-ID")
     assert rid
     rows = run_log.read_logs(component="dashboard", flow_id=rid)
-    assert {r["event"] for r in rows} >= {"request", "preflight"}
+    assert {r["event"] for r in rows} >= {"request", "live_stop"}
     assert all(r.get("request_id") == rid for r in rows)
     # dashboard /api/logs can filter by flow_id
     api = TestClient(app).get("/api/logs", params={"flow_id": rid}).json()
-    assert any(r["event"] == "preflight" for r in api["logs"])
+    assert any(r["event"] == "live_stop" for r in api["logs"])
     # client error beacon
     c.post("/api/client-error", json={"page": "/live", "message": "boom", "stack": "at x"})
     ce = run_log.read_logs(component="dashboard", event="client_error")

@@ -7,8 +7,10 @@ so the quantity shown is the quantity the bot would actually size.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
@@ -237,7 +239,7 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) ->
     rebuilds the latest Observation for context, then writes the canonical
     immutable snapshot/forecast. It never places orders or changes strategy.
     """
-    from src.pipeline.forecast.ondemand import forecast_python
+    from src.pipeline.forecast import ondemand as _ondemand
     from src.pipeline.forecast.view import build_forecast_tool_view, supported_symbols
     from src.utils.path_utils import resolve_project_root
     from src.utils.symbol_utils import resolve_symbol
@@ -266,7 +268,7 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) ->
     need_fetch = bool(fetch and not _data_is_wallclock_current(current))
     if _is_current(current) and not need_fetch:
         return {"status": "already_latest", "view": current}
-    python = forecast_python()
+    python = _ondemand.forecast_python()
     if not python:
         raise HTTPException(
             status_code=503,
@@ -275,31 +277,45 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) ->
                 "(see README) or set FORECAST_PYTHON."
             ),
         )
-    async with _FORECAST_REFRESH_LOCK:
-        current = build_forecast_tool_view(sym)
-        need_fetch = bool(fetch and not _data_is_wallclock_current(current))
-        if _is_current(current) and not need_fetch:
-            return {"status": "already_latest", "view": current}
-        try:
+
+    def _acquire_forecast_lock():
+        lf = getattr(_ondemand, "forecast_lock", None)
+        if lf is None:
+            return contextlib.nullcontext()
+        if callable(lf):
+            return lf()
+        if hasattr(lf, "__enter__") and hasattr(lf, "__exit__"):
+            return lf
+        return contextlib.nullcontext()
+
+    def _run_locked() -> tuple[str, Any, bytes, bytes, int]:
+        with _acquire_forecast_lock():
+            cur = build_forecast_tool_view(sym)
+            nf = bool(fetch and not _data_is_wallclock_current(cur))
+            if _is_current(cur) and not nf:
+                return ("already_latest", cur, b"", b"", 0)
             cmd = [python, "-m", "src.stages.forecast", "refresh", "--symbol", sym]
-            if need_fetch:
+            if nf:
                 cmd.append("--fetch")
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
+            proc = subprocess.run(
+                cmd,
                 cwd=str(resolve_project_root()),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 env=os.environ.copy(),
+                timeout=600,
+                check=False,
             )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
-        except asyncio.TimeoutError as exc:
-            try:
-                proc.kill()
-                await proc.communicate()
-            except Exception:
-                pass
+            return ("ran", None, proc.stdout or b"", proc.stderr or b"", proc.returncode)
+
+    async with _FORECAST_REFRESH_LOCK:
+        try:
+            kind, cur_view, stdout, stderr, returncode = await asyncio.to_thread(_run_locked)
+        except subprocess.TimeoutExpired as exc:
             raise HTTPException(status_code=504, detail="TimesFM forecast refresh timed out") from exc
-        if proc.returncode != 0:
+        if kind == "already_latest":
+            return {"status": "already_latest", "view": cur_view}
+        if returncode != 0:
             detail = (stderr.decode("utf-8", "replace") + "\n" + stdout.decode("utf-8", "replace")).strip()[-1200:]
             raise HTTPException(status_code=502, detail=f"TimesFM refresh failed: {detail}")
     refreshed = build_forecast_tool_view(sym)
@@ -352,8 +368,8 @@ async def llm_strategy_single_run(symbol: str = "XAUTUSDT", fetch: bool = True,
 
 @router.get("/llm-strategy/latest")
 def llm_strategy_latest(symbol: str = "XAUTUSDT") -> dict[str, Any]:
-    """Read the newest persisted research record (never calls the LLM)."""
-    from src.pipeline.llm_strategy.runner import read_latest_run
+    """Read the newest persisted manual research record (skips live_loop runs; never calls LLM)."""
+    from src.pipeline.llm_strategy.runner import list_runs
     from src.pipeline.forecast.view import supported_symbols
     from src.utils.symbol_utils import resolve_symbol
 
@@ -363,7 +379,11 @@ def llm_strategy_latest(symbol: str = "XAUTUSDT") -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if sym not in supported_symbols():
         raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
-    rec = read_latest_run(sym)
+    manual_runs = [
+        r for r in list_runs(sym)
+        if not str((r.get("transport") or {}).get("kind") or "").startswith("live_loop")
+    ]
+    rec = manual_runs[-1] if manual_runs else None
     sub = None
     if rec and rec.get("run_id"):
         from src.pipeline.llm_strategy.live_submit import read_submission
@@ -466,6 +486,8 @@ async def llm_strategy_submit_live(req: LLMSubmitLiveRequest) -> dict[str, Any]:
     rec = read_run(sym, req.run_id)
     if rec is None:
         raise HTTPException(status_code=404, detail="LLM strategy run not found")
+    if str((rec.get("transport") or {}).get("kind") or "").startswith("live_loop"):
+        raise HTTPException(status_code=409, detail="live_loop LLM run cannot be manually submitted via Tools OTOCO")
     try:
         sub = await asyncio.to_thread(submit_otoco_order, rec)
         ensure_otoco_monitor()

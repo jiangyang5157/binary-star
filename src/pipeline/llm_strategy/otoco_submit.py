@@ -17,16 +17,16 @@ import time
 from typing import Optional
 
 from src.execution import live_loop as live_loop_module
-from src.execution.executor import buffered_sl
+from src.execution.executor import load_executor_config
+from src.execution.manual_margin import compute_sl_limit_price, floor_qty
 from src.pipeline.data import load_system_config
-from src.pipeline.strategy_decision.config import cost_model
 from src.store.io import read_json
 from src.store.keys import now_iso
 from src.store.paths import data_root_for
 
 from .live_submit import (
     SUBMISSION_SCHEMA, LiveSubmitError,
-    build_live_view, read_submission, write_submission,
+    build_live_view, is_live_loop_record, read_submission, write_submission,
 )
 
 OTOCO_KIND = "otoco"
@@ -60,9 +60,8 @@ def is_retryable_rejected(submission: Optional[dict]) -> bool:
 
 
 def _stop_limit_price(symbol: str, ticket: dict) -> float:
-    """Match the existing FixedSlTpPolicy SL-limit offset, shared via cost_model."""
-    buffer = float(cost_model(symbol).get("sl_slippage_buffer") or 0.0)
-    return buffered_sl(float(ticket["stop_loss"]), buffer, str(ticket["side"]).upper())
+    """Compute buffered SL-limit price via shared manual_margin primitive (no Step4 dep)."""
+    return compute_sl_limit_price(symbol, str(ticket["side"]).upper(), float(ticket["stop_loss"]))
 
 
 def _order_ids_from_response(resp: dict) -> list:
@@ -93,6 +92,10 @@ def submit_otoco_order(record: dict, *, now_ms: Optional[int] = None,
     the ticket qty by BinanceMarginClient.place_otoco_order.
     """
     with _SUBMIT_LOCK:
+        if not isinstance(record, dict):
+            raise LiveSubmitError("invalid run record")
+        if is_live_loop_record(record):
+            raise LiveSubmitError("automated live_loop runs cannot be submitted via manual OTOCO")
         if not live_loop_module.live_available():
             raise LiveSubmitError("LIVE is not configured (Binance credentials missing)")
         cfg = load_system_config()
@@ -103,13 +106,17 @@ def submit_otoco_order(record: dict, *, now_ms: Optional[int] = None,
             raise LiveSubmitError("this run already has a live submission; create a new LLM run to submit again")
 
         _view, ticket = build_live_view(record, now_ms=now_ms)
+        ex = load_executor_config(symbol)
+        qty = floor_qty(float(ticket["qty"]), ex.precision_qty)
+        if qty < ex.min_order_qty:
+            raise LiveSubmitError(f"floored qty {qty} is below min_order_qty {ex.min_order_qty}")
         from src.infrastructure.binance.margin_client import BinanceMarginClient
         owns_client = client is None
         client = client or BinanceMarginClient()
         side = _entry_side(ticket["side"])
         try:
             resp = client.place_otoco_order_response(
-                symbol, side, float(ticket["qty"]), float(ticket["limit_price"]),
+                symbol, side, qty, float(ticket["limit_price"]),
                 float(ticket["take_profit"]), float(ticket["stop_loss"]),
                 _stop_limit_price(symbol, ticket),
             )

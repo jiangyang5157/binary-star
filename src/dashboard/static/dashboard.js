@@ -20,10 +20,16 @@
   function badge(text, cls) { return '<span class="badge ' + (cls || "neutral") + '">' + esc(text) + '</span>'; }
   function sideBadge(s) { s = String(s == null ? "" : s).toLowerCase(); return s === "long" ? badge("LONG", "bull") : s === "short" ? badge("SHORT", "bear") : badge("—", "neutral"); }
   function actionBadge(a) { return a === "enter" ? badge("ENTER", "gold") : badge("HOLD", "neutral"); }
-  function sourceBadge(stage) {
+  function isLlmLive(row) {
+    if (!row) return false;
+    var ll = row.llm || {};
+    var kind = String((ll.transport && ll.transport.kind) || "");
+    return !!(ll.is_live_loop || kind.indexOf("live_loop") === 0 || row.release === "llm_live_loop");
+  }
+  function sourceBadge(stage, row) {
     if (stage === "portfolio_decision") return badge("portfolio", "neutral");
     if (stage === "strategy_decision") return badge("strategy", "neutral");
-    if (stage === "llm_strategy_run") return badge("LLM single-run", "gold");
+    if (stage === "llm_strategy_run") return isLlmLive(row) ? badge("LLM live", "bull") : badge("LLM single-run", "gold");
     return badge(stage || "—", "neutral");
   }
   function outcomeBadge(o) { return o === "tp" ? badge("TP", "bull") : o === "sl" ? badge("SL", "bear") : o === "timeout" ? badge("TIMEOUT", "warn") : badge(o || "—", "neutral"); }
@@ -32,7 +38,22 @@
     var m = r.mode ? String(r.mode).toLowerCase() : "";
     return badge("ACTUAL" + (m ? " (" + m + ")" : " (executed)"), "bull");
   }
-  function api(url, opts) { return fetch(url, Object.assign({headers: {Accept: "application/json"}}, opts || {})).then(function (r) { if (!r.ok) return r.json().then(function (x) { throw new Error(x.detail || ("HTTP " + r.status)); }); return r.json(); }); }
+  function api(url, opts) {
+    return fetch(url, Object.assign({headers: {Accept: "application/json"}}, opts || {})).then(function (r) {
+      return r.text().then(function (txt) {
+        var body = null;
+        if (txt) {
+          try { body = JSON.parse(txt); } catch (e) { body = null; }
+        }
+        if (!r.ok) {
+          var detail = (body && typeof body === "object" && body.detail) ? body.detail : (txt ? txt.slice(0, 240) : ("HTTP " + r.status));
+          throw new Error(detail);
+        }
+        if (body == null) throw new Error("Invalid JSON response (HTTP " + r.status + ")");
+        return body;
+      });
+    });
+  }
   function banner(el, text, cls) { if (typeof el === "string") el = document.getElementById(el); if (el) el.innerHTML = '<div class="notice ' + (cls || "") + '">' + esc(text) + '</div>'; }
   function bindingsHtml(bindings) {
     var syms = Object.keys(bindings || {});
@@ -50,7 +71,7 @@
     if (!rows || !rows.length) return '<tr><td colspan="' + (withSource ? 9 : 8) + '" class="muted" style="padding:24px;text-align:center">No decisions for this filter. Generate strategy decisions first or switch Action.</td></tr>';
     return rows.map(function (r) {
       var a = r.audit; var out = a ? outcomeBadge(a.exit_reason) + ' <span class="mono">' + rowNum(a.pnl_r) + 'R</span>' : '<span class="muted">—</span>';
-      return '<tr' + (clickable ? ' data-dec="' + esc(r.symbol + "|" + r.key) + '" style="cursor:pointer"' : '') + '><td class="mono" data-label="Time">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td>' + (withSource ? '<td data-label="Source">' + sourceBadge(r.source_stage) + '</td>' : '') + '<td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Action">' + (r.source_stage === "llm_strategy_run" && r.source_action ? badge(r.source_action, r.action === "enter" ? "gold" : "neutral") : actionBadge(r.action)) + '</td><td class="small muted" data-label="Suppressed">' + esc((r.suppressed_by_priority || []).join(", ") || "—") + '</td><td data-label="Outcome">' + out + '</td></tr>';
+      return '<tr' + (clickable ? ' data-dec="' + esc(r.symbol + "|" + r.key) + '" style="cursor:pointer"' : '') + '><td class="mono" data-label="Time">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td>' + (withSource ? '<td data-label="Source">' + sourceBadge(r.source_stage, r) + '</td>' : '') + '<td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Action">' + (r.source_stage === "llm_strategy_run" && r.source_action ? badge(r.source_action, r.action === "enter" ? "gold" : "neutral") : actionBadge(r.action)) + '</td><td class="small muted" data-label="Suppressed">' + esc((r.suppressed_by_priority || []).join(", ") || "—") + '</td><td data-label="Outcome">' + out + '</td></tr>';
     }).join("");
   }
   function decisionTable(rows, clickable, withSource) {
@@ -60,7 +81,7 @@
   function auditRows(rows) {
     if (!rows || !rows.length) return '<tr><td colspan="10" class="muted" style="padding:24px;text-align:center">No resolved outcome audits yet. Audit runs need future raw bars + portfolio_decision / strategy_decision source.</td></tr>';
     return rows.map(function (r) {
-      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + (r.source_stage === "llm_strategy_run" ? " " + sourceBadge(r.source_stage) : "") + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
+      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + (r.source_stage === "llm_strategy_run" ? " " + sourceBadge(r.source_stage, r) : "") + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
     }).join("");
   }
   function auditTable(rows) {
@@ -91,7 +112,7 @@
       aa.sort(function (a, b) { return (b.exit_ts || b.ts) - (a.exit_ts || a.ts); });
       document.getElementById("v2-latest-actual").innerHTML = auditTable(aa);
       document.querySelectorAll("#v2-latest-decisions tr[data-dec]").forEach(function (tr) { tr.onclick = function () { location.href = "/decisions"; }; });
-      document.querySelectorAll("#v2-latest-audits tr[data-audit]").forEach(function (tr) { tr.onclick = function () { location.href = "/audits"; }; });
+      document.querySelectorAll("#v2-latest-audits tr[data-audit], #v2-latest-actual tr[data-audit]").forEach(function (tr) { tr.onclick = function () { location.href = "/audits"; }; });
     } catch (e) { banner("v2-banner", "Load failed: " + e.message, "warn"); }
   }
 
@@ -157,25 +178,38 @@
     function llmDecisionDetail(d) {
       var ll = d.llm || {}, s = ll.sizing || {}, v = ll.validation || {};
       var sub = ll.submission, f = ll.facts || {};
-      var src = ll.source_action || d.source_action || d.action;
-      var isLimit = src === "LIMIT";
+      var src = String(ll.source_action || d.source_action || d.action || "").toUpperCase();
+      var isMarket = src === "MARKET";
+      var isOrder = src === "LIMIT" || isMarket;
       var oi = (d.selected && d.selected.order_intent) || {};
       var html = '<div class="row wrap" style="margin-bottom:10px">' + badge(d.symbol, "neutral") +
-        badge(src, isLimit ? "gold" : "neutral") + (isLimit ? sideBadge(d.side) : "") +
-        badge("LLM single-run", "gold") +
+        badge(src, isOrder ? "gold" : "neutral") + (isOrder ? sideBadge(d.side) : "") +
+        sourceBadge(d.source_stage, d) +
         (ll.decision && ll.decision.confidence != null
           ? ' <span class="badge neutral" title="LLM self-reported; record only, not used in sizing">confidence ' +
             esc(fmt(ll.decision.confidence, 2)) + "</span>" : "") + '</div>';
       html += '<div class="small muted" style="margin-bottom:10px">run ' + esc(ll.run_id || "") +
         ' · ' + esc(fmtTs(d.ts)) + ' · ' +
         esc(ll.is_chat_manual ? "chat manual · model unknown" : ((ll.model && ll.model.id) || "")) + '</div>';
-      if (isLimit) {
+      if (isOrder) {
+        var orderFields = isMarket
+          ? [["Entry (ref)", fmt(oi.entry != null ? oi.entry : ll.reference_price, 2)],
+             ["Stop loss", fmt(oi.stop_loss, 2)],
+             ["Take profit", fmt(oi.take_profit, 2)],
+             ["Order type", "MARKET"],
+             ["Reference price", fmt(ll.reference_price, 2)],
+             ["Status", String(ll.status || "—")],
+             ["Run", String(ll.run_id || "").slice(0, 16)]]
+          : [["Limit", fmt(oi.limit_price != null ? oi.limit_price : oi.entry, 2)],
+             ["Stop loss", fmt(oi.stop_loss, 2)],
+             ["Take profit", fmt(oi.take_profit, 2)],
+             ["Valid for", (ll.valid_for_hours == null ? "—" : ll.valid_for_hours + "h")],
+             ["Reference price", fmt(ll.reference_price, 2)],
+             ["Valid until", fmtTs(ll.valid_until_ms)],
+             ["Status", String(ll.status || "—")],
+             ["Run", String(ll.run_id || "").slice(0, 16)]];
         html += '<div class="section-head"><h2>LLM order</h2><span class="hint">raw proposal · validation is advisory</span></div><div class="grid grid-4">' +
-          [["Limit", fmt(oi.limit_price != null ? oi.limit_price : oi.entry, 2)], ["Stop loss", fmt(oi.stop_loss, 2)],
-           ["Take profit", fmt(oi.take_profit, 2)], ["Valid for", (ll.valid_for_hours == null ? "—" : ll.valid_for_hours + "h")],
-           ["Reference price", fmt(ll.reference_price, 2)], ["Valid until", fmtTs(ll.valid_until_ms)],
-           ["Status", String(ll.status || "—")], ["Run", String(ll.run_id || "").slice(0, 16)]]
-            .map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + esc(x[1]) + '</span></div>'; }).join("") + '</div>';
+          orderFields.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + esc(x[1]) + '</span></div>'; }).join("") + '</div>';
       } else {
         html += '<div class="notice">HOLD — no LLM order.</div>';
       }
@@ -233,7 +267,8 @@
       var sel = document.getElementById("d2-symbol");
       if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
       var c = d.counts || {};
-      document.getElementById("d2-count").textContent = (sym || act) ? (d.total + " filtered / " + (c.all != null ? c.all : d.total) + " total · " + (c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD" : "")) : ((c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD · " : "") + d.total + " total");
+      var hasFilter = !!(sym || act || (src && src !== "all"));
+      document.getElementById("d2-count").textContent = hasFilter ? (d.total + " filtered / " + (c.all != null ? c.all : d.total) + " total · " + (c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD" : "")) : ((c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD · " : "") + d.total + " total");
       document.getElementById("d2-body").innerHTML = decisionRows(d.rows || [], true, true);
       renderPager((d.rows || []).length);
       document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) { tr.onclick = function () { var a = tr.getAttribute("data-dec").split("|"); showDecision(a[0], a[1]); }; });
@@ -265,8 +300,8 @@
   async function initAudits() {
     var last = [];
     function renderAuditDetail(r) {
-      var k = [["Outcome", outcomeBadge(r.exit_reason)], ["Net R", rowNum(r.pnl_r)], ["Gross R", rowNum(r.gross_r)], ["Fee R", rowNum(r.fee_r)], ["Symbol", r.symbol], ["Source", r.source_stage || "—"], ["Release", r.release || "—"], ["Priority", r.priority == null ? "—" : r.priority], ["Side", r.side || "—"], ["Entry", fmt(r.entry, 2)], ["Exit", fmt(r.exit, 2)], ["Bars held", r.bars_held == null ? "—" : r.bars_held], ["Fill wait", r.fill_wait_bars == null ? "—" : r.fill_wait_bars + " bars"], ["Decision TS", fmtTs(r.ts)], ["Exit TS", fmtTs(r.exit_ts)], ["Basis", r.basis || "—"], ["Counterfactual", r.counterfactual ? "true" : "false"], ["Execution ref", r.execution_ref == null ? "null (not actual)" : r.execution_ref], ["Actual", r.actual ? "true" : "false"], ["Mode", r.mode || "—"], ["Qty", r.qty == null ? "—" : fmt(r.qty, 4)], ["Owner", r.owner || "—"]];
-      return '<div class="grid grid-4">' + k.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + (typeof x[1] === "string" && x[1].indexOf("<span") === 0 ? x[1] : esc(x[1])) + '</span></div>'; }).join("") + '</div>' +
+      var k = [["Outcome", outcomeBadge(r.exit_reason), true], ["Net R", rowNum(r.pnl_r)], ["Gross R", rowNum(r.gross_r)], ["Fee R", rowNum(r.fee_r)], ["Symbol", r.symbol], ["Source", r.source_stage || "—"], ["Release", r.release || "—"], ["Priority", r.priority == null ? "—" : r.priority], ["Side", r.side || "—"], ["Entry", fmt(r.entry, 2)], ["Exit", fmt(r.exit, 2)], ["Bars held", r.bars_held == null ? "—" : r.bars_held], ["Fill wait", r.fill_wait_bars == null ? "—" : r.fill_wait_bars + " bars"], ["Decision TS", fmtTs(r.ts)], ["Exit TS", fmtTs(r.exit_ts)], ["Basis", r.basis || "—"], ["Counterfactual", r.counterfactual ? "true" : "false"], ["Execution ref", r.execution_ref == null ? "null (not actual)" : r.execution_ref], ["Actual", r.actual ? "true" : "false"], ["Mode", r.mode || "—"], ["Qty", r.qty == null ? "—" : fmt(r.qty, 4)], ["Owner", r.owner || "—"]];
+      return '<div class="grid grid-4">' + k.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + (x[2] === true ? x[1] : esc(x[1])) + '</span></div>'; }).join("") + '</div>' +
         '<div class="notice" style="margin-top:14px">' + (r.actual ? 'Actual execution audit · basis <code>executed_order</code> · mode ' + esc(r.mode || '—') + ' · execution_ref ' + esc(r.execution_ref || '—') + '.' : 'Research selected-decision counterfactual; not an executed trade. Actual execution is tracked separately (basis <code>executed_order</code>).') + '</div>' +
         '<details class="fold" style="margin-top:10px"><summary>Debug / keys</summary><pre class="raw">' + esc(JSON.stringify({key: r.key, source_key: r.source_key, source_stage: r.source_stage, deadline_ms: r.deadline_ms}, null, 2)) + '</pre></details>';
     }
@@ -415,12 +450,17 @@
     var p = d.profile || {};
     document.getElementById("data2-profile").innerHTML = [["Profile", p.id], ["Micro / macro", (p.micro || "—") + " / " + (p.macro || "—")], ["Decision grid", (p.decision_interval_minutes || "—") + " min · micro " + (p.micro || "—")], ["Outcome audit timeout", (p.audit_timeout_macro_bars == null ? "—" : p.audit_timeout_macro_bars + " macro bars (~" + p.audit_timeout_macro_bars + "h)")]].map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
     document.getElementById("data2-bindings").innerHTML = bindingsHtml(d.bindings || {});
-    var rows = Object.keys(d.symbols || {}).map(function (s) { var x = d.symbols[s] || {}; var c = x.decisions || {}; return '<tr><td class="mono" data-label="Symbol">' + esc(s) + '</td><td class="num" data-label="Market observations">' + esc(x.observations) + '</td><td class="mono small" data-label="Coverage from">' + esc(fmtFileTs(x.first)) + '</td><td class="mono small" data-label="Coverage to">' + esc(fmtFileTs(x.last)) + '</td><td class="num" data-label="Portfolio decisions">' + esc(c.portfolio_decision || 0) + '</td><td class="num" data-label="Strategy decisions">' + esc(c.strategy_decision || 0) + '</td><td class="num" data-label="Outcome audits (research)">' + esc(c.portfolio_outcome_audit || 0) + '</td><td class="num" data-label="Actual audits (executed)">' + esc(c.execution_outcome_audit || 0) + '</td><td class="num" data-label="Ledger closed">' + esc((x.ledger || {}).closed || 0) + '</td></tr>'; }).join("");
+    var rows = Object.keys(d.symbols || {}).map(function (s) {
+      var x = d.symbols[s] || {}; var c = x.decisions || {}; var led = x.ledger || {};
+      var llmN = c.llm_strategy_run || 0;
+      var paperClosed = led.paper_closed || 0;
+      return '<tr><td class="mono" data-label="Symbol">' + esc(s) + '</td><td class="num" data-label="Market observations">' + esc(x.observations) + '</td><td class="mono small" data-label="Coverage from">' + esc(fmtFileTs(x.first)) + '</td><td class="mono small" data-label="Coverage to">' + esc(fmtFileTs(x.last)) + '</td><td class="num" data-label="Portfolio decisions">' + esc(c.portfolio_decision || 0) + '</td><td class="num" data-label="Strategy decisions">' + esc(c.strategy_decision || 0) + (llmN ? ' <span class="small muted">(LLM ' + esc(llmN) + ')</span>' : '') + '</td><td class="num" data-label="Outcome audits (research)">' + esc(c.portfolio_outcome_audit || 0) + '</td><td class="num" data-label="Actual audits (executed)">' + esc(c.execution_outcome_audit || 0) + '</td><td class="num" data-label="Ledger closed">' + esc(led.closed || 0) + (paperClosed ? ' <span class="small muted">(paper ' + esc(paperClosed) + ')</span>' : '') + '</td></tr>';
+    }).join("");
     document.getElementById("data2-symbols").innerHTML = rows;
   }
 
   async function initLive() {
-    var liveAvailable = false, state = {}, symbolList = [], accountData = {};
+    var liveAvailable = false, state = {}, symbolList = [], accountData = {}, previewCache = {}, livePollInFlight = false;
     var MODE_KEY = "binarystar.live.mode";
     var liveMode = "paper";
     try { if (localStorage.getItem(MODE_KEY) === "live") liveMode = "live"; } catch (e) {}
@@ -663,26 +703,36 @@
       '</section>';
       return html;
     }
-    async function preview(sym) {
+    async function preview(sym, force) {
       var box = document.querySelector('[data-live-preview="' + sym + '"]'); if (!box) return;
       var isPaper = isPaperMode(sym);
       var err = riskErrorFor(sym); var capErr = capErrorFor(sym);
       var errEl = document.querySelector('[data-live-risk-error="' + sym + '"]'); if (errEl) errEl.textContent = err;
       var capEl = document.querySelector('[data-live-cap-error="' + sym + '"]'); if (capEl) capEl.textContent = capErr;
       var eqErrEl = document.querySelector('[data-live-equity-error="' + sym + '"]'); if (eqErrEl) eqErrEl.textContent = "";
-      if (err || capErr) { box.innerHTML = '<div class="live-preview-empty">Size preview: fix Risk % / Cap first.</div>'; return; }
-      if (!isPaper && !liveAvailable) { box.innerHTML = '<div class="live-preview-empty">LIVE not configured — add Binance Spot Margin Cross credentials to .env, then restart. Paper Live still works.</div>'; return; }
+      if (err || capErr) { delete previewCache[sym]; box.innerHTML = '<div class="live-preview-empty">Size preview: fix Risk % / Cap first.</div>'; return; }
+      if (!isPaper && !liveAvailable) { delete previewCache[sym]; box.innerHTML = '<div class="live-preview-empty">LIVE not configured — add Binance Spot Margin Cross credentials to .env, then restart. Paper Live still works.</div>'; return; }
       var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
+      var sess = (window.__liveSessions || {})[sym] || {};
+      var stratMode = (sess.running || sess.stopping) ? (sess.strategy_mode || st.strategy || "llm") : (st.strategy || "llm");
       var eqEl = document.querySelector('[data-live-equity="' + sym + '"]');
       var eqVal = eqEl && eqEl.value !== "—" && eqEl.value !== "" ? Number(eqEl.value) : null;
-      if (isPaper && (eqVal == null || !isFinite(eqVal) || eqVal <= 0)) { box.innerHTML = '<div class="live-preview-empty">Set Paper equity to preview simulated size.</div>'; return; }
-      if (!isPaper && cap == null && eqVal == null) { box.innerHTML = '<div class="live-preview-empty">Start Live to fetch realtime equity & preview size.</div>'; return; }
+      if (isPaper && (eqVal == null || !isFinite(eqVal) || eqVal <= 0)) { delete previewCache[sym]; box.innerHTML = '<div class="live-preview-empty">Set Paper equity to preview simulated size.</div>'; return; }
+      if (!isPaper && cap == null && eqVal == null) { delete previewCache[sym]; box.innerHTML = '<div class="live-preview-empty">Start Live to fetch realtime equity & preview size.</div>'; return; }
+      var decRef = (sess.last_decision && sess.last_decision.decision_ref) || "";
+      var pKey = [isPaper ? "paper" : "live", stratMode, risk, cap, eqVal, decRef, liveAvailable].join("|");
+      if (!force && previewCache[sym] && previewCache[sym].key === pKey) {
+        box.innerHTML = previewCache[sym].html;
+        return;
+      }
       try {
         var eqParam = (eqVal != null && isFinite(eqVal)) ? "&balance_usdt=" + encodeURIComponent(eqVal) : "";
-        var d = await api("/api/live/preflight?symbol=" + encodeURIComponent(sym) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : "") + eqParam);
+        var d = await api("/api/live/preflight?symbol=" + encodeURIComponent(sym) + "&strategy_mode=" + encodeURIComponent(stratMode) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : "") + eqParam);
         if (!isPaper && d && d.equity_source === "binance" && d.risk_base_usdt != null) { var eqEl2 = document.querySelector('[data-live-equity="' + sym + '"]'); if (eqEl2) eqEl2.value = Number(d.risk_base_usdt).toFixed(2); }
-        box.innerHTML = previewText(d);
-      } catch (e) { box.innerHTML = '<div class="live-preview-empty">Size preview failed: ' + esc(e.message) + '</div>'; }
+        var rendered = previewText(d);
+        previewCache[sym] = { key: pKey, html: rendered };
+        box.innerHTML = rendered;
+      } catch (e) { delete previewCache[sym]; box.innerHTML = '<div class="live-preview-empty">Size preview failed: ' + esc(e.message) + '</div>'; }
     }
     function renderModeBar(d) {
       var bar = document.getElementById("live-mode-bar"); if (!bar) return;
@@ -735,7 +785,7 @@
         var a = await api("/api/audits?basis=actual&limit=8");
         document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>';
       } catch (e) { /* keep */ }
-      await Promise.all(symbolList.map(preview));
+      await Promise.all(symbolList.map(function (sym) { return preview(sym, false); }));
     }
     async function startSymbol(sym) {
       var isPaper = liveMode === "paper";
@@ -778,7 +828,7 @@
         var ss = (window.__liveSessions || {})[sym] || {}; var sm = (ss.running || ss.stopping) ? (ss.mode === "paper" ? "paper" : "live") : liveMode;
         startBtn.disabled = !!(ss.running || ss.stopping) || !!riskErrorFor(sym) || !!capErrorFor(sym) || (sm === "paper" ? false : (!liveAvailable));
       }
-      clearTimeout(t._previewTimer); t._previewTimer = setTimeout(function () { preview(sym); }, 300);
+      clearTimeout(t._previewTimer); t._previewTimer = setTimeout(function () { preview(sym, true); }, 300);
     });
     sectionsEl.addEventListener("change", function (ev) {
       var t = ev.target; var kind = t.getAttribute ? t.getAttribute("data-live-input") : null; if (!kind) return;
@@ -787,15 +837,17 @@
     });
     try { await load(); } catch (e) { document.getElementById("v2-banner").innerHTML = '<div class="notice bad">Load failed: ' + esc(e.message) + ' — retrying…</div>'; }
     async function pollLive() {
-      if (document.hidden) return;
+      if (document.hidden || livePollInFlight) return;
       var a = document.activeElement; if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return; // don't wipe while editing risk/cap
+      livePollInFlight = true;
       try { await load(); } catch (e) { var u = document.getElementById("live-updated"); if (u) u.textContent = "update failed: " + e.message; }
+      finally { livePollInFlight = false; }
     }
     window.__livePoll = setInterval(pollLive, 15000);
   }
 
   async function initLogs() {
-    var autoTimer = null, activeComp = "", page = 0, pageSize = 100, qTimer = null;
+    var autoTimer = null, activeComp = "", page = 0, pageSize = 100, qTimer = null, logsInFlight = false;
     try { var b = await api("/api/bindings"); window.__knownSymbols = (b && b.symbols) || []; } catch (e) { window.__knownSymbols = []; }
     var fbox = document.querySelector(".filters");
     if (fbox) fbox.classList.add("lg-filters");   // backward compatible with cached old template
@@ -842,60 +894,73 @@
       document.getElementById("lg-last").onclick = function () { page = pages - 1; load(); };
       document.getElementById("lg-pagesize").onchange = function (e) { pageSize = Number(e.target.value || 100); page = 0; load(); };
     }
-    async function load() {
-      var d = await api("/api/logs?limit=20000&window=1440");
-      var all = d.logs || []; var win = Number(document.getElementById("lg-window").value || 1440) * 60000;
-      var now = Date.now();
-      var inWin = all.filter(function (r) { return parseLog(r) >= now - win; });
-      var symbols = {};
-      (window.__knownSymbols || []).forEach(function (s) { symbols[s] = 1; });
-      inWin.forEach(function (r) { if (r.symbol) symbols[String(r.symbol).toUpperCase()] = 1; });
-      var symSel = document.getElementById("lg-symbol");
-      if (symSel) {
-        var existing = {};
-        Array.prototype.forEach.call(symSel.options, function (o) { existing[o.value] = 1; });
-        Object.keys(symbols).sort().forEach(function (s) { if (!existing[s]) { var o = document.createElement("option"); o.value = s; o.textContent = s; symSel.appendChild(o); } });
+    async function load(isAuto) {
+      if (isAuto && (document.hidden || logsInFlight)) return;
+      logsInFlight = true;
+      try {
+        var winMin = Number((document.getElementById("lg-window") || {}).value || 1440);
+        var d = await api("/api/logs?limit=20000&window=" + encodeURIComponent(winMin));
+        var all = d.logs || []; var win = winMin * 60000;
+        var now = Date.now();
+        var inWin = all.filter(function (r) { return parseLog(r) >= now - win; });
+        var symbols = {};
+        (window.__knownSymbols || []).forEach(function (s) { symbols[s] = 1; });
+        inWin.forEach(function (r) { if (r.symbol) symbols[String(r.symbol).toUpperCase()] = 1; });
+        var symSel = document.getElementById("lg-symbol");
+        if (symSel) {
+          var existing = {};
+          Array.prototype.forEach.call(symSel.options, function (o) { existing[o.value] = 1; });
+          Object.keys(symbols).sort().forEach(function (s) { if (!existing[s]) { var o = document.createElement("option"); o.value = s; o.textContent = s; symSel.appendChild(o); } });
+        }
+        var comps = {}; inWin.forEach(function (r) { comps[r.component || "—"] = (comps[r.component || "—"] || 0) + 1; });
+        var chips = document.getElementById("lg-chips");
+        chips.innerHTML = '<button class="chip" data-comp="">All ' + inWin.length + '</button>' + Object.keys(comps).sort().map(function (c) { return '<button class="chip' + (activeComp === c ? " on" : "") + '" data-comp="' + esc(c) + '">' + esc(c) + ' ' + comps[c] + '</button>'; }).join("");
+        chips.querySelectorAll("button[data-comp]").forEach(function (b) { b.onclick = function () { activeComp = b.getAttribute("data-comp") || ""; page = 0; load(false); }; });
+        var rows = filterRows(all, win, symSel);
+        var errs = inWin.filter(function (r) { return r.level === "error"; }).length; var warns = inWin.filter(function (r) { return r.level === "warn"; }).length;
+        var last = inWin.length ? inWin[0].ts : "—";
+        var k = [["Events in window", inWin.length], ["Errors", errs], ["Warnings", warns], ["Last event", last && last !== "—" ? fmtTs(Date.parse(last)) : "—"]];
+        document.getElementById("lg-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
+        var pages = Math.max(1, Math.ceil(rows.length / pageSize));
+        if (page >= pages) page = pages - 1;
+        if (page < 0) page = 0;
+        var paged = rows.slice(page * pageSize, (page + 1) * pageSize);
+        var from = rows.length ? page * pageSize + 1 : 0, to = Math.min(rows.length, (page + 1) * pageSize);
+        document.getElementById("lg-count").textContent = rows.length + " events" + (activeComp ? " · " + activeComp : "") + (rows.length ? " · showing " + from + "–" + to : "");
+        function logMsg(r) {
+          if (r.message) return String(r.message);
+          if (r.error) return String(r.error);
+          if (r.detail) return String(r.detail);
+          var skip = {ts: 1, time: 1, level: 1, component: 1, symbol: 1, event: 1};
+          return Object.keys(r).filter(function (k) { return !skip[k] && r[k] != null && r[k] !== ""; }).map(function (k) {
+            var v = r[k]; if (typeof v === "object") v = JSON.stringify(v);
+            return k + "=" + v;
+          }).join(" · ");
+        }
+        document.getElementById("lg-body").innerHTML = paged.length ? paged.map(function (r) {
+          var flow = r.flow_id || r.run_id || r.request_id || "—";
+          return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(parseLog(r))) + '</td><td data-label="Level">' + levelBadge(r.level) + '</td><td data-label="Component"><span class="badge neutral">' + esc(r.component || "—") + '</span></td><td class="mono" data-label="Symbol">' + esc(r.symbol || "—") + '</td><td data-label="Event">' + esc(r.event || "—") + '</td><td class="mono small" data-label="Flow / Run">' + esc(flow) + '</td><td data-label="Message" style="white-space:normal;line-height:1.5">' + esc(logMsg(r).slice(0, 420)) + '</td></tr>';
+        }).join("") : '<tr><td colspan="7" class="muted" style="padding:24px;text-align:center">No events in this window/filter.</td></tr>';
+        renderPager(rows.length);
+      } finally {
+        logsInFlight = false;
       }
-      var comps = {}; inWin.forEach(function (r) { comps[r.component || "—"] = (comps[r.component || "—"] || 0) + 1; });
-      var chips = document.getElementById("lg-chips");
-      chips.innerHTML = '<button class="chip" data-comp="">All ' + inWin.length + '</button>' + Object.keys(comps).sort().map(function (c) { return '<button class="chip' + (activeComp === c ? " on" : "") + '" data-comp="' + esc(c) + '">' + esc(c) + ' ' + comps[c] + '</button>'; }).join("");
-      chips.querySelectorAll("button[data-comp]").forEach(function (b) { b.onclick = function () { activeComp = b.getAttribute("data-comp") || ""; page = 0; load(); }; });
-      var rows = filterRows(all, win, symSel);
-      var errs = inWin.filter(function (r) { return r.level === "error"; }).length; var warns = inWin.filter(function (r) { return r.level === "warn"; }).length;
-      var last = inWin.length ? inWin[0].ts : "—";
-      var k = [["Events in window", inWin.length], ["Errors", errs], ["Warnings", warns], ["Last event", last && last !== "—" ? fmtTs(Date.parse(last)) : "—"]];
-      document.getElementById("lg-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
-      var pages = Math.max(1, Math.ceil(rows.length / pageSize));
-      if (page >= pages) page = pages - 1;
-      if (page < 0) page = 0;
-      var paged = rows.slice(page * pageSize, (page + 1) * pageSize);
-      var from = rows.length ? page * pageSize + 1 : 0, to = Math.min(rows.length, (page + 1) * pageSize);
-      document.getElementById("lg-count").textContent = rows.length + " events" + (activeComp ? " · " + activeComp : "") + (rows.length ? " · showing " + from + "–" + to : "");
-      function logMsg(r) {
-        if (r.message) return String(r.message);
-        if (r.error) return String(r.error);
-        if (r.detail) return String(r.detail);
-        var skip = {ts: 1, time: 1, level: 1, component: 1, symbol: 1, event: 1};
-        return Object.keys(r).filter(function (k) { return !skip[k] && r[k] != null && r[k] !== ""; }).map(function (k) {
-          var v = r[k]; if (typeof v === "object") v = JSON.stringify(v);
-          return k + "=" + v;
-        }).join(" · ");
-      }
-      document.getElementById("lg-body").innerHTML = paged.length ? paged.map(function (r) {
-        var flow = r.flow_id || r.run_id || r.request_id || "—";
-        return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(parseLog(r))) + '</td><td data-label="Level">' + levelBadge(r.level) + '</td><td data-label="Component"><span class="badge neutral">' + esc(r.component || "—") + '</span></td><td class="mono" data-label="Symbol">' + esc(r.symbol || "—") + '</td><td data-label="Event">' + esc(r.event || "—") + '</td><td class="mono small" data-label="Flow / Run">' + esc(flow) + '</td><td data-label="Message" style="white-space:normal;line-height:1.5">' + esc(logMsg(r)).slice(0, 420) + '</td></tr>';
-      }).join("") : '<tr><td colspan="7" class="muted" style="padding:24px;text-align:center">No events in this window/filter.</td></tr>';
-      renderPager(rows.length);
-      var auto = document.getElementById("lg-auto");
-      if (auto && auto.checked && !autoTimer) autoTimer = setInterval(load, 10000);
-      if (auto && !auto.checked && autoTimer) { clearInterval(autoTimer); autoTimer = null; }
     }
-    document.getElementById("lg-refresh").onclick = load;
-    function resetAndLoad() { page = 0; load(); }
+    document.getElementById("lg-refresh").onclick = function () { load(false); };
+    function resetAndLoad() { page = 0; load(false); }
     ["lg-window", "lg-level", "lg-symbol"].forEach(function (id) { document.getElementById(id).onchange = resetAndLoad; });
-    document.getElementById("lg-q").oninput = function () { page = 0; clearTimeout(qTimer); qTimer = setTimeout(load, 180); };
-    document.getElementById("lg-auto").onchange = function () { if (document.getElementById("lg-auto").checked) load(); else load(); };
-    await load();
+    document.getElementById("lg-q").oninput = function () { page = 0; clearTimeout(qTimer); qTimer = setTimeout(function () { load(false); }, 180); };
+    document.getElementById("lg-auto").onchange = function () {
+      var checked = document.getElementById("lg-auto").checked;
+      if (checked) {
+        if (!autoTimer) autoTimer = setInterval(function () { load(true); }, 10000);
+        load(false);
+      } else if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+      }
+    };
+    await load(false);
   }
 
   document.addEventListener("DOMContentLoaded", function () {

@@ -48,18 +48,23 @@ def preview_sizing(intent: OrderIntent, cfg: ExecutorConfig, *,
     pct = float(risk_pct_override) if risk_pct_override is not None else float(intent.risk_pct)
     risk_usdt = risk_base * pct / 100.0
     notional_cap = cap if cap is not None else equity
-    qty = target_qty(intent.entry_ref, intent.stop_loss, notional_cap, risk_usdt, cfg)
+    entry = (
+        float(intent.limit_price)
+        if (str(intent.order_type or "").lower() == "limit" and intent.limit_price is not None)
+        else float(intent.entry_ref)
+    )
+    qty = target_qty(entry, intent.stop_loss, notional_cap, risk_usdt, cfg)
     if risk_base <= 0 or pct <= 0:
         return SizingPreview(False, "risk_base_or_pct_nonpositive", risk_base, source, pct,
-                             risk_usdt, 0.0, notional_cap, 0.0, intent.entry_ref, intent.stop_loss,
+                             risk_usdt, 0.0, notional_cap, 0.0, entry, intent.stop_loss,
                              intent.take_profit, cfg.min_order_qty, intent.side, intent.release,
                              intent.priority, intent.decision_ref)
     if qty <= 0:
         return SizingPreview(False, "below_min_qty", risk_base, source, pct, risk_usdt, 0.0,
-                             notional_cap, 0.0, intent.entry_ref, intent.stop_loss, intent.take_profit,
+                             notional_cap, 0.0, entry, intent.stop_loss, intent.take_profit,
                              cfg.min_order_qty, intent.side, intent.release, intent.priority,
                              intent.decision_ref)
     return SizingPreview(True, "", risk_base, source, pct, risk_usdt, qty, notional_cap,
-                         qty * intent.entry_ref, intent.entry_ref, intent.stop_loss, intent.take_profit,
+                         qty * entry, entry, intent.stop_loss, intent.take_profit,
                          cfg.min_order_qty, intent.side, intent.release, intent.priority,
                          intent.decision_ref)

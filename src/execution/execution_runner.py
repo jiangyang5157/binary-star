@@ -11,9 +11,14 @@ core later. Keep this module free of decision-specific naming.
 """
 from __future__ import annotations
 
+import inspect
 import time
 from typing import Any, List, Optional
 
+import requests
+from binance.error import ClientError, ServerError
+
+from src.execution.binance_broker import AmbiguousOrderError, make_client_order_id
 from src.execution.brokers import Broker, Position
 from src.execution.decision_sources import DecisionSource, DecisionView
 from src.execution.exit_policies import ExitPolicy
@@ -24,6 +29,25 @@ from src.execution.reconciler import ReconcileResult, reconcile
 from src.execution.sizing import preview_sizing
 from src.utils.run_log import log_event
 
+_AMBIGUOUS_ORDER_EXC = (
+    AmbiguousOrderError,
+    ServerError,
+    requests.exceptions.RequestException,
+    TimeoutError,
+    ConnectionError,
+    OSError,
+)
+
+
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+        return name in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+    except (TypeError, ValueError):
+        return False
+
 
 class ExecutionRunner:
     def __init__(self, symbol: str, *, decision_source: DecisionSource, broker: Broker,
@@ -32,13 +56,14 @@ class ExecutionRunner:
                  risk_pct_override: Optional[float] = None,
                  executor_cfg: Optional[ExecutorConfig] = None,
                  run_id: Optional[str] = None, flow_id: Optional[str] = None,
-                 quiet: bool = False):
+                 quiet: bool = False, bar_ms: Optional[int] = None):
         self.symbol = symbol.upper()
         self.decision_source = decision_source
         self.broker = broker
         self.exit_policy = exit_policy
         self.ledger = ledger
         self.mode = str(mode)
+        self.bar_ms = int(bar_ms or getattr(broker, "bar_ms", 0) or 900_000)
         self.balance_usdt = float(balance_usdt)          # paper: simulated equity; live: account equity
         self.cap_usdt = float(cap_usdt) if cap_usdt is not None else None
         self.risk_pct_override = (float(risk_pct_override) if risk_pct_override is not None else None)
@@ -81,12 +106,21 @@ class ExecutionRunner:
                 except Exception:  # noqa: BLE001
                     ok = False
                 if ok:
-                    self.ledger.record_cancelled(ref, ts=int(time.time() * 1000),
-                                                 reason="restart_pending_cleanup")
-                    self._log("order_cancelled", level="warn", execution_ref=ref,
-                              reason="restart_pending_cleanup")
+                    try:
+                        pos_after = self.broker.get_position(self.symbol)
+                    except Exception:  # noqa: BLE001
+                        pos_after = None
+                        ok = False
+                    if ok and pos_after is None:
+                        clear_pending = getattr(self.broker, "clear_pending", None)
+                        if callable(clear_pending):
+                            clear_pending()
+                        self.ledger.record_cancelled(ref, ts=int(time.time() * 1000),
+                                                     reason="restart_pending_cleanup")
+                        self._log("order_cancelled", level="warn", execution_ref=ref,
+                                  reason="restart_pending_cleanup")
                     res = reconcile(self.symbol, self.ledger, self.broker)
-                else:
+                if not ok:
                     self._log("order_cancel_failed", level="warn", execution_ref=ref,
                               reason="restart_pending_cleanup")
         # A fill may happen while the loop is down: broker position exists but the
@@ -94,10 +128,16 @@ class ExecutionRunner:
         if res.status == "open" and res.execution_ref and res.position is not None:
             st = self.ledger.open_state() or {}
             if st.get("submitted") and not st.get("filled"):
+                sub = st.get("submitted") or {}
+                fill_ts = self._infer_fill_ts(
+                    res.position.side,
+                    order_id=sub.get("order_id"),
+                    since_ts=int(sub.get("ts") or 0),
+                )
                 self.ledger.record_filled(
-                    res.execution_ref, ts=int(time.time() * 1000),
+                    res.execution_ref, ts=fill_ts,
                     price=float(res.position.entry_price), qty=float(res.position.qty),
-                    order_id=(st.get("submitted") or {}).get("order_id"))
+                    order_id=sub.get("order_id"))
                 self._log("reconcile_filled_owner", level="warn",
                           execution_ref=res.execution_ref, price=float(res.position.entry_price),
                           qty=float(res.position.qty))
@@ -201,6 +241,18 @@ class ExecutionRunner:
                           decision_ts=(p.get("view").ts if p.get("view") else None),
                           expires_ts=p.get("expires_ts"))
 
+    def _infer_fill_ts(self, side: str, *, order_id: Optional[str] = None,
+                       since_ts: int = 0, fallback_ts: Optional[int] = None) -> int:
+        infer = getattr(self.broker, "infer_fill_ts", None)
+        if callable(infer):
+            try:
+                ts = int(infer(self.symbol, side, order_id=order_id, since_ts=since_ts) or 0)
+                if ts > 0:
+                    return ts
+            except Exception:  # noqa: BLE001
+                pass
+        return int(fallback_ts or time.time() * 1000)
+
     def _has_open_position(self) -> bool:
         return self._open is not None or self.broker.get_position(self.symbol) is not None
 
@@ -228,7 +280,14 @@ class ExecutionRunner:
             return False
         if pos is not None:
             ref = p["execution_ref"]; intent = p.get("intent")
-            self.ledger.record_filled(ref, ts=int(ts or time.time() * 1000),
+            view = p.get("view")
+            fill_ts = self._infer_fill_ts(
+                pos.side,
+                order_id=p.get("order_id"),
+                since_ts=int(getattr(view, "ts", 0) or 0),
+                fallback_ts=(int(ts) if ts else None),
+            )
+            self.ledger.record_filled(ref, ts=fill_ts,
                                       price=float(pos.entry_price), qty=float(pos.qty),
                                       order_id=p.get("order_id"))
             self._open = {"execution_ref": ref, "intent": intent, "needs_protect": True}
@@ -238,13 +297,20 @@ class ExecutionRunner:
             tracker = getattr(self.broker, "track_existing", None)
             if tracker is not None:
                 try:
-                    tracker(pos, int(ts or time.time() * 1000),
+                    tracker(pos, fill_ts,
                             sl=getattr(intent, "stop_loss", None),
                             tp=getattr(intent, "take_profit", None))
                 except Exception:  # noqa: BLE001
                     pass
-            self._protect_open(ref, intent, ts or int(time.time() * 1000))
+            self._protect_open(ref, intent, fill_ts)
             return False
+        # Flat confirmed: now safe to clear broker pending state (P1-4).
+        clear_pending = getattr(self.broker, "clear_pending", None)
+        if callable(clear_pending):
+            try:
+                clear_pending()
+            except Exception:  # noqa: BLE001
+                pass
         self.ledger.record_cancelled(p["execution_ref"], ts=int(ts or 0), reason=reason)
         self._log("order_cancelled", level="warn", execution_ref=p["execution_ref"],
                   decision_ref=(p.get("view").decision_ref if p.get("view") else None),
@@ -280,10 +346,34 @@ class ExecutionRunner:
             pos = self.broker.get_position(self.symbol)
         except Exception:  # noqa: BLE001 - unknown broker state; retry next tick
             return False
-        if pos is None:
-            return False
         sub = st.get("submitted") or {}
-        ts = int(time.time() * 1000)
+        if pos is None:
+            # P0-4 recovery: if a previous ambiguous submission left ledger `submitted`,
+            # query Binance by deterministic clientOrderId; only cancel once confirmed not found.
+            resolver = getattr(self.broker, "resolve_submitted_order", None)
+            coid = make_client_order_id(ref)
+            if callable(resolver) and coid:
+                try:
+                    ostatus, order = resolver(self.symbol, coid)
+                except Exception:  # noqa: BLE001
+                    ostatus, order = "unknown", None
+                if ostatus == "not_found":
+                    self._record_entry_failure(ref, reason="ambiguous_confirmed_not_found")
+                    self._log("order_cancelled", level="warn", execution_ref=ref,
+                              reason="ambiguous_confirmed_not_found")
+                elif ostatus == "found" and isinstance(order, dict):
+                    st_str = str(order.get("status") or "").upper()
+                    exec_qty = float(order.get("executedQty") or 0.0)
+                    if st_str in ("CANCELED", "CANCELLED", "REJECTED", "EXPIRED") and exec_qty <= 0:
+                        self._record_entry_failure(ref, reason="exchange_order_inactive")
+                        self._log("order_cancelled", level="warn", execution_ref=ref,
+                                  reason="exchange_order_inactive")
+            return False
+        ts = self._infer_fill_ts(
+            pos.side,
+            order_id=sub.get("order_id"),
+            since_ts=int(sub.get("ts") or 0),
+        )
         price = float(pos.entry_price or sub.get("entry_ref") or 0.0)
         self.ledger.record_filled(ref, ts=ts, price=price, qty=float(pos.qty),
                                   order_id=sub.get("order_id"))
@@ -436,21 +526,46 @@ class ExecutionRunner:
                     return
         self.ledger.record_submitted(execution_ref, view, intent, sp.qty, mode=self.mode)
         bside = "BUY" if intent.side == "LONG" else "SELL"
+        client_order_id = make_client_order_id(execution_ref)
         expires_ts = None
         limit_price = None
         try:
             if intent.order_type == "limit":
                 limit_price = float(intent.limit_price if intent.limit_price is not None else intent.entry_ref)
-                expires_ts = int(view.ts) + int(intent.pending_timeout_min) * 60_000
+                # P1-3: Real Live compares against wall-clock `now`, so anchor expiry to bar cutoff
+                # (view.ts + bar_ms); Paper compares bar open_time directly.
+                anchor_ts = int(view.ts) + (self.bar_ms if self.mode == "live" else 0)
+                expires_ts = anchor_ts + int(intent.pending_timeout_min) * 60_000
+                limit_kwargs: dict[str, Any] = {
+                    "stop_loss": intent.stop_loss,
+                    "take_profit": intent.take_profit,
+                    "expires_ts": expires_ts,
+                }
+                if client_order_id and _accepts_kwarg(self.broker.place_limit_order, "client_order_id"):
+                    limit_kwargs["client_order_id"] = client_order_id
                 order_id = self.broker.place_limit_order(
-                    self.symbol, bside, sp.qty, limit_price,
-                    stop_loss=intent.stop_loss, take_profit=intent.take_profit,
-                    expires_ts=expires_ts)
+                    self.symbol, bside, sp.qty, limit_price, **limit_kwargs)
             else:
+                mkt_kwargs: dict[str, Any] = {
+                    "stop_loss": intent.stop_loss,
+                    "take_profit": intent.take_profit,
+                }
+                if client_order_id and _accepts_kwarg(self.broker.place_market_order, "client_order_id"):
+                    mkt_kwargs["client_order_id"] = client_order_id
                 order_id = self.broker.place_market_order(
-                    self.symbol, bside, sp.qty,
-                    stop_loss=intent.stop_loss, take_profit=intent.take_profit)
-        except Exception as exc:  # noqa: BLE001 - close the ledger entry; never leave a zombie submitted
+                    self.symbol, bside, sp.qty, **mkt_kwargs)
+        except _AMBIGUOUS_ORDER_EXC as exc:
+            # P0-4: Do NOT mark ledger cancelled on ambiguous network/5xx timeout!
+            # The exchange may have accepted/filled the order; adopt immediately if open,
+            # otherwise leave ledger `submitted` for _adopt_submitted_position() / reconcile().
+            self.last_error = "broker_ambiguous_error"
+            self._log("order_submission_ambiguous", level="error", reason="broker_ambiguous_error",
+                      execution_ref=execution_ref, decision_ref=view.decision_ref,
+                      client_order_id=client_order_id, qty=sp.qty, order_type=intent.order_type,
+                      detail=str(exc)[:160])
+            self._adopt_submitted_position()
+            return
+        except Exception as exc:  # noqa: BLE001 - definite local/client error: close ledger entry
             self.last_error = "broker_error"
             self._record_entry_failure(execution_ref, reason="broker_error")
             self._log("order_skipped", level="warn", reason="broker_error", execution_ref=execution_ref,
@@ -467,7 +582,7 @@ class ExecutionRunner:
                          "order_id": order_id, "view": view,
                          "order_type": intent.order_type, "limit_price": limit_price,
                          "pending_timeout_min": int(intent.pending_timeout_min or 0),
-                         "expires_ts": expires_ts}
+                         "expires_ts": expires_ts, "client_order_id": client_order_id}
         self._log("order_submitted", execution_ref=execution_ref, decision_ref=view.decision_ref,
                   decision_ts=view.ts, release=intent.release, priority=intent.priority,
                   strategy=intent.strategy, side=intent.side, order_type=intent.order_type,
@@ -477,7 +592,18 @@ class ExecutionRunner:
                   take_profit=intent.take_profit, risk_base_usdt=sp.risk_base_usdt,
                   risk_base_source=sp.risk_base_source, risk_pct=sp.risk_pct_effective,
                   risk_usdt=round(sp.risk_usdt, 8), notional_usdt=round(sp.notional_usdt, 4),
-                  order_id=order_id, source_stage=view.source_stage)
+                  order_id=order_id, client_order_id=client_order_id, source_stage=view.source_stage)
+        # P1-2: Live MARKET orders fill immediately on Binance; poll fill + place OCO right away
+        # instead of leaving the position unprotected until the next 15s tick.
+        if intent.order_type == "market" and self.mode == "live":
+            try:
+                self.broker.on_bar(bar)
+                immediate_events = self.broker.drain_events()
+                if immediate_events:
+                    self._process_events(immediate_events)
+            except Exception as exc:  # noqa: BLE001 - retry cleanly on next tick
+                self._log("market_immediate_poll_warn", level="warn", execution_ref=execution_ref,
+                          order_id=order_id, detail=str(exc)[:160])
 
     def _record_entry_failure(self, execution_ref: str, *, reason: str) -> None:
         """Close a submitted-but-never-accepted entry so it cannot become a zombie ledger owner."""
@@ -522,15 +648,15 @@ class ExecutionRunner:
                   level=(None if ok else "warn"))
         emergency = False
         if not ok:
+            # P1-5: Cancel any open/resting orders FIRST to free locked balance before emergency close.
+            try:
+                self.broker.cancel_all_symbol_orders(self.symbol)
+            except Exception:  # noqa: BLE001
+                pass
             try:
                 emergency = bool(self.broker.execute_market_close(self.symbol))
             except Exception:  # noqa: BLE001
                 emergency = False
-            if emergency:
-                try:
-                    self.broker.cancel_all_symbol_orders(self.symbol)
-                except Exception:  # noqa: BLE001
-                    pass
             self.last_error = "protect_failed_emergency_close" if emergency else "protect_failed"
             self._log("protect_failed_emergency_close" if emergency else "error",
                       level="error" if not emergency else "warn",

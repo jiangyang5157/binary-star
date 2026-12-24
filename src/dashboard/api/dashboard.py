@@ -147,12 +147,21 @@ def _actual(a: dict) -> bool:
     return bool(a.get("basis") == "executed_order" and a.get("execution_ref"))
 
 
-def _audit_map() -> Dict[tuple, dict]:
-    m = {}
-    for s in _symbols():
-        for stage in ("portfolio_outcome_audit", "execution_outcome_audit"):
-            for a in artifacts.list_artifacts(stage, s):
-                m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
+def _audit_map(*, paper_payloads: Optional[List[dict]] = None) -> Dict[tuple, dict]:
+    """Precedence: live execution_outcome_audit > paper_live > portfolio_outcome_audit."""
+    m: Dict[tuple, dict] = {}
+    syms = _symbols()
+    for s in syms:
+        for a in artifacts.list_artifacts("portfolio_outcome_audit", s):
+            m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
+    for p in (paper_payloads if paper_payloads is not None else _paper_live_actual_payloads()):
+        s = str(p.get("symbol") or "").upper()
+        k = str(p.get("source_key") or p.get("decision_key") or p.get("decision_ref") or "")
+        if s and k:
+            m[(s, k)] = p
+    for s in syms:
+        for a in artifacts.list_artifacts("execution_outcome_audit", s):
+            m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
     return m
 
 
@@ -244,10 +253,10 @@ def _all_decisions() -> List[dict]:
         try:
             from src.pipeline.llm_strategy.runner import list_runs
             llm_rows = [r for r in (adapt_llm_run(x) for x in list_runs(s)) if r]
-            rows.extend(_latest_by_ts(llm_rows))
+            rows.extend(llm_rows)
         except Exception:  # noqa: BLE001 - an unreadable/malformed LLM run must not break the decision log
             log_event("dashboard", "llm_decision_adapter_error", level="warn", symbol=s)
-    rows.sort(key=lambda r: (int(r.get("ts") or 0), r.get("symbol") or ""), reverse=True)
+    rows.sort(key=lambda r: (int(r.get("ts") or 0), str(r.get("created_at") or ""), r.get("symbol") or ""), reverse=True)
     return rows
 
 
@@ -266,26 +275,50 @@ def dashboard_bindings() -> dict:
             "live_enabled": live_available()}
 
 
-def _paper_live_actual_rows() -> list:
-    """Read-only actual rows from the separate Paper Live ledger (never written as live audits)."""
+def _paper_live_actual_payloads() -> List[dict]:
+    """Read-only raw actual audit payloads from the separate Paper Live ledger."""
+    from src.pipeline.execution_outcome_audit import build_actual_payload
+    from src.pipeline.strategy_decision.config import cost_model
+    from src.store import keys
+
     cfg = load_system_config()
     root = paper_live_root(cfg)
-    rows = []
+    payloads: List[dict] = []
     for s in _symbols():
         try:
-            rows.extend(_audit_outcome_view(p) for p in actual_audit_payloads(s, root=root, cfg=cfg))
-        except Exception:  # noqa: BLE001 - no paper ledger / malformed paper data must not break live view
+            cost = cost_model(s)
+            aph = keys.audit_params_hash(s)
+            ledger = ExecutionLedger(s, root=root)
+            closed = ledger.closed_trades()
+        except Exception as exc:  # noqa: BLE001 - no paper ledger / malformed paper data must not break live view
+            log_event("dashboard", "paper_live_audit_error", level="warn",
+                      symbol=s, error=str(exc)[:300])
             continue
-    return rows
+        for st in closed:
+            try:
+                payloads.append(build_actual_payload(s, st, cost, aph))
+            except Exception as exc:  # noqa: BLE001 - skip malformed individual trade, keep rest of symbol
+                log_event("dashboard", "paper_live_audit_error", level="warn",
+                          symbol=s, execution_ref=st.get("execution_ref"),
+                          error=str(exc)[:300])
+    return payloads
+
+
+def _paper_live_actual_rows() -> list:
+    """Read-only actual rows from the separate Paper Live ledger (never written as live audits)."""
+    return [_audit_outcome_view(p) for p in _paper_live_actual_payloads()]
 
 
 @router.get("/overview")
 def dashboard_overview() -> dict:
-    amap = _audit_map()
+    paper_payloads = _paper_live_actual_payloads()
+    paper_rows = [_audit_outcome_view(p) for p in paper_payloads]
+    amap = _audit_map(paper_payloads=paper_payloads)
     bindings = _bindings()
     out = {"symbols": _symbols(), "bindings": bindings, "live_wired": live_available(),
            "live_available": live_available(), "live_armed": live_available(),
            "live_enabled": live_available(), "paper_only": False, "research_only": False, "per_symbol": {}}
+    from src.pipeline.llm_strategy.runner import list_runs
     for s in _symbols():
         stage, items = _sources(s)
         decs = _latest_by_ts(items) if items else []
@@ -293,16 +326,23 @@ def dashboard_overview() -> dict:
         if latest_dec:
             a = amap.get((s, str(latest_dec.get("key"))))
             latest_dec["audit"] = _audit_outcome_view(a) if a else None
+        try:
+            llm_runs_count = len(list_runs(s))
+        except Exception:  # noqa: BLE001
+            llm_runs_count = 0
         audits = [_audit_outcome_view(a) for k, a in amap.items() if k[0] == s]
         audits.sort(key=lambda x: x["ts"], reverse=True)
         actuals = [_audit_outcome_view(a) for a in artifacts.list_artifacts("execution_outcome_audit", s)]
-        actuals += [r for r in _paper_live_actual_rows() if r.get("symbol") == s]
+        paper_actuals = [r for r in paper_rows if r.get("symbol") == s]
+        actuals += paper_actuals
         actuals.sort(key=lambda x: int(x.get("exit_ts") or x.get("ts") or 0), reverse=True)
         out["per_symbol"][s] = {"source_stage": stage, "decisions_count": len(decs),
+                                "llm_runs_count": llm_runs_count,
                                 "latest_decision": latest_dec, "audits_count": len(audits),
                                 "latest_audit": audits[0] if audits else None,
                                 "resolved": len(audits),
                                 "actual_count": len(actuals),
+                                "paper_closed_count": len(paper_actuals),
                                 "latest_actual": actuals[0] if actuals else None}
     return out
 
@@ -349,7 +389,7 @@ def dashboard_decision_detail(symbol: str, key: str) -> dict:
             raise HTTPException(status_code=404, detail="LLM strategy run not found")
         row = adapt_llm_run(rec, detail=True)
         if row is None:
-            raise HTTPException(status_code=404, detail="LLM strategy run has no HOLD/LIMIT decision")
+            raise HTTPException(status_code=404, detail="LLM strategy run has no HOLD/LIMIT/MARKET decision")
         a = _audit_map().get((symbol, key))
         row["audit"] = _audit_outcome_view(a) if a else None
         from src.pipeline.llm_strategy.live_submit import read_submission
@@ -489,16 +529,21 @@ def dashboard_data() -> dict:
            "live_enabled": live_available(),
            "paper_only": False, "actual_basis": "executed_order (paper/live)",
            "step3": {"read_mode": "none", "reads_in_canonical": 0}}
+    paper_root = paper_live_root(cfg)
     for s in _symbols():
         obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))
         dec_counts = {st: len(artifacts.list_artifacts(st, s)) for st in ("portfolio_decision", "strategy_decision", "portfolio_outcome_audit", "execution_outcome_audit")}
+        dec_counts["llm_strategy_run"] = len(glob.glob(str(root / s / "llm_strategy_run" / "*.json")))
         led = ExecutionLedger(s, root=root)
+        paper_led = ExecutionLedger(s, root=paper_root)
         out["symbols"][s] = {"observations": len(obs), "first": Path(obs[0]).name[:15] if obs else None,
                              "last": Path(obs[-1]).name[:15] if obs else None,
                              "reads": len(glob.glob(str(root / s / "observation_read" / "*.json"))),
                              "decisions": dec_counts,
                              "ledger": {"submitted": sum(1 for e in led.events() if e.get("type") == "submitted"),
-                                        "closed": len(led.closed_trades()), "open": bool(led.open_state())}}
+                                        "closed": len(led.closed_trades()), "open": bool(led.open_state()),
+                                        "paper_closed": len(paper_led.closed_trades()),
+                                        "paper_open": bool(paper_led.open_state())}}
     return out
 
 
@@ -600,7 +645,8 @@ def dashboard_live_stop(request: Request, symbol: str = Query(...)) -> dict:
 @router.get("/live/preflight")
 def dashboard_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: Optional[float] = None,
                          risk_pct: Optional[float] = None,
-                         balance_usdt: Optional[float] = None) -> dict:
+                         balance_usdt: Optional[float] = None,
+                         strategy_mode: str = Query("llm", pattern="^(python|llm)$")) -> dict:
     """Optional read-only sizing check (no order, no Binance call).
 
     Equity comes from the caller's balance_usdt (UI passes the start/cycle snapshot) or preview default.
@@ -616,11 +662,16 @@ def dashboard_live_preflight(request: Request, symbol: str = Query(...), cap_usd
                 equity_source = "preview_default_1000"
         elif equity_source is None:
             equity_source = "snapshot"  # supplied by UI from Start/cycle equity snapshot; no Binance call
-        source = decision_source_for(symbol, cfg)
+        if strategy_mode == "llm":
+            from src.pipeline.llm_strategy.live_decision import LLMDecisionSource
+            source = LLMDecisionSource(cfg=cfg)
+        else:
+            source = decision_source_for(symbol, cfg)
         current = source.latest(symbol)
         view = source.latest_selected(symbol) if hasattr(source, "latest_selected") else current
         if view is None or view.intent is None:
-            return {"ok": False, "reason": "no_selected_decision", "symbol": symbol.upper()}
+            return {"ok": False, "reason": "no_selected_decision", "symbol": symbol.upper(),
+                    "strategy_mode": strategy_mode}
         intent = view.intent
         cfg_exec = load_executor_config(symbol)
         from src.pipeline.strategy_decision.config import cost_model
@@ -630,22 +681,18 @@ def dashboard_live_preflight(request: Request, symbol: str = Query(...), cap_usd
         sp = preview_sizing(intent, cfg_exec, cap_usdt=cap_usdt, balance_usdt=balance_usdt,
                             risk_pct_override=risk_pct)
         out = sp.__dict__.copy()
-        out.update({"symbol": symbol.upper(), "decision_ref": view.decision_ref,
+        out.update({"symbol": symbol.upper(), "strategy_mode": strategy_mode,
+                    "decision_ref": view.decision_ref,
                     "selection_mode": "latest_selected", "current_action": (current.action if current else None),
                     "current_decision_ref": (current.decision_ref if current else None),
                     "decision_ts": view.ts, "release": view.release, "priority": view.priority,
+                    "order_type": intent.order_type, "limit_price": intent.limit_price,
                     "entry_ref": intent.entry_ref, "stop_loss": intent.stop_loss,
                     "take_profit": intent.take_profit,
                     "cap_usdt": cap_usdt, "balance_usdt": balance_usdt,
                     "equity_source": equity_source,
                     "exchange_min_notional_checked": False,
                     "note": "risk base = cap if cap set, else equity; qty below min_order_qty → skip (no round-up)"})
-        _action(request, "preflight", symbol=symbol.upper(), ok=out.get("ok"),
-                reason=out.get("reason") or "", cap_usdt=cap_usdt, risk_pct=risk_pct,
-                balance_usdt=balance_usdt, risk_base_source=out.get("risk_base_source"),
-                risk_base_usdt=out.get("risk_base_usdt"), qty=out.get("qty"),
-                risk_usdt=out.get("risk_usdt"), decision_ref=out.get("decision_ref"),
-                current_action=out.get("current_action"))
         return out
     except Exception as e:  # noqa: BLE001
         _action(request, "action_error", level="error", action="preflight", symbol=symbol.upper(),

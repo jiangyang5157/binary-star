@@ -70,20 +70,20 @@ def test_chat_record_hides_configured_deepseek_model():
     assert row["llm"]["model"]["id"] == "deepseek-flash"
 
 
-def test_decisions_include_latest_llm_per_ts_and_source_filter(tmp_path, monkeypatch):
+def test_decisions_preserve_same_bar_llm_runs_and_source_filter(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     limit = _rec("run_limit")
     hold = _rec("run_hold", "HOLD", ts=TS - 3_600_000, created="2026-12-24T05:45:00+00:00")
-    hidden = _rec("run_old_duplicate", created="2026-12-24T06:40:00+00:00")
-    monkeypatch.setattr(runner, "list_runs", lambda s: [limit, hidden, hold] if s == SYMBOL else [])
+    earlier = _rec("run_live_same_bar", created="2026-12-24T06:40:00+00:00")
+    earlier["transport"] = {"kind": "live_loop"}
+    monkeypatch.setattr(runner, "list_runs", lambda s: [limit, earlier, hold] if s == SYMBOL else [])
     c = TestClient(app)
     d = c.get("/api/decisions", params={"symbol": SYMBOL}).json()
     keys = [r["key"] for r in d["rows"]]
-    assert keys == ["llm_strategy_run:run_limit", "llm_strategy_run:run_hold"]
-    assert "llm_strategy_run:run_old_duplicate" not in keys
-    assert d["counts"] == {"all": 2, "enter": 1, "hold": 1}
-    assert d["source_counts"]["llm"] == 2
-    assert c.get("/api/decisions", params={"source": "llm"}).json()["total"] == 2
+    assert keys == ["llm_strategy_run:run_limit", "llm_strategy_run:run_live_same_bar", "llm_strategy_run:run_hold"]
+    assert d["counts"] == {"all": 3, "enter": 2, "hold": 1}
+    assert d["source_counts"]["llm"] == 3
+    assert c.get("/api/decisions", params={"source": "llm"}).json()["total"] == 3
     assert c.get("/api/decisions", params={"source": "portfolio"}).json()["total"] == 0
     assert c.get("/api/decisions", params={"source": "strategy"}).json()["total"] == 0
     assert c.get("/api/decisions", params={"source": "nope"}).status_code == 422

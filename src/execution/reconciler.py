@@ -37,6 +37,14 @@ def reconcile(symbol: str, ledger, broker) -> ReconcileResult:
         return ReconcileResult(status, False, ref, None,
                                "ledger has an open execution but broker is flat; investigate and do not re-enter")
     if pos is not None and open_state is not None:
+        sub_side = str((open_state.get("submitted") or {}).get("side") or "").upper()
+        pos_side = str(getattr(pos, "side", "") or "").upper()
+        if sub_side and pos_side and sub_side != pos_side:
+            return ReconcileResult(
+                "side_mismatch", False, ref, pos,
+                f"ledger owner side ({sub_side}) mismatches broker position side ({pos_side}); "
+                "resolve manually before trading",
+            )
         return ReconcileResult("open", False, ref, pos,
                                "ledger owner and broker position match; continue managing this owner only")
     return ReconcileResult("flat", True, None, None, "")

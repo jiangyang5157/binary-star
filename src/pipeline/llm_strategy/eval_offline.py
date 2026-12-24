@@ -37,7 +37,13 @@ from src.store.keys import ts_name
 from src.store.paths import data_root_for, observation_dir
 
 from . import runner
-from .client import call_deepseek, call_llm, default_base_url_for, infer_provider
+from .client import (
+    call_deepseek,
+    call_llm,
+    default_base_url_for,
+    infer_provider,
+    normalize_thinking,
+)
 from .contract import PROMPT_ID, RUN_SCHEMA, VALIDATOR_VERSION, load_llm_strategy_config
 from .input import build_llm_strategy_input, canonical_json, make_account_context, sha256_text
 from .light_gate import DEFAULT_LIGHT_GATE, LightGateConfig, filter_gated_cutoffs
@@ -338,13 +344,19 @@ def run_offline_cutoff(
         "provider": provider,
         "model": model_id,
         "temperature": float(lcfg.get("temperature", 0.0)),
-        "thinking": str(lcfg.get("thinking") or ""),
+        "thinking": normalize_thinking(lcfg.get("thinking")),
         "reasoning_effort": str(lcfg.get("reasoning_effort") or ""),
         "max_tokens": int(lcfg.get("max_output_tokens", 65536)),
         "response_format": {"type": "json_object"},
         "timeout_seconds": int(lcfg.get("timeout_seconds", 180)),
         "base_url": str(lcfg.get("base_url") or default_base_url_for(provider)),
     }
+    if lcfg.get("thinking_budget") is not None and str(lcfg.get("thinking_budget")).strip() != "":
+        params["thinking_budget"] = int(lcfg["thinking_budget"])
+    if lcfg.get("thinking_level") is not None and str(lcfg.get("thinking_level")).strip() != "":
+        params["thinking_level"] = str(lcfg["thinking_level"]).strip()
+    if lcfg.get("retry_503_delay_seconds") is not None and str(lcfg.get("retry_503_delay_seconds")).strip() != "":
+        params["retry_503_delay_seconds"] = float(lcfg["retry_503_delay_seconds"])
     public_params = {k: v for k, v in params.items() if k != "base_url"}
     plan = {
         "input": inp,
@@ -376,7 +388,7 @@ def run_offline_cutoff(
     started = time.monotonic()
     try:
         call = llm_call or call_llm
-        res = call(messages, {
+        call_params: dict[str, Any] = {
             "provider": params.get("provider"),
             "base_url": params["base_url"],
             "model": params["model"],
@@ -385,7 +397,11 @@ def run_offline_cutoff(
             "reasoning_effort": params.get("reasoning_effort"),
             "max_tokens": params["max_tokens"],
             "timeout_seconds": params["timeout_seconds"],
-        })
+        }
+        for opt_key in ("thinking_budget", "thinking_level", "retry_503_delay_seconds"):
+            if opt_key in params:
+                call_params[opt_key] = params[opt_key]
+        res = call(messages, call_params)
     except Exception as exc:  # noqa: BLE001
         record["status"] = "error"
         record["error"] = f"{type(exc).__name__}: {str(exc)[:1000]}"
@@ -610,10 +626,19 @@ def evaluate_llm_records(
         u = (rec.get("response") or {}).get("usage") or {}
         if isinstance(u, dict) and u.get("prompt_tokens"):
             usage_tot["calls_with_usage"] += 1
-            hit = int(u.get("prompt_cache_hit_tokens") or (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+            hit = int(
+                u.get("prompt_cache_hit_tokens")
+                or u.get("cached_tokens")
+                or (u.get("prompt_tokens_details") or {}).get("cached_tokens")
+                or 0
+            )
             miss = int(u.get("prompt_cache_miss_tokens") or max(0, int(u.get("prompt_tokens") or 0) - hit))
             comp = int(u.get("completion_tokens") or 0)
-            reas = int((u.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0)
+            reas = int(
+                u.get("thoughts_tokens")
+                or (u.get("completion_tokens_details") or {}).get("reasoning_tokens")
+                or 0
+            )
             usage_tot["prompt_miss"] += miss
             usage_tot["prompt_hit"] += hit
             usage_tot["completion"] += comp
@@ -720,6 +745,7 @@ def evaluate_llm_records(
                     seq_guard_busy_until = 10**18
 
     decided = counts["hold"] + counts["limit"] + counts["market"]
+    orders_proposed = counts["limit"] + counts["market"]
     attempted_limits = len(cf_outcomes) + cf_pending_timeout + cf_open
     filled_limits = len(cf_outcomes) + cf_open
 
@@ -740,9 +766,10 @@ def evaluate_llm_records(
         "rates": {
             "hold_rate": round(counts["hold"] / decided, 4) if decided else None,
             "limit_rate": round(counts["limit"] / decided, 4) if decided else None,
+            "market_rate": round(counts["market"] / decided, 4) if decided else None,
             "fill_rate": round(filled_limits / attempted_limits, 4) if attempted_limits else None,
             "pending_timeout_rate": round(cf_pending_timeout / attempted_limits, 4) if attempted_limits else None,
-            "hard_guard_pass_rate": round(counts["hard_guard_allowed"] / counts["limit"], 4) if counts["limit"] else None,
+            "hard_guard_pass_rate": round(counts["hard_guard_allowed"] / orders_proposed, 4) if orders_proposed else None,
         },
         "counterfactual": {
             "resolved": len(cf_outcomes),
@@ -819,6 +846,7 @@ def render_eval_markdown(
             "",
             f"- runs: `{c['total']}` (ok `{c['ok']}` / invalid `{c['invalid']}` / error `{c['error']}`)",
             f"- decisions: **HOLD `{c['hold']}` ({_pct(r['hold_rate'])})** · **LIMIT `{c['limit']}` ({_pct(r['limit_rate'])})** "
+            f"· **MARKET `{c['market']}` ({_pct(r.get('market_rate'))})** "
             f"(long `{c['long']}` / short `{c['short']}`)",
             f"- limit fills: **{_pct(r['fill_rate'])}** · expired unfilled: `{rep['counterfactual']['pending_timeout']}` "
             f"· live hard-guard pass: **{_pct(r['hard_guard_pass_rate'])}** (blocked `{c['hard_guard_blocked']}`: `{rep['hard_guard']['block_reasons']}`)",

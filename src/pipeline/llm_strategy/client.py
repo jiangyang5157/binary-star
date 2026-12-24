@@ -35,6 +35,11 @@ class LLMRateLimitError(LLMClientError):
         super().__init__(message, status_code=status_code, retryable=True, is_rate_limit=True)
 
 
+def normalize_thinking(value: Any) -> str:
+    """Normalize YAML/config thinking setting (preserves boolean False -> 'false')."""
+    return "" if value is None else str(value).strip().lower()
+
+
 def infer_provider(params: dict[str, Any]) -> str:
     """Resolve provider name ('gemini' | 'deepseek') from explicit config or model id."""
     explicit = str(params.get("provider") or "").strip().lower()
@@ -72,8 +77,14 @@ def call_deepseek(
         "max_tokens": int(params.get("max_tokens", 900)),
         "response_format": {"type": "json_object"},
     }
-    if params.get("thinking"):
-        payload["thinking"] = {"type": str(params["thinking"])}
+    thinking_mode = normalize_thinking(params.get("thinking"))
+    if thinking_mode:
+        if thinking_mode in ("disabled", "off", "none", "false"):
+            payload["thinking"] = {"type": "disabled"}
+        elif thinking_mode in ("enabled", "on", "true"):
+            payload["thinking"] = {"type": "enabled"}
+        else:
+            payload["thinking"] = {"type": thinking_mode}
     if params.get("reasoning_effort"):
         payload["reasoning_effort"] = str(params["reasoning_effort"])
     timeout = float(params.get("timeout_seconds", 180))
@@ -140,13 +151,15 @@ def _messages_to_gemini_body(messages: list[dict[str, str]], params: dict[str, A
         "responseMimeType": "application/json",
     }
 
-    thinking_mode = str(params.get("thinking") or "").strip().lower()
+    thinking_mode = normalize_thinking(params.get("thinking"))
     thinking_budget = params.get("thinking_budget")
     thinking_level = str(params.get("thinking_level") or params.get("reasoning_effort") or "").strip().lower()
     model_l = str(params.get("model") or "").strip().lower()
     is_gemini_3 = ("gemini-3" in model_l) or model_l.endswith("-latest")
     if thinking_mode in ("disabled", "off", "none", "false"):
-        if not is_gemini_3:
+        if is_gemini_3:
+            gen_cfg["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
+        else:
             gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
     elif thinking_budget is not None and str(thinking_budget) != "":
         tcfg: dict[str, Any] = {"thinkingBudget": int(thinking_budget)}

@@ -1,6 +1,7 @@
 import os
 import time
 from typing import List, Optional
+import requests
 from binance.spot import Spot
 from binance.error import ClientError, ServerError
 from src.utils.logger_utils import setup_logger
@@ -38,6 +39,7 @@ class BinanceMarginClient:
         self._precisions_cache: dict = {}  # symbol → (p_qty, p_price, tolerance)
         self._entry_cache: dict = {}  # symbol → (net_qty, avg_entry)
         self._price_filters_cache: dict = {}  # symbol → exchangeInfo filters
+        self._last_order_response: Optional[dict] = None
         logger.info("initialized for Spot Margin access")
 
     def close(self):
@@ -241,6 +243,13 @@ class BinanceMarginClient:
         self._precisions_cache[symbol] = result
         return result
 
+    def _get_min_order_qty(self, symbol: str) -> float:
+        try:
+            from src.pipeline.symbol_config import load_symbol_config
+            return float(load_symbol_config(symbol).get("min_order_qty", 0.0) or 0.0)
+        except Exception:  # noqa: BLE001
+            return 0.0
+
     def execute_market_close(self, symbol: str) -> bool:
         """Closes any open net position for the symbol with a Market order."""
         pos = self.get_symbol_position(symbol)
@@ -250,7 +259,21 @@ class BinanceMarginClient:
             return True # Nothing to close
         
         side = "BUY" if pos.net_qty < 0 else "SELL"
-        qty = round(abs(pos.net_qty), p_qty)
+        raw_qty = abs(pos.net_qty)
+        if side == "SELL":
+            from src.execution.manual_margin import floor_qty
+            free = float(getattr(pos, "free", 0.0) or 0.0)
+            usable = min(raw_qty, free) if free > 0 else raw_qty
+            qty = floor_qty(usable, p_qty)
+        else:
+            qty = round(raw_qty, p_qty)
+
+        min_qty = self._get_min_order_qty(symbol)
+        if qty <= 0 or (min_qty > 0 and qty < min_qty):
+            logger.warning(
+                f"market close skipped: qty below min_order_qty | symbol={symbol} | side={side} | qty={qty} | min_qty={min_qty}"
+            )
+            return False
         
         try:
             self.client.new_margin_order(
@@ -267,6 +290,9 @@ class BinanceMarginClient:
             return False
         except ServerError as e:
             logger.error(f"market close failed (server) | symbol={symbol} | status={e.status_code}")
+            return False
+        except requests.exceptions.RequestException as e:
+            logger.error(f"market close failed (network) | symbol={symbol} | error={e}")
             return False
 
     def execute_partial_market_close(self, symbol: str, side: str, qty: float) -> float | None:
@@ -300,29 +326,43 @@ class BinanceMarginClient:
             logger.error(f"partial market close server error | symbol={symbol} | error={e.message}")
             return None
 
-    def place_market_order(self, symbol: str, side: str, qty: float) -> Optional[int]:
+    def place_market_order(self, symbol: str, side: str, qty: float, *,
+                           client_order_id: Optional[str] = None,
+                           raise_ambiguous: bool = False) -> Optional[int]:
         """Places a standard MARKET order on cross-margin (open a position)."""
         p_qty, _, _ = self._get_precisions(symbol)
+        self._last_order_response = None
+        params = dict(
+            symbol=symbol,
+            side=side,
+            type="MARKET",
+            quantity=round(qty, p_qty),
+            sideEffectType="MARGIN_BUY",  # entry: auto-borrow to open long/short
+        )
+        if client_order_id:
+            params["newClientOrderId"] = str(client_order_id)[:36]
         try:
-            resp = self.client.new_margin_order(
-                symbol=symbol, side=side, type="MARKET",
-                quantity=round(qty, p_qty),
-                sideEffectType="MARGIN_BUY",  # entry: auto-borrow to open long/short
-            )
-            order_id = resp.get("orderId")
-            logger.info(f"market order placed | symbol={symbol} | side={side} | qty={qty} | order_id={order_id}")
+            resp = self.client.new_margin_order(**params)
+            self._last_order_response = resp if isinstance(resp, dict) else None
+            order_id = resp.get("orderId") if isinstance(resp, dict) else None
+            logger.info(f"market order placed | symbol={symbol} | side={side} | qty={qty} | order_id={order_id} | coid={client_order_id}")
             return order_id
         except ClientError as e:
             logger.error(f"market order failed | symbol={symbol} | error={e.error_message}")
             return None
-        except ServerError as e:
-            logger.error(f"market order failed (server) | symbol={symbol} | status={e.status_code}")
+        except (ServerError, requests.exceptions.RequestException, TimeoutError, OSError) as e:
+            logger.error(f"market order ambiguous failure | symbol={symbol} | coid={client_order_id} | error={e}")
+            if raise_ambiguous:
+                raise
             return None
 
-    def place_limit_order(self, symbol: str, side: str, qty: float, price: float) -> Optional[int]:
+    def place_limit_order(self, symbol: str, side: str, qty: float, price: float, *,
+                          client_order_id: Optional[str] = None,
+                          raise_ambiguous: bool = False) -> Optional[int]:
         """Places a standard LIMIT order on cross-margin. Returns order_id or None on failure."""
         p_qty, p_price, _ = self._get_precisions(symbol)
-        tag = self._make_tag(symbol, "entry")
+        tag = str(client_order_id)[:36] if client_order_id else self._make_tag(symbol, "entry")
+        self._last_order_response = None
         try:
             resp = self.client.new_margin_order(
                 symbol=symbol,
@@ -334,14 +374,17 @@ class BinanceMarginClient:
                 newClientOrderId=tag,
                 sideEffectType="MARGIN_BUY"
             )
-            order_id = resp.get('orderId')
+            self._last_order_response = resp if isinstance(resp, dict) else None
+            order_id = resp.get('orderId') if isinstance(resp, dict) else None
             logger.info(f"order placed | tag={tag} | side={side} | symbol={symbol} | order_id={order_id} | price={price} | qty={qty}")
             return order_id
         except ClientError as e:
             logger.error(f"limit order failed | symbol={symbol} | error={e.error_message}")
             return None
-        except ServerError as e:
-            logger.error(f"limit order failed (server) | symbol={symbol} | status={e.status_code}")
+        except (ServerError, requests.exceptions.RequestException, TimeoutError, OSError) as e:
+            logger.error(f"limit order ambiguous failure | symbol={symbol} | tag={tag} | error={e}")
+            if raise_ambiguous:
+                raise
             return None
 
     def cancel_order(self, symbol: str, order_id: int) -> bool:
@@ -455,7 +498,8 @@ class BinanceMarginClient:
         """Returns average entry price for current net position. Cached per symbol.
 
         Only calls margin_my_trades when net_qty changed from cached value.
-        Falls back to pagination (fromId) if 500 trades don't cover the position.
+        Paginates backward via endTime = min_time - 1 with trade-ID dedup and a
+        strict page cap (max_pages=5) to prevent infinite loops on sparse IDs.
         Returns 0.0 if position is flat or trade history unavailable.
         """
         tolerance = 1e-8
@@ -463,30 +507,49 @@ class BinanceMarginClient:
             return 0.0
 
         cached = self._entry_cache.get(symbol)
+        cached_entry = 0.0
         if cached is not None:
             cached_qty, cached_entry = cached
             if abs(cached_qty - net_qty) < tolerance:
                 return cached_entry
 
-        # Net qty changed — fetch trade history and recompute
+        # Net qty changed — fetch trade history backward and recompute
         all_trades = []
-        from_id = None
+        seen_ids: set = set()
+        end_time: Optional[int] = None
+        max_pages = 5
 
-        while True:
+        for _ in range(max_pages):
             kwargs = {'symbol': symbol, 'limit': 500}
-            if from_id is not None:
-                kwargs['fromId'] = from_id
+            if end_time is not None:
+                kwargs['endTime'] = end_time
             try:
                 trades = self.client.margin_my_trades(**kwargs)
             except Exception as e:
                 logger.error(f"myTrades fetch failed | symbol={symbol} | error={e}")
-                return cached_entry if cached else 0.0
+                return cached_entry if cached is not None else 0.0
 
             if not trades:
                 break
 
-            all_trades.extend(trades)
-            from_id = min(int(t.get('id', 0)) for t in trades) - 1
+            added = 0
+            min_time: Optional[int] = None
+            for idx, t in enumerate(trades):
+                ttime = t.get('time')
+                if ttime is not None:
+                    tt = int(ttime)
+                    if min_time is None or tt < min_time:
+                        min_time = tt
+                tid = t.get('id')
+                key = tid if tid is not None else (ttime, t.get('price'), t.get('qty'), idx)
+                if key in seen_ids:
+                    continue
+                seen_ids.add(key)
+                all_trades.append(t)
+                added += 1
+
+            if added == 0:
+                break
 
             # Check if we have enough coverage
             avg = self._fifo_avg_entry(all_trades, net_qty)
@@ -498,36 +561,53 @@ class BinanceMarginClient:
             if len(trades) < 500:
                 break
 
-        # Exhausted all trades, try one final calculation
+            if min_time is None or min_time <= 0:
+                break
+            end_time = min_time - 1
+
+        # Exhausted pages, try one final calculation
         avg = self._fifo_avg_entry(all_trades, net_qty)
         if avg > 0:
             self._entry_cache[symbol] = (net_qty, avg)
             return avg
 
         logger.warning(f"avg_entry unavailable | symbol={symbol} | qty={net_qty} | trades_scanned={len(all_trades)}")
-        return cached_entry if cached else 0.0
+        return cached_entry if cached is not None else 0.0
 
     def place_oco_order(self, symbol: str, side: str, qty: float, price: float, stop_price: float, stop_limit_price: float) -> bool:
         """Places a standard OCO order to manage an existing position's exit.
 
         Prices are directionally rounded: TP toward current price (conservative fill),
         SL trigger away from current price (safe, earlier activation).
+        SELL exit quantities are floored to precision_qty to avoid -2010 from base-fee dust.
         """
         p_qty, p_price, _ = self._get_precisions(symbol)
+        side_u = str(side or "").upper()
+        if side_u == "SELL":
+            from src.execution.manual_margin import floor_qty
+            exec_qty = floor_qty(float(qty), p_qty)
+        else:
+            exec_qty = round(float(qty), p_qty)
+        min_qty = self._get_min_order_qty(symbol)
+        if exec_qty <= 0 or (min_qty > 0 and exec_qty < min_qty):
+            logger.error(
+                f"OCO rejected locally: qty below min_order_qty | symbol={symbol} | side={side_u} | qty={exec_qty} | min_qty={min_qty}"
+            )
+            return False
         tag = self._make_tag(symbol, "oco")
         try:
             self.client.new_margin_oco_order(
                 symbol=symbol,
-                side=side,
-                quantity=round(qty, p_qty),
-                price=self._round_price(price, p_price, side),
-                stopPrice=self._round_price(stop_price, p_price, side),
-                stopLimitPrice=self._round_price(stop_limit_price, p_price, side),
+                side=side_u,
+                quantity=exec_qty,
+                price=self._round_price(price, p_price, side_u),
+                stopPrice=self._round_price(stop_price, p_price, side_u),
+                stopLimitPrice=self._round_price(stop_limit_price, p_price, side_u),
                 stopLimitTimeInForce="GTC",
                 listClientOrderId=tag,
                 sideEffectType="AUTO_REPAY",  # exit OCO: repay borrowed asset after closing
             )
-            logger.info(f"OCO placed | tag={tag} | symbol={symbol} | side={side} | qty={qty}")
+            logger.info(f"OCO placed | tag={tag} | symbol={symbol} | side={side_u} | qty={exec_qty}")
             return True
         except ClientError as e:
             logger.error(f"OCO failed | symbol={symbol} | error={e.error_message}")
@@ -610,14 +690,49 @@ class BinanceMarginClient:
             logger.error(f"margin order list fetch failed | order_list_id={order_list_id} | error={e}")
             return None
 
-    def get_margin_order(self, symbol: str, order_id) -> Optional[dict]:
-        """Read one margin order's fill status (read-only)."""
+    def get_margin_order(self, symbol: str, order_id=None, *,
+                         orig_client_order_id: Optional[str] = None) -> Optional[dict]:
+        """Read one margin order's fill status (read-only) by orderId or origClientOrderId."""
         try:
-            resp = self.client.margin_order(symbol=symbol, orderId=int(order_id))
+            kwargs = {"symbol": symbol}
+            if order_id is not None:
+                kwargs["orderId"] = int(order_id)
+            elif orig_client_order_id:
+                kwargs["origClientOrderId"] = str(orig_client_order_id)
+            else:
+                return None
+            resp = self.client.margin_order(**kwargs)
             return resp if isinstance(resp, dict) else None
         except Exception as e:  # noqa: BLE001
-            logger.error(f"margin order fetch failed | symbol={symbol} | order_id={order_id} | error={e}")
+            logger.error(
+                f"margin order fetch failed | symbol={symbol} | order_id={order_id} | orig_client_order_id={orig_client_order_id} | error={e}"
+            )
             return None
+
+    def query_margin_order_by_client_id(self, symbol: str, orig_client_order_id: str) -> tuple[str, Optional[dict]]:
+        """Query an order by origClientOrderId, distinguishing not-found (-2013) from unknown errors.
+
+        Returns ("found", order_dict), ("not_found", None), or ("unknown", None).
+        """
+        if not orig_client_order_id:
+            return "unknown", None
+        try:
+            resp = self.client.margin_order(symbol=symbol, origClientOrderId=str(orig_client_order_id))
+            if isinstance(resp, dict):
+                return "found", resp
+            return "unknown", None
+        except ClientError as e:
+            if e.error_code == -2013:
+                return "not_found", None
+            logger.error(
+                f"margin order lookup client error | symbol={symbol} | orig_client_order_id={orig_client_order_id} | error={e.error_message}"
+            )
+            return "unknown", None
+        except Exception as e:  # noqa: BLE001
+            logger.error(
+                f"margin order lookup failed | symbol={symbol} | orig_client_order_id={orig_client_order_id} | error={e}"
+            )
+            return "unknown", None
 
     def cancel_margin_order_list(self, symbol: str, order_list_id: int) -> bool:
         """Cancel an entire margin OCO/OTOCO order list."""

@@ -4,8 +4,21 @@
 
   var BS = window.BSv2 || {};
   var U = BS.util || {};
-  var esc = U.esc || function (v) { return String(v == null ? "" : v); };
+  var esc = U.esc || function (v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  };
   var getJSON = BS.getJSON;
+  function readResp(r) {
+    return r.text().then(function (txt) {
+      var body = null;
+      if (txt) {
+        try { body = JSON.parse(txt); } catch (e) { body = { detail: txt.slice(0, 240) }; }
+      }
+      return { ok: r.ok, status: r.status, body: body || {} };
+    });
+  }
 
   var direction = "LONG";
 
@@ -126,11 +139,9 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    }).then(function (r) {
-      return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
-    }).then(function (res) {
+    }).then(readResp).then(function (res) {
       if (!res.ok) {
-        show("计算失败: " + (res.body.detail || res.status));
+        show("计算失败: " + ((res.body && res.body.detail) || ("HTTP " + res.status)));
         return;
       }
       render(res.body);
@@ -144,8 +155,21 @@
   "use strict";
   var BS = window.BSv2 || {};
   var U = BS.util || {};
-  var esc = U.esc || function (v) { return String(v == null ? "" : v); };
+  var esc = U.esc || function (v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  };
   var getJSON = BS.getJSON;
+  function readResp(r) {
+    return r.text().then(function (txt) {
+      var body = null;
+      if (txt) {
+        try { body = JSON.parse(txt); } catch (e) { body = { detail: txt.slice(0, 240) }; }
+      }
+      return { ok: r.ok, status: r.status, body: body || {} };
+    });
+  }
   var sel = document.getElementById("fv-symbol");
   var refreshButton = document.getElementById("fv-refresh");
   var notice = document.getElementById("fv-notice");
@@ -268,6 +292,7 @@
   function loadForecast(doneMessage) {
     var symbol = sel.value;
     if (!symbol) return;
+    var doneText = typeof doneMessage === "string" ? doneMessage : "";
     notice.textContent = "读取已保存预测…";
     if (window.BSv2ForecastChart) window.BSv2ForecastChart.clear(chartHost, "读取图表…");
     getJSON("/api/tools/forecast?symbol=" + encodeURIComponent(symbol)).then(function (r) {
@@ -276,10 +301,10 @@
       return getJSON("/api/tools/forecast/chart?symbol=" + encodeURIComponent(symbol) + "&bars=168").then(function (c) {
         if (sel.value !== symbol) return;
         window.BSv2ForecastChart.render(chartHost, c);
-        notice.textContent = doneMessage || "";
+        notice.textContent = doneText;
       }).catch(function (e) {
         window.BSv2ForecastChart.clear(chartHost, "图表读取失败：" + String(e && e.message || e));
-        notice.textContent = doneMessage || "";
+        notice.textContent = doneText;
       });
     }).catch(function (e) {
       if (sel.value !== symbol) return;
@@ -296,14 +321,12 @@
     sel.disabled = true;
     notice.textContent = "正在拉取行情并生成最新预测…（首次加载模型可能需要十几秒）";
     fetch("/api/tools/forecast/refresh?symbol=" + encodeURIComponent(symbol), { method: "POST" })
-      .then(function (r) {
-        return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
-      })
+      .then(readResp)
       .then(function (res) {
         refreshButton.disabled = false;
         sel.disabled = false;
         if (!res.ok) {
-          notice.textContent = "生成失败：" + (res.body.detail || res.status);
+          notice.textContent = "生成失败：" + ((res.body && res.body.detail) || ("HTTP " + res.status));
           return;
         }
         loadForecast(res.body.status === "already_latest"
@@ -315,7 +338,7 @@
         notice.textContent = "生成失败：" + String(e && e.message || e);
       });
   };
-  sel.onchange = loadForecast;
+  sel.onchange = function () { loadForecast(); };
   getJSON("/api/bindings").then(function (b) {
     (b.symbols || []).forEach(function (symName) {
       var o = document.createElement("option");

@@ -34,6 +34,7 @@ from src.utils.path_utils import data_root
 
 _LOCK = threading.Lock()
 _MAX_BYTES = 10 * 1024 * 1024
+_BACKUP_COUNT = 10
 COMPONENTS = ("history", "observation", "observation_read", "feature", "read", "decision",
               "strategy_decision", "portfolio_outcome_audit", "execution_outcome_audit",
               "execution", "paper", "live", "risk", "audit", "patch", "server", "job", "dashboard", "email")
@@ -79,6 +80,22 @@ def _derive_level(event: str, fields: dict) -> str:
     return "info"
 
 
+def _rotate_logs(p: Path, backup_count: int = _BACKUP_COUNT) -> None:
+    """Rotate ``app.jsonl`` -> ``app.jsonl.1`` .. ``app.jsonl.<backup_count>``."""
+    if backup_count <= 0:
+        p.unlink(missing_ok=True)
+        return
+    oldest = p.with_name(f"{p.name}.{backup_count}")
+    if oldest.exists():
+        oldest.unlink(missing_ok=True)
+    for idx in range(backup_count - 1, 0, -1):
+        src = p.with_name(f"{p.name}.{idx}")
+        if src.exists():
+            src.replace(p.with_name(f"{p.name}.{idx + 1}"))
+    if p.exists():
+        p.replace(p.with_name(f"{p.name}.1"))
+
+
 def log_event(component: str, event: str, level: Optional[str] = None, **fields: Any) -> None:
     """追加一条日志记录；任何异常都吞掉。``level`` 默认按 event/returncode 推断。
 
@@ -101,7 +118,7 @@ def log_event(component: str, event: str, level: Optional[str] = None, **fields:
         line = json.dumps(record, ensure_ascii=False, default=str) + "\n"
         with _LOCK:
             if p.exists() and p.stat().st_size > _MAX_BYTES:
-                p.replace(p.with_name("app.jsonl.1"))
+                _rotate_logs(p)
             with p.open("a", encoding="utf-8") as f:
                 f.write(line)
     except Exception:  # noqa: BLE001 - logging must never break trading

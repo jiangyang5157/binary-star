@@ -6,15 +6,52 @@ No strategy logic here. Real orders only happen when a LiveLoop is started by th
 """
 from __future__ import annotations
 
+import inspect
+import logging
 import time
 from typing import Any, List, Optional
 
-import logging
-
-logger = logging.getLogger(__name__)
+import requests
+from binance.error import ClientError, ServerError
 
 from src.execution.brokers import BrokerEvent, Position
 from src.infrastructure.binance.price_filters import check_percent_price_by_side
+
+logger = logging.getLogger(__name__)
+
+CLOCK_SKEW_MS = 5_000
+_AMBIGUOUS_ERRORS = (ServerError, requests.exceptions.RequestException, TimeoutError, ConnectionError, OSError)
+
+
+def make_client_order_id(execution_ref: Optional[str]) -> Optional[str]:
+    """Deterministic Binance newClientOrderId derived from execution_ref (<=36 chars)."""
+    if not execution_ref:
+        return None
+    cleaned = "".join(ch for ch in str(execution_ref) if ch.isalnum() or ch in ("-", "_"))
+    return f"bs_{cleaned}"[:36] if cleaned else None
+
+
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+        return name in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+class AmbiguousOrderError(RuntimeError):
+    """Raised when order submission outcome is unknown (timeout / 5xx / network error).
+
+    The exchange may have accepted or filled the order; callers MUST NOT mark
+    the ledger execution cancelled without confirming the order does not exist
+    and the symbol is flat.
+    """
+
+    def __init__(self, message: str, *, client_order_id: Optional[str] = None):
+        super().__init__(message)
+        self.client_order_id = client_order_id
 
 
 class BinanceMarginBroker:
@@ -27,12 +64,50 @@ class BinanceMarginBroker:
         self._events: List[BrokerEvent] = []
         self._last_price = 0.0
         self._cancel_remainder = False
+        self._specs_cache: Optional[tuple[int, int, float, float]] = None
 
     # ── helpers ──────────────────────────────────────────────────
-    def _fetch_net_qty(self) -> float:
-        """Exchange truth; raises on API error (callers must not treat unknown as flat)."""
+    def _instrument_specs(self) -> tuple[int, int, float, float]:
+        """Return (precision_qty, precision_price, net_qty_tolerance, min_order_qty)."""
+        if self._specs_cache is not None:
+            return self._specs_cache
+        p_qty, p_price, tol, min_qty = 4, 2, 0.0001, 0.0
+        get_prec = getattr(self.client, "_get_precisions", None)
+        got_prec = False
+        if callable(get_prec):
+            try:
+                p_qty, p_price, tol = get_prec(self.symbol)
+                got_prec = True
+            except Exception:  # noqa: BLE001
+                got_prec = False
+        try:
+            from src.pipeline.symbol_config import load_symbol_config
+            sym_cfg = load_symbol_config(self.symbol)
+            if not got_prec:
+                p_qty = int(sym_cfg.get("precision_qty", p_qty))
+                p_price = int(sym_cfg.get("precision_price", p_price))
+                tol = float(sym_cfg.get("net_qty_tolerance", tol))
+            min_qty = float(sym_cfg.get("min_order_qty", min_qty))
+        except Exception:  # noqa: BLE001
+            pass
+        self._specs_cache = (int(p_qty), int(p_price), float(tol), float(min_qty))
+        return self._specs_cache
+
+    def _fetch_signed_net_qty(self) -> float:
+        """Exchange truth (signed net qty; dust < net_qty_tolerance treated as 0.0).
+
+        Raises on API error (callers must not treat unknown as flat).
+        """
         pos = self.client.get_symbol_position(self.symbol)
-        return abs(float(getattr(pos, "net_qty", 0.0) or 0.0)) if pos else 0.0
+        if not pos:
+            return 0.0
+        net = float(getattr(pos, "net_qty", 0.0) or 0.0)
+        _, _, tol, _ = self._instrument_specs()
+        return 0.0 if abs(net) < tol else net
+
+    def _fetch_net_qty(self) -> float:
+        """Unsigned net qty (0.0 when flat or below net_qty_tolerance)."""
+        return abs(self._fetch_signed_net_qty())
 
     def _position_obj(self) -> Optional[Position]:
         # Do NOT swallow exchange errors: unknown position must never look flat.
@@ -40,7 +115,8 @@ class BinanceMarginBroker:
         if pos is None:
             return None
         net = float(getattr(pos, "net_qty", 0.0) or 0.0)
-        if abs(net) <= 0:
+        _, _, tol, _ = self._instrument_specs()
+        if abs(net) < tol:
             return None
         side = "LONG" if net > 0 else "SHORT"
         qty = abs(net)
@@ -68,8 +144,67 @@ class BinanceMarginBroker:
     def _exit_side(self, side: str) -> str:
         return "SELL" if side == "LONG" else "BUY"
 
+    def _base_quote(self) -> tuple[str, str]:
+        quote = "USDT"
+        try:
+            from src.utils.symbol_utils import get_quote_currency
+            quote = str(get_quote_currency() or "USDT").upper()
+        except Exception:  # noqa: BLE001
+            quote = "USDT"
+        base = self.symbol[:-len(quote)] if self.symbol.endswith(quote) else self.symbol
+        return base, quote
+
+    def _trade_fee_usdt(self, trade: dict, price_cache: Optional[dict] = None) -> float:
+        """Convert one Binance trade's commission to USDT based on commissionAsset."""
+        comm = float(trade.get("commission") or 0.0)
+        if comm <= 0:
+            return 0.0
+        asset = str(trade.get("commissionAsset") or "").strip().upper()
+        base, quote = self._base_quote()
+        if not asset or asset == quote or asset in ("USDT", "USDC", "FDUSD", "BUSD", "USD"):
+            return comm
+        if asset == base:
+            px = float(trade.get("price") or 0.0)
+            return comm * px if px > 0 else comm
+        cache = price_cache if price_cache is not None else {}
+        if asset not in cache:
+            px = 0.0
+            fn = getattr(self.client, "get_ticker_price", None)
+            if callable(fn):
+                try:
+                    px = float(fn(f"{asset}{quote}") or 0.0)
+                except Exception:  # noqa: BLE001
+                    px = 0.0
+            cache[asset] = px
+        px = cache[asset]
+        return comm * px if px > 0 else comm
+
+    def _check_market_bracket(self, intent) -> tuple[bool, str]:
+        """For MARKET orders, verify live ticker sits strictly inside (stop_loss, take_profit)."""
+        if str(intent.order_type or "market").lower() != "market":
+            return True, ""
+        get_ticker = getattr(self.client, "get_ticker_price", None)
+        if not callable(get_ticker):
+            return True, ""
+        try:
+            ticker = float(get_ticker(self.symbol) or 0.0)
+        except Exception as e:  # noqa: BLE001
+            return False, f"ticker_price_error: {e}"
+        if ticker <= 0:
+            return False, "ticker_price_unavailable"
+        position_side = str(intent.side or "").upper()
+        sl = float(intent.stop_loss)
+        tp = float(intent.take_profit)
+        if position_side == "LONG":
+            if not (sl < ticker < tp):
+                return False, f"market_bracket_invalid: LONG requires sl ({sl}) < ticker ({ticker}) < tp ({tp})"
+        else:
+            if not (tp < ticker < sl):
+                return False, f"market_bracket_invalid: SHORT requires tp ({tp}) < ticker ({ticker}) < sl ({sl})"
+        return True, ""
+
     def preflight_order(self, intent) -> tuple[bool, str]:
-        """Validate entry/exit prices against Binance PERCENT_PRICE_BY_SIDE before entry.
+        """Validate entry/exit prices against Binance PERCENT_PRICE_BY_SIDE and market bracket.
 
         Exit side is the side of the OCO order: SELL for a long exit, BUY for a short
         exit.  BUY orders use bid multipliers, SELL orders use ask multipliers.
@@ -79,6 +214,9 @@ class BinanceMarginBroker:
         """
         get_filters = getattr(self.client, "get_price_filters", None)
         if not callable(get_filters):
+            ok_m, why_m = self._check_market_bracket(intent)
+            if not ok_m:
+                return False, why_m
             return True, "price_filters_unavailable"
         try:
             filters = get_filters(self.symbol)
@@ -109,6 +247,9 @@ class BinanceMarginBroker:
             ok, detail = check_percent_price_by_side(filters, order_side, price, avg)
             if not ok:
                 return False, f"{label}: {detail}"
+        ok_m, why_m = self._check_market_bracket(intent)
+        if not ok_m:
+            return False, why_m
         return True, ""
 
     def _avg(self, qty: float) -> float:
@@ -134,15 +275,182 @@ class BinanceMarginBroker:
             self._cancel_remainder = False
         return ok
 
+    def _query_order_update_ts(self, order_id: Optional[str]) -> int:
+        if not order_id:
+            return 0
+        fn = getattr(self.client, "get_margin_order", None)
+        if not callable(fn):
+            return 0
+        try:
+            resp = fn(self.symbol, order_id)
+            if isinstance(resp, dict):
+                return int(resp.get("updateTime") or resp.get("transactTime") or resp.get("time") or 0)
+        except Exception:  # noqa: BLE001
+            pass
+        return 0
+
+    def _match_entry_trades(self, trades: list, *, side: str, order_id: Optional[str] = None,
+                            since_ts: int = 0, until_ts: Optional[int] = None,
+                            target_qty: Optional[float] = None) -> list:
+        """Find opening-side trades belonging to this execution."""
+        want_buyer = str(side).upper() == "LONG"
+        by_oid = []
+        if order_id:
+            oid_s = str(order_id)
+            for t in trades:
+                if t.get("orderId") is not None and str(t.get("orderId")) == oid_s:
+                    by_oid.append(t)
+        if by_oid:
+            return by_oid
+
+        # Fallback when trades lack orderId (or mocks): match open side within [since - skew, until]
+        candidates = []
+        for t in trades:
+            try:
+                is_buyer = bool(t.get("isBuyer", False))
+                if is_buyer != want_buyer:
+                    continue
+                ts = int(t.get("time") or t.get("updateTime") or 0)
+                if since_ts > 0 and ts < since_ts - CLOCK_SKEW_MS:
+                    continue
+                if until_ts is not None and until_ts > 0 and ts > until_ts:
+                    continue
+                candidates.append(t)
+            except Exception:  # noqa: BLE001
+                continue
+        if not candidates or target_qty is None or target_qty <= 0:
+            return candidates
+        # Walk newest-first up to target_qty so ancient positions are never included
+        candidates.sort(key=lambda r: (int(r.get("time") or 0), int(r.get("id") or 0)), reverse=True)
+        picked = []
+        acc = 0.0
+        for r in candidates:
+            q = float(r.get("qty") or r.get("executedQty") or 0.0)
+            if q <= 0:
+                continue
+            picked.append(r)
+            acc += q
+            if acc + 1e-9 >= target_qty:
+                break
+        return picked
+
+    def _resolve_fill_meta(self, pending: dict, filled_qty: float) -> tuple[int, int, Optional[float]]:
+        """Derive Binance server fill_ts, entry_last_trade_id, and entry_fee_usdt."""
+        placed_ts = int(pending.get("ts") or 0)
+        transact_ts = int(pending.get("transact_ts") or 0)
+        order_id = pending.get("order_id")
+        order_type = str(pending.get("order_type") or "market").lower()
+        side = str(pending.get("side") or "LONG").upper()
+
+        trades = []
+        try:
+            trades = self._trades()
+        except Exception:  # noqa: BLE001
+            trades = []
+
+        entry_trades = self._match_entry_trades(
+            trades, side=side, order_id=order_id, since_ts=placed_ts, target_qty=filled_qty,
+        )
+        trade_fill_ts = 0
+        entry_last_tid = 0
+        entry_fee_usdt: Optional[float] = None
+        if entry_trades:
+            trade_fill_ts = max(int(t.get("time") or t.get("updateTime") or 0) for t in entry_trades)
+            entry_last_tid = max(int(t.get("id") or 0) for t in entry_trades)
+            price_cache: dict = {}
+            entry_fee_usdt = sum(self._trade_fee_usdt(t, price_cache) for t in entry_trades)
+
+        order_update_ts = 0
+        if order_type == "limit" and trade_fill_ts <= 0:
+            order_update_ts = self._query_order_update_ts(order_id)
+
+        if order_type == "market":
+            fill_ts = transact_ts or trade_fill_ts or order_update_ts or placed_ts or int(time.time() * 1000)
+        else:
+            fill_ts = trade_fill_ts or order_update_ts or placed_ts or int(time.time() * 1000)
+        return int(fill_ts), int(entry_last_tid), entry_fee_usdt
+
+    def infer_fill_ts(self, symbol: str, side: str, *, order_id: Optional[str] = None,
+                      since_ts: int = 0) -> int:
+        """Best-effort server fill timestamp for reconcile / adopt / cancel-race fills."""
+        if symbol.upper() != self.symbol:
+            return int(time.time() * 1000)
+        order_ts = self._query_order_update_ts(order_id)
+        trade_ts = 0
+        try:
+            trades = self._trades()
+            entry_trades = self._match_entry_trades(
+                trades, side=side, order_id=order_id, since_ts=int(since_ts or 0),
+            )
+            if entry_trades:
+                trade_ts = max(int(t.get("time") or t.get("updateTime") or 0) for t in entry_trades)
+        except Exception:  # noqa: BLE001
+            trade_ts = 0
+        return int(trade_ts or order_ts or time.time() * 1000)
+
+    def _select_closing_trades(self, trades: list, *, side: str, since: int,
+                               entry_last_trade_id: int = 0) -> list:
+        """Select closing-side trades after entry, tolerating trade-ID order and clock skew."""
+        closing = self._exit_side(side)
+        want_buyer = (closing == "BUY")
+        strict_rows = []
+        skew_rows = []
+        for t in trades:
+            try:
+                is_buyer = bool(t.get("isBuyer", False))
+                if is_buyer != want_buyer:
+                    continue
+                ts = int(t.get("time") or t.get("updateTime") or 0)
+                tid = int(t.get("id") or 0)
+                if entry_last_trade_id > 0 and tid > 0:
+                    if tid > entry_last_trade_id:
+                        strict_rows.append(t)
+                    continue
+                if ts and ts > since:
+                    strict_rows.append(t)
+                elif ts and since >= CLOCK_SKEW_MS and (since - CLOCK_SKEW_MS) <= ts <= since:
+                    skew_rows.append(t)
+            except Exception:  # noqa: BLE001
+                continue
+        return strict_rows if strict_rows else skew_rows
+
     def _poll(self) -> None:
         if self._cancel_remainder:
             if not self._try_cancel_remainder():
                 raise RuntimeError("partial limit fill: cancel remaining order failed; retry next tick")
-        net = self._fetch_net_qty()
+        signed_net = self._fetch_signed_net_qty()
+        net = abs(signed_net)
         # fill detection: accepted entry (market or limit touch) now has a position
         if self._pending is not None and net > 0:
             p = self._pending
-            entry = self._avg(net)
+            expected_long = str(p.get("side") or "").upper() == "LONG"
+            if (signed_net > 0) != expected_long:
+                logger.error(
+                    "pending fill side mismatch | symbol=%s expected=%s net_qty=%s",
+                    self.symbol, p.get("side"), signed_net,
+                )
+                raise RuntimeError(
+                    f"pending fill side mismatch: expected {p.get('side')} but exchange net_qty={signed_net}"
+                )
+            if p.get("order_type") == "limit" and float(net) + 1e-9 < float(p.get("qty") or 0.0):
+                # P1-8: Cancel the unfilled remainder FIRST, then re-fetch final net_qty & avg entry
+                # so the fill event and OCO sizing reflect the true settled position.
+                self._cancel_remainder = True
+                if not self._try_cancel_remainder():
+                    logger.warning("partial limit fill: cancel remainder failed | symbol=%s qty_filled=%s ordered=%s",
+                                   self.symbol, net, p.get("qty"))
+                    raise RuntimeError("partial limit fill: cancel remaining order failed; retry next tick")
+                signed_net = self._fetch_signed_net_qty()
+                net = abs(signed_net)
+                if net <= 0:
+                    return
+                _, _, _, min_qty = self._instrument_specs()
+                if min_qty > 0 and net < min_qty:
+                    logger.warning(
+                        "partial limit fill below min_order_qty | symbol=%s qty=%s min_order_qty=%s",
+                        self.symbol, net, min_qty,
+                    )
+            entry = self._avg(signed_net)
             if entry <= 0:
                 try:
                     entry = float(self.client.get_ticker_price(self.symbol) or 0.0)
@@ -150,24 +458,25 @@ class BinanceMarginBroker:
                     entry = 0.0
             if entry <= 0:
                 raise RuntimeError("fill detected but entry price unavailable; retry next tick")
-            self._tracked = {"side": p["side"], "qty": net, "entry": entry,
-                             "fill_ts": int(p.get("ts") or 0), "sl": p.get("sl"), "tp": p.get("tp")}
+            fill_ts, entry_last_tid, entry_fee_usdt = self._resolve_fill_meta(p, net)
+            self._tracked = {
+                "side": p["side"], "qty": net, "entry": entry,
+                "fill_ts": int(fill_ts),
+                "entry_last_trade_id": int(entry_last_tid),
+                "entry_fee_usdt": entry_fee_usdt,
+                "entry_order_id": p.get("order_id"),
+                "sl": p.get("sl"), "tp": p.get("tp"),
+            }
             self._pending = None
-            self._events.append(BrokerEvent("fill", self.symbol, int(self._tracked["fill_ts"]),
+            self._events.append(BrokerEvent("fill", self.symbol, int(fill_ts),
                                             float(entry), float(net), order_id=str(p.get("order_id") or "")))
-            if p.get("order_type") == "limit" and float(net) + 1e-9 < float(p.get("qty") or 0.0):
-                # Never leave the unfilled remainder resting: it could add to the position.
-                self._cancel_remainder = True
-                if not self._try_cancel_remainder():
-                    logger.warning("partial limit fill: cancel remainder failed | symbol=%s qty_filled=%s ordered=%s",
-                                   self.symbol, net, p.get("qty"))
-                    raise RuntimeError("partial limit fill: cancel remaining order failed; retry next tick")
         # orphan/live-restart position: track it (no fill event; runner reconcile owns it)
         if self._tracked is None and self._pending is None and net > 0:
             pos = self._position_obj()
             if pos is not None:
                 self._tracked = {"side": pos.side, "qty": pos.qty, "entry": pos.entry_price,
-                                 "fill_ts": 0, "sl": pos.stop_loss, "tp": pos.take_profit}
+                                 "fill_ts": 0, "entry_last_trade_id": 0, "entry_fee_usdt": None,
+                                 "entry_order_id": None, "sl": pos.stop_loss, "tp": pos.take_profit}
         # exit detection: tracked position gone
         if self._tracked is not None and net <= 0:
             tr = self._tracked
@@ -184,27 +493,37 @@ class BinanceMarginBroker:
                     self.symbol, tr.get("side"), tr.get("qty"))
                 self._tracked = None
                 return
-            closing = self._exit_side(tr["side"])
-            rows = []
-            for t in self._trades():
-                try:
-                    ts = int(t.get("time") or t.get("updateTime") or 0)
-                    is_buyer = bool(t.get("isBuyer", False))
-                    if ts and ts > since and ((closing == "BUY") == is_buyer):
-                        rows.append(t)
-                except Exception:  # noqa: BLE001
-                    continue
+            all_trades = self._trades()
+            rows = self._select_closing_trades(
+                all_trades,
+                side=tr["side"],
+                since=since,
+                entry_last_trade_id=int(tr.get("entry_last_trade_id") or 0),
+            )
             if not rows:
                 raise RuntimeError("exit detected but closing trades unavailable; retry next tick")
             qty_sum = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
             px_sum = sum(float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
             if qty_sum <= 0:
                 raise RuntimeError("exit detected but closing trade qty is zero; retry next tick")
-            fee = sum(float(r.get("commission") or 0) for r in rows)
+            price_cache: dict = {}
+            exit_fee = sum(self._trade_fee_usdt(r, price_cache) for r in rows)
             exit_price = (px_sum / qty_sum) if qty_sum > 0 else (self._last_price or tr["entry"])
             exit_ts = max([int(r.get("time") or 0) for r in rows] or [0]) or 0
             if exit_ts <= 0:
                 exit_ts = since + self.bar_ms
+            entry_fee = tr.get("entry_fee_usdt")
+            if entry_fee is None:
+                entry_rows = self._match_entry_trades(
+                    all_trades,
+                    side=tr["side"],
+                    order_id=tr.get("entry_order_id"),
+                    since_ts=since,
+                    until_ts=exit_ts,
+                    target_qty=qty_sum,
+                )
+                entry_fee = sum(self._trade_fee_usdt(r, price_cache) for r in entry_rows)
+            total_fee = float(entry_fee or 0.0) + float(exit_fee)
             sl = tr.get("sl"); tp = tr.get("tp"); reason = "manual"
             if sl is not None and tp is not None:
                 if tr["side"] == "LONG":
@@ -213,7 +532,7 @@ class BinanceMarginBroker:
                     reason = "sl" if exit_price >= float(sl) else ("tp" if exit_price <= float(tp) else "manual")
             bars = max(1, int(round((exit_ts - since) / self.bar_ms))) if since else None
             self._events.append(BrokerEvent("exit", self.symbol, int(exit_ts), float(exit_price),
-                                            float(tr["qty"]), reason=reason, fee=float(fee),
+                                            float(qty_sum), reason=reason, fee=float(total_fee),
                                             gap_stop=False, bars_held=bars))
             self._tracked = None
 
@@ -222,9 +541,89 @@ class BinanceMarginBroker:
         """Hydrate tracked state for a ledger-owned open position after restart (no fill event)."""
         self._tracked = {"side": position.side, "qty": float(position.qty),
                          "entry": float(position.entry_price), "fill_ts": int(fill_ts or 0),
+                         "entry_last_trade_id": 0, "entry_fee_usdt": None, "entry_order_id": None,
                          "sl": sl if sl is not None else position.stop_loss,
                          "tp": tp if tp is not None else position.take_profit}
         self._pending = None
+
+    def clear_pending(self) -> None:
+        """Clear pending state only after caller has confirmed the exchange is flat."""
+        self._pending = None
+        self._cancel_remainder = False
+
+    def resolve_submitted_order(self, symbol: str, client_order_id: str) -> tuple[str, Optional[dict]]:
+        """Query exchange for an ambiguous client_order_id: ('found'|'not_found'|'unknown', order)."""
+        if symbol.upper() != self.symbol or not client_order_id:
+            return "unknown", None
+        query_fn = getattr(self.client, "query_margin_order_by_client_id", None)
+        if callable(query_fn):
+            try:
+                return query_fn(self.symbol, client_order_id)
+            except Exception:  # noqa: BLE001
+                return "unknown", None
+        get_order = getattr(self.client, "get_margin_order", None)
+        if callable(get_order) and _accepts_kwarg(get_order, "orig_client_order_id"):
+            try:
+                resp = get_order(self.symbol, orig_client_order_id=client_order_id)
+                if isinstance(resp, dict) and resp.get("orderId") is not None:
+                    return "found", resp
+            except ClientError as e:
+                if e.error_code == -2013:
+                    return "not_found", None
+            except Exception:  # noqa: BLE001
+                pass
+        return "unknown", None
+
+    def _recover_ambiguous_submission(
+        self,
+        *,
+        client_order_id: Optional[str],
+        bside: str,
+        qty: float,
+        stop_loss: Optional[float],
+        take_profit: Optional[float],
+        order_type: str,
+        limit_price: Optional[float] = None,
+        expires_ts: Optional[int] = None,
+        exc: Exception,
+    ) -> Optional[str]:
+        """On network/5xx timeout, verify via origClientOrderId/position before failing."""
+        status, resp = (
+            self.resolve_submitted_order(self.symbol, client_order_id)
+            if client_order_id else ("unknown", None)
+        )
+        if status == "found" and isinstance(resp, dict):
+            oid = resp.get("orderId")
+            ostatus = str(resp.get("status") or "").upper()
+            exec_qty = float(resp.get("executedQty") or 0.0)
+            if ostatus in ("CANCELED", "CANCELLED", "REJECTED", "EXPIRED") and exec_qty <= 0:
+                return None
+            if oid is not None:
+                server_ts = int(resp.get("transactTime") or resp.get("updateTime") or resp.get("time") or 0)
+                now_ts = int(time.time() * 1000)
+                self._pending = {
+                    "side": bside, "qty": float(qty), "sl": stop_loss, "tp": take_profit,
+                    "order_id": str(oid),
+                    "ts": server_ts or now_ts,
+                    "transact_ts": server_ts,
+                    "entry_ref": float(limit_price or 0.0),
+                    "order_type": order_type,
+                    "client_order_id": client_order_id,
+                }
+                if order_type == "limit":
+                    self._pending["limit_price"] = float(limit_price or 0.0)
+                    self._pending["expires_ts"] = int(expires_ts) if expires_ts is not None else None
+                return str(oid)
+        if status == "not_found":
+            try:
+                if self._fetch_signed_net_qty() == 0.0:
+                    return None
+            except Exception:  # noqa: BLE001
+                pass
+        raise AmbiguousOrderError(
+            f"ambiguous {order_type} order submission ({type(exc).__name__}): {exc}",
+            client_order_id=client_order_id,
+        ) from exc
 
     # ── Broker protocol ──────────────────────────────────────────
     def drain_events(self) -> List[BrokerEvent]:
@@ -239,7 +638,8 @@ class BinanceMarginBroker:
 
     def place_market_order(self, symbol: str, side: str, qty: float, *,
                            stop_loss: Optional[float] = None,
-                           take_profit: Optional[float] = None) -> Optional[str]:
+                           take_profit: Optional[float] = None,
+                           client_order_id: Optional[str] = None) -> Optional[str]:
         if symbol.upper() != self.symbol or qty <= 0:
             return None
         if self._pending is not None:
@@ -250,22 +650,42 @@ class BinanceMarginBroker:
             return None
         if already_open:
             return None
+        bside = "LONG" if side.upper() == "BUY" else "SHORT"
+        fn = self.client.place_market_order
+        kwargs: dict[str, Any] = {}
+        if client_order_id and _accepts_kwarg(fn, "client_order_id"):
+            kwargs["client_order_id"] = client_order_id
+        if _accepts_kwarg(fn, "raise_ambiguous"):
+            kwargs["raise_ambiguous"] = True
         try:
-            oid = self.client.place_market_order(symbol, side, float(qty))
+            oid = fn(symbol, side, float(qty), **kwargs)
+        except ClientError:
+            return None
+        except _AMBIGUOUS_ERRORS as exc:
+            return self._recover_ambiguous_submission(
+                client_order_id=client_order_id, bside=bside, qty=float(qty),
+                stop_loss=stop_loss, take_profit=take_profit, order_type="market", exc=exc,
+            )
         except Exception:  # noqa: BLE001
             return None
         if oid is None:
             return None
-        bside = "LONG" if side.upper() == "BUY" else "SHORT"
+        resp = getattr(self.client, "_last_order_response", None)
+        transact_ts = 0
+        if isinstance(resp, dict) and str(resp.get("orderId")) == str(oid):
+            transact_ts = int(resp.get("transactTime") or 0)
+        now_ts = int(time.time() * 1000)
         self._pending = {"side": bside, "qty": float(qty), "sl": stop_loss, "tp": take_profit,
-                         "order_id": str(oid), "ts": int(time.time() * 1000), "entry_ref": 0.0,
-                         "order_type": "market"}
+                         "order_id": str(oid), "ts": transact_ts or now_ts,
+                         "transact_ts": transact_ts, "entry_ref": 0.0,
+                         "order_type": "market", "client_order_id": client_order_id}
         return str(oid)
 
     def place_limit_order(self, symbol: str, side: str, qty: float, price: float, *,
                           stop_loss: Optional[float] = None,
                           take_profit: Optional[float] = None,
-                          expires_ts: Optional[int] = None) -> Optional[str]:
+                          expires_ts: Optional[int] = None,
+                          client_order_id: Optional[str] = None) -> Optional[str]:
         """Place a GTC limit entry; fills are detected by `_poll` (position appears)."""
         if symbol.upper() != self.symbol or qty <= 0 or price <= 0:
             return None
@@ -277,18 +697,37 @@ class BinanceMarginBroker:
             return None
         if already_open:
             return None
+        bside = "LONG" if side.upper() == "BUY" else "SHORT"
+        fn = self.client.place_limit_order
+        kwargs: dict[str, Any] = {}
+        if client_order_id and _accepts_kwarg(fn, "client_order_id"):
+            kwargs["client_order_id"] = client_order_id
+        if _accepts_kwarg(fn, "raise_ambiguous"):
+            kwargs["raise_ambiguous"] = True
         try:
-            oid = self.client.place_limit_order(symbol, side, float(qty), float(price))
+            oid = fn(symbol, side, float(qty), float(price), **kwargs)
+        except ClientError:
+            return None
+        except _AMBIGUOUS_ERRORS as exc:
+            return self._recover_ambiguous_submission(
+                client_order_id=client_order_id, bside=bside, qty=float(qty),
+                stop_loss=stop_loss, take_profit=take_profit, order_type="limit",
+                limit_price=float(price), expires_ts=expires_ts, exc=exc,
+            )
         except Exception:  # noqa: BLE001
             return None
         if oid is None:
             return None
-        bside = "LONG" if side.upper() == "BUY" else "SHORT"
+        resp = getattr(self.client, "_last_order_response", None)
+        placed_ts = 0
+        if isinstance(resp, dict) and str(resp.get("orderId")) == str(oid):
+            placed_ts = int(resp.get("transactTime") or 0)
         self._pending = {"side": bside, "qty": float(qty), "sl": stop_loss, "tp": take_profit,
-                         "order_id": str(oid), "ts": int(time.time() * 1000),
+                         "order_id": str(oid), "ts": placed_ts or int(time.time() * 1000),
                          "entry_ref": float(price), "order_type": "limit",
                          "limit_price": float(price),
-                         "expires_ts": int(expires_ts) if expires_ts is not None else None}
+                         "expires_ts": int(expires_ts) if expires_ts is not None else None,
+                         "client_order_id": client_order_id}
         return str(oid)
 
     def place_oco_order(self, symbol: str, side: str, qty: float, price: float,
@@ -300,8 +739,14 @@ class BinanceMarginBroker:
         except Exception:  # noqa: BLE001
             return False
         if ok and self._tracked is not None:
-            self._tracked["sl"] = float(stop_price)
-            self._tracked["tp"] = float(price)
+            _, p_price, _, _ = self._instrument_specs()
+            side_u = str(side or "").upper()
+            round_fn = getattr(self.client, "_round_price", None)
+            if not callable(round_fn):
+                from src.infrastructure.binance.margin_client import BinanceMarginClient
+                round_fn = BinanceMarginClient._round_price
+            self._tracked["sl"] = float(round_fn(float(stop_price), p_price, side_u))
+            self._tracked["tp"] = float(round_fn(float(price), p_price, side_u))
         return ok
 
     def has_active_exit_orders(self, symbol: str, side: str, qty: float) -> bool:
@@ -319,6 +764,12 @@ class BinanceMarginBroker:
         orders = fn(self.symbol) or []
         want = str(side).upper()
         need = float(qty or 0.0)
+        p_qty, _, tol, _ = self._instrument_specs()
+        from src.execution.manual_margin import floor_qty
+        lot_step = 10 ** (-p_qty) if p_qty >= 0 else 0.0
+        expected = floor_qty(need, p_qty) if want == "SELL" else round(need, p_qty)
+        margin = max(1e-9, lot_step, tol)
+        min_acceptable = max(expected * 0.5, expected - margin) if expected > 0 else 0.0
         for o in orders:
             try:
                 if str(getattr(o, "side", "")).upper() != want:
@@ -326,7 +777,7 @@ class BinanceMarginBroker:
                 if str(getattr(o, "status", "")).upper() in ("CANCELED", "CANCELLED", "FILLED", "EXPIRED", "REJECTED"):
                     continue
                 orig = float(getattr(o, "orig_qty", 0.0) or 0.0)
-                if orig > 0 and orig + 1e-9 >= need:
+                if orig > 0 and orig + 1e-9 >= min_acceptable:
                     return True
             except (TypeError, ValueError):
                 continue
@@ -334,17 +785,9 @@ class BinanceMarginBroker:
 
     def recover_exit_event(self, position: Position, fill_ts: int):
         """Reconstruct a closing trade while the loop was down; None if not enough evidence."""
-        side = "SELL" if position.side == "LONG" else "BUY"
         since = int(fill_ts or 0)
-        rows = []
-        for t in self._trades():
-            try:
-                ts = int(t.get("time") or t.get("updateTime") or 0)
-                is_buyer = bool(t.get("isBuyer", False))
-                if ts > since and ((side == "BUY") == is_buyer):
-                    rows.append(t)
-            except Exception:  # noqa: BLE001
-                continue
+        all_trades = self._trades()
+        rows = self._select_closing_trades(all_trades, side=position.side, since=since)
         if not rows:
             return None
         qty_sum = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
@@ -352,8 +795,14 @@ class BinanceMarginBroker:
             return None
         px_sum = sum(float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
         exit_price = px_sum / qty_sum
-        fee = sum(float(r.get("commission") or 0) for r in rows)
         exit_ts = max(int(r.get("time") or 0) for r in rows)
+        price_cache: dict = {}
+        exit_fee = sum(self._trade_fee_usdt(r, price_cache) for r in rows)
+        entry_rows = self._match_entry_trades(
+            all_trades, side=position.side, since_ts=since, until_ts=exit_ts, target_qty=qty_sum,
+        )
+        entry_fee = sum(self._trade_fee_usdt(r, price_cache) for r in entry_rows)
+        fee = float(entry_fee) + float(exit_fee)
         sl = position.stop_loss
         tp = position.take_profit
         reason = "manual"
@@ -366,7 +815,7 @@ class BinanceMarginBroker:
         if since > 0:
             bars = max(1, int(round((exit_ts - since) / self.bar_ms)))
         return BrokerEvent("exit", self.symbol, int(exit_ts), float(exit_price),
-                           float(position.qty), reason=reason, fee=float(fee),
+                           float(qty_sum), reason=reason, fee=float(fee),
                            gap_stop=False, bars_held=bars)
 
     def open_order_count(self, symbol: str) -> int:
@@ -383,16 +832,16 @@ class BinanceMarginBroker:
         return len(list(orders or []))
 
     def cancel_all_symbol_orders(self, symbol: str) -> bool:
+        """Cancel open exchange orders without clearing _pending prematurely (P1-4).
+
+        Callers must verify flat via get_position() and then call clear_pending().
+        """
         if symbol.upper() != self.symbol:
             return False
         try:
-            ok = bool(self.client.cancel_all_symbol_orders(symbol))
+            return bool(self.client.cancel_all_symbol_orders(symbol))
         except Exception:  # noqa: BLE001
             return False
-        if ok:
-            self._pending = None
-            self._cancel_remainder = False
-        return ok
 
     def execute_market_close(self, symbol: str) -> bool:
         if symbol.upper() != self.symbol:

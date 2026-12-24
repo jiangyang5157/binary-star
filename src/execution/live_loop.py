@@ -15,12 +15,13 @@ Threading model:
 from __future__ import annotations
 
 import fcntl
+import inspect
 import math
 import os
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from src.execution.binance_broker import BinanceMarginBroker
 from src.execution.brokers import Broker
@@ -39,6 +40,16 @@ from src.utils.run_log import current_context, log_event, log_scope, new_id
 _STAGE = "live"
 _PROCESS_LOCK_FD: Optional[int] = None
 _PROCESS_LOCK_PATH: Optional[str] = None
+
+
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+        return name in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+    except (TypeError, ValueError):
+        return False
 
 
 def validate_risk_pct(value) -> Optional[float]:
@@ -169,28 +180,37 @@ class LiveLoop:
             self._raw_source = decision_source
         elif self.strategy_mode == "llm":
             from src.pipeline.llm_strategy.live_decision import LLMDecisionSource
-            self._raw_source = LLMDecisionSource(self.cfg)
+            src_kwargs = {"mode": self.mode} if _accepts_kwarg(LLMDecisionSource, "mode") else {}
+            self._raw_source = LLMDecisionSource(self.cfg, **src_kwargs)
         else:
             self._raw_source = decision_source_for(self.symbol, self.cfg, cache_ttl=0.0, items_ttl=0.0)
         self.min_decision_ts = int(min_decision_ts if min_decision_ts is not None else time.time() * 1000)
         self.source = MinTsDecisionSource(self._raw_source, self.min_decision_ts)
         self.ledger = ExecutionLedger(self.symbol, root=(ledger_root or data_root_for(self.cfg)))
+        self._bar_ms = interval_ms(str(_profile.active_profile(self.cfg)["micro"]))
         self.runner = ExecutionRunner(
             self.symbol, decision_source=self.source, broker=self.broker, exit_policy=self.policy,
             ledger=self.ledger, mode=self.mode, balance_usdt=(self.starting_equity if self.mode == "paper" else 0.0), cap_usdt=self.cap_usdt,
-            risk_pct_override=risk_pct_override, run_id=self.run_id)
+            risk_pct_override=risk_pct_override, run_id=self.run_id, bar_ms=self._bar_ms)
+        self._owns_default_cycle = (cycle_fn is None)
         if cycle_fn is not None:
             self.cycle_fn = cycle_fn
         elif self.strategy_mode == "llm":
             from src.pipeline.llm_strategy.live_decision import LLMLiveCycle
+            cyc_kwargs = {"mode": self.mode} if _accepts_kwarg(LLMLiveCycle, "mode") else {}
             self.cycle_fn = LLMLiveCycle(
                 has_open_position_fn=self.runner._has_open_position,
                 risk_pct_fn=lambda: float(self.runner.risk_pct_override if self.runner.risk_pct_override is not None else 1.0),
                 cap_usdt_fn=lambda: float(self.runner.risk_base_usdt() or self.cap_usdt or 500.0),
+                **cyc_kwargs,
             )
         else:
             self.cycle_fn = run_decision_cycle
         self._last_paper_bar_ts = 0
+        self._cycle_fail_ts: Optional[int] = None
+        self._cycle_fail_count: int = 0
+        self._cycle_next_retry_at: int = 0
+        self._cycle_max_retries: int = 4
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._state_lock = threading.RLock()
@@ -314,9 +334,22 @@ class LiveLoop:
         out = [0.0, 0.0, 0.0]
         for idx, ref in ((0, open_ref), (2, pending_ref)):
             s = by_ref.get(ref)
-            sub = (s or {}).get("submitted") or {}
+            if not s:
+                continue
+            sub = s.get("submitted") or {}
+            filled = s.get("filled") or {}
             try:
-                qty = float(sub.get("qty") or 0); entry = float(sub.get("entry_ref") or 0); sl = float(sub.get("stop_loss") or 0)
+                sl = float(sub.get("stop_loss") or 0)
+                if idx == 0 and filled:
+                    qty = float(filled.get("qty") or sub.get("qty") or 0)
+                    entry = float(filled.get("price") or sub.get("limit_price") or sub.get("entry_ref") or 0)
+                else:
+                    qty = float(sub.get("qty") or 0)
+                    otype = str(sub.get("order_type") or "").lower()
+                    if otype == "limit" and sub.get("limit_price") is not None:
+                        entry = float(sub.get("limit_price"))
+                    else:
+                        entry = float(sub.get("entry_ref") or 0)
                 out[idx] = round(qty * abs(entry - sl), 4)
                 if idx == 0:
                     out[1] = round(qty * entry, 4)
@@ -327,6 +360,7 @@ class LiveLoop:
     def _pending_order_snapshot(self, pending_ref) -> Optional[dict]:
         if not pending_ref:
             return None
+        runner_p = self.runner._pending
         for st in self.ledger.states():
             if st.get("execution_ref") != pending_ref:
                 continue
@@ -336,8 +370,11 @@ class LiveLoop:
             otype = str(sub.get("order_type") or "market").lower()
             timeout = int(sub.get("pending_timeout_min") or 0)
             exp = None
-            if otype == "limit" and timeout > 0 and sub.get("ts") is not None:
-                exp = int(sub.get("ts")) + timeout * 60_000
+            if runner_p and runner_p.get("execution_ref") == pending_ref and runner_p.get("expires_ts") is not None:
+                exp = int(runner_p["expires_ts"])
+            elif otype == "limit" and timeout > 0 and sub.get("ts") is not None:
+                anchor = int(sub.get("ts")) + (self._bar_ms if self.mode == "live" else 0)
+                exp = anchor + timeout * 60_000
             return {"execution_ref": pending_ref, "side": sub.get("side"), "qty": sub.get("qty"),
                     "entry_ref": sub.get("entry_ref"), "stop_loss": sub.get("stop_loss"),
                     "take_profit": sub.get("take_profit"), "release": sub.get("release"),
@@ -503,27 +540,87 @@ class LiveLoop:
             log_event("email", "order_intent_notify_error", level="warn",
                       symbol=self.symbol, run_id=self.run_id, error=str(exc)[:300])
 
+    def _cycle_backoff_allows(self, ts: int, now: int) -> bool:
+        """Bounded retry + exponential backoff on repeated cycle_fn failures for the same bar."""
+        if self._cycle_fail_ts != ts:
+            self._cycle_fail_ts = None
+            self._cycle_fail_count = 0
+            self._cycle_next_retry_at = 0
+            return True
+        if self._cycle_fail_count >= self._cycle_max_retries:
+            return False
+        return now >= self._cycle_next_retry_at
+
+    def _record_cycle_success(self) -> None:
+        self._cycle_fail_ts = None
+        self._cycle_fail_count = 0
+        self._cycle_next_retry_at = 0
+
+    def _record_cycle_failure(self, ts: int, now: int, mode: str) -> None:
+        if self._cycle_fail_ts != ts:
+            self._cycle_fail_ts = ts
+            self._cycle_fail_count = 0
+        self._cycle_fail_count += 1
+        backoff_ms = min(300_000, int(self.tick_seconds * 1000 * (2 ** self._cycle_fail_count)))
+        self._cycle_next_retry_at = now + backoff_ms
+        if self._cycle_fail_count >= self._cycle_max_retries:
+            self.last_cycle_ts = ts
+            log_event(_STAGE, "decision_cycle_retries_exhausted", level="warn", symbol=self.symbol,
+                      run_id=self.run_id, decision_ts=ts, retries=self._cycle_fail_count, mode=mode)
+
+    def _replay_unseen_paper_bars(self, bars: list, ts: int) -> Optional[dict]:
+        """Replay unseen closed micro bars in chronological order up to ts; returns last fed bar."""
+        closed = [b for b in bars if int(b.get("open_time") or 0) <= ts]
+        if not closed:
+            return None
+        closed.sort(key=lambda b: int(b.get("open_time") or 0))
+        if self._last_paper_bar_ts <= 0:
+            to_feed = [closed[-1]]
+        else:
+            to_feed = [b for b in closed if int(b.get("open_time") or 0) > self._last_paper_bar_ts]
+        last_fed = None
+        for b in to_feed:
+            self.runner.on_bar(b)
+            self._last_paper_bar_ts = int(b.get("open_time") or 0)
+            last_fed = b
+        return last_fed or closed[-1]
+
     def _paper_tick(self, now: int) -> None:
-        """Paper-live tick: read the latest closed micro bar, run the same decision
-        cycle, then feed the bar to the paper broker once. No Binance calls/orders."""
+        """Paper-live tick: refresh history, replay all unseen closed bars (so exits resolve
+        before LLMLiveCycle checks has_open_position_fn), run decision cycle, and submit entries."""
         self.last_error = ""
         self.runner.last_error = ""
         try:
             prof = _profile.active_profile(self.cfg)
+            micro_tf = str(prof["micro"])
             ts = latest_closed_grid_ts(now, self.cfg)
             cycle_due = ts >= self.min_decision_ts and ts != self.last_cycle_ts
             if (not self._equity_initialized) or cycle_due:
                 self._refresh_equity("start" if not self._equity_initialized else "cycle", now)
-            # Run the cycle BEFORE requiring the local bar. run_decision_cycle() calls
-            # ensure_history(); if local history is behind, the old order (look for bar
-            # first, only then run cycle) deadlocked forever (cycles stayed 0).
-            if cycle_due:
+            # P1-9: Refresh history and replay all unseen closed bars BEFORE cycle_fn so
+            # TP/SL exits on the just-closed bar clear has_open_position_fn() before Light Gate/LLM.
+            if self._owns_default_cycle and cycle_due and self._cycle_backoff_allows(ts, now):
+                try:
+                    from src.store.history import ensure_history
+                    ensure_history(self.symbol, self.cfg, start_ms=now - 3 * 86_400_000,
+                                   end_ms=now, log=True, run_id=self.run_id)
+                except Exception as exc:  # noqa: BLE001 - cycle_fn will also log/retry
+                    log_event(_STAGE, "paper_history_refresh_warn", level="warn",
+                              symbol=self.symbol, run_id=self.run_id, decision_ts=ts,
+                              error=str(exc)[:200], mode="paper")
+            bars = load_klines(self.symbol, micro_tf, self.cfg)
+            last_bar = self._replay_unseen_paper_bars(bars, ts)
+
+            cycle_ran = False
+            if cycle_due and self._cycle_backoff_allows(ts, now):
                 self.last_cycle_at = now
                 try:
                     with log_scope(run_id=self.run_id, symbol=self.symbol):
                         self.cycle_fn(self.symbol, self.cfg, ts)
+                    self._record_cycle_success()
                     self.last_cycle_ts = ts
                     self.cycles += 1
+                    cycle_ran = True
                     v = self.source.latest(self.symbol, as_of=now)
                     if v is not None:
                         self._last_decision = {"ts": int(v.ts), "action": v.action,
@@ -537,25 +634,24 @@ class LiveLoop:
                               decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4),
                               mode="paper")
                 except Exception as exc:  # noqa: BLE001
+                    self._record_cycle_failure(ts, now, "paper")
                     self.last_error = "cycle: " + str(exc)[:300]
                     log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
-                              run_id=self.run_id, decision_ts=ts, error=str(exc)[:300], mode="paper")
-            # Reload after the cycle: ensure_history() may have just filled the missing bar.
-            bars = load_klines(self.symbol, str(prof["micro"]), self.cfg)
-            bar = None
-            for b in reversed(bars):
-                if int(b.get("open_time") or 0) <= ts:
-                    bar = b
-                    break
-            if bar is not None:
-                bts = int(bar.get("open_time") or 0)
-                if bts > self._last_paper_bar_ts:
-                    self.runner.on_bar(bar)
-                    self._last_paper_bar_ts = bts
+                              run_id=self.run_id, decision_ts=ts, error=str(exc)[:300],
+                              retries=self._cycle_fail_count, mode="paper")
+            # Reload after cycle_fn: it may have fetched missing bars or written a new decision.
+            if cycle_ran:
+                bars_after = load_klines(self.symbol, micro_tf, self.cfg)
+                prev_bar_ts = self._last_paper_bar_ts
+                last_bar_after = self._replay_unseen_paper_bars(bars_after, ts)
+                # If the bar at ts was already fed to broker.on_bar() before cycle_fn, trigger
+                # _maybe_enter() directly so the new decision enters without double-advancing PaperBroker.
+                if last_bar_after is not None and self._last_paper_bar_ts == prev_bar_ts:
+                    self.runner._maybe_enter(last_bar_after)
             self.last_mark_ts = now
             self._position_cache = self.broker.get_position(self.symbol)
             mark_fn = getattr(self.broker, "mark_price", None)
-            if mark_fn is not None and self._position_cache is not None:
+            if mark_fn is not None and (self._position_cache is not None or self.runner.status().get("pending")):
                 px = float(mark_fn() or 0.0)
                 if px > 0:
                     self.last_mark_price = px
@@ -596,11 +692,12 @@ class LiveLoop:
                                        "checks": list(v_now.checks or ()),
                                        "risk_pct": (v_now.intent.risk_pct if v_now.intent is not None else None)}
                 self._notify_order_intent(v_now)
-            if cycle_due:
+            if cycle_due and self._cycle_backoff_allows(ts, now):
                 self.last_cycle_at = now
                 try:
                     with log_scope(run_id=self.run_id, symbol=self.symbol):
                         self.cycle_fn(self.symbol, self.cfg, ts)
+                    self._record_cycle_success()
                     self.last_cycle_ts = ts
                     self.cycles += 1
                     v = self.source.latest(self.symbol, as_of=now)
@@ -615,9 +712,11 @@ class LiveLoop:
                     log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
                               decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4))
                 except Exception as exc:  # noqa: BLE001
+                    self._record_cycle_failure(ts, now, "live")
                     self.last_error = "cycle: " + str(exc)[:300]
                     log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
-                              run_id=self.run_id, decision_ts=ts, error=str(exc)[:300])
+                              run_id=self.run_id, decision_ts=ts, error=str(exc)[:300],
+                              retries=self._cycle_fail_count)
                 self.runner.on_bar(bar)
             # actual audit for newly closed fills (also on non-cycle ticks)
             closed = len(self.ledger.closed_trades())
@@ -657,9 +756,25 @@ class LiveLoop:
             self._capture_snapshot()
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self.tick()
-            self._stop.wait(self.tick_seconds)
+        try:
+            while not self._stop.is_set():
+                self.tick()
+                self._stop.wait(self.tick_seconds)
+        finally:
+            # P1-6: Always cancel unfilled pending entries on thread exit when stopping so a
+            # slow LLM tick exceeding stop()'s join timeout never leaves resting orders live.
+            if self._stop.is_set():
+                try:
+                    if (self.runner.status() or {}).get("pending"):
+                        self.runner.cancel_pending_for_stop()
+                except Exception as exc:  # noqa: BLE001
+                    log_event(_STAGE, "stop_pending_cancel_error", level="warn", symbol=self.symbol,
+                              run_id=self.run_id, error=str(exc)[:200])
+                try:
+                    self._position_cache = self.broker.get_position(self.symbol)
+                except Exception:  # noqa: BLE001
+                    pass
+            self._capture_snapshot()
 
     def start(self) -> dict:
         if self._thread is not None and self._thread.is_alive():
@@ -713,6 +828,8 @@ class LiveLoop:
 
 _LIVE: Dict[str, LiveLoop] = {}
 _PAPER: Dict[str, LiveLoop] = {}
+_STARTING_LIVE: set[str] = set()
+_STARTING_PAPER: set[str] = set()
 _LOCK = threading.Lock()
 _ARMED: bool = False  # in-memory, per server process; resets on restart
 
@@ -795,21 +912,37 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         if cur is not None and _unresolved(cur):
             raise RuntimeError(f"live session already running or unresolved for {symbol}; "
                                "resolve pending/position before starting again")
-        paper_running = [s for s, lp in _PAPER.items() if _unresolved(lp)]
+        if symbol in _STARTING_LIVE:
+            raise RuntimeError(f"live session is already starting for {symbol}")
+        paper_running = [s for s, lp in _PAPER.items() if _unresolved(lp)] + sorted(_STARTING_PAPER)
         if paper_running:
-            raise RuntimeError("Paper Live session(s) running/unresolved (" + ", ".join(sorted(paper_running)) +
+            raise RuntimeError("Paper Live session(s) running/unresolved (" + ", ".join(sorted(set(paper_running))) +
                                ") — stop all sessions before switching to Live")
+        _STARTING_LIVE.add(symbol)
+    loop: Optional[LiveLoop] = None
+    try:
+        # P1-7: Run reconcile() and initial tick() outside _LOCK so Dashboard status/start never freezes.
         loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
                         cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
                         cycle_fn=cycle_fn, decision_source=decision_source, tick_seconds=tick_seconds,
                         strategy_mode=strategy_mode)
-        _LIVE[symbol] = loop
         loop.start()
         if loop.cap_usdt is None and float(loop.status().get("equity_usdt") or 0.0) <= 0:
             loop.stop()
-            _LIVE.pop(symbol, None)
             raise RuntimeError("realtime equity unavailable/invalid and no cap set — Start refused; retry or set Cap")
+        with _LOCK:
+            _LIVE[symbol] = loop
+            _STARTING_LIVE.discard(symbol)
         return loop
+    except Exception:
+        if loop is not None:
+            try:
+                loop.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        with _LOCK:
+            _STARTING_LIVE.discard(symbol)
+        raise
 
 
 def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
@@ -848,23 +981,39 @@ def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         min_decision_ts = latest_closed_grid_ts(int(time.time() * 1000), cfg)
     _acquire_process_lock(cfg)
     with _LOCK:
-        live_running = [s for s, lp in _LIVE.items() if _unresolved(lp)]
+        live_running = [s for s, lp in _LIVE.items() if _unresolved(lp)] + sorted(_STARTING_LIVE)
         if live_running:
-            raise RuntimeError("Live session(s) running/unresolved (" + ", ".join(sorted(live_running)) +
+            raise RuntimeError("Live session(s) running/unresolved (" + ", ".join(sorted(set(live_running))) +
                                ") — stop all sessions before switching to Paper Live")
         cur = _PAPER.get(symbol)
         if cur is not None and _unresolved(cur):
             raise RuntimeError(f"paper session already running or unresolved for {symbol}; "
                                "resolve pending/position before starting again")
+        if symbol in _STARTING_PAPER:
+            raise RuntimeError(f"paper session is already starting for {symbol}")
+        _STARTING_PAPER.add(symbol)
+    loop: Optional[LiveLoop] = None
+    try:
         ledger_root = paper_live_root(cfg)
         loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
                         cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
                         cycle_fn=cycle_fn, decision_source=decision_source,
                         tick_seconds=tick_seconds, mode="paper", equity_usdt=eq,
                         ledger_root=ledger_root, strategy_mode=strategy_mode)
-        _PAPER[symbol] = loop
         loop.start()
+        with _LOCK:
+            _PAPER[symbol] = loop
+            _STARTING_PAPER.discard(symbol)
         return loop
+    except Exception:
+        if loop is not None:
+            try:
+                loop.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        with _LOCK:
+            _STARTING_PAPER.discard(symbol)
+        raise
 
 
 def paper_live_root(cfg: Optional[dict] = None) -> Path:

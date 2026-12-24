@@ -77,7 +77,12 @@
     var x = readSizingInputs();
     return x ? "&risk_pct=" + encodeURIComponent(x.risk_pct) + "&cap_usdt=" + encodeURIComponent(x.cap_usdt) : null;
   }
+  function isLiveLoopRecord(rec) {
+    var kind = String((rec && rec.transport && rec.transport.kind) || "");
+    return kind.indexOf("live_loop") === 0;
+  }
   function liveTicketReady(rec) {
+    if (isLiveLoopRecord(rec)) return false;
     var d = rec && rec.decision;
     if (!d || d.action !== "LIMIT" || !d.order) return false;
     var o = d.order;
@@ -100,6 +105,17 @@
     var a = d.action;
     if (a === "HOLD") {
       return '<div class="ls-order ls-order-hold"><div><span>LLM decision</span><b>HOLD</b></div></div>';
+    }
+    if (a === "MARKET" && d.order) {
+      var mo = d.order;
+      var mRef = d.reference_price != null ? d.reference_price : (rec.input && rec.input.reference_price);
+      return '<div class="ls-order">' +
+        '<div><span>LLM decision</span><b class="ls-' + esc(mo.side) + '">MARKET ' + esc(String(mo.side).toUpperCase()) + "</b></div>" +
+        '<div><span>Ref entry</span><b class="num">' + esc(num(mRef)) + "</b></div>" +
+        '<div><span>Stop loss</span><b class="num">' + esc(num(mo.stop_loss)) + "</b></div>" +
+        '<div><span>Take profit</span><b class="num">' + esc(num(mo.take_profit)) + "</b></div>" +
+        "</div>" +
+        '<div class="notice" style="margin-top:8px">MARKET 提案：手动 Tools OTOCO 提交仅支持 LIMIT 订单。</div>';
     }
     if (a !== "LIMIT" || !d.order) {
       return '<div class="ls-order ls-order-hold"><div><span>LLM decision</span><b>' + esc(a || "INVALID") + "</b></div></div>";
@@ -221,7 +237,8 @@
       : (params.reasoning_effort ? " · thinking " + params.reasoning_effort : "");
     var modelLabel = transport.kind === "chat_manual" ? "" : (rec.model && rec.model.id || "");
     var transportHtml = transport.kind === "chat_manual"
-      ? ' <span class="badge neutral">chat manual</span>' : "";
+      ? ' <span class="badge neutral">chat manual</span>'
+      : (isLiveLoopRecord(rec) ? ' <span class="badge warn">live loop (automated)</span>' : "");
     var html = '<div class="ls-result">' +
       '<div class="ls-result-head"><div><b>' + esc(rec.symbol) + "</b> · decision as of " +
       esc(ts(rec.decision_as_of_ms)) + " " + badge(status, cls) +
@@ -244,7 +261,9 @@
       }
       html += factsHtml(rec);
       html += submissionHtml(rec);
-      if (liveTicketReady(rec)) {
+      if (isLiveLoopRecord(rec)) {
+        html += '<div class="notice warn">此记录由 LiveLoop 自动产生并管理，已禁用手动 Tools Live OTOCO 提交以避免重复下单。</div>';
+      } else if (liveTicketReady(rec)) {
         var acct = (rec.input && rec.input.account_context) || {};
         var an = accountNums(acct);
         html += '<div class="ls-livebar"><button type="button" class="btn sm primary" id="ls-live-submit">提交 Live LIMIT + OCO</button>' +
@@ -334,9 +353,7 @@
       fetch("/api/tools/llm-strategy/import-chat", {
         method: "POST", headers: {"Content-Type": "application/json", Accept: "application/json"},
         body: JSON.stringify({symbol: q.symbol, request_id: q.request_id, raw_text: raw})
-      }).then(function (r) {
-        return r.json().then(function (d) { return {ok: r.ok, status: r.status, body: d}; });
-      }).then(function (res) {
+      }).then(readResp).then(function (res) {
         if (!res.ok) { msg.textContent = (res.body && res.body.detail) || ("HTTP " + res.status); ib.disabled = false; return; }
         currentChatRequest = null; currentSubmission = null;
         notice.textContent = res.body.record.status === "ok"
@@ -348,10 +365,18 @@
     };
   }
 
-  function getJSON(url) {
-    return fetch(url, { headers: { Accept: "application/json" } }).then(function (r) {
-      return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
+  function readResp(r) {
+    return r.text().then(function (txt) {
+      var body = null;
+      if (txt) {
+        try { body = JSON.parse(txt); } catch (e) { body = { detail: txt.slice(0, 240) }; }
+      }
+      return { ok: r.ok, status: r.status, body: body || {} };
     });
+  }
+
+  function getJSON(url) {
+    return fetch(url, { headers: { Accept: "application/json" } }).then(readResp);
   }
 
   function updateLiveGate() {
@@ -438,9 +463,7 @@
     fetch("/api/tools/llm-strategy/submit-live", {
       method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ symbol: rec.symbol, run_id: rec.run_id, confirm: true })
-    }).then(function (r) {
-      return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
-    }).then(function (res) {
+    }).then(readResp).then(function (res) {
       if (!res.ok) {
         if (err) err.textContent = (res.body && res.body.detail) || ("HTTP " + res.status);
         ok.disabled = false;
@@ -471,9 +494,7 @@
       notice.textContent = "正在准备 chat prompt… " + Math.floor((Date.now() - start) / 1000) + "s";
     }, 1000);
     fetch("/api/tools/llm-strategy/prepare-chat?symbol=" + encodeURIComponent(sel.value) + sq, { method: "POST" })
-      .then(function (r) {
-        return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
-      })
+      .then(readResp)
       .then(function (res) {
         window.clearInterval(timer); timer = null;
         btn.disabled = false; sel.disabled = false;
@@ -524,9 +545,7 @@
         Math.floor((Date.now() - start) / 1000) + "s";
     }, 1000);
     fetch("/api/tools/llm-strategy/single-run?symbol=" + encodeURIComponent(sel.value) + sq, { method: "POST" })
-      .then(function (r) {
-        return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
-      })
+      .then(readResp)
       .then(function (res) {
         window.clearInterval(timer); timer = null;
         btn.disabled = false; sel.disabled = false;

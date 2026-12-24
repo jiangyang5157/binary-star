@@ -8,17 +8,55 @@ reads that Observation; it never creates orders or touches strategy settings.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+import fcntl
+import os
+import threading
 import time
 from pathlib import Path
 from typing import Optional
 
 from src.pipeline.data import load_system_config
 from src.store.history import interval_ms, load_derived, load_klines
+from src.store.paths import data_root_for
 
-from .contract import PAST_DERIVED_FIELDS, load_forecast_input_spec, load_forecast_model_profile
+from .contract import (
+    PAST_DERIVED_FIELDS,
+    forecast_key,
+    load_forecast_input_spec,
+    load_forecast_model_profile,
+)
 from .input import build_forecast_input
 from .runner import run_forecast
+from .storage import forecast_path
 from .view import VIEW_TARGETS, MODEL_ID, _summary_for
+
+_FORECAST_LOCK_GUARD = threading.Lock()
+_FORECAST_THREAD_LOCKS: dict[str, threading.Lock] = {}
+
+
+@contextmanager
+def forecast_lock(cfg: Optional[dict] = None):
+    """Cross-process + in-process exclusive lock on ``<DATA_ROOT>/forecast.lock``.
+
+    Serializes TimesFM/MLX subprocess execution across LiveLoop threads and
+    Dashboard/CLI processes sharing the same DATA_ROOT.
+    """
+    root = data_root_for(cfg or load_system_config())
+    root.mkdir(parents=True, exist_ok=True)
+    lock_path = str((root / "forecast.lock").resolve())
+    with _FORECAST_LOCK_GUARD:
+        tlock = _FORECAST_THREAD_LOCKS.setdefault(lock_path, threading.Lock())
+    with tlock:
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                yield Path(lock_path)
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 def view_specs(symbol: str) -> list[str]:
@@ -67,8 +105,8 @@ def refresh_latest(
         from src.store.history import ensure_history
 
         existing = load_klines(symbol, "1h", cfg)
-        # A fresh data root needs a full context window, not just the latest bar.
-        start_ms = None if existing else now - 60 * 86_400_000
+        # A fresh or short data root needs a full context window (>=1200 bars), not just the latest bar.
+        start_ms = None if len(existing) >= 1200 else now - 60 * 86_400_000
         try:
             history_stats = ensure_history(symbol, cfg, start_ms=start_ms, end_ms=now, log=False)
         except Exception as exc:  # noqa: BLE001
@@ -93,11 +131,11 @@ def refresh_latest(
         return {"symbol": symbol, "requested_ts_ms": None, "status": "no_closed_1h_bar", "targets": []}
     bars = load_klines(symbol, "1h", cfg)
     profile = load_forecast_model_profile(MODEL_ID)
-    if backend is None:
-        from .backends import make_backend
+    p_hash = profile_hash(profile)
 
-        backend = make_backend(profile)
-    targets = []
+    # Build/check all input snapshots BEFORE loading/verifying TimesFM checkpoint weights.
+    snaps: list[tuple] = []
+    needs_inference = False
     for spec in specs:
         needed_derived = {
             PAST_DERIVED_FIELDS[c["field"]]
@@ -105,6 +143,23 @@ def refresh_latest(
         }
         derived = {kind: load_derived(symbol, kind, cfg) for kind in needed_derived}
         snap = build_forecast_input(spec, ts, cfg, bars=bars, derived=derived, write=write)
+        snaps.append((spec, snap))
+        if snap is not None and not needs_inference:
+            input_key = str(snap.get("key") or "")
+            if not input_key:
+                needs_inference = True
+            else:
+                fc_p = forecast_path(profile.id, int(snap["ts_ms"]), forecast_key(input_key, p_hash), cfg)
+                if not fc_p.exists():
+                    needs_inference = True
+
+    if backend is None and needs_inference:
+        from .backends import make_backend
+
+        backend = make_backend(profile)
+
+    targets = []
+    for spec, snap in snaps:
         if snap is None:
             targets.append({"spec_id": spec.id, "status": "skipped", "reason": "snapshot_unavailable"})
             continue
@@ -114,15 +169,16 @@ def refresh_latest(
             "as_of_ts_ms": ts, "forecast_key": fc.get("key"),
             "input_key": snap.get("key"),
         })
+    skipped = sum(t["status"] == "skipped" for t in targets)
     out = {
         "symbol": symbol,
         "requested_ts_ms": ts,
-        "status": "ok",
+        "status": "incomplete" if skipped > 0 else "ok",
         "targets": targets,
         "built": sum(t["status"] == "built" for t in targets),
         "reused": sum(t["status"] == "reused" for t in targets),
-        "skipped": sum(t["status"] == "skipped" for t in targets),
-        "model": {"id": MODEL_ID, "profile_hash": profile_hash(profile)},
+        "skipped": skipped,
+        "model": {"id": MODEL_ID, "profile_hash": p_hash},
     }
     if history_stats is not None:
         out["history"] = history_stats

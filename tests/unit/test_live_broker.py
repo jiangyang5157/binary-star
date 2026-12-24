@@ -81,7 +81,7 @@ def test_binance_broker_fill_exit_fee_and_equity():
     ev = b.drain_events()
     assert len(ev) == 1 and ev[0].kind == "exit"
     x = ev[0]
-    assert x.price == 110.0 and x.reason == "tp" and x.fee == 0.1 and x.qty == 0.5
+    assert x.price == 110.0 and x.reason == "tp" and x.fee == pytest.approx(0.15) and x.qty == 0.5
     assert x.bars_held == 1
     assert b.get_position("XAUTUSDT") is None
 
@@ -532,10 +532,13 @@ def test_live_loop_pending_limit_snapshot_and_timeout(tmp_path, monkeypatch):
     loop.tick(now)
     po = loop.status()["pending_order"]
     assert po["order_type"] == "limit" and po["limit_price"] == 99.0
-    assert po["pending_timeout_min"] == 120 and po["expires_ts"] == ts + 120 * 60_000
+    assert po["pending_timeout_min"] == 120 and po["expires_ts"] == ts + 900_000 + 120 * 60_000
     assert loop.status()["pending"] is not None
-    # drive the runner past expiry without waiting for a full cycle
+    # P1-3: 15m before true cutoff+120m expiry must NOT cancel early
     loop.runner.on_bar({"open_time": ts + 120 * 60_000 + 1, "open": 0.0, "high": 0.0, "low": 0.0, "close": 0.0})
+    assert loop.runner.status()["pending"] is not None
+    # drive the runner past true cutoff+120m expiry without waiting for a full cycle
+    loop.runner.on_bar({"open_time": ts + 900_000 + 120 * 60_000 + 1, "open": 0.0, "high": 0.0, "low": 0.0, "close": 0.0})
     loop._capture_snapshot()
     st = loop.status()
     assert st["pending"] is None

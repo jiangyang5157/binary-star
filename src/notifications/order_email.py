@@ -91,10 +91,41 @@ def _evidence_lines(view) -> list[str]:
 
 
 
-def _reward_risk(intent):
-    """OrderIntent has no reward_risk field; derive from entry/SL/TP when possible."""
+def _order_type(intent) -> str:
+    raw = str(getattr(intent, "order_type", "") or "market").strip().lower()
+    return raw or "market"
+
+
+def _effective_entry(intent) -> Optional[float]:
+    """Effective entry price: limit_price for limit orders (when set), else entry_ref."""
+    if intent is None:
+        return None
+    if _order_type(intent) == "limit":
+        lp = getattr(intent, "limit_price", None)
+        if lp is not None:
+            try:
+                v = float(lp)
+                if v > 0:
+                    return v
+            except (TypeError, ValueError):
+                pass
     try:
-        entry = float(getattr(intent, "entry_ref"))
+        return float(getattr(intent, "entry_ref"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_llm_order(view, intent) -> bool:
+    src = str(getattr(view, "source_stage", "") or getattr(intent, "source_stage", "") or "")
+    return src == "llm_strategy_run"
+
+
+def _reward_risk(intent):
+    """OrderIntent has no reward_risk field; derive from effective entry/SL/TP when possible."""
+    try:
+        entry = _effective_entry(intent)
+        if entry is None:
+            return None
         sl = float(getattr(intent, "stop_loss"))
         tp = float(getattr(intent, "take_profit"))
         risk = abs(entry - sl)
@@ -111,6 +142,12 @@ def render_order_email(*, symbol: str, mode: str, view, sizing=None,
     intent = getattr(view, "intent", None)
     side = str(getattr(intent, "side", "") or "").upper()
     release = str(getattr(view, "release", "") or "")
+    otype = _order_type(intent)
+    otype_label = otype.upper()
+    is_limit = otype == "limit"
+    eff_entry = _effective_entry(intent)
+    limit_price = getattr(intent, "limit_price", None)
+    timeout_min = getattr(intent, "pending_timeout_min", None)
     label = "PAPER LIVE" if mode == "paper" else "LIVE"
     subject = f"[{label}] ORDER ENTER {symbol} {side} — {release}".strip()
     lines = [
@@ -127,14 +164,21 @@ def render_order_email(*, symbol: str, mode: str, view, sizing=None,
         f"Current price: {_fmt_num(current_price if current_price is not None else getattr(intent, 'entry_ref', None), 4)}",
         "",
         "ORDER PLAN (from the decision; not a fill confirmation)",
-        f"Entry reference: {_fmt_num(getattr(intent, 'entry_ref', None), 4)}",
+        f"Order type: {otype_label}",
+    ]
+    if is_limit and limit_price is not None:
+        lines.append(f"Limit price: {_fmt_num(limit_price, 4)}")
+        lines.append(f"Entry reference: {_fmt_num(getattr(intent, 'entry_ref', None), 4)}")
+    else:
+        lines.append(f"Entry reference: {_fmt_num(eff_entry, 4)}")
+    lines += [
         f"Stop loss: {_fmt_num(getattr(intent, 'stop_loss', None), 4)}",
         f"Take profit: {_fmt_num(getattr(intent, 'take_profit', None), 4)}",
-        f"Order type: {getattr(intent, 'order_type', '') or 'market'}",
         f"Risk override / intent: {_fmt_num(getattr(intent, 'risk_pct', None), 2)}%",
         f"Reward / risk: {_fmt_num(_reward_risk(intent), 2)}R",
-        f"Pending timeout: {getattr(intent, 'pending_timeout_min', 0) or 0} min",
     ]
+    if is_limit:
+        lines.append(f"Pending timeout: {int(timeout_min or 0)} min")
     if sizing is not None:
         lines += [
             "",
@@ -157,6 +201,9 @@ def render_order_email(*, symbol: str, mode: str, view, sizing=None,
             bits.append(f"runner blocked={runner_status.get('blocked')}")
         if bits:
             lines += ["", "RUNNER CONTEXT: " + "; ".join(bits)]
+    rationale = str(getattr(view, "rationale", "") or "").strip()
+    if rationale:
+        lines += ["", "Rationale: " + rationale[:600]]
     reason_codes = list(getattr(view, "reason_codes", ()) or ())
     if reason_codes:
         lines += ["", "Reason codes: " + ", ".join(str(x) for x in reason_codes)]
@@ -182,11 +229,17 @@ def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
     intent = getattr(view, "intent", None)
     side = str(getattr(intent, "side", "") or "").upper()
     release = str(getattr(view, "release", "") or "")
+    otype = _order_type(intent)
+    otype_label = otype.upper()
+    is_limit = otype == "limit"
+    eff_entry = _effective_entry(intent)
+    timeout_min = getattr(intent, "pending_timeout_min", None)
     label = "PAPER LIVE" if mode == "paper" else "LIVE"
     accent = "#2563eb" if mode == "paper" else "#dc2626"
     soft = "#eff6ff" if mode == "paper" else "#fef2f2"
     side_color = "#16a34a" if side == "LONG" else "#dc2626"
-    entry = _fmt_num(getattr(intent, "entry_ref", None), 4)
+    entry_label = "Limit price" if is_limit else "Entry ref"
+    entry = _fmt_num(eff_entry, 4)
     sl = _fmt_num(getattr(intent, "stop_loss", None), 4)
     tp = _fmt_num(getattr(intent, "take_profit", None), 4)
     cur = _fmt_num(current_price if current_price is not None else getattr(intent, "entry_ref", None), 4)
@@ -199,8 +252,26 @@ def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
                 f'<div style="font-size:10px;font-weight:700;letter-spacing:0.07em;text-transform:uppercase;color:#64748b;margin-bottom:4px;">{h(label_)}</div>'
                 f'<div style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px;font-weight:700;color:{color};">{h(str(value))}</div></td>')
     stats1 = ('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-spacing:8px 0;"><tr>'
-              + stat("Stop loss", sl, "#b91c1c") + stat("Entry ref", entry) + stat("Take profit", tp, "#15803d")
+              + stat("Stop loss", sl, "#b91c1c") + stat(entry_label, entry) + stat("Take profit", tp, "#15803d")
               + '</tr></table>')
+    meta_cells = [
+        ("Order type", otype_label),
+        ("Reward / risk", f"{rr}R"),
+        ("Risk override / intent", f"{risk_pct}%"),
+    ]
+    if is_limit:
+        meta_cells.append(("Pending timeout", f"{int(timeout_min or 0)} min"))
+    cell_width = f"{100 // len(meta_cells)}%"
+    plan_meta_html = (
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;"><tr>'
+        + "".join(
+            f'<td width="{cell_width}" valign="top" style="padding-right:10px;">'
+            f'<div style="font-size:12px;color:#64748b;">{h(k)}</div>'
+            f'<div style="font-size:18px;font-weight:800;color:#0f172a;">{h(str(v))}</div></td>'
+            for k, v in meta_cells
+        )
+        + '</tr></table>'
+    )
     rows = []
     if sizing is not None:
         ok = bool(getattr(sizing, "ok", False))
@@ -218,6 +289,13 @@ def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
         f'<tr><td style="padding:7px 0;border-bottom:1px solid #f1f5f9;font-size:12px;color:#64748b;">{h(k)}</td>'
         f'<td align="right" style="padding:7px 0;border-bottom:1px solid #f1f5f9;font-size:12px;color:{c};font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:600;">{h(str(v))}</td></tr>'
         for k, v, c in rows)
+    rationale = str(getattr(view, "rationale", "") or "").strip()
+    rationale_html = ""
+    if rationale:
+        rationale_html = (
+            '<div style="margin-top:16px;"><div style="font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px;">Rationale</div>'
+            f'<div style="font-size:12px;line-height:1.65;color:#334155;">{h(rationale[:600])}</div></div>'
+        )
     ev = [x[2:] if x.startswith("- ") else x for x in _evidence_lines(view)]
     ev_html = ""
     if ev:
@@ -242,6 +320,7 @@ def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
                            '<b>Runner context:</b> ' + h("; ".join(bits)) + '</td></tr></table>')
     mode_note = ("Paper Live — simulated fills only. No real Binance order was sent." if mode == "paper"
                  else "Live — real-money order intent. Fill and OMS handling are separate.")
+    alert_kind = "LLM order-intent alert" if _is_llm_order(view, intent) else "order-intent alert"
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{h(subject)}</title></head>
 <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#334155;">
@@ -253,7 +332,7 @@ def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
     <td align="right"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:{soft};color:{accent};font-size:10px;font-weight:800;letter-spacing:0.06em;">{h(label)}</span></td>
   </tr></table>
   <div style="margin-top:16px;font-size:30px;line-height:1.15;font-weight:800;color:#f8fafc;letter-spacing:-0.02em;">{h(symbol)} <span style="color:{side_color};">{h(side)}</span></div>
-  <div style="margin-top:8px;font-size:13px;color:#cbd5e1;">ENTER · {h(release)}</div>
+  <div style="margin-top:8px;font-size:13px;color:#cbd5e1;">ENTER · {h(otype_label)} · {h(release)}</div>
   <div style="margin-top:5px;font-size:11px;color:#94a3b8;">{decision_line}</div>
   <div style="margin-top:12px;display:inline-block;padding:6px 10px;border-radius:8px;background-color:#1e293b;color:#e2e8f0;font-size:11px;">Current price&nbsp; <span style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;font-weight:700;color:#ffffff;">{h(cur)}</span></div>
 </td></tr>
@@ -261,19 +340,16 @@ def render_order_email_html(*, symbol: str, mode: str, view, sizing=None,
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:12px 14px;background-color:{soft};border-left:4px solid {accent};font-size:12px;line-height:1.65;color:#334155;"><b style="color:{accent};">ORDER INTENT — not a fill confirmation.</b> {h(mode_note)}</td></tr></table>
   <div style="margin:22px 0 8px;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">Order plan</div>
   {stats1}
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;"><tr>
-    <td width="50%" valign="top" style="padding-right:10px;"><div style="font-size:12px;color:#64748b;">Reward / risk</div><div style="font-size:20px;font-weight:800;color:#0f172a;">{h(str(rr))}R</div></td>
-    <td width="50%" valign="top" style="padding-left:10px;"><div style="font-size:12px;color:#64748b;">Risk override / intent</div><div style="font-size:20px;font-weight:800;color:#0f172a;">{h(str(risk_pct))}%</div></td>
-  </tr></table>
+  {plan_meta_html}
   <div style="margin:20px 0 4px;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">Sizing at decision time</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">{stats_rows}</table>
-  {codes_html}{ev_html}{runner_html}
+  {codes_html}{rationale_html}{ev_html}{runner_html}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:22px;"><tr><td style="padding:12px 14px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:11px;line-height:1.65;color:#64748b;">
     Review this plan and decide whether to act manually. This alert was sent when the ENTER decision/order intent was produced, before any Binance fill; it is not a TP/SL notice. {h(mode_note)}
   </td></tr></table>
 </td></tr>
 <tr><td style="padding:18px 28px 24px 28px;color:#94a3b8;font-size:10px;line-height:1.7;">
-  BinaryStar · deterministic order-intent alert · {h(label)} · {h(symbol)} · {h(str(getattr(view, 'decision_ref', '') or ''))}<br>
+  BinaryStar · {h(alert_kind)} · {h(label)} · {h(symbol)} · {h(str(getattr(view, 'decision_ref', '') or ''))}<br>
   This is an execution alert, not investment advice. Manual intervention is your decision.
 </td></tr>
 </table>

@@ -18,18 +18,24 @@ Bridges `llm_strategy_run` records into `ExecutionRunner` via the canonical
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import os
+from pathlib import Path
+import re
 import subprocess
 import threading
 import time
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 from src.execution.decision_sources import DecisionView
 from src.execution.intents import OrderIntent
 from src.pipeline.data import load_system_config
+from src.store.io import read_json
+from src.store.paths import data_root_for
 from src.utils.run_log import current_context, log_event
 
 from . import runner
+from .contract import RUN_SCHEMA
 from .light_gate import DEFAULT_LIGHT_GATE, LightGateConfig, evaluate_light_gate
 from .validation import check_live_hard_guard
 
@@ -41,6 +47,63 @@ _FORECAST_LOCK = threading.Lock()
 # Manual Tools runs (api / chat_manual) live in the same directory but must never be
 # auto-executed (they have their own user-confirmed OTOCO path).
 LIVE_TRANSPORT_KIND = "live_loop"
+_TS_PREFIX_RE = re.compile(r"^(\d{8}T\d{6}Z)_")
+
+
+def _normalize_mode(mode: Optional[str]) -> Optional[str]:
+    if mode is None:
+        return None
+    m = str(mode).strip().lower()
+    return m if m in ("paper", "live") else None
+
+
+def _matches_live_transport(record: dict, mode: Optional[str]) -> bool:
+    t = record.get("transport") or {}
+    if t.get("kind") != LIVE_TRANSPORT_KIND:
+        return False
+    if mode is None:
+        return True
+    rec_mode = t.get("mode")
+    return str(rec_mode).strip().lower() == mode if rec_mode is not None else False
+
+
+def _parse_ts_prefix_ms(filename: str) -> Optional[int]:
+    m = _TS_PREFIX_RE.match(filename)
+    if not m:
+        return None
+    try:
+        dt = datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def _rec_sort_key(rec: dict) -> tuple[int, str, str]:
+    return (
+        int(rec.get("decision_as_of_ms") or 0),
+        str(rec.get("created_at") or ""),
+        str(rec.get("run_id") or ""),
+    )
+
+
+def _configured_cross_peers(symbol: str, cfg: dict) -> list[str]:
+    sym = str(symbol).upper()
+    raw_assets: list = []
+    try:
+        from src.pipeline.observation.config import load_observation_config
+        obs_cfg = load_observation_config()
+        ccfg = obs_cfg.get("cross") or {}
+        if ccfg.get("enabled", True) is False:
+            return []
+        raw_assets = list(ccfg.get("assets") or (cfg.get("data") or {}).get("cross_assets") or [])
+    except Exception:  # noqa: BLE001
+        raw_assets = list((cfg.get("data") or {}).get("cross_assets") or [])
+    peers: list[str] = []
+    for a in raw_assets:
+        p = str(a or "").upper()
+        if p and p != sym and p not in peers:
+            peers.append(p)
+    return peers
 
 
 def record_to_decision_view(
@@ -117,12 +180,14 @@ def record_to_decision_view(
         if action_raw == "LIMIT":
             order_type = "limit"
             limit_price: Optional[float] = float(order["limit_price"])
+            entry_ref = limit_price
             valid_hours = int(order["valid_for_hours"])
             timeout_min = max(60, valid_hours * 60)
             ok_code = "llm_limit_hard_guard_ok"
         else:
             order_type = "market"
             limit_price = None
+            entry_ref = ref_price
             timeout_min = 0
             ok_code = "llm_market_hard_guard_ok"
     except (KeyError, TypeError, ValueError):
@@ -136,7 +201,7 @@ def record_to_decision_view(
         symbol=symbol,
         side=side,
         order_type=order_type,
-        entry_ref=ref_price,
+        entry_ref=entry_ref,
         stop_loss=stop_loss,
         take_profit=take_profit,
         risk_pct=risk_pct,
@@ -161,7 +226,12 @@ def record_to_decision_view(
 
 
 class LLMDecisionSource:
-    """DecisionSource reading persisted `llm_strategy_run` records with live hard-guard."""
+    """DecisionSource reading persisted `llm_strategy_run` records with live hard-guard.
+
+    Scans ``<DATA_ROOT>/<SYM>/llm_strategy_run/*.json`` newest-first with
+    per-file ``(mtime_ns, size, ino)`` caching so 15s polling avoids reparsing
+    every ~160 KB JSON file on disk.
+    """
 
     def __init__(
         self,
@@ -169,41 +239,134 @@ class LLMDecisionSource:
         *,
         max_fee_r: float = 0.25,
         min_rr_gross: float = 1.0,
+        mode: Optional[str] = None,
     ) -> None:
         self.cfg = cfg
         self.max_fee_r = float(max_fee_r)
         self.min_rr_gross = float(min_rr_gross)
+        self.mode = _normalize_mode(mode)
+        self._cache_lock = threading.Lock()
+        self._file_cache: dict[str, tuple[tuple[int, int, int], Optional[dict]]] = {}
+
+    def _read_cached(self, path: Path) -> Optional[dict]:
+        key = str(path)
+        try:
+            st = path.stat()
+            sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        except OSError:
+            with self._cache_lock:
+                self._file_cache.pop(key, None)
+            return None
+        with self._cache_lock:
+            hit = self._file_cache.get(key)
+            if hit is not None and hit[0] == sig:
+                return hit[1]
+        rec = read_json(path, default=None)
+        with self._cache_lock:
+            if len(self._file_cache) >= 512:
+                self._file_cache.clear()
+            self._file_cache[key] = (sig, rec)
+        return rec
+
+    def _iter_live_runs_newest_first(
+        self,
+        symbol: str,
+        *,
+        as_of: Optional[int] = None,
+    ) -> Iterator[dict]:
+        sym = symbol.upper()
+        cfg = self.cfg or load_system_config()
+        d = runner._run_dir(sym, cfg)
+        if not d.is_dir():
+            return
+        paths = sorted(d.glob("*.json"), key=lambda p: p.name, reverse=True)
+        if not paths:
+            return
+        as_of_i = int(as_of) if as_of is not None else None
+
+        ts_groups: list[tuple[int, list[Path]]] = []
+        other_paths: list[Path] = []
+        for p in paths:
+            file_ts = _parse_ts_prefix_ms(p.name)
+            if file_ts is None:
+                other_paths.append(p)
+            else:
+                if ts_groups and ts_groups[-1][0] == file_ts:
+                    ts_groups[-1][1].append(p)
+                else:
+                    ts_groups.append((file_ts, [p]))
+
+        other_recs: list[dict] = []
+        for p in other_paths:
+            rec = self._read_cached(p)
+            if not isinstance(rec, dict) or rec.get("schema") != RUN_SCHEMA:
+                continue
+            if not _matches_live_transport(rec, self.mode):
+                continue
+            if as_of_i is not None and (int(rec.get("decision_as_of_ms") or 0) - MICRO) > as_of_i:
+                continue
+            other_recs.append(rec)
+        other_recs.sort(key=_rec_sort_key, reverse=True)
+        other_idx = 0
+
+        for file_ts, group_paths in ts_groups:
+            if as_of_i is not None and (file_ts - MICRO) > as_of_i:
+                continue
+            while other_idx < len(other_recs) and int(other_recs[other_idx].get("decision_as_of_ms") or 0) > file_ts:
+                yield other_recs[other_idx]
+                other_idx += 1
+            batch: list[dict] = []
+            for p in group_paths:
+                rec = self._read_cached(p)
+                if not isinstance(rec, dict) or rec.get("schema") != RUN_SCHEMA:
+                    continue
+                if not _matches_live_transport(rec, self.mode):
+                    continue
+                if as_of_i is not None and (int(rec.get("decision_as_of_ms") or 0) - MICRO) > as_of_i:
+                    continue
+                batch.append(rec)
+            while other_idx < len(other_recs) and int(other_recs[other_idx].get("decision_as_of_ms") or 0) == file_ts:
+                batch.append(other_recs[other_idx])
+                other_idx += 1
+            if len(batch) > 1:
+                batch.sort(key=_rec_sort_key, reverse=True)
+            for rec in batch:
+                yield rec
+
+        while other_idx < len(other_recs):
+            yield other_recs[other_idx]
+            other_idx += 1
 
     def latest(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]:
-        sym = symbol.upper()
-        runs = [r for r in runner.list_runs(sym, self.cfg)
-                if (r.get("transport") or {}).get("kind") == LIVE_TRANSPORT_KIND]
-        if not runs:
-            return None
-        if as_of is not None:
-            runs = [
-                r for r in runs
-                if (int(r.get("decision_as_of_ms") or 0) - MICRO) <= int(as_of)
-            ]
-            if not runs:
-                return None
-        return record_to_decision_view(
-            runs[-1], max_fee_r=self.max_fee_r, min_rr_gross=self.min_rr_gross,
-        )
+        for rec in self._iter_live_runs_newest_first(symbol, as_of=as_of):
+            return record_to_decision_view(
+                rec, max_fee_r=self.max_fee_r, min_rr_gross=self.min_rr_gross,
+            )
+        return None
+
+    def latest_selected(self, symbol: str, as_of: Optional[int] = None) -> Optional[DecisionView]:
+        """Most recent live_loop decision with a valid hard-guarded ENTER intent."""
+        for rec in self._iter_live_runs_newest_first(symbol, as_of=as_of):
+            view = record_to_decision_view(
+                rec, max_fee_r=self.max_fee_r, min_rr_gross=self.min_rr_gross,
+            )
+            if view is not None and view.intent is not None:
+                return view
+        return None
 
 
 def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int = 300) -> dict:
     """Refresh TimesFM forecast via the configured `.venv-forecast` Python subprocess.
 
-    Serialized with `_FORECAST_LOCK` so multiple live symbols (BTC/ETH/SOL/XAUT)
-    never contend for MLX/GPU memory simultaneously.
+    Serialized via cross-process ``forecast_lock(cfg)`` so multiple live symbols
+    and Dashboard Tools refreshes never contend for MLX/GPU memory simultaneously.
     """
-    from src.pipeline.forecast.ondemand import forecast_python
+    from src.pipeline.forecast.ondemand import forecast_lock, forecast_python
     from src.pipeline.forecast.view import build_forecast_tool_view
     from src.utils.path_utils import resolve_project_root
 
     sym = symbol.upper()
-    with _FORECAST_LOCK:
+    with forecast_lock(cfg):
         cur = build_forecast_tool_view(sym, cfg)
         if (cur.get("freshness") or {}).get("is_latest"):
             return {"status": "already_latest", "symbol": sym}
@@ -211,9 +374,7 @@ def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int
         if not py:
             raise RuntimeError("TimesFM runtime not configured (.venv-forecast missing)")
         env = os.environ.copy()
-        root_override = (cfg.get("data") or {}).get("root")
-        if root_override:
-            env["DATA_ROOT"] = str(root_override)
+        env["DATA_ROOT"] = str(data_root_for(cfg))
         proc = subprocess.run(
             [py, "-m", "src.stages.forecast", "refresh", "--symbol", sym],
             cwd=str(resolve_project_root()),
@@ -242,6 +403,8 @@ class LLMLiveCycle:
         include_forecast: bool = True,
         llm_call: Optional[Callable[[list[dict], dict], dict]] = None,
         refresh_forecast_fn: Optional[Callable[[str, dict], dict]] = None,
+        mode: Optional[str] = None,
+        max_cutoff_retries: int = 3,
     ) -> None:
         self.gate_cfg = gate_cfg
         self.has_open_position_fn = has_open_position_fn
@@ -250,10 +413,29 @@ class LLMLiveCycle:
         self.include_forecast = bool(include_forecast)
         self.llm_call = llm_call
         self.refresh_forecast_fn = refresh_forecast_fn
+        self.mode = _normalize_mode(mode)
+        self.max_cutoff_retries = max(1, int(max_cutoff_retries))
         self._last_trigger_cutoff_ms: Optional[int] = None
+        self._cutoff_failures: dict[int, int] = {}
+
+    def _record_cutoff_failure(self, cutoff_ms: int) -> int:
+        count = self._cutoff_failures.get(cutoff_ms, 0) + 1
+        self._cutoff_failures[cutoff_ms] = count
+        if len(self._cutoff_failures) > 16:
+            for old_k in sorted(self._cutoff_failures)[:-16]:
+                self._cutoff_failures.pop(old_k, None)
+        return count
+
+    def _seed_cooldown(self, sym: str, cfg: dict) -> None:
+        src = LLMDecisionSource(cfg, mode=self.mode)
+        for rec in src._iter_live_runs_newest_first(sym):
+            if rec.get("status") == "ok":
+                cutoff = int(rec.get("decision_as_of_ms") or 0)
+                if cutoff > 0:
+                    self._last_trigger_cutoff_ms = cutoff
+                break
 
     def __call__(self, symbol: str, cfg: dict, ts: int, run_id: Optional[str] = None) -> dict:
-        from src.stages import observation as obs_stage
         from src.stages.observation import ensure_observation
         from src.store.history import ensure_history
 
@@ -283,25 +465,38 @@ class LLMLiveCycle:
         if cutoff_ms % HOUR != 0:
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "not_hourly_boundary"}
 
-        # 4) Seed cooldown from persisted live_loop runs on restart so restarts don't bypass cooldown.
+        # 4) Seed cooldown from persisted live_loop runs (filtered by mode) on restart.
         if self._last_trigger_cutoff_ms is None:
-            prev_ok = [
-                int(r.get("decision_as_of_ms") or 0)
-                for r in runner.list_runs(sym, cfg)
-                if (r.get("transport") or {}).get("kind") == LIVE_TRANSPORT_KIND
-                and r.get("status") == "ok"
-            ]
-            if prev_ok:
-                self._last_trigger_cutoff_ms = max(prev_ok)
+            self._seed_cooldown(sym, cfg)
 
-        # 5) Cooldown check before observation/forecast
-        cooldown_ms = int(self.gate_cfg.cooldown_hours) * HOUR
+        # 5) Cooldown check before observation/forecast (round() preserves fractional hours).
+        cooldown_ms = int(round(max(0.0, float(self.gate_cfg.cooldown_hours)) * HOUR))
         if self._last_trigger_cutoff_ms is not None and (cutoff_ms - self._last_trigger_cutoff_ms) < cooldown_ms:
             log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
                       ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown")
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "light_gate_cooldown"}
 
-        # 4) Build Step2 Observation at ts and evaluate deterministic Python Light Gate
+        # 6) Bounded per-cutoff retry guard so persistent forecast/prepare errors never spin forever.
+        prev_failures = self._cutoff_failures.get(cutoff_ms, 0)
+        if prev_failures >= self.max_cutoff_retries:
+            log_event(_STAGE, "cycle_skipped", level="warn", symbol=sym, run_id=run_id,
+                      ts=ts, cutoff_ms=cutoff_ms, reason="cutoff_retry_exhausted",
+                      attempts=prev_failures)
+            return {
+                "ts": ts, "cutoff_ms": cutoff_ms, "history": h,
+                "skipped": "cutoff_retry_exhausted", "attempts": prev_failures,
+            }
+
+        # 7) Refresh configured cross_assets peers (best-effort) before building Observation
+        #    so ETH/SOL always see fresh BTC/XAUT instead of stale peer bars.
+        for peer in _configured_cross_peers(sym, cfg):
+            try:
+                ensure_history(peer, cfg, start_ms=now - 3 * 86_400_000, end_ms=now, log=False, run_id=run_id)
+            except Exception as exc:  # noqa: BLE001 - peer degrades to available=False
+                log_event(_STAGE, "peer_history_warn", level="warn", symbol=sym,
+                          peer=peer, run_id=run_id, ts=ts, error=str(exc)[:200])
+
+        # 8) Build Step2 Observation at ts and evaluate deterministic Python Light Gate
         obs = ensure_observation(sym, ts, cfg)
         if not isinstance(obs, dict):
             log_event(_STAGE, "cycle_skipped", level="warn", symbol=sym, run_id=run_id,
@@ -321,29 +516,63 @@ class LLMLiveCycle:
                   gate_triggers=list(gate.reasons),
                   atr_pct=(gate.metrics or {}).get("micro_atr_pct"))
 
-        # 5) Gate triggered: refresh TimesFM forecast (if enabled) and call LLM once.
+        # 9) Gate triggered: refresh TimesFM forecast (if enabled) and call LLM once.
         fc_res = None
         if self.include_forecast:
             refresh_fn = self.refresh_forecast_fn or _refresh_forecast_subprocess
-            fc_res = refresh_fn(sym, cfg)
+            try:
+                fc_res = refresh_fn(sym, cfg)
+            except Exception as exc:  # noqa: BLE001 - return structured skip so LiveLoop never spins
+                attempts = self._record_cutoff_failure(cutoff_ms)
+                err = f"{type(exc).__name__}: {str(exc)[:300]}"
+                log_event(
+                    _STAGE, "forecast_refresh_error", level="warn",
+                    symbol=sym, run_id=run_id, ts=ts, cutoff_ms=cutoff_ms,
+                    attempts=attempts, max_retries=self.max_cutoff_retries, error=err,
+                )
+                return {
+                    "ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict,
+                    "skipped": "forecast_error", "status": "error", "error": err,
+                    "attempts": attempts,
+                }
 
         risk_pct = float(self.risk_pct_fn()) if callable(self.risk_pct_fn) else 1.0
         cap_usdt = float(self.cap_usdt_fn()) if callable(self.cap_usdt_fn) else 500.0
         if cap_usdt <= 0:
             cap_usdt = 500.0
 
-        rec = runner.run_single_llm_strategy(
-            sym, cfg,
-            llm_call=self.llm_call,
-            include_forecast=self.include_forecast,
-            risk_pct=risk_pct,
-            cap_usdt=cap_usdt,
-            transport_kind=LIVE_TRANSPORT_KIND,
-            light_gate=gate_dict,
-        )
-        # Only arm cooldown when the LLM call actually produced a valid decision (not transient 429/503).
-        if rec.get("status") == "ok":
+        try:
+            rec = runner.run_single_llm_strategy(
+                sym, cfg,
+                llm_call=self.llm_call,
+                include_forecast=self.include_forecast,
+                risk_pct=risk_pct,
+                cap_usdt=cap_usdt,
+                transport_kind=LIVE_TRANSPORT_KIND,
+                transport_mode=self.mode,
+                light_gate=gate_dict,
+                expected_cutoff_ms=cutoff_ms,
+            )
+        except Exception as exc:  # noqa: BLE001 - prepare_run / cutoff mismatch -> structured skip
+            attempts = self._record_cutoff_failure(cutoff_ms)
+            err = f"{type(exc).__name__}: {str(exc)[:300]}"
+            log_event(
+                _STAGE, "llm_prepare_error", level="warn",
+                symbol=sym, run_id=run_id, ts=ts, cutoff_ms=cutoff_ms,
+                attempts=attempts, max_retries=self.max_cutoff_retries, error=err,
+            )
+            return {
+                "ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict,
+                "forecast": fc_res, "skipped": "prepare_error", "status": "error",
+                "error": err, "attempts": attempts,
+            }
+
+        # Only arm cooldown when the LLM call actually produced a valid decision AT cutoff_ms.
+        if rec.get("status") == "ok" and int(rec.get("decision_as_of_ms") or 0) == cutoff_ms:
             self._last_trigger_cutoff_ms = cutoff_ms
+            self._cutoff_failures.pop(cutoff_ms, None)
+        elif rec.get("status") == "error":
+            self._record_cutoff_failure(cutoff_ms)
         log_event(
             _STAGE, "llm_cycle_done",
             level=(None if rec.get("status") == "ok" else "warn"),

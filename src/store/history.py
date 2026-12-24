@@ -222,15 +222,23 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
     wall_now = int(time.time() * 1000)
     d_start = max(int(start_ms) if start_ms is not None else now_ms - _DERIVED_LOOKBACK_MS,
                   wall_now - _DERIVED_LOOKBACK_MS)
-    # 覆盖判定只看核心 3 类（新增比例类随同一批次机会性抓取，不单独触发重复请求；liquidations 无源）
+    # 覆盖判定按核心 3 类逐项检查（避免某类缺失/陈旧被 max() 掩盖；funding_rate 按 8h 结算周期给 9h 容差）
+    _req_kinds = [k for k in REQUIRED_DERIVED if derive.get(k)]
     _have_d = {k: load_derived(symbol, k, cfg) for k in REQUIRED_DERIVED}
-    _d_first = min((int(rows[0]["ts"]) for rows in _have_d.values() if rows), default=None)
-    _d_last = max((int(rows[-1]["ts"]) for rows in _have_d.values() if rows), default=None)
     _can_fetch_d = d_start < now_ms          # 目标窗口整体早于 30 天可回溯范围 → 不请求（无法补）
+
+    def _kind_stale(kind: str) -> bool:
+        rows = _have_d.get(kind) or []
+        if not rows:
+            return True
+        tail_tol = 9 * 3_600_000 if kind == "funding_rate" else 2 * 3_600_000
+        return (
+            int(rows[0]["ts"]) > d_start + 14 * 3_600_000
+            or int(rows[-1]["ts"]) < now_ms - tail_tol
+        )
+
     need_derived = want_derived and _can_fetch_d and (
-        not any(_have_d.values())
-        or _d_first is None or _d_first > d_start + 14 * 3_600_000
-        or _d_last is None or _d_last < now_ms - 2 * 3_600_000
+        (not any(_have_d.values())) if not _req_kinds else any(_kind_stale(k) for k in _req_kinds)
     )
     if (plan or need_derived) and client is None:
         if is_spot:
@@ -362,8 +370,11 @@ def window_at(symbol: str, ts: int, cfg: Optional[dict] = None,
     #     "用当前未收盘的 1h bar" 的前视/不确定性问题）
     micro = _lk(symbol, micro_iv, cfg, end_ms=ts)[-w_micro:]
     macro_cutoff = ts + micro_ms - macro_ms
+    expected_macro_ts = (int(macro_cutoff) // macro_ms) * macro_ms
     macro = _lk(symbol, macro_iv, cfg, end_ms=macro_cutoff)[-w_macro:]
     if len(micro) < w_micro or len(macro) < w_macro:
+        return None
+    if int(micro[-1]["open_time"]) != int(ts) or int(macro[-1]["open_time"]) != expected_macro_ts:
         return None
     from src.pipeline import profile as _profile
 

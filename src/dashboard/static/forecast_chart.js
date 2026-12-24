@@ -17,7 +17,14 @@
   var LEVEL_TAG = { support: "SUP", resistance: "RES", vah: "VAH", val: "VAL", poc: "POC" };
   var state = { host: null, chart: null, view: null, targetId: null, pending: false };
 
-  function esc(v) { return String(v == null ? "" : v); }
+  function esc(v) {
+    if (window.BSv2 && window.BSv2.util && typeof window.BSv2.util.esc === "function") {
+      return window.BSv2.util.esc(v);
+    }
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
   function num(v) {
     if (v == null || v === "") return null;
     var n = Number(v);

@@ -8,6 +8,7 @@ does not own a LiveLoop or a broker-position predicate.
 from __future__ import annotations
 
 import math
+import re
 import time
 from pathlib import Path
 from typing import Optional
@@ -24,10 +25,22 @@ from .validation import account_cap_risk
 
 HOUR_MS = 3_600_000
 SUBMISSION_SCHEMA = "llm_strategy_live_submission/v1"
+RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 class LiveSubmitError(RuntimeError):
     """A precondition for a real live submission is not met."""
+
+
+def is_valid_run_id(run_id: object) -> bool:
+    return isinstance(run_id, str) and bool(RUN_ID_RE.fullmatch(run_id))
+
+
+def is_live_loop_record(record: object) -> bool:
+    if not isinstance(record, dict):
+        return False
+    kind = str((record.get("transport") or {}).get("kind") or "")
+    return kind.startswith("live_loop")
 
 
 def _positive(value, label: str) -> float:
@@ -47,15 +60,21 @@ def _submission_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
 
 
 def read_submission(symbol: str, run_id: str, cfg: Optional[dict] = None) -> Optional[dict]:
-    p = _submission_dir(symbol, cfg) / (str(run_id) + ".json")
+    rid = str(run_id or "")
+    if not is_valid_run_id(rid):
+        return None
+    p = _submission_dir(symbol, cfg) / (rid + ".json")
     rec = read_json(p, default=None)
     return rec if isinstance(rec, dict) and rec.get("schema") == SUBMISSION_SCHEMA else None
 
 
 def write_submission(symbol: str, run_id: str, rec: dict, cfg: Optional[dict] = None) -> Path:
+    rid = str(run_id or "")
+    if not is_valid_run_id(rid):
+        raise ValueError(f"invalid run_id: {run_id!r}")
     d = _submission_dir(symbol, cfg)
     d.mkdir(parents=True, exist_ok=True)
-    p = d / (str(run_id) + ".json")
+    p = d / (rid + ".json")
     write_json(p, rec)
     return p
 
@@ -69,6 +88,8 @@ def build_live_view(record: dict, *, now_ms: Optional[int] = None) -> tuple[Deci
     """
     if not isinstance(record, dict):
         raise LiveSubmitError("invalid run record")
+    if is_live_loop_record(record):
+        raise LiveSubmitError("automated live_loop runs cannot be submitted via manual OTOCO")
     decision = record.get("decision")
     if not isinstance(decision, dict) or decision.get("action") != "LIMIT":
         raise LiveSubmitError("this run has no LIMIT order to submit")
@@ -108,6 +129,8 @@ def build_live_view(record: dict, *, now_ms: Optional[int] = None) -> tuple[Deci
     run_id = str(record.get("run_id") or "")
     if not run_id:
         raise LiveSubmitError("run has no run_id")
+    if not is_valid_run_id(run_id):
+        raise LiveSubmitError("run has invalid run_id")
     decision_ref = "llm_strategy_run:" + run_id
     intent = OrderIntent(
         symbol=symbol,

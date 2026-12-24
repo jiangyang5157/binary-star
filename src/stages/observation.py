@@ -48,6 +48,10 @@ def _peer_data(symbol: str, ts: int, cfg: dict, obs_cfg: dict,
         if peer == symbol.upper():
             continue
         w = window_at(peer, ts, cfg, cache=cache) if peer else None
+        if w is not None:
+            peer_micro = w.get("micro") or []
+            if not peer_micro or int(peer_micro[-1].get("open_time") or -1) != int(ts):
+                w = None
         windows[peer] = w
         hashes[peer] = (window_hashes(w)[0] if w is not None else None)
     return windows, hashes

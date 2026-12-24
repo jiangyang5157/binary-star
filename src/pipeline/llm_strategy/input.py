@@ -90,33 +90,57 @@ def _higher_timeframe_context(
 
     Resamples only closed macro bars at or before `cutoff_ms` (zero lookahead,
     no hardcoded timeframe string, no extra exchange/history fetches).
+    Buckets are rolling-anchored to `cutoff_ms` so the latest HTF bar ends cleanly
+    at `cutoff_ms` on every hourly cutoff, and any incomplete bucket (`count != multiplier`)
+    is dropped.
     """
-    eligible = [b for b in macro_rows if int(b["open_time"]) + macro_step_ms <= cutoff_ms]
-    if not eligible:
+    mult = int(multiplier)
+    step = int(macro_step_ms)
+    if mult <= 0 or step <= 0:
         return None
-    htf_ms = int(macro_step_ms) * int(multiplier)
-    buckets: dict[int, dict[str, float]] = {}
-    for b in eligible[-400:]:
+    by_ot: dict[int, dict] = {}
+    for b in macro_rows:
         ot = int(b["open_time"])
-        b_start = (ot // htf_ms) * htf_ms
-        # Only include complete HTF buckets whose end is <= cutoff_ms
-        if b_start + htf_ms > cutoff_ms:
+        if ot + step <= cutoff_ms:
+            by_ot[ot] = b
+    if not by_ot:
+        return None
+    eligible = [by_ot[t] for t in sorted(by_ot)][-400:]
+    htf_ms = step * mult
+    buckets: dict[int, dict[str, Any]] = {}
+    for b in eligible:
+        ot = int(b["open_time"])
+        # Rolling anchor to cutoff_ms: latest complete bucket spans [cutoff_ms - htf_ms, cutoff_ms).
+        k = (cutoff_ms - (ot + step)) // htf_ms
+        b_end = cutoff_ms - k * htf_ms
+        b_start = b_end - htf_ms
+        if ot < b_start or ot + step > b_end:
             continue
         cur = buckets.get(b_start)
         o, h, l, c = float(b["open"]), float(b["high"]), float(b["low"]), float(b["close"])
         if cur is None:
-            buckets[b_start] = {"ts_ms": b_start, "open": o, "high": h, "low": l, "close": c}
+            buckets[b_start] = {
+                "ts_ms": b_start,
+                "close_ms": b_end,
+                "open": o,
+                "high": h,
+                "low": l,
+                "close": c,
+                "count": 1,
+            }
         else:
             cur["high"] = max(cur["high"], h)
             cur["low"] = min(cur["low"], l)
             cur["close"] = c
-    htf_bars = [buckets[k] for k in sorted(buckets)]
+            cur["count"] += 1
+    htf_bars = [buckets[k] for k in sorted(buckets) if buckets[k]["count"] == mult]
     if len(htf_bars) < 12:
         return None
     closes = [b["close"] for b in htf_bars]
     ema21 = _ema_series(closes, 21)
     ema55 = _ema_series(closes, 55) if len(closes) >= 55 else None
     last_close = closes[-1]
+    last_bar_close_ms = int(htf_bars[-1]["close_ms"])
     e21 = ema21[-1]
     e55 = ema55[-1] if ema55 is not None else None
     slope_ref = ema21[-4] if len(ema21) >= 4 else ema21[0]
@@ -142,9 +166,10 @@ def _higher_timeframe_context(
     lo = min(b["low"] for b in win)
     pos = (last_close - lo) / (hi - lo) if hi > lo else 0.5
     return {
-        "multiplier_of_macro": int(multiplier),
+        "multiplier_of_macro": mult,
         "bar_minutes": int(htf_ms // 60_000),
         "bars_used": len(htf_bars),
+        "last_bar_close_ms": last_bar_close_ms,
         "close": round(last_close, 4),
         "ema_21": round(e21, 4),
         "ema_55": round(e55, 4) if e55 is not None else None,
@@ -200,15 +225,26 @@ def build_llm_strategy_input(
     Raises ValueError when the view/observation cannot be made co-timed.
     This builder reads no data newer than ``decision_as_of``.
     """
+    view = view or {}
     f = view.get("freshness") or {}
     cutoff = f.get("forecast_information_cutoff_ms")
-    if not cutoff:
-        raise ValueError("forecast view has no forecast_information_cutoff_ms")
-    cutoff = int(cutoff)
-    if not f.get("is_latest"):
-        raise ValueError("forecast view is not aligned to the latest 1h bar")
-    if f.get("latest_1h_bar_ts_ms") is None or int(f["latest_1h_bar_ts_ms"]) + HOUR != cutoff:
-        raise ValueError("latest 1h bar does not close at information cutoff")
+    if include_forecast:
+        if not cutoff:
+            raise ValueError("forecast view has no forecast_information_cutoff_ms")
+        cutoff = int(cutoff)
+        if not f.get("is_latest"):
+            raise ValueError("forecast view is not aligned to the latest 1h bar")
+        if f.get("latest_1h_bar_ts_ms") is None or int(f["latest_1h_bar_ts_ms"]) + HOUR != cutoff:
+            raise ValueError("latest 1h bar does not close at information cutoff")
+    else:
+        if cutoff:
+            cutoff = int(cutoff)
+        elif observation.get("ts") is not None:
+            cutoff = int(observation["ts"]) + MICRO
+        else:
+            raise ValueError("cannot determine information cutoff without forecast view or observation ts")
+        if f.get("latest_1h_bar_ts_ms") is not None and int(f["latest_1h_bar_ts_ms"]) + HOUR != cutoff:
+            raise ValueError("latest 1h bar does not close at information cutoff")
     if observation.get("ts") is None or int(observation["ts"]) + MICRO != cutoff:
         raise ValueError("Step2 Observation window does not end at information cutoff")
 

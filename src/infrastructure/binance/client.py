@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Any, Optional
 
 from binance.um_futures import UMFutures
-from binance.error import ClientError
+from binance.error import ClientError, ServerError
 import yaml
 import tenacity
 from src.utils.logger_utils import setup_logger
@@ -86,7 +86,7 @@ class BinanceFuturesClient(AbstractExchangeClient):
         return tenacity.Retrying(
             stop=tenacity.stop_after_attempt(self.retry_count),
             wait=tenacity.wait_random_exponential(multiplier=1, max=10),
-            retry=tenacity.retry_if_exception_type((ClientError, requests.exceptions.RequestException)),
+            retry=tenacity.retry_if_exception_type((ClientError, ServerError, requests.exceptions.RequestException)),
             before_sleep=lambda retry_state: logger.warning(
                 f"retrying | method={method_name} | attempt={retry_state.attempt_number}/{self.retry_count}"
             ),
@@ -130,7 +130,7 @@ class BinanceFuturesClient(AbstractExchangeClient):
                     for attempt in self._get_retryer("klines_paginated"):
                         with attempt:
                             chunk = self.client.klines(symbol=symbol, interval=interval, limit=fetch_count, **current_kwargs)
-                except ClientError as e:
+                except (ClientError, ServerError, requests.exceptions.RequestException) as e:
                     raise RuntimeError(
                         f"Binance: Chunk fetch failed mid-pagination for {symbol} "
                         f"({len(all_klines)} klines accumulated, {remaining} remaining). "
@@ -161,8 +161,8 @@ class BinanceFuturesClient(AbstractExchangeClient):
             logger.info(f"fetched klines | symbol={symbol} | count={len(sorted_unique)}")
             return self._map_klines(sorted_unique)
             
-        except ClientError as e:
-            logger.error(f"klines fetch failed | symbol={symbol} | error={e.error_message}")
+        except (ClientError, ServerError, requests.exceptions.RequestException) as e:
+            logger.error(f"klines fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}")
             return []
         except Exception as e:
             if isinstance(e, (KeyboardInterrupt, SystemExit)):
@@ -226,8 +226,8 @@ class BinanceFuturesClient(AbstractExchangeClient):
                 asks=[[float(p), float(q)] for p, q in raw_depth.get('asks', [])],
                 timestamp=int(datetime.now(timezone.utc).timestamp() * 1000)
             )
-        except ClientError as e:
-            logger.error(f"order book fetch failed | symbol={symbol} | error={e.error_message}")
+        except (ClientError, ServerError, requests.exceptions.RequestException) as e:
+            logger.error(f"order book fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}")
             return GenericOrderBook([], [], 0)
 
     def fetch_liquidations(self, symbol: str, limit: int = 100, **kwargs: Any) -> Optional[List[LiquidationData]]:
@@ -282,8 +282,8 @@ class BinanceFuturesClient(AbstractExchangeClient):
                             timestamp=int(resp.get('time', 0))
                         )
                     ]
-        except ClientError as e:
-            logger.error(f"OI fetch failed | symbol={symbol} | error={e.error_message}", exc_info=True)
+        except (ClientError, ServerError, requests.exceptions.RequestException) as e:
+            logger.error(f"OI fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}", exc_info=True)
             return []
         except Exception as e:
             if isinstance(e, (KeyboardInterrupt, SystemExit)):
@@ -306,8 +306,8 @@ class BinanceFuturesClient(AbstractExchangeClient):
                             timestamp=int(r.get('timestamp', 0))
                         ) for r in resp
                     ]
-        except ClientError as e:
-            logger.error(f"L/S ratio fetch failed | symbol={symbol} | error={e.error_message}")
+        except (ClientError, ServerError, requests.exceptions.RequestException) as e:
+            logger.error(f"L/S ratio fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}")
             return []
 
     def fetch_taker_long_short_ratio(self, symbol: str, period: str, limit: int = 1, **kwargs: Any) -> List[RatioData]:
@@ -322,8 +322,8 @@ class BinanceFuturesClient(AbstractExchangeClient):
                             timestamp=int(r.get('timestamp', 0))
                         ) for r in resp
                     ]
-        except ClientError as e:
-            logger.error(f"taker L/S ratio fetch failed | symbol={symbol} | error={e.error_message}", exc_info=True)
+        except (ClientError, ServerError, requests.exceptions.RequestException) as e:
+            logger.error(f"taker L/S ratio fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}", exc_info=True)
             return []
         except Exception as e:
             if isinstance(e, (KeyboardInterrupt, SystemExit)):
@@ -342,8 +342,8 @@ class BinanceFuturesClient(AbstractExchangeClient):
                             timestamp=int(r.get('timestamp', 0))
                         ) for r in resp
                     ]
-        except ClientError as e:
-            logger.error(f"top L/S ratio fetch failed | symbol={symbol} | error={e.error_message}")
+        except (ClientError, ServerError, requests.exceptions.RequestException) as e:
+            logger.error(f"top L/S ratio fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}")
             return []
 
     def fetch_funding_rate(self, symbol: str, limit: int = 100, **kwargs: Any) -> List[FundingRateData]:
@@ -357,8 +357,8 @@ class BinanceFuturesClient(AbstractExchangeClient):
                             timestamp=int(r.get('fundingTime', 0))
                         ) for r in resp
                     ]
-        except ClientError as e:
-            logger.error(f"funding rate fetch failed | symbol={symbol} | error={e.error_message}")
+        except (ClientError, ServerError, requests.exceptions.RequestException) as e:
+            logger.error(f"funding rate fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}")
             return []
 
     # --- Internal Utilities ---
