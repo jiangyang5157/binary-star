@@ -19,7 +19,7 @@ and ETH data/instruments are still retained in the broader data registry.
 - **ENTER order-intent email** is sent for both modes (Gmail SMTP, HTML + plain text; not TP/SL, not fill confirmation). See [`docs/notes/order-email-2026-12-23.md`](docs/notes/order-email-2026-12-23.md).
 - `Stop` cancels an unfilled pending entry after the loop is quiescent; unresolved pending/position keeps the stopped card and blocks mode switching / same-symbol restart. No auto-close / no flatten.
 - **No Arm/Disarm step**; live Start is per symbol after selecting Live. Dashboard is local-only (`127.0.0.1`); `DASHBOARD_TOKEN`/CSRF hardening is a known pending security item.
-- Tests: **273 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes, the Forecast-layer tests, volatility-target tests, capability-summary tests (including the XAUT split), the read-only ForecastView/tool tests, and the Step2 liquidation-estimate tests.
+- Tests: **277 passed**; latest code includes the 2026-12-23 state-integrity and data-root fixes, the Forecast-layer tests, volatility-target tests, capability-summary tests (including the XAUT split), the read-only ForecastView/tool tests, on-demand refresh tests, and the Step2 liquidation-estimate tests.
 - Research status: Gate is still **in-sample**; current strategies are canaries, not out-of-sample validated. Read the review before real size: [`full-project-code-review-2026-12-23.md`](docs/reviews/full-project-code-review-2026-12-23.md).
 
 ## What the system is
@@ -96,10 +96,16 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 - It reads Step1 raw data, not Step2 Observation. No Policy, OrderIntent or live wiring exists yet.
 - Design: [`docs/notes/design-step2f-forecast.md`](docs/notes/design-step2f-forecast.md)
 - First report: [`research/forecast_eval/README.md`](research/forecast_eval/README.md)
-- Read-only dashboard viewer: `/tools` → “TimesFM risk forecast” (GET
-  `/api/tools/forecast?symbol=...`). It reads the latest stored Step2F artifact and
-  shows `range24` / `vol24/72` plus separate Step2 context; it never places orders or
+- Read-only dashboard viewer: `/tools` → “TimesFM 风险预测” (GET
+  `/api/tools/forecast?symbol=...`). It reads the latest stored TimesFM forecast cache and
+  shows `range24` / `vol24/72` plus a separate market background snapshot; it never places orders or
   writes forecasts. Stale forecasts are explicitly marked.
+- “生成最新预测” button → POST `/api/tools/forecast/refresh?symbol=...`: picks the latest
+  **closed** 1h bar, builds the existing immutable snapshot, runs the same forecast stage
+  with one backend for the four risk-target specs, and reuses an existing forecast for the
+  same bar. It uses `FORECAST_PYTHON` if set, otherwise `.venv-forecast/bin/python`.
+  It does not refresh the market data itself; if the latest bar is already forecast, it returns
+  `already_latest`.
 - Local research model weights (gitignored): `.models/timesfm-3.0-pytorch-297aa8f8/`.
   TimesFM 3.0 weights are non-commercial/non-production; do not bind them to live.
 - Use a separate ML environment: `python3 -m venv .venv-forecast && .venv-forecast/bin/pip install -e '.[forecast-mlx]'`.

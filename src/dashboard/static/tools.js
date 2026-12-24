@@ -148,9 +148,10 @@
   var getJSON = BS.getJSON;
   var sel = document.getElementById("fv-symbol");
   var button = document.getElementById("fv-load");
+  var refreshButton = document.getElementById("fv-refresh");
   var notice = document.getElementById("fv-notice");
   var body = document.getElementById("fv-body");
-  if (!sel || !button || !notice || !body) return;
+  if (!sel || !button || !refreshButton || !notice || !body) return;
 
   function num(v, digits) {
     return (v == null || !isFinite(Number(v))) ? "—" : Number(v).toFixed(digits == null ? 2 : digits);
@@ -223,8 +224,8 @@
     var context = "";
     var c = r.context;
     if (c) {
-      context += '<div class="divider"></div><div class="card-head"><h3>Step2 context · as of ' + esc(ts(c.as_of_ts)) +
-        '</h3><span class="small muted">与预测分开的独立快照，不参与 forecast</span></div>' +
+      context += '<div class="divider"></div><div class="card-head"><h3>当前市场背景 · as of ' + esc(ts(c.as_of_ts)) +
+        '</h3><span class="small muted">与预测独立的市场快照，不作为预测输入</span></div>' +
         '<div class="grid grid-2">' +
         '<div>' +
         kv("Last price", esc(num(c.last_price, 2))) +
@@ -247,7 +248,7 @@
           '<br><span class="small muted">现有 observation 若在配置更新前生成，需要重建后才会带这个字段。</span></div>';
       }
     } else {
-      context = '<div class="notice warn">没有可用的 Step2 Observation context。</div>';
+      context = '<div class="notice warn">没有可用的当前市场背景快照。</div>';
     }
 
     var notes = (r.notices || []).map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("");
@@ -269,6 +270,33 @@
   }
 
   button.onclick = loadForecast;
+  refreshButton.onclick = function () {
+    var symbol = sel.value;
+    if (!symbol) return;
+    refreshButton.disabled = true;
+    button.disabled = true;
+    notice.textContent = "正在生成最新预测…（首次加载模型可能需要十几秒）";
+    fetch("/api/tools/forecast/refresh?symbol=" + encodeURIComponent(symbol), { method: "POST" })
+      .then(function (r) {
+        return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
+      })
+      .then(function (res) {
+        refreshButton.disabled = false;
+        button.disabled = false;
+        if (!res.ok) {
+          notice.textContent = "生成失败：" + (res.body.detail || res.status);
+          return;
+        }
+        render(res.body.view);
+        notice.textContent = res.body.status === "already_latest"
+          ? "已是最新 1h bar 的预测。"
+          : "已生成：仍是同一套 immutable forecast artifact。";
+      }).catch(function (e) {
+        refreshButton.disabled = false;
+        button.disabled = false;
+        notice.textContent = "生成失败：" + String(e && e.message || e);
+      });
+  };
   sel.onchange = loadForecast;
   getJSON("/api/bindings").then(function (b) {
     (b.symbols || []).forEach(function (symName) {

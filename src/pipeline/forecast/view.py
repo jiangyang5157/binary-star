@@ -250,9 +250,12 @@ def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
 
     ts_list = [t["as_of_ts_ms"] for t in targets if t["available"]]
     fc_ts = max(ts_list) if ts_list else None
-    if latest_bar_ts is not None and fc_ts is not None:
-        lag_hours = max(0.0, (latest_bar_ts - fc_ts) / 3600000.0)
-        is_latest = latest_bar_ts == fc_ts
+    if latest_bar_ts is not None and ts_list:
+        lag_hours = max(0.0, (latest_bar_ts - min(ts_list)) / 3600000.0)
+        is_latest = (
+            len(ts_list) == len(targets)
+            and all(t == latest_bar_ts for t in ts_list)
+        )
     else:
         lag_hours, is_latest = None, False
     freshness = {
@@ -268,7 +271,7 @@ def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
     notices = [
         "Read-only: this view never changes a strategy, OrderIntent, SL/TP, or risk setting.",
         "range is the realized high-low span, not price direction and not upper/lower price boundaries.",
-        "Forecasts are read from the latest stored Step2F artifact; this page does not auto-refresh it.",
+        "Forecasts are read from the latest stored TimesFM forecast cache; this page does not auto-refresh it.",
     ]
     if fc_ts is not None and not is_latest:
         notices.append("Latest forecast is behind the latest 1h bar; do not treat it as a current signal.")

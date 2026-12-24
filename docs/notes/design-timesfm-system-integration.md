@@ -180,12 +180,19 @@ vol/range，记录成一个可查询的历史表。这个影子层不改变执�
   `GET /api/tools/forecast?symbol=...`。
 - 它读取最新已保存的 `ForecastInputSnapshot → Forecast` pair，不重新计算、不写新
   artifact，不读/写 Policy 或 OrderIntent。展示四个风险目标
-  （range24、vol24、vol72、range72）的 q10/q50/q90、研究 verdict、历史覆盖率和
+- （range24、vol24、vol72、range72）的 q10/q50/q90、研究 verdict、历史覆盖率和
   强基线对比。
-- Step2 Observation 只作为独立的 `context` 展示（价格、ATR、support/resistance、
-  prior-day VAH/VAL/POC、liquidation_estimates），有自己的 `as_of`；不反向进入
-  forecast。
+- 页面用“当前市场背景”而不是内部 Step 编号：最新 Observation 只作为独立的 `context`
+  展示（价格、ATR、support/resistance、prior-day VAH/VAL/POC、liquidation_estimates），
+  有自己的 `as_of`；不反向进入 forecast。
 - 如果最新 snapshot 还没有 forecast，或 forecast 落后最新 1h bar，页面会明确标成
   不可用/不是最新，不能把旧预测当当前信号。
-- 当前按需生成 forecast 走现有 `python -m src.stages.forecast run`，还是将来
-  scheduler/策略触发的入口；Tool 本身不负责生成，不复制一份算法输出。
+- 按需生成：Tool 的“生成最新预测”调用
+  `POST /api/tools/forecast/refresh?symbol=...` → async subprocess
+  `python -m src.stages.forecast refresh --symbol ...`（一个 model backend、四个 spec），
+  选择最新**已收盘** 1h bar，按现有 `ForecastInputSnapshot → Forecast` 路径构建；
+  同一内容 key 已存在则 reuse，不写第二份结果。Dashboard 的 Python 环境不需要装 TimesFM；
+  使用 `FORECAST_PYTHON` 或 `.venv-forecast/bin/python`。
+- 这个按钮不负责刷新行情数据本身：若 data root 的最新 1h bar 还没更新，它只会针对那个
+  旧的最新 bar；页面会显示 `market_data_age_hours`，不要误以为是“当前时刻”预测。
+- 若没有 ML runtime，API 返回 503，并提示设置 `FORECAST_PYTHON` 或建立 `.venv-forecast`。

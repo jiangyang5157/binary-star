@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from src.pipeline.data import load_system_config
@@ -101,6 +102,14 @@ def _evaluate(spec_id: str, model_id: str, start: str | None, end: str | None,
     return 0
 
 
+def _refresh(symbol: str, now_ms: int | None) -> int:
+    from src.pipeline.forecast.ondemand import refresh_latest
+
+    result = refresh_latest(symbol, now_ms=now_ms)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result.get("status") == "ok" else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -123,10 +132,16 @@ def main() -> int:
     ev.add_argument("--output")
     ev.add_argument("--stride-hours", type=float)
 
+    rf = sub.add_parser("refresh", help="build/run the latest closed 1h forecast targets for a symbol")
+    rf.add_argument("--symbol", required=True)
+    rf.add_argument("--now-ms", type=int)
+
     args = ap.parse_args()
     if args.cmd == "run":
         return _run(args.spec, args.model, args.start, args.end, args.stride_hours,
                     args.limit, args.checkpoint, not args.no_write)
+    if args.cmd == "refresh":
+        return _refresh(args.symbol, args.now_ms)
     return _evaluate(args.spec, args.model, args.start, args.end, args.output, args.stride_hours)
 
 

@@ -6,6 +6,9 @@ so the quantity shown is the quantity the bot would actually size.
 """
 from __future__ import annotations
 
+import asyncio
+import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +16,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/tools", tags=["Tools"])
+_FORECAST_REFRESH_LOCK = asyncio.Lock()
 
 # Pure-math display precision when no exchange symbol is supplied.
 _DISPLAY_PRECISION = 6
@@ -166,7 +170,7 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
 
 @router.get("/forecast")
 def forecast_view(symbol: str = "XAUTUSDT") -> dict[str, Any]:
-    """Latest stored Step2F forecast view (read-only; never order/decision side effects)."""
+    """Latest stored TimesFM forecast view (read-only; never order/decision side effects)."""
     from src.pipeline.forecast.view import build_forecast_tool_view, supported_symbols
     from src.utils.symbol_utils import resolve_symbol
 
@@ -183,3 +187,73 @@ def forecast_view(symbol: str = "XAUTUSDT") -> dict[str, Any]:
         return build_forecast_tool_view(sym)
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/forecast/refresh")
+async def refresh_forecast_view(symbol: str = "XAUTUSDT") -> dict[str, Any]:
+    """Trigger the existing Step2F pipeline for the latest closed 1h bar.
+
+    The dashboard's interpreter normally has no TimesFM/mlx, so this launches the
+    documented forecast environment as one short-lived subprocess. The subprocess
+    writes only the canonical immutable snapshot/forecast artifacts.
+    """
+    from src.pipeline.forecast.ondemand import forecast_python
+    from src.pipeline.forecast.view import build_forecast_tool_view, supported_symbols
+    from src.utils.path_utils import resolve_project_root
+    from src.utils.symbol_utils import resolve_symbol
+
+    try:
+        sym = resolve_symbol(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if sym not in supported_symbols():
+        raise HTTPException(status_code=404, detail=f"no TimesFM forecast view for {sym}")
+
+    def _is_current(view: dict[str, Any]) -> bool:
+        return bool(view.get("freshness", {}).get("is_latest"))
+
+    current = build_forecast_tool_view(sym)
+    if _is_current(current):
+        return {"status": "already_latest", "view": current}
+    python = forecast_python()
+    if not python:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "TimesFM runtime not configured. Create .venv-forecast "
+                "(see README) or set FORECAST_PYTHON."
+            ),
+        )
+    async with _FORECAST_REFRESH_LOCK:
+        current = build_forecast_tool_view(sym)
+        if _is_current(current):
+            return {"status": "already_latest", "view": current}
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                python, "-m", "src.stages.forecast", "refresh", "--symbol", sym,
+                cwd=str(resolve_project_root()),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=os.environ.copy(),
+            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
+        except asyncio.TimeoutError as exc:
+            try:
+                proc.kill()
+                await proc.communicate()
+            except Exception:
+                pass
+            raise HTTPException(status_code=504, detail="TimesFM forecast refresh timed out") from exc
+        if proc.returncode != 0:
+            detail = stderr.decode("utf-8", "replace").strip()[-1200:]
+            raise HTTPException(status_code=502, detail=f"TimesFM refresh failed: {detail}")
+    refreshed = build_forecast_tool_view(sym)
+    run_info = None
+    for line in reversed(stdout.decode("utf-8", "replace").splitlines()):
+        if line.strip():
+            try:
+                run_info = json.loads(line)
+            except json.JSONDecodeError:
+                pass
+            break
+    return {"status": "refreshed", "run": run_info, "view": refreshed}

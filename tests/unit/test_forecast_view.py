@@ -82,7 +82,9 @@ def test_forecast_tool_view_reads_latest_stored_forecast_and_context(tmp_path):
     view = build_forecast_tool_view("XAUTUSDT", cfg)
     assert view["schema"] == "forecast_tool_view/v1"
     assert view["read_only"] is True
-    assert view["freshness"]["is_latest"] is True
+    # Only range_24h exists in this fixture, so the four-target view is not all current.
+    assert view["freshness"]["is_latest"] is False
+    assert view["freshness"]["latest_forecast_as_of_ms"] == TS
     assert view["freshness"]["lag_hours"] == 0
     first = view["targets"][0]
     assert first["target_id"] == "range_24h"
@@ -125,3 +127,4 @@ def test_dashboard_registers_forecast_tool_page_and_endpoint():
     c = TestClient(app)
     assert 'id="fv-symbol"' in c.get("/tools").text
     assert c.get("/api/tools/forecast", params={"symbol": "ETHUSDT"}).status_code == 404
+    assert c.post("/api/tools/forecast/refresh", params={"symbol": "ETHUSDT"}).status_code == 404
