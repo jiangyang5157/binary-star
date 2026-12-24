@@ -712,6 +712,10 @@ LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT + OCO�
   `data/live_fut_15m/<SYMBOL>/llm_strategy_submission/<run_id>.json`
   (`submission_kind=otoco`, `order_list_id`, statuses and fill data). Status
   is refreshed from Binance by the background monitor.
+- A submission normally blocks a second submit for the same run. An explicitly
+  `retryable: true` rejected submission (verified that no order was sent) can
+  be retried through the OTOCO sender after fresh confirmation; the new
+  submission records `retried_from`.
 
 **Account input update (2026-12-24):** the old config block
 `account.risk_budget_usdt / max_notional_usdt` was removed. The Tools page now

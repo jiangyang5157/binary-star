@@ -158,6 +158,10 @@ user clicks 「提交 Live LIMIT + OCO」 → modal + checkbox
   from Binance and the background monitor runs while a ticket is pending or
   filled. The old manual-only LiveLoop submission code is removed; ordinary
   live strategy one-position rules are unchanged.
+- An existing submission normally blocks the same run. An explicitly
+  `retryable: true` rejected submission (verified no order was sent, e.g. the
+  2026-12-24 orphan false-filled incident) may reuse the same ticket through
+  the OTOCO sender after a fresh confirm; the new record keeps `retried_from`.
 - No real-money canary of this path has been performed; tests use fake brokers.
 
 ### Channel switch — API vs chat_manual

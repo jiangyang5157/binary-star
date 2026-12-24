@@ -365,9 +365,15 @@
       return;
     }
     if (currentSubmission && currentSubmission.run_id === currentRecord.run_id) {
-      b.disabled = true;
-      note.textContent = "此 run 已有 Live 提交记录；不会重复下单。";
-      return;
+      if (currentSubmission.status === "rejected" && currentSubmission.retryable === true) {
+        b.disabled = false;
+        note.textContent = "上次 submission 已确认没有发出订单，可重试同一张 LIMIT + OCO ticket；仍需二次确认。";
+        return;
+      } else {
+        b.disabled = true;
+        note.textContent = "此 run 已有 Live 提交记录；不会重复下单。";
+        return;
+      }
     }
     b.disabled = false;
     note.textContent = "LIVE OTOCO available · 点击后仍需二次确认";

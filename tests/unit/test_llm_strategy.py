@@ -357,6 +357,23 @@ def test_submit_otoco_uses_ticket_qty_without_position_precondition(tmp_path, mo
     assert len(fake.calls) == 1
 
 
+def test_submit_otoco_allows_explicitly_retryable_rejected_submission(tmp_path, monkeypatch):
+    cfg, rec = _live_record(tmp_path, run_id="run_retry")
+    _patch_otoco_context(monkeypatch, cfg)
+    fake = _FakeOtocoClient()
+    first = otoco_submit.submit_otoco_order(rec, now_ms=CUTOFF + 60_000, client=fake)
+    first.update({"status": "rejected", "retryable": True,
+                  "error": "no order sent: old orphan guard"})
+    live_submit.write_submission(SYMBOL, "run_retry", first, cfg)
+    assert otoco_submit.is_retryable_rejected(first) is True
+
+    again = otoco_submit.submit_otoco_order(rec, now_ms=CUTOFF + 60_000, client=fake)
+    assert again["status"] == "pending" and len(fake.calls) == 2
+    assert again["retried_from"]["status"] == "rejected"
+    stored = live_submit.read_submission(SYMBOL, "run_retry", cfg)
+    assert stored["status"] == "pending" and "retryable" not in stored
+
+
 def test_otoco_params_use_same_ticket_qty_for_entry_and_oco():
     from src.infrastructure.binance.margin_client import BinanceMarginClient
 

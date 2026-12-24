@@ -52,6 +52,12 @@ def _entry_side(side: str) -> str:
     return "BUY" if str(side).upper() == "LONG" else "SELL"
 
 
+def is_retryable_rejected(submission: Optional[dict]) -> bool:
+    """Only an explicitly verified no-order rejection may reuse the same run."""
+    return bool(submission and submission.get("status") == "rejected"
+                and submission.get("retryable") is True)
+
+
 def _stop_limit_price(symbol: str, ticket: dict) -> float:
     """Match the existing FixedSlTpPolicy SL-limit offset, shared via cost_model."""
     buffer = float(cost_model(symbol).get("sl_slippage_buffer") or 0.0)
@@ -80,7 +86,8 @@ def submit_otoco_order(record: dict, *, now_ms: Optional[int] = None,
         cfg = load_system_config()
         symbol = str(record.get("symbol") or "").upper()
         run_id = str(record.get("run_id") or "")
-        if read_submission(symbol, run_id, cfg) is not None:
+        existing = read_submission(symbol, run_id, cfg)
+        if existing is not None and not is_retryable_rejected(existing):
             raise LiveSubmitError("this run already has a live submission; create a new LLM run to submit again")
 
         _view, ticket = build_live_view(record, now_ms=now_ms)
@@ -114,6 +121,12 @@ def submit_otoco_order(record: dict, *, now_ms: Optional[int] = None,
             "order_ids": ids,
             "list_order_status": resp.get("listOrderStatus"),
         }
+        if existing is not None:
+            submission["retried_from"] = {
+                "status": existing.get("status"),
+                "created_at": existing.get("created_at"),
+                "error": existing.get("error"),
+            }
         write_submission(symbol, run_id, submission, cfg)
         return submission
 
