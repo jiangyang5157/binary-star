@@ -45,6 +45,15 @@ class LLMSubmitLiveRequest(BaseModel):
     confirm: bool = False
 
 
+class LLMChatImportRequest(BaseModel):
+    symbol: str
+    request_id: str
+    raw_text: str
+    provider_label: str = "unspecified_chat"
+    model_label: str = ""
+    chat_url: str = ""
+
+
 def _normalize_direction(raw: str) -> str:
     d = (raw or "").strip().upper()
     if d in ("LONG", "BULLISH", "BUY"):
@@ -351,7 +360,59 @@ def llm_strategy_latest(symbol: str = "XAUTUSDT") -> dict[str, Any]:
     if rec and rec.get("run_id"):
         from src.pipeline.llm_strategy.live_submit import read_submission
         sub = read_submission(sym, str(rec["run_id"]))
-    return {"record": rec, "submission": sub}
+    from src.pipeline.llm_strategy.chat import configured_channel, latest_pending_chat_request
+    return {"record": rec, "submission": sub, "channel": configured_channel(),
+            "chat_request": latest_pending_chat_request(sym)}
+
+
+@router.post("/llm-strategy/prepare-chat")
+async def llm_strategy_prepare_chat(symbol: str = "XAUTUSDT", fetch: bool = True) -> dict[str, Any]:
+    """Prepare the same frozen prompt/input for a manual chat; never calls an LLM API."""
+    from src.pipeline.llm_strategy.chat import prepare_chat_request
+    from src.pipeline.forecast.view import supported_symbols
+    from src.utils.symbol_utils import resolve_symbol
+
+    try:
+        sym = resolve_symbol(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if sym not in supported_symbols():
+        raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
+    await refresh_forecast_view(symbol=sym, fetch=fetch)
+    async with _LLM_STRATEGY_LOCK:
+        try:
+            return await asyncio.to_thread(prepare_chat_request, sym)
+        except ValueError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=502, detail=f"chat prompt prepare failed: {type(exc).__name__}: {str(exc)[:1000]}") from exc
+
+
+@router.post("/llm-strategy/import-chat")
+async def llm_strategy_import_chat(req: LLMChatImportRequest) -> dict[str, Any]:
+    """Import a pasted chat reply through the same validator/facts/sizing/record path."""
+    from src.pipeline.llm_strategy.chat import import_chat_response
+    from src.pipeline.forecast.view import supported_symbols
+    from src.utils.symbol_utils import resolve_symbol
+
+    try:
+        sym = resolve_symbol(req.symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if sym not in supported_symbols():
+        raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
+    try:
+        async with _LLM_STRATEGY_LOCK:
+            rec = await asyncio.to_thread(
+                import_chat_response, sym, req.request_id, req.raw_text,
+                provider_label=req.provider_label, model_label=req.model_label,
+                chat_url=req.chat_url,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"chat import failed: {type(exc).__name__}: {str(exc)[:1000]}") from exc
+    return {"record": rec}
 
 
 @router.post("/llm-strategy/submit-live")

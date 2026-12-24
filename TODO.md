@@ -67,8 +67,12 @@
 - [x] **LLM single-run**: frozen input → DeepSeek Flash (thinking high,
   65536 completion) → HOLD/LIMIT → facts/sizing → record; validation advisory;
   user-confirmed live LIMIT → manual-only LiveLoop; one run_id one submission.
+- [x] **LLM channel=chat_manual**: config default API + Tools Channel select;
+  prepare-chat saves `llm_strategy_chat_request/v1` (same plan/input/messages),
+  copy/download bundle → paste reply → import uses same finalize; record
+  `transport.kind=chat_manual`, pending request resumable; no API call.
 - [x] **Logging + order-intent email**.
-- [x] **Tests**: 300 passed (2026-12-24).
+- [x] **Tests**: 304 passed (2026-12-24).
 
 ## Explicitly not doing / retired
 

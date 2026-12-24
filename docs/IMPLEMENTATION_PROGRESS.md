@@ -48,7 +48,7 @@
 
 ## LLM single-run — implemented v0/v1 state
 
-- Entry: `/tools` → “LLM 单次策略”.
+- Entry: `/tools` → “LLM 单次策略”. Channel defaults to `config/llm_strategy.yaml channel`.
 - Input: Step2 8 slices + 48×1h + 32×15m recent bars + four Step2F targets
   (q10/q50/q90 display units) + account context + provenance/hash.
 - Model: `deepseek-flash`, temperature 0, `thinking: enabled`,
@@ -70,6 +70,13 @@
   execution `decision_ref`, so actual execution audits link automatically.
 - Prompt: `config/prompts/llm_strategy_v1.md`, tightened 2026-12-24
   (research-only/human-process meta text removed).
+- **chat_manual channel (implemented 2026-12-24)**: config `channel: api`
+  default; UI Channel can switch to Chat (manual). Preparing a chat request
+  saves `llm_strategy_chat_request/v1` (same input/messages/prompt hashes) and
+  never calls the API; the page offers copy/download of a prompt bundle,
+  provider/model label fields, a paste textarea and import. The import uses
+  the same `finalize_model_response` → record schema with `transport.kind =
+  chat_manual` and `usage: null`. No harness-specific interface is used.
 
 ## Audit / evaluation state
 
@@ -118,7 +125,7 @@
 ## Current test / command checks
 
 ```bash
-python3 -m pytest -q          # 300 passed, 5 warnings (2026-12-24)
+python3 -m pytest -q          # 304 passed, 5 warnings (2026-12-24)
 python3 scripts/config_validate.py   # errors=0 warnings=0
 ```
 
@@ -134,7 +141,8 @@ python3 scripts/config_validate.py   # errors=0 warnings=0
 - **2026-12-24** — TimesFM Step2F forecast layer + evaluation + on-demand
   viewer/refresh, Step2 estimated liquidation clusters, LLM single-run v0,
   thinking budget fix, prompt tightening, user-confirmed live LIMIT submission,
-  Decisions adapter, docs refresh.
+  Decisions adapter, docs refresh, channel=chat_manual (API and chat share the
+  same prompt/input/validator/record).
 
 For the full commit-level history use `git log`; this file tracks current
 capability, not every research experiment.

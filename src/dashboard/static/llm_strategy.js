@@ -2,12 +2,16 @@
 (function () {
   "use strict";
   var sel = document.getElementById("ls-symbol");
+  var chSel = document.getElementById("ls-channel");
   var btn = document.getElementById("ls-run");
   var notice = document.getElementById("ls-notice");
   var out = document.getElementById("ls-result");
+  var chatOut = document.getElementById("ls-chat");
   if (!sel || !btn || !notice || !out) return;
   var currentRecord = null;
   var currentSubmission = null;
+  var currentChatRequest = null;
+  var channelInitialized = false;
   var liveInfo = null;
 
   function esc(v) {
@@ -158,12 +162,16 @@
     var ref = rec.input && rec.input.reference_price;
     var params = (rec.request && rec.request.params) || {};
     var effort = params.reasoning_effort ? " · thinking " + params.reasoning_effort : "";
+    var transport = rec.transport || {};
+    var transportHtml = transport.kind === "chat_manual"
+      ? ' <span class="badge neutral">chat · ' + esc(transport.provider_label || "manual") + "</span>" : "";
     var html = '<div class="ls-result">' +
       '<div class="ls-result-head"><div><b>' + esc(rec.symbol) + "</b> · decision as of " +
       esc(ts(rec.decision_as_of_ms)) + " " + badge(status, cls) +
       (ref != null ? ' <span class="badge neutral">reference ' + esc(num(ref, 2)) + "</span>" : "") + "</div>" +
       '<span class="small muted">run ' + esc(rec.run_id || "") + " · " + esc(rec.model && rec.model.id || "") +
-      esc(effort) + (rec.runtime_ms != null ? " · " + esc(Math.round(rec.runtime_ms / 100) / 10) + "s" : "") + "</span></div>";
+      esc(effort) + (rec.runtime_ms != null ? " · " + esc(Math.round(rec.runtime_ms / 100) / 10) + "s" : "") +
+      transportHtml + "</span></div>";
 
     if (status === "error") {
       html += '<div class="notice warn"><b>LLM run error</b><br>' + esc(rec.error || "unknown error") + "</div>";
@@ -190,13 +198,96 @@
       '<pre class="ls-json">' + esc(JSON.stringify({
         provenance: rec.provenance, input_hash: rec.input_hash, prompt_hash: rec.prompt_hash,
         request_hash: rec.request_hash, validation: rec.validation, usage: rec.response && rec.response.usage,
-        runtime_ms: rec.runtime_ms, input: rec.input
+        runtime_ms: rec.runtime_ms, transport: rec.transport, input: rec.input
       }, null, 2)) + "</pre></details>";
     html += '<div class="small muted ls-foot">LLM 原始提案 · Python validation 仅为提醒 · 确认后提交 Live LIMIT，由 ExecutionRunner 接管</div></div>';
     out.innerHTML = html;
     var liveBtn = document.getElementById("ls-live-submit");
     if (liveBtn) liveBtn.onclick = openConfirm;
     updateLiveGate();
+  }
+
+  function channelValue() { return (chSel && chSel.value) || "api"; }
+
+  function updateChannelUi() {
+    var chat = channelValue() === "chat_manual";
+    btn.textContent = chat ? "准备 chat prompt" : "LLM single run";
+    notice.textContent = chat
+      ? "不调用 API：生成与 API 相同的 prompt/input；复制到 chat，粘贴回复后导入。"
+      : "运行会先拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，再调用 DeepSeek Flash 一次。";
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve, reject) {
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy") ? resolve() : reject(new Error("copy failed")); }
+      catch (e) { reject(e); }
+      finally { document.body.removeChild(ta); }
+    });
+  }
+
+  function downloadText(name, text) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], {type: "text/plain;charset=utf-8"}));
+    a.download = name; a.click();
+    window.setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  function renderChatRequest() {
+    if (!chatOut) return;
+    var q = currentChatRequest;
+    if (!q) { chatOut.innerHTML = ""; return; }
+    chatOut.innerHTML = '<div class="ls-chat-panel"><div class="ls-chat-head"><b>等待 Chat 回复</b> ' +
+      badge("awaiting_chat", "warn") + ' <span class="small muted">request ' + esc(q.request_id) + '</span></div>' +
+      '<div class="small muted">decision as of ' + esc(ts(q.decision_as_of_ms)) +
+      ' · input ' + esc(String(q.input_hash || "").slice(0, 16)) + '…</div>' +
+      '<div class="ls-chat-actions"><button type="button" class="btn sm" id="ls-chat-copy">复制完整 prompt</button>' +
+      '<button type="button" class="btn sm" id="ls-chat-dl">下载 .txt</button></div>' +
+      '<textarea id="ls-chat-reply" rows="5" placeholder="粘贴 chat 返回的原始 JSON（不要改写）"></textarea>' +
+      '<div class="ls-chat-meta">' +
+      '<label>Provider <input class="input" id="ls-chat-provider" value="deepseek_chat" placeholder="deepseek_chat / gemini / antigravity"></label>' +
+      '<label>Model label <input class="input" id="ls-chat-model" placeholder="e.g. deepseek-flash"></label>' +
+      '<label>Chat URL (optional) <input class="input" id="ls-chat-url" placeholder="https://…"></label></div>' +
+      '<div class="ls-chat-submit"><button type="button" class="btn sm primary" id="ls-chat-import">导入回复</button>' +
+      '<span class="small muted" id="ls-chat-msg"></span></div>' +
+      '<details class="ls-more"><summary>查看完整 chat prompt bundle</summary><pre class="ls-json">' +
+      esc(q.chat_bundle_text) + "</pre></details></div>";
+    document.getElementById("ls-chat-copy").onclick = function () {
+      copyText(q.chat_bundle_text).then(function () {
+        document.getElementById("ls-chat-msg").textContent = "已复制到剪贴板。";
+      }).catch(function (e) { document.getElementById("ls-chat-msg").textContent = "复制失败：" + e; });
+    };
+    document.getElementById("ls-chat-dl").onclick = function () {
+      downloadText("llm_strategy_chat_" + q.symbol + "_" + q.request_id + ".txt", q.chat_bundle_text);
+    };
+    document.getElementById("ls-chat-import").onclick = function () {
+      var raw = document.getElementById("ls-chat-reply").value;
+      var msg = document.getElementById("ls-chat-msg");
+      var ib = this;
+      if (!raw.trim()) { msg.textContent = "先粘贴 chat 的原始回复。"; return; }
+      ib.disabled = true;
+      msg.textContent = "导入中…";
+      fetch("/api/tools/llm-strategy/import-chat", {
+        method: "POST", headers: {"Content-Type": "application/json", Accept: "application/json"},
+        body: JSON.stringify({symbol: q.symbol, request_id: q.request_id, raw_text: raw,
+          provider_label: document.getElementById("ls-chat-provider").value,
+          model_label: document.getElementById("ls-chat-model").value,
+          chat_url: document.getElementById("ls-chat-url").value})
+      }).then(function (r) {
+        return r.json().then(function (d) { return {ok: r.ok, status: r.status, body: d}; });
+      }).then(function (res) {
+        if (!res.ok) { msg.textContent = (res.body && res.body.detail) || ("HTTP " + res.status); ib.disabled = false; return; }
+        currentChatRequest = null; currentSubmission = null;
+        notice.textContent = res.body.record.status === "ok"
+          ? "Chat 回复已导入：LLM 提案 + Python facts。"
+          : "Chat 回复已导入，但 JSON 或 validation 有提醒；可查看结果。";
+        renderChatRequest();
+        render(res.body.record);
+      }).catch(function (e) { msg.textContent = String(e && e.message || e); ib.disabled = false; });
+    };
   }
 
   function getJSON(url) {
@@ -312,16 +403,59 @@
   }
 
   var timer = null;
+
+  function prepareChat() {
+    if (!sel.value) return;
+    var start = Date.now();
+    btn.disabled = true; sel.disabled = true;
+    if (chSel) chSel.disabled = true;
+    notice.textContent = "正在拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，并准备 chat prompt…";
+    timer = window.setInterval(function () {
+      notice.textContent = "正在准备 chat prompt… " + Math.floor((Date.now() - start) / 1000) + "s";
+    }, 1000);
+    fetch("/api/tools/llm-strategy/prepare-chat?symbol=" + encodeURIComponent(sel.value), { method: "POST" })
+      .then(function (r) {
+        return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
+      })
+      .then(function (res) {
+        window.clearInterval(timer); timer = null;
+        btn.disabled = false; sel.disabled = false;
+        if (chSel) chSel.disabled = false;
+        if (!res.ok) {
+          notice.textContent = "chat prompt 准备失败：" + ((res.body && res.body.detail) || ("HTTP " + res.status));
+          return;
+        }
+        currentChatRequest = res.body;
+        currentSubmission = null;
+        notice.textContent = "chat prompt 已准备好。复制到 chat，再把 chat 的原始回复粘贴回来并导入。";
+        renderChatRequest();
+        if (chatOut) chatOut.scrollIntoView({block: "nearest"});
+      }).catch(function (e) {
+        window.clearInterval(timer); timer = null;
+        btn.disabled = false; sel.disabled = false;
+        if (chSel) chSel.disabled = false;
+        notice.textContent = "chat prompt 准备失败：" + String(e && e.message || e);
+      });
+  }
+
   function loadLatest() {
     if (!sel.value) return;
     getJSON("/api/tools/llm-strategy/latest?symbol=" + encodeURIComponent(sel.value)).then(function (r) {
       if (!r.ok) return;
+      if (!channelInitialized && r.body.channel && chSel) {
+        chSel.value = r.body.channel;
+        channelInitialized = true;
+        updateChannelUi();
+      }
       currentSubmission = r.body.submission || null;
+      currentChatRequest = r.body.chat_request || null;
+      renderChatRequest();
       render(r.body.record);
     }).catch(function () {});
   }
 
   btn.onclick = function () {
+    if (channelValue() === "chat_manual") { prepareChat(); return; }
     if (!sel.value) return;
     var start = Date.now();
     btn.disabled = true; sel.disabled = true;
@@ -353,7 +487,11 @@
         notice.textContent = "运行失败：" + String(e && e.message || e);
       });
   };
-  sel.onchange = function () { currentSubmission = null; render(null); loadLatest(); };
+  sel.onchange = function () {
+    currentSubmission = null; currentChatRequest = null;
+    renderChatRequest(); render(null); loadLatest();
+  };
+  if (chSel) chSel.onchange = updateChannelUi;
 
   var confirmDialog = document.getElementById("ls-confirm");
   var confirmCheck = document.getElementById("ls-confirm-check");
@@ -373,6 +511,7 @@
     });
     if (Array.prototype.some.call(sel.options, function (o) { return o.value === "XAUTUSDT"; })) sel.value = "XAUTUSDT";
     else if (sel.options.length) sel.selectedIndex = 1;
+    updateChannelUi();
     loadLatest();
     refreshLiveState();
   });

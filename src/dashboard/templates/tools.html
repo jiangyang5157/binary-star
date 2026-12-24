@@ -68,10 +68,13 @@
   <div class="filters" style="margin-bottom:var(--sp-3)">
     <div class="field tight"><label class="lbl" for="ls-symbol">Symbol</label>
       <select class="input" id="ls-symbol"><option value="">—</option></select></div>
+    <div class="field tight"><label class="lbl" for="ls-channel">Channel</label>
+      <select class="input" id="ls-channel"><option value="api">API</option><option value="chat_manual">Chat (manual)</option></select></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <button class="btn sm primary" id="ls-run">LLM single run</button></div>
     <span class="small muted" id="ls-notice">运行会先拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，再调用 DeepSeek Flash 一次。</span>
   </div>
+  <div id="ls-chat"></div>
   <div id="ls-result"><div class="empty">还没有 LLM single run 记录。</div></div>
 </section>
 

@@ -144,6 +144,37 @@ user clicks 「提交 Live LIMIT」 → modal + checkbox
   they are not LLM output.
 - No real-money canary of this path has been performed; tests use fake brokers.
 
+### Channel switch — API vs chat_manual
+
+`config/llm_strategy.yaml` has a default `channel: api`; the Tools Channel
+select can override per run.
+
+```text
+API:       single-run → DeepSeek API → finalize → llm_strategy_run
+chat_manual:
+  prepare-chat → llm_strategy_chat_request (awaiting_chat)
+       → [copy/download bundle, paste into any chat, paste raw reply back]
+       → import-chat → finalize (same parser/validator/facts/sizing)
+       → llm_strategy_run (transport.kind=chat_manual)
+```
+
+- `POST /api/tools/llm-strategy/prepare-chat?symbol=...` uses the same
+  `refresh_forecast_view` + Step2 input path; it never calls an LLM API.
+- The bundle wraps the unchanged `llm_strategy_v1` system prompt plus the same
+  frozen input JSON; `input_hash`, `prompt_hash`, `request_hash` are identical
+  to the API plan. `chat_bundle_hash` records the actual copied text.
+- `POST /api/tools/llm-strategy/import-chat` accepts the raw reply plus
+  provider/model/chat-url labels; it never switches channel for the request.
+- Pending requests are resumable after reload via
+  `GET /api/tools/llm-strategy/latest` (`channel`, `chat_request`).
+- Chat record transport is `{"kind":"chat_manual","provider_label":...,
+  "model_label":...,"usage":null}`. `run_id` is the request_id
+  (`chat_<hex>`) so API and chat results never share the same record.
+- One request can be imported once; invalid JSON is saved as an invalid record
+  (no retry/reimport is silently performed).
+- Chat records feed the same Decisions adapter and the same confirmed live
+  submission path.
+
 ## 6. Audit workflow
 
 ### 6.1 Research counterfactual (`portfolio_outcome_audit`)

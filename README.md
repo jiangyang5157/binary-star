@@ -23,7 +23,7 @@ and ETH data/instruments are still retained in the broader data registry.
 - **ENTER order-intent email** is sent for both modes (Gmail SMTP, HTML + plain text; not TP/SL, not fill confirmation). See [`docs/notes/order-email-2026-12-23.md`](docs/notes/order-email-2026-12-23.md).
 - `Stop` cancels an unfilled pending entry after the loop is quiescent; unresolved pending/position keeps the stopped card and blocks mode switching / same-symbol restart. No auto-close / no flatten.
 - **No Arm/Disarm step**; live Start is per symbol after selecting Live. Dashboard is local-only (`127.0.0.1`); `DASHBOARD_TOKEN`/CSRF hardening is a known pending security item.
-- Tests: **300 passed**; latest code includes the Forecast layer, TimesFM tools viewer/
+- Tests: **304 passed**; latest code includes the Forecast layer, TimesFM tools viewer/
   on-demand refresh, LLM single-run + live LIMIT submission + Decisions adapter,
   and the Step2 liquidation-estimate tests. See
   [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md).
@@ -134,6 +134,13 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   manual-only LiveLoop (no local strategy cycle) and hands an OrderIntent to
   the existing ExecutionRunner/Binance broker/ledger. HOLD places nothing and
   the LLM run does not write StrategyDecision / PortfolioDecision.
+- **Channel** (config default + per-page override):
+  `channel: api` in `config/llm_strategy.yaml`; UI Channel can switch to
+  **Chat (manual)**. Chat manual never calls the API: it saves an
+  `llm_strategy_chat_request/v1` with the same frozen prompt/input, gives a
+  copy/download prompt bundle for any chat UI, then imports the pasted raw
+  reply through the same validator/facts/sizing/record path. See
+  [docs/notes/design-llm-strategy-single-run.md](docs/notes/design-llm-strategy-single-run.md#14-chat_manual-channel-2026-12-24).
 - Python validation is advisory in the ticket/popup and never removes the
   submit button; the execution layer's unavoidable OrderIntent/broker checks
   still apply. A run_id can be submitted at most once (ledger-enforced), and a

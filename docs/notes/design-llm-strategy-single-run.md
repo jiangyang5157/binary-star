@@ -745,3 +745,97 @@ schema:
 - LLM rows have no portfolio priority or suppression and are not labelled as
   portfolio-selected candidates. Their detail view is LLM-specific: rationale,
   validation warnings, sizing/cap/risk, live submission, audit, provenance.
+
+## 14. chat_manual channel (2026-12-24)
+
+Goal: use a chat subscription/UI (DeepSeek Chat, Gemini, Antigravity, …) for
+the same strategy task without calling the LLM API, while using the same
+prompt, same frozen input, same output contract and same saved record.
+
+### Configuration and entry
+
+`config/llm_strategy.yaml`:
+
+```yaml
+channel: api          # default: api | chat_manual
+```
+
+- The Tools page has a **Channel** selector (`API` / `Chat (manual)`) initialized
+  from this config default; changing the select is a per-run override and does
+  not edit the YAML.
+- API mode keeps the old `POST /api/tools/llm-strategy/single-run` path.
+- Chat mode calls `POST /api/tools/llm-strategy/prepare-chat` (same data
+  refresh) and **never invokes `call_deepseek`**.
+
+### Prepare (`llm_strategy_chat_request/v1`)
+
+`src/pipeline/llm_strategy/chat.py` builds the same `runner.build_call_plan`:
+
+- `input`: the same `LLMStrategyInput/v1` bytes and `input_hash`;
+- `messages`: the same system prompt + user JSON, `prompt_hash`,
+  `request_hash`;
+- `chat_bundle_text`: the prompt wrapped for single-input chat UIs:
+  `<SYSTEM_INSTRUCTIONS>…</SYSTEM_INSTRUCTIONS>` +
+  `<USER_MESSAGE>…</USER_MESSAGE>`, plus “return only JSON; no tools”;
+- `chat_bundle_hash` records the exact text handed to the chat.
+
+The request is persisted under
+`<data_root>/<SYMBOL>/llm_strategy_chat_request/<request_id>.json` with status
+`awaiting_chat`. `request_id` is `chat_<16 hex>` and becomes the eventual
+`run_id`, so it cannot collide with an API run. One pending request can be
+resumed after page reload: `/api/tools/llm-strategy/latest` returns
+`channel` and the current pending `chat_request` for the symbol.
+
+### User operations
+
+1. choose Channel `Chat (manual)` and click **准备 chat prompt**;
+2. copy the full prompt (or download `.txt`) and open a fresh chat;
+3. paste the bundle, wait for the reply, copy the raw reply;
+4. paste it into the Tools textarea; optionally fill provider label / model
+   label / chat URL;
+5. click **导入回复**.
+
+The UI also shows an `awaiting_chat` panel with the request id, as-of time and
+input hash. The browser handles copy/download locally.
+
+### Import and record
+
+`POST /api/tools/llm-strategy/import-chat` with
+`{symbol, request_id, raw_text, provider_label, model_label, chat_url}` calls
+`import_chat_response`. It uses `runner.finalize_model_response`: the exact
+same `json.loads → validate_proposal → compute_facts → size_proposal` path as
+the API. The saved record is the same `llm_strategy_run/v1` schema (and same
+path), with additions:
+
+```json
+"transport": {
+  "kind": "chat_manual",
+  "request_id": "chat_…",
+  "provider_label": "deepseek_chat",
+  "model_label": "…",
+  "chat_url": "…",
+  "chat_bundle_hash": "…",
+  "usage": null,
+  "imported_at": "…"
+}
+```
+
+- `response.raw_text` is the exact pasted reply; `usage`, `finish_reason`,
+  `response_id`, `latency_ms`, `runtime_ms` are `null` (chat UIs do not provide
+  API metadata; never fabricate it).
+- Invalid JSON is saved as an invalid record with `decision: null`, facts/sizing
+  `null` — same as API failure; not HOLD.
+- A request can be imported once (`imported` status); re-import is refused if
+  not awaiting. If the reply was bad, prepare a new request.
+- Chat records appear in `/decisions` through the same LLM adapter and use the
+  same confirmed live submission path (`llm_strategy_run:<run_id>`).
+
+### What is intentionally not done
+
+- No browser automation/cookie/session scrape, no harness-specific API, no
+  secret/chat token in config or records. Chat quota is used by the operator,
+  never an API token.
+- No claim that chat outputs are identical to API outputs: different system
+  context/model version/sampling may exist. The achieved equivalence is
+  prompt/input/hash provenance, JSON contract, validator, facts, sizing and
+  saved record schema.
