@@ -202,20 +202,29 @@
           esc(t.reason || "") + "</td></tr>";
       }
       var d = t.display || {};
-      var unit = d.unit === "high_low_span_pct" ? "高低跨度（exp(q)−1）" : "小时 RMS 波动率（exp(q)）";
+      var unit = d.unit === "high_low_span_pct" ? "未来最高/最低−1（%）" : "每小时 RMS 波动率（%）";
       var strong = res.pinball_improvement_vs_best_strong_pct;
+      var compare = "";
+      if (strong != null) {
+        var baseline = String(res.best_strong_baseline || "HAR").toUpperCase();
+        compare = Math.abs(strong) < 0.05
+          ? "与 " + baseline + " 持平"
+          : strong < 0
+            ? "比 " + baseline + " 少错 " + num(Math.abs(strong), 1) + "%"
+            : "比 " + baseline + " 多错 " + num(strong, 1) + "%";
+      }
       return "<tr><td><b>" + esc(t.label) + "</b><br><span class=\"small muted\">" + esc(unit) +
         "</span></td>" +
         '<td class="num">' + esc(pct(d.q10)) + "</td>" +
         '<td class="num">' + esc(pct(d.q50)) + "</td>" +
         '<td class="num">' + esc(pct(d.q90)) + "</td>" +
         '<td class="num">' + esc(pct(res.coverage_80 == null ? null : res.coverage_80 * 100, 1)) +
-        (strong == null ? "" : '<br><span class="small muted">vs HAR pinball ' + esc(num(strong, 1)) + "%</span>") + "</td>" +
+        (compare ? '<br><span class="small muted">' + esc(compare) + "</span>" : "") + "</td>" +
         "<td>" + state + "</td></tr>";
     }).join("");
     var table = '<div class="table-wrap"><table class="table"><thead><tr>' +
       "<th>目标</th><th class=\"num\">低 q10</th><th class=\"num\">中位 q50</th><th class=\"num\">高 q90</th>" +
-      "<th class=\"num\">历史80%覆盖</th><th>研究状态</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
+      "<th class=\"num\">历史80%区间命中</th><th>研究状态</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
     var legend = '<div class="small muted" style="margin-top:6px">' +
       "range = 未来最高价/最低价−1（大小，不是方向，也不是上下价格边界）；vol = 未来已实现波动率（每小时 RMS）。" +
       "历史覆盖/强基线来自研究评估，不是本次预测的保证。</div>";
