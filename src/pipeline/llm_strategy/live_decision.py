@@ -36,7 +36,12 @@ from src.utils.run_log import current_context, log_event
 
 from . import runner
 from .contract import RUN_SCHEMA
-from .light_gate import DEFAULT_LIGHT_GATE, LightGateConfig, evaluate_light_gate
+from .light_gate import (
+    DEFAULT_LIGHT_GATE,
+    FRESH_EVENT_TRIGGERS,
+    LightGateConfig,
+    evaluate_light_gate,
+)
 from .validation import check_live_hard_guard
 
 HOUR = 3_600_000
@@ -416,7 +421,19 @@ class LLMLiveCycle:
         self.mode = _normalize_mode(mode)
         self.max_cutoff_retries = max(1, int(max_cutoff_retries))
         self._last_trigger_cutoff_ms: Optional[int] = None
+        self._last_trigger_was_order: bool = False
         self._cutoff_failures: dict[int, int] = {}
+
+    @staticmethod
+    def _rec_produced_order(rec: dict) -> bool:
+        dec = rec.get("decision") or {}
+        action = str(dec.get("action") or "").upper()
+        if action not in ("LIMIT", "MARKET"):
+            return False
+        hg = rec.get("hard_guard")
+        if isinstance(hg, dict) and hg.get("allowed") is False:
+            return False
+        return True
 
     def _record_cutoff_failure(self, cutoff_ms: int) -> int:
         count = self._cutoff_failures.get(cutoff_ms, 0) + 1
@@ -433,6 +450,7 @@ class LLMLiveCycle:
                 cutoff = int(rec.get("decision_as_of_ms") or 0)
                 if cutoff > 0:
                     self._last_trigger_cutoff_ms = cutoff
+                    self._last_trigger_was_order = self._rec_produced_order(rec)
                 break
 
     def __call__(self, symbol: str, cfg: dict, ts: int, run_id: Optional[str] = None) -> dict:
@@ -469,12 +487,30 @@ class LLMLiveCycle:
         if self._last_trigger_cutoff_ms is None:
             self._seed_cooldown(sym, cfg)
 
-        # 5) Cooldown check before observation/forecast (round() preserves fractional hours).
-        cooldown_ms = int(round(max(0.0, float(self.gate_cfg.cooldown_hours)) * HOUR))
-        if self._last_trigger_cutoff_ms is not None and (cutoff_ms - self._last_trigger_cutoff_ms) < cooldown_ms:
-            log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
-                      ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown")
-            return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "light_gate_cooldown"}
+        # 5) Outcome-aware cooldown check:
+        #    - After an active ORDER (LIMIT/MARKET): full cooldown_hours (default 4h)
+        #      so resting orders aren't churned every hour.
+        #    - After HOLD / blocked order: shorter hold_cooldown_hours (default 2h),
+        #      and fresh directional events (breakout / volume_surge) bypass immediately.
+        order_cd_ms = int(round(max(0.0, float(self.gate_cfg.cooldown_hours)) * HOUR))
+        hold_cd_ms = int(round(max(0.0, float(getattr(self.gate_cfg, "hold_cooldown_hours", self.gate_cfg.cooldown_hours))) * HOUR))
+        hold_bypass = bool(getattr(self.gate_cfg, "hold_fresh_event_bypass", False))
+        in_hold_cooldown = False
+        if self._last_trigger_cutoff_ms is not None:
+            elapsed_ms = cutoff_ms - self._last_trigger_cutoff_ms
+            if self._last_trigger_was_order:
+                if order_cd_ms > 0 and elapsed_ms < order_cd_ms:
+                    log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
+                              ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
+                              cooldown_kind="order")
+                    return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "light_gate_cooldown"}
+            elif hold_cd_ms > 0 and elapsed_ms < hold_cd_ms:
+                if not hold_bypass:
+                    log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
+                              ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
+                              cooldown_kind="hold")
+                    return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "light_gate_cooldown"}
+                in_hold_cooldown = True
 
         # 6) Bounded per-cutoff retry guard so persistent forecast/prepare errors never spin forever.
         prev_failures = self._cutoff_failures.get(cutoff_ms, 0)
@@ -511,9 +547,16 @@ class LLMLiveCycle:
                       atr_pct=(gate.metrics or {}).get("micro_atr_pct"))
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict, "skipped": "light_gate"}
 
+        if in_hold_cooldown and not (set(gate.reasons) & FRESH_EVENT_TRIGGERS):
+            log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
+                      ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
+                      cooldown_kind="hold", gate_triggers=list(gate.reasons))
+            return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict, "skipped": "light_gate_cooldown"}
+
         log_event(_STAGE, "light_gate_hit", symbol=sym, run_id=run_id,
                   ts=ts, cutoff_ms=cutoff_ms,
                   gate_triggers=list(gate.reasons),
+                  hold_cooldown_bypassed=bool(in_hold_cooldown),
                   atr_pct=(gate.metrics or {}).get("micro_atr_pct"))
 
         # 9) Gate triggered: refresh TimesFM forecast (if enabled) and call LLM once.
@@ -570,6 +613,7 @@ class LLMLiveCycle:
         # Only arm cooldown when the LLM call actually produced a valid decision AT cutoff_ms.
         if rec.get("status") == "ok" and int(rec.get("decision_as_of_ms") or 0) == cutoff_ms:
             self._last_trigger_cutoff_ms = cutoff_ms
+            self._last_trigger_was_order = self._rec_produced_order(rec)
             self._cutoff_failures.pop(cutoff_ms, None)
         elif rec.get("status") == "error":
             self._record_cutoff_failure(cutoff_ms)

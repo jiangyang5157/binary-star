@@ -657,3 +657,72 @@ def test_p2_history_per_kind_derived_staleness_and_ondemand_1200_backfill(tmp_pa
         now_ms=now, backend=FakeBackend(), fetch=True,
     )
     assert seen_start["start_ms"] == now - 60 * 86_400_000
+
+
+
+def test_outcome_aware_cooldown_hold_vs_order_and_fresh_event_bypass(tmp_path, monkeypatch):
+    """After HOLD -> 2h cooldown (bypassed by fresh breakout/volume_surge); after ORDER -> 4h strict."""
+    from src.pipeline.llm_strategy.light_gate import LightGateConfig, LightGateResult
+    from src.pipeline.llm_strategy.live_decision import HOUR, LLMLiveCycle, MICRO
+
+    from src.pipeline.data import load_system_config
+
+    cfg = load_system_config()
+    cfg["data"]["root"] = str(tmp_path)
+    monkeypatch.setattr("src.store.history.ensure_history", lambda *a, **k: {"fetched": 0})
+    monkeypatch.setattr("src.stages.observation.ensure_observation", lambda sym, ts, c: {"quality": {"ok": True}})
+
+    gate_reasons = ["near_prior_day_va"]
+    monkeypatch.setattr(
+        "src.pipeline.llm_strategy.live_decision.evaluate_light_gate",
+        lambda obs, gcfg: LightGateResult(True, tuple(gate_reasons), None, {"micro_atr_pct": 55.0}),
+    )
+
+    next_action = ["HOLD"]
+    calls = []
+
+    def fake_run(sym, c, **kw):
+        cutoff = kw["expected_cutoff_ms"]
+        calls.append((cutoff, next_action[0]))
+        return {
+            "run_id": f"r_{len(calls)}",
+            "status": "ok",
+            "decision_as_of_ms": cutoff,
+            "decision": {"action": next_action[0]},
+            "hard_guard": {"allowed": True},
+        }
+
+    monkeypatch.setattr("src.pipeline.llm_strategy.runner.run_single_llm_strategy", fake_run)
+
+    cycle = LLMLiveCycle(
+        gate_cfg=LightGateConfig(cooldown_hours=4.0, hold_cooldown_hours=2.0, hold_fresh_event_bypass=True),
+        include_forecast=False,
+        mode="paper",
+    )
+    t0 = 1_798_124_400_000  # exact 1h boundary
+
+    # 1) t0 -> triggers, returns HOLD
+    r0 = cycle("BTCUSDT", cfg, t0 - MICRO)
+    assert r0.get("status") == "ok" and len(calls) == 1
+
+    # 2) t0 + 1h with persistent trigger (near_prior_day_va) -> blocked by 2h HOLD cooldown
+    r1 = cycle("BTCUSDT", cfg, t0 + 1 * HOUR - MICRO)
+    assert r1.get("skipped") == "light_gate_cooldown" and len(calls) == 1
+
+    # 3) t0 + 1h with FRESH breakout -> bypasses HOLD cooldown immediately! Returns LIMIT order
+    gate_reasons[:] = ["fresh_macro_breakout"]
+    next_action[0] = "LIMIT"
+    r2 = cycle("BTCUSDT", cfg, t0 + 1 * HOUR - MICRO)
+    assert r2.get("status") == "ok" and len(calls) == 2
+
+    # 4) t0 + 2h (1h after LIMIT) even with fresh breakout -> STRICT 4h order cooldown blocks it!
+    r3 = cycle("BTCUSDT", cfg, t0 + 2 * HOUR - MICRO)
+    assert r3.get("skipped") == "light_gate_cooldown" and len(calls) == 2
+
+    # 5) t0 + 4h (3h after LIMIT) -> still blocked by 4h order cooldown
+    r4 = cycle("BTCUSDT", cfg, t0 + 4 * HOUR - MICRO)
+    assert r4.get("skipped") == "light_gate_cooldown" and len(calls) == 2
+
+    # 6) t0 + 5h (4h after LIMIT) -> allowed again!
+    r5 = cycle("BTCUSDT", cfg, t0 + 5 * HOUR - MICRO)
+    assert r5.get("status") == "ok" and len(calls) == 3

@@ -12,6 +12,7 @@ from typing import Any, Iterable, Optional
 from src.store import keys
 
 LIGHT_GATE_VERSION = "light_gate/v1"
+FRESH_EVENT_TRIGGERS = frozenset({"fresh_macro_breakout", "fresh_macro_volume_surge"})
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,8 @@ class LightGateConfig:
     vol_expansion_atr_pct: float = 75.0
     positioning_min_atr_pct: float = 50.0
     cooldown_hours: float = 4.0
+    hold_cooldown_hours: float = 2.0
+    hold_fresh_event_bypass: bool = True
     enable_near_prior_day_va: bool = True
     enable_fresh_macro_breakout: bool = True
     enable_fresh_macro_volume_surge: bool = True
