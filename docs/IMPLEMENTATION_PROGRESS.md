@@ -1,7 +1,7 @@
 # Implementation progress — 2026-12-24
 
 > Current implementation snapshot. Code and tests outrank prose. Verified in
-> this checkout on branch `exp`: **300 tests passed**, `config_validate` reports
+> this checkout on branch `exp`: **305 tests passed**, `config_validate` reports
 > **0 errors / 0 warnings**. Detailed flow: [notes/current-workflows.md](notes/current-workflows.md).
 > Docs index: [README.md](README.md).
 

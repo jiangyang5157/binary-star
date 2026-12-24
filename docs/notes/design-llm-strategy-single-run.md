@@ -190,12 +190,12 @@ pending order or position.
 
 ### 4.2 Where it lives
 
-New research-only namespace (names indicative, not yet implemented):
+Implemented namespace:
 
 ```text
 src/pipeline/llm_strategy/   input builder, model call, validator, record
 data/live_fut_15m/<SYMBOL>/llm_strategy_run/<cutoff>_<key>.json
-API: /api/tools/llm-strategy/single-run
+API: /api/tools/llm-strategy/{single-run,prepare-chat,import-chat}
 ```
 
 It is **not** `src/pipeline/strategy_decision/` and does not create
@@ -520,8 +520,9 @@ qty               = floor_to_symbol_step(qty_raw)
   `sizing.feasible=false` and show the reason. Do **not** change the LLM order
   or replace it with HOLD.
 - Rounding/lot rules come from symbol config; record their version/config hash.
-- Sizing is next-step work. The first single-run may show only the LIMIT plan
-  and Python facts; when added, it must stay a separate block.
+- Sizing is implemented as a separate derived block (`sizing`), never part of
+  the LLM decision. It is visible on the Tools ticket/popup; the Decisions
+  detail intentionally omits it.
 
 ### 7.5 Evaluation contract — next step, after single runs are clean
 

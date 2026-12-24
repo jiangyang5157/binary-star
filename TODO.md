@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-24）
 
-> Current snapshot: `exp`, **300 tests passed**, `scripts/config_validate.py` 0 errors / 0 warnings.
+> Current snapshot: `exp`, **305 tests passed**, `scripts/config_validate.py` 0 errors / 0 warnings.
 > Status: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · workflows:
 > [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · docs index:
 > [`docs/README.md`](docs/README.md).
