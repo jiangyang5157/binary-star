@@ -67,7 +67,7 @@
   cap_usdt * risk_pct / 100`. Deterministic `preview_sizing`; fee from
   `config/execution.yaml`; ticket qty = runner qty. No single-run account
   sizing config block.
-- Live submission: explicit UI confirm + checkbox → independent margin OTOCO
+- Live submission: explicit UI modal confirm → independent margin OTOCO
   (`working LIMIT` + post-fill OCO at TP/SL) sent by `otoco_submit.py`.
   `workingQuantity = pendingQuantity = ticket.qty`; it does not use LiveLoop,
   ignores existing broker positions, and does not write the live ledger.

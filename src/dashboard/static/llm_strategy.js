@@ -421,12 +421,10 @@
     if (!currentRecord || !liveTicketReady(currentRecord)) return;
     var dialog = document.getElementById("ls-confirm");
     var body = document.getElementById("ls-confirm-body");
-    var check = document.getElementById("ls-confirm-check");
     var ok = document.getElementById("ls-confirm-ok");
-    if (!dialog || !body || !check || !ok || typeof dialog.showModal !== "function") return;
+    if (!dialog || !body || !ok || typeof dialog.showModal !== "function") return;
     body.innerHTML = confirmBodyHtml(currentRecord);
-    check.checked = false;
-    ok.disabled = true;
+    ok.disabled = false;
     ok.onclick = submitConfirmed;
     dialog.showModal();
   }
@@ -557,12 +555,7 @@
   if (capInp) capInp.addEventListener("input", refreshPendingSizing);
 
   var confirmDialog = document.getElementById("ls-confirm");
-  var confirmCheck = document.getElementById("ls-confirm-check");
-  var confirmOk = document.getElementById("ls-confirm-ok");
   var confirmCancel = document.getElementById("ls-confirm-cancel");
-  if (confirmCheck && confirmOk) {
-    confirmCheck.onchange = function () { confirmOk.disabled = !confirmCheck.checked; };
-  }
   if (confirmCancel && confirmDialog) {
     confirmCancel.onclick = function () { confirmDialog.close(); };
   }

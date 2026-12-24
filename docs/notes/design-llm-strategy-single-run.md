@@ -673,7 +673,7 @@ advisory for the ticket. The route is:
 
 ```text
 LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT + OCO」
-          → popup + checkbox → POST /api/tools/llm-strategy/submit-live
+          → popup → POST /api/tools/llm-strategy/submit-live
           → independent OTOCO sender → Binance margin
 ```
 
@@ -686,8 +686,8 @@ LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT + OCO�
 - `facts` and `sizing` are still computed when `validation.valid == false` if
   the numeric fields are readable. Missing/unparseable orders have no ticket.
 - The popup shows side, limit/SL/TP, qty, notional, risk %, risk budget, cap,
-  estimated max loss, validity, and all validation warnings; the checkbox must
-  be ticked to enable confirm. This is the only execution consent gate.
+  estimated max loss, validity, and all validation warnings; the explicit
+  confirm button is the only execution consent gate (no redundant checkbox).
 - The submit is sent by the dedicated `otoco_submit.py`, **not** a manual
   LiveLoop or ExecutionRunner. It uses the shared `build_live_view()` ticket
   (OrderIntent validation + `preview_sizing`) and the shared cost/slippage

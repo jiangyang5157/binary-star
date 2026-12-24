@@ -29,11 +29,10 @@
 <dialog id="ls-confirm" class="ls-dialog" aria-labelledby="ls-confirm-title">
   <h3 id="ls-confirm-title">确认提交 Live LIMIT + OCO</h3>
   <div id="ls-confirm-body"></div>
-  <label class="ls-ack"><input type="checkbox" id="ls-confirm-check">
-    <span id="ls-confirm-ack">我已查看订单、风险与 Python validation 提醒，仍按 LLM 原始单提交（LIMIT + OCO）</span></label>
+  <div class="small muted" style="margin:14px 0">点击「确认提交」即表示你已查看订单、风险与 Python validation 提醒；取消不会提交。</div>
   <div class="ls-dialog-actions">
     <button type="button" class="btn sm" id="ls-confirm-cancel">取消</button>
-    <button type="button" class="btn sm primary" id="ls-confirm-ok" disabled>确认提交 Live 订单</button>
+    <button type="button" class="btn sm primary" id="ls-confirm-ok">确认提交 Live LIMIT + OCO</button>
   </div>
 </dialog>
 

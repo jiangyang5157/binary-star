@@ -130,7 +130,7 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   information cutoff, calls DeepSeek Flash once, and shows `HOLD` or a
   `LIMIT` proposal with separate Python facts and deterministic sizing. A
   `LIMIT` ticket can be submitted **live** only after the user ticks the
-  confirmation checkbox in the in-page popup. It is sent as an independent
+  confirmation in the in-page popup. It is sent as an independent
   Binance Spot Margin OTOCO: a working LIMIT entry plus a post-fill OCO at
   TP/SL for exactly the ticket qty. The independent sender does not check or
   alter existing positions and does not enter the normal LiveLoop. HOLD places

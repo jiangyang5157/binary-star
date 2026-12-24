@@ -130,7 +130,7 @@ values are never auto-edited.
 **Independent live OTOCO submission path (not paper):**
 
 ```text
-user clicks 「提交 Live LIMIT + OCO」 → modal + checkbox
+user clicks 「提交 Live LIMIT + OCO」 → confirmation modal
   → POST /api/tools/llm-strategy/submit-live
   → shared ticket builder: OrderIntent (limit) + preview_sizing
   → BinanceMarginClient.place_otoco_order_response
