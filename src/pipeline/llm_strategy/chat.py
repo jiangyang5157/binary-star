@@ -77,11 +77,13 @@ def build_chat_bundle(messages: list[dict[str, str]]) -> str:
 
 
 def prepare_chat_request(symbol: str, cfg: Optional[dict] = None, *,
-                         include_forecast: bool = True) -> dict:
+                         include_forecast: bool = True,
+                         risk_pct: float = 1.0, cap_usdt: Optional[float] = None) -> dict:
     """Build the same frozen prompt/input and persist a pending chat request."""
     cfg = cfg or load_system_config()
     sym = str(symbol).upper()
-    plan = runner.build_call_plan(sym, cfg, include_forecast=include_forecast)
+    plan = runner.build_call_plan(sym, cfg, include_forecast=include_forecast,
+                                  risk_pct=risk_pct, cap_usdt=cap_usdt)
     inp = plan["input"]
     bundle = build_chat_bundle(plan["messages"])
     request_id = "chat_" + secrets.token_hex(8)

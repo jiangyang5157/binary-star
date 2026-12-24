@@ -12,6 +12,8 @@ from tests.unit.test_llm_strategy import (
     CUTOFF, SYMBOL, _input, _limit, _obs, _view,
 )
 
+CAP = 5000.0
+
 
 def _prepare(tmp_path, monkeypatch):
     cfg, inp = _input(tmp_path)
@@ -21,8 +23,8 @@ def _prepare(tmp_path, monkeypatch):
 
 def test_chat_prepare_builds_same_plan_and_pending_request(tmp_path, monkeypatch):
     cfg, inp = _prepare(tmp_path, monkeypatch)
-    plan = runner.build_call_plan(SYMBOL, cfg)
-    req = chat.prepare_chat_request(SYMBOL, cfg)
+    plan = runner.build_call_plan(SYMBOL, cfg, cap_usdt=CAP)
+    req = chat.prepare_chat_request(SYMBOL, cfg, cap_usdt=CAP)
     assert req["schema"] == "llm_strategy_chat_request/v1"
     assert req["status"] == "awaiting_chat" and req["request_id"].startswith("chat_")
     assert req["input"] == inp == plan["input"]
@@ -36,7 +38,7 @@ def test_chat_prepare_builds_same_plan_and_pending_request(tmp_path, monkeypatch
 
 def test_chat_import_uses_same_validation_facts_sizing_and_saves_record(tmp_path, monkeypatch):
     cfg, inp = _prepare(tmp_path, monkeypatch)
-    req = chat.prepare_chat_request(SYMBOL, cfg)
+    req = chat.prepare_chat_request(SYMBOL, cfg, cap_usdt=CAP)
     dec = _limit()
     rec = chat.import_chat_response(
         SYMBOL, req["request_id"], json.dumps(dec), cfg=cfg,
@@ -65,7 +67,7 @@ def test_chat_import_uses_same_validation_facts_sizing_and_saves_record(tmp_path
 
 def test_chat_invalid_json_is_saved_as_invalid_not_a_gate(tmp_path, monkeypatch):
     cfg, _ = _prepare(tmp_path, monkeypatch)
-    req = chat.prepare_chat_request(SYMBOL, cfg)
+    req = chat.prepare_chat_request(SYMBOL, cfg, cap_usdt=CAP)
     rec = chat.import_chat_response(SYMBOL, req["request_id"], "not json", cfg=cfg)
     assert rec["status"] == "invalid" and rec["decision"] is None
     assert rec["facts"] is None and rec["sizing"] is None
@@ -87,12 +89,19 @@ def test_chat_api_routes_and_page_controls(tmp_path, monkeypatch):
         return {"status": "already_latest"}
     monkeypatch.setattr(tools_api, "refresh_forecast_view", no_refresh)
     async_call = {"req": {"schema": "llm_strategy_chat_request/v1", "request_id": "chat_test"}}
-    monkeypatch.setattr(chat, "prepare_chat_request", lambda symbol: async_call["req"])
+    monkeypatch.setattr(chat, "prepare_chat_request", lambda symbol, **kw: async_call["req"])
     c = TestClient(app)
     page = c.get("/tools").text
     assert 'id="ls-channel"' in page and 'id="ls-chat"' in page
-    got = c.post("/api/tools/llm-strategy/prepare-chat", params={"symbol": SYMBOL, "fetch": "false"})
+    assert 'id="ls-risk"' in page and 'id="ls-cap"' in page
+    got = c.post("/api/tools/llm-strategy/prepare-chat",
+                 params={"symbol": SYMBOL, "fetch": "false", "cap_usdt": CAP, "risk_pct": 1.0})
     assert got.status_code == 200 and got.json()["request_id"] == "chat_test"
+    missing = c.post("/api/tools/llm-strategy/prepare-chat",
+                     params={"symbol": SYMBOL, "fetch": "false"})
+    assert missing.status_code == 422 and "cap_usdt is required" in missing.json()["detail"]
+    assert c.post("/api/tools/llm-strategy/single-run",
+                  params={"symbol": SYMBOL, "fetch": "false"}).status_code == 422
 
     rec = {"schema": "llm_strategy_run/v1", "run_id": "chat_test", "status": "invalid"}
     monkeypatch.setattr(chat, "import_chat_response", lambda *a, **k: rec)

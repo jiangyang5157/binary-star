@@ -221,9 +221,9 @@ Observation fields, copied without reinterpretation):
   "reference_price": 3624.16,
   "account_context": {
     "position": "flat", "open_orders": 0,
-    "risk_budget_usdt": 25.0,
-    "max_notional_usdt": 5000.0,
-    "taker_fee_rate": 0.001
+    "risk_pct": 1.0,
+    "cap_usdt": 5000.0,
+    "taker_fee_rate": 0.00075
   },
   "observation": {
     "timeframes": {"micro": {}, "macro": {}},
@@ -263,7 +263,7 @@ Required field rules:
 | `decision_as_of_ms`, `information_cutoff_ms` | Step2F cutoff; both equal |
 | `observation_bar_open_ms` | latest Step2 Observation `ts`; equals cutoff − 15m |
 | `reference_price` | latest Step2 `context.last_price`; this exact number must be echoed by the LLM |
-| `account_context` | deterministic account/config snapshot: `position=flat`, `open_orders=0`, `risk_budget_usdt`, `max_notional_usdt`, `taker_fee_rate` |
+| `account_context` | deterministic per-run snapshot: `position=flat`, `open_orders=0`, `risk_pct` (UI Risk %, default 1.0), `cap_usdt` (UI Cap USDT, required), `taker_fee_rate` (execution config, read-only) |
 | `observation` | exactly these eight slices of the latest Step2 Observation: `context`, `timeframes`, `levels`, `positioning`, `liquidation_estimates`, `cross_asset`, `regime`, `quality`; values copied verbatim, no extra selections |
 | `recent_bars.15m` | exactly the last 32 closed 15m bars (ascending); each has `ts_ms,open,high,low,close,volume` |
 | `recent_bars.1h` | exactly the last 48 closed 1h bars (ascending); same six fields |
@@ -294,8 +294,8 @@ later — do not silently trim fields.
   status (only XAUT `range_24h` currently passes the strong-baseline gate).
 - If a target is unavailable, keep its absence explicit (`null` + reason) —
   don't silently omit it.
-- `account_context` is deterministic, operator/config supplied input: flat
-  position + risk budget + notional/leverage cap + fee. The LLM may see it to
+- `account_context` is deterministic, operator-supplied input: flat position +
+  `risk_pct` + `cap_usdt` (required) + fee. The LLM may see it to
   keep its plan realistic, but it must not compute qty from it (see §7.4).
 - Include warnings from the source (`is_latest`, market data age, failed
   validity checks) so the model can decide whether to HOLD.
@@ -483,8 +483,8 @@ structural failure, never for a low-quality trade idea.
 
 ### 7.4 Deterministic sizing — a separate step after validation
 
-Do **not** add `qty`, `cap` or `risk` to the LLM output. `cap` and `risk` are
-deterministic account/config inputs (`account_context` above), and qty is
+Do **not** add `qty`, `cap` or `risk` to the LLM output. `risk_pct` and
+`cap_usdt` are per-run operator inputs (`account_context` above), and qty is
 derived after the proposal is structural-valid. This keeps "LLM decision" and
 "position sizing" separate and makes sizing auditable.
 
@@ -492,9 +492,10 @@ Use the existing execution sizing convention rather than inventing a second
 one. Conceptually:
 
 ```text
+risk_budget       = cap_usdt * risk_pct / 100
 effective_delta   = |entry−SL| + round-trip taker fees on entry   # same as existing sizer
-qty_by_risk       = risk_budget_usdt / effective_delta
-qty_by_cap        = max_notional_usdt / entry
+qty_by_risk       = risk_budget / effective_delta
+qty_by_cap        = cap_usdt / entry
 qty_raw           = min(qty_by_risk, qty_by_cap)
 qty               = floor_to_symbol_step(qty_raw)
 ```
@@ -678,7 +679,7 @@ LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT」
   never silently changed.
 - `facts` and `sizing` are still computed when `validation.valid == false` if
   the numeric fields are readable. Missing/unparseable orders have no ticket.
-- The popup shows side, limit/SL/TP, qty, notional, risk budget, notional cap,
+- The popup shows side, limit/SL/TP, qty, notional, risk %, risk budget, cap,
   estimated max loss, validity, and all validation warnings; the checkbox must
   be ticked to enable confirm. This is the only execution consent gate.
 - The submit creates or reuses a **manual-only LiveLoop** for that symbol:
@@ -688,8 +689,8 @@ LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT」
   fill, OCO/TP/SL protection and Guardian. If a normal strategy live session or
   another pending/open position exists, submit is refused.
 - `qty` shown is the same `preview_sizing` calculation the ExecutionRunner
-  will use; `risk_pct = risk_budget_usdt / max_notional_usdt * 100`. The ticket
-  uses `preview_sizing` and the effective fee from `ExecutorConfig`.
+  will use; `risk_budget = cap_usdt * risk_pct / 100`. The ticket uses
+  `preview_sizing` and the effective fee from `ExecutorConfig`.
 - `valid_for_hours` becomes an absolute expiry from `decision_as_of_ms`;
   the remaining time is passed as `pending_timeout_min`. Expired tickets are
   refused rather than silently extended. `valid_for_hours` can be >72 for the
@@ -698,6 +699,15 @@ LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT」
   (`llm_strategy_run:<run_id>`) enforces it. Confirmations and outcomes are
   written as `llm_strategy_live_submission/v1` under
   `data/live_fut_15m/<SYMBOL>/llm_strategy_submission/<run_id>.json`.
+
+**Account input update (2026-12-24):** the old config block
+`account.risk_budget_usdt / max_notional_usdt` was removed. The Tools page now
+has `/live`-style `Risk %` (default 1.0) and `Cap USDT` (required for
+single-run, because there is no live equity lookup). The frozen
+`account_context` stores those two values; `risk_budget_usdt` is derived and
+displayed, not an editable config field. Legacy records with the old
+`risk_budget_usdt/max_notional_usdt` fields are still readable by the
+compatibility helper (`account_cap_risk`).
 - `live_available()` is required; the legacy `live_armed()` flag is not used by
   the current dashboard live path and is not a new gate. The dashboard's
   `/api/live` "armed" field is currently just `live_available()`.

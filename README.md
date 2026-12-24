@@ -141,6 +141,11 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   copy/download prompt bundle for any chat UI, then imports the pasted raw
   reply through the same validator/facts/sizing/record path. See
   [docs/notes/design-llm-strategy-single-run.md](docs/notes/design-llm-strategy-single-run.md#14-chat_manual-channel-2026-12-24).
+- **Risk % / Cap USDT** are entered on Tools per run, matching `/live`:
+  Risk % defaults to 1.0, Cap USDT is required for single-run (no live equity
+  lookup), and `risk_budget = cap_usdt * risk_pct / 100`. `taker_fee_rate` is
+  read-only from `config/execution.yaml`; there is no account sizing block in
+  `config/llm_strategy.yaml`.
 - Python validation is advisory in the ticket/popup and never removes the
   submit button; the execution layer's unavoidable OrderIntent/broker checks
   still apply. A run_id can be submitted at most once (ledger-enforced), and a

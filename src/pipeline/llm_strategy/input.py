@@ -11,7 +11,6 @@ from src.store.history import load_klines
 
 from .contract import (
     INPUT_SCHEMA, OBSERVATION_SLICES, RECENT_1H_BARS, RECENT_15M_BARS,
-    load_llm_strategy_config,
 )
 
 HOUR = 3_600_000
@@ -30,6 +29,30 @@ def input_hash(payload: dict) -> str:
     # Provenance is added last; the hash covers the strict content only.
     body = {k: v for k, v in payload.items() if k != "provenance"}
     return sha256_text(canonical_json(body))
+
+
+def make_account_context(risk_pct: float, cap_usdt: float) -> dict:
+    """Build the single-run account snapshot from the UI's Risk % + Cap USDT."""
+    if cap_usdt is None or (isinstance(cap_usdt, str) and not cap_usdt.strip()):
+        raise ValueError("cap_usdt is required and must be > 0")
+    if isinstance(risk_pct, bool) or isinstance(cap_usdt, bool):
+        raise ValueError("risk_pct and cap_usdt must be numbers")
+    try:
+        rp = float(risk_pct)
+        cap = float(cap_usdt)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("risk_pct and cap_usdt must be numbers") from exc
+    if not math.isfinite(rp) or rp <= 0 or rp > 100:
+        raise ValueError("risk_pct must be > 0 and <= 100")
+    if not math.isfinite(cap) or cap <= 0:
+        raise ValueError("cap_usdt is required and must be > 0")
+    return {
+        "position": "flat",
+        "open_orders": 0,
+        "risk_pct": round(rp, 8),
+        "cap_usdt": round(cap, 8),
+        "taker_fee_rate": float(taker_fee_rate()),
+    }
 
 
 def _bar_tail(rows: list[dict], cutoff_ms: int, step_ms: int, count: int) -> list[dict]:
@@ -120,15 +143,7 @@ def build_llm_strategy_input(
         raise ValueError("insufficient recent bars for LLM input")
 
     if account_context is None:
-        lcfg = load_llm_strategy_config()
-        a = lcfg.get("account") or {}
-        account_context = {
-            "position": "flat",
-            "open_orders": 0,
-            "risk_budget_usdt": float(a.get("risk_budget_usdt", 25.0)),
-            "max_notional_usdt": float(a.get("max_notional_usdt", 5000.0)),
-            "taker_fee_rate": float(taker_fee_rate()),
-        }
+        raise ValueError("account_context is required (risk_pct and cap_usdt)")
 
     payload = {
         "schema": INPUT_SCHEMA,

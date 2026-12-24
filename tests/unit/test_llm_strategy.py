@@ -98,9 +98,15 @@ def _obs():
     }
 
 
+def _account_context(risk_pct=1.0, cap_usdt=5000.0):
+    return {"position": "flat", "open_orders": 0, "risk_pct": risk_pct,
+            "cap_usdt": cap_usdt, "taker_fee_rate": 0.00075}
+
+
 def _input(tmp_path):
     cfg = _write_klines(tmp_path)
-    inp = build_llm_strategy_input(SYMBOL, _view(), _obs(), cfg)
+    inp = build_llm_strategy_input(SYMBOL, _view(), _obs(), cfg,
+                                   account_context=_account_context())
     return cfg, inp
 
 
@@ -117,6 +123,7 @@ def test_input_contract_units_hash_and_timing(tmp_path):
     assert inp["observation_bar_open_ms"] == CUTOFF - M
     assert inp["reference_price"] == REF
     assert inp["account_context"]["position"] == "flat"
+    assert inp["account_context"]["risk_pct"] == 1.0 and inp["account_context"]["cap_usdt"] == 5000.0
     assert len(inp["recent_bars"]["1h"]) == 48 and len(inp["recent_bars"]["15m"]) == 32
     assert inp["recent_bars"]["1h"][-1]["ts_ms"] == CUTOFF - H
     assert [t["target_id"] for t in inp["forecast"]["targets"]] == [
@@ -135,7 +142,7 @@ def test_input_rejects_misaligned_cutoff(tmp_path):
     view = _view()
     view["freshness"]["latest_1h_bar_ts_ms"] = CUTOFF
     with pytest.raises(ValueError):
-        build_llm_strategy_input(SYMBOL, view, _obs(), cfg)
+        build_llm_strategy_input(SYMBOL, view, _obs(), cfg, account_context=_account_context())
 
 
 def test_validator_is_only_structural(tmp_path):
@@ -178,7 +185,7 @@ def test_runner_records_raw_request_and_is_idempotent(tmp_path, monkeypatch):
         return {"content": json.dumps(_limit()),
                 "finish_reason": "stop", "usage": {"total_tokens": 123}, "latency_ms": 7}
     monkeypatch.setattr(runner, "prepare_run", lambda symbol, cfg: (_view(), _obs()))
-    rec = runner.run_single_llm_strategy(SYMBOL, cfg, llm_call=fake_call)
+    rec = runner.run_single_llm_strategy(SYMBOL, cfg, llm_call=fake_call, cap_usdt=5000.0)
     assert rec["status"] == "ok" and rec["validation"]["valid"] is True
     assert rec["decision"]["action"] == "LIMIT"
     assert rec["facts"]["rr_gross"] == pytest.approx(2.0)
@@ -187,7 +194,7 @@ def test_runner_records_raw_request_and_is_idempotent(tmp_path, monkeypatch):
     assert rec["request"]["messages"][1]["role"] == "user"
     assert rec["response"]["raw_text"].startswith("{")
     assert len(calls) == 1
-    again = runner.run_single_llm_strategy(SYMBOL, cfg, llm_call=fake_call)
+    again = runner.run_single_llm_strategy(SYMBOL, cfg, llm_call=fake_call, cap_usdt=5000.0)
     assert again["run_id"] == rec["run_id"] and len(calls) == 1
     assert runner.read_latest_run(SYMBOL, cfg)["run_id"] == rec["run_id"]
 
@@ -195,7 +202,8 @@ def test_runner_records_raw_request_and_is_idempotent(tmp_path, monkeypatch):
 def test_runner_invalid_json_stays_invalid(tmp_path, monkeypatch):
     cfg, _ = _input(tmp_path)
     monkeypatch.setattr(runner, "prepare_run", lambda symbol, cfg: (_view(), _obs()))
-    rec = runner.run_single_llm_strategy(SYMBOL, cfg, llm_call=lambda m, p: {"content": "not json"})
+    rec = runner.run_single_llm_strategy(SYMBOL, cfg, llm_call=lambda m, p: {"content": "not json"},
+                                         cap_usdt=5000.0)
     assert rec["status"] == "invalid" and rec["decision"] is None
     assert rec["validation"]["valid"] is False and rec["facts"] is None and rec["sizing"] is None
 
@@ -279,7 +287,7 @@ def test_submit_live_uses_existing_session_and_persists_confirmed_ticket(tmp_pat
     sub = live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
     assert sub["status"] == "pending" and sub["user_confirmed"] is True
     assert sub["validation"]["valid"] is False
-    assert sub["ticket"]["qty"] > 0 and sub["ticket"]["max_notional_usdt"] == 5000.0
+    assert sub["ticket"]["qty"] > 0 and sub["ticket"]["cap_usdt"] == 5000.0
     assert loop.llm_manual_source.latest(SYMBOL).intent.side == "LONG"
     assert live_submit.read_submission(SYMBOL, "run_with_warning", cfg)["run_id"] == "run_with_warning"
     with pytest.raises(live_submit.LiveSubmitError, match="already has a live submission"):
@@ -343,5 +351,5 @@ def test_manual_source_enters_real_execution_runner_without_strategy_cycle(tmp_p
     assert po["decision_ref"] == view.decision_ref
     assert po["side"] == "LONG" and po["entry_ref"] == 101.0 and po["qty"] == ticket["qty"]
     assert po["stop_loss"] == 97.0 and po["take_profit"] == 103.0
-    assert st["risk_pct_effective"] == pytest.approx(0.5)
+    assert st["risk_pct_effective"] == pytest.approx(1.0)
     assert st["risk_base_usdt"] == 5000.0

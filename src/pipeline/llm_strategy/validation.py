@@ -25,6 +25,28 @@ def _round(v: Optional[float], digits: int = 4) -> Optional[float]:
     return None if v is None else round(float(v), digits)
 
 
+def account_cap_risk(account_context: Any) -> Optional[dict]:
+    """Normalize the new UI account snapshot and the legacy frozen one.
+
+    New:    {"risk_pct": 1.0, "cap_usdt": 5000.0}
+    Legacy: {"risk_budget_usdt": 25.0, "max_notional_usdt": 5000.0}
+    """
+    acct = account_context if isinstance(account_context, dict) else {}
+    risk_pct = _num(acct.get("risk_pct"))
+    cap = _num(acct.get("cap_usdt"))
+    if risk_pct is not None and cap is not None:
+        if risk_pct <= 0 or risk_pct > 100 or cap <= 0:
+            return None
+        return {"risk_pct": risk_pct, "cap_usdt": cap,
+                "risk_budget_usdt": cap * risk_pct / 100.0}
+    budget = _num(acct.get("risk_budget_usdt"))
+    cap = _num(acct.get("max_notional_usdt"))
+    if budget is not None and cap is not None and budget > 0 and cap > 0:
+        return {"risk_pct": budget / cap * 100.0, "cap_usdt": cap,
+                "risk_budget_usdt": budget}
+    return None
+
+
 def validate_proposal(decision: Any, reference_price: float) -> dict:
     """Return {valid, errors}. No strategy-quality checks, no mutation."""
     errors: list[str] = []
@@ -254,12 +276,12 @@ def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
     order = decision["order"]
     acct = inp.get("account_context") or {}
     entry, sl = float(order["limit_price"]), float(order["stop_loss"])
-    risk_budget = _num(acct.get("risk_budget_usdt"))
-    cap = _num(acct.get("max_notional_usdt"))
+    numbers = account_cap_risk(acct)
     fee = _num(acct.get("taker_fee_rate")) or 0.0
-    if risk_budget is None or cap is None or entry <= 0 or sl == entry:
+    if numbers is None or entry <= 0 or sl == entry:
         return {"feasible": False, "reason": "missing account_context or invalid prices",
                 "binding_constraint": "none"}
+    risk_budget, cap = numbers["risk_budget_usdt"], numbers["cap_usdt"]
     ex = load_executor_config(symbol)
     effective = abs(entry - sl) + 2.0 * fee * entry
     if effective <= 0:
@@ -281,5 +303,7 @@ def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
         "effective_delta": round(effective, 6),
         "estimated_max_loss_usdt": round(qty * effective, 4),
         "binding_constraint": binding, "feasible": feasible,
+        "risk_pct": round(numbers["risk_pct"], 8),
+        "risk_budget_usdt": round(risk_budget, 8), "cap_usdt": round(cap, 8),
         "precision_qty": ex.precision_qty, "min_order_qty": ex.min_order_qty,
     }

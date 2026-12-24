@@ -25,7 +25,7 @@ from .contract import (
     MAX_VALID_FOR_HOURS, PROMPT_ID, RUN_SCHEMA, VALIDATOR_VERSION,
     load_llm_strategy_config,
 )
-from .input import build_llm_strategy_input, canonical_json, sha256_text
+from .input import build_llm_strategy_input, canonical_json, make_account_context, sha256_text
 from .validation import compute_facts, size_proposal, validate_proposal
 
 HOUR = 3_600_000
@@ -63,12 +63,17 @@ def _run_key(inp: dict, *, messages: list[dict], params: dict, prompt_hash_: str
 
 
 def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
-                    include_forecast: bool = True) -> dict:
+                    include_forecast: bool = True,
+                    risk_pct: float = 1.0, cap_usdt: Optional[float] = None) -> dict:
     """Build the exact prompt/messages/params shared by API and chat_manual."""
     cfg = cfg or load_system_config()
     lcfg = load_llm_strategy_config()
     view, obs = prepare_run(symbol, cfg)
-    inp = build_llm_strategy_input(symbol, view, obs, cfg, include_forecast=include_forecast)
+    if cap_usdt is None:
+        raise ValueError("cap_usdt is required for a single-run LLM decision")
+    account_context = make_account_context(risk_pct, cap_usdt)
+    inp = build_llm_strategy_input(symbol, view, obs, cfg, include_forecast=include_forecast,
+                                   account_context=account_context)
     prompt_text = load_prompt_text(lcfg)
     ph = prompt_hash(prompt_text)
     messages = build_messages(prompt_text, inp)
@@ -248,6 +253,8 @@ def run_single_llm_strategy(
     *,
     llm_call: Optional[Callable[[list[dict], dict], dict]] = None,
     include_forecast: bool = True,
+    risk_pct: float = 1.0,
+    cap_usdt: Optional[float] = None,
 ) -> dict:
     """Build input, make exactly one call, validate, annotate, persist.
 
@@ -256,7 +263,8 @@ def run_single_llm_strategy(
     a record with status=error/invalid; no proposal is silently rewritten.
     """
     cfg = cfg or load_system_config()
-    plan = build_call_plan(symbol, cfg, include_forecast=include_forecast)
+    plan = build_call_plan(symbol, cfg, include_forecast=include_forecast,
+                           risk_pct=risk_pct, cap_usdt=cap_usdt)
     inp = plan["input"]
     messages = plan["messages"]
     params = plan["params"]

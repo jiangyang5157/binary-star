@@ -59,8 +59,11 @@
   the model.
 - Validation: JSON/structural checks and warnings are advisory; facts/sizing
   still computed when order numbers are parseable; values are never auto-edited.
-- Sizing: deterministic `preview_sizing` with risk budget 25 / notional cap 5000
-  (config defaults); fee from `config/execution.yaml`; ticket qty = runner qty.
+- Sizing: Tools inputs `Risk %` (default 1.0) and `Cap USDT` (required) are
+  frozen into `account_context.risk_pct / cap_usdt`; `risk_budget =
+  cap_usdt * risk_pct / 100`. Deterministic `preview_sizing`; fee from
+  `config/execution.yaml`; ticket qty = runner qty. No single-run account
+  sizing config block.
 - Live submission: explicit UI confirm + checkbox → manual-only LiveLoop with
   no strategy cycle → existing ExecutionRunner/broker/ledger. One `run_id`
   submits at most once. Record path: `<root>/<SYM>/llm_strategy_run/` and

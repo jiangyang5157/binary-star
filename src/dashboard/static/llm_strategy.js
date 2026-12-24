@@ -3,6 +3,8 @@
   "use strict";
   var sel = document.getElementById("ls-symbol");
   var chSel = document.getElementById("ls-channel");
+  var riskInp = document.getElementById("ls-risk");
+  var capInp = document.getElementById("ls-cap");
   var btn = document.getElementById("ls-run");
   var notice = document.getElementById("ls-notice");
   var out = document.getElementById("ls-result");
@@ -29,6 +31,34 @@
   function badge(text, cls) { return '<span class="badge ' + (cls || "neutral") + '">' + esc(text) + "</span>"; }
   function kv(label, value) {
     return '<div class="kv"><span>' + esc(label) + "</span><b>" + value + "</b></div>";
+  }
+  function accountNums(acct) {
+    acct = acct || {};
+    var cap = Number(acct.cap_usdt != null ? acct.cap_usdt : acct.max_notional_usdt);
+    if (!isFinite(cap) || cap <= 0) cap = NaN;
+    var rp = Number(acct.risk_pct);
+    if (!isFinite(rp)) rp = isFinite(cap) && acct.risk_budget_usdt != null ? Number(acct.risk_budget_usdt) / cap * 100 : NaN;
+    var budget = isFinite(cap) && isFinite(rp) ? cap * rp / 100 : Number(acct.risk_budget_usdt);
+    return {cap: cap, riskPct: rp, budget: budget};
+  }
+  function readSizingInputs() {
+    var rp = Number(riskInp && riskInp.value), capStr = capInp ? String(capInp.value).trim() : "";
+    var cap = Number(capStr);
+    if (!isFinite(rp) || rp <= 0 || rp > 100) {
+      notice.textContent = "Risk % 必须是 > 0 且 <= 100 的数字。";
+      if (riskInp) riskInp.focus();
+      return null;
+    }
+    if (!capStr || !isFinite(cap) || cap <= 0) {
+      notice.textContent = "Cap USDT 必填，且必须是 > 0 的数字。";
+      if (capInp) capInp.focus();
+      return null;
+    }
+    return {risk_pct: rp, cap_usdt: cap};
+  }
+  function sizingQuery() {
+    var x = readSizingInputs();
+    return x ? "&risk_pct=" + encodeURIComponent(x.risk_pct) + "&cap_usdt=" + encodeURIComponent(x.cap_usdt) : null;
   }
   function liveTicketReady(rec) {
     var d = rec && rec.decision;
@@ -72,6 +102,7 @@
     if (!f || !f.applicable) return "";
     var s = rec.sizing || {};
     var acct = (rec.input && rec.input.account_context) || {};
+    var an = accountNums(acct);
     var html = '<div class="ls-block"><div class="ls-block-head"><b>Python facts</b>' +
       '<span class="small muted">中性事实，不是建议、不是 gate；validation 不通过也照常显示</span></div>';
     html += '<div class="grid grid-2"><div>' +
@@ -88,8 +119,8 @@
       html += '<div class="ls-sizing">' +
         "<b>Deterministic sizing</b>" +
         '<span class="small muted">risk budget / notional cap · 独立于 validator</span>' +
-        '<div class="ls-riskline"><span>Risk budget <b>' + esc(num(acct.risk_budget_usdt, 2)) +
-        " USDT</b></span><span>Notional cap <b>" + esc(num(acct.max_notional_usdt, 2)) +
+        '<div class="ls-riskline"><span>Risk <b>' + esc(num(an.riskPct, 2)) + "% · " + esc(num(an.budget, 2)) +
+        " USDT</b></span><span>Cap <b>" + esc(num(an.cap, 2)) +
         " USDT</b></span><span>Taker fee <b>" + esc(pct((Number(acct.taker_fee_rate) || 0) * 100, 3)) + "</b></span></div>" +
         '<div class="ls-order">' +
         '<div><span>Qty</span><b class="num">' + esc(s.qty) + "</b></div>" +
@@ -189,9 +220,10 @@
       html += submissionHtml(rec);
       if (liveTicketReady(rec)) {
         var acct = (rec.input && rec.input.account_context) || {};
+        var an = accountNums(acct);
         html += '<div class="ls-livebar"><button type="button" class="btn sm primary" id="ls-live-submit">提交 Live LIMIT</button>' +
-          '<span class="small muted" title="Frozen in this run account_context from config/llm_strategy.yaml">' +
-          "risk " + esc(num(acct.risk_budget_usdt, 2)) + " USDT · cap " + esc(num(acct.max_notional_usdt, 2)) +
+          '<span class="small muted" title="Frozen in this run account_context">' +
+          "risk " + esc(num(an.budget, 2)) + " USDT · cap " + esc(num(an.cap, 2)) +
           " USDT</span>" +
           '<span class="small muted" id="ls-live-note">读取 Live 状态…</span></div>';
       } else if (d.action === "LIMIT") {
@@ -336,6 +368,7 @@
     var o = rec.decision.order;
     var s = rec.sizing || {};
     var acct = (rec.input && rec.input.account_context) || {};
+    var an = accountNums(acct);
     var errs = (rec.validation && rec.validation.errors) || [];
     var html = '<div class="ls-confirm-grid">' +
       '<span>Side</span><b>' + esc(String(o.side).toUpperCase()) + "</b>" +
@@ -344,8 +377,8 @@
       '<span>Take profit</span><b class="num">' + esc(num(o.take_profit, 4)) + "</b>" +
       '<span>Qty</span><b class="num">' + esc(s.qty != null ? s.qty : "—") + "</b>" +
       '<span>Notional</span><b class="num">' + esc(num(s.notional_usdt, 2)) + " USDT</b>" +
-      '<span>Risk budget</span><b class="num">' + esc(num(acct.risk_budget_usdt, 2)) + " USDT</b>" +
-      '<span>Notional cap</span><b class="num">' + esc(num(acct.max_notional_usdt, 2)) + " USDT</b>" +
+      '<span>Risk</span><b class="num">' + esc(num(an.riskPct, 2)) + "% · " + esc(num(an.budget, 2)) + " USDT</b>" +
+      '<span>Cap</span><b class="num">' + esc(num(an.cap, 2)) + " USDT</b>" +
       '<span>Est. max loss</span><b class="num">' + esc(num(s.estimated_max_loss_usdt, 2)) + " USDT</b>" +
       '<span>Valid for</span><b>' + esc(o.valid_for_hours) + " h from decision cutoff</b>" +
       "</div>";
@@ -405,6 +438,8 @@
 
   function prepareChat() {
     if (!sel.value) return;
+    var sq = sizingQuery();
+    if (!sq) return;
     var start = Date.now();
     btn.disabled = true; sel.disabled = true;
     if (chSel) chSel.disabled = true;
@@ -412,7 +447,7 @@
     timer = window.setInterval(function () {
       notice.textContent = "正在准备 chat prompt… " + Math.floor((Date.now() - start) / 1000) + "s";
     }, 1000);
-    fetch("/api/tools/llm-strategy/prepare-chat?symbol=" + encodeURIComponent(sel.value), { method: "POST" })
+    fetch("/api/tools/llm-strategy/prepare-chat?symbol=" + encodeURIComponent(sel.value) + sq, { method: "POST" })
       .then(function (r) {
         return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
       })
@@ -456,6 +491,8 @@
   btn.onclick = function () {
     if (channelValue() === "chat_manual") { prepareChat(); return; }
     if (!sel.value) return;
+    var sq = sizingQuery();
+    if (!sq) return;
     var start = Date.now();
     btn.disabled = true; sel.disabled = true;
     notice.textContent = "正在拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，并调用 DeepSeek Flash…（最多约 3 分钟）";
@@ -463,7 +500,7 @@
       notice.textContent = "正在拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，并调用 DeepSeek Flash… " +
         Math.floor((Date.now() - start) / 1000) + "s";
     }, 1000);
-    fetch("/api/tools/llm-strategy/single-run?symbol=" + encodeURIComponent(sel.value), { method: "POST" })
+    fetch("/api/tools/llm-strategy/single-run?symbol=" + encodeURIComponent(sel.value) + sq, { method: "POST" })
       .then(function (r) {
         return r.json().then(function (d) { return { ok: r.ok, status: r.status, body: d }; });
       })

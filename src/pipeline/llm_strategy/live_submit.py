@@ -24,6 +24,8 @@ from src.store.io import read_json, write_json
 from src.store.keys import now_iso
 from src.store.paths import data_root_for
 
+from .validation import account_cap_risk
+
 HOUR_MS = 3_600_000
 SUBMISSION_SCHEMA = "llm_strategy_live_submission/v1"
 _SUBMIT_LOCK = threading.Lock()
@@ -128,9 +130,12 @@ def build_live_view(record: dict, *, now_ms: Optional[int] = None) -> tuple[Deci
 
     inp = record.get("input") or {}
     acct = inp.get("account_context") or {}
-    risk_budget = _positive(acct.get("risk_budget_usdt"), "risk_budget_usdt")
-    cap = _positive(acct.get("max_notional_usdt"), "max_notional_usdt")
-    risk_pct = risk_budget / cap * 100.0
+    numbers = account_cap_risk(acct)
+    if numbers is None:
+        raise LiveSubmitError("account_context has no valid risk_pct/cap_usdt")
+    risk_budget = numbers["risk_budget_usdt"]
+    cap = numbers["cap_usdt"]
+    risk_pct = numbers["risk_pct"]
     run_id = str(record.get("run_id") or "")
     if not run_id:
         raise LiveSubmitError("run has no run_id")
@@ -176,7 +181,7 @@ def build_live_view(record: dict, *, now_ms: Optional[int] = None) -> tuple[Deci
         "stop_loss": stop_loss, "take_profit": take_profit,
         "valid_for_hours": hours, "valid_until_ms": expires_ts,
         "pending_timeout_min": pending_timeout_min,
-        "risk_budget_usdt": risk_budget, "max_notional_usdt": cap,
+        "risk_budget_usdt": risk_budget, "cap_usdt": cap,
         "risk_pct": round(risk_pct, 8), "qty": size.qty,
         "notional_usdt": round(size.notional_usdt, 4),
         "estimated_max_loss_usdt": round(size.qty * effective_delta, 4),
@@ -236,7 +241,7 @@ def submit_live_order(record: dict, *, now_ms: Optional[int] = None) -> dict:
                 raise LiveSubmitError("the LLM live session for this symbol is not running")
             if st.get("pending") or st.get("position"):
                 raise LiveSubmitError("the LLM live session already has a pending order or open position")
-            if loop.cap_usdt is None or abs(float(loop.cap_usdt) - ticket["max_notional_usdt"]) > 1e-8:
+            if loop.cap_usdt is None or abs(float(loop.cap_usdt) - ticket["cap_usdt"]) > 1e-8:
                 raise LiveSubmitError("the active LLM live session cap differs from this run; stop it and retry")
             source = getattr(loop, "llm_manual_source", None)
         else:
@@ -244,7 +249,7 @@ def submit_live_order(record: dict, *, now_ms: Optional[int] = None) -> dict:
             try:
                 loop = live_loop_module.start_live(
                     symbol,
-                    cap_usdt=ticket["max_notional_usdt"],
+                    cap_usdt=ticket["cap_usdt"],
                     decision_source=source,
                     cycle_fn=_noop_cycle,
                     min_decision_ts=0,

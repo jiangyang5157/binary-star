@@ -315,7 +315,9 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) ->
 
 
 @router.post("/llm-strategy/single-run")
-async def llm_strategy_single_run(symbol: str = "XAUTUSDT", fetch: bool = True) -> dict[str, Any]:
+async def llm_strategy_single_run(symbol: str = "XAUTUSDT", fetch: bool = True,
+                                  risk_pct: float = 1.0,
+                                  cap_usdt: float | None = None) -> dict[str, Any]:
     """Prepare fresh Step1/2/2F data and run one read-only LLM decision.
 
     The existing forecast refresh path is deliberately reused for data
@@ -323,6 +325,7 @@ async def llm_strategy_single_run(symbol: str = "XAUTUSDT", fetch: bool = True) 
     never creates StrategyDecision / PortfolioDecision / OrderIntent.
     """
     from src.pipeline.llm_strategy.runner import run_single_llm_strategy
+    from src.pipeline.llm_strategy.input import make_account_context
     from src.pipeline.forecast.view import supported_symbols
     from src.utils.symbol_utils import resolve_symbol
 
@@ -332,10 +335,15 @@ async def llm_strategy_single_run(symbol: str = "XAUTUSDT", fetch: bool = True) 
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if sym not in supported_symbols():
         raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
+    try:
+        make_account_context(risk_pct, cap_usdt)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     await refresh_forecast_view(symbol=sym, fetch=fetch)
     async with _LLM_STRATEGY_LOCK:
         try:
-            return await asyncio.to_thread(run_single_llm_strategy, sym)
+            return await asyncio.to_thread(run_single_llm_strategy, sym,
+                                           risk_pct=risk_pct, cap_usdt=cap_usdt)
         except ValueError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:  # noqa: BLE001 - surface provider/storage error
@@ -366,9 +374,12 @@ def llm_strategy_latest(symbol: str = "XAUTUSDT") -> dict[str, Any]:
 
 
 @router.post("/llm-strategy/prepare-chat")
-async def llm_strategy_prepare_chat(symbol: str = "XAUTUSDT", fetch: bool = True) -> dict[str, Any]:
+async def llm_strategy_prepare_chat(symbol: str = "XAUTUSDT", fetch: bool = True,
+                                    risk_pct: float = 1.0,
+                                    cap_usdt: float | None = None) -> dict[str, Any]:
     """Prepare the same frozen prompt/input for a manual chat; never calls an LLM API."""
     from src.pipeline.llm_strategy.chat import prepare_chat_request
+    from src.pipeline.llm_strategy.input import make_account_context
     from src.pipeline.forecast.view import supported_symbols
     from src.utils.symbol_utils import resolve_symbol
 
@@ -378,10 +389,15 @@ async def llm_strategy_prepare_chat(symbol: str = "XAUTUSDT", fetch: bool = True
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if sym not in supported_symbols():
         raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
+    try:
+        make_account_context(risk_pct, cap_usdt)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     await refresh_forecast_view(symbol=sym, fetch=fetch)
     async with _LLM_STRATEGY_LOCK:
         try:
-            return await asyncio.to_thread(prepare_chat_request, sym)
+            return await asyncio.to_thread(prepare_chat_request, sym,
+                                           risk_pct=risk_pct, cap_usdt=cap_usdt)
         except ValueError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:  # noqa: BLE001

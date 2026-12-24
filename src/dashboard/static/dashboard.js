@@ -156,7 +156,7 @@
     }
     function llmDecisionDetail(d) {
       var ll = d.llm || {}, s = ll.sizing || {}, v = ll.validation || {};
-      var acct = ll.account_context || {}, sub = ll.submission, f = ll.facts || {};
+      var as = ll.account_sizing || {}, sub = ll.submission, f = ll.facts || {};
       var src = ll.source_action || d.source_action || d.action;
       var isLimit = src === "LIMIT";
       var oi = (d.selected && d.selected.order_intent) || {};
@@ -186,8 +186,8 @@
       if (s.qty != null) {
         html += '<div class="section-head"><h2>Deterministic sizing</h2><span class="hint">cap / risk</span></div><div class="grid grid-4">' +
           [["Qty", esc(s.qty)], ["Notional", fmt(s.notional_usdt, 2) + " USDT"],
-           ["Risk budget", fmt(acct.risk_budget_usdt, 2) + " USDT"],
-           ["Notional cap", fmt(acct.max_notional_usdt, 2) + " USDT"],
+           ["Risk", fmt(as.risk_pct, 2) + "% · " + fmt(as.risk_budget_usdt, 2) + " USDT"],
+           ["Cap", fmt(as.cap_usdt, 2) + " USDT"],
            ["Est. max loss", fmt(s.estimated_max_loss_usdt, 2) + " USDT"],
            ["Binding", s.binding_constraint || "—"], ["RR gross", fmt(f.rr_gross, 2)],
            ["Fee R", fmt(f.fee_r_estimate, 3)]]

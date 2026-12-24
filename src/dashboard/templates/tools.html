@@ -70,6 +70,10 @@
       <select class="input" id="ls-symbol"><option value="">—</option></select></div>
     <div class="field tight"><label class="lbl" for="ls-channel">Channel</label>
       <select class="input" id="ls-channel"><option value="api">API</option><option value="chat_manual">Chat (manual)</option></select></div>
+    <div class="field tight"><label class="lbl" for="ls-risk">Risk %</label>
+      <input class="input" id="ls-risk" type="number" min="0.1" max="100" step="0.1" value="1.0" title="Risk percent of Cap; default 1.0"></div>
+    <div class="field tight"><label class="lbl" for="ls-cap">Cap USDT</label>
+      <input class="input" id="ls-cap" type="number" min="0.01" step="0.01" placeholder="required" title="Required for single-run: equal to risk base and notional cap"></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <button class="btn sm primary" id="ls-run">LLM single run</button></div>
     <span class="small muted" id="ls-notice">运行会先拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，再调用 DeepSeek Flash 一次。</span>

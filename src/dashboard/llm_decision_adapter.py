@@ -11,6 +11,7 @@ import math
 from typing import Any, Optional
 
 from src.pipeline.llm_strategy.contract import RUN_SCHEMA
+from src.pipeline.llm_strategy.validation import account_cap_risk
 
 LLM_SOURCE_STAGE = "llm_strategy_run"
 LLM_RELEASE = "llm_single_run"
@@ -43,9 +44,8 @@ def _order_intent(rec: dict, order: dict) -> tuple[dict, Optional[float]]:
     tp = _num(order.get("take_profit"))
     hours = _num(order.get("valid_for_hours"))
     acct = ((rec.get("input") or {}).get("account_context") or {})
-    risk_budget = _num(acct.get("risk_budget_usdt"))
-    cap = _num(acct.get("max_notional_usdt"))
-    risk_pct = (risk_budget / cap * 100.0) if (risk_budget is not None and cap and cap > 0) else None
+    numbers = account_cap_risk(acct)
+    risk_pct = numbers["risk_pct"] if numbers else None
     oi = {
         "order_type": "limit",
         "entry": limit,
@@ -99,6 +99,7 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
         "source_action": src_action,
         "reference_price": (rec.get("input") or {}).get("reference_price"),
         "account_context": (rec.get("input") or {}).get("account_context"),
+        "account_sizing": account_cap_risk((rec.get("input") or {}).get("account_context")),
         "valid_for_hours": hours,
         "valid_until_ms": (ts + int(hours * 3_600_000)) if hours is not None else None,
         "rationale": decision.get("rationale"),
