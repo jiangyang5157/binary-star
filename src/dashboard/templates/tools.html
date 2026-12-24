@@ -4,11 +4,16 @@
 {% block content %}
 
 <div class="section-head" id="llm-strategy-run">
-  <h2>LLM 单次策略</h2>
-  <span class="hint">LLM 提案 · Python facts 只作提醒 · 你确认后才提交独立 Live LIMIT + OCO · 不改策略/组合</span>
+  <h2>LLM Single Run</h2>
+  <span class="hint">Advisory facts · Manual confirmation for independent LIMIT + OCO</span>
 </div>
 
 <section class="card">
+  <div class="step-strip" aria-label="LLM single-run workflow">
+    <div class="step-pill"><span class="step-num">1</span><div class="step-copy"><b>Prepare Snapshot</b>Latest 15m/1h observation + TimesFM forecast</div></div>
+    <div class="step-pill"><span class="step-num">2</span><div class="step-copy"><b>Run or Import LLM</b>API call or manual chat bundle import</div></div>
+    <div class="step-pill"><span class="step-num">3</span><div class="step-copy"><b>Review &amp; Confirm</b>Inspect facts/sizing before optional OTOCO</div></div>
+  </div>
   <div class="filters" style="margin-bottom:var(--sp-3)">
     <div class="field tight"><label class="lbl" for="ls-symbol">Symbol</label>
       <select class="input" id="ls-symbol"></select></div>
@@ -17,10 +22,10 @@
     <div class="field tight"><label class="lbl" for="ls-risk">Risk %</label>
       <input class="input" id="ls-risk" type="number" min="0.1" max="100" step="0.1" value="1.0" title="Risk percent of Cap; default 1.0"></div>
     <div class="field tight"><label class="lbl" for="ls-cap">Cap USDT</label>
-      <input class="input" id="ls-cap" type="number" min="0.01" step="0.01" inputmode="decimal" data-no-spin="cap" value="500" placeholder="500" title="Required for single-run: equal to risk base and notional cap (default 500)"></div>
+      <input class="input" id="ls-cap" type="number" min="0.01" step="0.01" inputmode="decimal" data-no-spin="cap" value="500" placeholder="500" title="Risk base and max notional cap (default 500)"></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <button class="btn sm primary" id="ls-run">LLM single run</button></div>
-    <span class="small muted" id="ls-notice">运行会先拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，再调用 DeepSeek Flash 一次。</span>
+    <span class="small muted" id="ls-notice">拉取最新行情、蒸馏快照与 TimesFM 预测后运行当前配置的 LLM。</span>
   </div>
   <div id="ls-chat"></div>
   <div id="ls-result"><div class="empty">还没有 LLM single run 记录。</div></div>
@@ -29,7 +34,7 @@
 <dialog id="ls-confirm" class="ls-dialog" aria-labelledby="ls-confirm-title">
   <h3 id="ls-confirm-title">确认提交 Live LIMIT + OCO</h3>
   <div id="ls-confirm-body"></div>
-  <div class="small muted" style="margin:14px 0">点击「确认提交」即表示你已查看订单、风险与 Python validation 提醒；取消不会提交。</div>
+  <div class="small muted" style="margin:14px 0">点击「确认提交」即表示你已核对订单、风险与校验提醒。</div>
   <div class="ls-dialog-actions">
     <button type="button" class="btn sm" id="ls-confirm-cancel">取消</button>
     <button type="button" class="btn sm primary" id="ls-confirm-ok">确认提交 Live LIMIT + OCO</button>
@@ -37,8 +42,8 @@
 </dialog>
 
 <div class="section-head" id="forecast-viewer">
-  <h2>TimesFM 风险预测</h2>
-  <span class="hint">研究视图 · 1h macro → 未来24/72h 幅度 · 非方向 · 不改策略/不下单</span>
+  <h2>TimesFM Risk Forecast</h2>
+  <span class="hint">Non-directional 24h / 72h range &amp; volatility</span>
 </div>
 
 <section class="card">
@@ -47,15 +52,15 @@
       <select class="input" id="fv-symbol"></select></div>
     <div class="field tight"><span class="lbl">&nbsp;</span>
       <button class="btn sm primary" id="fv-refresh">拉取最新行情并预测</button></div>
-    <span class="small muted" id="fv-notice">切换 symbol 会自动读取已保存预测；需要拉最新行情时点右侧按钮。</span>
+    <span class="small muted" id="fv-notice">切换币种自动加载已缓存预测。</span>
   </div>
   <div id="fv-chart" class="fv-chart-wrap"><div class="fv-chart-empty">选择 symbol 后显示图表。</div></div>
   <div id="fv-body"><div class="empty">选择 symbol 后点击“查看最新预测”。</div></div>
 </section>
 
 <div class="section-head">
-  <h2>Position size</h2>
-  <span class="hint">纯数学计算：不依赖交易对，不连接交易所</span>
+  <h2>Position Size Calculator</h2>
+  <span class="hint">Offline sizing calculator</span>
 </div>
 
 <section class="card">

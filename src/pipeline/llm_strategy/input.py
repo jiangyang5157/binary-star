@@ -46,12 +46,14 @@ def make_account_context(risk_pct: float, cap_usdt: float) -> dict:
         raise ValueError("risk_pct must be > 0 and <= 100")
     if not math.isfinite(cap) or cap <= 0:
         raise ValueError("cap_usdt is required and must be > 0")
+    fee = float(taker_fee_rate())
     return {
         "position": "flat",
         "open_orders": 0,
         "risk_pct": round(rp, 8),
         "cap_usdt": round(cap, 8),
-        "taker_fee_rate": float(taker_fee_rate()),
+        "taker_fee_rate": fee,
+        "round_trip_fee_pct": round(2.0 * fee * 100.0, 4),
     }
 
 
@@ -65,6 +67,94 @@ def _bar_tail(rows: list[dict], cutoff_ms: int, step_ms: int, count: int) -> lis
             "close": float(b["close"]), "volume": float(b.get("volume") or 0.0),
         })
     return out
+
+
+def _ema_series(values: list[float], period: int) -> list[float]:
+    if not values:
+        return []
+    k = 2.0 / (float(period) + 1.0)
+    out = [float(values[0])]
+    for v in values[1:]:
+        out.append(float(v) * k + out[-1] * (1.0 - k))
+    return out
+
+
+def _higher_timeframe_context(
+    macro_rows: list[dict],
+    cutoff_ms: int,
+    macro_step_ms: int,
+    *,
+    multiplier: int = 4,
+) -> Optional[dict]:
+    """Synthesize a compact (multiplier x macro) higher-timeframe trend summary.
+
+    Resamples only closed macro bars at or before `cutoff_ms` (zero lookahead,
+    no hardcoded timeframe string, no extra exchange/history fetches).
+    """
+    eligible = [b for b in macro_rows if int(b["open_time"]) + macro_step_ms <= cutoff_ms]
+    if not eligible:
+        return None
+    htf_ms = int(macro_step_ms) * int(multiplier)
+    buckets: dict[int, dict[str, float]] = {}
+    for b in eligible[-400:]:
+        ot = int(b["open_time"])
+        b_start = (ot // htf_ms) * htf_ms
+        # Only include complete HTF buckets whose end is <= cutoff_ms
+        if b_start + htf_ms > cutoff_ms:
+            continue
+        cur = buckets.get(b_start)
+        o, h, l, c = float(b["open"]), float(b["high"]), float(b["low"]), float(b["close"])
+        if cur is None:
+            buckets[b_start] = {"ts_ms": b_start, "open": o, "high": h, "low": l, "close": c}
+        else:
+            cur["high"] = max(cur["high"], h)
+            cur["low"] = min(cur["low"], l)
+            cur["close"] = c
+    htf_bars = [buckets[k] for k in sorted(buckets)]
+    if len(htf_bars) < 12:
+        return None
+    closes = [b["close"] for b in htf_bars]
+    ema21 = _ema_series(closes, 21)
+    ema55 = _ema_series(closes, 55) if len(closes) >= 55 else None
+    last_close = closes[-1]
+    e21 = ema21[-1]
+    e55 = ema55[-1] if ema55 is not None else None
+    slope_ref = ema21[-4] if len(ema21) >= 4 else ema21[0]
+    ema21_slope_pct = ((e21 - slope_ref) / slope_ref * 100.0) if slope_ref > 0 else 0.0
+
+    if e55 is not None:
+        if last_close > e21 > e55:
+            alignment = "bullish"
+        elif last_close < e21 < e55:
+            alignment = "bearish"
+        else:
+            alignment = "mixed"
+    else:
+        if last_close > e21 and ema21_slope_pct > 0:
+            alignment = "bullish"
+        elif last_close < e21 and ema21_slope_pct < 0:
+            alignment = "bearish"
+        else:
+            alignment = "mixed"
+
+    win = htf_bars[-42:]  # ~7 days when macro=1h, multiplier=4
+    hi = max(b["high"] for b in win)
+    lo = min(b["low"] for b in win)
+    pos = (last_close - lo) / (hi - lo) if hi > lo else 0.5
+    return {
+        "multiplier_of_macro": int(multiplier),
+        "bar_minutes": int(htf_ms // 60_000),
+        "bars_used": len(htf_bars),
+        "close": round(last_close, 4),
+        "ema_21": round(e21, 4),
+        "ema_55": round(e55, 4) if e55 is not None else None,
+        "ema_21_slope_3bar_pct": round(ema21_slope_pct, 4),
+        "trend_alignment": alignment,
+        "window_bars": len(win),
+        "window_high": round(hi, 4),
+        "window_low": round(lo, 4),
+        "window_position_0_to_1": round(pos, 4),
+    }
 
 
 def _display_quantiles(target: dict) -> list:
@@ -166,6 +256,9 @@ def build_llm_strategy_input(
             },
         },
     }
+    htf_ctx = _higher_timeframe_context(bars_1h, cutoff, HOUR, multiplier=4)
+    if htf_ctx is not None:
+        payload["higher_timeframe"] = htf_ctx
     if include_forecast:
         payload["forecast"] = {
             "information_cutoff_ms": cutoff,

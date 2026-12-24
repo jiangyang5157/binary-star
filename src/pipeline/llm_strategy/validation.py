@@ -15,6 +15,7 @@ TOP_FIELDS = {"reference_price", "action", "order", "rationale"}
 # The prompt asks for confidence; code only preserves it in decision.confidence.
 ALLOWED_TOP_FIELDS = TOP_FIELDS | {"confidence"}
 ORDER_FIELDS = {"side", "limit_price", "stop_loss", "take_profit", "valid_for_hours"}
+MARKET_ORDER_FIELDS = {"side", "stop_loss", "take_profit"}
 
 
 def _num(v: Any) -> Optional[float]:
@@ -73,8 +74,8 @@ def validate_proposal(decision: Any, reference_price: float) -> dict:
         errors.append("rationale is too long")
 
     action = decision.get("action")
-    if action not in ("HOLD", "LIMIT"):
-        errors.append("action must be HOLD or LIMIT")
+    if action not in ("HOLD", "LIMIT", "MARKET"):
+        errors.append("action must be HOLD, LIMIT, or MARKET")
         action = None
 
     order = decision.get("order")
@@ -117,6 +118,34 @@ def validate_proposal(decision: Any, reference_price: float) -> dict:
                 errors.append("order.valid_for_hours must be an integer")
             elif not (1 <= int(vh) <= MAX_VALID_FOR_HOURS):
                 errors.append(f"order.valid_for_hours must be 1..{MAX_VALID_FOR_HOURS}")
+    elif action == "MARKET":
+        if not isinstance(order, dict):
+            errors.append("MARKET requires an order object")
+        else:
+            missing_o = sorted(MARKET_ORDER_FIELDS - set(order))
+            extra_o = sorted(set(order) - MARKET_ORDER_FIELDS)
+            if missing_o:
+                errors.append("missing order fields: " + ", ".join(missing_o))
+            if extra_o:
+                errors.append("unexpected order fields: " + ", ".join(extra_o))
+            side = order.get("side")
+            if side not in ("long", "short"):
+                errors.append("order.side must be long or short")
+            vals = {k: _num(order.get(k)) for k in ("stop_loss", "take_profit")}
+            for k, v in vals.items():
+                if v is None:
+                    errors.append(f"order.{k} must be a finite number")
+                elif v <= 0:
+                    errors.append(f"order.{k} must be positive")
+            if all(v is not None and v > 0 for v in vals.values()) and side in ("long", "short"):
+                ref_f = float(reference_price)
+                sl, tp = vals["stop_loss"], vals["take_profit"]
+                if side == "long":
+                    if not (sl < ref_f < tp):
+                        errors.append("long MARKET requires stop_loss < reference_price < take_profit")
+                else:
+                    if not (tp < ref_f < sl):
+                        errors.append("short MARKET requires take_profit < reference_price < stop_loss")
     return {"valid": not errors, "errors": errors, "validator_version": VALIDATOR_VERSION}
 
 
@@ -230,12 +259,14 @@ def _forecast_facts(inp: dict, risk_pct: float, reward_pct: float,
 
 
 def compute_facts(inp: dict, decision: dict) -> dict:
-    """Neutral facts of a structurally valid LIMIT proposal."""
-    if decision.get("action") != "LIMIT" or not isinstance(decision.get("order"), dict):
+    """Neutral facts of a structurally valid LIMIT or MARKET proposal."""
+    action = decision.get("action")
+    if action not in ("LIMIT", "MARKET") or not isinstance(decision.get("order"), dict):
         return {"applicable": False}
     order = decision["order"]
-    entry, sl, tp = float(order["limit_price"]), float(order["stop_loss"]), float(order["take_profit"])
     ref = float(inp["reference_price"])
+    entry = float(order["limit_price"]) if action == "LIMIT" else ref
+    sl, tp = float(order["stop_loss"]), float(order["take_profit"])
     risk = abs(entry - sl)
     reward = abs(tp - entry)
     obs = inp.get("observation") or {}
@@ -263,8 +294,9 @@ def compute_facts(inp: dict, decision: dict) -> dict:
             }
     facts["level_relations"] = _level_anchors(inp, entry, sl, tp, atr_m)
     facts["liquidation_relations"] = _liquidation_facts(inp, entry, sl, tp, atr_m)
+    vh = int(order["valid_for_hours"]) if action == "LIMIT" else 0
     facts["forecast_context"] = _forecast_facts(
-        inp, facts["risk_pct"], facts["reward_pct"], int(order["valid_for_hours"]))
+        inp, facts["risk_pct"], facts["reward_pct"], vh)
     q = (obs.get("quality") or {})
     facts["data_quality"] = {"warnings": q.get("warnings") or [], "missing": q.get("missing") or []}
     return facts
@@ -272,13 +304,15 @@ def compute_facts(inp: dict, decision: dict) -> dict:
 
 def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
     """Deterministic qty from input account_context; separate from validation."""
-    if decision.get("action") != "LIMIT" or not isinstance(decision.get("order"), dict):
+    action = decision.get("action")
+    if action not in ("LIMIT", "MARKET") or not isinstance(decision.get("order"), dict):
         return None
     from src.execution.executor import load_executor_config, target_qty
 
     order = decision["order"]
     acct = inp.get("account_context") or {}
-    entry, sl = float(order["limit_price"]), float(order["stop_loss"])
+    entry = float(order["limit_price"]) if action == "LIMIT" else float(inp["reference_price"])
+    sl = float(order["stop_loss"])
     numbers = account_cap_risk(acct)
     fee = _num(acct.get("taker_fee_rate")) or 0.0
     if numbers is None or entry <= 0 or sl == entry:
@@ -333,7 +367,7 @@ def check_live_hard_guard(
     action = decision.get("action")
     if action == "HOLD":
         return {"allowed": True, "blocks": []}
-    if action != "LIMIT":
+    if action not in ("LIMIT", "MARKET"):
         return {"allowed": False, "blocks": [f"unsupported_action:{action}"]}
 
     ref = _num((inp or {}).get("reference_price"))

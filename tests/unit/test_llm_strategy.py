@@ -101,7 +101,7 @@ def _obs():
 
 def _account_context(risk_pct=1.0, cap_usdt=5000.0):
     return {"position": "flat", "open_orders": 0, "risk_pct": risk_pct,
-            "cap_usdt": cap_usdt, "taker_fee_rate": 0.00075}
+            "cap_usdt": cap_usdt, "taker_fee_rate": 0.00075, "round_trip_fee_pct": 0.15}
 
 
 def _input(tmp_path):
@@ -245,8 +245,8 @@ def test_dashboard_exposes_llm_single_run_controls():
     page = c.get("/tools").text
     assert 'id="ls-run"' in page and 'id="ls-symbol"' in page
     assert "/static/llm_strategy.js" in page
-    assert c.get("/api/tools/llm-strategy/latest", params={"symbol": "ETHUSDT"}).status_code == 404
-    assert c.post("/api/tools/llm-strategy/single-run", params={"symbol": "ETHUSDT"}).status_code == 404
+    assert c.get("/api/tools/llm-strategy/latest", params={"symbol": "DOGEUSDT"}).status_code == 404
+    assert c.post("/api/tools/llm-strategy/single-run", params={"symbol": "DOGEUSDT"}).status_code == 404
     assert 'id="ls-confirm"' in page and 'id="ls-live-submit"' not in page  # button is per-record
     order = [page.index('id="llm-strategy-run"'), page.index('id="forecast-viewer"'),
              page.index("Symbol（精度 / 最小下单量）")]
@@ -604,34 +604,101 @@ def test_llm_decision_source_and_live_cycle_precheck(tmp_path):
     assert v_tight is not None and v_tight.action == "hold" and v_tight.intent is None
     assert any("hard_guard:fee_r_above_max" in rc for rc in v_tight.reason_codes)
 
-    # 3) Persisted run lookup via LLMDecisionSource
-    runner._write_record(SYMBOL, cfg, rec)
+    # 3) Persisted run lookup via LLMDecisionSource: Tools runs are never auto-executed
+    rec_tools = copy.deepcopy(rec)
+    rec_tools["run_id"] = "r_tools"
+    rec_tools["transport"] = {"kind": "api"}
+    runner._write_record(SYMBOL, cfg, rec_tools)
     src = LLMDecisionSource(cfg)
-    v_latest = src.latest(SYMBOL, as_of=CUTOFF)
+    assert src.latest(SYMBOL, as_of=CUTOFF - M) is None
+    rec["transport"] = {"kind": "live_loop"}
+    runner._write_record(SYMBOL, cfg, rec)
+    # Canonical bar_ts alignment: decision at cutoff=CUTOFF is visible immediately at as_of=CUTOFF - 15m
+    v_latest = src.latest(SYMBOL, as_of=CUTOFF - M)
     assert v_latest is not None and v_latest.decision_ref == "llm_strategy_run:r_ok"
+    assert v_latest.ts == CUTOFF - M
 
-    # 4) LLMLiveCycle pre-check skips immediately when position is open
-    called = {"llm": 0}
-    cyc = LLMLiveCycle(
-        has_open_position_fn=lambda: True,
-        llm_call=lambda m, p: called.__setitem__("llm", called["llm"] + 1) or {},
-    )
-    out = cyc(SYMBOL, cfg, CUTOFF - M)
-    assert out["skipped"] == "open_position"
-    assert called["llm"] == 0
-
-    # 5) LLMLiveCycle evaluates LightGateResult dataclass cleanly (miss -> skipped='light_gate')
+    # 4) LLMLiveCycle refreshes history even while open (so PaperBroker gets bars),
+    #    and skips Observation / LightGate / LLM while position is open.
     import src.store.history as hist_mod
     import src.stages.observation as obs_mod
     orig_eh = hist_mod.ensure_history
     orig_eo = obs_mod.ensure_observation
+    called = {"hist": 0, "llm": 0}
     try:
-        hist_mod.ensure_history = lambda *a, **kw: {"fetched": 0}
+        hist_mod.ensure_history = lambda *a, **kw: called.__setitem__("hist", called["hist"] + 1) or {"fetched": 0}
         obs_mod.ensure_observation = lambda *a, **kw: _obs()  # no ATR pct -> LightGateResult(triggered=False)
+        cyc = LLMLiveCycle(
+            has_open_position_fn=lambda: True,
+            llm_call=lambda m, p: called.__setitem__("llm", called["llm"] + 1) or {},
+        )
+        out = cyc(SYMBOL, cfg, CUTOFF - M)
+        assert out["skipped"] == "open_position"
+        assert called["hist"] == 1 and called["llm"] == 0
+
+        # 5) Restart-seeded cooldown skips same/within-4h cutoff; after 4h evaluates LightGateResult cleanly
         cyc2 = LLMLiveCycle(has_open_position_fn=lambda: False)
-        out2 = cyc2(SYMBOL, cfg, CUTOFF - M)
+        assert cyc2(SYMBOL, cfg, CUTOFF - M)["skipped"] == "light_gate_cooldown"
+        out2 = cyc2(SYMBOL, cfg, CUTOFF + 4 * H - M)
         assert out2["skipped"] == "light_gate"
         assert isinstance(out2["gate"], dict) and out2["gate"]["triggered"] is False
     finally:
         hist_mod.ensure_history = orig_eh
         obs_mod.ensure_observation = orig_eo
+
+
+def test_runner_does_not_cache_provider_error_records(tmp_path, monkeypatch):
+    cfg, _ = _input(tmp_path)
+    monkeypatch.setattr(runner, "prepare_run", lambda symbol, cfg: (_view(), _obs()))
+    attempts = {"n": 0}
+
+    def flaky_call(messages, params):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise RuntimeError("HTTP 503 temporary")
+        return {"content": json.dumps(_limit()), "finish_reason": "STOP", "usage": {}, "latency_ms": 5}
+
+    r1 = runner.run_single_llm_strategy(SYMBOL, cfg, llm_call=flaky_call, cap_usdt=5000.0)
+    assert r1["status"] == "error" and attempts["n"] == 1
+    r2 = runner.run_single_llm_strategy(SYMBOL, cfg, llm_call=flaky_call, cap_usdt=5000.0)
+    assert r2["status"] == "ok" and attempts["n"] == 2
+
+
+def test_market_action_validation_facts_sizing_and_htf_context(tmp_path):
+    from src.pipeline.llm_strategy.input import make_account_context
+    from src.pipeline.llm_strategy.live_decision import record_to_decision_view
+
+    acct = make_account_context(1.0, 500.0)
+    assert acct["round_trip_fee_pct"] == pytest.approx(2.0 * acct["taker_fee_rate"] * 100.0, rel=1e-4)
+
+    cfg, inp = _input(tmp_path)
+    # 48 x 1h bars -> 12 x 4h synthesized higher-timeframe bars
+    htf = inp.get("higher_timeframe")
+    assert htf is not None and htf["multiplier_of_macro"] == 4 and htf["bar_minutes"] == 240
+    assert htf["trend_alignment"] in ("bullish", "bearish", "mixed")
+
+    mkt = {
+        "reference_price": REF,
+        "action": "MARKET",
+        "order": {"side": "short", "stop_loss": 103.0, "take_profit": 94.0},
+        "confidence": 0.7,
+        "rationale": "Strong breakdown aligned with higher_timeframe.",
+    }
+    val = validate_proposal(mkt, REF)
+    assert val["valid"] is True and val["errors"] == []
+    facts = compute_facts(inp, mkt)
+    assert facts["applicable"] is True and facts["rr_gross"] == pytest.approx(2.0)
+    assert facts["entry_distance_from_reference_pct"] == 0.0
+    sz = size_proposal(SYMBOL, inp, mkt)
+    assert sz["feasible"] is True and sz["qty"] > 0
+
+    rec = {
+        "schema": runner.RUN_SCHEMA, "run_id": "r_mkt", "created_at": "2026-12-25T00:00:00Z",
+        "symbol": SYMBOL, "decision_as_of_ms": CUTOFF, "model": {"id": "gemini-flash-lite-latest"},
+        "prompt_id": "llm_strategy_v1", "input": inp, "transport": {"kind": "live_loop"},
+    }
+    runner.finalize_model_response(SYMBOL, rec, json.dumps(mkt))
+    v = record_to_decision_view(rec)
+    assert v is not None and v.action == "enter" and v.intent is not None
+    assert v.intent.order_type == "market" and v.intent.limit_price is None
+    assert v.intent.side == "SHORT" and v.intent.stop_loss == 103.0 and v.intent.take_profit == 94.0

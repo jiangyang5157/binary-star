@@ -42,7 +42,14 @@ def _raw_config() -> dict:
 
 
 def _symbols() -> List[str]:
-    return [str(x).upper() for x in ((_raw_config().get("symbols") or {}).keys())]
+    from src.pipeline.forecast.view import supported_symbols
+
+    base = [str(x).upper() for x in ((_raw_config().get("symbols") or {}).keys())]
+    out = list(base)
+    for sym in supported_symbols():
+        if sym not in out:
+            out.append(sym)
+    return out
 
 
 def _req_id(request: Request) -> Optional[str]:
@@ -83,7 +90,22 @@ def _bindings() -> Dict[str, dict]:
                                      for x in p["strategies"]],
                       "portfolio": p["portfolio"]}
         except Exception as e:  # noqa: BLE001
-            out[s] = {"error": str(e)}
+            from src.pipeline.forecast.view import supported_symbols
+            if s in supported_symbols():
+                out[s] = {
+                    "strategies": [{
+                        "strategy": "llm_strategy",
+                        "release": "llm_light_gate_v1",
+                        "priority": 10,
+                        "read_mode": "llm_direct",
+                        "exit_overlay": {"mode": "none"},
+                        "audit_timeout_macro_bars": default_to,
+                        "audit_timeout_source": "profile",
+                    }],
+                    "portfolio": {"max_positions": 1, "selection": "llm", "live_enabled": True},
+                }
+            else:
+                out[s] = {"error": str(e)}
     _BINDINGS_CACHE.update({"at": now, "data": out})
     return out
 

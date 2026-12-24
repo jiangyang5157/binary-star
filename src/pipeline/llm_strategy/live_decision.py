@@ -18,6 +18,9 @@ Bridges `llm_strategy_run` records into `ExecutionRunner` via the canonical
 """
 from __future__ import annotations
 
+import os
+import subprocess
+import threading
 import time
 from typing import Callable, Optional
 
@@ -33,6 +36,11 @@ from .validation import check_live_hard_guard
 HOUR = 3_600_000
 MICRO = 900_000
 _STAGE = "llm_live"
+_FORECAST_LOCK = threading.Lock()
+# Only records produced by the automated LiveLoop cycle are executable by LiveLoop.
+# Manual Tools runs (api / chat_manual) live in the same directory but must never be
+# auto-executed (they have their own user-confirmed OTOCO path).
+LIVE_TRANSPORT_KIND = "live_loop"
 
 
 def record_to_decision_view(
@@ -46,9 +54,12 @@ def record_to_decision_view(
         return None
     symbol = str(record.get("symbol") or "").upper()
     run_id = str(record.get("run_id") or "")
-    ts = int(record.get("decision_as_of_ms") or 0)
-    if not symbol or not run_id or ts <= 0:
+    cutoff_ms = int(record.get("decision_as_of_ms") or 0)
+    if not symbol or not run_id or cutoff_ms <= 0:
         return None
+    # Align DecisionView.ts with canonical bar open_time (cutoff_ms - 15m), matching
+    # StrategyDecisionSource / PortfolioDecisionSource and ExecutionRunner.on_bar(as_of=bar.open_time).
+    ts = cutoff_ms - MICRO if cutoff_ms > MICRO else cutoff_ms
 
     model_id = str((record.get("model") or {}).get("id") or "llm")
     prompt_id = str(record.get("prompt_id") or "llm_strategy")
@@ -65,7 +76,7 @@ def record_to_decision_view(
             intent=None, reason_codes=(reason,),
         )
 
-    if action_raw != "LIMIT":
+    if action_raw not in ("LIMIT", "MARKET"):
         return DecisionView(
             symbol=symbol, ts=ts, action="hold", decision_ref=decision_ref,
             source_stage="llm_strategy_run", release=prompt_id, strategy=model_id,
@@ -99,12 +110,21 @@ def record_to_decision_view(
 
     try:
         ref_price = float(dec["reference_price"])
-        limit_price = float(order["limit_price"])
         stop_loss = float(order["stop_loss"])
         take_profit = float(order["take_profit"])
-        valid_hours = int(order["valid_for_hours"])
         acct = (record.get("input") or {}).get("account_context") or {}
         risk_pct = float(acct.get("risk_pct") or 1.0)
+        if action_raw == "LIMIT":
+            order_type = "limit"
+            limit_price: Optional[float] = float(order["limit_price"])
+            valid_hours = int(order["valid_for_hours"])
+            timeout_min = max(60, valid_hours * 60)
+            ok_code = "llm_limit_hard_guard_ok"
+        else:
+            order_type = "market"
+            limit_price = None
+            timeout_min = 0
+            ok_code = "llm_market_hard_guard_ok"
     except (KeyError, TypeError, ValueError):
         return DecisionView(
             symbol=symbol, ts=ts, action="hold", decision_ref=decision_ref,
@@ -115,7 +135,7 @@ def record_to_decision_view(
     intent = OrderIntent(
         symbol=symbol,
         side=side,
-        order_type="limit",
+        order_type=order_type,
         entry_ref=ref_price,
         stop_loss=stop_loss,
         take_profit=take_profit,
@@ -125,7 +145,7 @@ def record_to_decision_view(
         strategy=model_id,
         source_stage="llm_strategy_run",
         limit_price=limit_price,
-        pending_timeout_min=max(60, valid_hours * 60),
+        pending_timeout_min=timeout_min,
     )
     return DecisionView(
         symbol=symbol,
@@ -136,7 +156,7 @@ def record_to_decision_view(
         release=prompt_id,
         strategy=model_id,
         intent=intent,
-        reason_codes=("llm_limit_hard_guard_ok",),
+        reason_codes=(ok_code,),
     )
 
 
@@ -156,16 +176,57 @@ class LLMDecisionSource:
 
     def latest(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]:
         sym = symbol.upper()
-        runs = runner.list_runs(sym, self.cfg)
+        runs = [r for r in runner.list_runs(sym, self.cfg)
+                if (r.get("transport") or {}).get("kind") == LIVE_TRANSPORT_KIND]
         if not runs:
             return None
         if as_of is not None:
-            runs = [r for r in runs if int(r.get("decision_as_of_ms") or 0) <= int(as_of)]
+            runs = [
+                r for r in runs
+                if (int(r.get("decision_as_of_ms") or 0) - MICRO) <= int(as_of)
+            ]
             if not runs:
                 return None
         return record_to_decision_view(
             runs[-1], max_fee_r=self.max_fee_r, min_rr_gross=self.min_rr_gross,
         )
+
+
+def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int = 300) -> dict:
+    """Refresh TimesFM forecast via the configured `.venv-forecast` Python subprocess.
+
+    Serialized with `_FORECAST_LOCK` so multiple live symbols (BTC/ETH/SOL/XAUT)
+    never contend for MLX/GPU memory simultaneously.
+    """
+    from src.pipeline.forecast.ondemand import forecast_python
+    from src.pipeline.forecast.view import build_forecast_tool_view
+    from src.utils.path_utils import resolve_project_root
+
+    sym = symbol.upper()
+    with _FORECAST_LOCK:
+        cur = build_forecast_tool_view(sym, cfg)
+        if (cur.get("freshness") or {}).get("is_latest"):
+            return {"status": "already_latest", "symbol": sym}
+        py = forecast_python()
+        if not py:
+            raise RuntimeError("TimesFM runtime not configured (.venv-forecast missing)")
+        env = os.environ.copy()
+        root_override = (cfg.get("data") or {}).get("root")
+        if root_override:
+            env["DATA_ROOT"] = str(root_override)
+        proc = subprocess.run(
+            [py, "-m", "src.stages.forecast", "refresh", "--symbol", sym],
+            cwd=str(resolve_project_root()),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+        if proc.returncode != 0:
+            detail = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[-600:]
+            raise RuntimeError(f"TimesFM subprocess failed (rc={proc.returncode}): {detail}")
+        return {"status": "refreshed", "symbol": sym}
 
 
 class LLMLiveCycle:
@@ -201,26 +262,39 @@ class LLMLiveCycle:
         cutoff_ms = ts + MICRO
         run_id = run_id or current_context().get("run_id")
 
-        # 1) Pre-check: skip entirely while a position is open (never waste forecast/LLM calls).
+        # 1) Always keep history fresh FIRST so PaperBroker continues receiving 15m bars
+        #    while a position is open (otherwise Paper Live positions would never hit TP/SL).
+        now = int(time.time() * 1000)
+        h = ensure_history(sym, cfg, start_ms=now - 3 * 86_400_000, end_ms=now, log=True, run_id=run_id)
+
+        # 2) Pre-check: skip Observation / Gate / TimesFM / LLM while a position is open.
         if callable(self.has_open_position_fn):
             try:
                 if self.has_open_position_fn():
                     log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
                               ts=ts, cutoff_ms=cutoff_ms, reason="open_position")
-                    return {"ts": ts, "cutoff_ms": cutoff_ms, "skipped": "open_position"}
+                    return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "open_position"}
             except Exception as exc:  # noqa: BLE001 - unknown position -> fail closed (skip)
                 log_event(_STAGE, "cycle_skipped", level="warn", symbol=sym, run_id=run_id,
                           ts=ts, reason="position_check_error", error=str(exc)[:200])
-                return {"ts": ts, "cutoff_ms": cutoff_ms, "skipped": "position_check_error"}
+                return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "position_check_error"}
 
-        # 2) Always keep history fresh (needed by PaperBroker / LiveLoop), but only
-        #    evaluate Light Gate + LLM on closed 1h macro boundaries.
-        now = int(time.time() * 1000)
-        h = ensure_history(sym, cfg, start_ms=now - 3 * 86_400_000, end_ms=now, log=True, run_id=run_id)
+        # 3) Only evaluate Light Gate + LLM on closed 1h macro boundaries.
         if cutoff_ms % HOUR != 0:
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "not_hourly_boundary"}
 
-        # 3) Cooldown check before observation/forecast
+        # 4) Seed cooldown from persisted live_loop runs on restart so restarts don't bypass cooldown.
+        if self._last_trigger_cutoff_ms is None:
+            prev_ok = [
+                int(r.get("decision_as_of_ms") or 0)
+                for r in runner.list_runs(sym, cfg)
+                if (r.get("transport") or {}).get("kind") == LIVE_TRANSPORT_KIND
+                and r.get("status") == "ok"
+            ]
+            if prev_ok:
+                self._last_trigger_cutoff_ms = max(prev_ok)
+
+        # 5) Cooldown check before observation/forecast
         cooldown_ms = int(self.gate_cfg.cooldown_hours) * HOUR
         if self._last_trigger_cutoff_ms is not None and (cutoff_ms - self._last_trigger_cutoff_ms) < cooldown_ms:
             log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
@@ -250,10 +324,7 @@ class LLMLiveCycle:
         # 5) Gate triggered: refresh TimesFM forecast (if enabled) and call LLM once.
         fc_res = None
         if self.include_forecast:
-            refresh_fn = self.refresh_forecast_fn
-            if refresh_fn is None:
-                from src.pipeline.forecast.ondemand import refresh_latest
-                refresh_fn = lambda s, c: refresh_latest(s, c, fetch=False)
+            refresh_fn = self.refresh_forecast_fn or _refresh_forecast_subprocess
             fc_res = refresh_fn(sym, cfg)
 
         risk_pct = float(self.risk_pct_fn()) if callable(self.risk_pct_fn) else 1.0
@@ -267,6 +338,7 @@ class LLMLiveCycle:
             include_forecast=self.include_forecast,
             risk_pct=risk_pct,
             cap_usdt=cap_usdt,
+            transport_kind=LIVE_TRANSPORT_KIND,
         )
         # Only arm cooldown when the LLM call actually produced a valid decision (not transient 429/503).
         if rec.get("status") == "ok":

@@ -31,6 +31,10 @@ SUMMARY_PATHS = {
     "BTCUSDT": "research/forecast_eval/timesfm_capability_summary.json",
     "XAUTUSDT": "research/forecast_eval/xaut/timesfm_capability_summary.json",
 }
+DEFAULT_SPEC_PREFIXES = {
+    "ETHUSDT": "eth",
+    "SOLUSDT": "sol",
+}
 VERDICT_LABELS = {
     "strong_baseline_passed": ("研究候选：通过当前门槛", "gold"),
     "strong_signal_coverage_fail": ("有信号，但区间覆盖不足", "warn"),
@@ -59,17 +63,36 @@ def _parse_file_ts(name: str) -> Optional[int]:
 
 
 def _summary_for(symbol: str) -> dict:
+    symbol = str(symbol).upper()
     rel = SUMMARY_PATHS.get(symbol)
-    if rel is None:
+    if rel is not None:
+        summary = read_json(Path(resolve_project_root()) / rel, default=None)
+        if not isinstance(summary, dict):
+            raise ValueError(f"forecast capability summary not found: {rel}")
+        return summary
+    prefix = DEFAULT_SPEC_PREFIXES.get(symbol)
+    if prefix is None:
         raise ValueError(f"no forecast capability summary for {symbol}")
-    summary = read_json(Path(resolve_project_root()) / rel, default=None)
-    if not isinstance(summary, dict):
-        raise ValueError(f"forecast capability summary not found: {rel}")
-    return summary
+    # Zero-tuning default forecast view for LLM-enabled symbols (no fabricated backtest metrics).
+    return {
+        "schema": "timesfm_capability_summary/v1",
+        "status": "research_only_not_policy_ready",
+        "scope": {"symbol": symbol, "grid": "1h", "context_bars": 1024, "model_profile": MODEL_ID},
+        "targets": {
+            "range_24h": {"spec_id": f"{prefix}_log_range24_1h_t1024_h24_v1", "horizon_hours": 24,
+                          "verdict": "first_screen_candidate_no_strong_baseline"},
+            "volatility_24h": {"spec_id": f"{prefix}_log_rv24_1h_t1024_h24_v1", "horizon_hours": 24,
+                               "verdict": "first_screen_candidate_no_strong_baseline"},
+            "volatility_72h": {"spec_id": f"{prefix}_log_rv72_1h_t1024_h72_v1", "horizon_hours": 72,
+                               "verdict": "first_screen_candidate_no_strong_baseline"},
+            "range_72h": {"spec_id": f"{prefix}_log_range72_1h_t1024_h72_v1", "horizon_hours": 72,
+                          "verdict": "first_screen_candidate_no_strong_baseline"},
+        },
+    }
 
 
 def supported_symbols() -> list[str]:
-    return sorted(SUMMARY_PATHS)
+    return sorted(set(SUMMARY_PATHS) | set(DEFAULT_SPEC_PREFIXES))
 
 
 def latest_forecast_pair(spec_id: str, cfg: dict, profile_id: str = MODEL_ID):

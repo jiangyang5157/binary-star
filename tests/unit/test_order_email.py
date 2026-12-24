@@ -97,8 +97,10 @@ def test_live_loop_notify_sends_for_actionable_live_and_paper_only(monkeypatch):
     _fake_loop("live", blocked="orphan_position")._notify_order_intent(_view())
     _fake_loop("paper", sizing_ok=False)._notify_order_intent(_view())
     assert called == []
-    # Paper Live actionable ENTER -> emails with mode="paper"
-    _fake_loop("paper")._notify_order_intent(_view())
+    # Paper Live actionable ENTER -> emails once and deduplicates repeated cycles for same decision_ref
+    paper_lp = _fake_loop("paper")
+    paper_lp._notify_order_intent(_view())
+    paper_lp._notify_order_intent(_view())
     assert len(called) == 1 and called[0]["mode"] == "paper" and called[0]["current_price"] == 100.5
     # Real Live actionable ENTER -> emails with mode="live"
     _fake_loop("live")._notify_order_intent(_view())

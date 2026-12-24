@@ -25,7 +25,9 @@ class LightGateConfig:
     enable_fresh_macro_breakout: bool = True
     enable_fresh_macro_volume_surge: bool = True
     enable_vol_expansion: bool = True
-    enable_positioning_extreme: bool = True
+    # Disabled by default: 0% win rate (-6.23R, 0W/5L) on BTC 80-pt benchmark
+    # because extreme funding/crowding baits counter-trend fading.
+    enable_positioning_extreme: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

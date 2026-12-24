@@ -197,6 +197,7 @@ class LiveLoop:
         self._snapshot: dict = {}
         self._position_cache = None
         self._last_decision: Optional[dict] = None
+        self._last_notified_ref: Optional[str] = None
         self.started_ts = 0
         self.last_cycle_ts = 0
         self.last_cycle_at = 0
@@ -476,6 +477,9 @@ class LiveLoop:
                 return
             if v is None or getattr(v, "action", None) != "enter" or getattr(v, "intent", None) is None:
                 return
+            dec_ref = str(getattr(v, "decision_ref", "") or "")
+            if dec_ref and getattr(self, "_last_notified_ref", None) == dec_ref:
+                return
             runner_st = self.runner.status() or {}
             if runner_st.get("open") or runner_st.get("blocked"):
                 return
@@ -493,6 +497,8 @@ class LiveLoop:
             )
             notify_order_intent(symbol=self.symbol, mode=self.mode, view=v, sizing=sizing,
                                 runner_status=runner_st, current_price=current_price)
+            if dec_ref:
+                self._last_notified_ref = dec_ref
         except Exception as exc:  # noqa: BLE001 - email must never break trading
             log_event("email", "order_intent_notify_error", level="warn",
                       symbol=self.symbol, run_id=self.run_id, error=str(exc)[:300])
@@ -770,12 +776,19 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
     cfg = load_system_config()
     if not live_available():
         raise RuntimeError("Binance Spot Margin Cross credentials not configured")
-    try:
-        port = load_decision_portfolio(symbol)
-    except Exception as exc:  # noqa: BLE001 - unbound/broken binding must never start live
-        raise RuntimeError(f"live disabled for {symbol}: {exc}") from exc
-    if not bool((port.get("portfolio") or {}).get("live_enabled", True)):
-        raise RuntimeError(f"live disabled for {symbol} in config/strategy_decision.yaml")
+    if str(strategy_mode).lower() == "llm":
+        from src.pipeline.symbol_config import load_symbol_config
+        try:
+            load_symbol_config(symbol)
+        except Exception as exc:  # noqa: BLE001 - unregistered symbol must never start live
+            raise RuntimeError(f"live disabled for {symbol}: {exc}") from exc
+    else:
+        try:
+            port = load_decision_portfolio(symbol)
+        except Exception as exc:  # noqa: BLE001 - unbound/broken binding must never start live
+            raise RuntimeError(f"live disabled for {symbol}: {exc}") from exc
+        if not bool((port.get("portfolio") or {}).get("live_enabled", True)):
+            raise RuntimeError(f"live disabled for {symbol} in config/strategy_decision.yaml")
     _acquire_process_lock(cfg)
     with _LOCK:
         cur = _LIVE.get(symbol)
@@ -808,12 +821,19 @@ def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
     separate paper ledger, no Binance credentials/arm/orders."""
     symbol = symbol.upper()
     cfg = load_system_config()
-    try:
-        port = load_decision_portfolio(symbol)
-    except Exception as exc:  # noqa: BLE001 - unbound symbol must never start
-        raise RuntimeError(f"paper live disabled for {symbol}: {exc}") from exc
-    if not port.get("strategies"):
-        raise RuntimeError(f"paper live disabled for {symbol}: no strategy binding")
+    if str(strategy_mode).lower() == "llm":
+        from src.pipeline.symbol_config import load_symbol_config
+        try:
+            load_symbol_config(symbol)
+        except Exception as exc:  # noqa: BLE001 - unregistered symbol must never start
+            raise RuntimeError(f"paper live disabled for {symbol}: {exc}") from exc
+    else:
+        try:
+            port = load_decision_portfolio(symbol)
+        except Exception as exc:  # noqa: BLE001 - unbound symbol must never start
+            raise RuntimeError(f"paper live disabled for {symbol}: {exc}") from exc
+        if not port.get("strategies"):
+            raise RuntimeError(f"paper live disabled for {symbol}: no strategy binding")
     try:
         eq = float(equity_usdt)
     except (TypeError, ValueError):

@@ -278,7 +278,7 @@
     btn.textContent = chat ? "准备 chat prompt" : "LLM single run";
     notice.textContent = chat
       ? "不调用 API：生成与 API 相同的 prompt/input；复制到 chat，粘贴回复后导入。"
-      : "运行会先拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，再调用 DeepSeek Flash 一次。";
+      : "运行会先拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，再调用当前配置的 LLM 一次。";
   }
 
   function copyText(text) {
@@ -518,9 +518,9 @@
     if (!sq) return;
     var start = Date.now();
     btn.disabled = true; sel.disabled = true;
-    notice.textContent = "正在拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，并调用 DeepSeek Flash…（最多约 3 分钟）";
+    notice.textContent = "正在拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，并调用当前配置的 LLM…";
     timer = window.setInterval(function () {
-      notice.textContent = "正在拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，并调用 DeepSeek Flash… " +
+      notice.textContent = "正在拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，并调用当前配置的 LLM… " +
         Math.floor((Date.now() - start) / 1000) + "s";
     }, 1000);
     fetch("/api/tools/llm-strategy/single-run?symbol=" + encodeURIComponent(sel.value) + sq, { method: "POST" })

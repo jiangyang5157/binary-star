@@ -468,7 +468,8 @@ def run_offline_batch(
 
 def _selected_from_llm_record(rec: dict) -> Optional[dict]:
     dec = rec.get("decision")
-    if not isinstance(dec, dict) or dec.get("action") != "LIMIT":
+    action = dec.get("action") if isinstance(dec, dict) else None
+    if action not in ("LIMIT", "MARKET"):
         return None
     order = dec.get("order")
     if not isinstance(order, dict):
@@ -477,13 +478,30 @@ def _selected_from_llm_record(rec: dict) -> Optional[dict]:
     if side not in ("long", "short"):
         return None
     try:
-        lp = float(order["limit_price"])
         sl = float(order["stop_loss"])
         tp = float(order["take_profit"])
-        vh = int(float(order["valid_for_hours"]))
+        if action == "LIMIT":
+            lp = float(order["limit_price"])
+            vh = int(float(order["valid_for_hours"]))
+            if vh <= 0:
+                return None
+            order_intent = {
+                "order_type": "limit",
+                "entry": lp,
+                "limit_price": lp,
+                "stop_loss": sl,
+                "take_profit": tp,
+                "pending_timeout_min": vh * 60,
+            }
+        else:
+            ref = float(dec["reference_price"])
+            order_intent = {
+                "order_type": "market",
+                "entry": ref,
+                "stop_loss": sl,
+                "take_profit": tp,
+            }
     except (KeyError, TypeError, ValueError):
-        return None
-    if vh <= 0:
         return None
     return {
         "source_stage": "llm_strategy_run",
@@ -491,14 +509,7 @@ def _selected_from_llm_record(rec: dict) -> Optional[dict]:
         "release": "llm_single_run",
         "strategy": (rec.get("model") or {}).get("id") or "llm",
         "side": side,
-        "order_intent": {
-            "order_type": "limit",
-            "entry": lp,
-            "limit_price": lp,
-            "stop_loss": sl,
-            "take_profit": tp,
-            "pending_timeout_min": vh * 60,
-        },
+        "order_intent": order_intent,
     }
 
 

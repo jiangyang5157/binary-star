@@ -2,14 +2,48 @@
 {% block body_class %}v2-page{% endblock %}
 {% block title %}Overview — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Overview</h2><span class="hint">0-LLM strategy decisions · research counterfactual · actual execution (executed_order) · live</span></div>
+<div class="section-head"><h2>System Pipeline</h2><span class="hint">Click any stage to inspect</span></div>
+<div class="wf-bar" aria-label="Trading system workflow">
+  <a class="wf-node is-blue" href="/data">
+    <span class="wf-ico"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="8" cy="3.5" rx="5.2" ry="2"/><path d="M2.8 3.5v4c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2v-4"/><path d="M2.8 7.5v4c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2v-4"/></svg></span>
+    <span class="wf-text"><span class="wf-title">1. Market Data</span><span class="wf-sub">15m / 1h &amp; Observation</span></span>
+  </a>
+  <span class="wf-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l5 5-5 5"/></svg></span>
+  <a class="wf-node" href="/tools">
+    <span class="wf-ico"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12l4-4 3 2.5L14 4"/><path d="M10.5 4H14v3.5"/></svg></span>
+    <span class="wf-text"><span class="wf-title">2. TimesFM &amp; LLM</span><span class="wf-sub">Forecast &amp; Manual Run</span></span>
+  </a>
+  <span class="wf-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l5 5-5 5"/></svg></span>
+  <a class="wf-node is-green" href="/live">
+    <span class="wf-ico"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="1.5 8 4.5 8 6 3.5 9 12.5 10.5 8 14.5 8"/></svg></span>
+    <span class="wf-text"><span class="wf-title">3. Live Engine</span><span class="wf-sub">Gate · Guard · Execution</span></span>
+  </a>
+  <span class="wf-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l5 5-5 5"/></svg></span>
+  <a class="wf-node" href="/decisions">
+    <span class="wf-ico"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.2l1 1.1 2-2.2"/><path d="M7.5 4h6"/><path d="M2.5 8.2l1 1.1 2-2.2"/><path d="M7.5 8h6"/><path d="M2.5 12.2l1 1.1 2-2.2"/><path d="M7.5 12h6"/></svg></span>
+    <span class="wf-text"><span class="wf-title">4. Decisions</span><span class="wf-sub">LLM &amp; Rules Log</span></span>
+  </a>
+  <span class="wf-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l5 5-5 5"/></svg></span>
+  <a class="wf-node is-blue" href="/audits">
+    <span class="wf-ico"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.5l5 2v4c0 3-2.2 5.4-5 7-2.8-1.6-5-4-5-7v-4l5-2z"/><path d="M5.5 8l1.8 1.8L10.7 6"/></svg></span>
+    <span class="wf-text"><span class="wf-title">5. Audits &amp; PnL</span><span class="wf-sub">Actual &amp; Research</span></span>
+  </a>
+</div>
+
 <div id="v2-banner"></div>
+<div class="section-head"><h2>Active Symbols</h2><span class="hint">Bindings &amp; recent performance</span></div>
 <section id="v2-bindings"><div class="card"><div class="empty">Loading…</div></div></section>
 <div class="grid grid-4" id="v2-kpis" style="margin-top:16px"></div>
-<div class="section-head"><h2>Actual execution</h2><span class="hint">execution_outcome_audit · basis = executed_order · paper/live actual fills &amp; exits</span></div><div class="grid grid-4" id="v2-actual-kpis"></div><div id="v2-latest-actual" style="margin-top:12px"></div>
+
+<div class="section-head"><h2>Actual Execution</h2><span class="hint">Live &amp; Paper fills</span></div>
+<div class="grid grid-4" id="v2-actual-kpis"></div>
+<div id="v2-latest-actual" style="margin-top:12px"></div>
+
 <div style="margin-top:16px">
-  <div class="section-head"><h2>Latest decisions</h2><span class="hint">enter only · strategy / portfolio / LLM single-run</span></div><section class="card" id="v2-latest-decisions"><div class="empty">Loading…</div></section>
-  <div class="section-head"><h2>Latest audits</h2><span class="hint">research counterfactual + actual executed (executed_order; paper/live)</span></div><section class="card" id="v2-latest-audits"><div class="empty">Loading…</div></section>
+  <div class="section-head"><h2>Latest Decisions</h2><span class="hint">ENTER signals · LLM &amp; Python</span></div>
+  <section class="card" id="v2-latest-decisions"><div class="empty">Loading…</div></section>
+  <div class="section-head"><h2>Latest Audits</h2><span class="hint">Actual executed &amp; research counterfactual</span></div>
+  <section class="card" id="v2-latest-audits"><div class="empty">Loading…</div></section>
 </div>
 {% endblock %}
 {% block scripts %}<script src="/static/dashboard.js"></script>{% endblock %}

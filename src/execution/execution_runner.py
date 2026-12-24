@@ -326,26 +326,68 @@ class ExecutionRunner:
             if self._watermark_ts is None or view.ts > self._watermark_ts:
                 self._watermark_ts = view.ts
             return
-        # 2) PENDING entry (not entered yet): a newer valid ENTER replaces the pending
-        #    order (both market and resting limit); a HOLD or invalid intent leaves it alone.
-        replaced_any = False
-        if self._pending is not None:
-            if self._watermark_ts is not None and view.ts <= self._watermark_ts:
-                return
-            if view.intent is None:
-                self._watermark_ts = view.ts
+        # 2) Gate freshness + HOLD check before touching any resting pending order.
+        if self._watermark_ts is not None and view.ts <= self._watermark_ts:
+            return
+        if view.intent is None:
+            self._watermark_ts = view.ts
+            if self._pending is not None:
                 self._last_skip_ref = view.decision_ref
                 self._log("decision_skipped", reason="pending_hold", decision_ref=view.decision_ref,
                           decision_ts=view.ts, pending=(self._pending or {}).get("execution_ref"))
+            else:
+                self._last_skip_ref = None
+                self._log("decision_skipped", reason="hold", decision_ref=view.decision_ref, decision_ts=view.ts)
+            return
+        self._last_skip_ref = None
+        self._watermark_ts = view.ts
+        intent = view.intent
+        err = intent.validation_error()
+        if err:
+            self.last_error = "bad_intent: " + err
+            self._log("order_skipped", level="warn", reason="bad_intent", error=err,
+                      decision_ref=view.decision_ref, release=intent.release, side=intent.side,
+                      kept_pending=(self._pending or {}).get("execution_ref"))
+            return
+        # Validate sizing, price-band preflight, and idempotency BEFORE cancelling any
+        # existing pending order so an unexecutable new intent never destroys a good resting order.
+        sp = self.sizing(intent)
+        if not sp.ok or sp.qty <= 0:
+            self.last_error = "size_zero"
+            self._log("order_skipped", level="warn", reason=sp.reason or "size_zero",
+                      decision_ref=view.decision_ref, release=intent.release, priority=intent.priority,
+                      side=intent.side, qty=0, risk_base_usdt=sp.risk_base_usdt,
+                      risk_base_source=sp.risk_base_source, risk_pct=sp.risk_pct_effective,
+                      risk_usdt=round(sp.risk_usdt, 8), cap_usdt=sp.notional_cap_usdt,
+                      min_order_qty=sp.min_order_qty, entry_ref=intent.entry_ref, stop_loss=intent.stop_loss,
+                      kept_pending=(self._pending or {}).get("execution_ref"))
+            return
+        # Fail-closed price-band preflight (Binance PERCENT_PRICE_BY_SIDE): catch a
+        # predictably rejected OCO *before* cancelling an existing pending order or entering.
+        preflight = getattr(self.broker, "preflight_order", None)
+        if callable(preflight):
+            try:
+                pf_ok, pf_reason = preflight(intent)
+            except Exception as exc:  # noqa: BLE001 - unknown filter state -> do not enter
+                pf_ok, pf_reason = False, f"price_band_preflight_error: {exc}"
+            if not pf_ok:
+                self.last_error = "price_band_preflight"
+                self._log("order_skipped", level="warn", reason="price_band_preflight",
+                          detail=str(pf_reason), decision_ref=view.decision_ref,
+                          release=intent.release, side=intent.side, qty=sp.qty,
+                          stop_loss=intent.stop_loss, take_profit=intent.take_profit,
+                          limit_price=intent.limit_price, entry_ref=intent.entry_ref,
+                          kept_pending=(self._pending or {}).get("execution_ref"))
                 return
-            bad = view.intent.validation_error()
-            if bad:
-                self._watermark_ts = view.ts
-                self.last_error = "bad_intent: " + bad
-                self._log("order_skipped", level="warn", reason="bad_intent", error=bad,
-                          decision_ref=view.decision_ref, release=view.intent.release,
-                          side=view.intent.side, kept_pending=(self._pending or {}).get("execution_ref"))
-                return
+        execution_ref = make_execution_ref(self.symbol, view.decision_ref)
+        if self.ledger.has_execution(execution_ref) or self.ledger.has_decision(view.decision_ref):
+            self._log("decision_skipped", reason="already_handled", decision_ref=view.decision_ref,
+                      execution_ref=execution_ref)
+            return
+        # 3) Safe pending-order replacement (own resting pending + external exchange open orders):
+        #    only cancel now that the new intent is validated, sized, and preflight-approved.
+        replaced_any = False
+        if self._pending is not None:
             old = self._pending
             if not self._cancel_pending("superseded_by_newer_enter", bar_ts):
                 return  # keep old pending; not safe to place another until cancel succeeds
@@ -353,24 +395,6 @@ class ExecutionRunner:
             self._log("pending_replaced", reason="newer_enter", old_execution_ref=old["execution_ref"],
                       old_order_type=old.get("order_type"),
                       new_decision_ref=view.decision_ref, new_decision_ts=view.ts)
-            # fall through to atomic post-cancel check & submit the new ENTER
-        if self._watermark_ts is not None and view.ts <= self._watermark_ts:
-            return
-        self._last_skip_ref = None
-        if view.intent is None:
-            self._watermark_ts = view.ts
-            self._log("decision_skipped", reason="hold", decision_ref=view.decision_ref, decision_ts=view.ts)
-            return
-        self._watermark_ts = view.ts
-        intent = view.intent
-        err = intent.validation_error()
-        if err:
-            self.last_error = "bad_intent: " + err
-            self._log("order_skipped", level="warn", reason="bad_intent", error=err,
-                      decision_ref=view.decision_ref, release=intent.release, side=intent.side)
-            return
-        # 3) External unfilled open orders on exchange (e.g. manual Limit-only or Tools OTOCO):
-        #    cancel them before placing the new ENTER, then re-verify 0 position & 0 open orders.
         open_count_fn = getattr(self.broker, "open_order_count", None)
         if callable(open_count_fn):
             try:
@@ -410,37 +434,6 @@ class ExecutionRunner:
                     self._log("order_skipped", level="warn", reason="open_orders_remain_after_cancel",
                               remaining_orders=rem, decision_ref=view.decision_ref)
                     return
-        sp = self.sizing(intent)
-        if not sp.ok or sp.qty <= 0:
-            self.last_error = "size_zero"
-            self._log("order_skipped", level="warn", reason=sp.reason or "size_zero",
-                      decision_ref=view.decision_ref, release=intent.release, priority=intent.priority,
-                      side=intent.side, qty=0, risk_base_usdt=sp.risk_base_usdt,
-                      risk_base_source=sp.risk_base_source, risk_pct=sp.risk_pct_effective,
-                      risk_usdt=round(sp.risk_usdt, 8), cap_usdt=sp.notional_cap_usdt,
-                      min_order_qty=sp.min_order_qty, entry_ref=intent.entry_ref, stop_loss=intent.stop_loss)
-            return
-        # Fail-closed price-band preflight (Binance PERCENT_PRICE_BY_SIDE): catch a
-        # predictably rejected OCO *before* submitting an entry, not after the fill.
-        preflight = getattr(self.broker, "preflight_order", None)
-        if callable(preflight):
-            try:
-                pf_ok, pf_reason = preflight(intent)
-            except Exception as exc:  # noqa: BLE001 - unknown filter state -> do not enter
-                pf_ok, pf_reason = False, f"price_band_preflight_error: {exc}"
-            if not pf_ok:
-                self.last_error = "price_band_preflight"
-                self._log("order_skipped", level="warn", reason="price_band_preflight",
-                          detail=str(pf_reason), decision_ref=view.decision_ref,
-                          release=intent.release, side=intent.side, qty=sp.qty,
-                          stop_loss=intent.stop_loss, take_profit=intent.take_profit,
-                          limit_price=intent.limit_price, entry_ref=intent.entry_ref)
-                return
-        execution_ref = make_execution_ref(self.symbol, view.decision_ref)
-        if self.ledger.has_execution(execution_ref) or self.ledger.has_decision(view.decision_ref):
-            self._log("decision_skipped", reason="already_handled", decision_ref=view.decision_ref,
-                      execution_ref=execution_ref)
-            return
         self.ledger.record_submitted(execution_ref, view, intent, sp.qty, mode=self.mode)
         bside = "BUY" if intent.side == "LONG" else "SELL"
         expires_ts = None

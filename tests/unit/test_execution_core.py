@@ -418,3 +418,30 @@ def test_external_open_orders_replaced_and_abort_on_cancel_fill_race(tmp_path, m
     assert br_race.cancel_calls == 1
     assert r_race.last_error == "filled_during_cancel_race"
     assert [e for e in r_race.ledger.events() if e["type"] == "submitted"] == []
+
+    # Case C: preflight failure on newer ENTER must NOT cancel existing resting pending order
+    class PreflightFailBroker(ManualBroker):
+        def __init__(self):
+            super().__init__()
+            self.fail_preflight = False
+            self.cancel_calls = 0
+
+        def preflight_order(self, intent):
+            return (False, "band_exceeded") if self.fail_preflight else (True, "")
+
+        def cancel_all_symbol_orders(self, symbol):
+            self.cancel_calls += 1
+            return super().cancel_all_symbol_orders(symbol)
+
+    br_pf = PreflightFailBroker()
+    src3 = SeqSource([_view(TS, "p1")])
+    r_pf = _runner(cfg, tmp_path / "pf", source=src3, broker=br_pf)
+    r_pf.on_bar({"open_time": TS, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0})
+    old_ref = r_pf.status()["pending"]
+    assert old_ref is not None
+    br_pf.fail_preflight = True
+    src3.current = _view(TS + 900_000, "p2")
+    r_pf.on_bar({"open_time": TS + 900_000, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0})
+    assert br_pf.cancel_calls == 0
+    assert r_pf.status()["pending"] == old_ref
+    assert r_pf.last_error == "price_band_preflight"

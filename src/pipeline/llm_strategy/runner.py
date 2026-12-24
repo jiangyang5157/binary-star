@@ -260,6 +260,7 @@ def run_single_llm_strategy(
     include_forecast: bool = True,
     risk_pct: float = 1.0,
     cap_usdt: Optional[float] = None,
+    transport_kind: str = "api",
 ) -> dict:
     """Build input, make exactly one call, validate, annotate, persist.
 
@@ -273,16 +274,22 @@ def run_single_llm_strategy(
     inp = plan["input"]
     messages = plan["messages"]
     params = plan["params"]
-    run_key = _run_key(inp, messages=messages,
-                       params={k: v for k, v in params.items() if k != "base_url"},
+    key_params = {k: v for k, v in params.items() if k != "base_url"}
+    if transport_kind != "api":
+        # Separate identity per transport so Tools runs and LiveLoop runs never alias.
+        key_params = {**key_params, "transport_kind": transport_kind}
+    run_key = _run_key(inp, messages=messages, params=key_params,
                        prompt_hash_=plan["prompt_hash"])
     run_id = run_key[:16]
     path = _run_dir(symbol, cfg) / (ts_name(inp["decision_as_of_ms"]) + "_" + run_id + ".json")
     existing = read_json(path, default=None)
-    if isinstance(existing, dict) and existing.get("schema") == RUN_SCHEMA:
+    # Reuse a cached decision, but never a cached provider error (429/503/timeout):
+    # a retry for the same cutoff must actually call the provider again.
+    if (isinstance(existing, dict) and existing.get("schema") == RUN_SCHEMA
+            and existing.get("status") != "error"):
         return existing
 
-    record = build_run_record(symbol, plan, run_id=run_id, transport={"kind": "api"})
+    record = build_run_record(symbol, plan, run_id=run_id, transport={"kind": transport_kind})
     started = time.monotonic()
     try:
         call = llm_call or call_llm

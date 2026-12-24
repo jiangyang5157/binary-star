@@ -120,7 +120,7 @@ def test_latest_forecast_pair_falls_back_when_latest_snapshot_has_no_forecast(tm
 
 def test_forecast_tool_rejects_symbol_without_capability_summary():
     with pytest.raises(HTTPException) as exc:
-        forecast_tool_endpoint("ETHUSDT")
+        forecast_tool_endpoint("DOGEUSDT")
     assert exc.value.status_code == 404
 
 
@@ -167,7 +167,7 @@ def test_forecast_chart_snapshot_is_aligned_and_read_only(tmp_path):
 
 def test_forecast_chart_endpoint_validates_symbol_and_bars():
     with pytest.raises(HTTPException) as exc:
-        forecast_chart_endpoint("ETHUSDT", 168)
+        forecast_chart_endpoint("DOGEUSDT", 168)
     assert exc.value.status_code == 404
     with pytest.raises(HTTPException) as exc:
         forecast_chart_endpoint("XAUTUSDT", 10)
@@ -183,6 +183,6 @@ def test_dashboard_registers_forecast_tool_page_and_endpoint():
     assert 'id="fv-symbol"' in page and 'id="fv-refresh"' in page
     assert 'id="fv-chart"' in page and "/static/forecast_chart.js" in page
     assert 'id="fv-load"' not in page
-    assert c.get("/api/tools/forecast", params={"symbol": "ETHUSDT"}).status_code == 404
-    assert c.get("/api/tools/forecast/chart", params={"symbol": "ETHUSDT"}).status_code == 404
-    assert c.post("/api/tools/forecast/refresh", params={"symbol": "ETHUSDT"}).status_code == 404
+    assert c.get("/api/tools/forecast", params={"symbol": "DOGEUSDT"}).status_code == 404
+    assert c.get("/api/tools/forecast/chart", params={"symbol": "DOGEUSDT"}).status_code == 404
+    assert c.post("/api/tools/forecast/refresh", params={"symbol": "DOGEUSDT"}).status_code == 404
