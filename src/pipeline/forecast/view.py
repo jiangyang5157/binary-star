@@ -31,10 +31,30 @@ SUMMARY_PATHS = {
     "BTCUSDT": "research/forecast_eval/timesfm_capability_summary.json",
     "XAUTUSDT": "research/forecast_eval/xaut/timesfm_capability_summary.json",
 }
-DEFAULT_SPEC_PREFIXES = {
-    "ETHUSDT": "eth",
-    "SOLUSDT": "sol",
-}
+
+
+def _auto_discovered_prefixes() -> dict[str, str]:
+    """Auto-discover any instrument in `config/instruments.yaml` that has all 4 standard 1h forecast specs."""
+    from src.pipeline.symbol_config import all_symbols
+
+    spec_dir = Path(resolve_project_root()) / "config" / "forecast_inputs"
+    out: dict[str, str] = {}
+    if not spec_dir.is_dir():
+        return out
+    for sym in all_symbols():
+        s = str(sym).upper()
+        if s in SUMMARY_PATHS or not s.endswith("USDT"):
+            continue
+        prefix = s[:-4].lower()
+        required = (
+            f"{prefix}_log_range24_1h_t1024_h24_v1.yaml",
+            f"{prefix}_log_range72_1h_t1024_h72_v1.yaml",
+            f"{prefix}_log_rv24_1h_t1024_h24_v1.yaml",
+            f"{prefix}_log_rv72_1h_t1024_h72_v1.yaml",
+        )
+        if all((spec_dir / name).is_file() for name in required):
+            out[s] = prefix
+    return out
 VERDICT_LABELS = {
     "strong_baseline_passed": ("研究候选：通过当前门槛", "gold"),
     "strong_signal_coverage_fail": ("有信号，但区间覆盖不足", "warn"),
@@ -70,7 +90,7 @@ def _summary_for(symbol: str) -> dict:
         if not isinstance(summary, dict):
             raise ValueError(f"forecast capability summary not found: {rel}")
         return summary
-    prefix = DEFAULT_SPEC_PREFIXES.get(symbol)
+    prefix = _auto_discovered_prefixes().get(symbol)
     if prefix is None:
         raise ValueError(f"no forecast capability summary for {symbol}")
     # Zero-tuning default forecast view for LLM-enabled symbols (no fabricated backtest metrics).
@@ -92,7 +112,7 @@ def _summary_for(symbol: str) -> dict:
 
 
 def supported_symbols() -> list[str]:
-    return sorted(set(SUMMARY_PATHS) | set(DEFAULT_SPEC_PREFIXES))
+    return sorted(set(SUMMARY_PATHS) | set(_auto_discovered_prefixes()))
 
 
 def latest_forecast_pair(spec_id: str, cfg: dict, profile_id: str = MODEL_ID):

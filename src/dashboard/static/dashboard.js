@@ -397,7 +397,7 @@
       var d = await api("/api/performance?basis=" + encodeURIComponent(bas) + (mode ? "&mode=" + mode : "") + (sym ? "&symbol=" + encodeURIComponent(sym) : ""));
       var bb = document.getElementById("p2-basis-badge"); if (bb) { bb.textContent = "source: " + (d.basis_label || bas); bb.className = "badge " + (bas === "actual" ? "bull" : bas === "all" ? "neutral" : "warn"); }
       var sel = document.getElementById("p2-symbol");
-      if (sel.options.length <= 1) (["BTCUSDT", "XAUTUSDT"]).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
+      if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
       var k = [["Resolved n", d.n], ["Net R", rowNum(d.net_r)], ["Net PnL (USDT)", d.net_usdt == null ? "—" : "$" + fmt(d.net_usdt, 2)], ["PF", fmt(d.pf)], ["Worst R", rowNum(d.worst_r)], ["Avg R", rowNum(d.avg_r)], ["Max DD", fmt(d.max_dd_r)], ["Win", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%"], ["Fee R", fmt(d.fee_r)]];
       document.getElementById("p2-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span></div></section>'; }).join("");
       drawEquity(d.equity || [], metric, bas, d.net_usdt != null);
@@ -796,6 +796,7 @@
 
   async function initLogs() {
     var autoTimer = null, activeComp = "", page = 0, pageSize = 100, qTimer = null;
+    try { var b = await api("/api/bindings"); window.__knownSymbols = (b && b.symbols) || []; } catch (e) { window.__knownSymbols = []; }
     var fbox = document.querySelector(".filters");
     if (fbox) fbox.classList.add("lg-filters");   // backward compatible with cached old template
     function parseLog(rec) {
@@ -846,9 +847,15 @@
       var all = d.logs || []; var win = Number(document.getElementById("lg-window").value || 1440) * 60000;
       var now = Date.now();
       var inWin = all.filter(function (r) { return parseLog(r) >= now - win; });
-      var symbols = {}; inWin.forEach(function (r) { if (r.symbol) symbols[String(r.symbol).toUpperCase()] = 1; });
+      var symbols = {};
+      (window.__knownSymbols || []).forEach(function (s) { symbols[s] = 1; });
+      inWin.forEach(function (r) { if (r.symbol) symbols[String(r.symbol).toUpperCase()] = 1; });
       var symSel = document.getElementById("lg-symbol");
-      if (symSel.options.length <= 1) Object.keys(symbols).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; symSel.appendChild(o); });
+      if (symSel) {
+        var existing = {};
+        Array.prototype.forEach.call(symSel.options, function (o) { existing[o.value] = 1; });
+        Object.keys(symbols).sort().forEach(function (s) { if (!existing[s]) { var o = document.createElement("option"); o.value = s; o.textContent = s; symSel.appendChild(o); } });
+      }
       var comps = {}; inWin.forEach(function (r) { comps[r.component || "—"] = (comps[r.component || "—"] || 0) + 1; });
       var chips = document.getElementById("lg-chips");
       chips.innerHTML = '<button class="chip" data-comp="">All ' + inWin.length + '</button>' + Object.keys(comps).sort().map(function (c) { return '<button class="chip' + (activeComp === c ? " on" : "") + '" data-comp="' + esc(c) + '">' + esc(c) + ' ' + comps[c] + '</button>'; }).join("");

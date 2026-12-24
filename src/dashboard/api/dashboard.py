@@ -471,7 +471,8 @@ def dashboard_performance(symbol: Optional[str] = None,
             "basis": basis, "mode": mode or "all", "basis_label": label, "actual": basis == "actual",
             "execution_ref": None if basis == "research" else "per-row",
             "equity": eq, "by_release": _grp("release"), "by_side": _grp("side"),
-            "by_outcome": _grp("exit_reason"), "trades": list(reversed(rows[-200:]))}
+            "by_outcome": _grp("exit_reason"), "trades": list(reversed(rows[-200:])),
+            "symbols": _symbols()}
 
 
 @router.get("/data")
