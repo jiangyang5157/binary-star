@@ -258,7 +258,7 @@ def test_dashboard_exposes_llm_single_run_controls():
     nav_pos = [page.index('data-nav="' + path + '"') for path in nav_order]
     assert nav_pos == sorted(nav_pos) and "Data & Config</a>" in page
     assert '<option value="chat_manual" selected>' in page
-    assert 'id="ls-cap"' in page and 'data-no-spin="cap" value="500"' in page
+    assert 'id="ls-cap"' in page and 'data-no-spin="cap" value="1000"' in page
     assert "确认提交 Live LIMIT + OCO" in page
     js = c.get("/static/llm_strategy.js").text
     assert "提交 Live LIMIT + OCO" in js and "LIVE OTOCO available" in js
