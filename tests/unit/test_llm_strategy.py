@@ -9,6 +9,7 @@ import pytest
 
 from src.pipeline.llm_strategy import runner
 from src.pipeline.llm_strategy import live_submit
+from src.pipeline.llm_strategy import otoco_submit
 from src.pipeline.llm_strategy.input import build_llm_strategy_input, canonical_json, input_hash, sha256_text
 from src.pipeline.llm_strategy.validation import (
     _level_anchors, compute_facts, size_proposal, validate_proposal,
@@ -258,6 +259,9 @@ def test_dashboard_exposes_llm_single_run_controls():
     assert nav_pos == sorted(nav_pos) and "Data & Config</a>" in page
     assert '<option value="chat_manual" selected>' in page
     assert 'id="ls-cap"' in page and 'data-no-spin="cap" value="500"' in page
+    assert "确认提交 Live LIMIT + OCO" in page
+    js = c.get("/static/llm_strategy.js").text
+    assert "提交 Live LIMIT + OCO" in js and "LIVE OTOCO available" in js
     denied = c.post("/api/tools/llm-strategy/submit-live",
                     json={"symbol": "XAUTUSDT", "run_id": "not-used", "confirm": False})
     assert denied.status_code == 400 and "confirmation" in denied.json()["detail"]
@@ -289,159 +293,121 @@ def test_live_view_stays_available_when_validation_warns(tmp_path):
         live_submit.build_live_view(bad, now_ms=CUTOFF + 60_000)
 
 
-def test_manual_decision_source_is_one_shot_and_time_aware(tmp_path):
-    _, rec = _live_record(tmp_path)
-    view, _ = live_submit.build_live_view(rec, now_ms=CUTOFF + 60_000)
-    source = live_submit.ManualDecisionSource()
-    assert source.latest(SYMBOL, as_of=view.ts) is None
-    source.submit(view)
-    assert source.latest(SYMBOL, as_of=view.ts - 1) is None
-    assert source.latest(SYMBOL, as_of=view.ts) is view
+class _FakeOtocoClient:
+    """No position methods: an unexpected get_position call would fail this test."""
 
-
-class _FakeLiveLoop:
     def __init__(self):
-        self.symbol = SYMBOL
-        self.run_id = "live-test"
-        self.cap_usdt = 5000.0
-        self.llm_manual = True
-        self.llm_manual_source = live_submit.ManualDecisionSource()
+        self.calls = []
+        self.cancel_calls = []
+        self.order_list_id = 123
+        self.working_order_id = 111
+        self.list_order_status = "EXECUTING"
+        self.orders = [{"symbol": SYMBOL, "orderId": self.working_order_id,
+                        "status": "NEW", "executedQty": "0"}]
 
-    def status(self):
-        return {"running": True, "stopping": False, "pending": None,
-                "position": None, "pending_order": None, "last_error": ""}
+    def place_otoco_order_response(self, symbol, side, qty, entry_price, tp_price,
+                                    sl_trigger_price, sl_limit_price):
+        self.calls.append({"symbol": symbol, "side": side, "qty": qty,
+                           "entry_price": entry_price, "tp_price": tp_price,
+                           "sl_trigger_price": sl_trigger_price,
+                           "sl_limit_price": sl_limit_price})
+        return {"orderListId": self.order_list_id, "listOrderStatus": "EXECUTING",
+                "orderReports": [{"orderId": self.working_order_id, "status": "NEW"}]}
+
+    def get_margin_order_list(self, order_list_id):
+        return {"orderListId": order_list_id, "listOrderStatus": self.list_order_status,
+                "orders": self.orders}
+
+    def get_margin_order(self, symbol, order_id):
+        for row in self.orders:
+            if str(row.get("orderId")) == str(order_id):
+                return row
+        return None
+
+    def cancel_margin_order_list(self, symbol, order_list_id):
+        self.cancel_calls.append((symbol, order_list_id))
+        self.list_order_status = "ALL_DONE"
+        return True
 
 
-def _patch_live(monkeypatch, loop):
-    monkeypatch.setattr(live_submit.live_loop_module, "live_available", lambda: True)
-    monkeypatch.setattr(live_submit.live_loop_module, "get_live", lambda symbol: loop)
+def _patch_otoco_context(monkeypatch, cfg):
+    monkeypatch.setattr(otoco_submit, "load_system_config", lambda: cfg)
+    monkeypatch.setattr(otoco_submit.live_loop_module, "live_available", lambda: True)
 
 
-def test_submit_live_uses_existing_session_and_persists_confirmed_ticket(tmp_path, monkeypatch):
-    cfg, rec = _live_record(tmp_path, _limit(entry=101.0), "run_with_warning")
-    loop = _FakeLiveLoop()
-    _patch_live(monkeypatch, loop)
-    monkeypatch.setattr(live_submit, "load_system_config", lambda: cfg)
-    monkeypatch.setattr(live_submit, "_wait_for_outcome",
-                        lambda loop, ref, timeout=20: {"status": "pending", "order_id": "fake-oid", "execution_ref": "ex_fake"})
-    sub = live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
-    assert sub["status"] == "pending" and sub["user_confirmed"] is True
-    assert sub["validation"]["valid"] is False
-    assert sub["ticket"]["qty"] > 0 and sub["ticket"]["cap_usdt"] == 5000.0
-    assert loop.llm_manual_source.latest(SYMBOL).intent.side == "LONG"
-    assert live_submit.read_submission(SYMBOL, "run_with_warning", cfg)["run_id"] == "run_with_warning"
+def test_submit_otoco_uses_ticket_qty_without_position_precondition(tmp_path, monkeypatch):
+    cfg, rec = _live_record(tmp_path, run_id="run_otoco")
+    _, ticket = live_submit.build_live_view(rec, now_ms=CUTOFF + 60_000)
+    _patch_otoco_context(monkeypatch, cfg)
+    fake = _FakeOtocoClient()
+
+    sub = otoco_submit.submit_otoco_order(rec, now_ms=CUTOFF + 60_000, client=fake)
+
+    assert len(fake.calls) == 1
+    call = fake.calls[0]
+    assert call["side"] == "BUY" and call["qty"] == ticket["qty"]
+    assert call["entry_price"] == ticket["limit_price"]
+    assert call["tp_price"] == ticket["take_profit"] and call["sl_trigger_price"] == ticket["stop_loss"]
+    assert sub["submission_kind"] == "otoco" and sub["status"] == "pending"
+    assert sub["order_list_id"] == 123 and sub["working_order_id"] == 111
+    assert sub["ticket"]["qty"] == ticket["qty"]
+    assert live_submit.read_submission(SYMBOL, "run_otoco", cfg)["status"] == "pending"
     with pytest.raises(live_submit.LiveSubmitError, match="already has a live submission"):
-        live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
+        otoco_submit.submit_otoco_order(rec, now_ms=CUTOFF + 60_000, client=fake)
+    assert len(fake.calls) == 1
 
 
-def test_submit_live_creates_manual_only_session_with_no_strategy_cycle(tmp_path, monkeypatch):
-    cfg, rec = _live_record(tmp_path, run_id="run_new_session")
-    captured = {}
-    loop = _FakeLiveLoop()
-    loop.llm_manual = False
-    loop.llm_manual_source = None
-    _patch_live(monkeypatch, None)
-    def fake_start(symbol, **kw):
-        captured.update(kw)
-        captured["symbol"] = symbol
-        loop.llm_manual_source = kw["decision_source"]
-        return loop
-    monkeypatch.setattr(live_submit.live_loop_module, "start_live", fake_start)
-    monkeypatch.setattr(live_submit, "load_system_config", lambda: cfg)
-    monkeypatch.setattr(live_submit, "_wait_for_outcome",
-                        lambda loop, ref, timeout=20: {"status": "pending", "order_id": "fake-oid", "execution_ref": "ex_fake"})
-    sub = live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
-    assert sub["status"] == "pending" and captured["symbol"] == SYMBOL
-    assert captured["cycle_fn"] is live_submit._noop_cycle
-    assert isinstance(captured["decision_source"], live_submit.ManualDecisionSource)
-    assert captured["cap_usdt"] == 5000.0 and captured["min_decision_ts"] == 0
+def test_otoco_params_use_same_ticket_qty_for_entry_and_oco():
+    from src.infrastructure.binance.margin_client import BinanceMarginClient
+
+    class _Transport:
+        def __init__(self):
+            self.params = None
+
+        def sign_request(self, method, path, params):
+            self.params = (method, path, params)
+            return {"orderListId": 5}
+
+    transport = _Transport()
+    client = object.__new__(BinanceMarginClient)
+    client.client = transport
+    client._get_precisions = lambda symbol: (8, 2, 0)
+    resp = client.place_otoco_order_response("BTCUSDT", "BUY", 0.0083, 47500.0, 48800.0, 46850.0, 46840.0)
+    assert resp["orderListId"] == 5
+    method, path, p = transport.params
+    assert (method, path) == ("POST", "/sapi/v1/margin/order/otoco")
+    assert p["workingType"] == "LIMIT" and p["workingSide"] == "BUY"
+    assert p["workingQuantity"] == p["pendingQuantity"] == 0.0083
+    assert p["pendingAboveType"] == "LIMIT_MAKER"
+    assert p["pendingBelowType"] == "STOP_LOSS_LIMIT"
 
 
-def test_submit_live_requires_live_available_and_refuses_normal_strategy_session(tmp_path, monkeypatch):
-    cfg, rec = _live_record(tmp_path, run_id="run_not_available")
-    monkeypatch.setattr(live_submit.live_loop_module, "live_available", lambda: False)
-    with pytest.raises(live_submit.LiveSubmitError, match="not configured"):
-        live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
-    monkeypatch.setattr(live_submit.live_loop_module, "live_available", lambda: True)
-    loop = _FakeLiveLoop()
-    loop.llm_manual = False
-    monkeypatch.setattr(live_submit.live_loop_module, "get_live", lambda s: loop)
-    with pytest.raises(live_submit.LiveSubmitError, match="normal live strategy session"):
-        live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
+def test_otoco_refresh_tracks_fill_and_oco_close(tmp_path):
+    fake = _FakeOtocoClient()
+    sub = {"submission_kind": "otoco", "symbol": SYMBOL, "run_id": "r",
+           "status": "pending", "order_list_id": 123, "working_order_id": 111,
+           "ticket": {"qty": 0.0083, "valid_until_ms": CUTOFF + 24 * H}}
+    fake.orders[0].update({"status": "NEW", "executedQty": "0"})
+    otoco_submit.refresh_otoco_order(sub, client=fake, now_ms=CUTOFF + 60_000)
+    assert sub["status"] == "pending"
+
+    fake.orders[0].update({"status": "FILLED", "executedQty": "0.0083",
+                           "cummulativeQuoteQty": "394.25"})
+    fake.orders.append({"orderId": 222, "status": "NEW"})
+    otoco_submit.refresh_otoco_order(sub, client=fake, now_ms=CUTOFF + 60_000)
+    assert sub["status"] == "filled" and sub["filled_avg_price"] == pytest.approx(47500.0, abs=0.01)
+
+    fake.orders[1]["status"] = "FILLED"
+    fake.list_order_status = "ALL_DONE"
+    otoco_submit.refresh_otoco_order(sub, client=fake, now_ms=CUTOFF + 60_000)
+    assert sub["status"] == "closed"
 
 
-def test_wait_for_outcome_does_not_treat_an_unowned_position_as_filled():
-    class ExistingPositionLoop:
-        symbol = SYMBOL
-
-        def status(self):
-            return {"pending": None, "pending_order": {}, "owner": None,
-                    "position": {"side": "LONG", "qty": 0.015}, "last_error": ""}
-
-    outcome = live_submit._wait_for_outcome(ExistingPositionLoop(), "not-ours", timeout=0.01)
-    assert outcome["status"] == "queued"
-
-    owner = live_submit.make_execution_ref(SYMBOL, "dec")
-
-    class FilledLoop(ExistingPositionLoop):
-        def status(self):
-            return {"pending": None, "pending_order": {}, "owner": owner,
-                    "position": {"side": "LONG", "qty": 0.01}, "last_error": ""}
-
-    assert live_submit._wait_for_outcome(FilledLoop(), "dec", timeout=0.1)["status"] == "filled"
-
-
-def test_submit_live_refuses_new_manual_session_blocked_by_orphan_position(tmp_path, monkeypatch):
-    cfg, rec = _live_record(tmp_path, run_id="run_orphan_refused")
-    loop = _FakeLiveLoop()
-    loop.llm_manual = False
-    loop.llm_manual_source = None
-
-    class _OrphanLoop(_FakeLiveLoop):
-        def status(self):
-            st = super().status()
-            st.update({"blocked": "orphan_position", "owner": None,
-                       "position": {"side": "LONG", "qty": 0.015}})
-            return st
-
-    loop.__class__ = _OrphanLoop
-    _patch_live(monkeypatch, None)
-    stopped = []
-    monkeypatch.setattr(live_submit.live_loop_module, "stop_live", lambda s: stopped.append(s))
-
-    def fake_start(symbol, **kw):
-        loop.llm_manual_source = kw["decision_source"]
-        return loop
-
-    monkeypatch.setattr(live_submit.live_loop_module, "start_live", fake_start)
-    monkeypatch.setattr(live_submit, "load_system_config", lambda: cfg)
-    with pytest.raises(live_submit.LiveSubmitError, match="orphan_position"):
-        live_submit.submit_live_order(rec, now_ms=CUTOFF + 60_000)
-    assert stopped == [SYMBOL]
-    assert loop.llm_manual_source.latest(SYMBOL) is None
-    assert live_submit.read_submission(SYMBOL, "run_orphan_refused", cfg) is None
-
-
-def test_manual_source_enters_real_execution_runner_without_strategy_cycle(tmp_path, monkeypatch):
-    """One fake-broker tick: manual source -> OrderIntent -> ExecutionRunner pending limit."""
-    from src.execution.live_loop import LiveLoop
-    from tests.unit.test_live_broker import FakeLiveBroker
-    cfg, rec = _live_record(tmp_path, _limit(entry=101.0))
-    view, ticket = live_submit.build_live_view(rec, now_ms=CUTOFF + 60_000)
-    broker = FakeLiveBroker()
-    source = live_submit.ManualDecisionSource()
-    loop = LiveLoop(SYMBOL, cfg=cfg, broker=broker, decision_source=source,
-                    cycle_fn=live_submit._noop_cycle, min_decision_ts=0, tick_seconds=1.0,
-                    cap_usdt=5000.0, ledger_root=tmp_path)
-    loop.tick(CUTOFF + 60_000)
-    assert loop.status().get("pending") is None
-    source.submit(view)
-    loop.tick(CUTOFF + 62_000)
-    st = loop.status()
-    assert st["pending"] is not None
-    po = st["pending_order"]
-    assert po["decision_ref"] == view.decision_ref
-    assert po["side"] == "LONG" and po["entry_ref"] == 101.0 and po["qty"] == ticket["qty"]
-    assert po["stop_loss"] == 97.0 and po["take_profit"] == 103.0
-    assert st["risk_pct_effective"] == pytest.approx(1.0)
-    assert st["risk_base_usdt"] == 5000.0
+def test_otoco_expiry_cancels_unfilled_order_list():
+    fake = _FakeOtocoClient()
+    sub = {"submission_kind": "otoco", "symbol": SYMBOL, "run_id": "r",
+           "status": "pending", "order_list_id": 123, "working_order_id": 111,
+           "ticket": {"qty": 0.0083, "valid_until_ms": 1000}}
+    otoco_submit.refresh_otoco_order(sub, client=fake, now_ms=2000)
+    assert sub["status"] == "cancelled" and sub["cancel_reason"] == "expired"
+    assert fake.cancel_calls == [(SYMBOL, 123)]

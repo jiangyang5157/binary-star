@@ -34,8 +34,8 @@ not an order until the user explicitly confirms the live popup (§12).
 ### Non-goals for this version
 
 - v0 originally had no live order. That was later replaced by explicit,
-  user-confirmed live LIMIT submission through a manual-only LiveLoop (§12);
-  it still does not change StrategyDecision / portfolio.
+  user-confirmed live LIMIT + OCO submission through the independent OTOCO
+  sender (§12); it still does not change StrategyDecision / portfolio.
 - No strategy templates, named setups, indicator recipes, direction gates, RR
   thresholds, confidence-based scoring, or critic/debate loop. A self-reported
   `confidence` is recorded as a diagnostic only; it is uncalibrated and never
@@ -130,8 +130,8 @@ Lessons for this design:
 5. **Record first.** Save exactly what the model saw, what it returned, what
    we validated, and the identities of the input artifacts.
 6. **Explicit execution only.** v0 had no execution path. Later (§12) an
-   explicitly user-confirmed LIMIT becomes an `OrderIntent` through a
-   manual-only LiveLoop; no strategy/portfolio binding is written.
+   explicitly user-confirmed LIMIT becomes a standalone margin OTOCO ticket
+   (LIMIT entry + qty-matched OCO); no strategy/portfolio binding is written.
 
 ## 4. Single-run workflow
 
@@ -623,7 +623,7 @@ strategy layer:
   - expandable raw JSON / input / prompt hash for debugging;
 - v0 originally showed a read-only research proposal with no execute button.
   This was superseded by §12: the ticket now shows cap/risk and a
-  **"提交 Live LIMIT"** button that opens a confirmation popup.
+  **"提交 Live LIMIT + OCO"** button that opens a confirmation popup.
 
 ## 10. Decisions to confirm before implementation
 
@@ -666,15 +666,15 @@ Suggested defaults (all easy to change in design):
 - our earlier docs in `docs/archive/legacy-2026-12/notes/`: LLM-as-strategy
   design + pilot results.
 
-## 12. Explicit live LIMIT submission (added after UX review)
+## 12. Explicit live LIMIT + OCO submission (added after UX review)
 
 The user explicitly required **live**, not paper, and made Python validation
 advisory for the ticket. The route is:
 
 ```text
-LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT」
+LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT + OCO」
           → popup + checkbox → POST /api/tools/llm-strategy/submit-live
-          → manual-only LiveLoop → existing ExecutionRunner → Binance broker
+          → independent OTOCO sender → Binance margin
 ```
 
 ### Behaviour
@@ -688,28 +688,30 @@ LLM LIMIT → ticket (cap/risk/qty) → user clicks 「提交 Live LIMIT」
 - The popup shows side, limit/SL/TP, qty, notional, risk %, risk budget, cap,
   estimated max loss, validity, and all validation warnings; the checkbox must
   be ticked to enable confirm. This is the only execution consent gate.
-- The submit creates or reuses a **manual-only LiveLoop** for that symbol:
-  `cycle_fn` is a no-op (no local strategy cycle), `ManualDecisionSource`
-  supplies the confirmed `DecisionView`, and the existing
-  `ExecutionRunner`/`BinanceMarginBroker`/`ExecutionLedger` handle the order,
-  fill, OCO/TP/SL protection and Guardian. If a normal strategy live session or
-  another pending/open position exists, submit is refused.
-- A freshly started manual loop is rechecked against reconcile state before
-  the decision is submitted. `orphan_position` (broker position with no ledger
-  owner) refuses the submission, stops the newly started loop, and writes no
-  submission record. `_wait_for_outcome` marks `filled` only when
-  `status.owner == execution_ref`, not merely because any position exists.
-- `qty` shown is the same `preview_sizing` calculation the ExecutionRunner
-  will use; `risk_budget = cap_usdt * risk_pct / 100`. The ticket uses
-  `preview_sizing` and the effective fee from `ExecutorConfig`.
-- `valid_for_hours` becomes an absolute expiry from `decision_as_of_ms`;
-  the remaining time is passed as `pending_timeout_min`. Expired tickets are
-  refused rather than silently extended. `valid_for_hours` can be >72 for the
-  advisory validator; the execution expiry still applies.
-- One `run_id` can submit at most once; the ExecutionLedger decision_ref
-  (`llm_strategy_run:<run_id>`) enforces it. Confirmations and outcomes are
-  written as `llm_strategy_live_submission/v1` under
-  `data/live_fut_15m/<SYMBOL>/llm_strategy_submission/<run_id>.json`.
+- The submit is sent by the dedicated `otoco_submit.py`, **not** a manual
+  LiveLoop or ExecutionRunner. It uses the shared `build_live_view()` ticket
+  (OrderIntent validation + `preview_sizing`) and the shared cost/slippage
+  helper for the SL-limit price.
+- Binance Spot Margin OTOCO: a working LIMIT entry and a post-fill OCO pair.
+  `workingQuantity == pendingQuantity == ticket.qty`; the OCO protects only
+  this ticket's qty. It does not read or adopt an existing broker position,
+  so existing BTC/margin holdings neither block the ticket nor get modified.
+- The normal LiveLoop/ExecutionRunner one-owner-per-symbol rule is unchanged
+  and remains separate. This ticket does not write the live
+  `execution/ledger.jsonl`.
+- `qty` shown is the same `preview_sizing` calculation shared with the normal
+  execution path; `risk_budget = cap_usdt * risk_pct / 100`.
+- `valid_for_hours` becomes `valid_until_ms` from `decision_as_of_ms`.
+  Expired tickets are refused. The OTOCO working order is GTC; a monitor
+  cancels an unfilled ticket at expiry. A partially filled working ticket at
+  expiry is flagged for manual protection rather than cancelled into a naked
+  partial position.
+- One `run_id` can submit at most once; the submission record enforces it.
+  Confirmations and OTOCO state are written as
+  `llm_strategy_live_submission/v1` under
+  `data/live_fut_15m/<SYMBOL>/llm_strategy_submission/<run_id>.json`
+  (`submission_kind=otoco`, `order_list_id`, statuses and fill data). Status
+  is refreshed from Binance by the background monitor.
 
 **Account input update (2026-12-24):** the old config block
 `account.risk_budget_usdt / max_notional_usdt` was removed. The Tools page now
@@ -732,9 +734,8 @@ compatibility helper (`account_cap_risk`).
 `load_executor_config` did not read `config/execution.yaml taker_fee_rate`
 (0.00075) and fell back to the dataclass default 0.001. This made
 `ExecutionRunner` size a different qty from the LLM ticket's `size_proposal`.
-`load_executor_config` now reads the configured fee, and the live ticket uses
-the same `preview_sizing` as the runner. The fake-broker test asserts the
-accepted qty, SL/TP, risk pct and risk base match exactly.
+`load_executor_config` now reads the configured fee, and the independent
+OTOCO ticket shares `build_live_view`/`preview_sizing` with the normal path.
 
 ### Not tested against Binance
 

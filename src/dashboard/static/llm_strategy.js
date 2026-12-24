@@ -185,16 +185,20 @@
   function submissionHtml(rec) {
     var s = currentSubmission;
     if (!s || s.run_id !== rec.run_id) return "";
-    var label = s.status === "pending" ? "LIVE LIMIT 已挂单"
-      : (s.status === "filled" ? "LIVE 已成交"
+    var label = s.status === "pending" ? "LIVE LIMIT + OCO 已挂单"
+      : (s.status === "filled" ? "LIVE 已成交 · OCO 保护中"
       : (s.status === "queued" ? "已提交，等待执行"
-      : (s.status === "rejected" ? "LIVE 未提交" : s.status)));
+      : (s.status === "closed" ? "LIVE 已结束"
+      : (s.status === "cancelled" ? "LIVE 已撤单"
+      : (s.status === "rejected" ? "LIVE 未提交" : s.status)))));
     var cls = s.status === "filled" ? "gold"
       : ((s.status === "pending" || s.status === "rejected") ? "warn" : "neutral");
     var line = "qty " + esc(s.ticket && s.ticket.qty) + " · limit " +
       esc(num(s.ticket && s.ticket.limit_price, 2)) + " · " +
       esc(s.decision_ref || "");
+    if (s.order_list_id != null) line += " · orderList " + esc(s.order_list_id);
     if (s.order_id) line += " · order " + esc(s.order_id);
+    if (s.order_list_status) line += " · " + esc(s.order_list_status);
     if (s.error) line += " · " + esc(s.error);
     return '<div class="ls-submission">' + badge(label, cls) + " " + line + "</div>";
   }
@@ -243,7 +247,7 @@
       if (liveTicketReady(rec)) {
         var acct = (rec.input && rec.input.account_context) || {};
         var an = accountNums(acct);
-        html += '<div class="ls-livebar"><button type="button" class="btn sm primary" id="ls-live-submit">提交 Live LIMIT</button>' +
+        html += '<div class="ls-livebar"><button type="button" class="btn sm primary" id="ls-live-submit">提交 Live LIMIT + OCO</button>' +
           '<span class="small muted" title="Frozen in this run account_context">' +
           "risk " + esc(num(an.budget, 2)) + " USDT · cap " + esc(num(an.cap, 2)) +
           " USDT</span>" +
@@ -260,7 +264,7 @@
         request_hash: rec.request_hash, validation: rec.validation, usage: rec.response && rec.response.usage,
         runtime_ms: rec.runtime_ms, transport: rec.transport, input: rec.input
       }, null, 2)) + "</pre></details>";
-    html += '<div class="small muted ls-foot">LLM 原始提案 · Python validation 仅为提醒 · 确认后提交 Live LIMIT，由 ExecutionRunner 接管</div></div>';
+    html += '<div class="small muted ls-foot">LLM 原始提案 · Python validation 仅为提醒 · 确认后提交独立 Live LIMIT + OCO（OTOCO），不进入 LiveLoop</div></div>';
     out.innerHTML = html;
     var liveBtn = document.getElementById("ls-live-submit");
     if (liveBtn) liveBtn.onclick = openConfirm;
@@ -365,19 +369,8 @@
       note.textContent = "此 run 已有 Live 提交记录；不会重复下单。";
       return;
     }
-    var sess = (liveInfo.sessions || {})[currentRecord && currentRecord.symbol];
-    if (sess && sess.running && !sess.manual_only) {
-      b.disabled = true;
-      note.textContent = "普通 Live 策略 session 正在运行；先停止，才能提交 LLM 单。";
-      return;
-    }
-    if (sess && (sess.pending || sess.position)) {
-      b.disabled = true;
-      note.textContent = "LLM Live session 有 pending / position；当前不能提交新单。";
-      return;
-    }
     b.disabled = false;
-    note.textContent = "LIVE available · 点击后仍需二次确认";
+    note.textContent = "LIVE OTOCO available · 点击后仍需二次确认";
   }
 
   function refreshLiveState() {
@@ -405,6 +398,9 @@
       '<span>Est. max loss</span><b class="num">' + esc(num(s.estimated_max_loss_usdt, 2)) + " USDT</b>" +
       '<span>Valid for</span><b>' + esc(o.valid_for_hours) + " h from decision cutoff</b>" +
       "</div>";
+    html += '<div class="small muted" style="margin:6px 0 8px">Binance OTOCO：working LIMIT entry 完全成交后，自动挂本单 qty ' +
+      esc(s.qty != null ? s.qty : "—") + " 的 OCO（TP " + esc(num(o.take_profit, 4)) + " / SL " +
+      esc(num(o.stop_loss, 4)) + "）；已有其他仓位不参与。</div>";
     if (errs.length) {
       html += '<div class="notice warn"><b>Python validation 提醒（不阻断提交）</b><ul class="ls-warn-list"><li>' +
         errs.map(esc).join("</li><li>") + "</li></ul></div>";

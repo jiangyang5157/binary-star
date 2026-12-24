@@ -368,6 +368,16 @@ def llm_strategy_latest(symbol: str = "XAUTUSDT") -> dict[str, Any]:
     if rec and rec.get("run_id"):
         from src.pipeline.llm_strategy.live_submit import read_submission
         sub = read_submission(sym, str(rec["run_id"]))
+        try:
+            from src.pipeline.llm_strategy.otoco_submit import refresh_submission
+            sub = refresh_submission(sym, str(rec["run_id"])) or sub
+        except Exception:  # noqa: BLE001 - a stale status must not break the read endpoint
+            pass
+        try:
+            from src.pipeline.llm_strategy.otoco_submit import ensure_otoco_monitor
+            ensure_otoco_monitor()
+        except Exception:  # noqa: BLE001
+            pass
     from src.pipeline.llm_strategy.chat import configured_channel, latest_pending_chat_request
     return {"record": rec, "submission": sub, "channel": configured_channel(),
             "chat_request": latest_pending_chat_request(sym)}
@@ -433,12 +443,14 @@ async def llm_strategy_import_chat(req: LLMChatImportRequest) -> dict[str, Any]:
 
 @router.post("/llm-strategy/submit-live")
 async def llm_strategy_submit_live(req: LLMSubmitLiveRequest) -> dict[str, Any]:
-    """Submit one user-confirmed LLM LIMIT to the live execution path.
+    """Submit one user-confirmed LLM LIMIT as an independent OTOCO ticket.
 
-    This is an explicit real-order action. Python validation is advisory; the
-    existing OrderIntent/ExecutionRunner/broker constraints are not bypassed.
+    This is an explicit real-order action. The ticket is a working LIMIT plus
+    its post-fill TP/SL OCO for exactly the ticket qty. It does not use the
+    normal live strategy loop's one-position-per-symbol predicate.
     """
-    from src.pipeline.llm_strategy.live_submit import LiveSubmitError, submit_live_order
+    from src.pipeline.llm_strategy.live_submit import LiveSubmitError
+    from src.pipeline.llm_strategy.otoco_submit import ensure_otoco_monitor, submit_otoco_order
     from src.pipeline.llm_strategy.runner import read_run
     from src.pipeline.forecast.view import supported_symbols
     from src.utils.symbol_utils import resolve_symbol
@@ -455,7 +467,8 @@ async def llm_strategy_submit_live(req: LLMSubmitLiveRequest) -> dict[str, Any]:
     if rec is None:
         raise HTTPException(status_code=404, detail="LLM strategy run not found")
     try:
-        sub = await asyncio.to_thread(submit_live_order, rec)
+        sub = await asyncio.to_thread(submit_otoco_order, rec)
+        ensure_otoco_monitor()
     except LiveSubmitError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

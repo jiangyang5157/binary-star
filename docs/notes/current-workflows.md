@@ -13,8 +13,8 @@ Step1 raw history (klines + derived)
    │                                              └─→ OrderIntent → ExecutionRunner → broker
    └─→ Step2F ForecastInput → TimesFM → Forecast (quantiles only)
                                                 └─→ context for LLM single-run
-LLM single-run → HOLD / LIMIT proposal → (explicit confirmation) → manual-only LiveLoop → ExecutionRunner
-ExecutionLedger → execution_outcome_audit
+LLM single-run → HOLD / LIMIT proposal → (explicit confirmation) → independent OTOCO sender → Binance margin
+(working LIMIT → post-fill OCO TP/SL, qty = ticket qty; separate from LiveLoop/ExecutionLedger)
 ```
 
 Step2 Observation is state, not an action. Step2F Forecast is distribution, not
@@ -44,7 +44,7 @@ LiveLoop.tick (per symbol, default 15s)
 ```
 
 - `LiveLoop` has one thread, broker, runner, ledger per symbol; one owner per
-  symbol.
+  symbol. The independent LLM OTOCO ticket is not part of that model.
 - Current profile is `15m_1h_m15`: 15m decision grid, 1h macro.
 - `strategy_decision.run` writes `strategy_decision` for a single release and
   `portfolio_decision` for multi-release selection. `decision_source_for` uses
@@ -127,31 +127,37 @@ it; never used for sizing, filtering, ranking, or gating). No qty from the LLM.
 Validation warnings do not remove the ticket or block submission; the LLM
 values are never auto-edited.
 
-**Live submission path (not paper):**
+**Independent live OTOCO submission path (not paper):**
 
 ```text
-user clicks 「提交 Live LIMIT」 → modal + checkbox
+user clicks 「提交 Live LIMIT + OCO」 → modal + checkbox
   → POST /api/tools/llm-strategy/submit-live
-  → OrderIntent (limit) + preview_sizing
-  → manual-only LiveLoop (cycle_fn no-op, no local strategy cycle)
-  → ExecutionRunner → BinanceMarginBroker → ledger
+  → shared ticket builder: OrderIntent (limit) + preview_sizing
+  → BinanceMarginClient.place_otoco_order_response
+  → working LIMIT entry + post-fill OCO (TP/SL), both quantities = ticket.qty
 ```
 
 - One `run_id` submits at most once; submission record is
   `llm_strategy_live_submission/v1`.
-- Requires no normal live strategy session for the symbol and no
-  pending/position. A manual-only loop is reused after its first creation.
-- `valid_for_hours` becomes an absolute expiry from decision cutoff.
+- The independent sender does not read or modify the broker position. Existing
+  BTC/margin positions are external and do not block the ticket. The OCO
+  pending quantity is exactly this ticket's qty; existing quantity is not
+  protected or changed by it. It does not start a manual LiveLoop and must not
+  write the live `execution/ledger.jsonl`.
+- `valid_for_hours` becomes an absolute expiry from decision cutoff. The OTOCO
+  working order is GTC; the submission monitor cancels an unfilled working
+  ticket at expiry. A partially filled working order is flagged for manual
+  protection rather than cancelled into an unprotected partial position.
 - `risk_pct` (Risk %, default 1.0) and `cap_usdt` (Cap USDT, default 500, required) are
   Tools inputs at run/prepare time, frozen into `account_context`; `risk_budget`
   is derived (`cap_usdt * risk_pct / 100`), not LLM output. `taker_fee_rate`
   remains read-only from execution config. Legacy records with
   `risk_budget_usdt/max_notional_usdt` are still readable.
-- Before accepting a manual live submission, reconciliation must be `flat`
-  (no broker position, pending order, or ledger mismatch). An
-  `orphan_position` blocks the submit (no order is sent) and starts no
-  accepted outcome; `_wait_for_outcome` marks `filled` only when the ledger
-  owner equals this `execution_ref`.
+- OTOCO submission state is stored with the submission (`order_list_id`,
+  working order id, list/working status, filled qty/price). Status is refreshed
+  from Binance and the background monitor runs while a ticket is pending or
+  filled. The old manual-only LiveLoop submission code is removed; ordinary
+  live strategy one-position rules are unchanged.
 - No real-money canary of this path has been performed; tests use fake brokers.
 
 ### Channel switch — API vs chat_manual
@@ -257,8 +263,9 @@ These are the actual side/alternative flows beside the main live loop:
    observation + latest closed 1h snapshot + TimesFM; writes forecasts, no order.
 2. **On-demand LLM single-run** — one frozen input, one model call; optional
    explicit live LIMIT submit; not part of the scheduled local strategy cycle.
-3. **Manual-only LiveLoop** — same ExecutionRunner/broker/ledger but
-   `cycle_fn` noop; exists only for confirmed LLM tickets.
+3. **Independent LLM OTOCO ticket** — after explicit confirmation, a working
+   margin LIMIT plus post-fill OCO for exactly the ticket qty; separate from
+   LiveLoop/ExecutionRunner and unaffected by existing broker positions.
 4. **Paper Live** — same loop with PaperBroker and separate paper ledger.
 5. **Offline research harness/Gate** — `scripts/research_audit.py`,
    `scripts/experiment_gate.py`; no live side effects; recorded in

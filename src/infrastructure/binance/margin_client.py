@@ -524,7 +524,9 @@ class BinanceMarginClient:
             logger.error(f"OCO failed (network) | symbol={symbol} | error={e}")
             return False
 
-    def place_otoco_order(self, symbol: str, side: str, qty: float, entry_price: float, tp_price: float, sl_trigger_price: float, sl_limit_price: float) -> Optional[int]:
+    def place_otoco_order_response(self, symbol: str, side: str, qty: float, entry_price: float,
+                                    tp_price: float, sl_trigger_price: float,
+                                    sl_limit_price: float) -> Optional[dict]:
         """Places an OTOCO order specifying entry, and nested TP/SL.
 
         TP/SL prices are directionally rounded using the pending (exit) side:
@@ -569,7 +571,47 @@ class BinanceMarginClient:
             resp = self.client.sign_request("POST", "/sapi/v1/margin/order/otoco", params)
             order_list_id = resp.get("orderListId")
             logger.info(f"OTOCO placed | symbol={symbol} | order_list_id={order_list_id}")
-            return order_list_id
+            return resp if isinstance(resp, dict) and order_list_id is not None else None
         except Exception as e:
             logger.error(f"OTOCO failed | symbol={symbol} | error={e}")
             return None
+
+    def place_otoco_order(self, symbol: str, side: str, qty: float, entry_price: float,
+                          tp_price: float, sl_trigger_price: float,
+                          sl_limit_price: float) -> Optional[int]:
+        resp = self.place_otoco_order_response(
+            symbol, side, qty, entry_price, tp_price, sl_trigger_price, sl_limit_price)
+        return int(resp["orderListId"]) if resp and resp.get("orderListId") is not None else None
+
+    def get_margin_order_list(self, order_list_id: int) -> Optional[dict]:
+        """Read one margin OCO/OTOCO order list (read-only)."""
+        try:
+            resp = self.client.get_margin_oco_order(orderListId=int(order_list_id))
+            return resp if isinstance(resp, dict) else None
+        except Exception as e:  # noqa: BLE001
+            logger.error(f"margin order list fetch failed | order_list_id={order_list_id} | error={e}")
+            return None
+
+    def get_margin_order(self, symbol: str, order_id) -> Optional[dict]:
+        """Read one margin order's fill status (read-only)."""
+        try:
+            resp = self.client.margin_order(symbol=symbol, orderId=int(order_id))
+            return resp if isinstance(resp, dict) else None
+        except Exception as e:  # noqa: BLE001
+            logger.error(f"margin order fetch failed | symbol={symbol} | order_id={order_id} | error={e}")
+            return None
+
+    def cancel_margin_order_list(self, symbol: str, order_list_id: int) -> bool:
+        """Cancel an entire margin OCO/OTOCO order list."""
+        try:
+            self.client.cancel_margin_oco_order(symbol=symbol, orderListId=int(order_list_id))
+            logger.info(f"margin order list cancelled | symbol={symbol} | order_list_id={order_list_id}")
+            return True
+        except ClientError as e:
+            if e.error_code == -2011:  # unknown order list: already gone
+                return True
+            logger.error(f"margin order list cancel failed | order_list_id={order_list_id} | error={e.error_message}")
+            return False
+        except Exception as e:  # noqa: BLE001
+            logger.error(f"margin order list cancel failed | order_list_id={order_list_id} | error={e}")
+            return False

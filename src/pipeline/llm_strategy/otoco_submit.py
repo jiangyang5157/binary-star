@@ -1,0 +1,284 @@
+"""Independent OTOCO sender for a confirmed LLM single-run LIMIT ticket.
+
+This path deliberately does not use LiveLoop/ExecutionRunner: those manage one
+owned position per symbol and read the broker's *net* position.  A single-run
+ticket is an independent limit entry with its own TP/SL OCO, so its quantity is
+the ticket qty even when the margin account already holds other BTC.
+
+The shared ticket construction (OrderIntent validation and preview_sizing)
+still lives in ``live_submit.build_live_view``.  This module only adds the
+exchange transport and its own OTOCO submission state.
+"""
+from __future__ import annotations
+
+import math
+import threading
+import time
+from typing import Optional
+
+from src.execution import live_loop as live_loop_module
+from src.execution.executor import buffered_sl
+from src.pipeline.data import load_system_config
+from src.pipeline.strategy_decision.config import cost_model
+from src.store.io import read_json
+from src.store.keys import now_iso
+from src.store.paths import data_root_for
+
+from .live_submit import (
+    SUBMISSION_SCHEMA, LiveSubmitError,
+    build_live_view, read_submission, write_submission,
+)
+
+OTOCO_KIND = "otoco"
+ACTIVE_STATUSES = {"pending", "filled"}
+TERMINAL_STATUSES = {"closed", "cancelled", "rejected"}
+_MONITOR_INTERVAL_SECONDS = 10.0
+_SUBMIT_LOCK = threading.Lock()
+_monitor_lock = threading.Lock()
+_monitor_started = False
+
+
+def _num(value) -> Optional[float]:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def _entry_side(side: str) -> str:
+    return "BUY" if str(side).upper() == "LONG" else "SELL"
+
+
+def _stop_limit_price(symbol: str, ticket: dict) -> float:
+    """Match the existing FixedSlTpPolicy SL-limit offset, shared via cost_model."""
+    buffer = float(cost_model(symbol).get("sl_slippage_buffer") or 0.0)
+    return buffered_sl(float(ticket["stop_loss"]), buffer, str(ticket["side"]).upper())
+
+
+def _order_ids_from_response(resp: dict) -> list:
+    ids = []
+    for row in (resp.get("orderReports") or []) + (resp.get("orders") or []):
+        oid = row.get("orderId")
+        if oid is not None:
+            ids.append(oid)
+    return ids
+
+
+def submit_otoco_order(record: dict, *, now_ms: Optional[int] = None,
+                       client=None) -> dict:
+    """Submit one confirmed LLM LIMIT as an independent margin OTOCO.
+
+    No broker-position precondition is checked.  ``pendingQuantity`` is set to
+    the ticket qty by BinanceMarginClient.place_otoco_order.
+    """
+    with _SUBMIT_LOCK:
+        if not live_loop_module.live_available():
+            raise LiveSubmitError("LIVE is not configured (Binance credentials missing)")
+        cfg = load_system_config()
+        symbol = str(record.get("symbol") or "").upper()
+        run_id = str(record.get("run_id") or "")
+        if read_submission(symbol, run_id, cfg) is not None:
+            raise LiveSubmitError("this run already has a live submission; create a new LLM run to submit again")
+
+        _view, ticket = build_live_view(record, now_ms=now_ms)
+        from src.infrastructure.binance.margin_client import BinanceMarginClient
+        client = client or BinanceMarginClient()
+        side = _entry_side(ticket["side"])
+        resp = client.place_otoco_order_response(
+            symbol, side, float(ticket["qty"]), float(ticket["limit_price"]),
+            float(ticket["take_profit"]), float(ticket["stop_loss"]),
+            _stop_limit_price(symbol, ticket),
+        )
+        if not resp or resp.get("orderListId") is None:
+            raise LiveSubmitError(
+                "Binance did not return an OTOCO orderListId; no submission record written. "
+                "Check Binance open orders before retrying."
+            )
+        ids = _order_ids_from_response(resp)
+        submission = {
+            "schema": SUBMISSION_SCHEMA,
+            "submission_kind": OTOCO_KIND,
+            "run_id": record.get("run_id"),
+            "symbol": symbol,
+            "created_at": now_iso(),
+            "user_confirmed": True,
+            "decision_ref": "llm_strategy_run:" + run_id,
+            "validation": record.get("validation") or {},
+            "ticket": ticket,
+            "status": "pending",
+            "order_list_id": int(resp["orderListId"]),
+            "working_order_id": ids[0] if ids else None,
+            "order_ids": ids,
+            "list_order_status": resp.get("listOrderStatus"),
+        }
+        write_submission(symbol, run_id, submission, cfg)
+        return submission
+
+
+def _derive_status(submission: dict, order_list: dict, client) -> None:
+    """Best-effort status from the margin order-list join (read-only)."""
+    symbol = submission["symbol"]
+    working_id = submission.get("working_order_id")
+    orders = order_list.get("orders") or []
+    if working_id is None:
+        for row in orders:
+            if row.get("orderId") is not None:
+                working_id = row["orderId"]
+                submission["working_order_id"] = working_id
+                break
+
+    working = None
+    if working_id is not None:
+        working = client.get_margin_order(symbol, working_id)
+        if working is None:
+            for row in orders:
+                if str(row.get("orderId")) == str(working_id):
+                    working = row if row.get("status") else None
+                    break
+    if working is not None:
+        wstatus = str(working.get("status") or "").upper()
+        executed = _num(working.get("executedQty")) or 0.0
+        submission["working_status"] = wstatus
+        submission["filled_qty"] = executed
+        quote = _num(working.get("cummulativeQuoteQty"))
+        if executed > 0 and quote is not None and quote > 0:
+            submission["filled_avg_price"] = round(quote / executed, 8)
+        if wstatus == "FILLED":
+            submission["status"] = "filled"
+        elif wstatus in ("CANCELED", "CANCELLED", "EXPIRED", "REJECTED"):
+            submission["status"] = "cancelled"
+            submission["cancel_reason"] = "exchange_" + wstatus.lower()
+        elif wstatus in ("NEW", "PARTIALLY_FILLED", "PENDING_NEW"):
+            submission["status"] = "pending"
+
+    fill_children = []
+    for row in orders:
+        oid = row.get("orderId")
+        if oid is None or str(oid) == str(working_id):
+            continue
+        child = client.get_margin_order(symbol, oid)
+        if child is None and row.get("status"):
+            child = row
+        if child and str(child.get("status") or "").upper() == "FILLED":
+            fill_children.append(child)
+    if fill_children:
+        child = fill_children[0]
+        submission["status"] = "closed"
+        submission["exit_type"] = str(child.get("type") or "")
+        submission["exit_price"] = _num(child.get("avgPrice")) or _num(child.get("price"))
+        submission["closed_at_ms"] = child.get("updateTime") or child.get("time")
+    elif str(order_list.get("listOrderStatus") or "").upper() == "ALL_DONE":
+        if submission.get("status") not in ("filled", "closed"):
+            submission["status"] = "cancelled"
+            submission["cancel_reason"] = "list_all_done"
+
+
+def _cancel_reason(submission: dict, client, now_ms: int) -> None:
+    """Cancel a still-pending GTC entry after its valid_until window."""
+    if submission.get("status") != "pending":
+        return
+    until = _num((submission.get("ticket") or {}).get("valid_until_ms"))
+    if not until or now_ms < until:
+        return
+    filled = _num(submission.get("filled_qty")) or 0.0
+    qty = _num((submission.get("ticket") or {}).get("qty")) or 0.0
+    if filled > 0 and qty > 0 and filled < qty - 1e-12:
+        # A partial fill is not covered by the OCO (it waits for a full fill).
+        # Do not cancel and leave it naked: flag it for an operator instead.
+        submission["warning"] = "partial_fill_expired; manual protection required"
+        return
+    if client.cancel_margin_order_list(submission["symbol"], int(submission["order_list_id"])):
+        submission["status"] = "cancelled"
+        submission["cancel_reason"] = "expired"
+        submission["cancelled_at"] = now_iso()
+    else:
+        submission["last_refresh_error"] = "expiry_cancel_failed"
+
+
+def refresh_otoco_order(submission: dict, *, client=None, now_ms: Optional[int] = None) -> dict:
+    """Refresh one submission from the exchange order list; never sends an entry."""
+    if submission.get("submission_kind") != OTOCO_KIND:
+        return submission
+    if submission.get("status") in TERMINAL_STATUSES:
+        return submission
+    order_list_id = submission.get("order_list_id")
+    if order_list_id is None:
+        return submission
+    from src.infrastructure.binance.margin_client import BinanceMarginClient
+    now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+    try:
+        if client is None:
+            client = BinanceMarginClient()
+        order_list = client.get_margin_order_list(int(order_list_id))
+        if order_list:
+            submission["list_order_status"] = order_list.get("listOrderStatus")
+            _derive_status(submission, order_list, client)
+            _cancel_reason(submission, client, now_ms)
+        else:
+            submission["last_refresh_error"] = "order_list_unavailable"
+    except Exception as exc:  # noqa: BLE001 - status refresh must not break reads
+        submission["last_refresh_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+    submission["last_checked_at"] = now_iso()
+    return submission
+
+
+def refresh_submission(symbol: str, run_id: str, *, cfg: Optional[dict] = None,
+                       client=None, now_ms: Optional[int] = None) -> Optional[dict]:
+    cfg = cfg or load_system_config()
+    sub = read_submission(symbol, run_id, cfg)
+    if sub is None or sub.get("submission_kind") != OTOCO_KIND:
+        return sub
+    before = {k: v for k, v in sub.items() if k != "last_checked_at"}
+    refresh_otoco_order(sub, client=client, now_ms=now_ms)
+    if {k: v for k, v in sub.items() if k != "last_checked_at"} != before:
+        write_submission(symbol, run_id, sub, cfg)
+    return sub
+
+
+def _active_otoco_submissions(cfg: dict) -> list[dict]:
+    out = []
+    root = data_root_for(cfg)
+    for p in root.glob("*/llm_strategy_submission/*.json"):
+        rec = read_json(p, default=None)
+        if (isinstance(rec, dict) and rec.get("schema") == SUBMISSION_SCHEMA
+                and rec.get("submission_kind") == OTOCO_KIND
+                and rec.get("status") in ACTIVE_STATUSES):
+            out.append(rec)
+    return out
+
+
+def refresh_active_otoco_submissions(*, client=None, now_ms: Optional[int] = None) -> int:
+    """One monitor pass for pending/filled OTOCO tickets (safe for tests)."""
+    cfg = load_system_config()
+    rows = _active_otoco_submissions(cfg)
+    if not rows:
+        return 0
+    from src.infrastructure.binance.margin_client import BinanceMarginClient
+    client = client or BinanceMarginClient()
+    for sub in rows:
+        before = {k: v for k, v in sub.items() if k != "last_checked_at"}
+        refresh_otoco_order(sub, client=client, now_ms=now_ms)
+        if {k: v for k, v in sub.items() if k != "last_checked_at"} != before:
+            write_submission(sub["symbol"], sub["run_id"], sub, cfg)
+    return len(rows)
+
+
+def _monitor_loop() -> None:
+    while True:
+        try:
+            refresh_active_otoco_submissions()
+        except Exception:  # noqa: BLE001 - daemon should survive transient failures
+            pass
+        time.sleep(_MONITOR_INTERVAL_SECONDS)
+
+
+def ensure_otoco_monitor() -> None:
+    global _monitor_started
+    with _monitor_lock:
+        if _monitor_started:
+            return
+        _monitor_started = True
+    threading.Thread(target=_monitor_loop, name="llm-otoco-monitor", daemon=True).start()

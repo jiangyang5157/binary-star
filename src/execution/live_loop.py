@@ -406,7 +406,6 @@ class LiveLoop:
         alive = self._thread is not None and self._thread.is_alive()
         snap["running"] = bool(alive and not self._stop.is_set())
         snap["stopping"] = bool(alive and self._stop.is_set())
-        snap["manual_only"] = bool(getattr(self, "llm_manual", False))
         return snap
 
     # ── tick / loop ──────────────────────────────────────────────

@@ -41,9 +41,10 @@ cd /Users/yangjiang/workspace/binary-star
   and blocks mode switching / same-symbol restart.
 - Paper Live uses PaperBroker and a separate paper ledger; it never sends
   Binance orders. Real Live and Paper Live share the same decision/risk path.
-- A confirmed LLM single-run LIMIT uses a manual-only LiveLoop (no local
-  strategy cycle) on this same ExecutionRunner path. It is refused if a normal
-  live session, pending order or position already occupies the symbol.
+- A confirmed LLM single-run LIMIT uses the independent margin OTOCO sender
+  (working LIMIT + post-fill TP/SL OCO, both quantities = ticket qty). It does
+  not use the LiveLoop/ExecutionRunner one-owner path and is not blocked by a
+  normal live session, pending order or existing position.
 
 ## Check status / logs
 

@@ -1,64 +1,33 @@
-"""Manually confirmed live submission for an LLM single-run LIMIT ticket.
+"""Shared, user-confirmed LLM single-run ticket construction and persistence.
 
 The LLM run is still a research record. Submission is a separate, explicit
-action: only a user-confirmed ticket becomes an OrderIntent, and it is handed to
-the existing ExecutionRunner through a manual-only LiveLoop (no strategy
-decision cycle).
+action: only a user-confirmed ticket becomes an OrderIntent.  Order transport
+is the independent OTOCO sender in otoco_submit.py; this module deliberately
+does not own a LiveLoop or a broker-position predicate.
 """
 from __future__ import annotations
 
 import math
-import threading
 import time
 from pathlib import Path
 from typing import Optional
 
-from src.execution import live_loop as live_loop_module
 from src.execution.decision_sources import DecisionView
 from src.execution.executor import load_executor_config
 from src.execution.intents import OrderIntent
-from src.execution.ledger import ExecutionLedger, make_execution_ref
 from src.execution.sizing import preview_sizing
 from src.pipeline.data import load_system_config
 from src.store.io import read_json, write_json
-from src.store.keys import now_iso
 from src.store.paths import data_root_for
 
 from .validation import account_cap_risk
 
 HOUR_MS = 3_600_000
 SUBMISSION_SCHEMA = "llm_strategy_live_submission/v1"
-_SUBMIT_LOCK = threading.Lock()
 
 
 class LiveSubmitError(RuntimeError):
     """A precondition for a real live submission is not met."""
-
-
-class ManualDecisionSource:
-    """One DecisionSource driven by explicitly confirmed LLM LIMIT tickets."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._view: Optional[DecisionView] = None
-
-    def submit(self, view: DecisionView) -> None:
-        with self._lock:
-            self._view = view
-
-    def latest(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]:
-        with self._lock:
-            view = self._view
-        if view is None or view.symbol != str(symbol).upper():
-            return None
-        if as_of is not None and int(view.ts) > int(as_of):
-            return None
-        return view
-
-
-def _noop_cycle(symbol: str, cfg: dict, ts: int) -> dict:
-    """Manual-only live loop: no local strategy decision is produced."""
-    return {"manual_only": True, "symbol": symbol, "ts": ts}
 
 
 def _positive(value, label: str) -> float:
@@ -83,7 +52,7 @@ def read_submission(symbol: str, run_id: str, cfg: Optional[dict] = None) -> Opt
     return rec if isinstance(rec, dict) and rec.get("schema") == SUBMISSION_SCHEMA else None
 
 
-def _write_submission(symbol: str, run_id: str, rec: dict, cfg: Optional[dict] = None) -> Path:
+def write_submission(symbol: str, run_id: str, rec: dict, cfg: Optional[dict] = None) -> Path:
     d = _submission_dir(symbol, cfg)
     d.mkdir(parents=True, exist_ok=True)
     p = d / (str(run_id) + ".json")
@@ -188,114 +157,3 @@ def build_live_view(record: dict, *, now_ms: Optional[int] = None) -> tuple[Deci
         "binding_constraint": binding,
     }
     return view, ticket
-
-
-def _wait_for_outcome(loop, decision_ref: str, timeout: float = 20.0) -> dict:
-    """Wait for the next live loop tick to accept our decision."""
-    deadline = time.monotonic() + timeout
-    execution_ref = make_execution_ref(loop.symbol, decision_ref)
-    while time.monotonic() < deadline:
-        status = loop.status()
-        pending_order = status.get("pending_order") or {}
-        if status.get("pending") == execution_ref or pending_order.get("decision_ref") == decision_ref:
-            pending = getattr(loop.runner, "_pending", None) or {}
-            return {"status": "pending", "order_id": pending.get("order_id"), "execution_ref": execution_ref}
-        if status.get("owner") == execution_ref:
-            return {"status": "filled", "execution_ref": execution_ref}
-        err = str(status.get("last_error") or "")
-        if err and err not in ("broker_rejected", "size_zero") and "bad_intent" not in err:
-            # The loop may carry an old error; only report one that appeared while
-            # waiting by comparing after the wait when no accepted order exists.
-            pass
-        time.sleep(0.25)
-    err = str(loop.status().get("last_error") or "")
-    return {"status": "queued", **({"error": err} if err else {})}
-
-
-def submit_live_order(record: dict, *, now_ms: Optional[int] = None) -> dict:
-    """Explicitly submit one LLM LIMIT to the live execution path.
-
-    Returns the persisted submission record. Raises LiveSubmitError before any
-    real order request when an environment/precondition is not met.
-    """
-    with _SUBMIT_LOCK:
-        view, ticket = build_live_view(record, now_ms=now_ms)
-        symbol = view.symbol
-        decision_ref = view.decision_ref
-        if not live_loop_module.live_available():
-            raise LiveSubmitError("LIVE is not configured (Binance credentials missing)")
-
-        cfg = load_system_config()
-        if read_submission(symbol, str(record.get("run_id")), cfg) is not None:
-            raise LiveSubmitError("this run already has a live submission; create a new LLM run to submit again")
-        ledger = ExecutionLedger(symbol, root=data_root_for(cfg))
-        if ledger.has_decision(decision_ref):
-            raise LiveSubmitError("this run was already submitted; refusing to place a duplicate order")
-
-        loop = live_loop_module.get_live(symbol)
-        if loop is not None:
-            if not getattr(loop, "llm_manual", False):
-                raise LiveSubmitError("a normal live strategy session exists for this symbol; stop it before submitting an LLM order")
-            st = loop.status()
-            if not st.get("running") or st.get("stopping"):
-                raise LiveSubmitError("the LLM live session for this symbol is not running")
-            if st.get("pending") or st.get("position"):
-                raise LiveSubmitError("the LLM live session already has a pending order or open position")
-            if st.get("blocked"):
-                raise LiveSubmitError(f"the LLM live session is blocked ({st.get('blocked')})")
-            if loop.cap_usdt is None or abs(float(loop.cap_usdt) - ticket["cap_usdt"]) > 1e-8:
-                raise LiveSubmitError("the active LLM live session cap differs from this run; stop it and retry")
-            source = getattr(loop, "llm_manual_source", None)
-        else:
-            source = ManualDecisionSource()
-            try:
-                loop = live_loop_module.start_live(
-                    symbol,
-                    cap_usdt=ticket["cap_usdt"],
-                    decision_source=source,
-                    cycle_fn=_noop_cycle,
-                    min_decision_ts=0,
-                    tick_seconds=5.0,
-                )
-            except Exception as exc:  # noqa: BLE001 - surface live precondition as a readable error
-                raise LiveSubmitError(f"could not start manual-only live session: {exc}") from exc
-            loop.llm_manual = True
-            loop.llm_manual_source = source
-            st = loop.status()
-            if st.get("position") is not None or st.get("blocked"):
-                try:
-                    live_loop_module.stop_live(symbol)
-                except Exception:  # noqa: BLE001 - preserve the preflight refusal
-                    pass
-                raise LiveSubmitError(
-                    f"live preflight refused ({st.get('blocked') or 'position_present'}): "
-                    "broker already has a position with no ledger owner; protect/close it before trading. "
-                    "No LLM order was sent."
-                )
-        if source is None:
-            raise LiveSubmitError("active LLM live session has no manual decision source")
-
-        pre_error = str(loop.status().get("last_error") or "")
-        source.submit(view)
-        outcome = _wait_for_outcome(loop, decision_ref)
-        if outcome.get("status") == "queued":
-            if outcome.get("error") and outcome["error"] != pre_error:
-                outcome["status"] = "rejected"
-            elif outcome.get("error"):
-                outcome.pop("error", None)
-        submission = {
-            "schema": SUBMISSION_SCHEMA,
-            "run_id": record.get("run_id"),
-            "symbol": symbol,
-            "created_at": now_iso(),
-            "user_confirmed": True,
-            "decision_ref": decision_ref,
-            "validation": record.get("validation") or {},
-            "ticket": ticket,
-            "live_session_run_id": loop.run_id,
-            **outcome,
-        }
-        _write_submission(symbol, str(record.get("run_id")), submission, cfg)
-        if submission.get("status") == "queued" and submission.get("error"):
-            submission["message"] = "ExecutionRunner has not accepted the order yet; check Live before retrying."
-        return submission

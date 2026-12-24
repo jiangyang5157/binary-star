@@ -23,7 +23,7 @@ and ETH data/instruments are still retained in the broader data registry.
 - **ENTER order-intent email** is sent for both modes (Gmail SMTP, HTML + plain text; not TP/SL, not fill confirmation). See [`docs/notes/order-email-2026-12-23.md`](docs/notes/order-email-2026-12-23.md).
 - `Stop` cancels an unfilled pending entry after the loop is quiescent; unresolved pending/position keeps the stopped card and blocks mode switching / same-symbol restart. No auto-close / no flatten.
 - **No Arm/Disarm step**; live Start is per symbol after selecting Live. Dashboard is local-only (`127.0.0.1`); `DASHBOARD_TOKEN`/CSRF hardening is a known pending security item.
-- Tests: **308 passed**; latest code includes the Forecast layer, TimesFM tools viewer/
+- Tests: **305 passed**; latest code includes the Forecast layer, TimesFM tools viewer/
   on-demand refresh, LLM single-run + live LIMIT submission + Decisions adapter,
   and the Step2 liquidation-estimate tests. See
   [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md).
@@ -130,10 +130,11 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   information cutoff, calls DeepSeek Flash once, and shows `HOLD` or a
   `LIMIT` proposal with separate Python facts and deterministic sizing. A
   `LIMIT` ticket can be submitted **live** only after the user ticks the
-  confirmation checkbox in the in-page popup. That creates/reuses a
-  manual-only LiveLoop (no local strategy cycle) and hands an OrderIntent to
-  the existing ExecutionRunner/Binance broker/ledger. HOLD places nothing and
-  the LLM run does not write StrategyDecision / PortfolioDecision.
+  confirmation checkbox in the in-page popup. It is sent as an independent
+  Binance Spot Margin OTOCO: a working LIMIT entry plus a post-fill OCO at
+  TP/SL for exactly the ticket qty. The independent sender does not check or
+  alter existing positions and does not enter the normal LiveLoop. HOLD places
+  nothing and the LLM run does not write StrategyDecision / PortfolioDecision.
 - **Channel** (config default + per-page override):
   `channel: chat_manual` in `config/llm_strategy.yaml`; UI Channel can switch
   to **API**. Chat manual never calls the API: it saves an
@@ -152,8 +153,9 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   blank `—` option; Position size keeps its generic blank option.
 - Python validation is advisory in the ticket/popup and never removes the
   submit button; the execution layer's unavoidable OrderIntent/broker checks
-  still apply. A run_id can be submitted at most once (ledger-enforced), and a
-  normal live strategy session for the symbol must be stopped first.
+  still apply. A run_id can be submitted at most once (submission-record
+  enforced). A normal live strategy session or an existing broker position
+  does not block this independent OTOCO ticket.
 - Each run is saved as `llm_strategy_run/v1` under
   `data/live_fut_15m/<SYMBOL>/llm_strategy_run/` with the exact request
   messages, raw response, hashes, validation, facts and sizing.
@@ -163,8 +165,8 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   the common `enter`, `HOLD` to `hold`, and the raw `LIMIT/HOLD` label stays
   visible. Source filter includes **LLM single-run**; its detail keeps the LLM
   rationale, validation and live-submission state. Deterministic sizing stays
-  on the Tools ticket (not in the Decisions detail). Actual execution
-  audits link back via `llm_strategy_run:<run_id>`.
+  on the Tools ticket (not in the Decisions detail). OTOCO fill state lives in
+  the submission record; it is not yet wired into `execution_outcome_audit`.
 - Design: [`docs/notes/design-llm-strategy-single-run.md`](docs/notes/design-llm-strategy-single-run.md).
   Config: `config/llm_strategy.yaml`; prompt: `config/prompts/llm_strategy_v1.md`.
 - Requires `DEEPSEEK_API_KEY`. v1 uses `thinking: enabled`, `reasoning_effort:

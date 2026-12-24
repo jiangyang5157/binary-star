@@ -1,7 +1,7 @@
 # Implementation progress — 2026-12-24
 
 > Current implementation snapshot. Code and tests outrank prose. Verified in
-> this checkout on branch `exp`: **308 tests passed**, `config_validate` reports
+> this checkout on branch `exp`: **305 tests passed**, `config_validate` reports
 > **0 errors / 0 warnings**. Detailed flow: [notes/current-workflows.md](notes/current-workflows.md).
 > Docs index: [README.md](README.md).
 
@@ -67,13 +67,16 @@
   cap_usdt * risk_pct / 100`. Deterministic `preview_sizing`; fee from
   `config/execution.yaml`; ticket qty = runner qty. No single-run account
   sizing config block.
-- Live submission: explicit UI confirm + checkbox → manual-only LiveLoop with
-  no strategy cycle → existing ExecutionRunner/broker/ledger. One `run_id`
-  submits at most once. Record path: `<root>/<SYM>/llm_strategy_run/` and
-  `llm_strategy_submission/`.
+- Live submission: explicit UI confirm + checkbox → independent margin OTOCO
+  (`working LIMIT` + post-fill OCO at TP/SL) sent by `otoco_submit.py`.
+  `workingQuantity = pendingQuantity = ticket.qty`; it does not use LiveLoop,
+  ignores existing broker positions, and does not write the live ledger.
+  One `run_id` submits at most once (submission-file guard). Record path:
+  `<root>/<SYM>/llm_strategy_run/` and `llm_strategy_submission/`.
 - Decisions page: read-only adapter adds LLM rows with raw `LIMIT/HOLD`,
-  Source filter and LLM-specific detail. `llm_strategy_run:<run_id>` equals the
-  execution `decision_ref`, so actual execution audits link automatically.
+  Source filter and LLM-specific detail. The OTOCO ticket keeps
+  `decision_ref=llm_strategy_run:<run_id>` and its state in the submission
+  record; it is not yet part of `execution_outcome_audit`.
 - Prompt: `config/prompts/llm_strategy_v1.md`, tightened 2026-12-24
   (research-only/human-process meta text removed).
 - **chat_manual channel (implemented 2026-12-24)**: config `channel: chat_manual`
@@ -118,7 +121,8 @@
   interest + BNB fee accounting.
 - Multi-release real priority test (current one release per symbol).
 - LLM single-run quantitative evaluation and an LLM-specific counterfactual
-  audit (actual execution audit linkage exists).
+  audit; independent OTOCO submissions keep fill state in the submission
+  record and are not yet wired into `execution_outcome_audit`.
 - Unified offline orchestrator for all stages (live loop is orchestrated;
   offline stages are separate CLIs).
 - Dashboard security hardening beyond localhost.
@@ -136,7 +140,7 @@
 ## Current test / command checks
 
 ```bash
-python3 -m pytest -q          # 308 passed, 5 warnings (2026-12-24)
+python3 -m pytest -q          # 305 passed, 5 warnings (2026-12-24)
 python3 scripts/config_validate.py   # errors=0 warnings=0
 ```
 
