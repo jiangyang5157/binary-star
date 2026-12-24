@@ -1,7 +1,7 @@
 # Implementation progress — 2026-12-24
 
 > Current implementation snapshot. Code and tests outrank prose. Verified in
-> this checkout on branch `exp`: **305 tests passed**, `config_validate` reports
+> this checkout on branch `exp`: **306 tests passed**, `config_validate` reports
 > **0 errors / 0 warnings**. Detailed flow: [notes/current-workflows.md](notes/current-workflows.md).
 > Docs index: [README.md](README.md).
 
@@ -56,8 +56,8 @@
   max check is [exp-llm-strategy-thinking-ab.md](notes/exp-llm-strategy-thinking-ab.md).
 - Output: `HOLD` or one LIMIT (`side`, `limit_price`, `stop_loss`, `take_profit`,
   `valid_for_hours`) + short rationale + record-only `confidence` (0–1,
-  self-reported, not used for sizing/filtering/gating). No qty or risk fields
-  from the model.
+  self-reported; validator reads it neither for presence nor range, not used
+  for sizing/filtering/gating). No qty or risk fields from the model.
 - Validation: JSON/structural checks and warnings are advisory; facts/sizing
   still computed when order numbers are parseable; values are never auto-edited.
 - Sizing: Tools inputs `Risk %` (default 1.0) and `Cap USDT` (required) are
@@ -134,7 +134,7 @@
 ## Current test / command checks
 
 ```bash
-python3 -m pytest -q          # 305 passed, 5 warnings (2026-12-24)
+python3 -m pytest -q          # 306 passed, 5 warnings (2026-12-24)
 python3 scripts/config_validate.py   # errors=0 warnings=0
 ```
 

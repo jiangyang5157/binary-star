@@ -130,28 +130,30 @@ def _write_record(symbol: str, cfg: dict, record: dict) -> Path:
 
 def read_latest_run(symbol: str, cfg: Optional[dict] = None) -> Optional[dict]:
     cfg = cfg or load_system_config()
-    d = _run_dir(symbol, cfg)
-    if not d.is_dir():
-        return None
-    files = sorted(d.glob("*.json"), key=lambda p: (p.stat().st_mtime, p.name))
-    for p in reversed(files):
-        rec = read_json(p, default=None)
-        if isinstance(rec, dict) and rec.get("schema") == RUN_SCHEMA:
-            return rec
-    return None
+    runs = list_runs(symbol, cfg)
+    return runs[-1] if runs else None
 
 
 def list_runs(symbol: str, cfg: Optional[dict] = None) -> list[dict]:
-    """All valid LLMStrategyRun records for a symbol, oldest first."""
+    """All valid LLMStrategyRun records for a symbol, oldest decision first.
+
+    File mtime is save/import time, not decision time: importing an old chat
+    request must not make it the latest decision.
+    """
     cfg = cfg or load_system_config()
     d = _run_dir(symbol, cfg)
     if not d.is_dir():
         return []
     out = []
-    for p in sorted(d.glob("*.json"), key=lambda x: (x.stat().st_mtime, x.name)):
+    for p in d.glob("*.json"):
         rec = read_json(p, default=None)
         if isinstance(rec, dict) and rec.get("schema") == RUN_SCHEMA:
             out.append(rec)
+    out.sort(key=lambda r: (
+        int(r.get("decision_as_of_ms") or 0),
+        str(r.get("created_at") or ""),
+        str(r.get("run_id") or ""),
+    ))
     return out
 
 

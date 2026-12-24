@@ -391,10 +391,11 @@ or:
   currently passing the strong-baseline gate). Do not accept a horizon beyond
   what the model can see. It does not have to equal a forecast horizon;
   shorter is allowed.
-- `confidence`: a required LLM self-report from 0 to 1 for the proposed
-  `HOLD`/`LIMIT`, stored in `decision.confidence`. It is record-only and
-  uncalibrated: it must not change qty, prices, sizing, filtering, ranking,
-  or validation gates. It is not a probability guarantee.
+- `confidence`: prompt-requested LLM self-report from 0 to 1 for the proposed
+  `HOLD`/`LIMIT`, stored only as `decision.confidence`. Validation does not
+  read it: missing or out-of-range confidence produces no validation warning,
+  and it never changes qty, prices, sizing, filtering, or ranking. It is not
+  a probability guarantee.
 - No `qty`, `leverage`, `risk_percent`, or `template`.
 - `rationale`: short, public explanation, not hidden chain-of-thought. Usually
   2–4 short sentences are plenty; allow up to 8 and cap around 600 characters.
@@ -641,7 +642,8 @@ Suggested defaults (all easy to change in design):
 7. No screenshot/image in v1.
 8. `rationale`: target 2–4 short sentences, allow up to 8 (≤~600 chars).
 9. Output `reference_price` (echo of the input anchor) and `confidence`
-   (0–1, self-reported, record-only, never used for sizing or gates).
+   (0–1 requested by the prompt; record-only, not read by validation, never
+   used for sizing or gates).
 
 ## 11. Later, after this design is stable
 

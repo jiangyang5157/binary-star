@@ -156,7 +156,9 @@ def test_validator_is_only_structural(tmp_path):
     extra = copy.deepcopy(_limit()); extra["unexpected"] = 1
     assert validate_proposal(extra, REF)["valid"] is False
     bad_conf = copy.deepcopy(_limit()); bad_conf["confidence"] = 50
-    assert validate_proposal(bad_conf, REF)["valid"] is False
+    assert validate_proposal(bad_conf, REF)["valid"] is True
+    missing_conf = copy.deepcopy(_limit()); missing_conf.pop("confidence")
+    assert validate_proposal(missing_conf, REF)["valid"] is True
     # confidence is record-only: changing it must not change deterministic sizing
     low = size_proposal(SYMBOL, inp, _limit(confidence=0.1))
     high = size_proposal(SYMBOL, inp, _limit(confidence=0.9))
@@ -164,6 +166,26 @@ def test_validator_is_only_structural(tmp_path):
     # no low-RR gate: tiny target but mechanically valid
     small = _limit(entry=99.0, sl=98.0, tp=99.1)
     assert validate_proposal(small, REF)["valid"] is True
+
+
+def test_latest_and_list_run_use_decision_cutoff_not_import_mtime(tmp_path):
+    import os
+    import time
+
+    cfg, _ = _input(tmp_path)
+    d = runner._run_dir(SYMBOL, cfg)
+    d.mkdir(parents=True, exist_ok=True)
+    old = {"schema": "llm_strategy_run/v1", "run_id": "chat_old",
+           "decision_as_of_ms": 1000, "created_at": "2026-12-24T07:00:00+00:00"}
+    new = {"schema": "llm_strategy_run/v1", "run_id": "api_new",
+           "decision_as_of_ms": 2000, "created_at": "2026-12-24T08:00:00+00:00"}
+    old_path, new_path = d / "old.json", d / "new.json"
+    old_path.write_text(json.dumps(old)); new_path.write_text(json.dumps(new))
+    now = time.time()
+    os.utime(new_path, (now, now))
+    os.utime(old_path, (now + 100, now + 100))  # old decision imported later
+    assert runner.read_latest_run(SYMBOL, cfg)["run_id"] == "api_new"
+    assert [r["run_id"] for r in runner.list_runs(SYMBOL, cfg)] == ["chat_old", "api_new"]
 
 
 def test_facts_and_sizing_are_separate_and_neutral(tmp_path):

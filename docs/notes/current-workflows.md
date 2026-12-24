@@ -122,9 +122,10 @@ final-horizon quantiles (display units), account context, provenance/hash.
 
 Output: `HOLD` or one resting `LIMIT` with
 `side / limit_price / stop_loss / take_profit / valid_for_hours`, a rationale,
-and a record-only `confidence` (0–1, self-reported; never used for sizing,
-filtering, ranking, or gating). No qty from the LLM. Validation warnings do not
-remove the ticket or block submission; the LLM values are never auto-edited.
+and a record-only `confidence` (0–1, self-reported; validation does not read
+it; never used for sizing, filtering, ranking, or gating). No qty from the LLM.
+Validation warnings do not remove the ticket or block submission; the LLM
+values are never auto-edited.
 
 **Live submission path (not paper):**
 
@@ -177,6 +178,9 @@ chat_manual:
   apply new inputs, prepare a new chat prompt/request first.
 - Pending requests are resumable after reload via
   `GET /api/tools/llm-strategy/latest` (`channel`, `chat_request`).
+- `/latest` and `list_runs` order by `decision_as_of_ms` (then `created_at`,
+  `run_id`), not file mtime: importing an old chat request never becomes the
+  newest decision.
 - Chat record transport is `{"kind":"chat_manual","request_id":...,
   "chat_bundle_hash":...,"usage":null}` (optional labels only if supplied).
   `model.id` is `chat_manual`; the configured API model label is kept as
