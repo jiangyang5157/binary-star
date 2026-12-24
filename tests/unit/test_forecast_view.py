@@ -144,6 +144,9 @@ def test_forecast_chart_snapshot_is_aligned_and_read_only(tmp_path):
         "support", "resistance", "vah", "val", "poc"}
     assert chart["liquidation_estimates"]["available"] is True
     vp = chart["volume_profile"]["bins"]
+    assert chart["volume_profile"]["method"] == "step2_volume_profile_engine"
+    assert chart["volume_profile"]["window_bars"] == 60
+    assert chart["volume_profile"]["resolution_bins"] == 300
     assert vp and abs(sum(b["share"] for b in vp) - 1.0) < 1e-4
     assert chart["view"]["symbol"] == "XAUTUSDT"
     # Chart rendering is a pure runtime projection.

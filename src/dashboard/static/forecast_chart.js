@@ -210,7 +210,7 @@
       });
       ctx.fillStyle = "rgba(159,176,196,.58)";
       ctx.textAlign = "left";
-      ctx.fillText("VP 7d", left + 4, 12);
+      ctx.fillText("VP 7d · Step2 engine", left + 4, 12);
     }
 
     // Estimated liquidation bands. Width is a visual aid, not an interval estimate.
@@ -456,7 +456,7 @@
     if (name) name.textContent = target ? target.label : "TimesFM";
     if (sub) sub.textContent = target && target.available
       ? "X = UTC 时间；历史 = trailing " + target.horizon_hours + "h 已实现；右侧 = cutoff +" +
-        target.horizon_hours + "h 的单点预测 · 单位：" + unitText(target)
+        target.horizon_hours + "h 的单点预测 · 金线 q10–q90 · 黄点 q50（中位数） · 单位：" + unitText(target)
       : "X = UTC 时间；历史 = 已实现值 · 该目标暂无可用预测";
     if (values) {
       values.textContent = target ? targetStats(target) : "";
@@ -514,8 +514,9 @@
       '<div class="fv-chart-frame"><canvas id="fv-risk-canvas" class="fv-canvas-risk" role="img" ' +
         'aria-label="历史已实现值和 TimesFM 风险预测分位数"></canvas></div>' +
       '<div class="fv-chart-footnote">' +
-        '来源：1h K 线/成交量 = Step1；SUP/RES、VAH/VAL/POC、清算簇 = Step2 context；预测 = Step2F。' +
-        '蓝色 VP 柱 = 本图用最近窗口 1h 典型价重算（24档，不是 Step2 VP）。' +
+        '来源：1h K 线/成交量 = Step1；SUP/RES、清算簇 = Step2 context；预测 = Step2F。' +
+        '蓝色 VP 柱及 VAH/VAL/POC 线 = Step2 Volume Profile 引擎在可见 168 根 1h bars 上重算（300档→60档显示）；' +
+        '下方 context 的 prior-day VP 仍是另一个窗口。' +
         '淡色带宽度仅示意；预测是高低幅度/波动率，不是方向，也不是价格通道。' +
       "</div>";
     Array.prototype.forEach.call(host.querySelectorAll("[data-fv-target]"), function (b) {
