@@ -230,6 +230,8 @@ class LLMLiveCycle:
         # 4) Build Step2 Observation at ts and evaluate deterministic Python Light Gate
         obs = ensure_observation(sym, ts, cfg)
         if not isinstance(obs, dict):
+            log_event(_STAGE, "cycle_skipped", level="warn", symbol=sym, run_id=run_id,
+                      ts=ts, cutoff_ms=cutoff_ms, reason="missing_observation")
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "missing_observation"}
         gate = evaluate_light_gate(obs, self.gate_cfg)
         gate_dict = gate.to_dict()
@@ -239,6 +241,11 @@ class LLMLiveCycle:
                       blocked_reason=gate.blocked_reason,
                       atr_pct=(gate.metrics or {}).get("micro_atr_pct"))
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict, "skipped": "light_gate"}
+
+        log_event(_STAGE, "light_gate_hit", symbol=sym, run_id=run_id,
+                  ts=ts, cutoff_ms=cutoff_ms,
+                  gate_triggers=list(gate.reasons),
+                  atr_pct=(gate.metrics or {}).get("micro_atr_pct"))
 
         # 5) Gate triggered: refresh TimesFM forecast (if enabled) and call LLM once.
         fc_res = None
