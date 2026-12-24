@@ -9,6 +9,7 @@
 > 产物边界与消费方式见 [`docs/notes/design-timesfm-result-summary.md`](../../docs/notes/design-timesfm-result-summary.md)。
 > XAUT 的完整复现（15m/1h、4h 主采样、协变量、非价格目标与强基线）：[xaut/README.md](xaut/README.md)。
 > 按方向优化的 up/down excursion 目标试验（未通过）：[excursion/README.md](excursion/README.md)。
+> 经济价值反事实（XAUT range24 风险 overlay）：[../forecast_overlay/xaut_range24/README.md](../forecast_overlay/xaut_range24/README.md)。
 
 ## 设置
 
