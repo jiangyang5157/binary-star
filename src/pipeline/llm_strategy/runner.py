@@ -26,7 +26,7 @@ from .contract import (
     load_llm_strategy_config,
 )
 from .input import build_llm_strategy_input, canonical_json, make_account_context, sha256_text
-from .validation import compute_facts, size_proposal, validate_proposal
+from .validation import check_live_hard_guard, compute_facts, size_proposal, validate_proposal
 
 HOUR = 3_600_000
 MICRO = 900_000
@@ -247,6 +247,9 @@ def finalize_model_response(symbol: str, record: dict, content, *,
     else:
         record["facts"] = None
         record["sizing"] = None
+    record["hard_guard"] = check_live_hard_guard(
+        inp, parsed, record.get("facts"), record.get("sizing"),
+    ) if isinstance(parsed, dict) else {"allowed": False, "blocks": ["decision_not_object"]}
     record["status"] = "ok" if val["valid"] else "invalid"
     record["runtime_ms"] = runtime_ms
     return record
@@ -261,6 +264,7 @@ def run_single_llm_strategy(
     risk_pct: float = 1.0,
     cap_usdt: Optional[float] = None,
     transport_kind: str = "api",
+    light_gate: Optional[dict] = None,
 ) -> dict:
     """Build input, make exactly one call, validate, annotate, persist.
 
@@ -290,6 +294,8 @@ def run_single_llm_strategy(
         return existing
 
     record = build_run_record(symbol, plan, run_id=run_id, transport={"kind": transport_kind})
+    if light_gate is not None:
+        record["light_gate"] = light_gate
     started = time.monotonic()
     try:
         call = llm_call or call_llm

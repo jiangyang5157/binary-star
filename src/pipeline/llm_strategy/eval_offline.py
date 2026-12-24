@@ -569,6 +569,7 @@ def evaluate_llm_records(
         "error": 0,
         "hold": 0,
         "limit": 0,
+        "market": 0,
         "long": 0,
         "short": 0,
         "hard_guard_allowed": 0,
@@ -630,9 +631,12 @@ def evaluate_llm_records(
         if action == "HOLD":
             counts["hold"] += 1
             continue
-        if action != "LIMIT":
+        if action == "LIMIT":
+            counts["limit"] += 1
+        elif action == "MARKET":
+            counts["market"] += 1
+        else:
             continue
-        counts["limit"] += 1
 
         sel = _selected_from_llm_record(rec)
         if sel is None:
@@ -715,7 +719,7 @@ def evaluate_llm_records(
                 elif s_status == "open":
                     seq_guard_busy_until = 10**18
 
-    decided = counts["hold"] + counts["limit"]
+    decided = counts["hold"] + counts["limit"] + counts["market"]
     attempted_limits = len(cf_outcomes) + cf_pending_timeout + cf_open
     filled_limits = len(cf_outcomes) + cf_open
 

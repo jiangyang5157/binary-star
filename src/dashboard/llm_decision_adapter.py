@@ -37,18 +37,21 @@ def _safe_int(v: Any) -> Optional[int]:
     return int(x) if x is not None else None
 
 
-def _order_intent(rec: dict, order: dict) -> tuple[dict, Optional[float]]:
-    """Map the LLM order to the same price names used by the dashboard detail view."""
-    limit = _num(order.get("limit_price"))
+def _order_intent(rec: dict, order: dict, *, src_action: str = "LIMIT") -> tuple[dict, Optional[float]]:
+    """Map the LLM order (LIMIT or MARKET) to the same price names used by the dashboard detail view."""
+    is_market = src_action == "MARKET"
+    ref = _num((rec.get("decision") or {}).get("reference_price")) or _num((rec.get("input") or {}).get("reference_price"))
+    limit = None if is_market else _num(order.get("limit_price"))
+    entry = ref if is_market else limit
     sl = _num(order.get("stop_loss"))
     tp = _num(order.get("take_profit"))
-    hours = _num(order.get("valid_for_hours"))
+    hours = None if is_market else _num(order.get("valid_for_hours"))
     acct = ((rec.get("input") or {}).get("account_context") or {})
     numbers = account_cap_risk(acct)
     risk_pct = numbers["risk_pct"] if numbers else None
     oi = {
-        "order_type": "limit",
-        "entry": limit,
+        "order_type": "market" if is_market else "limit",
+        "entry": entry,
         "limit_price": limit,
         "stop_loss": sl,
         "take_profit": tp,
@@ -61,16 +64,16 @@ def _order_intent(rec: dict, order: dict) -> tuple[dict, Optional[float]]:
 
 
 def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
-    """Return a Decisions-page row for a parseable LLM HOLD/LIMIT, else None."""
+    """Return a Decisions-page row for a parseable LLM HOLD/LIMIT/MARKET, else None."""
     if not isinstance(rec, dict) or rec.get("schema") != RUN_SCHEMA:
         return None
     decision = rec.get("decision")
     if not isinstance(decision, dict):
         return None
     src_action = str(decision.get("action") or "").upper()
-    if src_action not in ("HOLD", "LIMIT"):
+    if src_action not in ("HOLD", "LIMIT", "MARKET"):
         return None
-    action = "enter" if src_action == "LIMIT" else "hold"
+    action = "enter" if src_action in ("LIMIT", "MARKET") else "hold"
     order = decision.get("order") if isinstance(decision.get("order"), dict) else {}
     side = str(order.get("side") or "").lower() or None
     run_id = str(rec.get("run_id") or "")
@@ -85,9 +88,9 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
     validation = rec.get("validation") if isinstance(rec.get("validation"), dict) else {}
     facts = rec.get("facts") if isinstance(rec.get("facts"), dict) else {}
 
-    oi, hours = _order_intent(rec, order)
+    oi, hours = _order_intent(rec, order, src_action=src_action)
     selected = None
-    if src_action == "LIMIT":
+    if src_action in ("LIMIT", "MARKET"):
         selected = {
             "release": LLM_RELEASE, "strategy": display_model, "priority": None,
             "branch": None, "side": side, "order_intent": oi,

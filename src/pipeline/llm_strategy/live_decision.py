@@ -339,6 +339,7 @@ class LLMLiveCycle:
             risk_pct=risk_pct,
             cap_usdt=cap_usdt,
             transport_kind=LIVE_TRANSPORT_KIND,
+            light_gate=gate_dict,
         )
         # Only arm cooldown when the LLM call actually produced a valid decision (not transient 429/503).
         if rec.get("status") == "ok":
