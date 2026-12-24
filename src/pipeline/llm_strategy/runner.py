@@ -129,6 +129,7 @@ def run_single_llm_strategy(
         "model": str(lcfg.get("model") or "deepseek-flash"),
         "temperature": float(lcfg.get("temperature", 0.0)),
         "thinking": str(lcfg.get("thinking") or ""),
+        "reasoning_effort": str(lcfg.get("reasoning_effort") or ""),
         "max_tokens": int(lcfg.get("max_output_tokens", 900)),
         "response_format": {"type": "json_object"},
         "timeout_seconds": int(lcfg.get("timeout_seconds", 180)),
@@ -172,6 +173,7 @@ def run_single_llm_strategy(
         res = call(messages, {"base_url": params["base_url"], "model": params["model"],
                               "temperature": params["temperature"],
                               "thinking": params.get("thinking"),
+                              "reasoning_effort": params.get("reasoning_effort"),
                               "max_tokens": params["max_tokens"],
                               "timeout_seconds": params["timeout_seconds"]})
     except Exception as exc:  # provider/service error
@@ -188,6 +190,7 @@ def run_single_llm_strategy(
     content = res.get("content") if isinstance(res, dict) else res
     record["response"] = {
         "raw_text": content,
+        "reasoning_text": (res or {}).get("reasoning_content") if isinstance(res, dict) else None,
         "finish_reason": (res or {}).get("finish_reason") if isinstance(res, dict) else None,
         "usage": (res or {}).get("usage") if isinstance(res, dict) else {},
         "response_id": (res or {}).get("response_id") if isinstance(res, dict) else None,

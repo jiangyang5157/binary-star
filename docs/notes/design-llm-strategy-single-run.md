@@ -334,11 +334,12 @@ Operational choices to freeze and record:
 - model: `deepseek-flash` (from config, not hard-coded in examples)
 - temperature: `0.0` for the first version; if retries are needed for
   non-determinism, record them separately
-- **thinking mode: disabled** in v1. DeepSeek Flash defaults to thinking; with
-  it on, the 900/4096-token completion budget was fully consumed by reasoning
-  with empty content. We send `thinking: {"type":"disabled"}` so one call
-  returns the JSON decision. Record this parameter; enable it later only as a
-  separate A/B variant.
+- **thinking mode: enabled** for strategy analysis, with `reasoning_effort:
+  high` and a 65,536-token completion budget (DeepSeek's default for thinking).
+  The earlier 900/4096-token runs failed because `max_tokens` includes reasoning
+  tokens and the whole budget was spent before any content. A non-thinking
+  `thinking: {"type":"disabled"}` mode is kept only as a cheap smoke/A-B
+  variant; it is not the default. Record thinking/effort/max_tokens per run.
 - no tools / no web / no image in v1
 - `max_output_tokens` sufficient for the small JSON object only
 - no automatic retry on semantic rejection (a JSON parse retry can be a later
@@ -589,6 +590,10 @@ template reference, but do not rely on reconstructing the messages later from
 a template and the input. Hash the captured messages (`request_hash`) and
 record it too. Never store API keys or request headers. This is the minimum
 needed for a faithful replay/debug of what the LLM actually saw.
+
+If the provider returns `reasoning_content` (thinking mode), store it separately
+as `response.reasoning_text` for prompt debugging. It is not part of
+`decision`, is not parsed as the order, and is not an input to the validator.
 
 ## 9. Minimal UI in Tools
 

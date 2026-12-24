@@ -128,8 +128,9 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
   messages, raw response, hashes, validation, facts and sizing.
 - Design: [`docs/notes/design-llm-strategy-single-run.md`](docs/notes/design-llm-strategy-single-run.md).
   Config: `config/llm_strategy.yaml`; prompt: `config/prompts/llm_strategy_v1.md`.
-- Requires `DEEPSEEK_API_KEY`. v1 sends `thinking: {"type":"disabled"}` so one
-  call returns the JSON decision; the token parameter is recorded per run.
+- Requires `DEEPSEEK_API_KEY`. v1 uses `thinking: enabled`, `reasoning_effort:
+  high`, and a 65,536-token completion budget so the model can reason before
+  returning the JSON decision; the token parameter is recorded per run.
 
 ## Common commands
 

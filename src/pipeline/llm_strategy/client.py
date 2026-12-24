@@ -36,6 +36,8 @@ def call_deepseek(
     }
     if params.get("thinking"):
         payload["thinking"] = {"type": str(params["thinking"])}
+    if params.get("reasoning_effort"):
+        payload["reasoning_effort"] = str(params["reasoning_effort"])
     timeout = float(params.get("timeout_seconds", 180))
     started = time.monotonic()
     try:
@@ -61,6 +63,7 @@ def call_deepseek(
         raise LLMClientError("provider returned no text content")
     return {
         "content": content,
+        "reasoning_content": message.get("reasoning_content"),
         "finish_reason": choices[0].get("finish_reason"),
         "usage": data.get("usage") or {},
         "response_id": data.get("id"),
