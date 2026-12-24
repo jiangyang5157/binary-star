@@ -754,7 +754,8 @@ schema:
   flow into `/api/audits` and `/api/performance`; no audit schema changed.
 - LLM rows have no portfolio priority or suppression and are not labelled as
   portfolio-selected candidates. Their detail view is LLM-specific: rationale,
-  validation warnings, sizing/cap/risk, live submission, audit, provenance.
+  validation warnings, live submission, audit, provenance. Deterministic
+  sizing/cap/risk stays on the Tools ticket, not in this decision detail.
 
 ## 14. chat_manual channel (2026-12-24)
 

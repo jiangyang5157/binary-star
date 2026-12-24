@@ -158,7 +158,8 @@ python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 - The Decisions page includes LLM runs via a read-only adapter: `LIMIT` maps to
   the common `enter`, `HOLD` to `hold`, and the raw `LIMIT/HOLD` label stays
   visible. Source filter includes **LLM single-run**; its detail keeps the LLM
-  rationale, validation, sizing and live-submission state. Actual execution
+  rationale, validation and live-submission state. Deterministic sizing stays
+  on the Tools ticket (not in the Decisions detail). Actual execution
   audits link back via `llm_strategy_run:<run_id>`.
 - Design: [`docs/notes/design-llm-strategy-single-run.md`](docs/notes/design-llm-strategy-single-run.md).
   Config: `config/llm_strategy.yaml`; prompt: `config/prompts/llm_strategy_v1.md`.

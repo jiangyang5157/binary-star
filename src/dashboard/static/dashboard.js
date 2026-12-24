@@ -156,7 +156,7 @@
     }
     function llmDecisionDetail(d) {
       var ll = d.llm || {}, s = ll.sizing || {}, v = ll.validation || {};
-      var as = ll.account_sizing || {}, sub = ll.submission, f = ll.facts || {};
+      var sub = ll.submission, f = ll.facts || {};
       var src = ll.source_action || d.source_action || d.action;
       var isLimit = src === "LIMIT";
       var oi = (d.selected && d.selected.order_intent) || {};
@@ -182,16 +182,6 @@
           v.errors.map(esc).join("</li><li>") + '</li></ul></div>';
       } else if (v.valid === true) {
         html += '<div class="notice" style="margin-top:12px">Python validation 通过</div>';
-      }
-      if (s.qty != null) {
-        html += '<div class="section-head"><h2>Deterministic sizing</h2><span class="hint">cap / risk</span></div><div class="grid grid-4">' +
-          [["Qty", esc(s.qty)], ["Notional", fmt(s.notional_usdt, 2) + " USDT"],
-           ["Risk", fmt(as.risk_pct, 2) + "% · " + fmt(as.risk_budget_usdt, 2) + " USDT"],
-           ["Cap", fmt(as.cap_usdt, 2) + " USDT"],
-           ["Est. max loss", fmt(s.estimated_max_loss_usdt, 2) + " USDT"],
-           ["Binding", s.binding_constraint || "—"], ["RR gross", fmt(f.rr_gross, 2)],
-           ["Fee R", fmt(f.fee_r_estimate, 3)]]
-            .map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + esc(x[1]) + '</span></div>'; }).join("") + '</div>';
       }
       if (sub) {
         var subStatus = sub.status === "pending" ? "LIVE LIMIT 已挂单" : (sub.status === "filled" ? "LIVE 已成交" : sub.status);
