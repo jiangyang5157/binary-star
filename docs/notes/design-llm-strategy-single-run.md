@@ -791,8 +791,7 @@ resumed after page reload: `/api/tools/llm-strategy/latest` returns
 1. choose Channel `Chat (manual)` and click **准备 chat prompt**;
 2. copy the full prompt (or download `.txt`) and open a fresh chat;
 3. paste the bundle, wait for the reply, copy the raw reply;
-4. paste it into the Tools textarea; optionally fill provider label / model
-   label / chat URL;
+4. paste it into the Tools textarea;
 5. click **导入回复**.
 
 The UI also shows an `awaiting_chat` panel with the request id, as-of time and
@@ -801,7 +800,7 @@ input hash. The browser handles copy/download locally.
 ### Import and record
 
 `POST /api/tools/llm-strategy/import-chat` with
-`{symbol, request_id, raw_text, provider_label, model_label, chat_url}` calls
+`{symbol, request_id, raw_text}` calls
 `import_chat_response`. It uses `runner.finalize_model_response`: the exact
 same `json.loads → validate_proposal → compute_facts → size_proposal` path as
 the API. The saved record is the same `llm_strategy_run/v1` schema (and same
@@ -811,9 +810,6 @@ path), with additions:
 "transport": {
   "kind": "chat_manual",
   "request_id": "chat_…",
-  "provider_label": "deepseek_chat",
-  "model_label": "…",
-  "chat_url": "…",
   "chat_bundle_hash": "…",
   "usage": null,
   "imported_at": "…"
@@ -829,6 +825,12 @@ path), with additions:
   not awaiting. If the reply was bad, prepare a new request.
 - Chat records appear in `/decisions` through the same LLM adapter and use the
   same confirmed live submission path (`llm_strategy_run:<run_id>`).
+
+The standard UI asks for no provider/model/chat-URL labels: chat is an
+arbitrary LLM. `model.id` is `chat_manual` and the configured API plan model is
+kept only as `model.configured_model`; `request.params` keeps the frozen plan
+for provenance. The import API still accepts optional labels for external
+callers.
 
 ### What is intentionally not done
 

@@ -49,7 +49,7 @@ class LLMChatImportRequest(BaseModel):
     symbol: str
     request_id: str
     raw_text: str
-    provider_label: str = "unspecified_chat"
+    provider_label: str = ""
     model_label: str = ""
     chat_url: str = ""
 

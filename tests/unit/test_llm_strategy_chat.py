@@ -45,6 +45,7 @@ def test_chat_import_uses_same_validation_facts_sizing_and_saves_record(tmp_path
     assert rec["schema"] == "llm_strategy_run/v1" and rec["status"] == "ok"
     assert rec["run_id"] == req["request_id"]
     assert rec["transport"]["kind"] == "chat_manual"
+    assert rec["model"]["id"] == "chat_manual" and rec["model"]["configured_model"] == "deepseek-flash"
     assert rec["transport"]["provider_label"] == "deepseek_chat"
     assert rec["transport"]["model_label"] == "deepseek-flash"
     assert rec["transport"]["usage"] is None
@@ -69,6 +70,7 @@ def test_chat_invalid_json_is_saved_as_invalid_not_a_gate(tmp_path, monkeypatch)
     assert rec["status"] == "invalid" and rec["decision"] is None
     assert rec["facts"] is None and rec["sizing"] is None
     assert rec["transport"]["kind"] == "chat_manual"
+    assert "provider_label" not in rec["transport"]
     assert chat.read_chat_request(SYMBOL, req["request_id"], cfg)["status"] == "imported"
 
 

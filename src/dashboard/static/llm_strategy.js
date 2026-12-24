@@ -161,15 +161,17 @@
     var cls = status === "ok" ? "gold" : (status === "invalid" ? "warn" : "neutral");
     var ref = rec.input && rec.input.reference_price;
     var params = (rec.request && rec.request.params) || {};
-    var effort = params.reasoning_effort ? " · thinking " + params.reasoning_effort : "";
     var transport = rec.transport || {};
+    var effort = transport.kind === "chat_manual" ? ""
+      : (params.reasoning_effort ? " · thinking " + params.reasoning_effort : "");
+    var modelLabel = transport.kind === "chat_manual" ? "" : (rec.model && rec.model.id || "");
     var transportHtml = transport.kind === "chat_manual"
-      ? ' <span class="badge neutral">chat · ' + esc(transport.provider_label || "manual") + "</span>" : "";
+      ? ' <span class="badge neutral">chat manual</span>' : "";
     var html = '<div class="ls-result">' +
       '<div class="ls-result-head"><div><b>' + esc(rec.symbol) + "</b> · decision as of " +
       esc(ts(rec.decision_as_of_ms)) + " " + badge(status, cls) +
       (ref != null ? ' <span class="badge neutral">reference ' + esc(num(ref, 2)) + "</span>" : "") + "</div>" +
-      '<span class="small muted">run ' + esc(rec.run_id || "") + " · " + esc(rec.model && rec.model.id || "") +
+      '<span class="small muted">run ' + esc(rec.run_id || "") + (modelLabel ? " · " + esc(modelLabel) : "") +
       esc(effort) + (rec.runtime_ms != null ? " · " + esc(Math.round(rec.runtime_ms / 100) / 10) + "s" : "") +
       transportHtml + "</span></div>";
 
@@ -186,7 +188,12 @@
       html += factsHtml(rec);
       html += submissionHtml(rec);
       if (liveTicketReady(rec)) {
+        var ss = rec.sizing || {};
+        var acct = (rec.input && rec.input.account_context) || {};
         html += '<div class="ls-livebar"><button type="button" class="btn sm primary" id="ls-live-submit">提交 Live LIMIT</button>' +
+          '<span class="small muted" title="Frozen in this run account_context from config/llm_strategy.yaml">' +
+          "risk " + esc(num(acct.risk_budget_usdt, 2)) + " USDT · cap " + esc(num(acct.max_notional_usdt, 2)) +
+          " USDT · qty " + esc(num(ss.qty, 3)) + "</span>" +
           '<span class="small muted" id="ls-live-note">读取 Live 状态…</span></div>';
       } else if (d.action === "LIMIT") {
         html += '<div class="small muted">这个 LIMIT 缺少可执行数字字段，无法构建 live 单。</div>';
@@ -247,10 +254,6 @@
       '<div class="ls-chat-actions"><button type="button" class="btn sm" id="ls-chat-copy">复制完整 prompt</button>' +
       '<button type="button" class="btn sm" id="ls-chat-dl">下载 .txt</button></div>' +
       '<textarea id="ls-chat-reply" rows="5" placeholder="粘贴 chat 返回的原始 JSON（不要改写）"></textarea>' +
-      '<div class="ls-chat-meta">' +
-      '<label>Provider <input class="input" id="ls-chat-provider" value="deepseek_chat" placeholder="deepseek_chat / gemini / antigravity"></label>' +
-      '<label>Model label <input class="input" id="ls-chat-model" placeholder="e.g. deepseek-flash"></label>' +
-      '<label>Chat URL (optional) <input class="input" id="ls-chat-url" placeholder="https://…"></label></div>' +
       '<div class="ls-chat-submit"><button type="button" class="btn sm primary" id="ls-chat-import">导入回复</button>' +
       '<span class="small muted" id="ls-chat-msg"></span></div>' +
       '<details class="ls-more"><summary>查看完整 chat prompt bundle</summary><pre class="ls-json">' +
@@ -272,10 +275,7 @@
       msg.textContent = "导入中…";
       fetch("/api/tools/llm-strategy/import-chat", {
         method: "POST", headers: {"Content-Type": "application/json", Accept: "application/json"},
-        body: JSON.stringify({symbol: q.symbol, request_id: q.request_id, raw_text: raw,
-          provider_label: document.getElementById("ls-chat-provider").value,
-          model_label: document.getElementById("ls-chat-model").value,
-          chat_url: document.getElementById("ls-chat-url").value})
+        body: JSON.stringify({symbol: q.symbol, request_id: q.request_id, raw_text: raw})
       }).then(function (r) {
         return r.json().then(function (d) { return {ok: r.ok, status: r.status, body: d}; });
       }).then(function (res) {

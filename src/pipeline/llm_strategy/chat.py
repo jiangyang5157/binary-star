@@ -113,7 +113,7 @@ def prepare_chat_request(symbol: str, cfg: Optional[dict] = None, *,
 
 
 def import_chat_response(symbol: str, request_id: str, raw_text: str, *,
-                         provider_label: str = "unspecified_chat",
+                         provider_label: str = "",
                          model_label: str = "", chat_url: str = "",
                          cfg: Optional[dict] = None) -> dict:
     """Record a pasted chat answer through the exact same validation/save path."""
@@ -135,15 +135,21 @@ def import_chat_response(symbol: str, request_id: str, raw_text: str, *,
         transport = {
             "kind": "chat_manual",
             "request_id": request_id,
-            "provider_label": (provider_label or "unspecified_chat").strip()[:80],
-            "model_label": (model_label or "").strip()[:120],
-            "chat_url": (chat_url or "").strip()[:500],
             "request_created_at": req.get("created_at"),
             "imported_at": now_iso(),
             "chat_bundle_hash": req.get("chat_bundle_hash"),
             "usage": None,
         }
+        # Optional caller-supplied labels only. The standard UI no longer asks
+        # for them: chat can be any LLM.
+        for k, v in (("provider_label", provider_label), ("model_label", model_label),
+                     ("chat_url", chat_url)):
+            if v and str(v).strip():
+                transport[k] = str(v).strip()[:500]
         record = runner.build_run_record(sym, plan, run_id=request_id, transport=transport)
+        configured_model = record["model"].get("id")
+        record["model"] = {"id": "chat_manual", "temperature": None,
+                           "configured_model": configured_model}
         runner.finalize_model_response(
             sym, record, raw_text,
             meta={"usage": None, "finish_reason": None, "response_id": None,

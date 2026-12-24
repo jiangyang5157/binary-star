@@ -163,12 +163,16 @@ chat_manual:
 - The bundle wraps the unchanged `llm_strategy_v1` system prompt plus the same
   frozen input JSON; `input_hash`, `prompt_hash`, `request_hash` are identical
   to the API plan. `chat_bundle_hash` records the actual copied text.
-- `POST /api/tools/llm-strategy/import-chat` accepts the raw reply plus
-  provider/model/chat-url labels; it never switches channel for the request.
+- `POST /api/tools/llm-strategy/import-chat` accepts the raw reply
+  (`{symbol, request_id, raw_text}`); it never switches channel for the
+  request. Optional provider/model/chat-url labels exist only for API callers,
+  not the standard UI (chat can be any LLM).
 - Pending requests are resumable after reload via
   `GET /api/tools/llm-strategy/latest` (`channel`, `chat_request`).
-- Chat record transport is `{"kind":"chat_manual","provider_label":...,
-  "model_label":...,"usage":null}`. `run_id` is the request_id
+- Chat record transport is `{"kind":"chat_manual","request_id":...,
+  "chat_bundle_hash":...,"usage":null}` (optional labels only if supplied).
+  `model.id` is `chat_manual`; the configured API model label is kept as
+  `model.configured_model`. `run_id` is the request_id
   (`chat_<hex>`) so API and chat results never share the same record.
 - One request can be imported once; invalid JSON is saved as an invalid record
   (no retry/reimport is silently performed).
