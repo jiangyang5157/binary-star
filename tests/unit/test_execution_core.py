@@ -250,6 +250,16 @@ class ManualBroker:
                         "take_profit": take_profit, "order_id": oid}
         return oid
 
+    def place_limit_order(self, symbol, side, qty, price, *, stop_loss=None,
+                          take_profit=None, expires_ts=None):
+        if self.pending is not None or self.position is not None:
+            return None
+        self._seq += 1
+        oid = f"l-{self._seq}"
+        self.pending = {"side": side, "qty": qty, "price": price, "stop_loss": stop_loss,
+                        "take_profit": take_profit, "expires_ts": expires_ts, "order_id": oid}
+        return oid
+
     def fill(self, ts, price=100.0):
         p, self.pending = self.pending, None
         assert p is not None
@@ -326,3 +336,85 @@ def test_decision_source_for_picks_newer_strategy_over_stale_portfolio(tmp_path,
     assert v1 is not None and v1.decision_ref == "s_new" and v1.source_stage == "strategy_decision"
     v_sel = src.latest_selected(ROOT)
     assert v_sel is not None and v_sel.decision_ref == "s_new"
+
+
+def test_pending_limit_replaced_by_newer_enter_and_kept_on_hold(tmp_path, monkeypatch):
+    from src.execution.intents import OrderIntent
+    cfg = _cfg(tmp_path, monkeypatch)
+
+    def _lim_view(ts, ref, lp, sl=95.0, tp=110.0):
+        intent = OrderIntent(symbol=ROOT, side="LONG", order_type="limit",
+                             entry_ref=100.0, limit_price=lp, stop_loss=sl, take_profit=tp,
+                             risk_pct=1.0, decision_ref=ref, release="llm_v1",
+                             strategy="gemini", source_stage="llm_strategy_run",
+                             pending_timeout_min=720)
+        return DecisionView(symbol=ROOT, ts=ts, action="enter", decision_ref=ref,
+                            source_stage="llm_strategy_run", release="llm_v1", intent=intent)
+
+    src = SeqSource([_lim_view(TS, "l1", 99.0)])
+    br = ManualBroker()
+    r = _runner(cfg, tmp_path, source=src, broker=br)
+    b0 = {"open_time": TS, "open": 100.0, "high": 101.0, "low": 99.5, "close": 100.0}
+    b1 = {"open_time": TS + 900_000, "open": 100.0, "high": 101.0, "low": 99.5, "close": 100.0}
+    b2 = {"open_time": TS + 1_800_000, "open": 100.0, "high": 101.0, "low": 99.5, "close": 100.0}
+
+    r.on_bar(b0)
+    old_ref = r.status()["pending"]
+    assert old_ref is not None
+
+    # HOLD leaves resting limit untouched
+    src.current = DecisionView(symbol=ROOT, ts=TS + 900_000, action="hold",
+                               decision_ref="h1", source_stage="llm_strategy_run")
+    r.on_bar(b1)
+    assert r.status()["pending"] == old_ref
+
+    # Newer valid LIMIT cancels old resting limit and submits new one
+    src.current = _lim_view(TS + 1_800_000, "l2", 98.5)
+    r.on_bar(b2)
+    new_ref = r.status()["pending"]
+    assert new_ref is not None and new_ref != old_ref
+    ev = r.ledger.events()
+    assert any(e["type"] == "cancelled" and e["execution_ref"] == old_ref
+               and e["reason"] == "superseded_by_newer_enter" for e in ev)
+    subs = [e for e in ev if e["type"] == "submitted"]
+    assert [e["decision_ref"] for e in subs] == ["l1", "l2"]
+
+
+def test_external_open_orders_replaced_and_abort_on_cancel_fill_race(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, monkeypatch)
+
+    class ExtBroker(ManualBroker):
+        def __init__(self, *, ext_orders=1, race_fill_on_cancel=False):
+            super().__init__()
+            self.ext_orders = ext_orders
+            self.race_fill_on_cancel = race_fill_on_cancel
+            self.cancel_calls = 0
+
+        def open_order_count(self, symbol):
+            return self.ext_orders
+
+        def cancel_all_symbol_orders(self, symbol):
+            self.cancel_calls += 1
+            self.ext_orders = 0
+            ok = super().cancel_all_symbol_orders(symbol)
+            if self.race_fill_on_cancel:
+                # Simulate old external order filling right as cancel was in flight
+                self.position = Position(symbol, "LONG", 0.01, 100.0)
+            return ok
+
+    # Case A: external open order cancelled cleanly -> new order submitted
+    br_ok = ExtBroker(ext_orders=2, race_fill_on_cancel=False)
+    src = SeqSource([_view(TS, "e1")])
+    r_ok = _runner(cfg, tmp_path / "ok", source=src, broker=br_ok)
+    r_ok.on_bar({"open_time": TS, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0})
+    assert br_ok.cancel_calls == 1
+    assert len([e for e in r_ok.ledger.events() if e["type"] == "submitted"]) == 1
+
+    # Case B: external order fills during cancel window -> new order MUST abort
+    br_race = ExtBroker(ext_orders=1, race_fill_on_cancel=True)
+    src2 = SeqSource([_view(TS, "e2")])
+    r_race = _runner(cfg, tmp_path / "race", source=src2, broker=br_race)
+    r_race.on_bar({"open_time": TS, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0})
+    assert br_race.cancel_calls == 1
+    assert r_race.last_error == "filled_during_cancel_race"
+    assert [e for e in r_race.ledger.events() if e["type"] == "submitted"] == []

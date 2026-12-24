@@ -145,10 +145,12 @@ class LiveLoop:
                  min_decision_ts: Optional[int] = None,
                  tick_seconds: float = 15.0, run_id: Optional[str] = None,
                  mode: str = "live", equity_usdt: Optional[float] = None,
-                 ledger_root: Optional[Path] = None):
+                 ledger_root: Optional[Path] = None,
+                 strategy_mode: str = "python"):
         self.symbol = symbol.upper()
         self.cfg = cfg or load_system_config()
         self.mode = "paper" if str(mode).lower() == "paper" else "live"
+        self.strategy_mode = "llm" if str(strategy_mode).lower() == "llm" else "python"
         self.run_id = run_id or new_id("paper" if self.mode == "paper" else "live")
         self.tick_seconds = max(1.0, float(tick_seconds))
         self.cap_usdt = validate_cap_usdt(cap_usdt)
@@ -163,15 +165,31 @@ class LiveLoop:
         else:
             self.broker = broker or BinanceMarginBroker(self._make_client(), self.symbol,
                                                          bar_ms=interval_ms(str(_profile.active_profile(self.cfg)["micro"])))
-        self._raw_source = decision_source or decision_source_for(self.symbol, self.cfg, cache_ttl=0.0, items_ttl=0.0)
+        if decision_source is not None:
+            self._raw_source = decision_source
+        elif self.strategy_mode == "llm":
+            from src.pipeline.llm_strategy.live_decision import LLMDecisionSource
+            self._raw_source = LLMDecisionSource(self.cfg)
+        else:
+            self._raw_source = decision_source_for(self.symbol, self.cfg, cache_ttl=0.0, items_ttl=0.0)
         self.min_decision_ts = int(min_decision_ts if min_decision_ts is not None else time.time() * 1000)
         self.source = MinTsDecisionSource(self._raw_source, self.min_decision_ts)
-        self.cycle_fn = cycle_fn or run_decision_cycle
         self.ledger = ExecutionLedger(self.symbol, root=(ledger_root or data_root_for(self.cfg)))
         self.runner = ExecutionRunner(
             self.symbol, decision_source=self.source, broker=self.broker, exit_policy=self.policy,
             ledger=self.ledger, mode=self.mode, balance_usdt=(self.starting_equity if self.mode == "paper" else 0.0), cap_usdt=self.cap_usdt,
             risk_pct_override=risk_pct_override, run_id=self.run_id)
+        if cycle_fn is not None:
+            self.cycle_fn = cycle_fn
+        elif self.strategy_mode == "llm":
+            from src.pipeline.llm_strategy.live_decision import LLMLiveCycle
+            self.cycle_fn = LLMLiveCycle(
+                has_open_position_fn=self.runner._has_open_position,
+                risk_pct_fn=lambda: float(self.runner.risk_pct_override if self.runner.risk_pct_override is not None else 1.0),
+                cap_usdt_fn=lambda: float(self.runner.risk_base_usdt() or self.cap_usdt or 500.0),
+            )
+        else:
+            self.cycle_fn = run_decision_cycle
         self._last_paper_bar_ts = 0
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -381,7 +399,8 @@ class LiveLoop:
             risk_pct = self._last_decision.get("risk_pct")
         pending_ref = st.get("pending")
         snap = {
-            "symbol": self.symbol, "run_id": self.run_id, "mode": self.mode, "started_ts": self.started_ts,
+            "symbol": self.symbol, "run_id": self.run_id, "mode": self.mode,
+            "strategy_mode": self.strategy_mode, "started_ts": self.started_ts,
             "last_cycle_ts": self.last_cycle_ts, "last_cycle_at": self.last_cycle_at,
             "cycles": self.cycles, "equity_usdt": round(self.last_equity, 4),
             "equity_ts": self.last_equity_ts, "equity_error": self.equity_error,
@@ -745,7 +764,8 @@ def disarm_live() -> dict:
 def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
                cap_usdt: Optional[float] = None,
                min_decision_ts: Optional[int] = None, broker: Optional[Broker] = None,
-               cycle_fn=None, decision_source=None, tick_seconds: float = 15.0) -> LiveLoop:
+               cycle_fn=None, decision_source=None, tick_seconds: float = 15.0,
+               strategy_mode: str = "python") -> LiveLoop:
     symbol = symbol.upper()
     cfg = load_system_config()
     if not live_available():
@@ -768,7 +788,8 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
                                ") — stop all sessions before switching to Live")
         loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
                         cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
-                        cycle_fn=cycle_fn, decision_source=decision_source, tick_seconds=tick_seconds)
+                        cycle_fn=cycle_fn, decision_source=decision_source, tick_seconds=tick_seconds,
+                        strategy_mode=strategy_mode)
         _LIVE[symbol] = loop
         loop.start()
         if loop.cap_usdt is None and float(loop.status().get("equity_usdt") or 0.0) <= 0:
@@ -781,7 +802,8 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
 def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
                      cap_usdt: Optional[float] = None, equity_usdt: float = 1000.0,
                      min_decision_ts: Optional[int] = None, broker: Optional[Broker] = None,
-                     cycle_fn=None, decision_source=None, tick_seconds: float = 15.0) -> LiveLoop:
+                     cycle_fn=None, decision_source=None, tick_seconds: float = 15.0,
+                     strategy_mode: str = "python") -> LiveLoop:
     """Start a Paper Live session: same live clock/decision/risk path, PaperBroker fills,
     separate paper ledger, no Binance credentials/arm/orders."""
     symbol = symbol.upper()
@@ -819,7 +841,7 @@ def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
                         cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
                         cycle_fn=cycle_fn, decision_source=decision_source,
                         tick_seconds=tick_seconds, mode="paper", equity_usdt=eq,
-                        ledger_root=ledger_root)
+                        ledger_root=ledger_root, strategy_mode=strategy_mode)
         _PAPER[symbol] = loop
         loop.start()
         return loop

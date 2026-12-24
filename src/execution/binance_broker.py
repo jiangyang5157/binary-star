@@ -369,6 +369,19 @@ class BinanceMarginBroker:
                            float(position.qty), reason=reason, fee=float(fee),
                            gap_stop=False, bars_held=bars)
 
+    def open_order_count(self, symbol: str) -> int:
+        """Count active open margin orders for symbol (includes Limit-only and OTOCO legs).
+
+        Raises on exchange API error so callers fail closed and never assume empty.
+        """
+        if symbol.upper() != self.symbol:
+            return 0
+        fn = getattr(self.client, "get_active_orders", None)
+        if not callable(fn):
+            return 0
+        orders = fn(self.symbol)
+        return len(list(orders or []))
+
     def cancel_all_symbol_orders(self, symbol: str) -> bool:
         if symbol.upper() != self.symbol:
             return False

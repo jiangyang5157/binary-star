@@ -546,3 +546,76 @@ def test_gemini_client_429_raises_rate_limit_error():
     assert isinstance(exc_info.value, LLMClientError)
     assert exc_info.value.is_rate_limit is True
     assert exc_info.value.status_code == 429
+
+
+def test_gemini_client_503_retries_once_then_succeeds():
+    from src.pipeline.llm_strategy.client import call_gemini
+
+    ok_body = {
+        "candidates": [{
+            "finishReason": "STOP",
+            "content": {"role": "model", "parts": [{"text": '{"action":"HOLD"}'}]},
+        }],
+        "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5},
+    }
+
+    class _SeqSession:
+        def __init__(self, resps):
+            self.resps = list(resps)
+            self.calls = 0
+
+        def post(self, url, *, headers=None, json=None, timeout=None):
+            r = self.resps[self.calls]
+            self.calls += 1
+            return r
+
+    sess = _SeqSession([_FakeHttpResp(503, text="high demand"), _FakeHttpResp(200, ok_body)])
+    out = call_gemini(
+        [{"role": "user", "content": "hi"}],
+        {"model": "gemini-flash-lite-latest", "retry_503_delay_seconds": 0.0},
+        api_key="k",
+        session=sess,
+    )
+    assert sess.calls == 2
+    assert json.loads(out["content"])["action"] == "HOLD"
+
+
+def test_llm_decision_source_and_live_cycle_precheck(tmp_path):
+    from src.pipeline.llm_strategy.live_decision import LLMLiveCycle, LLMDecisionSource, record_to_decision_view
+
+    cfg, inp = _input(tmp_path)
+    # 1) Valid LIMIT passing hard-guard -> enter with OrderIntent(order_type='limit')
+    rec = {
+        "schema": runner.RUN_SCHEMA, "run_id": "r_ok", "created_at": "2026-12-25T00:00:00Z",
+        "symbol": SYMBOL, "decision_as_of_ms": CUTOFF, "model": {"id": "gemini-flash-lite-latest"},
+        "prompt_id": "llm_strategy_v1", "input": inp,
+    }
+    runner.finalize_model_response(SYMBOL, rec, json.dumps(_limit(entry=99.0, sl=97.0, tp=103.0, vh=12)))
+    v = record_to_decision_view(rec)
+    assert v is not None and v.action == "enter" and v.intent is not None
+    assert v.intent.order_type == "limit" and v.intent.limit_price == 99.0
+    assert v.intent.pending_timeout_min == 720
+
+    # 2) Tight stop with fee_r > 0.25 -> blocked by hard-guard -> hold
+    rec_tight = copy.deepcopy(rec)
+    rec_tight["run_id"] = "r_tight"
+    runner.finalize_model_response(SYMBOL, rec_tight, json.dumps(_limit(entry=99.8, sl=99.5, tp=101.0, vh=12)))
+    v_tight = record_to_decision_view(rec_tight)
+    assert v_tight is not None and v_tight.action == "hold" and v_tight.intent is None
+    assert any("hard_guard:fee_r_above_max" in rc for rc in v_tight.reason_codes)
+
+    # 3) Persisted run lookup via LLMDecisionSource
+    runner._write_record(SYMBOL, cfg, rec)
+    src = LLMDecisionSource(cfg)
+    v_latest = src.latest(SYMBOL, as_of=CUTOFF)
+    assert v_latest is not None and v_latest.decision_ref == "llm_strategy_run:r_ok"
+
+    # 4) LLMLiveCycle pre-check skips immediately when position is open
+    called = {"llm": 0}
+    cyc = LLMLiveCycle(
+        has_open_position_fn=lambda: True,
+        llm_call=lambda m, p: called.__setitem__("llm", called["llm"] + 1) or {},
+    )
+    out = cyc(SYMBOL, cfg, CUTOFF - M)
+    assert out["skipped"] == "open_position"
+    assert called["llm"] == 0

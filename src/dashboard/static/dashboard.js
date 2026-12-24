@@ -434,7 +434,7 @@
     function modePill(m) { return '<span class="mode-pill ' + (m === "paper" ? 'paper' : 'live') + '">' + (m === "paper" ? 'PAPER LIVE' : 'LIVE') + '</span>'; }
     function val(id) { var x = (document.getElementById(id).value || "").trim(); return x === "" ? null : Number(x); }
     function currentSymbol() { return document.querySelector("#live-sections [data-live-section]") ? document.querySelector("#live-sections [data-live-section]").getAttribute("data-live-section") : null; }
-    function getState(sym) { if (!state[sym]) state[sym] = {risk: "1", cap: "", equity: "1000"}; return state[sym]; }
+    function getState(sym) { if (!state[sym]) state[sym] = {risk: "1", cap: "", equity: "1000", strategy: "python"}; return state[sym]; }
     function riskErrorFor(sym) {
       var raw = (getState(sym).risk || "").trim();
       if (raw === "") return "";
@@ -649,6 +649,7 @@
           '<span>closed this session <b class="mono">' + esc(sessionClosed) + '</b></span></div>' +
         alertHtml + positionLane(s) + decisionStrip(s) + holdChecks(s) + lifecycleHtml(s.lifecycle, s) +
         '<div class="live-fields">' +
+          '<div class="field tight"><label class="lbl" for="live-strategy-' + esc(sym) + '">Strategy</label><select class="input" id="live-strategy-' + esc(sym) + '" data-live-input="strategy" data-symbol="' + esc(sym) + '" title="Python: deterministic Step4 strategy. LLM: 1h Light Gate -> TimesFM -> LLM -> Hard Guard."' + disabled + '><option value="python"' + (st.strategy === "python" ? ' selected' : '') + '>Python (Step4)</option><option value="llm"' + (st.strategy === "llm" ? ' selected' : '') + '>LLM (Light Gate + Guard)</option></select></div>' +
           '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk %</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="1.0" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = 1% default."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
           '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT (optional)</label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = no cap" title="Optional: blank = no cap → risk base = equity. Enter e.g. 100 → risk base & notional cap = 100."' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div><div class="small muted" style="margin-top:2px">Risk base &amp; max notional — not max loss. Blank = equity.</div></div>' +
           '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">' + esc(eqLabel) + '</label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eqInputVal) + '" placeholder="' + (isPaper ? "1000" : "—") + '"' + eqReadonly + eqAttrs + ' title="' + (isPaper ? 'Simulated paper equity used as risk base when Cap is blank. No Binance account is read.' : 'Read-only: fetched at Start and at each cycle.') + '"></div><div class="small muted" style="margin-top:2px">' + eqHelp + '</div><div class="live-risk-error" data-live-equity-error="' + esc(sym) + '">' + '' + '</div></div>' +
@@ -721,7 +722,7 @@
       document.getElementById("v2-banner").innerHTML = "";
       var upd = document.getElementById("live-updated"); if (upd) { upd.textContent = "status refreshed " + new Date().toLocaleTimeString() + " · auto 15s"; upd.title = "Client-side time of the last successful /api/live load. Auto-refreshes every 15s while the page is visible; pauses when hidden or while editing inputs. This is a UI freshness marker, not a decision cycle or exchange time."; }
       var sessions = d.sessions || {}; symbolList = d.symbols || []; window.__liveSessions = sessions;
-      symbolList.forEach(function (sym) { var x = sessions[sym]; if (x) { var st = getState(sym); if (x.risk_pct_override != null) st.risk = String(x.risk_pct_override); if (x.cap_usdt != null) st.cap = String(x.cap_usdt); if (x.mode === "paper" && x.equity_usdt != null) st.equity = String(x.equity_usdt); } });
+      symbolList.forEach(function (sym) { var x = sessions[sym]; if (x) { var st = getState(sym); if (x.risk_pct_override != null) st.risk = String(x.risk_pct_override); if (x.cap_usdt != null) st.cap = String(x.cap_usdt); if (x.mode === "paper" && x.equity_usdt != null) st.equity = String(x.equity_usdt); if (x.strategy_mode) st.strategy = String(x.strategy_mode); } });
       var visible = {}; Object.keys(sessions).forEach(function (k) { var x = sessions[k] || {}; if (x.running || x.stopping || (x.mode || "live") === liveMode) visible[k] = x; });
       document.getElementById("live-sections").innerHTML = symbolList.map(function (sym) { return renderSection(sym, visible[sym]); }).join("") || '<div class="card"><div class="empty">No symbols.</div></div>';
       renderAccount();
@@ -735,15 +736,15 @@
       var isPaper = liveMode === "paper";
       var err = riskErrorFor(sym); var capErr = capErrorFor(sym);
       if (err || capErr) { alert("Fix inputs first: " + (err || capErr)); return; }
-      var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
+      var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap); var strat = st.strategy === "llm" ? "llm" : "python";
       if (isPaper) {
         var eq = 1000;
-        if (!window.confirm("START PAPER LIVE for " + sym + "?\nSame live analysis/decision/risk sizing; simulated fills only; no Binance orders.\nPaper equity $" + eq + "; cap " + (cap == null ? "none (risk base = paper equity)" : "$" + cap) + "; risk " + (risk == null ? "1" : risk) + "% of risk base; separate paper ledger.")) return;
-        try { await api("/api/live/start?symbol=" + encodeURIComponent(sym) + "&mode=paper" + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : "") + "&equity_usdt=" + eq, {method: "POST"}); await load(); } catch (e) { alert("Paper start failed: " + e.message); }
+        if (!window.confirm("START PAPER LIVE for " + sym + " (" + strat.toUpperCase() + ")?\nSame live analysis/decision/risk sizing; simulated fills only; no Binance orders.\nPaper equity $" + eq + "; cap " + (cap == null ? "none (risk base = paper equity)" : "$" + cap) + "; risk " + (risk == null ? "1" : risk) + "% of risk base; separate paper ledger.")) return;
+        try { await api("/api/live/start?symbol=" + encodeURIComponent(sym) + "&mode=paper&strategy_mode=" + encodeURIComponent(strat) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : "") + "&equity_usdt=" + eq, {method: "POST"}); await load(); } catch (e) { alert("Paper start failed: " + e.message); }
       } else {
         if (!liveAvailable) { alert("LIVE not configured — use Paper Live instead."); return; }
-        if (!window.confirm("START REAL-MONEY LIVE for " + sym + "?\nBinance Spot Margin Cross; cap " + (cap == null ? "none (risk base = realtime equity)" : "$" + cap) + "; risk " + (risk == null ? "1" : risk) + "% of risk base; no daily-loss halt.\nReal orders will be sent by the live loop after you confirm.")) return;
-        try { await api("/api/live/start?symbol=" + encodeURIComponent(sym) + "&mode=live" + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); }
+        if (!window.confirm("START REAL-MONEY LIVE for " + sym + " (" + strat.toUpperCase() + ")?\nBinance Spot Margin Cross; cap " + (cap == null ? "none (risk base = realtime equity)" : "$" + cap) + "; risk " + (risk == null ? "1" : risk) + "% of risk base; no daily-loss halt.\nReal orders will be sent by the live loop after you confirm.")) return;
+        try { await api("/api/live/start?symbol=" + encodeURIComponent(sym) + "&mode=live&strategy_mode=" + encodeURIComponent(strat) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : ""), {method: "POST"}); await load(); } catch (e) { alert("Start failed: " + e.message); }
       }
     }
     async function stopSymbol(sym) {
@@ -773,6 +774,10 @@
         startBtn.disabled = !!(ss.running || ss.stopping) || !!riskErrorFor(sym) || !!capErrorFor(sym) || (sm === "paper" ? false : (!liveAvailable));
       }
       clearTimeout(t._previewTimer); t._previewTimer = setTimeout(function () { preview(sym); }, 300);
+    });
+    sectionsEl.addEventListener("change", function (ev) {
+      var t = ev.target; var kind = t.getAttribute ? t.getAttribute("data-live-input") : null; if (!kind) return;
+      var sym = t.getAttribute("data-symbol"); getState(sym)[kind] = t.value;
     });
     try { await load(); } catch (e) { document.getElementById("v2-banner").innerHTML = '<div class="notice bad">Load failed: ' + esc(e.message) + ' — retrying…</div>'; }
     async function pollLive() {

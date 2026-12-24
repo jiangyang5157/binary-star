@@ -326,8 +326,9 @@ class ExecutionRunner:
             if self._watermark_ts is None or view.ts > self._watermark_ts:
                 self._watermark_ts = view.ts
             return
-        # 2) PENDING entry (not entered yet): a newer ENTER replaces the pending order;
-        #    a HOLD leaves it alone (no new order); same decision is ignored.
+        # 2) PENDING entry (not entered yet): a newer valid ENTER replaces the pending
+        #    order (both market and resting limit); a HOLD or invalid intent leaves it alone.
+        replaced_any = False
         if self._pending is not None:
             if self._watermark_ts is not None and view.ts <= self._watermark_ts:
                 return
@@ -337,22 +338,22 @@ class ExecutionRunner:
                 self._log("decision_skipped", reason="pending_hold", decision_ref=view.decision_ref,
                           decision_ts=view.ts, pending=(self._pending or {}).get("execution_ref"))
                 return
-            if self._pending.get("order_type") == "limit":
-                # Resting limit is intentional: do not cancel/replace on a newer ENTER.
-                # (Avoids churn and a larger cancel/fill race window; timeout/stop still cancels.)
+            bad = view.intent.validation_error()
+            if bad:
                 self._watermark_ts = view.ts
-                self._last_skip_ref = view.decision_ref
-                self._log("decision_skipped", reason="pending_limit_hold",
-                          decision_ref=view.decision_ref, decision_ts=view.ts,
-                          pending=(self._pending or {}).get("execution_ref"),
-                          order_type="limit")
+                self.last_error = "bad_intent: " + bad
+                self._log("order_skipped", level="warn", reason="bad_intent", error=bad,
+                          decision_ref=view.decision_ref, release=view.intent.release,
+                          side=view.intent.side, kept_pending=(self._pending or {}).get("execution_ref"))
                 return
             old = self._pending
             if not self._cancel_pending("superseded_by_newer_enter", bar_ts):
                 return  # keep old pending; not safe to place another until cancel succeeds
+            replaced_any = True
             self._log("pending_replaced", reason="newer_enter", old_execution_ref=old["execution_ref"],
+                      old_order_type=old.get("order_type"),
                       new_decision_ref=view.decision_ref, new_decision_ts=view.ts)
-            # fall through to submit the new ENTER
+            # fall through to atomic post-cancel check & submit the new ENTER
         if self._watermark_ts is not None and view.ts <= self._watermark_ts:
             return
         self._last_skip_ref = None
@@ -368,6 +369,47 @@ class ExecutionRunner:
             self._log("order_skipped", level="warn", reason="bad_intent", error=err,
                       decision_ref=view.decision_ref, release=intent.release, side=intent.side)
             return
+        # 3) External unfilled open orders on exchange (e.g. manual Limit-only or Tools OTOCO):
+        #    cancel them before placing the new ENTER, then re-verify 0 position & 0 open orders.
+        open_count_fn = getattr(self.broker, "open_order_count", None)
+        if callable(open_count_fn):
+            try:
+                ext_n = int(open_count_fn(self.symbol) or 0)
+            except Exception as exc:  # noqa: BLE001 - fail closed when exchange open orders are unknown
+                self.last_error = f"open_orders_check_failed: {exc}"
+                self._log("order_skipped", level="warn", reason="open_orders_check_failed",
+                          error=str(exc)[:200], decision_ref=view.decision_ref)
+                return
+            if ext_n > 0:
+                if not bool(self.broker.cancel_all_symbol_orders(self.symbol)):
+                    self.last_error = "external_pending_cancel_failed"
+                    self._log("order_skipped", level="warn", reason="external_pending_cancel_failed",
+                              external_orders=ext_n, decision_ref=view.decision_ref)
+                    return
+                replaced_any = True
+                self._log("external_pending_replaced", level="warn", external_orders=ext_n,
+                          decision_ref=view.decision_ref, decision_ts=view.ts)
+        if replaced_any:
+            # Atomic post-cancel re-check: abort if the old order filled during the cancel window
+            # or if open orders remain on the exchange.
+            if self._has_open_position():
+                self.last_error = "filled_during_cancel_race"
+                self._log("order_skipped", level="warn", reason="filled_during_cancel_race",
+                          decision_ref=view.decision_ref, decision_ts=view.ts)
+                return
+            if callable(open_count_fn):
+                try:
+                    rem = int(open_count_fn(self.symbol) or 0)
+                except Exception as exc:  # noqa: BLE001
+                    self.last_error = f"post_cancel_open_orders_failed: {exc}"
+                    self._log("order_skipped", level="warn", reason="post_cancel_open_orders_failed",
+                              error=str(exc)[:200], decision_ref=view.decision_ref)
+                    return
+                if rem > 0:
+                    self.last_error = "open_orders_remain_after_cancel"
+                    self._log("order_skipped", level="warn", reason="open_orders_remain_after_cancel",
+                              remaining_orders=rem, decision_ref=view.decision_ref)
+                    return
         sp = self.sizing(intent)
         if not sp.ok or sp.qty <= 0:
             self.last_error = "size_zero"

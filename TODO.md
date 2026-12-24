@@ -29,17 +29,38 @@
 
 ## P1 — productisation
 
-- [ ] **Gemini API adapter (Free Tier / multi-provider)**: when adding
-  `GEMINI_API_KEY` support alongside DeepSeek:
-  - Treat `429 Resource Exhausted` (RPM/TPM/RPD) and HTTP timeouts as a
-    non-fatal per-bar skip (`status=error`, logged), **never** crash or stop
-    `LiveLoop`, and never require a Dashboard restart.
-  - Existing open-position / OCO monitoring must keep running untouched while
-    LLM calls are rate-limited; once quota resets (e.g. PT midnight RPD reset),
-    the loop recovers automatically on the next cycle.
-  - Fail fast on daily quota `429` (do not tight-loop retries); stagger
-    multi-symbol calls (e.g. BTC / XAUT spaced by ~10s) to stay well below
-    free-tier RPM/TPM limits; configure explicit connect/read timeouts.
+- [x] **Gemini API adapter (Free Tier / multi-provider)**: implemented in
+  `src/pipeline/llm_strategy/client.py` (`call_gemini`, `call_llm`,
+  `LLMRateLimitError`) + `config/llm_strategy.yaml` (`gemini-flash-lite-latest`):
+  - `429 Resource Exhausted` (RPM/TPM/RPD) and HTTP timeouts fail fast as
+    `LLMRateLimitError` / `LLMClientError` so callers skip the bar
+    (`status=error`) without crashing `LiveLoop` or requiring a Dashboard
+    restart; existing open-position / OCO monitoring stays untouched and
+    auto-recovers on the next cycle once quota resets.
+  - **Empirical Free Tier rate-limit notes (measured 2026-12-25 on
+    `gemini-flash-lite-latest`, ~23k prompt tokens/call)**:
+    - Free Tier rolling **250k TPM** limit triggers `HTTP 429` if ~11 calls
+      are fired within 25s, and recovers automatically once the 1-min window
+      clears.
+    - **Live safety**: 2 symbols/hour (~46k tokens/hour) has **5x+ headroom**
+      under 250k TPM; stagger multi-symbol calls by ~10s when integrating
+      into `LiveLoop`.
+    - **Offline batch eval**: pace calls at **~7s/call** (workers=1) to stay
+      under 250k TPM with zero `429`s.
+  - **503 resilience**: `call_gemini` retries once after 3s on transient `HTTP 503`
+    while keeping `429` strictly fail-fast.
+- [x] **Stage 2 — LLM Live DecisionSource & Safe Pending-Order Replacement**:
+  - `src/pipeline/llm_strategy/live_decision.py` (`LLMDecisionSource`,
+    `LLMLiveCycle`): pre-skips when a position is open, evaluates 1h Light Gate
+    (with 4h cooldown) → TimesFM → LLM → `check_live_hard_guard`, wired into
+    `LiveLoop` / `start_paper_live` / `start_live` via `strategy_mode="llm"`.
+  - `src/execution/execution_runner.py` & `binance_broker.py`: open position
+    remains strictly non-replaceable; unfilled pending orders (both own resting
+    `limit` and external Binance Limit-only / OTOCO open orders) are cancelled
+    only when a newer valid ENTER arrives, followed by an atomic post-cancel
+    re-check (`0 position && 0 open orders`, aborting on `filled_during_cancel_race`).
+  - Tools OTOCO (`otoco_submit.py`) remains intentionally independent (manual
+    user confirmation, no forced coupling with `ExecutionRunner`).
 - [ ] **Evolution**: not implemented in the current architecture. Use resolved
   **actual** outcome audits; selected counterfactual is only a comparison.
   Do not add automatic prompt/strategy patches before actual data exists.

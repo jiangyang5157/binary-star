@@ -529,7 +529,8 @@ def dashboard_live() -> dict:
 def dashboard_live_start(request: Request, symbol: str = Query(...),
                      risk_pct: Optional[float] = None, cap_usdt: Optional[float] = None,
                      mode: str = Query("live", pattern="^(live|paper)$"),
-                     equity_usdt: Optional[float] = None) -> dict:
+                     equity_usdt: Optional[float] = None,
+                     strategy_mode: str = Query("python", pattern="^(python|llm)$")) -> dict:
     cfg = load_system_config()
     try:
         risk_pct = validate_risk_pct(risk_pct)
@@ -537,18 +538,21 @@ def dashboard_live_start(request: Request, symbol: str = Query(...),
         if mode == "paper":
             eq = 1000.0 if equity_usdt is None else float(equity_usdt)
             loop = start_paper_live(symbol, risk_pct_override=risk_pct, cap_usdt=cap_usdt,
-                                    equity_usdt=eq)
+                                    equity_usdt=eq, strategy_mode=strategy_mode)
             out = loop.status()
             _action(request, "paper_live_start", symbol=symbol.upper(), run_id=out.get("run_id"),
-                    risk_pct_override=risk_pct, cap_usdt=cap_usdt, equity_usdt=out.get("equity_usdt"))
+                    risk_pct_override=risk_pct, cap_usdt=cap_usdt, equity_usdt=out.get("equity_usdt"),
+                    strategy_mode=strategy_mode)
             return out
         if not live_available():
             _action(request, "live_start_denied", level="warn", symbol=symbol.upper(), reason="not_configured")
             raise HTTPException(status_code=400, detail="live not configured: missing Binance Spot Margin Cross credentials")
-        loop = start_live(symbol, risk_pct_override=risk_pct, cap_usdt=cap_usdt)
+        loop = start_live(symbol, risk_pct_override=risk_pct, cap_usdt=cap_usdt,
+                          strategy_mode=strategy_mode)
         out = loop.status()
         _action(request, "live_start", symbol=symbol.upper(), run_id=out.get("run_id"),
-                risk_pct_override=risk_pct, cap_usdt=cap_usdt, equity_usdt=out.get("equity_usdt"))
+                risk_pct_override=risk_pct, cap_usdt=cap_usdt, equity_usdt=out.get("equity_usdt"),
+                strategy_mode=strategy_mode)
         return out
     except HTTPException:
         raise

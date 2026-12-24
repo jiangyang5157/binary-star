@@ -129,25 +129,29 @@ def _runner(cfg, tmp_path, source, broker):
                            ledger=led, balance_usdt=1000.0, cap_usdt=1000.0, executor_cfg=ec)
 
 
-def test_runner_limit_fills_on_touch_and_limits_are_not_replaced(tmp_path, monkeypatch):
+def test_runner_limit_fills_on_touch_and_newer_enter_replaces_pending(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path, monkeypatch)
     src = SeqSource(_view(TS, "l1", timeout=60)); br = _pbroker()
     r = _runner(cfg, tmp_path, src, br)
     r.on_bar(BARS[0])
-    assert r.status()["pending"] and br.get_position(ROOT) is None
-    # newer ENTER while a resting limit is pending: held, not cancel/replaced
+    old_ref = r.status()["pending"]
+    assert old_ref and br.get_position(ROOT) is None
+    # newer ENTER while a resting limit is pending: cancels old pending and submits l2
     src.current = _view(TS + 900_000, "l2", timeout=60)
     r.on_bar(BARS[1])
     ev = r.ledger.events()
-    assert [e["decision_ref"] for e in ev if e["type"] == "submitted"] == ["l1"]
-    assert not any(e["type"] == "cancelled" for e in ev)
-    assert r.status()["pending"] and br.get_position(ROOT) is None
-    # touch fill; protect; no new order for l2
+    assert [e["decision_ref"] for e in ev if e["type"] == "submitted"] == ["l1", "l2"]
+    assert any(e["type"] == "cancelled" and e["execution_ref"] == old_ref
+               and e["reason"] == "superseded_by_newer_enter" for e in ev)
+    assert r.status()["pending"] and r.status()["pending"] != old_ref and br.get_position(ROOT) is None
+    # touch fill on l2; protect; open position must not be replaced by l3
     r.on_bar(BARS[2])
     assert r.status()["pending"] is None and r.status()["open"]
-    assert [e["decision_ref"] for e in r.ledger.events() if e["type"] == "submitted"] == ["l1"]
     assert r.ledger.open_state()["filled"]["price"] == 99.0
     assert r.ledger.open_state()["filled"]["qty"] > 0
+    src.current = _view(TS + 2_700_000, "l3", timeout=60)
+    r.on_bar({"open_time": TS + 2_700_000, "open": 100.0, "high": 101.0, "low": 99.5, "close": 100.0})
+    assert [e["decision_ref"] for e in r.ledger.events() if e["type"] == "submitted"] == ["l1", "l2"]
 
 
 def test_runner_limit_timeout_cancels_without_position(tmp_path, monkeypatch):

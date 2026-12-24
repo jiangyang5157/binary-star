@@ -191,19 +191,27 @@ def call_gemini(
     url = f"{base}/models/{model}:generateContent"
     payload = _messages_to_gemini_body(messages, params)
     timeout = float(params.get("timeout_seconds", 120))
+    retry_503_delay = float(params.get("retry_503_delay_seconds", 3.0))
     started = time.monotonic()
-    try:
-        response = (session or requests).post(
-            url,
-            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-            json=payload,
-            timeout=(10, timeout),
-        )
-    except Exception as exc:
-        raise LLMClientError(
-            f"request failed: {type(exc).__name__}: {str(exc)[:400]}",
-            retryable=True,
-        ) from exc
+    response = None
+    for attempt in range(2):
+        try:
+            response = (session or requests).post(
+                url,
+                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                json=payload,
+                timeout=(10, timeout),
+            )
+        except Exception as exc:
+            raise LLMClientError(
+                f"request failed: {type(exc).__name__}: {str(exc)[:400]}",
+                retryable=True,
+            ) from exc
+        if response.status_code == 503 and attempt == 0:
+            if retry_503_delay > 0:
+                time.sleep(retry_503_delay)
+            continue
+        break
 
     if response.status_code == 429:
         raise LLMRateLimitError(f"HTTP 429 (quota/rate limit): {response.text[:600]}")

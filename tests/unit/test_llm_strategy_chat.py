@@ -47,7 +47,8 @@ def test_chat_import_uses_same_validation_facts_sizing_and_saves_record(tmp_path
     assert rec["schema"] == "llm_strategy_run/v1" and rec["status"] == "ok"
     assert rec["run_id"] == req["request_id"]
     assert rec["transport"]["kind"] == "chat_manual"
-    assert rec["model"]["id"] == "chat_manual" and rec["model"]["configured_model"] == "deepseek-flash"
+    from src.pipeline.llm_strategy.contract import load_llm_strategy_config
+    assert rec["model"]["id"] == "chat_manual" and rec["model"]["configured_model"] == load_llm_strategy_config()["model"]
     assert rec["transport"]["provider_label"] == "deepseek_chat"
     assert rec["transport"]["model_label"] == "deepseek-flash"
     assert rec["transport"]["usage"] is None
