@@ -43,8 +43,6 @@ not an order until the user explicitly confirms the live popup (§12).
 - No quality evaluation yet; first make the pipeline, input and output clean
   and inspectable. Evaluation (fill model, fees, folds, OOS) comes later.
 - No automatic looping. One click = one frozen 1h state = one LLM call.
-- No screenshot/image input: the snapshot is text-only by design; images are
-  out of scope (not a planned ablation).
 
 ## 2. What main taught us (read-only, `main@707958013`)
 
@@ -308,8 +306,7 @@ later — do not silently trim fields.
 - Old strategy decisions, current rule signals, main's templates, any
   LLM-generated bias from previous runs.
 - A strategy brief, screening thresholds, forced RR/ATR constraints.
-- Untrusted text/news. Image/screenshot input is out of scope: the snapshot is
-  the text JSON only.
+- Untrusted text/news.
 
 ### 5.4 Optionality
 
@@ -349,7 +346,7 @@ Operational choices to freeze and record:
   tokens and the whole budget was spent before any content. A non-thinking
   `thinking: {"type":"disabled"}` mode is kept only as a cheap smoke/A-B
   variant; it is not the default. Record thinking/effort/max_tokens per run.
-- no tools / no web / no image in v1
+- no tools / no web in v1
 - `max_output_tokens` sufficient for the small JSON object only
 - no automatic retry on semantic rejection (a JSON parse retry can be a later
   option; it must be counted)
@@ -641,9 +638,8 @@ Suggested defaults (all easy to change in design):
    (48×1h + 32×15m), to let the model see path shape.
 6. Include all four current Step2F targets or only `range24`? — default all four,
    with research status; Step2F remains optional in the input type for ablation.
-7. No screenshot/image input; text-only snapshot by design.
-8. `rationale`: target 2–4 short sentences, allow up to 8 (≤~600 chars).
-9. Output `reference_price` (echo of the input anchor) and `confidence`
+7. `rationale`: target 2–4 short sentences, allow up to 8 (≤~600 chars).
+8. Output `reference_price` (echo of the input anchor) and `confidence`
    (0–1 requested by the prompt; record-only, not read by validation, never
    used for sizing or gates).
 
