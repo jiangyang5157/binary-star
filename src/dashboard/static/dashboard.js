@@ -623,14 +623,20 @@
     document.getElementById("data2-instruments").innerHTML = Object.keys(inst).map(function (s) {
       var x = inst[s] || {};
       var b = ((bindings[s] || {}).strategies || [])[0] || {};
+      var exSym = x.execution_symbol || s;
+      var exCell = exSym !== s ? badge(exSym, "teal") : '<span class="mono muted">' + esc(exSym) + '</span>';
+      var feeTxt = (x.maker_fee_pct != null && x.taker_fee_pct != null)
+        ? (x.maker_fee_pct + "% / " + x.taker_fee_pct + "%")
+        : (x.round_trip_fee_pct != null ? x.round_trip_fee_pct + "%" : "—");
       return '<tr><td class="mono" data-label="Symbol"><b>' + esc(s) + '</b></td>' +
+        '<td data-label="Exec Pair">' + exCell + '</td>' +
         '<td class="mono small" data-label="Active Engine">' + badge("LLM", "gold") + ' ' + esc(b.model || llm.model || "—") + ' · ' + esc(b.release || "—") + '</td>' +
         '<td class="num mono" data-label="Qty Prec">' + esc(x.precision_qty != null ? x.precision_qty : "—") + '</td>' +
         '<td class="num mono" data-label="Price Prec">' + esc(x.precision_price != null ? x.precision_price : "—") + '</td>' +
         '<td class="num mono" data-label="Min Qty">' + esc(x.min_order_qty != null ? x.min_order_qty : "—") + '</td>' +
         '<td class="num mono" data-label="SL Slip Buffer">' + esc(x.sl_slippage_buffer != null ? x.sl_slippage_buffer : "—") + '</td>' +
-        '<td class="num mono" data-label="RT Fee">' + esc(x.round_trip_fee_pct != null ? x.round_trip_fee_pct + "%" : "—") + '</td></tr>';
-    }).join("") || '<tr><td colspan="7" class="muted">No instruments configured.</td></tr>';
+        '<td class="num mono" data-label="Maker / Taker">' + esc(feeTxt) + '</td></tr>';
+    }).join("") || '<tr><td colspan="8" class="muted">No instruments configured.</td></tr>';
 
     var rows = Object.keys(d.symbols || {}).map(function (s) {
       var x = d.symbols[s] || {}; var c = x.decisions || {}; var led = x.ledger || {}; var fc = x.forecast || {};

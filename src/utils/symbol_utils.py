@@ -10,6 +10,27 @@ The quote currency is read from global_config.yaml → trade_management.quote_cu
 from functools import lru_cache
 from typing import Optional
 
+# Supported USD-pegged stablecoin quotes (longest-first so FDUSD matches before USD).
+USD_STABLECOIN_QUOTES: tuple[str, ...] = ("FDUSD", "USDT", "USDC", "BUSD")
+
+
+def split_symbol(symbol: str, *, default_quote: Optional[str] = None) -> tuple[str, str]:
+    """Split a spot/margin symbol into (base_asset, quote_asset).
+
+    Supports USD-pegged stablecoins (FDUSD, USDT, USDC, BUSD) regardless of global
+    quote_currency, falling back to default_quote / get_quote_currency().
+    """
+    sym = str(symbol or "").strip().upper()
+    if not sym:
+        return "", str(default_quote or "USDT").upper()
+    for q in USD_STABLECOIN_QUOTES:
+        if sym.endswith(q) and len(sym) > len(q):
+            return sym[:-len(q)], q
+    fallback = str(default_quote or get_quote_currency() or "USDT").upper()
+    if fallback and sym.endswith(fallback) and len(sym) > len(fallback):
+        return sym[:-len(fallback)], fallback
+    return sym, fallback
+
 
 @lru_cache(maxsize=1)
 def get_quote_currency() -> str:

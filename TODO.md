@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` · **414 tests passed** · `scripts/config_validate.py` 0 errors / 0 warnings.
+> **Snapshot**: branch `exp` · **417 tests passed** · `scripts/config_validate.py` 0 errors / 0 warnings.
 > **Live status**: 5-symbol Real Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md) · archive: [`docs/archive/TODO-2026-12-20.md`](docs/archive/TODO-2026-12-20.md).
 
@@ -80,7 +80,7 @@
   - Calibrated from 165-point 60d same-source Gemini Flash MFE study (`research/llm_eval/exit_study_v2/report.md`): **50% of baseline SL losers reached `≥ +1.0R` before reversing**; 15s one-shot 70% partial TP + BE `+0.15R` + `max(orig_tp, 2.0R)` flipped Net R from `-8.31R` → **`+0.80R`** (`+9.11R` swing) and cut Max DD by 68% (`8.31R → 2.69R`).
   - Runs on the **15-second fast heartbeat** (`LiveLoop` / `ExecutionRunner` only; never touches `/tools` manual OTOCO), persists `partial_exit` in `ExecutionLedger` for restart idempotency, falls back to pure breakeven if split `< min_order_qty` or `< $10`, and preserves multi-layer OCO/emergency-close fallbacks so no position is ever left naked.
 - [ ] **Real-money SHORT & edge-case Canary**: verify SHORT borrow/repay + partial-fill + dust tolerance end-to-end on Binance Cross Margin (LONG LIMIT → fill → OCO already verified live on `SOLUSDT` 2026-12-25).
-- [ ] **Fee & pair optimization**: evaluate `BTCFDUSD` / `ETHFDUSD` / `SOLFDUSD` (0% maker fee on Binance Spot Margin) vs USDT liquidity and margin availability.
+- [x] **USD-Stablecoin Execution Mapping (`USDT` data → optional `FDUSD` / `USDC` execution)**: implemented per-symbol `execution_symbol`, `maker_fee_rate`, `max_stablecoin_depeg_pct` in `config/instruments.yaml`, `split_symbol()` in `symbol_utils.py`, symmetric FX bridge + depeg circuit breaker in `BinanceMarginBroker`, validation in `config_validate.py`, and display on `/data`. All 5 symbols remain on `USDT` by default; switching e.g. `BTCUSDT` to `BTCFDUSD` (0% Maker fee) is now a 2-line config toggle after the 10-day live run.
 - [ ] **Totally-LLM 4-Layer Evolution Principles (North Star — Audit-Driven, Zero Rule-Bloat)**:
   - **Layer 1 — Config / Gate / Universe (Highest ROI, Zero Prompt Noise)**: slice resolved actual audits by symbol, Light Gate trigger, session/hour, cooldown, and `LIMIT` vs `MARKET`; prune negative-expectancy triggers/symbols and calibrate Hard Guard (`max_fee_r`, `min_rr_gross`).
   - **Layer 2 — Objective Context Engineering (Better Eyes, No Rules)**: improve input signal-to-noise via A/B ablation (e.g. TimesFM on vs off, removing noisy fields, adding high-value objective market facts) without encoding directional rules.
@@ -107,7 +107,7 @@
 - [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, non-blocking `async_cycle` decoupling, pending `MARKET` exchange-inactive cleanup, safe unfilled pending-order replacement with post-cancel atomic re-check, 15s One-Shot ExitPolicy v2 (`70% @ +1.0R`, `BE +0.15R`, `max(orig_tp, 2.0R)`), Paper Live & Real Live Gmail alerts.
 - [x] **Manual Margin CLI & Tools**: shared `manual_margin.py` core powering both `scripts/manual_margin_order.py` and `/tools` OTOCO submission (isolated from `live_loop`).
 - [x] **Dashboard v2 (LLM-First)**: fully modernized `/data`, `/audits`, `/performance`, `/live` with dynamic `By Symbol` attribution, `llm_outcome_audit` (incl. Single Run), One-Shot two-leg timelines, and quiet 10-file log rotation.
-- [x] **Tests**: 414 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Tests**: 417 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 

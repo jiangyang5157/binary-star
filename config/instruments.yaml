@@ -1,8 +1,10 @@
-# instruments.yaml — 品种注册表 + 品种/执行基线（A′：一个共享文件，不按 symbol 拆）。
-# 加 symbol = 在此加 1 条；删 symbol = 删 1 条；per-strategy 差异放
-# config/strategies/<name>/overrides/<SYMBOL>.yaml 的 overrides.<domain>（仅差异才需要）。
-# 注意：live universe 由 config/strategy_decision.yaml 的 symbols 决定（当前仅 BTC/XAUT）；
-# 本注册表同时服务历史研究，保留 ETH/SOL 用于数据和回测，不代表 live 绑定。
+# instruments.yaml — 品种注册表 + 品种/执行基线（单一来源）。
+# 加 symbol = 在此加 1 条；删 symbol = 删 1 条。
+# 可选 USD 稳定币执行映射（保持 USDT 永续行情/衍生品分析，仅执行层切到 0% Maker 稳定币对）：
+#   execution_symbol: "BTCFDUSD"   # 支持 USDT / FDUSD / USDC（不填默认等于 key，即直接走 USDT）
+#   maker_fee_rate: 0.0            # 挂单费率（不填默认等于 execution.yaml 的 taker_fee_rate）
+#   taker_fee_rate: 0.00075        # 可选品种级吃单费率覆盖
+#   max_stablecoin_depeg_pct: 0.5  # 稳定币脱锚熔断阈值（默认 0.5%，超出拒绝新开单）
 schema: 1
 symbols:
   BTCUSDT:

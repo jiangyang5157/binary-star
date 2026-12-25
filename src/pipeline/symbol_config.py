@@ -19,7 +19,9 @@ DEFAULTS = {
     "min_order_qty": 0.001,
     "sl_slippage_buffer": 0.0,
     "net_qty_tolerance": 0.0001,
+    "max_stablecoin_depeg_pct": 0.5,
 }
+SUPPORTED_EXECUTION_QUOTES: tuple[str, ...] = ("USDT", "FDUSD", "USDC")
 
 
 def _symbols_dir() -> Path:
@@ -47,9 +49,63 @@ def load_instruments() -> dict:
 
 
 def instrument_base(symbol: str) -> dict:
-    """品种基线：DEFAULTS ⊕ instruments.yaml[symbol]。"""
+    """品种基线：DEFAULTS ⊕ instruments.yaml[symbol]（亦支持按 execution_symbol 反查）。"""
+    sym = str(symbol).upper()
     reg = load_instruments()
-    return {"symbol": str(symbol).upper(), **DEFAULTS, **reg.get(str(symbol).upper(), {})}
+    entry = reg.get(sym)
+    if entry is None:
+        # Reverse-lookup when margin_client queries specs by execution_symbol (e.g. BTCFDUSD -> BTCUSDT)
+        for k, v in reg.items():
+            if str((v or {}).get("execution_symbol") or "").upper() == sym:
+                entry = v
+                break
+    if entry is None:
+        from src.utils.symbol_utils import split_symbol
+        base, quote = split_symbol(sym)
+        if base and quote != "USDT" and (base + "USDT") in reg:
+            entry = reg[base + "USDT"]
+    return {"symbol": sym, **DEFAULTS, **(entry or {})}
+
+
+def validate_execution_symbol(symbol: str, execution_symbol: Optional[str]) -> str:
+    """Validate optional USD-stablecoin execution pair override for a canonical data symbol."""
+    from src.utils.symbol_utils import split_symbol
+
+    data_sym = str(symbol).strip().upper()
+    exec_sym = str(execution_symbol or data_sym).strip().upper()
+    if exec_sym == data_sym:
+        return data_sym
+    data_base, _ = split_symbol(data_sym)
+    matched_quote = next(
+        (q for q in sorted(SUPPORTED_EXECUTION_QUOTES, key=len, reverse=True)
+         if exec_sym.endswith(q) and len(exec_sym) > len(q)),
+        None,
+    )
+    if matched_quote is None:
+        raise ValueError(
+            f"{data_sym}: unsupported execution_symbol quote in {exec_sym!r} "
+            f"(supported USD stablecoins: {', '.join(SUPPORTED_EXECUTION_QUOTES)})"
+        )
+    exec_base = exec_sym[:-len(matched_quote)]
+    if not data_base or exec_base != data_base:
+        raise ValueError(
+            f"{data_sym}: execution_symbol {exec_sym!r} base asset {exec_base!r} != {data_base!r}"
+        )
+    return exec_sym
+
+
+def execution_symbol_for(symbol: str) -> str:
+    """Return configured exchange execution symbol (defaults to canonical symbol, e.g. BTCUSDT)."""
+    base = instrument_base(symbol)
+    raw_exec = base.get("execution_symbol")
+    return validate_execution_symbol(symbol, str(raw_exec) if raw_exec else None)
+
+
+def max_stablecoin_depeg_pct_for(symbol: str) -> float:
+    """Maximum tolerated stablecoin FX deviation (%) before failing closed on new entries."""
+    base = instrument_base(symbol)
+    val = float(base.get("max_stablecoin_depeg_pct", DEFAULTS["max_stablecoin_depeg_pct"]) or 0.5)
+    return max(0.05, val)
 
 
 def load_symbol_config(symbol: str, strategy: Optional[str] = None) -> dict:

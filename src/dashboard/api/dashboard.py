@@ -702,12 +702,16 @@ def dashboard_data() -> dict:
         base = inst_reg.get(s) or {}
         cm = cost_model(s)
         instruments[s] = {
+            "execution_symbol": cm.get("execution_symbol") or s,
             "precision_qty": base.get("precision_qty"),
             "precision_price": base.get("precision_price"),
             "min_order_qty": base.get("min_order_qty"),
             "sl_slippage_buffer": cm.get("sl_slippage_buffer"),
+            "maker_fee_rate": cm.get("maker_fee_rate"),
             "taker_fee_rate": cm.get("taker_fee_rate"),
-            "round_trip_fee_pct": round(float(cm.get("taker_fee_rate") or 0.0) * 200.0, 4),
+            "maker_fee_pct": round(float(cm.get("maker_fee_rate") or 0.0) * 100.0, 4),
+            "taker_fee_pct": round(float(cm.get("taker_fee_rate") or 0.0) * 100.0, 4),
+            "round_trip_fee_pct": round((float(cm.get("maker_fee_rate") or 0.0) + float(cm.get("taker_fee_rate") or 0.0)) * 100.0, 4),
         }
     out = {"symbols": {},
            "profile": {"id": prof.get("id"), "micro": micro_iv, "macro": macro_iv,

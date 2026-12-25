@@ -16,11 +16,19 @@ def taker_fee_rate(path: str = "config/execution.yaml") -> float:
 
 
 def cost_model(symbol: str, path: str = "config/execution.yaml") -> dict:
-    """Canonical execution cost model: taker_fee_rate (execution.yaml) + sl_slippage_buffer (instruments.yaml)."""
-    from src.pipeline.symbol_config import instrument_base
-    fee = taker_fee_rate(path)
-    slip = float((instrument_base(symbol) or {}).get("sl_slippage_buffer") or 0.0)
-    return {"taker_fee_rate": fee, "sl_slippage_buffer": slip}
+    """Canonical execution cost model: taker/maker fee + sl_slippage_buffer + execution_symbol."""
+    from src.pipeline.symbol_config import execution_symbol_for, instrument_base
+    base = instrument_base(symbol) or {}
+    default_taker = taker_fee_rate(path)
+    taker = float(base["taker_fee_rate"]) if base.get("taker_fee_rate") is not None else default_taker
+    maker = float(base["maker_fee_rate"]) if base.get("maker_fee_rate") is not None else taker
+    slip = float(base.get("sl_slippage_buffer") or 0.0)
+    return {
+        "taker_fee_rate": taker,
+        "maker_fee_rate": maker,
+        "sl_slippage_buffer": slip,
+        "execution_symbol": execution_symbol_for(symbol),
+    }
 
 
 def audit_cost_params(symbol: Optional[str] = None, path: str = "config/execution.yaml", strategy: Optional[str] = None):

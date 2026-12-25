@@ -55,9 +55,26 @@ class AmbiguousOrderError(RuntimeError):
 
 
 class BinanceMarginBroker:
-    def __init__(self, client: Any, symbol: str, *, bar_ms: int = 900_000):
+    def __init__(self, client: Any, symbol: str, *, bar_ms: int = 900_000,
+                 execution_symbol: Optional[str] = None,
+                 max_depeg_pct: Optional[float] = None):
+        from src.pipeline.symbol_config import (
+            execution_symbol_for,
+            max_stablecoin_depeg_pct_for,
+            validate_execution_symbol,
+        )
         self.client = client
         self.symbol = symbol.upper()
+        self.exec_symbol = (
+            validate_execution_symbol(self.symbol, execution_symbol)
+            if execution_symbol is not None
+            else execution_symbol_for(self.symbol)
+        )
+        self._is_cross_quote = (self.exec_symbol != self.symbol)
+        self._max_depeg_pct = float(
+            max_depeg_pct if max_depeg_pct is not None else max_stablecoin_depeg_pct_for(self.symbol)
+        )
+        self._fx_cache: Optional[tuple[float, float]] = None  # (monotonic_ts, fx_exec_to_data)
         self.bar_ms = int(bar_ms)
         self._pending: Optional[dict] = None
         self._tracked: Optional[dict] = None
@@ -66,6 +83,52 @@ class BinanceMarginBroker:
         self._cancel_remainder = False
         self._last_partial_order_id: Optional[str] = None
         self._specs_cache: Optional[tuple[int, int, float, float]] = None
+
+    def _fx_rate(self, *, strict: bool = False) -> float:
+        """Live FX rate converting 1 unit of exec_quote into data_quote (e.g. FDUSDUSDT ≈ 1.0).
+
+        When exec_symbol == symbol (default USDT), returns 1.0 with zero network calls.
+        When strict=True (entry preflight/submit), fails closed if FX unavailable or depegged.
+        """
+        if not self._is_cross_quote:
+            return 1.0
+        now_m = time.monotonic()
+        if self._fx_cache is not None and (now_m - self._fx_cache[0]) < 5.0:
+            fx = self._fx_cache[1]
+            if fx > 0 and abs(fx - 1.0) * 100.0 <= self._max_depeg_pct:
+                return fx
+        from src.utils.symbol_utils import split_symbol
+        _, data_q = split_symbol(self.symbol)
+        _, exec_q = split_symbol(self.exec_symbol)
+        pair = f"{exec_q}{data_q}"
+        fx = 0.0
+        get_ticker = getattr(self.client, "get_ticker_price", None)
+        if callable(get_ticker):
+            try:
+                fx = float(get_ticker(pair) or 0.0)
+            except Exception as exc:  # noqa: BLE001
+                if strict:
+                    raise ValueError(f"stablecoin_fx_error ({pair}): {exc}") from exc
+                fx = 0.0
+        if fx <= 0:
+            if strict:
+                raise ValueError(f"stablecoin_fx_unavailable ({pair})")
+            return self._fx_cache[1] if (self._fx_cache is not None and self._fx_cache[1] > 0) else 1.0
+        depeg_pct = abs(fx - 1.0) * 100.0
+        if depeg_pct > self._max_depeg_pct:
+            if strict:
+                raise ValueError(
+                    f"stablecoin_depeg ({pair}={fx:.6f}, dev={depeg_pct:.3f}% > {self._max_depeg_pct:.3f}%)"
+                )
+            logger.warning("stablecoin depeg detected during non-entry call | pair=%s fx=%.6f", pair, fx)
+        self._fx_cache = (now_m, fx)
+        return fx
+
+    def _to_exec_price(self, price: float, fx: float) -> float:
+        return (float(price) / fx) if (self._is_cross_quote and fx > 0) else float(price)
+
+    def _from_exec_price(self, price: float, fx: float) -> float:
+        return (float(price) * fx) if (self._is_cross_quote and fx > 0) else float(price)
 
     # ── helpers ──────────────────────────────────────────────────
     def _instrument_specs(self) -> tuple[int, int, float, float]:
@@ -99,7 +162,7 @@ class BinanceMarginBroker:
 
         Raises on API error (callers must not treat unknown as flat).
         """
-        pos = self.client.get_symbol_position(self.symbol)
+        pos = self.client.get_symbol_position(self.exec_symbol)
         if not pos:
             return 0.0
         net = float(getattr(pos, "net_qty", 0.0) or 0.0)
@@ -112,7 +175,7 @@ class BinanceMarginBroker:
 
     def _position_obj(self) -> Optional[Position]:
         # Do NOT swallow exchange errors: unknown position must never look flat.
-        pos = self.client.get_symbol_position(self.symbol)
+        pos = self.client.get_symbol_position(self.exec_symbol)
         if pos is None:
             return None
         net = float(getattr(pos, "net_qty", 0.0) or 0.0)
@@ -121,25 +184,33 @@ class BinanceMarginBroker:
             return None
         side = "LONG" if net > 0 else "SHORT"
         qty = abs(net)
+        fx = self._fx_rate(strict=False)
         entry = 0.0
         try:
-            entry = float(self.client.get_avg_entry_price(self.symbol, net) or 0.0)
+            entry = float(self.client.get_avg_entry_price(self.exec_symbol, net) or 0.0)
         except Exception:  # noqa: BLE001
             entry = 0.0
         if entry <= 0 and self._tracked:
             entry = float(self._tracked.get("entry") or 0.0)
         sl = (self._tracked or {}).get("sl")
         tp = (self._tracked or {}).get("tp")
-        return Position(self.symbol, side, qty, entry, sl, tp)
+        return Position(
+            self.symbol,
+            side,
+            qty,
+            self._from_exec_price(entry, fx) if entry > 0 else 0.0,
+            (self._from_exec_price(float(sl), fx) if sl is not None else None),
+            (self._from_exec_price(float(tp), fx) if tp is not None else None),
+        )
 
     def _trades(self) -> list:
         # Exchange truth; raise on API error (exit must not be recorded with fallback price/fee).
         fn = getattr(self.client, "get_my_trades", None)
         if fn is not None:
-            return list(fn(self.symbol, 500) or [])
+            return list(fn(self.exec_symbol, 500) or [])
         raw = getattr(self.client, "client", None)
         if raw is not None:
-            return list(raw.margin_my_trades(symbol=self.symbol, limit=500) or [])
+            return list(raw.margin_my_trades(symbol=self.exec_symbol, limit=500) or [])
         return []
 
     def _exit_side(self, side: str) -> str:
@@ -219,41 +290,42 @@ class BinanceMarginBroker:
         return sl_label if reason_px >= eff_sl else ("tp" if reason_px <= eff_tp else "manual")
 
     def _base_quote(self) -> tuple[str, str]:
-        quote = "USDT"
-        try:
-            from src.utils.symbol_utils import get_quote_currency
-            quote = str(get_quote_currency() or "USDT").upper()
-        except Exception:  # noqa: BLE001
-            quote = "USDT"
-        base = self.symbol[:-len(quote)] if self.symbol.endswith(quote) else self.symbol
-        return base, quote
+        from src.utils.symbol_utils import split_symbol
+        return split_symbol(self.exec_symbol)
 
     def _trade_fee_usdt(self, trade: dict, price_cache: Optional[dict] = None) -> float:
-        """Convert one Binance trade's commission to USDT based on commissionAsset."""
+        """Convert one Binance trade's commission to canonical USD/USDT based on commissionAsset."""
         comm = float(trade.get("commission") or 0.0)
         if comm <= 0:
             return 0.0
         asset = str(trade.get("commissionAsset") or "").strip().upper()
         base, quote = self._base_quote()
-        if not asset or asset == quote or asset in ("USDT", "USDC", "FDUSD", "BUSD", "USD"):
+        from src.utils.symbol_utils import split_symbol
+        _, data_quote = split_symbol(self.symbol)
+        fx = self._fx_rate(strict=False)
+        if not asset or asset == data_quote:
+            return comm
+        if asset == quote:
+            return comm * fx
+        if asset in ("USDT", "USDC", "FDUSD", "BUSD", "USD"):
             return comm
         if asset == base:
             px = float(trade.get("price") or 0.0)
-            return comm * px if px > 0 else comm
+            return comm * px * fx if px > 0 else comm
         cache = price_cache if price_cache is not None else {}
         if asset not in cache:
             px = 0.0
             fn = getattr(self.client, "get_ticker_price", None)
             if callable(fn):
                 try:
-                    px = float(fn(f"{asset}{quote}") or 0.0)
+                    px = float(fn(f"{asset}{data_quote}") or 0.0)
                 except Exception:  # noqa: BLE001
                     px = 0.0
             cache[asset] = px
         px = cache[asset]
         return comm * px if px > 0 else comm
 
-    def _check_market_bracket(self, intent) -> tuple[bool, str]:
+    def _check_market_bracket(self, intent, *, fx: float = 1.0) -> tuple[bool, str]:
         """For MARKET orders, verify live ticker sits strictly inside (stop_loss, take_profit)."""
         if str(intent.order_type or "market").lower() != "market":
             return True, ""
@@ -261,14 +333,14 @@ class BinanceMarginBroker:
         if not callable(get_ticker):
             return True, ""
         try:
-            ticker = float(get_ticker(self.symbol) or 0.0)
+            ticker = float(get_ticker(self.exec_symbol) or 0.0)
         except Exception as e:  # noqa: BLE001
             return False, f"ticker_price_error: {e}"
         if ticker <= 0:
             return False, "ticker_price_unavailable"
         position_side = str(intent.side or "").upper()
-        sl = float(intent.stop_loss)
-        tp = float(intent.take_profit)
+        sl = self._to_exec_price(float(intent.stop_loss), fx)
+        tp = self._to_exec_price(float(intent.take_profit), fx)
         if position_side == "LONG":
             if not (sl < ticker < tp):
                 return False, f"market_bracket_invalid: LONG requires sl ({sl}) < ticker ({ticker}) < tp ({tp})"
@@ -278,22 +350,19 @@ class BinanceMarginBroker:
         return True, ""
 
     def preflight_order(self, intent) -> tuple[bool, str]:
-        """Validate entry/exit prices against Binance PERCENT_PRICE_BY_SIDE and market bracket.
-
-        Exit side is the side of the OCO order: SELL for a long exit, BUY for a short
-        exit.  BUY orders use bid multipliers, SELL orders use ask multipliers.
-        Missing filter support on a test/fake client is tolerated; a real client's
-        failed filter/avg-price fetch fails closed so we never enter an order whose
-        OCO would predictably be rejected.
-        """
+        """Validate stablecoin FX peg, Binance PERCENT_PRICE_BY_SIDE, and market bracket."""
+        try:
+            fx = self._fx_rate(strict=True)
+        except Exception as e:  # noqa: BLE001 - fail closed on stablecoin depeg / FX error
+            return False, str(e)
         get_filters = getattr(self.client, "get_price_filters", None)
         if not callable(get_filters):
-            ok_m, why_m = self._check_market_bracket(intent)
+            ok_m, why_m = self._check_market_bracket(intent, fx=fx)
             if not ok_m:
                 return False, why_m
             return True, "price_filters_unavailable"
         try:
-            filters = get_filters(self.symbol)
+            filters = get_filters(self.exec_symbol)
         except Exception as e:  # noqa: BLE001
             return False, f"price_filters_error: {e}"
         if filters is None:
@@ -302,7 +371,7 @@ class BinanceMarginBroker:
         if not callable(get_avg):
             return False, "avg_price_unavailable"
         try:
-            avg = float(get_avg(self.symbol) or 0.0)
+            avg = float(get_avg(self.exec_symbol) or 0.0)
         except Exception as e:  # noqa: BLE001
             return False, f"avg_price_error: {e}"
         if avg <= 0:
@@ -314,21 +383,21 @@ class BinanceMarginBroker:
         checks = []
         if str(intent.order_type or "market").lower() == "limit":
             px = intent.limit_price if intent.limit_price is not None else intent.entry_ref
-            checks.append((entry_side, float(px), "entry_limit"))
-        checks.append((exit_side, float(intent.take_profit), "take_profit"))
-        checks.append((exit_side, float(intent.stop_loss), "stop_loss"))
+            checks.append((entry_side, self._to_exec_price(float(px), fx), "entry_limit"))
+        checks.append((exit_side, self._to_exec_price(float(intent.take_profit), fx), "take_profit"))
+        checks.append((exit_side, self._to_exec_price(float(intent.stop_loss), fx), "stop_loss"))
         for order_side, price, label in checks:
             ok, detail = check_percent_price_by_side(filters, order_side, price, avg)
             if not ok:
                 return False, f"{label}: {detail}"
-        ok_m, why_m = self._check_market_bracket(intent)
+        ok_m, why_m = self._check_market_bracket(intent, fx=fx)
         if not ok_m:
             return False, why_m
         return True, ""
 
     def _avg(self, qty: float) -> float:
         try:
-            return float(self.client.get_avg_entry_price(self.symbol, qty) or 0.0)
+            return float(self.client.get_avg_entry_price(self.exec_symbol, qty) or 0.0)
         except Exception:  # noqa: BLE001
             return 0.0
 
@@ -342,7 +411,7 @@ class BinanceMarginBroker:
         if not self._cancel_remainder:
             return True
         try:
-            ok = bool(self.client.cancel_all_symbol_orders(self.symbol))
+            ok = bool(self.client.cancel_all_symbol_orders(self.exec_symbol))
         except Exception:  # noqa: BLE001
             ok = False
         if ok:
@@ -356,7 +425,7 @@ class BinanceMarginBroker:
         if not callable(fn):
             return 0
         try:
-            resp = fn(self.symbol, order_id)
+            resp = fn(self.exec_symbol, order_id)
             if isinstance(resp, dict):
                 return int(resp.get("updateTime") or resp.get("transactTime") or resp.get("time") or 0)
         except Exception:  # noqa: BLE001
@@ -506,9 +575,9 @@ class BinanceMarginBroker:
                     coid = self._pending.get("client_order_id")
                     if callable(getter):
                         if oid is not None and str(oid).isdigit():
-                            order_info = getter(self.symbol, order_id=int(oid))
+                            order_info = getter(self.exec_symbol, order_id=int(oid))
                         elif coid:
-                            order_info = getter(self.symbol, orig_client_order_id=str(coid))
+                            order_info = getter(self.exec_symbol, orig_client_order_id=str(coid))
                 except Exception:  # noqa: BLE001 - retry on next poll
                     order_info = None
                 if isinstance(order_info, dict):
@@ -560,12 +629,13 @@ class BinanceMarginBroker:
             entry = self._avg(signed_net)
             if entry <= 0:
                 try:
-                    entry = float(self.client.get_ticker_price(self.symbol) or 0.0)
+                    entry = float(self.client.get_ticker_price(self.exec_symbol) or 0.0)
                 except Exception:  # noqa: BLE001
                     entry = 0.0
             if entry <= 0:
                 raise RuntimeError("fill detected but entry price unavailable; retry next tick")
             fill_ts, entry_last_tid, entry_fee_usdt = self._resolve_fill_meta(p, net)
+            fx = self._fx_rate(strict=False)
             self._tracked = {
                 "side": p["side"], "qty": net, "entry": entry,
                 "fill_ts": int(fill_ts),
@@ -576,14 +646,19 @@ class BinanceMarginBroker:
             }
             self._pending = None
             self._events.append(BrokerEvent("fill", self.symbol, int(fill_ts),
-                                            float(entry), float(net), order_id=str(p.get("order_id") or "")))
+                                            float(self._from_exec_price(entry, fx)), float(net),
+                                            order_id=str(p.get("order_id") or "")))
         # orphan/live-restart position: track it (no fill event; runner reconcile owns it)
         if self._tracked is None and self._pending is None and net > 0:
             pos = self._position_obj()
             if pos is not None:
-                self._tracked = {"side": pos.side, "qty": pos.qty, "entry": pos.entry_price,
+                fx_o = self._fx_rate(strict=False)
+                self._tracked = {"side": pos.side, "qty": pos.qty,
+                                 "entry": self._to_exec_price(pos.entry_price, fx_o),
                                  "fill_ts": 0, "entry_last_trade_id": 0, "entry_fee_usdt": None,
-                                 "entry_order_id": None, "sl": pos.stop_loss, "tp": pos.take_profit}
+                                 "entry_order_id": None,
+                                 "sl": (self._to_exec_price(pos.stop_loss, fx_o) if pos.stop_loss is not None else None),
+                                 "tp": (self._to_exec_price(pos.take_profit, fx_o) if pos.take_profit is not None else None)}
         # exit detection: tracked position gone
         if self._tracked is not None and net <= 0:
             tr = self._tracked
@@ -642,7 +717,9 @@ class BinanceMarginBroker:
                 partial_order_id=tr.get("partial_order_id"),
             )
             bars = max(1, int(round((exit_ts - since) / self.bar_ms))) if since else None
-            self._events.append(BrokerEvent("exit", self.symbol, int(exit_ts), float(exit_price),
+            fx_ex = self._fx_rate(strict=False)
+            self._events.append(BrokerEvent("exit", self.symbol, int(exit_ts),
+                                            float(self._from_exec_price(exit_price, fx_ex)),
                                             float(qty_sum), reason=reason, fee=float(total_fee),
                                             gap_stop=False, bars_held=bars))
             self._tracked = None
@@ -653,14 +730,17 @@ class BinanceMarginBroker:
                        partial_order_id: Optional[str] = None) -> None:
         """Hydrate tracked state for a ledger-owned open position after restart (no fill event)."""
         exit_side = self._exit_side(position.side)
+        fx = self._fx_rate(strict=False)
         raw_sl = sl if sl is not None else position.stop_loss
         raw_tp = tp if tp is not None else position.take_profit
+        exec_sl = self._to_exec_price(float(raw_sl), fx) if raw_sl is not None else None
+        exec_tp = self._to_exec_price(float(raw_tp), fx) if raw_tp is not None else None
         self._tracked = {"side": position.side, "qty": float(position.qty),
-                         "entry": float(position.entry_price), "fill_ts": int(fill_ts or 0),
+                         "entry": self._to_exec_price(float(position.entry_price), fx), "fill_ts": int(fill_ts or 0),
                          "entry_last_trade_id": 0, "entry_fee_usdt": None,
                          "entry_order_id": (str(entry_order_id) if entry_order_id is not None else None),
-                         "sl": self._round_exit_price(raw_sl, exit_side),
-                         "tp": self._round_exit_price(raw_tp, exit_side),
+                         "sl": self._round_exit_price(exec_sl, exit_side),
+                         "tp": self._round_exit_price(exec_tp, exit_side),
                          "partial_done": bool(partial_done),
                          "partial_ts": int(partial_ts or 0),
                          "partial_order_id": (str(partial_order_id) if partial_order_id is not None else None)}
@@ -672,8 +752,9 @@ class BinanceMarginBroker:
         """Update tracked levels after one-shot partial TP + BE so exit classification & position views stay synced."""
         if self._tracked is not None:
             exit_side = self._exit_side(self._tracked["side"])
-            self._tracked["sl"] = self._round_exit_price(float(sl), exit_side)
-            self._tracked["tp"] = self._round_exit_price(float(tp), exit_side)
+            fx = self._fx_rate(strict=False)
+            self._tracked["sl"] = self._round_exit_price(self._to_exec_price(float(sl), fx), exit_side)
+            self._tracked["tp"] = self._round_exit_price(self._to_exec_price(float(tp), fx), exit_side)
             self._tracked["partial_done"] = True
             self._tracked["partial_ts"] = int(partial_ts)
             if partial_order_id is not None:
@@ -698,9 +779,9 @@ class BinanceMarginBroker:
             return None
         try:
             if client_order_id and _accepts_kwarg(fn, "client_order_id"):
-                filled = fn(self.symbol, str(side).upper(), float(qty), client_order_id=client_order_id)
+                filled = fn(self.exec_symbol, str(side).upper(), float(qty), client_order_id=client_order_id)
             else:
-                filled = fn(self.symbol, str(side).upper(), float(qty))
+                filled = fn(self.exec_symbol, str(side).upper(), float(qty))
         except Exception:  # noqa: BLE001
             return None
         resp = getattr(self.client, "_last_order_response", None)
@@ -760,13 +841,13 @@ class BinanceMarginBroker:
         query_fn = getattr(self.client, "query_margin_order_by_client_id", None)
         if callable(query_fn):
             try:
-                return query_fn(self.symbol, client_order_id)
+                return query_fn(self.exec_symbol, client_order_id)
             except Exception:  # noqa: BLE001
                 return "unknown", None
         get_order = getattr(self.client, "get_margin_order", None)
         if callable(get_order) and _accepts_kwarg(get_order, "orig_client_order_id"):
             try:
-                resp = get_order(self.symbol, orig_client_order_id=client_order_id)
+                resp = get_order(self.exec_symbol, orig_client_order_id=client_order_id)
                 if isinstance(resp, dict) and resp.get("orderId") is not None:
                     return "found", resp
             except ClientError as e:
@@ -836,7 +917,10 @@ class BinanceMarginBroker:
         return self._position_obj() if symbol.upper() == self.symbol else None
 
     def get_avg_entry_price(self, symbol: str, qty: float) -> float:
-        return self._avg(qty) if symbol.upper() == self.symbol else 0.0
+        if symbol.upper() != self.symbol:
+            return 0.0
+        px = self._avg(qty)
+        return self._from_exec_price(px, self._fx_rate(strict=False)) if px > 0 else 0.0
 
     def place_market_order(self, symbol: str, side: str, qty: float, *,
                            stop_loss: Optional[float] = None,
@@ -847,12 +931,15 @@ class BinanceMarginBroker:
         if self._pending is not None:
             return None
         try:
+            fx = self._fx_rate(strict=True)
             already_open = self._fetch_net_qty() > 0
-        except Exception:  # noqa: BLE001 - unknown broker state: never place a new order
+        except Exception:  # noqa: BLE001 - depeg or unknown broker state: never place a new order
             return None
         if already_open:
             return None
         bside = "LONG" if side.upper() == "BUY" else "SHORT"
+        exec_sl = self._to_exec_price(float(stop_loss), fx) if stop_loss is not None else None
+        exec_tp = self._to_exec_price(float(take_profit), fx) if take_profit is not None else None
         fn = self.client.place_market_order
         kwargs: dict[str, Any] = {}
         if client_order_id and _accepts_kwarg(fn, "client_order_id"):
@@ -860,13 +947,13 @@ class BinanceMarginBroker:
         if _accepts_kwarg(fn, "raise_ambiguous"):
             kwargs["raise_ambiguous"] = True
         try:
-            oid = fn(symbol, side, float(qty), **kwargs)
+            oid = fn(self.exec_symbol, side, float(qty), **kwargs)
         except ClientError:
             return None
         except _AMBIGUOUS_ERRORS as exc:
             return self._recover_ambiguous_submission(
                 client_order_id=client_order_id, bside=bside, qty=float(qty),
-                stop_loss=stop_loss, take_profit=take_profit, order_type="market", exc=exc,
+                stop_loss=exec_sl, take_profit=exec_tp, order_type="market", exc=exc,
             )
         except Exception:  # noqa: BLE001
             return None
@@ -877,7 +964,7 @@ class BinanceMarginBroker:
         if isinstance(resp, dict) and str(resp.get("orderId")) == str(oid):
             transact_ts = int(resp.get("transactTime") or 0)
         now_ts = int(time.time() * 1000)
-        self._pending = {"side": bside, "qty": float(qty), "sl": stop_loss, "tp": take_profit,
+        self._pending = {"side": bside, "qty": float(qty), "sl": exec_sl, "tp": exec_tp,
                          "order_id": str(oid), "ts": transact_ts or now_ts,
                          "transact_ts": transact_ts, "entry_ref": 0.0,
                          "order_type": "market", "client_order_id": client_order_id}
@@ -894,12 +981,16 @@ class BinanceMarginBroker:
         if self._pending is not None or self._cancel_remainder:
             return None
         try:
+            fx = self._fx_rate(strict=True)
             already_open = self._fetch_net_qty() > 0
-        except Exception:  # noqa: BLE001 - unknown broker state: never place a new order
+        except Exception:  # noqa: BLE001 - depeg or unknown broker state: never place a new order
             return None
         if already_open:
             return None
         bside = "LONG" if side.upper() == "BUY" else "SHORT"
+        exec_price = self._to_exec_price(float(price), fx)
+        exec_sl = self._to_exec_price(float(stop_loss), fx) if stop_loss is not None else None
+        exec_tp = self._to_exec_price(float(take_profit), fx) if take_profit is not None else None
         fn = self.client.place_limit_order
         kwargs: dict[str, Any] = {}
         if client_order_id and _accepts_kwarg(fn, "client_order_id"):
@@ -907,14 +998,14 @@ class BinanceMarginBroker:
         if _accepts_kwarg(fn, "raise_ambiguous"):
             kwargs["raise_ambiguous"] = True
         try:
-            oid = fn(symbol, side, float(qty), float(price), **kwargs)
+            oid = fn(self.exec_symbol, side, float(qty), float(exec_price), **kwargs)
         except ClientError:
             return None
         except _AMBIGUOUS_ERRORS as exc:
             return self._recover_ambiguous_submission(
                 client_order_id=client_order_id, bside=bside, qty=float(qty),
-                stop_loss=stop_loss, take_profit=take_profit, order_type="limit",
-                limit_price=float(price), expires_ts=expires_ts, exc=exc,
+                stop_loss=exec_sl, take_profit=exec_tp, order_type="limit",
+                limit_price=float(exec_price), expires_ts=expires_ts, exc=exc,
             )
         except Exception:  # noqa: BLE001
             return None
@@ -924,10 +1015,10 @@ class BinanceMarginBroker:
         placed_ts = 0
         if isinstance(resp, dict) and str(resp.get("orderId")) == str(oid):
             placed_ts = int(resp.get("transactTime") or 0)
-        self._pending = {"side": bside, "qty": float(qty), "sl": stop_loss, "tp": take_profit,
+        self._pending = {"side": bside, "qty": float(qty), "sl": exec_sl, "tp": exec_tp,
                          "order_id": str(oid), "ts": placed_ts or int(time.time() * 1000),
-                         "entry_ref": float(price), "order_type": "limit",
-                         "limit_price": float(price),
+                         "entry_ref": float(exec_price), "order_type": "limit",
+                         "limit_price": float(exec_price),
                          "expires_ts": int(expires_ts) if expires_ts is not None else None,
                          "client_order_id": client_order_id}
         return str(oid)
@@ -936,14 +1027,18 @@ class BinanceMarginBroker:
                         stop_price: float, stop_limit_price: float) -> bool:
         if symbol.upper() != self.symbol:
             return False
+        fx = self._fx_rate(strict=False)
+        exec_tp = self._to_exec_price(float(price), fx)
+        exec_sl = self._to_exec_price(float(stop_price), fx)
+        exec_sl_lim = self._to_exec_price(float(stop_limit_price), fx)
         try:
-            ok = bool(self.client.place_oco_order(symbol, side, qty, price, stop_price, stop_limit_price))
+            ok = bool(self.client.place_oco_order(self.exec_symbol, side, qty, exec_tp, exec_sl, exec_sl_lim))
         except Exception:  # noqa: BLE001
             return False
         if ok and self._tracked is not None:
             side_u = str(side or "").upper()
-            self._tracked["sl"] = self._round_exit_price(float(stop_price), side_u)
-            self._tracked["tp"] = self._round_exit_price(float(price), side_u)
+            self._tracked["sl"] = self._round_exit_price(float(exec_sl), side_u)
+            self._tracked["tp"] = self._round_exit_price(float(exec_tp), side_u)
         return ok
 
     def has_active_exit_orders(self, symbol: str, side: str, qty: float) -> bool:
@@ -958,7 +1053,7 @@ class BinanceMarginBroker:
         fn = getattr(self.client, "get_active_orders", None)
         if fn is None:
             return False
-        orders = fn(self.symbol) or []
+        orders = fn(self.exec_symbol) or []
         want = str(side).upper()
         need = float(qty or 0.0)
         p_qty, _, tol, _ = self._instrument_specs()
@@ -1010,12 +1105,13 @@ class BinanceMarginBroker:
         )
         entry_fee = sum(self._trade_fee_usdt(r, price_cache) for r in entry_rows)
         fee = float(entry_fee) + float(exit_fee)
+        fx_rec = self._fx_rate(strict=False)
         reason = self._classify_exit_reason(
             rows,
             side=position.side,
-            entry=float(position.entry_price or 0.0),
-            sl=position.stop_loss,
-            tp=position.take_profit,
+            entry=self._to_exec_price(float(position.entry_price or 0.0), fx_rec),
+            sl=(self._to_exec_price(float(position.stop_loss), fx_rec) if position.stop_loss is not None else None),
+            tp=(self._to_exec_price(float(position.take_profit), fx_rec) if position.take_profit is not None else None),
             exit_price=exit_price,
             partial_done=bool(partial_done),
             partial_order_id=partial_order_id,
@@ -1023,7 +1119,8 @@ class BinanceMarginBroker:
         bars = None
         if since > 0:
             bars = max(1, int(round((exit_ts - since) / self.bar_ms)))
-        return BrokerEvent("exit", self.symbol, int(exit_ts), float(exit_price),
+        return BrokerEvent("exit", self.symbol, int(exit_ts),
+                           float(self._from_exec_price(exit_price, fx_rec)),
                            float(qty_sum), reason=reason, fee=float(fee),
                            gap_stop=False, bars_held=bars)
 
@@ -1037,7 +1134,7 @@ class BinanceMarginBroker:
         fn = getattr(self.client, "get_active_orders", None)
         if not callable(fn):
             return 0
-        orders = fn(self.symbol)
+        orders = fn(self.exec_symbol)
         return len(list(orders or []))
 
     def cancel_all_symbol_orders(self, symbol: str) -> bool:
@@ -1048,7 +1145,7 @@ class BinanceMarginBroker:
         if symbol.upper() != self.symbol:
             return False
         try:
-            return bool(self.client.cancel_all_symbol_orders(symbol))
+            return bool(self.client.cancel_all_symbol_orders(self.exec_symbol))
         except Exception:  # noqa: BLE001
             return False
 
@@ -1056,14 +1153,15 @@ class BinanceMarginBroker:
         if symbol.upper() != self.symbol:
             return False
         try:
-            return bool(self.client.execute_market_close(symbol))
+            return bool(self.client.execute_market_close(self.exec_symbol))
         except Exception:  # noqa: BLE001
             return False
 
     def mark_price(self) -> float:
         """Current ticker price for the optional position price lane (only called while a position is open)."""
         try:
-            return float(self.client.get_ticker_price(self.symbol) or 0.0)
+            px = float(self.client.get_ticker_price(self.exec_symbol) or 0.0)
+            return self._from_exec_price(px, self._fx_rate(strict=False)) if px > 0 else 0.0
         except Exception:  # noqa: BLE001
             return 0.0
 

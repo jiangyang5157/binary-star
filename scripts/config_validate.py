@@ -23,7 +23,12 @@ from src.pipeline.forecast.view import supported_symbols  # noqa: E402
 from src.pipeline.llm_strategy.light_gate import DEFAULT_LIGHT_GATE  # noqa: E402
 from src.pipeline.llm_strategy.runner import load_llm_strategy_config  # noqa: E402
 from src.pipeline.observation.config import load_observation_config, validate_observation_config  # noqa: E402
-from src.pipeline.symbol_config import all_symbols, load_instruments  # noqa: E402
+from src.pipeline.symbol_config import (  # noqa: E402
+    all_symbols,
+    execution_symbol_for,
+    load_instruments,
+    max_stablecoin_depeg_pct_for,
+)
 
 
 def main() -> int:
@@ -33,6 +38,18 @@ def main() -> int:
     universe = set(all_symbols())
     reg = load_instruments()
     print(f"instruments: {len(reg)} symbols {sorted(reg)}; universe={sorted(universe)}")
+    for sym, spec in sorted(reg.items()):
+        try:
+            exec_sym = execution_symbol_for(sym)
+            max_depeg_pct_for = max_stablecoin_depeg_pct_for(sym)
+            if spec.get("maker_fee_rate") is not None and float(spec["maker_fee_rate"]) < 0:
+                errors.append(f"instruments.yaml {sym}: maker_fee_rate must be >= 0")
+            if spec.get("taker_fee_rate") is not None and float(spec["taker_fee_rate"]) < 0:
+                errors.append(f"instruments.yaml {sym}: taker_fee_rate must be >= 0")
+            if exec_sym != sym:
+                print(f"execution_mapping: {sym} -> {exec_sym} (max_depeg={max_depeg_pct_for}%)")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"instruments.yaml {sym}: {e}")
 
     for strat in overrides.list_configured_strategies():
         for sym in overrides.known_override_symbols(strat):

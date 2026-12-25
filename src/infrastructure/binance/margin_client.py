@@ -190,9 +190,8 @@ class BinanceMarginClient:
         
         # Assumption: standard pairs. This is a simplified version.
         # We'll just look for the base asset of the symbol.
-        from src.utils.symbol_utils import get_quote_currency
-        quote = get_quote_currency()
-        base_asset = symbol[:-len(quote)] if symbol.endswith(quote) else symbol.replace(quote, "")
+        from src.utils.symbol_utils import split_symbol
+        base_asset, quote = split_symbol(symbol)
 
         target_asset = next((a for a in summary.assets if a.asset == base_asset), None)
 
