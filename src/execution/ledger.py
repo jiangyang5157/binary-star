@@ -88,6 +88,21 @@ class ExecutionLedger:
         self.append({"type": "cancelled", "execution_ref": execution_ref, "ts": int(ts),
                      "reason": str(reason)})
 
+    def record_partial_exit(self, execution_ref: str, *, ts: int, price: float,
+                            partial_qty: float, remaining_qty: float,
+                            new_sl: float, new_tp: float,
+                            split_executed: bool, mode: str,
+                            order_id: Optional[str] = None) -> None:
+        """One-shot partial TP + breakeven protection event (prevents duplicate trigger on restart)."""
+        self.append({
+            "type": "partial_exit", "execution_ref": execution_ref, "ts": int(ts),
+            "price": float(price), "partial_qty": float(partial_qty),
+            "remaining_qty": float(remaining_qty),
+            "new_sl": float(new_sl), "new_tp": float(new_tp),
+            "split_executed": bool(split_executed), "mode": str(mode),
+            "order_id": order_id,
+        })
+
     # ── queries ──────────────────────────────────────────────────
     def _grouped(self) -> Dict[str, List[dict]]:
         out: Dict[str, List[dict]] = {}
@@ -107,6 +122,8 @@ class ExecutionLedger:
                 s["closed"] = e
             elif t == "protected":
                 s["protected"] = e
+            elif t == "partial_exit":
+                s["partial_exit"] = e
             elif t == "cancelled":
                 s["cancelled"] = e
         return s

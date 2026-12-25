@@ -27,7 +27,8 @@ from src.execution.binance_broker import BinanceMarginBroker
 from src.execution.brokers import Broker
 from src.execution.decision_sources import DecisionSource, decision_source_for
 from src.execution.execution_runner import ExecutionRunner
-from src.execution.exit_policies import FixedSlTpPolicy
+from src.execution.exit_policies import FixedSlTpPolicy, load_exit_policy
+from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
 from src.execution.paper_broker import PaperBroker
 from src.pipeline import profile as _profile
@@ -168,11 +169,13 @@ class LiveLoop:
         risk_pct_override = validate_risk_pct(risk_pct_override)
         self.starting_equity = float(equity_usdt or 0.0)
         cost = cost_model(self.symbol)
-        self.policy = FixedSlTpPolicy(sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0))
+        ex_cfg = load_executor_config(self.symbol)
+        self.policy = load_exit_policy(sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0))
         if self.mode == "paper":
             self.broker = broker or PaperBroker(
                 self.symbol, self.policy, taker_fee_rate=float(cost.get("taker_fee_rate") or 0.0),
-                sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0))
+                sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0),
+                precision_qty=ex_cfg.precision_qty, min_order_qty=ex_cfg.min_order_qty)
         else:
             self.broker = broker or BinanceMarginBroker(self._make_client(), self.symbol,
                                                          bar_ms=interval_ms(str(_profile.active_profile(self.cfg)["micro"])))

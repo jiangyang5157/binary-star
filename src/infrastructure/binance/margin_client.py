@@ -295,35 +295,54 @@ class BinanceMarginClient:
             logger.error(f"market close failed (network) | symbol={symbol} | error={e}")
             return False
 
-    def execute_partial_market_close(self, symbol: str, side: str, qty: float) -> float | None:
-        """Market-sell a specific quantity on the given side. For partial TP.
+    def execute_partial_market_close(self, symbol: str, side: str, qty: float, *,
+                                     client_order_id: Optional[str] = None) -> float | None:
+        """Market-close a specific quantity on the given exit side. For one-shot partial TP.
 
+        Uses directional floor_qty (never rounds up) and enforces min_order_qty.
         Returns actual executed qty, or None on failure.
         """
+        from src.execution.manual_margin import floor_qty
+
         p_qty, _, _ = self._get_precisions(symbol)
-        try:
-            resp = self.client.new_margin_order(
-                symbol=symbol,
-                side=side,
-                type="MARKET",
-                quantity=round(qty, p_qty),
-                sideEffectType="AUTO_REPAY"  # exit: repay borrowed asset after closing
+        min_qty = self._get_min_order_qty(symbol)
+        q = floor_qty(float(qty), p_qty)
+        if q <= 0 or (min_qty > 0 and q < min_qty):
+            logger.warning(
+                f"partial market close skipped: qty below min_order_qty | symbol={symbol} | side={side} | qty={q} | min_qty={min_qty}"
             )
-            executed = resp.get('executedQty')
+            return None
+        kwargs = {
+            "symbol": symbol,
+            "side": str(side).upper(),
+            "type": "MARKET",
+            "quantity": q,
+            "sideEffectType": "AUTO_REPAY",  # exit: repay borrowed asset after closing
+        }
+        if client_order_id:
+            kwargs["newClientOrderId"] = str(client_order_id)
+        try:
+            resp = self.client.new_margin_order(**kwargs)
+            if isinstance(resp, dict):
+                self._last_order_response = resp
+            executed = (resp or {}).get('executedQty')
             if executed is None:
                 logger.warning(f"partial market close: executedQty missing, assuming full fill | "
-                               f"symbol={symbol} | requested={qty}")
-                filled = float(qty)
+                               f"symbol={symbol} | requested={q}")
+                filled = float(q)
             else:
                 filled = float(executed)
             logger.info(f"partial market close | symbol={symbol} | "
-                        f"requested={qty} | filled={filled} | side={side}")
+                        f"requested={q} | filled={filled} | side={side}")
             return filled
         except ClientError as e:
             logger.error(f"partial market close failed | symbol={symbol} | error={e.error_message}")
             return None
         except ServerError as e:
-            logger.error(f"partial market close server error | symbol={symbol} | error={e.message}")
+            logger.error(f"partial market close server error | symbol={symbol} | status={e.status_code}")
+            return None
+        except requests.exceptions.RequestException as e:
+            logger.error(f"partial market close network error | symbol={symbol} | error={e}")
             return None
 
     def place_market_order(self, symbol: str, side: str, qty: float, *,

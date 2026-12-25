@@ -1,23 +1,75 @@
 """Exit policies for the execution core.
 
-v1: FixedSlTpPolicy — fixed SL/TP only (SL-first, gap-through). It deliberately does
-NOT carry legacy BE/trailing/partial defaults. Future policies can implement the same
-Protocol and be injected into PaperBroker/runner without touching order plumbing.
+v1: FixedSlTpPolicy — fixed SL/TP only (SL-first, gap-through).
+v2: OneShotPartialBePolicy — LiveLoop-only one-shot exit management (configured
+    via ``config/execution.yaml -> one_shot_exit``):
+    - Below ``trigger_r`` (default +1.0R): untouched (original SL/TP OCO stays active).
+    - Once unrealized profit reaches ``trigger_r`` (checked on the 15s fast heartbeat
+      in Real Live, or intrabar in Paper Live):
+        1) Close ``partial_frac`` (default 70%) to lock main profit;
+        2) Move remaining SL to ``entry + be_offset_r * risk`` (default +0.15R);
+        3) Set remaining TP to ``max(orig_tp, min_runner_tp_r * risk)`` (default 2.0R).
+      If split violates ``min_order_qty`` or ``min_notional_usdt``, falls back cleanly
+      to pure breakeven (0% partial, 100% SL moved to ``entry + be_offset_r * risk``).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional, Protocol
 
+import yaml
+
 from src.execution.brokers import Position
+from src.execution.manual_margin import floor_qty
+from src.utils.path_utils import resolve_project_root
 
 
 @dataclass(frozen=True)
 class ExitDecision:
     price: float
-    reason: str               # tp | sl | timeout | manual
+    reason: str               # tp | sl | be | timeout | manual
     ts: int
     gap_stop: bool = False
+
+
+@dataclass(frozen=True)
+class OneShotExitConfig:
+    enabled: bool = False
+    trigger_r: float = 1.0
+    partial_frac: float = 0.70
+    be_offset_r: float = 0.15
+    min_runner_tp_r: float = 2.0
+    min_notional_usdt: float = 10.0
+
+
+@dataclass(frozen=True)
+class OneShotPlan:
+    trigger_price: float
+    risk_unit: float
+    partial_qty: float
+    remaining_qty: float
+    can_split: bool
+    new_sl: float
+    new_tp: float
+
+
+def load_one_shot_exit_config(config_path: Optional[Path | str] = None) -> OneShotExitConfig:
+    p = Path(config_path) if config_path is not None else (Path(resolve_project_root()) / "config" / "execution.yaml")
+    if not p.is_file():
+        return OneShotExitConfig(enabled=False)
+    raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    sec = raw.get("one_shot_exit")
+    if not isinstance(sec, dict):
+        return OneShotExitConfig(enabled=False)
+    return OneShotExitConfig(
+        enabled=bool(sec.get("enabled", False)),
+        trigger_r=max(0.1, float(sec.get("trigger_r", 1.0))),
+        partial_frac=min(0.95, max(0.0, float(sec.get("partial_frac", 0.70)))),
+        be_offset_r=float(sec.get("be_offset_r", 0.15)),
+        min_runner_tp_r=max(0.0, float(sec.get("min_runner_tp_r", 2.0))),
+        min_notional_usdt=max(0.0, float(sec.get("min_notional_usdt", 10.0))),
+    )
 
 
 def _v(bar, key: str) -> float:
@@ -68,3 +120,100 @@ class FixedSlTpPolicy:
             if l <= tp:
                 return ExitDecision(price=tp, reason="tp", ts=ts)
         return None
+
+
+class OneShotPartialBePolicy(FixedSlTpPolicy):
+    """One-shot partial TP + fee-covered breakeven + capped-floor runner TP."""
+
+    def __init__(self, sl_slippage_buffer: float = 0.0,
+                 one_shot_cfg: Optional[OneShotExitConfig] = None):
+        super().__init__(sl_slippage_buffer=sl_slippage_buffer)
+        self.one_shot_cfg = one_shot_cfg or OneShotExitConfig(enabled=True)
+
+    def evaluate_one_shot(
+        self,
+        position: Position,
+        current_price: float,
+        *,
+        orig_entry: float,
+        orig_sl: float,
+        orig_tp: float,
+        precision_qty: int,
+        min_order_qty: float,
+        already_triggered: bool = False,
+        allow_past_tp: bool = False,
+    ) -> Optional[OneShotPlan]:
+        cfg = self.one_shot_cfg
+        if already_triggered or not cfg.enabled:
+            return None
+        if current_price <= 0 or orig_entry <= 0 or orig_sl <= 0 or orig_tp <= 0:
+            return None
+        risk = abs(orig_entry - orig_sl)
+        if risk <= 0:
+            return None
+
+        is_long = str(position.side).upper() == "LONG"
+        # Sanity check: original SL must be on the losing side of entry
+        if (is_long and orig_sl >= orig_entry) or ((not is_long) and orig_sl <= orig_entry):
+            return None
+
+        trigger_price = (orig_entry + cfg.trigger_r * risk) if is_long else (orig_entry - cfg.trigger_r * risk)
+        reached = (current_price >= trigger_price) if is_long else (current_price <= trigger_price)
+        if not reached:
+            return None
+
+        new_sl = (orig_entry + cfg.be_offset_r * risk) if is_long else (orig_entry - cfg.be_offset_r * risk)
+        # Ensure new_sl strictly improves upon current SL and stays strictly on the right side of trigger_price
+        cur_sl = float(position.stop_loss) if position.stop_loss is not None else orig_sl
+        if is_long:
+            new_sl = max(cur_sl, new_sl)
+            if new_sl >= current_price:
+                return None
+        else:
+            new_sl = min(cur_sl, new_sl)
+            if new_sl <= current_price:
+                return None
+
+        orig_tp_dist = abs(orig_tp - orig_entry)
+        min_tp_dist = cfg.min_runner_tp_r * risk if cfg.min_runner_tp_r > 0 else 0.0
+        target_tp_dist = max(orig_tp_dist, min_tp_dist)
+        new_tp = (orig_entry + target_tp_dist) if is_long else (orig_entry - target_tp_dist)
+        if (not allow_past_tp) and ((is_long and new_tp <= current_price) or ((not is_long) and new_tp >= current_price)):
+            # Live ticker already jumped past new_tp: keep a valid exchange TP above current_price.
+            if (is_long and orig_tp > current_price) or ((not is_long) and orig_tp < current_price):
+                new_tp = orig_tp
+            else:
+                new_tp = (current_price + 0.5 * risk) if is_long else max(1e-8, current_price - 0.5 * risk)
+
+        qty = float(position.qty or 0.0)
+        partial_qty = floor_qty(qty * cfg.partial_frac, precision_qty) if cfg.partial_frac > 0 else 0.0
+        rem_qty = floor_qty(qty - partial_qty, precision_qty) if partial_qty > 0 else floor_qty(qty, precision_qty)
+        can_split = (
+            cfg.partial_frac > 0
+            and partial_qty >= min_order_qty
+            and rem_qty >= min_order_qty
+            and (partial_qty * current_price) >= cfg.min_notional_usdt
+            and (rem_qty * current_price) >= cfg.min_notional_usdt
+        )
+        if not can_split:
+            partial_qty = 0.0
+            rem_qty = qty
+
+        return OneShotPlan(
+            trigger_price=trigger_price,
+            risk_unit=risk,
+            partial_qty=partial_qty,
+            remaining_qty=rem_qty,
+            can_split=can_split,
+            new_sl=new_sl,
+            new_tp=new_tp,
+        )
+
+
+def load_exit_policy(sl_slippage_buffer: float = 0.0,
+                     one_shot_cfg: Optional[OneShotExitConfig] = None) -> FixedSlTpPolicy:
+    """Factory used by LiveLoop: returns OneShotPartialBePolicy when enabled in config."""
+    cfg = one_shot_cfg if one_shot_cfg is not None else load_one_shot_exit_config()
+    if cfg.enabled:
+        return OneShotPartialBePolicy(sl_slippage_buffer=sl_slippage_buffer, one_shot_cfg=cfg)
+    return FixedSlTpPolicy(sl_slippage_buffer=sl_slippage_buffer)

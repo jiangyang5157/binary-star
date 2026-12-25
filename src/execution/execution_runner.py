@@ -173,16 +173,25 @@ class ExecutionRunner:
         if res.execution_ref and res.status == "open":
             self._open = {"execution_ref": res.execution_ref}
             # Hydrate broker tracked state from ledger so restart exit reconciliation only reads
-            # trades since the real fill (not all historical symbol trades).
+            # trades since the real fill (not all historical symbol trades), and preserve one-shot
+            # partial_exit state so a restart never fires partial TP a second time.
             try:
                 st = self.ledger.open_state() or {}
                 filled = st.get("filled") or {}
                 sub = st.get("submitted") or {}
+                pe = st.get("partial_exit") or None
                 tracker = getattr(self.broker, "track_existing", None)
                 fill_ts = int(filled.get("ts") or sub.get("ts") or 0)
+                eff_sl = (pe.get("new_sl") if isinstance(pe, dict) else None) or sub.get("stop_loss")
+                eff_tp = (pe.get("new_tp") if isinstance(pe, dict) else None) or sub.get("take_profit")
+                if isinstance(pe, dict):
+                    self._open["partial_done"] = True
                 if tracker is not None and res.position is not None:
-                    tracker(res.position, fill_ts,
-                            sl=sub.get("stop_loss"), tp=sub.get("take_profit"))
+                    tk_kwargs = {"sl": eff_sl, "tp": eff_tp}
+                    if _accepts_kwarg(tracker, "partial_done"):
+                        tk_kwargs["partial_done"] = isinstance(pe, dict)
+                        tk_kwargs["partial_ts"] = int((pe or {}).get("ts") or 0)
+                    tracker(res.position, fill_ts, **tk_kwargs)
                 if not (st.get("protected") or {}).get("ok"):
                     # Crash between fill and OCO / failed protect: re-establish protection on next bar.
                     self._open["needs_protect"] = True
@@ -219,6 +228,10 @@ class ExecutionRunner:
         # Retry protection if a fill could not be protected immediately (e.g. position/API lag).
         if self._open and self._open.get("needs_protect"):
             self._protect_open(self._open["execution_ref"], self._open.get("intent"), 0)
+        # 15s fast-heartbeat one-shot partial TP + breakeven management (Real Live only;
+        # Paper Live handles the exact same policy deterministically inside PaperBroker.on_bar).
+        if self.mode == "live" and self._open and not self._open.get("needs_protect") and not self._open.get("partial_done"):
+            self._manage_open_one_shot(bar)
         self._maybe_enter(bar)
         return events
 
@@ -664,6 +677,177 @@ class ExecutionRunner:
         if self._open and self._open.get("execution_ref") == ref:
             # Retry only when both OCO and emergency close failed; otherwise wait for exit poll.
             self._open["needs_protect"] = bool(not ok and not emergency)
+
+    def _manage_open_one_shot(self, bar) -> None:
+        """Real Live 15s fast-heartbeat one-shot partial TP + breakeven + runner OCO."""
+        eval_fn = getattr(self.exit_policy, "evaluate_one_shot", None)
+        if not callable(eval_fn) or not self._open:
+            return
+        ref = str(self._open.get("execution_ref") or "")
+        if not ref:
+            return
+        st = self.ledger.open_state() or {}
+        if st.get("execution_ref") != ref:
+            return
+        if st.get("partial_exit") is not None:
+            self._open["partial_done"] = True
+            return
+        sub = st.get("submitted") or {}
+        filled = st.get("filled") or {}
+        orig_entry = float(filled.get("price") or sub.get("limit_price") or sub.get("entry_ref") or 0.0)
+        orig_sl = float(sub.get("stop_loss") or 0.0)
+        orig_tp = float(sub.get("take_profit") or 0.0)
+        if orig_entry <= 0 or orig_sl <= 0 or orig_tp <= 0:
+            return
+
+        mark_fn = getattr(self.broker, "mark_price", None)
+        if not callable(mark_fn):
+            return
+        try:
+            current_price = float(mark_fn() or 0.0)
+        except Exception:  # noqa: BLE001 - retry next 15s tick
+            return
+        if current_price <= 0:
+            return
+
+        try:
+            pos = self.broker.get_position(self.symbol)
+        except Exception:  # noqa: BLE001
+            return
+        if pos is None:
+            return
+
+        plan = eval_fn(
+            pos,
+            current_price,
+            orig_entry=orig_entry,
+            orig_sl=orig_sl,
+            orig_tp=orig_tp,
+            precision_qty=self.executor_cfg.precision_qty,
+            min_order_qty=self.executor_cfg.min_order_qty,
+            already_triggered=False,
+        )
+        if plan is None:
+            return
+
+        now_ms = int(self._bar_ts(bar) or time.time() * 1000)
+        # Step A: Cancel existing OCO to free locked balance; abort cleanly if cancel fails.
+        try:
+            cancelled = bool(self.broker.cancel_all_symbol_orders(self.symbol))
+        except Exception as exc:  # noqa: BLE001
+            self._log("one_shot_cancel_failed", level="warn", execution_ref=ref, detail=str(exc)[:160])
+            return
+        if not cancelled:
+            self._log("one_shot_cancel_failed", level="warn", execution_ref=ref)
+            return
+
+        # Step B: Re-verify position still exists (cancel race: old OCO may have just filled!).
+        try:
+            pos = self.broker.get_position(self.symbol)
+        except Exception as exc:  # noqa: BLE001
+            self._log("one_shot_pos_check_failed", level="warn", execution_ref=ref, detail=str(exc)[:160])
+            return
+        if pos is None:
+            self._log("one_shot_already_closed", execution_ref=ref)
+            return
+
+        exit_side = "SELL" if pos.side == "LONG" else "BUY"
+        split_executed = False
+        partial_filled_qty = 0.0
+
+        # Step C: Execute partial market close (if split is feasible above min_order_qty / min_notional)
+        if plan.can_split and plan.partial_qty > 0:
+            partial_fn = getattr(self.broker, "place_partial_close_order", None)
+            if callable(partial_fn):
+                cid = make_client_order_id(ref + "_ptp")
+                try:
+                    if _accepts_kwarg(partial_fn, "client_order_id"):
+                        filled_q = partial_fn(self.symbol, exit_side, plan.partial_qty, client_order_id=cid)
+                    else:
+                        filled_q = partial_fn(self.symbol, exit_side, plan.partial_qty)
+                except Exception as exc:  # noqa: BLE001
+                    filled_q = None
+                    self._log("one_shot_partial_failed", level="warn", execution_ref=ref, detail=str(exc)[:160])
+                if filled_q is not None and float(filled_q) > 0:
+                    split_executed = True
+                    partial_filled_qty = float(filled_q)
+                else:
+                    self._log("one_shot_partial_fallback_be", level="warn", execution_ref=ref,
+                              requested_qty=plan.partial_qty)
+
+        # Step D: Re-fetch actual remaining live position after partial close
+        try:
+            pos_rem = self.broker.get_position(self.symbol)
+        except Exception as exc:  # noqa: BLE001
+            pos_rem = None
+            self._log("one_shot_rem_pos_error", level="error", execution_ref=ref, detail=str(exc)[:160])
+
+        if pos_rem is None:
+            # Entire position closed (or dust below tolerance): record partial_exit & let exit poll finalize.
+            self.ledger.record_partial_exit(
+                ref, ts=now_ms, price=current_price,
+                partial_qty=partial_filled_qty, remaining_qty=0.0,
+                new_sl=plan.new_sl, new_tp=plan.new_tp,
+                split_executed=split_executed, mode=self.mode,
+            )
+            self._open["partial_done"] = True
+            self._log("one_shot_partial_closed_all", execution_ref=ref,
+                      price=current_price, partial_qty=partial_filled_qty)
+            return
+
+        # Step E: Protect remaining position with new BE SL + runner TP OCO (zero naked path!).
+        from dataclasses import replace as _replace
+        pos_new = _replace(pos_rem, stop_loss=float(plan.new_sl), take_profit=float(plan.new_tp))
+        ok_oco = bool(self.exit_policy.protect(self.broker, pos_new))
+        eff_sl, eff_tp = float(plan.new_sl), float(plan.new_tp)
+        if not ok_oco:
+            # Fallback 1: price may have wicked below new_sl during the 0.3s gap -> restore orig_sl OCO
+            pos_fallback = _replace(pos_rem, stop_loss=orig_sl, take_profit=float(plan.new_tp))
+            ok_oco = bool(self.exit_policy.protect(self.broker, pos_fallback))
+            if ok_oco:
+                eff_sl = orig_sl
+                self._log("one_shot_oco_fallback_orig_sl", level="warn", execution_ref=ref,
+                          stop_loss=orig_sl, take_profit=eff_tp)
+            else:
+                # Fallback 2: emergency market close so remaining position is NEVER left naked!
+                try:
+                    self.broker.cancel_all_symbol_orders(self.symbol)
+                except Exception:  # noqa: BLE001
+                    pass
+                em = False
+                try:
+                    em = bool(self.broker.execute_market_close(self.symbol))
+                except Exception:  # noqa: BLE001
+                    em = False
+                self.last_error = "one_shot_protect_failed_emergency_close" if em else "one_shot_protect_failed"
+                self._log("one_shot_protect_failed", level="error", execution_ref=ref, emergency_close=em)
+                self._open["needs_protect"] = bool(not em)
+
+        # Step F: Persist one-shot state to ledger + broker tracker (strictly once!)
+        self.ledger.record_partial_exit(
+            ref, ts=now_ms, price=current_price,
+            partial_qty=partial_filled_qty, remaining_qty=float(pos_rem.qty),
+            new_sl=eff_sl, new_tp=eff_tp,
+            split_executed=split_executed, mode=self.mode,
+        )
+        if ok_oco:
+            self.ledger.record_protected(ref, ts=now_ms, ok=True, stop_loss=eff_sl, take_profit=eff_tp)
+        marker = getattr(self.broker, "mark_partial_exit", None)
+        if callable(marker):
+            marker(sl=eff_sl, tp=eff_tp, partial_ts=now_ms, remaining_qty=float(pos_rem.qty))
+        self._open["partial_done"] = True
+        self._log(
+            "one_shot_partial_be",
+            execution_ref=ref,
+            trigger_price=plan.trigger_price,
+            current_price=current_price,
+            split_executed=split_executed,
+            partial_qty=partial_filled_qty,
+            remaining_qty=float(pos_rem.qty),
+            new_sl=eff_sl,
+            new_tp=eff_tp,
+            oco_ok=ok_oco,
+        )
 
     def _process_events(self, events) -> None:
         for ev in events:

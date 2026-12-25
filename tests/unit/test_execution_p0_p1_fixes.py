@@ -737,10 +737,10 @@ def test_p1_9_paper_tick_replays_all_unseen_bars_before_cycle_and_marks_pending(
     assert loop.status()["pending"] is not None
     assert loop.status()["mark_price"] == 100.0
 
-    # Delay across 3 bars: bar1 fills at 100, bar2 hits TP=110 and exits, bar3 is flat at 105!
+    # Delay across 3 bars: bar1 fills at 100, bar2 clears TP (incl. 2.0R runner=120) and exits, bar3 is flat at 105!
     bars_store.extend([
         {"open_time": t0 + 900_000, "open": 100.0, "high": 102.0, "low": 99.0, "close": 101.0},
-        {"open_time": t0 + 2 * 900_000, "open": 101.0, "high": 112.0, "low": 100.0, "close": 111.0},
+        {"open_time": t0 + 2 * 900_000, "open": 101.0, "high": 122.0, "low": 100.0, "close": 111.0},
         {"open_time": t0 + 3 * 900_000, "open": 106.0, "high": 107.0, "low": 104.0, "close": 105.0},
     ])
     loop.tick(t0 + 4 * 900_000 + 1000)

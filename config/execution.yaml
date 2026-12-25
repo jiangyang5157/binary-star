@@ -1,4 +1,18 @@
-# execution.yaml — 当前新执行链只用成本口径；旧 ExitPolicy/trailing/partial 已退役。
+# execution.yaml — execution cost & live exit management config.
 # Effective taker fee per side: Binance Spot Margin taker 0.1% × BNB 25% discount = 0.075%.
 # Single source of truth for sizing/audit/research cost_model; update here only.
 taker_fee_rate: 0.00075
+
+# LiveLoop-only one-shot exit management (never applied to /tools manual OTOCO).
+# Runs on the 15-second fast heartbeat and triggers at most ONCE per position:
+#   1) At +1.0R unrealized profit, market-close 70% to lock main profit;
+#   2) Cancel old OCO and protect remaining 30% with SL = entry + 0.15R (fee-covered BE)
+#      and TP = max(orig_tp, 2.0R) to let the runner capture trend tails.
+# Falls back to pure breakeven (0% partial, 100% SL -> entry + 0.15R) if split < min_order_qty.
+one_shot_exit:
+  enabled: true
+  trigger_r: 1.0
+  partial_frac: 0.70
+  be_offset_r: 0.15
+  min_runner_tp_r: 2.0
+  min_notional_usdt: 10.0

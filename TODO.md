@@ -77,13 +77,9 @@
 
 ### 3. Strategy & Real-Money Readiness (After 11-Day Paper Data)
 - [ ] **11-day Live/Paper 4-symbol review**: analyze actual HOLD rate, LIMIT vs MARKET fill rate, win rate, net R, `fee_r`, MFE/MAE distribution, and per-symbol attribution (`BTC`, `ETH`, `SOL`, `XAUT`).
-- [ ] **Live-only One-Shot Exit Management (`ExitPolicy` v2 — after 30–50 closed Fixed-SL/TP trades)**:
-  - **Cadence & Scope**: runs on the **15-second fast heartbeat** (`LiveLoop.tick()`, pure Python against live ticker price — zero LLM calls; **not** applied to `/tools` single-run OTOCO). If unrealized profit has **not** reached the trigger threshold, **do nothing** (no continuous trailing, no tight breakeven).
-  - **One-shot action** (at most once per trade, when profit reaches e.g. `≥ 1.2R–1.5R` or `≥ X%` of TP distance — exact threshold & split ratio calibrated from MFE + post-TP excursion counterfactuals):
-    1. Take **partial TP once** (e.g. close `50%`; fallback to breakeven-only if split qty `< min_order_qty`);
-    2. Move SL up to **breakeven + fee buffer** (`entry + ~0.15R`) on the remaining position;
-    3. **Let the remainder run** (single OCO update; zero continuous OCO churning).
-  - **Pre-condition**: first run 0-LLM counterfactual comparison (`Fixed SL/TP` vs `One-Shot Breakeven` vs `One-Shot Partial TP + Runner`) on accumulated real + offline LLM trades before enabling live.
+- [x] **Live-only One-Shot Exit Management (`ExitPolicy` v2 — implemented in `config/execution.yaml -> one_shot_exit`)**:
+  - Calibrated from 165-point 60d same-source Gemini Flash MFE study (`research/llm_eval/exit_study_v2/report.md`): **50% of baseline SL losers reached `≥ +1.0R` before reversing**; 15s one-shot 70% partial TP + BE `+0.15R` + `max(orig_tp, 2.0R)` flipped Net R from `-8.31R` → **`+0.80R`** (`+9.11R` swing) and cut Max DD by 68% (`8.31R → 2.69R`).
+  - Runs on the **15-second fast heartbeat** (`LiveLoop` / `ExecutionRunner` only; never touches `/tools` manual OTOCO), persists `partial_exit` in `ExecutionLedger` for restart idempotency, falls back to pure breakeven if split `< min_order_qty` or `< $10`, and preserves multi-layer OCO/emergency-close fallbacks so no position is ever left naked.
 - [ ] **Real-money SHORT & edge-case Canary**: verify SHORT borrow/repay + partial-fill + dust tolerance end-to-end on Binance Cross Margin (LONG LIMIT → fill → OCO already verified live on `SOLUSDT` 2026-12-25).
 - [ ] **Fee & pair optimization**: evaluate `BTCFDUSD` / `ETHFDUSD` / `SOLFDUSD` (0% maker fee on Binance Spot Margin) vs USDT liquidity and margin availability.
 - [ ] **Totally-LLM 4-Layer Evolution Principles (North Star — Audit-Driven, Zero Rule-Bloat)**:
@@ -101,7 +97,7 @@
 - [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, safe unfilled pending-order replacement with post-cancel atomic re-check, Paper Live & Real Live Gmail alerts.
 - [x] **Manual Margin CLI & Tools**: shared `manual_margin.py` core powering both `scripts/manual_margin_order.py` and `/tools` OTOCO submission (isolated from `live_loop`).
 - [x] **Dashboard v2**: redesigned UX across 8 pages with dynamic symbol discovery, `MARKET` support, paper audit linking, and quiet 10-file log rotation.
-- [x] **Tests**: 382 passed (`pytest`, with global SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Tests**: 387 passed (`pytest`, with global SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 

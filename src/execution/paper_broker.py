@@ -1,8 +1,9 @@
-"""Deterministic paper broker (OHLC bars; next-micro-open market fill; fixed SL/TP).
+"""Deterministic paper broker (OHLC bars; next-micro-open market fill; Fixed or One-Shot ExitPolicy).
 
 Bars are passed by the runner via `on_bar(bar)`. A market order placed on one bar fills
 at the NEXT bar's open; entry and exit can both happen on that same fill bar (SL-first).
-Fees are recorded as actual paper fills (total quote fee on exit).
+Supports both FixedSlTpPolicy and OneShotPartialBePolicy (recording combined weighted
+exit_price, total_qty, and total_fee on final close so ledger & audit math stays exact).
 """
 from __future__ import annotations
 
@@ -23,18 +24,38 @@ def _ts(bar) -> int:
 
 class PaperBroker:
     def __init__(self, symbol: str, exit_policy: ExitPolicy, *,
-                 taker_fee_rate: float = 0.001, sl_slippage_buffer: float = 0.0):
+                 taker_fee_rate: float = 0.001, sl_slippage_buffer: float = 0.0,
+                 precision_qty: int = 4, min_order_qty: float = 0.0):
         self.symbol = symbol.upper()
         self.exit_policy = exit_policy
         self.taker_fee_rate = float(taker_fee_rate)
         self.sl_slippage_buffer = float(sl_slippage_buffer)
+        self.precision_qty = int(precision_qty)
+        self.min_order_qty = float(min_order_qty)
         self._pending: Optional[dict] = None
         self._position: Optional[Position] = None
+        self._orig_entry: float = 0.0
+        self._orig_sl: float = 0.0
+        self._orig_tp: float = 0.0
+        self._partial_done: bool = False
+        self._partial_legs: List[tuple[float, float, float]] = []  # (qty, price, fee)
         self._last_bar: Optional[dict] = None
         self._bar_no = 0
         self._fill_bar_no = 0
         self._events: List[BrokerEvent] = []
         self._seq = 0
+
+    def _open_position(self, side: str, qty: float, entry: float, sl, tp, ts: int, order_id) -> None:
+        self._position = Position(symbol=self.symbol, side=side, qty=float(qty),
+                                  entry_price=float(entry), stop_loss=sl, take_profit=tp)
+        self._orig_entry = float(entry)
+        self._orig_sl = float(sl) if sl is not None else 0.0
+        self._orig_tp = float(tp) if tp is not None else 0.0
+        self._partial_done = False
+        self._partial_legs = []
+        self._fill_bar_no = self._bar_no
+        self._events.append(BrokerEvent(kind="fill", symbol=self.symbol, ts=ts,
+                                        price=float(entry), qty=float(qty), order_id=order_id))
 
     def on_bar(self, bar) -> None:
         self._bar_no += 1
@@ -54,36 +75,84 @@ class PaperBroker:
                     touched = (l <= px) if p["side"] == "LONG" else (h >= px)
                     if touched:
                         self._pending = None
-                        self._position = Position(symbol=self.symbol, side=p["side"], qty=p["qty"],
-                                                  entry_price=px, stop_loss=p.get("stop_loss"),
-                                                  take_profit=p.get("take_profit"))
-                        self._fill_bar_no = self._bar_no
-                        self._events.append(BrokerEvent(kind="fill", symbol=self.symbol, ts=ts,
-                                                        price=px, qty=float(p["qty"]), order_id=p.get("order_id")))
+                        self._open_position(p["side"], p["qty"], px,
+                                            p.get("stop_loss"), p.get("take_profit"),
+                                            ts, p.get("order_id"))
             else:
                 self._pending = None
-                self._position = Position(symbol=self.symbol, side=p["side"], qty=p["qty"],
-                                          entry_price=o, stop_loss=p.get("stop_loss"),
-                                          take_profit=p.get("take_profit"))
-                self._fill_bar_no = self._bar_no
-                self._events.append(BrokerEvent(kind="fill", symbol=self.symbol, ts=ts,
-                                                price=o, qty=float(p["qty"]), order_id=p.get("order_id")))
-        # 2) fixed SL/TP (SL-first, gap-through) on this bar (fill bar included)
+                self._open_position(p["side"], p["qty"], o,
+                                    p.get("stop_loss"), p.get("take_profit"),
+                                    ts, p.get("order_id"))
+        # 2) Exit evaluation (SL-first conservative ordering; supports OneShotPartialBePolicy)
         if self._position is not None:
+            pos = self._position
+            # 2a) Check current SL first (never skip an intrabar SL)
+            sl = pos.stop_loss
+            if sl is not None:
+                sl_hit = (l <= sl) if pos.side == "LONG" else (h >= sl)
+                if sl_hit:
+                    buf = self.sl_slippage_buffer
+                    gap = (o < sl) if pos.side == "LONG" else (o > sl)
+                    exit_px = ((o - buf) if gap else (sl - buf)) if pos.side == "LONG" else ((o + buf) if gap else (sl + buf))
+                    reason = "be" if self._partial_done else "sl"
+                    self._close(exit_px, reason, ts, gap_stop=gap)
+                    return
+
+            # 2b) One-shot partial TP + BE check (at most once per position)
+            eval_fn = getattr(self.exit_policy, "evaluate_one_shot", None)
+            if callable(eval_fn) and not self._partial_done:
+                fav_px = h if pos.side == "LONG" else l
+                plan = eval_fn(
+                    pos, fav_px,
+                    orig_entry=self._orig_entry,
+                    orig_sl=self._orig_sl,
+                    orig_tp=self._orig_tp,
+                    precision_qty=self.precision_qty,
+                    min_order_qty=self.min_order_qty,
+                    already_triggered=False,
+                    allow_past_tp=True,
+                )
+                if plan is not None:
+                    self._partial_done = True
+                    if plan.can_split and plan.partial_qty > 0:
+                        part_fee = self.taker_fee_rate * (self._orig_entry + plan.trigger_price) * plan.partial_qty
+                        self._partial_legs.append((float(plan.partial_qty), float(plan.trigger_price), float(part_fee)))
+                        self._position = replace(pos, qty=float(plan.remaining_qty),
+                                                 stop_loss=float(plan.new_sl),
+                                                 take_profit=float(plan.new_tp))
+                    else:
+                        self._position = replace(pos, stop_loss=float(plan.new_sl),
+                                                 take_profit=float(plan.new_tp))
+                    # Check if same bar also reaches the new runner TP
+                    pos_after = self._position
+                    if pos_after is not None and pos_after.take_profit is not None:
+                        tp_now = (h >= pos_after.take_profit) if pos_after.side == "LONG" else (l <= pos_after.take_profit)
+                        if tp_now:
+                            self._close(float(pos_after.take_profit), "tp", ts)
+                    return
+
+            # 2c) Normal TP check
             dec = self.exit_policy.on_bar(self._position, bar)
             if dec is not None:
-                self._close(dec.price, dec.reason, dec.ts, gap_stop=dec.gap_stop)
+                reason = "be" if (self._partial_done and dec.reason == "sl") else dec.reason
+                self._close(dec.price, reason, dec.ts, gap_stop=dec.gap_stop)
 
     def _close(self, price: float, reason: str, ts: int, *, gap_stop: bool = False) -> None:
         pos = self._position
         if pos is None:
             return
-        fee = self.taker_fee_rate * (pos.entry_price + price) * pos.qty
+        rem_fee = self.taker_fee_rate * (self._orig_entry + price) * pos.qty
+        legs = list(self._partial_legs) + [(float(pos.qty), float(price), float(rem_fee))]
+        total_qty = sum(q for q, _, _ in legs)
+        weighted_px = (sum(q * px for q, px, _ in legs) / total_qty) if total_qty > 0 else float(price)
+        total_fee = sum(f for _, _, f in legs)
         bars = max(1, self._bar_no - self._fill_bar_no + 1)
-        self._events.append(BrokerEvent(kind="exit", symbol=self.symbol, ts=ts, price=price,
-                                        qty=pos.qty, reason=reason, fee=fee,
+        self._events.append(BrokerEvent(kind="exit", symbol=self.symbol, ts=ts, price=float(weighted_px),
+                                        qty=float(total_qty), reason=reason, fee=float(total_fee),
                                         gap_stop=gap_stop, bars_held=bars))
         self._position = None
+        self._partial_done = False
+        self._partial_legs = []
 
     def drain_events(self) -> List[BrokerEvent]:
         out, self._events = self._events, []
@@ -152,8 +221,7 @@ class PaperBroker:
 
     def execute_market_close(self, symbol: str) -> bool:
         pos = self.get_position(symbol)
-        if pos is None:
+        if pos is None or self._last_bar is None:
             return False
-        bar = self._last_bar or {"close": pos.entry_price, "open_time": 0}
-        self._close(float(bar["close"]), "manual", int(bar["open_time"]))
+        self._close(float(self._last_bar["close"]), "manual", int(self._last_bar["open_time"]))
         return True
