@@ -15,6 +15,7 @@ STRATEGY_DECISION_VERSION = "1"
 PORTFOLIO_DECISION_VERSION = "1"
 PORTFOLIO_OUTCOME_AUDIT_VERSION = "1"
 EXECUTION_OUTCOME_AUDIT_VERSION = "1"
+LLM_OUTCOME_AUDIT_VERSION = "1"
 SCHEMA_VERSION = 1
 
 
@@ -78,6 +79,12 @@ def execution_outcome_audit_key(execution_ref: str, symbol: str, audit_params_ha
                                 audit_version: str = EXECUTION_OUTCOME_AUDIT_VERSION) -> str:
     return H("execution_outcome_audit", execution_ref, str(symbol).upper(), audit_params_hash_str,
              "executed_order", audit_version)
+
+
+def llm_outcome_audit_key(run_id: str, symbol: str, audit_params_hash_str: str,
+                          audit_version: str = LLM_OUTCOME_AUDIT_VERSION) -> str:
+    return H("llm_outcome_audit", run_id, str(symbol).upper(), audit_params_hash_str,
+             "llm_counterfactual", audit_version)
 
 
 def audit_params_hash(symbol: Optional[str] = None, strategy: Optional[str] = None) -> str:

@@ -494,6 +494,39 @@ class BinanceMarginBroker:
                 raise RuntimeError("partial limit fill: cancel remaining order failed; retry next tick")
         signed_net = self._fetch_signed_net_qty()
         net = abs(signed_net)
+        # P2-A: Pending MARKET order with net == 0 across 2 polls — verify exchange status so an
+        # expired / STP-cancelled / rejected MARKET order cannot linger forever.
+        if self._pending is not None and net <= 0 and str(self._pending.get("order_type") or "").lower() == "market":
+            self._pending["zero_net_polls"] = int(self._pending.get("zero_net_polls") or 0) + 1
+            if self._pending["zero_net_polls"] >= 2:
+                order_info = None
+                try:
+                    getter = getattr(self.client, "get_margin_order", None)
+                    oid = self._pending.get("order_id")
+                    coid = self._pending.get("client_order_id")
+                    if callable(getter):
+                        if oid is not None and str(oid).isdigit():
+                            order_info = getter(self.symbol, order_id=int(oid))
+                        elif coid:
+                            order_info = getter(self.symbol, orig_client_order_id=str(coid))
+                except Exception:  # noqa: BLE001 - retry on next poll
+                    order_info = None
+                if isinstance(order_info, dict):
+                    st_str = str(order_info.get("status") or "").upper()
+                    exec_qty = float(order_info.get("executedQty") or 0.0)
+                    if st_str in ("CANCELED", "CANCELLED", "EXPIRED", "REJECTED") and exec_qty <= 0:
+                        oid_str = str(self._pending.get("order_id") or "")
+                        ev_ts = int(order_info.get("updateTime") or time.time() * 1000)
+                        self._pending = None
+                        self._events.append(BrokerEvent(
+                            "cancelled", self.symbol, ev_ts, 0.0, 0.0,
+                            reason=f"exchange_market_{st_str.lower()}",
+                            order_id=oid_str or None,
+                        ))
+                        logger.warning(
+                            "pending market order inactive on exchange; cleared | symbol=%s order_id=%s status=%s",
+                            self.symbol, oid_str, st_str,
+                        )
         # fill detection: accepted entry (market or limit touch) now has a position
         if self._pending is not None and net > 0:
             p = self._pending

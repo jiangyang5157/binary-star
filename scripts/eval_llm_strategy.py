@@ -40,9 +40,9 @@ from src.pipeline.llm_strategy.eval_offline import (
     render_eval_markdown,
     run_offline_batch,
 )
+from src.execution.audit_params import cost_model
 from src.pipeline.llm_strategy.light_gate import LightGateConfig, filter_gated_cutoffs
 from src.pipeline import profile as _profile
-from src.pipeline.strategy_decision.config import cost_model
 from src.store.history import interval_ms, load_klines
 
 

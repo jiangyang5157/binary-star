@@ -1,14 +1,46 @@
 {% extends "base.html" %}
 {% block body_class %}v2-page{% endblock %}
-{% block title %}Data — BinaryStar{% endblock %}
+{% block title %}Data & Config — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Data &amp; Config</h2><span class="hint">Active profile, bindings &amp; disk artifacts</span></div>
+<div class="section-head"><h2>Runtime Brain &amp; Config</h2><span class="hint">Active LLM engine, Light Gate, One-Shot ExitPolicy &amp; Hard Guard</span></div>
 <div id="v2-banner"></div>
-<div class="grid grid-2" id="data2-profile"></div>
-<div class="section-head"><h2>Bindings</h2><span class="hint">Symbol → active strategy release</span></div>
-<div id="data2-bindings"><div class="card"><div class="empty">Loading…</div></div></div>
-<div class="section-head"><h2>Data Pipeline Artifacts</h2><span class="hint">Counts on disk <span class="info-tip" title="Observations cover full history; decisions/audits cover materialized windows. Research (counterfactual) ≠ Actual (executed).">?</span></span></div>
-<section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Symbol</th><th class="num" title="Market-state snapshots built per valid decision timestamp">Observations</th><th title="Observation coverage start (UTC)">From</th><th title="Observation coverage end (UTC)">To</th><th class="num" title="Multi-strategy candidates + selected">Portfolio</th><th class="num" title="Per-strategy ENTER/HOLD artifacts">Strategy</th><th class="num" title="Research counterfactual outcome audits">Research Audits</th><th class="num" title="Executed order audits (Paper/Live)">Actual Audits</th><th class="num" title="Closed executions in ledger">Ledger Closed</th></tr></thead><tbody id="data2-symbols"></tbody></table>
+<div class="grid grid-3" id="data2-profile"><div class="card"><div class="empty">Loading…</div></div></div>
+
+<div class="section-head" style="margin-top:20px"><h2>Instruments &amp; Execution Specs</h2><span class="hint">Dynamic universe from <code>config/instruments.yaml</code></span></div>
+<section class="card" style="padding:0;overflow:hidden">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Symbol</th>
+        <th>Active Engine</th>
+        <th class="num">Qty Prec</th>
+        <th class="num">Price Prec</th>
+        <th class="num">Min Qty</th>
+        <th class="num">SL Slip Buffer</th>
+        <th class="num">RT Fee</th>
+      </tr>
+    </thead>
+    <tbody id="data2-instruments"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+  </table>
+</section>
+
+<div class="section-head" style="margin-top:20px"><h2>Pipeline &amp; Artifact Health</h2><span class="hint">Freshness &amp; counts on disk <span class="info-tip" title="Raw Klines, Step2 Observations, TimesFM Forecasts, LLM Runs, LLM Counterfactual Audits, and Executed Ledgers.">?</span></span></div>
+<section class="card" style="padding:0;overflow:hidden">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Symbol</th>
+        <th>Raw Latest (15m / 1h)</th>
+        <th class="num">Observations</th>
+        <th>TimesFM Forecast</th>
+        <th class="num">LLM Runs</th>
+        <th class="num">LLM Audits</th>
+        <th class="num">Actual Audits</th>
+        <th class="num">Ledger Closed</th>
+      </tr>
+    </thead>
+    <tbody id="data2-symbols"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
+  </table>
 </section>
 {% endblock %}
 {% block scripts %}<script src="/static/dashboard.js"></script>{% endblock %}

@@ -438,11 +438,6 @@ def validate_decision_config(cfg: Optional[dict]) -> dict:
 
 
 def cost_model(symbol: str) -> dict:
-    """成本口径：taker fee（execution.yaml）+ 品种 sl_slippage_buffer（instruments.yaml 绝对价格）。"""
-    import yaml
-    from src.pipeline.symbol_config import instrument_base
-    from src.utils.path_utils import resolve_project_root
-    p = Path(resolve_project_root()) / "config" / "execution.yaml"
-    fee = float((yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("taker_fee_rate", 0.001) or 0.0) if p.exists() else 0.001
-    slip = float((instrument_base(symbol) or {}).get("sl_slippage_buffer") or 0.0)
-    return {"taker_fee_rate": fee, "sl_slippage_buffer": slip}
+    """Legacy re-export — canonical implementation lives in src.execution.audit_params.cost_model."""
+    from src.execution.audit_params import cost_model as _cost_model
+    return _cost_model(symbol)

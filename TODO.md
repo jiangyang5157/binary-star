@@ -1,7 +1,7 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` / `develop` (`fdb8dd9f4`) · **409 tests passed** · `scripts/config_validate.py` 0 errors / 0 warnings.
-> **Live status**: 5-symbol Real Live LLM (`BTCUSDT` $1000, `ETHUSDT` $800, `SOLUSDT` $800, `XAUTUSDT` $1000, `ZECUSDT` $600; all `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
+> **Snapshot**: branch `exp` · **414 tests passed** · `scripts/config_validate.py` 0 errors / 0 warnings.
+> **Live status**: 5-symbol Real Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md) · archive: [`docs/archive/TODO-2026-12-20.md`](docs/archive/TODO-2026-12-20.md).
 
 ---
@@ -23,7 +23,7 @@
 ## P1 — High-Priority Bugs (Audit 2026-12-25 — 18 Fixed; 1 Exchange-Accounting Follow-Up Open)
 
 - [x] **[P1-1a]** Live exit fee now sums both entry + exit fills and converts `commission` to USDT using `commissionAsset` (`USDT`, base asset `price`, `BNB` ticker).
-- [ ] **[P1-1b] Margin borrow interest accounting**: collect actual Cross Margin hourly borrow interest from Binance and include in actual audit / net R before trusting Real Live P&L.
+- [ ] **[P1-1b] (Deferred / Low Priority) Margin borrow interest accounting**: skipped for now (1h holding periods incur ~$0.02–$0.14 < 0.02R interest vs 0.08–0.10R fee; only revisit if switching to multi-day swings or heavy high-APR altcoin shorts).
 - [x] **[P1-2]** Live `MARKET` orders check live ticker inside `(sl, tp)` in `preflight_order()` and immediately poll fill + `_protect_open()` right after submission.
 - [x] **[P1-3]** Real Live `LIMIT` expiry anchored to cutoff (`view.ts + bar_ms`) so 1h limits get the full 60 minutes.
 - [x] **[P1-4]** `cancel_all_symbol_orders()` no longer clears `broker._pending` prematurely; cleared only after `get_position() is None`.
@@ -52,9 +52,10 @@
   - `run_id` regex validation (`^[A-Za-z0-9_-]{1,64}$`); `cycle_fn` bounded retries + exponential backoff; `BinanceFuturesClient` `ServerError` (5xx) retry/handling.
   - Rounded `tp`/`sl` stored in `_tracked`; `reconcile()` side-mismatch check (`status="side_mismatch"`).
   - `eval_offline.py` `MARKET` denominator + Gemini `cached_tokens`/`thoughts_tokens`; `include_forecast=False` without TimesFM files; per-kind derived freshness in `history.py`; `< 1200` 60d backfill in `ondemand.py`.
+- [x] **Completed in 2026-12-26 Wave 2 execution hardening**:
+  - `binance_broker.py` / `execution_runner.py`: poll `get_margin_order()` when a pending `MARKET` order stays `net == 0` across 2 polls and clear expired/cancelled/rejected orders cleanly.
+  - `live_loop.py`: added non-blocking `async_cycle` worker thread in `start_live()` so 15s fill/OCO/One-Shot heartbeat never stalls behind TimesFM/LLM cycles.
 - [ ] **Remaining P2**:
-  - `execution_runner.py` / `binance_broker.py`: poll `get_margin_order()` when a pending `MARKET` order has `net == 0` after 1–2 ticks so expired/STP-cancelled MARKET orders don't linger.
-  - `live_loop.py` / `live_decision.py`: decouple slow `cycle_fn` from fill/OCO polling (background thread) so symbols with resting LIMIT orders never wait behind multi-symbol TimesFM refreshes.
   - Optional repeatable browser smoke tests for Dashboard.
 
 ---
@@ -64,16 +65,14 @@
 ### 1. Mobile / Voice-Assisted Manual Margin CLI
 - [x] Built shared `src/execution/manual_margin.py` + `scripts/manual_margin_order.py` (`status`, `otoco`, `oco`, `cancel`, `close`, default `--dry-run`, explicit `--execute`) + unit tests (`test_manual_margin.py`).
 
-### 2. Legacy Step4 Python Strategy Retirement Plan (Execute After 11-Day Paper Test)
-- [ ] **Phase 1 — Extract zero-Step4 shared primitives**:
-  - Move `cost_model(symbol)` out of `src/pipeline/strategy_decision/config.py:440-448` → `src/execution/audit_params.py` (repoint remaining callers; `otoco_submit.py` already decoupled).
-  - Move `simulate_selected()` out of `src/pipeline/strategy_decision/outcome_audit.py` → `src/execution/bar_simulator.py`.
-- [ ] **Phase 2 — Decouple Symbol Universe & Bindings**:
-  - Drive `_symbols()` / `_bindings()` in `src/dashboard/api/dashboard.py` from `config/instruments.yaml` + `forecast.view.supported_symbols()` (remove dependency on `config/strategy_decision.yaml`).
-  - Update `scripts/config_validate.py` to validate LLM universe instead of Step4 bindings.
-- [ ] **Phase 3 — Retire Step4 Execution & Dashboard UI**:
-  - Flip `LiveLoop` default `strategy_mode` to `"llm"`; remove `Python Rules (Deterministic)` option on `/live`, `Research (counterfactual)` default on `/performance` (switch to `actual_all`), and Step4 columns on `/data` & `/decisions`.
-  - Keep read-only path keys in `src/store/` if historical artifacts remain on disk, or archive `src/stages/strategy_decision.py`, `src/stages/portfolio_outcome_audit.py`, and `scripts/step4_*.py`.
+### 2. Legacy Step4 Python Strategy Retirement Plan (Completed 2026-12-26 Wave 1)
+- [x] **Phase 1 — Extract zero-Step4 shared primitives**:
+  - Moved `cost_model(symbol)` into `src/execution/audit_params.py` and `simulate_selected()` (with One-Shot ExitPolicy support) into `src/execution/bar_simulator.py`; repointed active execution/audit/LLM/dashboard callers.
+- [x] **Phase 2 — Decouple Symbol Universe & Bindings**:
+  - Driven `_symbols()` / `_bindings()` in `src/dashboard/api/dashboard.py` purely from `config/instruments.yaml` + `forecast.view.supported_symbols()` + LLM/ExitPolicy configs (zero dependency on `config/strategy_decision.yaml`).
+  - Updated `scripts/config_validate.py` to validate LLM strategy, Light Gate, One-Shot ExitPolicy, instruments, observation, and forecast specs.
+- [x] **Phase 3 — Retire Step4 Execution & Dashboard UI**:
+  - Flipped `LiveLoop` / `start_live` / `start_paper_live` default `strategy_mode` to `"llm"`; removed `Python Rules` selector from `/live`, replaced `/performance` default with `Actual — Live`, and rebuilt `/data` & `/audits` for LLM-first workflows (legacy read-only artifact loaders preserved for historical files).
 
 ### 3. Strategy & Real-Money Readiness (After 10-Day 5-Symbol Live Data)
 - [ ] **10-day Live 5-symbol review**: analyze actual HOLD rate, LIMIT vs MARKET fill rate, win rate, net R, `fee_r`, MFE/MAE distribution, `valid_for_hours` distribution (consider `max_valid_for_hours` cap if LLM emits stale 48–72h limits), and per-symbol attribution (`BTC`, `ETH`, `SOL`, `XAUT`, `ZEC`) to recalibrate `cap_usdt` weights (e.g., evaluate lowering `XAUT` from `$1000` to `$600` and scaling `SOL`/`ZEC`).
@@ -88,20 +87,16 @@
   - **Layer 3 — Execution & Exit Layer (Independent of LLM)**: calibrate One-Shot Partial TP + Breakeven via MFE distribution, limit-order `valid_for_hours` expiry via fill-age decay, and fee/pair upgrades (`FDUSD`).
   - **Layer 4 — Model Upgrades & Objective Track-Record Feedback (Most Conservative)**: upgrade underlying reasoning models via blind A/B; **never append ad-hoc trading rules to System Prompt**; if feedback is added, prefer a concise objective `recent_track_record` summary of the last 5–10 closed trades on that symbol, gated by a 60–100 point offline blind A/B benchmark.
 
-### 4. Dashboard `/data`, `/audits` & `/performance` Modernization (2026-12-25 Review)
-- [ ] **P0 — `/performance` & `/audits` Live-First Fixes**:
-  - Switch `/performance` default Source from legacy `Research (counterfactual)` to `Actual — Live`, using segmented pills (`Live | Paper | Live+Paper | Legacy`) + time window filter (`7D | 30D | All`).
-  - Replace single-row `By release` with **By Symbol** horizontal comparison table/bars (`n`, Net R bar, Net USDT, Win%, PF) across `BTC / ETH / SOL / XAUT / ZEC` to guide `cap` tuning.
-  - Re-balance KPI cards from `4+4+1` (9 cards) to a clean `4×2` (8 cards) grid adding `TP / BE / SL / MANUAL` composition bar, **One-Shot trigger rate**, and `LIMIT vs MARKET` breakdown.
-  - Fix `/performance` equity-curve dot colors so profitable `BE` (teal/green) and `MANUAL` trades are distinguished from losses/neutral; optionally add an underwater drawdown strip.
-  - Fix `/audits` Outcome filter missing `MANUAL` (`audits.html`) and add `manual_n` to `/api/audits` counts.
-  - Enrich `execution_outcome_audit` + `/audits` detail view with **One-Shot `partial_exit` two-leg timeline** (entry → `+1.0R` 70% partial exit → 30% runner exit) and accurate `fill_wait_bars` (currently hardcoded `1`).
-- [ ] **P1 — `/data` (Data & Config) Full LLM Rebuild (Bundle with Step4 Retirement)**:
-  - **Runtime Brain cards**: active Profile (`micro / macro`), LLM Engine (`provider`, `model`, `temperature`, `thinking`, `reasoning_effort`, `prompt_id`), Light Gate (trigger flags + `cooldown_macro_bars` / `hold_cooldown_macro_bars` + `fresh_event_bypass`), One-Shot ExitPolicy (`trigger_r`, `partial_frac`, `be_offset_r`, `min_runner_tp_r`, `min_notional_usdt`), Hard Guard (`max_fee_r`, `min_rr_gross`).
-  - **Instruments & Risk Specs table**: per-symbol `precision_qty/price`, `min_order_qty`, `sl_slippage_buffer`, `taker_fee_rate`, `cross_assets`.
-  - **Pipeline Health table**: per-symbol Raw Klines latest bar, Observation coverage, **TimesFM Forecast freshness**, `llm_strategy_run` count, Live/Paper ledger & actual audit counts; remove misleading legacy Step4 bindings (`btc_pdva_r1` / `xaut_pdva_short_r1`), `Decision grid: 15 min`, and `72h timeout`.
-- [ ] **P2 — LLM Counterfactual Audit (Single Run + Unfilled/HOLD Loop)**:
-  - Wire `llm_strategy_run` (`api` / `chat_manual` Single Runs + `live_loop` unfilled `LIMIT` & `HOLD` decisions) into Dashboard `Run audit` using 15m forward bars + One-Shot exit policy, replacing legacy Step4-only `portfolio_outcome_audit` button behavior.
+### 4. Dashboard `/data`, `/audits` & `/performance` Modernization (Completed 2026-12-26 Wave 3–4)
+- [x] **P0 — `/performance` & `/audits` Live-First Fixes**:
+  - Switched `/performance` default Source to `Actual — Live` with segmented pills (`Live | Paper | Live+Paper | LLM Audit | Legacy`) + time window pills (`7D | 30D | All`).
+  - Replaced single-row `By release` with dynamic **By Symbol** horizontal Net R attribution bars (`n`, Net R bar, Net $, Win%).
+  - Re-balanced KPI cards to a clean `4×2` (8 cards) grid with `TP / BE / SL / MANUAL` composition bar, **One-Shot trigger rate**, and `LIMIT vs MARKET` breakdown; updated equity-curve dot colors (`TP` green, `BE`/profit `MANUAL` teal, `SL` red).
+  - Added `MANUAL` filter & `manual_n` to `/audits`; enriched `execution_outcome_audit` (Live + Paper) & `/audits` detail view with **One-Shot `partial_exit` two-leg timeline**, `order_type`, and real `fill_wait_bars`.
+- [x] **P1 — `/data` (Data & Config) Full LLM Rebuild**:
+  - Runtime Brain cards (Profile, LLM Engine, Light Gate + macro-bar cooldown, One-Shot ExitPolicy, Hard Guard), Instruments & Execution Specs table, and Pipeline & Artifact Health table (Raw Klines latest, Observations, TimesFM Forecast readiness/freshness, LLM Runs/Audits, Actual Audits/Ledger); removed legacy fake Step4 bindings.
+- [x] **P2 — LLM Counterfactual Audit (`llm_outcome_audit`, incl. Single Run)**:
+  - Added `src/stages/llm_outcome_audit.py` evaluating `llm_strategy_run` (`live_loop` + Tools `api` / `chat_manual` Single Runs) on 15m forward bars with active One-Shot ExitPolicy; wired into `/audits` `Run LLM Audit` button (single symbol or all symbols).
 
 ---
 
@@ -109,10 +104,10 @@
 
 - [x] **Canonical data**: `data/live_fut_15m/`, profile `15m_1h_m15`, 15m/1h grid; 5 symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`) with 60d history + Step2 Observations + Step2F TimesFM forecasts.
 - [x] **LLM Strategy Engine**: Gemini native adapter (`gemini-flash-lite-latest`, `temperature: 1.0`, `thinking: enabled/high`, `16384` tokens, 429 fail-fast, 503 single retry) + DeepSeek preset; `Default to HOLD` prompt supporting `HOLD` / `LIMIT` / `MARKET`; dynamic `round_trip_fee_pct` & cutoff-anchored `4×` higher-timeframe summary; profile-driven Light Gate (`enable_positioning_extreme: False`, macro-bar boundary & outcome-aware cooldown: `4×macro` after ORDER, `2×macro` after HOLD with fresh breakout/volume_surge bypass) + Hard Guard (`fee_r <= 0.25`).
-- [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, safe unfilled pending-order replacement with post-cancel atomic re-check, 15s One-Shot ExitPolicy v2 (`70% @ +1.0R`, `BE +0.15R`, `max(orig_tp, 2.0R)`), Paper Live & Real Live Gmail alerts.
+- [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, non-blocking `async_cycle` decoupling, pending `MARKET` exchange-inactive cleanup, safe unfilled pending-order replacement with post-cancel atomic re-check, 15s One-Shot ExitPolicy v2 (`70% @ +1.0R`, `BE +0.15R`, `max(orig_tp, 2.0R)`), Paper Live & Real Live Gmail alerts.
 - [x] **Manual Margin CLI & Tools**: shared `manual_margin.py` core powering both `scripts/manual_margin_order.py` and `/tools` OTOCO submission (isolated from `live_loop`).
-- [x] **Dashboard v2**: redesigned UX across 8 pages with dynamic symbol discovery, `MARKET` & `BE` support, paper audit linking, and quiet 10-file log rotation.
-- [x] **Tests**: 409 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Dashboard v2 (LLM-First)**: fully modernized `/data`, `/audits`, `/performance`, `/live` with dynamic `By Symbol` attribution, `llm_outcome_audit` (incl. Single Run), One-Shot two-leg timelines, and quiet 10-file log rotation.
+- [x] **Tests**: 414 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 

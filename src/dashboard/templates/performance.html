@@ -2,28 +2,67 @@
 {% block body_class %}v2-page{% endblock %}
 {% block title %}Performance — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Performance</h2><span class="hint">Risk-normalized R &amp; net PnL</span></div>
+<div class="section-head"><h2>Performance</h2><span class="hint">Live-first risk-normalized R, symbol attribution &amp; One-Shot diagnostics</span></div>
 <div id="v2-banner"></div>
-<section class="card"><div class="filters">
-  <div class="field tight"><label class="lbl" for="p2-basis">Source</label><select class="input" id="p2-basis"><option value="research" selected>Research (counterfactual)</option><option value="actual_all">Actual — Live + Paper</option><option value="actual_live">Actual — Live</option><option value="actual_paper">Actual — Paper</option></select></div>
-  <div class="field tight"><label class="lbl" for="p2-symbol">Symbol</label><select class="input" id="p2-symbol"><option value="">All</option></select></div>
-  <div class="field tight"><label class="lbl" for="p2-metric">Metric</label><select class="input" id="p2-metric"><option value="r" selected>Cumulative net R</option><option value="usdt">Cumulative net PnL (USDT)</option></select></div>
-  <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn sm" id="p2-refresh">Refresh</button></div>
-  <span class="spacer"></span><span class="badge warn" id="p2-basis-badge">source: research</span>
-</div></section>
+<section class="card">
+  <div class="filters perf-toolbar">
+    <div class="seg-pills" id="p2-source-pills" role="tablist" aria-label="Performance source">
+      <button type="button" class="seg-pill active" data-p2-basis="actual_live">Live</button>
+      <button type="button" class="seg-pill" data-p2-basis="actual_paper">Paper</button>
+      <button type="button" class="seg-pill" data-p2-basis="actual_all">Live + Paper</button>
+      <button type="button" class="seg-pill" data-p2-basis="llm">LLM Audit</button>
+      <button type="button" class="seg-pill" data-p2-basis="research">Legacy</button>
+    </div>
+    <div class="seg-pills" id="p2-window-pills" role="tablist" aria-label="Time window">
+      <button type="button" class="seg-pill" data-p2-days="7">7D</button>
+      <button type="button" class="seg-pill" data-p2-days="30">30D</button>
+      <button type="button" class="seg-pill active" data-p2-days="">All</button>
+    </div>
+    <div class="field tight"><label class="lbl" for="p2-symbol">Symbol</label><select class="input" id="p2-symbol"><option value="">All</option></select></div>
+    <div class="field tight"><label class="lbl" for="p2-metric">Metric</label><select class="input" id="p2-metric"><option value="r" selected>Cumulative Net R</option><option value="usdt">Cumulative Net PnL (USDT)</option></select></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn sm" id="p2-refresh">Refresh</button></div>
+    <span class="spacer"></span>
+    <span class="badge bull" id="p2-basis-badge">source: actual live</span>
+  </div>
+</section>
+
 <div class="grid grid-4" id="p2-kpis" style="margin-top:16px"></div>
-<div class="section-head"><h2>Cumulative Curve</h2><span class="hint">Net of fees · hover or click a dot <span class="info-tip" title="R = net PnL ÷ initial risk (|entry − SL| + slippage buffer). Research is independent counterfactual; Actual is executed order path.">?</span></span></div>
+
+<div class="section-head"><h2>Cumulative Curve</h2><span class="hint">Net of fees · hover or click a dot <span class="info-tip" title="Green = TP, Teal = BE / profitable Manual, Red = SL / loss, Gold = Timeout. R = net PnL ÷ initial risk (|entry − SL| + slippage buffer).">?</span></span></div>
 <section class="card">
   <div class="chart-wrap"><svg class="chart chart-lg" id="p2-equity" viewBox="0 0 900 260" preserveAspectRatio="none" aria-label="Cumulative net R or net PnL USDT over time"></svg></div>
   <div id="p2-equity-tip" class="chart-tip" hidden></div>
   <div id="p2-equity-detail" class="chart-detail" hidden></div>
   <div class="small muted" style="margin-top:8px" id="p2-equity-meta"></div>
 </section>
+
 <div class="grid grid-2" style="margin-top:16px;align-items:start">
-  <div><div class="section-head"><h2>By release</h2></div><section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Release</th><th class="num">n</th><th class="num">Net R</th><th class="num">Win</th></tr></thead><tbody id="p2-release"></tbody></table></section></div>
-  <div><div class="section-head"><h2>By outcome / side</h2></div><section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Group</th><th class="num">n</th><th class="num">Net R</th><th class="num">Win</th></tr></thead><tbody id="p2-groups"></tbody></table></section></div>
+  <div>
+    <div class="section-head"><h2>By Symbol</h2><span class="hint">Dynamic per-symbol R attribution</span></div>
+    <section class="card" style="padding:0;overflow:hidden">
+      <table class="table">
+        <thead><tr><th>Symbol</th><th class="num">n</th><th>Net R</th><th class="num">Net $</th><th class="num">Win</th></tr></thead>
+        <tbody id="p2-by-symbol"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+      </table>
+    </section>
+  </div>
+  <div>
+    <div class="section-head"><h2>By Outcome · Side · Order Type</h2></div>
+    <section class="card" style="padding:0;overflow:hidden">
+      <table class="table">
+        <thead><tr><th>Group</th><th class="num">n</th><th class="num">Net R</th><th class="num">Win</th></tr></thead>
+        <tbody id="p2-groups"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+      </table>
+    </section>
+  </div>
 </div>
-<div class="section-head"><h2>Trades</h2><span class="hint">most recent 200 resolved outcomes</span></div>
-<section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Time</th><th>Symbol</th><th>Release</th><th>Side</th><th>Outcome</th><th class="num">R</th><th>Basis</th></tr></thead><tbody id="p2-trades"></tbody></table></section>
+
+<div class="section-head"><h2>Trades</h2><span class="hint">Most recent 200 resolved outcomes</span></div>
+<section class="card" style="padding:0;overflow:hidden">
+  <table class="table">
+    <thead><tr><th>Time</th><th>Symbol</th><th>Order</th><th>Side</th><th>Outcome</th><th class="num">Net R</th><th class="num">Net $</th><th>Basis</th></tr></thead>
+    <tbody id="p2-trades"></tbody>
+  </table>
+</section>
 {% endblock %}
 {% block scripts %}<script src="/static/dashboard.js"></script>{% endblock %}

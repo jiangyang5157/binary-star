@@ -39,6 +39,7 @@ class PaperBroker:
         self._orig_tp: float = 0.0
         self._partial_done: bool = False
         self._partial_legs: List[tuple[float, float, float]] = []  # (qty, price, fee)
+        self._pending_partial_ledger: Optional[dict] = None
         self._last_bar: Optional[dict] = None
         self._bar_no = 0
         self._fill_bar_no = 0
@@ -124,6 +125,16 @@ class PaperBroker:
                     else:
                         self._position = replace(pos, stop_loss=float(plan.new_sl),
                                                  take_profit=float(plan.new_tp))
+                    self._pending_partial_ledger = {
+                        "ts": int(ts),
+                        "price": float(plan.trigger_price),
+                        "qty": float(plan.partial_qty) if plan.can_split else 0.0,
+                        "remaining_qty": float(self._position.qty),
+                        "new_sl": float(plan.new_sl),
+                        "new_tp": float(plan.new_tp),
+                        "split_executed": bool(plan.can_split),
+                        "order_id": None,
+                    }
                     # Check if same bar also reaches the new runner TP
                     pos_after = self._position
                     if pos_after is not None and pos_after.take_profit is not None:
@@ -157,6 +168,10 @@ class PaperBroker:
 
     def drain_events(self) -> List[BrokerEvent]:
         out, self._events = self._events, []
+        return out
+
+    def pop_partial_exit(self) -> Optional[dict]:
+        out, self._pending_partial_ledger = self._pending_partial_ledger, None
         return out
 
     def mark_price(self) -> float:

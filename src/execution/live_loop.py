@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
+from src.execution.audit_params import cost_model
 from src.execution.binance_broker import BinanceMarginBroker
 from src.execution.brokers import Broker
 from src.execution.decision_sources import DecisionSource, decision_source_for
@@ -33,7 +34,6 @@ from src.execution.ledger import ExecutionLedger
 from src.execution.paper_broker import PaperBroker
 from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
-from src.pipeline.strategy_decision.config import cost_model, load_decision_portfolio
 from src.store.history import interval_ms, load_klines
 from src.store.paths import data_root_for
 from src.utils.run_log import current_context, log_event, log_scope, new_id
@@ -158,7 +158,8 @@ class LiveLoop:
                  tick_seconds: float = 15.0, run_id: Optional[str] = None,
                  mode: str = "live", equity_usdt: Optional[float] = None,
                  ledger_root: Optional[Path] = None,
-                 strategy_mode: str = "python"):
+                 strategy_mode: str = "llm",
+                 async_cycle: bool = False):
         self.symbol = symbol.upper()
         self.cfg = cfg or load_system_config()
         self.mode = "paper" if str(mode).lower() == "paper" else "live"
@@ -214,6 +215,11 @@ class LiveLoop:
         self._cycle_fail_count: int = 0
         self._cycle_next_retry_at: int = 0
         self._cycle_max_retries: int = 4
+        self._async_cycle: bool = bool(async_cycle)
+        self._cycle_lock = threading.Lock()
+        self._cycle_thread: Optional[threading.Thread] = None
+        self._cycle_in_flight_ts: Optional[int] = None
+        self._cycle_pending_result: Optional[dict] = None
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._state_lock = threading.RLock()
@@ -687,6 +693,64 @@ class LiveLoop:
                       error=str(exc)[:300], mode="paper")
             self._capture_snapshot()
 
+    def _apply_completed_async_cycle(self, now: int) -> bool:
+        """Apply a finished background cycle_fn result on the main loop thread."""
+        with self._cycle_lock:
+            res = self._cycle_pending_result
+            self._cycle_pending_result = None
+        if not res:
+            return False
+        ts = int(res["ts"])
+        if res.get("ok"):
+            self._record_cycle_success()
+            self.last_cycle_ts = ts
+            self.cycles += 1
+            v = self.source.latest(self.symbol, as_of=now)
+            if v is not None:
+                self._last_decision = {"ts": int(v.ts), "action": v.action,
+                                       "decision_ref": v.decision_ref, "release": v.release,
+                                       "side": (v.intent.side if v.intent is not None else None),
+                                       "reason_codes": list(v.reason_codes or ()),
+                                       "checks": list(v.checks or ()),
+                                       "rationale": str(getattr(v, "rationale", "") or ""),
+                                       "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
+                self._notify_order_intent(v)
+            log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
+                      decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4),
+                      async_cycle=True)
+            return True
+        self._record_cycle_failure(ts, now, "live")
+        err = str(res.get("error") or "unknown")[:300]
+        self.last_error = "cycle: " + err
+        log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
+                  run_id=self.run_id, decision_ts=ts, error=err,
+                  retries=self._cycle_fail_count, async_cycle=True)
+        return False
+
+    def _spawn_async_cycle(self, ts: int, now: int) -> bool:
+        """Run slow cycle_fn (TimesFM + LLM) in a single-slot daemon thread so 15s fill/OCO/one-shot never blocks."""
+        with self._cycle_lock:
+            if self._cycle_thread is not None and self._cycle_thread.is_alive():
+                return False
+            self._cycle_in_flight_ts = int(ts)
+            self.last_cycle_at = now
+
+            def _worker() -> None:
+                try:
+                    with log_scope(run_id=self.run_id, symbol=self.symbol):
+                        self.cycle_fn(self.symbol, self.cfg, ts)
+                    out = {"ok": True, "ts": int(ts)}
+                except Exception as exc:  # noqa: BLE001
+                    out = {"ok": False, "ts": int(ts), "error": str(exc)[:300]}
+                with self._cycle_lock:
+                    self._cycle_pending_result = out
+                    self._cycle_in_flight_ts = None
+
+            t = threading.Thread(target=_worker, name=f"cycle-{self.symbol}", daemon=True)
+            self._cycle_thread = t
+            t.start()
+            return True
+
     def tick(self, now_ms: Optional[int] = None) -> None:
         now = int(now_ms if now_ms is not None else time.time() * 1000)
         if self.mode == "paper":
@@ -695,6 +759,7 @@ class LiveLoop:
         self.last_error = ""
         self.runner.last_error = ""
         try:
+            async_completed = self._apply_completed_async_cycle(now)
             ts = latest_closed_grid_ts(now, self.cfg)
             cycle_due = ts >= self.min_decision_ts and ts != self.last_cycle_ts
             # Equity refresh is intentionally NOT per-tick: Start + each decision cycle only.
@@ -717,31 +782,36 @@ class LiveLoop:
                                        "risk_pct": (v_now.intent.risk_pct if v_now.intent is not None else None)}
                 self._notify_order_intent(v_now)
             if cycle_due and self._cycle_backoff_allows(ts, now):
-                self.last_cycle_at = now
-                try:
-                    with log_scope(run_id=self.run_id, symbol=self.symbol):
-                        self.cycle_fn(self.symbol, self.cfg, ts)
-                    self._record_cycle_success()
-                    self.last_cycle_ts = ts
-                    self.cycles += 1
-                    v = self.source.latest(self.symbol, as_of=now)
-                    if v is not None:
-                        self._last_decision = {"ts": int(v.ts), "action": v.action,
-                                               "decision_ref": v.decision_ref, "release": v.release,
-                                               "side": (v.intent.side if v.intent is not None else None),
-                                               "reason_codes": list(v.reason_codes or ()),
-                                               "checks": list(v.checks or ()),
-                                               "rationale": str(getattr(v, "rationale", "") or ""),
-                                               "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
-                        self._notify_order_intent(v)
-                    log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
-                              decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4))
-                except Exception as exc:  # noqa: BLE001
-                    self._record_cycle_failure(ts, now, "live")
-                    self.last_error = "cycle: " + str(exc)[:300]
-                    log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
-                              run_id=self.run_id, decision_ts=ts, error=str(exc)[:300],
-                              retries=self._cycle_fail_count)
+                if self._async_cycle:
+                    self._spawn_async_cycle(ts, now)
+                else:
+                    self.last_cycle_at = now
+                    try:
+                        with log_scope(run_id=self.run_id, symbol=self.symbol):
+                            self.cycle_fn(self.symbol, self.cfg, ts)
+                        self._record_cycle_success()
+                        self.last_cycle_ts = ts
+                        self.cycles += 1
+                        v = self.source.latest(self.symbol, as_of=now)
+                        if v is not None:
+                            self._last_decision = {"ts": int(v.ts), "action": v.action,
+                                                   "decision_ref": v.decision_ref, "release": v.release,
+                                                   "side": (v.intent.side if v.intent is not None else None),
+                                                   "reason_codes": list(v.reason_codes or ()),
+                                                   "checks": list(v.checks or ()),
+                                                   "rationale": str(getattr(v, "rationale", "") or ""),
+                                                   "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
+                            self._notify_order_intent(v)
+                        log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
+                                  decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4))
+                    except Exception as exc:  # noqa: BLE001
+                        self._record_cycle_failure(ts, now, "live")
+                        self.last_error = "cycle: " + str(exc)[:300]
+                        log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
+                                  run_id=self.run_id, decision_ts=ts, error=str(exc)[:300],
+                                  retries=self._cycle_fail_count)
+                    self.runner.on_bar(bar)
+            elif async_completed:
                 self.runner.on_bar(bar)
             # actual audit for newly closed fills (also on non-cycle ticks)
             closed = len(self.ledger.closed_trades())
@@ -913,7 +983,7 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
                cap_usdt: Optional[float] = None,
                min_decision_ts: Optional[int] = None, broker: Optional[Broker] = None,
                cycle_fn=None, decision_source=None, tick_seconds: float = 15.0,
-               strategy_mode: str = "python") -> LiveLoop:
+               strategy_mode: str = "llm") -> LiveLoop:
     symbol = symbol.upper()
     cfg = load_system_config()
     if not live_available():
@@ -925,6 +995,7 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         except Exception as exc:  # noqa: BLE001 - unregistered symbol must never start live
             raise RuntimeError(f"live disabled for {symbol}: {exc}") from exc
     else:
+        from src.pipeline.strategy_decision.config import load_decision_portfolio
         try:
             port = load_decision_portfolio(symbol)
         except Exception as exc:  # noqa: BLE001 - unbound/broken binding must never start live
@@ -950,7 +1021,7 @@ def start_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         loop = LiveLoop(symbol, cfg=cfg, risk_pct_override=risk_pct_override,
                         cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
                         cycle_fn=cycle_fn, decision_source=decision_source, tick_seconds=tick_seconds,
-                        strategy_mode=strategy_mode)
+                        strategy_mode=strategy_mode, async_cycle=(cycle_fn is None))
         loop.start()
         if loop.cap_usdt is None and float(loop.status().get("equity_usdt") or 0.0) <= 0:
             loop.stop()
@@ -974,7 +1045,7 @@ def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
                      cap_usdt: Optional[float] = None, equity_usdt: float = 1000.0,
                      min_decision_ts: Optional[int] = None, broker: Optional[Broker] = None,
                      cycle_fn=None, decision_source=None, tick_seconds: float = 15.0,
-                     strategy_mode: str = "python") -> LiveLoop:
+                     strategy_mode: str = "llm") -> LiveLoop:
     """Start a Paper Live session: same live clock/decision/risk path, PaperBroker fills,
     separate paper ledger, no Binance credentials/arm/orders."""
     symbol = symbol.upper()
@@ -986,6 +1057,7 @@ def start_paper_live(symbol: str, *, risk_pct_override: Optional[float] = None,
         except Exception as exc:  # noqa: BLE001 - unregistered symbol must never start
             raise RuntimeError(f"paper live disabled for {symbol}: {exc}") from exc
     else:
+        from src.pipeline.strategy_decision.config import load_decision_portfolio
         try:
             port = load_decision_portfolio(symbol)
         except Exception as exc:  # noqa: BLE001 - unbound symbol must never start

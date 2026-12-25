@@ -29,8 +29,8 @@ from src.pipeline.forecast.view import (
     VIEW_TARGETS,
     _summary_for,
 )
-from src.pipeline.strategy_decision.config import cost_model
-from src.pipeline.strategy_decision.outcome_audit import simulate_selected
+from src.execution.audit_params import cost_model
+from src.execution.bar_simulator import simulate_selected
 from src.store.history import load_klines
 from src.store.io import read_json, write_json
 from src.store.keys import ts_name

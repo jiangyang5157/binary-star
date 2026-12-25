@@ -15,9 +15,19 @@ SCHEMA = "execution_outcome_audit/v1"
 BASIS = "executed_order"
 
 
+def _micro_bar_ms() -> int:
+    try:
+        from src.pipeline import profile as _profile
+        from src.store.history import interval_ms
+        return max(1, int(interval_ms(str(_profile.active_profile()["micro"]))))
+    except Exception:  # noqa: BLE001
+        return 900_000
+
+
 def build_actual_payload(symbol: str, state: dict, cost: dict, audit_params_hash_str: str) -> dict:
-    """state = {submitted, filled, closed} from ExecutionLedger.closed_trades()."""
+    """state = {submitted, filled, closed, optional partial_exit} from ExecutionLedger.closed_trades()."""
     sub, fill, close = state["submitted"], state["filled"], state["closed"]
+    pe = state.get("partial_exit") if isinstance(state.get("partial_exit"), dict) else None
     entry = float(fill["price"])
     exit_price = float(close["price"])
     qty = float(fill.get("qty") or sub.get("qty") or 0.0)
@@ -32,22 +42,43 @@ def build_actual_payload(symbol: str, state: dict, cost: dict, audit_params_hash
     fee = fee_total / qty
     net = gross - fee
     ts = int(sub.get("ts") or 0)
+    fill_ts = int(fill.get("ts") or 0)
+    exit_ts = int(close.get("ts") or 0)
+    bar_ms = _micro_bar_ms()
+    if fill_ts > ts > 0:
+        fill_wait_bars = max(1, int(round((fill_ts - ts) / float(bar_ms))))
+    else:
+        fill_wait_bars = 1
+    order_type = str(sub.get("order_type") or "market").lower()
     execution_ref = str(state.get("execution_ref") or sub.get("execution_ref") or "")
     akey = keys.execution_outcome_audit_key(execution_ref, symbol, audit_params_hash_str)
     outcome = {
         "filled": True, "entry": entry, "exit": exit_price,
         "exit_reason": str(close.get("reason") or ""), "entry_ref": sub.get("entry_ref"),
+        "order_type": order_type, "limit_price": sub.get("limit_price"),
         "sl": sl, "tp": tp, "risk_unit": round(risk_unit, 8),
         "gross": round(gross, 8), "fee": round(fee, 8), "net": round(net, 8),
         "gross_r": round(gross / risk_unit, 6), "fee_r": round(fee / risk_unit, 6),
         "pnl_r": round(net / risk_unit, 6),
-        "fill_ts": int(fill.get("ts") or 0), "exit_ts": int(close.get("ts") or 0),
-        "fill_wait_bars": 1, "bars_held": close.get("bars_held"),
+        "fill_ts": fill_ts, "exit_ts": exit_ts,
+        "fill_wait_bars": fill_wait_bars, "bars_held": close.get("bars_held"),
         "gap_stop": bool(close.get("gap_stop") or False),
-        "forward_end_ms": int(close.get("ts") or 0),
+        "forward_end_ms": exit_ts,
         "qty": qty, "fee_total": round(fee_total, 8), "owner": execution_ref,
         "mode": sub.get("mode"), "actual": True,
+        "partial_done": bool(pe is not None or str(close.get("reason") or "").lower() == "be"),
     }
+    if pe is not None:
+        outcome["partial_exit"] = {
+            "ts": int(pe.get("ts") or 0),
+            "price": float(pe.get("price") or 0.0),
+            "qty": float(pe.get("partial_qty") or pe.get("qty") or 0.0),
+            "remaining_qty": float(pe.get("remaining_qty") or 0.0),
+            "new_sl": float(pe.get("new_sl") or 0.0),
+            "new_tp": float(pe.get("new_tp") or 0.0),
+            "split_executed": bool(pe.get("split_executed")),
+            "order_id": pe.get("order_id"),
+        }
     return {
         "key": akey, "stage": STAGE, "schema": SCHEMA, "symbol": str(symbol).upper(),
         "ts": ts, "decision_ref": sub.get("decision_ref"), "decision_ts": ts,
@@ -69,8 +100,8 @@ def build_actual_payload(symbol: str, state: dict, cost: dict, audit_params_hash
 
 def actual_audit_payloads(symbol: str, *,
                           root=None, cfg: Optional[dict] = None) -> List[dict]:
+    from src.execution.audit_params import cost_model
     from src.execution.ledger import ExecutionLedger
-    from src.pipeline.strategy_decision.config import cost_model
     from src.store import keys
 
     cfg = cfg or {}

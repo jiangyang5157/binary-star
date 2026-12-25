@@ -42,9 +42,10 @@ def test_dashboard_api_and_pages(tmp_path, monkeypatch):
     c = TestClient(app)
     b = c.get("/api/bindings").json()
     assert "XAUTUSDT" in b["symbols"] and b["live_wired"] is True and b["live_available"] is True
-    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["release"] == "xaut_pdva_short_r1"
-    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_macro_bars"] == 72
-    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_source"] == "release"
+    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["strategy"] == "llm_strategy"
+    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["release"] == "llm_strategy_v1"
+    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_macro_bars"] == 48
+    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_source"] == "profile"
     d = c.get("/api/decisions?symbol=XAUTUSDT").json()
     assert d["total"] == 1 and d["rows"][0]["action"] == "enter"
     assert d["rows"][0]["priority"] == 10 and d["counts"] == {"all": 1, "enter": 1, "hold": 0}
@@ -54,13 +55,15 @@ def test_dashboard_api_and_pages(tmp_path, monkeypatch):
     assert detail["selected"]["priority"] == 10 and detail["audit"]["pnl_r"] == 1.292
     a = c.get("/api/audits?symbol=XAUTUSDT").json()
     assert a["total"] == 1 and a["rows"][0]["counterfactual"] is True and a["rows"][0]["exit_reason"] == "tp"
-    p = c.get("/api/performance?symbol=XAUTUSDT").json()
+    p = c.get("/api/performance?symbol=XAUTUSDT&basis=research").json()
     assert p["n"] == 1 and abs(p["net_r"] - 1.292) < 1e-4 and p["tp_n"] == 1
     assert p["basis"] == "research" and p["basis_label"].startswith("selected")
     ov = c.get("/api/overview").json()
     assert ov["live_wired"] is True and ov["per_symbol"]["XAUTUSDT"]["latest_audit"]["exit_reason"] == "tp"
     data = c.get("/api/data").json()
-    assert data["bindings"]["BTCUSDT"]["strategies"][0]["release"] == "btc_pdva_r1"
+    assert data["bindings"]["BTCUSDT"]["strategies"][0]["strategy"] == "llm_strategy"
+    assert data["runtime"]["llm"]["model"]
+    assert data["runtime"]["exit_policy"]["one_shot"]["enabled"] is True
     assert data["symbols"]["XAUTUSDT"]["decisions"]["portfolio_decision"] == 1
     live = c.get("/api/live").json()
     assert live["wired"] is True and live["mode"] == "live" and live["paper_only"] is False

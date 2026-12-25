@@ -87,6 +87,11 @@ def execution_outcome_audit_dir(symbol: str, cfg: Optional[dict] = None) -> Path
     return symbol_dir(symbol, cfg) / "execution_outcome_audit"
 
 
+def llm_outcome_audit_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
+    """LLM counterfactual outcome audit（basis=llm_counterfactual；covers live_loop + api + chat_manual）。"""
+    return symbol_dir(symbol, cfg) / "llm_outcome_audit"
+
+
 def decision_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "decision"
 

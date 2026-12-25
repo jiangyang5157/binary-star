@@ -8,47 +8,49 @@ from __future__ import annotations
 import glob
 import math
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import yaml
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from src.pipeline.data import load_system_config
-from src.pipeline.strategy_decision.config import load_decision_portfolio
+from src.execution.audit_params import cost_model, taker_fee_rate
 from src.execution.decision_sources import decision_source_for
 from src.execution.executor import load_executor_config
+from src.execution.exit_policies import load_one_shot_exit_config
 from src.execution.ledger import ExecutionLedger
 from src.execution.live_loop import (get_live, live_available, live_status, paper_live_root,
                                      paper_status, start_live, start_paper_live, stop_live,
                                      validate_cap_usdt, validate_risk_pct)
 from src.execution.paper_replay import run_paper_replay
 from src.execution.sizing import preview_sizing
-from src.stages.portfolio_outcome_audit import audit_symbol
-from src.stages.execution_outcome_audit import audit_symbol as audit_actual_symbol
+from src.pipeline.data import load_system_config
 from src.pipeline.execution_outcome_audit import actual_audit_payloads
+from src.pipeline.llm_strategy.light_gate import DEFAULT_LIGHT_GATE
+from src.pipeline.llm_strategy.runner import load_llm_strategy_config
+from src.pipeline.symbol_config import load_instruments
+from src.stages.execution_outcome_audit import audit_symbol as audit_actual_symbol
+from src.stages.llm_outcome_audit import audit_all_symbols as audit_llm_all
+from src.stages.llm_outcome_audit import audit_symbol as audit_llm_symbol
+from src.stages.portfolio_outcome_audit import audit_symbol as audit_legacy_symbol
 from src.store import artifacts
-from src.store.paths import data_root_for
+from src.store.history import interval_ms
+from src.store.paths import data_root_for, klines_path
 from src.utils.run_log import log_event
 from src.dashboard.llm_decision_adapter import LLM_SOURCE_STAGE, adapt_llm_run, llm_decision_key
 
 router = APIRouter(prefix="/api", tags=["Dashboard"])
 
 
-def _raw_config() -> dict:
-    from src.utils.path_utils import resolve_project_root
-    p = Path(resolve_project_root()) / "config/strategy_decision.yaml"
-    return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-
-
 def _symbols() -> List[str]:
+    """Canonical symbol universe from config/instruments.yaml + forecast specs (zero Step4 dependency)."""
     from src.pipeline.forecast.view import supported_symbols
 
-    base = [str(x).upper() for x in ((_raw_config().get("symbols") or {}).keys())]
-    out = list(base)
+    out = [str(x).upper() for x in load_instruments().keys()]
     for sym in supported_symbols():
-        if sym not in out:
-            out.append(sym)
+        s = str(sym).upper()
+        if s not in out:
+            out.append(s)
     return out
 
 
@@ -77,35 +79,40 @@ def _bindings() -> Dict[str, dict]:
     now = time.monotonic()
     if _BINDINGS_CACHE["data"] is not None and now - _BINDINGS_CACHE["at"] < _BINDINGS_TTL:
         return _BINDINGS_CACHE["data"]
-    out = {}
+    out: Dict[str, dict] = {}
     default_to = _profile_timeout()
+    try:
+        llm_cfg = load_llm_strategy_config()
+    except Exception:  # noqa: BLE001
+        llm_cfg = {}
+    try:
+        os_cfg = load_one_shot_exit_config()
+        exit_overlay = (
+            {"mode": "one_shot_exit", "trigger_r": os_cfg.trigger_r, "partial_frac": os_cfg.partial_frac,
+             "be_offset_r": os_cfg.be_offset_r, "min_runner_tp_r": os_cfg.min_runner_tp_r}
+            if os_cfg.enabled
+            else {"mode": "fixed_sl_tp"}
+        )
+    except Exception:  # noqa: BLE001
+        exit_overlay = {"mode": "fixed_sl_tp"}
+    prompt_id = str(llm_cfg.get("prompt_id") or "llm_strategy_v1")
+    model_id = str(llm_cfg.get("model") or "gemini-flash-lite-latest")
+    provider = str(llm_cfg.get("provider") or "gemini")
     for s in _symbols():
-        try:
-            p = load_decision_portfolio(s)
-            out[s] = {"strategies": [{"strategy": x.get("strategy"), "release": x.get("release"),
-                                      "priority": x.get("priority"), "read_mode": x.get("read_mode"),
-                                      "read_support": x.get("read_support"), "exit_overlay": x.get("exit_overlay"),
-                                      "audit_timeout_macro_bars": (x.get("audit_timeout_macro_bars") if x.get("audit_timeout_macro_bars") is not None else default_to),
-                                      "audit_timeout_source": ("release" if x.get("audit_timeout_macro_bars") is not None else "profile")}
-                                     for x in p["strategies"]],
-                      "portfolio": p["portfolio"]}
-        except Exception as e:  # noqa: BLE001
-            from src.pipeline.forecast.view import supported_symbols
-            if s in supported_symbols():
-                out[s] = {
-                    "strategies": [{
-                        "strategy": "llm_strategy",
-                        "release": "llm_light_gate_v1",
-                        "priority": 10,
-                        "read_mode": "llm_direct",
-                        "exit_overlay": {"mode": "none"},
-                        "audit_timeout_macro_bars": default_to,
-                        "audit_timeout_source": "profile",
-                    }],
-                    "portfolio": {"max_positions": 1, "selection": "llm", "live_enabled": True},
-                }
-            else:
-                out[s] = {"error": str(e)}
+        out[s] = {
+            "strategies": [{
+                "strategy": "llm_strategy",
+                "release": prompt_id,
+                "model": model_id,
+                "provider": provider,
+                "priority": 10,
+                "read_mode": "llm_direct",
+                "exit_overlay": exit_overlay,
+                "audit_timeout_macro_bars": default_to,
+                "audit_timeout_source": "profile",
+            }],
+            "portfolio": {"max_positions": 1, "selection": "llm", "live_enabled": True},
+        }
     _BINDINGS_CACHE.update({"at": now, "data": out})
     return out
 
@@ -148,11 +155,13 @@ def _actual(a: dict) -> bool:
 
 
 def _audit_map(*, paper_payloads: Optional[List[dict]] = None) -> Dict[tuple, dict]:
-    """Precedence: live execution_outcome_audit > paper_live > portfolio_outcome_audit."""
+    """Precedence: live execution_outcome_audit > paper_live > llm_outcome_audit > portfolio_outcome_audit."""
     m: Dict[tuple, dict] = {}
     syms = _symbols()
     for s in syms:
         for a in artifacts.list_artifacts("portfolio_outcome_audit", s):
+            m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
+        for a in artifacts.list_artifacts("llm_outcome_audit", s):
             m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
     for p in (paper_payloads if paper_payloads is not None else _paper_live_actual_payloads()):
         s = str(p.get("symbol") or "").upper()
@@ -221,20 +230,27 @@ def _risk_usdt(o: dict):
 def _audit_outcome_view(a: dict) -> dict:
     o = a.get("outcome") or {}
     _sel = a.get("selected") or {}
+    _oi = _sel.get("order_intent") or {}
     _sym = a.get("symbol")
     _pri = _sel.get("priority")
     if _pri is None:
         _pri = _priority_for(str(_sym or ""), _sel.get("release"))
+    pe = o.get("partial_exit") if isinstance(o.get("partial_exit"), dict) else None
+    partial_done = bool(o.get("partial_done") or pe is not None or str(o.get("exit_reason") or "").lower() == "be")
+    order_type = str(o.get("order_type") or _oi.get("order_type") or "").lower() or None
     return {"key": a.get("key"), "ts": int(a.get("ts") or 0), "symbol": a.get("symbol"),
             "source_stage": a.get("source_stage"), "source_key": a.get("source_key") or a.get("decision_key"),
             "release": _sel.get("release"), "strategy": _sel.get("strategy"),
             "priority": _pri, "side": _sel.get("side"),
+            "order_type": order_type, "partial_done": partial_done, "partial_exit": pe,
+            "transport": a.get("transport"), "hard_guard_allowed": a.get("hard_guard_allowed"),
             "basis": a.get("basis"), "counterfactual": bool(a.get("counterfactual")),
             "actual": _actual(a), "mode": o.get("mode"), "qty": o.get("qty"),
             "owner": a.get("owner") or o.get("owner"),
             "decision_ref": a.get("decision_ref") or a.get("source_key"),
             "execution_ref": a.get("execution_ref"), "exit_reason": o.get("exit_reason"),
             "pnl_r": o.get("pnl_r"), "gross_r": o.get("gross_r"), "fee_r": o.get("fee_r"),
+            "fee_total": o.get("fee_total"),
             "net": o.get("net"), "net_usdt": _net_usdt(o), "risk_unit": o.get("risk_unit"),
             "risk_usdt": _risk_usdt(o), "entry_ref": o.get("entry_ref"), "sl": o.get("sl"), "tp": o.get("tp"),
             "entry": o.get("entry"), "exit": o.get("exit"), "bars_held": o.get("bars_held"),
@@ -278,7 +294,6 @@ def dashboard_bindings() -> dict:
 def _paper_live_actual_payloads() -> List[dict]:
     """Read-only raw actual audit payloads from the separate Paper Live ledger."""
     from src.pipeline.execution_outcome_audit import build_actual_payload
-    from src.pipeline.strategy_decision.config import cost_model
     from src.store import keys
 
     cfg = load_system_config()
@@ -411,12 +426,14 @@ def dashboard_decision_detail(symbol: str, key: str) -> dict:
 
 @router.get("/audits")
 def dashboard_audits(symbol: Optional[str] = None, outcome: Optional[str] = None,
-                 basis: str = Query("all", pattern="^(all|research|actual)$"),
+                 basis: str = Query("all", pattern="^(all|research|llm|actual)$"),
                  mode: str = Query("", pattern="^(|live|paper)$"),
                  limit: int = Query(200, ge=1, le=1000)) -> dict:
     rows = []
     for s in _symbols():
         stages = []
+        if basis in ("all", "llm", "research"):
+            stages.append("llm_outcome_audit")
         if basis in ("all", "research"):
             stages.append("portfolio_outcome_audit")
         if basis in ("all", "actual"):
@@ -433,13 +450,16 @@ def dashboard_audits(symbol: Optional[str] = None, outcome: Optional[str] = None
     if mode:
         rows = [r for r in rows if str(r.get("mode") or "") == mode]
     counts = {
-        "all": sum(1 for r in rows),
+        "all": len(rows),
         "research": sum(1 for r in rows if not r.get("actual")),
+        "llm": sum(1 for r in rows if r.get("basis") == "llm_counterfactual"),
         "actual": sum(1 for r in rows if r.get("actual")),
         "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
         "be_n": sum(1 for r in rows if r.get("exit_reason") == "be"),
         "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
+        "manual_n": sum(1 for r in rows if r.get("exit_reason") == "manual"),
         "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
+        "partial_n": sum(1 for r in rows if r.get("partial_done")),
     }
     ab = "executed_order (actual " + (mode if mode else "paper/live") + ")" if mode else "executed_order (paper/live)"
     return {"total": len(rows), "rows": rows[:limit], "symbols": _symbols(), "limit": limit,
@@ -447,25 +467,41 @@ def dashboard_audits(symbol: Optional[str] = None, outcome: Optional[str] = None
 
 
 @router.post("/audits/run")
-def dashboard_run_audits(request: Request, symbol: str = Query(...)) -> dict:
+def dashboard_run_audits(request: Request,
+                         symbol: Optional[str] = Query(None),
+                         engine: str = Query("llm", pattern="^(llm|legacy)$")) -> dict:
     cfg = load_system_config()
+    rid = _req_id(request)
     try:
-        out = audit_symbol(symbol, cfg, source="auto", write=True)
-        _action(request, "audit_run", symbol=symbol.upper(), result=out)
+        if engine == "legacy":
+            sym = (symbol or "BTCUSDT").upper()
+            out = audit_legacy_symbol(sym, cfg, source="auto", write=True)
+            _action(request, "audit_run", symbol=sym, engine="legacy", result=out)
+            return out
+        if symbol and symbol.strip():
+            sym = symbol.strip().upper()
+            out = audit_llm_symbol(sym, cfg, write=True, flow_id=rid)
+            _action(request, "audit_run", symbol=sym, engine="llm", result=out)
+            return out
+        out = audit_llm_all(_symbols(), cfg, write=True, flow_id=rid)
+        _action(request, "audit_run", symbol="ALL", engine="llm", result=out)
         return out
     except Exception as e:  # noqa: BLE001
-        _action(request, "action_error", level="error", action="audit_run", symbol=symbol.upper(),
-                error=str(e)[:300])
+        _action(request, "action_error", level="error", action="audit_run",
+                symbol=(symbol or "ALL").upper(), error=str(e)[:300])
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/performance")
 def dashboard_performance(symbol: Optional[str] = None,
-                      basis: str = Query("research", pattern="^(research|actual|all)$"),
-                      mode: str = Query("", pattern="^(|live|paper)$")) -> dict:
+                      basis: str = Query("actual", pattern="^(actual|llm|research|all)$"),
+                      mode: str = Query("", pattern="^(|live|paper)$"),
+                      days: Optional[int] = Query(None, ge=1, le=3650)) -> dict:
     rows = []
     for s in _symbols():
         stages = []
+        if basis in ("llm", "research", "all"):
+            stages.append("llm_outcome_audit")
         if basis in ("research", "all"):
             stages.append("portfolio_outcome_audit")
         if basis in ("actual", "all"):
@@ -478,6 +514,9 @@ def dashboard_performance(symbol: Optional[str] = None,
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
     if mode:
         rows = [r for r in rows if str(r.get("mode") or "") == mode]
+    if days is not None:
+        cutoff_ms = int(time.time() * 1000) - int(days) * 86_400_000
+        rows = [r for r in rows if int(r.get("exit_ts") or r.get("ts") or 0) >= cutoff_ms]
     rows.sort(key=lambda r: int(r.get("exit_ts") or r.get("ts") or 0))
     rs = [float(r.get("pnl_r") or 0.0) for r in rows]
     n = len(rows); wins = [x for x in rs if x > 0]; losses = [x for x in rs if x <= 0]
@@ -490,23 +529,56 @@ def dashboard_performance(symbol: Optional[str] = None,
         if usdt_available:
             cum_usdt += float(r.get("net_usdt") or 0.0)
         peak = max(peak, cum); mdd = min(mdd, cum - peak)
-        eq.append({"i": len(eq), "r": round(cum, 4), "usdt": round(cum_usdt, 4) if usdt_available else None, "exit_ts": int(r.get("exit_ts") or r.get("ts") or 0),
+        eq.append({"i": len(eq), "r": round(cum, 4), "usdt": round(cum_usdt, 4) if usdt_available else None,
+                   "dd_r": round(cum - peak, 4),
+                   "exit_ts": int(r.get("exit_ts") or r.get("ts") or 0),
                    "symbol": r.get("symbol"), "release": r.get("release"), "side": r.get("side"),
+                   "order_type": r.get("order_type"), "partial_done": bool(r.get("partial_done")),
                    "exit_reason": r.get("exit_reason"), "pnl_r": r.get("pnl_r"), "net_usdt": r.get("net_usdt"),
                    "decision_ref": r.get("decision_ref"), "execution_ref": r.get("execution_ref"),
                    "mode": r.get("mode"), "actual": bool(r.get("actual")), "basis": r.get("basis")})
     pos = sum(wins); neg = sum(losses)
-    def _grp(key):
-        out = {}
+
+    def _grp(key, *, rich: bool = False):
+        out: Dict[str, list] = {}
         for r in rows:
-            k = str(r.get(key)); out.setdefault(k, []).append(r)
-        return {k: {"n": len(v), "net_r": round(sum(float(x.get("pnl_r") or 0) for x in v), 4),
-                    "win_rate": round(sum(1 for x in v if float(x.get("pnl_r") or 0) > 0) / len(v), 4) if v else None}
-                for k, v in sorted(out.items())}
-    label = {"research": "selected_decision (counterfactual)", "actual": "executed_order (actual " + (mode if mode else "paper/live") + ")",
-             "all": "research + actual"}[basis]
+            raw_k = r.get(key)
+            k = str(raw_k) if raw_k not in (None, "") else "unknown"
+            out.setdefault(k, []).append(r)
+        res = {}
+        for k, v in sorted(out.items()):
+            v_rs = [float(x.get("pnl_r") or 0.0) for x in v]
+            v_pos = sum(x for x in v_rs if x > 0)
+            v_neg = sum(x for x in v_rs if x <= 0)
+            item: Dict[str, Any] = {
+                "n": len(v),
+                "net_r": round(sum(v_rs), 4),
+                "win_rate": round(sum(1 for x in v_rs if x > 0) / len(v), 4) if v else None,
+            }
+            if rich:
+                v_usdt_ok = all(x.get("net_usdt") is not None for x in v)
+                item.update({
+                    "net_usdt": round(sum(float(x.get("net_usdt") or 0.0) for x in v), 4) if v_usdt_ok else None,
+                    "pf": round(v_pos / abs(v_neg), 4) if v_neg < 0 else None,
+                    "tp_n": sum(1 for x in v if x.get("exit_reason") == "tp"),
+                    "be_n": sum(1 for x in v if x.get("exit_reason") == "be"),
+                    "sl_n": sum(1 for x in v if x.get("exit_reason") == "sl"),
+                    "manual_n": sum(1 for x in v if x.get("exit_reason") == "manual"),
+                    "partial_n": sum(1 for x in v if x.get("partial_done")),
+                })
+            res[k] = item
+        return res
+
+    partial_n = sum(1 for r in rows if r.get("partial_done"))
+    label = {
+        "actual": "executed_order (actual " + (mode if mode else "paper/live") + ")",
+        "llm": "llm_counterfactual (Live + Single Run · One-Shot)",
+        "research": "selected_decision (counterfactual)",
+        "all": "actual + counterfactual",
+    }[basis]
     return {"n": n, "net_r": round(sum(rs), 4), "avg_r": round(sum(rs) / n, 4) if n else None,
-            "win_rate": round(len(wins) / n, 4) if n else None, "gross_r": round(sum(float(r.get("gross_r") or 0) for r in rows), 4),
+            "win_rate": round(len(wins) / n, 4) if n else None,
+            "gross_r": round(sum(float(r.get("gross_r") or 0) for r in rows), 4),
             "fee_r": round(sum(float(r.get("fee_r") or 0) for r in rows), 4),
             "pf": round(pos / abs(neg), 4) if neg < 0 else None,
             "net_usdt": round(cum_usdt, 4) if usdt_available else None,
@@ -515,12 +587,68 @@ def dashboard_performance(symbol: Optional[str] = None,
             "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
             "be_n": sum(1 for r in rows if r.get("exit_reason") == "be"),
             "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
+            "manual_n": sum(1 for r in rows if r.get("exit_reason") == "manual"),
             "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
+            "partial_n": partial_n,
+            "one_shot_rate": round(partial_n / n, 4) if n else None,
+            "days": days,
             "basis": basis, "mode": mode or "all", "basis_label": label, "actual": basis == "actual",
-            "execution_ref": None if basis == "research" else "per-row",
-            "equity": eq, "by_release": _grp("release"), "by_side": _grp("side"),
-            "by_outcome": _grp("exit_reason"), "trades": list(reversed(rows[-200:])),
+            "execution_ref": None if basis in ("research", "llm") else "per-row",
+            "equity": eq, "by_symbol": _grp("symbol", rich=True),
+            "by_order_type": _grp("order_type"), "by_release": _grp("release"),
+            "by_side": _grp("side"), "by_outcome": _grp("exit_reason"),
+            "trades": list(reversed(rows[-200:])),
             "symbols": _symbols()}
+
+
+def _last_kline_ts(symbol: str, interval: str, cfg: dict) -> Optional[int]:
+    """Read the last closed bar open_time from jsonl in O(1) seek from EOF."""
+    import json as _json
+    p = klines_path(symbol, interval, cfg)
+    if not p.is_file():
+        return None
+    try:
+        with p.open("rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            if size <= 0:
+                return None
+            f.seek(max(0, size - 4096))
+            chunk = f.read().decode("utf-8", errors="ignore").strip().splitlines()
+            for line in reversed(chunk):
+                if line.strip():
+                    rec = _json.loads(line)
+                    ot = int(rec.get("open_time") or 0)
+                    if ot > 0:
+                        return ot
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _forecast_freshness(symbol: str, root: Path) -> dict:
+    """Fast filename-only TimesFM forecast coverage check for one symbol."""
+    prefix = symbol[:-4].lower() if symbol.upper().endswith("USDT") else symbol.lower()
+    specs = [
+        f"{prefix}_log_range24_1h_t1024_h24_v1",
+        f"{prefix}_log_range72_1h_t1024_h72_v1",
+        f"{prefix}_log_rv24_1h_t1024_h24_v1",
+        f"{prefix}_log_rv72_1h_t1024_h72_v1",
+    ]
+    latest_names: List[str] = []
+    ready = 0
+    for sp in specs:
+        d = root / "forecast_input" / sp
+        if d.is_dir():
+            files = sorted(d.glob("*.json"))
+            if files:
+                ready += 1
+                latest_names.append(files[-1].name[:16])
+    return {
+        "targets_ready": ready,
+        "targets_total": len(specs),
+        "last": max(latest_names) if latest_names else None,
+    }
 
 
 @router.get("/data")
@@ -529,29 +657,94 @@ def dashboard_data() -> dict:
     cfg = load_system_config()
     prof = _profile.active_profile(cfg)
     root = data_root_for(cfg)
-    out = {"symbols": {}, "profile": {"id": prof.get("id"), "micro": prof.get("micro"), "macro": prof.get("macro"),
-                                      "decision_interval_minutes": prof.get("decision_interval_minutes"),
-                                      "audit_timeout_macro_bars": prof.get("audit_timeout_macro_bars")},
+    macro_iv = str(prof.get("macro") or "1h")
+    micro_iv = str(prof.get("micro") or "15m")
+    macro_ms = interval_ms(macro_iv)
+    try:
+        llm_cfg = load_llm_strategy_config()
+    except Exception:  # noqa: BLE001
+        llm_cfg = {}
+    os_cfg = load_one_shot_exit_config()
+    fee_rate = taker_fee_rate()
+    lg = DEFAULT_LIGHT_GATE
+    runtime = {
+        "llm": {
+            "provider": llm_cfg.get("provider"),
+            "model": llm_cfg.get("model"),
+            "prompt_id": llm_cfg.get("prompt_id"),
+            "prompt_path": llm_cfg.get("prompt_path"),
+            "temperature": llm_cfg.get("temperature"),
+            "thinking": llm_cfg.get("thinking"),
+            "reasoning_effort": llm_cfg.get("reasoning_effort"),
+            "max_output_tokens": llm_cfg.get("max_output_tokens"),
+            "timeout_seconds": llm_cfg.get("timeout_seconds"),
+            "channel": llm_cfg.get("channel"),
+        },
+        "light_gate": {
+            **lg.to_dict(),
+            "order_cooldown_hours": round(lg.order_cooldown_ms(macro_ms) / 3_600_000.0, 2),
+            "hold_cooldown_hours": round(lg.hold_cooldown_ms(macro_ms) / 3_600_000.0, 2),
+        },
+        "exit_policy": {
+            "taker_fee_rate": fee_rate,
+            "round_trip_fee_pct": round(fee_rate * 200.0, 4),
+            "one_shot": asdict(os_cfg) if os_cfg is not None else {"enabled": False},
+        },
+        "hard_guard": {
+            "max_fee_r": 0.25,
+            "min_rr_gross": 1.0,
+        },
+        "cross_assets": list(((cfg.get("data") or {}).get("cross_assets") or [])),
+    }
+    inst_reg = load_instruments()
+    instruments: Dict[str, dict] = {}
+    for s in _symbols():
+        base = inst_reg.get(s) or {}
+        cm = cost_model(s)
+        instruments[s] = {
+            "precision_qty": base.get("precision_qty"),
+            "precision_price": base.get("precision_price"),
+            "min_order_qty": base.get("min_order_qty"),
+            "sl_slippage_buffer": cm.get("sl_slippage_buffer"),
+            "taker_fee_rate": cm.get("taker_fee_rate"),
+            "round_trip_fee_pct": round(float(cm.get("taker_fee_rate") or 0.0) * 200.0, 4),
+        }
+    out = {"symbols": {},
+           "profile": {"id": prof.get("id"), "micro": micro_iv, "macro": macro_iv,
+                       "decision_interval_minutes": int(macro_ms // 60_000),
+                       "micro_interval_minutes": prof.get("decision_interval_minutes"),
+                       "audit_timeout_macro_bars": prof.get("audit_timeout_macro_bars")},
+           "runtime": runtime,
+           "instruments": instruments,
            "bindings": _bindings(), "live_wired": live_available(),
            "live_available": live_available(), "live_armed": live_available(),
            "live_enabled": live_available(),
-           "paper_only": False, "actual_basis": "executed_order (paper/live)",
-           "step3": {"read_mode": "none", "reads_in_canonical": 0}}
+           "paper_only": False, "actual_basis": "executed_order (paper/live)"}
     paper_root = paper_live_root(cfg)
     for s in _symbols():
         obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))
-        dec_counts = {st: len(artifacts.list_artifacts(st, s)) for st in ("portfolio_decision", "strategy_decision", "portfolio_outcome_audit", "execution_outcome_audit")}
+        dec_counts = {st: len(artifacts.list_artifacts(st, s))
+                      for st in ("portfolio_decision", "strategy_decision",
+                                 "portfolio_outcome_audit", "llm_outcome_audit",
+                                 "execution_outcome_audit")}
         dec_counts["llm_strategy_run"] = len(glob.glob(str(root / s / "llm_strategy_run" / "*.json")))
         led = ExecutionLedger(s, root=root)
         paper_led = ExecutionLedger(s, root=paper_root)
-        out["symbols"][s] = {"observations": len(obs), "first": Path(obs[0]).name[:15] if obs else None,
-                             "last": Path(obs[-1]).name[:15] if obs else None,
-                             "reads": len(glob.glob(str(root / s / "observation_read" / "*.json"))),
-                             "decisions": dec_counts,
-                             "ledger": {"submitted": sum(1 for e in led.events() if e.get("type") == "submitted"),
-                                        "closed": len(led.closed_trades()), "open": bool(led.open_state()),
-                                        "paper_closed": len(paper_led.closed_trades()),
-                                        "paper_open": bool(paper_led.open_state())}}
+        out["symbols"][s] = {
+            "observations": len(obs),
+            "first": Path(obs[0]).name[:15] if obs else None,
+            "last": Path(obs[-1]).name[:15] if obs else None,
+            "raw_last_micro": _last_kline_ts(s, micro_iv, cfg),
+            "raw_last_macro": _last_kline_ts(s, macro_iv, cfg),
+            "forecast": _forecast_freshness(s, root),
+            "decisions": dec_counts,
+            "ledger": {
+                "submitted": sum(1 for e in led.events() if e.get("type") == "submitted"),
+                "closed": len(led.closed_trades()), "open": bool(led.open_state()),
+                "paper_closed": len(paper_led.closed_trades()),
+                "paper_open": bool(paper_led.open_state()),
+            },
+        }
     return out
 
 
@@ -683,7 +876,6 @@ def dashboard_live_preflight(request: Request, symbol: str = Query(...), cap_usd
                     "mode": mode, "strategy_mode": strategy_mode}
         intent = view.intent
         cfg_exec = load_executor_config(symbol)
-        from src.pipeline.strategy_decision.config import cost_model
         cost = cost_model(symbol)
         cfg_exec.sl_slippage_buffer = float(cost.get("sl_slippage_buffer") or 0.0)
         cfg_exec.taker_fee_rate = float(cost.get("taker_fee_rate") or 0.0)

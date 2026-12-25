@@ -12,7 +12,8 @@ from src.store import keys
 from src.store.io import read_json, write_json
 from src.store.paths import (advice_dir, audit_dir, decision_dir, feature_dir, observation_dir,
                              observation_read_dir, patch_dir, portfolio_decision_dir,
-                             execution_outcome_audit_dir, portfolio_outcome_audit_dir, read_dir,
+                             execution_outcome_audit_dir, llm_outcome_audit_dir,
+                             portfolio_outcome_audit_dir, read_dir,
                              strategy_decision_dir)
 
 STAGE_DIRS = {
@@ -23,6 +24,7 @@ STAGE_DIRS = {
     "portfolio_decision": portfolio_decision_dir,
     "portfolio_outcome_audit": portfolio_outcome_audit_dir,
     "execution_outcome_audit": execution_outcome_audit_dir,
+    "llm_outcome_audit": llm_outcome_audit_dir,
     "read": read_dir,
     "decision": decision_dir,
     "audit": audit_dir,

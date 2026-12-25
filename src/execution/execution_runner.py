@@ -250,6 +250,26 @@ class ExecutionRunner:
     def on_bar(self, bar) -> List[Any]:
         self.broker.on_bar(bar)
         events = self.broker.drain_events()
+        # Capture any paper-broker one-shot partial exit into the ledger before processing exit events
+        # so Paper Live audits preserve two-leg partial TP details without altering drain_events().
+        if self._open is not None:
+            pop_pe = getattr(self.broker, "pop_partial_exit", None)
+            if callable(pop_pe):
+                pe = pop_pe()
+                if isinstance(pe, dict):
+                    self.ledger.record_partial_exit(
+                        self._open["execution_ref"],
+                        ts=int(pe.get("ts") or 0),
+                        price=float(pe.get("price") or 0.0),
+                        partial_qty=float(pe.get("partial_qty") or pe.get("qty") or 0.0),
+                        remaining_qty=float(pe.get("remaining_qty") or 0.0),
+                        new_sl=float(pe.get("new_sl") or 0.0),
+                        new_tp=float(pe.get("new_tp") or 0.0),
+                        split_executed=bool(pe.get("split_executed")),
+                        mode=self.mode,
+                        order_id=pe.get("order_id"),
+                    )
+                    self._open["partial_done"] = True
         self._process_events(events)
         self._expire_pending(self._bar_ts(bar))
         # Retry protection if a fill could not be protected immediately (e.g. position/API lag).
@@ -1097,6 +1117,19 @@ class ExecutionRunner:
                           event_ts=ev.ts)
                 if self._blocked_reason in ("open",):
                     self._blocked_reason = ""
+            elif ev.kind == "cancelled":
+                p = self._pending
+                if p is None:
+                    continue
+                if ev.order_id and p.get("order_id") and str(ev.order_id) != str(p["order_id"]):
+                    continue
+                ref = p["execution_ref"]
+                self.ledger.record_cancelled(ref, ts=int(ev.ts or time.time() * 1000),
+                                             reason=ev.reason or "exchange_cancelled")
+                self._pending = None
+                self._log("order_cancelled", level="warn", execution_ref=ref,
+                          order_id=ev.order_id or p.get("order_id"),
+                          reason=ev.reason or "exchange_cancelled")
 
     def status(self) -> dict:
         return {"symbol": self.symbol, "mode": self.mode, "blocked": self._blocked_reason,

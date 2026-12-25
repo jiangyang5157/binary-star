@@ -890,8 +890,8 @@ function runPage(pathname, apiHandlers, afterLoad) {{
     const secHtml = els['live-sections'].innerHTML;
     const actHtml = els['live2-actual'].innerHTML;
 
-    // BE outcome badge uses gold styling
-    if (!actHtml.includes('<span class="badge gold">BE</span>')) {{
+    // BE outcome badge uses teal styling (distinct from TP green and MANUAL gold)
+    if (!actHtml.includes('<span class="badge teal">BE</span>')) {{
       throw new Error('BE badge missing or wrong class: ' + actHtml);
     }}
     // Unrealized R must use orig_sl (90 -> risk=10 -> +1.00R), NOT moved SL (101.5 -> risk=1.5 -> +6.67R)
@@ -1018,10 +1018,10 @@ function runPage(pathname, apiHandlers, afterLoad) {{
     fakeTr.onclick();
     await new Promise(r => setTimeout(r, 30));
     const detHtml = els['d2-detail'].innerHTML;
-    if (!detHtml.includes('<span class="badge gold">BE</span>')) {{
-      throw new Error('Decision detail missing BE gold badge: ' + detHtml);
+    if (!detHtml.includes('<span class="badge teal">BE</span>')) {{
+      throw new Error('Decision detail missing BE teal badge: ' + detHtml);
     }}
-    if (detHtml.includes('notice warn"><span class="badge gold">BE</span>')) {{
+    if (detHtml.includes('notice warn"><span class="badge teal">BE</span>')) {{
       throw new Error('BE outcome banner should NOT have warn class: ' + detHtml);
     }}
   }}
