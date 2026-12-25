@@ -1,7 +1,7 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `fix/p0-p1-audit` → `exp` · **381 tests passed** · `scripts/config_validate.py` 0 errors / 0 warnings.
-> **Live status**: 4-symbol Paper Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`) via `gemini-flash-lite-latest` (11-day forward test).
+> **Snapshot**: branch `exp` / `develop` (`fdb8dd9f4`) · **409 tests passed** · `scripts/config_validate.py` 0 errors / 0 warnings.
+> **Live status**: 5-symbol Real Live LLM (`BTCUSDT` $1000, `ETHUSDT` $800, `SOLUSDT` $800, `XAUTUSDT` $1000, `ZECUSDT` $600; all `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md) · archive: [`docs/archive/TODO-2026-12-20.md`](docs/archive/TODO-2026-12-20.md).
 
 ---
@@ -75,8 +75,8 @@
   - Flip `LiveLoop` default `strategy_mode` to `"llm"`; remove `Python Rules (Deterministic)` option on `/live`, `Research (counterfactual)` default on `/performance` (switch to `actual_all`), and Step4 columns on `/data` & `/decisions`.
   - Keep read-only path keys in `src/store/` if historical artifacts remain on disk, or archive `src/stages/strategy_decision.py`, `src/stages/portfolio_outcome_audit.py`, and `scripts/step4_*.py`.
 
-### 3. Strategy & Real-Money Readiness (After 11-Day Paper Data)
-- [ ] **11-day Live/Paper 4-symbol review**: analyze actual HOLD rate, LIMIT vs MARKET fill rate, win rate, net R, `fee_r`, MFE/MAE distribution, and per-symbol attribution (`BTC`, `ETH`, `SOL`, `XAUT`).
+### 3. Strategy & Real-Money Readiness (After 10-Day 5-Symbol Live Data)
+- [ ] **10-day Live 5-symbol review**: analyze actual HOLD rate, LIMIT vs MARKET fill rate, win rate, net R, `fee_r`, MFE/MAE distribution, `valid_for_hours` distribution (consider `max_valid_for_hours` cap if LLM emits stale 48–72h limits), and per-symbol attribution (`BTC`, `ETH`, `SOL`, `XAUT`, `ZEC`) to recalibrate `cap_usdt` weights (e.g., evaluate lowering `XAUT` from `$1000` to `$600` and scaling `SOL`/`ZEC`).
 - [x] **Live-only One-Shot Exit Management (`ExitPolicy` v2 — implemented in `config/execution.yaml -> one_shot_exit`)**:
   - Calibrated from 165-point 60d same-source Gemini Flash MFE study (`research/llm_eval/exit_study_v2/report.md`): **50% of baseline SL losers reached `≥ +1.0R` before reversing**; 15s one-shot 70% partial TP + BE `+0.15R` + `max(orig_tp, 2.0R)` flipped Net R from `-8.31R` → **`+0.80R`** (`+9.11R` swing) and cut Max DD by 68% (`8.31R → 2.69R`).
   - Runs on the **15-second fast heartbeat** (`LiveLoop` / `ExecutionRunner` only; never touches `/tools` manual OTOCO), persists `partial_exit` in `ExecutionLedger` for restart idempotency, falls back to pure breakeven if split `< min_order_qty` or `< $10`, and preserves multi-layer OCO/emergency-close fallbacks so no position is ever left naked.
@@ -88,19 +88,35 @@
   - **Layer 3 — Execution & Exit Layer (Independent of LLM)**: calibrate One-Shot Partial TP + Breakeven via MFE distribution, limit-order `valid_for_hours` expiry via fill-age decay, and fee/pair upgrades (`FDUSD`).
   - **Layer 4 — Model Upgrades & Objective Track-Record Feedback (Most Conservative)**: upgrade underlying reasoning models via blind A/B; **never append ad-hoc trading rules to System Prompt**; if feedback is added, prefer a concise objective `recent_track_record` summary of the last 5–10 closed trades on that symbol, gated by a 60–100 point offline blind A/B benchmark.
 
+### 4. Dashboard `/data`, `/audits` & `/performance` Modernization (2026-12-25 Review)
+- [ ] **P0 — `/performance` & `/audits` Live-First Fixes**:
+  - Switch `/performance` default Source from legacy `Research (counterfactual)` to `Actual — Live`, using segmented pills (`Live | Paper | Live+Paper | Legacy`) + time window filter (`7D | 30D | All`).
+  - Replace single-row `By release` with **By Symbol** horizontal comparison table/bars (`n`, Net R bar, Net USDT, Win%, PF) across `BTC / ETH / SOL / XAUT / ZEC` to guide `cap` tuning.
+  - Re-balance KPI cards from `4+4+1` (9 cards) to a clean `4×2` (8 cards) grid adding `TP / BE / SL / MANUAL` composition bar, **One-Shot trigger rate**, and `LIMIT vs MARKET` breakdown.
+  - Fix `/performance` equity-curve dot colors so profitable `BE` (teal/green) and `MANUAL` trades are distinguished from losses/neutral; optionally add an underwater drawdown strip.
+  - Fix `/audits` Outcome filter missing `MANUAL` (`audits.html`) and add `manual_n` to `/api/audits` counts.
+  - Enrich `execution_outcome_audit` + `/audits` detail view with **One-Shot `partial_exit` two-leg timeline** (entry → `+1.0R` 70% partial exit → 30% runner exit) and accurate `fill_wait_bars` (currently hardcoded `1`).
+- [ ] **P1 — `/data` (Data & Config) Full LLM Rebuild (Bundle with Step4 Retirement)**:
+  - **Runtime Brain cards**: active Profile (`micro / macro`), LLM Engine (`provider`, `model`, `temperature`, `thinking`, `reasoning_effort`, `prompt_id`), Light Gate (trigger flags + `cooldown_macro_bars` / `hold_cooldown_macro_bars` + `fresh_event_bypass`), One-Shot ExitPolicy (`trigger_r`, `partial_frac`, `be_offset_r`, `min_runner_tp_r`, `min_notional_usdt`), Hard Guard (`max_fee_r`, `min_rr_gross`).
+  - **Instruments & Risk Specs table**: per-symbol `precision_qty/price`, `min_order_qty`, `sl_slippage_buffer`, `taker_fee_rate`, `cross_assets`.
+  - **Pipeline Health table**: per-symbol Raw Klines latest bar, Observation coverage, **TimesFM Forecast freshness**, `llm_strategy_run` count, Live/Paper ledger & actual audit counts; remove misleading legacy Step4 bindings (`btc_pdva_r1` / `xaut_pdva_short_r1`), `Decision grid: 15 min`, and `72h timeout`.
+- [ ] **P2 — LLM Counterfactual Audit (Single Run + Unfilled/HOLD Loop)**:
+  - Wire `llm_strategy_run` (`api` / `chat_manual` Single Runs + `live_loop` unfilled `LIMIT` & `HOLD` decisions) into Dashboard `Run audit` using 15m forward bars + One-Shot exit policy, replacing legacy Step4-only `portfolio_outcome_audit` button behavior.
+
 ---
 
 ## Current Baseline (Implemented)
 
-- [x] **Canonical data**: `data/live_fut_15m/`, profile `15m_1h_m15`, 15m/1h grid; 4 symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`) with 60d history + Step2 Observations + Step2F TimesFM forecasts.
-- [x] **LLM Strategy Engine**: Gemini native adapter (`gemini-flash-lite-latest`, `temperature: 1.0`, `thinking: enabled/high`, `16384` tokens, 429 fail-fast, 503 single retry) + DeepSeek preset; `Default to HOLD` prompt supporting `HOLD` / `LIMIT` / `MARKET`; dynamic `round_trip_fee_pct` & cutoff-anchored `4×` higher-timeframe summary; Light Gate (`enable_positioning_extreme: False`, outcome-aware cooldown: 4h after ORDER, 2h after HOLD with fresh breakout/volume_surge bypass) + Hard Guard (`fee_r <= 0.25`).
-- [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, safe unfilled pending-order replacement with post-cancel atomic re-check, Paper Live & Real Live Gmail alerts.
+- [x] **Canonical data**: `data/live_fut_15m/`, profile `15m_1h_m15`, 15m/1h grid; 5 symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`) with 60d history + Step2 Observations + Step2F TimesFM forecasts.
+- [x] **LLM Strategy Engine**: Gemini native adapter (`gemini-flash-lite-latest`, `temperature: 1.0`, `thinking: enabled/high`, `16384` tokens, 429 fail-fast, 503 single retry) + DeepSeek preset; `Default to HOLD` prompt supporting `HOLD` / `LIMIT` / `MARKET`; dynamic `round_trip_fee_pct` & cutoff-anchored `4×` higher-timeframe summary; profile-driven Light Gate (`enable_positioning_extreme: False`, macro-bar boundary & outcome-aware cooldown: `4×macro` after ORDER, `2×macro` after HOLD with fresh breakout/volume_surge bypass) + Hard Guard (`fee_r <= 0.25`).
+- [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, safe unfilled pending-order replacement with post-cancel atomic re-check, 15s One-Shot ExitPolicy v2 (`70% @ +1.0R`, `BE +0.15R`, `max(orig_tp, 2.0R)`), Paper Live & Real Live Gmail alerts.
 - [x] **Manual Margin CLI & Tools**: shared `manual_margin.py` core powering both `scripts/manual_margin_order.py` and `/tools` OTOCO submission (isolated from `live_loop`).
-- [x] **Dashboard v2**: redesigned UX across 8 pages with dynamic symbol discovery, `MARKET` support, paper audit linking, and quiet 10-file log rotation.
-- [x] **Tests**: 408 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Dashboard v2**: redesigned UX across 8 pages with dynamic symbol discovery, `MARKET` & `BE` support, paper audit linking, and quiet 10-file log rotation.
+- [x] **Tests**: 409 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 
 - Daily-loss halt (not part of current semantics).
+- Global `max_concurrent_positions` cross-symbol cap (explicitly opted out; managed via 5-symbol selection and per-symbol `cap_usdt`).
 - Old Sniper/Guardian/LiveRunner/Step3 `observation_read`; legacy dashboard.
 - Continuous tight trailing / early breakeven (historically caused 73.5% of BTC stops with 76% later hitting original TP; superseded by the One-Shot Partial TP + Breakeven + Runner research item above).
