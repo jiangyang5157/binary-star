@@ -41,8 +41,9 @@ from src.pipeline.llm_strategy.eval_offline import (
     run_offline_batch,
 )
 from src.pipeline.llm_strategy.light_gate import LightGateConfig, filter_gated_cutoffs
+from src.pipeline import profile as _profile
 from src.pipeline.strategy_decision.config import cost_model
-from src.store.history import load_klines
+from src.store.history import interval_ms, load_klines
 
 
 def _parse_iso_ms(s: str | None) -> int | None:
@@ -75,7 +76,10 @@ def main(argv=None) -> int:
                     help="restrict cutoffs to timestamps where all 4 TimesFM targets are cached")
     ap.add_argument("--no-gate", action="store_true", help="disable Light Gate (use every aligned 1h bar)")
     ap.add_argument("--min-atr-pct", type=float, default=30.0)
-    ap.add_argument("--cooldown-hours", type=float, default=4.0)
+    ap.add_argument("--cooldown-macro-bars", type=float, default=4.0,
+                    help="cooldown in macro bars (default 4.0 -> 4h on 15m/1h profile)")
+    ap.add_argument("--cooldown-hours", type=float, default=None,
+                    help="optional wall-clock cooldown override in hours")
     ap.add_argument("--max-calls", type=int, default=0,
                     help="cap triggered cutoffs via uniform time sampling (0 = all)")
     ap.add_argument("--no-forecast", action="store_true", help="omit TimesFM forecast from LLM input")
@@ -137,11 +141,14 @@ def main(argv=None) -> int:
             "trigger_rate": 1.0, "reason_counts": {"no_gate": len(obs_list)}, "blocked_counts": {},
         }
     else:
+        prof = _profile.active_profile(cfg)
+        macro_ms = interval_ms(str(prof["macro"]))
         gcfg = LightGateConfig(
             min_micro_atr_pct=args.min_atr_pct,
+            cooldown_macro_bars=args.cooldown_macro_bars,
             cooldown_hours=args.cooldown_hours,
         )
-        gated, gate_summary = filter_gated_cutoffs(obs_list, gcfg)
+        gated, gate_summary = filter_gated_cutoffs(obs_list, gcfg, macro_ms=macro_ms)
 
     sampled = _uniform_sample(gated, args.max_calls)
     span_days = max(1e-6, (obs_list[-1][0] - obs_list[0][0]) / 86_400_000.0) if len(obs_list) > 1 else 1.0

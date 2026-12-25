@@ -21,8 +21,10 @@ class LightGateConfig:
     near_prior_day_va_atr: float = 0.4
     vol_expansion_atr_pct: float = 75.0
     positioning_min_atr_pct: float = 50.0
-    cooldown_hours: float = 4.0
-    hold_cooldown_hours: float = 2.0
+    # Outcome-aware cooldown in macro bars (scales automatically with active timeframe profile:
+    # e.g. 15m/1h -> 4h order / 2h hold; 1h/4h -> 16h order / 8h hold; 5m/15m -> 1h / 30m).
+    cooldown_macro_bars: float = 4.0
+    hold_cooldown_macro_bars: float = 2.0
     hold_fresh_event_bypass: bool = True
     enable_near_prior_day_va: bool = True
     enable_fresh_macro_breakout: bool = True
@@ -31,9 +33,27 @@ class LightGateConfig:
     # Disabled by default: 0% win rate (-6.23R, 0W/5L) on BTC 80-pt benchmark
     # because extreme funding/crowding baits counter-trend fading.
     enable_positioning_extreme: bool = False
+    # Optional legacy wall-clock overrides (None = derive from *_macro_bars * macro_ms).
+    cooldown_hours: Optional[float] = None
+    hold_cooldown_hours: Optional[float] = None
+
+    def order_cooldown_ms(self, macro_ms: int = 3_600_000) -> int:
+        if self.cooldown_hours is not None:
+            return int(round(max(0.0, float(self.cooldown_hours)) * 3_600_000))
+        return int(round(max(0.0, float(self.cooldown_macro_bars)) * max(1, int(macro_ms))))
+
+    def hold_cooldown_ms(self, macro_ms: int = 3_600_000) -> int:
+        if self.hold_cooldown_hours is not None:
+            return int(round(max(0.0, float(self.hold_cooldown_hours)) * 3_600_000))
+        return int(round(max(0.0, float(self.hold_cooldown_macro_bars)) * max(1, int(macro_ms))))
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        if d.get("cooldown_hours") is None:
+            d.pop("cooldown_hours", None)
+        if d.get("hold_cooldown_hours") is None:
+            d.pop("hold_cooldown_hours", None)
+        return d
 
     def config_hash(self) -> str:
         return keys.canon_hash({"version": LIGHT_GATE_VERSION, **self.to_dict()})
@@ -147,9 +167,11 @@ def evaluate_light_gate(
 def filter_gated_cutoffs(
     items: Iterable[tuple[int, dict]],
     cfg: LightGateConfig = DEFAULT_LIGHT_GATE,
+    *,
+    macro_ms: int = 3_600_000,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Apply LightGate + cooldown across chronological (cutoff_ms, observation) pairs."""
-    cooldown_ms = int(round(max(0.0, float(cfg.cooldown_hours)) * 3_600_000))
+    cooldown_ms = cfg.order_cooldown_ms(macro_ms)
     last_ts: Optional[int] = None
     selected: list[dict[str, Any]] = []
     reason_counts: dict[str, int] = {}

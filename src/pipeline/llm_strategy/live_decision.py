@@ -111,6 +111,21 @@ def _configured_cross_peers(symbol: str, cfg: dict) -> list[str]:
     return peers
 
 
+def _profile_bar_ms(cfg: Optional[dict]) -> tuple[int, int]:
+    """Resolve (micro_ms, macro_ms) from active timeframe profile, falling back to (15m, 1h)."""
+    try:
+        from src.pipeline import profile as _profile
+        from src.store.history import interval_ms
+        prof = _profile.active_profile(cfg)
+        micro_ms = int(interval_ms(str(prof["micro"])))
+        macro_ms = int(interval_ms(str(prof["macro"])))
+        if micro_ms > 0 and macro_ms >= micro_ms:
+            return micro_ms, macro_ms
+    except Exception:  # noqa: BLE001 - minimal synthetic cfg in tests falls back cleanly
+        pass
+    return MICRO, HOUR
+
+
 def _make_decision_view(*, rationale: str = "", **kwargs) -> DecisionView:
     if "rationale" in inspect.signature(DecisionView).parameters:
         kwargs["rationale"] = rationale
@@ -122,6 +137,7 @@ def record_to_decision_view(
     *,
     max_fee_r: float = 0.25,
     min_rr_gross: float = 1.0,
+    micro_ms: int = MICRO,
 ) -> Optional[DecisionView]:
     """Convert one `llm_strategy_run/v1` record into a `DecisionView` with live hard-guard."""
     if not isinstance(record, dict):
@@ -131,9 +147,10 @@ def record_to_decision_view(
     cutoff_ms = int(record.get("decision_as_of_ms") or 0)
     if not symbol or not run_id or cutoff_ms <= 0:
         return None
-    # Align DecisionView.ts with canonical bar open_time (cutoff_ms - 15m), matching
+    # Align DecisionView.ts with canonical micro bar open_time (cutoff_ms - micro_ms), matching
     # StrategyDecisionSource / PortfolioDecisionSource and ExecutionRunner.on_bar(as_of=bar.open_time).
-    ts = cutoff_ms - MICRO if cutoff_ms > MICRO else cutoff_ms
+    bar_ms = max(1, int(micro_ms))
+    ts = cutoff_ms - bar_ms if cutoff_ms > bar_ms else cutoff_ms
 
     model_id = str((record.get("model") or {}).get("id") or "llm")
     prompt_id = str(record.get("prompt_id") or "llm_strategy")
@@ -260,6 +277,7 @@ class LLMDecisionSource:
         self.max_fee_r = float(max_fee_r)
         self.min_rr_gross = float(min_rr_gross)
         self.mode = _normalize_mode(mode)
+        self._micro_ms, self._macro_ms = _profile_bar_ms(cfg)
         self._cache_lock = threading.Lock()
         self._file_cache: dict[str, tuple[tuple[int, int, int], Optional[dict]]] = {}
 
@@ -312,20 +330,21 @@ class LLMDecisionSource:
                     ts_groups.append((file_ts, [p]))
 
         other_recs: list[dict] = []
+        micro_ms = self._micro_ms
         for p in other_paths:
             rec = self._read_cached(p)
             if not isinstance(rec, dict) or rec.get("schema") != RUN_SCHEMA:
                 continue
             if not _matches_live_transport(rec, self.mode):
                 continue
-            if as_of_i is not None and (int(rec.get("decision_as_of_ms") or 0) - MICRO) > as_of_i:
+            if as_of_i is not None and (int(rec.get("decision_as_of_ms") or 0) - micro_ms) > as_of_i:
                 continue
             other_recs.append(rec)
         other_recs.sort(key=_rec_sort_key, reverse=True)
         other_idx = 0
 
         for file_ts, group_paths in ts_groups:
-            if as_of_i is not None and (file_ts - MICRO) > as_of_i:
+            if as_of_i is not None and (file_ts - micro_ms) > as_of_i:
                 continue
             while other_idx < len(other_recs) and int(other_recs[other_idx].get("decision_as_of_ms") or 0) > file_ts:
                 yield other_recs[other_idx]
@@ -337,7 +356,7 @@ class LLMDecisionSource:
                     continue
                 if not _matches_live_transport(rec, self.mode):
                     continue
-                if as_of_i is not None and (int(rec.get("decision_as_of_ms") or 0) - MICRO) > as_of_i:
+                if as_of_i is not None and (int(rec.get("decision_as_of_ms") or 0) - micro_ms) > as_of_i:
                     continue
                 batch.append(rec)
             while other_idx < len(other_recs) and int(other_recs[other_idx].get("decision_as_of_ms") or 0) == file_ts:
@@ -356,6 +375,7 @@ class LLMDecisionSource:
         for rec in self._iter_live_runs_newest_first(symbol, as_of=as_of):
             return record_to_decision_view(
                 rec, max_fee_r=self.max_fee_r, min_rr_gross=self.min_rr_gross,
+                micro_ms=self._micro_ms,
             )
         return None
 
@@ -364,6 +384,7 @@ class LLMDecisionSource:
         for rec in self._iter_live_runs_newest_first(symbol, as_of=as_of):
             view = record_to_decision_view(
                 rec, max_fee_r=self.max_fee_r, min_rr_gross=self.min_rr_gross,
+                micro_ms=self._micro_ms,
             )
             if view is not None and view.intent is not None:
                 return view
@@ -465,10 +486,11 @@ class LLMLiveCycle:
 
         sym = symbol.upper()
         ts = int(ts)
-        cutoff_ms = ts + MICRO
+        micro_ms, macro_ms = _profile_bar_ms(cfg)
+        cutoff_ms = ts + micro_ms
         run_id = run_id or current_context().get("run_id")
 
-        # 1) Always keep history fresh FIRST so PaperBroker continues receiving 15m bars
+        # 1) Always keep history fresh FIRST so PaperBroker continues receiving micro bars
         #    while a position is open (otherwise Paper Live positions would never hit TP/SL).
         now = int(time.time() * 1000)
         h = ensure_history(sym, cfg, start_ms=now - 3 * 86_400_000, end_ms=now, log=True, run_id=run_id)
@@ -485,22 +507,22 @@ class LLMLiveCycle:
                           ts=ts, reason="position_check_error", error=str(exc)[:200])
                 return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "position_check_error"}
 
-        # 3) Only evaluate Light Gate + LLM on closed 1h macro boundaries.
-        if cutoff_ms % HOUR != 0:
-            return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "not_hourly_boundary"}
+        # 3) Only evaluate Light Gate + LLM on closed macro bar boundaries (from active profile).
+        if cutoff_ms % macro_ms != 0:
+            return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "not_macro_boundary"}
 
         # 4) Seed cooldown from persisted live_loop runs (filtered by mode) on restart.
         if not self._cooldown_seeded and self._last_trigger_cutoff_ms is None:
             self._seed_cooldown(sym, cfg, as_of=ts)
 
-        # 5) Outcome-aware cooldown check:
-        #    - Never re-run on the same (or older) 1h cutoff even with fresh events.
-        #    - After an active ORDER (LIMIT/MARKET): full cooldown_hours (default 4h)
-        #      so resting orders aren't churned every hour.
-        #    - After HOLD / blocked order: shorter hold_cooldown_hours (default 2h),
+        # 5) Outcome-aware cooldown check (scaled in macro bars from active timeframe profile):
+        #    - Never re-run on the same (or older) macro cutoff even with fresh events.
+        #    - After an active ORDER (LIMIT/MARKET): cooldown_macro_bars * macro_ms (default 4 macro bars)
+        #      so resting orders aren't churned and post-SL whipsaws cool off.
+        #    - After HOLD / blocked order: hold_cooldown_macro_bars * macro_ms (default 2 macro bars),
         #      and fresh directional events (breakout / volume_surge) bypass immediately.
-        order_cd_ms = int(round(max(0.0, float(self.gate_cfg.cooldown_hours)) * HOUR))
-        hold_cd_ms = int(round(max(0.0, float(getattr(self.gate_cfg, "hold_cooldown_hours", self.gate_cfg.cooldown_hours))) * HOUR))
+        order_cd_ms = self.gate_cfg.order_cooldown_ms(macro_ms)
+        hold_cd_ms = self.gate_cfg.hold_cooldown_ms(macro_ms)
         hold_bypass = bool(getattr(self.gate_cfg, "hold_fresh_event_bypass", False))
         in_hold_cooldown = False
         if self._last_trigger_cutoff_ms is not None:
@@ -508,19 +530,19 @@ class LLMLiveCycle:
             if elapsed_ms <= 0:
                 log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
                           ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
-                          cooldown_kind="same_cutoff")
+                          cooldown_kind="same_cutoff", macro_ms=macro_ms)
                 return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "light_gate_cooldown"}
             if self._last_trigger_was_order:
                 if order_cd_ms > 0 and elapsed_ms < order_cd_ms:
                     log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
                               ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
-                              cooldown_kind="order")
+                              cooldown_kind="order", macro_ms=macro_ms, cooldown_ms=order_cd_ms)
                     return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "light_gate_cooldown"}
             elif hold_cd_ms > 0 and elapsed_ms < hold_cd_ms:
                 if not hold_bypass:
                     log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
                               ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
-                              cooldown_kind="hold")
+                              cooldown_kind="hold", macro_ms=macro_ms, cooldown_ms=hold_cd_ms)
                     return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "light_gate_cooldown"}
                 in_hold_cooldown = True
 

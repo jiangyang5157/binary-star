@@ -939,3 +939,96 @@ def test_outcome_aware_cooldown_disk_seeding_hold_limit_blocked_future_and_empty
     bad_rec["hard_guard"] = {"allowed": True}
     bad_rec["decision"]["order"].pop("limit_price", None)
     assert LLMLiveCycle._rec_produced_order(bad_rec) is False
+
+
+def test_macro_bar_driven_boundary_and_cooldown_across_profiles(tmp_path, monkeypatch):
+    """Macro boundary and ORDER/HOLD cooldown scale automatically with active profile macro_ms."""
+    from src.pipeline.llm_strategy.light_gate import LightGateConfig, LightGateResult, filter_gated_cutoffs
+    from src.pipeline.llm_strategy.live_decision import HOUR, LLMLiveCycle
+
+    gcfg = LightGateConfig()
+    assert gcfg.cooldown_macro_bars == 4.0 and gcfg.hold_cooldown_macro_bars == 2.0
+    assert "cooldown_hours" not in gcfg.to_dict() and "hold_cooldown_hours" not in gcfg.to_dict()
+    assert gcfg.order_cooldown_ms(15 * 60_000) == 1 * HOUR
+    assert gcfg.hold_cooldown_ms(15 * 60_000) == 30 * 60_000
+    assert gcfg.order_cooldown_ms(4 * HOUR) == 16 * HOUR
+    assert gcfg.hold_cooldown_ms(4 * HOUR) == 8 * HOUR
+    # Explicit wall-clock override still takes precedence for backwards compatibility
+    legacy = LightGateConfig(cooldown_hours=1.5, hold_cooldown_hours=0.5)
+    assert legacy.order_cooldown_ms(4 * HOUR) == int(1.5 * HOUR)
+    assert legacy.hold_cooldown_ms(4 * HOUR) == int(0.5 * HOUR)
+
+    # filter_gated_cutoffs scales with macro_ms
+    obs_ok = {
+        "quality": {"ok": True},
+        "context": {"last_price": 100.0},
+        "timeframes": {
+            "micro": {"price": {"close": 100.0}, "volatility": {"atr": {"value": 1.0, "percentile": 80.0}}},
+            "macro": {"events": [{"type": "breakout", "bars_ago": 0}]},
+        },
+        "regime": {"flags": {"macro_expanding": True}},
+        "levels": {},
+    }
+    base = 1_798_128_000_000  # divisible by 4h (14_400_000)
+    assert base % (4 * HOUR) == 0
+    sel, _ = filter_gated_cutoffs(
+        [(base, obs_ok), (base + 8 * HOUR, obs_ok), (base + 16 * HOUR, obs_ok)],
+        gcfg,
+        macro_ms=4 * HOUR,
+    )
+    assert [x["cutoff_ms"] for x in sel] == [base, base + 16 * HOUR]
+
+    # LLMLiveCycle with 1h/4h profile: micro=1h, macro=4h -> boundary every 4h, HOLD=8h, ORDER=16h
+    cfg, inp = _input(tmp_path)
+    cfg = {**cfg, "data": {**cfg["data"], "profile": "1h_4h"}}
+    monkeypatch.setattr(
+        "src.pipeline.profile.active_profile",
+        lambda c=None: {"id": "1h_4h", "micro": "1h", "macro": "4h"},
+    )
+    monkeypatch.setattr("src.store.history.ensure_history", lambda *a, **k: {"fetched": 0})
+    monkeypatch.setattr("src.stages.observation.ensure_observation", lambda sym, ts, c: {"quality": {"ok": True}})
+    monkeypatch.setattr(
+        "src.pipeline.llm_strategy.live_decision.evaluate_light_gate",
+        lambda obs, gc: LightGateResult(True, ("near_prior_day_va",), None, {"micro_atr_pct": 55.0}),
+    )
+
+    hold_dec = {"reference_price": REF, "action": "HOLD", "order": None, "confidence": 0.4, "rationale": "quiet"}
+    limit_dec = _limit(entry=99.0, sl=97.0, tp=103.0, vh=12)
+    next_dec = [hold_dec]
+    calls = []
+
+    def fake_run(sym, c, **kw):
+        cutoff = kw["expected_cutoff_ms"]
+        calls.append((cutoff, next_dec[0]["action"]))
+        rec = {
+            "schema": runner.RUN_SCHEMA,
+            "run_id": f"r4h_{len(calls)}",
+            "created_at": "2026-12-25T00:00:00Z",
+            "symbol": sym,
+            "decision_as_of_ms": cutoff,
+            "model": {"id": "gemini-flash-lite-latest"},
+            "prompt_id": "llm_strategy_v1",
+            "input": inp,
+            "transport": {"kind": "live_loop", "mode": "paper"},
+        }
+        runner.finalize_model_response(sym, rec, json.dumps(next_dec[0]))
+        return rec
+
+    monkeypatch.setattr("src.pipeline.llm_strategy.runner.run_single_llm_strategy", fake_run)
+
+    cyc = LLMLiveCycle(gate_cfg=gcfg, include_forecast=False, mode="paper")
+    # Non-4h boundary (base + 1h) -> skipped as not_macro_boundary
+    assert cyc(SYMBOL, cfg, base + 1 * HOUR - HOUR)["skipped"] == "not_macro_boundary"
+    # Exact 4h boundary (base) -> runs HOLD
+    assert cyc(SYMBOL, cfg, base - HOUR)["status"] == "ok" and len(calls) == 1
+    # +4h (1 macro bar < 2 macro bars HOLD cooldown) -> blocked
+    assert cyc(SYMBOL, cfg, base + 4 * HOUR - HOUR)["skipped"] == "light_gate_cooldown"
+    # +8h (2 macro bars HOLD cooldown elapsed) -> runs LIMIT
+    next_dec[0] = limit_dec
+    assert cyc(SYMBOL, cfg, base + 8 * HOUR - HOUR)["status"] == "ok" and len(calls) == 2
+    # +12h (+4h after LIMIT) and +20h (+12h after LIMIT) -> blocked by 4 macro bars (16h) ORDER cooldown
+    assert cyc(SYMBOL, cfg, base + 12 * HOUR - HOUR)["skipped"] == "light_gate_cooldown"
+    assert cyc(SYMBOL, cfg, base + 20 * HOUR - HOUR)["skipped"] == "light_gate_cooldown"
+    # +24h (+16h = 4 macro bars after LIMIT) -> allowed again!
+    next_dec[0] = hold_dec
+    assert cyc(SYMBOL, cfg, base + 24 * HOUR - HOUR)["status"] == "ok" and len(calls) == 3
