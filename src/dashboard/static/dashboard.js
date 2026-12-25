@@ -32,7 +32,7 @@
     if (stage === "llm_strategy_run") return isLlmLive(row) ? badge("LLM live", "bull") : badge("LLM single-run", "gold");
     return badge(stage || "—", "neutral");
   }
-  function outcomeBadge(o) { return o === "tp" ? badge("TP", "bull") : o === "sl" ? badge("SL", "bear") : o === "timeout" ? badge("TIMEOUT", "warn") : badge(o || "—", "neutral"); }
+  function outcomeBadge(o) { return o === "tp" ? badge("TP", "bull") : o === "be" ? badge("BE", "gold") : o === "sl" ? badge("SL", "bear") : o === "timeout" ? badge("TIMEOUT", "warn") : badge(o || "—", "neutral"); }
   function actualBadge(r) {
     if (!r || !r.actual) return r && r.counterfactual ? badge("selected / counterfactual", "warn") : badge((r && r.basis) || "—", "neutral");
     var m = r.mode ? String(r.mode).toLowerCase() : "";
@@ -226,7 +226,7 @@
           (sub.order_id ? ' · order ' + esc(sub.order_id) : '') + (sub.error ? ' · ' + esc(sub.error) : '') + '</div>';
       }
       html += '<div class="section-head"><h2>Outcome audit</h2></div>' +
-        (d.audit ? '<div class="notice ' + (d.audit.exit_reason === "tp" ? "" : "warn") + '">' + outcomeBadge(d.audit.exit_reason) +
+        (d.audit ? '<div class="notice ' + ((d.audit.exit_reason === "tp" || d.audit.exit_reason === "be") ? "" : "warn") + '">' + outcomeBadge(d.audit.exit_reason) +
           ' <span class="mono">' + rowNum(d.audit.pnl_r) + 'R</span> · ' + esc(d.audit.basis || "") + '</div>'
           : '<div class="empty">No resolved outcome audit for this decision yet.</div>');
       html += '<details class="fold" style="margin-top:12px"><summary>Raw LLM decision / provenance</summary><pre class="raw">' +
@@ -287,7 +287,7 @@
         } else { html += '<div class="notice">No selected order — all candidates HOLD.</div>'; }
         html += '<div class="section-head"><h2>Candidates</h2><span class="hint">priority order</span></div>' + '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Release</th><th class="num">Priority</th><th>Action</th><th>Side</th><th>Entry</th><th>SL</th><th>TP</th><th>Suppressed</th></tr></thead><tbody>' + (d.candidates || []).map(function (c, i) { var dd = c.decision || {}; var oi = dd.order_intent || {}; return '<tr><td>' + (i + 1) + '</td><td class="mono">' + esc(c.release) + '</td><td class="num">' + esc(c.priority == null ? "—" : c.priority) + '</td><td>' + actionBadge(dd.action || "hold") + '</td><td>' + esc(dd.side || "—") + '</td><td class="mono">' + fmt(oi.entry, 2) + '</td><td class="mono">' + fmt(oi.stop_loss, 2) + '</td><td class="mono">' + fmt(oi.take_profit, 2) + '</td><td>' + ((d.suppressed_by_priority || []).indexOf(c.release) >= 0 ? badge("by priority", "warn") : "") + '</td></tr>'; }).join("") + '</tbody></table></div>';
         html += strategyChecks(d.candidates || []);
-        html += '<div class="section-head"><h2>Outcome audit</h2></div>' + (audit ? '<div class="notice ' + (audit.exit_reason === "tp" ? "" : "warn") + '">' + outcomeBadge(audit.exit_reason) + ' <span class="mono">' + rowNum(audit.pnl_r) + 'R</span> · ' + esc(audit.basis || "") + (audit.counterfactual ? " · counterfactual" : "") + '</div>' : '<div class="empty">No resolved outcome audit for this decision yet.</div>');
+        html += '<div class="section-head"><h2>Outcome audit</h2></div>' + (audit ? '<div class="notice ' + ((audit.exit_reason === "tp" || audit.exit_reason === "be") ? "" : "warn") + '">' + outcomeBadge(audit.exit_reason) + ' <span class="mono">' + rowNum(audit.pnl_r) + 'R</span> · ' + esc(audit.basis || "") + (audit.counterfactual ? " · counterfactual" : "") + '</div>' : '<div class="empty">No resolved outcome audit for this decision yet.</div>');
         html += '<details class="fold" style="margin-top:12px"><summary>Debug / keys (collapsed — for log correlation)</summary><div class="small muted" style="margin:6px 0">Only for troubleshooting: copy the source key / decision key into Logs search or <code>scripts/log_query.py</code>; no API credentials. Collapsed by default so normal review stays clean.</div><pre class="raw">' + esc(JSON.stringify({symbol: sym, key: key, ts: d.ts, source_stage: d.source_stage, action: d.action, release: d.release, selected: sel, audit: audit ? {exit_reason: audit.exit_reason, pnl_r: audit.pnl_r, basis: audit.basis, counterfactual: audit.counterfactual} : null, source_payload: d.source_payload}, null, 2)) + '</pre></details>';
         box.innerHTML = html;
       } catch (e) { box.innerHTML = '<div class="notice warn">Load failed: ' + esc(e.message) + '</div>'; }
@@ -538,10 +538,15 @@
         (d.equity_source === "preview_default_1000" ? ' · <b>LIVE DISABLED: preview $1000 is NOT account equity</b>' : '') + '</div>';
     }
     function laneGeometry(entry, sl, tp, mark) {
-      var longSide = false; // caller passes side separately; geometry is side-agnostic once lo/hi chosen
       var hasRange = sl > 0 && tp > 0 && Math.abs(tp - sl) > 1e-9;
       var lo, hi;
-      if (hasRange) { lo = Math.min(sl, tp); hi = Math.max(sl, tp); }
+      if (hasRange) {
+        var pts = [sl, tp];
+        if (isFinite(entry) && entry > 0) pts.push(entry);
+        if (isFinite(mark) && mark > 0) pts.push(mark);
+        lo = Math.min.apply(null, pts);
+        hi = Math.max.apply(null, pts);
+      }
       else { lo = Math.min(entry, mark || entry); hi = Math.max(entry, mark || entry); var pad = (hi - lo) * 0.12 || entry * 0.001 || 1; lo -= pad; hi += pad; }
       if (!(hi > lo)) return null;
       return {lo: lo, hi: hi, hasRange: hasRange, pct: function (v) { return ((v - lo) / (hi - lo)) * 100; }};
@@ -580,17 +585,21 @@
       var lowIsSl = sl > 0 && tp > 0 && sl < tp;
       var lowClass = g.hasRange ? (lowIsSl ? "sl" : "tp") : "entry";
       var highClass = g.hasRange ? (lowIsSl ? "tp" : "sl") : "entry";
-      var lowLbl = g.hasRange ? (lowIsSl ? "SL " : "TP ") + fmt(g.lo, 2) : "";
-      var highLbl = g.hasRange ? (lowIsSl ? "TP " : "SL ") + fmt(g.hi, 2) : "";
+      var lowLbl = g.hasRange ? (lowIsSl ? "SL " + fmt(sl, 2) : "TP " + fmt(tp, 2)) : "";
+      var highLbl = g.hasRange ? (lowIsSl ? "TP " + fmt(tp, 2) : "SL " + fmt(sl, 2)) : "";
       var seg = "";
       if (state === "open" && hasMark && entryOn) {
         var from = Math.min(entryPct, markPct), width = Math.abs(markPct - entryPct);
         seg = '<span class="lane-seg ' + tone + '" style="left:' + from.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></span>';
       }
       var rHtml = "";
-      if (state === "open" && hasMark && sl > 0 && Math.abs(entry - sl) > 1e-12) {
-        var rv = longSide ? (mark - entry) / Math.abs(entry - sl) : (entry - mark) / Math.abs(entry - sl);
-        if (isFinite(rv)) rHtml = '<span class="lane-r ' + (rv >= 0 ? "ok" : "bad") + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R unrl</span>';
+      if (state === "open" && hasMark) {
+        var origSl = (p.orig_sl != null && isFinite(Number(p.orig_sl)) && Number(p.orig_sl) > 0) ? Number(p.orig_sl) : sl;
+        var risk = origSl > 0 ? Math.abs(entry - origSl) : 0;
+        if (risk > 1e-12) {
+          var rv = longSide ? (mark - entry) / risk : (entry - mark) / risk;
+          if (isFinite(rv)) rHtml = '<span class="lane-r ' + (rv >= 0 ? "ok" : "bad") + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R unrl</span>';
+        }
       }
       var protHtml = "";
       if (state === "open") {
@@ -727,7 +736,8 @@
       }
       try {
         var eqParam = (eqVal != null && isFinite(eqVal)) ? "&balance_usdt=" + encodeURIComponent(eqVal) : "";
-        var d = await api("/api/live/preflight?symbol=" + encodeURIComponent(sym) + "&strategy_mode=" + encodeURIComponent(stratMode) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : "") + eqParam);
+        var modeParam = "&mode=" + (isPaper ? "paper" : "live");
+        var d = await api("/api/live/preflight?symbol=" + encodeURIComponent(sym) + modeParam + "&strategy_mode=" + encodeURIComponent(stratMode) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : "") + eqParam);
         if (!isPaper && d && d.equity_source === "binance" && d.risk_base_usdt != null) { var eqEl2 = document.querySelector('[data-live-equity="' + sym + '"]'); if (eqEl2) eqEl2.value = Number(d.risk_base_usdt).toFixed(2); }
         var rendered = previewText(d);
         previewCache[sym] = { key: pKey, html: rendered };
@@ -826,7 +836,7 @@
       var startBtn = document.querySelector('[data-live-action="start"][data-symbol="' + sym + '"]');
       if (startBtn) {
         var ss = (window.__liveSessions || {})[sym] || {}; var sm = (ss.running || ss.stopping) ? (ss.mode === "paper" ? "paper" : "live") : liveMode;
-        startBtn.disabled = !!(ss.running || ss.stopping) || !!riskErrorFor(sym) || !!capErrorFor(sym) || (sm === "paper" ? false : (!liveAvailable));
+        startBtn.disabled = !!(ss.running || ss.stopping || ss.pending || ss.position) || !!riskErrorFor(sym) || !!capErrorFor(sym) || (sm === "paper" ? false : (!liveAvailable));
       }
       clearTimeout(t._previewTimer); t._previewTimer = setTimeout(function () { preview(sym, true); }, 300);
     });

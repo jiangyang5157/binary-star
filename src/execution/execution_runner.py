@@ -148,15 +148,23 @@ class ExecutionRunner:
             st = self.ledger.open_state() or {}
             sub = st.get("submitted") or {}
             filled = st.get("filled") or {}
+            pe = st.get("partial_exit") or None
             ref = st.get("execution_ref") or res.execution_ref
             recover = getattr(self.broker, "recover_exit_event", None)
             if callable(recover) and ref and filled:
                 try:
+                    eff_sl = (pe.get("new_sl") if isinstance(pe, dict) else None) or sub.get("stop_loss")
+                    eff_tp = (pe.get("new_tp") if isinstance(pe, dict) else None) or sub.get("take_profit")
                     pos = Position(self.symbol, str(sub.get("side") or "LONG"),
                                    float(filled.get("qty") or sub.get("qty") or 0.0),
                                    float(filled.get("price") or 0.0),
-                                   sub.get("stop_loss"), sub.get("take_profit"))
-                    ev = recover(pos, int(filled.get("ts") or 0))
+                                   eff_sl, eff_tp)
+                    rec_kwargs: dict[str, Any] = {}
+                    if _accepts_kwarg(recover, "partial_done"):
+                        rec_kwargs["partial_done"] = isinstance(pe, dict)
+                    if _accepts_kwarg(recover, "partial_order_id"):
+                        rec_kwargs["partial_order_id"] = (pe.get("order_id") if isinstance(pe, dict) else None)
+                    ev = recover(pos, int(filled.get("ts") or 0), **rec_kwargs)
                     if ev is not None:
                         self.ledger.record_closed(ref, ts=ev.ts, price=ev.price, qty=ev.qty,
                                                   reason=ev.reason, fee=ev.fee,
@@ -187,13 +195,32 @@ class ExecutionRunner:
                 if isinstance(pe, dict):
                     self._open["partial_done"] = True
                 if tracker is not None and res.position is not None:
-                    tk_kwargs = {"sl": eff_sl, "tp": eff_tp}
+                    tk_kwargs: dict[str, Any] = {"sl": eff_sl, "tp": eff_tp}
                     if _accepts_kwarg(tracker, "partial_done"):
                         tk_kwargs["partial_done"] = isinstance(pe, dict)
                         tk_kwargs["partial_ts"] = int((pe or {}).get("ts") or 0)
+                    if _accepts_kwarg(tracker, "entry_order_id"):
+                        tk_kwargs["entry_order_id"] = filled.get("order_id")
+                    if _accepts_kwarg(tracker, "partial_order_id"):
+                        tk_kwargs["partial_order_id"] = (pe.get("order_id") if isinstance(pe, dict) else None)
                     tracker(res.position, fill_ts, **tk_kwargs)
-                if not (st.get("protected") or {}).get("ok"):
-                    # Crash between fill and OCO / failed protect: re-establish protection on next bar.
+                needs_protect = not (st.get("protected") or {}).get("ok")
+                if not needs_protect and self.mode == "live" and res.position is not None:
+                    checker = getattr(self.broker, "has_active_exit_orders", None)
+                    if callable(checker):
+                        exit_side = "SELL" if str(res.position.side).upper() == "LONG" else "BUY"
+                        try:
+                            if not bool(checker(self.symbol, exit_side, float(res.position.qty))):
+                                needs_protect = True
+                                self._log("reconcile_missing_exit_orders", level="warn",
+                                          execution_ref=res.execution_ref, side=res.position.side,
+                                          qty=float(res.position.qty))
+                        except Exception as exc:  # noqa: BLE001 - fail closed; _protect_open re-checks safely
+                            needs_protect = True
+                            self._log("reconcile_exit_orders_check_failed", level="warn",
+                                      execution_ref=res.execution_ref, detail=str(exc)[:160])
+                if needs_protect:
+                    # Crash between fill and OCO / failed protect / missing exchange OCO: re-establish protection on next bar.
                     self._open["needs_protect"] = True
             except Exception:  # noqa: BLE001 - never block reconcile; will be retried/logged
                 self._log("error", level="warn", reason="track_existing_failed")
@@ -310,9 +337,13 @@ class ExecutionRunner:
             tracker = getattr(self.broker, "track_existing", None)
             if tracker is not None:
                 try:
-                    tracker(pos, fill_ts,
-                            sl=getattr(intent, "stop_loss", None),
-                            tp=getattr(intent, "take_profit", None))
+                    tk_kwargs: dict[str, Any] = {
+                        "sl": getattr(intent, "stop_loss", None),
+                        "tp": getattr(intent, "take_profit", None),
+                    }
+                    if _accepts_kwarg(tracker, "entry_order_id"):
+                        tk_kwargs["entry_order_id"] = p.get("order_id")
+                    tracker(pos, fill_ts, **tk_kwargs)
                 except Exception:  # noqa: BLE001
                     pass
             self._protect_open(ref, intent, fill_ts)
@@ -381,6 +412,81 @@ class ExecutionRunner:
                         self._record_entry_failure(ref, reason="exchange_order_inactive")
                         self._log("order_cancelled", level="warn", execution_ref=ref,
                                   reason="exchange_order_inactive")
+                    elif st_str in ("NEW", "PARTIALLY_FILLED"):
+                        oid = order.get("orderId")
+                        if oid is not None:
+                            otype = str(sub.get("order_type") or order.get("type") or "limit").lower()
+                            side = str(
+                                sub.get("side")
+                                or ("LONG" if str(order.get("side") or "").upper() == "BUY" else "SHORT")
+                            ).upper()
+                            qty = float(sub.get("qty") or order.get("origQty") or 0.0)
+                            entry_ref = float(sub.get("entry_ref") or order.get("price") or 0.0)
+                            sl = sub.get("stop_loss")
+                            tp = sub.get("take_profit")
+                            lp_raw = sub.get("limit_price")
+                            limit_price = (
+                                float(lp_raw) if lp_raw is not None
+                                else (float(order.get("price") or entry_ref) if otype == "limit" else None)
+                            )
+                            timeout_min = int(sub.get("pending_timeout_min") or 0)
+                            expires_ts = None
+                            if otype == "limit" and timeout_min > 0 and sub.get("ts") is not None:
+                                anchor_ts = int(sub.get("ts")) + (self.bar_ms if self.mode == "live" else 0)
+                                expires_ts = anchor_ts + timeout_min * 60_000
+                            placed_ts = int(
+                                order.get("transactTime") or order.get("time") or order.get("updateTime")
+                                or sub.get("ts") or 0
+                            )
+                            rehydrated_intent = None
+                            if sl is not None and tp is not None and entry_ref > 0:
+                                rehydrated_intent = OrderIntent(
+                                    symbol=self.symbol,
+                                    side=side,
+                                    order_type=otype,
+                                    entry_ref=entry_ref,
+                                    stop_loss=float(sl),
+                                    take_profit=float(tp),
+                                    risk_pct=float(sub.get("risk_pct") or 0.5),
+                                    decision_ref=str(sub.get("decision_ref") or ""),
+                                    release=str(sub.get("release") or ""),
+                                    strategy=str(sub.get("strategy") or ""),
+                                    priority=sub.get("priority"),
+                                    source_stage=str(sub.get("source_stage") or ""),
+                                    limit_price=limit_price,
+                                    pending_timeout_min=timeout_min,
+                                )
+                            self._pending = {
+                                "execution_ref": ref,
+                                "intent": rehydrated_intent,
+                                "qty": qty,
+                                "order_id": str(oid),
+                                "view": None,
+                                "order_type": otype,
+                                "limit_price": limit_price,
+                                "pending_timeout_min": timeout_min,
+                                "expires_ts": expires_ts,
+                                "client_order_id": coid,
+                            }
+                            adopt_fn = getattr(self.broker, "adopt_pending", None)
+                            if callable(adopt_fn):
+                                adopt_fn(
+                                    side=side,
+                                    qty=qty,
+                                    order_id=str(oid),
+                                    order_type=otype,
+                                    sl=(float(sl) if sl is not None else None),
+                                    tp=(float(tp) if tp is not None else None),
+                                    entry_ref=entry_ref,
+                                    limit_price=limit_price,
+                                    expires_ts=expires_ts,
+                                    placed_ts=placed_ts,
+                                    client_order_id=coid,
+                                )
+                            self._log("adopted_submitted_pending", level="warn", execution_ref=ref,
+                                      order_id=str(oid), order_status=st_str, order_type=otype,
+                                      qty=qty, limit_price=limit_price, expires_ts=expires_ts)
+                            return True
             return False
         ts = self._infer_fill_ts(
             pos.side,
@@ -395,7 +501,10 @@ class ExecutionRunner:
         tracker = getattr(self.broker, "track_existing", None)
         if tracker is not None:
             try:
-                tracker(pos, ts, sl=sub.get("stop_loss"), tp=sub.get("take_profit"))
+                tk_kwargs = {"sl": sub.get("stop_loss"), "tp": sub.get("take_profit")}
+                if _accepts_kwarg(tracker, "entry_order_id"):
+                    tk_kwargs["entry_order_id"] = sub.get("order_id")
+                tracker(pos, ts, **tk_kwargs)
             except Exception:  # noqa: BLE001
                 pass
         self._log("adopted_submitted_fill", level="warn", execution_ref=ref,
@@ -406,6 +515,10 @@ class ExecutionRunner:
     def _maybe_enter(self, bar) -> None:
         if self._open is None and self._pending is None:
             self._adopt_submitted_position()
+            if self._open is None and self._pending is None and self.ledger.open_state() is not None:
+                self._log("decision_skipped", level="warn", reason="unresolved_submitted_owner",
+                          execution_ref=(self.ledger.open_state() or {}).get("execution_ref"))
+                return
         view: Optional[DecisionView] = self.decision_source.latest(
             self.symbol, as_of=self._bar_ts(bar))
         if view is None:
@@ -731,6 +844,14 @@ class ExecutionRunner:
             return
 
         now_ms = int(self._bar_ts(bar) or time.time() * 1000)
+        orig_side = str(pos.side or "").upper()
+
+        # P0-2: Immediately BEFORE cancelling the existing OCO, mark protection as unconfirmed
+        # in both ledger and in-memory state so ANY subsequent failure/crash forces _protect_open()
+        # on the next tick (or after restart) instead of leaving a naked position.
+        self.ledger.record_protected(ref, ts=now_ms, ok=False, stop_loss=orig_sl, take_profit=orig_tp)
+        self._open["needs_protect"] = True
+
         # Step A: Cancel existing OCO to free locked balance; abort cleanly if cancel fails.
         try:
             cancelled = bool(self.broker.cancel_all_symbol_orders(self.symbol))
@@ -745,15 +866,39 @@ class ExecutionRunner:
         try:
             pos = self.broker.get_position(self.symbol)
         except Exception as exc:  # noqa: BLE001
+            # P0-2: Leave needs_protect=True so next tick's _protect_open() restores OCO even if price drops.
             self._log("one_shot_pos_check_failed", level="warn", execution_ref=ref, detail=str(exc)[:160])
             return
         if pos is None:
+            self._open["needs_protect"] = False
             self._log("one_shot_already_closed", execution_ref=ref)
+            return
+
+        # P1-3: Verify side still matches and re-evaluate plan against Step B's fresh qty
+        # so a cancel-race partial fill on the old OCO can NEVER over-close and flip position side.
+        if str(pos.side or "").upper() != orig_side:
+            self._log("one_shot_side_mismatch", level="error", execution_ref=ref,
+                      expected_side=orig_side, actual_side=pos.side, qty=float(pos.qty))
+            return
+        plan = eval_fn(
+            pos,
+            current_price,
+            orig_entry=orig_entry,
+            orig_sl=orig_sl,
+            orig_tp=orig_tp,
+            precision_qty=self.executor_cfg.precision_qty,
+            min_order_qty=self.executor_cfg.min_order_qty,
+            already_triggered=False,
+        )
+        if plan is None:
+            self._log("one_shot_plan_invalidated", level="warn", execution_ref=ref,
+                      qty=float(pos.qty), current_price=current_price)
             return
 
         exit_side = "SELL" if pos.side == "LONG" else "BUY"
         split_executed = False
         partial_filled_qty = 0.0
+        partial_order_id: Optional[str] = None
 
         # Step C: Execute partial market close (if split is feasible above min_order_qty / min_notional)
         if plan.can_split and plan.partial_qty > 0:
@@ -771,25 +916,78 @@ class ExecutionRunner:
                 if filled_q is not None and float(filled_q) > 0:
                     split_executed = True
                     partial_filled_qty = float(filled_q)
+                    raw_poid = getattr(self.broker, "last_partial_order_id", None)
+                    if raw_poid is None:
+                        raw_poid = getattr(self.broker, "_last_partial_order_id", None)
+                    if raw_poid is not None:
+                        partial_order_id = str(raw_poid)
                 else:
                     self._log("one_shot_partial_fallback_be", level="warn", execution_ref=ref,
                               requested_qty=plan.partial_qty)
 
-        # Step D: Re-fetch actual remaining live position after partial close
-        try:
-            pos_rem = self.broker.get_position(self.symbol)
-        except Exception as exc:  # noqa: BLE001
-            pos_rem = None
-            self._log("one_shot_rem_pos_error", level="error", execution_ref=ref, detail=str(exc)[:160])
+        # Step D: Re-fetch actual remaining live position after partial close.
+        # P0-1: NEVER treat a get_position() exception as pos_rem = None ("entire position closed").
+        pos_rem = None
+        pos_rem_err: Optional[Exception] = None
+        for attempt in range(3):
+            try:
+                pos_rem = self.broker.get_position(self.symbol)
+                pos_rem_err = None
+                break
+            except Exception as exc:  # noqa: BLE001
+                pos_rem_err = exc
+                if attempt < 2:
+                    time.sleep(0.3)
+
+        if pos_rem_err is not None:
+            self._log("one_shot_rem_pos_error", level="error", execution_ref=ref,
+                      detail=str(pos_rem_err)[:160], split_executed=split_executed)
+            self._open["needs_protect"] = True
+            self.ledger.record_protected(
+                ref, ts=now_ms, ok=False,
+                stop_loss=float(plan.new_sl), take_profit=float(plan.new_tp),
+            )
+            if split_executed:
+                est_rem = max(0.0, float(pos.qty) - float(partial_filled_qty))
+                self.ledger.record_partial_exit(
+                    ref, ts=now_ms, price=current_price,
+                    partial_qty=partial_filled_qty, remaining_qty=est_rem,
+                    new_sl=float(plan.new_sl), new_tp=float(plan.new_tp),
+                    split_executed=True, mode=self.mode,
+                    order_id=partial_order_id,
+                )
+                marker = getattr(self.broker, "mark_partial_exit", None)
+                if callable(marker):
+                    mk_kwargs: dict[str, Any] = {
+                        "sl": float(plan.new_sl), "tp": float(plan.new_tp),
+                        "partial_ts": now_ms, "remaining_qty": est_rem,
+                    }
+                    if _accepts_kwarg(marker, "partial_order_id"):
+                        mk_kwargs["partial_order_id"] = partial_order_id
+                    marker(**mk_kwargs)
+                self._open["partial_done"] = True
+            return
 
         if pos_rem is None:
-            # Entire position closed (or dust below tolerance): record partial_exit & let exit poll finalize.
+            # Entire position confirmed closed (or dust below tolerance): record partial_exit & clear needs_protect.
+            self._open["needs_protect"] = False
             self.ledger.record_partial_exit(
                 ref, ts=now_ms, price=current_price,
                 partial_qty=partial_filled_qty, remaining_qty=0.0,
                 new_sl=plan.new_sl, new_tp=plan.new_tp,
                 split_executed=split_executed, mode=self.mode,
+                order_id=partial_order_id,
             )
+            if split_executed:
+                marker = getattr(self.broker, "mark_partial_exit", None)
+                if callable(marker):
+                    mk_kwargs = {
+                        "sl": float(plan.new_sl), "tp": float(plan.new_tp),
+                        "partial_ts": now_ms, "remaining_qty": None,
+                    }
+                    if _accepts_kwarg(marker, "partial_order_id"):
+                        mk_kwargs["partial_order_id"] = partial_order_id
+                    marker(**mk_kwargs)
             self._open["partial_done"] = True
             self._log("one_shot_partial_closed_all", execution_ref=ref,
                       price=current_price, partial_qty=partial_filled_qty)
@@ -800,6 +998,7 @@ class ExecutionRunner:
         pos_new = _replace(pos_rem, stop_loss=float(plan.new_sl), take_profit=float(plan.new_tp))
         ok_oco = bool(self.exit_policy.protect(self.broker, pos_new))
         eff_sl, eff_tp = float(plan.new_sl), float(plan.new_tp)
+        em = False
         if not ok_oco:
             # Fallback 1: price may have wicked below new_sl during the 0.3s gap -> restore orig_sl OCO
             pos_fallback = _replace(pos_rem, stop_loss=orig_sl, take_profit=float(plan.new_tp))
@@ -814,14 +1013,15 @@ class ExecutionRunner:
                     self.broker.cancel_all_symbol_orders(self.symbol)
                 except Exception:  # noqa: BLE001
                     pass
-                em = False
                 try:
                     em = bool(self.broker.execute_market_close(self.symbol))
                 except Exception:  # noqa: BLE001
                     em = False
                 self.last_error = "one_shot_protect_failed_emergency_close" if em else "one_shot_protect_failed"
                 self._log("one_shot_protect_failed", level="error", execution_ref=ref, emergency_close=em)
-                self._open["needs_protect"] = bool(not em)
+
+        # P0-2: Clear needs_protect ONLY when Step E confirms OCO placement or emergency close succeeded.
+        self._open["needs_protect"] = bool(not ok_oco and not em)
 
         # Step F: Persist one-shot state to ledger + broker tracker (strictly once!)
         self.ledger.record_partial_exit(
@@ -829,12 +1029,18 @@ class ExecutionRunner:
             partial_qty=partial_filled_qty, remaining_qty=float(pos_rem.qty),
             new_sl=eff_sl, new_tp=eff_tp,
             split_executed=split_executed, mode=self.mode,
+            order_id=partial_order_id,
         )
-        if ok_oco:
-            self.ledger.record_protected(ref, ts=now_ms, ok=True, stop_loss=eff_sl, take_profit=eff_tp)
+        self.ledger.record_protected(ref, ts=now_ms, ok=bool(ok_oco), stop_loss=eff_sl, take_profit=eff_tp)
         marker = getattr(self.broker, "mark_partial_exit", None)
         if callable(marker):
-            marker(sl=eff_sl, tp=eff_tp, partial_ts=now_ms, remaining_qty=float(pos_rem.qty))
+            mk_kwargs = {
+                "sl": eff_sl, "tp": eff_tp,
+                "partial_ts": now_ms, "remaining_qty": float(pos_rem.qty),
+            }
+            if _accepts_kwarg(marker, "partial_order_id"):
+                mk_kwargs["partial_order_id"] = partial_order_id
+            marker(**mk_kwargs)
         self._open["partial_done"] = True
         self._log(
             "one_shot_partial_be",

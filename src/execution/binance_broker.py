@@ -64,6 +64,7 @@ class BinanceMarginBroker:
         self._events: List[BrokerEvent] = []
         self._last_price = 0.0
         self._cancel_remainder = False
+        self._last_partial_order_id: Optional[str] = None
         self._specs_cache: Optional[tuple[int, int, float, float]] = None
 
     # ── helpers ──────────────────────────────────────────────────
@@ -142,7 +143,80 @@ class BinanceMarginBroker:
         return []
 
     def _exit_side(self, side: str) -> str:
-        return "SELL" if side == "LONG" else "BUY"
+        return "SELL" if str(side or "").upper() == "LONG" else "BUY"
+
+    def _round_exit_price(self, value: Optional[float], exit_side: str) -> Optional[float]:
+        """Directionally round an exit SL/TP level using exchange price precision."""
+        if value is None:
+            return None
+        _, p_price, _, _ = self._instrument_specs()
+        side_u = str(exit_side or "").upper()
+        round_fn = getattr(self.client, "_round_price", None)
+        if not callable(round_fn):
+            from src.infrastructure.binance.margin_client import BinanceMarginClient
+            round_fn = BinanceMarginClient._round_price
+        return float(round_fn(float(value), p_price, side_u))
+
+    def _classify_exit_reason(
+        self,
+        rows: list,
+        *,
+        side: str,
+        entry: float,
+        sl: Optional[float],
+        tp: Optional[float],
+        exit_price: float,
+        partial_done: bool = False,
+        partial_order_id: Optional[str] = None,
+    ) -> str:
+        """Classify closing exit reason from exchange trades (shared by _poll and recover_exit_event)."""
+        if sl is None or tp is None:
+            return "manual"
+        side_u = str(side or "").upper()
+        exit_side = self._exit_side(side_u)
+        eff_sl = self._round_exit_price(float(sl), exit_side)
+        eff_tp = self._round_exit_price(float(tp), exit_side)
+        if eff_sl is None or eff_tp is None:
+            return "manual"
+
+        reason_px = float(exit_price)
+        if partial_done and rows:
+            # Prefer excluding the explicit partial-TP orderId when known so the 70% partial fill
+            # never skews classification of the remaining 30% leg (even when both occur within 2s).
+            candidates = rows
+            if partial_order_id is not None and str(partial_order_id):
+                poid = str(partial_order_id)
+                non_partial = [
+                    r for r in rows
+                    if r.get("orderId") is None or str(r.get("orderId")) != poid
+                ]
+                if non_partial:
+                    candidates = non_partial
+            max_row_ts = max(int(r.get("time") or r.get("updateTime") or 0) for r in candidates)
+            tail_rows = [
+                r for r in candidates
+                if int(r.get("time") or r.get("updateTime") or 0) >= max_row_ts - 2000
+            ]
+            if tail_rows:
+                tq = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in tail_rows)
+                tp_sum = sum(
+                    float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0)
+                    for r in tail_rows
+                )
+                if tq > 0:
+                    reason_px = tp_sum / tq
+
+        # P2-1: Only label SL exit as "be" when SL is actually at/better than entry (not when Step E
+        # fell back to losing orig_sl).
+        entry_f = float(entry or 0.0)
+        is_be_sl = False
+        if partial_done and entry_f > 0:
+            is_be_sl = (eff_sl >= entry_f) if side_u == "LONG" else (eff_sl <= entry_f)
+        sl_label = "be" if is_be_sl else "sl"
+
+        if side_u == "LONG":
+            return sl_label if reason_px <= eff_sl else ("tp" if reason_px >= eff_tp else "manual")
+        return sl_label if reason_px >= eff_sl else ("tp" if reason_px <= eff_tp else "manual")
 
     def _base_quote(self) -> tuple[str, str]:
         quote = "USDT"
@@ -524,30 +598,16 @@ class BinanceMarginBroker:
                 )
                 entry_fee = sum(self._trade_fee_usdt(r, price_cache) for r in entry_rows)
             total_fee = float(entry_fee or 0.0) + float(exit_fee)
-            sl = tr.get("sl"); tp = tr.get("tp"); reason = "manual"
-            # When one-shot partial TP + BE ran earlier, classify exit reason from the final
-            # closing leg (trades after partial_ts) so a BE stop after partial TP isn't skewed
-            # by the higher partial-TP fill price in the volume-weighted exit_price.
-            reason_px = exit_price
-            if tr.get("partial_done") and rows:
-                # Use the final exit trade cluster (within 2s of the latest closing fill) so
-                # the earlier 70% partial-TP fill never skews classification of the remaining 30% exit.
-                max_row_ts = max(int(r.get("time") or r.get("updateTime") or 0) for r in rows)
-                tail_rows = [
-                    r for r in rows
-                    if int(r.get("time") or r.get("updateTime") or 0) >= max_row_ts - 2000
-                ]
-                if tail_rows:
-                    tq = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in tail_rows)
-                    tp_sum = sum(float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0) for r in tail_rows)
-                    if tq > 0:
-                        reason_px = tp_sum / tq
-            if sl is not None and tp is not None:
-                sl_label = "be" if tr.get("partial_done") else "sl"
-                if tr["side"] == "LONG":
-                    reason = sl_label if reason_px <= float(sl) else ("tp" if reason_px >= float(tp) else "manual")
-                else:
-                    reason = sl_label if reason_px >= float(sl) else ("tp" if reason_px <= float(tp) else "manual")
+            reason = self._classify_exit_reason(
+                rows,
+                side=tr["side"],
+                entry=float(tr.get("entry") or 0.0),
+                sl=tr.get("sl"),
+                tp=tr.get("tp"),
+                exit_price=exit_price,
+                partial_done=bool(tr.get("partial_done")),
+                partial_order_id=tr.get("partial_order_id"),
+            )
             bars = max(1, int(round((exit_ts - since) / self.bar_ms))) if since else None
             self._events.append(BrokerEvent("exit", self.symbol, int(exit_ts), float(exit_price),
                                             float(qty_sum), reason=reason, fee=float(total_fee),
@@ -555,30 +615,49 @@ class BinanceMarginBroker:
             self._tracked = None
 
     def track_existing(self, position: Position, fill_ts: int = 0, *,
-                       sl=None, tp=None, partial_done: bool = False, partial_ts: int = 0) -> None:
+                       sl=None, tp=None, partial_done: bool = False, partial_ts: int = 0,
+                       entry_order_id: Optional[str] = None,
+                       partial_order_id: Optional[str] = None) -> None:
         """Hydrate tracked state for a ledger-owned open position after restart (no fill event)."""
+        exit_side = self._exit_side(position.side)
+        raw_sl = sl if sl is not None else position.stop_loss
+        raw_tp = tp if tp is not None else position.take_profit
         self._tracked = {"side": position.side, "qty": float(position.qty),
                          "entry": float(position.entry_price), "fill_ts": int(fill_ts or 0),
-                         "entry_last_trade_id": 0, "entry_fee_usdt": None, "entry_order_id": None,
-                         "sl": sl if sl is not None else position.stop_loss,
-                         "tp": tp if tp is not None else position.take_profit,
+                         "entry_last_trade_id": 0, "entry_fee_usdt": None,
+                         "entry_order_id": (str(entry_order_id) if entry_order_id is not None else None),
+                         "sl": self._round_exit_price(raw_sl, exit_side),
+                         "tp": self._round_exit_price(raw_tp, exit_side),
                          "partial_done": bool(partial_done),
-                         "partial_ts": int(partial_ts or 0)}
+                         "partial_ts": int(partial_ts or 0),
+                         "partial_order_id": (str(partial_order_id) if partial_order_id is not None else None)}
         self._pending = None
 
-    def mark_partial_exit(self, *, sl: float, tp: float, partial_ts: int, remaining_qty: Optional[float] = None) -> None:
+    def mark_partial_exit(self, *, sl: float, tp: float, partial_ts: int,
+                          remaining_qty: Optional[float] = None,
+                          partial_order_id: Optional[str] = None) -> None:
         """Update tracked levels after one-shot partial TP + BE so exit classification & position views stay synced."""
         if self._tracked is not None:
-            self._tracked["sl"] = float(sl)
-            self._tracked["tp"] = float(tp)
+            exit_side = self._exit_side(self._tracked["side"])
+            self._tracked["sl"] = self._round_exit_price(float(sl), exit_side)
+            self._tracked["tp"] = self._round_exit_price(float(tp), exit_side)
             self._tracked["partial_done"] = True
             self._tracked["partial_ts"] = int(partial_ts)
+            if partial_order_id is not None:
+                self._tracked["partial_order_id"] = str(partial_order_id)
+            elif self._last_partial_order_id is not None:
+                self._tracked["partial_order_id"] = self._last_partial_order_id
             if remaining_qty is not None and remaining_qty > 0:
                 self._tracked["qty"] = float(remaining_qty)
+
+    @property
+    def last_partial_order_id(self) -> Optional[str]:
+        return self._last_partial_order_id
 
     def place_partial_close_order(self, symbol: str, side: str, qty: float, *,
                                   client_order_id: Optional[str] = None) -> Optional[float]:
         """Execute a partial market close (AUTO_REPAY) on the exit side. Returns filled qty or None."""
+        self._last_partial_order_id = None
         if symbol.upper() != self.symbol or qty <= 0:
             return None
         fn = getattr(self.client, "execute_partial_market_close", None)
@@ -586,10 +665,55 @@ class BinanceMarginBroker:
             return None
         try:
             if client_order_id and _accepts_kwarg(fn, "client_order_id"):
-                return fn(self.symbol, str(side).upper(), float(qty), client_order_id=client_order_id)
-            return fn(self.symbol, str(side).upper(), float(qty))
+                filled = fn(self.symbol, str(side).upper(), float(qty), client_order_id=client_order_id)
+            else:
+                filled = fn(self.symbol, str(side).upper(), float(qty))
         except Exception:  # noqa: BLE001
             return None
+        resp = getattr(self.client, "_last_order_response", None)
+        if isinstance(resp, dict) and resp.get("orderId") is not None:
+            self._last_partial_order_id = str(resp.get("orderId"))
+        return filled
+
+    def adopt_pending(
+        self,
+        *,
+        side: str,
+        qty: float,
+        order_id: str,
+        order_type: str,
+        sl: Optional[float],
+        tp: Optional[float],
+        entry_ref: float,
+        limit_price: Optional[float] = None,
+        expires_ts: Optional[int] = None,
+        placed_ts: int = 0,
+        client_order_id: Optional[str] = None,
+    ) -> None:
+        """Re-hydrate pending order tracking for an exchange-side resting order (e.g. after AmbiguousOrderError)."""
+        otype = str(order_type or "market").lower()
+        side_u = str(side or "").upper()
+        if side_u == "BUY":
+            side_u = "LONG"
+        elif side_u == "SELL":
+            side_u = "SHORT"
+        ts_val = int(placed_ts or 0) or int(time.time() * 1000)
+        pending: dict[str, Any] = {
+            "side": side_u,
+            "qty": float(qty),
+            "sl": sl,
+            "tp": tp,
+            "order_id": str(order_id),
+            "ts": ts_val,
+            "transact_ts": int(placed_ts or 0),
+            "entry_ref": float(entry_ref or 0.0),
+            "order_type": otype,
+            "client_order_id": client_order_id,
+        }
+        if otype == "limit":
+            pending["limit_price"] = float(limit_price if limit_price is not None else entry_ref or 0.0)
+            pending["expires_ts"] = int(expires_ts) if expires_ts is not None else None
+        self._pending = pending
 
     def clear_pending(self) -> None:
         """Clear pending state only after caller has confirmed the exchange is flat."""
@@ -784,14 +908,9 @@ class BinanceMarginBroker:
         except Exception:  # noqa: BLE001
             return False
         if ok and self._tracked is not None:
-            _, p_price, _, _ = self._instrument_specs()
             side_u = str(side or "").upper()
-            round_fn = getattr(self.client, "_round_price", None)
-            if not callable(round_fn):
-                from src.infrastructure.binance.margin_client import BinanceMarginClient
-                round_fn = BinanceMarginClient._round_price
-            self._tracked["sl"] = float(round_fn(float(stop_price), p_price, side_u))
-            self._tracked["tp"] = float(round_fn(float(price), p_price, side_u))
+            self._tracked["sl"] = self._round_exit_price(float(stop_price), side_u)
+            self._tracked["tp"] = self._round_exit_price(float(price), side_u)
         return ok
 
     def has_active_exit_orders(self, symbol: str, side: str, qty: float) -> bool:
@@ -828,7 +947,14 @@ class BinanceMarginBroker:
                 continue
         return False
 
-    def recover_exit_event(self, position: Position, fill_ts: int):
+    def recover_exit_event(
+        self,
+        position: Position,
+        fill_ts: int,
+        *,
+        partial_done: bool = False,
+        partial_order_id: Optional[str] = None,
+    ):
         """Reconstruct a closing trade while the loop was down; None if not enough evidence."""
         since = int(fill_ts or 0)
         all_trades = self._trades()
@@ -836,7 +962,10 @@ class BinanceMarginBroker:
         if not rows:
             return None
         qty_sum = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
-        if qty_sum <= 0 or qty_sum + 1e-9 < float(position.qty) * 0.99:
+        p_qty, _, tol, _ = self._instrument_specs()
+        lot_step = 10 ** (-p_qty) if p_qty >= 0 else 0.0
+        allowed_dust = max(float(tol), float(lot_step)) + float(position.qty) * 0.01
+        if qty_sum <= 0 or (qty_sum + allowed_dust + 1e-9) < float(position.qty):
             return None
         px_sum = sum(float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
         exit_price = px_sum / qty_sum
@@ -848,14 +977,16 @@ class BinanceMarginBroker:
         )
         entry_fee = sum(self._trade_fee_usdt(r, price_cache) for r in entry_rows)
         fee = float(entry_fee) + float(exit_fee)
-        sl = position.stop_loss
-        tp = position.take_profit
-        reason = "manual"
-        if sl is not None and tp is not None:
-            if position.side == "LONG":
-                reason = "sl" if exit_price <= float(sl) else ("tp" if exit_price >= float(tp) else "manual")
-            else:
-                reason = "sl" if exit_price >= float(sl) else ("tp" if exit_price <= float(tp) else "manual")
+        reason = self._classify_exit_reason(
+            rows,
+            side=position.side,
+            entry=float(position.entry_price or 0.0),
+            sl=position.stop_loss,
+            tp=position.take_profit,
+            exit_price=exit_price,
+            partial_done=bool(partial_done),
+            partial_order_id=partial_order_id,
+        )
         bars = None
         if since > 0:
             bars = max(1, int(round((exit_ts - since) / self.bar_ms)))

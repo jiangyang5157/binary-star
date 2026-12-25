@@ -341,11 +341,18 @@ class LiveLoop:
                 continue
             sub = s.get("submitted") or {}
             filled = s.get("filled") or {}
+            pe = s.get("partial_exit") if idx == 0 else None
             try:
+                side = str(sub.get("side") or "").upper()
                 sl = float(sub.get("stop_loss") or 0)
                 if idx == 0 and filled:
                     qty = float(filled.get("qty") or sub.get("qty") or 0)
                     entry = float(filled.get("price") or sub.get("limit_price") or sub.get("entry_ref") or 0)
+                    if isinstance(pe, dict):
+                        if pe.get("remaining_qty") is not None:
+                            qty = max(0.0, float(pe.get("remaining_qty")))
+                        if pe.get("new_sl") is not None:
+                            sl = float(pe.get("new_sl"))
                 else:
                     qty = float(sub.get("qty") or 0)
                     otype = str(sub.get("order_type") or "").lower()
@@ -353,7 +360,13 @@ class LiveLoop:
                         entry = float(sub.get("limit_price"))
                     else:
                         entry = float(sub.get("entry_ref") or 0)
-                out[idx] = round(qty * abs(entry - sl), 4)
+                if side == "LONG":
+                    risk_per_unit = max(0.0, entry - sl)
+                elif side == "SHORT":
+                    risk_per_unit = max(0.0, sl - entry)
+                else:
+                    risk_per_unit = abs(entry - sl)
+                out[idx] = round(qty * risk_per_unit, 4)
                 if idx == 0:
                     out[1] = round(qty * entry, 4)
             except (TypeError, ValueError):
@@ -428,8 +441,14 @@ class LiveLoop:
         pos = None
         p = self._position_cache
         if p is not None:
+            orig_sl = None
+            open_ref = st.get("open")
+            if open_ref:
+                open_st = self.ledger.open_state()
+                if open_st and open_st.get("execution_ref") == open_ref:
+                    orig_sl = (open_st.get("submitted") or {}).get("stop_loss")
             pos = {"side": p.side, "qty": p.qty, "entry": p.entry_price,
-                   "stop_loss": p.stop_loss, "take_profit": p.take_profit,
+                   "stop_loss": p.stop_loss, "orig_sl": orig_sl, "take_profit": p.take_profit,
                    "mark_price": round(self.last_mark_price, 8) if self.last_mark_price > 0 else None,
                    "mark_ts": self.last_mark_ts}
         dec = None
@@ -631,6 +650,7 @@ class LiveLoop:
                                                "side": (v.intent.side if v.intent is not None else None),
                                                "reason_codes": list(v.reason_codes or ()),
                                                "checks": list(v.checks or ()),
+                                               "rationale": str(getattr(v, "rationale", "") or ""),
                                                "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
                         self._notify_order_intent(v)
                     log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
@@ -693,6 +713,7 @@ class LiveLoop:
                                        "side": (v_now.intent.side if v_now.intent is not None else None),
                                        "reason_codes": list(v_now.reason_codes or ()),
                                        "checks": list(v_now.checks or ()),
+                                       "rationale": str(getattr(v_now, "rationale", "") or ""),
                                        "risk_pct": (v_now.intent.risk_pct if v_now.intent is not None else None)}
                 self._notify_order_intent(v_now)
             if cycle_due and self._cycle_backoff_allows(ts, now):
@@ -710,6 +731,7 @@ class LiveLoop:
                                                "side": (v.intent.side if v.intent is not None else None),
                                                "reason_codes": list(v.reason_codes or ()),
                                                "checks": list(v.checks or ()),
+                                               "rationale": str(getattr(v, "rationale", "") or ""),
                                                "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
                         self._notify_order_intent(v)
                     log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,

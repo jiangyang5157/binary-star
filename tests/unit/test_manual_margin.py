@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import pytest
 
+from scripts import manual_margin_order as cli
 from src.execution.manual_margin import (
     ManualOrderError,
     cancel_open_orders,
+    close_position_market,
     execute_attach_oco,
     execute_otoco,
     floor_qty,
@@ -27,6 +30,15 @@ class _FakePos:
     locked: float
 
 
+class _FakeSpotClient:
+    def __init__(self):
+        self.margin_orders = []
+
+    def new_margin_order(self, **kwargs):
+        self.margin_orders.append(kwargs)
+        return {"orderId": 555111}
+
+
 class _FakeMarginClient:
     def __init__(self, *, ticker=49000.0, pos=None, open_orders=None):
         self.ticker = ticker
@@ -36,6 +48,13 @@ class _FakeMarginClient:
         self.oco_calls = []
         self.cancel_all_calls = []
         self.cancel_list_calls = []
+        self.cancel_all_ok = True
+        self.otoco_response = {
+            "orderListId": 998877,
+            "listOrderStatus": "EXECUTING",
+            "orderReports": [{"orderId": 101}, {"orderId": 102}, {"orderId": 103}],
+        }
+        self.client = _FakeSpotClient()
 
     def get_ticker_price(self, symbol):
         return self.ticker
@@ -48,11 +67,7 @@ class _FakeMarginClient:
 
     def place_otoco_order_response(self, **kwargs):
         self.otoco_calls.append(kwargs)
-        return {
-            "orderListId": 998877,
-            "listOrderStatus": "EXECUTING",
-            "orderReports": [{"orderId": 101}, {"orderId": 102}, {"orderId": 103}],
-        }
+        return self.otoco_response
 
     def place_oco_order(self, **kwargs):
         self.oco_calls.append(kwargs)
@@ -60,6 +75,9 @@ class _FakeMarginClient:
 
     def cancel_all_symbol_orders(self, symbol):
         self.cancel_all_calls.append(symbol)
+        if not self.cancel_all_ok:
+            return False
+        self.open_orders = []
         return True
 
     def cancel_margin_order_list(self, symbol, order_list_id):
@@ -153,3 +171,109 @@ def test_cancel_open_orders_routes_scope():
     r2 = cancel_open_orders("BTCUSDT", client=client)
     assert r2["scope"] == "all_symbol_orders"
     assert client.cancel_all_calls == ["BTCUSDT"]
+
+
+def test_plan_otoco_short_and_execute_otoco_missing_order_list_id():
+    # SHORT limit entry <= ticker triggers taker warning, sl_limit_price > stop_loss, order_side == SELL
+    client = _FakeMarginClient(ticker=49000.0)
+    plan = plan_otoco(
+        "BTCUSDT", "short",
+        entry=48800.0, stop_loss=49800.0, take_profit=46800.0,
+        qty=0.01567, client=client,
+    )
+    assert plan["side"] == "SHORT"
+    assert plan["order_side"] == "SELL"
+    assert plan["qty"] == 0.0156
+    assert plan["sl_limit_price"] > 49800.0
+    assert any("fill immediately as taker" in w for w in plan["warnings"])
+
+    res = execute_otoco(plan, client=client)
+    assert res["submitted"] is True
+    assert client.otoco_calls[0]["side"] == "SELL"
+    assert client.otoco_calls[0]["qty"] == 0.0156
+
+    # Missing orderListId from Binance must raise ManualOrderError
+    client.otoco_response = {"listOrderStatus": "REJECTED"}
+    with pytest.raises(ManualOrderError, match="orderListId"):
+        execute_otoco(plan, client=client)
+    client.otoco_response = None
+    with pytest.raises(ManualOrderError, match="orderListId"):
+        execute_otoco(plan, client=client)
+
+
+def test_close_position_market_long_short_flat_and_errors():
+    # 1) LONG with open orders: cancels orders first, floors qty, sends SELL MARKET AUTO_REPAY
+    pos_l = _FakePos("BTCUSDT", "BTC", "USDT", net_qty=0.01239, borrowed=0.0, free=0.01239, locked=0.0)
+    c1 = _FakeMarginClient(ticker=49000.0, pos=pos_l, open_orders=[{"orderId": 1}])
+    r1 = close_position_market("BTCUSDT", cancel_orders_first=True, client=c1)
+    assert r1["closed"] is True
+    assert r1["closed_side"] == "LONG"
+    assert r1["order_side"] == "SELL"
+    assert r1["qty"] == 0.0123
+    assert r1["order_id"] == 555111
+    assert c1.cancel_all_calls == ["BTCUSDT"]
+    assert c1.client.margin_orders[0]["side"] == "SELL"
+    assert c1.client.margin_orders[0]["sideEffectType"] == "AUTO_REPAY"
+
+    # 2) SHORT market close -> BUY MARKET AUTO_REPAY
+    pos_s = _FakePos("BTCUSDT", "BTC", "USDT", net_qty=-0.01567, borrowed=0.01567, free=0.0, locked=0.0)
+    c2 = _FakeMarginClient(ticker=49000.0, pos=pos_s)
+    r2 = close_position_market("BTCUSDT", client=c2)
+    assert r2["closed"] is True and r2["closed_side"] == "SHORT" and r2["order_side"] == "BUY"
+    assert r2["qty"] == 0.0156
+
+    # 3) Already flat -> returns already_flat without placing order
+    c3 = _FakeMarginClient(ticker=49000.0, pos=None)
+    r3 = close_position_market("BTCUSDT", client=c3)
+    assert r3["closed"] is True and r3["note"] == "already_flat"
+    assert c3.client.margin_orders == []
+
+    # 4) Cancel failure raises ManualOrderError before placing market close
+    c4 = _FakeMarginClient(ticker=49000.0, pos=pos_l, open_orders=[{"orderId": 2}])
+    c4.cancel_all_ok = False
+    with pytest.raises(ManualOrderError, match="failed to cancel"):
+        close_position_market("BTCUSDT", cancel_orders_first=True, client=c4)
+    assert c4.client.margin_orders == []
+
+
+def test_manual_margin_order_cli_status_and_dry_runs(monkeypatch, capsys):
+    pos = _FakePos("BTCUSDT", "BTC", "USDT", net_qty=0.0123, borrowed=0.0, free=0.0123, locked=0.0)
+    fake_client = _FakeMarginClient(ticker=49000.0, pos=pos, open_orders=[{"orderId": 10}])
+    monkeypatch.setattr("src.execution.manual_margin._make_client", lambda: fake_client)
+
+    # 1) status (read-only)
+    rc = cli.main(["status", "BTCUSDT"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["mode"] == "read_only"
+    assert out["status"]["side"] == "LONG"
+    assert out["status"]["open_orders_count"] == 1
+
+    # 2) otoco dry-run (no live order sent!)
+    rc = cli.main([
+        "otoco", "BTCUSDT", "long",
+        "--entry", "48500", "--sl", "47900", "--tp", "50000", "--qty", "0.01",
+    ])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["mode"] == "dry_run"
+    assert out["plan"]["action"] == "otoco"
+    assert out["plan"]["side"] == "LONG"
+    assert fake_client.otoco_calls == []
+
+    # 3) oco dry-run (no live OCO placed!)
+    rc = cli.main(["oco", "BTCUSDT", "--sl", "47900", "--tp", "50000"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["mode"] == "dry_run"
+    assert out["plan"]["action"] == "oco"
+    assert out["plan"]["exit_side"] == "SELL"
+    assert fake_client.oco_calls == []
+
+    # 4) cancel dry-run (no live cancel!)
+    rc = cli.main(["cancel", "BTCUSDT"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["mode"] == "dry_run"
+    assert out["current_status"]["open_orders_count"] == 1
+    assert fake_client.cancel_all_calls == []

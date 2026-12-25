@@ -19,6 +19,7 @@ Bridges `llm_strategy_run` records into `ExecutionRunner` via the canonical
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import inspect
 import os
 from pathlib import Path
 import re
@@ -47,7 +48,6 @@ from .validation import check_live_hard_guard
 HOUR = 3_600_000
 MICRO = 900_000
 _STAGE = "llm_live"
-_FORECAST_LOCK = threading.Lock()
 # Only records produced by the automated LiveLoop cycle are executable by LiveLoop.
 # Manual Tools runs (api / chat_manual) live in the same directory but must never be
 # auto-executed (they have their own user-confirmed OTOCO path).
@@ -111,6 +111,12 @@ def _configured_cross_peers(symbol: str, cfg: dict) -> list[str]:
     return peers
 
 
+def _make_decision_view(*, rationale: str = "", **kwargs) -> DecisionView:
+    if "rationale" in inspect.signature(DecisionView).parameters:
+        kwargs["rationale"] = rationale
+    return DecisionView(**kwargs)
+
+
 def record_to_decision_view(
     record: dict,
     *,
@@ -133,22 +139,24 @@ def record_to_decision_view(
     prompt_id = str(record.get("prompt_id") or "llm_strategy")
     decision_ref = f"llm_strategy_run:{run_id}"
     status = str(record.get("status") or "")
-    dec = record.get("decision") or {}
+    raw_dec = record.get("decision")
+    dec = raw_dec if isinstance(raw_dec, dict) else {}
     action_raw = str(dec.get("action") or "").upper()
+    rationale = str(dec.get("rationale") or "").strip()
 
     if status != "ok":
         reason = f"llm_{status or 'error'}"
-        return DecisionView(
+        return _make_decision_view(
             symbol=symbol, ts=ts, action="hold", decision_ref=decision_ref,
             source_stage="llm_strategy_run", release=prompt_id, strategy=model_id,
-            intent=None, reason_codes=(reason,),
+            intent=None, reason_codes=(reason,), rationale=rationale,
         )
 
     if action_raw not in ("LIMIT", "MARKET"):
-        return DecisionView(
+        return _make_decision_view(
             symbol=symbol, ts=ts, action="hold", decision_ref=decision_ref,
             source_stage="llm_strategy_run", release=prompt_id, strategy=model_id,
-            intent=None, reason_codes=("llm_hold",),
+            intent=None, reason_codes=("llm_hold",), rationale=rationale,
         )
 
     guard = check_live_hard_guard(
@@ -161,19 +169,20 @@ def record_to_decision_view(
     )
     if not guard["allowed"]:
         reasons = tuple("hard_guard:" + str(b) for b in (guard.get("blocks") or ()))
-        return DecisionView(
+        return _make_decision_view(
             symbol=symbol, ts=ts, action="hold", decision_ref=decision_ref,
             source_stage="llm_strategy_run", release=prompt_id, strategy=model_id,
             intent=None, reason_codes=reasons or ("hard_guard:blocked",),
+            rationale=rationale,
         )
 
     order = dec.get("order") or {}
     side = str(order.get("side") or "").upper()
     if side not in ("LONG", "SHORT"):
-        return DecisionView(
+        return _make_decision_view(
             symbol=symbol, ts=ts, action="hold", decision_ref=decision_ref,
             source_stage="llm_strategy_run", release=prompt_id, strategy=model_id,
-            intent=None, reason_codes=("invalid_side",),
+            intent=None, reason_codes=("invalid_side",), rationale=rationale,
         )
 
     try:
@@ -196,10 +205,10 @@ def record_to_decision_view(
             timeout_min = 0
             ok_code = "llm_market_hard_guard_ok"
     except (KeyError, TypeError, ValueError):
-        return DecisionView(
+        return _make_decision_view(
             symbol=symbol, ts=ts, action="hold", decision_ref=decision_ref,
             source_stage="llm_strategy_run", release=prompt_id, strategy=model_id,
-            intent=None, reason_codes=("malformed_order",),
+            intent=None, reason_codes=("malformed_order",), rationale=rationale,
         )
 
     intent = OrderIntent(
@@ -217,7 +226,7 @@ def record_to_decision_view(
         limit_price=limit_price,
         pending_timeout_min=timeout_min,
     )
-    return DecisionView(
+    return _make_decision_view(
         symbol=symbol,
         ts=ts,
         action="enter",
@@ -227,6 +236,7 @@ def record_to_decision_view(
         strategy=model_id,
         intent=intent,
         reason_codes=(ok_code,),
+        rationale=rationale,
     )
 
 
@@ -422,18 +432,13 @@ class LLMLiveCycle:
         self.max_cutoff_retries = max(1, int(max_cutoff_retries))
         self._last_trigger_cutoff_ms: Optional[int] = None
         self._last_trigger_was_order: bool = False
+        self._cooldown_seeded: bool = False
         self._cutoff_failures: dict[int, int] = {}
 
     @staticmethod
     def _rec_produced_order(rec: dict) -> bool:
-        dec = rec.get("decision") or {}
-        action = str(dec.get("action") or "").upper()
-        if action not in ("LIMIT", "MARKET"):
-            return False
-        hg = rec.get("hard_guard")
-        if isinstance(hg, dict) and hg.get("allowed") is False:
-            return False
-        return True
+        view = record_to_decision_view(rec)
+        return bool(view is not None and view.intent is not None)
 
     def _record_cutoff_failure(self, cutoff_ms: int) -> int:
         count = self._cutoff_failures.get(cutoff_ms, 0) + 1
@@ -443,9 +448,10 @@ class LLMLiveCycle:
                 self._cutoff_failures.pop(old_k, None)
         return count
 
-    def _seed_cooldown(self, sym: str, cfg: dict) -> None:
+    def _seed_cooldown(self, sym: str, cfg: dict, *, as_of: Optional[int] = None) -> None:
+        self._cooldown_seeded = True
         src = LLMDecisionSource(cfg, mode=self.mode)
-        for rec in src._iter_live_runs_newest_first(sym):
+        for rec in src._iter_live_runs_newest_first(sym, as_of=as_of):
             if rec.get("status") == "ok":
                 cutoff = int(rec.get("decision_as_of_ms") or 0)
                 if cutoff > 0:
@@ -484,10 +490,11 @@ class LLMLiveCycle:
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "not_hourly_boundary"}
 
         # 4) Seed cooldown from persisted live_loop runs (filtered by mode) on restart.
-        if self._last_trigger_cutoff_ms is None:
-            self._seed_cooldown(sym, cfg)
+        if not self._cooldown_seeded and self._last_trigger_cutoff_ms is None:
+            self._seed_cooldown(sym, cfg, as_of=ts)
 
         # 5) Outcome-aware cooldown check:
+        #    - Never re-run on the same (or older) 1h cutoff even with fresh events.
         #    - After an active ORDER (LIMIT/MARKET): full cooldown_hours (default 4h)
         #      so resting orders aren't churned every hour.
         #    - After HOLD / blocked order: shorter hold_cooldown_hours (default 2h),
@@ -498,6 +505,11 @@ class LLMLiveCycle:
         in_hold_cooldown = False
         if self._last_trigger_cutoff_ms is not None:
             elapsed_ms = cutoff_ms - self._last_trigger_cutoff_ms
+            if elapsed_ms <= 0:
+                log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
+                          ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
+                          cooldown_kind="same_cutoff")
+                return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "light_gate_cooldown"}
             if self._last_trigger_was_order:
                 if order_cd_ms > 0 and elapsed_ms < order_cd_ms:
                     log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,

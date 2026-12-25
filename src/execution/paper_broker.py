@@ -94,7 +94,8 @@ class PaperBroker:
                     buf = self.sl_slippage_buffer
                     gap = (o < sl) if pos.side == "LONG" else (o > sl)
                     exit_px = ((o - buf) if gap else (sl - buf)) if pos.side == "LONG" else ((o + buf) if gap else (sl + buf))
-                    reason = "be" if self._partial_done else "sl"
+                    is_be = self._partial_done and ((sl >= self._orig_entry) if pos.side == "LONG" else (sl <= self._orig_entry))
+                    reason = "be" if is_be else "sl"
                     self._close(exit_px, reason, ts, gap_stop=gap)
                     return
 

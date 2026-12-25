@@ -97,7 +97,7 @@
 - [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, safe unfilled pending-order replacement with post-cancel atomic re-check, Paper Live & Real Live Gmail alerts.
 - [x] **Manual Margin CLI & Tools**: shared `manual_margin.py` core powering both `scripts/manual_margin_order.py` and `/tools` OTOCO submission (isolated from `live_loop`).
 - [x] **Dashboard v2**: redesigned UX across 8 pages with dynamic symbol discovery, `MARKET` support, paper audit linking, and quiet 10-file log rotation.
-- [x] **Tests**: 387 passed (`pytest`, with global SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Tests**: 408 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 

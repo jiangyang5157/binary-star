@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from datetime import datetime, timezone
+import inspect
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -356,11 +359,58 @@ def test_order_email_market_omits_pending_timeout():
     assert "deterministic order-intent alert" not in html
 
 
+def test_order_email_renders_rationale_and_dedups_limit_entry_reference():
+    intent = OrderIntent(
+        symbol="BTCUSDT",
+        side="LONG",
+        order_type="limit",
+        entry_ref=48500.0,
+        stop_loss=47900.0,
+        take_profit=50300.0,
+        risk_pct=1.0,
+        decision_ref="llm_strategy_run:run_rat",
+        release="llm_strategy_v1",
+        strategy="gemini-flash-lite-latest",
+        source_stage="llm_strategy_run",
+        limit_price=48500.0,
+        pending_timeout_min=360,
+    )
+    rationale = "Pullback to prior-day VAL; <4h> trend remains bullish."
+    view_kwargs = dict(
+        symbol="BTCUSDT",
+        ts=TS,
+        action="enter",
+        decision_ref="llm_strategy_run:run_rat",
+        source_stage="llm_strategy_run",
+        release="llm_strategy_v1",
+        strategy="gemini-flash-lite-latest",
+        intent=intent,
+        reason_codes=("llm_limit_hard_guard_ok",),
+    )
+    if "rationale" in inspect.signature(DecisionView).parameters:
+        view = DecisionView(**view_kwargs, rationale=rationale)
+    else:
+        view = DecisionView(**view_kwargs)
+        object.__setattr__(view, "rationale", rationale)
+
+    _, body = oe.render_order_email(symbol="BTCUSDT", mode="live", view=view, current_price=49040.8)
+    assert "Limit price: 48500" in body
+    assert "Entry reference:" not in body
+    assert f"Rationale: {rationale}" in body
+
+    html = oe.render_order_email_html(symbol="BTCUSDT", mode="live", view=view, current_price=49040.8)
+    assert "Rationale" in html
+    assert "Pullback to prior-day VAL; &lt;4h&gt; trend remains bullish." in html
+
+
 # ── P1-17: Preflight strategy_mode + paper_live audits in _audit_map & /data ─
 
-def test_live_preflight_respects_llm_strategy_mode(tmp_path, monkeypatch):
-    import json
+def _canonical_ts_name(ts_ms: int, run_id: str) -> str:
+    prefix = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"{prefix}_{run_id}.json"
 
+
+def test_live_preflight_respects_llm_strategy_mode(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     live_rec = _llm_rec(
         "run_live_pre",
@@ -372,6 +422,7 @@ def test_live_preflight_respects_llm_strategy_mode(tmp_path, monkeypatch):
         stop_loss=3550.0,
         take_profit=3670.0,
     )
+    live_rec["transport"] = {"kind": "live_loop", "mode": "live"}
     hold_rec = _llm_rec(
         "run_live_hold",
         action="HOLD",
@@ -379,24 +430,135 @@ def test_live_preflight_respects_llm_strategy_mode(tmp_path, monkeypatch):
         transport_kind="live_loop",
         ref_price=3605.0,
     )
+    hold_rec["transport"] = {"kind": "live_loop", "mode": "live"}
+    paper_rec = _llm_rec(
+        "run_paper_pre",
+        action="LIMIT",
+        ts=TS,
+        transport_kind="live_loop",
+        ref_price=3540.0,
+        limit_price=3520.0,
+        stop_loss=3490.0,
+        take_profit=3610.0,
+    )
+    paper_rec["transport"] = {"kind": "live_loop", "mode": "paper"}
+
     run_dir = tmp_path / SYMBOL / "llm_strategy_run"
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / f"{TS - 3_600_000}_run_live_pre.json").write_text(json.dumps(live_rec), encoding="utf-8")
-    (run_dir / f"{TS}_run_live_hold.json").write_text(json.dumps(hold_rec), encoding="utf-8")
+    (run_dir / _canonical_ts_name(TS - 3_600_000, "run_live_pre")).write_text(json.dumps(live_rec), encoding="utf-8")
+    (run_dir / _canonical_ts_name(TS, "run_live_hold")).write_text(json.dumps(hold_rec), encoding="utf-8")
+    (run_dir / _canonical_ts_name(TS, "run_paper_pre")).write_text(json.dumps(paper_rec), encoding="utf-8")
+
+    # Symbol with ONLY a paper run -> mode="live" must NOT leak the paper decision
+    btc_paper = _llm_rec(
+        "run_btc_paper",
+        action="LIMIT",
+        ts=TS,
+        transport_kind="live_loop",
+        ref_price=60000.0,
+        limit_price=59500.0,
+        stop_loss=59000.0,
+        take_profit=61000.0,
+    )
+    btc_paper["symbol"] = "BTCUSDT"
+    btc_paper["transport"] = {"kind": "live_loop", "mode": "paper"}
+    btc_dir = tmp_path / "BTCUSDT" / "llm_strategy_run"
+    btc_dir.mkdir(parents=True, exist_ok=True)
+    (btc_dir / _canonical_ts_name(TS, "run_btc_paper")).write_text(json.dumps(btc_paper), encoding="utf-8")
 
     c = TestClient(app)
-    res = c.get(
+    res_live = c.get(
         "/api/live/preflight",
-        params={"symbol": SYMBOL, "strategy_mode": "llm", "risk_pct": 1.0, "balance_usdt": 1000},
+        params={"symbol": SYMBOL, "mode": "live", "strategy_mode": "llm", "risk_pct": 1.0, "balance_usdt": 1000},
     )
-    assert res.status_code == 200
-    body = res.json()
-    assert body["ok"] is True, body
-    assert body["strategy_mode"] == "llm"
-    assert body["decision_ref"] == "llm_strategy_run:run_live_pre"
-    assert body["current_action"] == "hold"
-    assert body["order_type"] == "limit"
-    assert body["limit_price"] == 3580.0
+    assert res_live.status_code == 200
+    body_live = res_live.json()
+    assert body_live["ok"] is True, body_live
+    assert body_live["mode"] == "live"
+    assert body_live["strategy_mode"] == "llm"
+    assert body_live["decision_ref"] == "llm_strategy_run:run_live_pre"
+    assert body_live["current_action"] == "hold"
+    assert body_live["order_type"] == "limit"
+    assert body_live["limit_price"] == 3580.0
+
+    res_paper = c.get(
+        "/api/live/preflight",
+        params={"symbol": SYMBOL, "mode": "paper", "strategy_mode": "llm", "risk_pct": 1.0, "balance_usdt": 1000},
+    )
+    assert res_paper.status_code == 200
+    body_paper = res_paper.json()
+    assert body_paper["ok"] is True, body_paper
+    assert body_paper["mode"] == "paper"
+    assert body_paper["decision_ref"] == "llm_strategy_run:run_paper_pre"
+    assert body_paper["current_action"] == "enter"
+    assert body_paper["limit_price"] == 3520.0
+
+    # Strict mode isolation: BTCUSDT has only paper run, so live preflight sees no selected decision
+    res_iso = c.get(
+        "/api/live/preflight",
+        params={"symbol": "BTCUSDT", "mode": "live", "strategy_mode": "llm", "risk_pct": 1.0, "balance_usdt": 1000},
+    )
+    assert res_iso.status_code == 200
+    assert res_iso.json()["ok"] is False
+    assert res_iso.json()["reason"] == "no_selected_decision"
+
+
+def test_be_outcome_audit_filter_performance_counts_and_actual_payload(tmp_path, monkeypatch):
+    from src.pipeline.execution_outcome_audit import build_actual_payload
+
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config()
+    cfg["data"]["root"] = str(tmp_path)
+    paper_root = dashboard_api.paper_live_root(cfg)
+    led = ExecutionLedger(SYMBOL, root=paper_root)
+    key_be = llm_decision_key("run_be_1")
+    led.append({
+        "type": "submitted",
+        "execution_ref": "ex_be_1",
+        "ts": TS,
+        "decision_ref": key_be,
+        "source_stage": "llm_strategy_run",
+        "release": "llm_live_loop",
+        "strategy": "gemini",
+        "side": "LONG",
+        "order_type": "limit",
+        "entry_ref": 3600.0,
+        "stop_loss": 3580.0,
+        "take_profit": 3660.0,
+        "qty": 0.5,
+        "risk_pct": 1.0,
+        "mode": "paper",
+    })
+    led.append({"type": "filled", "execution_ref": "ex_be_1", "ts": TS + 900_000, "price": 3600.0, "qty": 0.5})
+    # Breakeven exit at entry + 0.15R = 3603.0
+    led.append({"type": "closed", "execution_ref": "ex_be_1", "ts": TS + 2_700_000, "price": 3603.0, "reason": "be", "fee": 0.5, "bars_held": 2})
+
+    closed = led.closed_trades()
+    assert len(closed) == 1
+    payload = build_actual_payload(SYMBOL, closed[0], {"sl_slippage_buffer": 0.0}, "aph_test")
+    assert payload["outcome"]["exit_reason"] == "be"
+    assert payload["outcome"]["pnl_r"] == pytest.approx(0.1, abs=1e-4)
+
+    c = TestClient(app)
+    a_be = c.get("/api/audits", params={"symbol": SYMBOL, "basis": "actual", "outcome": "be"})
+    assert a_be.status_code == 200
+    ab = a_be.json()
+    assert ab["total"] == 1
+    assert ab["rows"][0]["exit_reason"] == "be"
+    assert ab["counts"]["be_n"] == 1
+    assert ab["counts"]["tp_n"] == 0
+
+    perf = c.get("/api/performance", params={"symbol": SYMBOL, "basis": "actual"})
+    assert perf.status_code == 200
+    pb = perf.json()
+    assert pb["n"] == 1
+    assert pb["be_n"] == 1
+    assert pb["tp_n"] == 0 and pb["sl_n"] == 0 and pb["timeout_n"] == 0
+    assert "be" in pb["by_outcome"] and pb["by_outcome"]["be"]["n"] == 1
+
+    audits_page = c.get("/audits")
+    assert audits_page.status_code == 200
+    assert '<option value="be">BE</option>' in audits_page.text
 
 
 def test_paper_live_audits_merge_into_audit_map_with_precedence_and_per_trade_resilience(tmp_path, monkeypatch):
@@ -594,6 +756,336 @@ if (mktHtml.includes('ls-live-submit')) {{
   console.error('MARKET run should not render submit button');
   process.exit(1);
 }}
+"""
+    proc = subprocess.run([NODE, "-e", script], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_dashboard_js_be_badge_position_lane_orig_sl_preflight_mode_and_input_guard():
+    js_path = ROOT_DIR / "src/dashboard/static/dashboard.js"
+    script = f"""
+const fs = require('fs');
+const vm = require('vm');
+const code = fs.readFileSync({str(js_path)!r}, 'utf8');
+
+function runPage(pathname, apiHandlers, afterLoad) {{
+  const els = {{}};
+  const listeners = {{}};
+  const fetchedUrls = [];
+  function makeEl(id) {{
+    const elListeners = {{}};
+    return {{
+      id,
+      value: '',
+      innerHTML: '',
+      textContent: '',
+      title: '',
+      disabled: false,
+      options: [],
+      appendChild(o) {{ this.options.push(o); }},
+      addEventListener(type, fn) {{ (elListeners[type] = elListeners[type] || []).push(fn); }},
+      dispatch(type, ev) {{ (elListeners[type] || []).forEach(fn => fn(ev)); }},
+      querySelectorAll: () => [],
+      getAttribute: () => null,
+    }};
+  }}
+  [
+    'v2-banner', 'live-mode-bar', 'live-mode-note', 'live-updated',
+    'live-sections', 'live-account', 'live2-actual',
+    'd2-symbol', 'd2-action', 'd2-source', 'd2-refresh', 'd2-count', 'd2-body', 'd2-pager', 'd2-detail',
+  ].forEach(id => els[id] = makeEl(id));
+
+  const queryMap = {{}};
+  const doc = {{
+    hidden: false,
+    activeElement: null,
+    getElementById: (id) => els[id] || null,
+    createElement: (tag) => ({{ tagName: tag.toUpperCase(), value: '', textContent: '' }}),
+    querySelector: (sel) => queryMap[sel] || null,
+    querySelectorAll: (sel) => {{
+      if (queryMap[sel + '__all']) return queryMap[sel + '__all'];
+      return [];
+    }},
+    addEventListener: (type, fn) => {{ (listeners[type] = listeners[type] || []).push(fn); }},
+  }};
+  const win = {{
+    addEventListener: () => {{}},
+    confirm: () => true,
+    setInterval: () => 1,
+    clearInterval: () => {{}},
+    setTimeout,
+    clearTimeout,
+  }};
+  const sandbox = {{
+    window: win,
+    document: doc,
+    location: {{ pathname }},
+    localStorage: {{ getItem: () => null, setItem: () => {{}} }},
+    fetch: (url) => {{
+      fetchedUrls.push(String(url));
+      const payload = apiHandlers(String(url));
+      return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(payload)) }});
+    }},
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {{}},
+    alert: () => {{}},
+    console,
+  }};
+  vm.runInNewContext(code, sandbox);
+  (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
+  return new Promise((resolve, reject) => {{
+    setTimeout(() => {{
+      try {{
+        resolve(afterLoad({{ els, queryMap, fetchedUrls, win, doc }}));
+      }} catch (err) {{
+        reject(err);
+      }}
+    }}, 40);
+  }});
+}}
+
+(async () => {{
+  // 1. /live page: BE badge, orig_sl unrealized R after BE move, entry dot inside bounds,
+  //    mode passed in /api/live/preflight, and input listener keeps Start disabled when position open.
+  await runPage('/live', (url) => {{
+    if (url === '/api/live') {{
+      const liveSess = {{
+        BTCUSDT: {{
+          running: true, stopping: false, mode: 'live', strategy_mode: 'llm',
+          equity_usdt: 1000, risk_pct_override: 1.0,
+          mark_price: 110.0,
+          position: {{
+            side: 'LONG', qty: 1.0, entry: 100.0,
+            orig_sl: 90.0, stop_loss: 101.5, take_profit: 120.0, mark_price: 110.0,
+          }},
+          lifecycle: {{ nodes: {{ protected: {{ state: 'done' }} }} }},
+        }},
+      }};
+      return {{
+        available: true,
+        symbols: ['BTCUSDT'],
+        sessions: liveSess,
+        live_sessions: liveSess,
+        paper_sessions: {{}},
+        account: {{ running: 1, live_running: 1, paper_running: 0, open_positions: 1, live_equity_usdt: 1000 }},
+      }};
+    }}
+    if (url.startsWith('/api/audits')) {{
+      return {{
+        rows: [{{
+          ts: 1798088400000, exit_ts: 1798092000000, symbol: 'BTCUSDT',
+          release: 'llm_live_loop', side: 'LONG', exit_reason: 'be', pnl_r: 0.12,
+          actual: true, mode: 'live',
+        }}],
+      }};
+    }}
+    if (url.startsWith('/api/live/preflight')) {{
+      return {{ ok: true, risk_base_usdt: 1000, risk_pct_effective: 1.0, risk_usdt: 10, qty: 0.1, notional_usdt: 100, entry_ref: 100, stop_loss: 90, take_profit: 120, equity_source: 'snapshot' }};
+    }}
+    return {{}};
+  }}, ({{ els, queryMap, fetchedUrls, win }}) => {{
+    const secHtml = els['live-sections'].innerHTML;
+    const actHtml = els['live2-actual'].innerHTML;
+
+    // BE outcome badge uses gold styling
+    if (!actHtml.includes('<span class="badge gold">BE</span>')) {{
+      throw new Error('BE badge missing or wrong class: ' + actHtml);
+    }}
+    // Unrealized R must use orig_sl (90 -> risk=10 -> +1.00R), NOT moved SL (101.5 -> risk=1.5 -> +6.67R)
+    if (!secHtml.includes('+1.00R unrl') || secHtml.includes('+6.67R')) {{
+      throw new Error('Unrealized R wrong after BE move: ' + secHtml);
+    }}
+    // Entry dot & PnL bar stay visible even though SL (101.5) moved above entry (100)
+    if (!secHtml.includes('class="lane-dot entry" style="left:0.00%"')) {{
+      throw new Error('Entry dot missing or out of bounds: ' + secHtml);
+    }}
+    if (!secHtml.includes('class="lane-seg ok"')) {{
+      throw new Error('PnL segment missing after BE move: ' + secHtml);
+    }}
+    // Labels still report actual SL (101.50) and TP (120.00), not lo=100.00
+    if (!secHtml.includes('SL 101.50') || !secHtml.includes('TP 120.00')) {{
+      throw new Error('SL/TP labels wrong: ' + secHtml);
+    }}
+
+    // Check input listener disables Start when stopped loop still has open position or pending order
+    win.__liveSessions.BTCUSDT.running = false;
+    win.__liveSessions.BTCUSDT.stopping = false;
+    const fakeStartBtn = {{ disabled: false }};
+    queryMap['[data-live-action="start"][data-symbol="BTCUSDT"]'] = fakeStartBtn;
+    const riskInputEv = {{
+      target: {{
+        value: '1.0',
+        getAttribute: (k) => (k === 'data-live-input' ? 'risk' : k === 'data-symbol' ? 'BTCUSDT' : null),
+      }},
+    }};
+    els['live-sections'].dispatch('input', riskInputEv);
+    if (fakeStartBtn.disabled !== true) {{
+      throw new Error('Start button was re-enabled despite open position!');
+    }}
+    win.__liveSessions.BTCUSDT.position = null;
+    win.__liveSessions.BTCUSDT.pending = 'ex_pend_1';
+    fakeStartBtn.disabled = false;
+    els['live-sections'].dispatch('input', riskInputEv);
+    if (fakeStartBtn.disabled !== true) {{
+      throw new Error('Start button was re-enabled despite pending order!');
+    }}
+  }});
+
+  // 2. Verify /api/live/preflight passes mode=paper and mode=live when preview box is mounted
+  for (const wantMode of ['paper', 'live']) {{
+    const els = {{}};
+    const listeners = {{}};
+    const fetchedUrls = [];
+    function mk(id) {{
+      return {{ id, value: '', innerHTML: '', textContent: '', title: '', options: [], addEventListener: () => {{}} }};
+    }}
+    ['v2-banner','live-mode-bar','live-mode-note','live-updated','live-sections','live-account','live2-actual'].forEach(id => els[id] = mk(id));
+    const sandbox = {{
+      window: {{ addEventListener: () => {{}}, setInterval: () => 1, clearInterval: () => {{}}, setTimeout, clearTimeout }},
+      document: {{
+        hidden: false,
+        getElementById: (id) => els[id] || null,
+        querySelector: (sel) => {{
+          if (sel === '[data-live-preview="BTCUSDT"]') return {{ innerHTML: '' }};
+          if (sel === '[data-live-equity="BTCUSDT"]') return {{ value: '1000' }};
+          return null;
+        }},
+        querySelectorAll: () => [],
+        addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+      }},
+      location: {{ pathname: '/live' }},
+      localStorage: {{ getItem: () => wantMode, setItem: () => {{}} }},
+      fetch: (url) => {{
+        fetchedUrls.push(String(url));
+        const body = url === '/api/live'
+          ? {{ available: true, symbols: ['BTCUSDT'], sessions: {{}}, live_sessions: {{}}, paper_sessions: {{}}, account: {{}} }}
+          : {{ rows: [], ok: false, reason: 'no_selected_decision' }};
+        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(body)) }});
+      }},
+      setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {{}}, console,
+    }};
+    vm.runInNewContext(code, sandbox);
+    (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 40));
+    const preUrl = fetchedUrls.find(u => u.startsWith('/api/live/preflight'));
+    if (!preUrl || !preUrl.includes('mode=' + wantMode)) {{
+      throw new Error('Expected /api/live/preflight with mode=' + wantMode + ', got: ' + JSON.stringify(fetchedUrls));
+    }}
+  }}
+
+  // 3. /decisions page: outcome banner for "be" is NOT styled as "warn"
+  {{
+    const els = {{}};
+    const listeners = {{}};
+    const fakeTr = {{ getAttribute: () => 'BTCUSDT|llm_strategy_run:r_be', onclick: null }};
+    function mk(id) {{
+      return {{ id, value: '', innerHTML: '', textContent: '', options: [], appendChild(o) {{ this.options.push(o); }} }};
+    }}
+    ['d2-symbol','d2-action','d2-source','d2-refresh','d2-count','d2-body','d2-pager','d2-detail',
+     'd2-first','d2-prev','d2-next','d2-last','d2-pagesize'].forEach(id => els[id] = mk(id));
+    const sandbox = {{
+      window: {{ addEventListener: () => {{}}, setTimeout, clearTimeout }},
+      document: {{
+        getElementById: (id) => els[id] || null,
+        createElement: () => ({{ value: '', textContent: '' }}),
+        querySelectorAll: (sel) => (sel === '#d2-body tr[data-dec]' ? [fakeTr] : []),
+        addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+      }},
+      location: {{ pathname: '/decisions' }},
+      fetch: (url) => {{
+        let body = {{}};
+        if (String(url).startsWith('/api/decisions?')) {{
+          body = {{ total: 1, rows: [{{ symbol: 'BTCUSDT', key: 'llm_strategy_run:r_be', action: 'enter', source_stage: 'llm_strategy_run' }}], symbols: ['BTCUSDT'], counts: {{ all: 1, enter: 1, hold: 0 }} }};
+        }} else {{
+          body = {{
+            symbol: 'BTCUSDT', key: 'llm_strategy_run:r_be', ts: 1798088400000,
+            source_stage: 'llm_strategy_run', source_action: 'LIMIT', action: 'enter', side: 'LONG',
+            selected: {{ order_intent: {{ limit_price: 100, stop_loss: 90, take_profit: 120 }} }},
+            llm: {{ run_id: 'r_be', source_action: 'LIMIT', status: 'ok', reference_price: 100 }},
+            audit: {{ exit_reason: 'be', pnl_r: 0.12, basis: 'executed_order' }},
+          }};
+        }}
+        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(body)) }});
+      }},
+      setTimeout, clearTimeout, console,
+    }};
+    vm.runInNewContext(code, sandbox);
+    (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 30));
+    fakeTr.onclick();
+    await new Promise(r => setTimeout(r, 30));
+    const detHtml = els['d2-detail'].innerHTML;
+    if (!detHtml.includes('<span class="badge gold">BE</span>')) {{
+      throw new Error('Decision detail missing BE gold badge: ' + detHtml);
+    }}
+    if (detHtml.includes('notice warn"><span class="badge gold">BE</span>')) {{
+      throw new Error('BE outcome banner should NOT have warn class: ' + detHtml);
+    }}
+  }}
+}})().catch(err => {{ console.error(err); process.exit(1); }});
+"""
+    proc = subprocess.run([NODE, "-e", script], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_tools_js_sel_onchange_does_not_pass_event_as_done_message():
+    js_path = ROOT_DIR / "src/dashboard/static/tools.js"
+    script = f"""
+const fs = require('fs');
+const vm = require('vm');
+const code = fs.readFileSync({str(js_path)!r}, 'utf8');
+
+const els = {{}};
+function mk(id) {{
+  return {{
+    id, value: '', innerHTML: '', textContent: '', disabled: false, selectedIndex: 0,
+    options: [],
+    appendChild(o) {{ this.options.push(o); if (!this.value) this.value = o.value; }},
+    classList: {{ toggle: () => {{}} }},
+    getAttribute: () => null,
+  }};
+}}
+['q-symbol','q-entry','q-sl','q-tp','q-risk','q-notice','q-result','q-calc','q-prefill','q-prefill-note',
+ 'fv-symbol','fv-refresh','fv-notice','fv-body','fv-chart'].forEach(id => els[id] = mk(id));
+
+const sandbox = {{
+  window: {{
+    BSv2: {{
+      getJSON: (url) => {{
+        if (url === '/api/bindings') return Promise.resolve({{ symbols: ['BTCUSDT', 'ETHUSDT'] }});
+        if (url.startsWith('/api/tools/forecast/chart')) return Promise.resolve({{ bars: [] }});
+        if (url.startsWith('/api/tools/forecast')) return Promise.resolve({{ symbol: els['fv-symbol'].value, freshness: {{ is_latest: true }}, targets: [], notices: [] }});
+        return Promise.resolve({{}});
+      }},
+    }},
+    BSv2ForecastChart: {{ clear: () => {{}}, render: () => {{}} }},
+  }},
+  document: {{
+    getElementById: (id) => els[id] || null,
+    querySelectorAll: () => [],
+    createElement: () => ({{ value: '', textContent: '' }}),
+  }},
+  fetch: () => Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve('{{}}') }}),
+  console,
+  setTimeout,
+}};
+vm.runInNewContext(code, sandbox);
+
+setTimeout(() => {{
+  els['fv-symbol'].value = 'ETHUSDT';
+  // Simulate browser invoking onchange(Event)
+  els['fv-symbol'].onchange({{ type: 'change', toString: () => '[object Event]' }});
+  setTimeout(() => {{
+    if (els['fv-notice'].textContent !== '') {{
+      console.error('Expected empty fv-notice after sel.onchange(Event), got:', JSON.stringify(els['fv-notice'].textContent));
+      process.exit(1);
+    }}
+  }}, 30);
+}}, 30);
 """
     proc = subprocess.run([NODE, "-e", script], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr + proc.stdout

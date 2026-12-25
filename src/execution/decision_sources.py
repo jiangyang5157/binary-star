@@ -30,6 +30,7 @@ class DecisionView:
     intent: Optional[OrderIntent] = None
     reason_codes: tuple = ()
     checks: tuple = ()
+    rationale: str = ""
 
 
 class DecisionSource(Protocol):

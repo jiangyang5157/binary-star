@@ -167,8 +167,12 @@ def render_order_email(*, symbol: str, mode: str, view, sizing=None,
         f"Order type: {otype_label}",
     ]
     if is_limit and limit_price is not None:
-        lines.append(f"Limit price: {_fmt_num(limit_price, 4)}")
-        lines.append(f"Entry reference: {_fmt_num(getattr(intent, 'entry_ref', None), 4)}")
+        lp_str = _fmt_num(limit_price, 4)
+        er_raw = getattr(intent, "entry_ref", None)
+        er_str = _fmt_num(er_raw, 4)
+        lines.append(f"Limit price: {lp_str}")
+        if er_raw is not None and er_str != lp_str:
+            lines.append(f"Entry reference: {er_str}")
     else:
         lines.append(f"Entry reference: {_fmt_num(eff_entry, 4)}")
     lines += [

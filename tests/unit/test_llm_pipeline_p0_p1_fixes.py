@@ -126,6 +126,7 @@ def test_p0_8_record_to_decision_view_entry_ref_for_limit_and_market(tmp_path):
     assert v_lim.intent.order_type == "limit"
     assert v_lim.intent.limit_price == 99.0
     assert v_lim.intent.entry_ref == 99.0  # limit_price, NOT reference_price (100.0)
+    assert v_lim.rationale == str(rec_limit["decision"]["rationale"]).strip()
 
     rec_mkt = copy.deepcopy(rec_limit)
     rec_mkt["run_id"] = "r_mkt"
@@ -140,6 +141,7 @@ def test_p0_8_record_to_decision_view_entry_ref_for_limit_and_market(tmp_path):
     assert v_mkt.intent.order_type == "market"
     assert v_mkt.intent.limit_price is None
     assert v_mkt.intent.entry_ref == REF
+    assert v_mkt.rationale == "breakout"
 
 
 # ── P0-9: window_at freshness, stale peer degradation, peer refresh, cutoff check
@@ -660,15 +662,78 @@ def test_p2_history_per_kind_derived_staleness_and_ondemand_1200_backfill(tmp_pa
 
 
 
+def _make_live_record_payload(
+    tmp_path,
+    *,
+    run_id: str,
+    cutoff_ms: int,
+    decision: dict,
+    transport_mode: str = "paper",
+    symbol: str = SYMBOL,
+    persist: bool = False,
+    cfg: dict | None = None,
+) -> tuple[dict, dict]:
+    base_cfg, inp = _input(tmp_path)
+    cfg = cfg or base_cfg
+    rec = {
+        "schema": runner.RUN_SCHEMA,
+        "run_id": run_id,
+        "created_at": "2026-12-25T00:00:00Z",
+        "symbol": symbol,
+        "decision_as_of_ms": cutoff_ms,
+        "model": {"id": "gemini-flash-lite-latest"},
+        "prompt_id": "llm_strategy_v1",
+        "input": inp,
+        "transport": {"kind": "live_loop", "mode": transport_mode},
+    }
+    runner.finalize_model_response(symbol, rec, json.dumps(decision))
+    if persist:
+        runner._write_record(symbol, cfg, rec)
+    return cfg, rec
+
+
+def test_p1_5_call_deepseek_thinking_modes():
+    captured: list[dict] = []
+
+    class _FakeResp:
+        status_code = 200
+        text = "{}"
+
+        def json(self):
+            return {
+                "id": "resp_1",
+                "choices": [{"message": {"content": '{"action":"HOLD"}'}, "finish_reason": "stop"}],
+                "usage": {"total_tokens": 42},
+            }
+
+    class _FakeSession:
+        def post(self, url, *, headers=None, json=None, timeout=None):
+            captured.append(json)
+            return _FakeResp()
+
+    msgs = [{"role": "user", "content": "hi"}]
+    sess = _FakeSession()
+
+    llm_client.call_deepseek(msgs, {"model": "deepseek-chat", "thinking": False}, api_key="k", session=sess)
+    llm_client.call_deepseek(msgs, {"model": "deepseek-chat", "thinking": "disabled"}, api_key="k", session=sess)
+    llm_client.call_deepseek(msgs, {"model": "deepseek-chat", "thinking": "enabled"}, api_key="k", session=sess)
+    llm_client.call_deepseek(msgs, {"model": "deepseek-chat", "thinking": None}, api_key="k", session=sess)
+
+    assert captured[0]["thinking"] == {"type": "disabled"}
+    assert captured[1]["thinking"] == {"type": "disabled"}
+    assert captured[2]["thinking"] == {"type": "enabled"}
+    assert "thinking" not in captured[3]
+
+
 def test_outcome_aware_cooldown_hold_vs_order_and_fresh_event_bypass(tmp_path, monkeypatch):
-    """After HOLD -> 2h cooldown (bypassed by fresh breakout/volume_surge); after ORDER -> 4h strict."""
+    """After HOLD -> 2h cooldown (bypassed by fresh breakout/volume_surge, NEVER at elapsed==0);
+    after valid ORDER -> 4h strict; after hard-guard-blocked/malformed LIMIT -> 2h HOLD cooldown."""
     from src.pipeline.llm_strategy.light_gate import LightGateConfig, LightGateResult
     from src.pipeline.llm_strategy.live_decision import HOUR, LLMLiveCycle, MICRO
 
-    from src.pipeline.data import load_system_config
+    assert not hasattr(live_decision, "_FORECAST_LOCK")
 
-    cfg = load_system_config()
-    cfg["data"]["root"] = str(tmp_path)
+    cfg, inp = _input(tmp_path)
     monkeypatch.setattr("src.store.history.ensure_history", lambda *a, **k: {"fetched": 0})
     monkeypatch.setattr("src.stages.observation.ensure_observation", lambda sym, ts, c: {"quality": {"ok": True}})
 
@@ -678,19 +743,27 @@ def test_outcome_aware_cooldown_hold_vs_order_and_fresh_event_bypass(tmp_path, m
         lambda obs, gcfg: LightGateResult(True, tuple(gate_reasons), None, {"micro_atr_pct": 55.0}),
     )
 
-    next_action = ["HOLD"]
+    hold_dec = {"reference_price": REF, "action": "HOLD", "order": None, "confidence": 0.4, "rationale": "quiet"}
+    limit_dec = _limit(entry=99.0, sl=97.0, tp=103.0, vh=12)
+    next_dec = [hold_dec]
     calls = []
 
     def fake_run(sym, c, **kw):
         cutoff = kw["expected_cutoff_ms"]
-        calls.append((cutoff, next_action[0]))
-        return {
+        calls.append((cutoff, next_dec[0]["action"]))
+        rec = {
+            "schema": runner.RUN_SCHEMA,
             "run_id": f"r_{len(calls)}",
-            "status": "ok",
+            "created_at": "2026-12-25T00:00:00Z",
+            "symbol": sym,
             "decision_as_of_ms": cutoff,
-            "decision": {"action": next_action[0]},
-            "hard_guard": {"allowed": True},
+            "model": {"id": "gemini-flash-lite-latest"},
+            "prompt_id": "llm_strategy_v1",
+            "input": inp,
+            "transport": {"kind": "live_loop", "mode": "paper"},
         }
+        runner.finalize_model_response(sym, rec, json.dumps(next_dec[0]))
+        return rec
 
     monkeypatch.setattr("src.pipeline.llm_strategy.runner.run_single_llm_strategy", fake_run)
 
@@ -702,27 +775,167 @@ def test_outcome_aware_cooldown_hold_vs_order_and_fresh_event_bypass(tmp_path, m
     t0 = 1_798_124_400_000  # exact 1h boundary
 
     # 1) t0 -> triggers, returns HOLD
-    r0 = cycle("BTCUSDT", cfg, t0 - MICRO)
+    r0 = cycle(SYMBOL, cfg, t0 - MICRO)
     assert r0.get("status") == "ok" and len(calls) == 1
 
+    # 1b) Re-ticking at exact same cutoff (elapsed_ms == 0) MUST NOT bypass HOLD cooldown even with fresh breakout!
+    gate_reasons[:] = ["fresh_macro_breakout"]
+    r0_dup = cycle(SYMBOL, cfg, t0 - MICRO)
+    assert r0_dup.get("skipped") == "light_gate_cooldown" and len(calls) == 1
+
     # 2) t0 + 1h with persistent trigger (near_prior_day_va) -> blocked by 2h HOLD cooldown
-    r1 = cycle("BTCUSDT", cfg, t0 + 1 * HOUR - MICRO)
+    gate_reasons[:] = ["near_prior_day_va"]
+    r1 = cycle(SYMBOL, cfg, t0 + 1 * HOUR - MICRO)
     assert r1.get("skipped") == "light_gate_cooldown" and len(calls) == 1
 
-    # 3) t0 + 1h with FRESH breakout -> bypasses HOLD cooldown immediately! Returns LIMIT order
+    # 3) t0 + 1h with FRESH breakout -> bypasses HOLD cooldown immediately! Returns valid LIMIT order
     gate_reasons[:] = ["fresh_macro_breakout"]
-    next_action[0] = "LIMIT"
-    r2 = cycle("BTCUSDT", cfg, t0 + 1 * HOUR - MICRO)
+    next_dec[0] = limit_dec
+    r2 = cycle(SYMBOL, cfg, t0 + 1 * HOUR - MICRO)
     assert r2.get("status") == "ok" and len(calls) == 2
 
     # 4) t0 + 2h (1h after LIMIT) even with fresh breakout -> STRICT 4h order cooldown blocks it!
-    r3 = cycle("BTCUSDT", cfg, t0 + 2 * HOUR - MICRO)
+    r3 = cycle(SYMBOL, cfg, t0 + 2 * HOUR - MICRO)
     assert r3.get("skipped") == "light_gate_cooldown" and len(calls) == 2
 
     # 5) t0 + 4h (3h after LIMIT) -> still blocked by 4h order cooldown
-    r4 = cycle("BTCUSDT", cfg, t0 + 4 * HOUR - MICRO)
+    r4 = cycle(SYMBOL, cfg, t0 + 4 * HOUR - MICRO)
     assert r4.get("skipped") == "light_gate_cooldown" and len(calls) == 2
 
-    # 6) t0 + 5h (4h after LIMIT) -> allowed again!
-    r5 = cycle("BTCUSDT", cfg, t0 + 5 * HOUR - MICRO)
+    # 6) t0 + 5h (4h after LIMIT) -> allowed again! Return HOLD to test natural 2h expiry + volume_surge
+    next_dec[0] = hold_dec
+    gate_reasons[:] = ["near_prior_day_va"]
+    r5 = cycle(SYMBOL, cfg, t0 + 5 * HOUR - MICRO)
     assert r5.get("status") == "ok" and len(calls) == 3
+
+    # 7) Natural 2h HOLD cooldown expiry without fresh event: t0+6h (+1h) blocked, t0+7h (+2h) allowed
+    r6 = cycle(SYMBOL, cfg, t0 + 6 * HOUR - MICRO)
+    assert r6.get("skipped") == "light_gate_cooldown" and len(calls) == 3
+    r7 = cycle(SYMBOL, cfg, t0 + 7 * HOUR - MICRO)
+    assert r7.get("status") == "ok" and len(calls) == 4
+
+    # 8) fresh_macro_volume_surge bypasses 2h HOLD cooldown at t0+8h (+1h)
+    gate_reasons[:] = ["fresh_macro_volume_surge"]
+    r8 = cycle(SYMBOL, cfg, t0 + 8 * HOUR - MICRO)
+    assert r8.get("status") == "ok" and len(calls) == 5
+
+    # 9) hold_fresh_event_bypass=False blocks even fresh_macro_breakout / fresh_macro_volume_surge
+    cyc_no_bypass = LLMLiveCycle(
+        gate_cfg=LightGateConfig(cooldown_hours=4.0, hold_cooldown_hours=2.0, hold_fresh_event_bypass=False),
+        include_forecast=False,
+        mode="paper",
+    )
+    cyc_no_bypass._cooldown_seeded = True
+    cyc_no_bypass._last_trigger_cutoff_ms = t0
+    cyc_no_bypass._last_trigger_was_order = False
+    gate_reasons[:] = ["fresh_macro_breakout", "fresh_macro_volume_surge"]
+    r_nb = cyc_no_bypass(SYMBOL, cfg, t0 + 1 * HOUR - MICRO)
+    assert r_nb.get("skipped") == "light_gate_cooldown" and len(calls) == 5
+    # After 2h natural expiry it runs even with hold_fresh_event_bypass=False
+    r_nb2 = cyc_no_bypass(SYMBOL, cfg, t0 + 2 * HOUR - MICRO)
+    assert r_nb2.get("status") == "ok" and len(calls) == 6
+
+
+def test_outcome_aware_cooldown_disk_seeding_hold_limit_blocked_future_and_empty(tmp_path, monkeypatch):
+    """Disk _seed_cooldown respects HOLD vs LIMIT vs hard-guard-blocked LIMIT, as_of, and single-scan empty."""
+    from src.pipeline.llm_strategy.light_gate import LightGateConfig, LightGateResult
+    from src.pipeline.llm_strategy.live_decision import HOUR, LLMLiveCycle, MICRO
+
+    monkeypatch.setattr("src.store.history.ensure_history", lambda *a, **k: {"fetched": 0})
+    monkeypatch.setattr("src.stages.observation.ensure_observation", lambda sym, ts, c: {"quality": {"ok": True}})
+    gate_reasons = ["fresh_macro_breakout"]
+    monkeypatch.setattr(
+        "src.pipeline.llm_strategy.live_decision.evaluate_light_gate",
+        lambda obs, gcfg: LightGateResult(True, tuple(gate_reasons), None, {"micro_atr_pct": 55.0}),
+    )
+
+    t0 = CUTOFF
+    hold_dec = {"reference_price": REF, "action": "HOLD", "order": None, "confidence": 0.4, "rationale": "quiet"}
+    valid_lim = _limit(entry=99.0, sl=97.0, tp=103.0, vh=12)
+    # Hard-guard-blocked LIMIT: poor R:R (tp=100.5 -> rr_gross = 1.5/2.0 = 0.75 < 1.0)
+    blocked_lim = _limit(entry=99.0, sl=97.0, tp=100.5, vh=12)
+
+    # 1) Empty symbol scans disk at most once (_cooldown_seeded=True)
+    empty_dir = tmp_path / "empty_case"
+    empty_cfg, _ = _input(empty_dir)
+    seed_calls = {"n": 0}
+    orig_seed = LLMLiveCycle._seed_cooldown
+
+    def counting_seed(self, sym, c, *, as_of=None):
+        seed_calls["n"] += 1
+        return orig_seed(self, sym, c, as_of=as_of)
+
+    monkeypatch.setattr(LLMLiveCycle, "_seed_cooldown", counting_seed)
+    monkeypatch.setattr(
+        "src.pipeline.llm_strategy.live_decision.evaluate_light_gate",
+        lambda obs, gcfg: LightGateResult(False, (), "no_trigger", {}),
+    )
+    cyc_empty = LLMLiveCycle(include_forecast=False, mode="paper")
+    assert cyc_empty(SYMBOL, empty_cfg, t0 - MICRO)["skipped"] == "light_gate"
+    assert cyc_empty(SYMBOL, empty_cfg, t0 + HOUR - MICRO)["skipped"] == "light_gate"
+    assert seed_calls["n"] == 1 and cyc_empty._cooldown_seeded is True
+
+    # Restore triggering gate
+    monkeypatch.setattr(
+        "src.pipeline.llm_strategy.live_decision.evaluate_light_gate",
+        lambda obs, gcfg: LightGateResult(True, tuple(gate_reasons), None, {"micro_atr_pct": 55.0}),
+    )
+
+    llm_calls = []
+
+    def fake_run(sym, c, **kw):
+        llm_calls.append(kw["expected_cutoff_ms"])
+        _, rec = _make_live_record_payload(tmp_path, run_id=f"r_{len(llm_calls)}", cutoff_ms=kw["expected_cutoff_ms"], decision=hold_dec, cfg=c)
+        return rec
+
+    monkeypatch.setattr("src.pipeline.llm_strategy.runner.run_single_llm_strategy", fake_run)
+
+    # 2) Persisted HOLD + future-dated LIMIT: at t0 (restart), future LIMIT is ignored via as_of,
+    #    HOLD at t0 seeds elapsed_ms == 0 -> blocks even with fresh_macro_breakout!
+    d_hold = tmp_path / "hold_case"
+    cfg_h, _ = _make_live_record_payload(d_hold, run_id="hold_t0", cutoff_ms=t0, decision=hold_dec, persist=True)
+    _make_live_record_payload(d_hold, run_id="future_lim", cutoff_ms=t0 + 10 * HOUR, decision=valid_lim, persist=True, cfg=cfg_h)
+
+    cyc_h = LLMLiveCycle(
+        gate_cfg=LightGateConfig(cooldown_hours=4.0, hold_cooldown_hours=2.0, hold_fresh_event_bypass=True),
+        include_forecast=False,
+        mode="paper",
+    )
+    assert cyc_h(SYMBOL, cfg_h, t0 - MICRO)["skipped"] == "light_gate_cooldown"
+    assert cyc_h._last_trigger_cutoff_ms == t0 and cyc_h._last_trigger_was_order is False
+    # At t0 + 1h with fresh breakout -> bypasses HOLD cooldown!
+    assert cyc_h(SYMBOL, cfg_h, t0 + HOUR - MICRO)["status"] == "ok" and len(llm_calls) == 1
+
+    # 3) Persisted valid LIMIT -> arms 4h ORDER cooldown (_last_trigger_was_order=True)
+    d_lim = tmp_path / "lim_case"
+    cfg_l, _ = _make_live_record_payload(d_lim, run_id="lim_t0", cutoff_ms=t0, decision=valid_lim, persist=True)
+    cyc_l = LLMLiveCycle(
+        gate_cfg=LightGateConfig(cooldown_hours=4.0, hold_cooldown_hours=2.0, hold_fresh_event_bypass=True),
+        include_forecast=False,
+        mode="paper",
+    )
+    assert cyc_l(SYMBOL, cfg_l, t0 + HOUR - MICRO)["skipped"] == "light_gate_cooldown"
+    assert cyc_l._last_trigger_cutoff_ms == t0 and cyc_l._last_trigger_was_order is True
+
+    # 4) Persisted hard-guard-blocked LIMIT -> arms 2h HOLD cooldown (_last_trigger_was_order=False)
+    d_blk = tmp_path / "blocked_case"
+    cfg_b, rec_b = _make_live_record_payload(d_blk, run_id="blk_t0", cutoff_ms=t0, decision=blocked_lim, persist=True)
+    assert rec_b["hard_guard"]["allowed"] is False
+    cyc_b = LLMLiveCycle(
+        gate_cfg=LightGateConfig(cooldown_hours=4.0, hold_cooldown_hours=2.0, hold_fresh_event_bypass=True),
+        include_forecast=False,
+        mode="paper",
+    )
+    # At t0 + 1h with persistent trigger -> blocked by 2h HOLD cooldown; _last_trigger_was_order is False
+    gate_reasons[:] = ["near_prior_day_va"]
+    assert cyc_b(SYMBOL, cfg_b, t0 + HOUR - MICRO)["skipped"] == "light_gate_cooldown"
+    assert cyc_b._last_trigger_cutoff_ms == t0 and cyc_b._last_trigger_was_order is False
+    # At t0 + 1h with fresh breakout -> bypasses because blocked LIMIT armed HOLD cooldown, not ORDER cooldown!
+    gate_reasons[:] = ["fresh_macro_breakout"]
+    assert cyc_b(SYMBOL, cfg_b, t0 + HOUR - MICRO)["status"] == "ok" and len(llm_calls) == 2
+
+    # 5) Malformed LIMIT (missing limit_price even if hard_guard dict says allowed=True) -> False
+    bad_rec = copy.deepcopy(rec_b)
+    bad_rec["hard_guard"] = {"allowed": True}
+    bad_rec["decision"]["order"].pop("limit_price", None)
+    assert LLMLiveCycle._rec_produced_order(bad_rec) is False

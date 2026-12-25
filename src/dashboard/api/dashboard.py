@@ -432,8 +432,15 @@ def dashboard_audits(symbol: Optional[str] = None, outcome: Optional[str] = None
         rows = [r for r in rows if r["exit_reason"] == outcome]
     if mode:
         rows = [r for r in rows if str(r.get("mode") or "") == mode]
-    counts = {"all": sum(1 for r in rows), "research": sum(1 for r in rows if not r.get("actual")),
-              "actual": sum(1 for r in rows if r.get("actual"))}
+    counts = {
+        "all": sum(1 for r in rows),
+        "research": sum(1 for r in rows if not r.get("actual")),
+        "actual": sum(1 for r in rows if r.get("actual")),
+        "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
+        "be_n": sum(1 for r in rows if r.get("exit_reason") == "be"),
+        "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
+        "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
+    }
     ab = "executed_order (actual " + (mode if mode else "paper/live") + ")" if mode else "executed_order (paper/live)"
     return {"total": len(rows), "rows": rows[:limit], "symbols": _symbols(), "limit": limit,
             "basis": basis, "mode": mode or "all", "counts": counts, "actual_basis": ab}
@@ -506,6 +513,7 @@ def dashboard_performance(symbol: Optional[str] = None,
             "risk_usdt": round(sum(float(r.get("risk_usdt") or 0) for r in rows), 4) if risk_available else None,
             "worst_r": round(min(rs), 4) if rs else None, "max_dd_r": round(mdd, 4),
             "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
+            "be_n": sum(1 for r in rows if r.get("exit_reason") == "be"),
             "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
             "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
             "basis": basis, "mode": mode or "all", "basis_label": label, "actual": basis == "actual",
@@ -646,6 +654,7 @@ def dashboard_live_stop(request: Request, symbol: str = Query(...)) -> dict:
 def dashboard_live_preflight(request: Request, symbol: str = Query(...), cap_usdt: Optional[float] = None,
                          risk_pct: Optional[float] = None,
                          balance_usdt: Optional[float] = None,
+                         mode: str = Query("live", pattern="^(live|paper)$"),
                          strategy_mode: str = Query("llm", pattern="^(python|llm)$")) -> dict:
     """Optional read-only sizing check (no order, no Binance call).
 
@@ -664,14 +673,14 @@ def dashboard_live_preflight(request: Request, symbol: str = Query(...), cap_usd
             equity_source = "snapshot"  # supplied by UI from Start/cycle equity snapshot; no Binance call
         if strategy_mode == "llm":
             from src.pipeline.llm_strategy.live_decision import LLMDecisionSource
-            source = LLMDecisionSource(cfg=cfg)
+            source = LLMDecisionSource(cfg=cfg, mode=mode)
         else:
             source = decision_source_for(symbol, cfg)
         current = source.latest(symbol)
         view = source.latest_selected(symbol) if hasattr(source, "latest_selected") else current
         if view is None or view.intent is None:
             return {"ok": False, "reason": "no_selected_decision", "symbol": symbol.upper(),
-                    "strategy_mode": strategy_mode}
+                    "mode": mode, "strategy_mode": strategy_mode}
         intent = view.intent
         cfg_exec = load_executor_config(symbol)
         from src.pipeline.strategy_decision.config import cost_model
@@ -681,7 +690,7 @@ def dashboard_live_preflight(request: Request, symbol: str = Query(...), cap_usd
         sp = preview_sizing(intent, cfg_exec, cap_usdt=cap_usdt, balance_usdt=balance_usdt,
                             risk_pct_override=risk_pct)
         out = sp.__dict__.copy()
-        out.update({"symbol": symbol.upper(), "strategy_mode": strategy_mode,
+        out.update({"symbol": symbol.upper(), "mode": mode, "strategy_mode": strategy_mode,
                     "decision_ref": view.decision_ref,
                     "selection_mode": "latest_selected", "current_action": (current.action if current else None),
                     "current_decision_ref": (current.decision_ref if current else None),

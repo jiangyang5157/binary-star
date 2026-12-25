@@ -15,13 +15,14 @@ v2: OneShotPartialBePolicy — LiveLoop-only one-shot exit management (configure
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal, ROUND_DOWN
+import math
 from pathlib import Path
 from typing import Optional, Protocol
 
 import yaml
 
 from src.execution.brokers import Position
-from src.execution.manual_margin import floor_qty
 from src.utils.path_utils import resolve_project_root
 
 
@@ -186,8 +187,18 @@ class OneShotPartialBePolicy(FixedSlTpPolicy):
                 new_tp = (current_price + 0.5 * risk) if is_long else max(1e-8, current_price - 0.5 * risk)
 
         qty = float(position.qty or 0.0)
-        partial_qty = floor_qty(qty * cfg.partial_frac, precision_qty) if cfg.partial_frac > 0 else 0.0
-        rem_qty = floor_qty(qty - partial_qty, precision_qty) if partial_qty > 0 else floor_qty(qty, precision_qty)
+        p = max(0, int(precision_qty))
+        quant = Decimal("1") if p == 0 else Decimal("1e-" + str(p))
+        qty_d = Decimal(str(qty)) if (math.isfinite(qty) and qty > 0) else Decimal("0")
+        frac_d = Decimal(str(cfg.partial_frac))
+        if cfg.partial_frac > 0 and qty_d > 0:
+            partial_d = (qty_d * frac_d).quantize(quant, rounding=ROUND_DOWN)
+            rem_d = (qty_d - partial_d).quantize(quant, rounding=ROUND_DOWN)
+        else:
+            partial_d = Decimal("0")
+            rem_d = qty_d.quantize(quant, rounding=ROUND_DOWN)
+        partial_qty = float(partial_d)
+        rem_qty = float(rem_d)
         can_split = (
             cfg.partial_frac > 0
             and partial_qty >= min_order_qty
