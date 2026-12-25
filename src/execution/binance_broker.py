@@ -307,7 +307,7 @@ class BinanceMarginBroker:
             return comm
         if asset == quote:
             return comm * fx
-        if asset in ("USDT", "USDC", "FDUSD", "BUSD", "USD"):
+        if asset in ("USDT", "USDC", "FDUSD", "USD"):
             return comm
         if asset == base:
             px = float(trade.get("price") or 0.0)

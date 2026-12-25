@@ -11,13 +11,13 @@ from functools import lru_cache
 from typing import Optional
 
 # Supported USD-pegged stablecoin quotes (longest-first so FDUSD matches before USD).
-USD_STABLECOIN_QUOTES: tuple[str, ...] = ("FDUSD", "USDT", "USDC", "BUSD")
+USD_STABLECOIN_QUOTES: tuple[str, ...] = ("FDUSD", "USDT", "USDC")
 
 
 def split_symbol(symbol: str, *, default_quote: Optional[str] = None) -> tuple[str, str]:
     """Split a spot/margin symbol into (base_asset, quote_asset).
 
-    Supports USD-pegged stablecoins (FDUSD, USDT, USDC, BUSD) regardless of global
+    Supports USD-pegged stablecoins (FDUSD, USDT, USDC) regardless of global
     quote_currency, falling back to default_quote / get_quote_currency().
     """
     sym = str(symbol or "").strip().upper()

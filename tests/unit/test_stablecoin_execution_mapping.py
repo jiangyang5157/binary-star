@@ -1,7 +1,7 @@
 """Tests for USD-stablecoin execution symbol mapping (USDT data -> FDUSD/USDC execution).
 
 Verifies:
-- split_symbol() across USDT / FDUSD / USDC / BUSD without global quote_currency coupling.
+- split_symbol() across USDT / FDUSD / USDC without global quote_currency coupling.
 - validate_execution_symbol() enforces same base asset & supported USD stablecoin quotes.
 - instrument_base() reverse-lookup when BinanceMarginClient queries specs by exec_symbol.
 - BinanceMarginBroker symmetric FX conversion (outgoing ÷ fx, incoming × fx),
