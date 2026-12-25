@@ -76,24 +76,35 @@
   - Keep read-only path keys in `src/store/` if historical artifacts remain on disk, or archive `src/stages/strategy_decision.py`, `src/stages/portfolio_outcome_audit.py`, and `scripts/step4_*.py`.
 
 ### 3. Strategy & Real-Money Readiness (After 11-Day Paper Data)
-- [ ] **11-day Paper Live 4-symbol review**: analyze actual HOLD rate, LIMIT vs MARKET fill rate, win rate, net R, `fee_r`, and per-symbol attribution (`BTC`, `ETH`, `SOL`, `XAUT`) before sizing real capital.
-- [ ] **Real-money small Canary (mandatory before full Real Live)**: test 1 tiny real-money LIMIT + cancel + partial-fill + OCO + SHORT borrow/repay lifecycle end-to-end on Binance Cross Margin.
+- [ ] **11-day Live/Paper 4-symbol review**: analyze actual HOLD rate, LIMIT vs MARKET fill rate, win rate, net R, `fee_r`, MFE/MAE distribution, and per-symbol attribution (`BTC`, `ETH`, `SOL`, `XAUT`).
+- [ ] **Live-only One-Shot Exit Management (`ExitPolicy` v2 — after 30–50 closed Fixed-SL/TP trades)**:
+  - **Cadence & Scope**: runs on the **15-second fast heartbeat** (`LiveLoop.tick()`, pure Python against live ticker price — zero LLM calls; **not** applied to `/tools` single-run OTOCO). If unrealized profit has **not** reached the trigger threshold, **do nothing** (no continuous trailing, no tight breakeven).
+  - **One-shot action** (at most once per trade, when profit reaches e.g. `≥ 1.2R–1.5R` or `≥ X%` of TP distance — exact threshold & split ratio calibrated from MFE + post-TP excursion counterfactuals):
+    1. Take **partial TP once** (e.g. close `50%`; fallback to breakeven-only if split qty `< min_order_qty`);
+    2. Move SL up to **breakeven + fee buffer** (`entry + ~0.15R`) on the remaining position;
+    3. **Let the remainder run** (single OCO update; zero continuous OCO churning).
+  - **Pre-condition**: first run 0-LLM counterfactual comparison (`Fixed SL/TP` vs `One-Shot Breakeven` vs `One-Shot Partial TP + Runner`) on accumulated real + offline LLM trades before enabling live.
+- [ ] **Real-money SHORT & edge-case Canary**: verify SHORT borrow/repay + partial-fill + dust tolerance end-to-end on Binance Cross Margin (LONG LIMIT → fill → OCO already verified live on `SOLUSDT` 2026-12-25).
 - [ ] **Fee & pair optimization**: evaluate `BTCFDUSD` / `ETHFDUSD` / `SOLFDUSD` (0% maker fee on Binance Spot Margin) vs USDT liquidity and margin availability.
-- [ ] **Unified offline orchestrator & evolution**: only consider prompt/gate tuning after resolved actual outcome audits exist.
+- [ ] **Totally-LLM 4-Layer Evolution Principles (North Star — Audit-Driven, Zero Rule-Bloat)**:
+  - **Layer 1 — Config / Gate / Universe (Highest ROI, Zero Prompt Noise)**: slice resolved actual audits by symbol, Light Gate trigger, session/hour, cooldown, and `LIMIT` vs `MARKET`; prune negative-expectancy triggers/symbols and calibrate Hard Guard (`max_fee_r`, `min_rr_gross`).
+  - **Layer 2 — Objective Context Engineering (Better Eyes, No Rules)**: improve input signal-to-noise via A/B ablation (e.g. TimesFM on vs off, removing noisy fields, adding high-value objective market facts) without encoding directional rules.
+  - **Layer 3 — Execution & Exit Layer (Independent of LLM)**: calibrate One-Shot Partial TP + Breakeven via MFE distribution, limit-order `valid_for_hours` expiry via fill-age decay, and fee/pair upgrades (`FDUSD`).
+  - **Layer 4 — Model Upgrades & Objective Track-Record Feedback (Most Conservative)**: upgrade underlying reasoning models via blind A/B; **never append ad-hoc trading rules to System Prompt**; if feedback is added, prefer a concise objective `recent_track_record` summary of the last 5–10 closed trades on that symbol, gated by a 60–100 point offline blind A/B benchmark.
 
 ---
 
 ## Current Baseline (Implemented)
 
 - [x] **Canonical data**: `data/live_fut_15m/`, profile `15m_1h_m15`, 15m/1h grid; 4 symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`) with 60d history + Step2 Observations + Step2F TimesFM forecasts.
-- [x] **LLM Strategy Engine**: Gemini native adapter (`gemini-flash-lite-latest`, `temperature: 1.0`, `thinking: enabled/high`, `16384` tokens, 429 fail-fast, 503 single retry) + DeepSeek preset; `Default to HOLD` prompt supporting `HOLD` / `LIMIT` / `MARKET`; dynamic `round_trip_fee_pct` & cutoff-anchored `4×` higher-timeframe summary; Light Gate (`enable_positioning_extreme: False`, 4h cooldown) + Hard Guard (`fee_r <= 0.25`).
+- [x] **LLM Strategy Engine**: Gemini native adapter (`gemini-flash-lite-latest`, `temperature: 1.0`, `thinking: enabled/high`, `16384` tokens, 429 fail-fast, 503 single retry) + DeepSeek preset; `Default to HOLD` prompt supporting `HOLD` / `LIMIT` / `MARKET`; dynamic `round_trip_fee_pct` & cutoff-anchored `4×` higher-timeframe summary; Light Gate (`enable_positioning_extreme: False`, outcome-aware cooldown: 4h after ORDER, 2h after HOLD with fresh breakout/volume_surge bypass) + Hard Guard (`fee_r <= 0.25`).
 - [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, safe unfilled pending-order replacement with post-cancel atomic re-check, Paper Live & Real Live Gmail alerts.
 - [x] **Manual Margin CLI & Tools**: shared `manual_margin.py` core powering both `scripts/manual_margin_order.py` and `/tools` OTOCO submission (isolated from `live_loop`).
 - [x] **Dashboard v2**: redesigned UX across 8 pages with dynamic symbol discovery, `MARKET` support, paper audit linking, and quiet 10-file log rotation.
-- [x] **Tests**: 381 passed (`pytest`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Tests**: 382 passed (`pytest`, with global SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 
 - Daily-loss halt (not part of current semantics).
 - Old Sniper/Guardian/LiveRunner/Step3 `observation_read`; legacy dashboard.
-- Trailing overlay / partial TP (v1); revisit only as a separate design.
+- Continuous tight trailing / early breakeven (historically caused 73.5% of BTC stops with 76% later hitting original TP; superseded by the One-Shot Partial TP + Breakeven + Runner research item above).
