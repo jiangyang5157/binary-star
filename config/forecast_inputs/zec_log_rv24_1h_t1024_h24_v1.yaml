@@ -1,0 +1,11 @@
+schema: 1
+id: zec_log_rv24_1h_t1024_h24_v1
+scope: [ZECUSDT]
+grid: {interval: 1h, context_bars: 1024}
+horizon: {steps: 24}
+targets:
+  - name: zec_log_rv24
+    source: {symbol: ZECUSDT, field: ohlc, interval: 1h}
+    transform: ln_rv24_v1
+past_covariates: []
+past_future_covariates: []
