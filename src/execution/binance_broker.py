@@ -458,6 +458,7 @@ class BinanceMarginBroker:
                 "entry_order_id": p.get("order_id"),
                 "sl": p.get("sl"), "tp": p.get("tp"),
             }
+            self._closed_dust_cap = 0.0
             self._pending = None
             self._events.append(BrokerEvent("fill", self.symbol, int(fill_ts),
                                             float(self._from_exec_price(entry, fx)), float(net),
@@ -576,6 +577,7 @@ class BinanceMarginBroker:
                          "partial_done": bool(partial_done),
                          "partial_ts": int(partial_ts or 0),
                          "partial_order_id": (str(partial_order_id) if partial_order_id is not None else None)}
+        self._closed_dust_cap = 0.0
         self._pending = None
 
     def mark_partial_exit(self, *, sl: float, tp: float, partial_ts: int,

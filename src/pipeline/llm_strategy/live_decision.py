@@ -457,7 +457,11 @@ def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int
                 log_event(_STAGE, "warm_worker_fallback", level="warn", symbol=sym, error=str(exc)[:200])
         env = os.environ.copy()
         env["DATA_ROOT"] = str(data_root_for(cfg))
-        prof_name = (cfg.get("timeframes") or {}).get("profile") if isinstance(cfg, dict) else None
+        env["BINARYSTAR_FORECAST_LOCK_HELD"] = "1"
+        prof_name = (
+            ((cfg.get("data") or {}).get("profile") or (cfg.get("timeframes") or {}).get("profile"))
+            if isinstance(cfg, dict) else None
+        )
         if prof_name:
             env["TIMEFRAME_PROFILE"] = str(prof_name)
         proc = subprocess.run(
@@ -668,9 +672,15 @@ class LLMLiveCycle:
         # 8) Build Step2 Observation at ts and evaluate deterministic Python Light Gate
         obs = ensure_observation(sym, ts, cfg)
         if not isinstance(obs, dict):
+            attempts = self._record_cutoff_failure(cutoff_ms)
             log_event(_STAGE, "cycle_skipped", level="warn", symbol=sym, run_id=run_id,
-                      ts=ts, cutoff_ms=cutoff_ms, reason="missing_observation")
-            return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "missing_observation"}
+                      ts=ts, cutoff_ms=cutoff_ms, reason="missing_observation",
+                      attempts=attempts, max_retries=self.max_cutoff_retries)
+            return {
+                "ts": ts, "cutoff_ms": cutoff_ms, "history": h,
+                "skipped": "missing_observation", "attempts": attempts,
+                "retryable": attempts < self.max_cutoff_retries,
+            }
         gate = evaluate_light_gate(obs, gate_cfg)
         gate_dict = gate.to_dict()
         micro_tf = ((obs.get("timeframes") or {}).get("micro") or {})

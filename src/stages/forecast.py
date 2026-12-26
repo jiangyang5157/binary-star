@@ -113,10 +113,19 @@ def _evaluate(spec_id: str, model_id: str, start: str | None, end: str | None,
 
 
 def _refresh(symbol: str, now_ms: int | None, fetch: bool = False) -> int:
+    import contextlib
+    import os
     from src.pipeline.forecast.ondemand import forecast_lock, refresh_latest
 
     cfg = load_system_config()
-    with forecast_lock(cfg):
+    # Skip re-acquiring flock when invoked as a child of a parent already holding forecast_lock(cfg)
+    # (prevents cross-process self-deadlock on warm-worker -> one-shot subprocess fallback).
+    lock_cm = (
+        contextlib.nullcontext()
+        if os.environ.get("BINARYSTAR_FORECAST_LOCK_HELD") == "1"
+        else forecast_lock(cfg)
+    )
+    with lock_cm:
         result = refresh_latest(symbol, cfg, now_ms=now_ms, fetch=fetch)
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result.get("status") == "ok" else 1

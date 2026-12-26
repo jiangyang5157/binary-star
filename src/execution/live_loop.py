@@ -543,6 +543,11 @@ class LiveLoop:
                       error=str(exc)[:300], mode="paper")
             self._capture_snapshot()
 
+    def _latest_decision(self, now: int):
+        if self.mode == "live" and _accepts_kwarg(self.source.latest, "now_ms"):
+            return self.source.latest(self.symbol, as_of=now, now_ms=now)
+        return self.source.latest(self.symbol, as_of=now)
+
     def _apply_completed_async_cycle(self, now: int) -> bool:
         """Apply a finished background cycle_fn result on the main loop thread."""
         with self._cycle_lock:
@@ -555,7 +560,7 @@ class LiveLoop:
             self._record_cycle_success()
             self.last_cycle_ts = ts
             self.cycles += 1
-            v = self.source.latest(self.symbol, as_of=now)
+            v = self._latest_decision(now)
             if v is not None:
                 self._last_decision = {"ts": int(v.ts), "action": v.action,
                                        "decision_ref": v.decision_ref, "release": v.release,
@@ -635,7 +640,7 @@ class LiveLoop:
             if (not self._equity_initialized) or cycle_runnable or async_completed:
                 self._refresh_equity("start" if not self._equity_initialized else "cycle", now)
             # Notify actionable new decision BEFORE runner.on_bar consumes an immediate MARKET entry.
-            v_pre = self.source.latest(self.symbol, as_of=now)
+            v_pre = self._latest_decision(now)
             if v_pre is not None and (self._last_decision or {}).get("decision_ref") != v_pre.decision_ref:
                 self._last_decision = {"ts": int(v_pre.ts), "action": v_pre.action,
                                        "decision_ref": v_pre.decision_ref, "release": v_pre.release,
@@ -666,7 +671,7 @@ class LiveLoop:
                             self.last_cycle_ts = ts
                             self.cycles += 1
                             self._sync_counterfactual_audit()
-                            v = self.source.latest(self.symbol, as_of=now)
+                            v = self._latest_decision(now)
                             if v is not None:
                                 self._last_decision = {"ts": int(v.ts), "action": v.action,
                                                        "decision_ref": v.decision_ref, "release": v.release,

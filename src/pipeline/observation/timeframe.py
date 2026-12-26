@@ -491,7 +491,7 @@ def _volume_block(df: pd.DataFrame, cfg: dict, interval_min: float, ts: Optional
     return {
         "volume": vol_info, "cvd": cvd_info, "obv": obv_info, "cmf": cmf_info,
         "vwap": vwaps, "price_volume_corr_20": corr,
-        "_series": {"obv": obv_s, "cvd_cum": net.cumsum()},
+        "_series": {"obv": obv_s, "cvd_cum": (net.cumsum() if has_tbq else None)},
     }
 
 

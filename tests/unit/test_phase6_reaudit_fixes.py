@@ -179,3 +179,77 @@ def test_dust_exit_does_not_readopt_orphan_and_rate_limit_fails_fast(tmp_path):
     assert llm_client.LLMRateLimitError("429").is_rate_limit is True
     assert isinstance(json.dumps({"ok": True}), str)
     assert callable(runner.run_single_llm_strategy) and callable(live_decision.LLMLiveCycle)
+
+
+def test_p0_forecast_lock_child_no_self_deadlock_and_p1_fixes(tmp_path, monkeypatch):
+    """Verify P0 cross-process forecast_lock child fallback & 4 P1 fixes."""
+    import os
+    import subprocess
+    import sys
+
+    from src.pipeline.forecast.ondemand import forecast_lock
+    from src.pipeline.observation.timeframe import build_timeframe
+    from src.execution.live_loop import LiveLoop
+
+    # 1) P0: Parent holds forecast_lock(cfg); child with BINARYSTAR_FORECAST_LOCK_HELD=1 MUST NOT deadlock!
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+    env = os.environ.copy()
+    env["DATA_ROOT"] = str(tmp_path)
+    env["BINARYSTAR_FORECAST_LOCK_HELD"] = "1"
+    with forecast_lock(cfg):
+        proc = subprocess.run(
+            [sys.executable, "-c",
+             "from src.stages import forecast as fs; "
+             "from src.pipeline.forecast import ondemand; "
+             "ondemand.refresh_latest = lambda *a, **kw: {'status': 'ok'}; "
+             "raise SystemExit(fs._refresh('BTCUSDT', None, False))"],
+            env=env, capture_output=True, text=True, timeout=10, check=False,
+        )
+    assert proc.returncode == 0, f"child self-deadlocked or failed: {proc.stderr}"
+
+    # 2) P1: Missing taker_buy_quote must NOT export bogus cvd_cum or fake CVD divergence!
+    bars = [
+        {"open_time": 1_700_000_000_000 + i * 900_000, "open": 100.0 + i * 0.5,
+         "high": 101.0 + i * 0.5, "low": 99.5 + i * 0.5, "close": 100.5 + i * 0.5,
+         "volume": 100.0, "quote_volume": 10000.0}
+        for i in range(60)
+    ]
+    tf_out = build_timeframe(bars, "15m", 15, {})
+    assert tf_out["volume"]["volume"]["taker_buy_ratio"] is None
+    assert tf_out["volume"]["cvd"]["state"] == "neutral"
+    assert not any(d.get("indicator") == "cvd" for d in (tf_out.get("divergences") or []))
+
+    # 3) P1: LLMLiveCycle missing_observation returns retryable=True until max_cutoff_retries
+    monkeypatch.setattr("src.store.history.ensure_history", lambda *a, **kw: {"fetched": 0})
+    monkeypatch.setattr("src.stages.observation.ensure_observation", lambda *a, **kw: None)
+    cyc = live_decision.LLMLiveCycle(has_open_position_fn=lambda: False, max_cutoff_retries=2, mode="live")
+    r1 = cyc("BTCUSDT", cfg, 1_798_088_400_000 - 900_000)
+    r2 = cyc("BTCUSDT", cfg, 1_798_088_400_000 - 900_000)
+    assert r1["skipped"] == "missing_observation" and r1["retryable"] is True and r1["attempts"] == 1
+    assert r2["skipped"] == "missing_observation" and r2["retryable"] is False and r2["attempts"] == 2
+
+    # 4) P1: LiveLoop._latest_decision passes now_ms=now in live mode so stale MARKET alerts aren't sent
+    class _NowSpySource:
+        def __init__(self):
+            self.seen_now = None
+
+        def latest(self, sym, *, as_of=None, now_ms=None):
+            self.seen_now = now_ms
+            return None
+
+    class _DummyBroker:
+        def get_position(self, sym): return None
+        def on_bar(self, bar): pass
+        def drain_events(self): return []
+        def account_equity_usdt(self): return 1000.0
+        def cancel_all_symbol_orders(self, sym): return True
+
+    spy = _NowSpySource()
+    from src.pipeline.data import load_system_config
+    sys_cfg = load_system_config()
+    sys_cfg = {**sys_cfg, "data": {**sys_cfg["data"], "root": str(tmp_path)}}
+    loop = LiveLoop("BTCUSDT", cfg=sys_cfg, broker=_DummyBroker(), decision_source=spy,
+                    cycle_fn=lambda *a: {}, min_decision_ts=0, tick_seconds=60.0)
+    loop._latest_decision(1_798_088_900_000)
+    assert spy.seen_now == 1_798_088_900_000
+

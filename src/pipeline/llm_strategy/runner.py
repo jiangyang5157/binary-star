@@ -176,7 +176,7 @@ def prepare_run(
             "symbol": sym,
             "read_only": True,
             "freshness": {
-                "latest_1h_bar_ts_ms": bar_open_ms,
+                "latest_1h_bar_ts_ms": (bar_open_ms if macro_ms == HOUR else None),
                 "latest_forecast_as_of_ms": None,
                 "forecast_information_cutoff_ms": cutoff,
                 "lag_hours": 0.0,

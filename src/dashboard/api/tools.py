@@ -324,12 +324,14 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) ->
             cmd = [python, "-m", "src.stages.forecast", "refresh", "--symbol", sym]
             if nf:
                 cmd.append("--fetch")
+            sub_env = os.environ.copy()
+            sub_env["BINARYSTAR_FORECAST_LOCK_HELD"] = "1"
             proc = subprocess.run(
                 cmd,
                 cwd=str(resolve_project_root()),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                env=os.environ.copy(),
+                env=sub_env,
                 timeout=600,
                 check=False,
             )
