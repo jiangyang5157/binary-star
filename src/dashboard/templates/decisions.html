@@ -2,13 +2,13 @@
 {% block body_class %}v2-page{% endblock %}
 {% block title %}Decisions — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Decisions</h2><span class="hint">Decision log · Python strategy / portfolio + LLM single-run</span></div>
+<div class="section-head"><h2>Decisions</h2><span class="hint">LLM Live &amp; Single-Run decision log</span></div>
 <div id="v2-banner"></div>
 <section class="card" style="padding:0;overflow:hidden">
   <div class="filters-bar"><div class="filters">
     <div class="field tight"><label class="lbl" for="d2-symbol">Symbol</label><select class="input" id="d2-symbol"><option value="">All</option></select></div>
     <div class="field tight"><label class="lbl" for="d2-action">Action</label><select class="input" id="d2-action"><option value="">All</option><option value="enter" selected>ENTER</option><option value="hold">HOLD</option></select></div>
-    <div class="field tight"><label class="lbl" for="d2-source">Source</label><select class="input" id="d2-source"><option value="">All</option><option value="strategy">Strategy</option><option value="portfolio">Portfolio</option><option value="llm">LLM single-run</option></select></div>
+    <div class="field tight"><label class="lbl" for="d2-source">Source</label><select class="input" id="d2-source"><option value="">All</option><option value="llm">LLM (Live + Single Run)</option></select></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn sm" id="d2-refresh">Refresh</button></div>
     <span class="spacer"></span><span class="small muted" id="d2-count">—</span>
   </div></div>
@@ -18,4 +18,4 @@
 <div class="section-head"><h2>Detail</h2><span class="hint">order / rationale / validation / outcome audit</span></div>
 <section class="card" id="d2-detail"><div class="empty">Click a decision row.</div></section>
 {% endblock %}
-{% block scripts %}<script src="/static/dash_core.js"></script><script src="/static/dash_views.js"></script><script src="/static/dashboard.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/dash_core.js?v=20261226c"></script><script src="/static/dash_views.js?v=20261226c"></script><script src="/static/dashboard.js?v=20261226c"></script>{% endblock %}

@@ -16,7 +16,7 @@
       var running = Object.keys(live.sessions || {}).filter(function (s) { return (live.sessions[s] || {}).running; });
       var paperRunning = Object.keys(live.paper_sessions || {}).filter(function (s) { return (live.paper_sessions[s] || {}).running; });
       var liveMsg = live.available ? ("LIVE READY — real Start sends real orders" + (running.length ? " · running " + running.join(", ") : "") + (paperRunning.length ? " · paper " + paperRunning.join(", ") : "")) : "LIVE NOT CONFIGURED — Paper Live only";
-      banner("v2-banner", "Research selected counterfactual + actual execution (executed_order, paper/live). " + liveMsg + ".", "warn");
+      banner("v2-banner", "Pure-LLM live execution + counterfactual audits. " + liveMsg + ".", "warn");
       var data = await api("/api/overview"); var perf = await api("/api/performance?basis=llm");
       var perfA = await api("/api/performance?basis=actual");
       var dec = await api("/api/decisions?limit=6&action=enter"); var aud = await api("/api/audits?limit=6");

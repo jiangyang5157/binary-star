@@ -48,7 +48,7 @@
         var tag = tk === "live_loop" ? "LLM audit (loop)" : (tk ? "LLM audit (" + tk + ")" : "LLM audit");
         return badge(tag, "gold");
       }
-      return r && r.counterfactual ? badge("legacy counterfactual", "warn") : badge((r && r.basis) || "—", "neutral");
+      return r && r.counterfactual ? badge("counterfactual", "warn") : badge((r && r.basis) || "—", "neutral");
     }
     var m = r.mode ? String(r.mode).toLowerCase() : "";
     return badge("ACTUAL" + (m ? " (" + m + ")" : ""), "bull");
@@ -83,14 +83,14 @@
     }).join("") + '</div>';
   }
   function decisionRows(rows, clickable, withSource) {
-    if (!rows || !rows.length) return '<tr><td colspan="' + (withSource ? 9 : 8) + '" class="muted" style="padding:24px;text-align:center">No decisions for this filter. Generate strategy decisions first or switch Action.</td></tr>';
+    if (!rows || !rows.length) return '<tr><td colspan="' + (withSource ? 9 : 8) + '" class="muted" style="padding:24px;text-align:center">No LLM decisions for this filter yet.</td></tr>';
     return rows.map(function (r) {
       var a = r.audit; var out = a ? outcomeBadge(a.exit_reason) + ' <span class="mono">' + rowNum(a.pnl_r) + 'R</span>' : '<span class="muted">—</span>';
       return '<tr' + (clickable ? ' data-dec="' + esc(r.symbol + "|" + r.key) + '" style="cursor:pointer"' : '') + '><td class="mono" data-label="Time">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td>' + (withSource ? '<td data-label="Source">' + sourceBadge(r.source_stage, r) + '</td>' : '') + '<td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td class="num" data-label="Priority">' + esc(r.priority == null ? "—" : r.priority) + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Action">' + (r.source_stage === "llm_strategy_run" && r.source_action ? badge(r.source_action, r.action === "enter" ? "gold" : "neutral") : actionBadge(r.action)) + '</td><td class="small muted" data-label="Suppressed">' + esc((r.suppressed_by_priority || []).join(", ") || "—") + '</td><td data-label="Outcome">' + out + '</td></tr>';
     }).join("");
   }
   function decisionTable(rows, clickable, withSource) {
-    if (!rows || !rows.length) return '<div class="empty">No decisions yet. Generate strategy decisions first.</div>';
+    if (!rows || !rows.length) return '<div class="empty">No LLM decisions yet.</div>';
     return '<table class="table"><thead><tr><th>Time</th><th>Symbol</th>' + (withSource ? '<th>Source</th>' : '') + '<th>Release</th><th class="num">Priority</th><th>Side</th><th>Action</th><th>Suppressed</th><th>Outcome</th></tr></thead><tbody>' + decisionRows(rows, clickable, withSource) + '</tbody></table>';
   }
   function auditRows(rows) {

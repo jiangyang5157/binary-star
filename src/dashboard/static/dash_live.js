@@ -239,10 +239,7 @@
       var eqAttrs = "";
       var eqReadonly = " readonly";
       var eqHelp = isPaper ? 'Default 1000 · risk base = cap if set, else 1000.' : ('as of ' + esc(eqTs) + ' · Start / each cycle' + (s.equity_error ? ' · <span style="color:#e07a7a">' + esc(s.equity_error) + '</span>' : ''));
-      var stratMode = (running || stopping) ? (s.strategy_mode || st.strategy || "llm") : (st.strategy || "llm");
-      var pipeHtml = stratMode === "llm"
-        ? '<div class="strat-pipe" title="Active LLM execution workflow"><span class="sp-dot' + (running ? '' : ' idle') + '"></span><span class="sp-step">1h Bar</span><span class="sp-sep">→</span><span class="sp-step">Light Gate</span><span class="sp-sep">→</span><span class="sp-step">TimesFM</span><span class="sp-sep">→</span><span class="sp-step hi">LLM</span><span class="sp-sep">→</span><span class="sp-step">Hard Guard</span><span class="sp-sep">→</span><span class="sp-step">Limit+OCO</span></div>'
-        : '<div class="strat-pipe" title="Active deterministic rules workflow"><span class="sp-dot' + (running ? '' : ' idle') + '"></span><span class="sp-step">15m Bar</span><span class="sp-sep">→</span><span class="sp-step">Observation</span><span class="sp-sep">→</span><span class="sp-step hi">Python Rules</span><span class="sp-sep">→</span><span class="sp-step">Order</span></div>';
+      var pipeHtml = '<div class="strat-pipe" title="Active Pure-LLM execution workflow"><span class="sp-dot' + (running ? '' : ' idle') + '"></span><span class="sp-step">1h Bar</span><span class="sp-sep">→</span><span class="sp-step">Light Gate</span><span class="sp-sep">→</span><span class="sp-step">TimesFM</span><span class="sp-sep">→</span><span class="sp-step hi">LLM</span><span class="sp-sep">→</span><span class="sp-step">Hard Guard</span><span class="sp-sep">→</span><span class="sp-step">One-Shot OCO</span></div>';
       var html = '<section class="card live-symbol-card mode-' + esc(smode) + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState +
           (s.run_id ? '<span class="small muted mono">run ' + esc(s.run_id) + '</span>' : '') + '<span class="spacer"></span>' +
