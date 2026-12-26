@@ -505,12 +505,19 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
 
 /* Click-triggered mobile-friendly info badge (?) & popover */
 .info-tip {
+  position: relative;
   display: inline-grid; place-items: center;
-  width: 18px; height: 18px; border-radius: 50%;
+  width: 20px; height: 20px; padding: 0; margin: 0 2px;
+  border-radius: 50%; background: transparent;
   border: 1px solid var(--border-strong); color: var(--text-muted);
-  font: 600 10.5px/1 var(--font-mono); cursor: pointer; vertical-align: middle;
+  font: 600 11px/1 var(--font-mono); cursor: pointer; vertical-align: middle;
   user-select: none; -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+/* Expanded invisible 36x36 touch halo for easy fingertip tapping on mobile */
+.info-tip::after {
+  content: ""; position: absolute; inset: -8px;
 }
 .info-tip.is-open, .info-tip:focus-visible {
   color: var(--gold); border-color: var(--gold);
