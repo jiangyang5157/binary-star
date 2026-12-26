@@ -1,6 +1,7 @@
-# Decision grid / micro × N（2026-12-19；2026-12-20 更新）
+# Decision grid / micro × N（2026-12-26 Synced）
 
-> **2026-12-20 更新：已统一切到 15m。** canonical = `data/live_fut_15m/` + profile `15m_1h_m15`（micro 15m × 1 → 15m decision grid）；live 与 research 使用同一配置。旧 30m `data/` 已删除；raw 15m/1h history 已移入 `data/live_fut_15m/<SYM>/history/`；旧 30m 研究结果/报告保留为历史 baseline。15m 当前仅 30d pilot artifacts，正在扩 360d。下面 2026-12-19 的 30m 内容为历史记录。
+> **Current (2026-12-26)**: canonical root = `data/live_fut_15m/`, active profile = `15m_1h_m15` (micro = `15m`, macro = `1h`, 5 symbols: `BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`).
+> Under the Pure-LLM architecture, **strategy evaluation** runs on the `1h` macro-bar cadence (profile-driven Light Gate + macro-bar cooldown: `4×macro` after ORDER, `2×macro` after HOLD with breakout/volume_surge bypass), while **execution & One-Shot ExitPolicy** run on the non-blocking **15-second fast heartbeat** (`15m` closed bars for Paper Live / offline audits). Legacy Step4 Python rules were retired on 2026-12-26; the sections below are preserved as historical 30m→15m migration records.
 
 ## 现状（不能静默改）
 

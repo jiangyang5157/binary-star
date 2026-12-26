@@ -1,8 +1,8 @@
-# Live operations — 2026-12-24
+# Live operations — 2026-12-26
 
-> Current operator instructions. There is **no Arm/Disarm step** in the current
-> dashboard. Live starts per symbol after credential availability and explicit
-> confirmation. See [current-workflows.md](current-workflows.md) for the flow.
+> Current operator instructions for the Pure-LLM 5-symbol Live system.
+> There is **no Arm/Disarm step** in the dashboard; Real Live starts per symbol or via **Start All** after Binance credentials check and explicit confirmation.
+> See [current-workflows.md](current-workflows.md) for the end-to-end flow.
 
 ## Start the dashboard
 
@@ -11,91 +11,49 @@ cd /Users/yangjiang/workspace/binary-star
 ./scripts/run_dashboard.sh
 ```
 
-- `run_dashboard.sh` starts only the dashboard server; it does not start a live
-  loop and does not place orders.
-- Open `http://127.0.0.1:8123/live`. Choose a symbol and press **Start Live**
-  (explicit confirmation). Without Binance Spot Margin Cross credentials the
-  page reports LIVE NOT CONFIGURED; Paper Live still works.
-- Keep the Terminal open. The wrapper starts `caffeinate -s -i -w <pid>`; macOS
-  can idle-sleep on AC without it. `--no-caffeinate` skips that guard.
-- Do not run a second server for the same `data/live_fut_15m/` root:
-  `data/live_fut_15m/live.lock` refuses a second live Start.
-- Ctrl-C stops the server and the in-memory loops. Existing positions are
-  **not** auto-closed; exchange SL/TP/OCO remains.
+- `run_dashboard.sh` starts only the dashboard server (`http://127.0.0.1:8123`); it never auto-starts Live loops or places orders.
+- Open `http://127.0.0.1:8123/live`. Configure or select a saved preset (`live_presets/v2`, persisted in `data/live_fut_15m/live_presets.json`), then click per-symbol **Start Live** or batch **Start All** (explicit confirmation). Without Binance Cross Margin credentials the page reports LIVE NOT CONFIGURED; Paper Live still works.
+- Keep the Terminal open. The wrapper runs `caffeinate -s -i -w <pid>` so macOS will not idle-sleep (`--no-caffeinate` disables it).
+- Do not launch a second server against `data/live_fut_15m/`: `data/live_fut_15m/live.lock` (`fcntl.flock`) refuses concurrent live ownership.
+- Stopping the server gracefully stops in-memory loops (via FastAPI `_lifespan`) and cancels unfilled pending orders. Open positions are **not** auto-closed; exchange-side SL/TP OCO orders remain active on Binance.
 
-## Safety model / current rules
+## Active runtime & safety model
 
-- One owner per symbol; a pending order or open position blocks a new entry in
-  that symbol.
-- One release per symbol today: BTCUSDT `btc_pdva_r1`, XAUTUSDT
-  `xaut_pdva_short_r1` (both priority 10, `read_mode: none`).
-- `market` entries: a newer ENTER can replace a pending market entry.
-  A resting `limit` is held until fill/timeout and is not replaced by a newer
-  ENTER (unless stopped/cancelled).
-- Fixed SL/TP through OCO; no live position timeout; research audit can use its
-  own declared horizon.
-- Risk base = cap if set, else account equity; the cap is also the notional cap.
-  No global daily-loss halt and no flatten-all.
-- **Stop** stops new decisions for that symbol only; it does not close an open
-  position. After Stop, an unresolved pending/position keeps the session card
-  and blocks mode switching / same-symbol restart.
-- Paper Live uses PaperBroker and a separate paper ledger; it never sends
-  Binance orders. Real Live and Paper Live share the same decision/risk path.
-- A confirmed LLM single-run LIMIT uses the independent margin OTOCO sender
-  (working LIMIT + post-fill TP/SL OCO, both quantities = ticket qty). It does
-  not use the LiveLoop/ExecutionRunner one-owner path and is not blocked by a
-  normal live session, pending order or existing position.
+- **Universe (5 symbols, `config/instruments.yaml`)**: `BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`.
+- **Strategy Engine**: Pure-LLM (`config/llm_strategy.yaml`, Gemini native `gemini-flash-lite-latest`, `llm_strategy_v1` prompt), guarded by YAML-configured **Light Gate** (macro-bar boundary & outcome-aware cooldown: `4×macro` after ORDER, `2×macro` after HOLD with fresh breakout/volume_surge bypass) and **Hard Guard** (`fee_r <= 0.25`, `min_rr_gross >= 1.0`).
+- **Two-speed loop**:
+  - **15-second fast heartbeat**: monitors fills, places/verifies OCO protection, and evaluates **One-Shot ExitPolicy v2** (`config/execution.yaml`: at `≥ +1.0R`, closes `70%` at market, moves SL to `entry + 0.15R`, and lifts runner TP to `max(orig_tp, 2.0R)` — persisted in ledger for restart idempotency).
+  - **Non-blocking `async_cycle` worker**: runs history refresh → Step2 Observation → Light Gate → warm-worker TimesFM → LLM so the 15s execution heartbeat never stalls.
+- **One owner per symbol**: an open position blocks new entries; a resting unfilled `LIMIT` can only be safely replaced after post-cancel atomic re-check confirms zero fill.
+- **Execution pair & stablecoin mapping**: signal/research stays on `USDT` perpetual data; each symbol optionally supports `execution_symbol` (`FDUSD` / `USDC`) with live FX bridge & depeg circuit breaker (`max_stablecoin_depeg_pct`). All 5 symbols run on `USDT` by default.
+- **Risk sizing**: risk base = `cap_usdt` if set, else real-time Cross Margin equity; `cap_usdt` also caps notional. No daily-loss halt and no global `max_concurrent_positions`.
+- **Paper Live isolation**: uses `PaperBroker`, `transport.mode="paper"`, and separate ledger `data/live_fut_15m/paper_live/<SYM>/execution/ledger.jsonl`. Real Live and Paper Live cannot run simultaneously.
+- **Manual OTOCO isolation**: confirmed single-run LIMIT orders from `/tools` or `scripts/manual_margin_order.py` use the independent OTOCO path and reject `live_loop` runs.
 
-## Check status / logs
+## Check status, logs & storage GC
 
 ```bash
 curl -s http://127.0.0.1:8123/api/live | python3 -m json.tool
 lsof -nP -iTCP:8123 -sTCP:LISTEN
 tail -f data/live_fut_15m/logs/app.jsonl
+python3 scripts/data_gc.py          # safe dry-run check for old observation/forecast caches
 ```
 
-- `/live` auto-refreshes; check a symbol's `running`/`cycles`, `pending`,
-  `position`, `blocked`, `last_error`.
-- `/logs` auto-refreshes while enabled; filter by symbol/level/flow.
-- `Logs` uses `data/live_fut_15m/logs/app.jsonl`; `log_event` rotates at 10MB
-  (`app.jsonl.1`). Older snapshots are in `logs_archive` / `data/logs/archive`.
-- `/api/audits?basis=actual` and `/api/performance?basis=actual` are the real
-  execution views; research counterfactual is separate.
+- `/live` auto-refreshes; verify per-symbol `running`, `cycles`, `pending`, `position`, `blocked`, and `last_error`.
+- `/logs` reads `data/live_fut_15m/logs/app.jsonl` (10 MB × 10 rotating backups; routine 2xx polling GETs silenced).
+- `/performance` defaults to `Actual — Live` with dynamic **By Symbol** Net R attribution; `/audits` shows two-leg One-Shot timelines and supports on-demand **Run LLM Audit** (`llm_outcome_audit`).
 
-## Stop / recovery
+## Stop & recovery
 
-- Per symbol: **Stop Live** — stops that loop only; does not close a position.
-- There is no global Disarm control. Stop each active symbol before switching
-  mode; Ctrl-C stops the server. Never use a second server to take over.
-- Avoid restarting/stopping with a pending order or open position when possible.
-  On restart, an unfilled pending order is cancelled (`restart_pending_cleanup`);
-  positions/OCO remain exchange-side.
-- If the loop is stopped with a position still open, the card warns that the de
-  facto position is no longer managed by that loop; SL/TP/OCO remain on Binance.
-- Check `execution/protect ok=true` logs after fills. If OCO protection fails,
-  the existing code attempts an emergency market close and logs the error.
-
-## Overnight checklist
-
-1. Start dashboard; open `/live`; confirm LIVE READY.
-2. Start each desired symbol (explicit confirmation). Verify RUNNING, cycles
-   advancing, no blocked/last_error.
-3. Check `equity_usdt`, position/pending, and OCO protection where relevant.
-4. Do not kill/restart the server with a pending order or open position unless
-   necessary. Keep the Terminal and caffeinate alive.
-5. Morning: `/live`, `/logs` (errors/warnings), `/audits` actual,
-   `/performance` actual.
+- Per symbol: **Stop Live**, or batch **Stop All** — cancels unfilled pending orders and stops new cycles without closing open positions.
+- Avoid manually trading active live symbols on the same Cross Margin account while Live loops are running (a manual fill can be detected as an external/orphan position); transferring USDT collateral in/out is fine.
+- On restart, `reconcile()` aligns ledger state with Binance Cross Margin balances/orders, cancels stale pending orders (`restart_pending_cleanup`), and preserves existing exchange OCO protection.
 
 ## Relevant files
 
 - `scripts/run_dashboard.sh` — foreground launcher + macOS caffeinate
-- `src/dashboard/server.py` — dashboard server (`--no-reload`)
-- `src/execution/live_loop.py` — per-symbol LiveLoop (Start/Stop; legacy `arm_live` functions are not dashboard routes)
-- `docs/notes/current-workflows.md` — current flow and artifact map
-- `docs/IMPLEMENTATION_PROGRESS.md` — what is implemented, limitations
-
-## Timing note
-
-Current profile is `15m_1h_m15`: 15m decision grid, 1h macro, default loop tick
-15s. Equity is fetched at Start and on decision cycles. Older 30m statements in
-historical docs are not current.
+- `scripts/data_gc.py` — safe retention & orphan cache garbage collector (`--dry-run` default)
+- `src/execution/live_loop.py` — per-symbol `LiveLoop` with non-blocking `async_cycle`
+- `src/execution/one_shot_manager.py` — 15s One-Shot ExitPolicy v2 manager
+- `docs/notes/current-workflows.md` — current end-to-end flow and artifact map
+- `docs/IMPLEMENTATION_PROGRESS.md` — implemented status & post-10d roadmap

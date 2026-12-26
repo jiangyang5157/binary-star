@@ -1,6 +1,36 @@
-# Data layout & path mapping (2026-12-22)
+# Data layout & path mapping（2026-12-26 Synced）
 
-All local data roots live under `data/` with uniform naming:
+> **Current canonical data root**: `data/live_fut_15m/` (configured via `config/system.yaml -> data.root`, gitignored).
+> Legacy research roots under `data/research/` were retired on 2026-12-26; see below for the 2026-12-22 rename history.
+
+## Active layout (`data/live_fut_15m/`)
+
+```text
+data/live_fut_15m/
+├── ROOT_MANIFEST.json               # Root profile & freeze metadata
+├── live_presets.json                # Named multi-symbol Live presets (live_presets/v2)
+├── live.lock / forecast.lock        # Cross-process fcntl locks
+├── logs/app.jsonl                   # Structured JSONL logs (10MB × 10 rotating backups)
+├── paper_live/<SYM>/execution/      # Isolated Paper Live ledger (never mixed with Real Live)
+├── forecast_input/<spec_id>/*.json  # Regenerable TimesFM input snapshots (4 active 1h specs × 5 symbols)
+├── forecast/timesfm3_mlx_research/  # Regenerable TimesFM forecast outputs (GC-managed)
+└── <SYM>/                           # BTCUSDT | ETHUSDT | SOLUSDT | XAUTUSDT | ZECUSDT
+    ├── history/                     # Compact Parquet raw OHLCV, funding, OI, taker (~2–24 MB/symbol)
+    ├── observation/                 # Step2 Observation JSON cache (regenerable; GC-managed)
+    ├── llm_strategy_run/            # LLM strategy decision runs (live_loop, api, chat_manual)
+    ├── llm_strategy_submission/     # Independent manual OTOCO submissions from /tools
+    ├── llm_outcome_audit/           # Counterfactual 15m audits of LLM runs (with One-Shot ExitPolicy)
+    ├── execution/ledger.jsonl       # Real Live append-only execution ledger
+    └── execution_outcome_audit/     # Actual executed trade audits
+```
+
+- **Retention & GC**: run `python3 scripts/data_gc.py` (default `--dry-run`, explicit `--execute`) to prune old `observation` JSONs and expired/orphan `forecast` / `forecast_input` caches while hard-protecting `history/`, `execution/`, `paper_live/`, `llm_strategy_*`, `*_audit/`, and `logs/`.
+
+---
+
+## Historical rename & path mapping (2026-12-22)
+
+Original uniform naming scheme introduced on 2026-12-22:
 
 ```text
 <scope>_<asset?>_<venue>_<tf>_<range>

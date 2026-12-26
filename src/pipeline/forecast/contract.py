@@ -361,10 +361,10 @@ def load_forecast_input_spec(spec_id: str) -> ForecastInputSpec:
     synth = synthesize_standard_forecast_input_spec(spec_id)
     if synth is not None:
         return synth
-    arch_path = base_dir / "archive" / f"{spec_id}.yaml"
-    if arch_path.is_file():
-        spec = parse_forecast_input_spec(_read_yaml(arch_path))
-        _require(spec.id == spec_id, f"{arch_path}: file name and id differ")
+    research_path = _root() / "research" / "forecast_eval" / "specs" / f"{spec_id}.yaml"
+    if research_path.is_file():
+        spec = parse_forecast_input_spec(_read_yaml(research_path))
+        _require(spec.id == spec_id, f"{research_path}: file name and id differ")
         return spec
     raise FileNotFoundError(path)
 

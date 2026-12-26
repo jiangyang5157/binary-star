@@ -1,6 +1,6 @@
 # Step 2 — Observation v1（策略无关 / 方向无关的市场观测）
 
-> **Historical spec（Step1/2 规格仍有效；2026-12-19 后续注）**：Step2 Observation 规格与当前实现一致；但文中涉及 **Step3 LLM/observation_read、snapshot generator（`scripts/snapshot.py`、`src/pipeline/snapshot.py`/`obs_chart.py`）、`stages/read.py`、旧 feature/distill** 的部分已过时——Step3 已退役、相关代码/脚本已删除（`config/prompts` 也不存在）。当前实际行为见 [`README.md`](../../README.md)；本文按 Step1/2 冻结规格保留。
+> **Historical spec（Step1/2 规格仍有效；2026-12-26 同步注）**：Step2 Observation 规格与当前实现一致，现作为 **Step2F TimesFM** 与 **Pure-LLM Strategy Engine**（[config/prompts/llm_strategy_v1.md](../../config/prompts/llm_strategy_v1.md)）的策略无关市场观测输入；文中涉及的旧 Step3 `observation_read`、snapshot generator（`scripts/snapshot.py`、`src/pipeline/snapshot.py`/`obs_chart.py`）、`stages/read.py` 与旧 `feature/distill` 已退役并删除。当前实际流程见 [`README.md`](../../README.md) 与 [current-workflows.md](current-workflows.md)；本文按 Step1/2 冻结规格保留。
 >
 > 新增的估算清算簇见 [design-liquidation-estimates.md](design-liquidation-estimates.md)。
 

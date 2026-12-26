@@ -1,11 +1,12 @@
-# Logging design — Step1–4 → execution → audit → dashboard（2026-12-19）
+# Logging design — Pipeline → LLM → Execution → Audit → Dashboard（2026-12-26 Synced）
 
-> 目标：**任何一条 flow 出 unexpected，都能从 `data/logs/app.jsonl` 还原“哪一步、哪个 decision/owner、为什么没下单/没成交/没 exit”。**
+> **Current (2026-12-26)**: Active log file is `<data_root>/logs/app.jsonl` → **`data/live_fut_15m/logs/app.jsonl`** (10 MB × **10 rotating backups**; routine 2xx dashboard polling GETs are silenced).
+> Real Live (`BinanceMarginBroker` + `LiveLoop` + `One-Shot ExitPolicy v2`) and Pure-LLM strategy events (`llm_strategy`, `live`, `risk`, `execution`, `execution_outcome_audit`, `llm_outcome_audit`) are all live in production; legacy Step3 `observation_read` / Step4 `strategy_decision` rows below remain for historical context only.
 > 日志是诊断数据，不是交易状态源；交易事实仍以 `execution/ledger.jsonl`、`execution_outcome_audit`、broker 为准。日志写入失败绝不阻断交易。
 
 ## 1. 位置与基本结构
 
-- 文件：`<data_root>/logs/app.jsonl`（JSONL，追加写；>10MB 轮转 `app.jsonl.1`；默认 `data/logs/app.jsonl`；gitignored）。
+- 文件：`<data_root>/logs/app.jsonl`（当前默认 `data/live_fut_15m/logs/app.jsonl`；JSONL 追加写；>10 MB 轮转保留 10 份 `app.jsonl.1`..`app.jsonl.10`；gitignored）。
 - 每条：`{"ts": ISO(UTC), "level": info|warn|error, "component": "...", "event": "...", ...fields}`。
 - `ts` 是**日志写入时间**；决策 bar 时间用 `decision_ts`，成交/退出用 `event_ts`/`exit_ts`；不要用 `ts` 存业务时间（会与保留字段冲突被丢弃）。
 - 查询：Dashboard `Logs`（v2）或 `/api/logs?flow_id=... / run_id=... / request_id=... / component=... / event=... / symbol=... / q=...`；CLI：`python3 scripts/log_query.py --flow ... --json`。
@@ -63,9 +64,9 @@
 | 某次 paper replay 不一致 | `paper/start` 参数 fresh/cap/risk/equity → `execution` → `paper/done`；看 fresh reset 是否执行（non-paper ledger 会拒绝） |
 | 重启后是否重复下单 | `execution/reconcile` status（flat/pending/open/orphan_position/missing_position）+ owner/ledger；`decision_skipped/already_handled` |
 
-## 5. Live A（P0 已实现；真实 canary 未跑）日志
+## 5. Live & Pure-LLM 实盘日志契约（已全面上线）
 
-Live loop = 每个 decision interval 跑 Step4 决策链（history → observation → strategy_decision/portfolio_decision → selected），然后由 `ExecutionRunner` 执行；**目前只实现了 paper replay；真实 Binance adapter/live loop 未接**。接入时按以下事件补齐（component=`live` / `risk` / `execution`）：
+Real Live / Paper Live 循环按 `1h` macro-bar 节奏运行 Pure-LLM 决策链（history → observation → Light Gate → TimesFM → LLM → Hard Guard），并由 15 秒心跳驱动 `ExecutionRunner` + `OneShotExitManager` 执行：
 
 - `live/session_start`：run_id、mode=live、symbol、cap(=null)、equity_start、risk_pct(decision/override)、account source、enabled_by(user)、server commit。
 - 每个 cycle：

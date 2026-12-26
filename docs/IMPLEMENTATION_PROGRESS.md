@@ -1,6 +1,6 @@
 # Implementation Progress — 2026-12-26
 
-> Current verified snapshot on branch `exp`: **387 unit tests passed** (`pytest -q`),
+> Current verified snapshot on branch `exp`: **390 unit tests passed** (`pytest -q`),
 > `scripts/config_validate.py` **0 errors / 0 warnings**, all JS modules pass `node --check`.
 > Workflow map: [notes/current-workflows.md](notes/current-workflows.md) · Index: [README.md](README.md).
 

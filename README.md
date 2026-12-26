@@ -1,6 +1,6 @@
 # BinaryStar — Totally-LLM Live Trading & Research Framework
 
-> Current snapshot: **2026-12-26** · branch `exp` · **387 tests passed** · `config_validate.py` 0 errors / 0 warnings.
+> Current snapshot: **2026-12-26** · branch `exp` · **390 tests passed** · `config_validate.py` 0 errors / 0 warnings.
 > Start with [`docs/README.md`](docs/README.md) · status: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · workflows: [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · roadmap: [`TODO.md`](TODO.md).
 
 ---
@@ -36,7 +36,7 @@ Step1 Raw History (15m/1h klines + futures derived)
   - `config/execution.yaml` — `taker_fee_rate` and `one_shot_exit:` parameters.
   - `config/system.yaml` & `config/timeframes/` — canonical data root (`data/live_fut_15m/`), active profile (`15m_1h_m15`), `cross_assets`.
   - `config/observation.yaml` — Step2 Observation indicators/levels/positioning config.
-  - `config/forecast_inputs/` — 4 canonical 1h targets synthesized dynamically in code (historical ablation specs archived under `config/forecast_inputs/archive/`).
+  - `config/forecast_inputs/` — 4 canonical 1h targets synthesized dynamically in code (optional `<spec_id>.yaml` overrides).
 
 ---
 
@@ -69,7 +69,7 @@ Step1 Raw History (15m/1h klines + futures derived)
 - **`/audits`**: Actual (Live / Paper) and LLM Counterfactual (`llm_outcome_audit`, incl. Single Run) audits with `Run LLM Audit`, `MANUAL` filter, and One-Shot two-leg exit timelines.
 - **`/performance`**: Live-first (`Actual — Live` default) `4×2` KPIs, equity curve, `By Symbol` attribution bars, `TP / BE / SL / MANUAL` composition, One-Shot rate, and `LIMIT vs MARKET` breakdown.
 - **`/data`**: live Runtime Brain cards (Profile, LLM, Light Gate, One-Shot ExitPolicy, Hard Guard), Instruments & Execution Pair table, and Pipeline & Artifact Health.
-- **`/logs`**: structured `data/logs/app.jsonl` viewer (10-file rotation, quiet 2xx polling).
+- **`/logs`**: structured `data/live_fut_15m/logs/app.jsonl` viewer (10-file rotation, quiet 2xx polling).
 
 > Security note: Dashboard binds to `127.0.0.1` only. Never expose port `8123` publicly without adding authentication/CSRF protection.
 
@@ -105,4 +105,7 @@ python3 -m src.stages.llm_outcome_audit --symbol BTCUSDT
 
 # Manual Binance Cross Margin CLI (dry-run by default)
 python3 scripts/manual_margin_order.py status --symbol BTCUSDT
+
+# Safe data GC for old observation & orphan forecast JSON caches (dry-run by default)
+python3 scripts/data_gc.py --keep-days 30
 ```
