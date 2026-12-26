@@ -55,7 +55,10 @@
 - [x] **Completed in 2026-12-26 Wave 2 execution hardening**:
   - `binance_broker.py` / `execution_runner.py`: poll `get_margin_order()` when a pending `MARKET` order stays `net == 0` across 2 polls and clear expired/cancelled/rejected orders cleanly.
   - `live_loop.py`: added non-blocking `async_cycle` worker thread in `start_live()` so 15s fill/OCO/One-Shot heartbeat never stalls behind TimesFM/LLM cycles.
-- [ ] **Remaining P2**:
+- [ ] **Remaining P2 (Deferred to Post-10-Day Review Window)**:
+  - Split pure Light Gate + cooldown logic out of `src/pipeline/llm_strategy/live_decision.py` into a dedicated `light_gate.py` (best done alongside post-10d Light Gate tuning).
+  - Add a one-command static-check script (`scripts/check.sh`: `ruff` + `mypy` on `src/execution/protocols.py` + `config_validate.py` + `pytest`).
+  - Remove remaining read-only legacy `portfolio_decision` / `strategy_decision` compatibility glue (~56 refs across Dashboard/decision source) once pure-LLM live history supersedes old Step4 views.
   - Optional repeatable browser smoke tests for Dashboard.
 
 ---
