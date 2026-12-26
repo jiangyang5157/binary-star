@@ -1,98 +1,46 @@
-# BinaryStar documentation index
+# BinaryStar Documentation Index
 
-> Last reviewed: **2026-12-24**.
-> When docs conflict, use this precedence: **code/tests → README.md +
-> IMPLEMENTATION_PROGRESS.md + current-workflows.md → design docs → archive**.
+> Last reviewed: **2026-12-26** (post Pure-LLM & Architecture Polish).
+> Precedence when docs conflict: **code & tests → `README.md` + `IMPLEMENTATION_PROGRESS.md` + `notes/current-workflows.md` → topic design docs → `archive/`**.
 
-## Read first
+## Read First
 
 | Document | What it answers |
 |---|---|
-| [README.md](../README.md) | Project entry point, commands, current snapshot |
-| [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md) | What is implemented today, what is not, known gaps |
-| [notes/current-workflows.md](notes/current-workflows.md) | Data → 蒸馏 → TimesFM → decision → execution → audit; live; LLM single-run; auxiliary/alt flows |
-| [reviews/full-project-code-review-2026-12-23.md](reviews/full-project-code-review-2026-12-23.md) | Last full project review and R&D report |
-| [reviews/state-integrity-and-root-unification-2026-12-23.md](reviews/state-integrity-and-root-unification-2026-12-23.md) | Canonical data root, state-integrity fixes |
+| [../README.md](../README.md) | Project overview, active LLM architecture, configs, Dashboard & CLI commands |
+| [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md) | What is implemented today, module layout, verified status, and open post-10d items |
+| [notes/current-workflows.md](notes/current-workflows.md) | End-to-end data flow: Step1 → Step2 → Light Gate → TimesFM → LLM → Hard Guard → Execution → Audits |
+| [../TODO.md](../TODO.md) | Active post-10-day roadmap and completed P0/P1/Wave/Refactor history |
 
-## Current topic docs
+## Active Topic Docs (`docs/notes/`)
 
-### Data and Step2 Observation / 蒸馏
+### Data & Step2 Observation
+- [notes/data-layout-2026-12-22.md](notes/data-layout-2026-12-22.md) — canonical data root (`data/live_fut_15m/`) layout
+- [notes/decision-grid.md](notes/decision-grid.md) — canonical 15m/1h profile (`15m_1h_m15`) & cutoff alignment
+- [notes/design-step2-observation.md](notes/design-step2-observation.md) — strategy-agnostic Step2 Observation 8-slice schema
+- [notes/design-liquidation-estimates.md](notes/design-liquidation-estimates.md) — estimated liquidation clusters inside Step2
+- [notes/evidence/step2-structure/README.md](notes/evidence/step2-structure/README.md) — Step2 structure visual evidence
 
-- [notes/data-layout-2026-12-22.md](notes/data-layout-2026-12-22.md) — canonical paths, `data/live_fut_15m/` + `data/research/`
-- [notes/decision-grid.md](notes/decision-grid.md) — canonical 15m grid; profile `15m_1h_m15`
-- [notes/design-step2-observation.md](notes/design-step2-observation.md) — Step2 Observation v1 (core spec is current; some legacy sections are marked)
-- [notes/design-liquidation-estimates.md](notes/design-liquidation-estimates.md) — optional `liquidation_estimates` inside Step2
-- [notes/evidence/step2-structure/README.md](notes/evidence/step2-structure/README.md) — Step2 evidence
+### Step2F TimesFM Forecast
+- [notes/design-step2f-forecast.md](notes/design-step2f-forecast.md) — ForecastInput / Forecast contracts & content-addressed keys
+- [notes/design-timesfm-system-integration.md](notes/design-timesfm-system-integration.md) — four-layer boundary & allowed uses
+- [notes/design-timesfm-result-summary.md](notes/design-timesfm-result-summary.md) — capability summary & evaluation schema
+- [../research/forecast_eval/README.md](../research/forecast_eval/README.md) — offline TimesFM evaluation report
 
-### Step2F TimesFM forecast
+### LLM Strategy, Execution & Live Operations
+- [notes/design-llm-strategy-single-run.md](notes/design-llm-strategy-single-run.md) — LLM input/output contract, validator, facts, sizing, `chat_manual`, independent OTOCO
+- [notes/exp-llm-strategy-thinking-ab.md](notes/exp-llm-strategy-thinking-ab.md) — reasoning effort benchmark notes
+- [notes/order-management-architecture.md](notes/order-management-architecture.md) — `OrderIntent` / `DecisionSource` / `ExecutionRunner` / `Broker` / `ExitPolicy` / `ExecutionLedger`
+- [notes/live-operations.md](notes/live-operations.md) — safe live operation checklist
+- [notes/multi-symbol-live.md](notes/multi-symbol-live.md) — per-symbol independent `LiveLoop` model
+- [notes/paper-live-2026-12-23.md](notes/paper-live-2026-12-23.md) — isolated Paper Live mode
+- [notes/order-email-2026-12-23.md](notes/order-email-2026-12-23.md) — ENTER order-intent email notifications
+- [notes/performance-metrics.md](notes/performance-metrics.md) — Net R, PF, Max DD, actual vs counterfactual definitions
+- [notes/logging-design.md](notes/logging-design.md) — structured JSONL logging (`data/logs/app.jsonl`)
 
-- [notes/design-step2f-forecast.md](notes/design-step2f-forecast.md) — forecast layer, specs, artifact/key/version boundary
-- [notes/design-timesfm-system-integration.md](notes/design-timesfm-system-integration.md) — four-layer boundary and allowed uses
-- [notes/design-timesfm-result-summary.md](notes/design-timesfm-result-summary.md) — forecast artifact boundaries and capability summary
-- [../research/forecast_eval/README.md](../research/forecast_eval/README.md) — evaluation results and caveats
-- [../research/forecast_eval/timesfm_capability_summary.json](../research/forecast_eval/timesfm_capability_summary.json) — machine-readable capability summary
+## Historical Reviews & Archive (Read-Only)
 
-### Python decision / execution / live
-
-- [notes/order-management-architecture.md](notes/order-management-architecture.md) — OrderIntent / DecisionSource / Runner / Broker / Ledger boundaries
-- [notes/live-operations.md](notes/live-operations.md) — operate live safely
-- [notes/multi-symbol-live.md](notes/multi-symbol-live.md) — per-symbol loops
-- [notes/paper-live-2026-12-23.md](notes/paper-live-2026-12-23.md) — Paper Live mode
-- [notes/order-email-2026-12-23.md](notes/order-email-2026-12-23.md) — order-intent email
-- [notes/performance-metrics.md](notes/performance-metrics.md) — R, actual vs counterfactual
-- [notes/logging-design.md](notes/logging-design.md) — structured run logs
-
-### LLM single-run
-
-- [notes/design-llm-strategy-single-run.md](notes/design-llm-strategy-single-run.md) — input/output contract, facts, prompt, live submission, Decisions adapter
-- [notes/exp-llm-strategy-thinking-ab.md](notes/exp-llm-strategy-thinking-ab.md) — one-input high vs max reasoning check
-- `config/prompts/llm_strategy_v1.md` — current prompt
-- `config/llm_strategy.yaml` — current model/thinking/sizing config
-
-### Audit and evaluation
-
-- [notes/performance-metrics.md](notes/performance-metrics.md) — metric definitions
-- [notes/current-workflows.md](notes/current-workflows.md) — research vs actual audit flow and LLM audit linkage
-- [notes/research-harness.md](notes/research-harness.md) — offline research harness and Gate
-- [../research/experiments/README.md](../research/experiments/README.md) — experiment ledger
-
-### Research history (not current live policy)
-
-- `research/step4/README.md`, `research/step5/README.md`, `research/step6/README.md` … `research/step17_btc_hf/README.md`
-- [notes/main-branch-vp-reference.md](notes/main-branch-vp-reference.md) — read-only old-main reference
-- [notes/strategy-reset-2026-12.md](notes/strategy-reset-2026-12.md), [notes/xaut-strategy-reset-2026-12.md](notes/xaut-strategy-reset-2026-12.md)
-
-## Historical / superseded (do not use as current behaviour)
-
-These files are retained for auditability; their banners and dates give the
-context. They are **not** the current implementation description.
-
-- [notes/dashboard-10-roadmap.md](notes/dashboard-10-roadmap.md) — pre-live dashboard roadmap
-- [notes/live-a-design.md](notes/live-a-design.md) — 2026-12-19 P0 design (Arm/30m text is historical)
-- [notes/live-rollout-plan-2026-12-21.md](notes/live-rollout-plan-2026-12-21.md) — old rollout plan
-- [notes/design-step4-interface-contract.md](notes/design-step4-interface-contract.md) — early Step4 interface contract
-- [notes/design-step4-strategy-decision.md](notes/design-step4-strategy-decision.md) — early `vp_regime` design
-- [notes/execution-actual-v1.md](notes/execution-actual-v1.md) — pre-Live-A execution record
-- [notes/legacy-cleanup-audit-2026-12-19.md](notes/legacy-cleanup-audit-2026-12-19.md) — legacy cleanup inventory
-- [notes/step1-4-review-2026-12-19.md](notes/step1-4-review-2026-12-19.md) — pre-execution review
-- [notes/step4-btc-v1.md](notes/step4-btc-v1.md), [notes/step4-xaut-v1.md](notes/step4-xaut-v1.md) — old 30m candidate baselines
-- [notes/main-vp-research.md](notes/main-vp-research.md) — old VP experiments
-- [notes/data-cleanup-2026-12-21.md](notes/data-cleanup-2026-12-21.md) — old cleanup record
-- [notes/docs-research-tidy-2026-12-21.md](notes/docs-research-tidy-2026-12-21.md) — docs tidy snapshot
-- [../TODO.md](../TODO.md) — current TODO only; older running log is
-  [archive/TODO-2026-12-20.md](archive/TODO-2026-12-20.md)
-
-## Archive
-
-- [archive/README-2026-12-22.md](archive/README-2026-12-22.md) — old root README snapshot
-- `archive/legacy-2026-12/` — pre-cleanup code/design/experiment docs. Read-only.
-
-## Documentation rules
-
-1. A current doc says its date and whether it describes implementation or design.
-2. Do not update historical numbers just to make them look current; add a banner
-   and link to the current doc.
-3. Every current feature should have: entry point, artifact path/key, who writes
-   it, who consumes it, and whether it can reach live orders.
-4. “Implemented” means code + tests exist. “Canary pending” means code exists
-   but no real-money validation has been performed.
+- [reviews/full-project-code-review-2026-12-23.md](reviews/full-project-code-review-2026-12-23.md) — pre-LLM code review snapshot
+- [reviews/state-integrity-and-root-unification-2026-12-23.md](reviews/state-integrity-and-root-unification-2026-12-23.md) — data root unification record
+- [archive/README-2026-12-22.md](archive/README-2026-12-22.md), [archive/TODO-2026-12-20.md](archive/TODO-2026-12-20.md), `archive/legacy-2026-12/` — pre-LLM archives
+- `samples/` — rendered Live & Paper order-intent email samples
