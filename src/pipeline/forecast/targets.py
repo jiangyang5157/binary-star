@@ -44,7 +44,7 @@ def target_series(transform: str, bars: list[dict], step_ms: int) -> np.ndarray:
         r = np.diff(np.log(close), prepend=np.log(close[0]))
         cs = np.concatenate(([0.0], np.cumsum(r[1:] ** 2)))
         out = np.full(n, np.nan)
-        var = (cs[window:] - cs[:n - window]) / window
+        var = np.maximum((cs[window:] - cs[:n - window]) / window, 0.0)
         with np.errstate(divide="ignore", invalid="ignore"):
             out[window:] = np.log(np.sqrt(var))
         return out

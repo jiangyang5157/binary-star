@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from datetime import datetime, timezone
+import math
 import os
 from pathlib import Path
 import re
@@ -739,13 +740,16 @@ class LLMLiveCycle:
 
         risk_pct = float(self.risk_pct_fn()) if callable(self.risk_pct_fn) else 1.0
         if callable(self.cap_usdt_fn):
-            cap_usdt = float(self.cap_usdt_fn())
-            if cap_usdt <= 0:
+            try:
+                cap_usdt = float(self.cap_usdt_fn())
+            except (TypeError, ValueError):
+                cap_usdt = 0.0
+            if not math.isfinite(cap_usdt) or cap_usdt <= 0:
                 log_event(_STAGE, "cycle_skipped", level="warn", symbol=sym, run_id=run_id,
                           ts=ts, cutoff_ms=cutoff_ms, reason="invalid_cap_usdt", cap_usdt=cap_usdt)
                 return {
                     "ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict,
-                    "skipped": "invalid_cap_usdt", "status": "error",
+                    "skipped": "invalid_cap_usdt", "status": "error", "retryable": True,
                 }
         else:
             cap_usdt = 500.0
@@ -792,7 +796,10 @@ class LLMLiveCycle:
             self._cutoff_failures.pop(cutoff_ms, None)
         elif rec.get("status") in ("error", "invalid"):
             attempts = self._record_cutoff_failure(cutoff_ms)
-            retryable = rec.get("status") == "error" and attempts < self.max_cutoff_retries
+            # Fail fast on HTTP 429 rate-limit or non-retryable 4xx/auth errors; only retry transient errors/truncations.
+            is_rl = bool(rec.get("is_rate_limit"))
+            is_retryable_err = bool(rec.get("retryable", True)) or bool(rec.get("truncated"))
+            retryable = rec.get("status") == "error" and is_retryable_err and (not is_rl) and attempts < self.max_cutoff_retries
         log_event(
             _STAGE, "llm_cycle_done",
             level=(None if rec.get("status") == "ok" else "warn"),

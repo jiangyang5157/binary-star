@@ -270,8 +270,10 @@ class ExecutionRunner:
                 self._log("decision_skipped", level="warn", reason="unresolved_submitted_owner",
                           execution_ref=(self.ledger.open_state() or {}).get("execution_ref"))
                 return
-        view: Optional[DecisionView] = self.decision_source.latest(
-            self.symbol, as_of=self._bar_ts(bar))
+        lat_kw: dict[str, Any] = {"as_of": self._bar_ts(bar)}
+        if self.mode == "live" and _accepts_kwarg(self.decision_source.latest, "now_ms"):
+            lat_kw["now_ms"] = int(self._bar_ts(bar) or time.time() * 1000)
+        view: Optional[DecisionView] = self.decision_source.latest(self.symbol, **lat_kw)
         if view is None:
             return
         bar_ts = self._bar_ts(bar) or 0

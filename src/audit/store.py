@@ -246,7 +246,11 @@ def load_actual_audits(
     raw: List[dict] = []
     if include_live:
         for s in syms:
-            raw.extend(artifacts.list_artifacts("execution_outcome_audit", s, cfg))
+            for a in artifacts.list_artifacts("execution_outcome_audit", s, cfg):
+                # Never leak Paper Live records into Live-only queries (include_paper=False)
+                if (not include_paper) and str((a.get("outcome") or {}).get("mode") or "").strip().lower() == "paper":
+                    continue
+                raw.append(a)
             if include_unfilled:
                 try:
                     raw.extend(actual_unfilled_payloads(s, cfg=cfg))

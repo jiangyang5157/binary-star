@@ -186,7 +186,13 @@ def build_cross(self_symbol: str, self_window: dict, peer_windows: Dict[str, Opt
         last_macro_ts = al_M_168[-1][0] if al_M_168 else None
         pct = z = None
         if ratio is not None and len(ratio_hist) >= 10:
-            vals = ratio_hist if (ratio_ts is not None and last_macro_ts == ratio_ts) else (ratio_hist + [ratio])
+            # Compare bar CLOSE times (not open_times!) so :45 boundary bars are never double-counted
+            same_close = (
+                ratio_ts is not None
+                and last_macro_ts is not None
+                and (int(last_macro_ts) + macro_ms) == (int(ratio_ts) + micro_ms)
+            )
+            vals = ratio_hist if same_close else (ratio_hist + [ratio])
             pct = round(sum(1 for v in vals if v <= ratio) / len(vals) * 100.0, 1)
             mu = sum(vals) / len(vals); sd = math.sqrt(sum((v - mu) ** 2 for v in vals) / len(vals))
             z = round((ratio - mu) / sd, 3) if sd > 0 else None

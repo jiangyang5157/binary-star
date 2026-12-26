@@ -153,8 +153,11 @@ def extract_attribution_tags(
     inp = rec.get("input") if isinstance(rec.get("input"), dict) else {}
     obs = inp.get("observation") if isinstance(inp.get("observation"), dict) else {}
     reg = obs.get("regime") if isinstance(obs.get("regime"), dict) else {}
+    reg_labels = reg.get("labels") if isinstance(reg.get("labels"), list) else []
     regime_lbl = str(
-        reg.get("label")
+        reg.get("cross_timeframe")
+        or (", ".join(str(x) for x in reg_labels[:2] if x) if reg_labels else "")
+        or reg.get("label")
         or reg.get("state")
         or reg.get("trend_regime")
         or reg.get("volatility_regime")
@@ -255,8 +258,9 @@ def read_gate_events(
     path = gate_events_path(symbol, cfg, root=root)
     if not path.is_file():
         return []
-    out: List[Dict[str, Any]] = []
-    seen = set()
+    # Deduplicate by (cutoff_ms, mode), preferring highest-precedence outcome: hit > cooldown > miss
+    _prio = {"hit": 3, "cooldown": 2, "miss": 1}
+    by_key: Dict[tuple, Dict[str, Any]] = {}
     try:
         for line in path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
@@ -271,12 +275,12 @@ def read_gate_events(
                 continue
             if ts_to is not None and cm > int(ts_to):
                 continue
-            dedup_key = (cm, str(rec.get("mode") or ""), str(rec.get("outcome") or ""))
-            if dedup_key in seen:
-                continue
-            seen.add(dedup_key)
-            out.append(rec)
+            dedup_key = (cm, str(rec.get("mode") or ""))
+            prev = by_key.get(dedup_key)
+            if prev is None or _prio.get(str(rec.get("outcome") or ""), 0) >= _prio.get(str(prev.get("outcome") or ""), 0):
+                by_key[dedup_key] = rec
     except OSError:
         return []
+    out = list(by_key.values())
     out.sort(key=lambda r: int(r.get("cutoff_ms") or r.get("ts_ms") or 0))
     return out

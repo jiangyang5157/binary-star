@@ -42,10 +42,12 @@ def _df(candles) -> pd.DataFrame:
         df[col] = pd.to_numeric(df[col], errors="coerce")
     if df["quote_volume"].isna().all():
         df["quote_volume"] = df["close"] * df["volume"]
-    if df["taker_buy_quote"].isna().all():
+    has_taker_buy = not df["taker_buy_quote"].isna().all()
+    if not has_taker_buy:
         df["taker_buy_quote"] = 0.0
     for col in ("volume", "quote_volume", "taker_buy_quote"):
         df[col] = df[col].fillna(0.0)
+    df.attrs["has_taker_buy"] = has_taker_buy
     return df
 
 
@@ -415,23 +417,27 @@ def _volume_block(df: pd.DataFrame, cfg: dict, interval_min: float, ts: Optional
     v_ma = _last(vol.rolling(ma_bars[0]).mean()) if ma_bars else None
     v_last = _last(vol)
     z_bars = int(v.get("z_bars", 60))
+    has_tbq = bool(df.attrs.get("has_taker_buy", True))
     vol_info = {
         "volume": rnd(v_last, 4), "quote_volume": rnd(_last(qv), 2), "trades": _last(df["trades"]) if "trades" in df else None,
         "avg_trade_quote": rnd(float(qv.iloc[-1]) / float(df["trades"].iloc[-1]), 2) if ("trades" in df and df["trades"].iloc[-1] and float(df["trades"].iloc[-1]) > 0) else None,
         "ma": mas, "ratio_vs_ma": rnd(v_last / v_ma, 3) if (v_last is not None and v_ma) else None,
         "z": rnd(ind.zscore(vol, _last(vol), z_bars), 3), "percentile": rnd(ind.percentile_rank(vol, _last(vol), z_bars), 1),
-        "taker_buy_ratio": rnd(_last(tbq) / _last(qv), 4) if (_last(qv)) else None,
+        "taker_buy_ratio": (rnd(_last(tbq) / _last(qv), 4) if (has_tbq and _last(qv)) else None),
         "large_trade_z": rnd(ind.zscore((qv / df["trades"].replace(0, float("nan"))), None, int(v.get("large_trade_bars", 30))), 3) if "trades" in df else None,
     }
     net = 2 * tbq - qv
     cvds = {}
     for w in v.get("cvd_windows", [4, 8, 24, 48]):
         w = int(w)
+        if not has_tbq:
+            cvds[str(w)] = None
+            continue
         num = float(net.tail(w).sum()); den = float(qv.tail(w).sum())
         cvds[str(w)] = rnd(num / den, 4) if den > 0 else None
     cvd_8 = cvds.get("8")
     cvd_info = {"ratio": cvds, "state": ("bull" if cvd_8 is not None and cvd_8 > 0.05 else ("bear" if cvd_8 is not None and cvd_8 < -0.05 else "neutral")),
-                "net_quote_24": rnd(float(net.tail(_bars_for_hours(24, interval_min)).sum()), 2)}
+                "net_quote_24": (rnd(float(net.tail(_bars_for_hours(24, interval_min)).sum()), 2) if has_tbq else None)}
     obv_s = ind.obv(close, vol)
     obv_bars = int(v.get("obv_slope_bars", 20))
     obv_prev = _prev(obv_s, obv_bars)

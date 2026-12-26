@@ -94,13 +94,15 @@ def call_deepseek(
     if not key:
         raise LLMClientError("DEEPSEEK_API_KEY is not configured")
     base = str(params.get("base_url") or DEFAULT_DEEPSEEK_BASE_URL).rstrip("/")
-    payload = {
+    payload: dict[str, Any] = {
         "model": params["model"],
         "messages": messages,
         "temperature": float(params.get("temperature", 0.0)),
         "max_tokens": int(params.get("max_tokens", 900)),
-        "response_format": {"type": "json_object"},
     }
+    resp_fmt = params.get("response_format", {"type": "json_object"})
+    if resp_fmt is not None:
+        payload["response_format"] = resp_fmt
     thinking_mode = normalize_thinking(params.get("thinking"))
     if thinking_mode:
         if thinking_mode in ("disabled", "off", "none", "false"):
@@ -181,12 +183,14 @@ def _messages_to_gemini_body(messages: list[dict[str, str]], params: dict[str, A
     if not contents:
         raise LLMClientError("no user/model messages provided for Gemini request")
 
+    mime_type = params.get("response_mime_type", "application/json")
     gen_cfg: dict[str, Any] = {
         "temperature": float(params.get("temperature", 0.0)),
         "maxOutputTokens": int(params.get("max_tokens", 8192)),
-        "responseMimeType": "application/json",
     }
-    if params.get("structured_output", True):
+    if mime_type:
+        gen_cfg["responseMimeType"] = str(mime_type)
+    if params.get("structured_output", True) and mime_type == "application/json":
         gen_cfg["responseSchema"] = GEMINI_STRATEGY_RESPONSE_SCHEMA
 
     thinking_mode = normalize_thinking(params.get("thinking"))
@@ -305,7 +309,8 @@ def call_gemini(
             text_parts.append(t)
 
     content = "".join(text_parts).strip()
-    if not content:
+    finish_reason = str(cand.get("finishReason") or "").strip().upper()
+    if not content and not (finish_reason == "MAX_TOKENS" and thought_parts):
         raise LLMClientError(
             f"provider returned no text content (finishReason={cand.get('finishReason')})"
         )

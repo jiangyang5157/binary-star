@@ -441,6 +441,8 @@ def run_single_llm_strategy(
     except Exception as exc:  # provider/service error
         record["status"] = "error"
         record["error"] = f"{type(exc).__name__}: {str(exc)[:3000]}"
+        record["retryable"] = bool(getattr(exc, "retryable", False))
+        record["is_rate_limit"] = bool(getattr(exc, "is_rate_limit", False))
         record["validation"] = {"valid": False, "errors": [], "validator_version": VALIDATOR_VERSION}
         record["decision"] = None
         record["facts"] = None

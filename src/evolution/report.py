@@ -212,7 +212,10 @@ def generate_readonly_llm_review(snapshot: Dict[str, Any], proposals: List[Dict[
         "evolution principle (Config/Gate -> Objective Context -> Exit -> Model; never suggest ad-hoc "
         "trading rules in the strategy System Prompt). Be blunt about low sample sizes."
     )
-    cfg = load_llm_strategy_config()
+    cfg = dict(load_llm_strategy_config())
+    cfg["structured_output"] = False
+    cfg["response_mime_type"] = "text/plain"
+    cfg["response_format"] = None
     messages = [
         {"role": "system", "content": sys_prompt},
         {"role": "user", "content": json.dumps(compact, ensure_ascii=False)},

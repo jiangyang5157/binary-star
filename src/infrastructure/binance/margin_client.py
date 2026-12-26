@@ -432,18 +432,13 @@ class BinanceMarginClient:
 
     @staticmethod
     def _round_price(value: float, decimals: int, side: str) -> float:
-        """Directional round: SELL→floor (toward/away from price), BUY→ceil.
-
-        For a SELL (LONG exit): TP is above price → floor = toward (conservative fill).
-        SL is below price → floor = away (safe trigger, earlier activation).
-        For a BUY (SHORT exit): both round up for the same reasons.
-        """
-        import math
-        factor = 10 ** decimals
-        if side == "SELL":
-            return math.floor(value * factor) / factor
-        else:
-            return math.ceil(value * factor) / factor
+        """Directional exact Decimal round: SELL→floor, BUY→ceil (no IEEE-754 drift like 1.15*100->1.14)."""
+        from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
+        d = max(0, int(decimals))
+        step = Decimal("1") if d == 0 else Decimal("1").scaleb(-d)
+        q = Decimal(f"{float(value):.12f}")
+        mode = ROUND_FLOOR if side == "SELL" else ROUND_CEILING
+        return float(q.quantize(step, rounding=mode))
 
     @staticmethod
     def _make_tag(symbol: str, tag_type: str) -> str:
@@ -601,7 +596,8 @@ class BinanceMarginClient:
         logger.warning(f"avg_entry unavailable | symbol={symbol} | qty={net_qty} | trades_scanned={len(all_trades)}")
         return cached_entry if cached is not None else 0.0
 
-    def place_oco_order(self, symbol: str, side: str, qty: float, price: float, stop_price: float, stop_limit_price: float) -> bool:
+    def place_oco_order(self, symbol: str, side: str, qty: float, price: float, stop_price: float,
+                        stop_limit_price: float, *, raise_ambiguous: bool = False) -> bool:
         """Places a standard OCO order to manage an existing position's exit.
 
         Prices are directionally rounded: TP toward current price (conservative fill),
@@ -637,10 +633,14 @@ class BinanceMarginClient:
             logger.info(f"OCO placed | tag={tag} | symbol={symbol} | side={side_u} | qty={exec_qty}")
             return True
         except ClientError as e:
-            logger.error(f"OCO failed | symbol={symbol} | error={e.error_message}")
+            logger.error(f"OCO failed | symbol={symbol} | code={e.error_code} | error={e.error_message}")
+            if raise_ambiguous and e.error_code in (-1007, -1001):
+                raise
             return False
-        except ServerError as e:
-            logger.error(f"OCO failed (server) | symbol={symbol} | status={e.status_code}")
+        except (ServerError, requests.exceptions.RequestException, TimeoutError, OSError) as e:
+            logger.error(f"OCO failed (ambiguous) | symbol={symbol} | error={e}")
+            if raise_ambiguous:
+                raise
             return False
         except Exception as e:
             logger.error(f"OCO failed (network) | symbol={symbol} | error={e}")

@@ -33,9 +33,12 @@ def cost_model(symbol: str, path: str = "config/execution.yaml") -> dict:
 
 def audit_cost_params(symbol: Optional[str] = None, path: str = "config/execution.yaml", strategy: Optional[str] = None):
     from src.pipeline.symbol_config import load_symbol_config
-    fee = taker_fee_rate(path)
-    buf = float(load_symbol_config(str(symbol).upper(), strategy).get("sl_slippage_buffer", 0.0) or 0.0) if symbol else 0.0
-    return fee, buf
+    if symbol:
+        cm = cost_model(symbol, path=path)
+        fee = float(cm["taker_fee_rate"])
+        buf = float(load_symbol_config(str(symbol).upper(), strategy).get("sl_slippage_buffer", cm["sl_slippage_buffer"]) or 0.0)
+        return fee, buf
+    return taker_fee_rate(path), 0.0
 
 
 def audit_params(symbol: Optional[str] = None, strategy: Optional[str] = None) -> dict:

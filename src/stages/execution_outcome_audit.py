@@ -24,6 +24,11 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, write: bool = True,
     symbol = common.resolve(symbol, cfg)
     t0 = time.monotonic()
     root = ledger_root if ledger_root is not None else data_root_for(cfg)
+    # Isolate Paper Live audit artifacts into ledger_root so Paper trades NEVER contaminate Live audit dir!
+    write_cfg = (
+        {**cfg, "data": {**(cfg.get("data") or {}), "root": str(root)}}
+        if ledger_root is not None else cfg
+    )
     ledger = ExecutionLedger(symbol, root=root)
     closed = ledger.closed_trades()
     payloads = actual_audit_payloads(symbol, root=root, cfg=cfg)
@@ -33,12 +38,12 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, write: bool = True,
     for p in payloads:
         try:
             ts = int(p["ts"]); key = p["key"]
-            existed = artifacts.load_artifact(STAGE, symbol, ts, key, cfg) is not None
+            existed = artifacts.load_artifact(STAGE, symbol, ts, key, write_cfg) is not None
             if existed:
                 counts["reused"] += 1
             else:
                 if write:
-                    artifacts.write_artifact(STAGE, symbol, ts, key, p, cfg)
+                    artifacts.write_artifact(STAGE, symbol, ts, key, p, write_cfg)
                 counts["written"] += 1
             o = p.get("outcome") or {}
             log_event(STAGE, "actual", symbol=symbol, run_id=run_id, flow_id=flow_id,

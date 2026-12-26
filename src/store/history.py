@@ -214,13 +214,18 @@ def _merge_sorted_jsonl(
 
         # Slow-path (prefix backfill or interior gap repair): full atomic first-write-wins rewrite
         existing = read_jsonl(path)
-        by_ts = {int(r[ts_key]): r for r in existing if r.get(ts_key) is not None}
+        by_ts: Dict[int, dict] = {}
+        for r in existing:
+            if r.get(ts_key) is not None:
+                by_ts.setdefault(int(r[ts_key]), r)
+        added = 0
         for rec in inc_sorted:
             ts = int(rec[ts_key])
             if ts not in by_ts:
                 by_ts[ts] = rec
+                added += 1
         merged = [by_ts[t] for t in sorted(by_ts)]
-        if len(merged) != len(existing):
+        if added > 0 or len(merged) != len(existing):
             write_jsonl(path, merged)
         return len(merged)
 

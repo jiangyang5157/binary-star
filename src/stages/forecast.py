@@ -65,21 +65,23 @@ def _run(spec_id: str, model_id: str, start: str, end: str, stride_hours: float,
     backend = None
     counts = {"built": 0, "reused": 0, "skipped": 0}
     from src.pipeline.forecast.contract import forecast_key, forecast_model_hash
+    from src.pipeline.forecast.ondemand import forecast_lock
     from src.pipeline.forecast.storage import forecast_path
 
     p_hash = forecast_model_hash(profile)
-    for ts in ts_list:
-        snap = build_forecast_input(
-            spec, ts, cfg, bars=bars, derived=derived, write=write,
-        )
-        if snap is None:
-            counts["skipped"] += 1
-            continue
-        fc_p = forecast_path(profile.id, int(snap["ts_ms"]), forecast_key(str(snap["key"]), p_hash), cfg)
-        if backend is None and (not write or not fc_p.exists()):
-            backend = make_backend(profile, checkpoint=checkpoint)
-        fc, status = run_forecast(snap, profile, backend=backend, cfg=cfg, write=write)
-        counts[status] += 1
+    with forecast_lock(cfg):
+        for ts in ts_list:
+            snap = build_forecast_input(
+                spec, ts, cfg, bars=bars, derived=derived, write=write,
+            )
+            if snap is None:
+                counts["skipped"] += 1
+                continue
+            fc_p = forecast_path(profile.id, int(snap["ts_ms"]), forecast_key(str(snap["key"]), p_hash), cfg)
+            if backend is None and (not write or not fc_p.exists()):
+                backend = make_backend(profile, checkpoint=checkpoint)
+            fc, status = run_forecast(snap, profile, backend=backend, cfg=cfg, write=write)
+            counts[status] += 1
     print(f"spec={spec.id} model={profile.id} origins={len(ts_list)} {counts}")
     return 0
 

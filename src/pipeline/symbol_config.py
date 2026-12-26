@@ -38,12 +38,12 @@ def symbol_config_path(symbol: str) -> Path:
     return _symbols_dir() / f"{symbol}.yaml"
 
 
-def load_instruments() -> dict:
+def load_instruments(path: Optional[Path | str] = None) -> dict:
     """读单一 instruments.yaml 注册表 → {symbol: {...}}（缺失 → {}）。"""
-    path = instruments_path()
-    if not path.is_file():
+    p = Path(path) if path is not None else instruments_path()
+    if not p.is_file():
         return {}
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     syms = data.get("symbols") or {}
     return {str(k).upper(): dict(v or {}) for k, v in syms.items()}
 

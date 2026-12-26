@@ -191,7 +191,7 @@ def simulate_selected(
                     new_tp = max(orig_tp, runner_floor)
                 else:
                     new_sl = entry - os_be_offset_r * base_risk
-                    runner_floor = entry - os_min_runner_tp_r * base_risk
+                    runner_floor = max(1e-8, entry - os_min_runner_tp_r * base_risk)
                     new_tp = min(orig_tp, runner_floor)
                 cur_sl = new_sl
                 cur_tp = new_tp
@@ -240,7 +240,7 @@ def simulate_selected(
         exit_price = blended_exit
         partial_info = {**partial_info, "runner_exit_price": round(runner_exit_price, 8)}
     else:
-        fee = (entry_fee_rate + fee_rate) * entry
+        fee = entry_fee_rate * entry + fee_rate * float(exit_price)
 
     gross = (exit_price - entry) if side == "long" else (entry - exit_price)
     net = gross - fee

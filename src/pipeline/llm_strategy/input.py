@@ -294,10 +294,12 @@ def build_llm_prompt_payload(payload: dict) -> dict:
                     reg["active_flags"] = sorted(k for k, v in flags.items() if bool(v))
                 obs[key] = reg
             elif key == "quality" and isinstance(val, dict):
-                obs[key] = {
-                    "ok": bool(val.get("ok")),
-                    **({"missing": val.get("missing")} if val.get("missing") else {}),
-                }
+                q_out: dict[str, Any] = {"ok": bool(val.get("ok"))}
+                if val.get("missing"):
+                    q_out["missing"] = val.get("missing")
+                if val.get("warnings"):
+                    q_out["warnings"] = val.get("warnings")
+                obs[key] = q_out
             elif key == "timeframes" and isinstance(val, dict):
                 tfs_c: dict[str, Any] = {}
                 for tf_name, tf_val in val.items():
@@ -377,7 +379,7 @@ def build_llm_strategy_input(
         cutoff = int(cutoff)
         if not f.get("is_latest"):
             raise ValueError("forecast view is not aligned to the latest 1h bar")
-        if f.get("latest_1h_bar_ts_ms") is None or int(f["latest_1h_bar_ts_ms"]) + macro_ms != cutoff:
+        if f.get("latest_1h_bar_ts_ms") is None or int(f["latest_1h_bar_ts_ms"]) + HOUR != cutoff:
             raise ValueError("latest 1h bar does not close at information cutoff")
     else:
         if cutoff:
@@ -386,7 +388,7 @@ def build_llm_strategy_input(
             cutoff = int(observation["ts"]) + micro_ms
         else:
             raise ValueError("cannot determine information cutoff without forecast view or observation ts")
-        if f.get("latest_1h_bar_ts_ms") is not None and int(f["latest_1h_bar_ts_ms"]) + macro_ms != cutoff:
+        if f.get("latest_1h_bar_ts_ms") is not None and int(f["latest_1h_bar_ts_ms"]) + HOUR != cutoff:
             raise ValueError("latest 1h bar does not close at information cutoff")
     if observation.get("ts") is None or int(observation["ts"]) + micro_ms != cutoff:
         raise ValueError("Step2 Observation window does not end at information cutoff")
@@ -414,6 +416,8 @@ def build_llm_strategy_input(
     tail_micro = _bar_tail(bars_micro, cutoff, micro_ms, RECENT_15M_BARS)
     if len(tail_macro) != RECENT_1H_BARS or len(tail_micro) != RECENT_15M_BARS:
         raise ValueError("insufficient recent bars for LLM input")
+    if int(tail_macro[-1]["ts_ms"]) + macro_ms != cutoff or int(tail_micro[-1]["ts_ms"]) + micro_ms != cutoff:
+        raise ValueError("stale recent bars: latest bar does not close at information cutoff")
 
     if account_context is None:
         raise ValueError("account_context is required (risk_pct and cap_usdt)")

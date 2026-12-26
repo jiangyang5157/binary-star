@@ -192,15 +192,26 @@ def start_live(
         load_symbol_config(symbol)
     except Exception as exc:  # noqa: BLE001 - unregistered symbol must never start live
         raise RuntimeError(f"live disabled for {symbol}: {exc}") from exc
+    # Re-probe any stopped unresolved loop OUTSIDE _LOCK so network calls never block /api/live
+    with _LOCK:
+        stale_cur = _LIVE.get(symbol)
+        needs_probe = (
+            stale_cur is not None
+            and _unresolved(stale_cur)
+            and not (stale_cur.status().get("running") or stale_cur.status().get("stopping"))
+        )
+    if needs_probe and stale_cur is not None:
+        _refresh_stopped_unresolved(stale_cur)
+
     with _LOCK:
         _acquire_process_lock(cfg)
         cur = _LIVE.get(symbol)
         if cur is not None and _unresolved(cur):
-            if _refresh_stopped_unresolved(cur):
-                raise RuntimeError(
-                    f"live session already running or unresolved for {symbol}; "
-                    "resolve pending/position before starting again"
-                )
+            raise RuntimeError(
+                f"live session already running or unresolved for {symbol}; "
+                "resolve pending/position before starting again"
+            )
+        if cur is not None:
             _LIVE.pop(symbol, None)
         if symbol in _STARTING_LIVE:
             raise RuntimeError(f"live session is already starting for {symbol}")
@@ -282,6 +293,16 @@ def start_paper_live(
             else latest_closed_grid_ts(int(time.time() * 1000), cfg)
         )
     with _LOCK:
+        stale_p = _PAPER.get(symbol)
+        needs_p_probe = (
+            stale_p is not None
+            and _unresolved(stale_p)
+            and not (stale_p.status().get("running") or stale_p.status().get("stopping"))
+        )
+    if needs_p_probe and stale_p is not None:
+        _refresh_stopped_unresolved(stale_p)
+
+    with _LOCK:
         _acquire_process_lock(cfg)
         live_running = [s for s, lp in _LIVE.items() if _unresolved(lp)] + sorted(_STARTING_LIVE)
         if live_running:
@@ -292,11 +313,11 @@ def start_paper_live(
             )
         cur = _PAPER.get(symbol)
         if cur is not None and _unresolved(cur):
-            if _refresh_stopped_unresolved(cur):
-                raise RuntimeError(
-                    f"paper session already running or unresolved for {symbol}; "
-                    "resolve pending/position before starting again"
-                )
+            raise RuntimeError(
+                f"paper session already running or unresolved for {symbol}; "
+                "resolve pending/position before starting again"
+            )
+        if cur is not None:
             _PAPER.pop(symbol, None)
         if symbol in _STARTING_PAPER:
             raise RuntimeError(f"paper session is already starting for {symbol}")

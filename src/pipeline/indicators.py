@@ -244,7 +244,8 @@ def stoch_rsi(close: pd.Series, rsi_period: int = 14, stoch_period: int = 14,
     r = rsi(close, rsi_period)
     ll = r.rolling(stoch_period).min()
     hh = r.rolling(stoch_period).max()
-    raw = (r - ll) / (hh - ll + 1e-12) * 100
+    span = hh - ll
+    raw = ((r - ll) / span.replace(0, np.nan) * 100.0).fillna(50.0)
     k = raw.ewm(alpha=1 / k_smooth, adjust=False).mean()
     d = k.ewm(alpha=1 / d_smooth, adjust=False).mean()
     return k, d

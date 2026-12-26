@@ -389,12 +389,21 @@ def place_oco_order(
     exec_sl = broker._to_exec_price(float(stop_price), fx)
     exec_sl_lim = broker._to_exec_price(float(stop_limit_price), fx)
     ok = False
+    fn = broker.client.place_oco_order
+    oco_kw: dict[str, Any] = {"raise_ambiguous": True} if _accepts_kwarg(fn, "raise_ambiguous") else {}
     for attempt in range(2):
         try:
-            ok = bool(broker.client.place_oco_order(broker.exec_symbol, side, qty, exec_tp, exec_sl, exec_sl_lim))
+            ok = bool(fn(broker.exec_symbol, side, qty, exec_tp, exec_sl, exec_sl_lim, **oco_kw))
             break
         except Exception as exc:  # noqa: BLE001
             if attempt == 0 and (isinstance(exc, _AMBIGUOUS_ERRORS) or _is_ambiguous_client_error(exc)):
+                # Before retrying an ambiguous OCO timeout, verify if exchange already accepted it!
+                try:
+                    if has_active_exit_orders(broker, symbol, side, qty):
+                        ok = True
+                        break
+                except Exception:  # noqa: BLE001
+                    pass
                 time.sleep(0.5)
                 continue
             return False

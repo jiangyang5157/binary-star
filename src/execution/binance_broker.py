@@ -79,6 +79,7 @@ class BinanceMarginBroker:
         self._last_price = 0.0
         self._cancel_remainder = False
         self._last_partial_order_id: Optional[str] = None
+        self._closed_dust_cap: float = 0.0
         self._specs_cache: Optional[tuple[int, int, float, float]] = None
 
     def _fx_rate(self, *, strict: bool = False) -> float:
@@ -136,8 +137,13 @@ class BinanceMarginBroker:
         if not pos:
             return 0.0
         net = float(getattr(pos, "net_qty", 0.0) or 0.0)
-        _, _, tol, _ = self._instrument_specs()
-        return 0.0 if abs(net) < tol else net
+        # Treat both below net_qty_tolerance and un-closeable fee dust (below min_order_qty when
+        # tracked position shrank to dust) consistently so dust cannot re-adopt as a zombie orphan!
+        _, _, tol, min_qty = self._instrument_specs()
+        dust_floor = tol
+        if self._closed_dust_cap > 0 and abs(net) <= self._closed_dust_cap + 1e-12:
+            return 0.0
+        return 0.0 if abs(net) < dust_floor else net
 
     def _fetch_net_qty(self) -> float:
         """Unsigned net qty (0.0 when flat or below net_qty_tolerance)."""
@@ -150,7 +156,7 @@ class BinanceMarginBroker:
             return None
         net = float(getattr(pos, "net_qty", 0.0) or 0.0)
         _, _, tol, _ = self._instrument_specs()
-        if abs(net) < tol:
+        if abs(net) < tol or (self._closed_dust_cap > 0 and abs(net) <= self._closed_dust_cap + 1e-12):
             return None
         side = "LONG" if net > 0 else "SHORT"
         qty = abs(net)
@@ -482,6 +488,11 @@ class BinanceMarginBroker:
                 elif (signed_net > 0) != tracked_long and dust_bound > 0 and net < dust_bound:
                     is_effectively_closed = True
         if self._tracked is not None and is_effectively_closed:
+            if net > 0:
+                # Remember closed un-closeable dust cap so next tick doesn't re-adopt it as an orphan!
+                self._closed_dust_cap = max(self._closed_dust_cap, float(net))
+            else:
+                self._closed_dust_cap = 0.0
             tr = self._tracked
             since = int(tr.get("fill_ts") or 0)
             if since <= 0:

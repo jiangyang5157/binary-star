@@ -429,7 +429,7 @@ def _opportunity_cost(
         inp = rec.get("input") or {}
         ref_px = float(dec.get("reference_price") or inp.get("reference_price") or 0.0)
         obs = inp.get("observation") or {}
-        micro_atr = (((obs.get("timeframes") or {}).get("micro") or {}).get("volatility") or {}).get("atr", {}).get("value")
+        micro_atr = ((((obs.get("timeframes") or {}).get("micro") or {}).get("volatility") or {}).get("atr") or {}).get("value")
         exc = compute_forward_excursion(cutoff_ms, ref_px, micro_atr, bars_by_sym.get(sym, []), horizon_hours=24.0)
         if not exc or exc.get("fwd_max_move_atr") is None:
             continue

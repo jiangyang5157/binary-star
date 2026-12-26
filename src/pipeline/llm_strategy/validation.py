@@ -358,7 +358,7 @@ def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
     action = decision.get("action")
     if action not in ("LIMIT", "MARKET") or not isinstance(decision.get("order"), dict):
         return None
-    from src.execution.executor import effective_risk_per_unit, load_executor_config, target_qty
+    from src.execution.executor import ExecutorConfig, effective_risk_per_unit, load_executor_config, target_qty
 
     order = decision["order"]
     acct = inp.get("account_context") or {}
@@ -369,19 +369,28 @@ def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
         return {"feasible": False, "reason": "missing account_context or invalid prices",
                 "binding_constraint": "none"}
     risk_budget, cap = numbers["risk_budget_usdt"], numbers["cap_usdt"]
-    ex = load_executor_config(symbol)
-    acct_fee = _num(acct.get("taker_fee_rate"))
-    fee_override = float(acct_fee) if (acct_fee is not None and acct_fee >= 0) else None
+    ex_base = load_executor_config(symbol)
+    taker, maker, slip = _resolve_costs_from_input(inp, symbol)
+    ex = ExecutorConfig(
+        symbol=ex_base.symbol,
+        precision_qty=ex_base.precision_qty,
+        precision_price=ex_base.precision_price,
+        min_order_qty=ex_base.min_order_qty,
+        sl_slippage_buffer=slip,
+        taker_fee_rate=taker,
+        maker_fee_rate=maker,
+        min_notional_usdt=ex_base.min_notional_usdt,
+    )
     otype = action.lower()
-    effective = effective_risk_per_unit(entry, sl, ex, fee=fee_override, order_type=otype)
+    effective = effective_risk_per_unit(entry, sl, ex, fee=taker, maker_fee=maker, order_type=otype)
     if effective <= 0:
         return {"feasible": False, "reason": "effective_delta_nonpositive",
                 "binding_constraint": "none"}
     qty_by_risk = risk_budget / effective
     qty_by_cap = cap / entry
-    qty_no_notional = target_qty(entry, sl, cap, risk_budget, ex, fee=fee_override,
+    qty_no_notional = target_qty(entry, sl, cap, risk_budget, ex, fee=taker, maker_fee=maker,
                                  order_type=otype, check_min_notional=False)
-    qty = target_qty(entry, sl, cap, risk_budget, ex, fee=fee_override,
+    qty = target_qty(entry, sl, cap, risk_budget, ex, fee=taker, maker_fee=maker,
                      order_type=otype, check_min_notional=True)
     feasible = qty > 0
     reason = ""

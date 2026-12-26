@@ -368,6 +368,14 @@ def adopt_submitted_position(runner: ReconcileRunnerHost) -> bool:
                         return True
         return False
 
+    sub_side = str(sub.get("side") or "").upper()
+    if sub_side and str(pos.side or "").upper() != sub_side:
+        runner._log(
+            "adopt_submitted_side_mismatch", level="error", execution_ref=ref,
+            expected_side=sub_side, actual_side=pos.side, qty=float(pos.qty),
+        )
+        return False
+
     ts = runner._infer_fill_ts(
         pos.side,
         order_id=sub.get("order_id"),

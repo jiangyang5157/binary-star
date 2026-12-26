@@ -70,8 +70,8 @@ def test_bar_simulator_uses_maker_fee_for_limit_and_taker_for_market():
     }
     res_lim = simulate_selected("BTCUSDT", t0, sel_lim, bars, cost_fdusd, one_shot_cfg=OneShotExitConfig(enabled=False))
     assert res_lim["status"] == "resolved"
-    # Entry fee = 0% maker, exit fee = 0.1% taker -> total fee = 0.001 * 99.0 = 0.099 (half of 2x taker!)
-    assert res_lim["outcome"]["fee"] == pytest.approx(0.099, abs=1e-6)
+    # Entry fee = 0% maker, exit fee = 0.1% taker on exit_price 104.0 -> total fee = 0.104
+    assert res_lim["outcome"]["fee"] == pytest.approx(0.104, abs=1e-6)
 
     sel_mkt = {
         "side": "long",
@@ -79,8 +79,8 @@ def test_bar_simulator_uses_maker_fee_for_limit_and_taker_for_market():
     }
     res_mkt = simulate_selected("BTCUSDT", t0, sel_mkt, bars, cost_fdusd, one_shot_cfg=OneShotExitConfig(enabled=False))
     assert res_mkt["status"] == "resolved"
-    # Market pays full 2x taker = 0.002 * 100.0 = 0.2
-    assert res_mkt["outcome"]["fee"] == pytest.approx(0.2, abs=1e-6)
+    # Market pays taker on entry (100.0) + taker on exit (104.0) = 0.204
+    assert res_mkt["outcome"]["fee"] == pytest.approx(0.204, abs=1e-6)
 
 
 def test_llm_outcome_audit_persists_expired_no_fill_and_excludes_from_performance_pnl(tmp_path: Path, monkeypatch):
