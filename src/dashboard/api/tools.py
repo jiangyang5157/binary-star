@@ -249,6 +249,7 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) ->
     rebuilds the latest Observation for context, then writes the canonical
     immutable snapshot/forecast. It never places orders or changes strategy.
     """
+    from src.pipeline.data import load_system_config
     from src.pipeline.forecast import ondemand as _ondemand
     from src.pipeline.forecast.view import build_forecast_tool_view, supported_symbols
     from src.utils.path_utils import resolve_project_root

@@ -331,4 +331,44 @@ def test_architecture_hygiene_invariants():
         used_c = set(re.findall(r"\bC\.([A-Za-z_$][\w$]*)\b", msrc))
         missing = used_c - exported
         assert not missing, f"{mod} imports missing BSDash symbols: {missing}"
+
+    # 5. Zero undefined names (NameError traps) across all of src/ when pyflakes is available
+    import shutil
+    import subprocess
+    if shutil.which("pyflakes"):
+        res = subprocess.run(["pyflakes", str(root / "src")], capture_output=True, text=True, check=False)
+        undef = [
+            line for line in (res.stdout + "\n" + res.stderr).splitlines()
+            if "undefined name" in line
+        ]
+        assert undef == [], f"undefined names in src/: {undef}"
+
+
+def test_tools_forecast_refresh_warm_worker_path_loads_system_config(monkeypatch):
+    """Regression test: POST /api/tools/forecast/refresh warm-worker branch must not NameError."""
+    from src.dashboard.api import tools as tools_api
+    from src.pipeline.forecast import ondemand as fc_ondemand
+    from src.pipeline.forecast import view as fc_view_mod
+    from src.pipeline.forecast import warm_worker as fc_warm
+
+    calls = []
+    stale_view = {"symbol": "BTCUSDT", "freshness": {"is_latest": False, "latest_1h_bar_ts_ms": 0}}
+    fresh_view = {"symbol": "BTCUSDT", "freshness": {"is_latest": True, "latest_1h_bar_ts_ms": 1}}
+    seq = iter([stale_view, stale_view, fresh_view])
+
+    monkeypatch.setattr(fc_view_mod, "supported_symbols", lambda: ["BTCUSDT"])
+    monkeypatch.setattr(fc_view_mod, "build_forecast_tool_view", lambda sym: next(seq))
+    monkeypatch.setattr(fc_ondemand, "forecast_python", lambda: "/fake/venv/python")
+    monkeypatch.setattr(tools_api, "_tools_warm_refresh_enabled", lambda: True)
+
+    def fake_warm(sym, cfg, *, python_bin, fetch=False, timeout_seconds=600):
+        calls.append((sym, isinstance(cfg, dict), python_bin, fetch))
+        return {"symbol": sym, "ok": True}
+
+    monkeypatch.setattr(fc_warm, "refresh_via_warm_worker", fake_warm)
+    client = TestClient(app)
+    resp = client.post("/api/tools/forecast/refresh", params={"symbol": "BTCUSDT", "fetch": "true"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "refreshed"
+    assert calls == [("BTCUSDT", True, "/fake/venv/python", True)]
     assert fc_view._capability_summary_path("ZECUSDT") is None
