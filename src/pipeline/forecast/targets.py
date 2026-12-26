@@ -6,8 +6,6 @@ an evaluator has the realized bars.
 """
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 
 from .contract import ROLLING_TARGET_WINDOW_HOURS
@@ -113,6 +111,7 @@ def target_series(transform: str, bars: list[dict], step_ms: int) -> np.ndarray:
         cs = np.concatenate(([0.0], np.cumsum(denom)))
         out = np.full(n, np.nan)
         tail = cs[window:] - cs[:n - window]
-        out[window:] = np.abs(close[window:] - close[:n - window]) / tail
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out[window:] = np.where(tail > 0.0, np.abs(close[window:] - close[:n - window]) / tail, np.nan)
         return out
     raise ValueError(f"unsupported target transform: {transform}")

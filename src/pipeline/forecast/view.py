@@ -7,14 +7,13 @@ Step2 Observation as *separate, separately timestamped context*.
 """
 from __future__ import annotations
 
-import json
 import math
 import time
 from pathlib import Path
 from typing import Optional
 
 from src.pipeline.data import load_system_config
-from src.store.io import read_json
+from src.store.io import last_jsonl_record as _store_last_jsonl_record, read_json
 from src.store.paths import data_root_for, klines_path, observation_dir
 from src.utils.path_utils import resolve_project_root
 
@@ -111,10 +110,11 @@ def supported_symbols() -> list[str]:
     return sorted(_registered_symbols())
 
 
-def latest_forecast_pair(spec_id: str, cfg: dict, profile_id: str = MODEL_ID):
+def latest_forecast_pair(spec_id: str, cfg: dict, profile_id: str = MODEL_ID, *, profile_hash: Optional[str] = None):
     """Latest stored (snapshot, forecast) pair for one spec, or None."""
-    profile = load_forecast_model_profile(profile_id)
-    profile_hash = forecast_model_hash(profile)
+    if profile_hash is None:
+        profile = load_forecast_model_profile(profile_id)
+        profile_hash = forecast_model_hash(profile)
     snaps = data_root_for(cfg) / "forecast_input" / spec_id
     if not snaps.is_dir():
         return None
@@ -133,18 +133,7 @@ def latest_forecast_pair(spec_id: str, cfg: dict, profile_id: str = MODEL_ID):
 
 
 def _last_jsonl_record(path: Path) -> Optional[dict]:
-    if not path.is_file():
-        return None
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-        while lines:
-            line = lines.pop().strip()
-            if line:
-                rec = json.loads(line)
-                return rec if isinstance(rec, dict) else None
-    except Exception:
-        return None
-    return None
+    return _store_last_jsonl_record(path)
 
 
 def _compact_level(level) -> Optional[dict]:
@@ -226,6 +215,7 @@ def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
     cfg = cfg or load_system_config()
     summary = _summary_for(symbol)
     profile = load_forecast_model_profile(MODEL_ID)
+    p_hash = forecast_model_hash(profile)
     path = klines_path(symbol, "1h", cfg)
     last_bar = _last_jsonl_record(path)
     latest_bar_ts = int(last_bar["open_time"]) if last_bar else None
@@ -255,10 +245,12 @@ def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
             "horizon_hours": meta.get("horizon_hours"), "spec_id": spec_id,
             "available": False, "research": research,
         }
-        pair = latest_forecast_pair(spec_id, cfg) if spec_id else None
+        pair = latest_forecast_pair(spec_id, cfg, profile_hash=p_hash) if spec_id else None
         if pair is not None:
             snap, fc = pair
-            q = ((fc.get("quantiles") or [[]])[0] or [])[-1]
+            outer = fc.get("quantiles")
+            series = outer[0] if isinstance(outer, list) and outer and isinstance(outer[0], list) else []
+            q = series[-1] if series and isinstance(series[-1], list) else []
             levels = fc.get("quantile_levels") or []
             if len(q) == len(levels) and levels and len(q) >= 9:
                 q10, q50, q90 = float(q[0]), float(q[4]), float(q[8])

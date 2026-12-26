@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+from collections import deque
 import json
 import os
 import select
@@ -30,6 +31,7 @@ from src.store.paths import data_root_for
 from src.utils.path_utils import resolve_project_root
 
 RESP_PREFIX = "__BS_WARM_JSON__:"
+RESP_PREFIX_BYTES = RESP_PREFIX.encode("utf-8")
 DEFAULT_IDLE_TIMEOUT = 600
 
 
@@ -46,20 +48,46 @@ class WarmForecastWorker:
         data_root: str,
         *,
         idle_timeout: int = DEFAULT_IDLE_TIMEOUT,
+        profile_id: Optional[str] = None,
     ) -> None:
         self.python_bin = str(python_bin)
         self.data_root = str(data_root)
+        self.profile_id = str(profile_id) if profile_id else None
         self.idle_timeout = max(10, int(idle_timeout))
         self._lock = threading.Lock()
-        self._proc: Optional[subprocess.Popen[str]] = None
+        self._proc: Optional[subprocess.Popen[bytes]] = None
+        self._stdout_buf = bytearray()
+        self._stderr_tail: deque[str] = deque(maxlen=40)
+        self._stderr_thread: Optional[threading.Thread] = None
 
     def _is_alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
-    def _spawn(self) -> subprocess.Popen[str]:
+    def _start_stderr_drain(self, stream: Any) -> None:
+        tail = self._stderr_tail
+
+        def _drain() -> None:
+            try:
+                while True:
+                    line = stream.readline()
+                    if not line:
+                        break
+                    tail.append(line.decode("utf-8", errors="replace").rstrip())
+            except Exception:  # noqa: BLE001
+                pass
+
+        t = threading.Thread(target=_drain, name="warm-forecast-stderr", daemon=True)
+        t.start()
+        self._stderr_thread = t
+
+    def _spawn(self) -> subprocess.Popen[bytes]:
         env = os.environ.copy()
         env["DATA_ROOT"] = self.data_root
+        if self.profile_id:
+            env["TIMEFRAME_PROFILE"] = self.profile_id
         env["PYTHONUNBUFFERED"] = "1"
+        self._stdout_buf.clear()
+        self._stderr_tail.clear()
         proc = subprocess.Popen(
             [
                 self.python_bin,
@@ -73,25 +101,30 @@ class WarmForecastWorker:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
+            bufsize=0,
         )
         self._proc = proc
+        if proc.stderr is not None:
+            self._start_stderr_drain(proc.stderr)
         return proc
 
     def close(self) -> None:
         with self._lock:
             self._terminate_locked()
 
+    def _err_summary(self) -> str:
+        return "\n".join(self._stderr_tail)[-400:]
+
     def _terminate_locked(self) -> None:
         proc = self._proc
         self._proc = None
+        self._stdout_buf.clear()
         if proc is None:
             return
         try:
             if proc.stdin:
                 try:
-                    proc.stdin.write(json.dumps({"cmd": "shutdown"}) + "\n")
+                    proc.stdin.write((json.dumps({"cmd": "shutdown"}) + "\n").encode("utf-8"))
                     proc.stdin.flush()
                 except Exception:  # noqa: BLE001
                     pass
@@ -118,6 +151,42 @@ class WarmForecastWorker:
                     except Exception:  # noqa: BLE001
                         pass
 
+    def _readline_unbuffered(self, proc: subprocess.Popen[bytes], deadline: float, timeout_seconds: float) -> bytes:
+        assert proc.stdout is not None
+        fd = proc.stdout.fileno()
+        while True:
+            nl = self._stdout_buf.find(b"\n")
+            if nl >= 0:
+                line = bytes(self._stdout_buf[:nl + 1])
+                del self._stdout_buf[:nl + 1]
+                return line
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._terminate_locked()
+                raise subprocess.TimeoutExpired(
+                    cmd=[self.python_bin, "-m", "src.pipeline.forecast.warm_worker"],
+                    timeout=timeout_seconds,
+                )
+            ready, _, _ = select.select([fd], [], [], min(remaining, 1.0))
+            if not ready:
+                if proc.poll() is not None:
+                    err_tail = self._err_summary()
+                    rc = proc.returncode
+                    self._terminate_locked()
+                    raise WarmWorkerError(f"warm worker exited unexpectedly (rc={rc}): {err_tail}")
+                continue
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                if self._stdout_buf:
+                    line = bytes(self._stdout_buf)
+                    self._stdout_buf.clear()
+                    return line
+                rc = proc.poll()
+                err_tail = self._err_summary()
+                self._terminate_locked()
+                raise WarmWorkerError(f"warm worker EOF (rc={rc}): {err_tail}")
+            self._stdout_buf.extend(chunk)
+
     def request(self, payload: dict[str, Any], *, timeout_seconds: float = 300.0) -> dict[str, Any]:
         with self._lock:
             if not self._is_alive():
@@ -132,44 +201,19 @@ class WarmForecastWorker:
                 raise WarmWorkerError("warm worker pipes unavailable")
 
             try:
-                proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+                proc.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
                 proc.stdin.flush()
             except Exception as exc:  # noqa: BLE001
                 self._terminate_locked()
                 raise WarmWorkerError(f"warm worker write failed: {exc}") from exc
 
             deadline = time.monotonic() + max(1.0, float(timeout_seconds))
-            fd = proc.stdout.fileno()
             while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    self._terminate_locked()
-                    raise subprocess.TimeoutExpired(
-                        cmd=[self.python_bin, "-m", "src.pipeline.forecast.warm_worker"],
-                        timeout=timeout_seconds,
-                    )
-                ready, _, _ = select.select([fd], [], [], min(remaining, 1.0))
-                if not ready:
-                    if proc.poll() is not None:
-                        err_tail = ""
-                        try:
-                            if proc.stderr:
-                                err_tail = proc.stderr.read()[-400:]
-                        except Exception:  # noqa: BLE001
-                            pass
-                        rc = proc.returncode
-                        self._terminate_locked()
-                        raise WarmWorkerError(f"warm worker exited unexpectedly (rc={rc}): {err_tail}")
+                raw_line = self._readline_unbuffered(proc, deadline, timeout_seconds)
+                stripped = raw_line.strip()
+                if not stripped.startswith(RESP_PREFIX_BYTES):
                     continue
-                line = proc.stdout.readline()
-                if not line:
-                    rc = proc.poll()
-                    self._terminate_locked()
-                    raise WarmWorkerError(f"warm worker EOF (rc={rc})")
-                stripped = line.strip()
-                if not stripped.startswith(RESP_PREFIX):
-                    continue
-                raw_json = stripped[len(RESP_PREFIX):]
+                raw_json = stripped[len(RESP_PREFIX_BYTES):].decode("utf-8", errors="replace")
                 try:
                     resp = json.loads(raw_json)
                 except json.JSONDecodeError as exc:
@@ -182,7 +226,7 @@ class WarmForecastWorker:
 
 
 _WORKERS_GUARD = threading.Lock()
-_WORKERS: dict[tuple[str, str], WarmForecastWorker] = {}
+_WORKERS: dict[tuple[str, str, str], WarmForecastWorker] = {}
 
 
 def get_warm_worker(
@@ -190,12 +234,14 @@ def get_warm_worker(
     data_root: str,
     *,
     idle_timeout: int = DEFAULT_IDLE_TIMEOUT,
+    profile_id: Optional[str] = None,
 ) -> WarmForecastWorker:
-    key = (str(python_bin), str(data_root))
+    pid = str(profile_id or os.environ.get("TIMEFRAME_PROFILE") or "")
+    key = (str(python_bin), str(data_root), pid)
     with _WORKERS_GUARD:
         w = _WORKERS.get(key)
         if w is None:
-            w = WarmForecastWorker(python_bin, data_root, idle_timeout=idle_timeout)
+            w = WarmForecastWorker(python_bin, data_root, idle_timeout=idle_timeout, profile_id=pid or None)
             _WORKERS[key] = w
         return w
 
@@ -226,7 +272,8 @@ def refresh_via_warm_worker(
 ) -> dict[str, Any]:
     """Run `refresh_latest` inside the persistent warm worker (caller holds `forecast_lock`)."""
     root = str(data_root_for(cfg))
-    worker = get_warm_worker(python_bin, root, idle_timeout=idle_timeout)
+    prof_id = str((cfg.get("data") or {}).get("profile") or os.environ.get("TIMEFRAME_PROFILE") or "")
+    worker = get_warm_worker(python_bin, root, idle_timeout=idle_timeout, profile_id=prof_id or None)
     resp = worker.request(
         {
             "cmd": "refresh",
@@ -268,14 +315,20 @@ def _serve_loop(idle_timeout: int) -> int:
         proto_out.flush()
 
     stdin_fd = sys.stdin.fileno()
+    in_buf = bytearray()
     while True:
-        ready, _, _ = select.select([stdin_fd], [], [], max(1, int(idle_timeout)))
-        if not ready:
-            return 0  # Idle timeout reached -> exit cleanly and free GPU memory.
-        line = sys.stdin.readline()
-        if not line:
-            return 0  # Parent closed stdin -> exit cleanly.
-        line = line.strip()
+        nl = in_buf.find(b"\n")
+        if nl < 0:
+            ready, _, _ = select.select([stdin_fd], [], [], max(1, int(idle_timeout)))
+            if not ready:
+                return 0  # Idle timeout reached -> exit cleanly and free GPU memory.
+            chunk = os.read(stdin_fd, 65536)
+            if not chunk:
+                return 0  # Parent closed stdin -> exit cleanly.
+            in_buf.extend(chunk)
+            continue
+        line = bytes(in_buf[:nl]).decode("utf-8", errors="replace").strip()
+        del in_buf[:nl + 1]
         if not line:
             continue
         try:

@@ -7,6 +7,7 @@ import numpy as np
 
 from src.pipeline.data import load_system_config
 from src.store import keys
+from src.store.io import read_json
 
 from .contract import (
     FORECAST_SCHEMA,
@@ -56,10 +57,10 @@ def run_forecast(
     p_hash = forecast_model_hash(profile)
     key = forecast_key(input_key, p_hash)
     path = forecast_path(profile.id, int(snapshot["ts_ms"]), key, cfg)
-    if path.exists():
-        existing, status = write_immutable(path, {"key": key})
-        if status == "reused":
-            return existing, status
+    if write and path.exists():
+        existing = read_json(path, default=None)
+        if isinstance(existing, dict) and existing.get("key") == key and isinstance(existing.get("quantiles"), list):
+            return existing, "reused"
     if backend is None:
         from .backends import make_backend
 

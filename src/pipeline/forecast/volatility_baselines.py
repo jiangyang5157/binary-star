@@ -178,7 +178,8 @@ def garch11_baseline(target: np.ndarray, closes: np.ndarray, h: int,
     if abs(1.0 - phi) < 1e-9:
         avg_var = h1
     else:
-        avg_var = omega + (h1 - omega) * (1.0 - phi ** h) / (h * (1.0 - phi))
+        uncond_var = omega / (1.0 - phi)
+        avg_var = uncond_var + (h1 - uncond_var) * (1.0 - phi ** h) / (h * (1.0 - phi))
     center = 0.5 * np.log(avg_var)
     return StrongBaselineResult(
         centers=center,

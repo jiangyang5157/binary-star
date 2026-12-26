@@ -81,6 +81,8 @@ def evaluate_volatility_forecasts(
         for h in horizons:
             if h < 1 or h > spec.horizon_steps or i + h >= len(bars) or not np.isfinite(target[i + h]):
                 continue
+            if int(bars[i + h]["open_time"]) != ts + h * spec.step_ms:
+                continue
             hist = target[h:i + 1] - target[:i + 1 - h]
             if len(hist) < lookback or not np.isfinite(hist[-lookback:]).all():
                 continue

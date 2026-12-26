@@ -1,7 +1,7 @@
 """Build a point-in-time ForecastInputSnapshot from Step1 raw klines."""
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
+from bisect import bisect_left
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -16,6 +16,7 @@ from .contract import (
     FORECAST_INPUT_SCHEMA,
     ForecastInputSpec,
     PAST_DERIVED_FIELDS,
+    ROLLING_TARGET_WINDOW_HOURS,
     TARGET_UNITS,
     data_hash,
     forecast_input_key,
@@ -84,12 +85,25 @@ def _derived_covariate(
     value_key = field.replace("log_", "") if field.startswith("log_") else field
     if kind == "funding_rate":
         value_key = "funding_rate"
-    dts = np.asarray([int(r["ts"]) for r in source_rows if r.get("ts") is not None], dtype=np.int64)
-    vals = np.asarray([
-        r.get(value_key) for r in source_rows if r.get("ts") is not None
-    ], dtype=np.float64)
-    if len(dts) == 0 or not np.isfinite(vals).all():
+    pairs: list[tuple[int, float]] = []
+    for r in source_rows or ():
+        if not isinstance(r, dict) or r.get("ts") is None:
+            continue
+        raw_v = r.get(value_key)
+        if raw_v is None:
+            continue
+        try:
+            t_val = int(r["ts"])
+            f_val = float(raw_v)
+        except (TypeError, ValueError):
+            continue
+        if t_val > 0 and np.isfinite(f_val):
+            pairs.append((t_val, f_val))
+    if not pairs:
         return None
+    pairs.sort(key=lambda x: x[0])
+    dts = np.asarray([p[0] for p in pairs], dtype=np.int64)
+    vals = np.asarray([p[1] for p in pairs], dtype=np.float64)
     idx = np.searchsorted(dts, window_ts, side="right") - 1
     if (idx < 0).any():
         return None
@@ -108,7 +122,6 @@ def _derived_covariate(
 
 def _calendar_covariate(timestamps: np.ndarray, field: str) -> np.ndarray:
     day = 86_400_000
-    week = 7 * day
     if field in ("hour_sin", "hour_cos"):
         phase = 2.0 * np.pi * (timestamps % day) / day
         out = np.sin(phase) if field == "hour_sin" else np.cos(phase)
@@ -173,8 +186,17 @@ def build_forecast_input(
                 return None
             target = np.log(closes).astype(np.float32).reshape(1, spec.context_bars)
         else:
-            full_target = target_series(spec.transform, bars[:idx + 1], spec.step_ms)
-            values = full_target[idx - spec.context_bars + 1: idx + 1]
+            roll_h = ROLLING_TARGET_WINDOW_HOURS.get(spec.transform, 0)
+            warmup_bars = int(round(roll_h * 3_600_000 / spec.step_ms)) if roll_h else 0
+            need_bars = spec.context_bars + warmup_bars
+            if idx + 1 < need_bars:
+                return None
+            sub_bars = bars[idx - need_bars + 1: idx + 1]
+            sub_opens = [int(b.get("open_time", 0)) for b in sub_bars]
+            if any(sub_opens[i] - sub_opens[i - 1] != spec.step_ms for i in range(1, len(sub_opens))):
+                return None
+            sub_target = target_series(spec.transform, sub_bars, spec.step_ms)
+            values = sub_target[-spec.context_bars:]
             if len(values) != spec.context_bars or not np.isfinite(values).all():
                 return None
             target = np.asarray(values, dtype=np.float32).reshape(1, spec.context_bars)

@@ -17,6 +17,7 @@ from src.pipeline.forecast.contract import PAST_DERIVED_FIELDS, DISTRIBUTION_TAR
 from src.pipeline.forecast.evaluation import evaluate_forecasts
 from src.pipeline.forecast.volatility_evaluation import evaluate_volatility_forecasts
 from src.store.history import load_derived, load_klines
+from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.utils.path_utils import resolve_project_root
 
 
@@ -61,8 +62,12 @@ def _run(spec_id: str, model_id: str, start: str, end: str, stride_hours: float,
     ts_list = _candidate_ts(bars, _parse_ms(start), _parse_ms(end), spec.step_ms, stride_bars)
     if limit:
         ts_list = ts_list[:limit]
-    backend = make_backend(profile, checkpoint=checkpoint)
+    backend = None
     counts = {"built": 0, "reused": 0, "skipped": 0}
+    from src.pipeline.forecast.contract import forecast_key, forecast_model_hash
+    from src.pipeline.forecast.storage import forecast_path
+
+    p_hash = forecast_model_hash(profile)
     for ts in ts_list:
         snap = build_forecast_input(
             spec, ts, cfg, bars=bars, derived=derived, write=write,
@@ -70,6 +75,9 @@ def _run(spec_id: str, model_id: str, start: str, end: str, stride_hours: float,
         if snap is None:
             counts["skipped"] += 1
             continue
+        fc_p = forecast_path(profile.id, int(snap["ts_ms"]), forecast_key(str(snap["key"]), p_hash), cfg)
+        if backend is None and (not write or not fc_p.exists()):
+            backend = make_backend(profile, checkpoint=checkpoint)
         fc, status = run_forecast(snap, profile, backend=backend, cfg=cfg, write=write)
         counts[status] += 1
     print(f"spec={spec.id} model={profile.id} origins={len(ts_list)} {counts}")
@@ -103,9 +111,11 @@ def _evaluate(spec_id: str, model_id: str, start: str | None, end: str | None,
 
 
 def _refresh(symbol: str, now_ms: int | None, fetch: bool = False) -> int:
-    from src.pipeline.forecast.ondemand import refresh_latest
+    from src.pipeline.forecast.ondemand import forecast_lock, refresh_latest
 
-    result = refresh_latest(symbol, now_ms=now_ms, fetch=fetch)
+    cfg = load_system_config()
+    with forecast_lock(cfg):
+        result = refresh_latest(symbol, cfg, now_ms=now_ms, fetch=fetch)
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result.get("status") == "ok" else 1
 
@@ -123,6 +133,7 @@ def main() -> int:
     run.add_argument("--limit", type=int)
     run.add_argument("--checkpoint")
     run.add_argument("--no-write", action="store_true")
+    add_switch_args(run)
 
     ev = sub.add_parser("evaluate", help="score stored forecasts against realized bars")
     ev.add_argument("--spec", required=True)
@@ -131,13 +142,16 @@ def main() -> int:
     ev.add_argument("--to", dest="end")
     ev.add_argument("--output")
     ev.add_argument("--stride-hours", type=float)
+    add_switch_args(ev)
 
     rf = sub.add_parser("refresh", help="build/run the latest closed 1h forecast targets for a symbol")
     rf.add_argument("--symbol", required=True)
     rf.add_argument("--now-ms", type=int)
     rf.add_argument("--fetch", action="store_true", help="first pull missing Step1 history/derived")
+    add_switch_args(rf)
 
     args = ap.parse_args()
+    apply_switch_args(args)
     if args.cmd == "run":
         return _run(args.spec, args.model, args.start, args.end, args.stride_hours,
                     args.limit, args.checkpoint, not args.no_write)

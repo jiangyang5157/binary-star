@@ -14,7 +14,8 @@ import numpy as np
 from src.analyzer.volume_profile import VolumeProfileAnalyzer
 
 from src.pipeline.data import load_system_config
-from src.store.history import load_klines
+from src.store.io import read_jsonl_tail_before
+from src.store.paths import klines_path
 
 from src.pipeline.observation.config import load_observation_config
 from src.pipeline.observation.vp import _df as _vp_df
@@ -68,6 +69,8 @@ def _volume_profile(bars: list[dict], cfg: dict) -> dict:
         return {"method": "step2_volume_profile_engine", "window_bars": len(bars), "bins": []}
     lo, hi = float(df["low"].min()), float(df["high"].max())
     n = int(vpcfg.resolution_bins)
+    if hi <= lo or n <= 0:
+        return {"method": "step2_volume_profile_engine", "window_bars": len(bars), "bins": []}
     width = (hi - lo) / n
     totals = np.zeros(n, dtype=float)
     for p in profile["profile_data"]:
@@ -107,11 +110,13 @@ def _levels(view: dict, vp_window: dict) -> list[dict]:
                         "low": _finite(level.get("low")), "high": _finite(level.get("high"))})
     # The chart's VA lines use the same window/engine as the visible VP bars.
     # Prior-day context remains in the table below, but is a different window.
-    prior = {k: vp_window.get(k) for k in ("vah", "val", "poc")} if vp_window else (c.get("prior_day") or {})
-    for key, kind, label in (("vah", "vah", "Prior-day VAH"),
-                             ("val", "val", "Prior-day VAL"),
-                             ("poc", "poc", "Prior-day POC")):
-        v = _finite(prior.get(key))
+    use_win = bool(vp_window and vp_window.get("poc") is not None)
+    va_src = {k: vp_window.get(k) for k in ("vah", "val", "poc")} if use_win else (c.get("prior_day") or {})
+    prefix = "Window" if use_win else "Prior-day"
+    for key, kind, label in (("vah", "vah", f"{prefix} VAH"),
+                             ("val", "val", f"{prefix} VAL"),
+                             ("poc", "poc", f"{prefix} POC")):
+        v = _finite(va_src.get(key))
         if v is not None:
             out.append({"kind": kind, "label": label, "price": v})
     return out
@@ -125,7 +130,8 @@ def build_forecast_chart_snapshot(
         raise ValueError(f"bar_count must be between {MIN_BARS} and {MAX_BARS}")
     cfg = cfg or load_system_config()
     view = build_forecast_tool_view(symbol, cfg)
-    all_bars = load_klines(symbol, "1h", cfg)
+    need_tail = int(bar_count) + 96
+    all_bars = read_jsonl_tail_before(klines_path(symbol, "1h", cfg), "open_time", 10**15, need_tail)
     bars = all_bars[-int(bar_count):]
     out_bars = [
         {"ts": int(b["open_time"]), "open": float(b["open"]), "high": float(b["high"]),

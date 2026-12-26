@@ -127,6 +127,8 @@ def evaluate_forecasts(
         i = by_ts.get(ts)
         if i is None or i + spec.horizon_steps >= len(bars):
             continue
+        if int(bars[i + spec.horizon_steps]["open_time"]) != ts + spec.horizon_steps * spec.step_ms:
+            continue
         q = np.asarray(fc["quantiles"], dtype=np.float64)
         if q.shape != (1, spec.horizon_steps, len(QUANTILE_LEVELS)):
             continue

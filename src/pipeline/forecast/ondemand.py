@@ -17,8 +17,9 @@ from pathlib import Path
 from typing import Optional
 
 from src.pipeline.data import load_system_config
-from src.store.history import interval_ms, load_derived, load_klines
-from src.store.paths import data_root_for
+from src.store.history import interval_ms, load_derived
+from src.store.io import count_jsonl_lines, read_jsonl_tail_before
+from src.store.paths import data_root_for, klines_path
 
 from .contract import (
     PAST_DERIVED_FIELDS,
@@ -73,12 +74,14 @@ def view_specs(symbol: str) -> list[str]:
 def latest_closed_bar_ts(
     symbol: str, cfg: dict, *, now_ms: Optional[int] = None, interval: str = "1h"
 ) -> Optional[int]:
-    """Last completed interval bar's open timestamp; never a partially formed bar."""
-    bars = load_klines(symbol, interval, cfg)
+    """Last completed interval bar's open timestamp; never a partially formed bar (O(1) tail seek)."""
     step = interval_ms(interval)
     now = int(now_ms if now_ms is not None else time.time() * 1000)
-    eligible = [int(b["open_time"]) for b in bars if int(b["open_time"]) + step <= now]
-    return eligible[-1] if eligible else None
+    max_open = now - step
+    if max_open < 0:
+        return None
+    tail = read_jsonl_tail_before(klines_path(symbol, interval, cfg), "open_time", max_open, 1)
+    return int(tail[-1]["open_time"]) if tail else None
 
 
 def refresh_latest(
@@ -105,9 +108,9 @@ def refresh_latest(
     if fetch:
         from src.store.history import ensure_history
 
-        existing = load_klines(symbol, "1h", cfg)
+        existing_n = count_jsonl_lines(klines_path(symbol, "1h", cfg))
         # A fresh or short data root needs a full context window (>=1200 bars), not just the latest bar.
-        start_ms = None if len(existing) >= 1200 else now - 60 * 86_400_000
+        start_ms = None if existing_n >= 1200 else now - 60 * 86_400_000
         try:
             history_stats = ensure_history(symbol, cfg, start_ms=start_ms, end_ms=now, log=False)
         except Exception as exc:  # noqa: BLE001
@@ -130,19 +133,24 @@ def refresh_latest(
     ts = latest_closed_bar_ts(symbol, cfg, now_ms=now)
     if ts is None:
         return {"symbol": symbol, "requested_ts_ms": None, "status": "no_closed_1h_bar", "targets": []}
-    bars = load_klines(symbol, "1h", cfg)
+    max_ctx = max((int(s.context_bars) for s in specs), default=1024)
+    bars = read_jsonl_tail_before(klines_path(symbol, "1h", cfg), "open_time", ts, max_ctx + 128)
     profile = load_forecast_model_profile(MODEL_ID)
     p_hash = profile_hash(profile)
 
     # Build/check all input snapshots BEFORE loading/verifying TimesFM checkpoint weights.
     snaps: list[tuple] = []
     needs_inference = False
+    derived_cache: dict[str, list[dict]] = {}
     for spec in specs:
         needed_derived = {
             PAST_DERIVED_FIELDS[c["field"]]
             for c in spec.past_covariates if c["source"] == "derived"
         }
-        derived = {kind: load_derived(symbol, kind, cfg) for kind in needed_derived}
+        for kind in needed_derived:
+            if kind not in derived_cache:
+                derived_cache[kind] = load_derived(symbol, kind, cfg)
+        derived = {kind: derived_cache[kind] for kind in needed_derived}
         snap = build_forecast_input(spec, ts, cfg, bars=bars, derived=derived, write=write)
         snaps.append((spec, snap))
         if snap is not None and not needs_inference:

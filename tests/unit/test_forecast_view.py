@@ -186,3 +186,47 @@ def test_dashboard_registers_forecast_tool_page_and_endpoint():
     assert c.get("/api/tools/forecast", params={"symbol": "DOGEUSDT"}).status_code == 404
     assert c.get("/api/tools/forecast/chart", params={"symbol": "DOGEUSDT"}).status_code == 404
     assert c.post("/api/tools/forecast/refresh", params={"symbol": "DOGEUSDT"}).status_code == 404
+
+
+def test_step2f_audit_fixes_garch_flat_chart_warmup_gap_and_stderr_drain(tmp_path):
+    import sys
+    import numpy as np
+    from src.pipeline.forecast.chart import _volume_profile
+    from src.pipeline.forecast.input import build_forecast_input
+    from src.pipeline.forecast.volatility_baselines import garch11_baseline
+    from src.pipeline.forecast.warm_worker import WarmForecastWorker
+
+    # 1. GARCH(1,1) multi-step variance mean-reverts to unconditional variance omega/(1-phi), not omega
+    rng = np.random.default_rng(7)
+    rets = rng.normal(0.0, 0.01, size=800)
+    closes = 100.0 * np.exp(np.cumsum(rets))
+    target = np.log(np.full(800, 0.01))
+    res = garch11_baseline(target, closes, h=72, train_end_idx=600)
+    # Center = 0.5*log(avg_var) must stay near log(0.01) ~ -4.6, NOT collapse toward 0.5*log(omega) ~ -6.5
+    assert float(np.median(res.centers[600:])) > -5.3
+
+    # 2. Flat-bar chart volume profile does not raise ZeroDivisionError
+    flat_bars = [
+        {"open_time": TS + i * 3_600_000, "open": 100.0, "high": 100.0, "low": 100.0, "close": 100.0, "volume": 50.0}
+        for i in range(40)
+    ]
+    vp = _volume_profile(flat_bars, {})
+    assert vp["bins"] == []
+
+    # 3. Rolling target warmup gap is rejected by build_forecast_input
+    spec = load_forecast_input_spec(SPEC_ID)
+    step = spec.step_ms
+    n = spec.context_bars + 24
+    gapped = [
+        {"open_time": TS + (i if i >= 5 else i - 2) * step, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 10.0}
+        for i in range(n)
+    ]
+    assert build_forecast_input(spec, gapped[-1]["open_time"], {"data": {"root": str(tmp_path)}}, bars=gapped, write=False) is None
+
+    # 4. WarmForecastWorker unbuffered IPC + stderr drain handles ping cleanly without hanging
+    w = WarmForecastWorker(sys.executable, str(tmp_path), idle_timeout=30)
+    try:
+        resp = w.request({"cmd": "ping"}, timeout_seconds=15.0)
+        assert resp.get("ok") is True and resp.get("status") == "pong"
+    finally:
+        w.close()
