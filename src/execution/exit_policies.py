@@ -55,6 +55,20 @@ class OneShotPlan:
     new_tp: float
 
 
+def load_cancel_pending_on_tp_hit(config_path: Optional[Path | str] = None) -> bool:
+    """Return whether unfilled LIMIT orders should be cancelled if price reaches TP first."""
+    p = Path(config_path) if config_path is not None else (Path(resolve_project_root()) / "config" / "execution.yaml")
+    if not p.is_file():
+        return True
+    raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    val = raw.get("cancel_pending_on_tp_hit")
+    if val is None:
+        return True
+    if not isinstance(val, bool):
+        raise ValueError(f"execution.yaml: cancel_pending_on_tp_hit must be boolean, got {val!r}")
+    return val
+
+
 def load_one_shot_exit_config(config_path: Optional[Path | str] = None) -> OneShotExitConfig:
     p = Path(config_path) if config_path is not None else (Path(resolve_project_root()) / "config" / "execution.yaml")
     if not p.is_file():

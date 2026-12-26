@@ -3,6 +3,10 @@
 # Single source of truth for sizing/audit/research cost_model; update here only.
 taker_fee_rate: 0.00075
 
+# Cancel an unfilled LIMIT entry immediately if price reaches take_profit before filling
+# (prevents catching a falling knife after the target move already played out).
+cancel_pending_on_tp_hit: true
+
 # LiveLoop-only one-shot exit management (never applied to /tools manual OTOCO).
 # Runs on the 15-second fast heartbeat and triggers at most ONCE per position:
 #   1) At +1.0R unrealized profit, market-close 70% to lock main profit;

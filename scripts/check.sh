@@ -20,9 +20,12 @@ mypy --ignore-missing-imports --follow-imports=silent --no-error-summary \
   src/execution/decision_sources.py \
   src/execution/exit_policies.py \
   src/pipeline/llm_strategy/light_gate.py \
+  src/pipeline/llm_strategy/cooldown.py \
+  src/pipeline/llm_strategy/decision_source.py \
   src/pipeline/llm_strategy/client.py \
   src/notifications/order_email.py \
-  src/notifications/trade_lifecycle_email.py
+  src/notifications/trade_lifecycle_email.py \
+  src/notifications/ops_digest_email.py
 
 echo "==> [3/5] JS syntax check (node --check)"
 for f in src/dashboard/static/*.js; do

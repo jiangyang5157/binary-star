@@ -21,7 +21,7 @@ from binance.error import ServerError
 from src.execution.binance_broker import AmbiguousOrderError, make_client_order_id
 from src.execution.brokers import Broker
 from src.execution.decision_sources import DecisionSource, DecisionView
-from src.execution.exit_policies import ExitPolicy
+from src.execution.exit_policies import ExitPolicy, load_cancel_pending_on_tp_hit
 from src.execution.executor import ExecutorConfig, load_executor_config
 from src.execution.intents import OrderIntent
 from src.execution.ledger import ExecutionLedger, make_execution_ref
@@ -50,7 +50,8 @@ class ExecutionRunner:
                  executor_cfg: Optional[ExecutorConfig] = None,
                  run_id: Optional[str] = None, flow_id: Optional[str] = None,
                  quiet: bool = False, bar_ms: Optional[int] = None,
-                 notify_lifecycle: bool = False):
+                 notify_lifecycle: bool = False,
+                 cancel_pending_on_tp_hit: Optional[bool] = None):
         self.symbol = symbol.upper()
         self.decision_source = decision_source
         self.broker = broker
@@ -73,6 +74,11 @@ class ExecutionRunner:
         # but let the callers suppress the execution log stream for speed.
         self.quiet = bool(quiet)
         self.notify_lifecycle = bool(notify_lifecycle)
+        self.cancel_pending_on_tp_hit = (
+            bool(cancel_pending_on_tp_hit)
+            if cancel_pending_on_tp_hit is not None
+            else load_cancel_pending_on_tp_hit()
+        )
         self._last_seen_view_ts: Optional[int] = None
         self._last_skip_ref: Optional[str] = None
         self.reconcile_result: Optional[ReconcileResult] = None
@@ -238,6 +244,7 @@ class ExecutionRunner:
         self._process_events(events)
         self._flush_paper_partial_exit()
         self._expire_pending(self._bar_ts(bar))
+        self._invalidate_pending_on_tp(bar)
         # Retry protection if a fill could not be protected immediately (e.g. position/API lag).
         if self._open and self._open.get("needs_protect"):
             self._protect_open(self._open["execution_ref"], self._open.get("intent"), 0)
@@ -266,6 +273,62 @@ class ExecutionRunner:
                           execution_ref=p.get("execution_ref"), order_type=p.get("order_type"),
                           decision_ts=(p.get("view").ts if p.get("view") else None),
                           expires_ts=p.get("expires_ts"))
+
+    def _observed_pending_price(self, bar, side: str) -> Optional[float]:
+        if self.mode == "live":
+            mark_fn = getattr(self.broker, "mark_price", None)
+            if callable(mark_fn):
+                try:
+                    m = float(mark_fn() or 0.0)
+                    return m if m > 0 else None
+                except Exception:  # noqa: BLE001
+                    return None
+            return None
+        try:
+            key = "high" if side == "LONG" else "low"
+            v = float(bar[key] if isinstance(bar, dict) else getattr(bar, key))
+            return v if v > 0 else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _invalidate_pending_on_tp(self, bar) -> None:
+        """Cancel an unfilled LIMIT order if price reaches take_profit before entry fills."""
+        if not self.cancel_pending_on_tp_hit:
+            return
+        p = self._pending
+        if p is None or str(p.get("order_type") or "").lower() != "limit":
+            return
+        if not p.get("tp_invalidation_armed", True):
+            return
+        intent = p.get("intent")
+        if intent is None:
+            return
+        side = str(getattr(intent, "side", "") or "").upper()
+        if side not in ("LONG", "SHORT"):
+            return
+        try:
+            tp = float(getattr(intent, "take_profit"))
+        except (TypeError, ValueError):
+            return
+        if tp <= 0:
+            return
+
+        obs_px = self._observed_pending_price(bar, side)
+        if obs_px is None or obs_px <= 0:
+            return
+        hit = (obs_px >= tp) if side == "LONG" else (obs_px <= tp)
+        if not hit:
+            return
+        bar_ts = int(self._bar_ts(bar) or time.time() * 1000)
+        ok = self._cancel_pending("pending_tp_invalidated", bar_ts)
+        if ok:
+            self._log(
+                "pending_tp_invalidated", level="warn",
+                execution_ref=p.get("execution_ref"),
+                decision_ref=(p.get("view").decision_ref if p.get("view") else None),
+                side=side, limit_price=p.get("limit_price"),
+                take_profit=tp, observed_price=obs_px,
+            )
 
     def _infer_fill_ts(self, side: str, *, order_id: Optional[str] = None,
                        since_ts: int = 0, fallback_ts: Optional[int] = None) -> int:
@@ -569,11 +632,21 @@ class ExecutionRunner:
             self._log("order_skipped", level="warn", reason="broker_rejected", execution_ref=execution_ref,
                       decision_ref=view.decision_ref, qty=sp.qty, order_type=intent.order_type)
             return
+        # Only arm pre-fill TP invalidation if current market price is NOT already past TP at submission
+        # (protects deep-pullback bounce orders like ref=100, limit=80, tp=90 from immediate self-cancel).
+        tp_invalidation_armed = False
+        if intent.order_type == "limit" and self.cancel_pending_on_tp_hit:
+            init_px = self._observed_pending_price(bar, intent.side)
+            if init_px is None or init_px <= 0:
+                init_px = float(intent.entry_ref)
+            tp_v = float(intent.take_profit)
+            tp_invalidation_armed = (init_px < tp_v) if intent.side == "LONG" else (init_px > tp_v)
         self._pending = {"execution_ref": execution_ref, "intent": intent, "qty": sp.qty,
                          "order_id": order_id, "view": view,
                          "order_type": intent.order_type, "limit_price": limit_price,
                          "pending_timeout_min": int(intent.pending_timeout_min or 0),
-                         "expires_ts": expires_ts, "client_order_id": client_order_id}
+                         "expires_ts": expires_ts, "client_order_id": client_order_id,
+                         "tp_invalidation_armed": tp_invalidation_armed}
         self._log("order_submitted", execution_ref=execution_ref, decision_ref=view.decision_ref,
                   decision_ts=view.ts, release=intent.release, priority=intent.priority,
                   strategy=intent.strategy, side=intent.side, order_type=intent.order_type,

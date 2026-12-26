@@ -21,6 +21,7 @@ def simulate_selected(
     timeout_macro_bars: Optional[int] = None,
     macro_minutes: Optional[int] = None,
     one_shot_cfg: Optional[Any] = None,
+    cancel_pending_on_tp_hit: Optional[bool] = None,
 ) -> dict:
     """Simulate a selected order's forward outcome on closed micro bars (stateless).
 
@@ -69,8 +70,20 @@ def simulate_selected(
             return {"status": "bad_order", "reason": "bad_limit_relative_to_sl_tp"}
         if side == "short" and not (tp < limit_price < sl):
             return {"status": "bad_order", "reason": "bad_limit_relative_to_sl_tp"}
+        if cancel_pending_on_tp_hit is None:
+            from src.execution.exit_policies import load_cancel_pending_on_tp_hit
+            cancel_on_tp = load_cancel_pending_on_tp_hit()
+        else:
+            cancel_on_tp = bool(cancel_pending_on_tp_hit)
+        # Only arm TP invalidation when decision-bar price is not already past TP
+        # (prevents deep-pullback bounce orders with tp < ref_close from self-cancelling).
+        if cancel_on_tp and start_i < len(bars):
+            ref_close = float(bars[start_i]["close"])
+            if (side == "long" and ref_close >= tp) or (side == "short" and ref_close <= tp):
+                cancel_on_tp = False
         pending_deadline_ms = int(ts) + pto * 60_000
         fill_i = None
+        tp_invalidated_at: Optional[int] = None
         for j in range(bisect_right(times, int(ts)), len(bars)):
             b = bars[j]
             if int(b["open_time"]) > pending_deadline_ms:
@@ -79,12 +92,30 @@ def simulate_selected(
                 if float(b["low"]) <= limit_price:
                     fill_i = j
                     break
+                if cancel_on_tp and float(b["high"]) >= tp:
+                    tp_invalidated_at = int(b["open_time"])
+                    break
             else:
                 if float(b["high"]) >= limit_price:
                     fill_i = j
                     break
+                if cancel_on_tp and float(b["low"]) <= tp:
+                    tp_invalidated_at = int(b["open_time"])
+                    break
         if fill_i is None:
             last_bar_ts = int(bars[-1]["open_time"])
+            if tp_invalidated_at is not None:
+                return {
+                    "status": "pending",
+                    "reason": "pending_tp_invalidated",
+                    "expired": True,
+                    "order_type": "limit",
+                    "limit_price": limit_price,
+                    "pending_timeout_min": pto,
+                    "pending_deadline_ms": pending_deadline_ms,
+                    "invalidated_ts": tp_invalidated_at,
+                    "forward_end_ms": last_bar_ts,
+                }
             return {
                 "status": "pending",
                 "reason": "pending_timeout",

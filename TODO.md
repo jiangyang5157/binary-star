@@ -65,9 +65,11 @@
   - **Email UX/UI Redesign & Full Lifecycle Alerts**: redesigned `src/notifications/order_email.py` (600px mobile-first inline-CSS with R-multiple rail, One-Shot v2 card, Light Gate/4h HTF/Regime/TimesFM context, hidden preheader) + added `src/notifications/trade_lifecycle_email.py` (`FILLED`, `ONE-SHOT +1R`, `CLOSED` with 2-leg breakdown) gated by `ExecutionRunner(notify_lifecycle=True)` in `LiveLoop`.
   - **Per-Call Stateless LLM Provider Fallback**: added `fallback` (`gemini -> deepseek-flash`) in `config/llm_strategy.yaml`, `client.py`, `runner.py`, and `config_validate.py`; every bar still tries primary Gemini first and only fails over on transient 5xx/timeout/429 errors when `DEEPSEEK_API_KEY` is configured.
   - **Pure-LLM Zero Legacy Glue**: removed all remaining `portfolio_decision` / `strategy_decision` glue across `src/dashboard/`, `src/execution/decision_sources.py`, `src/execution/paper_replay.py`, `src/store/`, and stale `.pyc` files.
-  - **One-Command Quality Gate**: added `scripts/check.sh` (`pyflakes` + `mypy` core contracts + `node --check` + `config_validate.py` + `pytest -q`).
+  - **One-Command Quality Gate**: added `scripts/check.sh` (`pyflakes` + `mypy` 11 core contracts + `node --check` + `config_validate.py` + `pytest -q`, 446 passed).
+  - **Pre-Fill TP Invalidation (`cancel_pending_on_tp_hit: true`)**: automatically cancels unfilled `LIMIT` entries across Real Live, Paper Live, and counterfactual `bar_simulator` if price reaches `take_profit` before filling (with deep-pullback guard so `tp < ref` bounce orders never self-cancel).
+  - **Modular `live_decision.py` Decomposition**: extracted `src/pipeline/llm_strategy/decision_source.py` (`LLMDecisionSource`) and `src/pipeline/llm_strategy/cooldown.py` (`evaluate_pre_gate_cooldown`), trimming `live_decision.py` from 833 → 340 lines with full re-export compatibility.
+  - **Automated Ops Suite (macOS `launchd`)**: added `src/notifications/ops_digest_email.py`, `scripts/ops_daily_digest.py` (daily 08:30 health/PnL/disk/error digest email), `scripts/ops_weekly_gc.py` (weekly Sunday 04:00 180d safe GC + email), and `scripts/ops_schedule.py` (`install`/`status`/`uninstall`).
 - [ ] **Remaining P2 (Deferred to Post-10-Day Review Window)**:
-  - Split pure Light Gate + cooldown logic out of `src/pipeline/llm_strategy/live_decision.py` (best done alongside post-10d Light Gate tuning).
   - Optional repeatable browser smoke tests for Dashboard.
 
 ---

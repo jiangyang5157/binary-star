@@ -480,14 +480,16 @@ def test_p1_13_decision_source_cache_latest_selected_mode_isolation_and_fraction
     _make_rec("live_lim_mid", CUTOFF - H, _limit(), transport={"kind": "live_loop", "mode": "live"})
     _make_rec("legacy_no_mode", CUTOFF + H, _limit(), transport={"kind": "live_loop"})
 
+    from src.pipeline.llm_strategy import decision_source as llm_decision_source
+
     read_calls = {"n": 0}
-    orig_read_json = live_decision.read_json
+    orig_read_json = llm_decision_source.read_json
 
     def counting_read_json(path, default=None):
         read_calls["n"] += 1
         return orig_read_json(path, default=default)
 
-    monkeypatch.setattr(live_decision, "read_json", counting_read_json)
+    monkeypatch.setattr(llm_decision_source, "read_json", counting_read_json)
 
     # Mode isolation: paper only sees paper; live only sees live; None sees all (including legacy)
     src_paper = live_decision.LLMDecisionSource(cfg, mode="paper")
