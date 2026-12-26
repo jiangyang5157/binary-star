@@ -105,3 +105,135 @@ def test_live_loop_notify_sends_for_actionable_live_and_paper_only(monkeypatch):
     # Real Live actionable ENTER -> emails with mode="live"
     _fake_loop("live")._notify_order_intent(_view())
     assert len(called) == 2 and called[1]["mode"] == "live" and called[1]["current_price"] == 100.5
+
+
+def test_render_order_email_rich_llm_context_and_one_shot_split():
+    from src.execution.exit_policies import OneShotExitConfig
+
+    intent = OrderIntent(
+        "ETHUSDT", "LONG", "limit", 1571.5, 1562.0, 1595.0, 1.0,
+        "llm_strategy_run:bd51710186f08619",
+        release="llm_strategy_v1", strategy="gemini-flash-lite-latest",
+        source_stage="llm_strategy_run", limit_price=1571.5, pending_timeout_min=1440,
+    )
+    view = DecisionView(
+        "ETHUSDT", 1798281900000, "enter", "llm_strategy_run:bd51710186f08619",
+        "llm_strategy_run", release="llm_strategy_v1", strategy="gemini-flash-lite-latest",
+        intent=intent, reason_codes=("llm_limit_hard_guard_ok",),
+        rationale="Bullish breakout <15m> aligned with 4h trend.",
+    )
+    run_record = {
+        "schema": "llm_strategy_run/v1",
+        "run_id": "bd51710186f08619",
+        "decision_as_of_ms": 1798282800000,
+        "model": {"id": "gemini-flash-lite-latest"},
+        "decision": {"confidence": 0.65, "rationale": view.rationale},
+        "hard_guard": {"allowed": True, "blocks": []},
+        "light_gate": {
+            "triggered": True,
+            "reasons": ["near_prior_day_va", "fresh_macro_breakout"],
+            "metrics": {"prior_day_va_anchor": "poc", "prior_day_va_dist_atr": 0.067},
+        },
+        "facts": {
+            "rr_gross": 2.474,
+            "rr_net": 1.78,
+            "fee_r_estimate": 0.2481,
+            "taker_fee_rate": 0.00075,
+            "micro_atr_units": {"risk_distance": 1.566, "reward_distance": 3.873},
+            "level_relations": [
+                {"name": "nearest_support", "price": 1571.59, "distance_from_entry_pct": 0.01},
+                {"name": "nearest_resistance", "price": 1577.04, "distance_from_entry_pct": 0.35},
+            ],
+        },
+        "sizing": {
+            "qty": 0.6363, "notional_usdt": 999.95, "estimated_max_loss_usdt": 7.54,
+            "binding_constraint": "notional", "precision_qty": 4, "min_order_qty": 0.0001,
+        },
+        "input": {
+            "observation": {
+                "context": {"session": "europe", "weekday": "Saturday", "is_weekend": True},
+                "regime": {"flags": {"micro_breakout_up": True, "micro_volume_surge": True, "macro_trend_range": True}},
+            },
+            "higher_timeframe": {"trend_alignment": "bullish", "window_position_0_to_1": 0.7124, "ema_21_slope_3bar_pct": 0.28},
+            "forecast": {
+                "targets": [{
+                    "target_id": "range_24h", "available": True, "horizon_hours": 24,
+                    "quantile_levels": [0.1, 0.5, 0.9], "quantiles": [4.28, 8.49, 15.02],
+                }]
+            },
+        },
+    }
+    sizing = SimpleNamespace(
+        ok=True, reason="", risk_base_usdt=1000.0, risk_base_source="cap",
+        risk_pct_effective=1.0, risk_usdt=10.0, qty=0.6363,
+        notional_usdt=999.95, notional_cap_usdt=1000.0,
+    )
+    os_cfg = OneShotExitConfig(enabled=True, trigger_r=1.0, partial_frac=0.70, be_offset_r=0.15, min_runner_tp_r=2.0, min_notional_usdt=10.0)
+
+    subj, body = oe.render_order_email(
+        symbol="ETHUSDT", mode="live", view=view, sizing=sizing,
+        current_price=1573.96, run_record=run_record, one_shot_cfg=os_cfg,
+    )
+    assert subj == "[LIVE] ORDER ENTER ETHUSDT LONG · LIMIT @ 1571.5 (2.47R)"
+    assert "AUTO EXIT — ONE-SHOT v2" in body
+    assert "close 70%" in body and "0.4454 ETH" in body
+    assert "Prior-Day VA (POC · 0.07 ATR)" in body
+    assert "TimesFM 24h range: q50 8.49%" in body
+    assert "Net: 1.78R" in body
+
+    html = oe.render_order_email_html(
+        symbol="ETHUSDT", mode="live", view=view, sizing=sizing,
+        current_price=1573.96, run_record=run_record, one_shot_cfg=os_cfg,
+    )
+    assert "Auto Exit · One-Shot v2" in html
+    assert "15s Heartbeat" in html
+    assert "Market-close <b>70%</b>" in html
+    assert "1581" in html and "1572.925" in html
+    assert "Conf 65%" in html
+    assert "Prior-Day VA (POC · 0.07 ATR)" in html
+    assert "1h Breakout" in html
+    assert "TimesFM 24h Range" in html and "q50 8.49%" in html
+    assert "Net 1.78R" in html
+    assert "Bullish breakout &lt;15m&gt; aligned with 4h trend." in html
+    assert "calc(" not in html
+    assert "<script" not in html and "http://" not in html and "https://" not in html
+
+
+def test_render_order_email_short_pure_be_fallback_and_2r_floor():
+    from src.execution.exit_policies import OneShotExitConfig
+
+    intent = OrderIntent(
+        "SOLFDUSD", "SHORT", "market", 100.0, 102.0, 97.0, 1.0,
+        "llm_strategy_run:short1",
+        release="llm_strategy_v1", strategy="gemini-flash-lite-latest",
+        source_stage="llm_strategy_run",
+    )
+    view = DecisionView(
+        "SOLFDUSD", 1798281900000, "enter", "llm_strategy_run:short1",
+        "llm_strategy_run", release="llm_strategy_v1", strategy="gemini-flash-lite-latest",
+        intent=intent,
+    )
+    # Small notional ($12) -> 70/30 split falls below $10 min_notional_usdt -> pure BE fallback;
+    # orig_tp = 1.5R < 2.0R floor -> runner TP boosted to 96.0 (2.0R).
+    sizing = SimpleNamespace(
+        ok=True, reason="", risk_base_usdt=100.0, risk_base_source="equity",
+        risk_pct_effective=1.0, risk_usdt=1.0, qty=0.12,
+        notional_usdt=12.0, notional_cap_usdt=100.0,
+    )
+    os_cfg = OneShotExitConfig(enabled=True, trigger_r=1.0, partial_frac=0.70, be_offset_r=0.15, min_runner_tp_r=2.0, min_notional_usdt=10.0)
+    _, body = oe.render_order_email(
+        symbol="SOLFDUSD", mode="paper", view=view, sizing=sizing,
+        current_price=100.0, one_shot_cfg=os_cfg,
+    )
+    assert "pure BE fallback" in body
+    assert "100 FDUSD" in body and "0.12 SOL" in body
+    assert "99.7" in body and "96" in body
+
+    html = oe.render_order_email_html(
+        symbol="SOLFDUSD", mode="paper", view=view, sizing=sizing,
+        current_price=100.0, one_shot_cfg=os_cfg,
+    )
+    assert "Pure Breakeven Fallback" in html
+    assert "Intrabar Sim" in html
+    assert "99.7" in html and "96" in html
+    assert "FDUSD" in html and "SOL" in html

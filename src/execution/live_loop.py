@@ -387,8 +387,12 @@ class LiveLoop:
                 float(self.last_mark_price) if float(self.last_mark_price or 0.0) > 0
                 else (float(getattr(v.intent, "entry_ref", 0) or 0) or None)
             )
+            policy = getattr(self, "policy", None)
+            one_shot_cfg = getattr(policy, "one_shot_cfg", None)
+            cfg = getattr(self, "cfg", None)
             notify_order_intent(symbol=self.symbol, mode=self.mode, view=v, sizing=sizing,
-                                runner_status=runner_st, current_price=current_price)
+                                runner_status=runner_st, current_price=current_price,
+                                one_shot_cfg=one_shot_cfg, cfg=cfg)
             if dec_ref:
                 self._last_notified_ref = dec_ref
         except Exception as exc:  # noqa: BLE001 - email must never break trading
