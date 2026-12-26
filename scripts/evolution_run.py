@@ -25,6 +25,8 @@ from src.evolution.analyzer import run_evolution_analysis  # noqa: E402
 from src.evolution.proposals import generate_proposals  # noqa: E402
 from src.evolution.report import generate_readonly_llm_review, render_markdown_report  # noqa: E402
 from src.pipeline.data import load_system_config  # noqa: E402
+from src.pipeline.symbol_config import load_instruments  # noqa: E402
+from src.stages.llm_outcome_audit import audit_all_symbols as audit_llm_all  # noqa: E402
 from src.store.paths import data_root_for  # noqa: E402
 
 
@@ -35,6 +37,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--min-sample-n", type=int, default=15, help="Sample-size guardrail threshold (default: 15)")
     ap.add_argument("--min-delta-r", type=float, default=0.5, help="Min 0-LLM A/B Net R lift to emit proposal (default: 0.5)")
     ap.add_argument("--no-paper", action="store_true", help="Exclude Paper Live trades from actuals")
+    ap.add_argument("--no-refresh-audits", action="store_true", help="Skip auto-refreshing counterfactual llm_outcome_audit before analysis")
     ap.add_argument("--with-llm-review", action="store_true", help="Append optional read-only LLM quant reviewer notes")
     ap.add_argument("--no-save", action="store_true", help="Do not save artifacts under <DATA_ROOT>/evolution/")
     ap.add_argument("--print-report", action="store_true", help="Print full Markdown report to stdout")
@@ -42,9 +45,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = ap.parse_args(argv)
 
     cfg = load_system_config()
+    sym_list = [str(s).upper() for s in (args.symbol or sorted(load_instruments().keys()))]
+    if not args.no_refresh_audits:
+        audit_llm_all(sym_list, cfg, write=True, log=False)
     snapshot = run_evolution_analysis(
         cfg,
-        symbols=args.symbol,
+        symbols=sym_list,
         days=args.days,
         min_sample_n=args.min_sample_n,
         include_paper=not args.no_paper,

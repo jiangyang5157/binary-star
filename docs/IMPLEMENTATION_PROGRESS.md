@@ -1,6 +1,6 @@
 # Implementation Progress — 2026-12-26
 
-> Current verified snapshot on branch `exp`: **401 unit tests passed** (`pytest -q`),
+> Current verified snapshot on branch `exp`: **405 unit tests passed** (`pytest -q`),
 > `scripts/config_validate.py` **0 errors / 0 warnings**, all JS modules pass `node --check`.
 > Workflow map: [notes/current-workflows.md](notes/current-workflows.md) · Index: [README.md](README.md).
 
@@ -20,7 +20,7 @@
 | **USD-Stablecoin Mapping** | Implemented (USDT active) | Optional per-symbol `execution_symbol` (`USDT` / `FDUSD` / `USDC`), `maker_fee_rate`, symmetric FX bridge, and 0.5% depeg circuit breaker; all 5 live symbols stay on `USDT` by default |
 | **Live / Paper Live** | Running (5 symbols) | Per-symbol `LiveLoop` + `live_registry` + `live_snapshot` with non-blocking `async_cycle`; named multi-presets (`live_presets/v2`) + `Start All / Stop All` batch controls |
 | **Manual Margin CLI & Tools** | Implemented | Shared `src/execution/manual_margin.py` powering `scripts/manual_margin_order.py` (`status`/`otoco`/`oco`/`cancel`/`close`, dry-run default) and `/tools` explicit-confirm OTOCO |
-| **Outcome Audits** | Implemented | Actual `execution_outcome_audit` (Live + Paper, with One-Shot timeline) and counterfactual `llm_outcome_audit` (`src/stages/llm_outcome_audit.py`, covering Live + Tools Single Run) |
+| **Outcome Audits** | Implemented | Unified `src/audit/store.py` (logical-key dedup + filled/`no_fill` split): actual `execution_outcome_audit` (Live + Paper, One-Shot timeline + actual `no_fill` fill-rate tracking) & auto-synced counterfactual `llm_outcome_audit` (maker/taker fees, MFE/MAE, attribution) |
 | **Dashboard v2** | Implemented | Modular FastAPI routes (`dashboard.py`, `analytics_routes.py`, `live_routes.py`, `tools.py`) and 5 modular JS files (`dash_core.js`, `dash_views.js`, `dash_analytics.js`, `dash_live.js`, `dashboard.js`) |
 | **Notifications & Logging** | Implemented | Gmail HTML + text order-intent alerts; structured `data/logs/app.jsonl` with 10-file rotation and quiet 2xx polling |
 

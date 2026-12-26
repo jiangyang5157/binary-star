@@ -182,6 +182,7 @@ def _audit_outcome_view(a: dict) -> dict:
         "owner": a.get("owner") or o.get("owner"),
         "decision_ref": a.get("decision_ref") or a.get("source_key"),
         "execution_ref": a.get("execution_ref"), "exit_reason": o.get("exit_reason"),
+        "cancel_reason": o.get("cancel_reason"),
         "pnl_r": o.get("pnl_r"), "gross_r": o.get("gross_r"), "fee_r": o.get("fee_r"),
         "fee_total": o.get("fee_total"),
         "net": o.get("net"), "net_usdt": _net_usdt(o), "risk_unit": o.get("risk_unit"),
@@ -192,35 +193,34 @@ def _audit_outcome_view(a: dict) -> dict:
     }
 
 
-def _paper_live_actual_payloads() -> List[dict]:
+def _log_paper_audit_error(sym: str, eref: Optional[str], exc: Exception) -> None:
+    fields: Dict[str, Any] = {"symbol": sym, "error": str(exc)[:300]}
+    if eref is not None:
+        fields["execution_ref"] = eref
+    log_event("dashboard", "paper_live_audit_error", level="warn", **fields)
+
+
+def _paper_live_actual_payloads(*, include_unfilled: bool = False) -> List[dict]:
     """Read-only raw actual audit payloads from the separate Paper Live ledger (via AuditStore)."""
     from src.audit.store import load_paper_actual_audits
 
     cfg = load_system_config()
-
-    def _on_err(sym: str, eref: Optional[str], exc: Exception) -> None:
-        fields: Dict[str, Any] = {"symbol": sym, "error": str(exc)[:300]}
-        if eref is not None:
-            fields["execution_ref"] = eref
-        log_event("dashboard", "paper_live_audit_error", level="warn", **fields)
-
-    return load_paper_actual_audits(_symbols(), cfg, with_bars=True, on_error=_on_err)
+    return load_paper_actual_audits(
+        _symbols(), cfg, include_unfilled=include_unfilled, with_bars=True, on_error=_log_paper_audit_error
+    )
 
 
-def _paper_live_actual_rows() -> list:
+def _paper_live_actual_rows(*, include_unfilled: bool = False) -> list:
     """Read-only actual rows from the separate Paper Live ledger."""
-    return [_audit_outcome_view(p) for p in _paper_live_actual_payloads()]
+    return [_audit_outcome_view(p) for p in _paper_live_actual_payloads(include_unfilled=include_unfilled)]
 
 
 def _audit_map(*, paper_payloads: Optional[List[dict]] = None) -> Dict[tuple, dict]:
-    """Precedence: live execution_outcome_audit > paper_live > llm_outcome_audit > portfolio_outcome_audit."""
+    """Precedence: live execution_outcome_audit > paper_live > llm_outcome_audit."""
     from src.audit.store import dedup_actual_audits, load_llm_audits
 
     m: Dict[tuple, dict] = {}
     syms = _symbols()
-    for s in syms:
-        for a in artifacts.list_artifacts("portfolio_outcome_audit", s):
-            m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
     for a in load_llm_audits(syms, include_unfilled=True):
         s = str(a.get("symbol") or "").upper()
         k = str(a.get("source_key") or a.get("decision_key") or a.get("decision_ref") or "")

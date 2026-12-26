@@ -176,3 +176,187 @@ def test_actual_audit_schema_parity_with_llm_audit():
     assert pay["hard_guard_allowed"] is True
     assert pay["outcome"]["mfe_r"] == pytest.approx(2.0, abs=1e-4)
     assert pay["config_fingerprint"] is not None
+
+
+def test_actual_unfilled_no_fill_tracks_fill_rate_without_polluting_pnl(tmp_path: Path, monkeypatch):
+    from src.audit.store import load_actual_audits
+    from src.evolution.analyzer import run_evolution_analysis
+    from src.evolution.report import render_markdown_report
+    from src.execution.ledger import ExecutionLedger
+    from src.stages.execution_outcome_audit import audit_symbol as audit_actual_symbol
+
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+    t0 = 1_760_000_000_000
+
+    # Write 1 filled closed LIMIT trade + 1 cancelled unfilled LIMIT order in the live ledger
+    led = ExecutionLedger("BTCUSDT", root=tmp_path)
+    led.append({
+        "type": "submitted", "execution_ref": "ex_filled_1", "owner": "ex_filled_1",
+        "symbol": "BTCUSDT", "ts": t0, "decision_ref": "llm_strategy_run:r_f1",
+        "source_stage": "llm_strategy_run", "release": "llm_strategy_v1", "strategy": "gemini",
+        "priority": 10, "side": "LONG", "order_type": "limit", "entry_ref": 100.0, "limit_price": 100.0,
+        "pending_timeout_min": 360, "stop_loss": 98.0, "take_profit": 104.0, "risk_pct": 1.0,
+        "qty": 1.0, "mode": "live",
+    })
+    led.record_filled("ex_filled_1", ts=t0 + 900_000, price=100.0, qty=1.0)
+    led.record_closed("ex_filled_1", ts=t0 + 1_800_000, price=104.0, qty=1.0, reason="tp", fee=0.1, bars_held=1)
+
+    led.append({
+        "type": "submitted", "execution_ref": "ex_unfilled_1", "owner": "ex_unfilled_1",
+        "symbol": "BTCUSDT", "ts": t0 + 3_600_000, "decision_ref": "llm_strategy_run:r_nf1",
+        "source_stage": "llm_strategy_run", "release": "llm_strategy_v1", "strategy": "gemini",
+        "priority": 10, "side": "LONG", "order_type": "limit", "entry_ref": 95.0, "limit_price": 95.0,
+        "pending_timeout_min": 360, "stop_loss": 93.0, "take_profit": 100.0, "risk_pct": 1.0,
+        "qty": 1.0, "mode": "live",
+    })
+    led.record_cancelled("ex_unfilled_1", ts=t0 + 7_200_000, reason="pending_timeout")
+
+    assert len(led.closed_trades()) == 1
+    assert len(led.unfilled_orders()) == 1
+
+    # Persist the closed actual audit artifact
+    audit_actual_symbol("BTCUSDT", cfg, write=True)
+
+    # AuditStore excludes unfilled by default, includes with include_unfilled=True
+    filled_only = load_actual_audits(["BTCUSDT"], cfg, include_unfilled=False)
+    with_unfilled = load_actual_audits(["BTCUSDT"], cfg, include_unfilled=True)
+    assert len(filled_only) == 1
+    assert len(with_unfilled) == 2
+    nf = [a for a in with_unfilled if not is_filled_audit(a)][0]
+    assert nf["outcome"]["exit_reason"] == "no_fill"
+    assert nf["outcome"]["cancel_reason"] == "pending_timeout"
+    assert nf["outcome"]["pnl_r"] is None
+
+    # Dashboard APIs: /audits shows both, /performance keeps n=1 (no PnL pollution) & limit_fill_rate=0.5
+    client = TestClient(app)
+    aud = client.get("/api/audits", params={"symbol": "BTCUSDT", "basis": "actual"}).json()
+    assert aud["total"] == 2
+    assert aud["counts"]["no_fill_n"] == 1
+    assert aud["counts"]["limit_fill_rate"] == pytest.approx(0.5, abs=1e-4)
+    nf_row = [r for r in aud["rows"] if r["exit_reason"] == "no_fill"][0]
+    assert nf_row["cancel_reason"] == "pending_timeout"
+    assert nf_row["filled"] is False
+
+    perf = client.get("/api/performance", params={"symbol": "BTCUSDT", "basis": "actual"}).json()
+    assert perf["n"] == 1
+    assert perf["tp_n"] == 1
+    assert perf["no_fill_n"] == 1
+    assert perf["limit_fill_rate"] == pytest.approx(0.5, abs=1e-4)
+    assert len(perf["equity"]) == 1
+
+    # Evolution Analyzer & Report: exact actual_limit_fill_rate + cancel_reasons without polluting actual_live n
+    snap = run_evolution_analysis(cfg, symbols=["BTCUSDT"], include_paper=True)
+    assert snap["summary"]["actual_live"]["n"] == 1
+    leak = snap["execution_leak"]
+    assert leak["actual_limit_fills"] == 1
+    assert leak["actual_limit_no_fill"] == 1
+    assert leak["actual_limit_fill_rate"] == pytest.approx(0.5, abs=1e-4)
+    assert leak["actual_cancel_reasons"] == {"pending_timeout": 1}
+    md = render_markdown_report(snap, [])
+    assert "Actual LIMIT Fill Rate" in md and "pending_timeout=1" in md
+
+
+def test_evolution_run_auto_refreshes_counterfactual_audits(tmp_path: Path, monkeypatch):
+    import scripts.evolution_run as evo_cli
+
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    t0 = 1_760_000_000_000
+    bars = _bars(t0, [(100.0, 100.5, 99.8, 100.0), (100.0, 105.0, 99.5, 104.5), (104.5, 105.0, 104.0, 104.5)])
+    hist_path = tmp_path / "BTCUSDT" / "history" / "15m.jsonl"
+    hist_path.parent.mkdir(parents=True, exist_ok=True)
+    hist_path.write_text("\n".join(json.dumps(b) for b in bars) + "\n", encoding="utf-8")
+
+    run_dir = tmp_path / "BTCUSDT" / "llm_strategy_run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    rec = {
+        "schema": "llm_strategy_run/v1", "run_id": "r_auto", "status": "ok", "symbol": "BTCUSDT",
+        "decision_as_of_ms": t0 + 900_000, "observation_bar_open_ms": t0,
+        "prompt_id": "llm_strategy_v1", "model": {"id": "gemini-flash-lite-latest"},
+        "transport": {"kind": "live_loop", "mode": "live"},
+        "hard_guard": {"allowed": True, "blocks": []},
+        "input": {"reference_price": 100.0, "observation": {"regime": {"label": "trend_up"}}},
+        "decision": {
+            "action": "MARKET", "reference_price": 100.0, "confidence": 0.72, "rationale": "auto sync test",
+            "order": {"side": "long", "stop_loss": 98.0, "take_profit": 104.0},
+        },
+    }
+    (run_dir / "20261226T000000Z_r_auto.json").write_text(json.dumps(rec), encoding="utf-8")
+
+    # With --no-refresh-audits: nothing audited yet
+    assert evo_cli.main(["--symbol", "BTCUSDT", "--no-refresh-audits", "--no-save"]) == 0
+    assert load_llm_audits(["BTCUSDT"], {"data": {"root": str(tmp_path)}}) == []
+
+    # Default (auto-refresh ON): writes llm_outcome_audit before analysis
+    assert evo_cli.main(["--symbol", "BTCUSDT", "--no-save"]) == 0
+    auds = load_llm_audits(["BTCUSDT"], {"data": {"root": str(tmp_path)}})
+    assert len(auds) == 1 and auds[0]["run_id"] == "r_auto"
+
+
+def test_live_loop_async_cycle_syncs_counterfactual_audit_fail_open(tmp_path: Path, monkeypatch):
+    from src.execution.live_loop import LiveLoop
+
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+
+    class _StubBroker:
+        def get_position(self, symbol):
+            return None
+        def equity(self, symbol):
+            return 1000.0
+
+    class _StubRunner:
+        risk_pct_override = 1.0
+        last_error = ""
+        def on_bar(self, bar):
+            pass
+        def status(self):
+            return {"open": None, "pending": None}
+
+    class _StubSource:
+        def latest(self, symbol, as_of=None):
+            return None
+
+    calls = []
+
+    def _boom_audit(symbol, cfg_arg, **kwargs):
+        calls.append((symbol, kwargs.get("write"), kwargs.get("log")))
+        raise RuntimeError("transient audit failure")
+
+    monkeypatch.setattr("src.stages.llm_outcome_audit.audit_symbol", _boom_audit)
+
+    loop = LiveLoop.__new__(LiveLoop)
+    import threading
+    loop.symbol = "BTCUSDT"
+    loop.cfg = cfg
+    loop.run_id = "run_test"
+    loop.mode = "live"
+    loop.broker = _StubBroker()
+    loop.runner = _StubRunner()
+    loop.source = _StubSource()
+    loop._cycle_lock = threading.Lock()
+    loop._cycle_thread = None
+    loop._cycle_in_flight_ts = None
+    loop._cycle_pending_result = None
+    loop.last_cycle_at = 0
+    loop.cycle_fn = lambda sym, c, ts: None
+
+    assert loop._spawn_async_cycle(1_760_000_000_000, 1_760_000_000_500) is True
+    assert loop._cycle_thread is not None
+    loop._cycle_thread.join(timeout=5)
+    # Fail-open: cycle result is STILL ok=True even though audit_symbol raised
+    assert loop._cycle_pending_result == {"ok": True, "ts": 1_760_000_000_000}
+    assert calls == [("BTCUSDT", True, False)]
+
+
+def test_no_retired_portfolio_outcome_audit_references():
+    root = Path(__file__).resolve().parents[2]
+    hits = []
+    for sub in ("src", "tests"):
+        for p in (root / sub).rglob("*.py"):
+            if p.name == "test_audit_layer_v2.py":
+                continue
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+            if "portfolio_outcome_audit" in txt:
+                hits.append(str(p.relative_to(root)))
+    assert hits == [], f"Retired portfolio_outcome_audit still referenced in: {hits}"

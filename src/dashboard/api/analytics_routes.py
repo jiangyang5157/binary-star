@@ -14,8 +14,8 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from src.audit.store import (
-    dedup_actual_audits,
     is_filled_audit,
+    load_actual_audits,
     load_llm_audits,
     split_filled_and_unfilled,
 )
@@ -90,23 +90,23 @@ def _forecast_freshness(symbol: str, root: Path) -> dict:
 def dashboard_audits(
     symbol: Optional[str] = None,
     outcome: Optional[str] = None,
-    basis: str = Query("all", pattern="^(all|research|llm|actual)$"),
+    basis: str = Query("all", pattern="^(all|llm|actual)$"),
     mode: str = Query("", pattern="^(|live|paper)$"),
     limit: int = Query(200, ge=1, le=1000),
 ) -> dict:
     syms = _common._symbols()
     rows = []
-    if basis in ("all", "llm", "research"):
+    if basis in ("all", "llm"):
         rows.extend(_common._audit_outcome_view(a) for a in load_llm_audits(syms, include_unfilled=True))
-    if basis in ("all", "research"):
-        for s in syms:
-            rows.extend(_common._audit_outcome_view(a) for a in artifacts.list_artifacts("portfolio_outcome_audit", s))
     if basis in ("all", "actual"):
-        live_raw = []
-        for s in syms:
-            live_raw.extend(artifacts.list_artifacts("execution_outcome_audit", s))
-        rows.extend(_common._audit_outcome_view(a) for a in dedup_actual_audits(live_raw))
-        rows.extend(_common._paper_live_actual_rows())
+        actuals = load_actual_audits(
+            syms,
+            include_live=True,
+            include_paper=True,
+            include_unfilled=True,
+            on_paper_error=_common._log_paper_audit_error,
+        )
+        rows.extend(_common._audit_outcome_view(a) for a in actuals)
     rows.sort(key=lambda r: (int(r.get("exit_ts") or r.get("ts") or 0)), reverse=True)
     if symbol:
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
@@ -118,7 +118,6 @@ def dashboard_audits(
     no_fill_n = sum(1 for r in rows if r.get("exit_reason") == "no_fill")
     counts = {
         "all": len(rows),
-        "research": sum(1 for r in rows if not r.get("actual")),
         "llm": sum(1 for r in rows if r.get("basis") == "llm_counterfactual"),
         "actual": sum(1 for r in rows if r.get("actual")),
         "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
@@ -178,23 +177,23 @@ def dashboard_run_actual_audits(request: Request, symbol: str = Query(...)) -> d
 @router.get("/performance")
 def dashboard_performance(
     symbol: Optional[str] = None,
-    basis: str = Query("actual", pattern="^(actual|llm|research|all)$"),
+    basis: str = Query("actual", pattern="^(actual|llm|all)$"),
     mode: str = Query("", pattern="^(|live|paper)$"),
     days: Optional[int] = Query(None, ge=1, le=3650),
 ) -> dict:
     syms = _common._symbols()
     all_rows = []
-    if basis in ("llm", "research", "all"):
+    if basis in ("llm", "all"):
         all_rows.extend(_common._audit_outcome_view(a) for a in load_llm_audits(syms, include_unfilled=True))
-    if basis in ("research", "all"):
-        for s in syms:
-            all_rows.extend(_common._audit_outcome_view(a) for a in artifacts.list_artifacts("portfolio_outcome_audit", s))
     if basis in ("actual", "all"):
-        live_raw = []
-        for s in syms:
-            live_raw.extend(artifacts.list_artifacts("execution_outcome_audit", s))
-        all_rows.extend(_common._audit_outcome_view(a) for a in dedup_actual_audits(live_raw))
-        all_rows.extend(_common._paper_live_actual_rows())
+        actuals = load_actual_audits(
+            syms,
+            include_live=True,
+            include_paper=True,
+            include_unfilled=True,
+            on_paper_error=_common._log_paper_audit_error,
+        )
+        all_rows.extend(_common._audit_outcome_view(a) for a in actuals)
     if symbol:
         all_rows = [r for r in all_rows if r["symbol"] == symbol.upper()]
     if mode:
@@ -273,7 +272,6 @@ def dashboard_performance(
     label = {
         "actual": "executed_order (actual " + (mode if mode else "paper/live") + ")",
         "llm": "llm_counterfactual (Live + Single Run · One-Shot)",
-        "research": "selected_decision (counterfactual)",
         "all": "actual + counterfactual",
     }[basis]
     return {
@@ -296,7 +294,7 @@ def dashboard_performance(
         "one_shot_rate": round(partial_n / n, 4) if n else None,
         "days": days,
         "basis": basis, "mode": mode or "all", "basis_label": label, "actual": basis == "actual",
-        "execution_ref": None if basis in ("research", "llm") else "per-row",
+        "execution_ref": None if basis == "llm" else "per-row",
         "equity": eq, "by_symbol": _grp("symbol", rich=True),
         "by_order_type": _grp("order_type"), "by_release": _grp("release"),
         "by_side": _grp("side"), "by_outcome": _grp("exit_reason"),
@@ -393,8 +391,7 @@ def dashboard_data() -> dict:
         dec_counts = {
             st: len(artifacts.list_artifacts(st, s))
             for st in ("portfolio_decision", "strategy_decision",
-                       "portfolio_outcome_audit", "llm_outcome_audit",
-                       "execution_outcome_audit")
+                       "llm_outcome_audit", "execution_outcome_audit")
         }
         dec_counts["llm_strategy_run"] = len(glob.glob(str(root / s / "llm_strategy_run" / "*.json")))
         led = ExecutionLedger(s, root=root)
@@ -409,8 +406,9 @@ def dashboard_data() -> dict:
             "decisions": dec_counts,
             "ledger": {
                 "submitted": sum(1 for e in led.events() if e.get("type") == "submitted"),
-                "closed": len(led.closed_trades()), "open": bool(led.open_state()),
+                "closed": len(led.closed_trades()), "unfilled": len(led.unfilled_orders()), "open": bool(led.open_state()),
                 "paper_closed": len(paper_led.closed_trades()),
+                "paper_unfilled": len(paper_led.unfilled_orders()),
                 "paper_open": bool(paper_led.open_state()),
             },
         }

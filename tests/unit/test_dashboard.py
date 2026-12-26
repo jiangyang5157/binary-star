@@ -22,9 +22,10 @@ def _setup(tmp_path, monkeypatch):
                                  strategy_hash="s", risk_hash="r", decision_key="ckey")],
             "suppressed_by_priority": [], "created_at": "2026-12-19T00:00:00Z"}
     artifacts.write_artifact("portfolio_decision", "XAUTUSDT", ts, "pkey", pdec, cfg)
-    audit = {"key": "akey", "stage": "portfolio_outcome_audit", "schema": "portfolio_outcome_audit/v1",
+    audit = {"key": "akey", "stage": "llm_outcome_audit", "schema": "llm_outcome_audit/v1",
              "symbol": "XAUTUSDT", "ts": ts, "source_stage": "portfolio_decision", "source_key": "pkey",
-             "decision_key": "pkey", "basis": "selected_decision", "counterfactual": True, "execution_ref": None,
+             "decision_key": "pkey", "decision_ref": "pkey", "basis": "llm_counterfactual",
+             "counterfactual": True, "execution_ref": None,
              "selected": {"release": "xaut_pdva_short_r1", "strategy": "xaut_pdva_short", "priority": 10,
                           "side": "short", "order_intent": sel["order_intent"], "decision_key": "ckey"},
              "outcome": {"filled": True, "entry": 3600.0, "exit": 3576.0, "exit_reason": "tp", "sl": 3612.0,
@@ -32,7 +33,7 @@ def _setup(tmp_path, monkeypatch):
                          "gross_r": 1.846, "fee_r": 0.554, "pnl_r": 1.292, "fill_ts": ts + 900000,
                          "exit_ts": ts + 1800000, "bars_held": 2, "fill_wait_bars": 1, "gap_stop": False},
              "created_at": "2026-12-19T00:00:01Z"}
-    artifacts.write_artifact("portfolio_outcome_audit", "XAUTUSDT", ts, "akey", audit, cfg)
+    artifacts.write_artifact("llm_outcome_audit", "XAUTUSDT", ts, "akey", audit, cfg)
     return cfg
 
 
@@ -55,9 +56,9 @@ def test_dashboard_api_and_pages(tmp_path, monkeypatch):
     assert detail["selected"]["priority"] == 10 and detail["audit"]["pnl_r"] == 1.292
     a = c.get("/api/audits?symbol=XAUTUSDT").json()
     assert a["total"] == 1 and a["rows"][0]["counterfactual"] is True and a["rows"][0]["exit_reason"] == "tp"
-    p = c.get("/api/performance?symbol=XAUTUSDT&basis=research").json()
+    p = c.get("/api/performance?symbol=XAUTUSDT&basis=llm").json()
     assert p["n"] == 1 and abs(p["net_r"] - 1.292) < 1e-4 and p["tp_n"] == 1
-    assert p["basis"] == "research" and p["basis_label"].startswith("selected")
+    assert p["basis"] == "llm" and p["basis_label"].startswith("llm_counterfactual")
     ov = c.get("/api/overview").json()
     assert ov["live_wired"] is True and ov["per_symbol"]["XAUTUSDT"]["latest_audit"]["exit_reason"] == "tp"
     data = c.get("/api/data").json()
@@ -107,7 +108,9 @@ def test_actual_basis_api(tmp_path, monkeypatch):
     assert a["rows"][0]["execution_ref"] == "ex_actual1" and a["rows"][0]["counterfactual"] is False
     p = c.get("/api/performance?symbol=XAUTUSDT&basis=actual").json()
     assert p["n"] == 1 and p["basis"] == "actual" and p["actual"] is True and p["net_r"] == 4.0
-    assert c.get("/api/audits?symbol=XAUTUSDT&basis=research").json()["total"] == 1
+    assert c.get("/api/audits?symbol=XAUTUSDT&basis=llm").json()["total"] == 1
+    assert c.get("/api/audits?symbol=XAUTUSDT&basis=research").status_code == 422
+    assert c.get("/api/performance?symbol=XAUTUSDT&basis=research").status_code == 422
     ov = c.get("/api/overview").json()
     assert ov["per_symbol"]["XAUTUSDT"]["actual_count"] == 1
     assert ov["per_symbol"]["XAUTUSDT"]["latest_actual"]["execution_ref"] == "ex_actual1"

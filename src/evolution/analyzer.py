@@ -196,6 +196,7 @@ def _normalize_audit_row(
         "side": side,
         "order_type": order_type,
         "exit_reason": str(out.get("exit_reason") or "").lower(),
+        "cancel_reason": str(out.get("cancel_reason") or "").lower() or None,
         "partial_done": bool(out.get("partial_done") or isinstance(out.get("partial_exit"), dict) or str(out.get("exit_reason") or "").lower() == "be"),
         "pnl_r": float(pnl_r) if pnl_r is not None else 0.0,
         "gross_r": float(out.get("gross_r") or 0.0),
@@ -263,6 +264,7 @@ def _slice_attribution(rows: List[dict], *, min_sample_n: int) -> Dict[str, Dict
 
 def _execution_leak_report(
     actual_rows: List[dict],
+    actual_no_fill_rows: List[dict],
     llm_audit_rows: List[dict],
     llm_no_fill_rows: List[dict],
     llm_runs: List[dict],
@@ -315,6 +317,16 @@ def _execution_leak_report(
             elif act == "MARKET":
                 live_markets += 1
     actual_limit_fills = sum(1 for a in actual_rows if a["order_type"] == "limit")
+    actual_limit_no_fill = sum(1 for a in actual_no_fill_rows if a["order_type"] == "limit")
+    actual_limit_fill_rate = (
+        round(actual_limit_fills / (actual_limit_fills + actual_limit_no_fill), 4)
+        if (actual_limit_fills + actual_limit_no_fill)
+        else None
+    )
+    cancel_reasons: Dict[str, int] = defaultdict(int)
+    for a in actual_no_fill_rows:
+        cr = str(a.get("cancel_reason") or "cancelled")
+        cancel_reasons[cr] += 1
     cf_filled_limits = sum(1 for r in llm_audit_rows if r["order_type"] == "limit")
     cf_no_fill_n = len(llm_no_fill_rows)
     cf_limit_fill_rate = (
@@ -341,6 +353,9 @@ def _execution_leak_report(
         "live_limit_orders": live_limits,
         "live_market_orders": live_markets,
         "actual_limit_fills": actual_limit_fills,
+        "actual_limit_no_fill": actual_limit_no_fill,
+        "actual_limit_fill_rate": actual_limit_fill_rate,
+        "actual_cancel_reasons": dict(sorted(cancel_reasons.items())),
         "counterfactual_limit_filled": cf_filled_limits,
         "counterfactual_limit_no_fill": cf_no_fill_n,
         "counterfactual_limit_fill_rate": cf_limit_fill_rate,
@@ -505,10 +520,13 @@ def run_evolution_analysis(
                 run_map[(sym, f"llm_strategy_run:{rid}")] = rec
         gate_events.extend(read_gate_events(sym, cfg, ts_from=ts_from))
 
-    # Load deduplicated audits via unified AuditStore (splits filled trades vs expired no_fill limits)
+    # Load deduplicated audits via unified AuditStore (splits filled trades vs expired/cancelled no_fill limits)
     llm_audit_all = load_llm_audits(sym_list, cfg, include_unfilled=True, ts_from=ts_from)
     llm_audit_filled_raw, llm_audit_unfilled_raw = split_filled_and_unfilled(llm_audit_all)
-    actual_raw = load_actual_audits(sym_list, cfg, include_live=True, include_paper=include_paper, ts_from=ts_from)
+    actual_all = load_actual_audits(
+        sym_list, cfg, include_live=True, include_paper=include_paper, include_unfilled=True, ts_from=ts_from
+    )
+    actual_filled_raw, actual_unfilled_raw = split_filled_and_unfilled(actual_all)
 
     llm_audit_rows = [
         _normalize_audit_row(a, run_map=run_map, bars_by_sym=bars_by_sym)
@@ -520,7 +538,11 @@ def run_evolution_analysis(
     ]
     actual_rows = [
         _normalize_audit_row(a, run_map=run_map, bars_by_sym=bars_by_sym)
-        for a in actual_raw
+        for a in actual_filled_raw
+    ]
+    actual_no_fill_rows = [
+        _normalize_audit_row(a, run_map=run_map, bars_by_sym=bars_by_sym)
+        for a in actual_unfilled_raw
     ]
     actual_live_rows = [r for r in actual_rows if r["mode"] == "live"]
     actual_paper_rows = [r for r in actual_rows if r["mode"] == "paper"]
@@ -578,7 +600,9 @@ def run_evolution_analysis(
         },
         "attribution": _slice_attribution(primary_rows, min_sample_n=min_sample_n),
         "attribution_actual_live": _slice_attribution(actual_live_rows, min_sample_n=min_sample_n),
-        "execution_leak": _execution_leak_report(actual_rows, llm_audit_rows, llm_no_fill_rows, llm_runs, min_sample_n=min_sample_n),
+        "execution_leak": _execution_leak_report(
+            actual_rows, actual_no_fill_rows, llm_audit_rows, llm_no_fill_rows, llm_runs, min_sample_n=min_sample_n
+        ),
         "exit_diagnostics": {
             "llm_counterfactual": _exit_diagnostics(llm_audit_rows),
             "actual_live": _exit_diagnostics(actual_live_rows),

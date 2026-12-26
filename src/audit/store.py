@@ -15,7 +15,11 @@ from src.execution.ledger import ExecutionLedger
 from src.execution.live_registry import paper_live_root
 from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
-from src.pipeline.execution_outcome_audit import build_actual_payload
+from src.pipeline.execution_outcome_audit import (
+    actual_unfilled_payloads,
+    build_actual_payload,
+    build_actual_unfilled_payload,
+)
 from src.pipeline.llm_strategy import runner as llm_runner
 from src.store import artifacts, keys
 from src.store.history import interval_ms, load_klines
@@ -106,13 +110,13 @@ def dedup_llm_audits(
 
 
 def dedup_actual_audits(items: Iterable[dict]) -> List[dict]:
-    """Deduplicate actual execution audits by `(symbol, execution_ref)`, keeping newest."""
-    best: Dict[Tuple[str, str], Tuple[Tuple[str, str], dict]] = {}
+    """Deduplicate actual execution audits by `(symbol, execution_ref)`, preferring filled then newest."""
+    best: Dict[Tuple[str, str], Tuple[Tuple[int, str, str], dict]] = {}
     for a in items:
         if not isinstance(a, dict):
             continue
         lk = _actual_logical_key(a)
-        rank = (str(a.get("created_at") or ""), str(a.get("key") or ""))
+        rank = (1 if is_filled_audit(a) else 0, str(a.get("created_at") or ""), str(a.get("key") or ""))
         prev = best.get(lk)
         if prev is None or rank > prev[0]:
             best[lk] = (rank, a)
@@ -172,6 +176,7 @@ def load_paper_actual_audits(
     symbols: Iterable[str],
     cfg: Optional[dict] = None,
     *,
+    include_unfilled: bool = False,
     with_bars: bool = True,
     on_error: Optional[Callable[[str, Optional[str], Exception], None]] = None,
 ) -> List[dict]:
@@ -193,6 +198,7 @@ def load_paper_actual_audits(
             aph = keys.audit_params_hash(s)
             ledger = ExecutionLedger(s, root=p_root)
             closed = ledger.closed_trades()
+            unfilled = ledger.unfilled_orders() if include_unfilled else []
         except Exception as exc:  # noqa: BLE001
             if callable(on_error):
                 on_error(s, None, exc)
@@ -211,6 +217,14 @@ def load_paper_actual_audits(
             except Exception as exc:  # noqa: BLE001
                 if callable(on_error):
                     on_error(s, st.get("execution_ref"), exc)
+        for st in unfilled:
+            try:
+                dref = (st.get("submitted") or {}).get("decision_ref")
+                rec = _lookup_llm_run(s, dref, cfg)
+                payloads.append(build_actual_unfilled_payload(s, st, cost, aph, run_rec=rec))
+            except Exception as exc:  # noqa: BLE001
+                if callable(on_error):
+                    on_error(s, st.get("execution_ref"), exc)
     return dedup_actual_audits(payloads)
 
 
@@ -220,22 +234,32 @@ def load_actual_audits(
     *,
     include_live: bool = True,
     include_paper: bool = True,
+    include_unfilled: bool = False,
     with_bars: bool = True,
     ts_from: Optional[int] = None,
     ts_to: Optional[int] = None,
     on_paper_error: Optional[Callable[[str, Optional[str], Exception], None]] = None,
 ) -> List[dict]:
-    """Load deduplicated Actual (Live + optional Paper Live) audit payloads across `symbols`."""
+    """Load deduplicated Actual (Live + optional Paper Live + optional unfilled `no_fill`) payloads."""
     cfg = cfg or load_system_config()
     syms = [str(s).upper() for s in symbols]
     raw: List[dict] = []
     if include_live:
         for s in syms:
             raw.extend(artifacts.list_artifacts("execution_outcome_audit", s, cfg))
+            if include_unfilled:
+                try:
+                    raw.extend(actual_unfilled_payloads(s, cfg=cfg))
+                except Exception:  # noqa: BLE001
+                    pass
     live_dedup = dedup_actual_audits(raw)
+    if not include_unfilled:
+        live_dedup = [a for a in live_dedup if is_filled_audit(a)]
     combined = list(live_dedup)
     if include_paper:
-        paper_dedup = load_paper_actual_audits(syms, cfg, with_bars=with_bars, on_error=on_paper_error)
+        paper_dedup = load_paper_actual_audits(
+            syms, cfg, include_unfilled=include_unfilled, with_bars=with_bars, on_error=on_paper_error
+        )
         # Keep separate namespaces cleanly; dedup_actual_audits protects against accidental duplicate refs
         seen_live = {_actual_logical_key(a) for a in live_dedup}
         for p in paper_dedup:

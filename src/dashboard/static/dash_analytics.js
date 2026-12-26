@@ -146,8 +146,9 @@
       var sel = document.getElementById("p2-symbol");
       if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
       var osRate = d.one_shot_rate == null ? "—" : (d.one_shot_rate * 100).toFixed(1) + "% (" + (d.partial_n || 0) + "/" + (d.n || 0) + ")";
+      var nfMeta = d.no_fill_n ? (" · " + d.no_fill_n + " no-fill" + (d.limit_fill_rate != null ? " (" + Math.round(d.limit_fill_rate * 100) + "% fill)" : "")) : "";
       var k = [
-        ["Net PnL (USDT)", d.net_usdt == null ? "—" : (d.net_usdt >= 0 ? "+$" : "-$") + fmt(Math.abs(d.net_usdt), 2), (d.n || 0) + " closed"],
+        ["Net PnL (USDT)", d.net_usdt == null ? "—" : (d.net_usdt >= 0 ? "+$" : "-$") + fmt(Math.abs(d.net_usdt), 2), (d.n || 0) + " closed" + nfMeta],
         ["Net R", rowNum(d.net_r), "gross " + rowNum(d.gross_r)],
         ["Win Rate", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%", "TP " + (d.tp_n || 0) + " · BE " + (d.be_n || 0) + " · SL " + (d.sl_n || 0) + (d.manual_n ? " · M " + d.manual_n : ""), outcomeBarHtml(d)],
         ["Profit Factor", fmt(d.pf, 2), "worst " + rowNum(d.worst_r) + "R"],

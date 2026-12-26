@@ -4,7 +4,6 @@
 （env 覆盖是 server `--data-root` / 测试切换数据根的入口。）"""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Optional
 
@@ -75,11 +74,6 @@ def strategy_decision_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
 def portfolio_decision_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     """Step 4 无状态多策略输出（candidates + selected；不保存 busy/owner 状态）。"""
     return symbol_dir(symbol, cfg) / "portfolio_decision"
-
-
-def portfolio_outcome_audit_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
-    """Post-trade outcome audit（selected decision 的 forward 结果；与旧 audit 分开）。"""
-    return symbol_dir(symbol, cfg) / "portfolio_outcome_audit"
 
 
 def execution_outcome_audit_dir(symbol: str, cfg: Optional[dict] = None) -> Path:

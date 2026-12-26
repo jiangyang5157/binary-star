@@ -1,8 +1,9 @@
-"""Actual execution outcome audit — built from execution ledger fills/exits only.
+"""Actual execution outcome audit — built from execution ledger fills/exits and unfilled cancellations.
 
-`portfolio_outcome_audit` stays the selected-decision counterfactual. This module is the
-actual side (`basis=executed_order`, `execution_ref` = owner) and never uses the
-counterfactual simulation. A trade is resolved only when the ledger has a closed fill.
+`llm_outcome_audit` is the LLM counterfactual. This module is the actual side
+(`basis=executed_order`, `execution_ref` = owner) and never uses counterfactual
+simulation. Closed fills produce PnL audits; cancelled unfilled pending orders
+produce `filled=False, exit_reason="no_fill"` telemetry records (excluded from PnL).
 """
 from __future__ import annotations
 
@@ -140,6 +141,134 @@ def build_actual_payload(
     return payload
 
 
+def _read_llm_run(symbol: str, dref, cfg: Optional[dict]) -> Optional[dict]:
+    s = str(dref or "")
+    if not s.startswith("llm_strategy_run:"):
+        return None
+    rid = s.split(":", 1)[1].strip()
+    if not rid:
+        return None
+    try:
+        from src.pipeline.llm_strategy import runner as _llm_runner
+        return _llm_runner.read_run(symbol, rid, cfg)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def build_actual_unfilled_payload(
+    symbol: str,
+    state: dict,
+    cost: dict,
+    audit_params_hash_str: str,
+    *,
+    run_rec: Optional[dict] = None,
+) -> dict:
+    """Build an actual `no_fill` audit record from `ExecutionLedger.unfilled_orders()`.
+
+    Strictly carries `filled=False, exit_reason="no_fill", pnl_r=None` so it is
+    always excluded from PnL / Win Rate / PF / Max DD / Equity denominators while
+    giving exact `actual_limit_fill_rate` and cancel-reason attribution.
+    """
+    sub = state["submitted"]
+    cancel = state["cancelled"]
+    side = str(sub.get("side") or "").upper()
+    ts = int(sub.get("ts") or 0)
+    cancel_ts = int(cancel.get("ts") or ts)
+    cancel_reason = str(cancel.get("reason") or "cancelled")
+    order_type = str(sub.get("order_type") or "limit").lower()
+    execution_ref = str(state.get("execution_ref") or sub.get("execution_ref") or "")
+    akey = keys.execution_outcome_audit_key(execution_ref, symbol, audit_params_hash_str)
+    sl = float(sub["stop_loss"]) if sub.get("stop_loss") is not None else None
+    tp = float(sub["take_profit"]) if sub.get("take_profit") is not None else None
+    outcome = {
+        "filled": False,
+        "entry": None,
+        "exit": None,
+        "exit_reason": "no_fill",
+        "cancel_reason": cancel_reason,
+        "entry_ref": sub.get("entry_ref"),
+        "order_type": order_type,
+        "limit_price": sub.get("limit_price"),
+        "pending_timeout_min": sub.get("pending_timeout_min"),
+        "sl": sl,
+        "tp": tp,
+        "risk_unit": None,
+        "gross": None,
+        "fee": None,
+        "net": None,
+        "gross_r": None,
+        "fee_r": None,
+        "pnl_r": None,
+        "fill_ts": None,
+        "exit_ts": cancel_ts,
+        "fill_wait_bars": None,
+        "bars_held": 0,
+        "gap_stop": False,
+        "forward_end_ms": cancel_ts,
+        "qty": float(sub.get("qty") or 0.0),
+        "fee_total": 0.0,
+        "owner": execution_ref,
+        "mode": sub.get("mode"),
+        "actual": True,
+        "partial_done": False,
+    }
+    try:
+        from src.evolution.telemetry import config_fingerprint, extract_attribution_tags
+
+        fp_id = config_fingerprint().get("gen_id")
+        attr_tags = extract_attribution_tags(run_rec, fallback_fingerprint=fp_id) if isinstance(run_rec, dict) else None
+    except Exception:  # noqa: BLE001
+        fp_id = None
+        attr_tags = None
+    hg_allowed = (
+        bool((run_rec.get("hard_guard") or {}).get("allowed"))
+        if isinstance(run_rec, dict) and isinstance(run_rec.get("hard_guard"), dict)
+        else None
+    )
+    payload = {
+        "key": akey,
+        "stage": STAGE,
+        "schema": SCHEMA,
+        "symbol": str(symbol).upper(),
+        "ts": ts,
+        "decision_ref": sub.get("decision_ref"),
+        "decision_ts": ts,
+        "source_stage": sub.get("source_stage"),
+        "source_key": sub.get("decision_ref"),
+        "basis": BASIS,
+        "counterfactual": False,
+        "execution_ref": execution_ref,
+        "owner": execution_ref,
+        "config_fingerprint": (attr_tags or {}).get("config_fingerprint") or fp_id,
+        "selected": {
+            "release": sub.get("release"),
+            "strategy": sub.get("strategy"),
+            "priority": sub.get("priority"),
+            "side": side,
+            "order_intent": {
+                "order_type": sub.get("order_type"),
+                "entry": sub.get("entry_ref"),
+                "limit_price": sub.get("limit_price"),
+                "stop_loss": sl,
+                "take_profit": tp,
+                "risk_pct": sub.get("risk_pct"),
+            },
+            "decision_key": sub.get("decision_ref"),
+        },
+        "outcome": outcome,
+        "cost_model": cost,
+        "audit_params_hash": audit_params_hash_str,
+        "audit_version": keys.EXECUTION_OUTCOME_AUDIT_VERSION,
+        "resolved": True,
+        "created_at": keys.now_iso(),
+    }
+    if attr_tags is not None:
+        payload["attribution"] = attr_tags
+    if hg_allowed is not None:
+        payload["hard_guard_allowed"] = hg_allowed
+    return payload
+
+
 def actual_audit_payloads(symbol: str, *,
                           root=None, cfg: Optional[dict] = None) -> List[dict]:
     from src.execution.audit_params import cost_model
@@ -164,19 +293,6 @@ def actual_audit_payloads(symbol: str, *,
         except Exception:  # noqa: BLE001
             bars = None
 
-    def _read_llm_run(dref) -> Optional[dict]:
-        s = str(dref or "")
-        if not s.startswith("llm_strategy_run:"):
-            return None
-        rid = s.split(":", 1)[1].strip()
-        if not rid:
-            return None
-        try:
-            from src.pipeline.llm_strategy import runner as _llm_runner
-            return _llm_runner.read_run(symbol, rid, cfg)
-        except Exception:  # noqa: BLE001
-            return None
-
     return [
         build_actual_payload(
             symbol,
@@ -184,7 +300,36 @@ def actual_audit_payloads(symbol: str, *,
             cost,
             aph,
             bars=bars,
-            run_rec=_read_llm_run((st.get("submitted") or {}).get("decision_ref")),
+            run_rec=_read_llm_run(symbol, (st.get("submitted") or {}).get("decision_ref"), cfg),
         )
         for st in closed
+    ]
+
+
+def actual_unfilled_payloads(symbol: str, *,
+                             root=None, cfg: Optional[dict] = None) -> List[dict]:
+    """Read-only actual `no_fill` audit payloads built from cancelled unfilled ledger orders."""
+    from src.execution.audit_params import cost_model
+    from src.execution.ledger import ExecutionLedger
+    from src.store import keys
+
+    cfg = cfg or {}
+    if root is None:
+        from src.store.paths import data_root_for
+        root = data_root_for(cfg)
+    ledger = ExecutionLedger(symbol, root=root)
+    unfilled = ledger.unfilled_orders()
+    if not unfilled:
+        return []
+    cost = cost_model(symbol)
+    aph = keys.audit_params_hash(symbol)
+    return [
+        build_actual_unfilled_payload(
+            symbol,
+            st,
+            cost,
+            aph,
+            run_rec=_read_llm_run(symbol, (st.get("submitted") or {}).get("decision_ref"), cfg),
+        )
+        for st in unfilled
     ]

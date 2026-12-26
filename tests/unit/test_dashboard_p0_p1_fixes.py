@@ -609,23 +609,24 @@ def test_paper_live_audits_merge_into_audit_map_with_precedence_and_per_trade_re
     led.append({"type": "filled", "execution_ref": "ex_paper_bad", "ts": TS + 4_500_000, "price": 3600.0, "qty": 0.0})
     led.append({"type": "closed", "execution_ref": "ex_paper_bad", "ts": TS + 5_400_000, "price": 3610.0, "reason": "tp", "fee": 0.0})
 
-    # Write a research counterfactual audit on the same key -> paper_live must beat research
-    res_audit = {
-        "key": "a_res",
-        "stage": "portfolio_outcome_audit",
-        "schema": "portfolio_outcome_audit/v1",
+    # Write an LLM counterfactual audit on the same key -> paper_live must beat counterfactual
+    cf_audit = {
+        "key": "a_cf",
+        "stage": "llm_outcome_audit",
+        "schema": "llm_outcome_audit/v1",
         "symbol": SYMBOL,
         "ts": TS,
         "source_stage": "llm_strategy_run",
         "source_key": key_ok,
         "decision_key": key_ok,
-        "basis": "selected_decision",
+        "decision_ref": key_ok,
+        "basis": "llm_counterfactual",
         "counterfactual": True,
         "execution_ref": None,
         "selected": {"release": "llm_live_loop", "strategy": "gemini", "side": "LONG"},
         "outcome": {"exit_reason": "sl", "pnl_r": -1.0, "exit_ts": TS + 1_800_000},
     }
-    artifacts.write_artifact("portfolio_outcome_audit", SYMBOL, TS, "a_res", res_audit, cfg)
+    artifacts.write_artifact("llm_outcome_audit", SYMBOL, TS, "a_cf", cf_audit, cfg)
 
     amap = dashboard_api._audit_map()
     assert (SYMBOL, key_ok) in amap

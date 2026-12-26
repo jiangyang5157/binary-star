@@ -391,6 +391,7 @@ class LiveLoop:
                     self.last_cycle_ts = ts
                     self.cycles += 1
                     cycle_ran = True
+                    self._sync_counterfactual_audit()
                     v = self.source.latest(self.symbol, as_of=now)
                     if v is not None:
                         self._last_decision = {"ts": int(v.ts), "action": v.action,
@@ -469,6 +470,15 @@ class LiveLoop:
                   retries=self._cycle_fail_count, async_cycle=True)
         return False
 
+    def _sync_counterfactual_audit(self) -> None:
+        """Fail-open refresh of counterfactual `llm_outcome_audit` (called once per macro cycle)."""
+        try:
+            from src.stages.llm_outcome_audit import audit_symbol as audit_llm_symbol
+            audit_llm_symbol(self.symbol, self.cfg, write=True, log=False, run_id=self.run_id)
+        except Exception as exc:  # noqa: BLE001 - counterfactual audit must never disrupt trading
+            log_event(_STAGE, "llm_audit_sync_error", level="warn", symbol=self.symbol,
+                      run_id=self.run_id, error=str(exc)[:200])
+
     def _spawn_async_cycle(self, ts: int, now: int) -> bool:
         """Run slow cycle_fn (TimesFM + LLM) in a single-slot daemon thread so 15s fill/OCO/one-shot never blocks."""
         with self._cycle_lock:
@@ -487,6 +497,8 @@ class LiveLoop:
                 with self._cycle_lock:
                     self._cycle_pending_result = out
                     self._cycle_in_flight_ts = None
+                if out.get("ok"):
+                    self._sync_counterfactual_audit()
 
             t = threading.Thread(target=_worker, name=f"cycle-{self.symbol}", daemon=True)
             self._cycle_thread = t
@@ -534,6 +546,7 @@ class LiveLoop:
                         self._record_cycle_success()
                         self.last_cycle_ts = ts
                         self.cycles += 1
+                        self._sync_counterfactual_audit()
                         v = self.source.latest(self.symbol, as_of=now)
                         if v is not None:
                             self._last_decision = {"ts": int(v.ts), "action": v.action,

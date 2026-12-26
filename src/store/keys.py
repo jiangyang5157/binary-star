@@ -13,7 +13,6 @@ from typing import Any, Optional
 OBSERVATION_VERSION = "1"
 STRATEGY_DECISION_VERSION = "1"
 PORTFOLIO_DECISION_VERSION = "1"
-PORTFOLIO_OUTCOME_AUDIT_VERSION = "1"
 EXECUTION_OUTCOME_AUDIT_VERSION = "1"
 LLM_OUTCOME_AUDIT_VERSION = "1"
 SCHEMA_VERSION = 1
@@ -66,13 +65,6 @@ def portfolio_decision_key(observation_key_str: str, binding_hash: str,
                            decision_version: str = PORTFOLIO_DECISION_VERSION) -> str:
     return H("portfolio_decision", observation_key_str, binding_hash, observation_read_key or "",
              decision_version)
-
-
-def portfolio_outcome_audit_key(source_key: str, symbol: str, audit_params_hash_str: str,
-                                basis: str = "selected_decision",
-                                audit_version: str = PORTFOLIO_OUTCOME_AUDIT_VERSION) -> str:
-    return H("portfolio_outcome_audit", source_key, str(symbol).upper(), audit_params_hash_str,
-             basis, audit_version)
 
 
 def execution_outcome_audit_key(execution_ref: str, symbol: str, audit_params_hash_str: str,

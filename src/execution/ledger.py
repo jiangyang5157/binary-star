@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 from src.utils.path_utils import data_root
 
@@ -138,6 +138,16 @@ class ExecutionLedger:
             if "closed" in s and "submitted" in s and "filled" in s:
                 out.append(s)
         out.sort(key=lambda s: int((s.get("closed") or {}).get("ts") or 0))
+        return out
+
+    def unfilled_orders(self) -> List[dict]:
+        """Submitted pending entries cancelled/expired before ever filling, sorted by cancel ts."""
+        out = []
+        for evs in self._grouped().values():
+            s = self._state(evs)
+            if "submitted" in s and "cancelled" in s and "filled" not in s:
+                out.append(s)
+        out.sort(key=lambda s: int((s.get("cancelled") or {}).get("ts") or 0))
         return out
 
     def open_state(self) -> Optional[dict]:
