@@ -57,4 +57,107 @@
       }
     });
   })();
+
+  // Click-only mobile-friendly info-tip popovers (?)
+  (function infoTipPopovers() {
+    var pop = null;
+    var activeBtn = null;
+
+    function hydrateTips(root) {
+      (root || document).querySelectorAll(".info-tip").forEach(function (el) {
+        if (el.hasAttribute("title")) {
+          if (!el.getAttribute("data-tip")) el.setAttribute("data-tip", el.getAttribute("title") || "");
+          el.removeAttribute("title");
+        }
+        if (!el.hasAttribute("role")) el.setAttribute("role", "button");
+        if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+      });
+    }
+
+    function ensurePopover() {
+      if (pop) return pop;
+      pop = document.createElement("div");
+      pop.className = "info-tip-popover";
+      pop.setAttribute("role", "dialog");
+      pop.hidden = true;
+      document.body.appendChild(pop);
+      return pop;
+    }
+
+    function closeTip() {
+      if (pop) pop.hidden = true;
+      if (activeBtn) {
+        activeBtn.classList.remove("is-open");
+        activeBtn.setAttribute("aria-expanded", "false");
+        activeBtn = null;
+      }
+    }
+
+    function openTip(btn) {
+      hydrateTips(btn.parentElement || document);
+      var text = btn.getAttribute("data-tip") || btn.getAttribute("title") || "";
+      if (!text) return;
+      if (activeBtn === btn) {
+        closeTip();
+        return;
+      }
+      closeTip();
+      var box = ensurePopover();
+      box.textContent = text;
+      box.hidden = false;
+      box.style.left = "-9999px";
+      box.style.top = "0px";
+
+      var rect = btn.getBoundingClientRect();
+      var bw = box.offsetWidth;
+      var bh = box.offsetHeight;
+      var vw = window.innerWidth || document.documentElement.clientWidth || 360;
+      var vh = window.innerHeight || document.documentElement.clientHeight || 640;
+      var pad = 12;
+
+      var left = rect.left + rect.width / 2 - bw / 2;
+      if (left < pad) left = pad;
+      if (left + bw > vw - pad) left = Math.max(pad, vw - bw - pad);
+
+      var top = rect.bottom + 8;
+      if (top + bh > vh - pad && rect.top - bh - 8 >= pad) {
+        top = rect.top - bh - 8;
+      }
+      box.style.left = Math.round(left) + "px";
+      box.style.top = Math.round(top) + "px";
+
+      activeBtn = btn;
+      btn.classList.add("is-open");
+      btn.setAttribute("aria-expanded", "true");
+    }
+
+    hydrateTips(document);
+    // Strip native title on dynamically injected .info-tip badges (e.g. /live cards)
+    if (window.MutationObserver) {
+      new MutationObserver(function () { hydrateTips(document); }).observe(document.body, { childList: true, subtree: true });
+    }
+
+    document.addEventListener("click", function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest(".info-tip") : null;
+      if (btn) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openTip(btn);
+        return;
+      }
+      if (pop && !pop.hidden && !(ev.target && ev.target.closest && ev.target.closest(".info-tip-popover"))) {
+        closeTip();
+      }
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") { closeTip(); return; }
+      if ((ev.key === "Enter" || ev.key === " ") && ev.target && ev.target.classList && ev.target.classList.contains("info-tip")) {
+        ev.preventDefault();
+        openTip(ev.target);
+      }
+    });
+    window.addEventListener("resize", closeTip);
+    window.addEventListener("scroll", closeTip, true);
+  })();
 })();
