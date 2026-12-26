@@ -1,6 +1,6 @@
 # BinaryStar — Totally-LLM Live Trading & Research Framework
 
-> Current snapshot: **2026-12-26** · branch `exp` · **390 tests passed** · `config_validate.py` 0 errors / 0 warnings.
+> Current snapshot: **2026-12-26** · branch `exp` · **386 tests passed** · `config_validate.py` 0 errors / 0 warnings.
 > Start with [`docs/README.md`](docs/README.md) · status: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · workflows: [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · roadmap: [`TODO.md`](TODO.md).
 
 ---

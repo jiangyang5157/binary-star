@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` · **390 tests passed** (after retiring 40 legacy Step4 tests & ~6,500 lines of Step4 dead code) · `scripts/config_validate.py` 0 errors / 0 warnings.
+> **Snapshot**: branch `exp` · **386 tests passed** (after retiring legacy Step4 code/scripts/tests) · `scripts/config_validate.py` 0 errors / 0 warnings.
 > **Live status**: 5-symbol Real Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md) · archive: [`docs/archive/TODO-2026-12-20.md`](docs/archive/TODO-2026-12-20.md).
 
@@ -118,7 +118,7 @@
      - `src/execution/live_loop.py` (1,164 → 670 lines) split with `live_snapshot.py`, `live_registry.py`.
      - `src/dashboard/static/dashboard.js` (1,186 → 145 lines) split into 5 page-scoped JS modules (`dash_core.js`, `dash_views.js`, `dash_analytics.js`, `dash_live.js`, `dashboard.js`).
   5. **TimesFM Warm Worker & Named Multi-Presets + Batch Controls**: added lazy persistent `.venv-forecast` warm worker (`src/pipeline/forecast/warm_worker.py`, 10-min idle auto-exit + automatic one-shot fallback) and `live_presets/v2` named multi-presets (`GET/POST /api/live/presets`, `POST /api/live/presets/select`, `DELETE /api/live/presets/{name}`) + explicit-confirmation `Start All` / `Stop All` on `/live`.
-- [x] **Tests**: 390 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Tests**: 386 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 
