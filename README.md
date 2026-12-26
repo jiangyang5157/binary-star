@@ -1,111 +1,207 @@
-# BinaryStar — Totally-LLM Live Trading & Research Framework
+# BinaryStar
 
-> Current snapshot: **2026-12-26** · branch `exp` · **390 tests passed** · `config_validate.py` 0 errors / 0 warnings.
-> Start with [`docs/README.md`](docs/README.md) · status: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · workflows: [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · roadmap: [`TODO.md`](TODO.md).
+**Rule-free LLM trading intelligence, wrapped in a deterministic mathematical & execution exoskeleton.**
+
+Most "AI trading bots" fall into one of two traps: either they dump raw candles into an LLM and hope for the best, or they hardcode brittle indicator rules and slap a chat UI on top.
+
+**BinaryStar takes a fundamentally different split:**
+- **Python never writes directional entry rules.** Instead, it prepares zero-lookahead market structure, runs local **TimesFM 3.0** volatility/range forecasts, enforces strict pre-trade math rails, and manages exchange execution with fail-closed safety.
+- **The LLM focuses purely on synthesis and judgment**—reading structured market facts, defaulting to `HOLD`, and emitting explicit `LIMIT` or `MARKET` trade plans with full rationale only when risk/reward is clear.
+- **Try the entire live engine with zero capital risk**: **Paper Live** runs the exact same live clock, LLM brain, TimesFM forecasts, and exit manager as **Real Live**—no Binance API keys required to get started.
 
 ---
 
-## Architecture at a Glance
+## Why BinaryStar Is Worth Trying
 
-BinaryStar pairs a **rule-free LLM decision brain** with a **deterministic mathematical & execution exoskeleton**:
+### 1. Pure-LLM Decision Engine (`Default to HOLD`)
+- **Zero-lookahead 8-slice Market Observation (Step2)**: Computes multi-timeframe (`15m` micro + `1h` macro + `4h` rolling summary) trend, momentum, volatility, volume profile (POC/VAH/VAL), structure/levels, estimated liquidation clusters, futures positioning (funding, OI, taker flow), and cross-asset context (`BTC` / `XAUT`).
+- **Profile-Driven Light Gate (Token & Chop Filter)**: Deterministic Python gate with macro-bar outcome-aware cooldown (`4×` macro bars after an `ORDER`, `2×` after a `HOLD` with fresh breakout/volume-surge bypass) skips dead sideways chop before spending an LLM call.
+- **Native Reasoning LLM + Hard Guard**: Supports **Gemini Flash** (`thinking: high`, 429 fail-fast, 503 single retry) and **DeepSeek**, outputting strict structured `HOLD | LIMIT | MARKET` JSON. Every order must pass a deterministic **Hard Guard** (`fee_r <= 0.25`, gross `R:R >= 1.0`, structural SL/TP sanity, and risk-based sizing) before touching a broker.
+
+### 2. Local TimesFM 3.0 Risk Forecasting (Zero Cloud Cost)
+- Runs Google's **TimesFM 3.0** locally on Apple Silicon (MLX) via a lazy persistent **warm worker** (`src/pipeline/forecast/warm_worker.py`) that stays hot across symbols and auto-exits after 10 minutes idle to free GPU memory.
+- Forecasts **24h & 72h realized volatility and price-range quantiles** (not brittle point price targets) so the LLM understands expected expansion/compression regimes.
+- **1-file symbol expansion**: The 4 production 1h forecast specs (`log_range24`, `log_range72`, `log_rv24`, `log_rv72`) are synthesized dynamically for any symbol registered in `config/instruments.yaml`.
+
+### 3. Two-Speed Execution & One-Shot ExitPolicy v2
+- **Decoupled 1h strategy / 15s execution**: Each symbol runs an independent `LiveLoop` with a **15-second heartbeat** and a non-blocking `async_cycle` worker so fill detection, OCO protection, and exit management never stall behind TimesFM or LLM latency.
+- **Evidence-driven One-Shot ExitPolicy**: Avoids continuous tight trailing stops that choke healthy pullbacks. Once unrealized profit reaches **`+1.0R`**, the 15s heartbeat triggers **at most once per trade**:
+  1. Closes **`70%`** at market to bank core profit;
+  2. Moves Stop Loss to **`entry + 0.15R`** (covering round-trip fees);
+  3. Lifts the remaining `30%` runner's Take Profit to **`max(original_tp, 2.0R)`**.
+  - State is persisted in an append-only ledger so restarts never double-trigger.
+
+### 4. Fail-Closed Exchange Safety & Stablecoin FX Routing
+- **Binance Cross Margin hardened**: Deterministic `clientOrderId` (`bs_<ref>`) + `AmbiguousOrderError` query recovery, signed fill & dust reconciliation, multi-layer OCO protection with emergency market-close fallback, and clean stop semantics (`Stop` cancels unfilled limits without touching open positions or exchange OCOs).
+- **2-line `USDT → FDUSD / USDC` execution mapping**: Keep all signals & derivatives data on deep `USDT` perpetuals while optionally routing real execution to `FDUSD` (0% Maker fee) or `USDC` via a live FX bridge + `0.5%` depeg circuit breaker (`config/instruments.yaml`).
+- **4-Layer Audit-Driven Evolution**: Built-in counterfactual (`llm_outcome_audit`) and actual (`execution_outcome_audit`) audits let you improve the system systematically (**Config/Gate → Context → Execution/Exit → Blind A/B Model upgrades**) without turning your prompt into spaghetti rules.
+
+### 5. All-in-One Local Dashboard (8 Views)
+Run everything visually at `http://127.0.0.1:8123`:
+- **`/live`**: Switch between **Paper Live** and **Real Live**, manage named multi-symbol presets (`Save / Save As / Select / Del`), batch **`Start All` / `Stop All`** with explicit confirmation, and monitor live lifecycle rails & price lanes.
+- **`/tools`**: Trigger on-demand LLM Single Runs (`api` or copy/paste `chat_manual` with any external LLM), inspect TimesFM 1h risk charts, calculate position size, or submit explicit-confirm manual OTOCO tickets.
+- **`/decisions` & `/audits`**: Inspect every LLM rationale, Hard Guard validation, two-leg One-Shot exit timeline, and run on-demand counterfactual `llm_outcome_audit` (including Single Runs).
+- **`/performance`**: Live-first (`Actual — Live` default) KPIs, equity curve, dynamic **By Symbol** Net R attribution bars, `TP / BE / SL / MANUAL` composition, One-Shot rate, and `LIMIT vs MARKET` breakdown.
+- **`/data` & `/logs`**: Live Runtime Brain config inspector, pipeline freshness health, and searchable structured JSONL logs.
+
+### System Architecture
 
 ```text
-Step1 Raw History (15m/1h klines + futures derived)
-  ├─→ Step2 Observation (strategy-agnostic 8-slice snapshot, zero-lookahead)
-  │     └─→ Light Gate (deterministic Python filter + profile macro-bar cooldown)
-  └─→ Step2F TimesFM 3.0 (4 dynamic 1h volatility/range templates, warm worker)
+Step1 Market History (15m/1h klines + funding, OI, taker flow)
+  ├─→ Step2 Observation (zero-lookahead 8-slice structure & levels)
+  │     └─→ Light Gate (ATR + macro-bar outcome-aware cooldown)
+  └─→ Step2F TimesFM 3.0 (local MLX warm worker · 24h/72h vol & range quantiles)
                 │
                 ▼
-      LLM Strategy Engine (Gemini Flash / DeepSeek · HOLD | LIMIT | MARKET)
+      LLM Strategy Engine (Gemini Flash / DeepSeek · Default to HOLD)
                 │
                 ▼
-      Hard Guard (structural check + fee_r <= 0.25 + rr_gross >= 1.0 + sizing)
+      Hard Guard (structural check · fee_r <= 0.25 · R:R >= 1.0 · sizing)
                 │
                 ▼
-      Execution Core (OrderIntent → ExecutionRunner → Paper / Binance Cross Margin)
-                ├─→ 15s Fast-Heartbeat One-Shot ExitPolicy v2 (70% @ +1.0R → BE +0.15R → runner >= 2.0R)
-                ├─→ Stablecoin FX Bridge + Depeg Circuit Breaker (USDT / FDUSD / USDC)
-                └─→ ExecutionLedger → execution_outcome_audit / llm_outcome_audit → Dashboard v2
+      Execution Core (OrderIntent → ExecutionRunner → PaperBroker / Binance Cross Margin)
+                ├─→ 15s Heartbeat · One-Shot ExitPolicy v2 (70% @ +1.0R → BE +0.15R → runner ≥ 2.0R)
+                ├─→ Stablecoin FX Bridge + 0.5% Depeg Breaker (USDT / FDUSD / USDC)
+                └─→ ExecutionLedger → Actual & LLM Counterfactual Audits → Local Dashboard
 ```
 
-- **Active Universe (5 symbols)**: `BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT` (registered in `config/instruments.yaml`; adding a new symbol only requires editing `instruments.yaml`).
-- **Retired Legacy Layer**: Step3 (`observation_read`) and Step4 (`strategy_decision/` 16 Python rule strategies) have been fully retired and removed (preserved in Git history).
-- **Single Source of Truth Configs**:
-  - `config/instruments.yaml` — universe, precision, `min_order_qty`, optional USD-stablecoin `execution_symbol` (`USDT` / `FDUSD` / `USDC`), maker/taker fees, `max_stablecoin_depeg_pct`.
-  - `config/llm_strategy.yaml` — LLM provider/model/thinking, `light_gate:` thresholds & macro-bar cooldowns, `hard_guard:` rails.
-  - `config/execution.yaml` — `taker_fee_rate` and `one_shot_exit:` parameters.
-  - `config/system.yaml` & `config/timeframes/` — canonical data root (`data/live_fut_15m/`), active profile (`15m_1h_m15`), `cross_assets`.
-  - `config/observation.yaml` — Step2 Observation indicators/levels/positioning config.
-  - `config/forecast_inputs/` — 4 canonical 1h targets synthesized dynamically in code (optional `<spec_id>.yaml` overrides).
-
 ---
 
-## Live & Paper Live Execution
+## Quick Start & Setup Guide
 
-- **Per-Symbol `LiveLoop`**: dedicated 15s heartbeat thread + non-blocking `async_cycle` worker so fill detection, OCO protection, and One-Shot management never stall behind TimesFM/LLM calls.
-- **Paper Live vs Real Live**: identical decision, Light Gate, TimesFM, Hard Guard, sizing, and One-Shot logic; Paper Live uses `PaperBroker` + isolated `paper_live/` ledger and never touches Binance.
-- **Named Multi-Presets & Batch Controls**: `/live` persists named presets in `<DATA_ROOT>/live_presets.json` (`Save`, `Save As…`, `Del`, `Start All`, `Stop All`), always gated by explicit confirmation listing every symbol, mode, cap, and risk %.
-- **Fail-Closed Safety Invariants**:
-  - Deterministic `newClientOrderId` (`bs_<ref>`) + `AmbiguousOrderError` query recovery.
-  - Pre-cancel `protected(ok=False)` ledger write + multi-layer OCO / orig_sl fallback / emergency market close so no position is left naked.
-  - `Stop` cancels unfilled resting entries only after the loop is quiescent and **never** auto-closes open positions or removes Binance OCO orders.
-  - Symmetric stablecoin FX conversion + 0.5% depeg circuit breaker for `FDUSD`/`USDC` execution pairs.
-- **Notifications**: HTML + plain-text Gmail alerts on every Live and Paper Live `ENTER` order intent (`src/notifications/order_email.py`).
-- **Manual Margin CLI**: `scripts/manual_margin_order.py` (`status`, `otoco`, `oco`, `cancel`, `close`; default `--dry-run`, explicit `--execute`) sharing `src/execution/manual_margin.py` with `/tools` single-run OTOCO submission.
+### Prerequisites
+- **Python 3.12+** (tested on Python 3.12–3.14)
+- **LLM API key**: `GEMINI_API_KEY` (default) or `DEEPSEEK_API_KEY`
+- **Local TimesFM 3.0** *(optional but recommended)*: macOS Apple Silicon (MLX backend) + ~1.5 GB disk space
+- **Binance Cross Margin API keys** *(optional)*: only needed for **Real Live**; **Paper Live** works out of the box without exchange keys
 
----
+### 1. Clone & Install Core Dependencies
 
-## Dashboard v2
+```bash
+git clone https://github.com/jiangyang5157/binary-star.git
+cd binary-star
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e '.[dev]'
+```
+
+### 2. Configure Environment (`.env`)
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and fill in what you need:
+
+| Variable | Required for | Notes |
+|---|---|---|
+| `GEMINI_API_KEY` | Default LLM strategy (`gemini`) | Primary provider in `config/llm_strategy.yaml` |
+| `DEEPSEEK_API_KEY` | Optional DeepSeek preset | Alternative provider in `config/llm_strategy.yaml` |
+| `BINANCE_API_KEY` / `BINANCE_API_SECRET` | **Real Live** & manual margin CLI only | Leave blank to use **Paper Live** safely |
+| `FORECAST_PYTHON` | Custom TimesFM interpreter path | Defaults to `.venv-forecast/bin/python` |
+| `SMTP_*` | Optional Gmail order-intent alerts | Sends HTML + text email on `ENTER` (Paper & Live) |
+
+### 3. Install TimesFM 3.0 Dependencies & Local Weights
+
+TimesFM runs inside an **isolated virtualenv** (`.venv-forecast/`) so MLX/HuggingFace packages stay decoupled from the core trading runtime, and loads a **SHA-256 pinned checkpoint** from `.models/timesfm-3.0-pytorch-297aa8f8/` (~1.2 GB, gitignored).
+
+#### Option A — One-Command Setup Script (Recommended)
+
+```bash
+./scripts/setup_timesfm.sh
+```
+
+This script reads the pinned repo, revision, target directory, and SHA-256 directly from `config/forecast_models/timesfm3_mlx_research.yaml`, creates `.venv-forecast/`, installs `timesfm[mlx]==3.0.2` + `huggingface_hub`, downloads `config.json` & `model.safetensors`, and verifies the SHA-256 checksum.
+
+To verify an existing setup without modifying anything:
+
+```bash
+./scripts/setup_timesfm.sh --check
+```
+
+#### Option B — Manual Installation
+
+```bash
+# 1. Create isolated forecast virtualenv & install TimesFM MLX
+python3 -m venv .venv-forecast
+.venv-forecast/bin/pip install -e '.[forecast-mlx]' huggingface_hub
+
+# 2. Download pinned weights (~1.2 GB) into the exact configured checkpoint_dir
+.venv-forecast/bin/python -c '
+from huggingface_hub import snapshot_download
+snapshot_download(
+    repo_id="google/timesfm-3.0-pytorch",
+    revision="297aa8f81ab7e152fa70c00de64e2da596d50572",
+    local_dir=".models/timesfm-3.0-pytorch-297aa8f8",
+    allow_patterns=["config.json", "model.safetensors"],
+)
+'
+```
+
+**Where everything is saved:**
+- Isolated runtime: `.venv-forecast/` (auto-detected by `src/pipeline/forecast/warm_worker.py`; override via `FORECAST_PYTHON` in `.env`)
+- Model weights: `.models/timesfm-3.0-pytorch-297aa8f8/` (`config.json` + `model.safetensors`)
+- Generated forecasts: `data/live_fut_15m/forecast/timesfm3_mlx_research/`
+
+> **No Apple Silicon or want to try in 2 minutes first?** Set `include_forecast: false` in `config/llm_strategy.yaml`. BinaryStar runs cleanly without TimesFM and degrades gracefully.
+
+### 4. Validate Configs & Run Tests
+
+```bash
+python3 scripts/config_validate.py   # checks instruments, LLM, Light Gate, Hard Guard, One-Shot & forecast specs
+python3 -m pytest -q                 # 390 unit tests (SMTP globally blocked during tests)
+```
+
+### 5. Launch Dashboard & Start Paper Live
 
 ```bash
 ./scripts/run_dashboard.sh
-# or: python3 -m src.dashboard.server --host 127.0.0.1 --port 8123 --no-reload
 ```
 
-- **`/overview`**: live status banner, actual & LLM audit KPIs, recent decisions & audits.
-- **`/live`**: Paper Live / Live switcher, named multi-presets, `Start All` / `Stop All`, per-symbol lifecycle rail, position price lane (with BE badge), and sizing preflight.
-- **`/tools`**: LLM Single Run (`api` or `chat_manual` prompt export/import, plus explicit-confirm independent OTOCO), TimesFM 1h risk forecast viewer/refresh, and Position Size calculator.
-- **`/decisions`**: unified feed of `LLM live` and `LLM single-run` decisions with rationale, validation, facts, and linked outcome.
-- **`/audits`**: Actual (Live / Paper) and LLM Counterfactual (`llm_outcome_audit`, incl. Single Run) audits with `Run LLM Audit`, `MANUAL` filter, and One-Shot two-leg exit timelines.
-- **`/performance`**: Live-first (`Actual — Live` default) `4×2` KPIs, equity curve, `By Symbol` attribution bars, `TP / BE / SL / MANUAL` composition, One-Shot rate, and `LIMIT vs MARKET` breakdown.
-- **`/data`**: live Runtime Brain cards (Profile, LLM, Light Gate, One-Shot ExitPolicy, Hard Guard), Instruments & Execution Pair table, and Pipeline & Artifact Health.
-- **`/logs`**: structured `data/live_fut_15m/logs/app.jsonl` viewer (10-file rotation, quiet 2xx polling).
+> On macOS, `run_dashboard.sh` wraps the server with `caffeinate` so idle sleep won't interrupt live loops (`--no-caffeinate` to disable). The server binds strictly to `127.0.0.1:8123` and **never auto-starts live loops**.
 
-> Security note: Dashboard binds to `127.0.0.1` only. Never expose port `8123` publicly without adding authentication/CSRF protection.
+1. Open **`http://127.0.0.1:8123/live`**
+2. Select **`Paper Live`** at the top
+3. Set per-symbol **Cap (USDT)** and **Risk %** (e.g., `1000` / `1.0%`), save a preset if you like, and click **`Start Paper`** (or **`Start All`**)
+4. Explore **`/tools`** to run an immediate single-bar LLM analysis, **`/decisions`** to read the model's reasoning, and **`/performance`** / **`/audits`** to track outcomes.
+
+When you are ready for real capital, add Binance Cross Margin keys to `.env`, switch `/live` to **`Live`**, and confirm **`Start Live`** per symbol or via **`Start All`**.
 
 ---
 
-## TimesFM 3.0 Forecast Runtime
-
-TimesFM runs inside an isolated `.venv-forecast` environment via a **lazy persistent warm worker** (`src/pipeline/forecast/warm_worker.py`) serialized by cross-process `forecast_lock` (`<DATA_ROOT>/forecast.lock`):
-- Keeps MLX weights warm across symbols, exits automatically after 10 minutes idle to free GPU memory, and falls back seamlessly to one-shot `python -m src.stages.forecast refresh` on any IPC error.
-- Setup on a fresh checkout:
-  ```bash
-  python3 -m venv .venv-forecast && .venv-forecast/bin/pip install -e '.[forecast-mlx]'
-  hf download google/timesfm-3.0-pytorch --revision 297aa8f81ab7e152fa70c00de64e2da596d50572 \
-    --local-dir .models/timesfm-3.0-pytorch-297aa8f8
-  ```
-
----
-
-## Common Commands
+## Everyday Operations & Customization
 
 ```bash
-# Validate all configs, instruments, LLM/Light Gate/Hard Guard/One-Shot, and dynamic forecast templates
-python3 scripts/config_validate.py
-
-# Run full unit test suite (SMTP globally blocked in tests/conftest.py)
-python3 -m pytest -q
-
-# Syntax-check all modular dashboard JS files
-node --check src/dashboard/static/*.js
-
 # Run LLM counterfactual audit across persisted Live + Single Run decisions
 python3 -m src.stages.llm_outcome_audit --symbol BTCUSDT
 
-# Manual Binance Cross Margin CLI (dry-run by default)
-python3 scripts/manual_margin_order.py status --symbol BTCUSDT
-
-# Safe data GC for old observation & orphan forecast JSON caches (dry-run by default)
+# Safe disk GC for old observation & orphan forecast JSON caches (dry-run by default)
 python3 scripts/data_gc.py --keep-days 30
+python3 scripts/data_gc.py --keep-days 30 --execute   # actually reclaim space
+
+# Manual Binance Cross Margin CLI (dry-run by default; add --execute to place orders)
+python3 scripts/manual_margin_order.py status --symbol BTCUSDT
 ```
+
+- **Add a new trading symbol (1 file)**: Add one entry under `symbols:` in [`config/instruments.yaml`](config/instruments.yaml) — its 4 dynamic TimesFM 1h forecast specs, Dashboard `/live` card, and `/data` specs appear automatically.
+- **Route execution to `FDUSD` (0% Maker) or `USDC` (2 lines)**: On any symbol in [`config/instruments.yaml`](config/instruments.yaml), set `execution_symbol: BTCFDUSD` and `maker_fee_rate: 0.0`. Market data & LLM analysis stay on `BTCUSDT` perpetuals; the broker handles live FX conversion and depeg protection automatically.
+- **Tune strategy / exit parameters (YAML single source of truth)**:
+  - [`config/llm_strategy.yaml`](config/llm_strategy.yaml) — LLM model/provider/thinking, `light_gate:` thresholds & macro-bar cooldowns, `hard_guard:` rails
+  - [`config/execution.yaml`](config/execution.yaml) — `one_shot_exit:` trigger R, partial fraction, breakeven offset, and runner minimum TP
+  - [`config/prompts/llm_strategy_v1.md`](config/prompts/llm_strategy_v1.md) — System prompt (`Default to HOLD`)
+
+---
+
+## Further Documentation
+
+| Document | Description |
+|---|---|
+| [`docs/README.md`](docs/README.md) | Full documentation index & precedence guide |
+| [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) | End-to-end pipeline & artifact flow |
+| [`docs/notes/live-operations.md`](docs/notes/live-operations.md) | Safe Live operation, recovery & overnight checklist |
+| [`docs/notes/data-layout-2026-12-22.md`](docs/notes/data-layout-2026-12-22.md) | Canonical `data/live_fut_15m/` layout & GC guide |
+| [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) | Detailed module layout & verified baseline |
+| [`TODO.md`](TODO.md) | Roadmap, 4-layer evolution principles & completed audit history |
+
+> **Security & Risk Notice**: BinaryStar binds to `127.0.0.1` only—do not expose port `8123` publicly without adding authentication. Automated cryptocurrency margin trading carries significant financial risk; always verify with **Paper Live** and small `cap_usdt` first.
