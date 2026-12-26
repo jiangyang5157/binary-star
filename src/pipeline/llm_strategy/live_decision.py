@@ -42,8 +42,9 @@ from .light_gate import (
     FRESH_EVENT_TRIGGERS,
     LightGateConfig,
     evaluate_light_gate,
+    load_light_gate_config,
 )
-from .validation import check_live_hard_guard
+from .validation import DEFAULT_HARD_GUARD, check_live_hard_guard, load_hard_guard_config
 
 HOUR = 3_600_000
 MICRO = 900_000
@@ -135,8 +136,8 @@ def _make_decision_view(*, rationale: str = "", **kwargs) -> DecisionView:
 def record_to_decision_view(
     record: dict,
     *,
-    max_fee_r: float = 0.25,
-    min_rr_gross: float = 1.0,
+    max_fee_r: Optional[float] = None,
+    min_rr_gross: Optional[float] = None,
     micro_ms: int = MICRO,
 ) -> Optional[DecisionView]:
     """Convert one `llm_strategy_run/v1` record into a `DecisionView` with live hard-guard."""
@@ -269,13 +270,17 @@ class LLMDecisionSource:
         self,
         cfg: Optional[dict] = None,
         *,
-        max_fee_r: float = 0.25,
-        min_rr_gross: float = 1.0,
+        max_fee_r: Optional[float] = None,
+        min_rr_gross: Optional[float] = None,
         mode: Optional[str] = None,
     ) -> None:
         self.cfg = cfg
-        self.max_fee_r = float(max_fee_r)
-        self.min_rr_gross = float(min_rr_gross)
+        try:
+            hg = load_hard_guard_config()
+        except Exception:  # noqa: BLE001
+            hg = DEFAULT_HARD_GUARD
+        self.max_fee_r = float(hg.max_fee_r if max_fee_r is None else max_fee_r)
+        self.min_rr_gross = float(hg.min_rr_gross if min_rr_gross is None else min_rr_gross)
         self.mode = _normalize_mode(mode)
         self._micro_ms, self._macro_ms = _profile_bar_ms(cfg)
         self._cache_lock = threading.Lock()
@@ -391,14 +396,18 @@ class LLMDecisionSource:
         return None
 
 
+_REAL_SUBPROCESS_RUN = subprocess.run
+
+
 def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int = 300) -> dict:
-    """Refresh TimesFM forecast via the configured `.venv-forecast` Python subprocess.
+    """Refresh TimesFM forecast via the warm persistent `.venv-forecast` worker (with one-shot fallback).
 
     Serialized via cross-process ``forecast_lock(cfg)`` so multiple live symbols
     and Dashboard Tools refreshes never contend for MLX/GPU memory simultaneously.
     """
     from src.pipeline.forecast.ondemand import forecast_lock, forecast_python
     from src.pipeline.forecast.view import build_forecast_tool_view
+    from src.pipeline.forecast.warm_worker import WarmWorkerError, refresh_via_warm_worker
     from src.utils.path_utils import resolve_project_root
 
     sym = symbol.upper()
@@ -409,6 +418,16 @@ def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int
         py = forecast_python()
         if not py:
             raise RuntimeError("TimesFM runtime not configured (.venv-forecast missing)")
+        use_warm = (
+            subprocess.run is _REAL_SUBPROCESS_RUN
+            and os.environ.get("BINARYSTAR_TIMESFM_WARM_WORKER", "1") != "0"
+        )
+        if use_warm:
+            try:
+                res = refresh_via_warm_worker(sym, cfg, python_bin=py, timeout_seconds=timeout_seconds)
+                return {"status": "refreshed", "symbol": sym, "worker": "warm", "result": res}
+            except WarmWorkerError as exc:
+                log_event(_STAGE, "warm_worker_fallback", level="warn", symbol=sym, error=str(exc)[:200])
         env = os.environ.copy()
         env["DATA_ROOT"] = str(data_root_for(cfg))
         proc = subprocess.run(
@@ -423,7 +442,7 @@ def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int
         if proc.returncode != 0:
             detail = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[-600:]
             raise RuntimeError(f"TimesFM subprocess failed (rc={proc.returncode}): {detail}")
-        return {"status": "refreshed", "symbol": sym}
+        return {"status": "refreshed", "symbol": sym, "worker": "oneshot"}
 
 
 class LLMLiveCycle:
@@ -432,7 +451,7 @@ class LLMLiveCycle:
     def __init__(
         self,
         *,
-        gate_cfg: LightGateConfig = DEFAULT_LIGHT_GATE,
+        gate_cfg: Optional[LightGateConfig] = None,
         has_open_position_fn: Optional[Callable[[], bool]] = None,
         risk_pct_fn: Optional[Callable[[], float]] = None,
         cap_usdt_fn: Optional[Callable[[], float]] = None,
@@ -442,6 +461,11 @@ class LLMLiveCycle:
         mode: Optional[str] = None,
         max_cutoff_retries: int = 3,
     ) -> None:
+        if gate_cfg is None:
+            try:
+                gate_cfg = load_light_gate_config()
+            except Exception:  # noqa: BLE001
+                gate_cfg = DEFAULT_LIGHT_GATE
         self.gate_cfg = gate_cfg
         self.has_open_position_fn = has_open_position_fn
         self.risk_pct_fn = risk_pct_fn

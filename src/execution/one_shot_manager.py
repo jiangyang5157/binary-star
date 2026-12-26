@@ -1,0 +1,301 @@
+"""Real Live 15s fast-heartbeat One-Shot Partial TP + Breakeven + Runner OCO manager.
+
+Extracted from ExecutionRunner to isolate the multi-step exchange state machine:
+  Step A: Mark unconfirmed protection in ledger & cancel existing OCO.
+  Step B: Re-verify position still exists & matches expected side; re-evaluate plan.
+  Step C: Execute partial market close (when split is feasible above min_order_qty).
+  Step D: Re-fetch remaining position (with retry, never treating API errors as flat).
+  Step E: Protect remaining position with BE SL + runner TP OCO (fallback to orig_sl,
+          then emergency market close so the position is NEVER left naked).
+  Step F: Persist one-shot state to ledger + broker tracker strictly once.
+"""
+from __future__ import annotations
+
+from dataclasses import replace as _replace
+import inspect
+import time
+from typing import Any, Optional
+
+from src.execution.binance_broker import make_client_order_id
+
+
+def _accepts_kwarg(fn, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    return (
+        name in sig.parameters
+        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    )
+
+
+def manage_open_one_shot(runner: Any, bar: Any) -> None:
+    """Execute one tick of the One-Shot partial TP + BE state machine for ``runner``."""
+    eval_fn = getattr(runner.exit_policy, "evaluate_one_shot", None)
+    if not callable(eval_fn) or not runner._open:
+        return
+    ref = str(runner._open.get("execution_ref") or "")
+    if not ref:
+        return
+    st = runner.ledger.open_state() or {}
+    if st.get("execution_ref") != ref:
+        return
+    if st.get("partial_exit") is not None:
+        runner._open["partial_done"] = True
+        return
+    sub = st.get("submitted") or {}
+    filled = st.get("filled") or {}
+    orig_entry = float(filled.get("price") or sub.get("limit_price") or sub.get("entry_ref") or 0.0)
+    orig_sl = float(sub.get("stop_loss") or 0.0)
+    orig_tp = float(sub.get("take_profit") or 0.0)
+    if orig_entry <= 0 or orig_sl <= 0 or orig_tp <= 0:
+        return
+
+    mark_fn = getattr(runner.broker, "mark_price", None)
+    if not callable(mark_fn):
+        return
+    try:
+        current_price = float(mark_fn() or 0.0)
+    except Exception:  # noqa: BLE001 - retry next 15s tick
+        return
+    if current_price <= 0:
+        return
+
+    try:
+        pos = runner.broker.get_position(runner.symbol)
+    except Exception:  # noqa: BLE001
+        return
+    if pos is None:
+        return
+
+    plan = eval_fn(
+        pos,
+        current_price,
+        orig_entry=orig_entry,
+        orig_sl=orig_sl,
+        orig_tp=orig_tp,
+        precision_qty=runner.executor_cfg.precision_qty,
+        min_order_qty=runner.executor_cfg.min_order_qty,
+        already_triggered=False,
+    )
+    if plan is None:
+        return
+
+    now_ms = int(runner._bar_ts(bar) or time.time() * 1000)
+    orig_side = str(pos.side or "").upper()
+
+    # P0-2: Immediately BEFORE cancelling the existing OCO, mark protection as unconfirmed
+    # in both ledger and in-memory state so ANY subsequent failure/crash forces _protect_open()
+    # on the next tick (or after restart) instead of leaving a naked position.
+    runner.ledger.record_protected(ref, ts=now_ms, ok=False, stop_loss=orig_sl, take_profit=orig_tp)
+    runner._open["needs_protect"] = True
+
+    # Step A: Cancel existing OCO to free locked balance; abort cleanly if cancel fails.
+    try:
+        cancelled = bool(runner.broker.cancel_all_symbol_orders(runner.symbol))
+    except Exception as exc:  # noqa: BLE001
+        runner._log("one_shot_cancel_failed", level="warn", execution_ref=ref, detail=str(exc)[:160])
+        return
+    if not cancelled:
+        runner._log("one_shot_cancel_failed", level="warn", execution_ref=ref)
+        return
+
+    # Step B: Re-verify position still exists (cancel race: old OCO may have just filled!).
+    try:
+        pos = runner.broker.get_position(runner.symbol)
+    except Exception as exc:  # noqa: BLE001
+        runner._log("one_shot_pos_check_failed", level="warn", execution_ref=ref, detail=str(exc)[:160])
+        return
+    if pos is None:
+        runner._open["needs_protect"] = False
+        runner._log("one_shot_already_closed", execution_ref=ref)
+        return
+
+    # P1-3: Verify side still matches and re-evaluate plan against Step B's fresh qty
+    # so a cancel-race partial fill on the old OCO can NEVER over-close and flip position side.
+    if str(pos.side or "").upper() != orig_side:
+        runner._log("one_shot_side_mismatch", level="error", execution_ref=ref,
+                    expected_side=orig_side, actual_side=pos.side, qty=float(pos.qty))
+        return
+    plan = eval_fn(
+        pos,
+        current_price,
+        orig_entry=orig_entry,
+        orig_sl=orig_sl,
+        orig_tp=orig_tp,
+        precision_qty=runner.executor_cfg.precision_qty,
+        min_order_qty=runner.executor_cfg.min_order_qty,
+        already_triggered=False,
+    )
+    if plan is None:
+        runner._log("one_shot_plan_invalidated", level="warn", execution_ref=ref,
+                    qty=float(pos.qty), current_price=current_price)
+        return
+
+    exit_side = "SELL" if pos.side == "LONG" else "BUY"
+    split_executed = False
+    partial_filled_qty = 0.0
+    partial_order_id: Optional[str] = None
+
+    # Step C: Execute partial market close (if split is feasible above min_order_qty / min_notional)
+    if plan.can_split and plan.partial_qty > 0:
+        partial_fn = getattr(runner.broker, "place_partial_close_order", None)
+        if callable(partial_fn):
+            cid = make_client_order_id(ref + "_ptp")
+            try:
+                if _accepts_kwarg(partial_fn, "client_order_id"):
+                    filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty, client_order_id=cid)
+                else:
+                    filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty)
+            except Exception as exc:  # noqa: BLE001
+                filled_q = None
+                runner._log("one_shot_partial_failed", level="warn", execution_ref=ref, detail=str(exc)[:160])
+            if filled_q is not None and float(filled_q) > 0:
+                split_executed = True
+                partial_filled_qty = float(filled_q)
+                raw_poid = getattr(runner.broker, "last_partial_order_id", None)
+                if raw_poid is None:
+                    raw_poid = getattr(runner.broker, "_last_partial_order_id", None)
+                if raw_poid is not None:
+                    partial_order_id = str(raw_poid)
+            else:
+                runner._log("one_shot_partial_fallback_be", level="warn", execution_ref=ref,
+                            requested_qty=plan.partial_qty)
+
+    # Step D: Re-fetch actual remaining live position after partial close.
+    # P0-1: NEVER treat a get_position() exception as pos_rem = None ("entire position closed").
+    pos_rem = None
+    pos_rem_err: Optional[Exception] = None
+    for attempt in range(3):
+        try:
+            pos_rem = runner.broker.get_position(runner.symbol)
+            pos_rem_err = None
+            break
+        except Exception as exc:  # noqa: BLE001
+            pos_rem_err = exc
+            if attempt < 2:
+                time.sleep(0.3)
+
+    if pos_rem_err is not None:
+        runner._log("one_shot_rem_pos_error", level="error", execution_ref=ref,
+                    detail=str(pos_rem_err)[:160], split_executed=split_executed)
+        runner._open["needs_protect"] = True
+        runner.ledger.record_protected(
+            ref, ts=now_ms, ok=False,
+            stop_loss=float(plan.new_sl), take_profit=float(plan.new_tp),
+        )
+        if split_executed:
+            est_rem = max(0.0, float(pos.qty) - float(partial_filled_qty))
+            runner.ledger.record_partial_exit(
+                ref, ts=now_ms, price=current_price,
+                partial_qty=partial_filled_qty, remaining_qty=est_rem,
+                new_sl=float(plan.new_sl), new_tp=float(plan.new_tp),
+                split_executed=True, mode=runner.mode,
+                order_id=partial_order_id,
+            )
+            _mark_broker_partial(
+                runner.broker, sl=float(plan.new_sl), tp=float(plan.new_tp),
+                partial_ts=now_ms, remaining_qty=est_rem, partial_order_id=partial_order_id,
+            )
+            runner._open["partial_done"] = True
+        return
+
+    if pos_rem is None:
+        # Entire position confirmed closed (or dust below tolerance): record partial_exit & clear needs_protect.
+        runner._open["needs_protect"] = False
+        runner.ledger.record_partial_exit(
+            ref, ts=now_ms, price=current_price,
+            partial_qty=partial_filled_qty, remaining_qty=0.0,
+            new_sl=plan.new_sl, new_tp=plan.new_tp,
+            split_executed=split_executed, mode=runner.mode,
+            order_id=partial_order_id,
+        )
+        if split_executed:
+            _mark_broker_partial(
+                runner.broker, sl=float(plan.new_sl), tp=float(plan.new_tp),
+                partial_ts=now_ms, remaining_qty=None, partial_order_id=partial_order_id,
+            )
+        runner._open["partial_done"] = True
+        runner._log("one_shot_partial_closed_all", execution_ref=ref,
+                    price=current_price, partial_qty=partial_filled_qty)
+        return
+
+    # Step E: Protect remaining position with new BE SL + runner TP OCO (zero naked path!).
+    pos_new = _replace(pos_rem, stop_loss=float(plan.new_sl), take_profit=float(plan.new_tp))
+    ok_oco = bool(runner.exit_policy.protect(runner.broker, pos_new))
+    eff_sl, eff_tp = float(plan.new_sl), float(plan.new_tp)
+    em = False
+    if not ok_oco:
+        # Fallback 1: price may have wicked below new_sl during the 0.3s gap -> restore orig_sl OCO
+        pos_fallback = _replace(pos_rem, stop_loss=orig_sl, take_profit=float(plan.new_tp))
+        ok_oco = bool(runner.exit_policy.protect(runner.broker, pos_fallback))
+        if ok_oco:
+            eff_sl = orig_sl
+            runner._log("one_shot_oco_fallback_orig_sl", level="warn", execution_ref=ref,
+                        stop_loss=orig_sl, take_profit=eff_tp)
+        else:
+            # Fallback 2: emergency market close so remaining position is NEVER left naked!
+            try:
+                runner.broker.cancel_all_symbol_orders(runner.symbol)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                em = bool(runner.broker.execute_market_close(runner.symbol))
+            except Exception:  # noqa: BLE001
+                em = False
+            runner.last_error = "one_shot_protect_failed_emergency_close" if em else "one_shot_protect_failed"
+            runner._log("one_shot_protect_failed", level="error", execution_ref=ref, emergency_close=em)
+
+    # P0-2: Clear needs_protect ONLY when Step E confirms OCO placement or emergency close succeeded.
+    runner._open["needs_protect"] = bool(not ok_oco and not em)
+
+    # Step F: Persist one-shot state to ledger + broker tracker (strictly once!)
+    runner.ledger.record_partial_exit(
+        ref, ts=now_ms, price=current_price,
+        partial_qty=partial_filled_qty, remaining_qty=float(pos_rem.qty),
+        new_sl=eff_sl, new_tp=eff_tp,
+        split_executed=split_executed, mode=runner.mode,
+        order_id=partial_order_id,
+    )
+    runner.ledger.record_protected(ref, ts=now_ms, ok=bool(ok_oco), stop_loss=eff_sl, take_profit=eff_tp)
+    _mark_broker_partial(
+        runner.broker, sl=eff_sl, tp=eff_tp,
+        partial_ts=now_ms, remaining_qty=float(pos_rem.qty), partial_order_id=partial_order_id,
+    )
+    runner._open["partial_done"] = True
+    runner._log(
+        "one_shot_partial_be",
+        execution_ref=ref,
+        trigger_price=plan.trigger_price,
+        current_price=current_price,
+        split_executed=split_executed,
+        partial_qty=partial_filled_qty,
+        remaining_qty=float(pos_rem.qty),
+        new_sl=eff_sl,
+        new_tp=eff_tp,
+        oco_ok=ok_oco,
+    )
+
+
+def _mark_broker_partial(
+    broker: Any,
+    *,
+    sl: float,
+    tp: float,
+    partial_ts: int,
+    remaining_qty: Optional[float],
+    partial_order_id: Optional[str],
+) -> None:
+    marker = getattr(broker, "mark_partial_exit", None)
+    if not callable(marker):
+        return
+    mk_kwargs: dict[str, Any] = {
+        "sl": sl,
+        "tp": tp,
+        "partial_ts": partial_ts,
+        "remaining_qty": remaining_qty,
+    }
+    if _accepts_kwarg(marker, "partial_order_id"):
+        mk_kwargs["partial_order_id"] = partial_order_id
+    marker(**mk_kwargs)

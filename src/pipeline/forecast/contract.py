@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable, Optional
 
 import yaml
 
@@ -239,11 +240,133 @@ def parse_forecast_input_spec(raw: dict) -> ForecastInputSpec:
     )
 
 
+STANDARD_1H_TARGETS: dict[str, dict[str, Any]] = {
+    "range_24h": {
+        "kind": "log_range24",
+        "horizon_steps": 24,
+        "transform": "ln_range24_v1",
+        "interval": "1h",
+        "context_bars": 1024,
+        "field": "ohlc",
+    },
+    "range_72h": {
+        "kind": "log_range72",
+        "horizon_steps": 72,
+        "transform": "ln_range72_v1",
+        "interval": "1h",
+        "context_bars": 1024,
+        "field": "ohlc",
+    },
+    "volatility_24h": {
+        "kind": "log_rv24",
+        "horizon_steps": 24,
+        "transform": "ln_rv24_v1",
+        "interval": "1h",
+        "context_bars": 1024,
+        "field": "ohlc",
+    },
+    "volatility_72h": {
+        "kind": "log_rv72",
+        "horizon_steps": 72,
+        "transform": "ln_rv72_v1",
+        "interval": "1h",
+        "context_bars": 1024,
+        "field": "ohlc",
+    },
+}
+_STANDARD_KIND_TO_META = {m["kind"]: m for m in STANDARD_1H_TARGETS.values()}
+_STANDARD_SPEC_RE = re.compile(
+    r"^(?P<prefix>[a-z0-9]+)_(?P<kind>log_range24|log_range72|log_rv24|log_rv72)_1h_t1024_h(?P<h>24|72)_v1$"
+)
+
+
+def symbol_forecast_prefix(symbol: str) -> str:
+    """Canonical lowercase base-asset prefix for forecast spec IDs (e.g. BTCUSDT -> btc)."""
+    s = str(symbol or "").strip().upper()
+    if s.endswith("USDT") and len(s) > 4:
+        return s[:-4].lower()
+    try:
+        from src.utils.symbol_utils import parse_symbol_pair
+        base, _ = parse_symbol_pair(s)
+        return base.lower()
+    except Exception:  # noqa: BLE001
+        return s.lower()
+
+
+def standard_forecast_spec_id(symbol: str, target_id: str) -> str:
+    meta = STANDARD_1H_TARGETS.get(target_id)
+    if meta is None:
+        raise ValueError(f"unknown standard forecast target_id={target_id}")
+    prefix = symbol_forecast_prefix(symbol)
+    return f"{prefix}_{meta['kind']}_{meta['interval']}_t{meta['context_bars']}_h{meta['horizon_steps']}_v1"
+
+
+def standard_forecast_spec_ids(symbol: str) -> dict[str, str]:
+    """Return {target_id: spec_id} for the 4 standard 1h production forecast targets."""
+    return {tid: standard_forecast_spec_id(symbol, tid) for tid in STANDARD_1H_TARGETS}
+
+
+def synthesize_standard_forecast_input_spec(
+    spec_id: str,
+    *,
+    symbols: Optional[Iterable[str]] = None,
+) -> Optional[ForecastInputSpec]:
+    """Synthesize a canonical 1h production ForecastInputSpec for any registered instrument."""
+    m = _STANDARD_SPEC_RE.match(str(spec_id or "").strip())
+    if not m:
+        return None
+    prefix = m.group("prefix")
+    kind = m.group("kind")
+    h = int(m.group("h"))
+    meta = _STANDARD_KIND_TO_META.get(kind)
+    if meta is None or int(meta["horizon_steps"]) != h:
+        return None
+    if symbols is None:
+        from src.pipeline.symbol_config import all_symbols
+        candidates = all_symbols()
+    else:
+        candidates = list(symbols)
+    matched_symbol = None
+    for sym in candidates:
+        s = str(sym).upper()
+        if symbol_forecast_prefix(s) == prefix:
+            matched_symbol = s
+            break
+    if matched_symbol is None:
+        return None
+    raw = {
+        "schema": 1,
+        "id": spec_id,
+        "scope": [matched_symbol],
+        "grid": {"interval": meta["interval"], "context_bars": meta["context_bars"]},
+        "horizon": {"steps": meta["horizon_steps"]},
+        "targets": [{
+            "name": f"{prefix}_{kind}",
+            "source": {"symbol": matched_symbol, "field": meta["field"], "interval": meta["interval"]},
+            "transform": meta["transform"],
+        }],
+        "past_covariates": [],
+        "past_future_covariates": [],
+    }
+    return parse_forecast_input_spec(raw)
+
+
 def load_forecast_input_spec(spec_id: str) -> ForecastInputSpec:
-    path = _root() / "config" / "forecast_inputs" / f"{spec_id}.yaml"
-    spec = parse_forecast_input_spec(_read_yaml(path))
-    _require(spec.id == spec_id, f"{path}: file name and id differ")
-    return spec
+    base_dir = _root() / "config" / "forecast_inputs"
+    path = base_dir / f"{spec_id}.yaml"
+    if path.is_file():
+        spec = parse_forecast_input_spec(_read_yaml(path))
+        _require(spec.id == spec_id, f"{path}: file name and id differ")
+        return spec
+    synth = synthesize_standard_forecast_input_spec(spec_id)
+    if synth is not None:
+        return synth
+    arch_path = base_dir / "archive" / f"{spec_id}.yaml"
+    if arch_path.is_file():
+        spec = parse_forecast_input_spec(_read_yaml(arch_path))
+        _require(spec.id == spec_id, f"{arch_path}: file name and id differ")
+        return spec
+    raise FileNotFoundError(path)
 
 
 def parse_forecast_model_profile(raw: dict) -> ForecastModelProfile:

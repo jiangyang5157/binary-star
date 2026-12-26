@@ -5,6 +5,7 @@ structurally a valid order and annotates it with measurements.
 """
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
 import math
 from typing import Any, Optional
 
@@ -346,14 +347,62 @@ def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
     }
 
 
+@dataclass(frozen=True)
+class HardGuardConfig:
+    max_fee_r: float = 0.25
+    min_rr_gross: float = 1.0
+
+    def to_dict(self) -> dict[str, float]:
+        return asdict(self)
+
+
+DEFAULT_HARD_GUARD = HardGuardConfig()
+
+
+def load_hard_guard_config(path: str = "config/llm_strategy.yaml") -> HardGuardConfig:
+    """Load HardGuardConfig from `config/llm_strategy.yaml` (`hard_guard:` section)."""
+    from .contract import load_llm_strategy_config
+
+    raw_doc = load_llm_strategy_config(path)
+    sec = raw_doc.get("hard_guard")
+    if sec is None:
+        return DEFAULT_HARD_GUARD
+    if not isinstance(sec, dict):
+        raise ValueError("llm_strategy.yaml: hard_guard must be a mapping")
+    raw_fee = sec.get("max_fee_r", DEFAULT_HARD_GUARD.max_fee_r)
+    raw_rr = sec.get("min_rr_gross", DEFAULT_HARD_GUARD.min_rr_gross)
+    if isinstance(raw_fee, bool) or isinstance(raw_rr, bool):
+        raise ValueError("hard_guard thresholds must be numeric")
+    max_fee_r = float(raw_fee)
+    min_rr_gross = float(raw_rr)
+    if not math.isfinite(max_fee_r) or max_fee_r < 0.0 or max_fee_r > 2.0:
+        raise ValueError(f"hard_guard.max_fee_r must be in [0, 2.0], got {max_fee_r}")
+    if not math.isfinite(min_rr_gross) or min_rr_gross <= 0.0:
+        raise ValueError(f"hard_guard.min_rr_gross must be > 0, got {min_rr_gross}")
+    return HardGuardConfig(max_fee_r=max_fee_r, min_rr_gross=min_rr_gross)
+
+
+def _resolve_hard_guard(max_fee_r: Optional[float], min_rr_gross: Optional[float]) -> tuple[float, float]:
+    if max_fee_r is not None and min_rr_gross is not None:
+        return float(max_fee_r), float(min_rr_gross)
+    try:
+        hg = load_hard_guard_config()
+    except Exception:  # noqa: BLE001 - fallback for synthetic unit test roots
+        hg = DEFAULT_HARD_GUARD
+    return (
+        float(hg.max_fee_r if max_fee_r is None else max_fee_r),
+        float(hg.min_rr_gross if min_rr_gross is None else min_rr_gross),
+    )
+
+
 def check_live_hard_guard(
     inp: dict,
     decision: Any,
     facts: Optional[dict] = None,
     sizing: Optional[dict] = None,
     *,
-    max_fee_r: float = 0.25,
-    min_rr_gross: float = 1.0,
+    max_fee_r: Optional[float] = None,
+    min_rr_gross: Optional[float] = None,
 ) -> dict:
     """Hard safety gate for unattended automated Live execution (not used by manual Tools).
 
@@ -361,6 +410,7 @@ def check_live_hard_guard(
     limit_price vs reference_price), minimum gross RR, maximum fee-to-risk drag, and
     feasible sizing.
     """
+    eff_max_fee_r, eff_min_rr = _resolve_hard_guard(max_fee_r, min_rr_gross)
     blocks: list[str] = []
     if not isinstance(decision, dict):
         return {"allowed": False, "blocks": ["decision_not_object"]}
@@ -384,11 +434,11 @@ def check_live_hard_guard(
         blocks.append("missing_facts")
     else:
         rr = _num(f.get("rr_gross"))
-        if rr is None or rr < float(min_rr_gross):
-            blocks.append(f"rr_gross_below_min:{rr}<{min_rr_gross}")
+        if rr is None or rr < eff_min_rr:
+            blocks.append(f"rr_gross_below_min:{rr}<{eff_min_rr}")
         fee_r = _num(f.get("fee_r_estimate"))
-        if fee_r is None or fee_r > float(max_fee_r):
-            blocks.append(f"fee_r_above_max:{fee_r}>{max_fee_r}")
+        if fee_r is None or fee_r > eff_max_fee_r:
+            blocks.append(f"fee_r_above_max:{fee_r}>{eff_max_fee_r}")
 
     s = sizing if isinstance(sizing, dict) else None
     if s is None or not s.get("feasible") or (_num(s.get("qty")) or 0.0) <= 0:

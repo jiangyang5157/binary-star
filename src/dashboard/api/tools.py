@@ -229,6 +229,16 @@ def forecast_chart(symbol: str = "XAUTUSDT", bars: int = 168) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+_REAL_TOOLS_SUBPROCESS_RUN = subprocess.run
+
+
+def _tools_warm_refresh_enabled() -> bool:
+    return (
+        subprocess.run is _REAL_TOOLS_SUBPROCESS_RUN
+        and os.environ.get("BINARYSTAR_TIMESFM_WARM_WORKER", "1") != "0"
+    )
+
+
 @router.post("/forecast/refresh")
 async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) -> dict[str, Any]:
     """Trigger the latest-forecast path, with optional Step1 data refresh.
@@ -294,6 +304,22 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) ->
             nf = bool(fetch and not _data_is_wallclock_current(cur))
             if _is_current(cur) and not nf:
                 return ("already_latest", cur, b"", b"", 0)
+            if _tools_warm_refresh_enabled():
+                try:
+                    from src.pipeline.forecast.warm_worker import WarmWorkerError, refresh_via_warm_worker
+
+                    res = refresh_via_warm_worker(
+                        sym,
+                        load_system_config(),
+                        python_bin=python,
+                        fetch=nf,
+                        timeout_seconds=600,
+                    )
+                    return ("ran", None, json.dumps(res, ensure_ascii=False).encode("utf-8"), b"", 0)
+                except WarmWorkerError:
+                    pass
+                except RuntimeError as exc:
+                    return ("ran", None, b"", str(exc).encode("utf-8"), 1)
             cmd = [python, "-m", "src.stages.forecast", "refresh", "--symbol", sym]
             if nf:
                 cmd.append("--fetch")

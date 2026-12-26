@@ -62,6 +62,90 @@ class LightGateConfig:
 DEFAULT_LIGHT_GATE = LightGateConfig()
 
 
+def _parse_bool(val: Any, default: bool, name: str) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    raise ValueError(f"light_gate.{name} must be boolean, got {val!r}")
+
+
+def _parse_nonneg_float(val: Any, default: float, name: str, *, strictly_positive: bool = False) -> float:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        raise ValueError(f"light_gate.{name} must be a number, got {val!r}")
+    try:
+        x = float(val)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"light_gate.{name} must be numeric, got {val!r}") from exc
+    if not math.isfinite(x) or (x <= 0.0 if strictly_positive else x < 0.0):
+        cmp = "> 0" if strictly_positive else ">= 0"
+        raise ValueError(f"light_gate.{name} must be finite and {cmp}, got {x}")
+    return x
+
+
+def _parse_opt_nonneg_float(val: Any, name: str) -> Optional[float]:
+    if val is None:
+        return None
+    return _parse_nonneg_float(val, 0.0, name)
+
+
+def load_light_gate_config(path: str = "config/llm_strategy.yaml") -> LightGateConfig:
+    """Load LightGateConfig from `config/llm_strategy.yaml` (`light_gate:` section).
+
+    Falls back cleanly to `DEFAULT_LIGHT_GATE` defaults when optional keys or
+    the `light_gate:` mapping are omitted, while validating explicit values.
+    """
+    from .contract import load_llm_strategy_config
+
+    raw_doc = load_llm_strategy_config(path)
+    sec = raw_doc.get("light_gate")
+    if sec is None:
+        return DEFAULT_LIGHT_GATE
+    if not isinstance(sec, dict):
+        raise ValueError("llm_strategy.yaml: light_gate must be a mapping")
+    d = DEFAULT_LIGHT_GATE
+    return LightGateConfig(
+        min_micro_atr_pct=_parse_nonneg_float(sec.get("min_micro_atr_pct"), d.min_micro_atr_pct, "min_micro_atr_pct"),
+        near_prior_day_va_atr=_parse_nonneg_float(
+            sec.get("near_prior_day_va_atr"), d.near_prior_day_va_atr, "near_prior_day_va_atr", strictly_positive=True
+        ),
+        vol_expansion_atr_pct=_parse_nonneg_float(
+            sec.get("vol_expansion_atr_pct"), d.vol_expansion_atr_pct, "vol_expansion_atr_pct"
+        ),
+        positioning_min_atr_pct=_parse_nonneg_float(
+            sec.get("positioning_min_atr_pct"), d.positioning_min_atr_pct, "positioning_min_atr_pct"
+        ),
+        cooldown_macro_bars=_parse_nonneg_float(
+            sec.get("cooldown_macro_bars"), d.cooldown_macro_bars, "cooldown_macro_bars"
+        ),
+        hold_cooldown_macro_bars=_parse_nonneg_float(
+            sec.get("hold_cooldown_macro_bars"), d.hold_cooldown_macro_bars, "hold_cooldown_macro_bars"
+        ),
+        hold_fresh_event_bypass=_parse_bool(
+            sec.get("hold_fresh_event_bypass"), d.hold_fresh_event_bypass, "hold_fresh_event_bypass"
+        ),
+        enable_near_prior_day_va=_parse_bool(
+            sec.get("enable_near_prior_day_va"), d.enable_near_prior_day_va, "enable_near_prior_day_va"
+        ),
+        enable_fresh_macro_breakout=_parse_bool(
+            sec.get("enable_fresh_macro_breakout"), d.enable_fresh_macro_breakout, "enable_fresh_macro_breakout"
+        ),
+        enable_fresh_macro_volume_surge=_parse_bool(
+            sec.get("enable_fresh_macro_volume_surge"), d.enable_fresh_macro_volume_surge, "enable_fresh_macro_volume_surge"
+        ),
+        enable_vol_expansion=_parse_bool(
+            sec.get("enable_vol_expansion"), d.enable_vol_expansion, "enable_vol_expansion"
+        ),
+        enable_positioning_extreme=_parse_bool(
+            sec.get("enable_positioning_extreme"), d.enable_positioning_extreme, "enable_positioning_extreme"
+        ),
+        cooldown_hours=_parse_opt_nonneg_float(sec.get("cooldown_hours"), "cooldown_hours"),
+        hold_cooldown_hours=_parse_opt_nonneg_float(sec.get("hold_cooldown_hours"), "hold_cooldown_hours"),
+    )
+
+
 @dataclass(frozen=True)
 class LightGateResult:
     triggered: bool

@@ -763,11 +763,16 @@ if (mktHtml.includes('ls-live-submit')) {{
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
 def test_dashboard_js_be_badge_position_lane_orig_sl_preflight_mode_and_input_guard():
-    js_path = ROOT_DIR / "src/dashboard/static/dashboard.js"
+    js_dir = ROOT_DIR / "src/dashboard/static"
+    js_files = [
+        str(js_dir / name)
+        for name in ("dash_core.js", "dash_views.js", "dash_analytics.js", "dash_live.js", "dashboard.js")
+    ]
     script = f"""
 const fs = require('fs');
 const vm = require('vm');
-const code = fs.readFileSync({str(js_path)!r}, 'utf8');
+const jsFiles = {js_files!r};
+const codes = jsFiles.map(p => fs.readFileSync(p, 'utf8'));
 
 function runPage(pathname, apiHandlers, afterLoad) {{
   const els = {{}};
@@ -834,7 +839,8 @@ function runPage(pathname, apiHandlers, afterLoad) {{
     alert: () => {{}},
     console,
   }};
-  vm.runInNewContext(code, sandbox);
+  const ctx = vm.createContext(sandbox);
+  codes.forEach(c => vm.runInContext(c, ctx));
   (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
   return new Promise((resolve, reject) => {{
     setTimeout(() => {{
@@ -967,7 +973,8 @@ function runPage(pathname, apiHandlers, afterLoad) {{
       }},
       setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {{}}, console,
     }};
-    vm.runInNewContext(code, sandbox);
+    const ctx = vm.createContext(sandbox);
+  codes.forEach(c => vm.runInContext(c, ctx));
     (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
     await new Promise(r => setTimeout(r, 40));
     const preUrl = fetchedUrls.find(u => u.startsWith('/api/live/preflight'));
@@ -1012,7 +1019,8 @@ function runPage(pathname, apiHandlers, afterLoad) {{
       }},
       setTimeout, clearTimeout, console,
     }};
-    vm.runInNewContext(code, sandbox);
+    const ctx = vm.createContext(sandbox);
+  codes.forEach(c => vm.runInContext(c, ctx));
     (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
     await new Promise(r => setTimeout(r, 30));
     fakeTr.onclick();

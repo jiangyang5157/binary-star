@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` · **417 tests passed** · `scripts/config_validate.py` 0 errors / 0 warnings.
+> **Snapshot**: branch `exp` · **429 tests passed** · `scripts/config_validate.py` 0 errors / 0 warnings.
 > **Live status**: 5-symbol Real Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md) · archive: [`docs/archive/TODO-2026-12-20.md`](docs/archive/TODO-2026-12-20.md).
 
@@ -107,7 +107,13 @@
 - [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, non-blocking `async_cycle` decoupling, pending `MARKET` exchange-inactive cleanup, safe unfilled pending-order replacement with post-cancel atomic re-check, 15s One-Shot ExitPolicy v2 (`70% @ +1.0R`, `BE +0.15R`, `max(orig_tp, 2.0R)`), Paper Live & Real Live Gmail alerts.
 - [x] **Manual Margin CLI & Tools**: shared `manual_margin.py` core powering both `scripts/manual_margin_order.py` and `/tools` OTOCO submission (isolated from `live_loop`).
 - [x] **Dashboard v2 (LLM-First)**: fully modernized `/data`, `/audits`, `/performance`, `/live` with dynamic `By Symbol` attribution, `llm_outcome_audit` (incl. Single Run), One-Shot two-leg timelines, and quiet 10-file log rotation.
-- [x] **Tests**: 417 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Architectural Elegance & Flexibility Polish (Completed 2026-12-26)**:
+  1. **YAML Single Source of Truth**: moved `light_gate` & `hard_guard` configs into `config/llm_strategy.yaml` with validated loaders (`load_light_gate_config`, `load_hard_guard_config`) wired into LiveLoop, Hard Guard, `/api/data`, and `config_validate.py`.
+  2. **Dynamic Forecast 1h Templates**: replaced 20 redundant per-symbol forecast YAMLs with 4 canonical 1h templates synthesized dynamically for any symbol in `config/instruments.yaml` (adding a new coin now needs only 1 edit in `instruments.yaml`).
+  3. **Legacy Research Archival**: archived 48 historical BTC/XAUT ablation YAMLs into `config/forecast_inputs/archive/` with seamless fallback for reproducibility tests.
+  4. **God-Module Decomposition**: extracted `stablecoin_fx.py`, `exit_classifier.py`, `one_shot_manager.py`, `live_snapshot.py`, and split `dashboard.js` (1,186 lines) into 5 focused JS modules (`dash_core.js`, `dash_views.js`, `dash_analytics.js`, `dash_live.js`, `dashboard.js`).
+  5. **TimesFM Warm Worker & Live Batch Controls**: added lazy persistent `.venv-forecast` warm worker (`src/pipeline/forecast/warm_worker.py`, 10-min idle auto-exit + automatic one-shot fallback) and persistent Live Session Presets (`<DATA_ROOT>/live_presets.json`) + explicit-confirmation `Save Preset` / `Start All` / `Stop All` API & `/live` controls.
+- [x] **Tests**: 429 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 

@@ -37,3 +37,27 @@ thinking: enabled
 reasoning_effort: high
 max_output_tokens: 16384
 timeout_seconds: 120
+
+# Deterministic Light Gate (Python pre-filter before TimesFM + LLM call).
+# Single source of truth for LiveLoop, Dashboard /data, and config_validate.py.
+light_gate:
+  min_micro_atr_pct: 30.0
+  near_prior_day_va_atr: 0.4
+  vol_expansion_atr_pct: 75.0
+  positioning_min_atr_pct: 50.0
+  # Outcome-aware cooldown in macro bars (scales automatically with active timeframe profile:
+  # e.g. 15m/1h -> 4h order / 2h hold; 1h/4h -> 16h order / 8h hold).
+  cooldown_macro_bars: 4.0
+  hold_cooldown_macro_bars: 2.0
+  hold_fresh_event_bypass: true
+  enable_near_prior_day_va: true
+  enable_fresh_macro_breakout: true
+  enable_fresh_macro_volume_surge: true
+  enable_vol_expansion: true
+  # Disabled: extreme funding/crowding baits counter-trend fading.
+  enable_positioning_extreme: false
+
+# Unattended Live Hard Guard (safety rails enforced before any automated order intent).
+hard_guard:
+  max_fee_r: 0.25
+  min_rr_gross: 1.0

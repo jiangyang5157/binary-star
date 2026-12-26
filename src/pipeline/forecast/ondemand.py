@@ -88,6 +88,7 @@ def refresh_latest(
     spec_ids: Optional[list[str]] = None,
     now_ms: Optional[int] = None,
     backend=None,
+    backend_factory=None,
     write: bool = True,
     fetch: bool = False,
 ) -> dict:
@@ -154,9 +155,12 @@ def refresh_latest(
                     needs_inference = True
 
     if backend is None and needs_inference:
-        from .backends import make_backend
+        if callable(backend_factory):
+            backend = backend_factory(profile)
+        else:
+            from .backends import make_backend
 
-        backend = make_backend(profile)
+            backend = make_backend(profile)
 
     targets = []
     for spec, snap in snaps:

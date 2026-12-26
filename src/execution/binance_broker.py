@@ -15,6 +15,18 @@ import requests
 from binance.error import ClientError, ServerError
 
 from src.execution.brokers import BrokerEvent, Position
+from src.execution.exit_classifier import (
+    classify_exit_reason as _classify_exit_reason_fn,
+    exit_side_for as _exit_side_for,
+    match_entry_trades as _match_entry_trades_fn,
+    select_closing_trades as _select_closing_trades_fn,
+)
+from src.execution.stablecoin_fx import (
+    from_exec_price as _fx_from_exec_price,
+    resolve_fx_rate as _resolve_fx_rate,
+    to_exec_price as _fx_to_exec_price,
+    trade_fee_usdt as _fx_trade_fee_usdt,
+)
 from src.infrastructure.binance.price_filters import check_percent_price_by_side
 
 logger = logging.getLogger(__name__)
@@ -85,50 +97,23 @@ class BinanceMarginBroker:
         self._specs_cache: Optional[tuple[int, int, float, float]] = None
 
     def _fx_rate(self, *, strict: bool = False) -> float:
-        """Live FX rate converting 1 unit of exec_quote into data_quote (e.g. FDUSDUSDT ≈ 1.0).
-
-        When exec_symbol == symbol (default USDT), returns 1.0 with zero network calls.
-        When strict=True (entry preflight/submit), fails closed if FX unavailable or depegged.
-        """
-        if not self._is_cross_quote:
-            return 1.0
-        now_m = time.monotonic()
-        if self._fx_cache is not None and (now_m - self._fx_cache[0]) < 5.0:
-            fx = self._fx_cache[1]
-            if fx > 0 and abs(fx - 1.0) * 100.0 <= self._max_depeg_pct:
-                return fx
-        from src.utils.symbol_utils import split_symbol
-        _, data_q = split_symbol(self.symbol)
-        _, exec_q = split_symbol(self.exec_symbol)
-        pair = f"{exec_q}{data_q}"
-        fx = 0.0
-        get_ticker = getattr(self.client, "get_ticker_price", None)
-        if callable(get_ticker):
-            try:
-                fx = float(get_ticker(pair) or 0.0)
-            except Exception as exc:  # noqa: BLE001
-                if strict:
-                    raise ValueError(f"stablecoin_fx_error ({pair}): {exc}") from exc
-                fx = 0.0
-        if fx <= 0:
-            if strict:
-                raise ValueError(f"stablecoin_fx_unavailable ({pair})")
-            return self._fx_cache[1] if (self._fx_cache is not None and self._fx_cache[1] > 0) else 1.0
-        depeg_pct = abs(fx - 1.0) * 100.0
-        if depeg_pct > self._max_depeg_pct:
-            if strict:
-                raise ValueError(
-                    f"stablecoin_depeg ({pair}={fx:.6f}, dev={depeg_pct:.3f}% > {self._max_depeg_pct:.3f}%)"
-                )
-            logger.warning("stablecoin depeg detected during non-entry call | pair=%s fx=%.6f", pair, fx)
-        self._fx_cache = (now_m, fx)
+        """Live FX rate converting 1 unit of exec_quote into data_quote (e.g. FDUSDUSDT ≈ 1.0)."""
+        fx, self._fx_cache = _resolve_fx_rate(
+            client=self.client,
+            market_symbol=self.symbol,
+            exec_symbol=self.exec_symbol,
+            is_cross_quote=self._is_cross_quote,
+            max_depeg_pct=self._max_depeg_pct,
+            fx_cache=self._fx_cache,
+            strict=strict,
+        )
         return fx
 
     def _to_exec_price(self, price: float, fx: float) -> float:
-        return (float(price) / fx) if (self._is_cross_quote and fx > 0) else float(price)
+        return _fx_to_exec_price(price, fx, is_cross_quote=self._is_cross_quote)
 
     def _from_exec_price(self, price: float, fx: float) -> float:
-        return (float(price) * fx) if (self._is_cross_quote and fx > 0) else float(price)
+        return _fx_from_exec_price(price, fx, is_cross_quote=self._is_cross_quote)
 
     # ── helpers ──────────────────────────────────────────────────
     def _instrument_specs(self) -> tuple[int, int, float, float]:
@@ -214,7 +199,7 @@ class BinanceMarginBroker:
         return []
 
     def _exit_side(self, side: str) -> str:
-        return "SELL" if str(side or "").upper() == "LONG" else "BUY"
+        return _exit_side_for(side)
 
     def _round_exit_price(self, value: Optional[float], exit_side: str) -> Optional[float]:
         """Directionally round an exit SL/TP level using exchange price precision."""
@@ -241,53 +226,17 @@ class BinanceMarginBroker:
         partial_order_id: Optional[str] = None,
     ) -> str:
         """Classify closing exit reason from exchange trades (shared by _poll and recover_exit_event)."""
-        if sl is None or tp is None:
-            return "manual"
-        side_u = str(side or "").upper()
-        exit_side = self._exit_side(side_u)
-        eff_sl = self._round_exit_price(float(sl), exit_side)
-        eff_tp = self._round_exit_price(float(tp), exit_side)
-        if eff_sl is None or eff_tp is None:
-            return "manual"
-
-        reason_px = float(exit_price)
-        if partial_done and rows:
-            # Prefer excluding the explicit partial-TP orderId when known so the 70% partial fill
-            # never skews classification of the remaining 30% leg (even when both occur within 2s).
-            candidates = rows
-            if partial_order_id is not None and str(partial_order_id):
-                poid = str(partial_order_id)
-                non_partial = [
-                    r for r in rows
-                    if r.get("orderId") is None or str(r.get("orderId")) != poid
-                ]
-                if non_partial:
-                    candidates = non_partial
-            max_row_ts = max(int(r.get("time") or r.get("updateTime") or 0) for r in candidates)
-            tail_rows = [
-                r for r in candidates
-                if int(r.get("time") or r.get("updateTime") or 0) >= max_row_ts - 2000
-            ]
-            if tail_rows:
-                tq = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in tail_rows)
-                tp_sum = sum(
-                    float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0)
-                    for r in tail_rows
-                )
-                if tq > 0:
-                    reason_px = tp_sum / tq
-
-        # P2-1: Only label SL exit as "be" when SL is actually at/better than entry (not when Step E
-        # fell back to losing orig_sl).
-        entry_f = float(entry or 0.0)
-        is_be_sl = False
-        if partial_done and entry_f > 0:
-            is_be_sl = (eff_sl >= entry_f) if side_u == "LONG" else (eff_sl <= entry_f)
-        sl_label = "be" if is_be_sl else "sl"
-
-        if side_u == "LONG":
-            return sl_label if reason_px <= eff_sl else ("tp" if reason_px >= eff_tp else "manual")
-        return sl_label if reason_px >= eff_sl else ("tp" if reason_px <= eff_tp else "manual")
+        return _classify_exit_reason_fn(
+            rows,
+            side=side,
+            entry=entry,
+            sl=sl,
+            tp=tp,
+            exit_price=exit_price,
+            round_exit_price_fn=self._round_exit_price,
+            partial_done=partial_done,
+            partial_order_id=partial_order_id,
+        )
 
     def _base_quote(self) -> tuple[str, str]:
         from src.utils.symbol_utils import split_symbol
@@ -295,35 +244,14 @@ class BinanceMarginBroker:
 
     def _trade_fee_usdt(self, trade: dict, price_cache: Optional[dict] = None) -> float:
         """Convert one Binance trade's commission to canonical USD/USDT based on commissionAsset."""
-        comm = float(trade.get("commission") or 0.0)
-        if comm <= 0:
-            return 0.0
-        asset = str(trade.get("commissionAsset") or "").strip().upper()
-        base, quote = self._base_quote()
-        from src.utils.symbol_utils import split_symbol
-        _, data_quote = split_symbol(self.symbol)
-        fx = self._fx_rate(strict=False)
-        if not asset or asset == data_quote:
-            return comm
-        if asset == quote:
-            return comm * fx
-        if asset in ("USDT", "USDC", "FDUSD", "USD"):
-            return comm
-        if asset == base:
-            px = float(trade.get("price") or 0.0)
-            return comm * px * fx if px > 0 else comm
-        cache = price_cache if price_cache is not None else {}
-        if asset not in cache:
-            px = 0.0
-            fn = getattr(self.client, "get_ticker_price", None)
-            if callable(fn):
-                try:
-                    px = float(fn(f"{asset}{data_quote}") or 0.0)
-                except Exception:  # noqa: BLE001
-                    px = 0.0
-            cache[asset] = px
-        px = cache[asset]
-        return comm * px if px > 0 else comm
+        return _fx_trade_fee_usdt(
+            trade,
+            client=self.client,
+            market_symbol=self.symbol,
+            exec_symbol=self.exec_symbol,
+            fx=self._fx_rate(strict=False),
+            price_cache=price_cache,
+        )
 
     def _check_market_bracket(self, intent, *, fx: float = 1.0) -> tuple[bool, str]:
         """For MARKET orders, verify live ticker sits strictly inside (stop_loss, take_profit)."""
@@ -436,46 +364,15 @@ class BinanceMarginBroker:
                             since_ts: int = 0, until_ts: Optional[int] = None,
                             target_qty: Optional[float] = None) -> list:
         """Find opening-side trades belonging to this execution."""
-        want_buyer = str(side).upper() == "LONG"
-        by_oid = []
-        if order_id:
-            oid_s = str(order_id)
-            for t in trades:
-                if t.get("orderId") is not None and str(t.get("orderId")) == oid_s:
-                    by_oid.append(t)
-        if by_oid:
-            return by_oid
-
-        # Fallback when trades lack orderId (or mocks): match open side within [since - skew, until]
-        candidates = []
-        for t in trades:
-            try:
-                is_buyer = bool(t.get("isBuyer", False))
-                if is_buyer != want_buyer:
-                    continue
-                ts = int(t.get("time") or t.get("updateTime") or 0)
-                if since_ts > 0 and ts < since_ts - CLOCK_SKEW_MS:
-                    continue
-                if until_ts is not None and until_ts > 0 and ts > until_ts:
-                    continue
-                candidates.append(t)
-            except Exception:  # noqa: BLE001
-                continue
-        if not candidates or target_qty is None or target_qty <= 0:
-            return candidates
-        # Walk newest-first up to target_qty so ancient positions are never included
-        candidates.sort(key=lambda r: (int(r.get("time") or 0), int(r.get("id") or 0)), reverse=True)
-        picked = []
-        acc = 0.0
-        for r in candidates:
-            q = float(r.get("qty") or r.get("executedQty") or 0.0)
-            if q <= 0:
-                continue
-            picked.append(r)
-            acc += q
-            if acc + 1e-9 >= target_qty:
-                break
-        return picked
+        return _match_entry_trades_fn(
+            trades,
+            side=side,
+            order_id=order_id,
+            since_ts=since_ts,
+            until_ts=until_ts,
+            target_qty=target_qty,
+            clock_skew_ms=CLOCK_SKEW_MS,
+        )
 
     def _resolve_fill_meta(self, pending: dict, filled_qty: float) -> tuple[int, int, Optional[float]]:
         """Derive Binance server fill_ts, entry_last_trade_id, and entry_fee_usdt."""
@@ -534,28 +431,13 @@ class BinanceMarginBroker:
     def _select_closing_trades(self, trades: list, *, side: str, since: int,
                                entry_last_trade_id: int = 0) -> list:
         """Select closing-side trades after entry, tolerating trade-ID order and clock skew."""
-        closing = self._exit_side(side)
-        want_buyer = (closing == "BUY")
-        strict_rows = []
-        skew_rows = []
-        for t in trades:
-            try:
-                is_buyer = bool(t.get("isBuyer", False))
-                if is_buyer != want_buyer:
-                    continue
-                ts = int(t.get("time") or t.get("updateTime") or 0)
-                tid = int(t.get("id") or 0)
-                if entry_last_trade_id > 0 and tid > 0:
-                    if tid > entry_last_trade_id:
-                        strict_rows.append(t)
-                    continue
-                if ts and ts > since:
-                    strict_rows.append(t)
-                elif ts and since >= CLOCK_SKEW_MS and (since - CLOCK_SKEW_MS) <= ts <= since:
-                    skew_rows.append(t)
-            except Exception:  # noqa: BLE001
-                continue
-        return strict_rows if strict_rows else skew_rows
+        return _select_closing_trades_fn(
+            trades,
+            side=side,
+            since=since,
+            entry_last_trade_id=entry_last_trade_id,
+            clock_skew_ms=CLOCK_SKEW_MS,
+        )
 
     def _poll(self) -> None:
         if self._cancel_remainder:

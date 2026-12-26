@@ -22,6 +22,7 @@ from .contract import (
     forecast_key,
     forecast_model_hash,
     load_forecast_model_profile,
+    standard_forecast_spec_ids,
 )
 from .storage import forecast_path
 
@@ -33,28 +34,11 @@ SUMMARY_PATHS = {
 }
 
 
-def _auto_discovered_prefixes() -> dict[str, str]:
-    """Auto-discover any instrument in `config/instruments.yaml` that has all 4 standard 1h forecast specs."""
+def _registered_symbols() -> set[str]:
+    """Every instrument registered in `config/instruments.yaml` is supported via dynamic 1h templates."""
     from src.pipeline.symbol_config import all_symbols
 
-    spec_dir = Path(resolve_project_root()) / "config" / "forecast_inputs"
-    out: dict[str, str] = {}
-    if not spec_dir.is_dir():
-        return out
-    for sym in all_symbols():
-        s = str(sym).upper()
-        if s in SUMMARY_PATHS or not s.endswith("USDT"):
-            continue
-        prefix = s[:-4].lower()
-        required = (
-            f"{prefix}_log_range24_1h_t1024_h24_v1.yaml",
-            f"{prefix}_log_range72_1h_t1024_h72_v1.yaml",
-            f"{prefix}_log_rv24_1h_t1024_h24_v1.yaml",
-            f"{prefix}_log_rv72_1h_t1024_h72_v1.yaml",
-        )
-        if all((spec_dir / name).is_file() for name in required):
-            out[s] = prefix
-    return out
+    return {str(sym).upper() for sym in all_symbols()}
 VERDICT_LABELS = {
     "strong_baseline_passed": ("研究候选：通过当前门槛", "gold"),
     "strong_signal_coverage_fail": ("有信号，但区间覆盖不足", "warn"),
@@ -90,29 +74,29 @@ def _summary_for(symbol: str) -> dict:
         if not isinstance(summary, dict):
             raise ValueError(f"forecast capability summary not found: {rel}")
         return summary
-    prefix = _auto_discovered_prefixes().get(symbol)
-    if prefix is None:
+    if symbol not in _registered_symbols():
         raise ValueError(f"no forecast capability summary for {symbol}")
-    # Zero-tuning default forecast view for LLM-enabled symbols (no fabricated backtest metrics).
+    specs = standard_forecast_spec_ids(symbol)
+    # Zero-tuning default forecast view synthesized from canonical 1h templates.
     return {
         "schema": "timesfm_capability_summary/v1",
         "status": "research_only_not_policy_ready",
         "scope": {"symbol": symbol, "grid": "1h", "context_bars": 1024, "model_profile": MODEL_ID},
         "targets": {
-            "range_24h": {"spec_id": f"{prefix}_log_range24_1h_t1024_h24_v1", "horizon_hours": 24,
+            "range_24h": {"spec_id": specs["range_24h"], "horizon_hours": 24,
                           "verdict": "first_screen_candidate_no_strong_baseline"},
-            "volatility_24h": {"spec_id": f"{prefix}_log_rv24_1h_t1024_h24_v1", "horizon_hours": 24,
+            "volatility_24h": {"spec_id": specs["volatility_24h"], "horizon_hours": 24,
                                "verdict": "first_screen_candidate_no_strong_baseline"},
-            "volatility_72h": {"spec_id": f"{prefix}_log_rv72_1h_t1024_h72_v1", "horizon_hours": 72,
+            "volatility_72h": {"spec_id": specs["volatility_72h"], "horizon_hours": 72,
                                "verdict": "first_screen_candidate_no_strong_baseline"},
-            "range_72h": {"spec_id": f"{prefix}_log_range72_1h_t1024_h72_v1", "horizon_hours": 72,
+            "range_72h": {"spec_id": specs["range_72h"], "horizon_hours": 72,
                           "verdict": "first_screen_candidate_no_strong_baseline"},
         },
     }
 
 
 def supported_symbols() -> list[str]:
-    return sorted(set(SUMMARY_PATHS) | set(_auto_discovered_prefixes()))
+    return sorted(set(SUMMARY_PATHS) | _registered_symbols())
 
 
 def latest_forecast_pair(spec_id: str, cfg: dict, profile_id: str = MODEL_ID):

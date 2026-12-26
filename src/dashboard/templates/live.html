@@ -8,11 +8,11 @@
 <div id="v2-banner"></div>
 <section class="card" id="live-account"><div class="empty">Loading…</div></section>
 
-<div class="section-head"><h2>Symbols</h2><span class="hint">Configure strategy &amp; risk, then start</span></div>
+<div class="section-head"><h2>Symbols</h2><span class="hint">Configure strategy &amp; risk, then start</span><span class="spacer"></span><div id="live-batch-bar" class="row" style="gap:8px;align-items:center"></div></div>
 <div id="live-sections"><div class="card"><div class="empty">Loading…</div></div></div>
 
 <div class="section-head"><h2>Recent Actual Audits</h2><span class="hint">Live &amp; Paper</span></div>
 <section class="card" style="padding:0;overflow:hidden"><table class="table"><thead><tr><th>Time</th><th>Symbol</th><th>Release</th><th>Side</th><th>Outcome</th><th class="num">R</th><th>Basis</th></tr></thead><tbody id="live2-actual"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody></table></section>
 
 {% endblock %}
-{% block scripts %}<script src="/static/dashboard.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/dash_core.js"></script><script src="/static/dash_live.js"></script><script src="/static/dashboard.js"></script>{% endblock %}

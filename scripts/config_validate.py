@@ -18,10 +18,12 @@ from src.pipeline.forecast.contract import (  # noqa: E402
     load_forecast_model_profile,
     parse_forecast_input_spec,
     parse_forecast_model_profile,
+    standard_forecast_spec_ids,
 )
 from src.pipeline.forecast.view import supported_symbols  # noqa: E402
-from src.pipeline.llm_strategy.light_gate import DEFAULT_LIGHT_GATE  # noqa: E402
+from src.pipeline.llm_strategy.light_gate import load_light_gate_config  # noqa: E402
 from src.pipeline.llm_strategy.runner import load_llm_strategy_config  # noqa: E402
+from src.pipeline.llm_strategy.validation import load_hard_guard_config  # noqa: E402
 from src.pipeline.observation.config import load_observation_config, validate_observation_config  # noqa: E402
 from src.pipeline.symbol_config import (  # noqa: E402
     all_symbols,
@@ -102,11 +104,14 @@ def main() -> int:
                 f"prompt={llm_cfg.get('prompt_id')} temp={llm_cfg.get('temperature')} "
                 f"thinking={llm_cfg.get('thinking')}/{llm_cfg.get('reasoning_effort')})"
             )
+        lg = load_light_gate_config()
+        hg = load_hard_guard_config()
         print(
-            f"light_gate: OK (min_atr={DEFAULT_LIGHT_GATE.min_micro_atr_pct} "
-            f"cooldown={DEFAULT_LIGHT_GATE.cooldown_macro_bars}x/{DEFAULT_LIGHT_GATE.hold_cooldown_macro_bars}x macro "
-            f"bypass={DEFAULT_LIGHT_GATE.hold_fresh_event_bypass})"
+            f"light_gate: OK (min_atr={lg.min_micro_atr_pct} "
+            f"cooldown={lg.cooldown_macro_bars}x/{lg.hold_cooldown_macro_bars}x macro "
+            f"bypass={lg.hold_fresh_event_bypass})"
         )
+        print(f"hard_guard: OK (max_fee_r={hg.max_fee_r} min_rr_gross={hg.min_rr_gross})")
     except Exception as e:  # noqa: BLE001
         errors.append(f"llm_strategy: {e}")
 
@@ -126,10 +131,16 @@ def main() -> int:
         missing_fc = [s for s in sorted(reg) if s not in fc_syms]
         if missing_fc:
             warnings.append(f"instruments missing forecast specs: {missing_fc}")
+        for sym in sorted(reg):
+            for tid, sid in sorted(standard_forecast_spec_ids(sym).items()):
+                spec = load_forecast_input_spec(sid)
+                if spec.target_symbol != sym:
+                    errors.append(f"forecast dynamic spec {sid}: target_symbol={spec.target_symbol} != {sym}")
+            print(f"forecast_templates: {sym} OK (4 dynamic 1h specs)")
         for path in sorted((ROOT / "config" / "forecast_inputs").glob("*.yaml")):
             spec = parse_forecast_input_spec(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
             load_forecast_input_spec(spec.id)
-            print(f"forecast_input: {spec.id} OK")
+            print(f"forecast_input_override: {spec.id} OK")
         for path in sorted((ROOT / "config" / "forecast_models").glob("*.yaml")):
             profile = parse_forecast_model_profile(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
             load_forecast_model_profile(profile.id)

@@ -22,12 +22,14 @@ from src.execution.ledger import ExecutionLedger
 from src.execution.live_loop import (get_live, live_available, live_status, paper_live_root,
                                      paper_status, start_live, start_paper_live, stop_live,
                                      validate_cap_usdt, validate_risk_pct)
+from src.execution.live_presets import load_live_presets, save_live_presets
 from src.execution.paper_replay import run_paper_replay
 from src.execution.sizing import preview_sizing
 from src.pipeline.data import load_system_config
 from src.pipeline.execution_outcome_audit import actual_audit_payloads
-from src.pipeline.llm_strategy.light_gate import DEFAULT_LIGHT_GATE
+from src.pipeline.llm_strategy.light_gate import DEFAULT_LIGHT_GATE, load_light_gate_config
 from src.pipeline.llm_strategy.runner import load_llm_strategy_config
+from src.pipeline.llm_strategy.validation import DEFAULT_HARD_GUARD, load_hard_guard_config
 from src.pipeline.symbol_config import load_instruments
 from src.stages.execution_outcome_audit import audit_symbol as audit_actual_symbol
 from src.stages.llm_outcome_audit import audit_all_symbols as audit_llm_all
@@ -628,13 +630,9 @@ def _last_kline_ts(symbol: str, interval: str, cfg: dict) -> Optional[int]:
 
 def _forecast_freshness(symbol: str, root: Path) -> dict:
     """Fast filename-only TimesFM forecast coverage check for one symbol."""
-    prefix = symbol[:-4].lower() if symbol.upper().endswith("USDT") else symbol.lower()
-    specs = [
-        f"{prefix}_log_range24_1h_t1024_h24_v1",
-        f"{prefix}_log_range72_1h_t1024_h72_v1",
-        f"{prefix}_log_rv24_1h_t1024_h24_v1",
-        f"{prefix}_log_rv72_1h_t1024_h72_v1",
-    ]
+    from src.pipeline.forecast.contract import standard_forecast_spec_ids
+
+    specs = list(standard_forecast_spec_ids(symbol).values())
     latest_names: List[str] = []
     ready = 0
     for sp in specs:
@@ -666,7 +664,14 @@ def dashboard_data() -> dict:
         llm_cfg = {}
     os_cfg = load_one_shot_exit_config()
     fee_rate = taker_fee_rate()
-    lg = DEFAULT_LIGHT_GATE
+    try:
+        lg = load_light_gate_config()
+    except Exception:  # noqa: BLE001
+        lg = DEFAULT_LIGHT_GATE
+    try:
+        hg = load_hard_guard_config()
+    except Exception:  # noqa: BLE001
+        hg = DEFAULT_HARD_GUARD
     runtime = {
         "llm": {
             "provider": llm_cfg.get("provider"),
@@ -690,10 +695,7 @@ def dashboard_data() -> dict:
             "round_trip_fee_pct": round(fee_rate * 200.0, 4),
             "one_shot": asdict(os_cfg) if os_cfg is not None else {"enabled": False},
         },
-        "hard_guard": {
-            "max_fee_r": 0.25,
-            "min_rr_gross": 1.0,
-        },
+        "hard_guard": hg.to_dict(),
         "cross_assets": list(((cfg.get("data") or {}).get("cross_assets") or [])),
     }
     inst_reg = load_instruments()
@@ -790,12 +792,136 @@ def dashboard_live() -> dict:
         msg = "LIVE NOT CONFIGURED — Binance Spot Margin Cross credentials missing (BINANCE_API_KEY / BINANCE_API_SECRET in .env); real live Start disabled; Paper Live still works."
     else:
         msg = "LIVE READY — selecting Live and starting a symbol sends real Binance orders on the next decision cycle; Stop is per symbol. Paper Live is separate."
+    syms = _symbols()
+    presets = load_live_presets(load_system_config(), symbols=syms)
     return {"wired": True, "mode": "live", "paper_only": False, "modes": ["paper", "live"],
             "paper_available": True, "arm_required": False,
             "available": available, "armed": armed, "real_live": armed,
             "live_enabled": armed, "sessions": sessions,
             "live_sessions": live_sessions, "paper_sessions": paper_sessions,
-            "account": account, "bindings": _bindings(), "symbols": _symbols(), "message": msg}
+            "account": account, "bindings": _bindings(), "symbols": syms,
+            "presets": presets, "message": msg}
+
+
+@router.get("/live/presets")
+def dashboard_live_presets_get() -> dict:
+    return load_live_presets(load_system_config(), symbols=_symbols())
+
+
+@router.post("/live/presets")
+async def dashboard_live_presets_save(request: Request) -> dict:
+    try:
+        body = await request.json()
+        saved = save_live_presets(body, load_system_config(), symbols=_symbols())
+        _action(request, "live_presets_save", symbols=sorted((saved.get("symbols") or {}).keys()))
+        return saved
+    except Exception as e:  # noqa: BLE001
+        _action(request, "action_error", level="error", action="live_presets_save", error=str(e)[:300])
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/live/start-all")
+async def dashboard_live_start_all(request: Request) -> dict:
+    """Batch-start multiple symbols using saved presets + optional per-symbol overrides."""
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="request body must be a JSON object")
+    mode = str(body.get("mode") or "live").strip().lower()
+    if mode not in ("live", "paper"):
+        raise HTTPException(status_code=400, detail="mode must be 'live' or 'paper'")
+    if mode == "live" and not live_available():
+        _action(request, "live_start_all_denied", level="warn", reason="not_configured")
+        raise HTTPException(status_code=400, detail="live not configured: missing Binance Spot Margin Cross credentials")
+
+    cfg = load_system_config()
+    all_syms = _symbols()
+    req_syms = body.get("symbols")
+    if req_syms is None:
+        targets = list(all_syms)
+    else:
+        if not isinstance(req_syms, list) or not req_syms:
+            raise HTTPException(status_code=400, detail="symbols must be a non-empty list")
+        allowed = set(all_syms)
+        targets = [str(s).upper() for s in req_syms]
+        unknown = [s for s in targets if s not in allowed]
+        if unknown:
+            raise HTTPException(status_code=400, detail=f"unregistered symbols: {unknown}")
+
+    presets = load_live_presets(cfg, symbols=all_syms).get("symbols") or {}
+    overrides = body.get("overrides") if isinstance(body.get("overrides"), dict) else {}
+    overrides_norm = {str(k).upper(): v for k, v in overrides.items() if isinstance(v, dict)}
+    eq_default = 1000.0 if body.get("equity_usdt") is None else float(body["equity_usdt"])
+
+    current_sessions = {**live_status(), **paper_status()}
+    started: list[dict] = []
+    skipped: list[dict] = []
+    errors: dict[str, str] = {}
+
+    for sym in targets:
+        cur = current_sessions.get(sym) or {}
+        if cur.get("running") or cur.get("stopping"):
+            skipped.append({"symbol": sym, "reason": "already_running", "mode": cur.get("mode")})
+            continue
+        base_cfg = dict(presets.get(sym) or {})
+        ov = overrides_norm.get(sym) or {}
+        cap_raw = ov.get("cap_usdt", base_cfg.get("cap_usdt"))
+        risk_raw = ov.get("risk_pct", base_cfg.get("risk_pct", 1.0))
+        strat = str(ov.get("strategy_mode", base_cfg.get("strategy_mode", "llm")) or "llm").strip().lower()
+        try:
+            risk_pct = validate_risk_pct(None if risk_raw is None else float(risk_raw))
+            cap_usdt = validate_cap_usdt(None if cap_raw is None else float(cap_raw))
+            if strat not in ("llm", "python"):
+                raise ValueError(f"invalid strategy_mode: {strat!r}")
+            if mode == "paper":
+                eq = eq_default if ov.get("equity_usdt") is None else float(ov["equity_usdt"])
+                loop = start_paper_live(sym, risk_pct_override=risk_pct, cap_usdt=cap_usdt,
+                                        equity_usdt=eq, strategy_mode=strat)
+            else:
+                loop = start_live(sym, risk_pct_override=risk_pct, cap_usdt=cap_usdt,
+                                  strategy_mode=strat)
+            st = loop.status()
+            started.append({"symbol": sym, "run_id": st.get("run_id"), "mode": mode,
+                            "cap_usdt": cap_usdt, "risk_pct": risk_pct, "strategy_mode": strat})
+        except Exception as exc:  # noqa: BLE001
+            errors[sym] = str(exc)[:300]
+
+    _action(request, "live_start_all", mode=mode,
+            started=[x["symbol"] for x in started],
+            skipped=[x["symbol"] for x in skipped],
+            errors=errors)
+    return {"mode": mode, "started": started, "skipped": skipped, "errors": errors}
+
+
+@router.post("/live/stop-all")
+async def dashboard_live_stop_all(request: Request) -> dict:
+    """Batch-stop all running live/paper loops (or a specified subset)."""
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    req_syms = body.get("symbols")
+    sessions = {**live_status(), **paper_status()}
+    if req_syms is None:
+        targets = sorted(s for s, x in sessions.items() if x.get("running") or x.get("stopping"))
+    else:
+        targets = [str(s).upper() for s in req_syms]
+
+    stopped: list[str] = []
+    errors: dict[str, str] = {}
+    for sym in targets:
+        try:
+            if stop_live(sym):
+                stopped.append(sym)
+        except Exception as exc:  # noqa: BLE001
+            errors[sym] = str(exc)[:300]
+
+    _action(request, "live_stop_all", stopped=stopped, errors=errors)
+    return {"stopped": stopped, "errors": errors}
 
 
 @router.post("/live/start")
