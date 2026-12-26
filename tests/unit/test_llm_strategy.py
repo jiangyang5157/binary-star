@@ -100,8 +100,8 @@ def _obs():
 
 
 def _account_context(risk_pct=1.0, cap_usdt=5000.0):
-    return {"position": "flat", "open_orders": 0, "risk_pct": risk_pct,
-            "cap_usdt": cap_usdt, "taker_fee_rate": 0.00075, "round_trip_fee_pct": 0.15}
+    from src.pipeline.llm_strategy.input import make_account_context
+    return make_account_context(risk_pct, cap_usdt, symbol=SYMBOL)
 
 
 def _input(tmp_path):

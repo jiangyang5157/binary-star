@@ -124,7 +124,11 @@ def validate_proposal(decision: Any, reference_price: float) -> dict:
             errors.append("MARKET requires an order object")
         else:
             missing_o = sorted(MARKET_ORDER_FIELDS - set(order))
-            extra_o = sorted(set(order) - MARKET_ORDER_FIELDS)
+            # Allow explicit null for LIMIT-only nullable schema fields (from Gemini responseSchema)
+            extra_o = sorted(
+                k for k in (set(order) - MARKET_ORDER_FIELDS)
+                if not (k in ("limit_price", "valid_for_hours") and order.get(k) is None)
+            )
             if missing_o:
                 errors.append("missing order fields: " + ", ".join(missing_o))
             if extra_o:

@@ -5,11 +5,9 @@ submission lives in live_submit.py.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -23,22 +21,36 @@ from src.store.paths import data_root_for
 from src.utils.path_utils import resolve_project_root
 
 from .client import (
-    call_deepseek,
     call_llm,
     default_base_url_for,
     infer_provider,
     normalize_thinking,
 )
 from .contract import (
-    MAX_VALID_FOR_HOURS, PROMPT_ID, RUN_SCHEMA, VALIDATOR_VERSION,
+    PROMPT_ID, RUN_SCHEMA, VALIDATOR_VERSION,
     load_llm_strategy_config,
 )
-from .input import build_llm_strategy_input, canonical_json, make_account_context, sha256_text
+from .input import (
+    _resolve_profile_tfs,
+    build_llm_prompt_payload,
+    build_llm_strategy_input,
+    canonical_json,
+    make_account_context,
+    sha256_text,
+)
 from .validation import check_live_hard_guard, compute_facts, size_proposal, validate_proposal
 
 HOUR = 3_600_000
 MICRO = 900_000
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_CODE_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*\n?(.*?)\n?\s*```\s*$", re.DOTALL | re.IGNORECASE)
+_TRUNCATED_FINISH_REASONS = frozenset({"MAX_TOKENS", "LENGTH"})
+
+
+def _strip_json_fences(text: str) -> str:
+    s = text.strip()
+    m = _CODE_FENCE_RE.match(s)
+    return m.group(1).strip() if m else s
 
 
 def load_prompt_text(cfg: dict) -> str:
@@ -51,8 +63,9 @@ def prompt_hash(text: str) -> str:
 
 
 def build_messages(prompt_text: str, input_payload: dict) -> list[dict[str, str]]:
+    compact = build_llm_prompt_payload(input_payload)
     user = ("Frozen LLMStrategyInput/v1 follows. Use only this JSON as evidence.\n\n"
-            + canonical_json(input_payload))
+            + canonical_json(compact))
     return [{"role": "system", "content": prompt_text}, {"role": "user", "content": user}]
 
 
@@ -74,7 +87,8 @@ def _run_key(inp: dict, *, messages: list[dict], params: dict, prompt_hash_: str
 def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
                     include_forecast: bool = True,
                     risk_pct: float = 1.0, cap_usdt: Optional[float] = None,
-                    expected_cutoff_ms: Optional[int] = None) -> dict:
+                    expected_cutoff_ms: Optional[int] = None,
+                    open_orders: int = 0) -> dict:
     """Build the exact prompt/messages/params shared by API and chat_manual."""
     cfg = cfg or load_system_config()
     lcfg = load_llm_strategy_config()
@@ -88,11 +102,12 @@ def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
         )
     if cap_usdt is None:
         raise ValueError("cap_usdt is required for a single-run LLM decision")
-    account_context = make_account_context(risk_pct, cap_usdt)
+    account_context = make_account_context(risk_pct, cap_usdt, symbol=symbol, open_orders=open_orders)
     inp = build_llm_strategy_input(symbol, view, obs, cfg, include_forecast=include_forecast,
                                    account_context=account_context)
     prompt_text = load_prompt_text(lcfg)
     ph = prompt_hash(prompt_text)
+    prompt_id = str(lcfg.get("prompt_id") or PROMPT_ID)
     messages = build_messages(prompt_text, inp)
     model_id = str(lcfg.get("model") or "deepseek-flash")
     provider = infer_provider({"provider": lcfg.get("provider"), "model": model_id})
@@ -115,7 +130,7 @@ def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
         params["retry_503_delay_seconds"] = float(lcfg["retry_503_delay_seconds"])
     public_params = {k: v for k, v in params.items() if k != "base_url"}
     return {"input": inp, "messages": messages, "params": params,
-            "prompt_hash": ph, "prompt_id": PROMPT_ID,
+            "prompt_hash": ph, "prompt_id": prompt_id,
             "request_hash": sha256_text(canonical_json({"messages": messages, "params": public_params})),
             "provenance": {
                 "observation_key": inp["provenance"].get("observation_key"),
@@ -138,20 +153,21 @@ def prepare_run(
     """
     cfg = cfg or load_system_config()
     sym = str(symbol).upper()
+    _micro_tf, micro_ms, macro_tf, macro_ms = _resolve_profile_tfs(cfg)
     if not include_forecast:
         if expected_cutoff_ms is not None:
             cutoff = int(expected_cutoff_ms)
-            bar_open_ms = cutoff - HOUR
-            bars = load_klines(sym, "1h", cfg, start_ms=bar_open_ms, end_ms=bar_open_ms)
+            bar_open_ms = cutoff - macro_ms
+            bars = load_klines(sym, macro_tf, cfg, start_ms=bar_open_ms, end_ms=bar_open_ms)
             if not bars or int(bars[-1].get("open_time") or -1) != bar_open_ms:
-                raise ValueError(f"missing 1h bar at {bar_open_ms} for expected_cutoff_ms={cutoff}")
+                raise ValueError(f"missing {macro_tf} bar at {bar_open_ms} for expected_cutoff_ms={cutoff}")
         else:
-            bars = load_klines(sym, "1h", cfg)
+            bars = load_klines(sym, macro_tf, cfg)
             if not bars:
-                raise ValueError(f"no 1h klines available for {sym}")
+                raise ValueError(f"no {macro_tf} klines available for {sym}")
             bar_open_ms = int(bars[-1]["open_time"])
-            cutoff = bar_open_ms + HOUR
-        obs_ts = cutoff - MICRO
+            cutoff = bar_open_ms + macro_ms
+        obs_ts = cutoff - micro_ms
         obs = ensure_observation(sym, obs_ts, cfg)
         if not isinstance(obs, dict) or int(obs.get("ts") or -1) != obs_ts:
             raise ValueError("could not build the Step2 Observation at information cutoff")
@@ -178,14 +194,17 @@ def prepare_run(
     cutoff = int(f["forecast_information_cutoff_ms"])
     if expected_cutoff_ms is not None and cutoff != int(expected_cutoff_ms):
         raise ValueError(f"forecast cutoff {cutoff} does not match expected_cutoff_ms {int(expected_cutoff_ms)}")
-    obs_ts = cutoff - MICRO
+    obs_ts = cutoff - micro_ms
     obs = ensure_observation(sym, obs_ts, cfg)
     if not isinstance(obs, dict) or int(obs.get("ts") or -1) != obs_ts:
         raise ValueError("could not build the Step2 Observation at information cutoff")
-    # rebuild the view after ensuring context exists (context may be independent)
-    view = build_forecast_tool_view(sym, cfg)
-    if ((view.get("freshness") or {}).get("forecast_information_cutoff_ms")) != cutoff:
-        raise ValueError("forecast cutoff changed while preparing the run")
+    # Sync view context directly from freshly ensured obs instead of re-scanning disk a 2nd time
+    ctx = dict(view.get("context") or {})
+    if ctx.get("as_of_ts") != obs_ts or ctx.get("last_price") is None:
+        ctx["as_of_ts"] = obs_ts
+        if (obs.get("context") or {}).get("last_price") is not None:
+            ctx["last_price"] = (obs.get("context") or {}).get("last_price")
+        view = {**view, "context": ctx}
     return view, obs
 
 
@@ -290,15 +309,24 @@ def finalize_model_response(symbol: str, record: dict, content, *,
         "latency_ms": meta.get("latency_ms"),
     }
     inp = record["input"]
+    finish_reason = str(meta.get("finish_reason") or "").strip().upper()
+    is_truncated = finish_reason in _TRUNCATED_FINISH_REASONS
     try:
-        parsed = json.loads(content.strip())
+        parsed = json.loads(_strip_json_fences(content))
     except Exception as exc:
-        record["status"] = "invalid"
+        record["status"] = "error" if is_truncated else "invalid"
+        if is_truncated:
+            record["truncated"] = True
+            record["error"] = f"truncated JSON output (finish_reason={finish_reason}): {exc}"
         record["validation"] = {"valid": False, "errors": [f"invalid JSON: {exc}"],
                                 "validator_version": VALIDATOR_VERSION}
         record["decision"] = None
         record["facts"] = None
         record["sizing"] = None
+        record["hard_guard"] = {
+            "allowed": False,
+            "blocks": ["truncated_output" if is_truncated else "invalid_json"],
+        }
         record["runtime_ms"] = runtime_ms
         return record
 
@@ -308,20 +336,23 @@ def finalize_model_response(symbol: str, record: dict, content, *,
     # Validation is advisory: keep the ticket/facts/sizing available for a
     # parseable LIMIT even when structural checks warn. Missing or non-numeric
     # order fields still cannot produce an executable ticket.
+    ann_errors: list[str] = []
     if isinstance(parsed, dict):
         try:
             record["facts"] = compute_facts(inp, parsed)
-        except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+        except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError) as exc:
             record["facts"] = None
-            record["annotation_error"] = f"facts: {type(exc).__name__}: {str(exc)[:300]}"
+            ann_errors.append(f"facts: {type(exc).__name__}: {str(exc)[:200]}")
         try:
             record["sizing"] = size_proposal(symbol, inp, parsed)
-        except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+        except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError) as exc:
             record["sizing"] = None
-            record["annotation_error"] = f"sizing: {type(exc).__name__}: {str(exc)[:300]}"
+            ann_errors.append(f"sizing: {type(exc).__name__}: {str(exc)[:200]}")
     else:
         record["facts"] = None
         record["sizing"] = None
+    if ann_errors:
+        record["annotation_error"] = "; ".join(ann_errors)
     record["hard_guard"] = check_live_hard_guard(
         inp, parsed, record.get("facts"), record.get("sizing"),
     ) if isinstance(parsed, dict) else {"allowed": False, "blocks": ["decision_not_object"]}
@@ -342,6 +373,7 @@ def run_single_llm_strategy(
     transport_mode: Optional[str] = None,
     light_gate: Optional[dict] = None,
     expected_cutoff_ms: Optional[int] = None,
+    open_orders: int = 0,
 ) -> dict:
     """Build input, make exactly one call, validate, annotate, persist.
 
@@ -356,6 +388,7 @@ def run_single_llm_strategy(
         risk_pct=risk_pct,
         cap_usdt=cap_usdt,
         expected_cutoff_ms=expected_cutoff_ms,
+        open_orders=open_orders,
     )
     inp = plan["input"]
     if expected_cutoff_ms is not None and int(inp.get("decision_as_of_ms") or 0) != int(expected_cutoff_ms):
@@ -376,10 +409,10 @@ def run_single_llm_strategy(
     run_id = run_key[:16]
     path = _run_dir(symbol, cfg) / (ts_name(inp["decision_as_of_ms"]) + "_" + run_id + ".json")
     existing = read_json(path, default=None)
-    # Reuse a cached decision, but never a cached provider error (429/503/timeout):
+    # Reuse a cached decision, but never a cached provider error (429/503/timeout/truncated):
     # a retry for the same cutoff must actually call the provider again.
     if (isinstance(existing, dict) and existing.get("schema") == RUN_SCHEMA
-            and existing.get("status") != "error"):
+            and existing.get("status") != "error" and not existing.get("truncated")):
         return existing
 
     transport: dict[str, Any] = {"kind": transport_kind}
@@ -412,6 +445,7 @@ def run_single_llm_strategy(
         record["decision"] = None
         record["facts"] = None
         record["sizing"] = None
+        record["hard_guard"] = {"allowed": False, "blocks": ["provider_error"]}
         record["runtime_ms"] = int((time.monotonic() - started) * 1000)
         _write_record(symbol, cfg, record)
         return record

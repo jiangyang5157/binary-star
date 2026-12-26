@@ -9,6 +9,30 @@ import requests
 
 DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+_TRANSIENT_HTTP_STATUS = frozenset({500, 502, 503, 504})
+
+GEMINI_STRATEGY_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "reference_price": {"type": "NUMBER"},
+        "action": {"type": "STRING", "enum": ["HOLD", "LIMIT", "MARKET"]},
+        "order": {
+            "type": "OBJECT",
+            "nullable": True,
+            "properties": {
+                "side": {"type": "STRING", "enum": ["long", "short"]},
+                "limit_price": {"type": "NUMBER", "nullable": True},
+                "stop_loss": {"type": "NUMBER"},
+                "take_profit": {"type": "NUMBER"},
+                "valid_for_hours": {"type": "INTEGER", "nullable": True},
+            },
+            "required": ["side", "stop_loss", "take_profit"],
+        },
+        "confidence": {"type": "NUMBER"},
+        "rationale": {"type": "STRING"},
+    },
+    "required": ["reference_price", "action", "order", "confidence", "rationale"],
+}
 
 
 class LLMClientError(RuntimeError):
@@ -88,18 +112,30 @@ def call_deepseek(
     if params.get("reasoning_effort"):
         payload["reasoning_effort"] = str(params["reasoning_effort"])
     timeout = float(params.get("timeout_seconds", 180))
+    retry_delay = float(params.get("retry_503_delay_seconds", 2.0))
     started = time.monotonic()
-    try:
-        response = (session or requests).post(
-            base + "/chat/completions",
-            headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-            json=payload, timeout=(10, timeout),
-        )
-    except Exception as exc:  # requests exceptions or network errors
-        raise LLMClientError(
-            f"request failed: {type(exc).__name__}: {str(exc)[:400]}",
-            retryable=True,
-        ) from exc
+    response = None
+    for attempt in range(2):
+        try:
+            response = (session or requests).post(
+                base + "/chat/completions",
+                headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+                json=payload, timeout=(10, timeout),
+            )
+        except Exception as exc:  # requests exceptions or network errors
+            if attempt == 0 and isinstance(exc, (requests.Timeout, requests.ConnectionError)):
+                if retry_delay > 0:
+                    time.sleep(retry_delay)
+                continue
+            raise LLMClientError(
+                f"request failed: {type(exc).__name__}: {str(exc)[:400]}",
+                retryable=True,
+            ) from exc
+        if response.status_code in _TRANSIENT_HTTP_STATUS and attempt == 0:
+            if retry_delay > 0:
+                time.sleep(retry_delay)
+            continue
+        break
     if response.status_code == 429:
         raise LLMRateLimitError(f"HTTP 429: {response.text[:600]}")
     if response.status_code < 200 or response.status_code >= 300:
@@ -150,12 +186,16 @@ def _messages_to_gemini_body(messages: list[dict[str, str]], params: dict[str, A
         "maxOutputTokens": int(params.get("max_tokens", 8192)),
         "responseMimeType": "application/json",
     }
+    if params.get("structured_output", True):
+        gen_cfg["responseSchema"] = GEMINI_STRATEGY_RESPONSE_SCHEMA
 
     thinking_mode = normalize_thinking(params.get("thinking"))
     thinking_budget = params.get("thinking_budget")
     thinking_level = str(params.get("thinking_level") or params.get("reasoning_effort") or "").strip().lower()
     model_l = str(params.get("model") or "").strip().lower()
-    is_gemini_3 = ("gemini-3" in model_l) or model_l.endswith("-latest")
+    is_gemini_3 = ("gemini-3" in model_l) or (
+        model_l.endswith("-latest") and "gemini-1." not in model_l and "gemini-2." not in model_l
+    )
     if thinking_mode in ("disabled", "off", "none", "false"):
         if is_gemini_3:
             gen_cfg["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
@@ -216,11 +256,15 @@ def call_gemini(
                 timeout=(10, timeout),
             )
         except Exception as exc:
+            if attempt == 0 and isinstance(exc, (requests.Timeout, requests.ConnectionError)):
+                if retry_503_delay > 0:
+                    time.sleep(retry_503_delay)
+                continue
             raise LLMClientError(
                 f"request failed: {type(exc).__name__}: {str(exc)[:400]}",
                 retryable=True,
             ) from exc
-        if response.status_code == 503 and attempt == 0:
+        if response.status_code in _TRANSIENT_HTTP_STATUS and attempt == 0:
             if retry_503_delay > 0:
                 time.sleep(retry_503_delay)
             continue

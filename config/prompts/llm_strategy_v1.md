@@ -22,10 +22,27 @@ and tools, and never use data after `decision_as_of_ms`.
   `research` metadata is historical validation, not a guarantee for this forecast.
 - `liquidation_estimates` are synthetic leverage-cluster estimates, not observed
   liquidation volumes. Intensities are relative within one side.
-- `account_context` includes `round_trip_fee_pct` (the venue's estimated round-trip
-  trading fee in percent) and is used for downstream sizing; do not output qty.
+- `account_context` includes `taker_fee_rate`, `maker_fee_rate`, `sl_slippage_buffer`,
+  `round_trip_fee_pct` (LIMIT entry + exit), and `market_round_trip_fee_pct` (MARKET),
+  plus `open_orders`. It is used for downstream sizing; do not output qty.
 - Times are milliseconds since Unix epoch UTC. `decision_as_of_ms` is the
   information cutoff.
+
+## Live execution & risk constraints
+
+- Automated Live execution enforces a deterministic **Hard Guard** before any order can
+  reach the exchange (your order prices are never silently rewritten; proposals that
+  fail Hard Guard are rejected and treated as `HOLD`):
+  - Structural order shape must be valid (`stop_loss` / `limit_price` / `take_profit`).
+  - Fee drag `fee_r <= 0.25` (round-trip fee must not exceed 25% of nominal stop distance).
+  - Gross reward-to-risk `rr_gross >= 1.0` AND net fee/slippage-adjusted `rr_net >= 0.85`.
+  - Stop distance <= 25% from entry, LIMIT offset <= 15% from `reference_price`, and
+    position size must meet exchange `min_order_qty` and `MIN_NOTIONAL`.
+- Once filled, automated Live positions are managed by **One-Shot Exit Policy v2**:
+  - At `+1.0R` unrealized profit, 70% of the position is closed at market to lock profit,
+    stop-loss is moved to `+0.15R` (fee-covered breakeven), and the remaining 30% runner
+    targets `max(take_profit, 2.0R)`. Favor clean structural targets (`>= 2.0R` when
+    supported by levels/range) rather than overly tight scalps.
 
 ## Order rules
 
@@ -52,9 +69,6 @@ and tools, and never use data after `decision_as_of_ms`.
 - No quantity, leverage, risk percentage, template, or extra top-level fields.
 - Rationale: 2–8 short sentences, normally 2–4, citing the input fields relied on.
   Do not mention hidden reasoning.
-
-These rules check order shape, not whether the trade idea is good. Failed checks
-are warnings; the order values are never automatically changed.
 
 ## Output
 

@@ -15,7 +15,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from src.pipeline.data import load_system_config
 from src.pipeline.forecast.contract import (
     forecast_key,
     forecast_model_hash,
@@ -29,7 +28,6 @@ from src.pipeline.forecast.view import (
     VIEW_TARGETS,
     _summary_for,
 )
-from src.execution.audit_params import cost_model
 from src.execution.bar_simulator import simulate_selected
 from src.store.history import load_klines
 from src.store.io import read_json, write_json
@@ -38,7 +36,6 @@ from src.store.paths import data_root_for, observation_dir
 
 from . import runner
 from .client import (
-    call_deepseek,
     call_llm,
     default_base_url_for,
     infer_provider,
@@ -46,7 +43,6 @@ from .client import (
 )
 from .contract import PROMPT_ID, RUN_SCHEMA, VALIDATOR_VERSION, load_llm_strategy_config
 from .input import build_llm_strategy_input, canonical_json, make_account_context, sha256_text
-from .light_gate import DEFAULT_LIGHT_GATE, LightGateConfig, filter_gated_cutoffs
 from .validation import check_live_hard_guard
 
 HOUR = 3_600_000
@@ -327,7 +323,7 @@ def run_offline_cutoff(
     view = build_historical_forecast_view(sym, cutoff_ms, cfg, include_forecast=include_forecast)
     if view is None:
         raise ValueError(f"missing forecast cache for {sym} at cutoff={cutoff_ms}")
-    acct = make_account_context(risk_pct, cap_usdt)
+    acct = make_account_context(risk_pct, cap_usdt, symbol=sym)
     inp = build_llm_strategy_input(
         sym, view, obs, cfg,
         include_forecast=include_forecast,

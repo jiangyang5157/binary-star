@@ -5,7 +5,7 @@ quiet 1h bars before spending an LLM call, without encoding a trade direction.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import math
 from typing import Any, Iterable, Optional
 
@@ -13,6 +13,7 @@ from src.store import keys
 
 LIGHT_GATE_VERSION = "light_gate/v1"
 FRESH_EVENT_TRIGGERS = frozenset({"fresh_macro_breakout", "fresh_macro_volume_surge"})
+MACRO_BREAKOUT_EVENTS = frozenset({"breakout", "bos", "choch", "donchian_break"})
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class LightGateConfig:
 
 
 DEFAULT_LIGHT_GATE = LightGateConfig()
+_LIGHT_GATE_KEYS = set(LightGateConfig.__dataclass_fields__.keys())
 
 
 def _parse_bool(val: Any, default: bool, name: str) -> bool:
@@ -70,7 +72,14 @@ def _parse_bool(val: Any, default: bool, name: str) -> bool:
     raise ValueError(f"light_gate.{name} must be boolean, got {val!r}")
 
 
-def _parse_nonneg_float(val: Any, default: float, name: str, *, strictly_positive: bool = False) -> float:
+def _parse_nonneg_float(
+    val: Any,
+    default: float,
+    name: str,
+    *,
+    strictly_positive: bool = False,
+    max_val: Optional[float] = None,
+) -> float:
     if val is None:
         return default
     if isinstance(val, bool):
@@ -82,6 +91,8 @@ def _parse_nonneg_float(val: Any, default: float, name: str, *, strictly_positiv
     if not math.isfinite(x) or (x <= 0.0 if strictly_positive else x < 0.0):
         cmp = "> 0" if strictly_positive else ">= 0"
         raise ValueError(f"light_gate.{name} must be finite and {cmp}, got {x}")
+    if max_val is not None and x > max_val:
+        raise ValueError(f"light_gate.{name} must be <= {max_val}, got {x}")
     return x
 
 
@@ -95,7 +106,8 @@ def load_light_gate_config(path: str = "config/llm_strategy.yaml") -> LightGateC
     """Load LightGateConfig from `config/llm_strategy.yaml` (`light_gate:` section).
 
     Falls back cleanly to `DEFAULT_LIGHT_GATE` defaults when optional keys or
-    the `light_gate:` mapping are omitted, while validating explicit values.
+    the `light_gate:` mapping are omitted, while rejecting unknown keys and
+    out-of-bounds thresholds.
     """
     from .contract import load_llm_strategy_config
 
@@ -105,17 +117,22 @@ def load_light_gate_config(path: str = "config/llm_strategy.yaml") -> LightGateC
         return DEFAULT_LIGHT_GATE
     if not isinstance(sec, dict):
         raise ValueError("llm_strategy.yaml: light_gate must be a mapping")
+    unknown = sorted(set(sec) - _LIGHT_GATE_KEYS)
+    if unknown:
+        raise ValueError(f"llm_strategy.yaml: unknown light_gate keys: {unknown}")
     d = DEFAULT_LIGHT_GATE
     return LightGateConfig(
-        min_micro_atr_pct=_parse_nonneg_float(sec.get("min_micro_atr_pct"), d.min_micro_atr_pct, "min_micro_atr_pct"),
+        min_micro_atr_pct=_parse_nonneg_float(
+            sec.get("min_micro_atr_pct"), d.min_micro_atr_pct, "min_micro_atr_pct", max_val=100.0
+        ),
         near_prior_day_va_atr=_parse_nonneg_float(
             sec.get("near_prior_day_va_atr"), d.near_prior_day_va_atr, "near_prior_day_va_atr", strictly_positive=True
         ),
         vol_expansion_atr_pct=_parse_nonneg_float(
-            sec.get("vol_expansion_atr_pct"), d.vol_expansion_atr_pct, "vol_expansion_atr_pct"
+            sec.get("vol_expansion_atr_pct"), d.vol_expansion_atr_pct, "vol_expansion_atr_pct", max_val=100.0
         ),
         positioning_min_atr_pct=_parse_nonneg_float(
-            sec.get("positioning_min_atr_pct"), d.positioning_min_atr_pct, "positioning_min_atr_pct"
+            sec.get("positioning_min_atr_pct"), d.positioning_min_atr_pct, "positioning_min_atr_pct", max_val=100.0
         ),
         cooldown_macro_bars=_parse_nonneg_float(
             sec.get("cooldown_macro_bars"), d.cooldown_macro_bars, "cooldown_macro_bars"
@@ -151,7 +168,7 @@ class LightGateResult:
     triggered: bool
     reasons: tuple[str, ...]
     blocked_reason: Optional[str] = None
-    metrics: dict[str, Any] = None  # type: ignore[assignment]
+    metrics: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -223,14 +240,18 @@ def evaluate_light_gate(
             if best_dist <= float(cfg.near_prior_day_va_atr):
                 reasons.append("near_prior_day_va")
 
-    fresh_macro_types = {
-        str(e.get("type") or "")
-        for e in (macro.get("events") or [])
-        if isinstance(e, dict) and int(e.get("bars_ago") if e.get("bars_ago") is not None else 99) == 0
-    }
+    fresh_macro_types: set[str] = set()
+    for e in (macro.get("events") or []):
+        if not isinstance(e, dict):
+            continue
+        ba = _num(e.get("bars_ago"))
+        if ba is not None and ba == 0.0:
+            ev_type = str(e.get("type") or "").strip().lower()
+            if ev_type:
+                fresh_macro_types.add(ev_type)
     if fresh_macro_types:
         metrics["fresh_macro_events"] = sorted(fresh_macro_types)
-    if cfg.enable_fresh_macro_breakout and "breakout" in fresh_macro_types:
+    if cfg.enable_fresh_macro_breakout and (fresh_macro_types & MACRO_BREAKOUT_EVENTS):
         reasons.append("fresh_macro_breakout")
     if cfg.enable_fresh_macro_volume_surge and "volume_surge" in fresh_macro_types:
         reasons.append("fresh_macro_volume_surge")
@@ -240,9 +261,9 @@ def evaluate_light_gate(
             reasons.append("vol_expansion")
 
     if cfg.enable_positioning_extreme:
-        crowded = bool(flags.get("crowded_long") or flags.get("crowded_short"))
-        funding = bool(flags.get("funding_high") or flags.get("funding_low"))
-        if m_atr_pct >= float(cfg.positioning_min_atr_pct) and crowded and funding:
+        long_extreme = bool(flags.get("crowded_long")) and bool(flags.get("funding_high"))
+        short_extreme = bool(flags.get("crowded_short")) and bool(flags.get("funding_low"))
+        if m_atr_pct >= float(cfg.positioning_min_atr_pct) and (long_extreme or short_extreme):
             reasons.append("positioning_extreme")
 
     return LightGateResult(bool(reasons), tuple(reasons), None if reasons else "no_trigger", metrics)
@@ -253,9 +274,16 @@ def filter_gated_cutoffs(
     cfg: LightGateConfig = DEFAULT_LIGHT_GATE,
     *,
     macro_ms: int = 3_600_000,
+    outcome_mode: str = "order",
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Apply LightGate + cooldown across chronological (cutoff_ms, observation) pairs."""
-    cooldown_ms = cfg.order_cooldown_ms(macro_ms)
+    """Apply LightGate + cooldown across chronological (cutoff_ms, observation) pairs.
+
+    ``outcome_mode="order"`` (default) applies full order cooldown; ``outcome_mode="hold"``
+    mirrors live post-HOLD cooldown with optional ``hold_fresh_event_bypass``.
+    """
+    use_hold = str(outcome_mode or "order").strip().lower() == "hold"
+    cooldown_ms = cfg.hold_cooldown_ms(macro_ms) if use_hold else cfg.order_cooldown_ms(macro_ms)
+    bypass_fresh = bool(use_hold and cfg.hold_fresh_event_bypass)
     last_ts: Optional[int] = None
     selected: list[dict[str, Any]] = []
     reason_counts: dict[str, int] = {}
@@ -273,8 +301,9 @@ def filter_gated_cutoffs(
             continue
         raw_hits += 1
         if last_ts is not None and cooldown_ms > 0 and (int(cutoff_ms) - last_ts) < cooldown_ms:
-            cooldown_skipped += 1
-            continue
+            if not (bypass_fresh and (set(res.reasons) & FRESH_EVENT_TRIGGERS)):
+                cooldown_skipped += 1
+                continue
         last_ts = int(cutoff_ms)
         for r in res.reasons:
             reason_counts[r] = reason_counts.get(r, 0) + 1

@@ -18,8 +18,8 @@ Bridges `llm_strategy_run` records into `ExecutionRunner` via the canonical
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 from datetime import datetime, timezone
-import inspect
 import os
 from pathlib import Path
 import re
@@ -128,9 +128,7 @@ def _profile_bar_ms(cfg: Optional[dict]) -> tuple[int, int]:
 
 
 def _make_decision_view(*, rationale: str = "", **kwargs) -> DecisionView:
-    if "rationale" in inspect.signature(DecisionView).parameters:
-        kwargs["rationale"] = rationale
-    return DecisionView(**kwargs)
+    return DecisionView(rationale=rationale, **kwargs)
 
 
 def record_to_decision_view(
@@ -138,7 +136,9 @@ def record_to_decision_view(
     *,
     max_fee_r: Optional[float] = None,
     min_rr_gross: Optional[float] = None,
+    min_rr_net: Optional[float] = None,
     micro_ms: int = MICRO,
+    now_ms: Optional[int] = None,
 ) -> Optional[DecisionView]:
     """Convert one `llm_strategy_run/v1` record into a `DecisionView` with live hard-guard."""
     if not isinstance(record, dict):
@@ -184,6 +184,9 @@ def record_to_decision_view(
         record.get("sizing"),
         max_fee_r=max_fee_r,
         min_rr_gross=min_rr_gross,
+        min_rr_net=min_rr_net,
+        now_ms=now_ms,
+        decision_as_of_ms=cutoff_ms,
     )
     if not guard["allowed"]:
         reasons = tuple("hard_guard:" + str(b) for b in (guard.get("blocks") or ()))
@@ -272,6 +275,7 @@ class LLMDecisionSource:
         *,
         max_fee_r: Optional[float] = None,
         min_rr_gross: Optional[float] = None,
+        min_rr_net: Optional[float] = None,
         mode: Optional[str] = None,
     ) -> None:
         self.cfg = cfg
@@ -281,10 +285,30 @@ class LLMDecisionSource:
             hg = DEFAULT_HARD_GUARD
         self.max_fee_r = float(hg.max_fee_r if max_fee_r is None else max_fee_r)
         self.min_rr_gross = float(hg.min_rr_gross if min_rr_gross is None else min_rr_gross)
+        self.min_rr_net = float(hg.min_rr_net if min_rr_net is None else min_rr_net)
         self.mode = _normalize_mode(mode)
         self._micro_ms, self._macro_ms = _profile_bar_ms(cfg)
         self._cache_lock = threading.Lock()
-        self._file_cache: dict[str, tuple[tuple[int, int, int], Optional[dict]]] = {}
+        self._file_cache: OrderedDict[str, tuple[tuple[int, int, int], Optional[dict]]] = OrderedDict()
+        self._dir_cache: dict[str, tuple[tuple[int, int], list[Path]]] = {}
+
+    def _list_json_paths_cached(self, d: Path) -> list[Path]:
+        key = str(d)
+        try:
+            st = d.stat()
+            sig = (st.st_mtime_ns, st.st_ino)
+        except OSError:
+            with self._cache_lock:
+                self._dir_cache.pop(key, None)
+            return []
+        with self._cache_lock:
+            hit = self._dir_cache.get(key)
+            if hit is not None and hit[0] == sig:
+                return list(hit[1])
+        paths = sorted(d.glob("*.json"), key=lambda p: p.name, reverse=True)
+        with self._cache_lock:
+            self._dir_cache[key] = (sig, paths)
+        return list(paths)
 
     def _read_cached(self, path: Path) -> Optional[dict]:
         key = str(path)
@@ -298,12 +322,14 @@ class LLMDecisionSource:
         with self._cache_lock:
             hit = self._file_cache.get(key)
             if hit is not None and hit[0] == sig:
+                self._file_cache.move_to_end(key)
                 return hit[1]
         rec = read_json(path, default=None)
         with self._cache_lock:
-            if len(self._file_cache) >= 512:
-                self._file_cache.clear()
             self._file_cache[key] = (sig, rec)
+            self._file_cache.move_to_end(key)
+            while len(self._file_cache) > 512:
+                self._file_cache.popitem(last=False)
         return rec
 
     def _iter_live_runs_newest_first(
@@ -317,7 +343,7 @@ class LLMDecisionSource:
         d = runner._run_dir(sym, cfg)
         if not d.is_dir():
             return
-        paths = sorted(d.glob("*.json"), key=lambda p: p.name, reverse=True)
+        paths = self._list_json_paths_cached(d)
         if not paths:
             return
         as_of_i = int(as_of) if as_of is not None else None
@@ -376,20 +402,20 @@ class LLMDecisionSource:
             yield other_recs[other_idx]
             other_idx += 1
 
-    def latest(self, symbol: str, *, as_of: Optional[int] = None) -> Optional[DecisionView]:
+    def latest(self, symbol: str, *, as_of: Optional[int] = None, now_ms: Optional[int] = None) -> Optional[DecisionView]:
         for rec in self._iter_live_runs_newest_first(symbol, as_of=as_of):
             return record_to_decision_view(
                 rec, max_fee_r=self.max_fee_r, min_rr_gross=self.min_rr_gross,
-                micro_ms=self._micro_ms,
+                min_rr_net=self.min_rr_net, micro_ms=self._micro_ms, now_ms=now_ms,
             )
         return None
 
-    def latest_selected(self, symbol: str, as_of: Optional[int] = None) -> Optional[DecisionView]:
+    def latest_selected(self, symbol: str, as_of: Optional[int] = None, now_ms: Optional[int] = None) -> Optional[DecisionView]:
         """Most recent live_loop decision with a valid hard-guarded ENTER intent."""
         for rec in self._iter_live_runs_newest_first(symbol, as_of=as_of):
             view = record_to_decision_view(
                 rec, max_fee_r=self.max_fee_r, min_rr_gross=self.min_rr_gross,
-                micro_ms=self._micro_ms,
+                min_rr_net=self.min_rr_net, micro_ms=self._micro_ms, now_ms=now_ms,
             )
             if view is not None and view.intent is not None:
                 return view
@@ -430,6 +456,9 @@ def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int
                 log_event(_STAGE, "warm_worker_fallback", level="warn", symbol=sym, error=str(exc)[:200])
         env = os.environ.copy()
         env["DATA_ROOT"] = str(data_root_for(cfg))
+        prof_name = (cfg.get("timeframes") or {}).get("profile") if isinstance(cfg, dict) else None
+        if prof_name:
+            env["TIMEFRAME_PROFILE"] = str(prof_name)
         proc = subprocess.run(
             [py, "-m", "src.stages.forecast", "refresh", "--symbol", sym],
             cwd=str(resolve_project_root()),
@@ -455,21 +484,27 @@ class LLMLiveCycle:
         has_open_position_fn: Optional[Callable[[], bool]] = None,
         risk_pct_fn: Optional[Callable[[], float]] = None,
         cap_usdt_fn: Optional[Callable[[], float]] = None,
+        last_execution_ts_fn: Optional[Callable[[], Optional[int]]] = None,
+        open_orders_fn: Optional[Callable[[], int]] = None,
         include_forecast: bool = True,
         llm_call: Optional[Callable[[list[dict], dict], dict]] = None,
         refresh_forecast_fn: Optional[Callable[[str, dict], dict]] = None,
         mode: Optional[str] = None,
         max_cutoff_retries: int = 3,
     ) -> None:
+        self._gate_cfg_pinned = gate_cfg is not None
         if gate_cfg is None:
             try:
                 gate_cfg = load_light_gate_config()
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                log_event(_STAGE, "light_gate_config_fallback", level="warn", error=str(exc)[:200])
                 gate_cfg = DEFAULT_LIGHT_GATE
         self.gate_cfg = gate_cfg
         self.has_open_position_fn = has_open_position_fn
         self.risk_pct_fn = risk_pct_fn
         self.cap_usdt_fn = cap_usdt_fn
+        self.last_execution_ts_fn = last_execution_ts_fn
+        self.open_orders_fn = open_orders_fn
         self.include_forecast = bool(include_forecast)
         self.llm_call = llm_call
         self.refresh_forecast_fn = refresh_forecast_fn
@@ -479,6 +514,15 @@ class LLMLiveCycle:
         self._last_trigger_was_order: bool = False
         self._cooldown_seeded: bool = False
         self._cutoff_failures: dict[int, int] = {}
+
+    def _active_gate_cfg(self) -> LightGateConfig:
+        if self._gate_cfg_pinned:
+            return self.gate_cfg
+        try:
+            self.gate_cfg = load_light_gate_config()
+        except Exception as exc:  # noqa: BLE001 - keep previous valid config on bad reload
+            log_event(_STAGE, "light_gate_config_reload_warn", level="warn", error=str(exc)[:200])
+        return self.gate_cfg
 
     @staticmethod
     def _rec_produced_order(rec: dict) -> bool:
@@ -541,29 +585,59 @@ class LLMLiveCycle:
 
         # 5) Outcome-aware cooldown check (scaled in macro bars from active timeframe profile):
         #    - Never re-run on the same (or older) macro cutoff even with fresh events.
-        #    - After an active ORDER (LIMIT/MARKET): cooldown_macro_bars * macro_ms (default 4 macro bars)
-        #      so resting orders aren't churned and post-SL whipsaws cool off.
+        #    - After an active ORDER (LIMIT/MARKET): cooldown_macro_bars * macro_ms anchored to
+        #      max(decision_cutoff_ms, latest_fill_or_exit_ms) so post-SL whipsaws cool off.
         #    - After HOLD / blocked order: hold_cooldown_macro_bars * macro_ms (default 2 macro bars),
         #      and fresh directional events (breakout / volume_surge) bypass immediately.
-        order_cd_ms = self.gate_cfg.order_cooldown_ms(macro_ms)
-        hold_cd_ms = self.gate_cfg.hold_cooldown_ms(macro_ms)
-        hold_bypass = bool(getattr(self.gate_cfg, "hold_fresh_event_bypass", False))
+        gate_cfg = self._active_gate_cfg()
+        order_cd_ms = gate_cfg.order_cooldown_ms(macro_ms)
+        hold_cd_ms = gate_cfg.hold_cooldown_ms(macro_ms)
+        hold_bypass = bool(getattr(gate_cfg, "hold_fresh_event_bypass", False))
         in_hold_cooldown = False
+
+        def _record_early_cooldown(cooldown_kind: str) -> None:
+            from src.evolution.telemetry import append_gate_event
+            append_gate_event(
+                sym,
+                ts_ms=ts,
+                cutoff_ms=cutoff_ms,
+                outcome="cooldown",
+                triggered=False,
+                reasons=[],
+                blocked_reason=f"cooldown:{cooldown_kind}",
+                mode=self.mode,
+                cooldown_kind=cooldown_kind,
+                hold_cooldown_bypassed=False,
+                cfg=cfg,
+            )
+
         if self._last_trigger_cutoff_ms is not None:
             elapsed_ms = cutoff_ms - self._last_trigger_cutoff_ms
             if elapsed_ms <= 0:
+                _record_early_cooldown("same_cutoff")
                 log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
                           ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
                           cooldown_kind="same_cutoff", macro_ms=macro_ms)
                 return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "light_gate_cooldown"}
             if self._last_trigger_was_order:
-                if order_cd_ms > 0 and elapsed_ms < order_cd_ms:
+                anchor_ms = self._last_trigger_cutoff_ms
+                if callable(self.last_execution_ts_fn):
+                    try:
+                        exec_ts = self.last_execution_ts_fn()
+                        if exec_ts is not None and int(exec_ts) > anchor_ms:
+                            anchor_ms = int(exec_ts)
+                    except Exception:  # noqa: BLE001
+                        pass
+                order_elapsed_ms = cutoff_ms - anchor_ms
+                if order_cd_ms > 0 and order_elapsed_ms < order_cd_ms:
+                    _record_early_cooldown("order")
                     log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
                               ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
                               cooldown_kind="order", macro_ms=macro_ms, cooldown_ms=order_cd_ms)
                     return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "light_gate_cooldown"}
             elif hold_cd_ms > 0 and elapsed_ms < hold_cd_ms:
                 if not hold_bypass:
+                    _record_early_cooldown("hold")
                     log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
                               ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
                               cooldown_kind="hold", macro_ms=macro_ms, cooldown_ms=hold_cd_ms)
@@ -596,7 +670,7 @@ class LLMLiveCycle:
             log_event(_STAGE, "cycle_skipped", level="warn", symbol=sym, run_id=run_id,
                       ts=ts, cutoff_ms=cutoff_ms, reason="missing_observation")
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "missing_observation"}
-        gate = evaluate_light_gate(obs, self.gate_cfg)
+        gate = evaluate_light_gate(obs, gate_cfg)
         gate_dict = gate.to_dict()
         micro_tf = ((obs.get("timeframes") or {}).get("micro") or {})
         micro_atr_val = ((micro_tf.get("volatility") or {}).get("atr") or {}).get("value")
@@ -660,13 +734,28 @@ class LLMLiveCycle:
                 return {
                     "ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict,
                     "skipped": "forecast_error", "status": "error", "error": err,
-                    "attempts": attempts,
+                    "attempts": attempts, "retryable": attempts < self.max_cutoff_retries,
                 }
 
         risk_pct = float(self.risk_pct_fn()) if callable(self.risk_pct_fn) else 1.0
-        cap_usdt = float(self.cap_usdt_fn()) if callable(self.cap_usdt_fn) else 500.0
-        if cap_usdt <= 0:
+        if callable(self.cap_usdt_fn):
+            cap_usdt = float(self.cap_usdt_fn())
+            if cap_usdt <= 0:
+                log_event(_STAGE, "cycle_skipped", level="warn", symbol=sym, run_id=run_id,
+                          ts=ts, cutoff_ms=cutoff_ms, reason="invalid_cap_usdt", cap_usdt=cap_usdt)
+                return {
+                    "ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict,
+                    "skipped": "invalid_cap_usdt", "status": "error",
+                }
+        else:
             cap_usdt = 500.0
+
+        open_orders = 0
+        if callable(self.open_orders_fn):
+            try:
+                open_orders = max(0, int(self.open_orders_fn() or 0))
+            except Exception:  # noqa: BLE001
+                open_orders = 0
 
         try:
             rec = runner.run_single_llm_strategy(
@@ -679,6 +768,7 @@ class LLMLiveCycle:
                 transport_mode=self.mode,
                 light_gate=gate_dict,
                 expected_cutoff_ms=cutoff_ms,
+                open_orders=open_orders,
             )
         except Exception as exc:  # noqa: BLE001 - prepare_run / cutoff mismatch -> structured skip
             attempts = self._record_cutoff_failure(cutoff_ms)
@@ -691,16 +781,18 @@ class LLMLiveCycle:
             return {
                 "ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict,
                 "forecast": fc_res, "skipped": "prepare_error", "status": "error",
-                "error": err, "attempts": attempts,
+                "error": err, "attempts": attempts, "retryable": attempts < self.max_cutoff_retries,
             }
 
         # Only arm cooldown when the LLM call actually produced a valid decision AT cutoff_ms.
+        retryable = False
         if rec.get("status") == "ok" and int(rec.get("decision_as_of_ms") or 0) == cutoff_ms:
             self._last_trigger_cutoff_ms = cutoff_ms
             self._last_trigger_was_order = self._rec_produced_order(rec)
             self._cutoff_failures.pop(cutoff_ms, None)
-        elif rec.get("status") == "error":
-            self._record_cutoff_failure(cutoff_ms)
+        elif rec.get("status") in ("error", "invalid"):
+            attempts = self._record_cutoff_failure(cutoff_ms)
+            retryable = rec.get("status") == "error" and attempts < self.max_cutoff_retries
         log_event(
             _STAGE, "llm_cycle_done",
             level=(None if rec.get("status") == "ok" else "warn"),
@@ -710,7 +802,7 @@ class LLMLiveCycle:
             gate_triggers=list(gate.reasons),
             error=str(rec.get("error") or "")[:200] or None,
         )
-        return {
+        out = {
             "ts": ts,
             "cutoff_ms": cutoff_ms,
             "history": h,
@@ -719,3 +811,6 @@ class LLMLiveCycle:
             "llm_run_id": rec.get("run_id"),
             "status": rec.get("status"),
         }
+        if retryable:
+            out["retryable"] = True
+        return out
