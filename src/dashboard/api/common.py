@@ -12,10 +12,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import Request
 
 from src.dashboard.llm_decision_adapter import adapt_llm_run
-from src.execution.audit_params import cost_model
 from src.execution.exit_policies import load_one_shot_exit_config
-from src.execution.ledger import ExecutionLedger
-from src.execution.live_registry import paper_live_root
 from src.pipeline.data import load_system_config
 from src.pipeline.llm_strategy.runner import load_llm_strategy_config
 from src.pipeline.symbol_config import load_instruments
@@ -172,6 +169,13 @@ def _audit_outcome_view(a: dict) -> dict:
         "release": _sel.get("release"), "strategy": _sel.get("strategy"),
         "priority": _pri, "side": _sel.get("side"),
         "order_type": order_type, "partial_done": partial_done, "partial_exit": pe,
+        "filled": o.get("filled", True),
+        "mfe_r": o.get("mfe_r"), "mae_r": o.get("mae_r"),
+        "time_to_mfe_bars": o.get("time_to_mfe_bars"),
+        "capture_ratio": o.get("capture_ratio"),
+        "entry_slippage_r": o.get("entry_slippage_r"),
+        "config_fingerprint": a.get("config_fingerprint"),
+        "attribution": a.get("attribution"),
         "transport": a.get("transport"), "hard_guard_allowed": a.get("hard_guard_allowed"),
         "basis": a.get("basis"), "counterfactual": bool(a.get("counterfactual")),
         "actual": _actual(a), "mode": o.get("mode"), "qty": o.get("qty"),
@@ -189,31 +193,18 @@ def _audit_outcome_view(a: dict) -> dict:
 
 
 def _paper_live_actual_payloads() -> List[dict]:
-    """Read-only raw actual audit payloads from the separate Paper Live ledger."""
-    from src.pipeline.execution_outcome_audit import build_actual_payload
-    from src.store import keys
+    """Read-only raw actual audit payloads from the separate Paper Live ledger (via AuditStore)."""
+    from src.audit.store import load_paper_actual_audits
 
     cfg = load_system_config()
-    root = paper_live_root(cfg)
-    payloads: List[dict] = []
-    for s in _symbols():
-        try:
-            cost = cost_model(s)
-            aph = keys.audit_params_hash(s)
-            ledger = ExecutionLedger(s, root=root)
-            closed = ledger.closed_trades()
-        except Exception as exc:  # noqa: BLE001
-            log_event("dashboard", "paper_live_audit_error", level="warn",
-                      symbol=s, error=str(exc)[:300])
-            continue
-        for st in closed:
-            try:
-                payloads.append(build_actual_payload(s, st, cost, aph))
-            except Exception as exc:  # noqa: BLE001
-                log_event("dashboard", "paper_live_audit_error", level="warn",
-                          symbol=s, execution_ref=st.get("execution_ref"),
-                          error=str(exc)[:300])
-    return payloads
+
+    def _on_err(sym: str, eref: Optional[str], exc: Exception) -> None:
+        fields: Dict[str, Any] = {"symbol": sym, "error": str(exc)[:300]}
+        if eref is not None:
+            fields["execution_ref"] = eref
+        log_event("dashboard", "paper_live_audit_error", level="warn", **fields)
+
+    return load_paper_actual_audits(_symbols(), cfg, with_bars=True, on_error=_on_err)
 
 
 def _paper_live_actual_rows() -> list:
@@ -223,21 +214,31 @@ def _paper_live_actual_rows() -> list:
 
 def _audit_map(*, paper_payloads: Optional[List[dict]] = None) -> Dict[tuple, dict]:
     """Precedence: live execution_outcome_audit > paper_live > llm_outcome_audit > portfolio_outcome_audit."""
+    from src.audit.store import dedup_actual_audits, load_llm_audits
+
     m: Dict[tuple, dict] = {}
     syms = _symbols()
     for s in syms:
         for a in artifacts.list_artifacts("portfolio_outcome_audit", s):
             m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
-        for a in artifacts.list_artifacts("llm_outcome_audit", s):
-            m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
+    for a in load_llm_audits(syms, include_unfilled=True):
+        s = str(a.get("symbol") or "").upper()
+        k = str(a.get("source_key") or a.get("decision_key") or a.get("decision_ref") or "")
+        if s and k:
+            m[(s, k)] = a
     for p in (paper_payloads if paper_payloads is not None else _paper_live_actual_payloads()):
         s = str(p.get("symbol") or "").upper()
         k = str(p.get("source_key") or p.get("decision_key") or p.get("decision_ref") or "")
         if s and k:
             m[(s, k)] = p
+    live_raw = []
     for s in syms:
-        for a in artifacts.list_artifacts("execution_outcome_audit", s):
-            m[(s, str(a.get("source_key") or a.get("decision_key") or ""))] = a
+        live_raw.extend(artifacts.list_artifacts("execution_outcome_audit", s))
+    for a in dedup_actual_audits(live_raw):
+        s = str(a.get("symbol") or "").upper()
+        k = str(a.get("source_key") or a.get("decision_key") or a.get("decision_ref") or "")
+        if s and k:
+            m[(s, k)] = a
     return m
 
 

@@ -137,6 +137,7 @@ def audit_symbol(
         "decisions": len(runs),
         "hold": 0,
         "resolved": 0,
+        "no_fill": 0,
         "open": 0,
         "pending": 0,
         "bad_order": 0,
@@ -169,15 +170,52 @@ def audit_symbol(
                 one_shot_cfg=one_shot_cfg,
             )
             st = str(sim.get("status") or "")
-            if st != "resolved":
+            is_expired_no_fill = bool(st == "pending" and sim.get("expired"))
+            if st != "resolved" and not is_expired_no_fill:
                 counts[st] = counts.get(st, 0) + 1
                 continue
-            out = sim.get("outcome") or {}
+            if is_expired_no_fill:
+                oi = sel["order_intent"]
+                out = {
+                    "filled": False,
+                    "entry": None,
+                    "exit": None,
+                    "exit_reason": "no_fill",
+                    "entry_ref": float(oi.get("entry")) if oi.get("entry") is not None else None,
+                    "sl": float(oi["stop_loss"]),
+                    "tp": float(oi["take_profit"]),
+                    "risk_unit": None,
+                    "gross": None,
+                    "fee": None,
+                    "net": None,
+                    "gross_r": None,
+                    "fee_r": None,
+                    "pnl_r": None,
+                    "fill_ts": None,
+                    "exit_ts": int(sim.get("pending_deadline_ms") or obs_ts),
+                    "fill_wait_bars": None,
+                    "bars_held": 0,
+                    "gap_stop": False,
+                    "forward_end_ms": int(sim.get("forward_end_ms") or sim.get("pending_deadline_ms") or obs_ts),
+                    "deadline_ms": None,
+                    "timeout_macro_bars": timeout_macro_bars,
+                    "macro_minutes": macro_minutes,
+                    "order_type": "limit",
+                    "limit_price": sim.get("limit_price"),
+                    "pending_timeout_min": sim.get("pending_timeout_min"),
+                    "pending_deadline_ms": sim.get("pending_deadline_ms"),
+                    "partial_done": False,
+                }
+            else:
+                out = sim.get("outcome") or {}
             akey = keys.llm_outcome_audit_key(rid, symbol, aph)
             existing = artifacts.load_artifact(STAGE, symbol, obs_ts, akey, cfg)
             if existing is not None:
                 counts["reused"] += 1
-                counts["resolved"] += 1
+                if is_expired_no_fill:
+                    counts["no_fill"] += 1
+                else:
+                    counts["resolved"] += 1
                 continue
 
             transport = dict(rec.get("transport") or {})
@@ -243,7 +281,10 @@ def audit_symbol(
             if write:
                 artifacts.write_artifact(STAGE, symbol, obs_ts, akey, payload, cfg)
             counts["written"] += 1
-            counts["resolved"] += 1
+            if is_expired_no_fill:
+                counts["no_fill"] += 1
+            else:
+                counts["resolved"] += 1
         except Exception as exc:  # noqa: BLE001
             counts["failed"] += 1
             if log:
@@ -267,7 +308,7 @@ def audit_all_symbols(
 ) -> dict:
     cfg = cfg or load_system_config()
     per_symbol: Dict[str, dict] = {}
-    totals = {"decisions": 0, "hold": 0, "resolved": 0, "open": 0, "pending": 0,
+    totals = {"decisions": 0, "hold": 0, "resolved": 0, "no_fill": 0, "open": 0, "pending": 0,
               "bad_order": 0, "written": 0, "reused": 0, "failed": 0}
     for sym in symbols:
         st = audit_symbol(sym, cfg, write=write, log=log, run_id=run_id, flow_id=flow_id)

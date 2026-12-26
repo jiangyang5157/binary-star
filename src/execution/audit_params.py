@@ -41,8 +41,9 @@ def audit_cost_params(symbol: Optional[str] = None, path: str = "config/executio
 def audit_params(symbol: Optional[str] = None, strategy: Optional[str] = None) -> dict:
     from src.pipeline import profile as _profile
     fee, buf = audit_cost_params(symbol, strategy=strategy)
+    maker = cost_model(symbol)["maker_fee_rate"] if symbol else fee
     prof = _profile.active_profile()
-    return {"taker_fee_rate": fee, "fee_per_side": True, "sl_slippage_buffer": buf,
+    return {"taker_fee_rate": fee, "maker_fee_rate": maker, "fee_per_side": True, "sl_slippage_buffer": buf,
             "pending_timeout_minutes": float(prof["pending_timeout_minutes"]),
             "fill_window": 8,  # legacy fill_window is part of the hash for old selected audits; live no pending fill window
             "profile": prof["key_profile"], "profile_hash": prof["profile_hash"]}

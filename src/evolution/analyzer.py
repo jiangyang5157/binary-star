@@ -17,21 +17,17 @@ from datetime import datetime, timezone
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.audit.store import load_actual_audits, load_llm_audits, split_filled_and_unfilled
 from src.evolution.path_metrics import compute_forward_excursion, compute_path_metrics
 from src.evolution.telemetry import (
     config_fingerprint,
     extract_attribution_tags,
     read_gate_events,
 )
-from src.execution.audit_params import cost_model
-from src.execution.ledger import ExecutionLedger
-from src.execution.live_registry import paper_live_root
 from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
-from src.pipeline.execution_outcome_audit import build_actual_payload
 from src.pipeline.llm_strategy import runner
 from src.pipeline.symbol_config import load_instruments
-from src.store import artifacts, keys
 from src.store.history import load_klines
 
 
@@ -268,6 +264,7 @@ def _slice_attribution(rows: List[dict], *, min_sample_n: int) -> Dict[str, Dict
 def _execution_leak_report(
     actual_rows: List[dict],
     llm_audit_rows: List[dict],
+    llm_no_fill_rows: List[dict],
     llm_runs: List[dict],
     *,
     min_sample_n: int,
@@ -318,6 +315,13 @@ def _execution_leak_report(
             elif act == "MARKET":
                 live_markets += 1
     actual_limit_fills = sum(1 for a in actual_rows if a["order_type"] == "limit")
+    cf_filled_limits = sum(1 for r in llm_audit_rows if r["order_type"] == "limit")
+    cf_no_fill_n = len(llm_no_fill_rows)
+    cf_limit_fill_rate = (
+        round(cf_filled_limits / (cf_filled_limits + cf_no_fill_n), 4)
+        if (cf_filled_limits + cf_no_fill_n)
+        else None
+    )
 
     return {
         "paired_count": len(paired),
@@ -337,6 +341,9 @@ def _execution_leak_report(
         "live_limit_orders": live_limits,
         "live_market_orders": live_markets,
         "actual_limit_fills": actual_limit_fills,
+        "counterfactual_limit_filled": cf_filled_limits,
+        "counterfactual_limit_no_fill": cf_no_fill_n,
+        "counterfactual_limit_fill_rate": cf_limit_fill_rate,
         "paired_trades": paired[-20:],
     }
 
@@ -484,11 +491,7 @@ def run_evolution_analysis(
     bars_by_sym: Dict[str, List[dict]] = {}
     llm_runs: List[dict] = []
     run_map: Dict[Tuple[str, str], dict] = {}
-    llm_audit_raw: List[dict] = []
-    actual_raw: List[dict] = []
     gate_events: List[dict] = []
-
-    p_root = paper_live_root(cfg) if include_paper else None
 
     for sym in sym_list:
         bars_by_sym[sym] = load_klines(sym, micro_iv, cfg)
@@ -500,34 +503,20 @@ def run_evolution_analysis(
             rid = str(rec.get("run_id") or "")
             if rid:
                 run_map[(sym, f"llm_strategy_run:{rid}")] = rec
-
-        for a in artifacts.list_artifacts("llm_outcome_audit", sym, cfg):
-            if ts_from is not None and int(a.get("ts") or 0) < ts_from:
-                continue
-            llm_audit_raw.append(a)
-
-        for a in artifacts.list_artifacts("execution_outcome_audit", sym, cfg):
-            if ts_from is not None and int(a.get("ts") or 0) < ts_from:
-                continue
-            actual_raw.append(a)
-
-        if p_root is not None:
-            try:
-                cost = cost_model(sym)
-                aph = keys.audit_params_hash(sym)
-                for st in ExecutionLedger(sym, root=p_root).closed_trades():
-                    pay = build_actual_payload(sym, st, cost, aph)
-                    if ts_from is not None and int(pay.get("ts") or 0) < ts_from:
-                        continue
-                    actual_raw.append(pay)
-            except Exception:  # noqa: BLE001
-                pass
-
         gate_events.extend(read_gate_events(sym, cfg, ts_from=ts_from))
+
+    # Load deduplicated audits via unified AuditStore (splits filled trades vs expired no_fill limits)
+    llm_audit_all = load_llm_audits(sym_list, cfg, include_unfilled=True, ts_from=ts_from)
+    llm_audit_filled_raw, llm_audit_unfilled_raw = split_filled_and_unfilled(llm_audit_all)
+    actual_raw = load_actual_audits(sym_list, cfg, include_live=True, include_paper=include_paper, ts_from=ts_from)
 
     llm_audit_rows = [
         _normalize_audit_row(a, run_map=run_map, bars_by_sym=bars_by_sym)
-        for a in llm_audit_raw
+        for a in llm_audit_filled_raw
+    ]
+    llm_no_fill_rows = [
+        _normalize_audit_row(a, run_map=run_map, bars_by_sym=bars_by_sym)
+        for a in llm_audit_unfilled_raw
     ]
     actual_rows = [
         _normalize_audit_row(a, run_map=run_map, bars_by_sym=bars_by_sym)
@@ -589,7 +578,7 @@ def run_evolution_analysis(
         },
         "attribution": _slice_attribution(primary_rows, min_sample_n=min_sample_n),
         "attribution_actual_live": _slice_attribution(actual_live_rows, min_sample_n=min_sample_n),
-        "execution_leak": _execution_leak_report(actual_rows, llm_audit_rows, llm_runs, min_sample_n=min_sample_n),
+        "execution_leak": _execution_leak_report(actual_rows, llm_audit_rows, llm_no_fill_rows, llm_runs, min_sample_n=min_sample_n),
         "exit_diagnostics": {
             "llm_counterfactual": _exit_diagnostics(llm_audit_rows),
             "actual_live": _exit_diagnostics(actual_live_rows),

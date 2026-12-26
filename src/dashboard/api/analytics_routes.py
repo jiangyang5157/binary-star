@@ -13,6 +13,12 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from src.audit.store import (
+    dedup_actual_audits,
+    is_filled_audit,
+    load_llm_audits,
+    split_filled_and_unfilled,
+)
 from src.dashboard.api import common as _common
 from src.execution.audit_params import cost_model, taker_fee_rate
 from src.execution.exit_policies import load_one_shot_exit_config
@@ -88,18 +94,18 @@ def dashboard_audits(
     mode: str = Query("", pattern="^(|live|paper)$"),
     limit: int = Query(200, ge=1, le=1000),
 ) -> dict:
+    syms = _common._symbols()
     rows = []
-    for s in _common._symbols():
-        stages = []
-        if basis in ("all", "llm", "research"):
-            stages.append("llm_outcome_audit")
-        if basis in ("all", "research"):
-            stages.append("portfolio_outcome_audit")
-        if basis in ("all", "actual"):
-            stages.append("execution_outcome_audit")
-        for stage in stages:
-            rows.extend(_common._audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
+    if basis in ("all", "llm", "research"):
+        rows.extend(_common._audit_outcome_view(a) for a in load_llm_audits(syms, include_unfilled=True))
+    if basis in ("all", "research"):
+        for s in syms:
+            rows.extend(_common._audit_outcome_view(a) for a in artifacts.list_artifacts("portfolio_outcome_audit", s))
     if basis in ("all", "actual"):
+        live_raw = []
+        for s in syms:
+            live_raw.extend(artifacts.list_artifacts("execution_outcome_audit", s))
+        rows.extend(_common._audit_outcome_view(a) for a in dedup_actual_audits(live_raw))
         rows.extend(_common._paper_live_actual_rows())
     rows.sort(key=lambda r: (int(r.get("exit_ts") or r.get("ts") or 0)), reverse=True)
     if symbol:
@@ -108,6 +114,8 @@ def dashboard_audits(
         rows = [r for r in rows if r["exit_reason"] == outcome]
     if mode:
         rows = [r for r in rows if str(r.get("mode") or "") == mode]
+    filled_limits = sum(1 for r in rows if r.get("order_type") == "limit" and is_filled_audit(r))
+    no_fill_n = sum(1 for r in rows if r.get("exit_reason") == "no_fill")
     counts = {
         "all": len(rows),
         "research": sum(1 for r in rows if not r.get("actual")),
@@ -118,11 +126,13 @@ def dashboard_audits(
         "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
         "manual_n": sum(1 for r in rows if r.get("exit_reason") == "manual"),
         "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
+        "no_fill_n": no_fill_n,
+        "limit_fill_rate": round(filled_limits / (filled_limits + no_fill_n), 4) if (filled_limits + no_fill_n) else None,
         "partial_n": sum(1 for r in rows if r.get("partial_done")),
     }
     ab = "executed_order (actual " + (mode if mode else "paper/live") + ")" if mode else "executed_order (paper/live)"
     return {
-        "total": len(rows), "rows": rows[:limit], "symbols": _common._symbols(), "limit": limit,
+        "total": len(rows), "rows": rows[:limit], "symbols": syms, "limit": limit,
         "basis": basis, "mode": mode or "all", "counts": counts, "actual_basis": ab,
     }
 
@@ -131,16 +141,10 @@ def dashboard_audits(
 def dashboard_run_audits(
     request: Request,
     symbol: Optional[str] = Query(None),
-    engine: str = Query("llm", pattern="^(llm|legacy)$"),
 ) -> dict:
     cfg = load_system_config()
     rid = _common._req_id(request)
     try:
-        if engine == "legacy":
-            raise HTTPException(
-                status_code=400,
-                detail="legacy Step4 portfolio_outcome_audit has been retired; use engine=llm",
-            )
         if symbol and symbol.strip():
             sym = symbol.strip().upper()
             out = audit_llm_symbol(sym, cfg, write=True, flow_id=rid)
@@ -178,26 +182,31 @@ def dashboard_performance(
     mode: str = Query("", pattern="^(|live|paper)$"),
     days: Optional[int] = Query(None, ge=1, le=3650),
 ) -> dict:
-    rows = []
-    for s in _common._symbols():
-        stages = []
-        if basis in ("llm", "research", "all"):
-            stages.append("llm_outcome_audit")
-        if basis in ("research", "all"):
-            stages.append("portfolio_outcome_audit")
-        if basis in ("actual", "all"):
-            stages.append("execution_outcome_audit")
-        for stage in stages:
-            rows.extend(_common._audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
+    syms = _common._symbols()
+    all_rows = []
+    if basis in ("llm", "research", "all"):
+        all_rows.extend(_common._audit_outcome_view(a) for a in load_llm_audits(syms, include_unfilled=True))
+    if basis in ("research", "all"):
+        for s in syms:
+            all_rows.extend(_common._audit_outcome_view(a) for a in artifacts.list_artifacts("portfolio_outcome_audit", s))
     if basis in ("actual", "all"):
-        rows.extend(_common._paper_live_actual_rows())
+        live_raw = []
+        for s in syms:
+            live_raw.extend(artifacts.list_artifacts("execution_outcome_audit", s))
+        all_rows.extend(_common._audit_outcome_view(a) for a in dedup_actual_audits(live_raw))
+        all_rows.extend(_common._paper_live_actual_rows())
     if symbol:
-        rows = [r for r in rows if r["symbol"] == symbol.upper()]
+        all_rows = [r for r in all_rows if r["symbol"] == symbol.upper()]
     if mode:
-        rows = [r for r in rows if str(r.get("mode") or "") == mode]
+        all_rows = [r for r in all_rows if str(r.get("mode") or "") == mode]
     if days is not None:
         cutoff_ms = int(time.time() * 1000) - int(days) * 86_400_000
-        rows = [r for r in rows if int(r.get("exit_ts") or r.get("ts") or 0) >= cutoff_ms]
+        all_rows = [r for r in all_rows if int(r.get("exit_ts") or r.get("ts") or 0) >= cutoff_ms]
+    # Keep unfilled expired limits out of PnL / win-rate denominators; track fill rate separately
+    rows, unfilled_rows = split_filled_and_unfilled(all_rows)
+    no_fill_n = len(unfilled_rows)
+    filled_limits = sum(1 for r in rows if r.get("order_type") == "limit")
+    limit_fill_rate = round(filled_limits / (filled_limits + no_fill_n), 4) if (filled_limits + no_fill_n) else None
     rows.sort(key=lambda r: int(r.get("exit_ts") or r.get("ts") or 0))
     rs = [float(r.get("pnl_r") or 0.0) for r in rows]
     n = len(rows)
@@ -281,6 +290,8 @@ def dashboard_performance(
         "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
         "manual_n": sum(1 for r in rows if r.get("exit_reason") == "manual"),
         "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
+        "no_fill_n": no_fill_n,
+        "limit_fill_rate": limit_fill_rate,
         "partial_n": partial_n,
         "one_shot_rate": round(partial_n / n, 4) if n else None,
         "days": days,

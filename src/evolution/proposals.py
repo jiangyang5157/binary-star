@@ -374,13 +374,9 @@ def generate_proposals(
         def _fdusd_cost(s: str, sel: dict, c: dict, _sym: str = sym) -> dict:
             if s != _sym:
                 return c
-            oi = sel.get("order_intent") or {}
-            # LIMIT entry pays 0% maker; exit still pays taker (approx half total fee rate)
-            if str(oi.get("order_type") or "").lower() == "limit":
-                nc = dict(c)
-                nc["taker_fee_rate"] = float(c.get("taker_fee_rate") or 0.00075) * 0.5
-                return nc
-            return c
+            nc = dict(c)
+            nc["maker_fee_rate"] = 0.0
+            return nc
 
         cand = _replay_runs(
             llm_runs, bars_by_sym,

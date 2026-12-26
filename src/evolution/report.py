@@ -113,6 +113,7 @@ def render_markdown_report(
         f"- **Avg Entry Slippage**: `{_fmt_r(leak['avg_entry_slippage_r'])}` (positive = price improvement) · **Avg Fee Delta**: `{_fmt_r(leak['avg_fee_delta_r'])}`",
         f"- **Manual Closes**: `{mi['count']}` trades — Net impact vs letting strategy run: **`{_fmt_r(mi['net_delta_vs_hold_to_end_r'])}`** (helped `{mi['helped_count']}`, hurt `{mi['hurt_count']}`)",
         f"- **Live Order Mix**: `{leak['live_limit_orders']}` LIMIT / `{leak['live_market_orders']}` MARKET emitted → `{leak['actual_limit_fills']}` actual LIMIT fills",
+        f"- **Counterfactual LIMIT Fill Rate**: `{_fmt_pct(leak.get('counterfactual_limit_fill_rate'))}` (`{leak.get('counterfactual_limit_filled', 0)}` filled / `{leak.get('counterfactual_limit_no_fill', 0)}` expired `no_fill`)",
         "",
     ])
 

@@ -177,28 +177,37 @@
     function renderAuditDetail(r) {
       var tr = r.transport || {};
       var trLbl = tr.kind ? (tr.kind + (tr.mode ? " / " + tr.mode : "")) : (r.mode || "—");
+      var attr = r.attribution || {};
+      var mfeMae = (r.mfe_r == null && r.mae_r == null) ? "—" : (rowNum(r.mfe_r) + "R / " + rowNum(r.mae_r) + "R");
+      var capTxt = r.capture_ratio == null ? "—" : (Number(r.capture_ratio) * 100).toFixed(1) + "%";
+      var slipTxt = r.entry_slippage_r == null ? "—" : rowNum(r.entry_slippage_r) + "R";
+      var trigTxt = (attr.gate_triggers && attr.gate_triggers.length) ? attr.gate_triggers.join(", ") : "—";
       var k = [
         ["Outcome", outcomeBadge(r.exit_reason) + (r.partial_done ? ' ' + badge("One-Shot", "teal") : ""), true],
-        ["Net R", rowNum(r.pnl_r)],
-        ["Gross R / Fee R", rowNum(r.gross_r) + " / " + fmt(r.fee_r, 3)],
+        ["Net R", r.filled === false ? "— (no fill)" : rowNum(r.pnl_r)],
+        ["Gross R / Fee R", r.filled === false ? "—" : (rowNum(r.gross_r) + " / " + fmt(r.fee_r, 3))],
         ["Net PnL / Fee ($)", (r.net_usdt == null ? "—" : "$" + fmt(r.net_usdt, 2)) + (r.fee_total == null ? "" : " (fee $" + fmt(r.fee_total, 2) + ")")],
+        ["MFE / MAE (R)", mfeMae],
+        ["Profit Capture", capTxt],
+        ["Entry Slippage", slipTxt],
+        ["Config Gen", r.config_fingerprint || "—"],
         ["Symbol", r.symbol],
         ["Order Type", (r.order_type || "—").toUpperCase()],
         ["Model / Release", (r.strategy || "—") + " · " + (r.release || "—")],
         ["Transport / Mode", trLbl],
         ["Side", r.side || "—"],
-        ["Entry → Exit (VWAP)", fmt(r.entry, 2) + " → " + fmt(r.exit, 2)],
+        ["Entry → Exit (VWAP)", r.filled === false ? ("LIMIT " + fmt(r.entry_ref, 2) + " (unfilled)") : (fmt(r.entry, 2) + " → " + fmt(r.exit, 2))],
         ["Orig SL / TP", fmt(r.sl, 2) + " / " + fmt(r.tp, 2)],
         ["Bars held / Wait", (r.bars_held == null ? "—" : r.bars_held) + " / " + (r.fill_wait_bars == null ? "—" : r.fill_wait_bars + " bars")],
+        ["Gate / Regime", trigTxt + (attr.regime && attr.regime !== "unknown" ? " · " + attr.regime : "")],
         ["Decision TS", fmtTs(r.ts)],
         ["Exit TS", fmtTs(r.exit_ts)],
-        ["Qty", r.qty == null ? "—" : fmt(r.qty, 4)],
         ["Hard Guard", r.hard_guard_allowed == null ? "—" : (r.hard_guard_allowed ? "PASS" : "BLOCKED")]
       ];
       return oneShotTimeline(r) +
         '<div class="grid grid-4">' + k.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + (x[2] === true ? x[1] : esc(x[1])) + '</span></div>'; }).join("") + '</div>' +
-        '<div class="notice" style="margin-top:14px">' + (r.actual ? 'Actual execution audit · basis <code>executed_order</code> · mode ' + esc(r.mode || '—') + ' · execution_ref ' + esc(r.execution_ref || '—') + '.' : 'Counterfactual audit · basis <code>' + esc(r.basis || 'llm_counterfactual') + '</code> · simulated on closed 15m bars with active One-Shot ExitPolicy.') + '</div>' +
-        '<details class="fold" style="margin-top:10px"><summary>Debug / keys</summary><pre class="raw">' + esc(JSON.stringify({key: r.key, source_key: r.source_key, source_stage: r.source_stage, partial_exit: r.partial_exit, transport: r.transport, deadline_ms: r.deadline_ms}, null, 2)) + '</pre></details>';
+        '<div class="notice" style="margin-top:14px">' + (r.actual ? 'Actual execution audit · basis <code>executed_order</code> · mode ' + esc(r.mode || '—') + ' · execution_ref ' + esc(r.execution_ref || '—') + '.' : (r.filled === false ? 'Counterfactual audit · LIMIT order expired unfilled (<code>no_fill</code>) after valid_for_hours; excluded from PnL/win-rate denominators.' : 'Counterfactual audit · basis <code>' + esc(r.basis || 'llm_counterfactual') + '</code> · simulated on closed 15m bars with active One-Shot ExitPolicy.')) + '</div>' +
+        '<details class="fold" style="margin-top:10px"><summary>Debug / keys</summary><pre class="raw">' + esc(JSON.stringify({key: r.key, source_key: r.source_key, source_stage: r.source_stage, config_fingerprint: r.config_fingerprint, attribution: r.attribution, partial_exit: r.partial_exit, transport: r.transport, deadline_ms: r.deadline_ms}, null, 2)) + '</pre></details>';
     }
     async function load() {
       var sym = document.getElementById("a2-symbol").value; var out = document.getElementById("a2-outcome").value;

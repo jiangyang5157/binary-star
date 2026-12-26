@@ -6,7 +6,7 @@ counterfactual simulation. A trade is resolved only when the ledger has a closed
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from src.store import keys
 
@@ -31,6 +31,7 @@ def build_actual_payload(
     audit_params_hash_str: str,
     *,
     bars: Optional[List[dict]] = None,
+    run_rec: Optional[dict] = None,
 ) -> dict:
     """state = {submitted, filled, closed, optional partial_exit} from ExecutionLedger.closed_trades()."""
     sub, fill, close = state["submitted"], state["filled"], state["closed"]
@@ -88,7 +89,7 @@ def build_actual_payload(
         }
     try:
         from src.evolution.path_metrics import compute_path_metrics
-        from src.evolution.telemetry import config_fingerprint
+        from src.evolution.telemetry import config_fingerprint, extract_attribution_tags
 
         pm = compute_path_metrics(
             side,
@@ -105,15 +106,22 @@ def build_actual_payload(
             if pm.get(k) is not None:
                 outcome[k] = pm[k]
         fp_id = config_fingerprint().get("gen_id")
+        attr_tags = extract_attribution_tags(run_rec, fallback_fingerprint=fp_id) if isinstance(run_rec, dict) else None
     except Exception:  # noqa: BLE001 - path metrics are additive telemetry
         fp_id = None
-    return {
+        attr_tags = None
+    hg_allowed = (
+        bool((run_rec.get("hard_guard") or {}).get("allowed"))
+        if isinstance(run_rec, dict) and isinstance(run_rec.get("hard_guard"), dict)
+        else None
+    )
+    payload = {
         "key": akey, "stage": STAGE, "schema": SCHEMA, "symbol": str(symbol).upper(),
         "ts": ts, "decision_ref": sub.get("decision_ref"), "decision_ts": ts,
         "source_stage": sub.get("source_stage"), "source_key": sub.get("decision_ref"),
         "basis": BASIS, "counterfactual": False, "execution_ref": execution_ref,
         "owner": execution_ref,
-        "config_fingerprint": fp_id,
+        "config_fingerprint": (attr_tags or {}).get("config_fingerprint") or fp_id,
         "selected": {"release": sub.get("release"), "strategy": sub.get("strategy"),
                      "priority": sub.get("priority"), "side": side,
                      "order_intent": {"order_type": sub.get("order_type"), "entry": sub.get("entry_ref"),
@@ -125,6 +133,11 @@ def build_actual_payload(
         "resolved": True,
         "created_at": keys.now_iso(),
     }
+    if attr_tags is not None:
+        payload["attribution"] = attr_tags
+    if hg_allowed is not None:
+        payload["hard_guard_allowed"] = hg_allowed
+    return payload
 
 
 def actual_audit_payloads(symbol: str, *,
@@ -140,12 +153,38 @@ def actual_audit_payloads(symbol: str, *,
     cost = cost_model(symbol)
     aph = keys.audit_params_hash(symbol)
     ledger = ExecutionLedger(symbol, root=root)
+    closed = ledger.closed_trades()
     bars: Optional[List[dict]] = None
-    try:
-        from src.pipeline import profile as _profile
-        from src.store.history import load_klines
-        micro_iv = str(_profile.active_profile(cfg).get("micro") or "15m")
-        bars = load_klines(symbol, micro_iv, cfg)
-    except Exception:  # noqa: BLE001
-        bars = None
-    return [build_actual_payload(symbol, st, cost, aph, bars=bars) for st in ledger.closed_trades()]
+    if closed:
+        try:
+            from src.pipeline import profile as _profile
+            from src.store.history import load_klines
+            micro_iv = str(_profile.active_profile(cfg).get("micro") or "15m")
+            bars = load_klines(symbol, micro_iv, cfg)
+        except Exception:  # noqa: BLE001
+            bars = None
+
+    def _read_llm_run(dref) -> Optional[dict]:
+        s = str(dref or "")
+        if not s.startswith("llm_strategy_run:"):
+            return None
+        rid = s.split(":", 1)[1].strip()
+        if not rid:
+            return None
+        try:
+            from src.pipeline.llm_strategy import runner as _llm_runner
+            return _llm_runner.read_run(symbol, rid, cfg)
+        except Exception:  # noqa: BLE001
+            return None
+
+    return [
+        build_actual_payload(
+            symbol,
+            st,
+            cost,
+            aph,
+            bars=bars,
+            run_rec=_read_llm_run((st.get("submitted") or {}).get("decision_ref")),
+        )
+        for st in closed
+    ]

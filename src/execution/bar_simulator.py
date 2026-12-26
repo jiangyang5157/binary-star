@@ -84,18 +84,26 @@ def simulate_selected(
                     fill_i = j
                     break
         if fill_i is None:
+            last_bar_ts = int(bars[-1]["open_time"])
             return {
                 "status": "pending",
                 "reason": "pending_timeout",
+                "expired": bool(last_bar_ts >= pending_deadline_ms),
                 "order_type": "limit",
                 "limit_price": limit_price,
                 "pending_timeout_min": pto,
                 "pending_deadline_ms": pending_deadline_ms,
+                "forward_end_ms": last_bar_ts,
             }
         entry = limit_price
 
     slip = float(cost["sl_slippage_buffer"])
     fee_rate = float(cost["taker_fee_rate"])
+    entry_fee_rate = (
+        float(cost["maker_fee_rate"])
+        if (order_type == "limit" and cost.get("maker_fee_rate") is not None)
+        else fee_rate
+    )
     orig_sl = sl
     orig_tp = tp
     base_risk = abs(entry - orig_sl)
@@ -227,12 +235,12 @@ def simulate_selected(
         part_px = float(partial_info["price"])
         rem_frac = 1.0 - os_partial_frac
         blended_exit = os_partial_frac * part_px + rem_frac * float(exit_price)
-        fee = fee_rate * (entry + os_partial_frac * part_px + rem_frac * float(exit_price))
+        fee = entry_fee_rate * entry + fee_rate * (os_partial_frac * part_px + rem_frac * float(exit_price))
         runner_exit_price = float(exit_price)
         exit_price = blended_exit
         partial_info = {**partial_info, "runner_exit_price": round(runner_exit_price, 8)}
     else:
-        fee = 2.0 * fee_rate * entry
+        fee = (entry_fee_rate + fee_rate) * entry
 
     gross = (exit_price - entry) if side == "long" else (entry - exit_price)
     net = gross - fee

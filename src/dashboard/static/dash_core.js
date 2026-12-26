@@ -39,6 +39,7 @@
       : o === "sl" ? badge("SL", "bear")
       : o === "manual" ? badge("MANUAL", "gold")
       : o === "timeout" ? badge("TIMEOUT", "warn")
+      : o === "no_fill" ? badge("NO FILL", "neutral")
       : badge(o || "—", "neutral");
   }
   function actualBadge(r) {
