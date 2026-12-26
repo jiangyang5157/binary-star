@@ -103,7 +103,8 @@ def test_plan_otoco_risk_sized_and_explicit_qty():
     assert plan["symbol"] == "BTCUSDT"
     assert plan["side"] == "LONG"
     assert plan["order_side"] == "BUY"
-    assert plan["qty"] == 0.0118
+    # effective risk/unit = 600 + 10 slip + 72.75 fee = 682.75 → floor(8/682.75, 4) = 0.0117
+    assert plan["qty"] == 0.0117
     assert plan["rr"] == 2.5
     assert plan["sl_limit_price"] < 47900.0
     assert plan["ignores_existing_position"] is True
@@ -112,7 +113,7 @@ def test_plan_otoco_risk_sized_and_explicit_qty():
     res = execute_otoco(plan, client=client)
     assert res["submitted"] is True
     assert res["order_list_id"] == 998877
-    assert client.otoco_calls[0]["qty"] == 0.0118
+    assert client.otoco_calls[0]["qty"] == 0.0117
     assert client.otoco_calls[0]["side"] == "BUY"
 
 

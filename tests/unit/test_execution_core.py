@@ -198,7 +198,7 @@ def test_sizing_risk_base_is_cap_then_equity_and_min_qty(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path, monkeypatch)
     v = _view(TS, "sizing")
     r = _runner(cfg, tmp_path, source=SeqSource([v]))
-    r.cap_usdt = 100.0; r.balance_usdt = 1000.0
+    r.cap_usdt = 200.0; r.balance_usdt = 1000.0
     q_cap = r.size(v.intent)
     r.cap_usdt = None
     q_equity = r.size(v.intent)

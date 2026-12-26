@@ -74,7 +74,7 @@ def test_dashboard_request_action_and_client_error_logs(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
     # Fast 2xx read-only preflight returns X-Request-ID but does not spam app.jsonl (P1-14)
-    resp = c.get("/api/live/preflight", params={"symbol": ROOT, "cap_usdt": 100,
+    resp = c.get("/api/live/preflight", params={"symbol": ROOT, "cap_usdt": 200,
                                                       "risk_pct": 0.5, "balance_usdt": 1000,
                                                       "strategy_mode": "python"})
     assert resp.status_code == 200 and resp.json()["ok"] is True

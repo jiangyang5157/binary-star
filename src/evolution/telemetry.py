@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -93,13 +94,27 @@ def utc_session_label(ts_ms: Optional[int]) -> str:
     return "late_us"
 
 
-def confidence_bucket(conf: Optional[float]) -> str:
-    """Bucket LLM self-reported confidence into comparable bins."""
-    if conf is None:
-        return "unknown"
+def sanitize_confidence(conf: Any) -> Optional[float]:
+    """Normalize self-reported LLM confidence to [0.0, 1.0] (accepts 0..100 percentages), else None."""
+    if conf is None or isinstance(conf, bool):
+        return None
     try:
         v = float(conf)
     except (TypeError, ValueError):
+        return None
+    if not math.isfinite(v):
+        return None
+    if 1.0 < v <= 100.0:
+        v = v / 100.0
+    if v < 0.0 or v > 1.0:
+        return None
+    return round(v, 4)
+
+
+def confidence_bucket(conf: Optional[float]) -> str:
+    """Bucket LLM self-reported confidence into comparable bins."""
+    v = sanitize_confidence(conf)
+    if v is None:
         return "unknown"
     if v < 0.55:
         return "<0.55"
@@ -151,11 +166,7 @@ def extract_attribution_tags(
     order_type = "limit" if action == "LIMIT" else ("market" if action == "MARKET" else None)
     side = str(order.get("side") or "").upper() or None
     vh = order.get("valid_for_hours")
-    conf = dec.get("confidence")
-    try:
-        conf_f = round(float(conf), 4) if conf is not None else None
-    except (TypeError, ValueError):
-        conf_f = None
+    conf_f = sanitize_confidence(dec.get("confidence"))
 
     cutoff_ms = rec.get("decision_as_of_ms") or rec.get("information_cutoff_ms")
     tr = rec.get("transport") if isinstance(rec.get("transport"), dict) else {}

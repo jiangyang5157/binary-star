@@ -7,8 +7,9 @@
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
+from decimal import Decimal, ROUND_DOWN
+import math
 from typing import Any, Optional
 
 from src.pipeline.symbol_config import load_symbol_config
@@ -22,18 +23,24 @@ class ExecutorConfig:
     min_order_qty: float = 0.001
     sl_slippage_buffer: float = 0.0
     taker_fee_rate: float = 0.001
+    maker_fee_rate: Optional[float] = None
+    min_notional_usdt: float = 5.0
 
 
 def load_executor_config(symbol: str) -> ExecutorConfig:
     cfg = load_symbol_config(symbol)
-    from src.execution.audit_params import taker_fee_rate
+    from src.execution.audit_params import cost_model
+    cm = cost_model(symbol)
+    min_notional = float(cfg.get("min_notional_usdt", 5.0))
     return ExecutorConfig(
         symbol=symbol,
         precision_qty=int(cfg["precision_qty"]),
         precision_price=int(cfg["precision_price"]),
         min_order_qty=float(cfg["min_order_qty"]),
-        sl_slippage_buffer=float(cfg["sl_slippage_buffer"]),
-        taker_fee_rate=float(taker_fee_rate()),
+        sl_slippage_buffer=float(cm.get("sl_slippage_buffer", cfg["sl_slippage_buffer"])),
+        taker_fee_rate=float(cm["taker_fee_rate"]),
+        maker_fee_rate=float(cm["maker_fee_rate"]),
+        min_notional_usdt=max(0.0, min_notional),
     )
 
 
@@ -47,20 +54,53 @@ def buffered_sl(sl: float, buffer: float, direction: str) -> float:
     return sl + (buffer if direction == "SHORT" else -buffer)
 
 
+def floor_decimal_qty(qty: float, precision_qty: int) -> float:
+    """Exact Decimal ROUND_DOWN lot flooring (prevents IEEE-754 drift like 0.29*100 -> 28.9999 -> 0.28)."""
+    if not math.isfinite(qty) or qty <= 0:
+        return 0.0
+    prec = max(0, int(precision_qty))
+    q = Decimal(f"{qty:.12f}")
+    step = Decimal("1") if prec == 0 else Decimal("1").scaleb(-prec)
+    return float(q.quantize(step, rounding=ROUND_DOWN))
+
+
+def round_trip_fee_per_unit(entry: float, cfg: ExecutorConfig, *,
+                            fee: Optional[float] = None, order_type: str = "market") -> float:
+    """Per-unit round-trip fee in quote currency (limit pays maker+taker; market pays 2*taker)."""
+    taker = float(cfg.taker_fee_rate if fee is None else fee)
+    if str(order_type or "market").lower() == "limit":
+        maker = float(cfg.maker_fee_rate if (fee is None and cfg.maker_fee_rate is not None) else taker)
+        return (maker + taker) * entry
+    return 2.0 * taker * entry
+
+
+def effective_risk_per_unit(entry: float, sl: float, cfg: ExecutorConfig, *,
+                            fee: Optional[float] = None, order_type: str = "market") -> float:
+    """Per-unit worst-case risk = |entry - sl| + sl_slippage_buffer + round-trip fee."""
+    return abs(entry - sl) + max(0.0, float(cfg.sl_slippage_buffer or 0.0)) + round_trip_fee_per_unit(
+        entry, cfg, fee=fee, order_type=order_type
+    )
+
+
 def target_qty(entry: float, sl: float, cap_usdt: float, risk_usdt: float,
-               cfg: ExecutorConfig, fee: Optional[float] = None) -> float:
-    """仓位 = risk_usdt / (|entry-sl| + 往返手续费)；名义价值不超过 cap。"""
-    fee = cfg.taker_fee_rate if fee is None else fee
-    risk = abs(entry - sl)
-    effective = risk + 2 * fee * entry
+               cfg: ExecutorConfig, fee: Optional[float] = None,
+               *, order_type: str = "market", check_min_notional: bool = True) -> float:
+    """仓位 = risk_usdt / (|entry-sl| + sl_slippage_buffer + 往返手续费)；名义价值不超过 cap，校验 min_qty 与 MIN_NOTIONAL。"""
+    if not (math.isfinite(entry) and math.isfinite(sl) and math.isfinite(cap_usdt) and math.isfinite(risk_usdt)):
+        return 0.0
+    if entry <= 0 or sl <= 0 or cap_usdt <= 0 or risk_usdt <= 0 or abs(entry - sl) <= 0:
+        return 0.0
+    effective = effective_risk_per_unit(entry, sl, cfg, fee=fee, order_type=order_type)
     if effective <= 0:
         return 0.0
-    qty = risk_usdt / effective
-    if entry > 0:
-        qty = min(qty, cap_usdt / entry)
-    factor = 10 ** cfg.precision_qty
-    qty = math.floor(qty * factor) / factor
-    return qty if qty >= cfg.min_order_qty else 0.0
+    qty = min(risk_usdt / effective, cap_usdt / entry)
+    qty = floor_decimal_qty(qty, cfg.precision_qty)
+    if qty < cfg.min_order_qty:
+        return 0.0
+    min_notional = float(getattr(cfg, "min_notional_usdt", 0.0) or 0.0)
+    if check_min_notional and min_notional > 0 and (qty * entry) < min_notional:
+        return 0.0
+    return qty
 
 
 class Executor:

@@ -379,8 +379,9 @@ def dashboard_live_preflight(
             "take_profit": intent.take_profit,
             "cap_usdt": cap_usdt, "balance_usdt": balance_usdt,
             "equity_source": equity_source,
-            "exchange_min_notional_checked": False,
-            "note": "risk base = cap if cap set, else equity; qty below min_order_qty → skip (no round-up)",
+            "exchange_min_notional_checked": bool(cfg_exec.min_notional_usdt > 0),
+            "min_notional_usdt": cfg_exec.min_notional_usdt,
+            "note": "risk base = cap if cap set, else equity; qty below min_order_qty or min_notional → skip (no round-up)",
         })
         return out
     except Exception as e:  # noqa: BLE001

@@ -239,12 +239,19 @@ def _forecast_facts(inp: dict, risk_pct: float, reward_pct: float,
     fc = inp.get("forecast") or {}
     out = {}
     for t in fc.get("targets") or []:
-        if not t.get("available") or not t.get("quantiles"):
+        if not t.get("available"):
+            continue
+        q = t.get("quantiles")
+        if not isinstance(q, list) or not q:
             continue
         tid = t["target_id"]
-        q = t["quantiles"]
+        levels = t.get("quantile_levels") if isinstance(t.get("quantile_levels"), list) else []
+        if levels and len(levels) == len(q):
+            q50_idx = min(range(len(levels)), key=lambda i: abs(float(levels[i]) - 0.5))
+        else:
+            q50_idx = len(q) // 2
         e = {"horizon_hours": t.get("horizon_hours"), "unit": t.get("unit"),
-             "q10": q[0], "q50": q[4], "q90": q[-1]}
+             "q10": q[0], "q50": q[q50_idx], "q90": q[-1]}
         if t.get("unit") == "high_low_span_pct":
             q50 = _num(e["q50"])
             e["risk_pct_over_q50_span"] = _ratio(risk_pct, q50)
@@ -257,6 +264,37 @@ def _forecast_facts(inp: dict, risk_pct: float, reward_pct: float,
             "max_available_horizon_hours": max(horizons) if horizons else None,
             "horizons_at_least_valid_for_hours": [t["target_id"] for t in fc.get("targets") or []
                                                   if t.get("available") and t.get("horizon_hours", 0) >= valid_for_hours]}
+
+
+def _resolve_costs_from_input(inp: dict, symbol: Optional[str] = None) -> tuple[float, float, float]:
+    """Return (taker_fee_rate, maker_fee_rate, sl_slippage_buffer) failing closed to canonical config."""
+    acct = (inp or {}).get("account_context") or {}
+    sym = str(symbol or (inp or {}).get("symbol") or "").upper()
+    cm: dict = {}
+    if sym:
+        try:
+            from src.execution.audit_params import cost_model
+            cm = cost_model(sym)
+        except Exception:  # noqa: BLE001
+            cm = {}
+    default_taker = _num(cm.get("taker_fee_rate"))
+    if default_taker is None:
+        try:
+            from src.execution.audit_params import taker_fee_rate
+            default_taker = float(taker_fee_rate())
+        except Exception:  # noqa: BLE001
+            default_taker = 0.00075
+    taker = _num(acct.get("taker_fee_rate"))
+    if taker is None or taker < 0:
+        taker = float(default_taker)
+    maker = _num(acct.get("maker_fee_rate"))
+    if maker is None or maker < 0:
+        cm_maker = _num(cm.get("maker_fee_rate"))
+        maker = float(cm_maker) if cm_maker is not None else taker
+    slip = _num(acct.get("sl_slippage_buffer"))
+    if slip is None or slip < 0:
+        slip = float(_num(cm.get("sl_slippage_buffer")) or 0.0)
+    return taker, maker, slip
 
 
 def compute_facts(inp: dict, decision: dict) -> dict:
@@ -273,17 +311,25 @@ def compute_facts(inp: dict, decision: dict) -> dict:
     obs = inp.get("observation") or {}
     atr_m = _atr(obs, "micro")
     atr_h = _atr(obs, "macro")
-    fee = _num((inp.get("account_context") or {}).get("taker_fee_rate")) or 0.0
+    taker, maker, slip = _resolve_costs_from_input(inp)
+    fee_rt = (maker + taker) * entry if action == "LIMIT" else (2.0 * taker * entry)
+    fee_r = (fee_rt / risk) if risk > 0 else None
+    eff_risk_net = risk + slip + fee_rt
+    rr_net = ((reward - fee_rt) / eff_risk_net) if eff_risk_net > 0 else None
     right = lambda x: _round(x, 3)
     facts = {
         "schema": "llm_strategy_facts/v1",
         "applicable": True,
         "rr_gross": right(reward / risk) if risk else None,
+        "rr_net": right(rr_net),
         "risk_pct": _round(risk / ref * 100.0, 4),
         "reward_pct": _round(reward / ref * 100.0, 4),
+        "risk_from_entry_pct": _round(risk / entry * 100.0, 4) if entry > 0 else None,
         "entry_distance_from_reference_pct": _round((entry - ref) / ref * 100.0, 4),
-        "fee_r_estimate": _round((2.0 * fee * entry) / risk, 4) if risk else None,
-        "taker_fee_rate": fee,
+        "fee_r_estimate": _round(fee_r, 4),
+        "taker_fee_rate": taker,
+        "maker_fee_rate": maker,
+        "sl_slippage_buffer": slip,
         "atr": {"micro_15m": atr_m, "macro_1h": atr_h},
     }
     for label, atr in (("micro", atr_m), ("macro", atr_h)):
@@ -304,38 +350,48 @@ def compute_facts(inp: dict, decision: dict) -> dict:
 
 
 def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
-    """Deterministic qty from input account_context; separate from validation."""
+    """Deterministic qty from input account_context; uses shared ExecutorConfig + MIN_NOTIONAL."""
     action = decision.get("action")
     if action not in ("LIMIT", "MARKET") or not isinstance(decision.get("order"), dict):
         return None
-    from src.execution.executor import load_executor_config, target_qty
+    from src.execution.executor import effective_risk_per_unit, load_executor_config, target_qty
 
     order = decision["order"]
     acct = inp.get("account_context") or {}
     entry = float(order["limit_price"]) if action == "LIMIT" else float(inp["reference_price"])
     sl = float(order["stop_loss"])
     numbers = account_cap_risk(acct)
-    fee = _num(acct.get("taker_fee_rate")) or 0.0
-    if numbers is None or entry <= 0 or sl == entry:
+    if numbers is None or entry <= 0 or sl <= 0 or sl == entry:
         return {"feasible": False, "reason": "missing account_context or invalid prices",
                 "binding_constraint": "none"}
     risk_budget, cap = numbers["risk_budget_usdt"], numbers["cap_usdt"]
     ex = load_executor_config(symbol)
-    effective = abs(entry - sl) + 2.0 * fee * entry
+    acct_fee = _num(acct.get("taker_fee_rate"))
+    fee_override = float(acct_fee) if (acct_fee is not None and acct_fee >= 0) else None
+    otype = action.lower()
+    effective = effective_risk_per_unit(entry, sl, ex, fee=fee_override, order_type=otype)
     if effective <= 0:
         return {"feasible": False, "reason": "effective_delta_nonpositive",
                 "binding_constraint": "none"}
     qty_by_risk = risk_budget / effective
     qty_by_cap = cap / entry
-    qty = target_qty(entry, sl, cap, risk_budget, ex, fee=fee)
+    qty_no_notional = target_qty(entry, sl, cap, risk_budget, ex, fee=fee_override,
+                                 order_type=otype, check_min_notional=False)
+    qty = target_qty(entry, sl, cap, risk_budget, ex, fee=fee_override,
+                     order_type=otype, check_min_notional=True)
     feasible = qty > 0
-    if qty <= 0:
+    reason = ""
+    if qty_no_notional <= 0:
         binding = "min_qty"
+        reason = "below_min_qty"
+    elif qty <= 0:
+        binding = "min_notional"
+        reason = "below_min_notional"
     elif qty_by_risk <= qty_by_cap:
         binding = "risk"
     else:
         binding = "notional"
-    return {
+    out = {
         "qty_by_risk": round(qty_by_risk, 8), "qty_by_cap": round(qty_by_cap, 8),
         "qty": qty, "notional_usdt": round(qty * entry, 4),
         "effective_delta": round(effective, 6),
@@ -344,19 +400,40 @@ def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
         "risk_pct": round(numbers["risk_pct"], 8),
         "risk_budget_usdt": round(risk_budget, 8), "cap_usdt": round(cap, 8),
         "precision_qty": ex.precision_qty, "min_order_qty": ex.min_order_qty,
+        "min_notional_usdt": ex.min_notional_usdt,
     }
+    if reason:
+        out["reason"] = reason
+    return out
 
 
 @dataclass(frozen=True)
 class HardGuardConfig:
     max_fee_r: float = 0.25
     min_rr_gross: float = 1.0
+    min_rr_net: float = 0.85
+    max_stop_distance_pct: float = 25.0
+    max_limit_distance_pct: float = 15.0
+    max_market_age_seconds: int = 300
 
-    def to_dict(self) -> dict[str, float]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
 DEFAULT_HARD_GUARD = HardGuardConfig()
+_HARD_GUARD_KEYS = set(HardGuardConfig.__dataclass_fields__.keys())
+
+
+def _parse_hg_float(sec: dict, key: str, default: float, *, lo: float, hi: Optional[float] = None, strict_lo: bool = False) -> float:
+    raw = sec.get(key, default)
+    if raw is None or isinstance(raw, bool):
+        raise ValueError(f"hard_guard.{key} must be numeric, got {raw!r}")
+    val = float(raw)
+    if not math.isfinite(val):
+        raise ValueError(f"hard_guard.{key} must be finite, got {val}")
+    if (val <= lo if strict_lo else val < lo) or (hi is not None and val > hi):
+        raise ValueError(f"hard_guard.{key} out of bounds: {val}")
+    return val
 
 
 def load_hard_guard_config(path: str = "config/llm_strategy.yaml") -> HardGuardConfig:
@@ -369,29 +446,45 @@ def load_hard_guard_config(path: str = "config/llm_strategy.yaml") -> HardGuardC
         return DEFAULT_HARD_GUARD
     if not isinstance(sec, dict):
         raise ValueError("llm_strategy.yaml: hard_guard must be a mapping")
-    raw_fee = sec.get("max_fee_r", DEFAULT_HARD_GUARD.max_fee_r)
-    raw_rr = sec.get("min_rr_gross", DEFAULT_HARD_GUARD.min_rr_gross)
-    if isinstance(raw_fee, bool) or isinstance(raw_rr, bool):
-        raise ValueError("hard_guard thresholds must be numeric")
-    max_fee_r = float(raw_fee)
-    min_rr_gross = float(raw_rr)
-    if not math.isfinite(max_fee_r) or max_fee_r < 0.0 or max_fee_r > 2.0:
-        raise ValueError(f"hard_guard.max_fee_r must be in [0, 2.0], got {max_fee_r}")
-    if not math.isfinite(min_rr_gross) or min_rr_gross <= 0.0:
-        raise ValueError(f"hard_guard.min_rr_gross must be > 0, got {min_rr_gross}")
-    return HardGuardConfig(max_fee_r=max_fee_r, min_rr_gross=min_rr_gross)
+    unknown = sorted(set(sec) - _HARD_GUARD_KEYS)
+    if unknown:
+        raise ValueError(f"llm_strategy.yaml: unknown hard_guard keys: {unknown}")
+    max_fee_r = _parse_hg_float(sec, "max_fee_r", DEFAULT_HARD_GUARD.max_fee_r, lo=0.0, hi=2.0)
+    min_rr_gross = _parse_hg_float(sec, "min_rr_gross", DEFAULT_HARD_GUARD.min_rr_gross, lo=0.0, strict_lo=True)
+    min_rr_net = _parse_hg_float(sec, "min_rr_net", DEFAULT_HARD_GUARD.min_rr_net, lo=0.0, strict_lo=True)
+    max_stop = _parse_hg_float(sec, "max_stop_distance_pct", DEFAULT_HARD_GUARD.max_stop_distance_pct, lo=0.0, hi=100.0, strict_lo=True)
+    max_limit = _parse_hg_float(sec, "max_limit_distance_pct", DEFAULT_HARD_GUARD.max_limit_distance_pct, lo=0.0, hi=100.0, strict_lo=True)
+    raw_age = sec.get("max_market_age_seconds", DEFAULT_HARD_GUARD.max_market_age_seconds)
+    if raw_age is None or isinstance(raw_age, bool) or int(raw_age) <= 0:
+        raise ValueError(f"hard_guard.max_market_age_seconds must be positive int, got {raw_age!r}")
+    return HardGuardConfig(
+        max_fee_r=max_fee_r,
+        min_rr_gross=min_rr_gross,
+        min_rr_net=min_rr_net,
+        max_stop_distance_pct=max_stop,
+        max_limit_distance_pct=max_limit,
+        max_market_age_seconds=int(raw_age),
+    )
 
 
-def _resolve_hard_guard(max_fee_r: Optional[float], min_rr_gross: Optional[float]) -> tuple[float, float]:
-    if max_fee_r is not None and min_rr_gross is not None:
-        return float(max_fee_r), float(min_rr_gross)
+def _resolve_hard_guard(
+    max_fee_r: Optional[float],
+    min_rr_gross: Optional[float],
+    min_rr_net: Optional[float] = None,
+) -> HardGuardConfig:
     try:
         hg = load_hard_guard_config()
-    except Exception:  # noqa: BLE001 - fallback for synthetic unit test roots
+    except Exception as exc:  # noqa: BLE001 - fallback for synthetic unit test roots
+        from src.utils.run_log import log_event
+        log_event("hard_guard", "config_fallback", level="warn", error=str(exc)[:200])
         hg = DEFAULT_HARD_GUARD
-    return (
-        float(hg.max_fee_r if max_fee_r is None else max_fee_r),
-        float(hg.min_rr_gross if min_rr_gross is None else min_rr_gross),
+    return HardGuardConfig(
+        max_fee_r=float(hg.max_fee_r if max_fee_r is None else max_fee_r),
+        min_rr_gross=float(hg.min_rr_gross if min_rr_gross is None else min_rr_gross),
+        min_rr_net=float(hg.min_rr_net if min_rr_net is None else min_rr_net),
+        max_stop_distance_pct=hg.max_stop_distance_pct,
+        max_limit_distance_pct=hg.max_limit_distance_pct,
+        max_market_age_seconds=hg.max_market_age_seconds,
     )
 
 
@@ -403,24 +496,34 @@ def check_live_hard_guard(
     *,
     max_fee_r: Optional[float] = None,
     min_rr_gross: Optional[float] = None,
+    min_rr_net: Optional[float] = None,
+    now_ms: Optional[int] = None,
+    decision_as_of_ms: Optional[int] = None,
 ) -> dict:
     """Hard safety gate for unattended automated Live execution (not used by manual Tools).
 
-    HOLD is always allowed. LIMIT must pass structural validity (including non-crossing
-    limit_price vs reference_price), minimum gross RR, maximum fee-to-risk drag, and
-    feasible sizing.
+    Enforces structural validity (including HOLD), minimum gross & fee-adjusted net RR,
+    maximum fee-to-risk drag, stop/limit distance sanity bounds, MARKET staleness TTL,
+    and feasible sizing (qty >= min_order_qty & notional >= MIN_NOTIONAL).
     """
-    eff_max_fee_r, eff_min_rr = _resolve_hard_guard(max_fee_r, min_rr_gross)
+    hg = _resolve_hard_guard(max_fee_r, min_rr_gross, min_rr_net)
     blocks: list[str] = []
     if not isinstance(decision, dict):
         return {"allowed": False, "blocks": ["decision_not_object"]}
     action = decision.get("action")
+    ref = _num((inp or {}).get("reference_price"))
     if action == "HOLD":
-        return {"allowed": True, "blocks": []}
+        if ref is not None and ref > 0:
+            val_h = validate_proposal(decision, ref)
+            if not val_h.get("valid"):
+                for err in val_h.get("errors") or []:
+                    blocks.append(f"structural:{err}")
+        elif decision.get("order") is not None:
+            blocks.append("structural:HOLD requires order=null")
+        return {"allowed": not blocks, "blocks": blocks}
     if action not in ("LIMIT", "MARKET"):
         return {"allowed": False, "blocks": [f"unsupported_action:{action}"]}
 
-    ref = _num((inp or {}).get("reference_price"))
     if ref is None or ref <= 0:
         blocks.append("missing_reference_price")
     else:
@@ -428,17 +531,38 @@ def check_live_hard_guard(
         if not val.get("valid"):
             for err in val.get("errors") or []:
                 blocks.append(f"structural:{err}")
+        order = decision.get("order") if isinstance(decision.get("order"), dict) else {}
+        entry = _num(order.get("limit_price")) if action == "LIMIT" else ref
+        sl = _num(order.get("stop_loss"))
+        if entry is not None and entry > 0 and sl is not None and sl > 0:
+            stop_dist_pct = abs(entry - sl) / entry * 100.0
+            if stop_dist_pct > hg.max_stop_distance_pct:
+                blocks.append(f"stop_distance_too_wide:{stop_dist_pct:.2f}%>{hg.max_stop_distance_pct}%")
+        if action == "LIMIT" and entry is not None and entry > 0:
+            lim_dist_pct = abs(entry - ref) / ref * 100.0
+            if lim_dist_pct > hg.max_limit_distance_pct:
+                blocks.append(f"limit_distance_too_far:{lim_dist_pct:.2f}%>{hg.max_limit_distance_pct}%")
+
+    if action == "MARKET" and now_ms is not None and decision_as_of_ms is not None:
+        age_sec = (int(now_ms) - int(decision_as_of_ms)) / 1000.0
+        if age_sec > hg.max_market_age_seconds:
+            blocks.append(f"market_stale:{int(age_sec)}s>{hg.max_market_age_seconds}s")
 
     f = facts if isinstance(facts, dict) else None
     if f is None or not f.get("applicable"):
         blocks.append("missing_facts")
     else:
         rr = _num(f.get("rr_gross"))
-        if rr is None or rr < eff_min_rr:
-            blocks.append(f"rr_gross_below_min:{rr}<{eff_min_rr}")
+        if rr is None or rr < hg.min_rr_gross:
+            blocks.append(f"rr_gross_below_min:{rr}<{hg.min_rr_gross}")
         fee_r = _num(f.get("fee_r_estimate"))
-        if fee_r is None or fee_r > eff_max_fee_r:
-            blocks.append(f"fee_r_above_max:{fee_r}>{eff_max_fee_r}")
+        if fee_r is None or fee_r > hg.max_fee_r:
+            blocks.append(f"fee_r_above_max:{fee_r}>{hg.max_fee_r}")
+        rr_net = _num(f.get("rr_net"))
+        if rr_net is None and rr is not None and fee_r is not None and (1.0 + fee_r) > 0:
+            rr_net = (rr - fee_r) / (1.0 + fee_r)
+        if rr_net is not None and rr_net < hg.min_rr_net:
+            blocks.append(f"rr_net_below_min:{rr_net:.3f}<{hg.min_rr_net}")
 
     s = sizing if isinstance(sizing, dict) else None
     if s is None or not s.get("feasible") or (_num(s.get("qty")) or 0.0) <= 0:

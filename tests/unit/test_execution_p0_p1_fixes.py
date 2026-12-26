@@ -385,7 +385,8 @@ def test_p0_8_limit_sizing_uses_limit_price_and_open_risk_uses_fill_or_limit(tmp
                               min_order_qty=0.001, sl_slippage_buffer=10.0, taker_fee_rate=0.00075)
     sp = preview_sizing(intent, cfg_exec, cap_usdt=1000.0)
     assert sp.ok is True
-    assert sp.qty == pytest.approx(0.0148, abs=1e-4)
+    # effective risk/unit = (48500-47900) + 10.0 slip + 2*0.00075*48500 = 682.75 → floor(10/682.75, 4) = 0.0146
+    assert sp.qty == pytest.approx(0.0146, abs=1e-4)
     assert sp.notional_usdt == pytest.approx(sp.qty * 48500.0, rel=1e-6)
 
     # LiveLoop._open_risk: pending limit uses limit_price; filled open uses filled price/qty
