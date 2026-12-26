@@ -1,15 +1,14 @@
+import math
 import os
 import requests
 from datetime import datetime, timezone
-from typing import Dict, List, Any, Optional
+from typing import Callable, Dict, List, Any, Optional
 
 from binance.um_futures import UMFutures
 from binance.error import ClientError, ServerError
-import yaml
 import tenacity
 from src.utils.logger_utils import setup_logger
-from src.infrastructure.binance.net_config import get_api_timeout_seconds
-from src.utils.path_utils import resolve_project_root
+from src.infrastructure.binance.net_config import get_api_timeout_seconds, load_binance_net_config
 
 from src.infrastructure.exchange.base_client import AbstractExchangeClient
 from src.infrastructure.exchange.models import (
@@ -59,9 +58,8 @@ class BinanceFuturesClient(AbstractExchangeClient):
             except (ValueError, TypeError):
                 self.timeout = 30
         else:
-            # Load network config BEFORE creating client — fail fast on bad config
-            self.network_cfg = self._load_network_config()
-            binance_net = self.network_cfg.get('network', {}).get('binance', {})
+            binance_net = load_binance_net_config()
+            self.network_cfg = {"network": {"binance": binance_net}}
             self.timeout = get_api_timeout_seconds()
         try:
             self.retry_count = int(binance_net.get('retry_count', 3))
@@ -94,20 +92,75 @@ class BinanceFuturesClient(AbstractExchangeClient):
         )
 
     def _load_network_config(self) -> Dict[str, Any]:
-        """Loads the global configuration from YAML (for network settings)."""
+        """Load the canonical ``network.binance`` settings from ``config/system.yaml``."""
+        return {"network": {"binance": load_binance_net_config()}}
+
+    @staticmethod
+    def _parse_finite(rec: dict, field: str) -> Optional[float]:
+        raw = rec.get(field)
+        if raw is None or raw == "":
+            return None
         try:
-            cfg_path = os.path.join(resolve_project_root(), "config", "global_config.yaml")
-            if os.path.exists(cfg_path):
-                with open(cfg_path, 'r') as f:
-                    return yaml.safe_load(f)
-        except Exception as e:
-            logger.error(f"load config failed | file=global_config.yaml | error={e}")
-            raise
-        return {}
+            v = float(raw)
+        except (TypeError, ValueError):
+            return None
+        return v if math.isfinite(v) else None
+
+    def _paginate_derived(
+        self,
+        method_name: str,
+        call_fn: Callable[[dict], Any],
+        *,
+        ts_key: str,
+        max_page: int,
+        limit: int,
+        kwargs: Dict[str, Any],
+    ) -> List[dict]:
+        """Fetch time-series derived stats with safe page cap & forward pagination across [startTime, endTime]."""
+        page_limit = max(1, min(int(limit or max_page), max_page))
+        cur = dict(kwargs)
+        has_window = "startTime" in cur and "endTime" in cur
+        if not has_window:
+            for attempt in self._get_retryer(method_name):
+                with attempt:
+                    return list(call_fn({**cur, "limit": page_limit}) or [])
+
+        end_ms = int(cur["endTime"])
+        seen: Dict[int, dict] = {}
+        max_pages = 30
+        for _ in range(max_pages):
+            if int(cur["startTime"]) > end_ms:
+                break
+            chunk: List[dict] = []
+            for attempt in self._get_retryer(method_name):
+                with attempt:
+                    chunk = list(call_fn({**cur, "limit": page_limit}) or [])
+            if not chunk:
+                break
+            max_ts = 0
+            for item in chunk:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    t = int(item.get(ts_key) or 0)
+                except (TypeError, ValueError):
+                    continue
+                if t > 0:
+                    seen[t] = item
+                    if t > max_ts:
+                        max_ts = t
+            if len(chunk) < page_limit or max_ts <= 0 or max_ts >= end_ms:
+                break
+            next_start = max_ts + 1
+            if next_start <= int(cur["startTime"]):
+                break
+            cur["startTime"] = next_start
+        return [seen[t] for t in sorted(seen)]
 
     # --- Technical Market Data ---
 
     def fetch_historical_klines(self, symbol: str, interval: str, limit: int, **kwargs: Any) -> List[KlineData]:
+        raise_on_error = bool(kwargs.pop("raise_on_error", False))
         try:
             MAX_CHUNK = 1000
             
@@ -163,11 +216,15 @@ class BinanceFuturesClient(AbstractExchangeClient):
             
         except (ClientError, ServerError, requests.exceptions.RequestException) as e:
             logger.error(f"klines fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}")
+            if raise_on_error:
+                raise
             return []
         except Exception as e:
             if isinstance(e, (KeyboardInterrupt, SystemExit)):
                 raise
             logger.error(f"kline pagination error | error={e}", exc_info=True)
+            if raise_on_error:
+                raise
             return []
 
     # NOTE: Data mappers below use .get() defaults (e.g., .get('field', 0)).
@@ -255,33 +312,38 @@ class BinanceFuturesClient(AbstractExchangeClient):
                     logger.debug(f"OI skipped | symbol={symbol} | reason=30-day limit")
                     return []
                 
-                # 2. Historical Sequence Fetch (Requires Period)
-                for attempt in self._get_retryer("open_interest_hist"):
-                    with attempt:
-                        resp = self.client.open_interest_hist(symbol=symbol, period=period, limit=limit, **kwargs)
-                
-                if not resp:
-                    return []
-                
-                return [
-                    OpenInterestData(
-                        symbol=symbol,
-                        open_interest=float(r.get('sumOpenInterest', 0)),
-                        timestamp=int(r.get('timestamp', 0))
-                    ) for r in resp
-                ]
+                # 2. Historical Sequence Fetch (Requires Period; Binance max page = 500)
+                resp = self._paginate_derived(
+                    "open_interest_hist",
+                    lambda p: self.client.open_interest_hist(symbol=symbol, period=period, **p),
+                    ts_key="timestamp",
+                    max_page=500,
+                    limit=limit,
+                    kwargs=kwargs,
+                )
+                out: List[OpenInterestData] = []
+                dropped = 0
+                for r in resp:
+                    val = self._parse_finite(r, "sumOpenInterest")
+                    ts = int(r.get("timestamp") or 0)
+                    if val is None or ts <= 0:
+                        dropped += 1
+                        continue
+                    out.append(OpenInterestData(symbol=symbol, open_interest=val, timestamp=ts))
+                if dropped:
+                    logger.warning(f"OI malformed records dropped | symbol={symbol} | dropped={dropped}")
+                return out
             
             # 3. Real-time Snapshot Fetch (No Period Required)
             for attempt in self._get_retryer("open_interest"):
                 with attempt:
                     resp = self.client.open_interest(symbol=symbol)
-                    return [
-                        OpenInterestData(
-                            symbol=symbol,
-                            open_interest=float(resp.get('openInterest', 0)),
-                            timestamp=int(resp.get('time', 0))
-                        )
-                    ]
+                    val = self._parse_finite(resp or {}, "openInterest")
+                    ts = int((resp or {}).get("time") or 0)
+                    if val is None or ts <= 0:
+                        logger.warning(f"OI snapshot malformed | symbol={symbol}")
+                        return []
+                    return [OpenInterestData(symbol=symbol, open_interest=val, timestamp=ts)]
         except (ClientError, ServerError, requests.exceptions.RequestException) as e:
             logger.error(f"OI fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}", exc_info=True)
             return []
@@ -296,32 +358,55 @@ class BinanceFuturesClient(AbstractExchangeClient):
             if 'endTime' in kwargs and not self._is_within_30_days(kwargs['endTime']):
                 logger.debug(f"L/S ratio skipped | symbol={symbol} | reason=30-day limit")
                 return []
-            
-            for attempt in self._get_retryer("long_short_account_ratio"):
-                with attempt:
-                    resp = self.client.long_short_account_ratio(symbol=symbol, period=period, limit=limit, **kwargs)
-                    return [
-                        RatioData(
-                            long_short_ratio=float(r.get('longShortRatio', 1.0)),
-                            timestamp=int(r.get('timestamp', 0))
-                        ) for r in resp
-                    ]
+            resp = self._paginate_derived(
+                "long_short_account_ratio",
+                lambda p: self.client.long_short_account_ratio(symbol=symbol, period=period, **p),
+                ts_key="timestamp",
+                max_page=500,
+                limit=limit,
+                kwargs=kwargs,
+            )
+            out: List[RatioData] = []
+            dropped = 0
+            for r in resp:
+                val = self._parse_finite(r, "longShortRatio")
+                ts = int(r.get("timestamp") or 0)
+                if val is None or ts <= 0:
+                    dropped += 1
+                    continue
+                out.append(RatioData(long_short_ratio=val, timestamp=ts))
+            if dropped:
+                logger.warning(f"L/S ratio malformed records dropped | symbol={symbol} | dropped={dropped}")
+            return out
         except (ClientError, ServerError, requests.exceptions.RequestException) as e:
             logger.error(f"L/S ratio fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}")
             return []
 
     def fetch_taker_long_short_ratio(self, symbol: str, period: str, limit: int = 1, **kwargs: Any) -> List[RatioData]:
         try:
-            for attempt in self._get_retryer("taker_long_short_ratio"):
-                with attempt:
-                    # SDK method: taker_long_short_ratio
-                    resp = self.client.taker_long_short_ratio(symbol=symbol, period=period, limit=limit, **kwargs)
-                    return [
-                        RatioData(
-                            long_short_ratio=float(r.get('buySellRatio', 1.0)),
-                            timestamp=int(r.get('timestamp', 0))
-                        ) for r in resp
-                    ]
+            if 'endTime' in kwargs and not self._is_within_30_days(kwargs['endTime']):
+                logger.debug(f"taker L/S ratio skipped | symbol={symbol} | reason=30-day limit")
+                return []
+            resp = self._paginate_derived(
+                "taker_long_short_ratio",
+                lambda p: self.client.taker_long_short_ratio(symbol=symbol, period=period, **p),
+                ts_key="timestamp",
+                max_page=500,
+                limit=limit,
+                kwargs=kwargs,
+            )
+            out: List[RatioData] = []
+            dropped = 0
+            for r in resp:
+                val = self._parse_finite(r, "buySellRatio")
+                ts = int(r.get("timestamp") or 0)
+                if val is None or ts <= 0:
+                    dropped += 1
+                    continue
+                out.append(RatioData(long_short_ratio=val, timestamp=ts))
+            if dropped:
+                logger.warning(f"taker L/S malformed records dropped | symbol={symbol} | dropped={dropped}")
+            return out
         except (ClientError, ServerError, requests.exceptions.RequestException) as e:
             logger.error(f"taker L/S ratio fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}", exc_info=True)
             return []
@@ -333,30 +418,55 @@ class BinanceFuturesClient(AbstractExchangeClient):
 
     def fetch_top_long_short_accounts(self, symbol: str, period: str, limit: int = 1, **kwargs: Any) -> List[RatioData]:
         try:
-            for attempt in self._get_retryer("top_long_short_account_ratio"):
-                with attempt:
-                    resp = self.client.top_long_short_account_ratio(symbol=symbol, period=period, limit=limit, **kwargs)
-                    return [
-                        RatioData(
-                            long_short_ratio=float(r.get('longShortRatio', 1.0)),
-                            timestamp=int(r.get('timestamp', 0))
-                        ) for r in resp
-                    ]
+            if 'endTime' in kwargs and not self._is_within_30_days(kwargs['endTime']):
+                logger.debug(f"top L/S ratio skipped | symbol={symbol} | reason=30-day limit")
+                return []
+            resp = self._paginate_derived(
+                "top_long_short_account_ratio",
+                lambda p: self.client.top_long_short_account_ratio(symbol=symbol, period=period, **p),
+                ts_key="timestamp",
+                max_page=500,
+                limit=limit,
+                kwargs=kwargs,
+            )
+            out: List[RatioData] = []
+            dropped = 0
+            for r in resp:
+                val = self._parse_finite(r, "longShortRatio")
+                ts = int(r.get("timestamp") or 0)
+                if val is None or ts <= 0:
+                    dropped += 1
+                    continue
+                out.append(RatioData(long_short_ratio=val, timestamp=ts))
+            if dropped:
+                logger.warning(f"top L/S malformed records dropped | symbol={symbol} | dropped={dropped}")
+            return out
         except (ClientError, ServerError, requests.exceptions.RequestException) as e:
             logger.error(f"top L/S ratio fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}")
             return []
 
     def fetch_funding_rate(self, symbol: str, limit: int = 100, **kwargs: Any) -> List[FundingRateData]:
         try:
-            for attempt in self._get_retryer("funding_rate"):
-                with attempt:
-                    resp = self.client.funding_rate(symbol=symbol, limit=limit, **kwargs)
-                    return [
-                        FundingRateData(
-                            funding_rate=float(r.get('fundingRate', 0)),
-                            timestamp=int(r.get('fundingTime', 0))
-                        ) for r in resp
-                    ]
+            resp = self._paginate_derived(
+                "funding_rate",
+                lambda p: self.client.funding_rate(symbol=symbol, **p),
+                ts_key="fundingTime",
+                max_page=1000,
+                limit=limit,
+                kwargs=kwargs,
+            )
+            out: List[FundingRateData] = []
+            dropped = 0
+            for r in resp:
+                val = self._parse_finite(r, "fundingRate")
+                ts = int(r.get("fundingTime") or 0)
+                if val is None or ts <= 0:
+                    dropped += 1
+                    continue
+                out.append(FundingRateData(funding_rate=val, timestamp=ts))
+            if dropped:
+                logger.warning(f"funding rate malformed records dropped | symbol={symbol} | dropped={dropped}")
+            return out
         except (ClientError, ServerError, requests.exceptions.RequestException) as e:
             logger.error(f"funding rate fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}")
             return []

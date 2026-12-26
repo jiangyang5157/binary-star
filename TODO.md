@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` · **405 tests passed** (incl. unified v2.1 Audit Layer w/ actual `no_fill` & auto-sync, v2 Evolution Layer, architecture hygiene & data GC) · `scripts/config_validate.py` 0 errors / 0 warnings.
+> **Snapshot**: branch `exp` · **410 tests passed** (incl. Step 1 fast-path/locked history, v2.1 Audit Layer, v2 Evolution Layer, architecture hygiene & data GC) · `scripts/config_validate.py` 0 errors / 0 warnings.
 > **Live status**: 5-symbol Real Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
@@ -121,7 +121,7 @@
      - `src/execution/live_loop.py` (1,164 → 663 lines) split with `live_snapshot.py`, `live_registry.py`.
      - `src/dashboard/static/dashboard.js` (1,186 → 145 lines) split into 5 page-scoped JS modules (`dash_core.js`, `dash_views.js`, `dash_analytics.js`, `dash_live.js`, `dashboard.js`).
   5. **TimesFM Warm Worker, Named Multi-Presets & Safe Data GC**: added lazy persistent `.venv-forecast` warm worker (`src/pipeline/forecast/warm_worker.py`, 10-min idle auto-exit + automatic one-shot fallback), `live_presets/v2` named multi-presets + explicit-confirmation `Start All` / `Stop All`, and `scripts/data_gc.py` (safe `--dry-run` default retention & orphan forecast cache GC).
-- [x] **Tests**: 405 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Tests**: 410 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 

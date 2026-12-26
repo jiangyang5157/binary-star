@@ -188,7 +188,7 @@ snapshot_download(
 
 ```bash
 python3 scripts/config_validate.py   # checks instruments, LLM, Light Gate, Hard Guard, One-Shot & forecast specs
-python3 -m pytest -q                 # 405 unit tests (SMTP globally blocked during tests)
+python3 -m pytest -q                 # 410 unit tests (SMTP globally blocked during tests)
 ```
 
 ### 5. Launch Dashboard & Start Paper Live

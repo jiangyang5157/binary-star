@@ -1,30 +1,30 @@
-# system.yaml — 系统底座（数据源 / 路径 / LLM），策略无关；改值影响所有 symbol。
-# 配置分层：system.yaml / timeframes/<id>/{profile,distill}.yaml / execution.yaml / visual.yaml /
-#           instruments.yaml（symbol 注册表+品种基线） / strategies/<name>/{config.yaml,schema.yaml,prompt.md,overrides/<SYMBOL>.yaml} / prompts/*.md
-#           （legacy：config/symbols/<SYMBOL>.yaml 与 strategies/<name>/symbols/<SYMBOL>.yaml 仍作为兼容层读取）
-# 周期/窗口/决策间隔等统一在 config/timeframes/<id>/（管理：python3 -m src.pipeline.profile）。
+# system.yaml — 系统底座（数据源 / 路径 / 传输），策略无关；改值影响所有 symbol。
+# 配置分层：
+#   - system.yaml                 : 数据根、周期 profile、衍生品采集开关、Binance HTTP 传输
+#   - instruments.yaml            : 品种注册表、精度/滑点/费率、可选稳定币执行对映射
+#   - timeframes/<id>/*.yaml      : micro/macro 周期、窗口、网格与派生 lookback
+#   - observation.yaml            : Step2 观测切片参数
+#   - llm_strategy.yaml           : LLM 策略模型、Light Gate 与 Hard Guard
+#   - execution.yaml              : 手续费基线与 One-Shot ExitPolicy v2
 
 data:
-  quote_currency: "USDT"          # 只支持 USDT 交易对（XAUT / BTC ...）
+  quote_currency: "USDT"          # 默认行情分析计价币种（执行层可按 instruments.yaml 映射到 FDUSD/USDC）
   root: "data/live_fut_15m"
-  spot_symbols: []   # all live symbols use USD-M futures data (Spot Margin execution)
-  cross_assets: ["BTCUSDT", "XAUTUSDT"]   # Step1 多品种对齐集合（跨品种相关/比值/相对强弱；同一 root 内 raw 需对齐）
-  profile: "15m_1h_m15"           # 当前 Timeframe Profile（15m micro × 1 = 15m decision；live 与 research 统一；manifest 必须匹配）。
-                                  # 周期/窗口/决策间隔/pending/派生 lookback 都由 profile 提供；换 profile 需独立数据根（manifest 校验）。
-  derive:                         # 衍生数据采集策略（全局；与交易周期无关）
-    # API 限制（均已按“有则存、无则注释/缺失”处理，不影响键与架构）：
-    # - klines: 单次 1000 根，client 自动分页；只存已收盘 bar。
-    # - OI / LS / taker LS / top LS 账户比: Binance 只保留 ~30 天 → store/history.py 用 29.4d 上限；
-    #   更早历史只能走 Binance Vision 归档（scripts/backfill_archive.py），不能靠 REST 回补。
-    # - funding_rate: 单次 ≤1000，节奏随 symbol（BTC 8h / XAUT 4h）；无分页，保留期内足够。
-    # - liquidations: Binance 无公开全市场清算接口（forceOrders 仅自己账户；allForceOrders 已废弃），
-    #   所以固定 false、按缺失处理；feature v2 标 available=false；不再尝试抓取。
-    liquidations: false            # API 无数据（见上）；保留 key 便于将来接 estimator/第三方
+  spot_symbols: []                # 全部实盘品种拉取 USD-M 永续行情+衍生品（执行层走 Spot Margin）
+  cross_assets: ["BTCUSDT", "XAUTUSDT"]   # Step1/Step2 多品种对齐集合（跨品种相关/比值/相对强弱）
+  profile: "15m_1h_m15"           # 当前 Timeframe Profile（15m micro / 1h macro；manifest 校验数据形状）
+  derive:                         # 衍生品数据采集策略（全局；与交易周期无关）
+    # API 限制（均已按“有则存、无则降级”处理）：
+    # - klines: 单次 1000 根，client 自动分页；只存已收盘且通过 OHLC 合法性校验的 bar。
+    # - OI / LS / taker LS / top LS: Binance REST 仅保留 ~30 天（29.4d 余量），单页上限 500 条已自动分页。
+    # - funding_rate: 单页 ≤1000 自动分页，结算节奏随 symbol（BTC 8h / XAUT 4h）。
+    # - liquidations: Binance 无公开全市场强平接口（allForceOrders 已废弃），固定 false，由 Step2 估算。
+    liquidations: false
     open_interest: true
     long_short_ratio: true        # 全市场账户多空比
-    taker_long_short_ratio: true   # 主动买卖量比（flow）
-    top_long_short_accounts: true  # 大户账户多空比
-    long_short_ratio_period: "1h" # 三类比例共用粒度（当前 1h，与 profile.derived_lookbacks 小时换算一致）
+    taker_long_short_ratio: true  # 主动买卖量比（flow）
+    top_long_short_accounts: true # 大户账户多空比
+    long_short_ratio_period: "1h" # 衍生品统计粒度（与 profile.derived_lookbacks 小时换算一致）
     funding_rate: true
 
 network:                          # Binance HTTP 传输（超时 / 重试）
@@ -32,22 +32,6 @@ network:                          # Binance HTTP 传输（超时 / 重试）
     api_timeout_seconds: 30
     retry_count: 2
 
-# LLM 只用于两处（decision / audit 全是本地计算，不调 LLM）：
-#   1) read（读盘；每 ts 1 次，主力成本）：采样参数是代码常量（src/pipeline/read.py：
-#      READ_TEMPERATURE=0.3、强制 JSON、thinking 关、max_tokens 用 API 默认）——不进 config/read_key；
-#      要改必须同步 bump keys.READ_VERSION（或以后启用 read_params_hash），否则会静默复用旧 read。
-#   2) advice（进化提议；1 次文本调用/轮，不按 key 复用、不进任何数据 hash）：采样参数在 llm.advice 可调。
-# 模型：deepseek-flash = V4.1 Flash（多模态，1M 上下文）；deepseek-v4-pro 目前也路由到 V4.1 Flash；
-#       deepseek-chat / deepseek-reasoner 已于 2026-07-24 停用。改 model 会进 read_key → 全量新读盘。
-llm:
-  provider: "deepseek"
-  model: "deepseek-flash"
-  base_url: "https://api.deepseek.com"
-  api_timeout_seconds: 240     # 单次调用超时（read 实测 avg ~8s；偶发几十秒~>60s）
-  advice:
-    temperature: 0.2
-    max_output_tokens: 2048
-    thinking: false
-
-# 数据根布局（固定）：
-#   <SYMBOL>/{raw,feature,read,decision,audit,patch,advice}/ + logs/app.jsonl
+# 数据根布局（每 symbol）：
+#   <SYMBOL>/{history,observation,llm_strategy_run,llm_outcome_audit,execution_outcome_audit,execution,live}/
+#   + forecast_input/ + evolution/ + logs/app.jsonl

@@ -21,12 +21,25 @@ class BinanceSpotKlinesClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = float(net.get("api_timeout_seconds", 30) or 30)
         self.retry_count = int(net.get("retry_count", 2) or 2)
+        self._session = requests.Session()
+
+    def close(self) -> None:
+        try:
+            self._session.close()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("spot client close failed | error=%s", exc)
+
+    def __enter__(self) -> "BinanceSpotKlinesClient":
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self.close()
 
     def _klines(self, params: Dict[str, Any]) -> List[List[Any]]:
         last_exc: Exception | None = None
         for attempt in range(max(1, self.retry_count + 1)):
             try:
-                r = requests.get(f"{self.base_url}/api/v3/klines", params=params, timeout=self.timeout)
+                r = self._session.get(f"{self.base_url}/api/v3/klines", params=params, timeout=self.timeout)
                 r.raise_for_status()
                 return r.json()
             except Exception as exc:  # noqa: BLE001 - retry public HTTP
@@ -37,6 +50,7 @@ class BinanceSpotKlinesClient:
 
     def fetch_historical_klines(self, symbol: str, interval: str, limit: int, **kwargs: Any) -> List[Any]:
         """Fetch up to ``limit`` bars, forwarding startTime/endTime (ms)."""
+        kwargs.pop("raise_on_error", None)
         start = kwargs.pop("startTime", None)
         end = kwargs.pop("endTime", None)
         remaining = int(limit or 1000)

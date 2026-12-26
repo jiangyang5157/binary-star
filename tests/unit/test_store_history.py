@@ -243,3 +243,181 @@ def test_history_cache_loaders_equivalent(tmp_path):
     for kind in ("open_interest", "long_short_ratio", "funding_rate"):
         assert cache.derived(SYMBOL, kind, cfg, end_ms=end) == history.load_derived(SYMBOL, kind, cfg, end_ms=end)
     assert cache.hits >= 1 or cache.misses >= 1
+
+
+def test_large_jsonl_tail_append_and_tail_seek_parity(tmp_path):
+    """Files > 256 KB use O(1) tail-append (same inode) and tail-seek matching full reads."""
+    from src.store.io import read_jsonl_since, read_jsonl_tail_before
+
+    cfg = _cfg(tmp_path)
+    n_init = 2200  # ~300 KB JSONL (> 256 KB threshold)
+    rows = [_bar(START + i * MICRO_MS, MICRO_MS, 100.0 + (i % 20) * 0.1) for i in range(n_init)]
+    p = history.klines_path(SYMBOL, "15m", cfg)
+    write_jsonl(p, rows)
+    assert p.stat().st_size > 262_144
+    inode_before = p.stat().st_ino
+
+    # Append strictly newer bar -> O(1) append keeps inode intact (no full rewrite)
+    new_bar = _bar(START + n_init * MICRO_MS, MICRO_MS, 105.0)
+    total = history.merge_klines(SYMBOL, "15m", [new_bar], cfg)
+    assert total == n_init + 1
+    assert p.stat().st_ino == inode_before
+
+    # Overlap tail (1 existing + 1 new) -> STILL O(1) append (same inode)
+    new_bar2 = _bar(START + (n_init + 1) * MICRO_MS, MICRO_MS, 106.0)
+    total2 = history.merge_klines(SYMBOL, "15m", [dict(new_bar, close=999.0), new_bar2], cfg)
+    assert total2 == n_init + 2
+    assert p.stat().st_ino == inode_before
+
+    # Tail-seek queries match exact expected slices & preserved first-write-wins
+    since_ts = START + (n_init - 5) * MICRO_MS
+    tail_rows = read_jsonl_since(p, "open_time", since_ts)
+    assert len(tail_rows) == 7
+    assert tail_rows[-2]["close"] == new_bar["close"]
+    assert tail_rows[-1]["close"] == new_bar2["close"]
+
+    before_rows = read_jsonl_tail_before(p, "open_time", START + (n_init - 1) * MICRO_MS, 10)
+    assert len(before_rows) == 10
+    assert before_rows[-1]["open_time"] == START + (n_init - 1) * MICRO_MS
+
+    # Prefix backfill falls back cleanly to atomic sorted rewrite
+    head_bar = _bar(START - MICRO_MS, MICRO_MS, 99.0)
+    total3 = history.merge_klines(SYMBOL, "15m", [head_bar], cfg)
+    assert total3 == n_init + 3
+    all_rows = history.load_klines(SYMBOL, "15m", cfg)
+    assert all_rows[0]["open_time"] == START - MICRO_MS
+    assert all_rows[-1]["open_time"] == new_bar2["open_time"]
+
+
+def test_ohlc_and_derived_validation_drops_corrupt_records(tmp_path):
+    cfg = _cfg(tmp_path)
+    good = _bar(START, MICRO_MS, 100.0)
+    bad_high = {**_bar(START + MICRO_MS, MICRO_MS, 100.0), "high": 99.0}
+    bad_low = {**_bar(START + 2 * MICRO_MS, MICRO_MS, 100.0), "low": 105.0}
+    bad_neg = {**_bar(START + 3 * MICRO_MS, MICRO_MS, 100.0), "close": -1.0}
+    bad_nan = {**_bar(START + 4 * MICRO_MS, MICRO_MS, 100.0), "open": float("nan")}
+    bad_vol = {**_bar(START + 5 * MICRO_MS, MICRO_MS, 100.0), "volume": -5.0}
+    total = history.merge_klines(SYMBOL, "15m", [good, bad_high, bad_low, bad_neg, bad_nan, bad_vol], cfg)
+    assert total == 1
+    assert [r["open_time"] for r in history.load_klines(SYMBOL, "15m", cfg)] == [START]
+
+    total_d = history.merge_derived(SYMBOL, "open_interest", [
+        {"ts": START, "open_interest": 1234.5},
+        {"ts": START + MACRO_MS, "open_interest": float("nan")},
+        {"ts": START + 2 * MACRO_MS, "open_interest": -10.0},
+    ], cfg)
+    assert total_d == 1
+
+
+def test_enrichment_derived_stale_fetches_only_stale_kind_tail(tmp_path):
+    """When taker_long_short_ratio lags while core 3 are fresh, ONLY taker_ls is fetched from its tail."""
+    import time
+
+    cfg = _cfg(tmp_path)
+    now = (int(time.time() * 1000) // MACRO_MS) * MACRO_MS
+    start = now - 3 * 86_400_000
+    # Seed fresh klines + fresh core 3 + fresh top_ls, but taker_ls ends 4h ago
+    micro = [_bar(t, MICRO_MS) for t in range(start, now, MICRO_MS)]
+    macro = [_bar(t, MACRO_MS) for t in range(start, now, MACRO_MS)]
+    write_jsonl(history.klines_path(SYMBOL, "15m", cfg), micro)
+    write_jsonl(history.klines_path(SYMBOL, "1h", cfg), macro)
+    history.merge_derived(SYMBOL, "open_interest", [{"ts": t, "open_interest": 100.0} for t in range(start, now, MACRO_MS)], cfg)
+    history.merge_derived(SYMBOL, "long_short_ratio", [{"ts": t, "long_short_ratio": 1.1} for t in range(start, now, MACRO_MS)], cfg)
+    history.merge_derived(SYMBOL, "funding_rate", [{"ts": t, "funding_rate": 0.0001} for t in range(start, now, 8 * MACRO_MS)], cfg)
+    history.merge_derived(SYMBOL, "top_long_short_accounts", [{"ts": t, "long_short_ratio": 1.2} for t in range(start, now, MACRO_MS)], cfg)
+    stale_end = now - 4 * MACRO_MS
+    history.merge_derived(SYMBOL, "taker_long_short_ratio", [{"ts": t, "long_short_ratio": 1.0} for t in range(start, stale_end + 1, MACRO_MS)], cfg)
+
+    class _TrackingClient(FakeBinance):
+        def fetch_taker_long_short_ratio(self, symbol, period, limit=500, **kwargs):
+            self.calls.append(("taker_ls", int(kwargs["startTime"]), int(kwargs["endTime"])))
+            return super().fetch_taker_long_short_ratio(symbol, period, limit=limit, **kwargs)
+        def fetch_long_short_ratio(self, symbol, period, limit=500, **kwargs):
+            self.calls.append(("ls", int(kwargs["startTime"]), int(kwargs["endTime"])))
+            return super().fetch_long_short_ratio(symbol, period, limit=limit, **kwargs)
+
+    c = _TrackingClient()
+    history.ensure_history(SYMBOL, cfg, start_ms=start, end_ms=now, client=c, log=False)
+    assert len(c.calls) == 1
+    kind, a, b = c.calls[0]
+    assert kind == "taker_ls" and a == stale_end and b == now
+
+
+def test_concurrent_ensure_history_deduplicates_via_symbol_lock(tmp_path):
+    """Multiple concurrent threads calling ensure_history for the same symbol fetch from network only once."""
+    import threading
+    import time
+
+    cfg = _cfg(tmp_path)
+    end = START + 2 * 86_400_000
+    fetch_count = {"klines": 0}
+    lock = threading.Lock()
+
+    class _SlowFake(FakeBinance):
+        def fetch_historical_klines(self, symbol, interval, limit, **kwargs):
+            time.sleep(0.05)
+            with lock:
+                fetch_count["klines"] += 1
+            return super().fetch_historical_klines(symbol, interval, limit, **kwargs)
+
+    client = _SlowFake()
+    errors = []
+
+    def _worker():
+        try:
+            history.ensure_history(SYMBOL, cfg, start_ms=START, end_ms=end, client=client, log=False)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=_worker) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
+    assert errors == []
+    # Only the first thread fetches (1 macro + 1 micro = 2 klines calls); the other 4 see 0 missing!
+    assert fetch_count["klines"] == 2
+
+
+def test_futures_client_paginates_derived_and_raises_kline_errors_and_drops_malformed():
+    import time
+    from types import SimpleNamespace
+    import pytest
+    import requests
+    from src.infrastructure.binance.client import BinanceFuturesClient
+
+    fc = BinanceFuturesClient(network_config={"api_timeout_seconds": 5, "retry_count": 1})
+    now = int(time.time() * 1000)
+    t0 = now - 620 * MACRO_MS
+    pages = {"n": 0}
+
+    def _fake_oi_hist(symbol, period, limit, startTime, endTime):
+        pages["n"] += 1
+        assert limit <= 500
+        out = []
+        t = startTime
+        while t <= endTime and len(out) < limit:
+            # Inject 1 malformed item missing sumOpenInterest -> must be dropped, not turned into 0.0!
+            if t == t0:
+                out.append({"timestamp": t})
+            else:
+                out.append({"timestamp": t, "sumOpenInterest": "123.4"})
+            t += MACRO_MS
+        return out
+
+    fc.client = SimpleNamespace(
+        open_interest_hist=_fake_oi_hist,
+        klines=lambda **kw: (_ for _ in ()).throw(requests.exceptions.Timeout("boom")),
+        session=SimpleNamespace(close=lambda: None),
+    )
+    recs = fc.fetch_open_interest("BTCUSDT", period="1h", limit=500, startTime=t0, endTime=now)
+    assert pages["n"] == 2
+    assert len(recs) == 620  # 621 timestamps - 1 malformed dropped
+    assert all(r.open_interest == 123.4 for r in recs)
+
+    # raise_on_error=True propagates network error instead of silently returning []
+    with pytest.raises(requests.exceptions.Timeout):
+        fc.fetch_historical_klines("BTCUSDT", "15m", 10, raise_on_error=True)
+    # Default raise_on_error=False preserves backwards compatibility
+    assert fc.fetch_historical_klines("BTCUSDT", "15m", 10) == []
+    fc.close()

@@ -4,7 +4,7 @@ All user-facing symbol inputs use the PREFIX format (e.g., "BTC").
 These utilities append the configured quote currency at the outermost layer
 so internal code always works with full symbols like "BTCUSDT".
 
-The quote currency is read from global_config.yaml → trade_management.quote_currency.
+The quote currency is read from config/system.yaml → data.quote_currency.
 """
 
 from functools import lru_cache
@@ -34,7 +34,7 @@ def split_symbol(symbol: str, *, default_quote: Optional[str] = None) -> tuple[s
 
 @lru_cache(maxsize=1)
 def get_quote_currency() -> str:
-    """Return the quote currency from global_config.yaml (cached).
+    """Return the default quote currency from config/system.yaml (cached).
 
     Defaults to "USDT" if the config key is missing.
     """
@@ -42,11 +42,11 @@ def get_quote_currency() -> str:
     import os
     import yaml
 
-    config_path = os.path.join(resolve_project_root(), "config", "global_config.yaml")
+    config_path = os.path.join(resolve_project_root(), "config", "system.yaml")
     try:
-        with open(config_path, 'r') as f:
-            cfg = yaml.safe_load(f)
-        return str(cfg.get("trade_management", {}).get("quote_currency", "USDT"))
+        with open(config_path, 'r', encoding='utf-8') as f:
+            cfg = yaml.safe_load(f) or {}
+        return str((cfg.get("data") or {}).get("quote_currency", "USDT"))
     except Exception:
         return "USDT"
 
