@@ -49,7 +49,8 @@ class ExecutionRunner:
                  risk_pct_override: Optional[float] = None,
                  executor_cfg: Optional[ExecutorConfig] = None,
                  run_id: Optional[str] = None, flow_id: Optional[str] = None,
-                 quiet: bool = False, bar_ms: Optional[int] = None):
+                 quiet: bool = False, bar_ms: Optional[int] = None,
+                 notify_lifecycle: bool = False):
         self.symbol = symbol.upper()
         self.decision_source = decision_source
         self.broker = broker
@@ -71,6 +72,7 @@ class ExecutionRunner:
         # Deterministic replay is dominated by per-bar skip logs; keep audit/ledger writes,
         # but let the callers suppress the execution log stream for speed.
         self.quiet = bool(quiet)
+        self.notify_lifecycle = bool(notify_lifecycle)
         self._last_seen_view_ts: Optional[int] = None
         self._last_skip_ref: Optional[str] = None
         self.reconcile_result: Optional[ReconcileResult] = None
@@ -116,8 +118,9 @@ class ExecutionRunner:
             return
         pe = pop_pe()
         if isinstance(pe, dict):
+            ref = self._open["execution_ref"]
             self.ledger.record_partial_exit(
-                self._open["execution_ref"],
+                ref,
                 ts=int(pe.get("ts") or 0),
                 price=float(pe.get("price") or 0.0),
                 partial_qty=float(pe.get("partial_qty") or pe.get("qty") or 0.0),
@@ -129,6 +132,104 @@ class ExecutionRunner:
                 order_id=pe.get("order_id"),
             )
             self._open["partial_done"] = True
+            self._notify_one_shot(
+                ref,
+                exec_price=float(pe.get("price") or 0.0),
+                partial_qty=float(pe.get("partial_qty") or pe.get("qty") or 0.0),
+                remaining_qty=float(pe.get("remaining_qty") or 0.0),
+                new_sl=float(pe.get("new_sl") or 0.0),
+                new_tp=float(pe.get("new_tp") or 0.0),
+                split_executed=bool(pe.get("split_executed")),
+                oco_ok=True,
+                ts=int(pe.get("ts") or 0),
+            )
+
+    def _ledger_state_for(self, execution_ref: str) -> dict:
+        try:
+            for st in reversed(self.ledger.states()):
+                if st.get("execution_ref") == execution_ref:
+                    return st
+        except Exception:  # noqa: BLE001
+            pass
+        return {}
+
+    def _notify_fill(self, execution_ref: str, intent, *, price: float, qty: float,
+                     fill_ts: Optional[int] = None, protected_ok: bool = True) -> None:
+        if not self.notify_lifecycle or self.mode not in ("live", "paper"):
+            return
+        try:
+            from src.notifications.trade_lifecycle_email import notify_order_filled
+            sub = self._ledger_state_for(execution_ref).get("submitted") or {}
+            side = str(getattr(intent, "side", None) or sub.get("side") or "").upper()
+            otype = str(getattr(intent, "order_type", None) or sub.get("order_type") or "")
+            intended = (getattr(intent, "limit_price", None) if otype == "limit" else None) or getattr(intent, "entry_ref", None) or sub.get("limit_price") or sub.get("entry_ref")
+            sl = getattr(intent, "stop_loss", None) if intent is not None else sub.get("stop_loss")
+            tp = getattr(intent, "take_profit", None) if intent is not None else sub.get("take_profit")
+            notify_order_filled(
+                symbol=self.symbol, mode=self.mode, execution_ref=execution_ref,
+                side=side, fill_price=float(price), qty=float(qty), fill_ts=fill_ts,
+                intended_entry=float(intended) if intended is not None else None,
+                stop_loss=float(sl) if sl is not None else None,
+                take_profit=float(tp) if tp is not None else None,
+                order_type=otype, protected_ok=protected_ok,
+            )
+        except Exception as exc:  # noqa: BLE001 - email must never disrupt execution
+            self._log("lifecycle_email_error", level="warn", kind="fill",
+                      execution_ref=execution_ref, error=str(exc)[:200])
+
+    def _notify_one_shot(self, execution_ref: str, *, exec_price: float, partial_qty: float,
+                         remaining_qty: float, new_sl: float, new_tp: float,
+                         split_executed: bool, oco_ok: bool = True, ts: Optional[int] = None) -> None:
+        if not self.notify_lifecycle or self.mode not in ("live", "paper"):
+            return
+        try:
+            from src.notifications.trade_lifecycle_email import notify_one_shot_triggered
+            st = self._ledger_state_for(execution_ref)
+            sub = st.get("submitted") or {}
+            filled = st.get("filled") or {}
+            side = str(sub.get("side") or "").upper()
+            entry_px = float(filled.get("price") or sub.get("limit_price") or sub.get("entry_ref") or 0.0)
+            if entry_px <= 0 or not side:
+                return
+            notify_one_shot_triggered(
+                symbol=self.symbol, mode=self.mode, execution_ref=execution_ref,
+                side=side, entry_price=entry_px, exec_price=float(exec_price),
+                partial_qty=float(partial_qty), remaining_qty=float(remaining_qty),
+                new_sl=float(new_sl), new_tp=float(new_tp),
+                split_executed=bool(split_executed), oco_ok=bool(oco_ok), ts=ts,
+            )
+        except Exception as exc:  # noqa: BLE001 - email must never disrupt execution
+            self._log("lifecycle_email_error", level="warn", kind="one_shot",
+                      execution_ref=execution_ref, error=str(exc)[:200])
+
+    def _notify_exit(self, execution_ref: str, *, exit_price: float, exit_qty: float,
+                     exit_reason: str, fee: float = 0.0, close_ts: Optional[int] = None,
+                     bars_held: Optional[int] = None) -> None:
+        if not self.notify_lifecycle or self.mode not in ("live", "paper"):
+            return
+        try:
+            from src.notifications.trade_lifecycle_email import notify_trade_closed
+            st = self._ledger_state_for(execution_ref)
+            sub = st.get("submitted") or {}
+            filled = st.get("filled") or {}
+            side = str(sub.get("side") or "").upper()
+            entry_px = float(filled.get("price") or sub.get("limit_price") or sub.get("entry_ref") or 0.0)
+            sl = sub.get("stop_loss")
+            if entry_px <= 0 or not side:
+                return
+            notify_trade_closed(
+                symbol=self.symbol, mode=self.mode, execution_ref=execution_ref,
+                side=side, entry_price=entry_px, exit_price=float(exit_price),
+                exit_qty=float(exit_qty), exit_reason=str(exit_reason or "closed"),
+                fee_usd=float(fee or 0.0),
+                stop_loss=float(sl) if sl is not None else None,
+                fill_ts=int(filled.get("ts") or 0) or None,
+                close_ts=close_ts, bars_held=bars_held,
+                partial_exit=st.get("partial_exit"),
+            )
+        except Exception as exc:  # noqa: BLE001 - email must never disrupt execution
+            self._log("lifecycle_email_error", level="warn", kind="closed",
+                      execution_ref=execution_ref, error=str(exc)[:200])
 
     # ── bar/tick processing ──────────────────────────────────────
     def on_bar(self, bar) -> List[Any]:
@@ -232,6 +333,8 @@ class ExecutionRunner:
                 except Exception:  # noqa: BLE001
                     pass
             self._protect_open(ref, intent, fill_ts)
+            self._notify_fill(ref, intent, price=float(pos.entry_price), qty=float(pos.qty),
+                              fill_ts=fill_ts, protected_ok=not bool((self._open or {}).get("needs_protect")))
             return False
         # Flat confirmed: now safe to clear broker pending state (P1-4).
         clear_pending = getattr(self.broker, "clear_pending", None)
@@ -600,6 +703,10 @@ class ExecutionRunner:
                 # fixed SL/TP (paper already carries SL/TP; live places OCO here).
                 # _protect_open retries on subsequent ticks if position/API is not ready yet.
                 self._protect_open(p["execution_ref"], p["intent"], ev.ts)
+                self._notify_fill(
+                    p["execution_ref"], p["intent"], price=float(ev.price), qty=float(ev.qty),
+                    fill_ts=ev.ts, protected_ok=not bool((self._open or {}).get("needs_protect")),
+                )
             elif ev.kind == "exit":
                 self._flush_paper_partial_exit()
                 ref = (self._open or {}).get("execution_ref") or (self._pending or {}).get("execution_ref")
@@ -616,6 +723,11 @@ class ExecutionRunner:
                 self._log("exit", execution_ref=ref, exit_reason=ev.reason, price=ev.price,
                           qty=ev.qty, fee=ev.fee, gap_stop=ev.gap_stop, bars_held=ev.bars_held,
                           event_ts=ev.ts)
+                self._notify_exit(
+                    ref, exit_price=float(ev.price), exit_qty=float(ev.qty),
+                    exit_reason=str(ev.reason or "closed"), fee=float(ev.fee or 0.0),
+                    close_ts=ev.ts, bars_held=ev.bars_held,
+                )
                 if self._blocked_reason in ("open",):
                     self._blocked_reason = ""
             elif ev.kind == "cancelled":

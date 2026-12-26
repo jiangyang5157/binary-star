@@ -10,31 +10,18 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from src.dashboard.api import analytics_routes as _analytics_routes
-from src.dashboard.api import common as _common
 from src.dashboard.api import live_routes as _live_routes
 from src.dashboard.api.common import (
-    _action,
-    _actual,
     _all_decisions,
     _audit_map,
     _audit_outcome_view,
     _bindings,
-    _latest_by_ts,
-    _net_usdt,
-    _normalize_decision,
     _paper_live_actual_payloads,
-    _paper_live_actual_rows,
-    _priority_for,
-    _profile_timeout,
     _req_id,
-    _risk_usdt,
-    _sources,
     _symbols,
 )
-from src.dashboard.llm_decision_adapter import LLM_SOURCE_STAGE, adapt_llm_run, llm_decision_key
-from src.execution.live_registry import live_available, paper_live_root
-from src.pipeline.data import load_system_config
-from src.pipeline.execution_outcome_audit import actual_audit_payloads
+from src.dashboard.llm_decision_adapter import LLM_SOURCE_STAGE, adapt_llm_run
+from src.execution.live_registry import live_available, paper_live_root as _paper_live_root
 from src.store import artifacts
 from src.utils.run_log import log_event
 
@@ -82,16 +69,16 @@ def dashboard_overview() -> dict:
     from src.pipeline.llm_strategy.runner import list_runs
 
     for s in _symbols():
-        stage, items = _sources(s)
-        decs = _latest_by_ts(items) if items else []
-        latest_dec = _normalize_decision(s, decs[-1]) if decs else None
+        try:
+            llm_runs = list_runs(s)
+        except Exception:  # noqa: BLE001
+            llm_runs = []
+        llm_rows = [r for r in (adapt_llm_run(x) for x in llm_runs) if r]
+        llm_rows.sort(key=lambda r: (int(r.get("ts") or 0), str(r.get("created_at") or "")))
+        latest_dec = llm_rows[-1] if llm_rows else None
         if latest_dec:
             a = amap.get((s, str(latest_dec.get("key"))))
             latest_dec["audit"] = _audit_outcome_view(a) if a else None
-        try:
-            llm_runs_count = len(list_runs(s))
-        except Exception:  # noqa: BLE001
-            llm_runs_count = 0
         audits = [_audit_outcome_view(a) for k, a in amap.items() if k[0] == s]
         audits.sort(key=lambda x: x["ts"], reverse=True)
         actuals = [_audit_outcome_view(a) for a in artifacts.list_artifacts("execution_outcome_audit", s)]
@@ -99,9 +86,9 @@ def dashboard_overview() -> dict:
         actuals += paper_actuals
         actuals.sort(key=lambda x: int(x.get("exit_ts") or x.get("ts") or 0), reverse=True)
         out["per_symbol"][s] = {
-            "source_stage": stage,
-            "decisions_count": len(decs),
-            "llm_runs_count": llm_runs_count,
+            "source_stage": LLM_SOURCE_STAGE if llm_rows else "none",
+            "decisions_count": len(llm_rows),
+            "llm_runs_count": len(llm_runs),
             "latest_decision": latest_dec,
             "audits_count": len(audits),
             "latest_audit": audits[0] if audits else None,
@@ -129,12 +116,7 @@ def dashboard_decisions(
         "hold": sum(1 for r in all_rows if r["action"] == "hold"),
     }
     source_counts = {
-        k: sum(1 for r in all_rows if r["source_stage"] == v)
-        for k, v in {
-            "portfolio": "portfolio_decision",
-            "strategy": "strategy_decision",
-            "llm": LLM_SOURCE_STAGE,
-        }.items()
+        "llm": sum(1 for r in all_rows if r["source_stage"] == LLM_SOURCE_STAGE),
     }
     rows = all_rows
     if symbol:
@@ -142,14 +124,9 @@ def dashboard_decisions(
     if action:
         rows = [r for r in rows if r["action"] == action]
     if source and source != "all":
-        want = {
-            "portfolio": "portfolio_decision",
-            "strategy": "strategy_decision",
-            "llm": LLM_SOURCE_STAGE,
-        }.get(source)
-        if want is None:
-            raise HTTPException(status_code=422, detail="source must be all|portfolio|strategy|llm")
-        rows = [r for r in rows if r["source_stage"] == want]
+        if source != "llm":
+            raise HTTPException(status_code=422, detail="source must be all|llm")
+        rows = [r for r in rows if r["source_stage"] == LLM_SOURCE_STAGE]
     total = len(rows)
     page = rows[offset:offset + limit]
     for r in page:
@@ -189,14 +166,6 @@ def dashboard_decision_detail(symbol: str, key: str) -> dict:
             "key": key,
         }
         return row
-    for stage in ("portfolio_decision", "strategy_decision"):
-        for p in artifacts.list_artifacts(stage, symbol):
-            if str(p.get("key")) == key:
-                row = _normalize_decision(symbol, p)
-                a = _audit_map().get((symbol, key))
-                row["audit"] = _audit_outcome_view(a) if a else None
-                row["source_payload"] = {"source_stage": stage, "ts": p.get("ts"), "key": key}
-                return row
     raise HTTPException(status_code=404, detail="decision not found")
 
 
@@ -222,6 +191,7 @@ router.include_router(_analytics_routes.router)
 router.include_router(_live_routes.router)
 
 # Backwards-compatible handler re-exports
+paper_live_root = _paper_live_root
 _last_kline_ts = _analytics_routes._last_kline_ts
 _forecast_freshness = _analytics_routes._forecast_freshness
 dashboard_audits = _analytics_routes.dashboard_audits

@@ -22,7 +22,7 @@ from typing import Any, Callable, Optional
 from src.execution.audit_params import cost_model
 from src.execution.binance_broker import BinanceMarginBroker
 from src.execution.brokers import Broker
-from src.execution.decision_sources import DecisionSource, decision_source_for
+from src.execution.decision_sources import DecisionSource
 from src.execution.execution_runner import ExecutionRunner
 from src.execution.exit_policies import load_exit_policy
 from src.execution.executor import load_executor_config
@@ -122,9 +122,9 @@ def latest_closed_grid_ts(now_ms: int, cfg: dict) -> int:
 
 
 def run_decision_cycle(symbol: str, cfg: dict, ts: int, run_id: Optional[str] = None) -> dict:
-    """Retired legacy Step4 Python strategy cycle (replaced by LLMLiveCycle)."""
+    """Retired legacy Python rules cycle (replaced by LLMLiveCycle)."""
     raise RuntimeError(
-        "legacy Step4 Python strategy_decision has been retired; use strategy_mode='llm'"
+        "legacy Python decision cycle has been retired; use strategy_mode='llm'"
     )
 
 
@@ -166,7 +166,7 @@ class LiveLoop:
             src_kwargs = {"mode": self.mode} if _accepts_kwarg(LLMDecisionSource, "mode") else {}
             self._raw_source = LLMDecisionSource(self.cfg, **src_kwargs)
         else:
-            self._raw_source = decision_source_for(self.symbol, self.cfg, cache_ttl=0.0, items_ttl=0.0)
+            raise ValueError("legacy Python strategy mode has been retired; use strategy_mode='llm'")
         self.min_decision_ts = int(min_decision_ts if min_decision_ts is not None else time.time() * 1000)
         self.source = MinTsDecisionSource(self._raw_source, self.min_decision_ts)
         self.ledger = ExecutionLedger(self.symbol, root=(ledger_root or data_root_for(self.cfg)))
@@ -174,7 +174,8 @@ class LiveLoop:
         self.runner = ExecutionRunner(
             self.symbol, decision_source=self.source, broker=self.broker, exit_policy=self.policy,
             ledger=self.ledger, mode=self.mode, balance_usdt=(self.starting_equity if self.mode == "paper" else 0.0), cap_usdt=self.cap_usdt,
-            risk_pct_override=risk_pct_override, executor_cfg=ex_cfg, run_id=self.run_id, bar_ms=self._bar_ms)
+            risk_pct_override=risk_pct_override, executor_cfg=ex_cfg, run_id=self.run_id, bar_ms=self._bar_ms,
+            notify_lifecycle=(self.mode in ("live", "paper")))
         self._owns_default_cycle = (cycle_fn is None)
         if cycle_fn is not None:
             self.cycle_fn = cycle_fn

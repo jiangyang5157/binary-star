@@ -3,7 +3,7 @@ import smtplib
 
 import pytest
 
-from src.notifications import order_email
+from src.notifications import order_email, trade_lifecycle_email
 from src.utils import run_log
 
 
@@ -33,6 +33,10 @@ def _isolate_run_log(tmp_path, monkeypatch):
 def _clear_order_email_sent():
     with order_email._SENT_LOCK:
         order_email._SENT.clear()
+    with trade_lifecycle_email._LIFECYCLE_LOCK:
+        trade_lifecycle_email._LIFECYCLE_SENT.clear()
     yield
     with order_email._SENT_LOCK:
         order_email._SENT.clear()
+    with trade_lifecycle_email._LIFECYCLE_LOCK:
+        trade_lifecycle_email._LIFECYCLE_SENT.clear()

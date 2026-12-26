@@ -4,14 +4,16 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from src.dashboard.server import app
-from src.execution.decision_sources import StrategyDecisionSource
+from src.execution.decision_sources import DecisionView, StaticDecisionSource
 from src.execution.execution_runner import ExecutionRunner
 from src.execution.exit_policies import FixedSlTpPolicy
 from src.execution.executor import ExecutorConfig
+from src.execution.intents import OrderIntent
 from src.execution.ledger import ExecutionLedger
 from src.execution.paper_broker import PaperBroker
 from src.pipeline.data import load_system_config
-from src.store import artifacts
+from src.store.io import write_json
+from src.store.keys import ts_name
 from src.utils import run_log
 
 ROOT = "XAUTUSDT"
@@ -26,12 +28,26 @@ def _setup(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     monkeypatch.setattr(run_log, "logs_dir", lambda: tmp_path / "logs")
     cfg = load_system_config()
-    p = {"stage": "strategy_decision", "key": "d1", "ts": TS, "symbol": ROOT,
-         "release": "ema_macro_trend_xaut_v1", "strategy_id": "ema_trend",
-         "decision": {"action": "enter", "side": "long",
-                      "order_intent": {"order_type": "market", "entry": 100.0, "stop_loss": 90.0,
-                                       "take_profit": 110.0, "risk_pct": 0.5}}}
-    artifacts.write_artifact("strategy_decision", ROOT, TS, "d1", p, cfg)
+    run_id = "run_log_test_1"
+    rec = {
+        "schema": "llm_strategy_run/v1", "run_id": run_id, "symbol": ROOT,
+        "decision_as_of_ms": TS + 900_000, "created_at": "2026-12-26T00:00:00+00:00",
+        "status": "ok", "prompt_id": "llm_strategy_v1",
+        "model": {"id": "gemini-flash-lite-latest"},
+        "transport": {"kind": "live_loop", "mode": "live"},
+        "decision": {
+            "reference_price": 101.0, "action": "LIMIT",
+            "order": {"side": "long", "limit_price": 100.0, "stop_loss": 90.0,
+                      "take_profit": 110.0, "valid_for_hours": 24},
+            "confidence": 0.7, "rationale": "test",
+        },
+        "validation": {"valid": True, "errors": [], "validator_version": "llm_strategy_validator/v1"},
+        "hard_guard": {"allowed": True, "blocks": []},
+        "facts": {"applicable": True, "rr_gross": 1.0, "rr_net": 0.9, "fee_r_estimate": 0.05},
+        "sizing": {"qty": 1.0, "notional_usdt": 100.0, "feasible": True},
+        "input": {"reference_price": 101.0, "account_context": {"risk_pct": 0.5, "cap_usdt": 1000.0}},
+    }
+    write_json(tmp_path / ROOT / "llm_strategy_run" / f"{ts_name(TS + 900_000)}_{run_id}.json", rec)
     return cfg
 
 
@@ -47,13 +63,17 @@ def test_log_scope_and_query(tmp_path, monkeypatch):
 
 
 def test_execution_runner_emits_correlated_logs(tmp_path, monkeypatch):
-    cfg = _setup(tmp_path, monkeypatch)
+    _setup(tmp_path, monkeypatch)
     pol = FixedSlTpPolicy(sl_slippage_buffer=1.0)
     br = PaperBroker(ROOT, pol, taker_fee_rate=0.001, sl_slippage_buffer=1.0)
     led = ExecutionLedger(ROOT, root=tmp_path)
     ec = ExecutorConfig(symbol=ROOT, precision_qty=3, min_order_qty=0.01,
                         sl_slippage_buffer=1.0, taker_fee_rate=0.001)
-    r = ExecutionRunner(ROOT, decision_source=StrategyDecisionSource(cfg=cfg, cache_ttl=0),
+    intent = OrderIntent(ROOT, "LONG", "market", 100.0, 90.0, 110.0, 0.5, "d1",
+                         "llm_strategy_v1", "gemini-flash-lite-latest", 10, "llm_strategy_run")
+    src = StaticDecisionSource([DecisionView(ROOT, TS, "enter", "d1", "llm_strategy_run",
+                                             release="llm_strategy_v1", intent=intent)])
+    r = ExecutionRunner(ROOT, decision_source=src,
                         broker=br, exit_policy=pol, ledger=led, balance_usdt=1000.0,
                         cap_usdt=1000.0, executor_cfg=ec, run_id="paper-test")
     r.run_bars(BARS)
@@ -76,7 +96,7 @@ def test_dashboard_request_action_and_client_error_logs(tmp_path, monkeypatch):
     # Fast 2xx read-only preflight returns X-Request-ID but does not spam app.jsonl (P1-14)
     resp = c.get("/api/live/preflight", params={"symbol": ROOT, "cap_usdt": 200,
                                                       "risk_pct": 0.5, "balance_usdt": 1000,
-                                                      "strategy_mode": "python"})
+                                                      "strategy_mode": "llm"})
     assert resp.status_code == 200 and resp.json()["ok"] is True
     assert resp.headers.get("X-Request-ID")
     assert run_log.read_logs(component="dashboard", flow_id=resp.headers["X-Request-ID"]) == []

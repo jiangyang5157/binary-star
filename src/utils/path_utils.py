@@ -47,8 +47,6 @@ def setup_project_path() -> str:
 
 def data_root() -> Path:
     """数据根（绝对路径）：DATA_ROOT > legacy BINARY_STAR_DATA_ROOT > system.yaml data.root > data。"""
-    import os
-
     import yaml
 
     from src.utils.env_switch import env_data_root

@@ -128,7 +128,31 @@ def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
         params["thinking_level"] = str(lcfg["thinking_level"]).strip()
     if lcfg.get("retry_503_delay_seconds") is not None and str(lcfg.get("retry_503_delay_seconds")).strip() != "":
         params["retry_503_delay_seconds"] = float(lcfg["retry_503_delay_seconds"])
-    public_params = {k: v for k, v in params.items() if k != "base_url"}
+    raw_fb = lcfg.get("fallback")
+    if isinstance(raw_fb, dict) and bool(raw_fb.get("enabled")):
+        fb_model = str(raw_fb.get("model") or "").strip()
+        if fb_model:
+            fb_provider = infer_provider({"provider": raw_fb.get("provider"), "model": fb_model})
+            fb_params: dict[str, Any] = {
+                "enabled": True,
+                "provider": fb_provider,
+                "model": fb_model,
+                "temperature": float(raw_fb.get("temperature", 0.0)),
+                "thinking": normalize_thinking(raw_fb.get("thinking")),
+                "reasoning_effort": str(raw_fb.get("reasoning_effort") or ""),
+                "max_tokens": int(raw_fb.get("max_output_tokens", raw_fb.get("max_tokens", 900))),
+                "response_format": {"type": "json_object"},
+                "timeout_seconds": int(raw_fb.get("timeout_seconds", 180)),
+                "base_url": str(raw_fb.get("base_url") or default_base_url_for(fb_provider)),
+            }
+            if raw_fb.get("thinking_budget") is not None and str(raw_fb.get("thinking_budget")).strip() != "":
+                fb_params["thinking_budget"] = int(raw_fb["thinking_budget"])
+            if raw_fb.get("thinking_level") is not None and str(raw_fb.get("thinking_level")).strip() != "":
+                fb_params["thinking_level"] = str(raw_fb["thinking_level"]).strip()
+            if raw_fb.get("retry_503_delay_seconds") is not None and str(raw_fb.get("retry_503_delay_seconds")).strip() != "":
+                fb_params["retry_503_delay_seconds"] = float(raw_fb["retry_503_delay_seconds"])
+            params["fallback"] = fb_params
+    public_params = {k: v for k, v in params.items() if k not in ("base_url", "fallback")}
     return {"input": inp, "messages": messages, "params": params,
             "prompt_hash": ph, "prompt_id": prompt_id,
             "request_hash": sha256_text(canonical_json({"messages": messages, "params": public_params})),
@@ -397,7 +421,7 @@ def run_single_llm_strategy(
         )
     messages = plan["messages"]
     params = plan["params"]
-    key_params = {k: v for k, v in params.items() if k != "base_url"}
+    key_params = {k: v for k, v in params.items() if k not in ("base_url", "fallback")}
     if transport_kind != "api":
         # Separate identity per transport so Tools runs and LiveLoop runs never alias.
         key_params = {**key_params, "transport_kind": transport_kind}
@@ -434,7 +458,7 @@ def run_single_llm_strategy(
             "max_tokens": params["max_tokens"],
             "timeout_seconds": params["timeout_seconds"],
         }
-        for opt_key in ("thinking_budget", "thinking_level", "retry_503_delay_seconds"):
+        for opt_key in ("thinking_budget", "thinking_level", "retry_503_delay_seconds", "fallback"):
             if opt_key in params:
                 call_params[opt_key] = params[opt_key]
         res = call(messages, call_params)
@@ -451,6 +475,20 @@ def run_single_llm_strategy(
         record["runtime_ms"] = int((time.monotonic() - started) * 1000)
         _write_record(symbol, cfg, record)
         return record
+
+    if isinstance(res, dict) and res.get("fallback_used"):
+        primary_model = str((record.get("model") or {}).get("id") or params.get("model") or "")
+        fb_model = str(res.get("model_used") or primary_model)
+        record["model"]["primary_id"] = primary_model
+        record["model"]["id"] = fb_model
+        record["model"]["fallback_used"] = True
+        record["model"]["primary_error"] = str(res.get("primary_error") or "")[:300]
+        from src.utils.run_log import log_event
+        log_event(
+            "llm_strategy", "llm_fallback_used", level="warn", symbol=symbol,
+            primary_model=primary_model, fallback_model=fb_model,
+            primary_error=record["model"]["primary_error"],
+        )
 
     content = res.get("content") if isinstance(res, dict) else res
     meta = {"reasoning_content": res.get("reasoning_content") if isinstance(res, dict) else None,

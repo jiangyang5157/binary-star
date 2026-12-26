@@ -1,8 +1,7 @@
 """Read-only adapter: LLMStrategyRun records → Decisions page rows.
 
-The dashboard has one presentation contract used by strategy_decision and
-portfolio_decision.  LLM runs keep their own artifact/schema; this module only
-maps them into that contract for reading, without writing or relabelling the
+LLM runs keep their own artifact/schema; this module maps them into the
+dashboard's presentation row contract without writing or relabelling the
 source artifacts.
 """
 from __future__ import annotations

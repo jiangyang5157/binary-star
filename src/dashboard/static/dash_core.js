@@ -27,8 +27,6 @@
     return !!(ll.is_live_loop || kind.indexOf("live_loop") === 0 || row.release === "llm_live_loop");
   }
   function sourceBadge(stage, row) {
-    if (stage === "portfolio_decision") return badge("portfolio", "neutral");
-    if (stage === "strategy_decision") return badge("strategy", "neutral");
     if (stage === "llm_strategy_run") return isLlmLive(row) ? badge("LLM live", "bull") : badge("LLM single-run", "gold");
     return badge(stage || "—", "neutral");
   }

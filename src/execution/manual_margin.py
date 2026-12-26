@@ -7,7 +7,7 @@ Designed as the single source of truth for:
 All mutating operations are split into a read-only ``plan_*`` step (validation,
 exact directional floor rounding, live ticker check, risk/reward preview) and an
 explicit ``execute_*`` step.  Nothing here depends on ``LiveLoop``,
-``ExecutionRunner``, or legacy Step4 ``strategy_decision``.
+``ExecutionRunner``, or live loops.
 """
 from __future__ import annotations
 

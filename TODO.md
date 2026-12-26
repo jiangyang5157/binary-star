@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` · **436 tests passed** (full 9-stage bottom-up pipeline hardening + 2 rounds of independent forensic review P0/P1 zeroed) · `scripts/config_validate.py` 0 errors / 0 warnings.
+> **Snapshot**: branch `exp` · **440+ tests passed** (`./scripts/check.sh`: `pyflakes` + `mypy` + `node --check` + `config_validate.py` + `pytest`) · full 9-stage pipeline hardened + Pure-LLM zero legacy glue.
 > **Live status**: 5-symbol Real Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
@@ -61,10 +61,13 @@
   - **Step 3c Hard Guard & Sizing**: `Decimal ROUND_DOWN` `floor_decimal_qty`, slippage-inclusive `effective_risk_per_unit`, maker+taker vs 2×taker parity, fail-closed `cap_usdt <= 0` & exchange `MIN_NOTIONAL` (`$5.0`), `min_rr_net=0.85`, stop/limit distance sanity caps, MARKET staleness TTL (`300s`), HOLD structural check, strict YAML validation, telemetry confidence sanitization.
   - **Step 3a Light Gate & Step 3b LLM Engine**: `fresh_macro_breakout` recognizes `bos`/`choch`/`donchian_break`, directional `positioning_extreme`, compact `build_llm_prompt_payload` (zero SHA/UI/false-flag bloat), Gemini `responseSchema` + 5xx/Timeout transient retries, markdown fence stripping & `MAX_TOKENS` non-cached handling, execution-anchored post-order cooldown, complete cooldown gate-event telemetry, live retryable cutoff recovery, aligned prompt docs.
   - **Step 4 Execution Core & LiveLoop**: thread-safe cached `has_open_position_fn` (zero cross-thread HTTP), `ExecutionLedger` mtime cache, `-1007`/`-1001` & partial-close `AmbiguousOrderError` resolution, 90% + `STOP_LOSS` order-type `has_active_exit_orders`, buffered `stop_limit` preflight, fee-dust & resting-LIMIT cancel detection, offline `FILLED`+`CLOSED` reconcile recovery, `LiveLoop` transient equity resilience + Paper Live equity compounding & audit parity + stopped unresolved auto-unblock.
+- [x] **Completed in 2026-12-27 Engineering Polish Sweep**:
+  - **Email UX/UI Redesign & Full Lifecycle Alerts**: redesigned `src/notifications/order_email.py` (600px mobile-first inline-CSS with R-multiple rail, One-Shot v2 card, Light Gate/4h HTF/Regime/TimesFM context, hidden preheader) + added `src/notifications/trade_lifecycle_email.py` (`FILLED`, `ONE-SHOT +1R`, `CLOSED` with 2-leg breakdown) gated by `ExecutionRunner(notify_lifecycle=True)` in `LiveLoop`.
+  - **Per-Call Stateless LLM Provider Fallback**: added `fallback` (`gemini -> deepseek-flash`) in `config/llm_strategy.yaml`, `client.py`, `runner.py`, and `config_validate.py`; every bar still tries primary Gemini first and only fails over on transient 5xx/timeout/429 errors when `DEEPSEEK_API_KEY` is configured.
+  - **Pure-LLM Zero Legacy Glue**: removed all remaining `portfolio_decision` / `strategy_decision` glue across `src/dashboard/`, `src/execution/decision_sources.py`, `src/execution/paper_replay.py`, `src/store/`, and stale `.pyc` files.
+  - **One-Command Quality Gate**: added `scripts/check.sh` (`pyflakes` + `mypy` core contracts + `node --check` + `config_validate.py` + `pytest -q`).
 - [ ] **Remaining P2 (Deferred to Post-10-Day Review Window)**:
-  - Split pure Light Gate + cooldown logic out of `src/pipeline/llm_strategy/live_decision.py` into a dedicated `light_gate.py` (best done alongside post-10d Light Gate tuning).
-  - Add a one-command static-check script (`scripts/check.sh`: `ruff` + `mypy` on `src/execution/protocols.py` + `config_validate.py` + `pytest`).
-  - Remove remaining read-only legacy `portfolio_decision` / `strategy_decision` compatibility glue (~56 refs across Dashboard/decision source) once pure-LLM live history supersedes old Step4 views.
+  - Split pure Light Gate + cooldown logic out of `src/pipeline/llm_strategy/live_decision.py` (best done alongside post-10d Light Gate tuning).
   - Optional repeatable browser smoke tests for Dashboard.
 
 ---

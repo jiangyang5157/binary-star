@@ -109,19 +109,6 @@ def _priority_for(symbol: str, release: Optional[str]) -> Optional[int]:
     return None
 
 
-def _sources(symbol: str) -> tuple:
-    """Most recent populated legacy decision artifact source (read-only historical view)."""
-    groups = []
-    for stage in ("portfolio_decision", "strategy_decision"):
-        items = artifacts.list_artifacts(stage, symbol)
-        if items:
-            groups.append((max(int(x.get("ts") or 0) for x in items), stage, items))
-    if not groups:
-        return "none", []
-    _, stage, items = max(groups, key=lambda x: (x[0], x[1] == "portfolio_decision"))
-    return stage, items
-
-
 def _latest_by_ts(items: List[dict]) -> List[dict]:
     by = {}
     for d in items:
@@ -242,59 +229,12 @@ def _audit_map(*, paper_payloads: Optional[List[dict]] = None) -> Dict[tuple, di
     return m
 
 
-def _normalize_decision(symbol: str, p: dict) -> dict:
-    stage = str(p.get("stage") or "")
-    ts = int(p.get("ts") or 0)
-    if stage == "portfolio_decision":
-        sel = p.get("selected")
-        cands = p.get("candidates") or []
-        suppressed = p.get("suppressed_by_priority") or []
-        return {
-            "key": p.get("key"), "ts": ts, "symbol": symbol, "source_stage": stage,
-            "selected": sel, "candidates": cands, "suppressed_by_priority": suppressed,
-            "action": "enter" if sel else "hold", "release": (sel or {}).get("release"),
-            "strategy": (sel or {}).get("strategy"), "priority": (sel or {}).get("priority"),
-            "side": (sel or {}).get("side"), "n_candidates": len(cands),
-        }
-    if stage == "strategy_decision":
-        dec = p.get("decision") or {}
-        action = str(dec.get("action") or "hold")
-        _pri = _priority_for(symbol, p.get("release"))
-        sel = None
-        if action == "enter":
-            sel = {
-                "release": p.get("release"), "strategy": p.get("strategy_id"), "priority": _pri,
-                "branch": p.get("branch"), "side": dec.get("side"), "order_intent": dec.get("order_intent") or {},
-                "decision_key": p.get("key"), "read_mode": p.get("read_mode"), "read_used": p.get("read_used"),
-            }
-        cands = [{
-            "release": p.get("release"), "strategy": p.get("strategy_id"), "priority": _pri,
-            "branch": p.get("branch"), "decision": dec, "risk": p.get("risk") or {},
-            "decision_key": p.get("key"), "read_mode": p.get("read_mode"),
-        }]
-        return {
-            "key": p.get("key"), "ts": ts, "symbol": symbol, "source_stage": stage,
-            "selected": sel, "candidates": cands, "suppressed_by_priority": [],
-            "action": action, "release": p.get("release"), "strategy": p.get("strategy_id"),
-            "priority": _pri, "side": dec.get("side") if sel else None, "n_candidates": 1,
-        }
-    return {
-        "key": p.get("key"), "ts": ts, "symbol": symbol, "source_stage": stage,
-        "selected": None, "candidates": [], "suppressed_by_priority": [],
-        "action": "hold", "release": None, "strategy": None, "priority": None, "side": None, "n_candidates": 0,
-    }
-
-
 def _all_decisions() -> List[dict]:
     rows = []
+    from src.pipeline.llm_strategy.runner import list_runs
+
     for s in _symbols():
-        py_rows = []
-        for stage in ("portfolio_decision", "strategy_decision"):
-            for p in _latest_by_ts(artifacts.list_artifacts(stage, s)):
-                py_rows.append(_normalize_decision(s, p))
-        rows.extend(_latest_by_ts(py_rows))
         try:
-            from src.pipeline.llm_strategy.runner import list_runs
             llm_rows = [r for r in (adapt_llm_run(x) for x in list_runs(s)) if r]
             rows.extend(llm_rows)
         except Exception:  # noqa: BLE001

@@ -84,8 +84,8 @@ def test_decisions_preserve_same_bar_llm_runs_and_source_filter(tmp_path, monkey
     assert d["counts"] == {"all": 3, "enter": 2, "hold": 1}
     assert d["source_counts"]["llm"] == 3
     assert c.get("/api/decisions", params={"source": "llm"}).json()["total"] == 3
-    assert c.get("/api/decisions", params={"source": "portfolio"}).json()["total"] == 0
-    assert c.get("/api/decisions", params={"source": "strategy"}).json()["total"] == 0
+    assert c.get("/api/decisions", params={"source": "portfolio"}).status_code == 422
+    assert c.get("/api/decisions", params={"source": "strategy"}).status_code == 422
     assert c.get("/api/decisions", params={"source": "nope"}).status_code == 422
     assert [r["key"] for r in c.get("/api/decisions", params={"source": "llm", "action": "hold"}).json()["rows"]] == [
         "llm_strategy_run:run_hold"]
@@ -123,26 +123,3 @@ def test_llm_decision_detail_and_actual_audit_link(tmp_path, monkeypatch):
     assert d["audit"]["pnl_r"] == 1.7
     a = c.get("/api/audits", params={"symbol": SYMBOL, "basis": "actual"}).json()
     assert any(r["source_stage"] == "llm_strategy_run" for r in a["rows"])
-
-
-def test_decisions_merge_newer_strategy_with_legacy_portfolio(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
-    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
-    old_pf = {"stage": "portfolio_decision", "schema": "portfolio_decision/v1", "key": "oldpf",
-              "symbol": SYMBOL, "ts": 1000, "selected": None, "candidates": [],
-              "suppressed_by_priority": [], "created_at": "2026-12-19T00:00:00Z"}
-    new_sd = {"stage": "strategy_decision", "schema": "strategy_decision/v1", "key": "newsd",
-              "symbol": SYMBOL, "ts": 2000, "strategy_id": "btc_pdva", "release": "r1",
-              "branch": "x", "read_mode": "none",
-              "decision": {"action": "hold", "side": "none", "order_intent": None},
-              "created_at": "2026-12-24T00:00:00Z"}
-    artifacts.write_artifact("portfolio_decision", SYMBOL, 1000, "oldpf", old_pf, cfg)
-    artifacts.write_artifact("strategy_decision", SYMBOL, 2000, "newsd", new_sd, cfg)
-    monkeypatch.setattr(runner, "list_runs", lambda s: [])
-    c = TestClient(app)
-    d = c.get("/api/decisions", params={"symbol": SYMBOL}).json()
-    assert d["total"] == 2 and d["source_counts"]["portfolio"] == 1 and d["source_counts"]["strategy"] == 1
-    assert d["rows"][0]["source_stage"] == "strategy_decision"
-    assert c.get("/api/decisions", params={"symbol": SYMBOL, "source": "strategy"}).json()["total"] == 1
-    ov = c.get("/api/overview").json()["per_symbol"][SYMBOL]["latest_decision"]
-    assert ov["source_stage"] == "strategy_decision" and ov["ts"] == 2000

@@ -376,7 +376,7 @@ def _cli(argv=None) -> int:
         if args.print_env:
             print(env_lines)
             return 0
-        from src.utils.env_switch import LEGACY_ENV_TIMEFRAME, env_timeframe_source
+        from src.utils.env_switch import env_timeframe_source
         if env_timeframe_source():
             print(f"注意: 当前 shell 已设置 {env_timeframe_source()}，env 会覆盖 system.yaml；"
                   f"要真正切到 {args.id!r}，请用下面 export 或 unset：")

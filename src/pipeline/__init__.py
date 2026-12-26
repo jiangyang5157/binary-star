@@ -1,1 +1,1 @@
-"""New data pipeline: observation / strategy_decision / audit helpers."""
+"""Pure-LLM data pipeline: observation / forecast / llm_strategy / audit helpers."""

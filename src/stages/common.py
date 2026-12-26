@@ -4,13 +4,11 @@ from __future__ import annotations
 import bisect
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import List, Optional
 
 from src.pipeline.data import load_system_config
 from src.store import manifest
 from src.store.history import interval_ms, load_derived, load_klines, window_bars
-from src.utils.path_utils import resolve_project_root
 from src.utils.symbol_utils import resolve_symbol
 
 

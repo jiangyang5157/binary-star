@@ -66,16 +66,6 @@ def read_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     return symbol_dir(symbol, cfg) / "read"
 
 
-def strategy_decision_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
-    """Step 4 strategy_decision 产物目录（新；独立旧 decision）。"""
-    return symbol_dir(symbol, cfg) / "strategy_decision"
-
-
-def portfolio_decision_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
-    """Step 4 无状态多策略输出（candidates + selected；不保存 busy/owner 状态）。"""
-    return symbol_dir(symbol, cfg) / "portfolio_decision"
-
-
 def execution_outcome_audit_dir(symbol: str, cfg: Optional[dict] = None) -> Path:
     """Actual execution outcome audit（basis=executed_order；source=execution ledger）。"""
     return symbol_dir(symbol, cfg) / "execution_outcome_audit"

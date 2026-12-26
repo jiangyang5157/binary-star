@@ -11,7 +11,7 @@ the caller decides how to handle unavailable exchange metadata.
 """
 from __future__ import annotations
 
-from typing import Any, Optional, Tuple
+from typing import Optional, Tuple
 
 
 def percent_price_by_side(filters: Optional[list[dict]]) -> Optional[dict]:

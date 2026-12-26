@@ -138,6 +138,7 @@ def call_deepseek(
                 time.sleep(retry_delay)
             continue
         break
+    assert response is not None
     if response.status_code == 429:
         raise LLMRateLimitError(f"HTTP 429: {response.text[:600]}")
     if response.status_code < 200 or response.status_code >= 300:
@@ -274,6 +275,7 @@ def call_gemini(
             continue
         break
 
+    assert response is not None
     if response.status_code == 429:
         raise LLMRateLimitError(f"HTTP 429 (quota/rate limit): {response.text[:600]}")
     if response.status_code < 200 or response.status_code >= 300:
@@ -335,6 +337,25 @@ def call_gemini(
     }
 
 
+def _provider_api_key_present(provider: str) -> bool:
+    if provider == "gemini":
+        return bool(os.environ.get("GEMINI_API_KEY"))
+    return bool(os.environ.get("DEEPSEEK_API_KEY"))
+
+
+def _dispatch_provider(
+    provider: str,
+    messages: list[dict[str, str]],
+    params: dict[str, Any],
+    *,
+    api_key: str | None = None,
+    session: Any = None,
+) -> dict[str, Any]:
+    if provider == "gemini":
+        return call_gemini(messages, params, api_key=api_key, session=session)
+    return call_deepseek(messages, params, api_key=api_key, session=session)
+
+
 def call_llm(
     messages: list[dict[str, str]],
     params: dict[str, Any],
@@ -342,8 +363,43 @@ def call_llm(
     api_key: str | None = None,
     session: Any = None,
 ) -> dict[str, Any]:
-    """Dispatch to Gemini or DeepSeek based on params['provider'] or model prefix."""
+    """Dispatch to Gemini or DeepSeek with optional stateless per-call fallback.
+
+    Every call always tries the primary provider first. Only when primary fails
+    with a transient/quota error (`retryable=True` or `is_rate_limit=True`) AND
+    `params["fallback"]` is enabled with an alternate provider whose API key is
+    configured does this single call fail over to the fallback provider.
+    """
     provider = infer_provider(params)
-    if provider == "gemini":
-        return call_gemini(messages, params, api_key=api_key, session=session)
-    return call_deepseek(messages, params, api_key=api_key, session=session)
+    try:
+        return _dispatch_provider(provider, messages, params, api_key=api_key, session=session)
+    except LLMClientError as primary_exc:
+        fb = params.get("fallback")
+        if (
+            not (primary_exc.retryable or primary_exc.is_rate_limit)
+            or not isinstance(fb, dict)
+            or not bool(fb.get("enabled"))
+        ):
+            raise
+        fb_provider = infer_provider(fb)
+        if fb_provider == provider:
+            raise
+        if not _provider_api_key_present(fb_provider):
+            raise
+        fb_params = dict(fb)
+        fb_params.setdefault("provider", fb_provider)
+        fb_params.setdefault("base_url", default_base_url_for(fb_provider))
+        try:
+            res = _dispatch_provider(fb_provider, messages, fb_params, session=session)
+        except LLMClientError as fb_exc:
+            raise LLMClientError(
+                f"primary({provider}) failed: {primary_exc}; fallback({fb_provider}) failed: {fb_exc}",
+                status_code=fb_exc.status_code or primary_exc.status_code,
+                retryable=True,
+                is_rate_limit=bool(primary_exc.is_rate_limit and fb_exc.is_rate_limit),
+            ) from fb_exc
+        res["provider_used"] = fb_provider
+        res["model_used"] = str(fb_params.get("model") or "")
+        res["fallback_used"] = True
+        res["primary_error"] = f"{type(primary_exc).__name__}: {str(primary_exc)[:300]}"
+        return res

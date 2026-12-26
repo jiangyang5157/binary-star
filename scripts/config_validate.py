@@ -83,10 +83,25 @@ def main() -> int:
         if not prompt_path.is_file():
             errors.append(f"llm_strategy.yaml prompt_path missing: {prompt_path}")
         else:
+            fb_note = ""
+            fb = llm_cfg.get("fallback")
+            if fb is not None:
+                if not isinstance(fb, dict):
+                    errors.append("llm_strategy.yaml fallback must be a mapping")
+                elif bool(fb.get("enabled")):
+                    fb_prov = str(fb.get("provider") or "").strip().lower()
+                    fb_model = str(fb.get("model") or "").strip()
+                    if fb_prov not in ("gemini", "deepseek"):
+                        errors.append(f"llm_strategy.yaml fallback.provider invalid: {fb_prov!r}")
+                    if not fb_model:
+                        errors.append("llm_strategy.yaml fallback.model must be non-empty")
+                    if fb_prov == str(llm_cfg.get("provider") or "").strip().lower():
+                        errors.append("llm_strategy.yaml fallback.provider must differ from primary provider")
+                    fb_note = f" fallback={fb_prov}/{fb_model}"
             print(
                 f"llm_strategy: OK (provider={llm_cfg.get('provider')} model={llm_cfg.get('model')} "
                 f"prompt={llm_cfg.get('prompt_id')} temp={llm_cfg.get('temperature')} "
-                f"thinking={llm_cfg.get('thinking')}/{llm_cfg.get('reasoning_effort')})"
+                f"thinking={llm_cfg.get('thinking')}/{llm_cfg.get('reasoning_effort')}{fb_note})"
             )
         lg = load_light_gate_config()
         hg = load_hard_guard_config()

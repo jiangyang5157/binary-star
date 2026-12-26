@@ -38,6 +38,20 @@ reasoning_effort: high
 max_output_tokens: 16384
 timeout_seconds: 120
 
+# Per-call automatic failover (stateless: every new bar still tries primary provider first).
+# Triggers ONLY when primary fails with a transient/quota error (5xx/timeout/connection/429)
+# AND the fallback provider API key is present in .env.
+fallback:
+  enabled: true
+  provider: deepseek
+  model: deepseek-flash
+  base_url: https://api.deepseek.com
+  temperature: 0.0
+  thinking: enabled
+  reasoning_effort: high
+  max_output_tokens: 65536
+  timeout_seconds: 180
+
 # Deterministic Light Gate (Python pre-filter before TimesFM + LLM call).
 # Single source of truth for LiveLoop, Dashboard /data, and config_validate.py.
 light_gate:

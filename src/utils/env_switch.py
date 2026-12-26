@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import os
-from typing import Optional
 
 ENV_TIMEFRAME = "TIMEFRAME_PROFILE"
 ENV_DATA_ROOT = "DATA_ROOT"

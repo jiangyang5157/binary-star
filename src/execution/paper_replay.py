@@ -1,8 +1,8 @@
-"""Paper replay service — run the new execution core over historical micro bars.
+"""Paper replay service — run the execution core over historical micro bars.
 
-This is **paper**, not real-money live: decisions are the existing strategy-decision artifacts
-(portfolio_decision.selected or strategy_decision.enter), fills/exits are deterministic
-next-open/SL-first/gap paper fills, and everything is recorded in the execution ledger.
+This is **paper**, not real-money live: decisions come from stored Pure-LLM
+`llm_strategy_run` artifacts, fills/exits are deterministic next-open/SL-first/gap
+paper fills, and everything is recorded in the execution ledger.
 The real-money Binance adapter is intentionally not enabled here.
 """
 from __future__ import annotations
@@ -11,13 +11,14 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
-from src.execution.decision_sources import decision_source_for
 from src.execution.execution_runner import ExecutionRunner
 from src.execution.exit_policies import FixedSlTpPolicy
 from src.execution.ledger import ExecutionLedger
 from src.execution.paper_broker import PaperBroker
 from src.execution.audit_params import cost_model
 from src.pipeline.data import load_system_config
+from src.pipeline.llm_strategy.live_decision import LLMDecisionSource
+from src.pipeline.llm_strategy.runner import list_runs
 from src.stages import common
 from src.store import artifacts
 from src.store.history import load_klines
@@ -26,10 +27,11 @@ from src.utils.run_log import log_event, new_id
 
 
 def _decision_ts(symbol: str, cfg: dict) -> list[int]:
-    out = []
-    for stage in ("portfolio_decision", "strategy_decision"):
-        out += [int(d.get("ts") or 0) for d in artifacts.list_artifacts(stage, symbol, cfg)]
-    return out
+    return [
+        int(r.get("decision_as_of_ms") or 0)
+        for r in list_runs(symbol, cfg)
+        if int(r.get("decision_as_of_ms") or 0) > 0
+    ]
 
 
 def reset_paper_state(symbol: str, cfg: Optional[dict] = None) -> dict:
@@ -67,9 +69,7 @@ def run_paper_replay(symbol: str, cfg: Optional[dict] = None, *,
               balance_usdt=balance_usdt, ts_from=ts_from, ts_to=ts_to)
     if fresh:
         reset_paper_state(symbol, cfg)
-    # Replay reads a static decision set; keep the artifact list cached for the whole run.
-    # The live path passes ttl=0/0.5 separately; replay must not re-scan 69k artifacts per bar.
-    source = decision_source_for(symbol, cfg, items_ttl=10**9)
+    source = LLMDecisionSource(cfg=cfg)
     micro = cfg["data"]["timeframes"]["micro"]["interval"]
     bars = load_klines(symbol, micro, cfg)
     dts = _decision_ts(symbol, cfg)
@@ -99,7 +99,7 @@ def run_paper_replay(symbol: str, cfg: Optional[dict] = None, *,
                              cap_usdt=cap_usdt, risk_pct_override=risk_pct_override,
                              executor_cfg=cfg_exec, run_id=run_id, flow_id=flow_id,
                              quiet=True)  # replay: suppress per-bar skip logs (keep ledger/audits)
-    n = runner.run_bars(window)
+    runner.run_bars(window)
     audit_counts = {}
     if write_audit:
         from src.stages.execution_outcome_audit import audit_symbol

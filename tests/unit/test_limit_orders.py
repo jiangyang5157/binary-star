@@ -11,7 +11,7 @@ import pytest
 from src.execution.bar_simulator import simulate_selected
 from src.execution.binance_broker import BinanceMarginBroker
 from src.execution.brokers import BrokerEvent, Position
-from src.execution.decision_sources import DecisionView, StrategyDecisionSource
+from src.execution.decision_sources import DecisionView, StaticDecisionSource
 from src.execution.execution_runner import ExecutionRunner
 from src.execution.exit_policies import FixedSlTpPolicy
 from src.execution.executor import ExecutorConfig
@@ -59,20 +59,13 @@ class SeqSource:
         return self.current
 
 
-def test_limit_intent_validation_and_decision_source_mapping(tmp_path, monkeypatch):
-    cfg = _cfg(tmp_path, monkeypatch)
+def test_limit_intent_validation_and_decision_source_mapping():
     ok = _limit_intent()
     assert ok.validation_error() is None
     assert _limit_intent(timeout=0).validation_error().find("pending_timeout_min") >= 0
     assert _limit_intent(entry=130.0).validation_error().find("LONG order must satisfy") >= 0
-    # source artifact → OrderIntent carries limit price + timeout, not lost
-    p = {"stage": "strategy_decision", "key": "lim1", "ts": TS, "symbol": ROOT,
-         "release": "ema_macro_trend_xaut_v1", "strategy_id": "ema_trend",
-         "decision": {"action": "enter", "side": "long",
-                      "order_intent": {"order_type": "limit", "entry": 99.0, "stop_loss": 90.0,
-                                       "take_profit": 120.0, "pending_timeout_min": 45}}}
-    artifacts.write_artifact("strategy_decision", ROOT, TS, "lim1", p, cfg)
-    v = StrategyDecisionSource(cfg=cfg, cache_ttl=0).latest(ROOT)
+    src = StaticDecisionSource([_view(TS, ref="lim1", entry=99.0, sl=90.0, tp=120.0, timeout=45)])
+    v = src.latest(ROOT)
     assert v is not None and v.intent is not None
     assert v.intent.order_type == "limit" and v.intent.limit_price == 99.0
     assert v.intent.pending_timeout_min == 45 and v.intent.entry_ref == 99.0

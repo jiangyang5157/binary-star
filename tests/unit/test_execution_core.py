@@ -6,11 +6,11 @@ from types import SimpleNamespace
 import pytest
 
 from src.execution.brokers import BrokerEvent, Position
-from src.execution.decision_sources import (DecisionView, PortfolioDecisionSource,
-                                             StrategyDecisionSource)
+from src.execution.decision_sources import DecisionView, StaticDecisionSource
 from src.execution.execution_runner import ExecutionRunner
 from src.execution.exit_policies import FixedSlTpPolicy
 from src.execution.executor import ExecutorConfig
+from src.execution.intents import OrderIntent
 from src.execution.ledger import ExecutionLedger, make_execution_ref
 from src.execution.paper_broker import PaperBroker
 from src.execution.reconciler import reconcile
@@ -32,18 +32,17 @@ def _cfg(tmp_path, monkeypatch):
     return load_system_config()
 
 
-def _write_strategy(cfg, *, ts=TS, key="d1", side="long", entry=100.0, sl=90.0, tp=110.0):
-    p = {"stage": "strategy_decision", "key": key, "ts": ts, "symbol": ROOT,
-         "release": "xaut_pdva_short_r1", "strategy_id": "xaut_pdva_short", "priority": 10,
-         "decision": {"action": "enter", "side": side,
-                      "order_intent": {"order_type": "market", "entry": entry,
-                                       "stop_loss": sl, "take_profit": tp, "risk_pct": 0.5}}}
-    artifacts.write_artifact("strategy_decision", ROOT, ts, key, p, cfg)
-    return p
+def _make_source(*, ts=TS, key="d1", side="LONG", entry=100.0, sl=90.0, tp=110.0):
+    intent = OrderIntent(ROOT, side.upper(), "market", entry, sl, tp, 0.5, key,
+                         "llm_strategy_v1", "gemini-flash-lite-latest", 10, "llm_strategy_run")
+    v = DecisionView(ROOT, ts, "enter", key, "llm_strategy_run",
+                     release="llm_strategy_v1", strategy="gemini-flash-lite-latest",
+                     priority=10, intent=intent)
+    return StaticDecisionSource([v])
 
 
 def _runner(cfg, tmp_path, source=None, policy=None, broker=None):
-    src = source or StrategyDecisionSource(cfg=cfg, cache_ttl=0)
+    src = source or _make_source()
     pol = policy or FixedSlTpPolicy(sl_slippage_buffer=1.0)
     br = broker or PaperBroker(ROOT, pol, taker_fee_rate=0.001, sl_slippage_buffer=1.0)
     led = ExecutionLedger(ROOT, root=tmp_path)
@@ -53,38 +52,19 @@ def _runner(cfg, tmp_path, source=None, policy=None, broker=None):
                            balance_usdt=1000.0, cap_usdt=1000.0, executor_cfg=ec)
 
 
-def test_strategy_decision_source_maps_intent_and_hold(tmp_path, monkeypatch):
-    cfg = _cfg(tmp_path, monkeypatch)
-    _write_strategy(cfg)
-    src = StrategyDecisionSource(cfg=cfg, cache_ttl=0)
+def test_static_decision_source_maps_intent_and_hold():
+    src = _make_source()
     v = src.latest(ROOT)
     assert v is not None and v.ts == TS and v.action == "enter" and v.decision_ref == "d1"
-    assert v.source_stage == "strategy_decision"
+    assert v.source_stage == "llm_strategy_run"
     assert v.intent is not None and v.intent.side == "LONG" and v.intent.stop_loss == 90.0
     assert v.priority == 10
-    # HOLD artifact at a later ts → no intent
     later = TS + 900_000
-    p = {"stage": "strategy_decision", "key": "d2", "ts": later, "symbol": ROOT,
-         "release": "xaut_pdva_short_r1", "strategy_id": "xaut_pdva_short",
-         "decision": {"action": "hold", "side": "none", "order_intent": None}}
-    artifacts.write_artifact("strategy_decision", ROOT, later, "d2", p, cfg)
+    src.add(DecisionView(ROOT, later, "hold", "d2", "llm_strategy_run", release="llm_strategy_v1"))
     v2 = src.latest(ROOT)
     assert v2 is not None and v2.ts == later and v2.action == "hold" and v2.intent is None
-
-
-def test_portfolio_decision_source_maps_selected(tmp_path, monkeypatch):
-    cfg = _cfg(tmp_path, monkeypatch)
-    sel = {"release": "xaut_pdva_short_r1", "strategy": "xaut_pdva_short", "priority": 10,
-           "side": "short", "decision_key": "ck",
-           "order_intent": {"order_type": "market", "entry": 100.0, "stop_loss": 110.0,
-                            "take_profit": 80.0, "risk_pct": 0.5}}
-    p = {"stage": "portfolio_decision", "key": "p1", "ts": TS, "symbol": ROOT,
-         "selected": sel, "candidates": [sel], "suppressed_by_priority": []}
-    artifacts.write_artifact("portfolio_decision", ROOT, TS, "p1", p, cfg)
-    v = PortfolioDecisionSource(cfg=cfg, cache_ttl=0).latest(ROOT)
-    assert v is not None and v.source_stage == "portfolio_decision" and v.decision_ref == "p1"
-    assert v.intent is not None and v.intent.side == "SHORT" and v.intent.take_profit == 80.0
-    assert v.intent.priority == 10 and v.action == "enter"
+    v_sel = src.latest_selected(ROOT)
+    assert v_sel is not None and v_sel.decision_ref == "d1"
 
 
 def test_paper_broker_next_open_tp_sl_and_gap():
@@ -113,7 +93,6 @@ def test_paper_broker_next_open_tp_sl_and_gap():
 
 def test_runner_one_order_actual_tp_and_audit(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path, monkeypatch)
-    _write_strategy(cfg)
     r = _runner(cfg, tmp_path)
     r.run_bars(BARS[:2])
     led = r.ledger
@@ -135,7 +114,7 @@ def test_runner_one_order_actual_tp_and_audit(tmp_path, monkeypatch):
     assert a["execution_ref"] == trade["execution_ref"] and a["outcome"]["actual"] is True
     assert a["outcome"]["entry"] == 100.0 and a["outcome"]["exit"] == 110.0
     assert a["outcome"]["exit_reason"] == "tp"
-    assert a["selected"]["release"] == "xaut_pdva_short_r1"
+    assert a["selected"]["release"] == "llm_strategy_v1"
     # idempotent reuse
     assert audit_symbol(ROOT, cfg)["reused"] == 1
 
@@ -312,30 +291,6 @@ def test_pending_entry_replaced_by_newer_enter_open_not_replaced(tmp_path, monke
     assert [e["decision_ref"] for e in subs] == ["p1", "p2"]       # p3 ignored while open
     assert r.ledger.open_state()["execution_ref"] == new_ref
     assert r.ledger.closed_trades() == []
-
-
-def test_decision_source_for_picks_newer_strategy_over_stale_portfolio(tmp_path, monkeypatch):
-    from src.execution.decision_sources import decision_source_for
-    cfg = _cfg(tmp_path, monkeypatch)
-    # Historical portfolio_decision at TS
-    sel = {"release": "xaut_pdva_short_r1", "strategy": "xaut_pdva_short", "priority": 10,
-           "side": "short", "decision_key": "ck",
-           "order_intent": {"order_type": "market", "entry": 100.0, "stop_loss": 110.0,
-                            "take_profit": 80.0, "risk_pct": 0.5}}
-    p = {"stage": "portfolio_decision", "key": "p_old", "ts": TS, "symbol": ROOT,
-         "selected": sel, "candidates": [sel], "suppressed_by_priority": []}
-    artifacts.write_artifact("portfolio_decision", ROOT, TS, "p_old", p, cfg)
-    src = decision_source_for(ROOT, cfg, cache_ttl=0.0, items_ttl=0.0)
-    # Before any newer strategy_decision exists, reads historical portfolio_decision
-    v0 = src.latest(ROOT)
-    assert v0 is not None and v0.decision_ref == "p_old" and v0.source_stage == "portfolio_decision"
-    # Once a newer strategy_decision is written (e.g. single-strategy live cycle), sees it immediately
-    newer = TS + 900_000
-    _write_strategy(cfg, ts=newer, key="s_new", side="short", entry=100.0, sl=110.0, tp=80.0)
-    v1 = src.latest(ROOT)
-    assert v1 is not None and v1.decision_ref == "s_new" and v1.source_stage == "strategy_decision"
-    v_sel = src.latest_selected(ROOT)
-    assert v_sel is not None and v_sel.decision_ref == "s_new"
 
 
 def test_pending_limit_replaced_by_newer_enter_and_kept_on_hold(tmp_path, monkeypatch):

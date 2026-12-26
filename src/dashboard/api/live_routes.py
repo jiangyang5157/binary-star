@@ -11,7 +11,6 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from src.dashboard.api import common as _common
 from src.execution.audit_params import cost_model
-from src.execution.decision_sources import decision_source_for
 from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
 from src.execution.live_presets import (
@@ -346,11 +345,8 @@ def dashboard_live_preflight(
                 equity_source = "preview_default_1000"
         elif equity_source is None:
             equity_source = "snapshot"
-        if strategy_mode == "llm":
-            from src.pipeline.llm_strategy.live_decision import LLMDecisionSource
-            source = LLMDecisionSource(cfg=cfg, mode=mode)
-        else:
-            source = decision_source_for(symbol, cfg)
+        from src.pipeline.llm_strategy.live_decision import LLMDecisionSource
+        source = LLMDecisionSource(cfg=cfg, mode=mode)
         current = source.latest(symbol)
         view = source.latest_selected(symbol) if hasattr(source, "latest_selected") else current
         if view is None or view.intent is None:

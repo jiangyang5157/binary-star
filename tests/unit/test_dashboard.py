@@ -1,33 +1,51 @@
-"""Step4 dashboard API/page smoke: bindings, decisions, audits, performance, data, live placeholder."""
+"""Dashboard API/page smoke: bindings, LLM decisions, audits, performance, data, live preflight."""
 from __future__ import annotations
+
+from urllib.parse import quote
 
 from fastapi.testclient import TestClient
 
 from src.dashboard.server import app
 from src.pipeline.data import load_system_config
+from src.pipeline.llm_strategy import runner as llm_runner
 from src.store import artifacts
+from src.store.io import write_json
+from src.store.keys import ts_name
 
 
 def _setup(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
     ts = 1796052600000
-    sel = {"release": "xaut_pdva_short_r1", "strategy": "xaut_pdva_short", "priority": 10,
-           "branch": "xaut_pdva_short", "side": "short", "decision_key": "ckey",
-           "read_mode": "none", "read_used": False,
-           "order_intent": {"entry": 3600.0, "stop_loss": 3612.0, "take_profit": 3576.0, "order_type": "market"}}
-    pdec = {"stage": "portfolio_decision", "schema": "portfolio_decision/v1", "stateless": True,
-            "key": "pkey", "symbol": "XAUTUSDT", "ts": ts, "selected": sel,
-            "candidates": [dict(sel, decision={"action": "enter", "side": "short", "order_intent": sel["order_intent"]},
-                                 strategy_hash="s", risk_hash="r", decision_key="ckey")],
-            "suppressed_by_priority": [], "created_at": "2026-12-19T00:00:00Z"}
-    artifacts.write_artifact("portfolio_decision", "XAUTUSDT", ts, "pkey", pdec, cfg)
+    run_id = "run_xaut_1"
+    dec_key = f"llm_strategy_run:{run_id}"
+    rec = {
+        "schema": "llm_strategy_run/v1", "run_id": run_id, "symbol": "XAUTUSDT",
+        "decision_as_of_ms": ts + 900_000, "created_at": "2026-12-19T00:00:00+00:00",
+        "status": "ok", "prompt_id": "llm_strategy_v1",
+        "model": {"id": "gemini-flash-lite-latest"},
+        "transport": {"kind": "live_loop", "mode": "live"},
+        "decision": {
+            "reference_price": 3599.0, "action": "LIMIT",
+            "order": {"side": "short", "limit_price": 3600.0, "stop_loss": 3612.0,
+                      "take_profit": 3576.0, "valid_for_hours": 24},
+            "confidence": 0.72, "rationale": "Bearish setup near resistance.",
+        },
+        "validation": {"valid": True, "errors": [], "validator_version": "llm_strategy_validator/v1"},
+        "hard_guard": {"allowed": True, "blocks": []},
+        "facts": {"applicable": True, "rr_gross": 2.0, "rr_net": 1.6, "fee_r_estimate": 0.15},
+        "sizing": {"qty": 0.05, "notional_usdt": 180.0, "estimated_max_loss_usdt": 0.6, "feasible": True},
+        "input": {"reference_price": 3599.0, "account_context": {"risk_pct": 1.0, "cap_usdt": 1000.0}},
+    }
+    p = tmp_path / "XAUTUSDT" / "llm_strategy_run" / f"{ts_name(ts + 900_000)}_{run_id}.json"
+    write_json(p, rec)
     audit = {"key": "akey", "stage": "llm_outcome_audit", "schema": "llm_outcome_audit/v1",
-             "symbol": "XAUTUSDT", "ts": ts, "source_stage": "portfolio_decision", "source_key": "pkey",
-             "decision_key": "pkey", "decision_ref": "pkey", "basis": "llm_counterfactual",
+             "symbol": "XAUTUSDT", "ts": ts, "source_stage": "llm_strategy_run", "source_key": dec_key,
+             "decision_key": dec_key, "decision_ref": dec_key, "basis": "llm_counterfactual",
              "counterfactual": True, "execution_ref": None,
-             "selected": {"release": "xaut_pdva_short_r1", "strategy": "xaut_pdva_short", "priority": 10,
-                          "side": "short", "order_intent": sel["order_intent"], "decision_key": "ckey"},
+             "selected": {"release": "llm_live_loop", "strategy": "gemini-flash-lite-latest", "priority": 10,
+                          "side": "short", "order_intent": {"entry": 3600.0, "stop_loss": 3612.0, "take_profit": 3576.0, "order_type": "limit"},
+                          "decision_key": dec_key},
              "outcome": {"filled": True, "entry": 3600.0, "exit": 3576.0, "exit_reason": "tp", "sl": 3612.0,
                          "tp": 3576.0, "risk_unit": 13.0, "gross": 24.0, "fee": 7.2, "net": 16.8,
                          "gross_r": 1.846, "fee_r": 0.554, "pnl_r": 1.292, "fill_ts": ts + 900000,
@@ -49,11 +67,11 @@ def test_dashboard_api_and_pages(tmp_path, monkeypatch):
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_source"] == "profile"
     d = c.get("/api/decisions?symbol=XAUTUSDT").json()
     assert d["total"] == 1 and d["rows"][0]["action"] == "enter"
-    assert d["rows"][0]["priority"] == 10 and d["counts"] == {"all": 1, "enter": 1, "hold": 0}
-    assert d["rows"][0]["release"] == "xaut_pdva_short_r1"
+    assert d["counts"] == {"all": 1, "enter": 1, "hold": 0}
+    assert d["rows"][0]["source_stage"] == "llm_strategy_run"
     assert d["rows"][0]["audit"]["exit_reason"] == "tp"
-    detail = c.get("/api/decisions/XAUTUSDT/pkey").json()
-    assert detail["selected"]["priority"] == 10 and detail["audit"]["pnl_r"] == 1.292
+    detail = c.get(f"/api/decisions/XAUTUSDT/{quote('llm_strategy_run:run_xaut_1', safe='')}").json()
+    assert detail["source_stage"] == "llm_strategy_run" and detail["audit"]["pnl_r"] == 1.292
     a = c.get("/api/audits?symbol=XAUTUSDT").json()
     assert a["total"] == 1 and a["rows"][0]["counterfactual"] is True and a["rows"][0]["exit_reason"] == "tp"
     p = c.get("/api/performance?symbol=XAUTUSDT&basis=llm").json()
@@ -61,11 +79,13 @@ def test_dashboard_api_and_pages(tmp_path, monkeypatch):
     assert p["basis"] == "llm" and p["basis_label"].startswith("llm_counterfactual")
     ov = c.get("/api/overview").json()
     assert ov["live_wired"] is True and ov["per_symbol"]["XAUTUSDT"]["latest_audit"]["exit_reason"] == "tp"
+    assert ov["per_symbol"]["XAUTUSDT"]["source_stage"] == "llm_strategy_run"
     data = c.get("/api/data").json()
     assert data["bindings"]["BTCUSDT"]["strategies"][0]["strategy"] == "llm_strategy"
     assert data["runtime"]["llm"]["model"]
     assert data["runtime"]["exit_policy"]["one_shot"]["enabled"] is True
-    assert data["symbols"]["XAUTUSDT"]["decisions"]["portfolio_decision"] == 1
+    assert data["symbols"]["XAUTUSDT"]["decisions"]["llm_strategy_run"] == 1
+    assert llm_runner.read_run("XAUTUSDT", "run_xaut_1") is not None
     live = c.get("/api/live").json()
     assert live["wired"] is True and live["mode"] == "live" and live["paper_only"] is False
     assert live["available"] is True and live["armed"] is True
@@ -124,17 +144,17 @@ def test_live_preflight_cap_risk_and_min_qty(tmp_path, monkeypatch):
     c = TestClient(app)
     pre = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": 100,
                                                     "risk_pct": 0.5, "balance_usdt": 1000,
-                                                    "strategy_mode": "python"}).json()
+                                                    "strategy_mode": "llm"}).json()
     assert pre["ok"] is True and pre["risk_base_source"] == "cap"
     assert abs(pre["risk_base_usdt"] - 100.0) < 1e-9 and abs(pre["risk_usdt"] - 0.5) < 1e-9
     assert pre["qty"] > 0 and pre["notional_usdt"] <= 100.0 + 1e-6
     skip = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": 100,
                                                       "risk_pct": 0.1, "balance_usdt": 1000,
-                                                      "strategy_mode": "python"}).json()
+                                                      "strategy_mode": "llm"}).json()
     assert skip["ok"] is False and skip["reason"] == "below_min_qty"
     eq = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": 0.5,
                                                     "balance_usdt": 1000,
-                                                    "strategy_mode": "python"}).json()
+                                                    "strategy_mode": "llm"}).json()
     assert eq["ok"] is True and eq["risk_base_source"] == "equity" and eq["risk_base_usdt"] == 1000.0
 
 
@@ -142,9 +162,9 @@ def test_live_preflight_risk_override_validation(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
     for bad in ("0.55", "0.05", "0", "-0.1", "100.1"):
-        r = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": bad, "balance_usdt": 1000, "strategy_mode": "python"})
+        r = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": bad, "balance_usdt": 1000, "strategy_mode": "llm"})
         assert r.status_code == 400, (bad, r.status_code, r.text)
-    ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": "1.0", "balance_usdt": 1000, "strategy_mode": "python"})
+    ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "risk_pct": "1.0", "balance_usdt": 1000, "strategy_mode": "llm"})
     assert ok.status_code == 200 and ok.json()["risk_pct_effective"] == 1.0
 
 
@@ -152,9 +172,9 @@ def test_live_preflight_cap_validation(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     c = TestClient(app)
     for bad in ("0", "-1", "abc"):
-        r = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": bad, "risk_pct": "0.5", "balance_usdt": 1000, "strategy_mode": "python"})
+        r = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": bad, "risk_pct": "0.5", "balance_usdt": 1000, "strategy_mode": "llm"})
         assert r.status_code == 422 or r.status_code == 400, (bad, r.status_code)
-    ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": "100", "risk_pct": "0.5", "balance_usdt": 1000, "strategy_mode": "python"})
+    ok = c.get("/api/live/preflight", params={"symbol": "XAUTUSDT", "cap_usdt": "100", "risk_pct": "0.5", "balance_usdt": 1000, "strategy_mode": "llm"})
     assert ok.status_code == 200 and ok.json()["risk_base_usdt"] == 100.0
 
 

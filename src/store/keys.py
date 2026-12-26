@@ -11,8 +11,6 @@ from typing import Any, Optional
 
 # Explicit stage versions (bump only on behavior changes).
 OBSERVATION_VERSION = "1"
-STRATEGY_DECISION_VERSION = "1"
-PORTFOLIO_DECISION_VERSION = "1"
 EXECUTION_OUTCOME_AUDIT_VERSION = "1"
 LLM_OUTCOME_AUDIT_VERSION = "1"
 SCHEMA_VERSION = 1
@@ -50,21 +48,6 @@ def observation_key(symbol: str, ts: int, klines_hash: str, derived_hash: str,
                     extra_derived_hash: str = "", observation_version_str: Optional[str] = None) -> str:
     return H("observation", str(symbol).upper(), int(ts), klines_hash, derived_hash,
              extra_derived_hash or "", observation_version_str or observation_version())
-
-
-def strategy_decision_key(observation_key_str: str, strategy_id: str, strategy_hash: str,
-                          read_mode: str = "none", observation_read_key: str = "",
-                          risk_hash: str = "", cost_model_hash: str = "",
-                          decision_version: str = STRATEGY_DECISION_VERSION) -> str:
-    return H("strategy_decision", observation_key_str, strategy_id, strategy_hash,
-             read_mode, observation_read_key or "", decision_version, risk_hash, cost_model_hash)
-
-
-def portfolio_decision_key(observation_key_str: str, binding_hash: str,
-                           observation_read_key: str = "",
-                           decision_version: str = PORTFOLIO_DECISION_VERSION) -> str:
-    return H("portfolio_decision", observation_key_str, binding_hash, observation_read_key or "",
-             decision_version)
 
 
 def execution_outcome_audit_key(execution_ref: str, symbol: str, audit_params_hash_str: str,

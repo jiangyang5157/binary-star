@@ -294,6 +294,19 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
         new_tp=eff_tp,
         oco_ok=ok_oco,
     )
+    notify_fn = getattr(runner, "_notify_one_shot", None)
+    if callable(notify_fn):
+        notify_fn(
+            ref,
+            exec_price=current_price,
+            partial_qty=partial_filled_qty,
+            remaining_qty=float(pos_rem.qty),
+            new_sl=eff_sl,
+            new_tp=eff_tp,
+            split_executed=split_executed,
+            oco_ok=bool(ok_oco),
+            ts=now_ms,
+        )
 
 
 def _mark_broker_partial(

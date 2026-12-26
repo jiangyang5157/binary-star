@@ -390,8 +390,7 @@ def dashboard_data() -> dict:
         obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))
         dec_counts = {
             st: len(artifacts.list_artifacts(st, s))
-            for st in ("portfolio_decision", "strategy_decision",
-                       "llm_outcome_audit", "execution_outcome_audit")
+            for st in ("llm_outcome_audit", "execution_outcome_audit")
         }
         dec_counts["llm_strategy_run"] = len(glob.glob(str(root / s / "llm_strategy_run" / "*.json")))
         led = ExecutionLedger(s, root=root)
