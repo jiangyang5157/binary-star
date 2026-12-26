@@ -16,7 +16,7 @@ Most "AI trading bots" fall into one of two traps: either they dump raw candles 
 ### 1. Pure-LLM Decision Engine (`Default to HOLD`)
 - **Zero-lookahead 8-slice Market Observation (Step2)**: Computes multi-timeframe (`15m` micro + `1h` macro + `4h` rolling summary) trend, momentum, volatility, volume profile (POC/VAH/VAL), structure/levels, estimated liquidation clusters, futures positioning (funding, OI, taker flow), and cross-asset context (`BTC` / `XAUT`).
 - **Profile-Driven Light Gate (Token & Chop Filter)**: Deterministic Python gate with macro-bar outcome-aware cooldown (`4×` macro bars after an `ORDER`, `2×` after a `HOLD` with fresh breakout/volume-surge bypass) skips dead sideways chop before spending an LLM call.
-- **Native Reasoning LLM + Hard Guard**: Supports **Gemini Flash** (`thinking: high`, structured `responseSchema`, 429 fail-fast, 5xx/timeout retry) and **DeepSeek**, reading a compact zero-noise snapshot projection and outputting strict `HOLD | LIMIT | MARKET` JSON. Every order must pass a deterministic **Hard Guard** (`fee_r <= 0.25`, `rr_gross >= 1.0`, fee/slippage-adjusted `rr_net >= 0.85`, stop/limit distance caps, `MARKET` staleness TTL, Decimal lot sizing & `MIN_NOTIONAL`) before touching a broker.
+- **Native Reasoning LLM + Stateless Failover + Hard Guard**: Uses **Gemini Flash** (`thinking: high`, structured `responseSchema`, 429 fail-fast, 5xx/timeout retry) with optional **per-call automatic fallback to DeepSeek** (fails over only for that single call on transient 5xx/timeout/429 errors, then automatically tries Gemini first again on the next bar). Every order must pass a deterministic **Hard Guard** (`fee_r <= 0.25`, `rr_gross >= 1.0`, fee/slippage-adjusted `rr_net >= 0.85`, stop/limit distance caps, `MARKET` staleness TTL, Decimal lot sizing & `MIN_NOTIONAL`) before touching a broker.
 
 ### 2. Local TimesFM 3.0 Risk Forecasting (Zero Cloud Cost)
 - Runs Google's **TimesFM 3.0** locally on Apple Silicon (MLX) via a lazy persistent **warm worker** (`src/pipeline/forecast/warm_worker.py`) that stays hot across symbols and auto-exits after 10 minutes idle to free GPU memory.
@@ -30,6 +30,7 @@ Most "AI trading bots" fall into one of two traps: either they dump raw candles 
   2. Moves Stop Loss to **`entry + 0.15R`** (covering round-trip fees);
   3. Lifts the remaining `30%` runner's Take Profit to **`max(original_tp, 2.0R)`**.
   - State is persisted in an append-only ledger so restarts never double-trigger.
+- **Pre-fill TP invalidation (`cancel_pending_on_tp_hit`)**: Automatically cancels an unfilled `LIMIT` entry if price reaches `take_profit` before filling (across Real Live, Paper Live, and counterfactual replay)—preventing catching a falling knife after the target move already played out.
 
 ### 4. Fail-Closed Exchange Safety & Stablecoin FX Routing
 - **Binance Cross Margin hardened**: Deterministic `clientOrderId` (`bs_<ref>`) + `AmbiguousOrderError` query recovery, signed fill & dust reconciliation, multi-layer OCO protection with emergency market-close fallback, and clean stop semantics (`Stop` cancels unfilled limits without touching open positions or exchange OCOs).
@@ -135,10 +136,10 @@ Edit `.env` and fill in what you need:
 | Variable | Required for | Notes |
 |---|---|---|
 | `GEMINI_API_KEY` | Default LLM strategy (`gemini`) | Primary provider in `config/llm_strategy.yaml` |
-| `DEEPSEEK_API_KEY` | Optional DeepSeek preset | Alternative provider in `config/llm_strategy.yaml` |
+| `DEEPSEEK_API_KEY` | Optional DeepSeek preset / auto-fallback | Enables stateless per-call failover from Gemini on 5xx/429 (`fallback:` in `config/llm_strategy.yaml`) |
 | `BINANCE_API_KEY` / `BINANCE_API_SECRET` | **Real Live** & manual margin CLI only | Leave blank to use **Paper Live** safely |
 | `FORECAST_PYTHON` | Custom TimesFM interpreter path | Defaults to `.venv-forecast/bin/python` |
-| `SMTP_*` | Optional Gmail order-intent alerts | Sends HTML + text email on `ENTER` (Paper & Live) |
+| `SMTP_*` | Optional mobile Gmail alerts & daily digest | Full HTML trade lifecycle (`ENTER → FILLED → ONE-SHOT +1R → CLOSED`) + Daily Health Digest |
 
 ### 3. Install TimesFM 3.0 Dependencies & Local Weights
 
@@ -184,11 +185,10 @@ snapshot_download(
 
 > **No Apple Silicon or want to try in 2 minutes first?** Set `include_forecast: false` in `config/llm_strategy.yaml`. BinaryStar runs cleanly without TimesFM and degrades gracefully.
 
-### 4. Validate Configs & Run Tests
+### 4. Validate Configs & Run Quality Gate
 
 ```bash
-python3 scripts/config_validate.py   # checks instruments, LLM, Light Gate, Hard Guard, One-Shot & forecast specs
-python3 -m pytest -q                 # 410 unit tests (SMTP globally blocked during tests)
+./scripts/check.sh                   # pyflakes + mypy core contracts + JS syntax + config_validate.py + 446 unit tests
 ```
 
 ### 5. Launch Dashboard & Start Paper Live
@@ -219,8 +219,12 @@ python3 scripts/evolution_run.py
 python3 scripts/evolution_apply.py --list latest
 
 # Safe disk GC for old observation & orphan forecast JSON caches (dry-run by default)
-python3 scripts/data_gc.py --keep-days 30
-python3 scripts/data_gc.py --keep-days 30 --execute   # actually reclaim space
+python3 scripts/data_gc.py --keep-days 180
+python3 scripts/data_gc.py --keep-days 180 --execute   # actually reclaim space
+
+# Automated ops: Daily Health Digest email + macOS launchd scheduler (08:30 daily digest + Sun 04:00 180d GC)
+python3 scripts/ops_daily_digest.py --preview --send-email
+python3 scripts/ops_schedule.py install                # install | status | uninstall
 
 # Manual Binance Cross Margin CLI (dry-run by default; add --execute to place orders)
 python3 scripts/manual_margin_order.py status --symbol BTCUSDT
@@ -229,8 +233,8 @@ python3 scripts/manual_margin_order.py status --symbol BTCUSDT
 - **Add a new trading symbol (1 file)**: Add one entry under `symbols:` in [`config/instruments.yaml`](config/instruments.yaml) — its 4 dynamic TimesFM 1h forecast specs, Dashboard `/live` card, and `/data` specs appear automatically.
 - **Route execution to `FDUSD` (0% Maker) or `USDC` (2 lines)**: On any symbol in [`config/instruments.yaml`](config/instruments.yaml), set `execution_symbol: BTCFDUSD` and `maker_fee_rate: 0.0`. Market data & LLM analysis stay on `BTCUSDT` perpetuals; the broker handles live FX conversion and depeg protection automatically.
 - **Tune strategy / exit parameters (YAML single source of truth)**:
-  - [`config/llm_strategy.yaml`](config/llm_strategy.yaml) — LLM model/provider/thinking, `light_gate:` thresholds & macro-bar cooldowns, `hard_guard:` rails
-  - [`config/execution.yaml`](config/execution.yaml) — `one_shot_exit:` trigger R, partial fraction, breakeven offset, and runner minimum TP
+  - [`config/llm_strategy.yaml`](config/llm_strategy.yaml) — LLM model/provider/thinking, `fallback:` failover, `light_gate:` thresholds & macro-bar cooldowns, `hard_guard:` rails
+  - [`config/execution.yaml`](config/execution.yaml) — `cancel_pending_on_tp_hit`, `one_shot_exit:` trigger R, partial fraction, breakeven offset, and runner minimum TP
   - [`config/prompts/llm_strategy_v1.md`](config/prompts/llm_strategy_v1.md) — System prompt (`Default to HOLD`)
 
 ---
