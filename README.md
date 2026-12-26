@@ -46,24 +46,62 @@ Run everything visually at `http://127.0.0.1:8123`:
 
 ### System Architecture
 
-```text
-Step1 Market History (15m/1h klines + funding, OI, taker flow)
-  ├─→ Step2 Observation (zero-lookahead 8-slice structure & levels)
-  │     └─→ Light Gate (ATR + macro-bar outcome-aware cooldown)
-  └─→ Step2F TimesFM 3.0 (local MLX warm worker · 24h/72h vol & range quantiles)
-                │
-                ▼
-      LLM Strategy Engine (Gemini Flash / DeepSeek · Default to HOLD)
-                │
-                ▼
-      Hard Guard (structural check · fee_r <= 0.25 · R:R >= 1.0 · sizing)
-                │
-                ▼
-      Execution Core (OrderIntent → ExecutionRunner → PaperBroker / Binance Cross Margin)
-                ├─→ 15s Heartbeat · One-Shot ExitPolicy v2 (70% @ +1.0R → BE +0.15R → runner ≥ 2.0R)
-                ├─→ Stablecoin FX Bridge + 0.5% Depeg Breaker (USDT / FDUSD / USDC)
-                └─→ ExecutionLedger → Actual & LLM Counterfactual Audits → Local Dashboard
+```mermaid
+flowchart TD
+    subgraph S1["1. Strategy Flow · 1h Macro Async Worker"]
+        H["Step1 · Market History\n15m & 1h klines + funding, OI, L/S, taker + cross-assets"]
+        O["Step2 · Observation\nZero-lookahead 8-slice structure, VP, levels, liq clusters"]
+        LG{"Light Gate\nATR pct >= 30% · Cooldown 4h/2h\nVA / Breakout / Surge / VolExp"}
+        SKIP1(["Skip Cycle\n0 TimesFM · 0 LLM Tokens"])
+        TFM["Step2F · TimesFM 3.0 Local MLX\n1024x1h -> 24h & 72h range & vol quantiles"]
+        LLM["LLM Strategy Engine\nGemini Flash / DeepSeek · Default to HOLD\n8 slices + recent bars + 4h HTF + TimesFM + fees"]
+        VAL["Structural Validation + Facts & Sizing\nGeometry · Non-crossing LIMIT · Risk-based qty"]
+        HG{"Hard Guard\nValid shape · R:R >= 1.0\nfee_r <= 0.25 · qty >= min"}
+        SKIP2(["HOLD / Blocked\nLogged to llm_strategy_run"])
+        INTENT["Frozen OrderIntent\nLIMIT or MARKET contract boundary"]
+
+        H --> O --> LG
+        LG -- "Quiet chop / Cooldown" --> SKIP1
+        LG -- "Triggered" --> TFM --> LLM
+        O --> LLM
+        LLM --> VAL --> HG
+        HG -- "HOLD or Guard blocked" --> SKIP2
+        HG -- "Allowed" --> INTENT
+    end
+
+    subgraph S2["2. Execution Flow · 15s Fast Heartbeat"]
+        RUN["ExecutionRunner\n1 owner/symbol · Safe pending replace · Gmail alert"]
+        BRK["PaperBroker or Binance Cross Margin\nIdempotent clientOrderId · Optional USDT->FDUSD/USDC FX + 0.5% depeg breaker"]
+        OCO["Exchange OCO Protection\nFail-closed SL/TP + emergency close fallback"]
+        OS["One-Shot ExitPolicy v2\nAt +1.0R: close 70% -> SL to +0.15R -> runner TP >= 2.0R"]
+        LED["ExecutionLedger\nAppend-only JSONL · Paper/Live isolated"]
+
+        INTENT --> RUN --> BRK --> OCO --> OS --> LED
+    end
+
+    subgraph S3["3. Audit & Evolution Loop"]
+        AUD["Actual Audits + LLM Counterfactual Audits\nLive/Paper fills & 15m One-Shot replay incl. Single Run"]
+        UI["Local Dashboard · 8 Views\n/live · /tools · /decisions · /audits · /performance · /data · /logs"]
+        EVO["4-Layer Evolution\nConfig/Gate -> Context -> Exit -> Blind A/B Models"]
+
+        LED --> AUD
+        SKIP2 -. "Counterfactual 15m replay" .-> AUD
+        AUD --> UI --> EVO
+        EVO -. "YAML single source of truth" .-> LG
+    end
+
+    classDef gate fill:#2a2210,stroke:#d4a348,color:#f5deb3,stroke-width:1.5px;
+    classDef brain fill:#122436,stroke:#4ea1f3,color:#dceeff,stroke-width:1.5px;
+    classDef exec fill:#102922,stroke:#4ecdc4,color:#d9f7f4,stroke-width:1.5px;
+    classDef mute fill:#1a1f29,stroke:#5b677d,color:#b7c2d4,stroke-dasharray:4 3;
+
+    class LG,HG gate;
+    class TFM,LLM,INTENT brain;
+    class RUN,BRK,OCO,OS,LED exec;
+    class SKIP1,SKIP2 mute;
 ```
+
+> **Clean contract boundary:** The Strategy Flow stops at a frozen `OrderIntent` (or `HOLD`). Execution—whether **Real Live**, **Paper Live**, offline backtest, or manual `/tools` OTOCO—consumes that contract independently on a non-blocking 15s heartbeat.
 
 ---
 
