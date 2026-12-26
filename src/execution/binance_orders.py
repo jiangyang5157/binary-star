@@ -6,7 +6,6 @@ live in this dedicated submodule.
 """
 from __future__ import annotations
 
-import inspect
 import time
 from typing import Any, Optional
 
@@ -18,6 +17,12 @@ from src.execution.protocols import BinanceOrderHost, accepts_kwarg as _accepts_
 from src.infrastructure.binance.price_filters import check_percent_price_by_side
 
 _AMBIGUOUS_ERRORS = (ServerError, requests.exceptions.RequestException, TimeoutError, ConnectionError, OSError)
+_AMBIGUOUS_BINANCE_CODES = frozenset({-1007, -1001})
+_STOP_ORDER_TYPES = frozenset({"STOP_LOSS", "STOP_LOSS_LIMIT", "STOP_MARKET"})
+
+
+def _is_ambiguous_client_error(exc: Exception) -> bool:
+    return isinstance(exc, ClientError) and getattr(exc, "error_code", None) in _AMBIGUOUS_BINANCE_CODES
 
 
 def check_market_bracket(broker: BinanceOrderHost, intent: OrderIntent, *, fx: float = 1.0) -> tuple[bool, str]:
@@ -82,6 +87,17 @@ def preflight_order(broker: BinanceOrderHost, intent: OrderIntent) -> tuple[bool
         checks.append((entry_side, broker._to_exec_price(float(px), fx), "entry_limit"))
     checks.append((exit_side, broker._to_exec_price(float(intent.take_profit), fx), "take_profit"))
     checks.append((exit_side, broker._to_exec_price(float(intent.stop_loss), fx), "stop_loss"))
+    # Also validate buffered stop-limit price (wider than stop_loss trigger) against PERCENT_PRICE_BY_SIDE.
+    try:
+        from src.execution.audit_params import cost_model
+        from src.execution.executor import buffered_sl
+        slip = float((cost_model(broker.symbol) or {}).get("sl_slippage_buffer") or 0.0)
+        if slip > 0:
+            sl_lim = buffered_sl(float(intent.stop_loss), slip, position_side)
+            if sl_lim > 0:
+                checks.append((exit_side, broker._to_exec_price(sl_lim, fx), "stop_limit"))
+    except Exception:  # noqa: BLE001
+        pass
     for order_side, price, label in checks:
         ok, detail = check_percent_price_by_side(filters, order_side, price, avg)
         if not ok:
@@ -100,18 +116,38 @@ def place_partial_close_order(
     *,
     client_order_id: Optional[str] = None,
 ) -> Optional[float]:
-    """Execute a partial market close (AUTO_REPAY) on the exit side. Returns filled qty or None."""
+    """Execute a partial market close (AUTO_REPAY) on the exit side.
+
+    Returns filled qty, None on definite rejection, or raises AmbiguousOrderError
+    on timeout/5xx/-1007/-1001 so the caller resolves via client_order_id before retrying.
+    """
+    from src.execution.binance_broker import AmbiguousOrderError
+
     broker._last_partial_order_id = None
     if symbol.upper() != broker.symbol or qty <= 0:
         return None
     fn = getattr(broker.client, "execute_partial_market_close", None)
     if not callable(fn):
         return None
+    kwargs: dict[str, Any] = {}
+    if client_order_id and _accepts_kwarg(fn, "client_order_id"):
+        kwargs["client_order_id"] = client_order_id
+    if _accepts_kwarg(fn, "raise_ambiguous"):
+        kwargs["raise_ambiguous"] = True
     try:
-        if client_order_id and _accepts_kwarg(fn, "client_order_id"):
-            filled = fn(broker.exec_symbol, str(side).upper(), float(qty), client_order_id=client_order_id)
-        else:
-            filled = fn(broker.exec_symbol, str(side).upper(), float(qty))
+        filled = fn(broker.exec_symbol, str(side).upper(), float(qty), **kwargs)
+    except ClientError as exc:
+        if _is_ambiguous_client_error(exc):
+            raise AmbiguousOrderError(
+                f"ambiguous partial close ({exc.error_code}): {exc.error_message}",
+                client_order_id=client_order_id,
+            ) from exc
+        return None
+    except _AMBIGUOUS_ERRORS as exc:
+        raise AmbiguousOrderError(
+            f"ambiguous partial close ({type(exc).__name__}): {exc}",
+            client_order_id=client_order_id,
+        ) from exc
     except Exception:  # noqa: BLE001
         return None
     resp = getattr(broker.client, "_last_order_response", None)
@@ -229,7 +265,12 @@ def place_market_order(
         kwargs["raise_ambiguous"] = True
     try:
         oid = fn(broker.exec_symbol, side, float(qty), **kwargs)
-    except ClientError:
+    except ClientError as exc:
+        if _is_ambiguous_client_error(exc):
+            return broker._recover_ambiguous_submission(
+                client_order_id=client_order_id, bside=bside, qty=float(qty),
+                stop_loss=exec_sl, take_profit=exec_tp, order_type="market", exc=exc,
+            )
         return None
     except _AMBIGUOUS_ERRORS as exc:
         return broker._recover_ambiguous_submission(
@@ -242,13 +283,22 @@ def place_market_order(
         return None
     resp = getattr(broker.client, "_last_order_response", None)
     transact_ts = 0
+    sync_entry_price = 0.0
     if isinstance(resp, dict) and str(resp.get("orderId")) == str(oid):
         transact_ts = int(resp.get("transactTime") or 0)
+        try:
+            ex_q = float(resp.get("executedQty") or 0.0)
+            cum_q = float(resp.get("cummulativeQuoteQty") or 0.0)
+            if ex_q > 0 and cum_q > 0:
+                sync_entry_price = cum_q / ex_q
+        except (TypeError, ValueError):
+            sync_entry_price = 0.0
     now_ts = int(time.time() * 1000)
     broker._pending = {
         "side": bside, "qty": float(qty), "sl": exec_sl, "tp": exec_tp,
         "order_id": str(oid), "ts": transact_ts or now_ts,
         "transact_ts": transact_ts, "entry_ref": 0.0,
+        "sync_entry_price": sync_entry_price,
         "order_type": "market", "client_order_id": client_order_id,
     }
     return str(oid)
@@ -290,7 +340,13 @@ def place_limit_order(
         kwargs["raise_ambiguous"] = True
     try:
         oid = fn(broker.exec_symbol, side, float(qty), float(exec_price), **kwargs)
-    except ClientError:
+    except ClientError as exc:
+        if _is_ambiguous_client_error(exc):
+            return broker._recover_ambiguous_submission(
+                client_order_id=client_order_id, bside=bside, qty=float(qty),
+                stop_loss=exec_sl, take_profit=exec_tp, order_type="limit",
+                limit_price=float(exec_price), expires_ts=expires_ts, exc=exc,
+            )
         return None
     except _AMBIGUOUS_ERRORS as exc:
         return broker._recover_ambiguous_submission(
@@ -332,10 +388,16 @@ def place_oco_order(
     exec_tp = broker._to_exec_price(float(price), fx)
     exec_sl = broker._to_exec_price(float(stop_price), fx)
     exec_sl_lim = broker._to_exec_price(float(stop_limit_price), fx)
-    try:
-        ok = bool(broker.client.place_oco_order(broker.exec_symbol, side, qty, exec_tp, exec_sl, exec_sl_lim))
-    except Exception:  # noqa: BLE001
-        return False
+    ok = False
+    for attempt in range(2):
+        try:
+            ok = bool(broker.client.place_oco_order(broker.exec_symbol, side, qty, exec_tp, exec_sl, exec_sl_lim))
+            break
+        except Exception as exc:  # noqa: BLE001
+            if attempt == 0 and (isinstance(exc, _AMBIGUOUS_ERRORS) or _is_ambiguous_client_error(exc)):
+                time.sleep(0.5)
+                continue
+            return False
     if ok and broker._tracked is not None:
         side_u = str(side or "").upper()
         broker._tracked["sl"] = broker._round_exit_price(float(exec_sl), side_u)
@@ -344,7 +406,7 @@ def place_oco_order(
 
 
 def has_active_exit_orders(broker: BinanceOrderHost, symbol: str, side: str, qty: float) -> bool:
-    """True when an active opposite-side exit order already exists for this position."""
+    """True when an active opposite-side stop-loss exit order covers >=90% of this position."""
     if symbol.upper() != broker.symbol:
         return False
     fn = getattr(broker.client, "get_active_orders", None)
@@ -358,12 +420,17 @@ def has_active_exit_orders(broker: BinanceOrderHost, symbol: str, side: str, qty
     lot_step = 10 ** (-p_qty) if p_qty >= 0 else 0.0
     expected = floor_qty(need, p_qty) if want == "SELL" else round(need, p_qty)
     margin = max(1e-9, lot_step, tol)
-    min_acceptable = max(expected * 0.5, expected - margin) if expected > 0 else 0.0
+    min_acceptable = max(expected * 0.9, expected - margin) if expected > 0 else 0.0
     for o in orders:
         try:
             if str(getattr(o, "side", "")).upper() != want:
                 continue
             if str(getattr(o, "status", "")).upper() in ("CANCELED", "CANCELLED", "FILLED", "EXPIRED", "REJECTED"):
+                continue
+            # When order objects carry a Binance order type, require an actual STOP_LOSS leg
+            # (a lone LIMIT_MAKER TP without a stop-loss leaves downside completely unprotected!).
+            otype = str(getattr(o, "order_type", None) or getattr(o, "type", None) or "").strip().upper()
+            if otype and otype not in _STOP_ORDER_TYPES:
                 continue
             orig = float(getattr(o, "orig_qty", 0.0) or 0.0)
             if orig > 0 and orig + 1e-9 >= min_acceptable:

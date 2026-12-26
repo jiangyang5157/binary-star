@@ -69,6 +69,25 @@ def classify_exit_reason(
         is_be_sl = (eff_sl >= entry_f) if side_u == "LONG" else (eff_sl <= entry_f)
     sl_label = "be" if is_be_sl else "sl"
 
+    # Prefer authoritative Binance order type when attached to closing trade rows.
+    if rows:
+        tail_for_type = rows
+        if partial_done and partial_order_id is not None and str(partial_order_id):
+            poid = str(partial_order_id)
+            non_partial = [r for r in rows if r.get("orderId") is None or str(r.get("orderId")) != poid]
+            if non_partial:
+                tail_for_type = non_partial
+        types = {
+            str(r.get("orderType") or r.get("type") or "").strip().upper()
+            for r in tail_for_type
+            if r.get("orderType") or r.get("type")
+        }
+        if types:
+            if types & {"STOP_LOSS", "STOP_LOSS_LIMIT", "STOP_MARKET"}:
+                return sl_label
+            if types == {"LIMIT_MAKER"}:
+                return "tp"
+
     if side_u == "LONG":
         return sl_label if reason_px <= eff_sl else ("tp" if reason_px >= eff_tp else "manual")
     return sl_label if reason_px >= eff_sl else ("tp" if reason_px <= eff_tp else "manual")
@@ -149,9 +168,9 @@ def select_closing_trades(
                 if tid > entry_last_trade_id:
                     strict_rows.append(t)
                 continue
-            if ts and ts > since:
+            if ts and ts >= since:
                 strict_rows.append(t)
-            elif ts and since >= clock_skew_ms and (since - clock_skew_ms) <= ts <= since:
+            elif ts and since >= clock_skew_ms and (since - clock_skew_ms) <= ts < since:
                 skew_rows.append(t)
         except Exception:  # noqa: BLE001
             continue

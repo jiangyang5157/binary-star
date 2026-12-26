@@ -10,7 +10,6 @@ Extracted from `execution_runner.py` to isolate restart/crash safety flows:
 """
 from __future__ import annotations
 
-import inspect
 import time
 from typing import Any
 
@@ -19,6 +18,46 @@ from src.execution.brokers import Position
 from src.execution.intents import OrderIntent
 from src.execution.protocols import ReconcileRunnerHost, accepts_kwarg as _accepts_kwarg
 from src.execution.reconciler import ReconcileResult, reconcile
+
+
+def _recover_filled_and_closed(runner: ReconcileRunnerHost, ref: str, sub: dict, order: dict) -> bool:
+    """Recover a submitted order that filled AND exited while offline (pos is None, order status=FILLED)."""
+    exec_qty = float(order.get("executedQty") or 0.0)
+    if exec_qty <= 0:
+        return False
+    oid = order.get("orderId")
+    cum_q = float(order.get("cummulativeQuoteQty") or 0.0)
+    fill_px = (cum_q / exec_qty) if cum_q > 0 else float(order.get("price") or sub.get("limit_price") or sub.get("entry_ref") or 0.0)
+    fill_ts = int(order.get("updateTime") or order.get("transactTime") or order.get("time") or sub.get("ts") or time.time() * 1000)
+    side = str(sub.get("side") or ("LONG" if str(order.get("side") or "").upper() == "BUY" else "SHORT")).upper()
+    runner.ledger.record_filled(
+        ref, ts=fill_ts, price=float(fill_px), qty=float(exec_qty),
+        order_id=(str(oid) if oid is not None else sub.get("order_id")),
+    )
+    runner._log("reconcile_offline_filled", level="warn", execution_ref=ref,
+                order_id=(str(oid) if oid is not None else None), price=fill_px, qty=exec_qty)
+    recover = getattr(runner.broker, "recover_exit_event", None)
+    if callable(recover):
+        try:
+            pos = Position(
+                runner.symbol, side, float(exec_qty), float(fill_px),
+                sub.get("stop_loss"), sub.get("take_profit"),
+            )
+            ev = recover(pos, fill_ts)
+            if ev is not None:
+                runner.ledger.record_closed(
+                    ref, ts=ev.ts, price=ev.price, qty=ev.qty,
+                    reason=ev.reason, fee=ev.fee,
+                    gap_stop=ev.gap_stop, bars_held=ev.bars_held,
+                )
+                runner._log("reconcile_closed_from_trades", level="warn",
+                            execution_ref=ref, price=ev.price, qty=ev.qty,
+                            reason=ev.reason, fee=ev.fee)
+                return True
+        except Exception as exc:  # noqa: BLE001
+            runner._log("error", level="warn", reason="reconcile_offline_exit_recovery_failed",
+                        execution_ref=ref, detail=str(exc)[:160])
+    return False
 
 
 def reconcile_runner(runner: ReconcileRunnerHost) -> ReconcileResult:
@@ -30,33 +69,51 @@ def reconcile_runner(runner: ReconcileRunnerHost) -> ReconcileResult:
         st = runner.ledger.open_state() or {}
         if st.get("submitted") and not st.get("filled"):
             ref = st.get("execution_ref")
-            try:
-                ok = bool(runner.broker.cancel_all_symbol_orders(runner.symbol))
-            except Exception:  # noqa: BLE001
-                ok = False
-            if ok:
+            sub = st.get("submitted") or {}
+            # Check exchange status BEFORE blind cancel: order may have filled & exited offline!
+            handled_offline_fill = False
+            resolver = getattr(runner.broker, "resolve_submitted_order", None)
+            coid = make_client_order_id(ref)
+            if callable(resolver) and coid:
                 try:
-                    pos_after = runner.broker.get_position(runner.symbol)
+                    ostatus, order = resolver(runner.symbol, coid)
                 except Exception:  # noqa: BLE001
-                    pos_after = None
+                    ostatus, order = "unknown", None
+                if ostatus == "found" and isinstance(order, dict):
+                    st_str = str(order.get("status") or "").upper()
+                    exec_qty = float(order.get("executedQty") or 0.0)
+                    if st_str == "FILLED" and exec_qty > 0:
+                        _recover_filled_and_closed(runner, ref, sub, order)
+                        res = reconcile(runner.symbol, runner.ledger, runner.broker)
+                        handled_offline_fill = True
+            if not handled_offline_fill:
+                try:
+                    ok = bool(runner.broker.cancel_all_symbol_orders(runner.symbol))
+                except Exception:  # noqa: BLE001
                     ok = False
-                if ok and pos_after is None:
-                    clear_pending = getattr(runner.broker, "clear_pending", None)
-                    if callable(clear_pending):
-                        clear_pending()
-                    runner.ledger.record_cancelled(
-                        ref, ts=int(time.time() * 1000), reason="restart_pending_cleanup"
-                    )
+                if ok:
+                    try:
+                        pos_after = runner.broker.get_position(runner.symbol)
+                    except Exception:  # noqa: BLE001
+                        pos_after = None
+                        ok = False
+                    if ok and pos_after is None:
+                        clear_pending = getattr(runner.broker, "clear_pending", None)
+                        if callable(clear_pending):
+                            clear_pending()
+                        runner.ledger.record_cancelled(
+                            ref, ts=int(time.time() * 1000), reason="restart_pending_cleanup"
+                        )
+                        runner._log(
+                            "order_cancelled", level="warn",
+                            execution_ref=ref, reason="restart_pending_cleanup",
+                        )
+                    res = reconcile(runner.symbol, runner.ledger, runner.broker)
+                if not ok:
                     runner._log(
-                        "order_cancelled", level="warn",
+                        "order_cancel_failed", level="warn",
                         execution_ref=ref, reason="restart_pending_cleanup",
                     )
-                res = reconcile(runner.symbol, runner.ledger, runner.broker)
-            if not ok:
-                runner._log(
-                    "order_cancel_failed", level="warn",
-                    execution_ref=ref, reason="restart_pending_cleanup",
-                )
 
     # A fill may happen while the loop is down: promote `submitted` -> `filled`.
     if res.status == "open" and res.execution_ref and res.position is not None:
@@ -170,8 +227,9 @@ def reconcile_runner(runner: ReconcileRunnerHost) -> ReconcileResult:
                         )
             if needs_protect:
                 runner._open["needs_protect"] = True
-        except Exception:  # noqa: BLE001 - never block reconcile; will be retried/logged
-            runner._log("error", level="warn", reason="track_existing_failed")
+        except Exception as exc:  # noqa: BLE001 - fail closed: force protection re-check on next tick
+            runner._open["needs_protect"] = True
+            runner._log("error", level="warn", reason="track_existing_failed", detail=str(exc)[:160])
 
     runner._log(
         "reconcile",
@@ -207,6 +265,8 @@ def adopt_submitted_position(runner: ReconcileRunnerHost) -> bool:
                 ostatus, order = "unknown", None
             if ostatus == "not_found":
                 runner._record_entry_failure(ref, reason="ambiguous_confirmed_not_found")
+                if runner._blocked_reason == "pending":
+                    runner._blocked_reason = ""
                 runner._log(
                     "order_cancelled", level="warn",
                     execution_ref=ref, reason="ambiguous_confirmed_not_found",
@@ -216,10 +276,17 @@ def adopt_submitted_position(runner: ReconcileRunnerHost) -> bool:
                 exec_qty = float(order.get("executedQty") or 0.0)
                 if st_str in ("CANCELED", "CANCELLED", "REJECTED", "EXPIRED") and exec_qty <= 0:
                     runner._record_entry_failure(ref, reason="exchange_order_inactive")
+                    if runner._blocked_reason == "pending":
+                        runner._blocked_reason = ""
                     runner._log(
                         "order_cancelled", level="warn",
                         execution_ref=ref, reason="exchange_order_inactive",
                     )
+                elif st_str == "FILLED" and exec_qty > 0:
+                    if _recover_filled_and_closed(runner, ref, sub, order):
+                        if runner._blocked_reason == "pending":
+                            runner._blocked_reason = ""
+                        return True
                 elif st_str in ("NEW", "PARTIALLY_FILLED"):
                     oid = order.get("orderId")
                     if oid is not None:
@@ -291,6 +358,8 @@ def adopt_submitted_position(runner: ReconcileRunnerHost) -> bool:
                                 placed_ts=placed_ts,
                                 client_order_id=coid,
                             )
+                        if runner._blocked_reason == "pending":
+                            runner._blocked_reason = ""
                         runner._log(
                             "adopted_submitted_pending", level="warn",
                             execution_ref=ref, order_id=str(oid), order_status=st_str,
@@ -308,6 +377,8 @@ def adopt_submitted_position(runner: ReconcileRunnerHost) -> bool:
     runner.ledger.record_filled(ref, ts=ts, price=price, qty=float(pos.qty), order_id=sub.get("order_id"))
     runner._open = {"execution_ref": ref, "intent": None, "needs_protect": True}
     runner._pending = None
+    if runner._blocked_reason == "pending":
+        runner._blocked_reason = ""
     tracker = getattr(runner.broker, "track_existing", None)
     if tracker is not None:
         try:

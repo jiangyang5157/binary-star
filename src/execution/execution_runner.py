@@ -11,21 +11,21 @@ core later. Keep this module free of decision-specific naming.
 """
 from __future__ import annotations
 
-import inspect
+from dataclasses import replace as _replace
 import time
 from typing import Any, List, Optional
 
 import requests
-from binance.error import ClientError, ServerError
+from binance.error import ServerError
 
 from src.execution.binance_broker import AmbiguousOrderError, make_client_order_id
-from src.execution.brokers import Broker, Position
+from src.execution.brokers import Broker
 from src.execution.decision_sources import DecisionSource, DecisionView
 from src.execution.exit_policies import ExitPolicy
-from src.execution.executor import ExecutorConfig, load_executor_config, target_qty
+from src.execution.executor import ExecutorConfig, load_executor_config
 from src.execution.intents import OrderIntent
 from src.execution.ledger import ExecutionLedger, make_execution_ref
-from src.execution.reconciler import ReconcileResult, reconcile
+from src.execution.reconciler import ReconcileResult
 from src.execution.sizing import preview_sizing
 from src.utils.run_log import log_event
 
@@ -107,31 +107,35 @@ class ExecutionRunner:
     def size(self, intent: OrderIntent) -> float:
         return self.sizing(intent).qty
 
+    def _flush_paper_partial_exit(self) -> None:
+        """Capture any PaperBroker one-shot partial exit into the ledger for the active open owner."""
+        if self._open is None:
+            return
+        pop_pe = getattr(self.broker, "pop_partial_exit", None)
+        if not callable(pop_pe):
+            return
+        pe = pop_pe()
+        if isinstance(pe, dict):
+            self.ledger.record_partial_exit(
+                self._open["execution_ref"],
+                ts=int(pe.get("ts") or 0),
+                price=float(pe.get("price") or 0.0),
+                partial_qty=float(pe.get("partial_qty") or pe.get("qty") or 0.0),
+                remaining_qty=float(pe.get("remaining_qty") or 0.0),
+                new_sl=float(pe.get("new_sl") or 0.0),
+                new_tp=float(pe.get("new_tp") or 0.0),
+                split_executed=bool(pe.get("split_executed")),
+                mode=self.mode,
+                order_id=pe.get("order_id"),
+            )
+            self._open["partial_done"] = True
+
     # ── bar/tick processing ──────────────────────────────────────
     def on_bar(self, bar) -> List[Any]:
         self.broker.on_bar(bar)
         events = self.broker.drain_events()
-        # Capture any paper-broker one-shot partial exit into the ledger before processing exit events
-        # so Paper Live audits preserve two-leg partial TP details without altering drain_events().
-        if self._open is not None:
-            pop_pe = getattr(self.broker, "pop_partial_exit", None)
-            if callable(pop_pe):
-                pe = pop_pe()
-                if isinstance(pe, dict):
-                    self.ledger.record_partial_exit(
-                        self._open["execution_ref"],
-                        ts=int(pe.get("ts") or 0),
-                        price=float(pe.get("price") or 0.0),
-                        partial_qty=float(pe.get("partial_qty") or pe.get("qty") or 0.0),
-                        remaining_qty=float(pe.get("remaining_qty") or 0.0),
-                        new_sl=float(pe.get("new_sl") or 0.0),
-                        new_tp=float(pe.get("new_tp") or 0.0),
-                        split_executed=bool(pe.get("split_executed")),
-                        mode=self.mode,
-                        order_id=pe.get("order_id"),
-                    )
-                    self._open["partial_done"] = True
         self._process_events(events)
+        self._flush_paper_partial_exit()
         self._expire_pending(self._bar_ts(bar))
         # Retry protection if a fill could not be protected immediately (e.g. position/API lag).
         if self._open and self._open.get("needs_protect"):
@@ -239,7 +243,8 @@ class ExecutionRunner:
         self.ledger.record_cancelled(p["execution_ref"], ts=int(ts or 0), reason=reason)
         self._log("order_cancelled", level="warn", execution_ref=p["execution_ref"],
                   decision_ref=(p.get("view").decision_ref if p.get("view") else None),
-                  reason=reason, replacement="newer_selected")
+                  reason=reason,
+                  replacement=("newer_selected" if reason == "superseded_by_newer_enter" else None))
         self._pending = None
         return True
 
@@ -302,10 +307,10 @@ class ExecutionRunner:
                 self._log("decision_skipped", reason="hold", decision_ref=view.decision_ref, decision_ts=view.ts)
             return
         self._last_skip_ref = None
-        self._watermark_ts = view.ts
         intent = view.intent
         err = intent.validation_error()
         if err:
+            self._watermark_ts = view.ts
             self.last_error = "bad_intent: " + err
             self._log("order_skipped", level="warn", reason="bad_intent", error=err,
                       decision_ref=view.decision_ref, release=intent.release, side=intent.side,
@@ -315,6 +320,7 @@ class ExecutionRunner:
         # existing pending order so an unexecutable new intent never destroys a good resting order.
         sp = self.sizing(intent)
         if not sp.ok or sp.qty <= 0:
+            self._watermark_ts = view.ts
             self.last_error = "size_zero"
             self._log("order_skipped", level="warn", reason=sp.reason or "size_zero",
                       decision_ref=view.decision_ref, release=intent.release, priority=intent.priority,
@@ -326,16 +332,21 @@ class ExecutionRunner:
             return
         # Fail-closed price-band preflight (Binance PERCENT_PRICE_BY_SIDE): catch a
         # predictably rejected OCO *before* cancelling an existing pending order or entering.
+        # Transient preflight errors must NOT advance _watermark_ts so next tick can retry.
         preflight = getattr(self.broker, "preflight_order", None)
         if callable(preflight):
+            pf_transient = False
             try:
                 pf_ok, pf_reason = preflight(intent)
-            except Exception as exc:  # noqa: BLE001 - unknown filter state -> do not enter
-                pf_ok, pf_reason = False, f"price_band_preflight_error: {exc}"
+            except Exception as exc:  # noqa: BLE001 - transient error -> retry next tick
+                pf_ok, pf_reason, pf_transient = False, f"price_band_preflight_error: {exc}", True
             if not pf_ok:
+                rs = str(pf_reason)
+                if not pf_transient and not any(tok in rs for tok in ("_error", "unavailable")):
+                    self._watermark_ts = view.ts
                 self.last_error = "price_band_preflight"
                 self._log("order_skipped", level="warn", reason="price_band_preflight",
-                          detail=str(pf_reason), decision_ref=view.decision_ref,
+                          detail=rs, decision_ref=view.decision_ref,
                           release=intent.release, side=intent.side, qty=sp.qty,
                           stop_loss=intent.stop_loss, take_profit=intent.take_profit,
                           limit_price=intent.limit_price, entry_ref=intent.entry_ref,
@@ -343,6 +354,7 @@ class ExecutionRunner:
                 return
         execution_ref = make_execution_ref(self.symbol, view.decision_ref)
         if self.ledger.has_execution(execution_ref) or self.ledger.has_decision(view.decision_ref):
+            self._watermark_ts = view.ts
             self._log("decision_skipped", reason="already_handled", decision_ref=view.decision_ref,
                       execution_ref=execution_ref)
             return
@@ -361,7 +373,7 @@ class ExecutionRunner:
         if callable(open_count_fn):
             try:
                 ext_n = int(open_count_fn(self.symbol) or 0)
-            except Exception as exc:  # noqa: BLE001 - fail closed when exchange open orders are unknown
+            except Exception as exc:  # noqa: BLE001 - fail closed without advancing watermark
                 self.last_error = f"open_orders_check_failed: {exc}"
                 self._log("order_skipped", level="warn", reason="open_orders_check_failed",
                           error=str(exc)[:200], decision_ref=view.decision_ref)
@@ -379,6 +391,7 @@ class ExecutionRunner:
             # Atomic post-cancel re-check: abort if the old order filled during the cancel window
             # or if open orders remain on the exchange.
             if self._has_open_position():
+                self._watermark_ts = view.ts
                 self.last_error = "filled_during_cancel_race"
                 self._log("order_skipped", level="warn", reason="filled_during_cancel_race",
                           decision_ref=view.decision_ref, decision_ts=view.ts)
@@ -396,6 +409,7 @@ class ExecutionRunner:
                     self._log("order_skipped", level="warn", reason="open_orders_remain_after_cancel",
                               remaining_orders=rem, decision_ref=view.decision_ref)
                     return
+        self._watermark_ts = view.ts
         self.ledger.record_submitted(execution_ref, view, intent, sp.qty, mode=self.mode)
         bside = "BUY" if intent.side == "LONG" else "SELL"
         client_order_id = make_client_order_id(execution_ref)
@@ -493,6 +507,22 @@ class ExecutionRunner:
             return
         if pos is None:
             return
+        # Honor intent / ledger bracket fallback if broker Position lost stop_loss/take_profit.
+        if pos.stop_loss is None or pos.take_profit is None:
+            fb_sl = getattr(intent, "stop_loss", None) if intent is not None else None
+            fb_tp = getattr(intent, "take_profit", None) if intent is not None else None
+            if fb_sl is None or fb_tp is None:
+                st_open = self.ledger.open_state() or {}
+                pe_open = st_open.get("partial_exit") if isinstance(st_open.get("partial_exit"), dict) else None
+                sub_open = st_open.get("submitted") or {}
+                if fb_sl is None:
+                    fb_sl = (pe_open.get("new_sl") if pe_open else None) or sub_open.get("stop_loss")
+                if fb_tp is None:
+                    fb_tp = (pe_open.get("new_tp") if pe_open else None) or sub_open.get("take_profit")
+            if pos.stop_loss is None and fb_sl is not None:
+                pos = _replace(pos, stop_loss=float(fb_sl))
+            if pos.take_profit is None and fb_tp is not None:
+                pos = _replace(pos, take_profit=float(fb_tp))
         ts = int(event_ts or time.time() * 1000)
         checker = getattr(self.broker, "has_active_exit_orders", None)
         if callable(checker):
@@ -569,6 +599,7 @@ class ExecutionRunner:
                 # _protect_open retries on subsequent ticks if position/API is not ready yet.
                 self._protect_open(p["execution_ref"], p["intent"], ev.ts)
             elif ev.kind == "exit":
+                self._flush_paper_partial_exit()
                 ref = (self._open or {}).get("execution_ref") or (self._pending or {}).get("execution_ref")
                 if not ref:
                     self.last_error = "exit_without_execution"

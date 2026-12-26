@@ -30,16 +30,26 @@ class ExecutionLedger:
         self.symbol = symbol.upper()
         self.root = root
         self.path = ledger_path(self.symbol, root)
+        self._cache_sig: Optional[tuple[int, int, int]] = None
+        self._cache_events: List[dict] = []
 
     # ── raw append/read ──────────────────────────────────────────
     def append(self, event: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(event, ensure_ascii=False) + "\n")
+        self._cache_sig = None
 
     def events(self) -> List[dict]:
-        if not self.path.is_file():
+        try:
+            st = self.path.stat()
+        except OSError:
+            self._cache_sig = None
+            self._cache_events = []
             return []
+        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        if self._cache_sig == sig:
+            return [dict(e) for e in self._cache_events]
         out: List[dict] = []
         for line in self.path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
@@ -49,11 +59,14 @@ class ExecutionLedger:
                 out.append(json.loads(line))
             except json.JSONDecodeError:
                 continue
-        return out
+        self._cache_sig = sig
+        self._cache_events = out
+        return [dict(e) for e in out]
 
     # ── typed events ─────────────────────────────────────────────
-    def record_submitted(self, execution_ref: str, view, intent, qty: float, *, mode: str) -> None:
-        self.append({
+    def record_submitted(self, execution_ref: str, view, intent, qty: float, *,
+                         mode: str, order_id: Optional[str] = None) -> None:
+        rec = {
             "type": "submitted", "execution_ref": execution_ref, "owner": execution_ref,
             "symbol": self.symbol, "ts": int(view.ts), "decision_ref": view.decision_ref,
             "source_stage": view.source_stage, "release": intent.release, "strategy": intent.strategy,
@@ -63,7 +76,10 @@ class ExecutionLedger:
             "stop_loss": intent.stop_loss,
             "take_profit": intent.take_profit, "risk_pct": intent.risk_pct,
             "qty": float(qty), "mode": str(mode),
-        })
+        }
+        if order_id is not None:
+            rec["order_id"] = str(order_id)
+        self.append(rec)
 
     def record_filled(self, execution_ref: str, *, ts: int, price: float, qty: float,
                       order_id: Optional[str] = None) -> None:

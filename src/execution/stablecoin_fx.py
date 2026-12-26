@@ -44,19 +44,35 @@ def resolve_fx_rate(
     _, data_q = split_symbol(market_symbol)
     _, exec_q = split_symbol(exec_symbol)
     pair = f"{exec_q}{data_q}"
+    inv_pair = f"{data_q}{exec_q}"
     fx = 0.0
+    last_exc: Optional[Exception] = None
     get_ticker = getattr(client, "get_ticker_price", None)
     if callable(get_ticker):
         try:
             fx = float(get_ticker(pair) or 0.0)
         except Exception as exc:  # noqa: BLE001
-            if strict:
-                raise ValueError(f"stablecoin_fx_error ({pair}): {exc}") from exc
+            last_exc = exc
             fx = 0.0
+        if fx <= 0:
+            try:
+                inv_px = float(get_ticker(inv_pair) or 0.0)
+                if inv_px > 0:
+                    fx = 1.0 / inv_px
+                    last_exc = None
+            except Exception as exc:  # noqa: BLE001
+                if last_exc is None:
+                    last_exc = exc
     if fx <= 0:
         if strict:
+            if last_exc is not None:
+                raise ValueError(f"stablecoin_fx_error ({pair}): {last_exc}") from last_exc
             raise ValueError(f"stablecoin_fx_unavailable ({pair})")
         fallback = fx_cache[1] if (fx_cache is not None and fx_cache[1] > 0) else 1.0
+        logger.warning(
+            "stablecoin FX unavailable for %s/%s; using fallback=%.6f",
+            pair, inv_pair, fallback,
+        )
         return fallback, fx_cache
     depeg_pct = abs(fx - 1.0) * 100.0
     if depeg_pct > max_depeg_pct:
@@ -112,4 +128,10 @@ def trade_fee_usdt(
                 px = 0.0
         cache[asset] = px
     px = cache[asset]
-    return comm * px if px > 0 else comm
+    if px > 0:
+        return comm * px
+    logger.warning(
+        "fee conversion ticker unavailable for %s%s; recording 0.0 instead of raw %s qty=%s",
+        asset, data_quote, asset, comm,
+    )
+    return 0.0

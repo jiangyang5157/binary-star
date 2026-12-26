@@ -178,7 +178,7 @@ class OneShotPartialBePolicy(FixedSlTpPolicy):
         orig_tp_dist = abs(orig_tp - orig_entry)
         min_tp_dist = cfg.min_runner_tp_r * risk if cfg.min_runner_tp_r > 0 else 0.0
         target_tp_dist = max(orig_tp_dist, min_tp_dist)
-        new_tp = (orig_entry + target_tp_dist) if is_long else (orig_entry - target_tp_dist)
+        new_tp = (orig_entry + target_tp_dist) if is_long else max(1e-8, orig_entry - target_tp_dist)
         if (not allow_past_tp) and ((is_long and new_tp <= current_price) or ((not is_long) and new_tp >= current_price)):
             # Live ticker already jumped past new_tp: keep a valid exchange TP above current_price.
             if (is_long and orig_tp > current_price) or ((not is_long) and orig_tp < current_price):

@@ -14,21 +14,17 @@ Threading model:
 """
 from __future__ import annotations
 
-import fcntl
-import inspect
-import math
-import os
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Optional
 
 from src.execution.audit_params import cost_model
 from src.execution.binance_broker import BinanceMarginBroker
 from src.execution.brokers import Broker
 from src.execution.decision_sources import DecisionSource, decision_source_for
 from src.execution.execution_runner import ExecutionRunner
-from src.execution.exit_policies import FixedSlTpPolicy, load_exit_policy
+from src.execution.exit_policies import load_exit_policy
 from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
 from src.execution.paper_broker import PaperBroker
@@ -36,7 +32,7 @@ from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
 from src.store.history import interval_ms, load_klines
 from src.store.paths import data_root_for
-from src.utils.run_log import current_context, log_event, log_scope, new_id
+from src.utils.run_log import log_event, log_scope, new_id
 
 _STAGE = "live"
 _PROCESS_LOCK_FD: Optional[int] = None
@@ -70,6 +66,34 @@ from src.execution.live_registry import (
     validate_risk_pct,
 )
 
+__all__ = [
+    "LiveLoop",
+    "MinTsDecisionSource",
+    "latest_closed_grid_ts",
+    "run_decision_cycle",
+    "_LIVE",
+    "_LOCK",
+    "_PAPER",
+    "_STARTING_LIVE",
+    "_STARTING_PAPER",
+    "_acquire_process_lock",
+    "_running_loop",
+    "_unresolved",
+    "arm_live",
+    "disarm_live",
+    "get_live",
+    "live_armed",
+    "live_available",
+    "live_status",
+    "paper_live_root",
+    "paper_status",
+    "start_live",
+    "start_paper_live",
+    "stop_live",
+    "validate_cap_usdt",
+    "validate_risk_pct",
+]
+
 
 class MinTsDecisionSource:
     """Only expose decisions at/after live-session start (never execute stale pre-start artifacts)."""
@@ -78,8 +102,11 @@ class MinTsDecisionSource:
         self.source = source
         self.min_ts = int(min_ts)
 
-    def latest(self, symbol: str, *, as_of: Optional[int] = None):
-        v = self.source.latest(symbol, as_of=as_of)
+    def latest(self, symbol: str, *, as_of: Optional[int] = None, now_ms: Optional[int] = None):
+        if now_ms is not None and _accepts_kwarg(self.source.latest, "now_ms"):
+            v = self.source.latest(symbol, as_of=as_of, now_ms=now_ms)
+        else:
+            v = self.source.latest(symbol, as_of=as_of)
         if v is None or int(v.ts) < self.min_ts:
             return None
         return v
@@ -147,17 +174,23 @@ class LiveLoop:
         self.runner = ExecutionRunner(
             self.symbol, decision_source=self.source, broker=self.broker, exit_policy=self.policy,
             ledger=self.ledger, mode=self.mode, balance_usdt=(self.starting_equity if self.mode == "paper" else 0.0), cap_usdt=self.cap_usdt,
-            risk_pct_override=risk_pct_override, run_id=self.run_id, bar_ms=self._bar_ms)
+            risk_pct_override=risk_pct_override, executor_cfg=ex_cfg, run_id=self.run_id, bar_ms=self._bar_ms)
         self._owns_default_cycle = (cycle_fn is None)
         if cycle_fn is not None:
             self.cycle_fn = cycle_fn
         elif self.strategy_mode == "llm":
             from src.pipeline.llm_strategy.live_decision import LLMLiveCycle
-            cyc_kwargs = {"mode": self.mode} if _accepts_kwarg(LLMLiveCycle, "mode") else {}
+            cyc_kwargs: dict[str, Any] = {}
+            if _accepts_kwarg(LLMLiveCycle, "mode"):
+                cyc_kwargs["mode"] = self.mode
+            if _accepts_kwarg(LLMLiveCycle, "last_execution_ts_fn"):
+                cyc_kwargs["last_execution_ts_fn"] = self._last_execution_ts
+            if _accepts_kwarg(LLMLiveCycle, "open_orders_fn"):
+                cyc_kwargs["open_orders_fn"] = self._open_orders_count_cached
             self.cycle_fn = LLMLiveCycle(
-                has_open_position_fn=self.runner._has_open_position,
+                has_open_position_fn=self._has_open_position_cached,
                 risk_pct_fn=lambda: float(self.runner.risk_pct_override if self.runner.risk_pct_override is not None else 1.0),
-                cap_usdt_fn=lambda: float(self.runner.risk_base_usdt() or self.cap_usdt or 500.0),
+                cap_usdt_fn=lambda: float(self.runner.risk_base_usdt() or self.cap_usdt or 0.0),
                 **cyc_kwargs,
             )
         else:
@@ -184,6 +217,7 @@ class LiveLoop:
         self.last_cycle_at = 0
         self.last_equity = 0.0
         self.last_equity_ts = 0
+        self._equity_fail_streak = 0
         self.last_mark_price = 0.0
         self.last_mark_ts = 0
         self.equity_error = ""
@@ -192,6 +226,51 @@ class LiveLoop:
         self.cycles = 0
         self.last_audit_count = 0
         self._capture_snapshot()
+
+    def _has_open_position_cached(self) -> bool:
+        """Thread-safe open-position check for background async cycle_thread (zero cross-thread HTTP)."""
+        with self._state_lock:
+            return self._position_cache is not None or self.runner._open is not None
+
+    def _open_orders_count_cached(self) -> int:
+        with self._state_lock:
+            return 1 if self.runner._pending is not None else 0
+
+    def _last_execution_ts(self) -> Optional[int]:
+        """Latest ledger fill/close timestamp (used to anchor post-order cooldown after SL/TP exit)."""
+        try:
+            latest = 0
+            for e in self.ledger.events():
+                if e.get("type") in ("filled", "closed"):
+                    t = int(e.get("ts") or 0)
+                    if t > latest:
+                        latest = t
+            return latest if latest > 0 else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _paper_equity_usdt(self) -> float:
+        """Compound Paper Live equity from starting_equity + realized PnL of closed ledger trades."""
+        base = float(self.starting_equity or 0.0)
+        if base <= 0:
+            return 0.0
+        pnl = 0.0
+        try:
+            for tr in self.ledger.closed_trades():
+                sub = tr.get("submitted") or {}
+                fl = tr.get("filled") or {}
+                cl = tr.get("closed") or {}
+                entry = float(fl.get("price") or 0.0)
+                exit_px = float(cl.get("price") or 0.0)
+                qty = float(cl.get("qty") or fl.get("qty") or 0.0)
+                fee = float(cl.get("fee") or 0.0)
+                side = str(sub.get("side") or "LONG").upper()
+                if entry > 0 and exit_px > 0 and qty > 0:
+                    gross = (exit_px - entry) * qty if side == "LONG" else (entry - exit_px) * qty
+                    pnl += (gross - fee)
+        except Exception:  # noqa: BLE001
+            pass
+        return max(0.0, base + pnl)
 
     def _make_client(self):
         from src.infrastructure.binance.margin_client import BinanceMarginClient
@@ -243,7 +322,7 @@ class LiveLoop:
         refreshed before any new entry. Failure never stops the loop or skips exit polling.
         """
         if self.mode == "paper":
-            eq = float(self.starting_equity or 0.0)
+            eq = self._paper_equity_usdt()
             self.last_equity_ts = int(now)
             self.last_equity = eq
             self.runner.balance_usdt = eq
@@ -262,18 +341,24 @@ class LiveLoop:
             eq_exc = str(exc)[:200]
         self.last_equity_ts = int(now)
         if eq > 0:
+            self._equity_fail_streak = 0
             self.last_equity = eq
             self.runner.balance_usdt = eq
             self.equity_error = ""
             log_event("risk", "account_equity", symbol=self.symbol, run_id=self.run_id,
                       equity=round(eq, 4), source="binance_cross", refresh=reason)
         else:
-            self.last_equity = 0.0
-            self.runner.balance_usdt = 0.0
+            self._equity_fail_streak += 1
             self.equity_error = "equity_unavailable" + (": " + eq_exc if eq_exc else "")
             self.last_error = self.equity_error
+            # Preserve last known positive equity across brief transient glitches (<3 failures)
+            # instead of immediately wiping to 0.0; startup or 3+ consecutive failures fail closed.
+            if (not self._equity_initialized) or self.last_equity <= 0 or self._equity_fail_streak >= 3:
+                self.last_equity = 0.0
+                self.runner.balance_usdt = 0.0
             log_event("risk", "equity_error", level="warn", symbol=self.symbol, run_id=self.run_id,
-                      refresh=reason,
+                      refresh=reason, fail_streak=self._equity_fail_streak,
+                      preserved_equity=round(self.last_equity, 4),
                       error=("realtime equity fetch failed: " + eq_exc if eq_exc else "realtime equity unavailable/zero; new entries blocked") + ("" if self.cap_usdt is None else " (cap set: risk base = cap)"))
         self._equity_initialized = True
 
@@ -379,32 +464,39 @@ class LiveLoop:
                               symbol=self.symbol, run_id=self.run_id, decision_ts=ts,
                               error=str(exc)[:200], mode="paper")
             bars = load_klines(self.symbol, micro_tf, self.cfg)
-            last_bar = self._replay_unseen_paper_bars(bars, ts)
+            self._replay_unseen_paper_bars(bars, ts)
 
             cycle_ran = False
             if cycle_due and self._cycle_backoff_allows(ts, now):
                 self.last_cycle_at = now
                 try:
                     with log_scope(run_id=self.run_id, symbol=self.symbol):
-                        self.cycle_fn(self.symbol, self.cfg, ts)
-                    self._record_cycle_success()
-                    self.last_cycle_ts = ts
-                    self.cycles += 1
-                    cycle_ran = True
-                    self._sync_counterfactual_audit()
-                    v = self.source.latest(self.symbol, as_of=now)
-                    if v is not None:
-                        self._last_decision = {"ts": int(v.ts), "action": v.action,
-                                               "decision_ref": v.decision_ref, "release": v.release,
-                                               "side": (v.intent.side if v.intent is not None else None),
-                                               "reason_codes": list(v.reason_codes or ()),
-                                               "checks": list(v.checks or ()),
-                                               "rationale": str(getattr(v, "rationale", "") or ""),
-                                               "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
-                        self._notify_order_intent(v)
-                    log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
-                              decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4),
-                              mode="paper")
+                        cyc_res = self.cycle_fn(self.symbol, self.cfg, ts)
+                    if isinstance(cyc_res, dict) and cyc_res.get("retryable"):
+                        self._record_cycle_failure(ts, now, "paper")
+                        self.last_error = "cycle_retryable: " + str(cyc_res.get("error") or cyc_res.get("skipped") or "")[:200]
+                        log_event(_STAGE, "decision_cycle_retryable", level="warn", symbol=self.symbol,
+                                  run_id=self.run_id, decision_ts=ts, retries=self._cycle_fail_count,
+                                  reason=cyc_res.get("skipped"), mode="paper")
+                    else:
+                        self._record_cycle_success()
+                        self.last_cycle_ts = ts
+                        self.cycles += 1
+                        cycle_ran = True
+                        self._sync_counterfactual_audit()
+                        v = self.source.latest(self.symbol, as_of=now)
+                        if v is not None:
+                            self._last_decision = {"ts": int(v.ts), "action": v.action,
+                                                   "decision_ref": v.decision_ref, "release": v.release,
+                                                   "side": (v.intent.side if v.intent is not None else None),
+                                                   "reason_codes": list(v.reason_codes or ()),
+                                                   "checks": list(v.checks or ()),
+                                                   "rationale": str(getattr(v, "rationale", "") or ""),
+                                                   "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
+                            self._notify_order_intent(v)
+                        log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
+                                  decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4),
+                                  mode="paper")
                 except Exception as exc:  # noqa: BLE001
                     self._record_cycle_failure(ts, now, "paper")
                     self.last_error = "cycle: " + str(exc)[:300]
@@ -420,8 +512,23 @@ class LiveLoop:
                 # _maybe_enter() directly so the new decision enters without double-advancing PaperBroker.
                 if last_bar_after is not None and self._last_paper_bar_ts == prev_bar_ts:
                     self.runner._maybe_enter(last_bar_after)
+            # Compound paper equity & run actual audit when a paper trade closes
+            closed_n = len(self.ledger.closed_trades())
+            if closed_n != self.last_audit_count:
+                self.last_equity = self._paper_equity_usdt()
+                self.runner.balance_usdt = self.last_equity
+                try:
+                    from src.stages.execution_outcome_audit import audit_symbol as audit_actual
+                    counts = audit_actual(self.symbol, self.cfg, write=True, run_id=self.run_id,
+                                          ledger_root=self.ledger.root)
+                    if int((counts or {}).get("failed") or 0) == 0:
+                        self.last_audit_count = closed_n
+                except Exception as exc:  # noqa: BLE001
+                    log_event(_STAGE, "actual_audit_error", level="error", symbol=self.symbol,
+                              run_id=self.run_id, error=str(exc)[:300], mode="paper")
             self.last_mark_ts = now
-            self._position_cache = self.broker.get_position(self.symbol)
+            with self._state_lock:
+                self._position_cache = self.broker.get_position(self.symbol)
             mark_fn = getattr(self.broker, "mark_price", None)
             if mark_fn is not None and (self._position_cache is not None or self.runner.status().get("pending")):
                 px = float(mark_fn() or 0.0)
@@ -490,8 +597,12 @@ class LiveLoop:
             def _worker() -> None:
                 try:
                     with log_scope(run_id=self.run_id, symbol=self.symbol):
-                        self.cycle_fn(self.symbol, self.cfg, ts)
-                    out = {"ok": True, "ts": int(ts)}
+                        cyc_res = self.cycle_fn(self.symbol, self.cfg, ts)
+                    if isinstance(cyc_res, dict) and cyc_res.get("retryable"):
+                        out = {"ok": False, "ts": int(ts),
+                               "error": str(cyc_res.get("error") or cyc_res.get("skipped") or "retryable")[:300]}
+                    else:
+                        out = {"ok": True, "ts": int(ts)}
                 except Exception as exc:  # noqa: BLE001
                     out = {"ok": False, "ts": int(ts), "error": str(exc)[:300]}
                 with self._cycle_lock:
@@ -516,25 +627,26 @@ class LiveLoop:
             async_completed = self._apply_completed_async_cycle(now)
             ts = latest_closed_grid_ts(now, self.cfg)
             cycle_due = ts >= self.min_decision_ts and ts != self.last_cycle_ts
-            # Equity refresh is intentionally NOT per-tick: Start + each decision cycle only.
-            # A cycle refresh happens BEFORE runner.on_bar so cap-blank sizing sees fresh equity.
-            if (not self._equity_initialized) or cycle_due:
+            with self._cycle_lock:
+                cycle_in_flight = self._cycle_thread is not None and self._cycle_thread.is_alive()
+            cycle_runnable = cycle_due and (not cycle_in_flight) and self._cycle_backoff_allows(ts, now)
+            # Equity refresh is intentionally NOT per-tick: Start + when a decision cycle actually launches
+            # (or after an async cycle completes so cap-blank sizing sees fresh equity before entry).
+            if (not self._equity_initialized) or cycle_runnable or async_completed:
                 self._refresh_equity("start" if not self._equity_initialized else "cycle", now)
+            # Notify actionable new decision BEFORE runner.on_bar consumes an immediate MARKET entry.
+            v_pre = self.source.latest(self.symbol, as_of=now)
+            if v_pre is not None and (self._last_decision or {}).get("decision_ref") != v_pre.decision_ref:
+                self._last_decision = {"ts": int(v_pre.ts), "action": v_pre.action,
+                                       "decision_ref": v_pre.decision_ref, "release": v_pre.release,
+                                       "side": (v_pre.intent.side if v_pre.intent is not None else None),
+                                       "reason_codes": list(v_pre.reason_codes or ()),
+                                       "checks": list(v_pre.checks or ()),
+                                       "rationale": str(getattr(v_pre, "rationale", "") or ""),
+                                       "risk_pct": (v_pre.intent.risk_pct if v_pre.intent is not None else None)}
+                self._notify_order_intent(v_pre)
             bar = {"open_time": now, "open": 0.0, "high": 0.0, "low": 0.0, "close": 0.0}
             self.runner.on_bar(bar)  # poll fills/exits + manage existing owner; API errors propagate to outer catch (no false flat)
-            # A manual LLM ticket can be consumed by runner.on_bar outside the
-            # normal 15m strategy cycle; keep the live snapshot/notifications
-            # aligned with the decision actually consumed.
-            v_now = self.source.latest(self.symbol, as_of=now)
-            if v_now is not None and (self._last_decision or {}).get("decision_ref") != v_now.decision_ref:
-                self._last_decision = {"ts": int(v_now.ts), "action": v_now.action,
-                                       "decision_ref": v_now.decision_ref, "release": v_now.release,
-                                       "side": (v_now.intent.side if v_now.intent is not None else None),
-                                       "reason_codes": list(v_now.reason_codes or ()),
-                                       "checks": list(v_now.checks or ()),
-                                       "rationale": str(getattr(v_now, "rationale", "") or ""),
-                                       "risk_pct": (v_now.intent.risk_pct if v_now.intent is not None else None)}
-                self._notify_order_intent(v_now)
             if cycle_due and self._cycle_backoff_allows(ts, now):
                 if self._async_cycle:
                     self._spawn_async_cycle(ts, now)
@@ -542,23 +654,30 @@ class LiveLoop:
                     self.last_cycle_at = now
                     try:
                         with log_scope(run_id=self.run_id, symbol=self.symbol):
-                            self.cycle_fn(self.symbol, self.cfg, ts)
-                        self._record_cycle_success()
-                        self.last_cycle_ts = ts
-                        self.cycles += 1
-                        self._sync_counterfactual_audit()
-                        v = self.source.latest(self.symbol, as_of=now)
-                        if v is not None:
-                            self._last_decision = {"ts": int(v.ts), "action": v.action,
-                                                   "decision_ref": v.decision_ref, "release": v.release,
-                                                   "side": (v.intent.side if v.intent is not None else None),
-                                                   "reason_codes": list(v.reason_codes or ()),
-                                                   "checks": list(v.checks or ()),
-                                                   "rationale": str(getattr(v, "rationale", "") or ""),
-                                                   "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
-                            self._notify_order_intent(v)
-                        log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
-                                  decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4))
+                            cyc_res = self.cycle_fn(self.symbol, self.cfg, ts)
+                        if isinstance(cyc_res, dict) and cyc_res.get("retryable"):
+                            self._record_cycle_failure(ts, now, "live")
+                            self.last_error = "cycle_retryable: " + str(cyc_res.get("error") or cyc_res.get("skipped") or "")[:200]
+                            log_event(_STAGE, "decision_cycle_retryable", level="warn", symbol=self.symbol,
+                                      run_id=self.run_id, decision_ts=ts, retries=self._cycle_fail_count,
+                                      reason=cyc_res.get("skipped"))
+                        else:
+                            self._record_cycle_success()
+                            self.last_cycle_ts = ts
+                            self.cycles += 1
+                            self._sync_counterfactual_audit()
+                            v = self.source.latest(self.symbol, as_of=now)
+                            if v is not None:
+                                self._last_decision = {"ts": int(v.ts), "action": v.action,
+                                                       "decision_ref": v.decision_ref, "release": v.release,
+                                                       "side": (v.intent.side if v.intent is not None else None),
+                                                       "reason_codes": list(v.reason_codes or ()),
+                                                       "checks": list(v.checks or ()),
+                                                       "rationale": str(getattr(v, "rationale", "") or ""),
+                                                       "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
+                                self._notify_order_intent(v)
+                            log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
+                                      decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4))
                     except Exception as exc:  # noqa: BLE001
                         self._record_cycle_failure(ts, now, "live")
                         self.last_error = "cycle: " + str(exc)[:300]
@@ -585,7 +704,9 @@ class LiveLoop:
                       error=str(exc)[:300])
         finally:
             try:
-                self._position_cache = self.broker.get_position(self.symbol)
+                pos_now = self.broker.get_position(self.symbol)
+                with self._state_lock:
+                    self._position_cache = pos_now
             except Exception:  # noqa: BLE001
                 pass
             # Mark price is only needed while a position is open (optional price lane).
@@ -621,7 +742,9 @@ class LiveLoop:
                     log_event(_STAGE, "stop_pending_cancel_error", level="warn", symbol=self.symbol,
                               run_id=self.run_id, error=str(exc)[:200])
                 try:
-                    self._position_cache = self.broker.get_position(self.symbol)
+                    pos_now = self.broker.get_position(self.symbol)
+                    with self._state_lock:
+                        self._position_cache = pos_now
                 except Exception:  # noqa: BLE001
                     pass
             self._capture_snapshot()
@@ -652,6 +775,11 @@ class LiveLoop:
         alive = t is not None and t.is_alive()
         if not alive:
             self._thread = None
+            # Wait briefly for any in-flight background LLM/TimesFM thread to wind down.
+            with self._cycle_lock:
+                ct = self._cycle_thread
+            if ct is not None and ct.is_alive():
+                ct.join(timeout=5.0)
             # The loop is quiescent. A still-unfilled pending entry must not be left
             # resting on the exchange after Stop (it could fill with no loop/OCO).
             try:
@@ -660,7 +788,22 @@ class LiveLoop:
             except Exception as exc:  # noqa: BLE001 - retain pending + stopped state for UI
                 log_event(_STAGE, "stop_pending_cancel_error", level="warn", symbol=self.symbol,
                           run_id=self.run_id, error=str(exc)[:200])
-        self._capture_snapshot()
+            # Re-check exchange position once before closing broker HTTP session (captures snapshot).
+            try:
+                pos_now = self.broker.get_position(self.symbol)
+                with self._state_lock:
+                    self._position_cache = pos_now
+            except Exception:  # noqa: BLE001
+                pass
+            self._capture_snapshot()
+            close_fn = getattr(self.broker, "close", None)
+            if callable(close_fn) and not (self._position_cache is not None):
+                try:
+                    close_fn()
+                except Exception:  # noqa: BLE001
+                    pass
+        else:
+            self._capture_snapshot()
         log_event(_STAGE, "stop", symbol=self.symbol, run_id=self.run_id, cycles=self.cycles,
                   owner=(self.runner.status() or {}).get("open"), thread_alive=alive)
         return self.status()

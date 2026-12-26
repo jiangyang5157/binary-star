@@ -18,11 +18,12 @@ STAGE = "execution_outcome_audit"
 
 
 def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, write: bool = True,
-                 run_id: Optional[str] = None, flow_id: Optional[str] = None) -> dict:
+                 run_id: Optional[str] = None, flow_id: Optional[str] = None,
+                 ledger_root=None) -> dict:
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
     t0 = time.monotonic()
-    root = data_root_for(cfg)
+    root = ledger_root if ledger_root is not None else data_root_for(cfg)
     ledger = ExecutionLedger(symbol, root=root)
     closed = ledger.closed_trades()
     payloads = actual_audit_payloads(symbol, root=root, cfg=cfg)

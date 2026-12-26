@@ -12,7 +12,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Dict, Optional
 
 from src.execution.brokers import Broker
 from src.execution.protocols import LiveLoopHandle
@@ -100,6 +100,32 @@ def _unresolved(loop: LiveLoopHandle) -> bool:
     return bool(st.get("running") or st.get("stopping") or st.get("pending") or st.get("position"))
 
 
+def _refresh_stopped_unresolved(loop: LiveLoopHandle) -> bool:
+    """Re-probe broker once for a stopped loop that cached a position/pending so manual closes unblock Start."""
+    st = loop.status()
+    if st.get("running") or st.get("stopping"):
+        return True
+    if not (st.get("pending") or st.get("position")):
+        return False
+    broker = getattr(loop, "broker", None)
+    sym = getattr(loop, "symbol", None)
+    if broker is not None and sym:
+        try:
+            pos = broker.get_position(sym)
+            lock = getattr(loop, "_state_lock", None)
+            if lock is not None:
+                with lock:
+                    loop._position_cache = pos
+            else:
+                loop._position_cache = pos
+            cap = getattr(loop, "_capture_snapshot", None)
+            if callable(cap):
+                cap()
+        except Exception:  # noqa: BLE001 - stay conservative (still unresolved)
+            return True
+    return _unresolved(loop)
+
+
 def live_available() -> bool:
     """Binance Spot Margin Cross credentials are configured (does NOT arm trading)."""
     return bool(os.environ.get("BINANCE_API_KEY") and os.environ.get("BINANCE_API_SECRET"))
@@ -166,14 +192,16 @@ def start_live(
         load_symbol_config(symbol)
     except Exception as exc:  # noqa: BLE001 - unregistered symbol must never start live
         raise RuntimeError(f"live disabled for {symbol}: {exc}") from exc
-    _acquire_process_lock(cfg)
     with _LOCK:
+        _acquire_process_lock(cfg)
         cur = _LIVE.get(symbol)
         if cur is not None and _unresolved(cur):
-            raise RuntimeError(
-                f"live session already running or unresolved for {symbol}; "
-                "resolve pending/position before starting again"
-            )
+            if _refresh_stopped_unresolved(cur):
+                raise RuntimeError(
+                    f"live session already running or unresolved for {symbol}; "
+                    "resolve pending/position before starting again"
+                )
+            _LIVE.pop(symbol, None)
         if symbol in _STARTING_LIVE:
             raise RuntimeError(f"live session is already starting for {symbol}")
         paper_running = [s for s, lp in _PAPER.items() if _unresolved(lp)] + sorted(_STARTING_PAPER)
@@ -246,9 +274,15 @@ def start_paper_live(
     risk_pct_override = validate_risk_pct(risk_pct_override)
     cap_usdt = validate_cap_usdt(cap_usdt)
     if min_decision_ts is None:
-        min_decision_ts = latest_closed_grid_ts(int(time.time() * 1000), cfg)
-    _acquire_process_lock(cfg)
+        # Avoid HTTP-blocking initial synchronous LLM/TimesFM cycle during production Start;
+        # injected test cycle_fn still starts at latest_closed_grid_ts so synchronous tests run immediately.
+        min_decision_ts = (
+            int(time.time() * 1000)
+            if cycle_fn is None
+            else latest_closed_grid_ts(int(time.time() * 1000), cfg)
+        )
     with _LOCK:
+        _acquire_process_lock(cfg)
         live_running = [s for s, lp in _LIVE.items() if _unresolved(lp)] + sorted(_STARTING_LIVE)
         if live_running:
             raise RuntimeError(
@@ -258,10 +292,12 @@ def start_paper_live(
             )
         cur = _PAPER.get(symbol)
         if cur is not None and _unresolved(cur):
-            raise RuntimeError(
-                f"paper session already running or unresolved for {symbol}; "
-                "resolve pending/position before starting again"
-            )
+            if _refresh_stopped_unresolved(cur):
+                raise RuntimeError(
+                    f"paper session already running or unresolved for {symbol}; "
+                    "resolve pending/position before starting again"
+                )
+            _PAPER.pop(symbol, None)
         if symbol in _STARTING_PAPER:
             raise RuntimeError(f"paper session is already starting for {symbol}")
         _STARTING_PAPER.add(symbol)
@@ -314,8 +350,10 @@ def stop_live(symbol: str) -> Optional[dict]:
     unresolved = bool(st.get("stopping") or st.get("pending") or st.get("position"))
     with _LOCK:
         if not unresolved:
-            _LIVE.pop(sym, None)
-            _PAPER.pop(sym, None)
+            for reg in (_LIVE, _PAPER):
+                cur = reg.get(sym)
+                if cur is loop or (cur is not None and not _unresolved(cur)):
+                    reg.pop(sym, None)
     return out
 
 

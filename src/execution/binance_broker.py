@@ -6,13 +6,9 @@ No strategy logic here. Real orders only happen when a LiveLoop is started by th
 """
 from __future__ import annotations
 
-import inspect
 import logging
 import time
 from typing import Any, List, Optional
-
-import requests
-from binance.error import ClientError, ServerError
 
 from src.execution import binance_orders as _orders
 from src.execution.brokers import BrokerEvent, Position
@@ -28,12 +24,10 @@ from src.execution.stablecoin_fx import (
     to_exec_price as _fx_to_exec_price,
     trade_fee_usdt as _fx_trade_fee_usdt,
 )
-from src.infrastructure.binance.price_filters import check_percent_price_by_side
 
 logger = logging.getLogger(__name__)
 
 CLOCK_SKEW_MS = 5_000
-_AMBIGUOUS_ERRORS = (ServerError, requests.exceptions.RequestException, TimeoutError, ConnectionError, OSError)
 
 
 def make_client_order_id(execution_ref: Optional[str]) -> Optional[str]:
@@ -42,9 +36,6 @@ def make_client_order_id(execution_ref: Optional[str]) -> Optional[str]:
         return None
     cleaned = "".join(ch for ch in str(execution_ref) if ch.isalnum() or ch in ("-", "_"))
     return f"bs_{cleaned}"[:36] if cleaned else None
-
-
-from src.execution.protocols import accepts_kwarg as _accepts_kwarg
 
 
 class AmbiguousOrderError(RuntimeError):
@@ -375,11 +366,14 @@ class BinanceMarginBroker:
                 raise RuntimeError("partial limit fill: cancel remaining order failed; retry next tick")
         signed_net = self._fetch_signed_net_qty()
         net = abs(signed_net)
-        # P2-A: Pending MARKET order with net == 0 across 2 polls — verify exchange status so an
-        # expired / STP-cancelled / rejected MARKET order cannot linger forever.
-        if self._pending is not None and net <= 0 and str(self._pending.get("order_type") or "").lower() == "market":
-            self._pending["zero_net_polls"] = int(self._pending.get("zero_net_polls") or 0) + 1
-            if self._pending["zero_net_polls"] >= 2:
+        # P2-A + resting LIMIT cancellation detection: verify exchange order status when net == 0
+        # so expired / STP-cancelled / externally cancelled orders cannot linger forever.
+        if self._pending is not None and net <= 0:
+            otype_p = str(self._pending.get("order_type") or "").lower()
+            polls = int(self._pending.get("zero_net_polls") or 0) + 1
+            self._pending["zero_net_polls"] = polls
+            should_check = (otype_p == "market" and polls >= 2) or (otype_p == "limit" and polls >= 2 and polls % 4 == 2)
+            if should_check:
                 order_info = None
                 try:
                     getter = getattr(self.client, "get_margin_order", None)
@@ -401,12 +395,12 @@ class BinanceMarginBroker:
                         self._pending = None
                         self._events.append(BrokerEvent(
                             "cancelled", self.symbol, ev_ts, 0.0, 0.0,
-                            reason=f"exchange_market_{st_str.lower()}",
+                            reason=f"exchange_{otype_p or 'order'}_{st_str.lower()}",
                             order_id=oid_str or None,
                         ))
                         logger.warning(
-                            "pending market order inactive on exchange; cleared | symbol=%s order_id=%s status=%s",
-                            self.symbol, oid_str, st_str,
+                            "pending %s order inactive on exchange; cleared | symbol=%s order_id=%s status=%s",
+                            otype_p, self.symbol, oid_str, st_str,
                         )
         # fill detection: accepted entry (market or limit touch) now has a position
         if self._pending is not None and net > 0:
@@ -439,6 +433,8 @@ class BinanceMarginBroker:
                         self.symbol, net, min_qty,
                     )
             entry = self._avg(signed_net)
+            if entry <= 0 and float(p.get("sync_entry_price") or 0.0) > 0:
+                entry = float(p["sync_entry_price"])
             if entry <= 0:
                 try:
                     entry = float(self.client.get_ticker_price(self.exec_symbol) or 0.0)
@@ -471,8 +467,21 @@ class BinanceMarginBroker:
                                  "entry_order_id": None,
                                  "sl": (self._to_exec_price(pos.stop_loss, fx_o) if pos.stop_loss is not None else None),
                                  "tp": (self._to_exec_price(pos.take_profit, fx_o) if pos.take_profit is not None else None)}
-        # exit detection: tracked position gone
-        if self._tracked is not None and net <= 0:
+        # exit detection: tracked position gone (including un-closeable fee dust or tiny sign-flip dust)
+        is_effectively_closed = False
+        if self._tracked is not None:
+            if net <= 0:
+                is_effectively_closed = True
+            else:
+                _, _, tol, min_qty = self._instrument_specs()
+                tracked_long = str(self._tracked.get("side") or "").upper() == "LONG"
+                tracked_qty = float(self._tracked.get("qty") or 0.0)
+                dust_bound = max(tol, min_qty)
+                if min_qty > 0 and net < min_qty and tracked_qty > 0 and net < tracked_qty * 0.05:
+                    is_effectively_closed = True
+                elif (signed_net > 0) != tracked_long and dust_bound > 0 and net < dust_bound:
+                    is_effectively_closed = True
+        if self._tracked is not None and is_effectively_closed:
             tr = self._tracked
             since = int(tr.get("fill_ts") or 0)
             if since <= 0:
@@ -607,20 +616,25 @@ class BinanceMarginBroker:
         elif side_u == "SELL":
             side_u = "SHORT"
         ts_val = int(placed_ts or 0) or int(time.time() * 1000)
+        fx = self._fx_rate(strict=False)
+        exec_sl = self._to_exec_price(float(sl), fx) if sl is not None else None
+        exec_tp = self._to_exec_price(float(tp), fx) if tp is not None else None
+        exec_entry_ref = self._to_exec_price(float(entry_ref), fx) if float(entry_ref or 0.0) > 0 else 0.0
         pending: dict[str, Any] = {
             "side": side_u,
             "qty": float(qty),
-            "sl": sl,
-            "tp": tp,
+            "sl": exec_sl,
+            "tp": exec_tp,
             "order_id": str(order_id),
             "ts": ts_val,
             "transact_ts": int(placed_ts or 0),
-            "entry_ref": float(entry_ref or 0.0),
+            "entry_ref": exec_entry_ref,
             "order_type": otype,
             "client_order_id": client_order_id,
         }
         if otype == "limit":
-            pending["limit_price"] = float(limit_price if limit_price is not None else entry_ref or 0.0)
+            raw_lp = float(limit_price if limit_price is not None else entry_ref or 0.0)
+            pending["limit_price"] = self._to_exec_price(raw_lp, fx) if raw_lp > 0 else 0.0
             pending["expires_ts"] = int(expires_ts) if expires_ts is not None else None
         self._pending = pending
 
@@ -792,3 +806,11 @@ class BinanceMarginBroker:
 
     def account_equity_usdt(self) -> float:
         return _orders.account_equity_usdt(self)
+
+    def close(self) -> None:
+        close_fn = getattr(self.client, "close", None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception:  # noqa: BLE001
+                pass

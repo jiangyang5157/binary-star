@@ -295,11 +295,13 @@ class BinanceMarginClient:
             return False
 
     def execute_partial_market_close(self, symbol: str, side: str, qty: float, *,
-                                     client_order_id: Optional[str] = None) -> float | None:
+                                     client_order_id: Optional[str] = None,
+                                     raise_ambiguous: bool = False) -> float | None:
         """Market-close a specific quantity on the given exit side. For one-shot partial TP.
 
         Uses directional floor_qty (never rounds up) and enforces min_order_qty.
-        Returns actual executed qty, or None on failure.
+        Returns actual executed qty, or None on definite failure; raises on ambiguous
+        timeout/5xx/network errors when ``raise_ambiguous=True``.
         """
         from src.execution.manual_margin import floor_qty
 
@@ -319,7 +321,7 @@ class BinanceMarginClient:
             "sideEffectType": "AUTO_REPAY",  # exit: repay borrowed asset after closing
         }
         if client_order_id:
-            kwargs["newClientOrderId"] = str(client_order_id)
+            kwargs["newClientOrderId"] = str(client_order_id)[:36]
         try:
             resp = self.client.new_margin_order(**kwargs)
             if isinstance(resp, dict):
@@ -335,26 +337,28 @@ class BinanceMarginClient:
                         f"requested={q} | filled={filled} | side={side}")
             return filled
         except ClientError as e:
-            logger.error(f"partial market close failed | symbol={symbol} | error={e.error_message}")
+            logger.error(f"partial market close failed | symbol={symbol} | code={e.error_code} | error={e.error_message}")
+            if raise_ambiguous and e.error_code in (-1007, -1001):
+                raise
             return None
-        except ServerError as e:
-            logger.error(f"partial market close server error | symbol={symbol} | status={e.status_code}")
-            return None
-        except requests.exceptions.RequestException as e:
-            logger.error(f"partial market close network error | symbol={symbol} | error={e}")
+        except (ServerError, requests.exceptions.RequestException, TimeoutError, OSError) as e:
+            logger.error(f"partial market close ambiguous error | symbol={symbol} | coid={client_order_id} | error={e}")
+            if raise_ambiguous:
+                raise
             return None
 
     def place_market_order(self, symbol: str, side: str, qty: float, *,
                            client_order_id: Optional[str] = None,
                            raise_ambiguous: bool = False) -> Optional[int]:
         """Places a standard MARKET order on cross-margin (open a position)."""
+        from src.execution.executor import floor_decimal_qty
         p_qty, _, _ = self._get_precisions(symbol)
         self._last_order_response = None
         params = dict(
             symbol=symbol,
             side=side,
             type="MARKET",
-            quantity=round(qty, p_qty),
+            quantity=floor_decimal_qty(qty, p_qty),
             sideEffectType="MARGIN_BUY",  # entry: auto-borrow to open long/short
         )
         if client_order_id:
@@ -366,7 +370,9 @@ class BinanceMarginClient:
             logger.info(f"market order placed | symbol={symbol} | side={side} | qty={qty} | order_id={order_id} | coid={client_order_id}")
             return order_id
         except ClientError as e:
-            logger.error(f"market order failed | symbol={symbol} | error={e.error_message}")
+            logger.error(f"market order failed | symbol={symbol} | code={e.error_code} | error={e.error_message}")
+            if raise_ambiguous and e.error_code in (-1007, -1001):
+                raise
             return None
         except (ServerError, requests.exceptions.RequestException, TimeoutError, OSError) as e:
             logger.error(f"market order ambiguous failure | symbol={symbol} | coid={client_order_id} | error={e}")
@@ -378,6 +384,7 @@ class BinanceMarginClient:
                           client_order_id: Optional[str] = None,
                           raise_ambiguous: bool = False) -> Optional[int]:
         """Places a standard LIMIT order on cross-margin. Returns order_id or None on failure."""
+        from src.execution.executor import floor_decimal_qty
         p_qty, p_price, _ = self._get_precisions(symbol)
         tag = str(client_order_id)[:36] if client_order_id else self._make_tag(symbol, "entry")
         self._last_order_response = None
@@ -386,7 +393,7 @@ class BinanceMarginClient:
                 symbol=symbol,
                 side=side,
                 type="LIMIT",
-                quantity=round(qty, p_qty),
+                quantity=floor_decimal_qty(qty, p_qty),
                 price=round(price, p_price),
                 timeInForce="GTC",
                 newClientOrderId=tag,
@@ -397,7 +404,9 @@ class BinanceMarginClient:
             logger.info(f"order placed | tag={tag} | side={side} | symbol={symbol} | order_id={order_id} | price={price} | qty={qty}")
             return order_id
         except ClientError as e:
-            logger.error(f"limit order failed | symbol={symbol} | error={e.error_message}")
+            logger.error(f"limit order failed | symbol={symbol} | code={e.error_code} | error={e.error_message}")
+            if raise_ambiguous and e.error_code in (-1007, -1001):
+                raise
             return None
         except (ServerError, requests.exceptions.RequestException, TimeoutError, OSError) as e:
             logger.error(f"limit order ambiguous failure | symbol={symbol} | tag={tag} | error={e}")

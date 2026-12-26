@@ -8,7 +8,7 @@ exit_price, total_qty, and total_fee on final close so ledger & audit math stays
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 from src.execution.brokers import BrokerEvent, Position
 from src.execution.exit_policies import ExitPolicy
@@ -54,6 +54,7 @@ class PaperBroker:
         self._orig_tp = float(tp) if tp is not None else 0.0
         self._partial_done = False
         self._partial_legs = []
+        self._pending_partial_ledger = None
         self._fill_bar_no = self._bar_no
         self._events.append(BrokerEvent(kind="fill", symbol=self.symbol, ts=ts,
                                         price=float(entry), qty=float(qty), order_id=order_id))
@@ -135,12 +136,22 @@ class PaperBroker:
                         "split_executed": bool(plan.can_split),
                         "order_id": None,
                     }
-                    # Check if same bar also reaches the new runner TP
+                    # Check if same bar reaches new runner TP OR closes back through BE SL
                     pos_after = self._position
-                    if pos_after is not None and pos_after.take_profit is not None:
-                        tp_now = (h >= pos_after.take_profit) if pos_after.side == "LONG" else (l <= pos_after.take_profit)
-                        if tp_now:
-                            self._close(float(pos_after.take_profit), "tp", ts)
+                    if pos_after is not None:
+                        if pos_after.take_profit is not None:
+                            tp_now = (h >= pos_after.take_profit) if pos_after.side == "LONG" else (l <= pos_after.take_profit)
+                            if tp_now:
+                                self._close(float(pos_after.take_profit), "tp", ts)
+                                return
+                        if pos_after.stop_loss is not None:
+                            # Close always occurs after bar high/low; close past new_sl proves reversal after trigger.
+                            be_rev = (c <= pos_after.stop_loss) if pos_after.side == "LONG" else (c >= pos_after.stop_loss)
+                            if be_rev:
+                                buf = self.sl_slippage_buffer
+                                sl_px = float(pos_after.stop_loss)
+                                exit_px = (sl_px - buf) if pos_after.side == "LONG" else (sl_px + buf)
+                                self._close(exit_px, "be", ts)
                     return
 
             # 2c) Normal TP check

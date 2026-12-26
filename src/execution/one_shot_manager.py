@@ -12,11 +12,10 @@ Extracted from ExecutionRunner to isolate the multi-step exchange state machine:
 from __future__ import annotations
 
 from dataclasses import replace as _replace
-import inspect
 import time
 from typing import Any, Optional
 
-from src.execution.binance_broker import make_client_order_id
+from src.execution.binance_broker import AmbiguousOrderError, make_client_order_id
 from src.execution.brokers import Broker
 from src.execution.protocols import OneShotRunnerHost, accepts_kwarg as _accepts_kwarg
 
@@ -120,8 +119,10 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
         already_triggered=False,
     )
     if plan is None:
+        # Same-side position still open after Step A cancel: re-protect immediately (zero 15s naked gap).
         runner._log("one_shot_plan_invalidated", level="warn", execution_ref=ref,
                     qty=float(pos.qty), current_price=current_price)
+        runner._protect_open(ref, runner._open.get("intent"), now_ms)
         return
 
     exit_side = "SELL" if pos.side == "LONG" else "BUY"
@@ -134,22 +135,39 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
         partial_fn = getattr(runner.broker, "place_partial_close_order", None)
         if callable(partial_fn):
             cid = make_client_order_id(ref + "_ptp")
+            filled_q = None
             try:
                 if _accepts_kwarg(partial_fn, "client_order_id"):
                     filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty, client_order_id=cid)
                 else:
                     filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty)
+            except AmbiguousOrderError as exc:
+                runner._log("one_shot_partial_ambiguous", level="warn", execution_ref=ref,
+                            client_order_id=cid, detail=str(exc)[:160])
+                resolver = getattr(runner.broker, "resolve_submitted_order", None)
+                if callable(resolver) and cid:
+                    try:
+                        ostatus, order = resolver(runner.symbol, cid)
+                        if ostatus == "found" and isinstance(order, dict):
+                            ex_q = float(order.get("executedQty") or 0.0)
+                            if ex_q > 0:
+                                filled_q = ex_q
+                                if order.get("orderId") is not None:
+                                    partial_order_id = str(order.get("orderId"))
+                    except Exception:  # noqa: BLE001
+                        filled_q = None
             except Exception as exc:  # noqa: BLE001
                 filled_q = None
                 runner._log("one_shot_partial_failed", level="warn", execution_ref=ref, detail=str(exc)[:160])
             if filled_q is not None and float(filled_q) > 0:
                 split_executed = True
                 partial_filled_qty = float(filled_q)
-                raw_poid = getattr(runner.broker, "last_partial_order_id", None)
-                if raw_poid is None:
-                    raw_poid = getattr(runner.broker, "_last_partial_order_id", None)
-                if raw_poid is not None:
-                    partial_order_id = str(raw_poid)
+                if partial_order_id is None:
+                    raw_poid = getattr(runner.broker, "last_partial_order_id", None)
+                    if raw_poid is None:
+                        raw_poid = getattr(runner.broker, "_last_partial_order_id", None)
+                    if raw_poid is not None:
+                        partial_order_id = str(raw_poid)
             else:
                 runner._log("one_shot_partial_fallback_be", level="warn", execution_ref=ref,
                             requested_qty=plan.partial_qty)
@@ -218,7 +236,7 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
     eff_sl, eff_tp = float(plan.new_sl), float(plan.new_tp)
     em = False
     if not ok_oco:
-        # Fallback 1: price may have wicked below new_sl during the 0.3s gap -> restore orig_sl OCO
+        # Fallback 1a: price may have wicked below new_sl during the 0.3s gap -> restore orig_sl + new_tp
         pos_fallback = _replace(pos_rem, stop_loss=orig_sl, take_profit=float(plan.new_tp))
         ok_oco = bool(runner.exit_policy.protect(runner.broker, pos_fallback))
         if ok_oco:
@@ -226,6 +244,15 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
             runner._log("one_shot_oco_fallback_orig_sl", level="warn", execution_ref=ref,
                         stop_loss=orig_sl, take_profit=eff_tp)
         else:
+            # Fallback 1b: new_tp may violate PERCENT_PRICE_BY_SIDE -> restore orig_sl + orig_tp
+            if float(orig_tp) != float(plan.new_tp):
+                pos_fb2 = _replace(pos_rem, stop_loss=orig_sl, take_profit=orig_tp)
+                ok_oco = bool(runner.exit_policy.protect(runner.broker, pos_fb2))
+                if ok_oco:
+                    eff_sl, eff_tp = orig_sl, orig_tp
+                    runner._log("one_shot_oco_fallback_orig_bracket", level="warn", execution_ref=ref,
+                                stop_loss=orig_sl, take_profit=orig_tp)
+        if not ok_oco:
             # Fallback 2: emergency market close so remaining position is NEVER left naked!
             try:
                 runner.broker.cancel_all_symbol_orders(runner.symbol)
