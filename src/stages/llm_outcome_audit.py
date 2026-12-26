@@ -190,6 +190,10 @@ def audit_symbol(
                     rec.get("sizing"),
                 )
             source_key = f"llm_strategy_run:{rid}"
+            from src.evolution.telemetry import config_fingerprint, extract_attribution_tags
+
+            fp_cur = config_fingerprint()
+            attr_tags = extract_attribution_tags(rec, fallback_fingerprint=fp_cur.get("gen_id"))
             payload = {
                 "key": akey,
                 "stage": STAGE,
@@ -205,6 +209,8 @@ def audit_symbol(
                 "transport": transport,
                 "hard_guard_allowed": bool(hg.get("allowed")),
                 "hard_guard_blocks": list(hg.get("blocks") or ()),
+                "attribution": attr_tags,
+                "config_fingerprint": attr_tags.get("config_fingerprint") or fp_cur.get("gen_id"),
                 "basis": BASIS,
                 "counterfactual": True,
                 "execution_ref": None,

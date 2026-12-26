@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` · **390 tests passed** (after retiring legacy Step4 code/scripts/tests & architecture elegance polish) · `scripts/config_validate.py` 0 errors / 0 warnings.
+> **Snapshot**: branch `exp` · **397 tests passed** (incl. v2 Evolution Layer, architecture hygiene & data GC) · `scripts/config_validate.py` 0 errors / 0 warnings.
 > **Live status**: 5-symbol Real Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
@@ -84,11 +84,11 @@
   - Runs on the **15-second fast heartbeat** (`LiveLoop` / `ExecutionRunner` only; never touches `/tools` manual OTOCO), persists `partial_exit` in `ExecutionLedger` for restart idempotency, falls back to pure breakeven if split `< min_order_qty` or `< $10`, and preserves multi-layer OCO/emergency-close fallbacks so no position is ever left naked.
 - [ ] **Real-money SHORT & edge-case Canary**: verify SHORT borrow/repay + partial-fill + dust tolerance end-to-end on Binance Cross Margin (LONG LIMIT → fill → OCO already verified live on `SOLUSDT` 2026-12-25).
 - [x] **USD-Stablecoin Execution Mapping (`USDT` data → optional `FDUSD` / `USDC` execution)**: implemented per-symbol `execution_symbol`, `maker_fee_rate`, `max_stablecoin_depeg_pct` in `config/instruments.yaml`, `split_symbol()` in `symbol_utils.py`, symmetric FX bridge + depeg circuit breaker in `BinanceMarginBroker`, validation in `config_validate.py`, and display on `/data`. All 5 symbols remain on `USDT` by default; switching e.g. `BTCUSDT` to `BTCFDUSD` (0% Maker fee) is now a 2-line config toggle after the 10-day live run.
-- [ ] **Totally-LLM 4-Layer Evolution Principles (North Star — Audit-Driven, Zero Rule-Bloat)**:
-  - **Layer 1 — Config / Gate / Universe (Highest ROI, Zero Prompt Noise)**: slice resolved actual audits by symbol, Light Gate trigger, session/hour, cooldown, and `LIMIT` vs `MARKET`; prune negative-expectancy triggers/symbols and calibrate Hard Guard (`max_fee_r`, `min_rr_gross`).
-  - **Layer 2 — Objective Context Engineering (Better Eyes, No Rules)**: improve input signal-to-noise via A/B ablation (e.g. TimesFM on vs off, removing noisy fields, adding high-value objective market facts) without encoding directional rules.
-  - **Layer 3 — Execution & Exit Layer (Independent of LLM)**: calibrate One-Shot Partial TP + Breakeven via MFE distribution, limit-order `valid_for_hours` expiry via fill-age decay, and fee/pair upgrades (`FDUSD`).
-  - **Layer 4 — Model Upgrades & Objective Track-Record Feedback (Most Conservative)**: upgrade underlying reasoning models via blind A/B; **never append ad-hoc trading rules to System Prompt**; if feedback is added, prefer a concise objective `recent_track_record` summary of the last 5–10 closed trades on that symbol, gated by a 60–100 point offline blind A/B benchmark.
+- [x] **Totally-LLM v2 Evolution Layer (Implemented 2026-12-27 — Audit-Driven, 0-LLM A/B Verified, Human-Gated)**:
+  - Built `src/evolution/` (`telemetry.py`, `path_metrics.py`, `analyzer.py`, `proposals.py`, `applier.py`, `report.py`) + CLIs `scripts/evolution_run.py` & `scripts/evolution_apply.py` + formal spec `docs/notes/design-evolution-layer.md`.
+  - Enriched `bar_simulator.py`, `llm_outcome_audit.py`, `execution_outcome_audit.py`, `runner.py`, and `live_decision.py` with native `mfe_r` / `mae_r` / `time_to_mfe_bars` / `capture_ratio` / `entry_slippage_r`, `config_fingerprint` generation IDs, flat `attribution` tags, and permanent `gate_events.jsonl` telemetry.
+  - Strictly read-only diagnostics with `n < 15 -> INSUFFICIENT_SAMPLE` guard, Actual vs Counterfactual execution-leak & manual-close accounting, 24h post-HOLD/gate-skip opportunity-cost check, 0-LLM historical replay A/B proposals for allowlisted YAML configs only (Prompt/code mutation hard-blocked via `PermissionError`), pre-change snapshots, and one-command `--rollback`.
+  - **4-Layer North Star** (run first real evolution cycle after 10-day 5-symbol live data): **L1 Config/Gate/FDUSD** → **L2 Objective Context** → **L3 Exit/Execution** → **L4 Model Upgrades / Objective Track Record**.
 
 ### 4. Dashboard `/data`, `/audits` & `/performance` Modernization (Completed 2026-12-26 Wave 3–4)
 - [x] **P0 — `/performance` & `/audits` Live-First Fixes**:
@@ -121,7 +121,7 @@
      - `src/execution/live_loop.py` (1,164 → 663 lines) split with `live_snapshot.py`, `live_registry.py`.
      - `src/dashboard/static/dashboard.js` (1,186 → 145 lines) split into 5 page-scoped JS modules (`dash_core.js`, `dash_views.js`, `dash_analytics.js`, `dash_live.js`, `dashboard.js`).
   5. **TimesFM Warm Worker, Named Multi-Presets & Safe Data GC**: added lazy persistent `.venv-forecast` warm worker (`src/pipeline/forecast/warm_worker.py`, 10-min idle auto-exit + automatic one-shot fallback), `live_presets/v2` named multi-presets + explicit-confirmation `Start All` / `Stop All`, and `scripts/data_gc.py` (safe `--dry-run` default retention & orphan forecast cache GC).
-- [x] **Tests**: 390 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Tests**: 397 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 

@@ -36,7 +36,8 @@
 - [notes/paper-live-2026-12-23.md](notes/paper-live-2026-12-23.md) — isolated Paper Live mode
 - [notes/order-email-2026-12-23.md](notes/order-email-2026-12-23.md) — ENTER order-intent email notifications
 - [notes/performance-metrics.md](notes/performance-metrics.md) — Net R, PF, Max DD, actual vs counterfactual definitions
-- [notes/logging-design.md](notes/logging-design.md) — structured JSONL logging (`data/logs/app.jsonl`)
+- [notes/design-evolution-layer.md](notes/design-evolution-layer.md) — v2 Evolution Layer (MFE/MAE telemetry, 7-dim attribution, 0-LLM A/B proposals, human-gated YAML apply & rollback)
+- [notes/logging-design.md](notes/logging-design.md) — structured JSONL logging (`data/live_fut_15m/logs/app.jsonl`)
 
 ## Historical Reviews & Samples (Read-Only)
 

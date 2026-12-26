@@ -188,7 +188,7 @@ snapshot_download(
 
 ```bash
 python3 scripts/config_validate.py   # checks instruments, LLM, Light Gate, Hard Guard, One-Shot & forecast specs
-python3 -m pytest -q                 # 390 unit tests (SMTP globally blocked during tests)
+python3 -m pytest -q                 # 397 unit tests (SMTP globally blocked during tests)
 ```
 
 ### 5. Launch Dashboard & Start Paper Live
@@ -212,7 +212,11 @@ When you are ready for real capital, add Binance Cross Margin keys to `.env`, sw
 
 ```bash
 # Run LLM counterfactual audit across persisted Live + Single Run decisions
-python3 -m src.stages.llm_outcome_audit --symbol BTCUSDT
+python3 -m src.stages.llm_outcome_audit ALL
+
+# Run v2 Evolution diagnostics + 0-LLM A/B proposals (read-only) & human-gated YAML apply
+python3 scripts/evolution_run.py
+python3 scripts/evolution_apply.py --list latest
 
 # Safe disk GC for old observation & orphan forecast JSON caches (dry-run by default)
 python3 scripts/data_gc.py --keep-days 30
@@ -239,6 +243,7 @@ python3 scripts/manual_margin_order.py status --symbol BTCUSDT
 | [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) | End-to-end pipeline & artifact flow |
 | [`docs/notes/live-operations.md`](docs/notes/live-operations.md) | Safe Live operation, recovery & overnight checklist |
 | [`docs/notes/data-layout-2026-12-22.md`](docs/notes/data-layout-2026-12-22.md) | Canonical `data/live_fut_15m/` layout & GC guide |
+| [`docs/notes/design-evolution-layer.md`](docs/notes/design-evolution-layer.md) | v2 Evolution Layer: MFE/MAE diagnostics, 0-LLM A/B proposals & rollback |
 | [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) | Detailed module layout & verified baseline |
 | [`TODO.md`](TODO.md) | Roadmap, 4-layer evolution principles & completed audit history |
 

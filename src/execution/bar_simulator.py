@@ -126,6 +126,10 @@ def simulate_selected(
     exit_reason = None
     closed_i = None
     gap_stop = False
+    mfe_r = 0.0
+    mae_r = 0.0
+    time_to_mfe_bars = 0
+    time_to_mae_bars = 0
 
     for j in range(fill_i, len(bars)):
         b = bars[j]
@@ -133,6 +137,7 @@ def simulate_selected(
         hi = float(b["high"])
         lo = float(b["low"])
         b_ts = int(b["open_time"])
+        bar_idx = j - fill_i + 1
 
         # Timeout after deadline: exit at first micro bar open with open_time > deadline (no lookahead)
         if deadline_ms is not None and b_ts > deadline_ms:
@@ -140,6 +145,16 @@ def simulate_selected(
             exit_reason = "timeout"
             closed_i = j
             break
+
+        # Track MFE/MAE in R across active position bars
+        fav_r = ((hi - entry) / risk_unit) if side == "long" else ((entry - lo) / risk_unit)
+        adv_r = ((lo - entry) / risk_unit) if side == "long" else ((entry - hi) / risk_unit)
+        if fav_r > mfe_r:
+            mfe_r = fav_r
+            time_to_mfe_bars = bar_idx
+        if adv_r < mae_r:
+            mae_r = adv_r
+            time_to_mae_bars = bar_idx
 
         # 1) Conservative SL-first check against active SL
         if side == "long":
@@ -221,6 +236,8 @@ def simulate_selected(
 
     gross = (exit_price - entry) if side == "long" else (entry - exit_price)
     net = gross - fee
+    pnl_r_val = net / risk_unit
+    capture_ratio = round(pnl_r_val / mfe_r, 4) if mfe_r >= 0.05 else None
     outcome: Dict[str, Any] = {
         "filled": True,
         "entry": entry,
@@ -235,7 +252,13 @@ def simulate_selected(
         "net": net,
         "gross_r": gross / risk_unit,
         "fee_r": fee / risk_unit,
-        "pnl_r": net / risk_unit,
+        "pnl_r": pnl_r_val,
+        "mfe_r": round(mfe_r, 4),
+        "mae_r": round(mae_r, 4),
+        "time_to_mfe_bars": time_to_mfe_bars,
+        "time_to_mae_bars": time_to_mae_bars,
+        "capture_ratio": capture_ratio,
+        "hit_1r_before_exit": bool(mfe_r >= 1.0),
         "fill_ts": int(bars[fill_i]["open_time"]),
         "exit_ts": int(bars[closed_i]["open_time"]),
         "fill_wait_bars": fill_i - start_i,

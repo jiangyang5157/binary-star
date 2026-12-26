@@ -25,5 +25,5 @@
 
 ## Verification
 
-- Verified under full suite (`pytest -q`, 390 tests passed) and `scripts/config_validate.py` (0 errors / 0 warnings).
+- Verified under full suite (`pytest -q`, 397 tests passed) and `scripts/config_validate.py` (0 errors / 0 warnings).
 - Per-symbol ledgers and artifacts are isolated under `data/live_fut_15m/<SYMBOL>/`; structured logs share `data/live_fut_15m/logs/app.jsonl` via process-local locking.

@@ -245,6 +245,11 @@ def build_run_record(symbol: str, plan: dict, *, run_id: str,
     inp = plan["input"]
     params = plan["params"]
     public_params = {k: v for k, v in params.items() if k != "base_url"}
+    try:
+        from src.evolution.telemetry import config_fingerprint
+        cfg_fp = config_fingerprint()
+    except Exception:  # noqa: BLE001
+        cfg_fp = None
     return {
         "schema": RUN_SCHEMA,
         "run_id": run_id,
@@ -253,6 +258,7 @@ def build_run_record(symbol: str, plan: dict, *, run_id: str,
         "decision_as_of_ms": inp["decision_as_of_ms"],
         "information_cutoff_ms": inp["information_cutoff_ms"],
         "read_only": True,
+        "config_fingerprint": cfg_fp,
         "model": {"id": params["model"], "temperature": params["temperature"]},
         "prompt_id": plan.get("prompt_id") or PROMPT_ID,
         "prompt_hash": plan["prompt_hash"],

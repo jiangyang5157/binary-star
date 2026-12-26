@@ -598,7 +598,31 @@ class LLMLiveCycle:
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "missing_observation"}
         gate = evaluate_light_gate(obs, self.gate_cfg)
         gate_dict = gate.to_dict()
+        micro_tf = ((obs.get("timeframes") or {}).get("micro") or {})
+        micro_atr_val = ((micro_tf.get("volatility") or {}).get("atr") or {}).get("value")
+        micro_close_val = (micro_tf.get("price") or {}).get("close")
+
+        def _record_gate(outcome: str, *, cooldown_kind: Optional[str] = None, bypassed: bool = False) -> None:
+            from src.evolution.telemetry import append_gate_event
+            append_gate_event(
+                sym,
+                ts_ms=ts,
+                cutoff_ms=cutoff_ms,
+                outcome=outcome,
+                triggered=bool(gate.triggered),
+                reasons=list(gate.reasons),
+                blocked_reason=gate.blocked_reason,
+                micro_atr=micro_atr_val,
+                micro_atr_pct=(gate.metrics or {}).get("micro_atr_pct"),
+                close_price=micro_close_val,
+                mode=self.mode,
+                cooldown_kind=cooldown_kind,
+                hold_cooldown_bypassed=bypassed,
+                cfg=cfg,
+            )
+
         if not gate.triggered:
+            _record_gate("miss")
             log_event(_STAGE, "light_gate_miss", symbol=sym, run_id=run_id,
                       ts=ts, cutoff_ms=cutoff_ms,
                       blocked_reason=gate.blocked_reason,
@@ -606,11 +630,13 @@ class LLMLiveCycle:
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict, "skipped": "light_gate"}
 
         if in_hold_cooldown and not (set(gate.reasons) & FRESH_EVENT_TRIGGERS):
+            _record_gate("cooldown", cooldown_kind="hold")
             log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
                       ts=ts, cutoff_ms=cutoff_ms, reason="light_gate_cooldown",
                       cooldown_kind="hold", gate_triggers=list(gate.reasons))
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "gate": gate_dict, "skipped": "light_gate_cooldown"}
 
+        _record_gate("hit", bypassed=bool(in_hold_cooldown))
         log_event(_STAGE, "light_gate_hit", symbol=sym, run_id=run_id,
                   ts=ts, cutoff_ms=cutoff_ms,
                   gate_triggers=list(gate.reasons),

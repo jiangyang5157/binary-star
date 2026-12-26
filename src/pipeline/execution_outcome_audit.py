@@ -24,7 +24,14 @@ def _micro_bar_ms() -> int:
         return 900_000
 
 
-def build_actual_payload(symbol: str, state: dict, cost: dict, audit_params_hash_str: str) -> dict:
+def build_actual_payload(
+    symbol: str,
+    state: dict,
+    cost: dict,
+    audit_params_hash_str: str,
+    *,
+    bars: Optional[List[dict]] = None,
+) -> dict:
     """state = {submitted, filled, closed, optional partial_exit} from ExecutionLedger.closed_trades()."""
     sub, fill, close = state["submitted"], state["filled"], state["closed"]
     pe = state.get("partial_exit") if isinstance(state.get("partial_exit"), dict) else None
@@ -79,12 +86,34 @@ def build_actual_payload(symbol: str, state: dict, cost: dict, audit_params_hash
             "split_executed": bool(pe.get("split_executed")),
             "order_id": pe.get("order_id"),
         }
+    try:
+        from src.evolution.path_metrics import compute_path_metrics
+        from src.evolution.telemetry import config_fingerprint
+
+        pm = compute_path_metrics(
+            side,
+            entry,
+            risk_unit,
+            fill_ts,
+            exit_ts,
+            bars or [],
+            pnl_r=net / risk_unit,
+            entry_ref=sub.get("entry_ref"),
+        )
+        for k in ("mfe_r", "mae_r", "time_to_mfe_bars", "time_to_mae_bars",
+                  "capture_ratio", "hit_1r_before_exit", "entry_slippage_r"):
+            if pm.get(k) is not None:
+                outcome[k] = pm[k]
+        fp_id = config_fingerprint().get("gen_id")
+    except Exception:  # noqa: BLE001 - path metrics are additive telemetry
+        fp_id = None
     return {
         "key": akey, "stage": STAGE, "schema": SCHEMA, "symbol": str(symbol).upper(),
         "ts": ts, "decision_ref": sub.get("decision_ref"), "decision_ts": ts,
         "source_stage": sub.get("source_stage"), "source_key": sub.get("decision_ref"),
         "basis": BASIS, "counterfactual": False, "execution_ref": execution_ref,
         "owner": execution_ref,
+        "config_fingerprint": fp_id,
         "selected": {"release": sub.get("release"), "strategy": sub.get("strategy"),
                      "priority": sub.get("priority"), "side": side,
                      "order_intent": {"order_type": sub.get("order_type"), "entry": sub.get("entry_ref"),
@@ -111,4 +140,12 @@ def actual_audit_payloads(symbol: str, *,
     cost = cost_model(symbol)
     aph = keys.audit_params_hash(symbol)
     ledger = ExecutionLedger(symbol, root=root)
-    return [build_actual_payload(symbol, st, cost, aph) for st in ledger.closed_trades()]
+    bars: Optional[List[dict]] = None
+    try:
+        from src.pipeline import profile as _profile
+        from src.store.history import load_klines
+        micro_iv = str(_profile.active_profile(cfg).get("micro") or "15m")
+        bars = load_klines(symbol, micro_iv, cfg)
+    except Exception:  # noqa: BLE001
+        bars = None
+    return [build_actual_payload(symbol, st, cost, aph, bars=bars) for st in ledger.closed_trades()]
