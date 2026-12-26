@@ -166,7 +166,17 @@ def collect_daily_snapshot(
         })
 
     # 3) Recent 24h logs summary
-    logs_24 = read_logs(window_minutes=1440, limit=5000)
+    logs_raw = read_logs(limit=5000)
+    logs_24 = []
+    for r in logs_raw:
+        raw_ts = r.get("ts")
+        if isinstance(raw_ts, str) and raw_ts:
+            try:
+                if int(datetime.fromisoformat(raw_ts).timestamp() * 1000) < since_24h:
+                    continue
+            except ValueError:
+                pass
+        logs_24.append(r)
     err_rows = [r for r in logs_24 if str(r.get("level") or "").lower() == "error"]
     warn_rows = [r for r in logs_24 if str(r.get("level") or "").lower() == "warn"]
     top_errors: list[str] = []
