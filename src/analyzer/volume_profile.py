@@ -179,7 +179,7 @@ class SignificantNodeFinder:
                                 distance=bin_dist)
         
         hvns = sorted([
-            {"price": round(float(prices[i]), 2), "strength": round(float(vols[i] / max_v), 3)}
+            {"price": round(float(prices[i]), 6), "strength": round(float(vols[i] / max_v), 3)}
             for i in h_peaks
         ], key=lambda x: x['strength'], reverse=True)
         
@@ -189,7 +189,7 @@ class SignificantNodeFinder:
                                   distance=bin_dist)
         
         lvns = sorted([
-            {"price": round(float(prices[i]), 2), "vacuum_score": round(float(vols[i] / max_v), 3)}
+            {"price": round(float(prices[i]), 6), "vacuum_score": round(float(vols[i] / max_v), 3)}
             for i in l_valleys
         ], key=lambda x: x['vacuum_score'])
         

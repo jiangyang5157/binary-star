@@ -20,19 +20,34 @@ from src.pipeline.observation import build_observation
 from src.pipeline.observation.config import load_observation_config, observation_config_hash, observation_version
 from src.stages import common
 from src.store import artifacts, keys
-from src.store.history import DERIVED_KINDS, HistoryCache, window_at, window_hashes
+from src.store.history import DERIVED_KINDS, HistoryCache, load_derived, window_at, window_hashes
+from src.store.io import write_json
 from src.utils.env_switch import add_switch_args, apply_switch_args
 from src.utils.run_log import log_event
 
 ALL_DERIVED_KINDS = DERIVED_KINDS   # 单一来源：store.history.DERIVED_KINDS
+# Bounded derived lookback matching positioning (168h / 90 funding) + liquidation_estimates (48h)
+_DERIVED_OBS_LOOKBACK_MS = {
+    "open_interest": 30 * 86_400_000,
+    "long_short_ratio": 30 * 86_400_000,
+    "taker_long_short_ratio": 30 * 86_400_000,
+    "top_long_short_accounts": 30 * 86_400_000,
+    "funding_rate": 90 * 86_400_000,
+    "liquidations": 30 * 86_400_000,
+}
 
 
 def _all_derived(symbol: str, ts: int, cfg: dict, cache: Optional[HistoryCache] = None) -> Dict[str, List[Any]]:
-    """全量 derived 序列（截止 ts；用于 positioning 的 delta/z/percentile 与 content hash）。"""
-    if cache is not None:
-        return {k: cache.derived(symbol, k, cfg, end_ms=ts) for k in ALL_DERIVED_KINDS}
-    from src.store.history import load_derived
-    return {k: load_derived(symbol, k, cfg, end_ms=ts) for k in ALL_DERIVED_KINDS}
+    """有界 derived 序列（截止 ts，保留 positioning / liquidation_estimates 所需回看，防 O(T×N) 与键失效）。"""
+    out: Dict[str, List[Any]] = {}
+    for k in ALL_DERIVED_KINDS:
+        lb = _DERIVED_OBS_LOOKBACK_MS.get(k, 30 * 86_400_000)
+        start_ms = max(0, int(ts) - lb)
+        if cache is not None:
+            out[k] = cache.derived(symbol, k, cfg, start_ms=start_ms, end_ms=int(ts))
+        else:
+            out[k] = load_derived(symbol, k, cfg, start_ms=start_ms, end_ms=int(ts))
+    return out
 
 
 def _peer_data(symbol: str, ts: int, cfg: dict, obs_cfg: dict,
@@ -105,8 +120,6 @@ def build_one(symbol: str, ts: int, cfg: dict, obs_cfg: dict, *, write: bool = T
         return None, "skipped"
     okey = p["key"]
     path = artifacts.artifact_path("observation", symbol, int(ts), okey, cfg)
-    if force and path.is_file():
-        path.unlink()
     if not force and path.is_file():
         rec = artifacts.load_artifact("observation", symbol, int(ts), okey, cfg)
         if rec is not None:
@@ -119,7 +132,10 @@ def build_one(symbol: str, ts: int, cfg: dict, obs_cfg: dict, *, write: bool = T
                                 version_info=ver, key=okey, peer_windows=p["peer_windows"])
     payload["created_at"] = keys.now_iso()
     if write:
-        artifacts.write_artifact("observation", symbol, int(ts), okey, payload, cfg)
+        if force:
+            write_json(path, payload)  # atomic overwrite only after successful build
+        else:
+            artifacts.write_artifact("observation", symbol, int(ts), okey, payload, cfg)
     return payload, "built"
 
 
@@ -144,14 +160,17 @@ def _chunk_worker(args: tuple) -> dict:
     cache = HistoryCache(cfg)
     counts = {"built": 0, "reused": 0, "skipped": 0, "failed": 0}
     errors: List[str] = []
+    skipped_ts: List[int] = []
     for ts in chunk:
         try:
             _, status = build_one(symbol, ts, cfg, obs_cfg, write=write, force=force, cache=cache)
             counts[status] = counts.get(status, 0) + 1
+            if status == "skipped":
+                skipped_ts.append(int(ts))
         except Exception as e:  # noqa: BLE001
             counts["failed"] += 1
             errors.append(f"{int(ts)}: {type(e).__name__}: {e}")
-    return {"counts": counts, "errors": errors,
+    return {"counts": counts, "errors": errors, "skipped_ts": skipped_ts,
             "cache": {"hits": cache.hits, "misses": cache.misses,
                       "klines_loaded": len(cache._klines), "derived_loaded": len(cache._derived)}}
 
@@ -200,6 +219,7 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None,
                 for k in counts:
                     counts[k] += int(r["counts"].get(k, 0))
                 errors.extend(r.get("errors") or [])
+                skipped_ts.extend(r.get("skipped_ts") or [])
                 for k in cache_stats:
                     cache_stats[k] += int((r.get("cache") or {}).get(k, 0))
             mode = "process"
@@ -246,7 +266,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--to", dest="ts_to", default=None)
     parser.add_argument("--all", action="store_true", help="整个网格")
     parser.add_argument("--step", type=int, default=None)
-    parser.add_argument("--workers", type=int, default=4, help="批处理并发线程数（默认 4；单 ts 自动 1）")
+    parser.add_argument("--workers", type=int, default=4, help="批处理并发进程数（默认 4；单 ts 自动 1）")
     parser.add_argument("--no-write", action="store_true", help="只构建/校验，不写 artifact（演示/测试）")
     parser.add_argument("--force", action="store_true", help="忽略已有 observation 重新构建")
     add_switch_args(parser)

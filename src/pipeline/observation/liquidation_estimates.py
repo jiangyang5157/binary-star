@@ -124,7 +124,7 @@ def _cluster(points: list[dict], *, atr: float, low: float, high: float,
         return []
     top = clusters[0]["intensity"]
     for c in clusters:
-        c["price"] = round(c["price"], 2)
+        c["price"] = round(c["price"], 6)
         c["intensity"] = round(c["intensity"] / (top + 1e-9), 2)
         if side == "long":
             c["distance_atr"] = round((current_price - c["price"]) / atr, 4)
@@ -199,7 +199,24 @@ def build_liquidation_estimates(
     if (oi_arr <= 0).any() or (taker_arr < 0).any():
         return _empty(ts, "invalid_derived_values")
     vol_ma = _sma(volumes, period)
+    # Carry forward positive OI expansion across sub-bars within the same OI bucket
+    # (hourly OI joined onto 15m bars would otherwise zero out :15/:30/:45 bars).
     oi_deltas = np.diff(oi_arr, prepend=oi_arr[0])
+    eff_oi_delta = np.zeros_like(oi_deltas)
+    last_nonzero = 0.0
+    for i in range(len(oi_deltas)):
+        if oi_deltas[i] != 0.0:
+            last_nonzero = float(oi_deltas[i])
+        eff_oi_delta[i] = last_nonzero
+
+    # Suffix extrema: stops already swept by subsequent bars [i+1:] are no longer resting liquidity
+    n_bars = len(bars)
+    suffix_min_low = np.full(n_bars, np.inf, dtype=float)
+    suffix_max_high = np.full(n_bars, -np.inf, dtype=float)
+    for i in range(n_bars - 2, -1, -1):
+        suffix_min_low[i] = min(float(lows[i + 1]), suffix_min_low[i + 1])
+        suffix_max_high[i] = max(float(highs[i + 1]), suffix_max_high[i + 1])
+
     surge = float(c["volume_surge_vs_ma_ratio"])
     long_th = float(c["long_taker_threshold"])
     short_th = float(c["short_taker_threshold"])
@@ -207,21 +224,21 @@ def build_liquidation_estimates(
 
     active_above: list[dict] = []
     active_below: list[dict] = []
-    for i in range(len(bars)):
-        if not (volumes[i] > vol_ma[i] * surge and oi_deltas[i] > 0):
+    for i in range(n_bars):
+        if not (volumes[i] > vol_ma[i] * surge and eff_oi_delta[i] > 0):
             continue
         entry = float(closes[i])
-        weight = float(oi_deltas[i])
+        weight = float(eff_oi_delta[i])
         ratio = float(taker_arr[i])
         if ratio > long_th:
             for proj in projections:
                 stop = entry * (1.0 - proj)
-                if stop < current_price:
+                if stop < current_price and stop < suffix_min_low[i]:
                     active_below.append({"price": stop, "weight": weight})
         elif ratio < short_th:
             for proj in projections:
                 stop = entry * (1.0 + proj)
-                if stop > current_price:
+                if stop > current_price and stop > suffix_max_high[i]:
                     active_above.append({"price": stop, "weight": weight})
 
     long_points = [p for p in (active_above + active_below) if p["price"] < current_price]

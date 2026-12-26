@@ -41,8 +41,20 @@ def _aligned(a_bars, b_bars, interval_ms: int):
     return [(t, ma[t], mb[t]) for t in ts]
 
 
-def _log_returns(vals: List[float]) -> List[float]:
-    return [math.log(vals[i] / vals[i - 1]) for i in range(1, len(vals)) if vals[i] > 0 and vals[i - 1] > 0]
+def _contiguous_log_returns(aligned: list, interval_ms: int) -> tuple[List[float], List[float]]:
+    """Compute log returns only across contiguous `interval_ms` bar steps (skipping missing-bar gaps)."""
+    sr: List[float] = []
+    pr: List[float] = []
+    step = max(1, int(interval_ms))
+    for i in range(1, len(aligned)):
+        t0, s0, p0 = aligned[i - 1]
+        t1, s1, p1 = aligned[i]
+        if (t1 - t0) != step:
+            continue
+        if s0 > 0 and s1 > 0 and p0 > 0 and p1 > 0:
+            sr.append(math.log(s1 / s0))
+            pr.append(math.log(p1 / p0))
+    return sr, pr
 
 
 def _corr(x: List[float], y: List[float]) -> Optional[float]:
@@ -71,24 +83,21 @@ def _beta(y: List[float], x: List[float]) -> Optional[float]:
     return sum((a - mx) * (b - my) for a, b in zip(x, y)) / vx
 
 
-def _stats_at(bars_self, bars_peer, interval_ms: int, hours: float) -> dict:
-    al = _aligned(bars_self, bars_peer, interval_ms)
+def _stats_from_aligned(al: list, interval_ms: int, hours: float) -> dict:
     n = int(round(hours * HOUR / interval_ms))
     if len(al) < n + 1:
         return {"available": False, "reason": "insufficient_overlap", "bars_needed": n + 1, "bars": len(al)}
     sub = al[-(n + 1):]
-    sc = [x[1] for x in sub]; pc = [x[2] for x in sub]
-    sr = _log_returns(sc); pr = _log_returns(pc)
+    sr, pr = _contiguous_log_returns(sub, interval_ms)
     corr = _corr(sr, pr); beta = _beta(sr, pr)
-    ret_self = (sc[-1] / sc[0] - 1.0) * 100.0
-    ret_peer = (pc[-1] / pc[0] - 1.0) * 100.0
+    ret_self = (sub[-1][1] / sub[0][1] - 1.0) * 100.0
+    ret_peer = (sub[-1][2] / sub[0][2] - 1.0) * 100.0
     return {"available": True, "bars": n, "corr": _r(corr, 4), "beta": _r(beta, 4),
             "self_return_pct": _r(ret_self, 3), "peer_return_pct": _r(ret_peer, 3),
             "relative_strength_pct": _r(ret_self - ret_peer, 3)}
 
 
-def _ratio_stats(bars_self, bars_peer, interval_ms: int, hours: float) -> dict:
-    al = _aligned(bars_self, bars_peer, interval_ms)
+def _ratio_from_aligned(al: list, interval_ms: int, hours: float) -> dict:
     n = int(round(hours * HOUR / interval_ms))
     if len(al) < n + 1:
         return {"available": False, "reason": "insufficient_overlap", "bars_needed": n + 1, "bars": len(al)}
@@ -97,14 +106,13 @@ def _ratio_stats(bars_self, bars_peer, interval_ms: int, hours: float) -> dict:
     return {"available": True, "change_pct": _r((r1 / r0 - 1.0) * 100.0, 3), "start": _r(r0, 6), "end": _r(r1, 6)}
 
 
-def _lead_lag(bars_self, bars_peer, interval_ms: int, hours: float, max_lag: int) -> dict:
+def _lead_lag_from_aligned(al: list, interval_ms: int, hours: float, max_lag: int) -> dict:
     """lag k>0 表示 peer 领先 self（用 peer[t-k] 与 self[t] 的收益相关）；k<0 表示 self 领先。"""
-    al = _aligned(bars_self, bars_peer, interval_ms)
     n = int(round(hours * HOUR / interval_ms))
     if len(al) < n + max_lag + 2:
         return {"available": False, "reason": "insufficient_overlap"}
     sub = al[-(n + max_lag + 1):]
-    sr = _log_returns([x[1] for x in sub]); pr = _log_returns([x[2] for x in sub])
+    sr, pr = _contiguous_log_returns(sub, interval_ms)
     if len(sr) < max_lag + 6:
         return {"available": False, "reason": "insufficient_overlap"}
     best = None
@@ -143,43 +151,51 @@ def build_cross(self_symbol: str, self_window: dict, peer_windows: Dict[str, Opt
         sm, pm = self_window.get("micro") or [], pw.get("micro") or []
         sM, pM = self_window.get("macro") or [], pw.get("macro") or []
         al_m = _aligned(sm, pm, micro_ms)
-        ratio = None; peer_price = None
+        al_M = _aligned(sM, pM, macro_ms)
+        ratio = None; peer_price = None; ratio_ts = None
         if al_m:
-            _, sc, pc = al_m[-1]
+            ratio_ts, sc, pc = al_m[-1]
             ratio = _r(sc / pc, 6); peer_price = _r(pc, 6)
         corr = {"micro": {}, "macro": {}}
-        for h in ccfg.get("corr_hours_micro", [24, 48]):
-            corr["micro"][f"{int(h)}h"] = _stats_at(sm, pm, micro_ms, float(h))
-        for h in ccfg.get("corr_hours_macro", [24, 72, 168]):
-            corr["macro"][f"{int(h)}h"] = _stats_at(sM, pM, macro_ms, float(h))
+        micro_hours = list(ccfg.get("corr_hours_micro") or [24, 48])
+        macro_hours = list(ccfg.get("corr_hours_macro") or [24, 72, 168])
+        for h in micro_hours:
+            corr["micro"][f"{int(h)}h"] = _stats_from_aligned(al_m, micro_ms, float(h))
+        for h in macro_hours:
+            corr["macro"][f"{int(h)}h"] = _stats_from_aligned(al_M, macro_ms, float(h))
+        max_micro_h = max(micro_hours) if micro_hours else 48
         beta = {}
         for h in ccfg.get("beta_hours", [24, 48, 72, 168]):
-            if h <= max(ccfg.get("corr_hours_micro", [48])):
-                beta[f"{int(h)}h"] = {"value": _stats_at(sm, pm, micro_ms, float(h)).get("beta"), "timeframe": "micro"}
+            hk = f"{int(h)}h"
+            if h <= max_micro_h:
+                st = corr["micro"].get(hk) or _stats_from_aligned(al_m, micro_ms, float(h))
+                beta[hk] = {"value": st.get("beta"), "timeframe": "micro"}
             else:
-                beta[f"{int(h)}h"] = {"value": _stats_at(sM, pM, macro_ms, float(h)).get("beta"), "timeframe": "macro"}
+                st = corr["macro"].get(hk) or _stats_from_aligned(al_M, macro_ms, float(h))
+                beta[hk] = {"value": st.get("beta"), "timeframe": "macro"}
         ratio_change = {
-            "24h": _ratio_stats(sm, pm, micro_ms, 24.0),
-            "48h": _ratio_stats(sm, pm, micro_ms, 48.0),
-            "72h": _ratio_stats(sM, pM, macro_ms, 72.0),
-            "168h": _ratio_stats(sM, pM, macro_ms, 168.0),
+            "24h": _ratio_from_aligned(al_m, micro_ms, 24.0),
+            "48h": _ratio_from_aligned(al_m, micro_ms, 48.0),
+            "72h": _ratio_from_aligned(al_M, macro_ms, 72.0),
+            "168h": _ratio_from_aligned(al_M, macro_ms, 168.0),
         }
-        # ratio percentile/z (macro 168h if available else micro available)
-        ratio_hist = []
-        for t, a, b in _aligned(sM, pM, macro_ms)[-168:]:
-            if b > 0:
-                ratio_hist.append(a / b)
+        # ratio percentile/z over 168h macro bars (profile-aware bar count, no double-count on boundary)
+        n_168_macro = max(10, int(round(168.0 * HOUR / macro_ms)))
+        al_M_168 = al_M[-n_168_macro:]
+        ratio_hist = [a / b for _, a, b in al_M_168 if b > 0]
+        last_macro_ts = al_M_168[-1][0] if al_M_168 else None
         pct = z = None
         if ratio is not None and len(ratio_hist) >= 10:
-            vals = ratio_hist + [ratio]
+            vals = ratio_hist if (ratio_ts is not None and last_macro_ts == ratio_ts) else (ratio_hist + [ratio])
             pct = round(sum(1 for v in vals if v <= ratio) / len(vals) * 100.0, 1)
             mu = sum(vals) / len(vals); sd = math.sqrt(sum((v - mu) ** 2 for v in vals) / len(vals))
             z = round((ratio - mu) / sd, 3) if sd > 0 else None
-        rel = {k: v.get("relative_strength_pct") for k, v in corr["micro"].items() if v.get("available")}
-        rel.update({k: v.get("relative_strength_pct") for k, v in corr["macro"].items() if v.get("available")})
-        c72 = ((corr["micro"].get("48h") or {}).get("corr"))
-        cM = ((corr["macro"].get("72h") or {}).get("corr"))
-        cm = c72 if c72 is not None else cM
+        # Prefer micro relative strength when available; fill longer horizons from macro without clobbering
+        rel = {k: v.get("relative_strength_pct") for k, v in corr["macro"].items() if v.get("available")}
+        rel.update({k: v.get("relative_strength_pct") for k, v in corr["micro"].items() if v.get("available")})
+        micro_pref = next((corr["micro"][f"{int(h)}h"].get("corr") for h in reversed(micro_hours) if (corr["micro"].get(f"{int(h)}h") or {}).get("corr") is not None), None)
+        macro_pref = next((corr["macro"][f"{int(h)}h"].get("corr") for h in macro_hours if (corr["macro"].get(f"{int(h)}h") or {}).get("corr") is not None), None)
+        cm = micro_pref if micro_pref is not None else macro_pref
         hi = float(ccfg.get("state_corr_high", 0.7)); mid = float(ccfg.get("state_corr_medium", 0.4))
         state = ("highly_correlated" if cm is not None and abs(cm) >= hi else
                  ("moderately_correlated" if cm is not None and abs(cm) >= mid else "uncorrelated_or_weak"))
@@ -187,7 +203,7 @@ def build_cross(self_symbol: str, self_window: dict, peer_windows: Dict[str, Opt
             "symbol": peer, "available": True, "peer_price": peer_price, "ratio": ratio,
             "ratio_change_pct": ratio_change, "ratio_percentile_168h": pct, "ratio_z_168h": z,
             "correlation": corr, "beta": beta, "relative_strength_pct": rel,
-            "lead_lag": _lead_lag(sm, pm, micro_ms, 48.0, int(ccfg.get("leadlag_bars", 3))),
+            "lead_lag": _lead_lag_from_aligned(al_m, micro_ms, 48.0, int(ccfg.get("leadlag_bars", 3))),
             "state": state,
         })
     return {"enabled": True, "self": self_symbol.upper(), "assets": assets, "peers": peers,

@@ -23,7 +23,7 @@ trend:
   linreg_lookback: 50
   swing_left: 3
   swing_right: 3
-  swing_lookback: 180
+  swing_lookback: 120
 momentum:
   rsi_periods: [7, 14, 21]
   rsi_overbought: 70.0
@@ -46,7 +46,6 @@ volatility:
   squeeze_threshold: 1.0
   expansion_ratio: 1.25
   extreme_ratio: 2.2
-  bandwidth_pct_low: 20.0
 volume:
   ma_bars: [20, 50]
   z_bars: 60
@@ -69,11 +68,7 @@ volume_profile:
 levels:
   merge_atr: 0.35
   band_half_width_atr: 0.12
-  nearest_atr: 0.75
   max_per_side: 8
-  swing_source_left: 3
-  swing_source_right: 3
-  swing_source_lookback: 120
   weights:                   # 水平带合并评分权重（启发式；可调）
     vp_base: 1.0
     vp_strength: 0.6
@@ -105,7 +100,6 @@ levels:
 structure:
   lookback_bars: 120        # swing pivots used for BOS/CHoCH context
   event_lookback_bars: 24   # BOS/CHoCH events kept in structure
-  min_bars_after_pivot: 1
 cross:
   enabled: true
   assets: [BTCUSDT, XAUTUSDT]   # Step1 同 root 的跨品种集合（需 raw 对齐；计算相关/比值/相对强弱）
@@ -144,7 +138,6 @@ thresholds:
   stoch_oversold: 20.0
   volume_surge: 1.5
   near_level_atr: 0.75
-  oi_crowding_z: 1.5
   ls_crowding_z: 1.5
   funding_pct_high: 90.0
   funding_pct_low: 10.0

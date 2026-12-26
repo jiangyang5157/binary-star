@@ -55,8 +55,8 @@ def _ret_24h(candles, ts: int) -> Optional[float]:
     return (last_c / rc - 1.0) * 100.0 if rc else None
 
 
-def _session(ts: int) -> dict:
-    close_ms = int(ts) + 900_000
+def _session(ts: int, micro_ms: int = 900_000) -> dict:
+    close_ms = int(ts) + max(1, int(micro_ms))
     t = time.gmtime(close_ms / 1000)
     h = t.tm_hour
     session = ("asia" if h < 7 else ("europe" if h < 13 else ("us" if h < 21 else "late")))
@@ -123,8 +123,9 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
     if not (positioning.get("liquidations") or {}).get("available"):
         missing.append("liquidations")
         warnings.append("liquidations unavailable: Binance has no public market-wide endpoint (treated as absent)")
-    if missing:
-        warnings.append(f"optional derived unavailable: {[m for m in missing if m != 'liquidations']}")
+    opt_missing = [m for m in missing if m != "liquidations"]
+    if opt_missing:
+        warnings.append(f"optional derived unavailable: {opt_missing}")
     for cp in (cross_asset.get("peers") or []):
         if not cp.get("available"):
             warnings.append(f"cross asset {cp.get('symbol')} unavailable: {cp.get('reason')}")
@@ -157,7 +158,8 @@ def build_observation(symbol: str, ts: int, window: dict, derived: Dict[str, Lis
         "window_klines_hash": vi.get("klines_hash"), "window_derived_hash": vi.get("derived_hash"),
         "extra_derived_hash": vi.get("extra_hash"),
     }
-    ctx = {"symbol": symbol, "ts": int(ts), **_session(int(ts)),
+    micro_ms = int(round(micro_min * 60_000))
+    ctx = {"symbol": symbol, "ts": int(ts), **_session(int(ts), micro_ms),
            "micro_interval": micro_iv, "macro_interval": macro_iv,
            "micro_minutes": micro_min, "macro_minutes": macro_min,
            "last_price": round(price, 6) if price else None,

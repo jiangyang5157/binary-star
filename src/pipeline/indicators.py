@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 
@@ -25,8 +26,10 @@ def rsi(close: pd.Series, period: int = 14) -> pd.Series:
     delta = close.diff()
     gain = delta.clip(lower=0).ewm(alpha=1 / period, adjust=False).mean()
     loss = (-delta.clip(upper=0)).ewm(alpha=1 / period, adjust=False).mean()
+    flat = (gain <= 1e-15) & (loss <= 1e-15)
     rs = gain / (loss + 1e-12)
-    return 100 - 100 / (1 + rs)
+    out = 100 - 100 / (1 + rs)
+    return out.where(~flat, 50.0)
 
 
 def kdj(high: pd.Series, low: pd.Series, close: pd.Series,
@@ -34,7 +37,8 @@ def kdj(high: pd.Series, low: pd.Series, close: pd.Series,
     """KDJ（RSV 的平滑 K/D/J）。返回 (k, d, j)。"""
     low_n = low.rolling(period).min()
     high_n = high.rolling(period).max()
-    rsv = (close - low_n) / (high_n - low_n + 1e-12) * 100
+    span = high_n - low_n
+    rsv = ((close - low_n) / (span + 1e-12) * 100).where(span > 1e-15, 50.0)
     k = rsv.ewm(alpha=1 / k_smooth, adjust=False).mean()
     d = k.ewm(alpha=1 / d_smooth, adjust=False).mean()
     j = 3 * k - 2 * d
@@ -90,7 +94,8 @@ def stochastic(high: pd.Series, low: pd.Series, close: pd.Series,
     """Stochastic %K/%D（0..100）。返回 (k, d)。"""
     ll = low.rolling(k_period).min()
     hh = high.rolling(k_period).max()
-    raw = (close - ll) / (hh - ll + 1e-12) * 100
+    span = hh - ll
+    raw = ((close - ll) / (span + 1e-12) * 100).where(span > 1e-15, 50.0)
     k = raw.ewm(alpha=1 / k_smooth, adjust=False).mean()
     d = k.ewm(alpha=1 / d_smooth, adjust=False).mean()
     return k, d
@@ -111,18 +116,19 @@ def adx(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14):
 
 
 def cci(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 20) -> pd.Series:
-    """Commodity Channel Index（±100 为超买/超卖参考）。"""
-    tp = (high + low + close) / 3
+    """Commodity Channel Index（±100 为超买/超卖参考；真窗口均值绝对偏差 MAD）。"""
+    tp = (high + low + close) / 3.0
     ma = tp.rolling(period).mean()
-    md = (tp - ma).abs().rolling(period).mean()
-    return (tp - ma) / (0.015 * md + 1e-12)
+    md = tp.rolling(period).apply(lambda x: float(np.abs(x - x.mean()).mean()), raw=True)
+    return ((tp - ma) / (0.015 * md + 1e-12)).where(md > 1e-15, 0.0)
 
 
 def williams_r(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> pd.Series:
     """Williams %R（-100..0；<-80 超卖、>-20 超买）。"""
     hh = high.rolling(period).max()
     ll = low.rolling(period).min()
-    return -100 * (hh - close) / (hh - ll + 1e-12)
+    span = hh - ll
+    return (-100 * (hh - close) / (span + 1e-12)).where(span > 1e-15, -50.0)
 
 
 def mfi(high: pd.Series, low: pd.Series, close: pd.Series, volume: pd.Series, period: int = 14) -> pd.Series:
@@ -133,8 +139,9 @@ def mfi(high: pd.Series, low: pd.Series, close: pd.Series, volume: pd.Series, pe
     dn = tp.diff() < 0
     pos = mf.where(up, 0.0).rolling(period).sum()
     neg = mf.where(dn, 0.0).rolling(period).sum()
+    flat = (pos <= 1e-15) & (neg <= 1e-15)
     ratio = pos / (neg + 1e-12)
-    return 100 - 100 / (1 + ratio)
+    return (100 - 100 / (1 + ratio)).where(~flat, 50.0)
 
 
 def obv(close: pd.Series, volume: pd.Series) -> pd.Series:
@@ -214,18 +221,19 @@ def zscore(series: pd.Series, value=None, lookback: int = 240):
 
 
 def pivot_indices(series: pd.Series, left: int = 3, right: int = 3, mode: str = "high"):
-    """局部极值点索引：mode=high（局部最大）/low（局部最小）。plateau 取最靠右的极值点。"""
+    """局部极值点索引：mode=high（局部最大）/low（局部最小）。plateau 仅取最靠右的极值点。"""
     vals = series.to_numpy(dtype=float)
     n = len(vals)
     out = []
     for i in range(left, n - right):
         win = vals[i - left:i + right + 1]
-        if any(pd.isna(win)):
+        if np.isnan(win).any():
             continue
         v = vals[i]
-        if mode == "high" and v == win.max() and (win == v).sum() <= right + 1:
+        right_win = vals[i + 1:i + right + 1]
+        if mode == "high" and v == win.max() and (right == 0 or (right_win < v).all()):
             out.append(i)
-        elif mode == "low" and v == win.min() and (win == v).sum() <= right + 1:
+        elif mode == "low" and v == win.min() and (right == 0 or (right_win > v).all()):
             out.append(i)
     return out
 

@@ -38,7 +38,7 @@ def load_observation_config(profile_id: Optional[str] = None,
     if override_path.is_file():
         ov = yaml.safe_load(override_path.read_text(encoding="utf-8")) or {}
         base = _deep_merge(base, ov)
-    return base
+    return validate_observation_config(base, profile_id=profile_id)
 
 
 def config_schema(cfg: dict) -> int:
@@ -113,8 +113,13 @@ def validate_observation_config(cfg: Optional[dict] = None, profile_id: Optional
         iv = [int(x) for x in vals]
         if iv != sorted(set(iv)) or any(x <= 1 for x in iv):
             raise ValueError(f"observation.{sec}.{key} 需为 >1 的升序唯一整数: {vals}")
-    if "rsi" not in cfg["divergence"]["indicators"] and not cfg["divergence"]["indicators"]:
+    divs = cfg["divergence"]["indicators"]
+    if not isinstance(divs, list) or not divs:
         raise ValueError("observation.divergence.indicators 不能为空")
+    for ch_key in ("corr_hours_micro", "corr_hours_macro"):
+        ch_vals = cfg["cross"].get(ch_key)
+        if not isinstance(ch_vals, list) or not ch_vals or any(float(x) <= 0 for x in ch_vals):
+            raise ValueError(f"observation.cross.{ch_key} 必须为正数非空列表")
     if not (0.5 <= float(cfg["volume_profile"]["value_area_ratio"]) <= 0.95):
         raise ValueError("observation.volume_profile.value_area_ratio 应在 0.5..0.95")
     if int(cfg["volume_profile"]["resolution_bins"]) < 20:

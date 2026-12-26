@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from contextlib import contextmanager
 from dataclasses import fields as dc_fields
 import fcntl
@@ -583,18 +584,17 @@ class HistoryCache:
         import threading
         self.cfg = cfg or load_system_config()
         self._klines: Dict[tuple, List[dict]] = {}
+        self._klines_ts: Dict[tuple, List[int]] = {}
         self._derived: Dict[tuple, List[dict]] = {}
+        self._derived_ts: Dict[tuple, List[int]] = {}
         self._lock = threading.Lock()
         self.hits = 0; self.misses = 0
 
     @staticmethod
-    def _slice(rows: List[dict], key: str, start_ms: Optional[int], end_ms: Optional[int]) -> List[dict]:
-        out = rows
-        if start_ms is not None:
-            out = [r for r in out if int(r.get(key, 0)) >= start_ms]
-        if end_ms is not None:
-            out = [r for r in out if int(r.get(key, 0)) <= end_ms]
-        return list(out)
+    def _slice_bisect(rows: List[dict], ts_arr: List[int], start_ms: Optional[int], end_ms: Optional[int]) -> List[dict]:
+        lo = bisect_left(ts_arr, int(start_ms)) if start_ms is not None else 0
+        hi = bisect_right(ts_arr, int(end_ms)) if end_ms is not None else len(rows)
+        return list(rows[lo:hi])
 
     def klines(self, symbol: str, interval: str, cfg: Optional[dict] = None,
                start_ms: Optional[int] = None, end_ms: Optional[int] = None) -> List[dict]:
@@ -605,10 +605,12 @@ class HistoryCache:
                 rows = load_klines(symbol, interval, cfg or self.cfg)
                 rows.sort(key=lambda r: int(r.get("open_time", 0)))
                 self._klines[k] = rows
+                self._klines_ts[k] = [int(r.get("open_time", 0)) for r in rows]
             else:
                 self.hits += 1
             rows = self._klines[k]
-        return self._slice(rows, "open_time", start_ms, end_ms)
+            ts_arr = self._klines_ts[k]
+        return self._slice_bisect(rows, ts_arr, start_ms, end_ms)
 
     def derived(self, symbol: str, kind: str, cfg: Optional[dict] = None,
                 start_ms: Optional[int] = None, end_ms: Optional[int] = None) -> List[dict]:
@@ -619,10 +621,12 @@ class HistoryCache:
                 rows = load_derived(symbol, kind, cfg or self.cfg)
                 rows.sort(key=lambda r: int(r.get("ts", 0)))
                 self._derived[k] = rows
+                self._derived_ts[k] = [int(r.get("ts", 0)) for r in rows]
             else:
                 self.hits += 1
             rows = self._derived[k]
-        return self._slice(rows, "ts", start_ms, end_ms)
+            ts_arr = self._derived_ts[k]
+        return self._slice_bisect(rows, ts_arr, start_ms, end_ms)
 
 
 def window_bars(cfg: Optional[dict] = None) -> Tuple[int, int]:

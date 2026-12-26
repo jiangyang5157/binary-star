@@ -363,4 +363,88 @@ def test_selective_heuristic_knobs(tmp_path):
             validate_observation_config(bad)
 
 
+def test_step2_audit_fixes_choch_vp_patterns_liquidation_regime_indicators():
+    """Verify Step 2 correctness fixes: CHoCH bias, dict VP touches, patterns, RSI k=0, flat indicators, swept liqs."""
+    import pandas as pd
+    from src.pipeline import indicators as ind
+    from src.pipeline.observation.liquidation_estimates import build_liquidation_estimates
+    from src.pipeline.observation.regime import build_regime
+    from src.pipeline.observation.timeframe import _events, _patterns
+    from src.pipeline.observation.vp import vp_cfg_from, zones_from_profile
+
+    # 1. Flat-bar indicators return neutral 50 / -50 / 0 instead of false oversold/overbought
+    flat = pd.Series([100.0] * 30)
+    assert float(ind.rsi(flat, 14).iloc[-1]) == pytest.approx(50.0)
+    assert float(ind.williams_r(flat, flat, flat, 14).iloc[-1]) == pytest.approx(-50.0)
+    assert float(ind.mfi(flat, flat, flat, pd.Series([10.0] * 30), 14).iloc[-1]) == pytest.approx(50.0)
+    assert float(ind.cci(flat, flat, flat, 20).iloc[-1]) == pytest.approx(0.0)
+
+    # 2. Plateau pivot_indices emits ONLY rightmost bar
+    plateau = pd.Series([1.0, 2.0, 5.0, 5.0, 5.0, 2.0, 1.0])
+    assert ind.pivot_indices(plateau, left=2, right=2, mode="high") == [4]
+
+    # 3. VP zones_from_profile reads dict bars AND uses correct resistance hold/break polarity
+    profile = {"profile_data": [{"price": 90.0, "volume": 10.0}, {"price": 100.0, "volume": 100.0},
+                                {"price": 110.0, "volume": 100.0}, {"price": 120.0, "volume": 10.0}]}
+    nodes = {"hvn": [{"price": 110.0, "strength": 1.0}], "lvn": []}
+    touch_bars = [
+        {"high": 112.0, "low": 104.0, "close": 92.0},  # touched resistance zone [95, 125], rejected below -> hold
+        {"high": 128.0, "low": 105.0, "close": 128.0}, # broke above resistance zone -> break
+    ]
+    z = zones_from_profile(profile, nodes, atr=5.0, price=90.0, touch_candles=touch_bars, vp_cfg=vp_cfg_from({}))
+    assert len(z) == 1 and z[0]["side"] == "resistance"
+    assert z[0]["touches"] == 2 and z[0]["holds"] == 1 and z[0]["breaks"] == 1
+
+    # 4. Patterns detect current bar (ago=0) harami/tweezer & no negative-index wrap on three_white_soldiers
+    df_tw = pd.DataFrame([
+        {"open": 100.0, "high": 105.0, "low": 99.0, "close": 104.0},
+        {"open": 104.0, "high": 105.0, "low": 98.0, "close": 99.0},
+    ])
+    pats = _patterns(df_tw, [0, 1], load_observation_config())
+    assert any(p["name"] == "tweezer_top" and p["side"] == "bear" and p["bars_ago"] == 0 for p in pats)
+
+    # 5. RSI threshold event checks current bar k=0 without IndexError when look > n
+    rsi_vals = pd.Series([50.0, 65.0, 72.0])
+    evs = _events(
+        pd.DataFrame({"open": [1, 2, 3], "high": [2, 3, 4], "low": [1, 2, 3], "close": [2, 3, 4]}),
+        [1000, 2000, 3000],
+        {"trend": {"market_structure": {"events": []}, "crosses": {}},
+         "momentum": {"macd": {}, "_series": {"rsi14": rsi_vals}},
+         "volatility": {"donchian": {}},
+         "volume": {"volume": {}}},
+        [],
+        {"events": {"lookback_bars": 24}, "thresholds": {"rsi_overbought": 70, "rsi_oversold": 30}},
+        15.0,
+    )
+    assert any(e["type"] == "rsi_threshold" and e["bars_ago"] == 0 and e["level"] == "overbought" for e in evs)
+
+    # 6. Regime respects per-tf trend.adx_trend & volatility.expansion_ratio
+    tf_stub = {"trend": {"adx": {"value": 25.0}}, "volatility": {"atr": {"expansion_index": 1.3}}, "momentum": {}, "volume": {}}
+    reg = build_regime(
+        tf_stub, tf_stub, {}, {}, load_observation_config(),
+        micro_cfg={"trend": {"adx_trend": 30.0}, "volatility": {"expansion_ratio": 1.5}},
+        macro_cfg={"trend": {"adx_trend": 20.0}, "volatility": {"expansion_ratio": 1.2}},
+    )
+    assert reg["flags"]["micro_trending"] is False and reg["flags"]["macro_trending"] is True
+    assert reg["flags"]["micro_expanding"] is False and reg["flags"]["macro_expanding"] is True
+
+    # 7. Liquidation estimates sweep already-liquidated stops & carry hourly OI expansion to 15m surge bars
+    t0 = 1_700_000_000_000
+    bars = [
+        {"open_time": t0 + i * M15, "close": 100.0, "high": 100.5, "low": 99.5, "volume": 1.0}
+        for i in range(28)
+    ]
+    # Surge on a :15 bar (i=25) with hourly OI rising at i=24 (1h boundary), then swept at i=26 vs unswept
+    bars[25]["volume"] = 100.0
+    oi = [{"ts": t0 + i * H1, "open_interest": 1000.0 + i * 50.0} for i in range(8)]
+    tk = [{"ts": t0 + i * H1, "long_short_ratio": 1.2} for i in range(8)]
+    cfg_liq = {**load_observation_config()["liquidation_estimates"], "lookback_bars": 28, "volume_moving_average_period": 5}
+    res_unswept = build_liquidation_estimates(bars, {"open_interest": oi, "taker_long_short_ratio": tk}, bars[-1]["open_time"], 100.0, 2.0, cfg_liq)
+    assert res_unswept["counts"]["long"] == 2  # 50x (@98) & 25x (@96) both active
+    bars_swept = [dict(b) for b in bars]
+    bars_swept[26]["low"] = 97.0  # sweeps 50x long stop @ 98.0, leaves 25x @ 96.0!
+    res_swept = build_liquidation_estimates(bars_swept, {"open_interest": oi, "taker_long_short_ratio": tk}, bars[-1]["open_time"], 100.0, 2.0, cfg_liq)
+    assert res_swept["counts"]["long"] == 1 and res_swept["long_liquidation"][0]["price"] < 97.0
+
+
 

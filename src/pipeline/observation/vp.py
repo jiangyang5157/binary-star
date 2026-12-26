@@ -22,6 +22,10 @@ def _r(x, nd=6):
 
 
 def _df(candles) -> pd.DataFrame:
+    if isinstance(candles, pd.DataFrame):
+        if candles.empty:
+            return candles
+        return candles.sort_values("open_time").reset_index(drop=True) if "open_time" in candles else candles.reset_index(drop=True)
     rows = []
     for c in candles:
         if isinstance(c, dict):
@@ -59,8 +63,15 @@ def zones_from_profile(profile: dict, nodes: dict, atr: float, price: float,
     vols = [float(b["volume"]) for b in bins]
     mx = max(vols) if vols else 0.0
     tot = sum(vols) or 1.0
-    step = (prices[1] - prices[0]) if len(prices) > 1 else 0.0
-    tbs = [(float(getattr(c, "high", 0)), float(getattr(c, "low", 0)), float(getattr(c, "close", 0))) for c in (touch_candles or [])]
+    diffs = sorted(prices[k + 1] - prices[k] for k in range(len(prices) - 1) if prices[k + 1] > prices[k])
+    step = diffs[0] if diffs else 0.0
+
+    def _hlc(c):
+        if isinstance(c, dict):
+            return float(c.get("high") or 0.0), float(c.get("low") or 0.0), float(c.get("close") or 0.0)
+        return float(getattr(c, "high", 0.0) or 0.0), float(getattr(c, "low", 0.0) or 0.0), float(getattr(c, "close", 0.0) or 0.0)
+
+    tbs = [_hlc(c) for c in (touch_candles or [])]
     out = []
     for kind, key, thr in (("HVN", "hvn", vp_cfg.high_volume_node_detection_threshold),
                            ("LVN", "lvn", vp_cfg.low_volume_node_detection_threshold)):
@@ -85,20 +96,38 @@ def zones_from_profile(profile: dict, nodes: dict, atr: float, price: float,
             zlo = float(prices[lo] - step / 2)
             zhi = float(prices[hi] + step / 2)
             width = max(zhi - zlo, step)
+            side = "support" if zhi < price else ("resistance" if zlo > price else "at_price")
             touches = holds = breaks = 0
             last_res = None
             for h, l, cl in tbs:
+                if h <= 0 or l <= 0:
+                    continue
                 if l <= zhi and h >= zlo:
                     touches += 1
-                    if cl > zhi:
-                        holds += 1
-                        last_res = "hold"
-                    elif cl < zlo:
-                        breaks += 1
-                        last_res = "break"
+                    if side == "resistance":
+                        if cl < zlo:
+                            holds += 1
+                            last_res = "hold"
+                        elif cl > zhi:
+                            breaks += 1
+                            last_res = "break"
+                        else:
+                            last_res = "inside"
+                    elif side == "support":
+                        if cl > zhi:
+                            holds += 1
+                            last_res = "hold"
+                        elif cl < zlo:
+                            breaks += 1
+                            last_res = "break"
+                        else:
+                            last_res = "inside"
                     else:
-                        last_res = "inside"
-            side = "support" if zhi < price else ("resistance" if zlo > price else "at_price")
+                        if cl < zlo or cl > zhi:
+                            breaks += 1
+                            last_res = "break"
+                        else:
+                            last_res = "inside"
             out.append({
                 "type": kind, "low": _r(zlo, 6), "high": _r(zhi, 6), "center": _r(c, 6),
                 "width_atr": _r(width / atr, 3), "strength": _r(float(nd.get("strength") or 0), 3),
@@ -126,10 +155,11 @@ def vp_snapshot(candles, cfg: dict, price: float, touch_candles=None) -> dict:
     vp_cfg = vp_cfg_from(cfg)
     atr_s = ind.atr(df["high"], df["low"], df["close"], vp_cfg.atr_period)
     atr = float(atr_s.iloc[-1]) if atr_s.notna().any() else 0.0
-    profile = VolumeProfileAnalyzer(config=vp_cfg).engine.compute_profile(df)
+    analyzer = VolumeProfileAnalyzer(config=vp_cfg)
+    profile = analyzer.engine.compute_profile(df)
     if not profile:
         return {"available": False, "reason": "profile_empty"}
-    nodes = VolumeProfileAnalyzer(config=vp_cfg).node_finder.find_nodes(profile, atr=atr) if atr > 0 else {"hvn": [], "lvn": []}
+    nodes = analyzer.node_finder.find_nodes(profile, atr=atr) if atr > 0 else {"hvn": [], "lvn": []}
     poc, vah, val = profile.get("poc"), profile.get("vah"), profile.get("val")
     zones = zones_from_profile(profile, nodes, atr, price, touch_candles, vp_cfg)
     loc = "above_vah" if (vah is not None and price > vah) else (
@@ -154,8 +184,8 @@ def rolling_vp(candles, cfg: dict, price: float, interval_ms: int) -> dict:
     df = _df(candles)
     if len(df) < 2 * n + 5:
         return {"available": False, "reason": "not_enough_bars", "bars_per_window": n}
-    cur = vp_snapshot(df.tail(n).to_dict("records"), cfg, price)
-    prev = vp_snapshot(df.iloc[-2 * n:-n].to_dict("records"), cfg, price)
+    cur = vp_snapshot(df.tail(n), cfg, price)
+    prev = vp_snapshot(df.iloc[-2 * n:-n], cfg, price)
     if not cur.get("available") or not prev.get("available"):
         return {"available": False, "reason": "profile_unavailable"}
     atr_s = ind.atr(df["high"], df["low"], df["close"], int((cfg.get("volume_profile") or {}).get("atr_period", 14)))
@@ -191,7 +221,7 @@ def prior_day_vp(micro_candles, ts: int, cfg: dict, interval_ms: int) -> Optiona
     if len(sub) < max(12, int(expected * 0.8)):
         return None
     price = float(df["close"].iloc[-1])
-    snap = vp_snapshot(sub.to_dict("records"), cfg, price)
+    snap = vp_snapshot(sub, cfg, price)
     if not snap.get("available"):
         return None
     tp = (sub["high"] + sub["low"] + sub["close"]) / 3.0

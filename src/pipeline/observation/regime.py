@@ -41,7 +41,7 @@ def _align(a: str, b: str) -> str:
     return "mixed"
 
 
-def _tf_flags(tf: dict, prefix: str, th: dict) -> Dict[str, bool]:
+def _tf_flags(tf: dict, prefix: str, th: dict, tf_cfg: Optional[dict] = None) -> Dict[str, bool]:
     tr = tf.get("trend") or {}; mo = tf.get("momentum") or {}; vo = tf.get("volatility") or {}; vm = tf.get("volume") or {}
     rsi14 = ((mo.get("rsi") or {}).get("14") or {}).get("value")
     stoch_k = (mo.get("stochastic") or {}).get("k")
@@ -53,14 +53,16 @@ def _tf_flags(tf: dict, prefix: str, th: dict) -> Dict[str, bool]:
     sw = tr.get("swings") or {}
     vol_ratio = (vm.get("volume") or {}).get("ratio_vs_ma")
     cvd_state = (vm.get("cvd") or {}).get("state")
+    adx_thr = float(((tf_cfg or {}).get("trend") or {}).get("adx_trend", 22.0))
+    exp_thr = float(((tf_cfg or {}).get("volatility") or {}).get("expansion_ratio", th.get("expansion_ratio", 1.25)))
     return {
         f"{prefix}_trend_up": d == "up",
         f"{prefix}_trend_down": d == "down",
         f"{prefix}_trend_range": d == "flat",
-        f"{prefix}_trending": (adx_v is not None and adx_v >= float((tf.get("trend") or {}).get("adx_threshold", 22.0))) or (er is not None and abs(er) >= 0.2),
+        f"{prefix}_trending": (adx_v is not None and adx_v >= adx_thr) or (er is not None and abs(er) >= 0.2),
         f"{prefix}_trend_strong": (adx_v is not None and adx_v >= 30.0) or (er is not None and abs(er) >= 0.4),
         f"{prefix}_squeeze": (vo.get("squeeze") or {}).get("state") == "squeeze",
-        f"{prefix}_expanding": exp is not None and exp >= float(th.get("expansion_ratio", 1.25)),
+        f"{prefix}_expanding": exp is not None and exp >= exp_thr,
         f"{prefix}_high_vol": (vo.get("state") == "extreme"),
         f"{prefix}_low_vol": exp is not None and exp <= 0.8,
         f"{prefix}_overbought": (rsi14 is not None and rsi14 >= float(th.get("rsi_overbought", 70.0))) or (stoch_k is not None and stoch_k >= float(th.get("stoch_overbought", 80.0))),
@@ -82,8 +84,8 @@ def build_regime(micro: dict, macro: dict, positioning: dict, levels: dict, cfg:
     mth = {**th, **((micro_cfg or {}).get("thresholds") or {})}
     Mth = {**th, **((macro_cfg or {}).get("thresholds") or {})}
     flags: Dict[str, bool] = {}
-    flags.update(_tf_flags(micro, "micro", mth))
-    flags.update(_tf_flags(macro, "macro", Mth))
+    flags.update(_tf_flags(micro, "micro", mth, micro_cfg or cfg))
+    flags.update(_tf_flags(macro, "macro", Mth, macro_cfg or cfg))
     # cross-timeframe
     md, md_dir = _trend_dir(micro), _trend_dir(macro)
     m_mom, m_mom_dir = _momentum_dir(micro), _momentum_dir(macro)
