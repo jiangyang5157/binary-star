@@ -1,7 +1,7 @@
 # BinaryStar Documentation Index
 
 > Last reviewed: **2026-12-26** (post Pure-LLM & Architecture Polish).
-> Precedence when docs conflict: **code & tests → `README.md` + `IMPLEMENTATION_PROGRESS.md` + `notes/current-workflows.md` → topic design docs → `archive/`**.
+> Precedence when docs conflict: **code & tests → `README.md` + `IMPLEMENTATION_PROGRESS.md` + `notes/current-workflows.md` → topic design docs**.
 
 ## Read First
 
@@ -38,9 +38,8 @@
 - [notes/performance-metrics.md](notes/performance-metrics.md) — Net R, PF, Max DD, actual vs counterfactual definitions
 - [notes/logging-design.md](notes/logging-design.md) — structured JSONL logging (`data/logs/app.jsonl`)
 
-## Historical Reviews & Archive (Read-Only)
+## Historical Reviews & Samples (Read-Only)
 
 - [reviews/full-project-code-review-2026-12-23.md](reviews/full-project-code-review-2026-12-23.md) — pre-LLM code review snapshot
 - [reviews/state-integrity-and-root-unification-2026-12-23.md](reviews/state-integrity-and-root-unification-2026-12-23.md) — data root unification record
-- [archive/README-2026-12-22.md](archive/README-2026-12-22.md), [archive/TODO-2026-12-20.md](archive/TODO-2026-12-20.md), `archive/legacy-2026-12/` — pre-LLM archives
-- `samples/` — rendered Live & Paper order-intent email samples
+- `samples/` — rendered Live & Paper order-intent email samples (pre-LLM archives removed from working tree; preserved in Git history)

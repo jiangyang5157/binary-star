@@ -96,9 +96,7 @@ not an order until the user explicitly confirms the live popup (§12).
 
 ### 2.4 Our prior LLM-as-strategy pilot: remembered failure, not a reason to add rules
 
-Archived record:
-[design](../archive/legacy-2026-12/notes/design-llm-strategy-and-evolution.md),
-[pilot](../archive/legacy-2026-12/notes/exp-llm-strategy-pilot.md).
+Historical pilot record (preserved in Git history under `docs/archive/legacy-2026-12/notes/design-llm-strategy-and-evolution.md` and `exp-llm-strategy-pilot.md`).
 It used a ~9.8k-char prompt, 545 8h-grid calls, BTC only, `deepseek-flash`,
 temperature 0.2, with a master prompt + a VP strategy brief + hard geometry
 validator. Results: HOLD only 17%; 397 accepted orders / 117 closed;
@@ -660,8 +658,7 @@ Suggested defaults (all easy to change in design):
 - pre-Phase1 `main@c7c9065c^`: `config/prompts/session.md`, `critic.md`,
   `binary_star.md` — old direct-order session and removed critic; kept here as
   history, **not to copy**.
-- our earlier docs in `docs/archive/legacy-2026-12/notes/`: LLM-as-strategy
-  design + pilot results.
+- earlier LLM-as-strategy design + pilot notes (preserved in Git history).
 
 ## 12. Explicit live LIMIT + OCO submission (added after UX review)
 
