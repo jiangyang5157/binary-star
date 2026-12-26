@@ -1,6 +1,6 @@
-# Implementation Progress — 2026-12-26
+# Implementation Progress — 2026-12-27
 
-> Current verified snapshot on branch `exp`: **410 unit tests passed** (`pytest -q`),
+> Current verified snapshot on branch `exp`: **430 unit tests passed** (`pytest -q`),
 > `scripts/config_validate.py` **0 errors / 0 warnings**, all JS modules pass `node --check`.
 > Workflow map: [notes/current-workflows.md](notes/current-workflows.md) · Index: [README.md](README.md).
 
@@ -11,11 +11,11 @@
 | Area | Status | What exists now |
 |---|---|---|
 | **Step1 Data / History** | Implemented | Canonical root `data/live_fut_15m/`, profile `15m_1h_m15`, 15m/1h klines + 5 paginated futures derived streams; per-symbol thread+flock lock, O(1) tail-append & tail-seek I/O, OHLC/derived sanity validation, fail-loud klines & clean session lifecycle |
-| **Step2 Observation** | Implemented | Strategy-agnostic 8-slice observation (VP, prior-day levels, regime, positioning, estimated liquidation clusters, cross-asset peers, quality); strict zero-lookahead |
-| **Step2F TimesFM 3.0** | Implemented | 4 dynamic 1h target templates (`log_range24/72`, `log_rv24/72`) synthesized for every instrument in `config/instruments.yaml`; lazy persistent warm worker (`warm_worker.py`, 10m idle auto-exit, one-shot fallback) serialized via `forecast_lock` |
+| **Step2 Observation** | Implemented & Hardened | Strategy-agnostic 8-slice observation (VP, prior-day levels, regime, positioning, swept liquidation clusters, gap-safe cross-asset peers, quality); strict zero-lookahead, O(log N) `bisect` cache, validated config |
+| **Step2F TimesFM 3.0** | Implemented & Hardened | 4 dynamic 1h target templates (`log_range24/72`, `log_rv24/72`) synthesized for every instrument in `config/instruments.yaml`; deadlock-free binary-IPC persistent warm worker (`warm_worker.py`, 10m idle auto-exit, one-shot fallback) serialized via `forecast_lock` |
 | **Step3 / Step4 Legacy** | **Retired & Removed** | Old `observation_read` and 16 deterministic Python rule strategies (`src/pipeline/strategy_decision/`, `config/strategies/`, `config/strategy_decision.yaml`) removed; preserved in Git history |
-| **LLM Strategy Engine** | Implemented & Live | Gemini native adapter (`gemini-flash-lite-latest`, thinking high, 16k tokens, 429 fail-fast, 503 single retry) + DeepSeek preset; `HOLD` / `LIMIT` / `MARKET`; YAML-configured `light_gate` & `hard_guard` (`config/llm_strategy.yaml`) |
-| **Execution Core** | Implemented & Live | Modular `ExecutionRunner` + `runner_reconcile` + `one_shot_manager` + `BinanceMarginBroker` + `binance_orders` + `stablecoin_fx` + `exit_classifier` + `PaperBroker` + `ExecutionLedger` |
+| **LLM Strategy Engine** | Implemented & Hardened | Gemini native adapter (`gemini-flash-lite-latest`, `responseSchema`, thinking high, 16k tokens, 429 fail-fast, 5xx/timeout retry) + DeepSeek preset; compact prompt projection; `HOLD` / `LIMIT` / `MARKET`; strict YAML-validated `light_gate` (all breakout variants, exec-anchored cooldown) & `hard_guard` (`rr_gross`, `rr_net`, `fee_r`, distance caps, MARKET TTL, Decimal sizing + `MIN_NOTIONAL`) |
+| **Execution Core** | Implemented & Hardened | Modular `ExecutionRunner` + `runner_reconcile` (offline fill/close recovery) + `one_shot_manager` (ambiguous partial recovery + multi-fallback OCO) + `BinanceMarginBroker` (`-1007`/`-1001` recovery, stop-type 90% OCO check, fee-dust & limit-cancel handling) + `PaperBroker` (compounded equity + actual audit) + cached `ExecutionLedger` |
 | **One-Shot ExitPolicy v2** | Implemented & Live | 15s fast-heartbeat `OneShotPartialBePolicy` (`config/execution.yaml`): at `+1.0R`, closes 70% at market, moves SL to `+0.15R` BE, sets runner TP to `max(orig_tp, 2.0R)` with multi-layer OCO/emergency fallback |
 | **USD-Stablecoin Mapping** | Implemented (USDT active) | Optional per-symbol `execution_symbol` (`USDT` / `FDUSD` / `USDC`), `maker_fee_rate`, symmetric FX bridge, and 0.5% depeg circuit breaker; all 5 live symbols stay on `USDT` by default |
 | **Live / Paper Live** | Running (5 symbols) | Per-symbol `LiveLoop` + `live_registry` + `live_snapshot` with non-blocking `async_cycle`; named multi-presets (`live_presets/v2`) + `Start All / Stop All` batch controls |

@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` · **410 tests passed** (incl. Step 1 fast-path/locked history, v2.1 Audit Layer, v2 Evolution Layer, architecture hygiene & data GC) · `scripts/config_validate.py` 0 errors / 0 warnings.
+> **Snapshot**: branch `exp` · **430 tests passed** (full 9-stage bottom-up pipeline hardening complete across Step 1–6) · `scripts/config_validate.py` 0 errors / 0 warnings.
 > **Live status**: 5-symbol Real Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
@@ -55,6 +55,12 @@
 - [x] **Completed in 2026-12-26 Wave 2 execution hardening**:
   - `binance_broker.py` / `execution_runner.py`: poll `get_margin_order()` when a pending `MARKET` order stays `net == 0` across 2 polls and clear expired/cancelled/rejected orders cleanly.
   - `live_loop.py`: added non-blocking `async_cycle` worker thread in `start_live()` so 15s fill/OCO/One-Shot heartbeat never stalls behind TimesFM/LLM cycles.
+- [x] **Completed in 2026-12-27 Full-Pipeline Bottom-Up Hardening (Phases 1–5)**:
+  - **Step 2 Observation & Indicators**: exact rolling MAD in `cci`, rightmost plateau pivots, flat-bar neutral oscillators, fixed CHoCH `ms_bias`, fixed VP resistance polarity & dict/object reader, OI expansion carry-forward & suffix sweep in liquidation estimates, gap-safe cross-asset returns, O(log N) `bisect` `HistoryCache`, non-destructive `--force`, active `validate_observation_config()`.
+  - **Step 2F TimesFM Forecast**: stderr drain thread + unbuffered binary `os.read` IPC in `warm_worker.py` (zero pipe deadlock), fixed GARCH(1,1) unconditional variance formula, TOCTOU dummy-write fix, bounded `target_series` slice, tail-seek `ondemand.py`, timestamp contiguity checks in evaluation.
+  - **Step 3c Hard Guard & Sizing**: `Decimal ROUND_DOWN` `floor_decimal_qty`, slippage-inclusive `effective_risk_per_unit`, maker+taker vs 2×taker parity, fail-closed `cap_usdt <= 0` & exchange `MIN_NOTIONAL` (`$5.0`), `min_rr_net=0.85`, stop/limit distance sanity caps, MARKET staleness TTL (`300s`), HOLD structural check, strict YAML validation, telemetry confidence sanitization.
+  - **Step 3a Light Gate & Step 3b LLM Engine**: `fresh_macro_breakout` recognizes `bos`/`choch`/`donchian_break`, directional `positioning_extreme`, compact `build_llm_prompt_payload` (zero SHA/UI/false-flag bloat), Gemini `responseSchema` + 5xx/Timeout transient retries, markdown fence stripping & `MAX_TOKENS` non-cached handling, execution-anchored post-order cooldown, complete cooldown gate-event telemetry, live retryable cutoff recovery, aligned prompt docs.
+  - **Step 4 Execution Core & LiveLoop**: thread-safe cached `has_open_position_fn` (zero cross-thread HTTP), `ExecutionLedger` mtime cache, `-1007`/`-1001` & partial-close `AmbiguousOrderError` resolution, 90% + `STOP_LOSS` order-type `has_active_exit_orders`, buffered `stop_limit` preflight, fee-dust & resting-LIMIT cancel detection, offline `FILLED`+`CLOSED` reconcile recovery, `LiveLoop` transient equity resilience + Paper Live equity compounding & audit parity + stopped unresolved auto-unblock.
 - [ ] **Remaining P2 (Deferred to Post-10-Day Review Window)**:
   - Split pure Light Gate + cooldown logic out of `src/pipeline/llm_strategy/live_decision.py` into a dedicated `light_gate.py` (best done alongside post-10d Light Gate tuning).
   - Add a one-command static-check script (`scripts/check.sh`: `ruff` + `mypy` on `src/execution/protocols.py` + `config_validate.py` + `pytest`).
