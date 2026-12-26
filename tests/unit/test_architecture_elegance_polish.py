@@ -318,4 +318,17 @@ def test_architecture_hygiene_invariants():
     # 3. Convention-based capability summary discovery (no hardcoded BTC/XAUT dict)
     assert fc_view._capability_summary_path("BTCUSDT") is not None
     assert fc_view._capability_summary_path("XAUTUSDT") is not None
+
+    # 4. Dashboard JS module boundary hygiene: every `var x = C.x` import must exist on BSDash
+    import re
+    core_src = (root / "src/dashboard/static/dash_core.js").read_text(encoding="utf-8")
+    m_exp = re.search(r"window\.BSDash\s*=\s*\{(.*?)\};", core_src, re.S)
+    assert m_exp is not None
+    exported = set(re.findall(r"([A-Za-z_$][\w$]*)\s*:", m_exp.group(1)))
+    assert {"humanizeCode", "strategyChecks", "api", "esc", "fmtTs"}.issubset(exported)
+    for mod in ("dash_views.js", "dash_analytics.js", "dash_live.js", "dashboard.js"):
+        msrc = (root / "src/dashboard/static" / mod).read_text(encoding="utf-8")
+        used_c = set(re.findall(r"\bC\.([A-Za-z_$][\w$]*)\b", msrc))
+        missing = used_c - exported
+        assert not missing, f"{mod} imports missing BSDash symbols: {missing}"
     assert fc_view._capability_summary_path("ZECUSDT") is None

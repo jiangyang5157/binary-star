@@ -7,7 +7,8 @@
       isLlmLive = C.isLlmLive, sourceBadge = C.sourceBadge, outcomeBadge = C.outcomeBadge,
       actualBadge = C.actualBadge, api = C.api, banner = C.banner, bindingsHtml = C.bindingsHtml,
       decisionRows = C.decisionRows, decisionTable = C.decisionTable,
-      auditRows = C.auditRows, auditTable = C.auditTable, tableRows = C.tableRows;
+      auditRows = C.auditRows, auditTable = C.auditTable, tableRows = C.tableRows,
+      humanizeCode = C.humanizeCode, strategyChecks = C.strategyChecks;
 
   async function initOverview() {
     try {
@@ -35,65 +36,6 @@
     } catch (e) { banner("v2-banner", "Load failed: " + e.message, "warn"); }
   }
 
-    var EVIDENCE_LABELS = {
-      "context.hour_open_utc": "Bar-open hour (UTC)",
-      "context.hour_utc/open_time": "Bar-open hour (UTC)",
-      "context.weekday_open_utc": "Weekday",
-      "timeframes.micro.price.high": "Micro high",
-      "timeframes.micro.price.low": "Micro low",
-      "timeframes.micro.price.close": "Micro close",
-      "levels.prior_day.vah": "Prior-day VAH",
-      "levels.prior_day.val": "Prior-day VAL",
-      "timeframes.macro.trend.ema.8": "Macro EMA8",
-      "timeframes.macro.trend.ema.21": "Macro EMA21",
-      "timeframes.macro.trend.ema.55": "Macro EMA55",
-      "timeframes.macro.trend.alignment": "Macro alignment",
-      "timeframes.micro.volatility.atr.value": "Micro ATR",
-      "timeframes.micro.volatility.atr.percentile": "ATR percentile",
-      "positioning.funding_rate.percentile_90e": "Funding percentile (90e)",
-      "positioning.funding_rate.last": "Funding rate (last)"
-    };
-    function humanizeCode(x) {
-      var t = String(x || "").replace(/_/g, " ").trim();
-      return t ? t.charAt(0).toUpperCase() + t.slice(1) : "—";
-    }
-    function evidenceLabel(path) {
-      if (EVIDENCE_LABELS[path]) return EVIDENCE_LABELS[path];
-      var parts = String(path || "").split(".");
-      return parts.slice(-2).join(" ").replace(/_/g, " ");
-    }
-    function keyEvidence(dd) {
-      var ev = dd.evidence || []; var code = (dd.reason_codes || []).join(" ");
-      var pats = [];
-      if (/session/.test(code)) pats = [/hour|weekday|session/];
-      else if (/funding/.test(code)) pats = [/funding|atr\.percentile/];
-      else if (/vah|val|pdva|no_pdva/.test(code)) pats = [/(vah|val|high|low|close)/];
-      else if (/atr/.test(code)) pats = [/atr/];
-      else if (/trend|alignment|adx|bearish/.test(code)) pats = [/ema|alignment|adx/];
-      var out = [];
-      pats.forEach(function (p) { ev.forEach(function (e) { if (out.indexOf(e) < 0 && p.test(e.observation_path || "")) out.push(e); }); });
-      if (!out.length) out = ev.slice(0, 4);
-      return out.slice(0, 4);
-    }
-    function strategyChecks(cands) {
-      if (!cands || !cands.length) return "";
-      var blocks = cands.map(function (c) {
-        var dd = c.decision || {}; var action = dd.action || "hold";
-        var codes = (dd.reason_codes || []).map(function (x) { return '<span class="sc-code">' + esc(humanizeCode(x)) + '</span>'; }).join("");
-        var ev = dd.evidence || []; var keys = keyEvidence(dd);
-        var keyHtml = keys.map(function (e) { return '<span class="sc-key"><span class="sc-key-label">' + esc(evidenceLabel(e.observation_path)) + '</span><span class="sc-key-value">' + esc(e.note || "—") + '</span></span>'; }).join("");
-        var evRows = ev.map(function (e) { return '<div class="sc-evidence-row"><span class="sc-evidence-label" title="' + esc(e.observation_path || "") + '">' + esc(evidenceLabel(e.observation_path)) + '</span><span class="sc-evidence-value">' + esc(e.note || "—") + '</span></div>'; }).join("");
-        return '<article class="strategy-check ' + (action === "enter" ? "is-enter" : "is-hold") + '">' +
-          '<div class="sc-head"><div class="sc-head-main">' + actionBadge(action) + '<span class="sc-release">' + esc(c.release || "") + '</span>' +
-          (c.priority != null ? '<span class="sc-priority">P' + esc(c.priority) + '</span>' : '') + (dd.side && dd.side !== "none" ? ' ' + sideBadge(dd.side) : '') + '</div>' +
-          (codes ? '<div class="sc-codes">' + codes + '</div>' : '') + '</div>' +
-          '<div class="sc-why"><span class="sc-why-label">' + (action === "enter" ? "Why enter" : "Why hold") + '</span><span class="sc-reason">' + esc(dd.reason || "—") + '</span></div>' +
-          (keyHtml ? '<div class="sc-key-readings"><span class="sc-key-title">What it saw</span>' + keyHtml + '</div>' : '') +
-          (ev.length ? '<details class="sc-evidence"><summary>All inputs <span class="sc-chip">' + ev.length + '</span></summary><div class="sc-evidence-grid">' + evRows + '</div></details>' : '') +
-          '</article>';
-      }).join("");
-      return '<div class="section-head"><h2>Strategy checks</h2><span class="hint">deterministic evaluator — no LLM</span></div><div class="strategy-check-list">' + blocks + '</div>';
-    }
     function llmDecisionDetail(d) {
       var ll = d.llm || {}, s = ll.sizing || {}, v = ll.validation || {};
       var sub = ll.submission, f = ll.facts || {};

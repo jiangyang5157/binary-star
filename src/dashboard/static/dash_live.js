@@ -7,7 +7,8 @@
       isLlmLive = C.isLlmLive, sourceBadge = C.sourceBadge, outcomeBadge = C.outcomeBadge,
       actualBadge = C.actualBadge, api = C.api, banner = C.banner, bindingsHtml = C.bindingsHtml,
       decisionRows = C.decisionRows, decisionTable = C.decisionTable,
-      auditRows = C.auditRows, auditTable = C.auditTable, tableRows = C.tableRows;
+      auditRows = C.auditRows, auditTable = C.auditTable, tableRows = C.tableRows,
+      humanizeCode = C.humanizeCode, strategyChecks = C.strategyChecks;
 
   async function initLive() {
     var liveAvailable = false, state = {}, dirty = {}, presetsHydrated = false, presetsDoc = null, symbolList = [], accountData = {}, previewCache = {}, livePollInFlight = false;
