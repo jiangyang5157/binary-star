@@ -51,8 +51,8 @@ def _normalize_entry(
     risk_raw = item.get("risk_pct", default_risk)
     risk = default_risk if (risk_raw is None or str(risk_raw).strip() == "") else float(validate_risk_pct(float(risk_raw)))
     strat = str(item.get("strategy_mode") or default_strategy).strip().lower()
-    if strat not in ("llm", "python"):
-        raise ValueError(f"invalid strategy_mode: {strat!r}")
+    if strat != "llm":
+        raise ValueError(f"unsupported strategy_mode: {strat!r} (only 'llm' is active)")
     return {
         "cap_usdt": cap,
         "risk_pct": risk,
@@ -116,7 +116,7 @@ def load_live_presets(
     default_cap = None if default_cap is None else float(default_cap)
     default_risk = float(doc.get("default_risk_pct", DEFAULT_RISK_PCT))
     default_strat = str(doc.get("default_strategy_mode") or DEFAULT_STRATEGY_MODE).strip().lower()
-    if default_strat not in ("llm", "python"):
+    if default_strat != "llm":
         default_strat = DEFAULT_STRATEGY_MODE
 
     raw_presets = doc.get("presets") if isinstance(doc.get("presets"), dict) else {}
@@ -185,8 +185,8 @@ def save_live_presets(
     def_risk_raw = payload.get("default_risk_pct", current["default_risk_pct"])
     default_risk = DEFAULT_RISK_PCT if (def_risk_raw is None or str(def_risk_raw).strip() == "") else float(validate_risk_pct(float(def_risk_raw)))
     default_strat = str(payload.get("default_strategy_mode", current["default_strategy_mode"]) or DEFAULT_STRATEGY_MODE).strip().lower()
-    if default_strat not in ("llm", "python"):
-        raise ValueError(f"invalid default_strategy_mode: {default_strat!r}")
+    if default_strat != "llm":
+        raise ValueError(f"unsupported default_strategy_mode: {default_strat!r} (only 'llm' is active)")
 
     incoming = payload.get("symbols")
     if incoming is not None and not isinstance(incoming, dict):

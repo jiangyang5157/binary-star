@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from src.execution.brokers import Broker
+from src.execution.protocols import LiveLoopHandle
 from src.pipeline.data import load_system_config
 from src.store.paths import data_root_for
 from src.utils.run_log import log_event
@@ -23,8 +24,8 @@ _STAGE = "live"
 _PROCESS_LOCK_FD: Optional[int] = None
 _PROCESS_LOCK_PATH: Optional[str] = None
 
-_LIVE: Dict[str, Any] = {}
-_PAPER: Dict[str, Any] = {}
+_LIVE: Dict[str, LiveLoopHandle] = {}
+_PAPER: Dict[str, LiveLoopHandle] = {}
 _STARTING_LIVE: set[str] = set()
 _STARTING_PAPER: set[str] = set()
 _LOCK = threading.Lock()
@@ -85,7 +86,7 @@ def _acquire_process_lock(cfg: dict) -> None:
         return
 
 
-def _running_loop(symbol: str) -> Optional[Any]:
+def _running_loop(symbol: str) -> Optional[LiveLoopHandle]:
     for registry in (_LIVE, _PAPER):
         loop = registry.get(symbol.upper())
         if loop is not None and (loop.status().get("running") or loop.status().get("stopping")):
@@ -93,7 +94,7 @@ def _running_loop(symbol: str) -> Optional[Any]:
     return None
 
 
-def _unresolved(loop: Any) -> bool:
+def _unresolved(loop: LiveLoopHandle) -> bool:
     """True while a loop needs operator attention: live worker, pending entry, or position."""
     st = loop.status()
     return bool(st.get("running") or st.get("stopping") or st.get("pending") or st.get("position"))
@@ -324,6 +325,6 @@ def live_status() -> dict:
     return {s: loop.status() for s, loop in loops.items()}
 
 
-def get_live(symbol: str) -> Optional[Any]:
+def get_live(symbol: str) -> Optional[LiveLoopHandle]:
     with _LOCK:
         return _LIVE.get(symbol.upper())

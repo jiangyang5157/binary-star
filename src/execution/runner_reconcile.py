@@ -17,21 +17,11 @@ from typing import Any
 from src.execution.binance_broker import make_client_order_id
 from src.execution.brokers import Position
 from src.execution.intents import OrderIntent
+from src.execution.protocols import ReconcileRunnerHost, accepts_kwarg as _accepts_kwarg
 from src.execution.reconciler import ReconcileResult, reconcile
 
 
-def _accepts_kwarg(fn: Any, name: str) -> bool:
-    try:
-        sig = inspect.signature(fn)
-    except (TypeError, ValueError):
-        return False
-    return (
-        name in sig.parameters
-        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-    )
-
-
-def reconcile_runner(runner: Any) -> ReconcileResult:
+def reconcile_runner(runner: ReconcileRunnerHost) -> ReconcileResult:
     """Reconcile ledger vs broker exchange truth for ``runner`` on startup."""
     res = reconcile(runner.symbol, runner.ledger, runner.broker)
     # Restart safety for unfilled entries (especially resting limit orders):
@@ -192,7 +182,7 @@ def reconcile_runner(runner: Any) -> ReconcileResult:
     return res
 
 
-def adopt_submitted_position(runner: Any) -> bool:
+def adopt_submitted_position(runner: ReconcileRunnerHost) -> bool:
     """Recover an accepted entry whose fill/pending event was lost to timeout or restart."""
     if runner._open is not None or runner._pending is not None:
         return False

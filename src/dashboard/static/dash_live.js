@@ -416,7 +416,7 @@
         ov[sym] = {
           risk_pct: st.risk === "" ? 1.0 : Number(st.risk),
           cap_usdt: st.cap === "" ? null : Number(st.cap),
-          strategy_mode: st.strategy === "python" ? "python" : "llm",
+          strategy_mode: "llm",
         };
       }
       return ov;
@@ -519,7 +519,7 @@
       var isPaper = liveMode === "paper";
       var err = riskErrorFor(sym); var capErr = capErrorFor(sym);
       if (err || capErr) { alert("Fix inputs first: " + (err || capErr)); return; }
-      var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap); var strat = st.strategy === "python" ? "python" : "llm";
+      var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap); var strat = "llm";
       if (isPaper) {
         var eq = 1000;
         if (!window.confirm("START PAPER LIVE for " + sym + " (" + strat.toUpperCase() + ")?\nSame live analysis/decision/risk sizing; simulated fills only; no Binance orders.\nPaper equity $" + eq + "; cap " + (cap == null ? "none (risk base = paper equity)" : "$" + cap) + "; risk " + (risk == null ? "1" : risk) + "% of risk base; separate paper ledger.")) return;

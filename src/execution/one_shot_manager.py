@@ -17,20 +17,11 @@ import time
 from typing import Any, Optional
 
 from src.execution.binance_broker import make_client_order_id
+from src.execution.brokers import Broker
+from src.execution.protocols import OneShotRunnerHost, accepts_kwarg as _accepts_kwarg
 
 
-def _accepts_kwarg(fn, name: str) -> bool:
-    try:
-        sig = inspect.signature(fn)
-    except (TypeError, ValueError):
-        return False
-    return (
-        name in sig.parameters
-        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-    )
-
-
-def manage_open_one_shot(runner: Any, bar: Any) -> None:
+def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
     """Execute one tick of the One-Shot partial TP + BE state machine for ``runner``."""
     eval_fn = getattr(runner.exit_policy, "evaluate_one_shot", None)
     if not callable(eval_fn) or not runner._open:
@@ -279,7 +270,7 @@ def manage_open_one_shot(runner: Any, bar: Any) -> None:
 
 
 def _mark_broker_partial(
-    broker: Any,
+    broker: Broker,
     *,
     sl: float,
     tp: float,

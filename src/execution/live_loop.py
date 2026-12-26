@@ -43,14 +43,7 @@ _PROCESS_LOCK_FD: Optional[int] = None
 _PROCESS_LOCK_PATH: Optional[str] = None
 
 
-def _accepts_kwarg(fn: Any, name: str) -> bool:
-    try:
-        sig = inspect.signature(fn)
-        return name in sig.parameters or any(
-            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-        )
-    except (TypeError, ValueError):
-        return False
+from src.execution.protocols import accepts_kwarg as _accepts_kwarg
 
 
 from src.execution.live_registry import (

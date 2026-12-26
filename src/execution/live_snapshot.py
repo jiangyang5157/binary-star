@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from src.execution.protocols import LiveLoopSnapshotHost
 
-def build_lifecycle(loop: Any, st: dict) -> Optional[dict]:
+
+def build_lifecycle(loop: LiveLoopSnapshotHost, st: dict) -> Optional[dict]:
     """Derive the Selected -> Pending -> Entered -> Protected -> Closed rail from ledger + runner."""
     pending_ref = st.get("pending")
     open_ref = st.get("open")
@@ -115,7 +117,7 @@ def build_lifecycle(loop: Any, st: dict) -> Optional[dict]:
     return {"ref": ref, "state": state, "nodes": nodes, "active": bool(pending_ref or open_ref)}
 
 
-def build_open_risk(loop: Any) -> tuple[float, float, float]:
+def build_open_risk(loop: LiveLoopSnapshotHost) -> tuple[float, float, float]:
     """(open_risk_usdt, notional_usdt, pending_risk_usdt) from the execution state."""
     states = loop.ledger.states()
     by_ref = {s.get("execution_ref"): s for s in states}
@@ -162,7 +164,7 @@ def build_open_risk(loop: Any) -> tuple[float, float, float]:
     return out[0], out[1], out[2]
 
 
-def build_pending_order_snapshot(loop: Any, pending_ref: Any) -> Optional[dict]:
+def build_pending_order_snapshot(loop: LiveLoopSnapshotHost, pending_ref: Any) -> Optional[dict]:
     if not pending_ref:
         return None
     runner_p = loop.runner._pending
@@ -192,7 +194,7 @@ def build_pending_order_snapshot(loop: Any, pending_ref: Any) -> Optional[dict]:
     return None
 
 
-def build_last_closed_snapshot(loop: Any, all_closed: list, session_start: int) -> Optional[dict]:
+def build_last_closed_snapshot(loop: LiveLoopSnapshotHost, all_closed: list, session_start: int) -> Optional[dict]:
     recent = [s for s in all_closed if int(((s.get("closed") or {}).get("ts") or 0)) >= session_start]
     if not recent:
         return None
@@ -225,7 +227,7 @@ def build_last_closed_snapshot(loop: Any, all_closed: list, session_start: int) 
         return None
 
 
-def capture_live_snapshot(loop: Any) -> dict:
+def capture_live_snapshot(loop: LiveLoopSnapshotHost) -> dict:
     """Build the full thread-safe status snapshot dict for ``loop`` (zero network I/O)."""
     st = loop.runner.status()
     try:

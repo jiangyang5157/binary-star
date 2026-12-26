@@ -13,23 +13,14 @@ from typing import Any, Optional
 import requests
 from binance.error import ClientError, ServerError
 
+from src.execution.intents import OrderIntent
+from src.execution.protocols import BinanceOrderHost, accepts_kwarg as _accepts_kwarg
 from src.infrastructure.binance.price_filters import check_percent_price_by_side
 
 _AMBIGUOUS_ERRORS = (ServerError, requests.exceptions.RequestException, TimeoutError, ConnectionError, OSError)
 
 
-def _accepts_kwarg(fn: Any, name: str) -> bool:
-    try:
-        sig = inspect.signature(fn)
-    except (TypeError, ValueError):
-        return False
-    return (
-        name in sig.parameters
-        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-    )
-
-
-def check_market_bracket(broker: Any, intent: Any, *, fx: float = 1.0) -> tuple[bool, str]:
+def check_market_bracket(broker: BinanceOrderHost, intent: OrderIntent, *, fx: float = 1.0) -> tuple[bool, str]:
     """For MARKET orders, verify live ticker sits strictly inside (stop_loss, take_profit)."""
     if str(intent.order_type or "market").lower() != "market":
         return True, ""
@@ -54,7 +45,7 @@ def check_market_bracket(broker: Any, intent: Any, *, fx: float = 1.0) -> tuple[
     return True, ""
 
 
-def preflight_order(broker: Any, intent: Any) -> tuple[bool, str]:
+def preflight_order(broker: BinanceOrderHost, intent: OrderIntent) -> tuple[bool, str]:
     """Validate stablecoin FX peg, Binance PERCENT_PRICE_BY_SIDE, and market bracket."""
     try:
         fx = broker._fx_rate(strict=True)
@@ -102,7 +93,7 @@ def preflight_order(broker: Any, intent: Any) -> tuple[bool, str]:
 
 
 def place_partial_close_order(
-    broker: Any,
+    broker: BinanceOrderHost,
     symbol: str,
     side: str,
     qty: float,
@@ -129,7 +120,7 @@ def place_partial_close_order(
     return filled
 
 
-def resolve_submitted_order(broker: Any, symbol: str, client_order_id: str) -> tuple[str, Optional[dict]]:
+def resolve_submitted_order(broker: BinanceOrderHost, symbol: str, client_order_id: str) -> tuple[str, Optional[dict]]:
     """Query exchange for an ambiguous client_order_id: ('found'|'not_found'|'unknown', order)."""
     if symbol.upper() != broker.symbol or not client_order_id:
         return "unknown", None
@@ -154,7 +145,7 @@ def resolve_submitted_order(broker: Any, symbol: str, client_order_id: str) -> t
 
 
 def recover_ambiguous_submission(
-    broker: Any,
+    broker: BinanceOrderHost,
     *,
     ambiguous_error_cls: type[Exception],
     client_order_id: Optional[str],
@@ -207,7 +198,7 @@ def recover_ambiguous_submission(
 
 
 def place_market_order(
-    broker: Any,
+    broker: BinanceOrderHost,
     symbol: str,
     side: str,
     qty: float,
@@ -264,7 +255,7 @@ def place_market_order(
 
 
 def place_limit_order(
-    broker: Any,
+    broker: BinanceOrderHost,
     symbol: str,
     side: str,
     qty: float,
@@ -327,7 +318,7 @@ def place_limit_order(
 
 
 def place_oco_order(
-    broker: Any,
+    broker: BinanceOrderHost,
     symbol: str,
     side: str,
     qty: float,
@@ -352,7 +343,7 @@ def place_oco_order(
     return ok
 
 
-def has_active_exit_orders(broker: Any, symbol: str, side: str, qty: float) -> bool:
+def has_active_exit_orders(broker: BinanceOrderHost, symbol: str, side: str, qty: float) -> bool:
     """True when an active opposite-side exit order already exists for this position."""
     if symbol.upper() != broker.symbol:
         return False
@@ -382,7 +373,7 @@ def has_active_exit_orders(broker: Any, symbol: str, side: str, qty: float) -> b
     return False
 
 
-def account_equity_usdt(broker: Any) -> float:
+def account_equity_usdt(broker: BinanceOrderHost) -> float:
     """Realtime cross-margin account net equity in USDT terms (via BTC net asset)."""
     try:
         acct = broker.client.get_cross_margin_account()

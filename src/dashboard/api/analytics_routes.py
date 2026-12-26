@@ -13,24 +13,24 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from src.dashboard.api import common as _common
 from src.execution.audit_params import cost_model, taker_fee_rate
 from src.execution.exit_policies import load_one_shot_exit_config
 from src.execution.ledger import ExecutionLedger
+from src.execution.live_registry import live_available, paper_live_root
+from src.pipeline.data import load_system_config
 from src.pipeline.llm_strategy.light_gate import DEFAULT_LIGHT_GATE, load_light_gate_config
 from src.pipeline.llm_strategy.runner import load_llm_strategy_config
 from src.pipeline.llm_strategy.validation import DEFAULT_HARD_GUARD, load_hard_guard_config
 from src.pipeline.symbol_config import load_instruments
+from src.stages.execution_outcome_audit import audit_symbol as audit_actual_symbol
+from src.stages.llm_outcome_audit import audit_all_symbols as audit_llm_all
+from src.stages.llm_outcome_audit import audit_symbol as audit_llm_symbol
 from src.store import artifacts
 from src.store.history import interval_ms
 from src.store.paths import data_root_for, klines_path
 
 router = APIRouter()
-
-
-def _d():
-    from src.dashboard.api import dashboard as mod
-
-    return mod
 
 
 def _last_kline_ts(symbol: str, interval: str, cfg: dict) -> Optional[int]:
@@ -88,9 +88,8 @@ def dashboard_audits(
     mode: str = Query("", pattern="^(|live|paper)$"),
     limit: int = Query(200, ge=1, le=1000),
 ) -> dict:
-    d = _d()
     rows = []
-    for s in d._symbols():
+    for s in _common._symbols():
         stages = []
         if basis in ("all", "llm", "research"):
             stages.append("llm_outcome_audit")
@@ -99,9 +98,9 @@ def dashboard_audits(
         if basis in ("all", "actual"):
             stages.append("execution_outcome_audit")
         for stage in stages:
-            rows.extend(d._audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
+            rows.extend(_common._audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
     if basis in ("all", "actual"):
-        rows.extend(d._paper_live_actual_rows())
+        rows.extend(_common._paper_live_actual_rows())
     rows.sort(key=lambda r: (int(r.get("exit_ts") or r.get("ts") or 0)), reverse=True)
     if symbol:
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
@@ -123,7 +122,7 @@ def dashboard_audits(
     }
     ab = "executed_order (actual " + (mode if mode else "paper/live") + ")" if mode else "executed_order (paper/live)"
     return {
-        "total": len(rows), "rows": rows[:limit], "symbols": d._symbols(), "limit": limit,
+        "total": len(rows), "rows": rows[:limit], "symbols": _common._symbols(), "limit": limit,
         "basis": basis, "mode": mode or "all", "counts": counts, "actual_basis": ab,
     }
 
@@ -134,9 +133,8 @@ def dashboard_run_audits(
     symbol: Optional[str] = Query(None),
     engine: str = Query("llm", pattern="^(llm|legacy)$"),
 ) -> dict:
-    d = _d()
-    cfg = d.load_system_config()
-    rid = d._req_id(request)
+    cfg = load_system_config()
+    rid = _common._req_id(request)
     try:
         if engine == "legacy":
             raise HTTPException(
@@ -145,32 +143,31 @@ def dashboard_run_audits(
             )
         if symbol and symbol.strip():
             sym = symbol.strip().upper()
-            out = d.audit_llm_symbol(sym, cfg, write=True, flow_id=rid)
-            d._action(request, "audit_run", symbol=sym, engine="llm", result=out)
+            out = audit_llm_symbol(sym, cfg, write=True, flow_id=rid)
+            _common._action(request, "audit_run", symbol=sym, engine="llm", result=out)
             return out
-        out = d.audit_llm_all(d._symbols(), cfg, write=True, flow_id=rid)
-        d._action(request, "audit_run", symbol="ALL", engine="llm", result=out)
+        out = audit_llm_all(_common._symbols(), cfg, write=True, flow_id=rid)
+        _common._action(request, "audit_run", symbol="ALL", engine="llm", result=out)
         return out
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
-        d._action(request, "action_error", level="error", action="audit_run",
-                  symbol=(symbol or "ALL").upper(), error=str(e)[:300])
+        _common._action(request, "action_error", level="error", action="audit_run",
+                        symbol=(symbol or "ALL").upper(), error=str(e)[:300])
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/audits/run-actual")
 def dashboard_run_actual_audits(request: Request, symbol: str = Query(...)) -> dict:
-    d = _d()
-    cfg = d.load_system_config()
-    rid = d._req_id(request)
+    cfg = load_system_config()
+    rid = _common._req_id(request)
     try:
-        out = d.audit_actual_symbol(symbol, cfg, write=True, flow_id=rid)
-        d._action(request, "actual_audit_run", symbol=symbol.upper(), result=out, run_id=None)
+        out = audit_actual_symbol(symbol, cfg, write=True, flow_id=rid)
+        _common._action(request, "actual_audit_run", symbol=symbol.upper(), result=out, run_id=None)
         return out
     except Exception as e:  # noqa: BLE001
-        d._action(request, "action_error", level="error", action="actual_audit_run",
-                  symbol=symbol.upper(), error=str(e)[:300])
+        _common._action(request, "action_error", level="error", action="actual_audit_run",
+                        symbol=symbol.upper(), error=str(e)[:300])
         raise HTTPException(status_code=400, detail=str(e))
 
 
@@ -181,9 +178,8 @@ def dashboard_performance(
     mode: str = Query("", pattern="^(|live|paper)$"),
     days: Optional[int] = Query(None, ge=1, le=3650),
 ) -> dict:
-    d = _d()
     rows = []
-    for s in d._symbols():
+    for s in _common._symbols():
         stages = []
         if basis in ("llm", "research", "all"):
             stages.append("llm_outcome_audit")
@@ -192,9 +188,9 @@ def dashboard_performance(
         if basis in ("actual", "all"):
             stages.append("execution_outcome_audit")
         for stage in stages:
-            rows.extend(d._audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
+            rows.extend(_common._audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
     if basis in ("actual", "all"):
-        rows.extend(d._paper_live_actual_rows())
+        rows.extend(_common._paper_live_actual_rows())
     if symbol:
         rows = [r for r in rows if r["symbol"] == symbol.upper()]
     if mode:
@@ -294,7 +290,7 @@ def dashboard_performance(
         "by_order_type": _grp("order_type"), "by_release": _grp("release"),
         "by_side": _grp("side"), "by_outcome": _grp("exit_reason"),
         "trades": list(reversed(rows[-200:])),
-        "symbols": d._symbols(),
+        "symbols": _common._symbols(),
     }
 
 
@@ -302,8 +298,7 @@ def dashboard_performance(
 def dashboard_data() -> dict:
     from src.pipeline import profile as _profile
 
-    d = _d()
-    cfg = d.load_system_config()
+    cfg = load_system_config()
     prof = _profile.active_profile(cfg)
     root = data_root_for(cfg)
     macro_iv = str(prof.get("macro") or "1h")
@@ -351,7 +346,7 @@ def dashboard_data() -> dict:
     }
     inst_reg = load_instruments()
     instruments: Dict[str, dict] = {}
-    for s in d._symbols():
+    for s in _common._symbols():
         base = inst_reg.get(s) or {}
         cm = cost_model(s)
         instruments[s] = {
@@ -376,13 +371,13 @@ def dashboard_data() -> dict:
         },
         "runtime": runtime,
         "instruments": instruments,
-        "bindings": d._bindings(), "live_wired": d.live_available(),
-        "live_available": d.live_available(), "live_armed": d.live_available(),
-        "live_enabled": d.live_available(),
+        "bindings": _common._bindings(), "live_wired": live_available(),
+        "live_available": live_available(), "live_armed": live_available(),
+        "live_enabled": live_available(),
         "paper_only": False, "actual_basis": "executed_order (paper/live)",
     }
-    paper_root = d.paper_live_root(cfg)
-    for s in d._symbols():
+    paper_root = paper_live_root(cfg)
+    for s in _common._symbols():
         obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))
         dec_counts = {
             st: len(artifacts.list_artifacts(st, s))

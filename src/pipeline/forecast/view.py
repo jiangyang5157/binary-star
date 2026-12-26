@@ -23,15 +23,27 @@ from .contract import (
     forecast_model_hash,
     load_forecast_model_profile,
     standard_forecast_spec_ids,
+    symbol_forecast_prefix,
 )
 from .storage import forecast_path
 
 MODEL_ID = "timesfm3_mlx_research"
 VIEW_TARGETS = ("range_24h", "volatility_24h", "volatility_72h", "range_72h")
-SUMMARY_PATHS = {
-    "BTCUSDT": "research/forecast_eval/timesfm_capability_summary.json",
-    "XAUTUSDT": "research/forecast_eval/xaut/timesfm_capability_summary.json",
-}
+FORECAST_EVAL_DIR = "research/forecast_eval"
+
+
+def _capability_summary_path(symbol: str) -> Optional[Path]:
+    """Convention-based lookup for optional offline TimesFM capability summaries."""
+    root = Path(resolve_project_root()) / FORECAST_EVAL_DIR
+    prefix = symbol_forecast_prefix(symbol)
+    per_sym = root / prefix / "timesfm_capability_summary.json"
+    if per_sym.is_file():
+        return per_sym
+    if prefix == "btc":
+        btc_root = root / "timesfm_capability_summary.json"
+        if btc_root.is_file():
+            return btc_root
+    return None
 
 
 def _registered_symbols() -> set[str]:
@@ -68,11 +80,11 @@ def _parse_file_ts(name: str) -> Optional[int]:
 
 def _summary_for(symbol: str) -> dict:
     symbol = str(symbol).upper()
-    rel = SUMMARY_PATHS.get(symbol)
-    if rel is not None:
-        summary = read_json(Path(resolve_project_root()) / rel, default=None)
+    summary_path = _capability_summary_path(symbol)
+    if summary_path is not None:
+        summary = read_json(summary_path, default=None)
         if not isinstance(summary, dict):
-            raise ValueError(f"forecast capability summary not found: {rel}")
+            raise ValueError(f"forecast capability summary invalid: {summary_path}")
         return summary
     if symbol not in _registered_symbols():
         raise ValueError(f"no forecast capability summary for {symbol}")
@@ -96,7 +108,7 @@ def _summary_for(symbol: str) -> dict:
 
 
 def supported_symbols() -> list[str]:
-    return sorted(set(SUMMARY_PATHS) | _registered_symbols())
+    return sorted(_registered_symbols())
 
 
 def latest_forecast_pair(spec_id: str, cfg: dict, profile_id: str = MODEL_ID):

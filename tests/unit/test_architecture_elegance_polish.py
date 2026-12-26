@@ -15,7 +15,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from src.dashboard.api import dashboard as dashboard_api
+from src.dashboard.api import common as dashboard_common
+from src.dashboard.api import live_routes as dashboard_live_routes
 from src.dashboard.server import app
 from src.execution import exit_classifier, live_presets, stablecoin_fx
 from src.pipeline.forecast import contract as fc_contract
@@ -182,8 +183,9 @@ def test_refresh_forecast_subprocess_falls_back_on_warm_worker_error(tmp_path, m
 # ── 5. Live Session Presets + Start All / Stop All API ──────────────────────
 def test_live_presets_and_batch_start_stop_api(tmp_path, monkeypatch):
     cfg = {"data": {"root": str(tmp_path)}}
-    monkeypatch.setattr(dashboard_api, "load_system_config", lambda: cfg)
-    monkeypatch.setattr(dashboard_api, "_symbols", lambda: ["BTCUSDT", "ETHUSDT"])
+    monkeypatch.setattr(dashboard_live_routes, "load_system_config", lambda: cfg)
+    monkeypatch.setattr(dashboard_common, "load_system_config", lambda: cfg)
+    monkeypatch.setattr(dashboard_common, "_symbols", lambda: ["BTCUSDT", "ETHUSDT"])
     monkeypatch.setattr(live_presets, "load_system_config", lambda: cfg)
 
     client = TestClient(app)
@@ -216,10 +218,10 @@ def test_live_presets_and_batch_start_stop_api(tmp_path, monkeypatch):
         started_calls.append((sym, risk_pct_override, cap_usdt, strategy_mode))
         return SimpleNamespace(status=lambda: {"run_id": f"r_{sym}", "running": True})
 
-    monkeypatch.setattr(dashboard_api, "start_paper_live", fake_start_paper)
-    monkeypatch.setattr(dashboard_api, "live_status", lambda: {})
+    monkeypatch.setattr(dashboard_live_routes, "start_paper_live", fake_start_paper)
+    monkeypatch.setattr(dashboard_live_routes, "live_status", lambda: {})
     monkeypatch.setattr(
-        dashboard_api,
+        dashboard_live_routes,
         "paper_status",
         lambda: {"ETHUSDT": {"running": True, "mode": "paper"}},
     )
@@ -233,7 +235,7 @@ def test_live_presets_and_batch_start_stop_api(tmp_path, monkeypatch):
 
     # Batch stop-all
     stopped_calls = []
-    monkeypatch.setattr(dashboard_api, "stop_live", lambda sym: (stopped_calls.append(sym) or True))
+    monkeypatch.setattr(dashboard_live_routes, "stop_live", lambda sym: (stopped_calls.append(sym) or True))
     r3 = client.post("/api/live/stop-all", json={})
     assert r3.status_code == 200
     assert r3.json()["stopped"] == ["ETHUSDT"]
@@ -242,8 +244,9 @@ def test_live_presets_and_batch_start_stop_api(tmp_path, monkeypatch):
 
 def test_named_multi_presets_save_select_delete_and_start_all(tmp_path, monkeypatch):
     cfg = {"data": {"root": str(tmp_path)}}
-    monkeypatch.setattr(dashboard_api, "load_system_config", lambda: cfg)
-    monkeypatch.setattr(dashboard_api, "_symbols", lambda: ["BTCUSDT", "ETHUSDT"])
+    monkeypatch.setattr(dashboard_live_routes, "load_system_config", lambda: cfg)
+    monkeypatch.setattr(dashboard_common, "load_system_config", lambda: cfg)
+    monkeypatch.setattr(dashboard_common, "_symbols", lambda: ["BTCUSDT", "ETHUSDT"])
     monkeypatch.setattr(live_presets, "load_system_config", lambda: cfg)
 
     client = TestClient(app)
@@ -278,9 +281,9 @@ def test_named_multi_presets_save_select_delete_and_start_all(tmp_path, monkeypa
         started.append((sym, cap_usdt, risk_pct_override))
         return SimpleNamespace(status=lambda: {"run_id": f"r_{sym}", "running": True})
 
-    monkeypatch.setattr(dashboard_api, "start_paper_live", fake_start_paper)
-    monkeypatch.setattr(dashboard_api, "live_status", lambda: {})
-    monkeypatch.setattr(dashboard_api, "paper_status", lambda: {})
+    monkeypatch.setattr(dashboard_live_routes, "start_paper_live", fake_start_paper)
+    monkeypatch.setattr(dashboard_live_routes, "live_status", lambda: {})
+    monkeypatch.setattr(dashboard_live_routes, "paper_status", lambda: {})
     r_go = client.post("/api/live/start-all", json={"mode": "paper", "preset": "conservative_600"})
     assert r_go.status_code == 200
     assert started == [("BTCUSDT", 600.0, 0.5), ("ETHUSDT", 600.0, 0.5)]
@@ -294,3 +297,25 @@ def test_named_multi_presets_save_select_delete_and_start_all(tmp_path, monkeypa
     assert r_del.status_code == 200
     assert r_del.json()["preset_names"] == ["default"]
     assert r_del.json()["active_preset"] == "default"
+
+
+def test_architecture_hygiene_invariants():
+    root = Path(__file__).resolve().parents[2]
+    # 1. Single canonical accepts_kwarg helper (zero duplicated `_accepts_kwarg` defs)
+    dup_kwarg = [
+        p for p in (root / "src").rglob("*.py")
+        if "def _accepts_kwarg(" in p.read_text(encoding="utf-8")
+    ]
+    assert dup_kwarg == [], f"duplicated _accepts_kwarg found in: {dup_kwarg}"
+
+    # 2. Zero reverse `_d()` circular-import helpers in dashboard API
+    rev_d = [
+        p for p in (root / "src/dashboard/api").glob("*.py")
+        if "def _d(" in p.read_text(encoding="utf-8")
+    ]
+    assert rev_d == [], f"reverse _d() helper found in: {rev_d}"
+
+    # 3. Convention-based capability summary discovery (no hardcoded BTC/XAUT dict)
+    assert fc_view._capability_summary_path("BTCUSDT") is not None
+    assert fc_view._capability_summary_path("XAUTUSDT") is not None
+    assert fc_view._capability_summary_path("ZECUSDT") is None
