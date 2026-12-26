@@ -1,11 +1,12 @@
-"""Persistent Live Session Presets (`<DATA_ROOT>/live_presets.json`).
+"""Persistent Named Live Session Presets (`<DATA_ROOT>/live_presets.json`).
 
-Stores per-symbol default `cap_usdt`, `risk_pct`, and `strategy_mode` so users
-can save their live configuration once and launch/stop multiple symbols cleanly
-without re-entering values after every Dashboard restart.
+Supports multiple named presets (e.g. ``default``, ``conservative_600``, ``aggressive_1000``)
+with an ``active_preset`` pointer, while keeping top-level ``symbols`` synchronized
+with the active preset for full backwards compatibility with `live_presets/v1`.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -16,14 +17,25 @@ from src.store.io import read_json, write_json
 from src.store.keys import now_iso
 from src.store.paths import data_root_for
 
-PRESETS_SCHEMA = "live_presets/v1"
+PRESETS_SCHEMA = "live_presets/v2"
+DEFAULT_PRESET_NAME = "default"
 DEFAULT_CAP_USDT = 1000.0
 DEFAULT_RISK_PCT = 1.0
 DEFAULT_STRATEGY_MODE = "llm"
+_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$")
 
 
 def presets_path(cfg: Optional[dict] = None) -> Path:
     return data_root_for(cfg or load_system_config()) / "live_presets.json"
+
+
+def normalize_preset_name(name: Optional[str]) -> str:
+    s = str(name or DEFAULT_PRESET_NAME).strip()
+    if not s:
+        return DEFAULT_PRESET_NAME
+    if not _NAME_RE.match(s):
+        raise ValueError("preset name must be 1–40 chars (letters, digits, spaces, _, -, .)")
+    return s
 
 
 def _normalize_entry(
@@ -48,12 +60,53 @@ def _normalize_entry(
     }
 
 
+def _merge_symbols(
+    stored_syms: Optional[dict],
+    syms: list[str],
+    *,
+    default_cap: Optional[float],
+    default_risk: float,
+    default_strat: str,
+    strict: bool = False,
+) -> dict[str, dict[str, Any]]:
+    raw_map = {str(k).upper(): v for k, v in (stored_syms or {}).items()} if isinstance(stored_syms, dict) else {}
+    out: dict[str, dict[str, Any]] = {}
+    for s in syms:
+        if strict:
+            out[s] = _normalize_entry(
+                raw_map.get(s),
+                default_cap=default_cap,
+                default_risk=default_risk,
+                default_strategy=default_strat,
+            )
+        else:
+            try:
+                out[s] = _normalize_entry(
+                    raw_map.get(s),
+                    default_cap=default_cap,
+                    default_risk=default_risk,
+                    default_strategy=default_strat,
+                )
+            except Exception:  # noqa: BLE001
+                out[s] = {
+                    "cap_usdt": default_cap,
+                    "risk_pct": default_risk,
+                    "strategy_mode": default_strat,
+                }
+    return out
+
+
+def _ordered_names(presets_map: dict[str, Any]) -> list[str]:
+    names = sorted(k for k in presets_map.keys() if k != DEFAULT_PRESET_NAME)
+    return ([DEFAULT_PRESET_NAME] if DEFAULT_PRESET_NAME in presets_map else []) + names
+
+
 def load_live_presets(
     cfg: Optional[dict] = None,
     *,
     symbols: Optional[Iterable[str]] = None,
 ) -> dict[str, Any]:
-    """Load persisted live session presets merged with current instrument universe."""
+    """Load persisted live session presets (migrating v1 files cleanly to v2 structure)."""
     cfg = cfg or load_system_config()
     syms = sorted({str(s).upper() for s in (symbols if symbols is not None else all_symbols())})
     raw = read_json(presets_path(cfg), default=None)
@@ -66,29 +119,47 @@ def load_live_presets(
     if default_strat not in ("llm", "python"):
         default_strat = DEFAULT_STRATEGY_MODE
 
-    stored_syms = doc.get("symbols") if isinstance(doc.get("symbols"), dict) else {}
-    merged: dict[str, dict[str, Any]] = {}
-    for s in syms:
+    raw_presets = doc.get("presets") if isinstance(doc.get("presets"), dict) else {}
+    presets_map: dict[str, dict[str, Any]] = {}
+    for raw_name, raw_body in raw_presets.items():
+        if not isinstance(raw_body, dict):
+            continue
         try:
-            merged[s] = _normalize_entry(
-                stored_syms.get(s),
-                default_cap=default_cap,
-                default_risk=default_risk,
-                default_strategy=default_strat,
-            )
-        except Exception:  # noqa: BLE001 - corrupt per-symbol field falls back to safe defaults
-            merged[s] = {
-                "cap_usdt": default_cap,
-                "risk_pct": default_risk,
-                "strategy_mode": default_strat,
-            }
+            pname = normalize_preset_name(raw_name)
+        except ValueError:
+            continue
+        presets_map[pname] = {
+            "updated_at": raw_body.get("updated_at"),
+            "symbols": _merge_symbols(
+                raw_body.get("symbols"), syms,
+                default_cap=default_cap, default_risk=default_risk, default_strat=default_strat,
+            ),
+        }
+
+    # Ensure `default` always exists (migrating v1 top-level `symbols` if present).
+    if DEFAULT_PRESET_NAME not in presets_map:
+        presets_map[DEFAULT_PRESET_NAME] = {
+            "updated_at": doc.get("updated_at"),
+            "symbols": _merge_symbols(
+                doc.get("symbols"), syms,
+                default_cap=default_cap, default_risk=default_risk, default_strat=default_strat,
+            ),
+        }
+
+    active = str(doc.get("active_preset") or DEFAULT_PRESET_NAME).strip()
+    if active not in presets_map:
+        active = DEFAULT_PRESET_NAME
+
     return {
         "schema": PRESETS_SCHEMA,
-        "updated_at": doc.get("updated_at"),
+        "active_preset": active,
+        "preset_names": _ordered_names(presets_map),
+        "updated_at": presets_map[active].get("updated_at") or doc.get("updated_at"),
         "default_cap_usdt": default_cap,
         "default_risk_pct": default_risk,
         "default_strategy_mode": default_strat,
-        "symbols": merged,
+        "symbols": presets_map[active]["symbols"],
+        "presets": presets_map,
     }
 
 
@@ -97,14 +168,18 @@ def save_live_presets(
     cfg: Optional[dict] = None,
     *,
     symbols: Optional[Iterable[str]] = None,
+    name: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Validate and atomically persist live session presets to `<DATA_ROOT>/live_presets.json`."""
+    """Validate and atomically save a named (or active) live session preset."""
     if not isinstance(payload, dict):
         raise ValueError("presets payload must be a JSON object")
     cfg = cfg or load_system_config()
     syms = sorted({str(s).upper() for s in (symbols if symbols is not None else all_symbols())})
     current = load_live_presets(cfg, symbols=syms)
 
+    target_name = normalize_preset_name(
+        name if name is not None else payload.get("name", current["active_preset"])
+    )
     def_cap_raw = payload.get("default_cap_usdt", current["default_cap_usdt"])
     default_cap = None if (def_cap_raw is None or str(def_cap_raw).strip() == "") else validate_cap_usdt(float(def_cap_raw))
     def_risk_raw = payload.get("default_risk_pct", current["default_risk_pct"])
@@ -116,25 +191,73 @@ def save_live_presets(
     incoming = payload.get("symbols")
     if incoming is not None and not isinstance(incoming, dict):
         raise ValueError("presets.symbols must be a mapping")
-    incoming_norm = {str(k).upper(): v for k, v in (incoming or {}).items()}
+    base_syms = (current["presets"].get(target_name) or {}).get("symbols") or current["symbols"]
+    merged_in = {**base_syms, **{str(k).upper(): v for k, v in (incoming or {}).items()}}
+    out_syms = _merge_symbols(
+        merged_in, syms,
+        default_cap=default_cap, default_risk=default_risk, default_strat=default_strat,
+        strict=True,
+    )
 
-    out_syms: dict[str, dict[str, Any]] = {}
-    for s in syms:
-        base = incoming_norm.get(s, current["symbols"].get(s))
-        out_syms[s] = _normalize_entry(
-            base,
-            default_cap=default_cap,
-            default_risk=default_risk,
-            default_strategy=default_strat,
-        )
-
+    ts_now = now_iso()
+    presets_map = dict(current["presets"])
+    presets_map[target_name] = {"updated_at": ts_now, "symbols": out_syms}
     saved = {
         "schema": PRESETS_SCHEMA,
-        "updated_at": now_iso(),
+        "active_preset": target_name,
+        "preset_names": _ordered_names(presets_map),
+        "updated_at": ts_now,
         "default_cap_usdt": default_cap,
         "default_risk_pct": default_risk,
         "default_strategy_mode": default_strat,
         "symbols": out_syms,
+        "presets": presets_map,
     }
     write_json(presets_path(cfg), saved)
     return saved
+
+
+def select_live_preset(
+    name: str,
+    cfg: Optional[dict] = None,
+    *,
+    symbols: Optional[Iterable[str]] = None,
+) -> dict[str, Any]:
+    """Switch active preset to an existing named preset and persist."""
+    cfg = cfg or load_system_config()
+    syms = sorted({str(s).upper() for s in (symbols if symbols is not None else all_symbols())})
+    current = load_live_presets(cfg, symbols=syms)
+    target = normalize_preset_name(name)
+    if target not in current["presets"]:
+        raise ValueError(f"preset not found: {target!r}")
+    current["active_preset"] = target
+    current["symbols"] = current["presets"][target]["symbols"]
+    current["updated_at"] = current["presets"][target].get("updated_at") or current["updated_at"]
+    write_json(presets_path(cfg), current)
+    return current
+
+
+def delete_live_preset(
+    name: str,
+    cfg: Optional[dict] = None,
+    *,
+    symbols: Optional[Iterable[str]] = None,
+) -> dict[str, Any]:
+    """Delete a custom named preset (cannot delete `default`)."""
+    cfg = cfg or load_system_config()
+    syms = sorted({str(s).upper() for s in (symbols if symbols is not None else all_symbols())})
+    current = load_live_presets(cfg, symbols=syms)
+    target = normalize_preset_name(name)
+    if target == DEFAULT_PRESET_NAME:
+        raise ValueError("cannot delete the built-in 'default' preset")
+    if target not in current["presets"]:
+        raise ValueError(f"preset not found: {target!r}")
+    del current["presets"][target]
+    if current["active_preset"] == target:
+        current["active_preset"] = DEFAULT_PRESET_NAME
+    active = current["active_preset"]
+    current["preset_names"] = _ordered_names(current["presets"])
+    current["symbols"] = current["presets"][active]["symbols"]
+    current["updated_at"] = now_iso()
+    write_json(presets_path(cfg), current)
+    return current

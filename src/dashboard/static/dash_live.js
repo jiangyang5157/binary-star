@@ -10,7 +10,7 @@
       auditRows = C.auditRows, auditTable = C.auditTable, tableRows = C.tableRows;
 
   async function initLive() {
-    var liveAvailable = false, state = {}, dirty = {}, presetsHydrated = false, symbolList = [], accountData = {}, previewCache = {}, livePollInFlight = false;
+    var liveAvailable = false, state = {}, dirty = {}, presetsHydrated = false, presetsDoc = null, symbolList = [], accountData = {}, previewCache = {}, livePollInFlight = false;
     var MODE_KEY = "binarystar.live.mode";
     var liveMode = "paper";
     try { if (localStorage.getItem(MODE_KEY) === "live") liveMode = "live"; } catch (e) {}
@@ -337,7 +337,8 @@
       document.getElementById("v2-banner").innerHTML = "";
       var upd = document.getElementById("live-updated"); if (upd) { upd.textContent = "status refreshed " + new Date().toLocaleTimeString() + " · auto 15s"; upd.title = "Client-side time of the last successful /api/live load. Auto-refreshes every 15s while the page is visible; pauses when hidden or while editing inputs. This is a UI freshness marker, not a decision cycle or exchange time."; }
       var sessions = d.sessions || {}; symbolList = d.symbols || []; window.__liveSessions = sessions;
-      var presetSyms = (d.presets && d.presets.symbols) || {};
+      presetsDoc = d.presets || {active_preset: "default", preset_names: ["default"], symbols: {}};
+      var presetSyms = (presetsDoc && presetsDoc.symbols) || {};
       symbolList.forEach(function (sym) {
         var st = getState(sym);
         var x = sessions[sym];
@@ -378,15 +379,30 @@
       var isPaper = liveMode === "paper";
       var startDis = (!idleSyms.length || (!isPaper && !liveAvailable)) ? " disabled" : "";
       var stopDis = !runningSyms.length ? " disabled" : "";
+      var activePreset = (presetsDoc && presetsDoc.active_preset) || "default";
+      var names = (presetsDoc && presetsDoc.preset_names && presetsDoc.preset_names.length) ? presetsDoc.preset_names : ["default"];
+      var opts = names.map(function (n) {
+        return '<option value="' + esc(n) + '"' + (n === activePreset ? ' selected' : '') + '>' + esc(n) + '</option>';
+      }).join("");
+      var delDis = activePreset === "default" ? " disabled" : "";
       bar.innerHTML =
-        '<button type="button" class="btn sm" id="live-save-preset" title="Persist current Cap / Risk % across all symbols">Save Preset</button>' +
+        '<select class="input sm" id="live-preset-select" title="Switch named live preset" style="width:auto;min-width:110px;padding:4px 8px">' + opts + '</select>' +
+        '<button type="button" class="btn sm" id="live-save-preset" title="Save current Cap / Risk % to active preset">Save</button>' +
+        '<button type="button" class="btn sm" id="live-save-preset-as" title="Save current settings as a new named preset">Save As…</button>' +
+        '<button type="button" class="btn sm" id="live-del-preset"' + delDis + ' title="Delete selected custom preset">Del</button>' +
         '<button type="button" class="btn ' + (isPaper ? 'primary' : 'danger') + ' sm" id="live-start-all"' + startDis + '>Start All' + (idleSyms.length ? ' (' + idleSyms.length + ')' : '') + '</button>' +
         '<button type="button" class="btn danger sm" id="live-stop-all"' + stopDis + '>Stop All' + (runningSyms.length ? ' (' + runningSyms.length + ')' : '') + '</button>' +
         '<span class="small muted" id="live-batch-msg"></span>';
+      var selEl = document.getElementById("live-preset-select");
       var saveBtn = document.getElementById("live-save-preset");
+      var saveAsBtn = document.getElementById("live-save-preset-as");
+      var delBtn = document.getElementById("live-del-preset");
       var startAllBtn = document.getElementById("live-start-all");
       var stopAllBtn = document.getElementById("live-stop-all");
-      if (saveBtn) saveBtn.onclick = savePresets;
+      if (selEl) selEl.onchange = function () { selectNamedPreset(selEl.value); };
+      if (saveBtn) saveBtn.onclick = function () { savePresets(activePreset); };
+      if (saveAsBtn) saveAsBtn.onclick = savePresetAs;
+      if (delBtn) delBtn.onclick = function () { deleteNamedPreset(activePreset); };
       if (startAllBtn) startAllBtn.onclick = startAllSymbols;
       if (stopAllBtn) stopAllBtn.onclick = stopAllSymbols;
     }
@@ -405,18 +421,52 @@
       }
       return ov;
     }
-    async function savePresets() {
+    async function savePresets(targetName) {
       var msg = document.getElementById("live-batch-msg");
       try {
         var symsPayload = buildOverrides();
-        await api("/api/live/presets", {
+        var body = {symbols: symsPayload};
+        if (targetName) body.name = targetName;
+        presetsDoc = await api("/api/live/presets", {
           method: "POST",
           headers: {"Content-Type": "application/json", Accept: "application/json"},
-          body: JSON.stringify({symbols: symsPayload}),
+          body: JSON.stringify(body),
         });
         dirty = {};
-        if (msg) msg.textContent = "Preset saved (" + symbolList.length + " symbols)";
+        renderBatchBar(window.__liveSessions || {});
+        var msg2 = document.getElementById("live-batch-msg");
+        if (msg2) msg2.textContent = "Saved '" + (presetsDoc.active_preset || "default") + "'";
+        else if (msg) msg.textContent = "Saved";
       } catch (e) { alert("Save preset failed: " + e.message); }
+    }
+    async function savePresetAs() {
+      var name = window.prompt ? window.prompt("New preset name (e.g. conservative_600):", "") : "";
+      if (!name || !String(name).trim()) return;
+      await savePresets(String(name).trim());
+    }
+    async function selectNamedPreset(name) {
+      try {
+        presetsDoc = await api("/api/live/presets/select", {
+          method: "POST",
+          headers: {"Content-Type": "application/json", Accept: "application/json"},
+          body: JSON.stringify({name: name}),
+        });
+        dirty = {};
+        presetsHydrated = false;
+        await load();
+        var msg = document.getElementById("live-batch-msg");
+        if (msg) msg.textContent = "Loaded '" + (presetsDoc.active_preset || name) + "'";
+      } catch (e) { alert("Load preset failed: " + e.message); }
+    }
+    async function deleteNamedPreset(name) {
+      if (!name || name === "default") return;
+      if (!window.confirm("Delete preset '" + name + "'?")) return;
+      try {
+        presetsDoc = await api("/api/live/presets/" + encodeURIComponent(name), {method: "DELETE"});
+        dirty = {};
+        presetsHydrated = false;
+        await load();
+      } catch (e) { alert("Delete preset failed: " + e.message); }
     }
     async function startAllSymbols() {
       var sessions = window.__liveSessions || {};

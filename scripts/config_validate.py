@@ -11,7 +11,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.execution.exit_policies import load_one_shot_exit_config  # noqa: E402
-from src.pipeline import overrides  # noqa: E402
 from src.pipeline import profile as _profile  # noqa: E402
 from src.pipeline.forecast.contract import (  # noqa: E402
     load_forecast_input_spec,
@@ -52,21 +51,6 @@ def main() -> int:
                 print(f"execution_mapping: {sym} -> {exec_sym} (max_depeg={max_depeg_pct_for}%)")
         except Exception as e:  # noqa: BLE001
             errors.append(f"instruments.yaml {sym}: {e}")
-
-    for strat in overrides.list_configured_strategies():
-        for sym in overrides.known_override_symbols(strat):
-            try:
-                overrides.load_override_doc(strat, sym)
-            except Exception as e:  # noqa: BLE001
-                errors.append(f"{strat}/overrides/{sym}.yaml: {e}")
-                continue
-            if sym not in universe:
-                warnings.append(f"{strat}/overrides/{sym}.yaml: symbol {sym} not in instruments")
-        if overrides.default_override_path(strat).is_file():
-            try:
-                overrides.load_override_doc(strat, "default", default=True)
-            except Exception as e:  # noqa: BLE001
-                errors.append(f"{strat}/overrides/default.yaml: {e}")
 
     # Step 1 cross assets registration
     sys_cfg = yaml.safe_load((ROOT / "config" / "system.yaml").read_text(encoding="utf-8")) or {}

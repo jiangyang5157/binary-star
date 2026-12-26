@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Optional, Protocol
 
 from src.execution.intents import OrderIntent
-from src.pipeline.strategy_decision.config import load_decision_portfolio
 from src.store import artifacts
 
 STEP4_SOURCE_STAGES = ("portfolio_decision", "strategy_decision")
@@ -38,13 +37,6 @@ class DecisionSource(Protocol):
 
 
 def _priority_for(symbol: str, release: str) -> Optional[int]:
-    try:
-        port = load_decision_portfolio(symbol)
-        for x in port["strategies"]:
-            if str(x.get("release")) == str(release):
-                return x.get("priority")
-    except Exception:  # noqa: BLE001 - priority is optional metadata, never block an order
-        return None
     return None
 
 
@@ -186,7 +178,9 @@ class StrategyDecisionSource(_ArtifactSource):
         dec = payload.get("decision") or {}
         action = str(dec.get("action") or "hold")
         release = str(payload.get("release") or "")
-        pri = _priority_for(symbol, release)
+        pri = payload.get("priority")
+        if pri is None:
+            pri = _priority_for(symbol, release)
         intent = None
         if action == "enter":
             order = dec.get("order_intent") or payload.get("order_intent") or {}
@@ -215,11 +209,7 @@ class AutoDecisionSource:
 
     @staticmethod
     def _prefer_portfolio(symbol: str) -> bool:
-        try:
-            port = load_decision_portfolio(symbol)
-            return len(port.get("strategies") or []) > 1
-        except Exception:  # noqa: BLE001
-            return True
+        return True
 
     def _pick(self, symbol: str, p: Optional[DecisionView],
               s: Optional[DecisionView]) -> Optional[DecisionView]:

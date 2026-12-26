@@ -1,0 +1,335 @@
+"""Startup reconciliation and submitted-position recovery for ExecutionRunner.
+
+Extracted from `execution_runner.py` to isolate restart/crash safety flows:
+- `reconcile_runner`: cleans up unfilled resting orders on restart, promotes
+  offline fills, reconstructs offline exits from exchange trades, hydrates
+  broker tracking & one-shot partial state, and verifies active OCO protection.
+- `adopt_submitted_position`: resolves ambiguous submissions (`AmbiguousOrderError`)
+  via deterministic `clientOrderId`, re-hydrates resting orders or fills, and
+  protects newly adopted positions.
+"""
+from __future__ import annotations
+
+import inspect
+import time
+from typing import Any
+
+from src.execution.binance_broker import make_client_order_id
+from src.execution.brokers import Position
+from src.execution.intents import OrderIntent
+from src.execution.reconciler import ReconcileResult, reconcile
+
+
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    return (
+        name in sig.parameters
+        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    )
+
+
+def reconcile_runner(runner: Any) -> ReconcileResult:
+    """Reconcile ledger vs broker exchange truth for ``runner`` on startup."""
+    res = reconcile(runner.symbol, runner.ledger, runner.broker)
+    # Restart safety for unfilled entries (especially resting limit orders):
+    # cancel open orders, mark the owner cancelled, then re-reconcile.
+    if res.status == "pending":
+        st = runner.ledger.open_state() or {}
+        if st.get("submitted") and not st.get("filled"):
+            ref = st.get("execution_ref")
+            try:
+                ok = bool(runner.broker.cancel_all_symbol_orders(runner.symbol))
+            except Exception:  # noqa: BLE001
+                ok = False
+            if ok:
+                try:
+                    pos_after = runner.broker.get_position(runner.symbol)
+                except Exception:  # noqa: BLE001
+                    pos_after = None
+                    ok = False
+                if ok and pos_after is None:
+                    clear_pending = getattr(runner.broker, "clear_pending", None)
+                    if callable(clear_pending):
+                        clear_pending()
+                    runner.ledger.record_cancelled(
+                        ref, ts=int(time.time() * 1000), reason="restart_pending_cleanup"
+                    )
+                    runner._log(
+                        "order_cancelled", level="warn",
+                        execution_ref=ref, reason="restart_pending_cleanup",
+                    )
+                res = reconcile(runner.symbol, runner.ledger, runner.broker)
+            if not ok:
+                runner._log(
+                    "order_cancel_failed", level="warn",
+                    execution_ref=ref, reason="restart_pending_cleanup",
+                )
+
+    # A fill may happen while the loop is down: promote `submitted` -> `filled`.
+    if res.status == "open" and res.execution_ref and res.position is not None:
+        st = runner.ledger.open_state() or {}
+        if st.get("submitted") and not st.get("filled"):
+            sub = st.get("submitted") or {}
+            fill_ts = runner._infer_fill_ts(
+                res.position.side,
+                order_id=sub.get("order_id"),
+                since_ts=int(sub.get("ts") or 0),
+            )
+            runner.ledger.record_filled(
+                res.execution_ref, ts=fill_ts,
+                price=float(res.position.entry_price), qty=float(res.position.qty),
+                order_id=sub.get("order_id"),
+            )
+            runner._log(
+                "reconcile_filled_owner", level="warn",
+                execution_ref=res.execution_ref,
+                price=float(res.position.entry_price),
+                qty=float(res.position.qty),
+            )
+
+    # Position closed while loop was down: reconstruct exit from broker trades.
+    if res.status == "missing_position":
+        st = runner.ledger.open_state() or {}
+        sub = st.get("submitted") or {}
+        filled = st.get("filled") or {}
+        pe = st.get("partial_exit") or None
+        ref = st.get("execution_ref") or res.execution_ref
+        recover = getattr(runner.broker, "recover_exit_event", None)
+        if callable(recover) and ref and filled:
+            try:
+                eff_sl = (pe.get("new_sl") if isinstance(pe, dict) else None) or sub.get("stop_loss")
+                eff_tp = (pe.get("new_tp") if isinstance(pe, dict) else None) or sub.get("take_profit")
+                pos = Position(
+                    runner.symbol,
+                    str(sub.get("side") or "LONG"),
+                    float(filled.get("qty") or sub.get("qty") or 0.0),
+                    float(filled.get("price") or 0.0),
+                    eff_sl,
+                    eff_tp,
+                )
+                rec_kwargs: dict[str, Any] = {}
+                if _accepts_kwarg(recover, "partial_done"):
+                    rec_kwargs["partial_done"] = isinstance(pe, dict)
+                if _accepts_kwarg(recover, "partial_order_id"):
+                    rec_kwargs["partial_order_id"] = (pe.get("order_id") if isinstance(pe, dict) else None)
+                ev = recover(pos, int(filled.get("ts") or 0), **rec_kwargs)
+                if ev is not None:
+                    runner.ledger.record_closed(
+                        ref, ts=ev.ts, price=ev.price, qty=ev.qty,
+                        reason=ev.reason, fee=ev.fee,
+                        gap_stop=ev.gap_stop, bars_held=ev.bars_held,
+                    )
+                    runner._log(
+                        "reconcile_closed_from_trades", level="warn",
+                        execution_ref=ref, price=ev.price, qty=ev.qty,
+                        reason=ev.reason, fee=ev.fee,
+                    )
+                    res = reconcile(runner.symbol, runner.ledger, runner.broker)
+            except Exception as exc:  # noqa: BLE001 - keep blocked if reconstruction is uncertain
+                runner._log(
+                    "error", level="warn", reason="reconcile_recovery_failed",
+                    execution_ref=ref, detail=str(exc)[:160],
+                )
+
+    runner.reconcile_result = res
+    runner._blocked_reason = "" if res.can_trade else res.status
+    if res.execution_ref and res.status == "open":
+        runner._open = {"execution_ref": res.execution_ref}
+        try:
+            st = runner.ledger.open_state() or {}
+            filled = st.get("filled") or {}
+            sub = st.get("submitted") or {}
+            pe = st.get("partial_exit") or None
+            tracker = getattr(runner.broker, "track_existing", None)
+            fill_ts = int(filled.get("ts") or sub.get("ts") or 0)
+            eff_sl = (pe.get("new_sl") if isinstance(pe, dict) else None) or sub.get("stop_loss")
+            eff_tp = (pe.get("new_tp") if isinstance(pe, dict) else None) or sub.get("take_profit")
+            if isinstance(pe, dict):
+                runner._open["partial_done"] = True
+            if tracker is not None and res.position is not None:
+                tk_kwargs: dict[str, Any] = {"sl": eff_sl, "tp": eff_tp}
+                if _accepts_kwarg(tracker, "partial_done"):
+                    tk_kwargs["partial_done"] = isinstance(pe, dict)
+                    tk_kwargs["partial_ts"] = int((pe or {}).get("ts") or 0)
+                if _accepts_kwarg(tracker, "entry_order_id"):
+                    tk_kwargs["entry_order_id"] = filled.get("order_id")
+                if _accepts_kwarg(tracker, "partial_order_id"):
+                    tk_kwargs["partial_order_id"] = (pe.get("order_id") if isinstance(pe, dict) else None)
+                tracker(res.position, fill_ts, **tk_kwargs)
+            needs_protect = not (st.get("protected") or {}).get("ok")
+            if not needs_protect and runner.mode == "live" and res.position is not None:
+                checker = getattr(runner.broker, "has_active_exit_orders", None)
+                if callable(checker):
+                    exit_side = "SELL" if str(res.position.side).upper() == "LONG" else "BUY"
+                    try:
+                        if not bool(checker(runner.symbol, exit_side, float(res.position.qty))):
+                            needs_protect = True
+                            runner._log(
+                                "reconcile_missing_exit_orders", level="warn",
+                                execution_ref=res.execution_ref,
+                                side=res.position.side, qty=float(res.position.qty),
+                            )
+                    except Exception as exc:  # noqa: BLE001 - fail closed; _protect_open re-checks safely
+                        needs_protect = True
+                        runner._log(
+                            "reconcile_exit_orders_check_failed", level="warn",
+                            execution_ref=res.execution_ref, detail=str(exc)[:160],
+                        )
+            if needs_protect:
+                runner._open["needs_protect"] = True
+        except Exception:  # noqa: BLE001 - never block reconcile; will be retried/logged
+            runner._log("error", level="warn", reason="track_existing_failed")
+
+    runner._log(
+        "reconcile",
+        level=(None if res.can_trade else "warn"),
+        status=res.status, can_trade=res.can_trade,
+        execution_ref=res.execution_ref, detail=res.detail,
+    )
+    return res
+
+
+def adopt_submitted_position(runner: Any) -> bool:
+    """Recover an accepted entry whose fill/pending event was lost to timeout or restart."""
+    if runner._open is not None or runner._pending is not None:
+        return False
+    st = runner.ledger.open_state() or {}
+    if not st or st.get("filled") or st.get("cancelled"):
+        return False
+    ref = st.get("execution_ref")
+    if not ref:
+        return False
+    try:
+        pos = runner.broker.get_position(runner.symbol)
+    except Exception:  # noqa: BLE001 - unknown broker state; retry next tick
+        return False
+    sub = st.get("submitted") or {}
+    if pos is None:
+        resolver = getattr(runner.broker, "resolve_submitted_order", None)
+        coid = make_client_order_id(ref)
+        if callable(resolver) and coid:
+            try:
+                ostatus, order = resolver(runner.symbol, coid)
+            except Exception:  # noqa: BLE001
+                ostatus, order = "unknown", None
+            if ostatus == "not_found":
+                runner._record_entry_failure(ref, reason="ambiguous_confirmed_not_found")
+                runner._log(
+                    "order_cancelled", level="warn",
+                    execution_ref=ref, reason="ambiguous_confirmed_not_found",
+                )
+            elif ostatus == "found" and isinstance(order, dict):
+                st_str = str(order.get("status") or "").upper()
+                exec_qty = float(order.get("executedQty") or 0.0)
+                if st_str in ("CANCELED", "CANCELLED", "REJECTED", "EXPIRED") and exec_qty <= 0:
+                    runner._record_entry_failure(ref, reason="exchange_order_inactive")
+                    runner._log(
+                        "order_cancelled", level="warn",
+                        execution_ref=ref, reason="exchange_order_inactive",
+                    )
+                elif st_str in ("NEW", "PARTIALLY_FILLED"):
+                    oid = order.get("orderId")
+                    if oid is not None:
+                        otype = str(sub.get("order_type") or order.get("type") or "limit").lower()
+                        side = str(
+                            sub.get("side")
+                            or ("LONG" if str(order.get("side") or "").upper() == "BUY" else "SHORT")
+                        ).upper()
+                        qty = float(sub.get("qty") or order.get("origQty") or 0.0)
+                        entry_ref = float(sub.get("entry_ref") or order.get("price") or 0.0)
+                        sl = sub.get("stop_loss")
+                        tp = sub.get("take_profit")
+                        lp_raw = sub.get("limit_price")
+                        limit_price = (
+                            float(lp_raw) if lp_raw is not None
+                            else (float(order.get("price") or entry_ref) if otype == "limit" else None)
+                        )
+                        timeout_min = int(sub.get("pending_timeout_min") or 0)
+                        expires_ts = None
+                        if otype == "limit" and timeout_min > 0 and sub.get("ts") is not None:
+                            anchor_ts = int(sub.get("ts")) + (runner.bar_ms if runner.mode == "live" else 0)
+                            expires_ts = anchor_ts + timeout_min * 60_000
+                        placed_ts = int(
+                            order.get("transactTime") or order.get("time") or order.get("updateTime")
+                            or sub.get("ts") or 0
+                        )
+                        rehydrated_intent = None
+                        if sl is not None and tp is not None and entry_ref > 0:
+                            rehydrated_intent = OrderIntent(
+                                symbol=runner.symbol,
+                                side=side,
+                                order_type=otype,
+                                entry_ref=entry_ref,
+                                stop_loss=float(sl),
+                                take_profit=float(tp),
+                                risk_pct=float(sub.get("risk_pct") or 0.5),
+                                decision_ref=str(sub.get("decision_ref") or ""),
+                                release=str(sub.get("release") or ""),
+                                strategy=str(sub.get("strategy") or ""),
+                                priority=sub.get("priority"),
+                                source_stage=str(sub.get("source_stage") or ""),
+                                limit_price=limit_price,
+                                pending_timeout_min=timeout_min,
+                            )
+                        runner._pending = {
+                            "execution_ref": ref,
+                            "intent": rehydrated_intent,
+                            "qty": qty,
+                            "order_id": str(oid),
+                            "view": None,
+                            "order_type": otype,
+                            "limit_price": limit_price,
+                            "pending_timeout_min": timeout_min,
+                            "expires_ts": expires_ts,
+                            "client_order_id": coid,
+                        }
+                        adopt_fn = getattr(runner.broker, "adopt_pending", None)
+                        if callable(adopt_fn):
+                            adopt_fn(
+                                side=side,
+                                qty=qty,
+                                order_id=str(oid),
+                                order_type=otype,
+                                sl=(float(sl) if sl is not None else None),
+                                tp=(float(tp) if tp is not None else None),
+                                entry_ref=entry_ref,
+                                limit_price=limit_price,
+                                expires_ts=expires_ts,
+                                placed_ts=placed_ts,
+                                client_order_id=coid,
+                            )
+                        runner._log(
+                            "adopted_submitted_pending", level="warn",
+                            execution_ref=ref, order_id=str(oid), order_status=st_str,
+                            order_type=otype, qty=qty, limit_price=limit_price, expires_ts=expires_ts,
+                        )
+                        return True
+        return False
+
+    ts = runner._infer_fill_ts(
+        pos.side,
+        order_id=sub.get("order_id"),
+        since_ts=int(sub.get("ts") or 0),
+    )
+    price = float(pos.entry_price or sub.get("entry_ref") or 0.0)
+    runner.ledger.record_filled(ref, ts=ts, price=price, qty=float(pos.qty), order_id=sub.get("order_id"))
+    runner._open = {"execution_ref": ref, "intent": None, "needs_protect": True}
+    runner._pending = None
+    tracker = getattr(runner.broker, "track_existing", None)
+    if tracker is not None:
+        try:
+            tk_kwargs = {"sl": sub.get("stop_loss"), "tp": sub.get("take_profit")}
+            if _accepts_kwarg(tracker, "entry_order_id"):
+                tk_kwargs["entry_order_id"] = sub.get("order_id")
+            tracker(pos, ts, **tk_kwargs)
+        except Exception:  # noqa: BLE001
+            pass
+    runner._log(
+        "adopted_submitted_fill", level="warn", execution_ref=ref,
+        qty=pos.qty, price=price, reason="broker_position_under_submitted_ledger_owner",
+    )
+    runner._protect_open(ref, None, ts)
+    return True

@@ -109,26 +109,14 @@ def max_stablecoin_depeg_pct_for(symbol: str) -> float:
 
 
 def load_symbol_config(symbol: str, strategy: Optional[str] = None) -> dict:
-    """该标的生效执行配置：instruments 基线 ⊕ legacy symbols 文件 ⊕ strategy override.execution。
-
-    - ``strategy=None`` → 与原行为一致（legacy symbols 覆盖 instruments；无 strategy override）。
-    - strategy 给出 → 叠加 ``strategies/<strategy>/overrides/<SYMBOL>.yaml`` 的 execution/exit_policy domain。
-    """
-    from src.pipeline.overrides import _deep_merge, resolve_override
-
+    """Active execution config for `symbol`: `config/instruments.yaml` + optional legacy fallback."""
+    _ = strategy  # retained for backwards-compatible signature (Step4 per-strategy overrides retired)
     sym = str(symbol).upper()
     data = instrument_base(sym)
     legacy_path = symbol_config_path(sym)
     if legacy_path.exists():
         legacy = yaml.safe_load(legacy_path.read_text(encoding="utf-8")) or {}
         data = {**data, **legacy}
-    if strategy:
-        ex = resolve_override(strategy, sym, "execution")
-        if ex:
-            data = {**data, **ex}
-        ep = resolve_override(strategy, sym, "exit_policy")
-        if ep and isinstance(ep, dict):
-            data["exit_policy"] = _deep_merge(data.get("exit_policy") or {}, ep)
     return {"symbol": sym, **data}
 
 

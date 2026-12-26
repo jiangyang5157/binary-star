@@ -34,7 +34,7 @@ def _cfg(tmp_path, monkeypatch):
 
 def _write_strategy(cfg, *, ts=TS, key="d1", side="long", entry=100.0, sl=90.0, tp=110.0):
     p = {"stage": "strategy_decision", "key": key, "ts": ts, "symbol": ROOT,
-         "release": "xaut_pdva_short_r1", "strategy_id": "xaut_pdva_short",
+         "release": "xaut_pdva_short_r1", "strategy_id": "xaut_pdva_short", "priority": 10,
          "decision": {"action": "enter", "side": side,
                       "order_intent": {"order_type": "market", "entry": entry,
                                        "stop_loss": sl, "take_profit": tp, "risk_pct": 0.5}}}

@@ -1,0 +1,329 @@
+"""Process-wide Live & Paper Live session registry, process lock, and validators.
+
+Extracted from `live_loop.py` so single-symbol `LiveLoop` orchestration stays
+cleanly decoupled from multi-symbol lifecycle management (`start_live`,
+`start_paper_live`, `stop_live`, `live_status`, `paper_status`).
+"""
+from __future__ import annotations
+
+import fcntl
+import math
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from src.execution.brokers import Broker
+from src.pipeline.data import load_system_config
+from src.store.paths import data_root_for
+from src.utils.run_log import log_event
+
+_STAGE = "live"
+_PROCESS_LOCK_FD: Optional[int] = None
+_PROCESS_LOCK_PATH: Optional[str] = None
+
+_LIVE: Dict[str, Any] = {}
+_PAPER: Dict[str, Any] = {}
+_STARTING_LIVE: set[str] = set()
+_STARTING_PAPER: set[str] = set()
+_LOCK = threading.Lock()
+_ARMED: bool = False  # in-memory, per server process; resets on restart
+
+
+def validate_risk_pct(value) -> Optional[float]:
+    """Risk override: optional; if set must be > 0, <= 100, and one decimal place."""
+    if value is None or value == "":
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("risk_pct must be a number with one decimal place (0.1–100)")
+    if not math.isfinite(v) or v <= 0 or v > 100 or abs(v * 10 - round(v * 10)) > 1e-9:
+        raise ValueError("risk_pct must be > 0, <= 100, with one decimal place (e.g. 0.1, 0.5, 1.0)")
+    return round(v, 1)
+
+
+def validate_cap_usdt(value) -> Optional[float]:
+    """Optional cap: blank = no cap; if set must be finite and > 0."""
+    if value is None or value == "":
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("cap_usdt must be a positive number or blank")
+    if not math.isfinite(v) or v <= 0:
+        raise ValueError("cap_usdt must be > 0 (or blank for no cap)")
+    return round(v, 8)
+
+
+def _acquire_process_lock(cfg: dict) -> None:
+    """One server process may own live loops; a second process must not start another."""
+    global _PROCESS_LOCK_FD, _PROCESS_LOCK_PATH
+    if _PROCESS_LOCK_FD is not None:
+        return
+    try:
+        root = data_root_for(cfg)
+        root.mkdir(parents=True, exist_ok=True)
+        path = str(root / "live.lock")
+        fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            raise RuntimeError(
+                "another process is already running live sessions (data/live.lock); "
+                "do not start a second dashboard/server for the same DATA_ROOT"
+            )
+        os.ftruncate(fd, 0)
+        os.write(fd, f"{os.getpid()}\n".encode())
+        _PROCESS_LOCK_FD = fd
+        _PROCESS_LOCK_PATH = path
+    except RuntimeError:
+        raise
+    except Exception:  # noqa: BLE001 - lock is best-effort on unusual platforms
+        return
+
+
+def _running_loop(symbol: str) -> Optional[Any]:
+    for registry in (_LIVE, _PAPER):
+        loop = registry.get(symbol.upper())
+        if loop is not None and (loop.status().get("running") or loop.status().get("stopping")):
+            return loop
+    return None
+
+
+def _unresolved(loop: Any) -> bool:
+    """True while a loop needs operator attention: live worker, pending entry, or position."""
+    st = loop.status()
+    return bool(st.get("running") or st.get("stopping") or st.get("pending") or st.get("position"))
+
+
+def live_available() -> bool:
+    """Binance Spot Margin Cross credentials are configured (does NOT arm trading)."""
+    return bool(os.environ.get("BINANCE_API_KEY") and os.environ.get("BINANCE_API_SECRET"))
+
+
+def live_armed() -> bool:
+    """True only after explicit UI/API Arm in this server process; resets on restart."""
+    return _ARMED
+
+
+def arm_live() -> dict:
+    """Unlock per-symbol Start for this server process; does not start loops or place orders."""
+    global _ARMED
+    if not live_available():
+        raise RuntimeError("Binance Spot Margin Cross credentials not configured")
+    with _LOCK:
+        _ARMED = True
+    log_event(_STAGE, "arm", mode="live", available=True)
+    return {"armed": True}
+
+
+def disarm_live() -> dict:
+    """Stop all running loops (do NOT close positions) and return to unarmed."""
+    global _ARMED
+    with _LOCK:
+        _ARMED = False
+        loops = dict(_LIVE)
+    for sym, loop in loops.items():
+        try:
+            loop.stop()
+        except Exception:  # noqa: BLE001
+            pass
+    log_event(_STAGE, "disarm", mode="live", stopped=sorted(loops))
+    return {"armed": False, "stopped": sorted(loops)}
+
+
+def paper_live_root(cfg: Optional[dict] = None) -> Path:
+    """Root of the separate Paper Live ledger (never mixed with real live ledger)."""
+    return Path(data_root_for(cfg)) / "paper_live"
+
+
+def start_live(
+    symbol: str,
+    *,
+    risk_pct_override: Optional[float] = None,
+    cap_usdt: Optional[float] = None,
+    min_decision_ts: Optional[int] = None,
+    broker: Optional[Broker] = None,
+    cycle_fn=None,
+    decision_source=None,
+    tick_seconds: float = 15.0,
+    strategy_mode: str = "llm",
+):
+    from src.execution.live_loop import LiveLoop
+    from src.pipeline.symbol_config import load_symbol_config
+
+    symbol = symbol.upper()
+    cfg = load_system_config()
+    if not live_available():
+        raise RuntimeError("Binance Spot Margin Cross credentials not configured")
+    if str(strategy_mode).lower() != "llm" and cycle_fn is None:
+        raise RuntimeError(f"legacy python strategy_mode retired for {symbol}; use strategy_mode='llm'")
+    try:
+        load_symbol_config(symbol)
+    except Exception as exc:  # noqa: BLE001 - unregistered symbol must never start live
+        raise RuntimeError(f"live disabled for {symbol}: {exc}") from exc
+    _acquire_process_lock(cfg)
+    with _LOCK:
+        cur = _LIVE.get(symbol)
+        if cur is not None and _unresolved(cur):
+            raise RuntimeError(
+                f"live session already running or unresolved for {symbol}; "
+                "resolve pending/position before starting again"
+            )
+        if symbol in _STARTING_LIVE:
+            raise RuntimeError(f"live session is already starting for {symbol}")
+        paper_running = [s for s, lp in _PAPER.items() if _unresolved(lp)] + sorted(_STARTING_PAPER)
+        if paper_running:
+            raise RuntimeError(
+                "Paper Live session(s) running/unresolved ("
+                + ", ".join(sorted(set(paper_running)))
+                + ") — stop all sessions before switching to Live"
+            )
+        _STARTING_LIVE.add(symbol)
+    loop: Optional[LiveLoop] = None
+    try:
+        loop = LiveLoop(
+            symbol, cfg=cfg, risk_pct_override=risk_pct_override,
+            cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
+            cycle_fn=cycle_fn, decision_source=decision_source, tick_seconds=tick_seconds,
+            strategy_mode=strategy_mode, async_cycle=(cycle_fn is None),
+        )
+        loop.start()
+        if loop.cap_usdt is None and float(loop.status().get("equity_usdt") or 0.0) <= 0:
+            loop.stop()
+            raise RuntimeError("realtime equity unavailable/invalid and no cap set — Start refused; retry or set Cap")
+        with _LOCK:
+            _LIVE[symbol] = loop
+            _STARTING_LIVE.discard(symbol)
+        return loop
+    except Exception:
+        if loop is not None:
+            try:
+                loop.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        with _LOCK:
+            _STARTING_LIVE.discard(symbol)
+        raise
+
+
+def start_paper_live(
+    symbol: str,
+    *,
+    risk_pct_override: Optional[float] = None,
+    cap_usdt: Optional[float] = None,
+    equity_usdt: float = 1000.0,
+    min_decision_ts: Optional[int] = None,
+    broker: Optional[Broker] = None,
+    cycle_fn=None,
+    decision_source=None,
+    tick_seconds: float = 15.0,
+    strategy_mode: str = "llm",
+):
+    """Start a Paper Live session: same live clock/decision/risk path, PaperBroker fills,
+    separate paper ledger, no Binance credentials/arm/orders."""
+    from src.execution.live_loop import LiveLoop, latest_closed_grid_ts
+    from src.pipeline.symbol_config import load_symbol_config
+
+    symbol = symbol.upper()
+    cfg = load_system_config()
+    if str(strategy_mode).lower() != "llm" and cycle_fn is None:
+        raise RuntimeError(f"legacy python strategy_mode retired for {symbol}; use strategy_mode='llm'")
+    try:
+        load_symbol_config(symbol)
+    except Exception as exc:  # noqa: BLE001 - unregistered symbol must never start
+        raise RuntimeError(f"paper live disabled for {symbol}: {exc}") from exc
+    try:
+        eq = float(equity_usdt)
+    except (TypeError, ValueError):
+        raise ValueError("equity_usdt must be a positive number")
+    if not math.isfinite(eq) or eq <= 0:
+        raise ValueError("equity_usdt must be > 0")
+    risk_pct_override = validate_risk_pct(risk_pct_override)
+    cap_usdt = validate_cap_usdt(cap_usdt)
+    if min_decision_ts is None:
+        min_decision_ts = latest_closed_grid_ts(int(time.time() * 1000), cfg)
+    _acquire_process_lock(cfg)
+    with _LOCK:
+        live_running = [s for s, lp in _LIVE.items() if _unresolved(lp)] + sorted(_STARTING_LIVE)
+        if live_running:
+            raise RuntimeError(
+                "Live session(s) running/unresolved ("
+                + ", ".join(sorted(set(live_running)))
+                + ") — stop all sessions before switching to Paper Live"
+            )
+        cur = _PAPER.get(symbol)
+        if cur is not None and _unresolved(cur):
+            raise RuntimeError(
+                f"paper session already running or unresolved for {symbol}; "
+                "resolve pending/position before starting again"
+            )
+        if symbol in _STARTING_PAPER:
+            raise RuntimeError(f"paper session is already starting for {symbol}")
+        _STARTING_PAPER.add(symbol)
+    loop: Optional[LiveLoop] = None
+    try:
+        ledger_root = paper_live_root(cfg)
+        loop = LiveLoop(
+            symbol, cfg=cfg, risk_pct_override=risk_pct_override,
+            cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
+            cycle_fn=cycle_fn, decision_source=decision_source,
+            tick_seconds=tick_seconds, mode="paper", equity_usdt=eq,
+            ledger_root=ledger_root, strategy_mode=strategy_mode,
+        )
+        loop.start()
+        with _LOCK:
+            _PAPER[symbol] = loop
+            _STARTING_PAPER.discard(symbol)
+        return loop
+    except Exception:
+        if loop is not None:
+            try:
+                loop.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        with _LOCK:
+            _STARTING_PAPER.discard(symbol)
+        raise
+
+
+def paper_status() -> dict:
+    with _LOCK:
+        loops = dict(_PAPER)
+    return {s: loop.status() for s, loop in loops.items()}
+
+
+def stop_live(symbol: str) -> Optional[dict]:
+    """Stop the *running/stopping* session for symbol (live or paper; never both)."""
+    sym = symbol.upper()
+    with _LOCK:
+        loop = None
+        for registry in (_LIVE, _PAPER):
+            lp = registry.get(sym)
+            if lp is not None and (lp.status().get("running") or lp.status().get("stopping")):
+                loop = lp
+                break
+        if loop is None:
+            return None
+    out = loop.stop()
+    st = loop.status()
+    unresolved = bool(st.get("stopping") or st.get("pending") or st.get("position"))
+    with _LOCK:
+        if not unresolved:
+            _LIVE.pop(sym, None)
+            _PAPER.pop(sym, None)
+    return out
+
+
+def live_status() -> dict:
+    with _LOCK:
+        loops = dict(_LIVE)
+    return {s: loop.status() for s, loop in loops.items()}
+
+
+def get_live(symbol: str) -> Optional[Any]:
+    with _LOCK:
+        return _LIVE.get(symbol.upper())

@@ -1,0 +1,411 @@
+"""Dashboard analytics & data-health API routes (`/audits`, `/performance`, `/data`).
+
+Extracted from `dashboard.py`. Resolves shared helpers via `src.dashboard.api.dashboard`
+so module-level monkeypatches in unit tests apply uniformly.
+"""
+from __future__ import annotations
+
+import glob
+import time
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, HTTPException, Query, Request
+
+from src.execution.audit_params import cost_model, taker_fee_rate
+from src.execution.exit_policies import load_one_shot_exit_config
+from src.execution.ledger import ExecutionLedger
+from src.pipeline.llm_strategy.light_gate import DEFAULT_LIGHT_GATE, load_light_gate_config
+from src.pipeline.llm_strategy.runner import load_llm_strategy_config
+from src.pipeline.llm_strategy.validation import DEFAULT_HARD_GUARD, load_hard_guard_config
+from src.pipeline.symbol_config import load_instruments
+from src.store import artifacts
+from src.store.history import interval_ms
+from src.store.paths import data_root_for, klines_path
+
+router = APIRouter()
+
+
+def _d():
+    from src.dashboard.api import dashboard as mod
+
+    return mod
+
+
+def _last_kline_ts(symbol: str, interval: str, cfg: dict) -> Optional[int]:
+    """Read the last closed bar open_time from jsonl in O(1) seek from EOF."""
+    import json as _json
+
+    p = klines_path(symbol, interval, cfg)
+    if not p.is_file():
+        return None
+    try:
+        with p.open("rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            if size <= 0:
+                return None
+            f.seek(max(0, size - 4096))
+            chunk = f.read().decode("utf-8", errors="ignore").strip().splitlines()
+            for line in reversed(chunk):
+                if line.strip():
+                    rec = _json.loads(line)
+                    ot = int(rec.get("open_time") or 0)
+                    if ot > 0:
+                        return ot
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _forecast_freshness(symbol: str, root: Path) -> dict:
+    """Fast filename-only TimesFM forecast coverage check for one symbol."""
+    from src.pipeline.forecast.contract import standard_forecast_spec_ids
+
+    specs = list(standard_forecast_spec_ids(symbol).values())
+    latest_names: List[str] = []
+    ready = 0
+    for sp in specs:
+        d = root / "forecast_input" / sp
+        if d.is_dir():
+            files = sorted(d.glob("*.json"))
+            if files:
+                ready += 1
+                latest_names.append(files[-1].name[:16])
+    return {
+        "targets_ready": ready,
+        "targets_total": len(specs),
+        "last": max(latest_names) if latest_names else None,
+    }
+
+
+@router.get("/audits")
+def dashboard_audits(
+    symbol: Optional[str] = None,
+    outcome: Optional[str] = None,
+    basis: str = Query("all", pattern="^(all|research|llm|actual)$"),
+    mode: str = Query("", pattern="^(|live|paper)$"),
+    limit: int = Query(200, ge=1, le=1000),
+) -> dict:
+    d = _d()
+    rows = []
+    for s in d._symbols():
+        stages = []
+        if basis in ("all", "llm", "research"):
+            stages.append("llm_outcome_audit")
+        if basis in ("all", "research"):
+            stages.append("portfolio_outcome_audit")
+        if basis in ("all", "actual"):
+            stages.append("execution_outcome_audit")
+        for stage in stages:
+            rows.extend(d._audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
+    if basis in ("all", "actual"):
+        rows.extend(d._paper_live_actual_rows())
+    rows.sort(key=lambda r: (int(r.get("exit_ts") or r.get("ts") or 0)), reverse=True)
+    if symbol:
+        rows = [r for r in rows if r["symbol"] == symbol.upper()]
+    if outcome:
+        rows = [r for r in rows if r["exit_reason"] == outcome]
+    if mode:
+        rows = [r for r in rows if str(r.get("mode") or "") == mode]
+    counts = {
+        "all": len(rows),
+        "research": sum(1 for r in rows if not r.get("actual")),
+        "llm": sum(1 for r in rows if r.get("basis") == "llm_counterfactual"),
+        "actual": sum(1 for r in rows if r.get("actual")),
+        "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
+        "be_n": sum(1 for r in rows if r.get("exit_reason") == "be"),
+        "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
+        "manual_n": sum(1 for r in rows if r.get("exit_reason") == "manual"),
+        "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
+        "partial_n": sum(1 for r in rows if r.get("partial_done")),
+    }
+    ab = "executed_order (actual " + (mode if mode else "paper/live") + ")" if mode else "executed_order (paper/live)"
+    return {
+        "total": len(rows), "rows": rows[:limit], "symbols": d._symbols(), "limit": limit,
+        "basis": basis, "mode": mode or "all", "counts": counts, "actual_basis": ab,
+    }
+
+
+@router.post("/audits/run")
+def dashboard_run_audits(
+    request: Request,
+    symbol: Optional[str] = Query(None),
+    engine: str = Query("llm", pattern="^(llm|legacy)$"),
+) -> dict:
+    d = _d()
+    cfg = d.load_system_config()
+    rid = d._req_id(request)
+    try:
+        if engine == "legacy":
+            raise HTTPException(
+                status_code=400,
+                detail="legacy Step4 portfolio_outcome_audit has been retired; use engine=llm",
+            )
+        if symbol and symbol.strip():
+            sym = symbol.strip().upper()
+            out = d.audit_llm_symbol(sym, cfg, write=True, flow_id=rid)
+            d._action(request, "audit_run", symbol=sym, engine="llm", result=out)
+            return out
+        out = d.audit_llm_all(d._symbols(), cfg, write=True, flow_id=rid)
+        d._action(request, "audit_run", symbol="ALL", engine="llm", result=out)
+        return out
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        d._action(request, "action_error", level="error", action="audit_run",
+                  symbol=(symbol or "ALL").upper(), error=str(e)[:300])
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/audits/run-actual")
+def dashboard_run_actual_audits(request: Request, symbol: str = Query(...)) -> dict:
+    d = _d()
+    cfg = d.load_system_config()
+    rid = d._req_id(request)
+    try:
+        out = d.audit_actual_symbol(symbol, cfg, write=True, flow_id=rid)
+        d._action(request, "actual_audit_run", symbol=symbol.upper(), result=out, run_id=None)
+        return out
+    except Exception as e:  # noqa: BLE001
+        d._action(request, "action_error", level="error", action="actual_audit_run",
+                  symbol=symbol.upper(), error=str(e)[:300])
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/performance")
+def dashboard_performance(
+    symbol: Optional[str] = None,
+    basis: str = Query("actual", pattern="^(actual|llm|research|all)$"),
+    mode: str = Query("", pattern="^(|live|paper)$"),
+    days: Optional[int] = Query(None, ge=1, le=3650),
+) -> dict:
+    d = _d()
+    rows = []
+    for s in d._symbols():
+        stages = []
+        if basis in ("llm", "research", "all"):
+            stages.append("llm_outcome_audit")
+        if basis in ("research", "all"):
+            stages.append("portfolio_outcome_audit")
+        if basis in ("actual", "all"):
+            stages.append("execution_outcome_audit")
+        for stage in stages:
+            rows.extend(d._audit_outcome_view(a) for a in artifacts.list_artifacts(stage, s))
+    if basis in ("actual", "all"):
+        rows.extend(d._paper_live_actual_rows())
+    if symbol:
+        rows = [r for r in rows if r["symbol"] == symbol.upper()]
+    if mode:
+        rows = [r for r in rows if str(r.get("mode") or "") == mode]
+    if days is not None:
+        cutoff_ms = int(time.time() * 1000) - int(days) * 86_400_000
+        rows = [r for r in rows if int(r.get("exit_ts") or r.get("ts") or 0) >= cutoff_ms]
+    rows.sort(key=lambda r: int(r.get("exit_ts") or r.get("ts") or 0))
+    rs = [float(r.get("pnl_r") or 0.0) for r in rows]
+    n = len(rows)
+    wins = [x for x in rs if x > 0]
+    losses = [x for x in rs if x <= 0]
+    cum = 0.0
+    peak = 0.0
+    mdd = 0.0
+    eq = []
+    cum_usdt = 0.0
+    usdt_available = bool(rows) and all(r.get("net_usdt") is not None for r in rows)
+    risk_available = bool(rows) and all(r.get("risk_usdt") is not None for r in rows)
+    for i, r in enumerate(rows):
+        x = rs[i]
+        cum += x
+        if usdt_available:
+            cum_usdt += float(r.get("net_usdt") or 0.0)
+        peak = max(peak, cum)
+        mdd = min(mdd, cum - peak)
+        eq.append({
+            "i": len(eq), "r": round(cum, 4), "usdt": round(cum_usdt, 4) if usdt_available else None,
+            "dd_r": round(cum - peak, 4),
+            "exit_ts": int(r.get("exit_ts") or r.get("ts") or 0),
+            "symbol": r.get("symbol"), "release": r.get("release"), "side": r.get("side"),
+            "order_type": r.get("order_type"), "partial_done": bool(r.get("partial_done")),
+            "exit_reason": r.get("exit_reason"), "pnl_r": r.get("pnl_r"), "net_usdt": r.get("net_usdt"),
+            "decision_ref": r.get("decision_ref"), "execution_ref": r.get("execution_ref"),
+            "mode": r.get("mode"), "actual": bool(r.get("actual")), "basis": r.get("basis"),
+        })
+    pos = sum(wins)
+    neg = sum(losses)
+
+    def _grp(key, *, rich: bool = False):
+        out: Dict[str, list] = {}
+        for r in rows:
+            raw_k = r.get(key)
+            k = str(raw_k) if raw_k not in (None, "") else "unknown"
+            out.setdefault(k, []).append(r)
+        res = {}
+        for k, v in sorted(out.items()):
+            v_rs = [float(x.get("pnl_r") or 0.0) for x in v]
+            v_pos = sum(x for x in v_rs if x > 0)
+            v_neg = sum(x for x in v_rs if x <= 0)
+            item: Dict[str, Any] = {
+                "n": len(v),
+                "net_r": round(sum(v_rs), 4),
+                "win_rate": round(sum(1 for x in v_rs if x > 0) / len(v), 4) if v else None,
+            }
+            if rich:
+                v_usdt_ok = all(x.get("net_usdt") is not None for x in v)
+                item.update({
+                    "net_usdt": round(sum(float(x.get("net_usdt") or 0.0) for x in v), 4) if v_usdt_ok else None,
+                    "pf": round(v_pos / abs(v_neg), 4) if v_neg < 0 else None,
+                    "tp_n": sum(1 for x in v if x.get("exit_reason") == "tp"),
+                    "be_n": sum(1 for x in v if x.get("exit_reason") == "be"),
+                    "sl_n": sum(1 for x in v if x.get("exit_reason") == "sl"),
+                    "manual_n": sum(1 for x in v if x.get("exit_reason") == "manual"),
+                    "partial_n": sum(1 for x in v if x.get("partial_done")),
+                })
+            res[k] = item
+        return res
+
+    partial_n = sum(1 for r in rows if r.get("partial_done"))
+    label = {
+        "actual": "executed_order (actual " + (mode if mode else "paper/live") + ")",
+        "llm": "llm_counterfactual (Live + Single Run · One-Shot)",
+        "research": "selected_decision (counterfactual)",
+        "all": "actual + counterfactual",
+    }[basis]
+    return {
+        "n": n, "net_r": round(sum(rs), 4), "avg_r": round(sum(rs) / n, 4) if n else None,
+        "win_rate": round(len(wins) / n, 4) if n else None,
+        "gross_r": round(sum(float(r.get("gross_r") or 0) for r in rows), 4),
+        "fee_r": round(sum(float(r.get("fee_r") or 0) for r in rows), 4),
+        "pf": round(pos / abs(neg), 4) if neg < 0 else None,
+        "net_usdt": round(cum_usdt, 4) if usdt_available else None,
+        "risk_usdt": round(sum(float(r.get("risk_usdt") or 0) for r in rows), 4) if risk_available else None,
+        "worst_r": round(min(rs), 4) if rs else None, "max_dd_r": round(mdd, 4),
+        "tp_n": sum(1 for r in rows if r.get("exit_reason") == "tp"),
+        "be_n": sum(1 for r in rows if r.get("exit_reason") == "be"),
+        "sl_n": sum(1 for r in rows if r.get("exit_reason") == "sl"),
+        "manual_n": sum(1 for r in rows if r.get("exit_reason") == "manual"),
+        "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
+        "partial_n": partial_n,
+        "one_shot_rate": round(partial_n / n, 4) if n else None,
+        "days": days,
+        "basis": basis, "mode": mode or "all", "basis_label": label, "actual": basis == "actual",
+        "execution_ref": None if basis in ("research", "llm") else "per-row",
+        "equity": eq, "by_symbol": _grp("symbol", rich=True),
+        "by_order_type": _grp("order_type"), "by_release": _grp("release"),
+        "by_side": _grp("side"), "by_outcome": _grp("exit_reason"),
+        "trades": list(reversed(rows[-200:])),
+        "symbols": d._symbols(),
+    }
+
+
+@router.get("/data")
+def dashboard_data() -> dict:
+    from src.pipeline import profile as _profile
+
+    d = _d()
+    cfg = d.load_system_config()
+    prof = _profile.active_profile(cfg)
+    root = data_root_for(cfg)
+    macro_iv = str(prof.get("macro") or "1h")
+    micro_iv = str(prof.get("micro") or "15m")
+    macro_ms = interval_ms(macro_iv)
+    try:
+        llm_cfg = load_llm_strategy_config()
+    except Exception:  # noqa: BLE001
+        llm_cfg = {}
+    os_cfg = load_one_shot_exit_config()
+    fee_rate = taker_fee_rate()
+    try:
+        lg = load_light_gate_config()
+    except Exception:  # noqa: BLE001
+        lg = DEFAULT_LIGHT_GATE
+    try:
+        hg = load_hard_guard_config()
+    except Exception:  # noqa: BLE001
+        hg = DEFAULT_HARD_GUARD
+    runtime = {
+        "llm": {
+            "provider": llm_cfg.get("provider"),
+            "model": llm_cfg.get("model"),
+            "prompt_id": llm_cfg.get("prompt_id"),
+            "prompt_path": llm_cfg.get("prompt_path"),
+            "temperature": llm_cfg.get("temperature"),
+            "thinking": llm_cfg.get("thinking"),
+            "reasoning_effort": llm_cfg.get("reasoning_effort"),
+            "max_output_tokens": llm_cfg.get("max_output_tokens"),
+            "timeout_seconds": llm_cfg.get("timeout_seconds"),
+            "channel": llm_cfg.get("channel"),
+        },
+        "light_gate": {
+            **lg.to_dict(),
+            "order_cooldown_hours": round(lg.order_cooldown_ms(macro_ms) / 3_600_000.0, 2),
+            "hold_cooldown_hours": round(lg.hold_cooldown_ms(macro_ms) / 3_600_000.0, 2),
+        },
+        "exit_policy": {
+            "taker_fee_rate": fee_rate,
+            "round_trip_fee_pct": round(fee_rate * 200.0, 4),
+            "one_shot": asdict(os_cfg) if os_cfg is not None else {"enabled": False},
+        },
+        "hard_guard": hg.to_dict(),
+        "cross_assets": list(((cfg.get("data") or {}).get("cross_assets") or [])),
+    }
+    inst_reg = load_instruments()
+    instruments: Dict[str, dict] = {}
+    for s in d._symbols():
+        base = inst_reg.get(s) or {}
+        cm = cost_model(s)
+        instruments[s] = {
+            "execution_symbol": cm.get("execution_symbol") or s,
+            "precision_qty": base.get("precision_qty"),
+            "precision_price": base.get("precision_price"),
+            "min_order_qty": base.get("min_order_qty"),
+            "sl_slippage_buffer": cm.get("sl_slippage_buffer"),
+            "maker_fee_rate": cm.get("maker_fee_rate"),
+            "taker_fee_rate": cm.get("taker_fee_rate"),
+            "maker_fee_pct": round(float(cm.get("maker_fee_rate") or 0.0) * 100.0, 4),
+            "taker_fee_pct": round(float(cm.get("taker_fee_rate") or 0.0) * 100.0, 4),
+            "round_trip_fee_pct": round((float(cm.get("maker_fee_rate") or 0.0) + float(cm.get("taker_fee_rate") or 0.0)) * 100.0, 4),
+        }
+    out = {
+        "symbols": {},
+        "profile": {
+            "id": prof.get("id"), "micro": micro_iv, "macro": macro_iv,
+            "decision_interval_minutes": int(macro_ms // 60_000),
+            "micro_interval_minutes": prof.get("decision_interval_minutes"),
+            "audit_timeout_macro_bars": prof.get("audit_timeout_macro_bars"),
+        },
+        "runtime": runtime,
+        "instruments": instruments,
+        "bindings": d._bindings(), "live_wired": d.live_available(),
+        "live_available": d.live_available(), "live_armed": d.live_available(),
+        "live_enabled": d.live_available(),
+        "paper_only": False, "actual_basis": "executed_order (paper/live)",
+    }
+    paper_root = d.paper_live_root(cfg)
+    for s in d._symbols():
+        obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))
+        dec_counts = {
+            st: len(artifacts.list_artifacts(st, s))
+            for st in ("portfolio_decision", "strategy_decision",
+                       "portfolio_outcome_audit", "llm_outcome_audit",
+                       "execution_outcome_audit")
+        }
+        dec_counts["llm_strategy_run"] = len(glob.glob(str(root / s / "llm_strategy_run" / "*.json")))
+        led = ExecutionLedger(s, root=root)
+        paper_led = ExecutionLedger(s, root=paper_root)
+        out["symbols"][s] = {
+            "observations": len(obs),
+            "first": Path(obs[0]).name[:15] if obs else None,
+            "last": Path(obs[-1]).name[:15] if obs else None,
+            "raw_last_micro": _last_kline_ts(s, micro_iv, cfg),
+            "raw_last_macro": _last_kline_ts(s, macro_iv, cfg),
+            "forecast": _forecast_freshness(s, root),
+            "decisions": dec_counts,
+            "ledger": {
+                "submitted": sum(1 for e in led.events() if e.get("type") == "submitted"),
+                "closed": len(led.closed_trades()), "open": bool(led.open_state()),
+                "paper_closed": len(paper_led.closed_trades()),
+                "paper_open": bool(paper_led.open_state()),
+            },
+        }
+    return out

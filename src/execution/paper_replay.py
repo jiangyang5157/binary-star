@@ -16,8 +16,8 @@ from src.execution.execution_runner import ExecutionRunner
 from src.execution.exit_policies import FixedSlTpPolicy
 from src.execution.ledger import ExecutionLedger
 from src.execution.paper_broker import PaperBroker
+from src.execution.audit_params import cost_model
 from src.pipeline.data import load_system_config
-from src.pipeline.strategy_decision.config import cost_model
 from src.stages import common
 from src.store import artifacts
 from src.store.history import load_klines

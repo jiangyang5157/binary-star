@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` · **429 tests passed** · `scripts/config_validate.py` 0 errors / 0 warnings.
+> **Snapshot**: branch `exp` · **390 tests passed** (after retiring 40 legacy Step4 tests & ~6,500 lines of Step4 dead code) · `scripts/config_validate.py` 0 errors / 0 warnings.
 > **Live status**: 5-symbol Real Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md) · archive: [`docs/archive/TODO-2026-12-20.md`](docs/archive/TODO-2026-12-20.md).
 
@@ -110,10 +110,15 @@
 - [x] **Architectural Elegance & Flexibility Polish (Completed 2026-12-26)**:
   1. **YAML Single Source of Truth**: moved `light_gate` & `hard_guard` configs into `config/llm_strategy.yaml` with validated loaders (`load_light_gate_config`, `load_hard_guard_config`) wired into LiveLoop, Hard Guard, `/api/data`, and `config_validate.py`.
   2. **Dynamic Forecast 1h Templates**: replaced 20 redundant per-symbol forecast YAMLs with 4 canonical 1h templates synthesized dynamically for any symbol in `config/instruments.yaml` (adding a new coin now needs only 1 edit in `instruments.yaml`).
-  3. **Legacy Research Archival**: archived 48 historical BTC/XAUT ablation YAMLs into `config/forecast_inputs/archive/` with seamless fallback for reproducibility tests.
-  4. **God-Module Decomposition**: extracted `stablecoin_fx.py`, `exit_classifier.py`, `one_shot_manager.py`, `live_snapshot.py`, and split `dashboard.js` (1,186 lines) into 5 focused JS modules (`dash_core.js`, `dash_views.js`, `dash_analytics.js`, `dash_live.js`, `dashboard.js`).
-  5. **TimesFM Warm Worker & Live Batch Controls**: added lazy persistent `.venv-forecast` warm worker (`src/pipeline/forecast/warm_worker.py`, 10-min idle auto-exit + automatic one-shot fallback) and persistent Live Session Presets (`<DATA_ROOT>/live_presets.json`) + explicit-confirmation `Save Preset` / `Start All` / `Stop All` API & `/live` controls.
-- [x] **Tests**: 429 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+  3. **Full Legacy Step4 & Research Archival/Removal**: archived 48 historical BTC/XAUT forecast ablation YAMLs into `config/forecast_inputs/archive/`, and cleanly removed retired Step4 Python rules (`src/pipeline/strategy_decision/`, `src/pipeline/overrides.py`, `src/stages/strategy_decision.py`, `src/stages/portfolio_outcome_audit.py`, `config/strategies/`, `config/strategy_decision.yaml`, 8 legacy Step4 scripts, and 8 Step4-only test files — preserved in Git history).
+  4. **Deep God-Module Decomposition (Zero 1,000-Line Files Remaining)**:
+     - `src/dashboard/api/dashboard.py` (1,097 → 471 lines) split with `analytics_routes.py` (411) & `live_routes.py` (443).
+     - `src/execution/binance_broker.py` (1,188 → 801 lines) split with `stablecoin_fx.py`, `exit_classifier.py`, `binance_orders.py`.
+     - `src/execution/execution_runner.py` (1,141 → 616 lines) split with `one_shot_manager.py`, `runner_reconcile.py`.
+     - `src/execution/live_loop.py` (1,164 → 670 lines) split with `live_snapshot.py`, `live_registry.py`.
+     - `src/dashboard/static/dashboard.js` (1,186 → 145 lines) split into 5 page-scoped JS modules (`dash_core.js`, `dash_views.js`, `dash_analytics.js`, `dash_live.js`, `dashboard.js`).
+  5. **TimesFM Warm Worker & Named Multi-Presets + Batch Controls**: added lazy persistent `.venv-forecast` warm worker (`src/pipeline/forecast/warm_worker.py`, 10-min idle auto-exit + automatic one-shot fallback) and `live_presets/v2` named multi-presets (`GET/POST /api/live/presets`, `POST /api/live/presets/select`, `DELETE /api/live/presets/{name}`) + explicit-confirmation `Start All` / `Stop All` on `/live`.
+- [x] **Tests**: 390 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 

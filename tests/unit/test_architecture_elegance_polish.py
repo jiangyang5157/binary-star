@@ -238,3 +238,59 @@ def test_live_presets_and_batch_start_stop_api(tmp_path, monkeypatch):
     assert r3.status_code == 200
     assert r3.json()["stopped"] == ["ETHUSDT"]
     assert stopped_calls == ["ETHUSDT"]
+
+
+def test_named_multi_presets_save_select_delete_and_start_all(tmp_path, monkeypatch):
+    cfg = {"data": {"root": str(tmp_path)}}
+    monkeypatch.setattr(dashboard_api, "load_system_config", lambda: cfg)
+    monkeypatch.setattr(dashboard_api, "_symbols", lambda: ["BTCUSDT", "ETHUSDT"])
+    monkeypatch.setattr(live_presets, "load_system_config", lambda: cfg)
+
+    client = TestClient(app)
+
+    # Save a custom named preset
+    r_save = client.post(
+        "/api/live/presets",
+        json={
+            "name": "conservative_600",
+            "symbols": {
+                "BTCUSDT": {"cap_usdt": 600.0, "risk_pct": 0.5, "strategy_mode": "llm"},
+                "ETHUSDT": {"cap_usdt": 600.0, "risk_pct": 0.5, "strategy_mode": "llm"},
+            },
+        },
+    )
+    assert r_save.status_code == 200
+    d_save = r_save.json()
+    assert d_save["active_preset"] == "conservative_600"
+    assert d_save["preset_names"] == ["default", "conservative_600"]
+    assert d_save["symbols"]["BTCUSDT"]["cap_usdt"] == 600.0
+
+    # Switch back to default preset
+    r_sel = client.post("/api/live/presets/select", json={"name": "default"})
+    assert r_sel.status_code == 200
+    assert r_sel.json()["active_preset"] == "default"
+    assert r_sel.json()["symbols"]["BTCUSDT"]["cap_usdt"] == 1000.0
+
+    # Start-all targeting explicit named preset
+    started = []
+
+    def fake_start_paper(sym, *, risk_pct_override=None, cap_usdt=None, equity_usdt=1000.0, strategy_mode="llm"):
+        started.append((sym, cap_usdt, risk_pct_override))
+        return SimpleNamespace(status=lambda: {"run_id": f"r_{sym}", "running": True})
+
+    monkeypatch.setattr(dashboard_api, "start_paper_live", fake_start_paper)
+    monkeypatch.setattr(dashboard_api, "live_status", lambda: {})
+    monkeypatch.setattr(dashboard_api, "paper_status", lambda: {})
+    r_go = client.post("/api/live/start-all", json={"mode": "paper", "preset": "conservative_600"})
+    assert r_go.status_code == 200
+    assert started == [("BTCUSDT", 600.0, 0.5), ("ETHUSDT", 600.0, 0.5)]
+
+    # Cannot delete built-in default preset
+    r_bad = client.delete("/api/live/presets/default")
+    assert r_bad.status_code == 400
+
+    # Delete custom named preset succeeds
+    r_del = client.delete("/api/live/presets/conservative_600")
+    assert r_del.status_code == 200
+    assert r_del.json()["preset_names"] == ["default"]
+    assert r_del.json()["active_preset"] == "default"

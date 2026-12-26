@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.execution.bar_simulator import simulate_selected
 from src.execution.binance_broker import BinanceMarginBroker
 from src.execution.brokers import BrokerEvent, Position
 from src.execution.decision_sources import DecisionView, StrategyDecisionSource
@@ -18,9 +19,6 @@ from src.execution.intents import OrderIntent
 from src.execution.ledger import ExecutionLedger
 from src.execution.paper_broker import PaperBroker
 from src.pipeline.data import load_system_config
-from src.pipeline.strategy_decision import builder as sb
-from src.pipeline.strategy_decision.config import cost_model, load_decision_config, validate_decision_config
-from src.pipeline.strategy_decision.outcome_audit import simulate_selected
 from src.store import artifacts
 
 ROOT = "XAUTUSDT"
@@ -78,24 +76,6 @@ def test_limit_intent_validation_and_decision_source_mapping(tmp_path, monkeypat
     assert v is not None and v.intent is not None
     assert v.intent.order_type == "limit" and v.intent.limit_price == 99.0
     assert v.intent.pending_timeout_min == 45 and v.intent.entry_ref == 99.0
-
-
-def test_order_type_config_contract_and_default_behavior():
-    b = load_decision_config(path="research/step4/base/strategy_decision.macro_pullback_btc_v1.yaml")
-    assert b["order_types"] == ["market"] and b["default_order_type"] == "market"
-    assert load_decision_config("BTCUSDT")["order_types"] == ["market"]
-    assert load_decision_config("BTCUSDT")["default_order_type"] == "market"
-    assert load_decision_config("XAUTUSDT")["order_types"] == ["market"]
-    assert load_decision_config("XAUTUSDT")["default_order_type"] == "market"
-    # vp reference emits limit; its base declares [limit]
-    vp = load_decision_config(path="research/step4/base/strategy_decision.vp_regime.yaml")
-    assert vp["order_types"] == ["limit"] and vp["default_order_type"] == "limit"
-    bad = copy.deepcopy(b); bad["order_types"] = ["limit"]; bad["default_order_type"] = "limit"
-    with pytest.raises(ValueError):
-        validate_decision_config(bad)  # params.order_type=market not allowed
-    bad2 = copy.deepcopy(b); bad2["default_order_type"] = "limit"
-    with pytest.raises(ValueError):
-        validate_decision_config(bad2)
 
 
 def test_paper_broker_limit_touch_and_expiry():

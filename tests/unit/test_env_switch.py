@@ -55,8 +55,8 @@ def test_apply_switch_args_auto_root_and_validation(monkeypatch):
 
 
 @pytest.mark.parametrize("mod", [
-    "src.stages.history", "src.stages.observation", "src.stages.strategy_decision",
-    "src.stages.portfolio_outcome_audit", "src.stages.execution_outcome_audit",
+    "src.stages.history", "src.stages.observation",
+    "src.stages.llm_outcome_audit", "src.stages.execution_outcome_audit",
 ])
 def test_stage_cli_exposes_switch_flags(mod, capsys):
     m = importlib.import_module(mod)
