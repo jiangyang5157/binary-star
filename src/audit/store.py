@@ -29,7 +29,8 @@ def is_filled_audit(record: dict) -> bool:
     """Return True if an audit payload or flattened view represents a filled trade (not `no_fill`)."""
     if not isinstance(record, dict):
         return False
-    out = record.get("outcome") if isinstance(record.get("outcome"), dict) else record
+    raw_out = record.get("outcome")
+    out: dict[str, Any] = raw_out if isinstance(raw_out, dict) else record
     if out.get("filled") is False:
         return False
     reason = str(out.get("exit_reason") or "").strip().lower()

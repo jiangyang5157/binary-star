@@ -44,8 +44,8 @@ def build_lifecycle(loop: LiveLoopSnapshotHost, st: dict) -> Optional[dict]:
         }
     if s is None and dec is None:
         return None
-    submitted = bool(s and s.get("submitted"))
-    filled = bool(s and s.get("filled"))
+    submitted = (s or {}).get("submitted")
+    filled = (s or {}).get("filled")
     protected = (s or {}).get("protected") or {}
     closed = (s or {}).get("closed") or None
     cancelled = (s or {}).get("cancelled") or None
@@ -68,9 +68,9 @@ def build_lifecycle(loop: LiveLoopSnapshotHost, st: dict) -> Optional[dict]:
 
     # pending/order
     if submitted:
-        ts = (s.get("submitted") or {}).get("ts")
+        ts = submitted.get("ts")
         if cancelled:
-            nodes["pending"] = node("fail", (cancelled or {}).get("ts"), "cancelled " + str(cancelled.get("reason") or ""))
+            nodes["pending"] = node("fail", cancelled.get("ts"), "cancelled " + str(cancelled.get("reason") or ""))
         elif pending_ref == ref and not filled:
             nodes["pending"] = node("active", ts, "order submitted")
         else:
@@ -80,8 +80,7 @@ def build_lifecycle(loop: LiveLoopSnapshotHost, st: dict) -> Optional[dict]:
 
     # entered
     if filled:
-        f = s.get("filled") or {}
-        nodes["entered"] = node("done", f.get("ts"), f"{f.get('qty')} @ {f.get('price')}")
+        nodes["entered"] = node("done", filled.get("ts"), f"{filled.get('qty')} @ {filled.get('price')}")
     else:
         nodes["entered"] = node("pending")
 
@@ -92,7 +91,7 @@ def build_lifecycle(loop: LiveLoopSnapshotHost, st: dict) -> Optional[dict]:
             "OCO " + ("ok" if protected.get("ok") else "failed"),
         )
     elif closed:
-        nodes["protected"] = node("done", (s.get("submitted") or {}).get("ts"), "closed (no protect record)")
+        nodes["protected"] = node("done", (submitted or {}).get("ts"), "closed (no protect record)")
     else:
         nodes["protected"] = node("pending")
 
@@ -140,14 +139,14 @@ def build_open_risk(loop: LiveLoopSnapshotHost) -> tuple[float, float, float]:
                 entry = float(filled.get("price") or sub.get("limit_price") or sub.get("entry_ref") or 0)
                 if isinstance(pe, dict):
                     if pe.get("remaining_qty") is not None:
-                        qty = max(0.0, float(pe.get("remaining_qty")))
+                        qty = max(0.0, float(pe["remaining_qty"]))
                     if pe.get("new_sl") is not None:
-                        sl = float(pe.get("new_sl"))
+                        sl = float(pe["new_sl"])
             else:
                 qty = float(sub.get("qty") or 0)
                 otype = str(sub.get("order_type") or "").lower()
                 if otype == "limit" and sub.get("limit_price") is not None:
-                    entry = float(sub.get("limit_price"))
+                    entry = float(sub["limit_price"])
                 else:
                     entry = float(sub.get("entry_ref") or 0)
             if side == "LONG":
@@ -180,7 +179,7 @@ def build_pending_order_snapshot(loop: LiveLoopSnapshotHost, pending_ref: Any) -
         if runner_p and runner_p.get("execution_ref") == pending_ref and runner_p.get("expires_ts") is not None:
             exp = int(runner_p["expires_ts"])
         elif otype == "limit" and timeout > 0 and sub.get("ts") is not None:
-            anchor = int(sub.get("ts")) + (loop._bar_ms if loop.mode == "live" else 0)
+            anchor = int(sub["ts"]) + (loop._bar_ms if loop.mode == "live" else 0)
             exp = anchor + timeout * 60_000
         return {
             "execution_ref": pending_ref, "side": sub.get("side"), "qty": sub.get("qty"),

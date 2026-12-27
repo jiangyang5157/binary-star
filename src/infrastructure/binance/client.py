@@ -344,6 +344,7 @@ class BinanceFuturesClient(AbstractExchangeClient):
                         logger.warning(f"OI snapshot malformed | symbol={symbol}")
                         return []
                     return [OpenInterestData(symbol=symbol, open_interest=val, timestamp=ts)]
+            return []
         except (ClientError, ServerError, requests.exceptions.RequestException) as e:
             logger.error(f"OI fetch failed | symbol={symbol} | error={getattr(e, 'error_message', None) or getattr(e, 'message', None) or e}", exc_info=True)
             return []

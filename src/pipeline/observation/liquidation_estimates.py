@@ -180,8 +180,8 @@ def build_liquidation_estimates(
         return _empty(ts, "invalid_kline_values")
 
     derived = derived or {}
-    oi = _series(derived.get("open_interest"), "open_interest", ts)
-    taker = _series(derived.get("taker_long_short_ratio"), "long_short_ratio", ts)
+    oi = _series(derived.get("open_interest") or [], "open_interest", ts)
+    taker = _series(derived.get("taker_long_short_ratio") or [], "long_short_ratio", ts)
     if not oi:
         return _empty(ts, "missing_open_interest")
     if not taker:

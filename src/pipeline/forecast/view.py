@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from src.pipeline.data import load_system_config
 from src.store.io import last_jsonl_record as _store_last_jsonl_record, read_json
@@ -227,10 +227,12 @@ def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
         if not isinstance(meta, dict):
             continue
         spec_id = str(meta.get("spec_id") or "")
+        verdict_key = str(meta.get("verdict") or "")
+        verdict_label, severity = VERDICT_LABELS.get(verdict_key, (verdict_key, "neutral"))
         research = {
             "verdict": meta.get("verdict"),
-            "verdict_label": VERDICT_LABELS.get(meta.get("verdict"), (meta.get("verdict"), "neutral"))[0],
-            "severity": VERDICT_LABELS.get(meta.get("verdict"), ("", "neutral"))[1],
+            "verdict_label": verdict_label,
+            "severity": severity,
             "coverage_80": (meta.get("metrics") or {}).get("forecast", {}).get("coverage_80"),
             "pinball_improvement_vs_best_strong_pct": (
                 (meta.get("strong_baseline") or {}).get("best_pinball_improvement_pct")
@@ -240,7 +242,7 @@ def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
             "caveat": meta.get("caveat"),
             "n_forecasts": meta.get("n_forecasts"),
         }
-        item = {
+        item: dict[str, Any] = {
             "target_id": target_id, "label": TARGET_LABELS.get(target_id, target_id),
             "horizon_hours": meta.get("horizon_hours"), "spec_id": spec_id,
             "available": False, "research": research,
@@ -279,10 +281,10 @@ def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
             item["reason"] = "no stored forecast for this spec/time"
         targets.append(item)
 
-    ts_list = [t["as_of_ts_ms"] for t in targets if t["available"]]
-    fc_ts = max(ts_list) if ts_list else None
-    cutoff_list = [t["information_cutoff_ms"] for t in targets if t["available"]]
-    cutoff_ts = max(cutoff_list) if cutoff_list else None
+    ts_list = [int(t["as_of_ts_ms"]) for t in targets if t["available"]]
+    fc_ts: Optional[int] = max(ts_list) if ts_list else None
+    cutoff_list = [int(t["information_cutoff_ms"]) for t in targets if t["available"]]
+    cutoff_ts: Optional[int] = max(cutoff_list) if cutoff_list else None
     if latest_bar_ts is not None and ts_list:
         lag_hours = max(0.0, (latest_bar_ts - min(ts_list)) / 3600000.0)
         is_latest = (

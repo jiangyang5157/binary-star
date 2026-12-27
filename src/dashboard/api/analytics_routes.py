@@ -95,7 +95,7 @@ def dashboard_audits(
     limit: int = Query(200, ge=1, le=1000),
 ) -> dict:
     syms = _common._symbols()
-    rows = []
+    rows: list[dict[str, Any]] = []
     if basis in ("all", "llm"):
         rows.extend(_common._audit_outcome_view(a) for a in load_llm_audits(syms, include_unfilled=True))
     if basis in ("all", "actual"):
@@ -182,7 +182,7 @@ def dashboard_performance(
     days: Optional[int] = Query(None, ge=1, le=3650),
 ) -> dict:
     syms = _common._symbols()
-    all_rows = []
+    all_rows: list[dict[str, Any]] = []
     if basis in ("llm", "all"):
         all_rows.extend(_common._audit_outcome_view(a) for a in load_llm_audits(syms, include_unfilled=True))
     if basis in ("actual", "all"):
@@ -214,7 +214,7 @@ def dashboard_performance(
     cum = 0.0
     peak = 0.0
     mdd = 0.0
-    eq = []
+    eq: list[dict[str, Any]] = []
     cum_usdt = 0.0
     usdt_available = bool(rows) and all(r.get("net_usdt") is not None for r in rows)
     risk_available = bool(rows) and all(r.get("risk_usdt") is not None for r in rows)
@@ -370,7 +370,7 @@ def dashboard_data() -> dict:
             "taker_fee_pct": round(float(cm.get("taker_fee_rate") or 0.0) * 100.0, 4),
             "round_trip_fee_pct": round((float(cm.get("maker_fee_rate") or 0.0) + float(cm.get("taker_fee_rate") or 0.0)) * 100.0, 4),
         }
-    out = {
+    out: dict[str, Any] = {
         "symbols": {},
         "profile": {
             "id": prof.get("id"), "micro": micro_iv, "macro": macro_iv,

@@ -1,7 +1,7 @@
 """价格上下的支撑/阻力带：VP zones + swing pivots + prior-day levels → 合并/评分/排序。"""
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, List, Optional
 
 DEFAULT_WEIGHTS = {"vp_base": 1.0, "vp_strength": 0.6, "vp_touch": 0.15, "prior_day": 2.0,
                    "prior_vp": 1.2, "fib": 0.95, "fib_ext": 0.85, "round_major": 0.55,
@@ -243,7 +243,7 @@ def _round_levels(price: float, atr_ref: float, cfg: dict) -> Optional[dict]:
     chosen = chosen or tiers[-1]
     steps = [(float(chosen["major"]), "major"), (float(chosen["minor"]), "minor")]
     per = int(rc.get("per_side", 2))
-    found = {}
+    found: dict[float, dict[str, Any]] = {}
     for step, kind in steps:
         lo = int(price // step) * step
         for k in range(-per, per + 1):
@@ -256,12 +256,12 @@ def _round_levels(price: float, atr_ref: float, cfg: dict) -> Optional[dict]:
             if prev is None or (prev["kind"] == "minor" and kind == "major"):
                 found[key] = {"value": key, "kind": kind, "step": step}
     vals = []
-    for v in sorted(found.values(), key=lambda x: abs(price - x["value"])):
-        d = price - v["value"]
+    for item in sorted(found.values(), key=lambda x: abs(price - x["value"])):
+        d = price - item["value"]
         if atr_ref > 0 and abs(d) / atr_ref > 15:
             continue
-        vals.append({**v, "side": ("support" if v["value"] < price else ("resistance" if v["value"] > price else "at_price")),
-                     "dist_atr": _r((price - v["value"]) / atr_ref, 3) if atr_ref > 0 else None,
-                     "dist_pct": _r(_pct_dist(price, v["value"]), 4)})
+        vals.append({**item, "side": ("support" if item["value"] < price else ("resistance" if item["value"] > price else "at_price")),
+                     "dist_atr": _r((price - item["value"]) / atr_ref, 3) if atr_ref > 0 else None,
+                     "dist_pct": _r(_pct_dist(price, item["value"]), 4)})
     vals.sort(key=lambda x: abs(x.get("dist_atr") or 1e9))
     return {"steps": [{"step": s, "kind": k} for s, k in steps], "levels": vals[: max(4, per * 4)]}

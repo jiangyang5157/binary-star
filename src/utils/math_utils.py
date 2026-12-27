@@ -406,4 +406,4 @@ class _MathToolsNamespace:
 MathToolsNamespace = _MathToolsNamespace  # public type alias for annotations
 MathTools = _MathToolsNamespace()          # singleton for MathTools.xxx() access
 for _fn in _MATH_TOOLS_FUNCTIONS:
-    setattr(MathTools, _fn.__name__, staticmethod(_fn))
+    setattr(MathTools, _fn.__name__, staticmethod(_fn))  # type: ignore[arg-type]

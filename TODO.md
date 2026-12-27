@@ -69,8 +69,8 @@
   - **Pre-Fill TP Invalidation (`cancel_pending_on_tp_hit: true`)**: automatically cancels unfilled `LIMIT` entries across Real Live, Paper Live, and counterfactual `bar_simulator` if price reaches `take_profit` before filling (with deep-pullback guard so `tp < ref` bounce orders never self-cancel).
   - **Modular `live_decision.py` Decomposition**: extracted `src/pipeline/llm_strategy/decision_source.py` (`LLMDecisionSource`) and `src/pipeline/llm_strategy/cooldown.py` (`evaluate_pre_gate_cooldown`), trimming `live_decision.py` from 833 → 340 lines with full re-export compatibility.
   - **Automated Ops Suite (macOS `launchd`)**: added `src/notifications/ops_digest_email.py`, `scripts/ops_daily_digest.py` (daily 08:30 health/PnL/disk/error digest email), `scripts/ops_weekly_gc.py` (weekly Sunday 04:00 180d safe GC + email), and `scripts/ops_schedule.py` (`install`/`status`/`uninstall`).
-- [ ] **Remaining P2 (Deferred to Post-10-Day Review Window)**:
-  - Optional repeatable browser smoke tests for Dashboard.
+  - **Full `src/` `mypy` Static Type Gate**: expanded `scripts/check.sh` `[2/5]` from 11 core files to full `mypy --ignore-missing-imports src/` (0 errors across all modules in `src/`).
+  - **Headless Chrome Dashboard E2E Smoke Test**: added `tests/unit/test_dashboard_browser_smoke.py` driving headless Chrome via stdlib CDP across all 8 Dashboard routes (`/overview`, `/live`, `/decisions`, `/audits`, `/performance`, `/data`, `/logs`, `/tools`) against isolated `DATA_ROOT=tmp_path`, asserting zero JS exceptions, zero `console.error`s, zero `Load failed:` banners, `/decisions` `LLM Live`/`LLM Single Run` source options, and single `All` option on `/logs`.
 
 ---
 

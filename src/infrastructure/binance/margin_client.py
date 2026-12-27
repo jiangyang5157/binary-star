@@ -1,6 +1,6 @@
 import os
 import time
-from typing import List, Optional
+from typing import Any, List, Optional
 import requests
 from binance.spot import Spot
 from binance.error import ClientError, ServerError
@@ -721,7 +721,7 @@ class BinanceMarginClient:
                          orig_client_order_id: Optional[str] = None) -> Optional[dict]:
         """Read one margin order's fill status (read-only) by orderId or origClientOrderId."""
         try:
-            kwargs = {"symbol": symbol}
+            kwargs: dict[str, Any] = {"symbol": symbol}
             if order_id is not None:
                 kwargs["orderId"] = int(order_id)
             elif orig_client_order_id:

@@ -328,7 +328,8 @@ def build_llm_prompt_payload(payload: dict) -> dict:
         for t in fc_raw.get("targets") or []:
             if not isinstance(t, dict):
                 continue
-            res = t.get("research") if isinstance(t.get("research"), dict) else {}
+            res_raw = t.get("research")
+            res: dict[str, Any] = res_raw if isinstance(res_raw, dict) else {}
             entry: dict[str, Any] = {
                 "target_id": t.get("target_id"),
                 "horizon_hours": t.get("horizon_hours"),
@@ -422,7 +423,7 @@ def build_llm_strategy_input(
     if account_context is None:
         raise ValueError("account_context is required (risk_pct and cap_usdt)")
 
-    payload = {
+    payload: dict[str, Any] = {
         "schema": INPUT_SCHEMA,
         "symbol": str(symbol).upper(),
         "timeframe": macro_tf,

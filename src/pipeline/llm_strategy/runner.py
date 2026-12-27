@@ -140,7 +140,7 @@ def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
                 "temperature": float(raw_fb.get("temperature", 0.0)),
                 "thinking": normalize_thinking(raw_fb.get("thinking")),
                 "reasoning_effort": str(raw_fb.get("reasoning_effort") or ""),
-                "max_tokens": int(raw_fb.get("max_output_tokens", raw_fb.get("max_tokens", 900))),
+                "max_tokens": int(raw_fb.get("max_output_tokens") or raw_fb.get("max_tokens") or 900),
                 "response_format": {"type": "json_object"},
                 "timeout_seconds": int(raw_fb.get("timeout_seconds", 180)),
                 "base_url": str(raw_fb.get("base_url") or default_base_url_for(fb_provider)),
@@ -211,8 +211,9 @@ def prepare_run(
         }
         return view, obs
 
-    view = build_forecast_tool_view(sym, cfg)
-    f = view.get("freshness") or {}
+    view_data: dict[str, Any] = build_forecast_tool_view(sym, cfg)
+    f_raw = view_data.get("freshness")
+    f: dict[str, Any] = f_raw if isinstance(f_raw, dict) else {}
     if not f.get("is_latest"):
         raise ValueError("forecast view is not aligned to the latest 1h bar")
     cutoff = int(f["forecast_information_cutoff_ms"])
@@ -223,13 +224,14 @@ def prepare_run(
     if not isinstance(obs, dict) or int(obs.get("ts") or -1) != obs_ts:
         raise ValueError("could not build the Step2 Observation at information cutoff")
     # Sync view context directly from freshly ensured obs instead of re-scanning disk a 2nd time
-    ctx = dict(view.get("context") or {})
+    ctx_raw = view_data.get("context")
+    ctx: dict[str, Any] = dict(ctx_raw) if isinstance(ctx_raw, dict) else {}
     if ctx.get("as_of_ts") != obs_ts or ctx.get("last_price") is None:
         ctx["as_of_ts"] = obs_ts
         if (obs.get("context") or {}).get("last_price") is not None:
             ctx["last_price"] = (obs.get("context") or {}).get("last_price")
-        view = {**view, "context": ctx}
-    return view, obs
+        view_data = {**view_data, "context": ctx}
+    return view_data, obs
 
 
 def _write_record(symbol: str, cfg: dict, record: dict) -> Path:

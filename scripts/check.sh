@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-command quality gate for BinaryStar:
 #   1) pyflakes static lint
-#   2) mypy type check on core execution/strategy/notification contracts
+#   2) mypy type check across all of src/
 #   3) node --check syntax check on all Dashboard JS modules
 #   4) config_validate.py strict YAML & template validation
 #   5) full pytest unit test suite
@@ -13,19 +13,8 @@ cd "$ROOT"
 echo "==> [1/5] pyflakes (src/)"
 pyflakes src/
 
-echo "==> [2/5] mypy (core contracts)"
-mypy --ignore-missing-imports --follow-imports=silent --no-error-summary \
-  src/execution/protocols.py \
-  src/execution/intents.py \
-  src/execution/decision_sources.py \
-  src/execution/exit_policies.py \
-  src/pipeline/llm_strategy/light_gate.py \
-  src/pipeline/llm_strategy/cooldown.py \
-  src/pipeline/llm_strategy/decision_source.py \
-  src/pipeline/llm_strategy/client.py \
-  src/notifications/order_email.py \
-  src/notifications/trade_lifecycle_email.py \
-  src/notifications/ops_digest_email.py
+echo "==> [2/5] mypy (src/)"
+mypy --ignore-missing-imports --no-error-summary src/
 
 echo "==> [3/5] JS syntax check (node --check)"
 for f in src/dashboard/static/*.js; do

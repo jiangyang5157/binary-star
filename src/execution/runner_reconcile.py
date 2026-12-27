@@ -82,8 +82,8 @@ def reconcile_runner(runner: ReconcileRunnerHost) -> ReconcileResult:
                 if ostatus == "found" and isinstance(order, dict):
                     st_str = str(order.get("status") or "").upper()
                     exec_qty = float(order.get("executedQty") or 0.0)
-                    if st_str == "FILLED" and exec_qty > 0:
-                        _recover_filled_and_closed(runner, ref, sub, order)
+                    if st_str == "FILLED" and exec_qty > 0 and ref:
+                        _recover_filled_and_closed(runner, str(ref), sub, order)
                         res = reconcile(runner.symbol, runner.ledger, runner.broker)
                         handled_offline_fill = True
             if not handled_offline_fill:
@@ -307,7 +307,7 @@ def adopt_submitted_position(runner: ReconcileRunnerHost) -> bool:
                         timeout_min = int(sub.get("pending_timeout_min") or 0)
                         expires_ts = None
                         if otype == "limit" and timeout_min > 0 and sub.get("ts") is not None:
-                            anchor_ts = int(sub.get("ts")) + (runner.bar_ms if runner.mode == "live" else 0)
+                            anchor_ts = int(sub["ts"]) + (runner.bar_ms if runner.mode == "live" else 0)
                             expires_ts = anchor_ts + timeout_min * 60_000
                         placed_ts = int(
                             order.get("transactTime") or order.get("time") or order.get("updateTime")

@@ -22,7 +22,8 @@ def _rows(rows) -> List[tuple]:
     out = []
     for r in rows or []:
         try:
-            ts = int(r.get("ts") if isinstance(r, dict) else getattr(r, "ts", 0) or 0)
+            ts_raw = r.get("ts") if isinstance(r, dict) else getattr(r, "ts", 0)
+            ts = int(ts_raw or 0)
             keys = [k for k in ("open_interest", "long_short_ratio", "funding_rate") if (k in r if isinstance(r, dict) else hasattr(r, k))]
             if not ts or not keys:
                 continue
@@ -55,7 +56,7 @@ def _at_ts(series: List[tuple], ts: int) -> Optional[int]:
 
 def _change_pct(series: List[tuple], ts: int, hours: float) -> Optional[float]:
     cur = _at(series, ts); prev = _at(series, ts - int(hours * HOUR))
-    if cur is None or prev in (None, 0):
+    if cur is None or prev is None or prev == 0:
         return None
     return (cur - prev) / abs(prev) * 100.0
 
@@ -112,7 +113,7 @@ def build_positioning(derived: Optional[Dict[str, Any]], ts: int, cfg: dict,
     # OI
     oi_rows = _rows(derived.get("open_interest"))
     oi_last = _at(oi_rows, ts); oi_ts = _at_ts(oi_rows, ts)
-    oi = {"available": bool(oi_rows and oi_ts is not None and ts - oi_ts <= 24 * HOUR)}
+    oi: dict[str, Any] = {"available": bool(oi_rows and oi_ts is not None and ts - oi_ts <= 24 * HOUR)}
     if oi["available"]:
         oi.update({
             "last_ts": oi_ts, "value": _num(oi_last, 2),

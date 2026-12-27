@@ -193,8 +193,8 @@ class WarmForecastWorker:
                 self._terminate_locked()
                 proc = self._spawn()
             else:
+                assert self._proc is not None
                 proc = self._proc
-                assert proc is not None
 
             if proc.stdin is None or proc.stdout is None:
                 self._terminate_locked()

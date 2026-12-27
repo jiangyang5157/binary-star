@@ -227,7 +227,8 @@ def recover_ambiguous_submission(
                 return None
         except Exception:  # noqa: BLE001
             pass
-    raise ambiguous_error_cls(
+    ambiguous_cls: Any = ambiguous_error_cls
+    raise ambiguous_cls(
         f"ambiguous {order_type} order submission ({type(exc).__name__}): {exc}",
         client_order_id=client_order_id,
     ) from exc

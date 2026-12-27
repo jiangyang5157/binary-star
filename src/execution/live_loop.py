@@ -17,11 +17,11 @@ from __future__ import annotations
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
 from src.execution.audit_params import cost_model
 from src.execution.binance_broker import BinanceMarginBroker
-from src.execution.brokers import Broker
+from src.execution.brokers import Broker, Position
 from src.execution.decision_sources import DecisionSource
 from src.execution.execution_runner import ExecutionRunner
 from src.execution.exit_policies import load_exit_policy
@@ -104,7 +104,7 @@ class MinTsDecisionSource:
 
     def latest(self, symbol: str, *, as_of: Optional[int] = None, now_ms: Optional[int] = None):
         if now_ms is not None and _accepts_kwarg(self.source.latest, "now_ms"):
-            v = self.source.latest(symbol, as_of=as_of, now_ms=now_ms)
+            v = cast(Any, self.source).latest(symbol, as_of=as_of, now_ms=now_ms)
         else:
             v = self.source.latest(symbol, as_of=as_of)
         if v is None or int(v.ts) < self.min_ts:
@@ -163,8 +163,7 @@ class LiveLoop:
             self._raw_source = decision_source
         elif self.strategy_mode == "llm":
             from src.pipeline.llm_strategy.live_decision import LLMDecisionSource
-            src_kwargs = {"mode": self.mode} if _accepts_kwarg(LLMDecisionSource, "mode") else {}
-            self._raw_source = LLMDecisionSource(self.cfg, **src_kwargs)
+            self._raw_source = LLMDecisionSource(self.cfg, mode=self.mode)
         else:
             raise ValueError("legacy Python strategy mode has been retired; use strategy_mode='llm'")
         self.min_decision_ts = int(min_decision_ts if min_decision_ts is not None else time.time() * 1000)
@@ -210,7 +209,7 @@ class LiveLoop:
         self._thread: Optional[threading.Thread] = None
         self._state_lock = threading.RLock()
         self._snapshot: dict = {}
-        self._position_cache = None
+        self._position_cache: Optional[Position] = None
         self._last_decision: Optional[dict] = None
         self._last_notified_ref: Optional[str] = None
         self.started_ts = 0

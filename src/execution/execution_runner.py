@@ -269,9 +269,10 @@ class ExecutionRunner:
         if int(bar_ts) > int(p["expires_ts"]):
             ok = self._cancel_pending("pending_timeout", int(bar_ts))
             if ok:
+                view = p.get("view")
                 self._log("pending_timeout", level="warn",
                           execution_ref=p.get("execution_ref"), order_type=p.get("order_type"),
-                          decision_ts=(p.get("view").ts if p.get("view") else None),
+                          decision_ts=(view.ts if view is not None else None),
                           expires_ts=p.get("expires_ts"))
 
     def _observed_pending_price(self, bar, side: str) -> Optional[float]:
@@ -322,10 +323,11 @@ class ExecutionRunner:
         bar_ts = int(self._bar_ts(bar) or time.time() * 1000)
         ok = self._cancel_pending("pending_tp_invalidated", bar_ts)
         if ok:
+            view = p.get("view")
             self._log(
                 "pending_tp_invalidated", level="warn",
                 execution_ref=p.get("execution_ref"),
-                decision_ref=(p.get("view").decision_ref if p.get("view") else None),
+                decision_ref=(view.decision_ref if view is not None else None),
                 side=side, limit_price=p.get("limit_price"),
                 take_profit=tp, observed_price=obs_px,
             )
@@ -406,9 +408,10 @@ class ExecutionRunner:
                 clear_pending()
             except Exception:  # noqa: BLE001
                 pass
+        view_p = p.get("view")
         self.ledger.record_cancelled(p["execution_ref"], ts=int(ts or 0), reason=reason)
         self._log("order_cancelled", level="warn", execution_ref=p["execution_ref"],
-                  decision_ref=(p.get("view").decision_ref if p.get("view") else None),
+                  decision_ref=(view_p.decision_ref if view_p is not None else None),
                   reason=reason,
                   replacement=("newer_selected" if reason == "superseded_by_newer_enter" else None))
         self._pending = None

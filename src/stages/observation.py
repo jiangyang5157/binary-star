@@ -254,7 +254,8 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None,
              "workers": n_workers if use_proc else 1, "parallel_mode": mode,
              "cache": cache_stats}
     if log:
-        log_event("observation", "done", run_id=run_id, **{k: v for k, v in stats.items() if k != "errors"})
+        done_fields: dict[str, Any] = {k: v for k, v in stats.items() if k != "errors"}
+        log_event("observation", "done", run_id=run_id, **done_fields)
     return stats
 
 

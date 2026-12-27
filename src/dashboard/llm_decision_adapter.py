@@ -74,14 +74,14 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
     if src_action not in ("HOLD", "LIMIT", "MARKET"):
         return None
     action = "enter" if src_action in ("LIMIT", "MARKET") else "hold"
-    order = decision.get("order") if isinstance(decision.get("order"), dict) else {}
+    order: dict[str, Any] = decision["order"] if isinstance(decision.get("order"), dict) else {}
     side = str(order.get("side") or "").lower() or None
     run_id = str(rec.get("run_id") or "")
     key = llm_decision_key(run_id)
     ts = int(rec.get("decision_as_of_ms") or 0)
-    model = rec.get("model") if isinstance(rec.get("model"), dict) else {}
+    model: dict[str, Any] = rec["model"] if isinstance(rec.get("model"), dict) else {}
     model_id = str(model.get("id") or "")
-    transport = rec.get("transport") if isinstance(rec.get("transport"), dict) else {}
+    transport: dict[str, Any] = rec["transport"] if isinstance(rec.get("transport"), dict) else {}
     transport_kind = str(transport.get("kind") or "")
     is_chat = transport_kind == "chat_manual"
     is_live_loop = transport_kind.startswith("live_loop")

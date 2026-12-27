@@ -110,7 +110,7 @@ def _priority_for(symbol: str, release: Optional[str]) -> Optional[int]:
 
 
 def _latest_by_ts(items: List[dict]) -> List[dict]:
-    by = {}
+    by: dict[int, dict] = {}
     for d in items:
         ts = int(d.get("ts") or 0)
         cur = by.get(ts)
@@ -125,16 +125,24 @@ def _actual(a: dict) -> bool:
 
 def _net_usdt(o: dict):
     """Net PnL in USDT = qty × net(price points); None if unavailable."""
+    q_raw = o.get("qty")
+    n_raw = o.get("net")
+    if q_raw is None or n_raw is None:
+        return None
     try:
-        return round(float(o.get("qty")) * float(o.get("net")), 6)
+        return round(float(q_raw) * float(n_raw), 6)
     except (TypeError, ValueError):
         return None
 
 
 def _risk_usdt(o: dict):
     """Initial risk in USDT = qty × risk_unit(price points)."""
+    q_raw = o.get("qty")
+    ru_raw = o.get("risk_unit")
+    if q_raw is None or ru_raw is None:
+        return None
     try:
-        return round(float(o.get("qty")) * float(o.get("risk_unit")), 6)
+        return round(float(q_raw) * float(ru_raw), 6)
     except (TypeError, ValueError):
         return None
 

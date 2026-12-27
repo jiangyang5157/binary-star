@@ -5,7 +5,7 @@ Uses acyclic imports from `src.dashboard.api.common` and `src.execution.live_reg
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -182,7 +182,8 @@ async def dashboard_live_start_all(request: Request) -> dict:
     else:
         presets = presets_doc.get("symbols") or {}
 
-    overrides = body.get("overrides") if isinstance(body.get("overrides"), dict) else {}
+    overrides_raw = body.get("overrides")
+    overrides: dict[str, Any] = overrides_raw if isinstance(overrides_raw, dict) else {}
     overrides_norm = {str(k).upper(): v for k, v in overrides.items() if isinstance(v, dict)}
     eq_default = 1000.0 if body.get("equity_usdt") is None else float(body["equity_usdt"])
 

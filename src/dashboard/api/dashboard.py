@@ -5,7 +5,7 @@ acyclic direction (`common` → routers → `dashboard`).
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -55,7 +55,7 @@ def dashboard_overview() -> dict:
     paper_rows = [_audit_outcome_view(p) for p in paper_payloads]
     amap = _audit_map(paper_payloads=paper_payloads)
     bindings = _bindings()
-    out = {
+    out: dict[str, Any] = {
         "symbols": _symbols(),
         "bindings": bindings,
         "live_wired": live_available(),

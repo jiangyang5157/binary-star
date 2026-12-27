@@ -104,6 +104,7 @@ def validate_proposal(decision: Any, reference_price: float) -> dict:
                     errors.append(f"order.{k} must be positive")
             if all(v is not None and v > 0 for v in vals.values()) and side in ("long", "short"):
                 lim, sl, tp = vals["limit_price"], vals["stop_loss"], vals["take_profit"]
+                assert lim is not None and sl is not None and tp is not None
                 if side == "long":
                     if not (sl < lim < tp):
                         errors.append("long requires stop_loss < limit_price < take_profit")
@@ -145,6 +146,7 @@ def validate_proposal(decision: Any, reference_price: float) -> dict:
             if all(v is not None and v > 0 for v in vals.values()) and side in ("long", "short"):
                 ref_f = float(reference_price)
                 sl, tp = vals["stop_loss"], vals["take_profit"]
+                assert sl is not None and tp is not None
                 if side == "long":
                     if not (sl < ref_f < tp):
                         errors.append("long MARKET requires stop_loss < reference_price < take_profit")
@@ -163,7 +165,7 @@ def _atr(obs: dict, tf: str) -> Optional[float]:
 
 
 def _ratio(a: Optional[float], b: Optional[float]) -> Optional[float]:
-    if a is None or b in (None, 0):
+    if a is None or b is None or b == 0:
         return None
     return _round(a / b, 4)
 
@@ -321,7 +323,7 @@ def compute_facts(inp: dict, decision: dict) -> dict:
     eff_risk_net = risk + slip + fee_rt
     rr_net = ((reward - fee_rt) / eff_risk_net) if eff_risk_net > 0 else None
     right = lambda x: _round(x, 3)
-    facts = {
+    facts: dict[str, Any] = {
         "schema": "llm_strategy_facts/v1",
         "applicable": True,
         "rr_gross": right(reward / risk) if risk else None,
@@ -347,7 +349,7 @@ def compute_facts(inp: dict, decision: dict) -> dict:
     facts["liquidation_relations"] = _liquidation_facts(inp, entry, sl, tp, atr_m)
     vh = int(order["valid_for_hours"]) if action == "LIMIT" else 0
     facts["forecast_context"] = _forecast_facts(
-        inp, facts["risk_pct"], facts["reward_pct"], vh)
+        inp, float(facts["risk_pct"]), float(facts["reward_pct"]), vh)
     q = (obs.get("quality") or {})
     facts["data_quality"] = {"warnings": q.get("warnings") or [], "missing": q.get("missing") or []}
     return facts
@@ -544,9 +546,9 @@ def check_live_hard_guard(
         if not val.get("valid"):
             for err in val.get("errors") or []:
                 blocks.append(f"structural:{err}")
-        order = decision.get("order") if isinstance(decision.get("order"), dict) else {}
-        entry = _num(order.get("limit_price")) if action == "LIMIT" else ref
-        sl = _num(order.get("stop_loss"))
+        order_dict: dict[str, Any] = decision["order"] if isinstance(decision.get("order"), dict) else {}
+        entry = _num(order_dict.get("limit_price")) if action == "LIMIT" else ref
+        sl = _num(order_dict.get("stop_loss"))
         if entry is not None and entry > 0 and sl is not None and sl > 0:
             stop_dist_pct = abs(entry - sl) / entry * 100.0
             if stop_dist_pct > hg.max_stop_distance_pct:

@@ -69,7 +69,8 @@ class OneShotRunnerHost(Protocol):
     last_error: str
     _open: Optional[dict[str, Any]]
 
-    def _bar_ts(self, bar: Any) -> int: ...
+    def _protect_open(self, ref: str, intent: Optional[OrderIntent], event_ts: Optional[int] = None) -> None: ...
+    def _bar_ts(self, bar: Any) -> Optional[int]: ...
     def _log(self, event: str, *, level: Optional[str] = None, **fields: Any) -> None: ...
 
 
@@ -90,7 +91,7 @@ class ReconcileRunnerHost(Protocol):
         self, side: str, *, order_id: Optional[str] = None, since_ts: int = 0
     ) -> int: ...
     def _record_entry_failure(self, ref: str, *, reason: str) -> None: ...
-    def _protect_open(self, ref: str, intent: Optional[OrderIntent], ts: int) -> None: ...
+    def _protect_open(self, ref: str, intent: Optional[OrderIntent], event_ts: Optional[int] = None) -> None: ...
     def _log(self, event: str, *, level: Optional[str] = None, **fields: Any) -> None: ...
 
 
@@ -102,8 +103,10 @@ class SnapshotRunnerView(Protocol):
     _blocked_reason: str
     _open: Optional[dict[str, Any]]
     _pending: Optional[dict[str, Any]]
+    risk_pct_override: Optional[float]
 
     def status(self) -> dict: ...
+    def risk_base_usdt(self) -> float: ...
 
 
 class LiveLoopSnapshotHost(Protocol):
@@ -113,20 +116,20 @@ class LiveLoopSnapshotHost(Protocol):
     run_id: str
     mode: str
     strategy_mode: str
-    started_ts: Optional[int]
+    started_ts: int
     min_decision_ts: int
-    last_cycle_ts: Optional[int]
-    last_cycle_at: Optional[int]
+    last_cycle_ts: int
+    last_cycle_at: int
     cycles: int
     last_equity: float
-    last_equity_ts: Optional[int]
+    last_equity_ts: int
     equity_error: str
     last_mark_price: float
-    last_mark_ts: Optional[int]
+    last_mark_ts: int
     last_error: str
     cap_usdt: Optional[float]
     ledger: Any
-    runner: SnapshotRunnerView
+    runner: Any
     policy: Any
     _bar_ms: int
     _position_cache: Optional[Position]
@@ -140,6 +143,8 @@ class LiveLoopSnapshotHost(Protocol):
 
 class LiveLoopHandle(Protocol):
     """Minimal session handle stored in `src.execution.live_registry`."""
+
+    _position_cache: Optional[Position]
 
     def status(self) -> dict: ...
     def stop(self) -> dict: ...

@@ -103,7 +103,7 @@ def to_html_display(ts_str: str) -> str:
         # 3. Format Local Part (Server/System Timezone) as GMT±HH:MM
         local_dt = dt_utc.astimezone()
         offset = local_dt.utcoffset()
-        total_seconds = int(offset.total_seconds())
+        total_seconds = int(offset.total_seconds()) if offset is not None else 0
         hours = total_seconds // 3600
         minutes = abs(total_seconds) % 3600 // 60
         tz_str = f"GMT{hours:+d}" + (f":{minutes:02d}" if minutes else "")

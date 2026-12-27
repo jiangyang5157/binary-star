@@ -208,10 +208,12 @@ def build_historical_forecast_view(
         q10, q50, q90 = float(q[0]), float(q[4]), float(q[8])
         is_range = target_id.startswith("range")
         values = [((math.exp(x) - 1.0) * 100.0 if is_range else math.exp(x) * 100.0) for x in (q10, q50, q90)]
+        verdict_key = str(meta.get("verdict") or "")
+        verdict_label, severity = VERDICT_LABELS.get(verdict_key, (verdict_key, "neutral"))
         research = {
             "verdict": meta.get("verdict"),
-            "verdict_label": VERDICT_LABELS.get(meta.get("verdict"), (meta.get("verdict"), "neutral"))[0],
-            "severity": VERDICT_LABELS.get(meta.get("verdict"), ("", "neutral"))[1],
+            "verdict_label": verdict_label,
+            "severity": severity,
             "coverage_80": (meta.get("metrics") or {}).get("forecast", {}).get("coverage_80"),
             "pinball_improvement_vs_best_strong_pct": (
                 (meta.get("strong_baseline") or {}).get("best_pinball_improvement_pct")
@@ -480,7 +482,9 @@ def run_offline_batch(
 
 def _selected_from_llm_record(rec: dict) -> Optional[dict]:
     dec = rec.get("decision")
-    action = dec.get("action") if isinstance(dec, dict) else None
+    if not isinstance(dec, dict):
+        return None
+    action = dec.get("action")
     if action not in ("LIMIT", "MARKET"):
         return None
     order = dec.get("order")

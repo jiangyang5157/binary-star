@@ -41,7 +41,7 @@ def _finite(v) -> Optional[float]:
 
 def _display_values(values: np.ndarray, target_id: str) -> list:
     is_range = target_id.startswith("range_")
-    out = []
+    out: list[Optional[float]] = []
     for raw in values:
         v = _finite(raw)
         if v is None:
@@ -99,7 +99,7 @@ def _volume_profile(bars: list[dict], cfg: dict) -> dict:
 
 def _levels(view: dict, vp_window: dict) -> list[dict]:
     c = view.get("context") or {}
-    out = []
+    out: list[dict] = []
     for key, kind, label in (
         ("nearest_support", "support", "Nearest support"),
         ("nearest_resistance", "resistance", "Nearest resistance"),

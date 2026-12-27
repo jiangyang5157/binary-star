@@ -82,7 +82,7 @@ def validate_timeframe_pair(micro: str, macro: str, *, pid: str = "") -> tuple:
     return mm, MM
 
 
-def _derive_bars(hours: float, interval_minutes: float, name: str) -> int:
+def _derive_bars(hours: Optional[float], interval_minutes: float, name: str) -> int:
     if hours is None:
         raise ValueError(f"{name}: 缺少时长（hours）")
     raw = float(hours) * 60.0 / float(interval_minutes)
@@ -256,10 +256,11 @@ def distill_version_str() -> str:
     """feature 版本：legacy 时代与旧公式一致（raw distill 的 canon hash）；新 profile 含 effective distill + profile_hash。"""
     from src.store import keys as _k
 
+    distill_ver = getattr(_k, "DISTILL_VERSION", "v1")
     prof = active_profile()
     if prof["legacy"]:
-        return f"{_k.DISTILL_VERSION}-{_k.canon_hash(prof['distill_raw'])}"
-    return f"{_k.DISTILL_VERSION}-{_k.canon_hash({'distill': prof['distill'], 'profile': prof['profile_hash']})}"
+        return f"{distill_ver}-{_k.canon_hash(prof['distill_raw'])}"
+    return f"{distill_ver}-{_k.canon_hash({'distill': prof['distill'], 'profile': prof['profile_hash']})}"
 
 
 def decision_interval_minutes(symbol: Optional[str] = None, cfg: Optional[dict] = None) -> float:
@@ -425,7 +426,8 @@ def _cli(argv=None) -> int:
         if prof.get("shadow_root"):
             print(f"shadow_root={prof['shadow_root']}")
         try:
-            from src.pipeline import data_qa
+            import importlib
+            data_qa = importlib.import_module("src.pipeline.data_qa")
             from src.pipeline.symbol_config import all_symbols
             known = sorted(all_symbols())
             present = [s for s in known if (root / s / "history").is_dir()] if root.is_dir() else []
@@ -450,11 +452,11 @@ def _cli(argv=None) -> int:
         if nid in list_profiles():
             print(f"profile {nid!r} 已存在"); return 1
         base_id = args.base_id or profile_id_of()
-        src = _profile_dir(base_id)
-        if not (src / "profile.yaml").exists():
+        src_dir = _profile_dir(base_id)
+        if not (src_dir / "profile.yaml").exists():
             print(f"来源 profile {base_id!r} 不存在"); return 1
         dst = _profile_dir(nid)
-        shutil.copytree(src, dst)
+        shutil.copytree(src_dir, dst)
         pf = dst / "profile.yaml"; prof = _read_yaml(pf)
         prof["id"] = nid
         prof["key_era"] = "profile"          # 新 profile 一律新 key 时代

@@ -131,6 +131,7 @@ def ewma_baseline(target: np.ndarray, closes: np.ndarray, h: int,
         mse = float(np.mean((target[j[ok] + h] - center[j[ok]]) ** 2))
         if best is None or mse < best[0]:
             best = (mse, lam, center)
+    assert best is not None
     _, lam, center = best
     return StrongBaselineResult(
         centers=center,
@@ -160,6 +161,7 @@ def ewma_level_baseline(target: np.ndarray, h: int,
         mse = float(np.mean((target[j[ok] + h] - center[j[ok]]) ** 2))
         if best is None or mse < best[0]:
             best = (mse, lam, center)
+    assert best is not None
     _, lam, center = best
     return StrongBaselineResult(
         centers=center,

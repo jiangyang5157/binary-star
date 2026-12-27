@@ -156,6 +156,7 @@ def setup_logger(
                         h.close()
                         logger.removeHandler(h)
 
+                file_handler: logging.Handler
                 if max_bytes > 0:
                     # Rotating mode: auto-splits log when it exceeds max_bytes
                     file_handler = RotatingFileHandler(

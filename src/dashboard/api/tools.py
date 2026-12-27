@@ -150,7 +150,7 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
     rr = (reward / sl_delta) if (reward is not None and sl_delta > 0) else None
     # Net USDT profit if TP is hit: price move minus round-trip fees on both legs.
     profit = None
-    if reward is not None:
+    if req.tp is not None and reward is not None:
         profit = qty * reward - qty * taker_fee_rate * (req.entry + req.tp)
 
     notes: list[str] = []
@@ -380,6 +380,10 @@ async def llm_strategy_single_run(symbol: str = "XAUTUSDT", fetch: bool = True,
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if sym not in supported_symbols():
         raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
+    if cap_usdt is None:
+        raise HTTPException(status_code=422, detail="cap_usdt is required")
+    if risk_pct is None:
+        raise HTTPException(status_code=422, detail="risk_pct is required")
     try:
         make_account_context(risk_pct, cap_usdt)
     except ValueError as exc:
@@ -448,6 +452,10 @@ async def llm_strategy_prepare_chat(symbol: str = "XAUTUSDT", fetch: bool = True
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if sym not in supported_symbols():
         raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
+    if cap_usdt is None:
+        raise HTTPException(status_code=422, detail="cap_usdt is required")
+    if risk_pct is None:
+        raise HTTPException(status_code=422, detail="risk_pct is required")
     try:
         make_account_context(risk_pct, cap_usdt)
     except ValueError as exc:

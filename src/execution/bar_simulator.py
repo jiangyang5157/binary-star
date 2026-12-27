@@ -48,14 +48,15 @@ def simulate_selected(
         return {"status": "pending", "reason": "no_bars"}
     times = [int(b["open_time"]) for b in bars]
     start_i = bisect_left(times, int(ts))
-    fill_i: Optional[int] = bisect_right(times, int(ts))
-    if fill_i >= len(bars):
+    init_fill_i = bisect_right(times, int(ts))
+    if init_fill_i >= len(bars):
         return {"status": "pending", "reason": "no_next_bar"}
 
+    fill_idx: int = init_fill_i
     limit_price = None
     pending_deadline_ms = None
     if order_type == "market":
-        entry = float(bars[fill_i]["open"])
+        entry = float(bars[fill_idx]["open"])
     else:
         try:
             limit_price = float(oi["limit_price"]) if oi.get("limit_price") is not None else float(oi["entry"])
@@ -82,7 +83,7 @@ def simulate_selected(
             if (side == "long" and ref_close >= tp) or (side == "short" and ref_close <= tp):
                 cancel_on_tp = False
         pending_deadline_ms = int(ts) + pto * 60_000
-        fill_i = None
+        found_fill_i: Optional[int] = None
         tp_invalidated_at: Optional[int] = None
         for j in range(bisect_right(times, int(ts)), len(bars)):
             b = bars[j]
@@ -90,19 +91,19 @@ def simulate_selected(
                 break
             if side == "long":
                 if float(b["low"]) <= limit_price:
-                    fill_i = j
+                    found_fill_i = j
                     break
                 if cancel_on_tp and float(b["high"]) >= tp:
                     tp_invalidated_at = int(b["open_time"])
                     break
             else:
                 if float(b["high"]) >= limit_price:
-                    fill_i = j
+                    found_fill_i = j
                     break
                 if cancel_on_tp and float(b["low"]) <= tp:
                     tp_invalidated_at = int(b["open_time"])
                     break
-        if fill_i is None:
+        if found_fill_i is None:
             last_bar_ts = int(bars[-1]["open_time"])
             if tp_invalidated_at is not None:
                 return {
@@ -126,6 +127,7 @@ def simulate_selected(
                 "pending_deadline_ms": pending_deadline_ms,
                 "forward_end_ms": last_bar_ts,
             }
+        fill_idx = found_fill_i
         entry = limit_price
 
     slip = float(cost["sl_slippage_buffer"])
@@ -162,21 +164,21 @@ def simulate_selected(
     partial_done = False
     partial_info: Optional[Dict[str, Any]] = None
     exit_price = None
-    exit_reason = None
-    closed_i = None
+    exit_reason: Optional[str] = None
+    closed_i: Optional[int] = None
     gap_stop = False
     mfe_r = 0.0
     mae_r = 0.0
     time_to_mfe_bars = 0
     time_to_mae_bars = 0
 
-    for j in range(fill_i, len(bars)):
+    for j in range(fill_idx, len(bars)):
         b = bars[j]
         op = float(b["open"])
         hi = float(b["high"])
         lo = float(b["low"])
         b_ts = int(b["open_time"])
-        bar_idx = j - fill_i + 1
+        bar_idx = j - fill_idx + 1
 
         # Timeout after deadline: exit at first micro bar open with open_time > deadline (no lookahead)
         if deadline_ms is not None and b_ts > deadline_ms:
@@ -251,15 +253,16 @@ def simulate_selected(
             closed_i = j
             break
 
-    if exit_price is None:
+    if exit_price is None or closed_i is None:
         return {
             "status": "open",
             "entry": entry,
-            "fill_ts": int(bars[fill_i]["open_time"]),
-            "fill_wait_bars": fill_i - start_i,
+            "fill_ts": int(bars[fill_idx]["open_time"]),
+            "fill_wait_bars": fill_idx - start_i,
             "reason": "no_exit_yet",
             "partial_exit": partial_info,
         }
+    closed_idx: int = closed_i
 
     # Blended weighted exit price when one-shot partial TP executed
     if partial_done and partial_info is not None and os_partial_frac > 0:
@@ -277,12 +280,13 @@ def simulate_selected(
     net = gross - fee
     pnl_r_val = net / risk_unit
     capture_ratio = round(pnl_r_val / mfe_r, 4) if mfe_r >= 0.05 else None
+    entry_raw = oi.get("entry")
     outcome: Dict[str, Any] = {
         "filled": True,
         "entry": entry,
         "exit": exit_price,
         "exit_reason": exit_reason,
-        "entry_ref": float(oi.get("entry")) if oi.get("entry") is not None else None,
+        "entry_ref": float(entry_raw) if entry_raw is not None else None,
         "sl": orig_sl,
         "tp": orig_tp,
         "risk_unit": risk_unit,
@@ -298,12 +302,12 @@ def simulate_selected(
         "time_to_mae_bars": time_to_mae_bars,
         "capture_ratio": capture_ratio,
         "hit_1r_before_exit": bool(mfe_r >= 1.0),
-        "fill_ts": int(bars[fill_i]["open_time"]),
-        "exit_ts": int(bars[closed_i]["open_time"]),
-        "fill_wait_bars": fill_i - start_i,
-        "bars_held": closed_i - fill_i + 1,
+        "fill_ts": int(bars[fill_idx]["open_time"]),
+        "exit_ts": int(bars[closed_idx]["open_time"]),
+        "fill_wait_bars": fill_idx - start_i,
+        "bars_held": closed_idx - fill_idx + 1,
         "gap_stop": bool(gap_stop),
-        "forward_end_ms": int(bars[closed_i]["open_time"]),
+        "forward_end_ms": int(bars[closed_idx]["open_time"]),
         "deadline_ms": deadline_ms,
         "timeout_macro_bars": timeout_macro_bars,
         "macro_minutes": macro_minutes,

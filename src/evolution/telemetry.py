@@ -148,11 +148,11 @@ def extract_attribution_tags(
             "config_fingerprint": fallback_fingerprint,
         }
 
-    lg = rec.get("light_gate") if isinstance(rec.get("light_gate"), dict) else {}
+    lg: dict[str, Any] = rec["light_gate"] if isinstance(rec.get("light_gate"), dict) else {}
     triggers = [str(r) for r in (lg.get("reasons") or []) if r]
-    inp = rec.get("input") if isinstance(rec.get("input"), dict) else {}
-    obs = inp.get("observation") if isinstance(inp.get("observation"), dict) else {}
-    reg = obs.get("regime") if isinstance(obs.get("regime"), dict) else {}
+    inp: dict[str, Any] = rec["input"] if isinstance(rec.get("input"), dict) else {}
+    obs: dict[str, Any] = inp["observation"] if isinstance(inp.get("observation"), dict) else {}
+    reg: dict[str, Any] = obs["regime"] if isinstance(obs.get("regime"), dict) else {}
     reg_labels = reg.get("labels") if isinstance(reg.get("labels"), list) else []
     regime_lbl = str(
         reg.get("cross_timeframe")
@@ -163,8 +163,8 @@ def extract_attribution_tags(
         or reg.get("volatility_regime")
         or "unknown"
     )
-    dec = rec.get("decision") if isinstance(rec.get("decision"), dict) else {}
-    order = dec.get("order") if isinstance(dec.get("order"), dict) else {}
+    dec: dict[str, Any] = rec["decision"] if isinstance(rec.get("decision"), dict) else {}
+    order: dict[str, Any] = dec["order"] if isinstance(dec.get("order"), dict) else {}
     action = str(dec.get("action") or "").upper()
     order_type = "limit" if action == "LIMIT" else ("market" if action == "MARKET" else None)
     side = str(order.get("side") or "").upper() or None
@@ -172,8 +172,8 @@ def extract_attribution_tags(
     conf_f = sanitize_confidence(dec.get("confidence"))
 
     cutoff_ms = rec.get("decision_as_of_ms") or rec.get("information_cutoff_ms")
-    tr = rec.get("transport") if isinstance(rec.get("transport"), dict) else {}
-    model_info = rec.get("model") if isinstance(rec.get("model"), dict) else {}
+    tr: dict[str, Any] = rec["transport"] if isinstance(rec.get("transport"), dict) else {}
+    model_info: dict[str, Any] = rec["model"] if isinstance(rec.get("model"), dict) else {}
     fp = rec.get("config_fingerprint")
     if isinstance(fp, dict):
         fp = fp.get("gen_id")

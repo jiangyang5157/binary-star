@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import time
-from typing import List, Optional
+from typing import Any, List, Optional
 
 import pandas as pd
 
@@ -157,10 +157,10 @@ def _structure_events(df: pd.DataFrame, ts: List[int], highs: List[dict], lows: 
                     "break_ts": ts[j], "age_bars": age, "close": rnd(float(close.iloc[j]), 6), "context": ctx})
     seen = set(); res = []
     for e in sorted(out, key=lambda x: (x["age_bars"], x["type"], x["pivot_ts"])):
-        k = (e["type"], e["side"], e["pivot_ts"])
-        if k in seen:
+        dedup_key = (e["type"], e["side"], e["pivot_ts"])
+        if dedup_key in seen:
             continue
-        seen.add(k); res.append(e)
+        seen.add(dedup_key); res.append(e)
     return res
 
 
@@ -427,7 +427,7 @@ def _volume_block(df: pd.DataFrame, cfg: dict, interval_min: float, ts: Optional
         "large_trade_z": rnd(ind.zscore((qv / df["trades"].replace(0, float("nan"))), None, int(v.get("large_trade_bars", 30))), 3) if "trades" in df else None,
     }
     net = 2 * tbq - qv
-    cvds = {}
+    cvds: dict[str, Any] = {}
     for w in v.get("cvd_windows", [4, 8, 24, 48]):
         w = int(w)
         if not has_tbq:

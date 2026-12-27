@@ -6,7 +6,7 @@ Step1 契约扩展：`system.yaml data.cross_assets` 声明对齐集合；observ
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 HOUR = 3_600_000
 
@@ -156,7 +156,7 @@ def build_cross(self_symbol: str, self_window: dict, peer_windows: Dict[str, Opt
         if al_m:
             ratio_ts, sc, pc = al_m[-1]
             ratio = _r(sc / pc, 6); peer_price = _r(pc, 6)
-        corr = {"micro": {}, "macro": {}}
+        corr: dict[str, dict[str, Any]] = {"micro": {}, "macro": {}}
         micro_hours = list(ccfg.get("corr_hours_micro") or [24, 48])
         macro_hours = list(ccfg.get("corr_hours_macro") or [24, 72, 168])
         for h in micro_hours:

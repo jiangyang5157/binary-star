@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import time
-from typing import Optional
+from typing import Any, Optional
 
 from src.execution.ledger import ExecutionLedger
 from src.store.paths import data_root_for
@@ -32,8 +32,8 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, write: bool = True,
     ledger = ExecutionLedger(symbol, root=root)
     closed = ledger.closed_trades()
     payloads = actual_audit_payloads(symbol, root=root, cfg=cfg)
-    counts = {"symbol": symbol, "closed": len(closed), "resolved": len(payloads),
-              "written": 0, "reused": 0, "failed": 0}
+    counts: dict[str, Any] = {"symbol": symbol, "closed": len(closed), "resolved": len(payloads),
+                               "written": 0, "reused": 0, "failed": 0}
     log_event(STAGE, "start", symbol=symbol, run_id=run_id, flow_id=flow_id, closed=len(closed))
     for p in payloads:
         try:
@@ -54,8 +54,8 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, write: bool = True,
             counts["failed"] += 1
             log_event(STAGE, "error", level="error", symbol=symbol, error=str(exc)[:300])
     counts["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
-    _log_counts = {k: v for k, v in counts.items() if k != "symbol"}
-    log_event(STAGE, "done", run_id=run_id, flow_id=flow_id, **({"symbol": symbol, **_log_counts}))
+    _log_counts: dict[str, Any] = {k: v for k, v in counts.items() if k != "symbol"}
+    log_event(STAGE, "done", run_id=run_id, flow_id=flow_id, symbol=symbol, **_log_counts)
     return counts
 
 

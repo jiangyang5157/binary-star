@@ -48,8 +48,11 @@ def _normalize_entry(
     item = raw if isinstance(raw, dict) else {}
     cap_raw = item.get("cap_usdt", default_cap)
     cap = None if (cap_raw is None or str(cap_raw).strip() == "") else validate_cap_usdt(float(cap_raw))
-    risk_raw = item.get("risk_pct", default_risk)
-    risk = default_risk if (risk_raw is None or str(risk_raw).strip() == "") else float(validate_risk_pct(float(risk_raw)))
+    risk_raw = item.get("risk_pct")
+    if risk_raw is None or str(risk_raw).strip() == "":
+        risk = float(default_risk)
+    else:
+        risk = float(validate_risk_pct(float(risk_raw)) or default_risk)
     strat = str(item.get("strategy_mode") or default_strategy).strip().lower()
     if strat != "llm":
         raise ValueError(f"unsupported strategy_mode: {strat!r} (only 'llm' is active)")
@@ -119,9 +122,10 @@ def load_live_presets(
     if default_strat != "llm":
         default_strat = DEFAULT_STRATEGY_MODE
 
-    raw_presets = doc.get("presets") if isinstance(doc.get("presets"), dict) else {}
+    raw_presets = doc.get("presets")
+    raw_presets_dict: dict[str, Any] = raw_presets if isinstance(raw_presets, dict) else {}
     presets_map: dict[str, dict[str, Any]] = {}
-    for raw_name, raw_body in raw_presets.items():
+    for raw_name, raw_body in raw_presets_dict.items():
         if not isinstance(raw_body, dict):
             continue
         try:
@@ -183,7 +187,10 @@ def save_live_presets(
     def_cap_raw = payload.get("default_cap_usdt", current["default_cap_usdt"])
     default_cap = None if (def_cap_raw is None or str(def_cap_raw).strip() == "") else validate_cap_usdt(float(def_cap_raw))
     def_risk_raw = payload.get("default_risk_pct", current["default_risk_pct"])
-    default_risk = DEFAULT_RISK_PCT if (def_risk_raw is None or str(def_risk_raw).strip() == "") else float(validate_risk_pct(float(def_risk_raw)))
+    if def_risk_raw is None or str(def_risk_raw).strip() == "":
+        default_risk = DEFAULT_RISK_PCT
+    else:
+        default_risk = float(validate_risk_pct(float(def_risk_raw)) or DEFAULT_RISK_PCT)
     default_strat = str(payload.get("default_strategy_mode", current["default_strategy_mode"]) or DEFAULT_STRATEGY_MODE).strip().lower()
     if default_strat != "llm":
         raise ValueError(f"unsupported default_strategy_mode: {default_strat!r} (only 'llm' is active)")

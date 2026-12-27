@@ -84,13 +84,14 @@ def _replay_runs(
         if sim.get("status") != "resolved":
             continue
         out = sim.get("outcome") or {}
+        pnl_r_val = float(out.get("pnl_r") or 0.0)
         row = {
             "symbol": sym,
             "ts": obs_ts,
             "exit_ts": int(out.get("exit_ts") or obs_ts),
             "exit_reason": str(out.get("exit_reason") or "").lower(),
             "partial_done": bool(out.get("partial_done")),
-            "pnl_r": float(out.get("pnl_r") or 0.0),
+            "pnl_r": pnl_r_val,
             "gross_r": float(out.get("gross_r") or 0.0),
             "fee_r": float(out.get("fee_r") or 0.0),
             "mfe_r": out.get("mfe_r"),
@@ -98,7 +99,7 @@ def _replay_runs(
             "capture_ratio": out.get("capture_ratio"),
         }
         rows.append(row)
-        by_sym_r[sym] = round(by_sym_r.get(sym, 0.0) + row["pnl_r"], 4)
+        by_sym_r[sym] = round(by_sym_r.get(sym, 0.0) + pnl_r_val, 4)
 
     m = _metrics_for_rows(rows, min_sample_n=min_sample_n)
     m["by_symbol_net_r"] = by_sym_r
@@ -245,18 +246,18 @@ def generate_proposals(
         })
 
     # ── 2. L1 Light Gate Negative-Expectancy Trigger Pruning (0-LLM replay) ──
-    for trig, cfg_path in GATE_TRIGGER_TO_CONFIG_KEY.items():
+    for trig_name, cfg_path in GATE_TRIGGER_TO_CONFIG_KEY.items():
         attr_name = cfg_path.split(".", 1)[1]
         if not bool(getattr(lg_cfg, attr_name, False)):
             continue
 
-        def _without_only_trigger(rec: dict, _t: str = trig) -> bool:
+        def _without_only_trigger(rec: dict, _trig: str = trig_name) -> bool:
             if not _base_filter(rec):
                 return False
             reasons = list(((rec.get("light_gate") or {}).get("reasons") or ()))
             if not reasons:
                 return True
-            remaining = [r for r in reasons if r != _t]
+            remaining = [r for r in reasons if r != _trig]
             return len(remaining) > 0
 
         cand = _replay_runs(

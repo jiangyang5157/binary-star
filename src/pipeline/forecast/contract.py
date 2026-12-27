@@ -168,7 +168,7 @@ def _parse_covariates(raw: Any, spec_id: str, *, past_future: bool) -> tuple[dic
     if raw is None:
         return ()
     _require(isinstance(raw, list), f"{spec_id}: covariates must be a list")
-    out = []
+    out: list[dict[str, Any]] = []
     names: set[str] = set()
     for item in raw:
         _require(isinstance(item, dict), f"{spec_id}: each covariate must be a mapping")
@@ -199,8 +199,8 @@ def parse_forecast_input_spec(raw: dict) -> ForecastInputSpec:
     spec_id = str(raw.get("id") or "").strip()
     _require(bool(spec_id), "forecast_inputs: id required")
     scope_raw = raw.get("scope")
-    _require(isinstance(scope_raw, list) and len(scope_raw) == 1,
-             f"{spec_id}: scope must contain exactly one symbol in v1")
+    if not isinstance(scope_raw, list) or len(scope_raw) != 1:
+        raise ValueError(f"{spec_id}: scope must contain exactly one symbol in v1")
     scope = (str(scope_raw[0]).upper(),)
     grid = raw.get("grid") or {}
     horizon = raw.get("horizon") or {}
@@ -285,12 +285,10 @@ def symbol_forecast_prefix(symbol: str) -> str:
     s = str(symbol or "").strip().upper()
     if s.endswith("USDT") and len(s) > 4:
         return s[:-4].lower()
-    try:
-        from src.utils.symbol_utils import parse_symbol_pair
-        base, _ = parse_symbol_pair(s)
-        return base.lower()
-    except Exception:  # noqa: BLE001
-        return s.lower()
+    for quote in ("USDC", "BUSD", "FDUSD", "USD"):
+        if s.endswith(quote) and len(s) > len(quote):
+            return s[:-len(quote)].lower()
+    return s.lower()
 
 
 def standard_forecast_spec_id(symbol: str, target_id: str) -> str:

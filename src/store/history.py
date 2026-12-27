@@ -78,9 +78,9 @@ def _history_lock(symbol: str, cfg: Optional[dict] = None) -> Iterator[None]:
     lock_file = hdir / ".history.lock"
     key = str(lock_file.resolve())
     rlock = _get_symbol_rlock(key)
-    held: Dict[str, int] = getattr(_THREAD_LOCK_STATE, "held", None)
-    if held is None:
-        held = {}
+    held_raw = getattr(_THREAD_LOCK_STATE, "held", None)
+    held: Dict[str, int] = held_raw if isinstance(held_raw, dict) else {}
+    if held_raw is None:
         _THREAD_LOCK_STATE.held = held
 
     with rlock:
