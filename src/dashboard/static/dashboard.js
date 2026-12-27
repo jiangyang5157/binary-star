@@ -68,7 +68,7 @@
         var inWin = all.filter(function (r) { return parseLog(r) >= now - win; });
         var symbols = {};
         (window.__knownSymbols || []).forEach(function (s) { symbols[s] = 1; });
-        inWin.forEach(function (r) { if (r.symbol) symbols[String(r.symbol).toUpperCase()] = 1; });
+        inWin.forEach(function (r) { if (r.symbol) { var s = String(r.symbol).toUpperCase(); if (s !== "ALL") symbols[s] = 1; } });
         var symSel = document.getElementById("lg-symbol");
         if (symSel) {
           var existing = {};
