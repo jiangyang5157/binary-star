@@ -82,8 +82,14 @@ def test_decisions_preserve_same_bar_llm_runs_and_source_filter(tmp_path, monkey
     keys = [r["key"] for r in d["rows"]]
     assert keys == ["llm_strategy_run:run_limit", "llm_strategy_run:run_live_same_bar", "llm_strategy_run:run_hold"]
     assert d["counts"] == {"all": 3, "enter": 2, "hold": 1}
-    assert d["source_counts"]["llm"] == 3
+    assert d["source_counts"] == {"llm": 3, "llm_live": 1, "llm_single": 2}
     assert c.get("/api/decisions", params={"source": "llm"}).json()["total"] == 3
+    live_res = c.get("/api/decisions", params={"source": "llm_live"}).json()
+    assert live_res["total"] == 1 and [r["key"] for r in live_res["rows"]] == ["llm_strategy_run:run_live_same_bar"]
+    single_res = c.get("/api/decisions", params={"source": "llm_single"}).json()
+    assert single_res["total"] == 2 and [r["key"] for r in single_res["rows"]] == [
+        "llm_strategy_run:run_limit", "llm_strategy_run:run_hold"
+    ]
     assert c.get("/api/decisions", params={"source": "portfolio"}).status_code == 422
     assert c.get("/api/decisions", params={"source": "strategy"}).status_code == 422
     assert c.get("/api/decisions", params={"source": "nope"}).status_code == 422

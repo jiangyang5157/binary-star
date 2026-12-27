@@ -115,8 +115,13 @@ def dashboard_decisions(
         "enter": sum(1 for r in all_rows if r["action"] == "enter"),
         "hold": sum(1 for r in all_rows if r["action"] == "hold"),
     }
+    def _is_live_row(r: dict) -> bool:
+        return bool((r.get("llm") or {}).get("is_live_loop"))
+
     source_counts = {
         "llm": sum(1 for r in all_rows if r["source_stage"] == LLM_SOURCE_STAGE),
+        "llm_live": sum(1 for r in all_rows if _is_live_row(r)),
+        "llm_single": sum(1 for r in all_rows if r["source_stage"] == LLM_SOURCE_STAGE and not _is_live_row(r)),
     }
     rows = all_rows
     if symbol:
@@ -124,9 +129,14 @@ def dashboard_decisions(
     if action:
         rows = [r for r in rows if r["action"] == action]
     if source and source != "all":
-        if source != "llm":
-            raise HTTPException(status_code=422, detail="source must be all|llm")
-        rows = [r for r in rows if r["source_stage"] == LLM_SOURCE_STAGE]
+        if source == "llm":
+            rows = [r for r in rows if r["source_stage"] == LLM_SOURCE_STAGE]
+        elif source == "llm_live":
+            rows = [r for r in rows if _is_live_row(r)]
+        elif source == "llm_single":
+            rows = [r for r in rows if r["source_stage"] == LLM_SOURCE_STAGE and not _is_live_row(r)]
+        else:
+            raise HTTPException(status_code=422, detail="source must be all|llm|llm_live|llm_single")
     total = len(rows)
     page = rows[offset:offset + limit]
     for r in page:
