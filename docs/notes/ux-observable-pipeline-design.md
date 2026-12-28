@@ -90,8 +90,17 @@ async / live sync / paper cycle 结束时生成 compact trace；`capture_live_sn
 实现位置：`dash_live.js` 的 `pipelineTraceHtml()`，渲染为现有 `.strat-pipe` 下方
 一行 `.live-pipeline-trace`（仅文字 + 已有 badge）；静态 strip 本身不猜 stage。
 
-## 4. Phase 3（可选，后做）：One-Shot 与价格尺
+## 4. Phase 3（后做）：图形化节点亮灯 + 流向动画 & One-Shot 价格尺
 
+### 4.1 `.strat-pipe` 图形亮灯与流向动画（纯前端，零后端风险）
+基于已上线的只读 `pipeline_trace` 真实数据，后续仅修改 `dash_live.js` + `dashboard.css` 即可把现有 `.strat-pipe` 6 节点升级为真正可观测的流向图（不猜阶段、不做假定时器）：
+- **Gate 拦截**：点亮前 2 节点，第 2 节点标出拦截原因，后半截连线虚灰；
+- **`in_flight=true`**：整条管路启用轻量 CSS `stroke-dashoffset` / 流光动画表示慢 cycle 正在执行；
+- **LLM `HOLD`**：亮到第 4 节点（`LLM`）；
+- **Hard Guard 拦截**：亮到第 5 节点并标红显示 `guard.blocks`；
+- **挂单 / 持仓**：亮到第 6 节点，并按需折叠参数表单释放移动端首屏空间。
+
+### 4.2 One-Shot 与价格尺扩展
 当前 snapshot 只有 `position.stop_loss` / `orig_sl`，没有 One-Shot 触发状态。
 需要从 `ledger.partial_exit` 和 `policy.one_shot_cfg` 规范化为：
 
