@@ -442,6 +442,12 @@ class LLMLiveCycle:
             "forecast": fc_res,
             "llm_run_id": rec.get("run_id"),
             "status": rec.get("status"),
+            "llm": {
+                "run_id": rec.get("run_id"),
+                "status": rec.get("status"),
+                "raw_action": (rec.get("decision") or {}).get("action"),
+                "confidence": (rec.get("decision") or {}).get("confidence"),
+            },
         }
         if retryable:
             out["retryable"] = True

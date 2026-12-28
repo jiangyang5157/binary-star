@@ -226,6 +226,96 @@ def build_last_closed_snapshot(loop: LiveLoopSnapshotHost, all_closed: list, ses
         return None
 
 
+def build_cycle_trace(cyc_res: Optional[dict], *, ts: int, started_at_ms: int,
+                      finished_at_ms: int) -> dict:
+    """Compact, read-only view of the last LLMLiveCycle result.
+
+    Keep only the fields needed by the dashboard. Do not copy the full LLM
+    input/forecast payload or any state that can influence execution.
+    """
+    d = cyc_res if isinstance(cyc_res, dict) else {}
+    skipped = d.get("skipped")
+    if d.get("retryable"):
+        state = "retryable"
+    elif skipped:
+        state = "skipped"
+    elif d.get("status") == "invalid":
+        state = "invalid"
+    elif d.get("status") == "error":
+        state = "error"
+    else:
+        state = "ok"
+    cutoff_ms = d.get("cutoff_ms")
+    gate = d.get("gate") if isinstance(d.get("gate"), dict) else None
+    if gate is not None:
+        gate = {"cutoff_ms": int(cutoff_ms or ts), **gate}
+    llm = d.get("llm") if isinstance(d.get("llm"), dict) else None
+    if llm is not None:
+        llm = {"cutoff_ms": int(cutoff_ms or ts), **llm}
+    return {
+        "state": state,
+        "cutoff_ms": int(cutoff_ms) if cutoff_ms is not None else int(ts),
+        "started_at_ms": int(started_at_ms),
+        "finished_at_ms": int(finished_at_ms),
+        "elapsed_ms": max(0, int(finished_at_ms) - int(started_at_ms)),
+        "skip_reason": str(skipped) if skipped else None,
+        "error": str(d.get("error") or "")[:300] or None,
+        "gate": gate,
+        "llm": llm,
+    }
+
+
+def _guard_trace(last_decision: Optional[dict]) -> Optional[dict]:
+    """Derive Hard Guard status from the post-guard DecisionView stored by LiveLoop."""
+    if not isinstance(last_decision, dict):
+        return None
+    codes = [str(c) for c in (last_decision.get("reason_codes") or ())]
+    blocks = [c.split("hard_guard:", 1)[1] for c in codes if c.startswith("hard_guard:")]
+    evaluated = bool(blocks) or last_decision.get("action") == "enter" or any(
+        c.startswith("llm_") and c.endswith("hard_guard_ok") for c in codes
+    )
+    if blocks:
+        allowed = False
+    elif evaluated:
+        allowed = True
+    else:
+        allowed = None
+    return {
+        "evaluated": evaluated,
+        "allowed": allowed,
+        "blocks": blocks,
+        "decision_ref": last_decision.get("decision_ref"),
+        "ts": int(last_decision.get("ts") or 0) or None,
+    }
+
+
+def build_pipeline_trace(loop: LiveLoopSnapshotHost) -> dict:
+    """Read-only view of the latest cycle plus the last evaluated gate/LLM/guard.
+
+    ``state`` belongs to the latest finished attempt. ``in_flight`` is true
+    while the next slow cycle is running (active stage is intentionally not
+    guessed here). Gate/LLM persist across later skipped cycles and carry
+    their own cutoff_ms.
+    """
+    base = getattr(loop, "_last_cycle_trace", None)
+    trace = dict(base) if isinstance(base, dict) else {
+        "state": "idle", "cutoff_ms": None, "started_at_ms": None,
+        "finished_at_ms": None, "elapsed_ms": None,
+        "skip_reason": None, "error": None,
+    }
+    thread = getattr(loop, "_cycle_thread", None)
+    trace["in_flight"] = bool(thread is not None and thread.is_alive())
+    trace["retry_count"] = int(getattr(loop, "_cycle_fail_count", 0) or 0)
+    next_retry = int(getattr(loop, "_cycle_next_retry_at", 0) or 0)
+    trace["next_retry_at_ms"] = next_retry or None
+    gate = getattr(loop, "_last_gate_trace", None)
+    llm = getattr(loop, "_last_llm_trace", None)
+    trace["gate"] = dict(gate) if isinstance(gate, dict) else None
+    trace["llm"] = dict(llm) if isinstance(llm, dict) else None
+    trace["guard"] = _guard_trace(getattr(loop, "_last_decision", None))
+    return trace
+
+
 def capture_live_snapshot(loop: LiveLoopSnapshotHost) -> dict:
     """Build the full thread-safe status snapshot dict for ``loop`` (zero network I/O)."""
     st = loop.runner.status()
@@ -277,4 +367,5 @@ def capture_live_snapshot(loop: LiveLoopSnapshotHost) -> dict:
         "open_risk_usdt": open_risk, "notional_usdt": notional, "pending_risk_usdt": pending_risk,
         "ledger_closed": session_closed, "ledger_total_closed": len(all_closed),
         "last_decision": dec, "lifecycle": life,
+        "pipeline_trace": build_pipeline_trace(loop),
     }

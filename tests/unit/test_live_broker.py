@@ -260,6 +260,79 @@ def test_live_loop_snapshot_no_network_and_lifecycle_rail(tmp_path, monkeypatch)
     assert st["open_risk_usdt"] == 0.0 and st["lifecycle"]["ref"] is not None
 
 
+def test_live_snapshot_pipeline_trace_exposes_last_cycle(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    source = SeqSource(); now = 1797390000000
+    ts = latest_closed_grid_ts(now, cfg)
+    gate = {"triggered": True, "reasons": ["fresh_macro_breakout"],
+            "blocked_reason": None, "metrics": {"micro_atr_pct": 55.0}}
+    llm = {"run_id": "r-ok", "status": "ok", "raw_action": "LIMIT", "confidence": 0.62}
+
+    def cycle(symbol, cfg_, ts_):
+        source.current = _view(ts_)
+        return {"ts": ts_, "cutoff_ms": ts_, "status": "ok", "gate": gate, "llm": llm}
+
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=FakeLiveBroker(), decision_source=source,
+                    cycle_fn=cycle, min_decision_ts=0, tick_seconds=1.0)
+    loop.tick(now)
+    trace = loop.status()["pipeline_trace"]
+    assert trace["state"] == "ok"
+    assert trace["cutoff_ms"] == ts and trace["elapsed_ms"] >= 0
+    assert trace["gate"]["triggered"] is True and trace["gate"]["cutoff_ms"] == ts
+    assert trace["gate"]["reasons"] == ["fresh_macro_breakout"]
+    assert trace["llm"]["raw_action"] == "LIMIT" and trace["llm"]["confidence"] == 0.62
+    assert trace["guard"]["evaluated"] is True and trace["guard"]["allowed"] is True
+    assert trace["guard"]["blocks"] == [] and trace["guard"]["decision_ref"] == "p1"
+    assert trace["in_flight"] is False and trace["retry_count"] == 0
+    assert trace["next_retry_at_ms"] is None
+
+
+def test_live_snapshot_pipeline_trace_guard_block_from_hold(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    source = SeqSource(); now = 1797390000000
+    ts = latest_closed_grid_ts(now, cfg)
+    source.current = DecisionView(
+        "XAUTUSDT", ts, "hold", "p-block", "llm_strategy_run", "llm_strategy_v1",
+        "gemini-flash-lite-latest", reason_codes=("hard_guard:fee_r_above_max",),
+    )
+    gate = {"triggered": True, "reasons": ["vol_expansion"], "blocked_reason": None, "metrics": {}}
+    llm = {"run_id": "r-block", "status": "ok", "raw_action": "LIMIT", "confidence": 0.7}
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=FakeLiveBroker(), decision_source=source,
+                    cycle_fn=lambda *a: {"ts": ts, "cutoff_ms": ts, "status": "ok",
+                                         "gate": gate, "llm": llm},
+                    min_decision_ts=0, tick_seconds=1.0)
+    loop.tick(now)
+    st = loop.status()
+    assert st["last_decision"]["action"] == "hold"
+    assert st["pipeline_trace"]["llm"]["raw_action"] == "LIMIT"
+    assert st["pipeline_trace"]["guard"] == {
+        "evaluated": True, "allowed": False, "blocks": ["fee_r_above_max"],
+        "decision_ref": "p-block", "ts": ts,
+    }
+
+
+def test_live_snapshot_pipeline_trace_retryable_cycle(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    source = SeqSource(); now = 1797390000000
+    ts = latest_closed_grid_ts(now, cfg)
+    gate = {"triggered": True, "reasons": ["vol_expansion"], "blocked_reason": None, "metrics": {}}
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=FakeLiveBroker(), decision_source=source,
+                    cycle_fn=lambda *a: {"ts": ts, "cutoff_ms": ts, "skipped": "forecast_error",
+                                         "status": "error", "retryable": True, "error": "forecast down",
+                                         "gate": gate},
+                    min_decision_ts=0, tick_seconds=1.0)
+    loop.tick(now)
+    trace = loop.status()["pipeline_trace"]
+    assert trace["state"] == "retryable" and trace["skip_reason"] == "forecast_error"
+    assert trace["error"] == "forecast down"
+    assert trace["retry_count"] == 1
+    assert trace["next_retry_at_ms"] is not None and trace["next_retry_at_ms"] > now
+    assert trace["gate"]["triggered"] is True
+
+
 def test_live_loop_log_scope_carries_live_run_id(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)

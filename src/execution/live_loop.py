@@ -27,6 +27,7 @@ from src.execution.execution_runner import ExecutionRunner
 from src.execution.exit_policies import load_exit_policy
 from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
+from src.execution.live_snapshot import build_cycle_trace
 from src.execution.paper_broker import PaperBroker
 from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
@@ -205,12 +206,16 @@ class LiveLoop:
         self._cycle_thread: Optional[threading.Thread] = None
         self._cycle_in_flight_ts: Optional[int] = None
         self._cycle_pending_result: Optional[dict] = None
+        self._cycle_pending_trace: Optional[dict] = None
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._state_lock = threading.RLock()
         self._snapshot: dict = {}
         self._position_cache: Optional[Position] = None
         self._last_decision: Optional[dict] = None
+        self._last_cycle_trace: Optional[dict] = None
+        self._last_gate_trace: Optional[dict] = None
+        self._last_llm_trace: Optional[dict] = None
         self._last_notified_ref: Optional[str] = None
         self.started_ts = 0
         self.last_cycle_ts = 0
@@ -304,6 +309,18 @@ class LiveLoop:
         snap = capture_live_snapshot(self)
         with self._state_lock:
             self._snapshot = snap
+
+    def _remember_cycle_trace(self, trace: Optional[dict]) -> None:
+        """Keep the latest cycle result plus the last evaluated gate/LLM."""
+        if not isinstance(trace, dict):
+            return
+        self._last_cycle_trace = dict(trace)
+        gate = trace.get("gate")
+        if isinstance(gate, dict):
+            self._last_gate_trace = dict(gate)
+        llm = trace.get("llm")
+        if isinstance(llm, dict):
+            self._last_llm_trace = dict(llm)
 
     # ── status (HTTP-safe; no Binance calls) ─────────────────────
     def status(self) -> dict:
@@ -473,9 +490,14 @@ class LiveLoop:
             cycle_ran = False
             if cycle_due and self._cycle_backoff_allows(ts, now):
                 self.last_cycle_at = now
+                cycle_started_ms = int(time.time() * 1000)
                 try:
                     with log_scope(run_id=self.run_id, symbol=self.symbol):
                         cyc_res = self.cycle_fn(self.symbol, self.cfg, ts)
+                    self._remember_cycle_trace(build_cycle_trace(
+                        cyc_res, ts=ts, started_at_ms=cycle_started_ms,
+                        finished_at_ms=int(time.time() * 1000),
+                    ))
                     if isinstance(cyc_res, dict) and cyc_res.get("retryable"):
                         self._record_cycle_failure(ts, now, "paper")
                         self.last_error = "cycle_retryable: " + str(cyc_res.get("error") or cyc_res.get("skipped") or "")[:200]
@@ -502,6 +524,13 @@ class LiveLoop:
                                   decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4),
                                   mode="paper")
                 except Exception as exc:  # noqa: BLE001
+                    trace = build_cycle_trace(
+                        None, ts=ts, started_at_ms=cycle_started_ms,
+                        finished_at_ms=int(time.time() * 1000),
+                    )
+                    trace["state"] = "error"
+                    trace["error"] = str(exc)[:300]
+                    self._remember_cycle_trace(trace)
                     self._record_cycle_failure(ts, now, "paper")
                     self.last_error = "cycle: " + str(exc)[:300]
                     log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
@@ -557,9 +586,12 @@ class LiveLoop:
         with self._cycle_lock:
             res = self._cycle_pending_result
             self._cycle_pending_result = None
+            trace = getattr(self, "_cycle_pending_trace", None)
+            self._cycle_pending_trace = None
         if not res:
             return False
         ts = int(res["ts"])
+        self._remember_cycle_trace(trace)
         if res.get("ok"):
             self._record_cycle_success()
             self.last_cycle_ts = ts
@@ -604,9 +636,14 @@ class LiveLoop:
             self.last_cycle_at = now
 
             def _worker() -> None:
+                cycle_started_ms = int(time.time() * 1000)
                 try:
                     with log_scope(run_id=self.run_id, symbol=self.symbol):
                         cyc_res = self.cycle_fn(self.symbol, self.cfg, ts)
+                    trace = build_cycle_trace(
+                        cyc_res, ts=ts, started_at_ms=cycle_started_ms,
+                        finished_at_ms=int(time.time() * 1000),
+                    )
                     if isinstance(cyc_res, dict) and cyc_res.get("retryable"):
                         out = {"ok": False, "ts": int(ts),
                                "error": str(cyc_res.get("error") or cyc_res.get("skipped") or "retryable")[:300]}
@@ -614,8 +651,15 @@ class LiveLoop:
                         out = {"ok": True, "ts": int(ts)}
                 except Exception as exc:  # noqa: BLE001
                     out = {"ok": False, "ts": int(ts), "error": str(exc)[:300]}
+                    trace = build_cycle_trace(
+                        None, ts=ts, started_at_ms=cycle_started_ms,
+                        finished_at_ms=int(time.time() * 1000),
+                    )
+                    trace["state"] = "error"
+                    trace["error"] = str(exc)[:300]
                 with self._cycle_lock:
                     self._cycle_pending_result = out
+                    self._cycle_pending_trace = trace
                     self._cycle_in_flight_ts = None
                 if out.get("ok"):
                     self._sync_counterfactual_audit()
@@ -661,9 +705,14 @@ class LiveLoop:
                     self._spawn_async_cycle(ts, now)
                 else:
                     self.last_cycle_at = now
+                    cycle_started_ms = int(time.time() * 1000)
                     try:
                         with log_scope(run_id=self.run_id, symbol=self.symbol):
                             cyc_res = self.cycle_fn(self.symbol, self.cfg, ts)
+                        self._remember_cycle_trace(build_cycle_trace(
+                            cyc_res, ts=ts, started_at_ms=cycle_started_ms,
+                            finished_at_ms=int(time.time() * 1000),
+                        ))
                         if isinstance(cyc_res, dict) and cyc_res.get("retryable"):
                             self._record_cycle_failure(ts, now, "live")
                             self.last_error = "cycle_retryable: " + str(cyc_res.get("error") or cyc_res.get("skipped") or "")[:200]
@@ -688,6 +737,13 @@ class LiveLoop:
                             log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
                                       decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4))
                     except Exception as exc:  # noqa: BLE001
+                        trace = build_cycle_trace(
+                            None, ts=ts, started_at_ms=cycle_started_ms,
+                            finished_at_ms=int(time.time() * 1000),
+                        )
+                        trace["state"] = "error"
+                        trace["error"] = str(exc)[:300]
+                        self._remember_cycle_trace(trace)
                         self._record_cycle_failure(ts, now, "live")
                         self.last_error = "cycle: " + str(exc)[:300]
                         log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,

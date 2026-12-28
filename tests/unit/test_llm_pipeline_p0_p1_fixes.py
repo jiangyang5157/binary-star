@@ -906,7 +906,10 @@ def test_outcome_aware_cooldown_disk_seeding_hold_limit_blocked_future_and_empty
     assert cyc_h(SYMBOL, cfg_h, t0 - MICRO)["skipped"] == "light_gate_cooldown"
     assert cyc_h._last_trigger_cutoff_ms == t0 and cyc_h._last_trigger_was_order is False
     # At t0 + 1h with fresh breakout -> bypasses HOLD cooldown!
-    assert cyc_h(SYMBOL, cfg_h, t0 + HOUR - MICRO)["status"] == "ok" and len(llm_calls) == 1
+    out_h = cyc_h(SYMBOL, cfg_h, t0 + HOUR - MICRO)
+    assert out_h["status"] == "ok" and len(llm_calls) == 1
+    assert out_h["llm"]["raw_action"] == "HOLD" and out_h["llm"]["confidence"] == 0.4
+    assert out_h["llm"]["run_id"]
 
     # 3) Persisted valid LIMIT -> arms 4h ORDER cooldown (_last_trigger_was_order=True)
     d_lim = tmp_path / "lim_case"
