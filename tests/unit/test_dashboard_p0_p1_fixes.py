@@ -864,6 +864,15 @@ function runPage(pathname, apiHandlers, afterLoad) {{
           running: true, stopping: false, mode: 'live', strategy_mode: 'llm',
           equity_usdt: 1000, risk_pct_override: 1.0,
           mark_price: 110.0,
+          pipeline_trace: {{
+            state: 'skipped', cutoff_ms: 1798088400000, elapsed_ms: 123,
+            skip_reason: 'light_gate', in_flight: false, retry_count: 0,
+            gate: {{ triggered: false, reasons: [], blocked_reason: 'low_volatility',
+                     cutoff_ms: 1798088400000, metrics: {{ micro_atr_pct: 22.1 }} }},
+            llm: {{ cutoff_ms: 1798088400000, run_id: 'r1', status: 'ok',
+                    raw_action: 'LIMIT', confidence: 0.62 }},
+            guard: {{ evaluated: true, allowed: false, blocks: ['fee_r_above_max'] }},
+          }},
           position: {{
             side: 'LONG', qty: 1.0, entry: 100.0,
             orig_sl: 90.0, stop_loss: 101.5, take_profit: 120.0, mark_price: 110.0,
@@ -915,6 +924,11 @@ function runPage(pathname, apiHandlers, afterLoad) {{
     // Labels still report actual SL (101.50) and TP (120.00), not lo=100.00
     if (!secHtml.includes('SL 101.50') || !secHtml.includes('TP 120.00')) {{
       throw new Error('SL/TP labels wrong: ' + secHtml);
+    }}
+    if (!secHtml.includes('cycle skipped') || !secHtml.includes('Light gate') ||
+        !secHtml.includes('last gate block: Low volatility') || !secHtml.includes('ATR pct 22.1') ||
+        !secHtml.includes('last LLM LIMIT') || !secHtml.includes('last guard block: Fee r above max')) {{
+      throw new Error('pipeline_trace text status missing: ' + secHtml);
     }}
 
     // Check input listener disables Start when stopped loop still has open position or pending order

@@ -73,6 +73,51 @@
         (rc ? ' · <span class="mono">' + esc(rc) + '</span>' : '') +
         (d.ts ? ' · <span class="mono">' + esc(fmtTs(d.ts)) + '</span>' : '') + stillOpen + '</div>';
     }
+    function traceClock(ms) {
+      if (!ms) return "—";
+      try { return new Date(Number(ms)).toLocaleTimeString(); } catch (e) { return "—"; }
+    }
+    function pipelineTraceHtml(s) {
+      var t = s && s.pipeline_trace;
+      if (!t || !t.state) return "";
+      var state = String(t.state || "idle");
+      if (state === "idle" && !t.in_flight && !s.running && !s.stopping) return "";
+      var labels = {idle: "no cycle yet", ok: "cycle ok", skipped: "cycle skipped",
+                    invalid: "LLM invalid", retryable: "cycle retryable", error: "cycle error"};
+      var label = labels[state] || state;
+      var cls = (state === "error" || state === "invalid") ? "bear" :
+                (state === "retryable" || t.in_flight) ? "warn" :
+                state === "skipped" ? "neutral" : "bull";
+      if (t.in_flight) label = "cycle running · last " + label;
+      var bits = [];
+      if (t.skip_reason) bits.push(humanizeCode(t.skip_reason));
+      if (t.error) bits.push(t.error);
+      if (t.retry_count) bits.push("retry " + t.retry_count);
+      if (t.next_retry_at_ms) bits.push("next retry " + traceClock(t.next_retry_at_ms));
+      if (t.elapsed_ms != null) bits.push(t.elapsed_ms + " ms");
+      var g = t.gate;
+      if (g) {
+        var why = g.triggered
+          ? (g.reasons || []).map(humanizeCode).join(", ")
+          : humanizeCode(g.blocked_reason || "blocked");
+        bits.push("last gate " + (g.triggered ? "pass" : "block") + (why ? ": " + why : "") +
+                  (g.cutoff_ms ? " @" + traceClock(g.cutoff_ms) : ""));
+        if (g.metrics && g.metrics.micro_atr_pct != null) bits.push("ATR pct " + g.metrics.micro_atr_pct);
+      }
+      var llm = t.llm;
+      if (llm) {
+        var act = String(llm.raw_action || llm.status || "unknown").toUpperCase();
+        var conf = Number(llm.confidence);
+        bits.push("last LLM " + act + (isFinite(conf) ? " · conf " + conf.toFixed(2) : ""));
+      }
+      var guard = t.guard;
+      if (guard && guard.evaluated) {
+        bits.push("last guard " + (guard.allowed ? "pass" : "block: " +
+                  (guard.blocks || []).map(humanizeCode).join(", ")));
+      }
+      return '<div class="live-pipeline-trace">' + badge(label, cls) +
+        (bits.length ? ' <span class="small muted">' + esc(bits.join(" · ")) + '</span>' : '') + '</div>';
+    }
     function previewText(d) {
       if (!d) return "";
       if (d.ok === false) {
@@ -245,7 +290,7 @@
           (s.run_id ? '<span class="small muted mono">run ' + esc(s.run_id) + '</span>' : '') + '<span class="spacer"></span>' +
           '<button type="button" class="btn ' + (isPaper ? 'primary' : 'danger') + ' sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + ' title="' + esc(startTitle) + '">' + esc(startLabel) + '</button>' +
           '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>' + esc(stopLabel) + '</button></div>' +
-        pipeHtml +
+        pipeHtml + pipelineTraceHtml(s) +
         stateLine(Object.assign({}, s, {mode: smode})) + '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
           '<span>owner ' + owner + '</span><span>pending ' + pending + '</span><span>position ' + posHtml + '</span>' +
           '<span>closed <b class="mono">' + esc(sessionClosed) + '</b></span></div>' +

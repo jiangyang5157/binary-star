@@ -3,7 +3,7 @@
 > 结论：只做**小版本可观测性升级**。先补真实只读状态，再让现有 `/live` 组件显示
 > “最后发生了什么、为什么没继续”。不做大型 SVG 重绘、不猜阶段、不做定时假动画。
 
-状态：**Phase 1 后端 `pipeline_trace` 已实现**；Phase 2 前端展示待做。
+状态：**Phase 1 后端 `pipeline_trace` 已实现**；**Phase 2 最小文字状态已实现**。
 
 ## 1. 现状（以当前代码为准）
 
@@ -77,7 +77,7 @@ async / live sync / paper cycle 结束时生成 compact trace；`capture_live_sn
 把 trace、最近 gate/llm 和由 `last_decision` 还原的 guard 一起放入 snapshot。
 不新增持久化文件，不读取 Binance，不改已有 OK / retryable / error 判定。
 
-## 3. Phase 2（下一步）：现有组件文字化展示
+## 3. Phase 2：现有组件文字化展示（已实现）
 
 在 `/live` 直接用 `pipeline_trace` 做**文字状态**，不画新 SVG：
 
@@ -86,6 +86,9 @@ async / live sync / paper cycle 结束时生成 compact trace；`capture_live_sn
 3. 显示 LLM raw action、Hard Guard blocks；区分“LLM HOLD”和“guard blocked LIMIT”。
 4. `in_flight` 只显示“running / 已发起”；不声称正在 TimesFM 或 LLM。
 5. 订单/持仓继续由现有 `lifecycle`、`positionLane` 表达，避免重复状态机。
+
+实现位置：`dash_live.js` 的 `pipelineTraceHtml()`，渲染为现有 `.strat-pipe` 下方
+一行 `.live-pipeline-trace`（仅文字 + 已有 badge）；静态 strip 本身不猜 stage。
 
 ## 4. Phase 3（可选，后做）：One-Shot 与价格尺
 
