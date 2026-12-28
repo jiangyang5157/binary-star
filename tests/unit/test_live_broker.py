@@ -660,3 +660,49 @@ def test_stop_live_prefers_running_paper_over_stale_live(monkeypatch):
     assert paper.stopped is True
     assert stale_live.stopped is False
     assert "BTCUSDT" not in live_loop._LIVE and "BTCUSDT" not in live_loop._PAPER
+
+
+def test_live_snapshot_exposes_read_only_one_shot_status(tmp_path):
+    """Snapshot exposes one_shot trigger/BE prices before and after partial_exit."""
+    from src.execution.brokers import Position
+    from src.execution.exit_policies import OneShotExitConfig, OneShotPartialBePolicy
+    from src.execution.ledger import ExecutionLedger
+    from src.execution.live_snapshot import build_one_shot_snapshot
+
+    ledger = ExecutionLedger("XAUTUSDT", root=tmp_path)
+    ref = "ex_short_oneshot"
+    view = SimpleNamespace(ts=1_700_000_000_000, decision_ref="llm_strategy_run:abc", source_stage="llm_strategy_run")
+    intent = SimpleNamespace(
+        release="llm_strategy_v1", strategy="gemini", priority=None, side="SHORT",
+        order_type="limit", entry_ref=3600.0, limit_price=3600.0, pending_timeout_min=1440,
+        stop_loss=3625.0, take_profit=3548.0, risk_pct=1.0,
+    )
+    ledger.record_submitted(ref, view, intent, 0.28, mode="live")
+    ledger.record_filled(ref, ts=1_700_000_060_000, price=3600.0, qty=0.28, order_id="o1")
+
+    policy = OneShotPartialBePolicy(one_shot_cfg=OneShotExitConfig(
+        enabled=True, trigger_r=1.0, partial_frac=0.7, be_offset_r=0.15, min_runner_tp_r=2.0,
+    ))
+    loop = SimpleNamespace(
+        runner=SimpleNamespace(exit_policy=policy),
+        ledger=ledger,
+        _position_cache=Position("XAUTUSDT", "SHORT", 0.28, 3600.0, stop_loss=3625.0, take_profit=3548.0),
+    )
+    pos = {"side": "SHORT", "qty": 0.28, "entry": 3600.0, "orig_sl": 3625.0, "stop_loss": 3625.0, "take_profit": 3548.0}
+    pre = build_one_shot_snapshot(loop, {"open": ref}, pos)
+    assert pre["enabled"] is True
+    assert pre["triggered"] is False
+    assert pre["trigger_price"] == 3575.0
+    assert pre["be_price"] == 3596.25
+    assert pre["partial_exit"] is None
+
+    ledger.record_partial_exit(
+        ref, ts=1_700_003_600_000, price=3573.7, partial_qty=0.196, remaining_qty=0.084,
+        new_sl=3596.25, new_tp=3548.0, split_executed=True, mode="live", order_id="o2",
+    )
+    post = build_one_shot_snapshot(loop, {"open": ref}, {**pos, "qty": 0.084, "stop_loss": 3596.25})
+    assert post["enabled"] is True
+    assert post["triggered"] is True
+    assert post["partial_exit"]["partial_qty"] == 0.196
+    assert post["partial_exit"]["new_sl"] == 3596.25
+    assert post["partial_exit"]["split_executed"] is True

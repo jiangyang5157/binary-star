@@ -311,7 +311,22 @@ def test_dashboard_all_8_pages_browser_smoke(tmp_path: Path) -> None:
             ]
             assert not console_errors, f"{route}: console.error(s): {console_errors}"
 
-            if route == "/decisions":
+            if route == "/live":
+                pipe_nodes = cdp.eval_js(
+                    "document.querySelectorAll('.live-symbol-card:first-of-type .strat-pipe .sp-node').length"
+                )
+                assert pipe_nodes == 6, f"/live expected 6 .sp-node elements in first card, got {pipe_nodes}"
+                drawers = cdp.eval_js("document.querySelectorAll('.live-config-drawer').length")
+                assert drawers >= 1, f"/live expected collapsible .live-config-drawer, got {drawers}"
+                cdp.call("Emulation.setDeviceMetricsOverride", {
+                    "width": 375, "height": 812, "deviceScaleFactor": 2, "mobile": True,
+                })
+                overflow_info = cdp.eval_js(
+                    "(() => { const w = document.documentElement.clientWidth; const culprits = Array.from(document.querySelectorAll('*')).filter(el => el.getBoundingClientRect().right > w + 1).slice(0, 5).map(el => el.tagName + '.' + (el.className || '') + ':' + Math.round(el.getBoundingClientRect().right)); return {px: document.documentElement.scrollWidth - w, culprits}; })()"
+                )
+                cdp.call("Emulation.clearDeviceMetricsOverride")
+                assert overflow_info["px"] <= 1, f"/live 375px mobile overflow: {overflow_info}"
+            elif route == "/decisions":
                 opts = cdp.eval_js(
                     "Array.from(document.querySelectorAll('#d2-source option')).map(o => [o.value, o.textContent.trim()])"
                 )

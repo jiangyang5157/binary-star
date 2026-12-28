@@ -11,7 +11,7 @@
       humanizeCode = C.humanizeCode, strategyChecks = C.strategyChecks;
 
   async function initLive() {
-    var liveAvailable = false, state = {}, dirty = {}, presetsHydrated = false, presetsDoc = null, symbolList = [], accountData = {}, previewCache = {}, livePollInFlight = false;
+    var liveAvailable = false, state = {}, dirty = {}, configDrawerOpen = {}, presetsHydrated = false, presetsDoc = null, symbolList = [], accountData = {}, previewCache = {}, livePollInFlight = false;
     var MODE_KEY = "binarystar.live.mode";
     var liveMode = "paper";
     try { if (localStorage.getItem(MODE_KEY) === "live") liveMode = "live"; } catch (e) {}
@@ -72,6 +72,118 @@
         (d.release ? ' <span class="mono">' + esc(d.release) + '</span>' : '') +
         (rc ? ' · <span class="mono">' + esc(rc) + '</span>' : '') +
         (d.ts ? ' · <span class="mono">' + esc(fmtTs(d.ts)) + '</span>' : '') + stillOpen + '</div>';
+    }
+    function stratPipeHtml(s) {
+      var running = !!(s && (s.running || s.stopping));
+      var t = (s && s.pipeline_trace) || {};
+      var state = String(t.state || "idle");
+      var inFlight = !!t.in_flight;
+      var pos = s && s.position;
+      var pend = s && s.pending_order;
+      var os = (s && s.one_shot) || {};
+      var g = t.gate || null;
+      var llm = t.llm || null;
+      var guard = t.guard || null;
+      var skip = String(t.skip_reason || "");
+
+      var nodes = [
+        {id: "bar", label: "1h Bar", st: "idle", sub: ""},
+        {id: "gate", label: "Light Gate", st: "idle", sub: ""},
+        {id: "timesfm", label: "TimesFM", st: "idle", sub: ""},
+        {id: "llm", label: "LLM", st: "idle", sub: ""},
+        {id: "guard", label: "Hard Guard", st: "idle", sub: ""},
+        {id: "exec", label: "One-Shot OCO", st: "idle", sub: ""}
+      ];
+      var wires = ["idle", "idle", "idle", "idle", "idle"];
+      var flowing = false;
+
+      if (running || pos || pend) {
+        var hasCycle = !!(s && (s.cycles > 0 || state !== "idle"));
+        nodes[0].st = hasCycle ? "done" : "active";
+
+        if (pos) {
+          for (var i = 0; i < 5; i++) { nodes[i].st = "done"; wires[i] = "done"; }
+          nodes[5].st = os.triggered ? "done" : "active";
+          nodes[5].sub = os.triggered ? "BE 70%" : "OCO 15s";
+          wires[4] = os.triggered ? "done" : "flow";
+          flowing = !os.triggered;
+        } else if (pend) {
+          for (var j = 0; j < 5; j++) { nodes[j].st = "done"; wires[j] = "done"; }
+          nodes[5].st = "warn";
+          nodes[5].sub = String(pend.order_type || "").toLowerCase() === "limit" ? "LIMIT" : "WAIT";
+          wires[4] = "warn-flow";
+          flowing = true;
+        } else if (state === "invalid") {
+          nodes[0].st = "done"; nodes[1].st = "done"; nodes[2].st = "done";
+          wires[0] = "done"; wires[1] = "done"; wires[2] = "done";
+          nodes[3].st = "block"; nodes[3].sub = "INVALID";
+          nodes[4].st = "muted"; nodes[5].st = "muted";
+        } else if (state === "error" || state === "retryable") {
+          nodes[0].st = state === "error" ? "block" : "warn";
+          nodes[0].sub = state === "error" ? "ERR" : "RETRY";
+          for (var k = 1; k < 6; k++) nodes[k].st = "muted";
+        } else if (skip === "forecast_error") {
+          nodes[0].st = "done"; nodes[1].st = "done";
+          wires[0] = "done"; wires[1] = "done";
+          nodes[2].st = "block"; nodes[2].sub = "ERR";
+          nodes[3].st = "muted"; nodes[4].st = "muted"; nodes[5].st = "muted";
+        } else if (skip === "light_gate_cooldown" || skip === "light_gate" || (state === "skipped" && g && !g.triggered)) {
+          nodes[0].st = "done"; wires[0] = "done";
+          nodes[1].st = "block";
+          if (skip === "light_gate_cooldown") {
+            nodes[1].sub = "COOLDOWN";
+          } else if (g && g.blocked_reason) {
+            nodes[1].sub = g.blocked_reason === "low_volatility" && g.metrics && g.metrics.micro_atr_pct != null
+              ? "ATR " + Math.round(Number(g.metrics.micro_atr_pct)) + "%"
+              : humanizeCode(g.blocked_reason);
+          } else {
+            nodes[1].sub = "BLOCKED";
+          }
+          for (var m = 2; m < 6; m++) nodes[m].st = "muted";
+        } else if (guard && guard.evaluated && guard.allowed === false) {
+          for (var n = 0; n < 4; n++) { nodes[n].st = "done"; wires[n] = "done"; }
+          nodes[4].st = "block";
+          nodes[4].sub = (guard.blocks && guard.blocks.length) ? humanizeCode(guard.blocks[0]) : "BLOCKED";
+          nodes[5].st = "muted";
+        } else if (llm && String(llm.raw_action || "").toUpperCase() === "HOLD") {
+          nodes[0].st = "done"; nodes[1].st = "done"; nodes[2].st = "done";
+          wires[0] = "done"; wires[1] = "done"; wires[2] = "done";
+          nodes[3].st = "hold";
+          var cNum = Number(llm.confidence);
+          nodes[3].sub = "HOLD" + (isFinite(cNum) ? " " + cNum.toFixed(2) : "");
+          nodes[4].st = "muted"; nodes[5].st = "muted";
+        } else if (guard && guard.evaluated && guard.allowed === true) {
+          for (var q = 0; q < 5; q++) { nodes[q].st = "done"; wires[q] = "done"; }
+          nodes[5].st = "idle";
+        } else if (skip === "not_macro_boundary") {
+          nodes[0].st = "done"; nodes[0].sub = "15m wait";
+          if (g) {
+            wires[0] = "done";
+            nodes[1].st = g.triggered ? "done" : "block";
+            nodes[1].sub = g.triggered ? "PASS" : (g.blocked_reason === "low_volatility" && g.metrics && g.metrics.micro_atr_pct != null
+              ? "ATR " + Math.round(Number(g.metrics.micro_atr_pct)) + "%"
+              : humanizeCode(g.blocked_reason || "BLOCKED"));
+          }
+        }
+      }
+
+      if (inFlight) {
+        flowing = true;
+        for (var w = 0; w < wires.length; w++) wires[w] = "flow";
+      }
+
+      var parts = [];
+      for (var idx = 0; idx < nodes.length; idx++) {
+        var nd = nodes[idx];
+        var subHtml = nd.sub ? '<span class="sp-sub">' + esc(nd.sub) + '</span>' : '';
+        parts.push('<span class="sp-node st-' + nd.st + '" data-sp-node="' + nd.id + '"><span class="sp-ind"></span><span class="sp-lbl">' + esc(nd.label) + '</span>' + subHtml + '</span>');
+        if (idx < wires.length) {
+          var wc = wires[idx];
+          parts.push('<span class="sp-wire st-' + wc + '" aria-hidden="true"><svg viewBox="0 0 22 10" width="22" height="10"><line class="sp-line" x1="0" y1="5" x2="15" y2="5"/><polygon class="sp-head" points="14,2 21,5 14,8"/></svg></span>');
+        }
+      }
+      var cls = "strat-pipe" + (flowing ? " is-flowing" : "") + (inFlight ? " is-inflight" : "") + (!running && !pos && !pend ? " is-stopped" : "");
+      return '<div class="' + cls + '" role="group" aria-label="Live strategy pipeline" title="Real-time strategy pipeline driven by pipeline_trace &amp; execution state">' + parts.join("") + '</div>';
     }
     function traceClock(ms) {
       if (!ms) return "—";
@@ -181,12 +293,39 @@
       var lowIsSl = sl > 0 && tp > 0 && sl < tp;
       var lowClass = g.hasRange ? (lowIsSl ? "sl" : "tp") : "entry";
       var highClass = g.hasRange ? (lowIsSl ? "tp" : "sl") : "entry";
-      var lowLbl = g.hasRange ? (lowIsSl ? "SL " + fmt(sl, 2) : "TP " + fmt(tp, 2)) : "";
-      var highLbl = g.hasRange ? (lowIsSl ? "TP " + fmt(tp, 2) : "SL " + fmt(sl, 2)) : "";
+      var os = (s && s.one_shot) || {};
+      var osEnabled = !!(state === "open" && os.enabled);
+      var osTriggered = !!(osEnabled && os.triggered);
+      var lowLbl = g.hasRange ? (lowIsSl ? (osTriggered ? "BE " : "SL ") + fmt(sl, 2) : "TP " + fmt(tp, 2)) : "";
+      var highLbl = g.hasRange ? (lowIsSl ? "TP " + fmt(tp, 2) : (osTriggered ? "BE " : "SL ") + fmt(sl, 2)) : "";
       var seg = "";
       if (state === "open" && hasMark && entryOn) {
         var from = Math.min(entryPct, markPct), width = Math.abs(markPct - entryPct);
         seg = '<span class="lane-seg ' + tone + '" style="left:' + from.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></span>';
+      }
+      var osDot = "";
+      var osHeadHtml = "";
+      if (osEnabled) {
+        if (osTriggered) {
+          var pe = os.partial_exit || {};
+          var osTag = pe.split_executed ? ("ONE-SHOT " + Math.round((os.partial_frac || 0.7) * 100) + "% DONE") : "BE ARMED";
+          var osTip = pe.price ? ("Triggered @ " + fmt(pe.price, 2) + (pe.partial_qty ? " · closed " + fmt(pe.partial_qty, 4) : "")) : "One-Shot triggered";
+          osHeadHtml = '<span class="badge bull" title="' + esc(osTip) + '">' + esc(osTag) + '</span>';
+        } else if (os.trigger_price && isFinite(Number(os.trigger_price))) {
+          var trigP = Number(os.trigger_price);
+          var osPct = g.pct(trigP);
+          if (osPct >= 0 && osPct <= 100) {
+            osDot = '<span class="lane-dot oneshot" style="left:' + osPct.toFixed(2) + '%" title="' + esc("One-Shot +" + (os.trigger_r || 1) + "R (" + Math.round((os.partial_frac || 0.7) * 100) + "% partial + BE): " + fmt(trigP, 2)) + '"></span>';
+          }
+          osHeadHtml = '<span class="small muted mono" title="One-Shot partial TP + BE trigger price">1R ' + esc(fmt(trigP, 2)) + '</span>';
+        }
+      }
+      var pendDistHtml = "";
+      if (state === "pending" && otype === "limit" && hasMark && entry > 0) {
+        var dPct = ((entry - mark) / mark) * 100;
+        if (isFinite(dPct)) {
+          pendDistHtml = '<span class="small muted mono" title="Distance from current mark to limit price">Δ ' + esc((dPct >= 0 ? "+" : "") + dPct.toFixed(2) + "%") + '</span>';
+        }
       }
       var rHtml = "";
       if (state === "open" && hasMark) {
@@ -212,13 +351,14 @@
       var planTxt = state === "pending" ? (otype === "limit" ? "limit " : "planned ") : "";
       var expTxt = (state === "pending" && pend.expires_ts) ? '<span class="small muted">expires ' + esc(new Date(pend.expires_ts).toLocaleTimeString()) + '</span>' : '';
       var head = '<div class="live-lane-head">' + stateBadge + '<span class="mono">' + esc(side + " " + fmt(qty, 4) + " · " + planTxt + fmt(entry, 2)) + '</span>' +
-        protHtml + expTxt + (hasMark ? '<span class="mono small">' + esc(markTxt) + (s.mark_ts ? " (" + esc(new Date(s.mark_ts).toLocaleTimeString()) + ")" : "") + '</span>' : '<span class="small muted">' + esc(markTxt) + '</span>') + rHtml + '</div>';
+        protHtml + osHeadHtml + pendDistHtml + expTxt + (hasMark ? '<span class="mono small">' + esc(markTxt) + (s.mark_ts ? " (" + esc(new Date(s.mark_ts).toLocaleTimeString()) + ")" : "") + '</span>' : '<span class="small muted">' + esc(markTxt) + '</span>') + rHtml + '</div>';
       var aria = state.toUpperCase() + (state === "pending" ? " " + otype.toUpperCase() : "") + " " + side + " " + fmt(qty, 4) + " · " + (state === "pending" ? "limit/planned " : "entry ") + fmt(entry, 2) + " · " + markTxt +
-        (g.hasRange ? " · SL " + fmt(sl, 2) + " · TP " + fmt(tp, 2) : "") + (protHtml ? " · " + protHtml.replace(/<[^>]+>/g, "") : "");
-      return '<div class="live-lane ' + state + '" role="group" aria-label="' + esc(aria) + '" title="' + esc(aria) + '">' + head +
+        (g.hasRange ? " · " + (osTriggered ? "BE " : "SL ") + fmt(sl, 2) + " · TP " + fmt(tp, 2) : "") + (protHtml ? " · " + protHtml.replace(/<[^>]+>/g, "") : "");
+      return '<div class="live-lane ' + state + (osTriggered ? ' oneshot-done' : '') + '" role="group" aria-label="' + esc(aria) + '" title="' + esc(aria) + '">' + head +
         '<div class="lane-row">' +
           '<span class="lane-lbl ' + lowClass + '">' + esc(lowLbl) + '</span>' +
           '<div class="lane"><div class="lane-track"></div>' + seg +
+            osDot +
             (entryOn ? '<span class="lane-dot entry" style="left:' + entryPct.toFixed(2) + '%" title="' + esc((state === "pending" ? "Planned entry " : "Entry ") + fmt(entry, 2)) + '"></span>' : '') +
             (hasMark ? '<span class="lane-dot cur ' + tone + '" style="left:' + markPct.toFixed(2) + '%" title="' + esc("Mark " + fmt(mark, 2)) + '"></span>' : '') +
           '</div>' +
@@ -284,7 +424,9 @@
       var eqAttrs = "";
       var eqReadonly = " readonly";
       var eqHelp = isPaper ? 'Default 1000 · risk base = cap if set, else 1000.' : ('as of ' + esc(eqTs) + ' · Start / each cycle' + (s.equity_error ? ' · <span style="color:#e07a7a">' + esc(s.equity_error) + '</span>' : ''));
-      var pipeHtml = '<div class="strat-pipe" title="Active Pure-LLM execution workflow"><span class="sp-dot' + (running ? '' : ' idle') + '"></span><span class="sp-step">1h Bar</span><span class="sp-sep">→</span><span class="sp-step">Light Gate</span><span class="sp-sep">→</span><span class="sp-step">TimesFM</span><span class="sp-sep">→</span><span class="sp-step hi">LLM</span><span class="sp-sep">→</span><span class="sp-step">Hard Guard</span><span class="sp-sep">→</span><span class="sp-step">One-Shot OCO</span></div>';
+      var pipeHtml = stratPipeHtml(s);
+      var cfgOpen = (!running && !stopping) || !!riskErr || !!capErr || !!configDrawerOpen[sym];
+      var cfgSummary = 'Risk ' + (st.risk === "" ? "1.0" : st.risk) + '% · Cap ' + (st.cap ? "$" + st.cap : "equity") + (hasLiveSnap && s.equity_usdt != null ? ' · Eq $' + eqVal : '');
       var html = '<section class="card live-symbol-card mode-' + esc(smode) + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState +
           (s.run_id ? '<span class="small muted mono">run ' + esc(s.run_id) + '</span>' : '') + '<span class="spacer"></span>' +
@@ -295,13 +437,16 @@
           '<span>owner ' + owner + '</span><span>pending ' + pending + '</span><span>position ' + posHtml + '</span>' +
           '<span>closed <b class="mono">' + esc(sessionClosed) + '</b></span></div>' +
         alertHtml + positionLane(s) + decisionStrip(s) + holdChecks(s) + lifecycleHtml(s.lifecycle, s) +
-        '<div class="live-fields">' +
-          '<div class="field tight"><label class="lbl">Strategy</label><input class="input" value="LLM Strategy (1h Gate + One-Shot)" readonly tabindex="-1" title="1h Macro Bar → Light Gate → TimesFM → Gemini Flash → Hard Guard → 15s One-Shot ExitPolicy"></div>' +
-          '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk %</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="1.0" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = 1% default."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
-          '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT <button type="button" class="info-tip" data-tip="Optional: blank = no cap (risk base = equity). Enter e.g. 500 to cap both risk base and max notional.">?</button></label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = equity"' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div></div>' +
-          '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">' + esc(isPaper ? "Paper Equity (USDT)" : "Realtime Equity (USDT)") + ' <button type="button" class="info-tip" data-tip="' + esc(isPaper ? 'Simulated paper equity ($1000 default). No Binance account is read.' : 'Read-only Binance Cross Margin equity fetched at Start and each cycle.') + '">?</button></label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eqInputVal) + '" placeholder="' + (isPaper ? "1000" : "—") + '"' + eqReadonly + eqAttrs + '></div><div class="live-risk-error" data-live-equity-error="' + esc(sym) + '"></div></div>' +
-        '</div>' +
-        '<div class="live-preview" data-live-preview="' + esc(sym) + '"><div class="live-preview-empty">' + (isPaper ? 'Start Paper to preview simulated size.' : 'Start Live to fetch realtime equity & preview size.') + '</div></div>' +
+        '<details class="live-config-drawer" data-live-config="' + esc(sym) + '"' + (cfgOpen ? ' open' : '') + '>' +
+          '<summary class="live-config-summary"><span>⚙ Config</span><span class="mono muted">' + esc(cfgSummary) + '</span></summary>' +
+          '<div class="live-fields">' +
+            '<div class="field tight"><label class="lbl">Strategy</label><input class="input" value="LLM Strategy (1h Gate + One-Shot)" readonly tabindex="-1" title="1h Macro Bar → Light Gate → TimesFM → Gemini Flash → Hard Guard → 15s One-Shot ExitPolicy"></div>' +
+            '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk %</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="1.0" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = 1% default."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
+            '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT <button type="button" class="info-tip" data-tip="Optional: blank = no cap (risk base = equity). Enter e.g. 500 to cap both risk base and max notional.">?</button></label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = equity"' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div></div>' +
+            '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">' + esc(isPaper ? "Paper Equity (USDT)" : "Realtime Equity (USDT)") + ' <button type="button" class="info-tip" data-tip="' + esc(isPaper ? 'Simulated paper equity ($1000 default). No Binance account is read.' : 'Read-only Binance Cross Margin equity fetched at Start and each cycle.') + '">?</button></label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eqInputVal) + '" placeholder="' + (isPaper ? "1000" : "—") + '"' + eqReadonly + eqAttrs + '></div><div class="live-risk-error" data-live-equity-error="' + esc(sym) + '"></div></div>' +
+          '</div>' +
+          '<div class="live-preview" data-live-preview="' + esc(sym) + '"><div class="live-preview-empty">' + (isPaper ? 'Start Paper to preview simulated size.' : 'Start Live to fetch realtime equity & preview size.') + '</div></div>' +
+        '</details>' +
       '</section>';
       return html;
     }
@@ -583,6 +728,12 @@
       try { await api("/api/live/stop?symbol=" + encodeURIComponent(sym), {method: "POST"}); await load(); } catch (e) { alert("Stop failed: " + e.message); }
     }
     var sectionsEl = document.getElementById("live-sections");
+    sectionsEl.addEventListener("toggle", function (ev) {
+      var det = ev.target;
+      if (det && det.getAttribute && det.hasAttribute("data-live-config")) {
+        configDrawerOpen[det.getAttribute("data-live-config")] = !!det.open;
+      }
+    }, true);
     sectionsEl.addEventListener("click", function (ev) {
       var b = ev.target.closest ? ev.target.closest("[data-live-action]") : null; if (!b) return;
       var sym = b.getAttribute("data-symbol"); var act = b.getAttribute("data-live-action");

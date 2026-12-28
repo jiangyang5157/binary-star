@@ -316,6 +316,64 @@ def build_pipeline_trace(loop: LiveLoopSnapshotHost) -> dict:
     return trace
 
 
+def build_one_shot_snapshot(loop: LiveLoopSnapshotHost, st: dict, pos: Optional[dict]) -> dict:
+    """Read-only One-Shot ExitPolicy status for the current open position (if any)."""
+    policy = getattr(loop.runner, "exit_policy", None)
+    cfg = getattr(policy, "one_shot_cfg", None)
+    enabled = bool(cfg is not None and getattr(cfg, "enabled", False))
+    if not enabled:
+        return {"enabled": False, "triggered": False, "partial_exit": None}
+
+    trigger_r = float(getattr(cfg, "trigger_r", 1.0))
+    partial_frac = float(getattr(cfg, "partial_frac", 0.70))
+    be_offset_r = float(getattr(cfg, "be_offset_r", 0.15))
+    min_runner_tp_r = float(getattr(cfg, "min_runner_tp_r", 2.0))
+
+    pe: Optional[dict] = None
+    open_ref = st.get("open")
+    if open_ref:
+        open_st = loop.ledger.open_state()
+        if isinstance(open_st, dict) and open_st.get("execution_ref") == open_ref:
+            raw_pe = open_st.get("partial_exit")
+            if isinstance(raw_pe, dict):
+                pe = {
+                    "ts": int(raw_pe.get("ts") or 0),
+                    "price": raw_pe.get("price"),
+                    "partial_qty": raw_pe.get("partial_qty"),
+                    "remaining_qty": raw_pe.get("remaining_qty"),
+                    "new_sl": raw_pe.get("new_sl"),
+                    "new_tp": raw_pe.get("new_tp"),
+                    "split_executed": bool(raw_pe.get("split_executed")),
+                }
+
+    trigger_price: Optional[float] = None
+    be_price: Optional[float] = None
+    if isinstance(pos, dict):
+        try:
+            entry = float(pos.get("entry") or 0.0)
+            orig_sl = float(pos.get("orig_sl") or pos.get("stop_loss") or 0.0)
+            side = str(pos.get("side") or "").upper()
+            risk = abs(entry - orig_sl) if (entry > 0 and orig_sl > 0) else 0.0
+            if risk > 1e-12 and side in ("LONG", "SHORT"):
+                sign = 1.0 if side == "LONG" else -1.0
+                trigger_price = round(entry + sign * trigger_r * risk, 8)
+                be_price = round(entry + sign * be_offset_r * risk, 8)
+        except (TypeError, ValueError):
+            pass
+
+    return {
+        "enabled": True,
+        "trigger_r": trigger_r,
+        "partial_frac": partial_frac,
+        "be_offset_r": be_offset_r,
+        "min_runner_tp_r": min_runner_tp_r,
+        "trigger_price": trigger_price,
+        "be_price": be_price,
+        "triggered": pe is not None,
+        "partial_exit": pe,
+    }
+
+
 def capture_live_snapshot(loop: LiveLoopSnapshotHost) -> dict:
     """Build the full thread-safe status snapshot dict for ``loop`` (zero network I/O)."""
     st = loop.runner.status()
@@ -368,4 +426,5 @@ def capture_live_snapshot(loop: LiveLoopSnapshotHost) -> dict:
         "ledger_closed": session_closed, "ledger_total_closed": len(all_closed),
         "last_decision": dec, "lifecycle": life,
         "pipeline_trace": build_pipeline_trace(loop),
+        "one_shot": build_one_shot_snapshot(loop, st, pos),
     }
