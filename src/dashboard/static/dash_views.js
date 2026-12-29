@@ -345,12 +345,16 @@
         unrealHtml = '<span id="ov-rib-unreal" class="ov-unreal-pill mono' + uTone + '">Open PnL ' + esc(fmtSignedUsd(model.totalUnrealUsd)) + '</span>';
       }
       var netTone = model.totN === 0 ? "" : (model.totNetUsd >= 0 ? " ok" : " bad");
-      var netMain = model.totN > 0 ? (fmtSignedUsd(model.totNetUsd) + " · " + rowNum(model.totNetR) + "R") : "$0.00";
-      var winStr = model.totN > 0 ? (model.totWins + "/" + model.totN + "W · " + Math.round((model.totWins / model.totN) * 100) + "%") : "0 closed";
+      var netMain = model.totN > 0 ? fmtSignedUsd(model.totNetUsd) : "$0.00";
+      var netMeta = model.totN > 0
+        ? (rowNum(model.totNetR) + "R · " + model.totN + " closed · " + Math.round((model.totWins / model.totN) * 100) + "% win")
+        : "No closed trades";
       var scopeLbl = scope === "all" ? "All" : (scope === "7d" ? "7D" : "Session");
-      var expMain = model.openN + " open · Risk $" + fmt(model.totalRisk, 2);
+      var riskPct = (model.eqNum && model.eqNum > 0 && model.totalRisk > 0) ? ((model.totalRisk / model.eqNum) * 100).toFixed(2) + "%" : "0.00%";
       var levTxt = (model.eqNum && model.eqNum > 0 && model.notional > 0) ? (" · " + (model.notional / model.eqNum).toFixed(2) + "x") : "";
-      var expSub = "Notional $" + fmt(model.notional, 0) + levTxt;
+      var riskMain = "$" + fmt(model.totalRisk, 2);
+      var riskMeta = riskPct + " · " + model.openN + " open" + levTxt;
+      var notionalTip = model.notional > 0 ? ("Notional $" + fmt(model.notional, 0)) : "No active notional";
 
       el.innerHTML =
         '<div class="ov-ribbon-inner">' +
@@ -362,14 +366,12 @@
             '<div class="ov-rib-div"></div>' +
             '<div class="ov-rib-item">' +
               '<span class="ov-rib-lbl">Running Net (' + esc(scopeLbl) + ')</span>' +
-              '<span class="ov-rib-val mono' + netTone + '">' + esc(netMain) + '</span>' +
-              '<span class="ov-rib-sub mono">' + esc(winStr) + '</span>' +
+              '<div class="ov-rib-val-row"><span class="ov-rib-val mono' + netTone + '">' + esc(netMain) + '</span><span class="ov-rib-sub mono">' + esc(netMeta) + '</span></div>' +
             '</div>' +
             '<div class="ov-rib-div"></div>' +
-            '<div class="ov-rib-item">' +
-              '<span class="ov-rib-lbl">Active Exposure</span>' +
-              '<span class="ov-rib-val mono">' + esc(expMain) + '</span>' +
-              '<span class="ov-rib-sub mono">' + esc(expSub) + '</span>' +
+            '<div class="ov-rib-item" title="' + esc(notionalTip) + '">' +
+              '<span class="ov-rib-lbl">Active Risk</span>' +
+              '<div class="ov-rib-val-row"><span class="ov-rib-val mono">' + esc(riskMain) + '</span><span class="ov-rib-sub mono">' + esc(riskMeta) + '</span></div>' +
             '</div>' +
           '</div>' +
           '<div class="ov-ribbon-controls">' +
