@@ -4,9 +4,30 @@
 {% block content %}
 <div id="v2-banner"></div>
 
-<section class="card" id="ov-hero"><div class="skel-grid-4"><div class="skel skel-card"></div><div class="skel skel-card"></div><div class="skel skel-card"></div><div class="skel skel-card"></div></div></section>
+<section class="card ov-ribbon" id="ov-ribbon">
+  <div class="skel-grid-4"><div class="skel skel-card" style="height:44px"></div><div class="skel skel-card" style="height:44px"></div><div class="skel skel-card" style="height:44px"></div><div class="skel skel-card" style="height:44px"></div></div>
+</section>
 
-<div class="section-head"><h2>Active Symbols</h2><span class="hint">Live status · click any symbol to manage</span><span class="spacer"></span><a class="small muted" href="/live">Open Live →</a></div>
-<div class="ov-sym-grid" id="ov-symbols"><div class="card"><div class="skel skel-sym"></div></div><div class="card"><div class="skel skel-sym"></div></div><div class="card"><div class="skel skel-sym"></div></div></div>
+<section class="card ov-flow-card ov-hud-grid" id="ov-flow-card">
+  <div class="ov-flow-head">
+    <div class="ov-flow-title-wrap">
+      <h2 class="ov-flow-title">Live Neural Flow <span class="ov-flow-sub">实时决策与持仓星图</span></h2>
+      <div class="ov-flow-legend">
+        <span class="ov-leg"><i class="dot bull"></i>OPEN / 盈利</span>
+        <span class="ov-leg"><i class="dot teal"></i>One-Shot BE</span>
+        <span class="ov-leg"><i class="dot warn"></i>LIMIT / Gate</span>
+        <span class="ov-leg"><i class="dot info"></i>1h 巡航</span>
+      </div>
+    </div>
+    <div class="ov-flow-right">
+      <span class="small muted ov-hb-wrap" id="ov-hb"><span class="live-hb-dot" id="ov-hb-dot"></span><span id="ov-hb-txt">15s live</span></span>
+      <a class="small muted ov-manage-link" href="/live">Manage in Live →</a>
+    </div>
+  </div>
+  <div id="ov-flow-stage" class="ov-flow-stage">
+    <div class="skel" style="height:280px;border-radius:12px"></div>
+  </div>
+  <div id="ov-flow-dock" class="ov-flow-dock"></div>
+</section>
 {% endblock %}
-{% block scripts %}<script src="/static/dash_core.js?v=20261226c"></script><script src="/static/dash_views.js?v=20261229d"></script><script src="/static/dashboard.js?v=20261226c"></script>{% endblock %}
+{% block scripts %}<script src="/static/dash_core.js?v=20261226c"></script><script src="/static/dash_views.js?v=20261229e"></script><script src="/static/dashboard.js?v=20261226c"></script>{% endblock %}

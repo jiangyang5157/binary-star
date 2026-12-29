@@ -11,7 +11,16 @@
       humanizeCode = C.humanizeCode, strategyChecks = C.strategyChecks;
 
   async function initOverview() {
-    var inFlight = false, hydrated = false;
+    var inFlight = false, hydrated = false, refreshTimer = null, cdTimer = null;
+    var scope = "all";
+    try {
+      var saved = sessionStorage.getItem("bs_ov_scope");
+      if (saved === "session" || saved === "7d" || saved === "all") scope = saved;
+    } catch (e) { /* ignore */ }
+    var lastLive = null, lastPerf = null;
+    var prevEq = null, prevUnreal = null;
+    var hoveredSym = null;
+
     function withTimeout(promise, ms) {
       return new Promise(function (resolve, reject) {
         var settled = false;
@@ -25,139 +34,608 @@
         });
       });
     }
-    async function load() {
+
+    function flashEl(el, up) {
+      if (!el) return;
+      el.classList.remove("tick-up", "tick-down");
+      void el.offsetWidth;
+      el.classList.add(up ? "tick-up" : "tick-down");
+    }
+
+    function pingHeartbeat() {
+      var dot = document.getElementById("ov-hb-dot");
+      if (!dot) return;
+      dot.classList.remove("ping");
+      void dot.offsetWidth;
+      dot.classList.add("ping");
+    }
+
+    function fmtSignedUsd(v) {
+      if (v == null || !isFinite(Number(v))) return "—";
+      var n = Number(v);
+      return (n >= 0 ? "+$" : "-$") + Math.abs(n).toFixed(2);
+    }
+
+    function fmtPrice(v) {
+      var n = Number(v);
+      if (!isFinite(n) || n <= 0) return "—";
+      if (n >= 1000) return n.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+      if (n >= 10) return n.toFixed(2);
+      return n.toFixed(4);
+    }
+
+    function nextHourInfo() {
+      var now = Date.now();
+      var hourMs = 3600000;
+      var elapsed = now % hourMs;
+      var remMs = hourMs - elapsed;
+      var totalSec = Math.max(0, Math.floor(remMs / 1000));
+      var mm = Math.floor(totalSec / 60);
+      var ss = totalSec % 60;
+      var txt = (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
+      return {text: txt, pct: Math.max(0.04, Math.min(1, elapsed / hourMs))};
+    }
+
+    function computeModel(live, perf) {
+      var sessions = live.sessions || {};
+      var allSyms = Object.keys(sessions);
+      var runningSyms = allSyms.filter(function (s) {
+        var x = sessions[s];
+        return !!(x && (x.running || x.stopping));
+      });
+      var a = live.account || {};
+      var liveN = Number(a.live_running || 0);
+      var paperN = Number(a.paper_running || 0);
+      var isPaperOnly = paperN > 0 && liveN === 0;
+      var activeMode = isPaperOnly ? "paper" : "live";
+
+      var minStartTs = Infinity;
+      runningSyms.forEach(function (sym) {
+        var st = Number((sessions[sym] && sessions[sym].started_ts) || 0);
+        if (st > 0 && st < minStartTs) minStartTs = st;
+      });
+      var cutoffMs = 0;
+      if (scope === "7d") cutoffMs = Date.now() - 7 * 86400000;
+      else if (scope === "session") cutoffMs = isFinite(minStartTs) ? minStartTs : Date.now();
+
+      var runSet = {};
+      runningSyms.forEach(function (s) { runSet[s] = true; });
+
+      var rawTrades = (perf && perf.trades) || [];
+      var filteredTrades = rawTrades.filter(function (tr) {
+        if (!tr || tr.filled === false) return false;
+        if (!runSet[tr.symbol]) return false;
+        if (runningSyms.length > 0 && tr.mode && String(tr.mode).toLowerCase() !== activeMode) return false;
+        var exitTs = Number(tr.exit_ts || tr.ts || 0);
+        if (cutoffMs > 0 && exitTs < cutoffMs) return false;
+        return true;
+      });
+
+      var bySymPerf = {};
+      runningSyms.forEach(function (sym) {
+        bySymPerf[sym] = {n: 0, wins: 0, net_usdt: 0, net_r: 0, fee_total: 0};
+      });
+      var totN = 0, totWins = 0, totNetUsd = 0, totNetR = 0, totFee = 0;
+      filteredTrades.forEach(function (tr) {
+        var p = bySymPerf[tr.symbol];
+        if (!p) return;
+        var r = Number(tr.pnl_r || 0);
+        var u = Number(tr.net_usdt || 0);
+        var f = Number(tr.fee_total || 0);
+        p.n += 1;
+        if (r > 0) p.wins += 1;
+        p.net_usdt += u;
+        p.net_r += r;
+        p.fee_total += f;
+        totN += 1;
+        if (r > 0) totWins += 1;
+        totNetUsd += u;
+        totNetR += r;
+        totFee += f;
+      });
+
+      var totalUnrealUsd = 0, hasOpenPos = false, anyInFlight = false, anyGateBlocked = false, anyLlmActive = false;
+      var latestElapsed = null;
+      var hourInfo = nextHourInfo();
+
+      var nodes = runningSyms.map(function (sym) {
+        var s = sessions[sym] || {};
+        var pos = s.position;
+        var pend = s.pending_order;
+        var os = s.one_shot || {};
+        var tr = s.pipeline_trace || {};
+        var sp = bySymPerf[sym] || {n: 0, wins: 0, net_usdt: 0, net_r: 0, fee_total: 0};
+        if (tr.in_flight) anyInFlight = true;
+        if (tr.elapsed_ms != null) latestElapsed = Number(tr.elapsed_ms);
+        if (tr.gate && tr.gate.triggered === false && tr.gate.blocked_reason) anyGateBlocked = true;
+        if (tr.llm && tr.llm.raw_action) anyLlmActive = true;
+
+        var mark = Number((pos && pos.mark_price) || s.mark_price || 0);
+        var kind = "flat";
+        var tone = "info";
+        var stroke = "#5da9ff";
+        var ringPct = hourInfo.pct;
+        var ringLabel = hourInfo.text;
+        var headTag = "SCAN";
+        var line1 = "";
+        var line2 = "";
+        var unrealUsd = null, unrealR = null;
+
+        if (pos && Number(pos.entry) > 0) {
+          hasOpenPos = true;
+          kind = "open";
+          var side = String(pos.side || "").toUpperCase();
+          var dir = side === "SHORT" ? -1 : 1;
+          var entry = Number(pos.entry);
+          var qty = Number(pos.qty || 0);
+          var origSl = Number(pos.orig_sl || pos.stop_loss || 0);
+          var curSl = Number(pos.stop_loss || origSl || 0);
+          var tp = Number(pos.take_profit || 0);
+          var riskDist = origSl > 0 ? Math.abs(entry - origSl) : 0;
+          if (mark > 0 && qty > 0) {
+            unrealUsd = dir * (mark - entry) * qty;
+            totalUnrealUsd += unrealUsd;
+          }
+          if (mark > 0 && riskDist > 1e-12) {
+            unrealR = (dir * (mark - entry)) / riskDist;
+          }
+          var totalSpan = (tp > 0 && origSl > 0) ? Math.abs(tp - origSl) : 0;
+          if (mark > 0 && totalSpan > 1e-12) {
+            ringPct = Math.max(0.08, Math.min(1, (dir * (mark - origSl)) / totalSpan));
+          } else {
+            ringPct = 0.5;
+          }
+          if (os.triggered) {
+            tone = "teal"; stroke = "#5ce1d8";
+            headTag = side + " · 1S BE";
+          } else if (unrealR != null && unrealR < 0) {
+            tone = "bear"; stroke = "#e07a7a";
+            headTag = side + " OPEN";
+          } else {
+            tone = "bull"; stroke = "#3fb968";
+            headTag = side + " OPEN";
+          }
+          ringLabel = unrealR == null ? side : ((unrealR >= 0 ? "+" : "") + unrealR.toFixed(2) + "R");
+          line1 = (unrealUsd == null ? "Mark " + fmtPrice(mark) : "Unreal " + fmtSignedUsd(unrealUsd)) + " · Entry " + fmtPrice(entry) + (mark > 0 ? " → " + fmtPrice(mark) : "");
+          line2 = os.triggered
+            ? ("One-Shot 70% 已锁利 · BE " + fmtPrice(curSl) + " · TP " + fmtPrice(tp))
+            : ("OCO SL " + fmtPrice(curSl) + (os.trigger_price ? " · 1S " + fmtPrice(os.trigger_price) : "") + " · TP " + fmtPrice(tp));
+        } else if (pend) {
+          kind = "limit";
+          tone = "warn"; stroke = "#d4a348";
+          var pSide = String(pend.side || "").toUpperCase();
+          var lim = Number(pend.limit_price != null ? pend.limit_price : pend.entry_ref || 0);
+          var pctDiff = (mark > 0 && lim > 0) ? (((lim - mark) / mark) * 100) : null;
+          ringPct = 0.38;
+          ringLabel = "LIMIT";
+          headTag = pSide + " LIMIT";
+          line1 = "Limit @ " + fmtPrice(lim) + (pctDiff != null ? " (" + (pctDiff >= 0 ? "+" : "") + pctDiff.toFixed(2) + "%)" : "");
+          line2 = "SL " + fmtPrice(pend.stop_loss) + " · TP " + fmtPrice(pend.take_profit) + " · Waiting fill";
+        } else {
+          kind = "flat";
+          if (tr.in_flight) {
+            tone = "warn"; stroke = "#d4a348";
+            headTag = "RUNNING";
+            line1 = "Cycle running · TimesFM → Gate → LLM…";
+            line2 = "Evaluating 1h bar signal";
+          } else {
+            tone = "info"; stroke = "#5da9ff";
+            headTag = "FLAT · SCAN";
+            if (tr.gate && tr.gate.triggered === false && tr.gate.blocked_reason) {
+              line1 = "Gate: " + humanizeCode(tr.gate.blocked_reason);
+              var atrPct = tr.gate.metrics && tr.gate.metrics.micro_atr_pct != null ? ("ATR pct " + Number(tr.gate.metrics.micro_atr_pct).toFixed(0) + "%") : "";
+              line2 = (atrPct ? atrPct + " · " : "") + "Skipped LLM (0 token)";
+            } else if (tr.llm && tr.llm.raw_action) {
+              line1 = "Last LLM: " + String(tr.llm.raw_action).toUpperCase();
+              line2 = "Next 1h close in " + hourInfo.text + " · 0 Risk";
+            } else {
+              line1 = "Monitoring 1h boundary";
+              line2 = "Next 1h close in " + hourInfo.text + " · 0 Risk";
+            }
+          }
+        }
+
+        var scopeLbl = scope === "all" ? "All" : (scope === "7d" ? "7D" : "Session");
+        var perfLine = sp.n > 0
+          ? (scopeLbl + ": " + fmtSignedUsd(sp.net_usdt) + " (" + rowNum(sp.net_r) + "R · " + sp.wins + "/" + sp.n + "W)")
+          : (scopeLbl + ": 0 closed trades");
+
+        return {
+          sym: sym, s: s, kind: kind, tone: tone, stroke: stroke,
+          inFlight: !!tr.in_flight,
+          ringPct: ringPct, ringLabel: ringLabel, headTag: headTag,
+          line1: line1, line2: line2, perfLine: perfLine,
+          unrealUsd: unrealUsd, unrealR: unrealR, mark: mark,
+          perf: sp, pos: pos, pend: pend, os: os, tr: tr
+        };
+      });
+
+      var openN = Number(a.open_positions || 0);
+      var openRisk = Number(a.open_risk_usdt || 0);
+      var pendRisk = Number(a.pending_risk_usdt || 0);
+      var notional = Number(a.notional_usdt || 0);
+      var eqNum = isPaperOnly ? a.paper_equity_usdt : a.live_equity_usdt;
+      var totalRisk = openRisk + pendRisk;
+
+      return {
+        runningSyms: runningSyms,
+        allCount: allSyms.length,
+        isPaperOnly: isPaperOnly,
+        activeMode: activeMode,
+        eqNum: eqNum == null ? null : Number(eqNum),
+        totalUnrealUsd: hasOpenPos ? totalUnrealUsd : null,
+        openN: openN,
+        totalRisk: totalRisk,
+        notional: notional,
+        totN: totN, totWins: totWins, totNetUsd: totNetUsd, totNetR: totNetR, totFee: totFee,
+        minStartTs: isFinite(minStartTs) ? minStartTs : null,
+        anyInFlight: anyInFlight, anyGateBlocked: anyGateBlocked, anyLlmActive: anyLlmActive,
+        latestElapsed: latestElapsed,
+        nodes: nodes,
+        hourInfo: hourInfo
+      };
+    }
+
+    function renderDock(model, sym) {
+      var dock = document.getElementById("ov-flow-dock");
+      if (!dock) return;
+      var scopeLbl = scope === "all" ? "All" : (scope === "7d" ? "7D" : "Session");
+      var n = sym ? model.nodes.filter(function (x) { return x.sym === sym; })[0] : null;
+      if (n) {
+        var extra = "";
+        if (n.kind === "open" && n.pos) {
+          extra =
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Entry</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.pos.entry)) + '</span></span>' +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Mark</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.mark)) + '</span></span>' +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">SL</span><span class="ov-dock-v mono bad">' + esc(fmtPrice(n.pos.stop_loss)) + '</span></span>' +
+            (n.os && n.os.trigger_price ? '<span class="ov-dock-kv"><span class="ov-dock-k">1S +1R</span><span class="ov-dock-v mono teal">' + esc(fmtPrice(n.os.trigger_price)) + (n.os.triggered ? " ✓" : "") + '</span></span>' : '') +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">TP</span><span class="ov-dock-v mono ok">' + esc(fmtPrice(n.pos.take_profit)) + '</span></span>';
+        } else if (n.kind === "limit" && n.pend) {
+          extra =
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Limit</span><span class="ov-dock-v mono warn">' + esc(fmtPrice(n.pend.limit_price || n.pend.entry_ref)) + '</span></span>' +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Mark</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.mark)) + '</span></span>' +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">SL / TP</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.pend.stop_loss) + " / " + fmtPrice(n.pend.take_profit)) + '</span></span>';
+        } else {
+          extra =
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Mark</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.mark)) + '</span></span>' +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Status</span><span class="ov-dock-v">' + esc(n.line1) + '</span></span>';
+        }
+        dock.innerHTML =
+          '<div class="ov-dock-main">' +
+            '<span class="ov-dock-sym mono">' + esc(n.sym) + '</span>' +
+            '<span class="badge ' + (n.tone === "bull" ? "bull" : n.tone === "bear" ? "bear" : n.tone === "teal" ? "teal" : n.tone === "warn" ? "warn" : "neutral") + '">' + esc(n.headTag) + '</span>' +
+            extra +
+          '</div>' +
+          '<div class="ov-dock-kv mono"><span class="ov-dock-k">' + esc(scopeLbl) + '</span><span class="ov-dock-v ' + (n.perf.net_usdt > 0 ? "ok" : n.perf.net_usdt < 0 ? "bad" : "") + '">' + esc(n.perfLine) + '</span></div>';
+        return;
+      }
+      if (!model.nodes.length) {
+        dock.innerHTML = '<div class="ov-dock-main"><span class="ov-dock-k">Standby</span><span>No live engines running. Go to <a href="/live">Live</a> to start enabled symbols.</span></div>';
+        return;
+      }
+      var sinceTxt = (scope === "session" && model.minStartTs) ? (" · since " + new Date(model.minStartTs).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})) : "";
+      dock.innerHTML =
+        '<div class="ov-dock-main">' +
+          '<span class="ov-dock-k">Hover any symbol node to inspect live levels · Click to manage in Live</span>' +
+        '</div>' +
+        '<div class="ov-dock-kv mono">' +
+          '<span class="ov-dock-k">' + esc(scopeLbl + " (" + model.runningSyms.length + " running" + sinceTxt + ")") + '</span>' +
+          '<span class="ov-dock-v ' + (model.totNetUsd > 0 ? "ok" : model.totNetUsd < 0 ? "bad" : "") + '">' +
+            esc(model.totN > 0 ? (fmtSignedUsd(model.totNetUsd) + " · " + rowNum(model.totNetR) + "R · Fee $" + model.totFee.toFixed(2)) : "0 closed trades") +
+          '</span>' +
+        '</div>';
+    }
+
+    function renderRibbon(model) {
+      var el = document.getElementById("ov-ribbon");
+      if (!el) return;
+      var runN = model.runningSyms.length;
+      var eqStr = model.eqNum == null ? "—" : ("$" + fmt(model.eqNum, 2));
+      var unrealHtml = "";
+      if (model.totalUnrealUsd != null) {
+        var uTone = model.totalUnrealUsd >= 0 ? " ok" : " bad";
+        unrealHtml = '<span id="ov-rib-unreal" class="ov-unreal-pill mono' + uTone + '">Unreal ' + esc(fmtSignedUsd(model.totalUnrealUsd)) + '</span>';
+      }
+      var netTone = model.totN === 0 ? "" : (model.totNetUsd >= 0 ? " ok" : " bad");
+      var netMain = model.totN > 0 ? (fmtSignedUsd(model.totNetUsd) + " · " + rowNum(model.totNetR) + "R") : "$0.00";
+      var winStr = model.totN > 0 ? (model.totWins + "/" + model.totN + "W · " + Math.round((model.totWins / model.totN) * 100) + "%") : "0 closed";
+      var scopeLbl = scope === "all" ? "All" : (scope === "7d" ? "7D" : "Session");
+      var expMain = model.openN + " open · Risk $" + fmt(model.totalRisk, 2);
+      var levTxt = (model.eqNum && model.eqNum > 0 && model.notional > 0) ? (" · " + (model.notional / model.eqNum).toFixed(2) + "x") : "";
+      var expSub = "Notional $" + fmt(model.notional, 0) + levTxt;
+
+      el.innerHTML =
+        '<div class="ov-ribbon-inner">' +
+          '<div class="ov-ribbon-metrics">' +
+            '<div class="ov-rib-item">' +
+              '<span class="ov-rib-lbl"><span class="acc-dot' + (runN > 0 ? " on" : "") + '"></span>' + esc((model.isPaperOnly ? "Paper" : "Live") + " Equity · " + runN + " Running") + '</span>' +
+              '<div class="ov-rib-val-row"><span id="ov-rib-eq" class="ov-rib-eq mono">' + esc(eqStr) + '</span>' + unrealHtml + '</div>' +
+            '</div>' +
+            '<div class="ov-rib-div"></div>' +
+            '<div class="ov-rib-item">' +
+              '<span class="ov-rib-lbl">Running Net (' + esc(scopeLbl) + ')</span>' +
+              '<span class="ov-rib-val mono' + netTone + '">' + esc(netMain) + '</span>' +
+              '<span class="ov-rib-sub mono">' + esc(winStr) + '</span>' +
+            '</div>' +
+            '<div class="ov-rib-div"></div>' +
+            '<div class="ov-rib-item">' +
+              '<span class="ov-rib-lbl">Active Exposure</span>' +
+              '<span class="ov-rib-val mono">' + esc(expMain) + '</span>' +
+              '<span class="ov-rib-sub mono">' + esc(expSub) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="ov-ribbon-controls">' +
+            '<div class="ov-scope-pills" role="group" aria-label="Running performance scope">' +
+              '<button type="button" class="ov-scope-btn' + (scope === "session" ? " active" : "") + '" data-scope="session">Session</button>' +
+              '<button type="button" class="ov-scope-btn' + (scope === "7d" ? " active" : "") + '" data-scope="7d">7D</button>' +
+              '<button type="button" class="ov-scope-btn' + (scope === "all" ? " active" : "") + '" data-scope="all">All</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      el.querySelectorAll(".ov-scope-btn").forEach(function (btn) {
+        btn.onclick = function () {
+          var next = btn.getAttribute("data-scope");
+          if (next && next !== scope) {
+            scope = next;
+            try { sessionStorage.setItem("bs_ov_scope", scope); } catch (e) { /* ignore */ }
+            renderAll(false);
+          }
+        };
+      });
+
+      if (prevEq != null && model.eqNum != null && Math.abs(model.eqNum - prevEq) >= 0.005) {
+        flashEl(document.getElementById("ov-rib-eq"), model.eqNum > prevEq);
+      }
+      if (prevUnreal != null && model.totalUnrealUsd != null && Math.abs(model.totalUnrealUsd - prevUnreal) >= 0.005) {
+        flashEl(document.getElementById("ov-rib-unreal"), model.totalUnrealUsd > prevUnreal);
+      }
+      prevEq = model.eqNum;
+      prevUnreal = model.totalUnrealUsd;
+    }
+
+    function buildDesktopSvg(model) {
+      var nodes = model.nodes;
+      var count = nodes.length;
+      if (count === 0) {
+        return '<svg class="ov-flow-svg" viewBox="0 0 980 220" role="img" aria-label="Live Neural Flow Standby">' +
+          '<g opacity="0.55">' +
+            '<rect x="24" y="80" width="102" height="60" rx="12" fill="rgba(12,18,28,0.9)" stroke="#2c3e56" stroke-width="1.5"/>' +
+            '<text x="75" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="#9fb0c7">15m/1h Feed</text>' +
+            '<text x="75" y="124" text-anchor="middle" font-size="11" fill="#6f829c" class="mono">STANDBY</text>' +
+            '<line x1="126" y1="110" x2="164" y2="110" stroke="#2c3e56" stroke-width="1.5" stroke-dasharray="4 4"/>' +
+            '<rect x="164" y="80" width="102" height="60" rx="12" fill="rgba(12,18,28,0.9)" stroke="#2c3e56" stroke-width="1.5"/>' +
+            '<text x="215" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="#9fb0c7">TimesFM</text>' +
+            '<text x="215" y="124" text-anchor="middle" font-size="11" fill="#6f829c" class="mono">IDLE</text>' +
+            '<line x1="266" y1="110" x2="304" y2="110" stroke="#2c3e56" stroke-width="1.5" stroke-dasharray="4 4"/>' +
+            '<rect x="304" y="80" width="96" height="60" rx="12" fill="rgba(12,18,28,0.9)" stroke="#2c3e56" stroke-width="1.5"/>' +
+            '<text x="352" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="#9fb0c7">Gate</text>' +
+            '<text x="352" y="124" text-anchor="middle" font-size="11" fill="#6f829c" class="mono">IDLE</text>' +
+            '<line x1="400" y1="110" x2="438" y2="110" stroke="#2c3e56" stroke-width="1.5" stroke-dasharray="4 4"/>' +
+            '<rect x="438" y="72" width="122" height="76" rx="15" fill="rgba(12,18,28,0.92)" stroke="#3a4f6d" stroke-width="1.5"/>' +
+            '<text x="499" y="104" text-anchor="middle" font-size="13" font-weight="700" fill="#c7d4e6">Gemini LLM</text>' +
+            '<text x="499" y="124" text-anchor="middle" font-size="11" fill="#6f829c" class="mono">ALL STOPPED</text>' +
+          '</g>' +
+          '<path d="M 560 110 C 610 110, 610 110, 650 110" fill="none" stroke="#2c3e56" stroke-width="1.5" stroke-dasharray="4 6"/>' +
+          '<a href="/live"><rect x="650" y="70" width="306" height="80" rx="16" fill="rgba(12,18,28,0.88)" stroke="#3a4f6d" stroke-dasharray="5 5" stroke-width="1.5"/>' +
+          '<text x="803" y="104" text-anchor="middle" font-size="13" font-weight="600" fill="#e4edf8">No Running Symbols</text>' +
+          '<text x="803" y="126" text-anchor="middle" font-size="12" fill="#5da9ff">Open /live to start enabled engines →</text></a>' +
+        '</svg>';
+      }
+
+      var cardH = 88, gap = 16, padY = 16;
+      var svgH = Math.max(240, padY * 2 + count * cardH + (count - 1) * gap);
+      var midY = svgH / 2;
+      var feedCol = "#3fb968";
+      var fmCol = model.anyInFlight ? "#5da9ff" : "#5da9ff";
+      var gateCol = model.anyGateBlocked ? "#d4a348" : "#3fb968";
+      var llmCol = model.anyInFlight ? "#d4a348" : "#5da9ff";
+      var spineCls = model.anyInFlight ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
+      var feedSub = model.latestElapsed != null ? (model.latestElapsed + "ms") : "SYNCED";
+      var gateSub = model.anyGateBlocked ? "GUARDING" : "OPEN";
+      var llmSub = model.anyInFlight ? "THINKING" : "FLASH-LITE";
+
+      var branchesHtml = nodes.map(function (n, idx) {
+        var cy = padY + idx * (cardH + gap) + cardH / 2;
+        var yTop = cy - cardH / 2;
+        var srcY = midY + (count > 1 ? ((idx / (count - 1)) - 0.5) * 28 : 0);
+        var pathId = "nf-wire-" + idx;
+        var pathD = "M 530 " + srcY.toFixed(1) + " C 588 " + srcY.toFixed(1) + ", 588 " + cy.toFixed(1) + ", 636 " + cy.toFixed(1);
+        var wireCls = n.inFlight ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
+        var dur = n.inFlight ? "1.1s" : (n.kind === "open" ? "2.4s" : "3.6s");
+        var circ = 2 * Math.PI * 25; // r=25 -> 157.08
+        var dash = Math.max(10, Math.round(n.ringPct * circ));
+        var isSpin = n.kind === "limit";
+        var ringCls = isSpin ? "nf-spin" : "";
+        var ringTransform = isSpin ? "" : (' transform="rotate(-90 676 ' + cy.toFixed(1) + ')"');
+        var beaconHtml = (n.kind === "open" || n.inFlight)
+          ? '<circle cx="676" cy="' + cy.toFixed(1) + '" r="15" fill="' + n.stroke + '" opacity="0.22" class="nf-beacon"/>'
+          : '';
+        var cdAttr = n.kind === "flat" ? ' data-cd-ring="' + esc(n.sym) + '"' : '';
+        var cdTxtAttr = n.kind === "flat" ? ' data-cd-txt="' + esc(n.sym) + '"' : '';
+        var perfColor = n.perf.n === 0 ? "#7c8fa8" : (n.perf.net_usdt >= 0 ? "#5ad185" : "#ef8a8a");
+
+        return '<g class="nf-branch' + (hoveredSym === n.sym ? " is-active" : "") + '" data-sym="' + esc(n.sym) + '">' +
+          '<path id="' + pathId + '" d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="' + (n.kind === "open" || n.inFlight ? "2.4" : "1.8") + '" opacity="' + (n.kind === "flat" && !n.inFlight ? "0.75" : "0.95") + '" class="' + wireCls + '"/>' +
+          '<circle r="' + (n.inFlight ? "3.8" : "2.8") + '" fill="' + n.stroke + '" filter="url(#nf-glow)">' +
+            '<animateMotion dur="' + dur + '" repeatCount="indefinite" begin="' + (idx * 0.45).toFixed(2) + 's"><mpath href="#' + pathId + '"/></animateMotion>' +
+          '</circle>' +
+          '<a href="/live">' +
+            '<rect class="nf-card-bg" x="636" y="' + yTop.toFixed(1) + '" width="328" height="' + cardH + '" rx="15" fill="rgba(12, 18, 28, 0.92)" stroke="' + n.stroke + '" stroke-opacity="' + (n.kind === "flat" ? "0.45" : "0.78") + '" stroke-width="1.4"/>' +
+            '<circle cx="676" cy="' + cy.toFixed(1) + '" r="25" fill="none" stroke="rgba(50,68,94,0.65)" stroke-width="3.8"/>' +
+            '<circle cx="676" cy="' + cy.toFixed(1) + '" r="25" fill="none" stroke="' + n.stroke + '" stroke-width="3.8" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" class="' + ringCls + '"' + ringTransform + cdAttr + '/>' +
+            beaconHtml +
+            '<text x="676" y="' + (cy + 4).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" fill="' + n.stroke + '" class="mono"' + cdTxtAttr + '>' + esc(n.ringLabel) + '</text>' +
+            '<text x="714" y="' + (yTop + 25).toFixed(1) + '" font-size="13.5" font-weight="700" fill="#eef4fc" class="mono">' + esc(n.sym) + '</text>' +
+            '<text x="952" y="' + (yTop + 25).toFixed(1) + '" text-anchor="end" font-size="11" font-weight="700" fill="' + n.stroke + '" class="mono">' + esc(n.headTag) + '</text>' +
+            '<text x="714" y="' + (yTop + 47).toFixed(1) + '" font-size="11.5" fill="#b7c6db" class="mono">' + esc(n.line1.slice(0, 38)) + '</text>' +
+            '<text x="714" y="' + (yTop + 65).toFixed(1) + '" font-size="10.5" fill="#7c8fa8" class="mono">' + esc(n.line2.slice(0, 42)) + '</text>' +
+            '<text x="714" y="' + (yTop + 81).toFixed(1) + '" font-size="10.5" font-weight="600" fill="' + perfColor + '" class="mono">' + esc(n.perfLine) + '</text>' +
+          '</a>' +
+        '</g>';
+      }).join("");
+
+      return '<svg id="ov-flow-svg" class="ov-flow-svg' + (hoveredSym ? " is-hovering" : "") + '" viewBox="0 0 980 ' + svgH + '" role="img" aria-label="BinaryStar Live Neural Flow">' +
+        '<defs>' +
+          '<filter id="nf-glow" x="-40%" y="-40%" width="180%" height="180%">' +
+            '<feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>' +
+          '</filter>' +
+        '</defs>' +
+        /* Engine Backbone */
+        '<g>' +
+          '<rect x="16" y="' + (midY - 30).toFixed(1) + '" width="98" height="60" rx="12" fill="rgba(12,18,28,0.92)" stroke="rgba(63,185,104,0.55)" stroke-width="1.4"/>' +
+          '<text x="65" y="' + (midY - 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#eef4fc">15m/1h Feed</text>' +
+          '<text x="65" y="' + (midY + 14).toFixed(1) + '" text-anchor="middle" font-size="11" fill="' + feedCol + '" class="mono">' + esc(feedSub) + '</text>' +
+          '<line x1="114" y1="' + midY.toFixed(1) + '" x2="146" y2="' + midY.toFixed(1) + '" stroke="' + fmCol + '" stroke-width="2" class="' + spineCls + '"/>' +
+
+          '<rect x="146" y="' + (midY - 30).toFixed(1) + '" width="96" height="60" rx="12" fill="rgba(12,18,28,0.92)" stroke="rgba(93,169,255,0.45)" stroke-width="1.4"/>' +
+          '<text x="194" y="' + (midY - 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#eef4fc">TimesFM 2.5</text>' +
+          '<text x="194" y="' + (midY + 14).toFixed(1) + '" text-anchor="middle" font-size="11" fill="#8ea4c2" class="mono">P10–P90</text>' +
+          '<line x1="242" y1="' + midY.toFixed(1) + '" x2="274" y2="' + midY.toFixed(1) + '" stroke="' + gateCol + '" stroke-width="2" class="' + spineCls + '"/>' +
+
+          '<rect x="274" y="' + (midY - 30).toFixed(1) + '" width="92" height="60" rx="12" fill="rgba(12,18,28,0.92)" stroke="' + gateCol + '" stroke-opacity="0.6" stroke-width="1.4"/>' +
+          '<text x="320" y="' + (midY - 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#eef4fc">Regime Gate</text>' +
+          '<text x="320" y="' + (midY + 14).toFixed(1) + '" text-anchor="middle" font-size="11" fill="' + gateCol + '" class="mono">' + esc(gateSub) + '</text>' +
+          '<line x1="366" y1="' + midY.toFixed(1) + '" x2="402" y2="' + midY.toFixed(1) + '" stroke="' + llmCol + '" stroke-width="2" class="' + spineCls + '"/>' +
+
+          '<rect x="402" y="' + (midY - 40).toFixed(1) + '" width="128" height="80" rx="16" fill="rgba(13,21,34,0.96)" stroke="' + llmCol + '" stroke-width="1.8" filter="url(#nf-glow)"/>' +
+          '<text x="466" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="13.5" font-weight="700" fill="#f3f7fd">Gemini LLM</text>' +
+          '<text x="466" y="' + (midY + 8).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="600" fill="' + llmCol + '" class="mono">' + esc(llmSub) + '</text>' +
+          '<text x="466" y="' + (midY + 25).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="#8ea4c2">+ Hard Guard · OCO</text>' +
+        '</g>' +
+        branchesHtml +
+      '</svg>';
+    }
+
+    function buildMobileFlow(model) {
+      if (!model.nodes.length) {
+        return '<div class="ov-mflow"><div class="empty">No running symbols. <a href="/live">Open Live →</a></div></div>';
+      }
+      var circ = 2 * Math.PI * 19; // r=19 -> 119.38
+      var cards = model.nodes.map(function (n) {
+        var dash = Math.max(8, Math.round(n.ringPct * circ));
+        var cdAttr = n.kind === "flat" ? ' data-cd-mring="' + esc(n.sym) + '"' : '';
+        var cdTxtAttr = n.kind === "flat" ? ' data-cd-mtxt="' + esc(n.sym) + '"' : '';
+        return '<a class="ov-mflow-node tone-' + esc(n.tone) + '" href="/live">' +
+          '<svg viewBox="0 0 48 48" width="48" height="48" style="flex-shrink:0">' +
+            '<circle cx="24" cy="24" r="19" fill="none" stroke="rgba(50,68,94,0.65)" stroke-width="3.5"/>' +
+            '<circle cx="24" cy="24" r="19" fill="none" stroke="' + n.stroke + '" stroke-width="3.5" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" transform="rotate(-90 24 24)"' + cdAttr + '/>' +
+            '<text x="24" y="27.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="' + n.stroke + '" class="mono"' + cdTxtAttr + '>' + esc(n.ringLabel) + '</text>' +
+          '</svg>' +
+          '<div class="ov-mflow-body">' +
+            '<div class="ov-mflow-top"><span class="ov-mflow-sym mono">' + esc(n.sym) + '</span><span class="badge ' + (n.tone === "bull" ? "bull" : n.tone === "bear" ? "bear" : n.tone === "teal" ? "teal" : n.tone === "warn" ? "warn" : "neutral") + '">' + esc(n.headTag) + '</span></div>' +
+            '<div class="ov-mflow-mid mono">' + esc(n.line1) + '</div>' +
+            '<div class="ov-mflow-foot mono">' + esc(n.perfLine) + '</div>' +
+          '</div>' +
+        '</a>';
+      }).join("");
+
+      return '<div class="ov-mflow">' +
+        '<div class="ov-mflow-spine">' +
+          '<div class="ov-mflow-stage"><b>Feed</b><span class="mono">15m/1h</span></div><span class="ov-mflow-arrow">→</span>' +
+          '<div class="ov-mflow-stage"><b>TimesFM</b><span class="mono">P10–90</span></div><span class="ov-mflow-arrow">→</span>' +
+          '<div class="ov-mflow-stage"><b>Gate</b><span class="mono">' + (model.anyGateBlocked ? "Guard" : "Open") + '</span></div><span class="ov-mflow-arrow">→</span>' +
+          '<div class="ov-mflow-stage"><b>LLM</b><span class="mono">Guard</span></div>' +
+        '</div>' +
+        '<div class="ov-mflow-drop"></div>' +
+        '<div class="ov-mflow-list">' + cards + '</div>' +
+      '</div>';
+    }
+
+    function renderAll(withPing) {
+      if (!lastLive) return;
+      var model = computeModel(lastLive, lastPerf || {});
+      renderRibbon(model);
+      var stage = document.getElementById("ov-flow-stage");
+      if (stage) {
+        stage.innerHTML = '<div class="ov-flow-desktop">' + buildDesktopSvg(model) + '</div>' + buildMobileFlow(model);
+        var svg = document.getElementById("ov-flow-svg");
+        if (svg) {
+          svg.querySelectorAll(".nf-branch").forEach(function (g) {
+            g.addEventListener("mouseenter", function () {
+              hoveredSym = g.getAttribute("data-sym");
+              svg.classList.add("is-hovering");
+              svg.querySelectorAll(".nf-branch").forEach(function (b) {
+                b.classList.toggle("is-active", b === g);
+              });
+              renderDock(model, hoveredSym);
+            });
+            g.addEventListener("mouseleave", function () {
+              hoveredSym = null;
+              svg.classList.remove("is-hovering");
+              svg.querySelectorAll(".nf-branch").forEach(function (b) { b.classList.remove("is-active"); });
+              renderDock(model, null);
+            });
+          });
+        }
+      }
+      renderDock(model, hoveredSym);
+      var hbTxt = document.getElementById("ov-hb-txt");
+      if (hbTxt) hbTxt.textContent = "15s live · " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+      if (withPing) pingHeartbeat();
+    }
+
+    function tickCountdowns() {
+      if (document.hidden || !lastLive) return;
+      var hi = nextHourInfo();
+      var dCirc = Math.round(2 * Math.PI * 25);
+      var dDash = Math.max(10, Math.round(hi.pct * dCirc));
+      var mCirc = Math.round(2 * Math.PI * 19);
+      var mDash = Math.max(8, Math.round(hi.pct * mCirc));
+      document.querySelectorAll("[data-cd-txt]").forEach(function (el) { el.textContent = hi.text; });
+      document.querySelectorAll("[data-cd-ring]").forEach(function (el) { el.setAttribute("stroke-dasharray", dDash + " " + dCirc); });
+      document.querySelectorAll("[data-cd-mtxt]").forEach(function (el) { el.textContent = hi.text; });
+      document.querySelectorAll("[data-cd-mring]").forEach(function (el) { el.setAttribute("stroke-dasharray", mDash + " " + mCirc); });
+    }
+
+    async function load(isAuto) {
       if (inFlight) return;
+      if (isAuto && document.hidden) return;
       inFlight = true;
       try {
         var settled = await Promise.allSettled([
           withTimeout(api("/api/live"), 12000),
-          withTimeout(api("/api/overview"), 12000),
-          withTimeout(api("/api/performance?basis=actual"), 12000),
-          withTimeout(api("/api/performance?basis=llm"), 12000)
+          withTimeout(api("/api/performance?basis=actual"), 12000)
         ]);
         var liveOk = settled[0].status === "fulfilled";
-        var ovOk = settled[1].status === "fulfilled";
-        if (!liveOk && !ovOk) {
-          throw (settled[0].reason || settled[1].reason || new Error("Overview API unavailable"));
-        }
-        var live = liveOk ? settled[0].value : {};
-        var data = ovOk ? settled[1].value : {};
-        var perfA = settled[2].status === "fulfilled" ? settled[2].value : {};
-        var perfL = settled[3].status === "fulfilled" ? settled[3].value : {};
-        var failed = settled.filter(function (x) { return x.status === "rejected"; });
+        if (!liveOk) throw (settled[0].reason || new Error("Live API unavailable"));
+        lastLive = settled[0].value;
+        if (settled[1].status === "fulfilled") lastPerf = settled[1].value;
 
-        if (failed.length) {
-          banner("v2-banner", "Some overview panels failed to load (" + failed.length + "/4) — showing partial data.", "warn");
-        } else if (liveOk && !live.available) {
+        if (settled[1].status === "rejected") {
+          banner("v2-banner", "Performance stats temporarily unavailable — showing live topology.", "warn");
+        } else if (!lastLive.available) {
           banner("v2-banner", "Binance credentials not configured — Paper Live mode only.", "warn");
         } else {
           document.getElementById("v2-banner").innerHTML = "";
         }
-
-        var sessions = live.sessions || {};
-        var allSyms = data.symbols || Object.keys(sessions) || [];
-        var presetSyms = (live.presets && live.presets.symbols) || {};
-        var syms = allSyms.filter(function (s) {
-          var x = sessions[s] || {};
-          if (x.running || x.stopping || x.pending || x.position) return true;
-          return !presetSyms[s] || presetSyms[s].enabled !== false;
-        });
-        var a = live.account || {};
-        var liveN = Number(a.live_running || 0);
-        var paperN = Number(a.paper_running || 0);
-        var runN = Number(a.running || 0);
-        var openN = Number(a.open_positions || 0);
-        var pendingN = syms.filter(function (s) {
-          var x = sessions[s];
-          return !!(x && (x.pending || x.pending_order));
-        }).length;
-        var isPaperOnly = paperN > 0 && liveN === 0;
-        var eqMain = isPaperOnly
-          ? (a.paper_equity_usdt == null ? "—" : "$" + fmt(a.paper_equity_usdt, 2))
-          : (a.live_equity_usdt == null ? "—" : "$" + fmt(a.live_equity_usdt, 2));
-        var eqSub = runN > 0
-          ? (liveN > 0 ? liveN + "/" + syms.length + " Live" : paperN + "/" + syms.length + " Paper")
-          : "All engines stopped";
-        var actR = perfA.net_r == null ? null : Number(perfA.net_r);
-        var actTone = actR == null ? "" : (actR >= 0 ? " ok" : " bad");
-        var actSub = (perfA.n || 0) + " closed" + (perfA.pf != null ? " · PF " + fmt(perfA.pf, 2) : "") + (perfA.worst_r != null ? " · Min " + rowNum(perfA.worst_r) + "R" : "");
-        var llmR = perfL.net_r == null ? null : Number(perfL.net_r);
-        var llmTone = llmR == null ? "" : (llmR >= 0 ? " ok" : " bad");
-        var llmSub = (perfL.n || 0) + " audited" + (perfL.pf != null ? " · PF " + fmt(perfL.pf, 2) : "");
-        var pendSubHtml = pendingN > 0
-          ? '<span class="acc-sub warn">' + esc(pendingN + " pending" + (a.pending_risk_usdt ? " · $" + fmt(a.pending_risk_usdt, 2) + " risk" : "")) + '</span>'
-          : '<span class="acc-sub">0 pending</span>';
-
-        document.getElementById("ov-hero").innerHTML = '<div class="live-account-grid">' +
-          '<a class="stat acc-hero ov-kpi-link" href="/live"><span class="label">' + esc(isPaperOnly ? "Paper Equity" : "Live Equity") + '</span><span class="value mono acc-val-lg">' + esc(eqMain) + '</span><span class="acc-sub"><span class="acc-dot' + (runN > 0 ? ' on' : '') + '" style="display:inline-block;margin-right:5px;vertical-align:middle"></span>' + esc(eqSub) + '</span></a>' +
-          '<a class="stat ov-kpi-link" href="/live"><span class="label">Active Orders</span><span class="value mono acc-val">' + esc(openN + " open") + '</span>' + pendSubHtml + '</a>' +
-          '<a class="stat ov-kpi-link" href="/performance"><span class="label">Actual Net R</span><span class="value mono acc-val' + actTone + '">' + esc(actR == null ? "—" : rowNum(actR) + "R") + '</span><span class="acc-sub">' + esc(actSub) + '</span></a>' +
-          '<a class="stat ov-kpi-link" href="/performance"><span class="label">LLM Audit Net R</span><span class="value mono acc-val' + llmTone + '">' + esc(llmR == null ? "—" : rowNum(llmR) + "R") + '</span><span class="acc-sub">' + esc(llmSub) + '</span></a>' +
-        '</div>';
-
-        var perSym = data.per_symbol || {};
-        document.getElementById("ov-symbols").innerHTML = syms.map(function (sym) {
-          var s = sessions[sym] || {};
-          var ps = perSym[sym] || {};
-          var isRun = !!(s.running || s.stopping);
-          var modeLbl = isRun ? (s.mode === "paper" ? "PAPER" : "LIVE") : "OFF";
-          var pos = s.position;
-          var pend = s.pending_order;
-          var mark = Number((pos && pos.mark_price) || s.mark_price || 0);
-          var stateHtml = '<span class="badge neutral">FLAT</span>';
-          var detailTxt = "";
-          if (pos && Number(pos.entry) > 0) {
-            var side = String(pos.side || "").toUpperCase();
-            var origSl = Number(pos.orig_sl || pos.stop_loss || 0);
-            var risk = origSl > 0 ? Math.abs(Number(pos.entry) - origSl) : 0;
-            var rStr = "";
-            if (mark > 0 && risk > 1e-12) {
-              var rv = (side === "LONG" ? (mark - Number(pos.entry)) : (Number(pos.entry) - mark)) / risk;
-              rStr = ' <span class="mono ' + (rv >= 0 ? 'ok' : 'bad') + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R</span>';
-            }
-            stateHtml = badge(side + " OPEN", side === "LONG" ? "bull" : "bear") + rStr;
-            detailTxt = "Entry " + fmt(pos.entry, 2) + (mark > 0 ? " · Mark " + fmt(mark, 2) : "");
-          } else if (pend) {
-            var pSide = String(pend.side || "").toUpperCase();
-            var lim = Number(pend.limit_price != null ? pend.limit_price : pend.entry_ref || 0);
-            var dStr = (mark > 0 && lim > 0) ? (" Δ " + (((lim - mark) / mark) * 100 >= 0 ? "+" : "") + (((lim - mark) / mark) * 100).toFixed(2) + "%") : "";
-            stateHtml = badge(pSide + " LIMIT", "warn");
-            detailTxt = "@ " + fmt(lim, 2) + dStr;
-          } else {
-            var tr = s.pipeline_trace || {};
-            if (tr.in_flight) detailTxt = "Cycle running…";
-            else if (tr.gate && !tr.gate.triggered && tr.gate.blocked_reason) detailTxt = "Gate: " + humanizeCode(tr.gate.blocked_reason);
-            else if (tr.llm && tr.llm.raw_action) detailTxt = "Last LLM: " + String(tr.llm.raw_action).toUpperCase();
-            else detailTxt = isRun ? "Monitoring 1h bar" : "Loop stopped";
-          }
-          var la = ps.latest_actual;
-          var lastTxt = la
-            ? ("Last: " + String(la.exit_reason || "").toUpperCase() + " " + (la.pnl_r != null ? rowNum(la.pnl_r) + "R" : ""))
-            : "No actual trades yet";
-          return '<a class="card ov-sym-card" href="/live">' +
-            '<div class="ov-sym-head"><span class="mono ov-sym-name">' + esc(sym) + '</span><span class="ov-sym-mode' + (isRun ? ' on' : '') + '"><span class="acc-dot' + (isRun ? ' on' : '') + '"></span>' + esc(modeLbl) + '</span></div>' +
-            '<div class="ov-sym-state">' + stateHtml + '</div>' +
-            '<div class="ov-sym-detail mono">' + esc(detailTxt) + '</div>' +
-            '<div class="ov-sym-foot">' + esc(lastTxt) + '</div>' +
-          '</a>';
-        }).join("") || '<div class="card"><div class="empty">No symbols configured.</div></div>';
+        renderAll(hydrated);
         hydrated = true;
       } catch (e) {
         banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
         if (!hydrated) {
-          document.getElementById("ov-hero").innerHTML = '<div class="empty">Failed to load overview. <button class="btn sm" id="ov-retry" style="margin-left:8px">Retry</button></div>';
-          document.getElementById("ov-symbols").innerHTML = "";
+          var rib = document.getElementById("ov-ribbon");
+          var st = document.getElementById("ov-flow-stage");
+          if (rib) rib.innerHTML = '<div class="empty">Failed to load overview. <button class="btn sm" id="ov-retry" style="margin-left:8px">Retry</button></div>';
+          if (st) st.innerHTML = "";
           var btn = document.getElementById("ov-retry");
-          if (btn) btn.onclick = load;
+          if (btn) btn.onclick = function () { load(false); };
         }
       } finally {
         inFlight = false;
       }
     }
+
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden) load();
+      if (!document.hidden) load(false);
     });
-    await load();
+    await load(false);
+    refreshTimer = setInterval(function () { load(true); }, 15000);
+    cdTimer = setInterval(tickCountdowns, 1000);
+    window.addEventListener("beforeunload", function () {
+      if (refreshTimer) clearInterval(refreshTimer);
+      if (cdTimer) clearInterval(cdTimer);
+    });
   }
 
     function llmDecisionDetail(d) {
