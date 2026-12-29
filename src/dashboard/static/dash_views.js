@@ -186,23 +186,23 @@
             ringPct = 0.5;
           }
           if (os.triggered) {
-            tone = "teal"; stroke = "#5ce1d8";
+            tone = "teal"; stroke = "#2dd4bf";
             headTag = side + " · 1S BE";
           } else if (unrealR != null && unrealR < 0) {
-            tone = "bear"; stroke = "#e07a7a";
+            tone = "bear"; stroke = "#f87171";
             headTag = side + " OPEN";
           } else {
-            tone = "bull"; stroke = "#3fb968";
+            tone = "bull"; stroke = "#34d399";
             headTag = side + " OPEN";
           }
           ringLabel = unrealR == null ? side : ((unrealR >= 0 ? "+" : "") + unrealR.toFixed(2) + "R");
-          line1 = (unrealUsd == null ? "Mark " + fmtPrice(mark) : "Unreal " + fmtSignedUsd(unrealUsd)) + " · Entry " + fmtPrice(entry) + (mark > 0 ? " → " + fmtPrice(mark) : "");
+          line1 = (unrealUsd == null ? "Mark " + fmtPrice(mark) : "Open PnL " + fmtSignedUsd(unrealUsd)) + " · " + fmtPrice(entry) + (mark > 0 ? " → " + fmtPrice(mark) : "");
           line2 = os.triggered
-            ? ("One-Shot 70% 已锁利 · BE " + fmtPrice(curSl) + " · TP " + fmtPrice(tp))
-            : ("OCO SL " + fmtPrice(curSl) + (os.trigger_price ? " · 1S " + fmtPrice(os.trigger_price) : "") + " · TP " + fmtPrice(tp));
+            ? ("1S 70% LOCKED · BE " + fmtPrice(curSl) + " · TP " + fmtPrice(tp))
+            : ("SL " + fmtPrice(curSl) + (os.trigger_price ? " · 1S " + fmtPrice(os.trigger_price) : "") + " · TP " + fmtPrice(tp));
         } else if (pend) {
           kind = "limit";
-          tone = "warn"; stroke = "#d4a348";
+          tone = "warn"; stroke = "#f59e0b";
           var pSide = String(pend.side || "").toUpperCase();
           var lim = Number(pend.limit_price != null ? pend.limit_price : pend.entry_ref || 0);
           var pctDiff = (mark > 0 && lim > 0) ? (((lim - mark) / mark) * 100) : null;
@@ -210,20 +210,20 @@
           ringLabel = "LIMIT";
           headTag = pSide + " LIMIT";
           line1 = "Limit @ " + fmtPrice(lim) + (pctDiff != null ? " (" + (pctDiff >= 0 ? "+" : "") + pctDiff.toFixed(2) + "%)" : "");
-          line2 = "SL " + fmtPrice(pend.stop_loss) + " · TP " + fmtPrice(pend.take_profit) + " · Waiting fill";
+          line2 = "SL " + fmtPrice(pend.stop_loss) + " · TP " + fmtPrice(pend.take_profit) + " · Armed";
         } else {
           kind = "flat";
           if (tr.in_flight) {
-            tone = "warn"; stroke = "#d4a348";
+            tone = "warn"; stroke = "#f59e0b";
             headTag = "RUNNING";
             line1 = "Cycle running · TimesFM → Gate → LLM…";
             line2 = "Evaluating 1h bar signal";
           } else {
-            tone = "info"; stroke = "#5da9ff";
+            tone = "info"; stroke = "#38bdf8";
             headTag = "FLAT · SCAN";
             if (tr.gate && tr.gate.triggered === false && tr.gate.blocked_reason) {
               line1 = "Gate: " + humanizeCode(tr.gate.blocked_reason);
-              var atrPct = tr.gate.metrics && tr.gate.metrics.micro_atr_pct != null ? ("ATR pct " + Number(tr.gate.metrics.micro_atr_pct).toFixed(0) + "%") : "";
+              var atrPct = tr.gate.metrics && tr.gate.metrics.micro_atr_pct != null ? ("ATR " + Number(tr.gate.metrics.micro_atr_pct).toFixed(0) + "%") : "";
               line2 = (atrPct ? atrPct + " · " : "") + "Skipped LLM (0 token)";
             } else if (tr.llm && tr.llm.raw_action) {
               line1 = "Last LLM: " + String(tr.llm.raw_action).toUpperCase();
@@ -240,10 +240,18 @@
           ? (scopeLbl + ": " + fmtSignedUsd(sp.net_usdt) + " (" + rowNum(sp.net_r) + "R · " + sp.wins + "/" + sp.n + "W)")
           : (scopeLbl + ": 0 closed trades");
 
+        var entryFrac = 0.35;
+        if (pos && Number(pos.entry) > 0 && Number(pos.take_profit) > 0) {
+          var _sl = Number(pos.orig_sl || pos.stop_loss || 0);
+          var _tp = Number(pos.take_profit);
+          var _span = Math.abs(_tp - _sl);
+          if (_span > 1e-12) entryFrac = Math.max(0.15, Math.min(0.7, Math.abs(Number(pos.entry) - _sl) / _span));
+        }
+
         return {
           sym: sym, s: s, kind: kind, tone: tone, stroke: stroke,
           inFlight: !!tr.in_flight,
-          ringPct: ringPct, ringLabel: ringLabel, headTag: headTag,
+          ringPct: ringPct, entryFrac: entryFrac, ringLabel: ringLabel, headTag: headTag,
           line1: line1, line2: line2, perfLine: perfLine,
           unrealUsd: unrealUsd, unrealR: unrealR, mark: mark,
           perf: sp, pos: pos, pend: pend, os: os, tr: tr
@@ -334,7 +342,7 @@
       var unrealHtml = "";
       if (model.totalUnrealUsd != null) {
         var uTone = model.totalUnrealUsd >= 0 ? " ok" : " bad";
-        unrealHtml = '<span id="ov-rib-unreal" class="ov-unreal-pill mono' + uTone + '">Unreal ' + esc(fmtSignedUsd(model.totalUnrealUsd)) + '</span>';
+        unrealHtml = '<span id="ov-rib-unreal" class="ov-unreal-pill mono' + uTone + '">Open PnL ' + esc(fmtSignedUsd(model.totalUnrealUsd)) + '</span>';
       }
       var netTone = model.totN === 0 ? "" : (model.totNetUsd >= 0 ? " ok" : " bad");
       var netMain = model.totN > 0 ? (fmtSignedUsd(model.totNetUsd) + " · " + rowNum(model.totNetR) + "R") : "$0.00";
@@ -394,115 +402,230 @@
       prevUnreal = model.totalUnrealUsd;
     }
 
+    function chamferPath(x, y, w, h, c) {
+      return "M " + (x + c) + " " + y +
+        " L " + (x + w - c) + " " + y +
+        " L " + (x + w) + " " + (y + c) +
+        " L " + (x + w) + " " + (y + h - c) +
+        " L " + (x + w - c) + " " + (y + h) +
+        " L " + (x + c) + " " + (y + h) +
+        " L " + x + " " + (y + h - c) +
+        " L " + x + " " + (y + c) + " Z";
+    }
+
     function buildDesktopSvg(model) {
       var nodes = model.nodes;
       var count = nodes.length;
       if (count === 0) {
-        return '<svg class="ov-flow-svg" viewBox="0 0 980 220" role="img" aria-label="Live Neural Flow Standby">' +
-          '<g opacity="0.55">' +
-            '<rect x="24" y="80" width="102" height="60" rx="12" fill="rgba(12,18,28,0.9)" stroke="#2c3e56" stroke-width="1.5"/>' +
-            '<text x="75" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="#9fb0c7">15m/1h Feed</text>' +
-            '<text x="75" y="124" text-anchor="middle" font-size="11" fill="#6f829c" class="mono">STANDBY</text>' +
-            '<line x1="126" y1="110" x2="164" y2="110" stroke="#2c3e56" stroke-width="1.5" stroke-dasharray="4 4"/>' +
-            '<rect x="164" y="80" width="102" height="60" rx="12" fill="rgba(12,18,28,0.9)" stroke="#2c3e56" stroke-width="1.5"/>' +
-            '<text x="215" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="#9fb0c7">TimesFM</text>' +
-            '<text x="215" y="124" text-anchor="middle" font-size="11" fill="#6f829c" class="mono">IDLE</text>' +
-            '<line x1="266" y1="110" x2="304" y2="110" stroke="#2c3e56" stroke-width="1.5" stroke-dasharray="4 4"/>' +
-            '<rect x="304" y="80" width="96" height="60" rx="12" fill="rgba(12,18,28,0.9)" stroke="#2c3e56" stroke-width="1.5"/>' +
-            '<text x="352" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="#9fb0c7">Gate</text>' +
-            '<text x="352" y="124" text-anchor="middle" font-size="11" fill="#6f829c" class="mono">IDLE</text>' +
-            '<line x1="400" y1="110" x2="438" y2="110" stroke="#2c3e56" stroke-width="1.5" stroke-dasharray="4 4"/>' +
-            '<rect x="438" y="72" width="122" height="76" rx="15" fill="rgba(12,18,28,0.92)" stroke="#3a4f6d" stroke-width="1.5"/>' +
-            '<text x="499" y="104" text-anchor="middle" font-size="13" font-weight="700" fill="#c7d4e6">Gemini LLM</text>' +
-            '<text x="499" y="124" text-anchor="middle" font-size="11" fill="#6f829c" class="mono">ALL STOPPED</text>' +
+        return '<svg class="ov-flow-svg" viewBox="0 0 980 240" role="img" aria-label="Live Neural Flow Standby">' +
+          '<defs><radialGradient id="nf-idle-core"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient></defs>' +
+          '<g opacity="0.6">' +
+            '<path d="' + chamferPath(20, 92, 102, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
+            '<text x="71" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">15M/1H FEED</text>' +
+            '<text x="71" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">STANDBY</text>' +
+            '<line x1="122" y1="120" x2="156" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
+            '<path d="' + chamferPath(156, 92, 104, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
+            '<text x="208" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">TIMESFM 2.5</text>' +
+            '<text x="208" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">IDLE</text>' +
+            '<line x1="260" y1="120" x2="294" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
+            '<path d="' + chamferPath(294, 92, 92, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
+            '<text x="340" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">GATE</text>' +
+            '<text x="340" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">IDLE</text>' +
+            '<line x1="386" y1="120" x2="430" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
+            '<circle cx="484" cy="120" r="64" fill="url(#nf-idle-core)"/>' +
+            '<circle cx="484" cy="120" r="50" fill="rgba(7,13,24,0.94)" stroke="#334c6e" stroke-width="1.4" stroke-dasharray="14 6"/>' +
+            '<text x="484" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b7c8df">GEMINI CORE</text>' +
+            '<text x="484" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">ALL STOPPED</text>' +
           '</g>' +
-          '<path d="M 560 110 C 610 110, 610 110, 650 110" fill="none" stroke="#2c3e56" stroke-width="1.5" stroke-dasharray="4 6"/>' +
-          '<a href="/live"><rect x="650" y="70" width="306" height="80" rx="16" fill="rgba(12,18,28,0.88)" stroke="#3a4f6d" stroke-dasharray="5 5" stroke-width="1.5"/>' +
-          '<text x="803" y="104" text-anchor="middle" font-size="13" font-weight="600" fill="#e4edf8">No Running Symbols</text>' +
-          '<text x="803" y="126" text-anchor="middle" font-size="12" fill="#5da9ff">Open /live to start enabled engines →</text></a>' +
+          '<path d="M 538 120 C 594 120, 594 120, 646 120" fill="none" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 6"/>' +
+          '<a href="/live"><path d="' + chamferPath(646, 76, 314, 88, 12) + '" fill="rgba(7,13,24,0.9)" stroke="#38bdf8" stroke-opacity="0.45" stroke-dasharray="6 5" stroke-width="1.4"/>' +
+          '<text x="803" y="114" text-anchor="middle" font-size="13.5" font-weight="700" fill="#e8f3ff">SYSTEM STANDBY · 0 RUNNING</text>' +
+          '<text x="803" y="137" text-anchor="middle" font-size="12" fill="#38bdf8">Open /live to engage engines →</text></a>' +
         '</svg>';
       }
 
-      var cardH = 88, gap = 16, padY = 16;
-      var svgH = Math.max(240, padY * 2 + count * cardH + (count - 1) * gap);
+      var cardH = 104, gap = 18, padY = 18;
+      var svgH = Math.max(276, padY * 2 + count * cardH + (count - 1) * gap);
       var midY = svgH / 2;
-      var feedCol = "#3fb968";
-      var fmCol = model.anyInFlight ? "#5da9ff" : "#5da9ff";
-      var gateCol = model.anyGateBlocked ? "#d4a348" : "#3fb968";
-      var llmCol = model.anyInFlight ? "#d4a348" : "#5da9ff";
+      var feedCol = "#34d399";
+      var fmCol = "#38bdf8";
+      var gateCol = model.anyGateBlocked ? "#f59e0b" : "#34d399";
+      var llmCol = model.anyInFlight ? "#f59e0b" : "#38bdf8";
       var spineCls = model.anyInFlight ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
-      var feedSub = model.latestElapsed != null ? (model.latestElapsed + "ms") : "SYNCED";
+      var feedSub = model.latestElapsed != null ? (model.latestElapsed + "MS") : "SYNCED";
       var gateSub = model.anyGateBlocked ? "GUARDING" : "OPEN";
-      var llmSub = model.anyInFlight ? "THINKING" : "FLASH-LITE";
+      var llmSub = model.anyInFlight ? "INFERENCE" : "FLASH-LITE";
+      var coreX = 472;
 
       var branchesHtml = nodes.map(function (n, idx) {
         var cy = padY + idx * (cardH + gap) + cardH / 2;
         var yTop = cy - cardH / 2;
-        var srcY = midY + (count > 1 ? ((idx / (count - 1)) - 0.5) * 28 : 0);
+        var spread = count > 1 ? ((idx / (count - 1)) - 0.5) * 44 : 0;
+        var srcX = coreX + 54;
+        var srcY = midY + spread * 0.45;
+        var podX = 618, podW = 346;
         var pathId = "nf-wire-" + idx;
-        var pathD = "M 530 " + srcY.toFixed(1) + " C 588 " + srcY.toFixed(1) + ", 588 " + cy.toFixed(1) + ", 636 " + cy.toFixed(1);
+        var pathD = "M " + srcX.toFixed(1) + " " + srcY.toFixed(1) +
+          " C " + (srcX + 46).toFixed(1) + " " + srcY.toFixed(1) + ", " +
+          (podX - 52).toFixed(1) + " " + cy.toFixed(1) + ", " +
+          podX + " " + cy.toFixed(1);
         var wireCls = n.inFlight ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
-        var dur = n.inFlight ? "1.1s" : (n.kind === "open" ? "2.4s" : "3.6s");
-        var circ = 2 * Math.PI * 25; // r=25 -> 157.08
-        var dash = Math.max(10, Math.round(n.ringPct * circ));
+        var dur = n.inFlight ? "1.05s" : (n.kind === "open" ? "2.2s" : "3.4s");
+        var baseDelay = idx * 0.42;
+
+        // Orbital reticle ring (r=28 -> circ=175.93)
+        var dialX = podX + 46;
+        var circ = 2 * Math.PI * 28;
+        var dash = Math.max(12, Math.round(n.ringPct * circ));
         var isSpin = n.kind === "limit";
         var ringCls = isSpin ? "nf-spin" : "";
-        var ringTransform = isSpin ? "" : (' transform="rotate(-90 676 ' + cy.toFixed(1) + ')"');
+        var ringTransform = isSpin ? "" : (' transform="rotate(-90 ' + dialX + ' ' + cy.toFixed(1) + ')"');
         var beaconHtml = (n.kind === "open" || n.inFlight)
-          ? '<circle cx="676" cy="' + cy.toFixed(1) + '" r="15" fill="' + n.stroke + '" opacity="0.22" class="nf-beacon"/>'
+          ? '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="17" fill="' + n.stroke + '" opacity="0.22" class="nf-beacon"/>'
           : '';
         var cdAttr = n.kind === "flat" ? ' data-cd-ring="' + esc(n.sym) + '"' : '';
         var cdTxtAttr = n.kind === "flat" ? ' data-cd-txt="' + esc(n.sym) + '"' : '';
-        var perfColor = n.perf.n === 0 ? "#7c8fa8" : (n.perf.net_usdt >= 0 ? "#5ad185" : "#ef8a8a");
+        var perfColor = n.perf.n === 0 ? "#6e85a3" : (n.perf.net_usdt >= 0 ? "#34d399" : "#f87171");
+
+        // Inline micro-telemetry graphic inside each pod (Price Rail for OPEN, Radar wave for FLAT, Target rail for LIMIT)
+        var railX = podX + 86, railW = 242, railY = yTop + 56;
+        var visualHtml = "";
+        if (n.kind === "open") {
+          var entX = railX + Math.round(n.entryFrac * railW);
+          var curX = railX + Math.max(6, Math.min(railW - 6, Math.round(n.ringPct * railW)));
+          visualHtml =
+            '<g>' +
+              '<rect x="' + railX + '" y="' + (railY - 2) + '" width="' + (entX - railX) + '" height="4" rx="2" fill="#f87171" opacity="0.32"/>' +
+              '<rect x="' + entX + '" y="' + (railY - 2) + '" width="' + (railX + railW - entX) + '" height="4" rx="2" fill="' + (n.tone === "teal" ? "#2dd4bf" : "#34d399") + '" opacity="0.32"/>' +
+              '<line x1="' + entX + '" y1="' + (railY - 5) + '" x2="' + entX + '" y2="' + (railY + 5) + '" stroke="#cbd5e1" stroke-width="1.3" opacity="0.7"/>' +
+              '<line x1="' + entX + '" y1="' + railY + '" x2="' + curX + '" y2="' + railY + '" stroke="' + n.stroke + '" stroke-width="3" stroke-linecap="round"/>' +
+              '<circle cx="' + curX + '" cy="' + railY + '" r="4.5" fill="' + n.stroke + '" filter="url(#nf-glow)"/>' +
+              '<circle cx="' + curX + '" cy="' + railY + '" r="2" fill="#ffffff"/>' +
+            '</g>';
+        } else if (n.kind === "limit") {
+          var limX = railX + Math.round(railW * 0.44);
+          visualHtml =
+            '<g>' +
+              '<line x1="' + railX + '" y1="' + railY + '" x2="' + (railX + railW) + '" y2="' + railY + '" stroke="#f59e0b" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="4 4"/>' +
+              '<polygon points="' + limX + ',' + (railY - 5) + ' ' + (limX + 5) + ',' + railY + ' ' + limX + ',' + (railY + 5) + ' ' + (limX - 5) + ',' + railY + '" fill="#f59e0b" filter="url(#nf-glow)"/>' +
+            '</g>';
+        } else {
+          // Live sonar waveform for FLAT scanning
+          var wy = railY;
+          visualHtml =
+            '<path d="M ' + railX + ' ' + wy +
+              ' L ' + (railX + 36) + ' ' + wy +
+              ' L ' + (railX + 46) + ' ' + (wy - 5) +
+              ' L ' + (railX + 56) + ' ' + (wy + 5) +
+              ' L ' + (railX + 66) + ' ' + wy +
+              ' L ' + (railX + 128) + ' ' + wy +
+              ' L ' + (railX + 138) + ' ' + (wy - 6) +
+              ' L ' + (railX + 148) + ' ' + (wy + 4) +
+              ' L ' + (railX + 158) + ' ' + wy +
+              ' L ' + (railX + railW) + ' ' + wy +
+            '" fill="none" stroke="' + n.stroke + '" stroke-width="1.4" stroke-opacity="0.65" class="nf-wave"/>';
+        }
+
+        // Comet-tail 3-photon stream along the Bezier wire
+        var cometHtml =
+          '<circle r="' + (n.inFlight ? "4" : "3.1") + '" fill="#ffffff" filter="url(#nf-glow)">' +
+            '<animateMotion dur="' + dur + '" repeatCount="indefinite" begin="' + baseDelay.toFixed(2) + 's"><mpath href="#' + pathId + '"/></animateMotion>' +
+          '</circle>' +
+          '<circle r="' + (n.inFlight ? "3" : "2.3") + '" fill="' + n.stroke + '" opacity="0.85">' +
+            '<animateMotion dur="' + dur + '" repeatCount="indefinite" begin="' + (baseDelay + 0.055).toFixed(3) + 's"><mpath href="#' + pathId + '"/></animateMotion>' +
+          '</circle>' +
+          '<circle r="1.6" fill="' + n.stroke + '" opacity="0.45">' +
+            '<animateMotion dur="' + dur + '" repeatCount="indefinite" begin="' + (baseDelay + 0.11).toFixed(3) + 's"><mpath href="#' + pathId + '"/></animateMotion>' +
+          '</circle>';
 
         return '<g class="nf-branch' + (hoveredSym === n.sym ? " is-active" : "") + '" data-sym="' + esc(n.sym) + '">' +
-          '<path id="' + pathId + '" d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="' + (n.kind === "open" || n.inFlight ? "2.4" : "1.8") + '" opacity="' + (n.kind === "flat" && !n.inFlight ? "0.75" : "0.95") + '" class="' + wireCls + '"/>' +
-          '<circle r="' + (n.inFlight ? "3.8" : "2.8") + '" fill="' + n.stroke + '" filter="url(#nf-glow)">' +
-            '<animateMotion dur="' + dur + '" repeatCount="indefinite" begin="' + (idx * 0.45).toFixed(2) + 's"><mpath href="#' + pathId + '"/></animateMotion>' +
-          '</circle>' +
+          /* Dual-layer energy conduit: soft neon aura + crisp animated core */
+          '<path d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="8" class="nf-wire-aura"/>' +
+          '<path id="' + pathId + '" d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="' + (n.kind === "open" || n.inFlight ? "2.1" : "1.6") + '" opacity="' + (n.kind === "flat" && !n.inFlight ? "0.78" : "0.96") + '" class="' + wireCls + '"/>' +
+          cometHtml +
           '<a href="/live">' +
-            '<rect class="nf-card-bg" x="636" y="' + yTop.toFixed(1) + '" width="328" height="' + cardH + '" rx="15" fill="rgba(12, 18, 28, 0.92)" stroke="' + n.stroke + '" stroke-opacity="' + (n.kind === "flat" ? "0.45" : "0.78") + '" stroke-width="1.4"/>' +
-            '<circle cx="676" cy="' + cy.toFixed(1) + '" r="25" fill="none" stroke="rgba(50,68,94,0.65)" stroke-width="3.8"/>' +
-            '<circle cx="676" cy="' + cy.toFixed(1) + '" r="25" fill="none" stroke="' + n.stroke + '" stroke-width="3.8" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" class="' + ringCls + '"' + ringTransform + cdAttr + '/>' +
+            /* Chamfered sci-fi HUD Pod */
+            '<path class="nf-pod-shell" d="' + chamferPath(podX, yTop, podW, cardH, 11) + '" fill="url(#nf-pod-bg)" stroke="' + n.stroke + '" stroke-opacity="' + (n.kind === "flat" ? "0.42" : "0.75") + '" stroke-width="1.35"/>' +
+            /* Glowing left laser rail + port socket */
+            '<line x1="' + (podX + 1.5) + '" y1="' + (yTop + 16) + '" x2="' + (podX + 1.5) + '" y2="' + (yTop + cardH - 16) + '" stroke="' + n.stroke + '" stroke-width="3" stroke-linecap="round" filter="url(#nf-glow)"/>' +
+            '<circle cx="' + podX + '" cy="' + cy.toFixed(1) + '" r="3.5" fill="' + n.stroke + '" filter="url(#nf-glow)"/>' +
+            /* Top-right HUD corner accent */
+            '<path d="M ' + (podX + podW - 22) + ' ' + (yTop + 5) + ' L ' + (podX + podW - 10) + ' ' + (yTop + 5) + ' L ' + (podX + podW - 5) + ' ' + (yTop + 10) + '" fill="none" stroke="' + n.stroke + '" stroke-width="1.2" opacity="0.7"/>' +
+            /* Multi-ring Jarvis orbital dial */
+            '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="33" fill="none" stroke="' + n.stroke + '" stroke-opacity="0.24" stroke-width="1" stroke-dasharray="2 5" class="nf-spin-slow"/>' +
+            '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="28" fill="rgba(5,10,18,0.8)" stroke="rgba(56,82,114,0.55)" stroke-width="3.6"/>' +
+            '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="28" fill="none" stroke="' + n.stroke + '" stroke-width="3.8" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" filter="url(#nf-glow)" class="' + ringCls + '"' + ringTransform + cdAttr + '/>' +
             beaconHtml +
-            '<text x="676" y="' + (cy + 4).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" fill="' + n.stroke + '" class="mono"' + cdTxtAttr + '>' + esc(n.ringLabel) + '</text>' +
-            '<text x="714" y="' + (yTop + 25).toFixed(1) + '" font-size="13.5" font-weight="700" fill="#eef4fc" class="mono">' + esc(n.sym) + '</text>' +
-            '<text x="952" y="' + (yTop + 25).toFixed(1) + '" text-anchor="end" font-size="11" font-weight="700" fill="' + n.stroke + '" class="mono">' + esc(n.headTag) + '</text>' +
-            '<text x="714" y="' + (yTop + 47).toFixed(1) + '" font-size="11.5" fill="#b7c6db" class="mono">' + esc(n.line1.slice(0, 38)) + '</text>' +
-            '<text x="714" y="' + (yTop + 65).toFixed(1) + '" font-size="10.5" fill="#7c8fa8" class="mono">' + esc(n.line2.slice(0, 42)) + '</text>' +
-            '<text x="714" y="' + (yTop + 81).toFixed(1) + '" font-size="10.5" font-weight="600" fill="' + perfColor + '" class="mono">' + esc(n.perfLine) + '</text>' +
+            '<text x="' + dialX + '" y="' + (cy + 4).toFixed(1) + '" text-anchor="middle" font-size="11.5" font-weight="700" fill="' + n.stroke + '" class="mono"' + cdTxtAttr + '>' + esc(n.ringLabel) + '</text>' +
+            /* Pod telemetry text */
+            '<text x="' + railX + '" y="' + (yTop + 25).toFixed(1) + '" font-size="14" font-weight="700" letter-spacing="0.03em" fill="#f1f7ff" class="mono">' + esc(n.sym) + '</text>' +
+            '<text x="' + (podX + podW - 16) + '" y="' + (yTop + 25).toFixed(1) + '" text-anchor="end" font-size="11" font-weight="700" letter-spacing="0.05em" fill="' + n.stroke + '" class="mono">' + esc(n.headTag) + '</text>' +
+            '<text x="' + railX + '" y="' + (yTop + 43).toFixed(1) + '" font-size="11.5" fill="#bfd0e6" class="mono">' + esc(n.line1.slice(0, 36)) + '</text>' +
+            visualHtml +
+            '<text x="' + railX + '" y="' + (yTop + 76).toFixed(1) + '" font-size="10.5" fill="#7c93b2" class="mono">' + esc(n.line2.slice(0, 42)) + '</text>' +
+            '<text x="' + railX + '" y="' + (yTop + 93).toFixed(1) + '" font-size="10.5" font-weight="600" fill="' + perfColor + '" class="mono">' + esc(n.perfLine) + '</text>' +
           '</a>' +
         '</g>';
       }).join("");
 
       return '<svg id="ov-flow-svg" class="ov-flow-svg' + (hoveredSym ? " is-hovering" : "") + '" viewBox="0 0 980 ' + svgH + '" role="img" aria-label="BinaryStar Live Neural Flow">' +
         '<defs>' +
-          '<filter id="nf-glow" x="-40%" y="-40%" width="180%" height="180%">' +
-            '<feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>' +
+          '<filter id="nf-glow" x="-45%" y="-45%" width="190%" height="190%">' +
+            '<feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>' +
           '</filter>' +
+          '<radialGradient id="nf-core-halo" cx="50%" cy="50%" r="50%">' +
+            '<stop offset="0%" stop-color="' + llmCol + '" stop-opacity="0.32"/>' +
+            '<stop offset="55%" stop-color="' + llmCol + '" stop-opacity="0.08"/>' +
+            '<stop offset="100%" stop-color="' + llmCol + '" stop-opacity="0"/>' +
+          '</radialGradient>' +
+          '<linearGradient id="nf-pod-bg" x1="0" y1="0" x2="1" y2="1">' +
+            '<stop offset="0%" stop-color="rgba(13, 22, 36, 0.96)"/>' +
+            '<stop offset="100%" stop-color="rgba(7, 12, 21, 0.95)"/>' +
+          '</linearGradient>' +
         '</defs>' +
-        /* Engine Backbone */
+
+        /* Engine Backbone: Feed -> TimesFM -> Gate -> Gemini Neural Reactor */
         '<g>' +
-          '<rect x="16" y="' + (midY - 30).toFixed(1) + '" width="98" height="60" rx="12" fill="rgba(12,18,28,0.92)" stroke="rgba(63,185,104,0.55)" stroke-width="1.4"/>' +
-          '<text x="65" y="' + (midY - 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#eef4fc">15m/1h Feed</text>' +
-          '<text x="65" y="' + (midY + 14).toFixed(1) + '" text-anchor="middle" font-size="11" fill="' + feedCol + '" class="mono">' + esc(feedSub) + '</text>' +
-          '<line x1="114" y1="' + midY.toFixed(1) + '" x2="146" y2="' + midY.toFixed(1) + '" stroke="' + fmCol + '" stroke-width="2" class="' + spineCls + '"/>' +
+          /* Spine dual-layer energy lines */
+          '<line x1="112" y1="' + midY.toFixed(1) + '" x2="146" y2="' + midY.toFixed(1) + '" stroke="' + fmCol + '" stroke-width="6" class="nf-wire-aura"/>' +
+          '<line id="nf-sp-1" x1="112" y1="' + midY.toFixed(1) + '" x2="146" y2="' + midY.toFixed(1) + '" stroke="' + fmCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+          '<line x1="248" y1="' + midY.toFixed(1) + '" x2="282" y2="' + midY.toFixed(1) + '" stroke="' + gateCol + '" stroke-width="6" class="nf-wire-aura"/>' +
+          '<line id="nf-sp-2" x1="248" y1="' + midY.toFixed(1) + '" x2="282" y2="' + midY.toFixed(1) + '" stroke="' + gateCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+          '<line x1="374" y1="' + midY.toFixed(1) + '" x2="' + (coreX - 56) + '" y2="' + midY.toFixed(1) + '" stroke="' + llmCol + '" stroke-width="6" class="nf-wire-aura"/>' +
+          '<line id="nf-sp-3" x1="374" y1="' + midY.toFixed(1) + '" x2="' + (coreX - 56) + '" y2="' + midY.toFixed(1) + '" stroke="' + llmCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
 
-          '<rect x="146" y="' + (midY - 30).toFixed(1) + '" width="96" height="60" rx="12" fill="rgba(12,18,28,0.92)" stroke="rgba(93,169,255,0.45)" stroke-width="1.4"/>' +
-          '<text x="194" y="' + (midY - 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#eef4fc">TimesFM 2.5</text>' +
-          '<text x="194" y="' + (midY + 14).toFixed(1) + '" text-anchor="middle" font-size="11" fill="#8ea4c2" class="mono">P10–P90</text>' +
-          '<line x1="242" y1="' + midY.toFixed(1) + '" x2="274" y2="' + midY.toFixed(1) + '" stroke="' + gateCol + '" stroke-width="2" class="' + spineCls + '"/>' +
+          /* Stage 1: Feed with live pulse waveform */
+          '<path d="' + chamferPath(14, midY - 34, 98, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + feedCol + '" stroke-opacity="0.58" stroke-width="1.3"/>' +
+          '<text x="63" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#eaf3ff">15M/1H FEED</text>' +
+          '<path d="M 28 ' + (midY + 4).toFixed(1) + ' L 42 ' + (midY + 4).toFixed(1) + ' L 48 ' + (midY - 4).toFixed(1) + ' L 54 ' + (midY + 9).toFixed(1) + ' L 61 ' + (midY - 6).toFixed(1) + ' L 68 ' + (midY + 4).toFixed(1) + ' L 98 ' + (midY + 4).toFixed(1) + '" fill="none" stroke="' + feedCol + '" stroke-width="1.5" class="nf-wave"/>' +
+          '<text x="63" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + feedCol + '" class="mono">' + esc(feedSub) + '</text>' +
 
-          '<rect x="274" y="' + (midY - 30).toFixed(1) + '" width="92" height="60" rx="12" fill="rgba(12,18,28,0.92)" stroke="' + gateCol + '" stroke-opacity="0.6" stroke-width="1.4"/>' +
-          '<text x="320" y="' + (midY - 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#eef4fc">Regime Gate</text>' +
-          '<text x="320" y="' + (midY + 14).toFixed(1) + '" text-anchor="middle" font-size="11" fill="' + gateCol + '" class="mono">' + esc(gateSub) + '</text>' +
-          '<line x1="366" y1="' + midY.toFixed(1) + '" x2="402" y2="' + midY.toFixed(1) + '" stroke="' + llmCol + '" stroke-width="2" class="' + spineCls + '"/>' +
+          /* Stage 2: TimesFM 2.5 with quantile fan icon */
+          '<path d="' + chamferPath(146, midY - 34, 102, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + fmCol + '" stroke-opacity="0.55" stroke-width="1.3"/>' +
+          '<text x="197" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">TIMESFM 2.5</text>' +
+          '<path d="M 164 ' + (midY + 7).toFixed(1) + ' Q 194 ' + (midY - 7).toFixed(1) + ' 230 ' + (midY - 6).toFixed(1) + ' L 230 ' + (midY + 12).toFixed(1) + ' Q 194 ' + (midY + 8).toFixed(1) + ' 164 ' + (midY + 7).toFixed(1) + ' Z" fill="#38bdf8" opacity="0.22"/>' +
+          '<path d="M 164 ' + (midY + 7).toFixed(1) + ' Q 194 ' + (midY + 1).toFixed(1) + ' 230 ' + (midY + 2).toFixed(1) + '" fill="none" stroke="#7dd3fc" stroke-width="1.5"/>' +
+          '<text x="197" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="#7dd3fc" class="mono">P10–P90</text>' +
 
-          '<rect x="402" y="' + (midY - 40).toFixed(1) + '" width="128" height="80" rx="16" fill="rgba(13,21,34,0.96)" stroke="' + llmCol + '" stroke-width="1.8" filter="url(#nf-glow)"/>' +
-          '<text x="466" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="13.5" font-weight="700" fill="#f3f7fd">Gemini LLM</text>' +
-          '<text x="466" y="' + (midY + 8).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="600" fill="' + llmCol + '" class="mono">' + esc(llmSub) + '</text>' +
-          '<text x="466" y="' + (midY + 25).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="#8ea4c2">+ Hard Guard · OCO</text>' +
+          /* Stage 3: Regime Gate */
+          '<path d="' + chamferPath(282, midY - 34, 92, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + gateCol + '" stroke-opacity="0.62" stroke-width="1.3"/>' +
+          '<text x="328" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">REGIME GATE</text>' +
+          '<polygon points="328,' + (midY - 3).toFixed(1) + ' 339,' + (midY + 3).toFixed(1) + ' 339,' + (midY + 12).toFixed(1) + ' 328,' + (midY + 17).toFixed(1) + ' 317,' + (midY + 12).toFixed(1) + ' 317,' + (midY + 3).toFixed(1) + '" fill="' + gateCol + '" fill-opacity="0.16" stroke="' + gateCol + '" stroke-width="1.3" class="nf-breathe"/>' +
+          '<text x="328" y="' + (midY + 26).toFixed(1) + '" text-anchor="middle" font-size="10" fill="' + gateCol + '" class="mono">' + esc(gateSub) + '</text>' +
+
+          /* Stage 4: Central Concentric AI Neural Reactor (Gemini LLM + Hard Guard) */
+          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="82" fill="url(#nf-core-halo)"/>' +
+          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="62" fill="none" stroke="' + llmCol + '" stroke-opacity="0.32" stroke-width="1.2" stroke-dasharray="18 8 4 8" class="nf-spin-slow"/>' +
+          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="53" fill="rgba(7,14,26,0.96)" stroke="' + llmCol + '" stroke-opacity="0.72" stroke-width="1.8" stroke-dasharray="26 8 10 8" filter="url(#nf-glow)" class="nf-spin-rev"/>' +
+          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="45" fill="rgba(10,20,36,0.95)" stroke="' + llmCol + '" stroke-opacity="0.4" stroke-width="1"/>' +
+          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="36" fill="' + llmCol + '" opacity="0.08" class="nf-breathe"/>' +
+          '<text x="' + coreX + '" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="12.5" font-weight="800" letter-spacing="0.08em" fill="#f4f9ff">GEMINI</text>' +
+          '<text x="' + coreX + '" y="' + (midY + 5).toFixed(1) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="' + llmCol + '" class="mono">' + esc(llmSub) + '</text>' +
+          '<text x="' + coreX + '" y="' + (midY + 21).toFixed(1) + '" text-anchor="middle" font-size="9.5" fill="#7c96b8" class="mono">GUARD · OCO</text>' +
+          /* Output emission port dot */
+          '<circle cx="' + (coreX + 54) + '" cy="' + midY.toFixed(1) + '" r="4" fill="' + llmCol + '" filter="url(#nf-glow)"/>' +
         '</g>' +
+
         branchesHtml +
       '</svg>';
     }
@@ -578,8 +701,8 @@
     function tickCountdowns() {
       if (document.hidden || !lastLive) return;
       var hi = nextHourInfo();
-      var dCirc = Math.round(2 * Math.PI * 25);
-      var dDash = Math.max(10, Math.round(hi.pct * dCirc));
+      var dCirc = Math.round(2 * Math.PI * 28);
+      var dDash = Math.max(12, Math.round(hi.pct * dCirc));
       var mCirc = Math.round(2 * Math.PI * 19);
       var mDash = Math.max(8, Math.round(hi.pct * mCirc));
       document.querySelectorAll("[data-cd-txt]").forEach(function (el) { el.textContent = hi.text; });
