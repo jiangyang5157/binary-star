@@ -14,7 +14,7 @@
     } catch (e) { /* ignore */ }
     var lastLive = null, lastPerf = null, lastPerfAt = 0, lastClosedKey = null;
     var prevEq = null, prevUnreal = null;
-    var lastPulseSig = "";
+    var lastPulseSig = "", lastModel = null;
     var hoveredSym = null;
 
     function closedCountsKey(live) {
@@ -151,26 +151,35 @@
         return Number(a.exit_ts || a.ts || 0) - Number(b.exit_ts || b.ts || 0);
       });
 
-      var symSeries = {};
-      runningSyms.forEach(function (sym) { symSeries[sym] = [0]; });
-      var curvePoints = [{cumR: 0, cumUsd: 0, sym: "", reason: "", ts: 0, r: 0}];
+      var symSeries = {}, symCurves = {}, symCumUsd = {};
+      runningSyms.forEach(function (sym) {
+        symSeries[sym] = [0];
+        symCumUsd[sym] = 0;
+        symCurves[sym] = [{cumR: 0, cumUsd: 0, sym: sym, reason: "", ts: 0, r: 0, u: 0}];
+      });
+      var curvePoints = [{cumR: 0, cumUsd: 0, sym: "", reason: "", ts: 0, r: 0, u: 0}];
       var runCumR = 0, runCumUsd = 0;
       scopedTrades.forEach(function (tr) {
         var r = Number(tr.pnl_r || 0);
         var u = Number(tr.net_usdt || 0);
+        var ptBase = {
+          ts: Number(tr.exit_ts || tr.ts || 0),
+          sym: tr.symbol || "",
+          side: String(tr.side || "").toUpperCase(),
+          reason: String(tr.exit_reason || "").toLowerCase(),
+          r: r, u: u
+        };
         var arr = symSeries[tr.symbol];
-        if (arr) arr.push(arr[arr.length - 1] + r);
+        if (arr) {
+          var nextSymR = arr[arr.length - 1] + r;
+          arr.push(nextSymR);
+          symCumUsd[tr.symbol] = (symCumUsd[tr.symbol] || 0) + u;
+          symCurves[tr.symbol].push(Object.assign({}, ptBase, {cumR: nextSymR, cumUsd: symCumUsd[tr.symbol]}));
+        }
         if (symMode[tr.symbol] === activeMode) {
           runCumR += r;
           runCumUsd += u;
-          curvePoints.push({
-            ts: Number(tr.exit_ts || tr.ts || 0),
-            sym: tr.symbol || "",
-            side: String(tr.side || "").toUpperCase(),
-            reason: String(tr.exit_reason || "").toLowerCase(),
-            r: r, u: u,
-            cumR: runCumR, cumUsd: runCumUsd
-          });
+          curvePoints.push(Object.assign({}, ptBase, {cumR: runCumR, cumUsd: runCumUsd}));
         }
       });
 
@@ -388,6 +397,7 @@
         latestElapsed: latestElapsed,
         nodes: nodes,
         curvePoints: curvePoints,
+        symCurves: symCurves,
         hourInfo: hourInfo
       };
     }
@@ -775,24 +785,22 @@
         '<circle cx="' + lastPt[0] + '" cy="' + lastPt[1] + '" r="2.1" fill="' + col + '"/></g>';
     }
 
-    function renderPulseStrip(model) {
-      var box = document.getElementById("ov-pulse-strip");
-      if (!box) return;
-      if (!model.nodes.length) { box.innerHTML = ""; box.hidden = true; lastPulseSig = "empty"; return; }
-      box.hidden = false;
-      var pts = model.curvePoints || [];
-      var sig = scope + "|" + model.activeMode + "|" + model.runningSyms.join(",") + "|" + model.totN + "|" + Number(model.totNetR || 0).toFixed(4) + "|" + pts.length;
-      if (sig === lastPulseSig) return;
-      lastPulseSig = sig;
-
+    function buildPulseCurveHtml(model, focusSym) {
       var scopeLbl = scope === "all" ? "ALL" : (scope === "7d" ? "7D" : "SESSION");
+      var focusNode = focusSym ? model.nodes.filter(function (x) { return x.sym === focusSym; })[0] : null;
+      var pts = focusNode ? ((model.symCurves && model.symCurves[focusSym]) || []) : (model.curvePoints || []);
+      var nCnt = focusNode ? Number(focusNode.perf.n || 0) : model.totN;
+      var netR = focusNode ? Number(focusNode.perf.net_r || 0) : model.totNetR;
+      var netUsd = focusNode ? Number(focusNode.perf.net_usdt || 0) : model.totNetUsd;
+      var ttlTxt = focusNode ? (focusNode.sym.replace(/USDT$/, "") + " CURVE · " + scopeLbl) : ("RUNNING CURVE · " + scopeLbl);
       var endR = pts.length > 1 ? pts[pts.length - 1].cumR : 0;
       var col = endR >= 0 ? "#34d399" : "#f87171", curveSvg = "";
       if (pts.length <= 1) {
+        var emptyTxt = focusNode ? ("No closed trades for " + focusNode.sym + " in " + scopeLbl) : ("Waiting for closed trades in " + scopeLbl);
         curveSvg = '<svg class="ov-curve-svg" viewBox="0 0 520 88" role="img" aria-label="Running Cumulative Curve">' +
           '<line x1="36" y1="44" x2="508" y2="44" stroke="#334155" stroke-width="1" stroke-dasharray="4 4"/>' +
           '<text x="30" y="47" text-anchor="end" font-size="9.5" fill="#64748b" class="mono">0R</text>' +
-          '<text x="272" y="38" text-anchor="middle" font-size="11" fill="#64748b" class="mono">Waiting for closed trades in ' + esc(scopeLbl) + '</text></svg>';
+          '<text x="272" y="38" text-anchor="middle" font-size="11" fill="#64748b" class="mono">' + esc(emptyTxt) + '</text></svg>';
       } else {
         var W = 520, H = 88, L = 38, R = 12, T = 10, B = 12, pW = W - L - R, pH = H - T - B;
         var ys = pts.map(function (p) { return p.cumR; });
@@ -817,6 +825,41 @@
           '<text x="' + (L - 5) + '" y="' + (H - B + 3) + '" text-anchor="end" font-size="9" fill="#64748b" class="mono">' + esc(rowNum(minY)) + 'R</text>' +
           '<path d="' + areaD + '" fill="url(#ov-cfill)"/><polyline points="' + coords.join(" ") + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' + dots + '</svg>';
       }
+      var hdrSummary = nCnt > 0 ? ('<span class="mono ' + (netR >= 0 ? 'ov-pos' : 'ov-neg') + '">' + esc(rowNum(netR) + "R · " + fmtSignedUsd(netUsd)) + '</span>') : '<span class="mono muted">0 closed</span>';
+      return '<div class="ov-pulse-head"><span class="ov-pulse-ttl' + (focusNode ? ' is-focus' : '') + '">' + esc(ttlTxt) + '</span>' + hdrSummary + '<a class="live-logs-link" href="/performance">Performance ↗</a></div>' + curveSvg;
+    }
+
+    function setFocusSym(sym) {
+      hoveredSym = sym || null;
+      var svg = document.getElementById("ov-flow-svg");
+      if (svg) {
+        svg.classList.toggle("is-hovering", !!hoveredSym);
+        svg.querySelectorAll(".nf-branch").forEach(function (b) {
+          b.classList.toggle("is-active", !!hoveredSym && b.getAttribute("data-sym") === hoveredSym);
+        });
+      }
+      var strip = document.getElementById("ov-pulse-strip");
+      if (strip) {
+        strip.querySelectorAll(".ov-attr-row").forEach(function (r) {
+          r.classList.toggle("is-active", !!hoveredSym && r.getAttribute("data-sym") === hoveredSym);
+        });
+      }
+      if (lastModel) {
+        var cp = document.getElementById("ov-curve-panel");
+        if (cp) cp.innerHTML = buildPulseCurveHtml(lastModel, hoveredSym);
+        renderDock(lastModel, hoveredSym);
+      }
+    }
+
+    function renderPulseStrip(model) {
+      var box = document.getElementById("ov-pulse-strip");
+      if (!box) return;
+      if (!model.nodes.length) { box.innerHTML = ""; box.hidden = true; lastPulseSig = "empty"; return; }
+      box.hidden = false;
+      var pts = model.curvePoints || [];
+      var sig = scope + "|" + model.activeMode + "|" + model.runningSyms.join(",") + "|" + model.totN + "|" + Number(model.totNetR || 0).toFixed(4) + "|" + pts.length;
+      if (sig === lastPulseSig) return;
+      lastPulseSig = sig;
 
       var maxAbsR = Math.max(0.5, Math.max.apply(null, model.nodes.map(function (n) { return Math.abs(Number(n.perf.net_r || 0)); })));
       var barsHtml = model.nodes.map(function (n) {
@@ -824,21 +867,25 @@
         var pct = Math.min(48, Math.round((Math.abs(rVal) / maxAbsR) * 48));
         var posCls = rVal > 1e-6 ? "pos" : (rVal < -1e-6 ? "neg" : "flat");
         var fillStyle = posCls === "pos" ? ('left:50%;width:' + Math.max(3, pct) + '%') : (posCls === "neg" ? ('right:50%;width:' + Math.max(3, pct) + '%') : 'left:calc(50% - 1px);width:2px');
-        return '<a class="ov-attr-row" href="/live#sym-' + encodeURIComponent(n.sym) + '">' +
+        return '<a class="ov-attr-row' + (hoveredSym === n.sym ? ' is-active' : '') + '" data-sym="' + esc(n.sym) + '" href="/live#sym-' + encodeURIComponent(n.sym) + '">' +
           '<span class="ov-attr-sym mono">' + esc(n.sym.replace(/USDT$/, "")) + '</span>' +
           '<span class="ov-attr-track"><span class="ov-attr-zero"></span><span class="ov-attr-fill ' + posCls + '" style="' + fillStyle + '"></span></span>' +
           '<span class="ov-attr-val mono ' + posCls + '">' + esc(n.perf.n > 0 ? (rowNum(rVal) + "R") : "0.00R") + ' <small>' + esc(n.perf.n > 0 ? fmtSignedUsd(uVal) : "0/0") + '</small></span></a>';
       }).join("");
 
-      var hdrSummary = model.totN > 0 ? ('<span class="mono ' + (model.totNetR >= 0 ? 'ov-pos' : 'ov-neg') + '">' + esc(rowNum(model.totNetR) + "R · " + fmtSignedUsd(model.totNetUsd)) + '</span>') : '<span class="mono muted">0 closed</span>';
       box.innerHTML =
-        '<div class="ov-pulse-panel ov-pulse-curve"><div class="ov-pulse-head"><span class="ov-pulse-ttl">RUNNING CURVE · ' + esc(scopeLbl) + '</span>' + hdrSummary + '<a class="live-logs-link" href="/performance">Performance ↗</a></div>' + curveSvg + '</div>' +
-        '<div class="ov-pulse-panel ov-pulse-attr"><div class="ov-pulse-head"><span class="ov-pulse-ttl">ATTRIBUTION · ' + esc(model.nodes.length) + ' RUNNING</span><span class="mono muted">Net R / $</span></div><div class="ov-attr-list">' + barsHtml + '</div></div>';
+        '<div id="ov-curve-panel" class="ov-pulse-panel ov-pulse-curve">' + buildPulseCurveHtml(model, hoveredSym) + '</div>' +
+        '<div class="ov-pulse-panel ov-pulse-attr"><div class="ov-pulse-head"><span class="ov-pulse-ttl">ATTRIBUTION · ' + esc(model.nodes.length) + ' RUNNING</span><span class="mono muted">hover to inspect</span></div><div class="ov-attr-list">' + barsHtml + '</div></div>';
+      box.querySelectorAll(".ov-attr-row").forEach(function (row) {
+        row.addEventListener("mouseenter", function () { setFocusSym(row.getAttribute("data-sym")); });
+        row.addEventListener("mouseleave", function () { setFocusSym(null); });
+      });
     }
 
     function renderAll(withPing) {
       if (!lastLive) return;
       var model = computeModel(lastLive, lastPerf || {});
+      lastModel = model;
       renderRibbon(model);
       var stage = document.getElementById("ov-flow-stage");
       if (stage) {
@@ -846,21 +893,8 @@
         var svg = document.getElementById("ov-flow-svg");
         if (svg) {
           svg.querySelectorAll(".nf-branch").forEach(function (g) {
-            g.addEventListener("mouseenter", function () {
-              hoveredSym = g.getAttribute("data-sym");
-              svg.classList.add("is-hovering");
-              svg.querySelectorAll(".nf-branch").forEach(function (b) {
-                b.classList.toggle("is-active", b === g);
-              });
-              renderPulseStrip(model);
-      renderDock(model, hoveredSym);
-            });
-            g.addEventListener("mouseleave", function () {
-              hoveredSym = null;
-              svg.classList.remove("is-hovering");
-              svg.querySelectorAll(".nf-branch").forEach(function (b) { b.classList.remove("is-active"); });
-              renderDock(model, null);
-            });
+            g.addEventListener("mouseenter", function () { setFocusSym(g.getAttribute("data-sym")); });
+            g.addEventListener("mouseleave", function () { setFocusSym(null); });
           });
         }
       }
