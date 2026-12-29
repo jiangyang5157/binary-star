@@ -2,7 +2,19 @@
 {% block body_class %}v2-page{% endblock %}
 {% block title %}Logs — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Logs</h2><span class="hint">event stream · data/live_fut_15m/logs/app.jsonl · read-only</span><span class="spacer"></span><label class="small muted"><input type="checkbox" id="lg-auto"> Auto refresh 10s</label><button class="btn sm" id="lg-refresh">Refresh</button></div>
+<div class="section-head lg-head">
+  <h2>Logs</h2>
+  <span class="hint">event stream · data/live_fut_15m/logs/app.jsonl · read-only</span>
+  <span class="spacer"></span>
+  <div class="lg-head-actions">
+    <label class="toggle-pill" for="lg-auto">
+      <input type="checkbox" id="lg-auto">
+      <span class="toggle-pill-track" aria-hidden="true"><span class="toggle-pill-thumb"></span></span>
+      <span class="toggle-pill-label">Auto refresh 10s</span>
+    </label>
+    <button class="btn sm" id="lg-refresh">Refresh</button>
+  </div>
+</div>
 <div id="v2-banner"></div>
 <div class="grid grid-4" id="lg-kpis"></div>
 <section class="card" style="margin-top:16px">
