@@ -14,6 +14,7 @@
     } catch (e) { /* ignore */ }
     var lastLive = null, lastPerf = null, lastPerfAt = 0, lastClosedKey = null;
     var prevEq = null, prevUnreal = null;
+    var lastPulseSig = "";
     var hoveredSym = null;
 
     function closedCountsKey(live) {
@@ -137,6 +138,42 @@
       });
       var totN = 0, totWins = 0, totNetUsd = 0, totNetR = 0, totFee = 0;
 
+      var rawTrades = (perf && perf.trades) || [];
+      var scopedTrades = rawTrades.filter(function (tr) {
+        if (!tr || tr.filled === false) return false;
+        if (!runSet[tr.symbol]) return false;
+        var sm = symMode[tr.symbol];
+        if (tr.mode && String(tr.mode).toLowerCase() !== sm) return false;
+        var exitTs = Number(tr.exit_ts || tr.ts || 0);
+        if (cutoffMs > 0 && exitTs < cutoffMs) return false;
+        return true;
+      }).slice().sort(function (a, b) {
+        return Number(a.exit_ts || a.ts || 0) - Number(b.exit_ts || b.ts || 0);
+      });
+
+      var symSeries = {};
+      runningSyms.forEach(function (sym) { symSeries[sym] = [0]; });
+      var curvePoints = [{cumR: 0, cumUsd: 0, sym: "", reason: "", ts: 0, r: 0}];
+      var runCumR = 0, runCumUsd = 0;
+      scopedTrades.forEach(function (tr) {
+        var r = Number(tr.pnl_r || 0);
+        var u = Number(tr.net_usdt || 0);
+        var arr = symSeries[tr.symbol];
+        if (arr) arr.push(arr[arr.length - 1] + r);
+        if (symMode[tr.symbol] === activeMode) {
+          runCumR += r;
+          runCumUsd += u;
+          curvePoints.push({
+            ts: Number(tr.exit_ts || tr.ts || 0),
+            sym: tr.symbol || "",
+            side: String(tr.side || "").toUpperCase(),
+            reason: String(tr.exit_reason || "").toLowerCase(),
+            r: r, u: u,
+            cumR: runCumR, cumUsd: runCumUsd
+          });
+        }
+      });
+
       if (scope === "all" && perf && (perf.by_mode_symbol || perf.by_symbol)) {
         runningSyms.forEach(function (sym) {
           var sm = symMode[sym];
@@ -160,17 +197,7 @@
           }
         });
       } else {
-        var rawTrades = (perf && perf.trades) || [];
-        var filteredTrades = rawTrades.filter(function (tr) {
-          if (!tr || tr.filled === false) return false;
-          if (!runSet[tr.symbol]) return false;
-          var sm = symMode[tr.symbol];
-          if (tr.mode && String(tr.mode).toLowerCase() !== sm) return false;
-          var exitTs = Number(tr.exit_ts || tr.ts || 0);
-          if (cutoffMs > 0 && exitTs < cutoffMs) return false;
-          return true;
-        });
-        filteredTrades.forEach(function (tr) {
+        scopedTrades.forEach(function (tr) {
           var p = bySymPerf[tr.symbol];
           if (!p) return;
           var r = Number(tr.pnl_r || 0);
@@ -313,7 +340,7 @@
           ringPct: ringPct, entryFrac: entryFrac, ringLabel: ringLabel, headTag: headTag,
           line1: line1, line2: line2, perfLine: perfLine,
           unrealUsd: unrealUsd, unrealR: unrealR, mark: mark,
-          perf: sp, pos: pos, pend: pend, os: os, tr: tr
+          perf: sp, spark: symSeries[sym] || [0], pos: pos, pend: pend, os: os, tr: tr
         };
       });
 
@@ -360,6 +387,7 @@
         anyInFlight: anyInFlight, anyGateBlocked: anyGateBlocked, anyLlmActive: anyLlmActive,
         latestElapsed: latestElapsed,
         nodes: nodes,
+        curvePoints: curvePoints,
         hourInfo: hourInfo
       };
     }
@@ -567,6 +595,7 @@
         var cdAttr = n.kind === "flat" ? ' data-cd-ring="' + esc(n.sym) + '"' : '';
         var cdTxtAttr = n.kind === "flat" ? ' data-cd-txt="' + esc(n.sym) + '"' : '';
         var perfColor = n.perf.n === 0 ? "#6e85a3" : (n.perf.net_usdt >= 0 ? "#34d399" : "#f87171");
+        var sparkHtml = buildPodSparkline(n.spark, podX + podW - 72, yTop + 78, 56, 16, idx);
 
         var railX = podX + 86, railW = 242, railY = yTop + 56;
         var visualHtml = "";
@@ -635,7 +664,8 @@
             '<text x="' + railX + '" y="' + (yTop + 43).toFixed(1) + '" font-size="11.5" fill="#bfd0e6" class="mono">' + esc(n.line1.slice(0, 36)) + '</text>' +
             visualHtml +
             '<text x="' + railX + '" y="' + (yTop + 76).toFixed(1) + '" font-size="10.5" fill="#7c93b2" class="mono">' + esc(n.line2.slice(0, 42)) + '</text>' +
-            '<text x="' + railX + '" y="' + (yTop + 93).toFixed(1) + '" font-size="10.5" font-weight="600" fill="' + perfColor + '" class="mono">' + esc(n.perfLine) + '</text>' +
+            '<text x="' + railX + '" y="' + (yTop + 93).toFixed(1) + '" font-size="10.5" font-weight="600" fill="' + perfColor + '" class="mono">' + esc(n.perfLine.slice(0, 29)) + '</text>' +
+            sparkHtml +
           '</a>' +
         '</g>';
       }).join("");
@@ -730,6 +760,82 @@
       '</div>';
     }
 
+    function buildPodSparkline(vals, x, y, w, h, idx) {
+      if (!vals || vals.length < 2) {
+        var my = (y + h / 2).toFixed(1);
+        return '<line x1="' + x + '" y1="' + my + '" x2="' + (x + w) + '" y2="' + my + '" stroke="#475569" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="2 3"/>';
+      }
+      var minV = Math.min.apply(null, vals), maxV = Math.max.apply(null, vals), span = Math.max(0.2, maxV - minV);
+      var col = vals[vals.length - 1] >= 0 ? "#34d399" : "#f87171", gid = "nf-spg-" + idx;
+      var pts = vals.map(function (v, i) { return (x + (i / (vals.length - 1)) * w).toFixed(1) + "," + (y + h - ((v - minV) / span) * (h - 2) - 1).toFixed(1); });
+      var lastPt = pts[pts.length - 1].split(",");
+      var areaD = "M " + x.toFixed(1) + " " + (y + h).toFixed(1) + " L " + pts.join(" L ") + " L " + (x + w).toFixed(1) + " " + (y + h).toFixed(1) + " Z";
+      return '<g><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + col + '" stop-opacity="0.28"/><stop offset="100%" stop-color="' + col + '" stop-opacity="0"/></linearGradient></defs>' +
+        '<path d="' + areaD + '" fill="url(#' + gid + ')"/><polyline points="' + pts.join(" ") + '" fill="none" stroke="' + col + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<circle cx="' + lastPt[0] + '" cy="' + lastPt[1] + '" r="2.1" fill="' + col + '"/></g>';
+    }
+
+    function renderPulseStrip(model) {
+      var box = document.getElementById("ov-pulse-strip");
+      if (!box) return;
+      if (!model.nodes.length) { box.innerHTML = ""; box.hidden = true; lastPulseSig = "empty"; return; }
+      box.hidden = false;
+      var pts = model.curvePoints || [];
+      var sig = scope + "|" + model.activeMode + "|" + model.runningSyms.join(",") + "|" + model.totN + "|" + Number(model.totNetR || 0).toFixed(4) + "|" + pts.length;
+      if (sig === lastPulseSig) return;
+      lastPulseSig = sig;
+
+      var scopeLbl = scope === "all" ? "ALL" : (scope === "7d" ? "7D" : "SESSION");
+      var endR = pts.length > 1 ? pts[pts.length - 1].cumR : 0;
+      var col = endR >= 0 ? "#34d399" : "#f87171", curveSvg = "";
+      if (pts.length <= 1) {
+        curveSvg = '<svg class="ov-curve-svg" viewBox="0 0 520 88" role="img" aria-label="Running Cumulative Curve">' +
+          '<line x1="36" y1="44" x2="508" y2="44" stroke="#334155" stroke-width="1" stroke-dasharray="4 4"/>' +
+          '<text x="30" y="47" text-anchor="end" font-size="9.5" fill="#64748b" class="mono">0R</text>' +
+          '<text x="272" y="38" text-anchor="middle" font-size="11" fill="#64748b" class="mono">Waiting for closed trades in ' + esc(scopeLbl) + '</text></svg>';
+      } else {
+        var W = 520, H = 88, L = 38, R = 12, T = 10, B = 12, pW = W - L - R, pH = H - T - B;
+        var ys = pts.map(function (p) { return p.cumR; });
+        var minY = Math.min(0, Math.min.apply(null, ys)), maxY = Math.max(0, Math.max.apply(null, ys));
+        var pad = Math.max(0.25, (maxY - minY) * 0.14); minY -= pad; maxY += pad;
+        var yFn = function (v) { return T + pH - ((v - minY) / (maxY - minY)) * pH; };
+        var xFn = function (i) { return L + (i / (pts.length - 1)) * pW; };
+        var y0 = yFn(0), coords = pts.map(function (p, i) { return xFn(i).toFixed(1) + "," + yFn(p.cumR).toFixed(1); });
+        var areaD = "M " + xFn(0).toFixed(1) + " " + y0.toFixed(1) + " L " + coords.join(" L ") + " L " + xFn(pts.length - 1).toFixed(1) + " " + y0.toFixed(1) + " Z";
+        var dots = pts.slice(1).map(function (p, idx) {
+          var i = idx + 1, isLast = i === pts.length - 1;
+          var dc = p.reason === "tp" ? "#34d399" : (p.reason === "be" ? "#2dd4bf" : (p.reason === "sl" ? "#f87171" : "#fbbf24"));
+          var tip = p.sym + " " + p.side + " · " + (p.reason || "closed").toUpperCase() + " · " + rowNum(p.r) + "R (" + fmtSignedUsd(p.u) + ") · Cum " + rowNum(p.cumR) + "R";
+          return '<circle cx="' + xFn(i).toFixed(1) + '" cy="' + yFn(p.cumR).toFixed(1) + '" r="' + (isLast ? "3.8" : "2.6") + '" fill="' + dc + '"' + (isLast ? ' filter="url(#ov-cglow)"' : '') + '><title>' + esc(tip) + '</title></circle>';
+        }).join("");
+        curveSvg = '<svg class="ov-curve-svg" viewBox="0 0 520 88" role="img" aria-label="Running Cumulative Curve"><defs>' +
+          '<filter id="ov-cglow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
+          '<linearGradient id="ov-cfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + col + '" stop-opacity="0.28"/><stop offset="100%" stop-color="' + col + '" stop-opacity="0.01"/></linearGradient></defs>' +
+          '<line x1="' + L + '" y1="' + y0.toFixed(1) + '" x2="' + (W - R) + '" y2="' + y0.toFixed(1) + '" stroke="#475569" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 4"/>' +
+          '<text x="' + (L - 5) + '" y="' + (T + 4) + '" text-anchor="end" font-size="9" fill="#64748b" class="mono">' + esc(rowNum(maxY)) + 'R</text>' +
+          '<text x="' + (L - 5) + '" y="' + (y0 + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="#94a3b8" class="mono">0R</text>' +
+          '<text x="' + (L - 5) + '" y="' + (H - B + 3) + '" text-anchor="end" font-size="9" fill="#64748b" class="mono">' + esc(rowNum(minY)) + 'R</text>' +
+          '<path d="' + areaD + '" fill="url(#ov-cfill)"/><polyline points="' + coords.join(" ") + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' + dots + '</svg>';
+      }
+
+      var maxAbsR = Math.max(0.5, Math.max.apply(null, model.nodes.map(function (n) { return Math.abs(Number(n.perf.net_r || 0)); })));
+      var barsHtml = model.nodes.map(function (n) {
+        var rVal = Number(n.perf.net_r || 0), uVal = Number(n.perf.net_usdt || 0);
+        var pct = Math.min(48, Math.round((Math.abs(rVal) / maxAbsR) * 48));
+        var posCls = rVal > 1e-6 ? "pos" : (rVal < -1e-6 ? "neg" : "flat");
+        var fillStyle = posCls === "pos" ? ('left:50%;width:' + Math.max(3, pct) + '%') : (posCls === "neg" ? ('right:50%;width:' + Math.max(3, pct) + '%') : 'left:calc(50% - 1px);width:2px');
+        return '<a class="ov-attr-row" href="/live#sym-' + encodeURIComponent(n.sym) + '">' +
+          '<span class="ov-attr-sym mono">' + esc(n.sym.replace(/USDT$/, "")) + '</span>' +
+          '<span class="ov-attr-track"><span class="ov-attr-zero"></span><span class="ov-attr-fill ' + posCls + '" style="' + fillStyle + '"></span></span>' +
+          '<span class="ov-attr-val mono ' + posCls + '">' + esc(n.perf.n > 0 ? (rowNum(rVal) + "R") : "0.00R") + ' <small>' + esc(n.perf.n > 0 ? fmtSignedUsd(uVal) : "0/0") + '</small></span></a>';
+      }).join("");
+
+      var hdrSummary = model.totN > 0 ? ('<span class="mono ' + (model.totNetR >= 0 ? 'ov-pos' : 'ov-neg') + '">' + esc(rowNum(model.totNetR) + "R · " + fmtSignedUsd(model.totNetUsd)) + '</span>') : '<span class="mono muted">0 closed</span>';
+      box.innerHTML =
+        '<div class="ov-pulse-panel ov-pulse-curve"><div class="ov-pulse-head"><span class="ov-pulse-ttl">RUNNING CURVE · ' + esc(scopeLbl) + '</span>' + hdrSummary + '<a class="live-logs-link" href="/performance">Performance ↗</a></div>' + curveSvg + '</div>' +
+        '<div class="ov-pulse-panel ov-pulse-attr"><div class="ov-pulse-head"><span class="ov-pulse-ttl">ATTRIBUTION · ' + esc(model.nodes.length) + ' RUNNING</span><span class="mono muted">Net R / $</span></div><div class="ov-attr-list">' + barsHtml + '</div></div>';
+    }
+
     function renderAll(withPing) {
       if (!lastLive) return;
       var model = computeModel(lastLive, lastPerf || {});
@@ -746,7 +852,8 @@
               svg.querySelectorAll(".nf-branch").forEach(function (b) {
                 b.classList.toggle("is-active", b === g);
               });
-              renderDock(model, hoveredSym);
+              renderPulseStrip(model);
+      renderDock(model, hoveredSym);
             });
             g.addEventListener("mouseleave", function () {
               hoveredSym = null;
@@ -757,6 +864,7 @@
           });
         }
       }
+      renderPulseStrip(model);
       renderDock(model, hoveredSym);
       var hbTxt = document.getElementById("ov-hb-txt");
       if (hbTxt) hbTxt.textContent = "15s live · " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
