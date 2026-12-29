@@ -400,7 +400,10 @@
       var openRisk = Number(a.open_risk_usdt || 0);
       var pendRisk = Number(a.pending_risk_usdt || 0);
       var notional = Number(a.notional_usdt || 0);
-      var riskSub = (pendRisk > 0 ? "Pending $" + fmt(pendRisk, 2) + " · " : "") + "Notional $" + fmt(notional, 0);
+      var riskParts = [];
+      if (pendRisk > 0) riskParts.push("Pending $" + fmt(pendRisk, 2));
+      if (notional > 0) riskParts.push("Notional $" + fmt(notional, 0));
+      var riskSub = riskParts.length ? riskParts.join(" · ") : "No active risk";
 
       var cards = [
         '<div class="stat acc-hero"><span class="label">' + esc(eqLabel) + '</span><span class="value mono acc-val-lg">' + esc(eqMain) + '</span><span class="acc-sub">' + esc(eqSub) + '</span></div>',
