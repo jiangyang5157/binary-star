@@ -37,7 +37,6 @@ Adding a new symbol requires only adding its entry to `config/instruments.yaml` 
 
 ---
 
-## Open Items (see `TODO.md`)
+## Open Item (see `TODO.md`)
 
 1. **10-day 3-symbol Live review (`BTCFDUSD`, `XAUTUSDT`, `ZECUSDT`)**: evaluate post-fix LONG/SHORT balance, HOLD rate, LIMIT fill rate, Net R, `fee_r`, MFE/MAE, run offline 3-way A/B (`24k + Flash-Lite` vs `4k + Flash-Lite` vs `4k + Flash/Pro` + TimesFM ablation), and run the first `scripts/evolution_run.py` cycle.
-2. **`[P1-1b]` Margin borrow interest accounting (Deferred / Low Priority)**: ~`$0.02–$0.14` (`< 0.02R`) on short intraday holds; revisit only if switching to multi-day swings.

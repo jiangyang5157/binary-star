@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` · **451 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · full 9-stage pipeline hardened + Pure-LLM zero legacy glue.
+> **Snapshot**: branch `exp` · **453 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue.
 > **Live status**: 3-symbol uncorrelated Real Live LLM core (`BTCUSDT -> BTCFDUSD` 0% Maker, `XAUTUSDT`, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
@@ -20,10 +20,9 @@
 
 ---
 
-## P1 — High-Priority Bugs (Audit 2026-12-25 — 18 Fixed; 1 Exchange-Accounting Follow-Up Open)
+## P1 — High-Priority Bugs (Audit 2026-12-25 — All 18 Fixed)
 
-- [x] **[P1-1a]** Live exit fee now sums both entry + exit fills and converts `commission` to USDT using `commissionAsset` (`USDT`, base asset `price`, `BNB` ticker).
-- [ ] **[P1-1b] (Deferred / Low Priority) Margin borrow interest accounting**: skipped for now (1h holding periods incur ~$0.02–$0.14 < 0.02R interest vs 0.08–0.10R fee; only revisit if switching to multi-day swings or heavy high-APR altcoin shorts).
+- [x] **[P1-1]** Live exit fee now sums both entry + exit fills and converts `commission` to USDT using `commissionAsset` (`USDT`, base asset `price`, `BNB` ticker). *(Hourly margin borrow interest is intentionally out of scope: ~$0.02–$0.14 `< 0.02R` on intraday holds does not justify added exchange-accounting complexity.)*
 - [x] **[P1-2]** Live `MARKET` orders check live ticker inside `(sl, tp)` in `preflight_order()` and immediately poll fill + `_protect_open()` right after submission.
 - [x] **[P1-3]** Real Live `LIMIT` expiry anchored to cutoff (`view.ts + bar_ms`) so 1h limits get the full 60 minutes.
 - [x] **[P1-4]** `cancel_all_symbol_orders()` no longer clears `broker._pending` prematurely; cleared only after `get_position() is None`.
@@ -97,7 +96,7 @@
   - Calibrated from 165-point 60d same-source Gemini Flash MFE study (`research/llm_eval/exit_study_v2/report.md`): **50% of baseline SL losers reached `≥ +1.0R` before reversing**; 15s one-shot 70% partial TP + BE `+0.15R` + `max(orig_tp, 2.0R)` flipped Net R from `-8.31R` → **`+0.80R`** (`+9.11R` swing) and cut Max DD by 68% (`8.31R → 2.69R`).
   - Runs on the **15-second fast heartbeat** (`LiveLoop` / `ExecutionRunner` only; never touches `/tools` manual OTOCO), persists `partial_exit` in `ExecutionLedger` for restart idempotency, falls back to pure breakeven if split `< min_order_qty` or `< $10`, and preserves multi-layer OCO/emergency-close fallbacks so no position is ever left naked.
 - [x] **Real-money SHORT & edge-case Canary**: verified end-to-end on Binance Cross Margin (`XAUTUSDT` `ex_8b764fbf2bb50901`, 2026-12-29): SHORT LIMIT `0.277 @ 3599.40` → fill → OCO → 15s One-Shot `+1.0R` triggered @ `3573.69` (70% `0.193` partial repay + `0.084` re-armed OCO at `BE +0.15R = 3595.56`) → BE close & full repay with zero dust (`+$3.77` net / `+0.53R`; LONG LIMIT → fill → OCO also verified live on `SOLUSDT` 2026-12-25).
-- [x] **USD-Stablecoin Execution Mapping (`USDT` data → optional `FDUSD` / `USDC` execution)**: implemented per-symbol `execution_symbol`, `maker_fee_rate`, `max_stablecoin_depeg_pct` in `config/instruments.yaml`, `split_symbol()` in `symbol_utils.py`, symmetric FX bridge + depeg circuit breaker in `BinanceMarginBroker`, validation in `config_validate.py`, and display on `/data`. All 5 symbols remain on `USDT` by default; switching e.g. `BTCUSDT` to `BTCFDUSD` (0% Maker fee) is now a 2-line config toggle after the 10-day live run.
+- [x] **USD-Stablecoin Execution Mapping (`USDT` data → optional `FDUSD` / `USDC` execution)**: implemented per-symbol `execution_symbol`, `maker_fee_rate`, `max_stablecoin_depeg_pct` in `config/instruments.yaml`, `split_symbol()` in `symbol_utils.py`, symmetric FX bridge + fail-closed `0.5%` depeg circuit breaker in `BinanceMarginBroker`, validation in `config_validate.py`, and display on `/data`. **`BTCUSDT` is now actively live-routed to `BTCFDUSD` (0% Maker fee)**; other symbols execute on `USDT`.
 - [x] **Totally-LLM v2 Evolution Layer (Implemented 2026-12-27 — Audit-Driven, 0-LLM A/B Verified, Human-Gated)**:
   - Built `src/evolution/` (`telemetry.py`, `path_metrics.py`, `analyzer.py`, `proposals.py`, `applier.py`, `report.py`) + CLIs `scripts/evolution_run.py` & `scripts/evolution_apply.py` + formal spec `docs/notes/design-evolution-layer.md`.
   - Enriched `bar_simulator.py`, `llm_outcome_audit.py`, `execution_outcome_audit.py`, `runner.py`, and `live_decision.py` with native `mfe_r` / `mae_r` / `time_to_mfe_bars` / `capture_ratio` / `entry_slippage_r`, `config_fingerprint` generation IDs, flat `attribution` tags, and permanent `gate_events.jsonl` telemetry.
