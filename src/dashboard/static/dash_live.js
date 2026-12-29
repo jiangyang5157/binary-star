@@ -343,10 +343,8 @@
         else if (pn.state === "fail") protHtml = '<span class="badge bear">OCO FAILED</span>';
         else protHtml = '<span class="badge warn">OCO PENDING</span>';
         if (!(sl > 0 && tp > 0)) protHtml = '<span class="badge bear">NO SL/TP</span>';
-      } else {
-        protHtml = '<span class="badge warn">' + (otype === "limit" ? "AWAITING LIMIT" : "AWAITING FILL") + '</span>';
       }
-      var stateBadge = state === "pending" ? badge(otype === "limit" ? "PENDING LIMIT" : "PENDING", "warn") : badge("OPEN", "neutral");
+      var stateBadge = state === "pending" ? badge(otype === "limit" ? "LIMIT WAIT" : "PENDING", "warn") : badge("OPEN", "neutral");
       var markTxt = hasMark ? "mark " + fmt(mark, 2) : "mark unavailable — levels only";
       var planTxt = state === "pending" ? (otype === "limit" ? "limit " : "planned ") : "";
       var expTxt = (state === "pending" && pend.expires_ts) ? '<span class="small muted">expires ' + esc(new Date(pend.expires_ts).toLocaleTimeString()) + '</span>' : '';
@@ -427,16 +425,21 @@
       var pipeHtml = stratPipeHtml(s);
       var cfgOpen = (!running && !stopping) || !!riskErr || !!capErr || !!configDrawerOpen[sym];
       var cfgSummary = 'Risk ' + (st.risk === "" ? "1.0" : st.risk) + '% · Cap ' + (st.cap ? "$" + st.cap : "equity") + (hasLiveSnap && s.equity_usdt != null ? ' · Eq $' + eqVal : '');
+      var runMetaHtml = (s.run_id || s.owner || s.pending)
+        ? '<div class="small muted mono" style="margin-top:6px">' +
+            (s.run_id ? 'run ' + esc(s.run_id) : '') +
+            (s.owner ? ' · owner ' + esc(s.owner) : '') +
+            (s.pending ? ' · pending ' + esc(s.pending) : '') + '</div>'
+        : '';
       var html = '<section class="card live-symbol-card mode-' + esc(smode) + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState +
-          (s.run_id ? '<span class="small muted mono">run ' + esc(s.run_id) + '</span>' : '') + '<span class="spacer"></span>' +
+          '<span class="spacer"></span>' +
           '<button type="button" class="btn ' + (isPaper ? 'primary' : 'danger') + ' sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + ' title="' + esc(startTitle) + '">' + esc(startLabel) + '</button>' +
           '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>' + esc(stopLabel) + '</button></div>' +
         pipeHtml + pipelineTraceHtml(s) +
-        stateLine(Object.assign({}, s, {mode: smode})) + '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
-          '<span>owner ' + owner + '</span><span>pending ' + pending + '</span><span>position ' + posHtml + '</span>' +
+        '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
           '<span>closed <b class="mono">' + esc(sessionClosed) + '</b></span></div>' +
-        alertHtml + positionLane(s) + decisionStrip(s) + holdChecks(s) + lifecycleHtml(s.lifecycle, s) +
+        alertHtml + positionLane(s) + holdChecks(s) +
         '<details class="live-config-drawer" data-live-config="' + esc(sym) + '"' + (cfgOpen ? ' open' : '') + '>' +
           '<summary class="live-config-summary"><span>⚙ Config</span><span class="mono muted">' + esc(cfgSummary) + '</span></summary>' +
           '<div class="live-fields">' +
@@ -445,6 +448,7 @@
             '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT <button type="button" class="info-tip" data-tip="Optional: blank = no cap (risk base = equity). Enter e.g. 500 to cap both risk base and max notional.">?</button></label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = equity"' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div></div>' +
             '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">' + esc(isPaper ? "Paper Equity (USDT)" : "Realtime Equity (USDT)") + ' <button type="button" class="info-tip" data-tip="' + esc(isPaper ? 'Simulated paper equity ($1000 default). No Binance account is read.' : 'Read-only Binance Cross Margin equity fetched at Start and each cycle.') + '">?</button></label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eqInputVal) + '" placeholder="' + (isPaper ? "1000" : "—") + '"' + eqReadonly + eqAttrs + '></div><div class="live-risk-error" data-live-equity-error="' + esc(sym) + '"></div></div>' +
           '</div>' +
+          runMetaHtml +
           '<div class="live-preview" data-live-preview="' + esc(sym) + '"><div class="live-preview-empty">' + (isPaper ? 'Start Paper to preview simulated size.' : 'Start Live to fetch realtime equity & preview size.') + '</div></div>' +
         '</details>' +
       '</section>';
