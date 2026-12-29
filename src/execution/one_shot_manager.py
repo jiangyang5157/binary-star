@@ -198,9 +198,15 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
                 order_resp = resolved_order if isinstance(resolved_order, dict) else getattr(
                     getattr(runner.broker, "client", None), "_last_order_response", None
                 )
-                actual_px = _extract_order_fill_price(order_resp, runner.broker)
-                if actual_px > 0:
-                    partial_exec_price = actual_px
+                if isinstance(order_resp, dict):
+                    resp_coid = order_resp.get("clientOrderId")
+                    resp_side = order_resp.get("side")
+                    coid_ok = (not partial_cid) or (not resp_coid) or (str(resp_coid) == str(partial_cid)[:36])
+                    side_ok = (not resp_side) or (str(resp_side).upper() == str(exit_side).upper())
+                    if coid_ok and side_ok:
+                        actual_px = _extract_order_fill_price(order_resp, runner.broker)
+                        if actual_px > 0:
+                            partial_exec_price = actual_px
             else:
                 runner._log("one_shot_partial_fallback_be", level="warn", execution_ref=ref,
                             requested_qty=plan.partial_qty)

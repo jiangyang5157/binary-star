@@ -207,7 +207,15 @@ def _refresh_stopped_unresolved(loop: LiveLoopHandle) -> bool:
         cap = getattr(loop, "_capture_snapshot", None)
         if callable(cap):
             cap()
-    return _unresolved(loop)
+    still_unresolved = _unresolved(loop)
+    if not still_unresolved and broker is not None:
+        close_fn = getattr(broker, "close", None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception:  # noqa: BLE001
+                pass
+    return still_unresolved
 
 
 def live_available() -> bool:
@@ -276,16 +284,22 @@ def start_live(
         load_symbol_config(symbol)
     except Exception as exc:  # noqa: BLE001 - unregistered symbol must never start live
         raise RuntimeError(f"live disabled for {symbol}: {exc}") from exc
-    # Re-probe any stopped unresolved loop OUTSIDE _LOCK so network calls never block /api/live
+    # Re-probe any stopped unresolved loops (same-symbol LIVE + opposite-mode PAPER) OUTSIDE _LOCK
+    # so network calls never block /api/live and manual closes unblock cross-mode starts.
     with _LOCK:
+        probe_loops: list[LiveLoopHandle] = []
         stale_cur = _LIVE.get(symbol)
-        needs_probe = (
+        if (
             stale_cur is not None
             and _unresolved(stale_cur)
             and not (stale_cur.status().get("running") or stale_cur.status().get("stopping"))
-        )
-    if needs_probe and stale_cur is not None:
-        _refresh_stopped_unresolved(stale_cur)
+        ):
+            probe_loops.append(stale_cur)
+        for lp in _PAPER.values():
+            if _unresolved(lp) and not (lp.status().get("running") or lp.status().get("stopping")):
+                probe_loops.append(lp)
+    for lp in probe_loops:
+        _refresh_stopped_unresolved(lp)
 
     with _LOCK:
         _acquire_process_lock(cfg)
@@ -377,14 +391,19 @@ def start_paper_live(
             else latest_closed_grid_ts(int(time.time() * 1000), cfg)
         )
     with _LOCK:
+        probe_p_loops: list[LiveLoopHandle] = []
         stale_p = _PAPER.get(symbol)
-        needs_p_probe = (
+        if (
             stale_p is not None
             and _unresolved(stale_p)
             and not (stale_p.status().get("running") or stale_p.status().get("stopping"))
-        )
-    if needs_p_probe and stale_p is not None:
-        _refresh_stopped_unresolved(stale_p)
+        ):
+            probe_p_loops.append(stale_p)
+        for lp in _LIVE.values():
+            if _unresolved(lp) and not (lp.status().get("running") or lp.status().get("stopping")):
+                probe_p_loops.append(lp)
+    for lp in probe_p_loops:
+        _refresh_stopped_unresolved(lp)
 
     with _LOCK:
         _acquire_process_lock(cfg)

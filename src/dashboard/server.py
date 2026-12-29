@@ -109,7 +109,7 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
-app.add_middleware(SecurityHeadersMiddleware)
+# Registered below after auth/CSRF so Starlette LIFO places SecurityHeaders outermost.
 
 # ── Rate Limiter ────────────────────────────────────────────────────────
 class RateLimitMiddleware:
@@ -174,7 +174,7 @@ class RateLimitMiddleware:
 
         await self.app(scope, receive, send)
 
-app.add_middleware(RateLimitMiddleware, max_requests=500, window_seconds=60)
+# Registered below after auth/CSRF so Starlette LIFO runs RateLimit before TokenAuth.
 
 
 # ── Shared-token auth (single operator) ─────────────────────────────────
@@ -221,7 +221,7 @@ class TokenAuthMiddleware:
         )
         await response(scope, receive, send)
 
-app.add_middleware(TokenAuthMiddleware)
+# Registered below in explicit LIFO order (inner -> outer).
 
 
 # ── Cross-site request guard (mutating endpoints) ───────────────────────
@@ -269,7 +269,12 @@ class SameOriginMiddleware:
         await self.app(scope, receive, send)
 
 
+# Starlette add_middleware runs in LIFO order (last registered = outermost):
+# Execution order: log_api_flow -> SecurityHeaders -> RateLimit -> TokenAuth -> SameOrigin -> routes.
 app.add_middleware(SameOriginMiddleware)
+app.add_middleware(TokenAuthMiddleware)
+app.add_middleware(RateLimitMiddleware, max_requests=500, window_seconds=60)
+app.add_middleware(SecurityHeadersMiddleware)
 
 static_dir = Path(__file__).parent / "static"
 if static_dir.exists():

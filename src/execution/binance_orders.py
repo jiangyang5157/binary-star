@@ -152,7 +152,12 @@ def place_partial_close_order(
         return None
     resp = getattr(broker.client, "_last_order_response", None)
     if isinstance(resp, dict) and resp.get("orderId") is not None:
-        broker._last_partial_order_id = str(resp.get("orderId"))
+        resp_coid = resp.get("clientOrderId")
+        resp_side = resp.get("side")
+        coid_ok = (not client_order_id) or (not resp_coid) or (str(resp_coid) == str(client_order_id)[:36])
+        side_ok = (not resp_side) or (str(resp_side).upper() == str(side).upper())
+        if coid_ok and side_ok:
+            broker._last_partial_order_id = str(resp.get("orderId"))
     return filled
 
 

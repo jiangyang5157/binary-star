@@ -5,6 +5,7 @@ Uses acyclic imports from `src.dashboard.api.common` and `src.execution.live_reg
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -196,7 +197,15 @@ async def dashboard_live_start_all(request: Request) -> dict:
     overrides_raw = body.get("overrides")
     overrides: dict[str, Any] = overrides_raw if isinstance(overrides_raw, dict) else {}
     overrides_norm = {str(k).upper(): v for k, v in overrides.items() if isinstance(v, dict)}
-    eq_default = 1000.0 if body.get("equity_usdt") is None else float(body["equity_usdt"])
+    if body.get("equity_usdt") is None:
+        eq_default = 1000.0
+    else:
+        try:
+            eq_default = float(body["equity_usdt"])
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="equity_usdt must be a positive number")
+        if not math.isfinite(eq_default) or eq_default <= 0:
+            raise HTTPException(status_code=400, detail="equity_usdt must be a positive number")
 
     current_sessions = {**live_status(), **paper_status()}
     started: list[dict] = []

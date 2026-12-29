@@ -336,6 +336,7 @@ class BinanceMarginClient:
         }
         if client_order_id:
             kwargs["newClientOrderId"] = str(client_order_id)[:36]
+        self._last_order_response = None
         try:
             resp = self.client.new_margin_order(**kwargs)
             if isinstance(resp, dict):

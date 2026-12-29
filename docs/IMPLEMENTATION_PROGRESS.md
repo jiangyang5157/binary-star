@@ -1,6 +1,6 @@
 # Implementation Progress — 2026-12-29
 
-> Current verified snapshot on branch `exp`: **484 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page desktop/`375px` mobile Chrome CDP smoke test).
+> Current verified snapshot on branch `exp`: **490 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page desktop/`375px` mobile Chrome CDP smoke test).
 > Code hygiene: **0 files ≥ 1,000 LOC** across `src/**/*.py` and `src/dashboard/static/*.js`.
 > Workflow map: [notes/current-workflows.md](notes/current-workflows.md) · Index: [README.md](README.md).
 

@@ -113,8 +113,14 @@
       var isPaperOnly = paperN > 0 && liveN === 0;
       var activeMode = isPaperOnly ? "paper" : "live";
 
+      var symMode = {};
+      runningSyms.forEach(function (sym) {
+        symMode[sym] = String((sessions[sym] && sessions[sym].mode) || activeMode).toLowerCase();
+      });
+
       var minStartTs = Infinity;
       runningSyms.forEach(function (sym) {
+        if (symMode[sym] !== activeMode) return;
         var st = Number((sessions[sym] && sessions[sym].started_ts) || 0);
         if (st > 0 && st < minStartTs) minStartTs = st;
       });
@@ -132,10 +138,11 @@
       var totN = 0, totWins = 0, totNetUsd = 0, totNetR = 0, totFee = 0;
 
       if (scope === "all" && perf && (perf.by_mode_symbol || perf.by_symbol)) {
-        var srcMap = perf.by_mode_symbol
-          ? (perf.by_mode_symbol[activeMode] || {})
-          : (perf.by_symbol || {});
         runningSyms.forEach(function (sym) {
+          var sm = symMode[sym];
+          var srcMap = perf.by_mode_symbol
+            ? (perf.by_mode_symbol[sm] || {})
+            : (perf.by_symbol || {});
           var rec = srcMap[sym];
           if (!rec) return;
           var nCnt = Number(rec.n || 0);
@@ -144,18 +151,21 @@
           var rVal = Number(rec.net_r || 0);
           var fVal = Number(rec.fee_total || 0);
           bySymPerf[sym] = {n: nCnt, wins: wCnt, net_usdt: uVal, net_r: rVal, fee_total: fVal};
-          totN += nCnt;
-          totWins += wCnt;
-          totNetUsd += uVal;
-          totNetR += rVal;
-          totFee += fVal;
+          if (sm === activeMode) {
+            totN += nCnt;
+            totWins += wCnt;
+            totNetUsd += uVal;
+            totNetR += rVal;
+            totFee += fVal;
+          }
         });
       } else {
         var rawTrades = (perf && perf.trades) || [];
         var filteredTrades = rawTrades.filter(function (tr) {
           if (!tr || tr.filled === false) return false;
           if (!runSet[tr.symbol]) return false;
-          if (runningSyms.length > 0 && tr.mode && String(tr.mode).toLowerCase() !== activeMode) return false;
+          var sm = symMode[tr.symbol];
+          if (tr.mode && String(tr.mode).toLowerCase() !== sm) return false;
           var exitTs = Number(tr.exit_ts || tr.ts || 0);
           if (cutoffMs > 0 && exitTs < cutoffMs) return false;
           return true;
@@ -171,11 +181,13 @@
           p.net_usdt += u;
           p.net_r += r;
           p.fee_total += f;
-          totN += 1;
-          if (r > 0) totWins += 1;
-          totNetUsd += u;
-          totNetR += r;
-          totFee += f;
+          if (symMode[tr.symbol] === activeMode) {
+            totN += 1;
+            if (r > 0) totWins += 1;
+            totNetUsd += u;
+            totNetR += r;
+            totFee += f;
+          }
         });
       }
 

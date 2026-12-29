@@ -160,6 +160,20 @@ class BinanceMarginBroker:
                 return True
         return False
 
+    def _fetch_signed_net_qty_raw(self) -> float:
+        """Exchange truth filtered only by tolerance & closed-dust cap (keeps sub-min_qty fills visible)."""
+        pos = self.client.get_symbol_position(self.exec_symbol)
+        if not pos:
+            return 0.0
+        net = float(getattr(pos, "net_qty", 0.0) or 0.0)
+        abs_net = abs(net)
+        _, _, tol, _ = self._instrument_specs()
+        if abs_net < tol:
+            return 0.0
+        if self._closed_dust_cap > 0 and abs_net <= self._closed_dust_cap + 1e-12:
+            return 0.0
+        return net
+
     def _fetch_signed_net_qty(self) -> float:
         """Exchange truth (signed net qty; dust < tolerance or un-closeable min_qty treated as 0.0).
 
@@ -433,6 +447,27 @@ class BinanceMarginBroker:
                             "pending %s order inactive on exchange; cleared | symbol=%s order_id=%s status=%s",
                             otype_p, self.symbol, oid_str, st_str,
                         )
+                    elif exec_qty > 0 and st_str in ("FILLED", "PARTIALLY_FILLED", "CANCELED", "CANCELLED", "EXPIRED"):
+                        # Fee-trimmed min_order_qty BUY or sub-min partial fill: _is_untradeable_dust
+                        # hides < min_order_qty when _tracked is None, so re-check raw tolerance balance.
+                        raw_signed = self._fetch_signed_net_qty_raw()
+                        if abs(raw_signed) > 0:
+                            signed_net = raw_signed
+                            net = abs(raw_signed)
+                        elif st_str == "FILLED":
+                            # Exchange confirms filled yet net position is already flat: avoid wedging pending.
+                            oid_str = str(self._pending.get("order_id") or "")
+                            ev_ts = int(order_info.get("updateTime") or time.time() * 1000)
+                            self._pending = None
+                            self._events.append(BrokerEvent(
+                                "cancelled", self.symbol, ev_ts, 0.0, 0.0,
+                                reason="exchange_filled_but_flat",
+                                order_id=oid_str or None,
+                            ))
+                            logger.warning(
+                                "pending %s order filled on exchange but net position is flat; cleared | symbol=%s order_id=%s",
+                                otype_p, self.symbol, oid_str,
+                            )
         # fill detection: accepted entry (market or limit touch) now has a position
         if self._pending is not None and net > 0:
             p = self._pending
@@ -453,7 +488,7 @@ class BinanceMarginBroker:
                     logger.warning("partial limit fill: cancel remainder failed | symbol=%s qty_filled=%s ordered=%s",
                                    self.symbol, net, p.get("qty"))
                     raise RuntimeError("partial limit fill: cancel remaining order failed; retry next tick")
-                signed_net = self._fetch_signed_net_qty()
+                signed_net = self._fetch_signed_net_qty_raw()
                 net = abs(signed_net)
                 if net <= 0:
                     return

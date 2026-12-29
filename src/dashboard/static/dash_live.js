@@ -404,7 +404,7 @@
     }
     function renderSection(sym, session) {
       var s = session || {}; var running = !!s.running; var stopping = !!s.stopping; var st = getState(sym);
-      var smode = (running || stopping) ? (s.mode === "paper" ? "paper" : "live") : liveMode;
+      var smode = (running || stopping || s.pending || s.position) ? (s.mode === "paper" ? "paper" : "live") : liveMode;
       var isPaper = smode === "paper";
       if (running || stopping) {
         st.risk = s.risk_pct_override != null ? String(s.risk_pct_override) : st.risk;
@@ -543,7 +543,7 @@
         }
       });
       presetsHydrated = true;
-      var visible = {}; Object.keys(sessions).forEach(function (k) { var x = sessions[k] || {}; if (x.running || x.stopping || (x.mode || "live") === liveMode) visible[k] = x; });
+      var visible = {}; Object.keys(sessions).forEach(function (k) { var x = sessions[k] || {}; if (x.running || x.stopping || x.pending || x.position || (x.mode || "live") === liveMode) visible[k] = x; });
       renderBatchBar(sessions);
       var secHtml = symbolList.map(function (sym) {
         return isSymbolEnabled(sym, visible[sym])

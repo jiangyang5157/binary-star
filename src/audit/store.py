@@ -269,15 +269,16 @@ def load_paper_actual_audits(
             continue
 
         bars: Optional[List[dict]] = None
+        had_error = False
         if with_bars and closed:
             try:
                 start_ms = _min_closed_trade_start_ms(closed, bar_ms)
                 bars = load_klines(s, micro_iv, cfg, start_ms=start_ms)
             except Exception:  # noqa: BLE001
                 bars = None
+                had_error = True
 
         sym_payloads: List[dict] = []
-        had_error = False
         for st in closed:
             try:
                 dref = (st.get("submitted") or {}).get("decision_ref")

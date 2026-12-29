@@ -144,7 +144,7 @@
     var onFilt = function () { offset = 0; load(); };
     document.getElementById("d2-symbol").onchange = onFilt; document.getElementById("d2-action").onchange = onFilt; document.getElementById("d2-source").onchange = onFilt; document.getElementById("d2-refresh").onclick = load;
     var sp = (typeof URLSearchParams === "function") ? new URLSearchParams(location.search || "") : null;
-    var qSym = sp ? sp.get("symbol") : null, qKey = sp ? sp.get("key") : null;
+    var qSym = sp ? String(sp.get("symbol") || "").trim().toUpperCase() : "", qKey = sp ? sp.get("key") : null;
     await load();
     if (qSym && qKey) {
       await showDecision(qSym, qKey);
@@ -246,7 +246,7 @@
       } catch (e) { note.textContent = "audit failed: " + e.message; }
     };
     var sp = (typeof URLSearchParams === "function") ? new URLSearchParams(location.search || "") : null;
-    var qSym = sp ? sp.get("symbol") : null, qKey = sp ? sp.get("key") : null;
+    var qSym = sp ? String(sp.get("symbol") || "").trim().toUpperCase() : "", qKey = sp ? sp.get("key") : null;
     if (qSym) {
       var sel0 = document.getElementById("a2-symbol");
       if (sel0) {

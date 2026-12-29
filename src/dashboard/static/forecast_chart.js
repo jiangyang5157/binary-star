@@ -339,7 +339,7 @@
     var ticks = Math.max(3, Math.floor(plotW / 130));
     for (i = 0; i <= ticks; i++) {
       var tx = left + plotW * i / ticks;
-      var tms = td.t0 + (td.tEnd - td.t0) * i / ticks;
+      var tms = td.t0 + (td.tMax - td.t0) * i / ticks;
       ctx.strokeStyle = C.border;
       vline(ctx, tx, volBottom, volBottom + 3);
       ctx.fillStyle = C.muted;

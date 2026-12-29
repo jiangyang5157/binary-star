@@ -323,6 +323,7 @@
         window.BSv2ForecastChart.render(chartHost, c);
         notice.textContent = doneText;
       }).catch(function (e) {
+        if (sel.value !== symbol) return;
         window.BSv2ForecastChart.clear(chartHost, "图表读取失败：" + String(e && e.message || e));
         notice.textContent = doneText;
       });

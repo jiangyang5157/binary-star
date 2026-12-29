@@ -411,6 +411,7 @@ def scan_json_dir(directory: Path) -> List[Tuple[str, dict]]:
     if len(live_meta) > _JSON_DIR_MAX_FILES_PER_DIR:
         with _JSON_DIR_LOCK:
             _JSON_DIR_CACHE.pop(dir_key, None)
+            _JSON_DIR_GEN[dir_key] = max(_JSON_DIR_GEN.get(dir_key, 0), scan_seq)
         out_uncached: List[Tuple[str, dict]] = []
         for name in sorted(live_meta.keys()):
             rec = read_json(Path(live_meta[name][3]), default=None)

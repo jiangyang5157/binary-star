@@ -191,7 +191,7 @@ snapshot_download(
 ### 4. Validate Configs & Run Quality Gate
 
 ```bash
-./scripts/check.sh                   # pyflakes + full src/ mypy + JS syntax + config_validate.py + 484 tests (incl. 8-page Chrome CDP smoke)
+./scripts/check.sh                   # pyflakes + full src/ mypy + JS syntax + config_validate.py + 490 tests (incl. 8-page Chrome CDP smoke)
 ```
 
 ### 5. Launch Dashboard & Start Paper Live

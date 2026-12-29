@@ -54,15 +54,22 @@ def compute_path_metrics(
     times = [int(b["open_time"]) for b in bars]
     lo_idx = bisect_left(times, int(fill_ts))
     if lo_idx >= len(times):
-        return {
-            "mfe_r": None,
-            "mae_r": None,
-            "time_to_mfe_bars": None,
-            "time_to_mae_bars": None,
-            "capture_ratio": None,
-            "hit_1r_before_exit": None,
-            "entry_slippage_r": entry_slippage_r,
-        }
+        bar_end = int(bars[-1].get("close_time") or 0) if bars else 0
+        if times and bar_end <= times[-1]:
+            step_ms = max(1, times[-1] - times[-2]) if len(times) >= 2 else 900_000
+            bar_end = times[-1] + step_ms
+        if times and times[-1] <= int(fill_ts) < bar_end:
+            lo_idx = len(times) - 1
+        else:
+            return {
+                "mfe_r": None,
+                "mae_r": None,
+                "time_to_mfe_bars": None,
+                "time_to_mae_bars": None,
+                "capture_ratio": None,
+                "hit_1r_before_exit": None,
+                "entry_slippage_r": entry_slippage_r,
+            }
     # Include the bar containing fill_ts if fill_ts landed mid-bar
     if lo_idx > 0 and times[lo_idx - 1] <= int(fill_ts) < times[lo_idx]:
         lo_idx -= 1

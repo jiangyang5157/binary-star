@@ -412,6 +412,25 @@ class ExecutionRunner:
             self._notify_fill(ref, intent, price=fill_price, qty=float(pos.qty),
                               fill_ts=fill_ts, protected_ok=not bool((self._open or {}).get("needs_protect")))
             return False
+        # Verify exchange order has executedQty == 0 before recording cancelled (guards fee-trimmed
+        # min_order_qty BUY fills that get_position() treats as sub-min dust before tracking).
+        coid = p.get("client_order_id")
+        resolve_fn = getattr(self.broker, "resolve_submitted_order", None)
+        if coid and callable(resolve_fn):
+            try:
+                ord_status, ord_info = resolve_fn(self.symbol, str(coid))
+                if ord_status == "found" and isinstance(ord_info, dict):
+                    ex_qty = float(ord_info.get("executedQty") or 0.0)
+                    if ex_qty > 0:
+                        self._log(
+                            "order_cancel_race_executed", level="warn",
+                            execution_ref=p["execution_ref"], reason=reason,
+                            client_order_id=str(coid), executed_qty=ex_qty,
+                            order_status=str(ord_info.get("status") or ""),
+                        )
+                        return False
+            except Exception:  # noqa: BLE001 - fall through when order lookup unavailable
+                pass
         # Flat confirmed: now safe to clear broker pending state (P1-4).
         clear_pending = getattr(self.broker, "clear_pending", None)
         if callable(clear_pending):
