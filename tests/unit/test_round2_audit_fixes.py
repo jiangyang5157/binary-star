@@ -221,3 +221,48 @@ def test_p2_path_metrics_latest_closed_bar_mid_bar_fill():
     assert res["mfe_r"] == pytest.approx(2.5)
     assert res["mae_r"] == pytest.approx(-0.25)
     assert res["hit_1r_before_exit"] is True
+
+
+# ---------------------------------------------------------------------------
+# Hard Guard macro-bar LIMIT validity cap (scales with active timeframe macro bar)
+# ---------------------------------------------------------------------------
+
+def test_hard_guard_limit_valid_macro_bars_scales_with_macro_interval():
+    from src.pipeline.llm_strategy.validation import check_live_hard_guard, load_hard_guard_config
+
+    hg = load_hard_guard_config()
+    assert hg.max_limit_valid_macro_bars == pytest.approx(24.0)
+    assert hg.max_limit_valid_hours(3_600_000) == pytest.approx(24.0)
+    assert hg.max_limit_valid_hours(4 * 3_600_000) == pytest.approx(96.0)
+
+    def _dec(vh: int) -> dict:
+        return {
+            "action": "LIMIT",
+            "reference_price": 100.0,
+            "confidence": 0.7,
+            "rationale": "Clean pullback setup at support.",
+            "order": {
+                "side": "long",
+                "limit_price": 99.0,
+                "stop_loss": 97.0,
+                "take_profit": 104.0,
+                "valid_for_hours": vh,
+            },
+        }
+
+    facts = {"applicable": True, "rr_gross": 2.5, "rr_net": 2.3, "fee_r_estimate": 0.05}
+    sizing = {"feasible": True, "qty": 1.0}
+    inp = {"reference_price": 100.0}
+
+    # 1h macro: 24h allowed, 48h blocked
+    assert check_live_hard_guard(inp, _dec(24), facts, sizing, macro_ms=3_600_000)["allowed"] is True
+    blocked = check_live_hard_guard(inp, _dec(48), facts, sizing, macro_ms=3_600_000)
+    assert blocked["allowed"] is False
+    assert any("limit_valid_too_long:48h>24h" in b for b in blocked["blocks"])
+
+    # 4h macro: 48h and 96h both allowed (24 * 4h = 96h), 120h blocked
+    assert check_live_hard_guard(inp, _dec(48), facts, sizing, macro_ms=4 * 3_600_000)["allowed"] is True
+    assert check_live_hard_guard(inp, _dec(96), facts, sizing, macro_ms=4 * 3_600_000)["allowed"] is True
+    blocked_4h = check_live_hard_guard(inp, _dec(120), facts, sizing, macro_ms=4 * 3_600_000)
+    assert blocked_4h["allowed"] is False
+    assert any("limit_valid_too_long:120h>96h" in b for b in blocked_4h["blocks"])

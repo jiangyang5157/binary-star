@@ -398,7 +398,10 @@ def dashboard_data() -> dict:
             "round_trip_fee_pct": round(fee_rate * 200.0, 4),
             "one_shot": asdict(os_cfg) if os_cfg is not None else {"enabled": False},
         },
-        "hard_guard": hg.to_dict(),
+        "hard_guard": {
+            **hg.to_dict(),
+            "max_limit_valid_hours": hg.max_limit_valid_hours(macro_ms),
+        },
         "cross_assets": list(((cfg.get("data") or {}).get("cross_assets") or [])),
     }
     inst_reg = load_instruments()

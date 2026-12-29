@@ -38,7 +38,7 @@ Every non-`HOLD` response passes two deterministic Python layers (`validation.py
    - `fee_r <= 0.25`
    - `rr_gross >= 1.0` and fee/slippage-adjusted `rr_net >= 0.85`
    - `stop_distance_pct <= 25.0`, `limit_distance_pct <= 15.0`
-   - `MARKET` freshness TTL (`max_market_age_seconds <= 300`)
+   - `MARKET` freshness TTL (`max_market_age_seconds <= 300`) & `LIMIT` validity ceiling (`max_limit_valid_macro_bars: 24.0`, scaling with active macro bar, e.g. `24h` on `15m/1h`, `96h` on `1h/4h`)
    - Blocked orders are persisted as `HOLD` in the post-guard `DecisionView` with explicit `hard_guard:*` reason codes while retaining the raw LLM proposal for counterfactual auditing.
 
 ## 5. Persistence — `llm_strategy_run/v1`

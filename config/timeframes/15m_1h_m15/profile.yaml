@@ -8,6 +8,8 @@ decision_interval_minutes: 15
 windows:
   micro_hours: 60
   macro_hours: 336
+# Legacy field frozen for Step1/2 profile_hash stability; Pure-LLM LIMIT expiry is governed by
+# LLM order.valid_for_hours capped by config/llm_strategy.yaml -> hard_guard.max_limit_valid_macro_bars.
 execution:
   pending_timeout_minutes: 120
 derived_lookbacks:

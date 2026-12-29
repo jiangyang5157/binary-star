@@ -60,7 +60,7 @@ and never use data after `decision_as_of_ms`.
   - Prices are positive numbers in quote currency.
   - Long: `stop_loss < limit_price < take_profit` and `limit_price <= reference_price`.
   - Short: `take_profit < limit_price < stop_loss` and `limit_price >= reference_price`.
-  - `valid_for_hours` is an integer from 1 to 72.
+  - `valid_for_hours` is an integer from 1 to 24 (capped by `hard_guard.max_limit_valid_macro_bars`; scales with active macro bar, e.g. 24×1h = 24h).
 - `MARKET`: one `order` object with exactly `side`, `stop_loss`, `take_profit`
   (no `limit_price`, no `valid_for_hours`; enters immediately near `reference_price`).
   - `side` is `long` or `short`.

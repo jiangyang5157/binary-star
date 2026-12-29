@@ -274,9 +274,9 @@
       ]),
       cfgCard("Hard Guard & Cost Model", badge("fee_r ≤ " + (hg.max_fee_r || 0.25), "warn"), [
         ["Max Fee / Risk", String(hg.max_fee_r != null ? hg.max_fee_r : 0.25) + "R"],
-        ["Min Gross R:R", String(hg.min_rr_gross != null ? hg.min_rr_gross : 1.0) + " : 1"],
-        ["Round-Trip Fee", (ep.round_trip_fee_pct != null ? ep.round_trip_fee_pct + "%" : "—")],
-        ["Min Partial Notional", "$" + (os.min_notional_usdt != null ? os.min_notional_usdt : 10)]
+        ["Min Gross / Net R:R", String(hg.min_rr_gross != null ? hg.min_rr_gross : 1.0) + " / " + String(hg.min_rr_net != null ? hg.min_rr_net : 0.85)],
+        ["Max LIMIT Valid", (hg.max_limit_valid_macro_bars != null ? hg.max_limit_valid_macro_bars : 24) + "× macro (" + (hg.max_limit_valid_hours != null ? hg.max_limit_valid_hours : 24) + "h)"],
+        ["MARKET TTL / Fee", (hg.max_market_age_seconds != null ? hg.max_market_age_seconds : 300) + "s · " + (ep.round_trip_fee_pct != null ? ep.round_trip_fee_pct + "%" : "—")]
       ])
     ];
     document.getElementById("data2-profile").innerHTML = cards.join("");

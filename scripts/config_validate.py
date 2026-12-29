@@ -113,7 +113,8 @@ def main() -> int:
         print(
             f"hard_guard: OK (max_fee_r={hg.max_fee_r} min_rr_gross={hg.min_rr_gross} "
             f"min_rr_net={hg.min_rr_net} max_stop={hg.max_stop_distance_pct}% "
-            f"max_limit={hg.max_limit_distance_pct}% market_ttl={hg.max_market_age_seconds}s)"
+            f"max_limit={hg.max_limit_distance_pct}% market_ttl={hg.max_market_age_seconds}s "
+            f"limit_valid={hg.max_limit_valid_macro_bars}x macro)"
         )
     except Exception as e:  # noqa: BLE001
         errors.append(f"llm_strategy: {e}")

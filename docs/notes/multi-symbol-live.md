@@ -23,4 +23,4 @@
 - Top mode switcher (`Live` vs `Paper Live`) + simplified **`Save` / `Start All` / `Stop All`** batch bar backed by `data/live_fut_15m/live_presets.json`.
 - Per-symbol **`Enable / Disable`** toggle (locked while running or with open/pending orders): disabled symbols collapse in place, are skipped by `Start All`, and are hidden from `/overview`.
 - Each active card displays the animated 6-node `.strat-pipe`, `pipeline_trace` status line, TradingView-style risk/reward price lane (`SL / Entry / Mark / +1R / TP`), collapsible `⚙ Config` drawer (`Risk %`, `Cap USDT`, and direct `logs ↗` deep-link to `/logs?symbol=<SYM>`).
-- Verified under `./scripts/check.sh` (**490 passed**, including 8-page desktop & `375px` mobile Chrome CDP smoke test).
+- Verified under `./scripts/check.sh` (**491 passed**, including 8-page desktop & `375px` mobile Chrome CDP smoke test).

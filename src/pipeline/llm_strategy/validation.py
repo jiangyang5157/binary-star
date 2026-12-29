@@ -55,7 +55,7 @@ def account_cap_risk(account_context: Any) -> Optional[dict]:
     return None
 
 
-def validate_proposal(decision: Any, reference_price: float) -> dict:
+def validate_proposal(decision: Any, reference_price: float, *, max_valid_for_hours: int = MAX_VALID_FOR_HOURS) -> dict:
     """Return {valid, errors}. No strategy-quality checks, no mutation."""
     errors: list[str] = []
     if not isinstance(decision, dict):
@@ -121,8 +121,8 @@ def validate_proposal(decision: Any, reference_price: float) -> dict:
             vh = _num(order.get("valid_for_hours"))
             if vh is None or not float(vh).is_integer():
                 errors.append("order.valid_for_hours must be an integer")
-            elif not (1 <= int(vh) <= MAX_VALID_FOR_HOURS):
-                errors.append(f"order.valid_for_hours must be 1..{MAX_VALID_FOR_HOURS}")
+            elif not (1 <= int(vh) <= max_valid_for_hours):
+                errors.append(f"order.valid_for_hours must be 1..{max_valid_for_hours}")
     elif action == "MARKET":
         if not isinstance(order, dict):
             errors.append("MARKET requires an order object")
@@ -454,6 +454,10 @@ class HardGuardConfig:
     max_stop_distance_pct: float = 25.0
     max_limit_distance_pct: float = 15.0
     max_market_age_seconds: int = 300
+    max_limit_valid_macro_bars: float = 24.0
+
+    def max_limit_valid_hours(self, macro_ms: int = 3_600_000) -> float:
+        return round(self.max_limit_valid_macro_bars * max(60_000, int(macro_ms)) / 3_600_000.0, 4)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -496,6 +500,9 @@ def load_hard_guard_config(path: str = "config/llm_strategy.yaml") -> HardGuardC
     raw_age = sec.get("max_market_age_seconds", DEFAULT_HARD_GUARD.max_market_age_seconds)
     if raw_age is None or isinstance(raw_age, bool) or int(raw_age) <= 0:
         raise ValueError(f"hard_guard.max_market_age_seconds must be positive int, got {raw_age!r}")
+    max_valid_bars = _parse_hg_float(
+        sec, "max_limit_valid_macro_bars", DEFAULT_HARD_GUARD.max_limit_valid_macro_bars, lo=1.0, hi=720.0,
+    )
     return HardGuardConfig(
         max_fee_r=max_fee_r,
         min_rr_gross=min_rr_gross,
@@ -503,6 +510,7 @@ def load_hard_guard_config(path: str = "config/llm_strategy.yaml") -> HardGuardC
         max_stop_distance_pct=max_stop,
         max_limit_distance_pct=max_limit,
         max_market_age_seconds=int(raw_age),
+        max_limit_valid_macro_bars=max_valid_bars,
     )
 
 
@@ -524,7 +532,20 @@ def _resolve_hard_guard(
         max_stop_distance_pct=hg.max_stop_distance_pct,
         max_limit_distance_pct=hg.max_limit_distance_pct,
         max_market_age_seconds=hg.max_market_age_seconds,
+        max_limit_valid_macro_bars=hg.max_limit_valid_macro_bars,
     )
+
+
+def _resolve_macro_ms(macro_ms: Optional[int]) -> int:
+    if macro_ms is not None and int(macro_ms) > 0:
+        return int(macro_ms)
+    try:
+        from src.pipeline import profile as _profile
+        from src.store.history import interval_ms
+        prof = _profile.active_profile()
+        return max(60_000, int(interval_ms(str(prof.get("macro") or "1h"))))
+    except Exception:  # noqa: BLE001 - safe default for isolated unit tests
+        return 3_600_000
 
 
 def check_live_hard_guard(
@@ -538,6 +559,7 @@ def check_live_hard_guard(
     min_rr_net: Optional[float] = None,
     now_ms: Optional[int] = None,
     decision_as_of_ms: Optional[int] = None,
+    macro_ms: Optional[int] = None,
 ) -> dict:
     """Hard safety gate for unattended automated Live execution (not used by manual Tools).
 
@@ -566,7 +588,10 @@ def check_live_hard_guard(
     if ref is None or ref <= 0:
         blocks.append("missing_reference_price")
     else:
-        val = validate_proposal(decision, ref)
+        eff_macro_ms = _resolve_macro_ms(macro_ms)
+        max_valid_h = hg.max_limit_valid_hours(eff_macro_ms)
+        struct_max_vh = max(MAX_VALID_FOR_HOURS, int(math.ceil(max_valid_h)))
+        val = validate_proposal(decision, ref, max_valid_for_hours=struct_max_vh)
         if not val.get("valid"):
             for err in val.get("errors") or []:
                 blocks.append(f"structural:{err}")
@@ -581,6 +606,11 @@ def check_live_hard_guard(
             lim_dist_pct = abs(entry - ref) / ref * 100.0
             if lim_dist_pct > hg.max_limit_distance_pct:
                 blocks.append(f"limit_distance_too_far:{lim_dist_pct:.2f}%>{hg.max_limit_distance_pct}%")
+        if action == "LIMIT":
+            vh = _num(order_dict.get("valid_for_hours"))
+            if vh is not None and vh > max_valid_h + 1e-9:
+                vh_str = str(int(vh)) if float(vh).is_integer() else f"{vh:g}"
+                blocks.append(f"limit_valid_too_long:{vh_str}h>{max_valid_h:g}h")
 
     if action == "MARKET" and now_ms is not None and decision_as_of_ms is not None:
         age_sec = (int(now_ms) - int(decision_as_of_ms)) / 1000.0

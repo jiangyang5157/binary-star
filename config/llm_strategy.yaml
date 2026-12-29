@@ -79,3 +79,6 @@ hard_guard:
   max_stop_distance_pct: 25.0
   max_limit_distance_pct: 15.0
   max_market_age_seconds: 300
+  # Max LIMIT order validity in macro bars (scales automatically with active timeframe profile:
+  # e.g. 15m/1h -> 24h; 1h/4h -> 96h). Single source of truth for LIMIT expiry ceiling.
+  max_limit_valid_macro_bars: 24.0
