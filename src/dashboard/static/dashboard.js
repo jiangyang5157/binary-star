@@ -61,7 +61,7 @@
       if (isAuto && (document.hidden || logsInFlight)) return;
       logsInFlight = true;
       try {
-        var winMin = Number((document.getElementById("lg-window") || {}).value || 1440);
+        var winMin = Number((document.getElementById("lg-window") || {}).value || 60);
         var d = await api("/api/logs?limit=20000&window=" + encodeURIComponent(winMin));
         var all = d.logs || []; var win = winMin * 60000;
         var now = Date.now();

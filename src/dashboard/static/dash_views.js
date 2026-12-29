@@ -16,12 +16,9 @@
         api("/api/live"),
         api("/api/overview"),
         api("/api/performance?basis=actual"),
-        api("/api/performance?basis=llm"),
-        api("/api/decisions?limit=5&action=enter"),
-        api("/api/audits?limit=5")
+        api("/api/performance?basis=llm")
       ]);
-      var live = res[0], data = res[1], perfA = res[2], perfL = res[3], dec = res[4], aud = res[5];
-      if (!(dec.rows || []).length) dec = await api("/api/decisions?limit=5");
+      var live = res[0], data = res[1], perfA = res[2], perfL = res[3];
 
       if (!live.available) {
         banner("v2-banner", "Binance credentials not configured — Paper Live mode only.", "warn");
@@ -116,11 +113,6 @@
           '<div class="ov-sym-foot">' + esc(lastTxt) + '</div>' +
         '</a>';
       }).join("") || '<div class="card"><div class="empty">No symbols configured.</div></div>';
-
-      document.getElementById("v2-latest-decisions").innerHTML = decisionTable(dec.rows || [], true, true);
-      document.getElementById("v2-latest-audits").innerHTML = auditTable(aud.rows || []);
-      document.querySelectorAll("#v2-latest-decisions tr[data-dec]").forEach(function (tr) { tr.onclick = function () { location.href = "/decisions"; }; });
-      document.querySelectorAll("#v2-latest-audits tr[data-audit]").forEach(function (tr) { tr.onclick = function () { location.href = "/audits"; }; });
     } catch (e) { banner("v2-banner", "Load failed: " + e.message, "warn"); }
   }
 
