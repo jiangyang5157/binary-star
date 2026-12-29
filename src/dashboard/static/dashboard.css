@@ -330,13 +330,17 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
 .live-lane .lane { height: 18px; }
 .live-lane .lane-track { top: 7px; height: 4px; border-radius: 2px; }
 .live-lane .lane-seg { top: 7px; height: 4px; border-radius: 2px; }
+.live-lane .lane-seg.pending { background: rgba(217, 162, 58, 0.35); border-top: 1px dashed rgba(217, 162, 58, 0.85); height: 3px; top: 7.5px; }
 .live-lane .lane-dot { width: 11px; height: 11px; top: 3px; box-sizing: border-box; }
-.live-lane .lane-dot.entry { background: transparent; border: 2px solid var(--text-secondary); }
+.live-lane .lane-dot.entry { width: 3px; height: 14px; top: 2px; border-radius: 1.5px; background: var(--text-secondary); border: none; z-index: 1; }
 .live-lane .lane-dot.oneshot { width: 9px; height: 9px; top: 4px; border-radius: 2px; transform: translateX(-50%) rotate(45deg); background: rgba(212, 163, 72, 0.25); border: 1.5px solid var(--gold); z-index: 1; }
-.live-lane .lane-dot.cur { width: 13px; height: 13px; top: 2px; box-shadow: 0 0 0 2px rgba(11, 15, 22, .85); }
+.live-lane .lane-dot.cur { width: 11px; height: 11px; top: 3.5px; background: #f8fafc; border: 2px solid #0b0f16; box-shadow: 0 0 0 2px rgba(248, 250, 252, 0.35), 0 0 8px rgba(248, 250, 252, 0.45); z-index: 2; }
+.live-lane .lane-dot.cur.ok { box-shadow: 0 0 0 2px rgba(63, 185, 104, 0.7), 0 0 9px rgba(63, 185, 104, 0.55); }
+.live-lane .lane-dot.cur.bad { box-shadow: 0 0 0 2px rgba(224, 122, 122, 0.75), 0 0 9px rgba(224, 122, 122, 0.55); }
+.live-lane .lane-dot.cur.pending { box-shadow: 0 0 0 2px rgba(217, 162, 58, 0.75), 0 0 9px rgba(217, 162, 58, 0.5); }
 .live-lane.oneshot-done .lane-lbl.sl { color: var(--bull); font-weight: 600; }
 .live-lane.pending .lane-track { background: repeating-linear-gradient(90deg, #4a5b70 0 5px, transparent 5px 9px); }
-.live-lane.pending .lane-dot.entry { border-color: var(--warn); }
+.live-lane.pending .lane-dot.entry { background: var(--warn); }
 .live-lane .lane-lbl { font-size: 10px; white-space: nowrap; }
 .live-closed-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0 4px; font-size: 11px; }
 

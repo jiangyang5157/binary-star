@@ -299,7 +299,7 @@
       var lowLbl = g.hasRange ? (lowIsSl ? (osTriggered ? "BE " : "SL ") + fmt(sl, 2) : "TP " + fmt(tp, 2)) : "";
       var highLbl = g.hasRange ? (lowIsSl ? "TP " + fmt(tp, 2) : (osTriggered ? "BE " : "SL ") + fmt(sl, 2)) : "";
       var seg = "";
-      if (state === "open" && hasMark && entryOn) {
+      if (hasMark && entryOn) {
         var from = Math.min(entryPct, markPct), width = Math.abs(markPct - entryPct);
         seg = '<span class="lane-seg ' + tone + '" style="left:' + from.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></span>';
       }
@@ -460,20 +460,21 @@
       var pipeHtml = stratPipeHtml(s);
       var cfgOpen = (!running && !stopping) || !!riskErr || !!capErr || !!configDrawerOpen[sym];
       var cfgSummary = 'Risk ' + (st.risk === "" ? "1.0" : st.risk) + '% · Cap ' + (st.cap ? "$" + st.cap : "equity") + (hasLiveSnap && s.equity_usdt != null ? ' · Eq $' + eqVal : '');
-      var runMetaHtml = (s.run_id || s.owner || s.pending)
-        ? '<div class="small muted mono" style="margin-top:6px">' +
-            (s.run_id ? 'run ' + esc(s.run_id) : '') +
-            (s.owner ? ' · owner ' + esc(s.owner) : '') +
-            (s.pending ? ' · pending ' + esc(s.pending) : '') + '</div>'
-        : '';
+      var dbgBits = [
+        'cycles ' + esc(s.cycles || 0),
+        'last ' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—"),
+        'session closed ' + esc(sessionClosed)
+      ];
+      if (s.run_id) dbgBits.push('run ' + esc(s.run_id));
+      if (s.owner) dbgBits.push('owner ' + esc(s.owner));
+      if (s.pending) dbgBits.push('pending ' + esc(s.pending));
+      var runMetaHtml = '<div class="small muted mono" style="margin-top:6px">' + dbgBits.join(' · ') + '</div>';
       var html = '<section class="card live-symbol-card mode-' + esc(smode) + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState +
           '<span class="spacer"></span>' +
           '<button type="button" class="btn ' + (isPaper ? 'primary' : 'danger') + ' sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + ' title="' + esc(startTitle) + '">' + esc(startLabel) + '</button>' +
           '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>' + esc(stopLabel) + '</button></div>' +
         pipeHtml + pipelineTraceHtml(s) +
-        '<div class="live-meta"><span>cycles <b class="mono">' + esc(s.cycles || 0) + '</b></span><span>last cycle <b class="mono">' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—") + '</b></span>' +
-          '<span>closed <b class="mono">' + esc(sessionClosed) + '</b></span></div>' +
         alertHtml + positionLane(s) + holdChecks(s) +
         '<details class="live-config-drawer" data-live-config="' + esc(sym) + '"' + (cfgOpen ? ' open' : '') + '>' +
           '<summary class="live-config-summary"><span>⚙ Config</span><span class="mono muted">' + esc(cfgSummary) + '</span></summary>' +
