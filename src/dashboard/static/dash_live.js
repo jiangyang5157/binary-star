@@ -528,10 +528,10 @@
       var liveRun = Object.keys(liveS).filter(function (k) { var x = liveS[k]; return x.running || x.stopping || x.pending || x.position; });
       var paperRun = Object.keys(paperS).filter(function (k) { var x = paperS[k]; return x.running || x.stopping || x.pending || x.position; });
       var anyRun = paperRun.length > 0 || liveRun.length > 0;
-      var hint = anyRun ? "Resolve running sessions / pending orders / open positions before switching mode." : (liveMode === "paper"
+      var hint = anyRun ? "Mode locked while active · Stop all to switch." : (liveMode === "paper"
         ? "Simulated fills · same analysis & sizing · no real orders."
-        : (!liveAvailable ? "Binance credentials missing — Paper Live works." : "Real Binance orders."));
-      var lockAttr = anyRun ? ' disabled title="Resolve running sessions / pending / open positions before switching mode"' : "";
+        : (!liveAvailable ? "Binance credentials missing — Paper Live works." : "Real Binance Cross Margin orders."));
+      var lockAttr = anyRun ? ' disabled title="Stop all active loops and resolve pending/open orders before switching mode"' : "";
       bar.innerHTML = '<div class="exec-segmented" role="tablist" aria-label="Execution mode">' +
           '<button type="button" role="tab" aria-selected="' + (liveMode === "paper") + '" class="exec-seg paper' + (liveMode === "paper" ? " active" : "") + '" data-exec-mode="paper"' + lockAttr + '><span class="exec-seg-title">Paper Live</span></button>' +
           '<button type="button" role="tab" aria-selected="' + (liveMode === "live") + '" class="exec-seg live' + (liveMode === "live" ? " active" : "") + '" data-exec-mode="live"' + lockAttr + '><span class="exec-seg-title">Live</span></button>' +
@@ -539,10 +539,9 @@
       document.querySelectorAll("#live-mode-bar [data-exec-mode]").forEach(function (b) { b.onclick = function () { setLiveMode(b.getAttribute("data-exec-mode")); }; });
       var note = document.getElementById("live-mode-note");
       if (note) {
-        var bits = [];
-        if (paperRun.length) bits.push("Paper: " + esc(paperRun.join(", ")));
-        if (liveRun.length) bits.push("Live: " + esc(liveRun.join(", ")));
-        note.innerHTML = bits.length ? ('<span>Attention <span class="mono">' + bits.join(" · ") + '</span> — resolve running/pending/open before switching mode.</span>') : "";
+        note.innerHTML = (paperRun.length && liveRun.length)
+          ? ('<span>Mixed mode active — Live: <span class="mono">' + esc(liveRun.join(", ")) + '</span> · Paper: <span class="mono">' + esc(paperRun.join(", ")) + '</span></span>')
+          : "";
       }
     }
     async function setLiveMode(m) {
