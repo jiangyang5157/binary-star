@@ -288,8 +288,8 @@ svg.chart-lg { width: 100%; height: 260px; display: block; }
 .live-account-grid .ov-kpi-link { text-decoration: none; color: inherit; border-radius: 8px; padding: 4px 6px; margin: -4px -6px; transition: background 140ms ease; }
 .live-account-grid .ov-kpi-link:hover { background: rgba(255, 255, 255, 0.03); }
 
-/* Overview 5-symbol live pulse grid */
-.ov-sym-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+/* Overview active symbol live pulse grid (auto-adapts cleanly for 3 or 5 enabled symbols) */
+.ov-sym-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
 .ov-sym-card {
   display: flex; flex-direction: column; gap: 6px; padding: 12px 13px; margin: 0;
   text-decoration: none; color: inherit; min-width: 0;
@@ -566,6 +566,32 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
 .strat-pipe .sp-wire.st-warn-flow .sp-head { fill: var(--warn); }
 .live-pipeline-trace { margin: -2px 0 8px; font-size: 11px; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
 .live-pipeline-trace .badge { margin-right: 6px; }
+
+/* Per-symbol Enable/Disable toggle switch & disabled section */
+.sym-toggle {
+  display: inline-flex; align-items: center; padding: 4px 2px; margin: 0 2px;
+  background: transparent; border: none; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.sym-toggle[disabled] { opacity: 0.42; cursor: not-allowed; }
+.sym-toggle-track {
+  position: relative; width: 32px; height: 18px; border-radius: 999px;
+  background: rgba(55, 70, 92, 0.75); border: 1px solid var(--border-strong);
+  transition: background 160ms ease, border-color 160ms ease;
+}
+.sym-toggle.on .sym-toggle-track { background: rgba(63, 185, 104, 0.35); border-color: rgba(63, 185, 104, 0.75); }
+.sym-toggle-thumb {
+  position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--text-muted); transition: transform 160ms ease, background 160ms ease;
+}
+.sym-toggle.on .sym-toggle-thumb { transform: translateX(14px); background: var(--bull); }
+.live-disabled-divider {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px;
+  margin: 18px 0 8px; padding-top: 10px; border-top: 1px dashed var(--border-subtle);
+  font: 600 11px/1.3 var(--font-ui); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em;
+}
+.live-symbol-card.is-disabled { opacity: 0.68; padding-top: 11px; padding-bottom: 11px; border-style: dashed; }
+.live-symbol-card.is-disabled:hover { opacity: 0.92; }
 
 /* Collapsible per-symbol config drawer */
 .live-config-drawer { margin-top: 10px; border-top: 1px solid rgba(35, 48, 67, 0.55); padding-top: 8px; }

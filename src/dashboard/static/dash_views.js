@@ -30,7 +30,13 @@
       }
 
       var sessions = live.sessions || {};
-      var syms = data.symbols || Object.keys(sessions) || [];
+      var allSyms = data.symbols || Object.keys(sessions) || [];
+      var presetSyms = (live.presets && live.presets.symbols) || {};
+      var syms = allSyms.filter(function (s) {
+        var x = sessions[s] || {};
+        if (x.running || x.stopping || x.pending || x.position) return true;
+        return !presetSyms[s] || presetSyms[s].enabled !== false;
+      });
       var a = live.account || {};
       var liveN = Number(a.live_running || 0);
       var paperN = Number(a.paper_running || 0);

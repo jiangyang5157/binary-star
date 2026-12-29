@@ -318,6 +318,12 @@ def test_dashboard_all_8_pages_browser_smoke(tmp_path: Path) -> None:
                 assert pipe_nodes == 6, f"/live expected 6 .sp-node elements in first card, got {pipe_nodes}"
                 drawers = cdp.eval_js("document.querySelectorAll('.live-config-drawer').length")
                 assert drawers >= 1, f"/live expected collapsible .live-config-drawer, got {drawers}"
+                toggles = cdp.eval_js("document.querySelectorAll('[data-live-toggle]').length")
+                assert toggles >= 1, f"/live expected per-symbol [data-live-toggle], got {toggles}"
+                legacy_preset_ui = cdp.eval_js(
+                    "Boolean(document.getElementById('live-preset-select') || document.getElementById('live-save-preset-as') || document.getElementById('live-del-preset'))"
+                )
+                assert not legacy_preset_ui, "/live should not render Save As / Del / preset dropdown"
                 cdp.call("Emulation.setDeviceMetricsOverride", {
                     "width": 375, "height": 812, "deviceScaleFactor": 2, "mobile": True,
                 })

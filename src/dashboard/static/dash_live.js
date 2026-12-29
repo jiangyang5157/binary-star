@@ -25,7 +25,12 @@
     function modePill(m) { return '<span class="mode-pill ' + (m === "paper" ? 'paper' : 'live') + '">' + (m === "paper" ? 'PAPER LIVE' : 'LIVE') + '</span>'; }
     function val(id) { var x = (document.getElementById(id).value || "").trim(); return x === "" ? null : Number(x); }
     function currentSymbol() { return document.querySelector("#live-sections [data-live-section]") ? document.querySelector("#live-sections [data-live-section]").getAttribute("data-live-section") : null; }
-    function getState(sym) { if (!state[sym]) state[sym] = {risk: "1", cap: "", equity: "1000", strategy: "llm"}; return state[sym]; }
+    function getState(sym) { if (!state[sym]) state[sym] = {risk: "1", cap: "", equity: "1000", strategy: "llm", enabled: true}; return state[sym]; }
+    function isSymbolEnabled(sym, session) {
+      var x = session || (window.__liveSessions || {})[sym] || {};
+      if (x.running || x.stopping || x.pending || x.position) return true;
+      return getState(sym).enabled !== false;
+    }
     function riskErrorFor(sym) {
       var raw = (getState(sym).risk || "").trim();
       if (raw === "") return "";
@@ -398,6 +403,9 @@
       if (liveN > 0) engSubParts.push(liveN + " live");
       if (paperN > 0) engSubParts.push(paperN + " paper");
       if (stopping.length) engSubParts.push("stopping " + stopping.join(","));
+      var enabledN = symbolList.filter(function (sym) { return isSymbolEnabled(sym, sessions[sym]); }).length;
+      var disabledN = Math.max(0, symbolList.length - enabledN);
+      if (disabledN > 0) engSubParts.push(disabledN + " disabled");
       var engSub = engSubParts.length ? engSubParts.join(" · ") : "All stopped";
 
       var posMain = openN + " open";
@@ -415,7 +423,7 @@
 
       var cards = [
         '<div class="stat acc-hero"><span class="label">' + esc(eqLabel) + '</span><span class="value mono acc-val-lg">' + esc(eqMain) + '</span><span class="acc-sub">' + esc(eqSub) + '</span></div>',
-        '<div class="stat"><span class="label">Engines</span><span class="value mono acc-val"><span class="acc-dot' + (runN > 0 ? ' on' : '') + '"></span>' + esc(runN + " / " + symbolList.length) + '</span><span class="acc-sub">' + esc(engSub) + '</span></div>',
+        '<div class="stat"><span class="label">Engines</span><span class="value mono acc-val"><span class="acc-dot' + (runN > 0 ? ' on' : '') + '"></span>' + esc(runN + " / " + enabledN) + '</span><span class="acc-sub">' + esc(engSub) + '</span></div>',
         '<div class="stat"><span class="label">Positions</span><span class="value mono acc-val">' + esc(posMain) + '</span>' + posSubHtml + '</div>',
         '<div class="stat"><span class="label">Risk Exposure</span><span class="value mono acc-val">$' + esc(fmt(openRisk, 2)) + '</span><span class="acc-sub">' + esc(riskSub) + '</span></div>'
       ];
@@ -480,9 +488,14 @@
       if (s.owner) dbgBits.push('owner ' + esc(s.owner));
       if (s.pending) dbgBits.push('pending ' + esc(s.pending));
       var runMetaHtml = '<div class="small muted mono" style="margin-top:6px">' + dbgBits.join(' · ') + '</div>';
+      var toggleLocked = !!(running || stopping || s.pending || s.position);
+      var toggleTitle = toggleLocked
+        ? "Stop loop and resolve open/pending orders before disabling"
+        : "Disable symbol (moves to bottom, skipped by Start All & hidden from Overview)";
+      var toggleHtml = '<button type="button" role="switch" aria-checked="true" class="sym-toggle on" data-live-toggle="' + esc(sym) + '"' + (toggleLocked ? ' disabled' : '') + ' title="' + esc(toggleTitle) + '"><span class="sym-toggle-track"><span class="sym-toggle-thumb"></span></span></button>';
       var html = '<section class="card live-symbol-card mode-' + esc(smode) + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState +
-          '<span class="spacer"></span>' +
+          '<span class="spacer"></span>' + toggleHtml +
           '<button type="button" class="btn ' + (isPaper ? 'primary' : 'danger') + ' sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + ' title="' + esc(startTitle) + '">' + esc(startLabel) + '</button>' +
           '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>' + esc(stopLabel) + '</button></div>' +
         pipeHtml + pipelineTraceHtml(s) +
@@ -500,6 +513,18 @@
         '</details>' +
       '</section>';
       return html;
+    }
+    function renderDisabledSection(sym) {
+      var st = getState(sym);
+      var cfgHint = 'Risk ' + (st.risk === "" ? "1.0" : st.risk) + '% · Cap ' + (st.cap ? "$" + st.cap : "equity");
+      return '<section class="card live-symbol-card is-disabled" data-live-section="' + esc(sym) + '">' +
+        '<div class="live-symbol-head" style="margin-bottom:0">' +
+          '<h3 class="mono">' + esc(sym) + '</h3>' + badgeText("DISABLED", "neutral") +
+          '<span class="small muted">' + esc(cfgHint) + ' · skipped by Start All</span>' +
+          '<span class="spacer"></span>' +
+          '<button type="button" role="switch" aria-checked="false" class="sym-toggle" data-live-toggle="' + esc(sym) + '" title="Enable ' + esc(sym) + ' for Live &amp; Overview"><span class="sym-toggle-track"><span class="sym-toggle-thumb"></span></span></button>' +
+        '</div>' +
+      '</section>';
     }
     async function preview(sym, force) {
       var box = document.querySelector('[data-live-preview="' + sym + '"]'); if (!box) return;
@@ -580,11 +605,14 @@
       symbolList.forEach(function (sym) {
         var st = getState(sym);
         var x = sessions[sym];
-        if (!presetsHydrated && !dirty[sym] && presetSyms[sym]) {
+        if (!dirty[sym] && presetSyms[sym]) {
           var pr = presetSyms[sym];
-          if (pr.risk_pct != null) st.risk = String(pr.risk_pct);
-          if (pr.cap_usdt != null) st.cap = String(pr.cap_usdt);
-          if (pr.strategy_mode) st.strategy = String(pr.strategy_mode);
+          if (!presetsHydrated) {
+            if (pr.risk_pct != null) st.risk = String(pr.risk_pct);
+            if (pr.cap_usdt != null) st.cap = String(pr.cap_usdt);
+            if (pr.strategy_mode) st.strategy = String(pr.strategy_mode);
+          }
+          st.enabled = pr.enabled !== false;
         }
         if (x) {
           if (x.risk_pct_override != null) st.risk = String(x.risk_pct_override);
@@ -595,20 +623,27 @@
       });
       presetsHydrated = true;
       var visible = {}; Object.keys(sessions).forEach(function (k) { var x = sessions[k] || {}; if (x.running || x.stopping || (x.mode || "live") === liveMode) visible[k] = x; });
+      var enabledSyms = symbolList.filter(function (sym) { return isSymbolEnabled(sym, visible[sym]); });
+      var disabledSyms = symbolList.filter(function (sym) { return !isSymbolEnabled(sym, visible[sym]); });
       renderBatchBar(sessions);
-      document.getElementById("live-sections").innerHTML = symbolList.map(function (sym) { return renderSection(sym, visible[sym]); }).join("") || '<div class="card"><div class="empty">No symbols.</div></div>';
+      var secHtml = enabledSyms.map(function (sym) { return renderSection(sym, visible[sym]); }).join("");
+      if (disabledSyms.length) {
+        secHtml += '<div class="live-disabled-divider"><span>Disabled (' + disabledSyms.length + ')</span><span class="small muted">Skipped by Start All · hidden from Overview · history preserved</span></div>' +
+          disabledSyms.map(renderDisabledSection).join("");
+      }
+      document.getElementById("live-sections").innerHTML = secHtml || '<div class="card"><div class="empty">No symbols.</div></div>';
       renderAccount();
       try {
         var a = await api("/api/audits?basis=actual&limit=8");
         document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>';
       } catch (e) { /* keep */ }
-      await Promise.all(symbolList.map(function (sym) { return preview(sym, false); }));
+      await Promise.all(enabledSyms.map(function (sym) { return preview(sym, false); }));
     }
     function renderBatchBar(sessions) {
       var bar = document.getElementById("live-batch-bar"); if (!bar) return;
       var idleSyms = symbolList.filter(function (sym) {
         var x = sessions[sym] || {};
-        return !(x.running || x.stopping || x.pending || x.position);
+        return isSymbolEnabled(sym, x) && !(x.running || x.stopping || x.pending || x.position);
       });
       var runningSyms = symbolList.filter(function (sym) {
         var x = sessions[sym] || {};
@@ -617,30 +652,15 @@
       var isPaper = liveMode === "paper";
       var startDis = (!idleSyms.length || (!isPaper && !liveAvailable)) ? " disabled" : "";
       var stopDis = !runningSyms.length ? " disabled" : "";
-      var activePreset = (presetsDoc && presetsDoc.active_preset) || "default";
-      var names = (presetsDoc && presetsDoc.preset_names && presetsDoc.preset_names.length) ? presetsDoc.preset_names : ["default"];
-      var opts = names.map(function (n) {
-        return '<option value="' + esc(n) + '"' + (n === activePreset ? ' selected' : '') + '>' + esc(n) + '</option>';
-      }).join("");
-      var delDis = activePreset === "default" ? " disabled" : "";
       bar.innerHTML =
-        '<select class="input sm" id="live-preset-select" title="Switch named live preset" style="width:auto;min-width:110px;padding:4px 8px">' + opts + '</select>' +
-        '<button type="button" class="btn sm" id="live-save-preset" title="Save current Cap / Risk % to active preset">Save</button>' +
-        '<button type="button" class="btn sm" id="live-save-preset-as" title="Save current settings as a new named preset">Save As…</button>' +
-        '<button type="button" class="btn sm" id="live-del-preset"' + delDis + ' title="Delete selected custom preset">Del</button>' +
+        '<button type="button" class="btn sm" id="live-save-preset" title="Save current Cap / Risk % / Enabled settings">Save</button>' +
         '<button type="button" class="btn ' + (isPaper ? 'primary' : 'danger') + ' sm" id="live-start-all"' + startDis + '>Start All' + (idleSyms.length ? ' (' + idleSyms.length + ')' : '') + '</button>' +
         '<button type="button" class="btn danger sm" id="live-stop-all"' + stopDis + '>Stop All' + (runningSyms.length ? ' (' + runningSyms.length + ')' : '') + '</button>' +
         '<span class="small muted" id="live-batch-msg"></span>';
-      var selEl = document.getElementById("live-preset-select");
       var saveBtn = document.getElementById("live-save-preset");
-      var saveAsBtn = document.getElementById("live-save-preset-as");
-      var delBtn = document.getElementById("live-del-preset");
       var startAllBtn = document.getElementById("live-start-all");
       var stopAllBtn = document.getElementById("live-stop-all");
-      if (selEl) selEl.onchange = function () { selectNamedPreset(selEl.value); };
-      if (saveBtn) saveBtn.onclick = function () { savePresets(activePreset); };
-      if (saveAsBtn) saveAsBtn.onclick = savePresetAs;
-      if (delBtn) delBtn.onclick = function () { deleteNamedPreset(activePreset); };
+      if (saveBtn) saveBtn.onclick = function () { savePresets("default"); };
       if (startAllBtn) startAllBtn.onclick = startAllSymbols;
       if (stopAllBtn) stopAllBtn.onclick = stopAllSymbols;
     }
@@ -655,16 +675,42 @@
           risk_pct: st.risk === "" ? 1.0 : Number(st.risk),
           cap_usdt: st.cap === "" ? null : Number(st.cap),
           strategy_mode: "llm",
+          enabled: st.enabled !== false,
         };
       }
       return ov;
+    }
+    async function toggleSymbolEnabled(sym) {
+      var sessions = window.__liveSessions || {};
+      var cur = sessions[sym] || {};
+      var currentlyEnabled = isSymbolEnabled(sym, cur);
+      if (currentlyEnabled && (cur.running || cur.stopping || cur.pending || cur.position)) {
+        alert("Stop loop and resolve open/pending orders before disabling " + sym + ".");
+        return;
+      }
+      var nextEnabled = !currentlyEnabled;
+      getState(sym).enabled = nextEnabled;
+      try {
+        var entry = {};
+        entry[sym] = {enabled: nextEnabled};
+        presetsDoc = await api("/api/live/presets", {
+          method: "POST",
+          headers: {"Content-Type": "application/json", Accept: "application/json"},
+          body: JSON.stringify({name: "default", symbols: entry}),
+        });
+        await load();
+        var msg = document.getElementById("live-batch-msg");
+        if (msg) msg.textContent = sym + (nextEnabled ? " enabled" : " disabled");
+      } catch (e) {
+        getState(sym).enabled = currentlyEnabled;
+        alert("Toggle " + sym + " failed: " + e.message);
+      }
     }
     async function savePresets(targetName) {
       var msg = document.getElementById("live-batch-msg");
       try {
         var symsPayload = buildOverrides();
-        var body = {symbols: symsPayload};
-        if (targetName) body.name = targetName;
+        var body = {name: targetName || "default", symbols: symsPayload};
         presetsDoc = await api("/api/live/presets", {
           method: "POST",
           headers: {"Content-Type": "application/json", Accept: "application/json"},
@@ -673,44 +719,15 @@
         dirty = {};
         renderBatchBar(window.__liveSessions || {});
         var msg2 = document.getElementById("live-batch-msg");
-        if (msg2) msg2.textContent = "Saved '" + (presetsDoc.active_preset || "default") + "'";
+        if (msg2) msg2.textContent = "Saved";
         else if (msg) msg.textContent = "Saved";
-      } catch (e) { alert("Save preset failed: " + e.message); }
-    }
-    async function savePresetAs() {
-      var name = window.prompt ? window.prompt("New preset name (e.g. conservative_600):", "") : "";
-      if (!name || !String(name).trim()) return;
-      await savePresets(String(name).trim());
-    }
-    async function selectNamedPreset(name) {
-      try {
-        presetsDoc = await api("/api/live/presets/select", {
-          method: "POST",
-          headers: {"Content-Type": "application/json", Accept: "application/json"},
-          body: JSON.stringify({name: name}),
-        });
-        dirty = {};
-        presetsHydrated = false;
-        await load();
-        var msg = document.getElementById("live-batch-msg");
-        if (msg) msg.textContent = "Loaded '" + (presetsDoc.active_preset || name) + "'";
-      } catch (e) { alert("Load preset failed: " + e.message); }
-    }
-    async function deleteNamedPreset(name) {
-      if (!name || name === "default") return;
-      if (!window.confirm("Delete preset '" + name + "'?")) return;
-      try {
-        presetsDoc = await api("/api/live/presets/" + encodeURIComponent(name), {method: "DELETE"});
-        dirty = {};
-        presetsHydrated = false;
-        await load();
-      } catch (e) { alert("Delete preset failed: " + e.message); }
+      } catch (e) { alert("Save failed: " + e.message); }
     }
     async function startAllSymbols() {
       var sessions = window.__liveSessions || {};
       var targets = symbolList.filter(function (sym) {
         var x = sessions[sym] || {};
-        return !(x.running || x.stopping || x.pending || x.position);
+        return isSymbolEnabled(sym, x) && !(x.running || x.stopping || x.pending || x.position);
       });
       if (!targets.length) return;
       var ov;
@@ -785,6 +802,8 @@
       }
     }, true);
     sectionsEl.addEventListener("click", function (ev) {
+      var tog = ev.target.closest ? ev.target.closest("[data-live-toggle]") : null;
+      if (tog) { toggleSymbolEnabled(tog.getAttribute("data-live-toggle")); return; }
       var b = ev.target.closest ? ev.target.closest("[data-live-action]") : null; if (!b) return;
       var sym = b.getAttribute("data-symbol"); var act = b.getAttribute("data-live-action");
       if (act === "start") startSymbol(sym);

@@ -106,6 +106,16 @@ def dashboard_live_presets_get() -> dict:
 async def dashboard_live_presets_save(request: Request) -> dict:
     try:
         body = await request.json()
+        # Prevent disabling any symbol that is actively running or has an open/pending order.
+        incoming_syms = body.get("symbols") if isinstance(body, dict) else None
+        if isinstance(incoming_syms, dict):
+            active_sessions = {**live_status(), **paper_status()}
+            for raw_sym, entry in incoming_syms.items():
+                if isinstance(entry, dict) and entry.get("enabled") is False:
+                    sym = str(raw_sym).upper()
+                    cur = active_sessions.get(sym) or {}
+                    if cur.get("running") or cur.get("stopping") or cur.get("position") or cur.get("pending"):
+                        raise ValueError(f"stop loop and resolve open/pending orders before disabling {sym}")
         saved = save_live_presets(body, load_system_config(), symbols=_common._symbols())
         _common._action(
             request, "live_presets_save",
@@ -199,6 +209,9 @@ async def dashboard_live_start_all(request: Request) -> dict:
             continue
         base_cfg = dict(presets.get(sym) or {})
         ov = overrides_norm.get(sym) or {}
+        if base_cfg.get("enabled", True) is False and ov.get("enabled") is not True:
+            skipped.append({"symbol": sym, "reason": "disabled"})
+            continue
         cap_raw = ov.get("cap_usdt", base_cfg.get("cap_usdt"))
         risk_raw = ov.get("risk_pct", base_cfg.get("risk_pct", 1.0))
         strat = str(ov.get("strategy_mode", base_cfg.get("strategy_mode", "llm")) or "llm").strip().lower()

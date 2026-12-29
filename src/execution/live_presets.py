@@ -56,10 +56,13 @@ def _normalize_entry(
     strat = str(item.get("strategy_mode") or default_strategy).strip().lower()
     if strat != "llm":
         raise ValueError(f"unsupported strategy_mode: {strat!r} (only 'llm' is active)")
+    enabled_raw = item.get("enabled", True)
+    enabled = True if enabled_raw is None else bool(enabled_raw)
     return {
         "cap_usdt": cap,
         "risk_pct": risk,
         "strategy_mode": strat,
+        "enabled": enabled,
     }
 
 
@@ -95,6 +98,7 @@ def _merge_symbols(
                     "cap_usdt": default_cap,
                     "risk_pct": default_risk,
                     "strategy_mode": default_strat,
+                    "enabled": True,
                 }
     return out
 
@@ -199,7 +203,13 @@ def save_live_presets(
     if incoming is not None and not isinstance(incoming, dict):
         raise ValueError("presets.symbols must be a mapping")
     base_syms = (current["presets"].get(target_name) or {}).get("symbols") or current["symbols"]
-    merged_in = {**base_syms, **{str(k).upper(): v for k, v in (incoming or {}).items()}}
+    merged_in: dict[str, Any] = {k: dict(v) for k, v in base_syms.items() if isinstance(v, dict)}
+    for raw_k, raw_v in (incoming or {}).items():
+        uk = str(raw_k).upper()
+        if isinstance(raw_v, dict):
+            merged_in[uk] = {**(merged_in.get(uk) or {}), **raw_v}
+        else:
+            merged_in[uk] = raw_v
     out_syms = _merge_symbols(
         merged_in, syms,
         default_cap=default_cap, default_risk=default_risk, default_strat=default_strat,

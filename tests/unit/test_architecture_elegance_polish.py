@@ -298,6 +298,24 @@ def test_named_multi_presets_save_select_delete_and_start_all(tmp_path, monkeypa
     assert r_del.json()["preset_names"] == ["default"]
     assert r_del.json()["active_preset"] == "default"
 
+    # Disable ETHUSDT: persisted cleanly, blocked if running, and skipped by start-all
+    r_dis = client.post("/api/live/presets", json={"symbols": {"ETHUSDT": {"enabled": False}}})
+    assert r_dis.status_code == 200
+    assert r_dis.json()["symbols"]["ETHUSDT"]["enabled"] is False
+    assert r_dis.json()["symbols"]["BTCUSDT"]["enabled"] is True
+
+    started.clear()
+    r_start = client.post("/api/live/start-all", json={"mode": "paper"})
+    assert r_start.status_code == 200
+    assert [s[0] for s in started] == ["BTCUSDT"]
+    assert any(x["symbol"] == "ETHUSDT" and x["reason"] == "disabled" for x in r_start.json()["skipped"])
+
+    # Guard: cannot disable a running symbol
+    monkeypatch.setattr(dashboard_live_routes, "live_status", lambda: {"BTCUSDT": {"running": True}})
+    r_blk = client.post("/api/live/presets", json={"symbols": {"BTCUSDT": {"enabled": False}}})
+    assert r_blk.status_code == 400
+    assert "before disabling BTCUSDT" in r_blk.json()["detail"]
+
 
 def test_architecture_hygiene_invariants():
     root = Path(__file__).resolve().parents[2]
