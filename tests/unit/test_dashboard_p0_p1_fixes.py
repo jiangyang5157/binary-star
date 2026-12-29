@@ -904,11 +904,14 @@ function runPage(pathname, apiHandlers, afterLoad) {{
     return {{}};
   }}, ({{ els, queryMap, fetchedUrls, win }}) => {{
     const secHtml = els['live-sections'].innerHTML;
-    const actHtml = els['live2-actual'].innerHTML;
+    const beHtml = win.BSDash.outcomeBadge('be');
 
     // BE outcome badge uses teal styling (distinct from TP green and MANUAL gold)
-    if (!actHtml.includes('<span class="badge teal">BE</span>')) {{
-      throw new Error('BE badge missing or wrong class: ' + actHtml);
+    if (!beHtml.includes('<span class="badge teal">BE</span>')) {{
+      throw new Error('BE badge missing or wrong class: ' + beHtml);
+    }}
+    if (fetchedUrls.some((u) => u.startsWith('/api/audits'))) {{
+      throw new Error('/live should not poll /api/audits after removing Recent Actual Audits');
     }}
     // Unrealized R must use orig_sl (90 -> risk=10 -> +1.00R), NOT moved SL (101.5 -> risk=1.5 -> +6.67R)
     if (!secHtml.includes('+1.00R unrl') || secHtml.includes('+6.67R')) {{
