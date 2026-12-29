@@ -20,7 +20,7 @@ cd /Users/yangjiang/workspace/binary-star
 ## Active runtime & safety model
 
 - **Universe (`config/instruments.yaml`)**: 5 registered (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`); active uncorrelated live core is `BTCUSDT`, `XAUTUSDT`, `ZECUSDT` (`ETHUSDT` and `SOLUSDT` disabled via UI toggle, preserving historical audits).
-- **Strategy Engine**: Pure-LLM (`config/llm_strategy.yaml`, Gemini native `gemini-flash-lite-latest` with optional stateless DeepSeek failover, `llm_strategy_v1` prompt hot-reloaded per cycle), guarded by YAML-configured **Light Gate** (macro-bar boundary & outcome-aware cooldown: `4×macro` after ORDER, `2×macro` after HOLD with fresh breakout/volume_surge bypass) and **Hard Guard** (`fee_r <= 0.25`, `min_rr_gross >= 1.0`, `min_rr_net >= 0.85`).
+- **Strategy Engine**: Pure-LLM (`config/llm_strategy.yaml`, Gemini native `gemini-flash-lite-latest` with optional stateless DeepSeek failover, `llm_strategy_v1` prompt hot-reloaded per cycle), guarded by YAML-configured **Light Gate** (macro-bar boundary & outcome-aware cooldown: `2×macro` after ORDER, `2×macro` after HOLD with fresh breakout/volume_surge bypass) and **Hard Guard** (`fee_r <= 0.25`, `min_rr_gross >= 1.0`, `min_rr_net >= 0.85`).
 - **Two-speed loop**:
   - **15-second fast heartbeat**: monitors fills, places/verifies OCO protection, and evaluates **One-Shot ExitPolicy v2** (`config/execution.yaml`: at `≥ +1.0R`, closes `70%` at market, moves SL to `entry + 0.15R`, and lifts runner TP to `max(orig_tp, 2.0R)` — persisted in ledger for restart idempotency).
   - **Non-blocking `async_cycle` worker**: runs history refresh → Step2 Observation → Light Gate → warm-worker TimesFM → LLM so the 15s execution heartbeat never stalls.

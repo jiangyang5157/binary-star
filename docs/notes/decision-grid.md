@@ -8,7 +8,7 @@ BinaryStar uses one unified data root and timeframe profile across Live, Paper L
 
 | Layer | Cadence | Purpose |
 |---|---|---|
-| **Strategy Evaluation** | **`1h` macro bar** | History refresh → Step2 Observation (`15m` micro + `1h` macro + `4h` HTF) → Light Gate (`4×macro` ORDER / `2×macro` HOLD cooldown) → TimesFM 3.0 → LLM → Hard Guard |
+| **Strategy Evaluation** | **`1h` macro bar** | History refresh → Step2 Observation (`15m` micro + `1h` macro + `4h` HTF) → Light Gate (`2×macro` ORDER / `2×macro` HOLD cooldown) → TimesFM 3.0 → LLM → Hard Guard |
 | **Live Execution Heartbeat** | **`15s` fast loop** | Fill detection, OCO protection verification, pre-fill TP invalidation (`cancel_pending_on_tp_hit`), and **One-Shot ExitPolicy v2** (`+1.0R` partial + BE) |
 | **Paper / Counterfactual Replay** | **`15m` closed bars** | Deterministic chronological replay for `PaperBroker`, `llm_outcome_audit`, and offline A/B (`scripts/eval_llm_strategy.py`) |
 

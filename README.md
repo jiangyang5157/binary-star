@@ -15,7 +15,7 @@ Most "AI trading bots" fall into one of two traps: either they dump raw candles 
 
 ### 1. Pure-LLM Decision Engine (`Default to HOLD`)
 - **Zero-lookahead 8-slice Market Observation (Step2)**: Computes multi-timeframe (`15m` micro + `1h` macro + `4h` rolling summary) trend, momentum, volatility, volume profile (POC/VAH/VAL), structure/levels, estimated liquidation clusters, futures positioning (funding, OI, taker flow), and cross-asset context (`BTC` / `XAUT`).
-- **Profile-Driven Light Gate (Token & Chop Filter)**: Deterministic Python gate with macro-bar outcome-aware cooldown (`4×` macro bars after an `ORDER`, `2×` after a `HOLD` with fresh breakout/volume-surge bypass) skips dead sideways chop before spending an LLM call.
+- **Profile-Driven Light Gate (Token & Chop Filter)**: Deterministic Python gate with macro-bar outcome-aware cooldown (`2×` macro bars after an `ORDER`, `2×` after a `HOLD` with fresh breakout/volume-surge bypass) skips dead sideways chop before spending an LLM call.
 - **Native Reasoning LLM + Stateless Failover + Hard Guard**: Uses **Gemini Flash** (`thinking: high`, structured `responseSchema`, symmetric LONG/SHORT prompt discipline, 429 fail-fast, 5xx/timeout retry) with optional **per-call automatic fallback to DeepSeek** (fails over only for that single call on transient 5xx/timeout/429 errors, then automatically tries Gemini first again on the next bar). Every order must pass a deterministic **Hard Guard** (`fee_r <= 0.25`, `rr_gross >= 1.0`, fee/slippage-adjusted `rr_net >= 0.85`, stop/limit distance caps, `MARKET` staleness TTL, `LIMIT` validity ceiling (`24× macro`), Decimal lot sizing & `MIN_NOTIONAL`) before touching a broker.
 
 ### 2. Local TimesFM 3.0 Risk Forecasting (Zero Cloud Cost)
@@ -53,7 +53,7 @@ flowchart TD
     subgraph S1["1. Strategy Flow · 1h Macro Async Worker"]
         H["Step1 · Market History\n15m & 1h klines + funding, OI, L/S, taker + cross-assets"]
         O["Step2 · Observation\nZero-lookahead 8-slice structure, VP, levels, liq clusters"]
-        LG{"Light Gate\nATR pct >= 30% · Cooldown 4h/2h\nVA / Breakout / Surge / VolExp"}
+        LG{"Light Gate\nATR pct >= 30% · Cooldown 2h/2h\nVA / Breakout / Surge / VolExp"}
         SKIP1(["Skip Cycle\n0 TimesFM · 0 LLM Tokens"])
         TFM["Step2F · TimesFM 3.0 Local MLX\n1024x1h -> 24h & 72h range & vol quantiles"]
         LLM["LLM Strategy Engine\nGemini Flash / DeepSeek · Default to HOLD\n8 slices + recent bars + 4h HTF + TimesFM + fees"]

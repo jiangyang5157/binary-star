@@ -29,7 +29,7 @@ from src.pipeline.llm_strategy import light_gate, live_decision, validation
 def test_yaml_loads_light_gate_and_hard_guard_defaults():
     lg = light_gate.load_light_gate_config()
     assert lg.min_micro_atr_pct == 30.0
-    assert lg.cooldown_macro_bars == 4.0
+    assert lg.cooldown_macro_bars == 2.0
     assert lg.hold_cooldown_macro_bars == 2.0
     assert lg.hold_fresh_event_bypass is True
     assert lg.enable_positioning_extreme is False

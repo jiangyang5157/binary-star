@@ -293,7 +293,7 @@ def test_llm_outcome_audit_and_modernized_dashboard_apis(tmp_path, monkeypatch):
     # Inspect /api/data (Runtime Brain + Instruments + Pipeline Health)
     data = c.get("/api/data").json()
     assert data["runtime"]["llm"]["prompt_id"] == "llm_strategy_v1"
-    assert data["runtime"]["light_gate"]["cooldown_macro_bars"] == 4.0
+    assert data["runtime"]["light_gate"]["cooldown_macro_bars"] == 2.0
     assert data["runtime"]["exit_policy"]["one_shot"]["partial_frac"] == 0.70
     assert "ZECUSDT" in data["instruments"]
     assert data["symbols"]["SOLUSDT"]["decisions"]["llm_outcome_audit"] == 1
