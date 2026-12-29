@@ -15,7 +15,7 @@ from src.pipeline.data import load_system_config
 from src.pipeline.forecast.view import build_forecast_tool_view
 from src.stages.observation import ensure_observation
 from src.store.history import load_klines
-from src.store.io import read_json, write_json
+from src.store.io import read_json, scan_json_dir, write_json
 from src.store.keys import now_iso, ts_name
 from src.store.paths import data_root_for
 from src.utils.path_utils import resolve_project_root
@@ -256,13 +256,10 @@ def list_runs(symbol: str, cfg: Optional[dict] = None) -> list[dict]:
     """
     cfg = cfg or load_system_config()
     d = _run_dir(symbol, cfg)
-    if not d.is_dir():
-        return []
-    out = []
-    for p in d.glob("*.json"):
-        rec = read_json(p, default=None)
-        if isinstance(rec, dict) and rec.get("schema") == RUN_SCHEMA:
-            out.append(rec)
+    out = [
+        rec for _, rec in scan_json_dir(d)
+        if rec.get("schema") == RUN_SCHEMA
+    ]
     out.sort(key=lambda r: (
         int(r.get("decision_as_of_ms") or 0),
         str(r.get("created_at") or ""),

@@ -4,8 +4,9 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 from pathlib import Path
-from typing import Any, Iterable, List
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 
 def read_json(path: Path, default: Any = None) -> Any:
@@ -280,3 +281,86 @@ def ensure_dir(path: Path) -> Path:
     p = Path(path)
     p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+# ── Incremental per-file (mtime_ns, size) JSON directory cache ──────
+_JSON_DIR_LOCK = threading.Lock()
+# dir_key -> {filename: (mtime_ns, size, parsed_dict_or_none)}
+_JSON_DIR_CACHE: Dict[str, Dict[str, Tuple[int, int, Optional[dict]]]] = {}
+
+
+def clear_json_dir_cache(directory: Optional[Path] = None) -> None:
+    """Clear cached JSON directory snapshots (all dirs, or one specific dir)."""
+    with _JSON_DIR_LOCK:
+        if directory is None:
+            _JSON_DIR_CACHE.clear()
+        else:
+            _JSON_DIR_CACHE.pop(str(Path(directory).resolve()), None)
+
+
+def scan_json_dir(directory: Path) -> List[Tuple[str, dict]]:
+    """Incrementally scan ``*.json`` dict records in ``directory`` (sorted by filename).
+
+    Uses ``os.scandir()`` metadata ``(st_mtime_ns, st_size)`` so unchanged files are
+    served straight from memory and only newly added or modified files are parsed.
+    Deleted files are evicted automatically, and each returned dict is a shallow copy
+    so callers adding top-level keys (e.g. ``_file``) never mutate cached objects.
+    """
+    d = Path(directory)
+    try:
+        dir_key = str(d.resolve())
+    except OSError:
+        dir_key = str(d)
+    if not d.is_dir():
+        with _JSON_DIR_LOCK:
+            _JSON_DIR_CACHE.pop(dir_key, None)
+        return []
+
+    live_meta: Dict[str, Tuple[int, int, str]] = {}
+    try:
+        with os.scandir(d) as it:
+            for entry in it:
+                name = entry.name
+                if not name.endswith(".json"):
+                    continue
+                try:
+                    if not entry.is_file():
+                        continue
+                    st = entry.stat()
+                except OSError:
+                    continue
+                live_meta[name] = (st.st_mtime_ns, st.st_size, entry.path)
+    except OSError:
+        return []
+
+    to_parse: List[Tuple[str, int, int, str]] = []
+    with _JSON_DIR_LOCK:
+        existing = _JSON_DIR_CACHE.get(dir_key) or {}
+        for name, (mtime_ns, size, path_str) in live_meta.items():
+            cached = existing.get(name)
+            if cached is None or cached[0] != mtime_ns or cached[1] != size:
+                to_parse.append((name, mtime_ns, size, path_str))
+
+    parsed_delta: Dict[str, Tuple[int, int, Optional[dict]]] = {}
+    for name, mtime_ns, size, path_str in to_parse:
+        rec = read_json(Path(path_str), default=None)
+        parsed_delta[name] = (mtime_ns, size, rec if isinstance(rec, dict) else None)
+
+    with _JSON_DIR_LOCK:
+        prev = _JSON_DIR_CACHE.get(dir_key) or {}
+        updated: Dict[str, Tuple[int, int, Optional[dict]]] = {}
+        for name, (mtime_ns, size, _) in live_meta.items():
+            if name in parsed_delta:
+                updated[name] = parsed_delta[name]
+            else:
+                entry_val = prev.get(name)
+                if entry_val is not None and entry_val[0] == mtime_ns and entry_val[1] == size:
+                    updated[name] = entry_val
+        _JSON_DIR_CACHE[dir_key] = updated
+        snapshot = [(name, updated[name][2]) for name in sorted(updated.keys())]
+
+    out: List[Tuple[str, dict]] = []
+    for name, rec in snapshot:
+        if rec is not None:
+            out.append((name, dict(rec)))
+    return out

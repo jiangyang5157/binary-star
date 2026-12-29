@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from src.store import keys
-from src.store.io import read_json, write_json
+from src.store.io import read_json, scan_json_dir, write_json
 from src.store.paths import (advice_dir, audit_dir, decision_dir, feature_dir, observation_dir,
                              observation_read_dir, patch_dir,
                              execution_outcome_audit_dir, llm_outcome_audit_dir,
@@ -51,18 +51,14 @@ def has_artifact(stage: str, symbol: str, ts: int, key: str, cfg: Optional[dict]
 
 
 def list_artifacts(stage: str, symbol: str, cfg: Optional[dict] = None) -> List[dict]:
-    """该 stage 的全部产物（按 ts 升序；读文件内容，含 key/ts）。"""
+    """该 stage 的全部产物（按 ts 升序；增量缓存读文件内容，含 key/ts）。"""
     if stage not in STAGE_DIRS:
         raise ValueError(f"unknown artifact stage: {stage}")
     d = STAGE_DIRS[stage](symbol, cfg)
-    if not d.is_dir():
-        return []
     out: List[dict] = []
-    for p in sorted(d.glob("*.json")):
-        rec = read_json(p, default=None)
-        if isinstance(rec, dict):
-            rec["_file"] = p.name
-            out.append(rec)
+    for name, rec in scan_json_dir(d):
+        rec["_file"] = name
+        out.append(rec)
     out.sort(key=lambda r: (int(r.get("ts") or 0), str(r.get("key") or "")))
     return out
 
@@ -89,14 +85,10 @@ def load_patch(symbol: str, run_id: str, cfg: Optional[dict] = None) -> Optional
 
 def list_patches(symbol: str, cfg: Optional[dict] = None) -> List[dict]:
     d = patch_dir(symbol, cfg)
-    if not d.is_dir():
-        return []
     out: List[dict] = []
-    for p in sorted(d.glob("*.json")):
-        rec = read_json(p, default=None)
-        if isinstance(rec, dict):
-            rec["_file"] = p.name
-            out.append(rec)
+    for name, rec in scan_json_dir(d):
+        rec["_file"] = name
+        out.append(rec)
     out.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
     return out
 
