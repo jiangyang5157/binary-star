@@ -485,8 +485,6 @@
       if (!running && !stopping && pos) alertHtml += '<div class="notice bad" role="alert" style="margin:8px 0"><b>Loop stopped — ' + (isPaper ? 'paper position still open' : 'position still open') + '</b> ' + esc(pos.side) + ' ' + esc(fmt(pos.qty, 4)) + ' @ ' + esc(fmt(pos.entry, 2)) + '. ' + (isPaper ? 'Paper ledger still holds it; this loop is not managing it.' : 'SL/TP/OCO remain on exchange; this loop is not managing it.') + '</div>';
       if (!running && !stopping && s.pending) alertHtml += '<div class="notice bad" role="alert" style="margin:8px 0"><b>Loop stopped — pending order still unresolved</b> <span class="mono">' + esc(s.pending) + '</span>. ' + (isPaper ? 'Paper ledger still holds it; this loop is not managing it.' : 'Check Binance / reconcile before starting again.') + '</div>';
       if (s.last_error) alertHtml += '<div class="notice warn" role="alert" style="margin:8px 0"><b>last_error</b> ' + esc(s.last_error) + '</div>';
-      var lc0 = s.lifecycle; var oldClosed = !!(s.started_ts && lc0 && lc0.state === "closed" && lc0.nodes && lc0.nodes.closed && lc0.nodes.closed.ts && lc0.nodes.closed.ts < s.started_ts);
-      var sessionClosed = s.ledger_closed != null && s.ledger_closed !== undefined ? (oldClosed ? 0 : s.ledger_closed) : (oldClosed ? 0 : 0);
       var eqLabel = isPaper ? "Paper equity (USDT) · fixed" : "Realtime equity (USDT) · read-only";
       var eqAttrs = "";
       var eqReadonly = " readonly";
@@ -494,15 +492,9 @@
       var pipeHtml = stratPipeHtml(s);
       var cfgOpen = (!running && !stopping) || !!riskErr || !!capErr || !!configDrawerOpen[sym];
       var cfgSummary = 'Risk ' + (st.risk === "" ? "1.0" : st.risk) + '% · Cap ' + (st.cap ? "$" + st.cap : "equity") + (hasLiveSnap && s.equity_usdt != null ? ' · Eq $' + eqVal : '');
-      var dbgBits = [
-        'cycles ' + esc(s.cycles || 0),
-        'last ' + esc(s.last_cycle_ts ? fmtTs(s.last_cycle_ts) : "—"),
-        'session closed ' + esc(sessionClosed)
-      ];
-      if (s.run_id) dbgBits.push('run ' + esc(s.run_id));
-      if (s.owner) dbgBits.push('owner ' + esc(s.owner));
-      if (s.pending) dbgBits.push('pending ' + esc(s.pending));
-      var runMetaHtml = '<div class="small muted mono" style="margin-top:6px">' + dbgBits.join(' · ') + '</div>';
+      var logsHref = '/logs?symbol=' + encodeURIComponent(sym);
+      var logsTitle = 'View ' + sym + ' logs' + (s.run_id ? ' (' + s.run_id + ')' : '');
+      var runMetaHtml = '<div class="live-config-foot"><a class="live-logs-link" href="' + logsHref + '" title="' + esc(logsTitle) + '">logs ↗</a></div>';
       var toggleLocked = !!(running || stopping || s.pending || s.position);
       var toggleTitle = toggleLocked
         ? "Stop loop and resolve open/pending orders before disabling"

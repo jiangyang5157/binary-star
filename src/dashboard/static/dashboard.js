@@ -14,6 +14,22 @@
     try { var b = await api("/api/bindings"); window.__knownSymbols = (b && b.symbols) || []; } catch (e) { window.__knownSymbols = []; }
     var fbox = document.querySelector(".filters");
     if (fbox) fbox.classList.add("lg-filters");   // backward compatible with cached old template
+    if (typeof URLSearchParams === "function" && location && location.search) {
+      var sp = new URLSearchParams(location.search);
+      var initSym = (sp.get("symbol") || "").trim().toUpperCase();
+      var initQ = (sp.get("q") || "").trim();
+      var symSelInit = document.getElementById("lg-symbol");
+      if (initSym && symSelInit) {
+        var found = Array.prototype.some.call(symSelInit.options, function (o) { return o.value === initSym; });
+        if (!found) {
+          var opt = document.createElement("option"); opt.value = initSym; opt.textContent = initSym;
+          symSelInit.appendChild(opt);
+        }
+        symSelInit.value = initSym;
+      }
+      var qInit = document.getElementById("lg-q");
+      if (initQ && qInit) qInit.value = initQ;
+    }
     function parseLog(rec) {
       var s = rec.ts || rec.time || ""; var t = Date.parse(s); return isNaN(t) ? 0 : t;
     }
