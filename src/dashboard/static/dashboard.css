@@ -323,25 +323,39 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
 .live-lane .lane-row { margin: 4px 0 2px; }
 
 
-/* Position price lane states: entry is hollow, mark solid; pending uses dashed track. */
+/* Position price lane: 6px risk/reward zoned rail + clean layered indicators */
 .live-lane { margin: 8px 0 4px; }
-.live-lane-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; }
-.live-lane .lane-row { margin: 2px 0; gap: 8px; }
+.live-lane-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 11px; color: var(--text-secondary); margin-bottom: 5px; }
+.live-lane .lane-row { margin: 2px 0; gap: 10px; }
 .live-lane .lane { height: 18px; }
-.live-lane .lane-track { top: 7px; height: 4px; border-radius: 2px; }
-.live-lane .lane-seg { top: 7px; height: 4px; border-radius: 2px; }
-.live-lane .lane-seg.pending { background: rgba(217, 162, 58, 0.35); border-top: 1px dashed rgba(217, 162, 58, 0.85); height: 3px; top: 7.5px; }
-.live-lane .lane-dot { width: 11px; height: 11px; top: 3px; box-sizing: border-box; }
-.live-lane .lane-dot.entry { width: 3px; height: 14px; top: 2px; border-radius: 1.5px; background: var(--text-secondary); border: none; z-index: 1; }
-.live-lane .lane-dot.oneshot { width: 9px; height: 9px; top: 4px; border-radius: 2px; transform: translateX(-50%) rotate(45deg); background: rgba(212, 163, 72, 0.25); border: 1.5px solid var(--gold); z-index: 1; }
-.live-lane .lane-dot.cur { width: 11px; height: 11px; top: 3.5px; background: #f8fafc; border: 2px solid #0b0f16; box-shadow: 0 0 0 2px rgba(248, 250, 252, 0.35), 0 0 8px rgba(248, 250, 252, 0.45); z-index: 2; }
-.live-lane .lane-dot.cur.ok { box-shadow: 0 0 0 2px rgba(63, 185, 104, 0.7), 0 0 9px rgba(63, 185, 104, 0.55); }
-.live-lane .lane-dot.cur.bad { box-shadow: 0 0 0 2px rgba(224, 122, 122, 0.75), 0 0 9px rgba(224, 122, 122, 0.55); }
-.live-lane .lane-dot.cur.pending { box-shadow: 0 0 0 2px rgba(217, 162, 58, 0.75), 0 0 9px rgba(217, 162, 58, 0.5); }
+.live-lane .lane-track {
+  top: 6px; height: 6px; border-radius: 999px;
+  background: rgba(45, 60, 82, 0.35); border: 1px solid rgba(255, 255, 255, 0.06);
+  overflow: hidden; box-sizing: border-box;
+}
+.live-lane .lane-zone { position: absolute; top: 0; bottom: 0; }
+.live-lane .lane-zone.risk { background: rgba(224, 122, 122, 0.20); }
+.live-lane .lane-zone.reward { background: rgba(63, 185, 104, 0.20); }
+.live-lane .lane-seg { top: 6px; height: 6px; border-radius: 999px; opacity: 1; }
+.live-lane .lane-seg.ok { background: rgba(63, 185, 104, 0.80); }
+.live-lane .lane-seg.bad { background: rgba(224, 122, 122, 0.80); }
+.live-lane .lane-seg.pending { background: rgba(217, 162, 58, 0.45); border: none; }
+.live-lane .lane-dot { width: 10px; height: 10px; top: 4px; box-sizing: border-box; }
+.live-lane .lane-dot.entry { width: 2px; height: 12px; top: 3px; border-radius: 1px; background: rgba(248, 250, 252, 0.78); border: none; z-index: 1; }
+.live-lane .lane-dot.oneshot { width: 8px; height: 8px; top: 5px; border-radius: 1.5px; transform: translateX(-50%) rotate(45deg); background: #0b0f16; border: 1.5px solid var(--gold); z-index: 1; }
+.live-lane .lane-dot.cur { width: 10px; height: 10px; top: 4px; background: #f8fafc; border: 2px solid #0b0f16; box-shadow: 0 0 0 2px rgba(248, 250, 252, 0.25); z-index: 2; }
+.live-lane .lane-dot.cur.ok { box-shadow: 0 0 0 2px rgba(63, 185, 104, 0.55), 0 0 7px rgba(63, 185, 104, 0.35); }
+.live-lane .lane-dot.cur.bad { box-shadow: 0 0 0 2px rgba(224, 122, 122, 0.60), 0 0 7px rgba(224, 122, 122, 0.35); }
+.live-lane .lane-dot.cur.pending { box-shadow: 0 0 0 2px rgba(217, 162, 58, 0.60), 0 0 7px rgba(217, 162, 58, 0.35); }
 .live-lane.oneshot-done .lane-lbl.sl { color: var(--bull); font-weight: 600; }
-.live-lane.pending .lane-track { background: repeating-linear-gradient(90deg, #4a5b70 0 5px, transparent 5px 9px); }
-.live-lane.pending .lane-dot.entry { background: var(--warn); }
+.live-lane.pending .lane-dot.entry { background: #e0a93b; }
 .live-lane .lane-lbl { font-size: 10px; white-space: nowrap; }
+@media (max-width: 560px) {
+  .live-lane .lane-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; align-items: center; }
+  .live-lane .lane { grid-column: 1 / -1; grid-row: 1; }
+  .live-lane .lane-lbl:first-child { grid-column: 1; grid-row: 2; text-align: left; }
+  .live-lane .lane-lbl:last-child { grid-column: 2; grid-row: 2; text-align: right; }
+}
 .live-closed-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0 4px; font-size: 11px; }
 
 

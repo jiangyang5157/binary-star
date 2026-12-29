@@ -352,10 +352,18 @@
         protHtml + osHeadHtml + pendDistHtml + expTxt + (hasMark ? '<span class="mono small">' + esc(markTxt) + (s.mark_ts ? " (" + esc(new Date(s.mark_ts).toLocaleTimeString()) + ")" : "") + '</span>' : '<span class="small muted">' + esc(markTxt) + '</span>') + rHtml + '</div>';
       var aria = state.toUpperCase() + (state === "pending" ? " " + otype.toUpperCase() : "") + " " + side + " " + fmt(qty, 4) + " · " + (state === "pending" ? "limit/planned " : "entry ") + fmt(entry, 2) + " · " + markTxt +
         (g.hasRange ? " · " + (osTriggered ? "BE " : "SL ") + fmt(sl, 2) + " · TP " + fmt(tp, 2) : "") + (protHtml ? " · " + protHtml.replace(/<[^>]+>/g, "") : "");
+      var zoneHtml = "";
+      if (g.hasRange && entryOn) {
+        var slPct = g.pct(sl), tpPct = g.pct(tp);
+        var rLeft = Math.min(slPct, entryPct), rWidth = Math.abs(entryPct - slPct);
+        var gLeft = Math.min(entryPct, tpPct), gWidth = Math.abs(tpPct - entryPct);
+        zoneHtml = '<span class="lane-zone risk" style="left:' + rLeft.toFixed(2) + '%;width:' + rWidth.toFixed(2) + '%"></span>' +
+          '<span class="lane-zone reward" style="left:' + gLeft.toFixed(2) + '%;width:' + gWidth.toFixed(2) + '%"></span>';
+      }
       return '<div class="live-lane ' + state + (osTriggered ? ' oneshot-done' : '') + '" role="group" aria-label="' + esc(aria) + '" title="' + esc(aria) + '">' + head +
         '<div class="lane-row">' +
           '<span class="lane-lbl ' + lowClass + '">' + esc(lowLbl) + '</span>' +
-          '<div class="lane"><div class="lane-track"></div>' + seg +
+          '<div class="lane"><div class="lane-track">' + zoneHtml + '</div>' + seg +
             osDot +
             (entryOn ? '<span class="lane-dot entry" style="left:' + entryPct.toFixed(2) + '%" title="' + esc((state === "pending" ? "Planned entry " : "Entry ") + fmt(entry, 2)) + '"></span>' : '') +
             (hasMark ? '<span class="lane-dot cur ' + tone + '" style="left:' + markPct.toFixed(2) + '%" title="' + esc("Mark " + fmt(mark, 2)) + '"></span>' : '') +
