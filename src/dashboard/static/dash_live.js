@@ -509,7 +509,7 @@
         : "Disable symbol (collapses in place, skipped by Start All & hidden from Overview)";
       var toggleHtml = '<button type="button" role="switch" aria-checked="true" class="sym-toggle on" data-live-toggle="' + esc(sym) + '"' + (toggleLocked ? ' disabled' : '') + ' title="' + esc(toggleTitle) + '"><span class="sym-toggle-track"><span class="sym-toggle-thumb"></span></span></button>';
       var settleCls = justToggledSym === sym ? " just-toggled" : "";
-      var html = '<section class="card live-symbol-card mode-' + esc(smode) + settleCls + '" data-live-section="' + esc(sym) + '">' +
+      var html = '<section id="sym-' + esc(sym) + '" class="card live-symbol-card mode-' + esc(smode) + settleCls + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState +
           '<span class="spacer"></span>' + toggleHtml +
           '<button type="button" class="btn ' + (isPaper ? 'primary' : 'danger') + ' sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + ' title="' + esc(startTitle) + '">' + esc(startLabel) + '</button>' +
@@ -531,7 +531,7 @@
       var st = getState(sym);
       var cfgHint = 'Risk ' + (st.risk === "" ? "1.0" : st.risk) + '% · Cap ' + (st.cap ? "$" + st.cap : "equity");
       var settleCls = justToggledSym === sym ? " just-toggled" : "";
-      return '<section class="card live-symbol-card is-disabled' + settleCls + '" data-live-section="' + esc(sym) + '">' +
+      return '<section id="sym-' + esc(sym) + '" class="card live-symbol-card is-disabled' + settleCls + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head" style="margin-bottom:0">' +
           '<h3 class="mono">' + esc(sym) + '</h3>' + badgeText("DISABLED", "neutral") +
           '<span class="small muted">' + esc(cfgHint) + ' · skipped by Start All</span>' +
@@ -837,6 +837,18 @@
       if (kind === "strategy") load();
     });
     try { await load(); } catch (e) { document.getElementById("v2-banner").innerHTML = '<div class="notice bad">Load failed: ' + esc(e.message) + ' — retrying…</div>'; }
+    function focusHashSymbol() {
+      var h = String(location.hash || "");
+      if (h.indexOf("#sym-") !== 0) return;
+      var el = document.getElementById(decodeURIComponent(h.slice(1)));
+      if (!el) return;
+      try { el.scrollIntoView({behavior: "smooth", block: "center"}); } catch (e) { el.scrollIntoView(); }
+      el.classList.remove("is-focused");
+      void el.offsetWidth;
+      el.classList.add("is-focused");
+    }
+    focusHashSymbol();
+    window.addEventListener("hashchange", focusHashSymbol);
     async function pollLive() {
       if (document.hidden || livePollInFlight) return;
       var a = document.activeElement; if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return; // don't wipe while editing risk/cap

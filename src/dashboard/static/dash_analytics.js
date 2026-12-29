@@ -78,9 +78,15 @@
       var firstLabel = hasTs ? new Date(Math.min.apply(null, order.map(function (g) { return g.t; }))).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "start";
       var lastLabel = hasTs ? new Date(Math.max.apply(null, order.map(function (g) { return g.t; }))).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "latest";
       var lastVal = series[series.length - 1];
+      var lastX = Xidx(series.length - 1).toFixed(1);
+      var zeroY = Y(0).toFixed(1);
+      var areaPts = L + "," + zeroY + " " + pts + " " + lastX + "," + zeroY;
+      var lineCol = lastVal >= 0 ? "#34d399" : "#d4a348";
       svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
-      svg.innerHTML = grid + '<line x1="' + L + '" y1="' + Y(0).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(0).toFixed(1) + '" stroke="#324258"/>' +
-        '<polyline fill="none" stroke="#d4a348" stroke-width="2" stroke-linejoin="round" points="' + pts + '"/>' + dots +
+      svg.innerHTML = '<defs><linearGradient id="p2-eq-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + lineCol + '" stop-opacity="0.24"/><stop offset="100%" stop-color="' + lineCol + '" stop-opacity="0.01"/></linearGradient></defs>' +
+        grid + '<line x1="' + L + '" y1="' + zeroY + '" x2="' + (W - R) + '" y2="' + zeroY + '" stroke="#324258"/>' +
+        '<polygon fill="url(#p2-eq-grad)" points="' + areaPts + '"/>' +
+        '<polyline fill="none" stroke="' + lineCol + '" stroke-width="2.2" stroke-linejoin="round" points="' + pts + '"/>' + dots +
         '<text x="' + L + '" y="' + (H - 8) + '" fill="#7f90a8" font-size="10">' + esc(firstLabel) + '</text><text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + esc(lastLabel) + '</text>' +
         '<text x="' + (W - R) + '" y="' + (Y(lastVal) - 8).toFixed(1) + '" text-anchor="end" fill="' + (lastVal >= 0 ? "#6fbf8f" : "#e07a7a") + '" font-size="11">' + esc(fmtVal(lastVal)) + '</text>';
       var hits = svg.querySelectorAll("[data-g]");
@@ -134,13 +140,74 @@
           '<td class="num" data-label="Win">' + (r.win_rate == null ? "—" : (r.win_rate * 100).toFixed(1) + "%") + '</td></tr>';
       }).join("");
     }
+    function isLiveLoopTrade(r) {
+      if (!r) return false;
+      var tk = String((r.transport && r.transport.kind) || "");
+      return tk === "live_loop" || tk.indexOf("live_loop") === 0 || r.release === "llm_live_loop";
+    }
+    function aggregateFiltered(raw, trades) {
+      var filled = (trades || []).filter(function (t) { return t && t.filled !== false; });
+      var noFillN = (trades || []).length - filled.length;
+      var n = filled.length;
+      var netR = 0, grossR = 0, feeR = 0, wins = 0, winR = 0, lossR = 0, worstR = null;
+      var tpN = 0, beN = 0, slN = 0, manN = 0, toN = 0, partN = 0;
+      var bySym = {}, byOut = {}, bySide = {}, byOt = {};
+      function accGroup(map, key, r) {
+        if (!map[key]) map[key] = {n: 0, net_r: 0, wins: 0};
+        map[key].n += 1; map[key].net_r += r; if (r > 0) map[key].wins += 1;
+      }
+      function finGroup(map) {
+        Object.keys(map).forEach(function (k) { map[k].win_rate = map[k].n ? map[k].wins / map[k].n : null; });
+        return map;
+      }
+      var ordered = filled.slice().sort(function (a, b) { return Number(a.exit_ts || a.ts || 0) - Number(b.exit_ts || b.ts || 0); });
+      var cum = 0, peak = 0, maxDd = 0;
+      var eq = ordered.map(function (t) {
+        var r = Number(t.pnl_r || 0);
+        cum += r; if (cum > peak) peak = cum;
+        var dd = cum - peak; if (dd < maxDd) maxDd = dd;
+        return Object.assign({}, t, {cum_r: cum, dd_r: dd});
+      });
+      filled.forEach(function (t) {
+        var r = Number(t.pnl_r || 0);
+        netR += r; grossR += Number(t.gross_r || 0); feeR += Number(t.fee_r || 0);
+        if (r > 0) { wins += 1; winR += r; } else if (r < 0) { lossR += Math.abs(r); }
+        if (worstR == null || r < worstR) worstR = r;
+        var er = String(t.exit_reason || "").toLowerCase();
+        if (er === "tp") tpN += 1; else if (er === "be") beN += 1; else if (er === "sl") slN += 1; else if (er === "manual") manN += 1; else if (er === "timeout") toN += 1;
+        if (t.partial_done) partN += 1;
+        accGroup(bySym, t.symbol || "—", r);
+        accGroup(byOut, er || "unknown", r);
+        accGroup(bySide, String(t.side || "unknown").toLowerCase(), r);
+        accGroup(byOt, String(t.order_type || "unknown").toLowerCase(), r);
+      });
+      return Object.assign({}, raw, {
+        basis_label: "llm audit (live loop only)",
+        n: n, no_fill_n: noFillN,
+        net_r: n ? netR : 0, gross_r: n ? grossR : 0, fee_r: n ? feeR : 0,
+        avg_r: n ? netR / n : null, win_rate: n ? wins / n : null,
+        pf: lossR > 0 ? (winR / lossR) : (winR > 0 ? 99 : null),
+        worst_r: worstR, max_dd_r: n ? maxDd : 0,
+        tp_n: tpN, be_n: beN, sl_n: slN, manual_n: manN, timeout_n: toN,
+        partial_n: partN, one_shot_rate: n ? partN / n : null,
+        equity: eq, trades: filled,
+        by_symbol: finGroup(bySym), by_outcome: finGroup(byOut),
+        by_side: finGroup(bySide), by_order_type: finGroup(byOt)
+      });
+    }
     async function load() {
       var sym = document.getElementById("p2-symbol").value;
       var bas = curBasisRaw.indexOf("actual") === 0 ? "actual" : curBasisRaw;
       var mode = curBasisRaw === "actual_live" ? "live" : curBasisRaw === "actual_paper" ? "paper" : "";
       var metric = (document.getElementById("p2-metric") || {}).value || "r";
+      var srWrap = document.getElementById("p2-single-wrap");
+      var srBox = document.getElementById("p2-include-single");
+      if (srWrap) srWrap.hidden = (bas !== "llm");
       var q = "?basis=" + encodeURIComponent(bas) + (mode ? "&mode=" + mode : "") + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (curDays ? "&days=" + encodeURIComponent(curDays) : "");
       var d = await api("/api/performance" + q);
+      if (bas === "llm" && !(srBox && srBox.checked)) {
+        d = aggregateFiltered(d, (d.trades || []).filter(isLiveLoopTrade));
+      }
       var bb = document.getElementById("p2-basis-badge");
       if (bb) { bb.textContent = "source: " + (d.basis_label || bas); bb.className = "badge " + (bas === "actual" ? "bull" : bas === "llm" ? "gold" : "warn"); }
       var sel = document.getElementById("p2-symbol");
@@ -186,6 +253,8 @@
       };
     });
     document.getElementById("p2-symbol").onchange = load; document.getElementById("p2-metric").onchange = load; document.getElementById("p2-refresh").onclick = load;
+    var srChk = document.getElementById("p2-include-single");
+    if (srChk) srChk.onchange = load;
     await load();
   }
 

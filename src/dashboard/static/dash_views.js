@@ -545,7 +545,7 @@
           '<path d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="8" class="nf-wire-aura"/>' +
           '<path id="' + pathId + '" d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="' + (n.kind === "open" || n.inFlight ? "2.1" : "1.6") + '" opacity="' + (n.kind === "flat" && !n.inFlight ? "0.78" : "0.96") + '" class="' + wireCls + '"/>' +
           cometHtml +
-          '<a href="/live">' +
+          '<a href="/live#sym-' + encodeURIComponent(n.sym) + '">' +
             /* Chamfered sci-fi HUD Pod */
             '<path class="nf-pod-shell" d="' + chamferPath(podX, yTop, podW, cardH, 11) + '" fill="url(#nf-pod-bg)" stroke="' + n.stroke + '" stroke-opacity="' + (n.kind === "flat" ? "0.42" : "0.75") + '" stroke-width="1.35"/>' +
             /* Glowing left laser rail + port socket */
@@ -641,7 +641,7 @@
         var dash = Math.max(8, Math.round(n.ringPct * circ));
         var cdAttr = n.kind === "flat" ? ' data-cd-mring="' + esc(n.sym) + '"' : '';
         var cdTxtAttr = n.kind === "flat" ? ' data-cd-mtxt="' + esc(n.sym) + '"' : '';
-        return '<a class="ov-mflow-node tone-' + esc(n.tone) + '" href="/live">' +
+        return '<a class="ov-mflow-node tone-' + esc(n.tone) + '" href="/live#sym-' + encodeURIComponent(n.sym) + '">' +
           '<svg viewBox="0 0 48 48" width="48" height="48" style="flex-shrink:0">' +
             '<circle cx="24" cy="24" r="19" fill="none" stroke="rgba(50,68,94,0.65)" stroke-width="3.5"/>' +
             '<circle cx="24" cy="24" r="19" fill="none" stroke="' + n.stroke + '" stroke-width="3.5" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" transform="rotate(-90 24 24)"' + cdAttr + '/>' +
@@ -821,7 +821,8 @@
         esc(JSON.stringify({run_id: ll.run_id, source_action: src, status: ll.status, validation: v,
           sizing: s, facts: f, prompt_hash: ll.prompt_hash, input_hash: ll.input_hash,
           request_params: ll.request_params, usage: ll.usage}, null, 2)) + '</pre></details>';
-      html += '<div class="small muted" style="margin-top:8px"><a href="/tools#llm-strategy-run">Open LLM single-run</a></div>';
+      var auditUrl = "/audits?symbol=" + encodeURIComponent(d.symbol || "") + (d.key ? "&key=" + encodeURIComponent(d.key) : "");
+      html += '<div class="small muted row wrap" style="margin-top:10px;gap:14px"><a href="' + auditUrl + '">View in Audits →</a><a href="/tools#llm-strategy-run">Open LLM single-run</a></div>';
       return html;
     }
   async function initDecisions() {
@@ -882,7 +883,14 @@
     }
     var onFilt = function () { offset = 0; load(); };
     document.getElementById("d2-symbol").onchange = onFilt; document.getElementById("d2-action").onchange = onFilt; document.getElementById("d2-source").onchange = onFilt; document.getElementById("d2-refresh").onclick = load;
+    var sp = (typeof URLSearchParams === "function") ? new URLSearchParams(location.search || "") : null;
+    var qSym = sp ? sp.get("symbol") : null, qKey = sp ? sp.get("key") : null;
     await load();
+    if (qSym && qKey) {
+      await showDecision(qSym, qKey);
+      var det = document.getElementById("d2-detail");
+      if (det) try { det.scrollIntoView({behavior: "smooth", block: "start"}); } catch (e) { /* ignore */ }
+    }
   }
 
   async function initAudits() {
@@ -931,9 +939,14 @@
         ["Exit TS", fmtTs(r.exit_ts)],
         ["Hard Guard", r.hard_guard_allowed == null ? "—" : (r.hard_guard_allowed ? "PASS" : "BLOCKED")]
       ];
+      var srcKey = r.source_key || r.decision_ref || "";
+      var decLinkHtml = (r.symbol && srcKey)
+        ? '<div class="small muted" style="margin-top:10px"><a href="/decisions?symbol=' + encodeURIComponent(r.symbol) + '&key=' + encodeURIComponent(srcKey) + '">Inspect LLM Decision (rationale &amp; proposal) →</a></div>'
+        : '';
       return oneShotTimeline(r) +
         '<div class="grid grid-4">' + k.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + (x[2] === true ? x[1] : esc(x[1])) + '</span></div>'; }).join("") + '</div>' +
         '<div class="notice" style="margin-top:14px">' + (r.actual ? (r.filled === false ? 'Actual execution audit · LIMIT order cancelled unfilled (<code>no_fill</code> · reason: <code>' + esc(r.cancel_reason || 'cancelled') + '</code>) · mode ' + esc(r.mode || '—') + ' · execution_ref ' + esc(r.execution_ref || '—') + '; excluded from PnL/win-rate denominators.' : 'Actual execution audit · basis <code>executed_order</code> · mode ' + esc(r.mode || '—') + ' · execution_ref ' + esc(r.execution_ref || '—') + '.') : (r.filled === false ? 'Counterfactual audit · LIMIT order expired unfilled (<code>no_fill</code>) after valid_for_hours; excluded from PnL/win-rate denominators.' : 'Counterfactual audit · basis <code>' + esc(r.basis || 'llm_counterfactual') + '</code> · simulated on closed 15m bars with active One-Shot ExitPolicy.')) + '</div>' +
+        decLinkHtml +
         '<details class="fold" style="margin-top:10px"><summary>Debug / keys</summary><pre class="raw">' + esc(JSON.stringify({key: r.key, source_key: r.source_key, source_stage: r.source_stage, cancel_reason: r.cancel_reason, config_fingerprint: r.config_fingerprint, attribution: r.attribution, partial_exit: r.partial_exit, transport: r.transport, deadline_ms: r.deadline_ms}, null, 2)) + '</pre></details>';
     }
     async function load() {
@@ -958,7 +971,27 @@
         await load();
       } catch (e) { note.textContent = "audit failed: " + e.message; }
     };
+    var sp = (typeof URLSearchParams === "function") ? new URLSearchParams(location.search || "") : null;
+    var qSym = sp ? sp.get("symbol") : null, qKey = sp ? sp.get("key") : null;
+    if (qSym) {
+      var sel0 = document.getElementById("a2-symbol");
+      if (sel0) {
+        var opt0 = document.createElement("option");
+        opt0.value = qSym; opt0.textContent = qSym; opt0.selected = true;
+        sel0.appendChild(opt0);
+      }
+    }
     await load();
+    if (qKey && last.length) {
+      var hit = last.filter(function (x) { return x.key === qKey || x.source_key === qKey || x.decision_ref === qKey; })[0];
+      if (hit) {
+        var det = document.getElementById("a2-detail");
+        if (det) {
+          det.innerHTML = renderAuditDetail(hit);
+          try { det.scrollIntoView({behavior: "smooth", block: "start"}); } catch (e) { /* ignore */ }
+        }
+      }
+    }
   }
 
 
