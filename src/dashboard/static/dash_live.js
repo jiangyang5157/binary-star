@@ -365,15 +365,50 @@
     }
     function renderAccount() {
       var a = accountData || {};
-      var rows = [
-        ["Live equity (USDT)", a.live_equity_usdt == null ? "—" : "$" + fmt(a.live_equity_usdt, 2)],
-        ["Paper equity (USDT)", a.paper_equity_usdt == null ? "—" : "$" + fmt(a.paper_equity_usdt, 2)],
-        ["Running", String(a.running || 0) + " / " + symbolList.length + " · live " + (a.live_running || 0) + " · paper " + (a.paper_running || 0) + (a.stopping_symbols && a.stopping_symbols.length ? " · stopping " + a.stopping_symbols.join(",") : "")],
-        ["Open risk (sum)", "$" + fmt(a.open_risk_usdt || 0, 2) + (a.pending_risk_usdt ? " + pending $" + fmt(a.pending_risk_usdt, 2) : "")],
-        ["Notional (sum)", "$" + fmt(a.notional_usdt || 0, 2)],
-        ["Open positions", String(a.open_positions || 0)]
+      var sessions = window.__liveSessions || {};
+      var liveN = Number(a.live_running || 0);
+      var paperN = Number(a.paper_running || 0);
+      var runN = Number(a.running || 0);
+      var stopping = a.stopping_symbols || [];
+      var openN = Number(a.open_positions || 0);
+      var pendingN = symbolList.filter(function (sym) {
+        var s = sessions[sym];
+        return !!(s && (s.pending || s.pending_order));
+      }).length;
+
+      var isPaperOnly = (paperN > 0 && liveN === 0) || (runN === 0 && liveMode === "paper");
+      var isMixed = liveN > 0 && paperN > 0;
+      var eqLabel = isMixed ? "Equity" : (isPaperOnly ? "Paper Equity" : "Live Equity");
+      var eqMain = isPaperOnly
+        ? (a.paper_equity_usdt == null ? "—" : "$" + fmt(a.paper_equity_usdt, 2))
+        : (a.live_equity_usdt == null ? "—" : "$" + fmt(a.live_equity_usdt, 2));
+      var eqSub = isMixed
+        ? ("Paper " + (a.paper_equity_usdt == null ? "—" : "$" + fmt(a.paper_equity_usdt, 2)) + " · Separate ledgers")
+        : (isPaperOnly ? "USDT · Simulated" : "USDT · Cross Margin");
+
+      var engSubParts = [];
+      if (liveN > 0) engSubParts.push(liveN + " live");
+      if (paperN > 0) engSubParts.push(paperN + " paper");
+      if (stopping.length) engSubParts.push("stopping " + stopping.join(","));
+      var engSub = engSubParts.length ? engSubParts.join(" · ") : "All stopped";
+
+      var posMain = openN + " open";
+      var posSubHtml = pendingN > 0
+        ? '<span class="acc-sub warn">' + esc(pendingN + " pending") + '</span>'
+        : '<span class="acc-sub">0 pending</span>';
+
+      var openRisk = Number(a.open_risk_usdt || 0);
+      var pendRisk = Number(a.pending_risk_usdt || 0);
+      var notional = Number(a.notional_usdt || 0);
+      var riskSub = (pendRisk > 0 ? "Pending $" + fmt(pendRisk, 2) + " · " : "") + "Notional $" + fmt(notional, 0);
+
+      var cards = [
+        '<div class="stat acc-hero"><span class="label">' + esc(eqLabel) + '</span><span class="value mono acc-val-lg">' + esc(eqMain) + '</span><span class="acc-sub">' + esc(eqSub) + '</span></div>',
+        '<div class="stat"><span class="label">Engines</span><span class="value mono acc-val"><span class="acc-dot' + (runN > 0 ? ' on' : '') + '"></span>' + esc(runN + " / " + symbolList.length) + '</span><span class="acc-sub">' + esc(engSub) + '</span></div>',
+        '<div class="stat"><span class="label">Positions</span><span class="value mono acc-val">' + esc(posMain) + '</span>' + posSubHtml + '</div>',
+        '<div class="stat"><span class="label">Risk Exposure</span><span class="value mono acc-val">$' + esc(fmt(openRisk, 2)) + '</span><span class="acc-sub">' + esc(riskSub) + '</span></div>'
       ];
-      document.getElementById("live-account").innerHTML = '<div class="live-account-grid">' + rows.map(function (x) { return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:17px">' + esc(x[1]) + '</span></div>'; }).join("") + '</div><div class="small muted" style="margin-top:8px">Separate live/paper ledgers · risk is per symbol.</div>';
+      document.getElementById("live-account").innerHTML = '<div class="live-account-grid">' + cards.join("") + '</div>';
     }
     function stateLine(s) {
       var running = !!s.running, stopping = !!s.stopping;

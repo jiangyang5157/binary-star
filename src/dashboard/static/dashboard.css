@@ -279,9 +279,16 @@ svg.chart-lg { width: 100%; height: 260px; display: block; }
 .lc-ts { font-family: var(--font-mono); font-size: 9px; color: var(--text-muted); margin-top: 1px; }
 .live-decision-strip { font-size: 11px; color: var(--text-secondary); margin: 4px 0 2px; }
 .live-decision-strip b { font-family: var(--font-mono); font-weight: 600; }
-.live-account-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.live-account-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.live-account-grid .stat { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.live-account-grid .acc-hero .acc-val-lg { font-size: 21px; font-weight: 700; color: var(--text-primary); letter-spacing: -.01em; }
+.live-account-grid .acc-val { font-size: 17px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.live-account-grid .acc-sub { font: 500 11px/1.35 var(--font-mono); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-account-grid .acc-sub.warn { color: var(--warn); font-weight: 600; }
+.live-account-grid .acc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--neutral); flex-shrink: 0; }
+.live-account-grid .acc-dot.on { background: var(--bull); animation: bs-pulse-green 2s ease-in-out infinite; }
 @media (max-width: 900px) { .live-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } .live-account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .live-fields { grid-template-columns: 1fr; } .live-account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lc-detail { display: none; } }
+@media (max-width: 560px) { .live-fields { grid-template-columns: 1fr; } .live-account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .live-account-grid .acc-hero .acc-val-lg { font-size: 18px; } .lc-detail { display: none; } }
 
 
 /* Cap is a bound/limit; native spinner arrows are not useful. Keep type=number + validation, hide arrows only. */
