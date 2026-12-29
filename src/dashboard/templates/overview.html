@@ -4,16 +4,16 @@
 {% block content %}
 <div id="v2-banner"></div>
 
-<section class="card" id="ov-hero"><div class="empty">Loading…</div></section>
+<section class="card" id="ov-hero"><div class="skel-grid-4"><div class="skel skel-card"></div><div class="skel skel-card"></div><div class="skel skel-card"></div><div class="skel skel-card"></div></div></section>
 
 <div class="section-head"><h2>Active Symbols</h2><span class="hint">Live status · click any symbol to manage</span><span class="spacer"></span><a class="small muted" href="/live">Open Live →</a></div>
-<div class="ov-sym-grid" id="ov-symbols"><div class="card"><div class="empty">Loading…</div></div></div>
+<div class="ov-sym-grid" id="ov-symbols"><div class="card"><div class="skel skel-sym"></div></div><div class="card"><div class="skel skel-sym"></div></div><div class="card"><div class="skel skel-sym"></div></div></div>
 
 <div style="margin-top:16px">
   <div class="section-head"><h2>Latest ENTER Signals</h2><span class="hint">LLM Live &amp; Single Run</span><span class="spacer"></span><a class="small muted" href="/decisions">All decisions →</a></div>
-  <section class="card" style="padding:0;overflow-x:auto" id="v2-latest-decisions"><div class="empty">Loading…</div></section>
+  <section class="card" style="padding:0;overflow-x:auto" id="v2-latest-decisions"><div class="skel skel-row"></div><div class="skel skel-row"></div></section>
   <div class="section-head"><h2>Latest Audits</h2><span class="hint">Actual executed &amp; LLM counterfactual</span><span class="spacer"></span><a class="small muted" href="/audits">All audits →</a></div>
-  <section class="card" style="padding:0;overflow-x:auto" id="v2-latest-audits"><div class="empty">Loading…</div></section>
+  <section class="card" style="padding:0;overflow-x:auto" id="v2-latest-audits"><div class="skel skel-row"></div><div class="skel skel-row"></div></section>
 </div>
 {% endblock %}
 {% block scripts %}<script src="/static/dash_core.js?v=20261226c"></script><script src="/static/dash_views.js?v=20261229b"></script><script src="/static/dashboard.js?v=20261226c"></script>{% endblock %}

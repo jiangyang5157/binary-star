@@ -11,7 +11,15 @@
       humanizeCode = C.humanizeCode, strategyChecks = C.strategyChecks;
 
   async function initLive() {
-    var liveAvailable = false, state = {}, dirty = {}, configDrawerOpen = {}, presetsHydrated = false, presetsDoc = null, symbolList = [], accountData = {}, previewCache = {}, livePollInFlight = false;
+    var liveAvailable = false, state = {}, dirty = {}, configDrawerOpen = {}, prevNums = {}, justToggledSym = null, presetsHydrated = false, presetsDoc = null, symbolList = [], accountData = {}, previewCache = {}, livePollInFlight = false;
+    function tickFlashClass(key, val) {
+      if (val == null || !isFinite(Number(val))) return "";
+      var n = Number(val);
+      var prev = prevNums[key];
+      prevNums[key] = n;
+      if (prev == null || Math.abs(n - prev) <= 1e-9) return "";
+      return n > prev ? " tick-up" : " tick-down";
+    }
     var MODE_KEY = "binarystar.live.mode";
     var liveMode = "paper";
     try { if (localStorage.getItem(MODE_KEY) === "live") liveMode = "live"; } catch (e) {}
@@ -333,12 +341,16 @@
         }
       }
       var rHtml = "";
+      var symKey = (s && s.symbol) || "";
       if (state === "open" && hasMark) {
         var origSl = (p.orig_sl != null && isFinite(Number(p.orig_sl)) && Number(p.orig_sl) > 0) ? Number(p.orig_sl) : sl;
         var risk = origSl > 0 ? Math.abs(entry - origSl) : 0;
         if (risk > 1e-12) {
           var rv = longSide ? (mark - entry) / risk : (entry - mark) / risk;
-          if (isFinite(rv)) rHtml = '<span class="lane-r ' + (rv >= 0 ? "ok" : "bad") + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R unrl</span>';
+          if (isFinite(rv)) {
+            var rFlash = symKey ? tickFlashClass("unrl:" + symKey, Math.round(rv * 100) / 100) : "";
+            rHtml = '<span class="lane-r ' + (rv >= 0 ? "ok" : "bad") + rFlash + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R unrl</span>';
+          }
         }
       }
       var protHtml = "";
@@ -353,8 +365,9 @@
       var markTxt = hasMark ? "mark " + fmt(mark, 2) : "mark unavailable — levels only";
       var planTxt = state === "pending" ? (otype === "limit" ? "limit " : "planned ") : "";
       var expTxt = (state === "pending" && pend.expires_ts) ? '<span class="small muted">expires ' + esc(new Date(pend.expires_ts).toLocaleTimeString()) + '</span>' : '';
+      var markFlash = (hasMark && symKey) ? tickFlashClass("mark:" + symKey, mark) : "";
       var head = '<div class="live-lane-head">' + stateBadge + '<span class="mono">' + esc(side + " " + fmt(qty, 4) + " · " + planTxt + fmt(entry, 2)) + '</span>' +
-        protHtml + osHeadHtml + pendDistHtml + expTxt + (hasMark ? '<span class="mono small">' + esc(markTxt) + (s.mark_ts ? " (" + esc(new Date(s.mark_ts).toLocaleTimeString()) + ")" : "") + '</span>' : '<span class="small muted">' + esc(markTxt) + '</span>') + rHtml + '</div>';
+        protHtml + osHeadHtml + pendDistHtml + expTxt + (hasMark ? '<span class="mono small' + markFlash + '">' + esc(markTxt) + (s.mark_ts ? " (" + esc(new Date(s.mark_ts).toLocaleTimeString()) + ")" : "") + '</span>' : '<span class="small muted">' + esc(markTxt) + '</span>') + rHtml + '</div>';
       var aria = state.toUpperCase() + (state === "pending" ? " " + otype.toUpperCase() : "") + " " + side + " " + fmt(qty, 4) + " · " + (state === "pending" ? "limit/planned " : "entry ") + fmt(entry, 2) + " · " + markTxt +
         (g.hasRange ? " · " + (osTriggered ? "BE " : "SL ") + fmt(sl, 2) + " · TP " + fmt(tp, 2) : "") + (protHtml ? " · " + protHtml.replace(/<[^>]+>/g, "") : "");
       var zoneHtml = "";
@@ -421,8 +434,10 @@
       if (notional > 0) riskParts.push("Notional $" + fmt(notional, 0));
       var riskSub = riskParts.length ? riskParts.join(" · ") : "No active risk";
 
+      var eqRawNum = isPaperOnly ? a.paper_equity_usdt : a.live_equity_usdt;
+      var eqFlash = eqRawNum == null ? "" : tickFlashClass("hero:equity", Math.round(Number(eqRawNum) * 100) / 100);
       var cards = [
-        '<div class="stat acc-hero"><span class="label">' + esc(eqLabel) + '</span><span class="value mono acc-val-lg">' + esc(eqMain) + '</span><span class="acc-sub">' + esc(eqSub) + '</span></div>',
+        '<div class="stat acc-hero"><span class="label">' + esc(eqLabel) + '</span><span class="value mono acc-val-lg' + eqFlash + '">' + esc(eqMain) + '</span><span class="acc-sub">' + esc(eqSub) + '</span></div>',
         '<div class="stat"><span class="label">Engines</span><span class="value mono acc-val"><span class="acc-dot' + (runN > 0 ? ' on' : '') + '"></span>' + esc(runN + " / " + enabledN) + '</span><span class="acc-sub">' + esc(engSub) + '</span></div>',
         '<div class="stat"><span class="label">Positions</span><span class="value mono acc-val">' + esc(posMain) + '</span>' + posSubHtml + '</div>',
         '<div class="stat"><span class="label">Risk Exposure</span><span class="value mono acc-val">$' + esc(fmt(openRisk, 2)) + '</span><span class="acc-sub">' + esc(riskSub) + '</span></div>'
@@ -493,7 +508,8 @@
         ? "Stop loop and resolve open/pending orders before disabling"
         : "Disable symbol (collapses in place, skipped by Start All & hidden from Overview)";
       var toggleHtml = '<button type="button" role="switch" aria-checked="true" class="sym-toggle on" data-live-toggle="' + esc(sym) + '"' + (toggleLocked ? ' disabled' : '') + ' title="' + esc(toggleTitle) + '"><span class="sym-toggle-track"><span class="sym-toggle-thumb"></span></span></button>';
-      var html = '<section class="card live-symbol-card mode-' + esc(smode) + '" data-live-section="' + esc(sym) + '">' +
+      var settleCls = justToggledSym === sym ? " just-toggled" : "";
+      var html = '<section class="card live-symbol-card mode-' + esc(smode) + settleCls + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState +
           '<span class="spacer"></span>' + toggleHtml +
           '<button type="button" class="btn ' + (isPaper ? 'primary' : 'danger') + ' sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + ' title="' + esc(startTitle) + '">' + esc(startLabel) + '</button>' +
@@ -514,7 +530,8 @@
     function renderDisabledSection(sym) {
       var st = getState(sym);
       var cfgHint = 'Risk ' + (st.risk === "" ? "1.0" : st.risk) + '% · Cap ' + (st.cap ? "$" + st.cap : "equity");
-      return '<section class="card live-symbol-card is-disabled" data-live-section="' + esc(sym) + '">' +
+      var settleCls = justToggledSym === sym ? " just-toggled" : "";
+      return '<section class="card live-symbol-card is-disabled' + settleCls + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head" style="margin-bottom:0">' +
           '<h3 class="mono">' + esc(sym) + '</h3>' + badgeText("DISABLED", "neutral") +
           '<span class="small muted">' + esc(cfgHint) + ' · skipped by Start All</span>' +
@@ -595,7 +612,7 @@
       else if (_paperRun && !_liveRun) liveMode = "paper";
       renderModeBar(d);
       document.getElementById("v2-banner").innerHTML = "";
-      var upd = document.getElementById("live-updated"); if (upd) { upd.textContent = "status refreshed " + new Date().toLocaleTimeString() + " · auto 15s"; upd.title = "Client-side time of the last successful /api/live load. Auto-refreshes every 15s while the page is visible; pauses when hidden or while editing inputs. This is a UI freshness marker, not a decision cycle or exchange time."; }
+      var upd = document.getElementById("live-updated"); if (upd) { upd.innerHTML = '<span class="live-hb-dot ping"></span>status refreshed ' + esc(new Date().toLocaleTimeString()) + ' · auto 15s'; upd.title = "Client-side time of the last successful /api/live load. Auto-refreshes every 15s while the page is visible; pauses when hidden or while editing inputs. This is a UI freshness marker, not a decision cycle or exchange time."; }
       var sessions = d.sessions || {}; symbolList = d.symbols || []; window.__liveSessions = sessions;
       presetsDoc = d.presets || {active_preset: "default", preset_names: ["default"], symbols: {}};
       var presetSyms = (presetsDoc && presetsDoc.symbols) || {};
@@ -627,6 +644,7 @@
           : renderDisabledSection(sym);
       }).join("");
       document.getElementById("live-sections").innerHTML = secHtml || '<div class="card"><div class="empty">No symbols.</div></div>';
+      justToggledSym = null;
       renderAccount();
       try {
         var a = await api("/api/audits?basis=actual&limit=8");
@@ -674,7 +692,7 @@
       }
       return ov;
     }
-    async function toggleSymbolEnabled(sym) {
+    async function toggleSymbolEnabled(sym, btnEl) {
       var sessions = window.__liveSessions || {};
       var cur = sessions[sym] || {};
       var currentlyEnabled = isSymbolEnabled(sym, cur);
@@ -682,6 +700,7 @@
         alert("Stop loop and resolve open/pending orders before disabling " + sym + ".");
         return;
       }
+      if (btnEl && btnEl.classList) btnEl.classList.add("is-busy");
       var nextEnabled = !currentlyEnabled;
       getState(sym).enabled = nextEnabled;
       try {
@@ -692,10 +711,12 @@
           headers: {"Content-Type": "application/json", Accept: "application/json"},
           body: JSON.stringify({name: "default", symbols: entry}),
         });
+        justToggledSym = sym;
         await load();
         var msg = document.getElementById("live-batch-msg");
         if (msg) msg.textContent = sym + (nextEnabled ? " enabled" : " disabled");
       } catch (e) {
+        if (btnEl && btnEl.classList) btnEl.classList.remove("is-busy");
         getState(sym).enabled = currentlyEnabled;
         alert("Toggle " + sym + " failed: " + e.message);
       }
@@ -797,7 +818,7 @@
     }, true);
     sectionsEl.addEventListener("click", function (ev) {
       var tog = ev.target.closest ? ev.target.closest("[data-live-toggle]") : null;
-      if (tog) { toggleSymbolEnabled(tog.getAttribute("data-live-toggle")); return; }
+      if (tog) { toggleSymbolEnabled(tog.getAttribute("data-live-toggle"), tog); return; }
       var b = ev.target.closest ? ev.target.closest("[data-live-action]") : null; if (!b) return;
       var sym = b.getAttribute("data-symbol"); var act = b.getAttribute("data-live-action");
       if (act === "start") startSymbol(sym);
