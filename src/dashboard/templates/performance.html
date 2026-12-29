@@ -2,7 +2,7 @@
 {% block body_class %}v2-page{% endblock %}
 {% block title %}Performance — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Performance</h2><span class="hint">Live-first risk-normalized R, symbol attribution &amp; One-Shot diagnostics</span></div>
+<div class="section-head"><h2>Performance</h2><span class="hint">Live-first risk-normalized R, symbol attribution &amp; One-Shot diagnostics</span><span class="spacer"></span><a class="live-logs-link" id="p2-audits-link" href="/audits">Trades in Audits ↗</a></div>
 <div id="v2-banner"></div>
 <section class="card">
   <div class="filters perf-toolbar">
@@ -60,13 +60,5 @@
     </section>
   </div>
 </div>
-
-<div class="section-head"><h2>Trades</h2><span class="hint">Most recent 200 resolved outcomes</span></div>
-<section class="card" style="padding:0;overflow:hidden">
-  <div class="table-wrap"><table class="table">
-    <thead><tr><th>Time</th><th>Symbol</th><th>Order</th><th>Side</th><th>Outcome</th><th class="num">Net R</th><th class="num">Net $</th><th>Basis</th></tr></thead>
-    <tbody id="p2-trades"></tbody>
-  </table></div>
-</section>
 {% endblock %}
 {% block scripts %}<script src="{{ static_url('dash_core.js') }}"></script><script src="{{ static_url('dash_analytics.js') }}"></script><script src="{{ static_url('dashboard.js') }}"></script>{% endblock %}

@@ -190,10 +190,8 @@
           .concat(Object.keys(d.by_side || {}).map(function (k) { return Object.assign({name: "Side · " + k.toUpperCase()}, d.by_side[k]); }))
           .concat(Object.keys(d.by_order_type || {}).filter(function (k) { return k !== "unknown"; }).map(function (k) { return Object.assign({name: "Order · " + k.toUpperCase()}, d.by_order_type[k]); }));
         document.getElementById("p2-groups").innerHTML = tableRows(g);
-        document.getElementById("p2-trades").innerHTML = (d.trades || []).map(function (r) {
-          var osTag = r.partial_done ? ' <span class="badge teal">1S</span>' : '';
-          return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td data-label="Order">' + (r.order_type ? badge(String(r.order_type).toUpperCase(), "neutral") : '<span class="muted">—</span>') + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + osTag + '</td><td class="num mono" data-label="Net R">' + rowNum(r.pnl_r) + '</td><td class="num mono" data-label="Net $">' + (r.net_usdt == null ? "—" : "$" + esc(fmt(r.net_usdt, 2))) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>';
-        }).join("") || '<tr><td colspan="8" class="muted">No resolved audits</td></tr>';
+        var audLink = document.getElementById("p2-audits-link");
+        if (audLink) audLink.href = "/audits" + (sym ? "?symbol=" + encodeURIComponent(sym) : "");
       } catch (e) {
         banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
       }
