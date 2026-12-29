@@ -3,7 +3,7 @@
 > 结论：只做**小版本可观测性升级**。先补真实只读状态，再让现有 `/live` 组件显示
 > “最后发生了什么、为什么没继续”。不做大型 SVG 重绘、不猜阶段、不做定时假动画。
 
-状态：**Phase 1 后端 `pipeline_trace` 已实现**；**Phase 2 文字状态已实现**；**Phase 3（`.strat-pipe` 状态亮灯与流向动画、折叠配置抽屉、`one_shot` 只读快照及 `positionLane` `+1R/BE` 标记）已实现**。
+状态：**Phase 1 后端 `pipeline_trace` 已实现**；**Phase 2 文字状态已实现**；**Phase 3（`.strat-pipe` 状态亮灯与流向动画、折叠配置抽屉、`one_shot` 只读快照及 `positionLane` `+1R/BE` 标记）已实现**；**`/overview` 已升级为 Live Neural Flow 拓扑 HUD（`dash_overview.js`）**。
 
 ## 1. 现状（以当前代码为准）
 

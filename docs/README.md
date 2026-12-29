@@ -1,6 +1,6 @@
 # BinaryStar Documentation Index
 
-> Last reviewed: **2026-12-26** (post Pure-LLM & Architecture Polish).
+> Last reviewed: **2026-12-29** (post Live Neural Flow HUD, `BTCFDUSD` 0% Maker routing, Prompt symmetry fix & incremental JSON cache).
 > Precedence when docs conflict: **code & tests → `README.md` + `IMPLEMENTATION_PROGRESS.md` + `notes/current-workflows.md` → topic design docs**.
 
 ## Read First
@@ -33,7 +33,7 @@
 - [notes/order-management-architecture.md](notes/order-management-architecture.md) — `OrderIntent` / `DecisionSource` / `ExecutionRunner` / `Broker` / `ExitPolicy` / `ExecutionLedger`
 - [notes/live-operations.md](notes/live-operations.md) — safe live operation checklist
 - [notes/multi-symbol-live.md](notes/multi-symbol-live.md) — per-symbol independent `LiveLoop` model
-- [notes/ux-observable-pipeline-design.md](notes/ux-observable-pipeline-design.md) — finalized small live observability plan; read-only `pipeline_trace` contract (Phase 1)
+- [notes/ux-observable-pipeline-design.md](notes/ux-observable-pipeline-design.md) — observable pipeline UX design (Phases 1–3 implemented: `pipeline_trace`, `one_shot`, animated `.strat-pipe` & Live Neural Flow)
 - [notes/paper-live-2026-12-23.md](notes/paper-live-2026-12-23.md) — isolated Paper Live mode
 - [notes/order-email-2026-12-23.md](notes/order-email-2026-12-23.md) — ENTER order-intent email notifications
 - [notes/performance-metrics.md](notes/performance-metrics.md) — Net R, PF, Max DD, actual vs counterfactual definitions

@@ -1,4 +1,4 @@
-# Current Workflows — 2026-12-26
+# Current Workflows — 2026-12-29
 
 > Single map for **what runs today** in BinaryStar (Pure-LLM architecture).
 > See [../IMPLEMENTATION_PROGRESS.md](../IMPLEMENTATION_PROGRESS.md) for status and [../README.md](../README.md) for the doc index.
@@ -46,7 +46,7 @@ Per-symbol `LiveLoop` (`src/execution/live_loop.py` + `live_registry.py` + `live
 3. **Execution (`LLMDecisionSource` → `ExecutionRunner`)**:
    - Reads only `transport.kind == "live_loop"` matching active `mode` (`live` vs `paper` strictly isolated).
    - Enforces `check_live_hard_guard()` from `config/llm_strategy.yaml`.
-   - Submits `LIMIT` or `MARKET` via `BinanceMarginBroker` (`binance_orders.py` + `stablecoin_fx.py`) or `PaperBroker`, sends ENTER email notification (`order_email.py`), and writes `ExecutionLedger`.
+   - Submits `LIMIT` or `MARKET` via `BinanceMarginBroker` (`binance_orders.py` + `stablecoin_fx.py`) or `PaperBroker`, sends ENTER & lifecycle email notifications (`order_email.py` + `order_email_html.py` + `trade_lifecycle_email.py`), and writes `ExecutionLedger`.
 4. **Startup Reconciliation & Recovery (`runner_reconcile.py`)**:
    - Cleans up stale unfilled pending orders on restart, promotes offline fills, reconstructs offline exits from exchange trades (`exit_classifier.py`), hydrates One-Shot partial state, and resolves ambiguous timeouts via deterministic `newClientOrderId`.
 
@@ -66,5 +66,5 @@ Per-symbol `LiveLoop` (`src/execution/live_loop.py` + `live_registry.py` + `live
 ## 4. Outcome Audits & Performance Attribution
 
 - **Actual Audits (`execution_outcome_audit`)**: built by `src/stages/execution_outcome_audit.py` from real Live (`<DATA_ROOT>/<SYM>/execution/`) and Paper Live (`<DATA_ROOT>/paper_live/<SYM>/execution/`) ledgers, including One-Shot two-leg `partial_exit` timelines and real fees.
-- **LLM Counterfactual Audits (`llm_outcome_audit`)**: built by `src/stages/llm_outcome_audit.py` over all persisted `llm_strategy_run` records (Live + Paper + Tools Single Run) using `src/execution/bar_simulator.py` with the active One-Shot ExitPolicy config; triggered on-demand from `/audits` → **Run LLM Audit**.
-- **Dashboard `/performance`**: defaults to `Actual — Live`, with segmented basis (`Live | Paper | Live+Paper | LLM Audit | Legacy`), time window (`7D | 30D | All`), `4×2` KPI grid, equity curve, and dynamic `By Symbol` attribution bars.
+- **LLM Counterfactual Audits (`llm_outcome_audit`)**: built by `src/stages/llm_outcome_audit.py` over persisted `llm_strategy_run` records (Live + Paper + Tools Single Run) using `src/execution/bar_simulator.py` with the active One-Shot ExitPolicy config; auto-synced by `LiveLoop` and also triggerable on-demand from `/audits` → **Run LLM Audit**.
+- **Dashboard `/overview` & `/performance`**: `/overview` (`dash_overview.js`) renders the real-time **Live Neural Flow** topology HUD scoped to running symbols (`Session | 7D | All`); `/performance` defaults to `Actual — Live` with segmented basis (`Live | Paper | Live+Paper | LLM Audit`—with `LLM Audit` defaulting to `live_loop` only + optional `+ Single Run` toggle), time window (`7D | 30D | All`), `4×2` KPI grid, shaded equity curve, and dynamic `By Symbol` attribution bars. JSON directory reads are backed by an incremental `(mtime_ns, size)` cache (`src/store/io.py:scan_json_dir`).
