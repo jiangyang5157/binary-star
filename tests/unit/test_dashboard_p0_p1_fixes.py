@@ -955,7 +955,7 @@ function runPage(pathname, apiHandlers, afterLoad) {{
     }}
   }});
 
-  // 2. Verify /api/live/preflight passes mode=paper and mode=live when preview box is mounted
+  // 2. Verify /live no longer triggers noisy /api/live/preflight polling on load
   for (const wantMode of ['paper', 'live']) {{
     const els = {{}};
     const listeners = {{}};
@@ -969,11 +969,7 @@ function runPage(pathname, apiHandlers, afterLoad) {{
       document: {{
         hidden: false,
         getElementById: (id) => els[id] || null,
-        querySelector: (sel) => {{
-          if (sel === '[data-live-preview="BTCUSDT"]') return {{ innerHTML: '' }};
-          if (sel === '[data-live-equity="BTCUSDT"]') return {{ value: '1000' }};
-          return null;
-        }},
+        querySelector: () => null,
         querySelectorAll: () => [],
         addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
       }},
@@ -983,18 +979,18 @@ function runPage(pathname, apiHandlers, afterLoad) {{
         fetchedUrls.push(String(url));
         const body = url === '/api/live'
           ? {{ available: true, symbols: ['BTCUSDT'], sessions: {{}}, live_sessions: {{}}, paper_sessions: {{}}, account: {{}} }}
-          : {{ rows: [], ok: false, reason: 'no_selected_decision' }};
+          : {{ rows: [] }};
         return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(body)) }});
       }},
       setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {{}}, console,
     }};
     const ctx = vm.createContext(sandbox);
-  codes.forEach(c => vm.runInContext(c, ctx));
+    codes.forEach(c => vm.runInContext(c, ctx));
     (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
     await new Promise(r => setTimeout(r, 40));
     const preUrl = fetchedUrls.find(u => u.startsWith('/api/live/preflight'));
-    if (!preUrl || !preUrl.includes('mode=' + wantMode)) {{
-      throw new Error('Expected /api/live/preflight with mode=' + wantMode + ', got: ' + JSON.stringify(fetchedUrls));
+    if (preUrl) {{
+      throw new Error('Unexpected /api/live/preflight call on /live load: ' + preUrl);
     }}
   }}
 

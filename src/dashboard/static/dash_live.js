@@ -491,7 +491,7 @@
       var toggleLocked = !!(running || stopping || s.pending || s.position);
       var toggleTitle = toggleLocked
         ? "Stop loop and resolve open/pending orders before disabling"
-        : "Disable symbol (moves to bottom, skipped by Start All & hidden from Overview)";
+        : "Disable symbol (collapses in place, skipped by Start All & hidden from Overview)";
       var toggleHtml = '<button type="button" role="switch" aria-checked="true" class="sym-toggle on" data-live-toggle="' + esc(sym) + '"' + (toggleLocked ? ' disabled' : '') + ' title="' + esc(toggleTitle) + '"><span class="sym-toggle-track"><span class="sym-toggle-thumb"></span></span></button>';
       var html = '<section class="card live-symbol-card mode-' + esc(smode) + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState +
@@ -503,13 +503,10 @@
         '<details class="live-config-drawer" data-live-config="' + esc(sym) + '"' + (cfgOpen ? ' open' : '') + '>' +
           '<summary class="live-config-summary"><span>⚙ Config</span><span class="mono muted">' + esc(cfgSummary) + '</span></summary>' +
           '<div class="live-fields">' +
-            '<div class="field tight"><label class="lbl">Strategy</label><input class="input" value="LLM Strategy (1h Gate + One-Shot)" readonly tabindex="-1" title="1h Macro Bar → Light Gate → TimesFM → Gemini Flash → Hard Guard → 15s One-Shot ExitPolicy"></div>' +
             '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk %</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="1.0" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = 1% default."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
             '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT <button type="button" class="info-tip" data-tip="Optional: blank = no cap (risk base = equity). Enter e.g. 500 to cap both risk base and max notional.">?</button></label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = equity"' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div></div>' +
-            '<div class="field tight"><label class="lbl" for="live-equity-' + esc(sym) + '">' + esc(isPaper ? "Paper Equity (USDT)" : "Realtime Equity (USDT)") + ' <button type="button" class="info-tip" data-tip="' + esc(isPaper ? 'Simulated paper equity ($1000 default). No Binance account is read.' : 'Read-only Binance Cross Margin equity fetched at Start and each cycle.') + '">?</button></label><div class="row live-equity-row" style="gap:6px;flex-wrap:nowrap"><input class="input" id="live-equity-' + esc(sym) + '" data-live-equity="' + esc(sym) + '" value="' + esc(eqInputVal) + '" placeholder="' + (isPaper ? "1000" : "—") + '"' + eqReadonly + eqAttrs + '></div><div class="live-risk-error" data-live-equity-error="' + esc(sym) + '"></div></div>' +
           '</div>' +
           runMetaHtml +
-          '<div class="live-preview" data-live-preview="' + esc(sym) + '"><div class="live-preview-empty">' + (isPaper ? 'Start Paper to preview simulated size.' : 'Start Live to fetch realtime equity & preview size.') + '</div></div>' +
         '</details>' +
       '</section>';
       return html;
@@ -623,21 +620,18 @@
       });
       presetsHydrated = true;
       var visible = {}; Object.keys(sessions).forEach(function (k) { var x = sessions[k] || {}; if (x.running || x.stopping || (x.mode || "live") === liveMode) visible[k] = x; });
-      var enabledSyms = symbolList.filter(function (sym) { return isSymbolEnabled(sym, visible[sym]); });
-      var disabledSyms = symbolList.filter(function (sym) { return !isSymbolEnabled(sym, visible[sym]); });
       renderBatchBar(sessions);
-      var secHtml = enabledSyms.map(function (sym) { return renderSection(sym, visible[sym]); }).join("");
-      if (disabledSyms.length) {
-        secHtml += '<div class="live-disabled-divider"><span>Disabled (' + disabledSyms.length + ')</span><span class="small muted">Skipped by Start All · hidden from Overview · history preserved</span></div>' +
-          disabledSyms.map(renderDisabledSection).join("");
-      }
+      var secHtml = symbolList.map(function (sym) {
+        return isSymbolEnabled(sym, visible[sym])
+          ? renderSection(sym, visible[sym])
+          : renderDisabledSection(sym);
+      }).join("");
       document.getElementById("live-sections").innerHTML = secHtml || '<div class="card"><div class="empty">No symbols.</div></div>';
       renderAccount();
       try {
         var a = await api("/api/audits?basis=actual&limit=8");
         document.getElementById("live2-actual").innerHTML = (a.rows || []).map(function (r) { return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>'; }).join("") || '<tr><td colspan="7" class="muted">No actual audits yet.</td></tr>';
       } catch (e) { /* keep */ }
-      await Promise.all(enabledSyms.map(function (sym) { return preview(sym, false); }));
     }
     function renderBatchBar(sessions) {
       var bar = document.getElementById("live-batch-bar"); if (!bar) return;
@@ -819,7 +813,6 @@
         var ss = (window.__liveSessions || {})[sym] || {}; var sm = (ss.running || ss.stopping) ? (ss.mode === "paper" ? "paper" : "live") : liveMode;
         startBtn.disabled = !!(ss.running || ss.stopping || ss.pending || ss.position) || !!riskErrorFor(sym) || !!capErrorFor(sym) || (sm === "paper" ? false : (!liveAvailable));
       }
-      clearTimeout(t._previewTimer); t._previewTimer = setTimeout(function () { preview(sym, true); }, 300);
     });
     sectionsEl.addEventListener("change", function (ev) {
       var t = ev.target; var kind = t.getAttribute ? t.getAttribute("data-live-input") : null; if (!kind) return;
