@@ -12,27 +12,109 @@
 
   async function initOverview() {
     try {
-      var live = await api("/api/live");
-      var running = Object.keys(live.sessions || {}).filter(function (s) { return (live.sessions[s] || {}).running; });
-      var paperRunning = Object.keys(live.paper_sessions || {}).filter(function (s) { return (live.paper_sessions[s] || {}).running; });
-      var liveMsg = live.available ? ("LIVE READY — real Start sends real orders" + (running.length ? " · running " + running.join(", ") : "") + (paperRunning.length ? " · paper " + paperRunning.join(", ") : "")) : "LIVE NOT CONFIGURED — Paper Live only";
-      banner("v2-banner", "Pure-LLM live execution + counterfactual audits. " + liveMsg + ".", "warn");
-      var data = await api("/api/overview"); var perf = await api("/api/performance?basis=llm");
-      var perfA = await api("/api/performance?basis=actual");
-      var dec = await api("/api/decisions?limit=6&action=enter"); var aud = await api("/api/audits?limit=6");
-      if (!(dec.rows || []).length) dec = await api("/api/decisions?limit=6");
-      document.getElementById("v2-bindings").innerHTML = bindingsHtml(data.bindings || {});
-      var k = [["LLM audited", perf.n, "counterfactual"], ["LLM net R", rowNum(perf.net_r), "One-Shot 15m"], ["Profit factor", fmt(perf.pf), "PF"], ["Worst trade", rowNum(perf.worst_r), "R"]];
-      document.getElementById("v2-kpis").innerHTML = k.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">' + esc(x[2]) + '</span></div></section>'; }).join("");
+      var res = await Promise.all([
+        api("/api/live"),
+        api("/api/overview"),
+        api("/api/performance?basis=actual"),
+        api("/api/performance?basis=llm"),
+        api("/api/decisions?limit=5&action=enter"),
+        api("/api/audits?limit=5")
+      ]);
+      var live = res[0], data = res[1], perfA = res[2], perfL = res[3], dec = res[4], aud = res[5];
+      if (!(dec.rows || []).length) dec = await api("/api/decisions?limit=5");
+
+      if (!live.available) {
+        banner("v2-banner", "Binance credentials not configured — Paper Live mode only.", "warn");
+      } else {
+        document.getElementById("v2-banner").innerHTML = "";
+      }
+
+      var sessions = live.sessions || {};
+      var syms = data.symbols || Object.keys(sessions) || [];
+      var a = live.account || {};
+      var liveN = Number(a.live_running || 0);
+      var paperN = Number(a.paper_running || 0);
+      var runN = Number(a.running || 0);
+      var openN = Number(a.open_positions || 0);
+      var pendingN = syms.filter(function (s) {
+        var x = sessions[s];
+        return !!(x && (x.pending || x.pending_order));
+      }).length;
+      var isPaperOnly = paperN > 0 && liveN === 0;
+      var eqMain = isPaperOnly
+        ? (a.paper_equity_usdt == null ? "—" : "$" + fmt(a.paper_equity_usdt, 2))
+        : (a.live_equity_usdt == null ? "—" : "$" + fmt(a.live_equity_usdt, 2));
+      var eqSub = runN > 0
+        ? (liveN > 0 ? liveN + "/" + syms.length + " Live" : paperN + "/" + syms.length + " Paper")
+        : "All engines stopped";
+      var actR = perfA.net_r == null ? null : Number(perfA.net_r);
+      var actTone = actR == null ? "" : (actR >= 0 ? " ok" : " bad");
+      var actSub = (perfA.n || 0) + " closed" + (perfA.pf != null ? " · PF " + fmt(perfA.pf, 2) : "") + (perfA.worst_r != null ? " · Min " + rowNum(perfA.worst_r) + "R" : "");
+      var llmR = perfL.net_r == null ? null : Number(perfL.net_r);
+      var llmTone = llmR == null ? "" : (llmR >= 0 ? " ok" : " bad");
+      var llmSub = (perfL.n || 0) + " audited" + (perfL.pf != null ? " · PF " + fmt(perfL.pf, 2) : "");
+      var pendSubHtml = pendingN > 0
+        ? '<span class="acc-sub warn">' + esc(pendingN + " pending" + (a.pending_risk_usdt ? " · $" + fmt(a.pending_risk_usdt, 2) + " risk" : "")) + '</span>'
+        : '<span class="acc-sub">0 pending</span>';
+
+      document.getElementById("ov-hero").innerHTML = '<div class="live-account-grid">' +
+        '<a class="stat acc-hero ov-kpi-link" href="/live"><span class="label">' + esc(isPaperOnly ? "Paper Equity" : "Live Equity") + '</span><span class="value mono acc-val-lg">' + esc(eqMain) + '</span><span class="acc-sub"><span class="acc-dot' + (runN > 0 ? ' on' : '') + '" style="display:inline-block;margin-right:5px;vertical-align:middle"></span>' + esc(eqSub) + '</span></a>' +
+        '<a class="stat ov-kpi-link" href="/live"><span class="label">Active Orders</span><span class="value mono acc-val">' + esc(openN + " open") + '</span>' + pendSubHtml + '</a>' +
+        '<a class="stat ov-kpi-link" href="/performance"><span class="label">Actual Net R</span><span class="value mono acc-val' + actTone + '">' + esc(actR == null ? "—" : rowNum(actR) + "R") + '</span><span class="acc-sub">' + esc(actSub) + '</span></a>' +
+        '<a class="stat ov-kpi-link" href="/performance"><span class="label">LLM Audit Net R</span><span class="value mono acc-val' + llmTone + '">' + esc(llmR == null ? "—" : rowNum(llmR) + "R") + '</span><span class="acc-sub">' + esc(llmSub) + '</span></a>' +
+      '</div>';
+
+      var perSym = data.per_symbol || {};
+      document.getElementById("ov-symbols").innerHTML = syms.map(function (sym) {
+        var s = sessions[sym] || {};
+        var ps = perSym[sym] || {};
+        var isRun = !!(s.running || s.stopping);
+        var modeLbl = isRun ? (s.mode === "paper" ? "PAPER" : "LIVE") : "OFF";
+        var pos = s.position;
+        var pend = s.pending_order;
+        var mark = Number((pos && pos.mark_price) || s.mark_price || 0);
+        var stateHtml = '<span class="badge neutral">FLAT</span>';
+        var detailTxt = "";
+        if (pos && Number(pos.entry) > 0) {
+          var side = String(pos.side || "").toUpperCase();
+          var origSl = Number(pos.orig_sl || pos.stop_loss || 0);
+          var risk = origSl > 0 ? Math.abs(Number(pos.entry) - origSl) : 0;
+          var rStr = "";
+          if (mark > 0 && risk > 1e-12) {
+            var rv = (side === "LONG" ? (mark - Number(pos.entry)) : (Number(pos.entry) - mark)) / risk;
+            rStr = ' <span class="mono ' + (rv >= 0 ? 'ok' : 'bad') + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R</span>';
+          }
+          stateHtml = badge(side + " OPEN", side === "LONG" ? "bull" : "bear") + rStr;
+          detailTxt = "Entry " + fmt(pos.entry, 2) + (mark > 0 ? " · Mark " + fmt(mark, 2) : "");
+        } else if (pend) {
+          var pSide = String(pend.side || "").toUpperCase();
+          var lim = Number(pend.limit_price != null ? pend.limit_price : pend.entry_ref || 0);
+          var dStr = (mark > 0 && lim > 0) ? (" Δ " + (((lim - mark) / mark) * 100 >= 0 ? "+" : "") + (((lim - mark) / mark) * 100).toFixed(2) + "%") : "";
+          stateHtml = badge(pSide + " LIMIT", "warn");
+          detailTxt = "@ " + fmt(lim, 2) + dStr;
+        } else {
+          var tr = s.pipeline_trace || {};
+          if (tr.in_flight) detailTxt = "Cycle running…";
+          else if (tr.gate && !tr.gate.triggered && tr.gate.blocked_reason) detailTxt = "Gate: " + humanizeCode(tr.gate.blocked_reason);
+          else if (tr.llm && tr.llm.raw_action) detailTxt = "Last LLM: " + String(tr.llm.raw_action).toUpperCase();
+          else detailTxt = isRun ? "Monitoring 1h bar" : "Loop stopped";
+        }
+        var la = ps.latest_actual;
+        var lastTxt = la
+          ? ("Last: " + String(la.exit_reason || "").toUpperCase() + " " + (la.pnl_r != null ? rowNum(la.pnl_r) + "R" : ""))
+          : "No actual trades yet";
+        return '<a class="card ov-sym-card" href="/live">' +
+          '<div class="ov-sym-head"><span class="mono ov-sym-name">' + esc(sym) + '</span><span class="ov-sym-mode' + (isRun ? ' on' : '') + '"><span class="acc-dot' + (isRun ? ' on' : '') + '"></span>' + esc(modeLbl) + '</span></div>' +
+          '<div class="ov-sym-state">' + stateHtml + '</div>' +
+          '<div class="ov-sym-detail mono">' + esc(detailTxt) + '</div>' +
+          '<div class="ov-sym-foot">' + esc(lastTxt) + '</div>' +
+        '</a>';
+      }).join("") || '<div class="card"><div class="empty">No symbols configured.</div></div>';
+
       document.getElementById("v2-latest-decisions").innerHTML = decisionTable(dec.rows || [], true, true);
       document.getElementById("v2-latest-audits").innerHTML = auditTable(aud.rows || []);
-      var ak = [["Actual closed", perfA.n], ["Actual net R", rowNum(perfA.net_r)], ["Actual PF", fmt(perfA.pf)], ["Actual worst", rowNum(perfA.worst_r)]];
-      document.getElementById("v2-actual-kpis").innerHTML = ak.map(function (x) { return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono">' + esc(x[1]) + '</span><span class="meta">executed_order · paper/live</span></div></section>'; }).join("");
-      var aa = []; Object.keys(data.per_symbol || {}).forEach(function (s) { if (data.per_symbol[s].latest_actual) aa.push(data.per_symbol[s].latest_actual); });
-      aa.sort(function (a, b) { return (b.exit_ts || b.ts) - (a.exit_ts || a.ts); });
-      document.getElementById("v2-latest-actual").innerHTML = auditTable(aa);
       document.querySelectorAll("#v2-latest-decisions tr[data-dec]").forEach(function (tr) { tr.onclick = function () { location.href = "/decisions"; }; });
-      document.querySelectorAll("#v2-latest-audits tr[data-audit], #v2-latest-actual tr[data-audit]").forEach(function (tr) { tr.onclick = function () { location.href = "/audits"; }; });
+      document.querySelectorAll("#v2-latest-audits tr[data-audit]").forEach(function (tr) { tr.onclick = function () { location.href = "/audits"; }; });
     } catch (e) { banner("v2-banner", "Load failed: " + e.message, "warn"); }
   }
 

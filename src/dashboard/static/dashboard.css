@@ -283,6 +283,29 @@ svg.chart-lg { width: 100%; height: 260px; display: block; }
 .live-account-grid .stat { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .live-account-grid .acc-hero .acc-val-lg { font-size: 21px; font-weight: 700; color: var(--text-primary); letter-spacing: -.01em; }
 .live-account-grid .acc-val { font-size: 17px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.live-account-grid .acc-val.ok { color: var(--bull); }
+.live-account-grid .acc-val.bad { color: #e07a7a; }
+.live-account-grid .ov-kpi-link { text-decoration: none; color: inherit; border-radius: 8px; padding: 4px 6px; margin: -4px -6px; transition: background 140ms ease; }
+.live-account-grid .ov-kpi-link:hover { background: rgba(255, 255, 255, 0.03); }
+
+/* Overview 5-symbol live pulse grid */
+.ov-sym-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.ov-sym-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 12px 13px; margin: 0;
+  text-decoration: none; color: inherit; min-width: 0;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+.ov-sym-card:hover { border-color: rgba(212, 163, 72, 0.55); transform: translateY(-1px); color: inherit; }
+.ov-sym-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ov-sym-name { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.ov-sym-mode { display: inline-flex; align-items: center; gap: 4px; font: 600 10px/1 var(--font-mono); color: var(--text-muted); }
+.ov-sym-mode.on { color: var(--bull); }
+.ov-sym-state { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-height: 20px; font-size: 11px; }
+.ov-sym-state .ok { color: var(--bull); font-weight: 600; }
+.ov-sym-state .bad { color: #e07a7a; font-weight: 600; }
+.ov-sym-detail { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-sym-foot { font-size: 10.5px; color: var(--text-muted); border-top: 1px solid rgba(35, 48, 67, 0.55); padding-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 980px) { .ov-sym-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .live-account-grid .acc-sub { font: 500 11px/1.35 var(--font-mono); color: var(--text-muted); white-space: normal; overflow-wrap: anywhere; }
 .live-account-grid .acc-sub.warn { color: var(--warn); font-weight: 600; }
 .live-account-grid .acc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--neutral); flex-shrink: 0; }
