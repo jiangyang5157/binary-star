@@ -312,13 +312,6 @@
     });
   }
 
-  function downloadText(name, text) {
-    var a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], {type: "text/plain;charset=utf-8"}));
-    a.download = name; a.click();
-    window.setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-  }
-
   function renderChatRequest() {
     if (!chatOut) return;
     var q = currentChatRequest;
@@ -328,8 +321,7 @@
       '<div class="small muted">decision as of ' + esc(ts(q.decision_as_of_ms)) +
       ' · input ' + esc(String(q.input_hash || "").slice(0, 16)) + '…</div>' +
       pendingSizingHtml(q) +
-      '<div class="ls-chat-actions"><button type="button" class="btn sm" id="ls-chat-copy">复制完整 prompt</button>' +
-      '<button type="button" class="btn sm" id="ls-chat-dl">下载 .txt</button></div>' +
+      '<div class="ls-chat-actions"><button type="button" class="btn sm" id="ls-chat-copy">复制完整 prompt</button></div>' +
       '<textarea id="ls-chat-reply" rows="5" placeholder="粘贴 chat 返回的原始 JSON（不要改写）"></textarea>' +
       '<div class="ls-chat-submit"><button type="button" class="btn sm primary" id="ls-chat-import">导入回复</button>' +
       '<span class="small muted" id="ls-chat-msg"></span></div>' +
@@ -339,9 +331,6 @@
       copyText(q.chat_bundle_text).then(function () {
         document.getElementById("ls-chat-msg").textContent = "已复制到剪贴板。";
       }).catch(function (e) { document.getElementById("ls-chat-msg").textContent = "复制失败：" + e; });
-    };
-    document.getElementById("ls-chat-dl").onclick = function () {
-      downloadText("llm_strategy_chat_" + q.symbol + "_" + q.request_id + ".txt", q.chat_bundle_text);
     };
     document.getElementById("ls-chat-import").onclick = function () {
       var raw = document.getElementById("ls-chat-reply").value;
