@@ -1,29 +1,26 @@
-# Multi-symbol Live Architecture（2026-12-26 Synced）
+# Multi-Symbol Live Architecture
 
-## Overview
+> Synced: **2026-12-30** · Code: `src/execution/live_loop.py`, `src/execution/live_registry.py`, `src/execution/live_snapshot.py`, `src/dashboard/api/live_routes.py`, `src/dashboard/static/dash_live.js`.
 
-- The `/live` page runs **one independent `LiveLoop` per symbol** (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`): independent thread, broker, runner, ledger, owner, position, and pending state.
-- Supports both per-symbol **Start / Stop** and batch **Start All / Stop All** backed by named multi-symbol presets (`live_presets/v2` stored in `data/live_fut_15m/live_presets.json`).
-- Single dashboard/server process (`--no-reload`); concurrent ownership is prevented via `fcntl.flock` on `data/live_fut_15m/live.lock`.
+## 1. Execution Model
 
-## Backend concurrency & safety model
+- **One independent `LiveLoop` per enabled symbol**: isolated thread, broker, runner, ledger, position, and pending state.
+- **Universe (`config/instruments.yaml`)**: 5 registered symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`); active uncorrelated live core is **`BTCUSDT`, `XAUTUSDT`, `ZECUSDT`** (`ETHUSDT` & `SOLUSDT` disabled via UI toggle, preserving historical audits).
+- **Single-process ownership**: Dashboard runs with `--no-reload`; `fcntl.flock` on `data/live_fut_15m/live.lock` prevents concurrent live owners, and `forecast.lock` serializes local TimesFM warm-worker refreshes (`10m` idle auto-exit).
 
-- **1 symbol = 1 heartbeat thread + 1 non-blocking `async_cycle` worker**:
-  - The 15-second heartbeat handles fill detection, OCO protection, and One-Shot ExitPolicy v2 without ever blocking on TimesFM or Gemini network latency.
-  - `status()` reads an immutable snapshot captured by `src/execution/live_snapshot.py` (never calls Binance on HTTP requests).
-  - Session lifecycle management lives in `src/execution/live_registry.py` (typed via `LiveLoopHandle` protocol).
-  - `stop()` signals `stop_event`, cancels pending orders in `finally:`, and joins cleanly; FastAPI `_lifespan` stops both live and paper sessions on server shutdown.
-- **Process & forecast locks**: `data/live_fut_15m/live.lock` guards live ownership; `data/live_fut_15m/forecast.lock` serializes cross-process TimesFM refreshes (`warm_worker.py`, 10-min idle auto-exit).
-- **Account aggregate**: `GET /api/live` aggregates `account` (`equity_usdt`, `open_risk_usdt`, `pending_risk_usdt`, `notional_usdt`, `open_positions`, `running_symbols`). Risk is governed per symbol via `cap_usdt` and `risk_pct` (default `1.0%`), with no global daily-loss halt or `max_concurrent_positions`.
-- **Execution pair flexibility**: each symbol maps signal data (`USDT`) to its configured `execution_symbol` (`USDT` by default; optionally `FDUSD`/`USDC` via `stablecoin_fx.py`).
+## 2. Concurrency & Safety
 
-## UI highlights (`/live` — `dash_live.js`)
+- **Two-speed loop**:
+  - **15s fast heartbeat**: monitors fills, verifies/arms exchange OCO, evaluates **One-Shot ExitPolicy v2** (`+1.0R` → close `70%` → SL `+0.15R` BE → runner TP `>= 2.0R`), and cancels stale unfilled `LIMIT`s on pre-fill TP hit (`cancel_pending_on_tp_hit`).
+  - **Non-blocking `async_cycle` worker**: runs 1h macro history refresh → Step2 Observation → Light Gate → TimesFM → LLM → Hard Guard without stalling the 15s heartbeat.
+- **Immutable snapshots**: `GET /api/live` reads snapshots from `live_snapshot.py` (including read-only `pipeline_trace` & `one_shot` state) and never calls Binance synchronously on HTTP requests.
+- **Clean shutdown**: `stop()` cancels unfilled pending orders without closing open positions or touching exchange OCOs; FastAPI `_lifespan` cleanly stops all loops on server exit.
+- **Stablecoin FX execution routing**: `BTCUSDT` executes on `BTCFDUSD` (`maker_fee_rate: 0.0`, `taker_fee_rate: 0.00075`, fail-closed `0.5%` depeg breaker via `stablecoin_fx.py`) while signals and audits remain on `BTCUSDT`.
+- **Risk sizing**: per-symbol `risk_pct` (default `1.0%`) and `cap_usdt` (caps both risk base and notional). No global daily-loss halt or `max_concurrent_positions`.
 
-- Top preset bar (`default` + custom named presets) with Save / Select / Delete and explicit-confirmation **Start All** / **Stop All**.
-- Per-symbol card: status badge (`LLM live`), `run_id`, cycles/last cycle, owner/pending/position, latest LLM decision (`ENTER` / `HOLD` + Light Gate / reason), lifecycle rail (`Selected → Pending → Entered → Protected → Closed`), price lane (`SL / Entry / TP / Mark` + unrealized R + One-Shot partial status), Risk % / Cap inputs, and auto-refresh with `inFlight` + `document.hidden` guards.
-- Real-time equity fetched at Start and on decision cycles (`1h` macro cadence), never on every 15s tick.
+## 3. Dashboard `/live` Controls (`dash_live.js`)
 
-## Verification
-
-- Verified under full suite (`pytest -q`, 410 tests passed) and `scripts/config_validate.py` (0 errors / 0 warnings).
-- Per-symbol ledgers and artifacts are isolated under `data/live_fut_15m/<SYMBOL>/`; structured logs share `data/live_fut_15m/logs/app.jsonl` via process-local locking.
+- Top mode switcher (`Live` vs `Paper Live`) + simplified **`Save` / `Start All` / `Stop All`** batch bar backed by `data/live_fut_15m/live_presets.json`.
+- Per-symbol **`Enable / Disable`** toggle (locked while running or with open/pending orders): disabled symbols collapse in place, are skipped by `Start All`, and are hidden from `/overview`.
+- Each active card displays the animated 6-node `.strat-pipe`, `pipeline_trace` status line, TradingView-style risk/reward price lane (`SL / Entry / Mark / +1R / TP`), collapsible `⚙ Config` drawer (`Risk %`, `Cap USDT`, and direct `logs ↗` deep-link to `/logs?symbol=<SYM>`).
+- Verified under `./scripts/check.sh` (**453 passed**, including 8-page desktop & `375px` mobile Chrome CDP smoke test).

@@ -1,21 +1,22 @@
-# Paper Live — Live-Page Simulation Mode（2026-12-26 Synced）
+# Paper Live — Live-Page Simulation Mode
 
-## Name & Role
+> Synced: **2026-12-30** · Code: `src/execution/paper_broker.py`, `src/execution/live_loop.py`, `src/execution/live_registry.py`.
 
-**Paper Live** (`PAPER LIVE`) simulates the exact same Pure-LLM decision, Light Gate, Hard Guard, risk sizing, and One-Shot ExitPolicy path as **Real Live** (`LIVE · real money`), without touching Binance credentials or placing real orders.
+## Role
+
+**Paper Live** (`PAPER LIVE`) simulates the exact same Pure-LLM decision, Light Gate, Hard Guard, risk sizing, and One-Shot ExitPolicy path as **Real Live**, without requiring Binance credentials or placing real orders.
 
 ## Behavior & Isolation
 
-- **Same live clock & decision pipeline**: refreshes history → Step2 Observation → Light Gate → TimesFM → LLM strategy (`config/llm_strategy.yaml`), tagged with `transport.mode = "paper"` so Paper and Real Live LLM runs never cross-contaminate each other's cooldowns or `LLMDecisionSource`.
-- **Same risk sizing & exit semantics**: uses `risk_pct` (default `1.0%`), `cap_usdt` (if set, else fixed read-only Paper equity `1000 USDT`), and `PaperBroker` with symbol cost model + 15m chronological bar replay (`_paper_tick()` replays all unseen closed bars before checking `has_open_position_fn()`).
-- **Separate ledger**: Paper Live writes strictly to `data/live_fut_15m/paper_live/<SYMBOL>/execution/ledger.jsonl`, completely isolated from Real Live (`data/live_fut_15m/<SYMBOL>/execution/ledger.jsonl`).
-- **Mode switch lock**: Paper Live and Real Live cannot run simultaneously across symbols; stop all active sessions before switching modes.
-- **No Arm/Disarm gate**: Real Live requires Binance credentials + explicit confirmation (`Start Live` / `Start All`); Paper Live requires neither.
+- **Same live clock & decision pipeline**: runs history refresh → Step2 Observation → Light Gate → TimesFM → LLM (`config/llm_strategy.yaml`), tagged `transport.mode = "paper"` so Paper and Real Live cooldowns and `LLMDecisionSource` never cross-contaminate.
+- **Same risk sizing & exit semantics**: uses `risk_pct` (default `1.0%`), `cap_usdt` (else fixed Paper equity `1000 USDT`), and `PaperBroker` with symbol cost model + 15m chronological bar replay (including `cancel_pending_on_tp_hit` and One-Shot ExitPolicy v2).
+- **Separate ledger**: writes strictly to `data/live_fut_15m/paper_live/<SYMBOL>/execution/ledger.jsonl`, fully isolated from Real Live (`data/live_fut_15m/<SYMBOL>/execution/ledger.jsonl`).
+- **Mode switch lock**: Real Live and Paper Live cannot run simultaneously; stop all active sessions and resolve pending/open orders before switching modes.
+- **No Binance keys required**: Paper Live works out of the box with only an LLM API key.
 
-## API & Analytics Read Model
+## API & Analytics
 
-- `GET /api/live` returns merged `sessions` plus `live_sessions`, `paper_sessions`, `presets`, and `account`.
-- `POST /api/live/start` (`mode=paper|live`) and `POST /api/live/start-all` (`mode=paper|live`) start Paper or Real Live loops in `strategy_mode="llm"`.
-- `POST /api/live/stop` and `POST /api/live/stop-all` stop sessions cleanly.
-- **Unified `/performance` & `/audits` views**: `basis=actual` supports `mode=live` (`Actual — Live`, default), `mode=paper` (`Actual — Paper`, derived read-only from the paper ledger via `_paper_live_actual_payloads()`), and merged `Live + Paper`, while preserving strict `mode` provenance (`actual` vs counterfactual `llm_outcome_audit`).
-- Audit precedence in `_audit_map()`: `live execution_outcome_audit > paper_live > llm_outcome_audit > legacy portfolio_outcome_audit`.
+- `GET /api/live` returns active mode `sessions` plus `live_sessions`, `paper_sessions`, `presets`, and `account`.
+- `POST /api/live/start` and `POST /api/live/start-all` accept `mode=paper|live` (skipping disabled symbols on `start-all`).
+- `/performance` & `/audits` isolate `Actual — Live` (`basis=actual&mode=live`, default), `Actual — Paper` (`basis=actual&mode=paper`, derived read-only from the paper ledger), and `LLM Audit` (`basis=llm`, `live_loop` default).
+- Audit precedence in `src/audit/store.py`: `live execution_outcome_audit > paper_live > llm_outcome_audit`.

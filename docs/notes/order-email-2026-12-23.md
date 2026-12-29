@@ -1,68 +1,36 @@
-# Order-intent email alerts (2026-12-23)
+# Email Notifications & Daily Health Digest
 
-## Trigger
+> Synced: **2026-12-30** · Code: `src/notifications/order_email.py`, `src/notifications/order_email_html.py`, `src/notifications/trade_lifecycle_email.py`, `scripts/ops_daily_digest.py`.
 
-Email is sent when a Paper Live or Live loop produces a new **ENTER decision / order intent**.
-It is intentionally **not** a TP/SL/fill email and does **not** wait for Binance fill.
+## 1. Notification Types
 
-- both modes: subject `[PAPER LIVE] ...` / `[LIVE] ...`
-- one alert per `(mode, symbol, decision_ref)` in the server process
-- async sending; SMTP failure is logged as component `email` and never blocks a loop
-- body states "not a fill confirmation"; Paper body says no real order was sent
-- if runner already has an open/pending order, body includes `RUNNER CONTEXT` warning
+All emails are sent asynchronously as `multipart/alternative` (plain text + inline-CSS mobile-friendly HTML). SMTP failures are logged under `component=email` and **never block trading loops**.
 
-## Content
+| Event | Trigger | Module |
+|---|---|---|
+| **ENTER Intent** | New `ENTER` decision (`LIMIT` or `MARKET`) in Live or Paper Live (idempotent per `mode, symbol, decision_ref`; clearly labeled not a fill confirmation) | `order_email.py` + `order_email_html.py` |
+| **FILLED** | Entry order fills and OCO protection is armed | `trade_lifecycle_email.py` |
+| **ONE-SHOT +1R** | `+1.0R` partial close (`70%`), SL moved to `+0.15R` BE, runner TP lifted | `trade_lifecycle_email.py` |
+| **CLOSED** | Final exit (`TP`, `BE`, `SL`, `MANUAL`) with realized `Net R` & `Net USDT` | `trade_lifecycle_email.py` |
+| **Daily Health Digest** | Scheduled macOS `launchd` morning summary (`08:30` daily via `scripts/ops_schedule.py`) | `scripts/ops_daily_digest.py` |
 
-Subject: `[PAPER LIVE] ORDER ENTER BTCUSDT LONG — btc_pdva_r1`
+- Subject prefixes clearly separate environments: `[LIVE]` vs `[PAPER LIVE]`.
+- Visual HTML previews live in `docs/samples/`.
 
-Body includes:
-
-- mode, symbol, side, release, strategy, priority
-- decision time (UTC), decision_ref
-- entry reference, stop loss, take profit
-- order type, risk override/intent %, reward/risk R, pending timeout
-- sizing: risk base/source, risk %, 1R USDT, qty, notional, notional cap
-- reason codes + selected evidence notes
-- runner context (open/pending/blocked) when applicable
-
-## SMTP config (.env)
+## 2. SMTP Configuration (`.env`)
 
 ```text
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=your_account@gmail.com
-SMTP_PASS=your_smtp_app_password
+SMTP_PASS=your_gmail_app_password
 SMTP_FROM=your_account@gmail.com
-SMTP_TO=you@example.com
-# optional:
-SMTP_SSL=0            # 1 for implicit TLS (usually port 465)
-SMTP_STARTTLS=1       # 0 to disable STARTTLS
+SMTP_TO=your_recipient@gmail.com
+SMTP_SSL=0
+SMTP_STARTTLS=1
 ```
 
-- No SMTP config → notifier is a no-op; no errors in the loop.
-- `.env` is loaded by dashboard server; **restart dashboard** after adding values.
-- Do not commit `.env` / passwords. `.env.example` contains commented placeholders.
-- For Gmail use an app password, not the normal account password.
-
-## Code
-
-- `src/notifications/order_email.py` — renderer + SMTP sender + idempotent async notify
-- `LiveLoop._notify_order_intent` hook is called for both paper and live cycles after an
-  ENTER `DecisionView` is read; sizing is computed from `ExecutionRunner.sizing(intent)`.
-- `tests/unit/test_order_email.py` — renderer + fake SMTP send.
-
-
-## HTML email + old main-branch env compatibility
-
-- Sends `multipart/alternative`: plain text + polished inline-CSS HTML (Gmail-friendly tables,
-  no external images/scripts, no `<style>` dependency).
-- HTML shows mode badge (blue PAPER LIVE / red LIVE), symbol+side hero, stop/entry/target cards,
-  R:R, risk %, sizing grid (qty/notional/risk base), evidence, runner context, and a clear
-  "not a fill confirmation" notice.
-- Old main-branch env names are supported as fallback:
-  `EMAIL_ADDRESS`, `EMAIL_APP_PASSWORD`, `EMAIL_SMTP_SERVER`, `EMAIL_SMTP_PORT`.
-  Recipient fallback (if SMTP_TO/EMAIL_TO absent): `jiangyang5157@gmail.com` (old main config).
-- Search result (2026-12-23): old main history `a24ae910b` had
-  `notifications.recipient_email: jiangyang5157@gmail.com` and smtp.gmail.com:587; actual
-  `EMAIL_APP_PASSWORD` is not in git or current `.env` (old env keys were removed earlier),
-  so a real send still needs the Gmail app password in `.env`.
+- If SMTP env vars are unset, notifications are a clean no-op.
+- Gmail requires an **App Password** (not account login password).
+- Never commit `.env` or credentials; restart the dashboard server after editing `.env`.
+- Test rendering/delivery manually: `python3 scripts/ops_daily_digest.py --preview --send-email`.
