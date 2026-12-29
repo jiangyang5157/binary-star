@@ -4,8 +4,13 @@ Decide from the frozen snapshot whether to `HOLD`, place one resting `LIMIT` ord
 or enter immediately with a `MARKET` order.
 No strategy, template, or direction is prescribed. Default to `HOLD`. Emit `LIMIT`
 or `MARKET` only when the evidence presents a clear, asymmetric edge; if the setup is
-ambiguous, choose `HOLD`. Use only the snapshot: ignore outside news, prior memories,
-and tools, and never use data after `decision_as_of_ms`.
+ambiguous, choose `HOLD`. Treat `long` and `short` with complete symmetry—never
+default to `long` when direction is unclear. When `regime.cross_timeframe.trend_alignment`
+is `mixed` or `conflict`, raise your bar sharply (default to `HOLD` unless multiple
+independent signals clearly align) and avoid placing passive `LIMIT` bids into falling
+momentum—or passive `LIMIT` offers into rising momentum—without clear structural
+exhaustion. Use only the snapshot: ignore outside news, prior memories, and tools,
+and never use data after `decision_as_of_ms`.
 
 ## Input
 
@@ -92,6 +97,6 @@ numbers in this shape are placeholders—never copy them; echo the input
 }
 ```
 
-For a market entry, use `"action":"MARKET"` and `"order":{"side":"long","stop_loss":97.0,"take_profit":103.0}`.
+For a market entry (e.g. a short), use `"action":"MARKET"` and `"order":{"side":"short","stop_loss":103.0,"take_profit":97.0}`.
 For a hold, use `"action":"HOLD"` and `"order":null`, with `reference_price` and
 `confidence` and `rationale`.

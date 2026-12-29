@@ -1,7 +1,7 @@
 # TODO — BinaryStar（2026-12-25 Standardized）
 
-> **Snapshot**: branch `exp` · **440+ tests passed** (`./scripts/check.sh`: `pyflakes` + `mypy` + `node --check` + `config_validate.py` + `pytest`) · full 9-stage pipeline hardened + Pure-LLM zero legacy glue.
-> **Live status**: 5-symbol Real Live LLM (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
+> **Snapshot**: branch `exp` · **451 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · full 9-stage pipeline hardened + Pure-LLM zero legacy glue.
+> **Live status**: 3-symbol uncorrelated Real Live LLM core (`BTCUSDT -> BTCFDUSD` 0% Maker, `XAUTUSDT`, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
 ---
@@ -89,7 +89,10 @@
   - Flipped `LiveLoop` / `start_live` / `start_paper_live` default `strategy_mode` to `"llm"`; removed `Python Rules` selector from `/live`, replaced `/performance` default with `Actual — Live`, and rebuilt `/data` & `/audits` for LLM-first workflows (legacy read-only artifact loaders preserved for historical files).
 
 ### 3. Strategy & Real-Money Readiness (After 10-Day 5-Symbol Live Data)
-- [ ] **10-day Live 5-symbol review**: analyze actual HOLD rate, LIMIT vs MARKET fill rate, win rate, net R, `fee_r`, MFE/MAE distribution, `valid_for_hours` distribution (consider `max_valid_for_hours` cap if LLM emits stale 48–72h limits), and per-symbol attribution (`BTC`, `ETH`, `SOL`, `XAUT`, `ZEC`) to recalibrate `cap_usdt` weights (e.g., evaluate lowering `XAUT` from `$1000` to `$600` and scaling `SOL`/`ZEC`).
+- [ ] **10-day Live 3-symbol review (`BTCFDUSD`, `XAUTUSDT`, `ZECUSDT`)**: analyze actual HOLD rate, LONG vs SHORT balance post-prompt fix, LIMIT vs MARKET fill rate, win rate, net R, `fee_r`, MFE/MAE distribution, `valid_for_hours` distribution, and run offline 3-way A/B (`24k + Flash-Lite` vs `4k + Flash-Lite` vs `4k + Flash/Pro` + TimesFM ablation) + first `scripts/evolution_run.py` cycle.
+  - *2026-12-29 First-Principles Audit notes*:
+    - **ExitPolicy vindicated**: 0-token replay on 14 resolved `live_loop` trades confirmed current `One-Shot 70% @ +1.0R + BE +0.15R` ranked #1 (`50%` win, `-3.24R` USDT / `-2.19R` 0%-Maker) vs Pure TP/SL (`-3.36R`), BE-Only (`-4.63R`), and `50% @ +1.2R` (`-5.97R`). Keep One-Shot unchanged.
+    - **Prompt long-bias fixed live (hot-reloaded via `prompt_hash`)**: 65% of live orders (`13/20`) had fired in `mixed`/`conflict` chop with `11 LONG vs 2 SHORT`, reinforced by two `"side":"long"` JSON examples in `config/prompts/llm_strategy_v1.md`. Balanced examples (`LIMIT long` + `MARKET short`) and added explicit symmetry & `mixed`/`conflict` restraint guidance.
 - [x] **Live-only One-Shot Exit Management (`ExitPolicy` v2 — implemented in `config/execution.yaml -> one_shot_exit`)**:
   - Calibrated from 165-point 60d same-source Gemini Flash MFE study (`research/llm_eval/exit_study_v2/report.md`): **50% of baseline SL losers reached `≥ +1.0R` before reversing**; 15s one-shot 70% partial TP + BE `+0.15R` + `max(orig_tp, 2.0R)` flipped Net R from `-8.31R` → **`+0.80R`** (`+9.11R` swing) and cut Max DD by 68% (`8.31R → 2.69R`).
   - Runs on the **15-second fast heartbeat** (`LiveLoop` / `ExecutionRunner` only; never touches `/tools` manual OTOCO), persists `partial_exit` in `ExecutionLedger` for restart idempotency, falls back to pure breakeven if split `< min_order_qty` or `< $10`, and preserves multi-layer OCO/emergency-close fallbacks so no position is ever left naked.
