@@ -78,20 +78,20 @@ def config_fingerprint(project_root: Optional[Path] = None) -> Dict[str, Any]:
 
 
 def utc_session_label(ts_ms: Optional[int]) -> str:
-    """Map UTC timestamp ms to coarse trading session: asia (00-07), europe (08-13), us (14-21), late (22-23)."""
+    """Map UTC timestamp ms to trading session aligned with Observation builder: asia (00-06), europe (07-12), us (13-20), late (21-23)."""
     if not ts_ms:
         return "unknown"
     try:
         hr = datetime.fromtimestamp(int(ts_ms) / 1000.0, tz=timezone.utc).hour
     except Exception:  # noqa: BLE001
         return "unknown"
-    if 0 <= hr < 8:
+    if 0 <= hr < 7:
         return "asia"
-    if 8 <= hr < 14:
+    if 7 <= hr < 13:
         return "europe"
-    if 14 <= hr < 22:
+    if 13 <= hr < 21:
         return "us"
-    return "late_us"
+    return "late"
 
 
 def sanitize_confidence(conf: Any) -> Optional[float]:

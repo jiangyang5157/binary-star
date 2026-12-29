@@ -47,18 +47,43 @@ def test_render_one_shot_email_split_and_pure_be():
 
 
 def test_render_trade_closed_email_two_leg_one_shot():
+    # Real combined-total contract: BinanceMarginBroker & PaperBroker emit total_qty (100%)
+    # and blended weighted-average exit_price across both legs.
+    pe_qty, pe_px = 0.4454, 1581.0
+    leg2_qty, leg2_px = 0.1909, 1595.0
+    total_qty = pe_qty + leg2_qty  # 0.6363
+    blended_exit_px = (pe_qty * pe_px + leg2_qty * leg2_px) / total_qty
     subj, text, html = tle.render_trade_closed_email(
         symbol="ETHUSDT", mode="live", execution_ref="ex_cl_1",
-        side="LONG", entry_price=1571.5, exit_price=1595.0, exit_qty=0.1909,
+        side="LONG", entry_price=1571.5, exit_price=blended_exit_px, exit_qty=total_qty,
         exit_reason="tp", fee_usd=1.50, stop_loss=1562.0,
         fill_ts=1798283100000, close_ts=1798290300000, bars_held=8,
-        partial_exit={"split_executed": True, "partial_qty": 0.4454, "price": 1581.0},
+        partial_exit={"split_executed": True, "partial_qty": pe_qty, "price": pe_px},
     )
     # Leg1: (1581-1571.5)*0.4454 = +4.2313; Leg2: (1595-1571.5)*0.1909 = +4.48615 -> gross 8.71745 - 1.50 = +7.22
-    assert subj.startswith("[LIVE] CLOSED ETHUSDT +$7.22") and subj.endswith("· TP")
-    assert "One-Shot 2-leg:" in text and "Held" not in text and "Hold time: 2h" in text
+    # Init risk = (1571.5 - 1562.0) * 0.6363 = 6.04485 -> net_r = 7.21745 / 6.04485 = +1.19R (NOT double-counted!)
+    assert subj == "[LIVE] CLOSED ETHUSDT +$7.22 (+1.19R) · TP"
+    assert "One-Shot 2-leg:" in text and "0.1909 ETH @ 1595 (+$4.49)" in text
+    assert "0.4454 ETH @ 1581 (+$4.23)" in text
+    assert "Held" not in text and "Hold time: 2h" in text
     assert "One-Shot 2-Leg Breakdown" in html and "+$7.22" in html and "2h" in html
+    assert "0.6363 ETH" in html
     assert "<script" not in html and "http://" not in html and "https://" not in html
+
+
+def test_render_trade_closed_email_total_qty_le_partial_fallback():
+    # Edge case: total_qty <= pe_qty (e.g. partial closed whole position or rounding dust)
+    # Must NOT divide by zero or show negative Leg 2; authoritative total_qty/total_gross preserved.
+    subj, text, html = tle.render_trade_closed_email(
+        symbol="ETHUSDT", mode="live", execution_ref="ex_cl_edge",
+        side="LONG", entry_price=1571.5, exit_price=1581.0, exit_qty=0.4454,
+        exit_reason="tp", fee_usd=0.50, stop_loss=1562.0,
+        partial_exit={"split_executed": True, "partial_qty": 0.4454, "price": 1581.0},
+    )
+    # Gross = (1581 - 1571.5) * 0.4454 = +4.2313 -> Net = +3.73
+    assert subj.startswith("[LIVE] CLOSED ETHUSDT +$3.73")
+    assert "One-Shot 2-leg:" not in text
+    assert "One-Shot 2-Leg Breakdown" not in html
 
 
 def test_runner_fires_lifecycle_emails_only_when_enabled(tmp_path, monkeypatch):
@@ -101,3 +126,12 @@ def test_runner_fires_lifecycle_emails_only_when_enabled(tmp_path, monkeypatch):
     assert sent[1][1]["split_executed"] is True
     assert sent[2][1]["exit_reason"] == "tp"
     assert sent[2][1]["partial_exit"]["split_executed"] is True
+    # Render PaperBroker's real combined payload and verify zero double-counting:
+    # Entry=100, SL=90, Leg1=70%@110 (+7/u), Leg2=30%@120 (+6/u) -> blended exit=113, gross = 13 * qty
+    closed_kw = sent[2][1]
+    c_subj, c_text, _ = tle.render_trade_closed_email(**closed_kw)
+    expected_gross = (closed_kw["exit_price"] - closed_kw["entry_price"]) * closed_kw["exit_qty"]
+    expected_net = expected_gross - closed_kw["fee_usd"]
+    assert f"+${expected_net:.2f}" in c_subj
+    assert "One-Shot 2-leg:" in c_text
+    assert "@ 120" in c_text

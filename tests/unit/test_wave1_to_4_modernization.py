@@ -281,8 +281,10 @@ def test_llm_outcome_audit_and_modernized_dashboard_apis(tmp_path, monkeypatch):
     assert row["order_type"] == "limit"
     assert "manual_n" in aud["counts"]
 
-    # Inspect /api/performance?basis=llm (dynamic by_symbol + by_order_type + one_shot_rate)
-    perf = c.get("/api/performance", params={"basis": "llm"}).json()
+    # Inspect /api/performance?basis=llm: live_loop-only by default, include_single=true includes chat_manual
+    perf_live_only = c.get("/api/performance", params={"basis": "llm"}).json()
+    assert perf_live_only["n"] == 0 and perf_live_only["include_single"] is False
+    perf = c.get("/api/performance", params={"basis": "llm", "include_single": "true"}).json()
     assert perf["n"] == 1 and perf["be_n"] == 1 and perf["partial_n"] == 1
     assert perf["one_shot_rate"] == 1.0
     assert "SOLUSDT" in perf["by_symbol"] and perf["by_symbol"]["SOLUSDT"]["be_n"] == 1

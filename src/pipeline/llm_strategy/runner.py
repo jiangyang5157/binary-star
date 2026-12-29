@@ -53,6 +53,15 @@ def _strip_json_fences(text: str) -> str:
     return m.group(1).strip() if m else s
 
 
+def _reject_json_constant(val: str) -> Any:
+    raise ValueError(f"non-finite JSON constant not allowed: {val}")
+
+
+def _sanitize_public_params(params: dict) -> dict:
+    """Strip transport URLs and internal fallback config consistently with request_hash."""
+    return {k: v for k, v in (params or {}).items() if k not in ("base_url", "fallback")}
+
+
 def load_prompt_text(cfg: dict) -> str:
     p = Path(resolve_project_root()) / cfg["prompt_path"]
     return p.read_text(encoding="utf-8")
@@ -152,7 +161,7 @@ def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
             if raw_fb.get("retry_503_delay_seconds") is not None and str(raw_fb.get("retry_503_delay_seconds")).strip() != "":
                 fb_params["retry_503_delay_seconds"] = float(raw_fb["retry_503_delay_seconds"])
             params["fallback"] = fb_params
-    public_params = {k: v for k, v in params.items() if k not in ("base_url", "fallback")}
+    public_params = _sanitize_public_params(params)
     return {"input": inp, "messages": messages, "params": params,
             "prompt_hash": ph, "prompt_id": prompt_id,
             "request_hash": sha256_text(canonical_json({"messages": messages, "params": public_params})),
@@ -286,7 +295,7 @@ def build_run_record(symbol: str, plan: dict, *, run_id: str,
     """Build the shared LLMStrategyRun envelope (response is added later)."""
     inp = plan["input"]
     params = plan["params"]
-    public_params = {k: v for k, v in params.items() if k != "base_url"}
+    public_params = _sanitize_public_params(params)
     try:
         from src.evolution.telemetry import config_fingerprint
         cfg_fp = config_fingerprint()
@@ -335,7 +344,7 @@ def finalize_model_response(symbol: str, record: dict, content, *,
     finish_reason = str(meta.get("finish_reason") or "").strip().upper()
     is_truncated = finish_reason in _TRUNCATED_FINISH_REASONS
     try:
-        parsed = json.loads(_strip_json_fences(content))
+        parsed = json.loads(_strip_json_fences(content), parse_constant=_reject_json_constant)
     except Exception as exc:
         record["status"] = "error" if is_truncated else "invalid"
         if is_truncated:

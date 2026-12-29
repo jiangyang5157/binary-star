@@ -20,6 +20,27 @@ from src.execution.brokers import Broker
 from src.execution.protocols import OneShotRunnerHost, accepts_kwarg as _accepts_kwarg
 
 
+def _extract_order_fill_price(order: Any, broker: Any) -> float:
+    """Extract weighted fill price from an exchange order response, normalized to canonical quote."""
+    if not isinstance(order, dict):
+        return 0.0
+    try:
+        ex_q = float(order.get("executedQty") or 0.0)
+        cum_q = float(order.get("cummulativeQuoteQty") or 0.0)
+        raw_px = (cum_q / ex_q) if (ex_q > 0 and cum_q > 0) else float(order.get("price") or 0.0)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return 0.0
+    if raw_px <= 0:
+        return 0.0
+    norm = getattr(broker, "normalize_exec_price", None)
+    if callable(norm):
+        try:
+            return float(norm(raw_px))
+        except Exception:  # noqa: BLE001
+            return raw_px
+    return raw_px
+
+
 def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
     """Execute one tick of the One-Shot partial TP + BE state machine for ``runner``."""
     eval_fn = getattr(runner.exit_policy, "evaluate_one_shot", None)
@@ -129,29 +150,35 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
     split_executed = False
     partial_filled_qty = 0.0
     partial_order_id: Optional[str] = None
+    partial_exec_price = current_price
+    step_c_ambiguous = False
+    partial_cid: Optional[str] = None
 
     # Step C: Execute partial market close (if split is feasible above min_order_qty / min_notional)
     if plan.can_split and plan.partial_qty > 0:
         partial_fn = getattr(runner.broker, "place_partial_close_order", None)
         if callable(partial_fn):
-            cid = make_client_order_id(ref + "_ptp")
+            partial_cid = make_client_order_id(ref + "_ptp")
             filled_q = None
+            resolved_order: Optional[dict] = None
             try:
                 if _accepts_kwarg(partial_fn, "client_order_id"):
-                    filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty, client_order_id=cid)
+                    filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty, client_order_id=partial_cid)
                 else:
                     filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty)
             except AmbiguousOrderError as exc:
+                step_c_ambiguous = True
                 runner._log("one_shot_partial_ambiguous", level="warn", execution_ref=ref,
-                            client_order_id=cid, detail=str(exc)[:160])
+                            client_order_id=partial_cid, detail=str(exc)[:160])
                 resolver = getattr(runner.broker, "resolve_submitted_order", None)
-                if callable(resolver) and cid:
+                if callable(resolver) and partial_cid:
                     try:
-                        ostatus, order = resolver(runner.symbol, cid)
+                        ostatus, order = resolver(runner.symbol, partial_cid)
                         if ostatus == "found" and isinstance(order, dict):
                             ex_q = float(order.get("executedQty") or 0.0)
                             if ex_q > 0:
                                 filled_q = ex_q
+                                resolved_order = order
                                 if order.get("orderId") is not None:
                                     partial_order_id = str(order.get("orderId"))
                     except Exception:  # noqa: BLE001
@@ -168,6 +195,12 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
                         raw_poid = getattr(runner.broker, "_last_partial_order_id", None)
                     if raw_poid is not None:
                         partial_order_id = str(raw_poid)
+                order_resp = resolved_order if isinstance(resolved_order, dict) else getattr(
+                    getattr(runner.broker, "client", None), "_last_order_response", None
+                )
+                actual_px = _extract_order_fill_price(order_resp, runner.broker)
+                if actual_px > 0:
+                    partial_exec_price = actual_px
             else:
                 runner._log("one_shot_partial_fallback_be", level="warn", execution_ref=ref,
                             requested_qty=plan.partial_qty)
@@ -197,7 +230,7 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
         if split_executed:
             est_rem = max(0.0, float(pos.qty) - float(partial_filled_qty))
             runner.ledger.record_partial_exit(
-                ref, ts=now_ms, price=current_price,
+                ref, ts=now_ms, price=partial_exec_price,
                 partial_qty=partial_filled_qty, remaining_qty=est_rem,
                 new_sl=float(plan.new_sl), new_tp=float(plan.new_tp),
                 split_executed=True, mode=runner.mode,
@@ -210,11 +243,45 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
             runner._open["partial_done"] = True
         return
 
+    # If Step C was AmbiguousOrderError and Step D shows qty dropped >= min_order_qty,
+    # re-query resolve_submitted_order once (or infer split_executed from the qty drop).
+    if step_c_ambiguous and not split_executed:
+        rem_q_now = float(pos_rem.qty) if pos_rem is not None else 0.0
+        dropped_qty = float(pos.qty) - rem_q_now
+        min_q = float(getattr(runner.executor_cfg, "min_order_qty", 0.0) or 0.0)
+        if dropped_qty > 1e-12 and (min_q <= 0 or dropped_qty >= min_q):
+            re_found = False
+            resolver = getattr(runner.broker, "resolve_submitted_order", None)
+            if callable(resolver) and partial_cid:
+                try:
+                    ostatus, order = resolver(runner.symbol, partial_cid)
+                    if ostatus == "found" and isinstance(order, dict):
+                        ex_q = float(order.get("executedQty") or 0.0)
+                        if ex_q > 0:
+                            split_executed = True
+                            partial_filled_qty = ex_q
+                            if order.get("orderId") is not None:
+                                partial_order_id = str(order.get("orderId"))
+                            actual_px = _extract_order_fill_price(order, runner.broker)
+                            if actual_px > 0:
+                                partial_exec_price = actual_px
+                            re_found = True
+                except Exception:  # noqa: BLE001
+                    re_found = False
+            if not re_found:
+                split_executed = True
+                partial_filled_qty = dropped_qty
+                runner._log(
+                    "one_shot_partial_inferred_from_qty", level="warn",
+                    execution_ref=ref, dropped_qty=dropped_qty,
+                    prev_qty=float(pos.qty), rem_qty=rem_q_now,
+                )
+
     if pos_rem is None:
         # Entire position confirmed closed (or dust below tolerance): record partial_exit & clear needs_protect.
         runner._open["needs_protect"] = False
         runner.ledger.record_partial_exit(
-            ref, ts=now_ms, price=current_price,
+            ref, ts=now_ms, price=partial_exec_price,
             partial_qty=partial_filled_qty, remaining_qty=0.0,
             new_sl=plan.new_sl, new_tp=plan.new_tp,
             split_executed=split_executed, mode=runner.mode,
@@ -227,7 +294,7 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
             )
         runner._open["partial_done"] = True
         runner._log("one_shot_partial_closed_all", execution_ref=ref,
-                    price=current_price, partial_qty=partial_filled_qty)
+                    price=partial_exec_price, partial_qty=partial_filled_qty)
         return
 
     # Step E: Protect remaining position with new BE SL + runner TP OCO (zero naked path!).
@@ -270,7 +337,7 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
 
     # Step F: Persist one-shot state to ledger + broker tracker (strictly once!)
     runner.ledger.record_partial_exit(
-        ref, ts=now_ms, price=current_price,
+        ref, ts=now_ms, price=partial_exec_price,
         partial_qty=partial_filled_qty, remaining_qty=float(pos_rem.qty),
         new_sl=eff_sl, new_tp=eff_tp,
         split_executed=split_executed, mode=runner.mode,
@@ -287,6 +354,7 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
         execution_ref=ref,
         trigger_price=plan.trigger_price,
         current_price=current_price,
+        exec_price=partial_exec_price,
         split_executed=split_executed,
         partial_qty=partial_filled_qty,
         remaining_qty=float(pos_rem.qty),
@@ -298,7 +366,7 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
     if callable(notify_fn):
         notify_fn(
             ref,
-            exec_price=current_price,
+            exec_price=partial_exec_price,
             partial_qty=partial_filled_qty,
             remaining_qty=float(pos_rem.qty),
             new_sl=eff_sl,

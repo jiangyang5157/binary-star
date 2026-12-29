@@ -1,6 +1,6 @@
 # Structured Logging Design (`app.jsonl`)
 
-> Synced: **2026-12-30** · Code: `src/ops/run_log.py`, `scripts/log_query.py`, `src/dashboard/static/dashboard.js` (`initLogs`).
+> Synced: **2026-12-30** · Code: `src/utils/run_log.py`, `scripts/log_query.py`, `src/dashboard/static/dashboard.js` (`initLogs`).
 
 ## 1. Storage & Guarantees
 

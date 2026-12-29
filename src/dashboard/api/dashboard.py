@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from src.audit.store import dedup_actual_audits
 from src.dashboard.api import analytics_routes as _analytics_routes
 from src.dashboard.api import live_routes as _live_routes
 from src.dashboard.api.common import (
@@ -81,9 +82,13 @@ def dashboard_overview() -> dict:
             latest_dec["audit"] = _audit_outcome_view(a) if a else None
         audits = [_audit_outcome_view(a) for k, a in amap.items() if k[0] == s]
         audits.sort(key=lambda x: x["ts"], reverse=True)
-        actuals = [_audit_outcome_view(a) for a in artifacts.list_artifacts("execution_outcome_audit", s)]
+        live_actuals = [
+            _audit_outcome_view(a)
+            for a in dedup_actual_audits(artifacts.list_artifacts("execution_outcome_audit", s))
+        ]
+        seen_live_refs = {r.get("execution_ref") for r in live_actuals if r.get("execution_ref")}
         paper_actuals = [r for r in paper_rows if r.get("symbol") == s]
-        actuals += paper_actuals
+        actuals = live_actuals + [r for r in paper_actuals if r.get("execution_ref") not in seen_live_refs]
         actuals.sort(key=lambda x: int(x.get("exit_ts") or x.get("ts") or 0), reverse=True)
         out["per_symbol"][s] = {
             "source_stage": LLM_SOURCE_STAGE if llm_rows else "none",

@@ -111,6 +111,7 @@ flowchart TD
 
 ### Prerequisites
 - **Python 3.12+** (tested on Python 3.12–3.14)
+- **Node.js** *(optional, for development/testing)*: used by `./scripts/check.sh` (`node --check`) and JS unit tests
 - **LLM API key**: `GEMINI_API_KEY` (default) or `DEEPSEEK_API_KEY`
 - **Local TimesFM 3.0** *(optional but recommended)*: macOS Apple Silicon (MLX backend) + ~1.5 GB disk space
 - **Binance Cross Margin API keys** *(optional)*: only needed for **Real Live**; **Paper Live** works out of the box without exchange keys
@@ -140,6 +141,7 @@ Edit `.env` and fill in what you need:
 | `DEEPSEEK_API_KEY` | Optional DeepSeek preset / auto-fallback | Enables stateless per-call failover from Gemini on 5xx/429 (`fallback:` in `config/llm_strategy.yaml`) |
 | `BINANCE_API_KEY` / `BINANCE_API_SECRET` | **Real Live** & manual margin CLI only | Leave blank to use **Paper Live** safely |
 | `FORECAST_PYTHON` | Custom TimesFM interpreter path | Defaults to `.venv-forecast/bin/python` |
+| `DASHBOARD_TOKEN` | Optional HTTP Basic Auth | When set, requires HTTP Basic Auth on all Dashboard routes/APIs (any username, password = token); leave unset for passwordless local-only use |
 | `SMTP_*` | Optional mobile Gmail alerts & daily digest | Full HTML trade lifecycle (`ENTER → FILLED → ONE-SHOT +1R → CLOSED`) + Daily Health Digest |
 
 ### 3. Install TimesFM 3.0 Dependencies & Local Weights
@@ -189,7 +191,7 @@ snapshot_download(
 ### 4. Validate Configs & Run Quality Gate
 
 ```bash
-./scripts/check.sh                   # pyflakes + full src/ mypy + JS syntax + config_validate.py + 453 tests (incl. 8-page Chrome CDP smoke)
+./scripts/check.sh                   # pyflakes + full src/ mypy + JS syntax + config_validate.py + 484 tests (incl. 8-page Chrome CDP smoke)
 ```
 
 ### 5. Launch Dashboard & Start Paper Live
@@ -252,4 +254,4 @@ python3 scripts/manual_margin_order.py status --symbol BTCUSDT
 | [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) | Detailed module layout & verified baseline |
 | [`TODO.md`](TODO.md) | Roadmap, 4-layer evolution principles & completed audit history |
 
-> **Security & Risk Notice**: BinaryStar binds to `127.0.0.1` only—do not expose port `8123` publicly without adding authentication. Automated cryptocurrency margin trading carries significant financial risk; always verify with **Paper Live** and small `cap_usdt` first.
+> **Security & Risk Notice**: BinaryStar binds to `127.0.0.1` only—if you ever expose port `8123` beyond localhost (e.g. via reverse proxy/tunnel), set `DASHBOARD_TOKEN` in `.env` to enable built-in HTTP Basic Auth. Automated cryptocurrency margin trading carries significant financial risk; always verify with **Paper Live** and small `cap_usdt` first.

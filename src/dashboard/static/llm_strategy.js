@@ -170,10 +170,10 @@
         ' 条 <span class="small muted">where the level sits; no protected/invalid verdict</span></summary>' +
         '<div class="table-wrap"><table class="table compact"><thead><tr><th>Level</th><th>Source / timeframe</th><th class="num">Price</th><th>Relation</th><th class="num">Entry Δ ATR</th></tr></thead><tbody>' +
         levels.map(function (l) {
-          return "<tr><td>" + esc(l.name) + "</td><td>" + esc(l.source) + "<br><span class=\"small muted\">" +
+          return '<tr><td data-label="Level">' + esc(l.name) + '</td><td data-label="Source / timeframe">' + esc(l.source) + '<br><span class="small muted">' +
             esc(l.timeframe) + " · " + esc((l.sources || []).join(",") || "—") + "</span></td>" +
-            '<td class="num">' + esc(num(l.price, 2)) + "</td><td>" + esc(relationText(l)) + "</td>" +
-            '<td class="num">' + esc(num(l.distance_from_entry_atr_micro, 2)) + "</td></tr>";
+            '<td class="num" data-label="Price">' + esc(num(l.price, 2)) + '</td><td data-label="Relation">' + esc(relationText(l)) + "</td>" +
+            '<td class="num" data-label="Entry Δ ATR">' + esc(num(l.distance_from_entry_atr_micro, 2)) + "</td></tr>";
         }).join("") + "</tbody></table></div></details>";
     }
     var fc = (f.forecast_context || {}).targets || {};
@@ -188,9 +188,9 @@
             extra = "risk " + esc(num(x.risk_pct_over_q50_span, 2)) + "× · reward " + esc(num(x.reward_pct_over_q50_span, 2)) + "×";
           }
           var unit = x.unit === "high_low_span_pct" ? " high-low span" : " hourly RMS";
-          return "<tr><td>" + esc(id) + '<br><span class="small muted">' + esc(x.horizon_hours) + "h" + esc(unit) + "</span></td>" +
-            '<td class="num">' + esc(num(x.q10, 2)) + "</td><td class=\"num\">" + esc(num(x.q50, 2)) +
-            '</td><td class="num">' + esc(num(x.q90, 2)) + "</td><td>" + extra + "</td></tr>";
+          return '<tr><td data-label="Target">' + esc(id) + '<br><span class="small muted">' + esc(x.horizon_hours) + "h" + esc(unit) + "</span></td>" +
+            '<td class="num" data-label="q10">' + esc(num(x.q10, 2)) + '</td><td class="num" data-label="q50">' + esc(num(x.q50, 2)) +
+            '</td><td class="num" data-label="q90">' + esc(num(x.q90, 2)) + '</td><td data-label="Order distances">' + extra + "</td></tr>";
         }).join("") + "</tbody></table></div></details>";
     }
     html += '<details class="ls-more"><summary>Python facts JSON</summary><pre class="ls-json">' +
@@ -506,9 +506,10 @@
   }
 
   function loadLatest() {
-    if (!sel.value) return;
-    getJSON("/api/tools/llm-strategy/latest?symbol=" + encodeURIComponent(sel.value)).then(function (r) {
-      if (!r.ok) return;
+    var sym = sel.value;
+    if (!sym) return;
+    getJSON("/api/tools/llm-strategy/latest?symbol=" + encodeURIComponent(sym)).then(function (r) {
+      if (!r.ok || sel.value !== sym) return;
       if (!channelInitialized && r.body.channel && chSel) {
         chSel.value = r.body.channel;
         channelInitialized = true;
@@ -568,7 +569,12 @@
     confirmCancel.onclick = function () { confirmDialog.close(); };
   }
 
-  getJSON("/api/bindings").then(function (r) {
+  var bindingsProm = (window.BSv2 && typeof window.BSv2.getBindings === "function")
+    ? window.BSv2.getBindings().then(function (b) { return { ok: true, status: 200, body: b }; }).catch(function () { return { ok: false, status: 0, body: {} }; })
+    : (window.__bsBindingsPromise
+      ? window.__bsBindingsPromise.then(function (b) { return { ok: true, status: 200, body: b }; }).catch(function () { return { ok: false, status: 0, body: {} }; })
+      : getJSON("/api/bindings"));
+  bindingsProm.then(function (r) {
     if (!r.ok) return;
     (r.body.symbols || []).forEach(function (s) {
       var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o);

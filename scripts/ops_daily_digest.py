@@ -25,12 +25,12 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(ROOT_DIR / ".env")
 
+from src.audit.store import dedup_actual_audits, is_filled_audit, load_actual_audits  # noqa: E402
 from src.evolution.telemetry import read_gate_events  # noqa: E402
 from src.notifications.ops_digest_email import render_daily_digest_email, send_ops_email  # noqa: E402
 from src.pipeline.data import load_system_config  # noqa: E402
 from src.pipeline.llm_strategy.runner import list_runs  # noqa: E402
 from src.pipeline.symbol_config import load_instruments  # noqa: E402
-from src.store import artifacts  # noqa: E402
 from src.store.paths import data_root_for  # noqa: E402
 from src.utils.run_log import log_event, read_logs  # noqa: E402
 
@@ -50,7 +50,9 @@ def _dir_bytes(path: Path) -> int:
 
 def _summarize_actual_audits(audits: list[dict], *, since_ms: int) -> dict[str, Any]:
     rows = []
-    for a in audits:
+    for a in dedup_actual_audits(audits):
+        if not is_filled_audit(a):
+            continue
         o = a.get("outcome") or {}
         if str(o.get("mode") or "live").lower() != "live":
             continue
@@ -117,8 +119,10 @@ def collect_daily_snapshot(
     except Exception as exc:  # noqa: BLE001
         alerts.append(f"Dashboard unreachable ({dashboard_url}): {type(exc).__name__}: {str(exc)[:120]}")
 
-    # 2) Per-symbol status, 24h gate & LLM counts, and actual audits
-    all_actual: list[dict] = []
+    # 2) Per-symbol status, 24h gate & LLM counts, and deduplicated live actual audits
+    all_actual: list[dict] = load_actual_audits(
+        expected_syms, cfg, include_live=True, include_paper=False, include_unfilled=False, with_bars=False
+    )
     sym_rows: list[dict[str, Any]] = []
     hits_24h = misses_24h = cd_24h = llm_24h = fb_24h = 0
     equities: list[float] = []
@@ -153,7 +157,6 @@ def collect_daily_snapshot(
         llm_24h += s_llm
         fb_24h += s_fb
 
-        all_actual.extend(artifacts.list_artifacts("execution_outcome_audit", sym, cfg))
         sym_rows.append({
             "symbol": sym,
             "running": running,

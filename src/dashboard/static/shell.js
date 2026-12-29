@@ -14,7 +14,17 @@
       return r.json();
     });
   }
-  window.BSv2 = { getJSON: getJSON, util: { esc: esc }, getState: function () { return null; }, onState: function () {}, onConn: function () {}, datasetBanner: function () {} };
+  var _bindingsPromise = null;
+  function getBindings() {
+    if (!_bindingsPromise) {
+      _bindingsPromise = getJSON("/api/bindings").catch(function (e) {
+        _bindingsPromise = null;
+        throw e;
+      });
+    }
+    return _bindingsPromise;
+  }
+  window.BSv2 = { getJSON: getJSON, getBindings: getBindings, util: { esc: esc }, getState: function () { return null; }, onState: function () {}, onConn: function () {}, datasetBanner: function () {} };
 
   // sidebar env/version/commit from the small meta endpoint (no old health/gate/SSE)
   getJSON("/api/meta").then(function (m) {

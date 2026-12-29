@@ -16,12 +16,54 @@ import math
 from typing import Any, Optional
 
 from src.execution.executor import ExecutorConfig, buffered_sl, entry_side, load_executor_config, target_qty
-from src.pipeline.symbol_config import load_symbol_config
-from src.utils.symbol_utils import resolve_symbol
+from src.pipeline.symbol_config import execution_symbol_for, load_symbol_config
+from src.utils.symbol_utils import get_quote_currency, resolve_symbol, split_symbol
 
 
 class ManualOrderError(ValueError):
     """Validation or exchange precondition error for a manual margin action."""
+
+
+def _resolve_exec_symbol(symbol: str) -> str:
+    """Resolve a user symbol input to its real Binance execution symbol.
+
+    Canonical / default-quote symbols (e.g. ``BTC``, ``BTCUSDT``) route through
+    ``execution_symbol_for()`` (e.g. ``BTCFDUSD`` when configured in instruments.yaml),
+    while explicit non-default stablecoin pairs (e.g. ``BTCFDUSD``, ``BTCUSDC``) are
+    preserved verbatim.
+    """
+    sym = resolve_symbol(symbol)
+    _, quote = split_symbol(sym)
+    if quote != get_quote_currency().upper():
+        return sym
+    return execution_symbol_for(sym)
+
+
+def _normalize_open_order(o: Any) -> dict:
+    """Normalize either a raw Binance order dict or a MarginOrder dataclass."""
+    if isinstance(o, dict):
+        return {
+            "orderId": o.get("orderId", o.get("order_id")),
+            "orderListId": o.get("orderListId", o.get("order_list_id")),
+            "side": o.get("side"),
+            "type": o.get("type"),
+            "price": o.get("price"),
+            "stopPrice": o.get("stopPrice", o.get("stop_price")),
+            "origQty": o.get("origQty", o.get("orig_qty")),
+            "executedQty": o.get("executedQty", o.get("executed_qty")),
+            "status": o.get("status"),
+        }
+    return {
+        "orderId": getattr(o, "order_id", getattr(o, "orderId", None)),
+        "orderListId": getattr(o, "order_list_id", getattr(o, "orderListId", None)),
+        "side": getattr(o, "side", None),
+        "type": getattr(o, "type", None),
+        "price": getattr(o, "price", None),
+        "stopPrice": getattr(o, "stop_price", getattr(o, "stopPrice", None)),
+        "origQty": getattr(o, "orig_qty", getattr(o, "origQty", None)),
+        "executedQty": getattr(o, "executed_qty", getattr(o, "executedQty", None)),
+        "status": getattr(o, "status", None),
+    }
 
 
 def _close_quietly(client: Any) -> None:
@@ -75,7 +117,7 @@ def floor_qty(qty: float, precision_qty: int) -> float:
 def compute_sl_limit_price(symbol: str, side: str, stop_loss: float,
                            cfg: Optional[ExecutorConfig] = None) -> float:
     """Compute buffered stop-limit price using instrument config (no Step4 dep)."""
-    sym = resolve_symbol(symbol)
+    sym = _resolve_exec_symbol(symbol)
     ex = cfg or load_executor_config(sym)
     return float(buffered_sl(_positive(stop_loss, "stop_loss"), ex.sl_slippage_buffer, normalize_side(side)))
 
@@ -103,7 +145,7 @@ def resolve_qty(symbol: str, *, qty: Optional[float] = None,
                 entry: Optional[float] = None, stop_loss: Optional[float] = None,
                 cfg: Optional[ExecutorConfig] = None) -> tuple[float, dict]:
     """Resolve and floor executable qty from explicit qty OR (cap_usdt, risk_pct)."""
-    sym = resolve_symbol(symbol)
+    sym = _resolve_exec_symbol(symbol)
     ex = cfg or load_executor_config(sym)
     if qty is not None and (cap_usdt is not None or risk_pct is not None):
         raise ManualOrderError("specify either qty or (cap_usdt + risk_pct), not both")
@@ -146,7 +188,7 @@ def _symbol_tolerance(symbol: str) -> float:
 
 def get_symbol_status(symbol: str, *, client: Any = None) -> dict:
     """Read-only Binance Cross Margin snapshot for one symbol."""
-    sym = resolve_symbol(symbol)
+    sym = _resolve_exec_symbol(symbol)
     ex = load_executor_config(sym)
     tol = _symbol_tolerance(sym)
     owns = client is None
@@ -154,7 +196,8 @@ def get_symbol_status(symbol: str, *, client: Any = None) -> dict:
     try:
         ticker = float(client.get_ticker_price(sym) or 0.0)
         pos = client.get_symbol_position(sym)
-        open_orders = client.get_open_orders(sym) or []
+        open_fn = getattr(client, "get_open_orders", None) or getattr(client, "get_active_orders", None)
+        open_orders = (open_fn(sym) if callable(open_fn) else []) or []
         net_raw = float(pos.net_qty) if pos is not None else 0.0
         is_flat = abs(net_raw) < tol
         side = "FLAT" if is_flat else ("LONG" if net_raw > 0 else "SHORT")
@@ -182,20 +225,7 @@ def get_symbol_status(symbol: str, *, client: Any = None) -> dict:
             "precision_price": ex.precision_price,
             "min_order_qty": ex.min_order_qty,
             "open_orders_count": len(open_orders),
-            "open_orders": [
-                {
-                    "orderId": o.get("orderId"),
-                    "orderListId": o.get("orderListId"),
-                    "side": o.get("side"),
-                    "type": o.get("type"),
-                    "price": o.get("price"),
-                    "stopPrice": o.get("stopPrice"),
-                    "origQty": o.get("origQty"),
-                    "executedQty": o.get("executedQty"),
-                    "status": o.get("status"),
-                }
-                for o in open_orders
-            ],
+            "open_orders": [_normalize_open_order(o) for o in open_orders],
         }
     finally:
         if owns:
@@ -210,7 +240,7 @@ def plan_otoco(symbol: str, side: str, *, entry: float, stop_loss: float, take_p
 
     Does NOT check whether the account already holds a position on ``symbol``.
     """
-    sym = resolve_symbol(symbol)
+    sym = _resolve_exec_symbol(symbol)
     s = normalize_side(side)
     ent = _positive(entry, "entry")
     sl = _positive(stop_loss, "stop_loss")
@@ -315,7 +345,7 @@ def plan_attach_oco(symbol: str, *, stop_loss: float, take_profit: float,
                     qty: Optional[float] = None, side: Optional[str] = None,
                     client: Any = None) -> dict:
     """Validate and build a dry-run preview to attach OCO TP/SL to an existing Binance position."""
-    sym = resolve_symbol(symbol)
+    sym = _resolve_exec_symbol(symbol)
     sl = _positive(stop_loss, "stop_loss")
     tp = _positive(take_profit, "take_profit")
     ex = load_executor_config(sym)
@@ -425,7 +455,7 @@ def execute_attach_oco(plan: dict, *, client: Any = None) -> dict:
 def cancel_open_orders(symbol: str, *, order_list_id: Optional[int] = None,
                        client: Any = None) -> dict:
     """Cancel one OCO/OTOCO order list or all open margin orders for ``symbol``."""
-    sym = resolve_symbol(symbol)
+    sym = _resolve_exec_symbol(symbol)
     owns = client is None
     client = client or _make_client()
     try:
@@ -446,7 +476,7 @@ def cancel_open_orders(symbol: str, *, order_list_id: Optional[int] = None,
 def close_position_market(symbol: str, *, cancel_orders_first: bool = True,
                           client: Any = None) -> dict:
     """Cancel open orders (optional, default True) and market-close the symbol's net position."""
-    sym = resolve_symbol(symbol)
+    sym = _resolve_exec_symbol(symbol)
     ex = load_executor_config(sym)
     owns = client is None
     client = client or _make_client()

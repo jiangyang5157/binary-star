@@ -27,7 +27,10 @@ def _num(v: Any) -> Optional[float]:
 
 
 def _round(v: Optional[float], digits: int = 4) -> Optional[float]:
-    return None if v is None else round(float(v), digits)
+    if v is None:
+        return None
+    f = float(v)
+    return round(f, digits) if math.isfinite(f) else None
 
 
 def account_cap_risk(account_context: Any) -> Optional[dict]:
@@ -312,8 +315,14 @@ def compute_facts(inp: dict, decision: dict) -> dict:
     ref = float(inp["reference_price"])
     entry = float(order["limit_price"]) if action == "LIMIT" else ref
     sl, tp = float(order["stop_loss"]), float(order["take_profit"])
+    if not (math.isfinite(ref) and math.isfinite(entry) and math.isfinite(sl) and math.isfinite(tp)):
+        raise ValueError("non-finite price in compute_facts")
+    if ref <= 0 or entry <= 0:
+        raise ValueError("non-positive reference or entry price in compute_facts")
     risk = abs(entry - sl)
     reward = abs(tp - entry)
+    if not (math.isfinite(risk) and math.isfinite(reward)):
+        raise ValueError("non-finite risk or reward in compute_facts")
     obs = inp.get("observation") or {}
     atr_m = _atr(obs, "micro")
     atr_h = _atr(obs, "macro")
@@ -347,7 +356,13 @@ def compute_facts(inp: dict, decision: dict) -> dict:
             }
     facts["level_relations"] = _level_anchors(inp, entry, sl, tp, atr_m)
     facts["liquidation_relations"] = _liquidation_facts(inp, entry, sl, tp, atr_m)
-    vh = int(order["valid_for_hours"]) if action == "LIMIT" else 0
+    if action == "LIMIT":
+        vh_f = float(order["valid_for_hours"])
+        if not math.isfinite(vh_f):
+            raise ValueError("non-finite valid_for_hours in compute_facts")
+        vh = int(vh_f)
+    else:
+        vh = 0
     facts["forecast_context"] = _forecast_facts(
         inp, float(facts["risk_pct"]), float(facts["reward_pct"]), vh)
     q = (obs.get("quality") or {})
@@ -367,7 +382,13 @@ def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
     entry = float(order["limit_price"]) if action == "LIMIT" else float(inp["reference_price"])
     sl = float(order["stop_loss"])
     numbers = account_cap_risk(acct)
-    if numbers is None or entry <= 0 or sl <= 0 or sl == entry:
+    if (
+        numbers is None
+        or not (math.isfinite(entry) and math.isfinite(sl))
+        or entry <= 0
+        or sl <= 0
+        or sl == entry
+    ):
         return {"feasible": False, "reason": "missing account_context or invalid prices",
                 "binding_constraint": "none"}
     risk_budget, cap = numbers["risk_budget_usdt"], numbers["cap_usdt"]
@@ -385,11 +406,14 @@ def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
     )
     otype = action.lower()
     effective = effective_risk_per_unit(entry, sl, ex, fee=taker, maker_fee=maker, order_type=otype)
-    if effective <= 0:
+    if not math.isfinite(effective) or effective <= 0:
         return {"feasible": False, "reason": "effective_delta_nonpositive",
                 "binding_constraint": "none"}
     qty_by_risk = risk_budget / effective
     qty_by_cap = cap / entry
+    if not (math.isfinite(qty_by_risk) and math.isfinite(qty_by_cap)):
+        return {"feasible": False, "reason": "non_finite_sizing",
+                "binding_constraint": "none"}
     qty_no_notional = target_qty(entry, sl, cap, risk_budget, ex, fee=taker, maker_fee=maker,
                                  order_type=otype, check_min_notional=False)
     qty = target_qty(entry, sl, cap, risk_budget, ex, fee=taker, maker_fee=maker,

@@ -376,16 +376,30 @@ def render_trade_closed_email(
     sign = 1.0 if is_long else -1.0
     reason_u = str(exit_reason or "CLOSED").upper()
 
-    # Compute two-leg PnL if One-Shot partial_exit occurred
+    # exit_qty and exit_price from BinanceMarginBroker and PaperBroker are ALREADY the
+    # combined 100% total qty and blended weighted-average exit price across both legs.
+    total_qty = float(exit_qty)
+    total_gross = sign * (float(exit_price) - float(entry_price)) * total_qty
+    fee = max(0.0, float(_num(fee_usd) or 0.0))
+    net_usd = total_gross - fee
+
+    # Back-derive Leg 2 for the One-Shot 2-leg card when partial_exit split executed
     pe = partial_exit if isinstance(partial_exit, dict) else None
     pe_qty = float(_num(pe.get("partial_qty")) or 0.0) if (pe is not None and pe.get("split_executed")) else 0.0
     pe_px = float(_num(pe.get("price")) or 0.0) if (pe is not None and pe_qty > 0) else 0.0
-    leg1_gross = (sign * (pe_px - float(entry_price)) * pe_qty) if (pe_qty > 0 and pe_px > 0) else 0.0
-    leg2_gross = sign * (float(exit_price) - float(entry_price)) * float(exit_qty)
-    total_gross = leg1_gross + leg2_gross
-    fee = max(0.0, float(_num(fee_usd) or 0.0))
-    net_usd = total_gross - fee
-    total_qty = pe_qty + float(exit_qty)
+    has_two_legs = False
+    leg1_gross = 0.0
+    leg2_qty = 0.0
+    leg2_px = 0.0
+    leg2_gross = 0.0
+    if pe_qty > 0 and pe_px > 0 and total_qty > pe_qty + 1e-12:
+        leg2_qty = total_qty - pe_qty
+        derived_leg2_px = (float(exit_price) * total_qty - pe_px * pe_qty) / leg2_qty
+        if derived_leg2_px > 0:
+            has_two_legs = True
+            leg1_gross = sign * (pe_px - float(entry_price)) * pe_qty
+            leg2_px = derived_leg2_px
+            leg2_gross = total_gross - leg1_gross
 
     risk_unit = abs(float(entry_price) - float(stop_loss)) if (stop_loss and float(stop_loss) > 0) else None
     init_risk_usd = (risk_unit * total_qty) if (risk_unit and total_qty > 0) else None
@@ -411,8 +425,8 @@ def render_trade_closed_email(
         f"Closed at: {_utc(close_ts)}",
         f"Execution ref: {execution_ref}",
     ]
-    if pe_qty > 0:
-        text_lines.insert(6, f"One-Shot 2-leg: Leg1 {_fmt_num(pe_qty, 6)} {base} @ {_fmt_price(pe_px)} ({_fmt_usd(leg1_gross, signed=True)}) + Runner {_fmt_num(exit_qty, 6)} {base} @ {_fmt_price(exit_price)} ({_fmt_usd(leg2_gross, signed=True)})")
+    if has_two_legs:
+        text_lines.insert(6, f"One-Shot 2-leg: Leg1 {_fmt_num(pe_qty, 6)} {base} @ {_fmt_price(pe_px)} ({_fmt_usd(leg1_gross, signed=True)}) + Runner {_fmt_num(leg2_qty, 6)} {base} @ {_fmt_price(leg2_px)} ({_fmt_usd(leg2_gross, signed=True)})")
 
     is_win = net_usd > 0.01
     is_loss = net_usd < -0.01
@@ -448,12 +462,12 @@ def render_trade_closed_email(
         ("Hold duration", hold_str, "#475569"),
     ]
     two_leg_html = ""
-    if pe_qty > 0:
+    if has_two_legs:
         two_leg_html = (
             '<div style="margin-top:14px;padding:11px 14px;background-color:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;font-size:12px;color:#0c4a6e;line-height:1.6;">'
             '<div style="font-size:10px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;color:#0369a1;margin-bottom:4px;">One-Shot 2-Leg Breakdown</div>'
             f'<b>Leg 1 (+1R partial):</b> {_fmt_num(pe_qty, 6)} {h(base)} @ <span style="font-family:{_MONO_FONT};font-weight:700;">{h(_fmt_price(pe_px))}</span> → <b>{h(_fmt_usd(leg1_gross, signed=True))}</b><br>'
-            f'<b>Leg 2 (Runner {h(reason_u)}):</b> {_fmt_num(exit_qty, 6)} {h(base)} @ <span style="font-family:{_MONO_FONT};font-weight:700;">{h(_fmt_price(exit_price))}</span> → <b>{h(_fmt_usd(leg2_gross, signed=True))}</b>'
+            f'<b>Leg 2 (Runner {h(reason_u)}):</b> {_fmt_num(leg2_qty, 6)} {h(base)} @ <span style="font-family:{_MONO_FONT};font-weight:700;">{h(_fmt_price(leg2_px))}</span> → <b>{h(_fmt_usd(leg2_gross, signed=True))}</b>'
             '</div>'
         )
 

@@ -12,7 +12,7 @@ def test_xaut_execution_params():
     assert cfg["precision_qty"] == 3
     assert cfg["min_order_qty"] == 0.01
     assert cfg["sl_slippage_buffer"] == 1.0
-    assert cfg["exit_policy"]["breakeven_r"] == 1.5
+    assert "exit_policy" not in cfg
 
 
 def test_missing_symbol_falls_back_to_defaults():

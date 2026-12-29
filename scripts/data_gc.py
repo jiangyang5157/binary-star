@@ -297,7 +297,7 @@ def run_data_gc(
                 if is_orphan and not to_keep:
                     empty_orphan_dirs.append(spec_dir)
 
-    # 3. Forecasts (one directory per model_profile; mixed specs inside)
+    # 3. Forecasts (one directory per model_profile; mixed specs inside — enforce per-spec min_keep floor)
     if "forecast" in cats:
         results.setdefault("forecast", CategoryStats(category="forecast"))
         fc_root = data_root / "forecast"
@@ -306,16 +306,26 @@ def run_data_gc(
                 if not model_dir.is_dir():
                     continue
                 entries = _iter_json_entries(model_dir)
-                to_del, to_keep = _plan_directory_prune(
-                    entries,
-                    now_ts=now,
-                    cutoff_ts=cutoff_ts,
-                    min_mtime_cutoff=min_mtime_cutoff,
-                    min_keep=min_keep_per_dir,
-                    active_specs=specs if (prune_orphan_specs and specs) else None,
-                    inspect_forecast_spec=bool(prune_orphan_specs and specs),
-                )
-                _apply("forecast", to_del, to_keep)
+                by_spec: Dict[Optional[str], List[Tuple[Path, int, float, Optional[datetime]]]] = {}
+                for item in entries:
+                    sid = extract_forecast_spec_id(item[0])
+                    by_spec.setdefault(sid, []).append(item)
+                for sid, spec_entries in by_spec.items():
+                    is_orphan = (
+                        prune_orphan_specs
+                        and bool(specs)
+                        and sid is not None
+                        and (sid not in specs)
+                    )
+                    to_del, to_keep = _plan_directory_prune(
+                        spec_entries,
+                        now_ts=now,
+                        cutoff_ts=cutoff_ts,
+                        min_mtime_cutoff=min_mtime_cutoff,
+                        min_keep=0 if is_orphan else min_keep_per_dir,
+                        force_orphan=is_orphan,
+                    )
+                    _apply("forecast", to_del, to_keep)
 
     removed_dirs = 0
     if execute:

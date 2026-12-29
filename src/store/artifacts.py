@@ -27,34 +27,37 @@ STAGE_DIRS = {
 }
 
 
-def artifact_path(stage: str, symbol: str, ts: int, key: str, cfg: Optional[dict] = None) -> Path:
+def artifact_path(stage: str, symbol: str, ts: int, key: str, cfg: Optional[dict] = None,
+                  *, root: Optional[Path] = None) -> Path:
     if stage not in STAGE_DIRS:
         raise ValueError(f"unknown artifact stage: {stage}")
-    return STAGE_DIRS[stage](symbol, cfg) / f"{keys.ts_name(ts)}_{key}.json"
+    return STAGE_DIRS[stage](symbol, cfg, root=root) / f"{keys.ts_name(ts)}_{key}.json"
 
 
 def write_artifact(stage: str, symbol: str, ts: int, key: str, payload: dict,
-                   cfg: Optional[dict] = None) -> Path:
-    p = artifact_path(stage, symbol, ts, key, cfg)
+                   cfg: Optional[dict] = None, *, root: Optional[Path] = None) -> Path:
+    p = artifact_path(stage, symbol, ts, key, cfg, root=root)
     if not p.is_file():                      # 不可变：已存在不覆盖
         write_json(p, payload)
     return p
 
 
 def load_artifact(stage: str, symbol: str, ts: int, key: str,
-                  cfg: Optional[dict] = None) -> Optional[dict]:
-    return read_json(artifact_path(stage, symbol, ts, key, cfg), default=None)
+                  cfg: Optional[dict] = None, *, root: Optional[Path] = None) -> Optional[dict]:
+    return read_json(artifact_path(stage, symbol, ts, key, cfg, root=root), default=None)
 
 
-def has_artifact(stage: str, symbol: str, ts: int, key: str, cfg: Optional[dict] = None) -> bool:
-    return artifact_path(stage, symbol, ts, key, cfg).is_file()
+def has_artifact(stage: str, symbol: str, ts: int, key: str, cfg: Optional[dict] = None,
+                 *, root: Optional[Path] = None) -> bool:
+    return artifact_path(stage, symbol, ts, key, cfg, root=root).is_file()
 
 
-def list_artifacts(stage: str, symbol: str, cfg: Optional[dict] = None) -> List[dict]:
+def list_artifacts(stage: str, symbol: str, cfg: Optional[dict] = None,
+                   *, root: Optional[Path] = None) -> List[dict]:
     """该 stage 的全部产物（按 ts 升序；增量缓存读文件内容，含 key/ts）。"""
     if stage not in STAGE_DIRS:
         raise ValueError(f"unknown artifact stage: {stage}")
-    d = STAGE_DIRS[stage](symbol, cfg)
+    d = STAGE_DIRS[stage](symbol, cfg, root=root)
     out: List[dict] = []
     for name, rec in scan_json_dir(d):
         rec["_file"] = name
@@ -63,9 +66,10 @@ def list_artifacts(stage: str, symbol: str, cfg: Optional[dict] = None) -> List[
     return out
 
 
-def artifacts_at(stage: str, symbol: str, ts: int, cfg: Optional[dict] = None) -> List[dict]:
+def artifacts_at(stage: str, symbol: str, ts: int, cfg: Optional[dict] = None,
+                 *, root: Optional[Path] = None) -> List[dict]:
     """某个 ts 的全部版本（同 ts 可能有不同 key：不同版本/配置）。"""
-    return [r for r in list_artifacts(stage, symbol, cfg) if int(r.get("ts") or 0) == int(ts)]
+    return [r for r in list_artifacts(stage, symbol, cfg, root=root) if int(r.get("ts") or 0) == int(ts)]
 
 
 # ── patch（按 run_id）──────────────────────────────────────────────

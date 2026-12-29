@@ -378,27 +378,38 @@ class ExecutionRunner:
                 since_ts=int(getattr(view, "ts", 0) or 0),
                 fallback_ts=(int(ts) if ts else None),
             )
+            sub = (self._ledger_state_for(ref) or {}).get("submitted") or {}
+            fill_price = float(
+                pos.entry_price
+                or p.get("limit_price")
+                or getattr(intent, "limit_price", None)
+                or getattr(intent, "entry_ref", None)
+                or sub.get("limit_price")
+                or sub.get("entry_ref")
+                or 0.0
+            )
             self.ledger.record_filled(ref, ts=fill_ts,
-                                      price=float(pos.entry_price), qty=float(pos.qty),
+                                      price=fill_price, qty=float(pos.qty),
                                       order_id=p.get("order_id"))
             self._open = {"execution_ref": ref, "intent": intent, "needs_protect": True}
             self._pending = None
             self._log("order_cancel_race_position", level="warn", execution_ref=ref,
-                      reason=reason, price=float(pos.entry_price), qty=float(pos.qty))
+                      reason=reason, price=fill_price, qty=float(pos.qty))
             tracker = getattr(self.broker, "track_existing", None)
             if tracker is not None:
                 try:
+                    pos_for_track = pos if float(pos.entry_price or 0.0) > 0 else (_replace(pos, entry_price=fill_price) if fill_price > 0 else pos)
                     tk_kwargs: dict[str, Any] = {
                         "sl": getattr(intent, "stop_loss", None),
                         "tp": getattr(intent, "take_profit", None),
                     }
                     if _accepts_kwarg(tracker, "entry_order_id"):
                         tk_kwargs["entry_order_id"] = p.get("order_id")
-                    tracker(pos, fill_ts, **tk_kwargs)
+                    tracker(pos_for_track, fill_ts, **tk_kwargs)
                 except Exception:  # noqa: BLE001
                     pass
             self._protect_open(ref, intent, fill_ts)
-            self._notify_fill(ref, intent, price=float(pos.entry_price), qty=float(pos.qty),
+            self._notify_fill(ref, intent, price=fill_price, qty=float(pos.qty),
                               fill_ts=fill_ts, protected_ok=not bool((self._open or {}).get("needs_protect")))
             return False
         # Flat confirmed: now safe to clear broker pending state (P1-4).

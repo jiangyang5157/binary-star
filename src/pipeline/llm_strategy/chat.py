@@ -87,7 +87,7 @@ def prepare_chat_request(symbol: str, cfg: Optional[dict] = None, *,
     inp = plan["input"]
     bundle = build_chat_bundle(plan["messages"])
     request_id = "chat_" + secrets.token_hex(8)
-    public_params = {k: v for k, v in plan["params"].items() if k != "base_url"}
+    public_params = {k: v for k, v in plan["params"].items() if k not in ("base_url", "fallback")}
     req = {
         "schema": REQUEST_SCHEMA,
         "request_id": request_id,

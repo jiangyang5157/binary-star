@@ -19,11 +19,15 @@ Built by `src/pipeline/llm_strategy/input.py` with strict zero-lookahead cutoff 
 ## 3. Output Contract (`HOLD | LIMIT | MARKET`)
 
 Structured JSON enforced via Gemini `responseSchema` (and validated in Python for all providers including DeepSeek fallback & `chat_manual`):
+- `reference_price`: numeric reference price from `LLMStrategyInput`
 - `action`: `"HOLD"` | `"LIMIT"` | `"MARKET"`
-- When `action != "HOLD"`:
+- `order`: `null` when `action == "HOLD"`, otherwise an object:
   - `side`: `"long"` | `"short"`
-  - `entry_price`, `stop_loss`, `take_profit`
-  - `expiry_hours` (for `LIMIT` orders), `confidence`, `thesis`, `invalidations`, `evidence`
+  - `limit_price` (required for `LIMIT`; omitted/null for `MARKET`)
+  - `stop_loss`, `take_profit`
+  - `valid_for_hours` (required for `LIMIT`; integer/numeric `<= 72`)
+- `confidence` *(optional, record-only; never used in sizing)*
+- `rationale`: concise natural-language justification citing objective market facts
 
 ## 4. Structural Validation, Facts, Sizing & Hard Guard
 
@@ -39,10 +43,12 @@ Every non-`HOLD` response passes two deterministic Python layers (`validation.py
 
 ## 5. Persistence — `llm_strategy_run/v1`
 
-Saved under `data/live_fut_15m/<SYMBOL>/llm_strategy_run/<run_id>.json`:
-- `source`: `"live_loop"` | `"single_run"` (`channel`: `"api"` | `"chat_manual"`)
-- `transport`: `mode` (`"live"` | `"paper"` | `"single_run"`), provider/model, failover flag, token usage, latency, `prompt_hash`
-- `raw_response`, `parsed`, `validation`, `facts`, `sizing`, `hard_guard`
+Saved under `data/live_fut_15m/<SYMBOL>/llm_strategy_run/<UTC_ts>_<run_id>.json` (e.g. `20261229T060000Z_<run_id>.json`):
+- `transport`: `{kind, mode}` (`kind`: `"live_loop"` | `"api"` | `"chat_manual"`; `mode`: `"live"` | `"paper"` on `live_loop` runs)
+- `model`, `prompt_id`, `prompt_hash`, `input_hash`, `request_hash`, `config_fingerprint`, `provenance`, `runtime_ms`
+- `response`: `{raw_text, reasoning_text, finish_reason, usage, response_id, latency_ms}`
+- `decision`: parsed JSON proposal (`{reference_price, action, order, confidence, rationale}`)
+- `validation`, `facts`, `sizing`, `hard_guard`
 
 ## 6. `chat_manual` & Independent Manual OTOCO (`/tools`)
 

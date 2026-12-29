@@ -14,7 +14,7 @@ data/live_fut_15m/
 ├── forecast_input/<spec_id>/*.json  # Regenerable TimesFM input snapshots (4 active 1h specs / symbol)
 ├── forecast/timesfm3_mlx_research/  # Regenerable TimesFM forecast outputs (GC-managed)
 └── <SYM>/                           # BTCUSDT | ETHUSDT | SOLUSDT | XAUTUSDT | ZECUSDT
-    ├── history/                     # Compact Parquet raw OHLCV, funding, OI, L/S, taker
+    ├── history/                     # JSONL raw OHLCV, funding, OI, L/S, taker
     ├── observation/                 # Step2 Observation JSON cache (regenerable; GC-managed)
     ├── llm_strategy_run/            # LLM strategy decision runs (live_loop, api, chat_manual)
     ├── llm_strategy_submission/     # Independent manual OTOCO submissions from /tools

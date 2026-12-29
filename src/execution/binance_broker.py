@@ -95,11 +95,21 @@ class BinanceMarginBroker:
         )
         return fx
 
+    def _fx_enabled(self) -> bool:
+        return bool(self._is_cross_quote)
+
     def _to_exec_price(self, price: float, fx: float) -> float:
         return _fx_to_exec_price(price, fx, is_cross_quote=self._is_cross_quote)
 
     def _from_exec_price(self, price: float, fx: float) -> float:
         return _fx_from_exec_price(price, fx, is_cross_quote=self._is_cross_quote)
+
+    def normalize_exec_price(self, px: float) -> float:
+        """Convert an exchange execution-symbol price (e.g. BTCFDUSD) to canonical quote (e.g. BTCUSDT)."""
+        val = float(px or 0.0)
+        if val <= 0 or not self._fx_enabled():
+            return val
+        return float(self._from_exec_price(val, self._fx_rate(strict=False)))
 
     # ── helpers ──────────────────────────────────────────────────
     def _instrument_specs(self) -> tuple[int, int, float, float]:
@@ -128,8 +138,30 @@ class BinanceMarginBroker:
         self._specs_cache = (int(p_qty), int(p_price), float(tol), float(min_qty))
         return self._specs_cache
 
+    def _is_untradeable_dust(self, net: float) -> bool:
+        """True when |net| is below tolerance, closed-dust cap, or un-closeable min_order_qty.
+
+        Preserves an actively tracked sub-min_order_qty position (e.g. partial limit fill)
+        while preventing fee/rounding dust from wedging exits or causing orphan_position
+        lockouts across restarts.
+        """
+        abs_net = abs(float(net))
+        _, _, tol, min_qty = self._instrument_specs()
+        if abs_net < tol:
+            return True
+        if self._closed_dust_cap > 0 and abs_net <= self._closed_dust_cap + 1e-12:
+            return True
+        if min_qty > 0 and abs_net < min_qty:
+            tracking_sub_min = (
+                self._tracked is not None
+                and 0.0 < float(self._tracked.get("qty") or 0.0) < min_qty
+            )
+            if not tracking_sub_min:
+                return True
+        return False
+
     def _fetch_signed_net_qty(self) -> float:
-        """Exchange truth (signed net qty; dust < net_qty_tolerance treated as 0.0).
+        """Exchange truth (signed net qty; dust < tolerance or un-closeable min_qty treated as 0.0).
 
         Raises on API error (callers must not treat unknown as flat).
         """
@@ -137,13 +169,7 @@ class BinanceMarginBroker:
         if not pos:
             return 0.0
         net = float(getattr(pos, "net_qty", 0.0) or 0.0)
-        # Treat both below net_qty_tolerance and un-closeable fee dust (below min_order_qty when
-        # tracked position shrank to dust) consistently so dust cannot re-adopt as a zombie orphan!
-        _, _, tol, min_qty = self._instrument_specs()
-        dust_floor = tol
-        if self._closed_dust_cap > 0 and abs(net) <= self._closed_dust_cap + 1e-12:
-            return 0.0
-        return 0.0 if abs(net) < dust_floor else net
+        return 0.0 if self._is_untradeable_dust(net) else net
 
     def _fetch_net_qty(self) -> float:
         """Unsigned net qty (0.0 when flat or below net_qty_tolerance)."""
@@ -155,8 +181,7 @@ class BinanceMarginBroker:
         if pos is None:
             return None
         net = float(getattr(pos, "net_qty", 0.0) or 0.0)
-        _, _, tol, _ = self._instrument_specs()
-        if abs(net) < tol or (self._closed_dust_cap > 0 and abs(net) <= self._closed_dust_cap + 1e-12):
+        if self._is_untradeable_dust(net):
             return None
         side = "LONG" if net > 0 else "SHORT"
         qty = abs(net)
@@ -484,7 +509,7 @@ class BinanceMarginBroker:
                 tracked_long = str(self._tracked.get("side") or "").upper() == "LONG"
                 tracked_qty = float(self._tracked.get("qty") or 0.0)
                 dust_bound = max(tol, min_qty)
-                if min_qty > 0 and net < min_qty and tracked_qty > 0 and net < tracked_qty * 0.05:
+                if min_qty > 0 and net < min_qty and tracked_qty >= min_qty:
                     is_effectively_closed = True
                 elif (signed_net > 0) != tracked_long and dust_bound > 0 and net < dust_bound:
                     is_effectively_closed = True

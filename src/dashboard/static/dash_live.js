@@ -11,7 +11,7 @@
       humanizeCode = C.humanizeCode, strategyChecks = C.strategyChecks;
 
   async function initLive() {
-    var liveAvailable = false, state = {}, dirty = {}, configDrawerOpen = {}, prevNums = {}, justToggledSym = null, presetsHydrated = false, presetsDoc = null, symbolList = [], accountData = {}, previewCache = {}, livePollInFlight = false;
+    var liveAvailable = false, state = {}, dirty = {}, configDrawerOpen = {}, prevNums = {}, justToggledSym = null, presetsHydrated = false, presetsDoc = null, symbolList = [], accountData = {}, livePollInFlight = false;
     function tickFlashClass(key, val) {
       if (val == null || !isFinite(Number(val))) return "";
       var n = Number(val);
@@ -55,37 +55,6 @@
     }
     function riskDisabled(sym, session) { return !!(session && (session.running || session.stopping)); }
     function badgeText(t, cls) { return badge(t, cls); }
-    function lifecycleHtml(lc, session) {
-      var active = !!(session && session.running);
-      if (!lc) return '<div class="live-preview-empty">' + (active ? 'No decision / execution yet — waiting for next 15m close.' : 'No session running — Start ' + (liveMode === 'paper' ? 'Paper' : 'Live') + ' to begin.') + '</div>';
-      var nodes = lc.nodes || {};
-      // Old paper/actual ledger rows must not render as the current live session's rail.
-      if (session && session.started_ts && lc.state === "closed" && nodes.closed && nodes.closed.ts && nodes.closed.ts < session.started_ts) {
-        return '<div class="live-preview-empty">' + (active ? 'No trade in this session yet — waiting for next 15m close.' : 'No session running — Start ' + (liveMode === 'paper' ? 'Paper' : 'Live') + ' to begin.') + '</div>';
-      }
-      if (lc.state === "hold") {
-        var hd = (session && session.last_decision) || {};
-        if (hd.checks && hd.checks.length) return "";
-        return '<div class="live-preview-empty">No new entry — HOLD' + ((hd.reason_codes || []).length ? ' · ' + esc((hd.reason_codes || []).map(humanizeCode).join(" · ")) : '') + '</div>';
-      }
-      var order = [["selected", "Selected"], ["pending", "Pending"], ["entered", "Entered"], ["protected", "Protected"], ["closed", "Closed"]];
-      return '<div class="lifecycle">' + order.map(function (x) {
-        var n = nodes[x[0]] || {}; var st = n.state || "pending";
-        return '<div class="lc-step ' + esc(st) + '"><span class="lc-dot"></span><div class="lc-label">' + esc(x[1]) + '</div>' +
-          (n.detail ? '<div class="lc-detail" title="' + esc(n.detail) + '">' + esc(n.detail) + '</div>' : '') +
-          (n.ts ? '<div class="lc-ts">' + esc(fmtTs(n.ts)) + '</div>' : '') + '</div>';
-      }).join("") + '</div>';
-    }
-    function decisionStrip(session) {
-      var d = session && session.last_decision;
-      if (!d) return '<div class="live-decision-strip">latest decision: <span class="muted">—</span></div>';
-      var rc = (d.reason_codes || []).map(function (x) { return humanizeCode(x); }).join(" · ");
-      var stillOpen = (d.action === "hold" && (session.position || session.pending)) ? ' <span class="badge warn">position still open</span>' : '';
-      return '<div class="live-decision-strip">latest signal: ' + actionBadge(d.action) +
-        (d.release ? ' <span class="mono">' + esc(d.release) + '</span>' : '') +
-        (rc ? ' · <span class="mono">' + esc(rc) + '</span>' : '') +
-        (d.ts ? ' · <span class="mono">' + esc(fmtTs(d.ts)) + '</span>' : '') + stillOpen + '</div>';
-    }
     function stratPipeHtml(s) {
       var running = !!(s && (s.running || s.stopping));
       var t = (s && s.pipeline_trace) || {};
@@ -242,21 +211,6 @@
       }
       return '<div class="live-pipeline-trace">' + badge(label, cls) +
         (bits.length ? ' <span class="small muted">' + esc(bits.join(" · ")) + '</span>' : '') + '</div>';
-    }
-    function previewText(d) {
-      if (!d) return "";
-      if (d.ok === false) {
-        if (d.reason === "no_selected_decision") return '<div class="live-preview-empty">Size preview: latest decision is HOLD — no ENTER to size. A preview appears when a new ENTER is selected.</div>';
-        if (d.reason === "equity_unavailable") return '<div class="live-preview-empty">Size preview: equity unavailable — no new entry should be opened. ' + esc(d.error || "") + '</div>';
-        return '<div class="live-preview-empty">Size preview: SKIP — ' + esc(d.reason || "not executable") +
-          ' · risk base $' + esc(fmt(d.risk_base_usdt, 2)) + ' · risk ' + esc(d.risk_pct_effective) + '% = $' + esc(fmt(d.risk_usdt, 2)) +
-          ' · qty ' + esc(fmt(d.qty, 6)) + ' &lt; min qty ' + esc(d.min_order_qty) +
-          (d.equity_source === "preview_default_1000" ? ' · <b>LIVE DISABLED: preview $1000 is NOT account equity</b>' : '') + '</div>';
-      }
-      var eqLabel = d.equity_source === "snapshot" ? "equity snapshot (Start / each cycle)" : d.equity_source === "binance" ? "Binance realtime" : d.equity_source === "preview_default_1000" ? "preview $1000 (NOT account equity)" : d.equity_source === "cap" ? "cap" : String(d.equity_source || "—");
-      return '<div class="live-preview-empty">Size preview: risk base <b>$' + esc(fmt(d.risk_base_usdt, 2)) + '</b> (' + esc(eqLabel) + ') · risk ' + esc(d.risk_pct_effective) + '% = <b>$' + esc(fmt(d.risk_usdt, 2)) + '</b> · qty ' + esc(fmt(d.qty, 6)) + ' · notional $' + esc(fmt(d.notional_usdt, 2)) + ' · entry/SL/TP ' + esc(fmt(d.entry_ref, 2)) + ' / ' + esc(fmt(d.stop_loss, 2)) + ' / ' + esc(fmt(d.take_profit, 2)) +
-        (d.current_action && d.current_action !== "enter" ? ' · <span class="badge warn">latest=HOLD; preview uses latest ENTER</span>' : '') +
-        (d.equity_source === "preview_default_1000" ? ' · <b>LIVE DISABLED: preview $1000 is NOT account equity</b>' : '') + '</div>';
     }
     function laneGeometry(entry, sl, tp, mark) {
       var hasRange = sl > 0 && tp > 0 && Math.abs(tp - sl) > 1e-9;
@@ -444,13 +398,6 @@
       ];
       document.getElementById("live-account").innerHTML = '<div class="live-account-grid">' + cards.join("") + '</div>';
     }
-    function stateLine(s) {
-      var running = !!s.running, stopping = !!s.stopping;
-      var loop = stopping ? "STOPPING" : running ? "RUNNING" : "STOPPED";
-      var pos = s.position ? (String(s.position.side || "").toUpperCase() + " " + fmt(s.position.qty, 4) + " OPEN") : (s.pending_order ? ((String(s.pending_order.side || "").toUpperCase()) + " " + (String(s.pending_order.order_type || "").toLowerCase() === "limit" ? "LIMIT" : "ORDER") + " PENDING") : "FLAT");
-      var d = s.last_decision; var sig = d ? (d.action === "enter" ? "ENTER" : "HOLD") : "—";
-      return '<div class="live-state-line"><span>loop <b>' + esc(loop) + '</b></span><span>position <b>' + esc(pos) + '</b></span><span>latest signal <b>' + esc(sig) + '</b></span></div>';
-    }
     function holdChecks(s) {
       var d = s && s.last_decision; if (!d || d.action !== "hold" || !(d.checks || []).length) return "";
       return strategyChecks(d.checks);
@@ -532,38 +479,6 @@
         '</div>' +
       '</section>';
     }
-    async function preview(sym, force) {
-      var box = document.querySelector('[data-live-preview="' + sym + '"]'); if (!box) return;
-      var isPaper = isPaperMode(sym);
-      var err = riskErrorFor(sym); var capErr = capErrorFor(sym);
-      var errEl = document.querySelector('[data-live-risk-error="' + sym + '"]'); if (errEl) errEl.textContent = err;
-      var capEl = document.querySelector('[data-live-cap-error="' + sym + '"]'); if (capEl) capEl.textContent = capErr;
-      var eqErrEl = document.querySelector('[data-live-equity-error="' + sym + '"]'); if (eqErrEl) eqErrEl.textContent = "";
-      if (err || capErr) { delete previewCache[sym]; box.innerHTML = '<div class="live-preview-empty">Size preview: fix Risk % / Cap first.</div>'; return; }
-      if (!isPaper && !liveAvailable) { delete previewCache[sym]; box.innerHTML = '<div class="live-preview-empty">LIVE not configured — add Binance Spot Margin Cross credentials to .env, then restart. Paper Live still works.</div>'; return; }
-      var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap);
-      var sess = (window.__liveSessions || {})[sym] || {};
-      var stratMode = (sess.running || sess.stopping) ? (sess.strategy_mode || st.strategy || "llm") : (st.strategy || "llm");
-      var eqEl = document.querySelector('[data-live-equity="' + sym + '"]');
-      var eqVal = eqEl && eqEl.value !== "—" && eqEl.value !== "" ? Number(eqEl.value) : null;
-      if (isPaper && (eqVal == null || !isFinite(eqVal) || eqVal <= 0)) { delete previewCache[sym]; box.innerHTML = '<div class="live-preview-empty">Set Paper equity to preview simulated size.</div>'; return; }
-      if (!isPaper && cap == null && eqVal == null) { delete previewCache[sym]; box.innerHTML = '<div class="live-preview-empty">Start Live to fetch realtime equity & preview size.</div>'; return; }
-      var decRef = (sess.last_decision && sess.last_decision.decision_ref) || "";
-      var pKey = [isPaper ? "paper" : "live", stratMode, risk, cap, eqVal, decRef, liveAvailable].join("|");
-      if (!force && previewCache[sym] && previewCache[sym].key === pKey) {
-        box.innerHTML = previewCache[sym].html;
-        return;
-      }
-      try {
-        var eqParam = (eqVal != null && isFinite(eqVal)) ? "&balance_usdt=" + encodeURIComponent(eqVal) : "";
-        var modeParam = "&mode=" + (isPaper ? "paper" : "live");
-        var d = await api("/api/live/preflight?symbol=" + encodeURIComponent(sym) + modeParam + "&strategy_mode=" + encodeURIComponent(stratMode) + (risk != null ? "&risk_pct=" + risk : "") + (cap != null ? "&cap_usdt=" + cap : "") + eqParam);
-        if (!isPaper && d && d.equity_source === "binance" && d.risk_base_usdt != null) { var eqEl2 = document.querySelector('[data-live-equity="' + sym + '"]'); if (eqEl2) eqEl2.value = Number(d.risk_base_usdt).toFixed(2); }
-        var rendered = previewText(d);
-        previewCache[sym] = { key: pKey, html: rendered };
-        box.innerHTML = rendered;
-      } catch (e) { delete previewCache[sym]; box.innerHTML = '<div class="live-preview-empty">Size preview failed: ' + esc(e.message) + '</div>'; }
-    }
     function renderModeBar(d) {
       var bar = document.getElementById("live-mode-bar"); if (!bar) return;
       var liveS = d.live_sessions || {}, paperS = d.paper_sessions || {};
@@ -620,7 +535,7 @@
           }
           st.enabled = pr.enabled !== false;
         }
-        if (x) {
+        if (x && (x.running || x.stopping)) {
           if (x.risk_pct_override != null) st.risk = String(x.risk_pct_override);
           if (x.cap_usdt != null) st.cap = String(x.cap_usdt);
           if (x.mode === "paper" && x.equity_usdt != null) st.equity = String(x.equity_usdt);

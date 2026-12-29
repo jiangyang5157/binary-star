@@ -55,6 +55,7 @@ from src.execution.live_registry import (
     arm_live,
     disarm_live,
     get_live,
+    hydrate_paper_broker_from_ledger,
     live_armed,
     live_available,
     live_status,
@@ -171,6 +172,9 @@ class LiveLoop:
         self.source = MinTsDecisionSource(self._raw_source, self.min_decision_ts)
         self.ledger = ExecutionLedger(self.symbol, root=(ledger_root or data_root_for(self.cfg)))
         self._bar_ms = interval_ms(str(_profile.active_profile(self.cfg)["micro"]))
+        hydrated_paper_ts = 0
+        if self.mode == "paper":
+            hydrated_paper_ts = hydrate_paper_broker_from_ledger(self.broker, self.ledger, self.symbol)
         self.runner = ExecutionRunner(
             self.symbol, decision_source=self.source, broker=self.broker, exit_policy=self.policy,
             ledger=self.ledger, mode=self.mode, balance_usdt=(self.starting_equity if self.mode == "paper" else 0.0), cap_usdt=self.cap_usdt,
@@ -196,7 +200,7 @@ class LiveLoop:
             )
         else:
             self.cycle_fn = run_decision_cycle
-        self._last_paper_bar_ts = 0
+        self._last_paper_bar_ts = int(hydrated_paper_ts or 0)
         self._cycle_fail_ts: Optional[int] = None
         self._cycle_fail_count: int = 0
         self._cycle_next_retry_at: int = 0
@@ -211,7 +215,9 @@ class LiveLoop:
         self._thread: Optional[threading.Thread] = None
         self._state_lock = threading.RLock()
         self._snapshot: dict = {}
-        self._position_cache: Optional[Position] = None
+        self._position_cache: Optional[Position] = (
+            self.broker.get_position(self.symbol) if self.mode == "paper" else None
+        )
         self._last_decision: Optional[dict] = None
         self._last_cycle_trace: Optional[dict] = None
         self._last_gate_trace: Optional[dict] = None
@@ -461,6 +467,20 @@ class LiveLoop:
             last_fed = b
         return last_fed or closed[-1]
 
+    def _load_recent_paper_klines(self, micro_tf: str, ts: int) -> list:
+        """Load recent micro klines with bounded start_ms for O(1) tail-seek on Paper Live ticks."""
+        if _accepts_kwarg(load_klines, "start_ms"):
+            if self._last_paper_bar_ts > 0:
+                start_ms = int(self._last_paper_bar_ts)
+            else:
+                lookback_ms = max(3 * 86_400_000, 4 * self._bar_ms)
+                start_ms = max(0, int(ts) - lookback_ms)
+            rows = load_klines(self.symbol, micro_tf, self.cfg, start_ms=start_ms)
+            if rows or self._last_paper_bar_ts > 0:
+                return rows
+            return load_klines(self.symbol, micro_tf, self.cfg)
+        return load_klines(self.symbol, micro_tf, self.cfg)
+
     def _paper_tick(self, now: int) -> None:
         """Paper-live tick: refresh history, replay all unseen closed bars (so exits resolve
         before LLMLiveCycle checks has_open_position_fn), run decision cycle, and submit entries."""
@@ -484,7 +504,7 @@ class LiveLoop:
                     log_event(_STAGE, "paper_history_refresh_warn", level="warn",
                               symbol=self.symbol, run_id=self.run_id, decision_ts=ts,
                               error=str(exc)[:200], mode="paper")
-            bars = load_klines(self.symbol, micro_tf, self.cfg)
+            bars = self._load_recent_paper_klines(micro_tf, ts)
             self._replay_unseen_paper_bars(bars, ts)
 
             cycle_ran = False
@@ -538,7 +558,7 @@ class LiveLoop:
                               retries=self._cycle_fail_count, mode="paper")
             # Reload after cycle_fn: it may have fetched missing bars or written a new decision.
             if cycle_ran:
-                bars_after = load_klines(self.symbol, micro_tf, self.cfg)
+                bars_after = self._load_recent_paper_klines(micro_tf, ts)
                 prev_bar_ts = self._last_paper_bar_ts
                 last_bar_after = self._replay_unseen_paper_bars(bars_after, ts)
                 # If the bar at ts was already fed to broker.on_bar() before cycle_fn, trigger
@@ -862,7 +882,8 @@ class LiveLoop:
                 pass
             self._capture_snapshot()
             close_fn = getattr(self.broker, "close", None)
-            if callable(close_fn) and not (self._position_cache is not None):
+            has_pending = bool((self.runner.status() or {}).get("pending") or getattr(self.runner, "_pending", None))
+            if callable(close_fn) and self._position_cache is None and not has_pending:
                 try:
                     close_fn()
                 except Exception:  # noqa: BLE001

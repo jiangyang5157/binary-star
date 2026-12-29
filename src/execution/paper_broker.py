@@ -185,6 +185,58 @@ class PaperBroker:
         out, self._pending_partial_ledger = self._pending_partial_ledger, None
         return out
 
+    def track_existing(
+        self,
+        position: Position,
+        fill_ts: int = 0,
+        *,
+        sl: Optional[float] = None,
+        tp: Optional[float] = None,
+        orig_entry: Optional[float] = None,
+        orig_sl: Optional[float] = None,
+        orig_tp: Optional[float] = None,
+        partial_done: bool = False,
+        partial_ts: int = 0,
+        partial_exit: Optional[dict] = None,
+        entry_order_id: Optional[str] = None,
+        partial_order_id: Optional[str] = None,
+    ) -> None:
+        """Re-hydrate an open paper position across restarts (no fill event emitted)."""
+        _ = (fill_ts, partial_ts, entry_order_id, partial_order_id)
+        eff_sl = sl if sl is not None else position.stop_loss
+        eff_tp = tp if tp is not None else position.take_profit
+        self._position = Position(
+            symbol=self.symbol,
+            side=str(position.side).upper(),
+            qty=float(position.qty),
+            entry_price=float(position.entry_price),
+            stop_loss=(float(eff_sl) if eff_sl is not None else None),
+            take_profit=(float(eff_tp) if eff_tp is not None else None),
+        )
+        self._orig_entry = float(orig_entry if orig_entry is not None else position.entry_price)
+        if orig_sl is not None:
+            self._orig_sl = float(orig_sl)
+        elif self._orig_sl <= 0:
+            self._orig_sl = float(eff_sl) if eff_sl is not None else 0.0
+        if orig_tp is not None:
+            self._orig_tp = float(orig_tp)
+        elif self._orig_tp <= 0:
+            self._orig_tp = float(eff_tp) if eff_tp is not None else 0.0
+        self._partial_done = bool(partial_done or isinstance(partial_exit, dict))
+        if isinstance(partial_exit, dict):
+            pe_qty = float(partial_exit.get("partial_qty") or partial_exit.get("qty") or 0.0)
+            pe_px = float(partial_exit.get("price") or 0.0)
+            if partial_exit.get("split_executed") and pe_qty > 0 and pe_px > 0:
+                part_fee = self.taker_fee_rate * (self._orig_entry + pe_px) * pe_qty
+                self._partial_legs = [(pe_qty, pe_px, float(part_fee))]
+            else:
+                self._partial_legs = []
+        elif not self._partial_done:
+            self._partial_legs = []
+        self._pending = None
+        self._pending_partial_ledger = None
+        self._fill_bar_no = self._bar_no
+
     def mark_price(self) -> float:
         """Latest known paper mark (last fed bar close); live-like lane mark only."""
         return float(self._last_bar["close"]) if self._last_bar else 0.0

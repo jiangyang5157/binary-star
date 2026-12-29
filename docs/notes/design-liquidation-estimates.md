@@ -88,4 +88,5 @@ main 里的 `weight_25x` 实际从未参与计算，因此这里没有引入一�
 - 本项暂不接入 Forecast/TimesFM。若以后加入，应转换为固定通道（例如最近上下簇的 ATR 距离），
   且复用本纯函数而不是读取 Observation JSON。这样 Forecast 仍只依赖 Step1。
 - 固定 25x/50x、taker 阈值、峰值平滑等是假设，不是实际杠杆分布；不应把其强弱描述成
-  真实清算金额。此特征在 Python 中计算，**没有进入 LLM**。
+  真实清算金额。此特征在 Python 中确定性计算，并作为 Step2 Observation 的 8 个标准 slice 之一
+  （`liquidation_estimates`，附带 `estimated: true` 标记）随 `LLMStrategyInput` 一并提供给 LLM 参考。

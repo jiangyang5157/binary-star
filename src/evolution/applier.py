@@ -16,8 +16,11 @@ import copy
 from datetime import datetime, timezone
 import difflib
 import json
+import os
 from pathlib import Path
+import secrets
 import shutil
+import tempfile
 from typing import Any, Dict, List, Optional
 
 import yaml
@@ -38,14 +41,16 @@ ALLOWED_TARGET_FILES = frozenset({
 })
 
 
+def _resolve_data_root(cfg: Optional[dict] = None, *, data_root: Optional[Path] = None) -> Path:
+    return Path(data_root) if data_root is not None else data_root_for(cfg or load_system_config())
+
+
 def _generations_path(cfg: Optional[dict] = None, *, data_root: Optional[Path] = None) -> Path:
-    base = Path(data_root) if data_root is not None else data_root_for(cfg or load_system_config())
-    return base / "evolution" / "generations.jsonl"
+    return _resolve_data_root(cfg, data_root=data_root) / "evolution" / "generations.jsonl"
 
 
 def _snapshots_root(cfg: Optional[dict] = None, *, data_root: Optional[Path] = None) -> Path:
-    base = Path(data_root) if data_root is not None else data_root_for(cfg or load_system_config())
-    return base / "evolution" / "snapshots"
+    return _resolve_data_root(cfg, data_root=data_root) / "evolution" / "snapshots"
 
 
 def _set_dotted(doc: dict, dotted_path: str, value: Any) -> Any:
@@ -127,13 +132,18 @@ def apply_proposal(
     after_text = yaml.safe_dump(after_doc, sort_keys=False, allow_unicode=True)
 
     # Validate candidate YAML in a temporary sibling file before touching production config
-    tmp_check = target_abs.with_suffix(".yaml.evo_check")
+    fd_chk, tmp_chk_name = tempfile.mkstemp(dir=str(target_abs.parent), suffix=".yaml.evo_check")
+    tmp_check = Path(tmp_chk_name)
     try:
-        tmp_check.write_text(after_text, encoding="utf-8")
+        with os.fdopen(fd_chk, "w", encoding="utf-8") as fh:
+            fh.write(after_text)
         _validate_candidate_yaml(target_rel, tmp_check)
     finally:
-        if tmp_check.exists():
-            tmp_check.unlink()
+        try:
+            if tmp_check.exists():
+                tmp_check.unlink()
+        except OSError:
+            pass
 
     diff = "".join(
         difflib.unified_diff(
@@ -157,15 +167,29 @@ def apply_proposal(
         }
 
     # Execute: save byte-exact pre-change snapshot, write target atomically, append generation ledger
-    snap_id = datetime.now(timezone.utc).strftime("apply_%Y%m%dT%H%M%SZ")
-    snap_dir = _snapshots_root(data_root=data_root) / snap_id
+    snap_id = f"{datetime.now(timezone.utc).strftime('apply_%Y%m%dT%H%M%SZ')}_{secrets.token_hex(4)}"
+    base_data_root = _resolve_data_root(data_root=data_root)
+    snap_dir = base_data_root / "evolution" / "snapshots" / snap_id
     snap_dir.mkdir(parents=True, exist_ok=True)
     snap_file = snap_dir / Path(target_rel).name
     shutil.copy2(target_abs, snap_file)
+    try:
+        snap_file_stored = str(snap_file.relative_to(base_data_root))
+    except ValueError:
+        snap_file_stored = str(snap_file)
 
-    tmp_write = target_abs.with_suffix(".yaml.tmp")
-    tmp_write.write_text(after_text, encoding="utf-8")
-    tmp_write.replace(target_abs)
+    fd_w, tmp_w_name = tempfile.mkstemp(dir=str(target_abs.parent), suffix=".yaml.tmp")
+    tmp_write = Path(tmp_w_name)
+    try:
+        with os.fdopen(fd_w, "w", encoding="utf-8") as fh:
+            fh.write(after_text)
+        os.replace(tmp_write, target_abs)
+    finally:
+        try:
+            if tmp_write.exists():
+                tmp_write.unlink()
+        except OSError:
+            pass
 
     after_fp = config_fingerprint(root)
     gen_record = {
@@ -181,7 +205,7 @@ def apply_proposal(
         "patches": applied_patches,
         "before_fingerprint": before_fp,
         "after_fingerprint": after_fp,
-        "snapshot_file": str(snap_file),
+        "snapshot_file": snap_file_stored,
         "ab_proof": proposal.get("ab_proof"),
     }
     gen_path = _generations_path(data_root=data_root)
@@ -198,7 +222,7 @@ def apply_proposal(
         "patches": applied_patches,
         "before_fingerprint": before_fp,
         "after_fingerprint": after_fp,
-        "snapshot_file": str(snap_file),
+        "snapshot_file": snap_file_stored,
         "diff": diff,
     }
 
@@ -241,7 +265,8 @@ def rollback_generation(
     target_rel = str(match["target_file"])
     if target_rel not in ALLOWED_TARGET_FILES:
         raise PermissionError(f"Refused to rollback non-allowlisted file: {target_rel!r}")
-    snap_file = Path(match["snapshot_file"])
+    raw_snap = Path(match["snapshot_file"])
+    snap_file = raw_snap if raw_snap.is_absolute() else (_resolve_data_root(data_root=data_root) / raw_snap)
     if not snap_file.is_file():
         raise FileNotFoundError(f"Snapshot missing: {snap_file}")
 
@@ -265,10 +290,19 @@ def rollback_generation(
         }
 
     before_fp = config_fingerprint(root)
-    tmp_write = target_abs.with_suffix(".yaml.tmp")
-    tmp_write.write_text(restore_text, encoding="utf-8")
-    _validate_candidate_yaml(target_rel, tmp_write)
-    tmp_write.replace(target_abs)
+    fd_rb, tmp_rb_name = tempfile.mkstemp(dir=str(target_abs.parent), suffix=".yaml.tmp")
+    tmp_write = Path(tmp_rb_name)
+    try:
+        with os.fdopen(fd_rb, "w", encoding="utf-8") as fh:
+            fh.write(restore_text)
+        _validate_candidate_yaml(target_rel, tmp_write)
+        os.replace(tmp_write, target_abs)
+    finally:
+        try:
+            if tmp_write.exists():
+                tmp_write.unlink()
+        except OSError:
+            pass
     after_fp = config_fingerprint(root)
 
     rec = {

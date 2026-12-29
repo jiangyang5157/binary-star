@@ -1,6 +1,6 @@
 # Timeframe Profile & Cadence Contract (`15m_1h_m15`)
 
-> Synced: **2026-12-30** · Configured in `config/system.yaml` (`data.root: data/live_fut_15m`, `data.profile: 15m_1h_m15`) and `config/timeframes/15m_1h_m15.yaml`.
+> Synced: **2026-12-30** · Configured in `config/system.yaml` (`data.root: data/live_fut_15m`, `data.profile: 15m_1h_m15`) and `config/timeframes/15m_1h_m15/profile.yaml`.
 
 ## Active Cadence Split
 

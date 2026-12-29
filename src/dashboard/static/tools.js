@@ -10,6 +10,16 @@
     });
   };
   var getJSON = BS.getJSON;
+  function loadBindings() {
+    if (BS.getBindings) return BS.getBindings();
+    if (!window.__bsBindingsPromise) {
+      window.__bsBindingsPromise = getJSON("/api/bindings").catch(function (e) {
+        window.__bsBindingsPromise = null;
+        throw e;
+      });
+    }
+    return window.__bsBindingsPromise;
+  }
   function readResp(r) {
     return r.text().then(function (txt) {
       var body = null;
@@ -109,8 +119,8 @@
   var prefillBtn = document.getElementById("q-prefill");
   if (prefillBtn) prefillBtn.onclick = prefillFromDecision;
 
-  // Symbol 选项来自新 dashboard bindings（不再读 /api/health）
-  getJSON("/api/bindings").then(function (b) {
+  // Symbol 选项来自新 dashboard bindings（共享 promise，避免重复并发请求）
+  loadBindings().then(function (b) {
     var sel = document.getElementById("q-symbol");
     if (!sel) return;
     (b.symbols || []).forEach(function (symName) {
@@ -161,6 +171,16 @@
     });
   };
   var getJSON = BS.getJSON;
+  function loadBindings() {
+    if (BS.getBindings) return BS.getBindings();
+    if (!window.__bsBindingsPromise) {
+      window.__bsBindingsPromise = getJSON("/api/bindings").catch(function (e) {
+        window.__bsBindingsPromise = null;
+        throw e;
+      });
+    }
+    return window.__bsBindingsPromise;
+  }
   function readResp(r) {
     return r.text().then(function (txt) {
       var body = null;
@@ -223,7 +243,7 @@
       var state = '<span class="badge ' + esc(res.severity || "neutral") + '" title="' + esc(res.caveat || "") + '">' +
         esc(res.verdict_label || res.verdict || "—") + "</span>";
       if (!t.available) {
-        return "<tr><td>" + esc(t.label) + '</td><td colspan="5"><span class="badge neutral">不可用</span> ' +
+        return '<tr><td data-label="目标">' + esc(t.label) + '</td><td colspan="5" data-label="状态"><span class="badge neutral">不可用</span> ' +
           esc(t.reason || "") + "</td></tr>";
       }
       var d = t.display || {};
@@ -238,14 +258,14 @@
             ? "比 " + baseline + " 少错 " + num(Math.abs(strong), 1) + "%"
             : "比 " + baseline + " 多错 " + num(strong, 1) + "%";
       }
-      return "<tr><td><b>" + esc(t.label) + "</b><br><span class=\"small muted\">" + esc(unit) +
+      return '<tr><td data-label="目标"><b>' + esc(t.label) + '</b><br><span class="small muted">' + esc(unit) +
         "</span></td>" +
-        '<td class="num">' + esc(pct(d.q10)) + "</td>" +
-        '<td class="num">' + esc(pct(d.q50)) + "</td>" +
-        '<td class="num">' + esc(pct(d.q90)) + "</td>" +
-        '<td class="num">' + esc(pct(res.coverage_80 == null ? null : res.coverage_80 * 100, 1)) +
+        '<td class="num" data-label="低 q10">' + esc(pct(d.q10)) + "</td>" +
+        '<td class="num" data-label="中位 q50">' + esc(pct(d.q50)) + "</td>" +
+        '<td class="num" data-label="高 q90">' + esc(pct(d.q90)) + "</td>" +
+        '<td class="num" data-label="历史80%区间命中">' + esc(pct(res.coverage_80 == null ? null : res.coverage_80 * 100, 1)) +
         (compare ? '<br><span class="small muted">' + esc(compare) + "</span>" : "") + "</td>" +
-        "<td>" + state + "</td></tr>";
+        '<td data-label="研究状态">' + state + "</td></tr>";
     }).join("");
     var table = '<div class="table-wrap"><table class="table"><thead><tr>' +
       "<th>目标</th><th class=\"num\">低 q10</th><th class=\"num\">中位 q50</th><th class=\"num\">高 q90</th>" +
@@ -339,7 +359,7 @@
       });
   };
   sel.onchange = function () { loadForecast(); };
-  getJSON("/api/bindings").then(function (b) {
+  loadBindings().then(function (b) {
     (b.symbols || []).forEach(function (symName) {
       var o = document.createElement("option");
       o.value = symName; o.textContent = symName; sel.appendChild(o);

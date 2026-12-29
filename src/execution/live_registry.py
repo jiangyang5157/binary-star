@@ -14,8 +14,8 @@ import time
 from pathlib import Path
 from typing import Dict, Optional
 
-from src.execution.brokers import Broker
-from src.execution.protocols import LiveLoopHandle
+from src.execution.brokers import Broker, Position
+from src.execution.protocols import LiveLoopHandle, accepts_kwarg as _accepts_kwarg
 from src.pipeline.data import load_system_config
 from src.store.paths import data_root_for
 from src.utils.run_log import log_event
@@ -100,6 +100,78 @@ def _unresolved(loop: LiveLoopHandle) -> bool:
     return bool(st.get("running") or st.get("stopping") or st.get("pending") or st.get("position"))
 
 
+def hydrate_paper_broker_from_ledger(broker: Broker, ledger, symbol: str) -> int:
+    """Re-hydrate an in-memory PaperBroker from ledger open_state() before reconcile().
+
+    Returns the latest fill/partial_exit timestamp (ms) if hydrated, else 0.
+    """
+    sym = str(symbol).upper()
+    tracker = getattr(broker, "track_existing", None)
+    if not callable(tracker):
+        return 0
+    try:
+        if broker.get_position(sym) is not None:
+            return 0
+    except Exception:  # noqa: BLE001
+        return 0
+    open_state = ledger.open_state()
+    if not isinstance(open_state, dict):
+        return 0
+    sub = open_state.get("submitted") or {}
+    filled = open_state.get("filled") or {}
+    if not sub or not filled or open_state.get("closed") or open_state.get("cancelled"):
+        return 0
+    side = str(sub.get("side") or "").upper()
+    if side not in ("LONG", "SHORT"):
+        return 0
+    entry_px = float(filled.get("price") or sub.get("limit_price") or sub.get("entry_ref") or 0.0)
+    filled_qty = float(filled.get("qty") or sub.get("qty") or 0.0)
+    if entry_px <= 0 or filled_qty <= 0:
+        return 0
+    pe = open_state.get("partial_exit") if isinstance(open_state.get("partial_exit"), dict) else None
+    orig_sl = sub.get("stop_loss")
+    orig_tp = sub.get("take_profit")
+    eff_sl = (pe.get("new_sl") if (pe is not None and pe.get("new_sl") is not None) else orig_sl)
+    eff_tp = (pe.get("new_tp") if (pe is not None and pe.get("new_tp") is not None) else orig_tp)
+    rem_qty = (
+        float(pe["remaining_qty"])
+        if (pe is not None and pe.get("remaining_qty") is not None and float(pe["remaining_qty"]) > 0)
+        else filled_qty
+    )
+    fill_ts = int(filled.get("ts") or sub.get("ts") or 0)
+    pe_ts = int((pe or {}).get("ts") or 0)
+    pos = Position(
+        symbol=sym,
+        side=side,
+        qty=rem_qty,
+        entry_price=entry_px,
+        stop_loss=(float(eff_sl) if eff_sl is not None else None),
+        take_profit=(float(eff_tp) if eff_tp is not None else None),
+    )
+    tk_kwargs: dict = {
+        "sl": (float(eff_sl) if eff_sl is not None else None),
+        "tp": (float(eff_tp) if eff_tp is not None else None),
+    }
+    if _accepts_kwarg(tracker, "orig_entry"):
+        tk_kwargs["orig_entry"] = entry_px
+    if _accepts_kwarg(tracker, "orig_sl"):
+        tk_kwargs["orig_sl"] = (float(orig_sl) if orig_sl is not None else None)
+    if _accepts_kwarg(tracker, "orig_tp"):
+        tk_kwargs["orig_tp"] = (float(orig_tp) if orig_tp is not None else None)
+    if _accepts_kwarg(tracker, "partial_done"):
+        tk_kwargs["partial_done"] = pe is not None
+    if _accepts_kwarg(tracker, "partial_ts"):
+        tk_kwargs["partial_ts"] = pe_ts
+    if _accepts_kwarg(tracker, "partial_exit"):
+        tk_kwargs["partial_exit"] = pe
+    if _accepts_kwarg(tracker, "entry_order_id"):
+        tk_kwargs["entry_order_id"] = filled.get("order_id")
+    if _accepts_kwarg(tracker, "partial_order_id"):
+        tk_kwargs["partial_order_id"] = (pe.get("order_id") if pe is not None else None)
+    tracker(pos, fill_ts, **tk_kwargs)
+    return max(fill_ts, pe_ts)
+
+
 def _refresh_stopped_unresolved(loop: LiveLoopHandle) -> bool:
     """Re-probe broker once for a stopped loop that cached a position/pending so manual closes unblock Start."""
     st = loop.status()
@@ -107,6 +179,14 @@ def _refresh_stopped_unresolved(loop: LiveLoopHandle) -> bool:
         return True
     if not (st.get("pending") or st.get("position")):
         return False
+    runner = getattr(loop, "runner", None)
+    if st.get("pending") and runner is not None:
+        cancel_fn = getattr(runner, "cancel_pending_for_stop", None)
+        if callable(cancel_fn):
+            try:
+                cancel_fn()
+            except Exception:  # noqa: BLE001 - stay conservative (still unresolved)
+                return True
     broker = getattr(loop, "broker", None)
     sym = getattr(loop, "symbol", None)
     if broker is not None and sym:
@@ -123,6 +203,10 @@ def _refresh_stopped_unresolved(loop: LiveLoopHandle) -> bool:
                 cap()
         except Exception:  # noqa: BLE001 - stay conservative (still unresolved)
             return True
+    else:
+        cap = getattr(loop, "_capture_snapshot", None)
+        if callable(cap):
+            cap()
     return _unresolved(loop)
 
 

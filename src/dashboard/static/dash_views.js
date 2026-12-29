@@ -98,16 +98,29 @@
       var sym = document.getElementById("d2-symbol").value; var act = document.getElementById("d2-action").value;
       var src = document.getElementById("d2-source").value;
       var q = "?limit=" + limit + "&offset=" + offset + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (act ? "&action=" + encodeURIComponent(act) : "") + (src ? "&source=" + encodeURIComponent(src) : "");
-      var d = await api("/api/decisions" + q); total = d.total;
-      if (offset >= total && total > 0) { offset = Math.max(0, Math.floor((total - 1) / limit) * limit); return load(); }
-      var sel = document.getElementById("d2-symbol");
-      if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
-      var c = d.counts || {};
-      var hasFilter = !!(sym || act || (src && src !== "all"));
-      document.getElementById("d2-count").textContent = hasFilter ? (d.total + " filtered / " + (c.all != null ? c.all : d.total) + " total · " + (c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD" : "")) : ((c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD · " : "") + d.total + " total");
-      document.getElementById("d2-body").innerHTML = decisionRows(d.rows || [], true, true);
-      renderPager((d.rows || []).length);
-      document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) { tr.onclick = function () { var a = tr.getAttribute("data-dec").split("|"); showDecision(a[0], a[1]); }; });
+      try {
+        var d = await api("/api/decisions" + q); total = d.total;
+        var bEl = document.getElementById("v2-banner");
+        if (bEl) bEl.innerHTML = "";
+        if (offset >= total && total > 0) { offset = Math.max(0, Math.floor((total - 1) / limit) * limit); return load(); }
+        var sel = document.getElementById("d2-symbol");
+        var existing = {};
+        Array.prototype.forEach.call(sel.options, function (o) { existing[o.value] = 1; });
+        (d.symbols || []).forEach(function (s) {
+          if (!existing[s]) {
+            var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o);
+            existing[s] = 1;
+          }
+        });
+        var c = d.counts || {};
+        var hasFilter = !!(sym || act || (src && src !== "all"));
+        document.getElementById("d2-count").textContent = hasFilter ? (d.total + " filtered / " + (c.all != null ? c.all : d.total) + " total · " + (c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD" : "")) : ((c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD · " : "") + d.total + " total");
+        document.getElementById("d2-body").innerHTML = decisionRows(d.rows || [], true, true);
+        renderPager((d.rows || []).length);
+        document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) { tr.onclick = function () { var a = tr.getAttribute("data-dec").split("|"); showDecision(a[0], a[1]); }; });
+      } catch (e) {
+        banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
+      }
     }
     async function showDecision(sym, key) {
       var box = document.getElementById("d2-detail"); box.innerHTML = '<div class="empty">Loading…</div>';
@@ -202,10 +215,24 @@
       var bas = raw.indexOf("actual") === 0 ? "actual" : raw;
       var mode = raw === "actual_live" ? "live" : raw === "actual_paper" ? "paper" : "";
       var q = "?basis=" + encodeURIComponent(bas) + (mode ? "&mode=" + mode : "") + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (out ? "&outcome=" + encodeURIComponent(out) : "");
-      var d = await api("/api/audits" + q); last = d.rows || [];
-      var sel = document.getElementById("a2-symbol"); if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
-      document.getElementById("a2-body").innerHTML = auditRows(last);
-      document.querySelectorAll("#a2-body tr[data-audit]").forEach(function (tr) { tr.onclick = function () { var r = last.filter(function (x) { return x.key === tr.getAttribute("data-audit"); })[0]; if (r) document.getElementById("a2-detail").innerHTML = renderAuditDetail(r); }; });
+      try {
+        var d = await api("/api/audits" + q); last = d.rows || [];
+        var bEl = document.getElementById("v2-banner");
+        if (bEl) bEl.innerHTML = "";
+        var sel = document.getElementById("a2-symbol");
+        var existing = {};
+        Array.prototype.forEach.call(sel.options, function (o) { existing[o.value] = 1; });
+        (d.symbols || []).forEach(function (s) {
+          if (!existing[s]) {
+            var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o);
+            existing[s] = 1;
+          }
+        });
+        document.getElementById("a2-body").innerHTML = auditRows(last);
+        document.querySelectorAll("#a2-body tr[data-audit]").forEach(function (tr) { tr.onclick = function () { var r = last.filter(function (x) { return x.key === tr.getAttribute("data-audit"); })[0]; if (r) document.getElementById("a2-detail").innerHTML = renderAuditDetail(r); }; });
+      } catch (e) {
+        banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
+      }
     }
     document.getElementById("a2-symbol").onchange = load; document.getElementById("a2-outcome").onchange = load; document.getElementById("a2-basis").onchange = load; document.getElementById("a2-refresh").onclick = load;
     document.getElementById("a2-run").onclick = async function () {

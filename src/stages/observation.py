@@ -124,7 +124,7 @@ def build_one(symbol: str, ts: int, cfg: dict, obs_cfg: dict, *, write: bool = T
         rec = artifacts.load_artifact("observation", symbol, int(ts), okey, cfg)
         if rec is not None:
             return rec, "reused"
-    prof = _profile.active_profile()
+    prof = _profile.active_profile(cfg)
     ver = {"obs_version": observation_version(obs_cfg), "config_hash": observation_config_hash(obs_cfg),
            "profile": prof["id"], "profile_hash": prof["profile_hash"],
            "klines_hash": p["klines_hash"], "derived_hash": p["derived_hash"], "extra_hash": p["extra_hash"]}

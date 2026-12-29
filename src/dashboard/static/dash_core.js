@@ -15,7 +15,7 @@
   function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
   function fmtTs(ms) { if (!ms) return "—"; try { return new Date(Number(ms)).toLocaleString(); } catch (e) { return String(ms); } }
   function fmt(v, n) { if (v == null || !isFinite(Number(v))) return "—"; return Number(v).toFixed(n == null ? 3 : n); }
-  function fmtFileTs(x) { if (!x) return "—"; var m = String(x).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/); if (!m) return String(x); return m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5]; }
+  function fmtFileTs(x) { if (!x) return "—"; var m = String(x).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/); if (!m) return String(x); return m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] + " UTC"; }
   function rowNum(v) { return v == null || !isFinite(Number(v)) ? "—" : (Number(v) >= 0 ? "+" : "") + Number(v).toFixed(3); }
   function badge(text, cls) { return '<span class="badge ' + (cls || "neutral") + '">' + esc(text) + '</span>'; }
   function sideBadge(s) { s = String(s == null ? "" : s).toLowerCase(); return s === "long" ? badge("LONG", "bull") : s === "short" ? badge("SHORT", "bear") : badge("—", "neutral"); }
@@ -67,6 +67,17 @@
         return body;
       });
     });
+  }
+  var _bindingsPromise = null;
+  function getBindings() {
+    if (window.BSv2 && typeof window.BSv2.getBindings === "function") return window.BSv2.getBindings();
+    if (!_bindingsPromise) {
+      _bindingsPromise = api("/api/bindings").catch(function (e) {
+        _bindingsPromise = null;
+        throw e;
+      });
+    }
+    return _bindingsPromise;
   }
   function banner(el, text, cls) { if (typeof el === "string") el = document.getElementById(el); if (el) el.innerHTML = '<div class="notice ' + (cls || "") + '">' + esc(text) + '</div>'; }
   function bindingsHtml(bindings) {
@@ -172,7 +183,7 @@
     esc: esc, fmtTs: fmtTs, fmt: fmt, fmtFileTs: fmtFileTs, rowNum: rowNum,
     badge: badge, sideBadge: sideBadge, actionBadge: actionBadge,
     isLlmLive: isLlmLive, sourceBadge: sourceBadge, outcomeBadge: outcomeBadge,
-    actualBadge: actualBadge, api: api, banner: banner, bindingsHtml: bindingsHtml,
+    actualBadge: actualBadge, api: api, getBindings: getBindings, banner: banner, bindingsHtml: bindingsHtml,
     decisionRows: decisionRows, decisionTable: decisionTable,
     auditRows: auditRows, auditTable: auditTable, tableRows: tableRows,
     humanizeCode: humanizeCode, evidenceLabel: evidenceLabel,

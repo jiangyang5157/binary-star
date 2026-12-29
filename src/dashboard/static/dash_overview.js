@@ -12,9 +12,38 @@
       var saved = sessionStorage.getItem("bs_ov_scope");
       if (saved === "session" || saved === "7d" || saved === "all") scope = saved;
     } catch (e) { /* ignore */ }
-    var lastLive = null, lastPerf = null;
+    var lastLive = null, lastPerf = null, lastPerfAt = 0, lastClosedKey = null;
     var prevEq = null, prevUnreal = null;
     var hoveredSym = null;
+
+    function closedCountsKey(live) {
+      var sess = (live && live.sessions) || {};
+      return Object.keys(sess).sort().map(function (s) {
+        var x = sess[s] || {};
+        return s + ":" + (x.ledger_total_closed != null ? x.ledger_total_closed : "") + ":" + (x.ledger_closed != null ? x.ledger_closed : "");
+      }).join("|");
+    }
+
+    function formatLlmCoreLabels(live) {
+      var bindings = (live && live.bindings) || {};
+      var syms = Object.keys(bindings);
+      var strat = null;
+      for (var i = 0; i < syms.length; i++) {
+        var list = (bindings[syms[i]] && bindings[syms[i]].strategies) || [];
+        if (list.length) { strat = list[0]; break; }
+      }
+      var rawProv = strat && strat.provider ? String(strat.provider).trim() : "";
+      var rawModel = strat && strat.model ? String(strat.model).trim() : "";
+      var prov = (rawProv || "GEMINI").toUpperCase().slice(0, 12);
+      var modelShort = rawModel;
+      if (modelShort && rawProv) {
+        modelShort = modelShort.replace(new RegExp("^" + rawProv.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[-_/]?", "i"), "");
+      }
+      if (modelShort) {
+        modelShort = modelShort.replace(/-latest$/i, "").toUpperCase().slice(0, 14);
+      }
+      return { provider: prov, model: modelShort || "FLASH-LITE" };
+    }
 
     function withTimeout(promise, ms) {
       return new Promise(function (resolve, reject) {
@@ -96,38 +125,59 @@
       var runSet = {};
       runningSyms.forEach(function (s) { runSet[s] = true; });
 
-      var rawTrades = (perf && perf.trades) || [];
-      var filteredTrades = rawTrades.filter(function (tr) {
-        if (!tr || tr.filled === false) return false;
-        if (!runSet[tr.symbol]) return false;
-        if (runningSyms.length > 0 && tr.mode && String(tr.mode).toLowerCase() !== activeMode) return false;
-        var exitTs = Number(tr.exit_ts || tr.ts || 0);
-        if (cutoffMs > 0 && exitTs < cutoffMs) return false;
-        return true;
-      });
-
       var bySymPerf = {};
       runningSyms.forEach(function (sym) {
         bySymPerf[sym] = {n: 0, wins: 0, net_usdt: 0, net_r: 0, fee_total: 0};
       });
       var totN = 0, totWins = 0, totNetUsd = 0, totNetR = 0, totFee = 0;
-      filteredTrades.forEach(function (tr) {
-        var p = bySymPerf[tr.symbol];
-        if (!p) return;
-        var r = Number(tr.pnl_r || 0);
-        var u = Number(tr.net_usdt || 0);
-        var f = Number(tr.fee_total || 0);
-        p.n += 1;
-        if (r > 0) p.wins += 1;
-        p.net_usdt += u;
-        p.net_r += r;
-        p.fee_total += f;
-        totN += 1;
-        if (r > 0) totWins += 1;
-        totNetUsd += u;
-        totNetR += r;
-        totFee += f;
-      });
+
+      if (scope === "all" && perf && (perf.by_mode_symbol || perf.by_symbol)) {
+        var srcMap = perf.by_mode_symbol
+          ? (perf.by_mode_symbol[activeMode] || {})
+          : (perf.by_symbol || {});
+        runningSyms.forEach(function (sym) {
+          var rec = srcMap[sym];
+          if (!rec) return;
+          var nCnt = Number(rec.n || 0);
+          var wCnt = rec.wins != null ? Number(rec.wins) : Math.round(Number(rec.win_rate || 0) * nCnt);
+          var uVal = Number(rec.net_usdt || 0);
+          var rVal = Number(rec.net_r || 0);
+          var fVal = Number(rec.fee_total || 0);
+          bySymPerf[sym] = {n: nCnt, wins: wCnt, net_usdt: uVal, net_r: rVal, fee_total: fVal};
+          totN += nCnt;
+          totWins += wCnt;
+          totNetUsd += uVal;
+          totNetR += rVal;
+          totFee += fVal;
+        });
+      } else {
+        var rawTrades = (perf && perf.trades) || [];
+        var filteredTrades = rawTrades.filter(function (tr) {
+          if (!tr || tr.filled === false) return false;
+          if (!runSet[tr.symbol]) return false;
+          if (runningSyms.length > 0 && tr.mode && String(tr.mode).toLowerCase() !== activeMode) return false;
+          var exitTs = Number(tr.exit_ts || tr.ts || 0);
+          if (cutoffMs > 0 && exitTs < cutoffMs) return false;
+          return true;
+        });
+        filteredTrades.forEach(function (tr) {
+          var p = bySymPerf[tr.symbol];
+          if (!p) return;
+          var r = Number(tr.pnl_r || 0);
+          var u = Number(tr.net_usdt || 0);
+          var f = Number(tr.fee_total || 0);
+          p.n += 1;
+          if (r > 0) p.wins += 1;
+          p.net_usdt += u;
+          p.net_r += r;
+          p.fee_total += f;
+          totN += 1;
+          if (r > 0) totWins += 1;
+          totNetUsd += u;
+          totNetR += r;
+          totFee += f;
+        });
+      }
 
       var totalUnrealUsd = 0, hasOpenPos = false, anyInFlight = false, anyGateBlocked = false, anyLlmActive = false;
       var latestElapsed = null;
@@ -157,7 +207,9 @@
         var unrealUsd = null, unrealR = null;
 
         if (pos && Number(pos.entry) > 0) {
-          hasOpenPos = true;
+          var sMode = String(s.mode || activeMode).toLowerCase();
+          var inActiveMode = (sMode === activeMode);
+          if (inActiveMode) hasOpenPos = true;
           kind = "open";
           var side = String(pos.side || "").toUpperCase();
           var dir = side === "SHORT" ? -1 : 1;
@@ -169,7 +221,7 @@
           var riskDist = origSl > 0 ? Math.abs(entry - origSl) : 0;
           if (mark > 0 && qty > 0) {
             unrealUsd = dir * (mark - entry) * qty;
-            totalUnrealUsd += unrealUsd;
+            if (inActiveMode) totalUnrealUsd += unrealUsd;
           }
           if (mark > 0 && riskDist > 1e-12) {
             unrealR = (dir * (mark - entry)) / riskDist;
@@ -253,18 +305,39 @@
         };
       });
 
-      var openN = Number(a.open_positions || 0);
-      var openRisk = Number(a.open_risk_usdt || 0);
-      var pendRisk = Number(a.pending_risk_usdt || 0);
-      var notional = Number(a.notional_usdt || 0);
+      var modeSessions = isPaperOnly ? (live.paper_sessions || null) : (live.live_sessions || null);
+      var modeVals = [];
+      if (modeSessions && Object.keys(modeSessions).length > 0) {
+        modeVals = Object.keys(modeSessions).map(function (k) { return modeSessions[k] || {}; });
+      } else {
+        modeVals = allSyms
+          .map(function (k) { return sessions[k] || {}; })
+          .filter(function (x) { return String(x.mode || activeMode).toLowerCase() === activeMode; });
+      }
+      var hasModeRiskFields = modeVals.length > 0;
+      var openN = hasModeRiskFields
+        ? modeVals.filter(function (x) { return !!x.position; }).length
+        : Number(a.open_positions || 0);
+      var openRisk = hasModeRiskFields
+        ? modeVals.reduce(function (acc, x) { return acc + Number(x.open_risk_usdt || 0); }, 0)
+        : Number(a.open_risk_usdt || 0);
+      var pendRisk = hasModeRiskFields
+        ? modeVals.reduce(function (acc, x) { return acc + Number(x.pending_risk_usdt || 0); }, 0)
+        : Number(a.pending_risk_usdt || 0);
+      var notional = hasModeRiskFields
+        ? modeVals.reduce(function (acc, x) { return acc + Number(x.notional_usdt || 0); }, 0)
+        : Number(a.notional_usdt || 0);
       var eqNum = isPaperOnly ? a.paper_equity_usdt : a.live_equity_usdt;
       var totalRisk = openRisk + pendRisk;
+      var llmLabels = formatLlmCoreLabels(live);
 
       return {
         runningSyms: runningSyms,
         allCount: allSyms.length,
         isPaperOnly: isPaperOnly,
         activeMode: activeMode,
+        llmProvider: llmLabels.provider,
+        llmModel: llmLabels.model,
         eqNum: eqNum == null ? null : Number(eqNum),
         totalUnrealUsd: hasOpenPos ? totalUnrealUsd : null,
         openN: openN,
@@ -422,7 +495,7 @@
             '<text x="71" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">STANDBY</text>' +
             '<line x1="122" y1="120" x2="156" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
             '<path d="' + chamferPath(156, 92, 104, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
-            '<text x="208" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">TIMESFM 2.5</text>' +
+            '<text x="208" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">TIMESFM 3.0</text>' +
             '<text x="208" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">IDLE</text>' +
             '<line x1="260" y1="120" x2="294" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
             '<path d="' + chamferPath(294, 92, 92, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
@@ -431,7 +504,7 @@
             '<line x1="386" y1="120" x2="430" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
             '<circle cx="484" cy="120" r="64" fill="url(#nf-idle-core)"/>' +
             '<circle cx="484" cy="120" r="50" fill="rgba(7,13,24,0.94)" stroke="#334c6e" stroke-width="1.4" stroke-dasharray="14 6"/>' +
-            '<text x="484" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b7c8df">GEMINI CORE</text>' +
+            '<text x="484" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b7c8df">' + esc(model.llmProvider + " CORE") + '</text>' +
             '<text x="484" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">ALL STOPPED</text>' +
           '</g>' +
           '<path d="M 538 120 C 594 120, 594 120, 646 120" fill="none" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 6"/>' +
@@ -451,7 +524,7 @@
       var spineCls = model.anyInFlight ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
       var feedSub = model.latestElapsed != null ? (model.latestElapsed + "MS") : "SYNCED";
       var gateSub = model.anyGateBlocked ? "GUARDING" : "OPEN";
-      var llmSub = model.anyInFlight ? "INFERENCE" : "FLASH-LITE";
+      var llmSub = model.anyInFlight ? "INFERENCE" : model.llmModel;
       var coreX = 472;
 
       var branchesHtml = nodes.map(function (n, idx) {
@@ -585,7 +658,7 @@
           '<text x="63" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + feedCol + '" class="mono">' + esc(feedSub) + '</text>' +
 
           '<path d="' + chamferPath(146, midY - 34, 102, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + fmCol + '" stroke-opacity="0.55" stroke-width="1.3"/>' +
-          '<text x="197" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">TIMESFM 2.5</text>' +
+          '<text x="197" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">TIMESFM 3.0</text>' +
           '<path d="M 164 ' + (midY + 7).toFixed(1) + ' Q 194 ' + (midY - 7).toFixed(1) + ' 230 ' + (midY - 6).toFixed(1) + ' L 230 ' + (midY + 12).toFixed(1) + ' Q 194 ' + (midY + 8).toFixed(1) + ' 164 ' + (midY + 7).toFixed(1) + ' Z" fill="#38bdf8" opacity="0.22"/>' +
           '<path d="M 164 ' + (midY + 7).toFixed(1) + ' Q 194 ' + (midY + 1).toFixed(1) + ' 230 ' + (midY + 2).toFixed(1) + '" fill="none" stroke="#7dd3fc" stroke-width="1.5"/>' +
           '<text x="197" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="#7dd3fc" class="mono">P10–P90</text>' +
@@ -600,7 +673,7 @@
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="53" fill="rgba(7,14,26,0.96)" stroke="' + llmCol + '" stroke-opacity="0.72" stroke-width="1.8" stroke-dasharray="26 8 10 8" filter="url(#nf-glow)" class="nf-spin-rev"/>' +
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="45" fill="rgba(10,20,36,0.95)" stroke="' + llmCol + '" stroke-opacity="0.4" stroke-width="1"/>' +
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="36" fill="' + llmCol + '" opacity="0.08" class="nf-breathe"/>' +
-          '<text x="' + coreX + '" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="12.5" font-weight="800" letter-spacing="0.08em" fill="#f4f9ff">GEMINI</text>' +
+          '<text x="' + coreX + '" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="12.5" font-weight="800" letter-spacing="0.08em" fill="#f4f9ff">' + esc(model.llmProvider) + '</text>' +
           '<text x="' + coreX + '" y="' + (midY + 5).toFixed(1) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="' + llmCol + '" class="mono">' + esc(llmSub) + '</text>' +
           '<text x="' + coreX + '" y="' + (midY + 21).toFixed(1) + '" text-anchor="middle" font-size="9.5" fill="#7c96b8" class="mono">GUARD · OCO</text>' +
           '<circle cx="' + (coreX + 54) + '" cy="' + midY.toFixed(1) + '" r="4" fill="' + llmCol + '" filter="url(#nf-glow)"/>' +
@@ -696,21 +769,43 @@
       if (isAuto && document.hidden) return;
       inFlight = true;
       try {
-        var settled = await Promise.allSettled([
-          withTimeout(api("/api/live"), 12000),
-          withTimeout(api("/api/performance?basis=actual"), 12000)
-        ]);
-        var liveOk = settled[0].status === "fulfilled";
-        if (!liveOk) throw (settled[0].reason || new Error("Live API unavailable"));
-        lastLive = settled[0].value;
-        if (settled[1].status === "fulfilled") lastPerf = settled[1].value;
+        var perfFailed = false;
+        if (!lastPerf) {
+          var settled = await Promise.allSettled([
+            withTimeout(api("/api/live"), 12000),
+            withTimeout(api("/api/performance?basis=actual"), 12000)
+          ]);
+          if (settled[0].status !== "fulfilled") throw (settled[0].reason || new Error("Live API unavailable"));
+          lastLive = settled[0].value;
+          if (settled[1].status === "fulfilled") {
+            lastPerf = settled[1].value;
+            lastPerfAt = Date.now();
+            lastClosedKey = closedCountsKey(lastLive);
+          } else {
+            perfFailed = true;
+          }
+        } else {
+          lastLive = await withTimeout(api("/api/live"), 12000);
+          var curClosedKey = closedCountsKey(lastLive);
+          var perfStale = (Date.now() - lastPerfAt) >= 60000;
+          if (curClosedKey !== lastClosedKey || perfStale) {
+            try {
+              lastPerf = await withTimeout(api("/api/performance?basis=actual"), 12000);
+              lastPerfAt = Date.now();
+              lastClosedKey = curClosedKey;
+            } catch (pe) {
+              perfFailed = true;
+            }
+          }
+        }
 
-        if (settled[1].status === "rejected") {
+        var bEl = document.getElementById("v2-banner");
+        if (perfFailed) {
           banner("v2-banner", "Performance stats temporarily unavailable — showing live topology.", "warn");
         } else if (!lastLive.available) {
           banner("v2-banner", "Binance credentials not configured — Paper Live mode only.", "warn");
-        } else {
-          document.getElementById("v2-banner").innerHTML = "";
+        } else if (bEl) {
+          bEl.innerHTML = "";
         }
         renderAll(hydrated);
         hydrated = true;

@@ -71,6 +71,9 @@ def resolve_symbol(raw: str, quote: Optional[str] = None) -> str:
     if not symbol.isalnum():
         raise ValueError(f"Symbol must be alphanumeric, got: {repr(raw)}")
 
+    if any(symbol.endswith(q) and len(symbol) > len(q) for q in USD_STABLECOIN_QUOTES):
+        return symbol
+
     quote = quote or get_quote_currency()
     if not symbol.endswith(quote):
         symbol = symbol + quote

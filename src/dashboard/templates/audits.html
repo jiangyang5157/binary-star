@@ -29,7 +29,7 @@
   </div>
 </section>
 <section class="card" style="padding:0;overflow:hidden;margin-top:16px">
-  <table class="table">
+  <div class="table-wrap"><table class="table">
     <thead>
       <tr>
         <th>Decision TS</th>
@@ -45,9 +45,9 @@
       </tr>
     </thead>
     <tbody id="a2-body"><tr><td colspan="10" class="muted">Loading…</td></tr></tbody>
-  </table>
+  </table></div>
 </section>
 <div class="section-head"><h2>Detail</h2><span class="hint">Execution legs, One-Shot timeline &amp; audit payload</span></div>
 <section class="card" id="a2-detail"><div class="empty">Click an audit row to inspect full details.</div></section>
 {% endblock %}
-{% block scripts %}<script src="/static/dash_core.js?v=20261229a"></script><script src="/static/dash_views.js?v=20261229h"></script><script src="/static/dashboard.js?v=20261226c"></script>{% endblock %}
+{% block scripts %}<script src="{{ static_url('dash_core.js') }}"></script><script src="{{ static_url('dash_views.js') }}"></script><script src="{{ static_url('dashboard.js') }}"></script>{% endblock %}

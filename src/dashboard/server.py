@@ -284,6 +284,7 @@ _QUIET_GET_PATHS = frozenset({
     "/api/live",
     "/api/live/preflight",
     "/api/audits",
+    "/api/performance",
     "/api/meta",
     "/api/bindings",
 })
@@ -328,6 +329,19 @@ async def log_api_flow(request: Request, call_next):
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 _jinja_env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
+
+
+def static_url(filename: str) -> str:
+    """Return ``/static/<filename>?v=<mtime>`` for automatic cache-busting."""
+    rel = str(filename).lstrip("/")
+    try:
+        ver = int((static_dir / rel).stat().st_mtime)
+    except OSError:
+        ver = 0
+    return f"/static/{rel}?v={ver}"
+
+
+_jinja_env.globals["static_url"] = static_url
 
 
 

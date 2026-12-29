@@ -1,6 +1,6 @@
 # Performance Metrics — R, USDT & Attribution
 
-> Synced: **2026-12-30** · Source of truth: `src/audit/performance.py`, `src/audit/store.py`, `src/dashboard/api/analytics_routes.py`, `src/dashboard/static/dash_analytics.js`.
+> Synced: **2026-12-30** · Source of truth: `src/dashboard/api/analytics_routes.py`, `src/audit/store.py`, `src/dashboard/static/dash_analytics.js`.
 
 ## 1. R-Multiple Definitions
 

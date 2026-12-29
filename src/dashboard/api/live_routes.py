@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from src.audit.store import dedup_actual_audits
 from src.dashboard.api import common as _common
 from src.execution.audit_params import cost_model
 from src.execution.executor import load_executor_config
@@ -41,7 +42,7 @@ router = APIRouter()
 def _live_symbol(s: str, root) -> dict:
     led = ExecutionLedger(s, root=root)
     actuals = sorted(
-        (_common._audit_outcome_view(a) for a in artifacts.list_artifacts("execution_outcome_audit", s)),
+        (_common._audit_outcome_view(a) for a in dedup_actual_audits(artifacts.list_artifacts("execution_outcome_audit", s))),
         key=lambda x: int(x.get("exit_ts") or x.get("ts") or 0),
         reverse=True,
     )
@@ -345,7 +346,7 @@ def dashboard_live_preflight(
     risk_pct: Optional[float] = None,
     balance_usdt: Optional[float] = None,
     mode: str = Query("live", pattern="^(live|paper)$"),
-    strategy_mode: str = Query("llm", pattern="^(python|llm)$"),
+    strategy_mode: str = Query("llm", pattern="^(llm)$"),
 ) -> dict:
     """Optional read-only sizing check (no order, no Binance call)."""
     cfg = load_system_config()

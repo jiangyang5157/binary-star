@@ -100,7 +100,8 @@ def test_plan_otoco_risk_sized_and_explicit_qty():
         entry=48500.0, stop_loss=47900.0, take_profit=50000.0,
         cap_usdt=800.0, risk_pct=1.0, client=client,
     )
-    assert plan["symbol"] == "BTCUSDT"
+    # BTCUSDT routes through execution_symbol_for() -> BTCFDUSD
+    assert plan["symbol"] == "BTCFDUSD"
     assert plan["side"] == "LONG"
     assert plan["order_side"] == "BUY"
     # effective risk/unit = 600 + 10 slip + 72.75 fee = 682.75 → floor(8/682.75, 4) = 0.0117
@@ -112,7 +113,9 @@ def test_plan_otoco_risk_sized_and_explicit_qty():
 
     res = execute_otoco(plan, client=client)
     assert res["submitted"] is True
+    assert res["symbol"] == "BTCFDUSD"
     assert res["order_list_id"] == 998877
+    assert client.otoco_calls[0]["symbol"] == "BTCFDUSD"
     assert client.otoco_calls[0]["qty"] == 0.0117
     assert client.otoco_calls[0]["side"] == "BUY"
 
@@ -167,11 +170,17 @@ def test_cancel_open_orders_routes_scope():
     client = _FakeMarginClient()
     r1 = cancel_open_orders("BTCUSDT", order_list_id=12345, client=client)
     assert r1["scope"] == "order_list:12345"
-    assert client.cancel_list_calls == [("BTCUSDT", 12345)]
+    assert r1["symbol"] == "BTCFDUSD"
+    assert client.cancel_list_calls == [("BTCFDUSD", 12345)]
 
-    r2 = cancel_open_orders("BTCUSDT", client=client)
+    r2 = cancel_open_orders("BTCFDUSD", client=client)
     assert r2["scope"] == "all_symbol_orders"
-    assert client.cancel_all_calls == ["BTCUSDT"]
+    assert r2["symbol"] == "BTCFDUSD"
+    assert client.cancel_all_calls == ["BTCFDUSD"]
+
+    r3 = cancel_open_orders("ETHUSDT", client=client)
+    assert r3["symbol"] == "ETHUSDT"
+    assert client.cancel_all_calls[-1] == "ETHUSDT"
 
 
 def test_plan_otoco_short_and_execute_otoco_missing_order_list_id():
@@ -212,7 +221,9 @@ def test_close_position_market_long_short_flat_and_errors():
     assert r1["order_side"] == "SELL"
     assert r1["qty"] == 0.0123
     assert r1["order_id"] == 555111
-    assert c1.cancel_all_calls == ["BTCUSDT"]
+    assert r1["symbol"] == "BTCFDUSD"
+    assert c1.cancel_all_calls == ["BTCFDUSD"]
+    assert c1.client.margin_orders[0]["symbol"] == "BTCFDUSD"
     assert c1.client.margin_orders[0]["side"] == "SELL"
     assert c1.client.margin_orders[0]["sideEffectType"] == "AUTO_REPAY"
 
@@ -278,3 +289,42 @@ def test_manual_margin_order_cli_status_and_dry_runs(monkeypatch, capsys):
     assert out["mode"] == "dry_run"
     assert out["current_status"]["open_orders_count"] == 1
     assert fake_client.cancel_all_calls == []
+
+
+def test_get_symbol_status_normalizes_margin_order_and_real_client_get_open_orders():
+    from types import SimpleNamespace
+    from src.infrastructure.binance.margin_client import BinanceMarginClient
+    from src.infrastructure.exchange.models import MarginOrder
+
+    # 1) Real BinanceMarginClient exposes get_open_orders wrapping margin_open_orders
+    mc = BinanceMarginClient(api_key="k", api_secret="s")
+    seen = []
+
+    def _fake_open_orders(**kw):
+        seen.append(kw)
+        return [{"orderId": 42, "orderListId": 7, "symbol": "BTCFDUSD", "side": "SELL", "type": "LIMIT_MAKER",
+                 "price": "51000", "stopPrice": "0", "origQty": "0.01", "executedQty": "0", "status": "NEW"}]
+
+    mc.client = SimpleNamespace(margin_open_orders=_fake_open_orders)
+    orders = mc.get_open_orders("BTCFDUSD")
+    assert seen == [{"symbol": "BTCFDUSD"}]
+    assert len(orders) == 1 and orders[0]["orderId"] == 42
+
+    # 2) get_symbol_status normalizes both raw dicts and MarginOrder objects + honors BTCFDUSD directly
+    mo = MarginOrder(
+        symbol="BTCFDUSD", order_id="99", client_order_id="c1", price=52000.0,
+        orig_qty=0.01, executed_qty=0.0, status="NEW", time_in_force="GTC",
+        type="LIMIT_MAKER", side="SELL", update_time=1000, stop_price=0.0,
+    )
+    pos = _FakePos("BTCFDUSD", "BTC", "FDUSD", net_qty=0.01, borrowed=0.0, free=0.01, locked=0.0)
+    client = _FakeMarginClient(
+        ticker=50000.0, pos=pos,
+        open_orders=[{"orderId": 42, "side": "SELL", "type": "STOP_LOSS_LIMIT", "origQty": "0.01", "status": "NEW"}, mo],
+    )
+    st = get_symbol_status("BTCFDUSD", client=client)
+    assert st["symbol"] == "BTCFDUSD"
+    assert st["open_orders_count"] == 2
+    assert st["open_orders"][0]["orderId"] == 42
+    assert st["open_orders"][1]["orderId"] == "99"
+    assert st["open_orders"][1]["origQty"] == 0.01
+    assert st["open_orders"][1]["side"] == "SELL"

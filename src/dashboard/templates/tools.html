@@ -55,7 +55,7 @@
     <span class="small muted" id="fv-notice">切换币种自动加载已缓存预测。</span>
   </div>
   <div id="fv-chart" class="fv-chart-wrap"><div class="fv-chart-empty">选择 symbol 后显示图表。</div></div>
-  <div id="fv-body"><div class="empty">选择 symbol 后点击“查看最新预测”。</div></div>
+  <div id="fv-body"><div class="empty">选择 symbol 后点击“拉取最新行情并预测”。</div></div>
 </section>
 
 <div class="section-head">
@@ -99,4 +99,4 @@
 
 {% endblock %}
 
-{% block scripts %}<script src="/static/forecast_chart.js"></script><script src="/static/tools.js"></script><script src="/static/llm_strategy.js?v=20261229a"></script>{% endblock %}
+{% block scripts %}<script src="{{ static_url('forecast_chart.js') }}"></script><script src="{{ static_url('tools.js') }}"></script><script src="{{ static_url('llm_strategy.js') }}"></script>{% endblock %}

@@ -274,12 +274,12 @@ def generate_proposals(
         delta_r = float(cand["net_r"]) - float(base["net_r"])
         if dropped_n >= 3 and delta_r >= float(min_delta_r):
             proposals.append({
-                "id": f"L1_disable_gate_{trig}",
+                "id": f"L1_disable_gate_{trig_name}",
                 "layer": "L1_CONFIG",
                 "status": "ready" if dropped_n >= min_sample_n else "advisory_low_sample",
-                "title": f"Disable negative-expectancy Light Gate trigger `{trig}`",
+                "title": f"Disable negative-expectancy Light Gate trigger `{trig_name}`",
                 "rationale": (
-                    f"Trades solely triggered by `{trig}` (n={dropped_n}) dragged Net R by "
+                    f"Trades solely triggered by `{trig_name}` (n={dropped_n}) dragged Net R by "
                     f"{-delta_r:+.3f}R; disabling it lifts replayed Net R from {base['net_r']:+.3f}R to {cand['net_r']:+.3f}R."
                 ),
                 "sample_n": dropped_n,

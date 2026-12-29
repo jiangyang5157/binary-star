@@ -642,11 +642,28 @@ def window_bars(cfg: Optional[dict] = None) -> Tuple[int, int]:
     return int(w["micro_bars"]), int(w["macro_bars"])
 
 
+def _count_bar_gaps(bars: List[dict], step_ms: int) -> Tuple[int, int]:
+    """Return ``(gap_count, missing_bars)`` across sorted kline bars."""
+    if len(bars) < 2 or step_ms <= 0:
+        return 0, 0
+    gaps = 0
+    missing = 0
+    prev = int(bars[0]["open_time"])
+    for b in bars[1:]:
+        cur = int(b["open_time"])
+        diff = cur - prev
+        if diff > step_ms:
+            gaps += 1
+            missing += max(1, (diff // step_ms) - 1)
+        prev = cur
+    return gaps, missing
+
+
 def window_at(symbol: str, ts: int, cfg: Optional[dict] = None,
               cache: Optional[HistoryCache] = None) -> Optional[dict]:
     """ts 的有界特征窗口；窗口不完整 / 必要 derived 缺失 → None（不是有效决策点）。
 
-    返回 ``{micro: [...], macro: [...], derived: {...}, meta: {micro_bars, macro_bars, start_ms, end_ms}}``。
+    返回 ``{micro: [...], macro: [...], derived: {...}, meta: {micro_bars, macro_bars, start_ms, end_ms, contiguous, ...}}``。
     """
     cfg = cfg or load_system_config()
     symbol = str(symbol).upper()
@@ -674,6 +691,8 @@ def window_at(symbol: str, ts: int, cfg: Optional[dict] = None,
         return None
     if int(micro[-1]["open_time"]) != int(ts) or int(macro[-1]["open_time"]) != expected_macro_ts:
         return None
+    micro_gaps, micro_missing = _count_bar_gaps(micro, micro_ms)
+    macro_gaps, macro_missing = _count_bar_gaps(macro, macro_ms)
     from src.pipeline import profile as _profile
 
     _lb = _profile.active_profile(cfg)["derived_lookbacks"]
@@ -693,8 +712,17 @@ def window_at(symbol: str, ts: int, cfg: Optional[dict] = None,
     return {
         "micro": micro, "macro": macro,
         "derived": {"open_interest": oi, "long_short_ratio": ls, "funding_rate": fr, "liquidations": liq},
-        "meta": {"micro_bars": w_micro, "macro_bars": w_macro,
-                 "start_ms": int(micro[0]["open_time"]), "end_ms": int(ts)},
+        "meta": {
+            "micro_bars": w_micro,
+            "macro_bars": w_macro,
+            "start_ms": int(micro[0]["open_time"]),
+            "end_ms": int(ts),
+            "contiguous": (micro_gaps == 0 and macro_gaps == 0),
+            "micro_gaps": micro_gaps,
+            "micro_missing_bars": micro_missing,
+            "macro_gaps": macro_gaps,
+            "macro_missing_bars": macro_missing,
+        },
     }
 
 

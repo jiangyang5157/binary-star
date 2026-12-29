@@ -1,12 +1,42 @@
 """极薄的 JSON / JSONL IO 工具（原子写、append）。"""
 from __future__ import annotations
 
+from collections import OrderedDict
 import json
+import math
 import os
 import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+
+def _sanitize_json_value(obj: Any) -> Any:
+    """Replace non-finite floats (NaN/Inf) with None so JSON output is strictly RFC 8259 compliant."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize_json_value(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_json_value(v) for v in obj]
+    return obj
+
+
+def _safe_dumps(obj: Any, *, indent: Optional[int] = None) -> str:
+    """Serialize JSON with ``allow_nan=False``, sanitizing non-finite floats to ``null`` if encountered."""
+    try:
+        return json.dumps(obj, ensure_ascii=False, indent=indent, allow_nan=False, default=str)
+    except ValueError:
+        return json.dumps(_sanitize_json_value(obj), ensure_ascii=False, indent=indent, allow_nan=False, default=str)
+
+
+def _clone_json(obj: Any) -> Any:
+    """Fast deep copy for parsed JSON trees (dicts/lists; scalars are immutable)."""
+    if isinstance(obj, dict):
+        return {k: _clone_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_clone_json(v) for v in obj]
+    return obj
 
 
 def read_json(path: Path, default: Any = None) -> Any:
@@ -23,7 +53,7 @@ def write_json(path: Path, obj: Any) -> None:
     fd, tmp = tempfile.mkstemp(dir=str(p.parent), suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(obj, ensure_ascii=False, indent=2, default=str))
+            f.write(_safe_dumps(obj, indent=2))
             f.write("\n")
         os.replace(tmp, p)
     finally:
@@ -68,7 +98,7 @@ def append_jsonl(path: Path, records: Iterable[dict]) -> int:
         if need_nl:
             f.write("\n")
         for rec in rows:
-            f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+            f.write(_safe_dumps(rec) + "\n")
     return len(rows)
 
 
@@ -266,7 +296,7 @@ def write_jsonl(path: Path, records: Iterable[dict]) -> int:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             for rec in rows:
-                f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+                f.write(_safe_dumps(rec) + "\n")
         os.replace(tmp, p)
     finally:
         try:
@@ -283,40 +313,80 @@ def ensure_dir(path: Path) -> Path:
     return p
 
 
-# ── Incremental per-file (mtime_ns, size) JSON directory cache ──────
+# ── Incremental per-file (mtime_ns, size, ino) LRU JSON directory cache ──
 _JSON_DIR_LOCK = threading.Lock()
-# dir_key -> {filename: (mtime_ns, size, parsed_dict_or_none)}
-_JSON_DIR_CACHE: Dict[str, Dict[str, Tuple[int, int, Optional[dict]]]] = {}
+_JSON_DIR_MAX_FILES_PER_DIR = 2000
+_JSON_DIR_MAX_TOTAL_FILES = 4000
+# dir_key -> {filename: (mtime_ns, size, ino, parsed_dict_or_none)}
+_JSON_DIR_CACHE: "OrderedDict[str, Dict[str, Tuple[int, int, int, Optional[dict]]]]" = OrderedDict()
+_JSON_DIR_GEN: Dict[str, int] = {}
+_JSON_DIR_SEQ: int = 0
+_JSON_DIR_GLOBAL_CLEAR_SEQ: int = 0
+
+
+def _resolve_dir_key(directory: Path) -> str:
+    d = Path(directory)
+    try:
+        return str(d.resolve())
+    except OSError:
+        return str(d)
+
+
+def _evict_json_dir_cache_locked(keep_key: Optional[str] = None) -> None:
+    """Evict least-recently-used directories until total cached files <= _JSON_DIR_MAX_TOTAL_FILES."""
+    total = sum(len(entries) for entries in _JSON_DIR_CACHE.values())
+    while total > _JSON_DIR_MAX_TOTAL_FILES and _JSON_DIR_CACHE:
+        evict_key = None
+        for k in _JSON_DIR_CACHE:
+            if k != keep_key:
+                evict_key = k
+                break
+        if evict_key is None:
+            break
+        removed = _JSON_DIR_CACHE.pop(evict_key, None)
+        if removed is not None:
+            total -= len(removed)
 
 
 def clear_json_dir_cache(directory: Optional[Path] = None) -> None:
     """Clear cached JSON directory snapshots (all dirs, or one specific dir)."""
+    global _JSON_DIR_SEQ, _JSON_DIR_GLOBAL_CLEAR_SEQ
     with _JSON_DIR_LOCK:
+        _JSON_DIR_SEQ += 1
         if directory is None:
+            _JSON_DIR_GLOBAL_CLEAR_SEQ = _JSON_DIR_SEQ
             _JSON_DIR_CACHE.clear()
+            _JSON_DIR_GEN.clear()
         else:
-            _JSON_DIR_CACHE.pop(str(Path(directory).resolve()), None)
+            dk = _resolve_dir_key(directory)
+            _JSON_DIR_CACHE.pop(dk, None)
+            _JSON_DIR_GEN[dk] = _JSON_DIR_SEQ
 
 
 def scan_json_dir(directory: Path) -> List[Tuple[str, dict]]:
     """Incrementally scan ``*.json`` dict records in ``directory`` (sorted by filename).
 
-    Uses ``os.scandir()`` metadata ``(st_mtime_ns, st_size)`` so unchanged files are
-    served straight from memory and only newly added or modified files are parsed.
-    Deleted files are evicted automatically, and each returned dict is a shallow copy
-    so callers adding top-level keys (e.g. ``_file``) never mutate cached objects.
+    Uses ``os.scandir()`` metadata ``(st_mtime_ns, st_size, st_ino)`` with post-read
+    ``os.stat()`` verification so unchanged files are served straight from memory and
+    only newly added or modified files are parsed. Bounded by an LRU file-count cap and
+    skips caching mega-directories (>2000 files). Returned dicts are deep-cloned so
+    callers mutating nested fields can never pollute cached entries.
     """
+    global _JSON_DIR_SEQ
     d = Path(directory)
-    try:
-        dir_key = str(d.resolve())
-    except OSError:
-        dir_key = str(d)
+    dir_key = _resolve_dir_key(d)
     if not d.is_dir():
         with _JSON_DIR_LOCK:
+            _JSON_DIR_SEQ += 1
             _JSON_DIR_CACHE.pop(dir_key, None)
+            _JSON_DIR_GEN[dir_key] = _JSON_DIR_SEQ
         return []
 
-    live_meta: Dict[str, Tuple[int, int, str]] = {}
+    with _JSON_DIR_LOCK:
+        _JSON_DIR_SEQ += 1
+        scan_seq = _JSON_DIR_SEQ
+
+    live_meta: Dict[str, Tuple[int, int, int, str]] = {}
     try:
         with os.scandir(d) as it:
             for entry in it:
@@ -329,38 +399,110 @@ def scan_json_dir(directory: Path) -> List[Tuple[str, dict]]:
                     st = entry.stat()
                 except OSError:
                     continue
-                live_meta[name] = (st.st_mtime_ns, st.st_size, entry.path)
+                live_meta[name] = (st.st_mtime_ns, st.st_size, st.st_ino, entry.path)
     except OSError:
+        with _JSON_DIR_LOCK:
+            _JSON_DIR_SEQ += 1
+            _JSON_DIR_CACHE.pop(dir_key, None)
+            _JSON_DIR_GEN[dir_key] = _JSON_DIR_SEQ
         return []
 
-    to_parse: List[Tuple[str, int, int, str]] = []
+    # Skip caching mega-directories (e.g., observation/ with thousands of files) to bound RAM.
+    if len(live_meta) > _JSON_DIR_MAX_FILES_PER_DIR:
+        with _JSON_DIR_LOCK:
+            _JSON_DIR_CACHE.pop(dir_key, None)
+        out_uncached: List[Tuple[str, dict]] = []
+        for name in sorted(live_meta.keys()):
+            rec = read_json(Path(live_meta[name][3]), default=None)
+            if isinstance(rec, dict):
+                out_uncached.append((name, rec))
+        return out_uncached
+
+    to_parse: List[Tuple[str, int, int, int, str]] = []
+    local_hits: Dict[str, Optional[dict]] = {}
     with _JSON_DIR_LOCK:
         existing = _JSON_DIR_CACHE.get(dir_key) or {}
-        for name, (mtime_ns, size, path_str) in live_meta.items():
+        for name, (mtime_ns, size, ino, path_str) in live_meta.items():
             cached = existing.get(name)
-            if cached is None or cached[0] != mtime_ns or cached[1] != size:
-                to_parse.append((name, mtime_ns, size, path_str))
+            if cached is None or cached[0] != mtime_ns or cached[1] != size or cached[2] != ino:
+                to_parse.append((name, mtime_ns, size, ino, path_str))
+            else:
+                local_hits[name] = cached[3]
 
-    parsed_delta: Dict[str, Tuple[int, int, Optional[dict]]] = {}
-    for name, mtime_ns, size, path_str in to_parse:
-        rec = read_json(Path(path_str), default=None)
-        parsed_delta[name] = (mtime_ns, size, rec if isinstance(rec, dict) else None)
+    parsed_delta: Dict[str, Tuple[int, int, int, Optional[dict]]] = {}
+    parsed_uncached: Dict[str, Optional[dict]] = {}
+    for name, mtime_ns, size, ino, path_str in to_parse:
+        p = Path(path_str)
+        rec = read_json(p, default=None)
+        try:
+            st_after = os.stat(path_str)
+            sig_after = (st_after.st_mtime_ns, st_after.st_size, st_after.st_ino)
+        except OSError:
+            parsed_uncached[name] = rec if isinstance(rec, dict) else None
+            continue
+        if sig_after == (mtime_ns, size, ino):
+            parsed_delta[name] = (mtime_ns, size, ino, rec if isinstance(rec, dict) else None)
+        else:
+            # File changed mid-read; retry once for a consistent (content, stat) pair.
+            rec2 = read_json(p, default=None)
+            try:
+                st_after2 = os.stat(path_str)
+                sig_after2 = (st_after2.st_mtime_ns, st_after2.st_size, st_after2.st_ino)
+            except OSError:
+                parsed_uncached[name] = rec2 if isinstance(rec2, dict) else None
+                continue
+            if sig_after2 == sig_after:
+                parsed_delta[name] = (
+                    sig_after2[0], sig_after2[1], sig_after2[2],
+                    rec2 if isinstance(rec2, dict) else None,
+                )
+            else:
+                parsed_uncached[name] = rec2 if isinstance(rec2, dict) else None
 
     with _JSON_DIR_LOCK:
+        cur_gen = max(_JSON_DIR_GLOBAL_CLEAR_SEQ, _JSON_DIR_GEN.get(dir_key, 0))
         prev = _JSON_DIR_CACHE.get(dir_key) or {}
-        updated: Dict[str, Tuple[int, int, Optional[dict]]] = {}
-        for name, (mtime_ns, size, _) in live_meta.items():
-            if name in parsed_delta:
-                updated[name] = parsed_delta[name]
-            else:
-                entry_val = prev.get(name)
-                if entry_val is not None and entry_val[0] == mtime_ns and entry_val[1] == size:
-                    updated[name] = entry_val
-        _JSON_DIR_CACHE[dir_key] = updated
-        snapshot = [(name, updated[name][2]) for name in sorted(updated.keys())]
+        snapshot: List[Tuple[str, Optional[dict]]] = []
+        if scan_seq > cur_gen:
+            updated: Dict[str, Tuple[int, int, int, Optional[dict]]] = {}
+            for name, (mtime_ns, size, ino, _) in live_meta.items():
+                if name in parsed_delta:
+                    updated[name] = parsed_delta[name]
+                elif name in parsed_uncached:
+                    # Do not cache unstable mid-write entry; still include in return snapshot.
+                    pass
+                else:
+                    entry_val = prev.get(name)
+                    if (
+                        entry_val is not None
+                        and entry_val[0] == mtime_ns
+                        and entry_val[1] == size
+                        and entry_val[2] == ino
+                    ):
+                        updated[name] = entry_val
+                    elif name in local_hits:
+                        updated[name] = (mtime_ns, size, ino, local_hits[name])
+            _JSON_DIR_CACHE[dir_key] = updated
+            _JSON_DIR_CACHE.move_to_end(dir_key)
+            _JSON_DIR_GEN[dir_key] = scan_seq
+            _evict_json_dir_cache_locked(keep_key=dir_key)
+            for name in sorted(live_meta.keys()):
+                if name in updated:
+                    snapshot.append((name, updated[name][3]))
+                elif name in parsed_uncached:
+                    snapshot.append((name, parsed_uncached[name]))
+        else:
+            # A newer scan or clear already committed; do not clobber _JSON_DIR_CACHE.
+            for name in sorted(live_meta.keys()):
+                if name in parsed_delta:
+                    snapshot.append((name, parsed_delta[name][3]))
+                elif name in parsed_uncached:
+                    snapshot.append((name, parsed_uncached[name]))
+                elif name in local_hits:
+                    snapshot.append((name, local_hits[name]))
 
     out: List[Tuple[str, dict]] = []
     for name, rec in snapshot:
         if rec is not None:
-            out.append((name, dict(rec)))
+            out.append((name, _clone_json(rec)))
     return out

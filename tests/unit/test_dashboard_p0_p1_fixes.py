@@ -208,7 +208,7 @@ def test_log_api_flow_skips_fast_2xx_quiet_gets_but_logs_errors_and_slow(tmp_pat
     monkeypatch.setattr(run_log, "logs_dir", lambda: tmp_path / "logs")
     c = TestClient(app)
 
-    for path in ("/api/meta", "/api/bindings", "/api/live", "/api/audits"):
+    for path in ("/api/meta", "/api/bindings", "/api/live", "/api/audits", "/api/performance"):
         r = c.get(path)
         assert r.status_code == 200
         assert r.headers.get("X-Request-ID")
@@ -1108,6 +1108,514 @@ setTimeout(() => {{
     }}
   }}, 30);
 }}, 30);
+"""
+    proc = subprocess.run([NODE, "-e", script], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+# ── Track 3: Static mtime cache-busting, API fixes, UX/CSS/JS regressions ────
+
+def test_static_url_mtime_cache_busting_and_table_wrap_across_pages(tmp_path, monkeypatch):
+    import re
+
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    c = TestClient(app)
+    routes = ("/overview", "/live", "/decisions", "/audits", "/performance", "/data", "/logs", "/tools")
+    for route in routes:
+        res = c.get(route)
+        assert res.status_code == 200, route
+        html = res.text
+        # Every /static/*.css or /static/*.js reference must carry a numeric ?v=<mtime>
+        refs = re.findall(r'(?:href|src)="(/static/[^"]+\.(?:css|js)[^"]*)"', html)
+        assert refs, f"{route}: expected static asset references"
+        for ref in refs:
+            assert re.search(r"\?v=\d{9,}$", ref), f"{route}: static ref missing mtime cache-buster: {ref}"
+        assert "v=2026" not in html, f"{route}: stale hardcoded version query still present"
+
+    # Logs page reflects server data_root
+    logs_html = c.get("/logs").text
+    assert f"{tmp_path}/logs/app.jsonl" in logs_html
+
+    # All 6+ overflow:hidden table cards wrap <table> inside <div class="table-wrap">
+    for route in ("/audits", "/performance", "/data", "/logs"):
+        html = c.get(route).text
+        assert '<div class="table-wrap"><table class="table">' in html, route
+        assert re.search(r'overflow:hidden[^>]*>\s*<table\b', html) is None, f"{route}: unwrapped <table> inside overflow:hidden"
+
+
+def test_dashboard_css_has_no_undefined_custom_properties():
+    import re
+
+    app_css = (ROOT_DIR / "src/dashboard/static/app.css").read_text(encoding="utf-8")
+    dash_css = (ROOT_DIR / "src/dashboard/static/dashboard.css").read_text(encoding="utf-8")
+    defined = set(re.findall(r"(--[a-zA-Z0-9_-]+)\s*:", app_css + "\n" + dash_css))
+    missing = []
+    for idx, line in enumerate(dash_css.splitlines(), 1):
+        for m in re.finditer(r"var\((--[a-zA-Z0-9_-]+)", line):
+            if m.group(1) not in defined:
+                missing.append((idx, m.group(1)))
+    assert missing == [], f"Undefined CSS vars in dashboard.css: {missing}"
+
+
+def test_performance_include_single_server_side_and_audit_dedup(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config()
+    cfg["data"]["root"] = str(tmp_path)
+
+    # 1. LLM audits: 1 live_loop winning fill, 1 live_loop no_fill, 1 single-run loss, plus duplicate aph copy
+    live_win_old = {
+        "key": "k_lw_old", "stage": "llm_outcome_audit", "schema": "llm_outcome_audit/v1",
+        "symbol": SYMBOL, "ts": TS, "decision_ref": "llm_strategy_run:r_live_1",
+        "source_key": "llm_strategy_run:r_live_1", "decision_key": "llm_strategy_run:r_live_1",
+        "basis": "llm_counterfactual", "counterfactual": True, "audit_params_hash": "old_aph",
+        "transport": {"kind": "live_loop", "mode": "live"},
+        "selected": {"release": "llm_live_loop", "strategy": "gemini", "side": "LONG", "order_intent": {"order_type": "limit"}},
+        "outcome": {"filled": True, "exit_reason": "tp", "pnl_r": 2.0, "gross_r": 2.1, "fee_r": 0.1, "exit_ts": TS + 900_000},
+        "created_at": "2026-12-24T01:00:00Z",
+    }
+    live_win_new = {
+        **live_win_old, "key": "k_lw_new", "audit_params_hash": "new_aph",
+        "created_at": "2026-12-25T01:00:00Z",
+    }
+    live_nofill = {
+        "key": "k_lnf", "stage": "llm_outcome_audit", "schema": "llm_outcome_audit/v1",
+        "symbol": SYMBOL, "ts": TS + 3_600_000, "decision_ref": "llm_strategy_run:r_live_nf",
+        "source_key": "llm_strategy_run:r_live_nf", "decision_key": "llm_strategy_run:r_live_nf",
+        "basis": "llm_counterfactual", "counterfactual": True,
+        "transport": {"kind": "live_loop", "mode": "live"},
+        "selected": {"release": "llm_live_loop", "strategy": "gemini", "side": "LONG", "order_intent": {"order_type": "limit"}},
+        "outcome": {"filled": False, "exit_reason": "no_fill", "pnl_r": 0.0, "exit_ts": TS + 7_200_000},
+        "created_at": "2026-12-25T02:00:00Z",
+    }
+    single_loss = {
+        "key": "k_single", "stage": "llm_outcome_audit", "schema": "llm_outcome_audit/v1",
+        "symbol": SYMBOL, "ts": TS + 7_200_000, "decision_ref": "llm_strategy_run:r_single_1",
+        "source_key": "llm_strategy_run:r_single_1", "decision_key": "llm_strategy_run:r_single_1",
+        "basis": "llm_counterfactual", "counterfactual": True,
+        "transport": {"kind": "api"},
+        "selected": {"release": "llm_strategy_v1", "strategy": "gemini", "side": "SHORT", "order_intent": {"order_type": "limit"}},
+        "outcome": {"filled": True, "exit_reason": "sl", "pnl_r": -1.0, "gross_r": -0.9, "fee_r": 0.1, "exit_ts": TS + 9_000_000},
+        "created_at": "2026-12-25T03:00:00Z",
+    }
+    artifacts.write_artifact("llm_outcome_audit", SYMBOL, TS, "k_lw_old", live_win_old, cfg)
+    artifacts.write_artifact("llm_outcome_audit", SYMBOL, TS, "k_lw_new", live_win_new, cfg)
+    artifacts.write_artifact("llm_outcome_audit", SYMBOL, TS + 3_600_000, "k_lnf", live_nofill, cfg)
+    artifacts.write_artifact("llm_outcome_audit", SYMBOL, TS + 7_200_000, "k_single", single_loss, cfg)
+
+    # 2. Duplicate actual execution_outcome_audit for same execution_ref (multi-aph)
+    for idx, created in enumerate(("2026-12-24T01:00:00Z", "2026-12-25T01:00:00Z")):
+        act = {
+            "key": f"act_dup_{idx}", "stage": "execution_outcome_audit", "schema": "execution_outcome_audit/v1",
+            "symbol": SYMBOL, "ts": TS, "decision_ref": "llm_strategy_run:r_live_1",
+            "source_key": "llm_strategy_run:r_live_1", "basis": "executed_order",
+            "counterfactual": False, "execution_ref": "ex_dup_1", "owner": "ex_dup_1",
+            "selected": {"release": "llm_live_loop", "strategy": "gemini", "side": "LONG"},
+            "outcome": {
+                "filled": True, "exit_reason": "tp", "pnl_r": 1.5, "gross_r": 1.6, "fee_r": 0.1,
+                "qty": 1.0, "net": 15.0, "risk_unit": 10.0, "fee_total": 1.0,
+                "exit_ts": TS + 1_800_000, "mode": "live",
+            },
+            "created_at": created,
+        }
+        artifacts.write_artifact("execution_outcome_audit", SYMBOL, TS, f"act_dup_{idx}", act, cfg)
+
+    c = TestClient(app)
+
+    # Default basis=llm -> live_loop only (include_single=False): 1 filled win, 1 no_fill, pf=None (NOT 99!)
+    p_loop = c.get("/api/performance", params={"basis": "llm", "symbol": SYMBOL}).json()
+    assert p_loop["include_single"] is False
+    assert p_loop["n"] == 1
+    assert p_loop["no_fill_n"] == 1
+    assert p_loop["limit_fill_rate"] == 0.5
+    assert p_loop["pf"] is None
+    assert p_loop["net_r"] == pytest.approx(2.0)
+
+    # include_single=true includes single_loss -> n=2, pf=2.0
+    p_all = c.get("/api/performance", params={"basis": "llm", "symbol": SYMBOL, "include_single": "true"}).json()
+    assert p_all["include_single"] is True
+    assert p_all["n"] == 2
+    assert p_all["no_fill_n"] == 1
+    assert p_all["pf"] == pytest.approx(2.0)
+    assert p_all["net_r"] == pytest.approx(1.0)
+
+    # Actual performance exposes uncapped by_mode_symbol with wins + fee_total
+    p_act = c.get("/api/performance", params={"basis": "actual"}).json()
+    assert p_act["n"] == 1
+    assert p_act["by_mode_symbol"]["live"][SYMBOL]["n"] == 1
+    assert p_act["by_mode_symbol"]["live"][SYMBOL]["wins"] == 1
+    assert p_act["by_mode_symbol"]["live"][SYMBOL]["net_usdt"] == pytest.approx(15.0)
+    assert p_act["by_mode_symbol"]["live"][SYMBOL]["fee_total"] == pytest.approx(1.0)
+
+    # Dedup applied in /api/data, /api/overview, and _live_symbol
+    data = c.get("/api/data").json()
+    assert data["symbols"][SYMBOL]["decisions"]["llm_outcome_audit"] == 3  # 4 files -> 3 logical keys
+    assert data["symbols"][SYMBOL]["decisions"]["execution_outcome_audit"] == 1  # 2 files -> 1 execution_ref
+    ov = c.get("/api/overview").json()
+    assert ov["per_symbol"][SYMBOL]["actual_count"] == 1
+    ls = dashboard_api._live_symbol(SYMBOL, tmp_path)
+    assert ls["actual_count"] == 1
+
+    # /api/live/preflight rejects strategy_mode=python
+    bad_sm = c.get("/api/live/preflight", params={"symbol": SYMBOL, "strategy_mode": "python"})
+    assert bad_sm.status_code == 422
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_track3_frontend_ux_fixes_via_node():
+    js_dir = ROOT_DIR / "src/dashboard/static"
+    script = f"""
+const fs = require('fs');
+const vm = require('vm');
+const jsDir = {str(js_dir)!r};
+
+function read(name) {{ return fs.readFileSync(jsDir + '/' + name, 'utf8'); }}
+
+function makeEl(id) {{
+  const listeners = {{}};
+  return {{
+    id, value: '', innerHTML: '', textContent: '', title: '', disabled: false, checked: false, hidden: false,
+    className: '', options: [], selectedIndex: 0,
+    classList: {{ add() {{}}, remove() {{}}, toggle() {{}}, contains() {{ return false; }} }},
+    appendChild(o) {{ this.options.push(o); if (o.selected) this.value = o.value; }},
+    addEventListener(t, fn) {{ (listeners[t] = listeners[t] || []).push(fn); }},
+    querySelectorAll: () => [],
+    getAttribute: () => null,
+    setAttribute: () => {{}},
+  }};
+}}
+
+(async () => {{
+  // 1. dash_core.js fmtFileTs appends UTC
+  {{
+    const win = {{ addEventListener: () => {{}} }};
+    const ctx = vm.createContext({{ window: win, location: {{ pathname: '/data' }}, fetch: () => Promise.resolve({{ ok: true, text: () => Promise.resolve('{{}}') }}) }});
+    vm.runInContext(read('dash_core.js'), ctx);
+    const out = win.BSDash.fmtFileTs('20261229T060000Z');
+    if (out !== '2026-12-29 06:00 UTC') throw new Error('fmtFileTs expected UTC suffix, got: ' + out);
+  }}
+
+  // 2. dash_overview.js: TIMESFM 3.0, dynamic provider/model, mixed-mode ribbon isolation, uncapped by_mode_symbol, 60s/closed-count perf throttle
+  {{
+    const els = {{}};
+    ['v2-banner', 'ov-ribbon', 'ov-flow-stage', 'ov-flow-dock', 'ov-hb-txt', 'ov-hb-dot'].forEach(id => els[id] = makeEl(id));
+    const listeners = {{}};
+    let pollCb = null;
+    const calls = [];
+    let closedCnt = 250;
+    const win = {{ addEventListener: () => {{}}, setTimeout, clearTimeout, setInterval: (fn, ms) => {{ if (ms === 15000) pollCb = fn; return 1; }}, clearInterval: () => {{}} }};
+    const doc = {{
+      hidden: false,
+      getElementById: (id) => els[id] || null,
+      querySelectorAll: () => [],
+      addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+    }};
+    const ctx = vm.createContext({{
+      window: win, document: doc, location: {{ pathname: '/overview' }},
+      sessionStorage: {{ getItem: () => 'all', setItem: () => {{}} }},
+      setTimeout, clearTimeout,
+      setInterval: win.setInterval, clearInterval: () => {{}},
+      fetch: (url) => {{
+        calls.push(String(url));
+        if (String(url) === '/api/live') {{
+          const liveSess = {{
+            BTCUSDT: {{
+              running: true, stopping: false, mode: 'live', started_ts: 1700000000000,
+              open_risk_usdt: 10, pending_risk_usdt: 0, notional_usdt: 200,
+              ledger_total_closed: closedCnt, ledger_closed: 1,
+              mark_price: 110,
+              position: {{ side: 'LONG', qty: 1, entry: 100, orig_sl: 90, stop_loss: 90, take_profit: 120, mark_price: 110 }},
+            }},
+          }};
+          const paperSess = {{
+            ETHUSDT: {{
+              running: true, stopping: false, mode: 'paper', started_ts: 1700000000000,
+              open_risk_usdt: 50, pending_risk_usdt: 0, notional_usdt: 500,
+              ledger_total_closed: 3, ledger_closed: 3,
+              mark_price: 50,
+              position: {{ side: 'LONG', qty: 10, entry: 100, orig_sl: 90, stop_loss: 90, take_profit: 120, mark_price: 50 }},
+            }},
+          }};
+          return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{
+            available: true,
+            bindings: {{ BTCUSDT: {{ strategies: [{{ provider: 'deepseek', model: 'deepseek-reasoner' }}] }} }},
+            sessions: Object.assign({{}}, liveSess, paperSess),
+            live_sessions: liveSess,
+            paper_sessions: paperSess,
+            account: {{ live_running: 1, paper_running: 1, live_equity_usdt: 1000, paper_equity_usdt: 5000, open_risk_usdt: 60, notional_usdt: 700, open_positions: 2 }},
+          }})) }});
+        }}
+        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{
+          trades: [{{ symbol: 'BTCUSDT', mode: 'live', pnl_r: 1, net_usdt: 10, fee_total: 0.5 }}],
+          by_mode_symbol: {{ live: {{ BTCUSDT: {{ n: 250, wins: 150, net_r: 42.5, net_usdt: 425.0, fee_total: 12.5 }} }} }},
+        }})) }});
+      }},
+      console,
+    }});
+    vm.runInContext(read('dash_core.js'), ctx);
+    vm.runInContext(read('dash_overview.js'), ctx);
+    vm.runInContext(read('dashboard.js'), ctx);
+    (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 40));
+
+    const stageHtml = els['ov-flow-stage'].innerHTML;
+    const ribHtml = els['ov-ribbon'].innerHTML;
+    if (!stageHtml.includes('TIMESFM 3.0') || stageHtml.includes('TIMESFM 2.5')) throw new Error('Expected TIMESFM 3.0 in overview SVG');
+    if (!stageHtml.includes('DEEPSEEK') || !stageHtml.includes('REASONER')) throw new Error('Expected dynamic LLM provider/model in overview SVG');
+    if (!ribHtml.includes('+$425.00') || !ribHtml.includes('250 closed')) throw new Error('Expected uncapped by_mode_symbol 250 closed / +$425.00: ' + ribHtml);
+    // Mixed mode: ribbon must reflect Live open_risk ($10, 1 open) and Live unreal (+$10), NOT Paper (-$500 / $60 risk / 2 open)
+    if (!ribHtml.includes('$10.00') || !ribHtml.includes('1 open') || !ribHtml.includes('+$10.00')) {{
+      throw new Error('Mixed mode leaked Paper stats into Live ribbon: ' + ribHtml);
+    }}
+    const perfCountBefore = calls.filter(u => u.startsWith('/api/performance')).length;
+    pollCb(); // 15s poll with unchanged closed counts -> must NOT refetch /api/performance
+    await new Promise(r => setTimeout(r, 30));
+    const perfCountAfter = calls.filter(u => u.startsWith('/api/performance')).length;
+    if (perfCountAfter !== perfCountBefore) throw new Error('Expected /api/performance NOT re-fetched on unchanged 15s poll');
+    closedCnt = 251;
+    pollCb(); // closed count changed -> MUST refetch /api/performance
+    await new Promise(r => setTimeout(r, 30));
+    const perfCountChanged = calls.filter(u => u.startsWith('/api/performance')).length;
+    if (perfCountChanged !== perfCountBefore + 1) throw new Error('Expected /api/performance re-fetched when closed count changed');
+  }}
+
+  // 2b. dash_analytics.js: /performance passes include_single=false/true & shows #v2-banner on error; /data renders micro & macro
+  {{
+    const els = {{}};
+    ['v2-banner','p2-symbol','p2-metric','p2-refresh','p2-single-wrap','p2-include-single','p2-basis-badge',
+     'p2-kpis','p2-equity','p2-equity-tip','p2-equity-detail','p2-equity-meta','p2-by-symbol','p2-groups','p2-trades'].forEach(id => els[id] = makeEl(id));
+    els['p2-metric'].value = 'r';
+    const llmBtn = makeEl('btn-llm');
+    llmBtn.getAttribute = (k) => k === 'data-p2-basis' ? 'llm' : null;
+    const listeners = {{}};
+    const perfUrls = [];
+    let failPerf = false;
+    const win = {{ addEventListener: () => {{}}, setTimeout, clearTimeout }};
+    const doc = {{
+      getElementById: (id) => els[id] || null,
+      createElement: () => ({{ value: '', textContent: '' }}),
+      querySelectorAll: (sel) => sel === '#p2-source-pills [data-p2-basis]' ? [llmBtn] : [],
+      addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+    }};
+    const ctx = vm.createContext({{
+      window: win, document: doc, location: {{ pathname: '/performance' }},
+      setTimeout, clearTimeout, console,
+      fetch: (url) => {{
+        perfUrls.push(String(url));
+        if (failPerf) return Promise.resolve({{ ok: false, status: 500, text: () => Promise.resolve(JSON.stringify({{ detail: 'perf down' }})) }});
+        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{
+          n: 1, net_r: 2.0, gross_r: 2.1, fee_r: 0.1, win_rate: 1.0, pf: null, worst_r: 2.0, max_dd_r: 0,
+          avg_r: 2.0, tp_n: 1, be_n: 0, sl_n: 0, manual_n: 0, timeout_n: 0, no_fill_n: 2, limit_fill_rate: 0.33,
+          partial_n: 0, one_shot_rate: 0, basis: 'llm', basis_label: 'llm_counterfactual (Live Loop · One-Shot)',
+          equity: [], by_symbol: {{}}, by_outcome: {{}}, by_side: {{}}, by_order_type: {{}}, trades: [], symbols: ['BTCUSDT'],
+        }})) }});
+      }},
+    }});
+    vm.runInContext(read('dash_core.js'), ctx);
+    vm.runInContext(read('dash_analytics.js'), ctx);
+    vm.runInContext(read('dashboard.js'), ctx);
+    (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 30));
+    llmBtn.onclick();
+    await new Promise(r => setTimeout(r, 30));
+    if (!perfUrls.some(u => u.includes('basis=llm') && u.includes('include_single=false'))) {{
+      throw new Error('Expected include_single=false on LLM Audit tab: ' + JSON.stringify(perfUrls));
+    }}
+    if (els['p2-kpis'].innerHTML.includes('99.00')) throw new Error('PF=99.00 bug still present!');
+    if (!els['p2-kpis'].innerHTML.includes('2 no-fill')) throw new Error('Expected server no_fill_n rendered');
+    els['p2-include-single'].checked = true;
+    els['p2-include-single'].onchange();
+    await new Promise(r => setTimeout(r, 30));
+    if (!perfUrls.some(u => u.includes('basis=llm') && u.includes('include_single=true'))) {{
+      throw new Error('Expected include_single=true when checkbox checked: ' + JSON.stringify(perfUrls));
+    }}
+    failPerf = true;
+    await els['p2-refresh'].onclick();
+    if (!els['v2-banner'].innerHTML.includes('perf down')) throw new Error('Expected #v2-banner error on /performance failure');
+  }}
+
+  // 2c. dash_analytics.js /data renders BOTH raw_last_micro and raw_last_macro
+  {{
+    const els = {{}};
+    ['v2-banner','data2-profile','data2-instruments','data2-symbols'].forEach(id => els[id] = makeEl(id));
+    const listeners = {{}};
+    const win = {{ addEventListener: () => {{}}, setTimeout, clearTimeout }};
+    const doc = {{
+      getElementById: (id) => els[id] || null,
+      addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+    }};
+    const ctx = vm.createContext({{
+      window: win, document: doc, location: {{ pathname: '/data' }},
+      setTimeout, clearTimeout, console,
+      fetch: () => Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{
+        profile: {{ id: '15m_1h_m15', micro: '15m', macro: '1h' }},
+        runtime: {{}}, instruments: {{}}, bindings: {{}},
+        symbols: {{ BTCUSDT: {{ raw_last_micro: 1798088400000, raw_last_macro: 1798084800000, observations: 10, forecast: {{ targets_ready: 4, targets_total: 4 }}, decisions: {{}}, ledger: {{}} }} }},
+      }})) }}),
+    }});
+    vm.runInContext(read('dash_core.js'), ctx);
+    vm.runInContext(read('dash_analytics.js'), ctx);
+    vm.runInContext(read('dashboard.js'), ctx);
+    (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 30));
+    const symHtml = els['data2-symbols'].innerHTML;
+    if (!symHtml.includes('15m:') || !symHtml.includes('1h:')) {{
+      throw new Error('Expected both 15m and 1h timestamps on /data, got: ' + symHtml);
+    }}
+  }}
+
+  // 3. dash_views.js: /audits?symbol=BTCUSDT still populates all symbols + shows #v2-banner on error
+  {{
+    const els = {{}};
+    ['v2-banner', 'a2-symbol', 'a2-outcome', 'a2-basis', 'a2-refresh', 'a2-run', 'a2-note', 'a2-body', 'a2-detail'].forEach(id => els[id] = makeEl(id));
+    els['a2-symbol'].appendChild({{ value: '', textContent: 'All' }});
+    els['a2-basis'].value = 'all';
+    const listeners = {{}};
+    let shouldFail = false;
+    const win = {{ addEventListener: () => {{}}, setTimeout, clearTimeout }};
+    const doc = {{
+      getElementById: (id) => els[id] || null,
+      createElement: () => ({{ value: '', textContent: '', selected: false }}),
+      querySelectorAll: () => [],
+      addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+    }};
+    const ctx = vm.createContext({{
+      window: win, document: doc, location: {{ pathname: '/audits', search: '?symbol=BTCUSDT' }},
+      URLSearchParams, setTimeout, clearTimeout, console,
+      fetch: () => shouldFail
+        ? Promise.resolve({{ ok: false, status: 500, text: () => Promise.resolve(JSON.stringify({{ detail: 'boom' }})) }})
+        : Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{ rows: [], symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] }})) }}),
+    }});
+    vm.runInContext(read('dash_core.js'), ctx);
+    vm.runInContext(read('dash_views.js'), ctx);
+    vm.runInContext(read('dashboard.js'), ctx);
+    (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 30));
+    const vals = els['a2-symbol'].options.map(o => o.value);
+    if (!vals.includes('ETHUSDT') || !vals.includes('SOLUSDT')) throw new Error('Expected all symbols populated on /audits?symbol=BTCUSDT, got: ' + JSON.stringify(vals));
+    shouldFail = true;
+    await els['a2-refresh'].onclick();
+    if (!els['v2-banner'].innerHTML.includes('boom')) throw new Error('Expected #v2-banner error on /audits failure');
+  }}
+
+  // 4. dashboard.js /logs: client filter does NOT re-fetch /api/logs + All chip active when activeComp === ''
+  {{
+    const els = {{}};
+    ['v2-banner', 'lg-window', 'lg-level', 'lg-symbol', 'lg-q', 'lg-chips', 'lg-kpis', 'lg-count', 'lg-body', 'lg-pager', 'lg-refresh', 'lg-auto', 'lg-table-card',
+     'lg-first', 'lg-prev', 'lg-next', 'lg-last', 'lg-pagesize'].forEach(id => els[id] = makeEl(id));
+    els['lg-window'].value = '60';
+    const listeners = {{}};
+    const logFetches = [];
+    const nowIso = new Date().toISOString();
+    const win = {{ addEventListener: () => {{}}, setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {{}} }};
+    const doc = {{
+      hidden: false,
+      getElementById: (id) => els[id] || null,
+      createElement: () => ({{ value: '', textContent: '' }}),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+    }};
+    const ctx = vm.createContext({{
+      window: win, document: doc, location: {{ pathname: '/logs', search: '' }},
+      URLSearchParams, setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {{}}, console,
+      fetch: (url) => {{
+        if (String(url).startsWith('/api/logs')) logFetches.push(String(url));
+        const body = String(url).startsWith('/api/logs')
+          ? {{ logs: [{{ ts: nowIso, level: 'info', component: 'live', symbol: 'BTCUSDT', event: 'tick', message: 'ok' }}] }}
+          : {{ symbols: ['BTCUSDT'] }};
+        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(body)) }});
+      }},
+    }});
+    vm.runInContext(read('dash_core.js'), ctx);
+    vm.runInContext(read('dashboard.js'), ctx);
+    (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 40));
+    if (logFetches.length !== 1) throw new Error('Expected 1 initial /api/logs fetch, got ' + logFetches.length);
+    if (!els['lg-chips'].innerHTML.includes('class="chip on" data-comp=""')) throw new Error('Expected All chip active by default: ' + els['lg-chips'].innerHTML);
+    els['lg-level'].value = 'error';
+    els['lg-level'].onchange();
+    if (logFetches.length !== 1) throw new Error('Client filter should NOT refetch /api/logs');
+    els['lg-window'].value = '360';
+    await els['lg-window'].onchange();
+    if (logFetches.length !== 2) throw new Error('Window change SHOULD refetch /api/logs');
+  }}
+
+  // 5. dash_live.js: stopped session edits NOT clobbered by 15s poll
+  {{
+    const els = {{}};
+    ['v2-banner', 'live-mode-bar', 'live-mode-note', 'live-updated', 'live-sections', 'live-account', 'live-batch-bar'].forEach(id => els[id] = makeEl(id));
+    const listeners = {{}};
+    let pollCb = null;
+    const win = {{ addEventListener: () => {{}}, confirm: () => true, setTimeout, clearTimeout, setInterval: (fn) => {{ pollCb = fn; return 1; }}, clearInterval: () => {{}} }};
+    const doc = {{
+      hidden: false, activeElement: null,
+      getElementById: (id) => els[id] || null,
+      querySelector: () => null, querySelectorAll: () => [],
+      addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+    }};
+    const inputHandlers = [];
+    els['live-sections'].addEventListener = (t, fn) => {{ if (t === 'input') inputHandlers.push(fn); }};
+    const ctx = vm.createContext({{
+      window: win, document: doc, location: {{ pathname: '/live', hash: '' }},
+      localStorage: {{ getItem: () => 'paper', setItem: () => {{}} }},
+      setTimeout, clearTimeout, setInterval: win.setInterval, clearInterval: () => {{}}, console,
+      fetch: () => Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{
+        available: true, symbols: ['BTCUSDT'],
+        sessions: {{ BTCUSDT: {{ running: false, stopping: false, mode: 'paper', risk_pct_override: 1.0, cap_usdt: 500 }} }},
+        live_sessions: {{}}, paper_sessions: {{}},
+        presets: {{ symbols: {{ BTCUSDT: {{ risk_pct: 1.0, cap_usdt: 500, enabled: true }} }} }},
+        account: {{}},
+      }})) }}),
+    }});
+    vm.runInContext(read('dash_core.js'), ctx);
+    vm.runInContext(read('dash_live.js'), ctx);
+    vm.runInContext(read('dashboard.js'), ctx);
+    (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 40));
+    inputHandlers.forEach(fn => fn({{ target: {{ value: '2.5', getAttribute: (k) => k === 'data-live-input' ? 'risk' : 'BTCUSDT' }} }}));
+    await pollCb();
+    if (!els['live-sections'].innerHTML.includes('value="2.5"')) {{
+      throw new Error('Stopped session Risk % edit was clobbered by 15s poll!');
+    }}
+  }}
+
+  // 6. shell.js + tools.js + llm_strategy.js share 1 /api/bindings fetch + data-label on tables
+  {{
+    const els = {{}};
+    ['q-symbol','q-entry','q-sl','q-tp','q-risk','q-notice','q-result','q-calc','q-prefill','q-prefill-note',
+     'fv-symbol','fv-refresh','fv-notice','fv-body','fv-chart',
+     'ls-symbol','ls-channel','ls-risk','ls-cap','ls-run','ls-notice','ls-result','ls-chat'].forEach(id => els[id] = makeEl(id));
+    let bindingsFetches = 0;
+    const win = {{ addEventListener: () => {{}}, setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {{}}, BSv2ForecastChart: {{ clear: () => {{}}, render: () => {{}} }} }};
+    const doc = {{
+      body: {{ appendChild: () => {{}} }},
+      getElementById: (id) => els[id] || null,
+      createElement: () => ({{ value: '', textContent: '', style: {{}}, setAttribute: () => {{}} }}),
+      querySelectorAll: () => [],
+      addEventListener: () => {{}},
+    }};
+    const ctx = vm.createContext({{
+      window: win, document: doc, location: {{ pathname: '/tools' }},
+      setTimeout, clearTimeout, console,
+      fetch: (url) => {{
+        const u = String(url);
+        if (u === '/api/bindings') bindingsFetches += 1;
+        let payload = {{}};
+        if (u === '/api/bindings') payload = {{ symbols: ['BTCUSDT'] }};
+        else if (u.startsWith('/api/tools/forecast/chart')) payload = {{ bars: [] }};
+        else if (u.startsWith('/api/tools/forecast')) payload = {{ symbol: 'BTCUSDT', freshness: {{ is_latest: true }}, targets: [{{ label: '24h range', available: true, display: {{ q10: 1, q50: 2, q90: 3, unit: 'high_low_span_pct' }}, research: {{}} }}], notices: [] }};
+        else if (u.startsWith('/api/tools/llm-strategy/latest')) payload = {{ record: null }};
+        return Promise.resolve({{ ok: true, status: 200, json: () => Promise.resolve(payload), text: () => Promise.resolve(JSON.stringify(payload)) }});
+      }},
+    }});
+    vm.runInContext(read('shell.js'), ctx);
+    vm.runInContext(read('tools.js'), ctx);
+    vm.runInContext(read('llm_strategy.js'), ctx);
+    await new Promise(r => setTimeout(r, 50));
+    if (bindingsFetches !== 1) throw new Error('Expected 1 shared /api/bindings fetch on /tools, got ' + bindingsFetches);
+    if (!els['fv-body'].innerHTML.includes('data-label="低 q10"')) throw new Error('Missing data-label on tools.js forecast table');
+  }}
+}})().catch(err => {{ console.error(err); process.exit(1); }});
 """
     proc = subprocess.run([NODE, "-e", script], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr + proc.stdout

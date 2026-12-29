@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import time
 from typing import Any, Optional
 
@@ -23,12 +24,8 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, write: bool = True,
     cfg = cfg or load_system_config()
     symbol = common.resolve(symbol, cfg)
     t0 = time.monotonic()
-    root = ledger_root if ledger_root is not None else data_root_for(cfg)
-    # Isolate Paper Live audit artifacts into ledger_root so Paper trades NEVER contaminate Live audit dir!
-    write_cfg = (
-        {**cfg, "data": {**(cfg.get("data") or {}), "root": str(root)}}
-        if ledger_root is not None else cfg
-    )
+    explicit_root = Path(ledger_root) if ledger_root is not None else None
+    root = explicit_root if explicit_root is not None else data_root_for(cfg)
     ledger = ExecutionLedger(symbol, root=root)
     closed = ledger.closed_trades()
     payloads = actual_audit_payloads(symbol, root=root, cfg=cfg)
@@ -38,12 +35,13 @@ def audit_symbol(symbol: str, cfg: Optional[dict] = None, *, write: bool = True,
     for p in payloads:
         try:
             ts = int(p["ts"]); key = p["key"]
-            existed = artifacts.load_artifact(STAGE, symbol, ts, key, write_cfg) is not None
+            # Pass explicit_root so Paper Live audits ALWAYS stay isolated under ledger_root even when DATA_ROOT env var is set
+            existed = artifacts.load_artifact(STAGE, symbol, ts, key, cfg, root=explicit_root) is not None
             if existed:
                 counts["reused"] += 1
             else:
                 if write:
-                    artifacts.write_artifact(STAGE, symbol, ts, key, p, write_cfg)
+                    artifacts.write_artifact(STAGE, symbol, ts, key, p, cfg, root=explicit_root)
                 counts["written"] += 1
             o = p.get("outcome") or {}
             log_event(STAGE, "actual", symbol=symbol, run_id=run_id, flow_id=flow_id,

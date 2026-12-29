@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from src.audit.store import (
+    dedup_actual_audits,
     is_filled_audit,
     load_actual_audits,
     load_llm_audits,
@@ -174,17 +175,28 @@ def dashboard_run_actual_audits(request: Request, symbol: str = Query(...)) -> d
         raise HTTPException(status_code=400, detail=str(e))
 
 
+def _is_live_loop_audit(r: dict) -> bool:
+    """Return True if an LLM counterfactual audit originated from an automated live_loop."""
+    tr = r.get("transport")
+    tk = str(tr.get("kind") or "") if isinstance(tr, dict) else ""
+    return tk.startswith("live_loop") or str(r.get("release") or "") == "llm_live_loop"
+
+
 @router.get("/performance")
 def dashboard_performance(
     symbol: Optional[str] = None,
     basis: str = Query("actual", pattern="^(actual|llm|all)$"),
     mode: str = Query("", pattern="^(|live|paper)$"),
     days: Optional[int] = Query(None, ge=1, le=3650),
+    include_single: bool = Query(False),
 ) -> dict:
     syms = _common._symbols()
     all_rows: list[dict[str, Any]] = []
     if basis in ("llm", "all"):
-        all_rows.extend(_common._audit_outcome_view(a) for a in load_llm_audits(syms, include_unfilled=True))
+        llm_views = [_common._audit_outcome_view(a) for a in load_llm_audits(syms, include_unfilled=True)]
+        if basis == "llm" and not include_single:
+            llm_views = [r for r in llm_views if _is_live_loop_audit(r)]
+        all_rows.extend(llm_views)
     if basis in ("actual", "all"):
         actuals = load_actual_audits(
             syms,
@@ -257,7 +269,9 @@ def dashboard_performance(
             if rich:
                 v_usdt_ok = all(x.get("net_usdt") is not None for x in v)
                 item.update({
+                    "wins": sum(1 for x in v_rs if x > 0),
                     "net_usdt": round(sum(float(x.get("net_usdt") or 0.0) for x in v), 4) if v_usdt_ok else None,
+                    "fee_total": round(sum(float(x.get("fee_total") or 0.0) for x in v), 4),
                     "pf": round(v_pos / abs(v_neg), 4) if v_neg < 0 else None,
                     "tp_n": sum(1 for x in v if x.get("exit_reason") == "tp"),
                     "be_n": sum(1 for x in v if x.get("exit_reason") == "be"),
@@ -268,10 +282,42 @@ def dashboard_performance(
             res[k] = item
         return res
 
+    # Uncapped per-mode per-symbol summary (so /overview never truncates at 200 trades or mixes paper/live)
+    by_mode_symbol: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    for r in rows:
+        m_key = str(r.get("mode") or "unknown").strip().lower() or "unknown"
+        s_key = str(r.get("symbol") or "unknown")
+        bucket = by_mode_symbol.setdefault(m_key, {}).setdefault(
+            s_key,
+            {"n": 0, "wins": 0, "net_r": 0.0, "net_usdt": 0.0, "fee_total": 0.0, "_usdt_ok": True},
+        )
+        pr = float(r.get("pnl_r") or 0.0)
+        bucket["n"] += 1
+        if pr > 0:
+            bucket["wins"] += 1
+        bucket["net_r"] += pr
+        if r.get("net_usdt") is None:
+            bucket["_usdt_ok"] = False
+        else:
+            bucket["net_usdt"] += float(r.get("net_usdt") or 0.0)
+        bucket["fee_total"] += float(r.get("fee_total") or 0.0)
+    for m_map in by_mode_symbol.values():
+        for b in m_map.values():
+            usdt_ok = bool(b.pop("_usdt_ok"))
+            b["net_r"] = round(float(b["net_r"]), 4)
+            b["net_usdt"] = round(float(b["net_usdt"]), 4) if usdt_ok else None
+            b["fee_total"] = round(float(b["fee_total"]), 4)
+            b["win_rate"] = round(int(b["wins"]) / int(b["n"]), 4) if b["n"] else None
+
     partial_n = sum(1 for r in rows if r.get("partial_done"))
+    llm_label = (
+        "llm_counterfactual (Live + Single Run · One-Shot)"
+        if include_single
+        else "llm_counterfactual (Live Loop · One-Shot)"
+    )
     label = {
         "actual": "executed_order (actual " + (mode if mode else "paper/live") + ")",
-        "llm": "llm_counterfactual (Live + Single Run · One-Shot)",
+        "llm": llm_label,
         "all": "actual + counterfactual",
     }[basis]
     return {
@@ -293,9 +339,11 @@ def dashboard_performance(
         "partial_n": partial_n,
         "one_shot_rate": round(partial_n / n, 4) if n else None,
         "days": days,
+        "include_single": include_single,
         "basis": basis, "mode": mode or "all", "basis_label": label, "actual": basis == "actual",
         "execution_ref": None if basis == "llm" else "per-row",
         "equity": eq, "by_symbol": _grp("symbol", rich=True),
+        "by_mode_symbol": by_mode_symbol,
         "by_order_type": _grp("order_type"), "by_release": _grp("release"),
         "by_side": _grp("side"), "by_outcome": _grp("exit_reason"),
         "trades": list(reversed(rows[-200:])),
@@ -389,8 +437,10 @@ def dashboard_data() -> dict:
     for s in _common._symbols():
         obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))
         dec_counts = {
-            st: len(artifacts.list_artifacts(st, s))
-            for st in ("llm_outcome_audit", "execution_outcome_audit")
+            "llm_outcome_audit": len(load_llm_audits([s], cfg, include_unfilled=True)),
+            "execution_outcome_audit": len(
+                dedup_actual_audits(artifacts.list_artifacts("execution_outcome_audit", s, cfg))
+            ),
         }
         dec_counts["llm_strategy_run"] = len(glob.glob(str(root / s / "llm_strategy_run" / "*.json")))
         led = ExecutionLedger(s, root=root)

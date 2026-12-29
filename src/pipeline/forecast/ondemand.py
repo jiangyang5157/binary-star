@@ -84,6 +84,26 @@ def latest_closed_bar_ts(
     return int(tail[-1]["open_time"]) if tail else None
 
 
+def _has_contiguous_trailing_bars(kpath: Path, now_ms: int, need_bars: int, interval: str = "1h") -> bool:
+    """Return True iff at least ``need_bars`` closed bars exist and the trailing ``need_bars`` are contiguous."""
+    if need_bars <= 1:
+        return True
+    step = interval_ms(interval)
+    max_open = int(now_ms) - step
+    if max_open < 0:
+        return False
+    tail = read_jsonl_tail_before(kpath, "open_time", max_open, need_bars)
+    if len(tail) < need_bars:
+        return False
+    prev_ot = int(tail[0].get("open_time") or 0)
+    for b in tail[1:]:
+        cur_ot = int(b.get("open_time") or 0)
+        if cur_ot - prev_ot != step:
+            return False
+        prev_ot = cur_ot
+    return True
+
+
 def refresh_latest(
     symbol: str,
     cfg: Optional[dict] = None,
@@ -103,14 +123,20 @@ def refresh_latest(
         raise ValueError(f"no forecast targets configured for {symbol}")
     if any(s.target_symbol != symbol for s in specs):
         raise ValueError(f"spec target symbol does not match {symbol}")
+    max_ctx = max((int(s.context_bars) for s in specs), default=1024)
     history_stats = None
     observation_stats = None
     if fetch:
         from src.store.history import ensure_history
 
-        existing_n = count_jsonl_lines(klines_path(symbol, "1h", cfg))
-        # A fresh or short data root needs a full context window (>=1200 bars), not just the latest bar.
-        start_ms = None if existing_n >= 1200 else now - 60 * 86_400_000
+        kpath = klines_path(symbol, "1h", cfg)
+        existing_n = count_jsonl_lines(kpath)
+        # A fresh, short, or interior-gapped data root needs a full context window backfill, not just tail append.
+        has_contiguous = (
+            existing_n >= max(1200, max_ctx)
+            and _has_contiguous_trailing_bars(kpath, now, max_ctx, interval="1h")
+        )
+        start_ms = None if has_contiguous else now - 60 * 86_400_000
         try:
             history_stats = ensure_history(symbol, cfg, start_ms=start_ms, end_ms=now, log=False)
         except Exception as exc:  # noqa: BLE001
@@ -133,7 +159,6 @@ def refresh_latest(
     ts = latest_closed_bar_ts(symbol, cfg, now_ms=now)
     if ts is None:
         return {"symbol": symbol, "requested_ts_ms": None, "status": "no_closed_1h_bar", "targets": []}
-    max_ctx = max((int(s.context_bars) for s in specs), default=1024)
     bars = read_jsonl_tail_before(klines_path(symbol, "1h", cfg), "open_time", ts, max_ctx + 128)
     profile = load_forecast_model_profile(MODEL_ID)
     p_hash = profile_hash(profile)

@@ -140,61 +140,6 @@
           '<td class="num" data-label="Win">' + (r.win_rate == null ? "—" : (r.win_rate * 100).toFixed(1) + "%") + '</td></tr>';
       }).join("");
     }
-    function isLiveLoopTrade(r) {
-      if (!r) return false;
-      var tk = String((r.transport && r.transport.kind) || "");
-      return tk === "live_loop" || tk.indexOf("live_loop") === 0 || r.release === "llm_live_loop";
-    }
-    function aggregateFiltered(raw, trades) {
-      var filled = (trades || []).filter(function (t) { return t && t.filled !== false; });
-      var noFillN = (trades || []).length - filled.length;
-      var n = filled.length;
-      var netR = 0, grossR = 0, feeR = 0, wins = 0, winR = 0, lossR = 0, worstR = null;
-      var tpN = 0, beN = 0, slN = 0, manN = 0, toN = 0, partN = 0;
-      var bySym = {}, byOut = {}, bySide = {}, byOt = {};
-      function accGroup(map, key, r) {
-        if (!map[key]) map[key] = {n: 0, net_r: 0, wins: 0};
-        map[key].n += 1; map[key].net_r += r; if (r > 0) map[key].wins += 1;
-      }
-      function finGroup(map) {
-        Object.keys(map).forEach(function (k) { map[k].win_rate = map[k].n ? map[k].wins / map[k].n : null; });
-        return map;
-      }
-      var ordered = filled.slice().sort(function (a, b) { return Number(a.exit_ts || a.ts || 0) - Number(b.exit_ts || b.ts || 0); });
-      var cum = 0, peak = 0, maxDd = 0;
-      var eq = ordered.map(function (t) {
-        var r = Number(t.pnl_r || 0);
-        cum += r; if (cum > peak) peak = cum;
-        var dd = cum - peak; if (dd < maxDd) maxDd = dd;
-        return Object.assign({}, t, {cum_r: cum, dd_r: dd});
-      });
-      filled.forEach(function (t) {
-        var r = Number(t.pnl_r || 0);
-        netR += r; grossR += Number(t.gross_r || 0); feeR += Number(t.fee_r || 0);
-        if (r > 0) { wins += 1; winR += r; } else if (r < 0) { lossR += Math.abs(r); }
-        if (worstR == null || r < worstR) worstR = r;
-        var er = String(t.exit_reason || "").toLowerCase();
-        if (er === "tp") tpN += 1; else if (er === "be") beN += 1; else if (er === "sl") slN += 1; else if (er === "manual") manN += 1; else if (er === "timeout") toN += 1;
-        if (t.partial_done) partN += 1;
-        accGroup(bySym, t.symbol || "—", r);
-        accGroup(byOut, er || "unknown", r);
-        accGroup(bySide, String(t.side || "unknown").toLowerCase(), r);
-        accGroup(byOt, String(t.order_type || "unknown").toLowerCase(), r);
-      });
-      return Object.assign({}, raw, {
-        basis_label: "llm audit (live loop only)",
-        n: n, no_fill_n: noFillN,
-        net_r: n ? netR : 0, gross_r: n ? grossR : 0, fee_r: n ? feeR : 0,
-        avg_r: n ? netR / n : null, win_rate: n ? wins / n : null,
-        pf: lossR > 0 ? (winR / lossR) : (winR > 0 ? 99 : null),
-        worst_r: worstR, max_dd_r: n ? maxDd : 0,
-        tp_n: tpN, be_n: beN, sl_n: slN, manual_n: manN, timeout_n: toN,
-        partial_n: partN, one_shot_rate: n ? partN / n : null,
-        equity: eq, trades: filled,
-        by_symbol: finGroup(bySym), by_outcome: finGroup(byOut),
-        by_side: finGroup(bySide), by_order_type: finGroup(byOt)
-      });
-    }
     async function load() {
       var sym = document.getElementById("p2-symbol").value;
       var bas = curBasisRaw.indexOf("actual") === 0 ? "actual" : curBasisRaw;
@@ -203,40 +148,55 @@
       var srWrap = document.getElementById("p2-single-wrap");
       var srBox = document.getElementById("p2-include-single");
       if (srWrap) srWrap.hidden = (bas !== "llm");
-      var q = "?basis=" + encodeURIComponent(bas) + (mode ? "&mode=" + mode : "") + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (curDays ? "&days=" + encodeURIComponent(curDays) : "");
-      var d = await api("/api/performance" + q);
-      if (bas === "llm" && !(srBox && srBox.checked)) {
-        d = aggregateFiltered(d, (d.trades || []).filter(isLiveLoopTrade));
+      var includeSingle = !!(srBox && srBox.checked);
+      var q = "?basis=" + encodeURIComponent(bas)
+        + (mode ? "&mode=" + mode : "")
+        + (sym ? "&symbol=" + encodeURIComponent(sym) : "")
+        + (curDays ? "&days=" + encodeURIComponent(curDays) : "")
+        + (bas === "llm" ? "&include_single=" + (includeSingle ? "true" : "false") : "");
+      try {
+        var d = await api("/api/performance" + q);
+        var bEl = document.getElementById("v2-banner");
+        if (bEl) bEl.innerHTML = "";
+        var bb = document.getElementById("p2-basis-badge");
+        if (bb) { bb.textContent = "source: " + (d.basis_label || bas); bb.className = "badge " + (bas === "actual" ? "bull" : bas === "llm" ? "gold" : "warn"); }
+        var sel = document.getElementById("p2-symbol");
+        var existing = {};
+        Array.prototype.forEach.call(sel.options, function (o) { existing[o.value] = 1; });
+        (d.symbols || []).forEach(function (s) {
+          if (!existing[s]) {
+            var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o);
+            existing[s] = 1;
+          }
+        });
+        var osRate = d.one_shot_rate == null ? "—" : (d.one_shot_rate * 100).toFixed(1) + "% (" + (d.partial_n || 0) + "/" + (d.n || 0) + ")";
+        var nfMeta = d.no_fill_n ? (" · " + d.no_fill_n + " no-fill" + (d.limit_fill_rate != null ? " (" + Math.round(d.limit_fill_rate * 100) + "% fill)" : "")) : "";
+        var k = [
+          ["Net PnL (USDT)", d.net_usdt == null ? "—" : (d.net_usdt >= 0 ? "+$" : "-$") + fmt(Math.abs(d.net_usdt), 2), (d.n || 0) + " closed" + nfMeta],
+          ["Net R", rowNum(d.net_r), "gross " + rowNum(d.gross_r)],
+          ["Win Rate", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%", "TP " + (d.tp_n || 0) + " · BE " + (d.be_n || 0) + " · SL " + (d.sl_n || 0) + (d.manual_n ? " · M " + d.manual_n : ""), outcomeBarHtml(d)],
+          ["Profit Factor", fmt(d.pf, 2), "worst " + rowNum(d.worst_r) + "R"],
+          ["Max DD (R)", fmt(d.max_dd_r, 2), "peak-to-trough"],
+          ["Avg R / Trade", rowNum(d.avg_r), "expectancy"],
+          ["One-Shot Trigger", osRate, "+1.0R partial TP"],
+          ["Fee Drag (R)", fmt(d.fee_r, 3), "round-trip cost"]
+        ];
+        document.getElementById("p2-kpis").innerHTML = k.map(function (x) {
+          return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span>' + (x[2] ? '<span class="meta">' + esc(x[2]) + '</span>' : '') + (x[3] || '') + '</div></section>';
+        }).join("");
+        drawEquity(d.equity || [], metric, bas, d.net_usdt != null);
+        document.getElementById("p2-by-symbol").innerHTML = renderBySymbol(d.by_symbol || {});
+        var g = Object.keys(d.by_outcome || {}).map(function (k) { return Object.assign({name: "Outcome · " + k.toUpperCase()}, d.by_outcome[k]); })
+          .concat(Object.keys(d.by_side || {}).map(function (k) { return Object.assign({name: "Side · " + k.toUpperCase()}, d.by_side[k]); }))
+          .concat(Object.keys(d.by_order_type || {}).filter(function (k) { return k !== "unknown"; }).map(function (k) { return Object.assign({name: "Order · " + k.toUpperCase()}, d.by_order_type[k]); }));
+        document.getElementById("p2-groups").innerHTML = tableRows(g);
+        document.getElementById("p2-trades").innerHTML = (d.trades || []).map(function (r) {
+          var osTag = r.partial_done ? ' <span class="badge teal">1S</span>' : '';
+          return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td data-label="Order">' + (r.order_type ? badge(String(r.order_type).toUpperCase(), "neutral") : '<span class="muted">—</span>') + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + osTag + '</td><td class="num mono" data-label="Net R">' + rowNum(r.pnl_r) + '</td><td class="num mono" data-label="Net $">' + (r.net_usdt == null ? "—" : "$" + esc(fmt(r.net_usdt, 2))) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>';
+        }).join("") || '<tr><td colspan="8" class="muted">No resolved audits</td></tr>';
+      } catch (e) {
+        banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
       }
-      var bb = document.getElementById("p2-basis-badge");
-      if (bb) { bb.textContent = "source: " + (d.basis_label || bas); bb.className = "badge " + (bas === "actual" ? "bull" : bas === "llm" ? "gold" : "warn"); }
-      var sel = document.getElementById("p2-symbol");
-      if (sel.options.length <= 1) (d.symbols || []).forEach(function (s) { var o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
-      var osRate = d.one_shot_rate == null ? "—" : (d.one_shot_rate * 100).toFixed(1) + "% (" + (d.partial_n || 0) + "/" + (d.n || 0) + ")";
-      var nfMeta = d.no_fill_n ? (" · " + d.no_fill_n + " no-fill" + (d.limit_fill_rate != null ? " (" + Math.round(d.limit_fill_rate * 100) + "% fill)" : "")) : "";
-      var k = [
-        ["Net PnL (USDT)", d.net_usdt == null ? "—" : (d.net_usdt >= 0 ? "+$" : "-$") + fmt(Math.abs(d.net_usdt), 2), (d.n || 0) + " closed" + nfMeta],
-        ["Net R", rowNum(d.net_r), "gross " + rowNum(d.gross_r)],
-        ["Win Rate", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%", "TP " + (d.tp_n || 0) + " · BE " + (d.be_n || 0) + " · SL " + (d.sl_n || 0) + (d.manual_n ? " · M " + d.manual_n : ""), outcomeBarHtml(d)],
-        ["Profit Factor", fmt(d.pf, 2), "worst " + rowNum(d.worst_r) + "R"],
-        ["Max DD (R)", fmt(d.max_dd_r, 2), "peak-to-trough"],
-        ["Avg R / Trade", rowNum(d.avg_r), "expectancy"],
-        ["One-Shot Trigger", osRate, "+1.0R partial TP"],
-        ["Fee Drag (R)", fmt(d.fee_r, 3), "round-trip cost"]
-      ];
-      document.getElementById("p2-kpis").innerHTML = k.map(function (x) {
-        return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span>' + (x[2] ? '<span class="meta">' + esc(x[2]) + '</span>' : '') + (x[3] || '') + '</div></section>';
-      }).join("");
-      drawEquity(d.equity || [], metric, bas, d.net_usdt != null);
-      document.getElementById("p2-by-symbol").innerHTML = renderBySymbol(d.by_symbol || {});
-      var g = Object.keys(d.by_outcome || {}).map(function (k) { return Object.assign({name: "Outcome · " + k.toUpperCase()}, d.by_outcome[k]); })
-        .concat(Object.keys(d.by_side || {}).map(function (k) { return Object.assign({name: "Side · " + k.toUpperCase()}, d.by_side[k]); }))
-        .concat(Object.keys(d.by_order_type || {}).filter(function (k) { return k !== "unknown"; }).map(function (k) { return Object.assign({name: "Order · " + k.toUpperCase()}, d.by_order_type[k]); }));
-      document.getElementById("p2-groups").innerHTML = tableRows(g);
-      document.getElementById("p2-trades").innerHTML = (d.trades || []).map(function (r) {
-        var osTag = r.partial_done ? ' <span class="badge teal">1S</span>' : '';
-        return '<tr><td class="mono" data-label="Time">' + esc(fmtTs(r.exit_ts || r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td data-label="Order">' + (r.order_type ? badge(String(r.order_type).toUpperCase(), "neutral") : '<span class="muted">—</span>') + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + osTag + '</td><td class="num mono" data-label="Net R">' + rowNum(r.pnl_r) + '</td><td class="num mono" data-label="Net $">' + (r.net_usdt == null ? "—" : "$" + esc(fmt(r.net_usdt, 2))) + '</td><td data-label="Basis">' + actualBadge(r) + '</td></tr>';
-      }).join("") || '<tr><td colspan="8" class="muted">No resolved audits</td></tr>';
     }
     document.querySelectorAll("#p2-source-pills [data-p2-basis]").forEach(function (btn) {
       btn.onclick = function () {
@@ -259,7 +219,15 @@
   }
 
   async function initData() {
-    var d = await api("/api/data");
+    var d;
+    try {
+      d = await api("/api/data");
+      var bEl = document.getElementById("v2-banner");
+      if (bEl) bEl.innerHTML = "";
+    } catch (e) {
+      banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
+      return;
+    }
     var p = d.profile || {};
     var rt = d.runtime || {};
     var llm = rt.llm || {};
@@ -340,10 +308,14 @@
       var fcBadge = fc.targets_ready >= fc.targets_total && fc.targets_total > 0
         ? badge(fc.targets_ready + "/" + fc.targets_total, "bull")
         : badge((fc.targets_ready || 0) + "/" + (fc.targets_total || 4), "warn");
-      var rawTxt = (x.raw_last_micro ? fmtTs(x.raw_last_micro) : "—");
+      var microLbl = p.micro || "15m";
+      var macroLbl = p.macro || "1h";
+      var microTxt = x.raw_last_micro ? fmtTs(x.raw_last_micro) : "—";
+      var macroTxt = x.raw_last_macro ? fmtTs(x.raw_last_macro) : "—";
+      var rawHtml = '<span class="muted">' + esc(microLbl) + ':</span> ' + esc(microTxt) + '<br><span class="muted">' + esc(macroLbl) + ':</span> ' + esc(macroTxt);
       var paperClosed = led.paper_closed || 0;
       return '<tr><td class="mono" data-label="Symbol"><b>' + esc(s) + '</b></td>' +
-        '<td class="mono small" data-label="Raw Latest">' + esc(rawTxt) + '</td>' +
+        '<td class="mono small" data-label="Raw Latest (' + esc(microLbl + ' / ' + macroLbl) + ')">' + rawHtml + '</td>' +
         '<td class="num" data-label="Observations">' + esc(x.observations) + (x.last ? ' <span class="small muted">(' + esc(fmtFileTs(x.last)) + ')</span>' : '') + '</td>' +
         '<td class="mono small" data-label="TimesFM Forecast">' + fcBadge + (fc.last ? ' <span class="muted">' + esc(fmtFileTs(fc.last)) + '</span>' : '') + '</td>' +
         '<td class="num" data-label="LLM Runs">' + esc(c.llm_strategy_run || 0) + '</td>' +

@@ -287,9 +287,18 @@ def actual_audit_payloads(symbol: str, *,
     if closed:
         try:
             from src.pipeline import profile as _profile
-            from src.store.history import load_klines
+            from src.store.history import interval_ms, load_klines
             micro_iv = str(_profile.active_profile(cfg).get("micro") or "15m")
-            bars = load_klines(symbol, micro_iv, cfg)
+            bar_ms = max(1, int(interval_ms(micro_iv)))
+            ts_vals = []
+            for st in closed:
+                fill_ts = int((st.get("filled") or {}).get("ts") or 0)
+                sub_ts = int((st.get("submitted") or {}).get("ts") or 0)
+                t = fill_ts if fill_ts > 0 else sub_ts
+                if t > 0:
+                    ts_vals.append(t)
+            start_ms = max(0, min(ts_vals) - bar_ms) if ts_vals else None
+            bars = load_klines(symbol, micro_iv, cfg, start_ms=start_ms)
         except Exception:  # noqa: BLE001
             bars = None
 

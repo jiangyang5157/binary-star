@@ -7,6 +7,8 @@ Paper) and LLM Counterfactual loading for both Dashboard APIs and the Evolution 
 from __future__ import annotations
 
 from dataclasses import asdict
+from pathlib import Path
+import threading
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from src.execution.audit_params import cost_model
@@ -23,6 +25,45 @@ from src.pipeline.execution_outcome_audit import (
 from src.pipeline.llm_strategy import runner as llm_runner
 from src.store import artifacts, keys
 from src.store.history import interval_ms, load_klines
+from src.store.io import _clone_json
+from src.store.paths import data_root_for, klines_path
+
+_PAPER_AUDIT_LOCK = threading.Lock()
+# (paper_root, data_root, symbol, micro_iv, include_unfilled, with_bars)
+#   -> ((ledger_sig, klines_sig, aph), [payload_dicts])
+_PAPER_AUDIT_CACHE: Dict[
+    Tuple[str, str, str, str, bool, bool],
+    Tuple[Tuple[Optional[Tuple[int, int, int]], Optional[Tuple[int, int, int]], str], List[dict]],
+] = {}
+
+
+def clear_paper_audit_cache() -> None:
+    """Clear cached per-symbol Paper Live actual audit snapshots."""
+    with _PAPER_AUDIT_LOCK:
+        _PAPER_AUDIT_CACHE.clear()
+
+
+def _file_sig(path: Optional[Path]) -> Optional[Tuple[int, int, int]]:
+    if path is None:
+        return None
+    try:
+        st = Path(path).stat()
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return None
+
+
+def _min_closed_trade_start_ms(closed: List[dict], bar_ms: int) -> Optional[int]:
+    ts_vals: List[int] = []
+    for st in closed:
+        fill_ts = int((st.get("filled") or {}).get("ts") or 0)
+        sub_ts = int((st.get("submitted") or {}).get("ts") or 0)
+        t = fill_ts if fill_ts > 0 else sub_ts
+        if t > 0:
+            ts_vals.append(t)
+    if not ts_vals:
+        return None
+    return max(0, min(ts_vals) - max(1, int(bar_ms)))
 
 
 def is_filled_audit(record: dict) -> bool:
@@ -184,12 +225,23 @@ def load_paper_actual_audits(
     """Build read-only actual audit payloads from isolated Paper Live ledgers (with MFE/MAE & attribution)."""
     cfg = cfg or load_system_config()
     p_root = paper_live_root(cfg)
+    d_root = data_root_for(cfg)
+    try:
+        p_root_key = str(Path(p_root).resolve())
+    except OSError:
+        p_root_key = str(p_root)
+    try:
+        d_root_key = str(Path(d_root).resolve())
+    except OSError:
+        d_root_key = str(d_root)
+
     micro_iv = "15m"
     if with_bars:
         try:
             micro_iv = str(_profile.active_profile(cfg).get("micro") or "15m")
         except Exception:  # noqa: BLE001
             micro_iv = "15m"
+    bar_ms = max(1, int(interval_ms(micro_iv)))
 
     payloads: List[dict] = []
     for s_raw in symbols:
@@ -198,34 +250,60 @@ def load_paper_actual_audits(
             cost = cost_model(s)
             aph = keys.audit_params_hash(s)
             ledger = ExecutionLedger(s, root=p_root)
+            ledger_sig = _file_sig(ledger.path)
+            kl_path = klines_path(s, micro_iv, cfg) if with_bars else None
+            klines_sig = _file_sig(kl_path)
+            cache_key = (p_root_key, d_root_key, s, micro_iv, bool(include_unfilled), bool(with_bars))
+            sig = (ledger_sig, klines_sig, aph)
+            with _PAPER_AUDIT_LOCK:
+                hit = _PAPER_AUDIT_CACHE.get(cache_key)
+                if hit is not None and hit[0] == sig:
+                    payloads.extend(_clone_json(p) for p in hit[1])
+                    continue
+
             closed = ledger.closed_trades()
             unfilled = ledger.unfilled_orders() if include_unfilled else []
         except Exception as exc:  # noqa: BLE001
             if callable(on_error):
                 on_error(s, None, exc)
             continue
+
         bars: Optional[List[dict]] = None
         if with_bars and closed:
             try:
-                bars = load_klines(s, micro_iv, cfg)
+                start_ms = _min_closed_trade_start_ms(closed, bar_ms)
+                bars = load_klines(s, micro_iv, cfg, start_ms=start_ms)
             except Exception:  # noqa: BLE001
                 bars = None
+
+        sym_payloads: List[dict] = []
+        had_error = False
         for st in closed:
             try:
                 dref = (st.get("submitted") or {}).get("decision_ref")
                 rec = _lookup_llm_run(s, dref, cfg)
-                payloads.append(build_actual_payload(s, st, cost, aph, bars=bars, run_rec=rec))
+                sym_payloads.append(build_actual_payload(s, st, cost, aph, bars=bars, run_rec=rec))
             except Exception as exc:  # noqa: BLE001
+                had_error = True
                 if callable(on_error):
                     on_error(s, st.get("execution_ref"), exc)
         for st in unfilled:
             try:
                 dref = (st.get("submitted") or {}).get("decision_ref")
                 rec = _lookup_llm_run(s, dref, cfg)
-                payloads.append(build_actual_unfilled_payload(s, st, cost, aph, run_rec=rec))
+                sym_payloads.append(build_actual_unfilled_payload(s, st, cost, aph, run_rec=rec))
             except Exception as exc:  # noqa: BLE001
+                had_error = True
                 if callable(on_error):
                     on_error(s, st.get("execution_ref"), exc)
+
+        if not had_error:
+            # Verify files did not mutate mid-build before caching
+            sig_after = (_file_sig(ledger.path), _file_sig(kl_path), aph)
+            if sig_after == sig:
+                with _PAPER_AUDIT_LOCK:
+                    _PAPER_AUDIT_CACHE[cache_key] = (sig, [_clone_json(p) for p in sym_payloads])
+        payloads.extend(sym_payloads)
     return dedup_actual_audits(payloads)
 
 

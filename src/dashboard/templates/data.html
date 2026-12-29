@@ -8,7 +8,7 @@
 
 <div class="section-head" style="margin-top:20px"><h2>Instruments &amp; Execution Specs</h2><span class="hint">Dynamic universe from <code>config/instruments.yaml</code></span></div>
 <section class="card" style="padding:0;overflow:hidden">
-  <table class="table">
+  <div class="table-wrap"><table class="table">
     <thead>
       <tr>
         <th>Symbol</th>
@@ -22,12 +22,12 @@
       </tr>
     </thead>
     <tbody id="data2-instruments"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
-  </table>
+  </table></div>
 </section>
 
 <div class="section-head" style="margin-top:20px"><h2>Pipeline &amp; Artifact Health</h2><span class="hint">Freshness &amp; counts on disk <button type="button" class="info-tip" data-tip="Raw Klines, Step2 Observations, TimesFM Forecasts, LLM Runs, LLM Counterfactual Audits, and Executed Ledgers.">?</button></span></div>
 <section class="card" style="padding:0;overflow:hidden">
-  <table class="table">
+  <div class="table-wrap"><table class="table">
     <thead>
       <tr>
         <th>Symbol</th>
@@ -41,7 +41,7 @@
       </tr>
     </thead>
     <tbody id="data2-symbols"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
-  </table>
+  </table></div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="/static/dash_core.js?v=20261226c"></script><script src="/static/dash_analytics.js?v=20261226c"></script><script src="/static/dashboard.js?v=20261226c"></script>{% endblock %}
+{% block scripts %}<script src="{{ static_url('dash_core.js') }}"></script><script src="{{ static_url('dash_analytics.js') }}"></script><script src="{{ static_url('dashboard.js') }}"></script>{% endblock %}

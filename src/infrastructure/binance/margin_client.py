@@ -130,6 +130,20 @@ class BinanceMarginClient:
             logger.error(f"open orders fetch failed (server) | status={e.status_code}")
             raise
 
+    def get_open_orders(self, symbol: Optional[str] = None) -> list[dict]:
+        """Fetches raw open Margin order dicts.
+        API: GET /sapi/v1/margin/openOrders
+        """
+        try:
+            resp = self.client.margin_open_orders(symbol=symbol)
+            return [dict(o) for o in (resp or []) if isinstance(o, dict)]
+        except ClientError as e:
+            logger.error(f"open orders fetch failed | error={e.error_message}")
+            raise
+        except ServerError as e:
+            logger.error(f"open orders fetch failed (server) | status={e.status_code}")
+            raise
+
     def get_ticker_price(self, symbol: str) -> float:
         """
         Fetches the latest price for a symbol.

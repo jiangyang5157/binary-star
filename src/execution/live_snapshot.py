@@ -398,11 +398,27 @@ def capture_live_snapshot(loop: LiveLoopSnapshotHost) -> dict:
             open_st = loop.ledger.open_state()
             if open_st and open_st.get("execution_ref") == open_ref:
                 orig_sl = (open_st.get("submitted") or {}).get("stop_loss")
+        mark = round(loop.last_mark_price, 8) if loop.last_mark_price > 0 else None
+        entry = float(p.entry_price or 0.0)
+        qty = float(p.qty or 0.0)
+        side_u = str(p.side or "").upper()
+        unrealized_usdt: Optional[float] = None
+        unrealized_r: Optional[float] = None
+        if mark is not None and mark > 0 and entry > 0 and qty > 0 and side_u in ("LONG", "SHORT"):
+            sign = 1.0 if side_u == "LONG" else -1.0
+            delta = sign * (float(mark) - entry)
+            unrealized_usdt = round(delta * qty, 4)
+            ref_sl = float(orig_sl or p.stop_loss or 0.0)
+            risk_unit = abs(entry - ref_sl) if ref_sl > 0 else 0.0
+            if risk_unit > 1e-12:
+                unrealized_r = round(delta / risk_unit, 4)
         pos = {
             "side": p.side, "qty": p.qty, "entry": p.entry_price,
             "stop_loss": p.stop_loss, "orig_sl": orig_sl, "take_profit": p.take_profit,
-            "mark_price": round(loop.last_mark_price, 8) if loop.last_mark_price > 0 else None,
+            "mark_price": mark,
             "mark_ts": loop.last_mark_ts,
+            "unrealized_usdt": unrealized_usdt,
+            "unrealized_r": unrealized_r,
         }
     dec = dict(loop._last_decision) if loop._last_decision else None
     risk_pct = loop.runner.risk_pct_override

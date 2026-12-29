@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
+import threading
 from typing import Dict, List, Optional
 
 from src.utils.path_utils import data_root
@@ -30,38 +32,44 @@ class ExecutionLedger:
         self.symbol = symbol.upper()
         self.root = root
         self.path = ledger_path(self.symbol, root)
+        self._lock = threading.RLock()
         self._cache_sig: Optional[tuple[int, int, int]] = None
         self._cache_events: List[dict] = []
 
     # ── raw append/read ──────────────────────────────────────────
     def append(self, event: dict) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(event, ensure_ascii=False) + "\n")
-        self._cache_sig = None
+        line = json.dumps(event, ensure_ascii=False) + "\n"
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write(line)
+                f.flush()
+                os.fsync(f.fileno())
+            self._cache_sig = None
 
     def events(self) -> List[dict]:
-        try:
-            st = self.path.stat()
-        except OSError:
-            self._cache_sig = None
-            self._cache_events = []
-            return []
-        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
-        if self._cache_sig == sig:
-            return [dict(e) for e in self._cache_events]
-        out: List[dict] = []
-        for line in self.path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
+        with self._lock:
             try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-        self._cache_sig = sig
-        self._cache_events = out
-        return [dict(e) for e in out]
+                st = self.path.stat()
+            except OSError:
+                self._cache_sig = None
+                self._cache_events = []
+                return []
+            sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+            if self._cache_sig == sig:
+                return [dict(e) for e in self._cache_events]
+            out: List[dict] = []
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+            self._cache_sig = sig
+            self._cache_events = out
+            return [dict(e) for e in out]
 
     # ── typed events ─────────────────────────────────────────────
     def record_submitted(self, execution_ref: str, view, intent, qty: float, *,
