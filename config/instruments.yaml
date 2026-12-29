@@ -7,6 +7,12 @@
 #   max_stablecoin_depeg_pct: 0.5  # 稳定币脱锚熔断阈值（默认 0.5%，超出拒绝新开单）
 schema: 1
 symbols:
+  XAUTUSDT:
+    precision_qty: 3
+    precision_price: 1
+    min_order_qty: 0.01
+    sl_slippage_buffer: 1.0
+    net_qty_tolerance: 0.0001
   BTCUSDT:
     execution_symbol: "BTCFDUSD"
     maker_fee_rate: 0.0
@@ -16,12 +22,6 @@ symbols:
     precision_price: 1
     min_order_qty: 0.001
     sl_slippage_buffer: 10.0
-    net_qty_tolerance: 0.0001
-  XAUTUSDT:
-    precision_qty: 3
-    precision_price: 1
-    min_order_qty: 0.01
-    sl_slippage_buffer: 1.0
     net_qty_tolerance: 0.0001
   ETHUSDT:
     precision_qty: 4
