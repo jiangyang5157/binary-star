@@ -172,7 +172,12 @@ def test_default_usdt_broker_makes_zero_fx_calls():
             calls.append(sym)
             return 100.0
 
-    b = BinanceMarginBroker(SpyClient(), "BTCUSDT")
-    assert b.exec_symbol == "BTCUSDT" and b._is_cross_quote is False
+    b = BinanceMarginBroker(SpyClient(), "XAUTUSDT")
+    assert b.exec_symbol == "XAUTUSDT" and b._is_cross_quote is False
     assert b._fx_rate(strict=True) == 1.0
+    assert calls == []
+
+    b2 = BinanceMarginBroker(SpyClient(), "BTCUSDT", execution_symbol="BTCUSDT")
+    assert b2.exec_symbol == "BTCUSDT" and b2._is_cross_quote is False
+    assert b2._fx_rate(strict=True) == 1.0
     assert calls == []

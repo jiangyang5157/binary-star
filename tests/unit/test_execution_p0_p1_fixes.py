@@ -142,7 +142,7 @@ class _MockMarginClient:
 
 def test_p0_1_short_fill_passes_signed_net_qty_and_rejects_side_mismatch():
     c = _MockMarginClient(symbol="BTCUSDT")
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     assert b.place_market_order("BTCUSDT", "SELL", 0.05, stop_loss=51000.0, take_profit=48000.0) == "1001"
     c.position = SimpleNamespace(net_qty=-0.05)
     c.avg = 50000.0
@@ -153,7 +153,7 @@ def test_p0_1_short_fill_passes_signed_net_qty_and_rejects_side_mismatch():
 
     # Side mismatch: pending LONG but exchange shows SHORT -> must raise, not attribute
     c2 = _MockMarginClient(symbol="BTCUSDT")
-    b2 = BinanceMarginBroker(c2, "BTCUSDT")
+    b2 = BinanceMarginBroker(c2, "BTCUSDT", execution_symbol="BTCUSDT")
     assert b2.place_market_order("BTCUSDT", "BUY", 0.05, stop_loss=48000.0, take_profit=52000.0) == "1001"
     c2.position = SimpleNamespace(net_qty=-0.05)
     with pytest.raises(RuntimeError, match="side mismatch"):
@@ -212,7 +212,7 @@ def test_p0_2_get_avg_entry_price_backward_pagination_dedup_and_page_cap():
 
 def test_p0_3_dust_and_short_interest_below_tolerance_treated_as_flat():
     c = _MockMarginClient(symbol="BTCUSDT")
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     # BTCUSDT net_qty_tolerance = 0.0001; residual SHORT interest = -0.00005
     c.position = SimpleNamespace(net_qty=-0.00005)
     assert b._fetch_signed_net_qty() == 0.0
@@ -234,7 +234,7 @@ def test_p0_3_dust_and_short_interest_below_tolerance_treated_as_flat():
 def test_p0_4_ambiguous_timeout_preserves_submitted_and_adopts_or_recovers(tmp_path):
     c = _MockMarginClient(symbol="BTCUSDT")
     c.market_exc = requests.exceptions.ReadTimeout("read timed out")
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     led = ExecutionLedger("BTCUSDT", root=tmp_path)
     intent = OrderIntent("BTCUSDT", "LONG", "market", 50000.0, 49000.0, 52000.0, 1.0, "d_ambig")
     view = DecisionView("BTCUSDT", 1_700_000_000_000, "enter", "d_ambig", "llm_strategy_run", "r1", "m1", None, intent)
@@ -267,7 +267,7 @@ def test_p0_4_ambiguous_timeout_preserves_submitted_and_adopts_or_recovers(tmp_p
 def test_p0_4_ambiguous_timeout_cancels_once_exchange_confirms_not_found(tmp_path):
     c = _MockMarginClient(symbol="BTCUSDT")
     c.limit_exc = ServerError(502, "bad gateway")
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     led = ExecutionLedger("BTCUSDT", root=tmp_path)
     intent = OrderIntent("BTCUSDT", "LONG", "limit", 50000.0, 49000.0, 52000.0, 1.0, "d_502",
                          limit_price=49500.0, pending_timeout_min=60)
@@ -295,7 +295,7 @@ def test_p0_4_ambiguous_timeout_cancels_once_exchange_confirms_not_found(tmp_pat
 def test_p0_4_definite_client_error_records_cancelled(tmp_path):
     c = _MockMarginClient(symbol="BTCUSDT")
     c.market_exc = ClientError(400, -2010, "Account has insufficient balance", {})
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     led = ExecutionLedger("BTCUSDT", root=tmp_path)
     intent = OrderIntent("BTCUSDT", "LONG", "market", 50000.0, 49000.0, 52000.0, 1.0, "d_rej")
     view = DecisionView("BTCUSDT", 1_700_000_000_000, "enter", "d_rej", "llm_strategy_run", "r1", "m1", None, intent)
@@ -352,7 +352,7 @@ def test_p0_6_server_transact_time_and_clock_skew_exit_detection():
     c = _MockMarginClient(symbol="BTCUSDT")
     server_fill_ts = 1_700_000_000_000
     c.next_transact_time = server_fill_ts
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     assert b.place_market_order("BTCUSDT", "BUY", 0.01, stop_loss=49000.0, take_profit=52000.0) == "1001"
     c.position = SimpleNamespace(net_qty=0.01)
     c.avg = 50000.0
@@ -417,7 +417,7 @@ def test_p1_1_live_fee_converts_base_bnb_usdt_and_sums_entry_plus_exit():
     c = _MockMarginClient(symbol="BTCUSDT")
     c.tickers["BNBUSDT"] = 600.0
     c.next_transact_time = 1_700_000_000_000
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     oid = b.place_market_order("BTCUSDT", "BUY", 0.01, stop_loss=49000.0, take_profit=52000.0)
     c.position = SimpleNamespace(net_qty=0.01)
     c.avg = 50000.0
@@ -446,7 +446,7 @@ def test_p1_1_live_fee_converts_base_bnb_usdt_and_sums_entry_plus_exit():
 
 def test_p1_2_market_preflight_bracket_and_immediate_fill_protect(tmp_path):
     c = _MockMarginClient(symbol="BTCUSDT")
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     # LONG: ticker=52500 >= TP=52000 -> must reject
     c.tickers["BTCUSDT"] = 52500.0
     long_intent = OrderIntent("BTCUSDT", "LONG", "market", 50000.0, 49000.0, 52000.0, 1.0, "d_m1")
@@ -493,7 +493,7 @@ def test_p1_2_market_preflight_bracket_and_immediate_fill_protect(tmp_path):
 
 def test_p1_4_cancel_preserves_broker_pending_until_flat_confirmed(tmp_path):
     c = _MockMarginClient(symbol="BTCUSDT")
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     led = ExecutionLedger("BTCUSDT", root=tmp_path)
     intent = OrderIntent("BTCUSDT", "LONG", "limit", 50000.0, 49000.0, 52000.0, 1.0, "d_c1",
                          limit_price=49500.0, pending_timeout_min=60)
@@ -528,7 +528,7 @@ def test_p1_4_cancel_preserves_broker_pending_until_flat_confirmed(tmp_path):
 
 def test_p1_5_has_active_exit_orders_floored_qty_and_cancel_before_emergency_close(tmp_path):
     c = _MockMarginClient(symbol="BTCUSDT")
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     # Position qty is 0.00999; active SELL OCO has floored orig_qty 0.0099 -> must match!
     c.active_orders = [SimpleNamespace(side="SELL", status="NEW", orig_qty=0.0099)]
     assert b.has_active_exit_orders("BTCUSDT", "SELL", 0.00999) is True
@@ -670,7 +670,7 @@ def test_p1_7_lock_released_during_start_and_mode_forwarded(tmp_path, monkeypatc
 
 def test_p1_8_partial_limit_cancels_first_refetches_qty_and_exit_uses_qty_sum():
     c = _MockMarginClient(symbol="BTCUSDT")
-    b = BinanceMarginBroker(c, "BTCUSDT")
+    b = BinanceMarginBroker(c, "BTCUSDT", execution_symbol="BTCUSDT")
     oid = b.place_limit_order("BTCUSDT", "BUY", 1.0, 49500.0, stop_loss=49000.0, take_profit=52000.0)
     # Initial poll sees 0.4 filled; during cancel_all_symbol_orders another 0.2 fills -> final 0.6!
     c.position = SimpleNamespace(net_qty=0.4)

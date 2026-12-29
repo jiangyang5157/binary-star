@@ -95,7 +95,7 @@ def test_p2_a_pending_market_inactive_on_exchange_clears_ledger(tmp_path):
             return {"filters": []}
 
     fc = FakeClient()
-    broker = BinanceMarginBroker(fc, "BTCUSDT", bar_ms=900_000)
+    broker = BinanceMarginBroker(fc, "BTCUSDT", execution_symbol="BTCUSDT", bar_ms=900_000)
     ledger = ExecutionLedger("BTCUSDT", root=tmp_path)
 
     class OneShotSource:
