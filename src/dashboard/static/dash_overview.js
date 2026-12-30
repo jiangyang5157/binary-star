@@ -731,54 +731,14 @@
       return FX.buildPodSparkline ? FX.buildPodSparkline(vals, x, y, w, h, idx) : "";
     }
 
+    function fmtR2(v) {
+      if (FX.fmtR2) return FX.fmtR2(v);
+      var n = Number(v || 0);
+      return (n > 0 ? "+" : (n < 0 ? "-" : "")) + Math.abs(n).toFixed(2) + "R";
+    }
+
     function buildPulseCurveHtml(model, focusSym) {
-      var scopeLbl = scope === "all" ? "ALL" : (scope === "7d" ? "7D" : "SESSION");
-      var focusNode = focusSym ? model.nodes.filter(function (x) { return x.sym === focusSym; })[0] : null;
-      var pts = focusNode ? ((model.symCurves && model.symCurves[focusSym]) || []) : (model.curvePoints || []);
-      var nCnt = focusNode ? Number(focusNode.perf.n || 0) : model.totN;
-      var netR = focusNode ? Number(focusNode.perf.net_r || 0) : model.totNetR;
-      var netUsd = focusNode ? Number(focusNode.perf.net_usdt || 0) : model.totNetUsd;
-      var ttlTxt = focusNode ? (focusNode.sym.replace(/USDT$/, "") + " CURVE · " + scopeLbl) : ("RUNNING CURVE · " + scopeLbl);
-      var endR = pts.length > 1 ? pts[pts.length - 1].cumR : 0;
-      var col = endR >= 0 ? "#34d399" : "#f87171", curveSvg = "";
-      if (pts.length <= 1) {
-        var emptyTxt = focusNode ? ("No closed trades for " + focusNode.sym + " in " + scopeLbl) : ("Waiting for closed trades in " + scopeLbl);
-        curveSvg = '<svg class="ov-curve-svg" viewBox="0 0 520 88" role="img" aria-label="Running Cumulative Curve">' +
-          '<line x1="36" y1="44" x2="508" y2="44" stroke="#334155" stroke-width="1" stroke-dasharray="4 4"/>' +
-          '<text x="30" y="47" text-anchor="end" font-size="9.5" fill="#64748b" class="mono">0R</text>' +
-          '<text x="272" y="38" text-anchor="middle" font-size="11" fill="#64748b" class="mono">' + esc(emptyTxt) + '</text></svg>';
-      } else {
-        var W = 520, H = 88, L = 38, R = 12, T = 10, B = 12, pW = W - L - R, pH = H - T - B;
-        var ys = pts.map(function (p) { return p.cumR; });
-        var minY = Math.min(0, Math.min.apply(null, ys)), maxY = Math.max(0, Math.max.apply(null, ys));
-        var pad = Math.max(0.25, (maxY - minY) * 0.14); minY -= pad; maxY += pad;
-        var yFn = function (v) { return T + pH - ((v - minY) / (maxY - minY)) * pH; };
-        var xFn = function (i) { return L + (i / (pts.length - 1)) * pW; };
-        var y0 = yFn(0), coords = pts.map(function (p, i) { return xFn(i).toFixed(1) + "," + yFn(p.cumR).toFixed(1); });
-        var areaD = "M " + xFn(0).toFixed(1) + " " + y0.toFixed(1) + " L " + coords.join(" L ") + " L " + xFn(pts.length - 1).toFixed(1) + " " + y0.toFixed(1) + " Z";
-        var lastPtC = pts[pts.length - 1];
-        var lastXc = xFn(pts.length - 1).toFixed(1), lastYc = yFn(lastPtC.cumR).toFixed(1);
-        var laserHtml =
-          '<line x1="' + lastXc + '" y1="' + T + '" x2="' + lastXc + '" y2="' + (H - B) + '" stroke="' + col + '" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="2 3"/>' +
-          '<circle cx="' + lastXc + '" cy="' + lastYc + '" r="7" fill="' + col + '" opacity="0.24" class="nf-beacon"/>';
-        var dots = pts.slice(1).map(function (p, idx) {
-          var i = idx + 1, isLast = i === pts.length - 1;
-          var dc = p.reason === "tp" ? "#34d399" : (p.reason === "be" ? "#2dd4bf" : (p.reason === "sl" ? "#f87171" : "#fbbf24"));
-          var tip = p.sym + " " + p.side + " · " + (p.reason || "closed").toUpperCase() + " · " + rowNum(p.r) + "R (" + fmtSignedUsd(p.u) + ") · Cum " + rowNum(p.cumR) + "R";
-          return '<circle cx="' + xFn(i).toFixed(1) + '" cy="' + yFn(p.cumR).toFixed(1) + '" r="' + (isLast ? "3.8" : "2.6") + '" fill="' + dc + '"' + (isLast ? ' filter="url(#ov-cglow)"' : '') + '><title>' + esc(tip) + '</title></circle>' +
-            (isLast ? '<circle cx="' + xFn(i).toFixed(1) + '" cy="' + yFn(p.cumR).toFixed(1) + '" r="1.4" fill="#ffffff" pointer-events="none"/>' : '');
-        }).join("");
-        curveSvg = '<svg class="ov-curve-svg" viewBox="0 0 520 88" role="img" aria-label="Running Cumulative Curve"><defs>' +
-          '<filter id="ov-cglow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
-          '<linearGradient id="ov-cfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + col + '" stop-opacity="0.28"/><stop offset="100%" stop-color="' + col + '" stop-opacity="0.01"/></linearGradient></defs>' +
-          '<line x1="' + L + '" y1="' + y0.toFixed(1) + '" x2="' + (W - R) + '" y2="' + y0.toFixed(1) + '" stroke="#475569" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 4"/>' +
-          '<text x="' + (L - 5) + '" y="' + (T + 4) + '" text-anchor="end" font-size="9" fill="#64748b" class="mono">' + esc(rowNum(maxY)) + 'R</text>' +
-          '<text x="' + (L - 5) + '" y="' + (y0 + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="#94a3b8" class="mono">0R</text>' +
-          '<text x="' + (L - 5) + '" y="' + (H - B + 3) + '" text-anchor="end" font-size="9" fill="#64748b" class="mono">' + esc(rowNum(minY)) + 'R</text>' +
-          '<path d="' + areaD + '" fill="url(#ov-cfill)"/><polyline points="' + coords.join(" ") + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' + laserHtml + dots + '</svg>';
-      }
-      var hdrSummary = nCnt > 0 ? ('<span class="mono ' + (netR >= 0 ? 'ov-pos' : 'ov-neg') + '">' + esc(rowNum(netR) + "R · " + fmtSignedUsd(netUsd)) + '</span>') : '<span class="mono muted">0 closed</span>';
-      return '<div class="ov-pulse-head"><span class="ov-pulse-ttl' + (focusNode ? ' is-focus' : '') + '">' + esc(ttlTxt) + '</span>' + hdrSummary + '<a class="live-logs-link" href="/performance">Performance ↗</a></div>' + curveSvg;
+      return FX.buildPulseCurveHtml ? FX.buildPulseCurveHtml(model, focusSym, scope, fmtSignedUsd) : "";
     }
 
     function setFocusSym(sym) {
@@ -816,21 +776,24 @@
       var maxAbsR = Math.max(0.5, Math.max.apply(null, model.nodes.map(function (n) { return Math.abs(Number(n.perf.net_r || 0)); })));
       var barsHtml = model.nodes.map(function (n) {
         var rVal = Number(n.perf.net_r || 0), uVal = Number(n.perf.net_usdt || 0);
-        var pct = Math.min(48, Math.round((Math.abs(rVal) / maxAbsR) * 48));
+        var pct = Math.min(46, Math.round((Math.abs(rVal) / maxAbsR) * 46));
         var posCls = rVal > 1e-6 ? "pos" : (rVal < -1e-6 ? "neg" : "flat");
         var fillStyle = posCls === "pos" ? ('left:50%;width:' + Math.max(3, pct) + '%') : (posCls === "neg" ? ('right:50%;width:' + Math.max(3, pct) + '%') : 'left:calc(50% - 1px);width:2px');
-        return '<a class="ov-attr-row' + (hoveredSym === n.sym ? ' is-active' : '') + '" data-sym="' + esc(n.sym) + '" href="/live#sym-' + encodeURIComponent(n.sym) + '">' +
-          '<span class="ov-attr-sym mono">' + esc(n.sym.replace(/USDT$/, "")) + '</span>' +
+        return '<div class="ov-attr-row' + (hoveredSym === n.sym ? ' is-active' : '') + '" data-sym="' + esc(n.sym) + '" role="button" tabindex="0" title="Hover or tap to focus ' + esc(n.sym) + ' curve">' +
+          '<span class="ov-attr-sym mono"><i class="ov-attr-dot" style="background:' + n.stroke + ';box-shadow:0 0 8px ' + n.stroke + '"></i>' + esc(n.sym.replace(/USDT$/, "")) + '</span>' +
           '<span class="ov-attr-track"><span class="ov-attr-zero"></span><span class="ov-attr-fill ' + posCls + '" style="' + fillStyle + '"></span></span>' +
-          '<span class="ov-attr-val mono ' + posCls + '">' + esc(n.perf.n > 0 ? (rowNum(rVal) + "R") : "0.00R") + ' <small>' + esc(n.perf.n > 0 ? fmtSignedUsd(uVal) : "0/0") + '</small></span></a>';
+          '<span class="ov-attr-val mono ' + posCls + '">' + esc(n.perf.n > 0 ? fmtR2(rVal) : "0.00R") + '<small>' + esc(n.perf.n > 0 ? fmtSignedUsd(uVal) : "0 tr") + '</small></span></div>';
       }).join("");
 
+      var curveTone = model.totN === 0 ? "" : (model.totNetR >= 0 ? " tone-pos" : " tone-neg");
       box.innerHTML =
-        '<div id="ov-curve-panel" class="ov-pulse-panel ov-pulse-curve">' + buildPulseCurveHtml(model, hoveredSym) + '</div>' +
-        '<div class="ov-pulse-panel ov-pulse-attr"><div class="ov-pulse-head"><span class="ov-pulse-ttl">ATTRIBUTION · ' + esc(model.nodes.length) + ' RUNNING</span><span class="mono muted">hover to inspect</span></div><div class="ov-attr-list">' + barsHtml + '</div></div>';
+        '<div id="ov-curve-panel" class="ov-pulse-panel ov-pulse-curve' + curveTone + '">' + buildPulseCurveHtml(model, hoveredSym) + '</div>' +
+        '<div class="ov-pulse-panel ov-pulse-attr"><div class="ov-pulse-head"><span class="ov-pulse-ttl-wrap"><span class="ov-pulse-dot info"></span><span class="ov-pulse-ttl">ATTRIBUTION</span><span class="ov-pulse-chip mono">' + esc(model.nodes.length) + ' LIVE</span></span><span class="ov-pulse-hint mono">tap / hover</span></div><div class="ov-attr-list">' + barsHtml + '</div></div>';
       box.querySelectorAll(".ov-attr-row").forEach(function (row) {
-        row.addEventListener("mouseenter", function () { setFocusSym(row.getAttribute("data-sym")); });
+        var symAttr = row.getAttribute("data-sym");
+        row.addEventListener("mouseenter", function () { setFocusSym(symAttr); });
         row.addEventListener("mouseleave", function () { setFocusSym(null); });
+        row.addEventListener("click", function () { setFocusSym(hoveredSym === symAttr ? null : symAttr); });
       });
     }
 

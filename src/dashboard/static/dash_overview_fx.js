@@ -377,13 +377,100 @@
     return '<div class="ov-mflow">' + spineSvg + '<div class="ov-mflow-list">' + cards + '</div></div>';
   }
 
+  function fmtR2(v) {
+    var n = Number(v || 0);
+    if (!isFinite(n)) return "0.00R";
+    return (n > 0 ? "+" : (n < 0 ? "-" : "")) + Math.abs(n).toFixed(2) + "R";
+  }
+
+  function fmtR1(v) {
+    var n = Number(v || 0);
+    if (!isFinite(n) || Math.abs(n) < 0.05) return "0R";
+    return (n > 0 ? "+" : "-") + Math.abs(n).toFixed(1) + "R";
+  }
+
+  function buildPulseCurveHtml(model, focusSym, scope, fmtSignedUsd) {
+    var scopeLbl = scope === "all" ? "ALL" : (scope === "7d" ? "7D" : "SESSION");
+    var focusNode = focusSym ? model.nodes.filter(function (x) { return x.sym === focusSym; })[0] : null;
+    var pts = focusNode ? ((model.symCurves && model.symCurves[focusSym]) || []) : (model.curvePoints || []);
+    var nCnt = focusNode ? Number(focusNode.perf.n || 0) : model.totN;
+    var netR = focusNode ? Number(focusNode.perf.net_r || 0) : model.totNetR;
+    var netUsd = focusNode ? Number(focusNode.perf.net_usdt || 0) : model.totNetUsd;
+    var ttlTxt = focusNode ? (focusNode.sym.replace(/USDT$/, "") + " CURVE") : "RUNNING CURVE";
+    var endR = pts.length > 1 ? pts[pts.length - 1].cumR : 0;
+    var col = endR >= 0 ? "#34d399" : "#f87171", curveSvg = "";
+    if (pts.length <= 1) {
+      var emptyTxt = focusNode ? ("No closed trades · " + focusNode.sym) : ("Waiting for closed trades · " + scopeLbl);
+      curveSvg = '<svg class="ov-curve-svg" viewBox="0 0 520 96" role="img" aria-label="Running Cumulative Curve">' +
+        '<line x1="36" y1="48" x2="508" y2="48" stroke="#334155" stroke-width="1" stroke-dasharray="3 5"/>' +
+        '<text x="30" y="51" text-anchor="end" font-size="9" fill="#64748b" class="mono">0R</text>' +
+        '<text x="272" y="40" text-anchor="middle" font-size="10.5" fill="#64748b" class="mono">' + esc(emptyTxt) + '</text></svg>';
+    } else {
+      var W = 520, H = 96, L = 40, R = 14, T = 12, B = 14, pW = W - L - R, pH = H - T - B;
+      var ys = pts.map(function (p) { return p.cumR; });
+      var peakR = Math.max.apply(null, ys);
+      var minY = Math.min(0, Math.min.apply(null, ys)), maxY = Math.max(0, peakR);
+      var pad = Math.max(0.25, (maxY - minY) * 0.16); minY -= pad; maxY += pad;
+      var yFn = function (v) { return T + pH - ((v - minY) / (maxY - minY)) * pH; };
+      var xFn = function (i) { return L + (i / (pts.length - 1)) * pW; };
+      var y0 = yFn(0);
+      var xy = pts.map(function (p, i) { return [xFn(i), yFn(p.cumR)]; });
+      var pathD = "M " + xy[0][0].toFixed(1) + " " + xy[0][1].toFixed(1);
+      for (var ci = 1; ci < xy.length; ci++) {
+        var prev = xy[ci - 1], cur = xy[ci];
+        var midX = ((prev[0] + cur[0]) / 2).toFixed(1);
+        pathD += " C " + midX + " " + prev[1].toFixed(1) + ", " + midX + " " + cur[1].toFixed(1) + ", " + cur[0].toFixed(1) + " " + cur[1].toFixed(1);
+      }
+      var areaD = pathD + " L " + xy[xy.length - 1][0].toFixed(1) + " " + y0.toFixed(1) + " L " + xy[0][0].toFixed(1) + " " + y0.toFixed(1) + " Z";
+      var lastPtC = pts[pts.length - 1];
+      var lastXc = xFn(pts.length - 1).toFixed(1), lastYc = yFn(lastPtC.cumR).toFixed(1);
+      var hwmHtml = "";
+      if (peakR > 0.08 && peakR - endR > 0.08) {
+        var yPeak = yFn(peakR).toFixed(1);
+        hwmHtml = '<line x1="' + L + '" y1="' + yPeak + '" x2="' + (W - R) + '" y2="' + yPeak + '" stroke="#38bdf8" stroke-opacity="0.34" stroke-width="1" stroke-dasharray="3 4"/>' +
+          '<text x="' + (W - R) + '" y="' + (Number(yPeak) - 3).toFixed(1) + '" text-anchor="end" font-size="8.5" fill="#7dd3fc" opacity="0.85" class="mono">HWM ' + esc(fmtR1(peakR)) + '</text>';
+      }
+      var laserHtml =
+        '<line x1="' + lastXc + '" y1="' + T + '" x2="' + lastXc + '" y2="' + (H - B) + '" stroke="' + col + '" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="2 3"/>' +
+        '<circle cx="' + lastXc + '" cy="' + lastYc + '" r="8" fill="' + col + '" opacity="0.24" class="nf-beacon"/>';
+      var dots = pts.slice(1).map(function (p, idx) {
+        var i = idx + 1, isLast = i === pts.length - 1;
+        var dc = p.reason === "tp" ? "#34d399" : (p.reason === "be" ? "#2dd4bf" : (p.reason === "sl" ? "#f87171" : "#fbbf24"));
+        var tip = p.sym + " " + p.side + " · " + (p.reason || "closed").toUpperCase() + " · " + fmtR2(p.r) + " (" + fmtSignedUsd(p.u) + ") · Cum " + fmtR2(p.cumR);
+        return '<circle cx="' + xFn(i).toFixed(1) + '" cy="' + yFn(p.cumR).toFixed(1) + '" r="' + (isLast ? "4" : "2.4") + '" fill="' + dc + '"' + (isLast ? ' filter="url(#ov-cglow)"' : ' opacity="0.85"') + '><title>' + esc(tip) + '</title></circle>' +
+          (isLast ? '<circle cx="' + xFn(i).toFixed(1) + '" cy="' + yFn(p.cumR).toFixed(1) + '" r="1.5" fill="#ffffff" pointer-events="none"/>' : '');
+      }).join("");
+      curveSvg = '<svg class="ov-curve-svg" viewBox="0 0 520 96" role="img" aria-label="Running Cumulative Curve"><defs>' +
+        '<filter id="ov-cglow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
+        '<linearGradient id="ov-cfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + col + '" stop-opacity="0.30"/><stop offset="100%" stop-color="' + col + '" stop-opacity="0.01"/></linearGradient></defs>' +
+        '<line x1="' + L + '" y1="' + y0.toFixed(1) + '" x2="' + (W - R) + '" y2="' + y0.toFixed(1) + '" stroke="#475569" stroke-opacity="0.52" stroke-width="1" stroke-dasharray="3 4"/>' +
+        hwmHtml +
+        '<text x="' + (L - 6) + '" y="' + (T + 4) + '" text-anchor="end" font-size="8.5" fill="#64748b" class="mono">' + esc(fmtR1(maxY)) + '</text>' +
+        '<text x="' + (L - 6) + '" y="' + (y0 + 3).toFixed(1) + '" text-anchor="end" font-size="8.5" fill="#94a3b8" class="mono">0R</text>' +
+        '<text x="' + (L - 6) + '" y="' + (H - B + 3) + '" text-anchor="end" font-size="8.5" fill="#64748b" class="mono">' + esc(fmtR1(minY)) + '</text>' +
+        '<path d="' + areaD + '" fill="url(#ov-cfill)"/>' +
+        '<path d="' + pathD + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linecap="round" filter="url(#ov-cglow)"/>' +
+        laserHtml + dots + '</svg>';
+    }
+    var heroMetric = nCnt > 0
+      ? ('<div class="ov-pulse-hero mono"><span class="ov-pulse-big ' + (netR >= 0 ? 'ov-pos' : 'ov-neg') + '">' + esc(fmtR2(netR)) + '</span><span class="ov-pulse-sub">' + esc(fmtSignedUsd(netUsd) + ' · ' + nCnt + ' closed') + '</span></div>')
+      : '<div class="ov-pulse-hero mono"><span class="ov-pulse-big muted">0.00R</span><span class="ov-pulse-sub">0 closed</span></div>';
+    return '<div class="ov-pulse-head">' +
+        '<span class="ov-pulse-ttl-wrap"><span class="ov-pulse-dot ' + (nCnt === 0 ? 'flat' : (netR >= 0 ? 'pos' : 'neg')) + '"></span><span class="ov-pulse-ttl' + (focusNode ? ' is-focus' : '') + '">' + esc(ttlTxt) + '</span><span class="ov-pulse-chip mono">' + esc(scopeLbl) + '</span></span>' +
+        '<a class="live-logs-link" href="/performance">Performance ↗</a>' +
+      '</div>' + heroMetric + curveSvg;
+  }
+
   window.BSOverviewFx = {
     pctDiff: pctDiff,
     fmtExpiryLeft: fmtExpiryLeft,
+    fmtR2: fmtR2,
+    fmtR1: fmtR1,
     chamferPath: chamferPath,
     buildPodSparkline: buildPodSparkline,
     buildPrecisionRail: buildPrecisionRail,
     buildMobileFlow: buildMobileFlow,
+    buildPulseCurveHtml: buildPulseCurveHtml,
     createStarfield: createStarfield
   };
 })();
