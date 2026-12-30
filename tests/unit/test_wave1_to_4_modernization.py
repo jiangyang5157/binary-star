@@ -291,8 +291,9 @@ def test_llm_outcome_audit_and_modernized_dashboard_apis(tmp_path, monkeypatch):
     assert "limit" in perf["by_order_type"]
 
     # Inspect /api/data (Runtime Brain + Instruments + Pipeline Health)
+    from src.pipeline.llm_strategy.contract import load_llm_strategy_config
     data = c.get("/api/data").json()
-    assert data["runtime"]["llm"]["prompt_id"] == "llm_strategy_v1"
+    assert data["runtime"]["llm"]["prompt_id"] == load_llm_strategy_config()["prompt_id"]
     assert data["runtime"]["light_gate"]["cooldown_macro_bars"] == 2.0
     assert data["runtime"]["exit_policy"]["one_shot"]["partial_frac"] == 0.70
     assert "ZECUSDT" in data["instruments"]

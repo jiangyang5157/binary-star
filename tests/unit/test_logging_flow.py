@@ -38,12 +38,12 @@ def _setup(tmp_path, monkeypatch):
         "decision": {
             "reference_price": 101.0, "action": "LIMIT",
             "order": {"side": "long", "limit_price": 100.0, "stop_loss": 90.0,
-                      "take_profit": 110.0, "valid_for_hours": 24},
+                      "take_profit": 120.0, "valid_for_hours": 12},
             "confidence": 0.7, "rationale": "test",
         },
         "validation": {"valid": True, "errors": [], "validator_version": "llm_strategy_validator/v1"},
         "hard_guard": {"allowed": True, "blocks": []},
-        "facts": {"applicable": True, "rr_gross": 1.0, "rr_net": 0.9, "fee_r_estimate": 0.05},
+        "facts": {"applicable": True, "rr_gross": 2.0, "rr_net": 1.8, "fee_r_estimate": 0.05},
         "sizing": {"qty": 1.0, "notional_usdt": 100.0, "feasible": True},
         "input": {"reference_price": 101.0, "account_context": {"risk_pct": 0.5, "cap_usdt": 1000.0}},
     }

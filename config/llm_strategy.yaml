@@ -27,9 +27,9 @@
 # timeout_seconds: 120
 schema: 1
 channel: chat_manual         # default UI channel: api | chat_manual
-prompt_path: config/prompts/llm_strategy_v1.md
-prompt_id: llm_strategy_v1
-payload_profile: full        # full | compact_a (lossless) | compact_b (high-SNR orthogonal)
+prompt_path: config/prompts/llm_strategy_v2.md
+prompt_id: llm_strategy_v2
+payload_profile: compact_b   # full | compact_a (lossless) | compact_b (high-SNR orthogonal)
 provider: gemini             # deepseek | gemini (optional; also auto-inferred from model prefix)
 model: gemini-flash-lite-latest
 base_url: https://generativelanguage.googleapis.com/v1beta
@@ -76,7 +76,7 @@ light_gate:
 hard_guard:
   max_fee_r: 0.25
   min_rr_gross: 1.0
-  min_rr_net: 0.85
+  min_rr_net: 1.15
   max_stop_distance_pct: 25.0
   max_limit_distance_pct: 15.0
   max_market_age_seconds: 300

@@ -64,7 +64,7 @@ the snapshot: ignore outside news, prior memories, and tools, and never use data
   fail Hard Guard are rejected and treated as `HOLD`):
   - Structural order shape must be valid (`stop_loss` / `limit_price` / `take_profit`).
   - Fee drag `fee_r <= 0.25` (round-trip fee must not exceed 25% of nominal stop distance).
-  - Gross reward-to-risk `rr_gross >= 1.0` AND net fee/slippage-adjusted `rr_net >= 0.85`.
+  - Gross reward-to-risk `rr_gross >= 1.0` AND net fee/slippage-adjusted `rr_net >= 1.15`.
   - Stop distance <= 25% from entry, LIMIT offset <= 15% from `reference_price`, and
     position size must meet exchange `min_order_qty` and `MIN_NOTIONAL`.
 - Once filled, automated Live positions are managed by **One-Shot Exit Policy v2**:

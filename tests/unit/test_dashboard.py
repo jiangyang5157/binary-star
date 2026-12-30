@@ -62,7 +62,8 @@ def test_dashboard_api_and_pages(tmp_path, monkeypatch):
     b = c.get("/api/bindings").json()
     assert "XAUTUSDT" in b["symbols"] and b["live_wired"] is True and b["live_available"] is True
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["strategy"] == "llm_strategy"
-    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["release"] == "llm_strategy_v1"
+    from src.pipeline.llm_strategy.contract import load_llm_strategy_config
+    assert b["bindings"]["XAUTUSDT"]["strategies"][0]["release"] == load_llm_strategy_config()["prompt_id"]
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_macro_bars"] == 48
     assert b["bindings"]["XAUTUSDT"]["strategies"][0]["audit_timeout_source"] == "profile"
     d = c.get("/api/decisions?symbol=XAUTUSDT").json()

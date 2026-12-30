@@ -1,6 +1,6 @@
 # Implementation Progress — 2026-12-31
 
-> Current verified snapshot on `develop` / `main`: **496 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page desktop/`375px` mobile Chrome CDP smoke test).
+> Current verified snapshot on `develop`: **497 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page desktop/`375px` mobile Chrome CDP smoke test).
 > Code hygiene: **0 files ≥ 1,000 LOC** across `src/**/*.py` and `src/dashboard/static/*.js`.
 > Workflow map: [notes/current-workflows.md](notes/current-workflows.md) · Index: [README.md](README.md).
 
@@ -14,7 +14,7 @@
 | **Step2 Observation** | Implemented & Hardened | Strategy-agnostic 8-slice observation (VP, prior-day levels, regime, positioning, swept liquidation clusters, gap-safe cross-asset peers, quality); strict zero-lookahead, O(log N) `bisect` cache, validated config |
 | **Step2F TimesFM 3.0** | Implemented & Hardened | 4 dynamic 1h target templates (`log_range24/72`, `log_rv24/72`) synthesized for every instrument in `config/instruments.yaml`; deadlock-free binary-IPC persistent warm worker (`warm_worker.py`, 10m idle auto-exit, one-shot fallback) serialized via `forecast_lock` |
 | **Step3 / Step4 Legacy** | **Retired & Removed** | Old `observation_read` and 16 deterministic Python rule strategies (`src/pipeline/strategy_decision/`, `config/strategies/`, `config/strategy_decision.yaml`) removed; preserved in Git history |
-| **LLM Strategy Engine** | Implemented & Hardened | Gemini native adapter (`gemini-flash-lite-latest`, `responseSchema`, thinking high, 16k tokens, 429 fail-fast, 5xx/timeout retry) + stateless per-call DeepSeek failover; symmetric LONG/SHORT & `mixed/conflict` restraint prompt (`llm_strategy_v1.md`, hot-reloaded with `prompt_hash`); YAML-validated `light_gate` & `hard_guard` |
+| **LLM Strategy Engine** | Implemented & Hardened | Gemini native adapter (`gemini-flash-lite-latest`, `responseSchema`, thinking high, 16k tokens, 429 fail-fast, 5xx/timeout retry) + stateless per-call DeepSeek failover; 5-arm A/B validated `llm_strategy_v2.md` + `payload_profile: compact_b` (-41.7% tokens, price-unit TimesFM spans, 100% TimesFM/ATR/+1R calibration, hot-reloaded with `prompt_hash`); YAML-validated `light_gate` & `hard_guard` (`min_rr_net: 1.15`) |
 | **Execution Core** | Implemented & Hardened | Modular `ExecutionRunner` + `runner_reconcile` + `one_shot_manager` + `BinanceMarginBroker` (`binance_orders.py`, `stablecoin_fx.py`, `exit_classifier.py`) + `PaperBroker` + cached `ExecutionLedger` + pre-fill TP invalidation (`cancel_pending_on_tp_hit`) |
 | **One-Shot ExitPolicy v2** | Live-Verified | Adaptive `15s idle / 5s active` heartbeat `OneShotPartialBePolicy` (`config/execution.yaml`): at `+1.0R`, closes 70% at market, moves SL to `+0.15R` BE, sets runner TP to `max(orig_tp, 2.0R)` — verified live on `XAUTUSDT` SHORT Canary & `ZECUSDT` LONG TP (`+1.26R`) |
 | **USD-Stablecoin Mapping** | **Live (`BTCFDUSD`)** | `BTCUSDT` actively routed to `BTCFDUSD` (`maker_fee_rate: 0.0`, `taker_fee_rate: 0.00075`, fail-closed `0.5%` depeg breaker) while signals & audits stay on `BTCUSDT` |
@@ -39,6 +39,4 @@ Adding a new symbol requires only adding its entry to `config/instruments.yaml` 
 
 ## Open Items (see `TODO.md`)
 
-1. **[P0-2] LLM Payload Slimming**: lossless format compression + verbatim deduplication in `build_llm_prompt_payload()`, followed by careful item-by-item review before any optional trims, A/B verified offline.
-2. **[P1-1 / P1-2] `llm_strategy_v2.md` & `hard_guard.min_rr_net` Offline A/B**: remove prompt anchoring, activate TimesFM `range_24h` + `micro ATR` calibration, enable justified momentum `MARKET` entries; promote to live only if offline benchmarks beat `v1`.
-3. **[P2-1] 10-day 3-symbol Live review (`XAUTUSDT`, `BTCFDUSD`, `ZECUSDT`) & first `scripts/evolution_run.py` cycle**: evaluate `n >= 20–30` live trades before considering any `one_shot_exit` parameter changes.
+1. **[P2-1] 10-day 3-symbol Live review (`XAUTUSDT`, `BTCFDUSD`, `ZECUSDT`) & first `scripts/evolution_run.py` cycle**: evaluate `n >= 20–30` live trades under `llm_strategy_v2` + `compact_b` + `min_rr_net=1.15` before considering any `one_shot_exit` parameter changes.

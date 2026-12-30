@@ -1,7 +1,7 @@
 # TODO — BinaryStar（2026-12-31 Standardized）
 
-> **Snapshot**: branches `develop` / `main` synced · **496 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue.
-> **Live status**: 3-symbol uncorrelated Real Live LLM core (`XAUTUSDT`, `BTCUSDT -> BTCFDUSD` 0% Maker, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2 + adaptive `15s idle / 5s active` heartbeat.
+> **Snapshot**: branches `develop` / `main` · **497 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue.
+> **Live status**: 3-symbol uncorrelated Real Live LLM core (`XAUTUSDT`, `BTCUSDT -> BTCFDUSD` 0% Maker, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` (`llm_strategy_v2` + `payload_profile: compact_b` + `min_rr_net: 1.15`) + One-Shot ExitPolicy v2 + adaptive `15s idle / 5s active` heartbeat.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
 ---
@@ -92,18 +92,15 @@
 #### P0 — Immediate Engineering Fixes (Zero Overfitting Risk)
 - [x] **[P0-1] Calibrate `sl_slippage_buffer` in `config/instruments.yaml`**: lowered `ZECUSDT` (`4.0 → 1.0`, ~0.11% of price, previously 0.47% / 23× BTC distorting sizing by -23% and R accounting) and `SOLUSDT` (`0.1 → 0.05`, ~0.08% of price).
 - [x] **[P0-3] Sync `TODO.md` & `docs/IMPLEMENTATION_PROGRESS.md`**: updated branch (`develop`/`main`), test count, adaptive `15s/5s` heartbeat, Dec 30–31 Dashboard HUD / Telemetry / Obsidian Email upgrades, and consolidated P0/P1/P2 roadmap.
-- [ ] **[P0-2] Careful LLM Prompt Payload Slimming (`build_llm_prompt_payload()` in `src/pipeline/llm_strategy/input.py`)**:
-  - Current wire payload is **39.7K chars (~22.7K prompt tokens)**; full canonical `LLMStrategyInput` remains untouched on disk.
-  - **Step A (100% Lossless + Verbatim Dedup — zero signal dropped)**: compact `recent_bars` to 2D array with column header (~-3.7K chars), deduplicate verbatim `market_structure.events` vs `events` (~-2.0K chars) and `levels.nearest_*` vs `levels.support/resistance[0]` (~-0.6K chars), drop static `cross_asset.definition` docstring & redundant 13-digit `ts` where `bars_ago`/`age_bars` exists, normalize float precision.
-  - **Step B (Item-by-Item Reviewed Optional Trims)**: evaluate separately (e.g. `levels` depth per side, overlapping `vp.nearest_*`, `forecast` / `higher_timeframe` ordering) ONLY after explicit review + offline A/B proof on BTC+XAUT benchmarks.
+- [x] **[P0-2] LLM Prompt Payload Slimming (`payload_profile`: `full` / `compact_a` / `compact_b` in `src/pipeline/llm_strategy/input.py`)**:
+  - Full untouched canonical `LLMStrategyInput` always persists on disk; wire projection supports `full` (legacy), `compact_a` (100% lossless dedup + 2D bar rows), and `compact_b` (orthogonal high-SNR slimming + price-unit TimesFM `p10/p50/p90_span`, cutting median prompt tokens `22.1K → 12.9K`, `-41.7%`).
+  - Controlled 5-arm A/B on 59 identical snapshots (`BTC 25 + XAUT 20 + ZEC 14`, 295/295 `ok`) proved `compact_b` swept lossless `compact_a` 3-0 across all symbols (`+2.75R` vs `-1.73R` One-Shot; `+3.40R` vs `-5.46R` Pure TP/SL).
 
-#### P1 — Offline A/B Validated Strategy & Prompt Upgrades (Must Beat `v1` Before Live)
-- [ ] **[P1-1] Author & Offline-Benchmark `config/prompts/llm_strategy_v2.md`**:
-  - Remove example JSON anchoring (`LIMIT` / `24h` / `0.65` caused 28/28 live runs to emit `LIMIT` and `valid_for_hours=24` with `0` `MARKET` entries); guide dynamic `valid_for_hours` (`4–12h`).
-  - Explicitly instruct how to use **TimesFM `range_24h` (P50/P90) + `micro ATR`** to calibrate stop width (avoiding `< 2× micro ATR` noise stops) and target reachability (live Gemini thoughts cited TimesFM only `2/109 = 1.8%` despite `+11R` lift in BTC benchmark).
-  - Permit `MARKET` entries on confirmed high-volume breakout continuation when pullback probability is low, and remind to inspect the `+1.0R` One-Shot trigger zone against immediate structural resistance.
-  - Validate with `eval_offline.py` on BTC + XAUT 80-pt benchmarks (`v1` vs `v2` + slim payload + `Flash-Lite` vs `Flash`) before live rollout.
-- [ ] **[P1-2] 0-LLM Replay Evaluation of Tightening `hard_guard.min_rr_net` (`0.85 → 1.15`) & `min_rr_gross` (`1.0 → 1.4`)**: verify on historical filled trades that filtering sub-1.15 net R:R setups improves Net R / PF without rejecting high-win-rate setups.
+#### P1 — Offline A/B Validated Strategy & Prompt Upgrades (Promoted to Live)
+- [x] **[P1-1] `config/prompts/llm_strategy_v2.md` + `payload_profile: compact_b` Promoted to Live**:
+  - Eliminated example JSON anchoring (`24h`/`0.65`), fixed Dec 29 94%-HOLD paralysis while preserving `long`/`short` symmetry (`13L/16S`, both positive) and `conflict` restraint, achieved `100%` TimesFM `p50_span/p90_span` + One-Shot `+1.0R` verification on entries, and reduced `< 2.0 × micro ATR` noise stops from `47% → 0%`.
+  - Flipped 59-snapshot One-Shot Net R from `-6.901R` (`v1_pre_full`, `35.7%` WR, `0 TP`) → **`+2.747R`** (`61.9%` WR, `PF 1.315`, `7 TP / 6 BE / 8 SL`, `+9.65R` lift).
+- [x] **[P1-2] Tightened `hard_guard.min_rr_net` (`0.85 → 1.15`)**: 0-LLM replay improved or held flat across all 5 arms, lifting `v2 + compact_b` further to **`+3.280R` (`n=19, PF 1.427`)**.
 
 #### P2 — Hold Steady Until 10-Day Live Sample (`n >= 20–30` Trades)
 - [ ] **[P2-1] 10-day Live 3-symbol review (`XAUTUSDT`, `BTCFDUSD`, `ZECUSDT`) & first `scripts/evolution_run.py` cycle**:
