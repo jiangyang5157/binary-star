@@ -134,19 +134,21 @@
       '</g>';
     }
 
-    // Flat cruise: real 1h bar-close progress rail with 15m quarter ticks
+    // Flat cruise: real macro bar-close progress rail with dynamic micro-bar ticks
     var pct = clamp(Number(n.ringPct || 0), 0.02, 0.99);
     var fillW = Math.max(4, Math.round(pct * rw));
     var tipX = rx + fillW;
-    var q1 = rx + Math.round(rw * 0.25);
-    var q2 = rx + Math.round(rw * 0.5);
-    var q3 = rx + Math.round(rw * 0.75);
+    var subN = (n.subTicks != null && isFinite(Number(n.subTicks))) ? Math.max(0, Math.min(8, Math.round(Number(n.subTicks)))) : 3;
+    var tickHtml = "";
+    for (var ti = 1; ti <= subN; ti++) {
+      var tx = rx + Math.round(rw * (ti / (subN + 1)));
+      var isMid = (subN % 2 === 1 && ti === (subN + 1) / 2);
+      tickHtml += '<line x1="' + tx + '" y1="' + (ry - (isMid ? 4 : 3.5)) + '" x2="' + tx + '" y2="' + (ry + (isMid ? 4 : 3.5)) + '" stroke="' + (isMid ? "#64748b" : "#475569") + '" stroke-width="' + (isMid ? "1.1" : "1") + '" opacity="' + (isMid ? "0.82" : "0.75") + '"/>';
+    }
     var pctLbl = Math.round(pct * 100) + "%";
     return '<g>' +
       '<rect x="' + rx + '" y="' + (ry - 2) + '" width="' + rw + '" height="4" rx="2" fill="#334155" opacity="0.55"/>' +
-      '<line x1="' + q1 + '" y1="' + (ry - 3.5) + '" x2="' + q1 + '" y2="' + (ry + 3.5) + '" stroke="#475569" stroke-width="1" opacity="0.75"/>' +
-      '<line x1="' + q2 + '" y1="' + (ry - 4) + '" x2="' + q2 + '" y2="' + (ry + 4) + '" stroke="#64748b" stroke-width="1.1" opacity="0.82"/>' +
-      '<line x1="' + q3 + '" y1="' + (ry - 3.5) + '" x2="' + q3 + '" y2="' + (ry + 3.5) + '" stroke="#475569" stroke-width="1" opacity="0.75"/>' +
+      tickHtml +
       '<rect x="' + rx + '" y="' + (ry - 2) + '" width="' + fillW + '" height="4" rx="2" fill="' + n.stroke + '" opacity="0.78" data-cd-bar="1" data-rx="' + rx + '" data-rw="' + rw + '"/>' +
       '<circle cx="' + tipX + '" cy="' + ry + '" r="3.4" fill="' + n.stroke + '" filter="' + gUrl + '" data-cd-dot="1" data-rx="' + rx + '" data-rw="' + rw + '"/>' +
       '<circle cx="' + tipX + '" cy="' + ry + '" r="1.4" fill="#ffffff" data-cd-core="1" data-rx="' + rx + '" data-rw="' + rw + '"/>' +
@@ -325,7 +327,7 @@
         // 4 mini HUD stage nodes
         '<path d="' + chamferPath(6, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + feedCol + '" stroke-opacity="' + (model.anyFeedSync ? "0.95" : "0.6") + '" stroke-width="' + (model.anyFeedSync ? "1.7" : "1.15") + '"' + (model.anyFeedSync ? ' filter="url(#nf-mglow)"' : '') + '/>' +
         '<text x="41" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">FEED</text>' +
-        '<text x="41" y="38" text-anchor="middle" font-size="8.5" fill="' + feedCol + '" class="mono">' + (model.anyFeedSync ? "SYNC" : "15M/1H") + '</text>' +
+        '<text x="41" y="38" text-anchor="middle" font-size="8.5" fill="' + feedCol + '" class="mono">' + esc(model.anyFeedSync ? "SYNC" : ((model.tfInfo && model.tfInfo.feedLabel) || "15M/1H")) + '</text>' +
         '<path d="' + chamferPath(98, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + fmCol + '" stroke-opacity="' + (model.anyForecastRun ? "0.95" : "0.6") + '" stroke-width="' + (model.anyForecastRun ? "1.7" : "1.15") + '"' + (model.anyForecastRun ? ' filter="url(#nf-mglow)"' : '') + '/>' +
         '<text x="133" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">TIMESFM</text>' +
         '<text x="133" y="38" text-anchor="middle" font-size="8.5" fill="' + fmCol + '" class="mono">' + (model.anyForecastRun ? "CALC" : "P10–90") + '</text>' +
@@ -488,7 +490,42 @@
       curveSvg;
   }
 
+  function resolveTimeframe(live) {
+    var tf = (live && live.timeframe) || {};
+    var micro = String(tf.micro || "15m");
+    var macro = String(tf.macro || "1h");
+    var microMs = Number(tf.micro_ms || 900000);
+    var macroMs = Number(tf.macro_ms || 3600000);
+    if (!(macroMs > 0)) macroMs = 3600000;
+    if (!(microMs > 0) || microMs > macroMs) microMs = macroMs;
+    var subTicks = Math.max(0, Math.min(8, Math.round(macroMs / microMs) - 1));
+    return {
+      micro: micro, macro: macro, microMs: microMs, macroMs: macroMs,
+      subTicks: subTicks, feedLabel: micro.toUpperCase() + "/" + macro.toUpperCase()
+    };
+  }
+
+  function nextMacroInfo(tf) {
+    var now = Date.now();
+    var barMs = (tf && tf.macroMs > 0) ? tf.macroMs : 3600000;
+    var elapsed = now % barMs;
+    var totalSec = Math.max(0, Math.floor((barMs - elapsed) / 1000));
+    var txt;
+    if (totalSec >= 3600) {
+      var hh = Math.floor(totalSec / 3600);
+      var rm = Math.floor((totalSec % 3600) / 60);
+      txt = hh + "h " + (rm < 10 ? "0" : "") + rm + "m";
+    } else {
+      var mm = Math.floor(totalSec / 60);
+      var ss = totalSec % 60;
+      txt = (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
+    }
+    return { text: txt, pct: Math.max(0.04, Math.min(1, elapsed / barMs)) };
+  }
+
   window.BSOverviewFx = {
+    resolveTimeframe: resolveTimeframe,
+    nextMacroInfo: nextMacroInfo,
     pctDiff: pctDiff,
     fmtExpiryLeft: fmtExpiryLeft,
     fmtR2: fmtR2,

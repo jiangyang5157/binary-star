@@ -76,8 +76,11 @@
       var guard = t.guard || null;
       var skip = String(t.skip_reason || "");
 
+      var tf = (window.__liveTimeframe) || {};
+      var macroTf = String(tf.macro || "1h");
+      var microTf = String(tf.micro || "15m");
       var nodes = [
-        {id: "bar", label: "1h Bar", st: "idle", sub: ""},
+        {id: "bar", label: macroTf + " Bar", st: "idle", sub: ""},
         {id: "gate", label: "Light Gate", st: "idle", sub: ""},
         {id: "timesfm", label: "TimesFM", st: "idle", sub: ""},
         {id: "llm", label: "LLM", st: "idle", sub: ""},
@@ -147,7 +150,7 @@
           for (var q = 0; q < 5; q++) { nodes[q].st = "done"; wires[q] = "done"; }
           nodes[5].st = "idle";
         } else if (skip === "not_macro_boundary") {
-          nodes[0].st = "done"; nodes[0].sub = "15m wait";
+          nodes[0].st = "done"; nodes[0].sub = microTf + " wait";
           if (g) {
             wires[0] = "done";
             nodes[1].st = g.triggered ? "done" : "block";
@@ -608,7 +611,7 @@
       renderModeBar(d);
       document.getElementById("v2-banner").innerHTML = "";
       var upd = document.getElementById("live-updated"); if (upd) { upd.innerHTML = '<span class="live-hb-dot ping"></span>status refreshed ' + esc(new Date().toLocaleTimeString()) + ' · auto 15s'; upd.title = "Client-side time of the last successful /api/live load. Auto-refreshes every 15s while the page is visible; pauses when hidden or while editing inputs. This is a UI freshness marker, not a decision cycle or exchange time."; }
-      var sessions = d.sessions || {}; symbolList = d.symbols || []; window.__liveSessions = sessions;
+      var sessions = d.sessions || {}; symbolList = d.symbols || []; window.__liveSessions = sessions; window.__liveTimeframe = d.timeframe || null;
       presetsDoc = d.presets || {active_preset: "default", preset_names: ["default"], symbols: {}};
       var presetSyms = (presetsDoc && presetsDoc.symbols) || {};
       symbolList.forEach(function (sym) {

@@ -34,10 +34,32 @@ from src.execution.live_registry import (
 from src.execution.paper_replay import run_paper_replay
 from src.execution.sizing import preview_sizing
 from src.pipeline.data import load_system_config
+from src.pipeline import profile as _profile
 from src.store import artifacts
+from src.store.history import interval_ms
 from src.store.paths import data_root_for
 
 router = APIRouter()
+
+
+def _active_timeframe(cfg: dict) -> dict[str, Any]:
+    try:
+        prof = _profile.active_profile(cfg)
+        micro = str(prof["micro"])
+        macro = str(prof["macro"])
+        micro_ms = int(interval_ms(micro))
+        macro_ms = int(interval_ms(macro))
+        if micro_ms > 0 and macro_ms >= micro_ms:
+            return {
+                "profile": str(prof.get("id") or ""),
+                "micro": micro,
+                "macro": macro,
+                "micro_ms": micro_ms,
+                "macro_ms": macro_ms,
+            }
+    except Exception:  # noqa: BLE001
+        pass
+    return {"profile": "15m_1h", "micro": "15m", "macro": "1h", "micro_ms": 900_000, "macro_ms": 3_600_000}
 
 
 def _live_symbol(s: str, root) -> dict:
@@ -87,7 +109,8 @@ def dashboard_live() -> dict:
     else:
         msg = "LIVE READY — selecting Live and starting a symbol sends real Binance orders on the next decision cycle; Stop is per symbol. Paper Live is separate."
     syms = _common._symbols()
-    presets = load_live_presets(load_system_config(), symbols=syms)
+    cfg = load_system_config()
+    presets = load_live_presets(cfg, symbols=syms)
     return {
         "wired": True, "mode": "live", "paper_only": False, "modes": ["paper", "live"],
         "paper_available": True, "arm_required": False,
@@ -95,6 +118,7 @@ def dashboard_live() -> dict:
         "live_enabled": armed, "sessions": sessions,
         "live_sessions": live_sessions, "paper_sessions": paper_sessions,
         "account": account, "bindings": _common._bindings(), "symbols": syms,
+        "timeframe": _active_timeframe(cfg),
         "presets": presets, "message": msg,
     }
 

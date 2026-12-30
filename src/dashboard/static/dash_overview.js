@@ -91,16 +91,16 @@
       return n.toFixed(4);
     }
 
-    function nextHourInfo() {
-      var now = Date.now();
-      var hourMs = 3600000;
-      var elapsed = now % hourMs;
-      var remMs = hourMs - elapsed;
-      var totalSec = Math.max(0, Math.floor(remMs / 1000));
-      var mm = Math.floor(totalSec / 60);
-      var ss = totalSec % 60;
-      var txt = (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
-      return {text: txt, pct: Math.max(0.04, Math.min(1, elapsed / hourMs))};
+    function resolveTimeframe(live) {
+      if (FX.resolveTimeframe) return FX.resolveTimeframe(live);
+      return {micro: "15m", macro: "1h", microMs: 900000, macroMs: 3600000, subTicks: 3, feedLabel: "15M/1H"};
+    }
+
+    function nextMacroInfo(tf) {
+      if (FX.nextMacroInfo) return FX.nextMacroInfo(tf);
+      var barMs = (tf && tf.macroMs > 0) ? tf.macroMs : 3600000, el = Date.now() % barMs;
+      var s = Math.max(0, Math.floor((barMs - el) / 1000)), m = Math.floor(s / 60), r = s % 60;
+      return {text: (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r, pct: Math.max(0.04, Math.min(1, el / barMs))};
     }
 
     function computeModel(live, perf) {
@@ -238,9 +238,10 @@
 
       var totalUnrealUsd = 0, hasOpenPos = false, anyInFlight = false, anyGateBlocked = false, anyLlmActive = false, anyFastTick = false;
       var anyFeedSync = false, anyGateCheck = false, anyForecastRun = false, anyLlmInfer = false;
+      var tfInfo = resolveTimeframe(live);
       var minActiveTick = null;
       var latestElapsed = null;
-      var hourInfo = nextHourInfo();
+      var hourInfo = nextMacroInfo(tfInfo);
 
       var nodes = runningSyms.map(function (sym) {
         var s = sessions[sym] || {};
@@ -332,7 +333,7 @@
           if (activeStage === "llm") {
             tone = "warn"; stroke = "#f59e0b";
             headTag = "THINKING";
-            line1 = "LLM inferring 1h signal…";
+            line1 = "LLM inferring " + tfInfo.macro + " signal…";
             line2 = "Gemini → Hard Guard";
           } else if (activeStage === "forecast") {
             tone = "info"; stroke = "#38bdf8";
@@ -343,11 +344,11 @@
             tone = "info"; stroke = "#2dd4bf";
             headTag = "GATE CHECK";
             line1 = "Evaluating Light Gate…";
-            line2 = "Checking 1h triggers & ATR";
+            line2 = "Checking " + tfInfo.macro + " triggers & ATR";
           } else if (activeStage === "feed") {
             tone = "info"; stroke = "#34d399";
             headTag = "FEED SYNC";
-            line1 = "Syncing 15m/1h market feed…";
+            line1 = "Syncing " + tfInfo.micro + "/" + tfInfo.macro + " market feed…";
             line2 = "Updating klines & indicators";
           } else {
             tone = "info"; stroke = "#38bdf8";
@@ -358,10 +359,10 @@
               line2 = (atrPct ? atrPct + " · " : "") + "Skipped LLM (0 token)";
             } else if (tr.llm && tr.llm.raw_action) {
               line1 = "Last LLM: " + String(tr.llm.raw_action).toUpperCase();
-              line2 = "Next 1h close in " + hourInfo.text + " · 0 Risk";
+              line2 = "Next " + tfInfo.macro + " close in " + hourInfo.text + " · 0 Risk";
             } else {
-              line1 = "Monitoring 1h boundary";
-              line2 = "Next 1h close in " + hourInfo.text + " · 0 Risk";
+              line1 = "Monitoring " + tfInfo.macro + " boundary";
+              line2 = "Next " + tfInfo.macro + " close in " + hourInfo.text + " · 0 Risk";
             }
           }
         }
@@ -382,7 +383,7 @@
         return {
           sym: sym, s: s, kind: kind, tone: tone, stroke: stroke,
           inFlight: !!tr.in_flight, activeStage: activeStage, tickSec: tickSec,
-          ringPct: ringPct, entryFrac: entryFrac, ringLabel: ringLabel, headTag: headTag,
+          ringPct: ringPct, subTicks: tfInfo.subTicks, entryFrac: entryFrac, ringLabel: ringLabel, headTag: headTag,
           line1: line1, line2: line2, perfLine: perfLine,
           unrealUsd: unrealUsd, unrealR: unrealR, mark: mark,
           perf: sp, spark: symSeries[sym] || [0], pos: pos, pend: pend, os: os, tr: tr
@@ -437,6 +438,7 @@
         nodes: nodes,
         curvePoints: curvePoints,
         symCurves: symCurves,
+        tfInfo: tfInfo,
         hourInfo: hourInfo
       };
     }
@@ -581,7 +583,7 @@
           '<defs><radialGradient id="nf-idle-core"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient></defs>' +
           '<g opacity="0.6">' +
             '<path d="' + chamferPath(20, 92, 102, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
-            '<text x="71" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">15M/1H FEED</text>' +
+            '<text x="71" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">' + esc(((model.tfInfo && model.tfInfo.feedLabel) || "15M/1H") + " FEED") + '</text>' +
             '<text x="71" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">STANDBY</text>' +
             '<line x1="122" y1="120" x2="156" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
             '<path d="' + chamferPath(156, 92, 104, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
@@ -722,7 +724,7 @@
           '<circle r="2.6" fill="#ffffff" filter="url(#nf-glow)"><animateMotion dur="1.3s" repeatCount="indefinite" begin="0.84s"><mpath href="#nf-sp-3"/></animateMotion></circle>' +
 
           '<path d="' + chamferPath(14, midY - 34, 98, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + feedCol + '" stroke-opacity="' + (model.anyFeedSync ? "0.95" : "0.58") + '" stroke-width="' + (model.anyFeedSync ? "1.9" : "1.3") + '"' + (model.anyFeedSync ? ' filter="url(#nf-glow)"' : '') + '/>' +
-          '<text x="63" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#eaf3ff">15M/1H FEED</text>' +
+          '<text x="63" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#eaf3ff">' + esc(((model.tfInfo && model.tfInfo.feedLabel) || "15M/1H") + " FEED") + '</text>' +
           '<path d="M 28 ' + (midY + 4).toFixed(1) + ' L 42 ' + (midY + 4).toFixed(1) + ' L 48 ' + (midY - 4).toFixed(1) + ' L 54 ' + (midY + 9).toFixed(1) + ' L 61 ' + (midY - 6).toFixed(1) + ' L 68 ' + (midY + 4).toFixed(1) + ' L 98 ' + (midY + 4).toFixed(1) + '" fill="none" stroke="' + feedCol + '" stroke-width="1.5" class="nf-wave"/>' +
           '<text x="63" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + feedCol + '" class="mono">' + esc(feedSub) + '</text>' +
 
@@ -874,7 +876,7 @@
 
     function tickCountdowns() {
       if (document.hidden || !lastLive) return;
-      var hi = nextHourInfo();
+      var hi = nextMacroInfo(resolveTimeframe(lastLive));
       var dCirc = Math.round(2 * Math.PI * 28);
       var dDash = Math.max(12, Math.round(hi.pct * dCirc));
       var mCirc = Math.round(2 * Math.PI * 19);
