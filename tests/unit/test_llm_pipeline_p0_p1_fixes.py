@@ -952,11 +952,11 @@ def test_macro_bar_driven_boundary_and_cooldown_across_profiles(tmp_path, monkey
     from src.pipeline.llm_strategy.live_decision import HOUR, LLMLiveCycle
 
     gcfg = LightGateConfig()
-    assert gcfg.cooldown_macro_bars == 4.0 and gcfg.hold_cooldown_macro_bars == 2.0
+    assert gcfg.cooldown_macro_bars == 2.0 and gcfg.hold_cooldown_macro_bars == 2.0
     assert "cooldown_hours" not in gcfg.to_dict() and "hold_cooldown_hours" not in gcfg.to_dict()
-    assert gcfg.order_cooldown_ms(15 * 60_000) == 1 * HOUR
+    assert gcfg.order_cooldown_ms(15 * 60_000) == 30 * 60_000
     assert gcfg.hold_cooldown_ms(15 * 60_000) == 30 * 60_000
-    assert gcfg.order_cooldown_ms(4 * HOUR) == 16 * HOUR
+    assert gcfg.order_cooldown_ms(4 * HOUR) == 8 * HOUR
     assert gcfg.hold_cooldown_ms(4 * HOUR) == 8 * HOUR
     # Explicit wall-clock override still takes precedence for backwards compatibility
     legacy = LightGateConfig(cooldown_hours=1.5, hold_cooldown_hours=0.5)
@@ -977,13 +977,13 @@ def test_macro_bar_driven_boundary_and_cooldown_across_profiles(tmp_path, monkey
     base = 1_798_128_000_000  # divisible by 4h (14_400_000)
     assert base % (4 * HOUR) == 0
     sel, _ = filter_gated_cutoffs(
-        [(base, obs_ok), (base + 8 * HOUR, obs_ok), (base + 16 * HOUR, obs_ok)],
+        [(base, obs_ok), (base + 4 * HOUR, obs_ok), (base + 8 * HOUR, obs_ok)],
         gcfg,
         macro_ms=4 * HOUR,
     )
-    assert [x["cutoff_ms"] for x in sel] == [base, base + 16 * HOUR]
+    assert [x["cutoff_ms"] for x in sel] == [base, base + 8 * HOUR]
 
-    # LLMLiveCycle with 1h/4h profile: micro=1h, macro=4h -> boundary every 4h, HOLD=8h, ORDER=16h
+    # LLMLiveCycle with 1h/4h profile: micro=1h, macro=4h -> boundary every 4h, HOLD=8h, ORDER=8h
     cfg, inp = _input(tmp_path)
     cfg = {**cfg, "data": {**cfg["data"], "profile": "1h_4h"}}
     monkeypatch.setattr(
@@ -1031,9 +1031,8 @@ def test_macro_bar_driven_boundary_and_cooldown_across_profiles(tmp_path, monkey
     # +8h (2 macro bars HOLD cooldown elapsed) -> runs LIMIT
     next_dec[0] = limit_dec
     assert cyc(SYMBOL, cfg, base + 8 * HOUR - HOUR)["status"] == "ok" and len(calls) == 2
-    # +12h (+4h after LIMIT) and +20h (+12h after LIMIT) -> blocked by 4 macro bars (16h) ORDER cooldown
+    # +12h (+4h after LIMIT) -> blocked by 2 macro bars (8h) ORDER cooldown
     assert cyc(SYMBOL, cfg, base + 12 * HOUR - HOUR)["skipped"] == "light_gate_cooldown"
-    assert cyc(SYMBOL, cfg, base + 20 * HOUR - HOUR)["skipped"] == "light_gate_cooldown"
-    # +24h (+16h = 4 macro bars after LIMIT) -> allowed again!
+    # +16h (+8h = 2 macro bars after LIMIT) -> allowed again!
     next_dec[0] = hold_dec
-    assert cyc(SYMBOL, cfg, base + 24 * HOUR - HOUR)["status"] == "ok" and len(calls) == 3
+    assert cyc(SYMBOL, cfg, base + 16 * HOUR - HOUR)["status"] == "ok" and len(calls) == 3

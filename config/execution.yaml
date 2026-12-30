@@ -7,8 +7,15 @@ taker_fee_rate: 0.00075
 # (prevents catching a falling knife after the target move already played out).
 cancel_pending_on_tp_hit: true
 
+# Adaptive live heartbeat cadence (seconds):
+# - idle_tick_seconds: flat / waiting for next decision bar (low API/CPU footprint)
+# - active_tick_seconds: pending LIMIT entry or open position (faster OCO protection & +1R catch)
+heartbeat:
+  idle_tick_seconds: 15.0
+  active_tick_seconds: 5.0
+
 # LiveLoop-only one-shot exit management (never applied to /tools manual OTOCO).
-# Runs on the 15-second fast heartbeat and triggers at most ONCE per position:
+# Runs on the fast active heartbeat (5s while open) and triggers at most ONCE per position:
 #   1) At +1.0R unrealized profit, market-close 70% to lock main profit;
 #   2) Cancel old OCO and protect remaining 30% with SL = entry + 0.15R (fee-covered BE)
 #      and TP = max(orig_tp, 2.0R) to let the runner capture trend tails.

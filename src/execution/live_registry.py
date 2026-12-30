@@ -268,7 +268,8 @@ def start_live(
     broker: Optional[Broker] = None,
     cycle_fn=None,
     decision_source=None,
-    tick_seconds: float = 15.0,
+    tick_seconds: Optional[float] = None,
+    active_tick_seconds: Optional[float] = None,
     strategy_mode: str = "llm",
 ):
     from src.execution.live_loop import LiveLoop
@@ -326,7 +327,8 @@ def start_live(
         loop = LiveLoop(
             symbol, cfg=cfg, risk_pct_override=risk_pct_override,
             cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
-            cycle_fn=cycle_fn, decision_source=decision_source, tick_seconds=tick_seconds,
+            cycle_fn=cycle_fn, decision_source=decision_source,
+            tick_seconds=tick_seconds, active_tick_seconds=active_tick_seconds,
             strategy_mode=strategy_mode, async_cycle=(cycle_fn is None),
         )
         loop.start()
@@ -358,7 +360,8 @@ def start_paper_live(
     broker: Optional[Broker] = None,
     cycle_fn=None,
     decision_source=None,
-    tick_seconds: float = 15.0,
+    tick_seconds: Optional[float] = None,
+    active_tick_seconds: Optional[float] = None,
     strategy_mode: str = "llm",
 ):
     """Start a Paper Live session: same live clock/decision/risk path, PaperBroker fills,
@@ -432,7 +435,8 @@ def start_paper_live(
             symbol, cfg=cfg, risk_pct_override=risk_pct_override,
             cap_usdt=cap_usdt, min_decision_ts=min_decision_ts, broker=broker,
             cycle_fn=cycle_fn, decision_source=decision_source,
-            tick_seconds=tick_seconds, mode="paper", equity_usdt=eq,
+            tick_seconds=tick_seconds, active_tick_seconds=active_tick_seconds,
+            mode="paper", equity_usdt=eq,
             ledger_root=ledger_root, strategy_mode=strategy_mode,
         )
         loop.start()

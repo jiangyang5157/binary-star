@@ -35,6 +35,12 @@ class ExitDecision:
 
 
 @dataclass(frozen=True)
+class HeartbeatConfig:
+    idle_tick_seconds: float = 15.0
+    active_tick_seconds: float = 5.0
+
+
+@dataclass(frozen=True)
 class OneShotExitConfig:
     enabled: bool = False
     trigger_r: float = 1.0
@@ -53,6 +59,34 @@ class OneShotPlan:
     can_split: bool
     new_sl: float
     new_tp: float
+
+
+def load_heartbeat_config(config_path: Optional[Path | str] = None) -> HeartbeatConfig:
+    """Load adaptive live heartbeat cadence from ``config/execution.yaml -> heartbeat``."""
+    p = Path(config_path) if config_path is not None else (Path(resolve_project_root()) / "config" / "execution.yaml")
+    if not p.is_file():
+        return HeartbeatConfig()
+    raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    sec = raw.get("heartbeat")
+    if sec is None:
+        return HeartbeatConfig()
+    if not isinstance(sec, dict):
+        raise ValueError(f"execution.yaml: heartbeat must be a mapping, got {type(sec).__name__}")
+    raw_idle = sec.get("idle_tick_seconds", 15.0)
+    raw_active = sec.get("active_tick_seconds", 5.0)
+    if isinstance(raw_idle, bool) or isinstance(raw_active, bool):
+        raise ValueError("execution.yaml: heartbeat tick seconds must be numeric, not boolean")
+    idle_s = float(raw_idle)
+    active_s = float(raw_active)
+    if not (math.isfinite(idle_s) and idle_s >= 1.0):
+        raise ValueError(f"execution.yaml: heartbeat.idle_tick_seconds must be >= 1.0, got {idle_s!r}")
+    if not (math.isfinite(active_s) and active_s >= 1.0):
+        raise ValueError(f"execution.yaml: heartbeat.active_tick_seconds must be >= 1.0, got {active_s!r}")
+    if active_s > idle_s:
+        raise ValueError(
+            f"execution.yaml: heartbeat.active_tick_seconds ({active_s}) must be <= idle_tick_seconds ({idle_s})"
+        )
+    return HeartbeatConfig(idle_tick_seconds=idle_s, active_tick_seconds=active_s)
 
 
 def load_cancel_pending_on_tp_hit(config_path: Optional[Path | str] = None) -> bool:

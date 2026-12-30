@@ -120,13 +120,15 @@ def main() -> int:
         errors.append(f"llm_strategy: {e}")
 
     try:
-        from src.execution.exit_policies import load_cancel_pending_on_tp_hit
+        from src.execution.exit_policies import load_cancel_pending_on_tp_hit, load_heartbeat_config
         os_cfg = load_one_shot_exit_config()
         cancel_tp = load_cancel_pending_on_tp_hit()
+        hb_cfg = load_heartbeat_config()
         print(
             f"execution_exit: OK (one_shot enabled={os_cfg.enabled} trigger={os_cfg.trigger_r}R "
             f"partial={int(round(os_cfg.partial_frac * 100))}% be=+{os_cfg.be_offset_r}R "
-            f"min_runner_tp={os_cfg.min_runner_tp_r}R cancel_pending_on_tp_hit={cancel_tp})"
+            f"min_runner_tp={os_cfg.min_runner_tp_r}R cancel_pending_on_tp_hit={cancel_tp} "
+            f"heartbeat={hb_cfg.idle_tick_seconds:g}s/{hb_cfg.active_tick_seconds:g}s)"
         )
     except Exception as e:  # noqa: BLE001
         errors.append(f"execution.yaml: {e}")

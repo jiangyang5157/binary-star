@@ -136,7 +136,9 @@ class LiveLoop:
                  decision_source: Optional[DecisionSource] = None,
                  risk_pct_override: Optional[float] = None, cap_usdt: Optional[float] = None,
                  min_decision_ts: Optional[int] = None,
-                 tick_seconds: float = 15.0, run_id: Optional[str] = None,
+                 tick_seconds: Optional[float] = None,
+                 active_tick_seconds: Optional[float] = None,
+                 run_id: Optional[str] = None,
                  mode: str = "live", equity_usdt: Optional[float] = None,
                  ledger_root: Optional[Path] = None,
                  strategy_mode: str = "llm",
@@ -146,7 +148,12 @@ class LiveLoop:
         self.mode = "paper" if str(mode).lower() == "paper" else "live"
         self.strategy_mode = "llm" if str(strategy_mode).lower() == "llm" else "python"
         self.run_id = run_id or new_id("paper" if self.mode == "paper" else "live")
-        self.tick_seconds = max(1.0, float(tick_seconds))
+        from src.execution.exit_policies import load_heartbeat_config
+        hb_cfg = load_heartbeat_config()
+        idle_s = hb_cfg.idle_tick_seconds if tick_seconds is None else float(tick_seconds)
+        active_s = hb_cfg.active_tick_seconds if active_tick_seconds is None else float(active_tick_seconds)
+        self.tick_seconds = max(1.0, idle_s)
+        self.active_tick_seconds = max(1.0, min(self.tick_seconds, active_s))
         self.cap_usdt = validate_cap_usdt(cap_usdt)
         risk_pct_override = validate_risk_pct(risk_pct_override)
         self.starting_equity = float(equity_usdt or 0.0)
@@ -328,6 +335,15 @@ class LiveLoop:
         if isinstance(llm, dict):
             self._last_llm_trace = dict(llm)
 
+    def _next_wait_seconds(self) -> float:
+        """Adaptive heartbeat: faster cadence while a pending entry or open position is active."""
+        try:
+            st = self.runner.status() or {}
+        except Exception:  # noqa: BLE001
+            st = {}
+        is_active = bool(st.get("open") or st.get("pending") or self._position_cache is not None)
+        return self.active_tick_seconds if is_active else self.tick_seconds
+
     # ── status (HTTP-safe; no Binance calls) ─────────────────────
     def status(self) -> dict:
         with self._state_lock:
@@ -335,6 +351,9 @@ class LiveLoop:
         alive = self._thread is not None and self._thread.is_alive()
         snap["running"] = bool(alive and not self._stop.is_set())
         snap["stopping"] = bool(alive and self._stop.is_set())
+        snap["tick_seconds"] = self.tick_seconds
+        snap["active_tick_seconds"] = self.active_tick_seconds
+        snap["current_tick_seconds"] = self._next_wait_seconds()
         return snap
 
     # ── tick / loop ──────────────────────────────────────────────
@@ -815,7 +834,7 @@ class LiveLoop:
         try:
             while not self._stop.is_set():
                 self.tick()
-                self._stop.wait(self.tick_seconds)
+                self._stop.wait(self._next_wait_seconds())
         finally:
             # P1-6: Always cancel unfilled pending entries on thread exit when stopping so a
             # slow LLM tick exceeding stop()'s join timeout never leaves resting orders live.

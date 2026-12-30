@@ -22,7 +22,7 @@ class ExecutorConfig:
     precision_price: int = 1
     min_order_qty: float = 0.001
     sl_slippage_buffer: float = 0.0
-    taker_fee_rate: float = 0.001
+    taker_fee_rate: float = 0.00075
     maker_fee_rate: Optional[float] = None
     min_notional_usdt: float = 5.0
 

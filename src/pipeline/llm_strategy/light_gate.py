@@ -24,7 +24,7 @@ class LightGateConfig:
     positioning_min_atr_pct: float = 50.0
     # Outcome-aware cooldown in macro bars (scales automatically with active timeframe profile:
     # e.g. 15m/1h -> 4h order / 2h hold; 1h/4h -> 16h order / 8h hold; 5m/15m -> 1h / 30m).
-    cooldown_macro_bars: float = 4.0
+    cooldown_macro_bars: float = 2.0
     hold_cooldown_macro_bars: float = 2.0
     hold_fresh_event_bypass: bool = True
     enable_near_prior_day_va: bool = True

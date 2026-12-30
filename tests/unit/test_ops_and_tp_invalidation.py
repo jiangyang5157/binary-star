@@ -210,3 +210,35 @@ def test_ops_digest_and_weekly_gc_email_renderers():
     raw_500 = "(500, '<html>\\r\\n<head><title>500 Internal Server Error</title></head>\\r\\n<body><h1>500</h1></body></html>')"
     assert _clean_error_text(raw_500) == "HTTP 500: 500 Internal Server Error"
     assert _clean_error_text("timeout\n  connecting to host") == "timeout connecting to host"
+
+
+def test_adaptive_heartbeat_config_and_live_loop_cadence(tmp_path):
+    from types import SimpleNamespace
+    import pytest
+    from src.execution.exit_policies import HeartbeatConfig, load_heartbeat_config
+    from src.execution.live_loop import LiveLoop
+
+    # Production config loads cleanly
+    hb = load_heartbeat_config()
+    assert hb == HeartbeatConfig(idle_tick_seconds=15.0, active_tick_seconds=5.0)
+
+    # Rejects active > idle
+    bad = tmp_path / "exec_bad.yaml"
+    bad.write_text("heartbeat:\n  idle_tick_seconds: 5.0\n  active_tick_seconds: 10.0\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="active_tick_seconds"):
+        load_heartbeat_config(bad)
+
+    # Adaptive cadence switches between idle (15s) and active (5s) based on open/pending state
+    lp = object.__new__(LiveLoop)
+    lp.tick_seconds = 15.0
+    lp.active_tick_seconds = 5.0
+    lp._position_cache = None
+    lp.runner = SimpleNamespace(status=lambda: {"open": None, "pending": None})
+    assert lp._next_wait_seconds() == 15.0
+    lp.runner = SimpleNamespace(status=lambda: {"open": None, "pending": "ex_pend"})
+    assert lp._next_wait_seconds() == 5.0
+    lp.runner = SimpleNamespace(status=lambda: {"open": "ex_open", "pending": None})
+    assert lp._next_wait_seconds() == 5.0
+    lp.runner = SimpleNamespace(status=lambda: {"open": None, "pending": None})
+    lp._position_cache = object()
+    assert lp._next_wait_seconds() == 5.0
