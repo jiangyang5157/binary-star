@@ -149,33 +149,52 @@ def reconcile_runner(runner: ReconcileRunnerHost) -> ReconcileResult:
         st = runner.ledger.open_state() or {}
         if st.get("submitted") and not st.get("filled"):
             sub = st.get("submitted") or {}
+            eff_oid = sub.get("order_id")
+            pos_now = res.position
+            resolver = getattr(runner.broker, "resolve_submitted_order", None)
+            if callable(resolver):
+                try:
+                    ostatus, ord_info = resolver(runner.symbol, make_client_order_id(res.execution_ref))
+                    if ostatus == "found" and isinstance(ord_info, dict):
+                        if ord_info.get("orderId") is not None:
+                            eff_oid = str(ord_info["orderId"])
+                        ord_st = str(ord_info.get("status") or "").upper()
+                        if ord_st in ("PARTIALLY_FILLED", "NEW") and eff_oid and str(eff_oid).isdigit():
+                            canceler = getattr(runner.broker, "cancel_entry_order", None)
+                            if callable(canceler) and canceler(runner.symbol, str(eff_oid)):
+                                refreshed = runner.broker.get_position(runner.symbol)
+                                if refreshed is not None:
+                                    pos_now = refreshed
+                except Exception:  # noqa: BLE001
+                    pass
             fill_ts = runner._infer_fill_ts(
-                res.position.side,
-                order_id=sub.get("order_id"),
+                pos_now.side,
+                order_id=eff_oid,
                 since_ts=int(sub.get("ts") or 0),
             )
             fill_price = float(
-                res.position.entry_price
+                pos_now.entry_price
                 or sub.get("limit_price")
                 or sub.get("entry_ref")
                 or 0.0
             )
             runner.ledger.record_filled(
                 res.execution_ref, ts=fill_ts,
-                price=fill_price, qty=float(res.position.qty),
-                order_id=sub.get("order_id"),
+                price=fill_price, qty=float(pos_now.qty),
+                order_id=eff_oid,
             )
+            res = reconcile(runner.symbol, runner.ledger, runner.broker)
             runner._log(
                 "reconcile_filled_owner", level="warn",
                 execution_ref=res.execution_ref,
                 price=fill_price,
-                qty=float(res.position.qty),
+                qty=float(pos_now.qty),
             )
             notify_fill = getattr(runner, "_notify_fill", None)
             if callable(notify_fill):
                 notify_fill(
                     res.execution_ref, None,
-                    price=fill_price, qty=float(res.position.qty),
+                    price=fill_price, qty=float(pos_now.qty),
                     fill_ts=fill_ts, protected_ok=bool((st.get("protected") or {}).get("ok")),
                 )
 
@@ -436,13 +455,31 @@ def adopt_submitted_position(runner: ReconcileRunnerHost) -> bool:
         )
         return False
 
+    eff_oid = sub.get("order_id")
+    resolver_fill = getattr(runner.broker, "resolve_submitted_order", None)
+    if callable(resolver_fill):
+        try:
+            ostatus, ord_info = resolver_fill(runner.symbol, make_client_order_id(ref))
+            if ostatus == "found" and isinstance(ord_info, dict):
+                if ord_info.get("orderId") is not None:
+                    eff_oid = str(ord_info["orderId"])
+                ord_st = str(ord_info.get("status") or "").upper()
+                if ord_st in ("PARTIALLY_FILLED", "NEW") and eff_oid and str(eff_oid).isdigit():
+                    canceler = getattr(runner.broker, "cancel_entry_order", None)
+                    if callable(canceler) and canceler(runner.symbol, str(eff_oid)):
+                        refreshed = runner.broker.get_position(runner.symbol)
+                        if refreshed is not None:
+                            pos = refreshed
+        except Exception:  # noqa: BLE001
+            pass
+
     ts = runner._infer_fill_ts(
         pos.side,
-        order_id=sub.get("order_id"),
+        order_id=eff_oid,
         since_ts=int(sub.get("ts") or 0),
     )
     price = float(pos.entry_price or sub.get("limit_price") or sub.get("entry_ref") or 0.0)
-    runner.ledger.record_filled(ref, ts=ts, price=price, qty=float(pos.qty), order_id=sub.get("order_id"))
+    runner.ledger.record_filled(ref, ts=ts, price=price, qty=float(pos.qty), order_id=eff_oid)
     runner._open = {"execution_ref": ref, "intent": None, "needs_protect": True}
     runner._pending = None
     if runner._blocked_reason == "pending":
@@ -453,7 +490,7 @@ def adopt_submitted_position(runner: ReconcileRunnerHost) -> bool:
             pos_for_track = pos if float(pos.entry_price or 0.0) > 0 else (_replace(pos, entry_price=price) if price > 0 else pos)
             tk_kwargs = {"sl": sub.get("stop_loss"), "tp": sub.get("take_profit")}
             if _accepts_kwarg(tracker, "entry_order_id"):
-                tk_kwargs["entry_order_id"] = sub.get("order_id")
+                tk_kwargs["entry_order_id"] = eff_oid
             tracker(pos_for_track, ts, **tk_kwargs)
         except Exception:  # noqa: BLE001
             pass

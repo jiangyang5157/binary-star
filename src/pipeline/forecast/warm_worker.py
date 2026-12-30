@@ -296,8 +296,11 @@ def _serve_loop(idle_timeout: int) -> int:
     from src.pipeline.forecast.backends import make_backend
     from src.pipeline.forecast.ondemand import profile_hash, refresh_latest
 
-    proto_out = sys.stdout
-    # Route any library stdout noise (MLX/HF download bars) to stderr so IPC stays spotless.
+    # Duplicate fd 1 for the JSONL IPC pipe and redirect OS fd 1 -> fd 2 (stderr)
+    # so native MLX/Metal/C++ stdout writes can never corrupt the IPC stream.
+    proto_fd = os.dup(1)
+    os.dup2(2, 1)
+    proto_out = os.fdopen(proto_fd, "w", encoding="utf-8")
     sys.stdout = sys.stderr
 
     backend_cache: dict[tuple[str, str], Any] = {}

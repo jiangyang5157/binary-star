@@ -124,17 +124,22 @@ def _dispatch_once(mode: str, symbol: str, kind: str, execution_ref: str,
                    subject: str, body: str, html_body: str) -> bool:
     if not email_configured():
         return False
-    key = (str(mode), str(symbol).upper(), str(kind), str(execution_ref or ""))
-    with _LIFECYCLE_LOCK:
-        if key in _LIFECYCLE_SENT:
-            return False
-        _LIFECYCLE_SENT.add(key)
+    ref_s = str(execution_ref or "")
+    key = (str(mode), str(symbol).upper(), str(kind), ref_s)
+    if ref_s:
+        with _LIFECYCLE_LOCK:
+            if key in _LIFECYCLE_SENT:
+                return False
+            _LIFECYCLE_SENT.add(key)
 
     def _run() -> None:
         ok = _send_sync(subject, body, html_body)
         if ok:
             log_event("email", f"lifecycle_{kind}_email_sent", symbol=symbol, mode=mode,
                       execution_ref=execution_ref, subject=subject)
+        elif ref_s:
+            with _LIFECYCLE_LOCK:
+                _LIFECYCLE_SENT.discard(key)
 
     threading.Thread(target=_run, name=f"email-{kind}-{symbol}-{mode}", daemon=True).start()
     return True
@@ -299,6 +304,8 @@ def render_one_shot_email(
         subject = f"[{label}] ONE-SHOT +1R {sym} · {closed_pct}% LOCKED {_fmt_usd(locked_gross, signed=True)}"
     else:
         subject = f"[{label}] ONE-SHOT BE {sym} · SL MOVED @ {_fmt_price(new_sl)}"
+    if not oco_ok:
+        subject += " · OCO FAILED"
 
     preheader = (
         f"Exec {_fmt_price(exec_price)} · Runner {_fmt_num(remaining_qty, 6)} {base} · "
@@ -321,6 +328,7 @@ def render_one_shot_email(
     ]
 
     badge_txt = "70% LOCKED" if closed_pct == 70 else (f"{closed_pct}% LOCKED" if split_executed else "BE PROTECTED")
+    sl_sublabel = "Fee-covered BE" if runner_be_floor >= 0 else "Original SL (fallback)"
     header_html = (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
         '<td style="color:#2dd4bf;font-size:10.5px;letter-spacing:0.12em;font-weight:700;text-transform:uppercase;">BinaryStar · One-Shot v2 triggered</td>'
@@ -333,8 +341,8 @@ def render_one_shot_email(
         f'<div style="margin-top:7px;font-size:11.5px;color:#7e96b5;font-family:{_MONO_FONT};">{h(_fmt_ts_local_and_utc(ts))} · {h(side_u)} · Entry {h(_fmt_price(entry_price))} → {h(_fmt_price(exec_price))}</div>'
         + _hero_kpi_strip([
             ("Locked Gross", _fmt_usd(locked_gross, signed=True) if split_executed else "$0.00", f"{closed_pct}% closed" if split_executed else "Pure BE", "#34d399"),
-            ("Min Floor", _fmt_usd(total_floor, signed=True), "If runner hits BE", "#2dd4bf"),
-            ("New BE SL", _fmt_price(new_sl), "Fee-covered BE", "#f1f5f9"),
+            ("Min Floor", _fmt_usd(total_floor, signed=True), "If runner hits SL", "#2dd4bf"),
+            ("New SL", _fmt_price(new_sl), sl_sublabel, "#f1f5f9" if oco_ok else "#f87171"),
             ("Runner TP", _fmt_price(new_tp), f"{_fmt_num(remaining_qty, 4 if remaining_qty >= 1 else 6)} {base}", "#34d399"),
         ])
     )
@@ -343,17 +351,24 @@ def render_one_shot_email(
         ("Entry → Trigger price", f"{_fmt_price(entry_price)} → {_fmt_price(exec_price)} {quote}", "#f1f5f9"),
         ("Partial closed", f"{_fmt_num(partial_qty, 6)} {base} ({closed_pct}%)" if split_executed else "0 (pure BE fallback)", "#34d399" if split_executed else "#94a3b8"),
         ("Remaining runner", f"{_fmt_num(remaining_qty, 6)} {base}", "#e2e8f0"),
-        ("New SL (BE) / Runner TP", f"{_fmt_price(new_sl)} / {_fmt_price(new_tp)}", "#e2e8f0"),
-        ("Runner OCO protection", "Active" if oco_ok else "Check exchange immediately", "#34d399" if oco_ok else "#f87171"),
+        ("New SL / Runner TP", f"{_fmt_price(new_sl)} / {_fmt_price(new_tp)}", "#e2e8f0"),
+        ("Runner OCO protection", "Active" if oco_ok else "OCO FAILED — check exchange immediately", "#34d399" if oco_ok else "#f87171"),
     ]
-    body_html = (
+    banner_html = (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
         '<td style="padding:10px 13px;background-color:#08333a;border:1px solid #0f5f66;border-left:3px solid #2dd4bf;border-radius:0 8px 8px 0;font-size:12px;color:#ccfbf1;line-height:1.5;">'
         '<b style="color:#2dd4bf;">RISK OFF THE TABLE</b> · Profit locked at +1R and remaining runner stop-loss has been moved to breakeven.</td></tr></table>'
-        '<div style="margin:16px 0 6px;font-size:10px;font-weight:800;letter-spacing:0.09em;text-transform:uppercase;color:#7e96b5;">One-Shot summary</div>'
+        if oco_ok else
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+        '<td style="padding:10px 13px;background-color:#3a1414;border:1px solid #7f1d1d;border-left:3px solid #f87171;border-radius:0 8px 8px 0;font-size:12px;color:#fee2e2;line-height:1.5;">'
+        '<b style="color:#f87171;">RUNNER OCO FAILED</b> · Partial exit ran, but runner OCO protection failed to arm — check exchange position immediately.</td></tr></table>'
+    )
+    body_html = (
+        banner_html
+        + '<div style="margin:16px 0 6px;font-size:10px;font-weight:800;letter-spacing:0.09em;text-transform:uppercase;color:#7e96b5;">One-Shot summary</div>'
         + _kv_table(rows)
     )
-    stepper_html = lifecycle_stepper_html(3, accent="#2dd4bf")
+    stepper_html = lifecycle_stepper_html(3, accent=("#2dd4bf" if oco_ok else "#f87171"))
     footer = f'BinaryStar · One-Shot alert · {h(label)} · {h(sym)} · <span style="font-family:{_MONO_FONT};">{h(execution_ref)}</span>'
     return subject, "\n".join(text_lines), _wrap_html(
         subject=subject, preheader=preheader, header_html=header_html,

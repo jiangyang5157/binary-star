@@ -139,7 +139,7 @@
     var html = '<div class="ls-block"><div class="ls-block-head"><b>Python facts</b>' +
       '<span class="small muted">中性事实，不是建议、不是 gate；validation 不通过也照常显示</span></div>';
     html += '<div class="grid grid-2"><div>' +
-      kv("RR gross", esc(num(f.rr_gross, 2))) +
+      kv("RR gross / net", esc(num(f.rr_gross, 2)) + " / " + (f.rr_net != null ? esc(num(f.rr_net, 2)) : "—")) +
       kv("Risk / reward", esc(pct(f.risk_pct, 2)) + " / " + esc(pct(f.reward_pct, 2))) +
       kv("Fee_R estimate", esc(num(f.fee_r_estimate, 3)) + " R") +
       "</div><div>" +
@@ -344,6 +344,7 @@
         body: JSON.stringify({symbol: q.symbol, request_id: q.request_id, raw_text: raw})
       }).then(readResp).then(function (res) {
         if (!res.ok) { msg.textContent = (res.body && res.body.detail) || ("HTTP " + res.status); ib.disabled = false; return; }
+        if (sel && sel.value !== q.symbol) { ib.disabled = false; return; }
         currentChatRequest = null; currentSubmission = null;
         notice.textContent = res.body.record.status === "ok"
           ? "Chat 回复已导入：LLM 提案 + Python facts。"
@@ -372,7 +373,7 @@
     var b = document.getElementById("ls-live-submit");
     var note = document.getElementById("ls-live-note");
     if (!b || !note) return;
-    if (!liveInfo) { note.textContent = "读取 Live 状态…"; return; }
+    if (!liveInfo) { b.disabled = true; note.textContent = "读取 Live 状态…"; return; }
     if (!liveInfo.available) {
       b.disabled = true;
       note.textContent = "LIVE 未配置：缺少 Binance credentials。";

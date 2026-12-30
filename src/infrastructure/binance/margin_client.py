@@ -15,6 +15,25 @@ from src.infrastructure.exchange.models import (
 
 logger = setup_logger(__name__)
 
+class _ClockSyncedSpot(Spot):
+    """Spot client with optional Binance server-time offset and widened recvWindow to avoid -1021."""
+
+    def __init__(self, *args, time_offset_ms: int = 0, recv_window: int = 10_000, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._time_offset_ms = int(time_offset_ms)
+        self._recv_window = int(recv_window)
+
+    def sign_request(self, http_method, url_path, payload=None):
+        if payload is None:
+            payload = {}
+        payload["timestamp"] = int(time.time() * 1000) + int(self._time_offset_ms)
+        if "recvWindow" not in payload and self._recv_window > 0:
+            payload["recvWindow"] = self._recv_window
+        query_string = self._prepare_params(payload)
+        payload["signature"] = self._get_sign(query_string)
+        return self.send_request(http_method, url_path, payload)
+
+
 class BinanceMarginClient:
     """
     Client for Binance Spot Margin (Cross) operations.
@@ -34,13 +53,36 @@ class BinanceMarginClient:
         # forever. There is no REQUEST_TIMEOUT attribute on this client — setting
         # one silently did nothing (observed as "read timeout=None" in the log).
         self.timeout = get_api_timeout_seconds()
-        self.client = Spot(api_key=key, api_secret=secret, timeout=self.timeout)
+        self.client = _ClockSyncedSpot(api_key=key, api_secret=secret, timeout=self.timeout, recv_window=10_000)
+        self._sync_server_time_offset()
         logger.info(f"margin client HTTP timeout | {self.timeout}s")
         self._precisions_cache: dict = {}  # symbol → (p_qty, p_price, tolerance)
         self._entry_cache: dict = {}  # symbol → (net_qty, avg_entry)
         self._price_filters_cache: dict = {}  # symbol → exchangeInfo filters
         self._last_order_response: Optional[dict] = None
         logger.info("initialized for Spot Margin access")
+
+    def _sync_server_time_offset(self) -> None:
+        """Measure Binance server-time offset once at startup so clock skew never triggers -1021."""
+        try:
+            t0 = int(time.time() * 1000)
+            res = self.client.time()
+            t1 = int(time.time() * 1000)
+            srv = int((res or {}).get("serverTime") or 0)
+            if srv > 0:
+                offset = srv - ((t0 + t1) // 2)
+                self.client._time_offset_ms = offset
+                if abs(offset) > 500:
+                    logger.info(f"margin client server time offset synced | offset_ms={offset}")
+        except Exception as e:
+            logger.debug(f"margin client server time sync skipped | error={e}")
+
+    def invalidate_entry_cache(self, symbol: Optional[str] = None) -> None:
+        """Drop cached FIFO entry price (must be called on fill/exit so same-qty re-entries never reuse stale prices)."""
+        if symbol is None:
+            self._entry_cache.clear()
+        else:
+            self._entry_cache.pop(str(symbol).upper(), None)
 
     def close(self):
         """Release the underlying HTTP session to prevent connection leaks."""
@@ -540,10 +582,12 @@ class BinanceMarginClient:
         Returns 0.0 if position is flat or trade history unavailable.
         """
         tolerance = 1e-8
+        sym_u = str(symbol).upper()
         if abs(net_qty) < tolerance:
+            self._entry_cache.pop(sym_u, None)
             return 0.0
 
-        cached = self._entry_cache.get(symbol)
+        cached = self._entry_cache.get(sym_u)
         cached_entry = 0.0
         if cached is not None:
             cached_qty, cached_entry = cached
@@ -591,8 +635,8 @@ class BinanceMarginClient:
             # Check if we have enough coverage
             avg = self._fifo_avg_entry(all_trades, net_qty)
             if avg > 0:
-                self._entry_cache[symbol] = (net_qty, avg)
-                logger.info(f"avg_entry refreshed | symbol={symbol} | entry={avg:.2f} | qty={net_qty}")
+                self._entry_cache[sym_u] = (net_qty, avg)
+                logger.info(f"avg_entry refreshed | symbol={sym_u} | entry={avg:.2f} | qty={net_qty}")
                 return avg
 
             if len(trades) < 500:
@@ -605,10 +649,10 @@ class BinanceMarginClient:
         # Exhausted pages, try one final calculation
         avg = self._fifo_avg_entry(all_trades, net_qty)
         if avg > 0:
-            self._entry_cache[symbol] = (net_qty, avg)
+            self._entry_cache[sym_u] = (net_qty, avg)
             return avg
 
-        logger.warning(f"avg_entry unavailable | symbol={symbol} | qty={net_qty} | trades_scanned={len(all_trades)}")
+        logger.warning(f"avg_entry unavailable | symbol={sym_u} | qty={net_qty} | trades_scanned={len(all_trades)}")
         return cached_entry if cached is not None else 0.0
 
     def place_oco_order(self, symbol: str, side: str, qty: float, price: float, stop_price: float,

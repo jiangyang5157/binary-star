@@ -450,7 +450,7 @@ def size_proposal(symbol: str, inp: dict, decision: dict) -> Optional[dict]:
 class HardGuardConfig:
     max_fee_r: float = 0.25
     min_rr_gross: float = 1.0
-    min_rr_net: float = 0.85
+    min_rr_net: float = 1.15
     max_stop_distance_pct: float = 25.0
     max_limit_distance_pct: float = 15.0
     max_market_age_seconds: int = 300
@@ -536,9 +536,18 @@ def _resolve_hard_guard(
     )
 
 
-def _resolve_macro_ms(macro_ms: Optional[int]) -> int:
+def _resolve_macro_ms(macro_ms: Optional[int], inp: Optional[dict] = None) -> int:
     if macro_ms is not None and int(macro_ms) > 0:
         return int(macro_ms)
+    tf_raw = (inp or {}).get("timeframe") if isinstance(inp, dict) else None
+    if tf_raw:
+        try:
+            from src.store.history import interval_ms
+            iv = int(interval_ms(str(tf_raw)))
+            if iv >= 60_000:
+                return iv
+        except Exception:  # noqa: BLE001
+            pass
     try:
         from src.pipeline import profile as _profile
         from src.store.history import interval_ms
@@ -588,7 +597,7 @@ def check_live_hard_guard(
     if ref is None or ref <= 0:
         blocks.append("missing_reference_price")
     else:
-        eff_macro_ms = _resolve_macro_ms(macro_ms)
+        eff_macro_ms = _resolve_macro_ms(macro_ms, inp)
         max_valid_h = hg.max_limit_valid_hours(eff_macro_ms)
         struct_max_vh = max(MAX_VALID_FOR_HOURS, int(math.ceil(max_valid_h)))
         val = validate_proposal(decision, ref, max_valid_for_hours=struct_max_vh)

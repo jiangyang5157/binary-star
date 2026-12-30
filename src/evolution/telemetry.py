@@ -154,8 +154,15 @@ def extract_attribution_tags(
     obs: dict[str, Any] = inp["observation"] if isinstance(inp.get("observation"), dict) else {}
     reg: dict[str, Any] = obs["regime"] if isinstance(obs.get("regime"), dict) else {}
     reg_labels = reg.get("labels") if isinstance(reg.get("labels"), list) else []
+    cross_tf = reg.get("cross_timeframe")
+    if isinstance(cross_tf, dict):
+        cross_lbl = str(cross_tf.get("trend_alignment") or "").strip()
+    elif isinstance(cross_tf, str):
+        cross_lbl = cross_tf.strip()
+    else:
+        cross_lbl = ""
     regime_lbl = str(
-        reg.get("cross_timeframe")
+        cross_lbl
         or (", ".join(str(x) for x in reg_labels[:2] if x) if reg_labels else "")
         or reg.get("label")
         or reg.get("state")

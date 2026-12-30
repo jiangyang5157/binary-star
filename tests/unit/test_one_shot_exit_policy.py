@@ -649,7 +649,11 @@ def test_p1_3_short_cancel_race_partial_fill_never_flips_to_long(tmp_path):
     )
     r2.on_bar({"open_time": 1_798_150_015_000, "open": 0, "high": 0, "low": 0, "close": 0})
     assert c2.partial_calls == []
-    assert r2._open["needs_protect"] is True
+    assert r2._open["needs_protect"] is False
+    assert r2._blocked_reason == "side_mismatch"
+    # Subsequent tick must NOT emergency-close the opposite-side position
+    r2.on_bar({"open_time": 1_798_150_030_000, "open": 0, "high": 0, "low": 0, "close": 0})
+    assert c2.oco_calls == [] and c2.emergency_closes == 0
 
 
 # ── P1-4: Decimal precision (0.030 * 0.70 -> exact 0.021 + 0.009) ────────────

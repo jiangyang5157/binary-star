@@ -330,17 +330,21 @@ def _compact_recent_bars(
     """Encode recent OHLCV bar dicts as lossless 2D rows ``[ts_ms, o, h, l, c, v]``."""
     out: dict[str, Any] = {"cols": ["ts_ms", "o", "h", "l", "c", "v"]}
     for tf_name, rows in recent_bars.items():
-        if not isinstance(rows, list):
+        if str(tf_name) == "cols" or not isinstance(rows, list):
             continue
         is_macro = (macro_tf is not None and str(tf_name) == str(macro_tf))
         cap = max_macro if is_macro else max_micro
         sliced = rows[-cap:] if (cap is not None and cap > 0 and len(rows) > cap) else rows
         compact_rows = []
         for b in sliced:
-            if not isinstance(b, dict):
+            if not isinstance(b, dict) or b.get("ts_ms") is None:
                 continue
             vol = b.get("volume", 0.0)
-            vol_r = round(float(vol), 2) if isinstance(vol, (int, float)) else vol
+            vol_r = (
+                round(float(vol), 2)
+                if (isinstance(vol, (int, float)) and not isinstance(vol, bool) and math.isfinite(float(vol)))
+                else vol
+            )
             compact_rows.append([
                 int(b["ts_ms"]),
                 b.get("open"),
@@ -516,7 +520,11 @@ def build_llm_prompt_payload(payload: dict, *, profile: str = DEFAULT_PAYLOAD_PR
     fc_raw = payload.get("forecast")
     if isinstance(fc_raw, dict):
         ref_px = payload.get("reference_price")
-        ref_f = float(ref_px) if isinstance(ref_px, (int, float)) and float(ref_px) > 0 else None
+        ref_f = (
+            float(ref_px)
+            if (isinstance(ref_px, (int, float)) and not isinstance(ref_px, bool) and math.isfinite(float(ref_px)) and float(ref_px) > 0)
+            else None
+        )
         if is_b:
             compact_map: dict[str, Any] = {}
             for t in fc_raw.get("targets") or []:
@@ -531,9 +539,20 @@ def build_llm_prompt_payload(payload: dict, *, profile: str = DEFAULT_PAYLOAD_PR
                 if not avail:
                     compact_map[tid] = {"available": False, "reason": t.get("reason") or "unavailable"}
                     continue
-                lvls = t.get("quantile_levels") or []
-                qvals = t.get("quantiles") or []
-                q_by_lvl = {round(float(lv), 2): float(qv) for lv, qv in zip(lvls, qvals)}
+                raw_lvls = t.get("quantile_levels")
+                raw_qvals = t.get("quantiles")
+                lvls: list[Any] = raw_lvls if isinstance(raw_lvls, list) else []
+                qvals: list[Any] = raw_qvals if isinstance(raw_qvals, list) else []
+                q_by_lvl: dict[float, float] = {}
+                for lv, qv in zip(lvls, qvals):
+                    if isinstance(lv, bool) or isinstance(qv, bool) or lv is None or qv is None:
+                        continue
+                    try:
+                        lv_f, qv_f = float(lv), float(qv)
+                    except (TypeError, ValueError):
+                        continue
+                    if math.isfinite(lv_f) and math.isfinite(qv_f):
+                        q_by_lvl[round(lv_f, 2)] = qv_f
                 item: dict[str, Any] = {"unit": t.get("unit")}
                 for lvl, label in ((0.1, "p10_pct"), (0.5, "p50_pct"), (0.9, "p90_pct")):
                     if lvl in q_by_lvl:

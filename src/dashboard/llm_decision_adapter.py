@@ -110,6 +110,8 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
         "valid_until_ms": (ts + int(hours * 3_600_000)) if hours is not None else None,
         "rationale": decision.get("rationale"),
         "validation": validation,
+        "hard_guard": rec.get("hard_guard"),
+        "light_gate": rec.get("light_gate"),
         "sizing": size,
         "model": model,
         "transport": transport,
@@ -136,5 +138,6 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
         "release": release, "strategy": display_model, "priority": None,
         "selected": selected, "candidates": [], "suppressed_by_priority": [],
         "n_candidates": 1, "created_at": rec.get("created_at"),
+        "hard_guard": rec.get("hard_guard"),
         "llm": llm,
     }

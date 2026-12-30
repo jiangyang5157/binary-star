@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import math
 import os
 import subprocess
 import time
@@ -94,12 +95,12 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
 
     direction = _normalize_direction(req.direction)
 
-    if req.entry <= 0 or req.sl <= 0:
-        raise HTTPException(status_code=422, detail="entry and sl must be > 0")
+    if not (math.isfinite(req.entry) and math.isfinite(req.sl)) or req.entry <= 0 or req.sl <= 0:
+        raise HTTPException(status_code=422, detail="entry and sl must be finite numbers > 0")
     if abs(req.entry - req.sl) < 1e-12:
         raise HTTPException(status_code=422, detail="entry equals sl — stop distance is zero")
-    if req.tp is not None and req.tp <= 0:
-        raise HTTPException(status_code=422, detail="tp must be > 0")
+    if req.tp is not None and (not math.isfinite(req.tp) or req.tp <= 0):
+        raise HTTPException(status_code=422, detail="tp must be a finite number > 0")
 
     # Direction consistency: the stop must be on the losing side, the target on
     # the winning side.
@@ -120,8 +121,8 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
     taker_fee_rate = float(trade_mgmt.get("taker_fee_rate", 0.001) or 0.0)
 
     if req.risk_usdt is not None:
-        if req.risk_usdt <= 0:
-            raise HTTPException(status_code=422, detail="risk_usdt must be > 0")
+        if not math.isfinite(req.risk_usdt) or req.risk_usdt <= 0:
+            raise HTTPException(status_code=422, detail="risk_usdt must be finite and > 0")
         max_loss = float(req.risk_usdt)
         equity_used = None
         risk_pct_used = None
@@ -131,10 +132,10 @@ def calculate_qty(req: QtyRequest) -> dict[str, Any]:
             float(req.risk_pct) if req.risk_pct is not None
             else float(trade_mgmt.get("risk_per_trade", 0.005))
         )
-        if equity <= 0:
-            raise HTTPException(status_code=422, detail="equity must be > 0")
-        if risk_pct <= 0 or risk_pct > 1:
-            raise HTTPException(status_code=422, detail="risk_pct must be in (0, 1] (decimal)")
+        if not math.isfinite(equity) or equity <= 0:
+            raise HTTPException(status_code=422, detail="equity must be finite and > 0")
+        if not math.isfinite(risk_pct) or risk_pct <= 0 or risk_pct > 1:
+            raise HTTPException(status_code=422, detail="risk_pct must be finite and in (0, 1] (decimal)")
         max_loss = equity * risk_pct
         equity_used, risk_pct_used = equity, risk_pct
 

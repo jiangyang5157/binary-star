@@ -477,7 +477,7 @@ def test_one_shot_ambiguous_qty_drop_inference_and_actual_fill_price(tmp_path):
         _log=lambda *a, **k: None,
     )
     manage_open_one_shot(r2, {})
-    assert b2.resolve_calls == 2  # initial check in Step C + re-query after Step D qty drop!
+    assert b2.resolve_calls == 3  # pre-Step-C idempotency check + Step C catch + re-query after Step D qty drop!
     pe2 = led2.open_state()["partial_exit"]
     assert pe2["split_executed"] is True
     assert pe2["partial_qty"] == pytest.approx(0.007)

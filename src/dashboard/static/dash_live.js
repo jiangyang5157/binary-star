@@ -296,7 +296,7 @@
     function positionLane(s) {
       var p = s && s.position;
       var pend = s && s.pending_order;
-      var state = p && Number(p.entry) > 0 ? "open" : (pend && Number(pend.entry_ref) > 0 ? "pending" : "");
+      var state = p && Number(p.entry) > 0 ? "open" : (pend && (Number(pend.limit_price) > 0 || Number(pend.entry_ref) > 0) ? "pending" : "");
       if (!state) {
         var c = s && s.last_closed;
         if (!c) return "";
@@ -548,7 +548,9 @@
       var eqReadonly = " readonly";
       var eqHelp = isPaper ? 'Default 1000 · risk base = cap if set, else 1000.' : ('as of ' + esc(eqTs) + ' · Start / each cycle' + (s.equity_error ? ' · <span style="color:#e07a7a">' + esc(s.equity_error) + '</span>' : ''));
       var pipeHtml = stratPipeHtml(s);
-      var cfgOpen = (!running && !stopping) || !!riskErr || !!capErr || !!configDrawerOpen[sym];
+      var cfgOpen = configDrawerOpen[sym] !== undefined
+        ? (!!configDrawerOpen[sym] || !!riskErr || !!capErr)
+        : ((!running && !stopping) || !!riskErr || !!capErr);
       var cfgSummary = 'Risk ' + (st.risk === "" ? "1.0" : st.risk) + '% · Cap ' + (st.cap ? "$" + st.cap : "equity") + (hasLiveSnap && s.equity_usdt != null ? ' · Eq $' + eqVal : '');
       var logsHref = '/logs?symbol=' + encodeURIComponent(sym);
       var logsTitle = 'View ' + sym + ' logs' + (s.run_id ? ' (' + s.run_id + ')' : '');
@@ -566,7 +568,7 @@
       var html = '<section id="sym-' + esc(sym) + '" class="card live-symbol-card mode-' + esc(smode) + settleCls + '" data-live-section="' + esc(sym) + '">' +
         '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState + hbPill +
           '<span class="spacer"></span>' + toggleHtml +
-          '<button type="button" class="btn ' + (isPaper ? 'primary' : 'danger') + ' sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + ' title="' + esc(startTitle) + '">' + esc(startLabel) + '</button>' +
+          '<button type="button" class="btn ' + (isPaper ? 'primary' : 'live-go') + ' sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + ' title="' + esc(startTitle) + '">' + esc(startLabel) + '</button>' +
           '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>' + esc(stopLabel) + '</button></div>' +
         pipeHtml + pipelineTraceHtml(s) +
         alertHtml + positionLane(s) + holdChecks(s) +
@@ -643,8 +645,11 @@
       }
       return "Next " + label + " · " + txt;
     }
+    var loadSeq = 0;
     async function load() {
+      var seq = ++loadSeq;
       var d = await api("/api/live");
+      if (seq !== loadSeq) return;
       liveAvailable = !!d.available; accountData = d.account || {};
       var _liveRun = Object.keys(d.live_sessions || {}).some(function (k) { var x = d.live_sessions[k] || {}; return x.running || x.stopping || x.pending || x.position; });
       var _paperRun = Object.keys(d.paper_sessions || {}).some(function (k) { var x = d.paper_sessions[k] || {}; return x.running || x.stopping || x.pending || x.position; });
@@ -659,14 +664,16 @@
       symbolList.forEach(function (sym) {
         var st = getState(sym);
         var x = sessions[sym];
-        if (!dirty[sym] && presetSyms[sym]) {
+        if (presetSyms[sym]) {
           var pr = presetSyms[sym];
-          if (!presetsHydrated) {
-            if (pr.risk_pct != null) st.risk = String(pr.risk_pct);
-            if (pr.cap_usdt != null) st.cap = String(pr.cap_usdt);
-            if (pr.strategy_mode) st.strategy = String(pr.strategy_mode);
-          }
           st.enabled = pr.enabled !== false;
+          if (!dirty[sym]) {
+            if (!presetsHydrated) {
+              if (pr.risk_pct != null) st.risk = String(pr.risk_pct);
+              if (pr.cap_usdt != null) st.cap = String(pr.cap_usdt);
+              if (pr.strategy_mode) st.strategy = String(pr.strategy_mode);
+            }
+          }
         }
         if (x && (x.running || x.stopping)) {
           if (x.risk_pct_override != null) st.risk = String(x.risk_pct_override);

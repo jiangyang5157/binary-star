@@ -37,8 +37,11 @@
       order.forEach(function (g) { rr += g.pnl_r; uu += g.group_usdt; g.r = rr; g.usdt = uu; });
       var vals = order.map(function (g) { return metric === "usdt" ? g.usdt : g.r; });
       var series = [0].concat(vals);
-      var t0 = hasTs ? Math.min.apply(null, order.map(function (g) { return g.t; })) - 1 : 0;
-      var t1 = hasTs ? Math.max.apply(null, order.map(function (g) { return g.t; })) : order.length;
+      var tMin = hasTs ? Math.min.apply(null, order.map(function (g) { return g.t; })) : 0;
+      var tMax = hasTs ? Math.max.apply(null, order.map(function (g) { return g.t; })) : order.length;
+      var tPad = hasTs ? Math.max(60_000, Math.round((tMax - tMin) * 0.05)) : 0.25;
+      var t0 = tMin - tPad;
+      var t1 = hasTs && tMax === tMin ? tMax + tPad : tMax;
       function Xidx(i) {
         if (i === 0) return L;
         if (!hasTs) return L + i * (W - L - R) / Math.max(1, order.length);
@@ -98,8 +101,9 @@
         grid + '<line x1="' + L + '" y1="' + zeroY + '" x2="' + (W - R) + '" y2="' + zeroY + '" stroke="#324258"/>' + hwmHtml +
         '<polygon fill="url(#p2-eq-grad)" points="' + areaPts + '"/>' +
         '<polyline fill="none" stroke="' + lineCol + '" stroke-width="2.2" stroke-linejoin="round" points="' + pts + '"/>' + laserHtml + dots +
-        '<text x="' + L + '" y="' + (H - 8) + '" fill="#7f90a8" font-size="10">' + esc(firstLabel) + '</text><text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + esc(lastLabel) + '</text>' +
-        '<text x="' + (W - R) + '" y="' + (Y(lastVal) - 8).toFixed(1) + '" text-anchor="end" fill="' + (lastVal >= 0 ? "#34d399" : "#f87171") + '" font-size="11" font-weight="700">' + esc(fmtVal(lastVal)) + '</text>';
+        '<text x="' + L + '" y="' + (H - 8) + '" fill="#7f90a8" font-size="10">' + esc(firstLabel) + '</text>' +
+        (order.length > 1 && lastLabel !== firstLabel ? '<text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + esc(lastLabel) + '</text>' : '') +
+        '<text x="' + (W - R) + '" y="' + Math.max(12, Math.min(H - B - 4, Y(lastVal) - 8)).toFixed(1) + '" text-anchor="end" fill="' + (lastVal >= 0 ? "#34d399" : "#f87171") + '" font-size="11" font-weight="700">' + esc(fmtVal(lastVal)) + '</text>';
       var hits = svg.querySelectorAll("[data-g]");
       function pin(el) { var i = Number(el.getAttribute("data-g")); if (detail) { detail.innerHTML = groupHtml(order[i], true); detail.hidden = false; } }
       function showTip(el) {
@@ -153,7 +157,9 @@
           '<td class="num" data-label="Win">' + (r.win_rate == null ? "—" : (r.win_rate * 100).toFixed(1) + "%") + '</td></tr>';
       }).join("");
     }
+    var perfReqId = 0;
     async function load() {
+      var myId = ++perfReqId;
       var sym = document.getElementById("p2-symbol").value;
       var bas = curBasisRaw.indexOf("actual") === 0 ? "actual" : curBasisRaw;
       var mode = curBasisRaw === "actual_live" ? "live" : curBasisRaw === "actual_paper" ? "paper" : "";
@@ -169,10 +175,11 @@
         + (bas === "llm" ? "&include_single=" + (includeSingle ? "true" : "false") : "");
       try {
         var d = await api("/api/performance" + q);
+        if (myId !== perfReqId) return;
         var bEl = document.getElementById("v2-banner");
         if (bEl) bEl.innerHTML = "";
         var bb = document.getElementById("p2-basis-badge");
-        if (bb) { bb.textContent = "source: " + (d.basis_label || bas); bb.className = "badge " + (bas === "actual" ? "bull" : bas === "llm" ? "gold" : "warn"); }
+        if (bb) { bb.textContent = d.basis_label || bas; bb.className = "badge " + (bas === "actual" ? "bull" : bas === "llm" ? "gold" : "warn"); }
         var sel = document.getElementById("p2-symbol");
         var existing = {};
         Array.prototype.forEach.call(sel.options, function (o) { existing[o.value] = 1; });
@@ -188,7 +195,7 @@
         var netRTone = d.net_r > 0 ? "ok" : (d.net_r < 0 ? "bad" : "");
         var avgRTone = d.avg_r > 0 ? "ok" : (d.avg_r < 0 ? "bad" : "");
         var pfTone = d.pf != null ? (d.pf >= 1.2 ? "ok" : (d.pf < 1.0 ? "bad" : "warn")) : "";
-        var ddTone = Number(d.max_dd_r || 0) > 0 ? "bad" : "";
+        var ddTone = Number(d.max_dd_r || 0) < 0 ? "bad" : "";
         var osTone = d.one_shot_rate != null && d.one_shot_rate > 0 ? "teal" : "";
         var feeTone = Number(d.fee_r || 0) > 0 ? "warn" : "";
         var k = [
@@ -309,6 +316,7 @@
     var hbActive = hb.active_tick_seconds != null ? hb.active_tick_seconds : 5;
     var hbLabel = hbIdle + "s idle / " + hbActive + "s active";
 
+    var fb = llm.fallback || {};
     var cards = [
       cfgCard("Timeframe Profile", badge(p.id || "—", "bull"), [
         ["Micro / Macro", (p.micro || "—") + " / " + (p.macro || "—")],
@@ -319,13 +327,13 @@
       cfgCard("LLM Strategy Engine", badge(llm.provider || "llm", "gold"), [
         ["Model", llm.model || "—"],
         ["Prompt", llm.prompt_id || "—"],
-        ["Temp / Thinking", (llm.temperature != null ? llm.temperature : "—") + " · " + (llm.thinking || "—") + " (" + (llm.reasoning_effort || "—") + ")"],
-        ["Max Tokens / Timeout", (llm.max_output_tokens || "—") + " / " + (llm.timeout_seconds || "—") + "s"]
+        ["Temp / Thinking", (llm.temperature != null ? llm.temperature : "—") + " · " + (llm.thinking != null ? llm.thinking : "—") + " (" + (llm.reasoning_effort || "—") + ")"],
+        ["Max Tokens / Timeout", (llm.max_output_tokens != null ? llm.max_output_tokens : "—") + " / " + (llm.timeout_seconds != null ? llm.timeout_seconds : "—") + "s"]
       ]),
       cfgCard("Light Gate (0-Cost Filter)", badge("ATR ≥ " + (lg.min_micro_atr_pct != null ? lg.min_micro_atr_pct : "—") + "%", "neutral"), [
         ["Active Triggers", triggersOn || "—"],
-        ["Order Cooldown", (lg.cooldown_macro_bars || 2) + "× macro (" + (lg.order_cooldown_hours || 2) + "h)"],
-        ["HOLD Cooldown", (lg.hold_cooldown_macro_bars || 2) + "× macro (" + (lg.hold_cooldown_hours || 2) + "h)"],
+        ["Order Cooldown", (lg.cooldown_macro_bars != null ? lg.cooldown_macro_bars : 2) + "× macro (" + (lg.order_cooldown_hours != null ? lg.order_cooldown_hours : 2) + "h)"],
+        ["HOLD Cooldown", (lg.hold_cooldown_macro_bars != null ? lg.hold_cooldown_macro_bars : 2) + "× macro (" + (lg.hold_cooldown_hours != null ? lg.hold_cooldown_hours : 2) + "h)"],
         ["Fresh Event Bypass", lg.hold_fresh_event_bypass ? "ON (Breakout / VolSurge)" : "OFF"]
       ]),
       cfgCard("One-Shot ExitPolicy v2", badge(os.enabled ? "ACTIVE" : "FIXED", os.enabled ? "teal" : "neutral"), [
@@ -334,11 +342,17 @@
         ["Runner Breakeven SL", "entry +" + (os.be_offset_r != null ? os.be_offset_r : 0.15) + "R"],
         ["Runner TP Floor", "max(orig TP, " + (os.min_runner_tp_r != null ? os.min_runner_tp_r : 2.0) + "R)"]
       ]),
-      cfgCard("Hard Guard & Cost Model", badge("fee_r ≤ " + (hg.max_fee_r || 0.25), "warn"), [
+      cfgCard("Hard Guard & Cost Model", badge("fee_r ≤ " + (hg.max_fee_r != null ? hg.max_fee_r : 0.25), "warn"), [
         ["Max Fee / Risk", String(hg.max_fee_r != null ? hg.max_fee_r : 0.25) + "R"],
-        ["Min Gross / Net R:R", String(hg.min_rr_gross != null ? hg.min_rr_gross : 1.0) + " / " + String(hg.min_rr_net != null ? hg.min_rr_net : 0.85)],
+        ["Min Gross / Net R:R", String(hg.min_rr_gross != null ? hg.min_rr_gross : 1.0) + " / " + String(hg.min_rr_net != null ? hg.min_rr_net : 1.15)],
         ["Max LIMIT Valid", (hg.max_limit_valid_macro_bars != null ? hg.max_limit_valid_macro_bars : 24) + "× macro (" + (hg.max_limit_valid_hours != null ? hg.max_limit_valid_hours : 24) + "h)"],
         ["MARKET TTL / Fee", (hg.max_market_age_seconds != null ? hg.max_market_age_seconds : 300) + "s · " + (ep.round_trip_fee_pct != null ? ep.round_trip_fee_pct + "%" : "—")]
+      ]),
+      cfgCard("Payload & Failover", badge(llm.payload_profile || "full", "teal"), [
+        ["Payload Profile", llm.payload_profile || "full"],
+        ["Auto Failover", fb.enabled ? ("ON (" + (fb.provider || "—") + ")") : "OFF"],
+        ["Fallback Model", fb.enabled ? (fb.model || "—") : "—"],
+        ["Fallback Effort", fb.enabled ? (fb.reasoning_effort || "—") : "—"]
       ])
     ];
     document.getElementById("data2-profile").innerHTML = cards.join("");

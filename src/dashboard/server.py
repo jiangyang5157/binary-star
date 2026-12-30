@@ -78,7 +78,7 @@ _SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; "
         "style-src 'self' 'unsafe-inline'; "
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "script-src 'self'; "
         "img-src 'self' data: blob:; "
         "font-src 'self' data:; "
         "connect-src 'self'; "
@@ -136,14 +136,19 @@ class RateLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
+        client = scope.get("client")
+        peer_ip = client[0] if client else "unknown"
+        trusted = {
+            ip.strip()
+            for ip in os.environ.get("DASHBOARD_TRUSTED_PROXIES", "127.0.0.1,::1").split(",")
+            if ip.strip()
+        }
         headers = Headers(scope=scope)
-        forwarded = headers.get("X-Forwarded-For")
+        forwarded = headers.get("X-Forwarded-For") if peer_ip in trusted else None
         if forwarded:
-            # Take the leftmost (original client) IP
-            client_ip = forwarded.split(",")[0].strip()
+            client_ip = forwarded.split(",")[0].strip() or peer_ip
         else:
-            client = scope.get("client")
-            client_ip = client[0] if client else "unknown"
+            client_ip = peer_ip
 
         now = time.time()
         window_start = now - self.window_seconds

@@ -36,6 +36,13 @@
       commitEl.textContent = commit ? commit.slice(0, 8) : "—";
       commitEl.title = commit ? "当前运行代码 commit " + commit + " · 版本 v" + (m.version || "—") : "当前运行代码 commit（未知）";
     }
+    var tzEl = document.getElementById("app-tz");
+    if (tzEl && typeof Intl === "object" && Intl.DateTimeFormat) {
+      try {
+        var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz) { tzEl.textContent = tz; tzEl.title = "Display timezone: " + tz + "; API inputs use UTC ISO"; }
+      } catch (e) { /* ignore */ }
+    }
   }).catch(function () {});
 
   // Mobile drawer

@@ -748,11 +748,14 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
 @media (max-width: 640px) {
   .strat-pipe {
     flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
-    scrollbar-width: none; padding: 6px 7px; gap: 2px;
+    scrollbar-width: none; padding: 6px 14px 6px 7px; gap: 2px;
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
   }
   .strat-pipe::-webkit-scrollbar { display: none; }
   .strat-pipe .sp-node { flex-shrink: 0; padding: 3px 6px; font-size: 10px; }
   .strat-pipe .sp-wire svg { width: 13px; }
+  #lg-kpis.grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* Tools 3-step visual guide */

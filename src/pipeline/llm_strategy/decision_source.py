@@ -93,6 +93,7 @@ def record_to_decision_view(
     min_rr_gross: Optional[float] = None,
     min_rr_net: Optional[float] = None,
     micro_ms: int = MICRO,
+    macro_ms: Optional[int] = None,
     now_ms: Optional[int] = None,
 ) -> Optional[DecisionView]:
     """Convert one `llm_strategy_run/v1` record into a `DecisionView` with live hard-guard."""
@@ -140,6 +141,7 @@ def record_to_decision_view(
         min_rr_net=min_rr_net,
         now_ms=now_ms,
         decision_as_of_ms=cutoff_ms,
+        macro_ms=macro_ms,
     )
     if not guard["allowed"]:
         reasons = tuple("hard_guard:" + str(b) for b in (guard.get("blocks") or ()))
@@ -237,14 +239,42 @@ class LLMDecisionSource:
             hg = load_hard_guard_config()
         except Exception:  # noqa: BLE001
             hg = DEFAULT_HARD_GUARD
-        self.max_fee_r = float(hg.max_fee_r if max_fee_r is None else max_fee_r)
-        self.min_rr_gross = float(hg.min_rr_gross if min_rr_gross is None else min_rr_gross)
-        self.min_rr_net = float(hg.min_rr_net if min_rr_net is None else min_rr_net)
+        self._max_fee_r_override = float(max_fee_r) if max_fee_r is not None else None
+        self._min_rr_gross_override = float(min_rr_gross) if min_rr_gross is not None else None
+        self._min_rr_net_override = float(min_rr_net) if min_rr_net is not None else None
+        self._startup_hg = hg
         self.mode = _normalize_mode(mode)
         self._micro_ms, self._macro_ms = _profile_bar_ms(cfg)
         self._cache_lock = threading.Lock()
         self._file_cache: OrderedDict[str, tuple[tuple[int, int, int], Optional[dict]]] = OrderedDict()
         self._dir_cache: dict[str, tuple[tuple[int, int], list[Path]]] = {}
+
+    @property
+    def max_fee_r(self) -> float:
+        if self._max_fee_r_override is not None:
+            return self._max_fee_r_override
+        try:
+            return float(load_hard_guard_config().max_fee_r)
+        except Exception:  # noqa: BLE001
+            return float(self._startup_hg.max_fee_r)
+
+    @property
+    def min_rr_gross(self) -> float:
+        if self._min_rr_gross_override is not None:
+            return self._min_rr_gross_override
+        try:
+            return float(load_hard_guard_config().min_rr_gross)
+        except Exception:  # noqa: BLE001
+            return float(self._startup_hg.min_rr_gross)
+
+    @property
+    def min_rr_net(self) -> float:
+        if self._min_rr_net_override is not None:
+            return self._min_rr_net_override
+        try:
+            return float(load_hard_guard_config().min_rr_net)
+        except Exception:  # noqa: BLE001
+            return float(self._startup_hg.min_rr_net)
 
     def _list_json_paths_cached(self, d: Path) -> list[Path]:
         key = str(d)
@@ -359,8 +389,9 @@ class LLMDecisionSource:
     def latest(self, symbol: str, *, as_of: Optional[int] = None, now_ms: Optional[int] = None) -> Optional[DecisionView]:
         for rec in self._iter_live_runs_newest_first(symbol, as_of=as_of):
             return record_to_decision_view(
-                rec, max_fee_r=self.max_fee_r, min_rr_gross=self.min_rr_gross,
-                min_rr_net=self.min_rr_net, micro_ms=self._micro_ms, now_ms=now_ms,
+                rec, max_fee_r=self._max_fee_r_override, min_rr_gross=self._min_rr_gross_override,
+                min_rr_net=self._min_rr_net_override, micro_ms=self._micro_ms,
+                macro_ms=self._macro_ms, now_ms=now_ms,
             )
         return None
 
@@ -368,8 +399,9 @@ class LLMDecisionSource:
         """Most recent live_loop decision with a valid hard-guarded ENTER intent."""
         for rec in self._iter_live_runs_newest_first(symbol, as_of=as_of):
             view = record_to_decision_view(
-                rec, max_fee_r=self.max_fee_r, min_rr_gross=self.min_rr_gross,
-                min_rr_net=self.min_rr_net, micro_ms=self._micro_ms, now_ms=now_ms,
+                rec, max_fee_r=self._max_fee_r_override, min_rr_gross=self._min_rr_gross_override,
+                min_rr_net=self._min_rr_net_override, micro_ms=self._micro_ms,
+                macro_ms=self._macro_ms, now_ms=now_ms,
             )
             if view is not None and view.intent is not None:
                 return view

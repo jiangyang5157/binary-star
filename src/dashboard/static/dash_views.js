@@ -12,11 +12,24 @@
 
     function llmDecisionDetail(d) {
       var ll = d.llm || {}, s = ll.sizing || {}, v = ll.validation || {};
+      var hg = d.hard_guard || ll.hard_guard || {};
       var sub = ll.submission, f = ll.facts || {};
       var src = String(ll.source_action || d.source_action || d.action || "").toUpperCase();
       var isMarket = src === "MARKET";
       var isOrder = src === "LIMIT" || isMarket;
       var oi = (d.selected && d.selected.order_intent) || {};
+      var m = ll.model || {};
+      var modelTxt = (m.id || d.strategy || "—") + (m.fallback_used ? (" (fallback from " + (m.primary_id || "primary") + ")") : "");
+      var k = [
+        ["Status", ll.status || "—"],
+        ["Model", ll.is_chat_manual ? "chat manual" : modelTxt],
+        ["Source", ll.is_live_loop ? "LLM live" : (ll.is_chat_manual ? "Chat manual" : "API single-run")],
+        ["Confidence", ll.decision && ll.decision.confidence != null ? fmt(ll.decision.confidence, 2) : "—"],
+        ["Reference", fmt(ll.reference_price, 2)],
+        ["Account Cap / Risk", ll.account_sizing ? ("$" + fmt(ll.account_sizing.cap, 0) + " · " + fmt(ll.account_sizing.risk_pct, 2) + "%") : "—"],
+        ["RR Gross / Net", f.applicable ? (fmt(f.rr_gross, 2) + " / " + (f.rr_net != null ? fmt(f.rr_net, 2) : "—")) : "—"],
+        ["Hard Guard", hg.allowed === true ? "PASS" : (hg.allowed === false ? "BLOCKED" : "—")]
+      ];
       var html = '<div class="row wrap" style="margin-bottom:10px">' + badge(d.symbol, "neutral") +
         badge(src, isOrder ? "gold" : "neutral") + (isOrder ? sideBadge(d.side) : "") +
         sourceBadge(d.source_stage, d) +
@@ -25,7 +38,10 @@
             esc(fmt(ll.decision.confidence, 2)) + "</span>" : "") + '</div>';
       html += '<div class="small muted" style="margin-bottom:10px">run ' + esc(ll.run_id || "") +
         ' · ' + esc(fmtTs(d.ts)) + ' · ' +
-        esc(ll.is_chat_manual ? "chat manual · model unknown" : ((ll.model && ll.model.id) || "")) + '</div>';
+        esc(ll.is_chat_manual ? "chat manual · model unknown" : modelTxt) + '</div>';
+      html += '<div class="grid grid-4" style="margin-bottom:12px">' + k.map(function (x) {
+        return '<div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value" style="font-size:13px">' + esc(x[1]) + '</span></div>';
+      }).join("") + '</div>';
       if (isOrder) {
         var orderFields = isMarket
           ? [["Entry (ref)", fmt(oi.entry != null ? oi.entry : ll.reference_price, 2)],
@@ -53,7 +69,15 @@
         html += '<div class="notice warn" style="margin-top:12px"><b>Python validation 提醒（不阻断）</b><ul><li>' +
           v.errors.map(esc).join("</li><li>") + '</li></ul></div>';
       } else if (v.valid === true) {
-        html += '<div class="notice" style="margin-top:12px">Python validation 通过</div>';
+        html += '<div class="notice ok" style="margin-top:12px">Python validation 通过</div>';
+      }
+      if (hg && hg.allowed === false && (hg.blocks || []).length) {
+        html += '<div class="notice warn" style="margin-top:8px"><b>Hard Guard 拦截（强制 HOLD）</b><ul><li>' +
+          hg.blocks.map(esc).join("</li><li>") + '</li></ul></div>';
+      } else if (hg && hg.allowed === true && (src === "LIMIT" || src === "MARKET")) {
+        html += '<div class="notice ok" style="margin-top:8px">Hard Guard 通过' +
+          (f.rr_net != null ? ' · rr_net ' + esc(fmt(f.rr_net, 2)) : '') +
+          (f.fee_r_estimate != null ? ' · fee_r ' + esc(fmt(f.fee_r_estimate, 3)) + 'R' : '') + '</div>';
       }
       if (sub) {
         var subStatus = sub.status === "pending" ? "LIVE LIMIT 已挂单" : (sub.status === "filled" ? "LIVE 已成交" : sub.status);
@@ -94,12 +118,16 @@
       document.getElementById("d2-last").onclick = function () { offset = Math.max(0, (pages - 1) * limit); load(); };
       document.getElementById("d2-pagesize").onchange = function (e) { limit = Number(e.target.value || 100); offset = 0; load(); };
     }
+    var decReqId = 0;
     async function load() {
+      var myId = ++decReqId;
       var sym = document.getElementById("d2-symbol").value; var act = document.getElementById("d2-action").value;
       var src = document.getElementById("d2-source").value;
       var q = "?limit=" + limit + "&offset=" + offset + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (act ? "&action=" + encodeURIComponent(act) : "") + (src ? "&source=" + encodeURIComponent(src) : "");
       try {
-        var d = await api("/api/decisions" + q); total = d.total;
+        var d = await api("/api/decisions" + q);
+        if (myId !== decReqId) return;
+        total = d.total;
         var bEl = document.getElementById("v2-banner");
         if (bEl) bEl.innerHTML = "";
         if (offset >= total && total > 0) { offset = Math.max(0, Math.floor((total - 1) / limit) * limit); return load(); }
@@ -117,7 +145,17 @@
         document.getElementById("d2-count").textContent = hasFilter ? (d.total + " filtered / " + (c.all != null ? c.all : d.total) + " total · " + (c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD" : "")) : ((c.enter != null ? c.enter + " ENTER · " + c.hold + " HOLD · " : "") + d.total + " total");
         document.getElementById("d2-body").innerHTML = decisionRows(d.rows || [], true, true);
         renderPager((d.rows || []).length);
-        document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) { tr.onclick = function () { var a = tr.getAttribute("data-dec").split("|"); showDecision(a[0], a[1]); }; });
+        document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) {
+          tr.onclick = function () {
+            document.querySelectorAll("#d2-body tr.is-selected").forEach(function (x) { if (x.classList) x.classList.remove("is-selected"); });
+            if (tr.classList) tr.classList.add("is-selected");
+            var a = tr.getAttribute("data-dec").split("|");
+            Promise.resolve(showDecision(a[0], a[1])).then(function () {
+              var det = document.getElementById("d2-detail");
+              if (det && det.scrollIntoView) det.scrollIntoView({behavior: "smooth", block: "nearest"});
+            });
+          };
+        });
       } catch (e) {
         banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
       }
@@ -209,14 +247,18 @@
         decLinkHtml +
         '<details class="fold" style="margin-top:10px"><summary>Debug / keys</summary><pre class="raw">' + esc(JSON.stringify({key: r.key, source_key: r.source_key, source_stage: r.source_stage, cancel_reason: r.cancel_reason, config_fingerprint: r.config_fingerprint, attribution: r.attribution, partial_exit: r.partial_exit, transport: r.transport, deadline_ms: r.deadline_ms}, null, 2)) + '</pre></details>';
     }
+    var audReqId = 0;
     async function load() {
+      var myId = ++audReqId;
       var sym = document.getElementById("a2-symbol").value; var out = document.getElementById("a2-outcome").value;
       var raw = document.getElementById("a2-basis").value;
       var bas = raw.indexOf("actual") === 0 ? "actual" : raw;
       var mode = raw === "actual_live" ? "live" : raw === "actual_paper" ? "paper" : "";
       var q = "?basis=" + encodeURIComponent(bas) + (mode ? "&mode=" + mode : "") + (sym ? "&symbol=" + encodeURIComponent(sym) : "") + (out ? "&outcome=" + encodeURIComponent(out) : "");
       try {
-        var d = await api("/api/audits" + q); last = d.rows || [];
+        var d = await api("/api/audits" + q);
+        if (myId !== audReqId) return;
+        last = d.rows || [];
         var bEl = document.getElementById("v2-banner");
         if (bEl) bEl.innerHTML = "";
         var sel = document.getElementById("a2-symbol");
@@ -229,13 +271,26 @@
           }
         });
         document.getElementById("a2-body").innerHTML = auditRows(last);
-        document.querySelectorAll("#a2-body tr[data-audit]").forEach(function (tr) { tr.onclick = function () { var r = last.filter(function (x) { return x.key === tr.getAttribute("data-audit"); })[0]; if (r) document.getElementById("a2-detail").innerHTML = renderAuditDetail(r); }; });
+        document.querySelectorAll("#a2-body tr[data-audit]").forEach(function (tr) {
+          tr.onclick = function () {
+            document.querySelectorAll("#a2-body tr.is-selected").forEach(function (x) { if (x.classList) x.classList.remove("is-selected"); });
+            if (tr.classList) tr.classList.add("is-selected");
+            var r = last.filter(function (x) { return x.key === tr.getAttribute("data-audit"); })[0];
+            if (r) {
+              var det = document.getElementById("a2-detail");
+              det.innerHTML = renderAuditDetail(r);
+              if (det.scrollIntoView) { try { det.scrollIntoView({behavior: "smooth", block: "nearest"}); } catch (e) { /* ignore */ } }
+            }
+          };
+        });
       } catch (e) {
         banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
       }
     }
     document.getElementById("a2-symbol").onchange = load; document.getElementById("a2-outcome").onchange = load; document.getElementById("a2-basis").onchange = load; document.getElementById("a2-refresh").onclick = load;
     document.getElementById("a2-run").onclick = async function () {
+      var btn = document.getElementById("a2-run");
+      if (btn) btn.disabled = true;
       var sym = document.getElementById("a2-symbol").value;
       var note = document.getElementById("a2-note"); note.textContent = "running LLM audit" + (sym ? " (" + sym + ")" : " (all symbols)") + "…";
       try {
@@ -244,6 +299,7 @@
         note.textContent = "LLM audit " + (sym || "ALL") + ": decisions=" + (r.decisions || 0) + " resolved=" + (r.resolved || 0) + " written=" + (r.written || 0) + " open=" + (r.open || 0) + " pending=" + (r.pending || 0);
         await load();
       } catch (e) { note.textContent = "audit failed: " + e.message; }
+      finally { if (btn) btn.disabled = false; }
     };
     var sp = (typeof URLSearchParams === "function") ? new URLSearchParams(location.search || "") : null;
     var qSym = sp ? String(sp.get("symbol") || "").trim().toUpperCase() : "", qKey = sp ? sp.get("key") : null;

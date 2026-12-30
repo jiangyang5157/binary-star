@@ -140,7 +140,7 @@
       });
       var totN = 0, totWins = 0, totNetUsd = 0, totNetR = 0, totFee = 0;
 
-      var rawTrades = (perf && perf.trades) || [];
+      var rawTrades = (perf && perf.equity && perf.equity.length) ? perf.equity : ((perf && perf.trades) || []);
       var scopedTrades = rawTrades.filter(function (tr) {
         if (!tr || tr.filled === false) return false;
         if (!runSet[tr.symbol]) return false;
@@ -340,7 +340,7 @@
             tone = "warn"; stroke = "#f59e0b";
             headTag = "THINKING";
             line1 = "LLM inferring " + tfInfo.macro + " signal…";
-            line2 = "Gemini → Hard Guard";
+            line2 = llmProvider + " → Hard Guard";
           } else if (activeStage === "forecast") {
             tone = "info"; stroke = "#38bdf8";
             headTag = "TIMESFM";
@@ -695,7 +695,8 @@
           ? '<circle cx="' + podX + '" cy="' + cy.toFixed(1) + '" r="4.2" fill="none" stroke="' + n.stroke + '" stroke-width="1.25" class="nf-ripple"/>'
           : '';
 
-        return '<g class="nf-branch' + (hoveredSym === n.sym ? " is-active" : "") + '" data-sym="' + esc(n.sym) + '">' +
+        var effFocus = activeFocusSym();
+        return '<g class="nf-branch' + (effFocus === n.sym ? " is-active" : "") + '" data-sym="' + esc(n.sym) + '">' +
           '<path d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="' + (isHot ? "8" : "5") + '" class="nf-wire-aura"/>' +
           '<path id="' + pathId + '" d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="' + (isHot ? "2.1" : "1.5") + '" opacity="' + (isHot ? "0.96" : "0.72") + '" class="' + wireCls + '"/>' +
           cometHtml + entryRippleHtml +
@@ -718,7 +719,8 @@
         '</g>';
       }).join("");
 
-      return '<svg id="ov-flow-svg" class="ov-flow-svg' + (hoveredSym ? " is-hovering" : "") + '" viewBox="0 0 980 ' + svgH + '" role="img" aria-label="BinaryStar Live Neural Flow">' +
+      var effAll = activeFocusSym();
+      return '<svg id="ov-flow-svg" class="ov-flow-svg' + (effAll ? " is-hovering" : "") + '" viewBox="0 0 980 ' + svgH + '" role="img" aria-label="BinaryStar Live Neural Flow">' +
         '<defs>' +
           '<filter id="nf-glow" x="-45%" y="-45%" width="190%" height="190%">' +
             '<feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>' +
@@ -750,16 +752,16 @@
           '<path d="M 28 ' + (midY + 4).toFixed(1) + ' L 42 ' + (midY + 4).toFixed(1) + ' L 48 ' + (midY - 4).toFixed(1) + ' L 54 ' + (midY + 9).toFixed(1) + ' L 61 ' + (midY - 6).toFixed(1) + ' L 68 ' + (midY + 4).toFixed(1) + ' L 98 ' + (midY + 4).toFixed(1) + '" fill="none" stroke="' + feedCol + '" stroke-width="1.5" class="nf-wave"/>' +
           '<text x="63" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + feedCol + '" class="mono">' + esc(feedSub) + '</text>' +
 
-          '<path d="' + chamferPath(146, midY - 34, 102, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + fmCol + '" stroke-opacity="' + (model.anyForecastRun ? "0.95" : "0.55") + '" stroke-width="' + (model.anyForecastRun ? "1.9" : "1.3") + '"' + (model.anyForecastRun ? ' filter="url(#nf-glow)"' : '') + '/>' +
-          '<text x="197" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">TIMESFM 3.0</text>' +
-          '<path d="M 164 ' + (midY + 7).toFixed(1) + ' Q 194 ' + (midY - 7).toFixed(1) + ' 230 ' + (midY - 6).toFixed(1) + ' L 230 ' + (midY + 12).toFixed(1) + ' Q 194 ' + (midY + 8).toFixed(1) + ' 164 ' + (midY + 7).toFixed(1) + ' Z" fill="#38bdf8" opacity="0.22"/>' +
-          '<path d="M 164 ' + (midY + 7).toFixed(1) + ' Q 194 ' + (midY + 1).toFixed(1) + ' 230 ' + (midY + 2).toFixed(1) + '" fill="none" stroke="#7dd3fc" stroke-width="1.5"/>' +
-          '<text x="197" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + fmCol + '" class="mono">' + esc(fmSub) + '</text>' +
+          '<path d="' + chamferPath(146, midY - 34, 102, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + gateCol + '" stroke-opacity="' + (model.anyGateCheck ? "0.95" : "0.62") + '" stroke-width="' + (model.anyGateCheck ? "1.9" : "1.3") + '"' + (model.anyGateCheck ? ' filter="url(#nf-glow)"' : '') + '/>' +
+          '<text x="197" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">LIGHT GATE</text>' +
+          '<polygon points="197,' + (midY - 3).toFixed(1) + ' 208,' + (midY + 3).toFixed(1) + ' 208,' + (midY + 12).toFixed(1) + ' 197,' + (midY + 17).toFixed(1) + ' 186,' + (midY + 12).toFixed(1) + ' 186,' + (midY + 3).toFixed(1) + '" fill="' + gateCol + '" fill-opacity="0.16" stroke="' + gateCol + '" stroke-width="1.3" class="nf-breathe"/>' +
+          '<text x="197" y="' + (midY + 26).toFixed(1) + '" text-anchor="middle" font-size="10" fill="' + gateCol + '" class="mono">' + esc(gateSub) + '</text>' +
 
-          '<path d="' + chamferPath(282, midY - 34, 92, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + gateCol + '" stroke-opacity="' + (model.anyGateCheck ? "0.95" : "0.62") + '" stroke-width="' + (model.anyGateCheck ? "1.9" : "1.3") + '"' + (model.anyGateCheck ? ' filter="url(#nf-glow)"' : '') + '/>' +
-          '<text x="328" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">REGIME GATE</text>' +
-          '<polygon points="328,' + (midY - 3).toFixed(1) + ' 339,' + (midY + 3).toFixed(1) + ' 339,' + (midY + 12).toFixed(1) + ' 328,' + (midY + 17).toFixed(1) + ' 317,' + (midY + 12).toFixed(1) + ' 317,' + (midY + 3).toFixed(1) + '" fill="' + gateCol + '" fill-opacity="0.16" stroke="' + gateCol + '" stroke-width="1.3" class="nf-breathe"/>' +
-          '<text x="328" y="' + (midY + 26).toFixed(1) + '" text-anchor="middle" font-size="10" fill="' + gateCol + '" class="mono">' + esc(gateSub) + '</text>' +
+          '<path d="' + chamferPath(282, midY - 34, 92, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + fmCol + '" stroke-opacity="' + (model.anyForecastRun ? "0.95" : "0.55") + '" stroke-width="' + (model.anyForecastRun ? "1.9" : "1.3") + '"' + (model.anyForecastRun ? ' filter="url(#nf-glow)"' : '') + '/>' +
+          '<text x="328" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">TIMESFM 3.0</text>' +
+          '<path d="M 297 ' + (midY + 7).toFixed(1) + ' Q 325 ' + (midY - 7).toFixed(1) + ' 359 ' + (midY - 6).toFixed(1) + ' L 359 ' + (midY + 12).toFixed(1) + ' Q 325 ' + (midY + 8).toFixed(1) + ' 297 ' + (midY + 7).toFixed(1) + ' Z" fill="#38bdf8" opacity="0.22"/>' +
+          '<path d="M 297 ' + (midY + 7).toFixed(1) + ' Q 325 ' + (midY + 1).toFixed(1) + ' 359 ' + (midY + 2).toFixed(1) + '" fill="none" stroke="#7dd3fc" stroke-width="1.5"/>' +
+          '<text x="328" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + fmCol + '" class="mono">' + esc(fmSub) + '</text>' +
 
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="86" fill="url(#nf-core-halo)"/>' +
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="69" fill="none" stroke="' + llmCol + '" stroke-opacity="0.22" stroke-width="0.9" stroke-dasharray="22 12 4 12" class="nf-spin-rev"/>' +
@@ -767,9 +769,8 @@
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="53" fill="rgba(7,14,26,0.96)" stroke="' + llmCol + '" stroke-opacity="0.72" stroke-width="1.8" stroke-dasharray="26 8 10 8" filter="url(#nf-glow)" class="nf-spin-rev"/>' +
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="45" fill="rgba(10,20,36,0.95)" stroke="' + llmCol + '" stroke-opacity="0.4" stroke-width="1"/>' +
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="36" fill="' + llmCol + '" opacity="0.08" class="nf-breathe"/>' +
-          '<text x="' + coreX + '" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="12.5" font-weight="800" letter-spacing="0.08em" fill="#f4f9ff">' + esc(model.llmProvider) + '</text>' +
-          '<text x="' + coreX + '" y="' + (midY + 5).toFixed(1) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="' + llmCol + '" class="mono">' + esc(llmSub) + '</text>' +
-          '<text x="' + coreX + '" y="' + (midY + 21).toFixed(1) + '" text-anchor="middle" font-size="9.5" fill="#7c96b8" class="mono">GUARD · OCO</text>' +
+          '<text x="' + coreX + '" y="' + (midY - 8).toFixed(1) + '" text-anchor="middle" font-size="12.5" font-weight="800" letter-spacing="0.08em" fill="#f4f9ff">' + esc(model.llmProvider) + '</text>' +
+          '<text x="' + coreX + '" y="' + (midY + 10).toFixed(1) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="' + llmCol + '" class="mono">' + esc(llmSub) + '</text>' +
           '<circle cx="' + (coreX + 54) + '" cy="' + midY.toFixed(1) + '" r="4" fill="' + llmCol + '" filter="url(#nf-glow)"/>' +
         '</g>' +
 
@@ -853,6 +854,7 @@
     function renderAll(withPing) {
       if (!lastLive) return;
       var model = computeModel(lastLive, lastPerf || {});
+      if (hoveredSym && !model.nodes.some(function (x) { return x.sym === hoveredSym; })) hoveredSym = null;
       lastModel = model;
       renderRibbon(model);
       var stage = document.getElementById("ov-flow-stage");
@@ -867,7 +869,7 @@
         }
       }
       renderPulseStrip(model);
-      renderDock(model, hoveredSym);
+      renderDock(model, activeFocusSym());
       var hbWrap = document.getElementById("ov-hb");
       var hbTxt = document.getElementById("ov-hb-txt");
       var hbDot = document.getElementById("ov-hb-dot");

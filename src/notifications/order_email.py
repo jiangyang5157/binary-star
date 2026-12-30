@@ -497,12 +497,6 @@ def _build_context(
     limit_price = _num(getattr(intent, "limit_price", None))
     sl = _num(getattr(intent, "stop_loss", None))
     tp = _num(getattr(intent, "take_profit", None))
-    cur = _num(current_price) if current_price is not None else entry_ref_raw
-    timeout_min = getattr(intent, "pending_timeout_min", None)
-    risk_pct_intent = _num(getattr(intent, "risk_pct", None))
-    rr_gross = _reward_risk(intent)
-
-    # Optional enrichment from llm_strategy_run record (fail-open, only disk-reads if cfg passed).
     rec = run_record if isinstance(run_record, dict) else _load_run_record(sym, decision_ref, cfg)
     rec_inp = (rec.get("input") or {}) if isinstance(rec, dict) else {}
     rec_obs = (rec_inp.get("observation") or {}) if isinstance(rec_inp, dict) else {}
@@ -514,7 +508,16 @@ def _build_context(
     rec_guard = (rec.get("hard_guard") or {}) if isinstance(rec, dict) else {}
     rec_htf = (rec_inp.get("higher_timeframe") or {}) if isinstance(rec_inp, dict) else {}
     rec_acct = (rec_inp.get("account_context") or {}) if isinstance(rec_inp, dict) else {}
+    cur_raw = _num(current_price) if current_price is not None else None
+    cur: Optional[float]
+    if cur_raw is not None and cur_raw > 0:
+        cur = cur_raw
+    else:
+        cur = _num(rec_dec.get("reference_price")) or _num(rec_inp.get("reference_price")) or entry_ref_raw
 
+    timeout_min = getattr(intent, "pending_timeout_min", None)
+    risk_pct_intent = _num(getattr(intent, "risk_pct", None))
+    rr_gross = _reward_risk(intent)
     model_id = str(((rec.get("model") or {}).get("id") if isinstance(rec, dict) else "") or strategy or "")
     confidence = _sanitize_confidence(rec_dec.get("confidence"))
     rationale = str(getattr(view, "rationale", "") or rec_dec.get("rationale") or "").strip()
@@ -880,14 +883,15 @@ def render_order_email_html(
 
 def _send_sync(subject: str, body: str, html_body: Optional[str] = None) -> bool:
     s = email_settings()
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = s["sender"]
-    msg["To"] = ", ".join(s["to"])
-    msg.set_content(body)
-    if html_body:
-        msg.add_alternative(html_body, subtype="html")
+    clean_subj = str(subject or "").replace("\r", " ").replace("\n", " ").strip()
     try:
+        msg = EmailMessage()
+        msg["Subject"] = clean_subj
+        msg["From"] = str(s["sender"] or "").replace("\r", "").replace("\n", "").strip()
+        msg["To"] = ", ".join(str(x).replace("\r", "").replace("\n", "").strip() for x in s["to"])
+        msg.set_content(body)
+        if html_body:
+            msg.add_alternative(html_body, subtype="html")
         if s["ssl"]:
             with smtplib.SMTP_SSL(s["host"], s["port"], timeout=20) as smtp:
                 if s["user"]:
@@ -903,7 +907,7 @@ def _send_sync(subject: str, body: str, html_body: Optional[str] = None) -> bool
         return True
     except Exception as exc:  # noqa: BLE001
         log_event("email", "send_error", level="warn", error=str(exc)[:300],
-                  subject=subject, mode=_mode_of(subject))
+                  subject=clean_subj, mode=_mode_of(clean_subj))
         return False
 
 
@@ -963,31 +967,42 @@ def notify_order_intent(
     """Idempotent async order-intent email. Returns True if dispatched."""
     if not email_configured():
         return False
-    key = (str(mode), str(symbol), str(getattr(view, "decision_ref", "") or ""))
-    with _SENT_LOCK:
-        if key in _SENT:
-            return False
-        _SENT.add(key)
-    rec = run_record if isinstance(run_record, dict) else _load_run_record(
-        symbol, str(getattr(view, "decision_ref", "") or ""), cfg
-    )
-    os_cfg = _resolve_one_shot_cfg(one_shot_cfg, cfg)
-    subject, body = render_order_email(
-        symbol=symbol, mode=mode, view=view, sizing=sizing,
-        runner_status=runner_status, current_price=current_price,
-        run_record=rec, one_shot_cfg=os_cfg,
-    )
-    html_body = render_order_email_html(
-        symbol=symbol, mode=mode, view=view, sizing=sizing,
-        runner_status=runner_status, current_price=current_price,
-        run_record=rec, one_shot_cfg=os_cfg,
-    )
+    ref_str = str(getattr(view, "decision_ref", "") or "")
+    key = (str(mode), str(symbol), ref_str)
+    if ref_str:
+        with _SENT_LOCK:
+            if key in _SENT:
+                return False
+            _SENT.add(key)
+    try:
+        rec = run_record if isinstance(run_record, dict) else _load_run_record(
+            symbol, ref_str, cfg
+        )
+        os_cfg = _resolve_one_shot_cfg(one_shot_cfg, cfg)
+        subject, body = render_order_email(
+            symbol=symbol, mode=mode, view=view, sizing=sizing,
+            runner_status=runner_status, current_price=current_price,
+            run_record=rec, one_shot_cfg=os_cfg,
+        )
+        html_body = render_order_email_html(
+            symbol=symbol, mode=mode, view=view, sizing=sizing,
+            runner_status=runner_status, current_price=current_price,
+            run_record=rec, one_shot_cfg=os_cfg,
+        )
+    except Exception:
+        if ref_str:
+            with _SENT_LOCK:
+                _SENT.discard(key)
+        raise
 
     def _run() -> None:
         ok = _send_sync(subject, body, html_body)
         if ok:
             log_event("email", "order_email_sent", symbol=symbol, mode=mode,
                       decision_ref=getattr(view, "decision_ref", None), subject=subject)
+        elif ref_str:
+            with _SENT_LOCK:
+                _SENT.discard(key)
 
     threading.Thread(target=_run, name=f"email-{symbol}-{mode}", daemon=True).start()
     return True

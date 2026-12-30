@@ -123,7 +123,16 @@ def refresh_latest(
         raise ValueError(f"no forecast targets configured for {symbol}")
     if any(s.target_symbol != symbol for s in specs):
         raise ValueError(f"spec target symbol does not match {symbol}")
+    from src.pipeline.forecast.input import ROLLING_TARGET_WINDOW_HOURS
+
     max_ctx = max((int(s.context_bars) for s in specs), default=1024)
+    max_need = max(
+        (
+            int(s.context_bars) + int(round(ROLLING_TARGET_WINDOW_HOURS.get(s.transform, 0) * 3_600_000 / max(60_000, int(s.step_ms))))
+            for s in specs
+        ),
+        default=max_ctx,
+    )
     history_stats = None
     observation_stats = None
     if fetch:
@@ -131,10 +140,10 @@ def refresh_latest(
 
         kpath = klines_path(symbol, "1h", cfg)
         existing_n = count_jsonl_lines(kpath)
-        # A fresh, short, or interior-gapped data root needs a full context window backfill, not just tail append.
+        # A fresh, short, or interior-gapped data root needs a full context+warmup backfill, not just tail append.
         has_contiguous = (
-            existing_n >= max(1200, max_ctx)
-            and _has_contiguous_trailing_bars(kpath, now, max_ctx, interval="1h")
+            existing_n >= max(1200, max_need)
+            and _has_contiguous_trailing_bars(kpath, now, max_need, interval="1h")
         )
         start_ms = None if has_contiguous else now - 60 * 86_400_000
         try:

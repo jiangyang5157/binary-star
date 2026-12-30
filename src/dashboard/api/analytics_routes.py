@@ -376,18 +376,28 @@ def dashboard_data() -> dict:
         hg = load_hard_guard_config()
     except Exception:  # noqa: BLE001
         hg = DEFAULT_HARD_GUARD
+    from src.pipeline.llm_strategy.input import normalize_payload_profile
+    fb_raw = llm_cfg.get("fallback")
+    fb_cfg = fb_raw if isinstance(fb_raw, dict) else {}
     runtime = {
         "llm": {
             "provider": llm_cfg.get("provider"),
             "model": llm_cfg.get("model"),
             "prompt_id": llm_cfg.get("prompt_id"),
             "prompt_path": llm_cfg.get("prompt_path"),
+            "payload_profile": normalize_payload_profile(llm_cfg.get("payload_profile")),
             "temperature": llm_cfg.get("temperature"),
             "thinking": llm_cfg.get("thinking"),
             "reasoning_effort": llm_cfg.get("reasoning_effort"),
             "max_output_tokens": llm_cfg.get("max_output_tokens"),
             "timeout_seconds": llm_cfg.get("timeout_seconds"),
             "channel": llm_cfg.get("channel"),
+            "fallback": {
+                "enabled": bool(fb_cfg.get("enabled")),
+                "provider": fb_cfg.get("provider"),
+                "model": fb_cfg.get("model"),
+                "reasoning_effort": fb_cfg.get("reasoning_effort"),
+            },
         },
         "light_gate": {
             **lg.to_dict(),

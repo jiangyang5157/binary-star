@@ -40,7 +40,15 @@ from .input import (
     normalize_payload_profile,
     sha256_text,
 )
-from .validation import check_live_hard_guard, compute_facts, size_proposal, validate_proposal
+from .validation import (
+    MAX_VALID_FOR_HOURS,
+    _resolve_hard_guard,
+    _resolve_macro_ms,
+    check_live_hard_guard,
+    compute_facts,
+    size_proposal,
+    validate_proposal,
+)
 
 HOUR = 3_600_000
 MICRO = 900_000
@@ -370,7 +378,10 @@ def finalize_model_response(symbol: str, record: dict, content, *,
         record["runtime_ms"] = runtime_ms
         return record
 
-    val = validate_proposal(parsed, inp["reference_price"])
+    eff_macro_ms = _resolve_macro_ms(None, inp)
+    hg_cfg = _resolve_hard_guard(None, None, None)
+    struct_max_vh = max(MAX_VALID_FOR_HOURS, int(-(-hg_cfg.max_limit_valid_hours(eff_macro_ms) // 1)))
+    val = validate_proposal(parsed, inp["reference_price"], max_valid_for_hours=struct_max_vh)
     record["validation"] = val
     record["decision"] = parsed
     # Validation is advisory: keep the ticket/facts/sizing available for a
@@ -394,7 +405,7 @@ def finalize_model_response(symbol: str, record: dict, content, *,
     if ann_errors:
         record["annotation_error"] = "; ".join(ann_errors)
     record["hard_guard"] = check_live_hard_guard(
-        inp, parsed, record.get("facts"), record.get("sizing"),
+        inp, parsed, record.get("facts"), record.get("sizing"), macro_ms=eff_macro_ms,
     ) if isinstance(parsed, dict) else {"allowed": False, "blocks": ["decision_not_object"]}
     record["status"] = "ok" if val["valid"] else "invalid"
     record["runtime_ms"] = runtime_ms

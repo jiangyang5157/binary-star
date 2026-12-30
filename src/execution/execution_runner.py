@@ -669,7 +669,14 @@ class ExecutionRunner:
         # (protects deep-pullback bounce orders like ref=100, limit=80, tp=90 from immediate self-cancel).
         tp_invalidation_armed = False
         if intent.order_type == "limit" and self.cancel_pending_on_tp_hit:
-            init_px = self._observed_pending_price(bar, intent.side)
+            if self.mode == "live":
+                init_px = self._observed_pending_price(bar, intent.side)
+            else:
+                try:
+                    c_v = float(bar["close"] if isinstance(bar, dict) else getattr(bar, "close"))
+                    init_px = c_v if c_v > 0 else None
+                except Exception:  # noqa: BLE001
+                    init_px = None
             if init_px is None or init_px <= 0:
                 init_px = float(intent.entry_ref)
             tp_v = float(intent.take_profit)
@@ -718,14 +725,27 @@ class ExecutionRunner:
             return
         if pos is None:
             return
+        st_open = self.ledger.open_state() or {}
+        sub_open = st_open.get("submitted") or {}
+        expected_side = str(
+            (getattr(intent, "side", None) if intent is not None else None)
+            or sub_open.get("side")
+            or ""
+        ).upper()
+        if expected_side and str(pos.side or "").upper() != expected_side:
+            self._blocked_reason = "side_mismatch"
+            self.last_error = "side_mismatch"
+            self._log("protect_side_mismatch", level="error", execution_ref=ref,
+                      expected_side=expected_side, actual_side=pos.side, qty=float(pos.qty))
+            if self._open and self._open.get("execution_ref") == ref:
+                self._open["needs_protect"] = False
+            return
         # Honor intent / ledger bracket fallback if broker Position lost stop_loss/take_profit.
         if pos.stop_loss is None or pos.take_profit is None:
             fb_sl = getattr(intent, "stop_loss", None) if intent is not None else None
             fb_tp = getattr(intent, "take_profit", None) if intent is not None else None
             if fb_sl is None or fb_tp is None:
-                st_open = self.ledger.open_state() or {}
                 pe_open = st_open.get("partial_exit") if isinstance(st_open.get("partial_exit"), dict) else None
-                sub_open = st_open.get("submitted") or {}
                 if fb_sl is None:
                     fb_sl = (pe_open.get("new_sl") if pe_open else None) or sub_open.get("stop_loss")
                 if fb_tp is None:

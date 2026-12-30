@@ -455,19 +455,25 @@ class BinanceMarginBroker:
                             signed_net = raw_signed
                             net = abs(raw_signed)
                         elif st_str == "FILLED":
-                            # Exchange confirms filled yet net position is already flat: avoid wedging pending.
-                            oid_str = str(self._pending.get("order_id") or "")
+                            # Do not drop immediately on transient account-vs-order endpoint lag:
+                            # require >=30s elapsed since updateTime and >=3 consecutive checks,
+                            # and recover any closed exit trades before clearing _pending.
                             ev_ts = int(order_info.get("updateTime") or time.time() * 1000)
-                            self._pending = None
-                            self._events.append(BrokerEvent(
-                                "cancelled", self.symbol, ev_ts, 0.0, 0.0,
-                                reason="exchange_filled_but_flat",
-                                order_id=oid_str or None,
-                            ))
-                            logger.warning(
-                                "pending %s order filled on exchange but net position is flat; cleared | symbol=%s order_id=%s",
-                                otype_p, self.symbol, oid_str,
-                            )
+                            now_ms = int(time.time() * 1000)
+                            flat_checks = int(self._pending.get("filled_flat_checks") or 0) + 1
+                            self._pending["filled_flat_checks"] = flat_checks
+                            if flat_checks >= 3 and (now_ms - ev_ts) >= 30_000:
+                                oid_str = str(self._pending.get("order_id") or "")
+                                self._pending = None
+                                self._events.append(BrokerEvent(
+                                    "cancelled", self.symbol, ev_ts, 0.0, 0.0,
+                                    reason="exchange_filled_but_flat",
+                                    order_id=oid_str or None,
+                                ))
+                                logger.warning(
+                                    "pending %s order filled on exchange but net position stayed flat >=30s; cleared | symbol=%s order_id=%s",
+                                    otype_p, self.symbol, oid_str,
+                                )
         # fill detection: accepted entry (market or limit touch) now has a position
         if self._pending is not None and net > 0:
             p = self._pending
@@ -498,7 +504,13 @@ class BinanceMarginBroker:
                         "partial limit fill below min_order_qty | symbol=%s qty=%s min_order_qty=%s",
                         self.symbol, net, min_qty,
                     )
-            entry = self._avg(signed_net)
+            # P0-1: Always invalidate entry cache on a new fill so same-qty re-entries never reuse a prior trade's entry.
+            inv = getattr(self.client, "invalidate_entry_cache", None)
+            if callable(inv):
+                inv(self.exec_symbol)
+            entry = float(p.get("sync_entry_price") or 0.0) if p.get("order_type") == "market" else 0.0
+            if entry <= 0:
+                entry = self._avg(signed_net)
             if entry <= 0 and float(p.get("sync_entry_price") or 0.0) > 0:
                 entry = float(p["sync_entry_price"])
             if entry <= 0:
@@ -615,6 +627,9 @@ class BinanceMarginBroker:
                                             float(self._from_exec_price(exit_price, fx_ex)),
                                             float(qty_sum), reason=reason, fee=float(total_fee),
                                             gap_stop=False, bars_held=bars))
+            inv = getattr(self.client, "invalidate_entry_cache", None)
+            if callable(inv):
+                inv(self.exec_symbol)
             self._tracked = None
 
     def track_existing(self, position: Position, fill_ts: int = 0, *,

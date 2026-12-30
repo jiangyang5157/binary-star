@@ -126,6 +126,8 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
     # P1-3: Verify side still matches and re-evaluate plan against Step B's fresh qty
     # so a cancel-race partial fill on the old OCO can NEVER over-close and flip position side.
     if str(pos.side or "").upper() != orig_side:
+        runner._open["needs_protect"] = False
+        setattr(runner, "_blocked_reason", "side_mismatch")
         runner._log("one_shot_side_mismatch", level="error", execution_ref=ref,
                     expected_side=orig_side, actual_side=pos.side, qty=float(pos.qty))
         return
@@ -161,31 +163,47 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
             partial_cid = make_client_order_id(ref + "_ptp")
             filled_q = None
             resolved_order: Optional[dict] = None
-            try:
-                if _accepts_kwarg(partial_fn, "client_order_id"):
-                    filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty, client_order_id=partial_cid)
-                else:
-                    filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty)
-            except AmbiguousOrderError as exc:
-                step_c_ambiguous = True
-                runner._log("one_shot_partial_ambiguous", level="warn", execution_ref=ref,
-                            client_order_id=partial_cid, detail=str(exc)[:160])
-                resolver = getattr(runner.broker, "resolve_submitted_order", None)
-                if callable(resolver) and partial_cid:
-                    try:
-                        ostatus, order = resolver(runner.symbol, partial_cid)
-                        if ostatus == "found" and isinstance(order, dict):
-                            ex_q = float(order.get("executedQty") or 0.0)
-                            if ex_q > 0:
-                                filled_q = ex_q
-                                resolved_order = order
-                                if order.get("orderId") is not None:
-                                    partial_order_id = str(order.get("orderId"))
-                    except Exception:  # noqa: BLE001
-                        filled_q = None
-            except Exception as exc:  # noqa: BLE001
-                filled_q = None
-                runner._log("one_shot_partial_failed", level="warn", execution_ref=ref, detail=str(exc)[:160])
+            # Idempotency guard: if a prior tick/crash already executed _ptp on the exchange, adopt it
+            # instead of submitting a second 70% market close.
+            resolver_pre = getattr(runner.broker, "resolve_submitted_order", None)
+            if callable(resolver_pre) and partial_cid:
+                try:
+                    pre_st, pre_ord = resolver_pre(runner.symbol, partial_cid)
+                    if pre_st == "found" and isinstance(pre_ord, dict) and float(pre_ord.get("executedQty") or 0.0) > 0:
+                        filled_q = float(pre_ord["executedQty"])
+                        resolved_order = pre_ord
+                        if pre_ord.get("orderId") is not None:
+                            partial_order_id = str(pre_ord["orderId"])
+                        runner._log("one_shot_partial_adopted", level="warn", execution_ref=ref,
+                                    client_order_id=partial_cid, qty=filled_q)
+                except Exception:  # noqa: BLE001
+                    pass
+            if filled_q is None:
+                try:
+                    if _accepts_kwarg(partial_fn, "client_order_id"):
+                        filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty, client_order_id=partial_cid)
+                    else:
+                        filled_q = partial_fn(runner.symbol, exit_side, plan.partial_qty)
+                except AmbiguousOrderError as exc:
+                    step_c_ambiguous = True
+                    runner._log("one_shot_partial_ambiguous", level="warn", execution_ref=ref,
+                                client_order_id=partial_cid, detail=str(exc)[:160])
+                    resolver = getattr(runner.broker, "resolve_submitted_order", None)
+                    if callable(resolver) and partial_cid:
+                        try:
+                            ostatus, order = resolver(runner.symbol, partial_cid)
+                            if ostatus == "found" and isinstance(order, dict):
+                                ex_q = float(order.get("executedQty") or 0.0)
+                                if ex_q > 0:
+                                    filled_q = ex_q
+                                    resolved_order = order
+                                    if order.get("orderId") is not None:
+                                        partial_order_id = str(order.get("orderId"))
+                        except Exception:  # noqa: BLE001
+                            filled_q = None
+                except Exception as exc:  # noqa: BLE001
+                    filled_q = None
+                    runner._log("one_shot_partial_failed", level="warn", execution_ref=ref, detail=str(exc)[:160])
             if filled_q is not None and float(filled_q) > 0:
                 split_executed = True
                 partial_filled_qty = float(filled_q)

@@ -5,6 +5,7 @@ Uses acyclic imports from `src.dashboard.api.common` and `src.execution.live_reg
 """
 from __future__ import annotations
 
+import asyncio
 import math
 from typing import Any, Optional
 
@@ -246,46 +247,49 @@ async def dashboard_live_start_all(request: Request) -> dict:
             raise HTTPException(status_code=400, detail="equity_usdt must be a positive number")
 
     current_sessions = {**live_status(), **paper_status()}
-    started: list[dict] = []
-    skipped: list[dict] = []
-    errors: dict[str, str] = {}
+    def _run_starts() -> tuple[list[dict], list[dict], dict[str, str]]:
+        started_l: list[dict] = []
+        skipped_l: list[dict] = []
+        errors_l: dict[str, str] = {}
+        for sym in targets:
+            cur = current_sessions.get(sym) or {}
+            if cur.get("running") or cur.get("stopping"):
+                skipped_l.append({"symbol": sym, "reason": "already_running", "mode": cur.get("mode")})
+                continue
+            base_cfg = dict(presets.get(sym) or {})
+            ov = overrides_norm.get(sym) or {}
+            if base_cfg.get("enabled", True) is False and ov.get("enabled") is not True:
+                skipped_l.append({"symbol": sym, "reason": "disabled"})
+                continue
+            cap_raw = ov.get("cap_usdt", base_cfg.get("cap_usdt"))
+            risk_raw = ov.get("risk_pct", base_cfg.get("risk_pct", 1.0))
+            strat = str(ov.get("strategy_mode", base_cfg.get("strategy_mode", "llm")) or "llm").strip().lower()
+            try:
+                risk_pct = validate_risk_pct(None if risk_raw is None else float(risk_raw))
+                cap_usdt = validate_cap_usdt(None if cap_raw is None else float(cap_raw))
+                if strat != "llm":
+                    raise ValueError(f"unsupported strategy_mode: {strat!r} (only 'llm' is active)")
+                if mode == "paper":
+                    eq = eq_default if ov.get("equity_usdt") is None else float(ov["equity_usdt"])
+                    loop = start_paper_live(
+                        sym, risk_pct_override=risk_pct, cap_usdt=cap_usdt,
+                        equity_usdt=eq, strategy_mode="llm",
+                    )
+                else:
+                    loop = start_live(
+                        sym, risk_pct_override=risk_pct, cap_usdt=cap_usdt,
+                        strategy_mode="llm",
+                    )
+                st = loop.status()
+                started_l.append({
+                    "symbol": sym, "run_id": st.get("run_id"), "mode": mode,
+                    "cap_usdt": cap_usdt, "risk_pct": risk_pct, "strategy_mode": "llm",
+                })
+            except Exception as exc:  # noqa: BLE001
+                errors_l[sym] = str(exc)[:300]
+        return started_l, skipped_l, errors_l
 
-    for sym in targets:
-        cur = current_sessions.get(sym) or {}
-        if cur.get("running") or cur.get("stopping"):
-            skipped.append({"symbol": sym, "reason": "already_running", "mode": cur.get("mode")})
-            continue
-        base_cfg = dict(presets.get(sym) or {})
-        ov = overrides_norm.get(sym) or {}
-        if base_cfg.get("enabled", True) is False and ov.get("enabled") is not True:
-            skipped.append({"symbol": sym, "reason": "disabled"})
-            continue
-        cap_raw = ov.get("cap_usdt", base_cfg.get("cap_usdt"))
-        risk_raw = ov.get("risk_pct", base_cfg.get("risk_pct", 1.0))
-        strat = str(ov.get("strategy_mode", base_cfg.get("strategy_mode", "llm")) or "llm").strip().lower()
-        try:
-            risk_pct = validate_risk_pct(None if risk_raw is None else float(risk_raw))
-            cap_usdt = validate_cap_usdt(None if cap_raw is None else float(cap_raw))
-            if strat != "llm":
-                raise ValueError(f"unsupported strategy_mode: {strat!r} (only 'llm' is active)")
-            if mode == "paper":
-                eq = eq_default if ov.get("equity_usdt") is None else float(ov["equity_usdt"])
-                loop = start_paper_live(
-                    sym, risk_pct_override=risk_pct, cap_usdt=cap_usdt,
-                    equity_usdt=eq, strategy_mode="llm",
-                )
-            else:
-                loop = start_live(
-                    sym, risk_pct_override=risk_pct, cap_usdt=cap_usdt,
-                    strategy_mode="llm",
-                )
-            st = loop.status()
-            started.append({
-                "symbol": sym, "run_id": st.get("run_id"), "mode": mode,
-                "cap_usdt": cap_usdt, "risk_pct": risk_pct, "strategy_mode": "llm",
-            })
-        except Exception as exc:  # noqa: BLE001
-            errors[sym] = str(exc)[:300]
+    started, skipped, errors = await asyncio.to_thread(_run_starts)
 
     _common._action(
         request, "live_start_all", mode=mode,
@@ -310,16 +314,22 @@ async def dashboard_live_stop_all(request: Request) -> dict:
     if req_syms is None:
         targets = sorted(s for s, x in sessions.items() if x.get("running") or x.get("stopping"))
     else:
+        if not isinstance(req_syms, list):
+            raise HTTPException(status_code=400, detail="symbols must be a list")
         targets = [str(s).upper() for s in req_syms]
 
-    stopped: list[str] = []
-    errors: dict[str, str] = {}
-    for sym in targets:
-        try:
-            if stop_live(sym):
-                stopped.append(sym)
-        except Exception as exc:  # noqa: BLE001
-            errors[sym] = str(exc)[:300]
+    def _run_stops() -> tuple[list[str], dict[str, str]]:
+        stopped_l: list[str] = []
+        errors_l: dict[str, str] = {}
+        for sym in targets:
+            try:
+                if stop_live(sym):
+                    stopped_l.append(sym)
+            except Exception as exc:  # noqa: BLE001
+                errors_l[sym] = str(exc)[:300]
+        return stopped_l, errors_l
+
+    stopped, errors = await asyncio.to_thread(_run_stops)
 
     _common._action(request, "live_stop_all", stopped=stopped, errors=errors)
     return {"stopped": stopped, "errors": errors}

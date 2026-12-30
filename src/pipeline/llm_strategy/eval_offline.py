@@ -579,6 +579,7 @@ def evaluate_llm_records(
     timeout_hours: Optional[int] = 72,
     max_fee_r: float = 0.25,
     min_rr_gross: float = 1.0,
+    min_rr_net: Optional[float] = None,
 ) -> dict[str, Any]:
     """Counterfactual + one-position sequential evaluation of persisted LLM runs."""
     sym = str(symbol).upper()
@@ -680,7 +681,7 @@ def evaluate_llm_records(
 
         hg = check_live_hard_guard(
             rec.get("input") or {}, dec, rec.get("facts"), rec.get("sizing"),
-            max_fee_r=max_fee_r, min_rr_gross=min_rr_gross,
+            max_fee_r=max_fee_r, min_rr_gross=min_rr_gross, min_rr_net=min_rr_net,
         )
         if hg["allowed"]:
             counts["hard_guard_allowed"] += 1
@@ -708,7 +709,8 @@ def evaluate_llm_records(
             }
             cf_outcomes.append(row)
         elif s_status == "pending":
-            cf_pending_timeout += 1
+            if sim.get("expired"):
+                cf_pending_timeout += 1
         elif s_status == "open":
             cf_open += 1
         else:
@@ -734,8 +736,9 @@ def evaluate_llm_records(
                 seq_raw_trades.append({"side": sel["side"], **out})
                 seq_raw_busy_until = int(out["exit_ts"])
             elif s_status == "pending":
-                seq_raw_unfilled += 1
-                seq_raw_busy_until = int(sim.get("pending_deadline_ms") or cutoff_ms)
+                if sim.get("expired"):
+                    seq_raw_unfilled += 1
+                seq_raw_busy_until = int(sim.get("invalidated_ts") or sim.get("pending_deadline_ms") or cutoff_ms)
             elif s_status == "open":
                 seq_raw_busy_until = 10**18
 
@@ -748,8 +751,9 @@ def evaluate_llm_records(
                     seq_guard_trades.append({"side": sel["side"], **out})
                     seq_guard_busy_until = int(out["exit_ts"])
                 elif s_status == "pending":
-                    seq_guard_unfilled += 1
-                    seq_guard_busy_until = int(sim.get("pending_deadline_ms") or cutoff_ms)
+                    if sim.get("expired"):
+                        seq_guard_unfilled += 1
+                    seq_guard_busy_until = int(sim.get("invalidated_ts") or sim.get("pending_deadline_ms") or cutoff_ms)
                 elif s_status == "open":
                     seq_guard_busy_until = 10**18
 
@@ -804,6 +808,7 @@ def evaluate_llm_records(
         "hard_guard": {
             "max_fee_r": max_fee_r,
             "min_rr_gross": min_rr_gross,
+            "min_rr_net": min_rr_net,
             "block_reasons": dict(sorted(hard_guard_block_reasons.items())),
         },
         "rationale_citations": citations,

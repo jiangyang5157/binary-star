@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block body_class %}v2-page{% endblock %}
 {% block title %}Tools — BinaryStar{% endblock %}
 
 {% block content %}
@@ -80,10 +81,10 @@
     </div>
   </div>
   <div class="grid grid-2" style="gap:var(--sp-3)">
-    <div class="field"><label class="lbl" for="q-entry">Entry</label><input class="input" id="q-entry" value=""></div>
-    <div class="field"><label class="lbl" for="q-sl">Stop loss</label><input class="input" id="q-sl" value=""></div>
-    <div class="field"><label class="lbl" for="q-tp">Take profit (optional)</label><input class="input" id="q-tp" value=""></div>
-    <div class="field"><label class="lbl" for="q-risk">Risk (USDT)</label><input class="input" id="q-risk" value=""></div>
+    <div class="field"><label class="lbl" for="q-entry">Entry</label><input class="input" id="q-entry" inputmode="decimal" value=""></div>
+    <div class="field"><label class="lbl" for="q-sl">Stop loss</label><input class="input" id="q-sl" inputmode="decimal" value=""></div>
+    <div class="field"><label class="lbl" for="q-tp">Take profit (optional)</label><input class="input" id="q-tp" inputmode="decimal" value=""></div>
+    <div class="field"><label class="lbl" for="q-risk">Risk (USDT)</label><input class="input" id="q-risk" inputmode="decimal" value=""></div>
   </div>
   <div class="row">
     <button class="btn primary" id="q-calc">Calculate</button>
@@ -99,4 +100,4 @@
 
 {% endblock %}
 
-{% block scripts %}<script src="{{ static_url('forecast_chart.js') }}"></script><script src="{{ static_url('tools.js') }}"></script><script src="{{ static_url('llm_strategy.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ static_url('dash_core.js') }}"></script><script src="{{ static_url('forecast_chart.js') }}"></script><script src="{{ static_url('tools.js') }}"></script><script src="{{ static_url('llm_strategy.js') }}"></script>{% endblock %}

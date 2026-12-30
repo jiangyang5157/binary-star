@@ -150,11 +150,12 @@ def build_live_view(record: dict, *, now_ms: Optional[int] = None) -> tuple[Deci
     err = intent.validation_error()
     if err:
         raise LiveSubmitError(f"execution contract rejects the LLM order: {err}")
+    from src.execution.executor import effective_risk_per_unit
     ex = load_executor_config(symbol)
     size = preview_sizing(intent, ex, cap_usdt=cap)
     if not size.ok or size.qty <= 0:
         raise LiveSubmitError(f"cannot size live order: {size.reason or 'qty is zero or below min_order_qty'}")
-    effective_delta = abs(limit_price - stop_loss) + 2.0 * ex.taker_fee_rate * limit_price
+    effective_delta = effective_risk_per_unit(limit_price, stop_loss, ex, order_type="limit")
     binding = "risk" if risk_budget / effective_delta <= cap / limit_price else "notional"
     view = DecisionView(
         symbol=symbol,

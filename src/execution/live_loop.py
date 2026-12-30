@@ -437,10 +437,7 @@ class LiveLoop:
                 sizing = None
             if sizing is not None and not getattr(sizing, "ok", False):
                 return
-            current_price = (
-                float(self.last_mark_price) if float(self.last_mark_price or 0.0) > 0
-                else (float(getattr(v.intent, "entry_ref", 0) or 0) or None)
-            )
+            current_price = float(self.last_mark_price) if float(self.last_mark_price or 0.0) > 0 else None
             policy = getattr(self, "policy", None)
             one_shot_cfg = getattr(policy, "one_shot_cfg", None)
             cfg = getattr(self, "cfg", None)
@@ -542,6 +539,9 @@ class LiveLoop:
             if cycle_due and self._cycle_backoff_allows(ts, now):
                 self.last_cycle_at = now
                 cycle_started_ms = int(time.time() * 1000)
+                with self._cycle_lock:
+                    self._cycle_in_flight_ts = int(ts)
+                    self._cycle_stage = "feed"
                 try:
                     with log_scope(run_id=self.run_id, symbol=self.symbol):
                         cyc_res = self.cycle_fn(self.symbol, self.cfg, ts)
@@ -587,6 +587,10 @@ class LiveLoop:
                     log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
                               run_id=self.run_id, decision_ts=ts, error=str(exc)[:300],
                               retries=self._cycle_fail_count, mode="paper")
+                finally:
+                    with self._cycle_lock:
+                        self._cycle_in_flight_ts = None
+                        self._cycle_stage = None
             # Reload after cycle_fn: it may have fetched missing bars or written a new decision.
             if cycle_ran:
                 bars_after = self._load_recent_paper_klines(micro_tf, ts)
@@ -656,7 +660,6 @@ class LiveLoop:
                                        "checks": list(v.checks or ()),
                                        "rationale": str(getattr(v, "rationale", "") or ""),
                                        "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
-                self._notify_order_intent(v)
             log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
                       decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4),
                       async_cycle=True)
@@ -744,7 +747,8 @@ class LiveLoop:
             # (or after an async cycle completes so cap-blank sizing sees fresh equity before entry).
             if (not self._equity_initialized) or cycle_runnable or async_completed:
                 self._refresh_equity("start" if not self._equity_initialized else "cycle", now)
-            # Notify actionable new decision BEFORE runner.on_bar consumes an immediate MARKET entry.
+            # Notify actionable new decision BEFORE runner.on_bar consumes an immediate MARKET entry
+            # (and AFTER _refresh_equity so cap-blank sizing & email see fresh equity).
             v_pre = self._latest_decision(now)
             if v_pre is not None and (self._last_decision or {}).get("decision_ref") != v_pre.decision_ref:
                 self._last_decision = {"ts": int(v_pre.ts), "action": v_pre.action,
@@ -763,6 +767,9 @@ class LiveLoop:
                 else:
                     self.last_cycle_at = now
                     cycle_started_ms = int(time.time() * 1000)
+                    with self._cycle_lock:
+                        self._cycle_in_flight_ts = int(ts)
+                        self._cycle_stage = "feed"
                     try:
                         with log_scope(run_id=self.run_id, symbol=self.symbol):
                             cyc_res = self.cycle_fn(self.symbol, self.cfg, ts)
@@ -806,9 +813,11 @@ class LiveLoop:
                         log_event(_STAGE, "decision_cycle_error", level="error", symbol=self.symbol,
                                   run_id=self.run_id, decision_ts=ts, error=str(exc)[:300],
                                   retries=self._cycle_fail_count)
+                    finally:
+                        with self._cycle_lock:
+                            self._cycle_in_flight_ts = None
+                            self._cycle_stage = None
                     self.runner.on_bar(bar)
-            elif async_completed:
-                self.runner.on_bar(bar)
             # actual audit for newly closed fills (also on non-cycle ticks)
             closed = len(self.ledger.closed_trades())
             if closed != self.last_audit_count:

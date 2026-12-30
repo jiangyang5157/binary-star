@@ -98,7 +98,7 @@ def call_deepseek(
         "model": params["model"],
         "messages": messages,
         "temperature": float(params.get("temperature", 0.0)),
-        "max_tokens": int(params.get("max_tokens", 900)),
+        "max_tokens": int(params.get("max_tokens") or params.get("max_output_tokens") or 900),
     }
     resp_fmt = params.get("response_format", {"type": "json_object"})
     if resp_fmt is not None:
@@ -187,7 +187,7 @@ def _messages_to_gemini_body(messages: list[dict[str, str]], params: dict[str, A
     mime_type = params.get("response_mime_type", "application/json")
     gen_cfg: dict[str, Any] = {
         "temperature": float(params.get("temperature", 0.0)),
-        "maxOutputTokens": int(params.get("max_tokens", 8192)),
+        "maxOutputTokens": int(params.get("max_tokens") or params.get("max_output_tokens") or 8192),
     }
     if mime_type:
         gen_cfg["responseMimeType"] = str(mime_type)
@@ -389,14 +389,22 @@ def call_llm(
         fb_params = dict(fb)
         fb_params.setdefault("provider", fb_provider)
         fb_params.setdefault("base_url", default_base_url_for(fb_provider))
+        for fmt_key in ("response_format", "structured_output", "response_mime_type"):
+            if fmt_key in params and fmt_key not in fb_params:
+                fb_params[fmt_key] = params[fmt_key]
         try:
             res = _dispatch_provider(fb_provider, messages, fb_params, session=session)
         except LLMClientError as fb_exc:
+            both_transient = (
+                (primary_exc.retryable and not primary_exc.is_rate_limit)
+                or (fb_exc.retryable and not fb_exc.is_rate_limit)
+            )
+            is_rl = bool(primary_exc.is_rate_limit and not (fb_exc.retryable and not fb_exc.is_rate_limit))
             raise LLMClientError(
                 f"primary({provider}) failed: {primary_exc}; fallback({fb_provider}) failed: {fb_exc}",
                 status_code=fb_exc.status_code or primary_exc.status_code,
-                retryable=True,
-                is_rate_limit=bool(primary_exc.is_rate_limit and fb_exc.is_rate_limit),
+                retryable=bool(both_transient),
+                is_rate_limit=is_rl,
             ) from fb_exc
         res["provider_used"] = fb_provider
         res["model_used"] = str(fb_params.get("model") or "")
