@@ -1156,7 +1156,18 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
   .ov-flow-desktop { display: none; }
   .ov-mflow { display: block; }
   .ov-curve-svg { height: 92px; }
-  .ov-curve-pill { padding: 3.5px 7px; font-size: 10px; }
+  .ov-pulse-bar { gap: 6px; }
+  .ov-curve-pills {
+    display: flex; flex-wrap: nowrap; width: 100%;
+    overflow-x: auto; -webkit-overflow-scrolling: touch;
+    scrollbar-width: none; gap: 4px;
+  }
+  .ov-curve-pills::-webkit-scrollbar { display: none; }
+  .ov-curve-pill {
+    flex: 1 0 auto; justify-content: center; white-space: nowrap;
+    padding: 4px 6px; gap: 3.5px; font-size: 9.5px;
+  }
+  .ov-curve-pill .ov-attr-dot { width: 5px; height: 5px; }
   .ov-flow-dock { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
