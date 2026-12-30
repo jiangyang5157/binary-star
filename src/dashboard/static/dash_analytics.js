@@ -218,10 +218,35 @@
             load();
           };
         });
-        var g = Object.keys(d.by_outcome || {}).map(function (k) { return Object.assign({name: "Outcome · " + k.toUpperCase()}, d.by_outcome[k]); })
-          .concat(Object.keys(d.by_side || {}).map(function (k) { return Object.assign({name: "Side · " + k.toUpperCase()}, d.by_side[k]); }))
-          .concat(Object.keys(d.by_order_type || {}).filter(function (k) { return k !== "unknown"; }).map(function (k) { return Object.assign({name: "Order · " + k.toUpperCase()}, d.by_order_type[k]); }));
-        document.getElementById("p2-groups").innerHTML = tableRows(g);
+        function renderGroupSections(data) {
+          var sections = [
+            {title: "Outcome", map: data.by_outcome || {}, fmtKey: function (k) { return outcomeBadge(k); }},
+            {title: "Side", map: data.by_side || {}, fmtKey: function (k) { return sideBadge(k); }},
+            {title: "Order Type", map: data.by_order_type || {}, skip: "unknown", fmtKey: function (k) { return badge(String(k || "").toUpperCase(), String(k).toLowerCase() === "limit" ? "gold" : "neutral"); }}
+          ];
+          var htmlRows = [];
+          sections.forEach(function (sec) {
+            var ks = Object.keys(sec.map).filter(function (k) { return !sec.skip || k !== sec.skip; });
+            if (!ks.length) return;
+            htmlRows.push('<tr class="grp-sec-row"><td colspan="4">' + esc(sec.title) + '</td></tr>');
+            ks.forEach(function (k) {
+              var r = sec.map[k] || {};
+              var nr = Number(r.net_r || 0);
+              var rCls = nr > 1e-6 ? "ok" : (nr < -1e-6 ? "bad" : "muted");
+              var winStr = r.win_rate == null ? "—" : (r.win_rate * 100).toFixed(1) + "%";
+              htmlRows.push(
+                '<tr>' +
+                  '<td data-label="' + esc(sec.title) + '">' + sec.fmtKey(k) + '</td>' +
+                  '<td class="num mono" data-label="n">' + esc(r.n) + '</td>' +
+                  '<td class="num mono ' + rCls + '" data-label="Net R">' + esc(rowNum(nr)) + 'R</td>' +
+                  '<td class="num mono" data-label="Win">' + esc(winStr) + '</td>' +
+                '</tr>'
+              );
+            });
+          });
+          return htmlRows.length ? htmlRows.join("") : '<tr><td colspan="4" class="muted">No data</td></tr>';
+        }
+        document.getElementById("p2-groups").innerHTML = renderGroupSections(d);
         var audLink = document.getElementById("p2-audits-link");
         if (audLink) audLink.href = "/audits" + (sym ? "?symbol=" + encodeURIComponent(sym) : "");
       } catch (e) {
