@@ -31,11 +31,13 @@ from .contract import (
     load_llm_strategy_config,
 )
 from .input import (
+    DEFAULT_PAYLOAD_PROFILE,
     _resolve_profile_tfs,
     build_llm_prompt_payload,
     build_llm_strategy_input,
     canonical_json,
     make_account_context,
+    normalize_payload_profile,
     sha256_text,
 )
 from .validation import check_live_hard_guard, compute_facts, size_proposal, validate_proposal
@@ -71,8 +73,13 @@ def prompt_hash(text: str) -> str:
     return sha256_text(text)
 
 
-def build_messages(prompt_text: str, input_payload: dict) -> list[dict[str, str]]:
-    compact = build_llm_prompt_payload(input_payload)
+def build_messages(
+    prompt_text: str,
+    input_payload: dict,
+    *,
+    payload_profile: str = DEFAULT_PAYLOAD_PROFILE,
+) -> list[dict[str, str]]:
+    compact = build_llm_prompt_payload(input_payload, profile=payload_profile)
     user = ("Frozen LLMStrategyInput/v1 follows. Use only this JSON as evidence.\n\n"
             + canonical_json(compact))
     return [{"role": "system", "content": prompt_text}, {"role": "user", "content": user}]
@@ -117,7 +124,8 @@ def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
     prompt_text = load_prompt_text(lcfg)
     ph = prompt_hash(prompt_text)
     prompt_id = str(lcfg.get("prompt_id") or PROMPT_ID)
-    messages = build_messages(prompt_text, inp)
+    payload_profile = normalize_payload_profile(lcfg.get("payload_profile"))
+    messages = build_messages(prompt_text, inp, payload_profile=payload_profile)
     model_id = str(lcfg.get("model") or "deepseek-flash")
     provider = infer_provider({"provider": lcfg.get("provider"), "model": model_id})
     params = {

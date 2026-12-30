@@ -78,7 +78,9 @@ def main() -> int:
 
     # Active LLM Strategy + Light Gate + One-Shot ExitPolicy validation
     try:
+        from src.pipeline.llm_strategy.input import normalize_payload_profile
         llm_cfg = load_llm_strategy_config()
+        p_prof = normalize_payload_profile(llm_cfg.get("payload_profile"))
         prompt_path = ROOT / str(llm_cfg.get("prompt_path") or "")
         if not prompt_path.is_file():
             errors.append(f"llm_strategy.yaml prompt_path missing: {prompt_path}")
@@ -100,7 +102,7 @@ def main() -> int:
                     fb_note = f" fallback={fb_prov}/{fb_model}"
             print(
                 f"llm_strategy: OK (provider={llm_cfg.get('provider')} model={llm_cfg.get('model')} "
-                f"prompt={llm_cfg.get('prompt_id')} temp={llm_cfg.get('temperature')} "
+                f"prompt={llm_cfg.get('prompt_id')} payload={p_prof} temp={llm_cfg.get('temperature')} "
                 f"thinking={llm_cfg.get('thinking')}/{llm_cfg.get('reasoning_effort')}{fb_note})"
             )
         lg = load_light_gate_config()
@@ -158,8 +160,8 @@ def main() -> int:
 
     for w in warnings:
         print("WARN", w)
-    for e in errors:
-        print("ERROR", e)
+    for err in errors:
+        print("ERROR", err)
     print(f"done: errors={len(errors)} warnings={len(warnings)}")
     return 1 if errors else 0
 

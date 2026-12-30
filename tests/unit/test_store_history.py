@@ -191,23 +191,26 @@ def test_ensure_window_history_historical_ts_no_invalid_derived_start(tmp_path):
 
 def test_ensure_history_backfills_derived_head_and_tail(tmp_path):
     """raw 向前回填（如 43 天）时，派生也要补前段；新 ts 也要补最新段；覆盖已足则不再拉。"""
+    import time
     cfg = _cfg(tmp_path)
-    end = START + 10 * 86_400_000
+    # Keep 10-day test window strictly inside Binance's rolling 29-day OI retention window.
+    base_start = ((int(time.time() * 1000) // 86_400_000) - 12) * 86_400_000
+    end = base_start + 10 * 86_400_000
     # 先只有最近 2 天的派生
-    history.ensure_history(SYMBOL, cfg, start_ms=START + 8 * 86_400_000, end_ms=end,
+    history.ensure_history(SYMBOL, cfg, start_ms=base_start + 8 * 86_400_000, end_ms=end,
                            client=FakeBinance(), log=False)
-    assert history.load_derived(SYMBOL, "open_interest", cfg)[0]["ts"] >= START + 8 * 86_400_000
+    assert history.load_derived(SYMBOL, "open_interest", cfg)[0]["ts"] >= base_start + 8 * 86_400_000
     # 现在回填到 10 天前：klines 头部 + derived 前段都要补
     client = FakeBinance()
-    st = history.ensure_history(SYMBOL, cfg, start_ms=START, end_ms=end, client=client, log=False)
-    assert history.load_klines(SYMBOL, "15m", cfg)[0]["open_time"] == START
+    st = history.ensure_history(SYMBOL, cfg, start_ms=base_start, end_ms=end, client=client, log=False)
+    assert history.load_klines(SYMBOL, "15m", cfg)[0]["open_time"] == base_start
     oi = history.load_derived(SYMBOL, "open_interest", cfg)
-    assert oi[0]["ts"] == START and oi[-1]["ts"] == end
-    assert [c for c in client.calls if c[0] == "oi"] == [("oi", START, end)]
+    assert oi[0]["ts"] == base_start and oi[-1]["ts"] == end
+    assert [c for c in client.calls if c[0] == "oi"] == [("oi", base_start, end)]
     assert st["derived"]["open_interest"]["fetched"] > 0
     # 再跑一次：覆盖已足 → 0 次拉取（含派生）
     client2 = FakeBinance()
-    st2 = history.ensure_history(SYMBOL, cfg, start_ms=START, end_ms=end, client=client2, log=False)
+    st2 = history.ensure_history(SYMBOL, cfg, start_ms=base_start, end_ms=end, client=client2, log=False)
     assert st2["fetched"] == 0 and client2.calls == []
 
 

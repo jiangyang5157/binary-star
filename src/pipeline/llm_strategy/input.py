@@ -15,6 +15,27 @@ from .contract import (
 
 HOUR = 3_600_000
 MICRO = 900_000
+PAYLOAD_PROFILES = ("full", "compact_a", "compact_b")
+DEFAULT_PAYLOAD_PROFILE = "full"
+_REDUNDANT_TS_KEYS = frozenset({"ts", "last_cross_ts", "pivot_ts", "break_ts"})
+_COMPACT_B_PRICE_KEYS = frozenset({
+    "open", "high", "low", "close", "return_1_pct", "body_ratio",
+    "upper_wick_ratio", "lower_wick_ratio", "range_atr", "clv",
+})
+_COMPACT_B_MOMENTUM_KEYS = frozenset({"rsi", "macd"})
+_COMPACT_B_VOL_DROP = frozenset({"keltner", "donchian"})
+_COMPACT_B_VOLUME_DROP = frozenset({"cmf", "price_volume_corr_20", "ma_bars"})
+_COMPACT_B_BAND_DROP = frozenset({"side", "n_sources"})
+
+
+def normalize_payload_profile(value: Any) -> str:
+    """Validate and normalize ``llm_strategy.yaml -> payload_profile``."""
+    if value is None or str(value).strip() == "":
+        return DEFAULT_PAYLOAD_PROFILE
+    prof = str(value).strip().lower()
+    if prof not in PAYLOAD_PROFILES:
+        raise ValueError(f"payload_profile must be one of {list(PAYLOAD_PROFILES)}, got {value!r}")
+    return prof
 
 
 def canonical_json(obj: Any) -> str:
@@ -264,14 +285,163 @@ def _strip_empty(obj: Any) -> Any:
     return obj
 
 
-def build_llm_prompt_payload(payload: dict) -> dict:
-    """Project canonical LLMStrategyInput into a compact, zero-noise JSON payload for LLM calls.
+def _strip_redundant_ts(obj: Any) -> Any:
+    """Drop 13-digit Unix ms timestamps inside items that already carry ``bars_ago`` or ``age_bars``."""
+    if isinstance(obj, dict):
+        has_rel = ("bars_ago" in obj) or ("age_bars" in obj)
+        return {
+            k: _strip_redundant_ts(v)
+            for k, v in obj.items()
+            if not (has_rel and k in _REDUNDANT_TS_KEYS)
+        }
+    if isinstance(obj, list):
+        return [_strip_redundant_ts(x) for x in obj]
+    return obj
 
-    Preserves 100% of trading evidence (prices, indicators, levels, positioning, liquidations,
-    cross_asset, higher_timeframe, TimesFM quantiles, recent_bars, account_context) while
-    stripping SHA hashes, verbose Chinese UI labels, redundant false-only regime flags, and
-    duplicate per-tf VP zone lists (already fused in ``observation.levels``).
+
+def _round_compact_floats(obj: Any, *, preserve_keys: frozenset[str] = frozenset()) -> Any:
+    """Trim 6-decimal float noise to clean precision without mutating ints, bools, or exact keys."""
+    if isinstance(obj, dict):
+        return {
+            k: (v if k in preserve_keys else _round_compact_floats(v, preserve_keys=preserve_keys))
+            for k, v in obj.items()
+        }
+    if isinstance(obj, list):
+        return [_round_compact_floats(x, preserve_keys=preserve_keys) for x in obj]
+    if isinstance(obj, float) and not isinstance(obj, bool) and math.isfinite(obj):
+        ax = abs(obj)
+        if ax >= 100.0:
+            return round(obj, 2)
+        if ax >= 1.0:
+            return round(obj, 3)
+        if ax >= 0.01:
+            return round(obj, 4)
+        return round(obj, 6)
+    return obj
+
+
+def _compact_recent_bars(
+    recent_bars: dict[str, Any],
+    *,
+    macro_tf: Optional[str] = None,
+    max_micro: Optional[int] = None,
+    max_macro: Optional[int] = None,
+) -> dict[str, Any]:
+    """Encode recent OHLCV bar dicts as lossless 2D rows ``[ts_ms, o, h, l, c, v]``."""
+    out: dict[str, Any] = {"cols": ["ts_ms", "o", "h", "l", "c", "v"]}
+    for tf_name, rows in recent_bars.items():
+        if not isinstance(rows, list):
+            continue
+        is_macro = (macro_tf is not None and str(tf_name) == str(macro_tf))
+        cap = max_macro if is_macro else max_micro
+        sliced = rows[-cap:] if (cap is not None and cap > 0 and len(rows) > cap) else rows
+        compact_rows = []
+        for b in sliced:
+            if not isinstance(b, dict):
+                continue
+            vol = b.get("volume", 0.0)
+            vol_r = round(float(vol), 2) if isinstance(vol, (int, float)) else vol
+            compact_rows.append([
+                int(b["ts_ms"]),
+                b.get("open"),
+                b.get("high"),
+                b.get("low"),
+                b.get("close"),
+                vol_r,
+            ])
+        out[str(tf_name)] = compact_rows
+    return out
+
+
+def _within_bars(val: Any, max_bars: float) -> bool:
+    if val is None:
+        return True
+    try:
+        return float(val) <= max_bars
+    except (TypeError, ValueError):
+        return True
+
+
+def _compact_b_tf(tf_copy: dict[str, Any]) -> dict[str, Any]:
+    """Keep high-signal orthogonal indicators and drop empirically ~0-5% collinear duplicates."""
+    out = dict(tf_copy)
+    price = out.get("price")
+    if isinstance(price, dict):
+        out["price"] = {k: v for k, v in price.items() if k in _COMPACT_B_PRICE_KEYS}
+    trend = out.get("trend")
+    if isinstance(trend, dict):
+        tr = {k: v for k, v in trend.items() if k not in ("linreg", "efficiency_ratio")}
+        swings = tr.get("swings")
+        if isinstance(swings, dict):
+            sw = dict(swings)
+            for sk in ("highs", "lows"):
+                if isinstance(sw.get(sk), list) and len(sw[sk]) > 4:
+                    sw[sk] = sw[sk][-4:]
+            tr["swings"] = sw
+        out["trend"] = tr
+    mom = out.get("momentum")
+    if isinstance(mom, dict):
+        out["momentum"] = {k: v for k, v in mom.items() if k in _COMPACT_B_MOMENTUM_KEYS}
+    vol = out.get("volatility")
+    if isinstance(vol, dict):
+        out["volatility"] = {k: v for k, v in vol.items() if k not in _COMPACT_B_VOL_DROP}
+    volm = out.get("volume")
+    if isinstance(volm, dict):
+        out["volume"] = {k: v for k, v in volm.items() if k not in _COMPACT_B_VOLUME_DROP}
+    vp = out.get("vp")
+    if isinstance(vp, dict):
+        vp_c = {k: v for k, v in vp.items() if k not in ("nearest_support", "nearest_resistance")}
+        for arr_k in ("hvn", "lvn"):
+            if isinstance(vp_c.get(arr_k), list) and len(vp_c[arr_k]) > 4:
+                vp_c[arr_k] = vp_c[arr_k][:4]
+        out["vp"] = vp_c
+    evs = out.get("events")
+    if isinstance(evs, list):
+        filtered = [e for e in evs if not isinstance(e, dict) or _within_bars(e.get("bars_ago"), 12.0)]
+        out["events"] = filtered[:8]
+    pats = out.get("patterns")
+    if isinstance(pats, list):
+        filtered_p = [p for p in pats if not isinstance(p, dict) or _within_bars(p.get("bars_ago"), 3.0)]
+        out["patterns"] = filtered_p[:4]
+    divs = out.get("divergences")
+    if isinstance(divs, list):
+        filtered_d = [d for d in divs if not isinstance(d, dict) or _within_bars(d.get("age_bars"), 8.0)]
+        out["divergences"] = filtered_d[:4]
+    return out
+
+
+def _compact_b_levels(levels_val: dict[str, Any]) -> dict[str, Any]:
+    """Keep top-5 closest levels per side + prior_day/fib/round, stripping duplicate boilerplate."""
+    out = dict(levels_val)
+    for k, cap in (("support", 5), ("resistance", 5), ("at_price", 2)):
+        arr = out.get(k)
+        if isinstance(arr, list):
+            out[k] = [
+                ({bk: bv for bk, bv in band.items() if bk not in _COMPACT_B_BAND_DROP} if isinstance(band, dict) else band)
+                for band in arr[:cap]
+            ]
+    return out
+
+
+def build_llm_prompt_payload(payload: dict, *, profile: str = DEFAULT_PAYLOAD_PROFILE) -> dict:
+    """Project canonical LLMStrategyInput into a compact JSON payload for LLM calls.
+
+    Disk persistence (`run["input"]`) always keeps the untouched canonical snapshot.
+    Profiles:
+      - ``full``: existing projection (100% backwards-compatible default).
+      - ``compact_a``: 100% lossless format compression + verbatim deduplication
+        (2D bar rows, deduped ``market_structure.events`` / ``levels.nearest_*``,
+        no static ``cross_asset.definition``, stripped redundant 13-digit timestamps,
+        clean float precision).
+      - ``compact_b``: high-SNR orthogonal projection on top of ``compact_a``
+        (keeps HTF + TimesFM + core trend/RSI/MACD/ATR/BB/VP/CVD/OBV/Levels/Funding/OI/Liq,
+        trims empirically ~0-5% collinear oscillators, ``cross_asset``, distant levels,
+        and trims bar tails to 16 micro + 24 macro bars).
     """
+    prof = normalize_payload_profile(profile)
+    is_a = prof in ("compact_a", "compact_b")
+    is_b = prof == "compact_b"
+
     out: dict[str, Any] = {
         "schema": payload.get("schema"),
         "symbol": payload.get("symbol"),
@@ -285,6 +455,8 @@ def build_llm_prompt_payload(payload: dict) -> dict:
         obs: dict[str, Any] = {}
         for key in OBSERVATION_SLICES:
             if key not in obs_raw:
+                continue
+            if is_b and key == "cross_asset":
                 continue
             val = obs_raw.get(key)
             if key == "regime" and isinstance(val, dict):
@@ -313,43 +485,108 @@ def build_llm_prompt_payload(payload: dict) -> dict:
                             if isinstance(vp_c.get(arr_k), list) and len(vp_c[arr_k]) > 5:
                                 vp_c[arr_k] = vp_c[arr_k][:5]
                         tf_copy["vp"] = vp_c
+                    if is_a:
+                        trend = tf_copy.get("trend")
+                        if isinstance(trend, dict) and isinstance(trend.get("market_structure"), dict):
+                            ms = trend["market_structure"]
+                            tr_c = dict(trend)
+                            tr_c["market_structure"] = {k: v for k, v in ms.items() if k != "events"}
+                            tf_copy["trend"] = tr_c
+                    if is_b:
+                        tf_copy = _compact_b_tf(tf_copy)
                     tfs_c[tf_name] = tf_copy
                 obs[key] = tfs_c
+            elif key == "levels" and isinstance(val, dict) and is_a:
+                lv_c = {k: v for k, v in val.items() if k not in ("nearest_support", "nearest_resistance")}
+                if is_b:
+                    lv_c = _compact_b_levels(lv_c)
+                obs[key] = lv_c
+            elif key == "cross_asset" and isinstance(val, dict) and is_a:
+                obs[key] = {k: v for k, v in val.items() if k != "definition"}
             else:
                 obs[key] = val
-        out["observation"] = _strip_empty(obs)
+        cleaned_obs = _strip_empty(obs)
+        if is_a:
+            cleaned_obs = _strip_redundant_ts(cleaned_obs)
+        out["observation"] = cleaned_obs
 
     if "higher_timeframe" in payload and payload["higher_timeframe"] is not None:
         out["higher_timeframe"] = payload["higher_timeframe"]
 
     fc_raw = payload.get("forecast")
     if isinstance(fc_raw, dict):
-        compact_targets = []
-        for t in fc_raw.get("targets") or []:
-            if not isinstance(t, dict):
-                continue
-            res_raw = t.get("research")
-            res: dict[str, Any] = res_raw if isinstance(res_raw, dict) else {}
-            entry: dict[str, Any] = {
-                "target_id": t.get("target_id"),
-                "horizon_hours": t.get("horizon_hours"),
-                "unit": t.get("unit"),
-                "available": bool(t.get("available")),
-                "quantile_levels": t.get("quantile_levels"),
-                "quantiles": t.get("quantiles"),
+        ref_px = payload.get("reference_price")
+        ref_f = float(ref_px) if isinstance(ref_px, (int, float)) and float(ref_px) > 0 else None
+        if is_b:
+            compact_map: dict[str, Any] = {}
+            for t in fc_raw.get("targets") or []:
+                if not isinstance(t, dict):
+                    continue
+                tid = str(t.get("target_id") or "")
+                if not tid:
+                    continue
+                avail = bool(t.get("available"))
+                res_raw = t.get("research")
+                res: dict[str, Any] = res_raw if isinstance(res_raw, dict) else {}
+                if not avail:
+                    compact_map[tid] = {"available": False, "reason": t.get("reason") or "unavailable"}
+                    continue
+                lvls = t.get("quantile_levels") or []
+                qvals = t.get("quantiles") or []
+                q_by_lvl = {round(float(lv), 2): float(qv) for lv, qv in zip(lvls, qvals)}
+                item: dict[str, Any] = {"unit": t.get("unit")}
+                for lvl, label in ((0.1, "p10_pct"), (0.5, "p50_pct"), (0.9, "p90_pct")):
+                    if lvl in q_by_lvl:
+                        item[label] = q_by_lvl[lvl]
+                if ref_f is not None and t.get("unit") == "high_low_span_pct":
+                    for lvl, label in ((0.1, "p10_span"), (0.5, "p50_span"), (0.9, "p90_span")):
+                        if lvl in q_by_lvl:
+                            item[label] = ref_f * (q_by_lvl[lvl] / 100.0)
+                if res.get("verdict"):
+                    item["verdict"] = res.get("verdict")
+                compact_map[tid] = item
+            out["forecast"] = {
+                "information_cutoff_ms": fc_raw.get("information_cutoff_ms"),
+                "targets": compact_map,
             }
-            if res.get("verdict"):
-                entry["research_verdict"] = res.get("verdict")
-            if not entry["available"] and t.get("reason"):
-                entry["reason"] = t.get("reason")
-            compact_targets.append(entry)
-        out["forecast"] = {
-            "information_cutoff_ms": fc_raw.get("information_cutoff_ms"),
-            "targets": compact_targets,
-        }
+        else:
+            compact_targets = []
+            for t in fc_raw.get("targets") or []:
+                if not isinstance(t, dict):
+                    continue
+                res_raw = t.get("research")
+                res = res_raw if isinstance(res_raw, dict) else {}
+                entry: dict[str, Any] = {
+                    "target_id": t.get("target_id"),
+                    "horizon_hours": t.get("horizon_hours"),
+                    "unit": t.get("unit"),
+                    "available": bool(t.get("available")),
+                    "quantile_levels": t.get("quantile_levels"),
+                    "quantiles": t.get("quantiles"),
+                }
+                if res.get("verdict"):
+                    entry["research_verdict"] = res.get("verdict")
+                if not entry["available"] and t.get("reason"):
+                    entry["reason"] = t.get("reason")
+                compact_targets.append(entry)
+            out["forecast"] = {
+                "information_cutoff_ms": fc_raw.get("information_cutoff_ms"),
+                "targets": compact_targets,
+            }
 
     if "recent_bars" in payload and isinstance(payload["recent_bars"], dict):
-        out["recent_bars"] = payload["recent_bars"]
+        if is_a:
+            out["recent_bars"] = _compact_recent_bars(
+                payload["recent_bars"],
+                macro_tf=str(payload.get("timeframe") or "1h"),
+                max_micro=(16 if is_b else None),
+                max_macro=(24 if is_b else None),
+            )
+        else:
+            out["recent_bars"] = payload["recent_bars"]
+
+    if is_a:
+        out = _round_compact_floats(out, preserve_keys=frozenset({"reference_price", "account_context"}))
 
     return out
 

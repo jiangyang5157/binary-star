@@ -42,7 +42,13 @@ from .client import (
     normalize_thinking,
 )
 from .contract import PROMPT_ID, RUN_SCHEMA, VALIDATOR_VERSION, load_llm_strategy_config
-from .input import build_llm_strategy_input, canonical_json, make_account_context, sha256_text
+from .input import (
+    build_llm_strategy_input,
+    canonical_json,
+    make_account_context,
+    normalize_payload_profile,
+    sha256_text,
+)
 from .validation import check_live_hard_guard
 
 HOUR = 3_600_000
@@ -315,12 +321,14 @@ def run_offline_cutoff(
     llm_call: Optional[Callable[[list[dict], dict], dict]] = None,
     gate_info: Optional[dict] = None,
     prompt_path: Optional[str] = None,
+    payload_profile: Optional[str] = None,
 ) -> tuple[dict, bool]:
     """Run (or reuse cached) LLM decision at one historical cutoff. Returns (record, from_cache)."""
     sym = str(symbol).upper()
     lcfg = dict(load_llm_strategy_config())
     if prompt_path:
         lcfg["prompt_path"] = str(prompt_path)
+    p_profile = normalize_payload_profile(payload_profile if payload_profile is not None else lcfg.get("payload_profile"))
     prompt_id = Path(str(lcfg.get("prompt_path") or "")).stem or PROMPT_ID
     view = build_historical_forecast_view(sym, cutoff_ms, cfg, include_forecast=include_forecast)
     if view is None:
@@ -335,7 +343,7 @@ def run_offline_cutoff(
     )
     prompt_text = runner.load_prompt_text(lcfg)
     ph = runner.prompt_hash(prompt_text)
-    messages = runner.build_messages(prompt_text, inp)
+    messages = runner.build_messages(prompt_text, inp, payload_profile=p_profile)
     model_id = str(lcfg.get("model") or "deepseek-flash")
     provider = infer_provider({"provider": lcfg.get("provider"), "model": model_id})
     params = {
@@ -438,8 +446,9 @@ def run_offline_batch(
     llm_call: Optional[Callable[[list[dict], dict], dict]] = None,
     progress_cb: Optional[Callable[[int, int, dict, bool], None]] = None,
     prompt_path: Optional[str] = None,
+    payload_profile: Optional[str] = None,
 ) -> list[dict]:
-    """Run DeepSeek across gated cutoffs with disk cache and optional concurrency."""
+    """Run LLM across gated cutoffs with disk cache and optional concurrency."""
     sym = str(symbol).upper()
     cdir = eval_cache_dir(sym, tag, cfg)
     bars_1h = load_klines(sym, "1h", cfg)
@@ -455,7 +464,7 @@ def run_offline_batch(
             risk_pct=risk_pct, cap_usdt=cap_usdt,
             bars_1h=bars_1h, bars_15m=bars_15m,
             llm_call=llm_call, gate_info=item.get("gate"),
-            prompt_path=prompt_path,
+            prompt_path=prompt_path, payload_profile=payload_profile,
         )
         return int(item["cutoff_ms"]), rec, cached
 

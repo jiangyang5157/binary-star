@@ -13,6 +13,7 @@ from src.pipeline.llm_strategy.input import (
     build_llm_strategy_input,
     canonical_json,
     make_account_context,
+    normalize_payload_profile,
 )
 from src.pipeline.llm_strategy.light_gate import (
     LightGateConfig,
@@ -252,3 +253,107 @@ def test_live_cycle_exec_anchored_cooldown_telemetry_retryable_and_invalid_cap(t
     assert src.latest(SYMBOL, now_ms=CUTOFF + 60_000).action == "enter"
     stale_v = src.latest(SYMBOL, now_ms=CUTOFF + 600_000)
     assert stale_v.action == "hold" and any("market_stale" in r for r in stale_v.reason_codes)
+
+
+def test_payload_profiles_full_compact_a_and_compact_b(tmp_path):
+    import copy
+
+    assert normalize_payload_profile(None) == "full"
+    assert normalize_payload_profile("") == "full"
+    assert normalize_payload_profile("COMPACT_A") == "compact_a"
+    assert normalize_payload_profile("compact_b") == "compact_b"
+    with pytest.raises(ValueError, match="payload_profile must be one of"):
+        normalize_payload_profile("compact_z")
+
+    _, inp = _input(tmp_path)
+    inp["reference_price"] = 100.1234567
+    obs = inp["observation"]
+    obs["cross_asset"] = {"definition": "static prose " * 20, "btc_corr": 0.88123456}
+    obs["levels"] = {
+        "price": 100.1234567,
+        "nearest_support": {"center": 98.123456, "side": "support"},
+        "nearest_resistance": {"center": 102.987654, "side": "resistance"},
+        "support": [
+            {"center": 98.0 - i, "side": "support", "n_sources": 2, "score": 3.123456, "ts": 1700000000000, "bars_ago": i}
+            for i in range(8)
+        ],
+        "resistance": [
+            {"center": 102.0 + i, "side": "resistance", "n_sources": 1, "score": 2.987654}
+            for i in range(8)
+        ],
+        "prior_day": {"poc": 99.5, "vah": 101.0, "val": 98.0},
+    }
+    for tf_name in ("micro", "macro"):
+        tf = obs["timeframes"][tf_name]
+        tf["price"] = {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.123456, "return_1_pct": 0.123456, "extra_noise": 42}
+        tf["trend"] = {
+            "ema": {"21": {"value": 99.123456}},
+            "linreg": {"slope": 0.1},
+            "efficiency_ratio": 0.42,
+            "market_structure": {"bias": "bullish", "events": [{"type": "bos", "bars_ago": 1, "ts": 1700000000000}]},
+            "swings": {"highs": [{"price": 101.0 + i, "age_bars": i, "ts": 1700000000000} for i in range(7)], "lows": []},
+        }
+        tf["momentum"] = {"rsi": {"14": 55.123456}, "macd": {"hist": 0.12}, "cci": {"20": 80.0}, "williams_r": -25.0, "roc": {"10": 1.2}}
+        tf["volatility"] = {"atr": {"value": 1.5, "percentile": 52.0}, "bollinger": {"width": 2.0}, "keltner": {"upper": 102.0}, "donchian": {"high": 103.0}}
+        tf["volume"] = {"volume": {"ratio_vs_ma": 1.8}, "cvd": {"state": "pos"}, "cmf": 0.1, "price_volume_corr_20": 0.2}
+        tf["vp"] = {"poc": 99.5, "nearest_support": {"price": 98.0}, "hvn": [{"price": 99.0 + i * 0.1} for i in range(6)]}
+        tf["events"] = [{"type": "bos", "bars_ago": 1, "ts": 1700000000000}, {"type": "old", "bars_ago": 25}, {"type": "weird", "bars_ago": "bad"}]
+        tf["patterns"] = [{"name": "hammer", "bars_ago": 0, "ts": 1700000000000}, {"name": "stale", "bars_ago": 10}]
+        tf["divergences"] = [{"kind": "bull", "age_bars": 2, "pivot_ts": 1700000000000}, {"kind": "old", "age_bars": 15}]
+
+    snap_before = copy.deepcopy(inp)
+
+    p_full = build_llm_prompt_payload(inp, profile="full")
+    p_a = build_llm_prompt_payload(inp, profile="compact_a")
+    p_b = build_llm_prompt_payload(inp, profile="compact_b")
+
+    # Canonical input on disk must never be mutated
+    assert inp == snap_before
+
+    # full preserves dict recent_bars and cross_asset.definition
+    assert isinstance(p_full["recent_bars"]["15m"][0], dict)
+    assert "definition" in p_full["observation"]["cross_asset"]
+
+    # compact_a: lossless dedup + 2D bar rows + timestamp/float cleanup + exact reference_price
+    assert p_a["reference_price"] == 100.1234567
+    assert p_a["recent_bars"]["cols"] == ["ts_ms", "o", "h", "l", "c", "v"]
+    assert len(p_a["recent_bars"]["15m"]) == len(inp["recent_bars"]["15m"])
+    assert len(p_a["recent_bars"]["1h"]) == len(inp["recent_bars"]["1h"])
+    assert "nearest_support" not in p_a["observation"]["levels"]
+    assert "definition" not in p_a["observation"]["cross_asset"]
+    assert "events" not in p_a["observation"]["timeframes"]["macro"]["trend"]["market_structure"]
+    assert "ts" not in p_a["observation"]["timeframes"]["macro"]["events"][0]
+    assert "pivot_ts" not in p_a["observation"]["timeframes"]["macro"]["divergences"][0]
+    # Still preserves all oscillators losslessly
+    assert "cci" in p_a["observation"]["timeframes"]["macro"]["momentum"]
+
+    # compact_b: orthogonal high-SNR slimming
+    assert p_b["reference_price"] == 100.1234567
+    assert "cross_asset" not in p_b["observation"]
+    assert len(p_b["observation"]["levels"]["support"]) == 5
+    assert "side" not in p_b["observation"]["levels"]["support"][0]
+    assert "n_sources" not in p_b["observation"]["levels"]["support"][0]
+    assert len(p_b["recent_bars"]["15m"]) == 16
+    assert len(p_b["recent_bars"]["1h"]) == 24
+    macro_b = p_b["observation"]["timeframes"]["macro"]
+    assert set(macro_b["momentum"].keys()) == {"rsi", "macd"}
+    assert "keltner" not in macro_b["volatility"] and "atr" in macro_b["volatility"]
+    assert "cmf" not in macro_b["volume"] and "cvd" in macro_b["volume"]
+    assert "linreg" not in macro_b["trend"] and "efficiency_ratio" not in macro_b["trend"]
+    assert len(macro_b["trend"]["swings"]["highs"]) == 4
+    assert "nearest_support" not in macro_b["vp"] and len(macro_b["vp"]["hvn"]) == 4
+    assert len(macro_b["events"]) == 2  # bars_ago=1 + malformed "bad" kept safely; bars_ago=25 dropped
+    assert len(macro_b["patterns"]) == 1
+    assert len(macro_b["divergences"]) == 1
+    assert "forecast" in p_b and "higher_timeframe" in p_b
+    assert isinstance(p_b["forecast"]["targets"], dict)
+    assert "range_24h" in p_b["forecast"]["targets"]
+    assert "p50_pct" in p_b["forecast"]["targets"]["range_24h"]
+    assert "p50_span" in p_b["forecast"]["targets"]["range_24h"]
+
+    # Monotonic size reduction and distinct runner messages
+    s_full, s_a, s_b = len(canonical_json(p_full)), len(canonical_json(p_a)), len(canonical_json(p_b))
+    assert s_b < s_a < s_full
+    m_full = runner.build_messages("sys", inp, payload_profile="full")
+    m_b = runner.build_messages("sys", inp, payload_profile="compact_b")
+    assert len(m_b[1]["content"]) < len(m_full[1]["content"])
