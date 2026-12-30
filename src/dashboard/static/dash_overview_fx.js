@@ -470,12 +470,7 @@
       var xFn = function (i) { return L + (i / (pts.length - 1)) * pW; };
       var y0 = yFn(0);
       var xy = pts.map(function (p, i) { return [xFn(i), yFn(p.cumR)]; });
-      var pathD = "M " + xy[0][0].toFixed(1) + " " + xy[0][1].toFixed(1);
-      for (var ci = 1; ci < xy.length; ci++) {
-        var prev = xy[ci - 1], cur = xy[ci];
-        var midX = ((prev[0] + cur[0]) / 2).toFixed(1);
-        pathD += " C " + midX + " " + prev[1].toFixed(1) + ", " + midX + " " + cur[1].toFixed(1) + ", " + cur[0].toFixed(1) + " " + cur[1].toFixed(1);
-      }
+      var pathD = "M " + xy.map(function (p) { return p[0].toFixed(1) + " " + p[1].toFixed(1); }).join(" L ");
       var areaD = pathD + " L " + xy[xy.length - 1][0].toFixed(1) + " " + y0.toFixed(1) + " L " + xy[0][0].toFixed(1) + " " + y0.toFixed(1) + " Z";
       var lastPtC = pts[pts.length - 1];
       var lastXc = xFn(pts.length - 1).toFixed(1), lastYc = yFn(lastPtC.cumR).toFixed(1);
@@ -504,7 +499,7 @@
         '<text x="' + (L - 6) + '" y="' + (y0 + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="#94a3b8" class="mono">0R</text>' +
         '<text x="' + (L - 6) + '" y="' + (H - B + 3) + '" text-anchor="end" font-size="9" fill="#64748b" class="mono">' + esc(fmtR1(minY)) + '</text>' +
         '<path d="' + areaD + '" fill="url(#ov-cfill)"/>' +
-        '<path d="' + pathD + '" fill="none" stroke="' + col + '" stroke-width="2.3" stroke-linecap="round" filter="url(#ov-cglow)"/>' +
+        '<path d="' + pathD + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#ov-cglow)"/>' +
         laserHtml + dots + '</svg>';
     }
     var heroMetric = nCnt > 0
