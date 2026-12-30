@@ -625,6 +625,24 @@
       try { localStorage.setItem(MODE_KEY, m); } catch (e) {}
       await load();
     }
+    function fmtMacroCountdown() {
+      var tf = window.__liveTimeframe || {};
+      var label = String(tf.macro || "1h");
+      var barMs = Number(tf.macro_ms || 3600000);
+      if (!(barMs > 0)) barMs = 3600000;
+      var remSec = Math.max(0, Math.floor((barMs - (Date.now() % barMs)) / 1000));
+      var txt;
+      if (remSec >= 3600) {
+        var hh = Math.floor(remSec / 3600);
+        var rm = Math.floor((remSec % 3600) / 60);
+        txt = hh + "h " + (rm < 10 ? "0" : "") + rm + "m";
+      } else {
+        var mm = Math.floor(remSec / 60);
+        var ss = remSec % 60;
+        txt = (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
+      }
+      return "Next " + label + " · " + txt;
+    }
     async function load() {
       var d = await api("/api/live");
       liveAvailable = !!d.available; accountData = d.account || {};
@@ -634,8 +652,8 @@
       else if (_paperRun && !_liveRun) liveMode = "paper";
       renderModeBar(d);
       document.getElementById("v2-banner").innerHTML = "";
-      var upd = document.getElementById("live-updated"); if (upd) { upd.innerHTML = '<span class="live-hb-dot ping"></span>status refreshed ' + esc(new Date().toLocaleTimeString()) + ' · auto 15s'; upd.title = "Client-side time of the last successful /api/live load. Auto-refreshes every 15s while the page is visible; pauses when hidden or while editing inputs. This is a UI freshness marker, not a decision cycle or exchange time."; }
       var sessions = d.sessions || {}; symbolList = d.symbols || []; window.__liveSessions = sessions; window.__liveTimeframe = d.timeframe || null;
+      var upd = document.getElementById("live-updated"); if (upd) { upd.innerHTML = '<span class="live-hb-dot ping"></span><span id="live-macro-cd" class="live-macro-cd mono">' + esc(fmtMacroCountdown()) + '</span> · refreshed ' + esc(new Date().toLocaleTimeString()) + ' · auto 15s'; upd.title = "Countdown to next macro bar close (from active timeframe profile) + client-side /api/live refresh freshness (auto-refreshes every 15s while visible)."; }
       presetsDoc = d.presets || {active_preset: "default", preset_names: ["default"], symbols: {}};
       var presetSyms = (presetsDoc && presetsDoc.symbols) || {};
       symbolList.forEach(function (sym) {
@@ -879,6 +897,11 @@
       finally { livePollInFlight = false; }
     }
     window.__livePoll = setInterval(pollLive, 15000);
+    window.__liveMacroCd = setInterval(function () {
+      if (document.hidden) return;
+      var el = document.getElementById("live-macro-cd");
+      if (el) el.textContent = fmtMacroCountdown();
+    }, 1000);
   }
 
 

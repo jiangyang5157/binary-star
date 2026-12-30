@@ -1548,7 +1548,7 @@ function makeEl(id) {{
     ['v2-banner', 'live-mode-bar', 'live-mode-note', 'live-updated', 'live-sections', 'live-account', 'live-batch-bar'].forEach(id => els[id] = makeEl(id));
     const listeners = {{}};
     let pollCb = null;
-    const win = {{ addEventListener: () => {{}}, confirm: () => true, setTimeout, clearTimeout, setInterval: (fn) => {{ pollCb = fn; return 1; }}, clearInterval: () => {{}} }};
+    const win = {{ addEventListener: () => {{}}, confirm: () => true, setTimeout, clearTimeout, setInterval: (fn, ms) => {{ if (ms === 15000) pollCb = fn; return 1; }}, clearInterval: () => {{}} }};
     const doc = {{
       hidden: false, activeElement: null,
       getElementById: (id) => els[id] || null,
