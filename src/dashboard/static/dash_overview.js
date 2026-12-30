@@ -883,6 +883,18 @@
       document.querySelectorAll("[data-cd-ring]").forEach(function (el) { el.setAttribute("stroke-dasharray", dDash + " " + dCirc); });
       document.querySelectorAll("[data-cd-mtxt]").forEach(function (el) { el.textContent = hi.text; });
       document.querySelectorAll("[data-cd-mring]").forEach(function (el) { el.setAttribute("stroke-dasharray", mDash + " " + mCirc); });
+      var barPct = Math.max(0.02, Math.min(0.99, hi.pct));
+      var pctTxt = Math.round(barPct * 100) + "%";
+      document.querySelectorAll("[data-cd-bar]").forEach(function (el) {
+        var rw = Number(el.getAttribute("data-rw") || 0);
+        if (rw > 0) el.setAttribute("width", String(Math.max(4, Math.round(barPct * rw))));
+      });
+      document.querySelectorAll("[data-cd-dot],[data-cd-core]").forEach(function (el) {
+        var rx = Number(el.getAttribute("data-rx") || 0);
+        var rw = Number(el.getAttribute("data-rw") || 0);
+        if (rw > 0) el.setAttribute("cx", String(rx + Math.max(4, Math.round(barPct * rw))));
+      });
+      document.querySelectorAll("[data-cd-pct]").forEach(function (el) { el.textContent = pctTxt; });
     }
 
     async function load(isAuto) {

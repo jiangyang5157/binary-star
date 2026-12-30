@@ -134,20 +134,24 @@
       '</g>';
     }
 
-    // Flat cruise wave + subtle status caption
+    // Flat cruise: real 1h bar-close progress rail with 15m quarter ticks
+    var pct = clamp(Number(n.ringPct || 0), 0.02, 0.99);
+    var fillW = Math.max(4, Math.round(pct * rw));
+    var tipX = rx + fillW;
+    var q1 = rx + Math.round(rw * 0.25);
+    var q2 = rx + Math.round(rw * 0.5);
+    var q3 = rx + Math.round(rw * 0.75);
+    var pctLbl = Math.round(pct * 100) + "%";
     return '<g>' +
-      '<path d="M ' + rx + ' ' + ry +
-        ' L ' + (rx + 36) + ' ' + ry +
-        ' L ' + (rx + 46) + ' ' + (ry - 5) +
-        ' L ' + (rx + 56) + ' ' + (ry + 5) +
-        ' L ' + (rx + 66) + ' ' + ry +
-        ' L ' + (rx + 128) + ' ' + ry +
-        ' L ' + (rx + 138) + ' ' + (ry - 6) +
-        ' L ' + (rx + 148) + ' ' + (ry + 4) +
-        ' L ' + (rx + 158) + ' ' + ry +
-        ' L ' + (rx + rw) + ' ' + ry +
-      '" fill="none" stroke="' + n.stroke + '" stroke-width="1.35" stroke-opacity="0.62" class="nf-wave"/>' +
-      '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="#7c93b2" class="mono">' + esc((n.line2 || "").slice(0, 44)) + '</text>' +
+      '<rect x="' + rx + '" y="' + (ry - 2) + '" width="' + rw + '" height="4" rx="2" fill="#334155" opacity="0.55"/>' +
+      '<line x1="' + q1 + '" y1="' + (ry - 3.5) + '" x2="' + q1 + '" y2="' + (ry + 3.5) + '" stroke="#475569" stroke-width="1" opacity="0.75"/>' +
+      '<line x1="' + q2 + '" y1="' + (ry - 4) + '" x2="' + q2 + '" y2="' + (ry + 4) + '" stroke="#64748b" stroke-width="1.1" opacity="0.82"/>' +
+      '<line x1="' + q3 + '" y1="' + (ry - 3.5) + '" x2="' + q3 + '" y2="' + (ry + 3.5) + '" stroke="#475569" stroke-width="1" opacity="0.75"/>' +
+      '<rect x="' + rx + '" y="' + (ry - 2) + '" width="' + fillW + '" height="4" rx="2" fill="' + n.stroke + '" opacity="0.78" data-cd-bar="1" data-rx="' + rx + '" data-rw="' + rw + '"/>' +
+      '<circle cx="' + tipX + '" cy="' + ry + '" r="3.4" fill="' + n.stroke + '" filter="' + gUrl + '" data-cd-dot="1" data-rx="' + rx + '" data-rw="' + rw + '"/>' +
+      '<circle cx="' + tipX + '" cy="' + ry + '" r="1.4" fill="#ffffff" data-cd-core="1" data-rx="' + rx + '" data-rw="' + rw + '"/>' +
+      '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="#7c93b2" class="mono">' + esc((n.line2 || "").slice(0, 38)) + '</text>' +
+      '<text x="' + (rx + rw) + '" y="' + (ry + 16) + '" text-anchor="end" font-size="9.5" font-weight="600" fill="#7dd3fc" class="mono" data-cd-pct="1">' + esc(pctLbl) + '</text>' +
     '</g>';
   }
 
