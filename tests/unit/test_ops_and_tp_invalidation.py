@@ -183,3 +183,23 @@ def test_ops_digest_and_weekly_gc_email_renderers():
     })
     assert gc_subj.startswith("[OK] BinaryStar Weekly Data GC · Freed 45.0 MB")
     assert "420 files" in gc_text and "45.0 MB" in gc_html
+    assert 'name="color-scheme" content="dark"' in gc_html
+
+    # Disabled symbols (UI toggle) should not count against Live Loops or look broken
+    snap_dis = dict(
+        snap,
+        symbols=[
+            {"symbol": "XAUTUSDT", "enabled": True, "running": True, "blocked": "", "last_error": "", "has_position": False, "has_pending": False, "gate_hits_24h": 1, "llm_calls_24h": 1},
+            {"symbol": "BTCUSDT", "enabled": True, "running": True, "blocked": "", "last_error": "", "has_position": False, "has_pending": False, "gate_hits_24h": 2, "llm_calls_24h": 1},
+            {"symbol": "ETHUSDT", "enabled": False, "running": False, "blocked": "", "last_error": "", "has_position": False, "has_pending": False, "gate_hits_24h": 0, "llm_calls_24h": 0},
+            {"symbol": "SOLUSDT", "enabled": False, "running": False, "blocked": "", "last_error": "", "has_position": False, "has_pending": False, "gate_hits_24h": 0, "llm_calls_24h": 0},
+            {"symbol": "ZECUSDT", "enabled": True, "running": True, "blocked": "open", "last_error": "", "has_position": True, "has_pending": False, "gate_hits_24h": 3, "llm_calls_24h": 2},
+        ],
+    )
+    subj_d, text_d, html_d = ode.render_daily_digest_email(snap_dis)
+    assert subj_d.startswith("[OK] BinaryStar Daily Digest · 3/3 Live")
+    assert "Disabled (UI toggle): ETHUSDT, SOLUSDT" in text_d
+    assert "Disabled (UI toggle): ETHUSDT, SOLUSDT" in html_d
+    assert "2 disabled" in html_d
+    assert "BLK:open" not in html_d and "BLOCKED(open)" not in text_d
+    assert 'name="color-scheme" content="dark"' in html_d

@@ -68,6 +68,9 @@ def test_render_trade_closed_email_two_leg_one_shot():
     assert "Held" not in text and "Hold time: 2h" in text
     assert "One-Shot 2-Leg Breakdown" in html and "+$7.22" in html and "2h" in html
     assert "0.6363 ETH" in html
+    assert 'name="color-scheme" content="dark"' in html
+    assert "INTENT" in html and "FILLED" in html and "+1R BE" in html
+    assert "Leg 1 (70%)" in html and "Runner TP (30%)" in html
     assert "<script" not in html and "http://" not in html and "https://" not in html
 
 

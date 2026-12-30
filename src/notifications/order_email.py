@@ -155,6 +155,18 @@ def _utc(ts: Any) -> str:
         return "—"
 
 
+def _fmt_ts_local_and_utc(ts: Any) -> str:
+    """Format epoch ms as local timezone + compact UTC suffix (e.g. 2026-12-30 12:24 NZDT (23:24 UTC))."""
+    try:
+        dt_utc = datetime.fromtimestamp(int(ts) / 1000, tz=timezone.utc)
+        dt_loc = dt_utc.astimezone()
+        if dt_loc.utcoffset() == timezone.utc.utcoffset(dt_utc):
+            return dt_utc.strftime("%Y-%m-%d %H:%M UTC")
+        return f"{dt_loc.strftime('%Y-%m-%d %H:%M %Z')} ({dt_utc.strftime('%H:%M UTC')})"
+    except Exception:
+        return "—"
+
+
 def _split_assets(symbol: str) -> tuple[str, str]:
     try:
         from src.utils.symbol_utils import split_symbol
@@ -523,11 +535,25 @@ def _build_context(
         if cur is not None and cur > 0:
             entry_vs_mark_pct = (eff_entry - cur) / cur * 100.0
 
-    # Fees & net R:R
-    taker_fee_rate = _num(rec_facts.get("taker_fee_rate")) or _num(rec_acct.get("taker_fee_rate"))
+    # Execution pair & fees (fail-open from symbol_config; preserve explicit 0.0 maker fee)
+    sym_cfg: dict[str, Any] = {}
+    try:
+        from src.pipeline.symbol_config import load_symbol_config
+        sym_cfg = load_symbol_config(sym) or {}
+    except Exception:  # noqa: BLE001
+        pass
+    execution_symbol = str(sym_cfg.get("execution_symbol") or sym).upper()
+    maker_fee_rate = next((n for v in (rec_facts.get("maker_fee_rate"), rec_acct.get("maker_fee_rate"), sym_cfg.get("maker_fee_rate")) if (n := _num(v)) is not None), None)
+    taker_fee_rate = next((n for v in (rec_facts.get("taker_fee_rate"), rec_acct.get("taker_fee_rate"), sym_cfg.get("taker_fee_rate")) if (n := _num(v)) is not None), None)
+    rt_fee_rate: Optional[float] = (
+        (maker_fee_rate + taker_fee_rate)
+        if (is_limit and maker_fee_rate is not None and taker_fee_rate is not None)
+        else (2.0 * taker_fee_rate if taker_fee_rate is not None else None)
+    )
+
     fee_r = _num(rec_facts.get("fee_r_estimate"))
-    if fee_r is None and taker_fee_rate is not None and eff_entry and risk_unit and risk_unit > 0:
-        fee_r = (2.0 * taker_fee_rate * eff_entry) / risk_unit
+    if fee_r is None and rt_fee_rate is not None and eff_entry and risk_unit and risk_unit > 0:
+        fee_r = (rt_fee_rate * eff_entry) / risk_unit
     rr_net = _num(rec_facts.get("rr_net"))
     if rr_net is None and rr_gross is not None and fee_r is not None and (1.0 + fee_r) > 0:
         rr_net = (rr_gross - fee_r) / (1.0 + fee_r)
@@ -543,7 +569,7 @@ def _build_context(
     risk_usdt = _num(getattr(sizing, "risk_usdt", None)) if sizing is not None else _num(rec_sizing.get("risk_budget_usdt"))
     est_loss_gross = (qty * risk_unit) if (qty and risk_unit) else None
     est_tp_gross = (qty * reward_unit) if (qty and reward_unit) else None
-    est_rt_fee = (2.0 * taker_fee_rate * notional) if (taker_fee_rate is not None and notional) else None
+    est_rt_fee = (rt_fee_rate * notional) if (rt_fee_rate is not None and notional) else None
     est_max_loss_incl_fee = (
         (est_loss_gross + est_rt_fee)
         if (est_loss_gross is not None and est_rt_fee is not None)
@@ -632,10 +658,12 @@ def _build_context(
         pre_bits.append(f"1R Exit @ {_fmt_price(one_shot['trigger_price'])}")
     preheader = " · ".join(pre_bits)
 
+    ts_raw = (rec.get("decision_as_of_ms") if isinstance(rec, dict) else None) or getattr(view, "ts", None)
     return {
         "mode": mode_norm,
         "label": label,
         "symbol": sym,
+        "execution_symbol": execution_symbol,
         "base_asset": base_asset,
         "quote_asset": quote_asset,
         "side": side,
@@ -643,7 +671,8 @@ def _build_context(
         "strategy": strategy,
         "model_id": model_id,
         "decision_ref": decision_ref,
-        "ts_utc": _utc((rec.get("decision_as_of_ms") if isinstance(rec, dict) else None) or getattr(view, "ts", None)),
+        "ts_utc": _utc(ts_raw),
+        "ts_display": _fmt_ts_local_and_utc(ts_raw),
         "is_llm": _is_llm_order(view, intent),
         "otype": otype,
         "otype_label": otype_label,
@@ -664,7 +693,9 @@ def _build_context(
         "rr_gross": rr_gross,
         "rr_net": rr_net,
         "fee_r": fee_r,
+        "maker_fee_rate": maker_fee_rate,
         "taker_fee_rate": taker_fee_rate,
+        "rt_fee_rate": rt_fee_rate,
         "sizing": sizing,
         "qty": qty,
         "notional": notional,
@@ -719,7 +750,8 @@ def render_order_email(
     lines = [
         f"ORDER INTENT — {'PAPER LIVE (simulated)' if ctx['mode'] == 'paper' else 'LIVE (real money)'}",
         "",
-        f"Symbol: {ctx['symbol']}",
+        f"Symbol: {ctx['symbol']}"
+        + (f" (exec: {ctx['execution_symbol']})" if ctx["execution_symbol"] != ctx["symbol"] else ""),
         f"Mode: {ctx['mode']}",
         f"Side: {ctx['side']}",
         f"Model / Strategy: {ctx['model_id'] or '—'}",

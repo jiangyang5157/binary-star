@@ -1,9 +1,9 @@
 """Trade lifecycle email alerts: FILLED, ONE-SHOT +1R, and CLOSED (TP/BE/SL/MANUAL).
 
 Companion to `order_email.py` (which fires on actionable ENTER order intents).
-Shares the exact same SMTP settings, mobile-first 600px Gmail-safe inline-CSS
-visual language, hidden inbox preheader, strict idempotent deduplication, and
-best-effort async delivery (never blocks or disrupts trading).
+Shares the exact same SMTP settings, Obsidian Dark HUD 600px Gmail-safe
+inline-CSS visual language, 4-stage lifecycle stepper, hidden inbox preheader,
+strict idempotent deduplication, and best-effort async delivery.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from src.notifications.order_email import (
     _fmt_num,
     _fmt_price,
     _fmt_signed_pct,
+    _fmt_ts_local_and_utc,
     _fmt_usd,
     _num,
     _send_sync,
@@ -24,6 +25,7 @@ from src.notifications.order_email import (
     _utc,
     email_configured,
 )
+from src.notifications.order_email_html import lifecycle_stepper_html
 from src.utils.run_log import log_event
 
 _LIFECYCLE_SENT: set[tuple[str, str, str, str]] = set()
@@ -46,29 +48,39 @@ def _fmt_hold_duration(fill_ts: Optional[int], close_ts: Optional[int], bars_hel
     return "—"
 
 
-def _mode_meta(mode: str) -> tuple[str, str, str, str]:
+def _mode_meta(mode: str) -> tuple[str, str, str, str, str]:
+    """Return (mode_norm, label, fg_accent, bg_tint, border_tint) for Dark HUD mode pill."""
     m = "paper" if str(mode).lower() == "paper" else "live"
     if m == "paper":
-        return m, "PAPER LIVE", "#2563eb", "#eff6ff"
-    return m, "LIVE", "#dc2626", "#fef2f2"
+        return m, "PAPER LIVE", "#38bdf8", "#0a2742", "#164e78"
+    return m, "LIVE", "#f87171", "#3c1218", "#7f1d28"
 
 
-def _wrap_html(*, subject: str, preheader: str, header_html: str, body_html: str, footer_line: str) -> str:
+def _wrap_html(
+    *,
+    subject: str,
+    preheader: str,
+    header_html: str,
+    body_html: str,
+    footer_line: str,
+    stepper_html: str = "",
+) -> str:
     h = _html.escape
     preheader_html = (
         f'<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;'
-        f'font-size:1px;line-height:1px;color:#f1f5f9;">{h(preheader)}' + ("&zwnj;&nbsp;" * 24) + '</div>'
+        f'font-size:1px;line-height:1px;color:#060a12;">{h(preheader)}' + ("&zwnj;&nbsp;" * 24) + '</div>'
     )
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{h(subject)}</title></head>
-<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:{_SANS_FONT};color:#1e293b;-webkit-text-size-adjust:100%;">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>{h(subject)}</title></head>
+<body style="margin:0;padding:0;background-color:#060a12;font-family:{_SANS_FONT};color:#cbd5e1;-webkit-text-size-adjust:100%;">
 {preheader_html}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f1f5f9;padding:18px 10px;"><tr><td align="center">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
-<tr><td style="background-color:#0f172a;padding:22px 22px 20px 22px;">{header_html}</td></tr>
-<tr><td style="padding:18px 22px 6px 22px;">{body_html}</td></tr>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#060a12;padding:18px 10px;"><tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:#0b1220;border:1px solid #1e2d44;border-radius:16px;overflow:hidden;">
+<tr><td style="background-color:#080d16;padding:20px 22px 18px 22px;border-bottom:1px solid #1b283d;">{header_html}</td></tr>
+{stepper_html}
+<tr><td style="padding:16px 22px 6px 22px;">{body_html}</td></tr>
 <tr><td style="padding:16px 22px 20px 22px;">
-  <div style="border-top:1px solid #e2e8f0;padding-top:12px;color:#94a3b8;font-size:10.5px;line-height:1.6;">
+  <div style="border-top:1px solid #172236;padding-top:12px;color:#5c7393;font-size:10.5px;line-height:1.6;">
     {footer_line}<br>Execution lifecycle alert — not investment advice.
   </div>
 </td></tr>
@@ -80,8 +92,8 @@ def _wrap_html(*, subject: str, preheader: str, header_html: str, body_html: str
 def _kv_table(rows: list[tuple[str, str, str]]) -> str:
     h = _html.escape
     trs = "".join(
-        f'<tr><td style="padding:7px 0;border-bottom:1px solid #f1f5f9;font-size:12px;color:#64748b;">{h(k)}</td>'
-        f'<td align="right" style="padding:7px 0;border-bottom:1px solid #f1f5f9;font-size:12px;color:{c};'
+        f'<tr><td style="padding:7px 0;border-bottom:1px solid #172236;font-size:12px;color:#7e96b5;">{h(k)}</td>'
+        f'<td align="right" style="padding:7px 0;border-bottom:1px solid #172236;font-size:12px;color:{c};'
         f'font-family:{_MONO_FONT};font-weight:600;">{h(v)}</td></tr>'
         for k, v, c in rows
     )
@@ -93,17 +105,17 @@ def _hero_kpi_strip(items: list[tuple[str, str, str, str]]) -> str:
     w = f"{100 // max(1, len(items))}%"
     cells = []
     for idx, (lbl, val, sub, color) in enumerate(items):
-        bl = "" if idx == 0 else "border-left:1px solid #334155;"
+        bl = "" if idx == 0 else "border-left:1px solid #1e2d44;"
         cells.append(
             f'<td width="{w}" valign="top" style="padding:10px 8px;{bl}">'
-            f'<div style="font-size:9.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#94a3b8;margin-bottom:3px;">{h(lbl)}</div>'
+            f'<div style="font-size:9.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#7e96b5;margin-bottom:3px;">{h(lbl)}</div>'
             f'<div style="font-family:{_MONO_FONT};font-size:14.5px;font-weight:800;color:{color};line-height:1.2;">{h(val)}</div>'
-            f'<div style="margin-top:2px;font-size:10px;color:#cbd5e1;line-height:1.25;">{h(sub)}</div>'
+            f'<div style="margin-top:2px;font-size:10px;color:#94a3b8;line-height:1.25;">{h(sub)}</div>'
             '</td>'
         )
     return (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-        'style="margin-top:16px;background-color:#1e293b;border:1px solid #334155;border-radius:10px;border-collapse:separate;">'
+        'style="margin-top:14px;background-color:#101a2c;border:1px solid #1e2d44;border-radius:10px;border-collapse:separate;">'
         '<tr>' + "".join(cells) + '</tr></table>'
     )
 
@@ -147,7 +159,7 @@ def render_order_filled_email(
 ) -> tuple[str, str, str]:
     """Pure renderer for FILLED event -> (subject, text_body, html_body)."""
     h = _html.escape
-    mode_norm, label, accent, soft = _mode_meta(mode)
+    _mode_norm, label, accent, soft, border_t = _mode_meta(mode)
     sym = str(symbol).upper()
     base, quote = _split_assets(sym)
     side_u = str(side or "").upper()
@@ -184,59 +196,64 @@ def render_order_filled_email(
     if slip_bps is not None:
         text_lines.insert(6, f"Slippage vs plan: {slip_bps:+.1f} bps")
 
-    side_bg = "#065f46" if is_long else "#991b1b"
-    side_fg = "#6ee7b7" if is_long else "#fca5a5"
+    side_bg = "#063b2d" if is_long else "#3c1218"
+    side_fg = "#34d399" if is_long else "#f87171"
+    side_bd = "#0d684f" if is_long else "#7f1d28"
     side_arrow = "▲" if is_long else "▼"
-    oco_bg = "#064e3b" if protected_ok else "#78350f"
-    oco_fg = "#6ee7b7" if protected_ok else "#fcd34d"
+    oco_bg = "#063b2d" if protected_ok else "#3a2608"
+    oco_fg = "#34d399" if protected_ok else "#fbbf24"
+    oco_bd = "#0d684f" if protected_ok else "#78490c"
     slip_str = f"{slip_bps:+.1f} bps" if slip_bps is not None else (order_type.upper() or "Filled")
 
     header_html = (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-        '<td style="color:#94a3b8;font-size:10.5px;letter-spacing:0.12em;font-weight:700;text-transform:uppercase;">BinaryStar · Fill confirmed</td>'
-        f'<td align="right"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:{soft};color:{accent};font-size:10.5px;font-weight:800;">● {h(label)}</span></td>'
+        '<td style="color:#7e96b5;font-size:10.5px;letter-spacing:0.12em;font-weight:700;text-transform:uppercase;">BinaryStar · Fill confirmed</td>'
+        f'<td align="right"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background-color:{soft};border:1px solid {border_t};color:{accent};font-size:10.5px;font-weight:800;">● {h(label)}</span></td>'
         '</tr></table>'
-        '<div style="margin-top:14px;line-height:1.25;">'
-        f'<span style="font-size:26px;font-weight:800;color:#f8fafc;vertical-align:middle;">{h(sym)}</span> '
-        f'<span style="display:inline-block;padding:4px 10px;border-radius:8px;background-color:{side_bg};color:{side_fg};font-size:12px;font-weight:800;vertical-align:middle;">{side_arrow} {h(side_u)}</span> '
-        f'<span style="display:inline-block;padding:4px 9px;border-radius:8px;background-color:{oco_bg};color:{oco_fg};font-size:11px;font-weight:800;vertical-align:middle;">{h(oco_tag)}</span>'
+        '<div style="margin-top:12px;line-height:1.3;">'
+        f'<span style="font-size:26px;font-weight:800;color:#f1f5f9;vertical-align:middle;">{h(sym)}</span> '
+        f'<span style="display:inline-block;padding:3px 10px;border-radius:8px;background-color:{side_bg};border:1px solid {side_bd};color:{side_fg};font-size:12px;font-weight:800;vertical-align:middle;">{side_arrow} {h(side_u)}</span> '
+        f'<span style="display:inline-block;padding:3px 9px;border-radius:8px;background-color:{oco_bg};border:1px solid {oco_bd};color:{oco_fg};font-size:11px;font-weight:800;vertical-align:middle;">{h(oco_tag)}</span>'
         '</div>'
-        f'<div style="margin-top:7px;font-size:11.5px;color:#94a3b8;">{h(_utc(fill_ts))} · {h(order_type.upper() or "ORDER")}</div>'
+        f'<div style="margin-top:7px;font-size:11.5px;color:#7e96b5;font-family:{_MONO_FONT};">{h(_fmt_ts_local_and_utc(fill_ts))} · {h(order_type.upper() or "ORDER")}</div>'
         + _hero_kpi_strip([
-            ("Fill Price", _fmt_price(fill_price), slip_str, "#ffffff"),
-            (f"Qty ({base})", _fmt_num(qty, 4 if qty >= 1 else 6), _fmt_usd(notional), "#f8fafc"),
-            ("Stop Loss", _fmt_price(stop_loss), _fmt_usd(-risk_usd, signed=True) if risk_usd else "Initial SL", "#fca5a5"),
-            ("Take Profit", _fmt_price(take_profit), "Initial TP", "#6ee7b7"),
+            ("Fill Price", _fmt_price(fill_price), slip_str, "#f1f5f9"),
+            (f"Qty ({base})", _fmt_num(qty, 4 if qty >= 1 else 6), _fmt_usd(notional), "#e2e8f0"),
+            ("Stop Loss", _fmt_price(stop_loss), _fmt_usd(-risk_usd, signed=True) if risk_usd else "Initial SL", "#f87171"),
+            ("Take Profit", _fmt_price(take_profit), "Initial TP", "#34d399"),
         ])
     )
 
-    banner_bg = "#ecfdf5" if protected_ok else "#fffbeb"
-    banner_bd = "#059669" if protected_ok else "#d97706"
-    banner_fg = "#065f46" if protected_ok else "#92400e"
+    banner_bg = "#063b2d" if protected_ok else "#3a2608"
+    banner_bd = "#34d399" if protected_ok else "#fbbf24"
+    banner_bdr = "#0d684f" if protected_ok else "#78490c"
+    banner_fg = "#a7f3d0" if protected_ok else "#fde68a"
     banner_msg = (
         "Position is live and protected with active SL/TP OCO bracket."
         if protected_ok
         else "Fill detected — OCO protection is retrying automatically on the next 15s heartbeat."
     )
     rows = [
-        ("Fill price", f"{_fmt_price(fill_price)} {quote}", "#0f172a"),
-        ("Quantity", f"{_fmt_num(qty, 6)} {base}", "#0f172a"),
-        ("Notional", f"{_fmt_num(notional, 2)} {quote}", "#0f172a"),
-        ("Stop loss / Take profit", f"{_fmt_price(stop_loss)} / {_fmt_price(take_profit)}", "#0f172a"),
+        ("Fill price", f"{_fmt_price(fill_price)} {quote}", "#f1f5f9"),
+        ("Quantity", f"{_fmt_num(qty, 6)} {base}", "#e2e8f0"),
+        ("Notional", f"{_fmt_num(notional, 2)} {quote}", "#e2e8f0"),
+        ("Stop loss / Take profit", f"{_fmt_price(stop_loss)} / {_fmt_price(take_profit)}", "#e2e8f0"),
     ]
     if intended_entry:
-        rows.insert(1, ("Planned entry / Slippage", f"{_fmt_price(intended_entry)} ({slip_bps:+.1f} bps)" if slip_bps is not None else _fmt_price(intended_entry), "#475569"))
+        rows.insert(1, ("Planned entry / Slippage", f"{_fmt_price(intended_entry)} ({slip_bps:+.1f} bps)" if slip_bps is not None else _fmt_price(intended_entry), "#94a3b8"))
 
     body_html = (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-        f'<td style="padding:10px 13px;background-color:{banner_bg};border-left:4px solid {banner_bd};border-radius:0 8px 8px 0;font-size:12px;color:{banner_fg};line-height:1.5;">'
-        f'<b>{h("FILLED & PROTECTED" if protected_ok else "FILLED — PROTECTING")}</b> · {h(banner_msg)}</td></tr></table>'
-        '<div style="margin:18px 0 6px;font-size:10.5px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">Execution details</div>'
+        f'<td style="padding:10px 13px;background-color:{banner_bg};border:1px solid {banner_bdr};border-left:3px solid {banner_bd};border-radius:0 8px 8px 0;font-size:12px;color:{banner_fg};line-height:1.5;">'
+        f'<b style="color:{banner_bd};">{h("FILLED & PROTECTED" if protected_ok else "FILLED — PROTECTING")}</b> · {h(banner_msg)}</td></tr></table>'
+        '<div style="margin:16px 0 6px;font-size:10px;font-weight:800;letter-spacing:0.09em;text-transform:uppercase;color:#7e96b5;">Execution details</div>'
         + _kv_table(rows)
     )
+    stepper_html = lifecycle_stepper_html(2, accent="#34d399" if protected_ok else "#fbbf24")
     footer = f'BinaryStar · Fill alert · {h(label)} · {h(sym)} · <span style="font-family:{_MONO_FONT};">{h(execution_ref)}</span>'
     return subject, "\n".join(text_lines), _wrap_html(
-        subject=subject, preheader=preheader, header_html=header_html, body_html=body_html, footer_line=footer
+        subject=subject, preheader=preheader, header_html=header_html,
+        body_html=body_html, footer_line=footer, stepper_html=stepper_html,
     )
 
 
@@ -266,7 +283,7 @@ def render_one_shot_email(
 ) -> tuple[str, str, str]:
     """Pure renderer for One-Shot +1R partial TP + BE event -> (subject, text, html)."""
     h = _html.escape
-    mode_norm, label, accent, soft = _mode_meta(mode)
+    _mode_norm, label, accent, soft, border_t = _mode_meta(mode)
     sym = str(symbol).upper()
     base, quote = _split_assets(sym)
     side_u = str(side or "").upper()
@@ -303,41 +320,44 @@ def render_one_shot_email(
         f"Execution ref: {execution_ref}",
     ]
 
+    badge_txt = "70% LOCKED" if closed_pct == 70 else (f"{closed_pct}% LOCKED" if split_executed else "BE PROTECTED")
     header_html = (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-        '<td style="color:#7dd3fc;font-size:10.5px;letter-spacing:0.12em;font-weight:700;text-transform:uppercase;">BinaryStar · One-Shot v2 triggered</td>'
-        f'<td align="right"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:{soft};color:{accent};font-size:10.5px;font-weight:800;">● {h(label)}</span></td>'
+        '<td style="color:#2dd4bf;font-size:10.5px;letter-spacing:0.12em;font-weight:700;text-transform:uppercase;">BinaryStar · One-Shot v2 triggered</td>'
+        f'<td align="right"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background-color:{soft};border:1px solid {border_t};color:{accent};font-size:10.5px;font-weight:800;">● {h(label)}</span></td>'
         '</tr></table>'
-        '<div style="margin-top:14px;line-height:1.25;">'
-        f'<span style="font-size:26px;font-weight:800;color:#f8fafc;vertical-align:middle;">{h(sym)}</span> '
-        f'<span style="display:inline-block;padding:4px 10px;border-radius:8px;background-color:#0369a1;color:#e0f2fe;font-size:12px;font-weight:800;vertical-align:middle;">{"70% LOCKED" if closed_pct == 70 else (f"{closed_pct}% LOCKED" if split_executed else "BE PROTECTED")}</span>'
+        '<div style="margin-top:12px;line-height:1.3;">'
+        f'<span style="font-size:26px;font-weight:800;color:#f1f5f9;vertical-align:middle;">{h(sym)}</span> '
+        f'<span style="display:inline-block;padding:3px 10px;border-radius:8px;background-color:#08333a;border:1px solid #0f5f66;color:#2dd4bf;font-size:12px;font-weight:800;vertical-align:middle;">{h(badge_txt)}</span>'
         '</div>'
-        f'<div style="margin-top:7px;font-size:11.5px;color:#94a3b8;">{h(_utc(ts))} · {h(side_u)} · Entry {h(_fmt_price(entry_price))} → {h(_fmt_price(exec_price))}</div>'
+        f'<div style="margin-top:7px;font-size:11.5px;color:#7e96b5;font-family:{_MONO_FONT};">{h(_fmt_ts_local_and_utc(ts))} · {h(side_u)} · Entry {h(_fmt_price(entry_price))} → {h(_fmt_price(exec_price))}</div>'
         + _hero_kpi_strip([
             ("Locked Gross", _fmt_usd(locked_gross, signed=True) if split_executed else "$0.00", f"{closed_pct}% closed" if split_executed else "Pure BE", "#34d399"),
-            ("Min Floor", _fmt_usd(total_floor, signed=True), "If runner hits BE", "#6ee7b7"),
-            ("New BE SL", _fmt_price(new_sl), "Fee-covered BE", "#f8fafc"),
+            ("Min Floor", _fmt_usd(total_floor, signed=True), "If runner hits BE", "#2dd4bf"),
+            ("New BE SL", _fmt_price(new_sl), "Fee-covered BE", "#f1f5f9"),
             ("Runner TP", _fmt_price(new_tp), f"{_fmt_num(remaining_qty, 4 if remaining_qty >= 1 else 6)} {base}", "#34d399"),
         ])
     )
 
     rows = [
-        ("Entry → Trigger price", f"{_fmt_price(entry_price)} → {_fmt_price(exec_price)} {quote}", "#0f172a"),
-        ("Partial closed", f"{_fmt_num(partial_qty, 6)} {base} ({closed_pct}%)" if split_executed else "0 (pure BE fallback)", "#047857" if split_executed else "#475569"),
-        ("Remaining runner", f"{_fmt_num(remaining_qty, 6)} {base}", "#0f172a"),
-        ("New SL (BE) / Runner TP", f"{_fmt_price(new_sl)} / {_fmt_price(new_tp)}", "#0f172a"),
-        ("Runner OCO protection", "Active" if oco_ok else "Check exchange immediately", "#047857" if oco_ok else "#dc2626"),
+        ("Entry → Trigger price", f"{_fmt_price(entry_price)} → {_fmt_price(exec_price)} {quote}", "#f1f5f9"),
+        ("Partial closed", f"{_fmt_num(partial_qty, 6)} {base} ({closed_pct}%)" if split_executed else "0 (pure BE fallback)", "#34d399" if split_executed else "#94a3b8"),
+        ("Remaining runner", f"{_fmt_num(remaining_qty, 6)} {base}", "#e2e8f0"),
+        ("New SL (BE) / Runner TP", f"{_fmt_price(new_sl)} / {_fmt_price(new_tp)}", "#e2e8f0"),
+        ("Runner OCO protection", "Active" if oco_ok else "Check exchange immediately", "#34d399" if oco_ok else "#f87171"),
     ]
     body_html = (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-        '<td style="padding:10px 13px;background-color:#f0f9ff;border-left:4px solid #0284c7;border-radius:0 8px 8px 0;font-size:12px;color:#0c4a6e;line-height:1.5;">'
-        '<b>RISK OFF THE TABLE</b> · Profit locked at +1R and remaining runner stop-loss has been moved to breakeven.</td></tr></table>'
-        '<div style="margin:18px 0 6px;font-size:10.5px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">One-Shot summary</div>'
+        '<td style="padding:10px 13px;background-color:#08333a;border:1px solid #0f5f66;border-left:3px solid #2dd4bf;border-radius:0 8px 8px 0;font-size:12px;color:#ccfbf1;line-height:1.5;">'
+        '<b style="color:#2dd4bf;">RISK OFF THE TABLE</b> · Profit locked at +1R and remaining runner stop-loss has been moved to breakeven.</td></tr></table>'
+        '<div style="margin:16px 0 6px;font-size:10px;font-weight:800;letter-spacing:0.09em;text-transform:uppercase;color:#7e96b5;">One-Shot summary</div>'
         + _kv_table(rows)
     )
+    stepper_html = lifecycle_stepper_html(3, accent="#2dd4bf")
     footer = f'BinaryStar · One-Shot alert · {h(label)} · {h(sym)} · <span style="font-family:{_MONO_FONT};">{h(execution_ref)}</span>'
     return subject, "\n".join(text_lines), _wrap_html(
-        subject=subject, preheader=preheader, header_html=header_html, body_html=body_html, footer_line=footer
+        subject=subject, preheader=preheader, header_html=header_html,
+        body_html=body_html, footer_line=footer, stepper_html=stepper_html,
     )
 
 
@@ -348,6 +368,42 @@ def notify_one_shot_triggered(**kwargs) -> bool:
 
 
 # ── 3. TRADE CLOSED (TP / BE / SL / MANUAL) ──────────────────────────────────
+
+def _render_two_leg_visual_bar(
+    *,
+    pe_qty: float,
+    leg2_qty: float,
+    leg1_gross: float,
+    leg2_gross: float,
+    reason_u: str,
+) -> str:
+    """Proportional 2-segment inline-CSS bar showing Leg 1 (+1R) vs Leg 2 (Runner) contribution."""
+    h = _html.escape
+    a1, a2 = abs(leg1_gross), abs(leg2_gross)
+    if a1 + a2 > 1e-9:
+        w1 = max(18, min(82, int(round(100.0 * a1 / (a1 + a2)))))
+    else:
+        tq = max(pe_qty + leg2_qty, 1e-9)
+        w1 = max(18, min(82, int(round(100.0 * pe_qty / tq))))
+    w2 = 100 - w1
+    c1 = "#34d399" if leg1_gross >= 0 else "#f87171"
+    c2 = "#2dd4bf" if leg2_gross > 0.01 else ("#f87171" if leg2_gross < -0.01 else "#64748b")
+    pct1 = int(round(100.0 * pe_qty / max(pe_qty + leg2_qty, 1e-9)))
+    pct2 = 100 - pct1
+    return (
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
+        'style="border-collapse:collapse;margin:6px 0 8px;">'
+        '<tr>'
+        f'<td width="{w1}%" style="height:8px;background-color:{c1};border-radius:4px 0 0 4px;font-size:1px;line-height:1px;">&nbsp;</td>'
+        '<td width="2" style="height:8px;background-color:#0d1d2e;font-size:1px;line-height:1px;">&nbsp;</td>'
+        f'<td width="{w2}%" style="height:8px;background-color:{c2};border-radius:0 4px 4px 0;font-size:1px;line-height:1px;">&nbsp;</td>'
+        '</tr></table>'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:8px;"><tr>'
+        f'<td style="font-size:10px;color:{c1};font-family:{_MONO_FONT};font-weight:700;">Leg 1 ({pct1}%) · {h(_fmt_usd(leg1_gross, signed=True))}</td>'
+        f'<td align="right" style="font-size:10px;color:{c2};font-family:{_MONO_FONT};font-weight:700;">Runner {h(reason_u)} ({pct2}%) · {h(_fmt_usd(leg2_gross, signed=True))}</td>'
+        '</tr></table>'
+    )
+
 
 def render_trade_closed_email(
     *,
@@ -368,7 +424,7 @@ def render_trade_closed_email(
 ) -> tuple[str, str, str]:
     """Pure renderer for CLOSED trade settlement -> (subject, text, html)."""
     h = _html.escape
-    mode_norm, label, accent, soft = _mode_meta(mode)
+    _mode_norm, label, accent, soft, border_t = _mode_meta(mode)
     sym = str(symbol).upper()
     base, quote = _split_assets(sym)
     side_u = str(side or "").upper()
@@ -430,55 +486,62 @@ def render_trade_closed_email(
 
     is_win = net_usd > 0.01
     is_loss = net_usd < -0.01
-    pnl_color = "#34d399" if is_win else ("#fca5a5" if is_loss else "#e2e8f0")
-    reason_bg = "#065f46" if reason_u in ("TP", "BE") or is_win else ("#991b1b" if reason_u == "SL" or is_loss else "#334155")
-    reason_fg = "#6ee7b7" if reason_u in ("TP", "BE") or is_win else ("#fca5a5" if reason_u == "SL" or is_loss else "#e2e8f0")
+    pnl_color = "#34d399" if is_win else ("#f87171" if is_loss else "#e2e8f0")
+    reason_bg = "#063b2d" if reason_u in ("TP", "BE") or is_win else ("#3c1218" if reason_u == "SL" or is_loss else "#152033")
+    reason_fg = "#34d399" if reason_u in ("TP", "BE") or is_win else ("#f87171" if reason_u == "SL" or is_loss else "#cbd5e1")
+    reason_bd = "#0d684f" if reason_u in ("TP", "BE") or is_win else ("#7f1d28" if reason_u == "SL" or is_loss else "#24344d")
 
     header_html = (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-        '<td style="color:#94a3b8;font-size:10.5px;letter-spacing:0.12em;font-weight:700;text-transform:uppercase;">BinaryStar · Trade closed</td>'
-        f'<td align="right"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:{soft};color:{accent};font-size:10.5px;font-weight:800;">● {h(label)}</span></td>'
+        '<td style="color:#7e96b5;font-size:10.5px;letter-spacing:0.12em;font-weight:700;text-transform:uppercase;">BinaryStar · Trade closed</td>'
+        f'<td align="right"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background-color:{soft};border:1px solid {border_t};color:{accent};font-size:10.5px;font-weight:800;">● {h(label)}</span></td>'
         '</tr></table>'
-        '<div style="margin-top:14px;line-height:1.25;">'
-        f'<span style="font-size:26px;font-weight:800;color:#f8fafc;vertical-align:middle;">{h(sym)}</span> '
-        f'<span style="display:inline-block;padding:4px 10px;border-radius:8px;background-color:{reason_bg};color:{reason_fg};font-size:12px;font-weight:800;vertical-align:middle;">{h(reason_u)}</span> '
-        f'<span style="display:inline-block;padding:4px 9px;border-radius:8px;background-color:#1e293b;border:1px solid #334155;color:#cbd5e1;font-size:11.5px;font-weight:700;vertical-align:middle;">{h(side_u)}</span>'
+        '<div style="margin-top:12px;line-height:1.3;">'
+        f'<span style="font-size:26px;font-weight:800;color:#f1f5f9;vertical-align:middle;">{h(sym)}</span> '
+        f'<span style="display:inline-block;padding:3px 10px;border-radius:8px;background-color:{reason_bg};border:1px solid {reason_bd};color:{reason_fg};font-size:12px;font-weight:800;vertical-align:middle;">{h(reason_u)}</span> '
+        f'<span style="display:inline-block;padding:3px 9px;border-radius:8px;background-color:#152033;border:1px solid #24344d;color:#cbd5e1;font-size:11.5px;font-weight:700;vertical-align:middle;">{h(side_u)}</span>'
         '</div>'
-        f'<div style="margin-top:7px;font-size:11.5px;color:#94a3b8;">{h(_utc(close_ts))} · Held {h(hold_str)}</div>'
+        f'<div style="margin-top:7px;font-size:11.5px;color:#7e96b5;font-family:{_MONO_FONT};">{h(_fmt_ts_local_and_utc(close_ts))} · Held {h(hold_str)}</div>'
         + _hero_kpi_strip([
             ("Net PnL", _fmt_usd(net_usd, signed=True), f"{net_r:+.2f}R" if net_r is not None else "After fees", pnl_color),
-            ("Gross PnL", _fmt_usd(total_gross, signed=True), f"Fee {_fmt_usd(fee)}", "#f8fafc"),
+            ("Gross PnL", _fmt_usd(total_gross, signed=True), f"Fee {_fmt_usd(fee)}", "#f1f5f9"),
             ("Entry", _fmt_price(entry_price), f"{_fmt_num(total_qty, 4 if total_qty >= 1 else 6)} {base}", "#e2e8f0"),
             ("Final Exit", _fmt_price(exit_price), _fmt_signed_pct(pct_move) if pct_move is not None else reason_u, pnl_color),
         ])
     )
 
     rows = [
-        ("Side / Exit reason", f"{side_u} · {reason_u}", "#0f172a"),
-        ("Entry → Final exit", f"{_fmt_price(entry_price)} → {_fmt_price(exit_price)} {quote}", "#0f172a"),
-        ("Total size", f"{_fmt_num(total_qty, 6)} {base}", "#0f172a"),
-        ("Gross PnL / Fees", f"{_fmt_usd(total_gross, signed=True)} / -{_fmt_usd(fee)}", "#0f172a"),
-        ("Net PnL", f"{_fmt_usd(net_usd, signed=True)}{r_tag}", "#047857" if is_win else ("#b91c1c" if is_loss else "#334155")),
-        ("Hold duration", hold_str, "#475569"),
+        ("Side / Exit reason", f"{side_u} · {reason_u}", "#f1f5f9"),
+        ("Entry → Final exit", f"{_fmt_price(entry_price)} → {_fmt_price(exit_price)} {quote}", "#e2e8f0"),
+        ("Total size", f"{_fmt_num(total_qty, 6)} {base}", "#e2e8f0"),
+        ("Gross PnL / Fees", f"{_fmt_usd(total_gross, signed=True)} / -{_fmt_usd(fee)}", "#e2e8f0"),
+        ("Net PnL", f"{_fmt_usd(net_usd, signed=True)}{r_tag}", pnl_color),
+        ("Hold duration", hold_str, "#94a3b8"),
     ]
     two_leg_html = ""
     if has_two_legs:
+        bar_html = _render_two_leg_visual_bar(
+            pe_qty=pe_qty, leg2_qty=leg2_qty, leg1_gross=leg1_gross, leg2_gross=leg2_gross, reason_u=reason_u,
+        )
         two_leg_html = (
-            '<div style="margin-top:14px;padding:11px 14px;background-color:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;font-size:12px;color:#0c4a6e;line-height:1.6;">'
-            '<div style="font-size:10px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;color:#0369a1;margin-bottom:4px;">One-Shot 2-Leg Breakdown</div>'
-            f'<b>Leg 1 (+1R partial):</b> {_fmt_num(pe_qty, 6)} {h(base)} @ <span style="font-family:{_MONO_FONT};font-weight:700;">{h(_fmt_price(pe_px))}</span> → <b>{h(_fmt_usd(leg1_gross, signed=True))}</b><br>'
-            f'<b>Leg 2 (Runner {h(reason_u)}):</b> {_fmt_num(leg2_qty, 6)} {h(base)} @ <span style="font-family:{_MONO_FONT};font-weight:700;">{h(_fmt_price(leg2_px))}</span> → <b>{h(_fmt_usd(leg2_gross, signed=True))}</b>'
-            '</div>'
+            '<div style="margin-top:14px;padding:12px 14px;background-color:#0d1d2e;border:1px solid #164e63;border-radius:10px;font-size:12px;color:#cbd5e1;line-height:1.6;">'
+            '<div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#2dd4bf;margin-bottom:4px;">One-Shot 2-Leg Breakdown</div>'
+            + bar_html
+            + f'<b style="color:#f1f5f9;">Leg 1 (+1R partial):</b> {_fmt_num(pe_qty, 6)} {h(base)} @ <span style="font-family:{_MONO_FONT};font-weight:700;color:#f1f5f9;">{h(_fmt_price(pe_px))}</span> → <b style="color:#34d399;">{h(_fmt_usd(leg1_gross, signed=True))}</b><br>'
+            + f'<b style="color:#f1f5f9;">Leg 2 (Runner {h(reason_u)}):</b> {_fmt_num(leg2_qty, 6)} {h(base)} @ <span style="font-family:{_MONO_FONT};font-weight:700;color:#f1f5f9;">{h(_fmt_price(leg2_px))}</span> → <b style="color:{"#2dd4bf" if leg2_gross >= 0 else "#f87171"};">{h(_fmt_usd(leg2_gross, signed=True))}</b>'
+            + '</div>'
         )
 
     body_html = (
-        '<div style="margin:4px 0 6px;font-size:10.5px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">Settlement breakdown</div>'
+        '<div style="margin:2px 0 6px;font-size:10px;font-weight:800;letter-spacing:0.09em;text-transform:uppercase;color:#7e96b5;">Settlement breakdown</div>'
         + _kv_table(rows)
         + two_leg_html
     )
+    stepper_html = lifecycle_stepper_html(4, accent=pnl_color, step4_label=reason_u)
     footer = f'BinaryStar · Close alert · {h(label)} · {h(sym)} · <span style="font-family:{_MONO_FONT};">{h(execution_ref)}</span>'
     return subject, "\n".join(text_lines), _wrap_html(
-        subject=subject, preheader=preheader, header_html=header_html, body_html=body_html, footer_line=footer
+        subject=subject, preheader=preheader, header_html=header_html,
+        body_html=body_html, footer_line=footer, stepper_html=stepper_html,
     )
 
 

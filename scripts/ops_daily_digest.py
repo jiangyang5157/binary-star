@@ -27,6 +27,7 @@ load_dotenv(ROOT_DIR / ".env")
 
 from src.audit.store import dedup_actual_audits, is_filled_audit, load_actual_audits  # noqa: E402
 from src.evolution.telemetry import read_gate_events  # noqa: E402
+from src.execution.live_presets import load_live_presets  # noqa: E402
 from src.notifications.ops_digest_email import render_daily_digest_email, send_ops_email  # noqa: E402
 from src.pipeline.data import load_system_config  # noqa: E402
 from src.pipeline.llm_strategy.runner import list_runs  # noqa: E402
@@ -105,7 +106,11 @@ def collect_daily_snapshot(
     now_ms = int(time.time() * 1000)
     since_24h = now_ms - 86_400_000
     since_7d = now_ms - 7 * 86_400_000
-    expected_syms = sorted(load_instruments().keys())
+    expected_syms = list(load_instruments().keys())
+    try:
+        presets_syms = (load_live_presets(cfg, symbols=expected_syms).get("symbols") or {})
+    except Exception:  # noqa: BLE001
+        presets_syms = {}
 
     # 1) Query live Dashboard status
     dash_ok = False
@@ -127,18 +132,21 @@ def collect_daily_snapshot(
     hits_24h = misses_24h = cd_24h = llm_24h = fb_24h = 0
     equities: list[float] = []
 
+    _NORMAL_BUSY_BLOCKS = {"open", "pending"}
     for sym in expected_syms:
         s = sessions.get(sym) or {}
+        is_enabled = bool((presets_syms.get(sym) or {}).get("enabled", True))
         running = bool(s.get("running"))
         blocked = str(s.get("blocked") or "")
+        is_fault_block = bool(blocked) and blocked.lower() not in _NORMAL_BUSY_BLOCKS
         last_err = str(s.get("last_error") or "")
         eq_val = s.get("equity_usdt")
         if eq_val is not None and float(eq_val) > 0:
             equities.append(float(eq_val))
         if dash_ok:
-            if not running:
+            if is_enabled and not running:
                 alerts.append(f"{sym}: live loop NOT running")
-            if blocked:
+            if is_fault_block:
                 alerts.append(f"{sym}: runner blocked={blocked}")
             if last_err:
                 alerts.append(f"{sym}: last_error={last_err[:120]}")
@@ -159,6 +167,7 @@ def collect_daily_snapshot(
 
         sym_rows.append({
             "symbol": sym,
+            "enabled": is_enabled,
             "running": running,
             "blocked": blocked,
             "last_error": last_err,

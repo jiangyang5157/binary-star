@@ -237,3 +237,32 @@ def test_render_order_email_short_pure_be_fallback_and_2r_floor():
     assert "Intrabar Sim" in html
     assert "99.7" in html and "96" in html
     assert "FDUSD" in html and "SOL" in html
+
+
+def test_render_order_email_dark_hud_btcfdusd_exec_pill_and_zero_maker_fee():
+    intent = OrderIntent(
+        "BTCUSDT", "LONG", "limit", 88000.0, 87000.0, 90500.0, 1.0,
+        "llm_strategy_run:btc_fdusd_1",
+        release="llm_strategy_v1", strategy="gemini-flash-lite-latest",
+        source_stage="llm_strategy_run", limit_price=88000.0, pending_timeout_min=1440,
+    )
+    view = DecisionView(
+        "BTCUSDT", 1798281900000, "enter", "llm_strategy_run:btc_fdusd_1",
+        "llm_strategy_run", release="llm_strategy_v1", strategy="gemini-flash-lite-latest",
+        intent=intent,
+    )
+    sizing = SimpleNamespace(
+        ok=True, reason="", risk_base_usdt=1000.0, risk_base_source="cap",
+        risk_pct_effective=1.0, risk_usdt=10.0, qty=0.0113,
+        notional_usdt=994.4, notional_cap_usdt=1000.0,
+    )
+    _, text = oe.render_order_email(symbol="BTCUSDT", mode="live", view=view, sizing=sizing, current_price=88100.0)
+    html = oe.render_order_email_html(symbol="BTCUSDT", mode="live", view=view, sizing=sizing, current_price=88100.0)
+    assert "exec: BTCFDUSD" in text
+    assert 'name="color-scheme" content="dark"' in html
+    assert "#060a12" in html and "#0b1220" in html
+    assert "EXEC: BTCFDUSD · 0% MAKER" in html
+    assert "0.075% RT · 0% maker" in html
+    assert "INTENT" in html and "FILLED" in html and "+1R BE" in html and "CLOSED" in html
+    assert "UTC" in html
+    assert "calc(" not in html and "<script" not in html and "http://" not in html and "https://" not in html
