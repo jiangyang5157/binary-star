@@ -890,15 +890,13 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
   box-shadow: inset 3px 0 0 #38bdf8;
 }
 .ov-hud-grid {
-  background-color: #080d16;
+  background-color: #060b15;
   background-image:
-    radial-gradient(ellipse 44% 55% at 44% 50%, rgba(56, 189, 248, 0.13), transparent 70%),
-    radial-gradient(ellipse 35% 45% at 86% 22%, rgba(52, 211, 153, 0.09), transparent 68%),
-    radial-gradient(ellipse 34% 45% at 82% 84%, rgba(45, 212, 191, 0.08), transparent 68%),
-    radial-gradient(rgba(125, 211, 252, 0.14) 1px, transparent 1px),
-    linear-gradient(rgba(30, 48, 72, 0.22) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(30, 48, 72, 0.22) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px, 48px 48px, 48px 48px;
+    radial-gradient(ellipse 46% 58% at 45% 48%, rgba(56, 189, 248, 0.14), transparent 70%),
+    radial-gradient(ellipse 36% 48% at 86% 24%, rgba(52, 211, 153, 0.10), transparent 68%),
+    radial-gradient(ellipse 36% 48% at 82% 82%, rgba(45, 212, 191, 0.10), transparent 68%),
+    radial-gradient(rgba(148, 184, 224, 0.16) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px;
 }
 .ov-flow-head {
   display: flex; align-items: center; justify-content: space-between;
@@ -919,7 +917,21 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
 .ov-leg .dot.warn { background: #f59e0b; box-shadow: 0 0 10px #f59e0b; }
 .ov-leg .dot.info { background: #38bdf8; box-shadow: 0 0 10px #38bdf8; }
 .ov-flow-right { display: inline-flex; align-items: center; gap: 14px; }
-.ov-hb-wrap { display: inline-flex; align-items: center; }
+.ov-hb-wrap {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px;
+  background: rgba(11, 20, 36, 0.88); border: 1px solid rgba(56, 189, 248, 0.26);
+  color: #b9cae3; font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  transition: border-color 180ms ease, box-shadow 180ms ease, color 180ms ease;
+}
+.ov-hb-wrap.is-fast {
+  border-color: rgba(45, 212, 191, 0.5); color: #99f6e4;
+  box-shadow: 0 0 14px rgba(45, 212, 191, 0.16);
+}
+.ov-hb-wrap.is-infer {
+  border-color: rgba(245, 158, 11, 0.55); color: #fde68a;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.2);
+}
 .ov-manage-link { text-decoration: none; font-weight: 600; color: #7dd3fc; }
 .ov-manage-link:hover { color: #e0f2fe; text-shadow: 0 0 10px rgba(56, 189, 248, 0.45); }
 

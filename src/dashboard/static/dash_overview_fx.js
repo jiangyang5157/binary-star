@@ -77,21 +77,21 @@
       var tpLbl = "TP " + (tpDist || fp(tp));
 
       return '<g>' +
-        '<rect x="' + rx + '" y="' + (ry - 2.2) + '" width="' + Math.max(4, entX - rx) + '" height="4.4" rx="2.2" fill="#f87171" opacity="0.25"/>' +
-        '<rect x="' + entX + '" y="' + (ry - 2.2) + '" width="' + Math.max(4, tpX - entX) + '" height="4.4" rx="2.2" fill="' + (osDone ? "#2dd4bf" : "#34d399") + '" opacity="0.25"/>' +
+        '<rect x="' + rx + '" y="' + (ry - 2.5) + '" width="' + Math.max(4, entX - rx) + '" height="5" rx="2.5" fill="#f87171" opacity="0.28"/>' +
+        '<rect x="' + entX + '" y="' + (ry - 2.5) + '" width="' + Math.max(4, tpX - entX) + '" height="5" rx="2.5" fill="' + (osDone ? "#2dd4bf" : "#34d399") + '" opacity="0.28"/>' +
         (osDone
-          ? '<line x1="' + slX + '" y1="' + (ry - 5.5) + '" x2="' + slX + '" y2="' + (ry + 5.5) + '" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>'
-          : '<line x1="' + rx + '" y1="' + (ry - 4.5) + '" x2="' + rx + '" y2="' + (ry + 4.5) + '" stroke="#f87171" stroke-width="1.5"/>') +
-        '<line x1="' + entX + '" y1="' + (ry - 5) + '" x2="' + entX + '" y2="' + (ry + 5) + '" stroke="#cbd5e1" stroke-width="1.3" opacity="0.75"/>' +
+          ? '<line x1="' + slX + '" y1="' + (ry - 6) + '" x2="' + slX + '" y2="' + (ry + 6) + '" stroke="#2dd4bf" stroke-width="2.2" stroke-linecap="round"/>'
+          : '<line x1="' + rx + '" y1="' + (ry - 5) + '" x2="' + rx + '" y2="' + (ry + 5) + '" stroke="#f87171" stroke-width="1.6"/>') +
+        '<line x1="' + entX + '" y1="' + (ry - 5.5) + '" x2="' + entX + '" y2="' + (ry + 5.5) + '" stroke="#e2e8f0" stroke-width="1.4" opacity="0.82"/>' +
         (osX != null
-          ? '<line x1="' + osX + '" y1="' + (ry - 5.5) + '" x2="' + osX + '" y2="' + (ry + 5.5) + '" stroke="' + (osDone ? "#2dd4bf" : "#38bdf8") + '" stroke-width="1.4"' + (osDone ? '' : ' stroke-dasharray="2 2"') + '/>'
+          ? '<line x1="' + osX + '" y1="' + (ry - 6) + '" x2="' + osX + '" y2="' + (ry + 6) + '" stroke="' + (osDone ? "#2dd4bf" : "#38bdf8") + '" stroke-width="1.6"' + (osDone ? '' : ' stroke-dasharray="2 2"') + '/>'
           : '') +
-        '<line x1="' + entX + '" y1="' + ry + '" x2="' + curX + '" y2="' + ry + '" stroke="' + beamCol + '" stroke-width="3.4" stroke-linecap="round" filter="url(#nf-glow)"/>' +
-        '<circle cx="' + curX + '" cy="' + ry + '" r="4.6" fill="' + beamCol + '" filter="url(#nf-glow)"/>' +
-        '<circle cx="' + curX + '" cy="' + ry + '" r="1.9" fill="#ffffff"/>' +
-        '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="' + (osDone ? "#2dd4bf" : "#f87171") + '" class="mono">' + esc(slLbl) + '</text>' +
-        '<text x="' + Math.round(rx + rw * 0.5) + '" y="' + (ry + 16) + '" text-anchor="middle" font-size="9.5" fill="' + (osDone ? "#2dd4bf" : "#38bdf8") + '" class="mono">' + esc(midLbl) + '</text>' +
-        '<text x="' + tpX + '" y="' + (ry + 16) + '" text-anchor="end" font-size="9.5" fill="#34d399" class="mono">' + esc(tpLbl) + '</text>' +
+        '<line x1="' + entX + '" y1="' + ry + '" x2="' + curX + '" y2="' + ry + '" stroke="' + beamCol + '" stroke-width="3.8" stroke-linecap="round" filter="url(#nf-glow)"/>' +
+        '<circle cx="' + curX + '" cy="' + ry + '" r="4.8" fill="' + beamCol + '" filter="url(#nf-glow)"/>' +
+        '<circle cx="' + curX + '" cy="' + ry + '" r="2" fill="#ffffff"/>' +
+        '<text x="' + rx + '" y="' + (ry + 17) + '" font-size="10" font-weight="600" fill="' + (osDone ? "#2dd4bf" : "#f87171") + '" class="mono">' + esc(slLbl) + '</text>' +
+        '<text x="' + Math.round(rx + rw * 0.5) + '" y="' + (ry + 17) + '" text-anchor="middle" font-size="10" font-weight="700" fill="' + (osDone ? "#5eead4" : "#7dd3fc") + '" class="mono">' + esc(midLbl) + '</text>' +
+        '<text x="' + tpX + '" y="' + (ry + 17) + '" text-anchor="end" font-size="10" font-weight="600" fill="#34d399" class="mono">' + esc(tpLbl) + '</text>' +
       '</g>';
     }
 
@@ -174,34 +174,57 @@
       canvas.height = Math.floor(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (!stars.length) {
-        for (var i = 0; i < 28; i++) {
+        for (var i = 0; i < 46; i++) {
+          var fg = i < 18;
           stars.push({
             x: Math.random() * w,
             y: Math.random() * h,
-            r: 0.7 + Math.random() * 1.05,
-            vx: 0.08 + Math.random() * 0.2,
-            a: 0.14 + Math.random() * 0.24,
-            accent: Math.random() < 0.38
+            r: fg ? (1.35 + Math.random() * 1.05) : (0.8 + Math.random() * 0.65),
+            vx: fg ? (0.22 + Math.random() * 0.34) : (0.09 + Math.random() * 0.16),
+            a: fg ? (0.42 + Math.random() * 0.34) : (0.20 + Math.random() * 0.22),
+            phase: Math.random() * Math.PI * 2,
+            fg: fg,
+            accent: fg || Math.random() < 0.45
           });
         }
       }
     }
 
+    var tFrame = 0;
     function tick() {
       if (destroyed || document.hidden) { raf = 0; return; }
-      var speed = mode === "infer" ? 2.0 : (mode === "active" ? 1.3 : 0.72);
+      tFrame += 0.025;
+      var speed = mode === "infer" ? 2.1 : (mode === "active" ? 1.35 : 0.78);
       var tint = mode === "infer" ? "rgba(245,158,11," : (mode === "active" ? "rgba(45,212,191," : "rgba(56,189,248,");
       ctx.clearRect(0, 0, w, h);
       for (var i = 0; i < stars.length; i++) {
         var s = stars[i];
         s.x += s.vx * speed;
-        if (s.x > w + 6) {
-          s.x = -6;
+        if (s.x > w + 10) {
+          s.x = -10;
           s.y = Math.random() * h;
+        }
+        var tw = 0.78 + 0.22 * Math.sin(tFrame + s.phase);
+        var alpha = Math.min(0.88, s.a * tw);
+        var colBase = s.accent ? tint : "rgba(196,222,252,";
+        if (s.fg) {
+          // Soft luminous halo + delicate velocity tail for foreground orbital motes
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r * 2.8, 0, Math.PI * 2);
+          ctx.fillStyle = colBase + (alpha * 0.18).toFixed(3) + ")";
+          ctx.fill();
+          if (mode !== "idle") {
+            ctx.beginPath();
+            ctx.moveTo(s.x - (s.vx * speed * 12), s.y);
+            ctx.lineTo(s.x, s.y);
+            ctx.strokeStyle = colBase + (alpha * 0.35).toFixed(3) + ")";
+            ctx.lineWidth = Math.max(0.8, s.r * 0.65);
+            ctx.stroke();
+          }
         }
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-        ctx.fillStyle = (s.accent ? tint : "rgba(186,214,247,") + s.a.toFixed(2) + ")";
+        ctx.fillStyle = colBase + alpha.toFixed(3) + ")";
         ctx.fill();
       }
       raf = window.requestAnimationFrame(tick);

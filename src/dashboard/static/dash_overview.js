@@ -680,11 +680,14 @@
 
         '<g>' +
           '<line x1="112" y1="' + midY.toFixed(1) + '" x2="146" y2="' + midY.toFixed(1) + '" stroke="' + fmCol + '" stroke-width="6" class="nf-wire-aura"/>' +
-          '<line id="nf-sp-1" x1="112" y1="' + midY.toFixed(1) + '" x2="146" y2="' + midY.toFixed(1) + '" stroke="' + fmCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+          '<path id="nf-sp-1" d="M 112 ' + midY.toFixed(1) + ' L 146 ' + midY.toFixed(1) + '" stroke="' + fmCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+          '<circle r="2.4" fill="#ffffff" filter="url(#nf-glow)"><animateMotion dur="1.3s" repeatCount="indefinite"><mpath href="#nf-sp-1"/></animateMotion></circle>' +
           '<line x1="248" y1="' + midY.toFixed(1) + '" x2="282" y2="' + midY.toFixed(1) + '" stroke="' + gateCol + '" stroke-width="6" class="nf-wire-aura"/>' +
-          '<line id="nf-sp-2" x1="248" y1="' + midY.toFixed(1) + '" x2="282" y2="' + midY.toFixed(1) + '" stroke="' + gateCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+          '<path id="nf-sp-2" d="M 248 ' + midY.toFixed(1) + ' L 282 ' + midY.toFixed(1) + '" stroke="' + gateCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+          '<circle r="2.4" fill="#ffffff" filter="url(#nf-glow)"><animateMotion dur="1.3s" repeatCount="indefinite" begin="0.42s"><mpath href="#nf-sp-2"/></animateMotion></circle>' +
           '<line x1="374" y1="' + midY.toFixed(1) + '" x2="' + (coreX - 56) + '" y2="' + midY.toFixed(1) + '" stroke="' + llmCol + '" stroke-width="6" class="nf-wire-aura"/>' +
-          '<line id="nf-sp-3" x1="374" y1="' + midY.toFixed(1) + '" x2="' + (coreX - 56) + '" y2="' + midY.toFixed(1) + '" stroke="' + llmCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+          '<path id="nf-sp-3" d="M 374 ' + midY.toFixed(1) + ' L ' + (coreX - 56) + ' ' + midY.toFixed(1) + '" stroke="' + llmCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+          '<circle r="2.6" fill="#ffffff" filter="url(#nf-glow)"><animateMotion dur="1.3s" repeatCount="indefinite" begin="0.84s"><mpath href="#nf-sp-3"/></animateMotion></circle>' +
 
           '<path d="' + chamferPath(14, midY - 34, 98, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + feedCol + '" stroke-opacity="0.58" stroke-width="1.3"/>' +
           '<text x="63" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#eaf3ff">15M/1H FEED</text>' +
@@ -702,8 +705,9 @@
           '<polygon points="328,' + (midY - 3).toFixed(1) + ' 339,' + (midY + 3).toFixed(1) + ' 339,' + (midY + 12).toFixed(1) + ' 328,' + (midY + 17).toFixed(1) + ' 317,' + (midY + 12).toFixed(1) + ' 317,' + (midY + 3).toFixed(1) + '" fill="' + gateCol + '" fill-opacity="0.16" stroke="' + gateCol + '" stroke-width="1.3" class="nf-breathe"/>' +
           '<text x="328" y="' + (midY + 26).toFixed(1) + '" text-anchor="middle" font-size="10" fill="' + gateCol + '" class="mono">' + esc(gateSub) + '</text>' +
 
-          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="82" fill="url(#nf-core-halo)"/>' +
-          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="62" fill="none" stroke="' + llmCol + '" stroke-opacity="0.32" stroke-width="1.2" stroke-dasharray="18 8 4 8" class="nf-spin-slow"/>' +
+          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="86" fill="url(#nf-core-halo)"/>' +
+          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="69" fill="none" stroke="' + llmCol + '" stroke-opacity="0.22" stroke-width="0.9" stroke-dasharray="22 12 4 12" class="nf-spin-rev"/>' +
+          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="62" fill="none" stroke="' + llmCol + '" stroke-opacity="0.34" stroke-width="1.15" stroke-dasharray="18 8 4 8" class="nf-spin-slow"/>' +
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="53" fill="rgba(7,14,26,0.96)" stroke="' + llmCol + '" stroke-opacity="0.72" stroke-width="1.8" stroke-dasharray="26 8 10 8" filter="url(#nf-glow)" class="nf-spin-rev"/>' +
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="45" fill="rgba(10,20,36,0.95)" stroke="' + llmCol + '" stroke-opacity="0.4" stroke-width="1"/>' +
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="36" fill="' + llmCol + '" opacity="0.08" class="nf-breathe"/>' +
@@ -877,9 +881,14 @@
       }
       renderPulseStrip(model);
       renderDock(model, hoveredSym);
+      var hbWrap = document.getElementById("ov-hb");
       var hbTxt = document.getElementById("ov-hb-txt");
       var hbDot = document.getElementById("ov-hb-dot");
       var hbMode = model.anyInFlight ? "infer" : (model.anyFastTick ? "active" : "idle");
+      if (hbWrap) {
+        hbWrap.classList.toggle("is-fast", hbMode === "active");
+        hbWrap.classList.toggle("is-infer", hbMode === "infer");
+      }
       if (hbDot) {
         hbDot.classList.toggle("is-fast", hbMode === "active");
         hbDot.classList.toggle("is-infer", hbMode === "infer");
