@@ -1,0 +1,274 @@
+/* BinaryStar Overview HUD visual helpers: Precision Telemetry Rail & Ambient Starfield. */
+(function () {
+  "use strict";
+  var C = window.BSDash || {};
+  var esc = C.esc || function (s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  };
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function pctDiff(target, mark) {
+    var t = Number(target), m = Number(mark);
+    if (!isFinite(t) || !isFinite(m) || m <= 0) return "";
+    var p = ((t - m) / m) * 100;
+    var digits = Math.abs(p) >= 10 ? 1 : 2;
+    return (p >= 0 ? "+" : "") + p.toFixed(digits) + "%";
+  }
+
+  function fmtExpiryLeft(expiresTs) {
+    var ts = Number(expiresTs || 0);
+    if (!isFinite(ts) || ts <= 0) return "";
+    var diffMin = Math.round((ts - Date.now()) / 60000);
+    if (diffMin <= 0) return "expiring";
+    if (diffMin >= 60) {
+      var hrs = Math.floor(diffMin / 60);
+      var rem = diffMin % 60;
+      return hrs >= 6 || rem === 0 ? (hrs + "h left") : (hrs + "h" + rem + "m");
+    }
+    return diffMin + "m left";
+  }
+
+  function buildPrecisionRail(n, rx, ry, rw, fmtPrice) {
+    var fp = fmtPrice || function (v) { return String(v); };
+
+    if (n.kind === "open" && n.pos) {
+      var pos = n.pos;
+      var os = n.os || {};
+      var isLong = String(pos.side || "").toUpperCase() !== "SHORT";
+      var entry = Number(pos.entry || 0);
+      var curSl = Number(pos.stop_loss || 0);
+      var origSl = Number(pos.orig_sl || curSl || 0);
+      var tp = Number(pos.take_profit || 0);
+      var mark = Number(n.mark || entry || 0);
+      var osTrig = Number(os.trigger_price || 0);
+      var osDone = !!os.triggered;
+
+      var span = (tp > 0 && origSl > 0) ? (isLong ? (tp - origSl) : (origSl - tp)) : 0;
+      if (!(span > 1e-12)) {
+        var fallbackX = rx + Math.round(rw * 0.5);
+        return '<g>' +
+          '<line x1="' + rx + '" y1="' + ry + '" x2="' + (rx + rw) + '" y2="' + ry + '" stroke="#334155" stroke-width="3" stroke-linecap="round"/>' +
+          '<circle cx="' + fallbackX + '" cy="' + ry + '" r="4.2" fill="' + n.stroke + '" filter="url(#nf-glow)"/>' +
+          '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="#7c93b2" class="mono">' + esc(n.line2.slice(0, 42)) + '</text>' +
+        '</g>';
+      }
+
+      var posX = function (px) {
+        var frac = isLong ? ((px - origSl) / span) : ((origSl - px) / span);
+        return rx + Math.round(clamp(frac, 0.02, 0.98) * rw);
+      };
+      var entX = posX(entry);
+      var curX = posX(mark);
+      var slX = curSl > 0 ? posX(curSl) : rx;
+      var osX = osTrig > 0 ? posX(osTrig) : null;
+      var tpX = rx + rw;
+      var beamCol = n.tone === "bear" ? "#f87171" : (osDone ? "#2dd4bf" : "#34d399");
+
+      var slDist = curSl > 0 && mark > 0 ? pctDiff(curSl, mark) : "";
+      var tpDist = tp > 0 && mark > 0 ? pctDiff(tp, mark) : "";
+      var osDist = (!osDone && osTrig > 0 && mark > 0) ? pctDiff(osTrig, mark) : "";
+
+      var slLbl = (osDone ? "BE " : "SL ") + (slDist || fp(curSl));
+      var midLbl = osDone ? "1S +1R ✓" : (osTrig > 0 ? ("1S " + (osDist || fp(osTrig))) : ("Ent " + fp(entry)));
+      var tpLbl = "TP " + (tpDist || fp(tp));
+
+      return '<g>' +
+        '<rect x="' + rx + '" y="' + (ry - 2.2) + '" width="' + Math.max(4, entX - rx) + '" height="4.4" rx="2.2" fill="#f87171" opacity="0.25"/>' +
+        '<rect x="' + entX + '" y="' + (ry - 2.2) + '" width="' + Math.max(4, tpX - entX) + '" height="4.4" rx="2.2" fill="' + (osDone ? "#2dd4bf" : "#34d399") + '" opacity="0.25"/>' +
+        (osDone
+          ? '<line x1="' + slX + '" y1="' + (ry - 5.5) + '" x2="' + slX + '" y2="' + (ry + 5.5) + '" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>'
+          : '<line x1="' + rx + '" y1="' + (ry - 4.5) + '" x2="' + rx + '" y2="' + (ry + 4.5) + '" stroke="#f87171" stroke-width="1.5"/>') +
+        '<line x1="' + entX + '" y1="' + (ry - 5) + '" x2="' + entX + '" y2="' + (ry + 5) + '" stroke="#cbd5e1" stroke-width="1.3" opacity="0.75"/>' +
+        (osX != null
+          ? '<line x1="' + osX + '" y1="' + (ry - 5.5) + '" x2="' + osX + '" y2="' + (ry + 5.5) + '" stroke="' + (osDone ? "#2dd4bf" : "#38bdf8") + '" stroke-width="1.4"' + (osDone ? '' : ' stroke-dasharray="2 2"') + '/>'
+          : '') +
+        '<line x1="' + entX + '" y1="' + ry + '" x2="' + curX + '" y2="' + ry + '" stroke="' + beamCol + '" stroke-width="3.4" stroke-linecap="round" filter="url(#nf-glow)"/>' +
+        '<circle cx="' + curX + '" cy="' + ry + '" r="4.6" fill="' + beamCol + '" filter="url(#nf-glow)"/>' +
+        '<circle cx="' + curX + '" cy="' + ry + '" r="1.9" fill="#ffffff"/>' +
+        '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="' + (osDone ? "#2dd4bf" : "#f87171") + '" class="mono">' + esc(slLbl) + '</text>' +
+        '<text x="' + Math.round(rx + rw * 0.5) + '" y="' + (ry + 16) + '" text-anchor="middle" font-size="9.5" fill="' + (osDone ? "#2dd4bf" : "#38bdf8") + '" class="mono">' + esc(midLbl) + '</text>' +
+        '<text x="' + tpX + '" y="' + (ry + 16) + '" text-anchor="end" font-size="9.5" fill="#34d399" class="mono">' + esc(tpLbl) + '</text>' +
+      '</g>';
+    }
+
+    if (n.kind === "limit" && n.pend) {
+      var pend = n.pend;
+      var isL = String(pend.side || "").toUpperCase() !== "SHORT";
+      var lim = Number(pend.limit_price != null ? pend.limit_price : pend.entry_ref || 0);
+      var pSl = Number(pend.stop_loss || 0);
+      var pTp = Number(pend.take_profit || 0);
+      var mk = Number(n.mark || 0);
+      var spanL = (pTp > 0 && pSl > 0) ? (isL ? (pTp - pSl) : (pSl - pTp)) : 0;
+      var limX = rx + Math.round(rw * 0.36);
+      var mkX = null;
+      if (spanL > 1e-12 && lim > 0) {
+        var posL = function (px) {
+          var frac = isL ? ((px - pSl) / spanL) : ((pSl - px) / spanL);
+          return rx + Math.round(clamp(frac, 0.03, 0.97) * rw);
+        };
+        limX = posL(lim);
+        if (mk > 0) mkX = posL(mk);
+      }
+      var toFill = (mk > 0 && lim > 0) ? (Math.abs(((lim - mk) / mk) * 100).toFixed(2) + "% to fill") : "Armed";
+      var expStr = fmtExpiryLeft(pend.expires_ts);
+      var midTxt = "◆ " + toFill + (expStr ? " · " + expStr : "");
+      return '<g>' +
+        '<rect x="' + rx + '" y="' + (ry - 2) + '" width="' + Math.max(4, limX - rx) + '" height="4" rx="2" fill="#f87171" opacity="0.24"/>' +
+        '<rect x="' + limX + '" y="' + (ry - 2) + '" width="' + Math.max(4, (rx + rw) - limX) + '" height="4" rx="2" fill="#34d399" opacity="0.22"/>' +
+        (mkX != null
+          ? '<line x1="' + Math.min(limX, mkX) + '" y1="' + ry + '" x2="' + Math.max(limX, mkX) + '" y2="' + ry + '" stroke="#f59e0b" stroke-width="2" stroke-dasharray="3 3" opacity="0.88"/>'
+          : '') +
+        '<polygon points="' + limX + ',' + (ry - 5.2) + ' ' + (limX + 5.2) + ',' + ry + ' ' + limX + ',' + (ry + 5.2) + ' ' + (limX - 5.2) + ',' + ry + '" fill="#f59e0b" filter="url(#nf-glow)"/>' +
+        (mkX != null
+          ? '<circle cx="' + mkX + '" cy="' + ry + '" r="4.2" fill="#070d18" stroke="#f8fafc" stroke-width="1.7"/>' +
+            '<circle cx="' + mkX + '" cy="' + ry + '" r="7" fill="none" stroke="#f59e0b" stroke-width="1" opacity="0.55" class="nf-beacon"/>'
+          : '') +
+        '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="#f87171" class="mono">SL ' + esc(fp(pSl)) + '</text>' +
+        '<text x="' + Math.round(rx + rw * 0.5) + '" y="' + (ry + 16) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fbbf24" class="mono">' + esc(midTxt) + '</text>' +
+        '<text x="' + (rx + rw) + '" y="' + (ry + 16) + '" text-anchor="end" font-size="9.5" fill="#34d399" class="mono">TP ' + esc(fp(pTp)) + '</text>' +
+      '</g>';
+    }
+
+    // Flat cruise wave + subtle status caption
+    return '<g>' +
+      '<path d="M ' + rx + ' ' + ry +
+        ' L ' + (rx + 36) + ' ' + ry +
+        ' L ' + (rx + 46) + ' ' + (ry - 5) +
+        ' L ' + (rx + 56) + ' ' + (ry + 5) +
+        ' L ' + (rx + 66) + ' ' + ry +
+        ' L ' + (rx + 128) + ' ' + ry +
+        ' L ' + (rx + 138) + ' ' + (ry - 6) +
+        ' L ' + (rx + 148) + ' ' + (ry + 4) +
+        ' L ' + (rx + 158) + ' ' + ry +
+        ' L ' + (rx + rw) + ' ' + ry +
+      '" fill="none" stroke="' + n.stroke + '" stroke-width="1.35" stroke-opacity="0.62" class="nf-wave"/>' +
+      '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="#7c93b2" class="mono">' + esc((n.line2 || "").slice(0, 44)) + '</text>' +
+    '</g>';
+  }
+
+  function createStarfield(canvas) {
+    var noop = { setMode: function () {}, destroy: function () {} };
+    if (!canvas || !canvas.getContext) return noop;
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion) return noop;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return noop;
+
+    var raf = 0;
+    var destroyed = false;
+    var mode = "idle";
+    var stars = [];
+    var w = 0, h = 0;
+
+    function resize() {
+      if (destroyed) return;
+      var rect = canvas.getBoundingClientRect();
+      w = Math.max(1, rect.width || 0);
+      h = Math.max(1, rect.height || 0);
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!stars.length) {
+        for (var i = 0; i < 28; i++) {
+          stars.push({
+            x: Math.random() * w,
+            y: Math.random() * h,
+            r: 0.7 + Math.random() * 1.05,
+            vx: 0.08 + Math.random() * 0.2,
+            a: 0.14 + Math.random() * 0.24,
+            accent: Math.random() < 0.38
+          });
+        }
+      }
+    }
+
+    function tick() {
+      if (destroyed || document.hidden) { raf = 0; return; }
+      var speed = mode === "infer" ? 2.0 : (mode === "active" ? 1.3 : 0.72);
+      var tint = mode === "infer" ? "rgba(245,158,11," : (mode === "active" ? "rgba(45,212,191," : "rgba(56,189,248,");
+      ctx.clearRect(0, 0, w, h);
+      for (var i = 0; i < stars.length; i++) {
+        var s = stars[i];
+        s.x += s.vx * speed;
+        if (s.x > w + 6) {
+          s.x = -6;
+          s.y = Math.random() * h;
+        }
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fillStyle = (s.accent ? tint : "rgba(186,214,247,") + s.a.toFixed(2) + ")";
+        ctx.fill();
+      }
+      raf = window.requestAnimationFrame(tick);
+    }
+
+    function start() {
+      if (!destroyed && !document.hidden && !raf) {
+        resize();
+        raf = window.requestAnimationFrame(tick);
+      }
+    }
+
+    function onVis() {
+      if (document.hidden) {
+        if (raf) { window.cancelAnimationFrame(raf); raf = 0; }
+      } else {
+        start();
+      }
+    }
+
+    resize();
+    start();
+    window.addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", onVis);
+
+    return {
+      setMode: function (next) {
+        mode = next || "idle";
+        resize();
+        start();
+      },
+      destroy: function () {
+        destroyed = true;
+        if (raf) window.cancelAnimationFrame(raf);
+        window.removeEventListener("resize", resize);
+        document.removeEventListener("visibilitychange", onVis);
+      }
+    };
+  }
+
+  function chamferPath(x, y, w, h, c) {
+    return "M " + (x + c) + " " + y + " L " + (x + w - c) + " " + y + " L " + (x + w) + " " + (y + c) +
+      " L " + (x + w) + " " + (y + h - c) + " L " + (x + w - c) + " " + (y + h) + " L " + (x + c) + " " + (y + h) +
+      " L " + x + " " + (y + h - c) + " L " + x + " " + (y + c) + " Z";
+  }
+
+  function buildPodSparkline(vals, x, y, w, h, idx) {
+    if (!vals || vals.length < 2) {
+      var my = (y + h / 2).toFixed(1);
+      return '<line x1="' + x + '" y1="' + my + '" x2="' + (x + w) + '" y2="' + my + '" stroke="#475569" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="2 3"/>';
+    }
+    var minV = Math.min.apply(null, vals), maxV = Math.max.apply(null, vals), span = Math.max(0.2, maxV - minV);
+    var col = vals[vals.length - 1] >= 0 ? "#34d399" : "#f87171", gid = "nf-spg-" + idx;
+    var pts = vals.map(function (v, i) { return (x + (i / (vals.length - 1)) * w).toFixed(1) + "," + (y + h - ((v - minV) / span) * (h - 2) - 1).toFixed(1); });
+    var lastPt = pts[pts.length - 1].split(",");
+    var areaD = "M " + x.toFixed(1) + " " + (y + h).toFixed(1) + " L " + pts.join(" L ") + " L " + (x + w).toFixed(1) + " " + (y + h).toFixed(1) + " Z";
+    return '<g><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + col + '" stop-opacity="0.28"/><stop offset="100%" stop-color="' + col + '" stop-opacity="0"/></linearGradient></defs>' +
+      '<path d="' + areaD + '" fill="url(#' + gid + ')"/><polyline points="' + pts.join(" ") + '" fill="none" stroke="' + col + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<circle cx="' + lastPt[0] + '" cy="' + lastPt[1] + '" r="2.1" fill="' + col + '"/></g>';
+  }
+
+  window.BSOverviewFx = {
+    pctDiff: pctDiff,
+    fmtExpiryLeft: fmtExpiryLeft,
+    chamferPath: chamferPath,
+    buildPodSparkline: buildPodSparkline,
+    buildPrecisionRail: buildPrecisionRail,
+    createStarfield: createStarfield
+  };
+})();

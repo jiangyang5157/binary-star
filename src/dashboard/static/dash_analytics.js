@@ -79,16 +79,27 @@
       var lastLabel = hasTs ? new Date(Math.max.apply(null, order.map(function (g) { return g.t; }))).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "latest";
       var lastVal = series[series.length - 1];
       var lastX = Xidx(series.length - 1).toFixed(1);
+      var lastY = Y(lastVal).toFixed(1);
       var zeroY = Y(0).toFixed(1);
+      var peakVal = Math.max.apply(null, [0].concat(series));
+      var hwmHtml = "";
+      if (peakVal > 0.01 && peakVal - lastVal > 0.01) {
+        var peakY = Y(peakVal).toFixed(1);
+        hwmHtml = '<line x1="' + L + '" y1="' + peakY + '" x2="' + (W - R) + '" y2="' + peakY + '" stroke="#38bdf8" stroke-opacity="0.38" stroke-dasharray="4 4"/>' +
+          '<text x="' + (W - R) + '" y="' + (Y(peakVal) - 4).toFixed(1) + '" text-anchor="end" fill="#38bdf8" font-size="9.5" opacity="0.85">HWM ' + esc(fmtVal(peakVal)) + '</text>';
+      }
       var areaPts = L + "," + zeroY + " " + pts + " " + lastX + "," + zeroY;
-      var lineCol = lastVal >= 0 ? "#34d399" : "#d4a348";
+      var lineCol = lastVal >= 0 ? "#34d399" : "#f87171";
+      var laserHtml =
+        '<line x1="' + lastX + '" y1="' + T + '" x2="' + lastX + '" y2="' + (H - B) + '" stroke="' + lineCol + '" stroke-opacity="0.3" stroke-dasharray="2 3"/>' +
+        '<circle cx="' + lastX + '" cy="' + lastY + '" r="8" fill="' + lineCol + '" opacity="0.22" class="nf-beacon" pointer-events="none"/>';
       svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
       svg.innerHTML = '<defs><linearGradient id="p2-eq-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + lineCol + '" stop-opacity="0.24"/><stop offset="100%" stop-color="' + lineCol + '" stop-opacity="0.01"/></linearGradient></defs>' +
-        grid + '<line x1="' + L + '" y1="' + zeroY + '" x2="' + (W - R) + '" y2="' + zeroY + '" stroke="#324258"/>' +
+        grid + '<line x1="' + L + '" y1="' + zeroY + '" x2="' + (W - R) + '" y2="' + zeroY + '" stroke="#324258"/>' + hwmHtml +
         '<polygon fill="url(#p2-eq-grad)" points="' + areaPts + '"/>' +
-        '<polyline fill="none" stroke="' + lineCol + '" stroke-width="2.2" stroke-linejoin="round" points="' + pts + '"/>' + dots +
+        '<polyline fill="none" stroke="' + lineCol + '" stroke-width="2.2" stroke-linejoin="round" points="' + pts + '"/>' + laserHtml + dots +
         '<text x="' + L + '" y="' + (H - 8) + '" fill="#7f90a8" font-size="10">' + esc(firstLabel) + '</text><text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end" fill="#7f90a8" font-size="10">' + esc(lastLabel) + '</text>' +
-        '<text x="' + (W - R) + '" y="' + (Y(lastVal) - 8).toFixed(1) + '" text-anchor="end" fill="' + (lastVal >= 0 ? "#6fbf8f" : "#e07a7a") + '" font-size="11">' + esc(fmtVal(lastVal)) + '</text>';
+        '<text x="' + (W - R) + '" y="' + (Y(lastVal) - 8).toFixed(1) + '" text-anchor="end" fill="' + (lastVal >= 0 ? "#34d399" : "#f87171") + '" font-size="11" font-weight="700">' + esc(fmtVal(lastVal)) + '</text>';
       var hits = svg.querySelectorAll("[data-g]");
       function pin(el) { var i = Number(el.getAttribute("data-g")); if (detail) { detail.innerHTML = groupHtml(order[i], true); detail.hidden = false; } }
       function showTip(el) {
@@ -123,7 +134,7 @@
       return '<div class="kpi-subbar" title="' + esc(segs.map(function (s) { return s[2] + " " + s[1]; }).join(" · ")) + '">' +
         segs.map(function (s) { return '<span class="' + s[0] + '" style="width:' + (s[1] / tot * 100).toFixed(1) + '%"></span>'; }).join("") + '</div>';
     }
-    function renderBySymbol(bySym) {
+    function renderBySymbol(bySym, activeSym) {
       var keys = Object.keys(bySym || {});
       if (!keys.length) return '<tr><td colspan="5" class="muted">No resolved trades</td></tr>';
       keys.sort(function (a, b) { return Number((bySym[b] || {}).net_r || 0) - Number((bySym[a] || {}).net_r || 0); });
@@ -133,10 +144,12 @@
         var nr = Number(r.net_r || 0);
         var w = Math.min(50, Math.abs(nr) / maxAbs * 50).toFixed(1);
         var fill = '<span class="sym-r-fill ' + (nr >= 0 ? 'pos' : 'neg') + '" style="width:' + w + '%"></span>';
-        return '<tr><td class="mono" data-label="Symbol">' + esc(k) + '</td>' +
+        var isSel = activeSym && activeSym === k;
+        return '<tr class="sym-row-click' + (isSel ? ' is-selected' : '') + '" data-p2-sym="' + esc(k) + '" title="Click to filter curve by ' + esc(k) + ' (click again to show all)">' +
+          '<td class="mono" data-label="Symbol">' + esc(k) + '</td>' +
           '<td class="num" data-label="n">' + esc(r.n) + '</td>' +
-          '<td data-label="Net R"><div class="sym-r-cell"><div class="sym-r-track"><span class="sym-r-mid"></span>' + fill + '</div><span class="mono" style="min-width:56px;text-align:right">' + esc(rowNum(nr)) + '</span></div></td>' +
-          '<td class="num mono" data-label="Net $">' + (r.net_usdt == null ? "—" : "$" + esc(fmt(r.net_usdt, 2))) + '</td>' +
+          '<td data-label="Net R"><div class="sym-r-cell"><div class="sym-r-track"><span class="sym-r-mid"></span>' + fill + '</div><span class="mono ' + (nr > 0 ? 'ok' : nr < 0 ? 'bad' : '') + '" style="min-width:56px;text-align:right">' + esc(rowNum(nr)) + '</span></div></td>' +
+          '<td class="num mono ' + (r.net_usdt > 0 ? 'ok' : r.net_usdt < 0 ? 'bad' : '') + '" data-label="Net $">' + (r.net_usdt == null ? "—" : (r.net_usdt >= 0 ? "+$" : "-$") + esc(fmt(Math.abs(r.net_usdt), 2))) + '</td>' +
           '<td class="num" data-label="Win">' + (r.win_rate == null ? "—" : (r.win_rate * 100).toFixed(1) + "%") + '</td></tr>';
       }).join("");
     }
@@ -171,21 +184,40 @@
         });
         var osRate = d.one_shot_rate == null ? "—" : (d.one_shot_rate * 100).toFixed(1) + "% (" + (d.partial_n || 0) + "/" + (d.n || 0) + ")";
         var nfMeta = d.no_fill_n ? (" · " + d.no_fill_n + " no-fill" + (d.limit_fill_rate != null ? " (" + Math.round(d.limit_fill_rate * 100) + "% fill)" : "")) : "";
+        var netUsdTone = d.net_usdt == null ? "" : (d.net_usdt > 0 ? "ok" : (d.net_usdt < 0 ? "bad" : ""));
+        var netRTone = d.net_r > 0 ? "ok" : (d.net_r < 0 ? "bad" : "");
+        var avgRTone = d.avg_r > 0 ? "ok" : (d.avg_r < 0 ? "bad" : "");
+        var pfTone = d.pf != null ? (d.pf >= 1.2 ? "ok" : (d.pf < 1.0 ? "bad" : "warn")) : "";
+        var ddTone = Number(d.max_dd_r || 0) > 0 ? "bad" : "";
+        var osTone = d.one_shot_rate != null && d.one_shot_rate > 0 ? "teal" : "";
+        var feeTone = Number(d.fee_r || 0) > 0 ? "warn" : "";
         var k = [
-          ["Net PnL (USDT)", d.net_usdt == null ? "—" : (d.net_usdt >= 0 ? "+$" : "-$") + fmt(Math.abs(d.net_usdt), 2), (d.n || 0) + " closed" + nfMeta],
-          ["Net R", rowNum(d.net_r), "gross " + rowNum(d.gross_r)],
-          ["Win Rate", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%", "TP " + (d.tp_n || 0) + " · BE " + (d.be_n || 0) + " · SL " + (d.sl_n || 0) + (d.manual_n ? " · M " + d.manual_n : ""), outcomeBarHtml(d)],
-          ["Profit Factor", fmt(d.pf, 2), "worst " + rowNum(d.worst_r) + "R"],
-          ["Max DD (R)", fmt(d.max_dd_r, 2), "peak-to-trough"],
-          ["Avg R / Trade", rowNum(d.avg_r), "expectancy"],
-          ["One-Shot Trigger", osRate, "+1.0R partial TP"],
-          ["Fee Drag (R)", fmt(d.fee_r, 3), "round-trip cost"]
+          ["Net PnL (USDT)", d.net_usdt == null ? "—" : (d.net_usdt >= 0 ? "+$" : "-$") + fmt(Math.abs(d.net_usdt), 2), (d.n || 0) + " closed" + nfMeta, "", netUsdTone],
+          ["Net R", rowNum(d.net_r), "gross " + rowNum(d.gross_r), "", netRTone],
+          ["Win Rate", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%", "TP " + (d.tp_n || 0) + " · BE " + (d.be_n || 0) + " · SL " + (d.sl_n || 0) + (d.manual_n ? " · M " + d.manual_n : ""), outcomeBarHtml(d), ""],
+          ["Profit Factor", fmt(d.pf, 2), "worst " + rowNum(d.worst_r) + "R", "", pfTone],
+          ["Max DD (R)", fmt(d.max_dd_r, 2), "peak-to-trough", "", ddTone],
+          ["Avg R / Trade", rowNum(d.avg_r), "expectancy", "", avgRTone],
+          ["One-Shot Trigger", osRate, "+1.0R partial TP", "", osTone],
+          ["Fee Drag (R)", fmt(d.fee_r, 3), "round-trip cost", "", feeTone]
         ];
         document.getElementById("p2-kpis").innerHTML = k.map(function (x) {
-          return '<section class="card"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono" style="font-size:16px">' + esc(x[1]) + '</span>' + (x[2] ? '<span class="meta">' + esc(x[2]) + '</span>' : '') + (x[3] || '') + '</div></section>';
+          var tCls = x[4] ? (" tone-" + x[4]) : "";
+          var vCls = x[4] ? (" " + x[4]) : "";
+          return '<section class="card perf-kpi-card' + tCls + '"><div class="stat"><span class="label">' + esc(x[0]) + '</span><span class="value mono' + vCls + '" style="font-size:16px">' + esc(x[1]) + '</span>' + (x[2] ? '<span class="meta">' + esc(x[2]) + '</span>' : '') + (x[3] || '') + '</div></section>';
         }).join("");
         drawEquity(d.equity || [], metric, bas, d.net_usdt != null);
-        document.getElementById("p2-by-symbol").innerHTML = renderBySymbol(d.by_symbol || {});
+        var bySymBody = document.getElementById("p2-by-symbol");
+        bySymBody.innerHTML = renderBySymbol(d.by_symbol || {}, sym);
+        bySymBody.querySelectorAll("tr[data-p2-sym]").forEach(function (tr) {
+          tr.onclick = function () {
+            var picked = tr.getAttribute("data-p2-sym") || "";
+            var selEl = document.getElementById("p2-symbol");
+            if (!selEl) return;
+            selEl.value = (selEl.value === picked) ? "" : picked;
+            load();
+          };
+        });
         var g = Object.keys(d.by_outcome || {}).map(function (k) { return Object.assign({name: "Outcome · " + k.toUpperCase()}, d.by_outcome[k]); })
           .concat(Object.keys(d.by_side || {}).map(function (k) { return Object.assign({name: "Side · " + k.toUpperCase()}, d.by_side[k]); }))
           .concat(Object.keys(d.by_order_type || {}).filter(function (k) { return k !== "unknown"; }).map(function (k) { return Object.assign({name: "Order · " + k.toUpperCase()}, d.by_order_type[k]); }));
@@ -247,11 +279,16 @@
       lg.enable_positioning_extreme ? "PosExt" : null
     ].filter(Boolean).join(" · ");
 
+    var hb = ep.heartbeat || {};
+    var hbIdle = hb.idle_tick_seconds != null ? hb.idle_tick_seconds : 15;
+    var hbActive = hb.active_tick_seconds != null ? hb.active_tick_seconds : 5;
+    var hbLabel = hbIdle + "s idle / " + hbActive + "s active";
+
     var cards = [
       cfgCard("Timeframe Profile", badge(p.id || "—", "bull"), [
         ["Micro / Macro", (p.micro || "—") + " / " + (p.macro || "—")],
         ["Decision Boundary", "Closed " + (p.macro || "1h") + " bar"],
-        ["Order / Exit Heartbeat", "15s fast poll"],
+        ["Order / Exit Heartbeat", hbLabel],
         ["Cross Assets", (rt.cross_assets || []).join(", ") || "—"]
       ]),
       cfgCard("LLM Strategy Engine", badge(llm.provider || "llm", "gold"), [
@@ -262,12 +299,12 @@
       ]),
       cfgCard("Light Gate (0-Cost Filter)", badge("ATR ≥ " + (lg.min_micro_atr_pct != null ? lg.min_micro_atr_pct : "—") + "%", "neutral"), [
         ["Active Triggers", triggersOn || "—"],
-        ["Order Cooldown", (lg.cooldown_macro_bars || 4) + "× macro (" + (lg.order_cooldown_hours || 4) + "h)"],
+        ["Order Cooldown", (lg.cooldown_macro_bars || 2) + "× macro (" + (lg.order_cooldown_hours || 2) + "h)"],
         ["HOLD Cooldown", (lg.hold_cooldown_macro_bars || 2) + "× macro (" + (lg.hold_cooldown_hours || 2) + "h)"],
         ["Fresh Event Bypass", lg.hold_fresh_event_bypass ? "ON (Breakout / VolSurge)" : "OFF"]
       ]),
       cfgCard("One-Shot ExitPolicy v2", badge(os.enabled ? "ACTIVE" : "FIXED", os.enabled ? "teal" : "neutral"), [
-        ["Partial Trigger", "+" + (os.trigger_r != null ? os.trigger_r : 1.0) + "R (15s intrabar)"],
+        ["Partial Trigger", "+" + (os.trigger_r != null ? os.trigger_r : 1.0) + "R (" + hbActive + "s active poll)"],
         ["Partial Take Profit", os.partial_frac != null ? Math.round(os.partial_frac * 100) + "%" : "—"],
         ["Runner Breakeven SL", "entry +" + (os.be_offset_r != null ? os.be_offset_r : 0.15) + "R"],
         ["Runner TP Floor", "max(orig TP, " + (os.min_runner_tp_r != null ? os.min_runner_tp_r : 2.0) + "R)"]

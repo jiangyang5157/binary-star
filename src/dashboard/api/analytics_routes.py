@@ -22,7 +22,7 @@ from src.audit.store import (
 )
 from src.dashboard.api import common as _common
 from src.execution.audit_params import cost_model, taker_fee_rate
-from src.execution.exit_policies import load_one_shot_exit_config
+from src.execution.exit_policies import load_heartbeat_config, load_one_shot_exit_config
 from src.execution.ledger import ExecutionLedger
 from src.execution.live_registry import live_available, paper_live_root
 from src.pipeline.data import load_system_config
@@ -366,6 +366,7 @@ def dashboard_data() -> dict:
     except Exception:  # noqa: BLE001
         llm_cfg = {}
     os_cfg = load_one_shot_exit_config()
+    hb_cfg = load_heartbeat_config()
     fee_rate = taker_fee_rate()
     try:
         lg = load_light_gate_config()
@@ -397,6 +398,7 @@ def dashboard_data() -> dict:
             "taker_fee_rate": fee_rate,
             "round_trip_fee_pct": round(fee_rate * 200.0, 4),
             "one_shot": asdict(os_cfg) if os_cfg is not None else {"enabled": False},
+            "heartbeat": asdict(hb_cfg),
         },
         "hard_guard": {
             **hg.to_dict(),

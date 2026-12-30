@@ -263,8 +263,14 @@
       var os = (s && s.one_shot) || {};
       var osEnabled = !!(state === "open" && os.enabled);
       var osTriggered = !!(osEnabled && os.triggered);
-      var lowLbl = g.hasRange ? (lowIsSl ? (osTriggered ? "BE " : "SL ") + fmt(sl, 2) : "TP " + fmt(tp, 2)) : "";
-      var highLbl = g.hasRange ? (lowIsSl ? "TP " + fmt(tp, 2) : (osTriggered ? "BE " : "SL ") + fmt(sl, 2)) : "";
+      function laneDistPct(target, refMark) {
+        if (!hasMark || !(target > 0) || !(refMark > 0)) return "";
+        var dp = ((target - refMark) / refMark) * 100;
+        if (!isFinite(dp)) return "";
+        return " (" + (dp >= 0 ? "+" : "") + dp.toFixed(Math.abs(dp) >= 10 ? 1 : 2) + "%)";
+      }
+      var lowLbl = g.hasRange ? (lowIsSl ? (osTriggered ? "BE " : "SL ") + fmt(sl, 2) + laneDistPct(sl, mark) : "TP " + fmt(tp, 2) + laneDistPct(tp, mark)) : "";
+      var highLbl = g.hasRange ? (lowIsSl ? "TP " + fmt(tp, 2) + laneDistPct(tp, mark) : (osTriggered ? "BE " : "SL ") + fmt(sl, 2) + laneDistPct(sl, mark)) : "";
       var seg = "";
       if (hasMark && entryOn) {
         var from = Math.min(entryPct, markPct), width = Math.abs(markPct - entryPct);
@@ -284,7 +290,7 @@
           if (osPct >= 0 && osPct <= 100) {
             osDot = '<span class="lane-dot oneshot" style="left:' + osPct.toFixed(2) + '%" title="' + esc("One-Shot +" + (os.trigger_r || 1) + "R (" + Math.round((os.partial_frac || 0.7) * 100) + "% partial + BE): " + fmt(trigP, 2)) + '"></span>';
           }
-          osHeadHtml = '<span class="small muted mono" title="One-Shot partial TP + BE trigger price">1R ' + esc(fmt(trigP, 2)) + '</span>';
+          osHeadHtml = '<span class="small muted mono" title="One-Shot partial TP + BE trigger price">1R ' + esc(fmt(trigP, 2) + laneDistPct(trigP, mark)) + '</span>';
         }
       }
       var pendDistHtml = "";
@@ -448,8 +454,12 @@
         : "Disable symbol (collapses in place, skipped by Start All & hidden from Overview)";
       var toggleHtml = '<button type="button" role="switch" aria-checked="true" class="sym-toggle on" data-live-toggle="' + esc(sym) + '"' + (toggleLocked ? ' disabled' : '') + ' title="' + esc(toggleTitle) + '"><span class="sym-toggle-track"><span class="sym-toggle-thumb"></span></span></button>';
       var settleCls = justToggledSym === sym ? " just-toggled" : "";
+      var curTick = Number(s.current_tick_seconds || s.tick_seconds || 15);
+      var hbPill = running
+        ? '<span class="live-hb-pill mono' + (curTick < 15 ? ' is-fast' : '') + '" title="Adaptive execution heartbeat (' + (curTick < 15 ? 'active pending/open fast cadence' : 'idle flat cadence') + ')">' + Math.round(curTick) + 's</span>'
+        : '';
       var html = '<section id="sym-' + esc(sym) + '" class="card live-symbol-card mode-' + esc(smode) + settleCls + '" data-live-section="' + esc(sym) + '">' +
-        '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState +
+        '<div class="live-symbol-head"><h3 class="mono">' + esc(sym) + '</h3>' + modePill(smode) + badgeState + hbPill +
           '<span class="spacer"></span>' + toggleHtml +
           '<button type="button" class="btn ' + (isPaper ? 'primary' : 'danger') + ' sm" data-live-action="start" data-symbol="' + esc(sym) + '"' + startDisabled + ' title="' + esc(startTitle) + '">' + esc(startLabel) + '</button>' +
           '<button type="button" class="btn danger sm" data-live-action="stop" data-symbol="' + esc(sym) + '"' + stopDisabled + '>' + esc(stopLabel) + '</button></div>' +

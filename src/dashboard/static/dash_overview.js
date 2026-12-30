@@ -6,6 +6,8 @@
       api = C.api, banner = C.banner, humanizeCode = C.humanizeCode;
 
   async function initOverview() {
+    var FX = window.BSOverviewFx || {};
+    var starfield = null;
     var inFlight = false, hydrated = false, refreshTimer = null, cdTimer = null;
     var scope = "all";
     try {
@@ -227,7 +229,8 @@
         });
       }
 
-      var totalUnrealUsd = 0, hasOpenPos = false, anyInFlight = false, anyGateBlocked = false, anyLlmActive = false;
+      var totalUnrealUsd = 0, hasOpenPos = false, anyInFlight = false, anyGateBlocked = false, anyLlmActive = false, anyFastTick = false;
+      var minActiveTick = null;
       var latestElapsed = null;
       var hourInfo = nextHourInfo();
 
@@ -244,6 +247,11 @@
         if (tr.llm && tr.llm.raw_action) anyLlmActive = true;
 
         var mark = Number((pos && pos.mark_price) || s.mark_price || 0);
+        var tickSec = Number(s.current_tick_seconds || s.tick_seconds || 15);
+        if (tickSec < 15) {
+          anyFastTick = true;
+          if (minActiveTick == null || tickSec < minActiveTick) minActiveTick = tickSec;
+        }
         var kind = "flat";
         var tone = "info";
         var stroke = "#5da9ff";
@@ -282,13 +290,13 @@
           }
           if (os.triggered) {
             tone = "teal"; stroke = "#2dd4bf";
-            headTag = side + " · 1S BE";
+            headTag = side + " · 1S BE · " + Math.round(tickSec) + "S";
           } else if (unrealR != null && unrealR < 0) {
             tone = "bear"; stroke = "#f87171";
-            headTag = side + " OPEN";
+            headTag = side + " OPEN · " + Math.round(tickSec) + "S";
           } else {
             tone = "bull"; stroke = "#34d399";
-            headTag = side + " OPEN";
+            headTag = side + " OPEN · " + Math.round(tickSec) + "S";
           }
           ringLabel = unrealR == null ? side : ((unrealR >= 0 ? "+" : "") + unrealR.toFixed(2) + "R");
           line1 = (unrealUsd == null ? "Mark " + fmtPrice(mark) : "Open PnL " + fmtSignedUsd(unrealUsd)) + " · " + fmtPrice(entry) + (mark > 0 ? " → " + fmtPrice(mark) : "");
@@ -302,20 +310,20 @@
           var lim = Number(pend.limit_price != null ? pend.limit_price : pend.entry_ref || 0);
           var pctDiff = (mark > 0 && lim > 0) ? (((lim - mark) / mark) * 100) : null;
           ringPct = 0.38;
-          ringLabel = "LIMIT";
-          headTag = pSide + " LIMIT";
-          line1 = "Limit @ " + fmtPrice(lim) + (pctDiff != null ? " (" + (pctDiff >= 0 ? "+" : "") + pctDiff.toFixed(2) + "%)" : "");
-          line2 = "SL " + fmtPrice(pend.stop_loss) + " · TP " + fmtPrice(pend.take_profit) + " · Armed";
+          ringLabel = pctDiff != null ? (Math.abs(pctDiff).toFixed(2) + "%") : "LIMIT";
+          headTag = pSide + " LIMIT · " + Math.round(tickSec) + "S";
+          line1 = "Limit @ " + fmtPrice(lim) + (mark > 0 ? " · Mark " + fmtPrice(mark) : "");
+          line2 = "SL " + fmtPrice(pend.stop_loss) + " · TP " + fmtPrice(pend.take_profit) + (FX.fmtExpiryLeft && pend.expires_ts ? " · " + FX.fmtExpiryLeft(pend.expires_ts) : "");
         } else {
           kind = "flat";
           if (tr.in_flight) {
             tone = "warn"; stroke = "#f59e0b";
-            headTag = "RUNNING";
+            headTag = "THINKING";
             line1 = "Cycle running · TimesFM → Gate → LLM…";
             line2 = "Evaluating 1h bar signal";
           } else {
             tone = "info"; stroke = "#38bdf8";
-            headTag = "FLAT · SCAN";
+            headTag = "CRUISE · " + Math.round(tickSec) + "S";
             if (tr.gate && tr.gate.triggered === false && tr.gate.blocked_reason) {
               line1 = "Gate: " + humanizeCode(tr.gate.blocked_reason);
               var atrPct = tr.gate.metrics && tr.gate.metrics.micro_atr_pct != null ? ("ATR " + Number(tr.gate.metrics.micro_atr_pct).toFixed(0) + "%") : "";
@@ -345,7 +353,7 @@
 
         return {
           sym: sym, s: s, kind: kind, tone: tone, stroke: stroke,
-          inFlight: !!tr.in_flight,
+          inFlight: !!tr.in_flight, tickSec: tickSec,
           ringPct: ringPct, entryFrac: entryFrac, ringLabel: ringLabel, headTag: headTag,
           line1: line1, line2: line2, perfLine: perfLine,
           unrealUsd: unrealUsd, unrealR: unrealR, mark: mark,
@@ -394,6 +402,7 @@
         totN: totN, totWins: totWins, totNetUsd: totNetUsd, totNetR: totNetR, totFee: totFee,
         minStartTs: isFinite(minStartTs) ? minStartTs : null,
         anyInFlight: anyInFlight, anyGateBlocked: anyGateBlocked, anyLlmActive: anyLlmActive,
+        anyFastTick: anyFastTick, minActiveTick: minActiveTick,
         latestElapsed: latestElapsed,
         nodes: nodes,
         curvePoints: curvePoints,
@@ -410,21 +419,29 @@
       if (n) {
         var extra = "";
         if (n.kind === "open" && n.pos) {
+          var slDistD = FX.pctDiff ? FX.pctDiff(n.pos.stop_loss, n.mark) : "";
+          var tpDistD = FX.pctDiff ? FX.pctDiff(n.pos.take_profit, n.mark) : "";
+          var isBeD = !!(n.os && n.os.triggered);
           extra =
             '<span class="ov-dock-kv"><span class="ov-dock-k">Entry</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.pos.entry)) + '</span></span>' +
             '<span class="ov-dock-kv"><span class="ov-dock-k">Mark</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.mark)) + '</span></span>' +
-            '<span class="ov-dock-kv"><span class="ov-dock-k">SL</span><span class="ov-dock-v mono bad">' + esc(fmtPrice(n.pos.stop_loss)) + '</span></span>' +
-            (n.os && n.os.trigger_price ? '<span class="ov-dock-kv"><span class="ov-dock-k">1S +1R</span><span class="ov-dock-v mono teal">' + esc(fmtPrice(n.os.trigger_price)) + (n.os.triggered ? " ✓" : "") + '</span></span>' : '') +
-            '<span class="ov-dock-kv"><span class="ov-dock-k">TP</span><span class="ov-dock-v mono ok">' + esc(fmtPrice(n.pos.take_profit)) + '</span></span>';
+            '<span class="ov-dock-kv"><span class="ov-dock-k">' + (isBeD ? 'BE' : 'SL') + '</span><span class="ov-dock-v mono ' + (isBeD ? 'teal' : 'bad') + '">' + esc(fmtPrice(n.pos.stop_loss) + (slDistD ? ' (' + slDistD + ')' : '')) + '</span></span>' +
+            (n.os && n.os.trigger_price ? '<span class="ov-dock-kv"><span class="ov-dock-k">1S +1R</span><span class="ov-dock-v mono teal">' + esc(fmtPrice(n.os.trigger_price)) + (isBeD ? " ✓" : "") + '</span></span>' : '') +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">TP</span><span class="ov-dock-v mono ok">' + esc(fmtPrice(n.pos.take_profit) + (tpDistD ? ' (' + tpDistD + ')' : '')) + '</span></span>' +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Tick</span><span class="ov-dock-v mono teal">' + Math.round(n.tickSec || 5) + 's</span></span>';
         } else if (n.kind === "limit" && n.pend) {
+          var limP = n.pend.limit_price != null ? n.pend.limit_price : n.pend.entry_ref;
+          var limDistD = FX.pctDiff ? FX.pctDiff(limP, n.mark) : "";
           extra =
-            '<span class="ov-dock-kv"><span class="ov-dock-k">Limit</span><span class="ov-dock-v mono warn">' + esc(fmtPrice(n.pend.limit_price || n.pend.entry_ref)) + '</span></span>' +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Limit</span><span class="ov-dock-v mono warn">' + esc(fmtPrice(limP) + (limDistD ? ' (' + limDistD + ')' : '')) + '</span></span>' +
             '<span class="ov-dock-kv"><span class="ov-dock-k">Mark</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.mark)) + '</span></span>' +
-            '<span class="ov-dock-kv"><span class="ov-dock-k">SL / TP</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.pend.stop_loss) + " / " + fmtPrice(n.pend.take_profit)) + '</span></span>';
+            '<span class="ov-dock-kv"><span class="ov-dock-k">SL / TP</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.pend.stop_loss) + " / " + fmtPrice(n.pend.take_profit)) + '</span></span>' +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Tick</span><span class="ov-dock-v mono warn">' + Math.round(n.tickSec || 5) + 's</span></span>';
         } else {
           extra =
             '<span class="ov-dock-kv"><span class="ov-dock-k">Mark</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.mark)) + '</span></span>' +
-            '<span class="ov-dock-kv"><span class="ov-dock-k">Status</span><span class="ov-dock-v">' + esc(n.line1) + '</span></span>';
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Status</span><span class="ov-dock-v">' + esc(n.line1) + '</span></span>' +
+            '<span class="ov-dock-kv"><span class="ov-dock-k">Tick</span><span class="ov-dock-v mono">' + Math.round(n.tickSec || 15) + 's</span></span>';
         }
         dock.innerHTML =
           '<div class="ov-dock-main">' +
@@ -523,14 +540,7 @@
     }
 
     function chamferPath(x, y, w, h, c) {
-      return "M " + (x + c) + " " + y +
-        " L " + (x + w - c) + " " + y +
-        " L " + (x + w) + " " + (y + c) +
-        " L " + (x + w) + " " + (y + h - c) +
-        " L " + (x + w - c) + " " + (y + h) +
-        " L " + (x + c) + " " + (y + h) +
-        " L " + x + " " + (y + h - c) +
-        " L " + x + " " + (y + c) + " Z";
+      return FX.chamferPath ? FX.chamferPath(x, y, w, h, c) : ("M " + x + " " + y + " h " + w + " v " + h + " h " + (-w) + " Z");
     }
 
     function buildDesktopSvg(model) {
@@ -564,7 +574,7 @@
         '</svg>';
       }
 
-      var cardH = 104, gap = 18, padY = 18;
+      var cardH = 108, gap = 16, padY = 16;
       var svgH = Math.max(276, padY * 2 + count * cardH + (count - 1) * gap);
       var midY = svgH / 2;
       var feedCol = "#34d399";
@@ -589,8 +599,9 @@
           " C " + (srcX + 46).toFixed(1) + " " + srcY.toFixed(1) + ", " +
           (podX - 52).toFixed(1) + " " + cy.toFixed(1) + ", " +
           podX + " " + cy.toFixed(1);
-        var wireCls = n.inFlight ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
-        var dur = n.inFlight ? "1.05s" : (n.kind === "open" ? "2.2s" : "3.4s");
+        var isHot = (n.kind === "open" || n.kind === "limit" || n.inFlight);
+        var wireCls = (n.inFlight || isHot) ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
+        var dur = n.inFlight ? "0.95s" : (isHot ? "1.45s" : "3.4s");
         var baseDelay = idx * 0.42;
 
         var dialX = podX + 46;
@@ -605,76 +616,47 @@
         var cdAttr = n.kind === "flat" ? ' data-cd-ring="' + esc(n.sym) + '"' : '';
         var cdTxtAttr = n.kind === "flat" ? ' data-cd-txt="' + esc(n.sym) + '"' : '';
         var perfColor = n.perf.n === 0 ? "#6e85a3" : (n.perf.net_usdt >= 0 ? "#34d399" : "#f87171");
-        var sparkHtml = buildPodSparkline(n.spark, podX + podW - 72, yTop + 78, 56, 16, idx);
+        var sparkHtml = buildPodSparkline(n.spark, podX + podW - 72, yTop + 82, 56, 16, idx);
 
-        var railX = podX + 86, railW = 242, railY = yTop + 56;
-        var visualHtml = "";
-        if (n.kind === "open") {
-          var entX = railX + Math.round(n.entryFrac * railW);
-          var curX = railX + Math.max(6, Math.min(railW - 6, Math.round(n.ringPct * railW)));
-          visualHtml =
-            '<g>' +
-              '<rect x="' + railX + '" y="' + (railY - 2) + '" width="' + (entX - railX) + '" height="4" rx="2" fill="#f87171" opacity="0.32"/>' +
-              '<rect x="' + entX + '" y="' + (railY - 2) + '" width="' + (railX + railW - entX) + '" height="4" rx="2" fill="' + (n.tone === "teal" ? "#2dd4bf" : "#34d399") + '" opacity="0.32"/>' +
-              '<line x1="' + entX + '" y1="' + (railY - 5) + '" x2="' + entX + '" y2="' + (railY + 5) + '" stroke="#cbd5e1" stroke-width="1.3" opacity="0.7"/>' +
-              '<line x1="' + entX + '" y1="' + railY + '" x2="' + curX + '" y2="' + railY + '" stroke="' + n.stroke + '" stroke-width="3" stroke-linecap="round"/>' +
-              '<circle cx="' + curX + '" cy="' + railY + '" r="4.5" fill="' + n.stroke + '" filter="url(#nf-glow)"/>' +
-              '<circle cx="' + curX + '" cy="' + railY + '" r="2" fill="#ffffff"/>' +
-            '</g>';
-        } else if (n.kind === "limit") {
-          var limX = railX + Math.round(railW * 0.44);
-          visualHtml =
-            '<g>' +
-              '<line x1="' + railX + '" y1="' + railY + '" x2="' + (railX + railW) + '" y2="' + railY + '" stroke="#f59e0b" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="4 4"/>' +
-              '<polygon points="' + limX + ',' + (railY - 5) + ' ' + (limX + 5) + ',' + railY + ' ' + limX + ',' + (railY + 5) + ' ' + (limX - 5) + ',' + railY + '" fill="#f59e0b" filter="url(#nf-glow)"/>' +
-            '</g>';
-        } else {
-          var wy = railY;
-          visualHtml =
-            '<path d="M ' + railX + ' ' + wy +
-              ' L ' + (railX + 36) + ' ' + wy +
-              ' L ' + (railX + 46) + ' ' + (wy - 5) +
-              ' L ' + (railX + 56) + ' ' + (wy + 5) +
-              ' L ' + (railX + 66) + ' ' + wy +
-              ' L ' + (railX + 128) + ' ' + wy +
-              ' L ' + (railX + 138) + ' ' + (wy - 6) +
-              ' L ' + (railX + 148) + ' ' + (wy + 4) +
-              ' L ' + (railX + 158) + ' ' + wy +
-              ' L ' + (railX + railW) + ' ' + wy +
-            '" fill="none" stroke="' + n.stroke + '" stroke-width="1.4" stroke-opacity="0.65" class="nf-wave"/>';
-        }
+        var railX = podX + 86, railW = 242, railY = yTop + 57;
+        var visualHtml = FX.buildPrecisionRail
+          ? FX.buildPrecisionRail(n, railX, railY, railW, fmtPrice)
+          : "";
 
         var cometHtml =
-          '<circle r="' + (n.inFlight ? "4" : "3.1") + '" fill="#ffffff" filter="url(#nf-glow)">' +
+          '<circle r="' + (isHot ? "3.6" : "2.8") + '" fill="#ffffff" filter="url(#nf-glow)">' +
             '<animateMotion dur="' + dur + '" repeatCount="indefinite" begin="' + baseDelay.toFixed(2) + 's"><mpath href="#' + pathId + '"/></animateMotion>' +
           '</circle>' +
-          '<circle r="' + (n.inFlight ? "3" : "2.3") + '" fill="' + n.stroke + '" opacity="0.85">' +
+          '<circle r="' + (isHot ? "2.8" : "2.1") + '" fill="' + n.stroke + '" opacity="0.85">' +
             '<animateMotion dur="' + dur + '" repeatCount="indefinite" begin="' + (baseDelay + 0.055).toFixed(3) + 's"><mpath href="#' + pathId + '"/></animateMotion>' +
           '</circle>' +
-          '<circle r="1.6" fill="' + n.stroke + '" opacity="0.45">' +
-            '<animateMotion dur="' + dur + '" repeatCount="indefinite" begin="' + (baseDelay + 0.11).toFixed(3) + 's"><mpath href="#' + pathId + '"/></animateMotion>' +
-          '</circle>';
+          (isHot
+            ? '<circle r="2.6" fill="' + n.stroke + '" opacity="0.9" filter="url(#nf-glow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="' + (baseDelay + 0.68).toFixed(2) + 's"><mpath href="#' + pathId + '"/></animateMotion></circle>'
+            : '<circle r="1.5" fill="' + n.stroke + '" opacity="0.42"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="' + (baseDelay + 0.11).toFixed(3) + 's"><mpath href="#' + pathId + '"/></animateMotion></circle>');
+
+        var entryRippleHtml = isHot
+          ? '<circle cx="' + podX + '" cy="' + cy.toFixed(1) + '" r="4.2" fill="none" stroke="' + n.stroke + '" stroke-width="1.25" class="nf-ripple"/>'
+          : '';
 
         return '<g class="nf-branch' + (hoveredSym === n.sym ? " is-active" : "") + '" data-sym="' + esc(n.sym) + '">' +
-          '<path d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="8" class="nf-wire-aura"/>' +
-          '<path id="' + pathId + '" d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="' + (n.kind === "open" || n.inFlight ? "2.1" : "1.6") + '" opacity="' + (n.kind === "flat" && !n.inFlight ? "0.78" : "0.96") + '" class="' + wireCls + '"/>' +
-          cometHtml +
+          '<path d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="' + (isHot ? "8" : "5") + '" class="nf-wire-aura"/>' +
+          '<path id="' + pathId + '" d="' + pathD + '" stroke="' + n.stroke + '" stroke-width="' + (isHot ? "2.1" : "1.5") + '" opacity="' + (isHot ? "0.96" : "0.72") + '" class="' + wireCls + '"/>' +
+          cometHtml + entryRippleHtml +
           '<a href="/live#sym-' + encodeURIComponent(n.sym) + '">' +
             '<path class="nf-pod-shell" d="' + chamferPath(podX, yTop, podW, cardH, 11) + '" fill="url(#nf-pod-bg)" stroke="' + n.stroke + '" stroke-opacity="' + (n.kind === "flat" ? "0.42" : "0.75") + '" stroke-width="1.35"/>' +
             '<line x1="' + (podX + 1.5) + '" y1="' + (yTop + 16) + '" x2="' + (podX + 1.5) + '" y2="' + (yTop + cardH - 16) + '" stroke="' + n.stroke + '" stroke-width="3" stroke-linecap="round" filter="url(#nf-glow)"/>' +
             '<circle cx="' + podX + '" cy="' + cy.toFixed(1) + '" r="3.5" fill="' + n.stroke + '" filter="url(#nf-glow)"/>' +
             '<path d="M ' + (podX + podW - 22) + ' ' + (yTop + 5) + ' L ' + (podX + podW - 10) + ' ' + (yTop + 5) + ' L ' + (podX + podW - 5) + ' ' + (yTop + 10) + '" fill="none" stroke="' + n.stroke + '" stroke-width="1.2" opacity="0.7"/>' +
             '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="33" fill="none" stroke="' + n.stroke + '" stroke-opacity="0.24" stroke-width="1" stroke-dasharray="2 5" class="nf-spin-slow"/>' +
-            '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="28" fill="rgba(5,10,18,0.8)" stroke="rgba(56,82,114,0.55)" stroke-width="3.6"/>' +
-            '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="28" fill="none" stroke="' + n.stroke + '" stroke-width="3.8" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" filter="url(#nf-glow)" class="' + ringCls + '"' + ringTransform + cdAttr + '/>' +
+            '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="28" fill="rgba(5,10,18,0.8)" stroke="rgba(56,82,114,0.55)" stroke-width="3.2"/>' +
+            '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="28" fill="none" stroke="' + n.stroke + '" stroke-width="3.4" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" filter="url(#nf-glow)" class="' + ringCls + '"' + ringTransform + cdAttr + '/>' +
             beaconHtml +
             '<text x="' + dialX + '" y="' + (cy + 4).toFixed(1) + '" text-anchor="middle" font-size="11.5" font-weight="700" fill="' + n.stroke + '" class="mono"' + cdTxtAttr + '>' + esc(n.ringLabel) + '</text>' +
-            '<text x="' + railX + '" y="' + (yTop + 25).toFixed(1) + '" font-size="14" font-weight="700" letter-spacing="0.03em" fill="#f1f7ff" class="mono">' + esc(n.sym) + '</text>' +
-            '<text x="' + (podX + podW - 16) + '" y="' + (yTop + 25).toFixed(1) + '" text-anchor="end" font-size="11" font-weight="700" letter-spacing="0.05em" fill="' + n.stroke + '" class="mono">' + esc(n.headTag) + '</text>' +
-            '<text x="' + railX + '" y="' + (yTop + 43).toFixed(1) + '" font-size="11.5" fill="#bfd0e6" class="mono">' + esc(n.line1.slice(0, 36)) + '</text>' +
+            '<text x="' + railX + '" y="' + (yTop + 23).toFixed(1) + '" font-size="14" font-weight="700" letter-spacing="0.03em" fill="#f1f7ff" class="mono">' + esc(n.sym) + '</text>' +
+            '<text x="' + (podX + podW - 16) + '" y="' + (yTop + 23).toFixed(1) + '" text-anchor="end" font-size="10.5" font-weight="700" letter-spacing="0.05em" fill="' + n.stroke + '" class="mono">' + esc(n.headTag) + '</text>' +
+            '<text x="' + railX + '" y="' + (yTop + 41).toFixed(1) + '" font-size="11.2" fill="#bfd0e6" class="mono">' + esc(n.line1.slice(0, 36)) + '</text>' +
             visualHtml +
-            '<text x="' + railX + '" y="' + (yTop + 76).toFixed(1) + '" font-size="10.5" fill="#7c93b2" class="mono">' + esc(n.line2.slice(0, 42)) + '</text>' +
-            '<text x="' + railX + '" y="' + (yTop + 93).toFixed(1) + '" font-size="10.5" font-weight="600" fill="' + perfColor + '" class="mono">' + esc(n.perfLine.slice(0, 29)) + '</text>' +
+            '<text x="' + railX + '" y="' + (yTop + 96).toFixed(1) + '" font-size="10.5" font-weight="600" fill="' + perfColor + '" class="mono">' + esc(n.perfLine.slice(0, 29)) + '</text>' +
             sparkHtml +
           '</a>' +
         '</g>';
@@ -771,18 +753,7 @@
     }
 
     function buildPodSparkline(vals, x, y, w, h, idx) {
-      if (!vals || vals.length < 2) {
-        var my = (y + h / 2).toFixed(1);
-        return '<line x1="' + x + '" y1="' + my + '" x2="' + (x + w) + '" y2="' + my + '" stroke="#475569" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="2 3"/>';
-      }
-      var minV = Math.min.apply(null, vals), maxV = Math.max.apply(null, vals), span = Math.max(0.2, maxV - minV);
-      var col = vals[vals.length - 1] >= 0 ? "#34d399" : "#f87171", gid = "nf-spg-" + idx;
-      var pts = vals.map(function (v, i) { return (x + (i / (vals.length - 1)) * w).toFixed(1) + "," + (y + h - ((v - minV) / span) * (h - 2) - 1).toFixed(1); });
-      var lastPt = pts[pts.length - 1].split(",");
-      var areaD = "M " + x.toFixed(1) + " " + (y + h).toFixed(1) + " L " + pts.join(" L ") + " L " + (x + w).toFixed(1) + " " + (y + h).toFixed(1) + " Z";
-      return '<g><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + col + '" stop-opacity="0.28"/><stop offset="100%" stop-color="' + col + '" stop-opacity="0"/></linearGradient></defs>' +
-        '<path d="' + areaD + '" fill="url(#' + gid + ')"/><polyline points="' + pts.join(" ") + '" fill="none" stroke="' + col + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<circle cx="' + lastPt[0] + '" cy="' + lastPt[1] + '" r="2.1" fill="' + col + '"/></g>';
+      return FX.buildPodSparkline ? FX.buildPodSparkline(vals, x, y, w, h, idx) : "";
     }
 
     function buildPulseCurveHtml(model, focusSym) {
@@ -810,11 +781,17 @@
         var xFn = function (i) { return L + (i / (pts.length - 1)) * pW; };
         var y0 = yFn(0), coords = pts.map(function (p, i) { return xFn(i).toFixed(1) + "," + yFn(p.cumR).toFixed(1); });
         var areaD = "M " + xFn(0).toFixed(1) + " " + y0.toFixed(1) + " L " + coords.join(" L ") + " L " + xFn(pts.length - 1).toFixed(1) + " " + y0.toFixed(1) + " Z";
+        var lastPtC = pts[pts.length - 1];
+        var lastXc = xFn(pts.length - 1).toFixed(1), lastYc = yFn(lastPtC.cumR).toFixed(1);
+        var laserHtml =
+          '<line x1="' + lastXc + '" y1="' + T + '" x2="' + lastXc + '" y2="' + (H - B) + '" stroke="' + col + '" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="2 3"/>' +
+          '<circle cx="' + lastXc + '" cy="' + lastYc + '" r="7" fill="' + col + '" opacity="0.24" class="nf-beacon"/>';
         var dots = pts.slice(1).map(function (p, idx) {
           var i = idx + 1, isLast = i === pts.length - 1;
           var dc = p.reason === "tp" ? "#34d399" : (p.reason === "be" ? "#2dd4bf" : (p.reason === "sl" ? "#f87171" : "#fbbf24"));
           var tip = p.sym + " " + p.side + " · " + (p.reason || "closed").toUpperCase() + " · " + rowNum(p.r) + "R (" + fmtSignedUsd(p.u) + ") · Cum " + rowNum(p.cumR) + "R";
-          return '<circle cx="' + xFn(i).toFixed(1) + '" cy="' + yFn(p.cumR).toFixed(1) + '" r="' + (isLast ? "3.8" : "2.6") + '" fill="' + dc + '"' + (isLast ? ' filter="url(#ov-cglow)"' : '') + '><title>' + esc(tip) + '</title></circle>';
+          return '<circle cx="' + xFn(i).toFixed(1) + '" cy="' + yFn(p.cumR).toFixed(1) + '" r="' + (isLast ? "3.8" : "2.6") + '" fill="' + dc + '"' + (isLast ? ' filter="url(#ov-cglow)"' : '') + '><title>' + esc(tip) + '</title></circle>' +
+            (isLast ? '<circle cx="' + xFn(i).toFixed(1) + '" cy="' + yFn(p.cumR).toFixed(1) + '" r="1.4" fill="#ffffff" pointer-events="none"/>' : '');
         }).join("");
         curveSvg = '<svg class="ov-curve-svg" viewBox="0 0 520 88" role="img" aria-label="Running Cumulative Curve"><defs>' +
           '<filter id="ov-cglow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
@@ -823,7 +800,7 @@
           '<text x="' + (L - 5) + '" y="' + (T + 4) + '" text-anchor="end" font-size="9" fill="#64748b" class="mono">' + esc(rowNum(maxY)) + 'R</text>' +
           '<text x="' + (L - 5) + '" y="' + (y0 + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="#94a3b8" class="mono">0R</text>' +
           '<text x="' + (L - 5) + '" y="' + (H - B + 3) + '" text-anchor="end" font-size="9" fill="#64748b" class="mono">' + esc(rowNum(minY)) + 'R</text>' +
-          '<path d="' + areaD + '" fill="url(#ov-cfill)"/><polyline points="' + coords.join(" ") + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' + dots + '</svg>';
+          '<path d="' + areaD + '" fill="url(#ov-cfill)"/><polyline points="' + coords.join(" ") + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' + laserHtml + dots + '</svg>';
       }
       var hdrSummary = nCnt > 0 ? ('<span class="mono ' + (netR >= 0 ? 'ov-pos' : 'ov-neg') + '">' + esc(rowNum(netR) + "R · " + fmtSignedUsd(netUsd)) + '</span>') : '<span class="mono muted">0 closed</span>';
       return '<div class="ov-pulse-head"><span class="ov-pulse-ttl' + (focusNode ? ' is-focus' : '') + '">' + esc(ttlTxt) + '</span>' + hdrSummary + '<a class="live-logs-link" href="/performance">Performance ↗</a></div>' + curveSvg;
@@ -901,7 +878,22 @@
       renderPulseStrip(model);
       renderDock(model, hoveredSym);
       var hbTxt = document.getElementById("ov-hb-txt");
-      if (hbTxt) hbTxt.textContent = "15s live · " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+      var hbDot = document.getElementById("ov-hb-dot");
+      var hbMode = model.anyInFlight ? "infer" : (model.anyFastTick ? "active" : "idle");
+      if (hbDot) {
+        hbDot.classList.toggle("is-fast", hbMode === "active");
+        hbDot.classList.toggle("is-infer", hbMode === "infer");
+      }
+      if (hbTxt) {
+        var cadLbl = hbMode === "infer"
+          ? "LLM inference"
+          : (hbMode === "active" ? (Math.round(model.minActiveTick || 5) + "s active") : "15s live");
+        hbTxt.textContent = cadLbl + " · " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+      }
+      if (!starfield && FX.createStarfield) {
+        starfield = FX.createStarfield(document.getElementById("ov-star-canvas"));
+      }
+      if (starfield) starfield.setMode(hbMode);
       if (withPing) pingHeartbeat();
     }
 
@@ -987,6 +979,7 @@
     window.addEventListener("beforeunload", function () {
       if (refreshTimer) clearInterval(refreshTimer);
       if (cdTimer) clearInterval(cdTimer);
+      if (starfield) starfield.destroy();
     });
   }
 
