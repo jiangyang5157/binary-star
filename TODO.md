@@ -1,7 +1,7 @@
-# TODO — BinaryStar（2026-12-25 Standardized）
+# TODO — BinaryStar（2026-12-31 Standardized）
 
-> **Snapshot**: branch `exp` · **491 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue.
-> **Live status**: 3-symbol uncorrelated Real Live LLM core (`BTCUSDT -> BTCFDUSD` 0% Maker, `XAUTUSDT`, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2.
+> **Snapshot**: branches `develop` / `main` synced · **496 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue.
+> **Live status**: 3-symbol uncorrelated Real Live LLM core (`XAUTUSDT`, `BTCUSDT -> BTCFDUSD` 0% Maker, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` + One-Shot ExitPolicy v2 + adaptive `15s idle / 5s active` heartbeat.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
 ---
@@ -87,11 +87,32 @@
 - [x] **Phase 3 — Retire Step4 Execution & Dashboard UI**:
   - Flipped `LiveLoop` / `start_live` / `start_paper_live` default `strategy_mode` to `"llm"`; removed `Python Rules` selector from `/live`, replaced `/performance` default with `Actual — Live`, and rebuilt `/data` & `/audits` for LLM-first workflows (legacy read-only artifact loaders preserved for historical files).
 
-### 3. Strategy & Real-Money Readiness (After 10-Day 5-Symbol Live Data)
-- [ ] **10-day Live 3-symbol review (`BTCFDUSD`, `XAUTUSDT`, `ZECUSDT`)**: analyze actual HOLD rate, LONG vs SHORT balance post-prompt fix, LIMIT vs MARKET fill rate, win rate, net R, `fee_r`, MFE/MAE distribution, `valid_for_hours` distribution, and run offline 3-way A/B (`24k + Flash-Lite` vs `4k + Flash-Lite` vs `4k + Flash/Pro` + TimesFM ablation) + first `scripts/evolution_run.py` cycle.
+### 3. Active Prioritized Roadmap (2026-12-31 Strategy, LLM & Prompt Audit)
+
+#### P0 — Immediate Engineering Fixes (Zero Overfitting Risk)
+- [x] **[P0-1] Calibrate `sl_slippage_buffer` in `config/instruments.yaml`**: lowered `ZECUSDT` (`4.0 → 1.0`, ~0.11% of price, previously 0.47% / 23× BTC distorting sizing by -23% and R accounting) and `SOLUSDT` (`0.1 → 0.05`, ~0.08% of price).
+- [x] **[P0-3] Sync `TODO.md` & `docs/IMPLEMENTATION_PROGRESS.md`**: updated branch (`develop`/`main`), test count, adaptive `15s/5s` heartbeat, Dec 30–31 Dashboard HUD / Telemetry / Obsidian Email upgrades, and consolidated P0/P1/P2 roadmap.
+- [ ] **[P0-2] Careful LLM Prompt Payload Slimming (`build_llm_prompt_payload()` in `src/pipeline/llm_strategy/input.py`)**:
+  - Current wire payload is **39.7K chars (~22.7K prompt tokens)**; full canonical `LLMStrategyInput` remains untouched on disk.
+  - **Step A (100% Lossless + Verbatim Dedup — zero signal dropped)**: compact `recent_bars` to 2D array with column header (~-3.7K chars), deduplicate verbatim `market_structure.events` vs `events` (~-2.0K chars) and `levels.nearest_*` vs `levels.support/resistance[0]` (~-0.6K chars), drop static `cross_asset.definition` docstring & redundant 13-digit `ts` where `bars_ago`/`age_bars` exists, normalize float precision.
+  - **Step B (Item-by-Item Reviewed Optional Trims)**: evaluate separately (e.g. `levels` depth per side, overlapping `vp.nearest_*`, `forecast` / `higher_timeframe` ordering) ONLY after explicit review + offline A/B proof on BTC+XAUT benchmarks.
+
+#### P1 — Offline A/B Validated Strategy & Prompt Upgrades (Must Beat `v1` Before Live)
+- [ ] **[P1-1] Author & Offline-Benchmark `config/prompts/llm_strategy_v2.md`**:
+  - Remove example JSON anchoring (`LIMIT` / `24h` / `0.65` caused 28/28 live runs to emit `LIMIT` and `valid_for_hours=24` with `0` `MARKET` entries); guide dynamic `valid_for_hours` (`4–12h`).
+  - Explicitly instruct how to use **TimesFM `range_24h` (P50/P90) + `micro ATR`** to calibrate stop width (avoiding `< 2× micro ATR` noise stops) and target reachability (live Gemini thoughts cited TimesFM only `2/109 = 1.8%` despite `+11R` lift in BTC benchmark).
+  - Permit `MARKET` entries on confirmed high-volume breakout continuation when pullback probability is low, and remind to inspect the `+1.0R` One-Shot trigger zone against immediate structural resistance.
+  - Validate with `eval_offline.py` on BTC + XAUT 80-pt benchmarks (`v1` vs `v2` + slim payload + `Flash-Lite` vs `Flash`) before live rollout.
+- [ ] **[P1-2] 0-LLM Replay Evaluation of Tightening `hard_guard.min_rr_net` (`0.85 → 1.15`) & `min_rr_gross` (`1.0 → 1.4`)**: verify on historical filled trades that filtering sub-1.15 net R:R setups improves Net R / PF without rejecting high-win-rate setups.
+
+#### P2 — Hold Steady Until 10-Day Live Sample (`n >= 20–30` Trades)
+- [ ] **[P2-1] 10-day Live 3-symbol review (`XAUTUSDT`, `BTCFDUSD`, `ZECUSDT`) & first `scripts/evolution_run.py` cycle**:
+  - Analyze actual HOLD rate, LONG vs SHORT balance, LIMIT vs MARKET fill rate, win rate, Net R, `fee_r`, MFE/MAE distribution, `valid_for_hours` distribution.
+  - **Keep `one_shot_exit` (`70% @ +1.0R + BE +0.15R + max(orig_tp, 2.0R)`) UNCHANGED until `n >= 20–30` live trades**: `70%@1R` ranked #1 across 60d Gemini Flash (`exit_study_v2`: `+0.80R` vs `50%@1R` `-0.65R` vs baseline `-8.31R`), 80-pt BTC DeepSeek (`+7.37R`), and 12/29 live replay. Re-evaluate only via 0-LLM counterfactual replay in `evolution_run.py`.
+  - Keep 3 uncorrelated core symbols (`XAUT + BTCFDUSD + ZEC`) without global concurrency lock; only revisit correlated-crypto concurrent risk cap if `ETH`/`SOL` are re-enabled.
   - *2026-12-29 First-Principles Audit notes*:
-    - **ExitPolicy vindicated**: 0-token replay on 14 resolved `live_loop` trades confirmed current `One-Shot 70% @ +1.0R + BE +0.15R` ranked #1 (`50%` win, `-3.24R` USDT / `-2.19R` 0%-Maker) vs Pure TP/SL (`-3.36R`), BE-Only (`-4.63R`), and `50% @ +1.2R` (`-5.97R`). Keep One-Shot unchanged.
-    - **Prompt long-bias fixed live (hot-reloaded via `prompt_hash`)**: 65% of live orders (`13/20`) had fired in `mixed`/`conflict` chop with `11 LONG vs 2 SHORT`, reinforced by two `"side":"long"` JSON examples in `config/prompts/llm_strategy_v1.md`. Balanced examples (`LIMIT long` + `MARKET short`) and added explicit symmetry & `mixed`/`conflict` restraint guidance.
+    - **ExitPolicy vindicated**: 0-token replay on 14 resolved `live_loop` trades confirmed current `One-Shot 70% @ +1.0R + BE +0.15R` ranked #1 (`50%` win, `-3.24R` USDT / `-2.19R` 0%-Maker) vs Pure TP/SL (`-3.36R`), BE-Only (`-4.63R`), and `50% @ +1.2R` (`-5.97R`).
+    - **Prompt long-bias fixed live (hot-reloaded via `prompt_hash`)**: balanced examples (`LIMIT long` + `MARKET short`) and added explicit symmetry & `mixed`/`conflict` restraint guidance.
 - [x] **Live-only One-Shot Exit Management (`ExitPolicy` v2 — implemented in `config/execution.yaml -> one_shot_exit`)**:
   - Calibrated from 165-point 60d same-source Gemini Flash MFE study (`research/llm_eval/exit_study_v2/report.md`): **50% of baseline SL losers reached `≥ +1.0R` before reversing**; 15s one-shot 70% partial TP + BE `+0.15R` + `max(orig_tp, 2.0R)` flipped Net R from `-8.31R` → **`+0.80R`** (`+9.11R` swing) and cut Max DD by 68% (`8.31R → 2.69R`).
   - Runs on the **15-second fast heartbeat** (`LiveLoop` / `ExecutionRunner` only; never touches `/tools` manual OTOCO), persists `partial_exit` in `ExecutionLedger` for restart idempotency, falls back to pure breakeven if split `< min_order_qty` or `< $10`, and preserves multi-layer OCO/emergency-close fallbacks so no position is ever left naked.
@@ -134,7 +155,12 @@
      - `src/execution/live_loop.py` (1,164 → 663 lines) split with `live_snapshot.py`, `live_registry.py`.
      - `src/dashboard/static/dashboard.js` (1,186 → 145 lines) split into 5 page-scoped JS modules (`dash_core.js`, `dash_views.js`, `dash_analytics.js`, `dash_live.js`, `dashboard.js`).
   5. **TimesFM Warm Worker, Named Multi-Presets & Safe Data GC**: added lazy persistent `.venv-forecast` warm worker (`src/pipeline/forecast/warm_worker.py`, 10-min idle auto-exit + automatic one-shot fallback), `live_presets/v2` named multi-presets + explicit-confirmation `Start All` / `Stop All`, and `scripts/data_gc.py` (safe `--dry-run` default retention & orphan forecast cache GC).
-- [x] **Tests**: 491 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **Dec 30–31 Dashboard HUD, Telemetry & Ops Polish**:
+  - **Adaptive Heartbeat Cadence**: `config/execution.yaml -> heartbeat` (`idle_tick_seconds: 15.0`, `active_tick_seconds: 5.0`) validated in `config_validate.py` and surfaced live across `/overview`, `/live`, and `/data`.
+  - **Real-Time Stage & Cooldown Telemetry**: `LLMLiveCycle` emits granular `active_stage` (`feed` | `gate` | `forecast` | `llm`) read live in `LiveLoop.status()` and cleared before background `_sync_counterfactual_audit()` sweeps; `live_snapshot.py` exposes active `cooldown` (`HOLD CD` / `ORDER CD`), `live_routes.py` exposes dynamic `timeframe` & `light_gate` thresholds.
+  - **Overview & Live HUD Modernization**: extracted `dash_overview_fx.js` (orbital starfield, photonic pipeline, real-proportion Precision Telemetry Rails, Light Gate ATR% energy rail on flat pods, rounded-join polyline `RUNNING CURVE` with single-row mobile symbol switcher pills); unified `/live` Precision Telemetry Rail anchored on `orig_sl → TP`, streamlined 6-node pipeline (`Feed → Gate → TimesFM → LLM → Guard → OCO`), concise trace line, and global live-ticking macro bar countdown.
+  - **Obsidian Dark HUD Email Suite**: upgraded all 6 email templates (`ENTER`, `FILLED`, `ONE-SHOT +1R`, `CLOSED`, Daily Digest, Weekly GC) with local+UTC timestamps, `BTCFDUSD` exec pill, UI-disabled symbol awareness, and raw HTTP-500 HTML sanitization.
+- [x] **Tests**: 496 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 
