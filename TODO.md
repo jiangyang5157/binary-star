@@ -110,6 +110,9 @@
   - *2026-12-29 First-Principles Audit notes*:
     - **ExitPolicy vindicated**: 0-token replay on 14 resolved `live_loop` trades confirmed current `One-Shot 70% @ +1.0R + BE +0.15R` ranked #1 (`50%` win, `-3.24R` USDT / `-2.19R` 0%-Maker) vs Pure TP/SL (`-3.36R`), BE-Only (`-4.63R`), and `50% @ +1.2R` (`-5.97R`).
     - **Prompt long-bias fixed live (hot-reloaded via `prompt_hash`)**: balanced examples (`LIMIT long` + `MARKET short`) and added explicit symmetry & `mixed`/`conflict` restraint guidance.
+- [ ] **[P2-2] Retire legacy `config/prompts/llm_strategy_v1.md` (post-10-day `v2` live validation)**:
+  - Currently retained strictly as an offline A/B baseline and zero-friction rollback safety net (never loaded in live).
+  - Once `llm_strategy_v2.md` + `payload_profile: compact_b` passes the 10-day live review (`n >= 20–30`), delete `config/prompts/llm_strategy_v1.md` and update remaining fallback/test/doc references (`src/evolution/telemetry.py`, `tests/unit/test_llm_pipeline_p0_p1_fixes.py`, `docs/notes/design-llm-strategy-single-run.md`).
 - [x] **Live-only One-Shot Exit Management (`ExitPolicy` v2 — implemented in `config/execution.yaml -> one_shot_exit`)**:
   - Calibrated from 165-point 60d same-source Gemini Flash MFE study (`research/llm_eval/exit_study_v2/report.md`): **50% of baseline SL losers reached `≥ +1.0R` before reversing**; 15s one-shot 70% partial TP + BE `+0.15R` + `max(orig_tp, 2.0R)` flipped Net R from `-8.31R` → **`+0.80R`** (`+9.11R` swing) and cut Max DD by 68% (`8.31R → 2.69R`).
   - Runs on the **15-second fast heartbeat** (`LiveLoop` / `ExecutionRunner` only; never touches `/tools` manual OTOCO), persists `partial_exit` in `ExecutionLedger` for restart idempotency, falls back to pure breakeven if split `< min_order_qty` or `< $10`, and preserves multi-layer OCO/emergency-close fallbacks so no position is ever left naked.
