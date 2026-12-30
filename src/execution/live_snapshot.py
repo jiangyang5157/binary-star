@@ -349,6 +349,37 @@ def _cooldown_trace(loop: LiveLoopSnapshotHost) -> Optional[dict]:
         return None
 
 
+def _seed_gate_from_disk(loop: LiveLoopSnapshotHost) -> Optional[dict]:
+    """Hydrate latest Light Gate telemetry (ATR%, trigger, block reason) from gate_events.jsonl after restart."""
+    if getattr(loop, "_gate_disk_seeded", False):
+        return None
+    try:
+        setattr(loop, "_gate_disk_seeded", True)
+        from src.evolution.telemetry import read_gate_events
+        evs = read_gate_events(loop.symbol, getattr(loop, "cfg", None))
+        mode_l = str(getattr(loop, "mode", "live") or "live").lower()
+        for ev in reversed(evs):
+            if str(ev.get("mode") or "live").lower() != mode_l:
+                continue
+            metrics: dict[str, Any] = {}
+            if ev.get("micro_atr_pct") is not None:
+                metrics["micro_atr_pct"] = ev["micro_atr_pct"]
+            if ev.get("micro_atr") is not None:
+                metrics["micro_atr"] = ev["micro_atr"]
+            seeded = {
+                "cutoff_ms": ev.get("cutoff_ms"),
+                "triggered": bool(ev.get("triggered")),
+                "reasons": list(ev.get("reasons") or ()),
+                "blocked_reason": ev.get("blocked_reason"),
+                "metrics": metrics,
+            }
+            setattr(loop, "_last_gate_trace", seeded)
+            return seeded
+    except Exception:  # noqa: BLE001 - UI telemetry must never break snapshot
+        pass
+    return None
+
+
 def build_pipeline_trace(loop: LiveLoopSnapshotHost) -> dict:
     """Read-only view of the latest cycle plus the last evaluated gate/LLM/guard.
 
@@ -375,6 +406,8 @@ def build_pipeline_trace(loop: LiveLoopSnapshotHost) -> dict:
     next_retry = int(getattr(loop, "_cycle_next_retry_at", 0) or 0)
     trace["next_retry_at_ms"] = next_retry or None
     gate = getattr(loop, "_last_gate_trace", None)
+    if gate is None:
+        gate = _seed_gate_from_disk(loop)
     llm = getattr(loop, "_last_llm_trace", None)
     trace["gate"] = dict(gate) if isinstance(gate, dict) else None
     trace["llm"] = dict(llm) if isinstance(llm, dict) else None
