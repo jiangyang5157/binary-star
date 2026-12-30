@@ -229,7 +229,15 @@
         });
       }
 
+      function resolveActiveStage(tr) {
+        if (!tr || !tr.in_flight) return null;
+        var st = String(tr.active_stage || "").toLowerCase();
+        if (st === "feed" || st === "gate" || st === "forecast" || st === "llm") return st;
+        return new Date().getUTCMinutes() < 3 ? "llm" : "feed";
+      }
+
       var totalUnrealUsd = 0, hasOpenPos = false, anyInFlight = false, anyGateBlocked = false, anyLlmActive = false, anyFastTick = false;
+      var anyFeedSync = false, anyGateCheck = false, anyForecastRun = false, anyLlmInfer = false;
       var minActiveTick = null;
       var latestElapsed = null;
       var hourInfo = nextHourInfo();
@@ -241,7 +249,12 @@
         var os = s.one_shot || {};
         var tr = s.pipeline_trace || {};
         var sp = bySymPerf[sym] || {n: 0, wins: 0, net_usdt: 0, net_r: 0, fee_total: 0};
+        var activeStage = resolveActiveStage(tr);
         if (tr.in_flight) anyInFlight = true;
+        if (activeStage === "feed") anyFeedSync = true;
+        else if (activeStage === "gate") anyGateCheck = true;
+        else if (activeStage === "forecast") anyForecastRun = true;
+        else if (activeStage === "llm") anyLlmInfer = true;
         if (tr.elapsed_ms != null) latestElapsed = Number(tr.elapsed_ms);
         if (tr.gate && tr.gate.triggered === false && tr.gate.blocked_reason) anyGateBlocked = true;
         if (tr.llm && tr.llm.raw_action) anyLlmActive = true;
@@ -316,11 +329,26 @@
           line2 = "SL " + fmtPrice(pend.stop_loss) + " · TP " + fmtPrice(pend.take_profit) + (FX.fmtExpiryLeft && pend.expires_ts ? " · " + FX.fmtExpiryLeft(pend.expires_ts) : "");
         } else {
           kind = "flat";
-          if (tr.in_flight) {
+          if (activeStage === "llm") {
             tone = "warn"; stroke = "#f59e0b";
             headTag = "THINKING";
-            line1 = "Cycle running · TimesFM → Gate → LLM…";
-            line2 = "Evaluating 1h bar signal";
+            line1 = "LLM inferring 1h signal…";
+            line2 = "Gemini → Hard Guard";
+          } else if (activeStage === "forecast") {
+            tone = "info"; stroke = "#38bdf8";
+            headTag = "TIMESFM";
+            line1 = "Running TimesFM 3.0 forecast…";
+            line2 = "Computing P10–P90 volatility";
+          } else if (activeStage === "gate") {
+            tone = "info"; stroke = "#2dd4bf";
+            headTag = "GATE CHECK";
+            line1 = "Evaluating Light Gate…";
+            line2 = "Checking 1h triggers & ATR";
+          } else if (activeStage === "feed") {
+            tone = "info"; stroke = "#34d399";
+            headTag = "FEED SYNC";
+            line1 = "Syncing 15m/1h market feed…";
+            line2 = "Updating klines & indicators";
           } else {
             tone = "info"; stroke = "#38bdf8";
             headTag = "CRUISE · " + Math.round(tickSec) + "S";
@@ -353,7 +381,7 @@
 
         return {
           sym: sym, s: s, kind: kind, tone: tone, stroke: stroke,
-          inFlight: !!tr.in_flight, tickSec: tickSec,
+          inFlight: !!tr.in_flight, activeStage: activeStage, tickSec: tickSec,
           ringPct: ringPct, entryFrac: entryFrac, ringLabel: ringLabel, headTag: headTag,
           line1: line1, line2: line2, perfLine: perfLine,
           unrealUsd: unrealUsd, unrealR: unrealR, mark: mark,
@@ -401,7 +429,9 @@
         notional: notional,
         totN: totN, totWins: totWins, totNetUsd: totNetUsd, totNetR: totNetR, totFee: totFee,
         minStartTs: isFinite(minStartTs) ? minStartTs : null,
-        anyInFlight: anyInFlight, anyGateBlocked: anyGateBlocked, anyLlmActive: anyLlmActive,
+        anyInFlight: anyInFlight, anyFeedSync: anyFeedSync, anyGateCheck: anyGateCheck,
+        anyForecastRun: anyForecastRun, anyLlmInfer: anyLlmInfer,
+        anyGateBlocked: anyGateBlocked, anyLlmActive: anyLlmActive,
         anyFastTick: anyFastTick, minActiveTick: minActiveTick,
         latestElapsed: latestElapsed,
         nodes: nodes,
@@ -578,14 +608,15 @@
       var cardH = 108, gap = 16, padY = 16;
       var svgH = Math.max(276, padY * 2 + count * cardH + (count - 1) * gap);
       var midY = svgH / 2;
-      var feedCol = "#34d399";
-      var fmCol = "#38bdf8";
-      var gateCol = model.anyGateBlocked ? "#f59e0b" : "#34d399";
-      var llmCol = model.anyInFlight ? "#f59e0b" : "#38bdf8";
-      var spineCls = model.anyInFlight ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
-      var feedSub = model.latestElapsed != null ? (model.latestElapsed + "MS") : "SYNCED";
-      var gateSub = model.anyGateBlocked ? "GUARDING" : "OPEN";
-      var llmSub = model.anyInFlight ? "INFERENCE" : model.llmModel;
+      var feedCol = model.anyFeedSync ? "#2dd4bf" : "#34d399";
+      var fmCol = model.anyForecastRun ? "#7dd3fc" : "#38bdf8";
+      var gateCol = model.anyGateCheck ? "#2dd4bf" : (model.anyGateBlocked ? "#f59e0b" : "#34d399");
+      var llmCol = model.anyLlmInfer ? "#f59e0b" : "#38bdf8";
+      var spineCls = model.anyLlmInfer ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
+      var feedSub = model.anyFeedSync ? "SYNCING" : (model.latestElapsed != null ? (model.latestElapsed + "MS") : "SYNCED");
+      var fmSub = model.anyForecastRun ? "COMPUTING" : "P10–P90";
+      var gateSub = model.anyGateCheck ? "CHECKING" : (model.anyGateBlocked ? "GUARDING" : "OPEN");
+      var llmSub = model.anyLlmInfer ? "INFERENCE" : model.llmModel;
       var coreX = 472;
 
       var branchesHtml = nodes.map(function (n, idx) {
@@ -600,9 +631,9 @@
           " C " + (srcX + 46).toFixed(1) + " " + srcY.toFixed(1) + ", " +
           (podX - 52).toFixed(1) + " " + cy.toFixed(1) + ", " +
           podX + " " + cy.toFixed(1);
-        var isHot = (n.kind === "open" || n.kind === "limit" || n.inFlight);
-        var wireCls = (n.inFlight || isHot) ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
-        var dur = n.inFlight ? "0.95s" : (isHot ? "1.45s" : "3.4s");
+        var isHot = (n.kind === "open" || n.kind === "limit" || n.activeStage === "llm");
+        var wireCls = (n.activeStage === "llm" || isHot) ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
+        var dur = n.activeStage === "llm" ? "0.95s" : (isHot ? "1.45s" : "3.4s");
         var baseDelay = idx * 0.42;
 
         var dialX = podX + 46;
@@ -690,18 +721,18 @@
           '<path id="nf-sp-3" d="M 374 ' + midY.toFixed(1) + ' L ' + (coreX - 56) + ' ' + midY.toFixed(1) + '" stroke="' + llmCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
           '<circle r="2.6" fill="#ffffff" filter="url(#nf-glow)"><animateMotion dur="1.3s" repeatCount="indefinite" begin="0.84s"><mpath href="#nf-sp-3"/></animateMotion></circle>' +
 
-          '<path d="' + chamferPath(14, midY - 34, 98, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + feedCol + '" stroke-opacity="0.58" stroke-width="1.3"/>' +
+          '<path d="' + chamferPath(14, midY - 34, 98, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + feedCol + '" stroke-opacity="' + (model.anyFeedSync ? "0.95" : "0.58") + '" stroke-width="' + (model.anyFeedSync ? "1.9" : "1.3") + '"' + (model.anyFeedSync ? ' filter="url(#nf-glow)"' : '') + '/>' +
           '<text x="63" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#eaf3ff">15M/1H FEED</text>' +
           '<path d="M 28 ' + (midY + 4).toFixed(1) + ' L 42 ' + (midY + 4).toFixed(1) + ' L 48 ' + (midY - 4).toFixed(1) + ' L 54 ' + (midY + 9).toFixed(1) + ' L 61 ' + (midY - 6).toFixed(1) + ' L 68 ' + (midY + 4).toFixed(1) + ' L 98 ' + (midY + 4).toFixed(1) + '" fill="none" stroke="' + feedCol + '" stroke-width="1.5" class="nf-wave"/>' +
           '<text x="63" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + feedCol + '" class="mono">' + esc(feedSub) + '</text>' +
 
-          '<path d="' + chamferPath(146, midY - 34, 102, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + fmCol + '" stroke-opacity="0.55" stroke-width="1.3"/>' +
+          '<path d="' + chamferPath(146, midY - 34, 102, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + fmCol + '" stroke-opacity="' + (model.anyForecastRun ? "0.95" : "0.55") + '" stroke-width="' + (model.anyForecastRun ? "1.9" : "1.3") + '"' + (model.anyForecastRun ? ' filter="url(#nf-glow)"' : '') + '/>' +
           '<text x="197" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">TIMESFM 3.0</text>' +
           '<path d="M 164 ' + (midY + 7).toFixed(1) + ' Q 194 ' + (midY - 7).toFixed(1) + ' 230 ' + (midY - 6).toFixed(1) + ' L 230 ' + (midY + 12).toFixed(1) + ' Q 194 ' + (midY + 8).toFixed(1) + ' 164 ' + (midY + 7).toFixed(1) + ' Z" fill="#38bdf8" opacity="0.22"/>' +
           '<path d="M 164 ' + (midY + 7).toFixed(1) + ' Q 194 ' + (midY + 1).toFixed(1) + ' 230 ' + (midY + 2).toFixed(1) + '" fill="none" stroke="#7dd3fc" stroke-width="1.5"/>' +
-          '<text x="197" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="#7dd3fc" class="mono">P10–P90</text>' +
+          '<text x="197" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + fmCol + '" class="mono">' + esc(fmSub) + '</text>' +
 
-          '<path d="' + chamferPath(282, midY - 34, 92, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + gateCol + '" stroke-opacity="0.62" stroke-width="1.3"/>' +
+          '<path d="' + chamferPath(282, midY - 34, 92, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + gateCol + '" stroke-opacity="' + (model.anyGateCheck ? "0.95" : "0.62") + '" stroke-width="' + (model.anyGateCheck ? "1.9" : "1.3") + '"' + (model.anyGateCheck ? ' filter="url(#nf-glow)"' : '') + '/>' +
           '<text x="328" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">REGIME GATE</text>' +
           '<polygon points="328,' + (midY - 3).toFixed(1) + ' 339,' + (midY + 3).toFixed(1) + ' 339,' + (midY + 12).toFixed(1) + ' 328,' + (midY + 17).toFixed(1) + ' 317,' + (midY + 12).toFixed(1) + ' 317,' + (midY + 3).toFixed(1) + '" fill="' + gateCol + '" fill-opacity="0.16" stroke="' + gateCol + '" stroke-width="1.3" class="nf-breathe"/>' +
           '<text x="328" y="' + (midY + 26).toFixed(1) + '" text-anchor="middle" font-size="10" fill="' + gateCol + '" class="mono">' + esc(gateSub) + '</text>' +
@@ -816,7 +847,7 @@
       var hbWrap = document.getElementById("ov-hb");
       var hbTxt = document.getElementById("ov-hb-txt");
       var hbDot = document.getElementById("ov-hb-dot");
-      var hbMode = model.anyInFlight ? "infer" : (model.anyFastTick ? "active" : "idle");
+      var hbMode = model.anyLlmInfer ? "infer" : ((model.anyFastTick || model.anyInFlight) ? "active" : "idle");
       if (hbWrap) {
         hbWrap.classList.toggle("is-fast", hbMode === "active");
         hbWrap.classList.toggle("is-infer", hbMode === "infer");
@@ -826,9 +857,12 @@
         hbDot.classList.toggle("is-infer", hbMode === "infer");
       }
       if (hbTxt) {
-        var cadLbl = hbMode === "infer"
-          ? "LLM inference"
-          : (hbMode === "active" ? (Math.round(model.minActiveTick || 5) + "s active") : "15s live");
+        var cadLbl = model.anyLlmInfer
+          ? "LLM thinking"
+          : (model.anyForecastRun ? "TimesFM forecast"
+            : (model.anyGateCheck ? "Gate check"
+              : (model.anyFeedSync ? "Feed sync"
+                : (model.anyFastTick ? (Math.round(model.minActiveTick || 5) + "s active") : "15s live"))));
         hbTxt.textContent = cadLbl + " · " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
       }
       if (!starfield && FX.createStarfield) {

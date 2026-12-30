@@ -55,11 +55,19 @@
     }
     function riskDisabled(sym, session) { return !!(session && (session.running || session.stopping)); }
     function badgeText(t, cls) { return badge(t, cls); }
+    function resolveActiveStage(t) {
+      if (!t || !t.in_flight) return null;
+      var st = String(t.active_stage || "").toLowerCase();
+      if (st === "feed" || st === "gate" || st === "forecast" || st === "llm") return st;
+      var mins = new Date().getUTCMinutes();
+      return mins < 3 ? "llm" : "feed";
+    }
     function stratPipeHtml(s) {
       var running = !!(s && (s.running || s.stopping));
       var t = (s && s.pipeline_trace) || {};
       var state = String(t.state || "idle");
       var inFlight = !!t.in_flight;
+      var activeStage = resolveActiveStage(t);
       var pos = s && s.position;
       var pend = s && s.pending_order;
       var os = (s && s.one_shot) || {};
@@ -86,7 +94,8 @@
         if (pos) {
           for (var i = 0; i < 5; i++) { nodes[i].st = "done"; wires[i] = "done"; }
           nodes[5].st = os.triggered ? "done" : "active";
-          nodes[5].sub = os.triggered ? "BE 70%" : "OCO 15s";
+          var actSec = Math.round(Number(s.active_tick_seconds || s.current_tick_seconds || 5));
+          nodes[5].sub = os.triggered ? ("BE " + Math.round((os.partial_frac || 0.7) * 100) + "%") : ("OCO " + actSec + "s");
           wires[4] = os.triggered ? "done" : "flow";
           flowing = !os.triggered;
         } else if (pend) {
@@ -149,9 +158,24 @@
         }
       }
 
-      if (inFlight) {
+      if (inFlight && activeStage) {
         flowing = true;
-        for (var w = 0; w < wires.length; w++) wires[w] = "flow";
+        if (activeStage === "feed") {
+          nodes[0].st = "active";
+          nodes[0].sub = "SYNC";
+        } else if (activeStage === "gate") {
+          nodes[0].st = "done"; wires[0] = "flow";
+          nodes[1].st = "active"; nodes[1].sub = "CHECK";
+        } else if (activeStage === "forecast") {
+          nodes[0].st = "done"; wires[0] = "done";
+          nodes[1].st = "done"; wires[1] = "flow";
+          nodes[2].st = "active"; nodes[2].sub = "CALC";
+        } else if (activeStage === "llm") {
+          nodes[0].st = "done"; wires[0] = "done";
+          nodes[1].st = "done"; wires[1] = "done";
+          nodes[2].st = "done"; wires[2] = "warn-flow";
+          nodes[3].st = "warn"; nodes[3].sub = "THINK";
+        }
       }
 
       var parts = [];
@@ -179,10 +203,15 @@
       var labels = {idle: "no cycle yet", ok: "cycle ok", skipped: "cycle skipped",
                     invalid: "LLM invalid", retryable: "cycle retryable", error: "cycle error"};
       var label = labels[state] || state;
+      var activeStage = resolveActiveStage(t);
       var cls = (state === "error" || state === "invalid") ? "bear" :
-                (state === "retryable" || t.in_flight) ? "warn" :
+                (state === "retryable" || activeStage === "llm") ? "warn" :
+                activeStage ? "bull" :
                 state === "skipped" ? "neutral" : "bull";
-      if (t.in_flight) label = "cycle running · last " + label;
+      if (t.in_flight) {
+        var stageMap = {feed: "syncing feed", gate: "checking gate", forecast: "running TimesFM", llm: "LLM thinking"};
+        label = (stageMap[activeStage] || "cycle running") + " · last " + label;
+      }
       var bits = [];
       if (t.skip_reason) bits.push(humanizeCode(t.skip_reason));
       if (t.error) bits.push(t.error);

@@ -292,13 +292,13 @@
       return '<div class="ov-mflow"><div class="empty">No running symbols. <a href="/live">Open Live →</a></div></div>';
     }
     var circ = 2 * Math.PI * 19;
-    var feedCol = "#34d399";
-    var fmCol = "#38bdf8";
-    var gateCol = model.anyGateBlocked ? "#f59e0b" : "#34d399";
-    var llmCol = model.anyInFlight ? "#f59e0b" : (model.anyFastTick ? "#2dd4bf" : "#38bdf8");
-    var spineCls = model.anyInFlight ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
-    var dur = model.anyInFlight ? "0.9s" : (model.anyFastTick ? "1.35s" : "2.1s");
-    var dropCol = model.anyInFlight ? "#f59e0b" : (model.anyFastTick ? "#2dd4bf" : "#38bdf8");
+    var feedCol = model.anyFeedSync ? "#2dd4bf" : "#34d399";
+    var fmCol = model.anyForecastRun ? "#7dd3fc" : "#38bdf8";
+    var gateCol = model.anyGateCheck ? "#2dd4bf" : (model.anyGateBlocked ? "#f59e0b" : "#34d399");
+    var llmCol = model.anyLlmInfer ? "#f59e0b" : (model.anyFastTick ? "#2dd4bf" : "#38bdf8");
+    var spineCls = model.anyLlmInfer ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
+    var dur = model.anyLlmInfer ? "0.9s" : ((model.anyFastTick || model.anyInFlight) ? "1.35s" : "2.1s");
+    var dropCol = model.anyLlmInfer ? "#f59e0b" : (model.anyFastTick ? "#2dd4bf" : "#38bdf8");
 
     var spineSvg =
       '<svg class="ov-mflow-spine-svg" viewBox="0 0 360 74" role="img" aria-label="Live Neural Pipeline">' +
@@ -319,19 +319,19 @@
         '<circle r="2.4" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.35s"><mpath href="#mf-w2"/></animateMotion></circle>' +
         '<circle r="2.6" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.7s"><mpath href="#mf-w3"/></animateMotion></circle>' +
         // 4 mini HUD stage nodes
-        '<path d="' + chamferPath(6, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + feedCol + '" stroke-opacity="0.6" stroke-width="1.15"/>' +
+        '<path d="' + chamferPath(6, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + feedCol + '" stroke-opacity="' + (model.anyFeedSync ? "0.95" : "0.6") + '" stroke-width="' + (model.anyFeedSync ? "1.7" : "1.15") + '"' + (model.anyFeedSync ? ' filter="url(#nf-mglow)"' : '') + '/>' +
         '<text x="41" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">FEED</text>' +
-        '<text x="41" y="38" text-anchor="middle" font-size="8.5" fill="' + feedCol + '" class="mono">15M/1H</text>' +
-        '<path d="' + chamferPath(98, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + fmCol + '" stroke-opacity="0.6" stroke-width="1.15"/>' +
+        '<text x="41" y="38" text-anchor="middle" font-size="8.5" fill="' + feedCol + '" class="mono">' + (model.anyFeedSync ? "SYNC" : "15M/1H") + '</text>' +
+        '<path d="' + chamferPath(98, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + fmCol + '" stroke-opacity="' + (model.anyForecastRun ? "0.95" : "0.6") + '" stroke-width="' + (model.anyForecastRun ? "1.7" : "1.15") + '"' + (model.anyForecastRun ? ' filter="url(#nf-mglow)"' : '') + '/>' +
         '<text x="133" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">TIMESFM</text>' +
-        '<text x="133" y="38" text-anchor="middle" font-size="8.5" fill="#7dd3fc" class="mono">P10–90</text>' +
-        '<path d="' + chamferPath(190, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + gateCol + '" stroke-opacity="0.6" stroke-width="1.15"/>' +
+        '<text x="133" y="38" text-anchor="middle" font-size="8.5" fill="' + fmCol + '" class="mono">' + (model.anyForecastRun ? "CALC" : "P10–90") + '</text>' +
+        '<path d="' + chamferPath(190, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + gateCol + '" stroke-opacity="' + (model.anyGateCheck ? "0.95" : "0.6") + '" stroke-width="' + (model.anyGateCheck ? "1.7" : "1.15") + '"' + (model.anyGateCheck ? ' filter="url(#nf-mglow)"' : '') + '/>' +
         '<text x="225" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">GATE</text>' +
-        '<text x="225" y="38" text-anchor="middle" font-size="8.5" fill="' + gateCol + '" class="mono">' + (model.anyGateBlocked ? "GUARD" : "OPEN") + '</text>' +
-        '<path d="' + chamferPath(282, 10, 72, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + llmCol + '" stroke-opacity="0.82" stroke-width="1.35"/>' +
+        '<text x="225" y="38" text-anchor="middle" font-size="8.5" fill="' + gateCol + '" class="mono">' + (model.anyGateCheck ? "CHECK" : (model.anyGateBlocked ? "GUARD" : "OPEN")) + '</text>' +
+        '<path d="' + chamferPath(282, 10, 72, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + llmCol + '" stroke-opacity="' + (model.anyLlmInfer ? "0.98" : "0.82") + '" stroke-width="' + (model.anyLlmInfer ? "1.8" : "1.35") + '"' + (model.anyLlmInfer ? ' filter="url(#nf-mglow)"' : '') + '/>' +
         '<text x="318" y="25" text-anchor="middle" font-size="9.5" font-weight="800" fill="#f4f9ff" class="mono">' + esc((model.llmProvider || "LLM").slice(0, 8)) + '</text>' +
         (function () {
-          var sub = model.anyInFlight ? "THINK" : String(model.llmModel || "LLM").slice(0, 10);
+          var sub = model.anyLlmInfer ? "THINK" : String(model.llmModel || "LLM").slice(0, 10);
           var fs = sub.length > 7 ? "7.8" : "8.5";
           return '<text x="318" y="38" text-anchor="middle" font-size="' + fs + '" fill="' + llmCol + '" class="mono">' + esc(sub) + '</text>';
         })() +
@@ -346,7 +346,7 @@
       var dash = Math.max(8, Math.round(n.ringPct * circ));
       var cdAttr = n.kind === "flat" ? ' data-cd-mring="' + esc(n.sym) + '"' : '';
       var cdTxtAttr = n.kind === "flat" ? ' data-cd-mtxt="' + esc(n.sym) + '"' : '';
-      var isHot = (n.kind === "open" || n.kind === "limit" || n.inFlight);
+      var isHot = (n.kind === "open" || n.kind === "limit" || n.activeStage === "llm");
       var perfCls = n.perf.n === 0 ? "" : (n.perf.net_usdt >= 0 ? " ok" : " bad");
       var railSvg =
         '<svg class="ov-mflow-rail" viewBox="0 0 280 34" aria-hidden="true">' +

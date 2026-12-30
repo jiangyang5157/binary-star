@@ -293,9 +293,9 @@ def build_pipeline_trace(loop: LiveLoopSnapshotHost) -> dict:
     """Read-only view of the latest cycle plus the last evaluated gate/LLM/guard.
 
     ``state`` belongs to the latest finished attempt. ``in_flight`` is true
-    while the next slow cycle is running (active stage is intentionally not
-    guessed here). Gate/LLM persist across later skipped cycles and carry
-    their own cutoff_ms.
+    while the next decision cycle is running, and ``active_stage`` reports the
+    exact live substage (``feed`` | ``gate`` | ``forecast`` | ``llm``). Gate/LLM
+    persist across later skipped cycles and carry their own cutoff_ms.
     """
     base = getattr(loop, "_last_cycle_trace", None)
     trace = dict(base) if isinstance(base, dict) else {
@@ -304,7 +304,13 @@ def build_pipeline_trace(loop: LiveLoopSnapshotHost) -> dict:
         "skip_reason": None, "error": None,
     }
     thread = getattr(loop, "_cycle_thread", None)
-    trace["in_flight"] = bool(thread is not None and thread.is_alive())
+    thread_alive = bool(thread is not None and thread.is_alive())
+    if hasattr(loop, "_cycle_in_flight_ts"):
+        trace["in_flight"] = bool(getattr(loop, "_cycle_in_flight_ts", None) is not None)
+    else:
+        trace["in_flight"] = thread_alive
+    stage = getattr(loop, "_cycle_stage", None)
+    trace["active_stage"] = str(stage) if (trace["in_flight"] and stage) else None
     trace["retry_count"] = int(getattr(loop, "_cycle_fail_count", 0) or 0)
     next_retry = int(getattr(loop, "_cycle_next_retry_at", 0) or 0)
     trace["next_retry_at_ms"] = next_retry or None

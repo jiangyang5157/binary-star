@@ -146,6 +146,7 @@ class LLMLiveCycle:
         include_forecast: bool = True,
         llm_call: Optional[Callable[[list[dict], dict], dict]] = None,
         refresh_forecast_fn: Optional[Callable[[str, dict], dict]] = None,
+        on_stage: Optional[Callable[[str], None]] = None,
         mode: Optional[str] = None,
         max_cutoff_retries: int = 3,
     ) -> None:
@@ -165,12 +166,21 @@ class LLMLiveCycle:
         self.include_forecast = bool(include_forecast)
         self.llm_call = llm_call
         self.refresh_forecast_fn = refresh_forecast_fn
+        self.on_stage = on_stage
         self.mode = _normalize_mode(mode)
         self.max_cutoff_retries = max(1, int(max_cutoff_retries))
         self._last_trigger_cutoff_ms: Optional[int] = None
         self._last_trigger_was_order: bool = False
         self._cooldown_seeded: bool = False
         self._cutoff_failures: dict[int, int] = {}
+
+    def _emit_stage(self, stage: str) -> None:
+        cb = getattr(self, "on_stage", None)
+        if callable(cb):
+            try:
+                cb(str(stage))
+            except Exception:  # noqa: BLE001 - UI telemetry must never affect trading cycle
+                pass
 
     def _active_gate_cfg(self) -> LightGateConfig:
         if self._gate_cfg_pinned:
@@ -227,6 +237,7 @@ class LLMLiveCycle:
 
         # 1) Always keep history fresh FIRST so PaperBroker continues receiving micro bars
         #    while a position is open (otherwise Paper Live positions would never hit TP/SL).
+        self._emit_stage("feed")
         now = int(time.time() * 1000)
         h = ensure_history(sym, cfg, start_ms=now - 3 * 86_400_000, end_ms=now, log=True, run_id=run_id)
 
@@ -287,6 +298,7 @@ class LLMLiveCycle:
             }
 
         # 7) Refresh configured cross_assets peers (best-effort) before building Observation.
+        self._emit_stage("gate")
         for peer in _configured_cross_peers(sym, cfg):
             try:
                 ensure_history(peer, cfg, start_ms=now - 3 * 86_400_000, end_ms=now, log=False, run_id=run_id)
@@ -347,6 +359,7 @@ class LLMLiveCycle:
         # 9) Gate triggered: refresh TimesFM forecast (if enabled) and call LLM once.
         fc_res = None
         if self.include_forecast:
+            self._emit_stage("forecast")
             refresh_fn = self.refresh_forecast_fn or _refresh_forecast_subprocess
             try:
                 fc_res = refresh_fn(sym, cfg)
@@ -387,6 +400,7 @@ class LLMLiveCycle:
             except Exception:  # noqa: BLE001
                 open_orders = 0
 
+        self._emit_stage("llm")
         try:
             rec = runner.run_single_llm_strategy(
                 sym, cfg,

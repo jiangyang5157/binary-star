@@ -333,6 +333,59 @@ def test_live_snapshot_pipeline_trace_retryable_cycle(tmp_path, monkeypatch):
     assert trace["gate"]["triggered"] is True
 
 
+def test_live_snapshot_pipeline_trace_active_stage_and_audit_clearance(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    source = SeqSource(); now = 1797390000000
+    entered_fc = threading.Event()
+    release_fc = threading.Event()
+    entered_llm = threading.Event()
+    release_llm = threading.Event()
+    entered_audit = threading.Event()
+    release_audit = threading.Event()
+
+    loop_holder: list[LiveLoop] = []
+
+    def cycle(symbol, cfg_, ts_):
+        loop_holder[0]._set_cycle_stage("forecast")
+        entered_fc.set()
+        assert release_fc.wait(timeout=3.0)
+        loop_holder[0]._set_cycle_stage("llm")
+        entered_llm.set()
+        assert release_llm.wait(timeout=3.0)
+        return {"ts": ts_, "cutoff_ms": ts_, "skipped": "not_macro_boundary"}
+
+    loop = LiveLoop("XAUTUSDT", cfg=cfg, broker=FakeLiveBroker(), decision_source=source,
+                    cycle_fn=cycle, min_decision_ts=0, tick_seconds=1.0, async_cycle=True)
+    loop_holder.append(loop)
+
+    def slow_audit():
+        entered_audit.set()
+        release_audit.wait(timeout=3.0)
+
+    monkeypatch.setattr(loop, "_sync_counterfactual_audit", slow_audit)
+    loop.tick(now)
+    assert entered_fc.wait(timeout=3.0)
+    tr_fc = loop.status()["pipeline_trace"]
+    assert tr_fc["in_flight"] is True and tr_fc["active_stage"] == "forecast"
+
+    release_fc.set()
+    assert entered_llm.wait(timeout=3.0)
+    tr_llm = loop.status()["pipeline_trace"]
+    assert tr_llm["in_flight"] is True and tr_llm["active_stage"] == "llm"
+
+    release_llm.set()
+    assert entered_audit.wait(timeout=3.0)
+    # Even while post-cycle counterfactual audit sweep is still running, pipeline in_flight is cleared!
+    tr_audit = loop.status()["pipeline_trace"]
+    assert tr_audit["in_flight"] is False and tr_audit["active_stage"] is None
+
+    release_audit.set()
+    if loop._cycle_thread is not None:
+        loop._cycle_thread.join(timeout=3.0)
+
+
 def test_live_loop_log_scope_carries_live_run_id(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)

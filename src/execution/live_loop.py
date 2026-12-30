@@ -199,6 +199,8 @@ class LiveLoop:
                 cyc_kwargs["last_execution_ts_fn"] = self._last_execution_ts
             if _accepts_kwarg(LLMLiveCycle, "open_orders_fn"):
                 cyc_kwargs["open_orders_fn"] = self._open_orders_count_cached
+            if _accepts_kwarg(LLMLiveCycle, "on_stage"):
+                cyc_kwargs["on_stage"] = self._set_cycle_stage
             self.cycle_fn = LLMLiveCycle(
                 has_open_position_fn=self._has_open_position_cached,
                 risk_pct_fn=lambda: float(self.runner.risk_pct_override if self.runner.risk_pct_override is not None else 1.0),
@@ -216,6 +218,7 @@ class LiveLoop:
         self._cycle_lock = threading.Lock()
         self._cycle_thread: Optional[threading.Thread] = None
         self._cycle_in_flight_ts: Optional[int] = None
+        self._cycle_stage: Optional[str] = None
         self._cycle_pending_result: Optional[dict] = None
         self._cycle_pending_trace: Optional[dict] = None
         self._stop = threading.Event()
@@ -354,6 +357,15 @@ class LiveLoop:
         snap["tick_seconds"] = self.tick_seconds
         snap["active_tick_seconds"] = self.active_tick_seconds
         snap["current_tick_seconds"] = self._next_wait_seconds()
+        pt = snap.get("pipeline_trace")
+        if isinstance(pt, dict):
+            with self._cycle_lock:
+                in_flight = self._cycle_in_flight_ts is not None
+                stage = self._cycle_stage if in_flight else None
+            pt = dict(pt)
+            pt["in_flight"] = in_flight
+            pt["active_stage"] = stage
+            snap["pipeline_trace"] = pt
         return snap
 
     # ── tick / loop ──────────────────────────────────────────────
@@ -666,12 +678,17 @@ class LiveLoop:
             log_event(_STAGE, "llm_audit_sync_error", level="warn", symbol=self.symbol,
                       run_id=self.run_id, error=str(exc)[:200])
 
+    def _set_cycle_stage(self, stage: Optional[str]) -> None:
+        with self._cycle_lock:
+            self._cycle_stage = str(stage) if stage else None
+
     def _spawn_async_cycle(self, ts: int, now: int) -> bool:
         """Run slow cycle_fn (TimesFM + LLM) in a single-slot daemon thread so 15s fill/OCO/one-shot never blocks."""
         with self._cycle_lock:
             if self._cycle_thread is not None and self._cycle_thread.is_alive():
                 return False
             self._cycle_in_flight_ts = int(ts)
+            self._cycle_stage = "feed"
             self.last_cycle_at = now
 
             def _worker() -> None:
@@ -700,6 +717,7 @@ class LiveLoop:
                     self._cycle_pending_result = out
                     self._cycle_pending_trace = trace
                     self._cycle_in_flight_ts = None
+                    self._cycle_stage = None
                 if out.get("ok"):
                     self._sync_counterfactual_audit()
 
