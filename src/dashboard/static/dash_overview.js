@@ -17,7 +17,7 @@
     var lastLive = null, lastPerf = null, lastPerfAt = 0, lastClosedKey = null;
     var prevEq = null, prevUnreal = null;
     var lastPulseSig = "", lastModel = null;
-    var hoveredSym = null;
+    var hoveredSym = null, pinnedSym = null;
 
     function closedCountsKey(live) {
       var sess = (live && live.sessions) || {};
@@ -741,25 +741,38 @@
       return FX.buildPulseCurveHtml ? FX.buildPulseCurveHtml(model, focusSym, scope, fmtSignedUsd) : "";
     }
 
+    function activeFocusSym() {
+      return hoveredSym || pinnedSym || null;
+    }
+
+    function wireCurvePills(cp) {
+      if (!cp) return;
+      cp.querySelectorAll("[data-curve-sym]").forEach(function (btn) {
+        var symVal = btn.getAttribute("data-curve-sym") || null;
+        btn.addEventListener("click", function () {
+          pinnedSym = (pinnedSym === symVal) ? null : symVal;
+          setFocusSym(null);
+        });
+      });
+    }
+
     function setFocusSym(sym) {
       hoveredSym = sym || null;
+      var eff = activeFocusSym();
       var svg = document.getElementById("ov-flow-svg");
       if (svg) {
-        svg.classList.toggle("is-hovering", !!hoveredSym);
+        svg.classList.toggle("is-hovering", !!eff);
         svg.querySelectorAll(".nf-branch").forEach(function (b) {
-          b.classList.toggle("is-active", !!hoveredSym && b.getAttribute("data-sym") === hoveredSym);
-        });
-      }
-      var strip = document.getElementById("ov-pulse-strip");
-      if (strip) {
-        strip.querySelectorAll(".ov-attr-row").forEach(function (r) {
-          r.classList.toggle("is-active", !!hoveredSym && r.getAttribute("data-sym") === hoveredSym);
+          b.classList.toggle("is-active", !!eff && b.getAttribute("data-sym") === eff);
         });
       }
       if (lastModel) {
         var cp = document.getElementById("ov-curve-panel");
-        if (cp) cp.innerHTML = buildPulseCurveHtml(lastModel, hoveredSym);
-        renderDock(lastModel, hoveredSym);
+        if (cp) {
+          cp.innerHTML = buildPulseCurveHtml(lastModel, eff);
+          wireCurvePills(cp);
+        }
+        renderDock(lastModel, eff);
       }
     }
 
@@ -769,32 +782,16 @@
       if (!model.nodes.length) { box.innerHTML = ""; box.hidden = true; lastPulseSig = "empty"; return; }
       box.hidden = false;
       var pts = model.curvePoints || [];
-      var sig = scope + "|" + model.activeMode + "|" + model.runningSyms.join(",") + "|" + model.totN + "|" + Number(model.totNetR || 0).toFixed(4) + "|" + pts.length;
+      if (pinnedSym && !model.nodes.some(function (x) { return x.sym === pinnedSym; })) pinnedSym = null;
+      var eff = activeFocusSym();
+      var sig = scope + "|" + model.activeMode + "|" + model.runningSyms.join(",") + "|" + model.totN + "|" + Number(model.totNetR || 0).toFixed(4) + "|" + pts.length + "|" + (eff || "");
       if (sig === lastPulseSig) return;
       lastPulseSig = sig;
 
-      var maxAbsR = Math.max(0.5, Math.max.apply(null, model.nodes.map(function (n) { return Math.abs(Number(n.perf.net_r || 0)); })));
-      var barsHtml = model.nodes.map(function (n) {
-        var rVal = Number(n.perf.net_r || 0), uVal = Number(n.perf.net_usdt || 0);
-        var pct = Math.min(46, Math.round((Math.abs(rVal) / maxAbsR) * 46));
-        var posCls = rVal > 1e-6 ? "pos" : (rVal < -1e-6 ? "neg" : "flat");
-        var fillStyle = posCls === "pos" ? ('left:50%;width:' + Math.max(3, pct) + '%') : (posCls === "neg" ? ('right:50%;width:' + Math.max(3, pct) + '%') : 'left:calc(50% - 1px);width:2px');
-        return '<div class="ov-attr-row' + (hoveredSym === n.sym ? ' is-active' : '') + '" data-sym="' + esc(n.sym) + '" role="button" tabindex="0" title="Hover or tap to focus ' + esc(n.sym) + ' curve">' +
-          '<span class="ov-attr-sym mono"><i class="ov-attr-dot" style="background:' + n.stroke + ';box-shadow:0 0 8px ' + n.stroke + '"></i>' + esc(n.sym.replace(/USDT$/, "")) + '</span>' +
-          '<span class="ov-attr-track"><span class="ov-attr-zero"></span><span class="ov-attr-fill ' + posCls + '" style="' + fillStyle + '"></span></span>' +
-          '<span class="ov-attr-val mono ' + posCls + '">' + esc(n.perf.n > 0 ? fmtR2(rVal) : "0.00R") + '<small>' + esc(n.perf.n > 0 ? fmtSignedUsd(uVal) : "0 tr") + '</small></span></div>';
-      }).join("");
-
       var curveTone = model.totN === 0 ? "" : (model.totNetR >= 0 ? " tone-pos" : " tone-neg");
       box.innerHTML =
-        '<div id="ov-curve-panel" class="ov-pulse-panel ov-pulse-curve' + curveTone + '">' + buildPulseCurveHtml(model, hoveredSym) + '</div>' +
-        '<div class="ov-pulse-panel ov-pulse-attr"><div class="ov-pulse-head"><span class="ov-pulse-ttl-wrap"><span class="ov-pulse-dot info"></span><span class="ov-pulse-ttl">ATTRIBUTION</span><span class="ov-pulse-chip mono">' + esc(model.nodes.length) + ' LIVE</span></span><span class="ov-pulse-hint mono">tap / hover</span></div><div class="ov-attr-list">' + barsHtml + '</div></div>';
-      box.querySelectorAll(".ov-attr-row").forEach(function (row) {
-        var symAttr = row.getAttribute("data-sym");
-        row.addEventListener("mouseenter", function () { setFocusSym(symAttr); });
-        row.addEventListener("mouseleave", function () { setFocusSym(null); });
-        row.addEventListener("click", function () { setFocusSym(hoveredSym === symAttr ? null : symAttr); });
-      });
+        '<div id="ov-curve-panel" class="ov-pulse-panel ov-pulse-curve' + curveTone + '">' + buildPulseCurveHtml(model, eff) + '</div>';
+      wireCurvePills(document.getElementById("ov-curve-panel"));
     }
 
     function renderAll(withPing) {
