@@ -16,7 +16,7 @@ Most "AI trading bots" fall into one of two traps: either they dump raw candles 
 ### 1. Pure-LLM Decision Engine (`Default to HOLD`)
 - **Zero-lookahead 8-slice Market Observation (Step2)**: Computes multi-timeframe (`15m` micro + `1h` macro + `4h` rolling summary) trend, momentum, volatility, volume profile (POC/VAH/VAL), structure/levels, estimated liquidation clusters, futures positioning (funding, OI, taker flow), and cross-asset context (`BTC` / `XAUT`).
 - **Profile-Driven Light Gate (Token & Chop Filter)**: Deterministic Python gate with macro-bar outcome-aware cooldown (`2×` macro bars after an `ORDER`, `2×` after a `HOLD` with fresh breakout/volume-surge bypass) skips dead sideways chop before spending an LLM call.
-- **Native Reasoning LLM + Stateless Failover + Hard Guard**: Uses **Gemini Flash** (`thinking: high`, structured `responseSchema`, symmetric LONG/SHORT prompt discipline, 429 fail-fast, 5xx/timeout retry) with optional **per-call automatic fallback to DeepSeek** (fails over only for that single call on transient 5xx/timeout/429 errors, then automatically tries Gemini first again on the next bar). Every order must pass a deterministic **Hard Guard** (`fee_r <= 0.25`, `rr_gross >= 1.0`, fee/slippage-adjusted `rr_net >= 0.85`, stop/limit distance caps, `MARKET` staleness TTL, `LIMIT` validity ceiling (`24× macro`), Decimal lot sizing & `MIN_NOTIONAL`) before touching a broker.
+- **Native Reasoning LLM + Stateless Failover + Hard Guard**: Uses **Gemini Flash** (`thinking: high`, structured `responseSchema`, `llm_strategy_v2.md` with orthogonal `payload_profile: compact_b` [-42% prompt tokens + price-unit TimesFM spans], 429 fail-fast, 5xx/timeout retry) with optional **per-call automatic fallback to DeepSeek** (fails over only for that single call on transient 5xx/timeout/429 errors, then automatically tries Gemini first again on the next bar). Every order must pass a deterministic **Hard Guard** (`fee_r <= 0.25`, `rr_gross >= 1.0`, fee/slippage-adjusted `rr_net >= 1.15`, stop/limit distance caps, `MARKET` staleness TTL, `LIMIT` validity ceiling (`24× macro`), Decimal lot sizing & `MIN_NOTIONAL`) before touching a broker.
 
 ### 2. Local TimesFM 3.0 Risk Forecasting (Zero Cloud Cost)
 - Runs Google's **TimesFM 3.0** locally on Apple Silicon (MLX) via a lazy persistent **warm worker** (`src/pipeline/forecast/warm_worker.py`) that stays hot across symbols and auto-exits after 10 minutes idle to free GPU memory.
@@ -24,8 +24,8 @@ Most "AI trading bots" fall into one of two traps: either they dump raw candles 
 - **1-file symbol expansion**: The 4 production 1h forecast specs (`log_range24`, `log_range72`, `log_rv24`, `log_rv72`) are synthesized dynamically for any symbol registered in `config/instruments.yaml`.
 
 ### 3. Two-Speed Execution & One-Shot ExitPolicy v2
-- **Decoupled 1h strategy / 15s execution**: Each symbol runs an independent `LiveLoop` with a **15-second heartbeat** and a non-blocking `async_cycle` worker so fill detection, OCO protection, and exit management never stall behind TimesFM or LLM latency.
-- **Evidence-driven One-Shot ExitPolicy**: Avoids continuous tight trailing stops that choke healthy pullbacks. Once unrealized profit reaches **`+1.0R`**, the 15s heartbeat triggers **at most once per trade**:
+- **Decoupled 1h strategy / adaptive `15s idle · 5s active` execution**: Each symbol runs an independent `LiveLoop` with an **adaptive `15s` idle / `5s` active heartbeat** and a non-blocking `async_cycle` worker so fill detection, OCO protection, and exit management never stall behind TimesFM or LLM latency.
+- **Evidence-driven One-Shot ExitPolicy**: Avoids continuous tight trailing stops that choke healthy pullbacks. Once unrealized profit reaches **`+1.0R`**, the `5s` active heartbeat triggers **at most once per trade**:
   1. Closes **`70%`** at market to bank core profit;
   2. Moves Stop Loss to **`entry + 0.15R`** (covering round-trip fees);
   3. Lifts the remaining `30%` runner's Take Profit to **`max(original_tp, 2.0R)`**.
@@ -39,8 +39,8 @@ Most "AI trading bots" fall into one of two traps: either they dump raw candles 
 
 ### 5. All-in-One Local Dashboard (8 Views)
 Run everything visually at `http://127.0.0.1:8123`:
-- **`/overview`**: Real-time **Live Neural Flow** topology HUD scoped exclusively to currently running symbols—compact Telemetry Ribbon (`Live Equity`, `Open PnL`, `Session / 7D / All` Running Net, `Active Risk`), glowing SVG neural pipeline (`Feed → TimesFM 3.0 → Gate → Gemini Core → Running Symbol Pods` with embedded neon sparklines), and a compact **Running Telemetry Strip** (combined cumulative R curve + bidirectional R attribution bars), with 15s heartbeat, live 1h countdown rings, and one-click deep-link to `/live#sym-<SYMBOL>`.
-- **`/live`**: Switch between **Paper Live** and **Real Live**, toggle individual symbols **`Enable / Disable`** in place (disabled symbols are skipped by **`Start All`** and hidden from `/overview`), save per-symbol `Risk %` & `Cap USDT`, and monitor animated `.strat-pipe` pipelines & TradingView-style risk/reward price lanes.
+- **`/overview`**: Real-time **Live Neural Flow** topology HUD scoped exclusively to currently running symbols—compact Telemetry Ribbon (`Live Equity`, `Open PnL`, `Session / 7D / All` Running Net, `Active Risk`), glowing SVG neural pipeline (`Feed → TimesFM 3.0 → Gate → Active Model [FLASH-LITE/GEMINI] → Running Symbol Pods` with ATR% Volatility Energy Rail, cooldown pills, Precision Telemetry Rail for active trades, and embedded neon sparklines), and a compact **Running Telemetry Strip** (rounded-join cumulative R curve + interactive per-symbol hover filter), with live 1h countdown rings and one-click deep-link to `/live#sym-<SYMBOL>`.
+- **`/live`**: Switch between **Paper Live** and **Real Live**, toggle individual symbols **`Enable / Disable`** in place (disabled symbols are skipped by **`Start All`** and hidden from `/overview`), save per-symbol `Risk %` & `Cap USDT`, and monitor the global macro countdown, streamlined 6-node `.strat-pipe` pipelines, and unified Precision Telemetry Rail risk/reward lanes.
 - **`/tools`**: Trigger on-demand LLM Single Runs (`api` or copy/paste `chat_manual` with any external LLM), inspect TimesFM 1h risk charts, calculate position size, or submit explicit-confirm manual OTOCO tickets.
 - **`/decisions` & `/audits`**: Streamlined decision & audit logs with **bidirectional deep-links** (`Inspect LLM Decision →` / `View in Audits →`), Hard Guard validation, two-leg One-Shot exit timelines, and on-demand counterfactual `llm_outcome_audit`.
 - **`/performance`**: Live-first (`Actual — Live` default) KPIs, shaded cumulative curve, dynamic **By Symbol** Net R attribution bars, `TP / BE / SL / MANUAL` composition, One-Shot rate, and `LLM Audit` isolated to `live_loop` by default (with an optional `+ Single Run` toggle).
@@ -56,9 +56,9 @@ flowchart TD
         LG{"Light Gate\nATR pct >= 30% · Cooldown 2h/2h\nVA / Breakout / Surge / VolExp"}
         SKIP1(["Skip Cycle\n0 TimesFM · 0 LLM Tokens"])
         TFM["Step2F · TimesFM 3.0 Local MLX\n1024x1h -> 24h & 72h range & vol quantiles"]
-        LLM["LLM Strategy Engine\nGemini Flash / DeepSeek · Default to HOLD\n8 slices + recent bars + 4h HTF + TimesFM + fees"]
+        LLM["LLM Strategy Engine\nGemini Flash / DeepSeek · llm_strategy_v2 (compact_b)\nOrthogonal obs + 2D bars + 4h HTF + TimesFM spans + fees"]
         VAL["Structural Validation + Facts & Sizing\nGeometry · Non-crossing LIMIT · Risk-based qty"]
-        HG{"Hard Guard\nValid shape · R:R >= 1.0\nfee_r <= 0.25 · qty >= min"}
+        HG{"Hard Guard\nValid shape · rr_net >= 1.15\nfee_r <= 0.25 · qty >= min"}
         SKIP2(["HOLD / Blocked\nLogged to llm_strategy_run"])
         INTENT["Frozen OrderIntent\nLIMIT or MARKET contract boundary"]
 
@@ -71,7 +71,7 @@ flowchart TD
         HG -- "Allowed" --> INTENT
     end
 
-    subgraph S2["2. Execution Flow · 15s Fast Heartbeat"]
+    subgraph S2["2. Execution Flow · Adaptive 15s/5s Heartbeat"]
         RUN["ExecutionRunner\n1 owner/symbol · Safe pending replace · Gmail alert"]
         BRK["PaperBroker or Binance Cross Margin\nIdempotent clientOrderId · Optional USDT->FDUSD/USDC FX + 0.5% depeg breaker"]
         OCO["Exchange OCO Protection\nFail-closed SL/TP + emergency close fallback"]
@@ -103,7 +103,7 @@ flowchart TD
     class SKIP1,SKIP2 mute;
 ```
 
-> **Clean contract boundary:** The Strategy Flow stops at a frozen `OrderIntent` (or `HOLD`). Execution—whether **Real Live**, **Paper Live**, offline backtest, or manual `/tools` OTOCO—consumes that contract independently on a non-blocking 15s heartbeat.
+> **Clean contract boundary:** The Strategy Flow stops at a frozen `OrderIntent` (or `HOLD`). Execution—whether **Real Live**, **Paper Live**, offline backtest, or manual `/tools` OTOCO—consumes that contract independently on an adaptive `15s idle / 5s active` non-blocking heartbeat.
 
 ---
 
@@ -191,7 +191,7 @@ snapshot_download(
 ### 4. Validate Configs & Run Quality Gate
 
 ```bash
-./scripts/check.sh                   # pyflakes + full src/ mypy + JS syntax + config_validate.py + 491 tests (incl. 8-page Chrome CDP smoke)
+./scripts/check.sh                   # pyflakes + full src/ mypy + JS syntax + config_validate.py + 497 tests (incl. 8-page Chrome CDP smoke)
 ```
 
 ### 5. Launch Dashboard & Start Paper Live

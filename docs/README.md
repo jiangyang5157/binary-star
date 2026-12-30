@@ -1,6 +1,6 @@
 # BinaryStar Documentation Index
 
-> Last reviewed: **2026-12-30** (all active docs audited & distilled against live `exp` codebase; obsolete pre-LLM reviews removed).
+> Last reviewed: **2026-12-31** (all active docs audited & distilled against live `develop`/`main` codebase; obsolete pre-LLM reviews removed).
 > Precedence when docs conflict: **code & tests → `README.md` + `IMPLEMENTATION_PROGRESS.md` + `notes/current-workflows.md` → topic docs**.
 
 ## Read First
@@ -8,7 +8,7 @@
 | Document | What it answers |
 |---|---|
 | [../README.md](../README.md) | Project overview, Pure-LLM architecture, quick start, Dashboard 8 views & CLI commands |
-| [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md) | What is implemented today, module layout, verified baseline (`491 passed`), and open items |
+| [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md) | What is implemented today, module layout, verified baseline (`497 passed`), and open items |
 | [notes/current-workflows.md](notes/current-workflows.md) | End-to-end data flow: Step1 → Step2 → Light Gate → TimesFM → LLM → Hard Guard → Execution → Audits |
 | [../TODO.md](../TODO.md) | Active post-10-day roadmap and completed P0/P1/Wave/Refactor history |
 

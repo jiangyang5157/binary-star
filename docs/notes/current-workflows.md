@@ -1,4 +1,4 @@
-# Current Workflows — 2026-12-29
+# Current Workflows — 2026-12-31
 
 > Single map for **what runs today** in BinaryStar (Pure-LLM architecture).
 > See [../IMPLEMENTATION_PROGRESS.md](../IMPLEMENTATION_PROGRESS.md) for status and [../README.md](../README.md) for the doc index.
@@ -14,14 +14,14 @@ Step1 Raw History (15m/1h klines + futures derived)
   └─→ Step2F TimesFM 3.0 (4 dynamic 1h targets via warm_worker.py, serialized by forecast_lock)
                 │
                 ▼
-      LLM Strategy Engine (Gemini Flash / DeepSeek · HOLD | LIMIT | MARKET)
-                │  persisted: <DATA_ROOT>/<SYM>/llm_strategy_run/<ts>_<run_id>.json
+      LLM Strategy Engine (Gemini Flash / DeepSeek · llm_strategy_v2 + compact_b · HOLD | LIMIT | MARKET)
+                │  persisted: <DATA_ROOT>/<SYM>/llm_strategy_run/<ts>_<run_id>.json (full canonical snapshot)
                 ▼
-      Hard Guard (config/llm_strategy.yaml: structural + fee_r <= 0.25 + rr_gross >= 1.0 + sizing)
+      Hard Guard (config/llm_strategy.yaml: structural + fee_r <= 0.25 + rr_gross >= 1.0 + rr_net >= 1.15 + sizing)
                 │
                 ▼
       ExecutionRunner (OrderIntent → sizing → PaperBroker / BinanceMarginBroker)
-        ├─→ 15s Heartbeat: fill polling, OCO protection, One-Shot Partial TP + BE (config/execution.yaml)
+        ├─→ Adaptive 15s/5s Heartbeat: fill polling, OCO protection, One-Shot Partial TP + BE (config/execution.yaml)
         ├─→ Stablecoin FX Bridge + 0.5% depeg circuit breaker (when execution_symbol != symbol)
         └─→ ExecutionLedger → execution_outcome_audit (actual) & llm_outcome_audit (counterfactual)
 ```
@@ -32,7 +32,7 @@ Step1 Raw History (15m/1h klines + futures derived)
 
 Per-symbol `LiveLoop` (`src/execution/live_loop.py` + `live_registry.py` + `live_snapshot.py`):
 
-1. **15s Fast Heartbeat (`LiveLoop.tick`)**:
+1. **Adaptive Fast Heartbeat (`15s` idle / `5s` active — `LiveLoop.tick`)**:
    - Polls broker for pending fills, active exits, and `mark_price`.
    - When a position is open, executes `one_shot_manager.manage_open_one_shot()` (One-Shot ExitPolicy v2: at `+1.0R`, cancels old OCO after recording `protected(ok=False)`, closes 70% at market, moves SL to `+0.15R` BE, sets runner TP to `max(orig_tp, 2.0R)` with multi-layer fallback so no position is ever left naked).
    - Never stalls behind slow TimesFM/LLM calls (dispatched on a dedicated non-blocking `async_cycle` worker thread).
