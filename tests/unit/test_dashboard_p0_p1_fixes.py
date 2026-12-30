@@ -931,9 +931,8 @@ function runPage(pathname, apiHandlers, afterLoad) {{
     if (!secHtml.includes('SL 101.50') || !secHtml.includes('TP 120.00')) {{
       throw new Error('SL/TP labels wrong: ' + secHtml);
     }}
-    if (!secHtml.includes('cycle skipped') || !secHtml.includes('Light gate') ||
-        !secHtml.includes('last gate block: Low volatility') || !secHtml.includes('ATR pct 22.1') ||
-        !secHtml.includes('last LLM LIMIT') || !secHtml.includes('last guard block: Fee r above max')) {{
+    if (!secHtml.includes('guard blocked') || !secHtml.includes('Fee r above max') ||
+        !secHtml.includes('Gate · Low volatility') || !secHtml.includes('LLM LIMIT (0.62)')) {{
       throw new Error('pipeline_trace text status missing: ' + secHtml);
     }}
 

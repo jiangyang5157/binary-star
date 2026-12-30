@@ -634,6 +634,8 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
 .strat-pipe .sp-node.st-warn .sp-ind { background: var(--warn); animation: bs-pulse-green 1.8s ease-in-out infinite; }
 .strat-pipe .sp-node.st-hold { border-color: rgba(212, 163, 72, 0.55); background: rgba(212, 163, 72, 0.12); color: var(--gold); }
 .strat-pipe .sp-node.st-hold .sp-ind { background: var(--gold); }
+.strat-pipe .sp-node.st-skip { border-color: rgba(148, 163, 184, 0.36); background: rgba(148, 163, 184, 0.08); color: #cbd5e1; }
+.strat-pipe .sp-node.st-skip .sp-ind { background: #94a3b8; }
 .strat-pipe .sp-node.st-block { border-color: rgba(224, 122, 122, 0.55); background: rgba(224, 122, 122, 0.12); color: #f0a1a1; }
 .strat-pipe .sp-node.st-block .sp-ind { background: #e07a7a; }
 .strat-pipe .sp-node.st-muted { opacity: 0.42; border-style: dashed; }
@@ -646,8 +648,13 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
 .strat-pipe .sp-wire.st-flow .sp-head { fill: var(--info); }
 .strat-pipe .sp-wire.st-warn-flow .sp-line { stroke: var(--warn); stroke-dasharray: 4 2; animation: bs-flow-dash 0.9s linear infinite; }
 .strat-pipe .sp-wire.st-warn-flow .sp-head { fill: var(--warn); }
-.live-pipeline-trace { margin: -2px 0 8px; font-size: 11px; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
-.live-pipeline-trace .badge { margin-right: 6px; }
+.live-pipeline-trace {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin: -2px 0 8px; font-size: 11px; line-height: 1.45; color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.live-pipeline-trace .badge { margin-right: 0; }
+.live-pipeline-trace .lpt-text { font-size: 10.5px; color: var(--text-secondary); opacity: 0.85; }
 
 /* Per-symbol Enable/Disable toggle switch & disabled section */
 .sym-toggle {
@@ -737,10 +744,14 @@ input[type="number"][data-no-spin="cap"] { -moz-appearance: textfield; appearanc
   transition: color 0.15s ease;
 }
 .live-logs-link:hover { color: var(--info); text-decoration: underline; }
-@media (max-width: 560px) {
-  .strat-pipe { padding: 6px 7px; gap: 5px 2px; }
-  .strat-pipe .sp-node { padding: 3px 6px; font-size: 10px; }
-  .strat-pipe .sp-wire svg { width: 14px; }
+@media (max-width: 640px) {
+  .strat-pipe {
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    scrollbar-width: none; padding: 6px 7px; gap: 2px;
+  }
+  .strat-pipe::-webkit-scrollbar { display: none; }
+  .strat-pipe .sp-node { flex-shrink: 0; padding: 3px 6px; font-size: 10px; }
+  .strat-pipe .sp-wire svg { width: 13px; }
 }
 
 /* Tools 3-step visual guide */

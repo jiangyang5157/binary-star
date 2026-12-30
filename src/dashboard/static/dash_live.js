@@ -77,15 +77,14 @@
       var skip = String(t.skip_reason || "");
 
       var tf = (window.__liveTimeframe) || {};
-      var macroTf = String(tf.macro || "1h");
       var microTf = String(tf.micro || "15m");
       var nodes = [
-        {id: "bar", label: macroTf + " Bar", st: "idle", sub: ""},
-        {id: "gate", label: "Light Gate", st: "idle", sub: ""},
+        {id: "bar", label: "Feed", st: "idle", sub: ""},
+        {id: "gate", label: "Gate", st: "idle", sub: ""},
         {id: "timesfm", label: "TimesFM", st: "idle", sub: ""},
         {id: "llm", label: "LLM", st: "idle", sub: ""},
-        {id: "guard", label: "Hard Guard", st: "idle", sub: ""},
-        {id: "exec", label: "One-Shot OCO", st: "idle", sub: ""}
+        {id: "guard", label: "Guard", st: "idle", sub: ""},
+        {id: "exec", label: "OCO", st: "idle", sub: ""}
       ];
       var wires = ["idle", "idle", "idle", "idle", "idle"];
       var flowing = false;
@@ -123,15 +122,15 @@
           nodes[3].st = "muted"; nodes[4].st = "muted"; nodes[5].st = "muted";
         } else if (skip === "light_gate_cooldown" || skip === "light_gate" || (state === "skipped" && g && !g.triggered)) {
           nodes[0].st = "done"; wires[0] = "done";
-          nodes[1].st = "block";
+          nodes[1].st = skip === "light_gate_cooldown" ? "hold" : "skip";
           if (skip === "light_gate_cooldown") {
-            nodes[1].sub = "COOLDOWN";
+            nodes[1].sub = "CD";
           } else if (g && g.blocked_reason) {
             nodes[1].sub = g.blocked_reason === "low_volatility" && g.metrics && g.metrics.micro_atr_pct != null
               ? "ATR " + Math.round(Number(g.metrics.micro_atr_pct)) + "%"
               : humanizeCode(g.blocked_reason);
           } else {
-            nodes[1].sub = "BLOCKED";
+            nodes[1].sub = "SKIP";
           }
           for (var m = 2; m < 6; m++) nodes[m].st = "muted";
         } else if (guard && guard.evaluated && guard.allowed === false) {
@@ -150,13 +149,13 @@
           for (var q = 0; q < 5; q++) { nodes[q].st = "done"; wires[q] = "done"; }
           nodes[5].st = "idle";
         } else if (skip === "not_macro_boundary") {
-          nodes[0].st = "done"; nodes[0].sub = microTf + " wait";
+          nodes[0].st = "done"; nodes[0].sub = microTf;
           if (g) {
             wires[0] = "done";
-            nodes[1].st = g.triggered ? "done" : "block";
+            nodes[1].st = g.triggered ? "done" : "skip";
             nodes[1].sub = g.triggered ? "PASS" : (g.blocked_reason === "low_volatility" && g.metrics && g.metrics.micro_atr_pct != null
               ? "ATR " + Math.round(Number(g.metrics.micro_atr_pct)) + "%"
-              : humanizeCode(g.blocked_reason || "BLOCKED"));
+              : humanizeCode(g.blocked_reason || "SKIP"));
           }
         }
       }
@@ -204,58 +203,70 @@
     }
     function traceClock(ms) {
       if (!ms) return "—";
-      try { return new Date(Number(ms)).toLocaleTimeString(); } catch (e) { return "—"; }
+      try { return new Date(Number(ms)).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}); } catch (e) { return "—"; }
     }
     function pipelineTraceHtml(s) {
       var t = s && s.pipeline_trace;
       if (!t || !t.state) return "";
       var state = String(t.state || "idle");
       if (state === "idle" && !t.in_flight && !s.running && !s.stopping) return "";
-      var labels = {idle: "no cycle yet", ok: "cycle ok", skipped: "cycle skipped",
-                    invalid: "LLM invalid", retryable: "cycle retryable", error: "cycle error"};
-      var label = labels[state] || state;
       var activeStage = resolveActiveStage(t);
-      var cls = (state === "error" || state === "invalid") ? "bear" :
-                (state === "retryable" || activeStage === "llm") ? "warn" :
-                activeStage ? "bull" :
-                state === "skipped" ? "neutral" : "bull";
+      var skip = String(t.skip_reason || "");
+      var g = t.gate || null;
+      var llm = t.llm || null;
+      var guard = t.guard || null;
+      var guardBlocked = !!(guard && guard.evaluated && guard.allowed === false);
+      var cdT = t.cooldown && t.cooldown.active && Number(t.cooldown.until_ms || 0) > Date.now() ? t.cooldown : null;
+
+      // Only show a prominent badge for active runs or actionable faults/blocks;
+      // normal quiet skips render as one crisp, zero-duplication status line.
+      var badgeHtml = "";
       if (t.in_flight) {
         var stageMap = {feed: "syncing feed", gate: "checking gate", forecast: "running TimesFM", llm: "LLM thinking"};
-        label = (stageMap[activeStage] || "cycle running") + " · last " + label;
+        badgeHtml = badge(stageMap[activeStage] || "running", activeStage === "llm" ? "warn" : "bull");
+      } else if (state === "error" || state === "invalid") {
+        badgeHtml = badge(state === "invalid" ? "LLM invalid" : "cycle error", "bear");
+      } else if (state === "retryable") {
+        badgeHtml = badge("retrying", "warn");
+      } else if (guardBlocked) {
+        badgeHtml = badge("guard blocked", "bear");
       }
+
       var bits = [];
-      if (t.skip_reason) bits.push(humanizeCode(t.skip_reason));
       if (t.error) bits.push(t.error);
       if (t.retry_count) bits.push("retry " + t.retry_count);
-      if (t.next_retry_at_ms) bits.push("next retry " + traceClock(t.next_retry_at_ms));
-      if (t.elapsed_ms != null) bits.push(t.elapsed_ms + " ms");
-      var g = t.gate;
-      if (g) {
-        var why = g.triggered
-          ? (g.reasons || []).map(humanizeCode).join(", ")
-          : humanizeCode(g.blocked_reason || "blocked");
-        bits.push("last gate " + (g.triggered ? "pass" : "block") + (why ? ": " + why : "") +
-                  (g.cutoff_ms ? " @" + traceClock(g.cutoff_ms) : ""));
-        if (g.metrics && g.metrics.micro_atr_pct != null) bits.push("ATR pct " + g.metrics.micro_atr_pct);
+      if (t.next_retry_at_ms) bits.push("next " + traceClock(t.next_retry_at_ms));
+      if (guardBlocked && guard.blocks && guard.blocks.length) {
+        bits.push(guard.blocks.map(humanizeCode).join(", "));
       }
-      var llm = t.llm;
+      if (g) {
+        if (skip === "light_gate_cooldown") {
+          bits.push("Cooldown skipped" + (g.cutoff_ms ? " · " + traceClock(g.cutoff_ms) : ""));
+        } else if (!g.triggered) {
+          var why = humanizeCode(g.blocked_reason || "filtered");
+          bits.push("Gate · " + why + (g.cutoff_ms ? " · " + traceClock(g.cutoff_ms) : ""));
+        } else if (g.reasons && g.reasons.length && !llm) {
+          bits.push("Gate · " + g.reasons.map(humanizeCode).join(", ") + (g.cutoff_ms ? " · " + traceClock(g.cutoff_ms) : ""));
+        }
+      } else if (skip && skip !== "not_macro_boundary" && skip !== "open_position") {
+        bits.push(humanizeCode(skip));
+      }
       if (llm) {
         var act = String(llm.raw_action || llm.status || "unknown").toUpperCase();
         var conf = Number(llm.confidence);
-        bits.push("last LLM " + act + (isFinite(conf) ? " · conf " + conf.toFixed(2) : ""));
+        bits.push("LLM " + act + (isFinite(conf) ? " (" + conf.toFixed(2) + ")" : "") +
+                  (llm.cutoff_ms ? " · " + traceClock(llm.cutoff_ms) : ""));
       }
-      var guard = t.guard;
-      if (guard && guard.evaluated) {
-        bits.push("last guard " + (guard.allowed ? "pass" : "block: " +
-                  (guard.blocks || []).map(humanizeCode).join(", ")));
-      }
-      var cdT = t.cooldown && t.cooldown.active && Number(t.cooldown.until_ms || 0) > Date.now() ? t.cooldown : null;
       if (cdT) {
-        bits.push((cdT.kind === "order" ? "order" : "hold") + " cooldown until " + traceClock(cdT.until_ms) +
+        bits.push((cdT.kind === "order" ? "Order CD" : "Hold CD") + " → " + traceClock(cdT.until_ms) +
                   (cdT.bypassable ? " (fresh event bypasses)" : ""));
       }
-      return '<div class="live-pipeline-trace">' + badge(label, cls) +
-        (bits.length ? ' <span class="small muted">' + esc(bits.join(" · ")) + '</span>' : '') + '</div>';
+      if (!badgeHtml && !bits.length) {
+        if (state === "idle") bits.push("Awaiting next bar");
+        else return "";
+      }
+      return '<div class="live-pipeline-trace">' + badgeHtml +
+        (bits.length ? '<span class="lpt-text mono">' + esc(bits.join(" · ")) + '</span>' : '') + '</div>';
     }
     function laneGeometry(entry, sl, tp, mark, longSide) {
       var isLong = longSide !== false;
