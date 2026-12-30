@@ -203,3 +203,10 @@ def test_ops_digest_and_weekly_gc_email_renderers():
     assert "2 disabled" in html_d
     assert "BLK:open" not in html_d and "BLOCKED(open)" not in text_d
     assert 'name="color-scheme" content="dark"' in html_d
+
+    # Daily digest HTML error page sanitizer
+    from scripts.ops_daily_digest import _clean_error_text
+
+    raw_500 = "(500, '<html>\\r\\n<head><title>500 Internal Server Error</title></head>\\r\\n<body><h1>500</h1></body></html>')"
+    assert _clean_error_text(raw_500) == "HTTP 500: 500 Internal Server Error"
+    assert _clean_error_text("timeout\n  connecting to host") == "timeout connecting to host"

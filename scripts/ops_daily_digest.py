@@ -8,8 +8,10 @@ disk / GC reclaimable space, then prints or sends a mobile-friendly HTML email.
 from __future__ import annotations
 
 import argparse
+import html as _html
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -34,6 +36,27 @@ from src.pipeline.llm_strategy.runner import list_runs  # noqa: E402
 from src.pipeline.symbol_config import load_instruments  # noqa: E402
 from src.store.paths import data_root_for  # noqa: E402
 from src.utils.run_log import log_event, read_logs  # noqa: E402
+
+
+def _clean_error_text(raw: Any, *, max_len: int = 160) -> str:
+    """Collapse raw HTTP HTML error pages (e.g. Binance 500 CDN HTML) into clean single-line text."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    if "<html" in s.lower() or "<title" in s.lower() or "</" in s:
+        code_m = re.match(r"^\(\s*(\d{3})\s*,", s)
+        title_m = re.search(r"<title[^>]*>(.*?)</title>", s, flags=re.IGNORECASE | re.DOTALL)
+        if title_m:
+            title_txt = re.sub(r"\s+", " ", _html.unescape(title_m.group(1))).strip()
+            s = f"HTTP {code_m.group(1)}: {title_txt}" if code_m else title_txt
+        else:
+            stripped = re.sub(r"<[^>]+>", " ", s)
+            s = re.sub(r"\s+", " ", _html.unescape(stripped)).strip()
+            if code_m:
+                s = f"HTTP {code_m.group(1)}: {s}"
+    else:
+        s = re.sub(r"\s+", " ", s).strip()
+    return s[:max_len]
 
 
 def _dir_bytes(path: Path) -> int:
@@ -139,7 +162,7 @@ def collect_daily_snapshot(
         running = bool(s.get("running"))
         blocked = str(s.get("blocked") or "")
         is_fault_block = bool(blocked) and blocked.lower() not in _NORMAL_BUSY_BLOCKS
-        last_err = str(s.get("last_error") or "")
+        last_err = _clean_error_text(s.get("last_error") or "", max_len=120)
         eq_val = s.get("equity_usdt")
         if eq_val is not None and float(eq_val) > 0:
             equities.append(float(eq_val))
@@ -194,7 +217,14 @@ def collect_daily_snapshot(
     top_errors: list[str] = []
     seen_e: set[str] = set()
     for r in err_rows:
-        msg = f"[{r.get('component')}/{r.get('event')}] {r.get('symbol') or ''} {r.get('error') or r.get('reason') or ''}".strip()
+        err_txt = _clean_error_text(r.get("error") or r.get("reason") or "")
+        sym_txt = str(r.get("symbol") or "").strip()
+        parts_e = [f"[{r.get('component')}/{r.get('event')}]"]
+        if sym_txt:
+            parts_e.append(sym_txt)
+        if err_txt:
+            parts_e.append(err_txt)
+        msg = " ".join(parts_e)
         if msg not in seen_e:
             seen_e.add(msg)
             top_errors.append(msg)
