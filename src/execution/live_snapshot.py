@@ -289,6 +289,66 @@ def _guard_trace(last_decision: Optional[dict]) -> Optional[dict]:
     }
 
 
+def _cooldown_trace(loop: LiveLoopSnapshotHost) -> Optional[dict]:
+    """Read-only view of whether the upcoming macro bar is inside order/hold cooldown."""
+    cyc = getattr(loop, "cycle_fn", None)
+    if cyc is None or not hasattr(cyc, "_last_trigger_cutoff_ms"):
+        return None
+    try:
+        import time
+        from src.pipeline import profile as _profile
+        from src.pipeline.llm_strategy.cooldown import evaluate_pre_gate_cooldown
+        from src.store.history import interval_ms
+
+        cfg = getattr(loop, "cfg", None)
+        if getattr(cyc, "_cooldown_seeded", True) is False and getattr(cyc, "_last_trigger_cutoff_ms", None) is None:
+            seed = getattr(cyc, "_seed_cooldown", None)
+            if callable(seed) and isinstance(cfg, dict):
+                seed(loop.symbol, cfg)
+        last_cut = getattr(cyc, "_last_trigger_cutoff_ms", None)
+        if last_cut is None:
+            return None
+        was_order = bool(getattr(cyc, "_last_trigger_was_order", False))
+        prof = _profile.active_profile(cfg) if isinstance(cfg, dict) else {"macro": "1h"}
+        macro_ms = int(interval_ms(str(prof.get("macro") or "1h")))
+        if macro_ms <= 0:
+            macro_ms = 3_600_000
+        gate_fn = getattr(cyc, "_active_gate_cfg", None)
+        gate_cfg = gate_fn() if callable(gate_fn) else getattr(cyc, "gate_cfg", None)
+        if gate_cfg is None:
+            return None
+        last_exec_fn = getattr(cyc, "_last_execution_ts", None)
+        last_exec = last_exec_fn() if (was_order and callable(last_exec_fn)) else None
+        now_ms = int(time.time() * 1000)
+        next_cutoff_ms = ((now_ms // macro_ms) + 1) * macro_ms
+        ev = evaluate_pre_gate_cooldown(
+            cutoff_ms=next_cutoff_ms,
+            last_trigger_cutoff_ms=int(last_cut),
+            last_trigger_was_order=was_order,
+            gate_cfg=gate_cfg,
+            macro_ms=macro_ms,
+            last_execution_ts_ms=last_exec,
+        )
+        if not ev.blocked and not ev.in_hold_cooldown:
+            return None
+        kind = "order" if was_order else (ev.cooldown_kind or "hold")
+        anchor_ms = int(last_cut)
+        if was_order and last_exec is not None and int(last_exec) > anchor_ms:
+            anchor_ms = int(last_exec)
+        until_ms = anchor_ms + int(ev.cooldown_ms)
+        if until_ms <= now_ms:
+            return None
+        return {
+            "active": True,
+            "kind": kind,
+            "bypassable": bool(ev.in_hold_cooldown),
+            "until_ms": until_ms,
+            "cooldown_ms": int(ev.cooldown_ms),
+        }
+    except Exception:  # noqa: BLE001 - UI telemetry must never break snapshot
+        return None
+
+
 def build_pipeline_trace(loop: LiveLoopSnapshotHost) -> dict:
     """Read-only view of the latest cycle plus the last evaluated gate/LLM/guard.
 
@@ -319,6 +379,7 @@ def build_pipeline_trace(loop: LiveLoopSnapshotHost) -> dict:
     trace["gate"] = dict(gate) if isinstance(gate, dict) else None
     trace["llm"] = dict(llm) if isinstance(llm, dict) else None
     trace["guard"] = _guard_trace(getattr(loop, "_last_decision", None))
+    trace["cooldown"] = _cooldown_trace(loop)
     return trace
 
 

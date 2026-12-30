@@ -386,6 +386,36 @@ def test_live_snapshot_pipeline_trace_active_stage_and_audit_clearance(tmp_path,
         loop._cycle_thread.join(timeout=3.0)
 
 
+def test_live_snapshot_pipeline_trace_exposes_cooldown_state(tmp_path, monkeypatch):
+    import time
+    from src.pipeline.llm_strategy.light_gate import LightGateConfig
+    from src.pipeline.llm_strategy.live_decision import LLMLiveCycle
+
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)
+    gate_cfg = LightGateConfig(cooldown_macro_bars=2.0, hold_cooldown_macro_bars=2.0, hold_fresh_event_bypass=True)
+    cyc = LLMLiveCycle(gate_cfg=gate_cfg, mode="live")
+    now_ms = int(time.time() * 1000)
+    last_hour_ms = (now_ms // 3_600_000) * 3_600_000
+    cyc._cooldown_seeded = True
+    cyc._last_trigger_cutoff_ms = last_hour_ms
+    cyc._last_trigger_was_order = False
+
+    loop = LiveLoop("ZECUSDT", cfg=cfg, broker=FakeLiveBroker(), decision_source=SeqSource(),
+                    cycle_fn=cyc, min_decision_ts=now_ms + 3_600_000, tick_seconds=1.0)
+    loop.tick(now_ms)
+    cd = loop.status()["pipeline_trace"]["cooldown"]
+    assert cd is not None and cd["active"] is True
+    assert cd["kind"] == "hold" and cd["bypassable"] is True
+    assert cd["until_ms"] == last_hour_ms + 2 * 3_600_000
+
+    # Switch to ORDER cooldown (non-bypassable)
+    cyc._last_trigger_was_order = True
+    loop.tick(now_ms + 1000)
+    cd_ord = loop.status()["pipeline_trace"]["cooldown"]
+    assert cd_ord is not None and cd_ord["kind"] == "order" and cd_ord["bypassable"] is False
+
+
 def test_live_loop_log_scope_carries_live_run_id(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     cfg = load_system_config(); cfg["data"]["root"] = str(tmp_path)

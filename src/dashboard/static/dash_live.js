@@ -161,6 +161,14 @@
         }
       }
 
+      var cd = (!pos && !pend && t.cooldown && t.cooldown.active && Number(t.cooldown.until_ms || 0) > Date.now()) ? t.cooldown : null;
+      if (cd && !inFlight) {
+        var cdM = Math.max(1, Math.round((Number(cd.until_ms) - Date.now()) / 60000));
+        var cdS = cdM >= 60 ? (Math.floor(cdM / 60) + "h" + (cdM % 60 ? (cdM % 60) + "m" : "")) : (cdM + "m");
+        nodes[1].st = cd.kind === "order" ? "warn" : "hold";
+        nodes[1].sub = (cd.kind === "order" ? "ORD CD " : "HOLD CD ") + cdS;
+      }
+
       if (inFlight && activeStage) {
         flowing = true;
         if (activeStage === "feed") {
@@ -240,6 +248,11 @@
       if (guard && guard.evaluated) {
         bits.push("last guard " + (guard.allowed ? "pass" : "block: " +
                   (guard.blocks || []).map(humanizeCode).join(", ")));
+      }
+      var cdT = t.cooldown && t.cooldown.active && Number(t.cooldown.until_ms || 0) > Date.now() ? t.cooldown : null;
+      if (cdT) {
+        bits.push((cdT.kind === "order" ? "order" : "hold") + " cooldown until " + traceClock(cdT.until_ms) +
+                  (cdT.bypassable ? " (fresh event bypasses)" : ""));
       }
       return '<div class="live-pipeline-trace">' + badge(label, cls) +
         (bits.length ? ' <span class="small muted">' + esc(bits.join(" · ")) + '</span>' : '') + '</div>';

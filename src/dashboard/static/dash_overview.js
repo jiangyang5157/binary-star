@@ -357,14 +357,24 @@
             line1 = "Syncing " + tfInfo.micro + "/" + tfInfo.macro + " market feed…";
             line2 = "Updating klines & indicators";
           } else {
-            tone = "info"; stroke = "#38bdf8";
-            headTag = "CRUISE · " + Math.round(tickSec) + "S";
+            var cd = tr.cooldown && tr.cooldown.active && Number(tr.cooldown.until_ms || 0) > Date.now() ? tr.cooldown : null;
+            var cdTag = "";
+            if (cd) {
+              var cdMin = Math.max(1, Math.round((Number(cd.until_ms) - Date.now()) / 60000));
+              var cdRem = cdMin >= 60
+                ? (Math.floor(cdMin / 60) + "h" + (cdMin % 60 ? (cdMin % 60) + "m" : ""))
+                : (cdMin + "m");
+              cdTag = (cd.kind === "order" ? "ORDER CD · " : "HOLD CD · ") + cdRem;
+            }
+            tone = (cd && cd.kind === "order") ? "warn" : "info";
+            stroke = (cd && cd.kind === "order") ? "#f59e0b" : "#38bdf8";
+            headTag = cdTag || ("CRUISE · " + Math.round(tickSec) + "S");
             if (tr.gate && tr.gate.triggered === false && tr.gate.blocked_reason) {
               line1 = "Gate: " + humanizeCode(tr.gate.blocked_reason);
               var atrPct = tr.gate.metrics && tr.gate.metrics.micro_atr_pct != null ? ("ATR " + Number(tr.gate.metrics.micro_atr_pct).toFixed(0) + "%") : "";
               line2 = (atrPct ? atrPct + " · " : "") + "Skipped LLM (0 token)";
             } else if (tr.llm && tr.llm.raw_action) {
-              line1 = "Last LLM: " + String(tr.llm.raw_action).toUpperCase();
+              line1 = "Last LLM: " + String(tr.llm.raw_action).toUpperCase() + (cd && cd.bypassable ? " · fresh event bypasses" : "");
               line2 = "Next " + tfInfo.macro + " close in " + hourInfo.text + " · 0 Risk";
             } else {
               line1 = "Monitoring " + tfInfo.macro + " boundary";
