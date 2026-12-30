@@ -370,14 +370,10 @@
       var beDot = "";
       var slCapDot = "";
       if (g.hasRange && entryOn) {
-        var rCls = slProtected ? "risk cleared" : "risk";
         var gCls = slProtected ? "reward be-locked" : "reward";
         zoneHtml =
-          '<span class="lane-zone ' + rCls + '" style="left:0%;width:' + entryPct.toFixed(2) + '%"></span>' +
+          '<span class="lane-zone risk" style="left:0%;width:' + entryPct.toFixed(2) + '%"></span>' +
           '<span class="lane-zone ' + gCls + '" style="left:' + entryPct.toFixed(2) + '%;width:' + (100 - entryPct).toFixed(2) + '%"></span>';
-        if (slProtected && slPct > entryPct) {
-          zoneHtml += '<span class="lane-zone locked" style="left:' + entryPct.toFixed(2) + '%;width:' + (slPct - entryPct).toFixed(2) + '%"></span>';
-        }
         if (slProtected && slPct > 0.5 && slPct < 99.5) {
           beDot = '<span class="lane-dot be" style="left:' + slPct.toFixed(2) + '%" title="' + esc("Protected BE SL " + fmt(sl, 2)) + '"></span>';
         } else if (!slProtected) {
