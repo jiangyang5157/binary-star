@@ -339,7 +339,6 @@
         '<path id="mf-drop" d="M 318 46 C 318 60, 180 54, 180 73" fill="none" stroke="' + dropCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
         '<path d="M 318 46 C 318 60, 180 54, 180 73" fill="none" stroke="' + dropCol + '" stroke-width="6" opacity="0.16"/>' +
         '<circle r="2.8" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.2s"><mpath href="#mf-drop"/></animateMotion></circle>' +
-        '<circle r="2.2" fill="' + dropCol + '" opacity="0.85"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.32s"><mpath href="#mf-drop"/></animateMotion></circle>' +
       '</svg>';
 
     var cards = model.nodes.map(function (n, idx) {
