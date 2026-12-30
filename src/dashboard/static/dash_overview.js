@@ -722,38 +722,9 @@
     }
 
     function buildMobileFlow(model) {
-      if (!model.nodes.length) {
-        return '<div class="ov-mflow"><div class="empty">No running symbols. <a href="/live">Open Live →</a></div></div>';
-      }
-      var circ = 2 * Math.PI * 19;
-      var cards = model.nodes.map(function (n) {
-        var dash = Math.max(8, Math.round(n.ringPct * circ));
-        var cdAttr = n.kind === "flat" ? ' data-cd-mring="' + esc(n.sym) + '"' : '';
-        var cdTxtAttr = n.kind === "flat" ? ' data-cd-mtxt="' + esc(n.sym) + '"' : '';
-        return '<a class="ov-mflow-node tone-' + esc(n.tone) + '" href="/live#sym-' + encodeURIComponent(n.sym) + '">' +
-          '<svg viewBox="0 0 48 48" width="48" height="48" style="flex-shrink:0">' +
-            '<circle cx="24" cy="24" r="19" fill="none" stroke="rgba(50,68,94,0.65)" stroke-width="3.5"/>' +
-            '<circle cx="24" cy="24" r="19" fill="none" stroke="' + n.stroke + '" stroke-width="3.5" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" transform="rotate(-90 24 24)"' + cdAttr + '/>' +
-            '<text x="24" y="27.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="' + n.stroke + '" class="mono"' + cdTxtAttr + '>' + esc(n.ringLabel) + '</text>' +
-          '</svg>' +
-          '<div class="ov-mflow-body">' +
-            '<div class="ov-mflow-top"><span class="ov-mflow-sym mono">' + esc(n.sym) + '</span><span class="badge ' + (n.tone === "bull" ? "bull" : n.tone === "bear" ? "bear" : n.tone === "teal" ? "teal" : n.tone === "warn" ? "warn" : "neutral") + '">' + esc(n.headTag) + '</span></div>' +
-            '<div class="ov-mflow-mid mono">' + esc(n.line1) + '</div>' +
-            '<div class="ov-mflow-foot mono">' + esc(n.perfLine) + '</div>' +
-          '</div>' +
-        '</a>';
-      }).join("");
-
-      return '<div class="ov-mflow">' +
-        '<div class="ov-mflow-spine">' +
-          '<div class="ov-mflow-stage"><b>Feed</b><span class="mono">15m/1h</span></div><span class="ov-mflow-arrow">→</span>' +
-          '<div class="ov-mflow-stage"><b>TimesFM</b><span class="mono">P10–90</span></div><span class="ov-mflow-arrow">→</span>' +
-          '<div class="ov-mflow-stage"><b>Gate</b><span class="mono">' + (model.anyGateBlocked ? "Guard" : "Open") + '</span></div><span class="ov-mflow-arrow">→</span>' +
-          '<div class="ov-mflow-stage"><b>LLM</b><span class="mono">Guard</span></div>' +
-        '</div>' +
-        '<div class="ov-mflow-drop"></div>' +
-        '<div class="ov-mflow-list">' + cards + '</div>' +
-      '</div>';
+      if (FX.buildMobileFlow) return FX.buildMobileFlow(model, fmtPrice);
+      if (!model.nodes.length) return '<div class="ov-mflow"><div class="empty">No running symbols. <a href="/live">Open Live →</a></div></div>';
+      return '<div class="ov-mflow"></div>';
     }
 
     function buildPodSparkline(vals, x, y, w, h, idx) {

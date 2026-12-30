@@ -32,8 +32,9 @@
     return diffMin + "m left";
   }
 
-  function buildPrecisionRail(n, rx, ry, rw, fmtPrice) {
+  function buildPrecisionRail(n, rx, ry, rw, fmtPrice, glowId) {
     var fp = fmtPrice || function (v) { return String(v); };
+    var gUrl = "url(#" + (glowId || "nf-glow") + ")";
 
     if (n.kind === "open" && n.pos) {
       var pos = n.pos;
@@ -52,7 +53,7 @@
         var fallbackX = rx + Math.round(rw * 0.5);
         return '<g>' +
           '<line x1="' + rx + '" y1="' + ry + '" x2="' + (rx + rw) + '" y2="' + ry + '" stroke="#334155" stroke-width="3" stroke-linecap="round"/>' +
-          '<circle cx="' + fallbackX + '" cy="' + ry + '" r="4.2" fill="' + n.stroke + '" filter="url(#nf-glow)"/>' +
+          '<circle cx="' + fallbackX + '" cy="' + ry + '" r="4.2" fill="' + n.stroke + '" filter="' + gUrl + '"/>' +
           '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="#7c93b2" class="mono">' + esc(n.line2.slice(0, 42)) + '</text>' +
         '</g>';
       }
@@ -86,8 +87,8 @@
         (osX != null
           ? '<line x1="' + osX + '" y1="' + (ry - 6) + '" x2="' + osX + '" y2="' + (ry + 6) + '" stroke="' + (osDone ? "#2dd4bf" : "#38bdf8") + '" stroke-width="1.6"' + (osDone ? '' : ' stroke-dasharray="2 2"') + '/>'
           : '') +
-        '<line x1="' + entX + '" y1="' + ry + '" x2="' + curX + '" y2="' + ry + '" stroke="' + beamCol + '" stroke-width="3.8" stroke-linecap="round" filter="url(#nf-glow)"/>' +
-        '<circle cx="' + curX + '" cy="' + ry + '" r="4.8" fill="' + beamCol + '" filter="url(#nf-glow)"/>' +
+        '<line x1="' + entX + '" y1="' + ry + '" x2="' + curX + '" y2="' + ry + '" stroke="' + beamCol + '" stroke-width="3.8" stroke-linecap="round" filter="' + gUrl + '"/>' +
+        '<circle cx="' + curX + '" cy="' + ry + '" r="4.8" fill="' + beamCol + '" filter="' + gUrl + '"/>' +
         '<circle cx="' + curX + '" cy="' + ry + '" r="2" fill="#ffffff"/>' +
         '<text x="' + rx + '" y="' + (ry + 17) + '" font-size="10" font-weight="600" fill="' + (osDone ? "#2dd4bf" : "#f87171") + '" class="mono">' + esc(slLbl) + '</text>' +
         '<text x="' + Math.round(rx + rw * 0.5) + '" y="' + (ry + 17) + '" text-anchor="middle" font-size="10" font-weight="700" fill="' + (osDone ? "#5eead4" : "#7dd3fc") + '" class="mono">' + esc(midLbl) + '</text>' +
@@ -122,7 +123,7 @@
         (mkX != null
           ? '<line x1="' + Math.min(limX, mkX) + '" y1="' + ry + '" x2="' + Math.max(limX, mkX) + '" y2="' + ry + '" stroke="#f59e0b" stroke-width="2" stroke-dasharray="3 3" opacity="0.88"/>'
           : '') +
-        '<polygon points="' + limX + ',' + (ry - 5.2) + ' ' + (limX + 5.2) + ',' + ry + ' ' + limX + ',' + (ry + 5.2) + ' ' + (limX - 5.2) + ',' + ry + '" fill="#f59e0b" filter="url(#nf-glow)"/>' +
+        '<polygon points="' + limX + ',' + (ry - 5.2) + ' ' + (limX + 5.2) + ',' + ry + ' ' + limX + ',' + (ry + 5.2) + ' ' + (limX - 5.2) + ',' + ry + '" fill="#f59e0b" filter="' + gUrl + '"/>' +
         (mkX != null
           ? '<circle cx="' + mkX + '" cy="' + ry + '" r="4.2" fill="#070d18" stroke="#f8fafc" stroke-width="1.7"/>' +
             '<circle cx="' + mkX + '" cy="' + ry + '" r="7" fill="none" stroke="#f59e0b" stroke-width="1" opacity="0.55" class="nf-beacon"/>'
@@ -286,12 +287,103 @@
       '<circle cx="' + lastPt[0] + '" cy="' + lastPt[1] + '" r="2.1" fill="' + col + '"/></g>';
   }
 
+  function buildMobileFlow(model, fmtPrice) {
+    if (!model.nodes.length) {
+      return '<div class="ov-mflow"><div class="empty">No running symbols. <a href="/live">Open Live →</a></div></div>';
+    }
+    var circ = 2 * Math.PI * 19;
+    var feedCol = "#34d399";
+    var fmCol = "#38bdf8";
+    var gateCol = model.anyGateBlocked ? "#f59e0b" : "#34d399";
+    var llmCol = model.anyInFlight ? "#f59e0b" : (model.anyFastTick ? "#2dd4bf" : "#38bdf8");
+    var spineCls = model.anyInFlight ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
+    var dur = model.anyInFlight ? "0.9s" : (model.anyFastTick ? "1.35s" : "2.1s");
+    var dropCol = model.anyInFlight ? "#f59e0b" : (model.anyFastTick ? "#2dd4bf" : "#38bdf8");
+
+    var spineSvg =
+      '<svg class="ov-mflow-spine-svg" viewBox="0 0 360 74" role="img" aria-label="Live Neural Pipeline">' +
+        '<defs>' +
+          '<filter id="nf-mglow" x="-50%" y="-50%" width="200%" height="200%">' +
+            '<feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>' +
+          '</filter>' +
+          '<linearGradient id="nf-mpod" x1="0" y1="0" x2="1" y2="1">' +
+            '<stop offset="0%" stop-color="rgba(13,22,38,0.95)"/><stop offset="100%" stop-color="rgba(7,12,21,0.94)"/>' +
+          '</linearGradient>' +
+        '</defs>' +
+        // Horizontal photonic conduits
+        '<path id="mf-w1" d="M 76 28 L 98 28" stroke="' + fmCol + '" stroke-width="1.6" class="' + spineCls + '"/>' +
+        '<path id="mf-w2" d="M 168 28 L 190 28" stroke="' + gateCol + '" stroke-width="1.6" class="' + spineCls + '"/>' +
+        '<path id="mf-w3" d="M 260 28 L 282 28" stroke="' + llmCol + '" stroke-width="1.6" class="' + spineCls + '"/>' +
+        // Traveling photons along spine
+        '<circle r="2.4" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite"><mpath href="#mf-w1"/></animateMotion></circle>' +
+        '<circle r="2.4" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.35s"><mpath href="#mf-w2"/></animateMotion></circle>' +
+        '<circle r="2.6" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.7s"><mpath href="#mf-w3"/></animateMotion></circle>' +
+        // 4 mini HUD stage nodes
+        '<path d="' + chamferPath(6, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + feedCol + '" stroke-opacity="0.6" stroke-width="1.15"/>' +
+        '<text x="41" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">FEED</text>' +
+        '<text x="41" y="38" text-anchor="middle" font-size="8.5" fill="' + feedCol + '" class="mono">15M/1H</text>' +
+        '<path d="' + chamferPath(98, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + fmCol + '" stroke-opacity="0.6" stroke-width="1.15"/>' +
+        '<text x="133" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">TIMESFM</text>' +
+        '<text x="133" y="38" text-anchor="middle" font-size="8.5" fill="#7dd3fc" class="mono">P10–90</text>' +
+        '<path d="' + chamferPath(190, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + gateCol + '" stroke-opacity="0.6" stroke-width="1.15"/>' +
+        '<text x="225" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">GATE</text>' +
+        '<text x="225" y="38" text-anchor="middle" font-size="8.5" fill="' + gateCol + '" class="mono">' + (model.anyGateBlocked ? "GUARD" : "OPEN") + '</text>' +
+        '<path d="' + chamferPath(282, 10, 72, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + llmCol + '" stroke-opacity="0.82" stroke-width="1.35"/>' +
+        '<text x="318" y="25" text-anchor="middle" font-size="9.5" font-weight="800" fill="#f4f9ff" class="mono">' + esc((model.llmProvider || "LLM").slice(0, 8)) + '</text>' +
+        '<text x="318" y="38" text-anchor="middle" font-size="8.5" fill="' + llmCol + '" class="mono">' + (model.anyInFlight ? "THINK" : "CORE") + '</text>' +
+        // Downward photonic distribution conduit from CORE to symbol cards
+        '<path id="mf-drop" d="M 318 46 C 318 60, 180 54, 180 73" fill="none" stroke="' + dropCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+        '<path d="M 318 46 C 318 60, 180 54, 180 73" fill="none" stroke="' + dropCol + '" stroke-width="6" opacity="0.16"/>' +
+        '<circle r="2.8" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.2s"><mpath href="#mf-drop"/></animateMotion></circle>' +
+        '<circle r="2.2" fill="' + dropCol + '" opacity="0.85"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.32s"><mpath href="#mf-drop"/></animateMotion></circle>' +
+      '</svg>';
+
+    var cards = model.nodes.map(function (n, idx) {
+      var dash = Math.max(8, Math.round(n.ringPct * circ));
+      var cdAttr = n.kind === "flat" ? ' data-cd-mring="' + esc(n.sym) + '"' : '';
+      var cdTxtAttr = n.kind === "flat" ? ' data-cd-mtxt="' + esc(n.sym) + '"' : '';
+      var isHot = (n.kind === "open" || n.kind === "limit" || n.inFlight);
+      var perfCls = n.perf.n === 0 ? "" : (n.perf.net_usdt >= 0 ? " ok" : " bad");
+      var railSvg =
+        '<svg class="ov-mflow-rail" viewBox="0 0 280 34" aria-hidden="true">' +
+          buildPrecisionRail(n, 4, 11, 272, fmtPrice, "nf-mglow") +
+        '</svg>';
+      var spkSvg =
+        '<svg viewBox="0 0 58 18" width="58" height="18" class="ov-mflow-spk" aria-hidden="true">' +
+          buildPodSparkline(n.spark, 2, 1, 54, 15, "m" + idx) +
+        '</svg>';
+      return '<a class="ov-mflow-node tone-' + esc(n.tone) + (isHot ? ' is-hot' : '') + '" href="/live#sym-' + encodeURIComponent(n.sym) + '">' +
+        '<div class="ov-mflow-row">' +
+          '<svg viewBox="0 0 52 52" width="50" height="50" style="flex-shrink:0">' +
+            '<circle cx="26" cy="26" r="23" fill="none" stroke="' + n.stroke + '" stroke-opacity="0.24" stroke-width="1" stroke-dasharray="2 4" class="nf-spin-slow"/>' +
+            '<circle cx="26" cy="26" r="19" fill="rgba(5,10,18,0.8)" stroke="rgba(50,68,94,0.65)" stroke-width="3"/>' +
+            '<circle cx="26" cy="26" r="19" fill="none" stroke="' + n.stroke + '" stroke-width="3.2" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" transform="rotate(-90 26 26)" filter="url(#nf-mglow)"' + cdAttr + '/>' +
+            (isHot ? '<circle cx="26" cy="26" r="11" fill="' + n.stroke + '" opacity="0.2" class="nf-beacon"/>' : '') +
+            '<text x="26" y="29.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="' + n.stroke + '" class="mono"' + cdTxtAttr + '>' + esc(n.ringLabel) + '</text>' +
+          '</svg>' +
+          '<div class="ov-mflow-body">' +
+            '<div class="ov-mflow-top"><span class="ov-mflow-sym mono">' + esc(n.sym) + '</span><span class="badge ' + (n.tone === "bull" ? "bull" : n.tone === "bear" ? "bear" : n.tone === "teal" ? "teal" : n.tone === "warn" ? "warn" : "neutral") + '">' + esc(n.headTag) + '</span></div>' +
+            '<div class="ov-mflow-mid mono">' + esc(n.line1) + '</div>' +
+          '</div>' +
+        '</div>' +
+        railSvg +
+        '<div class="ov-mflow-foot-row">' +
+          '<span class="ov-mflow-foot mono' + perfCls + '">' + esc(n.perfLine) + '</span>' +
+          spkSvg +
+        '</div>' +
+      '</a>';
+    }).join("");
+
+    return '<div class="ov-mflow">' + spineSvg + '<div class="ov-mflow-list">' + cards + '</div></div>';
+  }
+
   window.BSOverviewFx = {
     pctDiff: pctDiff,
     fmtExpiryLeft: fmtExpiryLeft,
     chamferPath: chamferPath,
     buildPodSparkline: buildPodSparkline,
     buildPrecisionRail: buildPrecisionRail,
+    buildMobileFlow: buildMobileFlow,
     createStarfield: createStarfield
   };
 })();
