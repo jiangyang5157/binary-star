@@ -134,26 +134,73 @@
       '</g>';
     }
 
-    // Flat cruise: real macro bar-close progress rail with dynamic micro-bar ticks
-    var pct = clamp(Number(n.ringPct || 0), 0.02, 0.99);
-    var fillW = Math.max(4, Math.round(pct * rw));
-    var tipX = rx + fillW;
-    var subN = (n.subTicks != null && isFinite(Number(n.subTicks))) ? Math.max(0, Math.min(8, Math.round(Number(n.subTicks)))) : 3;
-    var tickHtml = "";
-    for (var ti = 1; ti <= subN; ti++) {
-      var tx = rx + Math.round(rw * (ti / (subN + 1)));
-      var isMid = (subN % 2 === 1 && ti === (subN + 1) / 2);
-      tickHtml += '<line x1="' + tx + '" y1="' + (ry - (isMid ? 4 : 3.5)) + '" x2="' + tx + '" y2="' + (ry + (isMid ? 4 : 3.5)) + '" stroke="' + (isMid ? "#64748b" : "#475569") + '" stroke-width="' + (isMid ? "1.1" : "1") + '" opacity="' + (isMid ? "0.82" : "0.75") + '"/>';
+    // Flat cruise: Light Gate Volatility Energy Rail (ATR% 0 -> 100 with minAtr & expAtr thresholds)
+    var gCfg = n.gateCfg || {};
+    var minAtr = clamp(Number(gCfg.minAtr != null ? gCfg.minAtr : 30), 5, 80);
+    var expAtr = clamp(Number(gCfg.expAtr != null ? gCfg.expAtr : 75), minAtr + 5, 95);
+    var vaThresh = Number(gCfg.vaAtr != null ? gCfg.vaAtr : 0.4);
+    var tr = n.tr || {};
+    var gate = tr.gate || null;
+    var gm = (gate && gate.metrics) || {};
+    var rawAtr = gm.micro_atr_pct != null ? Number(gm.micro_atr_pct) : NaN;
+    var hasAtr = isFinite(rawAtr);
+    var minX = rx + Math.round((minAtr / 100) * rw);
+    var expX = rx + Math.round((expAtr / 100) * rw);
+    var baseZones =
+      '<rect x="' + rx + '" y="' + (ry - 2.2) + '" width="' + Math.max(4, minX - rx) + '" height="4.4" rx="2.2" fill="#475569" opacity="0.45"/>' +
+      '<rect x="' + minX + '" y="' + (ry - 2.2) + '" width="' + Math.max(4, expX - minX) + '" height="4.4" fill="#38bdf8" opacity="0.22"/>' +
+      '<rect x="' + expX + '" y="' + (ry - 2.2) + '" width="' + Math.max(4, (rx + rw) - expX) + '" height="4.4" rx="2.2" fill="#2dd4bf" opacity="0.28"/>' +
+      '<line x1="' + minX + '" y1="' + (ry - 5) + '" x2="' + minX + '" y2="' + (ry + 5) + '" stroke="#94a3b8" stroke-width="1.3" opacity="0.8"/>' +
+      '<line x1="' + expX + '" y1="' + (ry - 5) + '" x2="' + expX + '" y2="' + (ry + 5) + '" stroke="#2dd4bf" stroke-width="1.3" stroke-dasharray="2 2" opacity="0.85"/>';
+
+    if (!hasAtr) {
+      return '<g>' + baseZones +
+        '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="#64748b" class="mono">ATR —</text>' +
+        '<text x="' + Math.round(rx + rw * 0.5) + '" y="' + (ry + 16) + '" text-anchor="middle" font-size="9.5" fill="#64748b" class="mono">Gate ' + Math.round(minAtr) + '–' + Math.round(expAtr) + '%</text>' +
+        '<text x="' + (rx + rw) + '" y="' + (ry + 16) + '" text-anchor="end" font-size="9.5" fill="#7c93b2" class="mono">Standby</text>' +
+      '</g>';
     }
-    var pctLbl = Math.round(pct * 100) + "%";
-    return '<g>' +
-      '<rect x="' + rx + '" y="' + (ry - 2) + '" width="' + rw + '" height="4" rx="2" fill="#334155" opacity="0.55"/>' +
-      tickHtml +
-      '<rect x="' + rx + '" y="' + (ry - 2) + '" width="' + fillW + '" height="4" rx="2" fill="' + n.stroke + '" opacity="0.78" data-cd-bar="1" data-rx="' + rx + '" data-rw="' + rw + '"/>' +
-      '<circle cx="' + tipX + '" cy="' + ry + '" r="3.4" fill="' + n.stroke + '" filter="' + gUrl + '" data-cd-dot="1" data-rx="' + rx + '" data-rw="' + rw + '"/>' +
-      '<circle cx="' + tipX + '" cy="' + ry + '" r="1.4" fill="#ffffff" data-cd-core="1" data-rx="' + rx + '" data-rw="' + rw + '"/>' +
-      '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="#7c93b2" class="mono">' + esc((n.line2 || "").slice(0, 38)) + '</text>' +
-      '<text x="' + (rx + rw) + '" y="' + (ry + 16) + '" text-anchor="end" font-size="9.5" font-weight="600" fill="#7dd3fc" class="mono" data-cd-pct="1">' + esc(pctLbl) + '</text>' +
+
+    var atrClamped = clamp(rawAtr, 1, 99);
+    var atrX = rx + Math.round((atrClamped / 100) * rw);
+    var isLow = rawAtr < minAtr;
+    var isExp = rawAtr >= expAtr;
+    var barCol = n.activeStage === "llm" ? "#f59e0b" : (isLow ? "#64748b" : (isExp ? "#2dd4bf" : "#38bdf8"));
+    var leftLbl = "ATR " + Math.round(rawAtr) + "%";
+    var midLbl = "";
+    var midCol = "#7c93b2";
+    var vaDist = gm.prior_day_va_dist_atr != null ? Number(gm.prior_day_va_dist_atr) : NaN;
+    var vaAnc = gm.prior_day_va_anchor ? String(gm.prior_day_va_anchor).toUpperCase() : "VA";
+    if (isLow) {
+      midLbl = "< " + Math.round(minAtr) + "% Gate";
+      midCol = "#64748b";
+    } else if (gate && gate.triggered && gate.reasons && gate.reasons.length) {
+      var r0 = String(gate.reasons[0]).replace(/_/g, " ");
+      midLbl = r0.charAt(0).toUpperCase() + r0.slice(1);
+      midCol = "#5eead4";
+    } else if (isFinite(vaDist)) {
+      var nearVa = vaDist <= vaThresh;
+      midLbl = vaAnc + " " + vaDist.toFixed(2) + " ATR" + (nearVa ? " ✓" : "");
+      midCol = nearVa ? "#5eead4" : "#7dd3fc";
+    } else {
+      midLbl = "Gate " + Math.round(minAtr) + "% ✓";
+      midCol = "#7dd3fc";
+    }
+    var rightLbl = isLow ? "Quiet" : (isExp ? "Expanding" : "Armed");
+    var rightCol = isLow ? "#64748b" : (isExp ? "#2dd4bf" : "#38bdf8");
+    if (tr.llm && tr.llm.raw_action && gate && gate.triggered) {
+      var act = String(tr.llm.raw_action).toUpperCase();
+      var cf = tr.llm.confidence != null && isFinite(Number(tr.llm.confidence)) ? (" " + Number(tr.llm.confidence).toFixed(2)) : "";
+      rightLbl = act + cf;
+      rightCol = act === "HOLD" ? "#94a3b8" : "#2dd4bf";
+    }
+    return '<g>' + baseZones +
+      '<line x1="' + rx + '" y1="' + ry + '" x2="' + atrX + '" y2="' + ry + '" stroke="' + barCol + '" stroke-width="3.6" stroke-linecap="round"' + (isLow ? ' opacity="0.85"' : ' filter="' + gUrl + '"') + '/>' +
+      '<circle cx="' + atrX + '" cy="' + ry + '" r="4.2" fill="' + barCol + '"' + (isLow ? '' : ' filter="' + gUrl + '"') + '/>' +
+      '<circle cx="' + atrX + '" cy="' + ry + '" r="1.7" fill="#ffffff"/>' +
+      '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" font-weight="700" fill="' + barCol + '" class="mono">' + esc(leftLbl) + '</text>' +
+      '<text x="' + Math.round(rx + rw * 0.5) + '" y="' + (ry + 16) + '" text-anchor="middle" font-size="9.5" font-weight="600" fill="' + midCol + '" class="mono">' + esc(midLbl.slice(0, 22)) + '</text>' +
+      '<text x="' + (rx + rw) + '" y="' + (ry + 16) + '" text-anchor="end" font-size="9.5" font-weight="600" fill="' + rightCol + '" class="mono">' + esc(rightLbl) + '</text>' +
     '</g>';
   }
 
@@ -364,7 +411,6 @@
       return '<a class="ov-mflow-node tone-' + esc(n.tone) + (isHot ? ' is-hot' : '') + '" href="/live#sym-' + encodeURIComponent(n.sym) + '">' +
         '<div class="ov-mflow-row">' +
           '<svg viewBox="0 0 52 52" width="50" height="50" style="flex-shrink:0">' +
-            '<circle cx="26" cy="26" r="23" fill="none" stroke="' + n.stroke + '" stroke-opacity="0.24" stroke-width="1" stroke-dasharray="2 4" class="nf-spin-slow"/>' +
             '<circle cx="26" cy="26" r="19" fill="rgba(5,10,18,0.8)" stroke="rgba(50,68,94,0.65)" stroke-width="3"/>' +
             '<circle cx="26" cy="26" r="19" fill="none" stroke="' + n.stroke + '" stroke-width="3.2" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" transform="rotate(-90 26 26)" filter="url(#nf-mglow)"' + cdAttr + '/>' +
             (isHot ? '<circle cx="26" cy="26" r="11" fill="' + n.stroke + '" opacity="0.2" class="nf-beacon"/>' : '') +

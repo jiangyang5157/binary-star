@@ -35,6 +35,7 @@ from src.execution.paper_replay import run_paper_replay
 from src.execution.sizing import preview_sizing
 from src.pipeline.data import load_system_config
 from src.pipeline import profile as _profile
+from src.pipeline.llm_strategy.light_gate import DEFAULT_LIGHT_GATE, load_light_gate_config
 from src.store import artifacts
 from src.store.history import interval_ms
 from src.store.paths import data_root_for
@@ -60,6 +61,18 @@ def _active_timeframe(cfg: dict) -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         pass
     return {"profile": "15m_1h", "micro": "15m", "macro": "1h", "micro_ms": 900_000, "macro_ms": 3_600_000}
+
+
+def _active_light_gate_summary() -> dict[str, float]:
+    try:
+        g = load_light_gate_config()
+    except Exception:  # noqa: BLE001
+        g = DEFAULT_LIGHT_GATE
+    return {
+        "min_micro_atr_pct": float(g.min_micro_atr_pct),
+        "vol_expansion_atr_pct": float(g.vol_expansion_atr_pct),
+        "near_prior_day_va_atr": float(g.near_prior_day_va_atr),
+    }
 
 
 def _live_symbol(s: str, root) -> dict:
@@ -119,6 +132,7 @@ def dashboard_live() -> dict:
         "live_sessions": live_sessions, "paper_sessions": paper_sessions,
         "account": account, "bindings": _common._bindings(), "symbols": syms,
         "timeframe": _active_timeframe(cfg),
+        "light_gate": _active_light_gate_summary(),
         "presets": presets, "message": msg,
     }
 

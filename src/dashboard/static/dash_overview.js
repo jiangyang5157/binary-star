@@ -239,6 +239,12 @@
       var totalUnrealUsd = 0, hasOpenPos = false, anyInFlight = false, anyGateBlocked = false, anyLlmActive = false, anyFastTick = false;
       var anyFeedSync = false, anyGateCheck = false, anyForecastRun = false, anyLlmInfer = false;
       var tfInfo = resolveTimeframe(live);
+      var lgRaw = (live && live.light_gate) || {};
+      var gateCfg = {
+        minAtr: Number(lgRaw.min_micro_atr_pct != null ? lgRaw.min_micro_atr_pct : 30),
+        expAtr: Number(lgRaw.vol_expansion_atr_pct != null ? lgRaw.vol_expansion_atr_pct : 75),
+        vaAtr: Number(lgRaw.near_prior_day_va_atr != null ? lgRaw.near_prior_day_va_atr : 0.4)
+      };
       var minActiveTick = null;
       var latestElapsed = null;
       var hourInfo = nextMacroInfo(tfInfo);
@@ -383,7 +389,8 @@
         return {
           sym: sym, s: s, kind: kind, tone: tone, stroke: stroke,
           inFlight: !!tr.in_flight, activeStage: activeStage, tickSec: tickSec,
-          ringPct: ringPct, subTicks: tfInfo.subTicks, entryFrac: entryFrac, ringLabel: ringLabel, headTag: headTag,
+          ringPct: ringPct, subTicks: tfInfo.subTicks, gateCfg: gateCfg,
+          entryFrac: entryFrac, ringLabel: ringLabel, headTag: headTag,
           line1: line1, line2: line2, perfLine: perfLine,
           unrealUsd: unrealUsd, unrealR: unrealR, mark: mark,
           perf: sp, spark: symSeries[sym] || [0], pos: pos, pend: pend, os: os, tr: tr
@@ -681,7 +688,6 @@
             '<line x1="' + (podX + 1.5) + '" y1="' + (yTop + 16) + '" x2="' + (podX + 1.5) + '" y2="' + (yTop + cardH - 16) + '" stroke="' + n.stroke + '" stroke-width="3" stroke-linecap="round" filter="url(#nf-glow)"/>' +
             '<circle cx="' + podX + '" cy="' + cy.toFixed(1) + '" r="3.5" fill="' + n.stroke + '" filter="url(#nf-glow)"/>' +
             '<path d="M ' + (podX + podW - 22) + ' ' + (yTop + 5) + ' L ' + (podX + podW - 10) + ' ' + (yTop + 5) + ' L ' + (podX + podW - 5) + ' ' + (yTop + 10) + '" fill="none" stroke="' + n.stroke + '" stroke-width="1.2" opacity="0.7"/>' +
-            '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="33" fill="none" stroke="' + n.stroke + '" stroke-opacity="0.24" stroke-width="1" stroke-dasharray="2 5" class="nf-spin-slow"/>' +
             '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="28" fill="rgba(5,10,18,0.8)" stroke="rgba(56,82,114,0.55)" stroke-width="3.2"/>' +
             '<circle cx="' + dialX + '" cy="' + cy.toFixed(1) + '" r="28" fill="none" stroke="' + n.stroke + '" stroke-width="3.4" stroke-dasharray="' + dash + ' ' + Math.round(circ) + '" stroke-linecap="round" filter="url(#nf-glow)" class="' + ringCls + '"' + ringTransform + cdAttr + '/>' +
             beaconHtml +
@@ -885,18 +891,6 @@
       document.querySelectorAll("[data-cd-ring]").forEach(function (el) { el.setAttribute("stroke-dasharray", dDash + " " + dCirc); });
       document.querySelectorAll("[data-cd-mtxt]").forEach(function (el) { el.textContent = hi.text; });
       document.querySelectorAll("[data-cd-mring]").forEach(function (el) { el.setAttribute("stroke-dasharray", mDash + " " + mCirc); });
-      var barPct = Math.max(0.02, Math.min(0.99, hi.pct));
-      var pctTxt = Math.round(barPct * 100) + "%";
-      document.querySelectorAll("[data-cd-bar]").forEach(function (el) {
-        var rw = Number(el.getAttribute("data-rw") || 0);
-        if (rw > 0) el.setAttribute("width", String(Math.max(4, Math.round(barPct * rw))));
-      });
-      document.querySelectorAll("[data-cd-dot],[data-cd-core]").forEach(function (el) {
-        var rx = Number(el.getAttribute("data-rx") || 0);
-        var rw = Number(el.getAttribute("data-rw") || 0);
-        if (rw > 0) el.setAttribute("cx", String(rx + Math.max(4, Math.round(barPct * rw))));
-      });
-      document.querySelectorAll("[data-cd-pct]").forEach(function (el) { el.textContent = pctTxt; });
     }
 
     async function load(isAuto) {
