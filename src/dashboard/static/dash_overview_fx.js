@@ -330,7 +330,11 @@
         '<text x="225" y="38" text-anchor="middle" font-size="8.5" fill="' + gateCol + '" class="mono">' + (model.anyGateBlocked ? "GUARD" : "OPEN") + '</text>' +
         '<path d="' + chamferPath(282, 10, 72, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + llmCol + '" stroke-opacity="0.82" stroke-width="1.35"/>' +
         '<text x="318" y="25" text-anchor="middle" font-size="9.5" font-weight="800" fill="#f4f9ff" class="mono">' + esc((model.llmProvider || "LLM").slice(0, 8)) + '</text>' +
-        '<text x="318" y="38" text-anchor="middle" font-size="8.5" fill="' + llmCol + '" class="mono">' + (model.anyInFlight ? "THINK" : "CORE") + '</text>' +
+        (function () {
+          var sub = model.anyInFlight ? "THINK" : String(model.llmModel || "LLM").slice(0, 10);
+          var fs = sub.length > 7 ? "7.8" : "8.5";
+          return '<text x="318" y="38" text-anchor="middle" font-size="' + fs + '" fill="' + llmCol + '" class="mono">' + esc(sub) + '</text>';
+        })() +
         // Downward photonic distribution conduit from CORE to symbol cards
         '<path id="mf-drop" d="M 318 46 C 318 60, 180 54, 180 73" fill="none" stroke="' + dropCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
         '<path d="M 318 46 C 318 60, 180 54, 180 73" fill="none" stroke="' + dropCol + '" stroke-width="6" opacity="0.16"/>' +

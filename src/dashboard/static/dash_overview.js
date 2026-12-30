@@ -564,8 +564,9 @@
             '<line x1="386" y1="120" x2="430" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
             '<circle cx="484" cy="120" r="64" fill="url(#nf-idle-core)"/>' +
             '<circle cx="484" cy="120" r="50" fill="rgba(7,13,24,0.94)" stroke="#334c6e" stroke-width="1.4" stroke-dasharray="14 6"/>' +
-            '<text x="484" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b7c8df">' + esc(model.llmProvider + " CORE") + '</text>' +
-            '<text x="484" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">ALL STOPPED</text>' +
+            '<text x="484" y="108" text-anchor="middle" font-size="12" font-weight="700" fill="#b7c8df">' + esc(model.llmProvider) + '</text>' +
+            '<text x="484" y="123" text-anchor="middle" font-size="10" font-weight="600" fill="#7c96b8" class="mono">' + esc(model.llmModel) + '</text>' +
+            '<text x="484" y="138" text-anchor="middle" font-size="9.5" fill="#5e7491" class="mono">ALL STOPPED</text>' +
           '</g>' +
           '<path d="M 538 120 C 594 120, 594 120, 646 120" fill="none" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 6"/>' +
           '<a href="/live"><path d="' + chamferPath(646, 76, 314, 88, 12) + '" fill="rgba(7,13,24,0.9)" stroke="#38bdf8" stroke-opacity="0.45" stroke-dasharray="6 5" stroke-width="1.4"/>' +
