@@ -917,12 +917,15 @@ function runPage(pathname, apiHandlers, afterLoad) {{
     if (!secHtml.includes('+1.00R unrl') || secHtml.includes('+6.67R')) {{
       throw new Error('Unrealized R wrong after BE move: ' + secHtml);
     }}
-    // Entry dot & PnL bar stay visible even though SL (101.5) moved above entry (100)
-    if (!secHtml.includes('class="lane-dot entry" style="left:0.00%"')) {{
-      throw new Error('Entry dot missing or out of bounds: ' + secHtml);
+    // Entry dot & BE lock tick & PnL bar stay anchored on orig_sl (90) -> TP (120) scale
+    if (!secHtml.includes('class="lane-dot entry" style="left:33.33%"')) {{
+      throw new Error('Entry dot missing or not anchored on orig_sl->TP scale: ' + secHtml);
     }}
-    if (!secHtml.includes('class="lane-seg ok"')) {{
-      throw new Error('PnL segment missing after BE move: ' + secHtml);
+    if (!secHtml.includes('class="lane-dot be" style="left:38.33%"')) {{
+      throw new Error('Protected BE tick missing at moved SL position: ' + secHtml);
+    }}
+    if (!secHtml.includes('class="lane-seg ok be-locked"')) {{
+      throw new Error('BE-locked teal PnL segment missing after BE move: ' + secHtml);
     }}
     // Labels still report actual SL (101.50) and TP (120.00), not lo=100.00
     if (!secHtml.includes('SL 101.50') || !secHtml.includes('TP 120.00')) {{

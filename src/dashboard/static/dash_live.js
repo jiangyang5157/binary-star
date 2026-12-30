@@ -212,19 +212,30 @@
       return '<div class="live-pipeline-trace">' + badge(label, cls) +
         (bits.length ? ' <span class="small muted">' + esc(bits.join(" · ")) + '</span>' : '') + '</div>';
     }
-    function laneGeometry(entry, sl, tp, mark) {
-      var hasRange = sl > 0 && tp > 0 && Math.abs(tp - sl) > 1e-9;
-      var lo, hi;
+    function laneGeometry(entry, sl, tp, mark, longSide) {
+      var isLong = longSide !== false;
+      var hasRange = sl > 0 && tp > 0 && (isLong ? (tp - sl) > 1e-9 : (sl - tp) > 1e-9);
       if (hasRange) {
-        var pts = [sl, tp];
-        if (isFinite(entry) && entry > 0) pts.push(entry);
-        if (isFinite(mark) && mark > 0) pts.push(mark);
-        lo = Math.min.apply(null, pts);
-        hi = Math.max.apply(null, pts);
+        var span = isLong ? (tp - sl) : (sl - tp);
+        return {
+          lo: sl,
+          hi: tp,
+          hasRange: true,
+          pct: function (v) {
+            return ((isLong ? (v - sl) : (sl - v)) / span) * 100;
+          },
+        };
       }
-      else { lo = Math.min(entry, mark || entry); hi = Math.max(entry, mark || entry); var pad = (hi - lo) * 0.12 || entry * 0.001 || 1; lo -= pad; hi += pad; }
+      var lo = Math.min(entry, mark || entry), hi = Math.max(entry, mark || entry);
+      var pad = (hi - lo) * 0.12 || entry * 0.001 || 1;
+      lo -= pad; hi += pad;
       if (!(hi > lo)) return null;
-      return {lo: lo, hi: hi, hasRange: hasRange, pct: function (v) { return ((v - lo) / (hi - lo)) * 100; }};
+      return {
+        lo: lo,
+        hi: hi,
+        hasRange: false,
+        pct: function (v) { return ((v - lo) / (hi - lo)) * 100; },
+      };
     }
     function positionLane(s) {
       var p = s && s.position;
@@ -244,72 +255,96 @@
           (c.exit_ts ? '<span class="small muted">' + esc(new Date(c.exit_ts).toLocaleTimeString()) + '</span>' : '') + '</div>';
       }
       var side = String((state === "open" ? p.side : pend.side) || "").toUpperCase();
-      var longSide = side === "LONG";
+      var longSide = side !== "SHORT";
       var qty = Number(state === "open" ? p.qty : pend.qty || 0);
       var otype = state === "pending" ? String(pend.order_type || "market").toLowerCase() : "market";
       var entry = Number(state === "open" ? p.entry : (pend.limit_price != null ? pend.limit_price : pend.entry_ref));
       var sl = Number((state === "open" ? p.stop_loss : pend.stop_loss) || 0);
+      var origSl = (state === "open" && p.orig_sl != null && isFinite(Number(p.orig_sl)) && Number(p.orig_sl) > 0) ? Number(p.orig_sl) : sl;
       var tp = Number((state === "open" ? p.take_profit : pend.take_profit) || 0);
       var mark = Number((state === "open" ? (p.mark_price || s.mark_price) : s.mark_price) || 0);
       var hasMark = isFinite(mark) && mark > 0;
-      var g = laneGeometry(entry, sl, tp, hasMark ? mark : 0);
+      var anchorSl = origSl > 0 ? origSl : sl;
+      var g = laneGeometry(entry, anchorSl, tp, hasMark ? mark : 0, longSide);
       if (!g) return "";
-      var entryPct = g.pct(entry); var markPct = hasMark ? Math.max(0, Math.min(100, g.pct(mark))) : null;
+      var clampPct = function (v) { return Math.max(0, Math.min(100, v)); };
+      var entryPct = g.pct(entry);
       var entryOn = entryPct >= 0 && entryPct <= 100;
+      var markPct = hasMark ? clampPct(g.pct(mark)) : null;
       var tone = state === "pending" ? "pending" : (longSide ? mark >= entry : mark <= entry) ? "ok" : "bad";
-      var lowIsSl = sl > 0 && tp > 0 && sl < tp;
-      var lowClass = g.hasRange ? (lowIsSl ? "sl" : "tp") : "entry";
-      var highClass = g.hasRange ? (lowIsSl ? "tp" : "sl") : "entry";
       var os = (s && s.one_shot) || {};
       var osEnabled = !!(state === "open" && os.enabled);
       var osTriggered = !!(osEnabled && os.triggered);
+      var slProtected = osTriggered || (state === "open" && sl > 0 && entry > 0 && (longSide ? sl >= entry : sl <= entry));
+      var slPct = (g.hasRange && sl > 0) ? clampPct(g.pct(sl)) : 0;
       function laneDistPct(target, refMark) {
         if (!hasMark || !(target > 0) || !(refMark > 0)) return "";
         var dp = ((target - refMark) / refMark) * 100;
         if (!isFinite(dp)) return "";
         return " (" + (dp >= 0 ? "+" : "") + dp.toFixed(Math.abs(dp) >= 10 ? 1 : 2) + "%)";
       }
-      var lowLbl = g.hasRange ? (lowIsSl ? (osTriggered ? "BE " : "SL ") + fmt(sl, 2) + laneDistPct(sl, mark) : "TP " + fmt(tp, 2) + laneDistPct(tp, mark)) : "";
-      var highLbl = g.hasRange ? (lowIsSl ? "TP " + fmt(tp, 2) + laneDistPct(tp, mark) : (osTriggered ? "BE " : "SL ") + fmt(sl, 2) + laneDistPct(sl, mark)) : "";
+      var leftLbl = g.hasRange ? ((osTriggered ? "BE " : "SL ") + fmt(sl, 2) + laneDistPct(sl, mark)) : "";
+      var rightLbl = g.hasRange ? ("TP " + fmt(tp, 2) + laneDistPct(tp, mark)) : "";
+
       var seg = "";
       if (hasMark && entryOn) {
         var from = Math.min(entryPct, markPct), width = Math.abs(markPct - entryPct);
-        seg = '<span class="lane-seg ' + tone + '" style="left:' + from.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></span>';
+        var segExtra = (state === "open" && slProtected && tone === "ok") ? " be-locked" : "";
+        seg = '<span class="lane-seg ' + tone + segExtra + '" style="left:' + from.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></span>';
       }
+
       var osDot = "";
       var osHeadHtml = "";
+      var midLbl = "";
+      var midCls = "mid";
+      var riskDist = anchorSl > 0 ? Math.abs(entry - anchorSl) : 0;
+      var trigP = (os.trigger_price && isFinite(Number(os.trigger_price)) && Number(os.trigger_price) > 0)
+        ? Number(os.trigger_price)
+        : (osTriggered && riskDist > 1e-12 ? (longSide ? entry + (os.trigger_r || 1) * riskDist : entry - (os.trigger_r || 1) * riskDist) : 0);
+      if (osEnabled && trigP > 0 && g.hasRange) {
+        var osPct = g.pct(trigP);
+        if (osPct >= 0 && osPct <= 100) {
+          var osTipTxt = osTriggered
+            ? ("One-Shot +" + (os.trigger_r || 1) + "R locked @ " + fmt((os.partial_exit && os.partial_exit.price) || trigP, 2))
+            : ("One-Shot +" + (os.trigger_r || 1) + "R (" + Math.round((os.partial_frac || 0.7) * 100) + "% partial + BE): " + fmt(trigP, 2));
+          osDot = '<span class="lane-dot oneshot' + (osTriggered ? ' done' : '') + '" style="left:' + osPct.toFixed(2) + '%" title="' + esc(osTipTxt) + '"></span>';
+        }
+      }
       if (osEnabled) {
         if (osTriggered) {
           var pe = os.partial_exit || {};
           var osTag = pe.split_executed ? ("ONE-SHOT " + Math.round((os.partial_frac || 0.7) * 100) + "% DONE") : "BE ARMED";
           var osTip = pe.price ? ("Triggered @ " + fmt(pe.price, 2) + (pe.partial_qty ? " · closed " + fmt(pe.partial_qty, 4) : "")) : "One-Shot triggered";
-          osHeadHtml = '<span class="badge bull" title="' + esc(osTip) + '">' + esc(osTag) + '</span>';
-        } else if (os.trigger_price && isFinite(Number(os.trigger_price))) {
-          var trigP = Number(os.trigger_price);
-          var osPct = g.pct(trigP);
-          if (osPct >= 0 && osPct <= 100) {
-            osDot = '<span class="lane-dot oneshot" style="left:' + osPct.toFixed(2) + '%" title="' + esc("One-Shot +" + (os.trigger_r || 1) + "R (" + Math.round((os.partial_frac || 0.7) * 100) + "% partial + BE): " + fmt(trigP, 2)) + '"></span>';
-          }
-          osHeadHtml = '<span class="small muted mono" title="One-Shot partial TP + BE trigger price">1R ' + esc(fmt(trigP, 2) + laneDistPct(trigP, mark)) + '</span>';
+          osHeadHtml = '<span class="badge teal" title="' + esc(osTip) + '">' + esc(osTag) + '</span>';
+          midLbl = "1S +" + (os.trigger_r || 1) + "R ✓";
+          midCls = "mid be";
+        } else if (trigP > 0) {
+          midLbl = "1S " + fmt(trigP, 2) + laneDistPct(trigP, mark);
+          midCls = "mid os";
         }
       }
       var pendDistHtml = "";
       if (state === "pending" && otype === "limit" && hasMark && entry > 0) {
         var dPct = ((entry - mark) / mark) * 100;
         if (isFinite(dPct)) {
-          pendDistHtml = '<span class="small muted mono" title="Distance from current mark to limit price">Δ ' + esc((dPct >= 0 ? "+" : "") + dPct.toFixed(2) + "%") + '</span>';
+          var dStr = (dPct >= 0 ? "+" : "") + dPct.toFixed(2) + "%";
+          midLbl = "◆ " + dStr + " to fill";
+          midCls = "mid pend";
         }
       }
+      if (!midLbl && g.hasRange) {
+        midLbl = (state === "pending" ? "◆ " : "Ent ") + fmt(entry, 2);
+      }
+
       var rHtml = "";
       var symKey = (s && s.symbol) || "";
       if (state === "open" && hasMark) {
-        var origSl = (p.orig_sl != null && isFinite(Number(p.orig_sl)) && Number(p.orig_sl) > 0) ? Number(p.orig_sl) : sl;
-        var risk = origSl > 0 ? Math.abs(entry - origSl) : 0;
+        var risk = anchorSl > 0 ? Math.abs(entry - anchorSl) : 0;
         if (risk > 1e-12) {
           var rv = longSide ? (mark - entry) / risk : (entry - mark) / risk;
           if (isFinite(rv)) {
             var rFlash = symKey ? tickFlashClass("unrl:" + symKey, Math.round(rv * 100) / 100) : "";
-            rHtml = '<span class="lane-r ' + (rv >= 0 ? "ok" : "bad") + rFlash + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R unrl</span>';
+            rHtml = '<span class="lane-r ' + (rv >= 0 ? "ok" : "bad") + (slProtected && rv >= 0 ? " be" : "") + rFlash + '">' + (rv >= 0 ? "+" : "") + rv.toFixed(2) + 'R unrl</span>';
           }
         }
       }
@@ -330,23 +365,41 @@
         protHtml + osHeadHtml + pendDistHtml + expTxt + (hasMark ? '<span class="mono small' + markFlash + '">' + esc(markTxt) + (s.mark_ts ? " (" + esc(new Date(s.mark_ts).toLocaleTimeString()) + ")" : "") + '</span>' : '<span class="small muted">' + esc(markTxt) + '</span>') + rHtml + '</div>';
       var aria = state.toUpperCase() + (state === "pending" ? " " + otype.toUpperCase() : "") + " " + side + " " + fmt(qty, 4) + " · " + (state === "pending" ? "limit/planned " : "entry ") + fmt(entry, 2) + " · " + markTxt +
         (g.hasRange ? " · " + (osTriggered ? "BE " : "SL ") + fmt(sl, 2) + " · TP " + fmt(tp, 2) : "") + (protHtml ? " · " + protHtml.replace(/<[^>]+>/g, "") : "");
+
       var zoneHtml = "";
+      var beDot = "";
+      var slCapDot = "";
       if (g.hasRange && entryOn) {
-        var slPct = g.pct(sl), tpPct = g.pct(tp);
-        var rLeft = Math.min(slPct, entryPct), rWidth = Math.abs(entryPct - slPct);
-        var gLeft = Math.min(entryPct, tpPct), gWidth = Math.abs(tpPct - entryPct);
-        zoneHtml = '<span class="lane-zone risk" style="left:' + rLeft.toFixed(2) + '%;width:' + rWidth.toFixed(2) + '%"></span>' +
-          '<span class="lane-zone reward" style="left:' + gLeft.toFixed(2) + '%;width:' + gWidth.toFixed(2) + '%"></span>';
+        var rCls = slProtected ? "risk cleared" : "risk";
+        var gCls = slProtected ? "reward be-locked" : "reward";
+        zoneHtml =
+          '<span class="lane-zone ' + rCls + '" style="left:0%;width:' + entryPct.toFixed(2) + '%"></span>' +
+          '<span class="lane-zone ' + gCls + '" style="left:' + entryPct.toFixed(2) + '%;width:' + (100 - entryPct).toFixed(2) + '%"></span>';
+        if (slProtected && slPct > entryPct) {
+          zoneHtml += '<span class="lane-zone locked" style="left:' + entryPct.toFixed(2) + '%;width:' + (slPct - entryPct).toFixed(2) + '%"></span>';
+        }
+        if (slProtected && slPct > 0.5 && slPct < 99.5) {
+          beDot = '<span class="lane-dot be" style="left:' + slPct.toFixed(2) + '%" title="' + esc("Protected BE SL " + fmt(sl, 2)) + '"></span>';
+        } else if (!slProtected) {
+          slCapDot = '<span class="lane-dot sl-cap" style="left:0%" title="' + esc("SL " + fmt(sl, 2)) + '"></span>';
+        }
       }
-      return '<div class="live-lane ' + state + (osTriggered ? ' oneshot-done' : '') + '" role="group" aria-label="' + esc(aria) + '" title="' + esc(aria) + '">' + head +
-        '<div class="lane-row">' +
-          '<span class="lane-lbl ' + lowClass + '">' + esc(lowLbl) + '</span>' +
+      var curExtra = (state === "open" && slProtected && tone === "ok") ? " be-locked" : "";
+      var entryCls = (state === "pending" && otype === "limit") ? "lane-dot entry limit-diamond" : "lane-dot entry";
+      return '<div class="live-lane ' + state + (slProtected ? ' oneshot-done' : '') + '" role="group" aria-label="' + esc(aria) + '" title="' + esc(aria) + '">' + head +
+        '<div class="lane-row lane-precision">' +
           '<div class="lane"><div class="lane-track">' + zoneHtml + '</div>' + seg +
-            osDot +
-            (entryOn ? '<span class="lane-dot entry" style="left:' + entryPct.toFixed(2) + '%" title="' + esc((state === "pending" ? "Planned entry " : "Entry ") + fmt(entry, 2)) + '"></span>' : '') +
-            (hasMark ? '<span class="lane-dot cur ' + tone + '" style="left:' + markPct.toFixed(2) + '%" title="' + esc("Mark " + fmt(mark, 2)) + '"></span>' : '') +
+            slCapDot + beDot + osDot +
+            (entryOn ? '<span class="' + entryCls + '" style="left:' + entryPct.toFixed(2) + '%" title="' + esc((state === "pending" ? "Planned entry " : "Entry ") + fmt(entry, 2)) + '"></span>' : '') +
+            (hasMark ? '<span class="lane-dot cur ' + tone + curExtra + '" style="left:' + markPct.toFixed(2) + '%" title="' + esc("Mark " + fmt(mark, 2)) + '"></span>' : '') +
           '</div>' +
-          '<span class="lane-lbl ' + highClass + '">' + esc(highLbl) + '</span>' +
+          (g.hasRange
+            ? '<div class="lane-scale">' +
+                '<span class="lane-lbl sl">' + esc(leftLbl) + '</span>' +
+                '<span class="lane-lbl ' + midCls + '">' + esc(midLbl) + '</span>' +
+                '<span class="lane-lbl tp">' + esc(rightLbl) + '</span>' +
+              '</div>'
+            : '') +
         '</div></div>';
     }
     function renderAccount() {
