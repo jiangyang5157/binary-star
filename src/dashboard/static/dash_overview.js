@@ -741,8 +741,8 @@
         '</defs>' +
 
         '<g>' +
-          '<line x1="112" y1="' + midY.toFixed(1) + '" x2="146" y2="' + midY.toFixed(1) + '" stroke="' + fmCol + '" stroke-width="6" class="nf-wire-aura"/>' +
-          '<path id="nf-sp-1" d="M 112 ' + midY.toFixed(1) + ' L 146 ' + midY.toFixed(1) + '" stroke="' + fmCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+          '<line x1="112" y1="' + midY.toFixed(1) + '" x2="146" y2="' + midY.toFixed(1) + '" stroke="' + feedCol + '" stroke-width="6" class="nf-wire-aura"/>' +
+          '<path id="nf-sp-1" d="M 112 ' + midY.toFixed(1) + ' L 146 ' + midY.toFixed(1) + '" stroke="' + feedCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
           '<circle r="2.4" fill="#ffffff" filter="url(#nf-glow)"><animateMotion dur="1.3s" repeatCount="indefinite"><mpath href="#nf-sp-1"/></animateMotion></circle>' +
           '<line x1="248" y1="' + midY.toFixed(1) + '" x2="282" y2="' + midY.toFixed(1) + '" stroke="' + gateCol + '" stroke-width="6" class="nf-wire-aura"/>' +
           '<path id="nf-sp-2" d="M 248 ' + midY.toFixed(1) + ' L 282 ' + midY.toFixed(1) + '" stroke="' + gateCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
@@ -753,18 +753,44 @@
 
           '<path d="' + chamferPath(14, midY - 34, 98, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + feedCol + '" stroke-opacity="' + (model.anyFeedSync ? "0.95" : "0.58") + '" stroke-width="' + (model.anyFeedSync ? "1.9" : "1.3") + '"' + (model.anyFeedSync ? ' filter="url(#nf-glow)"' : '') + '/>' +
           '<text x="63" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#eaf3ff">' + esc(((model.tfInfo && model.tfInfo.feedLabel) || "15M/1H") + " FEED") + '</text>' +
-          '<path d="M 28 ' + (midY + 4).toFixed(1) + ' L 42 ' + (midY + 4).toFixed(1) + ' L 48 ' + (midY - 4).toFixed(1) + ' L 54 ' + (midY + 9).toFixed(1) + ' L 61 ' + (midY - 6).toFixed(1) + ' L 68 ' + (midY + 4).toFixed(1) + ' L 98 ' + (midY + 4).toFixed(1) + '" fill="none" stroke="' + feedCol + '" stroke-width="1.5" class="nf-wave"/>' +
+          '<g class="nf-candles">' +
+            '<line x1="39" y1="' + (midY + 1).toFixed(1) + '" x2="39" y2="' + (midY + 12).toFixed(1) + '" stroke="' + feedCol + '" stroke-width="1.1" opacity="0.5"/>' +
+            '<rect x="36.5" y="' + (midY + 4).toFixed(1) + '" width="5" height="5" rx="1" fill="none" stroke="' + feedCol + '" stroke-width="1.1" opacity="0.58"/>' +
+            '<line x1="51" y1="' + (midY - 2).toFixed(1) + '" x2="51" y2="' + (midY + 10).toFixed(1) + '" stroke="' + feedCol + '" stroke-width="1.1" opacity="0.72"/>' +
+            '<rect x="48.5" y="' + (midY + 1).toFixed(1) + '" width="5" height="6" rx="1" fill="' + feedCol + '" opacity="0.62"/>' +
+            '<line x1="63" y1="' + (midY - 1).toFixed(1) + '" x2="63" y2="' + (midY + 11).toFixed(1) + '" stroke="' + feedCol + '" stroke-width="1.1" opacity="0.65"/>' +
+            '<rect x="60.5" y="' + (midY + 3).toFixed(1) + '" width="5" height="5" rx="1" fill="none" stroke="' + feedCol + '" stroke-width="1.15" opacity="0.78"/>' +
+            '<line x1="75" y1="' + (midY - 4).toFixed(1) + '" x2="75" y2="' + (midY + 7).toFixed(1) + '" stroke="' + feedCol + '" stroke-width="1.15" opacity="0.86"/>' +
+            '<rect x="72.5" y="' + (midY - 1).toFixed(1) + '" width="5" height="6" rx="1" fill="' + feedCol + '" opacity="0.82"/>' +
+            '<line x1="87" y1="' + (midY - 6).toFixed(1) + '" x2="87" y2="' + (midY + 5).toFixed(1) + '" stroke="' + feedCol + '" stroke-width="1.25"/>' +
+            '<rect x="84.5" y="' + (midY - 3).toFixed(1) + '" width="5" height="6" rx="1" fill="' + feedCol + '" class="nf-breathe"/>' +
+          '</g>' +
           '<text x="63" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + feedCol + '" class="mono">' + esc(feedSub) + '</text>' +
 
           '<path d="' + chamferPath(146, midY - 34, 102, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + gateCol + '" stroke-opacity="' + (model.anyGateCheck ? "0.95" : "0.62") + '" stroke-width="' + (model.anyGateCheck ? "1.9" : "1.3") + '"' + (model.anyGateCheck ? ' filter="url(#nf-glow)"' : '') + '/>' +
           '<text x="197" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">LIGHT GATE</text>' +
-          '<polygon points="197,' + (midY - 3).toFixed(1) + ' 208,' + (midY + 3).toFixed(1) + ' 208,' + (midY + 12).toFixed(1) + ' 197,' + (midY + 17).toFixed(1) + ' 186,' + (midY + 12).toFixed(1) + ' 186,' + (midY + 3).toFixed(1) + '" fill="' + gateCol + '" fill-opacity="0.16" stroke="' + gateCol + '" stroke-width="1.3" class="nf-breathe"/>' +
-          '<text x="197" y="' + (midY + 26).toFixed(1) + '" text-anchor="middle" font-size="10" fill="' + gateCol + '" class="mono">' + esc(gateSub) + '</text>' +
+          ((model.anyGateBlocked && !model.anyGateCheck)
+            ? ('<g class="nf-gate-shut">' +
+                '<line x1="166" y1="' + (midY + 4).toFixed(1) + '" x2="188" y2="' + (midY + 4).toFixed(1) + '" stroke="' + gateCol + '" stroke-width="1.5" opacity="0.85"/>' +
+                '<path d="M 192 ' + (midY - 5).toFixed(1) + ' L 197 ' + (midY - 5).toFixed(1) + ' L 197 ' + (midY + 13).toFixed(1) + ' L 192 ' + (midY + 13).toFixed(1) + '" fill="none" stroke="' + gateCol + '" stroke-width="1.6" stroke-linecap="round"/>' +
+                '<line x1="201" y1="' + (midY - 4).toFixed(1) + '" x2="201" y2="' + (midY + 12).toFixed(1) + '" stroke="' + gateCol + '" stroke-width="1.4" stroke-dasharray="2.5 2.5" opacity="0.8" class="nf-breathe"/>' +
+                '<line x1="206" y1="' + (midY + 4).toFixed(1) + '" x2="228" y2="' + (midY + 4).toFixed(1) + '" stroke="' + gateCol + '" stroke-width="1.2" stroke-dasharray="2 3" opacity="0.32"/>' +
+              '</g>')
+            : ('<g class="nf-gate-open">' +
+                '<line x1="166" y1="' + (midY + 4).toFixed(1) + '" x2="228" y2="' + (midY + 4).toFixed(1) + '" stroke="' + gateCol + '" stroke-width="1.6" opacity="0.9"/>' +
+                '<path d="M 191 ' + (midY - 5).toFixed(1) + ' L 197 ' + (midY - 1).toFixed(1) + ' L 203 ' + (midY - 5).toFixed(1) + '" fill="none" stroke="' + gateCol + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+                '<path d="M 191 ' + (midY + 13).toFixed(1) + ' L 197 ' + (midY + 9).toFixed(1) + ' L 203 ' + (midY + 13).toFixed(1) + '" fill="none" stroke="' + gateCol + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+                '<circle cx="197" cy="' + (midY + 4).toFixed(1) + '" r="2.6" fill="' + gateCol + '" class="nf-breathe"/>' +
+              '</g>')) +
+          '<text x="197" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + gateCol + '" class="mono">' + esc(gateSub) + '</text>' +
 
           '<path d="' + chamferPath(282, midY - 34, 92, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + fmCol + '" stroke-opacity="' + (model.anyForecastRun ? "0.95" : "0.55") + '" stroke-width="' + (model.anyForecastRun ? "1.9" : "1.3") + '"' + (model.anyForecastRun ? ' filter="url(#nf-glow)"' : '') + '/>' +
           '<text x="328" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">TIMESFM 3.0</text>' +
           '<path d="M 297 ' + (midY + 7).toFixed(1) + ' Q 325 ' + (midY - 7).toFixed(1) + ' 359 ' + (midY - 6).toFixed(1) + ' L 359 ' + (midY + 12).toFixed(1) + ' Q 325 ' + (midY + 8).toFixed(1) + ' 297 ' + (midY + 7).toFixed(1) + ' Z" fill="#38bdf8" opacity="0.22"/>' +
+          '<path d="M 297 ' + (midY + 7).toFixed(1) + ' Q 325 ' + (midY - 7).toFixed(1) + ' 359 ' + (midY - 6).toFixed(1) + '" fill="none" stroke="#38bdf8" stroke-width="0.9" stroke-dasharray="2 2" opacity="0.65"/>' +
+          '<path d="M 297 ' + (midY + 7).toFixed(1) + ' Q 325 ' + (midY + 8).toFixed(1) + ' 359 ' + (midY + 12).toFixed(1) + '" fill="none" stroke="#38bdf8" stroke-width="0.9" stroke-dasharray="2 2" opacity="0.65"/>' +
           '<path d="M 297 ' + (midY + 7).toFixed(1) + ' Q 325 ' + (midY + 1).toFixed(1) + ' 359 ' + (midY + 2).toFixed(1) + '" fill="none" stroke="#7dd3fc" stroke-width="1.5"/>' +
+          '<circle cx="297" cy="' + (midY + 7).toFixed(1) + '" r="2.2" fill="#e0f2fe" stroke="#38bdf8" stroke-width="1"/>' +
           '<text x="328" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + fmCol + '" class="mono">' + esc(fmSub) + '</text>' +
 
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="86" fill="url(#nf-core-halo)"/>' +
