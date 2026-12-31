@@ -372,7 +372,7 @@
     var dropCol = model.anyLlmInfer ? "#f59e0b" : (model.anyFastTick ? "#2dd4bf" : "#38bdf8");
 
     var spineSvg =
-      '<svg class="ov-mflow-spine-svg" viewBox="0 0 360 74" role="img" aria-label="Live Neural Pipeline">' +
+      '<svg class="ov-mflow-spine-svg" viewBox="0 0 360 98" role="img" aria-label="Live Neural Pipeline">' +
         '<defs>' +
           '<filter id="nf-mglow" x="-50%" y="-50%" width="200%" height="200%">' +
             '<feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>' +
@@ -381,34 +381,70 @@
             '<stop offset="0%" stop-color="rgba(13,22,38,0.95)"/><stop offset="100%" stop-color="rgba(7,12,21,0.94)"/>' +
           '</linearGradient>' +
         '</defs>' +
-        // Horizontal photonic conduits
-        '<path id="mf-w1" d="M 76 28 L 98 28" stroke="' + fmCol + '" stroke-width="1.6" class="' + spineCls + '"/>' +
-        '<path id="mf-w2" d="M 168 28 L 190 28" stroke="' + gateCol + '" stroke-width="1.6" class="' + spineCls + '"/>' +
-        '<path id="mf-w3" d="M 260 28 L 282 28" stroke="' + llmCol + '" stroke-width="1.6" class="' + spineCls + '"/>' +
+        // Horizontal photonic conduits (FEED -> GATE -> TIMESFM -> LLM)
+        '<path id="mf-w1" d="M 76 39 L 96 39" stroke="' + feedCol + '" stroke-width="1.6" class="' + spineCls + '"/>' +
+        '<path id="mf-w2" d="M 166 39 L 186 39" stroke="' + gateCol + '" stroke-width="1.6" class="' + spineCls + '"/>' +
+        '<path id="mf-w3" d="M 256 39 L 281 39" stroke="' + llmCol + '" stroke-width="1.6" class="' + spineCls + '"/>' +
         // Traveling photons along spine
-        '<circle r="2.4" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite"><mpath href="#mf-w1"/></animateMotion></circle>' +
-        '<circle r="2.4" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.35s"><mpath href="#mf-w2"/></animateMotion></circle>' +
-        '<circle r="2.6" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.7s"><mpath href="#mf-w3"/></animateMotion></circle>' +
-        // 4 mini HUD stage nodes
-        '<path d="' + chamferPath(6, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + feedCol + '" stroke-opacity="' + (model.anyFeedSync ? "0.95" : "0.6") + '" stroke-width="' + (model.anyFeedSync ? "1.7" : "1.15") + '"' + (model.anyFeedSync ? ' filter="url(#nf-mglow)"' : '') + '/>' +
-        '<text x="41" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">FEED</text>' +
-        '<text x="41" y="38" text-anchor="middle" font-size="8.5" fill="' + feedCol + '" class="mono">' + esc(model.anyFeedSync ? "SYNC" : ((model.tfInfo && model.tfInfo.feedLabel) || "15M/1H")) + '</text>' +
-        '<path d="' + chamferPath(98, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + fmCol + '" stroke-opacity="' + (model.anyForecastRun ? "0.95" : "0.6") + '" stroke-width="' + (model.anyForecastRun ? "1.7" : "1.15") + '"' + (model.anyForecastRun ? ' filter="url(#nf-mglow)"' : '') + '/>' +
-        '<text x="133" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">TIMESFM</text>' +
-        '<text x="133" y="38" text-anchor="middle" font-size="8.5" fill="' + fmCol + '" class="mono">' + (model.anyForecastRun ? "CALC" : "P10–90") + '</text>' +
-        '<path d="' + chamferPath(190, 10, 70, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + gateCol + '" stroke-opacity="' + (model.anyGateCheck ? "0.95" : "0.6") + '" stroke-width="' + (model.anyGateCheck ? "1.7" : "1.15") + '"' + (model.anyGateCheck ? ' filter="url(#nf-mglow)"' : '') + '/>' +
-        '<text x="225" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="#eaf3ff" class="mono">GATE</text>' +
-        '<text x="225" y="38" text-anchor="middle" font-size="8.5" fill="' + gateCol + '" class="mono">' + (model.anyGateCheck ? "CHECK" : (model.anyGateBlocked ? "GUARD" : "OPEN")) + '</text>' +
-        '<path d="' + chamferPath(282, 10, 72, 36, 6) + '" fill="url(#nf-mpod)" stroke="' + llmCol + '" stroke-opacity="' + (model.anyLlmInfer ? "0.98" : "0.82") + '" stroke-width="' + (model.anyLlmInfer ? "1.8" : "1.35") + '"' + (model.anyLlmInfer ? ' filter="url(#nf-mglow)"' : '') + '/>' +
-        '<text x="318" y="25" text-anchor="middle" font-size="9.5" font-weight="800" fill="#f4f9ff" class="mono">' + esc((model.llmProvider || "LLM").slice(0, 8)) + '</text>' +
+        '<circle r="2.3" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite"><mpath href="#mf-w1"/></animateMotion></circle>' +
+        '<circle r="2.3" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.35s"><mpath href="#mf-w2"/></animateMotion></circle>' +
+        '<circle r="2.5" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.7s"><mpath href="#mf-w3"/></animateMotion></circle>' +
+        // 1) FEED (mini candlesticks)
+        '<path d="' + chamferPath(6, 11, 70, 56, 7) + '" fill="url(#nf-mpod)" stroke="' + feedCol + '" stroke-opacity="' + (model.anyFeedSync ? "0.95" : "0.6") + '" stroke-width="' + (model.anyFeedSync ? "1.7" : "1.15") + '"' + (model.anyFeedSync ? ' filter="url(#nf-mglow)"' : '') + '/>' +
+        '<text x="41" y="24" text-anchor="middle" font-size="9" font-weight="700" fill="#eaf3ff" class="mono">FEED</text>' +
+        '<g class="nf-candles">' +
+          '<line x1="25" y1="36" x2="25" y2="45" stroke="' + feedCol + '" stroke-width="1" opacity="0.5"/>' +
+          '<rect x="23" y="38.5" width="4" height="4" rx="0.8" fill="none" stroke="' + feedCol + '" stroke-width="1" opacity="0.6"/>' +
+          '<line x1="33" y1="34" x2="33" y2="44" stroke="' + feedCol + '" stroke-width="1" opacity="0.72"/>' +
+          '<rect x="31" y="36.5" width="4" height="5" rx="0.8" fill="' + feedCol + '" opacity="0.65"/>' +
+          '<line x1="41" y1="35" x2="41" y2="44.5" stroke="' + feedCol + '" stroke-width="1" opacity="0.68"/>' +
+          '<rect x="39" y="38" width="4" height="4" rx="0.8" fill="none" stroke="' + feedCol + '" stroke-width="1" opacity="0.8"/>' +
+          '<line x1="49" y1="32.5" x2="49" y2="42" stroke="' + feedCol + '" stroke-width="1.05" opacity="0.86"/>' +
+          '<rect x="47" y="35" width="4" height="5" rx="0.8" fill="' + feedCol + '" opacity="0.84"/>' +
+          '<line x1="57" y1="31" x2="57" y2="40" stroke="' + feedCol + '" stroke-width="1.15"/>' +
+          '<rect x="55" y="33.5" width="4" height="4.8" rx="0.8" fill="' + feedCol + '" class="nf-breathe"/>' +
+        '</g>' +
+        '<text x="41" y="59" text-anchor="middle" font-size="8.4" fill="' + feedCol + '" class="mono">' + esc(model.anyFeedSync ? "SYNC" : ((model.tfInfo && model.tfInfo.feedLabel) || "15M/1H")) + '</text>' +
+        // 2) LIGHT GATE (dynamic aperture/shutter)
+        '<path d="' + chamferPath(96, 11, 70, 56, 7) + '" fill="url(#nf-mpod)" stroke="' + gateCol + '" stroke-opacity="' + (model.anyGateCheck ? "0.95" : "0.62") + '" stroke-width="' + (model.anyGateCheck ? "1.7" : "1.15") + '"' + (model.anyGateCheck ? ' filter="url(#nf-mglow)"' : '') + '/>' +
+        '<text x="131" y="24" text-anchor="middle" font-size="9" font-weight="700" fill="#eaf3ff" class="mono">GATE</text>' +
+        ((model.anyGateBlocked && !model.anyGateCheck)
+          ? ('<g class="nf-gate-shut">' +
+              '<line x1="110" y1="39" x2="124" y2="39" stroke="' + gateCol + '" stroke-width="1.4" opacity="0.85"/>' +
+              '<path d="M 127 32 L 131 32 L 131 46 L 127 46" fill="none" stroke="' + gateCol + '" stroke-width="1.4" stroke-linecap="round"/>' +
+              '<line x1="134.5" y1="33" x2="134.5" y2="45" stroke="' + gateCol + '" stroke-width="1.25" stroke-dasharray="2 2" opacity="0.8" class="nf-breathe"/>' +
+              '<line x1="138" y1="39" x2="152" y2="39" stroke="' + gateCol + '" stroke-width="1.1" stroke-dasharray="2 2.5" opacity="0.34"/>' +
+            '</g>')
+          : ('<g class="nf-gate-open">' +
+              '<line x1="110" y1="39" x2="152" y2="39" stroke="' + gateCol + '" stroke-width="1.45" opacity="0.9"/>' +
+              '<path d="M 126 32 L 131 35.5 L 136 32" fill="none" stroke="' + gateCol + '" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>' +
+              '<path d="M 126 46 L 131 42.5 L 136 46" fill="none" stroke="' + gateCol + '" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>' +
+              '<circle cx="131" cy="39" r="2.2" fill="' + gateCol + '" class="nf-breathe"/>' +
+            '</g>')) +
+        '<text x="131" y="59" text-anchor="middle" font-size="8.4" fill="' + gateCol + '" class="mono">' + (model.anyGateCheck ? "CHECK" : (model.anyGateBlocked ? "GUARD" : "OPEN")) + '</text>' +
+        // 3) TIMESFM 3.0 (mini fan chart + t=0 anchor)
+        '<path d="' + chamferPath(186, 11, 70, 56, 7) + '" fill="url(#nf-mpod)" stroke="' + fmCol + '" stroke-opacity="' + (model.anyForecastRun ? "0.95" : "0.6") + '" stroke-width="' + (model.anyForecastRun ? "1.7" : "1.15") + '"' + (model.anyForecastRun ? ' filter="url(#nf-mglow)"' : '') + '/>' +
+        '<text x="221" y="24" text-anchor="middle" font-size="8.8" font-weight="700" fill="#eaf3ff" class="mono">TIMESFM</text>' +
+        '<path d="M 200 41 Q 220 31 243 32 L 243 45 Q 220 42 200 41 Z" fill="#38bdf8" opacity="0.22"/>' +
+        '<path d="M 200 41 Q 220 31 243 32" fill="none" stroke="#38bdf8" stroke-width="0.85" stroke-dasharray="1.8 1.8" opacity="0.65"/>' +
+        '<path d="M 200 41 Q 220 42 243 45" fill="none" stroke="#38bdf8" stroke-width="0.85" stroke-dasharray="1.8 1.8" opacity="0.65"/>' +
+        '<path d="M 200 41 Q 220 36.5 243 37.5" fill="none" stroke="#7dd3fc" stroke-width="1.35"/>' +
+        '<circle cx="200" cy="41" r="1.9" fill="#e0f2fe" stroke="#38bdf8" stroke-width="0.9"/>' +
+        '<text x="221" y="59" text-anchor="middle" font-size="8.4" fill="' + fmCol + '" class="mono">' + (model.anyForecastRun ? "CALC" : "P10–90") + '</text>' +
+        // 4) LLM mini reactor core (matching desktop orbital rings)
+        '<circle cx="316" cy="39" r="34" fill="none" stroke="' + llmCol + '" stroke-opacity="0.28" stroke-width="1" stroke-dasharray="12 6 3 6" class="nf-spin-slow"/>' +
+        '<circle cx="316" cy="39" r="29" fill="rgba(7,14,26,0.96)" stroke="' + llmCol + '" stroke-opacity="' + (model.anyLlmInfer ? "0.95" : "0.75") + '" stroke-width="' + (model.anyLlmInfer ? "1.9" : "1.5") + '" stroke-dasharray="18 6 7 6" filter="url(#nf-mglow)" class="nf-spin-rev"/>' +
+        '<circle cx="316" cy="39" r="22" fill="' + llmCol + '" opacity="0.09" class="nf-breathe"/>' +
+        '<text x="316" y="36" text-anchor="middle" font-size="8.8" font-weight="800" fill="#f4f9ff" class="mono">' + esc((model.llmProvider || "LLM").slice(0, 8)) + '</text>' +
         (function () {
           var sub = model.anyLlmInfer ? "THINK" : String(model.llmModel || "LLM").slice(0, 10);
-          var fs = sub.length > 7 ? "7.8" : "8.5";
-          return '<text x="318" y="38" text-anchor="middle" font-size="' + fs + '" fill="' + llmCol + '" class="mono">' + esc(sub) + '</text>';
+          var fs = sub.length > 7 ? "7.4" : "8.2";
+          return '<text x="316" y="48" text-anchor="middle" font-size="' + fs + '" font-weight="700" fill="' + llmCol + '" class="mono">' + esc(sub) + '</text>';
         })() +
+        '<circle cx="316" cy="68" r="2.8" fill="' + dropCol + '" filter="url(#nf-mglow)"/>' +
         // Downward photonic distribution conduit from CORE to symbol cards
-        '<path id="mf-drop" d="M 318 46 C 318 60, 180 54, 180 73" fill="none" stroke="' + dropCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
-        '<path d="M 318 46 C 318 60, 180 54, 180 73" fill="none" stroke="' + dropCol + '" stroke-width="6" opacity="0.16"/>' +
+        '<path id="mf-drop" d="M 316 68 C 316 84, 180 78, 180 97" fill="none" stroke="' + dropCol + '" stroke-width="1.8" class="' + spineCls + '"/>' +
+        '<path d="M 316 68 C 316 84, 180 78, 180 97" fill="none" stroke="' + dropCol + '" stroke-width="6" opacity="0.16"/>' +
         '<circle r="2.8" fill="#ffffff" filter="url(#nf-mglow)"><animateMotion dur="' + dur + '" repeatCount="indefinite" begin="0.2s"><mpath href="#mf-drop"/></animateMotion></circle>' +
       '</svg>';
 
