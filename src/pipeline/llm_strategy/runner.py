@@ -89,23 +89,30 @@ def render_prompt_text(
         return raw_text
     from src.execution.exit_policies import load_one_shot_exit_config
     from src.pipeline.forecast.view import view_targets_for_cfg
-    from .validation import load_hard_guard_config
+    from .validation import load_hard_guard_config, parse_hard_guard_config
 
     eff_cfg = cfg or load_system_config()
     micro_tf, _micro_ms, macro_tf, macro_ms = _resolve_profile_tfs(eff_cfg)
     htf_tf = htf_label_for_macro(macro_ms)
-    hg_cfg = load_hard_guard_config()
+    hg_cfg = (
+        parse_hard_guard_config(lcfg)
+        if isinstance(lcfg, dict) and lcfg.get("hard_guard") is not None
+        else load_hard_guard_config()
+    )
     os_cfg = load_one_shot_exit_config()
 
     valid_min_h = max(1, int(round(macro_ms / HOUR)))
     valid_max_h = max(valid_min_h, int(round(hg_cfg.max_limit_valid_hours(macro_ms))))
-    typ_min_h = max(valid_min_h, (4 if valid_min_h == 1 else 3) * valid_min_h)
+    typ_min_h = max(valid_min_h, 4 * valid_min_h)
     typ_max_h = min(valid_max_h, 12 * valid_min_h)
 
     fc_targets: list[str] = []
     if isinstance(input_payload, dict):
         raw_t = ((input_payload.get("forecast") or {}).get("targets")) or []
-        fc_targets = [str(t.get("target_id")) for t in raw_t if isinstance(t, dict) and t.get("target_id")]
+        if isinstance(raw_t, dict):
+            fc_targets = [str(k) for k in raw_t.keys() if k]
+        elif isinstance(raw_t, list):
+            fc_targets = [str(t.get("target_id")) for t in raw_t if isinstance(t, dict) and t.get("target_id")]
     if not fc_targets:
         fc_targets = list(view_targets_for_cfg(eff_cfg))
     range_targets = [t for t in fc_targets if t.startswith("range_")]
@@ -335,6 +342,21 @@ def prepare_run(
     if not f.get("is_latest"):
         raise ValueError("forecast view is not aligned to the latest 1h bar")
     cutoff = int(f["forecast_information_cutoff_ms"])
+    # For macro > 1h (e.g. 4h) invoked manually between macro boundaries, align to the
+    # latest closed macro boundary when a historical forecast exists at that cutoff.
+    if expected_cutoff_ms is None and macro_ms > HOUR and (cutoff % macro_ms) != 0:
+        aligned = (cutoff // macro_ms) * macro_ms
+        from .eval_offline import build_historical_forecast_view
+
+        aligned_view = build_historical_forecast_view(sym, aligned, cfg)
+        if isinstance(aligned_view, dict):
+            view_data = aligned_view
+            cutoff = aligned
+        else:
+            raise ValueError(
+                f"latest 1h forecast cutoff {cutoff} is not aligned to a closed {macro_tf} boundary "
+                f"(expected {aligned}); refresh forecast at the {macro_tf} close"
+            )
     if expected_cutoff_ms is not None and cutoff != int(expected_cutoff_ms):
         raise ValueError(f"forecast cutoff {cutoff} does not match expected_cutoff_ms {int(expected_cutoff_ms)}")
     obs_ts = cutoff - micro_ms

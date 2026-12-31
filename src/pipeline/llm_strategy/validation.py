@@ -486,12 +486,9 @@ def _parse_hg_float(sec: dict, key: str, default: float, *, lo: float, hi: Optio
     return val
 
 
-def load_hard_guard_config(path: Optional[str] = None) -> HardGuardConfig:
-    """Load HardGuardConfig from `config/llm_strategy.yaml` (`hard_guard:` section)."""
-    from .contract import load_llm_strategy_config
-
-    raw_doc = load_llm_strategy_config(path)
-    sec = raw_doc.get("hard_guard")
+def parse_hard_guard_config(raw_doc: Optional[dict]) -> HardGuardConfig:
+    """Parse HardGuardConfig from a loaded `llm_strategy.yaml` mapping (`hard_guard:` section)."""
+    sec = (raw_doc or {}).get("hard_guard") if isinstance(raw_doc, dict) else None
     if sec is None:
         return DEFAULT_HARD_GUARD
     if not isinstance(sec, dict):
@@ -519,6 +516,13 @@ def load_hard_guard_config(path: Optional[str] = None) -> HardGuardConfig:
         max_market_age_seconds=int(raw_age),
         max_limit_valid_macro_bars=max_valid_bars,
     )
+
+
+def load_hard_guard_config(path: Optional[str] = None) -> HardGuardConfig:
+    """Load HardGuardConfig from `config/llm_strategy.yaml` (`hard_guard:` section)."""
+    from .contract import load_llm_strategy_config
+
+    return parse_hard_guard_config(load_llm_strategy_config(path))
 
 
 def _resolve_hard_guard(

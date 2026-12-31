@@ -581,7 +581,10 @@ def evaluate_llm_records(
     bars_15m: list[dict],
     cost: dict,
     *,
-    timeout_hours: Optional[int] = 72,
+    timeout_hours: Optional[int] = None,
+    default_timeout_macro_bars: int = 72,
+    cfg: Optional[dict] = None,
+    one_shot_cfg: Optional[Any] = None,
     max_fee_r: float = 0.25,
     min_rr_gross: float = 1.0,
     min_rr_net: Optional[float] = None,
@@ -591,6 +594,38 @@ def evaluate_llm_records(
     ordered = sorted(
         [r for r in records if isinstance(r, dict)],
         key=lambda r: (int(r.get("decision_as_of_ms") or 0), str(r.get("run_id") or "")),
+    )
+
+    # Infer micro/macro duration from cfg, records, or micro bars so default timeout
+    # scales proportionally across timeframes (72 macro bars: 72h on 15m/1h, 288h on 1h/4h).
+    inferred_micro_ms = MICRO
+    inferred_macro_ms = HOUR
+    if cfg is not None:
+        _, inferred_micro_ms, _, inferred_macro_ms = _resolve_profile_tfs(cfg)
+    else:
+        for r in ordered:
+            tf_s = ((r.get("input") or {}).get("timeframe")) if isinstance(r.get("input"), dict) else None
+            if tf_s:
+                from src.store.history import interval_ms
+                try:
+                    iv_ms = int(interval_ms(str(tf_s)))
+                    if iv_ms >= 60_000:
+                        inferred_macro_ms = iv_ms
+                        break
+                except Exception:  # noqa: BLE001
+                    pass
+        if len(bars_15m) >= 2:
+            step = int(bars_15m[1].get("open_time", 0)) - int(bars_15m[0].get("open_time", 0))
+            if step >= 60_000:
+                inferred_micro_ms = step
+    eff_timeout_hours: Optional[int] = (
+        int(timeout_hours)
+        if timeout_hours is not None
+        else (
+            int(round(int(default_timeout_macro_bars) * inferred_macro_ms / HOUR))
+            if int(default_timeout_macro_bars or 0) > 0
+            else None
+        )
     )
 
     counts = {
@@ -627,7 +662,7 @@ def evaluate_llm_records(
     seq_guard_busy_until = -1
 
     per_record: list[dict] = []
-    t_macro = int(timeout_hours) if timeout_hours and int(timeout_hours) > 0 else None
+    t_macro = int(eff_timeout_hours) if eff_timeout_hours and int(eff_timeout_hours) > 0 else None
 
     for rec in ordered:
         st = str(rec.get("status") or "")
@@ -697,11 +732,12 @@ def evaluate_llm_records(
                 hard_guard_block_reasons[key] = hard_guard_block_reasons.get(key, 0) + 1
 
         cutoff_ms = int(rec.get("decision_as_of_ms") or 0)
-        obs_ts = int(rec.get("observation_bar_open_ms") or (cutoff_ms - MICRO))
-        # timeout_hours is always in wall-clock hours -> express in 60m macro units
+        obs_ts = int(rec.get("observation_bar_open_ms") or (cutoff_ms - inferred_micro_ms))
+        # eff_timeout_hours is in wall-clock hours -> express in 60m macro units
         sim = simulate_selected(
             sym, obs_ts, sel, bars_15m, cost,
             timeout_macro_bars=t_macro, macro_minutes=(60 if t_macro else None),
+            one_shot_cfg=one_shot_cfg,
         )
         s_status = sim.get("status")
         out = sim.get("outcome") if s_status == "resolved" else None
@@ -780,7 +816,7 @@ def evaluate_llm_records(
 
     return {
         "symbol": sym,
-        "timeout_hours": timeout_hours,
+        "timeout_hours": eff_timeout_hours,
         "counts": counts,
         "rates": {
             "hold_rate": round(counts["hold"] / decided, 4) if decided else None,

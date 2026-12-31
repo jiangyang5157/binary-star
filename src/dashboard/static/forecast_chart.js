@@ -12,7 +12,8 @@
   };
   var SHORT = {
     range_24h: "24h 幅度", volatility_24h: "24h 波动",
-    volatility_72h: "72h 波动", range_72h: "72h 幅度"
+    volatility_72h: "72h 波动", range_72h: "72h 幅度",
+    volatility_96h: "96h 波动", range_96h: "96h 幅度"
   };
   var LEVEL_TAG = { support: "SUP", resistance: "RES", vah: "VAH", val: "VAL", poc: "POC" };
   var state = { host: null, chart: null, view: null, targetId: null, pending: false };

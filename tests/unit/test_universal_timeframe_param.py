@@ -77,7 +77,7 @@ def test_universal_v3_prompt_renders_per_timeframe_and_keeps_v2_static() -> None
     assert "`1` to `24`" in v3_15m
     assert "`range_72h`" in v3_15m
 
-    # Universal v3 renders 1h/4h -> 4..96h, range_96h, 1d HTF
+    # Universal v3 renders 1h/4h -> 4..96h, range_96h, 1d HTF, uniform 4..12 macro bars (16..48h)
     v3_4h = load_prompt_text(
         {"prompt_path": "config/prompts/llm_strategy_v3.md"},
         cfg={"data": {"profile": "1h_4h"}},
@@ -85,8 +85,36 @@ def test_universal_v3_prompt_renders_per_timeframe_and_keeps_v2_static() -> None
     assert "{{" not in v3_4h
     assert "`1h`" in v3_4h and "`4h`" in v3_4h and "`1d`" in v3_4h
     assert "`4` to `96`" in v3_4h
-    assert "`12–48`" in v3_4h
+    assert "`16–48`" in v3_4h
     assert "`range_96h`" in v3_4h
+
+    # In-memory lcfg hard_guard override and compact_b dict forecast targets are respected
+    v3_custom = load_prompt_text(
+        {
+            "prompt_path": "config/prompts/llm_strategy_v3.md",
+            "hard_guard": {"min_rr_net": 1.35, "max_limit_valid_macro_bars": 18.0},
+        },
+        cfg={"data": {"profile": "1h_4h"}},
+        input_payload={"forecast": {"targets": {"range_24h": {}, "range_96h": {}}}},
+    )
+    assert "1.35" in v3_custom
+    assert "`4` to `72`" in v3_custom
+    assert "`range_96h`" in v3_custom
+
+
+def test_eval_offline_timeout_scales_by_timeframe() -> None:
+    from src.pipeline.llm_strategy.eval_offline import evaluate_llm_records
+
+    cost = {"taker_fee_rate": 0.00075, "maker_fee_rate": 0.00075, "sl_slippage_buffer": 1.0}
+    res_1h = evaluate_llm_records("BTCUSDT", [], [], cost, cfg={"data": {"profile": "15m_1h_m15"}})
+    res_4h = evaluate_llm_records("BTCUSDT", [], [], cost, cfg={"data": {"profile": "1h_4h"}})
+    assert res_1h["timeout_hours"] == 72
+    assert res_4h["timeout_hours"] == 288
+
+    # Also infers 4h directly from record input timeframe when cfg is omitted
+    rec_4h = {"decision_as_of_ms": 1_700_000_000_000, "status": "ok", "input": {"timeframe": "4h"}, "decision": {"action": "HOLD"}}
+    res_inferred = evaluate_llm_records("BTCUSDT", [rec_4h], [], cost)
+    assert res_inferred["timeout_hours"] == 288
 
 
 def test_valid_for_hours_scales_proportionally_on_4h_macro() -> None:

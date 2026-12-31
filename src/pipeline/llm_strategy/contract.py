@@ -15,8 +15,10 @@ FACTS_SCHEMA = "llm_strategy_facts/v1"
 VALIDATOR_VERSION = "llm_strategy_validator/v1"
 PROMPT_ID = "llm_strategy_v2"
 MAX_VALID_FOR_HOURS = 72
-RECENT_1H_BARS = 48
-RECENT_15M_BARS = 32
+RECENT_MACRO_BARS = 48
+RECENT_MICRO_BARS = 32
+RECENT_1H_BARS = RECENT_MACRO_BARS   # backwards-compatible alias
+RECENT_15M_BARS = RECENT_MICRO_BARS  # backwards-compatible alias
 OBSERVATION_SLICES = (
     "context", "timeframes", "levels", "positioning",
     "liquidation_estimates", "cross_asset", "regime", "quality",
