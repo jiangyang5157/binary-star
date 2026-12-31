@@ -48,7 +48,9 @@
       var osTrig = Number(os.trigger_price || 0);
       var osDone = !!os.triggered;
 
-      var span = (tp > 0 && origSl > 0) ? (isLong ? (tp - origSl) : (origSl - tp)) : 0;
+      var lo = isLong ? origSl : tp;
+      var hi = isLong ? tp : origSl;
+      var span = (tp > 0 && origSl > 0 && hi > lo) ? (hi - lo) : 0;
       if (!(span > 1e-12)) {
         var fallbackX = rx + Math.round(rw * 0.5);
         return '<g>' +
@@ -59,15 +61,17 @@
       }
 
       var posX = function (px) {
-        var frac = isLong ? ((px - origSl) / span) : ((origSl - px) / span);
+        var frac = (px - lo) / span;
         return rx + Math.round(clamp(frac, 0.02, 0.98) * rw);
       };
       var entX = posX(entry);
       var curX = posX(mark);
-      var slX = curSl > 0 ? posX(curSl) : rx;
+      var slCapX = isLong ? rx : (rx + rw);
+      var slX = curSl > 0 ? posX(curSl) : slCapX;
       var osX = osTrig > 0 ? posX(osTrig) : null;
-      var tpX = rx + rw;
+      var rightX = rx + rw;
       var beamCol = n.tone === "bear" ? "#f87171" : (osDone ? "#2dd4bf" : "#34d399");
+      var rewardCol = osDone ? "#2dd4bf" : "#34d399";
 
       var slDist = curSl > 0 && mark > 0 ? pctDiff(curSl, mark) : "";
       var tpDist = tp > 0 && mark > 0 ? pctDiff(tp, mark) : "";
@@ -75,14 +79,22 @@
 
       var slLbl = (osDone ? "BE " : "SL ") + (slDist || fp(curSl));
       var midLbl = osDone ? "1S +1R ✓" : (osTrig > 0 ? ("1S " + (osDist || fp(osTrig))) : ("Ent " + fp(entry)));
-      var tpLbl = "TP " + (tpDist || fp(tp));
+      var tpLbl = isLong ? ("TP " + (tpDist || fp(tp)) + " →") : ("← TP " + (tpDist || fp(tp)));
+      var slCol = osDone ? "#2dd4bf" : "#f87171";
+
+      var leftZoneCol = isLong ? "#f87171" : rewardCol;
+      var rightZoneCol = isLong ? rewardCol : "#f87171";
+      var leftLbl = isLong ? slLbl : tpLbl;
+      var leftCol = isLong ? slCol : "#34d399";
+      var rightLbl = isLong ? tpLbl : slLbl;
+      var rightCol = isLong ? "#34d399" : slCol;
 
       return '<g>' +
-        '<rect x="' + rx + '" y="' + (ry - 2.5) + '" width="' + Math.max(4, entX - rx) + '" height="5" rx="2.5" fill="#f87171" opacity="0.28"/>' +
-        '<rect x="' + entX + '" y="' + (ry - 2.5) + '" width="' + Math.max(4, tpX - entX) + '" height="5" rx="2.5" fill="' + (osDone ? "#2dd4bf" : "#34d399") + '" opacity="0.28"/>' +
+        '<rect x="' + rx + '" y="' + (ry - 2.5) + '" width="' + Math.max(4, entX - rx) + '" height="5" rx="2.5" fill="' + leftZoneCol + '" opacity="0.28"/>' +
+        '<rect x="' + entX + '" y="' + (ry - 2.5) + '" width="' + Math.max(4, rightX - entX) + '" height="5" rx="2.5" fill="' + rightZoneCol + '" opacity="0.28"/>' +
         (osDone
           ? '<line x1="' + slX + '" y1="' + (ry - 6) + '" x2="' + slX + '" y2="' + (ry + 6) + '" stroke="#2dd4bf" stroke-width="2.2" stroke-linecap="round"/>'
-          : '<line x1="' + rx + '" y1="' + (ry - 5) + '" x2="' + rx + '" y2="' + (ry + 5) + '" stroke="#f87171" stroke-width="1.6"/>') +
+          : '<line x1="' + slCapX + '" y1="' + (ry - 5) + '" x2="' + slCapX + '" y2="' + (ry + 5) + '" stroke="#f87171" stroke-width="1.6"/>') +
         '<line x1="' + entX + '" y1="' + (ry - 5.5) + '" x2="' + entX + '" y2="' + (ry + 5.5) + '" stroke="#e2e8f0" stroke-width="1.4" opacity="0.82"/>' +
         (osX != null
           ? '<line x1="' + osX + '" y1="' + (ry - 6) + '" x2="' + osX + '" y2="' + (ry + 6) + '" stroke="' + (osDone ? "#2dd4bf" : "#38bdf8") + '" stroke-width="1.6"' + (osDone ? '' : ' stroke-dasharray="2 2"') + '/>'
@@ -90,9 +102,9 @@
         '<line x1="' + entX + '" y1="' + ry + '" x2="' + curX + '" y2="' + ry + '" stroke="' + beamCol + '" stroke-width="3.8" stroke-linecap="round" filter="' + gUrl + '"/>' +
         '<circle cx="' + curX + '" cy="' + ry + '" r="4.8" fill="' + beamCol + '" filter="' + gUrl + '"/>' +
         '<circle cx="' + curX + '" cy="' + ry + '" r="2" fill="#ffffff"/>' +
-        '<text x="' + rx + '" y="' + (ry + 17) + '" font-size="10" font-weight="600" fill="' + (osDone ? "#2dd4bf" : "#f87171") + '" class="mono">' + esc(slLbl) + '</text>' +
+        '<text x="' + rx + '" y="' + (ry + 17) + '" font-size="10" font-weight="600" fill="' + leftCol + '" class="mono">' + esc(leftLbl) + '</text>' +
         '<text x="' + Math.round(rx + rw * 0.5) + '" y="' + (ry + 17) + '" text-anchor="middle" font-size="10" font-weight="700" fill="' + (osDone ? "#5eead4" : "#7dd3fc") + '" class="mono">' + esc(midLbl) + '</text>' +
-        '<text x="' + tpX + '" y="' + (ry + 17) + '" text-anchor="end" font-size="10" font-weight="600" fill="#34d399" class="mono">' + esc(tpLbl) + '</text>' +
+        '<text x="' + rightX + '" y="' + (ry + 17) + '" text-anchor="end" font-size="10" font-weight="600" fill="' + rightCol + '" class="mono">' + esc(rightLbl) + '</text>' +
       '</g>';
     }
 
@@ -103,12 +115,14 @@
       var pSl = Number(pend.stop_loss || 0);
       var pTp = Number(pend.take_profit || 0);
       var mk = Number(n.mark || 0);
-      var spanL = (pTp > 0 && pSl > 0) ? (isL ? (pTp - pSl) : (pSl - pTp)) : 0;
-      var limX = rx + Math.round(rw * 0.36);
+      var loL = isL ? pSl : pTp;
+      var hiL = isL ? pTp : pSl;
+      var spanL = (pTp > 0 && pSl > 0 && hiL > loL) ? (hiL - loL) : 0;
+      var limX = rx + Math.round(rw * (isL ? 0.36 : 0.64));
       var mkX = null;
       if (spanL > 1e-12 && lim > 0) {
         var posL = function (px) {
-          var frac = isL ? ((px - pSl) / spanL) : ((pSl - px) / spanL);
+          var frac = (px - loL) / spanL;
           return rx + Math.round(clamp(frac, 0.03, 0.97) * rw);
         };
         limX = posL(lim);
@@ -117,9 +131,13 @@
       var toFill = (mk > 0 && lim > 0) ? (Math.abs(((lim - mk) / mk) * 100).toFixed(2) + "% to fill") : "Armed";
       var expStr = fmtExpiryLeft(pend.expires_ts);
       var midTxt = "◆ " + toFill + (expStr ? " · " + expStr : "");
+      var pLeftCol = isL ? "#f87171" : "#34d399";
+      var pRightCol = isL ? "#34d399" : "#f87171";
+      var pLeftTxt = isL ? ("SL " + fp(pSl)) : ("← TP " + fp(pTp));
+      var pRightTxt = isL ? ("TP " + fp(pTp) + " →") : ("SL " + fp(pSl));
       return '<g>' +
-        '<rect x="' + rx + '" y="' + (ry - 2) + '" width="' + Math.max(4, limX - rx) + '" height="4" rx="2" fill="#f87171" opacity="0.24"/>' +
-        '<rect x="' + limX + '" y="' + (ry - 2) + '" width="' + Math.max(4, (rx + rw) - limX) + '" height="4" rx="2" fill="#34d399" opacity="0.22"/>' +
+        '<rect x="' + rx + '" y="' + (ry - 2) + '" width="' + Math.max(4, limX - rx) + '" height="4" rx="2" fill="' + pLeftCol + '" opacity="' + (isL ? "0.24" : "0.22") + '"/>' +
+        '<rect x="' + limX + '" y="' + (ry - 2) + '" width="' + Math.max(4, (rx + rw) - limX) + '" height="4" rx="2" fill="' + pRightCol + '" opacity="' + (isL ? "0.22" : "0.24") + '"/>' +
         (mkX != null
           ? '<line x1="' + Math.min(limX, mkX) + '" y1="' + ry + '" x2="' + Math.max(limX, mkX) + '" y2="' + ry + '" stroke="#f59e0b" stroke-width="2" stroke-dasharray="3 3" opacity="0.88"/>'
           : '') +
@@ -128,9 +146,9 @@
           ? '<circle cx="' + mkX + '" cy="' + ry + '" r="4.2" fill="#070d18" stroke="#f8fafc" stroke-width="1.7"/>' +
             '<circle cx="' + mkX + '" cy="' + ry + '" r="7" fill="none" stroke="#f59e0b" stroke-width="1" opacity="0.55" class="nf-beacon"/>'
           : '') +
-        '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="#f87171" class="mono">SL ' + esc(fp(pSl)) + '</text>' +
+        '<text x="' + rx + '" y="' + (ry + 16) + '" font-size="9.5" fill="' + pLeftCol + '" class="mono">' + esc(pLeftTxt) + '</text>' +
         '<text x="' + Math.round(rx + rw * 0.5) + '" y="' + (ry + 16) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fbbf24" class="mono">' + esc(midTxt) + '</text>' +
-        '<text x="' + (rx + rw) + '" y="' + (ry + 16) + '" text-anchor="end" font-size="9.5" fill="#34d399" class="mono">TP ' + esc(fp(pTp)) + '</text>' +
+        '<text x="' + (rx + rw) + '" y="' + (ry + 16) + '" text-anchor="end" font-size="9.5" fill="' + pRightCol + '" class="mono">' + esc(pRightTxt) + '</text>' +
       '</g>';
     }
 

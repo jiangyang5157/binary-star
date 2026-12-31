@@ -308,30 +308,32 @@
           } else {
             ringPct = 0.5;
           }
+          var sideDirLbl = side === "SHORT" ? "SHORT ▼" : "LONG ▲";
           if (os.triggered) {
             tone = "teal"; stroke = "#2dd4bf";
-            headTag = side + " · 1S BE · " + Math.round(tickSec) + "S";
+            headTag = sideDirLbl + " · 1S BE · " + Math.round(tickSec) + "S";
           } else if (unrealR != null && unrealR < 0) {
             tone = "bear"; stroke = "#f87171";
-            headTag = side + " OPEN · " + Math.round(tickSec) + "S";
+            headTag = sideDirLbl + " · " + Math.round(tickSec) + "S";
           } else {
             tone = "bull"; stroke = "#34d399";
-            headTag = side + " OPEN · " + Math.round(tickSec) + "S";
+            headTag = sideDirLbl + " · " + Math.round(tickSec) + "S";
           }
           ringLabel = unrealR == null ? side : ((unrealR >= 0 ? "+" : "") + unrealR.toFixed(2) + "R");
           line1 = (unrealUsd == null ? "Mark " + fmtPrice(mark) : "Open PnL " + fmtSignedUsd(unrealUsd)) + " · " + fmtPrice(entry) + (mark > 0 ? " → " + fmtPrice(mark) : "");
           line2 = os.triggered
-            ? ("1S 70% LOCKED · BE " + fmtPrice(curSl) + " · TP " + fmtPrice(tp))
+            ? ("1S " + Math.round((os.partial_frac || 0.5) * 100) + "% LOCKED · BE " + fmtPrice(curSl) + " · TP " + fmtPrice(tp))
             : ("SL " + fmtPrice(curSl) + (os.trigger_price ? " · 1S " + fmtPrice(os.trigger_price) : "") + " · TP " + fmtPrice(tp));
         } else if (pend) {
           kind = "limit";
           tone = "warn"; stroke = "#f59e0b";
           var pSide = String(pend.side || "").toUpperCase();
+          var pSideLbl = pSide === "SHORT" ? "SHORT ▼" : "LONG ▲";
           var lim = Number(pend.limit_price != null ? pend.limit_price : pend.entry_ref || 0);
           var pctDiff = (mark > 0 && lim > 0) ? (((lim - mark) / mark) * 100) : null;
           ringPct = 0.38;
           ringLabel = pctDiff != null ? (Math.abs(pctDiff).toFixed(2) + "%") : "LIMIT";
-          headTag = pSide + " LIMIT · " + Math.round(tickSec) + "S";
+          headTag = pSideLbl + " LIMIT · " + Math.round(tickSec) + "S";
           line1 = "Limit @ " + fmtPrice(lim) + (mark > 0 ? " · Mark " + fmtPrice(mark) : "");
           line2 = "SL " + fmtPrice(pend.stop_loss) + " · TP " + fmtPrice(pend.take_profit) + (FX.fmtExpiryLeft && pend.expires_ts ? " · " + FX.fmtExpiryLeft(pend.expires_ts) : "");
         } else {

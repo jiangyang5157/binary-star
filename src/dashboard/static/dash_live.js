@@ -276,13 +276,15 @@
       var isLong = longSide !== false;
       var hasRange = sl > 0 && tp > 0 && (isLong ? (tp - sl) > 1e-9 : (sl - tp) > 1e-9);
       if (hasRange) {
-        var span = isLong ? (tp - sl) : (sl - tp);
+        var lo = isLong ? sl : tp;
+        var hi = isLong ? tp : sl;
+        var span = hi - lo;
         return {
-          lo: sl,
-          hi: tp,
+          lo: lo,
+          hi: hi,
           hasRange: true,
           pct: function (v) {
-            return ((isLong ? (v - sl) : (sl - v)) / span) * 100;
+            return ((v - lo) / span) * 100;
           },
         };
       }
@@ -343,8 +345,8 @@
         if (!isFinite(dp)) return "";
         return " (" + (dp >= 0 ? "+" : "") + dp.toFixed(Math.abs(dp) >= 10 ? 1 : 2) + "%)";
       }
-      var leftLbl = g.hasRange ? ((osTriggered ? "BE " : "SL ") + fmt(sl, 2) + laneDistPct(sl, mark)) : "";
-      var rightLbl = g.hasRange ? ("TP " + fmt(tp, 2) + laneDistPct(tp, mark)) : "";
+      var slLblTxt = g.hasRange ? ((osTriggered ? "BE " : "SL ") + fmt(sl, 2) + laneDistPct(sl, mark)) : "";
+      var tpLblTxt = g.hasRange ? (longSide ? ("TP " + fmt(tp, 2) + laneDistPct(tp, mark) + " →") : ("← TP " + fmt(tp, 2) + laneDistPct(tp, mark))) : "";
 
       var seg = "";
       if (hasMark && entryOn) {
@@ -417,11 +419,12 @@
         if (!(sl > 0 && tp > 0)) protHtml = '<span class="badge bear">NO SL/TP</span>';
       }
       var stateBadge = state === "pending" ? badge(otype === "limit" ? "LIMIT WAIT" : "PENDING", "warn") : badge("OPEN", "neutral");
+      var sideBadge = badge(longSide ? "LONG ▲" : "SHORT ▼", longSide ? "bull" : "bear");
       var markTxt = hasMark ? "mark " + fmt(mark, 2) : "mark unavailable — levels only";
       var planTxt = state === "pending" ? (otype === "limit" ? "limit " : "planned ") : "";
       var expTxt = (state === "pending" && pend.expires_ts) ? '<span class="small muted">expires ' + esc(new Date(pend.expires_ts).toLocaleTimeString()) + '</span>' : '';
       var markFlash = (hasMark && symKey) ? tickFlashClass("mark:" + symKey, mark) : "";
-      var head = '<div class="live-lane-head">' + stateBadge + '<span class="mono">' + esc(side + " " + fmt(qty, 4) + " · " + planTxt + fmt(entry, 2)) + '</span>' +
+      var head = '<div class="live-lane-head">' + stateBadge + sideBadge + '<span class="mono">' + esc(fmt(qty, 4) + " · " + planTxt + fmt(entry, 2)) + '</span>' +
         protHtml + osHeadHtml + pendDistHtml + expTxt + (hasMark ? '<span class="mono small' + markFlash + '">' + esc(markTxt) + (s.mark_ts ? " (" + esc(new Date(s.mark_ts).toLocaleTimeString()) + ")" : "") + '</span>' : '<span class="small muted">' + esc(markTxt) + '</span>') + rHtml + '</div>';
       var aria = state.toUpperCase() + (state === "pending" ? " " + otype.toUpperCase() : "") + " " + side + " " + fmt(qty, 4) + " · " + (state === "pending" ? "limit/planned " : "entry ") + fmt(entry, 2) + " · " + markTxt +
         (g.hasRange ? " · " + (osTriggered ? "BE " : "SL ") + fmt(sl, 2) + " · TP " + fmt(tp, 2) : "") + (protHtml ? " · " + protHtml.replace(/<[^>]+>/g, "") : "");
@@ -431,17 +434,29 @@
       var slCapDot = "";
       if (g.hasRange && entryOn) {
         var gCls = slProtected ? "reward be-locked" : "reward";
-        zoneHtml =
-          '<span class="lane-zone risk" style="left:0%;width:' + entryPct.toFixed(2) + '%"></span>' +
-          '<span class="lane-zone ' + gCls + '" style="left:' + entryPct.toFixed(2) + '%;width:' + (100 - entryPct).toFixed(2) + '%"></span>';
+        if (longSide) {
+          zoneHtml =
+            '<span class="lane-zone risk" style="left:0%;width:' + entryPct.toFixed(2) + '%"></span>' +
+            '<span class="lane-zone ' + gCls + '" style="left:' + entryPct.toFixed(2) + '%;width:' + (100 - entryPct).toFixed(2) + '%"></span>';
+        } else {
+          zoneHtml =
+            '<span class="lane-zone ' + gCls + '" style="left:0%;width:' + entryPct.toFixed(2) + '%"></span>' +
+            '<span class="lane-zone risk" style="left:' + entryPct.toFixed(2) + '%;width:' + (100 - entryPct).toFixed(2) + '%"></span>';
+        }
         if (slProtected && slPct > 0.5 && slPct < 99.5) {
           beDot = '<span class="lane-dot be" style="left:' + slPct.toFixed(2) + '%" title="' + esc("Protected BE SL " + fmt(sl, 2)) + '"></span>';
         } else if (!slProtected) {
-          slCapDot = '<span class="lane-dot sl-cap" style="left:0%" title="' + esc("SL " + fmt(sl, 2)) + '"></span>';
+          slCapDot = '<span class="lane-dot sl-cap" style="left:' + (longSide ? "0%" : "100%") + '" title="' + esc("SL " + fmt(sl, 2)) + '"></span>';
         }
       }
       var curExtra = (state === "open" && slProtected && tone === "ok") ? " be-locked" : "";
       var entryCls = (state === "pending" && otype === "limit") ? "lane-dot entry limit-diamond" : "lane-dot entry";
+      var leftScaleHtml = longSide
+        ? '<span class="lane-lbl sl">' + esc(slLblTxt) + '</span>'
+        : '<span class="lane-lbl tp">' + esc(tpLblTxt) + '</span>';
+      var rightScaleHtml = longSide
+        ? '<span class="lane-lbl tp">' + esc(tpLblTxt) + '</span>'
+        : '<span class="lane-lbl sl">' + esc(slLblTxt) + '</span>';
       return '<div class="live-lane ' + state + (slProtected ? ' oneshot-done' : '') + '" role="group" aria-label="' + esc(aria) + '" title="' + esc(aria) + '">' + head +
         '<div class="lane-row lane-precision">' +
           '<div class="lane"><div class="lane-track">' + zoneHtml + '</div>' + seg +
@@ -451,9 +466,9 @@
           '</div>' +
           (g.hasRange
             ? '<div class="lane-scale">' +
-                '<span class="lane-lbl sl">' + esc(leftLbl) + '</span>' +
+                leftScaleHtml +
                 '<span class="lane-lbl ' + midCls + '">' + esc(midLbl) + '</span>' +
-                '<span class="lane-lbl tp">' + esc(rightLbl) + '</span>' +
+                rightScaleHtml +
               '</div>'
             : '') +
         '</div></div>';
