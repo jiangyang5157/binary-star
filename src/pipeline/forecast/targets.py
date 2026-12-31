@@ -26,7 +26,8 @@ def target_series(transform: str, bars: list[dict], step_ms: int) -> np.ndarray:
             raise ValueError("close must be finite and positive")
         return np.log(close)
     if transform not in (
-        "ln_rv24_v1", "ln_rv72_v1", "ln_range24_v1", "ln_range72_v1",
+        "ln_rv24_v1", "ln_rv72_v1", "ln_rv96_v1",
+        "ln_range24_v1", "ln_range72_v1", "ln_range96_v1",
         "up_excursion24_v1", "up_excursion72_v1",
         "down_excursion24_v1", "down_excursion72_v1",
         "ln_volume24_v1", "ln_volume72_v1",
@@ -37,7 +38,7 @@ def target_series(transform: str, bars: list[dict], step_ms: int) -> np.ndarray:
     window = int(round(ROLLING_TARGET_WINDOW_HOURS[transform] * 3_600_000 / step_ms))
     if window < 2 or n < window:
         return np.full(n, np.nan)
-    if transform in ("ln_rv24_v1", "ln_rv72_v1"):
+    if transform in ("ln_rv24_v1", "ln_rv72_v1", "ln_rv96_v1"):
         close = _col(bars, "close")
         if (close <= 0).any() or not np.isfinite(close).all():
             raise ValueError("close must be finite and positive")
@@ -48,7 +49,7 @@ def target_series(transform: str, bars: list[dict], step_ms: int) -> np.ndarray:
         with np.errstate(divide="ignore", invalid="ignore"):
             out[window:] = np.log(np.sqrt(var))
         return out
-    if transform in ("ln_range24_v1", "ln_range72_v1"):
+    if transform in ("ln_range24_v1", "ln_range72_v1", "ln_range96_v1"):
         high = _col(bars, "high")
         low = _col(bars, "low")
         if (high <= 0).any() or (low <= 0).any() or not np.isfinite(high).all() or not np.isfinite(low).all():

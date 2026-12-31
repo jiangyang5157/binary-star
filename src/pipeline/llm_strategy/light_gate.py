@@ -102,7 +102,7 @@ def _parse_opt_nonneg_float(val: Any, name: str) -> Optional[float]:
     return _parse_nonneg_float(val, 0.0, name)
 
 
-def load_light_gate_config(path: str = "config/llm_strategy.yaml") -> LightGateConfig:
+def load_light_gate_config(path: Optional[str] = None) -> LightGateConfig:
     """Load LightGateConfig from `config/llm_strategy.yaml` (`light_gate:` section).
 
     Falls back cleanly to `DEFAULT_LIGHT_GATE` defaults when optional keys or

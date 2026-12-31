@@ -5,17 +5,15 @@ from typing import Optional
 
 import yaml
 
-from src.utils.path_utils import resolve_project_root
 
-
-def taker_fee_rate(path: str = "config/execution.yaml") -> float:
-    from pathlib import Path
-    p = Path(resolve_project_root()) / path
+def taker_fee_rate(path: Optional[str] = None) -> float:
+    from src.execution.exit_policies import execution_config_path
+    p = execution_config_path(path)
     cfg = yaml.safe_load(p.read_text(encoding="utf-8")) or {} if p.exists() else {}
     return float(cfg.get("taker_fee_rate", 0.001) or 0.0)
 
 
-def cost_model(symbol: str, path: str = "config/execution.yaml") -> dict:
+def cost_model(symbol: str, path: Optional[str] = None) -> dict:
     """Canonical execution cost model: taker/maker fee + sl_slippage_buffer + execution_symbol."""
     from src.pipeline.symbol_config import execution_symbol_for, instrument_base
     base = instrument_base(symbol) or {}
@@ -31,7 +29,7 @@ def cost_model(symbol: str, path: str = "config/execution.yaml") -> dict:
     }
 
 
-def audit_cost_params(symbol: Optional[str] = None, path: str = "config/execution.yaml", strategy: Optional[str] = None):
+def audit_cost_params(symbol: Optional[str] = None, path: Optional[str] = None, strategy: Optional[str] = None):
     from src.pipeline.symbol_config import load_symbol_config
     if symbol:
         cm = cost_model(symbol, path=path)

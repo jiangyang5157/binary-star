@@ -23,8 +23,8 @@ FORECAST_VERSION = "1"
 QUANTILE_LEVELS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
 SUPPORTED_TRANSFORMS = (
     "ln_close_v1",
-    "ln_rv24_v1", "ln_rv72_v1",
-    "ln_range24_v1", "ln_range72_v1",
+    "ln_rv24_v1", "ln_rv72_v1", "ln_rv96_v1",
+    "ln_range24_v1", "ln_range72_v1", "ln_range96_v1",
     "up_excursion24_v1", "up_excursion72_v1",
     "down_excursion24_v1", "down_excursion72_v1",
     "ln_volume24_v1", "ln_volume72_v1",
@@ -32,8 +32,8 @@ SUPPORTED_TRANSFORMS = (
     "trend_efficiency24_v1", "trend_efficiency72_v1",
 )
 ROLLING_TARGET_WINDOW_HOURS = {
-    "ln_rv24_v1": 24, "ln_rv72_v1": 72,
-    "ln_range24_v1": 24, "ln_range72_v1": 72,
+    "ln_rv24_v1": 24, "ln_rv72_v1": 72, "ln_rv96_v1": 96,
+    "ln_range24_v1": 24, "ln_range72_v1": 72, "ln_range96_v1": 96,
     "up_excursion24_v1": 24, "up_excursion72_v1": 72,
     "down_excursion24_v1": 24, "down_excursion72_v1": 72,
     "ln_volume24_v1": 24, "ln_volume72_v1": 72,
@@ -44,8 +44,10 @@ TARGET_UNITS = {
     "ln_close_v1": "ln_price",
     "ln_rv24_v1": "ln_realized_vol_24h",
     "ln_rv72_v1": "ln_realized_vol_72h",
+    "ln_rv96_v1": "ln_realized_vol_96h",
     "ln_range24_v1": "ln_realized_range_24h",
     "ln_range72_v1": "ln_realized_range_72h",
+    "ln_range96_v1": "ln_realized_range_96h",
     "up_excursion24_v1": "ln_future_high_return_24h",
     "up_excursion72_v1": "ln_future_high_return_72h",
     "down_excursion24_v1": "ln_future_low_return_24h",
@@ -274,9 +276,28 @@ STANDARD_1H_TARGETS: dict[str, dict[str, Any]] = {
         "field": "ohlc",
     },
 }
-_STANDARD_KIND_TO_META = {m["kind"]: m for m in STANDARD_1H_TARGETS.values()}
+EXTENDED_1H_TARGETS: dict[str, dict[str, Any]] = {
+    **STANDARD_1H_TARGETS,
+    "range_96h": {
+        "kind": "log_range96",
+        "horizon_steps": 96,
+        "transform": "ln_range96_v1",
+        "interval": "1h",
+        "context_bars": 1024,
+        "field": "ohlc",
+    },
+    "volatility_96h": {
+        "kind": "log_rv96",
+        "horizon_steps": 96,
+        "transform": "ln_rv96_v1",
+        "interval": "1h",
+        "context_bars": 1024,
+        "field": "ohlc",
+    },
+}
+_STANDARD_KIND_TO_META = {m["kind"]: m for m in EXTENDED_1H_TARGETS.values()}
 _STANDARD_SPEC_RE = re.compile(
-    r"^(?P<prefix>[a-z0-9]+)_(?P<kind>log_range24|log_range72|log_rv24|log_rv72)_1h_t1024_h(?P<h>24|72)_v1$"
+    r"^(?P<prefix>[a-z0-9]+)_(?P<kind>log_range24|log_range72|log_range96|log_rv24|log_rv72|log_rv96)_1h_t1024_h(?P<h>24|72|96)_v1$"
 )
 
 
@@ -292,16 +313,21 @@ def symbol_forecast_prefix(symbol: str) -> str:
 
 
 def standard_forecast_spec_id(symbol: str, target_id: str) -> str:
-    meta = STANDARD_1H_TARGETS.get(target_id)
+    meta = EXTENDED_1H_TARGETS.get(target_id)
     if meta is None:
         raise ValueError(f"unknown standard forecast target_id={target_id}")
     prefix = symbol_forecast_prefix(symbol)
     return f"{prefix}_{meta['kind']}_{meta['interval']}_t{meta['context_bars']}_h{meta['horizon_steps']}_v1"
 
 
-def standard_forecast_spec_ids(symbol: str) -> dict[str, str]:
-    """Return {target_id: spec_id} for the 4 standard 1h production forecast targets."""
-    return {tid: standard_forecast_spec_id(symbol, tid) for tid in STANDARD_1H_TARGETS}
+def standard_forecast_spec_ids(
+    symbol: str,
+    *,
+    target_ids: Optional[Iterable[str]] = None,
+) -> dict[str, str]:
+    """Return {target_id: spec_id} for standard 1h forecast targets (defaults to 24h/72h set)."""
+    tids = tuple(target_ids) if target_ids is not None else tuple(STANDARD_1H_TARGETS)
+    return {tid: standard_forecast_spec_id(symbol, tid) for tid in tids}
 
 
 def synthesize_standard_forecast_input_spec(

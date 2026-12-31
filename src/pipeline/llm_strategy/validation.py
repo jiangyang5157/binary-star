@@ -55,7 +55,13 @@ def account_cap_risk(account_context: Any) -> Optional[dict]:
     return None
 
 
-def validate_proposal(decision: Any, reference_price: float, *, max_valid_for_hours: int = MAX_VALID_FOR_HOURS) -> dict:
+def validate_proposal(
+    decision: Any,
+    reference_price: float,
+    *,
+    min_valid_for_hours: int = 1,
+    max_valid_for_hours: int = MAX_VALID_FOR_HOURS,
+) -> dict:
     """Return {valid, errors}. No strategy-quality checks, no mutation."""
     errors: list[str] = []
     if not isinstance(decision, dict):
@@ -119,10 +125,11 @@ def validate_proposal(decision: Any, reference_price: float, *, max_valid_for_ho
                     if lim < float(reference_price) - 1e-9:
                         errors.append("short LIMIT must be at or above reference_price")
             vh = _num(order.get("valid_for_hours"))
+            min_vh = max(1, int(min_valid_for_hours))
             if vh is None or not float(vh).is_integer():
                 errors.append("order.valid_for_hours must be an integer")
-            elif not (1 <= int(vh) <= max_valid_for_hours):
-                errors.append(f"order.valid_for_hours must be 1..{max_valid_for_hours}")
+            elif not (min_vh <= int(vh) <= max_valid_for_hours):
+                errors.append(f"order.valid_for_hours must be {min_vh}..{max_valid_for_hours}")
     elif action == "MARKET":
         if not isinstance(order, dict):
             errors.append("MARKET requires an order object")
@@ -479,7 +486,7 @@ def _parse_hg_float(sec: dict, key: str, default: float, *, lo: float, hi: Optio
     return val
 
 
-def load_hard_guard_config(path: str = "config/llm_strategy.yaml") -> HardGuardConfig:
+def load_hard_guard_config(path: Optional[str] = None) -> HardGuardConfig:
     """Load HardGuardConfig from `config/llm_strategy.yaml` (`hard_guard:` section)."""
     from .contract import load_llm_strategy_config
 
@@ -598,9 +605,12 @@ def check_live_hard_guard(
         blocks.append("missing_reference_price")
     else:
         eff_macro_ms = _resolve_macro_ms(macro_ms, inp)
+        min_valid_h = max(1, int(round(eff_macro_ms / 3_600_000)))
         max_valid_h = hg.max_limit_valid_hours(eff_macro_ms)
         struct_max_vh = max(MAX_VALID_FOR_HOURS, int(math.ceil(max_valid_h)))
-        val = validate_proposal(decision, ref, max_valid_for_hours=struct_max_vh)
+        val = validate_proposal(
+            decision, ref, min_valid_for_hours=min_valid_h, max_valid_for_hours=struct_max_vh,
+        )
         if not val.get("valid"):
             for err in val.get("errors") or []:
                 blocks.append(f"structural:{err}")

@@ -239,7 +239,18 @@ def test_render_order_email_short_pure_be_fallback_and_2r_floor():
     assert "FDUSD" in html and "SOL" in html
 
 
-def test_render_order_email_dark_hud_btcfdusd_exec_pill_and_zero_maker_fee():
+def test_render_order_email_dark_hud_btcfdusd_exec_pill_and_zero_maker_fee(monkeypatch):
+    from src.pipeline import symbol_config
+    monkeypatch.setattr(
+        symbol_config,
+        "load_symbol_config",
+        lambda sym, strategy=None: {
+            "execution_symbol": "BTCFDUSD",
+            "maker_fee_rate": 0.0,
+            "taker_fee_rate": 0.00075,
+            "sl_slippage_buffer": 10.0,
+        },
+    )
     intent = OrderIntent(
         "BTCUSDT", "LONG", "limit", 88000.0, 87000.0, 90500.0, 1.0,
         "llm_strategy_run:btc_fdusd_1",

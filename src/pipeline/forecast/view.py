@@ -28,7 +28,24 @@ from .storage import forecast_path
 
 MODEL_ID = "timesfm3_mlx_research"
 VIEW_TARGETS = ("range_24h", "volatility_24h", "volatility_72h", "range_72h")
+VIEW_TARGETS_4H = ("range_24h", "volatility_24h", "volatility_96h", "range_96h")
 FORECAST_EVAL_DIR = "research/forecast_eval"
+
+
+def view_targets_for_cfg(cfg: Optional[dict] = None) -> tuple[str, ...]:
+    """Select canonical TimesFM target horizons matching the active timeframe profile.
+
+    - ``15m/1h`` profiles (``macro < 4h``) use 24h + 72h (preserving live cache keys).
+    - ``1h/4h``+ profiles (``macro >= 4h``) use 24h + 96h (matching 24x4h = 4d swing horizon).
+    """
+    try:
+        from src.pipeline import profile as _profile
+        prof = _profile.active_profile(cfg or load_system_config())
+        if float(prof.get("macro_minutes") or 60.0) >= 240.0:
+            return VIEW_TARGETS_4H
+    except Exception:  # noqa: BLE001
+        pass
+    return VIEW_TARGETS
 
 
 def _capability_summary_path(symbol: str) -> Optional[Path]:
@@ -62,8 +79,10 @@ VERDICT_LABELS = {
 TARGET_LABELS = {
     "range_24h": "未来24h高低幅度",
     "range_72h": "未来72h高低幅度",
+    "range_96h": "未来96h高低幅度",
     "volatility_24h": "未来24h实现波动率",
     "volatility_72h": "未来72h实现波动率",
+    "volatility_96h": "未来96h实现波动率",
 }
 
 
@@ -77,31 +96,41 @@ def _parse_file_ts(name: str) -> Optional[int]:
         return None
 
 
-def _summary_for(symbol: str) -> dict:
+def _summary_for(symbol: str, cfg: Optional[dict] = None) -> dict:
     symbol = str(symbol).upper()
+    desired_targets = view_targets_for_cfg(cfg)
+    specs = standard_forecast_spec_ids(symbol, target_ids=desired_targets)
     summary_path = _capability_summary_path(symbol)
     if summary_path is not None:
         summary = read_json(summary_path, default=None)
         if not isinstance(summary, dict):
             raise ValueError(f"forecast capability summary invalid: {summary_path}")
+        summary = dict(summary)
+        tmap = dict(summary.get("targets") or {})
+        for tid in desired_targets:
+            if tid not in tmap:
+                h_hours = 96 if tid.endswith("96h") else (72 if tid.endswith("72h") else 24)
+                tmap[tid] = {
+                    "spec_id": specs[tid],
+                    "horizon_hours": h_hours,
+                    "verdict": "first_screen_candidate_no_strong_baseline",
+                }
+        summary["targets"] = tmap
         return summary
     if symbol not in _registered_symbols():
         raise ValueError(f"no forecast capability summary for {symbol}")
-    specs = standard_forecast_spec_ids(symbol)
     # Zero-tuning default forecast view synthesized from canonical 1h templates.
     return {
         "schema": "timesfm_capability_summary/v1",
         "status": "research_only_not_policy_ready",
         "scope": {"symbol": symbol, "grid": "1h", "context_bars": 1024, "model_profile": MODEL_ID},
         "targets": {
-            "range_24h": {"spec_id": specs["range_24h"], "horizon_hours": 24,
-                          "verdict": "first_screen_candidate_no_strong_baseline"},
-            "volatility_24h": {"spec_id": specs["volatility_24h"], "horizon_hours": 24,
-                               "verdict": "first_screen_candidate_no_strong_baseline"},
-            "volatility_72h": {"spec_id": specs["volatility_72h"], "horizon_hours": 72,
-                               "verdict": "first_screen_candidate_no_strong_baseline"},
-            "range_72h": {"spec_id": specs["range_72h"], "horizon_hours": 72,
-                          "verdict": "first_screen_candidate_no_strong_baseline"},
+            tid: {
+                "spec_id": specs[tid],
+                "horizon_hours": 96 if tid.endswith("96h") else (72 if tid.endswith("72h") else 24),
+                "verdict": "first_screen_candidate_no_strong_baseline",
+            }
+            for tid in desired_targets
         },
     }
 
@@ -213,7 +242,8 @@ def _context(symbol: str, cfg: dict, bars_ts: Optional[int]) -> Optional[dict]:
 def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
     symbol = str(symbol).upper()
     cfg = cfg or load_system_config()
-    summary = _summary_for(symbol)
+    active_targets = view_targets_for_cfg(cfg)
+    summary = _summary_for(symbol, cfg)
     profile = load_forecast_model_profile(MODEL_ID)
     p_hash = forecast_model_hash(profile)
     path = klines_path(symbol, "1h", cfg)
@@ -222,7 +252,7 @@ def build_forecast_tool_view(symbol: str, cfg: Optional[dict] = None) -> dict:
     latest_close = last_bar.get("close") if last_bar else None
 
     targets = []
-    for target_id in VIEW_TARGETS:
+    for target_id in active_targets:
         meta = (summary.get("targets") or {}).get(target_id)
         if not isinstance(meta, dict):
             continue

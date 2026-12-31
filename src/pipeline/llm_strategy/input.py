@@ -52,6 +52,33 @@ def input_hash(payload: dict) -> str:
     return sha256_text(canonical_json(body))
 
 
+def htf_multiplier_for_macro(macro_ms: int) -> int:
+    """Canonical higher-timeframe multiplier for a macro bar duration.
+
+    - ``macro = 1h`` -> ``4`` (4h HTF, preserving 15m/1h/4h live behavior)
+    - ``macro = 4h`` -> ``6`` (1d HTF, forming the canonical 1h/4h/1d swing triad)
+    - ``macro = 1d`` -> ``7`` (1w HTF)
+    """
+    m = int(macro_ms or HOUR)
+    if m == 4 * HOUR:
+        return 6
+    if m == 24 * HOUR:
+        return 7
+    return 4
+
+
+def htf_label_for_macro(macro_ms: int) -> str:
+    """Human-readable label for the synthesized higher timeframe (e.g. '4h', '1d', '1w')."""
+    htf_ms = int(macro_ms or HOUR) * htf_multiplier_for_macro(macro_ms)
+    if htf_ms % (7 * 24 * HOUR) == 0:
+        return f"{htf_ms // (7 * 24 * HOUR)}w"
+    if htf_ms % (24 * HOUR) == 0:
+        return f"{htf_ms // (24 * HOUR)}d"
+    if htf_ms % HOUR == 0:
+        return f"{htf_ms // HOUR}h"
+    return f"{max(1, htf_ms // 60_000)}m"
+
+
 def _resolve_profile_tfs(cfg: Optional[dict]) -> tuple[str, int, str, int]:
     """Return (micro_tf, micro_ms, macro_tf, macro_ms) from active profile, falling back to 15m/1h."""
     try:
@@ -706,7 +733,8 @@ def build_llm_strategy_input(
             },
         },
     }
-    htf_ctx = _higher_timeframe_context(bars_macro, cutoff, macro_ms, multiplier=4)
+    htf_mult = htf_multiplier_for_macro(macro_ms)
+    htf_ctx = _higher_timeframe_context(bars_macro, cutoff, macro_ms, multiplier=htf_mult)
     if htf_ctx is not None:
         payload["higher_timeframe"] = htf_ctx
     if include_forecast:

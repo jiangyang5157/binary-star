@@ -30,7 +30,7 @@ from .contract import (
 from .input import build_forecast_input
 from .runner import run_forecast
 from .storage import forecast_path
-from .view import VIEW_TARGETS, MODEL_ID, _summary_for
+from .view import MODEL_ID, _summary_for, view_targets_for_cfg
 
 _FORECAST_LOCK_GUARD = threading.Lock()
 _FORECAST_THREAD_LOCKS: dict[str, threading.Lock] = {}
@@ -60,11 +60,12 @@ def forecast_lock(cfg: Optional[dict] = None):
             os.close(fd)
 
 
-def view_specs(symbol: str) -> list[str]:
-    """The four displayed risk target specs for a symbol (from its capability summary)."""
-    summary = _summary_for(symbol.upper())
+def view_specs(symbol: str, cfg: Optional[dict] = None) -> list[str]:
+    """The four displayed risk target specs for a symbol (profile-aware horizons)."""
+    active_targets = view_targets_for_cfg(cfg)
+    summary = _summary_for(symbol.upper(), cfg)
     out = []
-    for target_id in VIEW_TARGETS:
+    for target_id in active_targets:
         meta = (summary.get("targets") or {}).get(target_id)
         if isinstance(meta, dict) and meta.get("spec_id"):
             out.append(str(meta["spec_id"]))
@@ -118,7 +119,7 @@ def refresh_latest(
     symbol = str(symbol).upper()
     cfg = cfg or load_system_config()
     now = int(now_ms if now_ms is not None else time.time() * 1000)
-    specs = [load_forecast_input_spec(s) for s in (spec_ids or view_specs(symbol))]
+    specs = [load_forecast_input_spec(s) for s in (spec_ids or view_specs(symbol, cfg))]
     if not specs:
         raise ValueError(f"no forecast targets configured for {symbol}")
     if any(s.target_symbol != symbol for s in specs):
@@ -153,9 +154,11 @@ def refresh_latest(
                 "symbol": symbol, "requested_ts_ms": None, "status": "fetch_failed",
                 "targets": [], "error": f"{type(exc).__name__}: {str(exc)[:500]}",
             }
-        # The context view uses the latest 15m observation. Rebuild it after history;
+        # The context view uses the active profile's micro bar observation. Rebuild it after history;
         # a failure here must not erase the forecast result.
-        obs_ts = latest_closed_bar_ts(symbol, cfg, now_ms=now, interval="15m")
+        from src.pipeline import profile as _profile
+        micro_iv = str(_profile.active_profile(cfg).get("micro") or "15m")
+        obs_ts = latest_closed_bar_ts(symbol, cfg, now_ms=now, interval=micro_iv)
         if obs_ts is not None:
             try:
                 from src.stages.observation import ensure_observation

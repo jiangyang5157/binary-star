@@ -25,8 +25,8 @@ from src.pipeline.forecast.view import (
     MODEL_ID,
     TARGET_LABELS,
     VERDICT_LABELS,
-    VIEW_TARGETS,
     _summary_for,
+    view_targets_for_cfg,
 )
 from src.execution.bar_simulator import simulate_selected
 from src.store.history import load_klines
@@ -43,6 +43,7 @@ from .client import (
 )
 from .contract import PROMPT_ID, RUN_SCHEMA, VALIDATOR_VERSION, load_llm_strategy_config
 from .input import (
+    _resolve_profile_tfs,
     build_llm_strategy_input,
     canonical_json,
     make_account_context,
@@ -73,7 +74,7 @@ _CITATION_PATTERNS = {
     "volume_vp": re.compile(r"\b(volume|hvn|lvn|vp|vwap)\b", re.I),
     "positioning": re.compile(r"\b(funding|open_interest|\boi\b|long_short|taker|crowded)\b", re.I),
     "liquidation_est": re.compile(r"\b(liquidation|liq)\b", re.I),
-    "timesfm_forecast": re.compile(r"\b(range_24h|range_72h|volatility_24h|volatility_72h|q10|q50|q90|forecast|timesfm)\b", re.I),
+    "timesfm_forecast": re.compile(r"\b(range_24h|range_72h|range_96h|volatility_24h|volatility_72h|volatility_96h|q10|q50|q90|forecast|timesfm)\b", re.I),
     "cross_asset": re.compile(r"\b(cross_asset|xaut|btc|correlation)\b", re.I),
 }
 
@@ -116,15 +117,16 @@ def _parse_obs_ts(name: str) -> Optional[int]:
 
 
 def cached_forecast_cutoffs(symbol: str, cfg: dict, profile_id: str = MODEL_ID) -> set[int]:
-    """Return cutoff_ms values where ALL 4 TimesFM targets exist in cache."""
+    """Return cutoff_ms values where ALL active TimesFM targets exist in cache."""
     sym = str(symbol).upper()
-    summary = _summary_for(sym)
+    active_targets = view_targets_for_cfg(cfg)
+    summary = _summary_for(sym, cfg)
     profile = load_forecast_model_profile(profile_id)
     profile_hash = forecast_model_hash(profile)
     root = data_root_for(cfg)
 
     per_target: list[set[int]] = []
-    for target_id in VIEW_TARGETS:
+    for target_id in active_targets:
         meta = (summary.get("targets") or {}).get(target_id)
         spec_id = str((meta or {}).get("spec_id") or "")
         if not spec_id:
@@ -180,14 +182,15 @@ def build_historical_forecast_view(
             "targets": [],
         }
 
-    summary = _summary_for(sym)
+    active_targets = view_targets_for_cfg(cfg)
+    summary = _summary_for(sym, cfg)
     profile = load_forecast_model_profile(profile_id)
     profile_hash = forecast_model_hash(profile)
     root = data_root_for(cfg)
     prefix = ts_name(bar_open_ms) + "_"
 
     targets = []
-    for target_id in VIEW_TARGETS:
+    for target_id in active_targets:
         meta = (summary.get("targets") or {}).get(target_id)
         if not isinstance(meta, dict):
             return None
@@ -270,8 +273,9 @@ def load_hourly_observations(
     ts_to: Optional[int] = None,
     allowed_cutoffs: Optional[set[int]] = None,
 ) -> list[tuple[int, dict]]:
-    """Load 1h-cutoff-aligned Step2 observations (`obs.ts + 15m == cutoff_ms`)."""
+    """Load macro-cutoff-aligned Step2 observations (`obs.ts + micro_ms == cutoff_ms`, `cutoff_ms % macro_ms == 0`)."""
     sym = str(symbol).upper()
+    _, micro_ms, _, macro_ms = _resolve_profile_tfs(cfg)
     obs_dir = observation_dir(sym, cfg)
     if not obs_dir.is_dir():
         return []
@@ -280,8 +284,8 @@ def load_hourly_observations(
         obs_ts = _parse_obs_ts(p.name)
         if obs_ts is None:
             continue
-        cutoff_ms = obs_ts + MICRO
-        if cutoff_ms % HOUR != 0:
+        cutoff_ms = obs_ts + micro_ms
+        if cutoff_ms % macro_ms != 0:
             continue
         if ts_from is not None and cutoff_ms < int(ts_from):
             continue
@@ -297,7 +301,7 @@ def load_hourly_observations(
     out: list[tuple[int, dict]] = []
     for cutoff_ms in sorted(by_cutoff):
         obs = read_json(by_cutoff[cutoff_ms], default=None)
-        if isinstance(obs, dict) and int(obs.get("ts") or -1) + MICRO == cutoff_ms:
+        if isinstance(obs, dict) and int(obs.get("ts") or -1) + micro_ms == cutoff_ms:
             out.append((cutoff_ms, obs))
     return out
 
@@ -341,7 +345,7 @@ def run_offline_cutoff(
         bars_1h=bars_1h,
         bars_15m=bars_15m,
     )
-    prompt_text = runner.load_prompt_text(lcfg)
+    prompt_text = runner.load_prompt_text(lcfg, cfg=cfg, input_payload=inp)
     ph = runner.prompt_hash(prompt_text)
     messages = runner.build_messages(prompt_text, inp, payload_profile=p_profile)
     model_id = str(lcfg.get("model") or "deepseek-flash")
@@ -451,8 +455,9 @@ def run_offline_batch(
     """Run LLM across gated cutoffs with disk cache and optional concurrency."""
     sym = str(symbol).upper()
     cdir = eval_cache_dir(sym, tag, cfg)
-    bars_1h = load_klines(sym, "1h", cfg)
-    bars_15m = load_klines(sym, "15m", cfg)
+    micro_tf, _, macro_tf, _ = _resolve_profile_tfs(cfg)
+    bars_1h = load_klines(sym, macro_tf, cfg)
+    bars_15m = load_klines(sym, micro_tf, cfg)
     total = len(gated_items)
     results: dict[int, dict] = {}
     done = 0
@@ -693,6 +698,7 @@ def evaluate_llm_records(
 
         cutoff_ms = int(rec.get("decision_as_of_ms") or 0)
         obs_ts = int(rec.get("observation_bar_open_ms") or (cutoff_ms - MICRO))
+        # timeout_hours is always in wall-clock hours -> express in 60m macro units
         sim = simulate_selected(
             sym, obs_ts, sel, bars_15m, cost,
             timeout_macro_bars=t_macro, macro_minutes=(60 if t_macro else None),

@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN
 import math
+import os
 from pathlib import Path
 from typing import Optional, Protocol
 
@@ -61,9 +62,18 @@ class OneShotPlan:
     new_tp: float
 
 
+def execution_config_path(config_path: Optional[Path | str] = None) -> Path:
+    """Resolve execution.yaml path (explicit arg > env EXECUTION_CONFIG > default)."""
+    raw: Path | str = config_path if config_path is not None else (
+        os.environ.get("EXECUTION_CONFIG") or "config/execution.yaml"
+    )
+    p = Path(raw)
+    return p if p.is_absolute() else (Path(resolve_project_root()) / p)
+
+
 def load_heartbeat_config(config_path: Optional[Path | str] = None) -> HeartbeatConfig:
     """Load adaptive live heartbeat cadence from ``config/execution.yaml -> heartbeat``."""
-    p = Path(config_path) if config_path is not None else (Path(resolve_project_root()) / "config" / "execution.yaml")
+    p = execution_config_path(config_path)
     if not p.is_file():
         return HeartbeatConfig()
     raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
@@ -91,7 +101,7 @@ def load_heartbeat_config(config_path: Optional[Path | str] = None) -> Heartbeat
 
 def load_cancel_pending_on_tp_hit(config_path: Optional[Path | str] = None) -> bool:
     """Return whether unfilled LIMIT orders should be cancelled if price reaches TP first."""
-    p = Path(config_path) if config_path is not None else (Path(resolve_project_root()) / "config" / "execution.yaml")
+    p = execution_config_path(config_path)
     if not p.is_file():
         return True
     raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
@@ -104,7 +114,7 @@ def load_cancel_pending_on_tp_hit(config_path: Optional[Path | str] = None) -> b
 
 
 def load_one_shot_exit_config(config_path: Optional[Path | str] = None) -> OneShotExitConfig:
-    p = Path(config_path) if config_path is not None else (Path(resolve_project_root()) / "config" / "execution.yaml")
+    p = execution_config_path(config_path)
     if not p.is_file():
         return OneShotExitConfig(enabled=False)
     raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}

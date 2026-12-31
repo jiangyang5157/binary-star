@@ -36,6 +36,7 @@ from .input import (
     build_llm_prompt_payload,
     build_llm_strategy_input,
     canonical_json,
+    htf_label_for_macro,
     make_account_context,
     normalize_payload_profile,
     sha256_text,
@@ -72,9 +73,101 @@ def _sanitize_public_params(params: dict) -> dict:
     return {k: v for k, v in (params or {}).items() if k not in ("base_url", "fallback")}
 
 
-def load_prompt_text(cfg: dict) -> str:
-    p = Path(resolve_project_root()) / cfg["prompt_path"]
-    return p.read_text(encoding="utf-8")
+def render_prompt_text(
+    raw_text: str,
+    *,
+    cfg: Optional[dict] = None,
+    lcfg: Optional[dict] = None,
+    input_payload: Optional[dict] = None,
+) -> str:
+    """Render parameterized ``{{var}}`` placeholders in a prompt template from active runtime config.
+
+    Static prompts without ``{{`` placeholders (such as ``llm_strategy_v1.md`` and ``llm_strategy_v2.md``)
+    pass through byte-for-byte unchanged.
+    """
+    if "{{" not in raw_text:
+        return raw_text
+    from src.execution.exit_policies import load_one_shot_exit_config
+    from src.pipeline.forecast.view import view_targets_for_cfg
+    from .validation import load_hard_guard_config
+
+    eff_cfg = cfg or load_system_config()
+    micro_tf, _micro_ms, macro_tf, macro_ms = _resolve_profile_tfs(eff_cfg)
+    htf_tf = htf_label_for_macro(macro_ms)
+    hg_cfg = load_hard_guard_config()
+    os_cfg = load_one_shot_exit_config()
+
+    valid_min_h = max(1, int(round(macro_ms / HOUR)))
+    valid_max_h = max(valid_min_h, int(round(hg_cfg.max_limit_valid_hours(macro_ms))))
+    typ_min_h = max(valid_min_h, (4 if valid_min_h == 1 else 3) * valid_min_h)
+    typ_max_h = min(valid_max_h, 12 * valid_min_h)
+
+    fc_targets: list[str] = []
+    if isinstance(input_payload, dict):
+        raw_t = ((input_payload.get("forecast") or {}).get("targets")) or []
+        fc_targets = [str(t.get("target_id")) for t in raw_t if isinstance(t, dict) and t.get("target_id")]
+    if not fc_targets:
+        fc_targets = list(view_targets_for_cfg(eff_cfg))
+    range_targets = [t for t in fc_targets if t.startswith("range_")]
+    stop_range_target = "range_24h" if "range_24h" in range_targets else (range_targets[0] if range_targets else "range_24h")
+    tp_range_target = range_targets[-1] if range_targets else "range_72h"
+    fc_list_md = ", ".join(f"`{t}`" for t in fc_targets)
+
+    if os_cfg.enabled and os_cfg.partial_frac > 0:
+        p_pct = int(round(os_cfg.partial_frac * 100))
+        r_pct = max(0, 100 - p_pct)
+        one_shot_rule = (
+            f"At `+{os_cfg.trigger_r:.1f}R` unrealized profit, {p_pct}% of the position is closed at market to lock profit, "
+            f"stop-loss is moved to `+{os_cfg.be_offset_r:.2f}R` (fee-covered breakeven), and the remaining {r_pct}% runner "
+            f"targets `max(take_profit, {os_cfg.min_runner_tp_r:.1f}R)`."
+        )
+    elif os_cfg.enabled:
+        one_shot_rule = (
+            f"At `+{os_cfg.trigger_r:.1f}R` unrealized profit, stop-loss is moved to `+{os_cfg.be_offset_r:.2f}R` "
+            "(fee-covered breakeven) while holding 100% of the position to `take_profit`."
+        )
+    else:
+        one_shot_rule = "Positions use fixed SL/TP OCO only (no partial take-profit or automated breakeven move)."
+
+    values = {
+        "micro_tf": micro_tf,
+        "macro_tf": macro_tf,
+        "htf_tf": htf_tf,
+        "valid_min_hours": str(valid_min_h),
+        "valid_max_hours": str(valid_max_h),
+        "valid_typical_min_hours": str(typ_min_h),
+        "valid_typical_max_hours": str(typ_max_h),
+        "forecast_target_list": fc_list_md,
+        "stop_range_target": stop_range_target,
+        "tp_range_target": tp_range_target,
+        "hard_guard_max_fee_r": f"{hg_cfg.max_fee_r:g}",
+        "hard_guard_min_rr_gross": f"{hg_cfg.min_rr_gross:.1f}" if float(hg_cfg.min_rr_gross).is_integer() else f"{hg_cfg.min_rr_gross:g}",
+        "hard_guard_min_rr_net": f"{hg_cfg.min_rr_net:g}",
+        "hard_guard_max_stop_pct": f"{hg_cfg.max_stop_distance_pct:g}%",
+        "hard_guard_max_limit_pct": f"{hg_cfg.max_limit_distance_pct:g}%",
+        "one_shot_rule": one_shot_rule,
+        "one_shot_trigger_r": f"+{os_cfg.trigger_r:.1f}R",
+        "one_shot_runner_r": f"{os_cfg.min_runner_tp_r:.1f}R",
+    }
+
+    def _sub(match: re.Match[str]) -> str:
+        key = match.group(1).strip()
+        if key not in values:
+            raise ValueError(f"unknown prompt template placeholder: {{{{{key}}}}}")
+        return values[key]
+
+    return re.sub(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}", _sub, raw_text)
+
+
+def load_prompt_text(
+    lcfg: dict,
+    *,
+    cfg: Optional[dict] = None,
+    input_payload: Optional[dict] = None,
+) -> str:
+    p = Path(resolve_project_root()) / lcfg["prompt_path"]
+    raw = p.read_text(encoding="utf-8")
+    return render_prompt_text(raw, cfg=cfg, lcfg=lcfg, input_payload=input_payload)
 
 
 def prompt_hash(text: str) -> str:
@@ -129,7 +222,7 @@ def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
     account_context = make_account_context(risk_pct, cap_usdt, symbol=symbol, open_orders=open_orders)
     inp = build_llm_strategy_input(symbol, view, obs, cfg, include_forecast=include_forecast,
                                    account_context=account_context)
-    prompt_text = load_prompt_text(lcfg)
+    prompt_text = load_prompt_text(lcfg, cfg=cfg, input_payload=inp)
     ph = prompt_hash(prompt_text)
     prompt_id = str(lcfg.get("prompt_id") or PROMPT_ID)
     payload_profile = normalize_payload_profile(lcfg.get("payload_profile"))
@@ -380,8 +473,12 @@ def finalize_model_response(symbol: str, record: dict, content, *,
 
     eff_macro_ms = _resolve_macro_ms(None, inp)
     hg_cfg = _resolve_hard_guard(None, None, None)
+    min_valid_h = max(1, int(round(eff_macro_ms / HOUR)))
     struct_max_vh = max(MAX_VALID_FOR_HOURS, int(-(-hg_cfg.max_limit_valid_hours(eff_macro_ms) // 1)))
-    val = validate_proposal(parsed, inp["reference_price"], max_valid_for_hours=struct_max_vh)
+    val = validate_proposal(
+        parsed, inp["reference_price"],
+        min_valid_for_hours=min_valid_h, max_valid_for_hours=struct_max_vh,
+    )
     record["validation"] = val
     record["decision"] = parsed
     # Validation is advisory: keep the ticket/facts/sizing available for a

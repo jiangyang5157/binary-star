@@ -94,14 +94,16 @@ def test_floor_qty_never_rounds_up():
 
 
 def test_plan_otoco_risk_sized_and_explicit_qty():
+    from src.pipeline.symbol_config import execution_symbol_for
+    exp_btc = execution_symbol_for("BTCUSDT")
     client = _FakeMarginClient(ticker=49040.8)
     plan = plan_otoco(
         "BTCUSDT", "long",
         entry=48500.0, stop_loss=47900.0, take_profit=50000.0,
         cap_usdt=800.0, risk_pct=1.0, client=client,
     )
-    # BTCUSDT routes through execution_symbol_for() -> BTCFDUSD
-    assert plan["symbol"] == "BTCFDUSD"
+    # BTCUSDT routes through execution_symbol_for()
+    assert plan["symbol"] == exp_btc
     assert plan["side"] == "LONG"
     assert plan["order_side"] == "BUY"
     # effective risk/unit = 600 + 10 slip + 72.75 fee = 682.75 → floor(8/682.75, 4) = 0.0117
@@ -113,9 +115,9 @@ def test_plan_otoco_risk_sized_and_explicit_qty():
 
     res = execute_otoco(plan, client=client)
     assert res["submitted"] is True
-    assert res["symbol"] == "BTCFDUSD"
+    assert res["symbol"] == exp_btc
     assert res["order_list_id"] == 998877
-    assert client.otoco_calls[0]["symbol"] == "BTCFDUSD"
+    assert client.otoco_calls[0]["symbol"] == exp_btc
     assert client.otoco_calls[0]["qty"] == 0.0117
     assert client.otoco_calls[0]["side"] == "BUY"
 
@@ -167,11 +169,13 @@ def test_plan_attach_oco_rejects_live_price_outside_bracket():
 
 
 def test_cancel_open_orders_routes_scope():
+    from src.pipeline.symbol_config import execution_symbol_for
+    exp_btc = execution_symbol_for("BTCUSDT")
     client = _FakeMarginClient()
     r1 = cancel_open_orders("BTCUSDT", order_list_id=12345, client=client)
     assert r1["scope"] == "order_list:12345"
-    assert r1["symbol"] == "BTCFDUSD"
-    assert client.cancel_list_calls == [("BTCFDUSD", 12345)]
+    assert r1["symbol"] == exp_btc
+    assert client.cancel_list_calls == [(exp_btc, 12345)]
 
     r2 = cancel_open_orders("BTCFDUSD", client=client)
     assert r2["scope"] == "all_symbol_orders"
@@ -212,6 +216,8 @@ def test_plan_otoco_short_and_execute_otoco_missing_order_list_id():
 
 
 def test_close_position_market_long_short_flat_and_errors():
+    from src.pipeline.symbol_config import execution_symbol_for
+    exp_btc = execution_symbol_for("BTCUSDT")
     # 1) LONG with open orders: cancels orders first, floors qty, sends SELL MARKET AUTO_REPAY
     pos_l = _FakePos("BTCUSDT", "BTC", "USDT", net_qty=0.01239, borrowed=0.0, free=0.01239, locked=0.0)
     c1 = _FakeMarginClient(ticker=49000.0, pos=pos_l, open_orders=[{"orderId": 1}])
@@ -221,9 +227,9 @@ def test_close_position_market_long_short_flat_and_errors():
     assert r1["order_side"] == "SELL"
     assert r1["qty"] == 0.0123
     assert r1["order_id"] == 555111
-    assert r1["symbol"] == "BTCFDUSD"
-    assert c1.cancel_all_calls == ["BTCFDUSD"]
-    assert c1.client.margin_orders[0]["symbol"] == "BTCFDUSD"
+    assert r1["symbol"] == exp_btc
+    assert c1.cancel_all_calls == [exp_btc]
+    assert c1.client.margin_orders[0]["symbol"] == exp_btc
     assert c1.client.margin_orders[0]["side"] == "SELL"
     assert c1.client.margin_orders[0]["sideEffectType"] == "AUTO_REPAY"
 
