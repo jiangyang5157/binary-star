@@ -346,7 +346,7 @@
           } else if (activeStage === "forecast") {
             tone = "info"; stroke = "#38bdf8";
             headTag = "TIMESFM";
-            line1 = "Running TimesFM 3.0 forecast…";
+            line1 = "Running TimesFM forecast…";
             line2 = "Computing P10–P90 volatility";
           } else if (activeStage === "gate") {
             tone = "info"; stroke = "#2dd4bf";
@@ -610,16 +610,16 @@
           '<defs><radialGradient id="nf-idle-core"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient></defs>' +
           '<g opacity="0.6">' +
             '<path d="' + chamferPath(20, 92, 102, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
-            '<text x="71" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">' + esc(((model.tfInfo && model.tfInfo.feedLabel) || "15M/1H") + " FEED") + '</text>' +
-            '<text x="71" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">STANDBY</text>' +
+            '<text x="71" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">FEED</text>' +
+            '<text x="71" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">' + esc((model.tfInfo && model.tfInfo.feedLabel) || "15M/1H") + '</text>' +
             '<line x1="122" y1="120" x2="156" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
-            '<path d="' + chamferPath(156, 92, 104, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
-            '<text x="208" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">TIMESFM 3.0</text>' +
-            '<text x="208" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">IDLE</text>' +
-            '<line x1="260" y1="120" x2="294" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
-            '<path d="' + chamferPath(294, 92, 92, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
-            '<text x="340" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">GATE</text>' +
-            '<text x="340" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">IDLE</text>' +
+            '<path d="' + chamferPath(156, 92, 92, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
+            '<text x="202" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">GATE</text>' +
+            '<text x="202" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">IDLE</text>' +
+            '<line x1="248" y1="120" x2="282" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
+            '<path d="' + chamferPath(282, 92, 104, 56, 9) + '" fill="rgba(7,13,24,0.92)" stroke="#2c415e" stroke-width="1.3"/>' +
+            '<text x="334" y="116" text-anchor="middle" font-size="11.5" font-weight="700" fill="#8ea4c2">TIMESFM</text>' +
+            '<text x="334" y="134" text-anchor="middle" font-size="10.5" fill="#5e7491" class="mono">IDLE</text>' +
             '<line x1="386" y1="120" x2="430" y2="120" stroke="#2c415e" stroke-width="1.5" stroke-dasharray="4 5"/>' +
             '<circle cx="484" cy="120" r="64" fill="url(#nf-idle-core)"/>' +
             '<circle cx="484" cy="120" r="50" fill="rgba(7,13,24,0.94)" stroke="#334c6e" stroke-width="1.4" stroke-dasharray="14 6"/>' +
