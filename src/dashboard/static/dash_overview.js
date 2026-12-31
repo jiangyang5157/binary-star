@@ -883,13 +883,22 @@
         hbDot.classList.toggle("is-infer", hbMode === "infer");
       }
       if (hbTxt) {
-        var cadLbl = model.anyLlmInfer
+        var stageLbl = model.anyLlmInfer
           ? "LLM thinking"
           : (model.anyForecastRun ? "TimesFM forecast"
             : (model.anyGateCheck ? "Gate check"
-              : (model.anyFeedSync ? "Feed sync"
-                : (model.anyFastTick ? (Math.round(model.minActiveTick || 5) + "s active") : "15s live"))));
-        hbTxt.textContent = cadLbl + " · " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+              : (model.anyFeedSync ? "Feed sync" : "")));
+        var nowStr = new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+        var tf = resolveTimeframe(lastLive);
+        if (stageLbl) {
+          hbTxt.textContent = stageLbl + " · " + nowStr;
+        } else {
+          var hi = nextMacroInfo(tf);
+          hbTxt.innerHTML = '<span id="ov-macro-cd" class="mono">Next ' + esc(tf.macro || "1h") + ' · ' + esc(hi.text) + '</span> · ' + esc(nowStr);
+        }
+        if (hbWrap) {
+          hbWrap.title = "Countdown to next " + (tf.macro || "1h") + " macro bar close + last /api/live refresh time (auto-refreshes every 15s while visible).";
+        }
       }
       if (!starfield && FX.createStarfield) {
         starfield = FX.createStarfield(document.getElementById("ov-star-canvas"));
@@ -900,7 +909,8 @@
 
     function tickCountdowns() {
       if (document.hidden || !lastLive) return;
-      var hi = nextMacroInfo(resolveTimeframe(lastLive));
+      var tf = resolveTimeframe(lastLive);
+      var hi = nextMacroInfo(tf);
       var dCirc = Math.round(2 * Math.PI * 28);
       var dDash = Math.max(12, Math.round(hi.pct * dCirc));
       var mCirc = Math.round(2 * Math.PI * 19);
@@ -909,6 +919,8 @@
       document.querySelectorAll("[data-cd-ring]").forEach(function (el) { el.setAttribute("stroke-dasharray", dDash + " " + dCirc); });
       document.querySelectorAll("[data-cd-mtxt]").forEach(function (el) { el.textContent = hi.text; });
       document.querySelectorAll("[data-cd-mring]").forEach(function (el) { el.setAttribute("stroke-dasharray", mDash + " " + mCirc); });
+      var ovCd = document.getElementById("ov-macro-cd");
+      if (ovCd) ovCd.textContent = "Next " + (tf.macro || "1h") + " · " + hi.text;
     }
 
     async function load(isAuto) {

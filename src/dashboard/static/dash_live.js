@@ -658,7 +658,7 @@
       renderModeBar(d);
       document.getElementById("v2-banner").innerHTML = "";
       var sessions = d.sessions || {}; symbolList = d.symbols || []; window.__liveSessions = sessions; window.__liveTimeframe = d.timeframe || null;
-      var upd = document.getElementById("live-updated"); if (upd) { upd.innerHTML = '<span class="live-hb-dot ping"></span><span id="live-macro-cd" class="live-macro-cd mono">' + esc(fmtMacroCountdown()) + '</span> · refreshed ' + esc(new Date().toLocaleTimeString()) + ' · auto 15s'; upd.title = "Countdown to next macro bar close (from active timeframe profile) + client-side /api/live refresh freshness (auto-refreshes every 15s while visible)."; }
+      var upd = document.getElementById("live-updated"); if (upd) { upd.innerHTML = '<span class="live-hb-dot ping"></span><span id="live-macro-cd" class="live-macro-cd mono">' + esc(fmtMacroCountdown()) + '</span> · refreshed ' + esc(new Date().toLocaleTimeString()); upd.title = "Countdown to next macro bar close (from active timeframe profile) + client-side /api/live refresh freshness (auto-refreshes every 15s while visible)."; }
       presetsDoc = d.presets || {active_preset: "default", preset_names: ["default"], symbols: {}};
       var presetSyms = (presetsDoc && presetsDoc.symbols) || {};
       symbolList.forEach(function (sym) {
