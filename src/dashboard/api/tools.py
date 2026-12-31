@@ -499,6 +499,26 @@ async def llm_strategy_import_chat(req: LLMChatImportRequest) -> dict[str, Any]:
     return {"record": rec}
 
 
+@router.post("/llm-strategy/discard-chat")
+async def llm_strategy_discard_chat(symbol: str = "XAUTUSDT", request_id: str = "") -> dict[str, Any]:
+    """Dismiss a pending manual chat prompt draft so stale requests stop prompting on /tools."""
+    from src.pipeline.llm_strategy.chat import discard_chat_request
+    from src.pipeline.forecast.view import supported_symbols
+    from src.utils.symbol_utils import resolve_symbol
+
+    try:
+        sym = resolve_symbol(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if sym not in supported_symbols():
+        raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
+    rid = str(request_id or "").strip()
+    if not rid:
+        raise HTTPException(status_code=422, detail="request_id is required")
+    discarded = await asyncio.to_thread(discard_chat_request, sym, rid)
+    return {"discarded": bool(discarded), "symbol": sym, "request_id": rid}
+
+
 @router.post("/llm-strategy/submit-live")
 async def llm_strategy_submit_live(req: LLMSubmitLiveRequest) -> dict[str, Any]:
     """Submit one user-confirmed LLM LIMIT as an independent OTOCO ticket.

@@ -63,6 +63,20 @@ def latest_pending_chat_request(symbol: str, cfg: Optional[dict] = None) -> Opti
     return None
 
 
+def discard_chat_request(symbol: str, request_id: str, cfg: Optional[dict] = None) -> bool:
+    """Mark an un-imported pending chat request as discarded so /tools no longer prompts for it."""
+    p = _request_path(symbol, request_id, cfg)
+    req = read_json(p, default=None)
+    if not isinstance(req, dict) or req.get("schema") != REQUEST_SCHEMA:
+        return False
+    if req.get("status") != "awaiting_chat":
+        return False
+    req["status"] = "discarded"
+    req["discarded_at"] = now_iso()
+    write_json(p, req)
+    return True
+
+
 def build_chat_bundle(messages: list[dict[str, str]]) -> str:
     """Wrap the exact API system/user messages for single-input chat interfaces."""
     system = "\n".join(str(m.get("content") or "") for m in messages if m.get("role") == "system")

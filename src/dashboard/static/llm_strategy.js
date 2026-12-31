@@ -321,7 +321,8 @@
       '<div class="small muted">decision as of ' + esc(ts(q.decision_as_of_ms)) +
       ' · input ' + esc(String(q.input_hash || "").slice(0, 16)) + '…</div>' +
       pendingSizingHtml(q) +
-      '<div class="ls-chat-actions"><button type="button" class="btn sm" id="ls-chat-copy">复制完整 prompt</button></div>' +
+      '<div class="ls-chat-actions"><button type="button" class="btn sm" id="ls-chat-copy">复制完整 prompt</button> ' +
+      '<button type="button" class="btn sm" id="ls-chat-discard" title="丢弃此未导入草稿">丢弃草稿</button></div>' +
       '<textarea id="ls-chat-reply" rows="5" placeholder="粘贴 chat 返回的原始 JSON（不要改写）"></textarea>' +
       '<div class="ls-chat-submit"><button type="button" class="btn sm primary" id="ls-chat-import">导入回复</button>' +
       '<span class="small muted" id="ls-chat-msg"></span></div>' +
@@ -331,6 +332,18 @@
       copyText(q.chat_bundle_text).then(function () {
         document.getElementById("ls-chat-msg").textContent = "已复制到剪贴板。";
       }).catch(function (e) { document.getElementById("ls-chat-msg").textContent = "复制失败：" + e; });
+    };
+    var discBtn = document.getElementById("ls-chat-discard");
+    if (discBtn) discBtn.onclick = function () {
+      var msg = document.getElementById("ls-chat-msg");
+      discBtn.disabled = true;
+      fetch("/api/tools/llm-strategy/discard-chat?symbol=" + encodeURIComponent(q.symbol) + "&request_id=" + encodeURIComponent(q.request_id), { method: "POST" })
+        .then(readResp).then(function (res) {
+          if (!res.ok) { if (msg) msg.textContent = (res.body && res.body.detail) || ("HTTP " + res.status); discBtn.disabled = false; return; }
+          currentChatRequest = null;
+          renderChatRequest();
+          notice.textContent = "已丢弃未导入的 chat 草稿。";
+        }).catch(function (e) { if (msg) msg.textContent = String(e && e.message || e); discBtn.disabled = false; });
     };
     document.getElementById("ls-chat-import").onclick = function () {
       var raw = document.getElementById("ls-chat-reply").value;
@@ -376,9 +389,20 @@
     if (!liveInfo) { b.disabled = true; note.textContent = "读取 Live 状态…"; return; }
     if (!liveInfo.available) {
       b.disabled = true;
+      note.className = "small muted";
       note.textContent = "LIVE 未配置：缺少 Binance credentials。";
       return;
     }
+    var recSym = currentRecord && currentRecord.symbol ? String(currentRecord.symbol).toUpperCase() : "";
+    var liveMap = (liveInfo.live_sessions || liveInfo.sessions || {});
+    var symSess = recSym ? (liveMap[recSym] || null) : null;
+    if (symSess && (symSess.running || symSess.stopping || symSess.position || symSess.pending)) {
+      b.disabled = true;
+      note.className = "small warn";
+      note.textContent = "防误触已拦截：" + recSym + " 的 LiveLoop 正在运行（或有在途仓位/挂单），请先到 /live 停止该品种再手动下单。";
+      return;
+    }
+    note.className = "small muted";
     if (currentSubmission && currentSubmission.run_id === currentRecord.run_id) {
       if (currentSubmission.status === "rejected" && currentSubmission.retryable === true) {
         b.disabled = false;

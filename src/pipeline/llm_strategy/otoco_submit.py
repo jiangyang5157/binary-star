@@ -100,6 +100,16 @@ def submit_otoco_order(record: dict, *, now_ms: Optional[int] = None,
             raise LiveSubmitError("LIVE is not configured (Binance credentials missing)")
         cfg = load_system_config()
         symbol = str(record.get("symbol") or "").upper()
+        status_fn = getattr(live_loop_module, "live_status", None)
+        live_sessions = status_fn() if callable(status_fn) else {}
+        sess = live_sessions.get(symbol) if isinstance(live_sessions, dict) else None
+        if isinstance(sess, dict) and (
+            sess.get("running") or sess.get("stopping") or sess.get("position") or sess.get("pending")
+        ):
+            raise LiveSubmitError(
+                f"{symbol} has an active LiveLoop session (running/open/pending); "
+                "stop it on /live before submitting a manual OTOCO order"
+            )
         run_id = str(record.get("run_id") or "")
         existing = read_submission(symbol, run_id, cfg)
         if existing is not None and not is_retryable_rejected(existing):
