@@ -135,6 +135,33 @@ def main() -> int:
     except Exception as e:  # noqa: BLE001
         errors.append(f"execution.yaml: {e}")
 
+    # Validate optional per-profile llm_strategy.yaml / execution.yaml overrides
+    for pid in _profile.list_profiles():
+        pdir = ROOT / "config" / "timeframes" / pid
+        if (pdir / "llm_strategy.yaml").is_file():
+            try:
+                pllm = load_llm_strategy_config(profile_id=pid)
+                ppath = ROOT / str(pllm.get("prompt_path") or "")
+                if not ppath.is_file():
+                    errors.append(f"profile[{pid}] llm_strategy.yaml prompt_path missing: {ppath}")
+                load_light_gate_config(profile_id=pid)
+                load_hard_guard_config(profile_id=pid)
+                print(f"profile_override: {pid} llm_strategy OK (prompt={pllm.get('prompt_id')})")
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"profile[{pid}] llm_strategy.yaml: {e}")
+        if (pdir / "execution.yaml").is_file():
+            try:
+                from src.execution.exit_policies import load_cancel_pending_on_tp_hit, load_heartbeat_config
+                pos = load_one_shot_exit_config(profile_id=pid)
+                load_cancel_pending_on_tp_hit(profile_id=pid)
+                phb = load_heartbeat_config(profile_id=pid)
+                print(
+                    f"profile_override: {pid} execution OK "
+                    f"(one_shot={pos.enabled} heartbeat={phb.idle_tick_seconds:g}s/{phb.active_tick_seconds:g}s)"
+                )
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"profile[{pid}] execution.yaml: {e}")
+
     # Forecast input & model specs + LLM universe coverage
     try:
         fc_syms = list(supported_symbols())

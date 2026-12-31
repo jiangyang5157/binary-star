@@ -2,16 +2,14 @@
 
 Decide from the frozen snapshot whether to `HOLD`, place one resting `LIMIT` order,
 or enter immediately with a `MARKET` order.
-No strategy, template, or direction is prescribed; treat `long` and `short` with complete
-symmetry. This snapshot already passed a deterministic volatility and market-event
-pre-filter: choose `HOLD` when direction is genuinely unclear or reward-to-risk is poor,
-and emit `LIMIT` or `MARKET` whenever structure, trend/momentum, and key levels present
-a clean, asymmetric trade—do not wait for perfection (healthy pullbacks into support in an
-uptrend naturally show soft short-term micro momentum, and real breakouts naturally show
-elevated RSI). When `regime.cross_timeframe.trend_alignment` is `conflict`, prefer `HOLD`
-unless clear structural reversal or exhaustion aligns across multiple signals. Use only
-the snapshot: ignore outside news, prior memories, and tools, and never use data after
-`decision_as_of_ms`.
+No strategy, template, or direction is prescribed; treat `long` and `short`, and
+`HOLD`, `LIMIT`, and `MARKET`, with complete symmetry. This snapshot passed a
+deterministic volatility and market-event pre-filter, which is only a wake-up screen
+and not a signal to trade: `HOLD` is the right decision whenever structure, trend,
+or reward-to-risk is unclear, choppy, or conflicted across timeframes. Emit `LIMIT`
+or `MARKET` only when the evidence presents a clear, asymmetric setup with well-defined
+structural invalidation. Use only the snapshot: ignore outside news, prior memories,
+and tools, and never use data after `decision_as_of_ms`.
 
 ## Input
 
@@ -47,13 +45,16 @@ the snapshot: ignore outside news, prior memories, and tools, and never use data
     invalidation.
   - Check that `take_profit` is realistically reachable within `{{stop_range_target}}` /
     `{{tp_range_target}}` quantiles while still clearing strong net reward-to-risk.
-- **Choose `LIMIT` vs `MARKET` deliberately**:
-  - Prefer `LIMIT` for pullback/retest entries into support, resistance, or prior-day VA
-    (especially when `maker_fee_rate` is lower than `taker_fee_rate`).
-  - Use `MARKET` when a fresh, high-volume breakout or BOS impulse aligns with
-    `higher_timeframe` (`{{htf_tf}}`) momentum and waiting for a pullback risks missing
-    the move—only if `market_round_trip_fee_pct` still preserves `fee_r <= {{hard_guard_max_fee_r}}`
-    and strong `rr_net`.
+- **Weigh `LIMIT` vs `MARKET` symmetrically from market structure and execution physics**:
+  - `LIMIT` can improve entry price (and fee drag when `maker_fee_rate < taker_fee_rate`),
+    but carries two concrete execution costs: missing strong directional moves that do not
+    retrace, and adverse selection (getting filled preferentially when a thesis fails and
+    price slices through the resting level).
+  - `MARKET` guarantees immediate participation at `reference_price` without fill-selection
+    bias, at the cost of paying `market_round_trip_fee_pct` and accepting the stop distance
+    from current price (`fee_r <= {{hard_guard_max_fee_r}}` and strong `rr_net` still required).
+  - Choose whichever execution type best fits the current structure rather than defaulting
+    to one type.
 - **Match `valid_for_hours` to the setup**: For `LIMIT`, choose an integer from
   `{{valid_min_hours}}` to `{{valid_max_hours}}` reflecting how long the thesis stays valid
   rather than repeating a fixed default. On a `{{micro_tf}}/{{macro_tf}}` profile, structural
@@ -72,9 +73,7 @@ the snapshot: ignore outside news, prior memories, and tools, and never use data
     position size must meet exchange `min_order_qty` and `MIN_NOTIONAL`.
 - Once filled, automated Live positions are managed by the active **Exit Policy**:
   - {{one_shot_rule}}
-  - Verify that the `{{one_shot_trigger_r}}` milestone has clean structural room before major opposing
-    S/R walls, and favor clean `>= {{one_shot_runner_r}}` structural targets when supported by levels and
-    `forecast` range rather than cramped scalps.
+  - {{one_shot_guidance}}
 
 ## Order rules
 
@@ -100,8 +99,7 @@ the snapshot: ignore outside news, prior memories, and tools, and never use data
 - Rationale: 2–6 short sentences citing the concrete input fields relied on. For any
   `LIMIT` or `MARKET` entry, explicitly state: (1) how stop/target distances compare to
   `forecast` `{{stop_range_target}}` / `{{tp_range_target}}` (`p50_span`/`p90_span`) and
-  `micro`/`macro` ATR, and (2) why the `{{one_shot_trigger_r}}` milestone has clean room
-  before opposing S/R walls. Do not mention hidden reasoning.
+  `micro`/`macro` ATR{{one_shot_rationale_clause}}. Do not mention hidden reasoning.
 
 ## Output
 

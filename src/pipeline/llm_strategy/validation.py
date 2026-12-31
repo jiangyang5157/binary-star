@@ -518,11 +518,15 @@ def parse_hard_guard_config(raw_doc: Optional[dict]) -> HardGuardConfig:
     )
 
 
-def load_hard_guard_config(path: Optional[str] = None) -> HardGuardConfig:
+def load_hard_guard_config(
+    path: Optional[str] = None,
+    *,
+    profile_id: Optional[str] = None,
+) -> HardGuardConfig:
     """Load HardGuardConfig from `config/llm_strategy.yaml` (`hard_guard:` section)."""
     from .contract import load_llm_strategy_config
 
-    return parse_hard_guard_config(load_llm_strategy_config(path))
+    return parse_hard_guard_config(load_llm_strategy_config(path, profile_id=profile_id))
 
 
 def _resolve_hard_guard(

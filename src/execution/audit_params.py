@@ -3,13 +3,10 @@ from __future__ import annotations
 
 from typing import Optional
 
-import yaml
 
-
-def taker_fee_rate(path: Optional[str] = None) -> float:
-    from src.execution.exit_policies import execution_config_path
-    p = execution_config_path(path)
-    cfg = yaml.safe_load(p.read_text(encoding="utf-8")) or {} if p.exists() else {}
+def taker_fee_rate(path: Optional[str] = None, *, profile_id: Optional[str] = None) -> float:
+    from src.execution.exit_policies import load_execution_config
+    cfg = load_execution_config(path, profile_id=profile_id)
     return float(cfg.get("taker_fee_rate", 0.001) or 0.0)
 
 

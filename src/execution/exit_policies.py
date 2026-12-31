@@ -14,12 +14,13 @@ v2: OneShotPartialBePolicy — LiveLoop-only one-shot exit management (configure
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN
 import math
 import os
 from pathlib import Path
-from typing import Optional, Protocol
+from typing import Any, Optional, Protocol
 
 import yaml
 
@@ -62,8 +63,18 @@ class OneShotPlan:
     new_tp: float
 
 
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    out = copy.deepcopy(base)
+    for k, v in (override or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
 def execution_config_path(config_path: Optional[Path | str] = None) -> Path:
-    """Resolve execution.yaml path (explicit arg > env EXECUTION_CONFIG > default)."""
+    """Resolve explicit or default execution.yaml path."""
     raw: Path | str = config_path if config_path is not None else (
         os.environ.get("EXECUTION_CONFIG") or "config/execution.yaml"
     )
@@ -71,12 +82,47 @@ def execution_config_path(config_path: Optional[Path | str] = None) -> Path:
     return p if p.is_absolute() else (Path(resolve_project_root()) / p)
 
 
-def load_heartbeat_config(config_path: Optional[Path | str] = None) -> HeartbeatConfig:
-    """Load adaptive live heartbeat cadence from ``config/execution.yaml -> heartbeat``."""
-    p = execution_config_path(config_path)
-    if not p.is_file():
+def load_execution_config(
+    config_path: Optional[Path | str] = None,
+    *,
+    profile_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Load execution.yaml with optional ``config/timeframes/<profile>/execution.yaml`` override.
+
+    Precedence:
+      1. Explicit ``config_path`` argument or ``EXECUTION_CONFIG`` env var -> load that file directly.
+      2. Otherwise: ``config/execution.yaml`` deep-merged with optional
+         ``config/timeframes/<active_profile>/execution.yaml`` (matching ``observation.yaml``).
+    """
+    if config_path is not None or os.environ.get("EXECUTION_CONFIG"):
+        p = execution_config_path(config_path)
+        return (yaml.safe_load(p.read_text(encoding="utf-8")) or {}) if p.is_file() else {}
+
+    root = Path(resolve_project_root())
+    base_path = root / "config" / "execution.yaml"
+    raw: dict[str, Any] = (yaml.safe_load(base_path.read_text(encoding="utf-8")) or {}) if base_path.is_file() else {}
+    pid = str(profile_id).strip() if profile_id else ""
+    if not pid:
+        from src.pipeline import profile as _profile
+        pid = _profile.profile_id_of()
+    ov_path = root / "config" / "timeframes" / pid / "execution.yaml"
+    if ov_path.is_file():
+        ov = yaml.safe_load(ov_path.read_text(encoding="utf-8")) or {}
+        if not isinstance(ov, dict):
+            raise ValueError(f"{ov_path}: execution override must be a mapping")
+        raw = _deep_merge(raw, ov)
+    return raw
+
+
+def load_heartbeat_config(
+    config_path: Optional[Path | str] = None,
+    *,
+    profile_id: Optional[str] = None,
+) -> HeartbeatConfig:
+    """Load adaptive live heartbeat cadence from ``execution.yaml -> heartbeat``."""
+    raw = load_execution_config(config_path, profile_id=profile_id)
+    if not raw:
         return HeartbeatConfig()
-    raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     sec = raw.get("heartbeat")
     if sec is None:
         return HeartbeatConfig()
@@ -99,12 +145,15 @@ def load_heartbeat_config(config_path: Optional[Path | str] = None) -> Heartbeat
     return HeartbeatConfig(idle_tick_seconds=idle_s, active_tick_seconds=active_s)
 
 
-def load_cancel_pending_on_tp_hit(config_path: Optional[Path | str] = None) -> bool:
+def load_cancel_pending_on_tp_hit(
+    config_path: Optional[Path | str] = None,
+    *,
+    profile_id: Optional[str] = None,
+) -> bool:
     """Return whether unfilled LIMIT orders should be cancelled if price reaches TP first."""
-    p = execution_config_path(config_path)
-    if not p.is_file():
+    raw = load_execution_config(config_path, profile_id=profile_id)
+    if not raw:
         return True
-    raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     val = raw.get("cancel_pending_on_tp_hit")
     if val is None:
         return True
@@ -113,11 +162,14 @@ def load_cancel_pending_on_tp_hit(config_path: Optional[Path | str] = None) -> b
     return val
 
 
-def load_one_shot_exit_config(config_path: Optional[Path | str] = None) -> OneShotExitConfig:
-    p = execution_config_path(config_path)
-    if not p.is_file():
+def load_one_shot_exit_config(
+    config_path: Optional[Path | str] = None,
+    *,
+    profile_id: Optional[str] = None,
+) -> OneShotExitConfig:
+    raw = load_execution_config(config_path, profile_id=profile_id)
+    if not raw:
         return OneShotExitConfig(enabled=False)
-    raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     sec = raw.get("one_shot_exit")
     if not isinstance(sec, dict):
         return OneShotExitConfig(enabled=False)

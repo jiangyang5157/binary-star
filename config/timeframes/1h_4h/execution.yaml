@@ -1,0 +1,10 @@
+# 1h/4h timeframe profile override over global config/execution.yaml (deep-merged).
+# Shared fields (taker_fee_rate, cancel_pending_on_tp_hit) are inherited automatically.
+heartbeat:
+  idle_tick_seconds: 30.0
+  active_tick_seconds: 10.0
+
+# 1h/4h baseline starts with Pure TP/SL (no +1R partial/BE shakeout on multi-day swings);
+# tune after offline exit-matrix verification.
+one_shot_exit:
+  enabled: false

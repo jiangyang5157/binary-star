@@ -88,18 +88,20 @@ def render_prompt_text(
     if "{{" not in raw_text:
         return raw_text
     from src.execution.exit_policies import load_one_shot_exit_config
+    from src.pipeline import profile as _profile
     from src.pipeline.forecast.view import view_targets_for_cfg
     from .validation import load_hard_guard_config, parse_hard_guard_config
 
     eff_cfg = cfg or load_system_config()
+    eff_pid = _profile.profile_id_of(eff_cfg)
     micro_tf, _micro_ms, macro_tf, macro_ms = _resolve_profile_tfs(eff_cfg)
     htf_tf = htf_label_for_macro(macro_ms)
     hg_cfg = (
         parse_hard_guard_config(lcfg)
         if isinstance(lcfg, dict) and lcfg.get("hard_guard") is not None
-        else load_hard_guard_config()
+        else load_hard_guard_config(profile_id=eff_pid)
     )
-    os_cfg = load_one_shot_exit_config()
+    os_cfg = load_one_shot_exit_config(profile_id=eff_pid)
 
     valid_min_h = max(1, int(round(macro_ms / HOUR)))
     valid_max_h = max(valid_min_h, int(round(hg_cfg.max_limit_valid_hours(macro_ms))))
@@ -128,13 +130,34 @@ def render_prompt_text(
             f"stop-loss is moved to `+{os_cfg.be_offset_r:.2f}R` (fee-covered breakeven), and the remaining {r_pct}% runner "
             f"targets `max(take_profit, {os_cfg.min_runner_tp_r:.1f}R)`."
         )
+        one_shot_guidance = (
+            f"Verify that the `+{os_cfg.trigger_r:.1f}R` milestone has clean structural room before major opposing "
+            f"S/R walls, and favor clean `>= {os_cfg.min_runner_tp_r:.1f}R` structural targets when supported by levels "
+            "and `forecast` range rather than cramped scalps."
+        )
+        one_shot_rationale_clause = (
+            f", and (2) why the `+{os_cfg.trigger_r:.1f}R` milestone has clean room before opposing S/R walls"
+        )
     elif os_cfg.enabled:
         one_shot_rule = (
             f"At `+{os_cfg.trigger_r:.1f}R` unrealized profit, stop-loss is moved to `+{os_cfg.be_offset_r:.2f}R` "
             "(fee-covered breakeven) while holding 100% of the position to `take_profit`."
         )
+        one_shot_guidance = (
+            f"Verify that the `+{os_cfg.trigger_r:.1f}R` breakeven trigger has clean structural room before major opposing "
+            "S/R walls."
+        )
+        one_shot_rationale_clause = (
+            f", and (2) why the `+{os_cfg.trigger_r:.1f}R` breakeven milestone has clean room before opposing S/R walls"
+        )
     else:
         one_shot_rule = "Positions use fixed SL/TP OCO only (no partial take-profit or automated breakeven move)."
+        one_shot_guidance = (
+            "Ensure the path from entry to `take_profit` has clean structural room before major opposing S/R walls."
+        )
+        one_shot_rationale_clause = (
+            ", and (2) why the chosen entry type (`LIMIT` vs `MARKET`) and path to `take_profit` fit the nearby structure"
+        )
 
     values = {
         "micro_tf": micro_tf,
@@ -153,6 +176,8 @@ def render_prompt_text(
         "hard_guard_max_stop_pct": f"{hg_cfg.max_stop_distance_pct:g}%",
         "hard_guard_max_limit_pct": f"{hg_cfg.max_limit_distance_pct:g}%",
         "one_shot_rule": one_shot_rule,
+        "one_shot_guidance": one_shot_guidance,
+        "one_shot_rationale_clause": one_shot_rationale_clause,
         "one_shot_trigger_r": f"+{os_cfg.trigger_r:.1f}R",
         "one_shot_runner_r": f"{os_cfg.min_runner_tp_r:.1f}R",
     }

@@ -1,6 +1,7 @@
 """Constants and config loading for the LLM single-run research layer."""
 from __future__ import annotations
 
+import copy
 import os
 from pathlib import Path
 from typing import Any, Optional
@@ -25,14 +26,50 @@ OBSERVATION_SLICES = (
 )
 
 
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    out = copy.deepcopy(base)
+    for k, v in (override or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
 def llm_strategy_config_path(path: Optional[str] = None) -> Path:
-    """Resolve llm_strategy.yaml path (explicit arg > env LLM_STRATEGY_CONFIG > default)."""
+    """Resolve explicit or default llm_strategy.yaml path."""
     raw = path if path is not None else (os.environ.get("LLM_STRATEGY_CONFIG") or "config/llm_strategy.yaml")
     p = Path(raw)
     return p if p.is_absolute() else (Path(resolve_project_root()) / p)
 
 
-def load_llm_strategy_config(path: Optional[str] = None) -> dict[str, Any]:
-    p = llm_strategy_config_path(path)
-    cfg = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+def load_llm_strategy_config(
+    path: Optional[str] = None,
+    *,
+    profile_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Load llm_strategy.yaml with optional ``config/timeframes/<profile>/llm_strategy.yaml`` override.
+
+    Precedence:
+      1. Explicit ``path`` argument or ``LLM_STRATEGY_CONFIG`` env var -> load that file directly.
+      2. Otherwise: ``config/llm_strategy.yaml`` deep-merged with optional
+         ``config/timeframes/<active_profile>/llm_strategy.yaml`` (matching ``observation.yaml``).
+    """
+    if path is not None or os.environ.get("LLM_STRATEGY_CONFIG"):
+        p = llm_strategy_config_path(path)
+        return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+
+    root = Path(resolve_project_root())
+    base_path = root / "config" / "llm_strategy.yaml"
+    cfg: dict[str, Any] = yaml.safe_load(base_path.read_text(encoding="utf-8")) or {}
+    pid = str(profile_id).strip() if profile_id else ""
+    if not pid:
+        from src.pipeline import profile as _profile
+        pid = _profile.profile_id_of()
+    ov_path = root / "config" / "timeframes" / pid / "llm_strategy.yaml"
+    if ov_path.is_file():
+        ov = yaml.safe_load(ov_path.read_text(encoding="utf-8")) or {}
+        if not isinstance(ov, dict):
+            raise ValueError(f"{ov_path}: llm_strategy override must be a mapping")
+        cfg = _deep_merge(cfg, ov)
     return cfg
