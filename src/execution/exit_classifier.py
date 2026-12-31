@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
+from src.execution.timestamps import normalize_ts_ms
+
 
 def exit_side_for(side: str) -> str:
     return "SELL" if str(side or "").upper() == "LONG" else "BUY"
@@ -48,10 +50,10 @@ def classify_exit_reason(
             ]
             if non_partial:
                 candidates = non_partial
-        max_row_ts = max(int(r.get("time") or r.get("updateTime") or 0) for r in candidates)
+        max_row_ts = max(normalize_ts_ms(r.get("time") or r.get("updateTime") or 0) for r in candidates)
         tail_rows = [
             r for r in candidates
-            if int(r.get("time") or r.get("updateTime") or 0) >= max_row_ts - 2000
+            if normalize_ts_ms(r.get("time") or r.get("updateTime") or 0) >= max_row_ts - 2000
         ]
         if tail_rows:
             tq = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in tail_rows)
@@ -114,23 +116,25 @@ def match_entry_trades(
     if by_oid:
         return by_oid
 
+    since_norm = normalize_ts_ms(since_ts)
+    until_norm = normalize_ts_ms(until_ts) if until_ts is not None else None
     candidates = []
     for t in trades:
         try:
             is_buyer = bool(t.get("isBuyer", False))
             if is_buyer != want_buyer:
                 continue
-            ts = int(t.get("time") or t.get("updateTime") or 0)
-            if since_ts > 0 and ts < since_ts - clock_skew_ms:
+            ts = normalize_ts_ms(t.get("time") or t.get("updateTime") or 0)
+            if since_norm > 0 and ts < since_norm - clock_skew_ms:
                 continue
-            if until_ts is not None and until_ts > 0 and ts > until_ts:
+            if until_norm is not None and until_norm > 0 and ts > until_norm:
                 continue
             candidates.append(t)
         except Exception:  # noqa: BLE001
             continue
     if not candidates or target_qty is None or target_qty <= 0:
         return candidates
-    candidates.sort(key=lambda r: (int(r.get("time") or 0), int(r.get("id") or 0)), reverse=True)
+    candidates.sort(key=lambda r: (normalize_ts_ms(r.get("time") or r.get("updateTime") or 0), int(r.get("id") or 0)), reverse=True)
     picked = []
     acc = 0.0
     for r in candidates:
@@ -155,6 +159,7 @@ def select_closing_trades(
     """Select closing-side trades after entry, tolerating trade-ID order and clock skew."""
     closing = exit_side_for(side)
     want_buyer = (closing == "BUY")
+    since_norm = normalize_ts_ms(since)
     strict_rows = []
     skew_rows = []
     for t in trades:
@@ -162,15 +167,15 @@ def select_closing_trades(
             is_buyer = bool(t.get("isBuyer", False))
             if is_buyer != want_buyer:
                 continue
-            ts = int(t.get("time") or t.get("updateTime") or 0)
+            ts = normalize_ts_ms(t.get("time") or t.get("updateTime") or 0)
             tid = int(t.get("id") or 0)
             if entry_last_trade_id > 0 and tid > 0:
                 if tid > entry_last_trade_id:
                     strict_rows.append(t)
                 continue
-            if ts and ts >= since:
+            if ts and ts >= since_norm:
                 strict_rows.append(t)
-            elif ts and since >= clock_skew_ms and (since - clock_skew_ms) <= ts < since:
+            elif ts and since_norm >= clock_skew_ms and (since_norm - clock_skew_ms) <= ts < since_norm:
                 skew_rows.append(t)
         except Exception:  # noqa: BLE001
             continue

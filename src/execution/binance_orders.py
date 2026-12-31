@@ -12,6 +12,8 @@ from typing import Any, Optional
 import requests
 from binance.error import ClientError, ServerError
 
+from src.execution.timestamps import normalize_ts_ms
+
 from src.execution.intents import OrderIntent
 from src.execution.protocols import BinanceOrderHost, accepts_kwarg as _accepts_kwarg
 from src.infrastructure.binance.price_filters import check_percent_price_by_side
@@ -211,7 +213,7 @@ def recover_ambiguous_submission(
         if ostatus in ("CANCELED", "CANCELLED", "REJECTED", "EXPIRED") and exec_qty <= 0:
             return None
         if oid is not None:
-            server_ts = int(resp.get("transactTime") or resp.get("updateTime") or resp.get("time") or 0)
+            server_ts = normalize_ts_ms(resp.get("transactTime") or resp.get("updateTime") or resp.get("time") or 0)
             now_ts = int(time.time() * 1000)
             broker._pending = {
                 "side": bside, "qty": float(qty), "sl": stop_loss, "tp": take_profit,
@@ -291,7 +293,7 @@ def place_market_order(
     transact_ts = 0
     sync_entry_price = 0.0
     if isinstance(resp, dict) and str(resp.get("orderId")) == str(oid):
-        transact_ts = int(resp.get("transactTime") or 0)
+        transact_ts = normalize_ts_ms(resp.get("transactTime") or 0)
         try:
             ex_q = float(resp.get("executedQty") or 0.0)
             cum_q = float(resp.get("cummulativeQuoteQty") or 0.0)
@@ -367,7 +369,7 @@ def place_limit_order(
     resp = getattr(broker.client, "_last_order_response", None)
     placed_ts = 0
     if isinstance(resp, dict) and str(resp.get("orderId")) == str(oid):
-        placed_ts = int(resp.get("transactTime") or 0)
+        placed_ts = normalize_ts_ms(resp.get("transactTime") or 0)
     broker._pending = {
         "side": bside, "qty": float(qty), "sl": exec_sl, "tp": exec_tp,
         "order_id": str(oid), "ts": placed_ts or int(time.time() * 1000),

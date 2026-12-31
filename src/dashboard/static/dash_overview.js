@@ -357,11 +357,13 @@
             line1 = "Syncing " + tfInfo.micro + "/" + tfInfo.macro + " market feed…";
             line2 = "Updating klines & indicators";
           } else {
-            var cd = tr.cooldown && tr.cooldown.active && Number(tr.cooldown.until_ms || 0) > Date.now() ? tr.cooldown : null;
+            var cdRaw = tr.cooldown && tr.cooldown.active ? Number(tr.cooldown.until_ms || 0) : 0;
+            var cdUntil = cdRaw >= 1e14 ? Math.floor(cdRaw / 1000) : cdRaw;
+            var cd = (tr.cooldown && tr.cooldown.active && cdUntil > Date.now()) ? tr.cooldown : null;
             var cdSkipped = !cd && String(tr.skip_reason || "") === "light_gate_cooldown";
             var cdTag = "";
             if (cd) {
-              var cdMin = Math.max(1, Math.round((Number(cd.until_ms) - Date.now()) / 60000));
+              var cdMin = Math.max(1, Math.round((cdUntil - Date.now()) / 60000));
               var cdRem = cdMin >= 60
                 ? (Math.floor(cdMin / 60) + "h" + (cdMin % 60 ? (cdMin % 60) + "m" : ""))
                 : (cdMin + "m");

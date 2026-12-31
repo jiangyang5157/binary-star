@@ -24,6 +24,7 @@ from src.execution.stablecoin_fx import (
     to_exec_price as _fx_to_exec_price,
     trade_fee_usdt as _fx_trade_fee_usdt,
 )
+from src.execution.timestamps import normalize_ts_ms
 
 logger = logging.getLogger(__name__)
 
@@ -321,7 +322,7 @@ class BinanceMarginBroker:
         try:
             resp = fn(self.exec_symbol, order_id)
             if isinstance(resp, dict):
-                return int(resp.get("updateTime") or resp.get("transactTime") or resp.get("time") or 0)
+                return normalize_ts_ms(resp.get("updateTime") or resp.get("transactTime") or resp.get("time") or 0)
         except Exception:  # noqa: BLE001
             pass
         return 0
@@ -342,8 +343,8 @@ class BinanceMarginBroker:
 
     def _resolve_fill_meta(self, pending: dict, filled_qty: float) -> tuple[int, int, Optional[float]]:
         """Derive Binance server fill_ts, entry_last_trade_id, and entry_fee_usdt."""
-        placed_ts = int(pending.get("ts") or 0)
-        transact_ts = int(pending.get("transact_ts") or 0)
+        placed_ts = normalize_ts_ms(pending.get("ts") or 0)
+        transact_ts = normalize_ts_ms(pending.get("transact_ts") or 0)
         order_id = pending.get("order_id")
         order_type = str(pending.get("order_type") or "market").lower()
         side = str(pending.get("side") or "LONG").upper()
@@ -361,7 +362,7 @@ class BinanceMarginBroker:
         entry_last_tid = 0
         entry_fee_usdt: Optional[float] = None
         if entry_trades:
-            trade_fill_ts = max(int(t.get("time") or t.get("updateTime") or 0) for t in entry_trades)
+            trade_fill_ts = max(normalize_ts_ms(t.get("time") or t.get("updateTime") or 0) for t in entry_trades)
             entry_last_tid = max(int(t.get("id") or 0) for t in entry_trades)
             price_cache: dict = {}
             entry_fee_usdt = sum(self._trade_fee_usdt(t, price_cache) for t in entry_trades)
@@ -389,7 +390,7 @@ class BinanceMarginBroker:
                 trades, side=side, order_id=order_id, since_ts=int(since_ts or 0),
             )
             if entry_trades:
-                trade_ts = max(int(t.get("time") or t.get("updateTime") or 0) for t in entry_trades)
+                trade_ts = max(normalize_ts_ms(t.get("time") or t.get("updateTime") or 0) for t in entry_trades)
         except Exception:  # noqa: BLE001
             trade_ts = 0
         return int(trade_ts or order_ts or time.time() * 1000)
@@ -436,7 +437,7 @@ class BinanceMarginBroker:
                     exec_qty = float(order_info.get("executedQty") or 0.0)
                     if st_str in ("CANCELED", "CANCELLED", "EXPIRED", "REJECTED") and exec_qty <= 0:
                         oid_str = str(self._pending.get("order_id") or "")
-                        ev_ts = int(order_info.get("updateTime") or time.time() * 1000)
+                        ev_ts = normalize_ts_ms(order_info.get("updateTime") or 0) or int(time.time() * 1000)
                         self._pending = None
                         self._events.append(BrokerEvent(
                             "cancelled", self.symbol, ev_ts, 0.0, 0.0,
@@ -458,7 +459,7 @@ class BinanceMarginBroker:
                             # Do not drop immediately on transient account-vs-order endpoint lag:
                             # require >=30s elapsed since updateTime and >=3 consecutive checks,
                             # and recover any closed exit trades before clearing _pending.
-                            ev_ts = int(order_info.get("updateTime") or time.time() * 1000)
+                            ev_ts = normalize_ts_ms(order_info.get("updateTime") or 0) or int(time.time() * 1000)
                             now_ms = int(time.time() * 1000)
                             flat_checks = int(self._pending.get("filled_flat_checks") or 0) + 1
                             self._pending["filled_flat_checks"] = flat_checks
@@ -596,7 +597,7 @@ class BinanceMarginBroker:
             price_cache: dict = {}
             exit_fee = sum(self._trade_fee_usdt(r, price_cache) for r in rows)
             exit_price = (px_sum / qty_sum) if qty_sum > 0 else (self._last_price or tr["entry"])
-            exit_ts = max([int(r.get("time") or 0) for r in rows] or [0]) or 0
+            exit_ts = max([normalize_ts_ms(r.get("time") or r.get("updateTime") or 0) for r in rows] or [0]) or 0
             if exit_ts <= 0:
                 exit_ts = since + self.bar_ms
             entry_fee = tr.get("entry_fee_usdt")
@@ -824,7 +825,7 @@ class BinanceMarginBroker:
             return None
         px_sum = sum(float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
         exit_price = px_sum / qty_sum
-        exit_ts = max(int(r.get("time") or 0) for r in rows)
+        exit_ts = max(normalize_ts_ms(r.get("time") or r.get("updateTime") or 0) for r in rows)
         price_cache: dict = {}
         exit_fee = sum(self._trade_fee_usdt(r, price_cache) for r in rows)
         entry_rows = self._match_entry_trades(

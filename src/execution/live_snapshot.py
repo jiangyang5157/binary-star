@@ -317,13 +317,16 @@ def _cooldown_trace(loop: LiveLoopSnapshotHost) -> Optional[dict]:
         gate_cfg = gate_fn() if callable(gate_fn) else getattr(cyc, "gate_cfg", None)
         if gate_cfg is None:
             return None
+        from src.execution.timestamps import normalize_ts_ms
         last_exec_fn = getattr(cyc, "_last_execution_ts", None)
-        last_exec = last_exec_fn() if (was_order and callable(last_exec_fn)) else None
+        last_exec_raw = last_exec_fn() if (was_order and callable(last_exec_fn)) else None
+        last_exec = normalize_ts_ms(last_exec_raw) if last_exec_raw is not None else None
+        last_cut_ms = normalize_ts_ms(last_cut)
         now_ms = int(time.time() * 1000)
         next_cutoff_ms = ((now_ms // macro_ms) + 1) * macro_ms
         ev = evaluate_pre_gate_cooldown(
             cutoff_ms=next_cutoff_ms,
-            last_trigger_cutoff_ms=int(last_cut),
+            last_trigger_cutoff_ms=last_cut_ms,
             last_trigger_was_order=was_order,
             gate_cfg=gate_cfg,
             macro_ms=macro_ms,
@@ -332,9 +335,9 @@ def _cooldown_trace(loop: LiveLoopSnapshotHost) -> Optional[dict]:
         if not ev.blocked and not ev.in_hold_cooldown:
             return None
         kind = "order" if was_order else (ev.cooldown_kind or "hold")
-        anchor_ms = int(last_cut)
-        if was_order and last_exec is not None and int(last_exec) > anchor_ms:
-            anchor_ms = int(last_exec)
+        anchor_ms = last_cut_ms
+        if was_order and last_exec is not None and last_exec > anchor_ms:
+            anchor_ms = last_exec
         until_ms = anchor_ms + int(ev.cooldown_ms)
         if until_ms <= now_ms:
             return None

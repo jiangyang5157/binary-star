@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
+from src.execution.timestamps import normalize_ts_ms
 from .light_gate import FRESH_EVENT_TRIGGERS, LightGateConfig
 
 
@@ -42,7 +43,9 @@ def evaluate_pre_gate_cooldown(
     if last_trigger_cutoff_ms is None:
         return CooldownEvaluation(blocked=False)
 
-    elapsed_ms = int(cutoff_ms) - int(last_trigger_cutoff_ms)
+    cutoff_norm = normalize_ts_ms(cutoff_ms)
+    last_cut_norm = normalize_ts_ms(last_trigger_cutoff_ms)
+    elapsed_ms = cutoff_norm - last_cut_norm
     if elapsed_ms <= 0:
         return CooldownEvaluation(blocked=True, cooldown_kind="same_cutoff", cooldown_ms=0)
 
@@ -51,10 +54,12 @@ def evaluate_pre_gate_cooldown(
     hold_bypass = bool(getattr(gate_cfg, "hold_fresh_event_bypass", False))
 
     if last_trigger_was_order:
-        anchor_ms = int(last_trigger_cutoff_ms)
-        if last_execution_ts_ms is not None and int(last_execution_ts_ms) > anchor_ms:
-            anchor_ms = int(last_execution_ts_ms)
-        order_elapsed_ms = int(cutoff_ms) - anchor_ms
+        anchor_ms = last_cut_norm
+        if last_execution_ts_ms is not None:
+            exec_norm = normalize_ts_ms(last_execution_ts_ms)
+            if exec_norm > anchor_ms:
+                anchor_ms = exec_norm
+        order_elapsed_ms = cutoff_norm - anchor_ms
         if order_cd_ms > 0 and order_elapsed_ms < order_cd_ms:
             return CooldownEvaluation(blocked=True, cooldown_kind="order", cooldown_ms=order_cd_ms)
         return CooldownEvaluation(blocked=False)

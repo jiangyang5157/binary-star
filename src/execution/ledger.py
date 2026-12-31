@@ -14,6 +14,7 @@ from pathlib import Path
 import threading
 from typing import Dict, List, Optional
 
+from src.execution.timestamps import normalize_ts_ms
 from src.utils.path_utils import data_root
 
 
@@ -76,7 +77,7 @@ class ExecutionLedger:
                          mode: str, order_id: Optional[str] = None) -> None:
         rec = {
             "type": "submitted", "execution_ref": execution_ref, "owner": execution_ref,
-            "symbol": self.symbol, "ts": int(view.ts), "decision_ref": view.decision_ref,
+            "symbol": self.symbol, "ts": normalize_ts_ms(view.ts), "decision_ref": view.decision_ref,
             "source_stage": view.source_stage, "release": intent.release, "strategy": intent.strategy,
             "priority": intent.priority, "side": intent.side, "order_type": intent.order_type,
             "entry_ref": intent.entry_ref, "limit_price": getattr(intent, "limit_price", None),
@@ -91,25 +92,25 @@ class ExecutionLedger:
 
     def record_filled(self, execution_ref: str, *, ts: int, price: float, qty: float,
                       order_id: Optional[str] = None) -> None:
-        self.append({"type": "filled", "execution_ref": execution_ref, "ts": int(ts),
+        self.append({"type": "filled", "execution_ref": execution_ref, "ts": normalize_ts_ms(ts),
                      "price": float(price), "qty": float(qty), "order_id": order_id})
 
     def record_closed(self, execution_ref: str, *, ts: int, price: float, qty: float,
                       reason: str, fee: float = 0.0, gap_stop: bool = False,
                       bars_held: Optional[int] = None) -> None:
-        self.append({"type": "closed", "execution_ref": execution_ref, "ts": int(ts),
+        self.append({"type": "closed", "execution_ref": execution_ref, "ts": normalize_ts_ms(ts),
                      "price": float(price), "qty": float(qty), "reason": str(reason),
                      "fee": float(fee), "gap_stop": bool(gap_stop), "bars_held": bars_held})
 
     def record_protected(self, execution_ref: str, *, ts: int, ok: bool,
                          stop_loss: Optional[float] = None, take_profit: Optional[float] = None) -> None:
         """OCO protection result for the lifecycle rail; actual audit only reads fill/close."""
-        self.append({"type": "protected", "execution_ref": execution_ref, "ts": int(ts),
+        self.append({"type": "protected", "execution_ref": execution_ref, "ts": normalize_ts_ms(ts),
                      "ok": bool(ok), "stop_loss": stop_loss, "take_profit": take_profit})
 
     def record_cancelled(self, execution_ref: str, *, ts: int, reason: str) -> None:
         """Pending entry was cancelled before fill (e.g. superseded by a newer ENTER)."""
-        self.append({"type": "cancelled", "execution_ref": execution_ref, "ts": int(ts),
+        self.append({"type": "cancelled", "execution_ref": execution_ref, "ts": normalize_ts_ms(ts),
                      "reason": str(reason)})
 
     def record_partial_exit(self, execution_ref: str, *, ts: int, price: float,
@@ -119,7 +120,7 @@ class ExecutionLedger:
                             order_id: Optional[str] = None) -> None:
         """One-shot partial TP + breakeven protection event (prevents duplicate trigger on restart)."""
         self.append({
-            "type": "partial_exit", "execution_ref": execution_ref, "ts": int(ts),
+            "type": "partial_exit", "execution_ref": execution_ref, "ts": normalize_ts_ms(ts),
             "price": float(price), "partial_qty": float(partial_qty),
             "remaining_qty": float(remaining_qty),
             "new_sl": float(new_sl), "new_tp": float(new_tp),

@@ -211,7 +211,9 @@ def _derive_status(submission: dict, order_list: dict, client) -> None:
             submission["exit_price"] = round(c_quote / c_exec, 8)
         else:
             submission["exit_price"] = _num(child.get("avgPrice")) or _num(child.get("price"))
-        submission["closed_at_ms"] = child.get("updateTime") or child.get("time")
+        from src.execution.timestamps import normalize_ts_ms
+        raw_closed = child.get("updateTime") or child.get("time")
+        submission["closed_at_ms"] = normalize_ts_ms(raw_closed) if raw_closed is not None else None
     elif str(order_list.get("listOrderStatus") or "").upper() == "ALL_DONE":
         if submission.get("status") == "filled":
             submission["status"] = "oco_cancelled"

@@ -160,9 +160,11 @@
         }
       }
 
-      var cd = (!pos && !pend && t.cooldown && t.cooldown.active && Number(t.cooldown.until_ms || 0) > Date.now()) ? t.cooldown : null;
+      var cdRaw = (!pos && !pend && t.cooldown && t.cooldown.active) ? Number(t.cooldown.until_ms || 0) : 0;
+      var cdUntil = cdRaw >= 1e14 ? Math.floor(cdRaw / 1000) : cdRaw;
+      var cd = (cdUntil > Date.now()) ? t.cooldown : null;
       if (cd && !inFlight) {
-        var cdM = Math.max(1, Math.round((Number(cd.until_ms) - Date.now()) / 60000));
+        var cdM = Math.max(1, Math.round((cdUntil - Date.now()) / 60000));
         var cdS = cdM >= 60 ? (Math.floor(cdM / 60) + "h" + (cdM % 60 ? (cdM % 60) + "m" : "")) : (cdM + "m");
         nodes[1].st = cd.kind === "order" ? "warn" : "hold";
         nodes[1].sub = (cd.kind === "order" ? "ORD CD " : "HOLD CD ") + cdS;
@@ -216,7 +218,9 @@
       var llm = t.llm || null;
       var guard = t.guard || null;
       var guardBlocked = !!(guard && guard.evaluated && guard.allowed === false);
-      var cdT = t.cooldown && t.cooldown.active && Number(t.cooldown.until_ms || 0) > Date.now() ? t.cooldown : null;
+      var cdTRaw = (t.cooldown && t.cooldown.active) ? Number(t.cooldown.until_ms || 0) : 0;
+      var cdTUntil = cdTRaw >= 1e14 ? Math.floor(cdTRaw / 1000) : cdTRaw;
+      var cdT = cdTUntil > Date.now() ? t.cooldown : null;
 
       // Only show a prominent badge for active runs or actionable faults/blocks;
       // normal quiet skips render as one crisp, zero-duplication status line.

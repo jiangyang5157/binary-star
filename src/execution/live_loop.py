@@ -259,11 +259,12 @@ class LiveLoop:
 
     def _last_execution_ts(self) -> Optional[int]:
         """Latest ledger fill/close timestamp (used to anchor post-order cooldown after SL/TP exit)."""
+        from src.execution.timestamps import normalize_ts_ms
         try:
             latest = 0
             for e in self.ledger.events():
                 if e.get("type") in ("filled", "closed"):
-                    t = int(e.get("ts") or 0)
+                    t = normalize_ts_ms(e.get("ts") or 0)
                     if t > latest:
                         latest = t
             return latest if latest > 0 else None

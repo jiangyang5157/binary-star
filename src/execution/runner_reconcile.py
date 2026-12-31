@@ -19,6 +19,7 @@ from src.execution.brokers import Position
 from src.execution.intents import OrderIntent
 from src.execution.protocols import ReconcileRunnerHost, accepts_kwarg as _accepts_kwarg
 from src.execution.reconciler import ReconcileResult, reconcile
+from src.execution.timestamps import normalize_ts_ms
 
 
 def _normalize_exec_price(broker: Any, px: float) -> float:
@@ -47,7 +48,7 @@ def _recover_filled_and_closed(runner: ReconcileRunnerHost, ref: str, sub: dict,
         fill_px = _normalize_exec_price(runner.broker, order_px)
     else:
         fill_px = float(sub.get("limit_price") or sub.get("entry_ref") or 0.0)
-    fill_ts = int(order.get("updateTime") or order.get("transactTime") or order.get("time") or sub.get("ts") or time.time() * 1000)
+    fill_ts = normalize_ts_ms(order.get("updateTime") or order.get("transactTime") or order.get("time") or sub.get("ts") or 0) or int(time.time() * 1000)
     side = str(sub.get("side") or ("LONG" if str(order.get("side") or "").upper() == "BUY" else "SHORT")).upper()
     runner.ledger.record_filled(
         ref, ts=fill_ts, price=float(fill_px), qty=float(exec_qty),
@@ -388,7 +389,7 @@ def adopt_submitted_position(runner: ReconcileRunnerHost) -> bool:
                         if otype == "limit" and timeout_min > 0 and sub.get("ts") is not None:
                             anchor_ts = int(sub["ts"]) + (runner.bar_ms if runner.mode == "live" else 0)
                             expires_ts = anchor_ts + timeout_min * 60_000
-                        placed_ts = int(
+                        placed_ts = normalize_ts_ms(
                             order.get("transactTime") or order.get("time") or order.get("updateTime")
                             or sub.get("ts") or 0
                         )
