@@ -1,7 +1,6 @@
 """Step 2 observation 配置加载与版本哈希。"""
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 from pathlib import Path
@@ -9,20 +8,11 @@ from typing import Optional
 
 import yaml
 
+from src.utils.config_utils import deep_merge as _deep_merge
 from src.utils.path_utils import resolve_project_root
 
 BASE_CONFIG = Path("config/observation.yaml")
 SCHEMA_VERSION = 1
-
-
-def _deep_merge(a: dict, b: dict) -> dict:
-    out = copy.deepcopy(a)
-    for k, v in (b or {}).items():
-        if isinstance(v, dict) and isinstance(out.get(k), dict):
-            out[k] = _deep_merge(out[k], v)
-        else:
-            out[k] = copy.deepcopy(v)
-    return out
 
 
 def load_observation_config(profile_id: Optional[str] = None,

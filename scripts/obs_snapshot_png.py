@@ -241,7 +241,9 @@ def render(symbol="BTC", ts=None, out=None, obs_dir="data/live_fut_15m", va_rati
             raise SystemExit(f"observation ts={target} not found for {sym}")
     obs = json.load(open(obs_path))
     ots = int(obs["ts"])
-    micro_all = load_klines(sym, "15m", cfg); macro_all = load_klines(sym, "1h", cfg)
+    from src.pipeline import profile as _profile
+    _prof = _profile.active_profile(cfg)
+    micro_all = load_klines(sym, str(_prof["micro"]), cfg); macro_all = load_klines(sym, str(_prof["macro"]), cfg)
     micro = [b for b in micro_all if int(b["open_time"]) < ots][-240:]
     macro = [b for b in macro_all if int(b["open_time"]) < ots][-336:]
     obs = _macro_tune(obs, macro, va_ratio)
@@ -282,7 +284,9 @@ def render_separate(symbol="BTC", ts=None, out_dir=None, obs_dir="data/live_fut_
         obs_path = next((f for f in obs_files if os.path.basename(f).startswith(target + "_")), None)
         if obs_path is None: raise SystemExit(f"observation ts={target} not found for {sym}")
     obs = json.load(open(obs_path)); ots = int(obs["ts"]); win = obs.get("window") or {}
-    micro_all = load_klines(sym, "15m", cfg); macro_all = load_klines(sym, "1h", cfg)
+    from src.pipeline import profile as _profile
+    _prof = _profile.active_profile(cfg)
+    micro_all = load_klines(sym, str(_prof["micro"]), cfg); macro_all = load_klines(sym, str(_prof["macro"]), cfg)
     mb = int(win.get("macro_bars") or 336); nb = int(win.get("micro_bars") or 240)
     micro = [b for b in micro_all if int(b["open_time"]) < ots][-nb:]
     macro = [b for b in macro_all if int(b["open_time"]) < ots][-mb:]

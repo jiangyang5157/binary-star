@@ -1,13 +1,13 @@
 """Constants and config loading for the LLM single-run research layer."""
 from __future__ import annotations
 
-import copy
 import os
 from pathlib import Path
 from typing import Any, Optional
 
 import yaml
 
+from src.utils.config_utils import deep_merge
 from src.utils.path_utils import resolve_project_root
 
 INPUT_SCHEMA = "llm_strategy_input/v1"
@@ -24,16 +24,6 @@ OBSERVATION_SLICES = (
     "context", "timeframes", "levels", "positioning",
     "liquidation_estimates", "cross_asset", "regime", "quality",
 )
-
-
-def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    out = copy.deepcopy(base)
-    for k, v in (override or {}).items():
-        if isinstance(v, dict) and isinstance(out.get(k), dict):
-            out[k] = _deep_merge(out[k], v)
-        else:
-            out[k] = copy.deepcopy(v)
-    return out
 
 
 def llm_strategy_config_path(path: Optional[str] = None) -> Path:
@@ -71,5 +61,5 @@ def load_llm_strategy_config(
         ov = yaml.safe_load(ov_path.read_text(encoding="utf-8")) or {}
         if not isinstance(ov, dict):
             raise ValueError(f"{ov_path}: llm_strategy override must be a mapping")
-        cfg = _deep_merge(cfg, ov)
+        cfg = deep_merge(cfg, ov)
     return cfg

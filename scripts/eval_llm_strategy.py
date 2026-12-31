@@ -41,7 +41,11 @@ from src.pipeline.llm_strategy.eval_offline import (
     run_offline_batch,
 )
 from src.execution.audit_params import cost_model
-from src.pipeline.llm_strategy.light_gate import LightGateConfig, filter_gated_cutoffs
+from src.pipeline.llm_strategy.light_gate import (
+    LightGateConfig,
+    filter_gated_cutoffs,
+    load_light_gate_config,
+)
 from src.pipeline import profile as _profile
 from src.store.history import interval_ms, load_klines
 
@@ -74,10 +78,10 @@ def main(argv=None) -> int:
     ap.add_argument("--to", dest="ts_to", default=None, help="ISO end UTC (e.g. 2026-12-19)")
     ap.add_argument("--only-forecast-cached", action="store_true",
                     help="restrict cutoffs to timestamps where all 4 TimesFM targets are cached")
-    ap.add_argument("--no-gate", action="store_true", help="disable Light Gate (use every aligned 1h bar)")
-    ap.add_argument("--min-atr-pct", type=float, default=30.0)
-    ap.add_argument("--cooldown-macro-bars", type=float, default=4.0,
-                    help="cooldown in macro bars (default 4.0 -> 4h on 15m/1h profile)")
+    ap.add_argument("--no-gate", action="store_true", help="disable Light Gate (use every aligned macro bar)")
+    ap.add_argument("--min-atr-pct", type=float, default=None, help="override light_gate.min_micro_atr_pct")
+    ap.add_argument("--cooldown-macro-bars", type=float, default=None,
+                    help="override cooldown in macro bars (default: active profile light_gate.cooldown_macro_bars)")
     ap.add_argument("--cooldown-hours", type=float, default=None,
                     help="optional wall-clock cooldown override in hours")
     ap.add_argument("--max-calls", type=int, default=0,
@@ -85,14 +89,15 @@ def main(argv=None) -> int:
     ap.add_argument("--no-forecast", action="store_true", help="omit TimesFM forecast from LLM input")
     ap.add_argument("--ab", action="store_true", help="run both with-forecast and no-forecast A/B on the same cutoffs")
     ap.add_argument("--tag", default="stage1_v1", help="cache subdirectory name under llm_strategy_eval/")
-    ap.add_argument("--prompt-path", default=None, help="override prompt file path (default: config/llm_strategy.yaml)")
+    ap.add_argument("--prompt-path", default=None, help="override prompt file path (default: active profile llm_strategy.yaml)")
     ap.add_argument("--risk-pct", type=float, default=1.0)
     ap.add_argument("--cap-usdt", type=float, default=500.0)
-    ap.add_argument("--timeout-hours", type=int, default=72, help="position horizon for counterfactual sim (0=disable)")
+    ap.add_argument("--timeout-hours", type=int, default=None,
+                    help="position horizon in hours (default: 72 macro bars for active profile; 0=disable)")
     ap.add_argument("--workers", type=int, default=3)
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="scan Light Gate & print cost estimate (0 API calls)")
-    mode.add_argument("--run", action="store_true", help="run DeepSeek API (cached/resumable) and evaluate")
+    mode.add_argument("--run", action="store_true", help="run configured LLM API (cached/resumable) and evaluate")
     mode.add_argument("--eval-existing", action="store_true",
                       help="evaluate already-persisted live/manual runs in llm_strategy_run/ (0 API calls)")
     ap.add_argument("--out-md", default=None)
@@ -100,14 +105,15 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     cfg = load_system_config()
+    prof = _profile.active_profile(cfg)
     symbol = args.symbol.upper()
-    bars_15m = load_klines(symbol, "15m", cfg)
+    bars_micro = load_klines(symbol, str(prof["micro"]), cfg)
     cost = cost_model(symbol)
-    timeout_h = args.timeout_hours if args.timeout_hours > 0 else None
+    timeout_h = None if args.timeout_hours is None else (args.timeout_hours if args.timeout_hours > 0 else 0)
 
     if args.eval_existing:
         recs = runner.list_runs(symbol, cfg)
-        rep = evaluate_llm_records(symbol, recs, bars_15m, cost, timeout_hours=timeout_h)
+        rep = evaluate_llm_records(symbol, recs, bars_micro, cost, cfg=cfg, timeout_hours=timeout_h)
         md = render_eval_markdown(rep, title=f"Existing LLM Runs Evaluation — {symbol}")
         print(md)
         if args.out_md:
@@ -141,11 +147,23 @@ def main(argv=None) -> int:
             "trigger_rate": 1.0, "reason_counts": {"no_gate": len(obs_list)}, "blocked_counts": {},
         }
     else:
-        prof = _profile.active_profile(cfg)
         macro_ms = interval_ms(str(prof["macro"]))
+        base_gcfg = load_light_gate_config()
         gcfg = LightGateConfig(
-            min_micro_atr_pct=args.min_atr_pct,
-            cooldown_macro_bars=args.cooldown_macro_bars,
+            min_micro_atr_pct=(base_gcfg.min_micro_atr_pct if args.min_atr_pct is None else args.min_atr_pct),
+            near_prior_day_va_atr=base_gcfg.near_prior_day_va_atr,
+            vol_expansion_atr_pct=base_gcfg.vol_expansion_atr_pct,
+            positioning_min_atr_pct=base_gcfg.positioning_min_atr_pct,
+            cooldown_macro_bars=(
+                base_gcfg.cooldown_macro_bars if args.cooldown_macro_bars is None else args.cooldown_macro_bars
+            ),
+            hold_cooldown_macro_bars=base_gcfg.hold_cooldown_macro_bars,
+            hold_fresh_event_bypass=base_gcfg.hold_fresh_event_bypass,
+            enable_near_prior_day_va=base_gcfg.enable_near_prior_day_va,
+            enable_fresh_macro_breakout=base_gcfg.enable_fresh_macro_breakout,
+            enable_fresh_macro_volume_surge=base_gcfg.enable_fresh_macro_volume_surge,
+            enable_vol_expansion=base_gcfg.enable_vol_expansion,
+            enable_positioning_extreme=base_gcfg.enable_positioning_extreme,
             cooldown_hours=args.cooldown_hours,
         )
         gated, gate_summary = filter_gated_cutoffs(obs_list, gcfg, macro_ms=macro_ms)
@@ -186,8 +204,8 @@ def main(argv=None) -> int:
             risk_pct=args.risk_pct, cap_usdt=args.cap_usdt, workers=args.workers,
             progress_cb=_prog, prompt_path=args.prompt_path,
         )
-        rep_a = evaluate_llm_records(symbol, recs_a, bars_15m, cost, timeout_hours=timeout_h)
-        rep_b = evaluate_llm_records(symbol, recs_b, bars_15m, cost, timeout_hours=timeout_h)
+        rep_a = evaluate_llm_records(symbol, recs_a, bars_micro, cost, cfg=cfg, timeout_hours=timeout_h)
+        rep_b = evaluate_llm_records(symbol, recs_b, bars_micro, cost, cfg=cfg, timeout_hours=timeout_h)
         md = render_eval_markdown(
             rep_a, title=f"LLM Strategy TimesFM A/B — {symbol}",
             gate_summary=gate_summary, compare_report=rep_b,
@@ -203,7 +221,7 @@ def main(argv=None) -> int:
             risk_pct=args.risk_pct, cap_usdt=args.cap_usdt, workers=args.workers,
             progress_cb=_prog, prompt_path=args.prompt_path,
         )
-        rep = evaluate_llm_records(symbol, recs, bars_15m, cost, timeout_hours=timeout_h)
+        rep = evaluate_llm_records(symbol, recs, bars_micro, cost, cfg=cfg, timeout_hours=timeout_h)
         md = render_eval_markdown(rep, title=f"LLM Strategy Offline Eval ({subtag}) — {symbol}", gate_summary=gate_summary)
         payload = {"symbol": symbol, "gate": gate_summary, "report": rep}
 

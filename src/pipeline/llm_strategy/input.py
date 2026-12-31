@@ -10,7 +10,7 @@ from src.execution.audit_params import cost_model, taker_fee_rate
 from src.store.history import interval_ms, load_klines
 
 from .contract import (
-    INPUT_SCHEMA, OBSERVATION_SLICES, RECENT_1H_BARS, RECENT_15M_BARS,
+    INPUT_SCHEMA, OBSERVATION_SLICES, RECENT_MACRO_BARS, RECENT_MICRO_BARS,
 )
 
 HOUR = 3_600_000
@@ -694,8 +694,8 @@ def build_llm_strategy_input(
             if t.get("information_cutoff_ms") != cutoff:
                 raise ValueError(f"forecast target cutoff mismatch: {t.get('target_id')}")
 
-    macro_start = max(0, cutoff - (max(400, RECENT_1H_BARS) + 48) * macro_ms)
-    micro_start = max(0, cutoff - (max(48, RECENT_15M_BARS) + 16) * micro_ms)
+    macro_start = max(0, cutoff - (max(400, RECENT_MACRO_BARS) + 48) * macro_ms)
+    micro_start = max(0, cutoff - (max(48, RECENT_MICRO_BARS) + 16) * micro_ms)
     bars_macro = (
         bars_1h if bars_1h is not None
         else load_klines(symbol, macro_tf, cfg, start_ms=macro_start, end_ms=cutoff)
@@ -704,9 +704,9 @@ def build_llm_strategy_input(
         bars_15m if bars_15m is not None
         else load_klines(symbol, micro_tf, cfg, start_ms=micro_start, end_ms=cutoff)
     )
-    tail_macro = _bar_tail(bars_macro, cutoff, macro_ms, RECENT_1H_BARS)
-    tail_micro = _bar_tail(bars_micro, cutoff, micro_ms, RECENT_15M_BARS)
-    if len(tail_macro) != RECENT_1H_BARS or len(tail_micro) != RECENT_15M_BARS:
+    tail_macro = _bar_tail(bars_macro, cutoff, macro_ms, RECENT_MACRO_BARS)
+    tail_micro = _bar_tail(bars_micro, cutoff, micro_ms, RECENT_MICRO_BARS)
+    if len(tail_macro) != RECENT_MACRO_BARS or len(tail_micro) != RECENT_MICRO_BARS:
         raise ValueError("insufficient recent bars for LLM input")
     if int(tail_macro[-1]["ts_ms"]) + macro_ms != cutoff or int(tail_micro[-1]["ts_ms"]) + micro_ms != cutoff:
         raise ValueError("stale recent bars: latest bar does not close at information cutoff")

@@ -178,8 +178,6 @@ def render_prompt_text(
         "one_shot_rule": one_shot_rule,
         "one_shot_guidance": one_shot_guidance,
         "one_shot_rationale_clause": one_shot_rationale_clause,
-        "one_shot_trigger_r": f"+{os_cfg.trigger_r:.1f}R",
-        "one_shot_runner_r": f"{os_cfg.min_runner_tp_r:.1f}R",
     }
 
     def _sub(match: re.Match[str]) -> str:

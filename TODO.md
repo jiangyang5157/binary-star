@@ -1,7 +1,7 @@
-# TODO — BinaryStar（2026-12-31 Standardized）
+# TODO — BinaryStar（2027-01-01 Standardized）
 
-> **Snapshot**: branches `develop` / `main` · **497 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue.
-> **Live status**: 3-symbol uncorrelated Real Live LLM core (`XAUTUSDT`, `BTCUSDT -> BTCFDUSD` 0% Maker, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` (`llm_strategy_v2` + `payload_profile: compact_b` + `min_rr_net: 1.15`) + One-Shot ExitPolicy v2 + adaptive `15s idle / 5s active` heartbeat.
+> **Snapshot**: branches `develop` / `main` · **511+ tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue + native multi-timeframe `config/timeframes/<profile>/` inheritance (`15m_1h_m15` & `1h_4h`).
+> **Live status**: 3-symbol uncorrelated Real Live LLM core (`XAUTUSDT`, `BTCUSDT` direct USDT Margin, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` (`llm_strategy_v2` + `payload_profile: compact_b` + `min_rr_net: 1.15`) + One-Shot ExitPolicy v2 + adaptive `15s idle / 5s active` heartbeat.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
 ---
@@ -103,7 +103,7 @@
 - [x] **[P1-2] Tightened `hard_guard.min_rr_net` (`0.85 → 1.15`)**: 0-LLM replay improved or held flat across all 5 arms, lifting `v2 + compact_b` further to **`+3.280R` (`n=19, PF 1.427`)**.
 
 #### P2 — Hold Steady Until 10-Day Live Sample (`n >= 20–30` Trades)
-- [ ] **[P2-1] 10-day Live 3-symbol review (`XAUTUSDT`, `BTCFDUSD`, `ZECUSDT`) & first `scripts/evolution_run.py` cycle**:
+- [ ] **[P2-1] 10-day Live 3-symbol review (`XAUTUSDT`, `BTCUSDT`, `ZECUSDT`) & first `scripts/evolution_run.py` cycle**:
   - Analyze actual HOLD rate, LONG vs SHORT balance, LIMIT vs MARKET fill rate, win rate, Net R, `fee_r`, MFE/MAE distribution, `valid_for_hours` distribution.
   - **Keep `one_shot_exit` (`70% @ +1.0R + BE +0.15R + max(orig_tp, 2.0R)`) UNCHANGED until `n >= 20–30` live trades**: `70%@1R` ranked #1 across 60d Gemini Flash (`exit_study_v2`: `+0.80R` vs `50%@1R` `-0.65R` vs baseline `-8.31R`), 80-pt BTC DeepSeek (`+7.37R`), and 12/29 live replay. Re-evaluate only via 0-LLM counterfactual replay in `evolution_run.py`.
   - Keep 3 uncorrelated core symbols (`XAUT + BTCFDUSD + ZEC`) without global concurrency lock; only revisit correlated-crypto concurrent risk cap if `ETH`/`SOL` are re-enabled.
@@ -113,6 +113,9 @@
 - [ ] **[P2-2] Retire legacy `config/prompts/llm_strategy_v1.md` (post-10-day `v2` live validation)**:
   - Currently retained strictly as an offline A/B baseline and zero-friction rollback safety net (never loaded in live).
   - Once `llm_strategy_v2.md` + `payload_profile: compact_b` passes the 10-day live review (`n >= 20–30`), delete `config/prompts/llm_strategy_v1.md` and update remaining fallback/test/doc references (`src/evolution/telemetry.py`, `tests/unit/test_llm_pipeline_p0_p1_fixes.py`, `docs/notes/design-llm-strategy-single-run.md`).
+- [ ] **[P2-3] Multi-Timeframe `1h/4h` Swing Research (`BTCUSDT + XAUTUSDT`)**:
+  - Universal parameterization + `config/timeframes/<profile>/` inheritance (`llm_strategy.yaml`, `execution.yaml`, `observation.yaml`) + de-biased Pure-LLM template `config/prompts/llm_strategy_v3.md` + TimesFM `range_96h` / `volatility_96h` complete.
+  - Evaluating full 143-day (`438` gated cutoffs) offline benchmark in isolated `data/research_1h_4h/` to lock `config/timeframes/1h_4h/execution.yaml` exit policy without affecting `15m/1h` live.
 - [x] **Live-only One-Shot Exit Management (`ExitPolicy` v2 — implemented in `config/execution.yaml -> one_shot_exit`)**:
   - Calibrated from 165-point 60d same-source Gemini Flash MFE study (`research/llm_eval/exit_study_v2/report.md`): **50% of baseline SL losers reached `≥ +1.0R` before reversing**; 15s one-shot 70% partial TP + BE `+0.15R` + `max(orig_tp, 2.0R)` flipped Net R from `-8.31R` → **`+0.80R`** (`+9.11R` swing) and cut Max DD by 68% (`8.31R → 2.69R`).
   - Runs on the **15-second fast heartbeat** (`LiveLoop` / `ExecutionRunner` only; never touches `/tools` manual OTOCO), persists `partial_exit` in `ExecutionLedger` for restart idempotency, falls back to pure breakeven if split `< min_order_qty` or `< $10`, and preserves multi-layer OCO/emergency-close fallbacks so no position is ever left naked.

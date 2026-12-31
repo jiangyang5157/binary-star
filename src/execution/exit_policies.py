@@ -14,7 +14,6 @@ v2: OneShotPartialBePolicy — LiveLoop-only one-shot exit management (configure
 """
 from __future__ import annotations
 
-import copy
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN
 import math
@@ -25,6 +24,7 @@ from typing import Any, Optional, Protocol
 import yaml
 
 from src.execution.brokers import Position
+from src.utils.config_utils import deep_merge
 from src.utils.path_utils import resolve_project_root
 
 
@@ -61,16 +61,6 @@ class OneShotPlan:
     can_split: bool
     new_sl: float
     new_tp: float
-
-
-def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    out = copy.deepcopy(base)
-    for k, v in (override or {}).items():
-        if isinstance(v, dict) and isinstance(out.get(k), dict):
-            out[k] = _deep_merge(out[k], v)
-        else:
-            out[k] = copy.deepcopy(v)
-    return out
 
 
 def execution_config_path(config_path: Optional[Path | str] = None) -> Path:
@@ -110,7 +100,7 @@ def load_execution_config(
         ov = yaml.safe_load(ov_path.read_text(encoding="utf-8")) or {}
         if not isinstance(ov, dict):
             raise ValueError(f"{ov_path}: execution override must be a mapping")
-        raw = _deep_merge(raw, ov)
+        raw = deep_merge(raw, ov)
     return raw
 
 
