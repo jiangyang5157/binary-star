@@ -434,7 +434,7 @@
         // 4) LLM mini reactor core (matching desktop orbital rings)
         '<circle cx="316" cy="39" r="34" fill="none" stroke="' + llmCol + '" stroke-opacity="0.28" stroke-width="1" stroke-dasharray="12 6 3 6" class="nf-spin-slow"/>' +
         '<circle cx="316" cy="39" r="29" fill="rgba(7,14,26,0.96)" stroke="' + llmCol + '" stroke-opacity="' + (model.anyLlmInfer ? "0.95" : "0.75") + '" stroke-width="' + (model.anyLlmInfer ? "1.9" : "1.5") + '" stroke-dasharray="18 6 7 6" filter="url(#nf-mglow)" class="nf-spin-rev"/>' +
-        '<circle cx="316" cy="39" r="22" fill="' + llmCol + '" opacity="0.09" class="nf-breathe"/>' +
+        '<circle cx="316" cy="39" r="22" fill="' + llmCol + '" fill-opacity="0.14" class="nf-breathe"/>' +
         '<text x="316" y="36" text-anchor="middle" font-size="8.8" font-weight="800" fill="#f4f9ff" class="mono">' + esc((model.llmProvider || "LLM").slice(0, 8)) + '</text>' +
         (function () {
           var sub = model.anyLlmInfer ? "THINK" : String(model.llmModel || "LLM").slice(0, 10);

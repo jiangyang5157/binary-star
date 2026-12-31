@@ -642,10 +642,10 @@
       var gateCol = model.anyGateCheck ? "#2dd4bf" : (model.anyGateBlocked ? "#f59e0b" : "#34d399");
       var llmCol = model.anyLlmInfer ? "#f59e0b" : "#38bdf8";
       var spineCls = model.anyLlmInfer ? "nf-wire nf-wire-fast" : "nf-wire nf-wire-flow";
-      var feedSub = model.anyFeedSync ? "SYNCING" : (model.latestElapsed != null ? (model.latestElapsed + "MS") : "SYNCED");
-      var fmSub = model.anyForecastRun ? "COMPUTING" : "P10–P90";
-      var gateSub = model.anyGateCheck ? "CHECKING" : (model.anyGateBlocked ? "GUARDING" : "OPEN");
-      var llmSub = model.anyLlmInfer ? "INFERENCE" : model.llmModel;
+      var feedSub = model.anyFeedSync ? "SYNC" : ((model.tfInfo && model.tfInfo.feedLabel) || "15M/1H");
+      var fmSub = model.anyForecastRun ? "CALC" : "P10–90";
+      var gateSub = model.anyGateCheck ? "CHECK" : (model.anyGateBlocked ? "GUARD" : "OPEN");
+      var llmSub = model.anyLlmInfer ? "THINK" : model.llmModel;
       var coreX = 472;
 
       var branchesHtml = nodes.map(function (n, idx) {
@@ -752,7 +752,7 @@
           '<circle r="2.6" fill="#ffffff" filter="url(#nf-glow)"><animateMotion dur="1.3s" repeatCount="indefinite" begin="0.84s"><mpath href="#nf-sp-3"/></animateMotion></circle>' +
 
           '<path d="' + chamferPath(14, midY - 34, 98, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + feedCol + '" stroke-opacity="' + (model.anyFeedSync ? "0.95" : "0.58") + '" stroke-width="' + (model.anyFeedSync ? "1.9" : "1.3") + '"' + (model.anyFeedSync ? ' filter="url(#nf-glow)"' : '') + '/>' +
-          '<text x="63" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#eaf3ff">' + esc(((model.tfInfo && model.tfInfo.feedLabel) || "15M/1H") + " FEED") + '</text>' +
+          '<text x="63" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#eaf3ff">FEED</text>' +
           '<g class="nf-candles">' +
             '<line x1="39" y1="' + (midY + 1).toFixed(1) + '" x2="39" y2="' + (midY + 12).toFixed(1) + '" stroke="' + feedCol + '" stroke-width="1.1" opacity="0.5"/>' +
             '<rect x="36.5" y="' + (midY + 4).toFixed(1) + '" width="5" height="5" rx="1" fill="none" stroke="' + feedCol + '" stroke-width="1.1" opacity="0.58"/>' +
@@ -768,7 +768,7 @@
           '<text x="63" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + feedCol + '" class="mono">' + esc(feedSub) + '</text>' +
 
           '<path d="' + chamferPath(146, midY - 34, 102, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + gateCol + '" stroke-opacity="' + (model.anyGateCheck ? "0.95" : "0.62") + '" stroke-width="' + (model.anyGateCheck ? "1.9" : "1.3") + '"' + (model.anyGateCheck ? ' filter="url(#nf-glow)"' : '') + '/>' +
-          '<text x="197" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">LIGHT GATE</text>' +
+          '<text x="197" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">GATE</text>' +
           ((model.anyGateBlocked && !model.anyGateCheck)
             ? ('<g class="nf-gate-shut">' +
                 '<line x1="166" y1="' + (midY + 4).toFixed(1) + '" x2="188" y2="' + (midY + 4).toFixed(1) + '" stroke="' + gateCol + '" stroke-width="1.5" opacity="0.85"/>' +
@@ -785,7 +785,7 @@
           '<text x="197" y="' + (midY + 24).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + gateCol + '" class="mono">' + esc(gateSub) + '</text>' +
 
           '<path d="' + chamferPath(282, midY - 34, 92, 68, 9) + '" fill="url(#nf-pod-bg)" stroke="' + fmCol + '" stroke-opacity="' + (model.anyForecastRun ? "0.95" : "0.55") + '" stroke-width="' + (model.anyForecastRun ? "1.9" : "1.3") + '"' + (model.anyForecastRun ? ' filter="url(#nf-glow)"' : '') + '/>' +
-          '<text x="328" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">TIMESFM 3.0</text>' +
+          '<text x="328" y="' + (midY - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.05em" fill="#eaf3ff">TIMESFM</text>' +
           '<path d="M 297 ' + (midY + 7).toFixed(1) + ' Q 325 ' + (midY - 7).toFixed(1) + ' 359 ' + (midY - 6).toFixed(1) + ' L 359 ' + (midY + 12).toFixed(1) + ' Q 325 ' + (midY + 8).toFixed(1) + ' 297 ' + (midY + 7).toFixed(1) + ' Z" fill="#38bdf8" opacity="0.22"/>' +
           '<path d="M 297 ' + (midY + 7).toFixed(1) + ' Q 325 ' + (midY - 7).toFixed(1) + ' 359 ' + (midY - 6).toFixed(1) + '" fill="none" stroke="#38bdf8" stroke-width="0.9" stroke-dasharray="2 2" opacity="0.65"/>' +
           '<path d="M 297 ' + (midY + 7).toFixed(1) + ' Q 325 ' + (midY + 8).toFixed(1) + ' 359 ' + (midY + 12).toFixed(1) + '" fill="none" stroke="#38bdf8" stroke-width="0.9" stroke-dasharray="2 2" opacity="0.65"/>' +
@@ -798,7 +798,7 @@
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="62" fill="none" stroke="' + llmCol + '" stroke-opacity="0.34" stroke-width="1.15" stroke-dasharray="18 8 4 8" class="nf-spin-slow"/>' +
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="53" fill="rgba(7,14,26,0.96)" stroke="' + llmCol + '" stroke-opacity="0.72" stroke-width="1.8" stroke-dasharray="26 8 10 8" filter="url(#nf-glow)" class="nf-spin-rev"/>' +
           '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="45" fill="rgba(10,20,36,0.95)" stroke="' + llmCol + '" stroke-opacity="0.4" stroke-width="1"/>' +
-          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="36" fill="' + llmCol + '" opacity="0.08" class="nf-breathe"/>' +
+          '<circle cx="' + coreX + '" cy="' + midY.toFixed(1) + '" r="36" fill="' + llmCol + '" fill-opacity="0.14" class="nf-breathe"/>' +
           '<text x="' + coreX + '" y="' + (midY - 8).toFixed(1) + '" text-anchor="middle" font-size="12.5" font-weight="800" letter-spacing="0.08em" fill="#f4f9ff">' + esc(model.llmProvider) + '</text>' +
           '<text x="' + coreX + '" y="' + (midY + 10).toFixed(1) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="' + llmCol + '" class="mono">' + esc(llmSub) + '</text>' +
           '<circle cx="' + (coreX + 54) + '" cy="' + midY.toFixed(1) + '" r="4" fill="' + llmCol + '" filter="url(#nf-glow)"/>' +

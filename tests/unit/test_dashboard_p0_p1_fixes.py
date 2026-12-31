@@ -1361,7 +1361,7 @@ function makeEl(id) {{
 
     const stageHtml = els['ov-flow-stage'].innerHTML;
     const ribHtml = els['ov-ribbon'].innerHTML;
-    if (!stageHtml.includes('TIMESFM 3.0') || stageHtml.includes('TIMESFM 2.5')) throw new Error('Expected TIMESFM 3.0 in overview SVG');
+    if (!stageHtml.includes('>TIMESFM<') || stageHtml.includes('TIMESFM 2.5')) throw new Error('Expected unified TIMESFM label in overview SVG');
     if (!stageHtml.includes('DEEPSEEK') || !stageHtml.includes('REASONER')) throw new Error('Expected dynamic LLM provider/model in overview SVG');
     if (!ribHtml.includes('+$425.00') || !ribHtml.includes('250 closed')) throw new Error('Expected uncapped by_mode_symbol 250 closed / +$425.00: ' + ribHtml);
     // Mixed mode: ribbon must reflect Live open_risk ($10, 1 open) and Live unreal (+$10), NOT Paper (-$500 / $60 risk / 2 open)
