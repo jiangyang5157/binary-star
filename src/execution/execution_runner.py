@@ -660,10 +660,33 @@ class ExecutionRunner:
                       detail=str(exc)[:160])
             return
         if order_id is None:
-            self.last_error = "broker_rejected"
+            broker_client = getattr(self.broker, "client", None)
+            err_detail = str(getattr(broker_client, "_last_order_error", "") or "").strip()
+            self.last_error = f"broker_rejected: {err_detail}"[:200] if err_detail else "broker_rejected"
             self._record_entry_failure(execution_ref, reason="broker_rejected")
             self._log("order_skipped", level="warn", reason="broker_rejected", execution_ref=execution_ref,
-                      decision_ref=view.decision_ref, qty=sp.qty, order_type=intent.order_type)
+                      decision_ref=view.decision_ref, qty=sp.qty, order_type=intent.order_type,
+                      detail=err_detail[:160])
+            if self.notify_lifecycle:
+                try:
+                    from src.notifications.trade_lifecycle_email import notify_order_rejected
+                    notify_order_rejected(
+                        symbol=self.symbol,
+                        mode=self.mode,
+                        execution_ref=execution_ref,
+                        side=intent.side,
+                        order_type=intent.order_type,
+                        qty=float(sp.qty),
+                        price=float(intent.limit_price if intent.order_type == "limit" and intent.limit_price else intent.entry_ref),
+                        stop_loss=float(intent.stop_loss) if intent.stop_loss is not None else None,
+                        take_profit=float(intent.take_profit) if intent.take_profit is not None else None,
+                        exec_symbol=str(getattr(self.broker, "exec_symbol", self.symbol) or self.symbol),
+                        error_detail=err_detail or "broker_rejected",
+                        ts_ms=int(time.time() * 1000),
+                    )
+                except Exception as exc:  # noqa: BLE001 - best-effort notification
+                    self._log("lifecycle_email_error", level="warn", kind="rejected",
+                              execution_ref=execution_ref, error=str(exc)[:160])
             return
         # Only arm pre-fill TP invalidation if current market price is NOT already past TP at submission
         # (protects deep-pullback bounce orders like ref=100, limit=80, tp=90 from immediate self-cancel).

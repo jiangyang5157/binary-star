@@ -123,6 +123,17 @@ def latest_closed_grid_ts(now_ms: int, cfg: dict) -> int:
     return int((last_open // grid_ms) * grid_ms)
 
 
+def next_unclosed_grid_ts(now_ms: int, cfg: dict) -> int:
+    """Grid open_time of the currently forming micro bar (first bar closing strictly after now_ms).
+
+    Using this as the default ``min_decision_ts`` prevents executing stale pre-start decisions
+    while guaranteeing a restart during ``:45-:59`` still fires on the upcoming ``:00`` macro close.
+    """
+    prof = _profile.active_profile(cfg)
+    grid_ms = interval_ms(str(prof["micro"])) * int(prof["grid_step"])
+    return int(latest_closed_grid_ts(now_ms, cfg) + grid_ms)
+
+
 def run_decision_cycle(symbol: str, cfg: dict, ts: int, run_id: Optional[str] = None) -> dict:
     """Retired legacy Python rules cycle (replaced by LLMLiveCycle)."""
     raise RuntimeError(
@@ -175,7 +186,10 @@ class LiveLoop:
             self._raw_source = LLMDecisionSource(self.cfg, mode=self.mode)
         else:
             raise ValueError("legacy Python strategy mode has been retired; use strategy_mode='llm'")
-        self.min_decision_ts = int(min_decision_ts if min_decision_ts is not None else time.time() * 1000)
+        self.min_decision_ts = int(
+            min_decision_ts if min_decision_ts is not None
+            else next_unclosed_grid_ts(int(time.time() * 1000), self.cfg)
+        )
         self.source = MinTsDecisionSource(self._raw_source, self.min_decision_ts)
         self.ledger = ExecutionLedger(self.symbol, root=(ledger_root or data_root_for(self.cfg)))
         self._bar_ms = interval_ms(str(_profile.active_profile(self.cfg)["micro"]))

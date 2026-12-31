@@ -564,3 +564,78 @@ def notify_trade_closed(**kwargs) -> bool:
     subject, body, html_body = render_trade_closed_email(**kwargs)
     return _dispatch_once(kwargs.get("mode", "live"), kwargs.get("symbol", ""), "closed",
                           str(kwargs.get("execution_ref") or ""), subject, body, html_body)
+
+
+def render_order_rejected_email(
+    *,
+    symbol: str,
+    mode: str,
+    execution_ref: str,
+    side: str,
+    order_type: str,
+    qty: float,
+    price: float,
+    stop_loss: Optional[float] = None,
+    take_profit: Optional[float] = None,
+    exec_symbol: Optional[str] = None,
+    error_detail: str = "",
+    ts_ms: Optional[int] = None,
+) -> tuple[str, str, str]:
+    h = _html.escape
+    sym = str(symbol or "").upper()
+    ex_sym = str(exec_symbol or sym).upper()
+    base, quote = _split_assets(sym)
+    _, label, accent, soft, border_t = _mode_meta(mode)
+    side_u = str(side or "").upper() or "LONG"
+    otype_u = str(order_type or "LIMIT").upper()
+    err_txt = str(error_detail or "broker_rejected").strip()
+    notional = float(qty or 0.0) * float(price or 0.0)
+
+    subject = f"[{label}] ORDER REJECTED {sym} {side_u} {otype_u} · {err_txt[:48]}"
+    preheader = f"{sym} ({ex_sym}) {side_u} {otype_u} rejected by exchange: {err_txt[:100]}"
+    text_lines = [
+        f"BinaryStar · ORDER REJECTED [{label}]",
+        f"Symbol: {sym} (exec: {ex_sym})",
+        f"Order: {side_u} {otype_u} qty={_fmt_num(qty, 6)} {base} @ {_fmt_price(price)} (~{_fmt_usd(notional)})",
+        f"SL / TP: {_fmt_price(stop_loss)} / {_fmt_price(take_profit)}",
+        f"Reason: {err_txt}",
+        f"Time: {_fmt_ts_local_and_utc(ts_ms)}",
+        f"Ref: {execution_ref}",
+    ]
+    header_html = (
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+        '<td style="color:#f87171;font-size:10.5px;letter-spacing:0.12em;font-weight:800;text-transform:uppercase;">BinaryStar · Exchange Reject Alert</td>'
+        f'<td align="right"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background-color:{soft};border:1px solid {border_t};color:{accent};font-size:10.5px;font-weight:800;">● {h(label)}</span></td>'
+        '</tr></table>'
+        '<div style="margin-top:12px;line-height:1.3;">'
+        f'<span style="font-size:26px;font-weight:800;color:#f1f5f9;vertical-align:middle;">{h(sym)}</span> '
+        '<span style="display:inline-block;padding:3px 10px;border-radius:8px;background-color:#3c1218;border:1px solid #7f1d28;color:#fca5a5;font-size:12px;font-weight:800;vertical-align:middle;">REJECTED</span> '
+        f'<span style="display:inline-block;padding:3px 9px;border-radius:8px;background-color:#152033;border:1px solid #24344d;color:#cbd5e1;font-size:11.5px;font-weight:700;vertical-align:middle;">{h(side_u)} {h(otype_u)}</span>'
+        '</div>'
+        f'<div style="margin-top:7px;font-size:11.5px;color:#7e96b5;font-family:{_MONO_FONT};">{h(_fmt_ts_local_and_utc(ts_ms))} · exec {h(ex_sym)}</div>'
+    )
+    alert_box = (
+        '<div style="margin:2px 0 14px;padding:12px 14px;background-color:#2b0d14;border:1px solid #7f1d28;border-radius:10px;font-size:12.5px;color:#fecaca;line-height:1.55;">'
+        '<div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#f87171;margin-bottom:4px;">Exchange Error</div>'
+        f'<span style="font-family:{_MONO_FONT};font-weight:700;color:#fef2f2;">{h(err_txt)}</span>'
+        '</div>'
+    )
+    rows = [
+        ("Execution symbol", ex_sym, "#f1f5f9"),
+        ("Side / Type", f"{side_u} · {otype_u}", "#e2e8f0"),
+        ("Size / Notional", f"{_fmt_num(qty, 6)} {base} (~{_fmt_usd(notional)})", "#e2e8f0"),
+        ("Target entry", f"{_fmt_price(price)} {quote}", "#e2e8f0"),
+        ("Stop Loss / Take Profit", f"{_fmt_price(stop_loss)} / {_fmt_price(take_profit)}", "#94a3b8"),
+    ]
+    body_html = alert_box + _kv_table(rows)
+    footer = f'BinaryStar · Reject alert · {h(label)} · {h(sym)} · <span style="font-family:{_MONO_FONT};">{h(execution_ref)}</span>'
+    return subject, "\n".join(text_lines), _wrap_html(
+        subject=subject, preheader=preheader, header_html=header_html,
+        body_html=body_html, footer_line=footer,
+    )
+
+
+def notify_order_rejected(**kwargs) -> bool:
+    subject, body, html_body = render_order_rejected_email(**kwargs)
+    return _dispatch_once(kwargs.get("mode", "live"), kwargs.get("symbol", ""), "rejected",
+                          str(kwargs.get("execution_ref") or ""), subject, body, html_body)

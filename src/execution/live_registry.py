@@ -366,7 +366,7 @@ def start_paper_live(
 ):
     """Start a Paper Live session: same live clock/decision/risk path, PaperBroker fills,
     separate paper ledger, no Binance credentials/arm/orders."""
-    from src.execution.live_loop import LiveLoop, latest_closed_grid_ts
+    from src.execution.live_loop import LiveLoop, latest_closed_grid_ts, next_unclosed_grid_ts
     from src.pipeline.symbol_config import load_symbol_config
 
     symbol = symbol.upper()
@@ -389,7 +389,7 @@ def start_paper_live(
         # Avoid HTTP-blocking initial synchronous LLM/TimesFM cycle during production Start;
         # injected test cycle_fn still starts at latest_closed_grid_ts so synchronous tests run immediately.
         min_decision_ts = (
-            int(time.time() * 1000)
+            next_unclosed_grid_ts(int(time.time() * 1000), cfg)
             if cycle_fn is None
             else latest_closed_grid_ts(int(time.time() * 1000), cfg)
         )

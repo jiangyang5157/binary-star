@@ -421,12 +421,14 @@ class BinanceMarginClient:
         if client_order_id:
             params["newClientOrderId"] = str(client_order_id)[:36]
         try:
+            self._last_order_error = ""
             resp = self.client.new_margin_order(**params)
             self._last_order_response = resp if isinstance(resp, dict) else None
             order_id = resp.get("orderId") if isinstance(resp, dict) else None
             logger.info(f"market order placed | symbol={symbol} | side={side} | qty={qty} | order_id={order_id} | coid={client_order_id}")
             return order_id
         except ClientError as e:
+            self._last_order_error = f"code={e.error_code} {e.error_message}"
             logger.error(f"market order failed | symbol={symbol} | code={e.error_code} | error={e.error_message}")
             if raise_ambiguous and e.error_code in (-1007, -1001):
                 raise
@@ -445,6 +447,7 @@ class BinanceMarginClient:
         p_qty, p_price, _ = self._get_precisions(symbol)
         tag = str(client_order_id)[:36] if client_order_id else self._make_tag(symbol, "entry")
         self._last_order_response = None
+        self._last_order_error = ""
         try:
             resp = self.client.new_margin_order(
                 symbol=symbol,
@@ -461,6 +464,7 @@ class BinanceMarginClient:
             logger.info(f"order placed | tag={tag} | side={side} | symbol={symbol} | order_id={order_id} | price={price} | qty={qty}")
             return order_id
         except ClientError as e:
+            self._last_order_error = f"code={e.error_code} {e.error_message}"
             logger.error(f"limit order failed | symbol={symbol} | code={e.error_code} | error={e.error_message}")
             if raise_ambiguous and e.error_code in (-1007, -1001):
                 raise

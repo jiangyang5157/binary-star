@@ -14,10 +14,10 @@ symbols:
     sl_slippage_buffer: 1.0
     net_qty_tolerance: 0.0001
   BTCUSDT:
-    execution_symbol: "BTCFDUSD"
-    maker_fee_rate: 0.0
+    # Temporarily execute on BTCUSDT directly: Binance Cross Margin FDUSD borrow pool
+    # frequently returns -3045 when LONG notional exceeds free FDUSD balance.
+    # Re-enable execution_symbol: "BTCFDUSD" + maker_fee_rate: 0.0 once free FDUSD >= cap_usdt * 1.05.
     taker_fee_rate: 0.00075
-    max_stablecoin_depeg_pct: 0.5
     precision_qty: 4
     precision_price: 1
     min_order_qty: 0.001
