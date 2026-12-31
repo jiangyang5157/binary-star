@@ -4,7 +4,12 @@ heartbeat:
   idle_tick_seconds: 30.0
   active_tick_seconds: 10.0
 
-# 1h/4h baseline starts with Pure TP/SL (no +1R partial/BE shakeout on multi-day swings);
-# tune after offline exit-matrix verification.
+# Locked from 143-day (400-cutoff) BTCUSDT + XAUTUSDT offline exit-matrix validation:
+# +1.0R partial/BE shakes out multi-day 4h swings; raising trigger to +1.5R with 50% partial
+# + BE +0.15R turned both BTC (+2.09R SEQ, DD -2.98R) and XAUT (+1.51R SEQ) positive.
 one_shot_exit:
-  enabled: false
+  enabled: true
+  trigger_r: 1.5
+  partial_frac: 0.50
+  be_offset_r: 0.15
+  min_runner_tp_r: 2.0

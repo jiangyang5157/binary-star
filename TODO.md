@@ -113,9 +113,9 @@
 - [ ] **[P2-2] Retire legacy `config/prompts/llm_strategy_v1.md` (post-10-day `v2` live validation)**:
   - Currently retained strictly as an offline A/B baseline and zero-friction rollback safety net (never loaded in live).
   - Once `llm_strategy_v2.md` + `payload_profile: compact_b` passes the 10-day live review (`n >= 20–30`), delete `config/prompts/llm_strategy_v1.md` and update remaining fallback/test/doc references (`src/evolution/telemetry.py`, `tests/unit/test_llm_pipeline_p0_p1_fixes.py`, `docs/notes/design-llm-strategy-single-run.md`).
-- [ ] **[P2-3] Multi-Timeframe `1h/4h` Swing Research (`BTCUSDT + XAUTUSDT`)**:
-  - Universal parameterization + `config/timeframes/<profile>/` inheritance (`llm_strategy.yaml`, `execution.yaml`, `observation.yaml`) + de-biased Pure-LLM template `config/prompts/llm_strategy_v3.md` + TimesFM `range_96h` / `volatility_96h` complete.
-  - Evaluating full 143-day (`438` gated cutoffs) offline benchmark in isolated `data/research_1h_4h/` to lock `config/timeframes/1h_4h/execution.yaml` exit policy without affecting `15m/1h` live.
+- [x] **[P2-3] Multi-Timeframe `1h/4h` Swing Standby Profile (`BTCUSDT + XAUTUSDT`)**:
+  - Universal parameterization + native `config/timeframes/<profile>/` inheritance (`llm_strategy.yaml`, `execution.yaml`, `observation.yaml`) + de-biased Pure-LLM template `config/prompts/llm_strategy_v3.md` + TimesFM `range_96h` / `volatility_96h` complete.
+  - 143-day 400-cutoff (`228 BTC + 172 XAUT`) offline validation locked **`50%@1.5R + BE +0.15R`** in `config/timeframes/1h_4h/execution.yaml` (both BTC `+2.09R` SEQ / DD `-2.98R` & XAUT `+1.51R` SEQ positive; `+1.0R` variants underperformed on 4h swings). Standby profile ready without touching `15m/1h` live.
 - [x] **Live-only One-Shot Exit Management (`ExitPolicy` v2 — implemented in `config/execution.yaml -> one_shot_exit`)**:
   - Calibrated from 165-point 60d same-source Gemini Flash MFE study (`research/llm_eval/exit_study_v2/report.md`): **50% of baseline SL losers reached `≥ +1.0R` before reversing**; 15s one-shot 70% partial TP + BE `+0.15R` + `max(orig_tp, 2.0R)` flipped Net R from `-8.31R` → **`+0.80R`** (`+9.11R` swing) and cut Max DD by 68% (`8.31R → 2.69R`).
   - Runs on the **15-second fast heartbeat** (`LiveLoop` / `ExecutionRunner` only; never touches `/tools` manual OTOCO), persists `partial_exit` in `ExecutionLedger` for restart idempotency, falls back to pure breakeven if split `< min_order_qty` or `< $10`, and preserves multi-layer OCO/emergency-close fallbacks so no position is ever left naked.

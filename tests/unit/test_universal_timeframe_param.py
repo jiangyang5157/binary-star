@@ -79,7 +79,7 @@ def test_universal_v3_prompt_renders_per_timeframe_and_keeps_v2_static() -> None
     assert "+1.0R" in v3_15m
 
     # Universal v3 renders 1h/4h -> 4..96h, range_96h, 1d HTF, uniform 4..12 macro bars (16..48h)
-    # and omits +1.0R milestone contradiction when 1h_4h one_shot_exit is disabled
+    # and reflects 1h_4h locked 50% @ +1.5R One-Shot exit policy
     v3_4h = load_prompt_text(
         {"prompt_path": "config/prompts/llm_strategy_v3.md"},
         cfg={"data": {"profile": "1h_4h"}},
@@ -89,24 +89,42 @@ def test_universal_v3_prompt_renders_per_timeframe_and_keeps_v2_static() -> None
     assert "`4` to `96`" in v3_4h
     assert "`16–48`" in v3_4h
     assert "`range_96h`" in v3_4h
-    assert "fixed SL/TP OCO only" in v3_4h
-    assert "+1.0R" not in v3_4h
+    assert "+1.5R" in v3_4h and "50%" in v3_4h
     assert "do not wait for perfection" not in v3_4h.lower()
+
+
+def test_v3_prompt_omits_one_shot_milestone_when_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    exec_off = tmp_path / "exec_off.yaml"
+    exec_off.write_text("taker_fee_rate: 0.00075\none_shot_exit:\n  enabled: false\n", encoding="utf-8")
+    monkeypatch.setenv("EXECUTION_CONFIG", str(exec_off))
+    rendered = load_prompt_text(
+        {"prompt_path": "config/prompts/llm_strategy_v3.md"},
+        cfg={"data": {"profile": "1h_4h"}},
+    )
+    assert "fixed SL/TP OCO only" in rendered
+    assert "+1.0R" not in rendered and "+1.5R" not in rendered
 
 
 def test_profile_level_config_inheritance() -> None:
     # 15m_1h_m15 inherits global defaults untouched
     cfg_15m = load_llm_strategy_config(profile_id="15m_1h_m15")
     assert cfg_15m["prompt_id"] == "llm_strategy_v2"
-    assert load_one_shot_exit_config(profile_id="15m_1h_m15").enabled is True
+    os_15m = load_one_shot_exit_config(profile_id="15m_1h_m15")
+    assert os_15m.enabled is True and os_15m.trigger_r == pytest.approx(1.0) and os_15m.partial_frac == pytest.approx(0.70)
     assert load_heartbeat_config(profile_id="15m_1h_m15").idle_tick_seconds == pytest.approx(15.0)
 
-    # 1h_4h deep-merges minimal overrides on top of global defaults
+    # 1h_4h deep-merges minimal overrides on top of global defaults (locked 50%@1.5R exit)
     cfg_4h = load_llm_strategy_config(profile_id="1h_4h")
     assert cfg_4h["prompt_id"] == "llm_strategy_v3"
     assert cfg_4h["model"] == cfg_15m["model"]
     assert cfg_4h["hard_guard"]["min_rr_net"] == cfg_15m["hard_guard"]["min_rr_net"]
-    assert load_one_shot_exit_config(profile_id="1h_4h").enabled is False
+    os_4h = load_one_shot_exit_config(profile_id="1h_4h")
+    assert os_4h.enabled is True
+    assert os_4h.trigger_r == pytest.approx(1.5)
+    assert os_4h.partial_frac == pytest.approx(0.50)
+    assert os_4h.be_offset_r == pytest.approx(0.15)
     assert load_heartbeat_config(profile_id="1h_4h").idle_tick_seconds == pytest.approx(30.0)
     assert taker_fee_rate(profile_id="1h_4h") == pytest.approx(taker_fee_rate(profile_id="15m_1h_m15"))
 
