@@ -361,10 +361,27 @@ def _server_data_root() -> str:
     return data_root_rel()
 
 
+def _server_timeframe_meta() -> tuple[str, str]:
+    """Return (profile_id, 'micro/macro') for the server's active timeframe profile."""
+    try:
+        from src.pipeline import profile as _profile
+        from src.pipeline.data import load_system_config
+        prof = _profile.active_profile(load_system_config())
+        pid = str(prof.get("id") or "")
+        micro = str(prof.get("micro") or "")
+        macro = str(prof.get("macro") or "")
+        return pid, (f"{micro}/{macro}" if (micro and macro) else pid)
+    except Exception:  # noqa: BLE001
+        return "", ""
+
+
 def render_template(name: str, **kwargs) -> HTMLResponse:
-    """Render a Jinja2 template with server data_root always injected."""
+    """Render a Jinja2 template with server data_root and timeframe badge injected."""
     template = _jinja_env.get_template(name)
     kwargs.setdefault("data_root", _server_data_root())
+    prof_id, tf_label = _server_timeframe_meta()
+    kwargs.setdefault("timeframe_profile", prof_id)
+    kwargs.setdefault("timeframe_label", tf_label)
     return HTMLResponse(template.render(**kwargs))
 
 

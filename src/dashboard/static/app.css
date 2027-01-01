@@ -70,13 +70,25 @@ a { color: var(--info); text-decoration: none; }
   background: linear-gradient(180deg, #111824 0%, #0d131d 100%);
   border-right: 1px solid var(--border-subtle);
 }
+.brand-head { display: flex; flex-direction: column; gap: 4px; }
 .brand {
   display: flex; align-items: center; gap: 10px;
-  padding: 2px 8px 6px; font-size: 15px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-primary);
+  padding: 2px 8px 2px; font-size: 15px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-primary);
   white-space: nowrap;
 }
 .brand-name { background: linear-gradient(135deg, #f3d285, var(--gold)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
 .brand .ver { margin-left: auto; }
+.brand-tf-row { display: flex; align-items: center; padding: 0 8px 4px 40px; }
+.tf-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  font: 600 10.5px/1 var(--font-mono); letter-spacing: 0.04em;
+  color: #7dd3fc; background: rgba(56, 189, 248, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.30); border-radius: 999px; padding: 3px 8px;
+}
+.tf-badge[data-profile="1h_4h"], .tf-badge[data-profile="4h_1d"] {
+  color: #f3d285; background: rgba(212, 163, 72, 0.12);
+  border-color: rgba(212, 163, 72, 0.38);
+}
 .brand-mark {
   width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center;
   background: linear-gradient(135deg, #f0c96e, #b5842a);

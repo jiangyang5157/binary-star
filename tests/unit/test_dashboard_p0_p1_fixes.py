@@ -201,6 +201,19 @@ def test_lifespan_stops_live_and_paper_loops(monkeypatch):
     assert "ETHUSDT" not in stopped
 
 
+def test_meta_and_html_include_readonly_timeframe_badge(monkeypatch):
+    c = TestClient(app)
+    for prof, expected_label in (("15m_1h", "15m/1h"), ("1h_4h", "1h/4h")):
+        monkeypatch.setenv("TIMEFRAME_PROFILE", prof)
+        meta = c.get("/api/meta").json()
+        assert meta["profile"] == prof
+        assert meta["timeframe"] == expected_label
+        html = c.get("/overview").text
+        assert f"<title>[{expected_label}] Overview — BinaryStar</title>" in html
+        assert f'id="app-tf" data-profile="{prof}"' in html
+        assert f">{expected_label}</span>" in html
+
+
 # ── P1-14: Quiet high-frequency GETs + 10-file log rotation ──────────────────
 
 def test_log_api_flow_skips_fast_2xx_quiet_gets_but_logs_errors_and_slow(tmp_path, monkeypatch):

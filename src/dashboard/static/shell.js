@@ -26,10 +26,25 @@
   }
   window.BSv2 = { getJSON: getJSON, getBindings: getBindings, util: { esc: esc }, getState: function () { return null; }, onState: function () {}, onConn: function () {}, datasetBanner: function () {} };
 
-  // sidebar env/version/commit from the small meta endpoint (no old health/gate/SSE)
+  // sidebar env/version/commit/timeframe from the small meta endpoint (no old health/gate/SSE)
   getJSON("/api/meta").then(function (m) {
     var env = document.getElementById("app-env"); if (env) env.textContent = m.data_root || "data";
     var version = document.getElementById("app-version"); if (version) version.textContent = "v" + (m.version || "—");
+    var prof = m.profile || "";
+    var tf = m.timeframe || "";
+    if (!tf && m.data_root) {
+      var dm = String(m.data_root).match(/(15m_1h|1h_4h|4h_1d)/);
+      if (dm) { prof = prof || dm[1]; tf = dm[1].replace("_", "/"); }
+    }
+    var tfEl = document.getElementById("app-tf");
+    if (tfEl && tf) {
+      tfEl.textContent = tf;
+      if (prof) tfEl.setAttribute("data-profile", prof);
+      tfEl.title = "Active timeframe profile: " + (prof || tf) + " (read-only; set via --timeframe at server start)";
+    }
+    if (tf && document.title && document.title.indexOf("[" + tf + "]") !== 0) {
+      document.title = "[" + tf + "] " + document.title;
+    }
     var commitEl = document.getElementById("app-commit");
     if (commitEl) {
       var commit = m.commit || "";

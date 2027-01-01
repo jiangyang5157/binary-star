@@ -31,11 +31,30 @@ router = APIRouter(prefix="/api", tags=["Dashboard"])
 
 @router.get("/meta")
 def dashboard_meta() -> dict:
-    """Small shell metadata for sidebar (env/version/commit)."""
+    """Small shell metadata for sidebar (env/version/commit/timeframe)."""
+    from src.pipeline import profile as _profile
+    from src.pipeline.data import load_system_config
     from src.utils.path_utils import data_root_rel
     from src.utils.versioning import get_git_commit, get_project_version
 
-    return {"data_root": data_root_rel(), "version": get_project_version(), "commit": get_git_commit()}
+    prof_id = ""
+    tf_label = ""
+    try:
+        prof = _profile.active_profile(load_system_config())
+        prof_id = str(prof.get("id") or "")
+        micro = str(prof.get("micro") or "")
+        macro = str(prof.get("macro") or "")
+        tf_label = f"{micro}/{macro}" if (micro and macro) else prof_id
+    except Exception:  # noqa: BLE001
+        pass
+
+    return {
+        "data_root": data_root_rel(),
+        "version": get_project_version(),
+        "commit": get_git_commit(),
+        "profile": prof_id,
+        "timeframe": tf_label,
+    }
 
 
 @router.get("/bindings")
