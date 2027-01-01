@@ -39,7 +39,7 @@ Most "AI trading bots" fall into one of two traps: either they dump raw candles 
 
 ### 5. All-in-One Local Dashboard (8 Views)
 Run everything visually at `http://127.0.0.1:8123`:
-- **`/overview`**: Real-time **Live Neural Flow** topology HUD scoped exclusively to currently running symbols—compact Telemetry Ribbon (`Live Equity`, `Open PnL`, `Session / 7D / All` Running Net, `Active Risk`), glowing SVG neural pipeline (`Feed → TimesFM 3.0 → Gate → Active Model [FLASH-LITE/GEMINI] → Running Symbol Pods` with ATR% Volatility Energy Rail, cooldown pills, Precision Telemetry Rail for active trades, and embedded neon sparklines), and a compact **Running Telemetry Strip** (rounded-join cumulative R curve + interactive per-symbol hover filter), with live 1h countdown rings and one-click deep-link to `/live#sym-<SYMBOL>`.
+- **`/overview`**: Real-time **Live Neural Flow** topology HUD scoped exclusively to currently running symbols—compact Telemetry Ribbon (`Live Equity`, `Open PnL`, `Session / 7D / All` Running Net, `Active Risk`), glowing SVG neural pipeline (`Feed → Gate → TimesFM → Active Model [FLASH-LITE/GEMINI] → Running Symbol Pods` with ATR% Volatility Energy Rail, cooldown pills, Precision Telemetry Rail for active trades, and embedded neon sparklines), a read-only sidebar & tab-title timeframe badge (`15m/1h` or `1h/4h`), and a compact **Running Telemetry Strip** (rounded-join cumulative R curve + interactive per-symbol hover filter), with live macro countdown rings and one-click deep-link to `/live#sym-<SYMBOL>`.
 - **`/live`**: Switch between **Paper Live** and **Real Live**, toggle individual symbols **`Enable / Disable`** in place (disabled symbols are skipped by **`Start All`** and hidden from `/overview`), save per-symbol `Risk %` & `Cap USDT`, and monitor the global macro countdown, streamlined 6-node `.strat-pipe` pipelines, and unified Precision Telemetry Rail risk/reward lanes.
 - **`/tools`**: Trigger on-demand LLM Single Runs (`api` or copy/paste `chat_manual` with any external LLM), inspect TimesFM 1h risk charts, calculate position size, or submit explicit-confirm manual OTOCO tickets.
 - **`/decisions` & `/audits`**: Streamlined decision & audit logs with **bidirectional deep-links** (`Inspect LLM Decision →` / `View in Audits →`), Hard Guard validation, two-leg One-Shot exit timelines, and on-demand counterfactual `llm_outcome_audit`.
@@ -191,7 +191,7 @@ snapshot_download(
 ### 4. Validate Configs & Run Quality Gate
 
 ```bash
-./scripts/check.sh                   # pyflakes + full src/ mypy + JS syntax + config_validate.py + 497 tests (incl. 8-page Chrome CDP smoke)
+./scripts/check.sh                   # pyflakes + full src/ mypy + JS syntax + config_validate.py + 523 tests (incl. 8-page Chrome CDP smoke)
 ```
 
 ### 5. Launch Dashboard & Start Paper Live
@@ -208,6 +208,14 @@ snapshot_download(
 4. Explore **`/tools`** to run an immediate single-bar LLM analysis, **`/decisions`** to read the model's reasoning, and **`/performance`** / **`/audits`** to track outcomes.
 
 When you are ready for real capital, add Binance Cross Margin keys to `.env`, switch `/live` to **`Live`**, and confirm **`Start Live`** per symbol or via **`Start All`**.
+
+#### Running a Second Timeframe Profile (`1h_4h` Swing Standby)
+Each timeframe profile runs cleanly as an isolated Dashboard process with its own `--timeframe`, `--data-root`, and `--port` (browser tabs and sidebar badges automatically display `[15m/1h]` vs `[1h/4h]`, and a cross-process Binance account+symbol lock prevents running Real Live on the same symbol in two processes simultaneously):
+
+```bash
+# Secondary 1h/4h swing dashboard (isolated root + port; safe to run Paper Live or disjoint Real Live symbols)
+python3 -m src.dashboard.server --timeframe 1h_4h --data-root data/live_1h_4h --port 8124 --no-reload
+```
 
 ---
 
@@ -234,11 +242,12 @@ python3 scripts/manual_margin_order.py status --symbol BTCUSDT
 ```
 
 - **Add a new trading symbol (1 file)**: Add one entry under `symbols:` in [`config/instruments.yaml`](config/instruments.yaml) — its 4 dynamic TimesFM 1h forecast specs, Dashboard `/live` card, and `/data` specs appear automatically.
-- **Route execution to `FDUSD` (0% Maker) or `USDC` (2 lines)**: On any symbol in [`config/instruments.yaml`](config/instruments.yaml), set `execution_symbol: BTCFDUSD` and `maker_fee_rate: 0.0` (already enabled for `BTCUSDT`). Market data & LLM analysis stay on `BTCUSDT` perpetuals; the broker handles live FX conversion and fail-closed `0.5%` depeg protection automatically.
+- **Route execution to `FDUSD` (0% Maker) or `USDC` (2 lines)**: On any symbol in [`config/instruments.yaml`](config/instruments.yaml), set `execution_symbol: BTCFDUSD` and `maker_fee_rate: 0.0` (optional; `BTCUSDT` currently executes directly on `USDT`). Market data & LLM analysis stay on `BTCUSDT` perpetuals; the broker handles live FX conversion and fail-closed `0.5%` depeg protection automatically.
 - **Tune strategy / exit parameters (YAML single source of truth)**:
-  - [`config/llm_strategy.yaml`](config/llm_strategy.yaml) — LLM model/provider/thinking, `fallback:` failover, `light_gate:` thresholds & macro-bar cooldowns, `hard_guard:` rails
-  - [`config/execution.yaml`](config/execution.yaml) — `cancel_pending_on_tp_hit`, `one_shot_exit:` trigger R, partial fraction, breakeven offset, and runner minimum TP
-  - [`config/prompts/llm_strategy_v1.md`](config/prompts/llm_strategy_v1.md) — System prompt (`Default to HOLD`)
+  - [`config/llm_strategy.yaml`](config/llm_strategy.yaml) — LLM model/provider/thinking, `decision_posture`, `fallback:` failover, `light_gate:` thresholds & macro-bar cooldowns, `hard_guard:` rails
+  - [`config/execution.yaml`](config/execution.yaml) — `cancel_pending_on_tp_hit`, `heartbeat:`, `one_shot_exit:` trigger R, partial fraction, breakeven offset, and runner minimum TP
+  - [`config/timeframes/<profile>/`](config/timeframes/) — Per-timeframe profile definitions and optional deep-merged overrides (`llm_strategy.yaml`, `execution.yaml`, `observation.yaml`)
+  - [`config/prompts/llm_strategy_v3.md`](config/prompts/llm_strategy_v3.md) — Unified multi-timeframe system prompt (`Default to HOLD`)
 
 ---
 

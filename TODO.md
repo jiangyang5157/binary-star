@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2027-01-01 Standardized）
 
-> **Snapshot**: branches `develop` / `main` · **511+ tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue + native multi-timeframe `config/timeframes/<profile>/` inheritance (`15m_1h` & `1h_4h`).
+> **Snapshot**: release `v27.1.1` · branches `develop` / `main` · **523 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue + native multi-timeframe `config/timeframes/<profile>/` inheritance (`15m_1h` & `1h_4h`) + cross-process Binance account+symbol lock & read-only Dashboard timeframe badge.
 > **Live status**: 3-symbol uncorrelated Real Live LLM core (`XAUTUSDT`, `BTCUSDT` direct USDT Margin, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` (unified `llm_strategy_v3` · `decision_posture: balanced` + `payload_profile: compact_b` + `min_rr_net: 1.15`) + One-Shot ExitPolicy v2 + adaptive `15s idle / 5s active` heartbeat.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
@@ -106,7 +106,7 @@
 - [ ] **[P2-1] 10-day Live 3-symbol review (`XAUTUSDT`, `BTCUSDT`, `ZECUSDT`) & first `scripts/evolution_run.py` cycle**:
   - Analyze actual HOLD rate, LONG vs SHORT balance, LIMIT vs MARKET fill rate, win rate, Net R, `fee_r`, MFE/MAE distribution, `valid_for_hours` distribution.
   - **Keep `one_shot_exit` (`70% @ +1.0R + BE +0.15R + max(orig_tp, 2.0R)`) UNCHANGED until `n >= 20–30` live trades**: `70%@1R` ranked #1 across 60d Gemini Flash (`exit_study_v2`: `+0.80R` vs `50%@1R` `-0.65R` vs baseline `-8.31R`), 80-pt BTC DeepSeek (`+7.37R`), and 12/29 live replay. Re-evaluate only via 0-LLM counterfactual replay in `evolution_run.py`.
-  - Keep 3 uncorrelated core symbols (`XAUT + BTCFDUSD + ZEC`) without global concurrency lock; only revisit correlated-crypto concurrent risk cap if `ETH`/`SOL` are re-enabled.
+  - Keep 3 uncorrelated core symbols (`XAUT + BTC + ZEC`, direct `USDT` Margin) without global concurrency lock; only revisit correlated-crypto concurrent risk cap if `ETH`/`SOL` are re-enabled.
   - *2026-12-29 First-Principles Audit notes*:
     - **ExitPolicy vindicated**: 0-token replay on 14 resolved `live_loop` trades confirmed current `One-Shot 70% @ +1.0R + BE +0.15R` ranked #1 (`50%` win, `-3.24R` USDT / `-2.19R` 0%-Maker) vs Pure TP/SL (`-3.36R`), BE-Only (`-4.63R`), and `50% @ +1.2R` (`-5.97R`).
     - **Prompt long-bias fixed live (hot-reloaded via `prompt_hash`)**: balanced examples (`LIMIT long` + `MARKET short`) and added explicit symmetry & `mixed`/`conflict` restraint guidance.
@@ -163,7 +163,10 @@
   - **Real-Time Stage & Cooldown Telemetry**: `LLMLiveCycle` emits granular `active_stage` (`feed` | `gate` | `forecast` | `llm`) read live in `LiveLoop.status()` and cleared before background `_sync_counterfactual_audit()` sweeps; `live_snapshot.py` exposes active `cooldown` (`HOLD CD` / `ORDER CD`), `live_routes.py` exposes dynamic `timeframe` & `light_gate` thresholds.
   - **Overview & Live HUD Modernization**: extracted `dash_overview_fx.js` (orbital starfield, photonic pipeline, real-proportion Precision Telemetry Rails, Light Gate ATR% energy rail on flat pods, rounded-join polyline `RUNNING CURVE` with single-row mobile symbol switcher pills); unified `/live` Precision Telemetry Rail anchored on `orig_sl → TP`, streamlined 6-node pipeline (`Feed → Gate → TimesFM → LLM → Guard → OCO`), concise trace line, and global live-ticking macro bar countdown.
   - **Obsidian Dark HUD Email Suite**: upgraded all 6 email templates (`ENTER`, `FILLED`, `ONE-SHOT +1R`, `CLOSED`, Daily Digest, Weekly GC) with local+UTC timestamps, `BTCFDUSD` exec pill, UI-disabled symbol awareness, and raw HTTP-500 HTML sanitization.
-- [x] **Tests**: 496 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
+- [x] **2027-01-01 Multi-Timeframe & Code Review Hardening (`v27.1.1`)**:
+  - Cleanly migrated canonical data root to `data/live_15m_1h/` and canonical profile to `15m_1h` (including per-symbol `manifest.json`), retired legacy 30m grid, unified both `15m_1h` and `1h_4h` onto `llm_strategy_v3.md` (`decision_posture: balanced | strict`), and added read-only `[15m/1h]` / `[1h/4h]` tab-title & sidebar badges.
+  - Resolved full Code Review P0/P1 sweep: `1h_4h` close-aligned grid phase (`latest_closed_grid_ts` / `stages.common.grid_ts` / `_paper_tick`), cross-process `(BINANCE_API_KEY, symbol)` Real Live & OTOCO lock, isolated `paper_replay` root + 409 active-session guard, `async_cycle` Order Intent email fix, `PaperBroker` `orig_tp <= trigger_r` parity, `profile_id` plumbing & `config_fingerprint` per-profile hashing, UTF-8 `TokenAuthMiddleware`, and Dashboard `/decisions` Cap / `/overview` `7D` Fee / `/data` `1h_4h` freshness / `/logs` window & Paper status fixes.
+- [x] **Tests**: 523 passed (`pytest`, with session-scoped SMTP block in `tests/conftest.py`), `scripts/config_validate.py` 0 errors / 0 warnings.
 
 ## Explicitly Not Doing / Retired
 

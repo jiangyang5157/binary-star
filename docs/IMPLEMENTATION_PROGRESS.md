@@ -1,6 +1,6 @@
-# Implementation Progress — 2026-12-31
+# Implementation Progress — 2027-01-01
 
-> Current verified snapshot on `develop` / `main`: **497 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page desktop/`375px` mobile Chrome CDP smoke test).
+> Current verified snapshot on `develop` / `main` (`v27.1.1`): **523 tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page desktop/`375px` mobile Chrome CDP smoke test).
 > Code hygiene: **0 files ≥ 1,000 LOC** across `src/**/*.py` and `src/dashboard/static/*.js`.
 > Workflow map: [notes/current-workflows.md](notes/current-workflows.md) · Index: [README.md](README.md).
 
@@ -17,8 +17,8 @@
 | **LLM Strategy Engine** | Implemented & Hardened | Gemini native adapter (`gemini-flash-lite-latest`, `responseSchema`, thinking high, 16k tokens, 429 fail-fast, 5xx/timeout retry) + stateless per-call DeepSeek failover; unified multi-timeframe `llm_strategy_v3.md` (`decision_posture: balanced | strict`) + `payload_profile: compact_b` (-41.7% tokens, price-unit TimesFM spans, hot-reloaded with `prompt_hash`); YAML-validated `light_gate` & `hard_guard` (`min_rr_net: 1.15`) + native `config/timeframes/<profile>/` deep-merge inheritance (`15m_1h` live & `1h_4h` swing standby) |
 | **Execution Core** | Implemented & Hardened | Modular `ExecutionRunner` + `runner_reconcile` + `one_shot_manager` + `BinanceMarginBroker` (`binance_orders.py`, `stablecoin_fx.py`, `exit_classifier.py`) + `PaperBroker` + cached `ExecutionLedger` + pre-fill TP invalidation (`cancel_pending_on_tp_hit`) |
 | **One-Shot ExitPolicy v2** | Live-Verified | Adaptive `15s idle / 5s active` heartbeat `OneShotPartialBePolicy` (`config/execution.yaml`): at `+1.0R`, closes 70% at market, moves SL to `+0.15R` BE, sets runner TP to `max(orig_tp, 2.0R)` — verified live on `XAUTUSDT` SHORT Canary & `ZECUSDT` LONG TP (`+1.26R`) |
-| **USD-Stablecoin Mapping** | **Live (`BTCFDUSD`)** | `BTCUSDT` actively routed to `BTCFDUSD` (`maker_fee_rate: 0.0`, `taker_fee_rate: 0.00075`, fail-closed `0.5%` depeg breaker) while signals & audits stay on `BTCUSDT` |
-| **Live / Paper Live** | Running (3 active core) | Per-symbol `LiveLoop` + `live_registry` + `live_snapshot` (real-time `active_stage`, `cooldown`, `pipeline_trace` & `one_shot`); per-symbol `Enable/Disable` toggle (`live_presets.json`), `Save / Start All / Stop All` batch controls |
+| **USD-Stablecoin Mapping** | **Supported (Standby)** | Optional per-symbol `USDT → FDUSD / USDC` FX routing (`maker_fee_rate: 0.0`, fail-closed `0.5%` depeg breaker) retained in code; `BTCUSDT` currently executes directly on `USDT` after Binance Cross Margin FDUSD borrow-pool `-3045` rejections |
+| **Live / Paper Live** | Running (3 active core) | Per-symbol `LiveLoop` + `live_registry` (with cross-process Binance account+symbol flock for multi-process safety) + `live_snapshot` (real-time `active_stage`, `cooldown`, `pipeline_trace` & `one_shot`); per-symbol `Enable/Disable` toggle (`live_presets.json`), `Save / Start All / Stop All` batch controls |
 | **Manual Margin CLI & Tools** | Implemented | Shared `src/execution/manual_margin.py` powering `scripts/manual_margin_order.py` (`status`/`otoco`/`oco`/`cancel`/`close`, dry-run default) and `/tools` explicit-confirm OTOCO |
 | **Outcome Audits & Evolution** | Implemented | Unified `src/audit/store.py` (actual `execution_outcome_audit` + auto-synced counterfactual `llm_outcome_audit` with MFE/MAE & attribution); v2 Evolution Layer (`src/evolution/`, `scripts/evolution_run.py`, `scripts/evolution_apply.py`) |
 | **Dashboard v2** | Modernized (8 views) | Modular FastAPI routes (`dashboard.py`, `analytics_routes.py`, `live_routes.py`, `tools.py`) and 7 modular JS files (`dash_core.js`, `dash_overview.js`, `dash_overview_fx.js`, `dash_views.js`, `dash_analytics.js`, `dash_live.js`, `dashboard.js`): Live Neural Flow `/overview` HUD with ATR% energy rail & rounded polyline `RUNNING CURVE`, unified Precision Telemetry Rail & streamlined `.strat-pipe` + global macro countdown on `/live` |
@@ -30,7 +30,7 @@
 
 5 symbols registered; **3 uncorrelated core symbols active in Live** (`cap=$1,000`, `risk=1.0%`, `1h` macro boundary + `15s idle / 5s active` heartbeat), with `ETHUSDT` & `SOLUSDT` disabled via UI toggle (preserving historical audits):
 
-- **Active**: `XAUTUSDT` · `BTCUSDT` *(exec: `BTCFDUSD`, 0% Maker)* · `ZECUSDT`
+- **Active**: `XAUTUSDT` · `BTCUSDT` *(direct `USDT` Margin)* · `ZECUSDT`
 - **Disabled (UI toggle)**: `ETHUSDT` · `SOLUSDT`
 
 Adding a new symbol requires only adding its entry to `config/instruments.yaml` (TimesFM 1h targets, Dashboard universe, and Live cards adapt automatically).
@@ -40,3 +40,4 @@ Adding a new symbol requires only adding its entry to `config/instruments.yaml` 
 ## Open Items (see `TODO.md`)
 
 1. **[P2-1] 10-day 3-symbol Live review (`XAUTUSDT`, `BTCUSDT`, `ZECUSDT`) & first `scripts/evolution_run.py` cycle**: evaluate `n >= 20–30` live trades under unified `llm_strategy_v3 (balanced)` + `compact_b` + `min_rr_net=1.15` before considering any `one_shot_exit` parameter changes.
+2. **[P2-2] Retire legacy `llm_strategy_v1.md` & `llm_strategy_v2.md`**: clean up offline baseline prompt files once `v3` completes its 10-day live sample cleanly.
