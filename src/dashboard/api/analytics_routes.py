@@ -66,11 +66,13 @@ def _last_kline_ts(symbol: str, interval: str, cfg: dict) -> Optional[int]:
     return None
 
 
-def _forecast_freshness(symbol: str, root: Path) -> dict:
+def _forecast_freshness(symbol: str, root: Path, cfg: Optional[dict] = None) -> dict:
     """Fast filename-only TimesFM forecast coverage check for one symbol."""
     from src.pipeline.forecast.contract import standard_forecast_spec_ids
+    from src.pipeline.forecast.view import view_targets_for_cfg
 
-    specs = list(standard_forecast_spec_ids(symbol).values())
+    tids = view_targets_for_cfg(cfg) if cfg is not None else None
+    specs = list(standard_forecast_spec_ids(symbol, target_ids=tids).values())
     latest_names: List[str] = []
     ready = 0
     for sp in specs:
@@ -244,6 +246,7 @@ def dashboard_performance(
             "symbol": r.get("symbol"), "release": r.get("release"), "side": r.get("side"),
             "order_type": r.get("order_type"), "partial_done": bool(r.get("partial_done")),
             "exit_reason": r.get("exit_reason"), "pnl_r": r.get("pnl_r"), "net_usdt": r.get("net_usdt"),
+            "fee_total": r.get("fee_total"),
             "decision_ref": r.get("decision_ref"), "execution_ref": r.get("execution_ref"),
             "mode": r.get("mode"), "actual": bool(r.get("actual")), "basis": r.get("basis"),
         })
@@ -385,6 +388,7 @@ def dashboard_data() -> dict:
             "model": llm_cfg.get("model"),
             "prompt_id": llm_cfg.get("prompt_id"),
             "prompt_path": llm_cfg.get("prompt_path"),
+            "decision_posture": llm_cfg.get("decision_posture"),
             "payload_profile": normalize_payload_profile(llm_cfg.get("payload_profile")),
             "temperature": llm_cfg.get("temperature"),
             "thinking": llm_cfg.get("thinking"),
@@ -466,7 +470,7 @@ def dashboard_data() -> dict:
             "last": Path(obs[-1]).name[:15] if obs else None,
             "raw_last_micro": _last_kline_ts(s, micro_iv, cfg),
             "raw_last_macro": _last_kline_ts(s, macro_iv, cfg),
-            "forecast": _forecast_freshness(s, root),
+            "forecast": _forecast_freshness(s, root, cfg),
             "decisions": dec_counts,
             "ledger": {
                 "submitted": sum(1 for e in led.events() if e.get("type") == "submitted"),

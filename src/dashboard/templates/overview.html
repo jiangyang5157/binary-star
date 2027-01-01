@@ -17,11 +17,11 @@
         <span class="ov-leg"><i class="dot bull"></i>OPEN / 盈利</span>
         <span class="ov-leg"><i class="dot teal"></i>One-Shot BE</span>
         <span class="ov-leg"><i class="dot warn"></i>LIMIT / Gate</span>
-        <span class="ov-leg"><i class="dot info"></i>1h 巡航</span>
+        <span class="ov-leg"><i class="dot info"></i>{{ timeframe_macro or '1h' }} 巡航</span>
       </div>
     </div>
     <div class="ov-flow-right">
-      <span class="small muted ov-hb-wrap" id="ov-hb"><span class="live-hb-dot" id="ov-hb-dot"></span><span id="ov-hb-txt">Next 1h · —</span></span>
+      <span class="small muted ov-hb-wrap" id="ov-hb"><span class="live-hb-dot" id="ov-hb-dot"></span><span id="ov-hb-txt">Next {{ timeframe_macro or '1h' }} · —</span></span>
       <a class="small muted ov-manage-link" href="/live">Manage in Live →</a>
     </div>
   </div>

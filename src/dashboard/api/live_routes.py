@@ -152,12 +152,12 @@ async def dashboard_live_presets_save(request: Request) -> dict:
         if isinstance(incoming_syms, dict):
             active_sessions = {**live_status(), **paper_status()}
             for raw_sym, entry in incoming_syms.items():
-                if isinstance(entry, dict) and entry.get("enabled") is False:
+                if isinstance(entry, dict) and entry.get("enabled") is not None and not bool(entry.get("enabled")):
                     sym = str(raw_sym).upper()
                     cur = active_sessions.get(sym) or {}
                     if cur.get("running") or cur.get("stopping") or cur.get("position") or cur.get("pending"):
                         raise ValueError(f"stop loop and resolve open/pending orders before disabling {sym}")
-        saved = save_live_presets(body, load_system_config(), symbols=_common._symbols())
+        saved = await asyncio.to_thread(save_live_presets, body, load_system_config(), symbols=_common._symbols())
         _common._action(
             request, "live_presets_save",
             preset=saved.get("active_preset"),
@@ -174,7 +174,7 @@ async def dashboard_live_presets_select(request: Request) -> dict:
     try:
         body = await request.json()
         name = str((body or {}).get("name") or "").strip()
-        selected = select_live_preset(name, load_system_config(), symbols=_common._symbols())
+        selected = await asyncio.to_thread(select_live_preset, name, load_system_config(), symbols=_common._symbols())
         _common._action(request, "live_presets_select", preset=selected.get("active_preset"))
         return selected
     except Exception as e:  # noqa: BLE001
@@ -469,6 +469,14 @@ def dashboard_paper_replay(
     balance_usdt: float = 1000.0,
     fresh: bool = True,
 ) -> dict:
+    sym_u = symbol.upper()
+    active_sessions = {**live_status(), **paper_status()}
+    cur = active_sessions.get(sym_u) or {}
+    if cur.get("running") or cur.get("stopping") or cur.get("position") or cur.get("pending"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{sym_u} has an active or unresolved live/paper session; stop and resolve before paper replay",
+        )
     cfg = load_system_config()
     rid = _common._req_id(request)
     try:

@@ -272,11 +272,11 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) ->
         expected = (now_ms // 3_600_000) * 3_600_000 - 3_600_000
         return int(bar_ts) == expected
 
-    current = build_forecast_tool_view(sym)
+    current = await asyncio.to_thread(build_forecast_tool_view, sym)
     need_fetch = bool(fetch and not _data_is_wallclock_current(current))
     if _is_current(current) and not need_fetch:
         return {"status": "already_latest", "view": current}
-    python = _ondemand.forecast_python()
+    python = await asyncio.to_thread(_ondemand.forecast_python)
     if not python:
         raise HTTPException(
             status_code=503,
@@ -344,7 +344,7 @@ async def refresh_forecast_view(symbol: str = "XAUTUSDT", fetch: bool = True) ->
         if returncode != 0:
             detail = (stderr.decode("utf-8", "replace") + "\n" + stdout.decode("utf-8", "replace")).strip()[-1200:]
             raise HTTPException(status_code=502, detail=f"TimesFM refresh failed: {detail}")
-    refreshed = build_forecast_tool_view(sym)
+    refreshed = await asyncio.to_thread(build_forecast_tool_view, sym)
     run_info = None
     for line in reversed(stdout.decode("utf-8", "replace").splitlines()):
         if line.strip():
@@ -537,7 +537,7 @@ async def llm_strategy_submit_live(req: LLMSubmitLiveRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if sym not in supported_symbols():
         raise HTTPException(status_code=404, detail=f"no LLM strategy run for {sym}")
-    rec = read_run(sym, req.run_id)
+    rec = await asyncio.to_thread(read_run, sym, req.run_id)
     if rec is None:
         raise HTTPException(status_code=404, detail="LLM strategy run not found")
     if str((rec.get("transport") or {}).get("kind") or "").startswith("live_loop"):

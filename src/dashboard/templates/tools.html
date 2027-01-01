@@ -11,7 +11,7 @@
 
 <section class="card">
   <div class="step-strip" aria-label="LLM single-run workflow">
-    <div class="step-pill"><span class="step-num">1</span><div class="step-copy"><b>Prepare Snapshot</b>Latest 15m/1h observation + TimesFM forecast</div></div>
+    <div class="step-pill"><span class="step-num">1</span><div class="step-copy"><b>Prepare Snapshot</b>Latest {{ timeframe_label or '15m/1h' }} observation + TimesFM forecast</div></div>
     <div class="step-pill"><span class="step-num">2</span><div class="step-copy"><b>Run or Import LLM</b>API call or manual chat bundle import</div></div>
     <div class="step-pill"><span class="step-num">3</span><div class="step-copy"><b>Review &amp; Confirm</b>Inspect facts/sizing before optional OTOCO</div></div>
   </div>
@@ -44,7 +44,7 @@
 
 <div class="section-head" id="forecast-viewer">
   <h2>TimesFM Risk Forecast</h2>
-  <span class="hint">Non-directional 24h / 72h range &amp; volatility</span>
+  <span class="hint">Non-directional 24h / {{ forecast_long_label or '72h' }} range &amp; volatility</span>
 </div>
 
 <section class="card">

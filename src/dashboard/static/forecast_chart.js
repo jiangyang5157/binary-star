@@ -518,7 +518,7 @@
     }).join("");
     host.innerHTML =
       '<div class="fv-chart-head">' +
-        '<div class="fv-chart-title"><b>1h 图景</b><span> · macro 1h · 最近 ' + esc(chart.bar_count) +
+        '<div class="fv-chart-title"><b>1h 图景</b><span> · 1h K线 · 最近 ' + esc(chart.bar_count) +
         'h · 预测基准 ' + esc(fmtTs(f.forecast_information_cutoff_ms)) +
         (contextAsOf ? " · 市场背景 " + esc(fmtTs(contextAsOf)) : "") + stale + "</span></div>" +
         '<div class="fv-targets" role="tablist" aria-label="TimesFM 目标">' + tabs + "</div>" +

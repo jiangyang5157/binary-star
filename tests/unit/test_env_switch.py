@@ -49,7 +49,7 @@ def test_new_env_precedence_and_legacy_fallback(monkeypatch, tmp_path):
 def test_apply_switch_args_auto_root_and_validation(monkeypatch):
     env_switch.apply_switch_args(SimpleNamespace(timeframe="1h_4h", data_root=None))
     assert env_switch.env_timeframe() == "1h_4h"
-    assert env_switch.env_data_root() == "backtest_1h_4h"      # 约定根
+    assert env_switch.env_data_root() == "data/live_1h_4h"      # 约定根
     with pytest.raises(ValueError):
         env_switch.apply_switch_args(SimpleNamespace(timeframe="nope", data_root=None))
 

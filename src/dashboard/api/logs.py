@@ -16,13 +16,15 @@ def logs(component: str = Query(""), symbol: str = Query(""),
          flow_id: str = Query(""), run_id: str = Query(""), request_id: str = Query(""),
          event: str = Query(""), q: str = Query("")) -> dict[str, Any]:
     """运行日志（data/logs/app.jsonl tail，新的在前）+ 健康摘要 + 新 LiveLoop 状态。"""
-    from src.execution.live_loop import live_status
+    from datetime import datetime, timedelta, timezone
+    from src.execution.live_loop import live_status, paper_status
     from src.utils.run_log import COMPONENTS, log_summary, read_logs
 
-    sessions = live_status()
+    sessions = {**live_status(), **paper_status()}
     all_logs = read_logs(limit=20000)
     summary = log_summary(logs=all_logs, window_minutes=window)
-    logs_out = all_logs
+    cutoff_iso = (datetime.now(timezone.utc) - timedelta(minutes=window)).isoformat()
+    logs_out = [r for r in all_logs if str(r.get("ts") or "") >= cutoff_iso]
     if component:
         logs_out = [r for r in logs_out if r.get("component") == component]
     if symbol:

@@ -213,7 +213,7 @@ class TokenAuthMiddleware:
             try:
                 decoded = base64.b64decode(header[6:]).decode("utf-8")
                 _, _, password = decoded.partition(":")
-                if secrets.compare_digest(password, expected):
+                if secrets.compare_digest(password.encode("utf-8"), expected.encode("utf-8")):
                     await self.app(scope, receive, send)
                     return
             except (ValueError, UnicodeDecodeError):
@@ -361,8 +361,8 @@ def _server_data_root() -> str:
     return data_root_rel()
 
 
-def _server_timeframe_meta() -> tuple[str, str]:
-    """Return (profile_id, 'micro/macro') for the server's active timeframe profile."""
+def _server_timeframe_meta() -> tuple[str, str, str, str]:
+    """Return (profile_id, 'micro/macro', micro, macro) for the server's active timeframe profile."""
     try:
         from src.pipeline import profile as _profile
         from src.pipeline.data import load_system_config
@@ -370,18 +370,21 @@ def _server_timeframe_meta() -> tuple[str, str]:
         pid = str(prof.get("id") or "")
         micro = str(prof.get("micro") or "")
         macro = str(prof.get("macro") or "")
-        return pid, (f"{micro}/{macro}" if (micro and macro) else pid)
+        return pid, (f"{micro}/{macro}" if (micro and macro) else pid), micro, macro
     except Exception:  # noqa: BLE001
-        return "", ""
+        return "", "", "", ""
 
 
 def render_template(name: str, **kwargs) -> HTMLResponse:
     """Render a Jinja2 template with server data_root and timeframe badge injected."""
     template = _jinja_env.get_template(name)
     kwargs.setdefault("data_root", _server_data_root())
-    prof_id, tf_label = _server_timeframe_meta()
+    prof_id, tf_label, micro, macro = _server_timeframe_meta()
     kwargs.setdefault("timeframe_profile", prof_id)
     kwargs.setdefault("timeframe_label", tf_label)
+    kwargs.setdefault("timeframe_micro", micro or "15m")
+    kwargs.setdefault("timeframe_macro", macro or "1h")
+    kwargs.setdefault("forecast_long_label", "96h" if macro in ("4h", "1d") else "72h")
     return HTMLResponse(template.render(**kwargs))
 
 
@@ -478,9 +481,14 @@ def main():
 
     # CLI switch args → env (TIMEFRAME_PROFILE / DATA_ROOT)；默认 system.yaml data.root/profile
     from src.utils.env_switch import apply_switch_args, set_data_root
+    from src.pipeline import profile as _profile
 
     try:
         apply_switch_args(args)
+        # If --timeframe was explicitly passed without --data-root, ensure an inherited shell
+        # DATA_ROOT from a different timeframe does not silently hijack this server process.
+        if args.timeframe and not args.data_root:
+            set_data_root(_profile.default_data_root(args.timeframe))
     except Exception as e:  # noqa: BLE001
         parser.error(f"timeframe/data-root 无效: {e}")
 

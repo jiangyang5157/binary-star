@@ -262,7 +262,7 @@
                   (llm.cutoff_ms ? " · " + traceClock(llm.cutoff_ms) : ""));
       }
       if (cdT) {
-        bits.push((cdT.kind === "order" ? "Order CD" : "Hold CD") + " → " + traceClock(cdT.until_ms) +
+        bits.push((cdT.kind === "order" ? "Order CD" : "Hold CD") + " → " + traceClock(cdTUntil) +
                   (cdT.bypassable ? " (fresh event bypasses)" : ""));
       }
       if (!badgeHtml && !bits.length) {
@@ -762,23 +762,31 @@
         alert("Stop loop and resolve open/pending orders before disabling " + sym + ".");
         return;
       }
-      if (btnEl && btnEl.classList) btnEl.classList.add("is-busy");
+      if (btnEl) {
+        if (btnEl.disabled) return;
+        btnEl.disabled = true;
+        if (btnEl.classList) btnEl.classList.add("is-busy");
+      }
       var nextEnabled = !currentlyEnabled;
       getState(sym).enabled = nextEnabled;
       try {
         var entry = {};
         entry[sym] = {enabled: nextEnabled};
+        var activePreset = (presetsDoc && presetsDoc.active_preset) || "default";
         presetsDoc = await api("/api/live/presets", {
           method: "POST",
           headers: {"Content-Type": "application/json", Accept: "application/json"},
-          body: JSON.stringify({name: "default", symbols: entry}),
+          body: JSON.stringify({name: activePreset, symbols: entry}),
         });
         justToggledSym = sym;
         await load();
         var msg = document.getElementById("live-batch-msg");
         if (msg) msg.textContent = sym + (nextEnabled ? " enabled" : " disabled");
       } catch (e) {
-        if (btnEl && btnEl.classList) btnEl.classList.remove("is-busy");
+        if (btnEl) {
+          btnEl.disabled = false;
+          if (btnEl.classList) btnEl.classList.remove("is-busy");
+        }
         getState(sym).enabled = currentlyEnabled;
         alert("Toggle " + sym + " failed: " + e.message);
       }

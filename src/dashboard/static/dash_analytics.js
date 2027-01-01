@@ -205,7 +205,7 @@
           ["Profit Factor", fmt(d.pf, 2), "worst " + rowNum(d.worst_r) + "R", "", pfTone],
           ["Max DD (R)", fmt(d.max_dd_r, 2), "peak-to-trough", "", ddTone],
           ["Avg R / Trade", rowNum(d.avg_r), "expectancy", "", avgRTone],
-          ["One-Shot Trigger", osRate, "+1.0R partial TP", "", osTone],
+          ["One-Shot Trigger", osRate, "partial TP + BE", "", osTone],
           ["Fee Drag (R)", fmt(d.fee_r, 3), "round-trip cost", "", feeTone]
         ];
         document.getElementById("p2-kpis").innerHTML = k.map(function (x) {
@@ -326,7 +326,7 @@
       ]),
       cfgCard("LLM Strategy Engine", badge(llm.provider || "llm", "gold"), [
         ["Model", llm.model || "—"],
-        ["Prompt", llm.prompt_id || "—"],
+        ["Prompt / Posture", (llm.prompt_id || "—") + (llm.decision_posture ? " · " + llm.decision_posture : "")],
         ["Temp / Thinking", (llm.temperature != null ? llm.temperature : "—") + " · " + (llm.thinking != null ? llm.thinking : "—") + " (" + (llm.reasoning_effort || "—") + ")"],
         ["Max Tokens / Timeout", (llm.max_output_tokens != null ? llm.max_output_tokens : "—") + " / " + (llm.timeout_seconds != null ? llm.timeout_seconds : "—") + "s"]
       ]),

@@ -26,7 +26,7 @@
         ["Source", ll.is_live_loop ? "LLM live" : (ll.is_chat_manual ? "Chat manual" : "API single-run")],
         ["Confidence", ll.decision && ll.decision.confidence != null ? fmt(ll.decision.confidence, 2) : "—"],
         ["Reference", fmt(ll.reference_price, 2)],
-        ["Account Cap / Risk", ll.account_sizing ? ("$" + fmt(ll.account_sizing.cap, 0) + " · " + fmt(ll.account_sizing.risk_pct, 2) + "%") : "—"],
+        ["Account Cap / Risk", ll.account_sizing ? ("$" + fmt(ll.account_sizing.cap_usdt != null ? ll.account_sizing.cap_usdt : ll.account_sizing.cap, 0) + " · " + fmt(ll.account_sizing.risk_pct, 2) + "%") : "—"],
         ["RR Gross / Net", f.applicable ? (fmt(f.rr_gross, 2) + " / " + (f.rr_net != null ? fmt(f.rr_net, 2) : "—")) : "—"],
         ["Hard Guard", hg.allowed === true ? "PASS" : (hg.allowed === false ? "BLOCKED" : "—")]
       ];

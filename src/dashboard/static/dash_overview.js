@@ -268,8 +268,9 @@
         if (tr.llm && tr.llm.raw_action) anyLlmActive = true;
 
         var mark = Number((pos && pos.mark_price) || s.mark_price || 0);
-        var tickSec = Number(s.current_tick_seconds || s.tick_seconds || 15);
-        if (tickSec < 15) {
+        var idleTick = Number(s.tick_seconds || 15);
+        var tickSec = Number(s.current_tick_seconds || idleTick);
+        if (tickSec < idleTick) {
           anyFastTick = true;
           if (minActiveTick == null || tickSec < minActiveTick) minActiveTick = tickSec;
         }
@@ -485,7 +486,7 @@
             '<span class="ov-dock-kv"><span class="ov-dock-k">Entry</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.pos.entry)) + '</span></span>' +
             '<span class="ov-dock-kv"><span class="ov-dock-k">Mark</span><span class="ov-dock-v mono">' + esc(fmtPrice(n.mark)) + '</span></span>' +
             '<span class="ov-dock-kv"><span class="ov-dock-k">' + (isBeD ? 'BE' : 'SL') + '</span><span class="ov-dock-v mono ' + (isBeD ? 'teal' : 'bad') + '">' + esc(fmtPrice(n.pos.stop_loss) + (slDistD ? ' (' + slDistD + ')' : '')) + '</span></span>' +
-            (n.os && n.os.trigger_price ? '<span class="ov-dock-kv"><span class="ov-dock-k">1S +1R</span><span class="ov-dock-v mono teal">' + esc(fmtPrice(n.os.trigger_price)) + (isBeD ? " ✓" : "") + '</span></span>' : '') +
+            (n.os && n.os.trigger_price ? '<span class="ov-dock-kv"><span class="ov-dock-k">1S +' + esc(Number(n.os.trigger_r || 1)) + 'R</span><span class="ov-dock-v mono teal">' + esc(fmtPrice(n.os.trigger_price)) + (isBeD ? " ✓" : "") + '</span></span>' : '') +
             '<span class="ov-dock-kv"><span class="ov-dock-k">TP</span><span class="ov-dock-v mono ok">' + esc(fmtPrice(n.pos.take_profit) + (tpDistD ? ' (' + tpDistD + ')' : '')) + '</span></span>' +
             '<span class="ov-dock-kv"><span class="ov-dock-k">Tick</span><span class="ov-dock-v mono teal">' + Math.round(n.tickSec || 5) + 's</span></span>';
         } else if (n.kind === "limit" && n.pend) {

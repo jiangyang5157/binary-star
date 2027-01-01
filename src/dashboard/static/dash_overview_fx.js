@@ -78,7 +78,8 @@
       var osDist = (!osDone && osTrig > 0 && mark > 0) ? pctDiff(osTrig, mark) : "";
 
       var slLbl = (osDone ? "BE " : "SL ") + (slDist || fp(curSl));
-      var midLbl = osDone ? "1S +1R ✓" : (osTrig > 0 ? ("1S " + (osDist || fp(osTrig))) : ("Ent " + fp(entry)));
+      var trigR = Number(os.trigger_r || 1);
+      var midLbl = osDone ? ("1S +" + trigR + "R ✓") : (osTrig > 0 ? ("1S " + (osDist || fp(osTrig))) : ("Ent " + fp(entry)));
       var tpLbl = isLong ? ("TP " + (tpDist || fp(tp)) + " →") : ("← TP " + (tpDist || fp(tp)));
       var slCol = osDone ? "#2dd4bf" : "#f87171";
 

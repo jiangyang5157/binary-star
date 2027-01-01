@@ -2,7 +2,7 @@
 {% block body_class %}v2-page{% endblock %}
 {% block title %}Audits — BinaryStar{% endblock %}
 {% block content %}
-<div class="section-head"><h2>Audits</h2><span class="hint">Executed trades (Live / Paper) &amp; LLM counterfactuals (incl. Single Run) <button type="button" class="info-tip" data-tip="Actual = real Binance Live / Paper Live fills &amp; exits with One-Shot 70% partial TP; LLM Counterfactual = 15m forward replay of all LLM runs (Live + Single Run) under active One-Shot policy.">?</button></span></div>
+<div class="section-head"><h2>Audits</h2><span class="hint">Executed trades (Live / Paper) &amp; LLM counterfactuals (incl. Single Run) <button type="button" class="info-tip" data-tip="Actual = real Binance Live / Paper Live fills &amp; exits under active One-Shot partial TP policy; LLM Counterfactual = {{ timeframe_micro or '15m' }} forward replay of all LLM runs (Live + Single Run) under active One-Shot policy.">?</button></span></div>
 <div id="v2-banner"></div>
 <section class="card">
   <div class="filters">
@@ -24,7 +24,7 @@
       <option value="no_fill">NO FILL</option>
     </select></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn sm" id="a2-refresh">Refresh</button></div>
-    <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn primary sm" id="a2-run" title="Run 0-LLM 15m counterfactual audit on persisted LLM runs (selected symbol or all symbols)">Run LLM Audit</button></div>
+    <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn primary sm" id="a2-run" title="Run 0-LLM {{ timeframe_micro or '15m' }} counterfactual audit on persisted LLM runs (selected symbol or all symbols)">Run LLM Audit</button></div>
     <span class="small muted" id="a2-note"></span>
   </div>
 </section>

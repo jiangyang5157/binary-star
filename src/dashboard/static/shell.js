@@ -40,7 +40,7 @@
     if (tfEl && tf) {
       tfEl.textContent = tf;
       if (prof) tfEl.setAttribute("data-profile", prof);
-      tfEl.title = "Active timeframe profile: " + (prof || tf) + " (read-only; set via --timeframe at server start)";
+      tfEl.title = "Active timeframe profile: " + (prof || tf) + " (read-only; set via --timeframe / --data-root at server start)";
     }
     if (tf && document.title && document.title.indexOf("[" + tf + "]") !== 0) {
       document.title = "[" + tf + "] " + document.title;
