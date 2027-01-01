@@ -39,7 +39,7 @@ Per-symbol `LiveLoop` (`src/execution/live_loop.py` + `live_registry.py` + `live
 2. **Macro-Bar Decision Cycle (`LLMLiveCycle` in `src/pipeline/llm_strategy/live_decision.py`)**:
    - Keeps local history fresh (`ensure_history`, last 3 days).
    - If a position is already open → skip Gate/TimesFM/LLM immediately.
-   - Only evaluates on closed macro bar boundaries (`cutoff_ms % macro_ms == 0`, e.g. top of each 1h bar under `15m_1h_m15`).
+   - Only evaluates on closed macro bar boundaries (`cutoff_ms % macro_ms == 0`, e.g. top of each 1h bar under `15m_1h`).
    - Enforces outcome-aware macro-bar cooldown from `config/llm_strategy.yaml` (`2×macro` after ORDER; `2×macro` after HOLD with immediate bypass on fresh `breakout` / `volume_surge`).
    - Refreshes `cross_assets` peers (`BTCUSDT`, `XAUTUSDT`), builds Step2 Observation, evaluates Light Gate.
    - On Gate hit: refreshes TimesFM 1h forecast via `warm_worker.py` (under `forecast_lock`), calls LLM once, writes `llm_strategy_run/v1` with `transport: {kind: "live_loop", mode: "live"|"paper"}`.

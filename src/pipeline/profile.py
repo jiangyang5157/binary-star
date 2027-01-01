@@ -25,7 +25,7 @@ import yaml
 from src.utils.path_utils import resolve_project_root
 from src.utils.datetime_utils import get_interval_minutes
 
-DEFAULT_PROFILE = "15m_1h_m15"
+DEFAULT_PROFILE = "15m_1h"
 PROFILE_DIR = Path("config/timeframes")
 _CACHE: Dict[tuple, dict] = {}
 

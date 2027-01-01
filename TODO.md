@@ -1,6 +1,6 @@
 # TODO — BinaryStar（2027-01-01 Standardized）
 
-> **Snapshot**: branches `develop` / `main` · **511+ tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue + native multi-timeframe `config/timeframes/<profile>/` inheritance (`15m_1h_m15` & `1h_4h`).
+> **Snapshot**: branches `develop` / `main` · **511+ tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue + native multi-timeframe `config/timeframes/<profile>/` inheritance (`15m_1h` & `1h_4h`).
 > **Live status**: 3-symbol uncorrelated Real Live LLM core (`XAUTUSDT`, `BTCUSDT` direct USDT Margin, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` (unified `llm_strategy_v3` · `decision_posture: balanced` + `payload_profile: compact_b` + `min_rr_net: 1.15`) + One-Shot ExitPolicy v2 + adaptive `15s idle / 5s active` heartbeat.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
@@ -111,7 +111,7 @@
     - **ExitPolicy vindicated**: 0-token replay on 14 resolved `live_loop` trades confirmed current `One-Shot 70% @ +1.0R + BE +0.15R` ranked #1 (`50%` win, `-3.24R` USDT / `-2.19R` 0%-Maker) vs Pure TP/SL (`-3.36R`), BE-Only (`-4.63R`), and `50% @ +1.2R` (`-5.97R`).
     - **Prompt long-bias fixed live (hot-reloaded via `prompt_hash`)**: balanced examples (`LIMIT long` + `MARKET short`) and added explicit symmetry & `mixed`/`conflict` restraint guidance.
 - [ ] **[P2-2] Retire legacy `config/prompts/llm_strategy_v1.md` & `llm_strategy_v2.md` (post-10-day unified `v3` live validation)**:
-  - Currently retained strictly as offline A/B baselines and zero-friction rollback safety nets (live uses unified `llm_strategy_v3.md` with `decision_posture: balanced` on `15m_1h_m15` and `strict` on `1h_4h`).
+  - Currently retained strictly as offline A/B baselines and zero-friction rollback safety nets (live uses unified `llm_strategy_v3.md` with `decision_posture: balanced` on `15m_1h` and `strict` on `1h_4h`).
   - Once `llm_strategy_v2.md` + `payload_profile: compact_b` passes the 10-day live review (`n >= 20–30`), delete `config/prompts/llm_strategy_v1.md` and update remaining fallback/test/doc references (`src/evolution/telemetry.py`, `tests/unit/test_llm_pipeline_p0_p1_fixes.py`, `docs/notes/design-llm-strategy-single-run.md`).
 - [x] **[P2-3] Multi-Timeframe `1h/4h` Swing Standby Profile (`BTCUSDT + XAUTUSDT`)**:
   - Universal parameterization + native `config/timeframes/<profile>/` inheritance (`llm_strategy.yaml`, `execution.yaml`, `observation.yaml`) + de-biased Pure-LLM template `config/prompts/llm_strategy_v3.md` + TimesFM `range_96h` / `volatility_96h` complete.
@@ -142,7 +142,7 @@
 
 ## Current Baseline (Implemented)
 
-- [x] **Canonical data**: `data/live_15m_1h/`, profile `15m_1h_m15`, 15m/1h grid; 5 symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`) with 60d history + Step2 Observations + Step2F TimesFM forecasts.
+- [x] **Canonical data**: `data/live_15m_1h/`, profile `15m_1h`, 15m/1h grid; 5 symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`) with 60d history + Step2 Observations + Step2F TimesFM forecasts.
 - [x] **LLM Strategy Engine**: Gemini native adapter (`gemini-flash-lite-latest`, `temperature: 1.0`, `thinking: enabled/high`, `16384` tokens, 429 fail-fast, 503 single retry) + DeepSeek preset; `Default to HOLD` prompt supporting `HOLD` / `LIMIT` / `MARKET`; dynamic `round_trip_fee_pct` & cutoff-anchored `4×` higher-timeframe summary; profile-driven Light Gate (`enable_positioning_extreme: False`, macro-bar boundary & outcome-aware cooldown: `2×macro` after ORDER, `2×macro` after HOLD with fresh breakout/volume_surge bypass) + Hard Guard (`fee_r <= 0.25`).
 - [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, non-blocking `async_cycle` decoupling, pending `MARKET` exchange-inactive cleanup, safe unfilled pending-order replacement with post-cancel atomic re-check, 15s One-Shot ExitPolicy v2 (`70% @ +1.0R`, `BE +0.15R`, `max(orig_tp, 2.0R)`), Paper Live & Real Live Gmail alerts.
 - [x] **Manual Margin CLI & Tools**: shared `manual_margin.py` core powering both `scripts/manual_margin_order.py` and `/tools` OTOCO submission (isolated from `live_loop`).

@@ -1449,7 +1449,7 @@ function makeEl(id) {{
       window: win, document: doc, location: {{ pathname: '/data' }},
       setTimeout, clearTimeout, console,
       fetch: () => Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{
-        profile: {{ id: '15m_1h_m15', micro: '15m', macro: '1h' }},
+        profile: {{ id: '15m_1h', micro: '15m', macro: '1h' }},
         runtime: {{}}, instruments: {{}}, bindings: {{}},
         symbols: {{ BTCUSDT: {{ raw_last_micro: 1798088400000, raw_last_macro: 1798084800000, observations: 10, forecast: {{ targets_ready: 4, targets_total: 4 }}, decisions: {{}}, ledger: {{}} }} }},
       }})) }}),

@@ -61,7 +61,7 @@ def _active_timeframe(cfg: dict) -> dict[str, Any]:
             }
     except Exception:  # noqa: BLE001
         pass
-    return {"profile": "15m_1h_m15", "micro": "15m", "macro": "1h", "micro_ms": 900_000, "macro_ms": 3_600_000}
+    return {"profile": "15m_1h", "micro": "15m", "macro": "1h", "micro_ms": 900_000, "macro_ms": 3_600_000}
 
 
 def _active_light_gate_summary() -> dict[str, float]:

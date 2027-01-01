@@ -211,7 +211,7 @@ def _footer(obs):
         if not z: return f"{name}: —"
         return f"{name}: {f(z.get('center'))} [{f(z.get('low'))}–{f(z.get('high'))}] {z.get('role','')}"
     lines = [
-        f"{obs.get('symbol','?')}   {_fmt_ts(int(obs.get('ts',0)))}   profile=15m_1h_m15   window: macro 1h×336 / micro 15m×240   (latest closed bars; observation source)",
+        f"{obs.get('symbol','?')}   {_fmt_ts(int(obs.get('ts',0)))}   profile=15m_1h   window: macro 1h×336 / micro 15m×240   (latest closed bars; observation source)",
         f"MACRO 1h: alignment={mtr.get('alignment','—')}  ADX={f(adx.get('value'))} {adx.get('state','')}/{adx.get('direction','')}  price_location={vp.get('price_location','—')}  VP: POC {f(vp.get('poc'))} | VAH {f(vp.get('vah'))} | VAL {f(vp.get('val'))}   (snapshot VP VA {obs.get('_va_ratio',84)*100:.0f}%)",
         f"PRIOR DAY: {pd_.get('date','—')}  POC {f(pd_.get('poc'))} | VAH {f(pd_.get('vah'))} | VAL {f(pd_.get('val'))} | high {f(pd_.get('high'))} low {f(pd_.get('low'))}",
         f"MICRO 15m: RSI14 {f((rsi or {}).get('value'))}  CVD={cvd.get('state','—')}  vol_ratio={f(vol.get('ratio_vs_ma'),2)}  EMA21 {f((ema.get('21') or {}).get('value'))} / EMA55 {f((ema.get('55') or {}).get('value'))} / EMA200 {f((ema.get('200') or {}).get('value'))}",

@@ -146,7 +146,7 @@ def test_actual_audit_embeds_path_metrics_when_bars_provided():
 def test_evolution_analyzer_leak_sample_guard_and_proposals(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     cfg = {
-        "data": {"root": str(tmp_path), "profile": "15m_1h_m15"},
+        "data": {"root": str(tmp_path), "profile": "15m_1h"},
         "timeframes": {"micro": "15m", "macro": "1h"},
     }
     t0 = 1_760_000_000_000

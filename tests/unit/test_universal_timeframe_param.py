@@ -41,7 +41,7 @@ def test_htf_scaling_and_forecast_range96_targets() -> None:
     assert htf_multiplier_for_macro(4 * hour) == 6
     assert htf_label_for_macro(4 * hour) == "1d"
 
-    assert view_targets_for_cfg({"data": {"profile": "15m_1h_m15"}}) == (
+    assert view_targets_for_cfg({"data": {"profile": "15m_1h"}}) == (
         "range_24h", "volatility_24h", "volatility_72h", "range_72h",
     )
     assert view_targets_for_cfg({"data": {"profile": "1h_4h"}}) == (
@@ -70,7 +70,7 @@ def test_universal_v3_prompt_renders_per_timeframe_and_keeps_v2_static() -> None
     # Universal v3 renders 15m/1h -> balanced posture, 1..24h, range_72h, 4h HTF, +1.0R 70% One-Shot
     v3_15m = load_prompt_text(
         {"prompt_path": "config/prompts/llm_strategy_v3.md"},
-        cfg={"data": {"profile": "15m_1h_m15"}},
+        cfg={"data": {"profile": "15m_1h"}},
     )
     assert "{{" not in v3_15m
     assert "`15m`" in v3_15m and "`1h`" in v3_15m and "`4h`" in v3_15m
@@ -115,13 +115,13 @@ def test_v3_prompt_omits_one_shot_milestone_when_disabled(
 
 
 def test_profile_level_config_inheritance() -> None:
-    # 15m_1h_m15 inherits global defaults untouched (unified v3 + balanced posture)
-    cfg_15m = load_llm_strategy_config(profile_id="15m_1h_m15")
+    # 15m_1h inherits global defaults untouched (unified v3 + balanced posture)
+    cfg_15m = load_llm_strategy_config(profile_id="15m_1h")
     assert cfg_15m["prompt_id"] == "llm_strategy_v3"
     assert cfg_15m["decision_posture"] == "balanced"
-    os_15m = load_one_shot_exit_config(profile_id="15m_1h_m15")
+    os_15m = load_one_shot_exit_config(profile_id="15m_1h")
     assert os_15m.enabled is True and os_15m.trigger_r == pytest.approx(1.0) and os_15m.partial_frac == pytest.approx(0.70)
-    assert load_heartbeat_config(profile_id="15m_1h_m15").idle_tick_seconds == pytest.approx(15.0)
+    assert load_heartbeat_config(profile_id="15m_1h").idle_tick_seconds == pytest.approx(15.0)
 
     # 1h_4h deep-merges minimal overrides (strict posture + locked 50%@1.5R exit)
     cfg_4h = load_llm_strategy_config(profile_id="1h_4h")
@@ -135,7 +135,7 @@ def test_profile_level_config_inheritance() -> None:
     assert os_4h.partial_frac == pytest.approx(0.50)
     assert os_4h.be_offset_r == pytest.approx(0.15)
     assert load_heartbeat_config(profile_id="1h_4h").idle_tick_seconds == pytest.approx(30.0)
-    assert taker_fee_rate(profile_id="1h_4h") == pytest.approx(taker_fee_rate(profile_id="15m_1h_m15"))
+    assert taker_fee_rate(profile_id="1h_4h") == pytest.approx(taker_fee_rate(profile_id="15m_1h"))
 
     # In-memory lcfg hard_guard override and compact_b dict forecast targets are respected
     v3_custom = load_prompt_text(
@@ -155,7 +155,7 @@ def test_eval_offline_timeout_scales_by_timeframe() -> None:
     from src.pipeline.llm_strategy.eval_offline import evaluate_llm_records
 
     cost = {"taker_fee_rate": 0.00075, "maker_fee_rate": 0.00075, "sl_slippage_buffer": 1.0}
-    res_1h = evaluate_llm_records("BTCUSDT", [], [], cost, cfg={"data": {"profile": "15m_1h_m15"}})
+    res_1h = evaluate_llm_records("BTCUSDT", [], [], cost, cfg={"data": {"profile": "15m_1h"}})
     res_4h = evaluate_llm_records("BTCUSDT", [], [], cost, cfg={"data": {"profile": "1h_4h"}})
     assert res_1h["timeout_hours"] == 72
     assert res_4h["timeout_hours"] == 288

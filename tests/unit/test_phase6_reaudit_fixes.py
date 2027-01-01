@@ -192,7 +192,7 @@ def test_p0_forecast_lock_child_no_self_deadlock_and_p1_fixes(tmp_path, monkeypa
     from src.execution.live_loop import LiveLoop
 
     # 1) P0: Parent holds forecast_lock(cfg); child with BINARYSTAR_FORECAST_LOCK_HELD=1 MUST NOT deadlock!
-    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h"}}
     env = os.environ.copy()
     env["DATA_ROOT"] = str(tmp_path)
     env["BINARYSTAR_FORECAST_LOCK_HELD"] = "1"

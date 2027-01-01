@@ -37,12 +37,12 @@ def test_new_env_precedence_and_legacy_fallback(monkeypatch, tmp_path):
     assert env_switch.env_data_root() == str(tmp_path / "old")
     assert P.active_profile()["id"] == "1h_4h"
     # 新名优先
-    monkeypatch.setenv("TIMEFRAME_PROFILE", "15m_1h_m15")
+    monkeypatch.setenv("TIMEFRAME_PROFILE", "15m_1h")
     monkeypatch.setenv("DATA_ROOT", str(tmp_path / "new"))
     monkeypatch.setenv("BINARY_STAR_PROFILE", "1h_4h")
-    assert env_switch.env_timeframe() == "15m_1h_m15" and env_switch.env_timeframe_source() == "TIMEFRAME_PROFILE"
+    assert env_switch.env_timeframe() == "15m_1h" and env_switch.env_timeframe_source() == "TIMEFRAME_PROFILE"
     assert env_switch.env_data_root() == str(tmp_path / "new")
-    assert P.active_profile()["id"] == "15m_1h_m15"
+    assert P.active_profile()["id"] == "15m_1h"
     assert path_utils.data_root() == tmp_path / "new"
 
 

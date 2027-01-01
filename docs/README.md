@@ -16,7 +16,7 @@
 
 ### Data & Step2 Observation
 - [notes/data-layout-2026-12-22.md](notes/data-layout-2026-12-22.md) — canonical `data/live_15m_1h/` layout, `scan_json_dir` cache & safe GC
-- [notes/decision-grid.md](notes/decision-grid.md) — active `15m_1h_m15` profile & three-cadence contract (`1h` strategy / `15s` execution / `15m` audit)
+- [notes/decision-grid.md](notes/decision-grid.md) — active `15m_1h` profile & three-cadence contract (`1h` strategy / `15s` execution / `15m` audit)
 - [notes/design-step2-observation.md](notes/design-step2-observation.md) — strategy-agnostic Step2 Observation 8-slice schema
 - [notes/design-liquidation-estimates.md](notes/design-liquidation-estimates.md) — estimated liquidation clusters inside Step2
 - [notes/evidence/step2-structure/README.md](notes/evidence/step2-structure/README.md) — Step2 structure visual evidence

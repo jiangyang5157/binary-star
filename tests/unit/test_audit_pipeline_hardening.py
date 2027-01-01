@@ -52,7 +52,7 @@ def test_paper_live_audit_isolation_when_data_root_env_set(tmp_path: Path, monke
 
     # Explicitly set DATA_ROOT env var — previously this broke write_cfg override!
     monkeypatch.setenv("DATA_ROOT", str(live_root))
-    cfg = {"data": {"root": str(live_root), "profile": "15m_1h_m15"}}
+    cfg = {"data": {"root": str(live_root), "profile": "15m_1h"}}
     t0 = 1_760_000_000_000
 
     # Explicit root= overrides DATA_ROOT env var on path/write/load helpers
@@ -152,7 +152,7 @@ def test_proposals_disable_gate_uses_trig_name_not_numeric_trig():
         "min_sample_n": 15,
         "_internal": {"llm_runs": llm_runs, "bars_by_sym": {"BTCUSDT": bars}},
     }
-    props = generate_proposals(snap, {"data": {"profile": "15m_1h_m15"}}, min_delta_r=0.5)
+    props = generate_proposals(snap, {"data": {"profile": "15m_1h"}}, min_delta_r=0.5)
     gate_props = [p for p in props if p["id"].startswith("L1_disable_gate_")]
     assert gate_props, f"expected gate disable proposal, got {props}"
     gp = gate_props[0]
@@ -205,7 +205,7 @@ def test_data_gc_forecast_enforces_per_spec_min_keep_floor(tmp_path: Path):
 def test_paper_actual_audits_cached_and_bounded_start_ms(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
     audit_store.clear_paper_audit_cache()
-    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h"}}
     p_root = tmp_path / "paper_live"
     t0 = 1_760_000_000_000
     bars = _make_bars(t0 - 10 * 900_000, 30, step_ms=900_000)
@@ -273,7 +273,7 @@ def test_paper_actual_audits_cached_and_bounded_start_ms(tmp_path: Path, monkeyp
 
 
 def test_build_llm_strategy_input_passes_bounded_start_ms(tmp_path: Path, monkeypatch):
-    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h"}}
     cutoff = 1_760_000_000_000
     cutoff = (cutoff // 3_600_000) * 3_600_000
     bars_1h = _make_bars(cutoff - 420 * 3_600_000, 420, step_ms=3_600_000)
@@ -347,7 +347,7 @@ def test_ondemand_refresh_detects_interior_gap_even_with_1200_lines(tmp_path: Pa
 
 # ── Item 7b: window_at flags gaps cleanly in meta ──
 def test_window_at_reports_contiguity_and_gaps(tmp_path: Path):
-    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h"}}
     ts = int(datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
     micro = _make_bars(ts - 260 * 900_000, 261, step_ms=900_000)
     macro = _make_bars(ts - 360 * 3_600_000, 360, step_ms=3_600_000)
@@ -466,7 +466,7 @@ def test_observation_build_one_passes_cfg_to_active_profile(tmp_path: Path, monk
     })
     monkeypatch.setattr(obs_stage, "build_observation", lambda *a, **k: {"key": "ok1"})
 
-    custom_cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+    custom_cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h"}}
     obs_stage.build_one("BTCUSDT", 1_760_000_000_000, custom_cfg, {}, write=False)
     assert custom_cfg in seen_cfgs
 

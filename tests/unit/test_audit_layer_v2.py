@@ -85,7 +85,7 @@ def test_bar_simulator_uses_maker_fee_for_limit_and_taker_for_market():
 
 def test_llm_outcome_audit_persists_expired_no_fill_and_excludes_from_performance_pnl(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
-    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h"}}
     t0 = 1_760_000_000_000
     # 10 bars (2.5h): price stays 100..105 -> fills limit@100 (TP@104), NEVER fills expired limit@80 (valid 1h),
     # and does NOT expire still-waiting limit@80 (valid 24h)
@@ -186,7 +186,7 @@ def test_actual_unfilled_no_fill_tracks_fill_rate_without_polluting_pnl(tmp_path
     from src.stages.execution_outcome_audit import audit_symbol as audit_actual_symbol
 
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
-    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h"}}
     t0 = 1_760_000_000_000
 
     # Write 1 filled closed LIMIT trade + 1 cancelled unfilled LIMIT order in the live ledger
@@ -297,7 +297,7 @@ def test_live_loop_async_cycle_syncs_counterfactual_audit_fail_open(tmp_path: Pa
     from src.execution.live_loop import LiveLoop
 
     monkeypatch.setenv("DATA_ROOT", str(tmp_path))
-    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h"}}
 
     class _StubBroker:
         def get_position(self, symbol):
