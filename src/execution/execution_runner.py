@@ -51,7 +51,10 @@ class ExecutionRunner:
                  run_id: Optional[str] = None, flow_id: Optional[str] = None,
                  quiet: bool = False, bar_ms: Optional[int] = None,
                  notify_lifecycle: bool = False,
-                 cancel_pending_on_tp_hit: Optional[bool] = None):
+                 cancel_pending_on_tp_hit: Optional[bool] = None,
+                 claim_lease_fn=None,
+                 has_sibling_peers_fn=None,
+                 skip_initial_reconcile: bool = False):
         self.symbol = symbol.upper()
         self.decision_source = decision_source
         self.broker = broker
@@ -81,9 +84,12 @@ class ExecutionRunner:
         )
         self._last_seen_view_ts: Optional[int] = None
         self._last_skip_ref: Optional[str] = None
+        self.claim_lease_fn = claim_lease_fn
+        self.has_sibling_peers_fn = has_sibling_peers_fn
         self.reconcile_result: Optional[ReconcileResult] = None
         # startup reconciliation: never enter on top of broker truth/ledger mismatch
-        self.reconcile()
+        if not skip_initial_reconcile:
+            self.reconcile()
 
     def _log(self, event: str, level: Optional[str] = None, **fields) -> None:
         if self.quiet:
@@ -559,6 +565,16 @@ class ExecutionRunner:
             self._log("decision_skipped", reason="already_handled", decision_ref=view.decision_ref,
                       execution_ref=execution_ref)
             return
+        # 2b) Multi-timeframe dynamic lease claim: atomically win the active trade slot
+        #     BEFORE touching any exchange orders or writing to ledger.
+        if callable(self.claim_lease_fn):
+            lease_ok, lease_holder = self.claim_lease_fn()
+            if not lease_ok:
+                self._watermark_ts = view.ts
+                self.last_error = f"lease_held_by_other_profile:{lease_holder or 'other'}"
+                self._log("order_skipped", level="warn", reason="lease_held_by_other_profile",
+                          holder=lease_holder, decision_ref=view.decision_ref, decision_ts=view.ts)
+                return
         # 3) Safe pending-order replacement (own resting pending + external exchange open orders):
         #    only cancel now that the new intent is validated, sized, and preflight-approved.
         replaced_any = False
@@ -580,6 +596,13 @@ class ExecutionRunner:
                           error=str(exc)[:200], decision_ref=view.decision_ref)
                 return
             if ext_n > 0:
+                if self._pending is None and callable(self.has_sibling_peers_fn) and self.has_sibling_peers_fn():
+                    # Fail closed when another timeframe profile is active on this symbol:
+                    # never cancel resting orders that may belong to a sibling process.
+                    self.last_error = "external_orders_while_peer_active"
+                    self._log("order_skipped", level="warn", reason="external_orders_while_peer_active",
+                              external_orders=ext_n, decision_ref=view.decision_ref)
+                    return
                 if not bool(self.broker.cancel_all_symbol_orders(self.symbol)):
                     self.last_error = "external_pending_cancel_failed"
                     self._log("order_skipped", level="warn", reason="external_pending_cancel_failed",

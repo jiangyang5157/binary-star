@@ -217,7 +217,8 @@ def _level_anchors(inp: dict, entry: float, sl: float, tp: float, atr: Optional[
             add(key, lv.get("center"), "levels." + key, "step2 mixed",
                 {"sources": lv.get("sources") or [], "types": lv.get("types") or [],
                  "strength": lv.get("strength")})
-    tf_meta = inp.get("timeframe") if isinstance(inp.get("timeframe"), dict) else {}
+    raw_tf = inp.get("timeframe")
+    tf_meta: dict[str, Any] = raw_tf if isinstance(raw_tf, dict) else {}
     micro_iv = str(tf_meta.get("micro") or "15m")
     macro_iv = str(tf_meta.get("macro") or "1h")
     prior = levels.get("prior_day") or {}

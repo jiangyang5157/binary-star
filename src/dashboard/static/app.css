@@ -78,12 +78,20 @@ a { color: var(--info); text-decoration: none; }
 }
 .brand-name { background: linear-gradient(135deg, #f3d285, var(--gold)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
 .brand .ver { margin-left: auto; }
-.brand-tf-row { display: flex; align-items: center; padding: 0 8px 4px 40px; }
+.brand-tf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 8px 4px 40px; }
 .tf-badge {
   display: inline-flex; align-items: center; gap: 5px;
   font: 600 10.5px/1 var(--font-mono); letter-spacing: 0.04em;
   color: #7dd3fc; background: rgba(56, 189, 248, 0.10);
   border: 1px solid rgba(56, 189, 248, 0.30); border-radius: 999px; padding: 3px 8px;
+}
+.tf-peer-link {
+  color: var(--text-muted); background: rgba(13, 19, 28, 0.65);
+  border-color: var(--border-subtle); text-decoration: none;
+  transition: color var(--fast) ease, border-color var(--fast) ease, background var(--fast) ease;
+}
+.tf-peer-link:hover {
+  color: #7dd3fc; border-color: rgba(56, 189, 248, 0.40); background: rgba(56, 189, 248, 0.08);
 }
 .brand-mark {
   width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center;

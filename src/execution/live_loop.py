@@ -29,6 +29,7 @@ from src.execution.executor import load_executor_config
 from src.execution.ledger import ExecutionLedger
 from src.execution.live_snapshot import build_cycle_trace
 from src.execution.paper_broker import PaperBroker
+from src.execution.symbol_lease import SymbolLeaseCoordinator
 from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
 from src.store.history import interval_ms, load_klines
@@ -44,56 +45,20 @@ from src.execution.protocols import accepts_kwarg as _accepts_kwarg
 
 
 from src.execution.live_registry import (
-    _LIVE,
-    _LOCK,
-    _PAPER,
-    _STARTING_LIVE,
-    _STARTING_PAPER,
-    _acquire_process_lock,
-    _running_loop,
-    _unresolved,
-    arm_live,
-    disarm_live,
-    get_live,
-    hydrate_paper_broker_from_ledger,
-    live_armed,
-    live_available,
-    live_status,
-    paper_live_root,
-    paper_status,
-    start_live,
-    start_paper_live,
-    stop_live,
-    validate_cap_usdt,
-    validate_risk_pct,
+    _LIVE, _LOCK, _PAPER, _STARTING_LIVE, _STARTING_PAPER,
+    _acquire_process_lock, _running_loop, _unresolved,
+    arm_live, disarm_live, get_live, hydrate_paper_broker_from_ledger,
+    live_armed, live_available, live_status, paper_live_root, paper_status,
+    start_live, start_paper_live, stop_live, validate_cap_usdt, validate_risk_pct,
 )
 
 __all__ = [
-    "LiveLoop",
-    "MinTsDecisionSource",
-    "latest_closed_grid_ts",
-    "run_decision_cycle",
-    "_LIVE",
-    "_LOCK",
-    "_PAPER",
-    "_STARTING_LIVE",
-    "_STARTING_PAPER",
-    "_acquire_process_lock",
-    "_running_loop",
-    "_unresolved",
-    "arm_live",
-    "disarm_live",
-    "get_live",
-    "live_armed",
-    "live_available",
-    "live_status",
-    "paper_live_root",
-    "paper_status",
-    "start_live",
-    "start_paper_live",
-    "stop_live",
-    "validate_cap_usdt",
-    "validate_risk_pct",
+    "LiveLoop", "MinTsDecisionSource", "latest_closed_grid_ts", "run_decision_cycle",
+    "_LIVE", "_LOCK", "_PAPER", "_STARTING_LIVE", "_STARTING_PAPER",
+    "_acquire_process_lock", "_running_loop", "_unresolved",
+    "arm_live", "disarm_live", "get_live", "hydrate_paper_broker_from_ledger",
+    "live_armed", "live_available", "live_status", "paper_live_root", "paper_status",
+    "start_live", "start_paper_live", "stop_live", "validate_cap_usdt", "validate_risk_pct",
 ]
 
 
@@ -159,7 +124,8 @@ class LiveLoop:
                  mode: str = "live", equity_usdt: Optional[float] = None,
                  ledger_root: Optional[Path] = None,
                  strategy_mode: str = "llm",
-                 async_cycle: bool = False):
+                 async_cycle: bool = False,
+                 lease_coordinator: Optional[SymbolLeaseCoordinator] = None):
         self.symbol = symbol.upper()
         self.cfg = cfg or load_system_config()
         self.mode = "paper" if str(mode).lower() == "paper" else "live"
@@ -202,7 +168,15 @@ class LiveLoop:
         )
         self.source = MinTsDecisionSource(self._raw_source, self.min_decision_ts)
         self.ledger = ExecutionLedger(self.symbol, root=(ledger_root or data_root_for(self.cfg)))
-        self._bar_ms = interval_ms(str(_profile.active_profile(self.cfg)["micro"]))
+        prof = _profile.active_profile(self.cfg)
+        self._bar_ms = interval_ms(str(prof["micro"]))
+        self._macro_ms = interval_ms(str(prof["macro"]))
+        self._profile_id = str(prof.get("id") or prof_id)
+        self._lease = lease_coordinator if lease_coordinator is not None else SymbolLeaseCoordinator(
+            self.symbol, self._profile_id, self._macro_ms, str(data_root_for(self.cfg)),
+            enabled=(self.mode == "live" and broker is None),
+        )
+        self._lease_status: dict[str, Any] = self._lease.status_dict()
         hydrated_paper_ts = 0
         if self.mode == "paper":
             hydrated_paper_ts = hydrate_paper_broker_from_ledger(self.broker, self.ledger, self.symbol)
@@ -210,7 +184,11 @@ class LiveLoop:
             self.symbol, decision_source=self.source, broker=self.broker, exit_policy=self.policy,
             ledger=self.ledger, mode=self.mode, balance_usdt=(self.starting_equity if self.mode == "paper" else 0.0), cap_usdt=self.cap_usdt,
             risk_pct_override=risk_pct_override, executor_cfg=ex_cfg, run_id=self.run_id, bar_ms=self._bar_ms,
-            notify_lifecycle=(self.mode in ("live", "paper")))
+            notify_lifecycle=(self.mode in ("live", "paper")),
+            claim_lease_fn=(self._lease.claim_for_entry if self._lease.enabled else None),
+            has_sibling_peers_fn=(self._lease.has_sibling_peers if self._lease.enabled else None),
+            skip_initial_reconcile=self._lease.should_skip_initial_reconcile())
+        self._stop = threading.Event()
         self._owns_default_cycle = (cycle_fn is None)
         if cycle_fn is not None:
             self.cycle_fn = cycle_fn
@@ -225,6 +203,12 @@ class LiveLoop:
                 cyc_kwargs["open_orders_fn"] = self._open_orders_count_cached
             if _accepts_kwarg(LLMLiveCycle, "on_stage"):
                 cyc_kwargs["on_stage"] = self._set_cycle_stage
+            if self._lease.enabled and _accepts_kwarg(LLMLiveCycle, "wait_peer_barrier_fn"):
+                cyc_kwargs["wait_peer_barrier_fn"] = lambda s, c: self._lease.wait_barrier(
+                    s, c, on_stage=self._set_cycle_stage, stop_event=self._stop
+                )
+            if self._lease.enabled and _accepts_kwarg(LLMLiveCycle, "publish_peer_barrier_fn"):
+                cyc_kwargs["publish_peer_barrier_fn"] = self._lease.publish_barrier
             self.cycle_fn = LLMLiveCycle(
                 has_open_position_fn=self._has_open_position_cached,
                 risk_pct_fn=lambda: float(self.runner.risk_pct_override if self.runner.risk_pct_override is not None else 1.0),
@@ -245,7 +229,6 @@ class LiveLoop:
         self._cycle_stage: Optional[str] = None
         self._cycle_pending_result: Optional[dict] = None
         self._cycle_pending_trace: Optional[dict] = None
-        self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._state_lock = threading.RLock()
         self._snapshot: dict = {}
@@ -757,7 +740,17 @@ class LiveLoop:
             return
         self.last_error = ""
         self.runner.last_error = ""
+        lease_blocked = False
         try:
+            can_trade, lease_reason = self._lease.before_tick(self.broker, self.runner)
+            self._lease_status = self._lease.status_dict()
+            if not can_trade:
+                lease_blocked = True
+                if not self._equity_initialized:
+                    self._refresh_equity("start", now)
+                if lease_reason and lease_reason.startswith("unclean_peer_exit:"):
+                    self.last_error = lease_reason
+                return
             async_completed = self._apply_completed_async_cycle(now)
             ts = latest_closed_grid_ts(now, self.cfg)
             cycle_due = ts >= self.min_decision_ts and ts != self.last_cycle_ts
@@ -855,27 +848,37 @@ class LiveLoop:
             log_event(_STAGE, "error", level="error", symbol=self.symbol, run_id=self.run_id,
                       error=str(exc)[:300])
         finally:
-            try:
-                pos_now = self.broker.get_position(self.symbol)
+            if lease_blocked:
                 with self._state_lock:
-                    self._position_cache = pos_now
-            except Exception:  # noqa: BLE001
-                pass
-            # Mark price is only needed while a position is open (optional price lane).
-            # Flat ticks make no extra ticker call; while open, one ticker call per tick.
-            if self._position_cache is not None or self.runner.status().get("pending"):
-                try:
-                    mark_fn = getattr(self.broker, "mark_price", None)
-                    if mark_fn is not None:
-                        px = float(mark_fn() or 0.0)
-                        if px > 0:
-                            self.last_mark_price = px
-                            self.last_mark_ts = int(time.time() * 1000)
-                except Exception:  # noqa: BLE001
-                    pass
-            else:
+                    self._position_cache = None
                 self.last_mark_price = 0.0
                 self.last_mark_ts = 0
+            else:
+                try:
+                    pos_now = self.broker.get_position(self.symbol)
+                    with self._state_lock:
+                        self._position_cache = pos_now
+                except Exception:  # noqa: BLE001
+                    pass
+                st_now = self.runner.status() or {}
+                has_active = bool(self._position_cache is not None or st_now.get("pending") or st_now.get("open"))
+                self._lease.after_tick(has_active)
+                self._lease_status = self._lease.status_dict()
+                # Mark price is only needed while a position is open (optional price lane).
+                # Flat ticks make no extra ticker call; while open, one ticker call per tick.
+                if self._position_cache is not None or st_now.get("pending"):
+                    try:
+                        mark_fn = getattr(self.broker, "mark_price", None)
+                        if mark_fn is not None:
+                            px = float(mark_fn() or 0.0)
+                            if px > 0:
+                                self.last_mark_price = px
+                                self.last_mark_ts = int(time.time() * 1000)
+                    except Exception:  # noqa: BLE001
+                        pass
+                else:
+                    self.last_mark_price = 0.0
+                    self.last_mark_ts = 0
             self._capture_snapshot()
 
     def _run(self) -> None:
@@ -893,12 +896,17 @@ class LiveLoop:
                 except Exception as exc:  # noqa: BLE001
                     log_event(_STAGE, "stop_pending_cancel_error", level="warn", symbol=self.symbol,
                               run_id=self.run_id, error=str(exc)[:200])
-                try:
-                    pos_now = self.broker.get_position(self.symbol)
-                    with self._state_lock:
-                        self._position_cache = pos_now
-                except Exception:  # noqa: BLE001
-                    pass
+                if self._lease_status.get("status") not in ("held_by_other", "unclean_other"):
+                    try:
+                        pos_now = self.broker.get_position(self.symbol)
+                        with self._state_lock:
+                            self._position_cache = pos_now
+                    except Exception:  # noqa: BLE001
+                        pass
+                    st_stop = self.runner.status() or {}
+                    if self._position_cache is None and not st_stop.get("pending") and not st_stop.get("open"):
+                        self._lease.after_tick(False)
+                        self._lease_status = self._lease.status_dict()
             self._capture_snapshot()
 
     def start(self) -> dict:

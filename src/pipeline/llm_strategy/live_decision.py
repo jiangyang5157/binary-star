@@ -10,7 +10,7 @@ import math
 import os
 import subprocess
 import time
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from src.pipeline import profile as _profile
 from src.store.paths import data_root_for
@@ -148,6 +148,8 @@ class LLMLiveCycle:
         llm_call: Optional[Callable[[list[dict], dict], dict]] = None,
         refresh_forecast_fn: Optional[Callable[[str, dict], dict]] = None,
         on_stage: Optional[Callable[[str], None]] = None,
+        wait_peer_barrier_fn: Optional[Callable[[str, int], tuple[str, Optional[str]]]] = None,
+        publish_peer_barrier_fn: Optional[Callable[[str, int, bool], None]] = None,
         mode: Optional[str] = None,
         max_cutoff_retries: int = 3,
     ) -> None:
@@ -168,6 +170,8 @@ class LLMLiveCycle:
         self.llm_call = llm_call
         self.refresh_forecast_fn = refresh_forecast_fn
         self.on_stage = on_stage
+        self.wait_peer_barrier_fn = wait_peer_barrier_fn
+        self.publish_peer_barrier_fn = publish_peer_barrier_fn
         self.mode = _normalize_mode(mode)
         self.max_cutoff_retries = max(1, int(max_cutoff_retries))
         self._last_trigger_cutoff_ms: Optional[int] = None
@@ -227,8 +231,6 @@ class LLMLiveCycle:
             return None
 
     def __call__(self, symbol: str, cfg: dict, ts: int, run_id: Optional[str] = None) -> dict:
-        from src.evolution.telemetry import append_gate_event
-        from src.stages.observation import ensure_observation
         from src.store.history import ensure_history
 
         sym = symbol.upper()
@@ -259,6 +261,49 @@ class LLMLiveCycle:
         if cutoff_ms % macro_ms != 0:
             return {"ts": ts, "cutoff_ms": cutoff_ms, "history": h, "skipped": "not_macro_boundary"}
 
+        # 3b) Multi-timeframe priority barrier: if a live higher-timeframe peer (e.g. 1h_4h)
+        #     shares this macro cutoff, let it evaluate first before spending tokens here.
+        if callable(self.wait_peer_barrier_fn):
+            try:
+                b_dec, b_peer = self.wait_peer_barrier_fn(sym, cutoff_ms)
+            except Exception:  # noqa: BLE001 - fail open on barrier probe error
+                b_dec, b_peer = "proceed", None
+            if b_dec in ("claimed", "held_by_other", "stopped"):
+                skip_code = "other_profile_active" if b_dec == "held_by_other" else f"peer_{b_dec}"
+                log_event(_STAGE, "cycle_skipped", symbol=sym, run_id=run_id,
+                          ts=ts, cutoff_ms=cutoff_ms, reason=skip_code, peer_profile=b_peer)
+                return {
+                    "ts": ts, "cutoff_ms": cutoff_ms, "history": h,
+                    "skipped": skip_code, "peer_profile": b_peer,
+                }
+
+        produced_order = False
+        try:
+            res_out = self._run_macro_cycle(sym, cfg, ts, cutoff_ms, h, now, run_id)
+            produced_order = bool(res_out.pop("_produced_order", False))
+            return res_out
+        finally:
+            if callable(self.publish_peer_barrier_fn):
+                try:
+                    self.publish_peer_barrier_fn(sym, cutoff_ms, produced_order)
+                except Exception:  # noqa: BLE001 - barrier publish must never disrupt trading
+                    pass
+
+    def _run_macro_cycle(
+        self,
+        sym: str,
+        cfg: dict,
+        ts: int,
+        cutoff_ms: int,
+        h: Any,
+        now: int,
+        run_id: Optional[str],
+    ) -> dict:
+        from src.evolution.telemetry import append_gate_event
+        from src.stages.observation import ensure_observation
+        from src.store.history import ensure_history
+
+        _micro_ms, macro_ms = _profile_bar_ms(cfg)
         # 4) Seed cooldown from persisted live_loop runs (filtered by mode) on restart.
         if not self._cooldown_seeded and self._last_trigger_cutoff_ms is None:
             self._seed_cooldown(sym, cfg, as_of=ts)
@@ -434,13 +479,16 @@ class LLMLiveCycle:
         retryable = False
         if rec.get("status") == "ok" and int(rec.get("decision_as_of_ms") or 0) == cutoff_ms:
             self._last_trigger_cutoff_ms = cutoff_ms
-            self._last_trigger_was_order = self._rec_produced_order(rec)
+            produced_order_flag = self._rec_produced_order(rec)
+            self._last_trigger_was_order = produced_order_flag
             self._cutoff_failures.pop(cutoff_ms, None)
-        elif rec.get("status") in ("error", "invalid"):
-            attempts = self._record_cutoff_failure(cutoff_ms)
-            is_rl = bool(rec.get("is_rate_limit"))
-            is_retryable_err = bool(rec.get("retryable", True)) or bool(rec.get("truncated"))
-            retryable = rec.get("status") == "error" and is_retryable_err and (not is_rl) and attempts < self.max_cutoff_retries
+        else:
+            produced_order_flag = False
+            if rec.get("status") in ("error", "invalid"):
+                attempts = self._record_cutoff_failure(cutoff_ms)
+                is_rl = bool(rec.get("is_rate_limit"))
+                is_retryable_err = bool(rec.get("retryable", True)) or bool(rec.get("truncated"))
+                retryable = rec.get("status") == "error" and is_retryable_err and (not is_rl) and attempts < self.max_cutoff_retries
         log_event(
             _STAGE, "llm_cycle_done",
             level=(None if rec.get("status") == "ok" else "warn"),
@@ -458,6 +506,7 @@ class LLMLiveCycle:
             "forecast": fc_res,
             "llm_run_id": rec.get("run_id"),
             "status": rec.get("status"),
+            "_produced_order": produced_order_flag,
             "llm": {
                 "run_id": rec.get("run_id"),
                 "status": rec.get("status"),

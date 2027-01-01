@@ -208,6 +208,17 @@
       try { return new Date(Number(ms)).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}); } catch (e) { return "—"; }
     }
     function pipelineTraceHtml(s) {
+      var lease = (s && s.lease) || {};
+      var leaseSt = String(lease.status || "");
+      if (leaseSt === "held_by_other" || leaseSt === "unclean_other") {
+        var holderLbl = String(lease.holder || "peer").replace(/_/g, "/");
+        var isUnclean = leaseSt === "unclean_other";
+        var lBadge = badge(isUnclean ? ("peer check · " + holderLbl) : ("held by " + holderLbl), isUnclean ? "warn" : "neutral");
+        var lTxt = isUnclean
+          ? ("Fail-closed: " + holderLbl + " exited while active; awaiting recovery or flat exchange")
+          : ("Dynamic trade lease owned by " + holderLbl + " · paused (0 LLM tokens)");
+        return '<div class="live-pipeline-trace">' + lBadge + '<span class="lpt-text mono">' + esc(lTxt) + '</span></div>';
+      }
       var t = s && s.pipeline_trace;
       if (!t || !t.state) return "";
       var state = String(t.state || "idle");
@@ -226,7 +237,7 @@
       // normal quiet skips render as one crisp, zero-duplication status line.
       var badgeHtml = "";
       if (t.in_flight) {
-        var stageMap = {feed: "syncing feed", gate: "checking gate", forecast: "running TimesFM", llm: "LLM thinking"};
+        var stageMap = {feed: "syncing feed", wait_peer: "waiting HTF peer", gate: "checking gate", forecast: "running TimesFM", llm: "LLM thinking"};
         badgeHtml = badge(stageMap[activeStage] || "running", activeStage === "llm" ? "warn" : "bull");
       } else if (state === "error" || state === "invalid") {
         badgeHtml = badge(state === "invalid" ? "LLM invalid" : "cycle error", "bear");

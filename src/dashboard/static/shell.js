@@ -42,6 +42,20 @@
       if (prof) tfEl.setAttribute("data-profile", prof);
       tfEl.title = "Active timeframe profile: " + (prof || tf) + " (read-only; set via --timeframe / --data-root at server start)";
     }
+    var tfRow = tfEl ? tfEl.parentElement : null;
+    if (tfRow && Array.isArray(m.peers) && m.peers.length) {
+      tfRow.querySelectorAll(".tf-peer-link").forEach(function (n) { n.remove(); });
+      var curPath = (location.pathname || "/overview") + (location.search || "");
+      m.peers.forEach(function (p) {
+        if (!p || !p.url) return;
+        var a = document.createElement("a");
+        a.className = "tf-badge tf-peer-link";
+        a.href = String(p.url).replace(/\/+$/, "") + curPath;
+        a.textContent = (p.timeframe || p.profile || "peer") + " ↗";
+        a.title = "Open sibling " + (p.timeframe || p.profile) + " dashboard workspace";
+        tfRow.appendChild(a);
+      });
+    }
     if (tf && document.title && document.title.indexOf("[" + tf + "]") !== 0) {
       document.title = "[" + tf + "] " + document.title;
     }

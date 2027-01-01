@@ -7,7 +7,6 @@ cleanly decoupled from multi-symbol lifecycle management (`start_live`,
 from __future__ import annotations
 
 import fcntl
-import hashlib
 import math
 import os
 import threading
@@ -15,17 +14,19 @@ import time
 from pathlib import Path
 from typing import Dict, Optional
 
+from src.execution import symbol_lease as _symbol_lease
 from src.execution.brokers import Broker, Position
 from src.execution.protocols import LiveLoopHandle, accepts_kwarg as _accepts_kwarg
+from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
+from src.store.history import interval_ms
 from src.store.paths import data_root_for
-from src.utils.path_utils import resolve_project_root
 from src.utils.run_log import log_event
 
 _STAGE = "live"
 _PROCESS_LOCK_FD: Optional[int] = None
 _PROCESS_LOCK_PATH: Optional[str] = None
-_ACCOUNT_SYMBOL_LOCK_FDS: Dict[str, int] = {}
+_ACCOUNT_SYMBOL_PROFILES: Dict[str, str] = {}
 
 _LIVE: Dict[str, LiveLoopHandle] = {}
 _PAPER: Dict[str, LiveLoopHandle] = {}
@@ -89,97 +90,40 @@ def _acquire_process_lock(cfg: dict) -> None:
         return
 
 
-def _account_symbol_lock_path(symbol: str) -> Optional[Path]:
-    """Cross-DATA_ROOT flock path keyed by (Binance API key hash, symbol)."""
-    api_key = os.environ.get("BINANCE_API_KEY", "").strip()
-    if not api_key:
-        return None
-    acct_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12]
-    sym = str(symbol).upper().strip()
-    if not sym:
-        return None
-    lock_dir = Path(resolve_project_root()) / "data" / ".account_locks"
-    return lock_dir / f"live_{acct_hash}_{sym}.lock"
-
-
-def _read_lock_owner(path: Path) -> str:
-    try:
-        txt = path.read_text(encoding="utf-8", errors="ignore").strip()
-        return txt[:160] if txt else "unknown owner"
-    except OSError:
-        return "unknown owner"
-
-
 def _acquire_account_symbol_lock(symbol: str, cfg: dict) -> None:
-    """Prevent two processes on different DATA_ROOTs from trading the same Real Live symbol on one Binance account."""
+    """Register this live process as an active peer for ``(BINANCE_API_KEY, symbol, profile)``.
+
+    Blocks two processes running the *same* profile on the same Binance account/symbol,
+    while permitting different timeframe profiles (e.g. ``15m_1h`` + ``1h_4h``) to coexist
+    under dynamic active-trade lease coordination (``src.execution.symbol_lease``).
+    """
     sym = str(symbol).upper()
-    if sym in _ACCOUNT_SYMBOL_LOCK_FDS:
-        return
-    path = _account_symbol_lock_path(sym)
-    if path is None:
-        return
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            os.close(fd)
-            owner = _read_lock_owner(path)
-            raise RuntimeError(
-                f"{sym} is already running Real Live in another process on the same Binance account "
-                f"({owner}); stop it before starting {sym} here"
-            )
-        os.ftruncate(fd, 0)
-        meta = f"pid={os.getpid()} root={data_root_for(cfg)} symbol={sym}\n"
-        os.write(fd, meta.encode("utf-8"))
-        _ACCOUNT_SYMBOL_LOCK_FDS[sym] = fd
-    except RuntimeError:
-        raise
-    except Exception:  # noqa: BLE001 - best-effort on unusual filesystems
-        return
+    prof = _profile.active_profile(cfg)
+    prof_id = str(prof.get("id") or _profile.profile_id_of(cfg))
+    macro_ms = int(interval_ms(str(prof.get("macro") or "1h")))
+    if _symbol_lease.register_peer(sym, prof_id, macro_ms, str(data_root_for(cfg))):
+        _ACCOUNT_SYMBOL_PROFILES[sym] = prof_id
 
 
 def _release_account_symbol_lock(symbol: str) -> None:
     sym = str(symbol).upper()
-    fd = _ACCOUNT_SYMBOL_LOCK_FDS.pop(sym, None)
-    if fd is not None:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-        except OSError:
-            pass
-        try:
-            os.close(fd)
-        except OSError:
-            pass
+    prof_id = _ACCOUNT_SYMBOL_PROFILES.pop(sym, None)
+    if prof_id:
+        _symbol_lease.release_trade_lease(sym, prof_id)
+        _symbol_lease.unregister_peer(sym, prof_id)
 
 
 def account_symbol_locked_by_other_process(symbol: str) -> Optional[str]:
-    """Return owner info string if another process holds the Real Live lock for (BINANCE_API_KEY, symbol)."""
+    """Return owner info string if another live process is watching or holding a trade on ``symbol``."""
     sym = str(symbol).upper()
-    if sym in _ACCOUNT_SYMBOL_LOCK_FDS:
-        return None
-    path = _account_symbol_lock_path(sym)
-    if path is None or not path.exists():
-        return None
-    try:
-        fd = os.open(str(path), os.O_RDWR, 0o600)
-    except OSError:
-        return None
-    try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return _read_lock_owner(path)
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        return None
-    except OSError:
-        return None
-    finally:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
+    peer = _symbol_lease.any_other_live_peer(sym)
+    if peer:
+        return peer
+    lease = _symbol_lease.inspect_trade_lease(sym)
+    if lease["status"] in ("held_by_other", "unclean_other"):
+        h = lease.get("holder") or {}
+        return f"pid={h.get('pid', '?')} profile={h.get('profile', '?')} root={h.get('data_root', '?')}"
+    return None
 
 
 def _running_loop(symbol: str) -> Optional[LiveLoopHandle]:

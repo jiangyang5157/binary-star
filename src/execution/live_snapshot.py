@@ -546,4 +546,5 @@ def capture_live_snapshot(loop: LiveLoopSnapshotHost) -> dict:
         "last_decision": dec, "lifecycle": life,
         "pipeline_trace": build_pipeline_trace(loop),
         "one_shot": build_one_shot_snapshot(loop, st, pos),
+        "lease": dict(getattr(loop, "_lease_status", None) or {"status": "free", "holder": None, "peers": []}),
     }

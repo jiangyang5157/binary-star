@@ -29,9 +29,35 @@ from src.utils.run_log import log_event
 router = APIRouter(prefix="/api", tags=["Dashboard"])
 
 
+def _parse_peer_dashboards(current_profile: str) -> list[dict]:
+    """Parse optional ``PEER_DASHBOARD_URLS`` (e.g. ``1h_4h=http://127.0.0.1:8124``) for Workspace links."""
+    import os
+    from urllib.parse import urlparse
+
+    raw = os.environ.get("PEER_DASHBOARD_URLS", "").strip()
+    if not raw:
+        return []
+    out: list[dict] = []
+    for item in raw.split(","):
+        part = item.strip()
+        if "=" not in part:
+            continue
+        prof_id, url = part.split("=", 1)
+        prof_id = prof_id.strip()
+        url = url.strip().rstrip("/")
+        if not prof_id or prof_id == current_profile or not url:
+            continue
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            continue
+        tf_label = prof_id.replace("_", "/")
+        out.append({"profile": prof_id, "timeframe": tf_label, "url": url})
+    return out
+
+
 @router.get("/meta")
 def dashboard_meta() -> dict:
-    """Small shell metadata for sidebar (env/version/commit/timeframe)."""
+    """Small shell metadata for sidebar (env/version/commit/timeframe/peers)."""
     from src.pipeline import profile as _profile
     from src.pipeline.data import load_system_config
     from src.utils.path_utils import data_root_rel
@@ -54,6 +80,7 @@ def dashboard_meta() -> dict:
         "commit": get_git_commit(),
         "profile": prof_id,
         "timeframe": tf_label,
+        "peers": _parse_peer_dashboards(prof_id),
     }
 
 

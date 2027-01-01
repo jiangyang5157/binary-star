@@ -26,10 +26,12 @@
 - **Why**:
   1. Complete physical isolation of `history/`, `observation/`, `forecast/`, `llm_strategy_run/`, `execution/`, `live.lock`, `forecast.lock`, `live_presets.json`, `logs/`, and browser origin storage (`localStorage` / `sessionStorage` / CSRF).
   2. Zero multi-timeframe dropdown complexity across all 8 Dashboard views; each process displays a read-only timeframe badge (`[15m/1h]` / `[1h/4h]`) in `<title>` and the sidebar header.
-- **Safety boundary (Cross Margin invariant)**:
-  - On one Binance Cross Margin account, positions and balances are net per symbol. **Never run Real Live on the same symbol in two processes simultaneously.**
-  - Enforced in code via cross-`DATA_ROOT` `fcntl.flock` locks in `data/.account_locks/live_<sha256(api_key)[:12]>_<SYMBOL>.lock` (`src/execution/live_registry.py` + `src/pipeline/llm_strategy/otoco_submit.py`).
-  - Safe parallel topologies: (a) **disjoint symbols** in Real Live (e.g. `ZEC` on `15m_1h`, `XAUT` on `1h_4h`), (b) **Real Live + Paper Live** on the same symbol, or (c) **one active, one stopped**.
+- **Safety boundary (Cross Margin invariant & Form A Dynamic Lease)**:
+  - On one Binance Cross Margin account, positions and balances are net per symbol. Two processes running the *same* profile on the same symbol are hard-blocked at `start_live()`, while *different* profiles (`15m_1h` + `1h_4h`) coordinate via `src/execution/symbol_lease.py` under `data/.account_locks/`:
+    1. **Peer presence lock (`peer_<acct>_<SYM>_<profile>.lock`)**: OS `flock` per `(account, symbol, profile)`; auto-releases on crash.
+    2. **Dynamic active-trade lease (`lease_<acct>_<SYM>.lock` + `last_claim_<acct>_<SYM>.json`)**: acquired only while submitting/holding a pending order or open position, released automatically once flat; sibling processes skip broker/cycle activity while held (`other_profile_active`, 0 LLM tokens). If a lease owner crashes via `kill -9` while holding a trade, `last_claim` forces sibling processes Fail-Closed (`unclean_peer_exit`) until the owner recovers or the exchange is verified completely flat.
+    3. **Higher-timeframe priority barrier (`barrier_<acct>_<SYM>_<cutoff_ms>.json`)**: at shared 4h closes, `15m_1h` waits up to 90s inside `async_cycle` for live `1h_4h` to publish `claimed` or `passed` (fail-open on peer death/timeout; 0ms overhead when running single-process).
+    4. **Optional Workspace link**: set `PEER_DASHBOARD_URLS="1h_4h=http://127.0.0.1:8124"` to show a clickable sibling Workspace pill next to the read-only timeframe badge (hidden when unset).
 
 ---
 

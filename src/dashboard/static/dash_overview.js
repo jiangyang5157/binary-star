@@ -340,7 +340,17 @@
           line2 = "SL " + fmtPrice(pend.stop_loss) + " · TP " + fmtPrice(pend.take_profit) + (FX.fmtExpiryLeft && pend.expires_ts ? " · " + FX.fmtExpiryLeft(pend.expires_ts) : "");
         } else {
           kind = "flat";
-          if (activeStage === "llm") {
+          var lease = s.lease || {};
+          var leaseSt = String(lease.status || "");
+          if (leaseSt === "held_by_other" || leaseSt === "unclean_other") {
+            var hLbl = String(lease.holder || "PEER").replace(/_/g, "/").toUpperCase();
+            var isUnc = leaseSt === "unclean_other";
+            tone = isUnc ? "warn" : "info";
+            stroke = isUnc ? "#f59e0b" : "#64748b";
+            headTag = isUnc ? ("PEER CHECK · " + hLbl) : ("HELD · " + hLbl);
+            line1 = isUnc ? ("Fail-closed · Unclean exit in " + hLbl) : ("Paused · Active in " + hLbl);
+            line2 = "Dynamic lease · 0 Risk";
+          } else if (activeStage === "llm") {
             tone = "warn"; stroke = "#f59e0b";
             headTag = "THINKING";
             line1 = "LLM inferring " + tfInfo.macro + " signal…";
