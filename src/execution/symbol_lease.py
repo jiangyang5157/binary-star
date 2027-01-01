@@ -790,18 +790,9 @@ class SymbolLeaseCoordinator:
         stopping = bool(stop_event is not None and stop_event.is_set())
         if produced_order and not stopping:
             ok, _ = self.claim_for_entry()
-            if ok and stop_event is not None and stop_event.is_set():
-                # Loop stopped concurrently while claiming -> immediately undo claim so sibling isn't wedged
-                self.clear_barrier_claim()
-                release_trade_lease(
-                    symbol,
-                    self.profile_id,
-                    clear_breadcrumb=True,
-                    api_key=self._api_key,
-                    lock_dir=self._lock_dir,
-                )
-                ok = False
-            elif ok:
+            if ok:
+                # An order was already produced: keep the lease even if stop() races in.
+                # Release is delegated to the stopped-state reconcile (exchange orders/position/ledger checks).
                 with self._barrier_claim_lock:
                     self._barrier_claim_cutoff_ms = int(cutoff_ms)
             publish_macro_barrier(
