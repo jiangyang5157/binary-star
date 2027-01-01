@@ -211,6 +211,8 @@ def read_logs_window(
     q_low = q.lower().strip() if q else ""
     excl = exclude_events or set()
 
+    import os as _os
+
     files = _log_files_newest_first()
     in_window_total = 0
     errors_in_window = 0
@@ -224,15 +226,22 @@ def read_logs_window(
     truncated = False
     files_scanned = 0
     stop_all = False
+    seen_inodes: set[tuple[int, int]] = set()
 
     for fp in files:
         if stop_all:
             break
-        files_scanned += 1
         try:
-            lines = fp.read_text(encoding="utf-8", errors="ignore").splitlines()
+            with fp.open("r", encoding="utf-8", errors="ignore") as fh:
+                st = _os.fstat(fh.fileno())
+                ino_key = (st.st_dev, st.st_ino)
+                if ino_key in seen_inodes:
+                    continue
+                seen_inodes.add(ino_key)
+                lines = fh.read().splitlines()
         except Exception:  # noqa: BLE001
             continue
+        files_scanned += 1
         for line in reversed(lines):
             line = line.strip()
             if not line:
@@ -244,9 +253,13 @@ def read_logs_window(
             if not isinstance(rec, dict):
                 continue
             ts_val = _ts_of(rec)
-            if ts_val is not None and ts_val < cutoff_ts:
-                stop_all = True
-                break
+            if ts_val is None:
+                continue
+            if ts_val < cutoff_ts:
+                if ts_val < cutoff_ts - 60.0:
+                    stop_all = True
+                    break
+                continue
             scanned += 1
             if scanned > max_scan_events:
                 truncated = True
@@ -255,8 +268,8 @@ def read_logs_window(
             if excl and str(rec.get("event") or "") in excl:
                 continue
             in_window_total += 1
-            if last_ts is None:
-                last_ts = str(rec.get("ts") or "")
+            if last_ts is None and rec.get("ts"):
+                last_ts = str(rec.get("ts"))
             rlvl = str(rec.get("level") or "info").lower()
             if rlvl == "error":
                 errors_in_window += 1
@@ -268,7 +281,7 @@ def read_logs_window(
             if rsym and rsym != "ALL":
                 symbols_seen.add(rsym)
 
-            if component and rec.get("component") != component:
+            if component and rcomp != component:
                 continue
             if sym_u and rsym != sym_u:
                 continue

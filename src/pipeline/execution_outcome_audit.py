@@ -162,6 +162,7 @@ def build_actual_unfilled_payload(
     audit_params_hash_str: str,
     *,
     run_rec: Optional[dict] = None,
+    cfg_fp: Optional[str] = None,
 ) -> dict:
     """Build an actual `no_fill` audit record from `ExecutionLedger.unfilled_orders()`.
 
@@ -215,7 +216,7 @@ def build_actual_unfilled_payload(
     try:
         from src.evolution.telemetry import config_fingerprint, extract_attribution_tags
 
-        fp_id = config_fingerprint().get("gen_id")
+        fp_id = cfg_fp if cfg_fp is not None else config_fingerprint().get("gen_id")
         attr_tags = extract_attribution_tags(run_rec, fallback_fingerprint=fp_id) if isinstance(run_rec, dict) else None
     except Exception:  # noqa: BLE001
         fp_id = None
@@ -332,6 +333,11 @@ def actual_unfilled_payloads(symbol: str, *,
         return []
     cost = cost_model(symbol)
     aph = keys.audit_params_hash(symbol)
+    try:
+        from src.evolution.telemetry import config_fingerprint
+        shared_fp = config_fingerprint().get("gen_id")
+    except Exception:  # noqa: BLE001
+        shared_fp = None
     return [
         build_actual_unfilled_payload(
             symbol,
@@ -339,6 +345,7 @@ def actual_unfilled_payloads(symbol: str, *,
             cost,
             aph,
             run_rec=_read_llm_run(symbol, (st.get("submitted") or {}).get("decision_ref"), cfg),
+            cfg_fp=shared_fp,
         )
         for st in unfilled
     ]

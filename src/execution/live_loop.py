@@ -208,7 +208,9 @@ class LiveLoop:
                     s, c, on_stage=self._set_cycle_stage, stop_event=self._stop
                 )
             if self._lease.enabled and _accepts_kwarg(LLMLiveCycle, "publish_peer_barrier_fn"):
-                cyc_kwargs["publish_peer_barrier_fn"] = self._lease.publish_barrier
+                cyc_kwargs["publish_peer_barrier_fn"] = lambda s, c, po: self._lease.publish_barrier(
+                    s, c, po, stop_event=self._stop
+                )
             self.cycle_fn = LLMLiveCycle(
                 has_open_position_fn=self._has_open_position_cached,
                 risk_pct_fn=lambda: float(self.runner.risk_pct_override if self.runner.risk_pct_override is not None else 1.0),

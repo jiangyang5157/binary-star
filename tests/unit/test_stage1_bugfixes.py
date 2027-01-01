@@ -125,6 +125,8 @@ def test_live_loop_stop_skips_get_position_when_lease_blocked(tmp_path: Path, mo
         assert loop.status()["lease"]["status"] == "held_by_other"
         calls_before = broker.pos_calls
 
+        # Mark _stop so stop() exercises _finalize_stopped_state() instead of early-returning
+        loop._stop.set()
         st = loop.stop()
         assert st["position"] is None
         assert broker.pos_calls == calls_before  # never probed sibling's exchange position
@@ -415,3 +417,44 @@ def test_prepare_chat_request_supersedes_prior_awaiting_draft(tmp_path: Path, mo
     assert chat.discard_chat_request("BTCUSDT", req2["request_id"], cfg) is True
     # After discarding req2, req1 must NOT resurrect!
     assert chat.latest_pending_chat_request("BTCUSDT", cfg) is None
+
+
+def test_publish_barrier_skips_claim_when_stopped_and_unresolved_keeps_held_lease(tmp_path: Path, monkeypatch) -> None:
+    import threading
+    lock_dir = tmp_path / "locks"
+    monkeypatch.setenv("BINANCE_API_KEY", TEST_KEY)
+    monkeypatch.setenv("BINARYSTAR_LOCK_DIR", str(lock_dir))
+    # Spawn a sibling peer so has_sibling_peers() is True
+    sibling = subprocess.Popen(
+        [
+            sys.executable, "-c",
+            "import time; from pathlib import Path; from src.execution import symbol_lease as SL; "
+            f"SL.register_peer('BTCUSDT', '1h_4h', {4 * HOUR}, 'data/live_1h_4h', lock_dir=Path({str(lock_dir)!r})); "
+            "print('READY', flush=True); time.sleep(20)",
+        ],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={**os.environ, "BINANCE_API_KEY": TEST_KEY},
+    )
+    try:
+        assert sibling.stdout is not None and sibling.stdout.readline().strip() == "READY"
+        coord = SL.SymbolLeaseCoordinator(
+            "BTCUSDT", "15m_1h", HOUR, str(tmp_path / "data"),
+            enabled=True, api_key=TEST_KEY, lock_dir=lock_dir,
+        )
+        stopped_ev = threading.Event()
+        stopped_ev.set()
+        cutoff = 1_798_776_000_000
+        # Orphaned async thread finishes after stop(): must NOT claim lease!
+        coord.publish_barrier("BTCUSDT", cutoff, produced_order=True, stop_event=stopped_ev)
+        assert SL.inspect_trade_lease("BTCUSDT", "15m_1h", api_key=TEST_KEY, lock_dir=lock_dir)["status"] == "free"
+
+        # _unresolved() must return True when loop holds its own trade lease (fail-closed)
+        fake_held = SimpleNamespace(
+            status=lambda: {"running": False, "stopping": False, "pending": False, "position": None, "lease": {"status": "held_by_self"}},
+            ledger=None,
+        )
+        assert LR._unresolved(fake_held) is True  # type: ignore[arg-type]
+    finally:
+        sibling.terminate()
+        sibling.wait(timeout=5)
+

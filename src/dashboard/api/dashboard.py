@@ -99,9 +99,13 @@ def dashboard_bindings() -> dict:
 
 @router.get("/overview")
 def dashboard_overview() -> dict:
-    paper_payloads = _paper_live_actual_payloads()
-    paper_rows = [_audit_outcome_view(p) for p in paper_payloads]
-    amap = _audit_map(paper_payloads=paper_payloads)
+    paper_all_payloads = _paper_live_actual_payloads(include_unfilled=True, with_bars=False)
+    paper_rows = [
+        _audit_outcome_view(p) for p in paper_all_payloads
+        if (p.get("outcome") or {}).get("filled", True) is not False
+        and str((p.get("outcome") or {}).get("exit_reason") or "").lower() != "no_fill"
+    ]
+    amap = _audit_map(paper_payloads=paper_all_payloads)
     bindings = _bindings()
     out: dict[str, Any] = {
         "symbols": _symbols(),
@@ -160,7 +164,7 @@ def dashboard_decisions(
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ) -> dict:
-    amap, cf_map = _audit_maps()
+    amap, cf_map = _audit_maps(symbols=([symbol.upper()] if symbol else None))
     all_rows = _all_decisions()
     counts = {
         "all": len(all_rows),
@@ -224,7 +228,7 @@ def dashboard_decision_detail(symbol: str, key: str) -> dict:
         row = adapt_llm_run(rec, detail=True, include_errors=True)
         if row is None:
             raise HTTPException(status_code=404, detail="LLM strategy run has no HOLD/LIMIT/MARKET decision")
-        amap, cf_map = _audit_maps()
+        amap, cf_map = _audit_maps(symbols=[symbol])
         a = amap.get((symbol, key))
         cf = cf_map.get((symbol, key))
         row["audit"] = _audit_outcome_view(a) if a else None

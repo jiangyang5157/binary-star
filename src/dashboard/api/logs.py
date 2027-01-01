@@ -49,6 +49,14 @@ def logs(
     summary["events_in_window"] = wc["total"]
     summary["errors_in_window"] = wc["errors"]
     summary["warnings_in_window"] = wc["warnings"]
+    summary["errors"] = wc["errors"]
+    summary["warnings"] = wc["warnings"]
+    summary["counts"] = dict(res["component_counts"])
+    summary["levels"] = {
+        "info": max(0, int(wc["total"]) - int(wc["errors"]) - int(wc["warnings"])),
+        "warn": int(wc["warnings"]),
+        "error": int(wc["errors"]),
+    }
     return {
         "logs": res["logs"],
         "total": res["total"],

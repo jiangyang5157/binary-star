@@ -156,12 +156,13 @@ def dedup_llm_audits(
 
 
 def dedup_actual_audits(items: Iterable[dict]) -> List[dict]:
-    """Deduplicate actual execution audits by `(symbol, execution_ref)`, preferring filled then newest."""
-    best: Dict[Tuple[str, str], Tuple[Tuple[int, str, str], dict]] = {}
+    """Deduplicate actual execution audits by `(symbol, execution_ref, mode)`, preferring filled then newest."""
+    best: Dict[Tuple[Tuple[str, str], str], Tuple[Tuple[int, str, str], dict]] = {}
     for a in items:
         if not isinstance(a, dict):
             continue
-        lk = _actual_logical_key(a)
+        mode = str((a.get("outcome") or {}).get("mode") or "live").strip().lower()
+        lk = (_actual_logical_key(a), mode)
         rank = (1 if is_filled_audit(a) else 0, str(a.get("created_at") or ""), str(a.get("key") or ""))
         prev = best.get(lk)
         if prev is None or rank > prev[0]:

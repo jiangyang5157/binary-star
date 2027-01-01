@@ -80,7 +80,7 @@
         var allBe = g.trades.every(function (t) { return t.exit_reason === "be"; });
         var allSl = g.trades.every(function (t) { return t.exit_reason === "sl"; });
         var color = allTp ? "#6fbf8f" : allBe ? "#4ecdc4" : allSl ? "#e07a7a" : (g.pnl_r > 0 ? "#4ecdc4" : g.pnl_r < 0 ? "#e07a7a" : "#d4a348");
-        var aria = fmtTs(g.t) + " · " + g.trades.length + " trade(s) · net " + rowNum(g.pnl_r) + "R · cum " + (metric === "usdt" ? "$" + fmt(g.usdt, 2) : rowNum(g.r) + "R");
+        var aria = fmtTs(g.t) + " · " + g.trades.length + " trade(s) · net " + rowNum(g.pnl_r) + "R · cum " + (metric === "usdt" ? fmtUsd(g.usdt) : rowNum(g.r) + "R");
         return '<circle cx="' + x + '" cy="' + y + '" r="' + (3.2 + Math.min(2, g.trades.length - 1) * 0.7).toFixed(1) + '" fill="' + color + '" stroke="#0b0f16" stroke-width="1" pointer-events="none"/>' +
           '<circle cx="' + x + '" cy="' + y + '" r="11" fill="transparent" data-g="' + i + '" tabindex="0" role="button" aria-label="' + esc(aria) + '" style="cursor:pointer"/>';
       }).join("");
@@ -296,6 +296,10 @@
         if (bEl) bEl.innerHTML = "";
       } catch (e) {
         banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
+        var profEl = document.getElementById("data2-profile");
+        if (profEl && profEl.innerHTML.indexOf("Loading") >= 0) {
+          profEl.innerHTML = '<div class="card"><div class="empty">Failed to load config. Click Refresh to retry.</div></div>';
+        }
         ["data2-instruments", "data2-symbols"].forEach(function (id) {
           var el = document.getElementById(id);
           if (el && el.innerHTML.indexOf("Loading") >= 0) el.innerHTML = '<tr><td colspan="8" class="muted" style="padding:18px;text-align:center">Failed to load data. Click Refresh to retry.</td></tr>';

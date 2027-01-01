@@ -135,9 +135,20 @@ def _running_loop(symbol: str) -> Optional[LiveLoopHandle]:
 
 
 def _unresolved(loop: LiveLoopHandle) -> bool:
-    """True while a loop needs operator attention: live worker, pending entry, or position."""
+    """True while a loop needs operator attention: running, open/pending, ledger owner, or held lease."""
     st = loop.status()
-    return bool(st.get("running") or st.get("stopping") or st.get("pending") or st.get("position"))
+    if st.get("running") or st.get("stopping") or st.get("pending") or st.get("position") or st.get("owner"):
+        return True
+    if (st.get("lease") or {}).get("status") == "held_by_self":
+        return True
+    led = getattr(loop, "ledger", None)
+    if led is not None and callable(getattr(led, "open_state", None)):
+        try:
+            if led.open_state() is not None:
+                return True
+        except Exception:  # noqa: BLE001
+            return True
+    return False
 
 
 def hydrate_paper_broker_from_ledger(broker: Broker, ledger, symbol: str) -> int:
@@ -255,8 +266,10 @@ def _refresh_stopped_unresolved(loop: LiveLoopHandle) -> bool:
             else:
                 loop._position_cache = pos
             if pos is None and lease is not None and not own_active:
+                open_cnt_fn = getattr(broker, "open_order_count", None)
+                ext_open = int(open_cnt_fn(sym) or 0) if callable(open_cnt_fn) else 0
                 led = getattr(loop, "ledger", None)
-                if led is None or led.open_state() is None:
+                if ext_open == 0 and (led is None or led.open_state() is None):
                     lease.clear_barrier_claim()
                     lease.after_tick(False)
                     setattr(loop, "_lease_status", lease.status_dict())
@@ -551,8 +564,7 @@ def stop_live(symbol: str) -> Optional[dict]:
         if loop is None:
             return None
     out = loop.stop()
-    st = loop.status()
-    unresolved = bool(st.get("stopping") or st.get("pending") or st.get("position"))
+    unresolved = _unresolved(loop)
     with _LOCK:
         if not unresolved:
             for reg in (_LIVE, _PAPER):

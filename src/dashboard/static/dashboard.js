@@ -279,13 +279,14 @@
         if (bEl) bEl.innerHTML = "";
         renderResponse(d);
       } catch (e) {
+        if (myId !== logReqId) return;
         banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
         var bodyEl = document.getElementById("lg-body");
         if (bodyEl && bodyEl.innerHTML.indexOf("Loading") >= 0) {
           bodyEl.innerHTML = '<tr><td colspan="7" class="muted" style="padding:20px;text-align:center">Failed to load logs. Click Refresh to retry.</td></tr>';
         }
       } finally {
-        logsInFlight = false;
+        if (myId === logReqId) logsInFlight = false;
       }
     }
 

@@ -554,19 +554,25 @@ def dashboard_data() -> dict:
         "live_enabled": live_available(),
         "paper_only": False, "actual_basis": "executed_order (paper/live)",
     }
+    from src.audit.store import load_paper_actual_audits
+    from src.pipeline.execution_outcome_audit import actual_unfilled_payloads
+
     paper_root = paper_live_root(cfg)
     for s in _common._symbols():
         obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))
-        actual_all_sym = load_actual_audits(
-            [s], cfg, include_live=True, include_paper=True, include_unfilled=True,
-            with_bars=False, on_paper_error=_common._log_paper_audit_error,
+        live_disk = dedup_actual_audits(artifacts.list_artifacts("execution_outcome_audit", s, cfg))
+        try:
+            live_unfilled = actual_unfilled_payloads(s, cfg=cfg)
+        except Exception:  # noqa: BLE001
+            live_unfilled = []
+        paper_sym = load_paper_actual_audits(
+            [s], cfg, include_unfilled=True, with_bars=False, on_error=_common._log_paper_audit_error
         )
+        actual_all_sym = dedup_actual_audits(live_disk + live_unfilled + paper_sym)
         actual_filled_sym, actual_unfilled_sym = split_filled_and_unfilled(actual_all_sym)
         dec_counts = {
             "llm_outcome_audit": len(load_llm_audits([s], cfg, include_unfilled=True)),
-            "execution_outcome_audit": len(
-                dedup_actual_audits(artifacts.list_artifacts("execution_outcome_audit", s, cfg))
-            ),
+            "execution_outcome_audit": len(live_disk),
             "actual_audits_total": len(actual_all_sym),
             "actual_filled": len(actual_filled_sym),
             "actual_unfilled": len(actual_unfilled_sym),

@@ -340,6 +340,7 @@ def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
             "prompt_hash": ph, "prompt_id": prompt_id,
             "request_hash": sha256_text(canonical_json({"messages": messages, "params": public_params})),
             "provenance": {
+                "profile": _profile.profile_id_of(cfg),
                 "observation_key": inp["provenance"].get("observation_key"),
                 "forecast_keys": inp["provenance"].get("forecast_keys") or {},
             }}
@@ -512,6 +513,7 @@ def build_run_record(symbol: str, plan: dict, *, run_id: str,
         "input_hash": inp["provenance"]["input_hash"],
         "request_hash": plan["request_hash"],
         "provenance": plan.get("provenance") or {
+            "profile": _profile.active_profile().get("id"),
             "observation_key": inp["provenance"].get("observation_key"),
             "forecast_keys": inp["provenance"].get("forecast_keys") or {},
         },

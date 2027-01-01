@@ -224,6 +224,7 @@
         });
         highlightSelected();
       } catch (e) {
+        if (myId !== decReqId) return;
         banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
         var bodyEl = document.getElementById("d2-body");
         if (bodyEl && bodyEl.innerHTML.indexOf("Loading") >= 0) {
@@ -280,11 +281,19 @@
     }
     selectedKey = qKey;
     await load(false);
-    if (qSym && qKey) {
-      await showDecision(qSym, qKey);
-      highlightSelected();
-      var det = document.getElementById("d2-detail");
-      if (det) try { det.scrollIntoView({behavior: "smooth", block: "start"}); } catch (e) { /* ignore */ }
+    if (qKey) {
+      if (!qSym) {
+        document.querySelectorAll("#d2-body tr[data-dec]").forEach(function (tr) {
+          var parts = String(tr.getAttribute("data-dec") || "").split("|");
+          if (parts[1] === qKey && !qSym) qSym = parts[0] || "";
+        });
+      }
+      if (qSym) {
+        await showDecision(qSym, qKey);
+        highlightSelected();
+        var det = document.getElementById("d2-detail");
+        if (det) try { det.scrollIntoView({behavior: "smooth", block: "start"}); } catch (e) { /* ignore */ }
+      }
     }
   }
 
@@ -470,6 +479,7 @@
           };
         });
       } catch (e) {
+        if (myId !== audReqId) return;
         banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
         var bodyEl = document.getElementById("a2-body");
         if (bodyEl && bodyEl.innerHTML.indexOf("Loading") >= 0) {
@@ -523,9 +533,26 @@
     }
     if (qKey) selectedAuditKey = qKey;
     await load(false);
-    if (qKey && last.length) {
-      var matches = last.filter(function (x) { return x.key === qKey || x.source_key === qKey || x.decision_ref === qKey; });
-      var hit = (qBas.indexOf("actual") === 0 ? matches.filter(function (x) { return x.actual; })[0] : null) || matches[0];
+    if (qKey) {
+      var pool = last;
+      var findHit = function (arr) {
+        var ms = (arr || []).filter(function (x) { return x.key === qKey || x.source_key === qKey || x.decision_ref === qKey; });
+        return (qBas.indexOf("actual") === 0 ? ms.filter(function (x) { return x.actual; })[0] : null) || ms[0];
+      };
+      var hit = findHit(pool);
+      if (!hit && total > pool.length) {
+        try {
+          var rawB = document.getElementById("a2-basis").value;
+          var basB = rawB.indexOf("actual") === 0 ? "actual" : rawB;
+          var modeB = rawB === "actual_live" ? "live" : rawB === "actual_paper" ? "paper" : "";
+          var symB = document.getElementById("a2-symbol").value;
+          var outB = document.getElementById("a2-outcome").value;
+          var fbUrl = "/api/audits?basis=" + encodeURIComponent(basB) + "&limit=1000&offset=0" +
+            (modeB ? "&mode=" + modeB : "") + (symB ? "&symbol=" + encodeURIComponent(symB) : "") + (outB ? "&outcome=" + encodeURIComponent(outB) : "");
+          var fbData = await api(fbUrl);
+          hit = findHit((fbData && fbData.rows) || []);
+        } catch (e) { /* ignore fallback error */ }
+      }
       if (hit) {
         selectedAuditKey = hit.key || "";
         selectedAuditId = auditRowId(hit);

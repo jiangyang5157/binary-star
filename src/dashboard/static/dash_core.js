@@ -116,8 +116,8 @@
       var flags = [];
       if (m.fallback_used) flags.push(badge("FALLBACK", "warn"));
       if (hg && hg.allowed === false && r.action === "enter") flags.push(badge("GUARD BLOCKED", "bear"));
-      if (r.action === "error" || ll.status === "error") flags.push(badge("ERROR", "bear"));
-      else if (ll.status === "invalid") flags.push(badge("INVALID", "warn"));
+      if (ll.status === "invalid") flags.push(badge("INVALID", "warn"));
+      else if (r.action === "error" || ll.status === "error") flags.push(badge("ERROR", "bear"));
       var promptTag = ll.prompt_id ? '<span class="small muted">' + esc(ll.prompt_id) + '</span>' : '';
       var modelCell = '<span class="td-val flag-stack"><span class="mono small">' + esc(modelLbl) + '</span>' +
         (flags.length ? " " + flags.join(" ") : "") + (promptTag ? " " + promptTag : "") + '</span>';

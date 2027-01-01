@@ -237,13 +237,19 @@ def _log_paper_audit_error(sym: str, eref: Optional[str], exc: Exception) -> Non
     log_event("dashboard", "paper_live_audit_error", level="warn", **fields)
 
 
-def _paper_live_actual_payloads(*, include_unfilled: bool = False) -> List[dict]:
+def _paper_live_actual_payloads(
+    *,
+    include_unfilled: bool = False,
+    symbols: Optional[List[str]] = None,
+    with_bars: bool = True,
+) -> List[dict]:
     """Read-only raw actual audit payloads from the separate Paper Live ledger (via AuditStore)."""
     from src.audit.store import load_paper_actual_audits
 
     cfg = load_system_config()
+    syms = [str(s).upper() for s in symbols] if symbols is not None else _symbols()
     return load_paper_actual_audits(
-        _symbols(), cfg, include_unfilled=include_unfilled, with_bars=True, on_error=_log_paper_audit_error
+        syms, cfg, include_unfilled=include_unfilled, with_bars=with_bars, on_error=_log_paper_audit_error
     )
 
 
@@ -252,7 +258,12 @@ def _paper_live_actual_rows(*, include_unfilled: bool = False) -> list:
     return [_audit_outcome_view(p) for p in _paper_live_actual_payloads(include_unfilled=include_unfilled)]
 
 
-def _audit_maps(*, paper_payloads: Optional[List[dict]] = None) -> Tuple[Dict[tuple, dict], Dict[tuple, dict]]:
+def _audit_maps(
+    *,
+    paper_payloads: Optional[List[dict]] = None,
+    symbols: Optional[List[str]] = None,
+    with_bars: bool = False,
+) -> Tuple[Dict[tuple, dict], Dict[tuple, dict]]:
     """Return `(primary_map, counterfactual_map)` keyed by `(symbol, decision_ref)`.
 
     Primary precedence: live actual (filled > no_fill) > paper_live actual (filled > no_fill) > llm_counterfactual.
@@ -263,7 +274,7 @@ def _audit_maps(*, paper_payloads: Optional[List[dict]] = None) -> Tuple[Dict[tu
 
     cf: Dict[tuple, dict] = {}
     m: Dict[tuple, dict] = {}
-    syms = _symbols()
+    syms = [str(s).upper() for s in symbols] if symbols is not None else _symbols()
     cfg = load_system_config()
     for a in load_llm_audits(syms, cfg, include_unfilled=True):
         s = str(a.get("symbol") or "").upper()
@@ -274,7 +285,7 @@ def _audit_maps(*, paper_payloads: Optional[List[dict]] = None) -> Tuple[Dict[tu
     paper_all = (
         list(paper_payloads)
         if paper_payloads is not None
-        else _paper_live_actual_payloads(include_unfilled=True)
+        else _paper_live_actual_payloads(include_unfilled=True, symbols=syms, with_bars=with_bars)
     )
     # Apply unfilled before filled so filled always wins for the same key within paper/live
     for p in sorted(paper_all, key=lambda x: 1 if is_filled_audit(x) else 0):
@@ -297,9 +308,14 @@ def _audit_maps(*, paper_payloads: Optional[List[dict]] = None) -> Tuple[Dict[tu
     return m, cf
 
 
-def _audit_map(*, paper_payloads: Optional[List[dict]] = None) -> Dict[tuple, dict]:
+def _audit_map(
+    *,
+    paper_payloads: Optional[List[dict]] = None,
+    symbols: Optional[List[str]] = None,
+    with_bars: bool = False,
+) -> Dict[tuple, dict]:
     """Precedence: live actual (incl. no_fill) > paper_live actual (incl. no_fill) > llm_outcome_audit."""
-    primary, _ = _audit_maps(paper_payloads=paper_payloads)
+    primary, _ = _audit_maps(paper_payloads=paper_payloads, symbols=symbols, with_bars=with_bars)
     return primary
 
 
