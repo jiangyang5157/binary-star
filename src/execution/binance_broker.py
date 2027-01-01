@@ -202,12 +202,18 @@ class BinanceMarginBroker:
         qty = abs(net)
         fx = self._fx_rate(strict=False)
         entry = 0.0
-        try:
-            entry = float(self.client.get_avg_entry_price(self.exec_symbol, net) or 0.0)
-        except Exception:  # noqa: BLE001
-            entry = 0.0
-        if entry <= 0 and self._tracked:
-            entry = float(self._tracked.get("entry") or 0.0)
+        tr = self._tracked
+        if tr and int(tr.get("fill_ts") or 0) > 0 and float(tr.get("entry") or 0.0) > 0:
+            _, _, tol, _ = self._instrument_specs()
+            if abs(float(tr.get("qty") or 0.0) - qty) <= max(float(tol or 0.0), 1e-8):
+                entry = float(tr["entry"])
+        if entry <= 0:
+            try:
+                entry = float(self.client.get_avg_entry_price(self.exec_symbol, net) or 0.0)
+            except Exception:  # noqa: BLE001
+                entry = 0.0
+        if entry <= 0 and tr:
+            entry = float(tr.get("entry") or 0.0)
         sl = (self._tracked or {}).get("sl")
         tp = (self._tracked or {}).get("tp")
         return Position(

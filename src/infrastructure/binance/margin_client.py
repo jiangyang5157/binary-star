@@ -57,7 +57,8 @@ class BinanceMarginClient:
         self._sync_server_time_offset()
         logger.info(f"margin client HTTP timeout | {self.timeout}s")
         self._precisions_cache: dict = {}  # symbol → (p_qty, p_price, tolerance)
-        self._entry_cache: dict = {}  # symbol → (net_qty, avg_entry)
+        self._entry_cache: dict = {}  # symbol → (net_qty, avg_entry, monotonic_ts)
+        self._entry_cache_ttl_s: float = 60.0
         self._price_filters_cache: dict = {}  # symbol → exchangeInfo filters
         self._last_order_response: Optional[dict] = None
         logger.info("initialized for Spot Margin access")
@@ -591,11 +592,12 @@ class BinanceMarginClient:
             self._entry_cache.pop(sym_u, None)
             return 0.0
 
+        now_m = time.monotonic()
         cached = self._entry_cache.get(sym_u)
         cached_entry = 0.0
         if cached is not None:
-            cached_qty, cached_entry = cached
-            if abs(cached_qty - net_qty) < tolerance:
+            cached_qty, cached_entry, cached_ts = cached
+            if abs(cached_qty - net_qty) < tolerance and (now_m - cached_ts) < float(getattr(self, "_entry_cache_ttl_s", 60.0)):
                 return cached_entry
 
         # Net qty changed — fetch trade history backward and recompute
@@ -639,7 +641,7 @@ class BinanceMarginClient:
             # Check if we have enough coverage
             avg = self._fifo_avg_entry(all_trades, net_qty)
             if avg > 0:
-                self._entry_cache[sym_u] = (net_qty, avg)
+                self._entry_cache[sym_u] = (net_qty, avg, time.monotonic())
                 logger.info(f"avg_entry refreshed | symbol={sym_u} | entry={avg:.2f} | qty={net_qty}")
                 return avg
 
@@ -653,7 +655,7 @@ class BinanceMarginClient:
         # Exhausted pages, try one final calculation
         avg = self._fifo_avg_entry(all_trades, net_qty)
         if avg > 0:
-            self._entry_cache[sym_u] = (net_qty, avg)
+            self._entry_cache[sym_u] = (net_qty, avg, time.monotonic())
             return avg
 
         logger.warning(f"avg_entry unavailable | symbol={sym_u} | qty={net_qty} | trades_scanned={len(all_trades)}")

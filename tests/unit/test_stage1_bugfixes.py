@@ -458,3 +458,52 @@ def test_publish_barrier_skips_claim_when_stopped_and_unresolved_keeps_held_leas
         sibling.terminate()
         sibling.wait(timeout=5)
 
+
+def test_entry_cache_ttl_and_tracked_entry_precedence(monkeypatch) -> None:
+    from unittest.mock import MagicMock
+    from src.execution.binance_broker import BinanceMarginBroker
+    from src.infrastructure.binance.margin_client import BinanceMarginClient
+
+    # 1) MarginClient._entry_cache expires after TTL even when net_qty is unchanged
+    mc = object.__new__(BinanceMarginClient)
+    mc._entry_cache = {}
+    mc._entry_cache_ttl_s = 10.0
+    mc.client = MagicMock()
+    t_now = [1000.0]
+    monkeypatch.setattr("src.infrastructure.binance.margin_client.time.monotonic", lambda: t_now[0])
+    # First call: margin_my_trades lags (only old trade 968.0 present)
+    mc.client.margin_my_trades.return_value = [
+        {"id": 1, "isBuyer": True, "qty": "0.351", "price": "968.0", "time": 100},
+    ]
+    assert mc.get_avg_entry_price("ZECUSDT", 0.332) == pytest.approx(968.0)
+    # Within TTL: returns cached value without re-querying
+    mc.client.margin_my_trades.return_value = [
+        {"id": 1, "isBuyer": True, "qty": "0.351", "price": "968.0", "time": 100},
+        {"id": 2, "isBuyer": False, "qty": "0.351", "price": "1010.0", "time": 200},
+        {"id": 3, "isBuyer": True, "qty": "0.332", "price": "1042.9", "time": 300},
+    ]
+    t_now[0] = 1005.0
+    assert mc.get_avg_entry_price("ZECUSDT", 0.332) == pytest.approx(968.0)
+    # Past TTL: re-queries and picks up the new trade 1042.9
+    t_now[0] = 1011.0
+    assert mc.get_avg_entry_price("ZECUSDT", 0.332) == pytest.approx(1042.9)
+
+    # 2) BinanceMarginBroker._position_obj prefers verified tracked fill entry over lagging get_avg_entry_price
+    fake_client = MagicMock()
+    fake_client.get_symbol_position.return_value = SimpleNamespace(net_qty=0.332)
+    fake_client.get_avg_entry_price.return_value = 968.0  # lagging history
+    broker = object.__new__(BinanceMarginBroker)
+    broker.symbol = "ZECUSDT"
+    broker.exec_symbol = "ZECUSDT"
+    broker.client = fake_client
+    broker._fx_rate = lambda strict=False: 1.0  # type: ignore[method-assign]
+    broker._from_exec_price = lambda px, fx: float(px)  # type: ignore[method-assign]
+    broker._is_untradeable_dust = lambda net: False  # type: ignore[method-assign]
+    broker._instrument_specs = lambda: (3, 2, 0.001, 0.001)  # type: ignore[method-assign]
+    broker._tracked = {"side": "LONG", "qty": 0.332, "entry": 1042.9, "fill_ts": 1798826431223, "sl": 1015.0, "tp": 1095.0}
+    pos = broker._position_obj()
+    assert pos is not None
+    assert pos.entry_price == pytest.approx(1042.9)
+    fake_client.get_avg_entry_price.assert_not_called()
+
+
