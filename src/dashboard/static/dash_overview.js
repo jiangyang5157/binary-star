@@ -248,6 +248,7 @@
       var minActiveTick = null;
       var latestElapsed = null;
       var hourInfo = nextMacroInfo(tfInfo);
+      var llmLabels = formatLlmCoreLabels(live);
 
       var nodes = runningSyms.map(function (sym) {
         var s = sessions[sym] || {};
@@ -342,7 +343,7 @@
             tone = "warn"; stroke = "#f59e0b";
             headTag = "THINKING";
             line1 = "LLM inferring " + tfInfo.macro + " signal…";
-            line2 = llmProvider + " → Hard Guard";
+            line2 = llmLabels.provider + " → Hard Guard";
           } else if (activeStage === "forecast") {
             tone = "info"; stroke = "#38bdf8";
             headTag = "TIMESFM";
@@ -441,7 +442,6 @@
         : Number(a.notional_usdt || 0);
       var eqNum = isPaperOnly ? a.paper_equity_usdt : a.live_equity_usdt;
       var totalRisk = openRisk + pendRisk;
-      var llmLabels = formatLlmCoreLabels(live);
 
       return {
         runningSyms: runningSyms,

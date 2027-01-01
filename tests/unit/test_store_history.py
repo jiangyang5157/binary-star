@@ -105,10 +105,14 @@ def test_merge_derived_dedupes(tmp_path):
 
 
 def test_ensure_history_fetches_only_missing_and_derived(tmp_path):
+    import time
+
     cfg = _cfg(tmp_path)
-    end = START + 2 * 86_400_000            # 2 天
+    # 相对当前时间取 5 天前 UTC 零点，避免硬编码日期超过 29.4 天 derived lookback 窗口后过期
+    start = ((int(time.time() * 1000) - 5 * 86_400_000) // 86_400_000) * 86_400_000
+    end = start + 2 * 86_400_000            # 2 天
     client = FakeBinance()
-    st = history.ensure_history(SYMBOL, cfg, start_ms=START, end_ms=end, client=client, log=False)
+    st = history.ensure_history(SYMBOL, cfg, start_ms=start, end_ms=end, client=client, log=False)
     assert st["fetched"] > 0
     micro = history.load_klines(SYMBOL, "15m", cfg)
     macro = history.load_klines(SYMBOL, "1h", cfg)
@@ -125,7 +129,7 @@ def test_ensure_history_fetches_only_missing_and_derived(tmp_path):
     assert history.load_derived(SYMBOL, "liquidations", cfg) == []
     # 再跑一次：没有缺的 → 0 次拉取
     client2 = FakeBinance()
-    st2 = history.ensure_history(SYMBOL, cfg, start_ms=START, end_ms=end, client=client2, log=False)
+    st2 = history.ensure_history(SYMBOL, cfg, start_ms=start, end_ms=end, client=client2, log=False)
     assert st2["fetched"] == 0 and client2.calls == []
 
 

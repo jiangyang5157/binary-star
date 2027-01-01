@@ -1380,6 +1380,69 @@ function makeEl(id) {{
     if (perfCountChanged !== perfCountBefore + 1) throw new Error('Expected /api/performance re-fetched when closed count changed');
   }}
 
+  // 2a. dash_overview.js: flat symbol in active_stage='llm' must render THINKING without ReferenceError
+  {{
+    const els = {{}};
+    ['v2-banner', 'ov-ribbon', 'ov-flow-stage', 'ov-flow-dock', 'ov-hb-txt', 'ov-hb-dot'].forEach(id => els[id] = makeEl(id));
+    const listeners = {{}};
+    const win = {{ addEventListener: () => {{}}, setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {{}} }};
+    const doc = {{
+      hidden: false,
+      getElementById: (id) => els[id] || null,
+      querySelectorAll: () => [],
+      addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+    }};
+    const ctx = vm.createContext({{
+      window: win, document: doc, location: {{ pathname: '/overview' }},
+      sessionStorage: {{ getItem: () => 'all', setItem: () => {{}} }},
+      setTimeout, clearTimeout,
+      setInterval: win.setInterval, clearInterval: () => {{}},
+      fetch: (url) => {{
+        if (String(url) === '/api/live') {{
+          const liveSess = {{
+            ZECUSDT: {{
+              running: true, stopping: false, mode: 'live', started_ts: 1700000000000,
+              open_risk_usdt: 0, pending_risk_usdt: 0, notional_usdt: 0,
+              ledger_total_closed: 0, ledger_closed: 0, mark_price: 42.5,
+              pipeline_trace: {{ in_flight: true, active_stage: 'llm' }},
+            }},
+            BTCUSDT: {{
+              running: true, stopping: false, mode: 'live', started_ts: 1700000000000,
+              open_risk_usdt: 0, pending_risk_usdt: 0, notional_usdt: 0,
+              ledger_total_closed: 0, ledger_closed: 0, mark_price: 90000,
+              pipeline_trace: {{ in_flight: true, active_stage: 'forecast' }},
+            }},
+          }};
+          return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{
+            available: true,
+            bindings: {{ ZECUSDT: {{ strategies: [{{ provider: 'gemini', model: 'gemini-flash-lite-latest' }}] }} }},
+            sessions: liveSess,
+            live_sessions: liveSess,
+            paper_sessions: {{}},
+            account: {{ live_running: 2, paper_running: 0, live_equity_usdt: 1000, open_risk_usdt: 0, notional_usdt: 0, open_positions: 0 }},
+          }})) }});
+        }}
+        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{ trades: [], by_mode_symbol: {{}} }})) }});
+      }},
+      console,
+    }});
+    vm.runInContext(read('dash_core.js'), ctx);
+    vm.runInContext(read('dash_overview_fx.js'), ctx);
+    vm.runInContext(read('dash_overview.js'), ctx);
+    vm.runInContext(read('dashboard.js'), ctx);
+    (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 40));
+
+    if (els['v2-banner'].innerHTML) throw new Error('Unexpected banner during in_flight llm stage: ' + els['v2-banner'].innerHTML);
+    const stageHtml = els['ov-flow-stage'].innerHTML;
+    if (!stageHtml.includes('THINKING') || !stageHtml.includes('LLM inferring 1h signal')) {{
+      throw new Error('Expected THINKING + LLM inferring 1h signal in overview stage during active_stage=llm');
+    }}
+    if (!String(els['ov-hb-txt'].textContent || '').includes('LLM thinking')) {{
+      throw new Error('Expected ov-hb-txt to show LLM thinking, got: ' + els['ov-hb-txt'].textContent);
+    }}
+  }}
+
   // 2b. dash_analytics.js: /performance passes include_single=false/true & shows #v2-banner on error; /data renders micro & macro
   {{
     const els = {{}};
