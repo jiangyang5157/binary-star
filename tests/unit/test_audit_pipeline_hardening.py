@@ -347,7 +347,7 @@ def test_ondemand_refresh_detects_interior_gap_even_with_1200_lines(tmp_path: Pa
 
 # ── Item 7b: window_at flags gaps cleanly in meta ──
 def test_window_at_reports_contiguity_and_gaps(tmp_path: Path):
-    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h"}}
+    cfg = {"data": {"root": str(tmp_path), "profile": "15m_1h_m15"}}
     ts = int(datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
     micro = _make_bars(ts - 260 * 900_000, 261, step_ms=900_000)
     macro = _make_bars(ts - 360 * 3_600_000, 360, step_ms=3_600_000)
