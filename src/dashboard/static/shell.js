@@ -37,9 +37,8 @@
       if (dm) { prof = prof || dm[1]; tf = dm[1].replace("_", "/"); }
     }
     var tfEl = document.getElementById("app-tf");
-    var tfMob = document.getElementById("app-tf-mobile");
     if (tf) {
-      [tfEl, tfMob].forEach(function (el) {
+      [tfEl].forEach(function (el) {
         if (!el) return;
         el.textContent = tf;
         if (prof) el.setAttribute("data-profile", prof);
