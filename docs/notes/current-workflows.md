@@ -14,7 +14,7 @@ Step1 Raw History (15m/1h klines + futures derived)
   └─→ Step2F TimesFM 3.0 (4 dynamic 1h targets via warm_worker.py, serialized by forecast_lock)
                 │
                 ▼
-      LLM Strategy Engine (Gemini Flash / DeepSeek · llm_strategy_v2 + compact_b · HOLD | LIMIT | MARKET)
+      LLM Strategy Engine (Gemini Flash / DeepSeek · llm_strategy_v3 + compact_b · HOLD | LIMIT | MARKET)
                 │  persisted: <DATA_ROOT>/<SYM>/llm_strategy_run/<ts>_<run_id>.json (full canonical snapshot)
                 ▼
       Hard Guard (config/llm_strategy.yaml: structural + fee_r <= 0.25 + rr_gross >= 1.0 + rr_net >= 1.15 + sizing)
