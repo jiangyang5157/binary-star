@@ -15,7 +15,7 @@
 ## Active Topic Docs (`docs/notes/`)
 
 ### Data & Step2 Observation
-- [notes/data-layout-2026-12-22.md](notes/data-layout-2026-12-22.md) — canonical `data/live_fut_15m/` layout, `scan_json_dir` cache & safe GC
+- [notes/data-layout-2026-12-22.md](notes/data-layout-2026-12-22.md) — canonical `data/live_15m_1h/` layout, `scan_json_dir` cache & safe GC
 - [notes/decision-grid.md](notes/decision-grid.md) — active `15m_1h_m15` profile & three-cadence contract (`1h` strategy / `15s` execution / `15m` audit)
 - [notes/design-step2-observation.md](notes/design-step2-observation.md) — strategy-agnostic Step2 Observation 8-slice schema
 - [notes/design-liquidation-estimates.md](notes/design-liquidation-estimates.md) — estimated liquidation clusters inside Step2
@@ -38,5 +38,5 @@
 - [notes/order-email-2026-12-23.md](notes/order-email-2026-12-23.md) — ENTER, lifecycle (`FILLED / ONE-SHOT +1R / CLOSED`), and Daily Health Digest emails
 - [notes/performance-metrics.md](notes/performance-metrics.md) — Net R, Net USDT, `Actual — Live` vs `Paper` vs `LLM Audit (live_loop)`
 - [notes/design-evolution-layer.md](notes/design-evolution-layer.md) — v2 Evolution Layer (MFE/MAE telemetry, 7-dim attribution, 0-LLM A/B proposals, human-gated YAML apply)
-- [notes/logging-design.md](notes/logging-design.md) — structured JSONL logging (`data/live_fut_15m/logs/app.jsonl`) & `/logs` deep-links
+- [notes/logging-design.md](notes/logging-design.md) — structured JSONL logging (`data/live_15m_1h/logs/app.jsonl`) & `/logs` deep-links
 - `samples/` — rendered Live & Paper HTML email previews

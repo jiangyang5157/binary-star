@@ -25,9 +25,9 @@ Real Live, Paper Live, and LLM Counterfactual audits are strictly isolated and n
 
 | UI View | API Query | Data Source |
 |---|---|---|
-| **Actual — Live** *(default)* | `basis=actual&mode=live` | `data/live_fut_15m/<SYM>/execution_outcome_audit/` |
-| **Actual — Paper** | `basis=actual&mode=paper` | Derived read-only from `data/live_fut_15m/paper_live/<SYM>/execution/ledger.jsonl` |
-| **LLM Audit** | `basis=llm` | `data/live_fut_15m/<SYM>/llm_outcome_audit/` — **isolated to `live_loop` by default**; optional **`+ Single Run`** toggle includes `/tools` manual single runs |
+| **Actual — Live** *(default)* | `basis=actual&mode=live` | `data/live_15m_1h/<SYM>/execution_outcome_audit/` |
+| **Actual — Paper** | `basis=actual&mode=paper` | Derived read-only from `data/live_15m_1h/paper_live/<SYM>/execution/ledger.jsonl` |
+| **LLM Audit** | `basis=llm` | `data/live_15m_1h/<SYM>/llm_outcome_audit/` — **isolated to `live_loop` by default**; optional **`+ Single Run`** toggle includes `/tools` manual single runs |
 
 ## 4. Dashboard `/performance` Features
 

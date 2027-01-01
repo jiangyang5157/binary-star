@@ -36,11 +36,11 @@ def test_binance_client_accepts_network_config():
     assert client.retry_count == 5
 
 
-def test_data_root_is_live_fut_15m(monkeypatch):
-    """canonical data root is data/live_fut_15m/ (15m unified; system.yaml → data.root; env overrides)."""
+def test_data_root_is_live_15m_1h(monkeypatch):
+    """canonical data root is data/live_15m_1h/ (15m/1h unified; system.yaml → data.root; env overrides)."""
     from pathlib import Path
     from src.utils.path_utils import data_root, data_root_rel, resolve_project_root
 
     monkeypatch.delenv("DATA_ROOT", raising=False)
-    assert data_root_rel() == "data/live_fut_15m"
-    assert data_root() == Path(resolve_project_root()) / "data/live_fut_15m"
+    assert data_root_rel() == "data/live_15m_1h"
+    assert data_root() == Path(resolve_project_root()) / "data/live_15m_1h"

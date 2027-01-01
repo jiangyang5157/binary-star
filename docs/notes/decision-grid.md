@@ -1,6 +1,6 @@
 # Timeframe Profile & Cadence Contract (`15m_1h_m15`)
 
-> Synced: **2026-12-30** · Configured in `config/system.yaml` (`data.root: data/live_fut_15m`, `data.profile: 15m_1h_m15`) and `config/timeframes/15m_1h_m15/profile.yaml`.
+> Synced: **2026-12-30** · Configured in `config/system.yaml` (`data.root: data/live_15m_1h`, `data.profile: 15m_1h_m15`) and `config/timeframes/15m_1h_m15/profile.yaml`.
 
 ## Active Cadence Split
 
@@ -15,4 +15,4 @@ BinaryStar uses one unified data root and timeframe profile across Live, Paper L
 ## Strict Isolation Invariants
 
 - **Zero lookahead**: every Observation, TimesFM forecast, and LLM input is strictly anchored to closed bar cutoff `cutoff_ms` (`bar_open_ms + bar_ms`).
-- **One profile per data root**: `ROOT_MANIFEST.json` locks `data/live_fut_15m/` to `15m_1h_m15`. Never mix artifacts from different timeframe profiles into the same data root.
+- **One profile per data root**: `ROOT_MANIFEST.json` locks `data/live_15m_1h/` to `15m_1h_m15`. Never mix artifacts from different timeframe profiles into the same data root.

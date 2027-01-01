@@ -142,7 +142,7 @@
 
 ## Current Baseline (Implemented)
 
-- [x] **Canonical data**: `data/live_fut_15m/`, profile `15m_1h_m15`, 15m/1h grid; 5 symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`) with 60d history + Step2 Observations + Step2F TimesFM forecasts.
+- [x] **Canonical data**: `data/live_15m_1h/`, profile `15m_1h_m15`, 15m/1h grid; 5 symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`) with 60d history + Step2 Observations + Step2F TimesFM forecasts.
 - [x] **LLM Strategy Engine**: Gemini native adapter (`gemini-flash-lite-latest`, `temperature: 1.0`, `thinking: enabled/high`, `16384` tokens, 429 fail-fast, 503 single retry) + DeepSeek preset; `Default to HOLD` prompt supporting `HOLD` / `LIMIT` / `MARKET`; dynamic `round_trip_fee_pct` & cutoff-anchored `4×` higher-timeframe summary; profile-driven Light Gate (`enable_positioning_extreme: False`, macro-bar boundary & outcome-aware cooldown: `2×macro` after ORDER, `2×macro` after HOLD with fresh breakout/volume_surge bypass) + Hard Guard (`fee_r <= 0.25`).
 - [x] **LLM Live Loop**: `LLMDecisionSource` + `LLMLiveCycle` with paper/live mode isolation, non-blocking `async_cycle` decoupling, pending `MARKET` exchange-inactive cleanup, safe unfilled pending-order replacement with post-cancel atomic re-check, 15s One-Shot ExitPolicy v2 (`70% @ +1.0R`, `BE +0.15R`, `max(orig_tp, 2.0R)`), Paper Live & Real Live Gmail alerts.
 - [x] **Manual Margin CLI & Tools**: shared `manual_margin.py` core powering both `scripts/manual_margin_order.py` and `/tools` OTOCO submission (isolated from `live_loop`).

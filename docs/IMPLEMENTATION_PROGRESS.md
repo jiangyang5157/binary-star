@@ -10,7 +10,7 @@
 
 | Area | Status | What exists now |
 |---|---|---|
-| **Step1 Data / History** | Implemented | Canonical root `data/live_fut_15m/`, profile `15m_1h_m15`, 15m/1h klines + 5 paginated futures derived streams; per-symbol thread+flock lock, O(1) tail-append & tail-seek I/O, incremental `(mtime_ns, size)` JSON dir cache (`src/store/io.py`) |
+| **Step1 Data / History** | Implemented | Canonical root `data/live_15m_1h/`, profile `15m_1h_m15`, 15m/1h klines + 5 paginated futures derived streams; per-symbol thread+flock lock, O(1) tail-append & tail-seek I/O, incremental `(mtime_ns, size)` JSON dir cache (`src/store/io.py`) |
 | **Step2 Observation** | Implemented & Hardened | Strategy-agnostic 8-slice observation (VP, prior-day levels, regime, positioning, swept liquidation clusters, gap-safe cross-asset peers, quality); strict zero-lookahead, O(log N) `bisect` cache, validated config |
 | **Step2F TimesFM 3.0** | Implemented & Hardened | 4 dynamic 1h target templates (`log_range24/72`, `log_rv24/72`) synthesized for every instrument in `config/instruments.yaml`; deadlock-free binary-IPC persistent warm worker (`warm_worker.py`, 10m idle auto-exit, one-shot fallback) serialized via `forecast_lock` |
 | **Step3 / Step4 Legacy** | **Retired & Removed** | Old `observation_read` and 16 deterministic Python rule strategies (`src/pipeline/strategy_decision/`, `config/strategies/`, `config/strategy_decision.yaml`) removed; preserved in Git history |

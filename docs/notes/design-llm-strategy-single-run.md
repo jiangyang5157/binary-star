@@ -43,7 +43,7 @@ Every non-`HOLD` response passes two deterministic Python layers (`validation.py
 
 ## 5. Persistence — `llm_strategy_run/v1`
 
-Saved under `data/live_fut_15m/<SYMBOL>/llm_strategy_run/<UTC_ts>_<run_id>.json` (e.g. `20261229T060000Z_<run_id>.json`):
+Saved under `data/live_15m_1h/<SYMBOL>/llm_strategy_run/<UTC_ts>_<run_id>.json` (e.g. `20261229T060000Z_<run_id>.json`):
 - `transport`: `{kind, mode}` (`kind`: `"live_loop"` | `"api"` | `"chat_manual"`; `mode`: `"live"` | `"paper"` on `live_loop` runs)
 - `model`, `prompt_id`, `prompt_hash`, `input_hash`, `request_hash`, `config_fingerprint`, `provenance`, `runtime_ms`
 - `response`: `{raw_text, reasoning_text, finish_reason, usage, response_id, latency_ms}`

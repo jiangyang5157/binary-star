@@ -184,7 +184,7 @@ snapshot_download(
 **Where everything is saved:**
 - Isolated runtime: `.venv-forecast/` (auto-detected by `src/pipeline/forecast/warm_worker.py`; override via `FORECAST_PYTHON` in `.env`)
 - Model weights: `.models/timesfm-3.0-pytorch-297aa8f8/` (`config.json` + `model.safetensors`)
-- Generated forecasts: `data/live_fut_15m/forecast/timesfm3_mlx_research/`
+- Generated forecasts: `data/live_15m_1h/forecast/timesfm3_mlx_research/`
 
 > **No Apple Silicon or want to run offline A/B without TimesFM?** Offline evaluation supports `--no-forecast` (`scripts/eval_llm_strategy.py`); live loops expect local TimesFM weights (`.models/timesfm-3.0-pytorch-297aa8f8/`) and fail closed with a structured `forecast_error` skip if missing.
 
@@ -249,7 +249,7 @@ python3 scripts/manual_margin_order.py status --symbol BTCUSDT
 | [`docs/README.md`](docs/README.md) | Full documentation index & precedence guide |
 | [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) | End-to-end pipeline & artifact flow |
 | [`docs/notes/live-operations.md`](docs/notes/live-operations.md) | Safe Live operation, recovery & overnight checklist |
-| [`docs/notes/data-layout-2026-12-22.md`](docs/notes/data-layout-2026-12-22.md) | Canonical `data/live_fut_15m/` layout & GC guide |
+| [`docs/notes/data-layout-2026-12-22.md`](docs/notes/data-layout-2026-12-22.md) | Canonical `data/live_15m_1h/` layout & GC guide |
 | [`docs/notes/design-evolution-layer.md`](docs/notes/design-evolution-layer.md) | v2 Evolution Layer: MFE/MAE diagnostics, 0-LLM A/B proposals & rollback |
 | [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) | Detailed module layout & verified baseline |
 | [`TODO.md`](TODO.md) | Roadmap, 4-layer evolution principles & completed audit history |

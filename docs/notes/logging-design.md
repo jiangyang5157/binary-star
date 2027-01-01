@@ -4,7 +4,7 @@
 
 ## 1. Storage & Guarantees
 
-- **File**: `data/live_fut_15m/logs/app.jsonl` (gitignored, JSONL append-only, auto-rotates at **10 MB × 10 backups**).
+- **File**: `data/live_15m_1h/logs/app.jsonl` (gitignored, JSONL append-only, auto-rotates at **10 MB × 10 backups**).
 - **Diagnostics only**: Logs are never the source of truth for positions or PnL (`execution/ledger.jsonl` and Binance Cross Margin are). Logging failures never interrupt trading.
 - **Quiet polling**: Routine 2xx dashboard GET polls are suppressed to keep log volume clean and readable.
 - **Timestamp convention**: `ts` is log write time (UTC ISO); business bar/event times use `cutoff_ms`, `decision_ts`, `event_ts`, or `exit_ts`.

@@ -6,7 +6,7 @@
 
 - **One independent `LiveLoop` per enabled symbol**: isolated thread, broker, runner, ledger, position, and pending state.
 - **Universe (`config/instruments.yaml`)**: 5 registered symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `XAUTUSDT`, `ZECUSDT`); active uncorrelated live core is **`BTCUSDT`, `XAUTUSDT`, `ZECUSDT`** (`ETHUSDT` & `SOLUSDT` disabled via UI toggle, preserving historical audits).
-- **Single-process ownership**: Dashboard runs with `--no-reload`; `fcntl.flock` on `data/live_fut_15m/live.lock` prevents concurrent live owners, and `forecast.lock` serializes local TimesFM warm-worker refreshes (`10m` idle auto-exit).
+- **Single-process ownership**: Dashboard runs with `--no-reload`; `fcntl.flock` on `data/live_15m_1h/live.lock` prevents concurrent live owners, and `forecast.lock` serializes local TimesFM warm-worker refreshes (`10m` idle auto-exit).
 
 ## 2. Concurrency & Safety
 
@@ -20,7 +20,7 @@
 
 ## 3. Dashboard `/live` Controls (`dash_live.js`)
 
-- Top mode switcher (`Live` vs `Paper Live`) + simplified **`Save` / `Start All` / `Stop All`** batch bar backed by `data/live_fut_15m/live_presets.json`.
+- Top mode switcher (`Live` vs `Paper Live`) + simplified **`Save` / `Start All` / `Stop All`** batch bar backed by `data/live_15m_1h/live_presets.json`.
 - Per-symbol **`Enable / Disable`** toggle (locked while running or with open/pending orders): disabled symbols collapse in place, are skipped by `Start All`, and are hidden from `/overview`.
 - Each active card displays the animated 6-node `.strat-pipe`, `pipeline_trace` status line, TradingView-style risk/reward price lane (`SL / Entry / Mark / +1R / TP`), collapsible `⚙ Config` drawer (`Risk %`, `Cap USDT`, and direct `logs ↗` deep-link to `/logs?symbol=<SYM>`).
 - Verified under `./scripts/check.sh` (**491 passed**, including 8-page desktop & `375px` mobile Chrome CDP smoke test).

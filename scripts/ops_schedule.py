@@ -21,7 +21,10 @@ WEEKLY_LABEL = "com.binarystar.weekly-gc"
 
 
 def _log_dir() -> Path:
-    d = ROOT_DIR / "data" / "live_fut_15m" / "logs"
+    if str(ROOT_DIR) not in sys.path:
+        sys.path.insert(0, str(ROOT_DIR))
+    from src.utils.path_utils import data_root
+    d = data_root() / "logs"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

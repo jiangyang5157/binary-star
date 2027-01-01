@@ -1,11 +1,11 @@
-# Canonical Data Layout & Retention (`data/live_fut_15m/`)
+# Canonical Data Layout & Retention (`data/live_15m_1h/`)
 
 > Synced: **2026-12-30** · Configured via `config/system.yaml -> data.root` (gitignored).
 
 ## Directory Structure
 
 ```text
-data/live_fut_15m/
+data/live_15m_1h/
 ├── ROOT_MANIFEST.json               # Root profile & freeze metadata
 ├── live_presets.json                # Per-symbol enabled/risk/cap state
 ├── live.lock / forecast.lock        # Cross-process fcntl locks

@@ -10,7 +10,7 @@
 
 - **Same live clock & decision pipeline**: runs history refresh → Step2 Observation → Light Gate → TimesFM → LLM (`config/llm_strategy.yaml`), tagged `transport.mode = "paper"` so Paper and Real Live cooldowns and `LLMDecisionSource` never cross-contaminate.
 - **Same risk sizing & exit semantics**: uses `risk_pct` (default `1.0%`), `cap_usdt` (else fixed Paper equity `1000 USDT`), and `PaperBroker` with symbol cost model + 15m chronological bar replay (including `cancel_pending_on_tp_hit` and One-Shot ExitPolicy v2).
-- **Separate ledger**: writes strictly to `data/live_fut_15m/paper_live/<SYMBOL>/execution/ledger.jsonl`, fully isolated from Real Live (`data/live_fut_15m/<SYMBOL>/execution/ledger.jsonl`).
+- **Separate ledger**: writes strictly to `data/live_15m_1h/paper_live/<SYMBOL>/execution/ledger.jsonl`, fully isolated from Real Live (`data/live_15m_1h/<SYMBOL>/execution/ledger.jsonl`).
 - **Mode switch lock**: Real Live and Paper Live cannot run simultaneously; stop all active sessions and resolve pending/open orders before switching modes.
 - **No Binance keys required**: Paper Live works out of the box with only an LLM API key.
 
