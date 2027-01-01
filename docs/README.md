@@ -1,6 +1,6 @@
 # BinaryStar Documentation Index
 
-> Last reviewed: **2026-12-31** (all active docs audited & distilled against live `develop`/`main` codebase; obsolete pre-LLM reviews removed).
+> Last reviewed: **2027-01-01** (`v27.1.1` — all active docs audited & distilled against live `develop`/`main` codebase; obsolete pre-LLM reviews removed).
 > Precedence when docs conflict: **code & tests → `README.md` + `IMPLEMENTATION_PROGRESS.md` + `notes/current-workflows.md` → topic docs**.
 
 ## Read First
@@ -8,7 +8,7 @@
 | Document | What it answers |
 |---|---|
 | [../README.md](../README.md) | Project overview, Pure-LLM architecture, quick start, Dashboard 8 views & CLI commands |
-| [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md) | What is implemented today, module layout, verified baseline (`497 passed`), and open items |
+| [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md) | What is implemented today, module layout, verified baseline (`523 passed`), and open items |
 | [notes/current-workflows.md](notes/current-workflows.md) | End-to-end data flow: Step1 → Step2 → Light Gate → TimesFM → LLM → Hard Guard → Execution → Audits |
 | [../TODO.md](../TODO.md) | Active post-10-day roadmap and completed P0/P1/Wave/Refactor history |
 
@@ -28,10 +28,11 @@
 - [../research/forecast_eval/README.md](../research/forecast_eval/README.md) — offline TimesFM evaluation report
 
 ### LLM Strategy, Execution, Dashboard & Ops
+- [notes/design-multi-timeframe-architecture.md](notes/design-multi-timeframe-architecture.md) — `15m_1h` vs `1h_4h` inheritance, unified `v3` `decision_posture` & exit-matrix empirical laws, dual-process isolation & invariants
 - [notes/design-llm-strategy-single-run.md](notes/design-llm-strategy-single-run.md) — `LLMStrategyInput/v1`, `HOLD | LIMIT | MARKET` output, validation/Hard Guard, `chat_manual`, manual OTOCO
 - [notes/exp-llm-strategy-thinking-ab.md](notes/exp-llm-strategy-thinking-ab.md) — reasoning effort benchmark notes (`high` vs `max`)
 - [notes/order-management-architecture.md](notes/order-management-architecture.md) — `OrderIntent` / `DecisionSource` / `ExecutionRunner` / `Broker` / `ExitPolicy` / `ExecutionLedger`
-- [notes/live-operations.md](notes/live-operations.md) — safe live operation checklist (`BTCFDUSD`, 3-symbol active core, recovery)
+- [notes/live-operations.md](notes/live-operations.md) — safe live operation checklist (3-symbol active core, recovery, optional stablecoin routing)
 - [notes/multi-symbol-live.md](notes/multi-symbol-live.md) — per-symbol independent `LiveLoop`, `Enable/Disable` toggle & concurrency model
 - [notes/paper-live-2026-12-23.md](notes/paper-live-2026-12-23.md) — isolated Paper Live mode
 - [notes/ux-observable-pipeline-design.md](notes/ux-observable-pipeline-design.md) — read-only `pipeline_trace` & `one_shot` contracts, `.strat-pipe`, Live Neural Flow HUD

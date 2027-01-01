@@ -257,6 +257,7 @@ python3 scripts/manual_margin_order.py status --symbol BTCUSDT
 |---|---|
 | [`docs/README.md`](docs/README.md) | Full documentation index & precedence guide |
 | [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) | End-to-end pipeline & artifact flow |
+| [`docs/notes/design-multi-timeframe-architecture.md`](docs/notes/design-multi-timeframe-architecture.md) | Multi-timeframe (`15m_1h` / `1h_4h`) ADRs, empirical posture/exit laws & dual-process safety |
 | [`docs/notes/live-operations.md`](docs/notes/live-operations.md) | Safe Live operation, recovery & overnight checklist |
 | [`docs/notes/data-layout-2026-12-22.md`](docs/notes/data-layout-2026-12-22.md) | Canonical `data/live_15m_1h/` layout & GC guide |
 | [`docs/notes/design-evolution-layer.md`](docs/notes/design-evolution-layer.md) | v2 Evolution Layer: MFE/MAE diagnostics, 0-LLM A/B proposals & rollback |
