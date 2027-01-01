@@ -12,6 +12,7 @@ import subprocess
 import time
 from typing import Callable, Optional
 
+from src.pipeline import profile as _profile
 from src.store.paths import data_root_for
 from src.utils.run_log import current_context, log_event
 
@@ -182,11 +183,12 @@ class LLMLiveCycle:
             except Exception:  # noqa: BLE001 - UI telemetry must never affect trading cycle
                 pass
 
-    def _active_gate_cfg(self) -> LightGateConfig:
+    def _active_gate_cfg(self, cfg: Optional[dict] = None) -> LightGateConfig:
         if self._gate_cfg_pinned:
             return self.gate_cfg
         try:
-            self.gate_cfg = load_light_gate_config()
+            pid = _profile.profile_id_of(cfg) if cfg is not None else None
+            self.gate_cfg = load_light_gate_config(profile_id=pid)
         except Exception as exc:  # noqa: BLE001 - keep previous valid config on bad reload
             log_event(_STAGE, "light_gate_config_reload_warn", level="warn", error=str(exc)[:200])
         return self.gate_cfg
@@ -262,7 +264,7 @@ class LLMLiveCycle:
             self._seed_cooldown(sym, cfg, as_of=ts)
 
         # 5) Outcome-aware cooldown check (delegated to pure `cooldown.evaluate_pre_gate_cooldown`).
-        gate_cfg = self._active_gate_cfg()
+        gate_cfg = self._active_gate_cfg(cfg)
         cd_eval = evaluate_pre_gate_cooldown(
             cutoff_ms=cutoff_ms,
             last_trigger_cutoff_ms=self._last_trigger_cutoff_ms,

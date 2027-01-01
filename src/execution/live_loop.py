@@ -115,12 +115,18 @@ class MinTsDecisionSource:
 
 
 def latest_closed_grid_ts(now_ms: int, cfg: dict) -> int:
-    """Latest decision grid ts whose micro bar has closed (decision_ts = bar open_time)."""
+    """Latest decision grid ts whose micro bar has closed (decision_ts = bar open_time).
+
+    Aligns on grid close time ``(now_ms // grid_ms) * grid_ms`` minus ``micro_ms`` so
+    multi-micro grids (e.g. ``1h_4h`` with ``grid_step=4``) land on the last micro bar of
+    each macro candle (``03:00/07:00/...`` -> cutoff ``04:00/08:00/...``). For ``grid_step == 1``
+    (``15m_1h``), this is identical to ``(now_ms // micro_ms - 1) * micro_ms``.
+    """
     prof = _profile.active_profile(cfg)
     micro_ms = interval_ms(str(prof["micro"]))
     grid_ms = micro_ms * int(prof["grid_step"])
-    last_open = (int(now_ms) // micro_ms - 1) * micro_ms
-    return int((last_open // grid_ms) * grid_ms)
+    aligned_close = (int(now_ms) // grid_ms) * grid_ms
+    return int(aligned_close - micro_ms)
 
 
 def next_unclosed_grid_ts(now_ms: int, cfg: dict) -> int:
@@ -160,7 +166,8 @@ class LiveLoop:
         self.strategy_mode = "llm" if str(strategy_mode).lower() == "llm" else "python"
         self.run_id = run_id or new_id("paper" if self.mode == "paper" else "live")
         from src.execution.exit_policies import load_heartbeat_config
-        hb_cfg = load_heartbeat_config()
+        prof_id = _profile.profile_id_of(self.cfg)
+        hb_cfg = load_heartbeat_config(profile_id=prof_id)
         idle_s = hb_cfg.idle_tick_seconds if tick_seconds is None else float(tick_seconds)
         active_s = hb_cfg.active_tick_seconds if active_tick_seconds is None else float(active_tick_seconds)
         self.tick_seconds = max(1.0, idle_s)
@@ -170,7 +177,10 @@ class LiveLoop:
         self.starting_equity = float(equity_usdt or 0.0)
         cost = cost_model(self.symbol)
         ex_cfg = load_executor_config(self.symbol)
-        self.policy = load_exit_policy(sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0))
+        self.policy = load_exit_policy(
+            sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0),
+            profile_id=prof_id,
+        )
         if self.mode == "paper":
             self.broker = broker or PaperBroker(
                 self.symbol, self.policy, taker_fee_rate=float(cost.get("taker_fee_rate") or 0.0),
@@ -547,8 +557,11 @@ class LiveLoop:
                     log_event(_STAGE, "paper_history_refresh_warn", level="warn",
                               symbol=self.symbol, run_id=self.run_id, decision_ts=ts,
                               error=str(exc)[:200], mode="paper")
-            bars = self._load_recent_paper_klines(micro_tf, ts)
-            self._replay_unseen_paper_bars(bars, ts)
+            # Replay up to the latest closed micro bar (not only macro grid_ts) so multi-micro
+            # profiles like 1h_4h still evaluate SL/TP/One-Shot on every closed 1h bar.
+            last_closed_micro_ts = max(ts, (int(now) // self._bar_ms - 1) * self._bar_ms)
+            bars = self._load_recent_paper_klines(micro_tf, last_closed_micro_ts)
+            self._replay_unseen_paper_bars(bars, last_closed_micro_ts)
 
             cycle_ran = False
             if cycle_due and self._cycle_backoff_allows(ts, now):
@@ -666,15 +679,8 @@ class LiveLoop:
             self._record_cycle_success()
             self.last_cycle_ts = ts
             self.cycles += 1
-            v = self._latest_decision(now)
-            if v is not None:
-                self._last_decision = {"ts": int(v.ts), "action": v.action,
-                                       "decision_ref": v.decision_ref, "release": v.release,
-                                       "side": (v.intent.side if v.intent is not None else None),
-                                       "reason_codes": list(v.reason_codes or ()),
-                                       "checks": list(v.checks or ()),
-                                       "rationale": str(getattr(v, "rationale", "") or ""),
-                                       "risk_pct": (v.intent.risk_pct if v.intent is not None else None)}
+            # Leave self._last_decision update to tick() right after _refresh_equity
+            # so _notify_order_intent() fires with fresh equity instead of being skipped.
             log_event(_STAGE, "decision_cycle_done", symbol=self.symbol, run_id=self.run_id,
                       decision_ts=ts, cycles=self.cycles, equity=round(self.last_equity, 4),
                       async_cycle=True)

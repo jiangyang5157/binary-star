@@ -113,7 +113,7 @@ def audit_symbol(
     timeout_macro_bars = int(timeout_macro_bars) if timeout_macro_bars is not None else 72
 
     cost = cost_model(symbol)
-    one_shot_cfg = load_one_shot_exit_config()
+    one_shot_cfg = load_one_shot_exit_config(profile_id=str(prof.get("id") or "") or None)
     ep_sig = _exit_policy_sig(one_shot_cfg)
     aph_base = keys.audit_params_hash(symbol)
     aph = keys.canon_hash({

@@ -322,9 +322,10 @@ class OneShotPartialBePolicy(FixedSlTpPolicy):
 
 
 def load_exit_policy(sl_slippage_buffer: float = 0.0,
-                     one_shot_cfg: Optional[OneShotExitConfig] = None) -> FixedSlTpPolicy:
+                     one_shot_cfg: Optional[OneShotExitConfig] = None,
+                     profile_id: Optional[str] = None) -> FixedSlTpPolicy:
     """Factory used by LiveLoop: returns OneShotPartialBePolicy when enabled in config."""
-    cfg = one_shot_cfg if one_shot_cfg is not None else load_one_shot_exit_config()
+    cfg = one_shot_cfg if one_shot_cfg is not None else load_one_shot_exit_config(profile_id=profile_id)
     if cfg.enabled:
         return OneShotPartialBePolicy(sl_slippage_buffer=sl_slippage_buffer, one_shot_cfg=cfg)
     return FixedSlTpPolicy(sl_slippage_buffer=sl_slippage_buffer)

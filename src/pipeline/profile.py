@@ -294,13 +294,14 @@ def _profile_dir(pid: str) -> Path:
 
 
 def default_data_root(pid: str) -> str:
-    """周期切换的约定数据根：legacy→backtest；research→shadow_root；其它→backtest_<id>。"""
+    """周期切换的约定数据根：默认主 profile 优先取 system.yaml data.root；research→shadow_root；其它→data/live_<id>。"""
     raw = _read_yaml(_profile_dir(pid) / "profile.yaml")
-    if str(raw.get("key_era") or "") == "legacy" or pid == DEFAULT_PROFILE:
-        return "backtest"
+    if pid == DEFAULT_PROFILE or str(raw.get("key_era") or "") == "legacy":
+        sys_root = str(((_load_raw_system().get("data") or {}).get("root")) or "").strip()
+        return sys_root or f"data/live_{DEFAULT_PROFILE}"
     if raw.get("research") and raw.get("shadow_root"):
         return str(raw["shadow_root"])
-    return f"backtest_{pid}"
+    return f"data/live_{pid}"
 
 
 def _data_root_hint(pid: str) -> str:

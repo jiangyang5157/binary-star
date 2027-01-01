@@ -34,22 +34,28 @@ def _decision_ts(symbol: str, cfg: dict) -> list[int]:
     ]
 
 
-def reset_paper_state(symbol: str, cfg: Optional[dict] = None) -> dict:
+def paper_replay_root(cfg: Optional[dict] = None) -> Path:
+    """Isolated root for deterministic paper replay ledgers (never touches Real Live ledger)."""
+    return Path(data_root_for(cfg)) / "paper_replay"
+
+
+def reset_paper_state(symbol: str, cfg: Optional[dict] = None, *, root: Optional[Path] = None) -> dict:
     """Reset only paper execution artifacts for a fresh deterministic replay.
 
     Refuses if the ledger/audits contain non-paper (real live) data. This is a paper-only
     operation; live state must never be reset by a replay button.
     """
     cfg = cfg or load_system_config()
-    root = data_root_for(cfg)
-    led = ExecutionLedger(symbol, root=root)
+    eff_root = Path(root) if root is not None else Path(data_root_for(cfg))
+    led = ExecutionLedger(symbol, root=eff_root)
     ev = led.events()
     if any(e.get("type") == "submitted" and e.get("mode") != "paper" for e in ev):
         raise ValueError("non-paper execution ledger found; refuse to reset paper state")
-    audits = artifacts.list_artifacts("execution_outcome_audit", symbol, cfg)
-    if any(str((a.get("outcome") or {}).get("mode") or "paper") != "paper" for a in audits):
-        raise ValueError("non-paper execution_outcome_audit found; refuse to reset paper state")
-    for d in (Path(root) / symbol.upper() / "execution", Path(root) / symbol.upper() / "execution_outcome_audit"):
+    if root is None:
+        audits = artifacts.list_artifacts("execution_outcome_audit", symbol, cfg)
+        if any(str((a.get("outcome") or {}).get("mode") or "paper") != "paper" for a in audits):
+            raise ValueError("non-paper execution_outcome_audit found; refuse to reset paper state")
+    for d in (eff_root / symbol.upper() / "execution", eff_root / symbol.upper() / "execution_outcome_audit"):
         if d.is_dir():
             shutil.rmtree(d)
     return {"symbol": symbol.upper(), "reset": True}
@@ -67,8 +73,9 @@ def run_paper_replay(symbol: str, cfg: Optional[dict] = None, *,
     log_event("paper", "start", symbol=symbol, run_id=run_id, flow_id=flow_id,
               fresh=bool(fresh), cap_usdt=cap_usdt, risk_pct_override=risk_pct_override,
               balance_usdt=balance_usdt, ts_from=ts_from, ts_to=ts_to)
+    replay_root = paper_replay_root(cfg)
     if fresh:
-        reset_paper_state(symbol, cfg)
+        reset_paper_state(symbol, cfg, root=replay_root)
     source = LLMDecisionSource(cfg=cfg)
     micro = cfg["data"]["timeframes"]["micro"]["interval"]
     bars = load_klines(symbol, micro, cfg)
@@ -84,7 +91,7 @@ def run_paper_replay(symbol: str, cfg: Optional[dict] = None, *,
     policy = FixedSlTpPolicy(sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0))
     broker = PaperBroker(symbol, policy, taker_fee_rate=float(cost.get("taker_fee_rate") or 0.0),
                          sl_slippage_buffer=float(cost.get("sl_slippage_buffer") or 0.0))
-    ledger = ExecutionLedger(symbol, root=data_root_for(cfg))
+    ledger = ExecutionLedger(symbol, root=replay_root)
     cfg_exec = None
     try:
         from src.execution.executor import load_executor_config

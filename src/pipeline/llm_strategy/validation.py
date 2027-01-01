@@ -217,15 +217,18 @@ def _level_anchors(inp: dict, entry: float, sl: float, tp: float, atr: Optional[
             add(key, lv.get("center"), "levels." + key, "step2 mixed",
                 {"sources": lv.get("sources") or [], "types": lv.get("types") or [],
                  "strength": lv.get("strength")})
+    tf_meta = inp.get("timeframe") if isinstance(inp.get("timeframe"), dict) else {}
+    micro_iv = str(tf_meta.get("micro") or "15m")
+    macro_iv = str(tf_meta.get("macro") or "1h")
     prior = levels.get("prior_day") or {}
     for key in ("vah", "val", "poc"):
-        add("prior_day_" + key, prior.get(key), "levels.prior_day." + key, "micro 15m prior UTC day",
+        add("prior_day_" + key, prior.get(key), "levels.prior_day." + key, f"micro {micro_iv} prior UTC day",
             {"date": prior.get("date")})
     for tf in ("micro", "macro"):
         vp = ((obs.get("timeframes") or {}).get(tf) or {}).get("vp") or {}
         for key in ("poc", "vah", "val"):
             add(tf + "_vp_" + key, vp.get(key), f"timeframes.{tf}.vp.{key}",
-                "micro 15m" if tf == "micro" else "macro 1h")
+                f"micro {micro_iv}" if tf == "micro" else f"macro {macro_iv}")
     return out
 
 

@@ -84,7 +84,7 @@ def grid_ts(symbol: str, cfg: Optional[dict] = None, step: Optional[int] = None,
     for i, b in enumerate(micro):
         ts = int(b["open_time"])
         macro_cutoff = ts + micro_ms - macro_ms      # 只算已收盘的 macro bar
-        if ts % (step * micro_ms) != 0:
+        if (ts + micro_ms) % (step * micro_ms) != 0:
             continue
         if i + 1 < w_micro:
             continue

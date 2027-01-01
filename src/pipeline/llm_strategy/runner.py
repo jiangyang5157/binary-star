@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
 from src.pipeline.forecast.view import build_forecast_tool_view
 from src.stages.observation import ensure_observation
@@ -267,7 +268,12 @@ def build_call_plan(symbol: str, cfg: Optional[dict] = None, *,
                     open_orders: int = 0) -> dict:
     """Build the exact prompt/messages/params shared by API and chat_manual."""
     cfg = cfg or load_system_config()
-    lcfg = load_llm_strategy_config()
+    from src.execution.protocols import accepts_kwarg
+    lcfg = (
+        load_llm_strategy_config(profile_id=_profile.profile_id_of(cfg))
+        if accepts_kwarg(load_llm_strategy_config, "profile_id")
+        else load_llm_strategy_config()
+    )
     if expected_cutoff_ms is None and include_forecast:
         view, obs = prepare_run(symbol, cfg)
     else:
@@ -410,7 +416,14 @@ def prepare_run(
                 f"(expected {aligned}); refresh forecast at the {macro_tf} close"
             )
     if expected_cutoff_ms is not None and cutoff != int(expected_cutoff_ms):
-        raise ValueError(f"forecast cutoff {cutoff} does not match expected_cutoff_ms {int(expected_cutoff_ms)}")
+        from .eval_offline import build_historical_forecast_view
+
+        hist_view = build_historical_forecast_view(sym, int(expected_cutoff_ms), cfg)
+        if isinstance(hist_view, dict):
+            view_data = hist_view
+            cutoff = int(expected_cutoff_ms)
+        else:
+            raise ValueError(f"forecast cutoff {cutoff} does not match expected_cutoff_ms {int(expected_cutoff_ms)}")
     obs_ts = cutoff - micro_ms
     obs = ensure_observation(sym, obs_ts, cfg)
     if not isinstance(obs, dict) or int(obs.get("ts") or -1) != obs_ts:

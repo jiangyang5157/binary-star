@@ -102,8 +102,23 @@ class PaperBroker:
                     return
 
             # 2b) One-shot partial TP + BE check (at most once per position)
+            # Skip One-Shot if resting orig_tp is already at or closer than the One-Shot trigger
+            # (e.g. 1h_4h RR=1.3 < trigger_r=1.5), matching exchange OCO behavior where orig_tp fills 100%.
             eval_fn = getattr(self.exit_policy, "evaluate_one_shot", None)
-            if callable(eval_fn) and not self._partial_done:
+            os_cfg = getattr(self.exit_policy, "one_shot_cfg", None)
+            tp_before_one_shot = False
+            if os_cfg is not None and getattr(os_cfg, "enabled", False) and self._orig_tp and self._orig_sl:
+                risk_u = abs(self._orig_entry - self._orig_sl)
+                if risk_u > 0:
+                    trig_px = (
+                        self._orig_entry + float(os_cfg.trigger_r) * risk_u
+                        if pos.side == "LONG"
+                        else self._orig_entry - float(os_cfg.trigger_r) * risk_u
+                    )
+                    tp_before_one_shot = (
+                        (self._orig_tp <= trig_px) if pos.side == "LONG" else (self._orig_tp >= trig_px)
+                    )
+            if callable(eval_fn) and not self._partial_done and not tp_before_one_shot:
                 fav_px = h if pos.side == "LONG" else l
                 plan = eval_fn(
                     pos, fav_px,

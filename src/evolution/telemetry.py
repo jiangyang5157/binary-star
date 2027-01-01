@@ -42,31 +42,70 @@ def _hash_file_text(path: Path) -> str:
     return _sha256_bytes(path.read_bytes())[:16]
 
 
-def config_fingerprint(project_root: Optional[Path] = None) -> Dict[str, Any]:
+def _hash_dict_semantic(obj: Any) -> str:
+    blob = json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return _sha256_bytes(blob)[:16]
+
+
+def _load_merged_yaml(base_path: Path, override_path: Optional[Path]) -> tuple[Optional[dict], str]:
+    """Load base YAML + optional timeframe override YAML and return (merged_dict, hash)."""
+    if not base_path.is_file():
+        return None, "missing"
+    try:
+        from src.utils.config_utils import deep_merge
+
+        raw = yaml.safe_load(base_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            merged = dict(raw)
+            if override_path is not None and override_path.is_file():
+                ov = yaml.safe_load(override_path.read_text(encoding="utf-8"))
+                if isinstance(ov, dict) and ov:
+                    merged = deep_merge(merged, ov)
+            return merged, _hash_dict_semantic(merged)
+        return None, _hash_dict_semantic(raw)
+    except Exception:  # noqa: BLE001
+        return None, _sha256_bytes(base_path.read_bytes())[:16]
+
+
+def config_fingerprint(
+    project_root: Optional[Path] = None,
+    profile_id: Optional[str] = None,
+) -> Dict[str, Any]:
     """Return canonical configuration generation fingerprint across active strategy/execution configs."""
     root = Path(project_root) if project_root is not None else Path(resolve_project_root())
     llm_cfg_path = root / "config" / "llm_strategy.yaml"
     exec_cfg_path = root / "config" / "execution.yaml"
     inst_cfg_path = root / "config" / "instruments.yaml"
 
+    pid = str(profile_id or "").strip()
+    if not pid:
+        try:
+            from src.pipeline import profile as _profile
+            pid = _profile.profile_id_of()
+        except Exception:  # noqa: BLE001
+            pid = ""
+    tf_dir = (root / "config" / "timeframes" / pid) if pid else None
+    llm_ov = (tf_dir / "llm_strategy.yaml") if (tf_dir is not None and tf_dir.is_dir()) else None
+    exec_ov = (tf_dir / "execution.yaml") if (tf_dir is not None and tf_dir.is_dir()) else None
+
     prompt_rel = "config/prompts/llm_strategy_v1.md"
     prompt_id = "llm_strategy_v1"
     model_id = ""
-    if llm_cfg_path.is_file():
-        try:
-            llm_raw = yaml.safe_load(llm_cfg_path.read_text(encoding="utf-8")) or {}
-            prompt_rel = str(llm_raw.get("prompt_path") or prompt_rel)
-            prompt_id = str(llm_raw.get("prompt_id") or prompt_id)
-            model_id = str(llm_raw.get("model") or "")
-        except Exception:  # noqa: BLE001
-            pass
+    llm_merged, llm_hash = _load_merged_yaml(llm_cfg_path, llm_ov)
+    _, exec_hash = _load_merged_yaml(exec_cfg_path, exec_ov)
+    if isinstance(llm_merged, dict):
+        prompt_rel = str(llm_merged.get("prompt_path") or prompt_rel)
+        prompt_id = str(llm_merged.get("prompt_id") or prompt_id)
+        model_id = str(llm_merged.get("model") or "")
 
     components = {
-        "llm_strategy_hash": _hash_yaml_semantic(llm_cfg_path),
-        "execution_hash": _hash_yaml_semantic(exec_cfg_path),
+        "llm_strategy_hash": llm_hash,
+        "execution_hash": exec_hash,
         "instruments_hash": _hash_yaml_semantic(inst_cfg_path),
         "prompt_hash": _hash_file_text(root / prompt_rel),
     }
+    if pid and tf_dir is not None and tf_dir.is_dir():
+        components["profile"] = pid
     combined = json.dumps(components, sort_keys=True, separators=(",", ":")).encode("utf-8")
     gen_id = f"gen_{_sha256_bytes(combined)[:12]}"
     return {

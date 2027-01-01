@@ -15,6 +15,7 @@ from typing import Iterator, Optional
 
 from src.execution.decision_sources import DecisionView
 from src.execution.intents import OrderIntent
+from src.pipeline import profile as _profile
 from src.pipeline.data import load_system_config
 from src.store.io import read_json
 
@@ -235,8 +236,9 @@ class LLMDecisionSource:
         mode: Optional[str] = None,
     ) -> None:
         self.cfg = cfg
+        self._profile_id: Optional[str] = _profile.profile_id_of(cfg) if cfg is not None else None
         try:
-            hg = load_hard_guard_config()
+            hg = load_hard_guard_config(profile_id=self._profile_id)
         except Exception:  # noqa: BLE001
             hg = DEFAULT_HARD_GUARD
         self._max_fee_r_override = float(max_fee_r) if max_fee_r is not None else None
@@ -254,7 +256,7 @@ class LLMDecisionSource:
         if self._max_fee_r_override is not None:
             return self._max_fee_r_override
         try:
-            return float(load_hard_guard_config().max_fee_r)
+            return float(load_hard_guard_config(profile_id=self._profile_id).max_fee_r)
         except Exception:  # noqa: BLE001
             return float(self._startup_hg.max_fee_r)
 
@@ -263,7 +265,7 @@ class LLMDecisionSource:
         if self._min_rr_gross_override is not None:
             return self._min_rr_gross_override
         try:
-            return float(load_hard_guard_config().min_rr_gross)
+            return float(load_hard_guard_config(profile_id=self._profile_id).min_rr_gross)
         except Exception:  # noqa: BLE001
             return float(self._startup_hg.min_rr_gross)
 
@@ -272,7 +274,7 @@ class LLMDecisionSource:
         if self._min_rr_net_override is not None:
             return self._min_rr_net_override
         try:
-            return float(load_hard_guard_config().min_rr_net)
+            return float(load_hard_guard_config(profile_id=self._profile_id).min_rr_net)
         except Exception:  # noqa: BLE001
             return float(self._startup_hg.min_rr_net)
 

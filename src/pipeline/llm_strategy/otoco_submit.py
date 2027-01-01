@@ -110,6 +110,13 @@ def submit_otoco_order(record: dict, *, now_ms: Optional[int] = None,
                 f"{symbol} has an active LiveLoop session (running/open/pending); "
                 "stop it on /live before submitting a manual OTOCO order"
             )
+        from src.execution.live_registry import account_symbol_locked_by_other_process
+        other_owner = account_symbol_locked_by_other_process(symbol)
+        if other_owner:
+            raise LiveSubmitError(
+                f"{symbol} is actively running Real Live in another process ({other_owner}); "
+                "stop it before submitting a manual OTOCO order"
+            )
         run_id = str(record.get("run_id") or "")
         existing = read_submission(symbol, run_id, cfg)
         if existing is not None and not is_retryable_rejected(existing):

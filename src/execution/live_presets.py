@@ -7,6 +7,7 @@ with the active preset for full backwards compatibility with `live_presets/v1`.
 from __future__ import annotations
 
 import re
+import threading
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -19,6 +20,7 @@ from src.store.paths import data_root_for
 
 PRESETS_SCHEMA = "live_presets/v2"
 DEFAULT_PRESET_NAME = "default"
+_PRESETS_LOCK = threading.Lock()
 DEFAULT_CAP_USDT = 1000.0
 DEFAULT_RISK_PCT = 1.0
 DEFAULT_STRATEGY_MODE = "llm"
@@ -181,6 +183,17 @@ def save_live_presets(
     """Validate and atomically save a named (or active) live session preset."""
     if not isinstance(payload, dict):
         raise ValueError("presets payload must be a JSON object")
+    with _PRESETS_LOCK:
+        return _save_live_presets_unlocked(payload, cfg, symbols=symbols, name=name)
+
+
+def _save_live_presets_unlocked(
+    payload: dict[str, Any],
+    cfg: Optional[dict] = None,
+    *,
+    symbols: Optional[Iterable[str]] = None,
+    name: Optional[str] = None,
+) -> dict[str, Any]:
     cfg = cfg or load_system_config()
     syms = sorted({str(s).upper() for s in (symbols if symbols is not None else all_symbols())})
     current = load_live_presets(cfg, symbols=syms)
@@ -241,17 +254,18 @@ def select_live_preset(
     symbols: Optional[Iterable[str]] = None,
 ) -> dict[str, Any]:
     """Switch active preset to an existing named preset and persist."""
-    cfg = cfg or load_system_config()
-    syms = sorted({str(s).upper() for s in (symbols if symbols is not None else all_symbols())})
-    current = load_live_presets(cfg, symbols=syms)
-    target = normalize_preset_name(name)
-    if target not in current["presets"]:
-        raise ValueError(f"preset not found: {target!r}")
-    current["active_preset"] = target
-    current["symbols"] = current["presets"][target]["symbols"]
-    current["updated_at"] = current["presets"][target].get("updated_at") or current["updated_at"]
-    write_json(presets_path(cfg), current)
-    return current
+    with _PRESETS_LOCK:
+        cfg = cfg or load_system_config()
+        syms = sorted({str(s).upper() for s in (symbols if symbols is not None else all_symbols())})
+        current = load_live_presets(cfg, symbols=syms)
+        target = normalize_preset_name(name)
+        if target not in current["presets"]:
+            raise ValueError(f"preset not found: {target!r}")
+        current["active_preset"] = target
+        current["symbols"] = current["presets"][target]["symbols"]
+        current["updated_at"] = current["presets"][target].get("updated_at") or current["updated_at"]
+        write_json(presets_path(cfg), current)
+        return current
 
 
 def delete_live_preset(
@@ -261,20 +275,21 @@ def delete_live_preset(
     symbols: Optional[Iterable[str]] = None,
 ) -> dict[str, Any]:
     """Delete a custom named preset (cannot delete `default`)."""
-    cfg = cfg or load_system_config()
-    syms = sorted({str(s).upper() for s in (symbols if symbols is not None else all_symbols())})
-    current = load_live_presets(cfg, symbols=syms)
-    target = normalize_preset_name(name)
-    if target == DEFAULT_PRESET_NAME:
-        raise ValueError("cannot delete the built-in 'default' preset")
-    if target not in current["presets"]:
-        raise ValueError(f"preset not found: {target!r}")
-    del current["presets"][target]
-    if current["active_preset"] == target:
-        current["active_preset"] = DEFAULT_PRESET_NAME
-    active = current["active_preset"]
-    current["preset_names"] = _ordered_names(current["presets"])
-    current["symbols"] = current["presets"][active]["symbols"]
-    current["updated_at"] = now_iso()
-    write_json(presets_path(cfg), current)
-    return current
+    with _PRESETS_LOCK:
+        cfg = cfg or load_system_config()
+        syms = sorted({str(s).upper() for s in (symbols if symbols is not None else all_symbols())})
+        current = load_live_presets(cfg, symbols=syms)
+        target = normalize_preset_name(name)
+        if target == DEFAULT_PRESET_NAME:
+            raise ValueError("cannot delete the built-in 'default' preset")
+        if target not in current["presets"]:
+            raise ValueError(f"preset not found: {target!r}")
+        del current["presets"][target]
+        if current["active_preset"] == target:
+            current["active_preset"] = DEFAULT_PRESET_NAME
+        active = current["active_preset"]
+        current["preset_names"] = _ordered_names(current["presets"])
+        current["symbols"] = current["presets"][active]["symbols"]
+        current["updated_at"] = now_iso()
+        write_json(presets_path(cfg), current)
+        return current

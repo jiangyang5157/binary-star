@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from src.pipeline import profile as _profile
 from src.pipeline.forecast.contract import (
     forecast_key,
     forecast_model_hash,
@@ -329,7 +330,12 @@ def run_offline_cutoff(
 ) -> tuple[dict, bool]:
     """Run (or reuse cached) LLM decision at one historical cutoff. Returns (record, from_cache)."""
     sym = str(symbol).upper()
-    lcfg = dict(load_llm_strategy_config())
+    from src.execution.protocols import accepts_kwarg
+    lcfg = dict(
+        load_llm_strategy_config(profile_id=_profile.profile_id_of(cfg))
+        if accepts_kwarg(load_llm_strategy_config, "profile_id")
+        else load_llm_strategy_config()
+    )
     if prompt_path:
         lcfg["prompt_path"] = str(prompt_path)
     p_profile = normalize_payload_profile(payload_profile if payload_profile is not None else lcfg.get("payload_profile"))
@@ -722,6 +728,7 @@ def evaluate_llm_records(
         hg = check_live_hard_guard(
             rec.get("input") or {}, dec, rec.get("facts"), rec.get("sizing"),
             max_fee_r=max_fee_r, min_rr_gross=min_rr_gross, min_rr_net=min_rr_net,
+            macro_ms=inferred_macro_ms,
         )
         if hg["allowed"]:
             counts["hard_guard_allowed"] += 1
