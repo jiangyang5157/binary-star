@@ -428,3 +428,50 @@ def test_futures_client_paginates_derived_and_raises_kline_errors_and_drops_malf
     # Default raise_on_error=False preserves backwards compatibility
     assert fc.fetch_historical_klines("BTCUSDT", "15m", 10) == []
     fc.close()
+
+
+def test_ensure_history_bridges_pause_longer_than_lookback_without_interior_hole(tmp_path):
+    """Resuming a symbol paused >3d with start_ms=now-3d must bridge from last_rec, leaving 0 gaps."""
+    cfg = _cfg(tmp_path)
+    day_ms = 86_400_000
+    t_initial_end = START + 2 * day_ms
+    client = FakeBinance()
+    history.ensure_history(SYMBOL, cfg, start_ms=START, end_ms=t_initial_end, client=client, log=False)
+
+    # Pause for 5 days, then resume with a 3-day start_ms lookback (like live_decision.py)
+    t_resume = t_initial_end + 5 * day_ms
+    history.ensure_history(SYMBOL, cfg, start_ms=t_resume - 3 * day_ms, end_ms=t_resume, client=client, log=False)
+
+    for iv_name, step in (("1h", MACRO_MS), ("15m", MICRO_MS)):
+        rows = history.read_jsonl_since(history.klines_path(SYMBOL, iv_name, cfg), "open_time", 0)
+        ots = [int(r["open_time"]) for r in rows]
+        gaps = [(ots[i - 1], ots[i]) for i in range(1, len(ots)) if ots[i] - ots[i - 1] != step]
+        assert gaps == [], f"unexpected gap in {iv_name}: {gaps}"
+
+
+def test_refresh_forecast_subprocess_retries_with_fetch_on_incomplete(monkeypatch, tmp_path):
+    from contextlib import contextmanager
+    from src.pipeline.llm_strategy import live_decision as LD
+
+    cfg = _cfg(tmp_path)
+    calls: list[bool] = []
+
+    @contextmanager
+    def _noop_lock(_cfg):
+        yield
+
+    def _fake_warm(sym, c, *, python_bin, fetch=False, timeout_seconds=300):
+        calls.append(bool(fetch))
+        if not fetch:
+            raise RuntimeError("incomplete")
+        return {"status": "ok", "symbol": sym}
+
+    monkeypatch.setattr("src.pipeline.forecast.ondemand.forecast_lock", _noop_lock)
+    monkeypatch.setattr("src.pipeline.forecast.ondemand.forecast_python", lambda: "/fake/python")
+    monkeypatch.setattr("src.pipeline.forecast.view.build_forecast_tool_view", lambda s, c: {"freshness": {"is_latest": False}})
+    monkeypatch.setattr("src.pipeline.forecast.warm_worker.refresh_via_warm_worker", _fake_warm)
+
+    out = LD._refresh_forecast_subprocess("ETHUSDT", cfg)
+    assert out["status"] == "refreshed"
+    assert calls == [False, True]
+

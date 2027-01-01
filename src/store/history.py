@@ -444,6 +444,14 @@ def ensure_history(symbol: str, cfg: Optional[dict] = None, start_ms: Optional[i
                     plan.append((interval, lo, last_closed))
             else:
                 lo = (int(start_ms) // iv) * iv
+                # Bridge pauses longer than the caller's lookback (e.g. >3d) up to 60d so
+                # incremental live refreshes never punch an interior hole in the kline file.
+                last_rec = last_jsonl_record(kpath)
+                if last_rec and last_rec.get("open_time"):
+                    last_ot = int(last_rec["open_time"])
+                    bridge_floor = ((last_closed - 60 * 86_400_000) // iv) * iv
+                    if last_ot + iv < lo and last_ot >= bridge_floor:
+                        lo = max(last_ot + iv, bridge_floor)
                 if lo <= last_closed:
                     existing_ts = [int(r["open_time"]) for r in read_jsonl_since(kpath, "open_time", lo)]
                     for a, b in _missing_ranges(existing_ts, lo, last_closed, iv):

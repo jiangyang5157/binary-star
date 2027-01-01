@@ -104,7 +104,15 @@ def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int
         )
         if use_warm:
             try:
-                res = refresh_via_warm_worker(sym, cfg, python_bin=py, timeout_seconds=timeout_seconds)
+                try:
+                    res = refresh_via_warm_worker(sym, cfg, python_bin=py, timeout_seconds=timeout_seconds)
+                except RuntimeError as exc:
+                    if isinstance(exc, WarmWorkerError) or "incomplete" not in str(exc).lower():
+                        raise
+                    log_event(_STAGE, "forecast_gap_backfill", level="warn", symbol=sym, error=str(exc)[:200])
+                    res = refresh_via_warm_worker(
+                        sym, cfg, python_bin=py, fetch=True, timeout_seconds=timeout_seconds
+                    )
                 return {"status": "refreshed", "symbol": sym, "worker": "warm", "result": res}
             except WarmWorkerError as exc:
                 log_event(_STAGE, "warm_worker_fallback", level="warn", symbol=sym, error=str(exc)[:200])
@@ -117,8 +125,9 @@ def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int
         )
         if prof_name:
             env["TIMEFRAME_PROFILE"] = str(prof_name)
+        cmd = [py, "-m", "src.stages.forecast", "refresh", "--symbol", sym]
         proc = subprocess.run(
-            [py, "-m", "src.stages.forecast", "refresh", "--symbol", sym],
+            cmd,
             cwd=str(resolve_project_root()),
             env=env,
             capture_output=True,
@@ -126,6 +135,17 @@ def _refresh_forecast_subprocess(symbol: str, cfg: dict, *, timeout_seconds: int
             timeout=timeout_seconds,
             check=False,
         )
+        if proc.returncode != 0 and "incomplete" in ((proc.stderr or "") + (proc.stdout or "")).lower():
+            log_event(_STAGE, "forecast_gap_backfill", level="warn", symbol=sym, worker="oneshot")
+            proc = subprocess.run(
+                cmd + ["--fetch"],
+                cwd=str(resolve_project_root()),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+                check=False,
+            )
         if proc.returncode != 0:
             detail = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[-600:]
             raise RuntimeError(f"TimesFM subprocess failed (rc={proc.returncode}): {detail}")
