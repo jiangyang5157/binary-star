@@ -191,7 +191,7 @@ snapshot_download(
 ### 4. Validate Configs & Run Quality Gate
 
 ```bash
-./scripts/check.sh                   # pyflakes + full src/ mypy + JS syntax + config_validate.py + 523 tests (incl. 8-page Chrome CDP smoke)
+./scripts/check.sh                   # pyflakes + full src/ mypy + JS syntax + config_validate.py + 528 tests (incl. 8-page Chrome CDP smoke)
 ```
 
 ### 5. Launch Dashboard & Start Paper Live
@@ -210,11 +210,12 @@ snapshot_download(
 When you are ready for real capital, add Binance Cross Margin keys to `.env`, switch `/live` to **`Live`**, and confirm **`Start Live`** per symbol or via **`Start All`**.
 
 #### Running a Second Timeframe Profile (`1h_4h` Swing Standby)
-Each timeframe profile runs cleanly as an isolated Dashboard process with its own `--timeframe`, `--data-root`, and `--port` (browser tabs and sidebar badges automatically display `[15m/1h]` vs `[1h/4h]`, and a cross-process Binance account+symbol lock prevents running Real Live on the same symbol in two processes simultaneously):
+Each timeframe profile runs cleanly as an isolated Dashboard process with its own `--timeframe`, `--data-root`, and `--port` (browser tabs and sidebar badges automatically display `[15m/1h]` vs `[1h/4h]`). Same-profile duplicates are blocked, while different profiles (`15m_1h` + `1h_4h`) coordinate safely on the same Binance account/symbol via cross-process dynamic trade leases & 4h priority barriers (`src/execution/symbol_lease.py`); optionally set `PEER_DASHBOARD_URLS` to show clickable sibling Workspace badges in the sidebar:
 
 ```bash
-# Secondary 1h/4h swing dashboard (isolated root + port; safe to run Paper Live or disjoint Real Live symbols)
-python3 -m src.dashboard.server --timeframe 1h_4h --data-root data/live_1h_4h --port 8124 --no-reload
+# Secondary 1h/4h swing dashboard (isolated root + port; safe for Paper Live or Form A dynamic-lease Real Live)
+PEER_DASHBOARD_URLS="15m_1h=http://127.0.0.1:8123" \
+  python3 -m src.dashboard.server --timeframe 1h_4h --data-root data/live_1h_4h --port 8124 --no-reload
 ```
 
 ---
