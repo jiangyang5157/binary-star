@@ -78,9 +78,11 @@ def main() -> int:
 
     # Active LLM Strategy + Light Gate + One-Shot ExitPolicy validation
     try:
+        from src.pipeline.llm_strategy.contract import normalize_decision_posture
         from src.pipeline.llm_strategy.input import normalize_payload_profile
         llm_cfg = load_llm_strategy_config()
         p_prof = normalize_payload_profile(llm_cfg.get("payload_profile"))
+        posture = normalize_decision_posture(llm_cfg.get("decision_posture"))
         prompt_path = ROOT / str(llm_cfg.get("prompt_path") or "")
         if not prompt_path.is_file():
             errors.append(f"llm_strategy.yaml prompt_path missing: {prompt_path}")
@@ -102,7 +104,7 @@ def main() -> int:
                     fb_note = f" fallback={fb_prov}/{fb_model}"
             print(
                 f"llm_strategy: OK (provider={llm_cfg.get('provider')} model={llm_cfg.get('model')} "
-                f"prompt={llm_cfg.get('prompt_id')} payload={p_prof} temp={llm_cfg.get('temperature')} "
+                f"prompt={llm_cfg.get('prompt_id')} posture={posture} payload={p_prof} temp={llm_cfg.get('temperature')} "
                 f"thinking={llm_cfg.get('thinking')}/{llm_cfg.get('reasoning_effort')}{fb_note})"
             )
         lg = load_light_gate_config()
@@ -140,13 +142,15 @@ def main() -> int:
         pdir = ROOT / "config" / "timeframes" / pid
         if (pdir / "llm_strategy.yaml").is_file():
             try:
+                from src.pipeline.llm_strategy.contract import normalize_decision_posture
                 pllm = load_llm_strategy_config(profile_id=pid)
                 ppath = ROOT / str(pllm.get("prompt_path") or "")
                 if not ppath.is_file():
                     errors.append(f"profile[{pid}] llm_strategy.yaml prompt_path missing: {ppath}")
+                pposture = normalize_decision_posture(pllm.get("decision_posture"))
                 load_light_gate_config(profile_id=pid)
                 load_hard_guard_config(profile_id=pid)
-                print(f"profile_override: {pid} llm_strategy OK (prompt={pllm.get('prompt_id')})")
+                print(f"profile_override: {pid} llm_strategy OK (prompt={pllm.get('prompt_id')} posture={pposture})")
             except Exception as e:  # noqa: BLE001
                 errors.append(f"profile[{pid}] llm_strategy.yaml: {e}")
         if (pdir / "execution.yaml").is_file():

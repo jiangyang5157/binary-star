@@ -14,7 +14,9 @@ INPUT_SCHEMA = "llm_strategy_input/v1"
 RUN_SCHEMA = "llm_strategy_run/v1"
 FACTS_SCHEMA = "llm_strategy_facts/v1"
 VALIDATOR_VERSION = "llm_strategy_validator/v1"
-PROMPT_ID = "llm_strategy_v2"
+PROMPT_ID = "llm_strategy_v3"
+DECISION_POSTURES = ("balanced", "strict")
+DEFAULT_DECISION_POSTURE = "balanced"
 MAX_VALID_FOR_HOURS = 72
 RECENT_MACRO_BARS = 48
 RECENT_MICRO_BARS = 32
@@ -24,6 +26,16 @@ OBSERVATION_SLICES = (
     "context", "timeframes", "levels", "positioning",
     "liquidation_estimates", "cross_asset", "regime", "quality",
 )
+
+
+def normalize_decision_posture(value: Any) -> str:
+    """Validate and normalize ``llm_strategy.yaml -> decision_posture``."""
+    if value is None or str(value).strip() == "":
+        return DEFAULT_DECISION_POSTURE
+    posture = str(value).strip().lower()
+    if posture not in DECISION_POSTURES:
+        raise ValueError(f"decision_posture must be one of {list(DECISION_POSTURES)}, got {value!r}")
+    return posture
 
 
 def llm_strategy_config_path(path: Optional[str] = None) -> Path:

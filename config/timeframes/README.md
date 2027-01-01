@@ -9,8 +9,8 @@
 
 | id | 状态 | 数据根 | 说明 |
 |---|---|---|---|
-| **`15m_1h_m15`** | **当前实盘主线 / canonical** | **`data/live_15m_1h/`**（raw history 15m/1h JSONL） | micro 15m / macro 1h；无覆写文件，100% 沿用全局配置（`llm_strategy_v2` + `70%@1.0R`） |
-| **`1h_4h`** | **干净备选配置（波段）** | 独立数据根（如 `data/research_1h_4h/`，**不可与 `data/live_15m_1h/` 混用**） | micro 1h / macro 4h / HTF 1d / TimesFM `range_96h`；覆写 `llm_strategy_v3` + `50%@1.5R + BE 0.15` + `30s/10s` 心跳 |
+| **`15m_1h_m15`** | **当前实盘主线 / canonical** | **`data/live_15m_1h/`**（raw history 15m/1h JSONL） | micro 15m / macro 1h；无覆写文件，100% 沿用全局配置（统一 `llm_strategy_v3` · `decision_posture: balanced` + `70%@1.0R`） |
+| **`1h_4h`** | **干净备选配置（波段）** | 独立数据根（如 `data/research_1h_4h/`，**不可与 `data/live_15m_1h/` 混用**） | micro 1h / macro 4h / HTF 1d / TimesFM `range_96h`；仅 1 行 `decision_posture: strict` + `50%@1.5R + BE 0.15` + `30s/10s` 心跳 |
 | `15m_1h` | 历史 30m profile（无数据根） | — | micro 15m / macro 1h；`decision_micro_bars: 2`（30m grid）；仅保留供历史研究对照 |
 
 > **`data/live_15m_1h/` 是 canonical**（由 `ROOT_MANIFEST.json` 锁定为 `15m_1h_m15`），不要混入其他 profile 的产物。

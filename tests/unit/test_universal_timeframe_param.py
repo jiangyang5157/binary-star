@@ -12,7 +12,7 @@ from src.pipeline.forecast.contract import (
 )
 from src.pipeline.forecast.targets import target_series
 from src.pipeline.forecast.view import view_targets_for_cfg
-from src.pipeline.llm_strategy.contract import load_llm_strategy_config
+from src.pipeline.llm_strategy.contract import load_llm_strategy_config, normalize_decision_posture
 from src.pipeline.llm_strategy.input import htf_label_for_macro, htf_multiplier_for_macro
 from src.pipeline.llm_strategy.runner import load_prompt_text
 from src.pipeline.llm_strategy.validation import check_live_hard_guard, validate_proposal
@@ -67,7 +67,7 @@ def test_universal_v3_prompt_renders_per_timeframe_and_keeps_v2_static() -> None
     assert "{{" not in v2_txt
     assert "15m" in v2_txt
 
-    # Universal v3 renders 15m/1h -> 1..24h, range_72h, 4h HTF, and active +1.0R One-Shot guidance
+    # Universal v3 renders 15m/1h -> balanced posture, 1..24h, range_72h, 4h HTF, +1.0R 70% One-Shot
     v3_15m = load_prompt_text(
         {"prompt_path": "config/prompts/llm_strategy_v3.md"},
         cfg={"data": {"profile": "15m_1h_m15"}},
@@ -76,9 +76,10 @@ def test_universal_v3_prompt_renders_per_timeframe_and_keeps_v2_static() -> None
     assert "`15m`" in v3_15m and "`1h`" in v3_15m and "`4h`" in v3_15m
     assert "`1` to `24`" in v3_15m
     assert "`range_72h`" in v3_15m
-    assert "+1.0R" in v3_15m
+    assert "+1.0R" in v3_15m and "70%" in v3_15m
+    assert "do not wait for perfection" in v3_15m.lower()
 
-    # Universal v3 renders 1h/4h -> 4..96h, range_96h, 1d HTF, uniform 4..12 macro bars (16..48h)
+    # Universal v3 renders 1h/4h -> strict posture, 4..96h, range_96h, 1d HTF, uniform 4..12 macro bars (16..48h)
     # and reflects 1h_4h locked 50% @ +1.5R One-Shot exit policy
     v3_4h = load_prompt_text(
         {"prompt_path": "config/prompts/llm_strategy_v3.md"},
@@ -90,7 +91,13 @@ def test_universal_v3_prompt_renders_per_timeframe_and_keeps_v2_static() -> None
     assert "`16–48`" in v3_4h
     assert "`range_96h`" in v3_4h
     assert "+1.5R" in v3_4h and "50%" in v3_4h
+    assert "only a wake-up screen" in v3_4h.lower()
     assert "do not wait for perfection" not in v3_4h.lower()
+
+    assert normalize_decision_posture(None) == "balanced"
+    assert normalize_decision_posture("STRICT") == "strict"
+    with pytest.raises(ValueError):
+        normalize_decision_posture("aggressive")
 
 
 def test_v3_prompt_omits_one_shot_milestone_when_disabled(
@@ -108,16 +115,18 @@ def test_v3_prompt_omits_one_shot_milestone_when_disabled(
 
 
 def test_profile_level_config_inheritance() -> None:
-    # 15m_1h_m15 inherits global defaults untouched
+    # 15m_1h_m15 inherits global defaults untouched (unified v3 + balanced posture)
     cfg_15m = load_llm_strategy_config(profile_id="15m_1h_m15")
-    assert cfg_15m["prompt_id"] == "llm_strategy_v2"
+    assert cfg_15m["prompt_id"] == "llm_strategy_v3"
+    assert cfg_15m["decision_posture"] == "balanced"
     os_15m = load_one_shot_exit_config(profile_id="15m_1h_m15")
     assert os_15m.enabled is True and os_15m.trigger_r == pytest.approx(1.0) and os_15m.partial_frac == pytest.approx(0.70)
     assert load_heartbeat_config(profile_id="15m_1h_m15").idle_tick_seconds == pytest.approx(15.0)
 
-    # 1h_4h deep-merges minimal overrides on top of global defaults (locked 50%@1.5R exit)
+    # 1h_4h deep-merges minimal overrides (strict posture + locked 50%@1.5R exit)
     cfg_4h = load_llm_strategy_config(profile_id="1h_4h")
     assert cfg_4h["prompt_id"] == "llm_strategy_v3"
+    assert cfg_4h["decision_posture"] == "strict"
     assert cfg_4h["model"] == cfg_15m["model"]
     assert cfg_4h["hard_guard"]["min_rr_net"] == cfg_15m["hard_guard"]["min_rr_net"]
     os_4h = load_one_shot_exit_config(profile_id="1h_4h")

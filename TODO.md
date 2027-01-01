@@ -1,7 +1,7 @@
 # TODO — BinaryStar（2027-01-01 Standardized）
 
 > **Snapshot**: branches `develop` / `main` · **511+ tests passed** (`./scripts/check.sh`: `pyflakes` + full `src/` `mypy` + `node --check` + `config_validate.py` + `pytest` incl. 8-page Chrome CDP smoke test) · **0 files ≥ 1,000 LOC** · full 9-stage pipeline hardened + Pure-LLM zero legacy glue + native multi-timeframe `config/timeframes/<profile>/` inheritance (`15m_1h_m15` & `1h_4h`).
-> **Live status**: 3-symbol uncorrelated Real Live LLM core (`XAUTUSDT`, `BTCUSDT` direct USDT Margin, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` (`llm_strategy_v2` + `payload_profile: compact_b` + `min_rr_net: 1.15`) + One-Shot ExitPolicy v2 + adaptive `15s idle / 5s active` heartbeat.
+> **Live status**: 3-symbol uncorrelated Real Live LLM core (`XAUTUSDT`, `BTCUSDT` direct USDT Margin, `ZECUSDT`; `ETHUSDT` & `SOLUSDT` disabled via UI toggle; unified `cap=$1000`, `risk=1.0%`) via `gemini-flash-lite-latest` (unified `llm_strategy_v3` · `decision_posture: balanced` + `payload_profile: compact_b` + `min_rr_net: 1.15`) + One-Shot ExitPolicy v2 + adaptive `15s idle / 5s active` heartbeat.
 > **Docs**: [`docs/IMPLEMENTATION_PROGRESS.md`](docs/IMPLEMENTATION_PROGRESS.md) · [`docs/notes/current-workflows.md`](docs/notes/current-workflows.md) · [`docs/README.md`](docs/README.md).
 
 ---
@@ -110,8 +110,8 @@
   - *2026-12-29 First-Principles Audit notes*:
     - **ExitPolicy vindicated**: 0-token replay on 14 resolved `live_loop` trades confirmed current `One-Shot 70% @ +1.0R + BE +0.15R` ranked #1 (`50%` win, `-3.24R` USDT / `-2.19R` 0%-Maker) vs Pure TP/SL (`-3.36R`), BE-Only (`-4.63R`), and `50% @ +1.2R` (`-5.97R`).
     - **Prompt long-bias fixed live (hot-reloaded via `prompt_hash`)**: balanced examples (`LIMIT long` + `MARKET short`) and added explicit symmetry & `mixed`/`conflict` restraint guidance.
-- [ ] **[P2-2] Retire legacy `config/prompts/llm_strategy_v1.md` (post-10-day `v2` live validation)**:
-  - Currently retained strictly as an offline A/B baseline and zero-friction rollback safety net (never loaded in live).
+- [ ] **[P2-2] Retire legacy `config/prompts/llm_strategy_v1.md` & `llm_strategy_v2.md` (post-10-day unified `v3` live validation)**:
+  - Currently retained strictly as offline A/B baselines and zero-friction rollback safety nets (live uses unified `llm_strategy_v3.md` with `decision_posture: balanced` on `15m_1h_m15` and `strict` on `1h_4h`).
   - Once `llm_strategy_v2.md` + `payload_profile: compact_b` passes the 10-day live review (`n >= 20–30`), delete `config/prompts/llm_strategy_v1.md` and update remaining fallback/test/doc references (`src/evolution/telemetry.py`, `tests/unit/test_llm_pipeline_p0_p1_fixes.py`, `docs/notes/design-llm-strategy-single-run.md`).
 - [x] **[P2-3] Multi-Timeframe `1h/4h` Swing Standby Profile (`BTCUSDT + XAUTUSDT`)**:
   - Universal parameterization + native `config/timeframes/<profile>/` inheritance (`llm_strategy.yaml`, `execution.yaml`, `observation.yaml`) + de-biased Pure-LLM template `config/prompts/llm_strategy_v3.md` + TimesFM `range_96h` / `volatility_96h` complete.

@@ -90,6 +90,7 @@ def render_prompt_text(
     from src.execution.exit_policies import load_one_shot_exit_config
     from src.pipeline import profile as _profile
     from src.pipeline.forecast.view import view_targets_for_cfg
+    from .contract import normalize_decision_posture
     from .validation import load_hard_guard_config, parse_hard_guard_config
 
     eff_cfg = cfg or load_system_config()
@@ -102,6 +103,33 @@ def render_prompt_text(
         else load_hard_guard_config(profile_id=eff_pid)
     )
     os_cfg = load_one_shot_exit_config(profile_id=eff_pid)
+    raw_posture = (
+        lcfg.get("decision_posture")
+        if isinstance(lcfg, dict) and lcfg.get("decision_posture") is not None
+        else load_llm_strategy_config(profile_id=eff_pid).get("decision_posture")
+    )
+    posture = normalize_decision_posture(raw_posture)
+    if posture == "strict":
+        decision_posture_text = (
+            "No strategy, template, or direction is prescribed; treat `long` and `short`, and\n"
+            "`HOLD`, `LIMIT`, and `MARKET`, with complete symmetry. This snapshot passed a\n"
+            "deterministic volatility and market-event pre-filter, which is only a wake-up screen\n"
+            "and not a signal to trade: `HOLD` is the right decision whenever structure, trend,\n"
+            "or reward-to-risk is unclear, choppy, or conflicted across timeframes. Emit `LIMIT`\n"
+            "or `MARKET` only when the evidence presents a clear, asymmetric setup with well-defined\n"
+            "structural invalidation."
+        )
+    else:
+        decision_posture_text = (
+            "No strategy, template, or direction is prescribed; treat `long` and `short` with complete\n"
+            "symmetry. This snapshot already passed a deterministic volatility and market-event\n"
+            "pre-filter: choose `HOLD` when direction is genuinely unclear or reward-to-risk is poor,\n"
+            "and emit `LIMIT` or `MARKET` whenever structure, trend/momentum, and key levels present\n"
+            "a clean, asymmetric trade—do not wait for perfection (healthy pullbacks into support in an\n"
+            "uptrend naturally show soft short-term micro momentum, and real breakouts naturally show\n"
+            "elevated RSI). When `regime.cross_timeframe.trend_alignment` is `conflict`, prefer `HOLD`\n"
+            "unless clear structural reversal or exhaustion aligns across multiple signals."
+        )
 
     valid_min_h = max(1, int(round(macro_ms / HOUR)))
     valid_max_h = max(valid_min_h, int(round(hg_cfg.max_limit_valid_hours(macro_ms))))
@@ -160,6 +188,7 @@ def render_prompt_text(
         )
 
     values = {
+        "decision_posture": decision_posture_text,
         "micro_tf": micro_tf,
         "macro_tf": macro_tf,
         "htf_tf": htf_tf,

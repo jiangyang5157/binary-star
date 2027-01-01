@@ -1,5 +1,4 @@
 # 1h/4h timeframe profile override over global config/llm_strategy.yaml (deep-merged).
-# All shared fields (provider, model, fallback, payload_profile, light_gate, hard_guard)
-# are inherited automatically and scale proportionally via *_macro_bars.
-prompt_path: config/prompts/llm_strategy_v3.md
-prompt_id: llm_strategy_v3
+# Shared universal prompt (llm_strategy_v3.md), model, fallback, payload_profile, light_gate,
+# and hard_guard are inherited automatically; smooth 1h/4h bars use `strict` selectivity.
+decision_posture: strict
