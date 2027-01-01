@@ -82,7 +82,9 @@ def _plan(symbol: str, ts: int, cfg: dict, obs_cfg: dict,
     derived_all = _all_derived(symbol, ts, cfg, cache=cache)
     peer_windows, peer_hashes = _peer_data(symbol, ts, cfg, obs_cfg, cache=cache)
     extra_hash = keys.H("obs_derived", derived_all, peer_hashes)
-    obs_ver = observation_version(obs_cfg)
+    from src.pipeline import profile as _profile
+    pid = _profile.profile_id_of(cfg)
+    obs_ver = observation_version(obs_cfg, profile_id=pid)
     okey = keys.observation_key(symbol, ts, klines_hash, derived_hash, extra_hash, obs_ver)
     return {"window": window, "klines_hash": klines_hash, "derived_hash": derived_hash,
             "extra_hash": extra_hash, "key": okey, "derived_all": derived_all,
@@ -93,8 +95,9 @@ def observation_key_at(symbol: str, ts: int, cfg: Optional[dict] = None,
                        obs_cfg: Optional[dict] = None,
                        cache: Optional[HistoryCache] = None) -> Optional[tuple]:
     """返回 (window, klines_hash, derived_hash, extra_hash, obs_key, obs_cfg)；窗口不足→None。"""
+    from src.pipeline import profile as _profile
     cfg = cfg or load_system_config()
-    obs_cfg = obs_cfg or load_observation_config()
+    obs_cfg = obs_cfg or load_observation_config(profile_id=_profile.profile_id_of(cfg))
     p = _plan(symbol, ts, cfg, obs_cfg, cache=cache)
     if p is None:
         return None
@@ -125,8 +128,10 @@ def build_one(symbol: str, ts: int, cfg: dict, obs_cfg: dict, *, write: bool = T
         if rec is not None:
             return rec, "reused"
     prof = _profile.active_profile(cfg)
-    ver = {"obs_version": observation_version(obs_cfg), "config_hash": observation_config_hash(obs_cfg),
-           "profile": prof["id"], "profile_hash": prof["profile_hash"],
+    pid = prof["id"]
+    ver = {"obs_version": observation_version(obs_cfg, profile_id=pid),
+           "config_hash": observation_config_hash(obs_cfg, profile_id=pid),
+           "profile": pid, "profile_hash": prof["profile_hash"],
            "klines_hash": p["klines_hash"], "derived_hash": p["derived_hash"], "extra_hash": p["extra_hash"]}
     payload = build_observation(symbol, int(ts), p["window"], p["derived_all"], cfg=obs_cfg, sys_cfg=cfg,
                                 version_info=ver, key=okey, peer_windows=p["peer_windows"])
@@ -143,8 +148,9 @@ def build_observation_artifact(symbol: str, ts: int, cfg: Optional[dict] = None,
                                obs_cfg: Optional[dict] = None, write: bool = True,
                                force: bool = False,
                                cache: Optional[HistoryCache] = None) -> Optional[dict]:
+    from src.pipeline import profile as _profile
     cfg = cfg or load_system_config()
-    obs_cfg = obs_cfg or load_observation_config()
+    obs_cfg = obs_cfg or load_observation_config(profile_id=_profile.profile_id_of(cfg))
     rec, _ = build_one(symbol, ts, cfg, obs_cfg, write=write, force=force, cache=cache)
     return rec
 
@@ -193,8 +199,9 @@ def run(symbol: str, ts_list: List[int], cfg: Optional[dict] = None,
     - 缓存生命周期仅本次 run；不跨 run 复用（避免 raw 更新后陈旧）。
     - 单 ts 异常不拖垮全批：计入 ``failed/errors``；CLI 有失败时退出码 1。
     """
+    from src.pipeline import profile as _profile
     cfg = cfg or load_system_config()
-    obs_cfg = obs_cfg or load_observation_config()
+    obs_cfg = obs_cfg or load_observation_config(profile_id=_profile.profile_id_of(cfg))
     symbol = common.resolve(symbol, cfg)
     t0 = time.monotonic()
     run_id = run_id or keys.ts_name(int(time.time() * 1000)).replace("T", "_").replace("Z", "")

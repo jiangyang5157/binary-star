@@ -559,7 +559,10 @@ def finalize_model_response(symbol: str, record: dict, content, *,
         return record
 
     eff_macro_ms = _resolve_macro_ms(None, inp)
-    hg_cfg = _resolve_hard_guard(None, None, None)
+    prov_raw = record.get("provenance")
+    prov: dict[str, Any] = prov_raw if isinstance(prov_raw, dict) else {}
+    rec_profile_id = str(prov.get("profile") or "").strip() or None
+    hg_cfg = _resolve_hard_guard(None, None, None, profile_id=rec_profile_id)
     min_valid_h = max(1, int(round(eff_macro_ms / HOUR)))
     struct_max_vh = max(MAX_VALID_FOR_HOURS, int(-(-hg_cfg.max_limit_valid_hours(eff_macro_ms) // 1)))
     val = validate_proposal(
@@ -589,7 +592,8 @@ def finalize_model_response(symbol: str, record: dict, content, *,
     if ann_errors:
         record["annotation_error"] = "; ".join(ann_errors)
     record["hard_guard"] = check_live_hard_guard(
-        inp, parsed, record.get("facts"), record.get("sizing"), macro_ms=eff_macro_ms,
+        inp, parsed, record.get("facts"), record.get("sizing"),
+        macro_ms=eff_macro_ms, profile_id=rec_profile_id,
     ) if isinstance(parsed, dict) else {"allowed": False, "blocks": ["decision_not_object"]}
     record["status"] = "ok" if val["valid"] else "invalid"
     record["runtime_ms"] = runtime_ms

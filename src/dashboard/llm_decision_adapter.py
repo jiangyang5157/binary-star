@@ -63,17 +63,29 @@ def _order_intent(rec: dict, order: dict, *, src_action: str = "LIMIT") -> tuple
     return oi, hours
 
 
-def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
-    """Return a Decisions-page row for a parseable LLM HOLD/LIMIT/MARKET, else None."""
+def adapt_llm_run(rec: dict, *, detail: bool = False, include_errors: bool = False) -> Optional[dict]:
+    """Return a Decisions-page row for a parseable LLM HOLD/LIMIT/MARKET (or error/invalid if include_errors)."""
     if not isinstance(rec, dict) or rec.get("schema") != RUN_SCHEMA:
         return None
+    status = str(rec.get("status") or "").strip().lower()
     decision = rec.get("decision")
-    if not isinstance(decision, dict):
-        return None
-    src_action = str(decision.get("action") or "").upper()
-    if src_action not in ("HOLD", "LIMIT", "MARKET"):
-        return None
-    action = "enter" if src_action in ("LIMIT", "MARKET") else "hold"
+    is_err_row = False
+    if isinstance(decision, dict):
+        src_action = str(decision.get("action") or "").upper()
+        if src_action not in ("HOLD", "LIMIT", "MARKET"):
+            if include_errors and status in ("error", "invalid"):
+                is_err_row = True
+                src_action = "ERROR" if status == "error" else "INVALID"
+            else:
+                return None
+    else:
+        if include_errors and status in ("error", "invalid"):
+            decision = {}
+            is_err_row = True
+            src_action = "ERROR" if status == "error" else "INVALID"
+        else:
+            return None
+    action = "error" if is_err_row else ("enter" if src_action in ("LIMIT", "MARKET") else "hold")
     order: dict[str, Any] = decision["order"] if isinstance(decision.get("order"), dict) else {}
     side = str(order.get("side") or "").lower() or None
     run_id = str(rec.get("run_id") or "")
@@ -91,9 +103,9 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
     validation = rec.get("validation") if isinstance(rec.get("validation"), dict) else {}
     facts = rec.get("facts") if isinstance(rec.get("facts"), dict) else {}
 
-    oi, hours = _order_intent(rec, order, src_action=src_action)
+    oi, hours = _order_intent(rec, order, src_action=src_action) if not is_err_row else ({}, None)
     selected = None
-    if src_action in ("LIMIT", "MARKET"):
+    if not is_err_row and src_action in ("LIMIT", "MARKET"):
         selected = {
             "release": release, "strategy": display_model, "priority": None,
             "branch": None, "side": side, "order_intent": oi,
@@ -102,7 +114,10 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
     llm = {
         "run_id": run_id,
         "status": rec.get("status"),
+        "error": rec.get("error"),
+        "truncated": bool(rec.get("truncated")),
         "source_action": src_action,
+        "prompt_id": rec.get("prompt_id"),
         "reference_price": (rec.get("input") or {}).get("reference_price"),
         "account_context": (rec.get("input") or {}).get("account_context"),
         "account_sizing": account_cap_risk((rec.get("input") or {}).get("account_context")),
@@ -125,10 +140,9 @@ def adapt_llm_run(rec: dict, *, detail: bool = False) -> Optional[dict]:
     if detail:
         llm.update({
             "facts": facts,
-            "decision": decision,
+            "decision": decision if not is_err_row else None,
             "request_params": (rec.get("request") or {}).get("params"),
             "created_at": rec.get("created_at"),
-            "prompt_id": rec.get("prompt_id"),
             "request_hash": rec.get("request_hash"),
         })
     return {

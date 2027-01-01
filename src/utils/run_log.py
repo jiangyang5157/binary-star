@@ -36,7 +36,8 @@ _LOCK = threading.Lock()
 _MAX_BYTES = 10 * 1024 * 1024
 _BACKUP_COUNT = 10
 COMPONENTS = ("history", "observation", "observation_read", "feature", "read", "decision",
-              "llm_strategy", "llm_outcome_audit", "execution_outcome_audit",
+              "llm_strategy", "llm_live", "hard_guard", "symbol_lease",
+              "llm_outcome_audit", "execution_outcome_audit",
               "execution", "paper", "live", "risk", "audit", "patch", "server", "job", "dashboard", "email")
 _WARN_EVENTS = {"entry_timeout", "entry_rejected", "fallback", "derived_error", "skip",
                 "size_zero", "broker_rejected", "stale_decision", "halt", "blocked"}
@@ -166,6 +167,145 @@ def read_logs(component: Optional[str] = None, symbol: Optional[str] = None,
         if len(out) >= limit:
             break
     return out
+
+
+def _log_files_newest_first() -> list[Path]:
+    """Return existing `app.jsonl`, `app.jsonl.1` .. `app.jsonl.<_BACKUP_COUNT>` newest first."""
+    p = log_path()
+    files: list[Path] = []
+    if p.is_file():
+        files.append(p)
+    for idx in range(1, _BACKUP_COUNT + 1):
+        cand = p.with_name(f"{p.name}.{idx}")
+        if cand.is_file():
+            files.append(cand)
+    return files
+
+
+def read_logs_window(
+    *,
+    window_minutes: int = 1440,
+    component: Optional[str] = None,
+    symbol: Optional[str] = None,
+    level: Optional[str] = None,
+    flow_id: Optional[str] = None,
+    run_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+    event: Optional[str] = None,
+    q: Optional[str] = None,
+    exclude_events: Optional[set[str]] = None,
+    offset: int = 0,
+    limit: int = 200,
+    max_scan_events: int = 120_000,
+) -> dict[str, Any]:
+    """Scan `app.jsonl` and rotated `.1..N` newest-first within `window_minutes`, stopping early on cutoff.
+
+    Returns paginated filtered `logs` plus exact window KPI & component counts without transferring
+    the full window to the browser.
+    """
+    from datetime import timedelta
+
+    cutoff_ts = (datetime.now(timezone.utc) - timedelta(minutes=max(1, int(window_minutes)))).timestamp()
+    sym_u = symbol.upper().strip() if symbol else ""
+    lvl = str(level or "").strip().lower()
+    q_low = q.lower().strip() if q else ""
+    excl = exclude_events or set()
+
+    files = _log_files_newest_first()
+    in_window_total = 0
+    errors_in_window = 0
+    warns_in_window = 0
+    last_ts: Optional[str] = None
+    comp_counts: dict[str, int] = {}
+    symbols_seen: set[str] = set()
+    matched_total = 0
+    page: list[dict] = []
+    scanned = 0
+    truncated = False
+    files_scanned = 0
+    stop_all = False
+
+    for fp in files:
+        if stop_all:
+            break
+        files_scanned += 1
+        try:
+            lines = fp.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except Exception:  # noqa: BLE001
+            continue
+        for line in reversed(lines):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception:  # noqa: BLE001
+                continue
+            if not isinstance(rec, dict):
+                continue
+            ts_val = _ts_of(rec)
+            if ts_val is not None and ts_val < cutoff_ts:
+                stop_all = True
+                break
+            scanned += 1
+            if scanned > max_scan_events:
+                truncated = True
+                stop_all = True
+                break
+            if excl and str(rec.get("event") or "") in excl:
+                continue
+            in_window_total += 1
+            if last_ts is None:
+                last_ts = str(rec.get("ts") or "")
+            rlvl = str(rec.get("level") or "info").lower()
+            if rlvl == "error":
+                errors_in_window += 1
+            elif rlvl == "warn":
+                warns_in_window += 1
+            rcomp = str(rec.get("component") or "—")
+            comp_counts[rcomp] = comp_counts.get(rcomp, 0) + 1
+            rsym = str(rec.get("symbol") or "").upper()
+            if rsym and rsym != "ALL":
+                symbols_seen.add(rsym)
+
+            if component and rec.get("component") != component:
+                continue
+            if sym_u and rsym != sym_u:
+                continue
+            if lvl == "warn+" and rlvl not in ("warn", "error"):
+                continue
+            if lvl and lvl != "warn+" and rlvl != lvl:
+                continue
+            if flow_id and str(rec.get("flow_id") or "") != flow_id:
+                continue
+            if run_id and str(rec.get("run_id") or "") != run_id:
+                continue
+            if request_id and str(rec.get("request_id") or "") != request_id:
+                continue
+            if event and str(rec.get("event") or "") != event:
+                continue
+            if q_low and q_low not in line.lower():
+                continue
+            if matched_total >= offset and len(page) < limit:
+                page.append(rec)
+            matched_total += 1
+
+    return {
+        "logs": page,
+        "total": matched_total,
+        "offset": offset,
+        "limit": limit,
+        "truncated": truncated,
+        "files_scanned": files_scanned,
+        "last_ts": last_ts,
+        "symbols": sorted(symbols_seen),
+        "component_counts": comp_counts,
+        "window_counts": {
+            "total": in_window_total,
+            "errors": errors_in_window,
+            "warnings": warns_in_window,
+        },
+    }
 
 
 def _ts_of(rec: dict) -> Optional[float]:

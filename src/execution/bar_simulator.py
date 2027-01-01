@@ -177,6 +177,7 @@ def simulate_selected(
         op = float(b["open"])
         hi = float(b["high"])
         lo = float(b["low"])
+        cl = float(b.get("close", op))
         b_ts = int(b["open_time"])
         bar_idx = j - fill_idx + 1
 
@@ -214,7 +215,12 @@ def simulate_selected(
             break
 
         # 2) One-shot partial TP + breakeven + runner TP upgrade (triggers once)
+        # Skip One-Shot when resting orig_tp is already at or closer than trigger_r
+        # (e.g. 1h_4h RR=1.3 < trigger_r=1.5), matching PaperBroker & exchange OCO where orig_tp fills 100%.
+        tp_before_one_shot = False
         if os_enabled and (not partial_done) and os_trigger_price is not None:
+            tp_before_one_shot = (orig_tp <= os_trigger_price) if side == "long" else (orig_tp >= os_trigger_price)
+        if os_enabled and (not partial_done) and (not tp_before_one_shot) and os_trigger_price is not None:
             hit_trig = (hi >= os_trigger_price) if side == "long" else (lo <= os_trigger_price)
             if hit_trig:
                 partial_done = True
@@ -236,11 +242,17 @@ def simulate_selected(
                     "new_tp": round(float(new_tp), 8),
                     "trigger_r": os_trigger_r,
                 }
-                # Check if same bar also reaches the upgraded runner TP
+                # Check if same bar also reaches the upgraded runner TP or closes back through BE SL
                 hit_tp_now = (hi >= cur_tp) if side == "long" else (lo <= cur_tp)
                 if hit_tp_now:
                     exit_price = cur_tp
                     exit_reason = "tp"
+                    closed_i = j
+                    break
+                be_rev = (cl <= cur_sl) if side == "long" else (cl >= cur_sl)
+                if be_rev:
+                    exit_price = (cur_sl - slip) if side == "long" else (cur_sl + slip)
+                    exit_reason = "be"
                     closed_i = j
                     break
                 continue

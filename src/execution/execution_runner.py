@@ -523,6 +523,22 @@ class ExecutionRunner:
                       decision_ref=view.decision_ref, release=intent.release, side=intent.side,
                       kept_pending=(self._pending or {}).get("execution_ref"))
             return
+        expires_ts = None
+        limit_price = None
+        if intent.order_type == "limit":
+            limit_price = float(intent.limit_price if intent.limit_price is not None else intent.entry_ref)
+            # P1-3: Real Live compares against wall-clock `now`, so anchor expiry to bar cutoff
+            # (view.ts + bar_ms); Paper compares bar open_time directly.
+            anchor_ts = int(view.ts) + (self.bar_ms if self.mode == "live" else 0)
+            expires_ts = anchor_ts + int(intent.pending_timeout_min) * 60_000
+            if self.mode == "live" and bar_ts > 0 and bar_ts >= expires_ts:
+                self._watermark_ts = view.ts
+                self.last_error = "limit_expired"
+                self._log("order_skipped", level="warn", reason="limit_expired",
+                          decision_ref=view.decision_ref, decision_ts=view.ts,
+                          expires_ts=expires_ts, bar_ts=bar_ts,
+                          kept_pending=(self._pending or {}).get("execution_ref"))
+                return
         # Validate sizing, price-band preflight, and idempotency BEFORE cancelling any
         # existing pending order so an unexecutable new intent never destroys a good resting order.
         sp = self.sizing(intent)
@@ -637,15 +653,9 @@ class ExecutionRunner:
         self.ledger.record_submitted(execution_ref, view, intent, sp.qty, mode=self.mode)
         bside = "BUY" if intent.side == "LONG" else "SELL"
         client_order_id = make_client_order_id(execution_ref)
-        expires_ts = None
-        limit_price = None
         try:
             if intent.order_type == "limit":
-                limit_price = float(intent.limit_price if intent.limit_price is not None else intent.entry_ref)
-                # P1-3: Real Live compares against wall-clock `now`, so anchor expiry to bar cutoff
-                # (view.ts + bar_ms); Paper compares bar open_time directly.
-                anchor_ts = int(view.ts) + (self.bar_ms if self.mode == "live" else 0)
-                expires_ts = anchor_ts + int(intent.pending_timeout_min) * 60_000
+                assert limit_price is not None
                 limit_kwargs: dict[str, Any] = {
                     "stop_loss": intent.stop_loss,
                     "take_profit": intent.take_profit,

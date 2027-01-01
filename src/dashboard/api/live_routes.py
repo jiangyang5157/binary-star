@@ -26,6 +26,7 @@ from src.execution.live_registry import (
     live_available,
     live_status,
     paper_status,
+    recheck_stopped_live,
     start_live,
     start_paper_live,
     stop_live,
@@ -496,6 +497,20 @@ def dashboard_paper_replay(
     except Exception as e:  # noqa: BLE001
         _common._action(request, "action_error", level="error", action="paper_replay",
                         symbol=symbol.upper(), error=str(e)[:300])
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/live/recheck")
+async def dashboard_live_recheck(request: Request, symbol: str = Query(...)) -> dict:
+    """Re-probe a stopped unresolved symbol against Binance and unlock UI if now flat."""
+    sym = symbol.upper()
+    try:
+        out = await asyncio.to_thread(recheck_stopped_live, sym)
+        _common._action(request, "live_recheck", symbol=sym, resolved=out.get("resolved"))
+        return out
+    except Exception as e:  # noqa: BLE001
+        _common._action(request, "action_error", level="error", action="live_recheck",
+                        symbol=sym, error=str(e)[:300])
         raise HTTPException(status_code=400, detail=str(e))
 
 

@@ -357,15 +357,24 @@
     ctx.textAlign = "right";
     ctx.fillText("as of", xCut - 5, 12);
 
-    // Hover readout (OHLC/volume from the displayed 1h bar).
+    // Hover readout: invert cursor X -> timestamp and binary-search nearest bar (gap-safe for XAUT weekends).
     var tip = state.host && state.host.querySelector("#fv-price-tip");
     canvas.onmousemove = function (ev) {
-      if (!tip) return;
+      if (!tip || !n) return;
       var r = canvas.getBoundingClientRect();
       var px = ev.clientX - r.left;
-      var idx = Math.floor((px - left) / slot);
-      if (idx < 0 || idx >= n) { tip.hidden = true; return; }
-      var b = bars[idx];
+      if (px < left - slot || px > right + slot) { tip.hidden = true; return; }
+      var tHover = td.t0 + ((px - left) / Math.max(1, plotW)) * (td.tMax - td.t0);
+      var loI = 0, hiI = n - 1;
+      while (loI < hiI) {
+        var mid = (loI + hiI) >> 1;
+        if (bars[mid].ts < tHover) loI = mid + 1;
+        else hiI = mid;
+      }
+      var best = loI;
+      if (loI > 0 && Math.abs(bars[loI - 1].ts - tHover) < Math.abs(bars[loI].ts - tHover)) best = loI - 1;
+      var b = bars[best];
+      if (Math.abs(xOf(b.ts) - px) > Math.max(slot * 0.75, 8)) { tip.hidden = true; return; }
       tip.innerHTML = "<b>" + esc(fmtTs(b.ts)) + "</b>" +
         "<div>O " + fmtPrice(b.open) + " &nbsp; H " + fmtPrice(b.high) + "</div>" +
         "<div>L " + fmtPrice(b.low) + " &nbsp; C " + fmtPrice(b.close) + "</div>" +
@@ -393,7 +402,7 @@
     var q10 = target.available ? num(target.display.q10) : null;
     var q50 = target.available ? num(target.display.q50) : null;
     var q90 = target.available ? num(target.display.q90) : null;
-    if (q10 != null) { fin.push(q10); fin.push(q90); }
+    [q10, q50, q90].forEach(function (qv) { if (qv != null) fin.push(qv); });
     if (!fin.length) {
       ctx.fillStyle = C.muted;
       ctx.font = "12px sans-serif";
@@ -406,7 +415,8 @@
     lo -= span * 0.12; hi += span * 0.12;
     lo = Math.max(0, lo);
     var Y = function (v) { return top + (hi - v) / (hi - lo) * (bottom - top); };
-    var isRange = target.display && target.display.unit === "high_low_span_pct";
+    var unit = (target.display && target.display.unit) || (hist && hist.unit) || "";
+    var isRange = unit === "high_low_span_pct";
 
     ctx.strokeStyle = C.grid;
     ctx.font = "10px sans-serif";
@@ -426,25 +436,36 @@
       ctx.setLineDash([]);
     }
 
-    // Realized trailing-target history.
+    // Realized trailing-target history (split contiguous runs so interior nulls break cleanly).
     var color = isRange ? C.gold : C.info;
-    var pts = [];
+    var runs = [], curRun = [];
     for (i = 0; i < vals.length && i < bars.length; i++) {
-      if (vals[i] == null || !isFinite(Number(vals[i]))) continue;
-      pts.push([xOf(bars[i].ts), Y(Number(vals[i]))]);
+      if (vals[i] == null || !isFinite(Number(vals[i]))) {
+        if (curRun.length) { runs.push(curRun); curRun = []; }
+        continue;
+      }
+      curRun.push([xOf(bars[i].ts), Y(Number(vals[i]))]);
     }
-    if (pts.length) {
+    if (curRun.length) runs.push(curRun);
+    if (runs.length) {
       var grad = ctx.createLinearGradient(0, top, 0, bottom);
       grad.addColorStop(0, isRange ? "rgba(212,163,72,.17)" : "rgba(74,143,224,.17)");
       grad.addColorStop(1, "rgba(11,15,22,0)");
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], bottom);
-      pts.forEach(function (p) { ctx.lineTo(p[0], p[1]); });
-      ctx.lineTo(pts[pts.length - 1][0], bottom);
-      ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
-      ctx.beginPath();
-      pts.forEach(function (p, k) { if (k) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
-      ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 1;
+      runs.forEach(function (pts) {
+        if (pts.length > 1) {
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], bottom);
+          pts.forEach(function (p) { ctx.lineTo(p[0], p[1]); });
+          ctx.lineTo(pts[pts.length - 1][0], bottom);
+          ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+          ctx.beginPath();
+          pts.forEach(function (p, k) { if (k) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
+          ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 1;
+        } else {
+          ctx.fillStyle = color;
+          ctx.beginPath(); ctx.arc(pts[0][0], pts[0][1], 2, 0, Math.PI * 2); ctx.fill();
+        }
+      });
     }
 
     // Forecast at its true horizon endpoint: a quantile bar, not a price path.

@@ -331,8 +331,11 @@ class _FakeOtocoClient:
 
 
 def _patch_otoco_context(monkeypatch, cfg):
+    from pathlib import Path
+    from src.store.paths import data_root_for
     monkeypatch.setattr(otoco_submit, "load_system_config", lambda: cfg)
     monkeypatch.setattr(otoco_submit.live_loop_module, "live_available", lambda: True)
+    monkeypatch.setenv("BINARYSTAR_LOCK_DIR", str(Path(data_root_for(cfg)) / "_test_locks"))
 
 
 def test_submit_otoco_uses_ticket_qty_without_position_precondition(tmp_path, monkeypatch):

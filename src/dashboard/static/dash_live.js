@@ -58,7 +58,7 @@
     function resolveActiveStage(t) {
       if (!t || !t.in_flight) return null;
       var st = String(t.active_stage || "").toLowerCase();
-      if (st === "feed" || st === "gate" || st === "forecast" || st === "llm") return st;
+      if (st === "feed" || st === "wait_peer" || st === "gate" || st === "forecast" || st === "llm") return st;
       var mins = new Date().getUTCMinutes();
       return mins < 3 ? "llm" : "feed";
     }
@@ -170,11 +170,20 @@
         nodes[1].sub = (cd.kind === "order" ? "ORD CD " : "HOLD CD ") + cdS;
       }
 
+      var lease = (s && s.lease) || {};
+      var leasePaused = lease.status === "held_by_other" || lease.status === "unclean_other";
+      if (leasePaused) {
+        nodes[0].st = "hold"; nodes[0].sub = "LEASE";
+        inFlight = false;
+      }
       if (inFlight && activeStage) {
         flowing = true;
         if (activeStage === "feed") {
           nodes[0].st = "active";
           nodes[0].sub = "SYNC";
+        } else if (activeStage === "wait_peer") {
+          nodes[0].st = "done"; wires[0] = "flow";
+          nodes[1].st = "hold"; nodes[1].sub = "PEER";
         } else if (activeStage === "gate") {
           nodes[0].st = "done"; wires[0] = "flow";
           nodes[1].st = "active"; nodes[1].sub = "CHECK";
@@ -200,7 +209,7 @@
           parts.push('<span class="sp-wire st-' + wc + '" aria-hidden="true"><svg viewBox="0 0 22 10" width="22" height="10"><line class="sp-line" x1="0" y1="5" x2="15" y2="5"/><polygon class="sp-head" points="14,2 21,5 14,8"/></svg></span>');
         }
       }
-      var cls = "strat-pipe" + (flowing ? " is-flowing" : "") + (inFlight ? " is-inflight" : "") + (!running && !pos && !pend ? " is-stopped" : "");
+      var cls = "strat-pipe" + (flowing ? " is-flowing" : "") + (inFlight ? " is-inflight" : "") + ((!running && !pos && !pend) || leasePaused ? " is-stopped" : "");
       return '<div class="' + cls + '" role="group" aria-label="Live strategy pipeline" title="Real-time strategy pipeline driven by pipeline_trace &amp; execution state">' + parts.join("") + '</div>';
     }
     function traceClock(ms) {
@@ -263,7 +272,8 @@
         } else if (g.reasons && g.reasons.length && !llm) {
           bits.push("Gate · " + g.reasons.map(humanizeCode).join(", ") + (g.cutoff_ms ? " · " + traceClock(g.cutoff_ms) : ""));
         }
-      } else if (skip && skip !== "not_macro_boundary" && skip !== "open_position") {
+      }
+      if (skip && skip !== "not_macro_boundary" && skip !== "open_position" && skip !== "light_gate_cooldown" && skip !== "light_gate_filtered") {
         bits.push(humanizeCode(skip));
       }
       if (llm) {
@@ -374,9 +384,11 @@
       var trigP = (os.trigger_price && isFinite(Number(os.trigger_price)) && Number(os.trigger_price) > 0)
         ? Number(os.trigger_price)
         : (osTriggered && riskDist > 1e-12 ? (longSide ? entry + (os.trigger_r || 1) * riskDist : entry - (os.trigger_r || 1) * riskDist) : 0);
+      var osInRange = false;
       if (osEnabled && trigP > 0 && g.hasRange) {
         var osPct = g.pct(trigP);
         if (osPct >= 0 && osPct <= 100) {
+          osInRange = true;
           var osTipTxt = osTriggered
             ? ("One-Shot +" + (os.trigger_r || 1) + "R locked @ " + fmt((os.partial_exit && os.partial_exit.price) || trigP, 2))
             : ("One-Shot +" + (os.trigger_r || 1) + "R (" + Math.round((os.partial_frac || 0.7) * 100) + "% partial + BE): " + fmt(trigP, 2));
@@ -391,7 +403,7 @@
           osHeadHtml = '<span class="badge teal" title="' + esc(osTip) + '">' + esc(osTag) + '</span>';
           midLbl = "1S +" + (os.trigger_r || 1) + "R ✓";
           midCls = "mid be";
-        } else if (trigP > 0) {
+        } else if (trigP > 0 && (!g.hasRange || osInRange)) {
           midLbl = "1S " + fmt(trigP, 2) + laneDistPct(trigP, mark);
           midCls = "mid os";
         }
@@ -569,10 +581,12 @@
       var eqInputVal = isPaper ? ((hasLiveSnap && s.equity_usdt != null) ? eqVal : esc(st.equity)) : eqVal;
       var blk = s.blocked || ""; var blkText = blk === "orphan_position" ? "broker position has no ledger owner — protect/close before trading" : blk === "missing_position" ? "ledger open but broker flat — investigate before trading" : blk === "pending" ? "ledger pending order is unresolved — investigate before trading" : blk;
       var alertHtml = "";
+      var recheckBtn = ' <button type="button" class="btn sm" style="margin-left:8px" data-live-action="recheck" data-symbol="' + esc(sym) + '" title="Re-probe Binance to unlock if closed manually">Re-check exchange</button>';
       if (blk && blk !== "open") alertHtml += '<div class="notice bad" role="alert" style="margin:8px 0"><b>Trading blocked: ' + esc(blk) + '</b> — ' + esc(blkText) + '</div>';
-      if (!running && !stopping && pos) alertHtml += '<div class="notice bad" role="alert" style="margin:8px 0"><b>Loop stopped — ' + (isPaper ? 'paper position still open' : 'position still open') + '</b> ' + esc(pos.side) + ' ' + esc(fmt(pos.qty, 4)) + ' @ ' + esc(fmt(pos.entry, 2)) + '. ' + (isPaper ? 'Paper ledger still holds it; this loop is not managing it.' : 'SL/TP/OCO remain on exchange; this loop is not managing it.') + '</div>';
-      if (!running && !stopping && s.pending) alertHtml += '<div class="notice bad" role="alert" style="margin:8px 0"><b>Loop stopped — pending order still unresolved</b> <span class="mono">' + esc(s.pending) + '</span>. ' + (isPaper ? 'Paper ledger still holds it; this loop is not managing it.' : 'Check Binance / reconcile before starting again.') + '</div>';
+      if (!running && !stopping && pos) alertHtml += '<div class="notice bad" role="alert" style="margin:8px 0"><b>Loop stopped — ' + (isPaper ? 'paper position still open' : 'position still open') + '</b> ' + esc(pos.side) + ' ' + esc(fmt(pos.qty, 4)) + ' @ ' + esc(fmt(pos.entry, 2)) + '. ' + (isPaper ? 'Paper ledger still holds it; this loop is not managing it.' : 'SL/TP/OCO remain on exchange; this loop is not managing it.' + recheckBtn) + '</div>';
+      if (!running && !stopping && s.pending) alertHtml += '<div class="notice bad" role="alert" style="margin:8px 0"><b>Loop stopped — pending order still unresolved</b> <span class="mono">' + esc(s.pending) + '</span>. ' + (isPaper ? 'Paper ledger still holds it; this loop is not managing it.' : 'Check Binance / reconcile before starting again.' + recheckBtn) + '</div>';
       if (s.last_error) alertHtml += '<div class="notice warn" role="alert" style="margin:8px 0"><b>last_error</b> ' + esc(s.last_error) + '</div>';
+      if (s.equity_error && (!s.last_error || String(s.last_error).indexOf(String(s.equity_error)) < 0)) alertHtml += '<div class="notice warn" role="alert" style="margin:8px 0"><b>equity_error</b> ' + esc(s.equity_error) + '</div>';
       var eqLabel = isPaper ? "Paper equity (USDT) · fixed" : "Realtime equity (USDT) · read-only";
       var eqAttrs = "";
       var eqReadonly = " readonly";
@@ -605,8 +619,8 @@
         '<details class="live-config-drawer" data-live-config="' + esc(sym) + '"' + (cfgOpen ? ' open' : '') + '>' +
           '<summary class="live-config-summary"><span>⚙ Config</span><span class="mono muted">' + esc(cfgSummary) + '</span></summary>' +
           '<div class="live-fields">' +
-            '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk %</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="number" min="0.1" max="100" step="0.1" value="' + esc(st.risk) + '" placeholder="1.0" inputmode="decimal" title="One decimal place, >0 and <=100. Blank = 1% default."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
-            '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT <button type="button" class="info-tip" data-tip="Optional: blank = no cap (risk base = equity). Enter e.g. 500 to cap both risk base and max notional.">?</button></label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="number" min="0.01" step="0.01" value="' + esc(st.cap) + '" placeholder="blank = equity"' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div></div>' +
+            '<div class="field tight"><label class="lbl" for="live-risk-' + esc(sym) + '">Risk %</label><input class="input" id="live-risk-' + esc(sym) + '" data-live-input="risk" data-symbol="' + esc(sym) + '" type="text" value="' + esc(st.risk) + '" placeholder="1.0" inputmode="decimal" autocomplete="off" title="One decimal place, >0 and <=100. Blank = 1% default."' + disabled + '><div class="live-risk-error" data-live-risk-error="' + esc(sym) + '">' + esc(riskErr) + '</div></div>' +
+            '<div class="field tight"><label class="lbl" for="live-cap-' + esc(sym) + '">Cap USDT <button type="button" class="info-tip" data-tip="Optional: blank = no cap (risk base = equity). Enter e.g. 500 to cap both risk base and max notional.">?</button></label><input class="input" id="live-cap-' + esc(sym) + '" data-live-input="cap" data-symbol="' + esc(sym) + '" type="text" value="' + esc(st.cap) + '" placeholder="blank = equity" inputmode="decimal" autocomplete="off"' + disabled + '><div class="live-risk-error" data-live-cap-error="' + esc(sym) + '">' + esc(capErr) + '</div></div>' +
           '</div>' +
           runMetaHtml +
         '</details>' +
@@ -676,7 +690,7 @@
       return "Next " + label + " · " + txt;
     }
     var loadSeq = 0;
-    async function load() {
+    async function load(opts) {
       var seq = ++loadSeq;
       var d = await api("/api/live");
       if (seq !== loadSeq) return;
@@ -715,12 +729,17 @@
       presetsHydrated = true;
       var visible = {}; Object.keys(sessions).forEach(function (k) { var x = sessions[k] || {}; if (x.running || x.stopping || x.pending || x.position || (x.mode || "live") === liveMode) visible[k] = x; });
       renderBatchBar(sessions);
-      var secHtml = symbolList.map(function (sym) {
-        return isSymbolEnabled(sym, visible[sym])
-          ? renderSection(sym, visible[sym])
-          : renderDisabledSection(sym);
-      }).join("");
-      document.getElementById("live-sections").innerHTML = secHtml || '<div class="card"><div class="empty">No symbols.</div></div>';
+      var secEl = document.getElementById("live-sections");
+      var ae = document.activeElement;
+      var skipDom = !!(opts && opts.fromPoll && ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && (!secEl || !secEl.contains || secEl.contains(ae)));
+      if (!skipDom) {
+        var secHtml = symbolList.map(function (sym) {
+          return isSymbolEnabled(sym, visible[sym])
+            ? renderSection(sym, visible[sym])
+            : renderDisabledSection(sym);
+        }).join("");
+        secEl.innerHTML = secHtml || '<div class="card"><div class="empty">No symbols.</div></div>';
+      }
       justToggledSym = null;
       renderAccount();
     }
@@ -745,20 +764,28 @@
       var saveBtn = document.getElementById("live-save-preset");
       var startAllBtn = document.getElementById("live-start-all");
       var stopAllBtn = document.getElementById("live-stop-all");
-      if (saveBtn) saveBtn.onclick = function () { savePresets("default"); };
+      if (saveBtn) saveBtn.onclick = function () { savePresets((presetsDoc && presetsDoc.active_preset) || "default"); };
       if (startAllBtn) startAllBtn.onclick = startAllSymbols;
       if (stopAllBtn) stopAllBtn.onclick = stopAllSymbols;
     }
-    function buildOverrides() {
+    function buildOverrides(targets) {
+      var list = Array.isArray(targets) ? targets : symbolList;
       var ov = {};
-      for (var i = 0; i < symbolList.length; i++) {
-        var sym = symbolList[i];
+      for (var i = 0; i < list.length; i++) {
+        var sym = list[i];
+        var st = getState(sym);
+        if (!Array.isArray(targets) && st.enabled === false && (riskErrorFor(sym) || capErrorFor(sym))) {
+          var p0 = (presetsDoc && presetsDoc.symbols && presetsDoc.symbols[sym]) || {};
+          st.risk = p0.risk_pct != null ? String(p0.risk_pct) : "1.0";
+          st.cap = p0.cap_usdt != null ? String(p0.cap_usdt) : "";
+        }
         var err = riskErrorFor(sym) || capErrorFor(sym);
         if (err) throw new Error(sym + ": " + err);
-        var st = getState(sym);
+        var rStr = String(st.risk || "").trim();
+        var cStr = String(st.cap || "").trim();
         ov[sym] = {
-          risk_pct: st.risk === "" ? 1.0 : Number(st.risk),
-          cap_usdt: st.cap === "" ? null : Number(st.cap),
+          risk_pct: rStr === "" ? 1.0 : Number(rStr),
+          cap_usdt: cStr === "" ? null : Number(cStr),
           strategy_mode: "llm",
           enabled: st.enabled !== false,
         };
@@ -779,7 +806,14 @@
         if (btnEl.classList) btnEl.classList.add("is-busy");
       }
       var nextEnabled = !currentlyEnabled;
-      getState(sym).enabled = nextEnabled;
+      var stSym = getState(sym);
+      stSym.enabled = nextEnabled;
+      if (!nextEnabled && (riskErrorFor(sym) || capErrorFor(sym))) {
+        var saved0 = (presetsDoc && presetsDoc.symbols && presetsDoc.symbols[sym]) || {};
+        stSym.risk = saved0.risk_pct != null ? String(saved0.risk_pct) : "1.0";
+        stSym.cap = saved0.cap_usdt != null ? String(saved0.cap_usdt) : "";
+        delete dirty[sym];
+      }
       try {
         var entry = {};
         entry[sym] = {enabled: nextEnabled};
@@ -827,7 +861,7 @@
       });
       if (!targets.length) return;
       var ov;
-      try { ov = buildOverrides(); } catch (e) { alert("Fix inputs first: " + e.message); return; }
+      try { ov = buildOverrides(targets); } catch (e) { alert("Fix inputs first: " + e.message); return; }
       var isPaper = liveMode === "paper";
       if (!isPaper && !liveAvailable) { alert("LIVE not configured — use Paper Live instead."); return; }
       var lines = targets.map(function (s) {
@@ -870,7 +904,12 @@
       var isPaper = liveMode === "paper";
       var err = riskErrorFor(sym); var capErr = capErrorFor(sym);
       if (err || capErr) { alert("Fix inputs first: " + (err || capErr)); return; }
-      var st = getState(sym); var risk = st.risk === "" ? 1.0 : Number(st.risk); var cap = st.cap === "" ? null : Number(st.cap); var strat = "llm";
+      var st = getState(sym);
+      var rStr = String(st.risk || "").trim();
+      var cStr = String(st.cap || "").trim();
+      var risk = rStr === "" ? 1.0 : Number(rStr);
+      var cap = cStr === "" ? null : Number(cStr);
+      var strat = "llm";
       if (isPaper) {
         var eq = 1000;
         if (!window.confirm("START PAPER LIVE for " + sym + " (" + strat.toUpperCase() + ")?\nSame live analysis/decision/risk sizing; simulated fills only; no Binance orders.\nPaper equity $" + eq + "; cap " + (cap == null ? "none (risk base = paper equity)" : "$" + cap) + "; risk " + (risk == null ? "1" : risk) + "% of risk base; separate paper ledger.")) return;
@@ -890,6 +929,19 @@
       }
       try { await api("/api/live/stop?symbol=" + encodeURIComponent(sym), {method: "POST"}); await load(); } catch (e) { alert("Stop failed: " + e.message); }
     }
+    async function recheckSymbol(sym, btnEl) {
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Checking…"; }
+      try {
+        var res = await api("/api/live/recheck?symbol=" + encodeURIComponent(sym), {method: "POST"});
+        await load();
+        if (res && res.still_unresolved) {
+          alert(sym + ": position or pending order is still open on Binance.");
+        }
+      } catch (e) {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = "Re-check exchange"; }
+        alert("Re-check " + sym + " failed: " + e.message);
+      }
+    }
     var sectionsEl = document.getElementById("live-sections");
     sectionsEl.addEventListener("toggle", function (ev) {
       var det = ev.target;
@@ -904,6 +956,7 @@
       var sym = b.getAttribute("data-symbol"); var act = b.getAttribute("data-live-action");
       if (act === "start") startSymbol(sym);
       else if (act === "stop") stopSymbol(sym);
+      else if (act === "recheck") recheckSymbol(sym, b);
     });
     sectionsEl.addEventListener("input", function (ev) {
       var t = ev.target; var kind = t.getAttribute ? t.getAttribute("data-live-input") : null; if (!kind) return;
@@ -938,7 +991,7 @@
       if (document.hidden || livePollInFlight) return;
       var a = document.activeElement; if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return; // don't wipe while editing risk/cap
       livePollInFlight = true;
-      try { await load(); } catch (e) { var u = document.getElementById("live-updated"); if (u) u.textContent = "update failed: " + e.message; }
+      try { await load({fromPoll: true}); } catch (e) { var u = document.getElementById("live-updated"); if (u) u.textContent = "update failed: " + e.message; }
       finally { livePollInFlight = false; }
     }
     window.__livePoll = setInterval(pollLive, 15000);

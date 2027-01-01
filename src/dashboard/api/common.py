@@ -6,8 +6,9 @@ this module — zero reverse/circular imports.
 """
 from __future__ import annotations
 
+import ast
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import Request
 
@@ -147,6 +148,41 @@ def _risk_usdt(o: dict):
         return None
 
 
+def _clean_regime(raw: Any) -> Optional[str]:
+    """Normalize historical stringified Python-dict `attribution.regime` into a compact label."""
+    if raw is None:
+        return None
+    d: Optional[dict[Any, Any]]
+    if isinstance(raw, dict):
+        d = raw
+    else:
+        s = str(raw).strip()
+        if not s or s.lower() == "unknown":
+            return None
+        if not (s.startswith("{") and s.endswith("}")):
+            return s[:60]
+        try:
+            parsed = ast.literal_eval(s)
+            d = parsed if isinstance(parsed, dict) else None
+        except Exception:  # noqa: BLE001
+            return s[:60]
+        if not d:
+            return s[:60]
+    parts: List[str] = []
+    for k in ("trend", "regime", "volatility", "state", "bias"):
+        v = d.get(k)
+        if v not in (None, "", "unknown") and not isinstance(v, (dict, list)):
+            parts.append(str(v))
+    if parts:
+        return " / ".join(parts[:3])
+    for k, v in d.items():
+        if v not in (None, "", "unknown") and not isinstance(v, (dict, list)):
+            parts.append(f"{k}={v}")
+            if len(parts) >= 2:
+                break
+    return " · ".join(parts) if parts else None
+
+
 def _audit_outcome_view(a: dict) -> dict:
     o = a.get("outcome") or {}
     _sel = a.get("selected") or {}
@@ -158,19 +194,25 @@ def _audit_outcome_view(a: dict) -> dict:
     pe = o.get("partial_exit") if isinstance(o.get("partial_exit"), dict) else None
     partial_done = bool(o.get("partial_done") or pe is not None or str(o.get("exit_reason") or "").lower() == "be")
     order_type = str(o.get("order_type") or _oi.get("order_type") or "").lower() or None
+    attr_raw = a.get("attribution")
+    attr = dict(attr_raw) if isinstance(attr_raw, dict) else None
+    regime_label = _clean_regime(attr.get("regime")) if attr is not None else None
+    if attr is not None and regime_label is not None:
+        attr["regime_label"] = regime_label
     return {
         "key": a.get("key"), "ts": int(a.get("ts") or 0), "symbol": a.get("symbol"),
         "source_stage": a.get("source_stage"), "source_key": a.get("source_key") or a.get("decision_key"),
         "release": _sel.get("release"), "strategy": _sel.get("strategy"),
         "priority": _pri, "side": _sel.get("side"),
         "order_type": order_type, "partial_done": partial_done, "partial_exit": pe,
+        "trigger_r": (pe.get("trigger_r") if pe else None),
         "filled": o.get("filled", True),
         "mfe_r": o.get("mfe_r"), "mae_r": o.get("mae_r"),
         "time_to_mfe_bars": o.get("time_to_mfe_bars"),
         "capture_ratio": o.get("capture_ratio"),
         "entry_slippage_r": o.get("entry_slippage_r"),
         "config_fingerprint": a.get("config_fingerprint"),
-        "attribution": a.get("attribution"),
+        "attribution": attr, "regime_label": regime_label,
         "transport": a.get("transport"), "hard_guard_allowed": a.get("hard_guard_allowed"),
         "basis": a.get("basis"), "counterfactual": bool(a.get("counterfactual")),
         "actual": _actual(a), "mode": o.get("mode"), "qty": o.get("qty"),
@@ -210,31 +252,55 @@ def _paper_live_actual_rows(*, include_unfilled: bool = False) -> list:
     return [_audit_outcome_view(p) for p in _paper_live_actual_payloads(include_unfilled=include_unfilled)]
 
 
-def _audit_map(*, paper_payloads: Optional[List[dict]] = None) -> Dict[tuple, dict]:
-    """Precedence: live execution_outcome_audit > paper_live > llm_outcome_audit."""
-    from src.audit.store import dedup_actual_audits, load_llm_audits
+def _audit_maps(*, paper_payloads: Optional[List[dict]] = None) -> Tuple[Dict[tuple, dict], Dict[tuple, dict]]:
+    """Return `(primary_map, counterfactual_map)` keyed by `(symbol, decision_ref)`.
 
+    Primary precedence: live actual (filled > no_fill) > paper_live actual (filled > no_fill) > llm_counterfactual.
+    Including actual `no_fill` prevents rejected/cancelled live orders from falling through to counterfactual TP/BE.
+    """
+    from src.audit.store import dedup_actual_audits, is_filled_audit, load_llm_audits
+    from src.pipeline.execution_outcome_audit import actual_unfilled_payloads
+
+    cf: Dict[tuple, dict] = {}
     m: Dict[tuple, dict] = {}
     syms = _symbols()
-    for a in load_llm_audits(syms, include_unfilled=True):
+    cfg = load_system_config()
+    for a in load_llm_audits(syms, cfg, include_unfilled=True):
         s = str(a.get("symbol") or "").upper()
         k = str(a.get("source_key") or a.get("decision_key") or a.get("decision_ref") or "")
         if s and k:
+            cf[(s, k)] = a
             m[(s, k)] = a
-    for p in (paper_payloads if paper_payloads is not None else _paper_live_actual_payloads()):
+    paper_all = (
+        list(paper_payloads)
+        if paper_payloads is not None
+        else _paper_live_actual_payloads(include_unfilled=True)
+    )
+    # Apply unfilled before filled so filled always wins for the same key within paper/live
+    for p in sorted(paper_all, key=lambda x: 1 if is_filled_audit(x) else 0):
         s = str(p.get("symbol") or "").upper()
         k = str(p.get("source_key") or p.get("decision_key") or p.get("decision_ref") or "")
         if s and k:
             m[(s, k)] = p
-    live_raw = []
+    live_raw: List[dict] = []
     for s in syms:
-        live_raw.extend(artifacts.list_artifacts("execution_outcome_audit", s))
-    for a in dedup_actual_audits(live_raw):
+        live_raw.extend(artifacts.list_artifacts("execution_outcome_audit", s, cfg))
+        try:
+            live_raw.extend(actual_unfilled_payloads(s, cfg=cfg))
+        except Exception:  # noqa: BLE001
+            pass
+    for a in sorted(dedup_actual_audits(live_raw), key=lambda x: 1 if is_filled_audit(x) else 0):
         s = str(a.get("symbol") or "").upper()
         k = str(a.get("source_key") or a.get("decision_key") or a.get("decision_ref") or "")
         if s and k:
             m[(s, k)] = a
-    return m
+    return m, cf
+
+
+def _audit_map(*, paper_payloads: Optional[List[dict]] = None) -> Dict[tuple, dict]:
+    """Precedence: live actual (incl. no_fill) > paper_live actual (incl. no_fill) > llm_outcome_audit."""
+    primary, _ = _audit_maps(paper_payloads=paper_payloads)
+    return primary
 
 
 def _all_decisions() -> List[dict]:
@@ -243,7 +309,7 @@ def _all_decisions() -> List[dict]:
 
     for s in _symbols():
         try:
-            llm_rows = [r for r in (adapt_llm_run(x) for x in list_runs(s)) if r]
+            llm_rows = [r for r in (adapt_llm_run(x, include_errors=True) for x in list_runs(s)) if r]
             rows.extend(llm_rows)
         except Exception:  # noqa: BLE001
             log_event("dashboard", "llm_decision_adapter_error", level="warn", symbol=s)

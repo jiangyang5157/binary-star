@@ -126,7 +126,16 @@ def prepare_chat_request(symbol: str, cfg: Optional[dict] = None, *,
     p = _request_path(sym, request_id, cfg)
     assert p is not None
     p.parent.mkdir(parents=True, exist_ok=True)
-    write_json(p, req)
+    with _CHAT_LOCK:
+        for old_req in list_chat_requests(sym, cfg):
+            if old_req.get("status") == "awaiting_chat" and old_req.get("request_id") != request_id:
+                old_p = _request_path(sym, str(old_req.get("request_id") or ""), cfg)
+                if old_p is not None and old_p.is_file():
+                    old_req["status"] = "superseded"
+                    old_req["superseded_at"] = now_iso()
+                    old_req["superseded_by"] = request_id
+                    write_json(old_p, old_req)
+        write_json(p, req)
     return req
 
 

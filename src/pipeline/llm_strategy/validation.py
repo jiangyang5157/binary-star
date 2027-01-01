@@ -219,8 +219,30 @@ def _level_anchors(inp: dict, entry: float, sl: float, tp: float, atr: Optional[
                  "strength": lv.get("strength")})
     raw_tf = inp.get("timeframe")
     tf_meta: dict[str, Any] = raw_tf if isinstance(raw_tf, dict) else {}
-    micro_iv = str(tf_meta.get("micro") or "15m")
-    macro_iv = str(tf_meta.get("macro") or "1h")
+    obs_tfs_raw = obs.get("timeframes")
+    obs_tfs: dict[str, Any] = obs_tfs_raw if isinstance(obs_tfs_raw, dict) else {}
+    micro_blk = obs_tfs.get("micro")
+    macro_blk = obs_tfs.get("macro")
+    micro_iv = str(
+        tf_meta.get("micro")
+        or (micro_blk.get("timeframe") if isinstance(micro_blk, dict) else None)
+        or ""
+    ).strip()
+    macro_iv = str(
+        tf_meta.get("macro")
+        or (raw_tf if isinstance(raw_tf, str) else None)
+        or (macro_blk.get("timeframe") if isinstance(macro_blk, dict) else None)
+        or ""
+    ).strip()
+    if not micro_iv or not macro_iv:
+        try:
+            from src.pipeline import profile as _profile
+            prof = _profile.active_profile()
+            micro_iv = micro_iv or str(prof.get("micro") or "15m")
+            macro_iv = macro_iv or str(prof.get("macro") or "1h")
+        except Exception:  # noqa: BLE001
+            micro_iv = micro_iv or "15m"
+            macro_iv = macro_iv or "1h"
     prior = levels.get("prior_day") or {}
     for key in ("vah", "val", "poc"):
         add("prior_day_" + key, prior.get(key), "levels.prior_day." + key, f"micro {micro_iv} prior UTC day",
@@ -537,9 +559,17 @@ def _resolve_hard_guard(
     max_fee_r: Optional[float],
     min_rr_gross: Optional[float],
     min_rr_net: Optional[float] = None,
+    *,
+    profile_id: Optional[str] = None,
 ) -> HardGuardConfig:
     try:
-        hg = load_hard_guard_config()
+        if profile_id is not None:
+            try:
+                hg = load_hard_guard_config(profile_id=profile_id)
+            except TypeError:
+                hg = load_hard_guard_config()
+        else:
+            hg = load_hard_guard_config()
     except Exception as exc:  # noqa: BLE001 - fallback for synthetic unit test roots
         from src.utils.run_log import log_event
         log_event("hard_guard", "config_fallback", level="warn", error=str(exc)[:200])
@@ -588,14 +618,15 @@ def check_live_hard_guard(
     now_ms: Optional[int] = None,
     decision_as_of_ms: Optional[int] = None,
     macro_ms: Optional[int] = None,
+    profile_id: Optional[str] = None,
 ) -> dict:
     """Hard safety gate for unattended automated Live execution (not used by manual Tools).
 
     Enforces structural validity (including HOLD), minimum gross & fee-adjusted net RR,
     maximum fee-to-risk drag, stop/limit distance sanity bounds, MARKET staleness TTL,
-    and feasible sizing (qty >= min_order_qty & notional >= MIN_NOTIONAL).
+    LIMIT expiration guard, and feasible sizing (qty >= min_order_qty & notional >= MIN_NOTIONAL).
     """
-    hg = _resolve_hard_guard(max_fee_r, min_rr_gross, min_rr_net)
+    hg = _resolve_hard_guard(max_fee_r, min_rr_gross, min_rr_net, profile_id=profile_id)
     blocks: list[str] = []
     if not isinstance(decision, dict):
         return {"allowed": False, "blocks": ["decision_not_object"]}
@@ -642,6 +673,11 @@ def check_live_hard_guard(
             if vh is not None and vh > max_valid_h + 1e-9:
                 vh_str = str(int(vh)) if float(vh).is_integer() else f"{vh:g}"
                 blocks.append(f"limit_valid_too_long:{vh_str}h>{max_valid_h:g}h")
+            if vh is not None and now_ms is not None and decision_as_of_ms is not None:
+                expires_at_ms = int(decision_as_of_ms) + int(round(float(vh) * 3_600_000))
+                if int(now_ms) >= expires_at_ms:
+                    over_sec = int((int(now_ms) - expires_at_ms) / 1000)
+                    blocks.append(f"limit_expired:{over_sec}s")
 
     if action == "MARKET" and now_ms is not None and decision_as_of_ms is not None:
         age_sec = (int(now_ms) - int(decision_as_of_ms)) / 1000.0

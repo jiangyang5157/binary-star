@@ -37,10 +37,14 @@
       if (dm) { prof = prof || dm[1]; tf = dm[1].replace("_", "/"); }
     }
     var tfEl = document.getElementById("app-tf");
-    if (tfEl && tf) {
-      tfEl.textContent = tf;
-      if (prof) tfEl.setAttribute("data-profile", prof);
-      tfEl.title = "Active timeframe profile: " + (prof || tf) + " (read-only; set via --timeframe / --data-root at server start)";
+    var tfMob = document.getElementById("app-tf-mobile");
+    if (tf) {
+      [tfEl, tfMob].forEach(function (el) {
+        if (!el) return;
+        el.textContent = tf;
+        if (prof) el.setAttribute("data-profile", prof);
+        el.title = "Active timeframe profile: " + (prof || tf) + " (read-only; set via --timeframe / --data-root at server start)";
+      });
     }
     var tfRow = tfEl ? tfEl.parentElement : null;
     if (tfRow && Array.isArray(m.peers) && m.peers.length) {

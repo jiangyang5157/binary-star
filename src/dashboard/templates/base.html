@@ -42,7 +42,11 @@
   </aside>
 
   <main id="main" class="main-col" tabindex="-1">
-    <button class="icon-btn burger" id="app-burger" title="菜单" aria-label="菜单">☰</button>
+    <header class="mobile-topbar">
+      <button class="icon-btn burger" id="app-burger" title="菜单" aria-label="菜单">☰</button>
+      <span class="mobile-brand">BinaryStar</span>
+      <span class="tf-badge" id="app-tf-mobile" data-profile="{{ timeframe_profile or '' }}">{{ timeframe_label or '—' }}</span>
+    </header>
     <div class="wrap">
       {% block content %}{% endblock %}
     </div>

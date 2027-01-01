@@ -7,6 +7,11 @@
   <span class="hint">event stream · {{ data_root }}/logs/app.jsonl · read-only</span>
   <span class="spacer"></span>
   <div class="lg-head-actions">
+    <label class="toggle-pill" for="lg-hide-noisy" title="Hide repetitive account_equity polling events">
+      <input type="checkbox" id="lg-hide-noisy">
+      <span class="toggle-pill-track" aria-hidden="true"><span class="toggle-pill-thumb"></span></span>
+      <span class="toggle-pill-label">Hide noisy</span>
+    </label>
     <label class="toggle-pill" for="lg-auto">
       <input type="checkbox" id="lg-auto">
       <span class="toggle-pill-track" aria-hidden="true"><span class="toggle-pill-thumb"></span></span>
@@ -19,7 +24,7 @@
 <div class="grid grid-4" id="lg-kpis"></div>
 <section class="card" style="margin-top:16px">
   <div class="filters lg-filters">
-    <div class="field tight"><label class="lbl" for="lg-window">窗口</label><select class="input" id="lg-window"><option value="60" selected>最近 1 小时</option><option value="360">最近 6 小时</option><option value="1440">最近 24 小时</option><option value="10080">最近 7 天</option></select></div>
+    <div class="field tight"><label class="lbl" for="lg-window">Window</label><select class="input" id="lg-window"><option value="60" selected>Last 1h</option><option value="360">Last 6h</option><option value="1440">Last 24h</option><option value="10080">Last 7d</option></select></div>
     <div class="field tight"><label class="lbl" for="lg-level">Level</label><select class="input" id="lg-level"><option value="">All</option><option value="info">info</option><option value="warn">warn</option><option value="error">error</option><option value="warn+">warn + error</option></select></div>
     <div class="field tight"><label class="lbl" for="lg-symbol">Symbol</label><select class="input" id="lg-symbol"><option value="">All</option></select></div>
     <div class="field grow"><label class="lbl" for="lg-q">Search</label><input class="input" id="lg-q" placeholder="event / component / message / flow…"></div>

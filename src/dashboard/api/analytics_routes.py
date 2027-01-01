@@ -6,8 +6,10 @@ so module-level monkeypatches in unit tests apply uniformly.
 from __future__ import annotations
 
 import glob
+import os
 import time
 from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -66,8 +68,72 @@ def _last_kline_ts(symbol: str, interval: str, cfg: dict) -> Optional[int]:
     return None
 
 
+def _parse_file_ts_ms(name: Optional[str]) -> Optional[int]:
+    if not name:
+        return None
+    s = str(name).strip()
+    try:
+        dt = datetime.strptime(s[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def _profile_override_paths(profile_id: str) -> Dict[str, List[str]]:
+    """Inspect `config/timeframes/<profile_id>/*.yaml` to report overridden config leaf keys."""
+    import yaml
+    from src.utils.path_utils import resolve_project_root
+
+    out: Dict[str, List[str]] = {}
+    if not profile_id:
+        return out
+    base_dir = Path(resolve_project_root()) / "config" / "timeframes" / profile_id
+    if not base_dir.is_dir():
+        return out
+
+    def _flatten(obj: Any, prefix: str = "") -> List[str]:
+        if not isinstance(obj, dict):
+            return [prefix] if prefix else []
+        keys_out: List[str] = []
+        for k, v in obj.items():
+            nxt = f"{prefix}.{k}" if prefix else str(k)
+            if isinstance(v, dict) and v:
+                keys_out.extend(_flatten(v, nxt))
+            else:
+                keys_out.append(nxt)
+        return keys_out
+
+    for name in ("llm_strategy", "execution", "observation"):
+        p = base_dir / f"{name}.yaml"
+        if p.is_file():
+            try:
+                doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+                if isinstance(doc, dict) and doc:
+                    out[name] = sorted(_flatten(doc))
+            except Exception:  # noqa: BLE001
+                pass
+    return out
+
+
+def _provider_key_configured(provider: Optional[str]) -> Optional[bool]:
+    p = str(provider or "").strip().lower()
+    if not p:
+        return None
+    env_map = {
+        "gemini": ("GEMINI_API_KEY",),
+        "deepseek": ("DEEPSEEK_API_KEY",),
+        "openai": ("OPENAI_API_KEY",),
+        "anthropic": ("ANTHROPIC_API_KEY",),
+    }
+    candidates = env_map.get(p)
+    if not candidates:
+        return None
+    return any(bool(os.environ.get(k, "").strip()) for k in candidates)
+
+
 def _forecast_freshness(symbol: str, root: Path, cfg: Optional[dict] = None) -> dict:
-    """Fast filename-only TimesFM forecast coverage check for one symbol."""
+    """Fast filename-only TimesFM forecast coverage & freshness check for one symbol."""
+    from src.pipeline import profile as _profile
     from src.pipeline.forecast.contract import standard_forecast_spec_ids
     from src.pipeline.forecast.view import view_targets_for_cfg
 
@@ -82,10 +148,23 @@ def _forecast_freshness(symbol: str, root: Path, cfg: Optional[dict] = None) -> 
             if files:
                 ready += 1
                 latest_names.append(files[-1].name[:16])
+    last_name = max(latest_names) if latest_names else None
+    last_ms = _parse_file_ts_ms(last_name)
+    age_hours = round(max(0.0, (time.time() * 1000.0 - last_ms) / 3_600_000.0), 2) if last_ms is not None else None
+    macro_hours = 1.0
+    try:
+        prof = _profile.active_profile(cfg) if cfg is not None else _profile.active_profile()
+        macro_hours = max(1.0, interval_ms(str(prof.get("macro") or "1h")) / 3_600_000.0)
+    except Exception:  # noqa: BLE001
+        pass
+    stale = bool(age_hours is not None and age_hours > max(2.5, 2.0 * macro_hours))
     return {
         "targets_ready": ready,
         "targets_total": len(specs),
-        "last": max(latest_names) if latest_names else None,
+        "last": last_name,
+        "last_ms": last_ms,
+        "age_hours": age_hours,
+        "stale": stale,
     }
 
 
@@ -96,16 +175,23 @@ def dashboard_audits(
     basis: str = Query("all", pattern="^(all|llm|actual)$"),
     mode: str = Query("", pattern="^(|live|paper)$"),
     limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
 ) -> dict:
+    from src.pipeline import profile as _profile
+
+    cfg = load_system_config()
+    prof = _profile.active_profile(cfg)
+    os_cfg = load_one_shot_exit_config()
     syms = _common._symbols()
     rows: list[dict[str, Any]] = []
     if basis in ("all", "llm"):
-        rows.extend(_common._audit_outcome_view(a) for a in load_llm_audits(syms, include_unfilled=True))
+        rows.extend(_common._audit_outcome_view(a) for a in load_llm_audits(syms, cfg, include_unfilled=True))
     if basis in ("all", "actual"):
         actuals = load_actual_audits(
             syms,
-            include_live=True,
-            include_paper=True,
+            cfg,
+            include_live=(mode != "paper"),
+            include_paper=(mode != "live"),
             include_unfilled=True,
             on_paper_error=_common._log_paper_audit_error,
         )
@@ -119,6 +205,7 @@ def dashboard_audits(
         rows = [r for r in rows if str(r.get("mode") or "") == mode]
     filled_limits = sum(1 for r in rows if r.get("order_type") == "limit" and is_filled_audit(r))
     no_fill_n = sum(1 for r in rows if r.get("exit_reason") == "no_fill")
+    unfilled_limits = sum(1 for r in rows if r.get("exit_reason") == "no_fill" and r.get("order_type") == "limit")
     counts = {
         "all": len(rows),
         "llm": sum(1 for r in rows if r.get("basis") == "llm_counterfactual"),
@@ -129,13 +216,20 @@ def dashboard_audits(
         "manual_n": sum(1 for r in rows if r.get("exit_reason") == "manual"),
         "timeout_n": sum(1 for r in rows if r.get("exit_reason") == "timeout"),
         "no_fill_n": no_fill_n,
-        "limit_fill_rate": round(filled_limits / (filled_limits + no_fill_n), 4) if (filled_limits + no_fill_n) else None,
+        "limit_fill_rate": round(filled_limits / (filled_limits + unfilled_limits), 4) if (filled_limits + unfilled_limits) else None,
         "partial_n": sum(1 for r in rows if r.get("partial_done")),
     }
     ab = "executed_order (actual " + (mode if mode else "paper/live") + ")" if mode else "executed_order (paper/live)"
     return {
-        "total": len(rows), "rows": rows[:limit], "symbols": syms, "limit": limit,
+        "total": len(rows), "rows": rows[offset:offset + limit], "symbols": syms,
+        "limit": limit, "offset": offset,
         "basis": basis, "mode": mode or "all", "counts": counts, "actual_basis": ab,
+        "profile": {
+            "id": prof.get("id"),
+            "micro": prof.get("micro"),
+            "macro": prof.get("macro"),
+            "one_shot_trigger_r": (os_cfg.trigger_r if os_cfg is not None else 1.0),
+        },
     }
 
 
@@ -202,8 +296,8 @@ def dashboard_performance(
     if basis in ("actual", "all"):
         actuals = load_actual_audits(
             syms,
-            include_live=True,
-            include_paper=True,
+            include_live=(mode != "paper"),
+            include_paper=(mode != "live"),
             include_unfilled=True,
             on_paper_error=_common._log_paper_audit_error,
         )
@@ -219,7 +313,12 @@ def dashboard_performance(
     rows, unfilled_rows = split_filled_and_unfilled(all_rows)
     no_fill_n = len(unfilled_rows)
     filled_limits = sum(1 for r in rows if r.get("order_type") == "limit")
-    limit_fill_rate = round(filled_limits / (filled_limits + no_fill_n), 4) if (filled_limits + no_fill_n) else None
+    unfilled_limits = sum(1 for r in unfilled_rows if r.get("order_type") == "limit")
+    limit_fill_rate = (
+        round(filled_limits / (filled_limits + unfilled_limits), 4)
+        if (filled_limits + unfilled_limits)
+        else None
+    )
     rows.sort(key=lambda r: int(r.get("exit_ts") or r.get("ts") or 0))
     rs = [float(r.get("pnl_r") or 0.0) for r in rows]
     n = len(rows)
@@ -401,8 +500,11 @@ def dashboard_data() -> dict:
                 "provider": fb_cfg.get("provider"),
                 "model": fb_cfg.get("model"),
                 "reasoning_effort": fb_cfg.get("reasoning_effort"),
+                "api_key_configured": _provider_key_configured(fb_cfg.get("provider")),
             },
+            "api_key_configured": _provider_key_configured(llm_cfg.get("provider")),
         },
+        "overrides": _profile_override_paths(str(prof.get("id") or "")),
         "light_gate": {
             **lg.to_dict(),
             "order_cooldown_hours": round(lg.order_cooldown_ms(macro_ms) / 3_600_000.0, 2),
@@ -455,19 +557,32 @@ def dashboard_data() -> dict:
     paper_root = paper_live_root(cfg)
     for s in _common._symbols():
         obs = sorted(glob.glob(str(root / s / "observation" / "*.json")))
+        actual_all_sym = load_actual_audits(
+            [s], cfg, include_live=True, include_paper=True, include_unfilled=True,
+            with_bars=False, on_paper_error=_common._log_paper_audit_error,
+        )
+        actual_filled_sym, actual_unfilled_sym = split_filled_and_unfilled(actual_all_sym)
         dec_counts = {
             "llm_outcome_audit": len(load_llm_audits([s], cfg, include_unfilled=True)),
             "execution_outcome_audit": len(
                 dedup_actual_audits(artifacts.list_artifacts("execution_outcome_audit", s, cfg))
             ),
+            "actual_audits_total": len(actual_all_sym),
+            "actual_filled": len(actual_filled_sym),
+            "actual_unfilled": len(actual_unfilled_sym),
+            "actual_paper": sum(1 for a in actual_all_sym if str((a.get("outcome") or {}).get("mode") or "").lower() == "paper"),
         }
         dec_counts["llm_strategy_run"] = len(glob.glob(str(root / s / "llm_strategy_run" / "*.json")))
         led = ExecutionLedger(s, root=root)
         paper_led = ExecutionLedger(s, root=paper_root)
+        obs_first = Path(obs[0]).name[:15] if obs else None
+        obs_last = Path(obs[-1]).name[:15] if obs else None
         out["symbols"][s] = {
             "observations": len(obs),
-            "first": Path(obs[0]).name[:15] if obs else None,
-            "last": Path(obs[-1]).name[:15] if obs else None,
+            "first": obs_first,
+            "last": obs_last,
+            "first_ms": _parse_file_ts_ms(obs_first),
+            "last_ms": _parse_file_ts_ms(obs_last),
             "raw_last_micro": _last_kline_ts(s, micro_iv, cfg),
             "raw_last_macro": _last_kline_ts(s, macro_iv, cfg),
             "forecast": _forecast_freshness(s, root, cfg),

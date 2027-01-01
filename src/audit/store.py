@@ -99,7 +99,11 @@ def active_llm_audit_params_hash(symbol: str, cfg: Optional[dict] = None) -> str
     macro_minutes = int(prof.get("macro_minutes") or (interval_ms(str(prof["macro"])) // 60_000))
     to_raw = prof.get("audit_timeout_macro_bars")
     timeout_macro_bars = int(to_raw) if to_raw is not None else 72
-    os_cfg = load_one_shot_exit_config()
+    prof_id = str(prof.get("id") or "").strip() or None
+    try:
+        os_cfg = load_one_shot_exit_config(profile_id=prof_id)
+    except TypeError:
+        os_cfg = load_one_shot_exit_config()
     ep_sig = {"one_shot": asdict(os_cfg)} if (os_cfg is not None and getattr(os_cfg, "enabled", False)) else {"one_shot_enabled": False}
     return keys.canon_hash({
         "audit_params": keys.audit_params_hash(symbol),
@@ -344,10 +348,14 @@ def load_actual_audits(
         paper_dedup = load_paper_actual_audits(
             syms, cfg, include_unfilled=include_unfilled, with_bars=with_bars, on_error=on_paper_error
         )
-        # Keep separate namespaces cleanly; dedup_actual_audits protects against accidental duplicate refs
-        seen_live = {_actual_logical_key(a) for a in live_dedup}
+        # Keep Live and Paper namespaces distinct by including mode in the cross-ledger key
+        seen_live = {
+            (_actual_logical_key(a), str((a.get("outcome") or {}).get("mode") or "live").strip().lower())
+            for a in live_dedup
+        }
         for p in paper_dedup:
-            if _actual_logical_key(p) not in seen_live:
+            p_mode = str((p.get("outcome") or {}).get("mode") or "paper").strip().lower()
+            if (_actual_logical_key(p), p_mode) not in seen_live:
                 combined.append(p)
 
     if ts_from is None and ts_to is None:

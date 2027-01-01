@@ -26,6 +26,8 @@
     <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn sm" id="a2-refresh">Refresh</button></div>
     <div class="field tight"><span class="lbl">&nbsp;</span><button class="btn primary sm" id="a2-run" title="Run 0-LLM {{ timeframe_micro or '15m' }} counterfactual audit on persisted LLM runs (selected symbol or all symbols)">Run LLM Audit</button></div>
     <span class="small muted" id="a2-note"></span>
+    <span class="spacer"></span>
+    <span class="small muted" id="a2-count">—</span>
   </div>
 </section>
 <section class="card" style="padding:0;overflow:hidden;margin-top:16px">
@@ -41,11 +43,12 @@
         <th>Outcome</th>
         <th class="num">R</th>
         <th>Basis</th>
-        <th>Bars</th>
+        <th class="num">Bars</th>
       </tr>
     </thead>
     <tbody id="a2-body"><tr><td colspan="10" class="muted">Loading…</td></tr></tbody>
   </table></div>
+  <div class="pager" id="a2-pager"></div>
 </section>
 <div class="section-head"><h2>Detail</h2><span class="hint">Execution legs, One-Shot timeline &amp; audit payload</span></div>
 <section class="card" id="a2-detail"><div class="empty">Click an audit row to inspect full details.</div></section>

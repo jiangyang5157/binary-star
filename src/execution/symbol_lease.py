@@ -47,6 +47,9 @@ _LEASE_FDS: dict[tuple[str, str], tuple[int, Path, dict[str, Any]]] = {}
 
 
 def _default_lock_dir() -> Path:
+    env_dir = os.environ.get("BINARYSTAR_LOCK_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
     return Path(resolve_project_root()) / "data" / ".account_locks"
 
 
@@ -185,17 +188,17 @@ def unregister_peer(
     key = (acct, sym, pid_str)
     with _LOCK:
         entry = _PEER_FDS.pop(key, None)
-    if entry is None:
-        return
-    fd, _path = entry
-    try:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-    except OSError:
-        pass
-    try:
-        os.close(fd)
-    except OSError:
-        pass
+        if entry is None:
+            return
+        fd, _path = entry
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 def active_peers(
@@ -341,22 +344,22 @@ def release_trade_lease(
         if profile_id and meta.get("profile") != str(profile_id):
             return
         _LEASE_FDS.pop(key, None)
-    if clear_breadcrumb:
-        bc = _last_claim_path(acct, sym, lock_dir=lock_dir)
+        if clear_breadcrumb:
+            bc = _last_claim_path(acct, sym, lock_dir=lock_dir)
+            try:
+                cur_bc = read_json(bc)
+                if not isinstance(cur_bc, dict) or cur_bc.get("profile") == meta.get("profile"):
+                    bc.unlink(missing_ok=True)
+            except OSError:
+                pass
         try:
-            cur_bc = read_json(bc)
-            if not isinstance(cur_bc, dict) or cur_bc.get("profile") == meta.get("profile"):
-                bc.unlink(missing_ok=True)
+            fcntl.flock(fd, fcntl.LOCK_UN)
         except OSError:
             pass
-    try:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-    except OSError:
-        pass
-    try:
-        os.close(fd)
-    except OSError:
-        pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 def inspect_trade_lease(
@@ -406,16 +409,56 @@ def clear_unclean_breadcrumb(
     *,
     api_key: Optional[str] = None,
     lock_dir: Optional[Path] = None,
-) -> None:
-    """Clear a stale ``last_claim`` breadcrumb ONLY after verifying the exchange is completely flat."""
+) -> bool:
+    """Clear a stale ``last_claim`` breadcrumb ONLY after verifying the exchange is completely flat.
+
+    Acquires a brief non-blocking lease flock before unlinking so a sibling process that
+    just restarted and claimed the lease concurrently never loses its fresh breadcrumb.
+    Returns True if the breadcrumb was cleared (or absent), False if the lease is now held.
+    """
     acct = account_key(api_key)
     if not acct:
-        return
+        return True
     sym = str(symbol).upper().strip()
-    try:
-        _last_claim_path(acct, sym, lock_dir=lock_dir).unlink(missing_ok=True)
-    except OSError:
-        pass
+    key = (acct, sym)
+    lpath = _lease_path(acct, sym, lock_dir=lock_dir)
+    bc_path = _last_claim_path(acct, sym, lock_dir=lock_dir)
+    with _LOCK:
+        if key in _LEASE_FDS:
+            return False
+        lpath.parent.mkdir(parents=True, exist_ok=True)
+        fd = -1
+        try:
+            fd = os.open(str(lpath), os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if fd >= 0:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            return False
+        except OSError:
+            if fd >= 0:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            return False
+        try:
+            bc_path.unlink(missing_ok=True)
+            return True
+        except OSError:
+            return False
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 # ── 3. Higher-Timeframe Macro-Boundary Priority Barrier ─────────────────────
@@ -561,9 +604,28 @@ class SymbolLeaseCoordinator:
         self._lock_dir = lock_dir
         self._status: dict[str, Any] = {"status": "free", "holder": None, "peers": []}
         self._deferred_reconcile = False
+        self._barrier_claim_lock = threading.Lock()
+        self._barrier_claim_cutoff_ms: Optional[int] = None
 
     def status_dict(self) -> dict[str, Any]:
         return dict(self._status)
+
+    def is_blocked_by_other(self) -> bool:
+        """True if another profile currently holds the trade lease or left an unclean exit (fresh local flock check)."""
+        if not self.enabled:
+            return False
+        insp = inspect_trade_lease(self.symbol, self.profile_id, api_key=self._api_key, lock_dir=self._lock_dir)
+        self._update_status(insp)
+        return insp["status"] in ("held_by_other", "unclean_other")
+
+    def pending_barrier_cutoff(self) -> Optional[int]:
+        with self._barrier_claim_lock:
+            return self._barrier_claim_cutoff_ms
+
+    def clear_barrier_claim(self, expected_cutoff_ms: Optional[int] = None) -> None:
+        with self._barrier_claim_lock:
+            if expected_cutoff_ms is None or self._barrier_claim_cutoff_ms == expected_cutoff_ms:
+                self._barrier_claim_cutoff_ms = None
 
     def has_sibling_peers(self) -> bool:
         if not self.enabled:
@@ -631,16 +693,21 @@ class SymbolLeaseCoordinator:
             if pos is not None or ext_n > 0:
                 self._deferred_reconcile = True
                 return False, f"unclean_peer_exit:{holder_prof}"
-            # Verified completely flat on exchange -> safe to clear stale breadcrumb
-            clear_unclean_breadcrumb(self.symbol, api_key=self._api_key, lock_dir=self._lock_dir)
+            # Verified completely flat on exchange -> atomically clear stale breadcrumb (only if still unheld)
+            cleared = clear_unclean_breadcrumb(self.symbol, api_key=self._api_key, lock_dir=self._lock_dir)
             insp = inspect_trade_lease(self.symbol, self.profile_id, api_key=self._api_key, lock_dir=self._lock_dir)
             self._update_status(insp)
+            if (not cleared) or insp["status"] in ("held_by_other", "unclean_other"):
+                self._deferred_reconcile = True
+                hp = self._status.get("holder") or "other"
+                prefix = "other_profile_active" if insp["status"] == "held_by_other" else "unclean_peer_exit"
+                return False, f"{prefix}:{hp}"
         if self._deferred_reconcile:
-            self._deferred_reconcile = False
             try:
                 runner.reconcile()
-            except Exception:  # noqa: BLE001 - runner sets its own blocked/error state
-                pass
+            except Exception as exc:  # noqa: BLE001 - keep deferred flag & retry next tick (fail closed)
+                return False, f"deferred_reconcile_error:{type(exc).__name__}"
+            self._deferred_reconcile = False
         return True, None
 
     def claim_for_entry(self) -> tuple[bool, Optional[str]]:
@@ -715,6 +782,9 @@ class SymbolLeaseCoordinator:
             return
         if produced_order:
             ok, _ = self.claim_for_entry()
+            if ok:
+                with self._barrier_claim_lock:
+                    self._barrier_claim_cutoff_ms = int(cutoff_ms)
             publish_macro_barrier(
                 symbol,
                 self.profile_id,

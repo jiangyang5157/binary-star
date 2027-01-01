@@ -16,6 +16,19 @@
   function fmtTs(ms) { if (!ms) return "—"; try { return new Date(Number(ms)).toLocaleString(); } catch (e) { return String(ms); } }
   function fmt(v, n) { if (v == null || !isFinite(Number(v))) return "—"; return Number(v).toFixed(n == null ? 3 : n); }
   function fmtFileTs(x) { if (!x) return "—"; var m = String(x).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/); if (!m) return String(x); return m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] + " UTC"; }
+  function fmtFileTsLocal(x) {
+    if (!x) return "—";
+    var m = String(x).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/);
+    if (!m) return String(x);
+    var ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
+    return fmtTs(ms);
+  }
+  function fmtUsd(v, signed) {
+    if (v == null || !isFinite(Number(v))) return "—";
+    var n = Number(v);
+    var sign = n < 0 ? "-" : (signed && n > 0 ? "+" : "");
+    return sign + "$" + Math.abs(n).toFixed(2);
+  }
   function rowNum(v) { return v == null || !isFinite(Number(v)) ? "—" : (Number(v) >= 0 ? "+" : "") + Number(v).toFixed(3); }
   function badge(text, cls) { return '<span class="badge ' + (cls || "neutral") + '">' + esc(text) + '</span>'; }
   function sideBadge(s) { s = String(s == null ? "" : s).toLowerCase(); return s === "long" ? badge("LONG", "bull") : s === "short" ? badge("SHORT", "bear") : badge("—", "neutral"); }
@@ -50,7 +63,7 @@
       return r && r.counterfactual ? badge("counterfactual", "warn") : badge((r && r.basis) || "—", "neutral");
     }
     var m = r.mode ? String(r.mode).toLowerCase() : "";
-    return badge("ACTUAL" + (m ? " (" + m + ")" : ""), "bull");
+    return badge("ACTUAL" + (m ? " (" + m + ")" : ""), m === "paper" ? "sky" : "bull");
   }
   function api(url, opts) {
     return fetch(url, Object.assign({headers: {Accept: "application/json"}}, opts || {})).then(function (r) {
@@ -95,21 +108,51 @@
   function decisionRows(rows, clickable, withSource) {
     if (!rows || !rows.length) return '<tr><td colspan="' + (withSource ? 7 : 6) + '" class="muted" style="padding:24px;text-align:center">No LLM decisions for this filter yet.</td></tr>';
     return rows.map(function (r) {
-      var a = r.audit; var out = a ? outcomeBadge(a.exit_reason) + ' <span class="mono">' + rowNum(a.pnl_r) + 'R</span>' : '<span class="muted">—</span>';
-      return '<tr' + (clickable ? ' data-dec="' + esc(r.symbol + "|" + r.key) + '" style="cursor:pointer"' : '') + '><td class="mono" data-label="Time">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td>' + (withSource ? '<td data-label="Source">' + sourceBadge(r.source_stage, r) + '</td>' : '') + '<td class="mono" data-label="Release">' + esc(r.release || "—") + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Action">' + (r.source_stage === "llm_strategy_run" && r.source_action ? badge(r.source_action, r.action === "enter" ? "gold" : "neutral") : actionBadge(r.action)) + '</td><td data-label="Outcome">' + out + '</td></tr>';
+      var a = r.audit;
+      var ll = r.llm || {};
+      var m = ll.model || {};
+      var hg = r.hard_guard || ll.hard_guard || {};
+      var modelLbl = ll.is_chat_manual ? "chat_manual" : (m.id || r.strategy || r.release || "—");
+      var flags = [];
+      if (m.fallback_used) flags.push(badge("FALLBACK", "warn"));
+      if (hg && hg.allowed === false && r.action === "enter") flags.push(badge("GUARD BLOCKED", "bear"));
+      if (r.action === "error" || ll.status === "error") flags.push(badge("ERROR", "bear"));
+      else if (ll.status === "invalid") flags.push(badge("INVALID", "warn"));
+      var promptTag = ll.prompt_id ? '<span class="small muted">' + esc(ll.prompt_id) + '</span>' : '';
+      var modelCell = '<span class="td-val flag-stack"><span class="mono small">' + esc(modelLbl) + '</span>' +
+        (flags.length ? " " + flags.join(" ") : "") + (promptTag ? " " + promptTag : "") + '</span>';
+      var out = '<span class="muted">—</span>';
+      if (a) {
+        var isUnfilled = a.filled === false || String(a.exit_reason || "").toLowerCase() === "no_fill";
+        var basisTag = a.actual ? badge(a.mode === "paper" ? "ACT·P" : "ACT", a.mode === "paper" ? "sky" : "bull") : badge("SIM", "gold");
+        out = '<span class="td-val flag-stack">' + outcomeBadge(a.exit_reason) +
+          (isUnfilled ? '' : ' <span class="mono">' + rowNum(a.pnl_r) + 'R</span>') + ' ' + basisTag + '</span>';
+      }
+      var actBadge = r.action === "error"
+        ? badge(r.source_action || "ERROR", "bear")
+        : (r.source_stage === "llm_strategy_run" && r.source_action ? badge(r.source_action, r.action === "enter" ? "gold" : "neutral") : actionBadge(r.action));
+      return '<tr' + (clickable ? ' data-dec="' + esc(r.symbol + "|" + r.key) + '" style="cursor:pointer"' : '') + '>' +
+        '<td class="mono" data-label="Time">' + esc(fmtTs(r.ts)) + '</td>' +
+        '<td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td>' +
+        (withSource ? '<td data-label="Source">' + sourceBadge(r.source_stage, r) + '</td>' : '') +
+        '<td data-label="Model / Flags">' + modelCell + '</td>' +
+        '<td data-label="Side">' + sideBadge(r.side) + '</td>' +
+        '<td data-label="Action">' + actBadge + '</td>' +
+        '<td data-label="Outcome">' + out + '</td></tr>';
     }).join("");
   }
   function decisionTable(rows, clickable, withSource) {
     if (!rows || !rows.length) return '<div class="empty">No LLM decisions yet.</div>';
-    return '<table class="table"><thead><tr><th>Time</th><th>Symbol</th>' + (withSource ? '<th>Source</th>' : '') + '<th>Release</th><th>Side</th><th>Action</th><th>Outcome</th></tr></thead><tbody>' + decisionRows(rows, clickable, withSource) + '</tbody></table>';
+    return '<table class="table"><thead><tr><th>Time</th><th>Symbol</th>' + (withSource ? '<th>Source</th>' : '') + '<th>Model / Flags</th><th>Side</th><th>Action</th><th>Outcome</th></tr></thead><tbody>' + decisionRows(rows, clickable, withSource) + '</tbody></table>';
   }
   function auditRows(rows) {
     if (!rows || !rows.length) return '<tr><td colspan="10" class="muted" style="padding:24px;text-align:center">No resolved outcome audits yet. Click "Run LLM Audit" to evaluate persisted LLM runs, or wait for closed live/paper trades.</td></tr>';
-    return rows.map(function (r) {
+    return rows.map(function (r, idx) {
       var osTag = r.partial_done ? ' <span class="badge teal" title="One-Shot partial TP triggered">1S</span>' : '';
       var ot = r.order_type ? badge(String(r.order_type).toUpperCase(), "neutral") : '<span class="muted">—</span>';
       var srcLbl = r.strategy || r.release || "—";
-      return '<tr data-audit="' + esc(r.key || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono small" data-label="Source / Model">' + esc(srcLbl) + '</td><td data-label="Order">' + ot + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome">' + outcomeBadge(r.exit_reason) + osTag + '</td><td class="num mono" data-label="R">' + rowNum(r.pnl_r) + '</td><td data-label="Basis">' + actualBadge(r) + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
+      var isUnfilled = r.filled === false || String(r.exit_reason || "").toLowerCase() === "no_fill";
+      return '<tr data-audit="' + esc(r.key || "") + '" data-audit-idx="' + idx + '" data-audit-mode="' + esc(r.mode || "") + '" style="cursor:pointer"><td class="mono" data-label="Decision TS">' + esc(fmtTs(r.ts)) + '</td><td class="mono" data-label="Exit TS">' + esc(fmtTs(r.exit_ts)) + '</td><td class="mono" data-label="Symbol">' + esc(r.symbol) + '</td><td class="mono small" data-label="Source / Model">' + esc(srcLbl) + '</td><td data-label="Order">' + ot + '</td><td data-label="Side">' + sideBadge(r.side) + '</td><td data-label="Outcome"><span class="td-val flag-stack">' + outcomeBadge(r.exit_reason) + osTag + '</span></td><td class="num mono" data-label="R">' + (isUnfilled ? "—" : rowNum(r.pnl_r)) + '</td><td data-label="Basis">' + actualBadge(r) + '</td><td class="num" data-label="Bars">' + esc(r.bars_held == null ? "—" : r.bars_held) + '</td></tr>';
     }).join("");
   }
   function auditTable(rows) {
@@ -180,7 +223,7 @@
 
   window.BSDash = {
     reportClientError: reportClientError,
-    esc: esc, fmtTs: fmtTs, fmt: fmt, fmtFileTs: fmtFileTs, rowNum: rowNum,
+    esc: esc, fmtTs: fmtTs, fmt: fmt, fmtFileTs: fmtFileTs, fmtFileTsLocal: fmtFileTsLocal, fmtUsd: fmtUsd, rowNum: rowNum,
     badge: badge, sideBadge: sideBadge, actionBadge: actionBadge,
     isLlmLive: isLlmLive, sourceBadge: sourceBadge, outcomeBadge: outcomeBadge,
     actualBadge: actualBadge, api: api, getBindings: getBindings, banner: banner, bindingsHtml: bindingsHtml,

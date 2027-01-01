@@ -229,7 +229,23 @@ def _refresh_stopped_unresolved(loop: LiveLoopHandle) -> bool:
                 return True
     broker = getattr(loop, "broker", None)
     sym = getattr(loop, "symbol", None)
-    if broker is not None and sym:
+    lease = getattr(loop, "_lease", None)
+    lease_blocked = bool(lease is not None and callable(getattr(lease, "is_blocked_by_other", None)) and lease.is_blocked_by_other())
+    runner_ref = getattr(loop, "runner", None)
+    own_active = bool(getattr(runner_ref, "_open", None) or getattr(runner_ref, "_pending", None))
+    if lease_blocked and not own_active:
+        lock = getattr(loop, "_state_lock", None)
+        if lock is not None:
+            with lock:
+                loop._position_cache = None
+        else:
+            loop._position_cache = None
+        if lease is not None:
+            setattr(loop, "_lease_status", lease.status_dict())
+        cap = getattr(loop, "_capture_snapshot", None)
+        if callable(cap):
+            cap()
+    elif broker is not None and sym:
         try:
             pos = broker.get_position(sym)
             lock = getattr(loop, "_state_lock", None)
@@ -238,6 +254,12 @@ def _refresh_stopped_unresolved(loop: LiveLoopHandle) -> bool:
                     loop._position_cache = pos
             else:
                 loop._position_cache = pos
+            if pos is None and lease is not None and not own_active:
+                led = getattr(loop, "ledger", None)
+                if led is None or led.open_state() is None:
+                    lease.clear_barrier_claim()
+                    lease.after_tick(False)
+                    setattr(loop, "_lease_status", lease.status_dict())
             cap = getattr(loop, "_capture_snapshot", None)
             if callable(cap):
                 cap()
@@ -290,6 +312,12 @@ def disarm_live() -> dict:
             loop.stop()
         except Exception:  # noqa: BLE001
             pass
+    with _LOCK:
+        for sym, loop in loops.items():
+            cur = _LIVE.get(sym)
+            if cur is loop and not _unresolved(loop):
+                _LIVE.pop(sym, None)
+                _release_account_symbol_lock(sym)
     log_event(_STAGE, "disarm", mode="live", stopped=sorted(loops))
     return {"armed": False, "stopped": sorted(loops)}
 
@@ -343,6 +371,8 @@ def start_live(
         _refresh_stopped_unresolved(lp)
 
     with _LOCK:
+        for s in [k for k, lp in list(_PAPER.items()) if not _unresolved(lp)]:
+            _PAPER.pop(s, None)
         _acquire_process_lock(cfg)
         cur = _LIVE.get(symbol)
         if cur is not None and _unresolved(cur):
@@ -453,6 +483,9 @@ def start_paper_live(
         _refresh_stopped_unresolved(lp)
 
     with _LOCK:
+        for s in [k for k, lp in list(_LIVE.items()) if not _unresolved(lp)]:
+            _LIVE.pop(s, None)
+            _release_account_symbol_lock(s)
         _acquire_process_lock(cfg)
         live_running = [s for s, lp in _LIVE.items() if _unresolved(lp)] + sorted(_STARTING_LIVE)
         if live_running:
@@ -529,6 +562,40 @@ def stop_live(symbol: str) -> Optional[dict]:
             if sym not in _LIVE:
                 _release_account_symbol_lock(sym)
     return out
+
+
+def recheck_stopped_live(symbol: str) -> dict:
+    """Re-probe a stopped unresolved Live/Paper session against the exchange and release locks if flat."""
+    sym = symbol.upper()
+    with _LOCK:
+        targets: list[tuple[str, LiveLoopHandle]] = []
+        for mode_name, reg in (("live", _LIVE), ("paper", _PAPER)):
+            lp = reg.get(sym)
+            if lp is not None and not (lp.status().get("running") or lp.status().get("stopping")):
+                targets.append((mode_name, lp))
+    if not targets:
+        return {"symbol": sym, "resolved": True, "still_unresolved": False, "status": None}
+    last_status = None
+    still_any = False
+    for mode_name, lp in targets:
+        still = _refresh_stopped_unresolved(lp)
+        last_status = lp.status()
+        if still:
+            still_any = True
+        else:
+            with _LOCK:
+                reg = _LIVE if mode_name == "live" else _PAPER
+                if reg.get(sym) is lp:
+                    reg.pop(sym, None)
+                    if mode_name == "live" and sym not in _LIVE and sym not in _STARTING_LIVE:
+                        _release_account_symbol_lock(sym)
+    log_event(_STAGE, "recheck_stopped", symbol=sym, resolved=not still_any)
+    return {
+        "symbol": sym,
+        "resolved": not still_any,
+        "still_unresolved": still_any,
+        "status": last_status,
+    }
 
 
 def live_status() -> dict:

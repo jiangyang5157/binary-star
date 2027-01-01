@@ -773,8 +773,11 @@ class LiveLoop:
                                        "rationale": str(getattr(v_pre, "rationale", "") or ""),
                                        "risk_pct": (v_pre.intent.risk_pct if v_pre.intent is not None else None)}
                 self._notify_order_intent(v_pre)
+            claimed_cutoff = self._lease.pending_barrier_cutoff()
             bar = {"open_time": now, "open": 0.0, "high": 0.0, "low": 0.0, "close": 0.0}
-            self.runner.on_bar(bar)  # poll fills/exits + manage existing owner; API errors propagate to outer catch (no false flat)
+            self.runner.on_bar(bar)  # poll fills/exits + manage existing owner; API errors propagate to outer catch
+            if claimed_cutoff is not None:
+                self._lease.clear_barrier_claim(claimed_cutoff)
             if cycle_due and self._cycle_backoff_allows(ts, now):
                 if self._async_cycle:
                     self._spawn_async_cycle(ts, now)
@@ -854,15 +857,24 @@ class LiveLoop:
                 self.last_mark_price = 0.0
                 self.last_mark_ts = 0
             else:
+                pos_check_ok = False
                 try:
                     pos_now = self.broker.get_position(self.symbol)
                     with self._state_lock:
                         self._position_cache = pos_now
+                    pos_check_ok = True
                 except Exception:  # noqa: BLE001
                     pass
                 st_now = self.runner.status() or {}
-                has_active = bool(self._position_cache is not None or st_now.get("pending") or st_now.get("open"))
-                self._lease.after_tick(has_active)
+                has_active = bool(
+                    self._position_cache is not None
+                    or st_now.get("pending")
+                    or st_now.get("open")
+                    or self.ledger.open_state() is not None
+                    or self._lease.pending_barrier_cutoff() is not None
+                )
+                if has_active or pos_check_ok:
+                    self._lease.after_tick(has_active)
                 self._lease_status = self._lease.status_dict()
                 # Mark price is only needed while a position is open (optional price lane).
                 # Flat ticks make no extra ticker call; while open, one ticker call per tick.
@@ -881,32 +893,42 @@ class LiveLoop:
                     self.last_mark_ts = 0
             self._capture_snapshot()
 
+    def _finalize_stopped_state(self, *, cancel_pending: bool = True) -> None:
+        """Quiescent stop check: guard against sibling lease, cancel own pending, release lease if flat."""
+        if self._lease.is_blocked_by_other():
+            with self._state_lock:
+                self._position_cache = None
+            self._lease_status = self._lease.status_dict()
+            return
+        if cancel_pending:
+            try:
+                if (self.runner.status() or {}).get("pending"):
+                    self.runner.cancel_pending_for_stop()
+            except Exception as exc:  # noqa: BLE001 - retain pending + stopped state for UI
+                log_event(_STAGE, "stop_pending_cancel_error", level="warn", symbol=self.symbol,
+                          run_id=self.run_id, error=str(exc)[:200])
+        pos_ok = False
+        try:
+            pos_now = self.broker.get_position(self.symbol)
+            with self._state_lock:
+                self._position_cache = pos_now
+            pos_ok = True
+        except Exception:  # noqa: BLE001
+            pass
+        st = self.runner.status() or {}
+        if pos_ok and self._position_cache is None and not st.get("pending") and not st.get("open") and self.ledger.open_state() is None:
+            self._lease.clear_barrier_claim()
+            self._lease.after_tick(False)
+            self._lease_status = self._lease.status_dict()
+
     def _run(self) -> None:
         try:
             while not self._stop.is_set():
                 self.tick()
                 self._stop.wait(self._next_wait_seconds())
         finally:
-            # P1-6: Always cancel unfilled pending entries on thread exit when stopping so a
-            # slow LLM tick exceeding stop()'s join timeout never leaves resting orders live.
             if self._stop.is_set():
-                try:
-                    if (self.runner.status() or {}).get("pending"):
-                        self.runner.cancel_pending_for_stop()
-                except Exception as exc:  # noqa: BLE001
-                    log_event(_STAGE, "stop_pending_cancel_error", level="warn", symbol=self.symbol,
-                              run_id=self.run_id, error=str(exc)[:200])
-                if self._lease_status.get("status") not in ("held_by_other", "unclean_other"):
-                    try:
-                        pos_now = self.broker.get_position(self.symbol)
-                        with self._state_lock:
-                            self._position_cache = pos_now
-                    except Exception:  # noqa: BLE001
-                        pass
-                    st_stop = self.runner.status() or {}
-                    if self._position_cache is None and not st_stop.get("pending") and not st_stop.get("open"):
-                        self._lease.after_tick(False)
-                        self._lease_status = self._lease.status_dict()
+                self._finalize_stopped_state(cancel_pending=True)
             self._capture_snapshot()
 
     def start(self) -> dict:
@@ -940,21 +962,7 @@ class LiveLoop:
                 ct = self._cycle_thread
             if ct is not None and ct.is_alive():
                 ct.join(timeout=5.0)
-            # The loop is quiescent. A still-unfilled pending entry must not be left
-            # resting on the exchange after Stop (it could fill with no loop/OCO).
-            try:
-                if (self.runner.status() or {}).get("pending"):
-                    self.runner.cancel_pending_for_stop()
-            except Exception as exc:  # noqa: BLE001 - retain pending + stopped state for UI
-                log_event(_STAGE, "stop_pending_cancel_error", level="warn", symbol=self.symbol,
-                          run_id=self.run_id, error=str(exc)[:200])
-            # Re-check exchange position once before closing broker HTTP session (captures snapshot).
-            try:
-                pos_now = self.broker.get_position(self.symbol)
-                with self._state_lock:
-                    self._position_cache = pos_now
-            except Exception:  # noqa: BLE001
-                pass
+            self._finalize_stopped_state(cancel_pending=True)
             self._capture_snapshot()
             close_fn = getattr(self.broker, "close", None)
             has_pending = bool((self.runner.status() or {}).get("pending") or getattr(self.runner, "_pending", None))

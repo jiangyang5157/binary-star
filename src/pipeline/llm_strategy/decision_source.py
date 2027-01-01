@@ -96,6 +96,7 @@ def record_to_decision_view(
     micro_ms: int = MICRO,
     macro_ms: Optional[int] = None,
     now_ms: Optional[int] = None,
+    profile_id: Optional[str] = None,
 ) -> Optional[DecisionView]:
     """Convert one `llm_strategy_run/v1` record into a `DecisionView` with live hard-guard."""
     if not isinstance(record, dict):
@@ -143,6 +144,7 @@ def record_to_decision_view(
         now_ms=now_ms,
         decision_as_of_ms=cutoff_ms,
         macro_ms=macro_ms,
+        profile_id=profile_id,
     )
     if not guard["allowed"]:
         reasons = tuple("hard_guard:" + str(b) for b in (guard.get("blocks") or ()))
@@ -393,7 +395,7 @@ class LLMDecisionSource:
             return record_to_decision_view(
                 rec, max_fee_r=self._max_fee_r_override, min_rr_gross=self._min_rr_gross_override,
                 min_rr_net=self._min_rr_net_override, micro_ms=self._micro_ms,
-                macro_ms=self._macro_ms, now_ms=now_ms,
+                macro_ms=self._macro_ms, now_ms=now_ms, profile_id=self._profile_id,
             )
         return None
 
@@ -403,7 +405,7 @@ class LLMDecisionSource:
             view = record_to_decision_view(
                 rec, max_fee_r=self._max_fee_r_override, min_rr_gross=self._min_rr_gross_override,
                 min_rr_net=self._min_rr_net_override, micro_ms=self._micro_ms,
-                macro_ms=self._macro_ms, now_ms=now_ms,
+                macro_ms=self._macro_ms, now_ms=now_ms, profile_id=self._profile_id,
             )
             if view is not None and view.intent is not None:
                 return view

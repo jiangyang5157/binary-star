@@ -13,7 +13,8 @@
     var curBasisRaw = "actual_live";
     var curDays = "";
     function drawEquity(eq, metric, basis, usdtAvailable) {
-      var svg = document.getElementById("p2-equity"); var W = 900, H = 260, L = 52, R = 16, T = 16, B = 30;
+      var svg = document.getElementById("p2-equity"); var W = 900, H = 260, L = metric === "usdt" ? 68 : 54, R = 16, T = 16, B = 30;
+      svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
       var tip = document.getElementById("p2-equity-tip"), detail = document.getElementById("p2-equity-detail");
       if (tip) tip.hidden = true; if (detail) { detail.hidden = true; detail.innerHTML = ""; }
       if (metric === "usdt" && !usdtAvailable) {
@@ -26,7 +27,7 @@
         svg.innerHTML = '<text x="20" y="40" fill="#7f90a8" font-size="12">' + esc(msg) + '</text>';
         return;
       }
-      var hasTs = eq.some(function (p) { return Number(p.exit_ts || 0) > 0; });
+      var hasTs = eq.every(function (p) { return Number(p.exit_ts || 0) > 0; });
       var map = {}, order = [];
       eq.forEach(function (p, idx) {
         var key = hasTs ? String(p.exit_ts) : String(idx);
@@ -50,19 +51,24 @@
       var mn = Math.min.apply(null, [0].concat(series)); var mx = Math.max.apply(null, [0].concat(series)); var span = (mx - mn) || 1;
       function Y(v) { return T + (mx - v) / span * (H - T - B); }
       var pts = series.map(function (v, i) { return Xidx(i).toFixed(1) + "," + Y(v).toFixed(1); }).join(" ");
+      function fmtUsd(v) {
+        var n = Number(v);
+        if (!isFinite(n)) return "—";
+        return (n >= 0 ? "+$" : "-$") + Math.abs(n).toFixed(2);
+      }
       function fmtVal(v) {
-        if (metric === "usdt") return (v >= 0 ? "+$" : "-$") + Math.abs(v).toFixed(2);
+        if (metric === "usdt") return fmtUsd(v);
         return (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
       }
       function tradeLine(t) {
         return [t.symbol, (t.side || "").toUpperCase(), (t.order_type || "").toUpperCase(), (t.exit_reason || "").toUpperCase() + (t.partial_done ? " [1S]" : ""), rowNum(t.pnl_r) + "R",
           (t.actual ? "ACTUAL " + (t.mode || "") : (t.basis || "audit")),
-          t.net_usdt == null ? "" : "$" + Number(t.net_usdt).toFixed(2)].filter(function (x) { return x !== ""; }).join(" · ");
+          t.net_usdt == null ? "" : fmtUsd(t.net_usdt)].filter(function (x) { return x !== ""; }).join(" · ");
       }
       function groupHtml(g, full) {
-        var cumVal = metric === "usdt" ? "$" + fmt(g.usdt, 2) : rowNum(g.r) + "R";
+        var cumVal = metric === "usdt" ? fmtUsd(g.usdt) : rowNum(g.r) + "R";
         var head = fmtTs(g.t) + " · " + g.trades.length + " trade" + (g.trades.length > 1 ? "s" : "");
-        var sub = "net " + rowNum(g.pnl_r) + "R" + (metric === "usdt" ? " ($" + fmt(g.group_usdt, 2) + ")" : "") + " · cum " + cumVal + (g.dd_r < 0 ? " · DD " + g.dd_r.toFixed(2) + "R" : "");
+        var sub = "net " + rowNum(g.pnl_r) + "R" + (metric === "usdt" ? " (" + fmtUsd(g.group_usdt) + ")" : "") + " · cum " + cumVal + (g.dd_r < 0 ? " · DD " + g.dd_r.toFixed(2) + "R" : "");
         var rows = g.trades.map(function (t) { return '<div class="ct-trade">' + esc(tradeLine(t)) + '</div>'; }).join("");
         if (full) return '<div class="ct-head">' + esc(head) + '</div><div class="ct-sub">' + esc(sub) + '</div><div class="ct-trades">' + rows + '</div><div class="small muted" style="margin-top:6px">Pinned · <a href="/audits">Open Audits →</a></div>';
         return '<div class="ct-head">' + esc(head) + '</div><div class="ct-sub">' + esc(sub) + '</div><div class="ct-trades">' + rows + '</div>';
@@ -201,7 +207,7 @@
         var k = [
           ["Net PnL (USDT)", d.net_usdt == null ? "—" : (d.net_usdt >= 0 ? "+$" : "-$") + fmt(Math.abs(d.net_usdt), 2), (d.n || 0) + " closed" + nfMeta, "", netUsdTone],
           ["Net R", rowNum(d.net_r), "gross " + rowNum(d.gross_r), "", netRTone],
-          ["Win Rate", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%", "TP " + (d.tp_n || 0) + " · BE " + (d.be_n || 0) + " · SL " + (d.sl_n || 0) + (d.manual_n ? " · M " + d.manual_n : ""), outcomeBarHtml(d), ""],
+          ["Win Rate", d.win_rate == null ? "—" : (d.win_rate * 100).toFixed(1) + "%", "TP " + (d.tp_n || 0) + " · BE " + (d.be_n || 0) + " · SL " + (d.sl_n || 0) + (d.manual_n ? " · M " + d.manual_n : "") + (d.timeout_n ? " · TO " + d.timeout_n : ""), outcomeBarHtml(d), ""],
           ["Profit Factor", fmt(d.pf, 2), "worst " + rowNum(d.worst_r) + "R", "", pfTone],
           ["Max DD (R)", fmt(d.max_dd_r, 2), "peak-to-trough", "", ddTone],
           ["Avg R / Trade", rowNum(d.avg_r), "expectancy", "", avgRTone],
@@ -281,123 +287,161 @@
   }
 
   async function initData() {
-    var d;
-    try {
-      d = await api("/api/data");
-      var bEl = document.getElementById("v2-banner");
-      if (bEl) bEl.innerHTML = "";
-    } catch (e) {
-      banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
-      return;
+    var fmtFileTsLocal = C.fmtFileTsLocal || fmtFileTs;
+    async function loadData() {
+      var d;
+      try {
+        d = await api("/api/data");
+        var bEl = document.getElementById("v2-banner");
+        if (bEl) bEl.innerHTML = "";
+      } catch (e) {
+        banner("v2-banner", "Load failed: " + (e && e.message ? e.message : String(e)), "warn");
+        ["data2-instruments", "data2-symbols"].forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el && el.innerHTML.indexOf("Loading") >= 0) el.innerHTML = '<tr><td colspan="8" class="muted" style="padding:18px;text-align:center">Failed to load data. Click Refresh to retry.</td></tr>';
+        });
+        return;
+      }
+      var upd = document.getElementById("data2-updated");
+      if (upd) upd.textContent = "Local Time · refreshed " + new Date().toLocaleTimeString();
+      var p = d.profile || {};
+      var rt = d.runtime || {};
+      var llm = rt.llm || {};
+      var lg = rt.light_gate || {};
+      var ep = rt.exit_policy || {};
+      var os = ep.one_shot || {};
+      var hg = rt.hard_guard || {};
+      var ov = rt.overrides || {};
+
+      function hasOv(file, prefixes) {
+        var list = ov[file] || [];
+        return prefixes.some(function (pre) {
+          return list.some(function (k) { return k === pre || k.indexOf(pre + ".") === 0; });
+        });
+      }
+      function ovTag(flag) {
+        return flag ? '<span class="badge override" title="Overridden in config/timeframes/' + esc(p.id || "") + '/">OVERRIDE</span>' : "";
+      }
+      function keyTag(cfg) {
+        if (cfg === true) return ' ' + badge("Key: OK", "bull");
+        if (cfg === false) return ' ' + badge("Key: MISSING", "bear");
+        return "";
+      }
+      function cfgCard(title, pill, kvs) {
+        return '<section class="card"><div class="cfg-card-title"><h3>' + esc(title) + '</h3>' + pill + '</div>' +
+          kvs.map(function (kv) {
+            return '<div class="cfg-kv"><span class="k">' + esc(kv[0]) + ovTag(!!kv[2]) + '</span><span class="v mono">' + (kv[3] ? kv[1] : esc(kv[1])) + '</span></div>';
+          }).join("") + '</section>';
+      }
+
+      var triggersOn = [
+        lg.enable_near_prior_day_va ? "PDVA" : null,
+        lg.enable_fresh_macro_breakout ? "Breakout" : null,
+        lg.enable_fresh_macro_volume_surge ? "VolSurge" : null,
+        lg.enable_vol_expansion ? "VolExp" : null,
+        lg.enable_positioning_extreme ? "PosExt" : null
+      ].filter(Boolean).join(" · ");
+
+      var hb = ep.heartbeat || {};
+      var hbIdle = hb.idle_tick_seconds != null ? hb.idle_tick_seconds : 15;
+      var hbActive = hb.active_tick_seconds != null ? hb.active_tick_seconds : 5;
+      var hbLabel = hbIdle + "s idle / " + hbActive + "s active";
+
+      var fb = llm.fallback || {};
+      var osOn = !!os.enabled;
+      var cards = [
+        cfgCard("Timeframe Profile", badge(p.id || "—", "bull"), [
+          ["Micro / Macro", (p.micro || "—") + " / " + (p.macro || "—"), false],
+          ["Decision Boundary", "Closed " + (p.macro || "1h") + " bar", false],
+          ["Order / Exit Heartbeat", hbLabel, hasOv("execution", ["heartbeat"])],
+          ["Cross Assets", (rt.cross_assets || []).join(", ") || "—", false]
+        ]),
+        cfgCard("LLM Strategy Engine", badge(llm.provider || "llm", "gold") + keyTag(llm.api_key_configured), [
+          ["Model", llm.model || "—", hasOv("llm_strategy", ["model", "provider"])],
+          ["Prompt / Posture", (llm.prompt_id || "—") + (llm.decision_posture ? " · " + llm.decision_posture : ""), hasOv("llm_strategy", ["prompt_id", "prompt_path", "decision_posture"])],
+          ["Temp / Thinking", (llm.temperature != null ? llm.temperature : "—") + " · " + (llm.thinking != null ? llm.thinking : "—") + " (" + (llm.reasoning_effort || "—") + ")", hasOv("llm_strategy", ["temperature", "thinking", "reasoning_effort"])],
+          ["Max Tokens / Timeout", (llm.max_output_tokens != null ? llm.max_output_tokens : "—") + " / " + (llm.timeout_seconds != null ? llm.timeout_seconds : "—") + "s", hasOv("llm_strategy", ["max_output_tokens", "timeout_seconds"])]
+        ]),
+        cfgCard("Light Gate (0-Cost Filter)", badge("ATR ≥ " + (lg.min_micro_atr_pct != null ? lg.min_micro_atr_pct : "—") + "%", "neutral"), [
+          ["Active Triggers", triggersOn || "—", hasOv("llm_strategy", ["light_gate"])],
+          ["Order Cooldown", (lg.cooldown_macro_bars != null ? lg.cooldown_macro_bars : 2) + "× macro (" + (lg.order_cooldown_hours != null ? lg.order_cooldown_hours : 2) + "h)", hasOv("llm_strategy", ["light_gate.cooldown_macro_bars"])],
+          ["HOLD Cooldown", (lg.hold_cooldown_macro_bars != null ? lg.hold_cooldown_macro_bars : 2) + "× macro (" + (lg.hold_cooldown_hours != null ? lg.hold_cooldown_hours : 2) + "h)", hasOv("llm_strategy", ["light_gate.hold_cooldown_macro_bars"])],
+          ["Fresh Event Bypass", lg.hold_fresh_event_bypass ? "ON (Breakout / VolSurge)" : "OFF", hasOv("llm_strategy", ["light_gate.hold_fresh_event_bypass"])]
+        ]),
+        cfgCard("One-Shot ExitPolicy v2", badge(osOn ? "ACTIVE" : "DISABLED", osOn ? "teal" : "neutral"), [
+          ["Partial Trigger", osOn ? ("+" + (os.trigger_r != null ? os.trigger_r : 1.0) + "R (" + hbActive + "s active poll)") : "— (disabled)", hasOv("execution", ["one_shot_exit.trigger_r", "one_shot_exit.enabled"])],
+          ["Partial Take Profit", osOn ? (os.partial_frac != null ? Math.round(os.partial_frac * 100) + "%" : "—") : "—", hasOv("execution", ["one_shot_exit.partial_frac"])],
+          ["Runner Breakeven SL", osOn ? ("entry +" + (os.be_offset_r != null ? os.be_offset_r : 0.15) + "R") : "—", hasOv("execution", ["one_shot_exit.be_offset_r"])],
+          ["Runner TP Floor", osOn ? ("max(orig TP, " + (os.min_runner_tp_r != null ? os.min_runner_tp_r : 2.0) + "R)") : "—", hasOv("execution", ["one_shot_exit.min_runner_tp_r"])]
+        ]),
+        cfgCard("Hard Guard & Cost Model", badge("fee_r ≤ " + (hg.max_fee_r != null ? hg.max_fee_r : 0.25), "warn"), [
+          ["Max Fee / Risk", String(hg.max_fee_r != null ? hg.max_fee_r : 0.25) + "R", hasOv("llm_strategy", ["hard_guard.max_fee_r"])],
+          ["Min Gross / Net R:R", String(hg.min_rr_gross != null ? hg.min_rr_gross : 1.0) + " / " + String(hg.min_rr_net != null ? hg.min_rr_net : 1.15), hasOv("llm_strategy", ["hard_guard.min_rr_gross", "hard_guard.min_rr_net"])],
+          ["Max LIMIT Valid", (hg.max_limit_valid_macro_bars != null ? hg.max_limit_valid_macro_bars : 24) + "× macro (" + (hg.max_limit_valid_hours != null ? hg.max_limit_valid_hours : 24) + "h)", hasOv("llm_strategy", ["hard_guard.max_limit_valid_macro_bars"])],
+          ["MARKET TTL / Fee", (hg.max_market_age_seconds != null ? hg.max_market_age_seconds : 300) + "s · " + (ep.round_trip_fee_pct != null ? ep.round_trip_fee_pct + "%" : "—"), hasOv("llm_strategy", ["hard_guard.max_market_age_seconds"])]
+        ]),
+        cfgCard("Payload & Failover", badge(llm.payload_profile || "full", "teal") + (fb.enabled ? keyTag(fb.api_key_configured) : ""), [
+          ["Payload Profile", llm.payload_profile || "full", hasOv("llm_strategy", ["payload_profile"])],
+          ["Auto Failover", fb.enabled ? ("ON (" + (fb.provider || "—") + ")") : "OFF", hasOv("llm_strategy", ["fallback"])],
+          ["Fallback Model", fb.enabled ? (fb.model || "—") : "—", hasOv("llm_strategy", ["fallback.model"])],
+          ["Fallback Effort", fb.enabled ? (fb.reasoning_effort || "—") : "—", hasOv("llm_strategy", ["fallback.reasoning_effort"])]
+        ])
+      ];
+      document.getElementById("data2-profile").innerHTML = cards.join("");
+
+      var inst = d.instruments || {};
+      var bindings = d.bindings || {};
+      document.getElementById("data2-instruments").innerHTML = Object.keys(inst).map(function (s) {
+        var x = inst[s] || {};
+        var b = ((bindings[s] || {}).strategies || [])[0] || {};
+        var exSym = x.execution_symbol || s;
+        var exCell = exSym !== s ? badge(exSym, "teal") : '<span class="mono muted">' + esc(exSym) + '</span>';
+        var feeTxt = (x.maker_fee_pct != null && x.taker_fee_pct != null)
+          ? (x.maker_fee_pct + "% / " + x.taker_fee_pct + "%")
+          : (x.round_trip_fee_pct != null ? x.round_trip_fee_pct + "%" : "—");
+        return '<tr><td class="mono" data-label="Symbol"><b>' + esc(s) + '</b></td>' +
+          '<td data-label="Exec Pair">' + exCell + '</td>' +
+          '<td class="mono small" data-label="Active Engine"><span class="td-val">' + badge("LLM", "gold") + ' ' + esc(b.model || llm.model || "—") + ' · ' + esc(b.release || "—") + '</span></td>' +
+          '<td class="num mono" data-label="Qty Prec">' + esc(x.precision_qty != null ? x.precision_qty : "—") + '</td>' +
+          '<td class="num mono" data-label="Price Prec">' + esc(x.precision_price != null ? x.precision_price : "—") + '</td>' +
+          '<td class="num mono" data-label="Min Qty">' + esc(x.min_order_qty != null ? x.min_order_qty : "—") + '</td>' +
+          '<td class="num mono" data-label="SL Slip Buffer">' + esc(x.sl_slippage_buffer != null ? (x.sl_slippage_buffer + " USDT") : "—") + '</td>' +
+          '<td class="num mono" data-label="Maker / Taker">' + esc(feeTxt) + '</td></tr>';
+      }).join("") || '<tr><td colspan="8" class="muted">No instruments configured.</td></tr>';
+
+      var rows = Object.keys(d.symbols || {}).map(function (s) {
+        var x = d.symbols[s] || {}; var c = x.decisions || {}; var led = x.ledger || {}; var fc = x.forecast || {};
+        var fcAge = fc.age_hours != null ? Number(fc.age_hours) : null;
+        var fcReadyAll = fc.targets_ready >= fc.targets_total && fc.targets_total > 0;
+        var fcCls = !fcReadyAll ? "warn" : (fc.stale ? (fcAge != null && fcAge >= 24 ? "bear" : "warn") : "bull");
+        var fcLbl = (fc.targets_ready || 0) + "/" + (fc.targets_total || 4) + (fc.stale && fcAge != null ? (" · " + Math.round(fcAge) + "h stale") : "");
+        var fcBadge = badge(fcLbl, fcCls);
+        var microLbl = p.micro || "15m";
+        var macroLbl = p.macro || "1h";
+        var microTxt = x.raw_last_micro ? fmtTs(x.raw_last_micro) : "—";
+        var macroTxt = x.raw_last_macro ? fmtTs(x.raw_last_macro) : "—";
+        var rawHtml = '<span class="td-val"><span class="muted">' + esc(microLbl) + ':</span> ' + esc(microTxt) + '<br><span class="muted">' + esc(macroLbl) + ':</span> ' + esc(macroTxt) + '</span>';
+        var obsTsTxt = x.last_ms ? fmtTs(x.last_ms) : (x.last ? fmtFileTsLocal(x.last) : "");
+        var fcTsTxt = fc.last_ms ? fmtTs(fc.last_ms) : (fc.last ? fmtFileTsLocal(fc.last) : "");
+        var actTotal = c.actual_audits_total != null ? c.actual_audits_total : (c.execution_outcome_audit || 0);
+        var actMeta = (c.actual_unfilled || c.actual_paper)
+          ? (' <span class="small muted">(' + (c.actual_filled || 0) + ' fill' + (c.actual_unfilled ? ' · ' + c.actual_unfilled + ' nf' : '') + (c.actual_paper ? ' · ' + c.actual_paper + ' paper' : '') + ')</span>')
+          : '';
+        var paperClosed = led.paper_closed || 0;
+        return '<tr><td class="mono" data-label="Symbol"><b>' + esc(s) + '</b></td>' +
+          '<td class="mono small" data-label="Raw Latest (' + esc(microLbl + ' / ' + macroLbl) + ')">' + rawHtml + '</td>' +
+          '<td class="num" data-label="Observations"><span class="td-val">' + esc(x.observations) + (obsTsTxt ? ' <span class="small muted">(' + esc(obsTsTxt) + ')</span>' : '') + '</span></td>' +
+          '<td class="mono small" data-label="TimesFM Forecast"><span class="td-val">' + fcBadge + (fcTsTxt ? ' <span class="muted">' + esc(fcTsTxt) + '</span>' : '') + '</span></td>' +
+          '<td class="num" data-label="LLM Runs">' + esc(c.llm_strategy_run || 0) + '</td>' +
+          '<td class="num" data-label="LLM Audits">' + esc(c.llm_outcome_audit || 0) + '</td>' +
+          '<td class="num" data-label="Actual Audits"><span class="td-val">' + esc(actTotal) + actMeta + '</span></td>' +
+          '<td class="num" data-label="Ledger Closed"><span class="td-val">' + esc(led.closed || 0) + (paperClosed ? ' <span class="small muted">(paper ' + esc(paperClosed) + ')</span>' : '') + '</span></td></tr>';
+      }).join("");
+      document.getElementById("data2-symbols").innerHTML = rows || '<tr><td colspan="8" class="muted">No symbols.</td></tr>';
     }
-    var p = d.profile || {};
-    var rt = d.runtime || {};
-    var llm = rt.llm || {};
-    var lg = rt.light_gate || {};
-    var ep = rt.exit_policy || {};
-    var os = ep.one_shot || {};
-    var hg = rt.hard_guard || {};
-
-    function cfgCard(title, pill, kvs) {
-      return '<section class="card"><div class="cfg-card-title"><h3>' + esc(title) + '</h3>' + pill + '</div>' +
-        kvs.map(function (kv) { return '<div class="cfg-kv"><span class="k">' + esc(kv[0]) + '</span><span class="v mono">' + esc(kv[1]) + '</span></div>'; }).join("") + '</section>';
-    }
-
-    var triggersOn = [
-      lg.enable_near_prior_day_va ? "PDVA" : null,
-      lg.enable_fresh_macro_breakout ? "Breakout" : null,
-      lg.enable_fresh_macro_volume_surge ? "VolSurge" : null,
-      lg.enable_vol_expansion ? "VolExp" : null,
-      lg.enable_positioning_extreme ? "PosExt" : null
-    ].filter(Boolean).join(" · ");
-
-    var hb = ep.heartbeat || {};
-    var hbIdle = hb.idle_tick_seconds != null ? hb.idle_tick_seconds : 15;
-    var hbActive = hb.active_tick_seconds != null ? hb.active_tick_seconds : 5;
-    var hbLabel = hbIdle + "s idle / " + hbActive + "s active";
-
-    var fb = llm.fallback || {};
-    var cards = [
-      cfgCard("Timeframe Profile", badge(p.id || "—", "bull"), [
-        ["Micro / Macro", (p.micro || "—") + " / " + (p.macro || "—")],
-        ["Decision Boundary", "Closed " + (p.macro || "1h") + " bar"],
-        ["Order / Exit Heartbeat", hbLabel],
-        ["Cross Assets", (rt.cross_assets || []).join(", ") || "—"]
-      ]),
-      cfgCard("LLM Strategy Engine", badge(llm.provider || "llm", "gold"), [
-        ["Model", llm.model || "—"],
-        ["Prompt / Posture", (llm.prompt_id || "—") + (llm.decision_posture ? " · " + llm.decision_posture : "")],
-        ["Temp / Thinking", (llm.temperature != null ? llm.temperature : "—") + " · " + (llm.thinking != null ? llm.thinking : "—") + " (" + (llm.reasoning_effort || "—") + ")"],
-        ["Max Tokens / Timeout", (llm.max_output_tokens != null ? llm.max_output_tokens : "—") + " / " + (llm.timeout_seconds != null ? llm.timeout_seconds : "—") + "s"]
-      ]),
-      cfgCard("Light Gate (0-Cost Filter)", badge("ATR ≥ " + (lg.min_micro_atr_pct != null ? lg.min_micro_atr_pct : "—") + "%", "neutral"), [
-        ["Active Triggers", triggersOn || "—"],
-        ["Order Cooldown", (lg.cooldown_macro_bars != null ? lg.cooldown_macro_bars : 2) + "× macro (" + (lg.order_cooldown_hours != null ? lg.order_cooldown_hours : 2) + "h)"],
-        ["HOLD Cooldown", (lg.hold_cooldown_macro_bars != null ? lg.hold_cooldown_macro_bars : 2) + "× macro (" + (lg.hold_cooldown_hours != null ? lg.hold_cooldown_hours : 2) + "h)"],
-        ["Fresh Event Bypass", lg.hold_fresh_event_bypass ? "ON (Breakout / VolSurge)" : "OFF"]
-      ]),
-      cfgCard("One-Shot ExitPolicy v2", badge(os.enabled ? "ACTIVE" : "FIXED", os.enabled ? "teal" : "neutral"), [
-        ["Partial Trigger", "+" + (os.trigger_r != null ? os.trigger_r : 1.0) + "R (" + hbActive + "s active poll)"],
-        ["Partial Take Profit", os.partial_frac != null ? Math.round(os.partial_frac * 100) + "%" : "—"],
-        ["Runner Breakeven SL", "entry +" + (os.be_offset_r != null ? os.be_offset_r : 0.15) + "R"],
-        ["Runner TP Floor", "max(orig TP, " + (os.min_runner_tp_r != null ? os.min_runner_tp_r : 2.0) + "R)"]
-      ]),
-      cfgCard("Hard Guard & Cost Model", badge("fee_r ≤ " + (hg.max_fee_r != null ? hg.max_fee_r : 0.25), "warn"), [
-        ["Max Fee / Risk", String(hg.max_fee_r != null ? hg.max_fee_r : 0.25) + "R"],
-        ["Min Gross / Net R:R", String(hg.min_rr_gross != null ? hg.min_rr_gross : 1.0) + " / " + String(hg.min_rr_net != null ? hg.min_rr_net : 1.15)],
-        ["Max LIMIT Valid", (hg.max_limit_valid_macro_bars != null ? hg.max_limit_valid_macro_bars : 24) + "× macro (" + (hg.max_limit_valid_hours != null ? hg.max_limit_valid_hours : 24) + "h)"],
-        ["MARKET TTL / Fee", (hg.max_market_age_seconds != null ? hg.max_market_age_seconds : 300) + "s · " + (ep.round_trip_fee_pct != null ? ep.round_trip_fee_pct + "%" : "—")]
-      ]),
-      cfgCard("Payload & Failover", badge(llm.payload_profile || "full", "teal"), [
-        ["Payload Profile", llm.payload_profile || "full"],
-        ["Auto Failover", fb.enabled ? ("ON (" + (fb.provider || "—") + ")") : "OFF"],
-        ["Fallback Model", fb.enabled ? (fb.model || "—") : "—"],
-        ["Fallback Effort", fb.enabled ? (fb.reasoning_effort || "—") : "—"]
-      ])
-    ];
-    document.getElementById("data2-profile").innerHTML = cards.join("");
-
-    var inst = d.instruments || {};
-    var bindings = d.bindings || {};
-    document.getElementById("data2-instruments").innerHTML = Object.keys(inst).map(function (s) {
-      var x = inst[s] || {};
-      var b = ((bindings[s] || {}).strategies || [])[0] || {};
-      var exSym = x.execution_symbol || s;
-      var exCell = exSym !== s ? badge(exSym, "teal") : '<span class="mono muted">' + esc(exSym) + '</span>';
-      var feeTxt = (x.maker_fee_pct != null && x.taker_fee_pct != null)
-        ? (x.maker_fee_pct + "% / " + x.taker_fee_pct + "%")
-        : (x.round_trip_fee_pct != null ? x.round_trip_fee_pct + "%" : "—");
-      return '<tr><td class="mono" data-label="Symbol"><b>' + esc(s) + '</b></td>' +
-        '<td data-label="Exec Pair">' + exCell + '</td>' +
-        '<td class="mono small" data-label="Active Engine">' + badge("LLM", "gold") + ' ' + esc(b.model || llm.model || "—") + ' · ' + esc(b.release || "—") + '</td>' +
-        '<td class="num mono" data-label="Qty Prec">' + esc(x.precision_qty != null ? x.precision_qty : "—") + '</td>' +
-        '<td class="num mono" data-label="Price Prec">' + esc(x.precision_price != null ? x.precision_price : "—") + '</td>' +
-        '<td class="num mono" data-label="Min Qty">' + esc(x.min_order_qty != null ? x.min_order_qty : "—") + '</td>' +
-        '<td class="num mono" data-label="SL Slip Buffer">' + esc(x.sl_slippage_buffer != null ? x.sl_slippage_buffer : "—") + '</td>' +
-        '<td class="num mono" data-label="Maker / Taker">' + esc(feeTxt) + '</td></tr>';
-    }).join("") || '<tr><td colspan="8" class="muted">No instruments configured.</td></tr>';
-
-    var rows = Object.keys(d.symbols || {}).map(function (s) {
-      var x = d.symbols[s] || {}; var c = x.decisions || {}; var led = x.ledger || {}; var fc = x.forecast || {};
-      var fcBadge = fc.targets_ready >= fc.targets_total && fc.targets_total > 0
-        ? badge(fc.targets_ready + "/" + fc.targets_total, "bull")
-        : badge((fc.targets_ready || 0) + "/" + (fc.targets_total || 4), "warn");
-      var microLbl = p.micro || "15m";
-      var macroLbl = p.macro || "1h";
-      var microTxt = x.raw_last_micro ? fmtTs(x.raw_last_micro) : "—";
-      var macroTxt = x.raw_last_macro ? fmtTs(x.raw_last_macro) : "—";
-      var rawHtml = '<span class="muted">' + esc(microLbl) + ':</span> ' + esc(microTxt) + '<br><span class="muted">' + esc(macroLbl) + ':</span> ' + esc(macroTxt);
-      var paperClosed = led.paper_closed || 0;
-      return '<tr><td class="mono" data-label="Symbol"><b>' + esc(s) + '</b></td>' +
-        '<td class="mono small" data-label="Raw Latest (' + esc(microLbl + ' / ' + macroLbl) + ')">' + rawHtml + '</td>' +
-        '<td class="num" data-label="Observations">' + esc(x.observations) + (x.last ? ' <span class="small muted">(' + esc(fmtFileTs(x.last)) + ')</span>' : '') + '</td>' +
-        '<td class="mono small" data-label="TimesFM Forecast">' + fcBadge + (fc.last ? ' <span class="muted">' + esc(fmtFileTs(fc.last)) + '</span>' : '') + '</td>' +
-        '<td class="num" data-label="LLM Runs">' + esc(c.llm_strategy_run || 0) + '</td>' +
-        '<td class="num" data-label="LLM Audits">' + esc(c.llm_outcome_audit || 0) + '</td>' +
-        '<td class="num" data-label="Actual Audits">' + esc(c.execution_outcome_audit || 0) + '</td>' +
-        '<td class="num" data-label="Ledger Closed">' + esc(led.closed || 0) + (paperClosed ? ' <span class="small muted">(paper ' + esc(paperClosed) + ')</span>' : '') + '</td></tr>';
-    }).join("");
-    document.getElementById("data2-symbols").innerHTML = rows || '<tr><td colspan="8" class="muted">No symbols.</td></tr>';
+    var refBtn = document.getElementById("data2-refresh");
+    if (refBtn) refBtn.onclick = loadData;
+    await loadData();
   }
 
 

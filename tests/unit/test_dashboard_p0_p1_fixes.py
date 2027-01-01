@@ -1575,10 +1575,10 @@ function makeEl(id) {{
     if (!els['v2-banner'].innerHTML.includes('boom')) throw new Error('Expected #v2-banner error on /audits failure');
   }}
 
-  // 4. dashboard.js /logs: client filter does NOT re-fetch /api/logs + All chip active when activeComp === ''
+  // 4. dashboard.js /logs: server-side filtering sends level/window/hide_noisy params + All chip active by default
   {{
     const els = {{}};
-    ['v2-banner', 'lg-window', 'lg-level', 'lg-symbol', 'lg-q', 'lg-chips', 'lg-kpis', 'lg-count', 'lg-body', 'lg-pager', 'lg-refresh', 'lg-auto', 'lg-table-card',
+    ['v2-banner', 'lg-window', 'lg-level', 'lg-symbol', 'lg-q', 'lg-hide-noisy', 'lg-chips', 'lg-kpis', 'lg-count', 'lg-body', 'lg-pager', 'lg-refresh', 'lg-auto', 'lg-table-card',
      'lg-first', 'lg-prev', 'lg-next', 'lg-last', 'lg-pagesize'].forEach(id => els[id] = makeEl(id));
     els['lg-window'].value = '60';
     const listeners = {{}};
@@ -1599,7 +1599,11 @@ function makeEl(id) {{
       fetch: (url) => {{
         if (String(url).startsWith('/api/logs')) logFetches.push(String(url));
         const body = String(url).startsWith('/api/logs')
-          ? {{ logs: [{{ ts: nowIso, level: 'info', component: 'live', symbol: 'BTCUSDT', event: 'tick', message: 'ok' }}] }}
+          ? {{
+              logs: [{{ ts: nowIso, level: 'info', component: 'live', symbol: 'BTCUSDT', event: 'tick', message: 'ok' }}],
+              total: 1, window_counts: {{ total: 1, errors: 0, warnings: 0 }}, component_counts: {{ live: 1 }},
+              symbols: ['BTCUSDT'], last_ts: nowIso,
+            }}
           : {{ symbols: ['BTCUSDT'] }};
         return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(body)) }});
       }},
@@ -1609,13 +1613,14 @@ function makeEl(id) {{
     (listeners['DOMContentLoaded'] || []).forEach(fn => fn());
     await new Promise(r => setTimeout(r, 40));
     if (logFetches.length !== 1) throw new Error('Expected 1 initial /api/logs fetch, got ' + logFetches.length);
+    if (!logFetches[0].includes('limit=100')) throw new Error('Expected paginated limit=100, got: ' + logFetches[0]);
     if (!els['lg-chips'].innerHTML.includes('class="chip on" data-comp=""')) throw new Error('Expected All chip active by default: ' + els['lg-chips'].innerHTML);
     els['lg-level'].value = 'error';
-    els['lg-level'].onchange();
-    if (logFetches.length !== 1) throw new Error('Client filter should NOT refetch /api/logs');
+    await els['lg-level'].onchange();
+    if (logFetches.length !== 2 || !logFetches[1].includes('level=error')) throw new Error('Level filter SHOULD query server-side level=error, got: ' + JSON.stringify(logFetches));
     els['lg-window'].value = '360';
     await els['lg-window'].onchange();
-    if (logFetches.length !== 2) throw new Error('Window change SHOULD refetch /api/logs');
+    if (logFetches.length !== 3 || !logFetches[2].includes('window=360')) throw new Error('Window change SHOULD refetch /api/logs with window=360');
   }}
 
   // 5. dash_live.js: stopped session edits NOT clobbered by 15s poll

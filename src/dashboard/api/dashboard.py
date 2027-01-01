@@ -15,6 +15,7 @@ from src.dashboard.api import live_routes as _live_routes
 from src.dashboard.api.common import (
     _all_decisions,
     _audit_map,
+    _audit_maps,
     _audit_outcome_view,
     _bindings,
     _paper_live_actual_payloads,
@@ -159,13 +160,14 @@ def dashboard_decisions(
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ) -> dict:
-    amap = _audit_map()
+    amap, cf_map = _audit_maps()
     all_rows = _all_decisions()
     counts = {
         "all": len(all_rows),
         "enter": sum(1 for r in all_rows if r["action"] == "enter"),
         "hold": sum(1 for r in all_rows if r["action"] == "hold"),
     }
+    error_count = sum(1 for r in all_rows if r["action"] == "error")
     def _is_live_row(r: dict) -> bool:
         return bool((r.get("llm") or {}).get("is_live_loop"))
 
@@ -191,8 +193,11 @@ def dashboard_decisions(
     total = len(rows)
     page = rows[offset:offset + limit]
     for r in page:
-        a = amap.get((r["symbol"], str(r.get("key"))))
+        k_pair = (r["symbol"], str(r.get("key")))
+        a = amap.get(k_pair)
+        cf = cf_map.get(k_pair)
         r["audit"] = _audit_outcome_view(a) if a else None
+        r["counterfactual_audit"] = (_audit_outcome_view(cf) if (cf and cf is not a) else None)
         r.pop("candidates", None)  # detail endpoint only
     return {
         "total": total,
@@ -201,6 +206,7 @@ def dashboard_decisions(
         "offset": offset,
         "symbols": _symbols(),
         "counts": counts,
+        "error_count": error_count,
         "source_counts": source_counts,
     }
 
@@ -215,11 +221,14 @@ def dashboard_decision_detail(symbol: str, key: str) -> dict:
         rec = read_run(symbol, key.split(":", 1)[1])
         if rec is None:
             raise HTTPException(status_code=404, detail="LLM strategy run not found")
-        row = adapt_llm_run(rec, detail=True)
+        row = adapt_llm_run(rec, detail=True, include_errors=True)
         if row is None:
             raise HTTPException(status_code=404, detail="LLM strategy run has no HOLD/LIMIT/MARKET decision")
-        a = _audit_map().get((symbol, key))
+        amap, cf_map = _audit_maps()
+        a = amap.get((symbol, key))
+        cf = cf_map.get((symbol, key))
         row["audit"] = _audit_outcome_view(a) if a else None
+        row["counterfactual_audit"] = (_audit_outcome_view(cf) if (cf and cf is not a) else None)
         row["llm"]["submission"] = read_submission(symbol, str(rec.get("run_id")))
         row["source_payload"] = {
             "source_stage": LLM_SOURCE_STAGE,

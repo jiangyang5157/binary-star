@@ -58,14 +58,17 @@
   }
   function pendingSizingHtml(q) {
     var an = accountNums((q.input && q.input.account_context) || {});
-    var cr = Number(riskInp && riskInp.value), cc = Number(capInp && capInp.value);
+    var riskRaw = riskInp ? String(riskInp.value).trim() : "";
+    var capRaw = capInp ? String(capInp.value).trim() : "";
+    var cr = riskRaw ? Number(riskRaw) : NaN, cc = capRaw ? Number(capRaw) : NaN;
     var same = isFinite(an.riskPct) && isFinite(an.cap) && isFinite(cr) && isFinite(cc) &&
       Math.abs(an.riskPct - cr) < 1e-9 && Math.abs(an.cap - cc) < 1e-9;
     var cls = same ? "small muted" : "notice warn";
-    var curCap = capInp && String(capInp.value).trim() ? esc(num(cc, 2)) + " USDT" : "未填";
+    var curRisk = riskRaw && isFinite(cr) ? esc(num(cr, 2)) + "%" : "未填";
+    var curCap = capRaw && isFinite(cc) ? esc(num(cc, 2)) + " USDT" : "未填";
     return '<div id="ls-chat-frozen" class="' + cls + '">该 request 已将 account_context 冻结为 ' +
       "Risk " + esc(num(an.riskPct, 2)) + "% · " + esc(num(an.budget, 2)) + " USDT · Cap " +
-      esc(num(an.cap, 2)) + " USDT。当前上方输入为 Risk " + esc(num(cr, 2)) + "% · Cap " + curCap +
+      esc(num(an.cap, 2)) + " USDT。当前上方输入为 Risk " + curRisk + " · Cap " + curCap +
       (same ? "。" : "，与 request 不一致；导入会按 request 的冻结值计算。要按当前输入，请重新点「准备 chat prompt」生成新 request。") +
       "</div>";
   }
@@ -203,20 +206,30 @@
     if (!s || s.run_id !== rec.run_id) return "";
     var label = s.status === "pending" ? "LIVE LIMIT + OCO 已挂单"
       : (s.status === "filled" ? "LIVE 已成交 · OCO 保护中"
+      : (s.status === "oco_cancelled" ? "⚠ OCO 已撤销 — 持仓可能无保护"
       : (s.status === "queued" ? "已提交，等待执行"
       : (s.status === "closed" ? "LIVE 已结束"
       : (s.status === "cancelled" ? "LIVE 已撤单"
-      : (s.status === "rejected" ? "LIVE 未提交" : s.status)))));
-    var cls = s.status === "filled" ? "gold"
-      : ((s.status === "pending" || s.status === "rejected") ? "warn" : "neutral");
+      : (s.status === "rejected" ? "LIVE 未提交" : s.status))))));
+    var cls = s.status === "oco_cancelled" ? "bear"
+      : (s.status === "filled" ? "gold"
+      : ((s.status === "pending" || s.status === "rejected") ? "warn" : "neutral"));
     var line = "qty " + esc(s.ticket && s.ticket.qty) + " · limit " +
       esc(num(s.ticket && s.ticket.limit_price, 2)) + " · " +
       esc(s.decision_ref || "");
     if (s.order_list_id != null) line += " · orderList " + esc(s.order_list_id);
     if (s.order_id) line += " · order " + esc(s.order_id);
-    if (s.order_list_status) line += " · " + esc(s.order_list_status);
+    var listSt = s.list_order_status || s.order_list_status;
+    if (listSt) line += " · " + esc(listSt);
     if (s.error) line += " · " + esc(s.error);
-    return '<div class="ls-submission">' + badge(label, cls) + " " + line + "</div>";
+    var warnHtml = "";
+    if (s.warning) {
+      warnHtml += '<div class="notice bad" role="alert" style="margin-top:6px"><b>⚠ 保护告警</b> · ' + esc(s.warning) + '</div>';
+    }
+    if (s.last_refresh_error) {
+      warnHtml += '<div class="notice warn" style="margin-top:6px"><b>状态刷新失败</b> · ' + esc(s.last_refresh_error) + '</div>';
+    }
+    return '<div class="ls-submission">' + badge(label, cls) + " " + line + warnHtml + "</div>";
   }
 
   function render(rec) {
@@ -553,7 +566,7 @@
     var sq = sizingQuery();
     if (!sq) return;
     var start = Date.now();
-    btn.disabled = true; sel.disabled = true;
+    btn.disabled = true; sel.disabled = true; if (chSel) chSel.disabled = true;
     notice.textContent = "正在拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，并调用当前配置的 LLM…";
     timer = window.setInterval(function () {
       notice.textContent = "正在拉最新行情、生成市场蒸馏快照与 TimesFM 风险预测，并调用当前配置的 LLM… " +
@@ -563,20 +576,20 @@
       .then(readResp)
       .then(function (res) {
         window.clearInterval(timer); timer = null;
-        btn.disabled = false; sel.disabled = false;
+        btn.disabled = false; sel.disabled = false; if (chSel) chSel.disabled = false;
         if (!res.ok) {
           var msg = (res.body && res.body.detail) || ("HTTP " + res.status);
           notice.textContent = "运行失败：" + msg;
           return;
         }
-        currentSubmission = null;
+        if (!currentSubmission || currentSubmission.run_id !== res.body.run_id) currentSubmission = null;
         notice.textContent = res.body.status === "ok"
           ? "已完成：LLM 提案 + Python facts。"
           : "已返回记录；Python validation 提醒不阻断查看/" + "按 LLM 原始单确认提交。";
         render(res.body);
       }).catch(function (e) {
         window.clearInterval(timer); timer = null;
-        btn.disabled = false; sel.disabled = false;
+        btn.disabled = false; sel.disabled = false; if (chSel) chSel.disabled = false;
         notice.textContent = "运行失败：" + String(e && e.message || e);
       });
   };
