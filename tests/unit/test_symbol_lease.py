@@ -102,8 +102,8 @@ def test_trade_lease_exclusivity_clean_release_and_kill9_unclean_breadcrumb(tmp_
 
 def test_htf_priority_barrier_claimed_passed_crash_and_single_process_fastpath(tmp_path: Path) -> None:
     lock_dir = Path(tmp_path / "locks")
-    cutoff_4h = 1_798_776_000_000  # 2027-01-01T04:00:00Z (multiple of 4h)
-    cutoff_1h = cutoff_4h + HOUR   # 05:00:00Z (NOT a 4h boundary)
+    cutoff_4h = (int(time.time() * 1000) // MACRO_4H) * MACRO_4H  # fresh 4h boundary (never pruned by 24h TTL)
+    cutoff_1h = cutoff_4h + HOUR   # NOT a 4h boundary
 
     # 0. Single-process fast path: 0ms wait when no peers registered
     t0 = time.monotonic()

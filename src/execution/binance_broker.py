@@ -319,6 +319,29 @@ class BinanceMarginBroker:
             self._cancel_remainder = False
         return ok
 
+    def _query_order_fill_price(self, order_id: Optional[str]) -> float:
+        """Read exact weighted fill price directly from the margin order endpoint (immune to myTrades lag)."""
+        if not order_id:
+            return 0.0
+        fn = getattr(self.client, "get_margin_order", None)
+        if not callable(fn):
+            return 0.0
+        try:
+            resp = fn(self.exec_symbol, order_id)
+        except Exception:  # noqa: BLE001
+            return 0.0
+        if not isinstance(resp, dict):
+            return 0.0
+        try:
+            ex_q = float(resp.get("executedQty") or 0.0)
+            cum_q = float(resp.get("cummulativeQuoteQty") or 0.0)
+            if ex_q > 0 and cum_q > 0:
+                return float(cum_q / ex_q)
+            px = float(resp.get("price") or 0.0)
+            return px if (ex_q > 0 and px > 0) else 0.0
+        except (TypeError, ValueError, ZeroDivisionError):
+            return 0.0
+
     def _query_order_update_ts(self, order_id: Optional[str]) -> int:
         if not order_id:
             return 0
@@ -516,6 +539,8 @@ class BinanceMarginBroker:
             if callable(inv):
                 inv(self.exec_symbol)
             entry = float(p.get("sync_entry_price") or 0.0) if p.get("order_type") == "market" else 0.0
+            if entry <= 0 and p.get("order_id"):
+                entry = self._query_order_fill_price(p.get("order_id"))
             if entry <= 0:
                 entry = self._avg(signed_net)
             if entry <= 0 and float(p.get("sync_entry_price") or 0.0) > 0:

@@ -507,3 +507,52 @@ def test_entry_cache_ttl_and_tracked_entry_precedence(monkeypatch) -> None:
     fake_client.get_avg_entry_price.assert_not_called()
 
 
+def test_limit_fill_uses_order_endpoint_instead_of_lagging_my_trades() -> None:
+    from unittest.mock import MagicMock
+    from src.execution.binance_broker import BinanceMarginBroker
+
+    fake_client = MagicMock()
+    fake_client.get_symbol_position.return_value = SimpleNamespace(net_qty=-0.154)
+    fake_client.get_margin_order.return_value = {
+        "orderId": 7498203457,
+        "executedQty": "0.154",
+        "cummulativeQuoteQty": "137.83",  # 137.83 / 0.154 = 895.0
+        "price": "895.0",
+        "updateTime": 1798877103000,
+    }
+    # Simulate margin_my_trades lagging and returning a stale 958.0 from a prior trade
+    fake_client.get_avg_entry_price.return_value = 958.0
+    fake_client.get_my_trades.return_value = []
+
+    broker = object.__new__(BinanceMarginBroker)
+    broker.symbol = "ZECUSDT"
+    broker.exec_symbol = "ZECUSDT"
+    broker.client = fake_client
+    broker._fx_rate = lambda strict=False: 1.0  # type: ignore[method-assign]
+    broker._from_exec_price = lambda px, fx: float(px)  # type: ignore[method-assign]
+    broker._to_exec_price = lambda px, fx: float(px)  # type: ignore[method-assign]
+    broker._is_untradeable_dust = lambda net: False  # type: ignore[method-assign]
+    broker._instrument_specs = lambda: (3, 2, 0.001, 0.001)  # type: ignore[method-assign]
+    broker._events = []
+    broker._tracked = None
+    broker._closed_dust_cap = 0.0
+    broker._cancel_remainder = False
+    broker._pending = {
+        "side": "SHORT",
+        "qty": 0.154,
+        "order_type": "limit",
+        "order_id": "7498203457",
+        "ts": 1798876831000,
+        "sl": 925.0,
+        "tp": 835.0,
+    }
+
+    broker._poll()
+    assert broker._tracked is not None
+    assert broker._tracked["entry"] == pytest.approx(895.0)
+    fill_evs = [e for e in broker._events if e.kind == "fill"]
+    assert len(fill_evs) == 1 and fill_evs[0].price == pytest.approx(895.0)
+    fake_client.get_avg_entry_price.assert_not_called()
+
+
+
