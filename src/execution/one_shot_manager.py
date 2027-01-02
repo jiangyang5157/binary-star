@@ -231,17 +231,38 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
 
     # Step D: Re-fetch actual remaining live position after partial close.
     # P0-1: NEVER treat a get_position() exception as pos_rem = None ("entire position closed").
+    # P0-2: After a confirmed partial fill, Binance cross-margin balance can lag sub-second and
+    # still return the pre-partial qty; wait/retry until qty drops, and HARD-CLAMP the final qty
+    # to `pos.qty - partial_filled_qty` so the runner OCO can NEVER over-size and flip the position!
+    min_q_d = float(getattr(runner.executor_cfg, "min_order_qty", 0.0) or 0.0)
+    expected_rem = max(0.0, float(pos.qty) - float(partial_filled_qty)) if split_executed else float(pos.qty)
+    qty_tol = max(1e-8, float(pos.qty) * 1e-4)
     pos_rem = None
     pos_rem_err: Optional[Exception] = None
-    for attempt in range(3):
+    err_attempts = 0
+    stale_waits = 0
+    while True:
         try:
             pos_rem = runner.broker.get_position(runner.symbol)
             pos_rem_err = None
+            if (
+                split_executed
+                and pos_rem is not None
+                and str(pos_rem.side).upper() == str(pos.side).upper()
+                and float(pos_rem.qty) > expected_rem + qty_tol
+                and stale_waits < 4
+            ):
+                # Exchange balance hasn't reflected the partial fill yet; wait and retry.
+                stale_waits += 1
+                time.sleep(0.4)
+                continue
             break
         except Exception as exc:  # noqa: BLE001
             pos_rem_err = exc
-            if attempt < 2:
-                time.sleep(0.3)
+            err_attempts += 1
+            if err_attempts >= 3:
+                break
+            time.sleep(0.3)
 
     if pos_rem_err is not None:
         runner._log("one_shot_rem_pos_error", level="error", execution_ref=ref,
@@ -266,6 +287,26 @@ def manage_open_one_shot(runner: OneShotRunnerHost, bar: Any) -> None:
             )
             runner._open["partial_done"] = True
         return
+
+    if split_executed and pos_rem is not None:
+        if str(pos_rem.side).upper() != str(pos.side).upper():
+            # Side already flipped unexpectedly; NEVER place an exit OCO for the wrong side.
+            runner._log(
+                "one_shot_rem_side_flipped", level="error", execution_ref=ref,
+                orig_side=pos.side, rem_side=pos_rem.side, rem_qty=float(pos_rem.qty),
+                partial_qty=partial_filled_qty,
+            )
+            pos_rem = None
+        elif float(pos_rem.qty) > expected_rem + qty_tol:
+            runner._log(
+                "one_shot_rem_qty_clamped", level="warn", execution_ref=ref,
+                fetched_qty=float(pos_rem.qty), expected_rem=expected_rem,
+                orig_qty=float(pos.qty), partial_qty=partial_filled_qty,
+            )
+            if expected_rem <= 1e-12 or (min_q_d > 0 and expected_rem < min_q_d):
+                pos_rem = None
+            else:
+                pos_rem = _replace(pos_rem, qty=expected_rem)
 
     # If Step C was AmbiguousOrderError and Step D shows qty dropped >= min_order_qty,
     # re-query resolve_submitted_order once (or infer split_executed from the qty drop).

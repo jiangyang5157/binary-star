@@ -555,4 +555,102 @@ def test_limit_fill_uses_order_endpoint_instead_of_lagging_my_trades() -> None:
     fake_client.get_avg_entry_price.assert_not_called()
 
 
+def test_one_shot_step_d_retries_and_clamps_stale_exchange_qty(monkeypatch) -> None:
+    from unittest.mock import MagicMock
+    from src.execution.brokers import Position
+    from src.execution.one_shot_manager import manage_open_one_shot
+
+    monkeypatch.setattr("src.execution.one_shot_manager.time.sleep", lambda _s: None)
+    broker = MagicMock()
+    # Always returns stale pre-partial qty 0.2081 even after partial fill of 0.1456!
+    broker.mark_price.return_value = 1495.0
+    broker.get_position.return_value = Position("ETHUSDT", "SHORT", 0.2081, 1524.26, 1545.0, 1488.14)
+    broker.cancel_all_symbol_orders.return_value = True
+    broker.resolve_submitted_order = None
+    broker.normalize_exec_price = None
+    broker.place_partial_close_order.return_value = 0.1456
+    broker.last_partial_order_id = "53177050942"
+    broker.client = SimpleNamespace(_last_order_response={
+        "executedQty": "0.1456", "cummulativeQuoteQty": "218.32222", "side": "BUY",
+    })
+    protected_positions: list[Position] = []
+    exit_policy = SimpleNamespace(
+        evaluate_one_shot=lambda *a, **kw: SimpleNamespace(
+            triggered=True, can_split=True, partial_qty=0.1456,
+            new_sl=1521.15, new_tp=1482.78, trigger_price=1503.52,
+        ),
+        protect=lambda _b, p: protected_positions.append(p) or True,
+    )
+    partial_records: list[dict] = []
+    ledger = SimpleNamespace(
+        open_state=lambda: {
+            "execution_ref": "ex_eth_1",
+            "submitted": {"side": "SHORT", "stop_loss": 1545.0, "take_profit": 1488.14},
+            "filled": {"price": 1524.26, "qty": 0.2081},
+            "partial_exit": None,
+        },
+        record_protected=lambda *a, **kw: None,
+        record_partial_exit=lambda *a, **kw: partial_records.append(kw),
+    )
+    logs: list[str] = []
+    runner = SimpleNamespace(
+        symbol="ETHUSDT",
+        mode="live",
+        broker=broker,
+        ledger=ledger,
+        exit_policy=exit_policy,
+        executor_cfg=SimpleNamespace(min_order_qty=0.001, precision_qty=4),
+        _open={"execution_ref": "ex_eth_1", "intent": SimpleNamespace(stop_loss=1545.0, take_profit=1488.14)},
+        _bar_ts=lambda b: int(b["timestamp"]),
+        _log=lambda ev, **kw: logs.append(ev),
+        _notify_one_shot=lambda *a, **kw: None,
+    )
+    manage_open_one_shot(runner, {"close": 1495.0, "low": 1494.0, "high": 1500.0, "timestamp": 1798898906970})
+
+    # Must have retried Step D and HARD-CLAMPED the runner OCO qty to 0.2081 - 0.1456 = 0.0625!
+    assert len(protected_positions) == 1
+    assert protected_positions[0].qty == pytest.approx(0.0625)
+    assert partial_records and partial_records[0]["remaining_qty"] == pytest.approx(0.0625)
+    assert "one_shot_rem_qty_clamped" in logs
+    assert broker.get_position.call_count >= 6
+
+
+def test_binance_broker_side_flip_non_dust_closes_tracked_without_hiding_as_dust() -> None:
+    from unittest.mock import MagicMock
+    from src.execution.binance_broker import BinanceMarginBroker
+
+    fake_client = MagicMock()
+    # Exchange flipped from SHORT -0.0625 to LONG +0.1456 (>= min_order_qty 0.001)
+    fake_client.get_symbol_position.return_value = SimpleNamespace(net_qty=0.1456)
+    fake_client.get_my_trades.return_value = [
+        {"id": 100, "orderId": 53177051951, "isBuyer": True, "qty": "0.2081", "price": "1482.79", "time": 1798904109000, "commission": "0.0", "commissionAsset": "USDT"},
+    ]
+    broker = object.__new__(BinanceMarginBroker)
+    broker.symbol = "ETHUSDT"
+    broker.exec_symbol = "ETHUSDT"
+    broker.bar_ms = 900_000
+    broker._last_price = 1482.79
+    broker.client = fake_client
+    broker._fx_rate = lambda strict=False: 1.0  # type: ignore[method-assign]
+    broker._from_exec_price = lambda px, fx: float(px)  # type: ignore[method-assign]
+    broker._to_exec_price = lambda px, fx: float(px)  # type: ignore[method-assign]
+    broker._is_untradeable_dust = lambda net: abs(net) < 0.0001  # type: ignore[method-assign]
+    broker._instrument_specs = lambda: (4, 2, 0.0001, 0.001)  # type: ignore[method-assign]
+    broker._events = []
+    broker._pending = None
+    broker._closed_dust_cap = 0.0
+    broker._cancel_remainder = False
+    broker._tracked = {
+        "side": "SHORT", "qty": 0.0625, "entry": 1524.26, "fill_ts": 1798877089000,
+        "entry_last_trade_id": 50, "entry_fee_usdt": 0.2, "entry_order_id": "53171376403",
+        "sl": 1521.15, "tp": 1482.78, "partial_done": True, "partial_ts": 1798898906970,
+    }
+
+    broker._poll()
+    assert broker._tracked is None
+    assert broker._closed_dust_cap == 0.0  # MUST NOT hide +0.1456 as dust!
+    assert any(e.kind == "exit" for e in broker._events)
+
+
+
 

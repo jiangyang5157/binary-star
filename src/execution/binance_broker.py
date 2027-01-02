@@ -578,8 +578,9 @@ class BinanceMarginBroker:
                                  "entry_order_id": None,
                                  "sl": (self._to_exec_price(pos.stop_loss, fx_o) if pos.stop_loss is not None else None),
                                  "tp": (self._to_exec_price(pos.take_profit, fx_o) if pos.take_profit is not None else None)}
-        # exit detection: tracked position gone (including un-closeable fee dust or tiny sign-flip dust)
+        # exit detection: tracked position gone (including un-closeable fee dust or side-flip)
         is_effectively_closed = False
+        side_flipped_non_dust = False
         if self._tracked is not None:
             if net <= 0:
                 is_effectively_closed = True
@@ -590,14 +591,22 @@ class BinanceMarginBroker:
                 dust_bound = max(tol, min_qty)
                 if min_qty > 0 and net < min_qty and tracked_qty >= min_qty:
                     is_effectively_closed = True
-                elif (signed_net > 0) != tracked_long and dust_bound > 0 and net < dust_bound:
+                elif (signed_net > 0) != tracked_long:
                     is_effectively_closed = True
+                    if dust_bound <= 0 or net >= dust_bound:
+                        side_flipped_non_dust = True
         if self._tracked is not None and is_effectively_closed:
-            if net > 0:
+            if net > 0 and not side_flipped_non_dust:
                 # Remember closed un-closeable dust cap so next tick doesn't re-adopt it as an orphan!
                 self._closed_dust_cap = max(self._closed_dust_cap, float(net))
             else:
                 self._closed_dust_cap = 0.0
+            if side_flipped_non_dust:
+                logger.error(
+                    "tracked position flipped to opposite non-dust side; closing tracked trade "
+                    "and leaving opposite position visible for orphan guard | symbol=%s tracked_side=%s net_qty=%s",
+                    self.symbol, self._tracked.get("side"), signed_net,
+                )
             tr = self._tracked
             since = int(tr.get("fill_ts") or 0)
             if since <= 0:
@@ -620,6 +629,9 @@ class BinanceMarginBroker:
                 entry_last_trade_id=int(tr.get("entry_last_trade_id") or 0),
             )
             if not rows:
+                if side_flipped_non_dust:
+                    # Opposite-side position with no closing trade evidence: leave to runner side_mismatch guard.
+                    return
                 raise RuntimeError("exit detected but closing trades unavailable; retry next tick")
             qty_sum = sum(float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
             px_sum = sum(float(r.get("price") or 0) * float(r.get("qty") or r.get("executedQty") or 0) for r in rows)
